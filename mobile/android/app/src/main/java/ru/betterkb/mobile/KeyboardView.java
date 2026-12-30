@@ -588,9 +588,34 @@ public class KeyboardView extends View {
             }
             canvas.drawPath(path, tracePaint);
         }
+        if (pressedKeyIndex >= 0 && pressedKeyIndex < layout.keys.size() && !accentActive) {
+            drawKeyPreview(canvas, layout.keys.get(pressedKeyIndex), layout, theme, scaleX, scaleY, kbTop);
+        }
         if (accentActive && !accentOptions.isEmpty()) {
             drawAccentPopup(canvas, theme);
         }
+    }
+
+    private void drawKeyPreview(Canvas canvas, Engine.Key key, Engine.Layout layout,
+                                Engine.Theme theme, float scaleX, float scaleY, float kbTop) {
+        if (key.kind == 5) return;
+        float kx = key.x * scaleX;
+        float ky = kbTop + key.y * scaleY;
+        float popW = Math.max(42f * density, key.w * scaleX * 0.9f);
+        float popH = 74f * density;
+        float left = Math.max(4f * density, Math.min(getWidth() - popW - 4f * density, kx - popW / 2f));
+        float top = ky - key.h * scaleY / 2f - popH - 4f * density;
+        if (top < kbTop + 2f * density) top = kbTop + 2f * density;
+        rect.set(left, top, left + popW, top + popH);
+        int bg = theme.hoverBg;
+        if ((bg >>> 24) == 0) bg = blend(theme.bg1, theme.actionBg, 0.5f);
+        fill.setShader(null);
+        fill.setColor(0x55000000);
+        canvas.drawRoundRect(left + 1f * density, top + 2f * density,
+                left + popW + 1f * density, top + popH + 2f * density, 3f * density, 3f * density, fill);
+        fill.setColor(bg);
+        canvas.drawRoundRect(rect, 3f * density, 3f * density, fill);
+        drawKeyLabel(canvas, key, rect, theme, bg, layout);
     }
 
     private void drawToolbarAndCandidates(Canvas canvas, int width, Engine.Theme theme) {
