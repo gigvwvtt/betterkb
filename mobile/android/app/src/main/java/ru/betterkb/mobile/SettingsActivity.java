@@ -11,12 +11,10 @@ import android.preference.PreferenceCategory;
 import android.preference.PreferenceGroup;
 import android.preference.PreferenceScreen;
 import android.text.InputType;
-import android.view.View;
-import android.view.ViewGroup;
 import android.widget.EditText;
+import android.widget.ListView;
 import android.widget.Toast;
 
-import java.util.ArrayList;
 import java.util.List;
 
 /** Native Android PreferenceActivity settings, grouped as a scrollable list. */
@@ -31,10 +29,24 @@ public class SettingsActivity extends PreferenceActivity {
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         engine = EngineHolder.get(this);
 
+        ListView list = getListView();
+        EditText input = new EditText(this);
+        input.setHint("Проверь ввод здесь…");
+        input.setTextSize(16f);
+        input.setSingleLine(false);
+        input.setMinLines(2);
+        input.setMaxLines(4);
+        input.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT);
+        float density = getResources().getDisplayMetrics().density;
+        input.setPadding((int) (20 * density), (int) (12 * density),
+                (int) (20 * density), (int) (12 * density));
+        list.addHeaderView(input, null, false);
+
         PreferenceScreen screen = getPreferenceManager().createPreferenceScreen(this);
         setPreferenceScreen(screen);
 
-        buildTestInput(screen);
         buildLanguage(screen);
         buildLook(screen);
         buildThemes(screen);
@@ -42,31 +54,6 @@ public class SettingsActivity extends PreferenceActivity {
         buildTyping(screen);
         buildDictionary(screen);
         buildSound(screen);
-    }
-
-    private void buildTestInput(PreferenceScreen screen) {
-        PreferenceCategory cat = category(screen, "Проверка ввода");
-        Preference row = new Preference(this) {
-            @Override
-            protected View onCreateView(ViewGroup parent) {
-                EditText input = new EditText(SettingsActivity.this);
-                input.setHint("Проверь ввод здесь…");
-                input.setTextSize(16f);
-                input.setSingleLine(false);
-                input.setMinLines(2);
-                input.setMaxLines(4);
-                input.setInputType(InputType.TYPE_CLASS_TEXT
-                        | InputType.TYPE_TEXT_FLAG_MULTI_LINE
-                        | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT);
-                return input;
-            }
-
-            @Override
-            protected void onBindView(View view) {
-            }
-        };
-        row.setSelectable(false);
-        cat.addPreference(row);
     }
 
     private void buildLanguage(PreferenceScreen screen) {

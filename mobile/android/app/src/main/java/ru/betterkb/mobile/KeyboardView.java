@@ -417,7 +417,7 @@ public class KeyboardView extends View {
         float h;
         if (isReady() && engine.layout().width > 0f) {
             float yScale = w / 1000f * sizeScale;
-            h = stripH + engine.layout().height * yScale + 4f * density + bottomInset;
+            h = stripH + (engine.layout().height - 4f) * yScale + bottomInset;
         } else {
             h = stripH + 190f * density * sizeScale + bottomInset;
         }
