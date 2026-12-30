@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+"""CLI smoke checks for betterkb (stdlib only)."""
+
+import subprocess
+import sys
+
+
+def run(binary, *args, ok=True):
+    p = subprocess.run([binary, *args], capture_output=True, text=True, timeout=120)
+    if ok and p.returncode != 0:
+        raise RuntimeError("%s %s failed rc=%d\n%s\n%s" % (binary, args, p.returncode, p.stdout, p.stderr))
+    return p
+
+
+def check(name, cond, detail=""):
+    if not cond:
+        raise AssertionError("%s failed %s" % (name, detail))
+    print("PASS  " + name + (("  (" + detail + ")") if detail else ""))
+
+
+def main():
+    if len(sys.argv) != 2:
+        print("usage: smoke_cli.py ./build/betterkb", file=sys.stderr)
+        return 2
+    binary = sys.argv[1]
+    r = run(binary, "version")
+    check("version", "betterkb" in r.stdout, r.stdout.strip())
+    r = run(binary, "help")
+    check("help", "usage" in r.stdout.lower() or "betterkb" in r.stdout.lower())
+    r = run(binary, "features")
+    check("features", len(r.stdout.strip()) > 0)
+    r = run(binary, "privacy")
+    check("privacy", "offline" in r.stdout.lower())
+    r = run(binary, "dict", "ru", "привет")
+    check("dict ru привет", "count:" in r.stdout, r.stdout.splitlines()[0] if r.stdout else "")
+    r = run(binary, "suggest", "ru", "прив")
+    check("suggest ru прив", "привет" in r.stdout)
+    r = run(binary, "autocorrect", "ru", "превет")
+    check("autocorrect ru превет", "привет" in r.stdout, r.stdout.strip().replace("\n", "; "))
+    r = run(binary, "swipe", "ru", "привет")
+    check("swipe ru привет", "привет" in r.stdout, r.stdout.strip().replace("\n", "; "))
+    r = run(binary, "emoji", "heart")
+    check("emoji heart", len(r.stdout.strip()) > 0)
+    r = run(binary, "layout", "ru")
+    check("layout ru", "й" in r.stdout and "я" in r.stdout)
+    r = run(binary, "layout", "en")
+    check("layout en", "q" in r.stdout and "m" in r.stdout)
+    r = run(binary, "definitely-not-a-command", ok=False)
+    check("unknown command exits non-zero", r.returncode != 0)
+    print("SMOKE OK")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -400,13 +400,36 @@ def scenario_settings(kb, res, serial):
     kb.try_refresh_geometry()
 
 
+def self_test():
+    log = (
+        "D/betterkb.perf: engine init native=1500ms state=1ms refresh=2ms\n"
+        "D/betterkb.perf: EngineHolder open 1520ms\n"
+        "D/betterkb.perf: engine.tap=а native=1ms act=4ms\n"
+        "D/betterkb.perf: candidates bg=2ms refresh=1ms p=3 z=4 c=5 r=6 f=7 [привет,совет]\n"
+    )
+    m = parse_metrics(log)
+    assert m["launch_ms"] == 1520, m
+    assert m["init"] == (1500, 1, 2), m
+    assert m["taps"] == [("а", 1, 4)], m
+    assert m["cands"][0][0] == 2 and m["cands"][0][1] == 1, m
+    keys = Keyboard._ru_keys(None)
+    assert keys["п"][0] == 90.9090909090909 * 4.5 * 1.2 or abs(keys["п"][0] - 490.9090909) < 1e-4, keys["п"]
+    assert keys["space"][0] == 600.0 and keys["."][0] == 966.0, keys["space"]
+    assert keys["delete"][0] == 1152.0 and keys["shift"][0] == 48.0
+    print("self-test ok")
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--serial", default=os.environ.get("ANDROID_SERIAL"))
     ap.add_argument("--apk", help="APK to install before testing")
     ap.add_argument("--scenario", default="all",
                     choices=["all", "start", "type", "swipe", "delete", "settings"])
+    ap.add_argument("--self-test", action="store_true", help="run offline self-tests and exit")
     args = ap.parse_args()
+    if args.self_test:
+        return self_test()
     serial = args.serial
 
     if args.apk:
