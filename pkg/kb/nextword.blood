@@ -557,8 +557,7 @@ pub fn Learned.learn(mut l: Learned, w1: str, w2: str) {
 pub fn Learned.after(l: Learned, word: str) -> Vec<str> {
     let prefix = "${word} "
     let items: Vec<(u64, str)> = []
-    let keys = l.pairs.keys()
-    for k in keys {
+    for k in l.pairs.keys_view() {
         if k.starts_with(prefix) {
             let cnt = l.count(k)
             if cnt >= LEARN_SHOWN_FROM {

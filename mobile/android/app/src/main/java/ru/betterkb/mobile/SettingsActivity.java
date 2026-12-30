@@ -135,6 +135,28 @@ public class SettingsActivity extends PreferenceActivity {
             notifyService();
             return true;
         });
+
+        final ListPreference font = new ListPreference(this);
+        font.setTitle("Шрифт клавиатуры");
+        String[] fontNames = {"Gilroy Medium", "Gilroy Bold", "Roboto Medium", "Roboto Regular",
+                "Fira Sans", "Montserrat", "Oswald", "Titillium Web", "Zilla Slab"};
+        String[] fontValues = {"Gilroy-Medium.ttf", "Gilroy-Bold.otf", "Roboto-Medium.ttf",
+                "Roboto-Regular.ttf", "FiraSans-Regular.ttf", "Montserrat-Regular.ttf",
+                "Oswald-Regular.ttf", "TitilliumWeb-Regular.ttf", "ZillaSlab-Medium.ttf"};
+        font.setEntries(fontNames);
+        font.setEntryValues(fontValues);
+        font.setPersistent(false);
+        String curFont = prefs.getString("keyboard_font", "Gilroy-Medium.ttf");
+        font.setValue(curFont);
+        font.setSummary("%s");
+        font.setOnPreferenceChangeListener((p, v) -> {
+            String file = String.valueOf(v);
+            prefs.edit().putString("keyboard_font", file).apply();
+            ((ListPreference) p).setValue(file);
+            notifyService();
+            return true;
+        });
+        cat.addPreference(font);
     }
 
     private void buildThemes(PreferenceScreen screen) {

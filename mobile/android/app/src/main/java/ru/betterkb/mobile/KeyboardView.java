@@ -75,9 +75,10 @@ public class KeyboardView extends View {
     private final List<float[]> trace = new ArrayList<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final int touchSlop;
-    private final Typeface keyFont;
-    private final Typeface boldFont;
+    private Typeface keyFont;
+    private Typeface boldFont;
     private final Typeface iconFont;
+    private String fontFile = "Gilroy-Medium.ttf";
 
     private Engine engine;
     private boolean starting;
@@ -157,13 +158,15 @@ public class KeyboardView extends View {
         tracePaint.setStrokeCap(Paint.Cap.ROUND);
         tracePaint.setStrokeJoin(Paint.Join.ROUND);
         tracePaint.setStrokeWidth(4f * density);
-        keyFont = loadFont(context, "data/fonts/Roboto-Medium.ttf", Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        boldFont = loadFont(context, "data/fonts/Roboto-Bold.ttf", Typeface.DEFAULT_BOLD);
         iconFont = loadFont(context, "data/fonts/flicon.ttf", Typeface.DEFAULT);
         audio = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
         SharedPreferences prefs = context.getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE);
+        fontFile = prefs.getString("keyboard_font", "Gilroy-Medium.ttf");
+        keyFont = loadFont(context, "data/fonts/" + fontFile, Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        boldFont = loadFont(context, "data/fonts/Gilroy-Bold.otf", Typeface.DEFAULT_BOLD);
         soundEnabled = prefs.getBoolean("sound", true);
         vibrateEnabled = prefs.getBoolean("vibrate", true);
+        boxedKeys = prefs.getBoolean("boxed_keys", false);
         sizeKey = KeyboardSize.normalize(prefs.getString("keyboard_size", "M"));
         sizeScale = KeyboardSize.factor(sizeKey);
         String savedLabel = prefs.getString("space_label", "layout");
@@ -300,6 +303,13 @@ public class KeyboardView extends View {
         spaceLabelMode = ("app".equals(savedLabel) || "off".equals(savedLabel)) ? savedLabel : "layout";
         soundEnabled = prefs.getBoolean("sound", true);
         vibrateEnabled = prefs.getBoolean("vibrate", true);
+        boxedKeys = prefs.getBoolean("boxed_keys", false);
+        String wantedFont = prefs.getString("keyboard_font", "Gilroy-Medium.ttf");
+        if (!wantedFont.equals(fontFile)) {
+            fontFile = wantedFont;
+            keyFont = loadFont(getContext(), "data/fonts/" + fontFile,
+                    Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        }
         String savedTheme = prefs.getString("theme", "");
         if (!savedTheme.isEmpty()) engine.setTheme(savedTheme);
         String savedLang = prefs.getString("language", "");
@@ -563,8 +573,8 @@ public class KeyboardView extends View {
             rect.set(kx - kw / 2f + insets, ky - kh / 2f + insets,
                     kx + kw / 2f - insets, ky + kh / 2f - insets);
             boolean pressed = i == pressedKeyIndex || (i == accentKeyIndex && accentActive);
-            boolean flat = key.kind == 1 || key.kind == 2 || key.kind == 6 || key.kind == 15
-                    || key.kind == 13 || key.kind == 14 || key.kind == 3 || key.kind == 17;
+            boolean flat = !boxedKeys && (key.kind == 1 || key.kind == 2 || key.kind == 6 || key.kind == 15
+                    || key.kind == 13 || key.kind == 14 || key.kind == 3 || key.kind == 17);
             int bg = flat && !pressed ? theme.bg1 : keyBackground(key, theme, pressed);
             if (!flat || pressed) {
                 fill.setColor(bg);
