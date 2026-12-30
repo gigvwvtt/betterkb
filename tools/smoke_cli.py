@@ -5,8 +5,8 @@ import subprocess
 import sys
 
 
-def run(binary, *args, ok=True):
-    p = subprocess.run([binary, *args], capture_output=True, text=True, timeout=120)
+def run(binary, *args, ok=True, stdin=None):
+    p = subprocess.run([binary, *args], input=stdin, capture_output=True, text=True, timeout=120)
     if ok and p.returncode != 0:
         raise RuntimeError("%s %s failed rc=%d\n%s\n%s" % (binary, args, p.returncode, p.stdout, p.stderr))
     return p
@@ -48,6 +48,12 @@ def main():
     check("layout ru", "й" in r.stdout and "я" in r.stdout)
     r = run(binary, "layout", "en")
     check("layout en", "q" in r.stdout and "m" in r.stdout)
+    r = run(binary, "repl", stdin="type привет\nkey space\nkey space\nquit\n")
+    check("double space -> period", "Привет. " in r.stdout, "; ".join(r.stdout.strip().splitlines()[-2:]))
+    r = run(binary, "repl", stdin="set doubleSpaceTapAddsPunctuation off\ntype привет\nkey space\nkey space\nquit\n")
+    check("double space toggle off", "Привет  " in r.stdout, "; ".join(r.stdout.strip().splitlines()[-2:]))
+    r = run(binary, "repl", stdin="type веером\nkey space\nquit\n")
+    check("REPL autocorrect веером", "вечером " in r.stdout.lower(), "; ".join(r.stdout.strip().splitlines()[-2:]))
     r = run(binary, "definitely-not-a-command", ok=False)
     check("unknown command exits non-zero", r.returncode != 0)
     print("SMOKE OK")
