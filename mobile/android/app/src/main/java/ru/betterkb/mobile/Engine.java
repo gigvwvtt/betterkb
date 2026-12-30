@@ -486,6 +486,12 @@ public final class Engine implements AutoCloseable {
         return r;
     }
 
+    public boolean setVariant(String value) {
+        boolean r = nativeEngine.setVariant(value == null ? "" : value);
+        if (r) actNoSave();
+        return r;
+    }
+
     public boolean setInput(int inputType, int capsMode) {
         boolean r = nativeEngine.setInput(inputType, capsMode);
         if (r) actNoSave();

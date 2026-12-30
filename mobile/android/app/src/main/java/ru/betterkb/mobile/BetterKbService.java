@@ -66,6 +66,19 @@ public class BetterKbService extends InputMethodService {
             public void onThemeChanged(Engine.Theme theme) {
                 applySystemBars(theme);
             }
+
+            @Override
+            public void onSelectionChanged(int start, int end) {
+                InputConnection ic = getCurrentInputConnection();
+                if (ic == null || syncing) return;
+                syncing = true;
+                try {
+                    ic.setSelection(start, end);
+                } catch (RuntimeException ignored) {
+                } finally {
+                    syncing = false;
+                }
+            }
         });
         // Original WaveClipboard.listen: remember every clipboard change.
         clipboardManager = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);

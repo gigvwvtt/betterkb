@@ -720,6 +720,18 @@ pub fn bkb_cursor(h: u64, action_raw: [u8]) -> u64 {
     })
 }
 
+@export("bkb_set_variant")
+pub fn bkb_set_variant(h: u64, variant_raw: [u8]) -> u64 {
+    let v = match utf8_arg(variant_raw) {
+        .Some(x) => x,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        kb.keyboard.set_variant(mut e.k, v.clone())
+        1
+    })
+}
+
 @export("bkb_set_mode")
 pub fn bkb_set_mode(h: u64, mode_raw: [u8]) -> u64 {
     let ms = match utf8_arg(mode_raw) {

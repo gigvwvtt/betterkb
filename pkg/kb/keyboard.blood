@@ -72,6 +72,7 @@ pub struct Keyboard {
     pub caps_all: bool,
     pub caps_words: bool,
     pub phonetic: bool,
+    pub variant: str,
 }
 
 fn lang_index(l: kb.lang.Lang) -> u64 {
@@ -151,6 +152,7 @@ pub fn load(data_dir: str, settings: kb.settings.Settings) -> Keyboard needs { s
         caps_all: false,
         caps_words: false,
         phonetic: false,
+        variant: "",
     }
     k
 }
@@ -172,7 +174,7 @@ pub fn layout(k: Keyboard) -> kb.layout.Layout {
                     kb.layout.layout(.Ru)
                 }
             }
-            .En => kb.layout.layout(.En),
+            .En => kb.layout.Layout.with_variant(kb.layout.Layout.en(), k.variant.clone()),
         },
         .Symbols => kb.layout.layout(.Symbols),
         .Numbers => kb.layout.layout(.Numbers),
@@ -1221,6 +1223,10 @@ pub fn set_mode(mut k: Keyboard, mode: LayoutMode) {
 
 pub fn set_phonetic(mut k: Keyboard, on: bool) {
     k.phonetic = on
+}
+
+pub fn set_variant(mut k: Keyboard, variant: str) {
+    k.variant = variant.clone()
 }
 
 /// Insert arbitrary text (emoji panel, clipboard paste, raw input).

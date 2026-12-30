@@ -41,6 +41,7 @@ extern uint64_t bkb_trackpad_toggle(uint64_t handle);
 extern uint64_t bkb_trackpad_move(uint64_t handle, int32_t delta);
 extern uint64_t bkb_cursor(uint64_t handle, const uint8_t *action, size_t action_len);
 extern uint64_t bkb_set_mode(uint64_t handle, const uint8_t *mode, size_t mode_len);
+extern uint64_t bkb_set_variant(uint64_t handle, const uint8_t *variant, size_t variant_len);
 extern uint64_t bkb_set_input(uint64_t handle, uint32_t input_type, uint32_t caps_mode);
 extern uint64_t bkb_set_setting(uint64_t handle, const uint8_t *key, size_t key_len, uint32_t on);
 extern uint64_t bkb_set_phonetic(uint64_t handle, uint32_t on);
@@ -324,6 +325,11 @@ JNIEXPORT jint JNICALL JNI_FN(nativeCursor)(JNIEnv *env, jclass cls, jlong handl
 JNIEXPORT jint JNICALL JNI_FN(nativeSetMode)(JNIEnv *env, jclass cls, jlong handle, jbyteArray mode) {
     (void)cls;
     return (jint)with_bytes(env, handle, mode, bkb_set_mode, "bkb_set_mode");
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeSetVariant)(JNIEnv *env, jclass cls, jlong handle, jbyteArray variant) {
+    (void)cls;
+    return (jint)with_bytes(env, handle, variant, bkb_set_variant, "bkb_set_variant");
 }
 
 JNIEXPORT jint JNICALL JNI_FN(nativeSetInput)(JNIEnv *env, jclass cls, jlong handle, jint inputType, jint capsMode) {

@@ -180,6 +180,18 @@ public class MainActivity extends Activity {
                     themeButton.setText("Тема: " + theme.name);
                 }
             }
+
+            @Override
+            public void onSelectionChanged(int start, int end) {
+                if (editText == null || keyboardView == null || keyboardView.engine() == null) return;
+                if (editText.getText().toString().equals(keyboardView.engine().text())) {
+                    try {
+                        editText.setSelection(Math.max(0, Math.min(start, editText.length())),
+                                Math.max(0, Math.min(end, editText.length())));
+                    } catch (RuntimeException ignored) {
+                    }
+                }
+            }
         });
         LinearLayout.LayoutParams kbLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
