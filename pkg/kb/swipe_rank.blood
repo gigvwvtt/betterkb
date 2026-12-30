@@ -118,6 +118,13 @@ pub fn rank(store: ChoiceStore, candidates: [str], text: str, auto_yo: bool, con
     }
     if !mut_moved && list.len() > 1 && context.len() > 0 {
         let lc = context.len()
+        let mut_top_in_ctx = false
+        for j in 0..lc {
+            if lower(context[j]) == l0 {
+                mut_top_in_ctx = true
+                break
+            }
+        }
         let mut_cur: u64 = lc
         let mut_i2: u64 = 0
         while mut_i2 < lc {
@@ -144,7 +151,7 @@ pub fn rank(store: ChoiceStore, candidates: [str], text: str, auto_yo: bool, con
                 mut_swap = i.to_i64()
             }
         }
-        if mut_swap > 0 && mut_cur < lc {
+        if mut_swap > 0 && mut_cur < lc && !mut_top_in_ctx {
             move_to_front(mut list, mut_swap.to_u64())
         }
     }
@@ -331,6 +338,13 @@ test "auto yo promotes ё spelling" {
     let empty: [str] = []
     let ranked = kb.swipe_rank.rank(s, ["актерская", "актёрская"], "", true, empty, .Some("актёрская"))
     assert ranked[0] == "актёрская"
+}
+
+test "context does not reorder when top candidate is already present" {
+    let s = kb.swipe_rank.choice_store()
+    let ctx = ["мир", "пир"]
+    let ranked = kb.swipe_rank.rank(s, ["пир", "мир"], "", false, ctx, .None)
+    assert ranked[0] == "пир"
 }
 
 test "typed choice is suggested after repeated training" {
