@@ -551,8 +551,13 @@ public final class Engine implements AutoCloseable {
     }
 
     public boolean setText(String value) {
+        nativeEngine.setDefer(true);
         boolean r = nativeEngine.setText(value == null ? "" : value);
-        if (r) actFastNoSave();
+        nativeEngine.setDefer(false);
+        if (r) {
+            actFastNoSave();
+            scheduleCandidateRefresh();
+        }
         return r;
     }
 
