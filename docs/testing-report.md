@@ -2,7 +2,7 @@
 
 Дата: 2026-12-30.
 
-## 1. TinyDroid (`D:\My Documents\Downloads\tinydroid-windows`)
+## 1. TinyDroid
 
 Запущен `tinydroid-v0.11.4.exe` (Android 11, экран 540×960, DPI 240, ARM64-трансляция),
 в него установлен и запущен `Fleksy-11.2.1-3672-RU.apk`:
