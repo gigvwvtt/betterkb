@@ -374,8 +374,16 @@ public final class Engine implements AutoCloseable {
     }
 
     public boolean tap(String label) {
+        long t0 = System.nanoTime();
         boolean r = nativeEngine.tap(label);
+        long t1 = System.nanoTime();
         if (r) act();
+        long t2 = System.nanoTime();
+        long nativeMs = (t1 - t0) / 1_000_000L;
+        long actMs = (t2 - t1) / 1_000_000L;
+        if (nativeMs + actMs >= 3) {
+            Log.d("betterkb.perf", "engine.tap=" + label + " native=" + nativeMs + "ms act=" + actMs + "ms");
+        }
         return r;
     }
 
