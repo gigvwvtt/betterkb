@@ -257,11 +257,16 @@ public class BetterKbService extends InputMethodService {
         int deleteBefore = old.length() - prefix;
         syncing = true;
         try {
-            if (deleteBefore > 0) {
-                ic.deleteSurroundingText(deleteBefore, 0);
-            }
-            if (prefix < text.length()) {
-                ic.commitText(text.substring(prefix), 1);
+            ic.beginBatchEdit();
+            try {
+                if (deleteBefore > 0) {
+                    ic.deleteSurroundingText(deleteBefore, 0);
+                }
+                if (prefix < text.length()) {
+                    ic.commitText(text.substring(prefix), 1);
+                }
+            } finally {
+                ic.endBatchEdit();
             }
             lastCommitted = text;
         } finally {
