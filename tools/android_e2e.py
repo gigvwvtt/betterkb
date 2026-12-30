@@ -9,6 +9,7 @@ from the Blood RU layout (arrange_ru) so tests do not hardcode pixels.
 """
 
 import argparse
+import json
 import os
 import re
 import subprocess
@@ -223,17 +224,40 @@ class Results:
     def __init__(self):
         self.passed = 0
         self.failed = 0
+        self.records = []
 
     def check(self, name, cond, detail=""):
         if cond:
             self.passed += 1
+            self.records.append({"kind": "pass", "name": name, "detail": detail})
             print("PASS  " + name + (("  (" + detail + ")") if detail else ""))
         else:
             self.failed += 1
+            self.records.append({"kind": "fail", "name": name, "detail": detail})
             print("FAIL  " + name + (("  (" + detail + ")") if detail else ""))
 
     def info(self, name, detail):
+        self.records.append({"kind": "info", "name": name, "detail": detail})
         print("INFO  " + name + ": " + detail)
+
+    def write_artifacts(self, out_dir, serial=None):
+        os.makedirs(out_dir, exist_ok=True)
+        with open(os.path.join(out_dir, "results.json"), "w", encoding="utf-8") as f:
+            json.dump({"passed": self.passed, "failed": self.failed, "records": self.records}, f, ensure_ascii=False, indent=2)
+        with open(os.path.join(out_dir, "summary.md"), "w", encoding="utf-8") as f:
+            f.write("# betterkb Android e2e\n\n%d passed, %d failed\n\n" % (self.passed, self.failed))
+            f.write("| result | check | detail |\n|---|---|---|\n")
+            for r in self.records:
+                f.write("| %s | %s | %s |\n" % (r["kind"], r["name"].replace("|", "\\|"), r["detail"].replace("|", "\\|").replace("\n", " ")))
+        with open(os.path.join(out_dir, "logcat.txt"), "w", encoding="utf-8") as f:
+            f.write(perf_log(serial=serial))
+        try:
+            p = adb("exec-out", "screencap", "-p", serial=serial, check=False)
+            if p.stdout:
+                with open(os.path.join(out_dir, "screenshot.png"), "wb") as f:
+                    f.write(p.stdout)
+        except Exception:
+            pass
 
 
 def wait_engine_ready(serial=None, timeout=12.0):
@@ -427,6 +451,7 @@ def main():
     ap.add_argument("--scenario", default="all",
                     choices=["all", "start", "type", "swipe", "delete", "settings"])
     ap.add_argument("--self-test", action="store_true", help="run offline self-tests and exit")
+    ap.add_argument("--out", help="write summary.md, results.json, logcat.txt and screenshot.png here")
     args = ap.parse_args()
     if args.self_test:
         return self_test()
@@ -464,6 +489,8 @@ def main():
         scenario_settings(kb, res, serial)
 
     print("\nRESULT %d passed, %d failed" % (res.passed, res.failed))
+    if args.out:
+        res.write_artifacts(args.out, serial=serial)
     return 0 if res.failed == 0 else 1
 
 
