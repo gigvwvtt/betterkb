@@ -38,8 +38,13 @@ pub fn cost_for(count: u64) -> f64 {
 }
 
 pub fn new(lang: kb.lang.Lang) -> Dict {
-    let alpha = lang.alphabet()
-    let n = kb.text.char_count(alpha)
+    new_with_alphabet(lang, lang.alphabet())
+}
+
+/// Create an empty dictionary for a custom alphabet. `alphabet` is an ordered
+/// lowercase string, or "*" to accept any Unicode-letter token (ja/ko/ar/he/vi).
+pub fn new_with_alphabet(lang: kb.lang.Lang, alphabet: str) -> Dict {
+    let n = kb.text.char_count(alphabet)
     let buckets: Vec<Vec<u64>> = []
     let total = n * n
     for _ in 0..total {
@@ -47,7 +52,7 @@ pub fn new(lang: kb.lang.Lang) -> Dict {
     }
     Dict {
         lang: lang,
-        alphabet: alpha,
+        alphabet: alphabet.clone(),
         n_alpha: n,
         entries: [],
         buckets: buckets,
@@ -72,6 +77,9 @@ pub fn Dict.alpha_index(d: Dict, c: u32) -> i64 {
 pub fn Dict.is_word_chars(d: Dict, word: str) -> bool {
     if word.is_empty() {
         return false
+    }
+    if d.alphabet == "*" {
+        return kb.text.is_generic_word(word)
     }
     for c in word.chars() {
         if d.alpha_index(c) < 0 {
@@ -148,7 +156,12 @@ priv fn append_word(mut d: Dict, word: str, count: u64, order: u64, user: bool, 
 
 /// Add all valid entries from a whole "word count" text.
 pub fn load_text(lang: kb.lang.Lang, text: str) -> Dict {
-    let d = new(lang)
+    load_text_with_alphabet(lang, lang.alphabet(), text)
+}
+
+/// Load a "word count" text using an explicit alphabet (see new_with_alphabet).
+pub fn load_text_with_alphabet(lang: kb.lang.Lang, alphabet: str, text: str) -> Dict {
+    let d = new_with_alphabet(lang, alphabet)
     let order = 0
     for line in text.lines() {
         match parse_line(d, line) {
@@ -181,6 +194,11 @@ priv fn raw_first_token(line: str) -> str {
 pub fn load_file(path: str, lang: kb.lang.Lang) -> Dict needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let text = std.sys.Fs.read_text(path)?
     load_text(lang, text)
+}
+
+pub fn load_file_with_alphabet(path: str, lang: kb.lang.Lang, alphabet: str) -> Dict needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let text = std.sys.Fs.read_text(path)?
+    load_text_with_alphabet(lang, alphabet, text)
 }
 
 pub fn Dict.spelling_of(d: Dict, lower: str) -> Option<str> {
@@ -468,6 +486,20 @@ test "loads repository Russian frequency file" {
         assert d.lookup("привет") is .Some(_)
         assert d.is_common("привет")
     }
+}
+
+test "generic alphabets accept star wildcard and custom letters" {
+    let d = kb.dictionary.load_text_with_alphabet(.En, "*", "hello 100\n日本語 50\n한국어 40\n123 9\n、 7\nfoo-bar 5\n")
+    assert d.contains("hello")
+    assert d.contains("日本語")
+    assert d.contains("한국어")
+    assert d.contains("foo-bar")
+    assert !d.contains("123")
+    assert !d.contains("、")
+    let g = kb.dictionary.load_text_with_alphabet(.En, "αβγ", "ΑΒΓ 10\nαβ 5\nabc 3\n")
+    assert g.entries.len() == 2
+    assert g.contains("αβγ") && g.contains("αβ")
+    assert g.spelling_of("αβγ") is .Some("ΑΒΓ")
 }
 
 test "has_common_neighbour detects one-edit neighbours" {

@@ -205,6 +205,27 @@ pub fn Layout.ru() -> Layout {
     Layout { id: .Ru, name: "Russian", keys: keys, width: 1000.0, height: 480.0 }
 }
 
+/// Build a layout for any registry language: three letter rows split from
+/// `lang.rows`, plus en-style bottom controls (ru-style only for ru-RU).
+pub fn Layout.for_language(lang: kb.languages.Language) -> Layout {
+    let keys: Vec<Key> = []
+    let is_ru = lang.tag == "ru-RU"
+    let kb_id: i64 = if is_ru { 2 } else { 1 }
+    let h = 116.0
+    let rows = kb.languages.Language.layout_rows(lang)
+    let i: u64 = 0
+    for row in rows {
+        let y = 60.0 + i.to_f64() * 120.0
+        letter_row(mut keys, row, y, 0.0, 1000.0, h, kb_id)
+        i += 1
+    }
+    let first_id = keys.len().to_i64() + 1
+    add_bottom_controls(mut keys, first_id, kb_id, is_ru)
+    let id: LayoutId = if is_ru { .Ru } else { .En }
+    let width = if is_ru { 1000.0 } else { 1120.0 }
+    Layout { id: id, name: lang.name.clone(), keys: keys, width: width, height: 480.0 }
+}
+
 pub fn Layout.symbols() -> Layout {
     let keys: Vec<Key> = []
     let h = 116.0
@@ -333,6 +354,31 @@ test "nearest key hit testing matches center and in-key lookup" {
     assert match hit { .Some(k) => k.label == "q", .None => false }
     let miss = l.nearest(10.0, 10.0)
     assert match miss { .Some(k) => k.label == "q", .None => false }
+}
+
+test "for_language builds rows and includes every alphabet letter" {
+    provide { std.sys.Host } {
+        let ls = kb.languages.load_registry("data")?
+        let de = kb.languages.find_language(ls, "de-DE").unwrap_or(ls[0].clone())
+        let l = kb.layout.Layout.for_language(de)
+        assert l.letters().len() >= 26
+        assert l.letters().len() == kb.text.char_count(de.alphabet)
+        assert l.name == "German (Germany)"
+        for c in de.alphabet.chars() {
+            let s = std.text.from_scalar(c)
+            assert l.key_by_label(s).is_some()
+        }
+        assert l.key_by_label("123").is_some()
+        assert l.key_by_label("space").is_some()
+        let ar = kb.languages.find_language(ls, "ar-AR").unwrap_or(ls[0].clone())
+        let la = kb.layout.Layout.for_language(ar)
+        assert la.letters().len() == 28
+        assert la.name == "Arabic"
+        let ru = kb.languages.find_language(ls, "ru-RU").unwrap_or(ls[0].clone())
+        let lr = kb.layout.Layout.for_language(ru)
+        assert lr.letters().len() == 33
+        assert lr.key_by_label(",").is_some()
+    }
 }
 
 test "arrange_ru places controls left to right without overlap" {

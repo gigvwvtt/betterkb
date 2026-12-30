@@ -34,6 +34,10 @@ pub fn from_chars(cs: [u32]) -> str {
     out
 }
 
+/// Simple Unicode case mapping for the scripts used by the language registry:
+/// ASCII/Latin-1/Latin Extended-A/B/additional (incl. Turkish İ/ı and
+/// Vietnamese), Greek (incl. tonos/diaeresis), and Cyrillic (Russian plus
+/// Ukrainian, Bulgarian, Serbian and Macedonian extensions).
 pub fn lower_cp(c: u32) -> u32 {
     if c >= 'A' && c <= 'Z' {
         c + 32
@@ -41,6 +45,54 @@ pub fn lower_cp(c: u32) -> u32 {
         c + 32
     } else if c == 1025 {
         1105
+    } else if c >= 0x400 && c <= 0x40F {
+        c + 0x50
+    } else if c == 0x490 {
+        0x491
+    } else if c >= 0xC0 && c <= 0xD6 {
+        c + 0x20
+    } else if c >= 0xD8 && c <= 0xDE {
+        c + 0x20
+    } else if c == 0x178 {
+        0xFF
+    } else if c >= 0x100 && c <= 0x12F && c % 2 == 0 {
+        c + 1
+    } else if c == 0x130 {
+        0x69
+    } else if c >= 0x132 && c <= 0x137 && c % 2 == 0 {
+        c + 1
+    } else if c >= 0x139 && c <= 0x148 && c % 2 == 1 {
+        c + 1
+    } else if c >= 0x14A && c <= 0x177 && c % 2 == 0 {
+        c + 1
+    } else if c >= 0x179 && c <= 0x17E && c % 2 == 1 {
+        c + 1
+    } else if c == 0x1A0 {
+        0x1A1
+    } else if c == 0x1AF {
+        0x1B0
+    } else if c >= 0x218 && c <= 0x21B && c % 2 == 0 {
+        c + 1
+    } else if c == 0x1E9E {
+        0xDF
+    } else if c >= 0x1E00 && c <= 0x1EFF && c % 2 == 0 {
+        c + 1
+    } else if c == 0x386 {
+        0x3AC
+    } else if c == 0x388 {
+        0x3AD
+    } else if c == 0x389 {
+        0x3AE
+    } else if c == 0x38A {
+        0x3AF
+    } else if c == 0x38C {
+        0x3CC
+    } else if c == 0x38E {
+        0x3CD
+    } else if c == 0x38F {
+        0x3CE
+    } else if (c >= 0x391 && c <= 0x3A1) || (c >= 0x3A3 && c <= 0x3AB) {
+        c + 0x20
     } else {
         c
     }
@@ -51,8 +103,64 @@ pub fn upper_cp(c: u32) -> u32 {
         c - 32
     } else if c >= 1072 && c <= 1103 {
         c - 32
-    } else if c == 1105 {
-        1025
+    } else if c >= 0x450 && c <= 0x45F {
+        c - 0x50
+    } else if c == 0x491 {
+        0x490
+    } else if c >= 0xE0 && c <= 0xF6 {
+        c - 0x20
+    } else if c >= 0xF8 && c <= 0xFE {
+        c - 0x20
+    } else if c == 0xFF {
+        0x178
+    } else if c >= 0x101 && c <= 0x12F && c % 2 == 1 {
+        c - 1
+    } else if c == 0x131 {
+        0x49
+    } else if c >= 0x133 && c <= 0x137 && c % 2 == 1 {
+        c - 1
+    } else if c >= 0x13A && c <= 0x148 && c % 2 == 0 {
+        c - 1
+    } else if c >= 0x14B && c <= 0x177 && c % 2 == 1 {
+        c - 1
+    } else if c >= 0x17A && c <= 0x17E && c % 2 == 0 {
+        c - 1
+    } else if c == 0x17F {
+        0x53
+    } else if c == 0x1A1 {
+        0x1A0
+    } else if c == 0x1B0 {
+        0x1AF
+    } else if c >= 0x219 && c <= 0x21B && c % 2 == 1 {
+        c - 1
+    } else if c == 0xDF {
+        0x1E9E
+    } else if c >= 0x1E01 && c <= 0x1EFF && c % 2 == 1 {
+        c - 1
+    } else if c >= 0x3B1 && c <= 0x3C1 {
+        c - 0x20
+    } else if c == 0x3C2 {
+        0x3A3
+    } else if c >= 0x3C3 && c <= 0x3C9 {
+        c - 0x20
+    } else if c == 0x3CA {
+        0x3AA
+    } else if c == 0x3CB {
+        0x3AB
+    } else if c == 0x3AC {
+        0x386
+    } else if c == 0x3AD {
+        0x388
+    } else if c == 0x3AE {
+        0x389
+    } else if c == 0x3AF {
+        0x38A
+    } else if c == 0x3CC {
+        0x38C
+    } else if c == 0x3CD {
+        0x38E
+    } else if c == 0x3CE {
+        0x38F
     } else {
         c
     }
@@ -97,8 +205,82 @@ pub fn is_cyrillic_letter(c: u32) -> bool {
     c == 1105 || c == 1025 || (c >= 1040 && c <= 1103)
 }
 
+pub fn is_latin_letter(c: u32) -> bool {
+    is_ascii_letter(c)
+        || c == 0xAA || c == 0xB5 || c == 0xBA
+        || (c >= 0xC0 && c <= 0xD6)
+        || (c >= 0xD8 && c <= 0xF6)
+        || (c >= 0xF8 && c <= 0x24F)
+        || (c >= 0x1E00 && c <= 0x1EFF)
+        || (c >= 0xFB00 && c <= 0xFB06)
+}
+
+pub fn is_greek_letter(c: u32) -> bool {
+    (c >= 0x386 && c <= 0x3CE && c != 0x387 && c != 0x38B && c != 0x3A2)
+        || (c >= 0x3D0 && c <= 0x3FF)
+        || (c >= 0x1F00 && c <= 0x1FFF)
+}
+
+/// All Cyrillic letters incl. Ukrainian/Bulgarian/Serbian/Macedonian
+/// extensions (combining Cyrillic marks U+0483..U+0489 excluded).
+pub fn is_cyrillic_ext_letter(c: u32) -> bool {
+    c >= 0x400 && c <= 0x4FF && !(c >= 0x483 && c <= 0x489)
+}
+
+pub fn is_arabic_letter(c: u32) -> bool {
+    (c >= 0x620 && c <= 0x64A)
+        || (c >= 0x66E && c <= 0x66F)
+        || (c >= 0x671 && c <= 0x6D3)
+        || c == 0x6D5
+        || (c >= 0x6E5 && c <= 0x6E6)
+        || (c >= 0x6FA && c <= 0x6FC)
+        || c == 0x6FF
+        || (c >= 0x750 && c <= 0x77F)
+}
+
+pub fn is_hebrew_letter(c: u32) -> bool {
+    c >= 0x5D0 && c <= 0x5EA
+}
+
+pub fn is_cjk_kana_hangul(c: u32) -> bool {
+    (c >= 0x3041 && c <= 0x3096)
+        || (c >= 0x309D && c <= 0x309F)
+        || (c >= 0x30A1 && c <= 0x30FA)
+        || (c >= 0x30FC && c <= 0x30FF)
+        || c == 0x3005 || c == 0x3006 || c == 0x3007
+        || (c >= 0x3400 && c <= 0x4DBF)
+        || (c >= 0x4E00 && c <= 0x9FFF)
+        || (c >= 0x1100 && c <= 0x11FF)
+        || (c >= 0x3131 && c <= 0x318E)
+        || (c >= 0xAC00 && c <= 0xD7A3)
+        || (c >= 0xFF66 && c <= 0xFF9F)
+        || (c >= 0x20000 && c <= 0x2FA1F)
+}
+
 pub fn is_letter_cp(c: u32) -> bool {
-    is_ascii_letter(c) || is_cyrillic_letter(c)
+    is_latin_letter(c)
+        || is_greek_letter(c)
+        || is_cyrillic_ext_letter(c)
+        || is_arabic_letter(c)
+        || is_hebrew_letter(c)
+        || is_cjk_kana_hangul(c)
+}
+
+/// Token filter for the "*" alphabet (ja/ko/ar/he/vi): Unicode letters or
+/// apostrophe/hyphen after simple lowercasing. Digits, punctuation and
+/// combining marks are rejected.
+pub fn is_generic_word(s: str) -> bool {
+    if s.is_empty() {
+        return false
+    }
+    for c in s.chars() {
+        let lc = lower_cp(c)
+        if is_letter_cp(lc) || c == '-' || c == '\'' || c == 8217 {
+            continue
+        }
+        return false
+    }
+    true
 }
 
 pub fn is_cyrillic_word(s: str) -> bool {
@@ -310,6 +492,33 @@ test "Russian alphabet has 33 letters with ё at index 6" {
     assert kb.text.ru_index('a') == -1
     assert kb.text.in_ru_alphabet("привет")
     assert !kb.text.in_ru_alphabet("привет-мир")
+}
+
+test "case folding covers Latin extended, Greek and extended Cyrillic" {
+    assert kb.text.lower("ÄÖÜẞ") == "äöüß"
+    assert kb.text.upper("äöüß") == "ÄÖÜẞ"
+    assert kb.text.lower("ŁŃŚŹŻ") == "łńśźż"
+    assert kb.text.upper("łńśźż") == "ŁŃŚŹŻ"
+    assert kb.text.lower("ΆΈΉΊΌΎΏΣ") == "άέήίόύώσ"
+    assert kb.text.upper("άέήίόύώσς") == "ΆΈΉΊΌΎΏΣΣ"
+    assert kb.text.lower("ҐЄІЇЂЈЉЊЋЌЏЃЅ") == "ґєіїђјљњћќџѓѕ"
+    assert kb.text.upper("ґєіїђјљњћќџѓѕ") == "ҐЄІЇЂЈЉЊЋЌЏЃЅ"
+    assert kb.text.lower("İSTANBUL") == "istanbul"
+    assert kb.text.upper("ı") == "I"
+    assert kb.text.lower("ẠẾỘƠƯ") == "ạếộơư"
+    assert kb.text.upper("ạếộơư") == "ẠẾỘƠƯ"
+}
+
+test "letter classification covers registry scripts" {
+    assert kb.text.is_letter_cp('ж') && kb.text.is_letter_cp('ё') && kb.text.is_letter_cp('ґ')
+    assert kb.text.is_letter_cp('α') && kb.text.is_letter_cp('ά') && kb.text.is_letter_cp('Σ')
+    assert kb.text.is_letter_cp('é') && kb.text.is_letter_cp('ł') && kb.text.is_letter_cp('ş')
+    assert kb.text.is_letter_cp('ش') && kb.text.is_letter_cp('א')
+    assert kb.text.is_letter_cp('の') && kb.text.is_letter_cp('한') && kb.text.is_letter_cp('中')
+    assert !kb.text.is_letter_cp('1') && !kb.text.is_letter_cp('.') && !kb.text.is_letter_cp('،')
+    assert kb.text.is_generic_word("日本語") && kb.text.is_generic_word("한국어")
+    assert kb.text.is_generic_word("l'homme") && kb.text.is_generic_word("по-українськи")
+    assert !kb.text.is_generic_word("123") && !kb.text.is_generic_word("、") && !kb.text.is_generic_word("")
 }
 
 test "word helpers" {
