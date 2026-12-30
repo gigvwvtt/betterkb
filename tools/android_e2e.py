@@ -239,7 +239,7 @@ class Results:
 def wait_engine_ready(serial=None, timeout=12.0):
     deadline = time.time() + timeout
     while time.time() < deadline:
-        if "EngineHolder open" in perf_log(serial=serial):
+        if "keyboard ready" in perf_log(serial=serial):
             return True
         time.sleep(0.15)
     return False
@@ -260,7 +260,7 @@ def launch_main(serial=None, clear_logs=True):
 
 def parse_metrics(log):
     taps = re.findall(r"engine\.tap=(\S+) native=(\d+)ms act=(\d+)ms", log)
-    cands = re.findall(r"candidates bg=(\d+)ms refresh=(\d+)ms(?:\s*(.*))?", log)
+    cands = re.findall(r"candidates bg=(\d+)ms refresh=(\d+)ms(.*)", log)
     launch = re.search(r"EngineHolder open (\d+)ms", log)
     init = re.search(r"engine init native=(\d+)ms state=(\d+)ms refresh=(\d+)ms", log)
     return {

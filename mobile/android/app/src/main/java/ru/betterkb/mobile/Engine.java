@@ -151,6 +151,9 @@ public final class Engine implements AutoCloseable {
             Log.d("betterkb.perf", "engine init native=" + ((t1 - t0) / 1_000_000L)
                     + "ms state=" + ((t2 - t1) / 1_000_000L)
                     + "ms refresh=" + ((t3 - t2) / 1_000_000L) + "ms");
+            candidateExecutor.execute(() -> {
+                if (nativeEngine.isOpen()) nativeEngine.stateJson();
+            });
         }
     }
 

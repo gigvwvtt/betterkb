@@ -260,6 +260,7 @@ public class KeyboardView extends View {
             lastLayoutKey = engine.layoutKey();
             requestLayout();
             invalidate();
+            android.util.Log.d(TAG, "keyboard ready " + engine.layout().keys.size() + " keys");
             if (listener != null) listener.onThemeChanged(engine.theme());
         }
     }
