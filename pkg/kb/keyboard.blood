@@ -1213,6 +1213,20 @@ pub fn cycle_candidate(mut k: Keyboard, delta: i32) -> bool {
     } else {
         rotate_right(mut k.candidates)
     }
+    if k.candidate_kind == .Predictions && !k.candidates.is_empty() {
+        let b = current_word_bounds(k)
+        if b.0 < b.1 {
+            let old = kb.text.char_slice(k.editor.text, b.0, b.1)
+            let cand = k.candidates[0].clone()
+            let cp0 = if cand.is_empty() { 0 } else { kb.text.cp_index(cand, 0) }
+            if cp0 > 0x2000 && kb.text.is_letter_cp(cp0) {
+                let old_first = if old.is_empty() { 0 } else { kb.text.cp_index(old, 0) }
+                let old_upper = old_first != 0 && old_first == kb.text.upper_cp(old_first) && old_first != kb.text.lower_cp(old_first)
+                let chosen = if old_upper { kb.text.cap_first(cand) } else { cand }
+                k.editor.replace_range(b.0, b.1, chosen)
+            }
+        }
+    }
     true
 }
 

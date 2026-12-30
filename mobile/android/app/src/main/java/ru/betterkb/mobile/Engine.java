@@ -3,6 +3,7 @@ package ru.betterkb.mobile;
 import android.graphics.Color;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -168,6 +169,7 @@ public final class Engine implements AutoCloseable {
 
     private void saveStateNow() {
         if (!nativeEngine.isOpen()) return;
+        long t0 = System.nanoTime();
         String state = nativeEngine.exportState();
         if (state == null || state.isEmpty()) return;
         try {
@@ -178,6 +180,8 @@ public final class Engine implements AutoCloseable {
             }
         } catch (IOException ignored) {
         }
+        long ms = (System.nanoTime() - t0) / 1_000_000L;
+        if (ms >= 4) Log.d("betterkb.perf", "saveState " + state.length() + " chars " + ms + "ms");
     }
 
     public boolean isOpen() {
@@ -197,8 +201,10 @@ public final class Engine implements AutoCloseable {
 
     public void refresh() {
         if (!nativeEngine.isOpen()) return;
+        long t0 = System.nanoTime();
         String json = nativeEngine.stateJson();
         if (json == null || json.isEmpty()) return;
+        final int jsonLen = json.length();
         try {
             JSONObject o = new JSONObject(json);
             text = o.optString("text", text);
@@ -267,6 +273,8 @@ public final class Engine implements AutoCloseable {
             }
         } catch (JSONException ignored) {
         }
+        long ms = (System.nanoTime() - t0) / 1_000_000L;
+        if (ms >= 3) Log.d("betterkb.perf", "refresh " + jsonLen + " chars " + ms + "ms");
     }
 
     private void reloadLayout() {

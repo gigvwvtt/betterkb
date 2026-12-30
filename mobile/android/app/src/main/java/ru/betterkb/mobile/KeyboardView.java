@@ -59,6 +59,7 @@ public class KeyboardView extends View {
     private static final String ICON_THEMES = "\ue90d";
 
     private static final String[] TOOLBAR_ACTIONS = {"lang", "emoji", "clipboard", "editor", "launcher", "themes", "settings"};
+    private static final String TAG = "betterkb.perf";
 
     private final float density;
     private final float toolbarH;
@@ -381,6 +382,7 @@ public class KeyboardView extends View {
 
     private void afterChange() {
         if (!isReady()) return;
+        long t0 = System.nanoTime();
         String now = engine.text();
         String layoutKey = engine.layoutKey();
         if (!layoutKey.equals(lastLayoutKey)) {
@@ -392,6 +394,8 @@ public class KeyboardView extends View {
             if (listener != null) listener.onTextChanged(now);
         }
         invalidate();
+        long ms = (System.nanoTime() - t0) / 1_000_000L;
+        if (ms >= 4) android.util.Log.d(TAG, "afterChange " + ms + "ms");
     }
 
     private void feedback() {
@@ -901,7 +905,10 @@ public class KeyboardView extends View {
         Engine.Layout layout = engine.layout();
         double[] xs = {layout.width * 0.65, layout.width * 0.35};
         double[] ys = {layout.height * 0.5, layout.height * 0.5};
-        if (engine.swipe(xs, ys, 80)) afterChange();
+        long t0 = System.nanoTime();
+        boolean ok = engine.swipe(xs, ys, 80);
+        android.util.Log.d(TAG, "sideDelete ok=" + ok + " " + ((System.nanoTime() - t0) / 1_000_000L) + "ms");
+        if (ok) afterChange();
         feedback();
     }
 
@@ -1048,7 +1055,12 @@ public class KeyboardView extends View {
                     float dy = y - downY;
                     if (!candidateFlickHandled && Math.abs(dy) > Math.max(20f * density, touchSlop * 1.5f)) {
                         candidateFlickHandled = true;
-                        if (engine.cycle(dy > 0 ? 1 : -1)) {
+                        long t0 = System.nanoTime();
+                        boolean ok = engine.cycle(dy > 0 ? 1 : -1);
+                        android.util.Log.d(TAG, "candFlick delta=" + (dy > 0 ? 1 : -1) + " ok=" + ok
+                                + " cand=" + engine.candidates().size()
+                                + " " + ((System.nanoTime() - t0) / 1_000_000L) + "ms");
+                        if (ok) {
                             afterChange();
                             feedback();
                         }
@@ -1215,7 +1227,12 @@ public class KeyboardView extends View {
                     float flickThreshold = Math.max(24f * density, touchSlop * 1.5f);
                     if (duration <= 420 && Math.abs(dyUp) > flickThreshold
                             && Math.abs(dyUp) > Math.abs(dxUp) * 1.2f) {
-                        if (engine.cycle(dyUp > 0 ? 1 : -1)) {
+                        long t0 = System.nanoTime();
+                        boolean ok = engine.cycle(dyUp > 0 ? 1 : -1);
+                        android.util.Log.d(TAG, "flick delta=" + (dyUp > 0 ? 1 : -1) + " dur=" + duration
+                                + " ok=" + ok + " cand=" + engine.candidates().size()
+                                + " " + ((System.nanoTime() - t0) / 1_000_000L) + "ms");
+                        if (ok) {
                             afterChange();
                             feedback();
                         }
@@ -1237,7 +1254,10 @@ public class KeyboardView extends View {
                     long duration = Math.max(1L, SystemClock.uptimeMillis() - downTime);
                     Engine eng = engine;
                     resetTouch();
-                    eng.swipe(xs, ys, duration);
+                    long t0 = System.nanoTime();
+                    boolean done = eng.swipe(xs, ys, duration);
+                    long ms = (System.nanoTime() - t0) / 1_000_000L;
+                    android.util.Log.d(TAG, "swipe trace=" + xs.length + " dur=" + duration + " done=" + done + " " + ms + "ms");
                     afterChange();
                     invalidate();
                     return true;
@@ -1258,9 +1278,18 @@ public class KeyboardView extends View {
                             if (listener != null) listener.onOpenEmoji();
                         } else if (tapped.kind == 14 && punctuation.isPeriodKey(tapped.label)) {
                             String symbol = punctuation.takeAndReset();
-                            if (engine.tap(symbol)) afterChange();
-                        } else if (engine.tap(tapped.label)) {
-                            afterChange();
+                            long t0 = System.nanoTime();
+                            boolean ok = engine.tap(symbol);
+                            android.util.Log.d(TAG, "tap punct=" + symbol + " ok=" + ok
+                                    + " " + ((System.nanoTime() - t0) / 1_000_000L) + "ms");
+                            if (ok) afterChange();
+                        } else {
+                            long t0 = System.nanoTime();
+                            boolean ok = engine.tap(tapped.label);
+                            long ms = (System.nanoTime() - t0) / 1_000_000L;
+                            android.util.Log.d(TAG, "tap=" + tapped.label + " ok=" + ok + " " + ms
+                                    + "ms cand=" + engine.candidates().size() + " text=" + engine.text().length());
+                            if (ok) afterChange();
                         }
                     }
                 } else {
