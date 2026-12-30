@@ -1,0 +1,35 @@
+# Документация betterkb
+
+Полный набор инструкций по сборке, установке, использованию и разработке проекта.
+
+## Руководства
+
+| Документ | О чём |
+|---|---|
+| [build.md](build.md) | Сборка desktop-версии (CLI/REPL) и Android APK: требования, `mobile/build.ps1`, ручная сборка, release/debug, подпись, проверка и очистка |
+| [android.md](android.md) | Android-приложение: установка APK, включение IME-клавиатуры, использование, отладка через adb, архитектура и ограничения |
+| [usage.md](usage.md) | Использование CLI и интерактивного REPL: все команды, примеры, каталог данных |
+| [development.md](development.md) | Структура репозитория, архитектура движка, автотесты, работа с данными, Python-инструменты, чек-лист изменений |
+| [troubleshooting.md](troubleshooting.md) | Частые ошибки и способы их решения |
+
+## Справочные материалы
+
+| Документ | О чём |
+|---|---|
+| [../README.md](../README.md) | Обзор проекта, быстрый старт, состав пакетов, лицензии данных |
+| [../mobile/README.md](../mobile/README.md) | Android-приложение: возможности, архитектура, сборка и проверка |
+| [feature-matrix.md](feature-matrix.md) | Матрица перенесённых функций Fleksy Wave RU и пробелов |
+| [reverse-engineering.md](reverse-engineering.md) | Отчёт о реверс-инжиниринге исходного APK |
+| [testing-report.md](testing-report.md) | Отчёт о функциональном тестировании |
+
+## Коротко: собрать APK
+
+```powershell
+# из корня репозитория (D:\repos\personal\betterkb)
+pwsh -File mobile\build.ps1            # debug  -> build\betterkb-mobile-debug.apk
+pwsh -File mobile\build.ps1 -Release   # release -> build\betterkb-mobile-release.apk
+adb install -r build\betterkb-mobile-release.apk
+```
+
+Подробности по требованиям и окружению — в [build.md](build.md), по установке
+и включению клавиатуры — в [android.md](android.md).

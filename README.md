@@ -15,6 +15,16 @@
 > функций и пробелов — в [docs/feature-matrix.md](docs/feature-matrix.md),
 > отчёт о реверс-инжиниринге — в [docs/reverse-engineering.md](docs/reverse-engineering.md).
 
+## Документация
+
+- [docs/README.md](docs/README.md) — оглавление всех руководств.
+- [docs/build.md](docs/build.md) — сборка desktop-версии и Android APK (требования, debug/release, ручная сборка, подпись, проверка, очистка).
+- [docs/android.md](docs/android.md) — установка APK, включение IME-клавиатуры, использование, отладка через adb, ограничения.
+- [docs/usage.md](docs/usage.md) — все команды CLI и REPL с примерами.
+- [docs/development.md](docs/development.md) — архитектура, автотесты, данные и Python-инструменты, чек-лист изменений.
+- [docs/troubleshooting.md](docs/troubleshooting.md) — частые ошибки и решения.
+- [mobile/README.md](mobile/README.md) — Android-приложение: возможности, архитектура, сборка.
+
 ## Быстрый старт
 
 Требуется Blood 0.0.25 (Windows: Clang 16+, lld-link, MSVC Build Tools; проверка:
@@ -22,7 +32,7 @@
 
 ```powershell
 cd D:\repos\personal\betterkb
-blood test                       # 76 тестов: движок, свайп, RNW2/nwpv3, ассеты, языки, ML, CLI
+blood test                       # 78 тестов: движок, свайп, RNW2/nwpv3, ассеты, языки, ML, CLI, mobile ABI
 blood check
 blood lint                       # только advice-подсказки, без warning'ов
 
@@ -49,6 +59,25 @@ blood build -o ..\..\build\betterkb.exe
 
 Данные ищутся в каталоге `data` (или `../../data` при запуске из `app/betterkb`);
 переопределяется переменной `BETTERKB_DATA`.
+
+### Мобильное приложение (Android)
+
+Собраны установочные APK: `build/betterkb-mobile-release.apk` (~4.8 МБ) и
+`build/betterkb-mobile-debug.apk` (~5.5 МБ). Это настоящая Android-клавиатура
+(IME-сервис `ru.betterkb.mobile/.BetterKbService`) плюс экран-демо: раскладки
+RU/EN, набор, автокоррекция, строка кандидатов, next-word, свайп-набор, темы,
+повтор удаления. Логика ввода — Blood-движок в `libbetterkb_core.so` через JNI;
+Java-слой отвечает за отрисовку и ввод. Подробная инструкция по сборке —
+[docs/build.md](docs/build.md), установка и включение клавиатуры —
+[docs/android.md](docs/android.md), описание приложения —
+[mobile/README.md](mobile/README.md), скриншоты —
+[docs/mobile-main.png](docs/mobile-main.png) и
+[docs/mobile-swipe.png](docs/mobile-swipe.png).
+
+```powershell
+pwsh -File mobile\build.ps1 -Release   # -> build\betterkb-mobile-release.apk
+adb install -r build\betterkb-mobile-release.apk
+```
 
 ### Пример REPL
 
@@ -104,6 +133,8 @@ text: Привет. |
 | `pkg/kb/privacy.blood` | офлайн-политика `WaveOffline`/`WavePrivacy`, список tracker-файлов |
 | `pkg/kb/keyboard.blood` | интеграция: ввод, автокоррекция, подсказки, свайп, next-word, жесты пробела, темы, расширения, блокировки |
 | `app/betterkb/main.blood` | CLI и интерактивный REPL |
+| `app/betterkb-mobile/mobile.blood` | C ABI движка для Android (`bkb_open/state/layout/tap/swipe/...`), JSON состояния и раскладки, handle через `std.hot.box_*` |
+| `mobile/` | Android-приложение: Java IME-сервис `BetterKbService` + демо `MainActivity`, `KeyboardView`, `NativeEngine`, JNI-мост `betterkb_jni.c`, Gradle-проект и `build.ps1` |
 
 ## Данные и лицензии
 
