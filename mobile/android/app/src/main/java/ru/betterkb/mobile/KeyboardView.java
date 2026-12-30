@@ -120,7 +120,9 @@ public class KeyboardView extends View {
     private boolean punctFlickHandled = false;
     private boolean candidateFlickHandled = false;
     private boolean sideDeleteActive = false;
+    private boolean sideDeleteCandidate = false;
     private Runnable sideDeleteRepeat;
+    private Runnable sideDeleteHold;
     private final PunctuationCycle punctuation = new PunctuationCycle();
     private String spaceLabelMode = "layout";
     private String sizeKey = "M";
@@ -915,6 +917,13 @@ public class KeyboardView extends View {
         }
     }
 
+    private void cancelSideDeleteHold() {
+        if (sideDeleteHold != null) {
+            handler.removeCallbacks(sideDeleteHold);
+            sideDeleteHold = null;
+        }
+    }
+
     private void deleteWordOnce() {
         if (!isReady()) return;
         Engine.Layout layout = engine.layout();
@@ -959,7 +968,9 @@ public class KeyboardView extends View {
         punctFlickHandled = false;
         candidateFlickHandled = false;
         sideDeleteActive = false;
+        sideDeleteCandidate = false;
         cancelSideDeleteRepeat();
+        cancelSideDeleteHold();
     }
 
     private void showKeyboardMenu() {
@@ -1120,14 +1131,26 @@ public class KeyboardView extends View {
                     cancelAccentTimer();
                     cancelDeleteRepeat();
                 }
-                if (swiping && !sideDeleteActive && downKeyIndex >= 0
-                        && dx < -Math.max(48f * density, getWidth() * 0.09f)
-                        && Math.abs(dy) < Math.max(30f * density, touchSlop * 2f)) {
+                float sideDx = Math.max(48f * density, getWidth() * 0.09f);
+                float sideDy = Math.max(32f * density, touchSlop * 2f);
+                if (sideDeleteCandidate && (Math.abs(dy) > sideDy || dx > -moveSlop)) {
+                    sideDeleteCandidate = false;
+                    cancelSideDeleteHold();
+                }
+                if (swiping && !sideDeleteActive && !sideDeleteCandidate && downKeyIndex >= 0
+                        && dx < -sideDx && Math.abs(dy) < sideDy) {
                     Engine.Key startKey = engine.layout().keys.get(downKeyIndex);
                     if (startKey.kind != 5 && startKey.kind != 14) {
                         cancelAccentTimer();
-                        startSideDeleteRepeat();
-                        return true;
+                        sideDeleteCandidate = true;
+                        sideDeleteHold = () -> {
+                            sideDeleteHold = null;
+                            if (!sideDeleteCandidate || sideDeleteActive || !isReady()) return;
+                            sideDeleteCandidate = false;
+                            trace.clear();
+                            startSideDeleteRepeat();
+                        };
+                        handler.postDelayed(sideDeleteHold, 320);
                     }
                 }
                 if (swiping && downKeyIndex >= 0) {
@@ -1234,6 +1257,21 @@ public class KeyboardView extends View {
                     resetTouch();
                     invalidate();
                     return true;
+                }
+                if (sideDeleteCandidate && !sideDeleteActive) {
+                    cancelSideDeleteHold();
+                    float dxUp = x - downX;
+                    float dyUp = y - downY;
+                    float sideDx = Math.max(48f * density, getWidth() * 0.09f);
+                    float sideDy = Math.max(32f * density, touchSlop * 2f);
+                    boolean straightLeft = dxUp < -sideDx && Math.abs(dyUp) < sideDy;
+                    sideDeleteCandidate = false;
+                    if (straightLeft) {
+                        deleteWordOnce();
+                        resetTouch();
+                        invalidate();
+                        return true;
+                    }
                 }
                 if (swiping && downKeyIndex >= 0) {
                     long duration = SystemClock.uptimeMillis() - downTime;
