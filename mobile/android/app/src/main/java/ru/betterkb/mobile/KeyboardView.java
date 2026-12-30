@@ -213,6 +213,13 @@ public class KeyboardView extends View {
         if (engine != null) return;
         engine = new Engine(dataDir, "ru");
         if (engine.isOpen()) {
+            SharedPreferences prefs = getContext().getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE);
+            if (!prefs.getBoolean("auto_caps_off_v1", false)) {
+                engine.setSetting("autoCapsBox", false);
+                prefs.edit().putBoolean("auto_caps_off_v1", true).apply();
+            }
+            String savedLang = prefs.getString("language", "");
+            if (!savedLang.isEmpty()) engine.setLanguage(savedLang);
             String saved = getContext().getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE)
                     .getString("theme", "");
             if (saved.isEmpty()) {
@@ -258,11 +265,27 @@ public class KeyboardView extends View {
     }
 
     public void setLanguage(String code) {
-        if (!isReady()) return;
+        if (!isReady() || code == null || code.isEmpty()) return;
+        getContext().getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE)
+                .edit().putString("language", code).apply();
         if (!code.equals(engine.lang())) {
             engine.setLanguage(code);
             lastText = engine.text();
             invalidate();
+        }
+    }
+
+    public String rememberedLanguage() {
+        return getContext().getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE)
+                .getString("language", "");
+    }
+
+    public void toggleLanguage() {
+        if (!isReady()) return;
+        if (engine.toggleLanguage()) {
+            getContext().getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE)
+                    .edit().putString("language", engine.lang()).apply();
+            afterChange();
         }
     }
 
@@ -334,7 +357,6 @@ public class KeyboardView extends View {
 
     private void afterChange() {
         if (!isReady()) return;
-        engine.refresh();
         String now = engine.text();
         String layoutKey = engine.layoutKey();
         if (!layoutKey.equals(lastLayoutKey)) {
@@ -885,10 +907,7 @@ public class KeyboardView extends View {
                 case 5: listener.onOpenLauncher(); return true;
                 case 6: listener.onOpenThemes(); return true;
                 case 7:
-                    if (engine != null) {
-                        engine.toggleLanguage();
-                        afterChange();
-                    }
+                    toggleLanguage();
                     return true;
                 default: return false;
             }
@@ -1028,7 +1047,8 @@ public class KeyboardView extends View {
                 if (!tracking) return true;
                 float dx = x - downX;
                 float dy = y - downY;
-                if (!swiping && Math.hypot(dx, dy) > touchSlop) {
+                float moveSlop = Math.max(touchSlop, 14f * density);
+                if (!swiping && Math.hypot(dx, dy) > moveSlop) {
                     swiping = true;
                     cancelAccentTimer();
                     cancelDeleteRepeat();
@@ -1123,8 +1143,7 @@ public class KeyboardView extends View {
                 if (spaceSwipeSwitch) {
                     resetTouch();
                     feedback();
-                    engine.toggleLanguage();
-                    afterChange();
+                    toggleLanguage();
                     invalidate();
                     return true;
                 }

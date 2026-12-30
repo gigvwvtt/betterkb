@@ -200,6 +200,9 @@ pub fn sentence_start(text: str) -> bool {
 }
 
 pub fn effective_shift(k: Keyboard) -> kb.settings.ShiftState {
+    if !k.settings.auto_caps {
+        return k.shift
+    }
     if k.caps_all {
         return .CapsLock
     }
@@ -229,7 +232,7 @@ pub fn set_input(mut k: Keyboard, input_type: u32, caps_mode: u32) {
     let variation = input_type & 4080
     k.allow_swipe = cls == 1 && variation != 128 && variation != 144 && variation != 224
     k.caps_all = (caps_mode & 4096) != 0
-    k.caps_words = (caps_mode & 8192) != 0 && !k.caps_all
+    k.caps_words = (caps_mode & 8192) != 0 && (caps_mode & 16384) == 0 && !k.caps_all
     if cls == 2 && k.mode == .Letters {
         k.mode = .NumberPad
     } else if cls == 1 && k.mode == .NumberPad {
@@ -370,19 +373,6 @@ pub fn refresh_candidates(mut k: Keyboard) {
             push_unique(mut raw, w)
             if raw.len() >= 5 {
                 break
-            }
-        }
-    }
-    if raw.len() < 5 {
-        let maxd = if kb.text.char_count(lc) <= 4 { 1 } else { 2 }
-        let fz = dict_fuzzy(k, lc.clone(), 6, maxd, 3000)
-        for pair in fz {
-            let lw = kb.text.lower(pair.0)
-            if lw != lc {
-                push_unique(mut raw, pair.0.clone())
-                if raw.len() >= 5 {
-                    break
-                }
             }
         }
     }
@@ -642,6 +632,19 @@ fn predict_next_word(mut k: Keyboard) {
     }
 }
 
+fn preserve_case(word: str, lc: str, best: str) -> str {
+    if word == kb.text.upper(word.clone()) && word != lc {
+        kb.text.upper(best.clone())
+    } else {
+        let first = kb.text.cp_index(word, 0)
+        if first == kb.text.upper_cp(first) && first != kb.text.lower_cp(first) {
+            kb.text.cap_first(best.clone())
+        } else {
+            best.clone()
+        }
+    }
+}
+
 /// Autocorrect the word before the cursor. Returns true when text was replaced.
 pub fn commit_current_word(mut k: Keyboard) -> bool {
     if k.editor.has_selection() {
@@ -661,14 +664,54 @@ pub fn commit_current_word(mut k: Keyboard) -> bool {
         }
     }
     let lc = kb.text.lower(word)
-    if dict_contains(k, lc.clone()) {
+    let wlen = kb.text.char_count(lc)
+    if wlen == 0 {
         return false
     }
-    let wlen = kb.text.char_count(lc)
+    let known = dict_contains(k, lc.clone())
+    let maxd: u64 = if wlen <= 4 { 1 } else { 2 }
+    if known {
+        let typed_count = match k.lang {
+            .Ru => k.ru_dict.word_count(lc.clone()),
+            .En => k.en_dict.word_count(lc.clone()),
+        }
+        // Valid but very rare words can still be typos ("веером" -> "вечером").
+        if typed_count == 0 || typed_count >= 500 {
+            return false
+        }
+        let fuzzy = dict_fuzzy(k, lc.clone(), 8, maxd, 6000)
+        let mut_replacement: Option<str> = .None
+        for pair in fuzzy {
+            let cand = pair.0.clone()
+            let cand_lc = kb.text.lower(cand.clone())
+            let cand_count = match k.lang {
+                .Ru => k.ru_dict.word_count(cand_lc),
+                .En => k.en_dict.word_count(cand_lc),
+            }
+            if cand_count >= 1000 && cand_count >= typed_count * 20 && !k.blocked.is_blocked(cand.clone()) {
+                mut_replacement = .Some(cand)
+                break
+            }
+        }
+        let repl = match mut_replacement {
+            .Some(v) => v,
+            .None => return false,
+        }
+        let corrected = preserve_case(word, lc.clone(), repl)
+        if corrected == word {
+            return false
+        }
+        k.editor.replace_range(start, end, corrected.clone())
+        k.has_autocorrect = true
+        k.autocorrect_start = start
+        k.autocorrect_end = start + kb.text.char_count(corrected.clone())
+        k.autocorrect_from = word
+        k.autocorrect_to = corrected
+        return true
+    }
     if k.settings.typo_guard && wlen <= 1 {
         return false
     }
-    let maxd: u64 = if wlen <= 4 { 1 } else { 2 }
     let mut_best: Option<str> = .None
     let context_before = kb.text.char_slice(k.editor.text, 0, start)
     // WaveRowLogic.enforce(learned-choice): consistently typed replacement
@@ -1509,6 +1552,49 @@ test "Russian typing, emoji suggestion, next-word prediction and autocorrect" {
         assert kb.keyboard.text_of(k) == "Привет превет"
         let _ = kb.keyboard.tap_key(mut k, "space")
         assert kb.keyboard.text_of(k) == "Привет привет "
+    }
+}
+
+test "autocaps only sentence start unless CAP_MODE_WORDS bit is set" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", true)
+        let k = kb.keyboard.load("data", st.clone())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_input(mut k, 1, 16384)
+        for c in "привет".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        for c in "мир".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        assert kb.keyboard.text_of(k) == "Привет мир"
+        let k2 = kb.keyboard.load("data", st.clone())?
+        kb.keyboard.set_language(mut k2, .Ru)
+        kb.keyboard.set_input(mut k2, 1, 8192)
+        for c in "привет".chars() {
+            let _ = kb.keyboard.tap_key(mut k2, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k2, "space")
+        for c in "мир".chars() {
+            let _ = kb.keyboard.tap_key(mut k2, std.text.from_scalar(c))
+        }
+        assert kb.keyboard.text_of(k2) == "Привет Мир"
+    }
+}
+
+test "rare valid word autocorrects to a frequent neighbour" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        for c in "веером".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "вечером "
     }
 }
 

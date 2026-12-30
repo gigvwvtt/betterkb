@@ -154,18 +154,23 @@ public class BetterKbService extends InputMethodService {
         super.onStartInputView(info, restarting);
         if (keyboardView == null || !keyboardView.isReady()) return;
         updateNavigationBarInset();
-        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
-        InputMethodSubtype subtype = imm == null ? null : imm.getCurrentInputMethodSubtype();
-        String loc = subtype == null ? null : subtype.getLocale();
-        if (loc == null) {
-            loc = getResources().getConfiguration().getLocales().get(0).getLanguage();
-        }
-        if (loc != null) {
-            loc = loc.toLowerCase();
-            if (loc.startsWith("en")) {
-                keyboardView.setLanguage("en");
-            } else if (loc.startsWith("ru")) {
-                keyboardView.setLanguage("ru");
+        String savedLang = keyboardView.rememberedLanguage();
+        if (!savedLang.isEmpty()) {
+            keyboardView.setLanguage(savedLang);
+        } else {
+            InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            InputMethodSubtype subtype = imm == null ? null : imm.getCurrentInputMethodSubtype();
+            String loc = subtype == null ? null : subtype.getLocale();
+            if (loc == null) {
+                loc = getResources().getConfiguration().getLocales().get(0).getLanguage();
+            }
+            if (loc != null) {
+                loc = loc.toLowerCase();
+                if (loc.startsWith("en")) {
+                    keyboardView.setLanguage("en");
+                } else if (loc.startsWith("ru")) {
+                    keyboardView.setLanguage("ru");
+                }
             }
         }
         InputConnection ic = getCurrentInputConnection();
