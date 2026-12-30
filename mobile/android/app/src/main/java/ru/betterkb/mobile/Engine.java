@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /** Parsed view of the Blood keyboard engine state and layout. */
@@ -105,11 +106,21 @@ public final class Engine implements AutoCloseable {
     private Runnable onCandidatesRefreshed;
     private Runnable pendingCandidates;
     private final AtomicInteger refreshSeq = new AtomicInteger();
+    public interface SwipeCallback {
+        void onSwipeResult(boolean handled);
+    }
+
     private final ExecutorService candidateExecutor = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "betterkb-candidates");
         t.setDaemon(true);
         return t;
     });
+    private final ExecutorService swipeExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "betterkb-swipe");
+        t.setDaemon(true);
+        return t;
+    });
+    private volatile Future<?> pendingSwipe;
     private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "betterkb-io");
         t.setDaemon(true);
@@ -158,6 +169,9 @@ public final class Engine implements AutoCloseable {
                     + "ms state=" + ((t2 - t1) / 1_000_000L)
                     + "ms refresh=" + ((t3 - t2) / 1_000_000L) + "ms");
             candidateExecutor.execute(() -> {
+                if (nativeEngine.isOpen()) nativeEngine.stateJson();
+            });
+            swipeExecutor.execute(() -> {
                 if (nativeEngine.isOpen()) nativeEngine.stateJson();
             });
         }
@@ -238,6 +252,7 @@ public final class Engine implements AutoCloseable {
         }
         candidateDirty = false;
         candidateExecutor.shutdownNow();
+        swipeExecutor.shutdownNow();
         flushState();
         ioExecutor.shutdownNow();
         nativeEngine.close();
@@ -503,7 +518,20 @@ public final class Engine implements AutoCloseable {
         refreshFast();
     }
 
+    private void awaitPendingSwipe() {
+        Future<?> f = pendingSwipe;
+        pendingSwipe = null;
+        if (f == null || f.isDone()) return;
+        try {
+            f.get();
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        } catch (Exception ignored) {
+        }
+    }
+
     public boolean tap(String label) {
+        awaitPendingSwipe();
         long t0 = System.nanoTime();
         nativeEngine.setDefer(true);
         boolean r = nativeEngine.tap(label);
@@ -521,12 +549,33 @@ public final class Engine implements AutoCloseable {
     }
 
     public boolean swipe(double[] xs, double[] ys, long durationMs) {
+        awaitPendingSwipe();
         boolean r = nativeEngine.swipe(xs, ys, durationMs);
         if (r) actFast();
         return r;
     }
 
+    public void swipeAsync(double[] xs, double[] ys, long durationMs, SwipeCallback callback) {
+        awaitPendingSwipe();
+        final double[] xx = xs.clone();
+        final double[] yy = ys.clone();
+        pendingSwipe = swipeExecutor.submit(() -> {
+            long t0 = System.nanoTime();
+            boolean ok = nativeEngine.isOpen() && nativeEngine.swipe(xx, yy, durationMs);
+            long ms = (System.nanoTime() - t0) / 1_000_000L;
+            mainHandler.post(() -> {
+                if (ok) {
+                    refreshFast();
+                    scheduleSave();
+                }
+                if (callback != null) callback.onSwipeResult(ok);
+                Log.d("betterkb.perf", "swipe match ok=" + ok + " " + ms + "ms");
+            });
+        });
+    }
+
     public boolean choose(int index) {
+        awaitPendingSwipe();
         flushCandidateRefresh();
         boolean r = nativeEngine.choose(index);
         if (r) actFast();
@@ -534,6 +583,7 @@ public final class Engine implements AutoCloseable {
     }
 
     public boolean cycle(int delta) {
+        awaitPendingSwipe();
         flushCandidateRefresh();
         boolean r = nativeEngine.cycle(delta);
         if (r) actFast();
@@ -547,18 +597,21 @@ public final class Engine implements AutoCloseable {
     }
 
     public boolean setLanguage(String code) {
+        awaitPendingSwipe();
         boolean r = nativeEngine.setLanguage(code);
         if (r) act();
         return r;
     }
 
     public boolean toggleLanguage() {
+        awaitPendingSwipe();
         boolean r = nativeEngine.toggleLanguage();
         if (r) act();
         return r;
     }
 
     public boolean setText(String value) {
+        awaitPendingSwipe();
         nativeEngine.setDefer(true);
         boolean r = nativeEngine.setText(value == null ? "" : value);
         nativeEngine.setDefer(false);
@@ -613,12 +666,14 @@ public final class Engine implements AutoCloseable {
     }
 
     public boolean insertText(String value) {
+        awaitPendingSwipe();
         boolean r = nativeEngine.insertText(value == null ? "" : value);
         if (r) actFast();
         return r;
     }
 
     public boolean insertAccent(String value) {
+        awaitPendingSwipe();
         boolean r = nativeEngine.insertAccent(value == null ? "" : value);
         if (r) actFast();
         return r;
@@ -661,6 +716,7 @@ public final class Engine implements AutoCloseable {
     }
 
     public boolean setInput(int inputType, int capsMode, int imeOptions) {
+        awaitPendingSwipe();
         boolean r = nativeEngine.setInput(inputType, capsMode, imeOptions);
         if (r) actNoSave();
         return r;

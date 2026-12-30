@@ -1376,11 +1376,15 @@ public class KeyboardView extends View {
                     long duration = Math.max(1L, SystemClock.uptimeMillis() - downTime);
                     Engine eng = engine;
                     resetTouch();
-                    long t0 = System.nanoTime();
-                    boolean done = eng.swipe(xs, ys, duration);
-                    long ms = (System.nanoTime() - t0) / 1_000_000L;
-                    android.util.Log.d(TAG, "swipe trace=" + xs.length + " dur=" + duration + " done=" + done + " " + ms + "ms");
-                    afterChange();
+                    final long swipedAt = System.nanoTime();
+                    final int pointCount = xs.length;
+                    eng.swipeAsync(xs, ys, duration, done -> {
+                        long ms = (System.nanoTime() - swipedAt) / 1_000_000L;
+                        android.util.Log.d(TAG, "swipe trace=" + pointCount + " dur=" + duration + " done=" + done + " " + ms + "ms");
+                        if (!isReady()) return;
+                        if (done) afterChange();
+                        invalidate();
+                    });
                     invalidate();
                     return true;
                 }
