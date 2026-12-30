@@ -2,17 +2,25 @@ name: CI
 
 on:
   push:
+    branches: [dev]
   pull_request:
+    branches: [dev]
   workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/dev' }}
 
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Clang
         run: |
@@ -51,21 +59,25 @@ jobs:
           tar -C dist -czf build/betterkb-linux-x64.tar.gz betterkb
 
       - name: Upload CLI artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: betterkb-linux-x64
           path: |
             build/betterkb
             build/betterkb-linux-x64.tar.gz
+          retention-days: 14
           if-no-files-found: error
 
   android:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
@@ -95,10 +107,11 @@ jobs:
         run: bash mobile/build.sh --all
 
       - name: Upload APK artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: betterkb-mobile-apk
           path: |
             build/betterkb-mobile-debug.apk
             build/betterkb-mobile-release.apk
+          retention-days: 14
           if-no-files-found: error
