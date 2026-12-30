@@ -381,6 +381,19 @@ pub fn refresh_candidates(mut k: Keyboard) {
             }
         }
     }
+    if raw.len() < 5 {
+        let maxd = if kb.text.char_count(lc) <= 4 { 1 } else { 2 }
+        let fz = dict_fuzzy(k, lc.clone(), 6, maxd, 3000)
+        for pair in fz {
+            let lw = kb.text.lower(pair.0)
+            if lw != lc {
+                push_unique(mut raw, pair.0.clone())
+                if raw.len() >= 5 {
+                    break
+                }
+            }
+        }
+    }
     let text_word = kb.text.char_slice(k.editor.text, start, end)
     let cased_raw = kb.row_logic.in_text_case(raw.view_of(), text_word)
     // WaveRowLogic.corrections/RULES_CURRENT: known-only, clean junk,
