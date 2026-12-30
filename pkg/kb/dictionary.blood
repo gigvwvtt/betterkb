@@ -32,6 +32,7 @@ pub struct Dict {
     pub index: Map<str, u64>
     pub user_ids: Vec<u64>
     pub user_base: Map<str, u64>
+    pub alpha_map: Map<u32, u32>
 }
 
 pub fn cost_for(count: u64) -> f64 {
@@ -63,6 +64,13 @@ pub fn new_with_alphabet(lang: kb.lang.Lang, alphabet: str) -> Dict {
     for _ in 0..total {
         by_prefix2.push(Vec.new())
     }
+    let alpha_map: Map<u32, u32> = Map.new()
+    let ai: u64 = 0
+    while ai < n {
+        let a = kb.text.lower_cp(kb.text.cp_index(alphabet, ai))
+        alpha_map.insert(a, ai.to_u32())
+        ai += 1
+    }
     Dict {
         lang: lang,
         alphabet: alphabet.clone(),
@@ -75,20 +83,17 @@ pub fn new_with_alphabet(lang: kb.lang.Lang, alphabet: str) -> Dict {
         index: Map.new(),
         user_ids: [],
         user_base: Map.new(),
+        alpha_map: alpha_map,
     }
 }
 
 /// Index of a character in the dictionary alphabet (case-insensitive), or -1.
 pub fn Dict.alpha_index(d: Dict, c: u32) -> i64 {
     let lc = kb.text.lower_cp(c)
-    let idx: i64 = 0
-    for a in d.alphabet.chars() {
-        if a == lc {
-            return idx
-        }
-        idx += 1
+    match d.alpha_map.lookup(lc) {
+        .Some(v) => v.to_i64(),
+        .None => -1,
     }
-    -1
 }
 
 pub fn Dict.is_word_chars(d: Dict, word: str) -> bool {

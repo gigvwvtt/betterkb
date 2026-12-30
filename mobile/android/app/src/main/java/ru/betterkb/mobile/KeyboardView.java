@@ -123,6 +123,7 @@ public class KeyboardView extends View {
     private boolean sideDeleteCandidate = false;
     private float sideDeleteLastX;
     private float sideDeleteLastY;
+    private int sideDeleteCount = 0;
     private Runnable sideDeleteRepeat;
     private Runnable sideDeleteHold;
     private final PunctuationCycle punctuation = new PunctuationCycle();
@@ -945,10 +946,13 @@ public class KeyboardView extends View {
 
     private void startSideDeleteRepeat() {
         sideDeleteActive = true;
+        sideDeleteCount = 0;
         sideDeleteRepeat = () -> {
             if (!sideDeleteActive || !isReady()) return;
             deleteWordOnce();
-            handler.postDelayed(sideDeleteRepeat, 180);
+            sideDeleteCount++;
+            int delay = Math.max(60, 300 - sideDeleteCount * 50);
+            handler.postDelayed(sideDeleteRepeat, delay);
         };
         sideDeleteRepeat.run();
     }
@@ -1001,6 +1005,7 @@ public class KeyboardView extends View {
         candidateFlickHandled = false;
         sideDeleteActive = false;
         sideDeleteCandidate = false;
+        sideDeleteCount = 0;
         cancelSideDeleteRepeat();
         cancelSideDeleteHold();
     }
