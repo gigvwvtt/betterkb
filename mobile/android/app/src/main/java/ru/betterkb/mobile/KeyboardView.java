@@ -617,8 +617,8 @@ public class KeyboardView extends View {
                 preferred = theme.actionFg;
                 break;
             case 5: // Space
-                shown = "ru".equals(engine.lang()) ? "РУС" : "ENG";
-                size = 11f * density;
+                shown = "fleksy";
+                size = 13f * density;
                 tf = boldFont;
                 preferred = theme.spaceFg;
                 break;
@@ -634,10 +634,10 @@ public class KeyboardView extends View {
                 tf = iconFont;
                 preferred = theme.buttonFg;
                 break;
-            case 13: // Magic comma
-                shown = label;
+            case 13: // Magic / emoji key
+                shown = ICON_EMOJI;
                 size = 22f * density;
-                tf = keyFont;
+                tf = iconFont;
                 preferred = theme.buttonFg;
                 break;
             case 17: // Action
@@ -672,14 +672,6 @@ public class KeyboardView extends View {
         textPaint.setTextAlign(Paint.Align.CENTER);
         textPaint.setColor(readableOn(bg, preferred, theme));
         drawCentered(canvas, shown, r.centerX(), r.centerY(), textPaint);
-        if (key.kind == 5 && !theme.prefersNoSpaceShape) {
-            fill.setColor(readableOn(bg, theme.spaceFg, theme));
-            fill.setAlpha(70);
-            float lineW = Math.min(r.width() * 0.28f, 80f * density);
-            canvas.drawRoundRect(new RectF(r.centerX() - lineW / 2f, r.centerY() + 11f * density,
-                    r.centerX() + lineW / 2f, r.centerY() + 13f * density), density, density, fill);
-            fill.setAlpha(255);
-        }
     }
 
     private void drawAccentPopup(Canvas canvas, Engine.Theme theme) {
@@ -1105,10 +1097,15 @@ public class KeyboardView extends View {
                         fire = (k.kind == 5 || k.kind == 6 || k.kind == 3 || k.kind == 2)
                                 && y >= stripH && Math.abs(x - downX) < getWidth() * 0.08f;
                     }
-                    String label = fire ? engine.layout().keys.get(startKey).label : null;
+                    Engine.Key tapped = fire ? engine.layout().keys.get(startKey) : null;
                     resetTouch();
-                    if (label != null) {
-                        if (engine.tap(label)) afterChange();
+                    if (tapped != null) {
+                        if (tapped.kind == 13) {
+                            feedback();
+                            if (listener != null) listener.onOpenEmoji();
+                        } else if (engine.tap(tapped.label)) {
+                            afterChange();
+                        }
                     }
                 } else {
                     resetTouch();

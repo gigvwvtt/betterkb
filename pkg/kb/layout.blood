@@ -265,9 +265,10 @@ pub fn Layout.ru() -> Layout {
     let keys: Vec<Key> = []
     let kb_id: i64 = 2
     let h = 116.0
-    letter_row(mut keys, "йцукенгшщзхъ", 60.0, 0.0, 1000.0, h, kb_id)
+    // Fleksy keyboard-ru-RU.json: 11 + 11 + 9 letters, no ъ and no ё.
+    letter_row(mut keys, "йцукенгшщзх", 60.0, 0.0, 1000.0, h, kb_id)
     letter_row(mut keys, "фывапролджэ", 180.0, 0.0, 1000.0, h, kb_id)
-    letter_row(mut keys, "ячсмитьбюё", 300.0, 0.0, 1000.0, h, kb_id)
+    letter_row(mut keys, "ячсмитьбю", 300.0, 0.0, 1000.0, h, kb_id)
     add_bottom_controls(mut keys, 40, kb_id, true)
     Layout { id: .Ru, name: "Russian", keys: keys, width: 1000.0, height: 480.0 }
 }
@@ -479,15 +480,15 @@ test "English layout has 26 unique letters and full QWERTY rows" {
     assert ac.key_by_label("@").is_some() && ac.key_by_label(".").is_some()
 }
 
-test "Russian layout has all 33 letters incl. ё and Wave control types" {
+test "Russian layout matches Fleksy 31 letters without ъ and ё" {
     let l = kb.layout.Layout.ru()
-    assert l.letters().len() == 33
+    assert l.letters().len() == 31
     let labels = ""
     for k in l.letters() {
         labels.push(k.label)
         assert kb.text.in_ru_alphabet(k.label)
     }
-    assert labels == "йцукенгшщзхъфывапролджэячсмитьбюё"
+    assert labels == "йцукенгшщзхфывапролджэячсмитьбю"
     let codes: Vec<i64> = []
     for k in l.keys {
         if k.kind is .Shift || k.kind is .Delete || k.kind is .Enter || k.kind is .Space || k.kind is .Numbers {
@@ -549,5 +550,5 @@ test "arrange_ru matches Fleksy rows and bottom controls" {
     assert space.width > 500.0
     assert shift.x - shift.width / 2.0 >= -0.01
     assert del.x + del.width / 2.0 <= l.width + 0.01
-    assert l.letters().len() == 33
+    assert l.letters().len() == 31
 }
