@@ -225,7 +225,8 @@ public class MainActivity extends Activity {
         });
 
         keyboardView.start(EngineData.ensure(this));
-        themeButton.setText("Тема: " + keyboardView.themeName());
+        String themeName = keyboardView.themeName();
+        if (!themeName.isEmpty()) themeButton.setText("Тема: " + themeName);
         clipboardManager = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (clipboardManager != null) {
             clipListener = () -> {

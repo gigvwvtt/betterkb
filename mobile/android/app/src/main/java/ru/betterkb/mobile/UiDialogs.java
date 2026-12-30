@@ -51,26 +51,6 @@ import java.util.Map;
 
 /** Settings, theme picker, emoji panel, clipboard/editor bars, launcher and dictionary dialogs. */
 public final class UiDialogs {
-    private static final String[] SETTING_KEYS = {
-            "next_word_predictions", "emoji_suggestions", "clipboard_suggestions",
-            "auto_yo", "typo_guard", "record_gestures", "autoCapsBox", "swipeLeft",
-            "holdSwipeDelete", "auto_learn", "swipe_typing", "offline"
-    };
-    private static final String[] SETTING_TITLES = {
-            "Предсказание следующего слова",
-            "Подсказки эмодзи по словам",
-            "История буфера обмена (долгое нажатие на «Вставить»)",
-            "Автоматическая «ё» в свайпе и подсказках",
-            "Не запоминать вероятные опечатки",
-            "Записывать жесты свайпа для настройки",
-            "Автозаглавные в начале фразы",
-            "Свайп влево по пробелу удаляет слово",
-            "Свайп-удержание для удаления",
-            "Автообучение новым словам",
-            "Свайп-набор слов",
-            "Офлайн-режим"
-    };
-
     private UiDialogs() {}
 
     private static float dp(Context c, float v) {
@@ -78,11 +58,13 @@ public final class UiDialogs {
     }
 
     private static int bgColor(Engine.Theme t) {
-        return t.dark ? (t.bg1 | 0xFF000000) : 0xFFF7F5FA;
+        return t.bg1 | 0xFF000000;
     }
 
     private static int fgColor(Engine.Theme t) {
-        return t.dark ? 0xFFEDE7F6 : 0xFF1C1B1F;
+        int bg = bgColor(t);
+        int preferred = t.keyFg != 0 ? t.keyFg : (t.dark ? 0xFFEDE7F6 : 0xFF1C1B1F);
+        return readable(bg, preferred);
     }
 
     private static int accent(Engine.Theme t) {

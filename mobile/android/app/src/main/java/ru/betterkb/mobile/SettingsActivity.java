@@ -34,6 +34,7 @@ public class SettingsActivity extends PreferenceActivity {
         PreferenceScreen screen = getPreferenceManager().createPreferenceScreen(this);
         setPreferenceScreen(screen);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            if (getWindow() != null) getWindow().setDecorFitsSystemWindows(false);
             View list = getListView();
             TypedValue tv = new TypedValue();
             int actionBarPx = 0;

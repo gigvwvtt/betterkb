@@ -1165,9 +1165,9 @@ public class KeyboardView extends View {
                         longPressCandidate = () -> {
                             longPressCandidate = null;
                             if (downCandidate != key || candidateFlickHandled || !isReady()) return;
-                            List<String> cs = engine.candidates();
-                            if (key < 0 || key >= cs.size()) return;
-                            String word = cs.get(key);
+                            List<String> candList = engine.candidates();
+                            if (key < 0 || key >= candList.size()) return;
+                            String word = candList.get(key);
                             if (word == null || word.isEmpty()) return;
                             int cp = word.codePointAt(0);
                             if (!Character.isLetter(cp)) return;
