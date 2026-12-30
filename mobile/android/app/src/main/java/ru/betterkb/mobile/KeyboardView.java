@@ -1463,7 +1463,18 @@ public class KeyboardView extends View {
                             if (ok) afterChange();
                         } else {
                             long t0 = System.nanoTime();
-                            boolean ok = engine.tap(tapped.label);
+                            double tapDx = 0.0, tapDy = 0.0;
+                            if (tapped.w > 0f && tapped.h > 0f) {
+                                tapDx = (toLayoutX(x) - tapped.x) / tapped.w;
+                                tapDy = (toLayoutY(y) - tapped.y) / tapped.h;
+                                if (tapDx < -1.0) tapDx = -1.0;
+                                if (tapDx > 1.0) tapDx = 1.0;
+                                if (tapDy < -1.0) tapDy = -1.0;
+                                if (tapDy > 1.0) tapDy = 1.0;
+                            }
+                            boolean ok = tapped.kind == 1
+                                    ? engine.tapAt(tapped.label, tapDx, tapDy)
+                                    : engine.tap(tapped.label);
                             long ms = (System.nanoTime() - t0) / 1_000_000L;
                             android.util.Log.d(TAG, "tap=" + tapped.label + " ok=" + ok + " " + ms
                                     + "ms cand=" + engine.candidates().size() + " text=" + engine.text().length());

@@ -19,6 +19,7 @@ extern uint64_t bkb_state(uint64_t handle, uint8_t *out, size_t out_len);
 extern uint64_t bkb_fast_state(uint64_t handle, uint8_t *out, size_t out_len);
 extern uint64_t bkb_layout(uint64_t handle, uint8_t *out, size_t out_len);
 extern uint64_t bkb_tap(uint64_t handle, const uint8_t *label, size_t label_len);
+extern uint64_t bkb_tap_at(uint64_t handle, const uint8_t *label, size_t label_len, double dx, double dy);
 extern uint64_t bkb_swipe(uint64_t handle, const double *xs, size_t xs_len,
                           const double *ys, size_t ys_len, int64_t duration_ms);
 extern uint64_t bkb_set_defer(uint64_t handle, uint32_t on);
@@ -467,6 +468,19 @@ JNIEXPORT jint JNICALL JNI_FN(nativeTap)(JNIEnv *env, jclass cls,
                                          jlong handle, jbyteArray label) {
     (void)cls;
     return (jint)with_bytes(env, handle, label, bkb_tap, "bkb_tap");
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeTapAt)(JNIEnv *env, jclass cls,
+                                           jlong handle, jbyteArray label,
+                                           jdouble dx, jdouble dy) {
+    (void)cls;
+    ensure_thread();
+    size_t len = 0;
+    uint8_t *buf = copy_bytes(env, label, &len);
+    uint64_t r = bkb_tap_at((uint64_t)handle, buf, len, (double)dx, (double)dy);
+    free(buf);
+    check_trap("bkb_tap_at");
+    return (jint)r;
 }
 
 JNIEXPORT jint JNICALL JNI_FN(nativeSwipe)(JNIEnv *env, jclass cls, jlong handle,

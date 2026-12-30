@@ -531,10 +531,20 @@ public final class Engine implements AutoCloseable {
     }
 
     public boolean tap(String label) {
+        return tapInternal(label, null, 0, 0);
+    }
+
+    public boolean tapAt(String label, double dx, double dy) {
+        return tapInternal(label, label, dx, dy);
+    }
+
+    private boolean tapInternal(String label, String positionedLabel, double dx, double dy) {
         awaitPendingSwipe();
         long t0 = System.nanoTime();
         nativeEngine.setDefer(true);
-        boolean r = nativeEngine.tap(label);
+        boolean r = positionedLabel != null
+                ? nativeEngine.tapAt(positionedLabel, dx, dy)
+                : nativeEngine.tap(label);
         nativeEngine.setDefer(false);
         long t1 = System.nanoTime();
         if (r) actFast();

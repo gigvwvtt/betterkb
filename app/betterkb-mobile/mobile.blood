@@ -409,6 +409,19 @@ pub fn bkb_tap(h: u64, label_raw: [u8]) -> u64 {
     })
 }
 
+/// Tap a key with normalized touch offset from the key center (-0.5..0.5).
+@export("bkb_tap_at")
+pub fn bkb_tap_at(h: u64, label_raw: [u8], dx: f64, dy: f64) -> u64 {
+    let label = match utf8_arg(label_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        let ok = kb.keyboard.tap_key_at(mut e.k, label.clone(), dx, dy)
+        if ok { 1 } else { 0 }
+    })
+}
+
 /// Swipe typing with layout-unit coordinates. Returns 1 if handled.
 @export("bkb_swipe")
 pub fn bkb_swipe(h: u64, xs: [f64], ys: [f64], duration_ms: i64) -> u64 {
