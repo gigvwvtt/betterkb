@@ -15,9 +15,11 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.util.AttributeSet;
 import android.view.HapticFeedbackConstants;
+import android.view.Menu;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
+import android.widget.PopupMenu;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -112,6 +114,7 @@ public class KeyboardView extends View {
     private boolean vibrateEnabled = true;
     private int bottomInset = 0;
     private boolean spaceSwipeSwitch = false;
+    private boolean spaceMenuOpened = false;
     private String sizeKey = "M";
     private float sizeScale = 1f;
 
@@ -125,8 +128,8 @@ public class KeyboardView extends View {
     public KeyboardView(Context context, AttributeSet attrs) {
         super(context, attrs);
         density = context.getResources().getDisplayMetrics().density;
-        toolbarH = 34f * density;
-        stripH = 80f * density;
+        toolbarH = 0f;
+        stripH = 30f * density;
         radius = 8f * density;
         insets = 2.2f * density;
         touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
@@ -209,7 +212,12 @@ public class KeyboardView extends View {
         if (engine.isOpen()) {
             String saved = getContext().getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE)
                     .getString("theme", "");
-            if (!saved.isEmpty() && !engine.setTheme(saved)) {
+            if (saved.isEmpty()) {
+                if (!engine.setTheme("AMOLED") && !engine.setTheme("Midnight")) {
+                    engine.setTheme("Fresh");
+                }
+                rememberTheme();
+            } else if (!engine.setTheme(saved)) {
                 engine.setTheme("Midnight");
             }
             engine.refresh();
@@ -431,9 +439,14 @@ public class KeyboardView extends View {
             float kh = key.h * scaleY;
             rect.set(kx - kw / 2f + insets, ky - kh / 2f + insets,
                     kx + kw / 2f - insets, ky + kh / 2f - insets);
-            int bg = keyBackground(key, theme, i == pressedKeyIndex || i == accentKeyIndex && accentActive);
-            fill.setColor(bg);
-            canvas.drawRoundRect(rect, radius, radius, fill);
+            boolean pressed = i == pressedKeyIndex || (i == accentKeyIndex && accentActive);
+            boolean flat = key.kind == 1 || key.kind == 2 || key.kind == 6 || key.kind == 15
+                    || key.kind == 13 || key.kind == 14 || key.kind == 3 || key.kind == 17;
+            int bg = flat && !pressed ? theme.bg1 : keyBackground(key, theme, pressed);
+            if (!flat || pressed) {
+                fill.setColor(bg);
+                canvas.drawRoundRect(rect, radius, radius, fill);
+            }
             drawKeyLabel(canvas, key, rect, theme, bg, layout);
         }
 
@@ -465,6 +478,7 @@ public class KeyboardView extends View {
         float bottom = stripH - 4f * density;
 
         // Toolbar row: language pill + six extension buttons.
+        if (toolbarH > 0f) {
         float btnW = 34f * density;
         float x = 6f * density;
         float t = 4f * density;
@@ -497,6 +511,7 @@ public class KeyboardView extends View {
             drawCentered(canvas, icons[i - 1], r.centerX(), r.centerY(), textPaint);
             x += btnW + gap;
         }
+        }
 
         // Candidate row.
         float cx = 6f * density;
@@ -516,10 +531,6 @@ public class KeyboardView extends View {
             if (cx + cw > limit) break;
             RectF r = new RectF(cx, top, cx + cw, bottom);
             candidateRects.add(r);
-            if (i == pressedCandidate) {
-                fill.setColor(theme.hoverBg);
-                canvas.drawRoundRect(r, radius, radius, fill);
-            }
             textPaint.setColor(i == 0 ? theme.selectedFg : theme.suggestionFg);
             textPaint.setColor(readableOn(theme.bg1, textPaint.getColor(), theme));
             canvas.save();
@@ -528,20 +539,6 @@ public class KeyboardView extends View {
             canvas.restore();
             cx += cw + 2f * density;
             drawn = true;
-        }
-        if (!drawn && "letters".equals(engine.mode())) {
-            textPaint.setTypeface(keyFont);
-            textPaint.setTextSize(12.5f * density);
-            textPaint.setColor(readableOn(theme.bg1, theme.suggestionFg, theme));
-            textPaint.setAlpha(170);
-            String hint = "ru".equals(engine.lang())
-                    ? "Свайп/набор · RU/EN · удержание: акценты"
-                    : "Swipe/tap · EN/RU · long-press: accents";
-            canvas.save();
-            canvas.clipRect(cx, top, limit, bottom);
-            drawCenteredLeft(canvas, hint, cx, (top + bottom) / 2f, textPaint);
-            canvas.restore();
-            textPaint.setAlpha(255);
         }
     }
 
@@ -614,7 +611,7 @@ public class KeyboardView extends View {
                 shown = ICON_ENTER;
                 size = 22f * density;
                 tf = iconFont;
-                preferred = theme.actionFg;
+                preferred = theme.buttonFg;
                 break;
             case 5: // Space
                 shown = "fleksy";
@@ -849,6 +846,38 @@ public class KeyboardView extends View {
         pressedAccent = -1;
         trackpadActive = false;
         spaceSwipeSwitch = false;
+        spaceMenuOpened = false;
+    }
+
+    private void showKeyboardMenu() {
+        PopupMenu menu = new PopupMenu(getContext(), this);
+        Menu items = menu.getMenu();
+        items.add(0, 1, 0, "Настройки");
+        items.add(0, 2, 1, "Эмодзи");
+        items.add(0, 3, 2, "Буфер обмена");
+        items.add(0, 4, 3, "Редактор");
+        items.add(0, 5, 4, "Лаунчер");
+        items.add(0, 6, 5, "Темы");
+        items.add(0, 7, 6, "Сменить язык");
+        menu.setOnMenuItemClickListener(item -> {
+            if (listener == null) return true;
+            switch (item.getItemId()) {
+                case 1: listener.onOpenSettings(); return true;
+                case 2: listener.onOpenEmoji(); return true;
+                case 3: listener.onOpenClipboard(); return true;
+                case 4: listener.onOpenEditor(); return true;
+                case 5: listener.onOpenLauncher(); return true;
+                case 6: listener.onOpenThemes(); return true;
+                case 7:
+                    if (engine != null) {
+                        engine.toggleLanguage();
+                        afterChange();
+                    }
+                    return true;
+                default: return false;
+            }
+        });
+        menu.show();
     }
 
     private void openToolbar(int index) {
@@ -905,14 +934,10 @@ public class KeyboardView extends View {
                     }
                     if (k.kind == 5) {
                         longPressTrackpad = () -> {
-                            if (tracking && !swiping && isReady() && !trackpadActive) {
-                                if (engine.trackpadToggle()) {
-                                    trackpadActive = true;
-                                    trackpadLastX = downX;
-                                    feedback();
-                                    if (listener != null) listener.onSelectionChanged(engine.selStart(), engine.selEnd());
-                                    invalidate();
-                                }
+                            if (tracking && !swiping && isReady() && !spaceSwipeSwitch && !spaceMenuOpened) {
+                                spaceMenuOpened = true;
+                                feedback();
+                                showKeyboardMenu();
                             }
                         };
                         handler.postDelayed(longPressTrackpad, 420);
@@ -947,6 +972,9 @@ public class KeyboardView extends View {
                 return true;
             }
             case MotionEvent.ACTION_MOVE: {
+                if (spaceMenuOpened) {
+                    return true;
+                }
                 if (downToolbar >= 0) {
                     pressedToolbar = toolbarAt(x, y) == downToolbar ? downToolbar : -1;
                     invalidate();
@@ -1016,6 +1044,10 @@ public class KeyboardView extends View {
             case MotionEvent.ACTION_UP: {
                 cancelDeleteRepeat();
                 cancelAccentTimer();
+                if (spaceMenuOpened) {
+                    resetTouch();
+                    return true;
+                }
                 if (downToolbar >= 0) {
                     int chosen = downToolbar;
                     boolean fire = toolbarAt(x, y) == chosen;

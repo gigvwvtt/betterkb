@@ -51,6 +51,12 @@ public final class Accents {
                 for (String s : low) out.add(s.toUpperCase(Locale.ROOT));
             }
         }
+        if (out.isEmpty() && "ru".equals(lang)) {
+            if ("ь".equals(base)) out.add("ъ");
+            else if ("Ь".equals(base)) out.add("Ъ");
+            else if ("е".equals(base)) out.add("ё");
+            else if ("Е".equals(base)) out.add("Ё");
+        }
         return out;
     }
 }
