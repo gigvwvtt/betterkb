@@ -1,18 +1,26 @@
 # betterkb — open-source Blood-порт Fleksy (11.2.1-3672)
 
-> **Честно о полноте.** Перенесено и покрыто тестами ядро клавиатуры: раскладки,
-> набор, автокоррекция, предсказания слов и следующего слова, свайп-набор (полный
-> порт `RussianSwipeCompact`), ранжирование кандидатов, редактор с undo/redo,
-> буфер обмена, эмодзи, темы, расширения, лаунчер, офлайн-политика, а также
-> проприетарные ассеты из APK: 17 шрифтов, 166 тем (115 + 51), FLsa-архивы `.jet`
-> (оказались не зашифрованы), английская next-word модель `nwpv3.idx`, веса и
-> инференс эмодзи-нейросети (`emoji_net.pt`), словари `.cereal` и все 49 кодов
-> языков из `lang_packs.txt` с открытыми частотными словарями FrequencyWords.
-> **Не перенесены** Android-оболочка (IME-сервис, Activity, настройки, Material You,
-> Play Billing, Firebase/аналитика, облачный магазин), обход нативных DAWG-словарей
-> и нейросетевой свайп; проприетарные `.jet`-паки для остальных 47 языков не входили
-> в APK (грузились из облака) и заменены открытыми словарями. Подробная матрица
-> функций и пробелов — в [docs/feature-matrix.md](docs/feature-matrix.md),
+> **Честно о полноте.** Перенесено и покрыто тестами ядро клавиатуры: раскладки
+> (включая оригинальные symbols/numbers/number-pad, phonetic RU, варианты
+> twitter/ac-off и long-press акценты), набор, автокоррекция, предсказания слов и
+> следующего слова, свайп-набор (полный порт `RussianSwipeCompact`), ранжирование
+> кандидатов, `WaveRowLogic` (очистка/rerank/правила строки кандидатов),
+> `WaveLearnGuard` (защита от запоминания опечаток), редактор с undo/redo,
+> trackpad, буфер обмена, эмодзи, темы, расширения, лаунчер, офлайн-политика и
+> персистентность состояния, а также проприетарные ассеты из APK: 17 шрифтов,
+> 166 тем (115 + 51), FLsa-архивы `.jet` (оказались не зашифрованы), английская
+> next-word модель `nwpv3.idx`, веса и инференс эмодзи-нейросети (`emoji_net.pt`),
+> словари `.cereal` и все 49 кодов языков из `lang_packs.txt` с открытыми
+> частотными словарями FrequencyWords. Android-клавиатура получила панели
+> настроек, выбора всех 166 тем, эмодзи, буфера обмена, редактора, лаунчера и
+> словаря (импорт/экспорт `fleksy-dictionary`), шрифты и иконки `flicon`,
+> акценты, trackpad, вибрацию/звук, сохранение состояния.
+> **Не перенесены** закрытый нативный движок `libFleksy.so` (шумовая/ML-модель
+> автокоррекции заменена собственной), разбор DAWG-словарей, облачный магазин
+> тем/расширений, Play Billing, Firebase/аналитика, голосовой ввод/контакты/GIF,
+> динамическая палитра Material You и проприетарные `.jet`-паки для остальных 47
+> языков (в APK их нет, они грузились из облака; заменены открытыми словарями).
+> Подробная матрица функций и пробелов — в [docs/feature-matrix.md](docs/feature-matrix.md),
 > отчёт о реверс-инжиниринге — в [docs/reverse-engineering.md](docs/reverse-engineering.md).
 
 ## Документация
@@ -32,7 +40,7 @@
 
 ```powershell
 cd D:\repos\personal\betterkb
-blood test                       # 78 тестов: движок, свайп, RNW2/nwpv3, ассеты, языки, ML, CLI, mobile ABI
+blood test                       # 86 тестов: движок, row logic, learn guard, свайп, RNW2/nwpv3, ассеты, языки, ML, CLI, mobile ABI
 blood check
 blood lint                       # только advice-подсказки, без warning'ов
 
@@ -44,6 +52,10 @@ blood run -- next en "hello "    # английская next-word модель (
 blood run -- autocorrect ru превет
 blood run -- layout ru
 blood run -- layout de-DE        # раскладка любого из 49 языков
+blood run -- layout ru-phonetic  # фонетическая русская раскладка
+blood run -- layout symbols      # оригинальные раскладки символов/цифр/number-pad
+blood run -- layout numbers
+blood run -- layout number-pad
 blood run -- dict de der         # открытый словарь FrequencyWords
 blood run -- languages           # все 49 кодов языков
 blood run -- fonts               # 17 шрифтов из APK
@@ -62,12 +74,17 @@ blood build -o ..\..\build\betterkb.exe
 
 ### Мобильное приложение (Android)
 
-Собраны установочные APK: `build/betterkb-mobile-release.apk` (~4.8 МБ) и
-`build/betterkb-mobile-debug.apk` (~5.5 МБ). Это настоящая Android-клавиатура
+Собраны установочные APK: `build/betterkb-mobile-release.apk` и
+`build/betterkb-mobile-debug.apk`. Это настоящая Android-клавиатура
 (IME-сервис `ru.betterkb.mobile/.BetterKbService`) плюс экран-демо: раскладки
-RU/EN, набор, автокоррекция, строка кандидатов, next-word, свайп-набор, темы,
-повтор удаления. Логика ввода — Blood-движок в `libbetterkb_core.so` через JNI;
-Java-слой отвечает за отрисовку и ввод. Подробная инструкция по сборке —
+RU/EN (включая phonetic), набор, автокоррекция, строка кандидатов, next-word,
+свайп-набор, 166 тем, long-press акценты, trackpad, повтор удаления, панели
+настроек, эмодзи (8 категорий APK + поиск), буфера обмена, редактора
+(undo/redo/cut/copy/paste/cursor), лаунчера и словаря (экспорт/импорт
+`fleksy-dictionary`), а также сохранение состояния между запусками.
+Логика ввода — Blood-движок в `libbetterkb_core.so` через JNI; Java-слой
+отвечает за отрисовку (Roboto/Gilroy, иконки `flicon`, градиенты/цвета тем)
+и ввод. Подробная инструкция по сборке —
 [docs/build.md](docs/build.md), установка и включение клавиатуры —
 [docs/android.md](docs/android.md), описание приложения —
 [mobile/README.md](mobile/README.md), скриншоты —
@@ -118,6 +135,12 @@ text: Привет. |
 | `pkg/kb/swipe_geom.blood` | геометрия жеста: measure, 24-точечный ресемплинг, deviation, aligned distance, скругление углов |
 | `pkg/kb/swipe.blood` | обобщённый порт `RussianSwipeCompact` (формы слов, эндпойнт-бакеты, редкие слова, shifted/aligned recovery) + `Trace` классификация жестов |
 | `pkg/kb/swipe_rank.blood` | `WaveSwipeRank`: обучение выбору кандидатов, контекстные предпочтения, auto-ё, typed choice, revert |
+| `pkg/kb/row_logic.blood` | `WaveRowLogic`: known-only, junk/unwanted, clean, corrections, casing, learned spelling, context rerank/choice, split/close alternatives, enforce |
+| `pkg/kb/learn_guard.blood` | `WaveLearnGuard`: 3-кратная защита от запоминания опечаток, `hasCommonNeighbour`, sweep-кандидаты |
+| `pkg/kb/accents.blood` | long-press акценты из `data/accents.tsv` (EN + RU) |
+| `pkg/kb/persist.blood` | сериализация/загрузка состояния: настройки, слова, блок-лист, буфер, swipe choices, learned pairs, расширения, лаунчер, guard |
+| `pkg/kb/transfer.blood` | экспорт/импорт `fleksy-dictionary` (JSON/TXT) |
+| `pkg/kb/topbar.blood` | `WaveTopBar`: пагинация top-bar и фильтр Predictions |
 | `pkg/kb/nextword.blood` | парсер RNW2 (`ru_next_words.bin`, 60001 слово, биграммы, триграммы, 698 пар `ё`), `WaveNextModel`/`WaveNextWords`/`WaveNextLearned` |
 | `pkg/kb/jet.blood` | парсер FLsa `.jet`-архивов: заголовок, info-записи, TOC, извлечение файлов |
 | `pkg/kb/en_next.blood` | английская next-word модель из `context/nwpv3.idx` (52811 слов, 9434 подсказки): learned-пары + подсказки + unigram-fallback |
@@ -164,6 +187,8 @@ text: Привет. |
   (CC BY-SA 4.0, см. `data/dicts/NOTICE.md`); для en-* используется `data/en_50k.txt`,
   для ru-RU — `data/ru_swipe_frequency.txt`.
 - `data/emoji_rules.tsv` — извлечено из `WaveEmoji.java` (правила русского ввода эмодзи).
+- `data/accents.tsv` — long-press акценты из `keyboard-en-US.json`, `keyboard-latin.json`, `keyboard-cyrillic.json`.
+- `data/emojis.json`, `data/fleksy-emojis.json`, `data/chameleon.json`, `data/extensions.json` — оригинальные каталоги APK (категории эмодзи, chameleon, реестр расширений).
 - `data/emoji_keywords.tsv` — [muan/emojilib](https://github.com/muan/emojilib), MIT
   (`data/emoji_keywords_notice.txt`).
 - `data/extensions.tsv` — метаданные расширений; `data/ru_engine_junk.txt`,

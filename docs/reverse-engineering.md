@@ -155,6 +155,37 @@ word ids 1..40.
   user dictionary, data collection) and a large C++ symbol table (FLKeyboard,
   FLNLPModel, FLLanguageData, FLUserWordManager, etc.).
 
+## Дополнительный аудит и исправления (2026-12-30)
+
+После сверки реализации с декомпилированными классами APK были добавлены:
+
+- `WaveRowLogic` (38 методов) → `pkg/kb/row_logic.blood` (clean/corrections/
+  context rerank/enforce/split/junk/casing/emoji insertion) и подключён в
+  `refresh_candidates`/`commit_current_word`.
+- `WaveLearnGuard` → `pkg/kb/learn_guard.blood` (3-кратная защита от
+  запоминания опечаток по `hasCommonNeighbour`, счётчики сохраняются).
+- Оригинальные раскладки из `keyboard-global.json` / `keyboard-ru-RU.json`
+  (symbols, numbers, number-pad, Russian phonetic), варианты
+  `letters-twitter`/`letters-ac-off`, акценты из `keyboard-en-US.json` /
+  `keyboard-cyrillic.json` → `data/accents.tsv`, `pkg/kb/accents.blood`.
+- Исправлены `JOINING_BEFORE`/`JOINING_AFTER` по `WaveRussian.java`, добавлены
+  `allowsSwipe` (password inputType), `cursorCapsMode` (`CAP_MODE_CHARACTERS`/
+  words), `set_variant`.
+- `pkg/kb/persist.blood` — сериализация/загрузка настроек, слов, блок-листа,
+  буфера, swipe choices, learned pairs, расширений, лаунчера и guard-счётчиков;
+  Android сохраняет `engine-data/state.txt`.
+- `pkg/kb/transfer.blood` — экспорт/импорт `fleksy-dictionary` (JSON/TXT).
+- `WaveTrackPad` (toggle/move) → `Editor.trackpad_toggle/move`, long-press
+  space в Android; `WaveTopBar` → `pkg/kb/topbar.blood`.
+- Android: `UiDialogs` (настройки, все 166 тем, эмодзи по 8 категориям APK +
+  поиск, буфер обмена, редактор, лаунчер, словарь), `Accents`, `Privacy`
+  (очистка tracker-файлов), шрифты Roboto/Gilroy + `flicon.ttf`, градиенты и
+  hover-цвета тем, вибрация/звук, IME bar colors, сохранение состояния;
+  расширенный C ABI/JNI (см. `mobile/README.md`).
+- Остаются вне порта: закрытый `libFleksy.so` (собственная автокоррекция),
+  разбор DAWG, облачный магазин/биллинг/Firebase, голос/контакты/GIF,
+  динамическая палитра Material You и `.jet`-паки 47 остальных языков.
+
 ## Port decisions and limitations
 
 - The core algorithms that live in readable Java (`RussianSwipeCompact`,
