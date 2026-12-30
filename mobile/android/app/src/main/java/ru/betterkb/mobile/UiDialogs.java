@@ -223,9 +223,10 @@ public final class UiDialogs {
                     active ? readable(ac, 0xFFFFFFFF) : readable(t.buttonBg, fg));
             labelButton.setTextSize(12.5f);
             final String mode = labelModes[i];
+            final String labelName = labelNames[i];
             labelButton.setOnClickListener(v -> {
                 kv.setSpaceLabelMode(mode);
-                toast(c, "Пробел: " + labelNames[i]);
+                toast(c, "Пробел: " + labelName);
             });
             LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
