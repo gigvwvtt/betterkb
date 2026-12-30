@@ -593,7 +593,7 @@ pub struct NextWords {
 
 pub fn next_words(model: Option<NextModel>) -> NextWords {
     NextWords {
-        model: model,
+        model: model.clone(),
         learned: new_learned(),
         yo_enabled: true,
         last_learned_context: "",
@@ -681,7 +681,7 @@ pub fn NextWords.predict(mut nw: NextWords, text: str, capitalize: bool, learn_n
             }
         }
         if !dup {
-            list.push(w)
+            list.push(w.clone())
         }
     }
     let out: Vec<str> = []
@@ -693,6 +693,13 @@ pub fn NextWords.predict(mut nw: NextWords, text: str, capitalize: bool, learn_n
         out.push(v)
     }
     if out.is_empty() { .None } else { .Some(out) }
+}
+
+pub fn NextWords.yo_spelling(nw: NextWords, word: str) -> Option<str> {
+    match nw.model {
+        .Some(m) => m.yo_spelling(word),
+        .None => .None,
+    }
 }
 
 /// WaveNextWords.contextWords: up to `limit` candidate context words, lowercase.

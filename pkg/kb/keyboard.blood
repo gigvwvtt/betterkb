@@ -1,0 +1,1334 @@
+namespace kb.keyboard
+
+/// Full keyboard controller: layouts, tap typing, autocorrect, predictions,
+/// swipe typing, next-word model, emoji, themes, extensions, clipboard,
+/// launcher and offline policy. Port of the Wave Russian Fleksy build.
+@derive(Copy, Eq)
+pub enum LayoutMode { Letters, Symbols, Numbers }
+
+@derive(Copy, Eq)
+pub enum CandidateKind { None, Swipe, Predictions, NextWord, Clipboard }
+
+pub const JOINING_BEFORE: str = "([{«—,\"'-/@#"
+pub const JOINING_AFTER: str = ",.!?:;)]}…»."
+pub const GESTURE_LEFT: i32 = 6
+pub const GESTURE_RIGHT: i32 = 7
+pub const GESTURE_DOWN: i32 = 8
+pub const GESTURE_UP: i32 = 9
+pub const FLICK_MILLIS: i64 = 200
+pub const SIDE_FLICK_MILLIS: i64 = 170
+
+pub struct SwipeSession {
+    pub candidates: Vec<str>,
+    pub index: u64,
+    pub insert_start: u64,
+    pub insert_end: u64,
+    pub lead: str,
+    pub trail: str,
+    pub context_text: str,
+    pub pre_text: str,
+    pub pre_sel: u64,
+    pub chosen: str,
+}
+
+pub struct Keyboard {
+    pub settings: kb.settings.Settings,
+    pub lang: kb.lang.Lang,
+    pub mode: LayoutMode,
+    pub shift: kb.settings.ShiftState,
+    pub editor: kb.editor.Editor,
+    pub clipboard: kb.editor.ClipboardHistory,
+    pub ru_dict: kb.dictionary.Dict,
+    pub en_dict: kb.dictionary.Dict,
+    pub ru_swipe: Option<kb.swipe.SwipeLayout>,
+    pub en_swipe: Option<kb.swipe.SwipeLayout>,
+    pub ru_next: kb.nextword.NextWords,
+    pub en_next: kb.nextword.NextWords,
+    pub choices: kb.swipe_rank.ChoiceStore,
+    pub blocked: kb.blocked.Blocked,
+    pub user_words: Set<str>,
+    pub learned_words: Set<str>,
+    pub emoji_rules: kb.emoji.EmojiRules,
+    pub emoji_index: kb.emoji.EmojiIndex,
+    pub themes: kb.themes.ThemeSet,
+    pub theme_key: str,
+    pub chameleon: Map<str, str>,
+    pub extension_reg: kb.extensions.Registry,
+    pub active_extensions: kb.extensions.ActiveExtensions,
+    pub launcher: kb.launcher.Launcher,
+    pub candidates: Vec<str>,
+    pub candidate_kind: CandidateKind,
+    pub swipe: Option<SwipeSession>,
+    pub has_autocorrect: bool,
+    pub autocorrect_start: u64,
+    pub autocorrect_end: u64,
+    pub autocorrect_from: str,
+    pub autocorrect_to: str,
+    pub events: Vec<str>,
+    pub gesture_log: Vec<str>,
+}
+
+fn lang_index(l: kb.lang.Lang) -> u64 {
+    match l {
+        .Ru => 0,
+        .En => 1,
+    }
+}
+
+pub fn load(data_dir: str, settings: kb.settings.Settings) -> Keyboard needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let ru_dict = kb.dictionary.load_file(std.path.join(data_dir, "ru_swipe_frequency.txt"), .Ru)?
+    let en_dict = kb.dictionary.load_file(std.path.join(data_dir, "en_50k.txt"), .En)?
+    let ru_next = kb.nextword.NextWords.load(std.path.join(data_dir, "ru_next_words.bin"))
+    let en_next = kb.nextword.next_words(.None)
+    let rules_text = std.sys.Fs.read_text(std.path.join(data_dir, "emoji_rules.tsv"))?
+    let emoji_rules = kb.emoji.load_rules(rules_text)
+    let kw_text = std.sys.Fs.read_text(std.path.join(data_dir, "emoji_keywords.tsv"))?
+    let emoji_index = kb.emoji.load_index(kw_text)
+    let themes_text = std.sys.Fs.read_text(std.path.join(data_dir, "themes.tsv"))?
+    let themes = kb.themes.parse_themes(themes_text)
+    let cham_text = std.sys.Fs.read_text(std.path.join(data_dir, "chameleon.tsv"))?
+    let chameleon = kb.themes.parse_chameleon(cham_text)
+    let ext_text = std.sys.Fs.read_text(std.path.join(data_dir, "extensions.tsv"))?
+    let extension_reg = kb.extensions.parse_registry(ext_text)
+    let junk_text = std.sys.Fs.read_text(std.path.join(data_dir, "ru_engine_junk.txt"))?
+    let blocked = kb.blocked.new_blocked()
+    blocked.set_junk(junk_text)
+    let ru_keys = kb.layout.layout(.Ru)
+    let en_keys = kb.layout.layout(.En)
+    let ru_swipe = kb.swipe.layout_from_keys(ru_keys.keys.view_of(), kb.text.RU_ALPHABET)
+    let en_swipe = kb.swipe.layout_from_keys(en_keys.keys.view_of(), kb.text.EN_ALPHABET)
+    let lang = kb.lang.parse_code(settings.language) ?? .Ru
+    let theme_key = settings.theme.clone()
+    let active_extensions = kb.extensions.new_active()
+    let _ = active_extensions.add(extension_reg, "extension_key_numbers")
+    let _ = active_extensions.add(extension_reg, "extension_key_editor")
+    let _ = active_extensions.add(extension_reg, "extension_key_launcher")
+    let k = Keyboard {
+        settings: settings.clone(),
+        lang: lang,
+        mode: .Letters,
+        shift: .Off,
+        editor: kb.editor.new_editor(),
+        clipboard: kb.editor.new_clipboard(),
+        ru_dict: ru_dict,
+        en_dict: en_dict,
+        ru_swipe: ru_swipe,
+        en_swipe: en_swipe,
+        ru_next: ru_next,
+        en_next: en_next,
+        choices: kb.swipe_rank.choice_store(),
+        blocked: blocked,
+        user_words: Set.new(),
+        learned_words: Set.new(),
+        emoji_rules: emoji_rules,
+        emoji_index: emoji_index,
+        themes: themes,
+        theme_key: theme_key,
+        chameleon: chameleon,
+        extension_reg: extension_reg,
+        active_extensions: active_extensions,
+        launcher: kb.launcher.new_launcher(),
+        candidates: [],
+        candidate_kind: .None,
+        swipe: .None,
+        has_autocorrect: false,
+        autocorrect_start: 0,
+        autocorrect_end: 0,
+        autocorrect_from: "",
+        autocorrect_to: "",
+        events: [],
+        gesture_log: [],
+    }
+    k
+}
+
+pub fn swipe_layout(k: Keyboard) -> Option<kb.swipe.SwipeLayout> {
+    match k.lang {
+        .Ru => k.ru_swipe.clone(),
+        .En => k.en_swipe.clone(),
+    }
+}
+
+pub fn layout(k: Keyboard) -> kb.layout.Layout {
+    match k.mode {
+        .Letters => match k.lang {
+            .Ru => kb.layout.layout(.Ru),
+            .En => kb.layout.layout(.En),
+        },
+        .Symbols => kb.layout.layout(.Symbols),
+        .Numbers => kb.layout.layout(.Numbers),
+    }
+}
+
+pub fn sentence_start(text: str) -> bool {
+    let cs = kb.text.to_chars(text)
+    let mut_i = cs.len()
+    while mut_i > 0 {
+        let c = cs[mut_i - 1]
+        if c == '\n' {
+            return true
+        }
+        if c == ' ' || c == '\t' || c == '\r' || c == 160 {
+            mut_i -= 1
+            continue
+        }
+        return c == '.' || c == '!' || c == '?' || c == 8230
+    }
+    true
+}
+
+pub fn effective_shift(k: Keyboard) -> kb.settings.ShiftState {
+    if k.shift == .Off && k.settings.auto_caps {
+        let tb = k.editor.text_before_cursor()
+        if sentence_start(tb) {
+            return .Single
+        }
+    }
+    k.shift
+}
+
+pub fn cased(k: Keyboard, word: str) -> str {
+    match effective_shift(k) {
+        .CapsLock => kb.text.upper(word),
+        .Single => kb.text.cap_first(word),
+        .Off => word.clone(),
+    }
+}
+
+fn contains_cp(s: str, c: u32) -> bool {
+    for x in s.chars() {
+        if x == c {
+            return true
+        }
+    }
+    false
+}
+
+fn ends_with_ws(s: str) -> bool {
+    let n = kb.text.char_count(s)
+    if n == 0 {
+        return false
+    }
+    kb.text.is_ws_cp(kb.text.cp_index(s, n - 1))
+}
+
+fn push_unique(mut list: Vec<str>, w: str) {
+    let lw = kb.text.lower(w)
+    for e in list {
+        if kb.text.lower(e) == lw {
+            return
+        }
+    }
+    list.push(w.clone())
+}
+
+/// Current word bounds immediately before the cursor (start, end).
+pub fn current_word_bounds(k: Keyboard) -> (u64, u64) {
+    let cursor = k.editor.sel_end
+    let text = k.editor.text
+    let start = current_word_start(text, cursor)
+    (start, cursor)
+}
+
+fn is_word_char(c: u32) -> bool {
+    kb.text.is_letter_cp(c) || kb.text.is_digit_cp(c) || c == '\'' || c == 8217 || c == '-'
+}
+
+pub fn current_word_start(text: str, cursor: u64) -> u64 {
+    let mut_i = cursor
+    while mut_i > 0 {
+        let c = kb.text.cp_index(text, mut_i - 1)
+        if is_word_char(c) {
+            mut_i -= 1
+        } else {
+            break
+        }
+    }
+    mut_i
+}
+
+fn dict_prefix(k: Keyboard, prefix: str, max: u64) -> Vec<str> {
+    match k.lang {
+        .Ru => k.ru_dict.suggest_prefix(prefix, max),
+        .En => k.en_dict.suggest_prefix(prefix, max),
+    }
+}
+
+fn dict_fuzzy(k: Keyboard, word: str, max: u64, max_dist: u64, scan: u64) -> Vec<(str, u64)> {
+    match k.lang {
+        .Ru => k.ru_dict.suggest_fuzzy(word, max, max_dist, scan),
+        .En => k.en_dict.suggest_fuzzy(word, max, max_dist, scan),
+    }
+}
+
+fn dict_contains(k: Keyboard, word: str) -> bool {
+    match k.lang {
+        .Ru => k.ru_dict.contains(word) || k.ru_dict.is_common(word),
+        .En => k.en_dict.contains(word) || k.en_dict.is_common(word),
+    }
+}
+
+fn dict_word_cost(k: Keyboard, word: str) -> Option<f64> {
+    match k.lang {
+        .Ru => match k.ru_dict.lookup(word) {
+            .Some(id) => .Some(k.ru_dict.entries[id].cost),
+            .None => .None,
+        },
+        .En => match k.en_dict.lookup(word) {
+            .Some(id) => .Some(k.en_dict.entries[id].cost),
+            .None => .None,
+        },
+    }
+}
+
+fn filter_blocked(k: Keyboard, words: Vec<str>) -> Vec<str> {
+    k.blocked.filter_candidates(words.view_of(), k.user_words)
+}
+
+/// Recompute the candidate row for the current word or the next-word context.
+pub fn refresh_candidates(mut k: Keyboard) {
+    if k.swipe.is_some() {
+        return
+    }
+    k.candidates.clear()
+    k.candidate_kind = .None
+    if k.editor.has_selection() {
+        return
+    }
+    let tb = k.editor.text_before_cursor()
+    let bounds = current_word_bounds(k)
+    let start = bounds.0
+    let end = bounds.1
+    if start == end {
+        if tb.is_empty() && k.settings.clipboard_suggestions && !k.clipboard.entries.is_empty() {
+            k.candidates.push(k.clipboard.entries[0].text.clone())
+            k.candidate_kind = .Clipboard
+            return
+        }
+        if !tb.is_empty() && ends_with_ws(tb) {
+            predict_next_word(mut k)
+        }
+        return
+    }
+    let word = kb.text.char_slice(k.editor.text, start, end)
+    let lc = kb.text.lower(word)
+    let raw: Vec<str> = []
+    let pref = dict_prefix(k, lc, 8)
+    for w in pref {
+        let lw = kb.text.lower(w)
+        if lw != lc {
+            push_unique(mut raw, w)
+            if raw.len() >= 5 {
+                break
+            }
+        }
+    }
+    if raw.len() < 5 {
+        let maxd = if kb.text.char_count(lc) <= 4 { 1 } else { 2 }
+        let fz = dict_fuzzy(k, lc.clone(), 6, maxd, 30000)
+        for pair in fz {
+            let lw = kb.text.lower(pair.0)
+            if lw != lc {
+                push_unique(mut raw, pair.0.clone())
+                if raw.len() >= 5 {
+                    break
+                }
+            }
+        }
+    }
+    let filtered = filter_blocked(k, raw)
+    if k.settings.emoji_suggestions {
+        match k.emoji_rules.for_word(word) {
+            .Some(e) => {
+                push_unique(mut filtered, e)
+            }
+            .None => {}
+        }
+    }
+    if filtered.len() > 6 {
+        filtered = filtered[0..6].to_vec()
+    }
+    k.candidates = filtered
+    k.candidate_kind = .Predictions
+}
+
+fn trim_word_token(s: str) -> str {
+    let cs = kb.text.to_chars(s)
+    let out: Vec<u32> = []
+    for c in cs {
+        if kb.text.is_letter_cp(c) || c == '\'' || c == 8217 || c == '-' {
+            out.push(c)
+        }
+    }
+    kb.text.lower(kb.text.from_chars(out.view_of()))
+}
+
+fn en_learn_context(mut k: Keyboard, text: str) {
+    let trimmed = text.trim()
+    let words = kb.text.split_ws(trimmed)
+    if words.len() < 2 {
+        return
+    }
+    let w1 = trim_word_token(words[words.len() - 2])
+    let w2 = trim_word_token(words[words.len() - 1])
+    if w1.is_empty() || w2.is_empty() {
+        return
+    }
+    let n = kb.text.char_count(text)
+    let tail = if n > 32 { kb.text.char_slice(text, n - 32, n) } else { text.clone() }
+    if tail == k.en_next.last_learned_context {
+        return
+    }
+    k.en_next.last_learned_context = tail
+    k.en_next.learned.learn(w1, w2)
+}
+
+fn en_hints(prev: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if prev == "i" {
+        for w in ["am", "have", "will", "can", "need", "want", "think", "know", "was", "love", "don't"] {
+            out.push(w.clone())
+        }
+    } else if prev == "you" {
+        for w in ["are", "can", "will", "have", "know", "want", "should", "don't"] {
+            out.push(w.clone())
+        }
+    } else if prev == "how" {
+        for w in ["are", "do", "to", "much", "many"] {
+            out.push(w.clone())
+        }
+    } else if prev == "thank" {
+        out.push("you".clone())
+    } else if prev == "good" {
+        for w in ["morning", "night", "luck", "idea", "job", "to"] {
+            out.push(w.clone())
+        }
+    } else if prev == "see" {
+        out.push("you".clone())
+    } else if prev == "what" {
+        for w in ["is", "are", "do", "time"] {
+            out.push(w.clone())
+        }
+    } else if prev == "where" {
+        for w in ["are", "is"] {
+            out.push(w.clone())
+        }
+    } else if prev == "can" {
+        for w in ["you", "i"] {
+            out.push(w.clone())
+        }
+    } else if prev == "do" {
+        for w in ["you", "not"] {
+            out.push(w.clone())
+        }
+    } else if prev == "are" {
+        out.push("you".clone())
+    }
+    out
+}
+
+fn en_context_words(k: Keyboard, text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let trimmed = text.trim()
+    let words = kb.text.split_ws(trimmed)
+    if words.is_empty() {
+        return out
+    }
+    let prev = trim_word_token(words[words.len() - 1])
+    if prev.is_empty() {
+        return out
+    }
+    for w in k.en_next.learned.after(prev.clone()) {
+        if out.len() >= 12 {
+            break
+        }
+        push_unique(mut out, w)
+    }
+    for h in en_hints(prev) {
+        if out.len() >= 12 {
+            break
+        }
+        push_unique(mut out, h)
+    }
+    out
+}
+
+fn en_prev_word(text: str) -> str {
+    let trimmed = text.trim()
+    let words = kb.text.split_ws(trimmed)
+    if words.is_empty() {
+        return ""
+    }
+    trim_word_token(words[words.len() - 1])
+}
+
+fn predict_next_word(mut k: Keyboard) {
+    k.candidates.clear()
+    k.candidate_kind = .None
+    if !k.settings.next_word_predictions {
+        return
+    }
+    let tb = k.editor.text_before_cursor()
+    if tb.is_empty() || !ends_with_ws(tb) {
+        return
+    }
+    let cap = sentence_start(tb)
+    let list: Vec<str> = []
+    match k.lang {
+        .Ru => {
+            let maybe = k.ru_next.predict(tb, cap, true, k.blocked.set.clone())
+            match maybe {
+                .Some(ws) => {
+                    for w in ws {
+                        let c = if cap { kb.text.cap_first(w) } else { w }
+                        if k.blocked.is_available(c, k.user_words) {
+                            push_unique(mut list, c)
+                        }
+                    }
+                }
+                .None => {}
+            }
+        }
+        .En => {
+            en_learn_context(mut k, tb)
+            let prev = en_prev_word(tb)
+            // learned pairs first
+            if !prev.is_empty() {
+                for w in k.en_next.learned.after(prev.clone()) {
+                    if list.len() >= 3 {
+                        break
+                    }
+                    let c = if cap { kb.text.cap_first(w.clone()) } else { w.clone() }
+                    if !k.blocked.is_available(c.clone(), k.user_words) {
+                        continue
+                    }
+                    if !prev.is_empty() && kb.text.lower(c.clone()) == prev {
+                        continue
+                    }
+                    push_unique(mut list, c)
+                }
+                for h in en_hints(prev.clone()) {
+                    if list.len() >= 3 {
+                        break
+                    }
+                    if kb.text.lower(h.clone()) == prev {
+                        continue
+                    }
+                    let c = if cap { kb.text.cap_first(h) } else { h }
+                    if k.blocked.is_available(c.clone(), k.user_words) {
+                        push_unique(mut list, c)
+                    }
+                }
+            }
+            // unigram frequency fallback from the top of en_50k
+            let mut_scan: u64 = 0
+            for e in k.en_dict.entries {
+                if list.len() >= 3 || mut_scan > 4000 {
+                    break
+                }
+                if e.rare || e.user {
+                    continue
+                }
+                mut_scan += 1
+                if kb.text.char_count(e.text) < 2 {
+                    continue
+                }
+                if kb.text.lower(e.text) == prev {
+                    continue
+                }
+                let c = if cap { kb.text.cap_first(e.text) } else { e.text.clone() }
+                if k.blocked.is_available(c.clone(), k.user_words) {
+                    push_unique(mut list, c)
+                }
+            }
+        }
+    }
+    k.candidates = list
+    if !k.candidates.is_empty() {
+        k.candidate_kind = .NextWord
+    }
+}
+
+/// Autocorrect the word before the cursor. Returns true when text was replaced.
+pub fn commit_current_word(mut k: Keyboard) -> bool {
+    if k.editor.has_selection() {
+        return false
+    }
+    let b = current_word_bounds(k)
+    let start = b.0
+    let end = b.1
+    if start >= end {
+        return false
+    }
+    let word = kb.text.char_slice(k.editor.text, start, end)
+    // Only letter words are autocorrected (skip digits/hyphens/apostrophes).
+    for c in word.chars() {
+        if !kb.text.is_letter_cp(c) {
+            return false
+        }
+    }
+    let lc = kb.text.lower(word)
+    if dict_contains(k, lc.clone()) {
+        return false
+    }
+    let wlen = kb.text.char_count(lc)
+    if k.settings.typo_guard && wlen <= 1 {
+        return false
+    }
+    let maxd: u64 = if wlen <= 4 { 1 } else { 2 }
+    let fuzzy = dict_fuzzy(k, lc.clone(), 10, maxd, 30000)
+    let mut_best: Option<str> = .None
+    for pair in fuzzy {
+        let cand = pair.0.clone()
+        if k.blocked.is_available(cand.clone(), k.user_words) {
+            mut_best = .Some(cand)
+            break
+        }
+    }
+    let best = match mut_best {
+        .Some(v) => v,
+        .None => return false,
+    };
+    // Preserve ALL CAPS / Capitalized casing.
+    let corrected = if word == kb.text.upper(word.clone()) && word != lc {
+        kb.text.upper(best.clone())
+    } else {
+        let first = kb.text.cp_index(word, 0)
+        if first == kb.text.upper_cp(first) && first != kb.text.lower_cp(first) {
+            kb.text.cap_first(best.clone())
+        } else {
+            best.clone()
+        }
+    };
+    if corrected == word {
+        return false;
+    }
+    let context_before = kb.text.char_slice(k.editor.text, 0, start)
+    k.editor.replace_range(start, end, corrected.clone())
+    kb.swipe_rank.record_typed_choice(mut k.choices, context_before, word.clone(), corrected.clone())
+    k.has_autocorrect = true
+    k.autocorrect_start = start
+    k.autocorrect_end = start + kb.text.char_count(corrected.clone())
+    k.autocorrect_from = word
+    k.autocorrect_to = corrected
+    true
+}
+
+fn maybe_learn_word(mut k: Keyboard, word: str) {
+    if !k.settings.auto_learn {
+        return
+    }
+    let lc = kb.text.lower(word)
+    let n = kb.text.char_count(lc)
+    if n < 2 || n > 32 {
+        return
+    }
+    for c in lc.chars() {
+        if !kb.text.is_letter_cp(c) {
+            return
+        }
+    }
+    if dict_contains(k, lc.clone()) {
+        return
+    }
+    if k.blocked.is_blocked(lc.clone()) {
+        return
+    }
+    let spelling: Option<str> = if lc != word { .Some(word.clone()) } else { .None }
+    match k.lang {
+        .Ru => {
+            let _ = k.ru_dict.add_user_word(lc.clone(), kb.dictionary.USER_LEARNED_WEIGHT, spelling)
+        }
+        .En => {
+            let _ = k.en_dict.add_user_word(lc.clone(), kb.dictionary.USER_LEARNED_WEIGHT, spelling)
+        }
+    }
+    let _ = k.learned_words.insert(lc)
+}
+
+pub fn insert_letter(mut k: Keyboard, c: u32) {
+    let eff = effective_shift(k)
+    let cp = if eff == .Off { kb.text.lower_cp(c) } else { kb.text.upper_cp(c) }
+    let s = std.text.from_scalar(cp)
+    k.editor.insert(s)
+    if k.shift == .Single {
+        k.shift = .Off
+    }
+    k.swipe = .None
+    k.has_autocorrect = false
+    refresh_candidates(mut k)
+}
+
+/// Handle a key by its label (letter, symbol or special label).
+pub fn tap_key(mut k: Keyboard, label: str) -> bool {
+    if label == "⇧" {
+        k.shift = match k.shift {
+            .Off => .Single,
+            .Single => .CapsLock,
+            .CapsLock => .Off,
+        }
+        return true
+    }
+    if label == "123" {
+        k.mode = .Numbers
+        return true
+    }
+    if label == "ABC" {
+        k.mode = .Letters
+        return true
+    }
+    if label == "space" {
+        return space(mut k)
+    }
+    if label == "⌫" {
+        return backspace(mut k)
+    }
+    if label == "⏎" {
+        return enter(mut k)
+    }
+    if label == "," && k.mode == .Letters && k.lang == .Ru {
+        // Russian magic key in the Wave arrangement acts as comma.
+        return tap_punctuation(mut k, ",")
+    }
+    if kb.text.char_count(label) == 1 {
+        let c = kb.text.cp_index(label, 0)
+        if kb.text.is_letter_cp(c) && k.mode == .Letters {
+            insert_letter(mut k, c)
+            return true
+        }
+        // digits, symbols and punctuation
+        if kb.text.is_digit_cp(c) {
+            k.editor.insert(label.clone())
+            k.swipe = .None
+            k.has_autocorrect = false
+            refresh_candidates(mut k)
+            return true
+        }
+        return tap_punctuation(mut k, label)
+    }
+    false
+}
+
+fn tap_punctuation(mut k: Keyboard, label: str) -> bool {
+    let did = commit_current_word(mut k)
+    k.editor.insert(label)
+    k.swipe = .None
+    k.has_autocorrect = did
+    k.candidates.clear()
+    k.candidate_kind = .None
+    refresh_candidates(mut k)
+    true
+}
+
+pub fn tap_at(mut k: Keyboard, x: f64, y: f64) -> bool {
+    let l = layout(k)
+    match l.nearest(x, y) {
+        .Some(key) => tap_key(mut k, key.label),
+        .None => false,
+    }
+}
+
+pub fn backspace(mut k: Keyboard) -> bool {
+    k.swipe = .None
+    k.has_autocorrect = false
+    if !k.editor.backspace() {
+        k.candidates.clear()
+        k.candidate_kind = .None
+        return false
+    }
+    refresh_candidates(mut k)
+    true
+}
+
+pub fn enter(mut k: Keyboard) -> bool {
+    let _ = commit_current_word(mut k)
+    k.editor.insert("\n")
+    k.swipe = .None
+    k.has_autocorrect = false
+    k.candidates.clear()
+    k.candidate_kind = .None
+    true
+}
+
+pub fn space(mut k: Keyboard) -> bool {
+    let tb = k.editor.text_before_cursor()
+    let n = kb.text.char_count(tb)
+    // double space (or word + space + space) becomes ". "
+    if n >= 2 && kb.text.cp_index(tb, n - 1) == ' ' {
+        let prev = kb.text.cp_index(tb, n - 2)
+        if kb.text.is_letter_cp(prev) || kb.text.is_digit_cp(prev) {
+            let cursor = k.editor.sel_end
+            k.editor.replace_range(cursor - 1, cursor, ". ")
+            k.swipe = .None
+            k.has_autocorrect = false
+            k.candidates.clear()
+            k.candidate_kind = .None
+            return true
+        }
+    }
+    if k.editor.has_selection() {
+        k.editor.delete_selection()
+    }
+    let b = current_word_bounds(k)
+    let word_before = if b.0 < b.1 { kb.text.char_slice(k.editor.text, b.0, b.1) } else { "" }
+    let did = commit_current_word(mut k)
+    if !did {
+        maybe_learn_word(mut k, word_before.clone())
+    }
+    k.editor.insert(" ")
+    k.swipe = .None
+    k.has_autocorrect = did
+    refresh_candidates(mut k)
+    true
+}
+
+pub fn side_flick(mut k: Keyboard, left: bool) {
+    let tb = k.editor.text_before_cursor()
+    let cursor = k.editor.sel_end
+    if left {
+        let cs = kb.text.to_chars(tb)
+        let mut_i = cs.len()
+        while mut_i > 0 && kb.text.is_ws_cp(cs[mut_i - 1]) {
+            mut_i -= 1
+        }
+        if mut_i > 0 && !(kb.text.is_letter_cp(cs[mut_i - 1]) || kb.text.is_digit_cp(cs[mut_i - 1])) {
+            mut_i -= 1
+        } else {
+            while mut_i > 0 && (kb.text.is_letter_cp(cs[mut_i - 1]) || kb.text.is_digit_cp(cs[mut_i - 1]) || cs[mut_i - 1] == '-') {
+                mut_i -= 1
+            }
+        }
+        if mut_i < cs.len() {
+            let del = cs.len() - mut_i
+            let _ = k.editor.delete_range(cursor - del, cursor)
+        }
+    } else {
+        let n = kb.text.char_count(tb)
+        if n >= 2 && kb.text.cp_index(tb, n - 1) == ' ' {
+            let prev = kb.text.cp_index(tb, n - 2)
+            if kb.text.is_letter_cp(prev) || kb.text.is_digit_cp(prev) {
+                k.editor.replace_range(cursor - 1, cursor, ". ")
+            }
+        } else if tb.is_empty() || !kb.text.is_ws_cp(kb.text.cp_index(tb, n - 1)) {
+            k.editor.insert(" ")
+        }
+    }
+    k.swipe = .None
+    k.has_autocorrect = false
+    refresh_candidates(mut k)
+}
+
+/// Swipe typing. Coordinates are in layout units (same as keys). Returns
+/// true when a word or gesture was handled.
+pub fn swipe_points(mut k: Keyboard, xs: [f64], ys: [f64], duration_ms: i64) -> bool {
+    if k.mode != .Letters || xs.len() < 2 || xs.len() != ys.len() {
+        return false
+    }
+    let sl = match swipe_layout(k) {
+        .Some(v) => v,
+        .None => return false,
+    };
+    let tr = kb.swipe.trace_new()
+    let n = xs.len()
+    for i in 0..n {
+        let t = if n <= 1 { 0 } else { (duration_ms * i.to_i64()) / (n - 1).to_i64() }
+        tr.add(xs[i], ys[i], t)
+    }
+    let gesture = tr.gesture(sl)
+    let straight = tr.is_straight_left(sl)
+    let right = xs[n - 1] > xs[0]
+    if (gesture == GESTURE_LEFT || gesture == GESTURE_RIGHT) && duration_ms <= SIDE_FLICK_MILLIS {
+        side_flick(mut k, gesture == GESTURE_LEFT)
+        return true
+    }
+    if (gesture == GESTURE_DOWN || gesture == GESTURE_UP) && duration_ms <= FLICK_MILLIS {
+        if k.candidates.len() > 1 || k.swipe.is_some() {
+            if gesture == GESTURE_DOWN {
+                cycle_candidate(mut k, 1)
+            } else {
+                cycle_candidate(mut k, -1)
+            }
+            return true
+        }
+        return false
+    }
+    let raw = match k.lang {
+        .Ru => kb.swipe.candidates(k.ru_dict, sl, xs, ys, straight, right),
+        .En => kb.swipe.candidates(k.en_dict, sl, xs, ys, straight, right),
+    }
+    let filtered = k.blocked.filter_candidates(raw.view_of(), k.user_words)
+    if filtered.is_empty() {
+        if tr.is_out_and_back(sl) {
+            return tap_at(mut k, xs[0], ys[0])
+        }
+        return false
+    }
+    let tb = k.editor.text_before_cursor()
+    let ctx_words = match k.lang {
+        .Ru => k.ru_next.context_words(tb.clone(), 12, k.blocked.set.clone()),
+        .En => en_context_words(k, tb.clone()),
+    }
+    let yo: Option<str> = match k.lang {
+        .Ru => k.ru_next.yo_spelling(filtered[0].clone()),
+        .En => Option.None,
+    }
+    let ranked = kb.swipe_rank.rank(k.choices, filtered.view_of(), tb.clone(), k.settings.auto_yo, ctx_words.view_of(), yo)
+    if ranked.is_empty() {
+        return false;
+    }
+    let first = cased(k, ranked[0].clone())
+    let cursor = k.editor.sel_end
+    let last_cp: u32 = if tb.is_empty() { 0 } else { kb.text.cp_index(tb, kb.text.char_count(tb) - 1) }
+    let ta = k.editor.text_after_cursor()
+    let next_cp: u32 = if ta.is_empty() { 0 } else { kb.text.cp_index(ta, 0) }
+    let lead = if tb.is_empty() || kb.text.is_ws_cp(last_cp) || contains_cp(JOINING_BEFORE, last_cp) { "" } else { " " }
+    let trail = if !ta.is_empty() && (kb.text.is_ws_cp(next_cp) || contains_cp(JOINING_AFTER, next_cp)) { "" } else { " " }
+    let combined = "${lead}${first}${trail}"
+    let pre_text = k.editor.text.clone()
+    let pre_sel = k.editor.sel_end
+    k.editor.insert(combined)
+    let insert_end = cursor + kb.text.char_count(lead) + kb.text.char_count(first) + kb.text.char_count(trail)
+    k.has_autocorrect = false
+    k.swipe = .Some(SwipeSession {
+        candidates: ranked.clone(),
+        index: 0,
+        insert_start: cursor,
+        insert_end: insert_end,
+        lead: lead.clone(),
+        trail: trail.clone(),
+        context_text: tb.clone(),
+        pre_text: pre_text,
+        pre_sel: pre_sel,
+        chosen: first.clone(),
+    })
+    k.candidates = ranked
+    k.candidate_kind = .Swipe
+    if k.settings.record_gestures {
+        let msg = "swipe ${first} -> ${k.candidates[0]}"
+        k.gesture_log.push(msg)
+    }
+    true
+}
+
+pub fn choose_candidate(mut k: Keyboard, index: u64) -> bool {
+    if index >= k.candidates.len() {
+        return false
+    }
+    if k.candidate_kind == .Swipe {
+        let opt = k.swipe.clone()
+        match opt {
+            .Some(s) => {
+                let old = s.chosen.clone()
+                let cand = s.candidates[index].clone()
+                let new_cased = cased(k, cand)
+                let new_text = "${s.lead}${new_cased}${s.trail}"
+                k.editor.replace_range(s.insert_start, s.insert_end, new_text)
+                let mut_ns = s
+                mut_ns.index = index
+                mut_ns.insert_end = mut_ns.insert_start + kb.text.char_count(mut_ns.lead) + kb.text.char_count(new_cased) + kb.text.char_count(mut_ns.trail)
+                mut_ns.chosen = new_cased
+                if old != mut_ns.chosen {
+                    kb.swipe_rank.record_choice(mut k.choices, mut_ns.context_text.clone(), old, mut_ns.chosen.clone())
+                }
+                k.swipe = .Some(mut_ns)
+                return true
+            }
+            .None => return false,
+        }
+    }
+    let cand = k.candidates[index].clone()
+    let kind = k.candidate_kind
+    if kind == .Predictions {
+        let b = current_word_bounds(k)
+        let start = b.0
+        let end = b.1
+        let old = if start < end { kb.text.char_slice(k.editor.text, start, end) } else { "" }
+        let ctx_before = kb.text.char_slice(k.editor.text, 0, start)
+        let cp0 = if cand.is_empty() { 0 } else { kb.text.cp_index(cand, 0) }
+        if cp0 > 0x2000 && !kb.text.is_letter_cp(cp0) {
+            k.editor.replace_range(start, end, "${cand} ")
+            k.candidates.clear()
+            k.candidate_kind = .None
+            k.swipe = .None
+            refresh_candidates(mut k)
+            return true
+        }
+        let txt = "${cand} "
+        k.editor.replace_range(start, end, txt)
+        kb.swipe_rank.record_typed_choice(mut k.choices, ctx_before, old, cand)
+        k.swipe = .None
+        k.has_autocorrect = false
+        refresh_candidates(mut k)
+        return true
+    }
+    if kind == .NextWord {
+        let tb = k.editor.text_before_cursor()
+        let cap = sentence_start(tb)
+        let w = if cap { kb.text.cap_first(cand) } else { cand }
+        k.editor.insert("${w} ")
+        k.swipe = .None
+        k.has_autocorrect = false
+        refresh_candidates(mut k)
+        return true
+    }
+    if kind == .Clipboard {
+        k.editor.insert(cand)
+        k.candidates.clear()
+        k.candidate_kind = .None
+        k.swipe = .None
+        refresh_candidates(mut k)
+        return true
+    }
+    false
+}
+
+fn rotate_left(mut v: Vec<str>) {
+    if v.len() <= 1 {
+        return
+    }
+    let first = v[0].clone()
+    let out: Vec<str> = []
+    for i in 1..v.len() {
+        out.push(v[i].clone())
+    }
+    out.push(first)
+    v.clear()
+    for x in move out {
+        v.push(x)
+    }
+}
+
+fn rotate_right(mut v: Vec<str>) {
+    if v.len() <= 1 {
+        return
+    }
+    let n = v.len()
+    let last = v[n - 1].clone()
+    let out: Vec<str> = [last]
+    for i in 0..(n - 1) {
+        out.push(v[i].clone())
+    }
+    v.clear()
+    for x in move out {
+        v.push(x)
+    }
+}
+
+pub fn cycle_candidate(mut k: Keyboard, delta: i32) -> bool {
+    if k.candidates.is_empty() {
+        return false
+    }
+    if k.candidate_kind == .Swipe {
+        let len = k.candidates.len()
+        let opt = k.swipe.clone()
+        match opt {
+            .Some(s) => {
+                let mut_idx = s.index
+                if delta >= 0 {
+                    mut_idx = (mut_idx + delta.to_u64()) % len
+                } else {
+                    let d = (-delta).to_u64() % len
+                    mut_idx = (mut_idx + len - d) % len
+                }
+                let mut_ns = s
+                mut_ns.index = mut_idx
+                k.swipe = .Some(mut_ns)
+                return choose_candidate(mut k, mut_idx)
+            }
+            .None => {}
+        }
+    }
+    if delta >= 0 {
+        rotate_left(mut k.candidates)
+    } else {
+        rotate_right(mut k.candidates)
+    }
+    true
+}
+
+pub fn next_suggestion(mut k: Keyboard) -> bool {
+    cycle_candidate(mut k, 1)
+}
+
+pub fn previous_suggestion(mut k: Keyboard) -> bool {
+    cycle_candidate(mut k, -1)
+}
+
+/// Revert the last swipe word or autocorrection (records a revert in preferences).
+pub fn revert(mut k: Keyboard) -> bool {
+    match k.swipe.clone() {
+        .Some(s) => {
+            let n = kb.text.char_count(k.editor.text)
+            k.editor.replace_range(0, n, s.pre_text.clone())
+            k.editor.set_cursor(s.pre_sel)
+            let _ = kb.swipe_rank.record_revert(mut k.choices, s.chosen)
+            k.swipe = .None
+            k.candidates.clear()
+            k.candidate_kind = .None
+            k.has_autocorrect = false
+            refresh_candidates(mut k)
+            return true
+        }
+        .None => {}
+    }
+    if k.has_autocorrect {
+        let cur = kb.text.char_slice(k.editor.text, k.autocorrect_start, k.autocorrect_end)
+        if cur == k.autocorrect_to {
+            k.editor.replace_range(k.autocorrect_start, k.autocorrect_end, k.autocorrect_from.clone())
+            let _ = kb.swipe_rank.record_revert(mut k.choices, k.autocorrect_to.clone())
+            k.has_autocorrect = false
+            refresh_candidates(mut k)
+            return true
+        }
+        k.has_autocorrect = false
+    }
+    false
+}
+
+pub fn set_language(mut k: Keyboard, lang: kb.lang.Lang) {
+    k.lang = lang
+    k.shift = .Off
+    k.swipe = .None
+    k.has_autocorrect = false
+    refresh_candidates(mut k)
+}
+
+pub fn set_mode(mut k: Keyboard, mode: LayoutMode) {
+    k.mode = mode
+}
+
+pub fn theme(k: Keyboard) -> kb.themes.Theme {
+    match k.themes.find(k.theme_key) {
+        .Some(t) => t,
+        .None => match k.themes.find(k.settings.theme) {
+            .Some(t) => t,
+            .None => k.themes.default_theme(),
+        },
+    }
+}
+
+pub fn set_theme(mut k: Keyboard, key_or_name: str) -> bool {
+    match k.themes.find(key_or_name) {
+        .Some(t) => {
+            k.theme_key = t.key.clone()
+            k.settings.theme = t.key.clone()
+            true
+        }
+        .None => false,
+    }
+}
+
+pub fn toggle_extension(mut k: Keyboard, key: str) -> bool {
+    if k.active_extensions.contains(key) {
+        k.active_extensions.remove(key)
+    } else {
+        k.active_extensions.add(k.extension_reg, key)
+    }
+}
+
+pub fn add_user_word(mut k: Keyboard, word: str) {
+    let lc = kb.text.lower(word)
+    if lc.is_empty() {
+        return
+    }
+    let _ = k.user_words.insert(lc.clone())
+    let spelling: Option<str> = if lc != word { .Some(word.clone()) } else { .None }
+    match k.lang {
+        .Ru => {
+            let _ = k.ru_dict.add_user_word(lc, kb.dictionary.USER_MANUAL_WEIGHT, spelling)
+        }
+        .En => {
+            let _ = k.en_dict.add_user_word(lc, kb.dictionary.USER_MANUAL_WEIGHT, spelling)
+        }
+    }
+    refresh_candidates(mut k)
+}
+
+pub fn block_word(mut k: Keyboard, word: str) {
+    let lc = kb.text.lower(word)
+    k.blocked.block(lc.clone())
+    let _ = k.user_words.remove(lc.clone())
+    // remove from current dictionary if it was a user word
+    match k.lang {
+        .Ru => match k.ru_dict.lookup(lc.clone()) {
+            .Some(id) => {
+                if k.ru_dict.entries[id].user {
+                    k.ru_dict.remove_user_word(id, lc.clone(), .None)
+                }
+            }
+            .None => {}
+        },
+        .En => match k.en_dict.lookup(lc.clone()) {
+            .Some(id) => {
+                if k.en_dict.entries[id].user {
+                    k.en_dict.remove_user_word(id, lc.clone(), .None)
+                }
+            }
+            .None => {}
+        },
+    }
+    refresh_candidates(mut k)
+}
+
+pub fn suggest_emoji(k: Keyboard, word: str) -> Option<str> {
+    k.emoji_rules.for_word(word)
+}
+
+pub fn search_emoji(k: Keyboard, query: str, limit: u64) -> Vec<str> {
+    k.emoji_index.search(query, limit)
+}
+
+pub fn text_of(k: Keyboard) -> str {
+    k.editor.text.clone()
+}
+
+pub fn clipboard_suggestion(k: Keyboard) -> Option<str> {
+    if k.candidates.len() == 1 && k.candidate_kind == .Clipboard {
+        .Some(k.candidates[0].clone())
+    } else {
+        .None
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+
+test "Russian typing, emoji suggestion, next-word prediction and autocorrect" {
+    provide { std.sys.Host } {
+        let settings = kb.settings.defaults()
+        let k = kb.keyboard.load("data", settings)?
+        kb.keyboard.set_language(mut k, .Ru)
+        for c in "привет".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        // autoCapsBox capitalizes the first word of a sentence
+        assert kb.keyboard.text_of(k) == "Привет"
+        // emoji suggestion for привет (WaveEmoji exact -> 👋)
+        let mut_has_emoji = false
+        for c in k.candidates {
+            if c == "👋" {
+                mut_has_emoji = true
+            }
+        }
+        assert mut_has_emoji
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "Привет "
+        assert k.candidate_kind == .NextWord
+        assert k.candidates.len() >= 1
+        assert k.candidates[0] == "не" || k.candidates[0] == "и" || k.candidates[0] == "я" || k.candidates[0] == "в" || k.candidates[0] == "что"
+        // autocorrect a typo in the next word
+        for c in "превет".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        assert kb.keyboard.text_of(k) == "Привет превет"
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "Привет привет "
+    }
+}
+
+test "English typing, autocorrect, next-word hints and swipe" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data", kb.settings.defaults())?
+        kb.keyboard.set_language(mut k, .En)
+        for c in "helllo".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "Hello "
+        // next-word suggestions after hello
+        assert k.candidates.len() >= 1
+        // swipe "hello" ideally
+        let el = kb.keyboard.layout(k)
+        let sl = match kb.keyboard.swipe_layout(k) { .Some(v) => v, .None => return }
+        let xs: Vec<f64> = []
+        let ys: Vec<f64> = []
+        for c in "hello".chars() {
+            let idx = kb.swipe.alpha_index_of(kb.text.EN_ALPHABET, c)
+            let iu = idx.to_u64()
+            let x = sl.x[iu] * sl.width
+            let y = sl.y[iu] * sl.height
+            if !xs.is_empty() {
+                let px = xs[xs.len() - 1]
+                let py = ys[ys.len() - 1]
+                for t in 1..8 {
+                    let f = t.to_f64() / 8.0
+                    xs.push(px + (x - px) * f)
+                    ys.push(py + (y - py) * f)
+                }
+            }
+            xs.push(x)
+            ys.push(y)
+        }
+        let _ = kb.keyboard.swipe_points(mut k, xs.view_of(), ys.view_of(), 400)
+        assert k.candidate_kind == .Swipe
+        assert k.candidates.len() >= 1
+        assert k.candidates[0] == "hello"
+        assert kb.keyboard.text_of(k) == "Hello hello "
+        let _ = el
+    }
+}
+
+test "Russian swipe inserts word, cycling and revert work" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data", kb.settings.defaults())?
+        kb.keyboard.set_language(mut k, .Ru)
+        let sl = match kb.keyboard.swipe_layout(k) { .Some(v) => v, .None => return }
+        let xs: Vec<f64> = []
+        let ys: Vec<f64> = []
+        for c in "привет".chars() {
+            let idx = kb.swipe.alpha_index_of(kb.text.RU_ALPHABET, c)
+            let iu = idx.to_u64()
+            let x = sl.x[iu] * sl.width
+            let y = sl.y[iu] * sl.height
+            if !xs.is_empty() {
+                let px = xs[xs.len() - 1]
+                let py = ys[ys.len() - 1]
+                for t in 1..8 {
+                    let f = t.to_f64() / 8.0
+                    xs.push(px + (x - px) * f)
+                    ys.push(py + (y - py) * f)
+                }
+            }
+            xs.push(x)
+            ys.push(y)
+        }
+        let _ = kb.keyboard.swipe_points(mut k, xs.view_of(), ys.view_of(), 300)
+        assert kb.keyboard.text_of(k) == "Привет "
+        assert k.candidate_kind == .Swipe
+        assert kb.keyboard.revert(mut k)
+        assert kb.keyboard.text_of(k) == ""
+        // side flick right adds a period after a word+space
+        let _ = kb.keyboard.tap_key(mut k, "п")
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "П "
+        kb.keyboard.side_flick(mut k, false)
+        assert kb.keyboard.text_of(k) == "П. "
+    }
+}
+
+test "themes, emoji search, extensions, blocking and clipboard" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data", kb.settings.defaults())?
+        assert kb.keyboard.set_theme(mut k, "Midnight")
+        assert kb.keyboard.theme(k).key == "midnight"
+        assert !kb.keyboard.set_theme(mut k, "NoSuchTheme")
+        let e = kb.keyboard.search_emoji(k, "heart", 3)
+        assert e.len() >= 1
+        assert kb.keyboard.suggest_emoji(k, "кот") is .Some("🐱")
+        assert k.active_extensions.contains("extension_key_numbers")
+        let _ = kb.keyboard.toggle_extension(mut k, "extension_key_numbers")
+        assert !k.active_extensions.contains("extension_key_numbers")
+        kb.keyboard.block_word(mut k, "слово")
+        assert k.blocked.is_blocked("Слово")
+        k.clipboard.remember("clip text", 5)
+        kb.keyboard.refresh_candidates(mut k)
+        assert kb.keyboard.clipboard_suggestion(k) is .Some("clip text")
+        assert kb.keyboard.choose_candidate(mut k, 0)
+        assert kb.keyboard.text_of(k) == "clip text"
+        // undo/redo through the editor
+        assert k.editor.undo()
+        assert kb.keyboard.text_of(k) == ""
+        assert k.editor.redo()
+        assert kb.keyboard.text_of(k) == "clip text"
+    }
+}
