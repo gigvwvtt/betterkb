@@ -163,6 +163,7 @@ public class SettingsActivity extends PreferenceActivity {
         PreferenceCategory cat = category(screen, "Жесты");
         addEngineToggle(cat, "swipe_typing", "Свайп-набор слов");
         addEngineToggle(cat, "swipeLeft", "Свайп влево удаляет слово");
+        addEngineToggle(cat, "swipeRightToAddSpace", "Свайп вправо добавляет пробел/точку");
         addEngineToggle(cat, "holdSwipeDelete", "Свайп-удержание для удаления");
         addEngineToggle(cat, "record_gestures", "Записывать жесты свайпа");
     }

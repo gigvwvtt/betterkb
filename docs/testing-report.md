@@ -101,3 +101,18 @@ TinyDroid нельзя. `betterkb` — нативная Windows-программ
    `Прив` вставлял `привет `; теперь регистр сохраняется (`Привет `).
 
 После исправлений: `blood test` 54/54, `check` ok, `lint` exit 0, бинарник пересобран.
+
+## 2026-12-31: automated checks added
+
+- `blood check`, `blood test`, `blood lint`; `blood test` output is parsed by
+  `tools/ci/blood_report.py` (fails on zero tests/failures/refusals).
+- CLI smoke: `python3 tools/smoke_cli.py ./build/betterkb` (dictionary, suggest,
+  autocorrect `превет`/`веером`, swipe `привет`/`мама`/`папа`/`работа`/`ад`,
+  emoji, layouts, REPL double-space toggle and autocorrect).
+- CLI latency probe (report-only): `python3 tools/ci/cli_perf.py ./build/betterkb`.
+- Android JUnit: `cd mobile/android && ./gradlew --no-daemon testDebugUnitTest`
+  (`PunctuationCycleTest`, `KeyboardSizeTest`).
+- Device/emulator harness: `python3 tools/android_e2e.py --serial <id> --scenario all --out artifacts`
+  (`--self-test` runs offline; writes `summary.md`, `results.json`, `logcat.txt`, `screenshot.png`).
+- CI retries Gradle steps with `tools/ci/retry.sh` and caches Gradle/Blood;
+  `.github/workflows/android-e2e.yml` runs the emulator lane manually/nightly.

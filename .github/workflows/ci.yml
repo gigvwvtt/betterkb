@@ -172,3 +172,15 @@ jobs:
             build/betterkb-mobile-release.apk
           retention-days: 14
           if-no-files-found: error
+
+  gate:
+    runs-on: ubuntu-24.04
+    needs: [check, android]
+    if: always()
+    permissions: {}
+    steps:
+      - name: Verify required jobs succeeded
+        run: |
+          test "${{ needs.check.result }}" = "success"
+          test "${{ needs.android.result }}" = "success"
+          echo "check and android are green"

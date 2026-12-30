@@ -14,6 +14,7 @@ pub struct Settings {
     pub record_gestures: bool,
     pub auto_caps: bool,
     pub swipe_left: bool,
+    pub swipe_right_add_space: bool,
     pub hold_swipe_delete: bool,
     pub auto_learn: bool,
     pub swipe_typing: bool,
@@ -34,6 +35,7 @@ pub fn defaults() -> Settings {
         record_gestures: false,
         auto_caps: true,
         swipe_left: true,
+        swipe_right_add_space: true,
         hold_swipe_delete: true,
         auto_learn: true,
         swipe_typing: true,
@@ -74,6 +76,8 @@ pub fn Settings.on(s: Settings, key: str) -> bool {
         s.auto_caps
     } else if key == "swipeLeft" || key == "swipe_left" {
         s.swipe_left
+    } else if key == "swipeRightToAddSpace" || key == "swipe_right_add_space" {
+        s.swipe_right_add_space
     } else if key == "holdSwipeDelete" || key == "hold_swipe_delete" {
         s.hold_swipe_delete
     } else if key == "auto_learn" {
@@ -107,6 +111,8 @@ pub fn Settings.set_bool(mut s: Settings, key: str, value: bool) -> bool {
         s.auto_caps = value
     } else if key == "swipeLeft" || key == "swipe_left" {
         s.swipe_left = value
+    } else if key == "swipeRightToAddSpace" || key == "swipe_right_add_space" {
+        s.swipe_right_add_space = value
     } else if key == "holdSwipeDelete" || key == "hold_swipe_delete" {
         s.hold_swipe_delete = value
     } else if key == "auto_learn" {
@@ -134,6 +140,7 @@ pub fn bool_keys() -> Vec<str> {
     out.push("record_gestures")
     out.push("autoCapsBox")
     out.push("swipeLeft")
+    out.push("swipeRightToAddSpace")
     out.push("holdSwipeDelete")
     out.push("auto_learn")
     out.push("swipe_typing")
@@ -149,6 +156,7 @@ test "defaults match WaveSettings and WaveTypingDefaults" {
     assert s.auto_caps && s.swipe_left && s.hold_swipe_delete
     assert s.offline
     assert s.double_space_period
+    assert s.swipe_right_add_space
     let m = kb.settings.Settings {
         next_word_predictions: true,
         emoji_suggestions: true,
@@ -158,6 +166,7 @@ test "defaults match WaveSettings and WaveTypingDefaults" {
         record_gestures: false,
         auto_caps: false,
         swipe_left: false,
+        swipe_right_add_space: false,
         hold_swipe_delete: false,
         auto_learn: true,
         swipe_typing: true,
@@ -177,5 +186,5 @@ test "set_bool and on" {
     assert s.set_bool("auto_yo", false)
     assert !s.on("auto_yo")
     assert !s.set_bool("nonexistent", true)
-    assert kb.settings.bool_keys().len() == 13
+    assert kb.settings.bool_keys().len() == 14
 }
