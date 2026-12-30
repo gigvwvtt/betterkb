@@ -868,6 +868,51 @@ test "json_quote escapes control and quote characters" {
     assert json_quote("привет") == "\"привет\""
 }
 
+test "extended engine ABI: themes, settings, transfer, clipboard, trackpad" {
+    let h = bkb_open("data", "ru")
+    assert h != 0u64
+    assert bkb_set_theme(h, "Jet Black") == 1u64
+    assert bkb_set_setting(h, "emoji_suggestions", 0) == 1u64
+    assert bkb_add_word(h, "беттеркб") == 1u64
+    assert bkb_remember_clip(h, "clip one", 5) == 1u64
+    assert bkb_launcher_add(h, "a/b", "App", 0) == 1u64
+    let cap: u64 = 262144
+    let b_state: buf<u8> = std.buf.filled(cap, 32)
+    let sl1 = std.buf.slice_mut(mut b_state, 0, cap)
+    let n = bkb_state(h, mut sl1)
+    assert n < cap
+    let st = std.text.from_utf8_slice(sl1[0..n])?
+    assert st.contains("\"emoji_suggestions\":false")
+    assert st.contains("\"clipboard\":[\"clip one\"]")
+    assert st.contains("\"component\":\"a/b\"")
+    assert st.contains("\"key\":\"jet_black\"")
+    let b_exp: buf<u8> = std.buf.filled(cap, 32)
+    let sl2 = std.buf.slice_mut(mut b_exp, 0, cap)
+    let en = bkb_export_state(h, mut sl2)
+    assert en < cap
+    let exp = std.text.from_utf8_slice(sl2[0..en])?
+    assert exp.contains("беттеркб")
+    let b_th: buf<u8> = std.buf.filled(cap, 32)
+    let sl3 = std.buf.slice_mut(mut b_th, 0, cap)
+    let tn = bkb_themes(h, mut sl3)
+    assert tn > 5000 && tn < cap
+    let th = std.text.from_utf8_slice(sl3[0..tn])?
+    assert th.contains("\"key\":\"jet_black\"") && th.contains("TValentine")
+    let b_tr: buf<u8> = std.buf.filled(cap, 32)
+    let sl4 = std.buf.slice_mut(mut b_tr, 0, cap)
+    assert bkb_transfer_export(h, 1, mut sl4) > 0
+    // trackpad selects a word after typing
+    assert bkb_insert_text(h, "привет мир") == 1u64
+    assert bkb_trackpad_toggle(h) == 1u64
+    let _ = bkb_trackpad_move(h, -2)
+    let b_st2: buf<u8> = std.buf.filled(cap, 32)
+    let sl5 = std.buf.slice_mut(mut b_st2, 0, cap)
+    let sn = bkb_state(h, mut sl5)
+    let st2 = std.text.from_utf8_slice(sl5[0..sn])?
+    assert st2.contains("\"sel_end\":")
+    bkb_close(h)
+}
+
 test "engine handle opens, types, switches language and closes" {
     let h = bkb_open("data", "ru")
     assert h != 0u64

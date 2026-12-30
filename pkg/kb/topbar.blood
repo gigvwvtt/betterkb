@@ -1,0 +1,57 @@
+namespace kb.topbar
+
+/// Port of WaveTopBar.java: infinite paging math for the top extension bar
+/// and removal of the Predictions extension when only predictions remain.
+pub const LOOPS: i64 = 1000
+pub const PREDICTIONS: str = "co.thingthing.fleksy.core.topbar.extensions.ExtensionBar$$Predictions"
+
+pub fn count(n: i64) -> i64 {
+    if n > 1 { n * LOOPS } else { n }
+}
+
+pub fn index(i: i64, len: i64) -> i64 {
+    if len > 0 { ((i % len) + len) % len } else { i }
+}
+
+pub fn start(i: i64, len: i64) -> i64 {
+    if len <= 1 {
+        i
+    } else {
+        len * 500 + index(i, len)
+    }
+}
+
+/// Drop entries named PREDICTIONS; returns the remaining entries (Java mutates
+/// the list in place, but keeps it unchanged when no non-prediction entry exists).
+pub fn without_predictions(entries: [str]) -> Vec<str> {
+    let non_pred: u64 = 0
+    for e in entries {
+        if e != PREDICTIONS {
+            non_pred += 1
+        }
+    }
+    let out: Vec<str> = []
+    if non_pred == 0 {
+        for e in entries {
+            out.push(e.clone())
+        }
+        return out
+    }
+    for e in entries {
+        if e != PREDICTIONS {
+            out.push(e.clone())
+        }
+    }
+    out
+}
+
+test "topbar paging and prediction filtering" {
+    assert kb.topbar.count(5) == 5000
+    assert kb.topbar.count(1) == 1
+    assert kb.topbar.index(-1, 3) == 2
+    assert kb.topbar.start(4, 3) == 1501
+    let kept = kb.topbar.without_predictions([kb.topbar.PREDICTIONS, "extension_key_editor"])
+    assert kept.len() == 1 && kept[0] == "extension_key_editor"
+    let all_pred = kb.topbar.without_predictions([kb.topbar.PREDICTIONS])
+    assert all_pred.len() == 1
+}
