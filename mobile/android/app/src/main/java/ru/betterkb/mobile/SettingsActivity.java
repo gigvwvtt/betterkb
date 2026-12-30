@@ -128,6 +128,13 @@ public class SettingsActivity extends PreferenceActivity {
             return true;
         });
         cat.addPreference(label);
+
+        CheckBoxPreference boxed = checkbox(cat, "Рамки клавиш", prefs.getBoolean("boxed_keys", false));
+        boxed.setOnPreferenceChangeListener((p, v) -> {
+            prefs.edit().putBoolean("boxed_keys", Boolean.TRUE.equals(v)).apply();
+            notifyService();
+            return true;
+        });
     }
 
     private void buildThemes(PreferenceScreen screen) {

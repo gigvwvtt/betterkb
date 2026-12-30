@@ -116,6 +116,7 @@ public class KeyboardView extends View {
 
     private boolean soundEnabled = true;
     private boolean vibrateEnabled = true;
+    private boolean boxedKeys = false;
     private int bottomInset = 0;
     private boolean spaceSwipeSwitch = false;
     private boolean spaceMenuOpened = false;
