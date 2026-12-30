@@ -132,12 +132,21 @@ jobs:
         with:
           version: '0.0.25'
 
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('mobile/android/**/*.gradle', 'mobile/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+
       - name: Build debug and release APKs
-        run: bash mobile/build.sh --all
+        run: bash tools/ci/retry.sh bash mobile/build.sh --all
 
       - name: Run Android unit tests
         working-directory: mobile/android
-        run: ./gradlew --no-daemon testDebugUnitTest
+        run: bash ../../tools/ci/retry.sh ./gradlew --no-daemon testDebugUnitTest
 
       - name: Upload Android test reports
         if: always()
