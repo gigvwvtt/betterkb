@@ -2,27 +2,40 @@ namespace kb.themes
 
 /// Keyboard themes and per-application chameleon colors. The schema follows
 /// Fleksy's KeyboardTheme (colors, gradient background, companion theme).
+/// `key` is the stable betterkb identifier (legacy aliases like `fresh`,
+/// `jet_black`, `midnight` are kept for compatibility); `catalog_key` is the
+/// original JSON object key from the APK theme catalog.
 pub struct Theme {
     pub key: str
     pub name: str
     pub dark: bool,
     pub companion: str,
-    pub bg1: str,
-    pub bg2: str,
-    pub bg3: str,
-    pub key_bg: str,
-    pub key_fg: str,
-    pub button_bg: str,
-    pub button_fg: str,
-    pub action_bg: str,
-    pub action_fg: str,
-    pub space_bg: str,
-    pub space_fg: str,
-    pub suggestion_fg: str,
-    pub selected_fg: str,
-    pub swipe: str,
-    pub hover_bg: str,
-    pub hover_fg: str,
+    pub bg1: str
+    pub bg2: str
+    pub bg3: str
+    pub key_bg: str
+    pub key_fg: str
+    pub button_bg: str
+    pub button_fg: str
+    pub action_bg: str
+    pub action_fg: str
+    pub space_bg: str
+    pub space_fg: str
+    pub suggestion_fg: str
+    pub selected_fg: str
+    pub swipe: str
+    pub hover_bg: str
+    pub hover_fg: str
+    pub style: str
+    pub extra: str
+    pub color: str
+    pub background_image: str
+    pub preview: str
+    pub prefers_no_space_shape: bool
+    pub companion_is_dark: bool
+    pub catalog_key: str
+    pub source: str
+    pub legacy_key: str
 }
 
 pub struct ThemeSet {
@@ -39,8 +52,19 @@ pub fn parse_themes(text: str) -> ThemeSet {
         if p.len() < 20 {
             continue
         }
+        let style: str = if p.len() > 20 { p[20].clone() } else { "" }
+        let extra: str = if p.len() > 21 { p[21].clone() } else { "" }
+        let color: str = if p.len() > 22 { p[22].clone() } else { "" }
+        let background_image: str = if p.len() > 23 { p[23].clone() } else { "" }
+        let preview: str = if p.len() > 24 { p[24].clone() } else { "" }
+        let prefers_no_space_shape: bool = p.len() > 25 && p[25] == "1"
+        let companion_is_dark: bool = p.len() > 26 && p[26] == "1"
+        let catalog_key: str = if p.len() > 27 && !p[27].is_empty() { p[27].clone() } else { p[0].clone() }
+        let source: str = if p.len() > 28 { p[28].clone() } else { "" }
+        let legacy_key: str = if p.len() > 29 { p[29].clone() } else { "" }
+        let key: str = if legacy_key.is_empty() { p[0].clone() } else { legacy_key.clone() }
         out.push(Theme {
-            key: p[0].clone(),
+            key: key,
             name: p[1].clone(),
             dark: p[2] == "1",
             companion: p[3].clone(),
@@ -60,6 +84,16 @@ pub fn parse_themes(text: str) -> ThemeSet {
             swipe: p[17].clone(),
             hover_bg: p[18].clone(),
             hover_fg: p[19].clone(),
+            style: style,
+            extra: extra,
+            color: color,
+            background_image: background_image,
+            preview: preview,
+            prefers_no_space_shape: prefers_no_space_shape,
+            companion_is_dark: companion_is_dark,
+            catalog_key: catalog_key,
+            source: source,
+            legacy_key: legacy_key,
         })
     }
     ThemeSet { themes: out }
@@ -67,7 +101,7 @@ pub fn parse_themes(text: str) -> ThemeSet {
 
 pub fn ThemeSet.find(ts: ThemeSet, key_or_name: str) -> Option<Theme> {
     for t in ts.themes {
-        if t.key == key_or_name || t.name == key_or_name {
+        if t.key == key_or_name || t.name == key_or_name || t.catalog_key == key_or_name {
             return .Some(t.clone())
         }
     }
@@ -75,31 +109,44 @@ pub fn ThemeSet.find(ts: ThemeSet, key_or_name: str) -> Option<Theme> {
 }
 
 pub fn ThemeSet.default_theme(ts: ThemeSet) -> Theme {
-    match ts.find("fresh") {
+    match ts.find("Fresh") {
         .Some(t) => t,
-        .None => match ts.themes.get_cloned(0) {
+        .None => match ts.find("fresh") {
             .Some(t) => t,
-            .None => Theme {
-                key: "fresh",
-                name: "Fresh",
-                dark: false,
-                companion: "",
-                bg1: "#ffffff",
-                bg2: "#eaf7f7",
-                bg3: "#d0f3f2",
-                key_bg: "#ffffff",
-                key_fg: "#322659",
-                button_bg: "#18322659",
-                button_fg: "#322659",
-                action_bg: "#00a39b",
-                action_fg: "#ffffff",
-                space_bg: "#d9f2f0",
-                space_fg: "#322659",
-                suggestion_fg: "#58546e",
-                selected_fg: "#322659",
-                swipe: "#00a39b",
-                hover_bg: "#00a39b",
-                hover_fg: "#ffffff",
+            .None => match ts.themes.get_cloned(0) {
+                .Some(t) => t,
+                .None => Theme {
+                    key: "fresh",
+                    name: "Fresh",
+                    dark: false,
+                    companion: "Darkside",
+                    bg1: "#ffffff",
+                    bg2: "#ffffff",
+                    bg3: "#ffffff",
+                    key_bg: "#FFD0F3F2",
+                    key_fg: "#322659",
+                    button_bg: "#18322659",
+                    button_fg: "#322659",
+                    action_bg: "#73f8f8f8",
+                    action_fg: "#322659",
+                    space_bg: "#18322659",
+                    space_fg: "#322659",
+                    suggestion_fg: "#ff322659",
+                    selected_fg: "#ff322659",
+                    swipe: "#1dffffff",
+                    hover_bg: "#73f8f8f8",
+                    hover_fg: "#322659",
+                    style: "gradient",
+                    extra: "",
+                    color: "white",
+                    background_image: "",
+                    preview: "",
+                    prefers_no_space_shape: true,
+                    companion_is_dark: true,
+                    catalog_key: "Fresh",
+                    source: "themes",
+                    legacy_key: "fresh",
+                },
             },
         },
     }
@@ -137,6 +184,70 @@ test "parses bundled themes and resolves by key or name" {
         let d = ts.default_theme()
         assert d.key == "fresh"
     }
+}
+
+test "extracted theme catalog has 166 unique themes with metadata" {
+    provide { std.sys.Host } {
+        let text = std.sys.Fs.read_text("data/themes.tsv")?
+        let ts = kb.themes.parse_themes(text)
+        assert ts.themes.len() == 166
+        let seen: Set<str> = Set.new()
+        for t in ts.themes {
+            assert !t.key.is_empty() && !t.catalog_key.is_empty()
+            assert seen.insert(t.key.clone())
+            assert t.bg1.starts_with("#") && t.bg2.starts_with("#") && t.bg3.starts_with("#")
+            assert t.key_bg.starts_with("#") && t.key_fg.starts_with("#")
+            assert t.button_bg.starts_with("#") && t.button_fg.starts_with("#")
+            assert t.action_bg.starts_with("#") && t.action_fg.starts_with("#")
+            assert t.space_bg.starts_with("#") && t.space_fg.starts_with("#")
+            assert t.suggestion_fg.starts_with("#") && t.selected_fg.starts_with("#")
+            assert t.swipe.starts_with("#") && t.hover_bg.starts_with("#") && t.hover_fg.starts_with("#")
+        }
+        // Lookup by catalog key and by display name both resolve.
+        let fresh = match ts.find("Fresh") { .Some(x) => x, .None => { assert(false); return } }
+        assert fresh.key == "fresh" && fresh.name == "Fresh" && !fresh.dark
+        assert fresh.style == "gradient" && fresh.color == "white"
+        assert fresh.prefers_no_space_shape && fresh.companion == "Darkside" && fresh.companion_is_dark
+        let jet = match ts.find("Jet Black") { .Some(x) => x, .None => { assert(false); return } }
+        assert jet.key == "jet_black" && jet.dark && jet.catalog_key == "Jet Black"
+        let tv = match ts.find("TValentine") { .Some(x) => x, .None => { assert(false); return } }
+        assert tv.name == "TValentine" && tv.extra == "Timelapse"
+        assert tv.background_image == "tvalentine.png" && tv.preview.starts_with("file://")
+        let fp = match ts.find("FP01") { .Some(x) => x, .None => { assert(false); return } }
+        assert fp.key == "FP01" && fp.name == "FleksyPlain01" && fp.source == "themes"
+        let fpp = match ts.find("FP01_plain") { .Some(x) => x, .None => { assert(false); return } }
+        assert fpp.catalog_key == "FP01" && fpp.source == "plain"
+        let my = match ts.find("Material You Light") { .Some(x) => x, .None => { assert(false); return } }
+        assert my.key == "MY01" && my.catalog_key == "MY01" && my.companion == "MY02"
+        let mid = match ts.find("Midnight") { .Some(x) => x, .None => { assert(false); return } }
+        assert mid.key == "midnight" && mid.catalog_key == "GR06"
+        let d = ts.default_theme()
+        assert d.key == "fresh" && d.name == "Fresh" && d.catalog_key == "Fresh"
+        // Full original catalogs are bundled alongside the flattened TSV.
+        let themes_json = std.sys.Fs.read("data/theme_catalog/themes.json")?
+        let plain_json = std.sys.Fs.read("data/theme_catalog/fleksy-plain-themes.json")?
+        assert themes_json.len() > 80000 && themes_json[0] == 123
+        assert plain_json.len() > 60000 && plain_json[0] == 123
+        let cham_text = std.sys.Fs.read_text("data/chameleon.tsv")?
+        let cham = kb.themes.parse_chameleon(cham_text)
+        assert cham.len() == 40
+        assert kb.themes.chameleon_color(cham, "com.whatsapp") is .Some("#075e55")
+        assert kb.themes.chameleon_color(cham, "com.google.android.gm") is .Some("#da4336")
+        assert kb.themes.chameleon_color(cham, "com.instagram.android") is .Some("#2d5b81")
+        assert kb.themes.chameleon_color(cham, "org.telegram.messenger") is .Some("#2aabee")
+    }
+}
+
+test "twenty-column theme lines keep optional metadata defaults" {
+    let legacy = "old\tOld Theme\t1\t\t#000000\t#111111\t#222222\t#333333\t#ffffff\t#444444\t#ffffff\t#555555\t#ffffff\t#666666\t#ffffff\t#777777\t#888888\t#999999\t#aaaaaa\t#bbbbbb\n"
+    let ts = kb.themes.parse_themes(legacy)
+    assert ts.themes.len() == 1
+    let t = match ts.find("old") { .Some(x) => x, .None => { assert(false); return } }
+    assert t.name == "Old Theme" && t.dark && t.catalog_key == "old"
+    assert t.style == "" && t.extra == "" && t.color == ""
+    assert t.background_image == "" && t.preview == ""
+    assert !t.prefers_no_space_shape && !t.companion_is_dark
+    assert t.source == "" && t.legacy_key == ""
 }
 
 test "chameleon colors" {

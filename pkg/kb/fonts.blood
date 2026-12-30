@@ -1,0 +1,118 @@
+namespace kb.fonts
+
+/// Keyboard font registry extracted from Fleksy 11.2.1-3672-RU
+/// (`assets/fonts/*` plus `assets/NotoColorEmojiCompat.ttf`). Mirrors the
+/// `com.syntellia.fleksy.fonts.a` (FleksyFont) enum: key, display name, asset
+/// file and exact byte size from the APK.
+pub struct Font {
+    pub key: str,
+    pub name: str,
+    pub file: str,
+    pub bytes: u64,
+}
+
+/// All bundled fonts: the 14 FleksyFont entries followed by 3 extras
+/// (Roboto-Bold, flicon, NotoColorEmojiCompat).
+pub fn all() -> Vec<Font> {
+    [
+        Font { key: "SETTINGS", name: "Settings", file: "fliconsettings.ttf", bytes: 8768 },
+        Font { key: "GILROY_BOLD", name: "Gilroy-Bold", file: "Gilroy-Bold.otf", bytes: 55376 },
+        Font { key: "GILROY_SEMIBOLD", name: "Gilroy-Semibold", file: "Gilroy-SemiBold.otf", bytes: 55212 },
+        Font { key: "GILROY_MEDIUM", name: "Gilroy-Medium", file: "Gilroy-Medium.ttf", bytes: 119396 },
+        Font { key: "ROBOTO_LIGHT", name: "Roboto-Light", file: "Roboto-Light.ttf", bytes: 162420 },
+        Font { key: "ROBOTO_REGULAR", name: "Roboto-Regular", file: "Roboto-Regular.ttf", bytes: 171272 },
+        Font { key: "ROBOTO_MEDIUM", name: "Roboto-Medium", file: "Roboto-Medium.ttf", bytes: 171656 },
+        Font { key: "FIRA_SANS", name: "FiraSans", file: "FiraSans-Regular.ttf", bytes: 440560 },
+        Font { key: "HELVETICA_NEUE", name: "HelveticaNeue", file: "HelveticaNeue.ttf", bytes: 630836 },
+        Font { key: "MONTSERRAT", name: "Montserrat", file: "Montserrat-Regular.ttf", bytes: 245708 },
+        Font { key: "OSWALD", name: "Oswald", file: "Oswald-Regular.ttf", bytes: 91400 },
+        Font { key: "TITILLIUM", name: "Titillium", file: "TitilliumWeb-Regular.ttf", bytes: 57392 },
+        Font { key: "ZILLA_SLAB", name: "ZillaSlab", file: "ZillaSlab-Medium.ttf", bytes: 242968 },
+        Font { key: "BADGES", name: "Badges", file: "flbadges.ttf", bytes: 17884 },
+        Font { key: "ROBOTO_BOLD", name: "Roboto-Bold", file: "Roboto-Bold.ttf", bytes: 170348 },
+        Font { key: "FLICON", name: "Flicon", file: "flicon.ttf", bytes: 67808 },
+        Font { key: "NOTO_COLOR_EMOJI", name: "NotoColorEmoji", file: "NotoColorEmojiCompat.ttf", bytes: 10236828 },
+    ]
+}
+
+pub fn find_by_name(name: str) -> Option<Font> {
+    for f in all() {
+        if f.name == name {
+            return .Some(f.clone())
+        }
+    }
+    .None
+}
+
+pub fn find_by_key(key: str) -> Option<Font> {
+    for f in all() {
+        if f.key == key {
+            return .Some(f.clone())
+        }
+    }
+    .None
+}
+
+pub fn find_by_file(file: str) -> Option<Font> {
+    for f in all() {
+        if f.file == file {
+            return .Some(f.clone())
+        }
+    }
+    .None
+}
+
+/// Path of a font's file under `<data_dir>/fonts/`.
+pub fn asset_path(data_dir: str, font: Font) -> str {
+    std.path.join(std.path.join(data_dir, "fonts"), font.file)
+}
+
+/// SFNT/TTC container magic check: 0x00010000, "OTTO", "ttcf" or "true".
+pub fn has_sfnt_magic(data: Vec<u8>) -> bool {
+    if data.len() < 4 {
+        return false
+    }
+    if data[0] == 0 && data[1] == 1 && data[2] == 0 && data[3] == 0 {
+        return true
+    }
+    if data[0] == 79 && data[1] == 84 && data[2] == 84 && data[3] == 79 {
+        return true
+    }
+    if data[0] == 116 && data[1] == 116 && data[2] == 99 && data[3] == 102 {
+        return true
+    }
+    if data[0] == 116 && data[1] == 114 && data[2] == 117 && data[3] == 101 {
+        return true
+    }
+    false
+}
+
+test "font registry matches APK files, sizes and SFNT magic" {
+    provide { std.sys.Host } {
+        let fonts = kb.fonts.all()
+        assert fonts.len() == 17
+        let seen: Set<str> = Set.new()
+        for f in fonts {
+            assert !f.key.is_empty() && !f.name.is_empty() && !f.file.is_empty()
+            assert seen.insert(f.key.clone())
+            let path = kb.fonts.asset_path("data", f)
+            assert path == "data/fonts/${f.file}"
+            let data = std.sys.Fs.read(path)?
+            assert data.len() == f.bytes
+            assert data.len() > 0
+            assert kb.fonts.has_sfnt_magic(data)
+        }
+        let settings = match kb.fonts.find_by_name("Settings") { .Some(x) => x, .None => { assert(false); return } }
+        assert kb.fonts.asset_path("data", settings) == "data/fonts/fliconsettings.ttf"
+        assert settings.key == "SETTINGS" && settings.file == "fliconsettings.ttf" && settings.bytes == 8768
+        let fira = match kb.fonts.find_by_name("FiraSans") { .Some(x) => x, .None => { assert(false); return } }
+        assert fira.key == "FIRA_SANS" && fira.file == "FiraSans-Regular.ttf" && fira.bytes == 440560
+        let gilroy = match kb.fonts.find_by_name("Gilroy-Semibold") { .Some(x) => x, .None => { assert(false); return } }
+        assert gilroy.key == "GILROY_SEMIBOLD" && gilroy.file == "Gilroy-SemiBold.otf"
+        assert kb.fonts.find_by_name("NoSuchFont") is .None
+        let noto = match kb.fonts.find_by_key("NOTO_COLOR_EMOJI") { .Some(x) => x, .None => { assert(false); return } }
+        assert noto.file == "NotoColorEmojiCompat.ttf" && noto.bytes == 10236828
+        let roboto_bold = match kb.fonts.find_by_file("Roboto-Bold.ttf") { .Some(x) => x, .None => { assert(false); return } }
+        assert roboto_bold.key == "ROBOTO_BOLD" && roboto_bold.name == "Roboto-Bold"
+    }
+}
