@@ -1020,7 +1020,7 @@ pub fn space(mut k: Keyboard) -> bool {
     let tb = k.editor.text_before_cursor()
     let n = kb.text.char_count(tb)
     // double space (or word + space + space) becomes ". "
-    if n >= 2 && kb.text.cp_index(tb, n - 1) == ' ' {
+    if k.settings.double_space_period && n >= 2 && kb.text.cp_index(tb, n - 1) == ' ' {
         let prev = kb.text.cp_index(tb, n - 2)
         if kb.text.is_letter_cp(prev) || kb.text.is_digit_cp(prev) {
             let cursor = k.editor.sel_end
@@ -1839,6 +1839,38 @@ test "Russian swipe inserts word, cycling and revert work" {
         assert kb.keyboard.text_of(k) == "П "
         kb.keyboard.side_flick(mut k, false)
         assert kb.keyboard.text_of(k) == "П. "
+    }
+}
+
+test "swipe-left delete obeys setting and double space can be disabled" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        for c in "привет".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "привет "
+        // Fast horizontal swipe with a real trace (more than two points).
+        let sl = match kb.keyboard.swipe_layout(k) { .Some(v) => v, .None => return }
+        let y = sl.y[kb.swipe.alpha_index_of(kb.text.RU_ALPHABET, 'п').to_u64()] * sl.height
+        let x1 = sl.x[kb.swipe.alpha_index_of(kb.text.RU_ALPHABET, 'п').to_u64()] * sl.width
+        let x2 = sl.x[kb.swipe.alpha_index_of(kb.text.RU_ALPHABET, 'а').to_u64()] * sl.width
+        let _ = kb.keyboard.swipe_points(mut k, [x1, (x1 + x2) / 2.0, x2], [y, y, y], 80)
+        assert kb.keyboard.text_of(k) == ""
+        let _ = kb.keyboard.tap_key(mut k, "п")
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        let _ = st.set_bool("swipeLeft", false)
+        k.settings.swipe_left = false
+        let _ = kb.keyboard.swipe_points(mut k, [x1, (x1 + x2) / 2.0, x2], [y, y, y], 80)
+        assert kb.keyboard.text_of(k) == "п "
+        // Double space becomes a period only when enabled.
+        k.settings.double_space_period = false
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "п   "
     }
 }
 

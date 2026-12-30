@@ -17,6 +17,7 @@ pub struct Settings {
     pub hold_swipe_delete: bool,
     pub auto_learn: bool,
     pub swipe_typing: bool,
+    pub double_space_period: bool,
     pub offline: bool,
     pub theme: str,
     pub language: str,
@@ -36,6 +37,7 @@ pub fn defaults() -> Settings {
         hold_swipe_delete: true,
         auto_learn: true,
         swipe_typing: true,
+        double_space_period: true,
         offline: true,
         theme: "fresh",
         language: "ru",
@@ -78,6 +80,8 @@ pub fn Settings.on(s: Settings, key: str) -> bool {
         s.auto_learn
     } else if key == "swipe_typing" {
         s.swipe_typing
+    } else if key == "doubleSpaceTapAddsPunctuation" || key == "double_space_period" {
+        s.double_space_period
     } else if key == "offline" {
         s.offline
     } else {
@@ -109,6 +113,8 @@ pub fn Settings.set_bool(mut s: Settings, key: str, value: bool) -> bool {
         s.auto_learn = value
     } else if key == "swipe_typing" {
         s.swipe_typing = value
+    } else if key == "doubleSpaceTapAddsPunctuation" || key == "double_space_period" {
+        s.double_space_period = value
     } else if key == "offline" {
         s.offline = value
     } else {
@@ -131,6 +137,7 @@ pub fn bool_keys() -> Vec<str> {
     out.push("holdSwipeDelete")
     out.push("auto_learn")
     out.push("swipe_typing")
+    out.push("doubleSpaceTapAddsPunctuation")
     out.push("offline")
     out
 }
@@ -141,6 +148,7 @@ test "defaults match WaveSettings and WaveTypingDefaults" {
     assert s.auto_yo && s.typo_guard && !s.record_gestures
     assert s.auto_caps && s.swipe_left && s.hold_swipe_delete
     assert s.offline
+    assert s.double_space_period
     let m = kb.settings.Settings {
         next_word_predictions: true,
         emoji_suggestions: true,
@@ -153,6 +161,7 @@ test "defaults match WaveSettings and WaveTypingDefaults" {
         hold_swipe_delete: false,
         auto_learn: true,
         swipe_typing: true,
+        double_space_period: true,
         offline: true,
         theme: "fresh",
         language: "ru",

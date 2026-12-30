@@ -176,6 +176,7 @@ public class SettingsActivity extends PreferenceActivity {
         addEngineToggle(cat, "auto_yo", "Автоматическая ё в свайпе и подсказках");
         addEngineToggle(cat, "typo_guard", "Не запоминать вероятные опечатки");
         addEngineToggle(cat, "auto_learn", "Автообучение новым словам");
+        addEngineToggle(cat, "doubleSpaceTapAddsPunctuation", "Двойной пробел — точка");
         addEngineToggle(cat, "offline", "Офлайн-режим");
     }
 
