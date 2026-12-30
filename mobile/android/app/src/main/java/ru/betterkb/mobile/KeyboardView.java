@@ -897,9 +897,9 @@ public class KeyboardView extends View {
             if (!isReady() || pressedKeyIndex < 0) return;
             deleteRepeated = true;
             if (engine.tap("⌫")) afterChange();
-            handler.postDelayed(deleteRepeat, 70);
+            handler.postDelayed(deleteRepeat, 45);
         };
-        handler.postDelayed(deleteRepeat, 420);
+        handler.postDelayed(deleteRepeat, 400);
     }
 
     private void cancelAccentTimer() {
@@ -1065,7 +1065,7 @@ public class KeyboardView extends View {
                                 showKeyboardMenu();
                             }
                         };
-                        handler.postDelayed(longPressTrackpad, 420);
+                        handler.postDelayed(longPressTrackpad, 300);
                     }
                     if (k.kind == 1 && Accents.get(getContext()).alternatives(langCode(), k.label).size() > 0) {
                         final int keyIdx = downKeyIndex;
@@ -1090,7 +1090,7 @@ public class KeyboardView extends View {
                             accentRect.set(left, Math.max(2f * density, topY), left + popW, Math.max(2f * density, topY) + 42f * density);
                             invalidate();
                         };
-                        handler.postDelayed(longPressAccent, 320);
+                        handler.postDelayed(longPressAccent, 300);
                     }
                 }
                 invalidate();
@@ -1271,7 +1271,7 @@ public class KeyboardView extends View {
                     int keyIdx = accentKeyIndex;
                     resetTouch();
                     if (chosen >= 0 && chosen < opts.size()) {
-                        engine.insertText(opts.get(chosen));
+                        engine.insertAccent(opts.get(chosen));
                     } else if (keyIdx >= 0 && keyIdx < engine.layout().keys.size()) {
                         engine.tap(engine.layout().keys.get(keyIdx).label);
                     }

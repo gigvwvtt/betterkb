@@ -39,6 +39,7 @@ extern uint64_t bkb_copy(uint64_t handle);
 extern uint64_t bkb_cut(uint64_t handle);
 extern uint64_t bkb_paste(uint64_t handle);
 extern uint64_t bkb_insert_text(uint64_t handle, const uint8_t *text, size_t text_len);
+extern uint64_t bkb_insert_accent(uint64_t handle, const uint8_t *text, size_t text_len);
 extern uint64_t bkb_select_all(uint64_t handle);
 extern uint64_t bkb_trackpad_toggle(uint64_t handle);
 extern uint64_t bkb_trackpad_move(uint64_t handle, int32_t delta);
@@ -318,6 +319,11 @@ JNIEXPORT jint JNICALL JNI_FN(nativePaste)(JNIEnv *env, jclass cls, jlong handle
 JNIEXPORT jint JNICALL JNI_FN(nativeInsertText)(JNIEnv *env, jclass cls, jlong handle, jbyteArray text) {
     (void)cls;
     return (jint)with_bytes(env, handle, text, bkb_insert_text, "bkb_insert_text");
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeInsertAccent)(JNIEnv *env, jclass cls, jlong handle, jbyteArray text) {
+    (void)cls;
+    return (jint)with_bytes(env, handle, text, bkb_insert_accent, "bkb_insert_accent");
 }
 
 JNIEXPORT jint JNICALL JNI_FN(nativeSelectAll)(JNIEnv *env, jclass cls, jlong handle) {

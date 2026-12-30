@@ -122,6 +122,10 @@ public final class NativeEngine {
         return nativeInsertText(handle, bytes(text == null ? "" : text)) != 0;
     }
 
+    public synchronized boolean insertAccent(String text) {
+        return nativeInsertAccent(handle, bytes(text == null ? "" : text)) != 0;
+    }
+
     public synchronized boolean selectAll() {
         return nativeSelectAll(handle) != 0;
     }
@@ -273,6 +277,8 @@ public final class NativeEngine {
     private static native int nativePaste(long handle);
 
     private static native int nativeInsertText(long handle, byte[] text);
+
+    private static native int nativeInsertAccent(long handle, byte[] text);
 
     private static native int nativeSelectAll(long handle);
 

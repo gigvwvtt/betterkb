@@ -605,6 +605,12 @@ public final class Engine implements AutoCloseable {
         return r;
     }
 
+    public boolean insertAccent(String value) {
+        boolean r = nativeEngine.insertAccent(value == null ? "" : value);
+        if (r) actFast();
+        return r;
+    }
+
     public boolean selectAll() {
         boolean r = nativeEngine.selectAll();
         if (r) actFastNoSave();
