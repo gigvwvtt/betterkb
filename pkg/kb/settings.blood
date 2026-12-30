@@ -16,6 +16,7 @@ pub struct Settings {
     pub swipe_left: bool,
     pub hold_swipe_delete: bool,
     pub auto_learn: bool,
+    pub swipe_typing: bool,
     pub offline: bool,
     pub theme: str,
     pub language: str,
@@ -34,6 +35,7 @@ pub fn defaults() -> Settings {
         swipe_left: true,
         hold_swipe_delete: true,
         auto_learn: true,
+        swipe_typing: true,
         offline: true,
         theme: "fresh",
         language: "ru",
@@ -74,6 +76,8 @@ pub fn Settings.on(s: Settings, key: str) -> bool {
         s.hold_swipe_delete
     } else if key == "auto_learn" {
         s.auto_learn
+    } else if key == "swipe_typing" {
+        s.swipe_typing
     } else if key == "offline" {
         s.offline
     } else {
@@ -103,6 +107,8 @@ pub fn Settings.set_bool(mut s: Settings, key: str, value: bool) -> bool {
         s.hold_swipe_delete = value
     } else if key == "auto_learn" {
         s.auto_learn = value
+    } else if key == "swipe_typing" {
+        s.swipe_typing = value
     } else if key == "offline" {
         s.offline = value
     } else {
@@ -124,6 +130,7 @@ pub fn bool_keys() -> Vec<str> {
     out.push("swipeLeft")
     out.push("holdSwipeDelete")
     out.push("auto_learn")
+    out.push("swipe_typing")
     out.push("offline")
     out
 }
@@ -145,6 +152,7 @@ test "defaults match WaveSettings and WaveTypingDefaults" {
         swipe_left: false,
         hold_swipe_delete: false,
         auto_learn: true,
+        swipe_typing: true,
         offline: true,
         theme: "fresh",
         language: "ru",
@@ -160,5 +168,5 @@ test "set_bool and on" {
     assert s.set_bool("auto_yo", false)
     assert !s.on("auto_yo")
     assert !s.set_bool("nonexistent", true)
-    assert kb.settings.bool_keys().len() == 11
+    assert kb.settings.bool_keys().len() == 12
 }

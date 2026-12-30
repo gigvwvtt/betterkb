@@ -969,6 +969,9 @@ pub fn swipe_points(mut k: Keyboard, xs: [f64], ys: [f64], duration_ms: i64) -> 
         }
         return false
     }
+    if !k.settings.swipe_typing {
+        return false
+    }
     let raw = match k.lang {
         .Ru => kb.swipe.candidates(k.ru_dict, sl, xs, ys, straight, right),
         .En => kb.swipe.candidates(k.en_dict, sl, xs, ys, straight, right),

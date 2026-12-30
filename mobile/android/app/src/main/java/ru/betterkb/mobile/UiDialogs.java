@@ -54,7 +54,7 @@ public final class UiDialogs {
     private static final String[] SETTING_KEYS = {
             "next_word_predictions", "emoji_suggestions", "clipboard_suggestions",
             "auto_yo", "typo_guard", "record_gestures", "autoCapsBox", "swipeLeft",
-            "holdSwipeDelete", "auto_learn", "offline"
+            "holdSwipeDelete", "auto_learn", "swipe_typing", "offline"
     };
     private static final String[] SETTING_TITLES = {
             "Предсказание следующего слова",
@@ -67,6 +67,7 @@ public final class UiDialogs {
             "Свайп влево по пробелу удаляет слово",
             "Свайп-удержание для удаления",
             "Автообучение новым словам",
+            "Свайп-набор слов",
             "Офлайн-режим"
     };
 
@@ -188,7 +189,7 @@ public final class UiDialogs {
             LinearLayout sizeRow = new LinearLayout(c);
             sizeRow.setOrientation(LinearLayout.HORIZONTAL);
             for (int col = 0; col < 4; col++) {
-                String sizeKey = KeyboardView.SIZE_KEYS[rowIndex * 4 + col];
+                String sizeKey = KeyboardSize.KEYS[rowIndex * 4 + col];
                 boolean active = sizeKey.equals(kv.keyboardSize());
                 TextView sizeButton = button(c, sizeKey,
                         active ? ac : t.buttonBg,

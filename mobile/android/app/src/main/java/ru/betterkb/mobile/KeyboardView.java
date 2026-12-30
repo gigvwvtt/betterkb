@@ -116,14 +116,10 @@ public class KeyboardView extends View {
     private boolean spaceSwipeSwitch = false;
     private boolean spaceMenuOpened = false;
     private boolean punctFlickHandled = false;
-    private int punctIndex = 0;
+    private final PunctuationCycle punctuation = new PunctuationCycle();
     private String spaceLabelMode = "layout";
     private String sizeKey = "M";
     private float sizeScale = 1f;
-    private static final String[] PUNCTUATION = {".", ",", "?", "!", ":", ";", "-", "—", "…", "\"", "'", "(", ")"};
-
-    public static final String[] SIZE_KEYS = {"XXS", "XS", "S", "M", "M+", "L", "XL", "XXL"};
-    private static final float[] SIZE_FACTORS = {0.529f, 0.647f, 0.765f, 1.0f, 1.118f, 1.235f, 1.353f, 1.471f};
 
     public KeyboardView(Context context) {
         this(context, null);
@@ -149,10 +145,8 @@ public class KeyboardView extends View {
         SharedPreferences prefs = context.getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE);
         soundEnabled = prefs.getBoolean("sound", true);
         vibrateEnabled = prefs.getBoolean("vibrate", true);
-        String savedSize = prefs.getString("keyboard_size", "M");
-        int sizeIndex = sizeIndex(savedSize);
-        sizeKey = SIZE_KEYS[sizeIndex];
-        sizeScale = SIZE_FACTORS[sizeIndex];
+        sizeKey = KeyboardSize.normalize(prefs.getString("keyboard_size", "M"));
+        sizeScale = KeyboardSize.factor(sizeKey);
         String savedLabel = prefs.getString("space_label", "layout");
         if ("app".equals(savedLabel) || "off".equals(savedLabel)) spaceLabelMode = savedLabel;
     }
@@ -170,44 +164,19 @@ public class KeyboardView extends View {
         invalidate();
     }
 
-    private String punctuationSymbol() {
-        return PUNCTUATION[punctIndex % PUNCTUATION.length];
-    }
-
-    private void cyclePunctuation(int delta) {
-        int n = PUNCTUATION.length;
-        punctIndex = ((punctIndex + delta) % n + n) % n;
-    }
-
-    private static int sizeIndex(String key) {
-        if (key != null) {
-            String k = key.trim();
-            if ("Small".equalsIgnoreCase(k)) k = "S";
-            if ("Medium".equalsIgnoreCase(k)) k = "M";
-            if ("MediumBig".equalsIgnoreCase(k)) k = "M+";
-            if ("Big".equalsIgnoreCase(k)) k = "L";
-            if ("BIG".equals(k)) k = "L";
-            for (int i = 0; i < SIZE_KEYS.length; i++) {
-                if (SIZE_KEYS[i].equalsIgnoreCase(k)) return i;
-            }
-        }
-        return 3;
-    }
-
     public String keyboardSize() {
         return sizeKey;
     }
 
     public void setKeyboardSize(String key) {
-        int index = sizeIndex(key);
-        String normalized = SIZE_KEYS[index];
+        String normalized = KeyboardSize.normalize(key);
         if (normalized.equals(sizeKey)) return;
         sizeKey = normalized;
-        sizeScale = SIZE_FACTORS[index];
+        sizeScale = KeyboardSize.factor(sizeKey);
         getContext().getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE)
                 .edit().putString("keyboard_size", sizeKey).apply();
         requestLayout();
-        invalidate();
+                invalidate();
     }
 
     private static Typeface loadFont(Context context, String path, Typeface fallback) {
@@ -678,7 +647,7 @@ public class KeyboardView extends View {
                 preferred = theme.buttonFg;
                 break;
             case 14: // Punctuation (period cycles through signs on flick)
-                shown = ".".equals(label) ? punctuationSymbol() : label;
+                shown = punctuation.isPeriodKey(label) ? punctuation.current() : label;
                 size = 22f * density;
                 tf = keyFont;
                 preferred = theme.buttonFg;
@@ -1081,7 +1050,7 @@ public class KeyboardView extends View {
                         float flick = Math.max(24f * density, touchSlop * 1.5f);
                         if (!punctFlickHandled && Math.abs(dy) > flick && Math.abs(dy) > Math.abs(dx)) {
                             punctFlickHandled = true;
-                            cyclePunctuation(dy > 0 ? 1 : -1);
+                            punctuation.cycle(dy > 0 ? 1 : -1);
                             feedback();
                         }
                         invalidate();
@@ -1196,9 +1165,8 @@ public class KeyboardView extends View {
                         if (tapped.kind == 13) {
                             feedback();
                             if (listener != null) listener.onOpenEmoji();
-                        } else if (tapped.kind == 14 && ".".equals(tapped.label)) {
-                            String symbol = punctuationSymbol();
-                            punctIndex = 0;
+                        } else if (tapped.kind == 14 && punctuation.isPeriodKey(tapped.label)) {
+                            String symbol = punctuation.takeAndReset();
                             if (engine.tap(symbol)) afterChange();
                         } else if (engine.tap(tapped.label)) {
                             afterChange();
