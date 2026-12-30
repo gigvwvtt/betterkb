@@ -9,34 +9,34 @@ data/ + assets/data
 EngineData.ensure() ──► filesDir/engine-data
         │
         ▼
-Engine (Java JSON-мост) ──► NativeEngine (JNI) ──► libbetterkb_jni.so
-                                                      │
-                                                      ▼
-                                            libbetterkb_core.so
-                                            (app/betterkb-mobile/mobile.blood)
-                                                      │
-                                                      ▼
-                                              pkg/kb (движок)
+EngineHolder (betterkb-init thread)
+        │
+        ▼
+Engine (Java JSON-мост) ──► NativeEngine (JNI, synchronized) ──► libbetterkb_jni.so
+                                                                    │
+                                                                    ▼
+                                                          libbetterkb_core.so
+                                                          (app/betterkb-mobile/mobile.blood)
+                                                                    │
+                                                                    ▼
+                                                            pkg/kb (движок)
 ```
 
-- **`app/betterkb-mobile/mobile.blood`** — экспортирует C ABI `bkb_*`:
-  состояние, раскладка, тапы, свайпы, темы, настройки, буфер, словарь.
-- **`mobile/android/app/src/main/jni/betterkb_jni.c`** — тонкий JNI-мост:
-  превращает `jstring` в UTF-8 буферы и вызывает `bkb_*`.
-- **`NativeEngine.java`** — Java-объявления `native*` методов и handle.
-- **`Engine.java`** — разбирает JSON состояния/раскладки, держит `Theme`,
-  `Layout`, `Key`, кэш настроек и отложенное сохранение `state.txt`.
-- **`KeyboardView.java`** — отрисовка клавиатуры и обработка касаний:
-  раскладка, темы, акценты, свайпы, размеры, подсказки.
-- **`BetterKbService.java`** — `InputMethodService`: окно IME, insets,
-  системные бары, синхронизация текста с `InputConnection`.
-- **`MainActivity.java`** — демо-экран и встроенное поле ввода.
-- **`UiDialogs.java`** — настройки, темы, эмодзи, буфер, редактор,
-  лаунчер и словарь.
-- **`KeyboardSize.java`** — 8 пресетов размера `XXS..XXL` по мотивам
-  `KeyboardSize`/`KeyboardDimensions` из Fleksy.
-- **`PunctuationCycle.java`** — перебор знаков на клавише `.` вертикальным фликом.
-- **`Accents.java`** — долгое нажатие: `data/accents.tsv` + фолбэк `ь→ъ`, `е→ё`.
+## Потоки и ответственность
+
+- **main (UI)** — отрисовка `KeyboardView`, обработка касаний, разбор состояния в `Engine`.
+- **`betterkb-init`** — `EngineHolder.prewarm()` создаёт `Engine` и грузит движок; UI не ждёт загрузку, а получает движок через `whenReady()`.
+- **`betterkb-candidates`** — фоновый пересчёт кандидатов через `bkb_refresh_candidates`; `refreshSeq` отбрасывает устаревшие результаты, `candidateDirty` не даёт пересчитывать дважды.
+- **`betterkb-io`** — `saveStateNow()`: экспорт состояния и запись `state.txt` вне main-потока.
+- **`NativeEngine`** — все JNI-вызовы `synchronized` на инстансе; Blood-движок создаётся через `std.hot.box_new_shared` и может вызываться с разных потоков.
+
+## Быстрый путь и телеметрия
+
+- `bkb_tap` вызывается с `defer_candidates=true`: нажатие только вставляет символ, кандидаты пересчитываются через 70 мс после последнего нажатия (`Engine.scheduleCandidateRefresh`).
+- `bkb_fast_state` возвращает только динамические поля (`text/lang/mode/shift/candidates/sel/perf`); полный `bkb_state` читается на старте и после статических изменений (настройки, темы, словарь, буфер).
+- JNI `read_json` переиспользует thread-local буфер вместо `malloc(256 KiB)` на каждый вызов.
+- `keyboard.blood` пишет в `perf`: `p=` prefix/fuzzy, `z=` fuzzy, `c=` corrections/emoji, `r=` rerank, `f=` filter (микросекунды). Лог: `betterkb.perf: candidates bg=..ms refresh=..ms p=.. z=.. c=.. r=.. f=.. [...]`.
+- `Engine.tap` логирует медленные нажатия (`native`/`act` >= 3 мс), `Engine.refresh` — разбор >= 3 мс, `saveState` — >= 4 мс.
 
 ## Где что менять
 
@@ -46,15 +46,33 @@ Engine (Java JSON-мост) ──► NativeEngine (JNI) ──► libbetterkb_j
 | Новый JNI-метод | `mobile.blood` → `betterkb_jni.c` → `NativeEngine.java` → `Engine.java` |
 | Внешний вид клавиш/подсказок | `KeyboardView.java` |
 | Размеры клавиатуры | `KeyboardSize.java`, `KeyboardView.java` |
-| Жесты и свайпы | `KeyboardView.java` (`onTouchEvent`), `pkg/kb/keyboard.blood` (`swipe_points`) |
-| Настройки | `UiDialogs.java`, `pkg/kb/settings.blood` |
-| IME-окно и системные бары | `BetterKbService.java`, `MainActivity.java` |
-| Упаковка и сборка | `mobile/build.sh`, `mobile/android/app/build.gradle` |
+| Жесты и свайпы | `KeyboardView.java` (`onTouchEvent`), `pkg/kb/keyboard.blood` (`swipe_points`, `side_flick`), `pkg/kb/swipe_geom.blood` |
+| Настройки | `SettingsActivity.java`, `pkg/kb/settings.blood` |
+| IME-окно и системные бары | `BetterKbService.java`, `MainActivity.java`, `EdgeToEdge.java` |
+| Упаковка и сборка | `mobile/build.sh`, `mobile/build.ps1`, `mobile/android/app/build.gradle` |
+| Тесты и CI | `pkg/kb/*.blood` (`test`), `mobile/android/app/src/test/`, `tools/android_e2e.py`, `tools/smoke_cli.py`, `tools/ci/`, `.github/workflows/` |
+
+## Ключевые классы Java
+
+- **`EngineHolder.java`** — процессный singleton: `prewarm`, `whenReady`, блокирующий `get` (для настроек).
+- **`Engine.java`** — разбор состояния, `refresh`/`refreshFast`, воркер кандидатов, IO-сохранение, `SwipeCallback`-готовность.
+- **`NativeEngine.java`** — JNI-обёртка, `synchronized` методы.
+- **`KeyboardView.java`** — отрисовка, тач, жесты, флики, акценты, side-delete, feedback.
+- **`BetterKbService.java`** — `InputMethodService`, `EditorInfo` (`inputType`/`imeOptions`/caps) → `setInput`, синхронизация текста.
+- **`SettingsActivity.java`** — `PreferenceActivity` со списком категорий, тестовым полем, словарём (добавить/удалить/блокировать).
+- **`Accents.java`**, **`PunctuationCycle.java`**, **`KeyboardSize.java`** — чистые классы с JUnit-тестами.
+
+## Тесты и проверка
+
+- Blood: `blood check`, `blood test`, `blood lint`. В CI `blood test` пишется в лог, `tools/ci/blood_report.py` строит summary и валит zero-test/failed.
+- Host CLI: `tools/smoke_cli.py ./build/betterkb` проверяет словарь, предикты, автокоррекцию, свайпы (`привет`, `мама`, `папа`, `работа`, `ад`), emoji, раскладки и ошибки.
+- Android JUnit: `PunctuationCycleTest`, `KeyboardSizeTest` (`./gradlew testDebugUnitTest`).
+- Устройство/эмулятор: `tools/android_e2e.py --serial <id> --out artifacts` — тапы, автокоррекция, флик, свайп-набор, удаление, hold-delete, настройки, метрики. Есть `--self-test` без устройства.
+- CI: `.github/workflows/ci.yml` (check + android), `.github/workflows/android-e2e.yml` (эмулятор, ручной запуск/расписание). Установка Blood — `.github/actions/setup-blood` с кэшем и pinned SHA; Maven-шаги обёрнуты в `tools/ci/retry.sh`.
 
 ## Целевая разбивка Java
 
-Сейчас классы крупные и смешивают несколько ответственностей. Дальше
-разрезаем без изменения поведения:
+Сейчас `KeyboardView` и `Engine` крупные. Дальше разрезаем без изменения поведения:
 
 ```text
 ru/betterkb/mobile/
@@ -72,14 +90,10 @@ ru/betterkb/mobile/
   keyboard/PunctuationCycle.java
   keyboard/Accents.java
   prefs/KeyboardPrefs.java
-  ui/SettingsDialog.java
+  ui/SettingsActivity.java
   ui/ThemePicker.java
   ui/EmojiPanel.java
   ui/ClipboardPanel.java
   ui/EditorPanel.java
   ui/LauncherPanel.java
-  ui/DictionaryPanel.java
 ```
-
-Правило: чистая логика (раскладка, предикты, словарь, свайпы, автокоррекция)
-живёт в `pkg/kb` на Blood, Java остаётся тонким слоем Android UI/JNI.

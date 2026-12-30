@@ -269,6 +269,20 @@ def wait_engine_ready(serial=None, timeout=12.0):
     return False
 
 
+def focus_edit(serial=None):
+    try:
+        root = ui_dump(serial=serial)
+        for n in root.iter("node"):
+            if n.get("class") == "android.widget.EditText":
+                l, t, r, b = bounds(n)
+                shell("input tap %d %d" % ((l + r) // 2, (t + b) // 2), serial=serial)
+                time.sleep(0.15)
+                return True
+    except Exception:
+        pass
+    return False
+
+
 def launch_main(serial=None, clear_logs=True):
     shell("am force-stop " + PKG, serial=serial)
     if clear_logs:
@@ -362,7 +376,7 @@ def scenario_typing(kb, res, serial):
 
 
 def scenario_swipe(kb, res, serial):
-    for word in ("работа", "привет", "мама"):
+    for word in ("работа", "привет", "мама", "папа"):
         kb.clear_text()
         kb.swipe_points(list(word))
         time.sleep(0.7)
@@ -470,6 +484,7 @@ def main():
     if not ready:
         print("FAIL  engine never reported ready")
         return 1
+    focus_edit(serial=serial)
 
     log = perf_log(serial=serial)
     m = parse_metrics(log)
