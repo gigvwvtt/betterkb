@@ -308,7 +308,7 @@ pub fn bkb_open(data_dir: [u8], lang_raw: [u8]) -> u64 {
             std.Malformed { .. } => return 0,
         }
         kb.keyboard.set_language(mut k, parse_lang(lang_s))
-        std.hot.box_new<Engine>(Engine { k: k })
+        std.hot.box_new_shared<Engine>(Engine { k: k })
     }
 }
 

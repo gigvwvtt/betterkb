@@ -47,6 +47,7 @@ public class BetterKbService extends InputMethodService {
     public void onCreate() {
         super.onCreate();
         INSTANCE = new WeakReference<>(this);
+        EngineHolder.prewarm(this);
         keyboardView = new KeyboardView(this);
         keyboardView.setListener(new KeyboardView.Listener() {
             @Override

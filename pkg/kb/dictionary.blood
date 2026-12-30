@@ -9,6 +9,7 @@ pub const USER_LEARNED_WEIGHT: u64 = 8000
 
 pub struct Entry {
     pub text: str
+    pub len: u64
     pub count: u64
     pub rare: bool
     pub cost: f64
@@ -142,6 +143,7 @@ priv fn append_word(mut d: Dict, word: str, count: u64, order: u64, user: bool, 
     let rare = count == 0
     d.entries.push(Entry {
         text: word.clone(),
+        len: kb.text.char_count(word),
         count: count,
         rare: rare,
         cost: cost_for(count),
@@ -434,7 +436,7 @@ pub fn Dict.suggest_prefix(d: Dict, prefix: str, max: u64) -> Vec<str> {
     while i < ids.len() {
         let e = d.entries[ids[i]]
         if (e.count != 0 || e.user) && e.text.starts_with(prefix) {
-            out.push(d.display_of(e.text.clone()))
+            out.push(d.display_of(e.text))
             if out.len() >= max {
                 break
             }
@@ -455,7 +457,10 @@ pub fn Dict.display_of(d: Dict, lower: str) -> str {
 pub fn Dict.suggest_fuzzy(d: Dict, word: str, max: u64, max_dist: u64, scan_limit: u64) -> Vec<(str, u64)> {
     let found: Vec<(u64, u64, str)> = []
     let plen = kb.text.char_count(word)
+    let min_len = plen.saturating_sub(max_dist)
+    let max_len = plen + max_dist
     let scanned = 0
+    let min_found = if max < 4 { max } else { max * 4 }
     for e in d.entries {
         if e.count == 0 && !e.user {
             continue
@@ -464,14 +469,15 @@ pub fn Dict.suggest_fuzzy(d: Dict, word: str, max: u64, max_dist: u64, scan_limi
             break
         }
         scanned += 1
-        let elen = kb.text.char_count(e.text)
-        let diff = if elen > plen { elen - plen } else { plen - elen }
-        if diff > max_dist {
+        if e.len < min_len || e.len > max_len {
             continue
         }
         let dist = edit_distance(word, e.text, max_dist + 1)
         if dist <= max_dist {
             found.push((dist, e.count, d.display_of(e.text)))
+            if found.len() >= min_found && scanned >= 400 {
+                break
+            }
         }
     }
     found.sort_by { a, b =>

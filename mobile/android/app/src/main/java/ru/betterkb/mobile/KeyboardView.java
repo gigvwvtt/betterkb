@@ -80,6 +80,7 @@ public class KeyboardView extends View {
     private final Typeface iconFont;
 
     private Engine engine;
+    private boolean starting;
     private Listener listener;
     private String lastText = "";
     private String lastLayoutKey = "";
@@ -214,9 +215,21 @@ public class KeyboardView extends View {
     }
 
     public void start(String dataDir) {
-        if (engine != null) return;
-        engine = EngineHolder.get(getContext());
-        if (engine.isOpen()) {
+        if (engine != null || starting) return;
+        Engine ready = EngineHolder.peek();
+        if (ready != null) {
+            attachEngine(ready);
+            return;
+        }
+        starting = true;
+        EngineHolder.whenReady(getContext(), this::attachEngine);
+    }
+
+    private void attachEngine(Engine ready) {
+        starting = false;
+        if (engine != null || ready == null || !ready.isOpen()) return;
+        engine = ready;
+        {
             engine.setOnCandidatesRefreshed(() -> {
                 if (!isReady()) return;
                 invalidate();

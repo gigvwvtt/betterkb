@@ -19,6 +19,9 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /** Parsed view of the Blood keyboard engine state and layout. */
 public final class Engine implements AutoCloseable {
@@ -99,7 +102,13 @@ public final class Engine implements AutoCloseable {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private boolean dirty = false;
     private Runnable onCandidatesRefreshed;
-    private final Runnable candidateRefreshTask;
+    private Runnable pendingCandidates;
+    private final AtomicInteger refreshSeq = new AtomicInteger();
+    private final ExecutorService candidateExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "betterkb-candidates");
+        t.setDaemon(true);
+        return t;
+    });
     private final Runnable saveTask = () -> {
         if (dirty) {
             dirty = false;
@@ -132,15 +141,6 @@ public final class Engine implements AutoCloseable {
         stateFile = new File(dataDir, "state.txt");
         long t0 = System.nanoTime();
         nativeEngine = new NativeEngine(dataDir, language);
-        candidateRefreshTask = () -> {
-            if (!nativeEngine.isOpen()) return;
-            long start = System.nanoTime();
-            nativeEngine.refreshCandidates();
-            refresh();
-            long ms = (System.nanoTime() - start) / 1_000_000L;
-            Log.d("betterkb.perf", "deferredCandidates " + ms + "ms");
-            if (onCandidatesRefreshed != null) onCandidatesRefreshed.run();
-        };
         long t1 = System.nanoTime();
         if (nativeEngine.isOpen()) {
             loadStateFile();
@@ -213,6 +213,12 @@ public final class Engine implements AutoCloseable {
     }
 
     public void close() {
+        refreshSeq.incrementAndGet();
+        if (pendingCandidates != null) {
+            mainHandler.removeCallbacks(pendingCandidates);
+            pendingCandidates = null;
+        }
+        candidateExecutor.shutdownNow();
         flushState();
         nativeEngine.close();
     }
@@ -396,12 +402,36 @@ public final class Engine implements AutoCloseable {
     }
 
     private void scheduleCandidateRefresh() {
-        mainHandler.removeCallbacks(candidateRefreshTask);
-        mainHandler.postDelayed(candidateRefreshTask, 70);
+        if (pendingCandidates != null) mainHandler.removeCallbacks(pendingCandidates);
+        final int seq = refreshSeq.incrementAndGet();
+        pendingCandidates = () -> {
+            pendingCandidates = null;
+            if (!nativeEngine.isOpen()) return;
+            candidateExecutor.execute(() -> {
+                if (seq != refreshSeq.get()) return;
+                long start = System.nanoTime();
+                nativeEngine.refreshCandidates();
+                long nativeMs = (System.nanoTime() - start) / 1_000_000L;
+                if (seq != refreshSeq.get()) return;
+                mainHandler.post(() -> {
+                    if (seq != refreshSeq.get()) return;
+                    long r0 = System.nanoTime();
+                    refresh();
+                    long refreshMs = (System.nanoTime() - r0) / 1_000_000L;
+                    Log.d("betterkb.perf", "candidates bg=" + nativeMs + "ms refresh=" + refreshMs + "ms");
+                    if (onCandidatesRefreshed != null) onCandidatesRefreshed.run();
+                });
+            });
+        };
+        mainHandler.postDelayed(pendingCandidates, 70);
     }
 
     private void flushCandidateRefresh() {
-        mainHandler.removeCallbacks(candidateRefreshTask);
+        if (pendingCandidates != null) {
+            mainHandler.removeCallbacks(pendingCandidates);
+            pendingCandidates = null;
+        }
+        refreshSeq.incrementAndGet();
         if (!nativeEngine.isOpen()) return;
         nativeEngine.refreshCandidates();
         refresh();

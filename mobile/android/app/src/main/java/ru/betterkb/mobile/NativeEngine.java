@@ -15,198 +15,198 @@ public final class NativeEngine {
         handle = nativeOpen(bytes(dataDir), bytes(language));
     }
 
-    public boolean isOpen() {
+    public synchronized boolean isOpen() {
         return handle != 0;
     }
 
-    public void close() {
+    public synchronized void close() {
         if (handle != 0) {
             nativeClose(handle);
             handle = 0;
         }
     }
 
-    public String stateJson() {
+    public synchronized String stateJson() {
         return string(nativeState(handle));
     }
 
-    public String layoutJson() {
+    public synchronized String layoutJson() {
         return string(nativeLayout(handle));
     }
 
-    public String exportState() {
+    public synchronized String exportState() {
         return string(nativeExportState(handle));
     }
 
-    public boolean importState(String text) {
+    public synchronized boolean importState(String text) {
         return handle != 0 && nativeImportState(handle, bytes(text)) != 0;
     }
 
-    public String themesJson() {
+    public synchronized String themesJson() {
         return string(nativeThemes(handle));
     }
 
-    public String emojiSearch(String query, int limit) {
+    public synchronized String emojiSearch(String query, int limit) {
         return string(nativeEmojiSearch(handle, bytes(query), limit));
     }
 
-    public boolean tap(String label) {
+    public synchronized boolean tap(String label) {
         return nativeTap(handle, bytes(label)) != 0;
     }
 
-    public boolean swipe(double[] xs, double[] ys, long durationMs) {
+    public synchronized boolean swipe(double[] xs, double[] ys, long durationMs) {
         return nativeSwipe(handle, xs, ys, durationMs) != 0;
     }
 
-    public boolean setDefer(boolean on) {
+    public synchronized boolean setDefer(boolean on) {
         return nativeSetDefer(handle, on ? 1 : 0) != 0;
     }
 
-    public boolean refreshCandidates() {
+    public synchronized boolean refreshCandidates() {
         return nativeRefreshCandidates(handle) != 0;
     }
 
-    public boolean choose(long index) {
+    public synchronized boolean choose(long index) {
         return nativeChoose(handle, index) != 0;
     }
 
-    public boolean cycle(int delta) {
+    public synchronized boolean cycle(int delta) {
         return nativeCycle(handle, delta) != 0;
     }
 
-    public boolean revert() {
+    public synchronized boolean revert() {
         return nativeRevert(handle) != 0;
     }
 
-    public boolean setLanguage(String code) {
+    public synchronized boolean setLanguage(String code) {
         return nativeSetLang(handle, bytes(code)) != 0;
     }
 
-    public boolean toggleLanguage() {
+    public synchronized boolean toggleLanguage() {
         return nativeToggleLang(handle) != 0;
     }
 
-    public boolean setText(String text) {
+    public synchronized boolean setText(String text) {
         return nativeSetText(handle, bytes(text == null ? "" : text)) != 0;
     }
 
-    public boolean setTheme(String name) {
+    public synchronized boolean setTheme(String name) {
         return nativeSetTheme(handle, bytes(name)) != 0;
     }
 
-    public boolean undo() {
+    public synchronized boolean undo() {
         return nativeUndo(handle) != 0;
     }
 
-    public boolean redo() {
+    public synchronized boolean redo() {
         return nativeRedo(handle) != 0;
     }
 
-    public boolean copy() {
+    public synchronized boolean copy() {
         return nativeCopy(handle) != 0;
     }
 
-    public boolean cut() {
+    public synchronized boolean cut() {
         return nativeCut(handle) != 0;
     }
 
-    public boolean paste() {
+    public synchronized boolean paste() {
         return nativePaste(handle) != 0;
     }
 
-    public boolean insertText(String text) {
+    public synchronized boolean insertText(String text) {
         return nativeInsertText(handle, bytes(text == null ? "" : text)) != 0;
     }
 
-    public boolean selectAll() {
+    public synchronized boolean selectAll() {
         return nativeSelectAll(handle) != 0;
     }
 
-    public boolean trackpadToggle() {
+    public synchronized boolean trackpadToggle() {
         return nativeTrackpadToggle(handle) != 0;
     }
 
-    public boolean trackpadMove(int delta) {
+    public synchronized boolean trackpadMove(int delta) {
         return nativeTrackpadMove(handle, delta) != 0;
     }
 
-    public boolean cursor(String action) {
+    public synchronized boolean cursor(String action) {
         return nativeCursor(handle, bytes(action)) != 0;
     }
 
-    public boolean setMode(String mode) {
+    public synchronized boolean setMode(String mode) {
         return nativeSetMode(handle, bytes(mode)) != 0;
     }
 
-    public boolean setVariant(String variant) {
+    public synchronized boolean setVariant(String variant) {
         return nativeSetVariant(handle, bytes(variant)) != 0;
     }
 
-    public boolean setInput(int inputType, int capsMode) {
+    public synchronized boolean setInput(int inputType, int capsMode) {
         return nativeSetInput(handle, inputType, capsMode) != 0;
     }
 
-    public boolean setSetting(String key, boolean on) {
+    public synchronized boolean setSetting(String key, boolean on) {
         return nativeSetSetting(handle, bytes(key), on ? 1 : 0) != 0;
     }
 
-    public boolean setPhonetic(boolean on) {
+    public synchronized boolean setPhonetic(boolean on) {
         return nativeSetPhonetic(handle, on ? 1 : 0) != 0;
     }
 
-    public boolean addWord(String word) {
+    public synchronized boolean addWord(String word) {
         return nativeAddWord(handle, bytes(word)) != 0;
     }
 
-    public boolean removeWord(String word) {
+    public synchronized boolean removeWord(String word) {
         return nativeRemoveWord(handle, bytes(word)) != 0;
     }
 
-    public boolean blockWord(String word) {
+    public synchronized boolean blockWord(String word) {
         return nativeBlockWord(handle, bytes(word)) != 0;
     }
 
-    public boolean unblockWord(String word) {
+    public synchronized boolean unblockWord(String word) {
         return nativeUnblockWord(handle, bytes(word)) != 0;
     }
 
-    public boolean rememberClip(String text, long time) {
+    public synchronized boolean rememberClip(String text, long time) {
         return nativeRememberClip(handle, bytes(text == null ? "" : text), time) != 0;
     }
 
-    public boolean setClipboardText(String text) {
+    public synchronized boolean setClipboardText(String text) {
         return nativeSetClipboardText(handle, bytes(text == null ? "" : text)) != 0;
     }
 
-    public boolean clipboardDelete(String text) {
+    public synchronized boolean clipboardDelete(String text) {
         return nativeClipboardDelete(handle, bytes(text)) != 0;
     }
 
-    public boolean clipboardClear() {
+    public synchronized boolean clipboardClear() {
         return nativeClipboardClear(handle) != 0;
     }
 
-    public boolean launcherAdd(String component, String label, boolean floating) {
+    public synchronized boolean launcherAdd(String component, String label, boolean floating) {
         return nativeLauncherAdd(handle, bytes(component), bytes(label), floating ? 1 : 0) != 0;
     }
 
-    public boolean launcherRemove(String component) {
+    public synchronized boolean launcherRemove(String component) {
         return nativeLauncherRemove(handle, bytes(component)) != 0;
     }
 
-    public boolean toggleExtension(String key, boolean on) {
+    public synchronized boolean toggleExtension(String key, boolean on) {
         return nativeToggleExtension(handle, bytes(key), on ? 1 : 0) != 0;
     }
 
-    public String transferExport(boolean asJson) {
+    public synchronized String transferExport(boolean asJson) {
         return string(nativeTransferExport(handle, asJson ? 1 : 0));
     }
 
-    public boolean transferImport(String text) {
+    public synchronized boolean transferImport(String text) {
         return handle != 0 && nativeTransferImport(handle, bytes(text)) != 0;
     }
 
-    public int transferImportCount(String text) {
+    public synchronized int transferImportCount(String text) {
         return handle == 0 ? 0 : (int) nativeTransferImport(handle, bytes(text));
     }
 

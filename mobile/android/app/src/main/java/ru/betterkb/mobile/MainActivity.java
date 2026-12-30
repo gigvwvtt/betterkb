@@ -41,6 +41,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        EngineHolder.prewarm(this);
         density = getResources().getDisplayMetrics().density;
 
         LinearLayout root = new LinearLayout(this);
