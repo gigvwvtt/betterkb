@@ -32,9 +32,8 @@ sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools" "ndk;27.
 ```
 
 > `mobile/build.ps1` рассчитан на Windows (ищет `windows-x86_64` в NDK и
-> запускает `gradlew.bat`). На Linux/macOS шаги из раздела «Ручная сборка»
-> нужно адаптировать под свою платформу: взять `toolchains/llvm/prebuilt/<host>`
-> и `./gradlew` вместо `gradlew.bat`.
+> запускает `gradlew.bat`). На Linux/macOS используйте `mobile/build.sh`
+> (`--debug`, `--release` или `--all`), он делает те же шаги через `./gradlew`.
 
 ### Переменные окружения
 
@@ -88,12 +87,20 @@ pwsh -File mobile\build.ps1 -Release
 pwsh -File mobile\build.ps1 -Release -Blood "C:\path\to\blood.exe"
 ```
 
+На Linux/macOS те же шаги запускает `mobile/build.sh`:
+
+```bash
+bash mobile/build.sh --debug
+bash mobile/build.sh --release
+bash mobile/build.sh --all
+```
+
 Результат:
 
 | Команда | Артефакт | Подпись |
 |---|---|---|
-| `mobile\build.ps1` | `build\betterkb-mobile-debug.apk` | debug-ключ, `android:debuggable` |
-| `mobile\build.ps1 -Release` | `build\betterkb-mobile-release.apk` | debug-ключ (устанавливается напрямую, но не для публикации в магазинах) |
+| `mobile\build.ps1` / `mobile/build.sh --debug` | `build\betterkb-mobile-debug.apk` | debug-ключ, `android:debuggable` |
+| `mobile\build.ps1 -Release` / `mobile/build.sh --release` | `build\betterkb-mobile-release.apk` | debug-ключ (устанавливается напрямую, но не для публикации в магазинах) |
 
 Что делает `mobile/build.ps1`:
 

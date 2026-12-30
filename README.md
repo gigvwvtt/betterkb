@@ -76,6 +76,7 @@ Java-слой отвечает за отрисовку и ввод. Подроб
 
 ```powershell
 pwsh -File mobile\build.ps1 -Release   # -> build\betterkb-mobile-release.apk
+bash mobile/build.sh --release        # то же на Linux/macOS
 adb install -r build\betterkb-mobile-release.apk
 ```
 
@@ -134,7 +135,7 @@ text: Привет. |
 | `pkg/kb/keyboard.blood` | интеграция: ввод, автокоррекция, подсказки, свайп, next-word, жесты пробела, темы, расширения, блокировки |
 | `app/betterkb/main.blood` | CLI и интерактивный REPL |
 | `app/betterkb-mobile/mobile.blood` | C ABI движка для Android (`bkb_open/state/layout/tap/swipe/...`), JSON состояния и раскладки, handle через `std.hot.box_*` |
-| `mobile/` | Android-приложение: Java IME-сервис `BetterKbService` + демо `MainActivity`, `KeyboardView`, `NativeEngine`, JNI-мост `betterkb_jni.c`, Gradle-проект и `build.ps1` |
+| `mobile/` | Android-приложение: Java IME-сервис `BetterKbService` + демо `MainActivity`, `KeyboardView`, `NativeEngine`, JNI-мост `betterkb_jni.c`, Gradle-проект, `build.ps1` и `build.sh` |
 
 ## Данные и лицензии
 
