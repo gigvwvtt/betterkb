@@ -287,11 +287,22 @@ pub fn Layout.for_language(lang: kb.languages.Language) -> Layout {
         letter_row(mut keys, row, y, 0.0, 1000.0, h, kb_id)
         i += 1
     }
-    let first_id = keys.len().to_i64() + 1
-    add_bottom_controls(mut keys, first_id, kb_id, is_ru)
-    let id: LayoutId = if is_ru { .Ru } else { .En }
-    let width = if is_ru { 1000.0 } else { 1120.0 }
-    Layout { id: id, name: lang.name.clone(), keys: keys, width: width, height: 480.0 }
+    let base = Layout {
+        id: if is_ru { .Ru } else { .En },
+        name: lang.name.clone(),
+        keys: keys,
+        width: if is_ru { 1000.0 } else { 1120.0 },
+        height: 480.0,
+    }
+    if is_ru {
+        let arranged = arrange_ru(base)
+        arranged.name = lang.name.clone()
+        return arranged
+    }
+    let first_id = base.keys.len().to_i64() + 1
+    let out_keys = base.keys.clone()
+    add_bottom_controls(mut out_keys, first_id, kb_id, false)
+    Layout { id: .En, name: lang.name.clone(), keys: out_keys, width: 1120.0, height: 480.0 }
 }
 
 /// Russian phonetic layout from data/jet/extracted/ru-RU/keyboards/keyboard-ru-RU.json
@@ -530,6 +541,33 @@ test "for_language builds rows and includes every alphabet letter" {
         let lr = kb.layout.Layout.for_language(ru)
         assert lr.letters().len() == 33
         assert lr.key_by_label(",").is_some()
+        for key in lr.keys {
+            assert key.x - key.width / 2.0 >= -0.01
+            assert key.x + key.width / 2.0 <= lr.width + 0.01
+        }
+        for key in la.keys {
+            assert key.x - key.width / 2.0 >= -0.01
+            assert key.x + key.width / 2.0 <= la.width + 0.01
+        }
+    }
+}
+
+test "all built layouts keep keys inside declared width" {
+    let lays: Vec<kb.layout.Layout> = [
+        kb.layout.Layout.en(),
+        kb.layout.arrange_ru(kb.layout.Layout.ru()),
+        kb.layout.arrange_ru(kb.layout.Layout.ru_phonetic()),
+        kb.layout.Layout.symbols(),
+        kb.layout.Layout.numbers(),
+        kb.layout.Layout.number_pad(),
+        kb.layout.Layout.with_variant(kb.layout.Layout.en(), "twitter"),
+        kb.layout.Layout.with_variant(kb.layout.Layout.en(), "ac-off"),
+    ]
+    for l in lays {
+        for key in l.keys {
+            assert key.x - key.width / 2.0 >= -0.01
+            assert key.x + key.width / 2.0 <= l.width + 0.01
+        }
     }
 }
 

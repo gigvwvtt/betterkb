@@ -70,6 +70,7 @@ jobs:
       - name: Self-test tooling
         run: |
           python3 tools/ci/blood_report.py --self-test
+          python3 tools/ci/cli_perf.py --self-test
           python3 tools/android_e2e.py --self-test
 
       - name: Build CLI
@@ -80,6 +81,9 @@ jobs:
 
       - name: Smoke test CLI
         run: python3 tools/smoke_cli.py ./build/betterkb
+
+      - name: CLI latency probe (report-only)
+        run: python3 tools/ci/cli_perf.py ./build/betterkb --runs 3 --summary "$GITHUB_STEP_SUMMARY" --json cli-perf.json
 
       - name: Package CLI
         run: |
