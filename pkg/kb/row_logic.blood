@@ -982,9 +982,9 @@ pub fn close_alternative(entries: [str], selected: u64, typed: str, dict: kb.dic
             continue
         }
         let l2 = lower(c)
-        let known = dictionary_word(dict, l2.clone()) || user_word(user_words, c) || user_word(user_words, l2.clone())
+        let known = dictionary_word(dict, l2) || user_word(user_words, c) || user_word(user_words, l2)
         if known {
-            let d = distance(lc.clone(), l2, JUNK_DISTANCE)
+            let d = distance(lc, l2, JUNK_DISTANCE)
             if d <= JUNK_DISTANCE && d < best_dist {
                 best = i.to_i64()
                 best_dist = d
