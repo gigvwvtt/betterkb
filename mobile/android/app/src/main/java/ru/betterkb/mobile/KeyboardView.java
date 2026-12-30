@@ -111,6 +111,11 @@ public class KeyboardView extends View {
     private boolean soundEnabled = true;
     private boolean vibrateEnabled = true;
     private int bottomInset = 0;
+    private String sizeKey = "M";
+    private float sizeScale = 1f;
+
+    public static final String[] SIZE_KEYS = {"S", "M", "L", "XL", "XXL"};
+    private static final float[] SIZE_FACTORS = {0.85f, 1.0f, 1.15f, 1.30f, 1.45f};
 
     public KeyboardView(Context context) {
         this(context, null);
@@ -136,6 +141,35 @@ public class KeyboardView extends View {
         SharedPreferences prefs = context.getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE);
         soundEnabled = prefs.getBoolean("sound", true);
         vibrateEnabled = prefs.getBoolean("vibrate", true);
+        String savedSize = prefs.getString("keyboard_size", "M");
+        int sizeIndex = sizeIndex(savedSize);
+        sizeKey = SIZE_KEYS[sizeIndex];
+        sizeScale = SIZE_FACTORS[sizeIndex];
+    }
+
+    private static int sizeIndex(String key) {
+        if (key != null) {
+            for (int i = 0; i < SIZE_KEYS.length; i++) {
+                if (SIZE_KEYS[i].equalsIgnoreCase(key.trim())) return i;
+            }
+        }
+        return 1;
+    }
+
+    public String keyboardSize() {
+        return sizeKey;
+    }
+
+    public void setKeyboardSize(String key) {
+        int index = sizeIndex(key);
+        String normalized = SIZE_KEYS[index];
+        if (normalized.equals(sizeKey)) return;
+        sizeKey = normalized;
+        sizeScale = SIZE_FACTORS[index];
+        getContext().getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE)
+                .edit().putString("keyboard_size", sizeKey).apply();
+        requestLayout();
+        invalidate();
     }
 
     private static Typeface loadFont(Context context, String path, Typeface fallback) {
@@ -323,9 +357,9 @@ public class KeyboardView extends View {
         float h;
         if (isReady() && engine.layout().width > 0f) {
             float scale = w / engine.layout().width;
-            h = stripH + engine.layout().height * scale + 4f * density + bottomInset;
+            h = stripH + engine.layout().height * scale * sizeScale + 4f * density + bottomInset;
         } else {
-            h = stripH + 190f * density + bottomInset;
+            h = stripH + 190f * density * sizeScale + bottomInset;
         }
         int heightMode = MeasureSpec.getMode(heightMeasureSpec);
         int measuredH;
@@ -339,17 +373,22 @@ public class KeyboardView extends View {
         setMeasuredDimension(w, measuredH);
     }
 
-    private float layoutScale() {
-        Engine.Layout l = engine.layout();
-        return getWidth() / (l.width > 0f ? l.width : 1000f);
+    private float xScale() {
+        Engine.Layout l = engine != null ? engine.layout() : null;
+        float width = l != null && l.width > 0f ? l.width : 1000f;
+        return getWidth() / width;
+    }
+
+    private float yScale() {
+        return xScale() * sizeScale;
     }
 
     private float toLayoutX(float px) {
-        return px / layoutScale();
+        return px / xScale();
     }
 
     private float toLayoutY(float px) {
-        return (px - stripH) / layoutScale();
+        return (px - stripH) / yScale();
     }
 
     @Override
@@ -365,7 +404,8 @@ public class KeyboardView extends View {
         }
         Engine.Layout layout = engine.layout();
         Engine.Theme theme = engine.theme();
-        float scale = width / (layout.width > 0f ? layout.width : 1000f);
+        float scaleX = width / (layout.width > 0f ? layout.width : 1000f);
+        float scaleY = scaleX * sizeScale;
         float kbTop = stripH;
 
         // Background: theme gradient (bg1 -> bg2 -> bg3) or flat fill.
@@ -384,10 +424,10 @@ public class KeyboardView extends View {
 
         for (int i = 0; i < layout.keys.size(); i++) {
             Engine.Key key = layout.keys.get(i);
-            float kx = key.x * scale;
-            float ky = kbTop + key.y * scale;
-            float kw = key.w * scale;
-            float kh = key.h * scale;
+            float kx = key.x * scaleX;
+            float ky = kbTop + key.y * scaleY;
+            float kw = key.w * scaleX;
+            float kh = key.h * scaleY;
             rect.set(kx - kw / 2f + insets, ky - kh / 2f + insets,
                     kx + kw / 2f - insets, ky + kh / 2f - insets);
             int bg = keyBackground(key, theme, i == pressedKeyIndex || i == accentKeyIndex && accentActive);
@@ -401,8 +441,8 @@ public class KeyboardView extends View {
             Path path = new Path();
             boolean first = true;
             for (float[] p : trace) {
-                float px = p[0] * scale;
-                float py = kbTop + p[1] * scale;
+                float px = p[0] * scaleX;
+                float py = kbTop + p[1] * scaleY;
                 if (first) {
                     path.moveTo(px, py);
                     first = false;
@@ -894,13 +934,14 @@ public class KeyboardView extends View {
                             accentKeyIndex = keyIdx;
                             accentActive = true;
                             pressedAccent = -1;
-                            float scale = layoutScale();
-                            float kh = key.h * scale;
-                            float kw = key.w * scale;
+                            float scaleX = xScale();
+                            float scaleY = yScale();
+                            float kh = key.h * scaleY;
+                            float kw = key.w * scaleX;
                             float cell = Math.max(36f * density, 36f * density);
                             float popW = accentOptions.size() * cell;
-                            float cx = key.x * scale;
-                            float topY = stripH + key.y * scale - kh / 2f - 46f * density;
+                            float cx = key.x * scaleX;
+                            float topY = stripH + key.y * scaleY - kh / 2f - 46f * density;
                             float left = Math.max(4f * density, Math.min(getWidth() - popW - 4f * density, cx - popW / 2f));
                             accentRect.set(left, Math.max(2f * density, topY), left + popW, Math.max(2f * density, topY) + 42f * density);
                             invalidate();

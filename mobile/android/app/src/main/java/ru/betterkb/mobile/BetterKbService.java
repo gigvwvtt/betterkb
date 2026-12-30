@@ -11,6 +11,7 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.view.WindowMetrics;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
@@ -83,13 +84,6 @@ public class BetterKbService extends InputMethodService {
                 }
             }
         });
-        if (Build.VERSION.SDK_INT >= 35) {
-            keyboardView.setOnApplyWindowInsetsListener((v, insets) -> {
-                android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.navigationBars());
-                keyboardView.setBottomInset(bars.bottom);
-                return insets;
-            });
-        }
         // Original WaveClipboard.listen: remember every clipboard change.
         clipboardManager = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (clipboardManager != null) {
@@ -114,18 +108,39 @@ public class BetterKbService extends InputMethodService {
 
     @Override
     public View onCreateInputView() {
-        if (keyboardView != null && Build.VERSION.SDK_INT >= 35) {
-            keyboardView.requestApplyInsets();
-        }
+        updateNavigationBarInset();
         return keyboardView;
     }
 
     @Override
     public void onWindowShown() {
         super.onWindowShown();
-        if (keyboardView != null && Build.VERSION.SDK_INT >= 35) {
-            keyboardView.requestApplyInsets();
+        updateNavigationBarInset();
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        updateNavigationBarInset();
+    }
+
+    private void updateNavigationBarInset() {
+        if (keyboardView == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return;
+        int bottom = 0;
+        WindowManager wm = getSystemService(WindowManager.class);
+        if (wm != null) {
+            WindowMetrics metrics = wm.getCurrentWindowMetrics();
+            bottom = metrics.getWindowInsets()
+                    .getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars()).bottom;
         }
+        if (bottom == 0) {
+            Window w = getWindow() == null ? null : getWindow().getWindow();
+            WindowInsets root = w == null ? null : w.getDecorView().getRootWindowInsets();
+            if (root != null) {
+                bottom = root.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars()).bottom;
+            }
+        }
+        keyboardView.setBottomInset(bottom);
     }
 
     @Override
@@ -138,6 +153,7 @@ public class BetterKbService extends InputMethodService {
     public void onStartInputView(EditorInfo info, boolean restarting) {
         super.onStartInputView(info, restarting);
         if (keyboardView == null || !keyboardView.isReady()) return;
+        updateNavigationBarInset();
         InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
         InputMethodSubtype subtype = imm == null ? null : imm.getCurrentInputMethodSubtype();
         String loc = subtype == null ? null : subtype.getLocale();

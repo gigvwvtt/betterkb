@@ -1,5 +1,6 @@
 package ru.betterkb.mobile;
 
+import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.ClipData;
@@ -19,6 +20,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowManager;
 import android.widget.ArrayAdapter;
 import android.widget.BaseAdapter;
 import android.widget.Button;
@@ -132,6 +134,24 @@ public final class UiDialogs {
         }
     }
 
+    /**
+     * Shows a dialog. Dialogs opened from an IME have no activity token, so
+     * attach them to the keyboard window as an attached dialog.
+     */
+    private static void showDialog(Dialog dialog, Context c, KeyboardView kv) {
+        Window w = dialog.getWindow();
+        if (w != null && kv != null && !(c instanceof Activity)) {
+            android.os.IBinder token = kv.getWindowToken();
+            if (token != null) {
+                WindowManager.LayoutParams lp = w.getAttributes();
+                lp.token = token;
+                lp.type = WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG;
+                w.setAttributes(lp);
+            }
+        }
+        dialog.show();
+    }
+
     private static void toast(Context c, String msg) {
         Toast.makeText(c, msg, Toast.LENGTH_SHORT).show();
     }
@@ -157,6 +177,32 @@ public final class UiDialogs {
         title.setTextSize(19f);
         title.setPadding(0, 0, 0, (int) dp(c, 6));
         root.addView(title);
+
+        TextView sizeTitle = new TextView(c);
+        sizeTitle.setText("Размер клавиатуры");
+        sizeTitle.setTextColor(fg);
+        sizeTitle.setTextSize(13.5f);
+        root.addView(sizeTitle);
+
+        LinearLayout sizeRow = new LinearLayout(c);
+        sizeRow.setOrientation(LinearLayout.HORIZONTAL);
+        for (String sizeKey : KeyboardView.SIZE_KEYS) {
+            boolean active = sizeKey.equals(kv.keyboardSize());
+            TextView sizeButton = button(c, sizeKey,
+                    active ? ac : t.buttonBg,
+                    active ? readable(ac, 0xFFFFFFFF) : readable(t.buttonBg, fg));
+            sizeButton.setTextSize(12.5f);
+            sizeButton.setOnClickListener(v -> {
+                kv.setKeyboardSize(sizeKey);
+                toast(c, "Размер клавиатуры: " + sizeKey);
+            });
+            LinearLayout.LayoutParams sizeLp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            sizeLp.rightMargin = (int) dp(c, 4);
+            sizeLp.topMargin = (int) dp(c, 5);
+            sizeRow.addView(sizeButton, sizeLp);
+        }
+        root.addView(sizeRow);
 
         Map<String, Boolean> current = new LinkedHashMap<>(e.settings());
         for (int i = 0; i < SETTING_KEYS.length; i++) {
@@ -233,7 +279,7 @@ public final class UiDialogs {
             e.flushState();
             kv.syncFromEngine();
         });
-        dlg.show();
+        showDialog(dlg, c, kv);
     }
 
     // ------------------------------------------------------------------ themes
@@ -263,7 +309,7 @@ public final class UiDialogs {
             }
         });
         b.setNegativeButton("Закрыть", null);
-        b.show();
+        showDialog(b.create(), c, kv);
     }
 
     // ------------------------------------------------------------------- emoji
@@ -393,8 +439,8 @@ public final class UiDialogs {
         root.addView(bottom);
         refresh.run();
         dialog.setContentView(root);
-        dialog.show();
         styleDialog(dialog, t);
+        showDialog(dialog, c, kv);
     }
 
     // ---------------------------------------------------------------- clipboard
@@ -489,8 +535,8 @@ public final class UiDialogs {
         row.addView(close, wrapParams(c, 8));
         root.addView(row);
         dialog.setContentView(root);
-        dialog.show();
         styleDialog(dialog, t);
+        showDialog(dialog, c, kv);
     }
 
     // ------------------------------------------------------------------ editor
@@ -542,8 +588,8 @@ public final class UiDialogs {
         close.setOnClickListener(v -> dialog.dismiss());
         root.addView(close, wrapParams(c, 10));
         dialog.setContentView(root);
-        dialog.show();
         styleDialog(dialog, t);
+        showDialog(dialog, c, kv);
     }
 
     private static void runEditorAction(Context c, KeyboardView kv, String action) {
@@ -639,8 +685,8 @@ public final class UiDialogs {
         actions.addView(close, wrapParams(c, 8));
         root.addView(actions);
         dialog.setContentView(root);
-        dialog.show();
         styleDialog(dialog, t);
+        showDialog(dialog, c, kv);
     }
 
     private static void showAppPicker(Context c, KeyboardView kv) {
@@ -678,7 +724,7 @@ public final class UiDialogs {
             showLauncher(c, kv);
         });
         b.setNegativeButton("Отмена", null);
-        b.show();
+        showDialog(b.create(), c, kv);
     }
 
     // -------------------------------------------------------------- dictionary
@@ -794,8 +840,8 @@ public final class UiDialogs {
         close.setOnClickListener(v -> dialog.dismiss());
         root.addView(close, wrapParams(c, 10));
         dialog.setContentView(root);
-        dialog.show();
         styleDialog(dialog, t);
+        showDialog(dialog, c, kv);
     }
 
     private static void updateDictionaryInfo(TextView info, Engine e) {
