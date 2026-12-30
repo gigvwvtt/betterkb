@@ -836,7 +836,7 @@ pub fn rerank(entries: [str], selected: u64, text: str, next: kb.nextword.NextWo
     let ctx_text = if text.ends_with(" ") { text.clone() } else { "${text} " }
     let ctx = kb.nextword.context(ctx_text)
     for i in i_max..entries.len() {
-        let s = if is_emoji(entries[i]) { 0 } else { context_score_ctx(ctx.clone(), entries[i], next) }
+        let s = if is_emoji(entries[i]) { 0 } else { context_score_ctx(ctx, entries[i], next) }
         scores[i] = s
         if s > 0 {
             any = true
