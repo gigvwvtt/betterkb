@@ -72,6 +72,21 @@ blood lint
 Если менялся код Android-движка/ABI или данные — дополнительно пересоберите
 APK по [build.md](build.md) и проверьте по [android.md](android.md).
 
+## CI и ветки
+
+- Рабочая ветка — `dev`. Pull request'ы и push идут только в неё.
+- `.github/workflows/ci.yml` запускается на PR в `dev` и push в `dev`
+  только при изменениях в `pkg/**`, `app/**`, `data/**`, `mobile/**`,
+  `workspace.blood` или самом workflow (документация и README CI не будят):
+  `check` (Blood check/test/lint, CLI) и `android` (debug и release APK).
+- Новый push или мердж в ту же ветку отменяет предыдущий запуск через
+  `concurrency` (`cancel-in-progress`).
+- PR мержится только зелёным и сразу удаляет свою ветку:
+  `gh pr merge <N> --merge --delete-branch`.
+- Артефакты хранятся 14 дней: `betterkb-linux-x64` и
+  `betterkb-mobile-apk` (`betterkb-mobile-debug.apk`,
+  `betterkb-mobile-release.apk`).
+
 ## Работа с данными
 
 Данные в `data/` — извлечённые из референсного APK и открытых источников
