@@ -4,6 +4,7 @@ import android.content.SharedPreferences;
 import android.graphics.Insets;
 import android.os.Build;
 import android.os.Bundle;
+import android.util.TypedValue;
 import android.view.View;
 import android.view.WindowInsets;
 import android.preference.CheckBoxPreference;
@@ -34,9 +35,16 @@ public class SettingsActivity extends PreferenceActivity {
         setPreferenceScreen(screen);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             View list = getListView();
+            TypedValue tv = new TypedValue();
+            int actionBarPx = 0;
+            if (getTheme().resolveAttribute(android.R.attr.actionBarSize, tv, true)) {
+                actionBarPx = TypedValue.complexToDimensionPixelSize(tv.data,
+                        getResources().getDisplayMetrics());
+            }
+            final int topExtra = actionBarPx;
             list.setOnApplyWindowInsetsListener((v, insets) -> {
                 Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-                v.setPadding(0, 0, 0, bars.bottom);
+                v.setPadding(0, bars.top + topExtra, 0, bars.bottom);
                 return insets;
             });
             list.requestApplyInsets();
