@@ -44,7 +44,7 @@ New-Item -ItemType Directory -Force $jniDir | Out-Null
 Write-Host "[1/3] Blood engine cdylib (android-arm64)..."
 Push-Location $repoRoot
 try {
-    & $Blood build app/betterkb-mobile --emit cdylib --target android-arm64 -o (Join-Path $jniDir "libbetterkb_core.so")
+    & $Blood build --release app/betterkb-mobile --emit cdylib --target android-arm64 -o (Join-Path $jniDir "libbetterkb_core.so")
     if ($LASTEXITCODE -ne 0) { throw "blood build failed ($LASTEXITCODE)" }
 } finally {
     Pop-Location
