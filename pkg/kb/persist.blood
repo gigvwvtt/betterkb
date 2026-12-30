@@ -1,0 +1,289 @@
+namespace kb.persist
+
+/// Text persistence for the keyboard state that Fleksy/Wave stores in
+/// SharedPreferences and private files: settings, user/learned words, blocked
+/// words, clipboard history, swipe-choice counts, learned next-word pairs,
+/// active extensions, launcher shortcuts and the learn guard counters.
+/// The format is line-oriented, tab-separated, with backslash escaping.
+fn esc(s: str) -> str {
+    let out = ""
+    for c in s.chars() {
+        if c == '\\' {
+            out.push("\\\\")
+        } else if c == '\n' {
+            out.push("\\n")
+        } else if c == '\r' {
+            out.push("\\r")
+        } else if c == '\t' {
+            out.push("\\t")
+        } else {
+            out.push(std.text.from_scalar(c))
+        }
+    }
+    out
+}
+
+fn unesc(s: str) -> str {
+    let out = ""
+    let cs = kb.text.to_chars(s)
+    let i: u64 = 0
+    while i < cs.len() {
+        let c = cs[i]
+        if c == '\\' && i + 1 < cs.len() {
+            let n = cs[i + 1]
+            if n == 'n' {
+                out.push("\n")
+            } else if n == 'r' {
+                out.push("\r")
+            } else if n == 't' {
+                out.push("\t")
+            } else if n == '\\' {
+                out.push("\\")
+            } else {
+                out.push(std.text.from_scalar(n))
+            }
+            i += 2
+        } else {
+            out.push(std.text.from_scalar(c))
+            i += 1
+        }
+    }
+    out
+}
+
+fn push_line(mut out: str, line: str) {
+    out.push(line)
+    out.push("\n")
+}
+
+pub fn serialize(k: kb.keyboard.Keyboard) -> str {
+    let out = "betterkb-state\t1\n"
+    // settings
+    let bools = kb.settings.bool_keys()
+    for key in bools {
+        let on = k.settings.on(key.clone())
+        let v = if on { "1" } else { "0" }
+        push_line(mut out, "setting\t${esc(key)}\t${v}")
+    }
+    push_line(mut out, "string\ttheme\t${esc(k.settings.theme.clone())}")
+    push_line(mut out, "string\tlanguage\t${esc(k.settings.language.clone())}")
+    // user words for both dictionaries
+    push_line(mut out, "ru_user_begin")
+    for e in k.ru_dict.entries {
+        if !e.user {
+            continue
+        }
+        let sp = match k.ru_dict.spellings.lookup(e.text.clone()) {
+            .Some(v) => v,
+            .None => "",
+        }
+        push_line(mut out, "ru_user\t${esc(e.text.clone())}\t${e.count}\t${esc(sp)}")
+    }
+    push_line(mut out, "en_user_begin")
+    for e in k.en_dict.entries {
+        if !e.user {
+            continue
+        }
+        let sp = match k.en_dict.spellings.lookup(e.text.clone()) {
+            .Some(v) => v,
+            .None => "",
+        }
+        push_line(mut out, "en_user\t${esc(e.text.clone())}\t${e.count}\t${esc(sp)}")
+    }
+    for w in k.user_words.items_view() {
+        push_line(mut out, "user_word\t${esc(w)}")
+    }
+    for w in k.learned_words.items_view() {
+        push_line(mut out, "learned_word\t${esc(w)}")
+    }
+    for w in k.blocked.set.items_view() {
+        push_line(mut out, "blocked\t${esc(w)}")
+    }
+    for key in k.active_extensions.keys {
+        push_line(mut out, "active_ext\t${esc(key)}")
+    }
+    for a in k.launcher.apps {
+        let f = if a.floating { "1" } else { "0" }
+        push_line(mut out, "launcher\t${esc(a.component.clone())}\t${esc(a.label.clone())}\t${f}")
+    }
+    for e in k.clipboard.entries {
+        push_line(mut out, "clip\t${e.time}\t${esc(e.text.clone())}")
+    }
+    // choice store
+    for key in k.choices.counts.keys_view() {
+        push_line(mut out, "choice_count\t${esc(key)}\t${k.choices.counts.lookup(key) ?? 0}")
+    }
+    for key in k.choices.last.keys_view() {
+        push_line(mut out, "choice_last\t${esc(key)}\t${esc(k.choices.last.lookup(key) ?? "")}")
+    }
+    for key in k.choices.revert.keys_view() {
+        push_line(mut out, "choice_revert\t${esc(key)}\t${k.choices.revert.lookup(key) ?? 0}")
+    }
+    // learned pairs
+    for key in k.ru_next.learned.pairs.keys_view() {
+        push_line(mut out, "learned_ru\t${esc(key)}\t${k.ru_next.learned.pairs.lookup(key) ?? 0}")
+    }
+    for key in k.en_next.learned.pairs.keys_view() {
+        push_line(mut out, "learned_en\t${esc(key)}\t${k.en_next.learned.pairs.lookup(key) ?? 0}")
+    }
+    // learn guard
+    for key in k.learn_guard.counts.keys_view() {
+        push_line(mut out, "guard\t${esc(key)}\t${k.learn_guard.counts.lookup(key) ?? 0}")
+    }
+    // gesture log
+    for g in k.gesture_log {
+        push_line(mut out, "gesture\t${esc(g.clone())}")
+    }
+    out
+}
+
+pub fn apply(mut k: kb.keyboard.Keyboard, text: str) -> bool {
+    let ok = false
+    for line in text.lines() {
+        if line.is_empty() || line.starts_with("#") {
+            continue
+        }
+        let p = line.split("\t")
+        if p.len() == 0 {
+            continue
+        }
+        let kind = p[0]
+        if kind == "betterkb-state" {
+            ok = true
+        } else if kind == "setting" && p.len() >= 3 {
+            let _ = k.settings.set_bool(unesc(p[1]), p[2] == "1")
+        } else if kind == "string" && p.len() >= 3 {
+            if p[1] == "theme" {
+                let th = unesc(p[2])
+                let _ = kb.keyboard.set_theme(mut k, th.clone())
+            } else if p[1] == "language" {
+                let l = kb.lang.parse_code(unesc(p[2]))
+                match l {
+                    .Some(lang) => kb.keyboard.set_language(mut k, lang),
+                    .None => {}
+                }
+            }
+        } else if kind == "ru_user" && p.len() >= 4 {
+            let w = unesc(p[1])
+            let cnt = try { std.text.parse_u64(p[2])? } catch {
+                std.Malformed { .. } | std.Overflow { .. } => 1
+            }
+            let sp_raw = unesc(p[3])
+            let sp: Option<str> = if sp_raw.is_empty() { .None } else { .Some(sp_raw) }
+            if k.ru_dict.lookup(w.clone()) is .None {
+                let _ = k.ru_dict.add_user_word(w.clone(), cnt, sp)
+            }
+            let _ = k.user_words.insert(w)
+        } else if kind == "en_user" && p.len() >= 4 {
+            let w = unesc(p[1])
+            let cnt = try { std.text.parse_u64(p[2])? } catch {
+                std.Malformed { .. } | std.Overflow { .. } => 1
+            }
+            let sp_raw = unesc(p[3])
+            let sp: Option<str> = if sp_raw.is_empty() { .None } else { .Some(sp_raw) }
+            if k.en_dict.lookup(w.clone()) is .None {
+                let _ = k.en_dict.add_user_word(w.clone(), cnt, sp)
+            }
+            let _ = k.user_words.insert(w)
+        } else if kind == "user_word" && p.len() >= 2 {
+            let _ = k.user_words.insert(unesc(p[1]))
+        } else if kind == "learned_word" && p.len() >= 2 {
+            let _ = k.learned_words.insert(unesc(p[1]))
+        } else if kind == "blocked" && p.len() >= 2 {
+            k.blocked.block(unesc(p[1]))
+        } else if kind == "active_ext" && p.len() >= 2 {
+            let key = unesc(p[1])
+            k.active_extensions.keys.push(key)
+        } else if kind == "launcher" && p.len() >= 4 {
+            let _ = k.launcher.add(unesc(p[1]), unesc(p[2]), p[3] == "1")
+        } else if kind == "clip" && p.len() >= 3 {
+            let t = try { std.text.parse_i64(p[1])? } catch {
+                std.Malformed { .. } | std.Overflow { .. } => 0
+            }
+            k.clipboard.remember(unesc(p[2]), t)
+        } else if kind == "choice_count" && p.len() >= 3 {
+            let v = try { std.text.parse_u64(p[2])? } catch {
+                std.Malformed { .. } | std.Overflow { .. } => 0
+            }
+            k.choices.counts.insert(unesc(p[1]), v)
+        } else if kind == "choice_last" && p.len() >= 3 {
+            k.choices.last.insert(unesc(p[1]), unesc(p[2]))
+        } else if kind == "choice_revert" && p.len() >= 3 {
+            let v = try { std.text.parse_u64(p[2])? } catch {
+                std.Malformed { .. } | std.Overflow { .. } => 0
+            }
+            k.choices.revert.insert(unesc(p[1]), v)
+        } else if kind == "learned_ru" && p.len() >= 3 {
+            let v = try { std.text.parse_u64(p[2])? } catch {
+                std.Malformed { .. } | std.Overflow { .. } => 0
+            }
+            k.ru_next.learned.pairs.insert(unesc(p[1]), v)
+        } else if kind == "learned_en" && p.len() >= 3 {
+            let v = try { std.text.parse_u64(p[2])? } catch {
+                std.Malformed { .. } | std.Overflow { .. } => 0
+            }
+            k.en_next.learned.pairs.insert(unesc(p[1]), v)
+        } else if kind == "guard" && p.len() >= 3 {
+            let v = try { std.text.parse_u64(p[2])? } catch {
+                std.Malformed { .. } | std.Overflow { .. } => 0
+            }
+            k.learn_guard.counts.insert(unesc(p[1]), v)
+        } else if kind == "gesture" && p.len() >= 2 {
+            k.gesture_log.push(unesc(p[1]))
+        }
+    }
+    ok
+}
+
+pub fn load(mut k: kb.keyboard.Keyboard, path: str) -> bool needs { std.sys.Fs } {
+    let exists = std.sys.Fs.exists(path) catch {
+        std.sys.IoError { .. } => false
+    }
+    if !exists {
+        return false
+    }
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => return false,
+        std.Malformed { .. } => return false,
+    }
+    apply(mut k, text)
+}
+
+pub fn save(k: kb.keyboard.Keyboard, path: str) -> bool needs { std.sys.Fs } {
+    let text = serialize(k)
+    std.sys.write_text(path, text) catch {
+        std.sys.IoError { .. } => return false,
+    }
+    true
+}
+
+test "state serialize and apply roundtrip" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        st.theme = "Fresh"
+        st.language = "ru"
+        let k = kb.keyboard.load("data", st) catch {
+            std.sys.IoError { .. } => return,
+            std.Malformed { .. } => return,
+        }
+        kb.keyboard.add_user_word(mut k, "приветик")
+        kb.keyboard.block_word(mut k, "плохое")
+        k.clipboard.remember("clip one", 12)
+        kb.swipe_rank.record_typed_choice(mut k.choices, "", "привет", "приветик")
+        let text = kb.persist.serialize(k)
+        assert text.starts_with("betterkb-state\t1")
+        let st2 = kb.settings.defaults()
+        st2.theme = "Fresh"
+        st2.language = "ru"
+        let k2 = kb.keyboard.load("data", st2) catch {
+            std.sys.IoError { .. } => return,
+            std.Malformed { .. } => return,
+        }
+        assert kb.persist.apply(mut k2, text)
+        assert k2.clipboard.entries.len() == 1 && k2.clipboard.entries[0].text == "clip one"
+        assert k2.blocked.is_blocked("плохое")
+        assert k2.user_words.contains_str("приветик")
+        assert k2.choices.last.len() > 0
+        assert k2.learn_guard.counts.len() == 0
+    }
+}

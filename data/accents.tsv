@@ -1,0 +1,56 @@
+# Accent / long-press alternatives extracted from APK keyboard JSONs.
+# lang<TAB>base<TAB>alt1<TAB>alt2...
+en	A	Á	Ā	Ä	Ã	Â	Å	À	Ă	Ą	Ǎ	Ạ	Æ	Ȁ	Ȃ
+en	B	Ḃ
+en	C	Ç	Č	Ć	Ċ
+en	D	Đ	Ð	Ď	Ǆ	Ǳ	Ḋ
+en	E	É	È	Ę	Ë	Ê	Ě	Ē	Ė	Ệ	Ȅ	Ȇ	Ẹ
+en	F	Ḟ
+en	G	Ğ	Ġ	Ģ
+en	H	Ḩ	Ḥ
+en	I	Í	Ī	Î	Ì	Ï	Į	İ	Ȋ
+en	K	Ķ
+en	L	Ł	Ĺ	Ļ	Ľ	Ŀ
+en	M	Ṁ
+en	N	Ñ	Ń	Ň	Ņ
+en	O	Ó	Ö	Ō	Ø	Ô	Ò	Õ	Ő	Œ	Ȍ	Ȏ	Ọ
+en	R	Ř	Ŕ	Ŗ	Ȓ
+en	S	Š	Ş	Ś	Ș	ẞ	s	ß	ś	ş	š	ș
+en	T	Ț	Ţ	Þ	Ť	Ṫ
+en	U	Ü	Ū	Ú	Ù	Ư	Û	Ů	Ű	Ų	Ȕ	Ȗ
+en	W	Ŵ	Ẁ	Ẃ
+en	Y	Ý	Ŷ	Ÿ
+en	Z	Ž	Ż	Ź
+en	a	á	ā	ä	ã	â	å	à	ă	ą	ǎ	ạ	æ	ȁ	ȃ
+en	b	ḃ
+en	c	ç	č	ć	ċ
+en	d	đ	ð	ď	ǆ	ǳ	ḋ
+en	e	é	è	ę	ë	ê	ě	ē	ė	ệ	ȅ	ȇ	ẹ
+en	f	ḟ
+en	g	ğ	ġ	ģ
+en	h	ḩ	ḥ
+en	i	í	ī	ı	î	ì	ï	į	ȋ
+en	k	ķ
+en	l	ł	ĺ	ļ	ľ	ŀ
+en	m	ṁ
+en	n	ñ	ń	ň	ņ
+en	o	ó	ö	ō	ø	ô	ò	õ	ő	œ	ȍ	ȏ	ọ
+en	r	ř	ŕ	ŗ	ȓ
+en	s	š	ş	ś	ș	ß
+en	t	ț	ţ	þ	ť	ṫ
+en	u	ü	ū	ú	ù	ư	û	ů	ű	ų	ȕ	ȗ
+en	w	ŵ	ẁ	ẃ
+en	y	ý	ÿ	ŷ
+en	z	ž	ż	ź
+ru	І	Ї
+ru	Г	Ґ
+ru	Е	Ё
+ru	Ш	Щ
+ru	Ь	Ъ
+ru	Ю	Э
+ru	г	ґ
+ru	е	ё
+ru	ш	щ
+ru	ь	ъ
+ru	ю	э
+ru	і	ї

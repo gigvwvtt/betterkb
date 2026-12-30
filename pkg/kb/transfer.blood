@@ -1,0 +1,264 @@
+namespace kb.transfer
+
+/// Port of DictionaryFileTransfer / WaveDictionaryTransfer: export and import
+/// the user dictionary as the `fleksy-dictionary` JSON format or as a plain
+/// UTF-8 word list. Manual words use USER_MANUAL_WEIGHT, learned words use
+/// USER_LEARNED_WEIGHT.
+pub const FORMAT: str = "fleksy-dictionary"
+pub const VERSION: u64 = 1
+pub const MAX_CHARS: u64 = 4194304
+
+fn json_escape(s: str) -> str {
+    let out = ""
+    for c in s.chars() {
+        if c == '"' {
+            out.push("\\\"")
+        } else if c == '\\' {
+            out.push("\\\\")
+        } else if c == '\n' {
+            out.push("\\n")
+        } else if c == '\r' {
+            out.push("\\r")
+        } else if c == '\t' {
+            out.push("\\t")
+        } else {
+            out.push(std.text.from_scalar(c))
+        }
+    }
+    out
+}
+
+fn collect(k: kb.keyboard.Keyboard) -> (Vec<str>, Vec<str>) {
+    let manual: Vec<str> = []
+    let automatic: Vec<str> = []
+    match k.lang {
+        .Ru => {
+            for e in k.ru_dict.entries {
+                if !e.user {
+                    continue
+                }
+                if e.count >= kb.dictionary.USER_MANUAL_WEIGHT {
+                    manual.push(e.text.clone())
+                } else {
+                    automatic.push(e.text.clone())
+                }
+            }
+        }
+        .En => {
+            for e in k.en_dict.entries {
+                if !e.user {
+                    continue
+                }
+                if e.count >= kb.dictionary.USER_MANUAL_WEIGHT {
+                    manual.push(e.text.clone())
+                } else {
+                    automatic.push(e.text.clone())
+                }
+            }
+        }
+    }
+    for w in k.user_words.items_view() {
+        let lw = kb.text.lower(w)
+        if !manual.contains(lw.clone()) && !automatic.contains(lw.clone()) {
+            manual.push(lw)
+        }
+    }
+    manual.sort()
+    automatic.sort()
+    (manual, automatic)
+}
+
+pub fn export_json(k: kb.keyboard.Keyboard) -> str {
+    let pair = collect(k)
+    let out = "{\n  \"format\": \"${FORMAT}\",\n  \"version\": ${VERSION},\n  \"manual\": ["
+    for i in 0..pair.0.len() {
+        if i > 0 {
+            out.push(",")
+        }
+        out.push("\n    \"${json_escape(pair.0[i])}\"")
+    }
+    if pair.0.len() > 0 {
+        out.push("\n  ")
+    }
+    out.push("],\n  \"automatic\": [")
+    for i in 0..pair.1.len() {
+        if i > 0 {
+            out.push(",")
+        }
+        out.push("\n    \"${json_escape(pair.1[i])}\"")
+    }
+    if pair.1.len() > 0 {
+        out.push("\n  ")
+    }
+    out.push("]\n}\n")
+    out
+}
+
+pub fn export_text(k: kb.keyboard.Keyboard) -> str {
+    let pair = collect(k)
+    let all: Vec<str> = []
+    for w in pair.0 {
+        all.push(w.clone())
+    }
+    for w in pair.1 {
+        all.push(w.clone())
+    }
+    all.sort()
+    let out = ""
+    for w in all {
+        out.push(w)
+        out.push("\n")
+    }
+    out
+}
+
+fn parse_json_array(text: str, key: str, mut out: Vec<str>) {
+    let pat = "\"${key}\""
+    let idx = text.find(pat) ?? return
+    let rest = text[idx + pat.len()..]
+    let open = rest.find("[") ?? return
+    let after = rest[open + 1..]
+    let close = after.find("]") ?? return
+    let body = after[0..close]
+    let i: u64 = 0
+    let n = kb.text.char_count(body)
+    let cur = ""
+    let in_str = false
+    let esc = false
+    while i < n {
+        let c = kb.text.cp_index(body, i)
+        if in_str {
+            if esc {
+                if c == 'n' {
+                    cur.push("\n")
+                } else if c == 'r' {
+                    cur.push("\r")
+                } else if c == 't' {
+                    cur.push("\t")
+                } else {
+                    cur.push(std.text.from_scalar(c))
+                }
+                esc = false
+            } else if c == '\\' {
+                esc = true
+            } else if c == '"' {
+                let s = cur.clone()
+                if !s.is_empty() {
+                    out.push(s)
+                }
+                cur.clear()
+                in_str = false
+            } else {
+                cur.push(std.text.from_scalar(c))
+            }
+        } else if c == '"' {
+            in_str = true
+        }
+        i += 1
+    }
+}
+
+pub fn import_text(mut k: kb.keyboard.Keyboard, text: str) -> u64 {
+    let trimmed = text.trim()
+    if trimmed.is_empty() || kb.text.char_count(text) > MAX_CHARS {
+        return 0
+    }
+    let manual: Vec<str> = []
+    let automatic: Vec<str> = []
+    if trimmed.starts_with("{") {
+        if !trimmed.contains("\"${FORMAT}\"") || !trimmed.contains("\"version\"") {
+            return 0
+        }
+        parse_json_array(trimmed.clone(), "manual", mut manual)
+        parse_json_array(trimmed.clone(), "automatic", mut automatic)
+    } else {
+        for line in text.lines() {
+            let s = line.trim()
+            if !s.is_empty() {
+                manual.push(s.clone())
+            }
+        }
+    }
+    let added: u64 = 0
+    let weight_m = kb.dictionary.USER_MANUAL_WEIGHT
+    let weight_a = kb.dictionary.USER_LEARNED_WEIGHT
+    for w in manual {
+        let lc = kb.text.lower(w.clone())
+        if lc.is_empty() {
+            continue
+        }
+        let exists = match k.lang {
+            .Ru => k.ru_dict.contains(lc.clone()),
+            .En => k.en_dict.contains(lc.clone()),
+        }
+        if exists {
+            continue
+        }
+        match k.lang {
+            .Ru => {
+                let _ = k.ru_dict.add_user_word(lc.clone(), weight_m, .None)
+            }
+            .En => {
+                let _ = k.en_dict.add_user_word(lc.clone(), weight_m, .None)
+            }
+        }
+        let _ = k.user_words.insert(lc)
+        added += 1
+    }
+    for w in automatic {
+        let lc = kb.text.lower(w.clone())
+        if lc.is_empty() {
+            continue
+        }
+        let exists = match k.lang {
+            .Ru => k.ru_dict.contains(lc.clone()),
+            .En => k.en_dict.contains(lc.clone()),
+        }
+        if exists {
+            let _ = k.learned_words.insert(lc);
+            continue
+        }
+        match k.lang {
+            .Ru => {
+                let _ = k.ru_dict.add_user_word(lc.clone(), weight_a, .None)
+            }
+            .En => {
+                let _ = k.en_dict.add_user_word(lc.clone(), weight_a, .None)
+            }
+        }
+        let _ = k.learned_words.insert(lc)
+        added += 1
+    }
+    kb.keyboard.refresh_candidates(mut k)
+    added
+}
+
+test "dictionary export/import roundtrip" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        st.language = "ru"
+        let k = kb.keyboard.load("data", st) catch {
+            std.sys.IoError { .. } => return,
+            std.Malformed { .. } => return,
+        }
+        kb.keyboard.add_user_word(mut k, "беттеркб")
+        let js = kb.transfer.export_json(k)
+        assert js.contains("\"fleksy-dictionary\"")
+        assert js.contains("\"беттеркб\"")
+        let txt = kb.transfer.export_text(k)
+        assert txt.contains("беттеркб")
+        let st2 = kb.settings.defaults()
+        st2.language = "ru"
+        let k2 = kb.keyboard.load("data", st2) catch {
+            std.sys.IoError { .. } => return,
+            std.Malformed { .. } => return,
+        }
+        assert kb.transfer.import_text(mut k2, js) == 1
+        assert k2.user_words.contains_str("беттеркб")
+        let k3 = kb.keyboard.load("data", st2) catch {
+            std.sys.IoError { .. } => return,
+            std.Malformed { .. } => return,
+        }
+        assert kb.transfer.import_text(mut k3, "беттерслово\nдругоеслово\n") == 2
+    }
+}

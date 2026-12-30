@@ -387,6 +387,84 @@ pub fn Editor.delete_range(mut e: Editor, start: u64, end: u64) -> bool {
     true
 }
 
+/// Port of WaveTrackPad.toggle: select the word around the cursor, or clear
+/// the selection if there is one. Used by trackpad mode (long-press space).
+pub fn Editor.trackpad_toggle(mut e: Editor) {
+    if e.has_selection() {
+        let b = e.selection_bounds()
+        e.sel_start = b.1
+        e.sel_end = b.1
+        return
+    }
+    let cs = kb.text.to_chars(e.text)
+    let n = cs.len()
+    let pos = e.sel_end
+    let mut_start = pos
+    while mut_start > 0 {
+        let c = cs[mut_start - 1]
+        let ok = kb.text.is_letter_cp(c) || kb.text.is_digit_cp(c) || c == '_' || c == '-' || c == '\'' || c == 8217
+        if ok {
+            mut_start -= 1
+        } else {
+            break
+        }
+    }
+    if mut_start == pos {
+        // select the next word if the cursor is on a boundary
+        let mut_end = pos
+        while mut_end < n {
+            let c = cs[mut_end]
+            let ok = kb.text.is_letter_cp(c) || kb.text.is_digit_cp(c) || c == '_' || c == '-' || c == '\'' || c == 8217
+            if ok {
+                mut_end += 1
+            } else {
+                break
+            }
+        }
+        if mut_end > pos {
+            e.sel_start = pos
+            e.sel_end = mut_end
+        }
+        return
+    }
+    let mut_end = pos
+    while mut_end < n {
+        let c = cs[mut_end]
+        let ok = kb.text.is_letter_cp(c) || kb.text.is_digit_cp(c) || c == '_' || c == '-' || c == '\'' || c == 8217
+        if ok {
+            mut_end += 1
+        } else {
+            break
+        }
+    }
+    e.sel_start = mut_start
+    e.sel_end = mut_end
+}
+
+/// Port of WaveTrackPad.move: extend/shrink the selection one character per step.
+pub fn Editor.trackpad_move(mut e: Editor, delta: i64) -> bool {
+    if !e.has_selection() {
+        return false
+    }
+    let total = e.char_len()
+    if delta > 0 {
+        if e.sel_end < total {
+            e.sel_end += 1
+            return true
+        }
+    } else if delta < 0 {
+        if e.sel_end > e.sel_start && e.sel_end > 0 {
+            e.sel_end -= 1
+            return true
+        }
+        if e.sel_start > 0 && e.sel_end == e.sel_start {
+            e.sel_end -= 1
+            return true
+        }
+    }
+    false
+}
+
 /// Replace a range as one undo step (used by autocorrect/swipe selection).
 pub fn Editor.replace_range(mut e: Editor, start: u64, end: u64, insert: str) {
     if start == end && insert.is_empty() {
@@ -556,7 +634,7 @@ pub fn ClipboardHistory.delete(mut c: ClipboardHistory, text: str) {
 }
 
 pub fn ClipboardHistory.clear(mut c: ClipboardHistory) {
-    if !c.entries.is_empty() && c.dismissed.is_empty() {
+    if !c.entries.is_empty() {
         c.dismissed = c.entries[0].text.clone()
     }
     c.entries.clear()

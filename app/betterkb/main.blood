@@ -126,6 +126,7 @@ pub fn render_status(k: kb.keyboard.Keyboard) -> str {
         .Letters => "letters",
         .Symbols => "symbols",
         .Numbers => "numbers",
+        .NumberPad => "numberpad",
     }
     let lg = k.lang.code()
     out.push("text: ${before}|${after}\n")
@@ -493,7 +494,7 @@ fn help_text() -> str {
     s.push("  fonts                        list bundled APK fonts\n")
     s.push("  font NAME                    show one font file\n")
     s.push("  languages                    list the 49 registered language packs\n")
-    s.push("  layout LANG                  print keyboard rows (ru|en|any language code)\n")
+    s.push("  layout LANG                  print keyboard rows (ru|en|any language code; also ru-phonetic|symbols|numbers|number-pad)\n")
     s.push("  privacy                      offline-build policy summary\n")
     s.push("  version                      version\n")
     s
@@ -508,10 +509,11 @@ fn features_text() -> str {
     s.push("  [done] Swipe typing: RussianSwipeCompact port (shape, alignment, rare words, recovery)\n")
     s.push("  [done] Next-word: RNW2 model (bigrams/trigrams/yo) + learned pairs with decay\n")
     s.push("  [done] English next-word: nwpv3.idx hints + learned pairs + unigram fallback\n")
-    s.push("  [done] Typing: autocorrect, prefix/fuzzy predictions, emoji suggestions, auto-caps\n")
+    s.push("  [done] Typing: autocorrect, prefix/fuzzy predictions, emoji suggestions, auto-caps, cap modes, password swipe guard\n")
+    s.push("  [done] WaveRowLogic candidate rules + WaveLearnGuard typo protection, original symbols/numbers/numberpad/phonetic layouts + accents\n")
     s.push("  [done] Spacebar gestures: double-space period, side-flick delete/period, vertical cycling\n")
-    s.push("  [done] Swipe ranking prefs, typed-choice learning, revert, undo/redo\n")
-    s.push("  [done] Editor, clipboard history, editor bar, word navigation, cut/copy/paste\n")
+    s.push("  [done] Swipe ranking prefs, typed-choice learning, revert, undo/redo, persisted state\n")
+    s.push("  [done] Editor, clipboard history, word navigation, cut/copy/paste, fleksy-dictionary import/export\n")
     s.push("  [done] 166 Fleksy themes + chameleon colors, extensions slots, launcher shortcuts\n")
     s.push("  [done] 17 APK fonts (keyboard fonts + NotoColorEmoji), FLsa .jet archive reader\n")
     s.push("  [done] Emoji keyword search + WaveEmoji Russian rules\n")
@@ -547,6 +549,26 @@ fn layout_text(l: kb.layout.Layout) -> str {
     let last_y: f64 = -1.0
     for key in l.keys {
         if key.kind is .Letter {
+            if last_y < 0.0 {
+                out_s.push("row: ")
+            } else if key.y != last_y {
+                out_s.push("\nrow: ")
+            }
+            out_s.push(key.label)
+            out_s.push(" ")
+            last_y = key.y
+        }
+    }
+    out_s.push("\n")
+    out_s
+}
+
+fn layout_all_text(l: kb.layout.Layout) -> str {
+    let out_s = ""
+    let last_y: f64 = -1.0
+    for key in l.keys {
+        let show = key.kind is .Letter || key.kind is .Punctuation || key.kind is .Magic
+        if show {
             if last_y < 0.0 {
                 out_s.push("row: ")
             } else if key.y != last_y {
@@ -873,6 +895,22 @@ fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs
     }
     if cmd == "layout" {
         let rest = join_from(args.clone(), mut_i + 1)
+        if rest == "ru-phonetic" || rest == "phonetic" {
+            out(layout_all_text(kb.layout.Layout.ru_phonetic()))?
+            return 0
+        }
+        if rest == "symbols" {
+            out(layout_all_text(kb.layout.Layout.symbols()))?
+            return 0
+        }
+        if rest == "numbers" {
+            out(layout_all_text(kb.layout.Layout.numbers()))?
+            return 0
+        }
+        if rest == "number-pad" || rest == "numberpad" {
+            out(layout_all_text(kb.layout.Layout.number_pad()))?
+            return 0
+        }
         match kb.lang.parse_code(rest.clone()) {
             .Some(lang) => {
                 let k = load_keyboard(lang.code())?

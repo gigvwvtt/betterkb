@@ -1,0 +1,119 @@
+namespace kb.learn_guard
+
+/// Port of WaveLearnGuard.java: typo protection for automatically learned
+/// Russian words. A word that is not in the dictionary but has a common
+/// neighbour must be seen 3 times before it is accepted; otherwise it is
+/// treated as a likely typo and not added to the user dictionary.
+pub const KEEP_AFTER: u64 = 3
+pub const RESTORED_FLAG: str = "__restored_v1"
+pub const SWEPT_FLAG: str = "__swept_v1"
+pub const SWEPT_ALL_FLAG: str = "__swept_v2"
+
+pub struct LearnGuard {
+    pub counts: Map<str, u64>,
+    pub restored: bool,
+    pub swept_v1: bool,
+    pub swept_v2: bool,
+}
+
+pub fn new_guard() -> LearnGuard {
+    LearnGuard {
+        counts: Map.new(),
+        restored: false,
+        swept_v1: false,
+        swept_v2: false,
+    }
+}
+
+pub fn is_russian_letters(word: str) -> bool {
+    if word.is_empty() {
+        return false
+    }
+    for c in word.chars() {
+        let lc = kb.text.lower_cp(c)
+        if !((lc >= 1072 && lc <= 1103) || lc == 1105) {
+            return false
+        }
+    }
+    true
+}
+
+/// Returns true when a newly typed unknown word may be learned. Mirrors
+/// WaveLearnGuard.onLearnedChanged: with typo_guard on, Russian words of
+/// length >= 3 that exist in no dictionary but have a common neighbour are
+/// counted and suppressed for the first KEEP_AFTER - 1 occurrences.
+pub fn allow_learn(mut g: LearnGuard, word: str, dict: kb.dictionary.Dict, blocked: kb.blocked.Blocked, typo_guard: bool, russian: bool) -> bool {
+    let trimmed = word.trim()
+    if trimmed.is_empty() {
+        return false
+    }
+    let lc = kb.text.lower(trimmed)
+    if blocked.is_blocked(lc.clone()) {
+        return false
+    }
+    if !typo_guard {
+        return true
+    }
+    if !russian || kb.text.char_count(lc) < 3 || !is_russian_letters(lc.clone()) {
+        return true
+    }
+    if dict.contains(lc.clone()) || dict.is_common(lc.clone()) {
+        return true
+    }
+    if !dict.has_common_neighbour(lc.clone()) {
+        return true
+    }
+    let n = (g.counts.lookup(lc.clone()) ?? 0) + 1
+    g.counts.insert(lc, n)
+    n >= KEEP_AFTER
+}
+
+/// Words that WaveLearnGuard.sweep would forget: learned entries that are
+/// not in the dictionary, have a common neighbour and were seen < 3 times.
+pub fn sweep_candidates(g: LearnGuard, learned: [str], dict: kb.dictionary.Dict, user_words: Set<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for w in learned {
+        let trimmed = w.trim()
+        let lc = kb.text.lower(trimmed)
+        if !is_russian_letters(lc.clone()) || kb.text.char_count(lc) < 3 {
+            continue
+        }
+        if !trimmed.is_empty() {
+            let cap_count: u64 = 0
+            for c in trimmed.chars() {
+                if c == kb.text.upper_cp(c) && c != kb.text.lower_cp(c) {
+                    cap_count += 1
+                }
+            }
+            if cap_count >= 2 {
+                continue
+            }
+        }
+        if (g.counts.lookup(lc.clone()) ?? 0) >= KEEP_AFTER {
+            continue
+        }
+        if dict.contains(lc.clone()) && !user_words.contains_str(lc.clone()) {
+            continue
+        }
+        if !dict.has_common_neighbour(lc) {
+            continue
+        }
+        out.push(trimmed.clone())
+    }
+    out
+}
+
+test "learn guard suppresses likely typos until third occurrence" {
+    let d = kb.dictionary.load_text(.Ru, "привет 100\nприветик 50\n")
+    let blocked = kb.blocked.new_blocked()
+    let g = kb.learn_guard.new_guard()
+    // "превет" has a common neighbour in the dictionary.
+    assert !kb.learn_guard.allow_learn(mut g, "превет", d, blocked, true, true)
+    assert !kb.learn_guard.allow_learn(mut g, "превет", d, blocked, true, true)
+    assert kb.learn_guard.allow_learn(mut g, "превет", d, blocked, true, true)
+    // typo_guard off learns immediately
+    assert kb.learn_guard.allow_learn(mut g, "другое", d, blocked, false, true)
+    // non-Russian / short words bypass guard
+    assert kb.learn_guard.allow_learn(mut g, "hello", d, blocked, true, true)
+    assert kb.learn_guard.allow_learn(mut g, "я", d, blocked, true, true)
+}

@@ -1,0 +1,74 @@
+namespace kb.accents
+
+/// Accent / long-press alternatives from the APK keyboard packs
+/// (keyboard-en-US.json, keyboard-latin.json, keyboard-cyrillic.json),
+/// flattened to data/accents.tsv: lang, base, alt...
+pub struct Accents {
+    pub map: Map<str, Vec<str>>,
+}
+
+pub fn parse(text: str) -> Accents {
+    let map: Map<str, Vec<str>> = Map.new()
+    for line in text.lines() {
+        let s = line.trim()
+        if s.is_empty() || s.starts_with("#") {
+            continue
+        }
+        let p = s.split("\t")
+        if p.len() < 3 {
+            continue
+        }
+        let key = "${p[0]}:${p[1]}"
+        let list: Vec<str> = []
+        for i in 2..p.len() {
+            list.push(p[i].clone())
+        }
+        map.insert(key, list)
+    }
+    Accents { map: map }
+}
+
+pub fn load(path: str) -> Accents needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => return Accents { map: Map.new() },
+        std.Malformed { .. } => return Accents { map: Map.new() },
+    }
+    parse(text)
+}
+
+/// Alternatives for a base character in a language ("ru"/"en"). Case is
+/// preserved: uppercase base letters fall back to uppercase alternatives.
+pub fn Accents.alternatives(a: Accents, lang: str, base: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let k = "${lang}:${base}"
+    match a.map.lookup(k) {
+        .Some(v) => {
+            for x in v {
+                out.push(x.clone())
+            }
+        }
+        .None => {}
+    }
+    if out.is_empty() && kb.text.char_count(base) == 1 {
+        let lo = kb.text.lower(base.clone())
+        if lo != base {
+            match a.map.lookup("${lang}:${lo}") {
+                .Some(v) => {
+                    for x in v {
+                        out.push(kb.text.upper(x.clone()))
+                    }
+                }
+                .None => {}
+            }
+        }
+    }
+    out
+}
+
+test "accents parse and lookup" {
+    let a = kb.accents.parse("# c\nen\te\té\tè\të\nru\tе\tё\n")
+    let e = a.alternatives("en", "e")
+    assert e.len() == 3 && e[0] == "é"
+    let ru = a.alternatives("ru", "Е")
+    assert ru.len() == 1 && ru[0] == "Ё"
+}

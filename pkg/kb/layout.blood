@@ -35,7 +35,7 @@ pub fn KeyKind.code(k: KeyKind) -> i64 {
 }
 
 @derive(Copy, Eq)
-pub enum LayoutId { En, Ru, Symbols, Numbers, Emoji }
+pub enum LayoutId { En, Ru, RuPhonetic, Symbols, Numbers, NumberPad, Emoji }
 
 /// One keyboard key. Coordinates are in layout units; the default screen is
 /// 1000 units wide and 480 units tall (three letter rows plus a bottom row).
@@ -226,32 +226,105 @@ pub fn Layout.for_language(lang: kb.languages.Language) -> Layout {
     Layout { id: id, name: lang.name.clone(), keys: keys, width: width, height: 480.0 }
 }
 
+/// Russian phonetic layout from data/jet/extracted/ru-RU/keyboards/keyboard-ru-RU.json
+/// ("Russian (phonetic)"). Rows are copied verbatim from the APK keyboard pack.
+pub fn Layout.ru_phonetic() -> Layout {
+    let keys: Vec<Key> = []
+    let kb_id: i64 = 2
+    let h = 116.0
+    letter_row(mut keys, "явертыуиопш", 60.0, 0.0, 1000.0, h, kb_id)
+    letter_row(mut keys, "асдфгчйкль", 180.0, 0.0, 1000.0, h, kb_id)
+    letter_row(mut keys, "зхцжбнмю", 300.0, 0.0, 1000.0, h, kb_id)
+    add_bottom_controls(mut keys, 40, kb_id, true)
+    Layout { id: .RuPhonetic, name: "Russian (phonetic)", keys: keys, width: 1000.0, height: 480.0 }
+}
+
+/// Original Fleksy symbols layout from keyboard-global.json:
+/// `~%={}<>^° / —|\_[]€£¥₹ / [numbers] .,?!'":;· [backspace] /
+/// [letters] [mic] [space] . [enter].
 pub fn Layout.symbols() -> Layout {
     let keys: Vec<Key> = []
     let h = 116.0
-    letter_row(mut keys, "!@#$$%^&*()", 60.0, 0.0, 1000.0, h, 3)
-    letter_row(mut keys, "-_=+/\\|<>", 180.0, 0.0, 1000.0, h, 3)
-    letter_row(mut keys, "[]{}:;\"'~`", 300.0, 0.0, 1000.0, h, 3)
-    keys.push(mk(31, "ABC", .Action, 110.0, 420.0, 180.0, h - 4.0, 3))
-    keys.push(mk(32, ",", .Punctuation, 310.0, 420.0, 110.0, h - 4.0, 3))
-    keys.push(mk(33, "space", .Space, 560.0, 420.0, 390.0, h - 4.0, 3))
-    keys.push(mk(34, ".", .Punctuation, 800.0, 420.0, 110.0, h - 4.0, 3))
-    keys.push(mk(35, "⌫", .Delete, 940.0, 420.0, 110.0, h - 4.0, 3))
+    let kb_id: i64 = 3
+    letter_row(mut keys, "`~%={}<>^°", 60.0, 0.0, 1000.0, h, kb_id)
+    letter_row(mut keys, "—|\\_[]€£¥₹", 180.0, 0.0, 1000.0, h, kb_id)
+    // third row: numbers action (90) + 10 punctuation keys (82 each) + backspace (90)
+    keys.push(mk(40, "123", .Numbers, 45.0, 300.0, 86.0, h - 4.0, kb_id))
+    let punct = ".,?!'\":;·"
+    let mut_i: u64 = 0
+    for c in punct.chars() {
+        let s = std.text.from_scalar(c)
+        let cx = 90.0 + 82.0 * (mut_i.to_f64() + 0.5)
+        keys.push(mk(41 + mut_i.to_i64(), s, .Punctuation, cx, 300.0, 80.0, h - 4.0, kb_id))
+        mut_i += 1
+    }
+    keys.push(mk(55, "⌫", .Delete, 955.0, 300.0, 86.0, h - 4.0, kb_id))
+    // spacebar-row-symbols: letters .14, mic .11, space .50, period .11, enter .14
+    keys.push(mk(56, "ABC", .Action, 70.0, 420.0, 138.0, h - 4.0, kb_id))
+    keys.push(mk(57, "mic", .Action, 195.0, 420.0, 108.0, h - 4.0, kb_id))
+    keys.push(mk(58, "space", .Space, 500.0, 420.0, 498.0, h - 4.0, kb_id))
+    keys.push(mk(59, ".", .Punctuation, 804.5, 420.0, 108.0, h - 4.0, kb_id))
+    keys.push(mk(60, "⏎", .Enter, 930.0, 420.0, 138.0, h - 4.0, kb_id))
     Layout { id: .Symbols, name: "Symbols", keys: keys, width: 1000.0, height: 480.0 }
 }
 
+/// Original Fleksy numbers layout from keyboard-global.json:
+/// 1234567890 / &/:;()-+$ / [symbols] .,?!'"*#@ [backspace] /
+/// [letters] [mic] [space] . [enter].
 pub fn Layout.numbers() -> Layout {
     let keys: Vec<Key> = []
     let h = 116.0
-    letter_row(mut keys, "1234567890", 60.0, 0.0, 1000.0, h, 4)
-    letter_row(mut keys, "+-*/=()", 180.0, 0.0, 1000.0, h, 4)
-    letter_row(mut keys, ".,:;!?$$%", 300.0, 0.0, 1000.0, h, 4)
-    keys.push(mk(31, "ABC", .Action, 110.0, 420.0, 180.0, h - 4.0, 4))
-    keys.push(mk(32, ",", .Punctuation, 310.0, 420.0, 110.0, h - 4.0, 4))
-    keys.push(mk(33, "space", .Space, 560.0, 420.0, 390.0, h - 4.0, 4))
-    keys.push(mk(34, ".", .Punctuation, 800.0, 420.0, 110.0, h - 4.0, 4))
-    keys.push(mk(35, "⌫", .Delete, 940.0, 420.0, 110.0, h - 4.0, 4))
+    let kb_id: i64 = 4
+    letter_row(mut keys, "1234567890", 60.0, 0.0, 1000.0, h, kb_id)
+    letter_row(mut keys, "&/:;()-+$", 180.0, 0.0, 1000.0, h, kb_id)
+    keys.push(mk(40, "symbols", .Action, 45.0, 300.0, 86.0, h - 4.0, kb_id))
+    let punct = ".,?!'\"*#@"
+    let mut_i: u64 = 0
+    for c in punct.chars() {
+        let s = std.text.from_scalar(c)
+        let cx = 90.0 + 82.0 * (mut_i.to_f64() + 0.5)
+        keys.push(mk(41 + mut_i.to_i64(), s, .Punctuation, cx, 300.0, 80.0, h - 4.0, kb_id))
+        mut_i += 1
+    }
+    keys.push(mk(55, "⌫", .Delete, 955.0, 300.0, 86.0, h - 4.0, kb_id))
+    keys.push(mk(56, "ABC", .Action, 70.0, 420.0, 138.0, h - 4.0, kb_id))
+    keys.push(mk(57, "mic", .Action, 195.0, 420.0, 108.0, h - 4.0, kb_id))
+    keys.push(mk(58, "space", .Space, 500.0, 420.0, 498.0, h - 4.0, kb_id))
+    keys.push(mk(59, ".", .Punctuation, 804.5, 420.0, 108.0, h - 4.0, kb_id))
+    keys.push(mk(60, "⏎", .Enter, 930.0, 420.0, 138.0, h - 4.0, kb_id))
     Layout { id: .Numbers, name: "Numbers", keys: keys, width: 1000.0, height: 480.0 }
+}
+
+/// Original Fleksy number-pad layout from keyboard-global.json (4 rows x 5 keys).
+pub fn Layout.number_pad() -> Layout {
+    let keys: Vec<Key> = []
+    let h = 116.0
+    let kb_id: i64 = 5
+    let labels = ["-", "1", "2", "3", "#", "(", "4", "5", "6", ")", "*", "7", "8", "9", "del", "+", ".", "0", ",", "enter"]
+    let mut_i: u64 = 0
+    for r in 0..4 {
+        let y = 60.0 + (r.to_f64()) * 120.0
+        for c in 0..5 {
+            let idx = mut_i
+            let s = labels[idx]
+            let cx = 100.0 * (c.to_f64() + 0.5)
+            let kind: KeyKind = if s == "del" {
+                .Delete
+            } else if s == "enter" {
+                .Enter
+            } else if s == "." || s == "," {
+                .Punctuation
+            } else if s == "0" || s == "1" || s == "2" || s == "3" || s == "4" || s == "5" || s == "6" || s == "7" || s == "8" || s == "9" {
+                .Letter
+            } else {
+                .Punctuation
+            }
+            let label = if s == "del" { "⌫" } else if s == "enter" { "⏎" } else { s }
+            keys.push(mk(70 + idx.to_i64(), label.clone(), kind, cx, y, 96.0, h - 4.0, kb_id))
+            mut_i += 1
+        }
+    }
+    Layout { id: .NumberPad, name: "Number pad", keys: keys, width: 1000.0, height: 480.0 }
 }
 
 /// Build the visible keyboard for a layout id. Russian is arranged like
@@ -260,8 +333,10 @@ pub fn layout(id: LayoutId) -> Layout {
     match id {
         .En => Layout.en()
         .Ru => arrange_ru(Layout.ru())
+        .RuPhonetic => arrange_ru(Layout.ru_phonetic())
         .Symbols => Layout.symbols()
         .Numbers => Layout.numbers()
+        .NumberPad => Layout.number_pad()
         .Emoji => Layout.en()
     }
 }

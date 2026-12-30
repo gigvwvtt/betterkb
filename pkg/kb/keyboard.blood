@@ -4,13 +4,13 @@ namespace kb.keyboard
 /// swipe typing, next-word model, emoji, themes, extensions, clipboard,
 /// launcher and offline policy. Port of the Wave Russian Fleksy build.
 @derive(Copy, Eq)
-pub enum LayoutMode { Letters, Symbols, Numbers }
+pub enum LayoutMode { Letters, Symbols, Numbers, NumberPad }
 
 @derive(Copy, Eq)
 pub enum CandidateKind { None, Swipe, Predictions, NextWord, Clipboard }
 
-pub const JOINING_BEFORE: str = "([{«—,\"'-/@#"
-pub const JOINING_AFTER: str = ",.!?:;)]}…»."
+pub const JOINING_BEFORE: str = "([{«„“\"'-/@#\u{a0}"
+pub const JOINING_AFTER: str = ",.!?:;)]}»…"
 pub const GESTURE_LEFT: i32 = 6
 pub const GESTURE_RIGHT: i32 = 7
 pub const GESTURE_DOWN: i32 = 8
@@ -67,6 +67,11 @@ pub struct Keyboard {
     pub autocorrect_to: str,
     pub events: Vec<str>,
     pub gesture_log: Vec<str>,
+    pub learn_guard: kb.learn_guard.LearnGuard,
+    pub allow_swipe: bool,
+    pub caps_all: bool,
+    pub caps_words: bool,
+    pub phonetic: bool,
 }
 
 fn lang_index(l: kb.lang.Lang) -> u64 {
@@ -141,6 +146,11 @@ pub fn load(data_dir: str, settings: kb.settings.Settings) -> Keyboard needs { s
         autocorrect_to: "",
         events: [],
         gesture_log: [],
+        learn_guard: kb.learn_guard.new_guard(),
+        allow_swipe: true,
+        caps_all: false,
+        caps_words: false,
+        phonetic: false,
     }
     k
 }
@@ -155,11 +165,18 @@ pub fn swipe_layout(k: Keyboard) -> Option<kb.swipe.SwipeLayout> {
 pub fn layout(k: Keyboard) -> kb.layout.Layout {
     match k.mode {
         .Letters => match k.lang {
-            .Ru => kb.layout.layout(.Ru),
+            .Ru => {
+                if k.phonetic {
+                    kb.layout.layout(.RuPhonetic)
+                } else {
+                    kb.layout.layout(.Ru)
+                }
+            }
             .En => kb.layout.layout(.En),
         },
         .Symbols => kb.layout.layout(.Symbols),
         .Numbers => kb.layout.layout(.Numbers),
+        .NumberPad => kb.layout.layout(.NumberPad),
     }
 }
 
@@ -181,13 +198,41 @@ pub fn sentence_start(text: str) -> bool {
 }
 
 pub fn effective_shift(k: Keyboard) -> kb.settings.ShiftState {
+    if k.caps_all {
+        return .CapsLock
+    }
+    let tb = k.editor.text_before_cursor()
+    if k.caps_words && k.shift == .Off && k.settings.auto_caps {
+        let n = kb.text.char_count(tb)
+        if n == 0 {
+            return .Single
+        }
+        let last = kb.text.cp_index(tb, n - 1)
+        if kb.text.is_ws_cp(last) || !(kb.text.is_letter_cp(last) || kb.text.is_digit_cp(last)) {
+            return .Single
+        }
+    }
     if k.shift == .Off && k.settings.auto_caps {
-        let tb = k.editor.text_before_cursor()
         if sentence_start(tb) {
             return .Single
         }
     }
     k.shift
+}
+
+/// WaveRussian.cased with Android InputConnection.getCursorCapsMode support
+/// and password-field swipe protection (WaveRussian.allowsSwipe).
+pub fn set_input(mut k: Keyboard, input_type: u32, caps_mode: u32) {
+    let cls = input_type & 15
+    let variation = input_type & 4080
+    k.allow_swipe = cls == 1 && variation != 128 && variation != 144 && variation != 224
+    k.caps_all = (caps_mode & 4096) != 0
+    k.caps_words = caps_mode != 0 && !k.caps_all
+    if cls == 2 && k.mode == .Letters {
+        k.mode = .NumberPad
+    } else if cls == 1 && k.mode == .NumberPad {
+        k.mode = .Letters
+    }
 }
 
 pub fn cased(k: Keyboard, word: str) -> str {
@@ -339,15 +384,27 @@ pub fn refresh_candidates(mut k: Keyboard) {
             }
         }
     }
-    let filtered = filter_blocked(k, raw)
+    let text_word = kb.text.char_slice(k.editor.text, start, end)
+    let cased_raw = kb.row_logic.in_text_case(raw.view_of(), text_word)
+    // WaveRowLogic.corrections/RULES_CURRENT: known-only, clean junk,
+    // filter blocked, fix casing.
+    let corrected = match k.lang {
+        .Ru => kb.row_logic.corrections(cased_raw.view_of(), 0, k.ru_dict, k.user_words, k.blocked, true, 1),
+        .En => kb.row_logic.corrections(cased_raw.view_of(), 0, k.en_dict, k.user_words, k.blocked, false, 1),
+    }
+    let mut_emoji: Option<str> = .None
     if k.settings.emoji_suggestions {
         match k.emoji_rules.for_word(word) {
-            .Some(e) => {
-                push_unique(mut filtered, e)
-            }
+            .Some(e) => mut_emoji = .Some(e),
             .None => {}
         }
     }
+    let with_em = kb.row_logic.with_emoji(corrected.words.view_of(), 0, mut_emoji)
+    let mut_list = with_em.entries
+    if k.lang == .Ru {
+        mut_list = kb.row_logic.rerank(mut_list.view_of(), 0, tb, k.ru_next)
+    }
+    let filtered = filter_blocked(k, mut_list)
     if filtered.len() > 6 {
         filtered = filtered[0..6].to_vec()
     }
@@ -610,13 +667,27 @@ pub fn commit_current_word(mut k: Keyboard) -> bool {
         return false
     }
     let maxd: u64 = if wlen <= 4 { 1 } else { 2 }
-    let fuzzy = dict_fuzzy(k, lc.clone(), 10, maxd, 30000)
     let mut_best: Option<str> = .None
-    for pair in fuzzy {
-        let cand = pair.0.clone()
-        if k.blocked.is_available(cand.clone(), k.user_words) {
-            mut_best = .Some(cand)
-            break
+    let context_before = kb.text.char_slice(k.editor.text, 0, start)
+    // WaveRowLogic.enforce(learned-choice): consistently typed replacement
+    // wins over fuzzy candidates (WaveSwipeRank.typedChoice).
+    let prev = kb.row_logic.previous_word(context_before.clone())
+    match kb.swipe_rank.typed_choice(k.choices, lc.clone(), prev) {
+        .Some(chosen) => {
+            if !k.blocked.is_blocked(chosen.clone()) {
+                mut_best = .Some(chosen)
+            }
+        }
+        .None => {}
+    }
+    if mut_best.is_none() {
+        let fuzzy = dict_fuzzy(k, lc.clone(), 10, maxd, 30000)
+        for pair in fuzzy {
+            let cand = pair.0.clone()
+            if k.blocked.is_available(cand.clone(), k.user_words) {
+                mut_best = .Some(cand)
+                break
+            }
         }
     }
     let best = match mut_best {
@@ -637,7 +708,6 @@ pub fn commit_current_word(mut k: Keyboard) -> bool {
     if corrected == word {
         return false;
     }
-    let context_before = kb.text.char_slice(k.editor.text, 0, start)
     k.editor.replace_range(start, end, corrected.clone())
     kb.swipe_rank.record_typed_choice(mut k.choices, context_before, word.clone(), corrected.clone())
     k.has_autocorrect = true
@@ -666,6 +736,13 @@ fn maybe_learn_word(mut k: Keyboard, word: str) {
         return
     }
     if k.blocked.is_blocked(lc.clone()) {
+        return
+    }
+    let allowed = match k.lang {
+        .Ru => kb.learn_guard.allow_learn(mut k.learn_guard, lc.clone(), k.ru_dict, k.blocked, k.settings.typo_guard, true),
+        .En => kb.learn_guard.allow_learn(mut k.learn_guard, lc.clone(), k.en_dict, k.blocked, k.settings.typo_guard, false),
+    }
+    if !allowed {
         return
     }
     let spelling: Option<str> = if lc != word { .Some(word.clone()) } else { .None }
@@ -705,6 +782,10 @@ pub fn tap_key(mut k: Keyboard, label: str) -> bool {
     }
     if label == "123" {
         k.mode = .Numbers
+        return true
+    }
+    if label == "symbols" {
+        k.mode = .Symbols
         return true
     }
     if label == "ABC" {
@@ -855,7 +936,7 @@ pub fn side_flick(mut k: Keyboard, left: bool) {
 /// Swipe typing. Coordinates are in layout units (same as keys). Returns
 /// true when a word or gesture was handled.
 pub fn swipe_points(mut k: Keyboard, xs: [f64], ys: [f64], duration_ms: i64) -> bool {
-    if k.mode != .Letters || xs.len() < 2 || xs.len() != ys.len() {
+    if k.mode != .Letters || !k.allow_swipe || xs.len() < 2 || xs.len() != ys.len() {
         return false
     }
     let sl = match swipe_layout(k) {
@@ -1136,6 +1217,161 @@ pub fn set_language(mut k: Keyboard, lang: kb.lang.Lang) {
 
 pub fn set_mode(mut k: Keyboard, mode: LayoutMode) {
     k.mode = mode
+}
+
+pub fn set_phonetic(mut k: Keyboard, on: bool) {
+    k.phonetic = on
+}
+
+/// Insert arbitrary text (emoji panel, clipboard paste, raw input).
+pub fn insert_text(mut k: Keyboard, s: str) {
+    if s.is_empty() {
+        return
+    }
+    k.editor.insert(s)
+    k.swipe = .None
+    k.has_autocorrect = false
+    refresh_candidates(mut k)
+}
+
+pub fn undo(mut k: Keyboard) -> bool {
+    let ok = k.editor.undo()
+    if ok {
+        k.swipe = .None
+        k.has_autocorrect = false
+        refresh_candidates(mut k)
+    }
+    ok
+}
+
+pub fn redo(mut k: Keyboard) -> bool {
+    let ok = k.editor.redo()
+    if ok {
+        k.swipe = .None
+        k.has_autocorrect = false
+        refresh_candidates(mut k)
+    }
+    ok
+}
+
+pub fn copy(mut k: Keyboard) -> str {
+    k.editor.copy_selection()
+}
+
+pub fn cut(mut k: Keyboard) -> str {
+    let s = k.editor.cut()
+    if !s.is_empty() {
+        k.swipe = .None
+        k.has_autocorrect = false
+        refresh_candidates(mut k)
+    }
+    s
+}
+
+pub fn paste(mut k: Keyboard) -> bool {
+    let ok = k.editor.paste()
+    if ok {
+        k.swipe = .None
+        k.has_autocorrect = false
+        refresh_candidates(mut k)
+    }
+    ok
+}
+
+pub fn set_setting(mut k: Keyboard, key: str, value: bool) -> bool {
+    let ok = k.settings.set_bool(key.clone(), value)
+    if ok {
+        refresh_candidates(mut k)
+    }
+    ok
+}
+
+pub fn set_clipboard_text(mut k: Keyboard, text: str) {
+    k.editor.system_clipboard = text.clone()
+}
+
+pub fn remember_clipboard(mut k: Keyboard, text: str, time: i64) {
+    k.clipboard.remember(text, time)
+}
+
+pub fn delete_clipboard(mut k: Keyboard, text: str) {
+    k.clipboard.delete(text)
+}
+
+pub fn clear_clipboard(mut k: Keyboard) {
+    k.clipboard.clear()
+}
+
+pub fn remove_user_word(mut k: Keyboard, word: str) -> bool {
+    let lc = kb.text.lower(word.clone())
+    let _ = k.user_words.remove(lc.clone())
+    let _ = k.learned_words.remove(lc.clone())
+    match k.lang {
+        .Ru => match k.ru_dict.lookup(lc.clone()) {
+            .Some(id) => {
+                if k.ru_dict.entries[id].user {
+                    k.ru_dict.remove_user_word(id, lc.clone(), .None)
+                    refresh_candidates(mut k)
+                    return true
+                }
+            }
+            .None => {}
+        },
+        .En => match k.en_dict.lookup(lc.clone()) {
+            .Some(id) => {
+                if k.en_dict.entries[id].user {
+                    k.en_dict.remove_user_word(id, lc.clone(), .None)
+                    refresh_candidates(mut k)
+                    return true
+                }
+            }
+            .None => {}
+        },
+    }
+    false
+}
+
+pub fn unblock_word(mut k: Keyboard, word: str) -> bool {
+    let ok = k.blocked.unblock(word)
+    if ok {
+        refresh_candidates(mut k)
+    }
+    ok
+}
+
+pub fn trackpad_toggle(mut k: Keyboard) {
+    k.editor.trackpad_toggle()
+}
+
+pub fn trackpad_move(mut k: Keyboard, delta: i64) -> bool {
+    k.editor.trackpad_move(delta)
+}
+
+pub fn select_all(mut k: Keyboard) {
+    k.editor.select_all()
+}
+
+pub fn cursor_move(mut k: Keyboard, action: str) -> bool {
+    if action == "left" {
+        k.editor.move_left()
+    } else if action == "right" {
+        k.editor.move_right()
+    } else if action == "wordleft" {
+        k.editor.move_word_left()
+    } else if action == "wordright" {
+        k.editor.move_word_right()
+    } else if action == "home" {
+        k.editor.home()
+    } else if action == "end" {
+        k.editor.end()
+    } else if action == "selectleft" {
+        k.editor.select_left()
+    } else if action == "selectright" {
+        k.editor.select_right()
+    } else {
+        return false
+    }
+    true
 }
 
 pub fn theme(k: Keyboard) -> kb.themes.Theme {
