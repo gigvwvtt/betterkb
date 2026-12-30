@@ -4,7 +4,6 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.graphics.Color;
-import android.graphics.Insets;
 import android.inputmethodservice.InputMethodService;
 import android.os.Build;
 import android.view.View;
@@ -86,7 +85,7 @@ public class BetterKbService extends InputMethodService {
         });
         if (Build.VERSION.SDK_INT >= 35) {
             keyboardView.setOnApplyWindowInsetsListener((v, insets) -> {
-                Insets bars = insets.getInsets(WindowInsets.Type.navigationBars());
+                android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.navigationBars());
                 keyboardView.setBottomInset(bars.bottom);
                 return insets;
             });
