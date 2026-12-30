@@ -74,6 +74,7 @@ pub struct Keyboard {
     pub phonetic: bool,
     pub variant: str,
     pub defer_candidates: bool,
+    pub perf: str,
 }
 
 fn lang_index(l: kb.lang.Lang) -> u64 {
@@ -155,6 +156,7 @@ pub fn load(data_dir: str, settings: kb.settings.Settings) -> Keyboard needs { s
         phonetic: false,
         variant: "",
         defer_candidates: false,
+        perf: "",
     }
     k
 }
@@ -381,6 +383,7 @@ pub fn refresh_candidates(mut k: Keyboard) {
             }
         }
     }
+    let t0 = std.perf.now_ns()
     if raw.len() < 5 {
         let maxd = if kb.text.char_count(lc) <= 4 { 1 } else { 2 }
         let fz = dict_fuzzy(k, lc.clone(), 6, maxd, 3000)
@@ -394,6 +397,7 @@ pub fn refresh_candidates(mut k: Keyboard) {
             }
         }
     }
+    let t_prefix = std.perf.now_ns()
     let text_word = kb.text.char_slice(k.editor.text, start, end)
     let cased_raw = kb.row_logic.in_text_case(raw.view_of(), text_word)
     // WaveRowLogic.corrections/RULES_CURRENT: known-only, clean junk,
@@ -411,15 +415,19 @@ pub fn refresh_candidates(mut k: Keyboard) {
     }
     let with_em = kb.row_logic.with_emoji(corrected.words.view_of(), 0, mut_emoji)
     let mut_list = with_em.entries
+    let t_corr = std.perf.now_ns()
     if k.lang == .Ru {
         mut_list = kb.row_logic.rerank(mut_list.view_of(), 0, tb, k.ru_next)
     }
+    let t_rerank = std.perf.now_ns()
     let filtered = filter_blocked(k, mut_list)
     if filtered.len() > 6 {
         filtered = filtered[0..6].to_vec()
     }
     k.candidates = filtered
     k.candidate_kind = .Predictions
+    let t_end = std.perf.now_ns()
+    k.perf = "p=${(t_prefix - t0) / 1000} c=${(t_corr - t_prefix) / 1000} r=${(t_rerank - t_corr) / 1000} f=${(t_end - t_rerank) / 1000}"
 }
 
 fn trim_word_token(s: str) -> str {

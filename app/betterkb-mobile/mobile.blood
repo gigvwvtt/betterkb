@@ -194,6 +194,8 @@ pub fn state_json(k: kb.keyboard.Keyboard) -> str {
     }
     out.push("],\"autocorrect\":")
     out.push(if k.has_autocorrect { "true" } else { "false" })
+    out.push(",\"perf\":")
+    out.push(json_quote(k.perf.clone()))
     out.push(",\"allow_swipe\":")
     out.push(if k.allow_swipe { "true" } else { "false" })
     out.push(",\"phonetic\":")

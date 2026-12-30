@@ -123,6 +123,7 @@ public final class Engine implements AutoCloseable {
     private int selStart = 0, selEnd = 0;
     private boolean allowSwipe = true;
     private boolean phonetic = false;
+    private String perf = "";
     private final List<String> candidates = new ArrayList<>();
     private final List<String> clipboard = new ArrayList<>();
     private final List<String> userWords = new ArrayList<>();
@@ -239,6 +240,7 @@ public final class Engine implements AutoCloseable {
             selEnd = o.optInt("sel_end", selEnd);
             allowSwipe = o.optBoolean("allow_swipe", true);
             phonetic = o.optBoolean("phonetic", false);
+            perf = o.optString("perf", "");
             systemClipboard = o.optString("system_clipboard", "");
             candidates.clear();
             JSONArray arr = o.optJSONArray("candidates");
@@ -419,7 +421,7 @@ public final class Engine implements AutoCloseable {
                     refresh();
                     long refreshMs = (System.nanoTime() - r0) / 1_000_000L;
                     Log.d("betterkb.perf", "candidates bg=" + nativeMs + "ms refresh=" + refreshMs + "ms "
-                            + String.join(",", candidates));
+                            + perf + " [" + String.join(",", candidates) + "]");
                     if (onCandidatesRefreshed != null) onCandidatesRefreshed.run();
                 });
             });
