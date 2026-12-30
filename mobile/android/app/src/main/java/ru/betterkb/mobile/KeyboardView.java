@@ -110,6 +110,7 @@ public class KeyboardView extends View {
 
     private boolean soundEnabled = true;
     private boolean vibrateEnabled = true;
+    private int bottomInset = 0;
 
     public KeyboardView(Context context) {
         this(context, null);
@@ -143,6 +144,14 @@ public class KeyboardView extends View {
         } catch (Exception e) {
             return fallback;
         }
+    }
+
+    public void setBottomInset(int px) {
+        int value = Math.max(0, px);
+        if (value == bottomInset) return;
+        bottomInset = value;
+        requestLayout();
+        invalidate();
     }
 
     public void setFeedback(boolean sound, boolean vibrate) {
@@ -314,9 +323,9 @@ public class KeyboardView extends View {
         float h;
         if (isReady() && engine.layout().width > 0f) {
             float scale = w / engine.layout().width;
-            h = stripH + engine.layout().height * scale + 4f * density;
+            h = stripH + engine.layout().height * scale + 4f * density + bottomInset;
         } else {
-            h = stripH + 190f * density;
+            h = stripH + 190f * density + bottomInset;
         }
         int heightMode = MeasureSpec.getMode(heightMeasureSpec);
         int measuredH;

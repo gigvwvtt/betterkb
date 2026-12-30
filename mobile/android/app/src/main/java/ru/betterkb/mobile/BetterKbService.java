@@ -4,9 +4,13 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.graphics.Color;
+import android.graphics.Insets;
 import android.inputmethodservice.InputMethodService;
+import android.os.Build;
 import android.view.View;
 import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
@@ -80,6 +84,13 @@ public class BetterKbService extends InputMethodService {
                 }
             }
         });
+        if (Build.VERSION.SDK_INT >= 35) {
+            keyboardView.setOnApplyWindowInsetsListener((v, insets) -> {
+                Insets bars = insets.getInsets(WindowInsets.Type.navigationBars());
+                keyboardView.setBottomInset(bars.bottom);
+                return insets;
+            });
+        }
         // Original WaveClipboard.listen: remember every clipboard change.
         clipboardManager = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (clipboardManager != null) {
@@ -104,7 +115,18 @@ public class BetterKbService extends InputMethodService {
 
     @Override
     public View onCreateInputView() {
+        if (keyboardView != null && Build.VERSION.SDK_INT >= 35) {
+            keyboardView.requestApplyInsets();
+        }
         return keyboardView;
+    }
+
+    @Override
+    public void onWindowShown() {
+        super.onWindowShown();
+        if (keyboardView != null && Build.VERSION.SDK_INT >= 35) {
+            keyboardView.requestApplyInsets();
+        }
     }
 
     @Override
@@ -214,6 +236,18 @@ public class BetterKbService extends InputMethodService {
             w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
             w.setStatusBarColor(color);
             w.setNavigationBarColor(color);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                w.setNavigationBarContrastEnforced(false);
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                WindowInsetsController controller = w.getInsetsController();
+                if (controller != null) {
+                    int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                            | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                    int appearance = theme.dark ? 0 : mask;
+                    controller.setSystemBarsAppearance(appearance, mask);
+                }
+            }
         } catch (Exception ignored) {
         }
     }

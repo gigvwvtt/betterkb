@@ -6,14 +6,18 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
+import android.graphics.Insets;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
+import android.view.Window;
+import android.view.WindowInsets;
 import android.view.inputmethod.InputMethodInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
@@ -46,6 +50,7 @@ public class MainActivity extends Activity {
                 new int[]{0xFF0B1220, 0xFF101B30});
         root.setBackground(bg);
         setContentView(root);
+        applySystemBarInsets(root);
 
         TextView title = new TextView(this);
         title.setText("betterkb");
@@ -310,6 +315,31 @@ public class MainActivity extends Activity {
         v.setClickable(true);
         v.setFocusable(true);
         return v;
+    }
+
+    /**
+     * Android 15+ draws the activity edge-to-edge; reserve the system bar and
+     * cutout areas so the title and inline keyboard stay on screen.
+     */
+    private void applySystemBarInsets(View root) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return;
+        Window window = getWindow();
+        window.setDecorFitsSystemWindows(false);
+        window.setStatusBarColor(Color.TRANSPARENT);
+        window.setNavigationBarColor(Color.TRANSPARENT);
+        window.setNavigationBarContrastEnforced(false);
+        final int left = root.getPaddingLeft();
+        final int top = root.getPaddingTop();
+        final int right = root.getPaddingRight();
+        final int bottom = root.getPaddingBottom();
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            Insets bars = insets.getInsets(
+                    WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            v.setPadding(left + bars.left, top + bars.top,
+                    right + bars.right, bottom + bars.bottom);
+            return insets;
+        });
+        root.requestApplyInsets();
     }
 
     private GradientDrawable rounded(int color, float radius, int strokeColor) {
