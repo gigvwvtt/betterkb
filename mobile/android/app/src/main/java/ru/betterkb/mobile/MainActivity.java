@@ -91,6 +91,11 @@ public class MainActivity extends Activity {
         pickButton.setOnClickListener(v -> showPicker());
         buttons.addView(pickButton, weightLp(dp(8)));
 
+        TextView settingsButton = styledButton("Настройки", 0xFF1E293B, 0xFFE2E8F0);
+        settingsButton.setTextSize(12f);
+        settingsButton.setOnClickListener(v -> startActivity(new Intent(MainActivity.this, SettingsActivity.class)));
+        buttons.addView(settingsButton, weightLp(dp(8)));
+
         editText = new EditText(this);
         editText.setHint("Попробуйте набрать «привет» или свайпните слово…");
         editText.setHintTextColor(0xFF64748B);
@@ -151,7 +156,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onOpenSettings() {
-                UiDialogs.showSettings(MainActivity.this, keyboardView);
+                startActivity(new Intent(MainActivity.this, SettingsActivity.class));
             }
 
             @Override
@@ -242,6 +247,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (keyboardView != null && keyboardView.isReady()) keyboardView.reloadFromState();
         updateStatus();
     }
 
@@ -322,24 +328,7 @@ public class MainActivity extends Activity {
      * cutout areas so the title and inline keyboard stay on screen.
      */
     private void applySystemBarInsets(View root) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return;
-        Window window = getWindow();
-        window.setDecorFitsSystemWindows(false);
-        window.setStatusBarColor(Color.TRANSPARENT);
-        window.setNavigationBarColor(Color.TRANSPARENT);
-        window.setNavigationBarContrastEnforced(false);
-        final int left = root.getPaddingLeft();
-        final int top = root.getPaddingTop();
-        final int right = root.getPaddingRight();
-        final int bottom = root.getPaddingBottom();
-        root.setOnApplyWindowInsetsListener((v, insets) -> {
-            Insets bars = insets.getInsets(
-                    WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-            v.setPadding(left + bars.left, top + bars.top,
-                    right + bars.right, bottom + bars.bottom);
-            return insets;
-        });
-        root.requestApplyInsets();
+        EdgeToEdge.apply(this, root);
     }
 
     private GradientDrawable rounded(int color, float radius, int strokeColor) {

@@ -3,7 +3,12 @@ package ru.betterkb.mobile;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Color;
+import android.os.Handler;
+import android.os.Looper;
+
+import java.lang.ref.WeakReference;
 import android.inputmethodservice.InputMethodService;
 import android.os.Build;
 import android.view.View;
@@ -19,6 +24,8 @@ import android.view.inputmethod.InputMethodSubtype;
 
 /** Android IME that draws betterkb's Blood-driven keyboard. */
 public class BetterKbService extends InputMethodService {
+    private static WeakReference<BetterKbService> INSTANCE;
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private KeyboardView keyboardView;
     private String lastCommitted = "";
     private boolean syncing = false;
@@ -26,9 +33,20 @@ public class BetterKbService extends InputMethodService {
     private ClipboardManager clipboardManager;
     private ClipboardManager.OnPrimaryClipChangedListener clipListener;
 
+    public static void notifySettingsChanged() {
+        final BetterKbService service = INSTANCE == null ? null : INSTANCE.get();
+        if (service == null) return;
+        MAIN.post(() -> {
+            if (service.keyboardView != null && service.keyboardView.isReady()) {
+                service.keyboardView.reloadFromState();
+            }
+        });
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();
+        INSTANCE = new WeakReference<>(this);
         keyboardView = new KeyboardView(this);
         keyboardView.setListener(new KeyboardView.Listener() {
             @Override
@@ -38,7 +56,8 @@ public class BetterKbService extends InputMethodService {
 
             @Override
             public void onOpenSettings() {
-                UiDialogs.showSettings(BetterKbService.this, keyboardView);
+                startActivity(new Intent(BetterKbService.this, SettingsActivity.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             }
 
             @Override
@@ -279,6 +298,7 @@ public class BetterKbService extends InputMethodService {
 
     @Override
     public void onDestroy() {
+        if (INSTANCE != null && INSTANCE.get() == this) INSTANCE = null;
         if (clipboardManager != null && clipListener != null) {
             try {
                 clipboardManager.removePrimaryClipChangedListener(clipListener);

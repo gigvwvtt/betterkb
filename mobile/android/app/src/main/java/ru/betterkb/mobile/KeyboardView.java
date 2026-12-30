@@ -116,6 +116,9 @@ public class KeyboardView extends View {
     private boolean spaceSwipeSwitch = false;
     private boolean spaceMenuOpened = false;
     private boolean punctFlickHandled = false;
+    private boolean candidateFlickHandled = false;
+    private boolean sideDeleteActive = false;
+    private Runnable sideDeleteRepeat;
     private final PunctuationCycle punctuation = new PunctuationCycle();
     private String spaceLabelMode = "layout";
     private String sizeKey = "M";
@@ -241,6 +244,27 @@ public class KeyboardView extends View {
 
     public boolean isReady() {
         return engine != null && engine.isOpen();
+    }
+
+    public void reloadFromState() {
+        if (!isReady()) return;
+        SharedPreferences prefs = getContext().getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE);
+        sizeKey = KeyboardSize.normalize(prefs.getString("keyboard_size", "M"));
+        sizeScale = KeyboardSize.factor(sizeKey);
+        String savedLabel = prefs.getString("space_label", "layout");
+        spaceLabelMode = ("app".equals(savedLabel) || "off".equals(savedLabel)) ? savedLabel : "layout";
+        soundEnabled = prefs.getBoolean("sound", true);
+        vibrateEnabled = prefs.getBoolean("vibrate", true);
+        engine.reloadState();
+        String savedTheme = prefs.getString("theme", "");
+        if (!savedTheme.isEmpty()) engine.setTheme(savedTheme);
+        String savedLang = prefs.getString("language", "");
+        if (!savedLang.isEmpty()) engine.setLanguage(savedLang);
+        lastText = engine.text();
+        lastLayoutKey = engine.layoutKey();
+        requestLayout();
+        invalidate();
+        if (listener != null) listener.onThemeChanged(engine.theme());
     }
 
     public Engine engine() {
@@ -865,6 +889,32 @@ public class KeyboardView extends View {
         }
     }
 
+    private void cancelSideDeleteRepeat() {
+        if (sideDeleteRepeat != null) {
+            handler.removeCallbacks(sideDeleteRepeat);
+            sideDeleteRepeat = null;
+        }
+    }
+
+    private void deleteWordOnce() {
+        if (!isReady()) return;
+        Engine.Layout layout = engine.layout();
+        double[] xs = {layout.width * 0.65, layout.width * 0.35};
+        double[] ys = {layout.height * 0.5, layout.height * 0.5};
+        if (engine.swipe(xs, ys, 80)) afterChange();
+        feedback();
+    }
+
+    private void startSideDeleteRepeat() {
+        sideDeleteActive = true;
+        sideDeleteRepeat = () -> {
+            if (!sideDeleteActive || !isReady()) return;
+            deleteWordOnce();
+            handler.postDelayed(sideDeleteRepeat, 180);
+        };
+        sideDeleteRepeat.run();
+    }
+
     private void resetTouch() {
         downKeyIndex = -1;
         pressedKeyIndex = -1;
@@ -885,34 +935,13 @@ public class KeyboardView extends View {
         spaceSwipeSwitch = false;
         spaceMenuOpened = false;
         punctFlickHandled = false;
+        candidateFlickHandled = false;
+        sideDeleteActive = false;
+        cancelSideDeleteRepeat();
     }
 
     private void showKeyboardMenu() {
-        PopupMenu menu = new PopupMenu(getContext(), this);
-        Menu items = menu.getMenu();
-        items.add(0, 1, 0, "Настройки");
-        items.add(0, 2, 1, "Эмодзи");
-        items.add(0, 3, 2, "Буфер обмена");
-        items.add(0, 4, 3, "Редактор");
-        items.add(0, 5, 4, "Лаунчер");
-        items.add(0, 6, 5, "Темы");
-        items.add(0, 7, 6, "Сменить язык");
-        menu.setOnMenuItemClickListener(item -> {
-            if (listener == null) return true;
-            switch (item.getItemId()) {
-                case 1: listener.onOpenSettings(); return true;
-                case 2: listener.onOpenEmoji(); return true;
-                case 3: listener.onOpenClipboard(); return true;
-                case 4: listener.onOpenEditor(); return true;
-                case 5: listener.onOpenLauncher(); return true;
-                case 6: listener.onOpenThemes(); return true;
-                case 7:
-                    toggleLanguage();
-                    return true;
-                default: return false;
-            }
-        });
-        menu.show();
+        if (listener != null) listener.onOpenSettings();
     }
 
     private void openToolbar(int index) {
@@ -1015,7 +1044,17 @@ public class KeyboardView extends View {
                     invalidate();
                     return true;
                 }
-                if (downCandidate >= 0) return true;
+                if (downCandidate >= 0) {
+                    float dy = y - downY;
+                    if (!candidateFlickHandled && Math.abs(dy) > Math.max(20f * density, touchSlop * 1.5f)) {
+                        candidateFlickHandled = true;
+                        if (engine.cycle(dy > 0 ? 1 : -1)) {
+                            afterChange();
+                            feedback();
+                        }
+                    }
+                    return true;
+                }
                 if (accentActive) {
                     float left = accentRect.left;
                     float cell = accentRect.width() / Math.max(1, accentOptions.size());
@@ -1045,6 +1084,7 @@ public class KeyboardView extends View {
                     return true;
                 }
                 if (!tracking) return true;
+                if (sideDeleteActive) return true;
                 float dx = x - downX;
                 float dy = y - downY;
                 float moveSlop = Math.max(touchSlop, 14f * density);
@@ -1052,6 +1092,16 @@ public class KeyboardView extends View {
                     swiping = true;
                     cancelAccentTimer();
                     cancelDeleteRepeat();
+                }
+                if (swiping && !sideDeleteActive && downKeyIndex >= 0
+                        && dx < -Math.max(48f * density, getWidth() * 0.09f)
+                        && Math.abs(dy) < Math.max(30f * density, touchSlop * 2f)) {
+                    Engine.Key startKey = engine.layout().keys.get(downKeyIndex);
+                    if (startKey.kind != 5 && startKey.kind != 14) {
+                        cancelAccentTimer();
+                        startSideDeleteRepeat();
+                        return true;
+                    }
                 }
                 if (swiping && downKeyIndex >= 0) {
                     Engine.Key startKey = engine.layout().keys.get(downKeyIndex);
@@ -1112,8 +1162,9 @@ public class KeyboardView extends View {
                 if (downCandidate >= 0) {
                     int c = candidateAt(x, y);
                     int chosen = downCandidate;
+                    boolean flicked = candidateFlickHandled;
                     resetTouch();
-                    if (c == chosen && chosen >= 0) {
+                    if (!flicked && c == chosen && chosen >= 0) {
                         engine.choose(chosen);
                         afterChange();
                     }
@@ -1151,6 +1202,27 @@ public class KeyboardView extends View {
                     resetTouch();
                     invalidate();
                     return true;
+                }
+                if (sideDeleteActive) {
+                    resetTouch();
+                    invalidate();
+                    return true;
+                }
+                if (swiping && downKeyIndex >= 0) {
+                    long duration = SystemClock.uptimeMillis() - downTime;
+                    float dxUp = x - downX;
+                    float dyUp = y - downY;
+                    float flickThreshold = Math.max(24f * density, touchSlop * 1.5f);
+                    if (duration <= 420 && Math.abs(dyUp) > flickThreshold
+                            && Math.abs(dyUp) > Math.abs(dxUp) * 1.2f) {
+                        if (engine.cycle(dyUp > 0 ? 1 : -1)) {
+                            afterChange();
+                            feedback();
+                        }
+                        resetTouch();
+                        invalidate();
+                        return true;
+                    }
                 }
                 boolean wasSwiping = swiping;
                 int startKey = downKeyIndex;
@@ -1217,6 +1289,7 @@ public class KeyboardView extends View {
         super.onDetachedFromWindow();
         cancelDeleteRepeat();
         cancelAccentTimer();
+        cancelSideDeleteRepeat();
     }
 }
 

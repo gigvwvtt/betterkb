@@ -184,6 +184,12 @@ public final class Engine implements AutoCloseable {
         return nativeEngine.isOpen();
     }
 
+    public void reloadState() {
+        if (!nativeEngine.isOpen()) return;
+        loadStateFile();
+        refresh();
+    }
+
     public void close() {
         flushState();
         nativeEngine.close();

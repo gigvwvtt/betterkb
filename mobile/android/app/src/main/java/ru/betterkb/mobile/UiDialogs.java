@@ -132,6 +132,7 @@ public final class UiDialogs {
         Window w = d.getWindow();
         if (w != null) {
             w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
         }
     }
 
@@ -158,10 +159,6 @@ public final class UiDialogs {
     }
 
     // ---------------------------------------------------------------- settings
-
-    public static void showSettings(Context c, KeyboardView kv) {
-        SettingsUi.show(c, kv);
-    }
 
     // ------------------------------------------------------------------ themes
 
@@ -269,7 +266,7 @@ public final class UiDialogs {
                 tv.setTextSize(26f);
                 tv.setGravity(Gravity.CENTER);
                 tv.setPadding(0, (int) dp(c, 4), 0, (int) dp(c, 4));
-                tv.setTextColor(0xFF000000);
+                tv.setTextColor(fg);
                 return tv;
             }
         };
