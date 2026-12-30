@@ -58,6 +58,14 @@ public final class NativeEngine {
         return nativeSwipe(handle, xs, ys, durationMs) != 0;
     }
 
+    public boolean setDefer(boolean on) {
+        return nativeSetDefer(handle, on ? 1 : 0) != 0;
+    }
+
+    public boolean refreshCandidates() {
+        return nativeRefreshCandidates(handle) != 0;
+    }
+
     public boolean choose(long index) {
         return nativeChoose(handle, index) != 0;
     }
@@ -229,6 +237,10 @@ public final class NativeEngine {
     private static native int nativeTap(long handle, byte[] label);
 
     private static native int nativeSwipe(long handle, double[] xs, double[] ys, long durationMs);
+
+    private static native int nativeSetDefer(long handle, int on);
+
+    private static native int nativeRefreshCandidates(long handle);
 
     private static native int nativeChoose(long handle, long index);
 

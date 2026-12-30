@@ -20,6 +20,8 @@ extern uint64_t bkb_layout(uint64_t handle, uint8_t *out, size_t out_len);
 extern uint64_t bkb_tap(uint64_t handle, const uint8_t *label, size_t label_len);
 extern uint64_t bkb_swipe(uint64_t handle, const double *xs, size_t xs_len,
                           const double *ys, size_t ys_len, int64_t duration_ms);
+extern uint64_t bkb_set_defer(uint64_t handle, uint32_t on);
+extern uint64_t bkb_refresh_candidates(uint64_t handle);
 extern uint64_t bkb_choose(uint64_t handle, uint64_t index);
 extern uint64_t bkb_cycle(uint64_t handle, int32_t delta);
 extern uint64_t bkb_revert(uint64_t handle);
@@ -467,6 +469,26 @@ JNIEXPORT jint JNICALL JNI_FN(nativeSwipe)(JNIEnv *env, jclass cls, jlong handle
     free(bx);
     free(by);
     check_trap("bkb_swipe");
+    return (jint)r;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeSetDefer)(JNIEnv *env, jclass cls,
+                                              jlong handle, jint on) {
+    (void)env;
+    (void)cls;
+    ensure_thread();
+    uint64_t r = bkb_set_defer((uint64_t)handle, (uint32_t)on);
+    check_trap("bkb_set_defer");
+    return (jint)r;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeRefreshCandidates)(JNIEnv *env, jclass cls,
+                                                       jlong handle) {
+    (void)env;
+    (void)cls;
+    ensure_thread();
+    uint64_t r = bkb_refresh_candidates((uint64_t)handle);
+    check_trap("bkb_refresh_candidates");
     return (jint)r;
 }
 

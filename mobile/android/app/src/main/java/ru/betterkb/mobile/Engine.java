@@ -98,6 +98,16 @@ public final class Engine implements AutoCloseable {
     private final File stateFile;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private boolean dirty = false;
+    private Runnable onCandidatesRefreshed;
+    private final Runnable candidateRefreshTask = () -> {
+        if (!nativeEngine.isOpen()) return;
+        long t0 = System.nanoTime();
+        nativeEngine.refreshCandidates();
+        refresh();
+        long ms = (System.nanoTime() - t0) / 1_000_000L;
+        Log.d("betterkb.perf", "deferredCandidates " + ms + "ms");
+        if (onCandidatesRefreshed != null) onCandidatesRefreshed.run();
+    };
     private final Runnable saveTask = () -> {
         if (dirty) {
             dirty = false;
@@ -380,11 +390,30 @@ public final class Engine implements AutoCloseable {
         refresh();
     }
 
+    public void setOnCandidatesRefreshed(Runnable listener) {
+        onCandidatesRefreshed = listener;
+    }
+
+    private void scheduleCandidateRefresh() {
+        mainHandler.removeCallbacks(candidateRefreshTask);
+        mainHandler.postDelayed(candidateRefreshTask, 70);
+    }
+
+    private void flushCandidateRefresh() {
+        mainHandler.removeCallbacks(candidateRefreshTask);
+        if (!nativeEngine.isOpen()) return;
+        nativeEngine.refreshCandidates();
+        refresh();
+    }
+
     public boolean tap(String label) {
         long t0 = System.nanoTime();
+        nativeEngine.setDefer(true);
         boolean r = nativeEngine.tap(label);
+        nativeEngine.setDefer(false);
         long t1 = System.nanoTime();
         if (r) act();
+        if (r) scheduleCandidateRefresh();
         long t2 = System.nanoTime();
         long nativeMs = (t1 - t0) / 1_000_000L;
         long actMs = (t2 - t1) / 1_000_000L;
@@ -401,12 +430,14 @@ public final class Engine implements AutoCloseable {
     }
 
     public boolean choose(int index) {
+        flushCandidateRefresh();
         boolean r = nativeEngine.choose(index);
         if (r) act();
         return r;
     }
 
     public boolean cycle(int delta) {
+        flushCandidateRefresh();
         boolean r = nativeEngine.cycle(delta);
         if (r) act();
         return r;

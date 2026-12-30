@@ -379,6 +379,25 @@ pub fn bkb_swipe(h: u64, xs: [f64], ys: [f64], duration_ms: i64) -> u64 {
     })
 }
 
+/// Defer candidate recalculation for the fast key path.
+@export("bkb_set_defer")
+pub fn bkb_set_defer(h: u64, on: u32) -> u64 {
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        e.k.defer_candidates = on != 0
+        1
+    })
+}
+
+/// Recalculate candidates after the deferred tap burst.
+@export("bkb_refresh_candidates")
+pub fn bkb_refresh_candidates(h: u64) -> u64 {
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        e.k.defer_candidates = false
+        kb.keyboard.refresh_candidates(mut e.k)
+        1
+    })
+}
+
 /// Choose a candidate by index.
 @export("bkb_choose")
 pub fn bkb_choose(h: u64, index: u64) -> u64 {

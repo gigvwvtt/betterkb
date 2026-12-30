@@ -73,6 +73,7 @@ pub struct Keyboard {
     pub caps_words: bool,
     pub phonetic: bool,
     pub variant: str,
+    pub defer_candidates: bool,
 }
 
 fn lang_index(l: kb.lang.Lang) -> u64 {
@@ -153,6 +154,7 @@ pub fn load(data_dir: str, settings: kb.settings.Settings) -> Keyboard needs { s
         caps_words: false,
         phonetic: false,
         variant: "",
+        defer_candidates: false,
     }
     k
 }
@@ -345,6 +347,9 @@ pub fn refresh_candidates(mut k: Keyboard) {
     }
     k.candidates.clear()
     k.candidate_kind = .None
+    if k.defer_candidates {
+        return
+    }
     if k.editor.has_selection() {
         return
     }

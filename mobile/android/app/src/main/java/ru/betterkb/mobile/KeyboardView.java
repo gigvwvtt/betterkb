@@ -217,6 +217,10 @@ public class KeyboardView extends View {
         if (engine != null) return;
         engine = EngineHolder.get(getContext());
         if (engine.isOpen()) {
+            engine.setOnCandidatesRefreshed(() -> {
+                if (!isReady()) return;
+                invalidate();
+            });
             SharedPreferences prefs = getContext().getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE);
             if (!prefs.getBoolean("auto_caps_off_v1", false)) {
                 engine.setSetting("autoCapsBox", false);
