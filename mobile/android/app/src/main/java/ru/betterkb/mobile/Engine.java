@@ -128,10 +128,17 @@ public final class Engine implements AutoCloseable {
 
     public Engine(String dataDir, String language) {
         stateFile = new File(dataDir, "state.txt");
+        long t0 = System.nanoTime();
         nativeEngine = new NativeEngine(dataDir, language);
+        long t1 = System.nanoTime();
         if (nativeEngine.isOpen()) {
             loadStateFile();
+            long t2 = System.nanoTime();
             refresh();
+            long t3 = System.nanoTime();
+            Log.d("betterkb.perf", "engine init native=" + ((t1 - t0) / 1_000_000L)
+                    + "ms state=" + ((t2 - t1) / 1_000_000L)
+                    + "ms refresh=" + ((t3 - t2) / 1_000_000L) + "ms");
         }
     }
 

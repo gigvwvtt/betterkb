@@ -215,7 +215,7 @@ public class KeyboardView extends View {
 
     public void start(String dataDir) {
         if (engine != null) return;
-        engine = new Engine(dataDir, "ru");
+        engine = EngineHolder.get(getContext());
         if (engine.isOpen()) {
             SharedPreferences prefs = getContext().getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE);
             if (!prefs.getBoolean("auto_caps_off_v1", false)) {
@@ -256,7 +256,6 @@ public class KeyboardView extends View {
         spaceLabelMode = ("app".equals(savedLabel) || "off".equals(savedLabel)) ? savedLabel : "layout";
         soundEnabled = prefs.getBoolean("sound", true);
         vibrateEnabled = prefs.getBoolean("vibrate", true);
-        engine.reloadState();
         String savedTheme = prefs.getString("theme", "");
         if (!savedTheme.isEmpty()) engine.setTheme(savedTheme);
         String savedLang = prefs.getString("language", "");
@@ -274,10 +273,9 @@ public class KeyboardView extends View {
 
     public void release() {
         cancelDeleteRepeat();
-        if (engine != null) {
-            engine.close();
-            engine = null;
-        }
+        cancelAccentTimer();
+        cancelSideDeleteRepeat();
+        engine = null;
     }
 
     /** External text reset (IME field sync or demo EditText change) without a listener callback. */

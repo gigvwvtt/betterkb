@@ -61,11 +61,7 @@ public class SettingsActivity extends Activity {
         super.onCreate(savedInstanceState);
         density = getResources().getDisplayMetrics().density;
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-        engine = new Engine(EngineData.ensure(this), prefs.getString("language", "ru"));
-        String savedTheme = prefs.getString("theme", "");
-        if (!savedTheme.isEmpty()) engine.setTheme(savedTheme);
-        String savedLang = prefs.getString("language", "");
-        if (!savedLang.isEmpty()) engine.setLanguage(savedLang);
+        engine = EngineHolder.get(this);
         engine.refresh();
 
         Engine.Theme t = engine.theme();
@@ -143,10 +139,7 @@ public class SettingsActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        if (engine != null) {
-            engine.close();
-            engine = null;
-        }
+        engine = null;
         super.onDestroy();
     }
 
