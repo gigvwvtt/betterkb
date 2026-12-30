@@ -1,0 +1,2 @@
+Emoji keywords from emojilib (https://github.com/muan/emojilib), MIT License.
+Source file: dist/emoji-en-US.json

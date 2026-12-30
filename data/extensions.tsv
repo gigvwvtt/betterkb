@@ -1,0 +1,6 @@
+extension_key_numbers	extension_key_numbers_title	extension_key_numbers_description	numbers	#00CCB2	1	1	0	0
+extension_key_hotkeys	extension_key_hotkeys_title	extension_key_hotkeys_description	hotkeys	#FFAF00	1	1	0	1
+extension_key_shortcuts	extension_key_shortcuts_title	extension_key_shortcuts_description	shortcuts	#89D8DD	0	1	0	1
+extension_key_editor	extension_key_editor_title	extension_key_editor_description	editor	#96ED7C	1	1	0	0
+extension_key_launcher	extension_key_launcher_title	extension_key_launcher_description	launcher	#7C8CF8	1	1	0	0
+extension_key_highlights	extension_key_highlights_title	extension_key_highlights_description	highlights	#FF6B6B	0	1	0	0

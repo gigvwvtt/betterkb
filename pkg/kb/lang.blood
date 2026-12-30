@@ -1,0 +1,58 @@
+namespace kb.lang
+
+/// Languages packaged with betterkb. Fleksy ships 48 language packs
+/// (see data/lang_packs.txt); the offline Russian build implemented here
+/// supports Russian and English fully.
+@derive(Copy, Eq)
+pub enum Lang { Ru, En }
+
+pub fn Lang.alphabet(l: Lang) -> str {
+    match l {
+        .Ru => kb.text.RU_ALPHABET
+        .En => kb.text.EN_ALPHABET
+    }
+}
+
+pub fn Lang.code(l: Lang) -> str {
+    match l {
+        .Ru => "ru"
+        .En => "en"
+    }
+}
+
+pub fn Lang.tag(l: Lang) -> str {
+    match l {
+        .Ru => "ru-RU"
+        .En => "en-US"
+    }
+}
+
+pub fn Lang.display_name(l: Lang) -> str {
+    match l {
+        .Ru => "Russian"
+        .En => "English (US)"
+    }
+}
+
+/// WaveRussian.isRussian accepts these Fleksy layout names.
+pub fn is_russian_layout_name(name: str) -> bool {
+    name == "Russian" || name == "Russian (phonetic)" || name == "*Russian"
+}
+
+pub fn parse_code(s: str) -> Option<Lang> {
+    if s == "ru" || s == "ru-RU" || s == "ru_RU" || s == "Russian" {
+        .Some(.Ru)
+    } else if s == "en" || s == "en-US" || s == "en_US" || s == "English" || s == "English (US)" {
+        .Some(.En)
+    } else {
+        .None
+    }
+}
+
+test "language metadata" {
+    assert kb.lang.Lang.Ru.tag() == "ru-RU"
+    assert kb.lang.Lang.En.alphabet().len() == 26
+    assert kb.lang.is_russian_layout_name("Russian (phonetic)")
+    assert kb.lang.parse_code("ru") is .Some(.Ru)
+    assert kb.lang.parse_code("de") is .None
+}

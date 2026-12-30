@@ -1,0 +1,9 @@
+# Junk tokens of Fleksy's built-in Russian dictionary, removed from the engine at start
+# (WaveBlockedWords.junk). One per line. Seen in engine suggestions on 2026-12-13 and in the
+# QA corpus (test/corpus/engine.tsv, tools/find_junk.py). Never list a real word: the user
+# could not get it back except by adding it to the personal dictionary.
+4г
+5к
+нн
+назуй
+приает

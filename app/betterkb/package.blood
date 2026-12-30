@@ -1,0 +1,7 @@
+Package {
+    name: "betterkb"
+    version: "0.1.0"
+    entry: "betterkb.main"
+    deps: [Dep { name: "kb", caps: [.Fs] }]
+    caps: [.Fs, .Env, .Stdio]
+}

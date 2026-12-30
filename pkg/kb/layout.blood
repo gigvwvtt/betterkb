@@ -1,0 +1,354 @@
+namespace kb.layout
+
+/// Button kinds mirror the integer codes of Fleksy's `FLKey.buttonType`
+/// (see WaveRussianLayout.java and WaveRussian.java).
+@derive(Copy, Eq)
+pub enum KeyKind {
+    Letter
+    Shift
+    Enter
+    Space
+    Delete
+    CapsLock
+    Magic
+    Punctuation
+    Numbers
+    Emoji
+    Action
+}
+
+/// Fleksy wire code for a button kind.
+pub fn KeyKind.code(k: KeyKind) -> i64 {
+    match k {
+        .Letter => 1
+        .Shift => 2
+        .Enter => 3
+        .Space => 5
+        .Delete => 6
+        .Magic => 13
+        .Punctuation => 14
+        .Numbers => 15
+        .CapsLock => 23
+        .Emoji => 16
+        .Action => 17
+    }
+}
+
+@derive(Copy, Eq)
+pub enum LayoutId { En, Ru, Symbols, Numbers, Emoji }
+
+/// One keyboard key. Coordinates are in layout units; the default screen is
+/// 1000 units wide and 480 units tall (three letter rows plus a bottom row).
+pub struct Key {
+    pub id: i64
+    pub label: str
+    pub hint: str
+    pub x: f64
+    pub y: f64
+    pub width: f64
+    pub height: f64
+    pub weight: f64
+    pub kind: KeyKind
+    pub transparent: bool
+    pub keyboard_id: i64
+}
+
+pub fn Key.contains(k: Key, px: f64, py: f64) -> bool {
+    absf(px - k.x) <= k.width / 2.0 && absf(py - k.y) <= k.height / 2.0
+}
+
+/// Squared distance in key-size units (same metric as WaveEngine.cachedKey).
+pub fn Key.distance2(k: Key, px: f64, py: f64) -> f64 {
+    let dx = absf(px - k.x) / k.width
+    let dy = absf(py - k.y) / k.height
+    dx * dx + dy * dy
+}
+
+priv fn absf(v: f64) -> f64 {
+    if v < 0.0 { -v } else { v }
+}
+
+pub struct Layout {
+    pub id: LayoutId
+    pub name: str
+    pub keys: Vec<Key>
+    pub width: f64
+    pub height: f64
+}
+
+pub fn Layout.nearest(l: Layout, px: f64, py: f64) -> Option<Key> {
+    let best: Option<Key> = .None
+    let best_d = 1.0e300
+    for k in l.keys {
+        if k.width <= 0.0 || k.height <= 0.0 {
+            continue
+        }
+        let d = k.distance2(px, py)
+        if k.contains(px, py) {
+            return .Some(k.clone())
+        }
+        if d < best_d {
+            best_d = d
+            best = .Some(k.clone())
+        }
+    }
+    best
+}
+
+pub fn Layout.key_by_label(l: Layout, label: str) -> Option<Key> {
+    for k in l.keys {
+        if k.label == label {
+            return .Some(k.clone())
+        }
+    }
+    .None
+}
+
+pub fn Layout.letters(l: Layout) -> Vec<Key> {
+    let out: Vec<Key> = []
+    for k in l.keys {
+        if k.kind is .Letter {
+            out.push(k.clone())
+        }
+    }
+    out
+}
+
+priv fn mk(id: i64, label: str, kind: KeyKind, x: f64, y: f64, w: f64, h: f64, kb_id: i64) -> Key {
+    Key {
+        id: id,
+        label: label.clone(),
+        hint: "",
+        x: x,
+        y: y,
+        width: w,
+        height: h,
+        weight: 1.0,
+        kind: kind,
+        transparent: false,
+        keyboard_id: kb_id,
+    }
+}
+
+/// Build a row of evenly-spaced letter keys across `total_w`, starting at `x0`.
+priv fn letter_row(mut out: Vec<Key>, letters: str, y: f64, x0: f64, total_w: f64, h: f64, kb_id: i64) {
+    let n = kb.text.char_count(letters)
+    if n == 0 {
+        return
+    }
+    let w = total_w / (n.to_f64())
+    let i: u64 = 0
+    for c in letters.chars() {
+        let s = std.text.from_scalar(c)
+        let cx = x0 + w * (i.to_f64() + 0.5)
+        let id = out.len().to_i64() + 1
+        out.push(mk(id, s, .Letter, cx, y, w - 2.0, h - 4.0, kb_id))
+        i += 1
+    }
+}
+
+/// Standard bottom function row shared by the letter layouts.
+priv fn add_bottom_controls(mut out: Vec<Key>, first_id: i64, kb_id: i64, ru: bool) {
+    let id = first_id
+    let h = 116.0
+    let y = 420.0
+    if ru {
+        out.push(mk(id, "⇧", .Shift, 50.0, y, 96.0, h - 4.0, kb_id))
+        id += 1
+        out.push(mk(id, "123", .Numbers, 100.0 + 0.07 * 1200.0, y, 0.14 * 1200.0 - 2.0, h - 4.0, kb_id))
+        id += 1
+        out.push(mk(id, ",", .Magic, 240.0 + 0.055 * 1200.0, y, 0.11 * 1200.0 - 2.0, h - 4.0, kb_id))
+        id += 1
+        out.push(mk(id, "space", .Space, 400.0 + 0.195 * 1200.0, y, 0.39 * 1200.0 - 2.0, h - 4.0, kb_id))
+        id += 1
+        out.push(mk(id, ".", .Punctuation, 800.0 + 0.055 * 1200.0, y, 0.11 * 1200.0 - 2.0, h - 4.0, kb_id))
+        id += 1
+        out.push(mk(id, "⏎", .Enter, 932.0 + 0.07 * 1200.0, y, 0.14 * 1200.0 - 2.0, h - 4.0, kb_id))
+        id += 1
+        out.push(mk(id, "⌫", .Delete, 1150.0, y, 96.0, h - 4.0, kb_id))
+    } else {
+        out.push(mk(id, "⇧", .Shift, 55.0, y, 106.0, h - 4.0, kb_id))
+        id += 1
+        out.push(mk(id, "123", .Numbers, 180.0, y, 140.0, h - 4.0, kb_id))
+        id += 1
+        out.push(mk(id, ",", .Punctuation, 310.0, y, 110.0, h - 4.0, kb_id))
+        id += 1
+        out.push(mk(id, "space", .Space, 555.0, y, 370.0, h - 4.0, kb_id))
+        id += 1
+        out.push(mk(id, ".", .Punctuation, 800.0, y, 110.0, h - 4.0, kb_id))
+        id += 1
+        out.push(mk(id, "⏎", .Enter, 920.0, y, 100.0, h - 4.0, kb_id))
+        id += 1
+        out.push(mk(id, "⌫", .Delete, 1035.0, y, 100.0, h - 4.0, kb_id))
+    }
+}
+
+pub fn Layout.en() -> Layout {
+    let keys: Vec<Key> = []
+    let kb_id: i64 = 1
+    let h = 116.0
+    letter_row(mut keys, "qwertyuiop", 60.0, 0.0, 1000.0, h, kb_id)
+    letter_row(mut keys, "asdfghjkl", 180.0, 50.0, 900.0, h, kb_id)
+    letter_row(mut keys, "zxcvbnm", 300.0, 200.0, 600.0, h, kb_id)
+    add_bottom_controls(mut keys, 30, kb_id, false)
+    Layout { id: .En, name: "English", keys: keys, width: 1120.0, height: 480.0 }
+}
+
+pub fn Layout.ru() -> Layout {
+    let keys: Vec<Key> = []
+    let kb_id: i64 = 2
+    let h = 116.0
+    letter_row(mut keys, "йцукенгшщзхъ", 60.0, 0.0, 1000.0, h, kb_id)
+    letter_row(mut keys, "фывапролджэ", 180.0, 0.0, 1000.0, h, kb_id)
+    letter_row(mut keys, "ячсмитьбюё", 300.0, 0.0, 1000.0, h, kb_id)
+    add_bottom_controls(mut keys, 40, kb_id, true)
+    Layout { id: .Ru, name: "Russian", keys: keys, width: 1000.0, height: 480.0 }
+}
+
+pub fn Layout.symbols() -> Layout {
+    let keys: Vec<Key> = []
+    let h = 116.0
+    letter_row(mut keys, "!@#$$%^&*()", 60.0, 0.0, 1000.0, h, 3)
+    letter_row(mut keys, "-_=+/\\|<>", 180.0, 0.0, 1000.0, h, 3)
+    letter_row(mut keys, "[]{}:;\"'~`", 300.0, 0.0, 1000.0, h, 3)
+    keys.push(mk(31, "ABC", .Action, 110.0, 420.0, 180.0, h - 4.0, 3))
+    keys.push(mk(32, ",", .Punctuation, 310.0, 420.0, 110.0, h - 4.0, 3))
+    keys.push(mk(33, "space", .Space, 560.0, 420.0, 390.0, h - 4.0, 3))
+    keys.push(mk(34, ".", .Punctuation, 800.0, 420.0, 110.0, h - 4.0, 3))
+    keys.push(mk(35, "⌫", .Delete, 940.0, 420.0, 110.0, h - 4.0, 3))
+    Layout { id: .Symbols, name: "Symbols", keys: keys, width: 1000.0, height: 480.0 }
+}
+
+pub fn Layout.numbers() -> Layout {
+    let keys: Vec<Key> = []
+    let h = 116.0
+    letter_row(mut keys, "1234567890", 60.0, 0.0, 1000.0, h, 4)
+    letter_row(mut keys, "+-*/=()", 180.0, 0.0, 1000.0, h, 4)
+    letter_row(mut keys, ".,:;!?$$%", 300.0, 0.0, 1000.0, h, 4)
+    keys.push(mk(31, "ABC", .Action, 110.0, 420.0, 180.0, h - 4.0, 4))
+    keys.push(mk(32, ",", .Punctuation, 310.0, 420.0, 110.0, h - 4.0, 4))
+    keys.push(mk(33, "space", .Space, 560.0, 420.0, 390.0, h - 4.0, 4))
+    keys.push(mk(34, ".", .Punctuation, 800.0, 420.0, 110.0, h - 4.0, 4))
+    keys.push(mk(35, "⌫", .Delete, 940.0, 420.0, 110.0, h - 4.0, 4))
+    Layout { id: .Numbers, name: "Numbers", keys: keys, width: 1000.0, height: 480.0 }
+}
+
+/// Build the visible keyboard for a layout id. Russian is arranged like
+/// WaveRussianLayout.arrange does on the device.
+pub fn layout(id: LayoutId) -> Layout {
+    match id {
+        .En => Layout.en()
+        .Ru => arrange_ru(Layout.ru())
+        .Symbols => Layout.symbols()
+        .Numbers => Layout.numbers()
+        .Emoji => Layout.en()
+    }
+}
+
+/// Port of WaveRussianLayout.arrange: the Russian keyboard places shift and
+/// delete at the bottom corners and the 14%/11% number, comma, period and
+/// enter slots around a central spacebar.
+pub fn arrange_ru(l: Layout) -> Layout {
+    let keys: Vec<Key> = []
+    let total = 1200.0
+    let h = 116.0
+    let y_bottom = 420.0
+    let w_num = 0.14 * total
+    let w_small = 0.11 * total
+    let w_enter = 0.14 * total
+    let shift_w = 96.0
+    let delete_w = 96.0
+    let avail = total - shift_w - delete_w
+    let w_mid = avail - w_num - w_small - w_small - w_enter
+    let x_num0 = shift_w
+    let x_magic0 = x_num0 + w_num
+    let x_space0 = x_magic0 + w_small
+    let x_period0 = x_space0 + w_mid
+    let x_enter0 = x_period0 + w_small
+    for k in l.keys {
+        if k.kind is .Letter {
+            let c = k.clone()
+            c.x = k.x * total / 1000.0
+            c.width = k.width * total / 1000.0
+            keys.push(c)
+        }
+    }
+    keys.push(mk(100, "⇧", .Shift, shift_w / 2.0, y_bottom, shift_w - 2.0, h - 4.0, 2))
+    keys.push(mk(101, "123", .Numbers, x_num0 + w_num / 2.0, y_bottom, w_num - 2.0, h - 4.0, 2))
+    let magic_x = x_magic0 + w_small / 2.0
+    if has_kind(l, .Magic) || true {
+        keys.push(mk(102, ",", .Magic, magic_x, y_bottom, w_small - 2.0, h - 4.0, 2))
+    }
+    keys.push(mk(103, "space", .Space, x_space0 + w_mid / 2.0, y_bottom, w_mid - 2.0, h - 4.0, 2))
+    keys.push(mk(104, ".", .Punctuation, x_period0 + w_small / 2.0, y_bottom, w_small - 2.0, h - 4.0, 2))
+    keys.push(mk(105, "⏎", .Enter, x_enter0 + w_enter / 2.0, y_bottom, w_enter - 2.0, h - 4.0, 2))
+    keys.push(mk(106, "⌫", .Delete, total - delete_w / 2.0, y_bottom, delete_w - 2.0, h - 4.0, 2))
+    Layout { id: .Ru, name: "Russian", keys: keys, width: total, height: 480.0 }
+}
+
+priv fn has_kind(l: Layout, kind: KeyKind) -> bool {
+    for k in l.keys {
+        if k.kind == kind {
+            return true
+        }
+    }
+    false
+}
+
+test "English layout has 26 unique letters and full QWERTY rows" {
+    let l = kb.layout.Layout.en()
+    assert l.letters().len() == 26
+    let labels = ""
+    for k in l.letters() {
+        labels.push(k.label)
+    }
+    assert labels == "qwertyuiopasdfghjklzxcvbnm"
+    assert l.width == 1120.0
+    assert l.key_by_label("q").is_some()
+}
+
+test "Russian layout has all 33 letters incl. ё and Wave control types" {
+    let l = kb.layout.Layout.ru()
+    assert l.letters().len() == 33
+    let labels = ""
+    for k in l.letters() {
+        labels.push(k.label)
+        assert kb.text.in_ru_alphabet(k.label)
+    }
+    assert labels == "йцукенгшщзхъфывапролджэячсмитьбюё"
+    let codes: Vec<i64> = []
+    for k in l.keys {
+        if k.kind is .Shift || k.kind is .Delete || k.kind is .Enter || k.kind is .Space || k.kind is .Numbers {
+            codes.push(k.kind.code())
+        }
+    }
+    codes.sort()
+    assert codes == [2, 3, 5, 6, 15]
+}
+
+test "nearest key hit testing matches center and in-key lookup" {
+    let l = kb.layout.Layout.en()
+    let q = l.key_by_label("q").unwrap_or(kb.layout.Key { id: 0, label: "?", hint: "", x: 0.0, y: 0.0, width: 1.0, height: 1.0, weight: 0.0, kind: .Action, transparent: false, keyboard_id: 0 })
+    let hit = l.nearest(q.x, q.y)
+    assert match hit { .Some(k) => k.label == "q", .None => false }
+    let miss = l.nearest(10.0, 10.0)
+    assert match miss { .Some(k) => k.label == "q", .None => false }
+}
+
+test "arrange_ru places controls left to right without overlap" {
+    let l = kb.layout.arrange_ru(kb.layout.Layout.ru())
+    let d = kb.layout.Key { id: 0, label: "?", hint: "", x: 0.0, y: 0.0, width: 1.0, height: 1.0, weight: 0.0, kind: .Action, transparent: false, keyboard_id: 0 }
+    let shift = l.key_by_label("⇧").unwrap_or(d.clone())
+    let num = l.key_by_label("123").unwrap_or(d.clone())
+    let magic = l.key_by_label(",").unwrap_or(d.clone())
+    let space = l.key_by_label("space").unwrap_or(d.clone())
+    let dot = l.key_by_label(".").unwrap_or(d.clone())
+    let enter = l.key_by_label("⏎").unwrap_or(d.clone())
+    let del = l.key_by_label("⌫").unwrap_or(d.clone())
+    assert shift.kind is .Shift && del.kind is .Delete && magic.kind is .Magic
+    assert shift.x < num.x && num.x < magic.x && magic.x < space.x && space.x < dot.x && dot.x < enter.x && enter.x < del.x
+    assert space.width > 300.0
+    assert shift.x - shift.width / 2.0 >= 0.0
+    assert del.x + del.width / 2.0 <= l.width + 0.01
+    assert l.letters().len() == 33
+}
