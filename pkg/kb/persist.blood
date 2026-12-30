@@ -69,7 +69,8 @@ pub fn serialize(k: kb.keyboard.Keyboard) -> str {
     push_line(mut out, "string\tlanguage\t${esc(k.settings.language.clone())}")
     // user words for both dictionaries
     push_line(mut out, "ru_user_begin")
-    for e in k.ru_dict.entries {
+    for id in k.ru_dict.user_ids {
+        let e = k.ru_dict.entries[id]
         if !e.user {
             continue
         }
@@ -80,7 +81,8 @@ pub fn serialize(k: kb.keyboard.Keyboard) -> str {
         push_line(mut out, "ru_user\t${esc(e.text.clone())}\t${e.count}\t${esc(sp)}")
     }
     push_line(mut out, "en_user_begin")
-    for e in k.en_dict.entries {
+    for id in k.en_dict.user_ids {
+        let e = k.en_dict.entries[id]
         if !e.user {
             continue
         }
@@ -170,9 +172,7 @@ pub fn apply(mut k: kb.keyboard.Keyboard, text: str) -> bool {
             }
             let sp_raw = unesc(p[3])
             let sp: Option<str> = if sp_raw.is_empty() { .None } else { .Some(sp_raw) }
-            if k.ru_dict.lookup(w.clone()) is .None {
-                let _ = k.ru_dict.add_user_word(w.clone(), cnt, sp)
-            }
+            let _ = k.ru_dict.add_user_word(w.clone(), cnt, sp)
             let _ = k.user_words.insert(w)
         } else if kind == "en_user" && p.len() >= 4 {
             let w = unesc(p[1])
@@ -181,9 +181,7 @@ pub fn apply(mut k: kb.keyboard.Keyboard, text: str) -> bool {
             }
             let sp_raw = unesc(p[3])
             let sp: Option<str> = if sp_raw.is_empty() { .None } else { .Some(sp_raw) }
-            if k.en_dict.lookup(w.clone()) is .None {
-                let _ = k.en_dict.add_user_word(w.clone(), cnt, sp)
-            }
+            let _ = k.en_dict.add_user_word(w.clone(), cnt, sp)
             let _ = k.user_words.insert(w)
         } else if kind == "user_word" && p.len() >= 2 {
             let _ = k.user_words.insert(unesc(p[1]))

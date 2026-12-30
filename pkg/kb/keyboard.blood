@@ -344,17 +344,19 @@ fn filter_blocked(k: Keyboard, words: Vec<str>) -> Vec<str> {
 
 /// Recompute the candidate row for the current word or the next-word context.
 pub fn refresh_candidates(mut k: Keyboard) {
+    k.perf = ""
     if k.swipe.is_some() {
+        return
+    }
+    if k.defer_candidates {
         return
     }
     k.candidates.clear()
     k.candidate_kind = .None
-    if k.defer_candidates {
-        return
-    }
     if k.editor.has_selection() {
         return
     }
+    let t0 = std.perf.now_ns()
     let tb = k.editor.text_before_cursor()
     let bounds = current_word_bounds(k)
     let start = bounds.0
@@ -383,7 +385,7 @@ pub fn refresh_candidates(mut k: Keyboard) {
             }
         }
     }
-    let t0 = std.perf.now_ns()
+    let t_prefix = std.perf.now_ns()
     if raw.len() < 5 {
         let maxd = if kb.text.char_count(lc) <= 4 { 1 } else { 2 }
         let fz = dict_fuzzy(k, lc.clone(), 6, maxd, 3000)
@@ -397,7 +399,7 @@ pub fn refresh_candidates(mut k: Keyboard) {
             }
         }
     }
-    let t_prefix = std.perf.now_ns()
+    let t_fuzzy = std.perf.now_ns()
     let text_word = kb.text.char_slice(k.editor.text, start, end)
     let cased_raw = kb.row_logic.in_text_case(raw.view_of(), text_word)
     // WaveRowLogic.corrections/RULES_CURRENT: known-only, clean junk,
@@ -417,7 +419,8 @@ pub fn refresh_candidates(mut k: Keyboard) {
     let mut_list = with_em.entries
     let t_corr = std.perf.now_ns()
     if k.lang == .Ru {
-        mut_list = kb.row_logic.rerank(mut_list.view_of(), 0, tb, k.ru_next)
+        let ctx_before = kb.text.char_slice(k.editor.text, 0, start)
+        mut_list = kb.row_logic.rerank(mut_list.view_of(), 0, ctx_before, k.ru_next)
     }
     let t_rerank = std.perf.now_ns()
     let filtered = filter_blocked(k, mut_list)
@@ -427,7 +430,7 @@ pub fn refresh_candidates(mut k: Keyboard) {
     k.candidates = filtered
     k.candidate_kind = .Predictions
     let t_end = std.perf.now_ns()
-    k.perf = "p=${(t_prefix - t0) / 1000} c=${(t_corr - t_prefix) / 1000} r=${(t_rerank - t_corr) / 1000} f=${(t_end - t_rerank) / 1000}"
+    k.perf = "p=${(t_prefix - t0) / 1000} z=${(t_fuzzy - t_prefix) / 1000} c=${(t_corr - t_fuzzy) / 1000} r=${(t_rerank - t_corr) / 1000} f=${(t_end - t_rerank) / 1000}"
 }
 
 fn trim_word_token(s: str) -> str {
@@ -1007,7 +1010,7 @@ pub fn side_flick(mut k: Keyboard, left: bool) {
 /// Swipe typing. Coordinates are in layout units (same as keys). Returns
 /// true when a word or gesture was handled.
 pub fn swipe_points(mut k: Keyboard, xs: [f64], ys: [f64], duration_ms: i64) -> bool {
-    if k.mode != .Letters || !k.allow_swipe || xs.len() < 2 || xs.len() != ys.len() {
+    if k.mode != .Letters || xs.len() < 2 || xs.len() != ys.len() {
         return false
     }
     let sl = match swipe_layout(k) {
@@ -1023,8 +1026,12 @@ pub fn swipe_points(mut k: Keyboard, xs: [f64], ys: [f64], duration_ms: i64) -> 
     let gesture = tr.gesture(sl)
     let straight = tr.is_straight_left(sl)
     let right = xs[n - 1] > xs[0]
-    if (gesture == GESTURE_LEFT || gesture == GESTURE_RIGHT) && duration_ms <= SIDE_FLICK_MILLIS && n <= 2 {
-        side_flick(mut k, gesture == GESTURE_LEFT)
+    if (gesture == GESTURE_LEFT || gesture == GESTURE_RIGHT) && duration_ms <= SIDE_FLICK_MILLIS {
+        let left = gesture == GESTURE_LEFT
+        if left && !k.settings.swipe_left {
+            return false
+        }
+        side_flick(mut k, left)
         return true
     }
     if (gesture == GESTURE_DOWN || gesture == GESTURE_UP) && duration_ms <= FLICK_MILLIS {
@@ -1038,7 +1045,7 @@ pub fn swipe_points(mut k: Keyboard, xs: [f64], ys: [f64], duration_ms: i64) -> 
         }
         return false
     }
-    if !k.settings.swipe_typing {
+    if !k.allow_swipe || !k.settings.swipe_typing {
         return false
     }
     let raw = match k.lang {

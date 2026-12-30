@@ -30,6 +30,8 @@ pub struct Dict {
     pub by_prefix2: Vec<Vec<u64>>
     pub spellings: Map<str, str>
     pub index: Map<str, u64>
+    pub user_ids: Vec<u64>
+    pub user_base: Map<str, u64>
 }
 
 pub fn cost_for(count: u64) -> f64 {
@@ -71,6 +73,8 @@ pub fn new_with_alphabet(lang: kb.lang.Lang, alphabet: str) -> Dict {
         by_prefix2: by_prefix2,
         spellings: Map.new(),
         index: Map.new(),
+        user_ids: [],
+        user_base: Map.new(),
     }
 }
 
@@ -356,8 +360,30 @@ priv fn insert_char(s: str, at: u64, c: u32) -> str {
 /// Add a user word (manual weight 60000 or learned 8000). Mirrors
 /// RussianSwipeCompact.addUserWord + WaveRussianUserWords weights.
 pub fn Dict.add_user_word(mut d: Dict, word: str, weight: u64, spelling: Option<str>) -> u64 {
+    match d.index.lookup(word) {
+        .Some(eid) => {
+            if d.entries[eid].user {
+                let cur = d.entries[eid].count
+                if weight > cur {
+                    d.entries[eid].count = weight
+                    d.entries[eid].cost = cost_for(weight)
+                    d.entries[eid].rare = false
+                }
+                return eid
+            }
+            let order = d.entries.len() + 1_000_000_000
+            let id = append_word(mut d, word, weight, order, true, spelling)
+            let _ = d.user_base.insert(word.clone(), eid)
+            d.index.insert(word.clone(), id)
+            d.user_ids.push(id)
+            return id
+        }
+        .None => {}
+    }
     let order = d.entries.len() + 1_000_000_000
-    append_word(mut d, word, weight, order, true, spelling)
+    let id = append_word(mut d, word, weight, order, true, spelling)
+    d.user_ids.push(id)
+    id
 }
 
 /// Remove a previously added user word by id (mirrors removeUserWord).
@@ -380,10 +406,23 @@ pub fn Dict.remove_user_word(mut d: Dict, id: u64, word: str, spelling: Option<s
     d.entries[id].count = 0
     d.entries[id].rare = true
     d.entries[id].cost = RARE_FREQUENCY_COST
+    let keep: Vec<u64> = []
+    for uid in d.user_ids {
+        if uid != id {
+            keep.push(uid)
+        }
+    }
+    d.user_ids = keep
     if d.index.lookup(word) is .Some(idx) {
         if idx == id {
             let _ = d.index.remove(word)
+            if d.user_base.lookup(word) is .Some(base) {
+                d.index.insert(word.clone(), base)
+            }
         }
+    }
+    if d.user_base.lookup(word) is .Some(_) {
+        let _ = d.user_base.remove(word)
     }
     if spelling is .Some(sp) {
         if d.spellings.lookup(word) is .Some(cur) {
@@ -501,6 +540,23 @@ pub fn Dict.suggest_fuzzy(d: Dict, word: str, max: u64, max_dist: u64, scan_limi
         out.push((x.2.clone(), x.0))
     }
     out
+}
+
+test "user word on existing base entry stays removable" {
+    let d = kb.dictionary.load_text(.Ru, "привет 100\n")
+    let id = d.add_user_word("привет", kb.dictionary.USER_MANUAL_WEIGHT, .None)
+    assert d.entries[id].user
+    assert d.user_ids.len() == 1
+    match d.lookup("привет") {
+        .Some(found) => assert found == id,
+        .None => assert(false),
+    }
+    assert d.is_common("привет")
+    d.remove_user_word(id, "привет", .None)
+    assert d.user_ids.len() == 0
+    assert d.contains("привет")
+    assert d.is_common("привет")
+    assert d.entries[0].user == false
 }
 
 test "parses frequency lines and filters alphabet/comment lines" {

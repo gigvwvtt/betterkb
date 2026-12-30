@@ -347,7 +347,7 @@ def scenario_swipe(kb, res, serial):
         res.check("swipe typing '%s'" % word, got == word, repr(text))
         log = perf_log(serial=serial)
         traces = re.findall(r"swipe trace=(\d+) dur=(\d+) done=(\S+) (\d+)ms", log)
-        res.info("swipe log", traces[-1] if traces else "(none)")
+        res.info("swipe log", str(traces[-1]) if traces else "(none)")
         kb.try_refresh_geometry()
 
 
@@ -361,16 +361,19 @@ def scenario_delete(kb, res, serial):
     res.check("setup 'раз два'", text.strip() == "раз два", repr(text))
     kb.refresh_geometry()
 
-    # Short swipe left deletes one word.
-    kb.swipe_raw([(820, kb.xy("а")[1]), (700, kb.xy("а")[1]), (520, kb.xy("а")[1])], step=90)
+    # Quick horizontal swipe left deletes one word in the engine.
+    y = kb.xy("а")[1]
+    x1 = kb.left + int(kb.width * 0.82)
+    x2 = kb.left + int(kb.width * 0.45)
+    shell("input swipe %d %d %d %d 80" % (x1, y, x2, y), serial=serial)
     time.sleep(0.5)
     text, _ = ui_state(serial=serial)
     res.check("swipe-left deletes a word", "два" not in text, repr(text))
     kb.refresh_geometry()
 
     # Hold at the left end repeats deletion until the field is empty.
-    y = kb.xy("а")[1]
-    kb.swipe_raw([(820, y), (720, y), (620, y), (520, y), (460, y)], hold_seconds=0.75, step=60)
+    kb.swipe_raw([(x1, y), (x1 - 100, y), (x1 - 200, y), (x1 - 300, y), (x2, y)],
+                 hold_seconds=0.75, step=60)
     time.sleep(0.5)
     text, _ = ui_state(serial=serial)
     res.check("hold swipe-left repeats deletion", text.strip() == "", repr(text))

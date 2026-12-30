@@ -101,6 +101,7 @@ public final class Engine implements AutoCloseable {
     private final File stateFile;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private boolean dirty = false;
+    private volatile boolean candidateDirty = false;
     private Runnable onCandidatesRefreshed;
     private Runnable pendingCandidates;
     private final AtomicInteger refreshSeq = new AtomicInteger();
@@ -109,10 +110,15 @@ public final class Engine implements AutoCloseable {
         t.setDaemon(true);
         return t;
     });
+    private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "betterkb-io");
+        t.setDaemon(true);
+        return t;
+    });
     private final Runnable saveTask = () -> {
         if (dirty) {
             dirty = false;
-            saveStateNow();
+            ioExecutor.execute(this::saveStateNow);
         }
     };
 
@@ -222,8 +228,10 @@ public final class Engine implements AutoCloseable {
             mainHandler.removeCallbacks(pendingCandidates);
             pendingCandidates = null;
         }
+        candidateDirty = false;
         candidateExecutor.shutdownNow();
         flushState();
+        ioExecutor.shutdownNow();
         nativeEngine.close();
     }
 
@@ -409,6 +417,7 @@ public final class Engine implements AutoCloseable {
     private void scheduleCandidateRefresh() {
         if (pendingCandidates != null) mainHandler.removeCallbacks(pendingCandidates);
         final int seq = refreshSeq.incrementAndGet();
+        candidateDirty = true;
         pendingCandidates = () -> {
             pendingCandidates = null;
             if (!nativeEngine.isOpen()) return;
@@ -418,6 +427,7 @@ public final class Engine implements AutoCloseable {
                 nativeEngine.refreshCandidates();
                 long nativeMs = (System.nanoTime() - start) / 1_000_000L;
                 if (seq != refreshSeq.get()) return;
+                candidateDirty = false;
                 mainHandler.post(() -> {
                     if (seq != refreshSeq.get()) return;
                     long r0 = System.nanoTime();
@@ -438,7 +448,8 @@ public final class Engine implements AutoCloseable {
             pendingCandidates = null;
         }
         refreshSeq.incrementAndGet();
-        if (!nativeEngine.isOpen()) return;
+        if (!candidateDirty || !nativeEngine.isOpen()) return;
+        candidateDirty = false;
         nativeEngine.refreshCandidates();
         refresh();
     }

@@ -958,7 +958,7 @@ public class KeyboardView extends View {
             trace.clear();
             startSideDeleteRepeat();
         };
-        handler.postDelayed(sideDeleteHold, 320);
+        handler.postDelayed(sideDeleteHold, 300);
     }
 
     private void resetTouch() {
@@ -1158,7 +1158,8 @@ public class KeyboardView extends View {
                         scheduleSideDeleteHold();
                     }
                 }
-                if (swiping && !sideDeleteActive && !sideDeleteCandidate && downKeyIndex >= 0
+                boolean holdDeleteOn = Boolean.TRUE.equals(engine.settings().get("holdSwipeDelete"));
+                if (swiping && !sideDeleteActive && !sideDeleteCandidate && holdDeleteOn && downKeyIndex >= 0
                         && dx < -sideDx && Math.abs(dy) < sideDy) {
                     Engine.Key startKey = engine.layout().keys.get(downKeyIndex);
                     if (startKey.kind != 5 && startKey.kind != 14) {
@@ -1276,25 +1277,14 @@ public class KeyboardView extends View {
                 }
                 if (sideDeleteCandidate && !sideDeleteActive) {
                     cancelSideDeleteHold();
-                    float dxUp = x - downX;
-                    float dyUp = y - downY;
-                    float sideDx = Math.max(48f * density, getWidth() * 0.09f);
-                    float sideDy = Math.max(32f * density, touchSlop * 2f);
-                    boolean straightLeft = dxUp < -sideDx && Math.abs(dyUp) < sideDy;
                     sideDeleteCandidate = false;
-                    if (straightLeft) {
-                        deleteWordOnce();
-                        resetTouch();
-                        invalidate();
-                        return true;
-                    }
                 }
                 if (swiping && downKeyIndex >= 0) {
                     long duration = SystemClock.uptimeMillis() - downTime;
                     float dxUp = x - downX;
                     float dyUp = y - downY;
                     float flickThreshold = Math.max(24f * density, touchSlop * 1.5f);
-                    if (duration <= 420 && Math.abs(dyUp) > flickThreshold
+                    if (duration <= 200 && Math.abs(dyUp) > flickThreshold
                             && Math.abs(dyUp) > Math.abs(dxUp) * 1.2f) {
                         long t0 = System.nanoTime();
                         boolean ok = engine.cycle(dyUp > 0 ? 1 : -1);
