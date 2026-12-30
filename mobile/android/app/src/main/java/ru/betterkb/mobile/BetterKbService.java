@@ -304,6 +304,15 @@ public class BetterKbService extends InputMethodService {
     }
 
     @Override
+    public void onComputeInsets(InputMethodService.Insets outInsets) {
+        super.onComputeInsets(outInsets);
+        if (keyboardView == null) return;
+        outInsets.contentTopInsets = outInsets.visibleTopInsets;
+        outInsets.touchableInsets = InputMethodService.Insets.TOUCHABLE_INSETS_REGION;
+        outInsets.touchableRegion.set(0, 0, keyboardView.getWidth(), keyboardView.getHeight());
+    }
+
+    @Override
     public void onDestroy() {
         if (INSTANCE != null && INSTANCE.get() == this) INSTANCE = null;
         if (clipboardManager != null && clipListener != null) {
