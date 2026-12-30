@@ -1,0 +1,768 @@
+namespace kb.nextword
+
+/// Port of WaveNextModel.java's RNW2 binary next-word table plus
+/// WaveNextWords/WaveNextLearned. Format (big-endian):
+///   "RNW2" | i32 word_count | words (u16 len + UTF-8) ...
+///   | i32 bigram_sources | { u16 source, u8 count, count * u16 next } ...
+///   | i32 trigram_groups | { i32 key (xor SIGN), u8 count, count * u16 } ...
+///   | i32 yo_pairs | pairs (u16 len + UTF-8, u16 len + UTF-8)
+pub const SENTENCE_END: str = ".!?…"
+pub const AFTER_UNKNOWN: [str; 5] = ["и", "в", "на", "с", "не"]
+pub const MAX_PAIRS: u64 = 4000
+pub const DECAY_EVERY: u64 = 500
+pub const LEARN_SHOWN_FROM: u64 = 2
+pub const SHOWN: u64 = 3
+pub const CONTEXT_CHARS: u64 = 64
+pub const TICK_KEY: str = "#decay"
+
+pub struct NextModel {
+    pub words: Vec<str>
+    pub capital: Vec<bool>
+    pub sorted: Vec<u32>
+    pub bigram_from: Vec<u32>
+    pub bigram_to: Vec<u32>
+    pub bigram_next: Vec<u16>
+    pub tri_keys: Vec<u32>
+    pub tri_start: Vec<u32>
+    pub tri_next: Vec<u16>
+    pub yo: Map<str, str>
+}
+
+priv fn be16(data: Vec<u8>, pos: u64) -> u16 {
+    (data[pos].to_u16() << 8) | data[pos + 1].to_u16()
+}
+
+priv fn be32(data: Vec<u8>, pos: u64) -> u32 {
+    (data[pos].to_u32() << 24) | (data[pos + 1].to_u32() << 16) | (data[pos + 2].to_u32() << 8) | data[pos + 3].to_u32()
+}
+
+priv fn read_utf(data: Vec<u8>, pos: u64) -> (str, u64) {
+    let n = be16(data, pos).to_u64()
+    let start = pos + 2
+    let s = std.text.from_utf8_slice(data[start..start + n]) ?? ""
+    (s, start + n)
+}
+
+/// Parse an RNW2 model from the exact bytes of data/ru_next_words.bin.
+pub fn parse(data: Vec<u8>) -> Option<NextModel> {
+    if data.len() < 8 {
+        return .None
+    }
+    if !(data[0] == 82 && data[1] == 78 && data[2] == 87 && data[3] == 50) {
+        return .None
+    }
+    let pos: u64 = 4
+    let n = be32(data, pos).to_u64()
+    pos += 4
+    let words: Vec<str> = []
+    let capital: Vec<bool> = []
+    for _ in 0..n {
+        let pair = read_utf(data, pos)
+        let utf = pair.0
+        pos = pair.1
+        let lc = kb.text.lower(utf)
+        capital.push(!(lc == utf))
+        words.push(lc)
+    }
+    let sorted: Vec<u32> = []
+    for i in 0..n {
+        sorted.push(i.to_u32())
+    }
+    sorted.sort_by { a, b => std.text.cmp(words[a.to_u64()], words[b.to_u64()]) }
+    let bigram_from: Vec<u32> = []
+    let bigram_to: Vec<u32> = []
+    for _ in 0..n {
+        bigram_from.push(0)
+        bigram_to.push(0)
+    }
+    let bigram_next: Vec<u16> = []
+    let bcount = be32(data, pos).to_u64()
+    pos += 4
+    for _ in 0..bcount {
+        let src = be16(data, pos).to_u64()
+        let cnt = data[pos + 2].to_u64()
+        pos += 3
+        bigram_from[src] = bigram_next.len().to_u32()
+        for _ in 0..cnt {
+            bigram_next.push(be16(data, pos))
+            pos += 2
+        }
+        bigram_to[src] = bigram_next.len().to_u32()
+    }
+    let tcount = be32(data, pos).to_u64()
+    pos += 4
+    let tri_keys: Vec<u32> = []
+    let tri_start: Vec<u32> = []
+    let tri_next: Vec<u16> = []
+    for _ in 0..tcount {
+        let key = be32(data, pos)
+        let cnt = data[pos + 4].to_u64()
+        pos += 5
+        tri_keys.push(key)
+        tri_start.push(tri_next.len().to_u32())
+        for _ in 0..cnt {
+            tri_next.push(be16(data, pos))
+            pos += 2
+        }
+    }
+    tri_start.push(tri_next.len().to_u32())
+    let yo_count = be32(data, pos).to_u64()
+    pos += 4
+    let yo: Map<str, str> = Map.new()
+    for _ in 0..yo_count {
+        let a = read_utf(data, pos)
+        pos = a.1
+        let b = read_utf(data, pos)
+        pos = b.1
+        yo.insert(a.0, b.0)
+    }
+    .Some(NextModel {
+        words: words,
+        capital: capital,
+        sorted: sorted,
+        bigram_from: bigram_from,
+        bigram_to: bigram_to,
+        bigram_next: bigram_next,
+        tri_keys: tri_keys,
+        tri_start: tri_start,
+        tri_next: tri_next,
+        yo: yo,
+    })
+}
+
+pub fn load(path: str) -> Option<NextModel> needs { std.sys.Fs } {
+    let data = std.sys.Fs.read(path) catch {
+        std.sys.IoError { .. } => return .None,
+    }
+    parse(data)
+}
+
+pub fn NextModel.id(m: NextModel, word: str) -> i64 {
+    let lo: u64 = 0
+    let hi: u64 = m.sorted.len()
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        let idx = m.sorted[mid].to_u64()
+        let ord = std.text.cmp(m.words[idx], word)
+        match ord {
+            .Less => lo = mid + 1,
+            .Greater => hi = mid,
+            .Equal => return idx.to_i64(),
+        }
+    }
+    -1
+}
+
+pub fn NextModel.knows(m: NextModel, word: str) -> bool {
+    m.id(word) >= 0
+}
+
+pub fn NextModel.rank_of(m: NextModel, word: str) -> i64 {
+    m.id(word)
+}
+
+priv fn find_tri(m: NextModel, key: u32) -> i64 {
+    let lo: u64 = 0
+    let hi: u64 = m.tri_keys.len()
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        let k = m.tri_keys[mid]
+        if k < key {
+            lo = mid + 1
+        } else if k > key {
+            hi = mid
+        } else {
+            return mid.to_i64()
+        }
+    }
+    -1
+}
+
+pub fn NextModel.bigram_rank(m: NextModel, from_word: str, to_word: str) -> i64 {
+    let a = m.id(from_word)
+    let b = m.id(to_word)
+    if a < 0 || b < 0 {
+        return -1
+    }
+    let aid = a.to_u64()
+    let b16 = b.to_u16()
+    let start = m.bigram_from[aid].to_u64()
+    let end = m.bigram_to[aid].to_u64()
+    let i = start
+    while i < end {
+        if m.bigram_next[i] == b16 {
+            return (i - start).to_i64()
+        }
+        i += 1
+    }
+    -1
+}
+
+pub fn NextModel.trigram_rank(m: NextModel, a_word: str, b_word: str, c_word: str) -> i64 {
+    let a = m.id(a_word)
+    let b = m.id(b_word)
+    let c = m.id(c_word)
+    if a < 0 || b < 0 || c < 0 {
+        return -1
+    }
+    let key = (a.to_u32() << 16) | b.to_u32()
+    let gi = find_tri(m, key)
+    if gi < 0 {
+        return -1
+    }
+    let g = gi.to_u64()
+    let start = m.tri_start[g].to_u64()
+    let end = m.tri_start[g + 1].to_u64()
+    let c16 = c.to_u16()
+    let i = start
+    while i < end {
+        if m.tri_next[i] == c16 {
+            return (i - start).to_i64()
+        }
+        i += 1
+    }
+    -1
+}
+
+priv fn blocked_any(blocked: Set<str>, word: str) -> bool {
+    if blocked.is_empty() {
+        return false
+    }
+    blocked.contains_str(kb.text.lower(word))
+}
+
+priv fn is_ru_word(s: str) -> bool {
+    if s.is_empty() {
+        return true
+    }
+    for c in s.chars() {
+        if c == '-' {
+            continue
+        }
+        if kb.text.ru_index(c) < 0 {
+            return false
+        }
+    }
+    true
+}
+
+priv fn try_add(m: NextModel, id: u64, mut list: Vec<str>, limit: u64, skip: Option<str>, blocked: Set<str>) {
+    if list.len() >= limit || id >= m.words.len() {
+        return
+    }
+    let w = m.words[id].clone()
+    if w.is_empty() {
+        return
+    }
+    match skip {
+        .Some(s) => {
+            if s == w {
+                return
+            }
+        }
+        .None => {}
+    }
+    let lcw = kb.text.lower(w)
+    for existing in list {
+        if kb.text.lower(existing) == lcw {
+            return
+        }
+    }
+    let out = if m.capital[id] { kb.text.cap_first(w) } else { w.clone() }
+    if blocked_any(blocked, out) {
+        return
+    }
+    list.push(out)
+}
+
+priv fn add_bigram(m: NextModel, id: i64, mut list: Vec<str>, limit: u64, skip: Option<str>, blocked: Set<str>) {
+    if id < 0 || id.to_u64() >= m.words.len() {
+        return
+    }
+    let i = id.to_u64()
+    let start = m.bigram_from[i].to_u64()
+    let end = m.bigram_to[i].to_u64()
+    let k = start
+    while k < end && list.len() < limit {
+        let w = m.bigram_next[k].to_u64()
+        try_add(m, w, mut list, limit, skip, blocked)
+        k += 1
+    }
+}
+
+priv fn add_trigram(m: NextModel, a: i64, b: i64, mut list: Vec<str>, limit: u64, skip: Option<str>, blocked: Set<str>) {
+    if a < 0 || b < 0 {
+        return
+    }
+    let key = (a.to_u32() << 16) | b.to_u32()
+    let gi = find_tri(m, key)
+    if gi < 0 {
+        return
+    }
+    let g = gi.to_u64()
+    let start = m.tri_start[g].to_u64()
+    let end = m.tri_start[g + 1].to_u64()
+    let k = start
+    while k < end && list.len() < limit {
+        let w = m.tri_next[k].to_u64()
+        try_add(m, w, mut list, limit, skip, blocked)
+        k += 1
+    }
+}
+
+/// Context extraction from a text prefix (two Russian words before the cursor).
+/// Returns (prev2, prev1); each is None at a sentence boundary, or Some("\0")
+/// when a non-Russian token is found (matching WaveNextModel.context).
+pub fn context(text: str) -> (Option<str>, Option<str>) {
+    let cs = kb.text.to_chars(text)
+    let p2: Option<str> = .None
+    let p1: Option<str> = .None
+    let length: i64 = cs.len().to_i64()
+    let pass: u64 = 0
+    while pass < 2 {
+        let i8: i64 = length - 1
+        let mut_i8 = i8
+        while mut_i8 >= 0 && (kb.text.is_ws_cp(cs[mut_i8.to_u64()]) || cs[mut_i8.to_u64()] == ',') {
+            mut_i8 -= 1
+        }
+        if mut_i8 < 0 || (cs[mut_i8.to_u64()] == '.' || cs[mut_i8.to_u64()] == '!' || cs[mut_i8.to_u64()] == '?' || cs[mut_i8.to_u64()] == 8230) {
+            return (p2, p1)
+        }
+        let i9 = mut_i8 + 1
+        while mut_i8 >= 0 && (kb.text.is_letter_cp(cs[mut_i8.to_u64()]) || cs[mut_i8.to_u64()] == '-') {
+            mut_i8 -= 1
+        }
+        let new_len = mut_i8 + 1
+        let sub = slice_chars(cs, new_len.to_u64(), i9.to_u64())
+        let lc = kb.text.lower(sub)
+        let slot = 1 - pass
+        if lc.is_empty() || !is_ru_word(lc) {
+            if slot == 1 {
+                p1 = .Some("\u{0}")
+            } else {
+                p2 = .Some("\u{0}")
+            }
+            return (p2, p1)
+        }
+        if slot == 1 {
+            p1 = .Some(lc)
+        } else {
+            p2 = .Some(lc)
+        }
+        length = new_len
+        pass += 1
+    }
+    (p2, p1)
+}
+
+priv fn starts_with_any(s: str, set: str) -> bool {
+    for c in s.chars() {
+        let hit = false
+        for x in set.chars() {
+            if x == c {
+                hit = true
+            }
+        }
+        if !hit {
+            return false
+        }
+    }
+    !s.is_empty()
+}
+
+priv fn slice_chars(cs: [u32], start: u64, end: u64) -> str {
+    let out = ""
+    let i = start
+    while i < end && i < cs.len() {
+        std.text.push_scalar(mut out, cs[i])
+        i += 1
+    }
+    out
+}
+
+/// Extract the last two Russian words after the last sentence break.
+/// Port of WaveNextModel.predictionContext.
+pub fn prediction_context(text: str) -> (Option<str>, Option<str>) {
+    let cs = kb.text.to_chars(text)
+    let n = cs.len()
+    let mut_start: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        let c = cs[i]
+        if c == '.' || c == '!' || c == '?' || c == 8230 {
+            let j = i
+            while j < n && (cs[j] == '.' || cs[j] == '!' || cs[j] == '?' || cs[j] == 8230) {
+                j += 1
+            }
+            mut_start = j
+            i = j
+        } else if c == '\n' {
+            mut_start = i + 1
+            i += 1
+        } else if c == '-' && i > 0 && kb.text.is_ws_cp(cs[i - 1]) && i + 1 < n && kb.text.is_ws_cp(cs[i + 1]) {
+            mut_start = i + 2
+            i += 2
+        } else if c == '-' && i == 0 {
+            mut_start = 1
+            i += 1
+        } else {
+            i += 1
+        }
+    }
+    let p2: Option<str> = .None
+    let p1: Option<str> = .None
+    let i2 = mut_start
+    while i2 < n {
+        let c = cs[i2]
+        if kb.text.ru_index(c) >= 0 {
+            let j = i2
+            while j < n && (kb.text.ru_index(cs[j]) >= 0 || cs[j] == '-') {
+                j += 1
+            }
+            let end = j
+            while end > i2 && cs[end - 1] == '-' {
+                end -= 1
+            }
+            let w = kb.text.lower(slice_chars(cs, i2, end))
+            p2 = p1
+            p1 = .Some(w)
+            i2 = j
+        } else {
+            i2 += 1
+        }
+    }
+    (p2, p1)
+}
+
+/// Full prediction context from the last sentence break.
+pub fn NextModel.next(m: NextModel, ctx: (Option<str>, Option<str>), limit: u64, after_unknown: bool, blocked: Set<str>) -> Vec<str> {
+    let list: Vec<str> = []
+    let prev2 = ctx.0
+    let prev1 = ctx.1
+    match prev1 {
+        .None => add_bigram(m, 0, mut list, limit, prev1, blocked),
+        .Some(w1) => {
+            let id1 = m.id(w1)
+            if id1 > 0 {
+                let id2 = match prev2 {
+                    .None => 0,
+                    .Some(w2) => m.id(w2),
+                }
+                if id2 >= 0 {
+                    add_trigram(m, id2, id1, mut list, limit, prev1, blocked)
+                }
+                add_bigram(m, id1, mut list, limit, prev1, blocked)
+            }
+        }
+    }
+    if after_unknown {
+        for s in AFTER_UNKNOWN {
+            if list.len() >= limit {
+                break
+            }
+            let id3 = m.id(s)
+            if id3 > 0 {
+                try_add(m, id3.to_u64(), mut list, limit, prev1, blocked)
+            }
+        }
+        let i: u64 = 1
+        while i <= 40 && i < m.words.len() && list.len() < limit {
+            try_add(m, i, mut list, limit, prev1, blocked)
+            i += 1
+        }
+    }
+    list
+}
+
+pub fn NextModel.yo_spelling(m: NextModel, word: str) -> Option<str> {
+    let lc = kb.text.lower(word)
+    match m.yo.lookup(lc) {
+        .Some(y) => {
+            if kb.text.is_cyrillic_letter(kb.text.cp_index(word, 0)) && !(kb.text.lower(word) == word) {
+                if kb.text.upper_cp(kb.text.cp_index(word, 0)) == kb.text.cp_index(word, 0) {
+                    return .Some(kb.text.cap_first(y))
+                }
+            }
+            .Some(y)
+        }
+        .None => .None,
+    }
+}
+
+pub fn NextModel.with_yo(m: NextModel, word: str, yo_enabled: bool) -> str {
+    if !yo_enabled {
+        return kb.text.replace_yo(word)
+    }
+    match m.yo_spelling(word) {
+        .Some(y) => y,
+        .None => word.clone(),
+    }
+}
+
+/// Learn adjacent-word pair counts with halving decay (WaveNextLearned).
+pub struct Learned {
+    pub pairs: Map<str, u64>,
+    pub tick: u64,
+}
+
+pub fn new_learned() -> Learned {
+    Learned { pairs: Map.new(), tick: 0 }
+}
+
+pub fn Learned.count(l: Learned, key: str) -> u64 {
+    l.pairs.lookup(key) ?? 0
+}
+
+pub fn Learned.learn(mut l: Learned, w1: str, w2: str) {
+    let key = "${w1} ${w2}"
+    let next = l.count(key) + 1
+    l.pairs.insert(key.clone(), next)
+    l.tick += 1
+    if l.tick >= DECAY_EVERY {
+        let keys = l.pairs.keys()
+        for k in keys {
+            if k.contains(" ") {
+                let v = l.count(k) / 2
+                if v > 0 {
+                    l.pairs.insert(k.clone(), v)
+                } else {
+                    let old = l.pairs.remove(k.clone())
+                }
+            }
+        }
+        l.tick = 0
+    } else if l.pairs.len() > MAX_PAIRS {
+        let keys = l.pairs.keys()
+        for k in keys {
+            if k.contains(" ") && l.count(k) <= 1 && k != key {
+                let old = l.pairs.remove(k.clone())
+            }
+        }
+    }
+}
+
+/// Words following `word`, count >= 2, sorted by count desc then key asc.
+pub fn Learned.after(l: Learned, word: str) -> Vec<str> {
+    let prefix = "${word} "
+    let items: Vec<(u64, str)> = []
+    let keys = l.pairs.keys()
+    for k in keys {
+        if k.starts_with(prefix) {
+            let cnt = l.count(k)
+            if cnt >= LEARN_SHOWN_FROM {
+                items.push((cnt, k[prefix.len()..].clone()))
+            }
+        }
+    }
+    items.sort_by { a, b =>
+        if a.0 != b.0 {
+            if a.0 > b.0 { .Less } else { .Greater }
+        } else {
+            std.text.cmp(a.1, b.1)
+        }
+    }
+    let out: Vec<str> = []
+    for it in items {
+        out.push(it.1.clone())
+    }
+    out
+}
+
+pub fn Learned.forget(mut l: Learned, word: str) {
+    let lc = kb.text.lower(word)
+    let keys = l.pairs.keys()
+    for k in keys {
+        let sp = k.find(" ") ?? k.len()
+        if sp < k.len() {
+            let a = k[0..sp]
+            let b = k[sp + 1..]
+            if a == lc || b == lc {
+                let old = l.pairs.remove(k.clone())
+            }
+        }
+    }
+}
+
+/// WaveNextWords state: RNW2 model + learned pairs + ё support.
+pub struct NextWords {
+    pub model: Option<NextModel>
+    pub learned: Learned
+    pub yo_enabled: bool
+    pub last_learned_context: str
+}
+
+pub fn next_words(model: Option<NextModel>) -> NextWords {
+    NextWords {
+        model: model,
+        learned: new_learned(),
+        yo_enabled: true,
+        last_learned_context: "",
+    }
+}
+
+pub fn NextWords.load(path: str) -> NextWords needs { std.sys.Fs } {
+    next_words(load(path))
+}
+
+pub fn NextWords.learn_text(mut nw: NextWords, ctx: (Option<str>, Option<str>), text: str) {
+    let w1 = match ctx.0 { .Some(v) => v, .None => return }
+    let w2 = match ctx.1 { .Some(v) => v, .None => return }
+    if w1.starts_with("\u{0}") || w2.starts_with("\u{0}") {
+        return
+    }
+    let tail = if kb.text.char_count(text) > 32 {
+        kb.text.char_slice(text, kb.text.char_count(text) - 32, kb.text.char_count(text))
+    } else {
+        text.clone()
+    }
+    if tail == nw.last_learned_context {
+        return
+    }
+    nw.last_learned_context = tail
+    nw.learned.learn(w1, w2)
+}
+
+fn add_learned(nw: NextWords, word: str, mut list: Vec<str>, limit: u64, blocked: Set<str>) {
+    let after = nw.learned.after(word)
+    for next in after {
+        if list.len() >= limit {
+            break
+        }
+        if next == word {
+            continue
+        }
+        if blocked_any(blocked, next) {
+            continue
+        }
+        let dup = false
+        for e in list {
+            if kb.text.lower(e) == kb.text.lower(next) {
+                dup = true
+            }
+        }
+        if !dup {
+            list.push(next.clone())
+        }
+    }
+}
+
+/// WaveNextWords.predict. `learn_now` is true when a word was just finished.
+pub fn NextWords.predict(mut nw: NextWords, text: str, capitalize: bool, learn_now: bool, blocked: Set<str>) -> Option<Vec<str>> {
+    let model = match nw.model {
+        .Some(m) => m,
+        .None => return .None,
+    }
+    if text.is_empty() {
+        return .None
+    }
+    let last_cp = kb.text.cp_index(text, kb.text.char_count(text) - 1)
+    if !kb.text.is_ws_cp(last_cp) {
+        return .None
+    }
+    let ctx = context(text)
+    if learn_now {
+        nw.learn_text(ctx, text)
+    }
+    let list: Vec<str> = []
+    let pctx = prediction_context(text)
+    match pctx.1 {
+        .Some(w) => add_learned(nw, w, mut list, SHOWN, blocked),
+        .None => {}
+    }
+    let more = model.next(ctx, SHOWN, true, blocked)
+    for w in more {
+        if list.len() >= SHOWN {
+            break
+        }
+        let dup = false
+        for e in list {
+            if kb.text.lower(e) == kb.text.lower(w) {
+                dup = true
+            }
+        }
+        if !dup {
+            list.push(w)
+        }
+    }
+    let out: Vec<str> = []
+    for w in list {
+        let v = model.with_yo(w, nw.yo_enabled)
+        if capitalize {
+            v = kb.text.cap_first(v)
+        }
+        out.push(v)
+    }
+    if out.is_empty() { .None } else { .Some(out) }
+}
+
+/// WaveNextWords.contextWords: up to `limit` candidate context words, lowercase.
+pub fn NextWords.context_words(nw: NextWords, text: str, limit: u64, blocked: Set<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    let model = match nw.model {
+        .Some(m) => m,
+        .None => return out,
+    }
+    let ctx = context(text)
+    let prev2 = ctx.0
+    let prev1 = ctx.1
+    match prev1 {
+        .Some(w) => add_learned(nw, w, mut out, limit, blocked),
+        .None => {}
+    }
+    let id1 = match prev1 { .Some(w) => model.id(w), .None => 0 }
+    let id2 = match prev2 { .Some(w) => model.id(w), .None => 0 }
+    if id1 >= 0 {
+        if id2 >= 0 && prev1 is .Some(_) {
+            add_trigram(model, id2, id1, mut out, limit, prev1, blocked)
+        }
+        add_bigram(model, id1, mut out, limit, prev1, blocked)
+    }
+    for i in 0..out.len() {
+        out[i] = kb.text.lower(out[i])
+    }
+    out
+}
+
+test "loads real Russian next-word model and predicts after я" {
+    provide { std.sys.Host } {
+        let maybe = kb.nextword.load("data/ru_next_words.bin")
+        assert maybe.is_some()
+        let model = match maybe { .Some(m) => m, .None => return }
+        assert model.words.len() == 60001
+        assert model.words[1] == "я"
+        assert model.id("я") == 1
+        assert model.id("не") == 2
+        assert model.id("нет такого слова") == -1
+        assert model.bigram_rank("я", "не") >= 0
+        assert model.yo_spelling("актерская") is .Some("актёрская")
+        let ctx = kb.nextword.context("я ")
+        assert ctx.1 is .Some("я")
+        let empty: Set<str> = Set.new()
+        let list = model.next(ctx, 3, true, empty)
+        assert list.len() >= 1
+        assert list[0] == "не" || list[0] == "знаю" || list[0] == "хочу"
+    }
+}
+
+test "learned pairs decay and forget" {
+    let l = kb.nextword.new_learned()
+    l.learn("я", "хочу")
+    assert l.after("я").len() == 0
+    l.learn("я", "хочу")
+    let a = l.after("я")
+    assert a.len() == 1 && a[0] == "хочу"
+    l.forget("хочу")
+    assert l.after("я").len() == 0
+}
+
+test "context handles sentence boundaries and non-Russian tokens" {
+    let c1 = kb.nextword.context("привет мир ")
+    assert c1.0 is .Some("привет")
+    assert c1.1 is .Some("мир")
+    let c2 = kb.nextword.context("Привет. ")
+    assert c2.0 is .None && c2.1 is .None
+    let c3 = kb.nextword.context("hello ")
+    assert c3.1 is .Some("\u{0}")
+    let pc = kb.nextword.prediction_context("Привет! Как дела ")
+    assert pc.0 is .Some("как") && pc.1 is .Some("дела")
+}
