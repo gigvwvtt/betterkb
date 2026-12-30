@@ -203,8 +203,16 @@ public final class Engine implements AutoCloseable {
         try {
             File parent = stateFile.getParentFile();
             if (parent != null && !parent.exists()) parent.mkdirs();
-            try (FileOutputStream out = new FileOutputStream(stateFile)) {
+            File tmp = new File(parent, stateFile.getName() + ".tmp");
+            try (FileOutputStream out = new FileOutputStream(tmp)) {
                 out.write(state.getBytes(StandardCharsets.UTF_8));
+                out.getFD().sync();
+            }
+            if (!tmp.renameTo(stateFile)) {
+                try (FileOutputStream out = new FileOutputStream(stateFile)) {
+                    out.write(state.getBytes(StandardCharsets.UTF_8));
+                }
+                if (!tmp.delete()) tmp.deleteOnExit();
             }
         } catch (IOException ignored) {
         }
