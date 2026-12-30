@@ -5,8 +5,10 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.graphics.Color;
 import android.inputmethodservice.InputMethodService;
+import android.os.Build;
 import android.view.View;
 import android.view.Window;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
@@ -25,6 +27,7 @@ public class BetterKbService extends InputMethodService {
     @Override
     public void onCreate() {
         super.onCreate();
+        Privacy.cleanup(this);
         keyboardView = new KeyboardView(this);
         keyboardView.setListener(new KeyboardView.Listener() {
             @Override
@@ -210,10 +213,18 @@ public class BetterKbService extends InputMethodService {
         try {
             Window w = getWindow().getWindow();
             if (w == null || theme == null) return;
-            int color = theme.bg1 | 0xFF000000;
+            // WaveImeBarColor.color: last gradient color (bg3/bg2) or bg1.
+            int base = theme.bg3 != 0 ? theme.bg3 : (theme.bg2 != 0 ? theme.bg2 : theme.bg1);
+            int color = base | 0xFF000000;
             w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
             w.setStatusBarColor(color);
             w.setNavigationBarColor(color);
+            double l = (Color.red(color) * 0.299 + Color.green(color) * 0.587 + Color.blue(color) * 0.114);
+            boolean light = l > 160.0;
+            if (Build.VERSION.SDK_INT >= 30) {
+                WindowInsetsController c = w.getInsetsController();
+                if (c != null) c.setSystemBarsAppearance(light ? 16 : 0, 16);
+            }
         } catch (Exception ignored) {
         }
     }

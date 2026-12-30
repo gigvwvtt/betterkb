@@ -529,6 +529,8 @@ public final class UiDialogs {
             for (int j = i; j < Math.min(i + 3, actions.length); j++) {
                 final String action = actions[j][1];
                 TextView b = button(c, actions[j][0], t.buttonBg, readable(t.buttonBg, fg));
+                b.setTextSize(11.5f);
+                b.setPadding((int) dp(c, 6), (int) dp(c, 8), (int) dp(c, 6), (int) dp(c, 8));
                 b.setOnClickListener(v -> runEditorAction(c, kv, action));
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
                 lp.topMargin = (int) dp(c, 5);

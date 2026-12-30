@@ -635,8 +635,9 @@ public class KeyboardView extends View {
     private void drawAccentPopup(Canvas canvas, Engine.Theme theme) {
         int n = accentOptions.size();
         float cell = Math.max(36f * density, accentRect.height());
-        accentRect.set(0, accentRect.top, n * cell, accentRect.top + 42f * density);
         float left = accentRect.left;
+        float top = accentRect.top;
+        accentRect.set(left, top, left + n * cell, top + 42f * density);
         fill.setColor(theme.buttonBg);
         canvas.drawRoundRect(accentRect, radius, radius, fill);
         textPaint.setTypeface(keyFont);

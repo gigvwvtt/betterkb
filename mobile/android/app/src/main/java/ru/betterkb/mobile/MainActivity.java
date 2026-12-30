@@ -37,6 +37,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        Privacy.cleanup(this);
         density = getResources().getDisplayMetrics().density;
 
         LinearLayout root = new LinearLayout(this);
