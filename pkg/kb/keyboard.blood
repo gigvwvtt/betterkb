@@ -438,9 +438,25 @@ pub fn refresh_candidates(mut k: Keyboard) {
     let with_em = kb.row_logic.with_emoji(corrected.words.view_of(), 0, mut_emoji)
     let mut_list = with_em.entries
     let t_corr = std.perf.now_ns()
+    let ctx_before = kb.text.char_slice(k.editor.text, 0, start)
     if k.lang == .Ru {
-        let ctx_before = kb.text.char_slice(k.editor.text, 0, start)
-        mut_list = kb.row_logic.rerank(mut_list.view_of(), 0, ctx_before, k.ru_next)
+        mut_list = kb.row_logic.rerank(mut_list.view_of(), 0, ctx_before.clone(), k.ru_next)
+    }
+    // Missing-space suggestions ("приветмир" -> "привет мир").
+    if k.lang == .Ru && kb.text.char_count(lc) >= 5 {
+        let ln = kb.text.char_count(lc)
+        let pos: u64 = 2
+        while pos <= ln - 2 {
+            let a = kb.text.char_slice(lc, 0, pos)
+            let b = kb.text.char_slice(lc, pos, ln)
+            if k.ru_dict.is_common(a) && k.ru_dict.is_common(b) {
+                let joined = "${a} ${b}"
+                if kb.row_logic.split_fits(joined, ctx_before, k.ru_dict, k.ru_next) {
+                    push_unique(mut mut_list, joined)
+                }
+            }
+            pos += 1
+        }
     }
     let t_rerank = std.perf.now_ns()
     let filtered = filter_blocked(k, mut_list)
@@ -1855,6 +1871,25 @@ test "accent insertion follows shift and clears one-shot shift" {
         kb.keyboard.insert_accent(mut k, "ё")
         assert kb.keyboard.text_of(k) == "Ё"
         assert k.shift == .Off
+    }
+}
+
+test "missing-space split suggestion appears for joined words" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        for c in "приветмир".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let found = false
+        for c in k.candidates {
+            if c == "привет мир" {
+                found = true
+            }
+        }
+        assert found
     }
 }
 
