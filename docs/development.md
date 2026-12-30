@@ -75,7 +75,9 @@ APK по [build.md](build.md) и проверьте по [android.md](android.md
 ## CI и ветки
 
 - Рабочая ветка — `dev`. Pull request'ы и push идут только в неё.
-- `.github/workflows/ci.yml` запускается на PR в `dev` и push в `dev`:
+- `.github/workflows/ci.yml` запускается на PR в `dev` и push в `dev`
+  только при изменениях в `pkg/**`, `app/**`, `data/**`, `mobile/**`,
+  `workspace.blood` или самом workflow (документация и README CI не будят):
   `check` (Blood check/test/lint, CLI) и `android` (debug и release APK).
 - Новый push или мердж в ту же ветку отменяет предыдущий запуск через
   `concurrency` (`cancel-in-progress`).
