@@ -1,0 +1,1173 @@
+namespace kb.swipe
+
+/// Port of RussianSwipeCompact.java (the Wave build's Russian swipe engine),
+/// generalized to any alphabet/layout (used for both ru-RU and en-US).
+pub const MAX_POINTS: u64 = 320
+pub const MAX_WORD_LENGTH: u64 = 32
+pub const RARE_FREQUENCY_COST: f64 = 0.325
+pub const MAX_CANDIDATES: u64 = 3
+
+/// Layout used by the swipe matcher: normalized key centers and the median
+/// key size (the units Wave's Trace heuristics work in).
+pub struct SwipeLayout {
+    pub alphabet: str
+    pub n_alpha: u64
+    pub width: f64
+    pub height: f64
+    pub x: Vec<f64>,
+    pub y: Vec<f64>,
+    pub present: Vec<bool>,
+}
+
+pub fn alpha_index_of(alphabet: str, c: u32) -> i64 {
+    let lc = kb.text.lower_cp(c)
+    let idx: i64 = 0
+    for a in alphabet.chars() {
+        if a == lc {
+            return idx
+        }
+        idx += 1
+    }
+    -1
+}
+
+/// WaveRussian.layoutFor: collect letter keys, take median key size, alias
+/// е→ё and ь→ъ when missing, normalize coordinates by the median key size.
+pub fn layout_from_keys(keys: [kb.layout.Key], alphabet: str) -> Option<SwipeLayout> {
+    let n = kb.text.char_count(alphabet)
+    let x: Vec<f64> = []
+    let y: Vec<f64> = []
+    let present: Vec<bool> = []
+    for _ in 0..n {
+        x.push(0.0)
+        y.push(0.0)
+        present.push(false)
+    }
+    let widths: Vec<f64> = []
+    let heights: Vec<f64> = []
+    let count: u64 = 0
+    for k in keys {
+        if !(k.kind is .Letter) || k.width <= 0.0 || k.height <= 0.0 {
+            continue
+        }
+        if kb.text.char_count(k.label) != 1 {
+            continue
+        }
+        let idx = alpha_index_of(alphabet, kb.text.cp_index(k.label, 0))
+        if idx < 0 {
+            continue
+        }
+        let iu = idx.to_u64()
+        if present[iu] {
+            continue
+        }
+        present[iu] = true
+        x[iu] = k.x
+        y[iu] = k.y
+        widths.push(k.width)
+        heights.push(k.height)
+        count += 1
+    }
+    if count < n - 5 {
+        return .None
+    }
+    widths.sort()
+    heights.sort()
+    let width = widths[count / 2]
+    let height = heights[count / 2]
+    // Alias е→ё and ь→ъ when the layout lacks the second key.
+    alias_char(mut x, mut y, mut present, alphabet, 'е', 'ё')
+    alias_char(mut x, mut y, mut present, alphabet, 'ь', 'ъ')
+    for i in 0..n {
+        x[i] = x[i] / width
+        y[i] = y[i] / height
+    }
+    .Some(SwipeLayout {
+        alphabet: alphabet.clone(),
+        n_alpha: n,
+        width: width,
+        height: height,
+        x: x,
+        y: y,
+        present: present,
+    })
+}
+
+fn alias_char(mut x: Vec<f64>, mut y: Vec<f64>, mut present: Vec<bool>, alphabet: str, from_c: u32, to_c: u32) {
+    let i_from = alpha_index_of(alphabet, from_c)
+    let i_to = alpha_index_of(alphabet, to_c)
+    if i_from < 0 || i_to < 0 {
+        return
+    }
+    let f = i_from.to_u64()
+    let t = i_to.to_u64()
+    if present[f] && !present[t] {
+        x[t] = x[f]
+        y[t] = y[f]
+        present[t] = true
+    }
+}
+
+pub fn layout_alpha_index(l: SwipeLayout, c: u32) -> i64 {
+    alpha_index_of(l.alphabet, c)
+}
+
+/// Gesture trace with the same history handling as WaveRussian.Trace.
+pub struct Trace {
+    pub xs: Vec<f64>,
+    pub ys: Vec<f64>,
+    pub ts: Vec<i64>,
+}
+
+pub fn trace_new() -> Trace {
+    Trace { xs: [], ys: [], ts: [] }
+}
+
+pub fn Trace.add(mut t: Trace, x: f64, y: f64, time_ms: i64) {
+    if t.xs.len() == MAX_POINTS {
+        let nx: Vec<f64> = []
+        let ny: Vec<f64> = []
+        let nt: Vec<i64> = []
+        nx.push(t.xs[0])
+        ny.push(t.ys[0])
+        nt.push(t.ts[0])
+        let i: u64 = 2
+        while i < t.xs.len() {
+            nx.push(t.xs[i])
+            ny.push(t.ys[i])
+            nt.push(t.ts[i])
+            i += 2
+        }
+        t.xs = nx
+        t.ys = ny
+        t.ts = nt
+    }
+    let n = t.xs.len()
+    if n > 0 && t.xs[n - 1] == x && t.ys[n - 1] == y {
+        return
+    }
+    t.xs.push(x)
+    t.ys.push(y)
+    t.ts.push(time_ms)
+}
+
+fn trace_path_len(t: Trace) -> f64 {
+    let sum = 0.0
+    let i: u64 = 1
+    while i < t.xs.len() {
+        sum += std.f64.hypot(t.xs[i] - t.xs[i - 1], t.ys[i] - t.ys[i - 1])
+        i += 1
+    }
+    sum
+}
+
+/// Tap-without-slide heuristic (WaveRussian.Trace.isOutAndBack).
+pub fn Trace.is_out_and_back(t: Trace, l: SwipeLayout) -> bool {
+    let n = t.xs.len()
+    if n == 0 {
+        return false
+    }
+    let fmin = std.f64.min(l.width, l.height)
+    let threshold = 0.35 * fmin
+    let reached_ms: i64 = -1
+    let fmax = 0.0
+    let path = 0.0
+    let i: u64 = 1
+    while i < n {
+        let h = std.f64.hypot(t.xs[i] - t.xs[0], t.ys[i] - t.ys[0])
+        if reached_ms < 0 && h > threshold {
+            reached_ms = t.ts[i]
+        }
+        if h > fmax {
+            fmax = h
+        }
+        path += std.f64.hypot(t.xs[i] - t.xs[i - 1], t.ys[i] - t.ys[i - 1])
+        i += 1
+    }
+    reached_ms >= 0 && reached_ms <= 220 && fmax >= 0.75 * fmin && path >= fmin * 1.6
+}
+
+/// 6 left, 7 right, 8 down, 9 up, -1 none (WaveRussian.Trace.gesture).
+pub fn Trace.gesture(t: Trace, l: SwipeLayout) -> i32 {
+    let n = t.xs.len()
+    if n < 2 {
+        return -1
+    }
+    let dx = t.xs[n - 1] - t.xs[0]
+    let dy = t.ys[n - 1] - t.ys[0]
+    let h = std.f64.hypot(dx, dy)
+    if h < std.f64.min(l.width, l.height) * 0.8 {
+        return -1
+    }
+    let path = trace_path_len(t)
+    if h < path * 0.85 {
+        return -1
+    }
+    let adx = if dx < 0.0 { -dx } else { dx }
+    let ady = if dy < 0.0 { -dy } else { dy }
+    if adx >= ady * 2.0 {
+        return if dx < 0.0 { 6 } else { 7 }
+    }
+    if ady >= adx * 2.0 {
+        return if dy > 0.0 { 8 } else { 9 }
+    }
+    -1
+}
+
+/// Straight swipe left (side-flick word deletion heuristic).
+pub fn Trace.is_straight_left(t: Trace, l: SwipeLayout) -> bool {
+    let n = t.xs.len()
+    if n < 2 {
+        return false
+    }
+    let dx = t.xs[0] - t.xs[n - 1]
+    if dx < l.width * 0.9 {
+        return false
+    }
+    let mut_sum = 0.0
+    let i: u64 = 1
+    while i < n {
+        let ay = t.ys[i] - t.ys[0]
+        let abs_ay = if ay < 0.0 { -ay } else { ay }
+        if abs_ay > 0.24 * l.height {
+            return false
+        }
+        let ddx = t.xs[i] - t.xs[i - 1]
+        mut_sum += if ddx < 0.0 { -ddx } else { ddx }
+        i += 1
+    }
+    mut_sum <= dx * 1.18
+}
+
+// ---------------------------------------------------------------------------
+// Word shape
+
+pub struct WordShape {
+    pub has_rounded: bool,
+    pub points: u64,
+    pub length: f64,
+    pub x: Vec<f64>,
+    pub y: Vec<f64>,
+    pub dist: Vec<f64>,
+    pub sample_x: Vec<f64>,
+    pub sample_y: Vec<f64>,
+    pub rounded_x: Vec<f64>,
+    pub rounded_y: Vec<f64>,
+    pub rounded_dist: Vec<f64>,
+}
+
+pub fn word_shape(use_rounded: bool) -> WordShape {
+    WordShape {
+        has_rounded: use_rounded,
+        points: 0,
+        length: 0.0,
+        x: [],
+        y: [],
+        dist: [],
+        sample_x: [],
+        sample_y: [],
+        rounded_x: [],
+        rounded_y: [],
+        rounded_dist: [],
+    }
+}
+
+pub fn WordShape.set_word_id(mut w: WordShape, d: kb.dictionary.Dict, l: SwipeLayout, id: u64) {
+    w.x.clear()
+    w.y.clear()
+    w.points = 0
+    let last: i64 = -1
+    let bad = false
+    for c in d.entries[id].text.chars() {
+        let idx = kb.dictionary.Dict.alpha_index(d, c)
+        if idx < 0 || !l.present[idx.to_u64()] {
+            bad = true
+            break
+        }
+        if idx != last {
+            w.x.push(l.x[idx.to_u64()])
+            w.y.push(l.y[idx.to_u64()])
+            w.points += 1
+            last = idx
+        }
+    }
+    if bad {
+        w.points = 0
+        w.x.clear()
+        w.y.clear()
+        w.length = 0.0
+        w.dist.clear()
+        return
+    }
+    if w.points < 2 {
+        w.length = 0.0
+        w.dist = kb.swipe_geom.cumulative(w.x, w.y)
+        return
+    }
+    w.dist = kb.swipe_geom.cumulative(w.x, w.y)
+    w.length = w.dist[w.dist.len() - 1]
+}
+
+pub fn WordShape.set_word_str(mut w: WordShape, l: SwipeLayout, text: str) {
+    w.x.clear()
+    w.y.clear()
+    w.points = 0
+    let last: i64 = -1
+    let bad = false
+    for c in text.chars() {
+        let idx = layout_alpha_index(l, c)
+        if idx < 0 || !l.present[idx.to_u64()] {
+            bad = true
+            break
+        }
+        if idx != last {
+            w.x.push(l.x[idx.to_u64()])
+            w.y.push(l.y[idx.to_u64()])
+            w.points += 1
+            last = idx
+        }
+    }
+    if bad {
+        w.points = 0
+        w.x.clear()
+        w.y.clear()
+        w.length = 0.0
+        w.dist.clear()
+        return
+    }
+    w.dist = kb.swipe_geom.cumulative(w.x, w.y)
+    if w.points < 2 {
+        w.length = 0.0
+    } else {
+        w.length = w.dist[w.dist.len() - 1]
+    }
+}
+
+fn WordShape.sample_rounded(mut w: WordShape, limit: f64) -> bool {
+    if !w.has_rounded || w.points < 7 {
+        return false
+    }
+    let r = kb.swipe_geom.round_corners(w.x, w.y, w.points)
+    w.rounded_x = r.0
+    w.rounded_y = r.1
+    w.rounded_dist = kb.swipe_geom.cumulative(w.rounded_x, w.rounded_y)
+    let n = w.rounded_x.len()
+    let total = w.rounded_dist[n - 1]
+    if total < limit {
+        return false
+    }
+    let s = kb.swipe_geom.resample(w.rounded_x, w.rounded_y, w.rounded_dist, n, total)
+    w.sample_x = s.0
+    w.sample_y = s.1
+    true
+}
+
+fn WordShape.ensure_sample(mut w: WordShape) {
+    let s = kb.swipe_geom.resample(w.x, w.y, w.dist, w.points, w.length)
+    w.sample_x = s.0
+    w.sample_y = s.1
+}
+
+pub fn WordShape.error(mut w: WordShape, gx: [f64], gy: [f64], limit: f64, off_x: f64, off_y: f64) -> f64 {
+    w.ensure_sample()
+    let d0 = kb.swipe_geom.mean_distance(gx, gy, w.sample_x, w.sample_y, off_x, off_y)
+    if d0 <= 0.035 || d0 > 4.0 {
+        return d0
+    }
+    if !w.sample_rounded(limit) {
+        return d0
+    }
+    let d1 = kb.swipe_geom.mean_distance(gx, gy, w.sample_x, w.sample_y, off_x, off_y) + 0.025
+    std.f64.min(d0, d1)
+}
+
+pub fn WordShape.aligned_error(mut w: WordShape, gx: [f64], gy: [f64], limit: f64, off_x: f64, off_y: f64) -> f64 {
+    w.ensure_sample()
+    let d0 = kb.swipe_geom.aligned_distance(gx, gy, w.sample_x, w.sample_y, off_x, off_y)
+    if !w.sample_rounded(limit) {
+        return d0
+    }
+    let d1 = kb.swipe_geom.aligned_distance(gx, gy, w.sample_x, w.sample_y, off_x, off_y) + 0.025
+    std.f64.min(d0, d1)
+}
+
+// ---------------------------------------------------------------------------
+// Ranked candidate lists
+
+pub struct RankedWords {
+    pub words: Vec<str>,
+    pub scores: Vec<f64>,
+    pub shape_errors: Vec<f64>,
+    pub orders: Vec<u64>,
+}
+
+pub fn ranked_words() -> RankedWords {
+    RankedWords { words: [], scores: [], shape_errors: [], orders: [] }
+}
+
+fn RankedWords.precedes(r: RankedWords, score: f64, ord: u64, i: u64) -> bool {
+    let s = r.scores[i]
+    if score >= s {
+        score == s && ord < r.orders[i]
+    } else {
+        true
+    }
+}
+
+fn RankedWords.may_improve(r: RankedWords, score: f64, ord: u64) -> bool {
+    r.words.len() < 3 || r.precedes(score, ord, r.words.len() - 1)
+}
+
+fn RankedWords.add(mut r: RankedWords, word: str, score: f64, shape_err: f64, ord: u64) {
+    if !r.may_improve(score, ord) {
+        return
+    }
+    let len = r.words.len()
+    let i4: u64 = 0
+    while i4 < len && !r.precedes(score, ord, i4) {
+        if r.words[i4] == word {
+            return
+        }
+        i4 += 1
+    }
+    let i8: u64 = i4
+    while i8 < len && r.words[i8] != word {
+        i8 += 1
+    }
+    let dup_at = if i8 < len { i8 } else { len }
+    let nw: Vec<str> = []
+    let ns: Vec<f64> = []
+    let ne: Vec<f64> = []
+    let no: Vec<u64> = []
+    for k in 0..i4 {
+        nw.push(r.words[k].clone())
+        ns.push(r.scores[k])
+        ne.push(r.shape_errors[k])
+        no.push(r.orders[k])
+    }
+    nw.push(word.clone())
+    ns.push(score)
+    ne.push(shape_err)
+    no.push(ord)
+    for k in i4..len {
+        if k == dup_at {
+            continue
+        }
+        if nw.len() >= 3 {
+            break
+        }
+        nw.push(r.words[k].clone())
+        ns.push(r.scores[k])
+        ne.push(r.shape_errors[k])
+        no.push(r.orders[k])
+    }
+    r.words = nw
+    r.scores = ns
+    r.shape_errors = ne
+    r.orders = no
+}
+
+fn RankedWords.plausible_words(r: RankedWords) -> Vec<str> {
+    let out: Vec<str> = []
+    if r.words.is_empty() {
+        return out
+    }
+    let k: u64 = 1
+    while k < r.words.len() && r.scores[k] - r.scores[0] <= 0.25 {
+        k += 1
+    }
+    for i in 0..k {
+        out.push(r.words[i].clone())
+    }
+    out
+}
+
+fn closest_distinct_key(l: SwipeLayout, gx: [f64], gy: [f64], dist: [f64], measure: f64, a: str, b: str, prefix: u64, suffix: u64, off_x: f64, off_y: f64) -> f64 {
+    let ca = kb.text.to_chars(a)
+    let cb = kb.text.to_chars(b)
+    let na = ca.len()
+    let nb = cb.len()
+    if na == 0 || nb == 0 {
+        return 1.0e300
+    }
+    let i_min = {
+        let x = if na - 1 < na - (suffix % (na + 1)) { na - 1 } else { na - (suffix % (na + 1)) }
+        if x < 0 { 0 } else { x }
+    }
+    let i_min2 = {
+        let x = if nb - 1 < nb - (suffix % (nb + 1)) { nb - 1 } else { nb - (suffix % (nb + 1)) }
+        if x < 0 { 0 } else { x }
+    }
+    let cum: Vec<f64> = []
+    cum.push(0.0)
+    for i in 1..na {
+        let ia = alpha_index_of(l.alphabet, ca[i - 1])
+        let ib = alpha_index_of(l.alphabet, ca[i])
+        if ia < 0 || ib < 0 {
+            cum.push(cum[i - 1])
+        } else {
+            let iau = ia.to_u64()
+            let ibu = ib.to_u64()
+            cum.push(cum[i - 1] + std.f64.hypot(l.x[ibu] - l.x[iau], l.y[ibu] - l.y[iau]))
+        }
+    }
+    let total = cum[na - 1]
+    let mut_fmin = 1.0e300
+    let start = if prefix > 1 { prefix } else { 1 }
+    let i11: u64 = start
+    while i11 < i_min {
+        let idx = layout_alpha_index(l, ca[i11])
+        if idx < 0 {
+            i11 += 1
+            continue
+        }
+        let px = l.x[idx.to_u64()]
+        let py = l.y[idx.to_u64()]
+        let mut_i12: u64 = start
+        let mut_done = false
+        while !mut_done {
+            if mut_i12 <= i_min2 && mut_i12 < nb {
+                let j1 = layout_alpha_index(l, cb[mut_i12 - 1])
+                let j2 = layout_alpha_index(l, cb[mut_i12])
+                if j1 >= 0 && j2 >= 0 {
+                    let j1u = j1.to_u64()
+                    let j2u = j2.to_u64()
+                    if squared_segment_distance(px, py, l.x[j1u], l.y[j1u], l.x[j2u], l.y[j2u]) < 0.16 {
+                        break
+                    }
+                }
+                mut_i12 += 1
+            } else {
+                if total > 0.0 {
+                    let f14 = cum[i11] / total
+                    for k in 0..gx.len() {
+                        let f15 = dist[k] / measure
+                        if f15 >= f14 - 0.14 {
+                            if f15 > f14 + 0.14 {
+                                break
+                            }
+                            let d = kb.swipe_geom.sqdist(gx[k] - off_x, gy[k] - off_y, px, py)
+                            if d < mut_fmin {
+                                mut_fmin = d
+                            }
+                        }
+                    }
+                }
+                mut_done = true
+            }
+        }
+        i11 += 1
+    }
+    mut_fmin
+}
+
+fn squared_segment_distance(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
+    let dx = bx - ax
+    let dy = by - ay
+    let len2 = dx * dx + dy * dy
+    if len2 != 0.0 {
+        let t = ((px - ax) * dx + (py - ay) * dy) / len2
+        let tc = if t < 0.0 { 0.0 } else if t > 1.0 { 1.0 } else { t }
+        return kb.swipe_geom.sqdist(px, py, ax + dx * tc, ay + dy * tc)
+    }
+    kb.swipe_geom.sqdist(px, py, ax, ay)
+}
+
+fn has_distinct_key_evidence(l: SwipeLayout, fx: [f64], fy: [f64], dist: [f64], measure: f64, a: str, b: str, prefix: u64, suffix: u64, off_x: f64, off_y: f64, margin: f64) -> bool {
+    let c1 = closest_distinct_key(l, fx, fy, dist, measure, a, b, prefix, suffix, off_x, off_y)
+    if c1 > 0.35 {
+        return false
+    }
+    let c2 = closest_distinct_key(l, fx, fy, dist, measure, b, a, prefix, suffix, off_x, off_y)
+    c1 + margin < c2
+}
+
+fn has_close_form_evidence(l: SwipeLayout, fx: [f64], fy: [f64], dist: [f64], measure: f64, a: str, b: str, prefix: u64, suffix: u64, err_a: f64, err_b: f64, off_x: f64, off_y: f64, extra: f64) -> bool {
+    if kb.swipe_geom.has_better_shape(err_a, err_b) {
+        let base = if err_b - err_a >= 0.055 { 0.035 } else { 0.2 }
+        let margin = if base > extra { base } else { extra }
+        return has_distinct_key_evidence(l, fx, fy, dist, measure, a, b, prefix, suffix, off_x, off_y, margin)
+    }
+    false
+}
+
+fn clearly_fits_close_form(common: RankedWords, rare: RankedWords, l: SwipeLayout, fx: [f64], fy: [f64], dist: [f64], measure: f64) -> bool {
+    if common.words.is_empty() || rare.words.is_empty() {
+        return false
+    }
+    let err_rare = rare.shape_errors[0]
+    let err_common = common.shape_errors[0]
+    if !kb.swipe_geom.has_better_shape(err_rare, err_common) {
+        return false
+    }
+    let a = common.words[0].clone()
+    let b = rare.words[0].clone()
+    let la = kb.text.char_count(a)
+    let lb = kb.text.char_count(b)
+    let diff = if la > lb { la - lb } else { lb - la }
+    if diff > 2 {
+        return false
+    }
+    let prefix = kb.swipe_geom.shared_prefix(a, b)
+    if prefix < 3 {
+        return false
+    }
+    let suffix = kb.swipe_geom.shared_suffix(a, b, prefix)
+    kb.swipe_geom.has_shared_ends(a, b, prefix, suffix) && has_close_form_evidence(l, fx, fy, dist, measure, b, a, prefix, suffix, err_rare, err_common, 0.0, 0.0, 0.0)
+}
+
+fn with_rare_words(common: RankedWords, rare: RankedWords, l: SwipeLayout, fx: [f64], fy: [f64], dist: [f64], measure: f64) -> Vec<str> {
+    let plausible_common = common.plausible_words()
+    if rare.words.is_empty() {
+        return plausible_common
+    }
+    if common.words.is_empty() {
+        return rare.plausible_words()
+    }
+    let prefer_common = if rare.scores[0] + 0.2 < common.scores[0] {
+        clearly_fits_close_form(common, rare, l, fx, fy, dist, measure)
+    } else {
+        true
+    }
+    if prefer_common && plausible_common.len() == 3 {
+        return plausible_common
+    }
+    let res: Vec<str> = []
+    let mut_idx: u64 = 0
+    let mut_rare_idx: u64 = 0
+    if !prefer_common {
+        res.push(rare.words[0].clone())
+        mut_idx = 1
+        mut_rare_idx = 0
+    } else {
+        mut_rare_idx = 1
+    }
+    for w in plausible_common {
+        if mut_idx >= 3 {
+            break
+        }
+        if !contains_str(res, w) {
+            res.push(w.clone())
+            mut_idx += 1
+        }
+    }
+    let base = if prefer_common { rare.scores[0] } else { common.scores[0] }
+    while mut_rare_idx < rare.words.len() && mut_idx < 3 && rare.scores[mut_rare_idx] - base <= 0.25 {
+        let w = rare.words[mut_rare_idx].clone()
+        if !contains_str(res, w) {
+            res.push(w)
+            mut_idx += 1
+        }
+        mut_rare_idx += 1
+    }
+    res
+}
+
+fn contains_str(list: Vec<str>, s: str) -> bool {
+    for x in list {
+        if x == s {
+            return true
+        }
+    }
+    false
+}
+
+// ---------------------------------------------------------------------------
+// Shifted / aligned word recovery
+
+fn nearest_endpoint(l: SwipeLayout, px: f64, py: f64) -> i64 {
+    let mut_best = 0.16
+    let best: i64 = -1
+    for i in 0..l.present.len() {
+        if l.present[i] {
+            let d = kb.swipe_geom.sqdist(px, py, l.x[i], l.y[i])
+            if d < mut_best {
+                mut_best = d
+                best = i.to_i64()
+            }
+        }
+    }
+    best
+}
+
+fn find_aligned_shifted_word(d: kb.dictionary.Dict, word: str, bucket: u64, l: SwipeLayout, fx: [f64], fy: [f64], dist: [f64], measure: f64, gx: [f64], gy: [f64], mut ws: WordShape, off_x: f64, off_y: f64, limit_err: f64) -> Option<str> {
+    let short = kb.text.char_count(word) < 9
+    let min_len = measure * 0.56
+    ws.set_word_str(l, word)
+    let base_aligned = ws.aligned_error(gx, gy, min_len, off_x, off_y)
+    if short && base_aligned < 0.16 {
+        return .None
+    }
+    let margin = if short { 0.055 } else { 0.015 }
+    let mut_best: Option<str> = .None
+    let mut_best_err = 1.0e300
+    let mut_second: Option<str> = .None
+    let mut_second_err = 1.0e300
+    let wlen = kb.text.char_count(word)
+    for id in d.buckets[bucket] {
+        let entry = d.entries[id].clone()
+        let clen = kb.text.char_count(entry.text)
+        if short {
+            if clen < 9 || clen < wlen + 3 {
+                continue
+            }
+        } else {
+            if !entry.rare || (if clen > wlen { clen - wlen } else { wlen - clen }) > 2 {
+                continue
+            }
+        }
+        let prefix = kb.swipe_geom.shared_prefix(word, entry.text)
+        let suffix = kb.swipe_geom.shared_suffix(word, entry.text, prefix)
+        if short && (prefix < 3 || !kb.swipe_geom.has_shared_ends(word, entry.text, prefix, suffix)) {
+            continue
+        }
+        ws.set_word_id(d, l, id)
+        if ws.length < min_len || ws.length > 1.7 * measure {
+            continue
+        }
+        if ws.error(gx, gy, min_len, off_x, off_y) > 0.42 {
+            continue
+        }
+        let aligned = ws.aligned_error(gx, gy, min_len, off_x, off_y)
+        if aligned > limit_err || aligned + margin >= base_aligned {
+            continue
+        }
+        if !has_distinct_key_evidence(l, fx, fy, dist, measure, entry.text, word, prefix, suffix, off_x, off_y, 0.15) {
+            continue
+        }
+        if aligned < mut_best_err {
+            mut_second = mut_best
+            mut_second_err = mut_best_err
+            mut_best = .Some(entry.text.clone())
+            mut_best_err = aligned
+        } else if aligned < mut_second_err {
+            mut_second = .Some(entry.text.clone())
+            mut_second_err = aligned
+        }
+    }
+    match mut_best {
+        .None => .None,
+        .Some(best) => {
+            let second = match mut_second {
+                .Some(s) => s,
+                .None => return .Some(best),
+            }
+            if mut_second_err >= mut_best_err + 0.035 {
+                return .Some(best)
+            }
+            let prefix = kb.swipe_geom.shared_prefix(best, second)
+            let suffix = kb.swipe_geom.shared_suffix(best, second, prefix)
+            if has_distinct_key_evidence(l, fx, fy, dist, measure, best, second, prefix, suffix, off_x, off_y, 0.15) {
+                .Some(best)
+            } else {
+                .None
+            }
+        }
+    }
+}
+
+fn find_shifted_close_form(d: kb.dictionary.Dict, word: str, l: SwipeLayout, fx: [f64], fy: [f64], dist: [f64], measure: f64, gx: [f64], gy: [f64], mut ws: WordShape) -> Option<str> {
+    let wc = kb.text.to_chars(word)
+    if wc.len() == 0 {
+        return .None
+    }
+    let first = layout_alpha_index(l, wc[0])
+    let last = layout_alpha_index(l, wc[wc.len() - 1])
+    if first < 0 || last < 0 {
+        return .None
+    }
+    let firstu = first.to_u64()
+    let lastu = last.to_u64()
+    let f10 = fx[0] - l.x[firstu]
+    let f11 = fy[0] - l.y[firstu]
+    let f12 = fx[fx.len() - 1] - l.x[lastu]
+    let f13 = fy[fy.len() - 1] - l.y[lastu]
+    if kb.swipe_geom.sqdist(f10, f11, f12, f13) > 0.0169 {
+        return .None
+    }
+    let off_x = (f10 + f12) * 0.5
+    let off_y = (f11 + f13) * 0.5
+    let off2 = off_x * off_x + off_y * off_y
+    if off2 < 0.0081 || off2 > 0.16 {
+        return .None
+    }
+    let bucket = lastu * l.n_alpha + firstu
+    let z4 = measure >= 13.0 && off2 >= 0.04
+    if kb.text.char_count(word) >= 9 {
+        let min_len = measure * 0.56
+        ws.set_word_str(l, word)
+        let base_err = ws.error(gx, gy, min_len, off_x, off_y)
+        let mut_best: Option<str> = .None
+        let mut_best_err = 1.0e300
+        let wlen = kb.text.char_count(word)
+        for id in d.buckets[bucket] {
+            let entry = d.entries[id].clone()
+            if !entry.rare {
+                continue
+            }
+            let clen = kb.text.char_count(entry.text)
+            let ldiff = if clen > wlen { clen - wlen } else { wlen - clen }
+            if ldiff > 2 {
+                continue
+            }
+            let prefix = kb.swipe_geom.shared_prefix(word, entry.text)
+            if prefix < 3 {
+                continue
+            }
+            let suffix = kb.swipe_geom.shared_suffix(word, entry.text, prefix)
+            if !kb.swipe_geom.has_shared_ends(word, entry.text, prefix, suffix) {
+                continue
+            }
+            ws.set_word_id(d, l, id)
+            if ws.length < min_len || ws.length > 1.7 * measure {
+                continue
+            }
+            let err = ws.error(gx, gy, min_len, off_x, off_y)
+            if err > 0.42 {
+                continue
+            }
+            if err < mut_best_err {
+                if has_close_form_evidence(l, fx, fy, dist, measure, entry.text, word, prefix, suffix, err, base_err, off_x, off_y, 0.12) {
+                    mut_best = .Some(entry.text.clone())
+                    mut_best_err = err
+                }
+            }
+        }
+        if mut_best.is_some() {
+            return mut_best
+        }
+        if z4 {
+            return find_aligned_shifted_word(d, word, bucket, l, fx, fy, dist, measure, gx, gy, mut ws, off_x, off_y, 0.14)
+        }
+        return .None
+    }
+    if z4 {
+        return find_aligned_shifted_word(d, word, bucket, l, fx, fy, dist, measure, gx, gy, mut ws, off_x, off_y, 0.14)
+    }
+    .None
+}
+
+fn recover_from_closer_endpoints(d: kb.dictionary.Dict, word: str, l: SwipeLayout, fx: [f64], fy: [f64], dist: [f64], measure: f64, gx: [f64], gy: [f64], mut ws: WordShape) -> Option<str> {
+    let n = fx.len()
+    if n < 2 {
+        return .None
+    }
+    let last_i = n - 1
+    let e1 = nearest_endpoint(l, fx[0], fy[0])
+    let e2 = nearest_endpoint(l, fx[last_i], fy[last_i])
+    if e1 < 0 || e2 < 0 {
+        return .None
+    }
+    let e1u = e1.to_u64()
+    let e2u = e2.to_u64()
+    let bucket = e1u * l.n_alpha + e2u
+    if d.buckets[bucket].is_empty() {
+        return .None
+    }
+    let wc = kb.text.to_chars(word)
+    if wc.len() == 0 {
+        return .None
+    }
+    let wf = layout_alpha_index(l, wc[0])
+    let wl = layout_alpha_index(l, wc[wc.len() - 1])
+    if wf < 0 || wl < 0 {
+        return .None
+    }
+    if e1 == wf && e2 == wl {
+        return .None
+    }
+    let f9 = fx[0] - l.x[e1u]
+    let f10 = fy[0] - l.y[e1u]
+    let f11 = fx[last_i] - l.x[e2u]
+    let f12 = fy[last_i] - l.y[e2u]
+    if kb.swipe_geom.sqdist(f9, f10, f11, f12) > 0.0169 {
+        return .None
+    }
+    let old_d = kb.swipe_geom.sqdist(fx[0], fy[0], l.x[wf.to_u64()], l.y[wf.to_u64()]) + kb.swipe_geom.sqdist(fx[last_i], fy[last_i], l.x[wl.to_u64()], l.y[wl.to_u64()])
+    let new_d = f9 * f9 + f10 * f10 + f11 * f11 + f12 * f12
+    if old_d - new_d < 0.42 {
+        return .None
+    }
+    let off_x = (f9 + f11) * 0.5
+    let off_y = (f10 + f12) * 0.5
+    if off_x * off_x + off_y * off_y >= 0.04 {
+        return find_aligned_shifted_word(d, word, bucket, l, fx, fy, dist, measure, gx, gy, mut ws, off_x, off_y, 0.11)
+    }
+    .None
+}
+
+// ---------------------------------------------------------------------------
+// Main matcher
+
+/// Port of RussianSwipeCompact.candidates: match a gesture polyline (raw
+/// layout coordinates, same units as keys) against the dictionary.
+/// `straight_left` is Trace.isStraightLeft; `right` means end.x > start.x.
+pub fn candidates(d: kb.dictionary.Dict, l: SwipeLayout, raw_x: [f64], raw_y: [f64], straight_left: bool, right: bool) -> Vec<str> {
+    let out = match_candidates(d, l, raw_x, raw_y, straight_left, right)
+    let res: Vec<str> = []
+    for w in out {
+        match d.spelling_of(w) {
+            .Some(sp) => res.push(sp),
+            .None => res.push(w.clone()),
+        }
+    }
+    res
+}
+
+fn match_candidates(d: kb.dictionary.Dict, l: SwipeLayout, raw_x: [f64], raw_y: [f64], straight_left: bool, right: bool) -> Vec<str> {
+    let n = raw_x.len()
+    if n < 3 || raw_x.len() != raw_y.len() || l.width <= 0.0 || l.height <= 0.0 {
+        return []
+    }
+    let fx: Vec<f64> = []
+    let fy: Vec<f64> = []
+    for i in 0..n {
+        fx.push(raw_x[i] / l.width)
+        fy.push(raw_y[i] / l.height)
+    }
+    let dist = kb.swipe_geom.cumulative(fx, fy)
+    let measure = dist[n - 1]
+    if measure < 1.65 {
+        return []
+    }
+    let word_path = kb.swipe_geom.is_word_path(fx, fy, measure)
+    let z9 = straight_left || word_path
+    if !z9 && (!right || !kb.swipe_geom.is_shallow_right_word_path(fx, fy)) {
+        return []
+    }
+    let samples = kb.swipe_geom.resample(fx, fy, dist, n, measure)
+    let gx = samples.0
+    let gy = samples.1
+    let use_rounded = z9 && !straight_left && measure >= 14.0
+    let ws = word_shape(use_rounded)
+    let mut_common = ranked_words()
+    let mut_rare = ranked_words()
+    let start_x = fx[0]
+    let start_y = fy[0]
+    let end_x = fx[n - 1]
+    let end_y = fy[n - 1]
+    let endpoint_limit = if z9 { 1.4 } else { 0.35 }
+    let error_limit = if !z9 || straight_left { 0.27 } else { 0.7 }
+    let n_alpha = l.n_alpha
+    let end_d2 = kb.swipe_geom.cumulative(fx, fy) // unused placeholder to keep type flow simple
+    let end_dists: Vec<f64> = []
+    for i in 0..n_alpha {
+        end_dists.push(kb.swipe_geom.sqdist(end_x, end_y, l.x[i], l.y[i]))
+    }
+    let start_candidates: Vec<u64> = []
+    for i in 0..n_alpha {
+        if l.present[i] && end_dists[i] <= endpoint_limit {
+            start_candidates.push(i)
+        }
+    }
+    let mut_word_shape = ws
+    for a in 0..n_alpha {
+        let d2a = kb.swipe_geom.sqdist(start_x, start_y, l.x[a], l.y[a])
+        if !(l.present[a] && d2a <= endpoint_limit) {
+            continue
+        }
+        for b in start_candidates {
+            let bi = a * n_alpha + b
+            if d.buckets[bi].is_empty() {
+                continue
+            }
+            let z11 = word_path && d2a <= 0.3 && end_dists[b] <= 0.3
+            for id in d.buckets[bi] {
+                let entry = d.entries[id].clone()
+                let is_rare = entry.rare
+                if is_rare && !z11 {
+                    continue
+                }
+                mut_word_shape.set_word_id(d, l, id)
+                if mut_word_shape.points < (if z9 { 2 } else { 3 }) {
+                    continue
+                }
+                let wlen = mut_word_shape.length
+                if wlen < 0.2 {
+                    continue
+                }
+                let f16 = measure * 0.56
+                if wlen < f16 {
+                    continue
+                }
+                if wlen > 1.7 * measure {
+                    continue
+                }
+                let err = mut_word_shape.error(gx, gy, f16, 0.0, 0.0)
+                let lim = if is_rare { 0.2 } else { error_limit }
+                if err > lim {
+                    continue
+                }
+                let mut_score = err + entry.cost + (end_dists[b] + d2a) * 0.1
+                let ord = (entry.first.to_u64() << 32) | entry.order
+                let target_is_common = !is_rare
+                if target_is_common {
+                    if mut_common.may_improve(mut_score, ord) {
+                        if !straight_left {
+                            let dev = kb.swipe_geom.maximum_deviation(gx, gy, mut_word_shape.x, mut_word_shape.y, mut_word_shape.points)
+                            mut_score += dev * 0.35
+                        }
+                        mut_common.add(entry.text.clone(), mut_score, err, ord)
+                    }
+                } else {
+                    if mut_rare.may_improve(mut_score, ord) {
+                        if !straight_left {
+                            let dev = kb.swipe_geom.maximum_deviation(gx, gy, mut_word_shape.x, mut_word_shape.y, mut_word_shape.points)
+                            mut_score += dev * 0.35
+                        }
+                        mut_rare.add(entry.text.clone(), mut_score, err, ord)
+                    }
+                }
+            }
+        }
+    }
+    let _unused = end_d2
+    let result = with_rare_words(mut_common, mut_rare, l, fx, fy, dist, measure)
+    if word_path && !mut_common.words.is_empty() && !result.is_empty() && mut_common.words[0] == result[0] {
+        let top = mut_common.words[0].clone()
+        let shifted = find_shifted_close_form(d, top, l, fx, fy, dist, measure, gx, gy, mut mut_word_shape)
+        if shifted.is_none() && kb.text.char_count(top) < 9 && measure >= 13.0 {
+            shifted = recover_from_closer_endpoints(d, top, l, fx, fy, dist, measure, gx, gy, mut mut_word_shape)
+        }
+        match shifted {
+            .Some(s) => {
+                let out: Vec<str> = []
+                out.push(s.clone())
+                for w in result {
+                    if out.len() >= 3 {
+                        break
+                    }
+                    if w != s {
+                        out.push(w.clone())
+                    }
+                }
+                result = out
+            }
+            .None => {}
+        }
+    }
+    result
+}
+
+test "swipe layout built from Russian and English key lists" {
+    let lru = kb.layout.layout(.Ru)
+    let sru = kb.swipe.layout_from_keys(lru.keys.view_of(), kb.text.RU_ALPHABET)
+    assert sru.is_some()
+    let sr = match sru { .Some(v) => v, .None => return }
+    assert sr.n_alpha == 33
+    assert sr.present.len() == 33
+    assert sr.width > 0.0 && sr.height > 0.0
+    let len = kb.layout.Layout.en()
+    let sen = kb.swipe.layout_from_keys(len.keys.view_of(), kb.text.EN_ALPHABET)
+    assert sen.is_some()
+}
+
+test "trace classifies direction and side flicks" {
+    let rl = kb.layout.layout(.Ru)
+    let lru = match kb.swipe.layout_from_keys(rl.keys.view_of(), kb.text.RU_ALPHABET) { .Some(v) => v, .None => return }
+    let t = kb.swipe.trace_new()
+    // Tap out-and-back
+    t.add(100.0, 100.0, 0)
+    t.add(100.0, 102.0, 10)
+    t.add(110.0, 100.0, 60)
+    t.add(100.0, 100.0, 120)
+    // Short flick not out-and-back, classify left
+    let t2 = kb.swipe.trace_new()
+    let w = lru.width
+    let h = lru.height
+    t2.add(500.0, 200.0, 100)
+    t2.add(500.0 - w * 1.2, 202.0, 130)
+    assert t2.gesture(lru) == 6
+    assert t2.is_straight_left(lru)
+    let _ = t
+}
+
+test "recovers an ideal gesture for привет from the Russian dictionary" {
+    provide { std.sys.Host } {
+        let d = kb.dictionary.load_file("data/ru_swipe_frequency.txt", .Ru)?
+        let lru = kb.layout.layout(.Ru)
+        let sl = match kb.swipe.layout_from_keys(lru.keys.view_of(), kb.text.RU_ALPHABET) { .Some(v) => v, .None => return }
+        // Build an ideal polyline through the normalized key centers of "привет"
+        // scaled back to layout units (median key width/height).
+        let word = "привет"
+        let xs: Vec<f64> = []
+        let ys: Vec<f64> = []
+        let cs = kb.text.to_chars(word)
+        let step_x = sl.width
+        let step_y = sl.height
+        for c in cs {
+            let idx = kb.swipe.alpha_index_of(kb.text.RU_ALPHABET, c)
+            if idx >= 0 {
+                let iu = idx.to_u64()
+                xs.push(sl.x[iu] * step_x)
+                ys.push(sl.y[iu] * step_y)
+            }
+        }
+        // densify between key points so the path has >= 3 samples and follows keys
+        let dx: Vec<f64> = []
+        let dy: Vec<f64> = []
+        for i in 0..xs.len() {
+            if i > 0 {
+                let px = xs[i - 1]
+                let py = ys[i - 1]
+                let qx = xs[i]
+                let qy = ys[i]
+                for k in 1..8 {
+                    let t = k.to_f64() / 8.0
+                    dx.push(px + (qx - px) * t)
+                    dy.push(py + (qy - py) * t)
+                }
+            }
+            dx.push(xs[i])
+            dy.push(ys[i])
+        }
+        let res = kb.swipe.match_word(d, sl, dx, dy, false)
+        assert res.len() >= 1
+        assert res[0] == "привет"
+    }
+}
+
+test "recovers an ideal gesture for hello from the English dictionary" {
+    provide { std.sys.Host } {
+        let d = kb.dictionary.load_file("data/en_50k.txt", .En)?
+        let el = kb.layout.layout(.En)
+        let sl = match kb.swipe.layout_from_keys(el.keys.view_of(), kb.text.EN_ALPHABET) { .Some(v) => v, .None => return }
+        let xs: Vec<f64> = []
+        let ys: Vec<f64> = []
+        for c in "hello".chars() {
+            let idx = kb.swipe.alpha_index_of(kb.text.EN_ALPHABET, c)
+            if idx >= 0 {
+                let iu = idx.to_u64()
+                xs.push(sl.x[iu] * sl.width)
+                ys.push(sl.y[iu] * sl.height)
+            }
+        }
+        let dx: Vec<f64> = []
+        let dy: Vec<f64> = []
+        for i in 0..xs.len() {
+            if i > 0 {
+                let px = xs[i - 1]
+                let py = ys[i - 1]
+                let qx = xs[i]
+                let qy = ys[i]
+                for k in 1..8 {
+                    let t = k.to_f64() / 8.0
+                    dx.push(px + (qx - px) * t)
+                    dy.push(py + (qy - py) * t)
+                }
+            }
+            dx.push(xs[i])
+            dy.push(ys[i])
+        }
+        let res = kb.swipe.match_word(d, sl, dx, dy, false)
+        assert res.len() >= 1
+        assert res[0] == "hello"
+    }
+}
+
+/// Convenience helper: match and return the top candidate (or None).
+pub fn match_word(d: kb.dictionary.Dict, l: SwipeLayout, raw_x: [f64], raw_y: [f64], straight_left: bool) -> Vec<str> {
+    let n = raw_x.len()
+    let right = if n >= 2 { raw_x[n - 1] > raw_x[0] } else { false }
+    candidates(d, l, raw_x, raw_y, straight_left, right)
+}

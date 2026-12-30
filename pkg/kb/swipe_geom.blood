@@ -1,0 +1,354 @@
+namespace kb.swipe_geom
+
+/// Pure geometry helpers ported from RussianSwipeCompact.java:
+/// distance measures, 24-point resampling, deviation, alignment and corner rounding.
+pub const SAMPLES: u64 = 24
+
+pub fn sqdist(x1: f64, y1: f64, x2: f64, y2: f64) -> f64 {
+    let dx = x1 - x2
+    let dy = y1 - y2
+    dx * dx + dy * dy
+}
+
+pub fn has_better_shape(a: f64, b: f64) -> bool {
+    a <= 0.14 && b - a >= 0.02 && a <= b * 0.75
+}
+
+pub fn shared_prefix(a: str, b: str) -> u64 {
+    let ca = kb.text.to_chars(a)
+    let cb = kb.text.to_chars(b)
+    let n = if ca.len() < cb.len() { ca.len() } else { cb.len() }
+    let i: u64 = 0
+    while i < n && ca[i] == cb[i] {
+        i += 1
+    }
+    i
+}
+
+pub fn shared_suffix(a: str, b: str, prefix: u64) -> u64 {
+    let ca = kb.text.to_chars(a)
+    let cb = kb.text.to_chars(b)
+    let na = ca.len()
+    let nb = cb.len()
+    let nmin = if na < nb { na } else { nb }
+    let limit = if nmin > prefix { nmin - prefix } else { 0 }
+    let i: u64 = 0
+    while i < limit && ca[na - 1 - i] == cb[nb - 1 - i] {
+        i += 1
+    }
+    i
+}
+
+pub fn has_shared_ends(a: str, b: str, prefix: u64, suffix: u64) -> bool {
+    let nmin = if kb.text.char_count(a) < kb.text.char_count(b) { kb.text.char_count(a) } else { kb.text.char_count(b) }
+    nmin >= 9 && suffix >= 2 && (prefix + suffix) * 3 >= nmin * 2
+}
+
+pub fn is_shallow_right_word_path(xs: [f64], ys: [f64]) -> bool {
+    let n = xs.len()
+    if n == 0 {
+        return false
+    }
+    let last = n - 1
+    let dx = xs[last] - xs[0]
+    let dy = ys[last] - ys[0]
+    let absdy = if dy < 0.0 { -dy } else { dy }
+    dx >= 2.25 && absdy >= 0.58 && absdy * 1.5 <= dx && maximum_offset_from_chord(xs, ys, dx, dy, std.f64.hypot(dx, dy)) >= 0.18
+}
+
+pub fn is_word_path(xs: [f64], ys: [f64], measure: f64) -> bool {
+    if measure < 1.65 {
+        return false
+    }
+    let n = xs.len()
+    if n == 0 {
+        return false
+    }
+    let last = n - 1
+    let dx = xs[last] - xs[0]
+    let dy = ys[last] - ys[0]
+    let chord = std.f64.hypot(dx, dy)
+    if chord < 0.35 {
+        return measure > 2.2 || (measure >= 1.75 && moves_away_from_start(xs, ys))
+    }
+    let offset = maximum_offset_from_chord(xs, ys, dx, dy, chord)
+    if offset < 0.44 || (measure <= 1.07 * chord && offset < 0.7) {
+        let absdx = if dx < 0.0 { -dx } else { dx }
+        return absdx <= 0.35 && measure >= chord + 1.4 && reverses_between_rows(ys)
+    }
+    true
+}
+
+fn reverses_between_rows(ys: [f64]) -> bool {
+    let n = ys.len()
+    if n < 3 {
+        return false
+    }
+    let first = ys[0]
+    let last = ys[n - 1]
+    let lo = if first < last { first } else { last }
+    let hi = if first > last { first } else { last }
+    let fmin = lo - 0.75
+    let fmax = hi + 0.75
+    for i in 1..(n - 1) {
+        let y = ys[i]
+        if y <= fmin || y >= fmax {
+            return true
+        }
+    }
+    false
+}
+
+fn moves_away_from_start(xs: [f64], ys: [f64]) -> bool {
+    let n = xs.len()
+    if n < 2 {
+        return false
+    }
+    for i in 1..(n - 1) {
+        if sqdist(xs[0], ys[0], xs[i], ys[i]) >= 0.64 {
+            return true
+        }
+    }
+    false
+}
+
+pub fn maximum_offset_from_chord(xs: [f64], ys: [f64], dx: f64, dy: f64, chord: f64) -> f64 {
+    let n = xs.len()
+    if n == 0 || chord == 0.0 {
+        return 0.0
+    }
+    let mut_max = 0.0
+    for i in 1..(n - 1) {
+        let v = (ys[i] - ys[0]) * dx - (xs[i] - xs[0]) * dy
+        let av = if v < 0.0 { -v } else { v }
+        if av > mut_max {
+            mut_max = av
+        }
+    }
+    mut_max / chord
+}
+
+/// Cumulative path length (same as measure()'s fArr3 output).
+pub fn cumulative(xs: [f64], ys: [f64]) -> Vec<f64> {
+    let n = xs.len()
+    let dist: Vec<f64> = []
+    if n == 0 {
+        return dist
+    }
+    dist.push(0.0)
+    for i in 1..n {
+        let mut_step = std.f64.hypot(xs[i] - xs[i - 1], ys[i] - ys[i - 1])
+        if mut_step < 0.04 {
+            mut_step = 0.0
+        }
+        dist.push(dist[i - 1] + mut_step)
+    }
+    dist
+}
+
+pub fn measure_of(xs: [f64], ys: [f64]) -> f64 {
+    if xs.is_empty() {
+        return 0.0
+    }
+    let dist = cumulative(xs, ys)
+    dist[dist.len() - 1]
+}
+
+/// Resample a polyline into 24 evenly spaced points. Returns (sample_x, sample_y).
+pub fn resample(xs: [f64], ys: [f64], dist: [f64], n: u64, total: f64) -> (Vec<f64>, Vec<f64>) {
+    let sx: Vec<f64> = []
+    let sy: Vec<f64> = []
+    if n < 2 {
+        for _ in 0..24 {
+            sx.push(0.0)
+            sy.push(0.0)
+        }
+        return (sx, sy)
+    }
+    let i8: u64 = 1
+    for k in 0..24 {
+        let target = (k.to_f64() * total) / 23.0
+        while i8 < n - 1 && dist[i8] <= target {
+            i8 += 1
+        }
+        let d1 = dist[i8]
+        let i10 = i8 - 1
+        let d0 = dist[i10]
+        let diff = d1 - d0
+        let frac = if diff > 0.0 { (target - d0) / diff } else { 1.0 }
+        let x0 = xs[i10]
+        let x1 = xs[i8]
+        let y0 = ys[i10]
+        let y1 = ys[i8]
+        sx.push(x0 + (x1 - x0) * frac)
+        sy.push(y0 + (y1 - y0) * frac)
+    }
+    (sx, sy)
+}
+
+/// Maximum deviation of gesture sample points (gx, gy) from the word polyline (wx, wy).
+pub fn maximum_deviation(gx: [f64], gy: [f64], wx: [f64], wy: [f64], n: u64) -> f64 {
+    let best: Vec<f64> = []
+    for _ in 0..24 {
+        best.push(1.0e300)
+    }
+    let i8: u64 = 1
+    while i8 < n {
+        let prev = i8 - 1
+        let x0 = wx[prev]
+        let y0 = wy[prev]
+        let dx = wx[i8] - x0
+        let dy = wy[i8] - y0
+        let len2 = dx * dx + dy * dy
+        let inv = if len2 == 0.0 { 0.0 } else { 1.0 / len2 }
+        for k in 1..23 {
+            let t = ((gx[k] - x0) * dx + (gy[k] - y0) * dy) * inv
+            let tc = if t < 0.0 { 0.0 } else if t > 1.0 { 1.0 } else { t }
+            let px = x0 + dx * tc
+            let py = y0 + dy * tc
+            let d = sqdist(gx[k], gy[k], px, py)
+            if d < best[k] {
+                best[k] = d
+            }
+        }
+        i8 += 1
+    }
+    let res = 0.0
+    for k in 1..23 {
+        if best[k] > res {
+            res = best[k]
+        }
+    }
+    res
+}
+
+pub fn mean_distance(gx: [f64], gy: [f64], wx: [f64], wy: [f64], off_x: f64, off_y: f64) -> f64 {
+    let sum = 0.0
+    for i in 0..24 {
+        sum += sqdist(gx[i] - off_x, gy[i] - off_y, wx[i], wy[i])
+    }
+    sum / 24.0
+}
+
+pub fn aligned_distance(gx: [f64], gy: [f64], wx: [f64], wy: [f64], off_x: f64, off_y: f64) -> f64 {
+    let prev: Vec<f64> = []
+    for _ in 0..24 {
+        prev.push(1.0e300)
+    }
+    prev[0] = sqdist(gx[0] - off_x, gy[0] - off_y, wx[0], wy[0])
+    for i in 1..=2 {
+        prev[i] = prev[i - 1] + 0.1 + sqdist(gx[0] - off_x, gy[0] - off_y, wx[i], wy[i])
+    }
+    let i8: u64 = 1
+    while i8 < 24 {
+        let cur: Vec<f64> = []
+        for _ in 0..24 {
+            cur.push(1.0e300)
+        }
+        let i_max = if i8 > 2 { i8 - 2 } else { 0 }
+        let i_min = if i8 + 2 < 23 { i8 + 2 } else { 23 }
+        let gxi = gx[i8] - off_x
+        let gyi = gy[i8] - off_y
+        for k in i_max..=i_min {
+            let v = prev[k] + 0.1
+            if k > 0 {
+                let a = prev[k - 1]
+                let b = cur[k - 1] + 0.1
+                if a < v {
+                    v = a
+                }
+                if b < v {
+                    v = b
+                }
+            }
+            cur[k] = v + sqdist(gxi, gyi, wx[k], wy[k])
+        }
+        // swap prev/cur: copy cur into prev
+        for k in 0..24 {
+            prev[k] = cur[k]
+        }
+        i8 += 1
+    }
+    prev[23] / 24.0
+}
+
+/// Corner rounding (4 quadratic segments per corner), returns (rounded_x, rounded_y).
+pub fn round_corners(xs: [f64], ys: [f64], n: u64) -> (Vec<f64>, Vec<f64>) {
+    let rx: Vec<f64> = []
+    let ry: Vec<f64> = []
+    if n == 0 {
+        return (rx, ry)
+    }
+    rx.push(xs[0])
+    ry.push(ys[0])
+    let i8: u64 = 1
+    while true {
+        let i10 = n - 1
+        if i8 < i10 {
+            let px = ((xs[i8 - 1] - xs[i8]) * 0.3) + xs[i8]
+            let py = ((ys[i8 - 1] - ys[i8]) * 0.3) + ys[i8]
+            let nx = xs[i8] + ((xs[i8 + 1] - xs[i8]) * 0.3)
+            let ny = ys[i8] + ((ys[i8 + 1] - ys[i8]) * 0.3)
+            for k in 0..=4 {
+                let t = k.to_f64() / 4.0
+                let u = 1.0 - t
+                let uu = u * u
+                let ut2 = u * 2.0 * t
+                let tt = t * t
+                rx.push(uu * px + xs[i8] * ut2 + tt * nx)
+                ry.push(uu * py + ut2 * ys[i8] + tt * ny)
+            }
+            i8 += 1
+        } else {
+            rx.push(xs[i10])
+            ry.push(ys[i10])
+            break
+        }
+    }
+    (rx, ry)
+}
+
+test "measure of a straight line and resampling endpoints" {
+    let xs: [f64] = [0.0, 3.0, 6.0]
+    let ys: [f64] = [0.0, 0.0, 0.0]
+    let d = kb.swipe_geom.cumulative(xs, ys)
+    assert d[2] == 6.0
+    let s = kb.swipe_geom.resample(xs, ys, d, 3, 6.0)
+    assert (s.0[0] - 0.0) < 0.001
+    assert (s.0[23] - 6.0) < 0.001
+    assert (s.1[12] - 0.0) < 0.001
+    assert (s.0[12] - 6.0 * 12.0 / 23.0) < 0.001
+}
+
+test "shared prefix/suffix and shape helpers" {
+    assert kb.swipe_geom.shared_prefix("привет", "приветик") == 6
+    assert kb.swipe_geom.shared_suffix("привет", "ответ", 0) == 3
+    assert kb.swipe_geom.has_shared_ends("abcdefghi", "abcdefghz", 8, 0) == false
+    assert kb.swipe_geom.has_better_shape(0.05, 0.2)
+    assert !kb.swipe_geom.has_better_shape(0.2, 0.22)
+}
+
+test "word path detects a word-like stroke" {
+    // A zig-zag gesture from (0,0) to (5,2) with deviation
+    let xs: [f64] = [0.0, 1.0, 2.0, 3.5, 5.0, 4.0, 3.0]
+    let ys: [f64] = [0.0, 2.0, 0.0, 1.2, 2.0, 1.5, 0.5]
+    let m = kb.swipe_geom.measure_of(xs, ys)
+    assert m > 2.0
+    assert kb.swipe_geom.is_word_path(xs, ys, m)
+    // straight line is not a word path
+    let lx: [f64] = [0.0, 1.0, 2.0]
+    let ly: [f64] = [0.0, 0.0, 0.0]
+    assert !kb.swipe_geom.is_word_path(lx, ly, 2.0)
+}
+
+test "aligned distance is zero for identical paths" {
+    let xs: Vec<f64> = []
+    let ys: Vec<f64> = []
+    for i in 0..24 {
+        let t = i.to_f64() / 23.0
+        xs.push(t * 5.0)
+        ys.push(t * 2.0)
+    }
+    assert kb.swipe_geom.mean_distance(xs, ys, xs, ys, 0.0, 0.0) < 0.000001
+    assert kb.swipe_geom.aligned_distance(xs, ys, xs, ys, 0.0, 0.0) < 0.000001
+}
