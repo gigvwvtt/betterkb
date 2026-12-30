@@ -202,7 +202,8 @@ public class BetterKbService extends InputMethodService {
             } catch (RuntimeException ignored) {
             }
         }
-        keyboardView.setInput(inputType, caps);
+        int imeOptions = info == null ? 0 : info.imeOptions;
+        keyboardView.setInput(inputType, caps, imeOptions);
         if (ic != null) {
             CharSequence before = ic.getTextBeforeCursor(4096, 0);
             String text = before == null ? "" : before.toString();

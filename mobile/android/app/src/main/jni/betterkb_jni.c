@@ -44,7 +44,7 @@ extern uint64_t bkb_trackpad_move(uint64_t handle, int32_t delta);
 extern uint64_t bkb_cursor(uint64_t handle, const uint8_t *action, size_t action_len);
 extern uint64_t bkb_set_mode(uint64_t handle, const uint8_t *mode, size_t mode_len);
 extern uint64_t bkb_set_variant(uint64_t handle, const uint8_t *variant, size_t variant_len);
-extern uint64_t bkb_set_input(uint64_t handle, uint32_t input_type, uint32_t caps_mode);
+extern uint64_t bkb_set_input(uint64_t handle, uint32_t input_type, uint32_t caps_mode, uint32_t ime_options);
 extern uint64_t bkb_set_setting(uint64_t handle, const uint8_t *key, size_t key_len, uint32_t on);
 extern uint64_t bkb_set_phonetic(uint64_t handle, uint32_t on);
 extern uint64_t bkb_add_word(uint64_t handle, const uint8_t *word, size_t word_len);
@@ -334,9 +334,9 @@ JNIEXPORT jint JNICALL JNI_FN(nativeSetVariant)(JNIEnv *env, jclass cls, jlong h
     return (jint)with_bytes(env, handle, variant, bkb_set_variant, "bkb_set_variant");
 }
 
-JNIEXPORT jint JNICALL JNI_FN(nativeSetInput)(JNIEnv *env, jclass cls, jlong handle, jint inputType, jint capsMode) {
+JNIEXPORT jint JNICALL JNI_FN(nativeSetInput)(JNIEnv *env, jclass cls, jlong handle, jint inputType, jint capsMode, jint imeOptions) {
     (void)env; (void)cls; ensure_thread();
-    uint64_t r = bkb_set_input((uint64_t)handle, (uint32_t)inputType, (uint32_t)capsMode);
+    uint64_t r = bkb_set_input((uint64_t)handle, (uint32_t)inputType, (uint32_t)capsMode, (uint32_t)imeOptions);
     check_trap("bkb_set_input");
     return (jint)r;
 }

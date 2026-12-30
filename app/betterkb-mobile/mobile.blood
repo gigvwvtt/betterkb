@@ -608,9 +608,9 @@ pub fn bkb_insert_text(h: u64, text_raw: [u8]) -> u64 {
 }
 
 @export("bkb_set_input")
-pub fn bkb_set_input(h: u64, input_type: u32, caps_mode: u32) -> u64 {
+pub fn bkb_set_input(h: u64, input_type: u32, caps_mode: u32, ime_options: u32) -> u64 {
     std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
-        kb.keyboard.set_input(mut e.k, input_type, caps_mode)
+        kb.keyboard.set_input(mut e.k, input_type, caps_mode, ime_options)
         1
     })
 }

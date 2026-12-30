@@ -394,9 +394,9 @@ public class KeyboardView extends View {
         if (isReady()) engine.setClipboardText(value);
     }
 
-    public void setInput(int inputType, int capsMode) {
+    public void setInput(int inputType, int capsMode, int imeOptions) {
         if (!isReady()) return;
-        engine.setInput(inputType, capsMode);
+        engine.setInput(inputType, capsMode, imeOptions);
         syncFromEngine();
     }
 
@@ -961,6 +961,19 @@ public class KeyboardView extends View {
         handler.postDelayed(sideDeleteHold, 300);
     }
 
+    private void addTracePoint(float layoutX, float layoutY) {
+        if (trace.size() >= 320) {
+            List<float[]> thinned = new ArrayList<>(160);
+            thinned.add(trace.get(0));
+            for (int i = 2; i < trace.size(); i += 2) {
+                thinned.add(trace.get(i));
+            }
+            trace.clear();
+            trace.addAll(thinned);
+        }
+        trace.add(new float[]{layoutX, layoutY});
+    }
+
     private void resetTouch() {
         downKeyIndex = -1;
         pressedKeyIndex = -1;
@@ -1039,7 +1052,7 @@ public class KeyboardView extends View {
                     Engine.Key k = engine.layout().keys.get(downKeyIndex);
                     feedback();
                     if (k.kind == 1) {
-                        trace.add(new float[]{toLayoutX(x), toLayoutY(y)});
+                        addTracePoint(toLayoutX(x), toLayoutY(y));
                     }
                     if (k.kind == 6) {
                         scheduleDeleteRepeat();
@@ -1141,7 +1154,14 @@ public class KeyboardView extends View {
                 float dx = x - downX;
                 float dy = y - downY;
                 float moveSlop = Math.max(touchSlop, 14f * density);
-                if (!swiping && Math.hypot(dx, dy) > moveSlop) {
+                float swipeStartSlop = moveSlop;
+                if (downKeyIndex >= 0 && downKeyIndex < engine.layout().keys.size()) {
+                    Engine.Key startKey0 = engine.layout().keys.get(downKeyIndex);
+                    if (startKey0.kind == 1) {
+                        swipeStartSlop = Math.max(moveSlop, startKey0.w * 0.8f * xScale());
+                    }
+                }
+                if (!swiping && Math.hypot(dx, dy) > swipeStartSlop) {
                     swiping = true;
                     cancelAccentTimer();
                     cancelDeleteRepeat();
@@ -1193,7 +1213,14 @@ public class KeyboardView extends View {
                         invalidate();
                         return true;
                     } else if (startKey.kind == 1) {
-                        trace.add(new float[]{toLayoutX(x), toLayoutY(y)});
+                        if (event.getPointerCount() <= 1) {
+                            int hist = event.getHistorySize();
+                            for (int h = 0; h < hist; h++) {
+                                addTracePoint(toLayoutX(event.getHistoricalX(0, h)),
+                                        toLayoutY(event.getHistoricalY(0, h)));
+                            }
+                            addTracePoint(toLayoutX(x), toLayoutY(y));
+                        }
                         int hit = nearestLetterKey(x, y);
                         if (hit >= 0) pressedKeyIndex = hit;
                     } else {
@@ -1302,8 +1329,11 @@ public class KeyboardView extends View {
                 }
                 boolean wasSwiping = swiping;
                 int startKey = downKeyIndex;
+                if (wasSwiping && startKey >= 0 && startKey < engine.layout().keys.size()
+                        && engine.layout().keys.get(startKey).kind == 1) {
+                    addTracePoint(toLayoutX(x), toLayoutY(y));
+                }
                 if (wasSwiping && trace.size() >= 3) {
-                    trace.add(new float[]{toLayoutX(x), toLayoutY(y)});
                     double[] xs = new double[trace.size()];
                     double[] ys = new double[trace.size()];
                     for (int i = 0; i < trace.size(); i++) {
@@ -1355,6 +1385,10 @@ public class KeyboardView extends View {
                     resetTouch();
                 }
                 invalidate();
+                return true;
+            }
+            case MotionEvent.ACTION_POINTER_DOWN: {
+                resetTouch();
                 return true;
             }
             case MotionEvent.ACTION_CANCEL: {

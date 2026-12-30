@@ -600,8 +600,8 @@ public final class Engine implements AutoCloseable {
         return r;
     }
 
-    public boolean setInput(int inputType, int capsMode) {
-        boolean r = nativeEngine.setInput(inputType, capsMode);
+    public boolean setInput(int inputType, int capsMode, int imeOptions) {
+        boolean r = nativeEngine.setInput(inputType, capsMode, imeOptions);
         if (r) actNoSave();
         return r;
     }

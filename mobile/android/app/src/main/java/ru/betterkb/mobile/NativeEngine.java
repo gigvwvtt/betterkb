@@ -142,8 +142,8 @@ public final class NativeEngine {
         return nativeSetVariant(handle, bytes(variant)) != 0;
     }
 
-    public synchronized boolean setInput(int inputType, int capsMode) {
-        return nativeSetInput(handle, inputType, capsMode) != 0;
+    public synchronized boolean setInput(int inputType, int capsMode, int imeOptions) {
+        return nativeSetInput(handle, inputType, capsMode, imeOptions) != 0;
     }
 
     public synchronized boolean setSetting(String key, boolean on) {
@@ -280,7 +280,7 @@ public final class NativeEngine {
 
     private static native int nativeSetVariant(long handle, byte[] variant);
 
-    private static native int nativeSetInput(long handle, int inputType, int capsMode);
+    private static native int nativeSetInput(long handle, int inputType, int capsMode, int imeOptions);
 
     private static native int nativeSetSetting(long handle, byte[] key, int on);
 

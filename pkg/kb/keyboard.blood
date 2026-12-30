@@ -69,6 +69,8 @@ pub struct Keyboard {
     pub gesture_log: Vec<str>,
     pub learn_guard: kb.learn_guard.LearnGuard,
     pub allow_swipe: bool,
+    pub allows_words: bool,
+    pub allows_learning: bool,
     pub caps_all: bool,
     pub caps_words: bool,
     pub phonetic: bool,
@@ -151,6 +153,8 @@ pub fn load(data_dir: str, settings: kb.settings.Settings) -> Keyboard needs { s
         gesture_log: [],
         learn_guard: kb.learn_guard.new_guard(),
         allow_swipe: true,
+        allows_words: true,
+        allows_learning: true,
         caps_all: false,
         caps_words: false,
         phonetic: false,
@@ -231,10 +235,15 @@ pub fn effective_shift(k: Keyboard) -> kb.settings.ShiftState {
 
 /// WaveRussian.cased with Android InputConnection.getCursorCapsMode support
 /// and password-field swipe protection (WaveRussian.allowsSwipe).
-pub fn set_input(mut k: Keyboard, input_type: u32, caps_mode: u32) {
+pub fn set_input(mut k: Keyboard, input_type: u32, caps_mode: u32, ime_options: u32) {
     let cls = input_type & 15
     let variation = input_type & 4080
-    k.allow_swipe = cls == 1 && variation != 128 && variation != 144 && variation != 224
+    let no_suggest = (input_type & 524288) != 0
+    let secret = variation == 128 || variation == 144 || variation == 224
+    let non_text = cls == 2 || cls == 3 || cls == 4 || variation == 16 || variation == 32 || variation == 48 || variation == 64 || variation == 80 || variation == 96
+    k.allow_swipe = cls == 1 && !secret
+    k.allows_words = cls == 1 && !secret && !no_suggest && !non_text
+    k.allows_learning = k.allows_words && (ime_options & 16777216) == 0
     k.caps_all = (caps_mode & 4096) != 0
     k.caps_words = (caps_mode & 8192) != 0 && (caps_mode & 16384) == 0 && !k.caps_all
     if cls == 2 && k.mode == .Letters {
@@ -353,7 +362,7 @@ pub fn refresh_candidates(mut k: Keyboard) {
     }
     k.candidates.clear()
     k.candidate_kind = .None
-    if k.editor.has_selection() {
+    if k.editor.has_selection() || !k.allows_words {
         return
     }
     let t0 = std.perf.now_ns()
@@ -558,7 +567,7 @@ fn en_prev_word(text: str) -> str {
 fn predict_next_word(mut k: Keyboard) {
     k.candidates.clear()
     k.candidate_kind = .None
-    if !k.settings.next_word_predictions {
+    if !k.settings.next_word_predictions || !k.allows_words {
         return
     }
     let tb = k.editor.text_before_cursor()
@@ -569,7 +578,7 @@ fn predict_next_word(mut k: Keyboard) {
     let list: Vec<str> = []
     match k.lang {
         .Ru => {
-            let maybe = k.ru_next.predict(tb, cap, true, k.blocked.set.clone())
+            let maybe = k.ru_next.predict(tb, cap, k.allows_learning, k.blocked.set.clone())
             match maybe {
                 .Some(ws) => {
                     for w in ws {
@@ -588,7 +597,7 @@ fn predict_next_word(mut k: Keyboard) {
             match k.en_model {
                 .Some(m) => {
                     mut_used_model = true
-                    match kb.en_next.predict(m, mut k.en_next.learned, tb, cap, true, k.blocked.set.clone()) {
+                    match kb.en_next.predict(m, mut k.en_next.learned, tb, cap, k.allows_learning, k.blocked.set.clone()) {
                         .Some(ws) => {
                             for w in ws {
                                 if k.blocked.is_available(w.clone(), k.user_words) {
@@ -602,7 +611,9 @@ fn predict_next_word(mut k: Keyboard) {
                 .None => {}
             }
             if !mut_used_model {
-                en_learn_context(mut k, tb)
+                if k.allows_learning {
+                    en_learn_context(mut k, tb)
+                }
                 // learned pairs first
                 if !prev.is_empty() {
                     for w in k.en_next.learned.after(prev.clone()) {
@@ -783,7 +794,9 @@ pub fn commit_current_word(mut k: Keyboard) -> bool {
         return false;
     }
     k.editor.replace_range(start, end, corrected.clone())
-    kb.swipe_rank.record_typed_choice(mut k.choices, context_before, word.clone(), corrected.clone())
+    if k.allows_learning {
+        kb.swipe_rank.record_typed_choice(mut k.choices, context_before, word.clone(), corrected.clone())
+    }
     k.has_autocorrect = true
     k.autocorrect_start = start
     k.autocorrect_end = start + kb.text.char_count(corrected.clone())
@@ -793,7 +806,7 @@ pub fn commit_current_word(mut k: Keyboard) -> bool {
 }
 
 fn maybe_learn_word(mut k: Keyboard, word: str) {
-    if !k.settings.auto_learn {
+    if !k.settings.auto_learn || !k.allows_learning {
         return
     }
     let lc = kb.text.lower(word)
@@ -819,7 +832,8 @@ fn maybe_learn_word(mut k: Keyboard, word: str) {
     if !allowed {
         return
     }
-    let spelling: Option<str> = if lc != word { .Some(word.clone()) } else { .None }
+    let spelled = kb.row_logic.learned_spelling(word.clone(), k.editor.text.clone(), k.editor.sel_end)
+    let spelling: Option<str> = if lc != spelled { .Some(spelled) } else { .None }
     match k.lang {
         .Ru => {
             let _ = k.ru_dict.add_user_word(lc.clone(), kb.dictionary.USER_LEARNED_WEIGHT, spelling)
@@ -1126,7 +1140,7 @@ pub fn choose_candidate(mut k: Keyboard, index: u64) -> bool {
                 mut_ns.index = index
                 mut_ns.insert_end = mut_ns.insert_start + kb.text.char_count(mut_ns.lead) + kb.text.char_count(new_cased) + kb.text.char_count(mut_ns.trail)
                 mut_ns.chosen = new_cased
-                if old != mut_ns.chosen {
+                if old != mut_ns.chosen && k.allows_learning {
                     kb.swipe_rank.record_choice(mut k.choices, mut_ns.context_text.clone(), old, mut_ns.chosen.clone())
                 }
                 k.swipe = .Some(mut_ns)
@@ -1155,10 +1169,13 @@ pub fn choose_candidate(mut k: Keyboard, index: u64) -> bool {
         // Preserve the user's capitalization (e.g. sentence-start "Прив" -> "Привет").
         let old_first = if old.is_empty() { 0 } else { kb.text.cp_index(old, 0) }
         let old_upper = old_first != 0 && old_first == kb.text.upper_cp(old_first) && old_first != kb.text.lower_cp(old_first)
-        let chosen = if old_upper { kb.text.cap_first(cand.clone()) } else { cand.clone() }
+        let caps = k.caps_all || k.shift == .CapsLock
+        let chosen = if caps { kb.text.upper(cand.clone()) } else if old_upper { kb.text.cap_first(cand.clone()) } else { cand.clone() }
         let txt = "${chosen} "
         k.editor.replace_range(start, end, txt)
-        kb.swipe_rank.record_typed_choice(mut k.choices, ctx_before, old, chosen)
+        if k.allows_learning {
+            kb.swipe_rank.record_typed_choice(mut k.choices, ctx_before, old, chosen)
+        }
         k.swipe = .None
         k.has_autocorrect = false
         refresh_candidates(mut k)
@@ -1226,17 +1243,16 @@ pub fn cycle_candidate(mut k: Keyboard, delta: i32) -> bool {
         let opt = k.swipe.clone()
         match opt {
             .Some(s) => {
-                let mut_idx = s.index
-                if delta >= 0 {
-                    mut_idx = (mut_idx + delta.to_u64()) % len
-                } else {
-                    let d = (-delta).to_u64() % len
-                    mut_idx = (mut_idx + len - d) % len
+                let cur = s.index
+                let mut_idx: i64 = cur.to_i64() + delta.to_i64()
+                if mut_idx < 0 || mut_idx >= len.to_i64() {
+                    return true
                 }
+                let target = mut_idx.to_u64()
                 let mut_ns = s
-                mut_ns.index = mut_idx
+                mut_ns.index = target
                 k.swipe = .Some(mut_ns)
-                return choose_candidate(mut k, mut_idx)
+                return choose_candidate(mut k, target)
             }
             .None => {}
         }
@@ -1255,7 +1271,8 @@ pub fn cycle_candidate(mut k: Keyboard, delta: i32) -> bool {
             if cp0 != 0 && kb.text.is_letter_cp(cp0) {
                 let old_first = if old.is_empty() { 0 } else { kb.text.cp_index(old, 0) }
                 let old_upper = old_first != 0 && old_first == kb.text.upper_cp(old_first) && old_first != kb.text.lower_cp(old_first)
-                let chosen = if old_upper { kb.text.cap_first(cand) } else { cand }
+                let caps = k.caps_all || k.shift == .CapsLock
+                let chosen = if caps { kb.text.upper(cand) } else if old_upper { kb.text.cap_first(cand) } else { cand }
                 k.editor.replace_range(b.0, b.1, chosen)
             }
         }
@@ -1608,7 +1625,7 @@ test "autocaps only sentence start unless CAP_MODE_WORDS bit is set" {
         let _ = st.set_bool("autoCapsBox", true)
         let k = kb.keyboard.load("data", st.clone())?
         kb.keyboard.set_language(mut k, .Ru)
-        kb.keyboard.set_input(mut k, 1, 16384)
+        kb.keyboard.set_input(mut k, 1, 16384, 0)
         for c in "привет".chars() {
             let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
         }
@@ -1619,7 +1636,7 @@ test "autocaps only sentence start unless CAP_MODE_WORDS bit is set" {
         assert kb.keyboard.text_of(k) == "Привет мир"
         let k2 = kb.keyboard.load("data", st.clone())?
         kb.keyboard.set_language(mut k2, .Ru)
-        kb.keyboard.set_input(mut k2, 1, 8192)
+        kb.keyboard.set_input(mut k2, 1, 8192, 0)
         for c in "привет".chars() {
             let _ = kb.keyboard.tap_key(mut k2, std.text.from_scalar(c))
         }
