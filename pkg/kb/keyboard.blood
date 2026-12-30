@@ -1131,7 +1131,6 @@ pub fn choose_candidate(mut k: Keyboard, index: u64) -> bool {
         let opt = k.swipe.clone()
         match opt {
             .Some(s) => {
-                let old = s.chosen.clone()
                 let cand = s.candidates[index].clone()
                 let new_cased = cased(k, cand)
                 let new_text = "${s.lead}${new_cased}${s.trail}"
