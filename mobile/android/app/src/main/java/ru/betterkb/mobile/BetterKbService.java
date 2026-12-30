@@ -172,8 +172,8 @@ public class BetterKbService extends InputMethodService {
     @Override
     public void onStartInputView(EditorInfo info, boolean restarting) {
         super.onStartInputView(info, restarting);
-        if (keyboardView == null || !keyboardView.isReady()) return;
-        updateNavigationBarInset();
+        if (keyboardView == null) return;
+        if (keyboardView.isReady()) updateNavigationBarInset();
         String savedLang = keyboardView.rememberedLanguage();
         if (!savedLang.isEmpty()) {
             keyboardView.setLanguage(savedLang);

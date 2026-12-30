@@ -130,6 +130,12 @@ public class KeyboardView extends View {
     private String spaceLabelMode = "layout";
     private String sizeKey = "M";
     private float sizeScale = 1f;
+    private boolean hasPendingInput = false;
+    private int pendingInputType = 0;
+    private int pendingCapsMode = 0;
+    private int pendingImeOptions = 0;
+    private boolean hasPendingText = false;
+    private String pendingText = "";
 
     public KeyboardView(Context context) {
         this(context, null);
@@ -260,6 +266,14 @@ public class KeyboardView extends View {
             } else if (!saved.equals(currentTheme) && !engine.setTheme(saved)) {
                 engine.setTheme("Midnight");
             }
+            if (hasPendingInput) {
+                engine.setInput(pendingInputType, pendingCapsMode, pendingImeOptions);
+                hasPendingInput = false;
+            }
+            if (hasPendingText) {
+                engine.setText(pendingText);
+                hasPendingText = false;
+            }
             engine.refresh();
             lastText = engine.text();
             lastLayoutKey = engine.layoutKey();
@@ -307,8 +321,12 @@ public class KeyboardView extends View {
 
     /** External text reset (IME field sync or demo EditText change) without a listener callback. */
     public void resetText(String value) {
-        if (!isReady()) return;
         String v = value == null ? "" : value;
+        if (!isReady()) {
+            hasPendingText = true;
+            pendingText = v;
+            return;
+        }
         engine.setText(v);
         lastText = engine.text();
         invalidate();
@@ -400,7 +418,13 @@ public class KeyboardView extends View {
     }
 
     public void setInput(int inputType, int capsMode, int imeOptions) {
-        if (!isReady()) return;
+        if (!isReady()) {
+            hasPendingInput = true;
+            pendingInputType = inputType;
+            pendingCapsMode = capsMode;
+            pendingImeOptions = imeOptions;
+            return;
+        }
         engine.setInput(inputType, capsMode, imeOptions);
         syncFromEngine();
     }
