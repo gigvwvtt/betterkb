@@ -770,16 +770,22 @@ pub fn with_emoji(entries: [str], selected: u64, emoji: Option<str>) -> WithEmoj
 }
 
 pub fn context_score(word: str, text: str, next: kb.nextword.NextWords) -> i64 {
-    let model = match next.model {
-        .Some(m) => m,
-        .None => return 0,
-    }
     if word.is_empty() || text.is_empty() || word.contains(" ") {
         return 0
     }
     let t = if text.ends_with(" ") { text.clone() } else { "${text} " }
-    let ctx = kb.nextword.context(t)
-    let p1 = match ctx.1 {
+    context_score_ctx(kb.nextword.context(t), word, next)
+}
+
+fn context_score_ctx(ctx: (Option<str>, Option<str>), word: str, next: kb.nextword.NextWords) -> i64 {
+    let model = match next.model {
+        .Some(m) => m,
+        .None => return 0,
+    }
+    if word.is_empty() || word.contains(" ") {
+        return 0
+    }
+    let p1 = match ctx.1.clone() {
         .Some(v) => v,
         .None => return 0,
     }
@@ -787,7 +793,7 @@ pub fn context_score(word: str, text: str, next: kb.nextword.NextWords) -> i64 {
         return 0
     }
     let lc = lower(word)
-    let p2: Option<str> = match ctx.0 {
+    let p2: Option<str> = match ctx.0.clone() {
         .Some(v) => {
             if v.starts_with("\u{0}") { .None } else { .Some(v) }
         }
@@ -827,8 +833,10 @@ pub fn rerank(entries: [str], selected: u64, text: str, next: kb.nextword.NextWo
     }
     let any = false
     let order: Vec<u64> = []
+    let ctx_text = if text.ends_with(" ") { text.clone() } else { "${text} " }
+    let ctx = kb.nextword.context(ctx_text)
     for i in i_max..entries.len() {
-        let s = if is_emoji(entries[i]) { 0 } else { context_score(entries[i], text, next) }
+        let s = if is_emoji(entries[i]) { 0 } else { context_score_ctx(ctx.clone(), entries[i], next) }
         scores[i] = s
         if s > 0 {
             any = true

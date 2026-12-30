@@ -421,34 +421,20 @@ pub fn Dict.suggest_prefix(d: Dict, prefix: str, max: u64) -> Vec<str> {
         }
         return out
     }
-    let bucket: u64 = if kb.text.char_count(prefix) == 1 {
-        first.to_u64()
+    let ids: [u64] = if kb.text.char_count(prefix) == 1 {
+        d.by_first[first.to_u64()].view_of()
     } else {
         let second = d.alpha_index(kb.text.cp_index(prefix, 1))
         if second < 0 {
             return out
         }
-        (first.to_u64() * d.n_alpha) + second.to_u64()
-    }
-    let count = if kb.text.char_count(prefix) == 1 {
-        d.by_first[bucket].len()
-    } else {
-        d.by_prefix2[bucket].len()
+        d.by_prefix2[(first.to_u64() * d.n_alpha) + second.to_u64()].view_of()
     }
     let i: u64 = 0
-    while i < count {
-        let id = if kb.text.char_count(prefix) == 1 {
-            d.by_first[bucket][i]
-        } else {
-            d.by_prefix2[bucket][i]
-        }
-        let e = d.entries[id].clone()
-        if e.count == 0 && !e.user {
-            i += 1
-            continue
-        }
-        if e.text.starts_with(prefix) {
-            out.push(d.display_of(e.text))
+    while i < ids.len() {
+        let e = d.entries[ids[i]]
+        if (e.count != 0 || e.user) && e.text.starts_with(prefix) {
+            out.push(d.display_of(e.text.clone()))
             if out.len() >= max {
                 break
             }
