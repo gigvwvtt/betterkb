@@ -1,5 +1,11 @@
 # betterkb design — Blood port of Fleksy 11.2.1-3672-RU (Wave RU)
 
+> Historical design note (initial core port). The later asset/ML/language port
+> supersedes the "Non-goals" below: fonts, 166 themes, FLsa `.jet` archives,
+> English `nwpv3.idx` next-word model, emoji ML weights/inference and the
+> 49-language registry/dictionaries are now ported — see `docs/feature-matrix.md`
+> and `docs/reverse-engineering.md`.
+
 ## Intent
 
 Build an open-source Blood implementation of the keyboard engine behind the

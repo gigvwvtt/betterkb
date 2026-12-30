@@ -8,10 +8,15 @@
 > **Честно о полноте.** Перенесено и покрыто тестами ядро клавиатуры: раскладки,
 > набор, автокоррекция, предсказания слов и следующего слова, свайп-набор (полный
 > порт `RussianSwipeCompact`), ранжирование кандидатов, редактор с undo/redo,
-> буфер обмена, эмодзи, темы, расширения, лаунчер, офлайн-политика. **Не перенесены**
-> Android-оболочка (IME-сервис, Activity, настройки, Material You, Play Billing,
-> Firebase/аналитика, облачный магазин, шрифты) и проприетарные `.jet`-ресурсы
-> (английская next-word модель, веса нейросетей, 166 тем APK). Подробная матрица
+> буфер обмена, эмодзи, темы, расширения, лаунчер, офлайн-политика, а также
+> проприетарные ассеты из APK: 17 шрифтов, 166 тем (115 + 51), FLsa-архивы `.jet`
+> (оказались не зашифрованы), английская next-word модель `nwpv3.idx`, веса и
+> инференс эмодзи-нейросети (`emoji_net.pt`), словари `.cereal` и все 49 кодов
+> языков из `lang_packs.txt` с открытыми частотными словарями FrequencyWords.
+> **Не перенесены** Android-оболочка (IME-сервис, Activity, настройки, Material You,
+> Play Billing, Firebase/аналитика, облачный магазин), обход нативных DAWG-словарей
+> и нейросетевой свайп; проприетарные `.jet`-паки для остальных 47 языков не входили
+> в APK (грузились из облака) и заменены открытыми словарями. Подробная матрица
 > функций и пробелов — в [docs/feature-matrix.md](docs/feature-matrix.md),
 > отчёт о реверс-инжиниринге — в [docs/reverse-engineering.md](docs/reverse-engineering.md).
 
@@ -22,7 +27,7 @@
 
 ```powershell
 cd D:\repos\personal\betterkb
-blood test                       # 54 теста: движок, свайп, RNW2, редактор, CLI
+blood test                       # 76 тестов: движок, свайп, RNW2/nwpv3, ассеты, языки, ML, CLI
 blood check
 blood lint                       # только advice-подсказки, без warning'ов
 
@@ -30,9 +35,16 @@ cd app\betterkb
 blood run -- features            # карта функций
 blood run -- swipe ru привет     # свайп по идеальной траектории
 blood run -- next ru "я "        # предсказание следующего слова (RNW2)
+blood run -- next en "hello "    # английская next-word модель (nwpv3.idx)
 blood run -- autocorrect ru превет
 blood run -- layout ru
-blood run -- theme Midnight
+blood run -- layout de-DE        # раскладка любого из 49 языков
+blood run -- dict de der         # открытый словарь FrequencyWords
+blood run -- languages           # все 49 кодов языков
+blood run -- fonts               # 17 шрифтов из APK
+blood run -- theme TValentine    # любая из 166 тем APK
+blood run -- emoji-ml birthday   # инференс emoji_net (TorchScript веса)
+blood run -- emoji-keywords justice
 blood run -- emoji heart
 blood run -- repl                # интерактивный симулятор клавиатуры
 
@@ -82,9 +94,14 @@ text: Привет. |
 | `pkg/kb/swipe.blood` | обобщённый порт `RussianSwipeCompact` (формы слов, эндпойнт-бакеты, редкие слова, shifted/aligned recovery) + `Trace` классификация жестов |
 | `pkg/kb/swipe_rank.blood` | `WaveSwipeRank`: обучение выбору кандидатов, контекстные предпочтения, auto-ё, typed choice, revert |
 | `pkg/kb/nextword.blood` | парсер RNW2 (`ru_next_words.bin`, 60001 слово, биграммы, триграммы, 698 пар `ё`), `WaveNextModel`/`WaveNextWords`/`WaveNextLearned` |
+| `pkg/kb/jet.blood` | парсер FLsa `.jet`-архивов: заголовок, info-записи, TOC, извлечение файлов |
+| `pkg/kb/en_next.blood` | английская next-word модель из `context/nwpv3.idx` (52811 слов, 9434 подсказки): learned-пары + подсказки + unigram-fallback |
+| `pkg/kb/emoji_ml.blood` | `.cereal`-словари эмодзи, веса `emoji_net` (TorchScript→f32) и полный инференс GRU/Linear, поиск по ключевым словам |
+| `pkg/kb/fonts.blood` | реестр 17 шрифтов APK (FleksyFont + Roboto-Bold/flicon/NotoColorEmoji), размеры, SFNT-проверка |
+| `pkg/kb/languages.blood` | реестр всех 49 кодов языков: алфавиты, 3-рядные раскладки, RTL, привязка к открытым словарям |
 | `pkg/kb/blocked.blood` | `WaveBlockedWords`: блок-лист и junk-токены `ru_engine_junk.txt` |
 | `pkg/kb/emoji.blood` | `WaveEmoji` (`exact`/`stem` правила для русского) + поиск по ключевым словам (emojilib) |
-| `pkg/kb/themes.blood` | схема тем Fleksy и chameleon-цвета приложений |
+| `pkg/kb/themes.blood` | схема тем Fleksy (166 тем из APK + метаданные), chameleon-цвета приложений (40) |
 | `pkg/kb/extensions.blood` | реестр расширений, слоты (3), миграция `WaveExtensions` (удаление highlights/GIF) |
 | `pkg/kb/settings.blood` | ключи/дефолты `WaveSettings`, `WaveTypingDefaults` |
 | `pkg/kb/editor.blood` | редактор, undo/redo с коалесценцией `WaveHistory`, буфер обмена `WaveClipboard` (10 записей), удаление слов `WaveEdit` |
@@ -105,13 +122,25 @@ text: Привет. |
   (`data/en_frequency_notice.txt`).
 - `data/ru_next_words.bin` — Russian next-word таблица RNW2 из APK (данные мода Wave);
   формат восстановлен из `WaveNextModel.java` и проверен побайтово.
+- `data/en_nwpv3.idx` — английская next-word таблица `context/nwpv3.idx` из
+  `resourceArchive-en-US.jet`; `data/jet/` — исходные FLsa-архивы en-US/ru-RU и
+  извлечённые настройки/раскладки/DAWG; формат `.jet` оказался незашифрованным.
+- `data/ml/` — `emoji_dictionary.cereal`, `emoji_keywords.cereal`,
+  `emoji_net.pt`, `emoji_net.mlmodel`, `main_char_dictionary.txt` из en-US `.jet`,
+  а также извлечённые f32-веса `emoji_net_weights.bin`.
+- `data/fonts/` — 17 шрифтов из APK (`assets/fonts/*` + `NotoColorEmojiCompat.ttf`),
+  происхождение и лицензионный статус — в `data/fonts/NOTICE.md`.
+- `data/themes.tsv` (166 тем), `data/theme_catalog/themes.json` и
+  `fleksy-plain-themes.json`, `data/chameleon.tsv` (40 приложений) — из APK.
+- `data/languages.tsv` + `data/dicts/` — реестр 49 кодов из APK и 38 открытых
+  словарей [hermitdave/FrequencyWords](https://github.com/hermitdave/FrequencyWords)
+  (CC BY-SA 4.0, см. `data/dicts/NOTICE.md`); для en-* используется `data/en_50k.txt`,
+  для ru-RU — `data/ru_swipe_frequency.txt`.
 - `data/emoji_rules.tsv` — извлечено из `WaveEmoji.java` (правила русского ввода эмодзи).
 - `data/emoji_keywords.tsv` — [muan/emojilib](https://github.com/muan/emojilib), MIT
   (`data/emoji_keywords_notice.txt`).
-- `data/themes.tsv`, `data/chameleon.tsv`, `data/extensions.tsv` — авторский
-  открытый набор тем/цветов и метаданные расширений (проприетарные `themes.json`/
-  `fleksy-plain-themes.json` из APK не копировались).
-- `data/ru_engine_junk.txt`, `data/lang_packs.txt` — из APK.
+- `data/extensions.tsv` — метаданные расширений; `data/ru_engine_junk.txt`,
+  `data/lang_packs.txt` — из APK.
 
 ## Реверс-инжиниринг
 

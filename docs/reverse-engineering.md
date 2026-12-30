@@ -16,7 +16,7 @@
 |---|---|
 | `classes.dex`, `classes2.dex`, `classes3.dex` | 4651464 / 3816668 / 363964 bytes; app code in `co.thingthing.fleksy.*`, `com.syntellia.fleksy.*`, plus the Wave RU mod in `fleksy.ru.test.*` (`classes3.dex`) |
 | `lib/arm64-v8a/libFleksy.so` | 23,192,760 bytes; native Fleksy C++ engine with JNI entry points (`FleksyAPI_*`, `FLUserWordManager_*`), language pack reader (`jet_explorer`), NLP/emoji/swipe models |
-| `assets/encrypted/resourceArchive-ru-RU.jet`, `resourceArchive-en-US.jet` | FLsa resource archives (encrypted/compressed payloads; not decrypted) with `ctx/file1.idx`, `file2.idx`, `nwpv3.idx`, `engine/settings.json`, keyboard JSONs, DAWG wordlists, `emoji_*.mlmodel/.pt/.cereal`, `main_char_dictionary.txt` |
+| `assets/encrypted/resourceArchive-ru-RU.jet`, `resourceArchive-en-US.jet` | Plain **FLsa** resource archives (not encrypted): 16-byte header, info records (TOC 11/17 files, language tag, commit hashes), payload slices aligned to 4 bytes with `0xff` padding. Contain `context/file1.idx`, `file2.idx`, en `context/nwpv3.idx`, `engine/settings.json`, keyboard JSONs, DAWG wordlists, `swipe/emoji_*.mlmodel/.pt/.cereal`, `swipe/main_char_dictionary.txt` |
 | `assets/ru_swipe_frequency.txt` | 5,045,635 bytes, 234,055 lines `word count` (UTF-8), added by Wave RU mod |
 | `assets/ru_next_words.bin` | 4,631,328 bytes, RNW2 next-word table added by Wave RU mod |
 | `assets/ru_engine_junk.txt` | junk tokens of the Russian dictionary removed at start |
@@ -107,10 +107,49 @@ word ids 1..40.
   Cost = `ln(400000/count + 1) * 0.025`, weight 0 → rare, cost 0.325.
 - `en_50k.txt` (FrequencyWords OpenSubtitles 2018) added as open English
   unigram dictionary; tokens such as `'s` are skipped by the alphabet filter.
-- `.jet` payloads: directory lists resources and sizes, payload starts at
-  `16 + dirsize` and is not trivially readable (opaque compressed/encrypted
-  container; native `jet_explorer` reader). Not decrypted for this port; English
-  next-word model from `context/nwpv3.idx` therefore not extracted.
+- `.jet` archives are **not encrypted**: disassembly of
+  `FLResourceArchive::parseArchive`/`parseTableOfContents`/`FLFileForFileName`
+  in `libFleksy.so` and direct inspection show a plain FLsa container
+  (`FLsa` + u16 jet_major/minor + u32 toc_bytes + u32 payload_bytes; info records
+  `[u32 type][u32 len][bytes]` padded with `0xff`; type 1 TOC
+  `u32 count`, `count * [u32 size][NUL name]`; type 3 language tag; type 2/4/5
+  hashes; payload slices aligned to 4 bytes). `pkg/kb/jet.blood` parses it and
+  `data/jet/` keeps raw archives plus extracted JSON/keyboard/DAWG files.
+- `context/nwpv3.idx` (en-US, 1,124,678 bytes): unaligned little-endian:
+  `u8 version=1`, `u32 word_count=52811`, `u32 reserved`, then `word_count *
+  {u64 len, UTF-8 word}`; `u64 hint_count=9434`, then `hint_count *
+  {u64 key_len, key, u64 val_len, "idx,idx,..."}` where indices point into the
+  word list. Keys are byte-sorted; native tries lowercased input then original
+  case. Examples: `I -> don't,have,was,think,just`; `the -> same,first,best,
+  way,only`; `hello -> to,there,I,my,and`; `. -> I,the,you,and,I'm`.
+  `pkg/kb/en_next.blood` parses it and combines learned pairs + hints + unigram
+  fallback (top of the word list).
+- Emoji ML assets: `emoji_dictionary.cereal` (u8 version=1, u64 1338, entries
+  `{u64 emoji_len, emoji, u64 kw_count, kw*}`), `emoji_keywords.cereal`
+  (1649 entries, each with 2 categories `search`/`suggestions`), and
+  `emoji_net.pt` (TorchScript zip, 9 raw float32 tensors: Embedding 184x10,
+  Linear 25->20, GRU 200->64, Linear 64->200). Native `forwardEmojiPrediction`
+  uses `swipe/main_char_dictionary.txt` (184 chars, `_`=0 pad), input shape
+  `{1,50,25}` (up to 50 words, last 25 Unicode scalars, unknown=0), fixed 50 GRU
+  steps; output class `i` maps to `emoji_dictionary.entries[i].emoji` via
+  `ModelBaseImpl::getEmoji`. `pkg/kb/emoji_ml.blood` implements the full forward
+  pass in f64 (verified within 0.001 of a numpy reference); `emoji_net.mlmodel`
+  is preserved unused.
+- Fonts: `assets/fonts/*` (14 FleksyFont files from `com.syntellia.fleksy.fonts.a`)
+  plus `Roboto-Bold.ttf`, `flicon.ttf`, `NotoColorEmojiCompat.ttf` — 17 files
+  copied to `data/fonts/` with SFNT magic/size checks.
+- Themes: `assets/themes.json` has 115 themes, `assets/fleksy-plain-themes.json`
+  has 51 (166 total); flattened to `data/themes.tsv` with extra metadata and
+  full JSON catalogs preserved in `data/theme_catalog/`. `chameleon.json` has 37
+  app colors (40 after merging the three existing open entries).
+- Languages: `data/lang_packs.txt` actually lists 49 codes (not 48) — ar-AR,
+  bg-BG, ca-ES, cs-CZ, da-DK, de-DE, el-GR, five en-* variants, five es-*
+  variants, et-EE, eu-ES, fi-FI, two fr-*, gl-ES, he-IL, hr-HR, hu-HU, id-ID,
+  it-IT, ja-JP, ko-KR, lt-LT, lv-LV, mk-MK, ms-MY, nb-NO, nl-NL, pl-PL, two
+  pt-*, ro-RO, ru-RU, sk-SK, sl-SI, sq-AL, sr-RS, sv-SE, tl-PH, tr-TR, uk-UA,
+  vi-VN. Only ru-RU/en-US packs are bundled in the APK; the other packs were
+  downloaded at runtime, so betterkb supplies open FrequencyWords lists
+  (CC BY-SA 4.0, 38 shared files) plus alphabets/layouts/RTL metadata.
 - Native `libFleksy.so` exports (`llvm-nm -D`): ~120 `Java_com_syntellia_fleksy_api_*`
   JNI functions (typing engine, predictions, swipe, emoji search, layout queries,
   user dictionary, data collection) and a large C++ symbol table (FLKeyboard,
@@ -123,11 +162,16 @@ word ids 1..40.
   `WaveRussian.Trace`, `WaveBlockedWords`, `WaveSettings`, `WaveHistory`,
   `WaveClipboard`, `WaveEdit`, `WaveEmoji`, `WaveExtensions`, `WaveOffline`,
   `WavePrivacy`, `WaveLauncher`) were ported to Blood and covered by unit tests.
-- The opaque native C++ engine (`libFleksy.so`) and encrypted `.jet` archives were
-  not reverse-engineered at instruction level. Their user-visible behavior for
-  Russian/English typing was reimplemented in Blood (autocorrect, suggestions,
-  predictions, layouts) with documented simplifications: no neural swipe/emoji
-  models, no English RNW2 bigram/trigram table, no touch-noise adaptation.
-- Android UI/service shell, billing, cloud store, Firebase/ads, fonts and
-  proprietary assets are intentionally excluded (the Wave build itself is an
-  offline mod that removes trackers/cloud apps).
+- The native C++ engine (`libFleksy.so`) was not ported at instruction level.
+  Its user-visible behavior for Russian/English typing was reimplemented in
+  Blood (autocorrect, suggestions, predictions, layouts); the data formats and
+  preprocessing needed for the `.jet` archives, English `nwpv3.idx` next-word
+  model and emoji neural network were reverse-engineered and ported.
+- Remaining limitations: native DAWG wordlist traversal (`wordlist-master-ASCII.dawg`)
+  is not parsed (raw DAWG files are extracted; open FrequencyWords dictionaries
+  drive suggestions/swipe); native touch-noise/neural swipe models are not
+  ported; `emoji_net.mlmodel` is kept but unused (TorchScript weights drive the
+  Blood inference); the proprietary `.jet` packs for the other 47 language codes
+  were cloud downloads not present in the APK, replaced by open dictionaries;
+  Android UI/service shell, billing, cloud store and Firebase/ads remain out of
+  scope (Wave build is an offline mod that removes trackers/cloud apps).

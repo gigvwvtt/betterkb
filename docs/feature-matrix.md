@@ -17,7 +17,7 @@ Android/platform/proprietary surface outside the Blood engine.
 | Typo guard | `typo_guard` setting respected (no 1-letter corrections, limits) | partial | simplified heuristic |
 | Current-word suggestions | prefix + fuzzy suggestions, emoji candidate | ported | `refresh_candidates` |
 | Next-word RU | RNW2 parser, bigrams/trigrams, after-unknown fill, yo spelling, learned pairs + decay, context rules | ported | `pkg/kb/nextword.blood`, 60001-word real model tested |
-| Next-word EN | learned pairs, common-hint table, unigram frequency fallback | partial | no English bigram/trigram model (inside encrypted `.jet`) |
+| Next-word EN | learned pairs, nwpv3 hint table, unigram frequency fallback | ported | `pkg/kb/en_next.blood`; extracted `context/nwpv3.idx` (52811 words, 9434 hint keys) via `pkg/kb/jet.blood`; wired into `Keyboard` |
 | Swipe typing RU | `RussianSwipeCompact`: endpoints, word shape, 24-sample distance, rounded/aligned error, rare/common lists, close-form and endpoint recovery, spelling map | ported | `pkg/kb/swipe.blood`, `swipe_geom.blood`; real gazetteer tested |
 | Swipe typing EN | same generalized matcher on QWERTY + `en_50k` | ported | generalized alphabet/layout |
 | Swipe ranking | preference learning, context preference, auto-ё, top 4, typed-choice memory, revert counts | ported | `pkg/kb/swipe_rank.blood` |
@@ -31,7 +31,7 @@ Android/platform/proprietary surface outside the Blood engine.
 | Emoji search | keyword search, ranking | ported | emojilib keywords (1914 emoji) |
 | Emoji categories/skin UI | categories, skin variations, recents | not ported | UI/data layer of Fleksy |
 | Settings | WaveSettings 6 toggles + typing defaults + theme/language/offline | ported (model) | `pkg/kb/settings.blood`; Android settings screens not ported |
-| Themes | schema, gradient, colors, companion, chameleon app colors, list/select | ported (open 12-theme set) | proprietary 115+51 theme assets omitted |
+| Themes | schema, gradient, colors, companion, chameleon app colors, list/select | ported (166 APK themes) | `data/themes.tsv` from `assets/themes.json` (115) + `fleksy-plain-themes.json` (51); full catalogs in `data/theme_catalog/`; `data/chameleon.tsv` 40 apps; `pkg/kb/themes.blood` |
 | Extensions | registry, slot costs (max 3), active storage, Wave migration, toggle | ported | `pkg/kb/extensions.blood`; numbers/editor/launcher behavior partially |
 | Launcher | max 6 pinned apps, filter, reorder, add/remove, floating flag | ported (data model) | actual Android launch intent not possible on desktop |
 | Editor | text editing, cursor/word/home/end, selection, cut/copy/paste, word deletion, delete surrounding | ported | `pkg/kb/editor.blood` |
@@ -55,21 +55,28 @@ Android/platform/proprietary surface outside the Blood engine.
 | Launcher/settings/onboarding activities, Material UI | not ported | |
 | WebStore theme/extension store, Play Billing, coins/achievements | intentionally not ported | offline build removes cloud/store |
 | Firebase, Amplitude, ads, tracking | intentionally not ported | offline privacy policy filters/removes them |
-| Native `libFleksy.so` C++ engine (JNI) | replaced by Blood port for RU/EN core | not reverse-engineered at instruction level |
-| Encrypted `.jet` language packs, DAWG, ML models, emoji prediction nets | not ported | opaque container; key features reimplemented |
-| Fonts (`NotoColorEmoji`, FiraSans, etc.), res/drawables | not ported | proprietary/asset size; CLI uses terminal Unicode |
-| Japanese/other 46 language packs | not ported | API lists supported codes; RU/EN implemented |
+| Native `libFleksy.so` C++ engine (JNI) | replaced by Blood port for RU/EN core + EN next-word | only data formats/preprocessing needed for port were reverse-engineered at instruction level |
+| `.jet` language packs | ported (FLsa reader) | Container is a plain FLsa archive, not encrypted: `pkg/kb/jet.blood` parses header/TOC/entries; `data/jet/` holds raw en-US/ru-RU archives and extracted JSON/keyboard/wordlist files |
+| English next-word model (`nwpv3.idx`) | ported | `pkg/kb/en_next.blood`: 52811 words, 9434 hints, learned pairs + hints + unigram fallback |
+| Emoji ML models (`emoji_net.pt/.mlmodel`, `.cereal` dicts) | ported | `data/ml/` + `pkg/kb/emoji_ml.blood`: `emoji_dictionary.cereal` (1338), `emoji_keywords.cereal` (1649), TorchScript weight loader and full GRU/Linear inference verified against Python reference; CoreML `.mlmodel` preserved but unused |
+| DAWG wordlists (`wordlist-master-ASCII.dawg`) | partial | extracted raw DAWG files from both `.jet` archives; native DAWG traversal not parsed (typing/swipe use open FrequencyWords dictionaries) |
+| Fonts (`NotoColorEmoji`, FiraSans, Gilroy, etc.) | ported (assets + registry) | 17 APK fonts in `data/fonts/` + `pkg/kb/fonts.blood` (`fonts`/`font` CLI); terminal UI still renders Unicode text |
+| Other language packs | ported (open dictionaries) | `data/lang_packs.txt` has 49 codes (not 48); `data/languages.tsv` + `pkg/kb/languages.blood` cover all 49 with alphabets, 3-row layouts, RTL flags and 38 open FrequencyWords dictionaries in `data/dicts/` (CC BY-SA 4.0); original proprietary `.jet` packs for other languages were cloud downloads, not in the APK |
 | Voice input, contacts, GIF/highlights extension | not ported | Android integrations/cloud |
 | Offline file cleanup of tracker files | not ported | predicate list available; no Android private storage in CLI |
 
 ## Tests
 
-`blood test` in the workspace runs 54 tests covering: text/Unicode, layouts,
-arrangement, frequency dictionary loading/filtering/costs, user words, fuzzy and
-prefix suggestions, RNW2 parsing and real 60001-word model prediction, learned
-pairs decay/forget, swipe geometry, trace classification, real Russian and English
-ideal-gesture decoding, swipe ranking/preferences/auto-ё/typed choices, blocked
-words, emoji rules/search, themes, extensions slots/migration, settings defaults,
+`blood test` in the workspace runs 76 tests covering: text/Unicode,
+layouts, arrangement, frequency dictionary loading/filtering/costs, user words,
+fuzzy and prefix suggestions, RNW2 parsing and real 60001-word model prediction,
+learned pairs decay/forget, FLsa `.jet` archive parsing/extraction, `nwpv3.idx`
+English hints/learned/unigram prediction, swipe geometry, trace classification,
+real Russian and English ideal-gesture decoding, swipe ranking/preferences/auto-ё/
+typed choices, blocked words, emoji rules/search, `emoji_dictionary.cereal`/
+`emoji_keywords.cereal`/`emoji_net` inference (verified vs Python reference),
+166 extracted themes + chameleon colors, 17 APK fonts, 49-language registry +
+open dictionaries + generic layouts, extensions slots/migration, settings defaults,
 editor coalescing/undo/redo, clipboard history, privacy, launcher, integrated
 Keyboard (Russian/English typing, autocorrect, next-word, swipe, cycling, revert,
 themes, emoji, blocking, clipboard), and CLI/REPL command behavior.
