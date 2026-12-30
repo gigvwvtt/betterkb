@@ -669,6 +669,35 @@ fn predict_next_word(mut k: Keyboard) {
             }
         }
     }
+    if k.settings.emoji_suggestions {
+        match kb.row_logic.previous_word(tb.clone()) {
+            .Some(prev_w) => match k.emoji_rules.for_word(prev_w) {
+                .Some(em) => {
+                    let exists = false
+                    for w in list {
+                        if w == em {
+                            exists = true
+                        }
+                    }
+                    if !exists {
+                        let out: Vec<str> = []
+                        if list.is_empty() {
+                            out.push(em)
+                        } else {
+                            out.push(list[0].clone())
+                            out.push(em)
+                            for i in 1..list.len() {
+                                out.push(list[i].clone())
+                            }
+                        }
+                        list = out
+                    }
+                }
+                .None => {}
+            },
+            .None => {}
+        }
+    }
     k.candidates = list
     if !k.candidates.is_empty() {
         k.candidate_kind = .NextWord
@@ -1123,7 +1152,11 @@ pub fn swipe_points(mut k: Keyboard, xs: [f64], ys: [f64], duration_ms: i64) -> 
     if ranked.is_empty() {
         return false;
     }
-    let first = cased(k, ranked[0].clone())
+    let cased_ranked: Vec<str> = []
+    for w in ranked {
+        cased_ranked.push(cased(k, w.clone()))
+    }
+    let first = cased_ranked[0].clone()
     let cursor = k.editor.sel_end
     let last_cp: u32 = if tb.is_empty() { 0 } else { kb.text.cp_index(tb, kb.text.char_count(tb) - 1) }
     let ta = k.editor.text_after_cursor()
@@ -1137,7 +1170,7 @@ pub fn swipe_points(mut k: Keyboard, xs: [f64], ys: [f64], duration_ms: i64) -> 
     let insert_end = cursor + kb.text.char_count(lead) + kb.text.char_count(first) + kb.text.char_count(trail)
     k.has_autocorrect = false
     k.swipe = .Some(SwipeSession {
-        candidates: ranked.clone(),
+        candidates: cased_ranked.clone(),
         index: 0,
         insert_start: cursor,
         insert_end: insert_end,
@@ -1148,7 +1181,7 @@ pub fn swipe_points(mut k: Keyboard, xs: [f64], ys: [f64], duration_ms: i64) -> 
         pre_sel: pre_sel,
         chosen: first.clone(),
     })
-    k.candidates = ranked
+    k.candidates = cased_ranked
     k.candidate_kind = .Swipe
     if k.settings.record_gestures {
         let msg = "swipe ${first} -> ${k.candidates[0]}"
@@ -1165,8 +1198,7 @@ pub fn choose_candidate(mut k: Keyboard, index: u64) -> bool {
         let opt = k.swipe.clone()
         match opt {
             .Some(s) => {
-                let cand = s.candidates[index].clone()
-                let new_cased = cased(k, cand)
+                let new_cased = s.candidates[index].clone()
                 let new_text = "${s.lead}${new_cased}${s.trail}"
                 let expected = "${s.lead}${s.chosen}${s.trail}"
                 let current = kb.text.char_slice(k.editor.text, s.insert_start, s.insert_end)
@@ -1174,7 +1206,7 @@ pub fn choose_candidate(mut k: Keyboard, index: u64) -> bool {
                     return false
                 }
                 k.editor.replace_range(s.insert_start, s.insert_end, new_text)
-                let top = cased(k, s.candidates[0].clone())
+                let top = s.candidates[0].clone()
                 let mut_ns = s
                 mut_ns.index = index
                 mut_ns.insert_end = mut_ns.insert_start + kb.text.char_count(mut_ns.lead) + kb.text.char_count(new_cased) + kb.text.char_count(mut_ns.trail)
@@ -1807,6 +1839,37 @@ test "Russian swipe inserts word, cycling and revert work" {
         assert kb.keyboard.text_of(k) == "П "
         kb.keyboard.side_flick(mut k, false)
         assert kb.keyboard.text_of(k) == "П. "
+    }
+}
+
+test "swipe accepts straight-line words like мама" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data", kb.settings.defaults())?
+        kb.keyboard.set_language(mut k, .Ru)
+        let sl = match kb.keyboard.swipe_layout(k) { .Some(v) => v, .None => return }
+        let xs: Vec<f64> = []
+        let ys: Vec<f64> = []
+        for c in "мама".chars() {
+            let idx = kb.swipe.alpha_index_of(kb.text.RU_ALPHABET, c)
+            let iu = idx.to_u64()
+            let x = sl.x[iu] * sl.width
+            let y = sl.y[iu] * sl.height
+            if !xs.is_empty() {
+                let px = xs[xs.len() - 1]
+                let py = ys[ys.len() - 1]
+                for t in 1..8 {
+                    let f = t.to_f64() / 8.0
+                    xs.push(px + (x - px) * f)
+                    ys.push(py + (y - py) * f)
+                }
+            }
+            xs.push(x)
+            ys.push(y)
+        }
+        let _ = kb.keyboard.swipe_points(mut k, xs.view_of(), ys.view_of(), 300)
+        assert kb.keyboard.text_of(k) == "Мама "
+        assert k.candidate_kind == .Swipe
+        assert k.candidates[0] == "Мама"
     }
 }
 

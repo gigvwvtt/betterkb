@@ -122,6 +122,8 @@ pub fn serialize(k: kb.keyboard.Keyboard) -> str {
         push_line(mut out, "choice_revert\t${esc(key)}\t${k.choices.revert.lookup(key) ?? 0}")
     }
     // learned pairs
+    push_line(mut out, "learned_tick\tru\t${k.ru_next.learned.tick}")
+    push_line(mut out, "learned_tick\ten\t${k.en_next.learned.tick}")
     for key in k.ru_next.learned.pairs.keys_view() {
         push_line(mut out, "learned_ru\t${esc(key)}\t${k.ru_next.learned.pairs.lookup(key) ?? 0}")
     }
@@ -211,6 +213,15 @@ pub fn apply(mut k: kb.keyboard.Keyboard, text: str) -> bool {
                 std.Malformed { .. } | std.Overflow { .. } => 0
             }
             k.choices.revert.insert(unesc(p[1]), v)
+        } else if kind == "learned_tick" && p.len() >= 3 {
+            let v = try { std.text.parse_u64(p[2])? } catch {
+                std.Malformed { .. } | std.Overflow { .. } => 0
+            }
+            if p[1] == "ru" {
+                k.ru_next.learned.tick = v
+            } else if p[1] == "en" {
+                k.en_next.learned.tick = v
+            }
         } else if kind == "learned_ru" && p.len() >= 3 {
             let v = try { std.text.parse_u64(p[2])? } catch {
                 std.Malformed { .. } | std.Overflow { .. } => 0

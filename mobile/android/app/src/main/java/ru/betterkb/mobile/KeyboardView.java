@@ -244,15 +244,19 @@ public class KeyboardView extends View {
                 prefs.edit().putBoolean("auto_caps_off_v1", true).apply();
             }
             String savedLang = prefs.getString("language", "");
-            if (!savedLang.isEmpty()) engine.setLanguage(savedLang);
-            String saved = getContext().getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE)
-                    .getString("theme", "");
+            if (!savedLang.isEmpty() && !savedLang.equals(engine.lang())) {
+                engine.setLanguage(savedLang);
+            }
+            String saved = prefs.getString("theme", "");
+            String currentTheme = engine.theme().key;
             if (saved.isEmpty()) {
-                if (!engine.setTheme("AMOLED") && !engine.setTheme("Midnight")) {
-                    engine.setTheme("Fresh");
+                if (!"AMOLED".equals(currentTheme)) {
+                    if (!engine.setTheme("AMOLED") && !engine.setTheme("Midnight")) {
+                        engine.setTheme("Fresh");
+                    }
                 }
                 rememberTheme();
-            } else if (!engine.setTheme(saved)) {
+            } else if (!saved.equals(currentTheme) && !engine.setTheme(saved)) {
                 engine.setTheme("Midnight");
             }
             engine.refresh();

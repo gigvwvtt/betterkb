@@ -74,7 +74,12 @@ pub fn is_word_path(xs: [f64], ys: [f64], measure: f64) -> bool {
     let offset = maximum_offset_from_chord(xs, ys, dx, dy, chord)
     if offset < 0.44 || (measure <= 1.07 * chord && offset < 0.7) {
         let absdx = if dx < 0.0 { -dx } else { dx }
-        return absdx <= 0.35 && measure >= chord + 1.4 && reverses_between_rows(ys)
+        if absdx <= 0.35 && measure >= chord + 1.4 && reverses_between_rows(ys) {
+            return true
+        }
+        // Straight or near-straight paths along a row can spell words such as
+        // "мама", "папа", or "ад". Accept them when the trace spans keys.
+        return chord >= 0.75 && measure >= 2.2
     }
     true
 }

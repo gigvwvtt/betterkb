@@ -38,7 +38,7 @@ def main():
     r = run(binary, "autocorrect", "ru", "превет")
     check("autocorrect ru превет", "привет" in r.stdout, r.stdout.strip().replace("\n", "; "))
     r = run(binary, "swipe", "ru", "привет")
-    check("swipe ru привет", "привет" in r.stdout, r.stdout.strip().replace("\n", "; "))
+    check("swipe ru привет", "привет" in r.stdout.lower(), r.stdout.strip().replace("\n", "; "))
     r = run(binary, "emoji", "heart")
     check("emoji heart", len(r.stdout.strip()) > 0)
     r = run(binary, "layout", "ru")
