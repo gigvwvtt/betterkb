@@ -111,6 +111,7 @@ public class KeyboardView extends View {
     private boolean soundEnabled = true;
     private boolean vibrateEnabled = true;
     private int bottomInset = 0;
+    private boolean spaceSwipeSwitch = false;
     private String sizeKey = "M";
     private float sizeScale = 1f;
 
@@ -356,8 +357,8 @@ public class KeyboardView extends View {
         int w = MeasureSpec.getSize(widthMeasureSpec);
         float h;
         if (isReady() && engine.layout().width > 0f) {
-            float scale = w / engine.layout().width;
-            h = stripH + engine.layout().height * scale * sizeScale + 4f * density + bottomInset;
+            float yScale = w / 1000f * sizeScale;
+            h = stripH + engine.layout().height * yScale + 4f * density + bottomInset;
         } else {
             h = stripH + 190f * density * sizeScale + bottomInset;
         }
@@ -380,7 +381,7 @@ public class KeyboardView extends View {
     }
 
     private float yScale() {
-        return xScale() * sizeScale;
+        return getWidth() / 1000f * sizeScale;
     }
 
     private float toLayoutX(float px) {
@@ -405,7 +406,7 @@ public class KeyboardView extends View {
         Engine.Layout layout = engine.layout();
         Engine.Theme theme = engine.theme();
         float scaleX = width / (layout.width > 0f ? layout.width : 1000f);
-        float scaleY = scaleX * sizeScale;
+        float scaleY = width / 1000f * sizeScale;
         float kbTop = stripH;
 
         // Background: theme gradient (bg1 -> bg2 -> bg3) or flat fill.
@@ -855,6 +856,7 @@ public class KeyboardView extends View {
         accentOptions = new ArrayList<>();
         pressedAccent = -1;
         trackpadActive = false;
+        spaceSwipeSwitch = false;
     }
 
     private void openToolbar(int index) {
@@ -903,7 +905,7 @@ public class KeyboardView extends View {
                 if (downKeyIndex >= 0) {
                     Engine.Key k = engine.layout().keys.get(downKeyIndex);
                     feedback();
-                    if (k.kind == 1 || k.kind == 5) {
+                    if (k.kind == 1) {
                         trace.add(new float[]{toLayoutX(x), toLayoutY(y)});
                     }
                     if (k.kind == 6) {
@@ -997,7 +999,18 @@ public class KeyboardView extends View {
                 }
                 if (swiping && downKeyIndex >= 0) {
                     Engine.Key startKey = engine.layout().keys.get(downKeyIndex);
-                    if (startKey.kind == 1 || startKey.kind == 5) {
+                    if (startKey.kind == 5) {
+                        float threshold = Math.max(28f * density, getWidth() * 0.06f);
+                        if (!spaceSwipeSwitch && Math.abs(dx) > threshold && Math.abs(dx) > Math.abs(dy)) {
+                            spaceSwipeSwitch = true;
+                            pressedKeyIndex = -1;
+                            cancelAccentTimer();
+                        }
+                        if (spaceSwipeSwitch) {
+                            invalidate();
+                            return true;
+                        }
+                    } else if (startKey.kind == 1) {
                         trace.add(new float[]{toLayoutX(x), toLayoutY(y)});
                         int hit = nearestLetterKey(x, y);
                         if (hit >= 0) pressedKeyIndex = hit;
@@ -1055,6 +1068,14 @@ public class KeyboardView extends View {
                 if (trackpadActive) {
                     resetTouch();
                     if (listener != null) listener.onSelectionChanged(engine.selStart(), engine.selEnd());
+                    invalidate();
+                    return true;
+                }
+                if (spaceSwipeSwitch) {
+                    resetTouch();
+                    feedback();
+                    engine.toggleLanguage();
+                    afterChange();
                     invalidate();
                     return true;
                 }

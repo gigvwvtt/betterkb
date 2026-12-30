@@ -400,7 +400,7 @@ pub fn Dict.display_of(d: Dict, lower: str) -> str {
 
 /// Fuzzy suggestions within `max_dist` edits, ordered by distance then frequency.
 pub fn Dict.suggest_fuzzy(d: Dict, word: str, max: u64, max_dist: u64, scan_limit: u64) -> Vec<(str, u64)> {
-    let found: Vec<(u64, str)> = []
+    let found: Vec<(u64, u64, str)> = []
     let plen = kb.text.char_count(word)
     let scanned = 0
     for e in d.entries {
@@ -418,16 +418,28 @@ pub fn Dict.suggest_fuzzy(d: Dict, word: str, max: u64, max_dist: u64, scan_limi
         }
         let dist = edit_distance(word, e.text, max_dist + 1)
         if dist <= max_dist {
-            found.push((dist, d.display_of(e.text)))
+            found.push((dist, e.count, d.display_of(e.text)))
         }
     }
-    found.sort()
+    found.sort_by { a, b =>
+        if a.0 != b.0 {
+            if a.0 < b.0 { .Less } else { .Greater }
+        } else if a.1 != b.1 {
+            if a.1 > b.1 { .Less } else { .Greater }
+        } else if a.2 < b.2 {
+            .Less
+        } else if a.2 > b.2 {
+            .Greater
+        } else {
+            .Equal
+        }
+    }
     let out: Vec<(str, u64)> = []
     for x in found {
         if out.len() >= max {
             break
         }
-        out.push((x.1.clone(), x.0))
+        out.push((x.2.clone(), x.0))
     }
     out
 }
@@ -477,6 +489,15 @@ test "prefix and fuzzy suggestions" {
     let f = d.suggest_fuzzy("helo", 3, 1, 1000)
     assert f.len() >= 2
     assert f[0].0 == "hello" || f[0].0 == "help" || f[0].0 == "helo"
+}
+
+test "fuzzy suggestions prefer frequent words on equal distance" {
+    let text = "праву 10\nпривет 1000\n"
+    let d = kb.dictionary.load_text(.Ru, text)
+    let f = d.suggest_fuzzy("прввт", 3, 2, 1000)
+    assert f.len() == 2
+    assert f[0].0 == "привет"
+    assert f[1].0 == "праву"
 }
 
 test "loads repository Russian frequency file" {

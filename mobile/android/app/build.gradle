@@ -49,10 +49,22 @@ android {
         versionName '0.1.0'
     }
 
+    signingConfigs {
+        dev {
+            storeFile file('betterkb-dev.keystore')
+            storePassword 'betterkb'
+            keyAlias 'betterkb'
+            keyPassword 'betterkb'
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig signingConfigs.dev
+        }
         release {
             minifyEnabled false
-            signingConfig signingConfigs.debug
+            signingConfig signingConfigs.dev
         }
     }
 

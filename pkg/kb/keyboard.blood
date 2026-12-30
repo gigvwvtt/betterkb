@@ -229,7 +229,7 @@ pub fn set_input(mut k: Keyboard, input_type: u32, caps_mode: u32) {
     let variation = input_type & 4080
     k.allow_swipe = cls == 1 && variation != 128 && variation != 144 && variation != 224
     k.caps_all = (caps_mode & 4096) != 0
-    k.caps_words = caps_mode != 0 && !k.caps_all
+    k.caps_words = (caps_mode & 8192) != 0 && !k.caps_all
     if cls == 2 && k.mode == .Letters {
         k.mode = .NumberPad
     } else if cls == 1 && k.mode == .NumberPad {
