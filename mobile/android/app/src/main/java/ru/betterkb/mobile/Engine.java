@@ -99,15 +99,7 @@ public final class Engine implements AutoCloseable {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private boolean dirty = false;
     private Runnable onCandidatesRefreshed;
-    private final Runnable candidateRefreshTask = () -> {
-        if (!nativeEngine.isOpen()) return;
-        long t0 = System.nanoTime();
-        nativeEngine.refreshCandidates();
-        refresh();
-        long ms = (System.nanoTime() - t0) / 1_000_000L;
-        Log.d("betterkb.perf", "deferredCandidates " + ms + "ms");
-        if (onCandidatesRefreshed != null) onCandidatesRefreshed.run();
-    };
+    private final Runnable candidateRefreshTask;
     private final Runnable saveTask = () -> {
         if (dirty) {
             dirty = false;
@@ -140,6 +132,15 @@ public final class Engine implements AutoCloseable {
         stateFile = new File(dataDir, "state.txt");
         long t0 = System.nanoTime();
         nativeEngine = new NativeEngine(dataDir, language);
+        candidateRefreshTask = () -> {
+            if (!nativeEngine.isOpen()) return;
+            long start = System.nanoTime();
+            nativeEngine.refreshCandidates();
+            refresh();
+            long ms = (System.nanoTime() - start) / 1_000_000L;
+            Log.d("betterkb.perf", "deferredCandidates " + ms + "ms");
+            if (onCandidatesRefreshed != null) onCandidatesRefreshed.run();
+        };
         long t1 = System.nanoTime();
         if (nativeEngine.isOpen()) {
             loadStateFile();
