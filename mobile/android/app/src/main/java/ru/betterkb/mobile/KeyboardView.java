@@ -91,6 +91,8 @@ public class KeyboardView extends View {
     private int pressedKeyIndex = -1;
     private int downCandidate = -1;
     private int pressedCandidate = -1;
+    private boolean candidateLongPressed = false;
+    private Runnable longPressCandidate;
     private int pressedToolbar = -1;
     private int downToolbar = -1;
     private boolean tracking = false;
@@ -448,6 +450,24 @@ public class KeyboardView extends View {
     }
 
     private void feedback() {
+        feedbackSound(AudioManager.FX_KEY_CLICK);
+    }
+
+    private void feedbackFor(Engine.Key key) {
+        int effect = AudioManager.FX_KEY_CLICK;
+        if (key.kind == 5) {
+            effect = AudioManager.FX_KEYPRESS_SPACEBAR;
+        } else if (key.kind == 6) {
+            effect = AudioManager.FX_KEYPRESS_DELETE;
+        } else if (key.kind == 3) {
+            effect = AudioManager.FX_KEYPRESS_RETURN;
+        } else if (key.kind == 1 || key.kind == 2 || key.kind == 14 || key.kind == 15) {
+            effect = AudioManager.FX_KEYPRESS_STANDARD;
+        }
+        feedbackSound(effect);
+    }
+
+    private void feedbackSound(int effect) {
         if (vibrateEnabled) {
             try {
                 performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
@@ -456,7 +476,7 @@ public class KeyboardView extends View {
         }
         if (soundEnabled && audio != null) {
             try {
-                audio.playSoundEffect(AudioManager.FX_KEY_CLICK, 0.6f);
+                audio.playSoundEffect(effect, 0.6f);
             } catch (Exception ignored) {
             }
         }
@@ -1006,11 +1026,20 @@ public class KeyboardView extends View {
         trace.add(new float[]{layoutX, layoutY});
     }
 
+    private void cancelCandidateLongPress() {
+        if (longPressCandidate != null) {
+            handler.removeCallbacks(longPressCandidate);
+            longPressCandidate = null;
+        }
+    }
+
     private void resetTouch() {
         downKeyIndex = -1;
         pressedKeyIndex = -1;
         downCandidate = -1;
         pressedCandidate = -1;
+        candidateLongPressed = false;
+        cancelCandidateLongPress();
         pressedToolbar = -1;
         downToolbar = -1;
         tracking = false;
@@ -1074,7 +1103,26 @@ public class KeyboardView extends View {
                     int ci = candidateAt(x, y);
                     downCandidate = ci;
                     pressedCandidate = ci;
-                    if (ci >= 0) feedback();
+                    if (ci >= 0) {
+                        feedback();
+                        final int key = ci;
+                        longPressCandidate = () -> {
+                            longPressCandidate = null;
+                            if (downCandidate != key || candidateFlickHandled || !isReady()) return;
+                            List<String> cs = engine.candidates();
+                            if (key < 0 || key >= cs.size()) return;
+                            String word = cs.get(key);
+                            if (word == null || word.isEmpty()) return;
+                            int cp = word.codePointAt(0);
+                            if (!Character.isLetter(cp)) return;
+                            candidateLongPressed = true;
+                            engine.blockWord(word);
+                            android.util.Log.d(TAG, "candidate forgotten " + word);
+                            feedback();
+                            invalidate();
+                        };
+                        handler.postDelayed(longPressCandidate, 400);
+                    }
                     invalidate();
                     return true;
                 }
@@ -1083,7 +1131,7 @@ public class KeyboardView extends View {
                 tracking = downKeyIndex >= 0;
                 if (downKeyIndex >= 0) {
                     Engine.Key k = engine.layout().keys.get(downKeyIndex);
-                    feedback();
+                    feedbackFor(k);
                     if (k.kind == 1) {
                         addTracePoint(toLayoutX(x), toLayoutY(y));
                     }
@@ -1140,6 +1188,9 @@ public class KeyboardView extends View {
                 }
                 if (downCandidate >= 0) {
                     float dy = y - downY;
+                    if (Math.abs(dy) > touchSlop || Math.abs(x - downX) > touchSlop) {
+                        cancelCandidateLongPress();
+                    }
                     if (!candidateFlickHandled && Math.abs(dy) > Math.max(20f * density, touchSlop * 1.5f)) {
                         candidateFlickHandled = true;
                         long t0 = System.nanoTime();
@@ -1290,8 +1341,9 @@ public class KeyboardView extends View {
                     int c = candidateAt(x, y);
                     int chosen = downCandidate;
                     boolean flicked = candidateFlickHandled;
+                    boolean forgotten = candidateLongPressed;
                     resetTouch();
-                    if (!flicked && c == chosen && chosen >= 0) {
+                    if (!flicked && !forgotten && c == chosen && chosen >= 0) {
                         engine.choose(chosen);
                         afterChange();
                     }
