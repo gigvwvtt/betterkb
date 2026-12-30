@@ -207,7 +207,6 @@ public class SettingsActivity extends PreferenceActivity {
         addEngineToggle(cat, "typo_guard", "Не запоминать вероятные опечатки");
         addEngineToggle(cat, "auto_learn", "Автообучение новым словам");
         addEngineToggle(cat, "doubleSpaceTapAddsPunctuation", "Двойной пробел — точка");
-        addEngineToggle(cat, "offline", "Офлайн-режим");
     }
 
     private void buildDictionary(PreferenceScreen screen) {

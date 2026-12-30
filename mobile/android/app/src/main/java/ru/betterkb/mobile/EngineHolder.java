@@ -30,6 +30,12 @@ public final class EngineHolder {
         if (!savedTheme.isEmpty()) created.setTheme(savedTheme);
         String savedLang = prefs.getString("language", "");
         if (!savedLang.isEmpty()) created.setLanguage(savedLang);
+        // Product requirement: auto-capitalization is off by default; apply the
+        // one-time migration here so Settings before first IME attach agree.
+        if (!prefs.getBoolean("auto_caps_off_v1", false)) {
+            created.setSetting("autoCapsBox", false);
+            prefs.edit().putBoolean("auto_caps_off_v1", true).apply();
+        }
         Log.d("betterkb.perf", "EngineHolder open " + ((System.nanoTime() - t0) / 1_000_000L) + "ms");
         return created;
     }

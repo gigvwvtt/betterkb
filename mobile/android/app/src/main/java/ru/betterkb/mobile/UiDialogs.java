@@ -144,14 +144,19 @@ public final class UiDialogs {
         Window w = dialog.getWindow();
         if (w != null && kv != null && !(c instanceof Activity)) {
             android.os.IBinder token = kv.getWindowToken();
-            if (token != null) {
-                WindowManager.LayoutParams lp = w.getAttributes();
-                lp.token = token;
-                lp.type = WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG;
-                w.setAttributes(lp);
+            if (token == null) {
+                dialog.dismiss();
+                return;
             }
+            WindowManager.LayoutParams lp = w.getAttributes();
+            lp.token = token;
+            lp.type = WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG;
+            w.setAttributes(lp);
         }
-        dialog.show();
+        try {
+            dialog.show();
+        } catch (RuntimeException ignored) {
+        }
     }
 
     private static void toast(Context c, String msg) {

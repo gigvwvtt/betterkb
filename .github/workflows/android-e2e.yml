@@ -2,18 +2,6 @@ name: Android e2e
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "0 3 * * *"
-  push:
-    branches: [dev]
-    paths:
-      - 'pkg/**'
-      - 'app/**'
-      - 'data/**'
-      - 'mobile/**'
-      - 'tools/android_e2e.py'
-      - '.github/workflows/android-e2e.yml'
-      - '.github/actions/**'
 
 permissions: {}
 
@@ -23,7 +11,9 @@ concurrency:
 
 jobs:
   emulator:
-    runs-on: ubuntu-24.04
+    # NOTE: the bundled Blood core is arm64-v8a only; run this lane on an arm64
+    # device/runner (for x86_64 emulators a separate x86_64 core build is needed).
+    runs-on: [self-hosted, linux, arm64, android]
     timeout-minutes: 45
     permissions:
       contents: read

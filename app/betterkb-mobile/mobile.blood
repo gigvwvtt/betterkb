@@ -422,6 +422,30 @@ pub fn bkb_tap_at(h: u64, label_raw: [u8], dx: f64, dy: f64) -> u64 {
     })
 }
 
+/// Atomic deferred tap used by the Android fast key path.
+@export("bkb_tap_deferred")
+pub fn bkb_tap_deferred(h: u64, label_raw: [u8], dx: f64, dy: f64) -> u64 {
+    let label = match utf8_arg(label_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        e.k.defer_candidates = true
+        let ok = kb.keyboard.tap_key_at(mut e.k, label.clone(), dx, dy)
+        e.k.defer_candidates = false
+        if ok { 1 } else { 0 }
+    })
+}
+
+/// Delete the previous word for the hold-swipe gesture, ignoring swipe settings.
+@export("bkb_delete_word")
+pub fn bkb_delete_word(h: u64) -> u64 {
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        kb.keyboard.delete_word(mut e.k)
+        1
+    })
+}
+
 /// Swipe typing with layout-unit coordinates. Returns 1 if handled.
 @export("bkb_swipe")
 pub fn bkb_swipe(h: u64, xs: [f64], ys: [f64], duration_ms: i64) -> u64 {
@@ -511,11 +535,54 @@ pub fn bkb_set_text(h: u64, text_raw: [u8]) -> u64 {
         .None => return 0,
     }
     std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        e.k.swipe = .None
+        e.k.has_autocorrect = false
+        e.k.candidate_kind = .None
+        e.k.candidates.clear()
         e.k.editor.clear()
         if !text.is_empty() {
             e.k.editor.insert(text.clone())
         }
+        e.k.word_tap_x.clear()
+        e.k.word_tap_y.clear()
         kb.keyboard.refresh_candidates(mut e.k)
+        1
+    })
+}
+
+/// Atomic deferred external-text sync used by the Android fast path.
+@export("bkb_choose_text")
+pub fn bkb_choose_text(h: u64, text_raw: [u8]) -> u64 {
+    let text = match utf8_arg(text_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        let ok = kb.keyboard.choose_candidate_text(mut e.k, text.clone())
+        if ok { 1 } else { 0 }
+    })
+}
+
+@export("bkb_set_text_deferred")
+pub fn bkb_set_text_deferred(h: u64, text_raw: [u8]) -> u64 {
+    let text = match utf8_arg(text_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        e.k.swipe = .None
+        e.k.has_autocorrect = false
+        e.k.candidate_kind = .None
+        e.k.candidates.clear()
+        e.k.defer_candidates = true
+        e.k.editor.clear()
+        if !text.is_empty() {
+            e.k.editor.insert(text.clone())
+        }
+        e.k.word_tap_x.clear()
+        e.k.word_tap_y.clear()
+        kb.keyboard.refresh_candidates(mut e.k)
+        e.k.defer_candidates = false
         1
     })
 }

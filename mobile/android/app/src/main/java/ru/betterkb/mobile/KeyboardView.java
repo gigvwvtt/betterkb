@@ -92,6 +92,7 @@ public class KeyboardView extends View {
     private int pressedKeyIndex = -1;
     private int downCandidate = -1;
     private int pressedCandidate = -1;
+    private String downCandidateText = "";
     private boolean candidateLongPressed = false;
     private Runnable longPressCandidate;
     private int pressedToolbar = -1;
@@ -140,6 +141,8 @@ public class KeyboardView extends View {
     private int pendingImeOptions = 0;
     private boolean hasPendingText = false;
     private String pendingText = "";
+    private String pendingLanguage = "";
+    private Runnable candidatesListener;
 
     public KeyboardView(Context context) {
         this(context, null);
@@ -247,15 +250,12 @@ public class KeyboardView extends View {
         if (engine != null || ready == null || !ready.isOpen()) return;
         engine = ready;
         {
-            engine.setOnCandidatesRefreshed(() -> {
+            candidatesListener = () -> {
                 if (!isReady()) return;
                 invalidate();
-            });
+            };
+            engine.addOnCandidatesRefreshed(candidatesListener);
             SharedPreferences prefs = getContext().getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE);
-            if (!prefs.getBoolean("auto_caps_off_v1", false)) {
-                engine.setSetting("autoCapsBox", false);
-                prefs.edit().putBoolean("auto_caps_off_v1", true).apply();
-            }
             String savedLang = prefs.getString("language", "");
             if (!savedLang.isEmpty() && !savedLang.equals(engine.lang())) {
                 engine.setLanguage(savedLang);
@@ -276,6 +276,10 @@ public class KeyboardView extends View {
                 engine.setInput(pendingInputType, pendingCapsMode, pendingImeOptions);
                 hasPendingInput = false;
             }
+            if (!pendingLanguage.isEmpty() && !pendingLanguage.equals(engine.lang())) {
+                engine.setLanguage(pendingLanguage);
+            }
+            pendingLanguage = "";
             if (hasPendingText) {
                 engine.setText(pendingText);
                 hasPendingText = false;
@@ -329,6 +333,11 @@ public class KeyboardView extends View {
         cancelDeleteRepeat();
         cancelAccentTimer();
         cancelSideDeleteRepeat();
+        cancelCandidateLongPress();
+        if (engine != null && candidatesListener != null) {
+            engine.removeOnCandidatesRefreshed(candidatesListener);
+        }
+        candidatesListener = null;
         engine = null;
     }
 
@@ -346,9 +355,13 @@ public class KeyboardView extends View {
     }
 
     public void setLanguage(String code) {
-        if (!isReady() || code == null || code.isEmpty()) return;
+        if (code == null || code.isEmpty()) return;
         getContext().getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE)
                 .edit().putString("language", code).apply();
+        if (!isReady()) {
+            pendingLanguage = code;
+            return;
+        }
         if (!code.equals(engine.lang())) {
             engine.setLanguage(code);
             lastText = engine.text();
@@ -389,6 +402,7 @@ public class KeyboardView extends View {
         }
         rememberTheme();
         invalidate();
+        if (listener != null) listener.onThemeChanged(engine.theme());
         return engine.theme().name;
     }
 
@@ -498,7 +512,7 @@ public class KeyboardView extends View {
         int w = MeasureSpec.getSize(widthMeasureSpec);
         float h;
         if (isReady() && engine.layout().width > 0f) {
-            float yScale = w / 1000f * sizeScale;
+            float yScale = w / engine.layout().width * sizeScale;
             h = stripH + (engine.layout().height - 4f) * yScale + bottomInset;
         } else {
             h = stripH + 190f * density * sizeScale + bottomInset;
@@ -521,8 +535,13 @@ public class KeyboardView extends View {
         return getWidth() / width;
     }
 
+    private float layoutWidth() {
+        Engine.Layout l = engine != null ? engine.layout() : null;
+        return l != null && l.width > 0f ? l.width : 1000f;
+    }
+
     private float yScale() {
-        return getWidth() / 1000f * sizeScale;
+        return getWidth() / layoutWidth() * sizeScale;
     }
 
     private float toLayoutX(float px) {
@@ -547,7 +566,7 @@ public class KeyboardView extends View {
         Engine.Layout layout = engine.layout();
         Engine.Theme theme = engine.theme();
         float scaleX = width / (layout.width > 0f ? layout.width : 1000f);
-        float scaleY = width / 1000f * sizeScale;
+        float scaleY = width / layoutWidth() * sizeScale;
         float kbTop = stripH;
 
         // Background: theme gradient (bg1 -> bg2 -> bg3) or flat fill.
@@ -1014,11 +1033,8 @@ public class KeyboardView extends View {
 
     private void deleteWordOnce() {
         if (!isReady()) return;
-        Engine.Layout layout = engine.layout();
-        double[] xs = {layout.width * 0.65, layout.width * 0.35};
-        double[] ys = {layout.height * 0.5, layout.height * 0.5};
         long t0 = System.nanoTime();
-        boolean ok = engine.swipe(xs, ys, 80);
+        boolean ok = engine.deleteWord();
         android.util.Log.d(TAG, "sideDelete ok=" + ok + " " + ((System.nanoTime() - t0) / 1_000_000L) + "ms");
         if (ok) afterChange();
         feedback();
@@ -1074,6 +1090,7 @@ public class KeyboardView extends View {
         pressedKeyIndex = -1;
         downCandidate = -1;
         pressedCandidate = -1;
+        downCandidateText = "";
         candidateLongPressed = false;
         cancelCandidateLongPress();
         pressedToolbar = -1;
@@ -1139,7 +1156,10 @@ public class KeyboardView extends View {
                     int ci = candidateAt(x, y);
                     downCandidate = ci;
                     pressedCandidate = ci;
+                    downCandidateText = "";
                     if (ci >= 0) {
+                        List<String> cs = engine.candidates();
+                        if (ci < cs.size()) downCandidateText = cs.get(ci);
                         feedback();
                         final int key = ci;
                         longPressCandidate = () -> {
@@ -1376,11 +1396,13 @@ public class KeyboardView extends View {
                 if (downCandidate >= 0) {
                     int c = candidateAt(x, y);
                     int chosen = downCandidate;
+                    String chosenText = downCandidateText;
                     boolean flicked = candidateFlickHandled;
                     boolean forgotten = candidateLongPressed;
                     resetTouch();
                     if (!flicked && !forgotten && c == chosen && chosen >= 0) {
-                        engine.choose(chosen);
+                        if (!chosenText.isEmpty()) engine.chooseText(chosenText);
+                        else engine.choose(chosen);
                         afterChange();
                     }
                     invalidate();

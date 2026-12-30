@@ -62,6 +62,14 @@ public final class NativeEngine {
         return nativeTapAt(handle, bytes(label), dx, dy) != 0;
     }
 
+    public synchronized boolean tapDeferred(String label, double dx, double dy) {
+        return nativeTapDeferred(handle, bytes(label), dx, dy) != 0;
+    }
+
+    public synchronized boolean deleteWord() {
+        return nativeDeleteWord(handle) != 0;
+    }
+
     public synchronized boolean swipe(double[] xs, double[] ys, long durationMs) {
         return nativeSwipe(handle, xs, ys, durationMs) != 0;
     }
@@ -76,6 +84,10 @@ public final class NativeEngine {
 
     public synchronized boolean choose(long index) {
         return nativeChoose(handle, index) != 0;
+    }
+
+    public synchronized boolean chooseText(String text) {
+        return nativeChooseText(handle, bytes(text == null ? "" : text)) != 0;
     }
 
     public synchronized boolean cycle(int delta) {
@@ -96,6 +108,10 @@ public final class NativeEngine {
 
     public synchronized boolean setText(String text) {
         return nativeSetText(handle, bytes(text == null ? "" : text)) != 0;
+    }
+
+    public synchronized boolean setTextDeferred(String text) {
+        return nativeSetTextDeferred(handle, bytes(text == null ? "" : text)) != 0;
     }
 
     public synchronized boolean setTheme(String name) {
@@ -252,6 +268,12 @@ public final class NativeEngine {
 
     private static native int nativeTapAt(long handle, byte[] label, double dx, double dy);
 
+    private static native int nativeTapDeferred(long handle, byte[] label, double dx, double dy);
+
+    private static native int nativeDeleteWord(long handle);
+
+    private static native int nativeSetTextDeferred(long handle, byte[] text);
+
     private static native int nativeSwipe(long handle, double[] xs, double[] ys, long durationMs);
 
     private static native int nativeSetDefer(long handle, int on);
@@ -259,6 +281,8 @@ public final class NativeEngine {
     private static native int nativeRefreshCandidates(long handle);
 
     private static native int nativeChoose(long handle, long index);
+
+    private static native int nativeChooseText(long handle, byte[] text);
 
     private static native int nativeCycle(long handle, int delta);
 

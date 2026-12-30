@@ -100,12 +100,14 @@ public final class Engine implements AutoCloseable {
 
     private final NativeEngine nativeEngine;
     private final File stateFile;
+    private final Object saveLock = new Object();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private boolean dirty = false;
     private volatile boolean candidateDirty = false;
-    private Runnable onCandidatesRefreshed;
+    private final List<Runnable> onCandidatesRefreshed = new ArrayList<>();
     private Runnable pendingCandidates;
     private final AtomicInteger refreshSeq = new AtomicInteger();
+    private final AtomicInteger inputGen = new AtomicInteger();
     public interface SwipeCallback {
         void onSwipeResult(boolean handled);
     }
@@ -129,7 +131,10 @@ public final class Engine implements AutoCloseable {
     private final Runnable saveTask = () -> {
         if (dirty) {
             dirty = false;
-            ioExecutor.execute(this::saveStateNow);
+            try {
+                ioExecutor.execute(this::saveStateNow);
+            } catch (RuntimeException ignored) {
+            }
         }
     };
 
@@ -203,35 +208,44 @@ public final class Engine implements AutoCloseable {
 
     public void flushState() {
         mainHandler.removeCallbacks(saveTask);
-        if (dirty || stateFile.isFile() || true) {
-            dirty = false;
+        boolean need = dirty || !stateFile.isFile();
+        dirty = false;
+        if (!need || !nativeEngine.isOpen()) return;
+        try {
+            ioExecutor.submit(this::saveStateNow).get();
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            saveStateNow();
+        } catch (Exception ex) {
             saveStateNow();
         }
     }
 
     private void saveStateNow() {
-        if (!nativeEngine.isOpen()) return;
-        long t0 = System.nanoTime();
-        String state = nativeEngine.exportState();
-        if (state == null || state.isEmpty()) return;
-        try {
-            File parent = stateFile.getParentFile();
-            if (parent != null && !parent.exists()) parent.mkdirs();
-            File tmp = new File(parent, stateFile.getName() + ".tmp");
-            try (FileOutputStream out = new FileOutputStream(tmp)) {
-                out.write(state.getBytes(StandardCharsets.UTF_8));
-                out.getFD().sync();
-            }
-            if (!tmp.renameTo(stateFile)) {
-                try (FileOutputStream out = new FileOutputStream(stateFile)) {
+        synchronized (saveLock) {
+            if (!nativeEngine.isOpen()) return;
+            long t0 = System.nanoTime();
+            String state = nativeEngine.exportState();
+            if (state == null || state.isEmpty()) return;
+            try {
+                File parent = stateFile.getParentFile();
+                if (parent != null && !parent.exists()) parent.mkdirs();
+                File tmp = new File(parent, stateFile.getName() + ".tmp");
+                try (FileOutputStream out = new FileOutputStream(tmp)) {
                     out.write(state.getBytes(StandardCharsets.UTF_8));
+                    out.getFD().sync();
                 }
-                if (!tmp.delete()) tmp.deleteOnExit();
+                if (!tmp.renameTo(stateFile)) {
+                    try (FileOutputStream out = new FileOutputStream(stateFile)) {
+                        out.write(state.getBytes(StandardCharsets.UTF_8));
+                    }
+                    if (!tmp.delete()) tmp.deleteOnExit();
+                }
+            } catch (IOException ignored) {
             }
-        } catch (IOException ignored) {
+            long ms = (System.nanoTime() - t0) / 1_000_000L;
+            if (ms >= 4) Log.d("betterkb.perf", "saveState " + state.length() + " chars " + ms + "ms");
         }
-        long ms = (System.nanoTime() - t0) / 1_000_000L;
-        if (ms >= 4) Log.d("betterkb.perf", "saveState " + state.length() + " chars " + ms + "ms");
     }
 
     public boolean isOpen() {
@@ -251,6 +265,7 @@ public final class Engine implements AutoCloseable {
             pendingCandidates = null;
         }
         candidateDirty = false;
+        inputGen.incrementAndGet();
         candidateExecutor.shutdownNow();
         swipeExecutor.shutdownNow();
         flushState();
@@ -474,8 +489,20 @@ public final class Engine implements AutoCloseable {
         if (ms >= 3) Log.d("betterkb.perf", "refreshFast " + jsonLen + " chars " + ms + "ms");
     }
 
-    public void setOnCandidatesRefreshed(Runnable listener) {
-        onCandidatesRefreshed = listener;
+    public void addOnCandidatesRefreshed(Runnable listener) {
+        if (listener != null && !onCandidatesRefreshed.contains(listener)) {
+            onCandidatesRefreshed.add(listener);
+        }
+    }
+
+    public void removeOnCandidatesRefreshed(Runnable listener) {
+        onCandidatesRefreshed.remove(listener);
+    }
+
+    private void notifyCandidatesRefreshed() {
+        for (Runnable listener : new ArrayList<>(onCandidatesRefreshed)) {
+            listener.run();
+        }
     }
 
     private void scheduleCandidateRefresh() {
@@ -499,7 +526,7 @@ public final class Engine implements AutoCloseable {
                     long refreshMs = (System.nanoTime() - r0) / 1_000_000L;
                     Log.d("betterkb.perf", "candidates bg=" + nativeMs + "ms refresh=" + refreshMs + "ms "
                             + perf + " [" + String.join(",", candidates) + "]");
-                    if (onCandidatesRefreshed != null) onCandidatesRefreshed.run();
+                    notifyCandidatesRefreshed();
                 });
             });
         };
@@ -518,34 +545,22 @@ public final class Engine implements AutoCloseable {
         refreshFast();
     }
 
-    private void awaitPendingSwipe() {
-        Future<?> f = pendingSwipe;
-        pendingSwipe = null;
-        if (f == null || f.isDone()) return;
-        try {
-            f.get();
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-        } catch (Exception ignored) {
-        }
+    private int bumpInput() {
+        return inputGen.incrementAndGet();
     }
 
     public boolean tap(String label) {
-        return tapInternal(label, null, 0, 0);
+        return tapInternal(label, 0, 0);
     }
 
     public boolean tapAt(String label, double dx, double dy) {
-        return tapInternal(label, label, dx, dy);
+        return tapInternal(label, dx, dy);
     }
 
-    private boolean tapInternal(String label, String positionedLabel, double dx, double dy) {
-        awaitPendingSwipe();
+    private boolean tapInternal(String label, double dx, double dy) {
+        bumpInput();
         long t0 = System.nanoTime();
-        nativeEngine.setDefer(true);
-        boolean r = positionedLabel != null
-                ? nativeEngine.tapAt(positionedLabel, dx, dy)
-                : nativeEngine.tap(label);
-        nativeEngine.setDefer(false);
+        boolean r = nativeEngine.tapDeferred(label, dx, dy);
         long t1 = System.nanoTime();
         if (r) actFast();
         if (r) scheduleCandidateRefresh();
@@ -559,21 +574,33 @@ public final class Engine implements AutoCloseable {
     }
 
     public boolean swipe(double[] xs, double[] ys, long durationMs) {
-        awaitPendingSwipe();
+        bumpInput();
         boolean r = nativeEngine.swipe(xs, ys, durationMs);
         if (r) actFast();
         return r;
     }
 
+    public boolean deleteWord() {
+        bumpInput();
+        boolean r = nativeEngine.deleteWord();
+        if (r) actFast();
+        return r;
+    }
+
     public void swipeAsync(double[] xs, double[] ys, long durationMs, SwipeCallback callback) {
-        awaitPendingSwipe();
+        final int seq = bumpInput();
         final double[] xx = xs.clone();
         final double[] yy = ys.clone();
         pendingSwipe = swipeExecutor.submit(() -> {
+            if (seq != inputGen.get()) return;
             long t0 = System.nanoTime();
             boolean ok = nativeEngine.isOpen() && nativeEngine.swipe(xx, yy, durationMs);
             long ms = (System.nanoTime() - t0) / 1_000_000L;
             mainHandler.post(() -> {
+                if (seq != inputGen.get()) {
+                    Log.d("betterkb.perf", "swipe match stale " + ms + "ms");
+                    return;
+                }
                 if (ok) {
                     refreshFast();
                     scheduleSave();
@@ -585,15 +612,23 @@ public final class Engine implements AutoCloseable {
     }
 
     public boolean choose(int index) {
-        awaitPendingSwipe();
+        bumpInput();
         flushCandidateRefresh();
         boolean r = nativeEngine.choose(index);
         if (r) actFast();
         return r;
     }
 
+    public boolean chooseText(String text) {
+        bumpInput();
+        flushCandidateRefresh();
+        boolean r = nativeEngine.chooseText(text);
+        if (r) actFast();
+        return r;
+    }
+
     public boolean cycle(int delta) {
-        awaitPendingSwipe();
+        bumpInput();
         flushCandidateRefresh();
         boolean r = nativeEngine.cycle(delta);
         if (r) actFast();
@@ -601,30 +636,29 @@ public final class Engine implements AutoCloseable {
     }
 
     public boolean revert() {
+        bumpInput();
         boolean r = nativeEngine.revert();
         if (r) actFast();
         return r;
     }
 
     public boolean setLanguage(String code) {
-        awaitPendingSwipe();
+        bumpInput();
         boolean r = nativeEngine.setLanguage(code);
         if (r) act();
         return r;
     }
 
     public boolean toggleLanguage() {
-        awaitPendingSwipe();
+        bumpInput();
         boolean r = nativeEngine.toggleLanguage();
         if (r) act();
         return r;
     }
 
     public boolean setText(String value) {
-        awaitPendingSwipe();
-        nativeEngine.setDefer(true);
-        boolean r = nativeEngine.setText(value == null ? "" : value);
-        nativeEngine.setDefer(false);
+        bumpInput();
+        boolean r = nativeEngine.setTextDeferred(value == null ? "" : value);
         if (r) {
             actFastNoSave();
             scheduleCandidateRefresh();
@@ -639,18 +673,21 @@ public final class Engine implements AutoCloseable {
     }
 
     public boolean undo() {
+        bumpInput();
         boolean r = nativeEngine.undo();
         if (r) actFast();
         return r;
     }
 
     public boolean redo() {
+        bumpInput();
         boolean r = nativeEngine.redo();
         if (r) actFast();
         return r;
     }
 
     public boolean copy() {
+        bumpInput();
         boolean r = nativeEngine.copy();
         if (r) {
             refresh();
@@ -660,6 +697,7 @@ public final class Engine implements AutoCloseable {
     }
 
     public boolean cut() {
+        bumpInput();
         boolean r = nativeEngine.cut();
         if (r) {
             refresh();
@@ -670,20 +708,21 @@ public final class Engine implements AutoCloseable {
     }
 
     public boolean paste() {
+        bumpInput();
         boolean r = nativeEngine.paste();
         if (r) act();
         return r;
     }
 
     public boolean insertText(String value) {
-        awaitPendingSwipe();
+        bumpInput();
         boolean r = nativeEngine.insertText(value == null ? "" : value);
         if (r) actFast();
         return r;
     }
 
     public boolean insertAccent(String value) {
-        awaitPendingSwipe();
+        bumpInput();
         boolean r = nativeEngine.insertAccent(value == null ? "" : value);
         if (r) actFast();
         return r;
@@ -714,19 +753,21 @@ public final class Engine implements AutoCloseable {
     }
 
     public boolean setMode(String value) {
+        bumpInput();
         boolean r = nativeEngine.setMode(value);
         if (r) actNoSave();
         return r;
     }
 
     public boolean setVariant(String value) {
+        bumpInput();
         boolean r = nativeEngine.setVariant(value == null ? "" : value);
         if (r) actNoSave();
         return r;
     }
 
     public boolean setInput(int inputType, int capsMode, int imeOptions) {
-        awaitPendingSwipe();
+        bumpInput();
         boolean r = nativeEngine.setInput(inputType, capsMode, imeOptions);
         if (r) actNoSave();
         return r;

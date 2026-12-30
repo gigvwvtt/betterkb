@@ -18,7 +18,6 @@ pub const TICK_KEY: str = "#decay"
 pub struct NextModel {
     pub words: Vec<str>
     pub capital: Vec<bool>
-    pub sorted: Vec<u32>
     pub bigram_from: Vec<u32>
     pub bigram_to: Vec<u32>
     pub bigram_next: Vec<u16>
@@ -67,11 +66,6 @@ pub fn parse(data: Vec<u8>) -> Option<NextModel> {
         id_index.insert(lc.clone(), i.to_u32())
         words.push(lc)
     }
-    let sorted: Vec<u32> = []
-    for i in 0..n {
-        sorted.push(i.to_u32())
-    }
-    sorted.sort_by { a, b => std.text.cmp(words[a.to_u64()], words[b.to_u64()]) }
     let bigram_from: Vec<u32> = []
     let bigram_to: Vec<u32> = []
     for _ in 0..n {
@@ -122,7 +116,6 @@ pub fn parse(data: Vec<u8>) -> Option<NextModel> {
     .Some(NextModel {
         words: words,
         capital: capital,
-        sorted: sorted,
         bigram_from: bigram_from,
         bigram_to: bigram_to,
         bigram_next: bigram_next,
@@ -142,7 +135,8 @@ pub fn load(path: str) -> Option<NextModel> needs { std.sys.Fs } {
 }
 
 pub fn NextModel.id(m: NextModel, word: str) -> i64 {
-    match m.id_index.lookup(word) {
+    let lc = kb.text.lower(word)
+    match m.id_index.lookup(lc) {
         .Some(v) => v.to_i64(),
         .None => -1,
     }

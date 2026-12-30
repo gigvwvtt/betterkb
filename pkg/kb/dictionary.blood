@@ -268,19 +268,19 @@ pub fn Dict.is_common(d: Dict, word: str) -> bool {
 
 /// True when a single edit (delete/swap/replace/insert) yields a common word.
 /// Port of RussianSwipeCompact.hasCommonNeighbour.
-pub fn Dict.has_common_neighbour(d: Dict, word: str) -> bool {
+pub fn Dict.has_common_neighbour(d: Dict, word: str, blocked: kb.blocked.Blocked) -> bool {
     let len = kb.text.char_count(word)
     // deletion
     for i in 0..len {
         let s = remove_char(word, i)
-        if kb.text.char_count(s) >= 2 && d.is_common(s) {
+        if kb.text.char_count(s) >= 2 && d.is_common(s) && !blocked.is_blocked(s) {
             return true
         }
     }
     // adjacent swap
     for i in 0..(len.saturating_sub(1)) {
         let s = swap_chars(word, i, i + 1)
-        if d.is_common(s) {
+        if d.is_common(s) && !blocked.is_blocked(s) {
             return true
         }
     }
@@ -292,7 +292,7 @@ pub fn Dict.has_common_neighbour(d: Dict, word: str) -> bool {
                 continue
             }
             let s = replace_char(word, i, a)
-            if d.is_common(s) {
+            if d.is_common(s) && !blocked.is_blocked(s) {
                 return true
             }
         }
@@ -301,7 +301,7 @@ pub fn Dict.has_common_neighbour(d: Dict, word: str) -> bool {
     for i in 0..=len {
         for a in d.alphabet.chars() {
             let s = insert_char(word, i, a)
-            if d.is_common(s) {
+            if d.is_common(s) && !blocked.is_blocked(s) {
                 return true
             }
         }
@@ -429,13 +429,10 @@ pub fn Dict.remove_user_word(mut d: Dict, id: u64, word: str, spelling: Option<s
     if d.user_base.lookup(word) is .Some(_) {
         let _ = d.user_base.remove(word)
     }
-    if spelling is .Some(sp) {
-        if d.spellings.lookup(word) is .Some(cur) {
-            if cur == sp {
-                let _ = d.spellings.remove(word)
-            }
-        }
+    if d.spellings.lookup(word) is .Some(_) {
+        let _old = d.spellings.remove(word)
     }
+    let _ = spelling
 }
 
 /// Dynamic programming distance capped at `cap`; delegates to std.text.
@@ -564,6 +561,15 @@ test "user word on existing base entry stays removable" {
     assert d.entries[0].user == false
 }
 
+test "removing user word clears stale capitalization spelling" {
+    let d = kb.dictionary.load_text(.Ru, "привет 100\n")
+    let id = d.add_user_word("привет", kb.dictionary.USER_MANUAL_WEIGHT, .Some("Привет"))
+    assert d.spelling_of("привет") is .Some(_)
+    d.remove_user_word(id, "привет", .None)
+    assert d.spelling_of("привет") is .None
+    assert d.display_of("привет") == "привет"
+}
+
 test "parses frequency lines and filters alphabet/comment lines" {
     let text = "\u{feff}# comment\nя 5081568\nДжигурда 1\nчто-то 162833\nabc 10\nа 5\nв 0\nbad\n"
     let d = kb.dictionary.load_text(.Ru, text)
@@ -644,8 +650,9 @@ test "generic alphabets accept star wildcard and custom letters" {
 
 test "has_common_neighbour detects one-edit neighbours" {
     let d = kb.dictionary.load_text(.En, "hello 100\nworld 90\n")
-    assert d.has_common_neighbour("helo")
-    assert d.has_common_neighbour("hellp")
-    assert d.has_common_neighbour("ehllo" )
-    assert !d.has_common_neighbour("zzzzzz")
+    let b = kb.blocked.new_blocked()
+    assert d.has_common_neighbour("helo", b)
+    assert d.has_common_neighbour("hellp", b)
+    assert d.has_common_neighbour("ehllo", b)
+    assert !d.has_common_neighbour("zzzzzz", b)
 }

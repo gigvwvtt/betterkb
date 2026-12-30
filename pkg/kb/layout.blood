@@ -281,10 +281,11 @@ pub fn Layout.for_language(lang: kb.languages.Language) -> Layout {
     let kb_id: i64 = if is_ru { 2 } else { 1 }
     let h = 116.0
     let rows = kb.languages.Language.layout_rows(lang)
+    let total_w = if is_ru { 1000.0 } else { 1120.0 }
     let i: u64 = 0
     for row in rows {
         let y = 60.0 + i.to_f64() * 120.0
-        letter_row(mut keys, row, y, 0.0, 1000.0, h, kb_id)
+        letter_row(mut keys, row, y, 0.0, total_w, h, kb_id)
         i += 1
     }
     let base = Layout {

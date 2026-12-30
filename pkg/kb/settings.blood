@@ -145,7 +145,6 @@ pub fn bool_keys() -> Vec<str> {
     out.push("auto_learn")
     out.push("swipe_typing")
     out.push("doubleSpaceTapAddsPunctuation")
-    out.push("offline")
     out
 }
 
@@ -186,5 +185,5 @@ test "set_bool and on" {
     assert s.set_bool("auto_yo", false)
     assert !s.on("auto_yo")
     assert !s.set_bool("nonexistent", true)
-    assert kb.settings.bool_keys().len() == 14
+    assert kb.settings.bool_keys().len() == 13
 }

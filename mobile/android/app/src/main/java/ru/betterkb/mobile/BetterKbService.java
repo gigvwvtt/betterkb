@@ -228,7 +228,7 @@ public class BetterKbService extends InputMethodService {
                                   int candidatesStart, int candidatesEnd) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd,
                 candidatesStart, candidatesEnd);
-        if (syncing || !hadInput || keyboardView == null || !keyboardView.isReady()) return;
+        if (syncing || !hadInput || keyboardView == null) return;
         if (newSelStart != newSelEnd) return;
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;

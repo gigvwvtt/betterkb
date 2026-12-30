@@ -254,6 +254,13 @@ pub fn set_input(mut k: Keyboard, input_type: u32, caps_mode: u32, ime_options: 
     k.allows_learning = k.allows_words && (ime_options & 16777216) == 0
     k.caps_all = (caps_mode & 4096) != 0
     k.caps_words = (caps_mode & 8192) != 0 && (caps_mode & 16384) == 0 && !k.caps_all
+    if !k.allows_words {
+        k.candidates.clear()
+        k.candidate_kind = .None
+        k.swipe = .None
+        k.has_autocorrect = false
+        clear_word_taps(mut k)
+    }
     if cls == 2 && k.mode == .Letters {
         k.mode = .NumberPad
     } else if cls == 1 && k.mode == .NumberPad {
@@ -803,7 +810,7 @@ fn preserve_case(word: str, lc: str, best: str) -> str {
 
 /// Autocorrect the word before the cursor. Returns true when text was replaced.
 pub fn commit_current_word(mut k: Keyboard) -> bool {
-    if k.editor.has_selection() {
+    if !k.allows_words || k.editor.has_selection() {
         return false
     }
     let b = current_word_bounds(k)
@@ -948,7 +955,10 @@ fn maybe_learn_word(mut k: Keyboard, word: str) {
     if !allowed {
         return
     }
-    let spelled = kb.row_logic.learned_spelling(word.clone(), k.editor.text.clone(), k.editor.sel_end)
+    let tb_full = k.editor.text_before_cursor()
+    let tn = kb.text.char_count(tb_full)
+    let tb64 = if tn > 64 { kb.text.char_slice(tb_full, tn - 64, tn) } else { tb_full.clone() }
+    let spelled = kb.row_logic.learned_spelling(word.clone(), tb64, 64)
     let spelling: Option<str> = if lc != spelled { .Some(spelled) } else { .None }
     match k.lang {
         .Ru => {
@@ -997,6 +1007,7 @@ pub fn insert_accent(mut k: Keyboard, text: str) {
     if text.is_empty() {
         return
     }
+    clear_word_taps(mut k)
     let eff = effective_shift(k)
     let out = match eff {
         .CapsLock => kb.text.upper(text.clone()),
@@ -1137,6 +1148,7 @@ pub fn space(mut k: Keyboard) -> bool {
             k.has_autocorrect = false
             k.candidates.clear()
             k.candidate_kind = .None
+            refresh_candidates(mut k)
             return true
         }
     }
@@ -1155,6 +1167,11 @@ pub fn space(mut k: Keyboard) -> bool {
     k.has_autocorrect = did
     refresh_candidates(mut k)
     true
+}
+
+/// Explicit word delete for the UI hold-swipe gesture; independent of swipe settings.
+pub fn delete_word(mut k: Keyboard) {
+    side_flick(mut k, true)
 }
 
 pub fn side_flick(mut k: Keyboard, left: bool) {
@@ -1179,7 +1196,7 @@ pub fn side_flick(mut k: Keyboard, left: bool) {
         }
     } else {
         let n = kb.text.char_count(tb)
-        if n >= 2 && kb.text.cp_index(tb, n - 1) == ' ' {
+        if k.settings.double_space_period && n >= 2 && kb.text.cp_index(tb, n - 1) == ' ' {
             let prev = kb.text.cp_index(tb, n - 2)
             if kb.text.is_letter_cp(prev) || kb.text.is_digit_cp(prev) {
                 k.editor.replace_range(cursor - 1, cursor, ". ")
@@ -1226,7 +1243,7 @@ pub fn swipe_points(mut k: Keyboard, xs: [f64], ys: [f64], duration_ms: i64) -> 
         return true
     }
     if (gesture == GESTURE_DOWN || gesture == GESTURE_UP) && duration_ms <= FLICK_MILLIS {
-        if k.candidates.len() > 1 || k.swipe.is_some() {
+        if k.allows_words && (k.candidates.len() > 1 || k.swipe.is_some()) {
             if gesture == GESTURE_DOWN {
                 cycle_candidate(mut k, 1)
             } else {
@@ -1304,8 +1321,25 @@ pub fn swipe_points(mut k: Keyboard, xs: [f64], ys: [f64], duration_ms: i64) -> 
     true
 }
 
+/// Choose a candidate by its displayed text (robust against list refreshes).
+pub fn choose_candidate_text(mut k: Keyboard, text: str) -> bool {
+    let idx: i64 = -1
+    let i: u64 = 0
+    while i < k.candidates.len() {
+        if k.candidates[i] == text {
+            idx = i.to_i64()
+            break
+        }
+        i += 1
+    }
+    if idx < 0 {
+        return false
+    }
+    choose_candidate(mut k, idx.to_u64())
+}
+
 pub fn choose_candidate(mut k: Keyboard, index: u64) -> bool {
-    if index >= k.candidates.len() {
+    if !k.allows_words || index >= k.candidates.len() {
         return false
     }
     if k.candidate_kind == .Swipe {
@@ -1358,6 +1392,7 @@ pub fn choose_candidate(mut k: Keyboard, index: u64) -> bool {
         let chosen = if caps { kb.text.upper(cand.clone()) } else if old_upper { kb.text.cap_first(cand.clone()) } else { cand.clone() }
         let txt = "${chosen} "
         k.editor.replace_range(start, end, txt)
+        clear_word_taps(mut k)
         if k.allows_learning {
             kb.swipe_rank.record_typed_choice(mut k.choices, ctx_before, old, chosen)
         }
@@ -1420,7 +1455,7 @@ fn rotate_right(mut v: Vec<str>) {
 }
 
 pub fn cycle_candidate(mut k: Keyboard, delta: i32) -> bool {
-    if k.candidates.is_empty() {
+    if !k.allows_words || k.candidates.is_empty() {
         return false
     }
     if k.candidate_kind == .Swipe {
@@ -1541,6 +1576,7 @@ pub fn undo(mut k: Keyboard) -> bool {
     if ok {
         k.swipe = .None
         k.has_autocorrect = false
+        clear_word_taps(mut k)
         refresh_candidates(mut k)
     }
     ok
@@ -1551,6 +1587,7 @@ pub fn redo(mut k: Keyboard) -> bool {
     if ok {
         k.swipe = .None
         k.has_autocorrect = false
+        clear_word_taps(mut k)
         refresh_candidates(mut k)
     }
     ok
@@ -1565,6 +1602,7 @@ pub fn cut(mut k: Keyboard) -> str {
     if !s.is_empty() {
         k.swipe = .None
         k.has_autocorrect = false
+        clear_word_taps(mut k)
         refresh_candidates(mut k)
     }
     s
@@ -1575,6 +1613,7 @@ pub fn paste(mut k: Keyboard) -> bool {
     if ok {
         k.swipe = .None
         k.has_autocorrect = false
+        clear_word_taps(mut k)
         refresh_candidates(mut k)
     }
     ok
