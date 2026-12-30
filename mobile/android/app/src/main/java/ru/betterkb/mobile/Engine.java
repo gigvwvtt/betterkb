@@ -418,7 +418,8 @@ public final class Engine implements AutoCloseable {
                     long r0 = System.nanoTime();
                     refresh();
                     long refreshMs = (System.nanoTime() - r0) / 1_000_000L;
-                    Log.d("betterkb.perf", "candidates bg=" + nativeMs + "ms refresh=" + refreshMs + "ms");
+                    Log.d("betterkb.perf", "candidates bg=" + nativeMs + "ms refresh=" + refreshMs + "ms "
+                            + String.join(",", candidates));
                     if (onCandidatesRefreshed != null) onCandidatesRefreshed.run();
                 });
             });

@@ -121,6 +121,8 @@ public class KeyboardView extends View {
     private boolean candidateFlickHandled = false;
     private boolean sideDeleteActive = false;
     private boolean sideDeleteCandidate = false;
+    private float sideDeleteLastX;
+    private float sideDeleteLastY;
     private Runnable sideDeleteRepeat;
     private Runnable sideDeleteHold;
     private final PunctuationCycle punctuation = new PunctuationCycle();
@@ -946,6 +948,18 @@ public class KeyboardView extends View {
         sideDeleteRepeat.run();
     }
 
+    private void scheduleSideDeleteHold() {
+        cancelSideDeleteHold();
+        sideDeleteHold = () -> {
+            sideDeleteHold = null;
+            if (!sideDeleteCandidate || sideDeleteActive || !isReady()) return;
+            sideDeleteCandidate = false;
+            trace.clear();
+            startSideDeleteRepeat();
+        };
+        handler.postDelayed(sideDeleteHold, 320);
+    }
+
     private void resetTouch() {
         downKeyIndex = -1;
         pressedKeyIndex = -1;
@@ -1133,9 +1147,15 @@ public class KeyboardView extends View {
                 }
                 float sideDx = Math.max(48f * density, getWidth() * 0.09f);
                 float sideDy = Math.max(32f * density, touchSlop * 2f);
-                if (sideDeleteCandidate && (Math.abs(dy) > sideDy || dx > -moveSlop)) {
-                    sideDeleteCandidate = false;
-                    cancelSideDeleteHold();
+                if (sideDeleteCandidate) {
+                    if (Math.abs(dy) > sideDy || dx > -moveSlop) {
+                        sideDeleteCandidate = false;
+                        cancelSideDeleteHold();
+                    } else if (Math.hypot(x - sideDeleteLastX, y - sideDeleteLastY) > 3f * density) {
+                        sideDeleteLastX = x;
+                        sideDeleteLastY = y;
+                        scheduleSideDeleteHold();
+                    }
                 }
                 if (swiping && !sideDeleteActive && !sideDeleteCandidate && downKeyIndex >= 0
                         && dx < -sideDx && Math.abs(dy) < sideDy) {
@@ -1143,14 +1163,9 @@ public class KeyboardView extends View {
                     if (startKey.kind != 5 && startKey.kind != 14) {
                         cancelAccentTimer();
                         sideDeleteCandidate = true;
-                        sideDeleteHold = () -> {
-                            sideDeleteHold = null;
-                            if (!sideDeleteCandidate || sideDeleteActive || !isReady()) return;
-                            sideDeleteCandidate = false;
-                            trace.clear();
-                            startSideDeleteRepeat();
-                        };
-                        handler.postDelayed(sideDeleteHold, 320);
+                        sideDeleteLastX = x;
+                        sideDeleteLastY = y;
+                        scheduleSideDeleteHold();
                     }
                 }
                 if (swiping && downKeyIndex >= 0) {

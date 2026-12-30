@@ -1,0 +1,447 @@
+#!/usr/bin/env python3
+"""On-device end-to-end checks for the betterkb Android keyboard.
+
+Runs against a connected adb device and exercises typing, autocorrect,
+swipe typing, hold-left delete, candidate flicks, settings and perf logs.
+The harness reads the keyboard main activity's EditText and the custom
+KeyboardView bounds from `uiautomator dump`, then derives key coordinates
+from the Blood RU layout (arrange_ru) so tests do not hardcode pixels.
+"""
+
+import argparse
+import os
+import re
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+
+PKG = "ru.betterkb.mobile"
+ACTIVITY = PKG + "/.MainActivity"
+SETTINGS = PKG + "/.SettingsActivity"
+PERF_TAG = "betterkb.perf"
+
+RU_ROWS = ["йцукенгшщзх", "фывапролджэ", "ячсмитьбю"]
+ROW_YS = [60.0, 180.0, 300.0]
+LAYOUT_W = 1200.0
+LAYOUT_H = 480.0
+
+_sdk = None
+
+
+def adb(*args, serial=None, check=True, timeout=30):
+    cmd = ["adb"]
+    if serial:
+        cmd += ["-s", serial]
+    cmd += list(args)
+    p = subprocess.run(cmd, capture_output=True, timeout=timeout)
+    if check and p.returncode != 0:
+        raise RuntimeError("adb failed: %s\n%s" % (" ".join(cmd), p.stderr.decode("utf-8", "replace")))
+    return p
+
+
+def shell(script, serial=None, check=True, timeout=60):
+    return adb("shell", script, serial=serial, check=check, timeout=timeout)
+
+
+def logcat_clear(serial=None):
+    adb("logcat", "-c", serial=serial)
+
+
+def perf_log(serial=None):
+    p = adb("logcat", "-d", "-v", "brief", "-s", PERF_TAG + ":D", serial=serial, check=False)
+    return p.stdout.decode("utf-8", "replace")
+
+
+def density(serial=None):
+    out = shell("wm density", serial=serial).stdout.decode("utf-8", "replace")
+    override = re.search(r"Override density:\s*(\d+)", out)
+    if override:
+        return int(override.group(1)) / 160.0
+    phys = re.search(r"Physical density:\s*(\d+)", out)
+    if phys:
+        return int(phys.group(1)) / 160.0
+    raise RuntimeError("cannot parse wm density:\n" + out)
+
+
+def ui_dump(serial=None):
+    shell("uiautomator dump /sdcard/betterkb_ui.xml >/dev/null", serial=serial)
+    p = adb("exec-out", "cat", "/sdcard/betterkb_ui.xml", serial=serial)
+    root = ET.fromstring(p.stdout)
+    return root
+
+
+def bounds(node):
+    m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.get("bounds", ""))
+    if not m:
+        raise RuntimeError("bad bounds: " + node.get("bounds", ""))
+    return tuple(int(x) for x in m.groups())
+
+
+def ui_state(serial=None):
+    root = ui_dump(serial=serial)
+    text = ""
+    edit = None
+    view = None
+    best_area = 0
+    for n in root.iter("node"):
+        cls = n.get("class", "")
+        if cls == "android.widget.EditText" and edit is None:
+            edit = n
+            t = n.get("text") or ""
+            text = "" if t.startswith("Попробуйте набрать") else t
+        if cls == "android.view.View" and not n.get("text"):
+            b = bounds(n)
+            area = (b[2] - b[0]) * (b[3] - b[1])
+            if area > best_area:
+                best_area = area
+                view = b
+    return text, view
+
+
+class Keyboard:
+    def __init__(self, serial=None):
+        self.serial = serial
+        self.density = density(serial)
+        self.strip = 30.0 * self.density
+        self.keys = self._ru_keys()
+        self.view = None
+        self.text = ""
+        self.refresh_geometry()
+
+    def _ru_keys(self):
+        keys = {}
+        for ri, row in enumerate(RU_ROWS):
+            n = len(row)
+            w = 1000.0 / n
+            for i, ch in enumerate(row):
+                x = w * (i + 0.5)
+                width = w - 2.0
+                if ri == 2:
+                    x = 96.0 + (x / 1000.0) * 1008.0
+                    width = (width / 1000.0) * 1008.0
+                else:
+                    x = x * LAYOUT_W / 1000.0
+                    width = width * LAYOUT_W / 1000.0
+                keys[ch] = (x, ROW_YS[ri], width, 112.0)
+        # shift/delete sit at the ends of the third letter row
+        keys["shift"] = (48.0, 300.0, 94.0, 112.0)
+        keys["delete"] = (1152.0, 300.0, 94.0, 112.0)
+        # bottom row: 123 , space . enter
+        y = 420.0
+        keys["123"] = (84.0, y, 166.0, 112.0)
+        keys[","] = (234.0, y, 130.0, 112.0)
+        keys["space"] = (600.0, y, 598.0, 112.0)
+        keys["."] = (966.0, y, 130.0, 112.0)
+        keys["enter"] = (1116.0, y, 166.0, 112.0)
+        return keys
+
+    def refresh_geometry(self):
+        self.text, self.view = ui_state(self.serial)
+        if self.view is None:
+            raise RuntimeError("keyboard view not found in ui dump")
+        self.process_geometry()
+
+    def process_geometry(self):
+        left, top, right, bottom = self.view
+        self.left = left
+        self.top = top
+        self.width = right - left
+        self.height = bottom - top
+        self.scale_x = self.width / LAYOUT_W
+        self.scale_y = (self.height - self.strip) / (LAYOUT_H - 4.0)
+
+    def try_refresh_geometry(self):
+        try:
+            self.refresh_geometry()
+        except Exception:
+            pass
+
+    def xy(self, key):
+        if key in self.keys:
+            x, y, _, _ = self.keys[key]
+        else:
+            raise KeyError("unknown key " + key)
+        # Keep taps away from display edges for gesture-heavy devices.
+        px = self.left + x * self.scale_x
+        py = self.top + self.strip + y * self.scale_y
+        return int(round(px)), int(round(py))
+
+    def tap(self, key):
+        x, y = self.xy(key)
+        shell("input tap %d %d" % (x, y), serial=self.serial)
+
+    def type(self, text):
+        lines = []
+        for ch in text:
+            if ch == " ":
+                ch = "space"
+            x, y = self.xy(ch)
+            lines.append("input tap %d %d" % (x, y))
+        if lines:
+            shell("\n".join(lines), serial=self.serial)
+
+    def swipe_points(self, keys, hold_seconds=0.0, step=40.0):
+        points = []
+        coords = []
+        for k in keys:
+            if isinstance(k, str):
+                coords.append(self.xy(k))
+            else:
+                coords.append(k)
+        for i in range(len(coords) - 1):
+            x1, y1 = coords[i]
+            x2, y2 = coords[i + 1]
+            dist = ((x2 - x1) ** 2 + (y2 - y1) ** 2) ** 0.5
+            n = max(2, int(dist / step) + 1)
+            for s in range(n):
+                t = s / float(n)
+                points.append((int(round(x1 + (x2 - x1) * t)), int(round(y1 + (y2 - y1) * t))))
+        points.append(coords[-1])
+        lines = ["input motionevent DOWN %d %d" % points[0]]
+        for x, y in points[1:]:
+            lines.append("input motionevent MOVE %d %d" % (x, y))
+        if hold_seconds > 0:
+            lines.append("sleep %.2f" % hold_seconds)
+        lines.append("input motionevent UP %d %d" % points[-1])
+        shell("\n".join(lines), serial=self.serial, timeout=120)
+
+    def swipe_raw(self, coords, hold_seconds=0.0, step=40.0):
+        self.swipe_points([tuple(c) for c in coords], hold_seconds=hold_seconds, step=step)
+
+    def clear_text(self):
+        self.refresh_geometry()
+        if not self.text:
+            return
+        n = len(self.text) + 2
+        x, y = self.xy("delete")
+        shell("\n".join(["input tap %d %d" % (x, y) for _ in range(n)]), serial=self.serial)
+        self.refresh_geometry()
+
+
+class Results:
+    def __init__(self):
+        self.passed = 0
+        self.failed = 0
+
+    def check(self, name, cond, detail=""):
+        if cond:
+            self.passed += 1
+            print("PASS  " + name + (("  (" + detail + ")") if detail else ""))
+        else:
+            self.failed += 1
+            print("FAIL  " + name + (("  (" + detail + ")") if detail else ""))
+
+    def info(self, name, detail):
+        print("INFO  " + name + ": " + detail)
+
+
+def wait_engine_ready(serial=None, timeout=12.0):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if "EngineHolder open" in perf_log(serial=serial):
+            return True
+        time.sleep(0.15)
+    return False
+
+
+def launch_main(serial=None, clear_logs=True):
+    shell("am force-stop " + PKG, serial=serial)
+    if clear_logs:
+        logcat_clear(serial=serial)
+    p = shell("am start -W -n " + ACTIVITY, serial=serial, timeout=60)
+    out = p.stdout.decode("utf-8", "replace")
+    total = None
+    m = re.search(r"TotalTime:\s*(\d+)", out)
+    if m:
+        total = int(m.group(1))
+    return total
+
+
+def parse_metrics(log):
+    taps = re.findall(r"engine\.tap=(\S+) native=(\d+)ms act=(\d+)ms", log)
+    cands = re.findall(r"candidates bg=(\d+)ms refresh=(\d+)ms(?:\s*(.*))?", log)
+    launch = re.search(r"EngineHolder open (\d+)ms", log)
+    init = re.search(r"engine init native=(\d+)ms state=(\d+)ms refresh=(\d+)ms", log)
+    return {
+        "taps": [(w, int(n), int(a)) for w, n, a in taps],
+        "cands": [(int(b), int(r), w.strip()) for b, r, w in cands],
+        "launch_ms": int(launch.group(1)) if launch else None,
+        "init": tuple(int(x) for x in init.groups()) if init else None,
+    }
+
+
+def scenario_start(kb, res, serial, metrics):
+    text, view = ui_state(serial=serial)
+    res.check("keyboard view visible", view is not None, str(view))
+    res.check("engine loaded in background", "EngineHolder open" in perf_log(serial=serial),
+              "engine open=%sms" % (parse_metrics(perf_log(serial=serial))["launch_ms"]))
+    res.check("textarea starts empty", text == "", repr(text))
+    kb.refresh_geometry()
+
+
+def scenario_typing(kb, res, serial):
+    kb.clear_text()
+    kb.type("привет")
+    time.sleep(0.5)
+    text, _ = ui_state(serial=serial)
+    res.check("tap typing 'привет'", text == "привет", repr(text))
+    kb.refresh_geometry()
+
+    log = perf_log(serial=serial)
+    m = parse_metrics(log)
+    res.check("deferred candidates logged", len(m["cands"]) > 0, str(m["cands"][-1] if m["cands"] else None))
+    if m["taps"]:
+        worst_native = max(n for _, n, _ in m["taps"])
+        worst_act = max(a for _, _, a in m["taps"])
+        res.info("tap latency", "worst native=%dms act=%dms over %d taps" % (worst_native, worst_act, len(m["taps"])))
+        res.check("tap native path fast (<=5ms)", worst_native <= 5, "worst=%dms" % worst_native)
+        res.check("tap UI path fast (<=30ms)", worst_act <= 30, "worst=%dms" % worst_act)
+    if m["cands"]:
+        bg = max(b for b, _, _ in m["cands"])
+        rf = max(r for _, r, _ in m["cands"])
+        res.info("candidate refresh", "worst bg=%dms refresh=%dms" % (bg, rf))
+        res.check("candidate worker not blocking UI (<=120ms)", bg <= 120, "worst=%dms" % bg)
+
+    kb.clear_text()
+    kb.type("веером")
+    time.sleep(0.4)
+    kb.tap("space")
+    time.sleep(0.5)
+    text, _ = ui_state(serial=serial)
+    res.check("autocorrect веером -> вечером", text.strip() == "вечером", repr(text))
+    kb.refresh_geometry()
+
+    # Candidate flick after a misspelling: wait for deferred candidates, then flick down.
+    kb.clear_text()
+    kb.type("веером")
+    time.sleep(0.5)
+    log = perf_log(serial=serial)
+    cand_line = re.findall(r"candidates bg=\d+ms refresh=\d+ms(.*)", log)
+    kb.tap("space")
+    time.sleep(0.3)
+    kb.clear_text()
+    kb.type("прив")
+    time.sleep(0.5)
+    log = perf_log(serial=serial)
+    words = re.findall(r"candidates bg=\d+ms refresh=\d+ms(.*)", log)
+    res.info("candidates after 'прив'", words[-1].strip() if words else "(none)")
+    res.check("deferred candidates populated", bool(words and words[-1].strip()), words[-1] if words else "")
+    # Vertical flick somewhere on the keyboard cycles the current word.
+    x, y = kb.xy("п")
+    shell("input swipe %d %d %d %d 140" % (x, y + 60, x, y + 170), serial=serial)
+    time.sleep(0.4)
+    text, _ = ui_state(serial=serial)
+    log = perf_log(serial=serial)
+    flick = re.findall(r"flick delta=(-?\d+) dur=(\d+) ok=(\S+)", log)
+    res.check("vertical flick cycles candidate", bool(flick) and flick[-1][2] == "true", "%s text=%r" % (flick[-1] if flick else None, text))
+    res.check("flick changed word", text != "прив", repr(text))
+    kb.refresh_geometry()
+
+
+def scenario_swipe(kb, res, serial):
+    for word in ("работа", "привет", "мама"):
+        kb.clear_text()
+        kb.swipe_points(list(word))
+        time.sleep(0.7)
+        text, _ = ui_state(serial=serial)
+        got = text.strip().lower()
+        res.check("swipe typing '%s'" % word, got == word, repr(text))
+        log = perf_log(serial=serial)
+        traces = re.findall(r"swipe trace=(\d+) dur=(\d+) done=(\S+) (\d+)ms", log)
+        res.info("swipe log", traces[-1] if traces else "(none)")
+        kb.try_refresh_geometry()
+
+
+def scenario_delete(kb, res, serial):
+    kb.clear_text()
+    kb.type("раз")
+    kb.tap("space")
+    kb.type("два")
+    time.sleep(0.5)
+    text, _ = ui_state(serial=serial)
+    res.check("setup 'раз два'", text.strip() == "раз два", repr(text))
+    kb.refresh_geometry()
+
+    # Short swipe left deletes one word.
+    kb.swipe_raw([(820, kb.xy("а")[1]), (700, kb.xy("а")[1]), (520, kb.xy("а")[1])], step=90)
+    time.sleep(0.5)
+    text, _ = ui_state(serial=serial)
+    res.check("swipe-left deletes a word", "два" not in text, repr(text))
+    kb.refresh_geometry()
+
+    # Hold at the left end repeats deletion until the field is empty.
+    y = kb.xy("а")[1]
+    kb.swipe_raw([(820, y), (720, y), (620, y), (520, y), (460, y)], hold_seconds=0.75, step=60)
+    time.sleep(0.5)
+    text, _ = ui_state(serial=serial)
+    res.check("hold swipe-left repeats deletion", text.strip() == "", repr(text))
+    log = perf_log(serial=serial)
+    deletes = re.findall(r"sideDelete ok=true", log)
+    res.check("sideDelete executed repeatedly", len(deletes) >= 2, "count=%d" % len(deletes))
+    kb.refresh_geometry()
+
+
+def scenario_settings(kb, res, serial):
+    shell("am start -n " + SETTINGS, serial=serial)
+    time.sleep(1.0)
+    root = ui_dump(serial=serial)
+    texts = [n.get("text") or "" for n in root.iter("node")]
+    joined = "\n".join(texts)
+    for title in ("Проверка ввода", "Языки", "Вид", "Темы", "Жесты", "Набор", "Словарь", "Звук"):
+        res.check("settings section '" + title + "'", title in joined)
+    has_input = any(n.get("class") == "android.widget.EditText" for n in root.iter("node"))
+    res.check("settings test input field present", has_input)
+    shell("input keyevent 4", serial=serial)
+    time.sleep(0.4)
+    shell("am start -n " + ACTIVITY + " >/dev/null", serial=serial)
+    time.sleep(0.5)
+    kb.try_refresh_geometry()
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--serial", default=os.environ.get("ANDROID_SERIAL"))
+    ap.add_argument("--apk", help="APK to install before testing")
+    ap.add_argument("--scenario", default="all",
+                    choices=["all", "start", "type", "swipe", "delete", "settings"])
+    args = ap.parse_args()
+    serial = args.serial
+
+    if args.apk:
+        out = adb("install", "-r", args.apk, serial=serial, timeout=120)
+        print(out.stdout.decode("utf-8", "replace").strip().splitlines()[-1])
+
+    total = launch_main(serial=serial)
+    ready = wait_engine_ready(serial=serial)
+    time.sleep(0.6)
+    res = Results()
+    kb = Keyboard(serial=serial)
+    res.info("launch", "am start -W TotalTime=%sms" % total)
+    if not ready:
+        print("FAIL  engine never reported ready")
+        return 1
+
+    log = perf_log(serial=serial)
+    m = parse_metrics(log)
+    if m["init"]:
+        res.info("engine init", "native=%dms state=%dms refresh=%dms" % m["init"])
+    res.info("cold open", "EngineHolder open=%sms" % m["launch_ms"])
+
+    if args.scenario in ("all", "start"):
+        scenario_start(kb, res, serial, m)
+    if args.scenario in ("all", "type"):
+        scenario_typing(kb, res, serial)
+    if args.scenario in ("all", "swipe"):
+        scenario_swipe(kb, res, serial)
+    if args.scenario in ("all", "delete"):
+        scenario_delete(kb, res, serial)
+    if args.scenario in ("all", "settings"):
+        scenario_settings(kb, res, serial)
+
+    print("\nRESULT %d passed, %d failed" % (res.passed, res.failed))
+    return 0 if res.failed == 0 else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
