@@ -1,0 +1,146 @@
+namespace kb.themes
+
+/// Keyboard themes and per-application chameleon colors. The schema follows
+/// Fleksy's KeyboardTheme (colors, gradient background, companion theme).
+pub struct Theme {
+    pub key: str
+    pub name: str
+    pub dark: bool,
+    pub companion: str,
+    pub bg1: str,
+    pub bg2: str,
+    pub bg3: str,
+    pub key_bg: str,
+    pub key_fg: str,
+    pub button_bg: str,
+    pub button_fg: str,
+    pub action_bg: str,
+    pub action_fg: str,
+    pub space_bg: str,
+    pub space_fg: str,
+    pub suggestion_fg: str,
+    pub selected_fg: str,
+    pub swipe: str,
+    pub hover_bg: str,
+    pub hover_fg: str,
+}
+
+pub struct ThemeSet {
+    pub themes: Vec<Theme>,
+}
+
+pub fn parse_themes(text: str) -> ThemeSet {
+    let out: Vec<Theme> = []
+    for line in text.lines() {
+        if line.is_empty() || line.starts_with("#") {
+            continue
+        }
+        let p = line.split("\t")
+        if p.len() < 20 {
+            continue
+        }
+        out.push(Theme {
+            key: p[0].clone(),
+            name: p[1].clone(),
+            dark: p[2] == "1",
+            companion: p[3].clone(),
+            bg1: p[4].clone(),
+            bg2: p[5].clone(),
+            bg3: p[6].clone(),
+            key_bg: p[7].clone(),
+            key_fg: p[8].clone(),
+            button_bg: p[9].clone(),
+            button_fg: p[10].clone(),
+            action_bg: p[11].clone(),
+            action_fg: p[12].clone(),
+            space_bg: p[13].clone(),
+            space_fg: p[14].clone(),
+            suggestion_fg: p[15].clone(),
+            selected_fg: p[16].clone(),
+            swipe: p[17].clone(),
+            hover_bg: p[18].clone(),
+            hover_fg: p[19].clone(),
+        })
+    }
+    ThemeSet { themes: out }
+}
+
+pub fn ThemeSet.find(ts: ThemeSet, key_or_name: str) -> Option<Theme> {
+    for t in ts.themes {
+        if t.key == key_or_name || t.name == key_or_name {
+            return .Some(t.clone())
+        }
+    }
+    .None
+}
+
+pub fn ThemeSet.default_theme(ts: ThemeSet) -> Theme {
+    match ts.find("fresh") {
+        .Some(t) => t,
+        .None => match ts.themes.get_cloned(0) {
+            .Some(t) => t,
+            .None => Theme {
+                key: "fresh".clone(),
+                name: "Fresh".clone(),
+                dark: false,
+                companion: "".clone(),
+                bg1: "#ffffff".clone(),
+                bg2: "#eaf7f7".clone(),
+                bg3: "#d0f3f2".clone(),
+                key_bg: "#ffffff".clone(),
+                key_fg: "#322659".clone(),
+                button_bg: "#18322659".clone(),
+                button_fg: "#322659".clone(),
+                action_bg: "#00a39b".clone(),
+                action_fg: "#ffffff".clone(),
+                space_bg: "#d9f2f0".clone(),
+                space_fg: "#322659".clone(),
+                suggestion_fg: "#58546e".clone(),
+                selected_fg: "#322659".clone(),
+                swipe: "#00a39b".clone(),
+                hover_bg: "#00a39b".clone(),
+                hover_fg: "#ffffff".clone(),
+            },
+        },
+    }
+}
+
+/// Chameleon colors parsed from data/chameleon.tsv (app id -> accent color).
+pub fn parse_chameleon(text: str) -> Map<str, str> {
+    let m: Map<str, str> = Map.new()
+    for line in text.lines() {
+        let p = line.split("\t")
+        if p.len() >= 2 {
+            m.insert(p[0].clone(), p[1].clone())
+        }
+    }
+    m
+}
+
+pub fn chameleon_color(m: Map<str, str>, app_id: str) -> Option<str> {
+    match m.lookup(app_id) {
+        .Some(c) => .Some(c),
+        .None => .None,
+    }
+}
+
+test "parses bundled themes and resolves by key or name" {
+    provide { std.sys.Host } {
+        let text = std.sys.Fs.read_text("data/themes.tsv")?
+        let ts = kb.themes.parse_themes(text)
+        assert ts.themes.len() >= 12
+        let t = ts.find("Jet Black")
+        assert t.is_some()
+        let th = match t { .Some(x) => x, .None => return }
+        assert th.key == "jet_black" && th.dark
+        assert th.space_bg.starts_with("#")
+        let d = ts.default_theme()
+        assert d.key == "fresh"
+    }
+}
+
+test "chameleon colors" {
+    let m = kb.themes.parse_chameleon("com.whatsapp\t#075e55\norg.telegram.messenger\t#2aabee\n")
+    assert kb.themes.chameleon_color(m, "com.whatsapp") is .Some("#075e55")
+    assert kb.themes.chameleon_color(m, "missing") is .None
+}

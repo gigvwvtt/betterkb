@@ -1,0 +1,173 @@
+namespace kb.emoji
+
+/// Emoji suggestions for Russian words (port of WaveEmoji.java) and emoji
+/// search over the MIT-licensed emojilib keyword table.
+pub struct EmojiRules {
+    pub exact: Map<str, str>,
+    pub stems: Vec<(str, str)>,
+}
+
+pub fn new_rules() -> EmojiRules {
+    EmojiRules { exact: Map.new(), stems: [] }
+}
+
+/// Parse data/emoji_rules.tsv: lines "exact\tword\temoji" or "stem\tprefix\temoji".
+pub fn load_rules(text: str) -> EmojiRules {
+    let r = new_rules()
+    for line in text.lines() {
+        if line.is_empty() {
+            continue
+        }
+        let parts = line.split("\t")
+        if parts.len() < 3 {
+            continue
+        }
+        if parts[0] == "exact" {
+            r.exact.insert(parts[1].clone(), parts[2].clone())
+        } else if parts[0] == "stem" {
+            r.stems.push((parts[1].clone(), parts[2].clone()))
+        }
+    }
+    r
+}
+
+/// WaveEmoji.forWord: exact match first, then longest matching stem (>= 2 chars).
+pub fn EmojiRules.for_word(r: EmojiRules, word: str) -> Option<str> {
+    if kb.text.char_count(word) < 2 {
+        return .None
+    }
+    let lc = kb.text.lower(word)
+    match r.exact.lookup(lc.clone()) {
+        .Some(e) => return .Some(e),
+        .None => {}
+    }
+    let mut_best_len: u64 = 0
+    let mut_best: Option<str> = .None
+    for pair in r.stems {
+        let stem = pair.0
+        if lc.starts_with(stem) {
+            let l = kb.text.char_count(stem)
+            if l > mut_best_len {
+                mut_best_len = l
+                mut_best = .Some(pair.1.clone())
+            }
+        }
+    }
+    mut_best
+}
+
+pub struct EmojiEntry {
+    pub emoji: str,
+    pub keywords: Vec<str>,
+}
+
+pub struct EmojiIndex {
+    pub entries: Vec<EmojiEntry>,
+}
+
+/// Parse data/emoji_keywords.tsv: lines "emoji\tkeyword keyword ...".
+pub fn load_index(text: str) -> EmojiIndex {
+    let es: Vec<EmojiEntry> = []
+    for line in text.lines() {
+        if line.is_empty() {
+            continue
+        }
+        let tab = line.find("\t") ?? line.len()
+        let emoji = line[0..tab].clone()
+        let rest = if tab < line.len() { line[tab + 1..].clone() } else { "".clone() }
+        let kws: Vec<str> = []
+        for w in kb.text.split_ws(rest) {
+            kws.push(kb.text.lower(w))
+        }
+        es.push(EmojiEntry { emoji: emoji, keywords: kws })
+    }
+    EmojiIndex { entries: es }
+}
+
+/// Search emojis by keywords. Every query token contributes 3 for an exact
+/// keyword, 2 for prefix, 1 for substring; results sorted by score then file order.
+pub fn EmojiIndex.search(ix: EmojiIndex, query: str, limit: u64) -> Vec<str> {
+    let tokens = kb.text.split_ws(kb.text.lower(query))
+    let out: Vec<str> = []
+    if tokens.is_empty() || limit == 0 {
+        return out
+    }
+    let scored: Vec<(i64, u64, str)> = []
+    let idx: u64 = 0
+    for e in ix.entries {
+        let score: i64 = 0
+        for t in tokens {
+            let best: i64 = 0
+            for kw in e.keywords {
+                let s: i64 = 0
+                if kw == t {
+                    s = 3
+                } else if kw.starts_with(t) {
+                    s = 2
+                } else if kw.contains(t) {
+                    s = 1
+                }
+                if s > best {
+                    best = s
+                }
+            }
+            score += best
+        }
+        if score > 0 {
+            scored.push((score, idx, e.emoji.clone()))
+        }
+        idx += 1
+    }
+    scored.sort_by { a, b =>
+        if a.0 != b.0 {
+            if a.0 > b.0 { .Less } else { .Greater }
+        } else if a.1 < b.1 {
+            .Less
+        } else if a.1 > b.1 {
+            .Greater
+        } else {
+            .Equal
+        }
+    }
+    for item in scored {
+        if out.len() >= limit {
+            break
+        }
+        out.push(item.2.clone())
+    }
+    out
+}
+
+test "WaveEmoji Russian word rules" {
+    let text = "exact\tкот\t🐱\nstem\tкотик\t😺\nstem\tкошк\t🐱\n"
+    let r = kb.emoji.load_rules(text)
+    assert r.for_word("кот") is .Some("🐱")
+    assert r.for_word("котик") is .Some("😺")
+    assert r.for_word("кошка") is .Some("🐱")
+    assert r.for_word("к") is .None
+    assert r.for_word("дом") is .None
+}
+
+test "emoji keyword search ranks exact and prefix matches" {
+    let text = "❤️\theart love red\n🦊\tfox animal\n😺\tcat smile happy\n"
+    let ix = kb.emoji.load_index(text)
+    let res = ix.search("heart", 3)
+    assert res.len() == 1 && res[0] == "❤️"
+    let res2 = ix.search("cat", 3)
+    assert res2.len() == 1 && res2[0] == "😺"
+}
+
+test "package emoji data loads from repository" {
+    provide { std.sys.Host } {
+        let rule_text = std.sys.Fs.read_text("data/emoji_rules.tsv")?
+        let rules = kb.emoji.load_rules(rule_text)
+        assert rules.exact.len() == 56
+        assert rules.stems.len() == 150
+        assert rules.for_word("привет") is .Some("👋")
+        let kw_text = std.sys.Fs.read_text("data/emoji_keywords.tsv")?
+        let ix = kb.emoji.load_index(kw_text)
+        assert ix.entries.len() > 1800
+        let r = ix.search("heart", 5)
+        assert r.len() >= 1
+    }
+}

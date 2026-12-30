@@ -1,0 +1,88 @@
+namespace kb.privacy
+
+/// Port of WaveOffline.java and WavePrivacy.java: this build is an offline
+/// keyboard. Cloud-backed apps are blocked and leftover analytics/Firebase/
+/// Amplitude tracker files are identified for cleanup on startup.
+pub const CLOUD_UNAVAILABLE_MESSAGE: str = "Облачные функции Fleksy отключены: это офлайн-сборка без доступа к интернету"
+
+pub fn is_offline_app(app_id: str) -> bool {
+    app_id == "store" || app_id == "settings" || app_id == "onboarding"
+}
+
+/// WaveOffline.filterApps keeps only the local settings app from the cloud
+/// app list.
+pub fn filter_apps(app_ids: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    for id in app_ids {
+        if id == "settings" {
+            out.push(id.clone())
+        }
+    }
+    out
+}
+
+pub const TRACKER_FILES: [str; 21] = [
+    "stats",
+    "com.amplitude.api",
+    "com.amplitude.api-journal",
+    "google_app_measurement.db",
+    "google_app_measurement.db-journal",
+    "google_app_measurement_local.db",
+    "google_app_measurement_local.db-journal",
+    "com.google.android.datatransport.events",
+    "com.google.android.datatransport.events-journal",
+    ".com.google.firebase.crashlytics",
+    ".com.google.firebase.crashlytics.files.v1",
+    ".com.google.firebase.crashlytics.files.v2",
+    "generatefid.lock",
+    "com.google.android.gms.measurement.prefs.xml",
+    "com.google.firebase.crashlytics.xml",
+    "com.google.firebase.messaging.xml",
+    "com.google.firebase.remoteconfig_legacy_settings.xml",
+    "FirebaseHeartBeat.xml",
+    "amplitude-android.xml",
+    "com.amazonaws.android.auth.xml",
+    "CognitoIdentityProviderCache.xml",
+]
+
+pub const TRACKER_PREFIXES: [str; 7] = [
+    "PersistedInstallation.",
+    "frc_",
+    "FirebaseAppHeartBeat",
+    "com.google.firebase.",
+    "com.google.android.gms.appid",
+    "com.amplitude.",
+    "com.amazonaws.",
+]
+
+/// WavePrivacy.isTrackerFile.
+pub fn is_tracker_file(name: str) -> bool {
+    for f in TRACKER_FILES {
+        if f == name {
+            return true
+        }
+    }
+    for p in TRACKER_PREFIXES {
+        if name.starts_with(p) {
+            return true
+        }
+    }
+    false
+}
+
+test "offline app policy" {
+    assert kb.privacy.is_offline_app("settings")
+    assert kb.privacy.is_offline_app("store")
+    assert !kb.privacy.is_offline_app("themes_cloud")
+    let f = kb.privacy.filter_apps(["store", "settings", "onboarding"])
+    assert f.len() == 1 && f[0] == "settings"
+}
+
+test "tracker file detection" {
+    assert kb.privacy.is_tracker_file("stats")
+    assert kb.privacy.is_tracker_file("com.google.firebase.crashlytics")
+    assert kb.privacy.is_tracker_file("frc_123")
+    assert kb.privacy.is_tracker_file("com.amplitude.api")
+    assert !kb.privacy.is_tracker_file("wave_ru_settings.xml")
+    assert !kb.privacy.is_tracker_file("clipboard.bin")
+}

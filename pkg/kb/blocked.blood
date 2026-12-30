@@ -1,0 +1,113 @@
+namespace kb.blocked
+
+/// Port of WaveBlockedWords.java: user-blocked words and the built-in list of
+/// junk tokens that Fleksy's Russian engine emits but users cannot normally
+/// select. Junk tokens stay visible when the user explicitly added the word.
+pub struct Blocked {
+    pub set: Set<str>,
+    pub junk: Vec<str>,
+}
+
+pub fn new_blocked() -> Blocked {
+    Blocked { set: Set.new(), junk: [] }
+}
+
+pub fn Blocked.is_blocked(b: Blocked, word: str) -> bool {
+    if word.is_empty() {
+        return false
+    }
+    b.set.contains_str(kb.text.lower(word))
+}
+
+pub fn Blocked.block(mut b: Blocked, word: str) {
+    if word.is_empty() {
+        return
+    }
+    let _ = b.set.insert(kb.text.lower(word))
+}
+
+pub fn Blocked.unblock(mut b: Blocked, word: str) -> bool {
+    if word.is_empty() {
+        return false
+    }
+    b.set.remove(kb.text.lower(word))
+}
+
+pub fn Blocked.set_junk(mut b: Blocked, text: str) {
+    let out: Vec<str> = []
+    for line in text.lines() {
+        let s = line.trim()
+        if s.is_empty() || s.starts_with("#") {
+            continue
+        }
+        out.push(s.clone())
+    }
+    b.junk = out
+}
+
+pub fn Blocked.is_junk(b: Blocked, word: str) -> bool {
+    for j in b.junk {
+        if j == word {
+            return true
+        }
+    }
+    false
+}
+
+fn user_has(user_words: Set<str>, word: str) -> bool {
+    if user_words.is_empty() {
+        return false
+    }
+    user_words.contains_str(word) || user_words.contains_str(kb.text.lower(word)) || user_words.contains_str(kb.text.cap_first(kb.text.lower(word)))
+}
+
+/// Keep words that are not blocked and not junk (unless the user added them).
+pub fn Blocked.filter_candidates(b: Blocked, words: [str], user_words: Set<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for w in words {
+        if b.is_blocked(w) {
+            continue
+        }
+        if b.is_junk(w) && !user_has(user_words, w) {
+            continue
+        }
+        out.push(w.clone())
+    }
+    out
+}
+
+pub fn Blocked.is_available(b: Blocked, word: str, user_words: Set<str>) -> bool {
+    if b.is_blocked(word) {
+        return false
+    }
+    if b.is_junk(word) && !user_has(user_words, word) {
+        return false
+    }
+    true
+}
+
+test "block, unblock and junk filtering" {
+    let b = kb.blocked.new_blocked()
+    b.set_junk("# comment\n4?\n??\n\n")
+    assert b.junk.len() == 2
+    b.block("слово")
+    assert b.is_blocked("Слово")
+    assert b.is_junk("??")
+    let users: Set<str> = Set.new()
+    let filtered = b.filter_candidates(["слово", "??", "мир"], users)
+    assert filtered.len() == 1 && filtered[0] == "мир"
+    let _ = users.insert("??".clone())
+    let filtered2 = b.filter_candidates(["??"], users)
+    assert filtered2.len() == 1
+    assert b.unblock("слово")
+    assert !b.is_blocked("слово")
+}
+
+test "loads junk list from repository data" {
+    provide { std.sys.Host } {
+        let text = std.sys.Fs.read_text("data/ru_engine_junk.txt")?
+        let b = kb.blocked.new_blocked()
+        b.set_junk(text)
+        assert b.junk.len() == 5
+    }
+}

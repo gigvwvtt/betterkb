@@ -281,7 +281,7 @@ pub fn char_slice(s: str, start: u64, end: u64) -> str {
         }
         if n == end {
             b1 = at
-            return s[b0..b1]
+            return s[b0..b1].clone()
         }
         let d = std.text.decode_char(s, at)
         at += d.len
@@ -290,7 +290,7 @@ pub fn char_slice(s: str, start: u64, end: u64) -> str {
     if !got0 {
         b0 = s.len()
     }
-    s[b0..s.len()]
+    s[b0..s.len()].clone()
 }
 
 test "case folding covers ASCII and Cyrillic" {

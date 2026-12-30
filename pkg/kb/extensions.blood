@@ -1,0 +1,209 @@
+namespace kb.extensions
+
+/// Port of extensions.json metadata, active_extensions_key slot handling and
+/// WaveExtensions.migrate (removes the unpinned GIF/highlights extension).
+pub const MAX_SLOTS: u64 = 3
+pub const HIGHLIGHTS_KEY: str = "extension_key_highlights"
+pub const ACTIVE_KEY: str = "active_extensions_key"
+
+pub struct Extension {
+    pub key: str,
+    pub title: str,
+    pub description: str,
+    pub kind: str,
+    pub color: str,
+    pub bar: bool,
+    pub slot_cost: u64,
+    pub has_settings: bool,
+    pub allows_multiples: bool,
+}
+
+pub struct Registry {
+    pub items: Vec<Extension>,
+}
+
+pub fn parse_registry(text: str) -> Registry {
+    let items: Vec<Extension> = []
+    for line in text.lines() {
+        if line.is_empty() {
+            continue
+        }
+        let p = line.split("\t")
+        if p.len() < 9 {
+            continue
+        }
+        let cost = p[6].parse_u64() ?? 1
+        items.push(Extension {
+            key: p[0].clone(),
+            title: p[1].clone(),
+            description: p[2].clone(),
+            kind: p[3].clone(),
+            color: p[4].clone(),
+            bar: p[5] == "1",
+            slot_cost: cost,
+            has_settings: p[7] == "1",
+            allows_multiples: p[8] == "1",
+        })
+    }
+    Registry { items: items }
+}
+
+pub fn Registry.find(r: Registry, key: str) -> Option<Extension> {
+    for e in r.items {
+        if e.key == key {
+            return .Some(e.clone())
+        }
+    }
+    .None
+}
+
+/// Active extension slots, newest first, preserving multiple instances as
+/// separate entries (Fleksy allows repeated keys for hotkeys).
+pub struct ActiveExtensions {
+    pub keys: Vec<str>,
+}
+
+pub fn new_active() -> ActiveExtensions {
+    ActiveExtensions { keys: [] }
+}
+
+/// Parse the stored colon-separated form. The storage format has a leading
+/// empty slot (WaveExtensions prepends ""), e.g. ":extension_key_numbers:".
+pub fn ActiveExtensions.from_storage(a: ActiveExtensions, stored: str) -> ActiveExtensions {
+    let mut_keys: Vec<str> = []
+    if !stored.is_empty() {
+        let parts = stored.split(":")
+        let start: u64 = if parts.len() > 0 && parts[0].is_empty() { 1 } else { 0 }
+        for i in start..parts.len() {
+            if !parts[i].is_empty() {
+                mut_keys.push(parts[i].clone())
+            }
+        }
+    }
+    ActiveExtensions { keys: mut_keys }
+}
+
+pub fn ActiveExtensions.to_storage(a: ActiveExtensions) -> str {
+    let out = ""
+    for k in a.keys {
+        out.push(":")
+        out.push(k)
+    }
+    if out.is_empty() {
+        out.push(":")
+    }
+    out
+}
+
+/// WaveExtensions.migrate: drop the old unpinned GIF/highlights slot.
+pub fn migrate_active_storage(stored: str, already_migrated: bool) -> str {
+    if already_migrated {
+        return stored.clone()
+    }
+    let parts = stored.split(":")
+    let out = ""
+    out.push("")
+    for i in 0..parts.len() {
+        let p = parts[i]
+        if p == HIGHLIGHTS_KEY {
+            out.push(":")
+        } else {
+            out.push(":")
+            out.push(p)
+        }
+    }
+    out
+}
+
+pub fn ActiveExtensions.used_slots(a: ActiveExtensions, r: Registry) -> u64 {
+    let total: u64 = 0
+    for k in a.keys {
+        match r.find(k) {
+            .Some(e) => total += e.slot_cost,
+            .None => total += 1,
+        }
+    }
+    total
+}
+
+pub fn ActiveExtensions.add(mut a: ActiveExtensions, r: Registry, key: str) -> bool {
+    let ext = match r.find(key) {
+        .Some(e) => e,
+        .None => return false,
+    }
+    if !ext.allows_multiples {
+        for k in a.keys {
+            if k == key {
+                return false
+            }
+        }
+    }
+    if a.used_slots(r) + ext.slot_cost > MAX_SLOTS {
+        return false
+    }
+    let out: Vec<str> = []
+    out.push(key.clone())
+    for k in a.keys {
+        out.push(k.clone())
+    }
+    a.keys.clear()
+    for k in move out {
+        a.keys.push(k)
+    }
+    true
+}
+
+pub fn ActiveExtensions.remove(mut a: ActiveExtensions, key: str) -> bool {
+    let out: Vec<str> = []
+    let removed = false
+    for k in a.keys {
+        if !removed && k == key {
+            removed = true
+        } else {
+            out.push(k.clone())
+        }
+    }
+    if removed {
+        a.keys.clear()
+        for k in move out {
+            a.keys.push(k)
+        }
+    }
+    removed
+}
+
+pub fn ActiveExtensions.contains(a: ActiveExtensions, key: str) -> bool {
+    for k in a.keys {
+        if k == key {
+            return true
+        }
+    }
+    false
+}
+
+test "registry and slot limits" {
+    provide { std.sys.Host } {
+        let text = std.sys.Fs.read_text("data/extensions.tsv")?
+        let r = kb.extensions.parse_registry(text)
+        assert r.items.len() == 6
+        assert r.find("extension_key_launcher").is_some()
+        let a = kb.extensions.new_active()
+        assert a.add(r, "extension_key_numbers")
+        assert a.add(r, "extension_key_editor")
+        assert a.add(r, "extension_key_launcher")
+        assert !a.add(r, "extension_key_shortcuts")
+        assert a.used_slots(r) == 3
+        assert a.contains("extension_key_editor")
+        assert a.remove("extension_key_editor")
+        assert !a.contains("extension_key_editor")
+    }
+}
+
+test "storage migration removes highlights slot" {
+    let migrated = kb.extensions.migrate_active_storage(":extension_key_numbers:extension_key_highlights:", false)
+    assert migrated == "::extension_key_numbers::"
+    let a = kb.extensions.new_active().from_storage(migrated)
+    assert a.keys.len() == 1 && a.keys[0] == "extension_key_numbers"
+    assert a.to_storage() == ":extension_key_numbers"
+    assert kb.extensions.migrate_active_storage(":x", true) == ":x"
+}

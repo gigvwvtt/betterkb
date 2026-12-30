@@ -1,0 +1,156 @@
+namespace kb.launcher
+
+/// Port of WaveLauncher.java's app shortcut panel (the launcher extension key).
+/// Up to six installed apps can be pinned; tapping a shortcut requests that
+/// component to be opened (on a desktop port the UI decides how to launch it).
+pub const MAX_APPS: u64 = 6
+
+pub struct App {
+    pub component: str,
+    pub label: str,
+    pub floating: bool,
+}
+
+pub struct Launcher {
+    pub apps: Vec<App>,
+}
+
+pub fn new_launcher() -> Launcher {
+    Launcher { apps: [] }
+}
+
+pub fn parse_apps(text: str) -> Launcher {
+    let apps: Vec<App> = []
+    for line in text.lines() {
+        if line.is_empty() {
+            continue
+        }
+        let p = line.split("\t")
+        if p.len() < 2 {
+            continue
+        }
+        let floating = p.len() >= 3 && p[2] == "1"
+        apps.push(App { component: p[0].clone(), label: p[1].clone(), floating: floating })
+    }
+    Launcher { apps: apps }
+}
+
+pub fn Launcher.serialize(l: Launcher) -> str {
+    let out = ""
+    for a in l.apps {
+        out.push(a.component)
+        out.push("\t")
+        out.push(a.label)
+        out.push("\t")
+        if a.floating {
+            out.push("1")
+        } else {
+            out.push("0")
+        }
+        out.push("\n")
+    }
+    out
+}
+
+pub fn Launcher.find(l: Launcher, component: str) -> Option<u64> {
+    for i in 0..l.apps.len() {
+        if l.apps[i].component == component {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+pub fn Launcher.add(mut l: Launcher, component: str, label: str, floating: bool) -> bool {
+    if l.apps.len() >= MAX_APPS || l.find(component).is_some() {
+        return false
+    }
+    l.apps.push(App { component: component.clone(), label: label.clone(), floating: floating })
+    true
+}
+
+pub fn Launcher.remove(mut l: Launcher, component: str) -> bool {
+    match l.find(component) {
+        .Some(i) => {
+            let idx = i
+            let out: Vec<App> = []
+            for k in 0..l.apps.len() {
+                if k != idx {
+                    let a = l.apps[k]
+                    out.push(App { component: a.component.clone(), label: a.label.clone(), floating: a.floating })
+                }
+            }
+            l.apps.clear()
+            for a in move out {
+                l.apps.push(a)
+            }
+            true
+        }
+        .None => false,
+    }
+}
+
+/// Move an app one position toward the front (left) or back (right).
+pub fn Launcher.move_app(mut l: Launcher, component: str, up: bool) -> bool {
+    let i = match l.find(component) {
+        .Some(v) => v,
+        .None => return false,
+    }
+    if up {
+        if i == 0 {
+            return false
+        }
+        swap_apps(mut l, i, i - 1)
+        true
+    } else {
+        if i + 1 >= l.apps.len() {
+            return false
+        }
+        swap_apps(mut l, i, i + 1)
+        true
+    }
+}
+
+fn swap_apps(mut l: Launcher, a: u64, b: u64) {
+    let na = l.apps[a].component.clone()
+    let la = l.apps[a].label.clone()
+    let fa = l.apps[a].floating
+    let nb = l.apps[b].component.clone()
+    let lb = l.apps[b].label.clone()
+    let fb = l.apps[b].floating
+    l.apps[a] = App { component: nb, label: lb, floating: fb }
+    l.apps[b] = App { component: na, label: la, floating: fa }
+}
+
+/// Case-insensitive substring filter used by the app picker.
+pub fn Launcher.filtered(l: Launcher, query: str) -> Vec<App> {
+    let q = kb.text.lower(query)
+    let out: Vec<App> = []
+    for a in l.apps {
+        if q.is_empty() || kb.text.lower(a.label).contains(q) {
+            out.push(App { component: a.component.clone(), label: a.label.clone(), floating: a.floating })
+        }
+    }
+    out
+}
+
+test "launcher limits and ordering" {
+    let l = kb.launcher.new_launcher()
+    assert l.add("org.telegram.messenger", "Telegram", false)
+    assert l.add("com.whatsapp", "WhatsApp", false)
+    assert l.add("com.vk.com", "VK", false)
+    assert !l.add("com.whatsapp", "WhatsApp", false)
+    assert l.add("com.android.chrome", "Chrome", true)
+    assert l.move_app("com.whatsapp", true)
+    assert l.apps[0].component == "com.whatsapp"
+    assert l.move_app("com.whatsapp", false)
+    assert l.apps[1].component == "com.whatsapp"
+    let f = l.filtered("what")
+    assert f.len() == 1
+    assert l.remove("com.vk.com")
+    assert l.find("com.vk.com") is .None
+    let s = l.serialize()
+    let l2 = kb.launcher.parse_apps(s)
+    assert l2.apps.len() == 3
+    assert l2.apps[2].floating
+}

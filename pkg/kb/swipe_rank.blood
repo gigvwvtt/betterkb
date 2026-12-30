@@ -1,0 +1,343 @@
+namespace kb.swipe_rank
+
+/// Port of WaveSwipeRank.java: learns swipe candidate preferences, context
+/// preferences and typed-choice corrections, reorders candidates accordingly
+/// and applies auto-ё spelling.
+pub const SEP: str = "\u{1}"
+pub const CTX: str = "\u{2}"
+pub const TYPED: str = "\u{3}"
+pub const REVERT: str = "\u{4}"
+pub const LAST: str = "\u{5}"
+
+pub struct ChoiceStore {
+    pub counts: Map<str, u64>,
+    pub last: Map<str, str>,
+    pub revert: Map<str, u64>,
+}
+
+pub fn choice_store() -> ChoiceStore {
+    ChoiceStore { counts: Map.new(), last: Map.new(), revert: Map.new() }
+}
+
+fn lower(s: str) -> str {
+    kb.text.lower(s)
+}
+
+fn key(a: str, b: str) -> str {
+    "${a}${kb.swipe_rank.SEP}${b}"
+}
+
+fn count_of(s: ChoiceStore, k: str) -> u64 {
+    s.counts.lookup(k) ?? 0
+}
+
+fn bump(mut s: ChoiceStore, k: str, by: u64) {
+    let v = count_of(s, k).saturating_add(by)
+    if v > 100 {
+        v = 100
+    }
+    s.counts.insert(k.clone(), v)
+}
+
+fn decay(mut s: ChoiceStore, k: str) {
+    let v = count_of(s, k)
+    if v > 1 {
+        s.counts.insert(k.clone(), v - 1)
+    } else if v == 1 {
+        let old = s.counts.remove(k.clone())
+    }
+}
+
+/// WaveSwipeRank.previousWord.
+pub fn previous_word(text: str) -> Option<str> {
+    let cs = kb.text.to_chars(text)
+    let n = cs.len()
+    let mut_length = n
+    while mut_length > 0 {
+        let i4 = mut_length - 1
+        let c = cs[i4]
+        if kb.text.is_letter_cp(c) {
+            break
+        }
+        if c == '.' || c == '!' || c == '?' || c == 8230 {
+            return .None
+        }
+        mut_length -= 1
+    }
+    let mut_i8 = mut_length
+    while mut_i8 > 0 {
+        let i9 = mut_i8 - 1
+        let c = cs[i9]
+        if !(kb.text.is_letter_cp(c) || c == '-') {
+            break
+        }
+        mut_i8 -= 1
+    }
+    if mut_i8 < mut_length {
+        return .Some(kb.text.lower(kb.text.char_slice(text, mut_i8, mut_length)))
+    }
+    .None
+}
+
+/// WaveSwipeRank.rank. `context` are words predicted for the current context
+/// (from NextWords.context_words), when a model is available.
+pub fn rank(store: ChoiceStore, candidates: [str], text: str, auto_yo: bool, context: [str], yo_spelling: Option<str>) -> Vec<str> {
+    let list: Vec<str> = []
+    for c in candidates {
+        list.push(c.clone())
+    }
+    if list.is_empty() {
+        return list
+    }
+    let prev = previous_word(text)
+    let l0 = lower(list[0])
+    let mut_moved = false
+    let mut_i: u64 = 1
+    while mut_i < list.len() && !mut_moved {
+        let l1 = lower(list[mut_i])
+        let mut_ctx_a: u64 = 0
+        let mut_ctx_b: u64 = 0
+        match prev {
+            .Some(p) => {
+                mut_ctx_a = count_of(store, "${p}${kb.swipe_rank.CTX}${key(l0, l1)}")
+                mut_ctx_b = count_of(store, "${p}${kb.swipe_rank.CTX}${key(l1, l0)}")
+            }
+            .None => {}
+        }
+        let plain_a = count_of(store, key(l0, l1))
+        let plain_b = count_of(store, key(l1, l0))
+        let eq_yo = kb.text.replace_yo(l0) == kb.text.replace_yo(l1)
+        let cond_ctx = mut_ctx_a >= 2 && mut_ctx_a > mut_ctx_b
+        let max_b = if plain_b > 1 { plain_b } else { 1 }
+        let cond_plain = !eq_yo && plain_a >= 4 && plain_a >= max_b * 3
+        if cond_ctx || cond_plain {
+            move_to_front(mut list, mut_i)
+            mut_moved = true
+        }
+        mut_i += 1
+    }
+    if !mut_moved && list.len() > 1 && context.len() > 0 {
+        let lc = context.len()
+        let mut_cur: u64 = lc
+        let mut_i2: u64 = 0
+        while mut_i2 < lc {
+            if lower(context[mut_i2]) == l0 {
+                mut_cur = mut_i2
+                break
+            }
+            mut_i2 += 1
+        }
+        let mut_swap: i64 = -1
+        for i in 1..list.len() {
+            let li = lower(list[i])
+            let mut_idx2: u64 = 0
+            let mut_found = false
+            for j in 0..lc {
+                if lower(context[j]) == li {
+                    mut_idx2 = j
+                    mut_found = true
+                    break
+                }
+            }
+            if mut_found && mut_idx2 < mut_cur {
+                mut_cur = mut_idx2
+                mut_swap = i.to_i64()
+            }
+        }
+        if mut_swap > 0 && mut_cur < lc {
+            move_to_front(mut list, mut_swap.to_u64())
+        }
+    }
+    // auto_yo: prefer the ё spelling of the top candidate
+    if auto_yo {
+        match yo_spelling {
+            .Some(yo) => {
+                let top = list[0].clone()
+                if yo != top {
+                    // remove yo spelling if it was a later candidate, put it first
+                    let mut_found: i64 = -1
+                    for i in 0..list.len() {
+                        if lower(list[i]) == lower(yo) {
+                            mut_found = i.to_i64()
+                        }
+                    }
+                    if mut_found >= 0 {
+                        move_to_front(mut list, mut_found.to_u64())
+                        // move_to_front put yo at 0 already; done
+                    } else {
+                        insert_at(mut list, 0, yo.clone())
+                    }
+                    let mut_has_top = false
+                    for w in list {
+                        if lower(w) == lower(top) {
+                            mut_has_top = true
+                        }
+                    }
+                    if !mut_has_top {
+                        insert_at(mut list, 1, top)
+                    }
+                }
+            }
+            .None => {}
+        }
+    }
+    if list.len() > 4 {
+        return list[0..4].to_vec()
+    }
+    list
+}
+
+/// WaveSwipeRank.record (prefix "" for swipe choices, TYPED for typed choices).
+pub fn record(mut store: ChoiceStore, text: str, prefix: str, from: str, to: str) {
+    let a = lower(from)
+    let b = lower(to)
+    if a == b {
+        return
+    }
+    let prev = previous_word(text)
+    let k1 = key3(prefix, a, b)
+    bump(mut store, k1.clone(), 1)
+    decay(mut store, key3(prefix, b, a))
+    match prev {
+        .Some(p) => {
+            let ck = "${p}${kb.swipe_rank.CTX}${k1}"
+            bump(mut store, ck.clone(), 1)
+            decay(mut store, "${p}${kb.swipe_rank.CTX}${key3(prefix, b, a)}")
+            if prefix == TYPED {
+                store.last.insert("${kb.swipe_rank.LAST}${p}${kb.swipe_rank.CTX}${a}", b.clone())
+            }
+        }
+        .None => {}
+    }
+    if prefix == TYPED {
+        store.last.insert("${kb.swipe_rank.LAST}${a}", b)
+    }
+}
+
+fn key3(prefix: str, a: str, b: str) -> str {
+    "${prefix}${key(a, b)}"
+}
+
+fn move_to_front(mut list: Vec<str>, idx: u64) {
+    if idx >= list.len() {
+        return
+    }
+    let w = list[idx].clone()
+    let out: Vec<str> = [w]
+    for i in 0..list.len() {
+        if i != idx {
+            out.push(list[i].clone())
+        }
+    }
+    list.clear()
+    for x in move out {
+        list.push(x)
+    }
+}
+
+fn insert_at(mut list: Vec<str>, idx: u64, w: str) {
+    let out: Vec<str> = []
+    let n = list.len()
+    for i in 0..(n + 1) {
+        if i == idx {
+            out.push(w.clone())
+        } else if i < idx {
+            out.push(list[i].clone())
+        } else {
+            out.push(list[i - 1].clone())
+        }
+    }
+    list.clear()
+    for x in move out {
+        list.push(x)
+    }
+}
+
+pub fn record_choice(mut store: ChoiceStore, text: str, from: str, to: str) {
+    record(mut store, text, "", from, to)
+}
+
+pub fn record_typed_choice(mut store: ChoiceStore, text: str, from: str, to: str) {
+    record(mut store, text, TYPED, from, to)
+}
+
+pub fn record_revert(mut store: ChoiceStore, word: str) -> u64 {
+    let k = "${kb.swipe_rank.REVERT}${lower(word)}"
+    let v = count_of(store, k) + 1
+    let next = if v > 100 { 100 } else { v }
+    store.revert.insert(k, next)
+    next
+}
+
+/// WaveSwipeRank.typedChoice: returns a previously chosen replacement when the
+/// user consistently types it after `from`.
+pub fn typed_choice(store: ChoiceStore, from: str, prev: Option<str>) -> Option<str> {
+    let a = lower(from)
+    match prev {
+        .Some(p) => {
+            let lk = "${kb.swipe_rank.LAST}${p}${kb.swipe_rank.CTX}${a}"
+            match store.last.lookup(lk.clone()) {
+                .Some(chosen) => {
+                    let c_ab = count_of(store, "${p}${kb.swipe_rank.CTX}${key3(TYPED, a, chosen)}")
+                    let c_ba = count_of(store, "${p}${kb.swipe_rank.CTX}${key3(TYPED, chosen, a)}")
+                    let max_ba = if c_ba > 1 { c_ba } else { 1 }
+                    if c_ab < 2 || c_ab <= max_ba * 2 {
+                        return typed_choice_global(store, a)
+                    }
+                    .Some(chosen)
+                }
+                .None => typed_choice_global(store, a),
+            }
+        }
+        .None => typed_choice_global(store, a),
+    }
+}
+
+fn typed_choice_global(store: ChoiceStore, a: str) -> Option<str> {
+    let lk = "${kb.swipe_rank.LAST}${a}"
+    match store.last.lookup(lk) {
+        .Some(chosen) => {
+            let c_ab = count_of(store, key3(TYPED, a, chosen))
+            let c_ba = count_of(store, key3(TYPED, chosen, a))
+            let max_ba = if c_ba > 1 { c_ba } else { 1 }
+            if c_ab < 3 || c_ab < max_ba * 2 {
+                return .None
+            }
+            .Some(chosen)
+        }
+        .None => .None,
+    }
+}
+
+test "previous_word handles punctuation and sentence ends" {
+    assert kb.swipe_rank.previous_word("привет мир") is .Some("мир")
+    assert kb.swipe_rank.previous_word("привет. ") is .None
+    assert kb.swipe_rank.previous_word("") is .None
+    assert kb.swipe_rank.previous_word("hello world, ") is .Some("world")
+}
+
+test "context preference moves a more likely candidate to front" {
+    let s = kb.swipe_rank.choice_store()
+    // Choose "мир" over "пир" twice after "привет"
+    kb.swipe_rank.record_choice(mut s, "привет ", "пир", "мир")
+    kb.swipe_rank.record_choice(mut s, "привет ", "пир", "мир")
+    let empty: [str] = []
+    let ranked = kb.swipe_rank.rank(s, ["пир", "мир"], "привет ", false, empty, .None)
+    assert ranked[0] == "мир"
+}
+
+test "auto yo promotes ё spelling" {
+    let s = kb.swipe_rank.choice_store()
+    let empty: [str] = []
+    let ranked = kb.swipe_rank.rank(s, ["актерская", "актёрская"], "", true, empty, .Some("актёрская"))
+    assert ranked[0] == "актёрская"
+}
+
+test "typed choice is suggested after repeated training" {
+    let s = kb.swipe_rank.choice_store()
+    kb.swipe_rank.record_typed_choice(mut s, "", "пир", "мир")
+    kb.swipe_rank.record_typed_choice(mut s, "", "пир", "мир")
+    kb.swipe_rank.record_typed_choice(mut s, "", "пир", "мир")
+    assert kb.swipe_rank.typed_choice(s, "пир", .None) is .Some("мир")
+    assert kb.swipe_rank.record_revert(mut s, "мир") == 1
+}

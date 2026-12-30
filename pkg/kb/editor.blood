@@ -1,0 +1,638 @@
+namespace kb.editor
+
+/// Text editor with undo/redo (port of WaveHistory coalescing rules),
+/// clipboard history (port of WaveClipboard), and word-deletion helpers
+/// (WaveEdit / WaveRussian.sideFlick).
+pub const MAX_UNDO_STEPS: u64 = 100
+pub const MAX_HISTORY_TEXT: u64 = 20000
+pub const MAX_CLIPBOARD: u64 = 10
+pub const MAX_CLIP_LEN: u64 = 2000
+
+pub struct Snap {
+    pub text: str,
+    pub sel_start: u64,
+    pub sel_end: u64,
+}
+
+pub struct Editor {
+    pub text: str,
+    pub sel_start: u64,
+    pub sel_end: u64,
+    pub undo: Vec<Snap>,
+    pub redo: Vec<Snap>,
+    pub step_kind: u8,
+    pub removed_letter: bool,
+    pub removed_space: bool,
+    pub system_clipboard: str,
+}
+
+pub fn new_editor() -> Editor {
+    Editor {
+        text: "",
+        sel_start: 0,
+        sel_end: 0,
+        undo: [],
+        redo: [],
+        step_kind: 0,
+        removed_letter: false,
+        removed_space: false,
+        system_clipboard: "",
+    }
+}
+
+pub fn Editor.snap(e: Editor) -> Snap {
+    Snap { text: e.text.clone(), sel_start: e.sel_start, sel_end: e.sel_end }
+}
+
+fn restore(mut e: Editor, s: Snap) {
+    e.text = s.text.clone()
+    e.sel_start = s.sel_start
+    e.sel_end = s.sel_end
+}
+
+fn push_undo(mut e: Editor, s: Snap) {
+    if kb.text.char_count(s.text) > MAX_HISTORY_TEXT {
+        return
+    }
+    e.undo.push(s.clone())
+    while e.undo.len() > MAX_UNDO_STEPS {
+        e.undo.drop_front(1)
+    }
+}
+
+pub fn Editor.char_len(e: Editor) -> u64 {
+    kb.text.char_count(e.text)
+}
+
+pub fn Editor.cursor(e: Editor) -> u64 {
+    e.sel_end
+}
+
+pub fn Editor.has_selection(e: Editor) -> bool {
+    e.sel_start != e.sel_end
+}
+
+pub fn Editor.selection_bounds(e: Editor) -> (u64, u64) {
+    if e.sel_start <= e.sel_end {
+        (e.sel_start, e.sel_end)
+    } else {
+        (e.sel_end, e.sel_start)
+    }
+}
+
+pub fn Editor.selected_text(e: Editor) -> str {
+    if !e.has_selection() {
+        return ""
+    }
+    let b = e.selection_bounds()
+    kb.text.char_slice(e.text, b.0, b.1)
+}
+
+pub fn Editor.text_before_cursor(e: Editor) -> str {
+    kb.text.char_slice(e.text, 0, e.sel_end)
+}
+
+pub fn Editor.text_after_cursor(e: Editor) -> str {
+    let n = e.char_len()
+    kb.text.char_slice(e.text, e.sel_end, n)
+}
+
+pub fn Editor.set_cursor(mut e: Editor, pos: u64) {
+    let n = e.char_len()
+    let p = if pos > n { n } else { pos }
+    e.sel_start = p
+    e.sel_end = p
+    e.step_kind = 0
+}
+
+pub fn Editor.move_left(mut e: Editor) {
+    if e.has_selection() {
+        let b = e.selection_bounds()
+        e.sel_start = b.0
+        e.sel_end = b.0
+    } else if e.sel_end > 0 {
+        e.sel_end -= 1
+        e.sel_start = e.sel_end
+    }
+    e.step_kind = 0
+}
+
+pub fn Editor.move_right(mut e: Editor) {
+    if e.has_selection() {
+        let b = e.selection_bounds()
+        e.sel_start = b.1
+        e.sel_end = b.1
+    } else if e.sel_end < e.char_len() {
+        e.sel_end += 1
+        e.sel_start = e.sel_end
+    }
+    e.step_kind = 0
+}
+
+pub fn Editor.move_word_left(mut e: Editor) {
+    let cs = kb.text.to_chars(e.text)
+    let mut_i = e.sel_end
+    while mut_i > 0 && kb.text.is_ws_cp(cs[mut_i - 1]) {
+        mut_i -= 1
+    }
+    while mut_i > 0 && !kb.text.is_ws_cp(cs[mut_i - 1]) {
+        mut_i -= 1
+    }
+    e.sel_start = mut_i
+    e.sel_end = mut_i
+    e.step_kind = 0
+}
+
+pub fn Editor.move_word_right(mut e: Editor) {
+    let cs = kb.text.to_chars(e.text)
+    let n = cs.len()
+    let mut_i = e.sel_end
+    while mut_i < n && !kb.text.is_ws_cp(cs[mut_i]) {
+        mut_i += 1
+    }
+    while mut_i < n && kb.text.is_ws_cp(cs[mut_i]) {
+        mut_i += 1
+    }
+    e.sel_start = mut_i
+    e.sel_end = mut_i
+    e.step_kind = 0
+}
+
+pub fn Editor.home(mut e: Editor) {
+    e.sel_start = 0
+    e.sel_end = 0
+    e.step_kind = 0
+}
+
+pub fn Editor.end(mut e: Editor) {
+    let n = e.char_len()
+    e.sel_start = n
+    e.sel_end = n
+    e.step_kind = 0
+}
+
+pub fn Editor.select_all(mut e: Editor) {
+    e.sel_start = 0
+    e.sel_end = e.char_len()
+    e.step_kind = 0
+}
+
+pub fn Editor.select_left(mut e: Editor) {
+    if e.sel_end > 0 {
+        e.sel_end -= 1
+    }
+}
+
+pub fn Editor.select_right(mut e: Editor) {
+    if e.sel_end < e.char_len() {
+        e.sel_end += 1
+    }
+}
+
+pub fn Editor.clear(mut e: Editor) {
+    e.text = ""
+    e.sel_start = 0
+    e.sel_end = 0
+    e.undo.clear()
+    e.redo.clear()
+    e.step_kind = 0
+}
+
+fn build_replace(text: str, start: u64, end: u64, insert: str) -> str {
+    let out: str = kb.text.char_slice(text, 0, start)
+    out.push(insert)
+    let n = kb.text.char_count(text)
+    out.push(kb.text.char_slice(text, end, n))
+    out.clone()
+}
+
+pub fn Editor.insert(mut e: Editor, s: str) {
+    if s.is_empty() {
+        return
+    }
+    let before = e.snap()
+    let b = e.selection_bounds()
+    let start = b.0
+    let end = b.1
+    let ins_len = kb.text.char_count(s)
+    let had_sel = start != end
+    let prev_char: u32 = if start > 0 { kb.text.cp_index(e.text, start - 1) } else { 0 }
+    let c0 = kb.text.cp_index(s, 0)
+    e.text = build_replace(e.text, start, end, s)
+    e.sel_start = start + ins_len
+    e.sel_end = start + ins_len
+    if had_sel || ins_len > 3 {
+        push_undo(mut e, before)
+        e.step_kind = 0
+    } else if ins_len == 1 {
+        let need_push = e.step_kind != 1 || (!kb.text.is_separator_cp(c0) && prev_char != 0 && kb.text.is_separator_cp(prev_char))
+        if need_push {
+            push_undo(mut e, before)
+        }
+        e.step_kind = 1
+    } else {
+        // 2-3 char insertion: coalesce with typing, otherwise new step
+        let need_push = e.step_kind != 1
+        if need_push {
+            push_undo(mut e, before)
+        }
+        e.step_kind = 1
+    }
+    e.removed_letter = false
+    e.removed_space = false
+    e.redo.clear()
+}
+
+pub fn Editor.set_text(mut e: Editor, s: str) {
+    e.clear()
+    e.text = s.clone()
+    let n = e.char_len()
+    e.sel_start = n
+    e.sel_end = n
+}
+
+pub fn Editor.delete_selection(mut e: Editor) -> bool {
+    if !e.has_selection() {
+        return false
+    }
+    let before = e.snap()
+    let b = e.selection_bounds()
+    e.text = build_replace(e.text, b.0, b.1, "")
+    e.sel_start = b.0
+    e.sel_end = b.0
+    if e.step_kind != 2 {
+        push_undo(mut e, before)
+    } else {
+        push_undo(mut e, before)
+    }
+    e.step_kind = 0
+    e.removed_letter = false
+    e.removed_space = false
+    e.redo.clear()
+    true
+}
+
+pub fn Editor.backspace(mut e: Editor) -> bool {
+    if e.has_selection() {
+        return e.delete_selection()
+    }
+    if e.sel_end == 0 {
+        return false
+    }
+    let before = e.snap()
+    let pos = e.sel_end - 1
+    let c = kb.text.cp_index(e.text, pos)
+    let n = e.char_len()
+    let out = kb.text.char_slice(e.text, 0, pos)
+    out.push(kb.text.char_slice(e.text, e.sel_end, n))
+    e.text = out
+    e.sel_end = pos
+    e.sel_start = pos
+    let sep = kb.text.is_separator_cp(c)
+    let need_push = e.step_kind != 2 || (sep && e.removed_letter)
+    if need_push {
+        push_undo(mut e, before)
+    }
+    e.step_kind = 2
+    e.removed_space = sep
+    e.removed_letter = e.removed_letter || !sep
+    e.redo.clear()
+    true
+}
+
+pub fn Editor.delete_forward(mut e: Editor) -> bool {
+    if e.has_selection() {
+        return e.delete_selection()
+    }
+    let n = e.char_len()
+    if e.sel_end >= n {
+        return false
+    }
+    let before = e.snap()
+    let start = e.sel_end
+    e.text = build_replace(e.text, start, start + 1, "")
+    push_undo(mut e, before)
+    e.step_kind = 0
+    e.removed_letter = false
+    e.removed_space = false
+    e.redo.clear()
+    true
+}
+
+/// Character index where deleting the word before `cursor` starts.
+pub fn word_delete_start(text: str, cursor: u64) -> u64 {
+    let cs = kb.text.to_chars(text)
+    let mut_i = cursor
+    while mut_i > 0 && kb.text.is_ws_cp(cs[mut_i - 1]) {
+        mut_i -= 1
+    }
+    if mut_i > 0 {
+        let prev = cs[mut_i - 1]
+        let is_word_char = kb.text.is_letter_cp(prev) || kb.text.is_digit_cp(prev) || prev == '-' || prev == '\'' || prev == 8217 || prev == '_'
+        if !is_word_char {
+            mut_i -= 1
+        } else {
+            while mut_i > 0 {
+                let c = cs[mut_i - 1]
+                if kb.text.is_letter_cp(c) || kb.text.is_digit_cp(c) || c == '-' || c == '\'' || c == 8217 || c == '_' {
+                    mut_i -= 1
+                } else {
+                    break
+                }
+            }
+        }
+    }
+    mut_i
+}
+
+/// Word deletion (hold-swipe or side-flick). Always a separate undo step.
+pub fn Editor.delete_word_backward(mut e: Editor) -> bool {
+    if e.has_selection() {
+        return e.delete_selection()
+    }
+    let cursor = e.sel_end
+    if cursor == 0 {
+        return false
+    }
+    let start = word_delete_start(e.text, cursor)
+    if start >= cursor {
+        return false
+    }
+    let before = e.snap()
+    e.text = build_replace(e.text, start, cursor, "")
+    e.sel_start = start
+    e.sel_end = start
+    push_undo(mut e, before)
+    e.step_kind = 0
+    e.removed_letter = false
+    e.removed_space = false
+    e.redo.clear()
+    true
+}
+
+/// Delete a range as one undo step (used by side-flick and autocorrect).
+pub fn Editor.delete_range(mut e: Editor, start: u64, end: u64) -> bool {
+    if start >= end {
+        return false
+    }
+    let before = e.snap()
+    e.text = build_replace(e.text, start, end, "")
+    e.sel_start = start
+    e.sel_end = start
+    push_undo(mut e, before)
+    e.step_kind = 0
+    e.removed_letter = false
+    e.removed_space = false
+    e.redo.clear()
+    true
+}
+
+/// Replace a range as one undo step (used by autocorrect/swipe selection).
+pub fn Editor.replace_range(mut e: Editor, start: u64, end: u64, insert: str) {
+    if start == end && insert.is_empty() {
+        return
+    }
+    let before = e.snap()
+    e.text = build_replace(e.text, start, end, insert)
+    let pos = start + kb.text.char_count(insert)
+    e.sel_start = pos
+    e.sel_end = pos
+    push_undo(mut e, before)
+    e.step_kind = 0
+    e.removed_letter = false
+    e.removed_space = false
+    e.redo.clear()
+}
+
+pub fn Editor.undo(mut e: Editor) -> bool {
+    let target = e.undo.pop() ?? return false
+    let cur = e.snap()
+    e.redo.push(cur)
+    restore(mut e, target)
+    e.step_kind = 0
+    e.removed_letter = false
+    e.removed_space = false
+    true
+}
+
+pub fn Editor.redo(mut e: Editor) -> bool {
+    let target = e.redo.pop() ?? return false
+    let cur = e.snap()
+    push_undo(mut e, cur)
+    restore(mut e, target)
+    e.step_kind = 0
+    e.removed_letter = false
+    e.removed_space = false
+    true
+}
+
+pub fn Editor.copy_selection(mut e: Editor) -> str {
+    let s = e.selected_text()
+    if !s.is_empty() {
+        e.system_clipboard = s.clone()
+    }
+    s
+}
+
+pub fn Editor.cut(mut e: Editor) -> str {
+    let s = e.copy_selection()
+    if !s.is_empty() {
+        let _ = e.delete_selection()
+    }
+    s
+}
+
+pub fn Editor.paste(mut e: Editor) -> bool {
+    if e.system_clipboard.is_empty() {
+        return false
+    }
+    let s = e.system_clipboard.clone()
+    e.insert(s)
+    true
+}
+
+/// Port of WaveEdit.lastWordLength from the end of `text`.
+pub fn last_word_length(text: str) -> u64 {
+    let cs = kb.text.to_chars(text)
+    let len = cs.len()
+    let mut_i = len
+    while mut_i > 0 && kb.text.is_ws_cp(cs[mut_i - 1]) {
+        mut_i -= 1
+    }
+    if mut_i > 0 {
+        let p = cs[mut_i - 1]
+        let word_c = kb.text.is_letter_cp(p) || kb.text.is_digit_cp(p) || p == '-'
+        if !word_c {
+            mut_i -= 1
+        } else {
+            while mut_i > 0 {
+                let c = cs[mut_i - 1]
+                if kb.text.is_letter_cp(c) || kb.text.is_digit_cp(c) || c == '-' {
+                    mut_i -= 1
+                } else {
+                    break
+                }
+            }
+        }
+    }
+    if len > mut_i { len - mut_i } else { 1 }
+}
+
+// ---------------------------------------------------------------------------
+// Clipboard history (WaveClipboard)
+
+pub struct ClipEntry {
+    pub text: str,
+    pub time: i64,
+}
+
+pub struct ClipboardHistory {
+    pub entries: Vec<ClipEntry>,
+    pub dismissed: str,
+}
+
+pub fn new_clipboard() -> ClipboardHistory {
+    ClipboardHistory { entries: [], dismissed: "" }
+}
+
+pub fn ClipboardHistory.remember(mut c: ClipboardHistory, text: str, time: i64) {
+    let trimmed = text.trim()
+    if trimmed.is_empty() || kb.text.char_count(text) > MAX_CLIP_LEN {
+        return
+    }
+    if text == c.dismissed {
+        return
+    }
+    let mut_idx: i64 = -1
+    for i in 0..c.entries.len() {
+        if c.entries[i].text == text {
+            mut_idx = i.to_i64()
+            break
+        }
+    }
+    if mut_idx == 0 {
+        return
+    }
+    if mut_idx > 0 {
+        let iu = mut_idx.to_u64()
+        c.entries.drop_front(0) // no-op; keep index math explicit below
+        let out: Vec<ClipEntry> = []
+        for i in 0..c.entries.len() {
+            if i != iu {
+                out.push(ClipEntry { text: c.entries[i].text.clone(), time: c.entries[i].time })
+            }
+        }
+        c.entries.clear()
+        for e in move out {
+            c.entries.push(e)
+        }
+    }
+    // insert at front
+    let out: Vec<ClipEntry> = [ClipEntry { text: text.clone(), time: time }]
+    for e in c.entries {
+        out.push(ClipEntry { text: e.text.clone(), time: e.time })
+    }
+    c.entries.clear()
+    for e in move out {
+        c.entries.push(e)
+    }
+    while c.entries.len() > MAX_CLIPBOARD {
+        let _discard = c.entries.pop() catch { std.NotFound { .. } => return }
+    }
+}
+
+pub fn ClipboardHistory.delete(mut c: ClipboardHistory, text: str) {
+    c.dismissed = text.clone()
+    let out: Vec<ClipEntry> = []
+    for e in c.entries {
+        if e.text != text {
+            out.push(ClipEntry { text: e.text.clone(), time: e.time })
+        }
+    }
+    c.entries.clear()
+    for e in move out {
+        c.entries.push(e)
+    }
+}
+
+pub fn ClipboardHistory.clear(mut c: ClipboardHistory) {
+    if !c.entries.is_empty() && c.dismissed.is_empty() {
+        c.dismissed = c.entries[0].text.clone()
+    }
+    c.entries.clear()
+}
+
+pub fn ClipboardHistory.all(c: ClipboardHistory) -> Vec<str> {
+    let out: Vec<str> = []
+    for e in c.entries {
+        out.push(e.text.clone())
+    }
+    out
+}
+
+test "editor typing coalesces words into undo steps" {
+    let e = kb.editor.new_editor()
+    for c in "hello world".chars() {
+        e.insert(std.text.from_scalar(c))
+    }
+    assert e.text == "hello world"
+    assert e.undo()
+    assert e.text == "hello "
+    assert e.undo()
+    assert e.text == ""
+    assert !e.undo()
+    assert e.redo() && e.text == "hello "
+    assert e.redo() && e.text == "hello world"
+}
+
+test "backspace coalesces and undo restores" {
+    let e = kb.editor.new_editor()
+    e.set_text("привет")
+    let _ = e.backspace()
+    let _ = e.backspace()
+    assert e.text == "прив"
+    assert e.undo()
+    assert e.text == "привет"
+    assert !e.undo()
+}
+
+test "word delete, selection and clipboard" {
+    let e = kb.editor.new_editor()
+    e.set_text("привет мир")
+    assert e.delete_word_backward()
+    assert e.text == "привет "
+    e.select_all()
+    assert e.selected_text() == "привет "
+    let copied = e.copy_selection()
+    assert copied == "привет "
+    assert e.cut() == "привет "
+    assert e.text == ""
+    assert e.paste()
+    assert e.text == "привет "
+}
+
+test "clipboard history dedupes, dismisses and caps at 10" {
+    let c = kb.editor.new_clipboard()
+    for i in 0..12 {
+        let s = "item $i"
+        c.remember(s, i.to_i64())
+    }
+    assert c.entries.len() == 10
+    let all = c.all()
+    assert all[0] == "item 11"
+    c.remember("item 5", 99)
+    assert c.all()[0] == "item 5"
+    c.delete("item 5")
+    assert c.all()[0] != "item 5"
+    c.remember("item 5", 100)
+    assert c.all()[0] != "item 5"
+    c.clear()
+    assert c.all().len() == 0
+}
+
+test "last_word_length and word_delete_start" {
+    assert kb.editor.last_word_length("привет мир ") == 4
+    assert kb.editor.last_word_length("слово") == 5
+    assert kb.editor.word_delete_start("привет мир", 10) == 7
+    assert kb.editor.word_delete_start("привет, ", 8) == 6
+}

@@ -1,0 +1,164 @@
+namespace kb.settings
+
+/// Port of WaveSettings.java keys/defaults plus Fleksy typing preferences
+/// restored by WaveTypingDefaults.migrate and the offline-build switch.
+@derive(Copy, Eq)
+pub enum ShiftState { Off, Single, CapsLock }
+
+pub struct Settings {
+    pub next_word_predictions: bool,
+    pub emoji_suggestions: bool,
+    pub clipboard_suggestions: bool,
+    pub auto_yo: bool,
+    pub typo_guard: bool,
+    pub record_gestures: bool,
+    pub auto_caps: bool,
+    pub swipe_left: bool,
+    pub hold_swipe_delete: bool,
+    pub auto_learn: bool,
+    pub offline: bool,
+    pub theme: str,
+    pub language: str,
+    pub migrated_defaults: bool,
+}
+
+pub fn defaults() -> Settings {
+    Settings {
+        next_word_predictions: true,
+        emoji_suggestions: true,
+        clipboard_suggestions: true,
+        auto_yo: true,
+        typo_guard: true,
+        record_gestures: false,
+        auto_caps: true,
+        swipe_left: true,
+        hold_swipe_delete: true,
+        auto_learn: true,
+        offline: true,
+        theme: "fresh".clone(),
+        language: "ru".clone(),
+        migrated_defaults: true,
+    }
+}
+
+/// WaveTypingDefaults.migrate: restore autoCapsBox, swipeLeft, holdSwipeDelete.
+pub fn migrate_typing_defaults(mut s: Settings) -> Settings {
+    if !s.migrated_defaults {
+        s.auto_caps = true
+        s.swipe_left = true
+        s.hold_swipe_delete = true
+        s.migrated_defaults = true
+    }
+    s.clone()
+}
+
+/// WaveSettings.on(context, key) lookup by setting key.
+pub fn Settings.on(s: Settings, key: str) -> bool {
+    if key == "next_word_predictions" {
+        s.next_word_predictions
+    } else if key == "emoji_suggestions" {
+        s.emoji_suggestions
+    } else if key == "clipboard_suggestions" {
+        s.clipboard_suggestions
+    } else if key == "auto_yo" {
+        s.auto_yo
+    } else if key == "typo_guard" {
+        s.typo_guard
+    } else if key == "record_gestures" {
+        s.record_gestures
+    } else if key == "autoCapsBox" || key == "auto_caps" {
+        s.auto_caps
+    } else if key == "swipeLeft" || key == "swipe_left" {
+        s.swipe_left
+    } else if key == "holdSwipeDelete" || key == "hold_swipe_delete" {
+        s.hold_swipe_delete
+    } else if key == "auto_learn" {
+        s.auto_learn
+    } else if key == "offline" {
+        s.offline
+    } else {
+        false
+    }
+}
+
+/// Set a boolean setting by key; returns false if the key is unknown.
+pub fn Settings.set_bool(mut s: Settings, key: str, value: bool) -> bool {
+    if key == "next_word_predictions" {
+        s.next_word_predictions = value
+    } else if key == "emoji_suggestions" {
+        s.emoji_suggestions = value
+    } else if key == "clipboard_suggestions" {
+        s.clipboard_suggestions = value
+    } else if key == "auto_yo" {
+        s.auto_yo = value
+    } else if key == "typo_guard" {
+        s.typo_guard = value
+    } else if key == "record_gestures" {
+        s.record_gestures = value
+    } else if key == "autoCapsBox" || key == "auto_caps" {
+        s.auto_caps = value
+    } else if key == "swipeLeft" || key == "swipe_left" {
+        s.swipe_left = value
+    } else if key == "holdSwipeDelete" || key == "hold_swipe_delete" {
+        s.hold_swipe_delete = value
+    } else if key == "auto_learn" {
+        s.auto_learn = value
+    } else if key == "offline" {
+        s.offline = value
+    } else {
+        return false
+    }
+    true
+}
+
+/// Names of all toggleable settings in UI order (WaveSettings.KEYS + typing).
+pub fn bool_keys() -> Vec<str> {
+    let out: Vec<str> = []
+    out.push("next_word_predictions".clone())
+    out.push("emoji_suggestions".clone())
+    out.push("clipboard_suggestions".clone())
+    out.push("auto_yo".clone())
+    out.push("typo_guard".clone())
+    out.push("record_gestures".clone())
+    out.push("autoCapsBox".clone())
+    out.push("swipeLeft".clone())
+    out.push("holdSwipeDelete".clone())
+    out.push("auto_learn".clone())
+    out.push("offline".clone())
+    out
+}
+
+test "defaults match WaveSettings and WaveTypingDefaults" {
+    let s = kb.settings.defaults()
+    assert s.next_word_predictions && s.emoji_suggestions && s.clipboard_suggestions
+    assert s.auto_yo && s.typo_guard && !s.record_gestures
+    assert s.auto_caps && s.swipe_left && s.hold_swipe_delete
+    assert s.offline
+    let m = kb.settings.Settings {
+        next_word_predictions: true,
+        emoji_suggestions: true,
+        clipboard_suggestions: true,
+        auto_yo: true,
+        typo_guard: true,
+        record_gestures: false,
+        auto_caps: false,
+        swipe_left: false,
+        hold_swipe_delete: false,
+        auto_learn: true,
+        offline: true,
+        theme: "fresh".clone(),
+        language: "ru".clone(),
+        migrated_defaults: false,
+    }
+    let restored = kb.settings.migrate_typing_defaults(mut m)
+    assert restored.auto_caps && restored.swipe_left && restored.hold_swipe_delete
+}
+
+test "set_bool and on" {
+    let s = kb.settings.defaults()
+    assert s.on("auto_yo")
+    assert s.set_bool("auto_yo", false)
+    assert !s.on("auto_yo")
+    assert !s.set_bool("nonexistent", true)
+    assert kb.settings.bool_keys().len() == 11
+}
