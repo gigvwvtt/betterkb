@@ -1135,13 +1135,19 @@ pub fn choose_candidate(mut k: Keyboard, index: u64) -> bool {
                 let cand = s.candidates[index].clone()
                 let new_cased = cased(k, cand)
                 let new_text = "${s.lead}${new_cased}${s.trail}"
+                let expected = "${s.lead}${s.chosen}${s.trail}"
+                let current = kb.text.char_slice(k.editor.text, s.insert_start, s.insert_end)
+                if current != expected {
+                    return false
+                }
                 k.editor.replace_range(s.insert_start, s.insert_end, new_text)
+                let top = cased(k, s.candidates[0].clone())
                 let mut_ns = s
                 mut_ns.index = index
                 mut_ns.insert_end = mut_ns.insert_start + kb.text.char_count(mut_ns.lead) + kb.text.char_count(new_cased) + kb.text.char_count(mut_ns.trail)
                 mut_ns.chosen = new_cased
-                if old != mut_ns.chosen && k.allows_learning {
-                    kb.swipe_rank.record_choice(mut k.choices, mut_ns.context_text.clone(), old, mut_ns.chosen.clone())
+                if top != mut_ns.chosen && k.allows_learning {
+                    kb.swipe_rank.record_choice(mut k.choices, mut_ns.context_text.clone(), top, mut_ns.chosen.clone())
                 }
                 k.swipe = .Some(mut_ns)
                 return true

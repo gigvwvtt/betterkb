@@ -345,10 +345,47 @@ pub fn bkb_close(h: u64) {
     }
 }
 
+/// Dynamic part of the state used on the fast typing path.
+pub fn fast_state_json(k: kb.keyboard.Keyboard) -> str {
+    let out = "{\"text\":"
+    out.push(json_quote(kb.keyboard.text_of(k)))
+    out.push(",\"lang\":")
+    out.push(json_quote(lang_code(k.lang)))
+    out.push(",\"mode\":")
+    out.push(json_quote(mode_code(k.mode)))
+    out.push(",\"shift\":")
+    out.push(json_quote(shift_code(kb.keyboard.effective_shift(k))))
+    out.push(",\"candidates\":[")
+    let i: u64 = 0
+    for c in k.candidates {
+        if i > 0 {
+            out.push(",")
+        }
+        out.push(json_quote(c.clone()))
+        i += 1
+    }
+    out.push("],\"sel_start\":${k.editor.sel_start},\"sel_end\":${k.editor.sel_end}")
+    out.push(",\"allow_swipe\":")
+    out.push(if k.allow_swipe { "true" } else { "false" })
+    out.push(",\"phonetic\":")
+    out.push(if k.phonetic { "true" } else { "false" })
+    out.push(",\"perf\":")
+    out.push(json_quote(k.perf.clone()))
+    out.push("}")
+    out
+}
+
 /// Copy the current keyboard state JSON into `out`. Returns total length.
 @export("bkb_state")
 pub fn bkb_state(h: u64, mut out: [u8]) -> u64 {
     let json = std.hot.with_box_mut<Engine, str>(h, |mut e| -> str { state_json(e.k) })
+    write_out(json, mut out)
+}
+
+/// Copy the fast dynamic state JSON into `out`. Returns total length.
+@export("bkb_fast_state")
+pub fn bkb_fast_state(h: u64, mut out: [u8]) -> u64 {
+    let json = std.hot.with_box_mut<Engine, str>(h, |mut e| -> str { fast_state_json(e.k) })
     write_out(json, mut out)
 }
 

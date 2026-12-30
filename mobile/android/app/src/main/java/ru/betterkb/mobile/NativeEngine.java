@@ -30,6 +30,10 @@ public final class NativeEngine {
         return string(nativeState(handle));
     }
 
+    public synchronized String fastStateJson() {
+        return string(nativeFastState(handle));
+    }
+
     public synchronized String layoutJson() {
         return string(nativeLayout(handle));
     }
@@ -223,6 +227,8 @@ public final class NativeEngine {
     private static native void nativeClose(long handle);
 
     private static native byte[] nativeState(long handle);
+
+    private static native byte[] nativeFastState(long handle);
 
     private static native byte[] nativeLayout(long handle);
 

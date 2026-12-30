@@ -16,6 +16,7 @@ extern uint64_t bkb_open(const uint8_t *data_dir, size_t data_dir_len,
                          const uint8_t *lang, size_t lang_len);
 extern void bkb_close(uint64_t handle);
 extern uint64_t bkb_state(uint64_t handle, uint8_t *out, size_t out_len);
+extern uint64_t bkb_fast_state(uint64_t handle, uint8_t *out, size_t out_len);
 extern uint64_t bkb_layout(uint64_t handle, uint8_t *out, size_t out_len);
 extern uint64_t bkb_tap(uint64_t handle, const uint8_t *label, size_t label_len);
 extern uint64_t bkb_swipe(uint64_t handle, const double *xs, size_t xs_len,
@@ -123,32 +124,42 @@ JNIEXPORT void JNICALL JNI_FN(nativeClose)(JNIEnv *env, jclass cls, jlong handle
     check_trap("bkb_close");
 }
 
-static jbyteArray read_json(JNIEnv *env, jlong handle, int layout) {
+static __thread uint8_t *tls_json_buf = NULL;
+static __thread size_t tls_json_cap = 0;
+
+static jbyteArray read_json(JNIEnv *env, jlong handle, int mode) {
     ensure_thread();
     if (handle == 0) return (*env)->NewByteArray(env, 0);
-    size_t cap = 262144;
-    uint8_t *buf = (uint8_t *)malloc(cap);
-    if (!buf) return (*env)->NewByteArray(env, 0);
-    uint64_t n = layout ? bkb_layout((uint64_t)handle, buf, cap)
-                        : bkb_state((uint64_t)handle, buf, cap);
+    const size_t cap0 = 65536;
+    if (tls_json_cap < cap0) {
+        free(tls_json_buf);
+        tls_json_buf = (uint8_t *)malloc(cap0);
+        tls_json_cap = tls_json_buf ? cap0 : 0;
+    }
+    if (!tls_json_buf) return (*env)->NewByteArray(env, 0);
+    uint8_t *buf = tls_json_buf;
+    size_t cap = tls_json_cap;
+    uint64_t n = mode == 1 ? bkb_layout((uint64_t)handle, buf, cap)
+                 : mode == 2 ? bkb_fast_state((uint64_t)handle, buf, cap)
+                 : bkb_state((uint64_t)handle, buf, cap);
     if (n > cap) {
-        uint8_t *bigger = (uint8_t *)realloc(buf, (size_t)n);
-        if (!bigger) {
-            free(buf);
-            return (*env)->NewByteArray(env, 0);
-        }
+        size_t ncap = (size_t)n + 16;
+        uint8_t *bigger = (uint8_t *)realloc(buf, ncap);
+        if (!bigger) return (*env)->NewByteArray(env, 0);
+        tls_json_buf = bigger;
+        tls_json_cap = ncap;
         buf = bigger;
-        cap = (size_t)n;
-        n = layout ? bkb_layout((uint64_t)handle, buf, cap)
-                   : bkb_state((uint64_t)handle, buf, cap);
+        cap = ncap;
+        n = mode == 1 ? bkb_layout((uint64_t)handle, buf, cap)
+            : mode == 2 ? bkb_fast_state((uint64_t)handle, buf, cap)
+            : bkb_state((uint64_t)handle, buf, cap);
     }
     if (n > cap) n = cap;
     jbyteArray out = (*env)->NewByteArray(env, (jsize)n);
     if (out && n > 0) {
         (*env)->SetByteArrayRegion(env, out, 0, (jsize)n, (jbyte *)buf);
     }
-    free(buf);
-    check_trap(layout ? "bkb_layout" : "bkb_state");
+    check_trap(mode == 1 ? "bkb_layout" : mode == 2 ? "bkb_fast_state" : "bkb_state");
     return out;
 }
 
@@ -194,6 +205,11 @@ JNIEXPORT jbyteArray JNICALL JNI_FN(nativeState)(JNIEnv *env, jclass cls, jlong 
 JNIEXPORT jbyteArray JNICALL JNI_FN(nativeLayout)(JNIEnv *env, jclass cls, jlong handle) {
     (void)cls;
     return read_json(env, handle, 1);
+}
+
+JNIEXPORT jbyteArray JNICALL JNI_FN(nativeFastState)(JNIEnv *env, jclass cls, jlong handle) {
+    (void)cls;
+    return read_json(env, handle, 2);
 }
 
 JNIEXPORT jbyteArray JNICALL JNI_FN(nativeExportState)(JNIEnv *env, jclass cls, jlong handle) {

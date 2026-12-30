@@ -406,8 +406,49 @@ public final class Engine implements AutoCloseable {
         scheduleSave();
     }
 
+    private void actFast() {
+        refreshFast();
+        scheduleSave();
+    }
+
+    private void actFastNoSave() {
+        refreshFast();
+    }
+
     private void actNoSave() {
         refresh();
+    }
+
+    private void refreshFast() {
+        if (!nativeEngine.isOpen()) return;
+        long t0 = System.nanoTime();
+        String json = nativeEngine.fastStateJson();
+        if (json == null || json.isEmpty()) return;
+        final int jsonLen = json.length();
+        try {
+            JSONObject o = new JSONObject(json);
+            text = o.optString("text", text);
+            lang = o.optString("lang", lang);
+            mode = o.optString("mode", mode);
+            shift = o.optString("shift", shift);
+            selStart = o.optInt("sel_start", selStart);
+            selEnd = o.optInt("sel_end", selEnd);
+            allowSwipe = o.optBoolean("allow_swipe", allowSwipe);
+            phonetic = o.optBoolean("phonetic", phonetic);
+            perf = o.optString("perf", perf);
+            candidates.clear();
+            JSONArray arr = o.optJSONArray("candidates");
+            if (arr != null) {
+                for (int i = 0; i < arr.length(); i++) candidates.add(arr.optString(i));
+            }
+            String wantKey = lang + ":" + mode + ":" + phonetic;
+            if (!wantKey.equals(layoutKey)) {
+                reloadLayout();
+            }
+        } catch (JSONException ignored) {
+        }
+        long ms = (System.nanoTime() - t0) / 1_000_000L;
+        if (ms >= 3) Log.d("betterkb.perf", "refreshFast " + jsonLen + " chars " + ms + "ms");
     }
 
     public void setOnCandidatesRefreshed(Runnable listener) {
@@ -431,7 +472,7 @@ public final class Engine implements AutoCloseable {
                 mainHandler.post(() -> {
                     if (seq != refreshSeq.get()) return;
                     long r0 = System.nanoTime();
-                    refresh();
+                    refreshFast();
                     long refreshMs = (System.nanoTime() - r0) / 1_000_000L;
                     Log.d("betterkb.perf", "candidates bg=" + nativeMs + "ms refresh=" + refreshMs + "ms "
                             + perf + " [" + String.join(",", candidates) + "]");
@@ -451,7 +492,7 @@ public final class Engine implements AutoCloseable {
         if (!candidateDirty || !nativeEngine.isOpen()) return;
         candidateDirty = false;
         nativeEngine.refreshCandidates();
-        refresh();
+        refreshFast();
     }
 
     public boolean tap(String label) {
@@ -460,7 +501,7 @@ public final class Engine implements AutoCloseable {
         boolean r = nativeEngine.tap(label);
         nativeEngine.setDefer(false);
         long t1 = System.nanoTime();
-        if (r) act();
+        if (r) actFast();
         if (r) scheduleCandidateRefresh();
         long t2 = System.nanoTime();
         long nativeMs = (t1 - t0) / 1_000_000L;
@@ -473,27 +514,27 @@ public final class Engine implements AutoCloseable {
 
     public boolean swipe(double[] xs, double[] ys, long durationMs) {
         boolean r = nativeEngine.swipe(xs, ys, durationMs);
-        if (r) act();
+        if (r) actFast();
         return r;
     }
 
     public boolean choose(int index) {
         flushCandidateRefresh();
         boolean r = nativeEngine.choose(index);
-        if (r) act();
+        if (r) actFast();
         return r;
     }
 
     public boolean cycle(int delta) {
         flushCandidateRefresh();
         boolean r = nativeEngine.cycle(delta);
-        if (r) act();
+        if (r) actFast();
         return r;
     }
 
     public boolean revert() {
         boolean r = nativeEngine.revert();
-        if (r) act();
+        if (r) actFast();
         return r;
     }
 
@@ -511,7 +552,7 @@ public final class Engine implements AutoCloseable {
 
     public boolean setText(String value) {
         boolean r = nativeEngine.setText(value == null ? "" : value);
-        if (r) actNoSave();
+        if (r) actFastNoSave();
         return r;
     }
 
@@ -523,13 +564,13 @@ public final class Engine implements AutoCloseable {
 
     public boolean undo() {
         boolean r = nativeEngine.undo();
-        if (r) act();
+        if (r) actFast();
         return r;
     }
 
     public boolean redo() {
         boolean r = nativeEngine.redo();
-        if (r) act();
+        if (r) actFast();
         return r;
     }
 
@@ -560,31 +601,31 @@ public final class Engine implements AutoCloseable {
 
     public boolean insertText(String value) {
         boolean r = nativeEngine.insertText(value == null ? "" : value);
-        if (r) act();
+        if (r) actFast();
         return r;
     }
 
     public boolean selectAll() {
         boolean r = nativeEngine.selectAll();
-        if (r) actNoSave();
+        if (r) actFastNoSave();
         return r;
     }
 
     public boolean trackpadToggle() {
         boolean r = nativeEngine.trackpadToggle();
-        if (r) actNoSave();
+        if (r) actFastNoSave();
         return r;
     }
 
     public boolean trackpadMove(int delta) {
         boolean r = nativeEngine.trackpadMove(delta);
-        if (r) actNoSave();
+        if (r) actFastNoSave();
         return r;
     }
 
     public boolean cursor(String action) {
         boolean r = nativeEngine.cursor(action);
-        if (r) actNoSave();
+        if (r) actFastNoSave();
         return r;
     }
 

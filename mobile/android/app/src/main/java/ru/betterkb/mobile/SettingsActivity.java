@@ -162,7 +162,7 @@ public class SettingsActivity extends PreferenceActivity {
     private void buildGestures(PreferenceScreen screen) {
         PreferenceCategory cat = category(screen, "Жесты");
         addEngineToggle(cat, "swipe_typing", "Свайп-набор слов");
-        addEngineToggle(cat, "swipeLeft", "Свайп влево по пробелу удаляет слово");
+        addEngineToggle(cat, "swipeLeft", "Свайп влево удаляет слово");
         addEngineToggle(cat, "holdSwipeDelete", "Свайп-удержание для удаления");
         addEngineToggle(cat, "record_gestures", "Записывать жесты свайпа");
     }
@@ -224,6 +224,44 @@ public class SettingsActivity extends PreferenceActivity {
             return false;
         });
         cat.addPreference(remove);
+
+        EditTextPreference block = new EditTextPreference(this);
+        block.setTitle("Заблокировать слово");
+        block.setDialogTitle("Заблокировать слово");
+        block.setPositiveButtonText("Заблокировать");
+        block.setNegativeButtonText("Отмена");
+        block.setPersistent(false);
+        block.setOnPreferenceChangeListener((p, v) -> {
+            String w = String.valueOf(v).trim();
+            if (!w.isEmpty()) {
+                engine.blockWord(w);
+                engine.flushState();
+                notifyService();
+                toast("Заблокировано: " + w);
+            }
+            reload();
+            return false;
+        });
+        cat.addPreference(block);
+
+        EditTextPreference unblock = new EditTextPreference(this);
+        unblock.setTitle("Разблокировать слово");
+        unblock.setDialogTitle("Разблокировать слово");
+        unblock.setPositiveButtonText("Разблокировать");
+        unblock.setNegativeButtonText("Отмена");
+        unblock.setPersistent(false);
+        unblock.setOnPreferenceChangeListener((p, v) -> {
+            String w = String.valueOf(v).trim();
+            if (!w.isEmpty()) {
+                engine.unblockWord(w);
+                engine.flushState();
+                notifyService();
+                toast("Разблокировано: " + w);
+            }
+            reload();
+            return false;
+        });
+        cat.addPreference(unblock);
     }
 
     private void buildSound(PreferenceScreen screen) {
