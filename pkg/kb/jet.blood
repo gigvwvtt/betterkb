@@ -1,0 +1,278 @@
+namespace kb.jet
+
+// Parser for Fleksy's FLsa `.jet` resource archives.
+//
+// Layout (all integers little-endian):
+//   offset 0:  "FLsa"
+//   offset 4:  u16 jet_major
+//   offset 6:  u16 jet_minor
+//   offset 8:  u32 toc_bytes
+//   offset 12: u32 payload_bytes
+//   offset 16: info records until 16 + toc_bytes, each
+//              [u32 type][u32 len][len bytes], padded with 0xff
+//              type 1 = table of contents: u32 count, then
+//                       count * [u32 file_size][NUL-terminated UTF-8 name]
+//              type 2/4/5 = commit/hash strings, type 3 = language tag
+//   payload:   concatenated file slices starting at align4(16 + toc_bytes),
+//              each entry aligned up to 4 bytes (0xff padding between entries)
+
+pub struct Entry {
+    pub name: str
+    pub offset: u64
+    pub size: u64
+}
+
+pub struct Archive {
+    pub major: u16
+    pub minor: u16
+    pub language: str
+    pub payload_offset: u64
+    pub payload_len: u64
+    pub entries: Vec<Entry>
+}
+
+priv fn le16(data: Vec<u8>, pos: u64) -> u16 {
+    data[pos].to_u16() | (data[pos + 1].to_u16() << 8)
+}
+
+priv fn le32(data: Vec<u8>, pos: u64) -> u32 {
+    data[pos].to_u32()
+        | (data[pos + 1].to_u32() << 8)
+        | (data[pos + 2].to_u32() << 16)
+        | (data[pos + 3].to_u32() << 24)
+}
+
+priv fn align4(n: u64) -> u64 {
+    ((n + 3) / 4) * 4
+}
+
+/// Parse the archive header, TOC and entry offsets. Entry bytes are not copied.
+pub fn parse(data: Vec<u8>) -> Option<Archive> {
+    if data.len() < 16 {
+        return .None
+    }
+    if !(data[0] == 70 && data[1] == 76 && data[2] == 115 && data[3] == 97) {
+        return .None
+    }
+    let major = le16(data, 4)
+    let minor = le16(data, 6)
+    let toc_bytes = le32(data, 8).to_u64()
+    let payload_len = le32(data, 12).to_u64()
+    if toc_bytes > data.len() - 16 {
+        return .None
+    }
+    let toc_end = 16 + toc_bytes
+    if payload_len > data.len() - toc_end {
+        return .None
+    }
+    let payload_offset = align4(toc_end)
+    if payload_offset > data.len() || payload_len > data.len() - payload_offset {
+        return .None
+    }
+
+    let entries: Vec<Entry> = []
+    let language = ""
+    let pos: u64 = 16
+    let done = false
+    while pos + 8 <= toc_end && !done {
+        // Remaining info-record padding is 0xff.
+        if data[pos] == 255 && data[pos + 1] == 255 && data[pos + 2] == 255 && data[pos + 3] == 255 {
+            done = true
+        } else {
+            let rec_type = le32(data, pos)
+            let rec_len = le32(data, pos + 4).to_u64()
+            let body = pos + 8
+            if rec_len > toc_end - body {
+                return .None
+            }
+            let end = body + rec_len
+            if rec_type == 1 {
+                if rec_len < 4 {
+                    return .None
+                }
+                let count = le32(data, body).to_u64()
+                let p = body + 4
+                let k: u64 = 0
+                while k < count {
+                    if p + 4 > end {
+                        return .None
+                    }
+                    let size = le32(data, p).to_u64()
+                    p += 4
+                    let name_start = p
+                    let found = false
+                    while p < end && !found {
+                        if data[p] == 0 {
+                            found = true
+                        } else {
+                            p += 1
+                        }
+                    }
+                    if !found {
+                        return .None
+                    }
+                    let name = std.text.from_utf8_slice(data[name_start..p]) ?? ""
+                    if name.is_empty() {
+                        return .None
+                    }
+                    entries.push(Entry { name: name, offset: 0, size: size })
+                    p += 1
+                    k += 1
+                }
+            } else if rec_type == 3 {
+                let raw = std.text.from_utf8_slice(data[body..end]) ?? ""
+                let out = ""
+                for c in raw.chars() {
+                    if c != 0 {
+                        std.text.push_scalar(mut out, c)
+                    }
+                }
+                language = out
+            }
+            pos = end
+        }
+    }
+
+    let off: u64 = 0
+    for i in 0..entries.len() {
+        if off > payload_len || entries[i].size > payload_len - off {
+            return .None
+        }
+        entries[i].offset = payload_offset + off
+        off = align4(off + entries[i].size)
+    }
+    .Some(Archive {
+        major: major,
+        minor: minor,
+        language: language,
+        payload_offset: payload_offset,
+        payload_len: payload_len,
+        entries: entries,
+    })
+}
+
+pub fn Archive.names(a: Archive) -> Vec<str> {
+    let out: Vec<str> = []
+    for e in a.entries {
+        out.push(e.name.clone())
+    }
+    out
+}
+
+pub fn Archive.has(a: Archive, name: str) -> bool {
+    for e in a.entries {
+        if e.name == name {
+            return true
+        }
+    }
+    false
+}
+
+pub fn Archive.size(a: Archive, name: str) -> Option<u64> {
+    for e in a.entries {
+        if e.name == name {
+            return .Some(e.size)
+        }
+    }
+    .None
+}
+
+/// Copy the bytes of one entry out of the archive buffer.
+pub fn Archive.extract(a: Archive, data: Vec<u8>, name: str) -> Option<Vec<u8>> {
+    for e in a.entries {
+        if e.name == name {
+            if e.offset > data.len() || e.size > data.len() - e.offset {
+                return .None
+            }
+            let start = e.offset
+            let end = e.offset + e.size
+            return .Some(data[start..end].to_vec())
+        }
+    }
+    .None
+}
+
+/// Parse and extract a single named entry.
+pub fn extract(data: Vec<u8>, name: str) -> Option<Vec<u8>> {
+    let a = match parse(data) {
+        .Some(v) => v,
+        .None => return .None,
+    }
+    a.extract(data, name)
+}
+
+/// Read and parse a `.jet` file, returning the archive along with its bytes.
+pub fn load(path: str) -> Option<(Archive, Vec<u8>)> needs { std.sys.Fs } {
+    let data = std.sys.Fs.read(path) catch {
+        std.sys.IoError { .. } => return .None,
+    }
+    let a = match parse(data) {
+        .Some(v) => v,
+        .None => return .None,
+    }
+    .Some((a, data))
+}
+
+test "parses real English and Russian jet archives" {
+    provide { std.sys.Host } {
+        let en_bytes = std.sys.Fs.read("data/jet/resourceArchive-en-US.jet")?
+        let en = match kb.jet.parse(en_bytes) {
+            .Some(a) => a,
+            .None => {
+                assert(false)
+                return
+            }
+        }
+        assert en.major == 5100 && en.minor == 0
+        assert en.language == "en-US"
+        assert en.entries.len() == 17
+        assert en.payload_offset == 0x2e0
+        assert en.payload_len == 3285012
+        assert en.has("context/nwpv3.idx")
+        assert en.size("context/nwpv3.idx") is .Some(1124678)
+        assert en.names()[0] == "context/file1.idx"
+
+        let settings = en.extract(en_bytes, "engine/settings.json")
+        assert settings is .Some(_)
+        match settings {
+            .Some(bytes) => {
+                assert bytes.len() == 1291
+                assert bytes[0] == 123
+            }
+            .None => {}
+        }
+        let nwp = en.extract(en_bytes, "context/nwpv3.idx")
+        match nwp {
+            .Some(bytes) => {
+                assert bytes.len() == 1124678
+                assert bytes[0] == 1
+                assert bytes[1] == 75 && bytes[2] == 206
+            }
+            .None => assert(false)
+        }
+        assert en.extract(en_bytes, "no/such/file") is .None
+
+        let ru_bytes = std.sys.Fs.read("data/jet/resourceArchive-ru-RU.jet")?
+        let ru = match kb.jet.parse(ru_bytes) {
+            .Some(a) => a,
+            .None => {
+                assert(false)
+                return
+            }
+        }
+        assert ru.major == 4 && ru.minor == 55
+        assert ru.language == "ru-RU"
+        assert ru.entries.len() == 11
+        assert ru.payload_offset == 0x234
+        assert ru.payload_len == 9264264
+        assert ru.has("wordlists/wordlist-master-ASCII.dawg")
+        assert ru.size("wordlists/wordlist-master-ASCII.dawg") is .Some(2795528)
+        let ru_settings = ru.extract(ru_bytes, "engine/settings.json")
+        match ru_settings {
+            .Some(bytes) => assert bytes.len() == 1295,
+            .None => assert(false),
+        }
+        assert kb.jet.extract(en_bytes, "engine/settings.json") is .Some(_)
+        assert kb.jet.extract(en_bytes, "missing") is .None
+    }
+}

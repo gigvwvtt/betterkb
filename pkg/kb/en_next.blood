@@ -1,0 +1,512 @@
+namespace kb.en_next
+
+// English next-word model backed by Fleksy's `context/nwpv3.idx`.
+//
+// Format (little-endian, unaligned):
+//   u8 version = 1
+//   u32 word_count
+//   u32 reserved
+//   word_count * { u64 byte_len, UTF-8 word }
+//   u64 hint_count
+//   hint_count * { u64 key_len, UTF-8 key, u64 value_len,
+//                   UTF-8 comma-separated decimal word indices }
+//
+// Hints keys are sorted by UTF-8 bytes (verified on the real archive), so
+// lookup is a binary search: lowercased input first, then original input.
+
+pub const SHOWN: u64 = 3
+
+pub struct EnNextModel {
+    pub version: u8
+    pub reserved: u32
+    pub words: Vec<str>
+    pub hint_keys: Vec<str>
+    pub hint_start: Vec<u32>
+    pub hint_values: Vec<u32>
+}
+
+priv fn le32(data: Vec<u8>, pos: u64) -> u32 {
+    data[pos].to_u32()
+        | (data[pos + 1].to_u32() << 8)
+        | (data[pos + 2].to_u32() << 16)
+        | (data[pos + 3].to_u32() << 24)
+}
+
+priv fn le64(data: Vec<u8>, pos: u64) -> u64 {
+    le32(data, pos).to_u64() | (le32(data, pos + 4).to_u64() << 32)
+}
+
+priv fn fits(data: Vec<u8>, pos: u64, n: u64) -> bool {
+    pos <= data.len() && n <= data.len() - pos
+}
+
+priv fn read_str64(data: Vec<u8>, pos: u64) -> Option<(str, u64)> {
+    if !fits(data, pos, 8) {
+        return .None
+    }
+    let n = le64(data, pos)
+    let start = pos + 8
+    if !fits(data, start, n) {
+        return .None
+    }
+    let s = std.text.from_utf8_slice(data[start..start + n]) ?? ""
+    .Some((s, start + n))
+}
+
+priv fn parse_indices(value: str, word_count: u64) -> Option<Vec<u32>> {
+    let out: Vec<u32> = []
+    let cur: u64 = 0
+    let has = false
+    for c in value.chars() {
+        if c == ',' {
+            if !has || cur >= word_count {
+                return .None
+            }
+            out.push(cur.to_u32())
+            cur = 0
+            has = false
+        } else if c >= '0' && c <= '9' {
+            let d = (c - '0').to_u64()
+            cur = cur * 10 + d
+            if cur >= word_count {
+                return .None
+            }
+            has = true
+        } else {
+            return .None
+        }
+    }
+    if has {
+        if cur >= word_count {
+            return .None
+        }
+        out.push(cur.to_u32())
+    } else if !value.is_empty() {
+        return .None
+    }
+    .Some(out)
+}
+
+pub fn parse(data: Vec<u8>) -> Option<EnNextModel> {
+    if data.len() < 9 {
+        return .None
+    }
+    if data[0] != 1 {
+        return .None
+    }
+    let word_count = le32(data, 1).to_u64()
+    let reserved = le32(data, 5)
+    let pos: u64 = 9
+    let words: Vec<str> = []
+    let i: u64 = 0
+    while i < word_count {
+        let r = match read_str64(data, pos) {
+            .Some(v) => v,
+            .None => return .None,
+        }
+        words.push(r.0)
+        pos = r.1
+        i += 1
+    }
+    if !fits(data, pos, 8) {
+        return .None
+    }
+    let hint_count = le64(data, pos)
+    pos += 8
+    let hint_keys: Vec<str> = []
+    let hint_start: Vec<u32> = []
+    let hint_values: Vec<u32> = []
+    hint_start.push(0)
+    let h: u64 = 0
+    while h < hint_count {
+        let kr = match read_str64(data, pos) {
+            .Some(v) => v,
+            .None => return .None,
+        }
+        let key = kr.0
+        pos = kr.1
+        let vr = match read_str64(data, pos) {
+            .Some(v) => v,
+            .None => return .None,
+        }
+        let value = vr.0
+        pos = vr.1
+        let ids = match parse_indices(value, word_count) {
+            .Some(v) => v,
+            .None => return .None,
+        }
+        hint_keys.push(key)
+        for id in ids {
+            hint_values.push(id)
+        }
+        hint_start.push(hint_values.len().to_u32())
+        h += 1
+    }
+    if pos != data.len() {
+        return .None
+    }
+    .Some(EnNextModel {
+        version: data[0],
+        reserved: reserved,
+        words: words,
+        hint_keys: hint_keys,
+        hint_start: hint_start,
+        hint_values: hint_values,
+    })
+}
+
+pub fn load(path: str) -> Option<EnNextModel> needs { std.sys.Fs } {
+    let data = std.sys.Fs.read(path) catch {
+        std.sys.IoError { .. } => return .None,
+    }
+    parse(data)
+}
+
+pub fn EnNextModel.word_count(m: EnNextModel) -> u64 {
+    m.words.len()
+}
+
+pub fn EnNextModel.hint_count(m: EnNextModel) -> u64 {
+    m.hint_keys.len()
+}
+
+priv fn find_hint(m: EnNextModel, key: str) -> i64 {
+    let lo: u64 = 0
+    let hi: u64 = m.hint_keys.len()
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        match std.text.cmp(m.hint_keys[mid], key) {
+            .Less => lo = mid + 1,
+            .Greater => hi = mid,
+            .Equal => return mid.to_i64(),
+        }
+    }
+    -1
+}
+
+/// Hint words for `word`: lowercased key first, then the original spelling.
+pub fn EnNextModel.hint(m: EnNextModel, word: str) -> Vec<str> {
+    let lc = kb.text.lower(word)
+    let mut_idx = find_hint(m, lc)
+    if mut_idx < 0 && lc != word {
+        mut_idx = find_hint(m, word)
+    }
+    let out: Vec<str> = []
+    if mut_idx < 0 {
+        return out
+    }
+    let idx = mut_idx.to_u64()
+    let start = m.hint_start[idx].to_u64()
+    let end = m.hint_start[idx + 1].to_u64()
+    let j = start
+    while j < end {
+        let wi = m.hint_values[j].to_u64()
+        if wi < m.words.len() {
+            out.push(m.words[wi].clone())
+        }
+        j += 1
+    }
+    out
+}
+
+/// Top-N unigram fallback words, preserving the model's original casing.
+pub fn EnNextModel.unigrams(m: EnNextModel, limit: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    let n = if limit < m.words.len() { limit } else { m.words.len() }
+    let i: u64 = 0
+    while i < n {
+        out.push(m.words[i].clone())
+        i += 1
+    }
+    out
+}
+
+priv fn is_word_char(c: u32) -> bool {
+    kb.text.is_ascii_letter(c) || c == '\'' || c == 8217 || c == '-'
+}
+
+priv fn is_break_char(c: u32) -> bool {
+    c == '.' || c == '!' || c == '?' || c == 8230 || c == '\n'
+}
+
+priv fn flush_token(mut words: Vec<str>, mut cur: Vec<u32>) {
+    let start: u64 = 0
+    while start < cur.len() && !kb.text.is_ascii_letter(cur[start]) {
+        start += 1
+    }
+    let end: u64 = cur.len()
+    while end > start && !kb.text.is_ascii_letter(cur[end - 1]) {
+        end -= 1
+    }
+    if start < end {
+        let out: Vec<u32> = []
+        let i = start
+        while i < end {
+            let c = cur[i]
+            if kb.text.is_ascii_letter(c) || c == '\'' || c == 8217 || c == '-' {
+                out.push(c)
+            }
+            i += 1
+        }
+        if !out.is_empty() {
+            words.push(kb.text.from_chars(out.view_of()))
+        }
+    }
+    cur.clear()
+}
+
+/// Last two English word tokens before the cursor, preserving original case.
+priv fn context_raw(text: str) -> (Option<str>, Option<str>) {
+    let cs = kb.text.to_chars(text)
+    let words: Vec<str> = []
+    let cur: Vec<u32> = []
+    let i: u64 = 0
+    while i < cs.len() {
+        let c = cs[i]
+        if is_break_char(c) {
+            words.clear()
+            cur.clear()
+        } else if is_word_char(c) {
+            cur.push(c)
+        } else {
+            flush_token(mut words, mut cur)
+        }
+        i += 1
+    }
+    flush_token(mut words, mut cur)
+    let p2: Option<str> = .None
+    let p1: Option<str> = .None
+    if words.len() >= 2 {
+        p2 = .Some(words[words.len() - 2].clone())
+    }
+    if words.len() >= 1 {
+        p1 = .Some(words[words.len() - 1].clone())
+    }
+    (p2, p1)
+}
+
+/// Extract the last two preceding English words (lowercase).
+/// Sentence punctuation (`.!?…`), newlines and other non-word tokens split; a
+/// sentence break clears the context.
+pub fn context(text: str) -> (Option<str>, Option<str>) {
+    let raw = context_raw(text)
+    let p2: Option<str> = match raw.0 {
+        .Some(v) => .Some(kb.text.lower(v)),
+        .None => .None,
+    }
+    let p1: Option<str> = match raw.1 {
+        .Some(v) => .Some(kb.text.lower(v)),
+        .None => .None,
+    }
+    (p2, p1)
+}
+
+priv fn blocked_word(blocked: Set<str>, word: str) -> bool {
+    if blocked.is_empty() {
+        return false
+    }
+    blocked.contains_str(kb.text.lower(word))
+}
+
+priv fn add_candidate(mut list: Vec<str>, word: str, limit: u64, prev_lc: str, blocked: Set<str>) {
+    if list.len() >= limit || word.is_empty() {
+        return
+    }
+    let lw = kb.text.lower(word)
+    if !prev_lc.is_empty() && lw == prev_lc {
+        return
+    }
+    if blocked_word(blocked, word) {
+        return
+    }
+    for e in list {
+        if kb.text.lower(e) == lw {
+            return
+        }
+    }
+    list.push(word.clone())
+}
+
+/// Combine learned adjacent pairs, nwpv3 hints for the previous word and
+/// unigram fill into up to SHOWN (3) suggestions.
+/// `learn_now` records the pair (prev2, prev1) when both exist.
+pub fn predict(model: EnNextModel, mut learned: kb.nextword.Learned, text: str, capitalize: bool, learn_now: bool, blocked: Set<str>) -> Option<Vec<str>> {
+    if text.is_empty() {
+        return .None
+    }
+    let last_cp = kb.text.cp_index(text, kb.text.char_count(text) - 1)
+    if !kb.text.is_ws_cp(last_cp) {
+        return .None
+    }
+    let raw = context_raw(text)
+    let prev2 = raw.0
+    let prev1 = raw.1
+    let prev2_lc = match prev2 {
+        .Some(v) => kb.text.lower(v),
+        .None => "",
+    }
+    let prev1_lc = match prev1 {
+        .Some(v) => kb.text.lower(v),
+        .None => "",
+    }
+    if learn_now && !prev2_lc.is_empty() && !prev1_lc.is_empty() {
+        learned.learn(prev2_lc, prev1_lc)
+    }
+
+    let list: Vec<str> = []
+    match prev1 {
+        .Some(p) => {
+            let p_lc = kb.text.lower(p)
+            let learned_next = learned.after(prev1_lc)
+            for w in learned_next {
+                add_candidate(mut list, w, SHOWN, prev1_lc, blocked)
+            }
+            if p != p_lc {
+                let learned_original = learned.after(p)
+                for w in learned_original {
+                    add_candidate(mut list, w, SHOWN, prev1_lc, blocked)
+                }
+            }
+            let hints = model.hint(p)
+            for w in hints {
+                add_candidate(mut list, w, SHOWN, prev1_lc, blocked)
+            }
+        }
+        .None => {}
+    }
+    let i: u64 = 0
+    while i < model.words.len() && list.len() < SHOWN {
+        add_candidate(mut list, model.words[i], SHOWN, prev1_lc, blocked)
+        i += 1
+    }
+    let out: Vec<str> = []
+    for w in list {
+        let v = if capitalize { kb.text.cap_first(w) } else { w.clone() }
+        out.push(v)
+    }
+    if out.is_empty() {
+        .None
+    } else {
+        .Some(out)
+    }
+}
+
+test "english context extraction resets at sentence punctuation" {
+    let c1 = kb.en_next.context("Hello world ")
+    assert c1.0 is .Some("hello") && c1.1 is .Some("world")
+    let c2 = kb.en_next.context("One. Two three ")
+    assert c2.0 is .Some("two") && c2.1 is .Some("three")
+    let c3 = kb.en_next.context("Hello. ")
+    assert c3.0 is .None && c3.1 is .None
+    let c4 = kb.en_next.context("I don't know ")
+    assert c4.0 is .Some("don't") && c4.1 is .Some("know")
+    let c5 = kb.en_next.context("first line\nsecond ")
+    assert c5.0 is .None && c5.1 is .Some("second")
+    let c6 = kb.en_next.context("What?! Really now ")
+    assert c6.0 is .Some("really") && c6.1 is .Some("now")
+    let c7 = kb.en_next.context("")
+    assert c7.0 is .None && c7.1 is .None
+}
+
+test "parses real English nwpv3 model and predicts" {
+    provide { std.sys.Host } {
+        let maybe = kb.en_next.load("data/en_nwpv3.idx")
+        assert maybe.is_some()
+        let model = match maybe {
+            .Some(m) => m,
+            .None => return,
+        }
+        assert model.word_count() == 52811
+        assert model.hint_count() == 9434
+        assert model.reserved == 0
+        assert std.text.join(model.unigrams(10), ",") == "and,in,to,of,the,for,is,on,that,a"
+
+        assert std.text.join(model.hint("I"), ",") == "don't,have,was,think,just"
+        assert std.text.join(model.hint("the"), ",") == "same,first,best,way,only"
+        assert std.text.join(model.hint("hello"), ",") == "to,there,I,my,and"
+        assert std.text.join(model.hint("good"), ",") == "morning,to,luck,for,night"
+        assert std.text.join(model.hint("how"), ",") == "to,much,do,many,are"
+        assert std.text.join(model.hint("new"), ",") == "York,one,to,post,cases"
+        assert model.hint(".").len() >= 1
+        assert model.hint("?").is_empty()
+        assert model.hint("zzzz-no-such-key").is_empty()
+
+        let learned = kb.nextword.new_learned()
+        let none: Set<str> = Set.new()
+
+        // Hint-based prediction, limit 3, no trailing space -> None.
+        assert kb.en_next.predict(model, mut learned, "hello", false, false, none) is .None
+        let hello = kb.en_next.predict(model, mut learned, "hello ", false, false, none)
+        match hello {
+            .Some(v) => {
+                assert v.len() == 3
+                assert v[0] == "to" && v[1] == "there" && v[2] == "I"
+            }
+            .None => assert(false),
+        }
+        let capped = kb.en_next.predict(model, mut learned, "hello ", true, false, none)
+        match capped {
+            .Some(v) => assert v[0] == "To" && v[1] == "There" && v[2] == "I",
+            .None => assert(false),
+        }
+
+        // Learned pair first (after two observations), then hints fill to 3.
+        let p1 = kb.en_next.predict(model, mut learned, "I like ", false, true, none)
+        let p2 = kb.en_next.predict(model, mut learned, "I like ", false, true, none)
+        assert p1 is .Some(_) && p2 is .Some(_)
+        let after_i = kb.en_next.predict(model, mut learned, "I ", false, false, none)
+        match after_i {
+            .Some(v) => {
+                assert v.len() == 3
+                assert v[0] == "like" && v[1] == "don't" && v[2] == "have"
+            }
+            .None => assert(false),
+        }
+
+        // Blocked learned word is filtered; hints still fill.
+        let blocked: Set<str> = Set.new()
+        let _ = blocked.insert("like")
+        let after_blocked = kb.en_next.predict(model, mut learned, "I ", false, false, blocked)
+        match after_blocked {
+            .Some(v) => assert v[0] == "don't" && v.len() == 3,
+            .None => assert(false),
+        }
+
+        // Blocked hint word is filtered out.
+        let blocked2: Set<str> = Set.new()
+        let _ = blocked2.insert("there")
+        let after_blocked2 = kb.en_next.predict(model, mut learned, "hello ", false, false, blocked2)
+        match after_blocked2 {
+            .Some(v) => {
+                assert v.len() == 3
+                assert v[0] == "to" && v[1] == "I" && v[2] == "my"
+            }
+            .None => assert(false),
+        }
+
+        // No hint: unigram fallback.
+        let fallback = kb.en_next.predict(model, mut learned, "zzzz ", false, false, none)
+        match fallback {
+            .Some(v) => assert v.len() == 3 && v[0] == "and" && v[1] == "in" && v[2] == "to",
+            .None => assert(false),
+        }
+
+        // Previous-word duplicate is skipped, including in filler fallback.
+        let blocked3: Set<str> = Set.new()
+        for w in ["i", "the", "a", "you", "then"] {
+            let _ = blocked3.insert(w.clone())
+        }
+        let dedup = kb.en_next.predict(model, mut learned, "and ", false, false, blocked3)
+        match dedup {
+            .Some(v) => assert v.len() == 3 && v[0] == "in" && v[1] == "to" && v[2] == "of",
+            .None => assert(false),
+        }
+
+        // Context reset at sentence boundary: "good morning " after "Hi! ".
+        let sentence = kb.en_next.predict(model, mut learned, "Hi! good ", false, false, none)
+        match sentence {
+            .Some(v) => assert v[0] == "morning",
+            .None => assert(false),
+        }
+    }
+}

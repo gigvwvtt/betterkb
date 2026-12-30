@@ -44,6 +44,7 @@ pub struct Keyboard {
     pub en_swipe: Option<kb.swipe.SwipeLayout>,
     pub ru_next: kb.nextword.NextWords,
     pub en_next: kb.nextword.NextWords,
+    pub en_model: Option<kb.en_next.EnNextModel>,
     pub choices: kb.swipe_rank.ChoiceStore,
     pub blocked: kb.blocked.Blocked,
     pub user_words: Set<str>,
@@ -80,6 +81,7 @@ pub fn load(data_dir: str, settings: kb.settings.Settings) -> Keyboard needs { s
     let en_dict = kb.dictionary.load_file(std.path.join(data_dir, "en_50k.txt"), .En)?
     let ru_next = kb.nextword.NextWords.load(std.path.join(data_dir, "ru_next_words.bin"))
     let en_next = kb.nextword.next_words(.None)
+    let en_model = kb.en_next.load(std.path.join(data_dir, "en_nwpv3.idx"))
     let rules_text = std.sys.Fs.read_text(std.path.join(data_dir, "emoji_rules.tsv"))?
     let emoji_rules = kb.emoji.load_rules(rules_text)
     let kw_text = std.sys.Fs.read_text(std.path.join(data_dir, "emoji_keywords.tsv"))?
@@ -116,6 +118,7 @@ pub fn load(data_dir: str, settings: kb.settings.Settings) -> Keyboard needs { s
         en_swipe: en_swipe,
         ru_next: ru_next,
         en_next: en_next,
+        en_model: en_model,
         choices: kb.swipe_rank.choice_store(),
         blocked: blocked,
         user_words: Set.new(),
@@ -444,11 +447,23 @@ fn en_context_words(k: Keyboard, text: str) -> Vec<str> {
         }
         push_unique(mut out, w)
     }
-    for h in en_hints(prev) {
-        if out.len() >= 12 {
-            break
+    match k.en_model {
+        .Some(m) => {
+            for h in m.hint(prev.clone()) {
+                if out.len() >= 12 {
+                    break
+                }
+                push_unique(mut out, kb.text.lower(h))
+            }
         }
-        push_unique(mut out, h)
+        .None => {
+            for h in en_hints(prev) {
+                if out.len() >= 12 {
+                    break
+                }
+                push_unique(mut out, h)
+            }
+        }
     }
     out
 }
@@ -490,55 +505,74 @@ fn predict_next_word(mut k: Keyboard) {
             }
         }
         .En => {
-            en_learn_context(mut k, tb)
             let prev = en_prev_word(tb)
-            // learned pairs first
-            if !prev.is_empty() {
-                for w in k.en_next.learned.after(prev.clone()) {
-                    if list.len() >= 3 {
-                        break
+            let mut_used_model = false
+            match k.en_model {
+                .Some(m) => {
+                    mut_used_model = true
+                    match kb.en_next.predict(m, mut k.en_next.learned, tb, cap, true, k.blocked.set.clone()) {
+                        .Some(ws) => {
+                            for w in ws {
+                                if k.blocked.is_available(w.clone(), k.user_words) {
+                                    push_unique(mut list, w)
+                                }
+                            }
+                        }
+                        .None => {}
                     }
-                    let c = if cap { kb.text.cap_first(w.clone()) } else { w.clone() }
-                    if !k.blocked.is_available(c.clone(), k.user_words) {
-                        continue
-                    }
-                    if !prev.is_empty() && kb.text.lower(c.clone()) == prev {
-                        continue
-                    }
-                    push_unique(mut list, c)
                 }
-                for h in en_hints(prev.clone()) {
-                    if list.len() >= 3 {
+                .None => {}
+            }
+            if !mut_used_model {
+                en_learn_context(mut k, tb)
+                // learned pairs first
+                if !prev.is_empty() {
+                    for w in k.en_next.learned.after(prev.clone()) {
+                        if list.len() >= 3 {
+                            break
+                        }
+                        let c = if cap { kb.text.cap_first(w.clone()) } else { w.clone() }
+                        if !k.blocked.is_available(c.clone(), k.user_words) {
+                            continue
+                        }
+                        if !prev.is_empty() && kb.text.lower(c.clone()) == prev {
+                            continue
+                        }
+                        push_unique(mut list, c)
+                    }
+                    for h in en_hints(prev.clone()) {
+                        if list.len() >= 3 {
+                            break
+                        }
+                        if kb.text.lower(h.clone()) == prev {
+                            continue
+                        }
+                        let c = if cap { kb.text.cap_first(h) } else { h }
+                        if k.blocked.is_available(c.clone(), k.user_words) {
+                            push_unique(mut list, c)
+                        }
+                    }
+                }
+                // unigram frequency fallback from the top of en_50k
+                let mut_scan: u64 = 0
+                for e in k.en_dict.entries {
+                    if list.len() >= 3 || mut_scan > 4000 {
                         break
                     }
-                    if kb.text.lower(h.clone()) == prev {
+                    if e.rare || e.user {
                         continue
                     }
-                    let c = if cap { kb.text.cap_first(h) } else { h }
+                    mut_scan += 1
+                    if kb.text.char_count(e.text) < 2 {
+                        continue
+                    }
+                    if kb.text.lower(e.text) == prev {
+                        continue
+                    }
+                    let c = if cap { kb.text.cap_first(e.text) } else { e.text.clone() }
                     if k.blocked.is_available(c.clone(), k.user_words) {
                         push_unique(mut list, c)
                     }
-                }
-            }
-            // unigram frequency fallback from the top of en_50k
-            let mut_scan: u64 = 0
-            for e in k.en_dict.entries {
-                if list.len() >= 3 || mut_scan > 4000 {
-                    break
-                }
-                if e.rare || e.user {
-                    continue
-                }
-                mut_scan += 1
-                if kb.text.char_count(e.text) < 2 {
-                    continue
-                }
-                if kb.text.lower(e.text) == prev {
-                    continue
-                }
-                let c = if cap { kb.text.cap_first(e.text) } else { e.text.clone() }
-                if k.blocked.is_available(c.clone(), k.user_words) {
-                    push_unique(mut list, c)
                 }
             }
         }
