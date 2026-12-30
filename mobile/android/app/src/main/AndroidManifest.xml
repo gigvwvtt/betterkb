@@ -21,6 +21,7 @@
         <activity
             android:name=".SettingsActivity"
             android:exported="true"
+            android:theme="@style/SettingsTheme"
             android:windowSoftInputMode="adjustResize" />
 
         <service
