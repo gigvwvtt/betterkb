@@ -51,8 +51,8 @@ Android/platform/proprietary surface outside the Blood engine.
 
 | Area | Status | Notes |
 |---|---|---|
-| Android IME service, input view rendering, candidate bar drawing | not ported | Blood target is a native binary; CLI/REPL simulates the keyboard |
-| Launcher/settings/onboarding activities, Material UI | not ported | |
+| Android IME service, input view rendering, candidate bar drawing | ported (basic app) | `mobile/android`: `BetterKbService` (InputMethodService), `KeyboardView` рисует клавиатуру/кандидатов и обрабатывает тапы/свайпы; движок — `app/betterkb-mobile` (`libbetterkb_core.so`) через JNI; демо-экран и ввод проверены в TinyDroid (Android 11, ARM64), активация IME в TinyDroid недоступна — нужна проверка на реальном устройстве |
+| Launcher/settings/onboarding activities, Material UI | partial | `MainActivity` — инструкция по включению, выбор клавиатуры и встроенное поле ввода; полноценных экранов настроек, Material You, вибрации и панели эмодзи нет |
 | WebStore theme/extension store, Play Billing, coins/achievements | intentionally not ported | offline build removes cloud/store |
 | Firebase, Amplitude, ads, tracking | intentionally not ported | offline privacy policy filters/removes them |
 | Native `libFleksy.so` C++ engine (JNI) | replaced by Blood port for RU/EN core + EN next-word | only data formats/preprocessing needed for port were reverse-engineered at instruction level |
@@ -67,7 +67,7 @@ Android/platform/proprietary surface outside the Blood engine.
 
 ## Tests
 
-`blood test` in the workspace runs 76 tests covering: text/Unicode,
+`blood test` in the workspace runs 78 tests covering: text/Unicode,
 layouts, arrangement, frequency dictionary loading/filtering/costs, user words,
 fuzzy and prefix suggestions, RNW2 parsing and real 60001-word model prediction,
 learned pairs decay/forget, FLsa `.jet` archive parsing/extraction, `nwpv3.idx`
@@ -79,4 +79,9 @@ typed choices, blocked words, emoji rules/search, `emoji_dictionary.cereal`/
 open dictionaries + generic layouts, extensions slots/migration, settings defaults,
 editor coalescing/undo/redo, clipboard history, privacy, launcher, integrated
 Keyboard (Russian/English typing, autocorrect, next-word, swipe, cycling, revert,
-themes, emoji, blocking, clipboard), and CLI/REPL command behavior.
+themes, emoji, blocking, clipboard), CLI/REPL command behavior, and the mobile
+C ABI (engine handle lifecycle, tap, text sync, language/theme switching).
+The Android APK (`mobile/build.ps1`) was built with Gradle/NDK and smoke-tested
+in TinyDroid (demo rendering, taps, candidates, next-word, RU/EN, swipe,
+themes); system IME activation is untested in TinyDroid (its `ime` command only
+exposes its own keyboard).

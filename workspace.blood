@@ -1,3 +1,3 @@
 Workspace {
-    members: ["pkg/kb", "app/betterkb"]
+    members: ["pkg/kb", "app/betterkb", "app/betterkb-mobile"]
 }

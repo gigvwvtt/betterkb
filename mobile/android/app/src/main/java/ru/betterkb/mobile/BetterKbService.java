@@ -1,0 +1,227 @@
+package ru.betterkb.mobile;
+
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.graphics.Color;
+import android.inputmethodservice.InputMethodService;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
+import android.view.inputmethod.InputMethodManager;
+import android.view.inputmethod.InputMethodSubtype;
+
+/** Android IME that draws betterkb's Blood-driven keyboard. */
+public class BetterKbService extends InputMethodService {
+    private KeyboardView keyboardView;
+    private String lastCommitted = "";
+    private boolean syncing = false;
+    private boolean hadInput = false;
+    private ClipboardManager clipboardManager;
+    private ClipboardManager.OnPrimaryClipChangedListener clipListener;
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        keyboardView = new KeyboardView(this);
+        keyboardView.setListener(new KeyboardView.Listener() {
+            @Override
+            public void onTextChanged(String text) {
+                syncText(text);
+            }
+
+            @Override
+            public void onOpenSettings() {
+                UiDialogs.showSettings(BetterKbService.this, keyboardView);
+            }
+
+            @Override
+            public void onOpenEmoji() {
+                UiDialogs.showEmoji(BetterKbService.this, keyboardView);
+            }
+
+            @Override
+            public void onOpenClipboard() {
+                UiDialogs.showClipboard(BetterKbService.this, keyboardView);
+            }
+
+            @Override
+            public void onOpenEditor() {
+                UiDialogs.showEditor(BetterKbService.this, keyboardView);
+            }
+
+            @Override
+            public void onOpenLauncher() {
+                UiDialogs.showLauncher(BetterKbService.this, keyboardView);
+            }
+
+            @Override
+            public void onOpenThemes() {
+                UiDialogs.showThemes(BetterKbService.this, keyboardView);
+            }
+
+            @Override
+            public void onThemeChanged(Engine.Theme theme) {
+                applySystemBars(theme);
+            }
+        });
+        // Original WaveClipboard.listen: remember every clipboard change.
+        clipboardManager = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (clipboardManager != null) {
+            clipListener = () -> {
+                try {
+                    if (keyboardView == null || !keyboardView.isReady()) return;
+                    if (!clipboardManager.hasPrimaryClip()) return;
+                    ClipData clip = clipboardManager.getPrimaryClip();
+                    if (clip == null || clip.getItemCount() == 0) return;
+                    CharSequence cs = clip.getItemAt(0).coerceToText(this);
+                    if (cs == null) return;
+                    String text = cs.toString();
+                    if (!text.trim().isEmpty()) keyboardView.rememberClip(text);
+                } catch (RuntimeException ignored) {
+                }
+            };
+            clipboardManager.addPrimaryClipChangedListener(clipListener);
+        }
+        String dataDir = EngineData.ensure(this);
+        keyboardView.start(dataDir);
+    }
+
+    @Override
+    public View onCreateInputView() {
+        return keyboardView;
+    }
+
+    @Override
+    public void onStartInput(EditorInfo attribute, boolean restarting) {
+        super.onStartInput(attribute, restarting);
+        hadInput = false;
+    }
+
+    @Override
+    public void onStartInputView(EditorInfo info, boolean restarting) {
+        super.onStartInputView(info, restarting);
+        if (keyboardView == null || !keyboardView.isReady()) return;
+        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        InputMethodSubtype subtype = imm == null ? null : imm.getCurrentInputMethodSubtype();
+        String loc = subtype == null ? null : subtype.getLocale();
+        if (loc == null) {
+            loc = getResources().getConfiguration().getLocales().get(0).getLanguage();
+        }
+        if (loc != null) {
+            loc = loc.toLowerCase();
+            if (loc.startsWith("en")) {
+                keyboardView.setLanguage("en");
+            } else if (loc.startsWith("ru")) {
+                keyboardView.setLanguage("ru");
+            }
+        }
+        InputConnection ic = getCurrentInputConnection();
+        int inputType = info == null ? 0 : info.inputType;
+        int caps = 0;
+        if (ic != null && inputType != 0) {
+            try {
+                caps = ic.getCursorCapsMode(inputType);
+            } catch (RuntimeException ignored) {
+            }
+        }
+        keyboardView.setInput(inputType, caps);
+        if (ic != null) {
+            CharSequence before = ic.getTextBeforeCursor(4096, 0);
+            String text = before == null ? "" : before.toString();
+            lastCommitted = text;
+            keyboardView.resetText(text);
+            hadInput = true;
+        }
+        keyboardView.syncFromEngine();
+    }
+
+    @Override
+    public void onFinishInput() {
+        super.onFinishInput();
+        hadInput = false;
+        if (keyboardView != null && keyboardView.engine() != null) {
+            keyboardView.engine().flushState();
+        }
+    }
+
+    @Override
+    public void onUpdateSelection(int oldSelStart, int oldSelEnd, int newSelStart, int newSelEnd,
+                                  int candidatesStart, int candidatesEnd) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd,
+                candidatesStart, candidatesEnd);
+        if (syncing || !hadInput || keyboardView == null || !keyboardView.isReady()) return;
+        if (newSelStart != newSelEnd) return;
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+        CharSequence before = ic.getTextBeforeCursor(4096, 0);
+        String text = before == null ? "" : before.toString();
+        if (!text.equals(lastCommitted)) {
+            lastCommitted = text;
+            keyboardView.resetText(text);
+        }
+    }
+
+    /** Mirrors the engine text into the host field using the smallest suffix edit. */
+    private void syncText(String text) {
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) {
+            lastCommitted = text;
+            return;
+        }
+        String old = lastCommitted;
+        if (text.equals(old)) return;
+        int prefix = 0;
+        int min = Math.min(old.length(), text.length());
+        while (prefix < min && old.charAt(prefix) == text.charAt(prefix)) {
+            prefix++;
+        }
+        int deleteBefore = old.length() - prefix;
+        syncing = true;
+        try {
+            if (deleteBefore > 0) {
+                ic.deleteSurroundingText(deleteBefore, 0);
+            }
+            if (prefix < text.length()) {
+                ic.commitText(text.substring(prefix), 1);
+            }
+            lastCommitted = text;
+        } finally {
+            syncing = false;
+        }
+    }
+
+    private void applySystemBars(Engine.Theme theme) {
+        try {
+            Window w = getWindow().getWindow();
+            if (w == null || theme == null) return;
+            int color = theme.bg1 | 0xFF000000;
+            w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+            w.setStatusBarColor(color);
+            w.setNavigationBarColor(color);
+        } catch (Exception ignored) {
+        }
+    }
+
+    @Override
+    public boolean onEvaluateFullscreenMode() {
+        return false;
+    }
+
+    @Override
+    public void onDestroy() {
+        if (clipboardManager != null && clipListener != null) {
+            try {
+                clipboardManager.removePrimaryClipChangedListener(clipListener);
+            } catch (Exception ignored) {
+            }
+        }
+        if (keyboardView != null) {
+            keyboardView.release();
+            keyboardView = null;
+        }
+        super.onDestroy();
+    }
+}

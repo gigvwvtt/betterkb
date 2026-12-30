@@ -1,0 +1,8 @@
+Package {
+    name: "betterkb_mobile"
+    version: "0.1.0"
+    entry: "betterkb_mobile.mobile"
+    deps: [Dep { name: "kb", caps: [.Fs] }]
+    caps: [.Fs, .Env]
+    ffi: Ffi { symbols: ["bkb_*"] }
+}

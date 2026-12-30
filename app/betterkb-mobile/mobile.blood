@@ -1,0 +1,873 @@
+namespace betterkb_mobile
+
+/// Stateful native engine handle exposed to Android through the `bkb_*` C ABI.
+pub struct Engine {
+    k: kb.keyboard.Keyboard
+}
+
+fn parse_lang(s: str) -> kb.lang.Lang {
+    match kb.lang.parse_code(s.trim()) {
+        .Some(l) => l,
+        .None => .Ru,
+    }
+}
+
+fn lang_code(l: kb.lang.Lang) -> str {
+    match l {
+        .Ru => "ru",
+        .En => "en",
+    }
+}
+
+fn mode_code(m: kb.keyboard.LayoutMode) -> str {
+    match m {
+        .Letters => "letters",
+        .Symbols => "symbols",
+        .Numbers => "numbers",
+        .NumberPad => "numberpad",
+    }
+}
+
+fn shift_code(s: kb.settings.ShiftState) -> str {
+    match s {
+        .Off => "off",
+        .Single => "single",
+        .CapsLock => "caps",
+    }
+}
+
+fn kind_code(k: kb.layout.KeyKind) -> i64 {
+    match k {
+        .Letter => 1,
+        .Shift => 2,
+        .Enter => 3,
+        .Space => 5,
+        .Delete => 6,
+        .Magic => 13,
+        .Punctuation => 14,
+        .Numbers => 15,
+        .Emoji => 16,
+        .Action => 17,
+        .CapsLock => 23,
+    }
+}
+
+fn hex_digit(n: u8) -> str {
+    if n < 10 {
+        std.text.from_scalar(48u32 + n.to_u32())
+    } else {
+        std.text.from_scalar(87u32 + n.to_u32())
+    }
+}
+
+/// Quote a UTF-8 string as a JSON string literal.
+pub fn json_quote(s: str) -> str {
+    let out = "\""
+    for c in s.chars() {
+        if c == 34 {
+            out.push("\\\"")
+        } else if c == 92 {
+            out.push("\\\\")
+        } else if c == 10 {
+            out.push("\\n")
+        } else if c == 13 {
+            out.push("\\r")
+        } else if c == 9 {
+            out.push("\\t")
+        } else if c < 32 {
+            let b = c.to_u8()
+            out.push("\\u00")
+            out.push(hex_digit(b >> 4))
+            out.push(hex_digit(b & 15))
+        } else {
+            out.push(std.text.from_scalar(c))
+        }
+    }
+    out.push("\"")
+    out
+}
+
+fn utf8_arg(raw: [u8]) -> Option<str> {
+    try {
+        .Some(std.text.from_utf8_slice(raw)?)
+    } catch {
+        std.Malformed { .. } => .None,
+    }
+}
+
+/// Write bytes of a string into an output buffer, returning the full byte length.
+fn write_out(s: str, mut out: [u8]) -> u64 {
+    let bytes = std.bytes.of_str(s)
+    let n = bytes.len()
+    let mut_i: u64 = 0
+    while mut_i < n && mut_i < out.len() {
+        out[mut_i] = bytes[mut_i]
+        mut_i += 1
+    }
+    n
+}
+
+/// Build the JSON snapshot of the keyboard state.
+pub fn state_json(k: kb.keyboard.Keyboard) -> str {
+    let out = "{\"text\":"
+    out.push(json_quote(kb.keyboard.text_of(k)))
+    out.push(",\"lang\":")
+    out.push(json_quote(lang_code(k.lang)))
+    out.push(",\"mode\":")
+    out.push(json_quote(mode_code(k.mode)))
+    out.push(",\"shift\":")
+    out.push(json_quote(shift_code(kb.keyboard.effective_shift(k))))
+    out.push(",\"candidates\":[")
+    let i: u64 = 0
+    for c in k.candidates {
+        if i > 0 {
+            out.push(",")
+        }
+        out.push(json_quote(c.clone()))
+        i += 1
+    }
+    out.push("],\"clipboard\":[")
+    let ci: u64 = 0
+    for e in k.clipboard.entries {
+        if ci > 0 {
+            out.push(",")
+        }
+        out.push(json_quote(e.text.clone()))
+        ci += 1
+    }
+    out.push("],\"system_clipboard\":")
+    out.push(json_quote(k.editor.system_clipboard.clone()))
+    out.push(",\"sel_start\":${k.editor.sel_start},\"sel_end\":${k.editor.sel_end}")
+    out.push(",\"user_words\":[")
+    let ui: u64 = 0
+    for w in k.user_words.items_view() {
+        if ui > 0 {
+            out.push(",")
+        }
+        out.push(json_quote(w.clone()))
+        ui += 1
+    }
+    out.push("],\"blocked\":[")
+    let bi2: u64 = 0
+    for w in k.blocked.set.items_view() {
+        if bi2 > 0 {
+            out.push(",")
+        }
+        out.push(json_quote(w.clone()))
+        bi2 += 1
+    }
+    out.push("],\"settings\":{")
+    let bk = kb.settings.bool_keys()
+    let bi: u64 = 0
+    for key in bk {
+        if bi > 0 {
+            out.push(",")
+        }
+        out.push(json_quote(key.clone()))
+        out.push(":")
+        out.push(if k.settings.on(key.clone()) { "true" } else { "false" })
+        bi += 1
+    }
+    out.push("},\"extensions\":[")
+    let ei: u64 = 0
+    for key in k.active_extensions.keys {
+        if ei > 0 {
+            out.push(",")
+        }
+        out.push(json_quote(key.clone()))
+        ei += 1
+    }
+    out.push("],\"launcher\":[")
+    let li: u64 = 0
+    for a in k.launcher.apps {
+        if li > 0 {
+            out.push(",")
+        }
+        out.push("{\"component\":")
+        out.push(json_quote(a.component.clone()))
+        out.push(",\"label\":")
+        out.push(json_quote(a.label.clone()))
+        out.push(",\"floating\":")
+        out.push(if a.floating { "true" } else { "false" })
+        out.push("}")
+        li += 1
+    }
+    out.push("],\"autocorrect\":")
+    out.push(if k.has_autocorrect { "true" } else { "false" })
+    out.push(",\"allow_swipe\":")
+    out.push(if k.allow_swipe { "true" } else { "false" })
+    out.push(",\"phonetic\":")
+    out.push(if k.phonetic { "true" } else { "false" })
+    out.push(",\"theme\":")
+    let t = kb.keyboard.theme(k)
+    out.push("{\"key\":")
+    out.push(json_quote(t.key.clone()))
+    out.push(",\"name\":")
+    out.push(json_quote(t.name.clone()))
+    out.push(",\"dark\":")
+    out.push(if t.dark { "true" } else { "false" })
+    out.push(",\"bg1\":")
+    out.push(json_quote(t.bg1.clone()))
+    out.push(",\"bg2\":")
+    out.push(json_quote(t.bg2.clone()))
+    out.push(",\"bg3\":")
+    out.push(json_quote(t.bg3.clone()))
+    out.push(",\"key_bg\":")
+    out.push(json_quote(t.key_bg.clone()))
+    out.push(",\"key_fg\":")
+    out.push(json_quote(t.key_fg.clone()))
+    out.push(",\"button_bg\":")
+    out.push(json_quote(t.button_bg.clone()))
+    out.push(",\"button_fg\":")
+    out.push(json_quote(t.button_fg.clone()))
+    out.push(",\"action_bg\":")
+    out.push(json_quote(t.action_bg.clone()))
+    out.push(",\"action_fg\":")
+    out.push(json_quote(t.action_fg.clone()))
+    out.push(",\"space_bg\":")
+    out.push(json_quote(t.space_bg.clone()))
+    out.push(",\"space_fg\":")
+    out.push(json_quote(t.space_fg.clone()))
+    out.push(",\"suggestion_fg\":")
+    out.push(json_quote(t.suggestion_fg.clone()))
+    out.push(",\"selected_fg\":")
+    out.push(json_quote(t.selected_fg.clone()))
+    out.push(",\"swipe\":")
+    out.push(json_quote(t.swipe.clone()))
+    out.push(",\"hover_bg\":")
+    out.push(json_quote(t.hover_bg.clone()))
+    out.push(",\"hover_fg\":")
+    out.push(json_quote(t.hover_fg.clone()))
+    out.push(",\"style\":")
+    out.push(json_quote(t.style.clone()))
+    out.push(",\"extra\":")
+    out.push(json_quote(t.extra.clone()))
+    out.push(",\"color\":")
+    out.push(json_quote(t.color.clone()))
+    out.push(",\"background_image\":")
+    out.push(json_quote(t.background_image.clone()))
+    out.push(",\"preview\":")
+    out.push(json_quote(t.preview.clone()))
+    out.push(",\"prefers_no_space_shape\":")
+    out.push(if t.prefers_no_space_shape { "true" } else { "false" })
+    out.push(",\"companion\":")
+    out.push(json_quote(t.companion.clone()))
+    out.push("}}")
+    out
+}
+
+/// Build the JSON description of the visible layout.
+pub fn layout_json(k: kb.keyboard.Keyboard) -> str {
+    let l = kb.keyboard.layout(k)
+    let out = "{\"id\":"
+    out.push(json_quote(match l.id {
+        .En => "en",
+        .Ru => "ru",
+        .Symbols => "symbols",
+        .Numbers => "numbers",
+        .NumberPad => "numberpad",
+        .RuPhonetic => "ru-phonetic",
+        .Emoji => "emoji",
+    }))
+    out.push(",\"width\":${l.width}")
+    out.push(",\"height\":${l.height}")
+    out.push(",\"keys\":[")
+    let i: u64 = 0
+    for key in l.keys {
+        if i > 0 {
+            out.push(",")
+        }
+        out.push("{\"label\":")
+        out.push(json_quote(key.label.clone()))
+        out.push(",\"hint\":")
+        out.push(json_quote(key.hint.clone()))
+        out.push(",\"x\":${key.x},\"y\":${key.y},\"w\":${key.width},\"h\":${key.height}")
+        out.push(",\"kind\":${kind_code(key.kind)}}")
+        i += 1
+    }
+    out.push("]}")
+    out
+}
+
+/// Open a keyboard from a data directory. Returns 0 on failure.
+@export("bkb_open")
+pub fn bkb_open(data_dir: [u8], lang_raw: [u8]) -> u64 {
+    provide { std.sys.Host } {
+        let dir = match utf8_arg(data_dir) {
+            .Some(v) => v,
+            .None => return 0,
+        }
+        let lang_s = match utf8_arg(lang_raw) {
+            .Some(v) => v,
+            .None => "ru",
+        }
+        let st = kb.settings.defaults()
+        st.language = lang_code(parse_lang(lang_s))
+        let k = kb.keyboard.load(dir, st) catch {
+            std.sys.IoError { .. } => return 0,
+            std.Malformed { .. } => return 0,
+        }
+        kb.keyboard.set_language(mut k, parse_lang(lang_s))
+        std.hot.box_new<Engine>(Engine { k: k })
+    }
+}
+
+/// Export the full keyboard state (settings, user words, history) as text.
+@export("bkb_export_state")
+pub fn bkb_export_state(h: u64, mut out: [u8]) -> u64 {
+    let text = std.hot.with_box_mut<Engine, str>(h, |mut e| -> str { kb.persist.serialize(e.k) })
+    write_out(text, mut out)
+}
+
+/// Replace the keyboard state from exported text.
+@export("bkb_import_state")
+pub fn bkb_import_state(h: u64, text_raw: [u8]) -> u64 {
+    let text = match utf8_arg(text_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        if kb.persist.apply(mut e.k, text.clone()) {
+            1
+        } else {
+            0
+        }
+    })
+}
+
+/// Release a keyboard handle.
+@export("bkb_close")
+pub fn bkb_close(h: u64) {
+    if h != 0 {
+        std.hot.box_drop<Engine>(h)
+    }
+}
+
+/// Copy the current keyboard state JSON into `out`. Returns total length.
+@export("bkb_state")
+pub fn bkb_state(h: u64, mut out: [u8]) -> u64 {
+    let json = std.hot.with_box_mut<Engine, str>(h, |mut e| -> str { state_json(e.k) })
+    write_out(json, mut out)
+}
+
+/// Copy the current layout JSON into `out`. Returns total length.
+@export("bkb_layout")
+pub fn bkb_layout(h: u64, mut out: [u8]) -> u64 {
+    let json = std.hot.with_box_mut<Engine, str>(h, |mut e| -> str { layout_json(e.k) })
+    write_out(json, mut out)
+}
+
+/// Tap a key by label. Returns 1 if handled.
+@export("bkb_tap")
+pub fn bkb_tap(h: u64, label_raw: [u8]) -> u64 {
+    let label = match utf8_arg(label_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        let ok = kb.keyboard.tap_key(mut e.k, label.clone())
+        if ok { 1 } else { 0 }
+    })
+}
+
+/// Swipe typing with layout-unit coordinates. Returns 1 if handled.
+@export("bkb_swipe")
+pub fn bkb_swipe(h: u64, xs: [f64], ys: [f64], duration_ms: i64) -> u64 {
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        let ok = kb.keyboard.swipe_points(mut e.k, xs, ys, duration_ms)
+        if ok { 1 } else { 0 }
+    })
+}
+
+/// Choose a candidate by index.
+@export("bkb_choose")
+pub fn bkb_choose(h: u64, index: u64) -> u64 {
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        let ok = kb.keyboard.choose_candidate(mut e.k, index)
+        if ok { 1 } else { 0 }
+    })
+}
+
+/// Cycle through candidates.
+@export("bkb_cycle")
+pub fn bkb_cycle(h: u64, delta: i32) -> u64 {
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        let ok = kb.keyboard.cycle_candidate(mut e.k, delta)
+        if ok { 1 } else { 0 }
+    })
+}
+
+/// Revert the last autocorrect/swipe replacement.
+@export("bkb_revert")
+pub fn bkb_revert(h: u64) -> u64 {
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        let ok = kb.keyboard.revert(mut e.k)
+        if ok { 1 } else { 0 }
+    })
+}
+
+/// Set the active language ("ru" or "en").
+@export("bkb_set_lang")
+pub fn bkb_set_lang(h: u64, lang_raw: [u8]) -> u64 {
+    let l = match utf8_arg(lang_raw) {
+        .Some(v) => parse_lang(v),
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        kb.keyboard.set_language(mut e.k, l)
+        1
+    })
+}
+
+/// Switch between Russian and English.
+@export("bkb_toggle_lang")
+pub fn bkb_toggle_lang(h: u64) -> u64 {
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        let next: kb.lang.Lang = match e.k.lang {
+            .Ru => .En,
+            .En => .Ru,
+        }
+        kb.keyboard.set_language(mut e.k, next)
+        1
+    })
+}
+
+/// Replace the whole editor text (used to sync with the host input connection).
+@export("bkb_set_text")
+pub fn bkb_set_text(h: u64, text_raw: [u8]) -> u64 {
+    let text = match utf8_arg(text_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        e.k.editor.clear()
+        if !text.is_empty() {
+            e.k.editor.insert(text.clone())
+        }
+        kb.keyboard.refresh_candidates(mut e.k)
+        1
+    })
+}
+
+/// Select a theme by key or display name.
+@export("bkb_set_theme")
+pub fn bkb_set_theme(h: u64, name_raw: [u8]) -> u64 {
+    let name = match utf8_arg(name_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        let ok = kb.keyboard.set_theme(mut e.k, name.clone())
+        if ok { 1 } else { 0 }
+    })
+}
+
+/// JSON array of all 166 themes (key, name, colors, style, companion).
+@export("bkb_themes")
+pub fn bkb_themes(h: u64, mut out: [u8]) -> u64 {
+    let json = std.hot.with_box_mut<Engine, str>(h, |mut e| -> str {
+        let o = "["
+        let i: u64 = 0
+        for t in e.k.themes.themes {
+            if i > 0 {
+                o.push(",")
+            }
+            o.push("{\"key\":")
+            o.push(json_quote(t.key.clone()))
+            o.push(",\"name\":")
+            o.push(json_quote(t.name.clone()))
+            o.push(",\"dark\":")
+            o.push(if t.dark { "true" } else { "false" })
+            o.push(",\"bg1\":")
+            o.push(json_quote(t.bg1.clone()))
+            o.push(",\"bg2\":")
+            o.push(json_quote(t.bg2.clone()))
+            o.push(",\"bg3\":")
+            o.push(json_quote(t.bg3.clone()))
+            o.push(",\"key_bg\":")
+            o.push(json_quote(t.key_bg.clone()))
+            o.push(",\"key_fg\":")
+            o.push(json_quote(t.key_fg.clone()))
+            o.push(",\"button_bg\":")
+            o.push(json_quote(t.button_bg.clone()))
+            o.push(",\"button_fg\":")
+            o.push(json_quote(t.button_fg.clone()))
+            o.push(",\"action_bg\":")
+            o.push(json_quote(t.action_bg.clone()))
+            o.push(",\"action_fg\":")
+            o.push(json_quote(t.action_fg.clone()))
+            o.push(",\"space_bg\":")
+            o.push(json_quote(t.space_bg.clone()))
+            o.push(",\"space_fg\":")
+            o.push(json_quote(t.space_fg.clone()))
+            o.push(",\"suggestion_fg\":")
+            o.push(json_quote(t.suggestion_fg.clone()))
+            o.push(",\"selected_fg\":")
+            o.push(json_quote(t.selected_fg.clone()))
+            o.push(",\"swipe\":")
+            o.push(json_quote(t.swipe.clone()))
+            o.push(",\"hover_bg\":")
+            o.push(json_quote(t.hover_bg.clone()))
+            o.push(",\"hover_fg\":")
+            o.push(json_quote(t.hover_fg.clone()))
+            o.push(",\"style\":")
+            o.push(json_quote(t.style.clone()))
+            o.push(",\"extra\":")
+            o.push(json_quote(t.extra.clone()))
+            o.push(",\"color\":")
+            o.push(json_quote(t.color.clone()))
+            o.push(",\"background_image\":")
+            o.push(json_quote(t.background_image.clone()))
+            o.push(",\"preview\":")
+            o.push(json_quote(t.preview.clone()))
+            o.push(",\"prefers_no_space_shape\":")
+            o.push(if t.prefers_no_space_shape { "true" } else { "false" })
+            o.push(",\"companion\":")
+            o.push(json_quote(t.companion.clone()))
+            o.push("}")
+            i += 1
+        }
+        o.push("]")
+        o
+    })
+    write_out(json, mut out)
+}
+
+/// Editor/document actions and additional settings used by the Android UI.
+@export("bkb_undo")
+pub fn bkb_undo(h: u64) -> u64 {
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        let ok = kb.keyboard.undo(mut e.k)
+        if ok { 1 } else { 0 }
+    })
+}
+
+@export("bkb_redo")
+pub fn bkb_redo(h: u64) -> u64 {
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        let ok = kb.keyboard.redo(mut e.k)
+        if ok { 1 } else { 0 }
+    })
+}
+
+@export("bkb_copy")
+pub fn bkb_copy(h: u64) -> u64 {
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        let s = kb.keyboard.copy(mut e.k)
+        if s.is_empty() { 0 } else { 1 }
+    })
+}
+
+@export("bkb_cut")
+pub fn bkb_cut(h: u64) -> u64 {
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        let s = kb.keyboard.cut(mut e.k)
+        if s.is_empty() { 0 } else { 1 }
+    })
+}
+
+@export("bkb_paste")
+pub fn bkb_paste(h: u64) -> u64 {
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        let ok = kb.keyboard.paste(mut e.k)
+        if ok { 1 } else { 0 }
+    })
+}
+
+@export("bkb_insert_text")
+pub fn bkb_insert_text(h: u64, text_raw: [u8]) -> u64 {
+    let text = match utf8_arg(text_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        kb.keyboard.insert_text(mut e.k, text.clone())
+        1
+    })
+}
+
+@export("bkb_set_input")
+pub fn bkb_set_input(h: u64, input_type: u32, caps_mode: u32) -> u64 {
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        kb.keyboard.set_input(mut e.k, input_type, caps_mode)
+        1
+    })
+}
+
+@export("bkb_set_setting")
+pub fn bkb_set_setting(h: u64, key_raw: [u8], on: u32) -> u64 {
+    let key = match utf8_arg(key_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        let ok = kb.keyboard.set_setting(mut e.k, key.clone(), on != 0)
+        if ok { 1 } else { 0 }
+    })
+}
+
+@export("bkb_set_phonetic")
+pub fn bkb_set_phonetic(h: u64, on: u32) -> u64 {
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        kb.keyboard.set_phonetic(mut e.k, on != 0)
+        1
+    })
+}
+
+@export("bkb_add_word")
+pub fn bkb_add_word(h: u64, word_raw: [u8]) -> u64 {
+    let w = match utf8_arg(word_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        kb.keyboard.add_user_word(mut e.k, w.clone())
+        1
+    })
+}
+
+@export("bkb_remove_word")
+pub fn bkb_remove_word(h: u64, word_raw: [u8]) -> u64 {
+    let w = match utf8_arg(word_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        let ok = kb.keyboard.remove_user_word(mut e.k, w.clone())
+        if ok { 1 } else { 0 }
+    })
+}
+
+@export("bkb_block_word")
+pub fn bkb_block_word(h: u64, word_raw: [u8]) -> u64 {
+    let w = match utf8_arg(word_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        kb.keyboard.block_word(mut e.k, w.clone())
+        1
+    })
+}
+
+@export("bkb_unblock_word")
+pub fn bkb_unblock_word(h: u64, word_raw: [u8]) -> u64 {
+    let w = match utf8_arg(word_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        let ok = kb.keyboard.unblock_word(mut e.k, w.clone())
+        if ok { 1 } else { 0 }
+    })
+}
+
+@export("bkb_remember_clip")
+pub fn bkb_remember_clip(h: u64, text_raw: [u8], time: i64) -> u64 {
+    let text = match utf8_arg(text_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        kb.keyboard.remember_clipboard(mut e.k, text.clone(), time)
+        1
+    })
+}
+
+@export("bkb_set_clipboard_text")
+pub fn bkb_set_clipboard_text(h: u64, text_raw: [u8]) -> u64 {
+    let text = match utf8_arg(text_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        kb.keyboard.set_clipboard_text(mut e.k, text.clone())
+        1
+    })
+}
+
+@export("bkb_trackpad_toggle")
+pub fn bkb_trackpad_toggle(h: u64) -> u64 {
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        kb.keyboard.trackpad_toggle(mut e.k)
+        1
+    })
+}
+
+@export("bkb_trackpad_move")
+pub fn bkb_trackpad_move(h: u64, delta: i32) -> u64 {
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        if kb.keyboard.trackpad_move(mut e.k, delta.to_i64()) { 1 } else { 0 }
+    })
+}
+
+@export("bkb_select_all")
+pub fn bkb_select_all(h: u64) -> u64 {
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        kb.keyboard.select_all(mut e.k)
+        1
+    })
+}
+
+@export("bkb_cursor")
+pub fn bkb_cursor(h: u64, action_raw: [u8]) -> u64 {
+    let action = match utf8_arg(action_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        if kb.keyboard.cursor_move(mut e.k, action.clone()) { 1 } else { 0 }
+    })
+}
+
+@export("bkb_set_mode")
+pub fn bkb_set_mode(h: u64, mode_raw: [u8]) -> u64 {
+    let ms = match utf8_arg(mode_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    let m: kb.keyboard.LayoutMode = if ms == "symbols" {
+        .Symbols
+    } else if ms == "numbers" {
+        .Numbers
+    } else if ms == "numberpad" {
+        .NumberPad
+    } else {
+        .Letters
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        kb.keyboard.set_mode(mut e.k, m)
+        1
+    })
+}
+
+@export("bkb_clipboard_delete")
+pub fn bkb_clipboard_delete(h: u64, text_raw: [u8]) -> u64 {
+    let text = match utf8_arg(text_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        kb.keyboard.delete_clipboard(mut e.k, text.clone())
+        1
+    })
+}
+
+@export("bkb_clipboard_clear")
+pub fn bkb_clipboard_clear(h: u64) -> u64 {
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        kb.keyboard.clear_clipboard(mut e.k)
+        1
+    })
+}
+
+@export("bkb_emoji_search")
+pub fn bkb_emoji_search(h: u64, query_raw: [u8], limit: u64, mut out: [u8]) -> u64 {
+    let query = match utf8_arg(query_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    let json = std.hot.with_box_mut<Engine, str>(h, |mut e| -> str {
+        let res = kb.keyboard.search_emoji(e.k, query.clone(), limit)
+        let o = "["
+        for i in 0..res.len() {
+            if i > 0 {
+                o.push(",")
+            }
+            o.push(json_quote(res[i].clone()))
+        }
+        o.push("]")
+        o
+    })
+    write_out(json, mut out)
+}
+
+@export("bkb_launcher_add")
+pub fn bkb_launcher_add(h: u64, component_raw: [u8], label_raw: [u8], floating: u32) -> u64 {
+    let comp = match utf8_arg(component_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    let label = match utf8_arg(label_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        let ok = e.k.launcher.add(comp.clone(), label.clone(), floating != 0)
+        if ok { 1 } else { 0 }
+    })
+}
+
+@export("bkb_launcher_remove")
+pub fn bkb_launcher_remove(h: u64, component_raw: [u8]) -> u64 {
+    let comp = match utf8_arg(component_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        let ok = e.k.launcher.remove(comp.clone())
+        if ok { 1 } else { 0 }
+    })
+}
+
+@export("bkb_toggle_extension")
+pub fn bkb_toggle_extension(h: u64, key_raw: [u8], on: u32) -> u64 {
+    let key = match utf8_arg(key_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        let has = e.k.active_extensions.contains(key.clone())
+        let want = on != 0
+        if has != want {
+            let _ = kb.keyboard.toggle_extension(mut e.k, key.clone())
+        }
+        1
+    })
+}
+
+@export("bkb_transfer_export")
+pub fn bkb_transfer_export(h: u64, as_json: u32, mut out: [u8]) -> u64 {
+    let text = std.hot.with_box_mut<Engine, str>(h, |mut e| -> str {
+        if as_json != 0 {
+            kb.transfer.export_json(e.k)
+        } else {
+            kb.transfer.export_text(e.k)
+        }
+    })
+    write_out(text, mut out)
+}
+
+@export("bkb_transfer_import")
+pub fn bkb_transfer_import(h: u64, text_raw: [u8]) -> u64 {
+    let text = match utf8_arg(text_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        let n = kb.transfer.import_text(mut e.k, text.clone())
+        n
+    })
+}
+
+test "json_quote escapes control and quote characters" {
+    assert json_quote("a\"b") == "\"a\\\"b\""
+    assert json_quote("line\n") == "\"line\\n\""
+    assert json_quote("привет") == "\"привет\""
+}
+
+test "engine handle opens, types, switches language and closes" {
+    let h = bkb_open("data", "ru")
+    assert h != 0u64
+    assert bkb_tap(h, "п") == 1u64
+    assert bkb_tap(h, "р") == 1u64
+    assert bkb_tap(h, "и") == 1u64
+    assert bkb_set_text(h, "hello") == 1u64
+    assert bkb_toggle_lang(h) == 1u64
+    assert bkb_tap(h, " ") == 1u64
+    assert bkb_set_theme(h, "Midnight") == 1u64
+    assert bkb_set_theme(h, "no-such-theme") == 0u64
+    bkb_close(h)
+    let bad = bkb_open("data/does-not-exist", "ru")
+    assert bad == 0u64
+}

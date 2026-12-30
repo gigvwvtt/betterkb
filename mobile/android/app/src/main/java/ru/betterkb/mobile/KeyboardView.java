@@ -1,0 +1,1070 @@
+package ru.betterkb.mobile;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.graphics.Canvas;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.graphics.Shader;
+import android.graphics.Typeface;
+import android.media.AudioManager;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.util.AttributeSet;
+import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewConfiguration;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Draws the betterkb keyboard (toolbar, candidate strip, keys, accent popup)
+ * and routes taps, long-press accents and swipes to the Blood engine.
+ * Uses the Fleksy fonts/icons and theme color roles ported from the APK.
+ */
+public class KeyboardView extends View {
+    public interface Listener {
+        void onTextChanged(String text);
+        default void onOpenSettings() {}
+        default void onOpenEmoji() {}
+        default void onOpenClipboard() {}
+        default void onOpenEditor() {}
+        default void onOpenLauncher() {}
+        default void onOpenThemes() {}
+        default void onThemeChanged(Engine.Theme theme) {}
+        default void onSelectionChanged(int start, int end) {}
+    }
+
+    private static final String ICON_SHIFT_OFF = "\ue606";
+    private static final String ICON_SHIFT_ON = "\ue605";
+    private static final String ICON_ENTER = "\ue607";
+    private static final String ICON_BACKSPACE = "\ue609";
+    private static final String ICON_NUMBERS = "\ue60a";
+    private static final String ICON_EMOJI = "\ue60b";
+    private static final String ICON_LETTERS = "\ue602";
+    private static final String ICON_SYMBOLS = "\ue601";
+    private static final String ICON_MIC = "\ue61d";
+    private static final String ICON_CLIPBOARD = "\ue630";
+    private static final String ICON_EDITOR = "\ue632";
+    private static final String ICON_LAUNCHER = "\ue63a";
+    private static final String ICON_SETTINGS = "\ue621";
+    private static final String ICON_THEMES = "\ue90d";
+
+    private static final String[] TOOLBAR_ACTIONS = {"lang", "emoji", "clipboard", "editor", "launcher", "themes", "settings"};
+
+    private final float density;
+    private final float toolbarH;
+    private final float stripH;
+    private final float radius;
+    private final float insets;
+    private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint tracePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF rect = new RectF();
+    private final List<RectF> candidateRects = new ArrayList<>();
+    private final List<RectF> toolbarRects = new ArrayList<>();
+    private final List<float[]> trace = new ArrayList<>();
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final int touchSlop;
+    private final Typeface keyFont;
+    private final Typeface boldFont;
+    private final Typeface iconFont;
+
+    private Engine engine;
+    private Listener listener;
+    private String lastText = "";
+    private String lastLayoutKey = "";
+    private int themeIndex = 0;
+    private AudioManager audio;
+
+    private int downKeyIndex = -1;
+    private int pressedKeyIndex = -1;
+    private int downCandidate = -1;
+    private int pressedCandidate = -1;
+    private int pressedToolbar = -1;
+    private int downToolbar = -1;
+    private boolean tracking = false;
+    private boolean swiping = false;
+    private boolean deleteRepeated = false;
+    private float downX;
+    private float downY;
+    private long downTime;
+    private Runnable deleteRepeat;
+
+    private boolean accentActive = false;
+    private int accentKeyIndex = -1;
+    private List<String> accentOptions = new ArrayList<>();
+    private final RectF accentRect = new RectF();
+    private int pressedAccent = -1;
+    private Runnable longPressAccent;
+
+    private boolean trackpadActive = false;
+    private float trackpadLastX = 0f;
+    private Runnable longPressTrackpad;
+
+    private boolean soundEnabled = true;
+    private boolean vibrateEnabled = true;
+
+    public KeyboardView(Context context) {
+        this(context, null);
+    }
+
+    public KeyboardView(Context context, AttributeSet attrs) {
+        super(context, attrs);
+        density = context.getResources().getDisplayMetrics().density;
+        toolbarH = 34f * density;
+        stripH = 80f * density;
+        radius = 8f * density;
+        insets = 2.2f * density;
+        touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+        setFocusable(false);
+        tracePaint.setStyle(Paint.Style.STROKE);
+        tracePaint.setStrokeCap(Paint.Cap.ROUND);
+        tracePaint.setStrokeJoin(Paint.Join.ROUND);
+        tracePaint.setStrokeWidth(4f * density);
+        keyFont = loadFont(context, "data/fonts/Roboto-Medium.ttf", Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        boldFont = loadFont(context, "data/fonts/Roboto-Bold.ttf", Typeface.DEFAULT_BOLD);
+        iconFont = loadFont(context, "data/fonts/flicon.ttf", Typeface.DEFAULT);
+        audio = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+        SharedPreferences prefs = context.getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE);
+        soundEnabled = prefs.getBoolean("sound", true);
+        vibrateEnabled = prefs.getBoolean("vibrate", true);
+    }
+
+    private static Typeface loadFont(Context context, String path, Typeface fallback) {
+        try {
+            return Typeface.createFromAsset(context.getAssets(), path);
+        } catch (Exception e) {
+            return fallback;
+        }
+    }
+
+    public void setFeedback(boolean sound, boolean vibrate) {
+        soundEnabled = sound;
+        vibrateEnabled = vibrate;
+        getContext().getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE)
+                .edit().putBoolean("sound", sound).putBoolean("vibrate", vibrate).apply();
+    }
+
+    public boolean soundEnabled() { return soundEnabled; }
+    public boolean vibrateEnabled() { return vibrateEnabled; }
+
+    public void setListener(Listener listener) {
+        this.listener = listener;
+    }
+
+    public void start(String dataDir) {
+        if (engine != null) return;
+        engine = new Engine(dataDir, "ru");
+        if (engine.isOpen()) {
+            String saved = getContext().getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE)
+                    .getString("theme", "");
+            if (!saved.isEmpty() && !engine.setTheme(saved)) {
+                engine.setTheme("Midnight");
+            }
+            engine.refresh();
+            lastText = engine.text();
+            lastLayoutKey = engine.layoutKey();
+            requestLayout();
+            invalidate();
+            if (listener != null) listener.onThemeChanged(engine.theme());
+        }
+    }
+
+    public boolean isReady() {
+        return engine != null && engine.isOpen();
+    }
+
+    public Engine engine() {
+        return engine;
+    }
+
+    public void release() {
+        cancelDeleteRepeat();
+        if (engine != null) {
+            engine.close();
+            engine = null;
+        }
+    }
+
+    /** External text reset (IME field sync or demo EditText change) without a listener callback. */
+    public void resetText(String value) {
+        if (!isReady()) return;
+        String v = value == null ? "" : value;
+        engine.setText(v);
+        lastText = engine.text();
+        invalidate();
+    }
+
+    public void setLanguage(String code) {
+        if (!isReady()) return;
+        if (!code.equals(engine.lang())) {
+            engine.setLanguage(code);
+            lastText = engine.text();
+            invalidate();
+        }
+    }
+
+    public String cycleTheme() {
+        if (!isReady()) return "";
+        List<Engine.Theme> list = engine.themes();
+        String current = engine.theme().key;
+        int idx = -1;
+        for (int i = 0; i < list.size(); i++) {
+            if (list.get(i).key.equals(current)) {
+                idx = i;
+                break;
+            }
+        }
+        if (list.isEmpty()) {
+            engine.setTheme("Fresh");
+        } else {
+            Engine.Theme next = list.get((idx + 1 + list.size()) % list.size());
+            engine.setTheme(next.key);
+        }
+        rememberTheme();
+        invalidate();
+        return engine.theme().name;
+    }
+
+    public boolean setTheme(String keyOrName) {
+        if (!isReady()) return false;
+        boolean ok = engine.setTheme(keyOrName);
+        if (ok) {
+            rememberTheme();
+            if (listener != null) listener.onThemeChanged(engine.theme());
+            invalidate();
+        }
+        return ok;
+    }
+
+    private void rememberTheme() {
+        getContext().getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE)
+                .edit().putString("theme", engine.theme().key).apply();
+    }
+
+    public String themeName() {
+        return isReady() ? engine.theme().name : "";
+    }
+
+    public void syncFromEngine() {
+        afterChange();
+        invalidate();
+    }
+
+    public void insertText(String value) {
+        if (!isReady()) return;
+        if (engine.insertText(value)) afterChange();
+    }
+
+    public void rememberClip(String value) {
+        if (isReady()) engine.rememberClip(value);
+    }
+
+    public void setClipboardText(String value) {
+        if (isReady()) engine.setClipboardText(value);
+    }
+
+    public void setInput(int inputType, int capsMode) {
+        if (!isReady()) return;
+        engine.setInput(inputType, capsMode);
+        syncFromEngine();
+    }
+
+    private void afterChange() {
+        if (!isReady()) return;
+        engine.refresh();
+        String now = engine.text();
+        String layoutKey = engine.layoutKey();
+        if (!layoutKey.equals(lastLayoutKey)) {
+            lastLayoutKey = layoutKey;
+            requestLayout();
+        }
+        if (!now.equals(lastText)) {
+            lastText = now;
+            if (listener != null) listener.onTextChanged(now);
+        }
+        invalidate();
+    }
+
+    private void feedback() {
+        if (vibrateEnabled) {
+            try {
+                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+            } catch (Exception ignored) {
+            }
+        }
+        if (soundEnabled && audio != null) {
+            try {
+                audio.playSoundEffect(AudioManager.FX_KEY_CLICK, 0.6f);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    @Override
+    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        int w = MeasureSpec.getSize(widthMeasureSpec);
+        float h;
+        if (isReady() && engine.layout().width > 0f) {
+            float scale = w / engine.layout().width;
+            h = stripH + engine.layout().height * scale + 4f * density;
+        } else {
+            h = stripH + 190f * density;
+        }
+        int heightMode = MeasureSpec.getMode(heightMeasureSpec);
+        int measuredH;
+        if (heightMode == MeasureSpec.EXACTLY) {
+            measuredH = MeasureSpec.getSize(heightMeasureSpec);
+        } else if (heightMode == MeasureSpec.AT_MOST) {
+            measuredH = Math.min((int) Math.ceil(h), MeasureSpec.getSize(heightMeasureSpec));
+        } else {
+            measuredH = (int) Math.ceil(h);
+        }
+        setMeasuredDimension(w, measuredH);
+    }
+
+    private float layoutScale() {
+        Engine.Layout l = engine.layout();
+        return getWidth() / (l.width > 0f ? l.width : 1000f);
+    }
+
+    private float toLayoutX(float px) {
+        return px / layoutScale();
+    }
+
+    private float toLayoutY(float px) {
+        return (px - stripH) / layoutScale();
+    }
+
+    @Override
+    protected void onDraw(Canvas canvas) {
+        int width = getWidth();
+        int height = getHeight();
+        if (width == 0 || height == 0) return;
+        if (!isReady()) {
+            fill.setShader(null);
+            fill.setColor(0xFF141E30);
+            canvas.drawRect(0, 0, width, height, fill);
+            return;
+        }
+        Engine.Layout layout = engine.layout();
+        Engine.Theme theme = engine.theme();
+        float scale = width / (layout.width > 0f ? layout.width : 1000f);
+        float kbTop = stripH;
+
+        // Background: theme gradient (bg1 -> bg2 -> bg3) or flat fill.
+        fill.setShader(null);
+        fill.setColor(theme.bg1);
+        canvas.drawRect(0, 0, width, height, fill);
+        if (theme.style == null || !"flat".equals(theme.style)) {
+            int c3 = theme.bg3 != 0 ? theme.bg3 : theme.bg2;
+            fill.setShader(new LinearGradient(0, kbTop, 0, height,
+                    new int[]{theme.bg1, theme.bg2, c3}, new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+            canvas.drawRect(0, kbTop, width, height, fill);
+            fill.setShader(null);
+        }
+
+        drawToolbarAndCandidates(canvas, width, theme);
+
+        for (int i = 0; i < layout.keys.size(); i++) {
+            Engine.Key key = layout.keys.get(i);
+            float kx = key.x * scale;
+            float ky = kbTop + key.y * scale;
+            float kw = key.w * scale;
+            float kh = key.h * scale;
+            rect.set(kx - kw / 2f + insets, ky - kh / 2f + insets,
+                    kx + kw / 2f - insets, ky + kh / 2f - insets);
+            int bg = keyBackground(key, theme, i == pressedKeyIndex || i == accentKeyIndex && accentActive);
+            fill.setColor(bg);
+            canvas.drawRoundRect(rect, radius, radius, fill);
+            drawKeyLabel(canvas, key, rect, theme, bg, layout);
+        }
+
+        if (swiping && trace.size() > 1) {
+            tracePaint.setColor(theme.swipe);
+            Path path = new Path();
+            boolean first = true;
+            for (float[] p : trace) {
+                float px = p[0] * scale;
+                float py = kbTop + p[1] * scale;
+                if (first) {
+                    path.moveTo(px, py);
+                    first = false;
+                } else {
+                    path.lineTo(px, py);
+                }
+            }
+            canvas.drawPath(path, tracePaint);
+        }
+        if (accentActive && !accentOptions.isEmpty()) {
+            drawAccentPopup(canvas, theme);
+        }
+    }
+
+    private void drawToolbarAndCandidates(Canvas canvas, int width, Engine.Theme theme) {
+        toolbarRects.clear();
+        candidateRects.clear();
+        float top = toolbarH + 4f * density;
+        float bottom = stripH - 4f * density;
+
+        // Toolbar row: language pill + six extension buttons.
+        float btnW = 34f * density;
+        float x = 6f * density;
+        float t = 4f * density;
+        float b = toolbarH - 3f * density;
+        RectF lang = new RectF(x, t, x + 50f * density, b);
+        toolbarRects.add(lang);
+        fill.setColor(pressedToolbar == 0 ? theme.actionBg : theme.buttonBg);
+        canvas.drawRoundRect(lang, radius, radius, fill);
+        textPaint.setTypeface(boldFont);
+        textPaint.setTextSize(12f * density);
+        textPaint.setTextAlign(Paint.Align.CENTER);
+        textPaint.setColor(readableOn(pressedToolbar == 0 ? theme.actionBg : theme.buttonBg,
+                pressedToolbar == 0 ? theme.actionFg : theme.buttonFg, theme));
+        drawCentered(canvas, "ru".equals(engine.lang()) ? "РУ" : "EN", lang.centerX(), lang.centerY(), textPaint);
+        x = lang.right + 4f * density;
+        float avail = width - x - 6f * density;
+        float gap = Math.max(1f * density, (avail - TOOLBAR_ACTIONS.length * btnW) / Math.max(1, TOOLBAR_ACTIONS.length - 1));
+        String[] icons = {ICON_EMOJI, ICON_CLIPBOARD, ICON_EDITOR, ICON_LAUNCHER, ICON_THEMES, ICON_SETTINGS};
+        for (int i = 1; i < TOOLBAR_ACTIONS.length; i++) {
+            RectF r = new RectF(x, t, x + btnW, b);
+            toolbarRects.add(r);
+            boolean active = extensionsActive(TOOLBAR_ACTIONS[i]);
+            fill.setColor(pressedToolbar == i ? theme.actionBg : (active ? theme.keyBg : theme.buttonBg));
+            canvas.drawRoundRect(r, radius, radius, fill);
+            textPaint.setTypeface(iconFont);
+            textPaint.setTextSize(17f * density);
+            textPaint.setTextAlign(Paint.Align.CENTER);
+            textPaint.setColor(readableOn(pressedToolbar == i ? theme.actionBg : (active ? theme.keyBg : theme.buttonBg),
+                    pressedToolbar == i ? theme.actionFg : theme.buttonFg, theme));
+            drawCentered(canvas, icons[i - 1], r.centerX(), r.centerY(), textPaint);
+            x += btnW + gap;
+        }
+
+        // Candidate row.
+        float cx = 6f * density;
+        float limit = width - 6f * density;
+        textPaint.setTypeface(keyFont);
+        textPaint.setTextAlign(Paint.Align.LEFT);
+        textPaint.setTextSize(17f * density);
+        List<String> candidates = engine.candidates();
+        boolean drawn = false;
+        for (int i = 0; i < candidates.size() && i < 6; i++) {
+            String c = candidates.get(i);
+            if (c == null || c.isEmpty()) continue;
+            textPaint.setTypeface(keyFont);
+            textPaint.setTextSize(17f * density);
+            float tw = textPaint.measureText(c);
+            float cw = Math.min(tw + 22f * density, 160f * density);
+            if (cx + cw > limit) break;
+            RectF r = new RectF(cx, top, cx + cw, bottom);
+            candidateRects.add(r);
+            if (i == pressedCandidate) {
+                fill.setColor(theme.hoverBg);
+                canvas.drawRoundRect(r, radius, radius, fill);
+            }
+            textPaint.setColor(i == 0 ? theme.selectedFg : theme.suggestionFg);
+            textPaint.setColor(readableOn(theme.bg1, textPaint.getColor(), theme));
+            canvas.save();
+            canvas.clipRect(r.left + 8f * density, r.top, r.right - 8f * density, r.bottom);
+            drawCenteredLeft(canvas, c, r.left + 11f * density, r.centerY(), textPaint);
+            canvas.restore();
+            cx += cw + 2f * density;
+            drawn = true;
+        }
+        if (!drawn && "letters".equals(engine.mode())) {
+            textPaint.setTypeface(keyFont);
+            textPaint.setTextSize(12.5f * density);
+            textPaint.setColor(readableOn(theme.bg1, theme.suggestionFg, theme));
+            textPaint.setAlpha(170);
+            String hint = "ru".equals(engine.lang())
+                    ? "Свайп/набор · RU/EN · удержание: акценты"
+                    : "Swipe/tap · EN/RU · long-press: accents";
+            canvas.save();
+            canvas.clipRect(cx, top, limit, bottom);
+            drawCenteredLeft(canvas, hint, cx, (top + bottom) / 2f, textPaint);
+            canvas.restore();
+            textPaint.setAlpha(255);
+        }
+    }
+
+    private boolean extensionsActive(String action) {
+        if (engine == null) return false;
+        List<String> ext = engine.extensions();
+        switch (action) {
+            case "editor": return ext.contains("extension_key_editor");
+            case "launcher": return ext.contains("extension_key_launcher");
+            default: return false;
+        }
+    }
+
+    private int keyBackground(Engine.Key key, Engine.Theme theme, boolean pressed) {
+        int bg;
+        switch (key.kind) {
+            case 1: // Letter
+                bg = theme.keyBg;
+                break;
+            case 2: // Shift
+                bg = engine.shiftActive() ? theme.actionBg : theme.buttonBg;
+                break;
+            case 3: // Enter
+                bg = theme.actionBg;
+                break;
+            case 5: // Space
+                bg = theme.spaceBg;
+                break;
+            case 6: // Delete
+            case 15: // Numbers
+            case 17: // Action (ABC/symbols/mic)
+            case 13: // Magic comma
+            case 14: // Punctuation
+            default:
+                bg = theme.buttonBg;
+                break;
+        }
+        if (pressed) {
+            int hover = theme.hoverBg;
+            if ((hover >>> 24) != 0) {
+                bg = blend(bg, hover, 0.55f);
+            } else {
+                bg = blend(bg, theme.actionBg, 0.30f);
+            }
+        }
+        return bg;
+    }
+
+    private void drawKeyLabel(Canvas canvas, Engine.Key key, RectF r, Engine.Theme theme,
+                              int bg, Engine.Layout layout) {
+        String label = key.label;
+        String shown;
+        float size = 22f * density;
+        Typeface tf = keyFont;
+        int preferred;
+        switch (key.kind) {
+            case 1: // Letter
+                shown = engine.shiftActive() ? label.toUpperCase(Locale.forLanguageTag("ru-RU")) : label.toLowerCase(Locale.forLanguageTag("ru-RU"));
+                size = Math.min(24f * density, r.height() * 0.50f);
+                tf = keyFont;
+                preferred = theme.keyFg;
+                break;
+            case 2: // Shift
+                shown = engine.shiftActive() ? ICON_SHIFT_ON : ICON_SHIFT_OFF;
+                size = 22f * density;
+                tf = iconFont;
+                preferred = engine.shiftActive() ? theme.actionFg : theme.buttonFg;
+                break;
+            case 3: // Enter
+                shown = ICON_ENTER;
+                size = 22f * density;
+                tf = iconFont;
+                preferred = theme.actionFg;
+                break;
+            case 5: // Space
+                shown = "ru".equals(engine.lang()) ? "РУС" : "ENG";
+                size = 11f * density;
+                tf = boldFont;
+                preferred = theme.spaceFg;
+                break;
+            case 6: // Delete
+                shown = ICON_BACKSPACE;
+                size = 22f * density;
+                tf = iconFont;
+                preferred = theme.buttonFg;
+                break;
+            case 15: // Numbers
+                shown = ICON_NUMBERS;
+                size = 20f * density;
+                tf = iconFont;
+                preferred = theme.buttonFg;
+                break;
+            case 13: // Magic comma
+                shown = label;
+                size = 22f * density;
+                tf = keyFont;
+                preferred = theme.buttonFg;
+                break;
+            case 17: // Action
+                if ("ABC".equals(label)) {
+                    shown = ICON_LETTERS;
+                    tf = iconFont;
+                    size = 20f * density;
+                } else if ("symbols".equals(label)) {
+                    shown = ICON_SYMBOLS;
+                    tf = iconFont;
+                    size = 20f * density;
+                } else if ("mic".equals(label)) {
+                    shown = ICON_MIC;
+                    tf = iconFont;
+                    size = 20f * density;
+                } else {
+                    shown = label;
+                    tf = boldFont;
+                    size = 16f * density;
+                }
+                preferred = theme.buttonFg;
+                break;
+            default:
+                shown = label;
+                size = key.w > 60f ? 18f * density : 21f * density;
+                tf = keyFont;
+                preferred = theme.buttonFg;
+                break;
+        }
+        textPaint.setTypeface(tf);
+        textPaint.setTextSize(size);
+        textPaint.setTextAlign(Paint.Align.CENTER);
+        textPaint.setColor(readableOn(bg, preferred, theme));
+        drawCentered(canvas, shown, r.centerX(), r.centerY(), textPaint);
+        if (key.kind == 5 && !theme.prefersNoSpaceShape) {
+            fill.setColor(readableOn(bg, theme.spaceFg, theme));
+            fill.setAlpha(70);
+            float lineW = Math.min(r.width() * 0.28f, 80f * density);
+            canvas.drawRoundRect(new RectF(r.centerX() - lineW / 2f, r.centerY() + 11f * density,
+                    r.centerX() + lineW / 2f, r.centerY() + 13f * density), density, density, fill);
+            fill.setAlpha(255);
+        }
+    }
+
+    private void drawAccentPopup(Canvas canvas, Engine.Theme theme) {
+        int n = accentOptions.size();
+        float cell = Math.max(36f * density, accentRect.height());
+        accentRect.set(0, accentRect.top, n * cell, accentRect.top + 42f * density);
+        float left = accentRect.left;
+        fill.setColor(theme.buttonBg);
+        canvas.drawRoundRect(accentRect, radius, radius, fill);
+        textPaint.setTypeface(keyFont);
+        textPaint.setTextSize(21f * density);
+        textPaint.setTextAlign(Paint.Align.CENTER);
+        for (int i = 0; i < n; i++) {
+            RectF r = new RectF(left + i * cell, accentRect.top, left + (i + 1) * cell, accentRect.bottom);
+            if (i == pressedAccent) {
+                fill.setColor(theme.actionBg);
+                canvas.drawRoundRect(r, radius, radius, fill);
+            }
+            textPaint.setColor(readableOn(i == pressedAccent ? theme.actionBg : theme.buttonBg,
+                    i == pressedAccent ? theme.actionFg : theme.keyFg, theme));
+            drawCentered(canvas, accentOptions.get(i), r.centerX(), r.centerY(), textPaint);
+        }
+    }
+
+    private void drawCentered(Canvas canvas, String s, float cx, float cy, Paint p) {
+        Paint.FontMetrics fm = p.getFontMetrics();
+        float baseline = cy - (fm.ascent + fm.descent) / 2f;
+        canvas.drawText(s, cx, baseline, p);
+    }
+
+    private void drawCenteredLeft(Canvas canvas, String s, float left, float cy, Paint p) {
+        Paint.FontMetrics fm = p.getFontMetrics();
+        float baseline = cy - (fm.ascent + fm.descent) / 2f;
+        canvas.drawText(s, left, baseline, p);
+    }
+
+    private static int blend(int a, int b, float t) {
+        float inv = 1f - t;
+        int aa = (a >>> 24) & 0xFF;
+        int ar = (a >> 16) & 0xFF;
+        int ag = (a >> 8) & 0xFF;
+        int ab = a & 0xFF;
+        int ba = (b >>> 24) & 0xFF;
+        int br = (b >> 16) & 0xFF;
+        int bg = (b >> 8) & 0xFF;
+        int bb = b & 0xFF;
+        int oa = Math.round(aa * inv + ba * t);
+        int or = Math.round(ar * (aa / 255f) * inv + br * (ba / 255f) * t);
+        int og = Math.round(ag * (aa / 255f) * inv + bg * (ba / 255f) * t);
+        int ob = Math.round(ab * (aa / 255f) * inv + bb * (ba / 255f) * t);
+        if (oa <= 0) return 0;
+        or = Math.min(255, Math.round(or * 255f / oa));
+        og = Math.min(255, Math.round(og * 255f / oa));
+        ob = Math.min(255, Math.round(ob * 255f / oa));
+        return (oa << 24) | (or << 16) | (og << 8) | ob;
+    }
+
+    private static int composite(int color, int background) {
+        return blend(background, color, (color >>> 24) / 255f);
+    }
+
+    private static double luminance(int color) {
+        double r = ((color >> 16) & 0xFF) / 255.0;
+        double g = ((color >> 8) & 0xFF) / 255.0;
+        double b = (color & 0xFF) / 255.0;
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    }
+
+    private static int readableOn(int bg, int preferred, Engine.Theme theme) {
+        int solid = composite(bg, theme.bg1);
+        double lb = luminance(solid);
+        double lp = luminance(preferred);
+        double hi = Math.max(lb, lp);
+        double lo = Math.min(lb, lp);
+        double ratio = (hi + 0.05) / (lo + 0.05);
+        if (ratio >= 2.4) return preferred;
+        return lb > 0.5 ? 0xFF111827 : 0xFFFFFFFF;
+    }
+
+    private int findKey(float px, float py) {
+        if (!isReady() || py < stripH) return -1;
+        float lx = toLayoutX(px);
+        float ly = toLayoutY(py);
+        Engine.Layout layout = engine.layout();
+        for (int i = 0; i < layout.keys.size(); i++) {
+            Engine.Key k = layout.keys.get(i);
+            if (Math.abs(lx - k.x) <= k.w / 2f + 2f && Math.abs(ly - k.y) <= k.h / 2f + 2f) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private int nearestLetterKey(float px, float py) {
+        if (!isReady()) return -1;
+        float lx = toLayoutX(px);
+        float ly = toLayoutY(py);
+        Engine.Layout layout = engine.layout();
+        int best = -1;
+        float bestD = Float.MAX_VALUE;
+        for (int i = 0; i < layout.keys.size(); i++) {
+            Engine.Key k = layout.keys.get(i);
+            if (k.kind != 1) continue;
+            float dx = lx - k.x;
+            float dy = ly - k.y;
+            float d = dx * dx + dy * dy;
+            if (d < bestD) {
+                bestD = d;
+                best = i;
+            }
+        }
+        return bestD <= 110f * 110f ? best : -1;
+    }
+
+    private int candidateAt(float x, float y) {
+        for (int i = 0; i < candidateRects.size(); i++) {
+            if (candidateRects.get(i).contains(x, y)) return i;
+        }
+        return -1;
+    }
+
+    private int toolbarAt(float x, float y) {
+        if (y > toolbarH) return -1;
+        for (int i = 0; i < toolbarRects.size(); i++) {
+            if (toolbarRects.get(i).contains(x, y)) return i;
+        }
+        return -1;
+    }
+
+    private void cancelDeleteRepeat() {
+        if (deleteRepeat != null) {
+            handler.removeCallbacks(deleteRepeat);
+            deleteRepeat = null;
+        }
+    }
+
+    private void scheduleDeleteRepeat() {
+        cancelDeleteRepeat();
+        deleteRepeated = false;
+        deleteRepeat = () -> {
+            if (!isReady() || pressedKeyIndex < 0) return;
+            deleteRepeated = true;
+            if (engine.tap("⌫")) afterChange();
+            handler.postDelayed(deleteRepeat, 70);
+        };
+        handler.postDelayed(deleteRepeat, 420);
+    }
+
+    private void cancelAccentTimer() {
+        if (longPressAccent != null) {
+            handler.removeCallbacks(longPressAccent);
+            longPressAccent = null;
+        }
+        if (longPressTrackpad != null) {
+            handler.removeCallbacks(longPressTrackpad);
+            longPressTrackpad = null;
+        }
+    }
+
+    private void resetTouch() {
+        downKeyIndex = -1;
+        pressedKeyIndex = -1;
+        downCandidate = -1;
+        pressedCandidate = -1;
+        pressedToolbar = -1;
+        downToolbar = -1;
+        tracking = false;
+        swiping = false;
+        deleteRepeated = false;
+        trace.clear();
+        cancelAccentTimer();
+        accentActive = false;
+        accentKeyIndex = -1;
+        accentOptions = new ArrayList<>();
+        pressedAccent = -1;
+        trackpadActive = false;
+    }
+
+    private void openToolbar(int index) {
+        if (listener == null || index < 0 || index >= TOOLBAR_ACTIONS.length) return;
+        switch (TOOLBAR_ACTIONS[index]) {
+            case "emoji": listener.onOpenEmoji(); break;
+            case "clipboard": listener.onOpenClipboard(); break;
+            case "editor": listener.onOpenEditor(); break;
+            case "launcher": listener.onOpenLauncher(); break;
+            case "themes": listener.onOpenThemes(); break;
+            case "settings": listener.onOpenSettings(); break;
+            default: break;
+        }
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent event) {
+        if (!isReady()) return false;
+        float x = event.getX();
+        float y = event.getY();
+        int action = event.getActionMasked();
+        switch (action) {
+            case MotionEvent.ACTION_DOWN: {
+                downX = x;
+                downY = y;
+                downTime = SystemClock.uptimeMillis();
+                resetTouch();
+                if (y < toolbarH) {
+                    int ti = toolbarAt(x, y);
+                    downToolbar = ti;
+                    pressedToolbar = ti;
+                    invalidate();
+                    return true;
+                }
+                if (y < stripH) {
+                    int ci = candidateAt(x, y);
+                    downCandidate = ci;
+                    pressedCandidate = ci;
+                    if (ci >= 0) feedback();
+                    invalidate();
+                    return true;
+                }
+                downKeyIndex = findKey(x, y);
+                pressedKeyIndex = downKeyIndex;
+                tracking = downKeyIndex >= 0;
+                if (downKeyIndex >= 0) {
+                    Engine.Key k = engine.layout().keys.get(downKeyIndex);
+                    feedback();
+                    if (k.kind == 1 || k.kind == 5) {
+                        trace.add(new float[]{toLayoutX(x), toLayoutY(y)});
+                    }
+                    if (k.kind == 6) {
+                        scheduleDeleteRepeat();
+                    }
+                    if (k.kind == 5) {
+                        longPressTrackpad = () -> {
+                            if (tracking && !swiping && isReady() && !trackpadActive) {
+                                if (engine.trackpadToggle()) {
+                                    trackpadActive = true;
+                                    trackpadLastX = downX;
+                                    feedback();
+                                    if (listener != null) listener.onSelectionChanged(engine.selStart(), engine.selEnd());
+                                    invalidate();
+                                }
+                            }
+                        };
+                        handler.postDelayed(longPressTrackpad, 420);
+                    }
+                    if (k.kind == 1 && Accents.get(getContext()).alternatives(langCode(), k.label).size() > 0) {
+                        final int keyIdx = downKeyIndex;
+                        longPressAccent = () -> {
+                            if (!tracking || swiping || !isReady() || keyIdx >= engine.layout().keys.size()) return;
+                            Engine.Key key = engine.layout().keys.get(keyIdx);
+                            List<String> alts = Accents.get(getContext()).alternatives(langCode(), key.label);
+                            if (alts.isEmpty()) return;
+                            accentOptions = alts;
+                            accentKeyIndex = keyIdx;
+                            accentActive = true;
+                            pressedAccent = -1;
+                            float scale = layoutScale();
+                            float kh = key.h * scale;
+                            float kw = key.w * scale;
+                            float cell = Math.max(36f * density, 36f * density);
+                            float popW = accentOptions.size() * cell;
+                            float cx = key.x * scale;
+                            float topY = stripH + key.y * scale - kh / 2f - 46f * density;
+                            float left = Math.max(4f * density, Math.min(getWidth() - popW - 4f * density, cx - popW / 2f));
+                            accentRect.set(left, Math.max(2f * density, topY), left + popW, Math.max(2f * density, topY) + 42f * density);
+                            invalidate();
+                        };
+                        handler.postDelayed(longPressAccent, 320);
+                    }
+                }
+                invalidate();
+                return true;
+            }
+            case MotionEvent.ACTION_MOVE: {
+                if (downToolbar >= 0) {
+                    pressedToolbar = toolbarAt(x, y) == downToolbar ? downToolbar : -1;
+                    invalidate();
+                    return true;
+                }
+                if (downCandidate >= 0) return true;
+                if (accentActive) {
+                    float left = accentRect.left;
+                    float cell = accentRect.width() / Math.max(1, accentOptions.size());
+                    int idx = (int) ((x - left) / cell);
+                    pressedAccent = (idx >= 0 && idx < accentOptions.size()) ? idx : -1;
+                    invalidate();
+                    return true;
+                }
+                if (trackpadActive) {
+                    float step = 22f * density;
+                    float dx = x - trackpadLastX;
+                    while (dx >= step) {
+                        if (engine.trackpadMove(1)) {
+                            if (listener != null) listener.onSelectionChanged(engine.selStart(), engine.selEnd());
+                        }
+                        trackpadLastX += step;
+                        dx -= step;
+                    }
+                    while (dx <= -step) {
+                        if (engine.trackpadMove(-1)) {
+                            if (listener != null) listener.onSelectionChanged(engine.selStart(), engine.selEnd());
+                        }
+                        trackpadLastX -= step;
+                        dx += step;
+                    }
+                    invalidate();
+                    return true;
+                }
+                if (!tracking) return true;
+                float dx = x - downX;
+                float dy = y - downY;
+                if (!swiping && Math.hypot(dx, dy) > touchSlop) {
+                    swiping = true;
+                    cancelAccentTimer();
+                    cancelDeleteRepeat();
+                }
+                if (swiping && downKeyIndex >= 0) {
+                    Engine.Key startKey = engine.layout().keys.get(downKeyIndex);
+                    if (startKey.kind == 1 || startKey.kind == 5) {
+                        trace.add(new float[]{toLayoutX(x), toLayoutY(y)});
+                        int hit = nearestLetterKey(x, y);
+                        if (hit >= 0) pressedKeyIndex = hit;
+                    } else {
+                        pressedKeyIndex = findKey(x, y) == downKeyIndex ? downKeyIndex : -1;
+                    }
+                }
+                invalidate();
+                return true;
+            }
+            case MotionEvent.ACTION_UP: {
+                cancelDeleteRepeat();
+                cancelAccentTimer();
+                if (downToolbar >= 0) {
+                    int chosen = downToolbar;
+                    boolean fire = toolbarAt(x, y) == chosen;
+                    resetTouch();
+                    if (fire) {
+                        if (chosen == 0) {
+                            engine.toggleLanguage();
+                            afterChange();
+                        } else {
+                            feedback();
+                            openToolbar(chosen);
+                        }
+                    }
+                    invalidate();
+                    return true;
+                }
+                if (downCandidate >= 0) {
+                    int c = candidateAt(x, y);
+                    int chosen = downCandidate;
+                    resetTouch();
+                    if (c == chosen && chosen >= 0) {
+                        engine.choose(chosen);
+                        afterChange();
+                    }
+                    invalidate();
+                    return true;
+                }
+                if (accentActive) {
+                    int chosen = pressedAccent;
+                    List<String> opts = accentOptions;
+                    int keyIdx = accentKeyIndex;
+                    resetTouch();
+                    if (chosen >= 0 && chosen < opts.size()) {
+                        engine.insertText(opts.get(chosen));
+                    } else if (keyIdx >= 0 && keyIdx < engine.layout().keys.size()) {
+                        engine.tap(engine.layout().keys.get(keyIdx).label);
+                    }
+                    afterChange();
+                    invalidate();
+                    return true;
+                }
+                if (trackpadActive) {
+                    resetTouch();
+                    if (listener != null) listener.onSelectionChanged(engine.selStart(), engine.selEnd());
+                    invalidate();
+                    return true;
+                }
+                boolean wasSwiping = swiping;
+                int startKey = downKeyIndex;
+                if (wasSwiping && trace.size() >= 3) {
+                    trace.add(new float[]{toLayoutX(x), toLayoutY(y)});
+                    double[] xs = new double[trace.size()];
+                    double[] ys = new double[trace.size()];
+                    for (int i = 0; i < trace.size(); i++) {
+                        xs[i] = trace.get(i)[0];
+                        ys[i] = trace.get(i)[1];
+                    }
+                    long duration = Math.max(1L, SystemClock.uptimeMillis() - downTime);
+                    Engine eng = engine;
+                    resetTouch();
+                    eng.swipe(xs, ys, duration);
+                    afterChange();
+                    invalidate();
+                    return true;
+                }
+                if (startKey >= 0 && !deleteRepeated) {
+                    int endKey = findKey(x, y);
+                    boolean fire = endKey == startKey;
+                    if (!fire && isReady()) {
+                        Engine.Key k = engine.layout().keys.get(startKey);
+                        fire = (k.kind == 5 || k.kind == 6 || k.kind == 3 || k.kind == 2)
+                                && y >= stripH && Math.abs(x - downX) < getWidth() * 0.08f;
+                    }
+                    String label = fire ? engine.layout().keys.get(startKey).label : null;
+                    resetTouch();
+                    if (label != null) {
+                        if (engine.tap(label)) afterChange();
+                    }
+                } else {
+                    resetTouch();
+                }
+                invalidate();
+                return true;
+            }
+            case MotionEvent.ACTION_CANCEL: {
+                cancelDeleteRepeat();
+                resetTouch();
+                invalidate();
+                return true;
+            }
+            default:
+                return super.onTouchEvent(event);
+        }
+    }
+
+    private String langCode() {
+        return engine != null ? engine.lang() : "ru";
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        cancelDeleteRepeat();
+        cancelAccentTimer();
+    }
+}
+

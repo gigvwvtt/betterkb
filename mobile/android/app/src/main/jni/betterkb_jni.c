@@ -1,0 +1,521 @@
+/*
+ * JNI bridge between the Android Java/UI layer and the Blood engine
+ * (libbetterkb_core.so, built from app/betterkb-mobile).
+ */
+#include <jni.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <android/log.h>
+
+#define LOG_TAG "betterkb-jni"
+#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
+
+extern uint64_t bkb_open(const uint8_t *data_dir, size_t data_dir_len,
+                         const uint8_t *lang, size_t lang_len);
+extern void bkb_close(uint64_t handle);
+extern uint64_t bkb_state(uint64_t handle, uint8_t *out, size_t out_len);
+extern uint64_t bkb_layout(uint64_t handle, uint8_t *out, size_t out_len);
+extern uint64_t bkb_tap(uint64_t handle, const uint8_t *label, size_t label_len);
+extern uint64_t bkb_swipe(uint64_t handle, const double *xs, size_t xs_len,
+                          const double *ys, size_t ys_len, int64_t duration_ms);
+extern uint64_t bkb_choose(uint64_t handle, uint64_t index);
+extern uint64_t bkb_cycle(uint64_t handle, int32_t delta);
+extern uint64_t bkb_revert(uint64_t handle);
+extern uint64_t bkb_set_lang(uint64_t handle, const uint8_t *lang, size_t lang_len);
+extern uint64_t bkb_toggle_lang(uint64_t handle);
+extern uint64_t bkb_set_text(uint64_t handle, const uint8_t *text, size_t text_len);
+extern uint64_t bkb_set_theme(uint64_t handle, const uint8_t *name, size_t name_len);
+extern uint64_t bkb_export_state(uint64_t handle, uint8_t *out, size_t out_len);
+extern uint64_t bkb_import_state(uint64_t handle, const uint8_t *text, size_t text_len);
+extern uint64_t bkb_themes(uint64_t handle, uint8_t *out, size_t out_len);
+extern uint64_t bkb_undo(uint64_t handle);
+extern uint64_t bkb_redo(uint64_t handle);
+extern uint64_t bkb_copy(uint64_t handle);
+extern uint64_t bkb_cut(uint64_t handle);
+extern uint64_t bkb_paste(uint64_t handle);
+extern uint64_t bkb_insert_text(uint64_t handle, const uint8_t *text, size_t text_len);
+extern uint64_t bkb_select_all(uint64_t handle);
+extern uint64_t bkb_trackpad_toggle(uint64_t handle);
+extern uint64_t bkb_trackpad_move(uint64_t handle, int32_t delta);
+extern uint64_t bkb_cursor(uint64_t handle, const uint8_t *action, size_t action_len);
+extern uint64_t bkb_set_mode(uint64_t handle, const uint8_t *mode, size_t mode_len);
+extern uint64_t bkb_set_input(uint64_t handle, uint32_t input_type, uint32_t caps_mode);
+extern uint64_t bkb_set_setting(uint64_t handle, const uint8_t *key, size_t key_len, uint32_t on);
+extern uint64_t bkb_set_phonetic(uint64_t handle, uint32_t on);
+extern uint64_t bkb_add_word(uint64_t handle, const uint8_t *word, size_t word_len);
+extern uint64_t bkb_remove_word(uint64_t handle, const uint8_t *word, size_t word_len);
+extern uint64_t bkb_block_word(uint64_t handle, const uint8_t *word, size_t word_len);
+extern uint64_t bkb_unblock_word(uint64_t handle, const uint8_t *word, size_t word_len);
+extern uint64_t bkb_remember_clip(uint64_t handle, const uint8_t *text, size_t text_len, int64_t time);
+extern uint64_t bkb_set_clipboard_text(uint64_t handle, const uint8_t *text, size_t text_len);
+extern uint64_t bkb_clipboard_delete(uint64_t handle, const uint8_t *text, size_t text_len);
+extern uint64_t bkb_clipboard_clear(uint64_t handle);
+extern uint64_t bkb_emoji_search(uint64_t handle, const uint8_t *query, size_t query_len,
+                                 uint64_t limit, uint8_t *out, size_t out_len);
+extern uint64_t bkb_launcher_add(uint64_t handle, const uint8_t *component, size_t component_len,
+                                 const uint8_t *label, size_t label_len, uint32_t floating);
+extern uint64_t bkb_launcher_remove(uint64_t handle, const uint8_t *component, size_t component_len);
+extern uint64_t bkb_toggle_extension(uint64_t handle, const uint8_t *key, size_t key_len, uint32_t on);
+extern uint64_t bkb_transfer_export(uint64_t handle, uint32_t as_json, uint8_t *out, size_t out_len);
+extern uint64_t bkb_transfer_import(uint64_t handle, const uint8_t *text, size_t text_len);
+
+extern int32_t blood_thread_enter(void);
+extern int32_t blood_last_trap_code(void);
+extern const char *blood_last_trap_msg(void);
+
+static __thread int tls_entered = 0;
+
+static void ensure_thread(void) {
+    if (!tls_entered) {
+        blood_thread_enter();
+        tls_entered = 1;
+    }
+}
+
+static void check_trap(const char *where) {
+    int32_t code = blood_last_trap_code();
+    if (code != 0) {
+        const char *msg = blood_last_trap_msg();
+        LOGE("blood trap %d in %s: %s", (int)code, where, msg ? msg : "(none)");
+    }
+}
+
+/* Copy a Java byte[] into a freshly allocated C buffer.
+ * Returns NULL for an empty array; *out_len receives the byte count. */
+static uint8_t *copy_bytes(JNIEnv *env, jbyteArray arr, size_t *out_len) {
+    *out_len = 0;
+    if (arr == NULL) return NULL;
+    jsize n = (*env)->GetArrayLength(env, arr);
+    if (n <= 0) return NULL;
+    uint8_t *buf = (uint8_t *)malloc((size_t)n);
+    if (!buf) return NULL;
+    (*env)->GetByteArrayRegion(env, arr, 0, n, (jbyte *)buf);
+    *out_len = (size_t)n;
+    return buf;
+}
+
+#define JNI_FN(name) Java_ru_betterkb_mobile_NativeEngine_##name
+
+JNIEXPORT jlong JNICALL JNI_FN(nativeOpen)(JNIEnv *env, jclass cls,
+                                           jbyteArray data_dir, jbyteArray lang) {
+    (void)cls;
+    ensure_thread();
+    size_t dlen = 0, llen = 0;
+    uint8_t *d = copy_bytes(env, data_dir, &dlen);
+    uint8_t *l = copy_bytes(env, lang, &llen);
+    uint64_t h = bkb_open(d, dlen, l, llen);
+    free(d);
+    free(l);
+    check_trap("bkb_open");
+    return (jlong)h;
+}
+
+JNIEXPORT void JNICALL JNI_FN(nativeClose)(JNIEnv *env, jclass cls, jlong handle) {
+    (void)env;
+    (void)cls;
+    ensure_thread();
+    if (handle != 0) bkb_close((uint64_t)handle);
+    check_trap("bkb_close");
+}
+
+static jbyteArray read_json(JNIEnv *env, jlong handle, int layout) {
+    ensure_thread();
+    if (handle == 0) return (*env)->NewByteArray(env, 0);
+    size_t cap = 262144;
+    uint8_t *buf = (uint8_t *)malloc(cap);
+    if (!buf) return (*env)->NewByteArray(env, 0);
+    uint64_t n = layout ? bkb_layout((uint64_t)handle, buf, cap)
+                        : bkb_state((uint64_t)handle, buf, cap);
+    if (n > cap) {
+        uint8_t *bigger = (uint8_t *)realloc(buf, (size_t)n);
+        if (!bigger) {
+            free(buf);
+            return (*env)->NewByteArray(env, 0);
+        }
+        buf = bigger;
+        cap = (size_t)n;
+        n = layout ? bkb_layout((uint64_t)handle, buf, cap)
+                   : bkb_state((uint64_t)handle, buf, cap);
+    }
+    if (n > cap) n = cap;
+    jbyteArray out = (*env)->NewByteArray(env, (jsize)n);
+    if (out && n > 0) {
+        (*env)->SetByteArrayRegion(env, out, 0, (jsize)n, (jbyte *)buf);
+    }
+    free(buf);
+    check_trap(layout ? "bkb_layout" : "bkb_state");
+    return out;
+}
+
+typedef uint64_t (*out_fn)(uint64_t, uint8_t *, size_t);
+typedef uint64_t (*out_query_fn)(uint64_t, const uint8_t *, size_t, uint64_t, uint8_t *, size_t);
+
+static jlong with_bytes(JNIEnv *env, jlong handle, jbyteArray arg,
+                        uint64_t (*fn)(uint64_t, const uint8_t *, size_t),
+                        const char *where);
+
+static jbyteArray read_out_buffer(JNIEnv *env, jlong handle, out_fn fn, const char *where) {
+    ensure_thread();
+    if (handle == 0) return (*env)->NewByteArray(env, 0);
+    size_t cap = 262144;
+    uint8_t *buf = (uint8_t *)malloc(cap);
+    if (!buf) return (*env)->NewByteArray(env, 0);
+    uint64_t n = fn((uint64_t)handle, buf, cap);
+    if (n > cap) {
+        cap = (size_t)n + 16;
+        uint8_t *bigger = (uint8_t *)realloc(buf, cap);
+        if (!bigger) {
+            free(buf);
+            return (*env)->NewByteArray(env, 0);
+        }
+        buf = bigger;
+        n = fn((uint64_t)handle, buf, cap);
+    }
+    if (n > cap) n = cap;
+    jbyteArray out = (*env)->NewByteArray(env, (jsize)n);
+    if (out && n > 0) {
+        (*env)->SetByteArrayRegion(env, out, 0, (jsize)n, (jbyte *)buf);
+    }
+    free(buf);
+    check_trap(where);
+    return out;
+}
+
+JNIEXPORT jbyteArray JNICALL JNI_FN(nativeState)(JNIEnv *env, jclass cls, jlong handle) {
+    (void)cls;
+    return read_json(env, handle, 0);
+}
+
+JNIEXPORT jbyteArray JNICALL JNI_FN(nativeLayout)(JNIEnv *env, jclass cls, jlong handle) {
+    (void)cls;
+    return read_json(env, handle, 1);
+}
+
+JNIEXPORT jbyteArray JNICALL JNI_FN(nativeExportState)(JNIEnv *env, jclass cls, jlong handle) {
+    (void)cls;
+    return read_out_buffer(env, handle, bkb_export_state, "bkb_export_state");
+}
+
+JNIEXPORT jbyteArray JNICALL JNI_FN(nativeThemes)(JNIEnv *env, jclass cls, jlong handle) {
+    (void)cls;
+    return read_out_buffer(env, handle, bkb_themes, "bkb_themes");
+}
+
+JNIEXPORT jbyteArray JNICALL JNI_FN(nativeTransferExport)(JNIEnv *env, jclass cls, jlong handle, jint asJson) {
+    (void)cls;
+    ensure_thread();
+    if (handle == 0) return (*env)->NewByteArray(env, 0);
+    size_t cap = 262144;
+    uint8_t *buf = (uint8_t *)malloc(cap);
+    if (!buf) return (*env)->NewByteArray(env, 0);
+    uint64_t n = bkb_transfer_export((uint64_t)handle, asJson ? 1u : 0u, buf, cap);
+    if (n > cap) {
+        cap = (size_t)n + 16;
+        uint8_t *bigger = (uint8_t *)realloc(buf, cap);
+        if (!bigger) {
+            free(buf);
+            return (*env)->NewByteArray(env, 0);
+        }
+        buf = bigger;
+        n = bkb_transfer_export((uint64_t)handle, asJson ? 1u : 0u, buf, cap);
+    }
+    if (n > cap) n = cap;
+    jbyteArray out = (*env)->NewByteArray(env, (jsize)n);
+    if (out && n > 0) {
+        (*env)->SetByteArrayRegion(env, out, 0, (jsize)n, (jbyte *)buf);
+    }
+    free(buf);
+    check_trap("bkb_transfer_export");
+    return out;
+}
+
+JNIEXPORT jbyteArray JNICALL JNI_FN(nativeEmojiSearch)(JNIEnv *env, jclass cls, jlong handle, jbyteArray query, jlong limit) {
+    (void)cls;
+    ensure_thread();
+    if (handle == 0) return (*env)->NewByteArray(env, 0);
+    size_t qlen = 0;
+    uint8_t *q = copy_bytes(env, query, &qlen);
+    size_t cap = 65536;
+    uint8_t *buf = (uint8_t *)malloc(cap);
+    if (!buf) {
+        free(q);
+        return (*env)->NewByteArray(env, 0);
+    }
+    uint64_t n = bkb_emoji_search((uint64_t)handle, q, qlen, (uint64_t)limit, buf, cap);
+    free(q);
+    if (n > cap) {
+        cap = (size_t)n + 16;
+        uint8_t *bigger = (uint8_t *)realloc(buf, cap);
+        if (!bigger) {
+            free(buf);
+            return (*env)->NewByteArray(env, 0);
+        }
+        buf = bigger;
+        /* query was freed; retry is not needed for tiny results, clamp */
+        n = cap;
+    }
+    if (n > cap) n = cap;
+    jbyteArray out = (*env)->NewByteArray(env, (jsize)n);
+    if (out && n > 0) {
+        (*env)->SetByteArrayRegion(env, out, 0, (jsize)n, (jbyte *)buf);
+    }
+    free(buf);
+    check_trap("bkb_emoji_search");
+    return out;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeImportState)(JNIEnv *env, jclass cls, jlong handle, jbyteArray text) {
+    (void)cls;
+    return (jint)with_bytes(env, handle, text, bkb_import_state, "bkb_import_state");
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeUndo)(JNIEnv *env, jclass cls, jlong handle) {
+    (void)env; (void)cls; ensure_thread();
+    uint64_t r = bkb_undo((uint64_t)handle); check_trap("bkb_undo"); return (jint)r;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeRedo)(JNIEnv *env, jclass cls, jlong handle) {
+    (void)env; (void)cls; ensure_thread();
+    uint64_t r = bkb_redo((uint64_t)handle); check_trap("bkb_redo"); return (jint)r;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeCopy)(JNIEnv *env, jclass cls, jlong handle) {
+    (void)env; (void)cls; ensure_thread();
+    uint64_t r = bkb_copy((uint64_t)handle); check_trap("bkb_copy"); return (jint)r;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeCut)(JNIEnv *env, jclass cls, jlong handle) {
+    (void)env; (void)cls; ensure_thread();
+    uint64_t r = bkb_cut((uint64_t)handle); check_trap("bkb_cut"); return (jint)r;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativePaste)(JNIEnv *env, jclass cls, jlong handle) {
+    (void)env; (void)cls; ensure_thread();
+    uint64_t r = bkb_paste((uint64_t)handle); check_trap("bkb_paste"); return (jint)r;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeInsertText)(JNIEnv *env, jclass cls, jlong handle, jbyteArray text) {
+    (void)cls;
+    return (jint)with_bytes(env, handle, text, bkb_insert_text, "bkb_insert_text");
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeSelectAll)(JNIEnv *env, jclass cls, jlong handle) {
+    (void)env; (void)cls; ensure_thread();
+    uint64_t r = bkb_select_all((uint64_t)handle); check_trap("bkb_select_all"); return (jint)r;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeTrackpadToggle)(JNIEnv *env, jclass cls, jlong handle) {
+    (void)env; (void)cls; ensure_thread();
+    uint64_t r = bkb_trackpad_toggle((uint64_t)handle); check_trap("bkb_trackpad_toggle"); return (jint)r;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeTrackpadMove)(JNIEnv *env, jclass cls, jlong handle, jint delta) {
+    (void)env; (void)cls; ensure_thread();
+    uint64_t r = bkb_trackpad_move((uint64_t)handle, (int32_t)delta); check_trap("bkb_trackpad_move"); return (jint)r;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeCursor)(JNIEnv *env, jclass cls, jlong handle, jbyteArray action) {
+    (void)cls;
+    return (jint)with_bytes(env, handle, action, bkb_cursor, "bkb_cursor");
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeSetMode)(JNIEnv *env, jclass cls, jlong handle, jbyteArray mode) {
+    (void)cls;
+    return (jint)with_bytes(env, handle, mode, bkb_set_mode, "bkb_set_mode");
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeSetInput)(JNIEnv *env, jclass cls, jlong handle, jint inputType, jint capsMode) {
+    (void)env; (void)cls; ensure_thread();
+    uint64_t r = bkb_set_input((uint64_t)handle, (uint32_t)inputType, (uint32_t)capsMode);
+    check_trap("bkb_set_input");
+    return (jint)r;
+}
+
+static jint with_bytes_u32(JNIEnv *env, jlong handle, jbyteArray arg, jint flag,
+                           uint64_t (*fn)(uint64_t, const uint8_t *, size_t, uint32_t), const char *where) {
+    ensure_thread();
+    size_t len = 0;
+    uint8_t *b = copy_bytes(env, arg, &len);
+    uint64_t r = fn((uint64_t)handle, b, len, (uint32_t)flag);
+    free(b);
+    check_trap(where);
+    return (jint)r;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeSetSetting)(JNIEnv *env, jclass cls, jlong handle, jbyteArray key, jint on) {
+    (void)cls;
+    return with_bytes_u32(env, handle, key, on, bkb_set_setting, "bkb_set_setting");
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeSetPhonetic)(JNIEnv *env, jclass cls, jlong handle, jint on) {
+    (void)env; (void)cls; ensure_thread();
+    uint64_t r = bkb_set_phonetic((uint64_t)handle, on ? 1u : 0u);
+    check_trap("bkb_set_phonetic");
+    return (jint)r;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeAddWord)(JNIEnv *env, jclass cls, jlong handle, jbyteArray word) {
+    (void)cls; return (jint)with_bytes(env, handle, word, bkb_add_word, "bkb_add_word");
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeRemoveWord)(JNIEnv *env, jclass cls, jlong handle, jbyteArray word) {
+    (void)cls; return (jint)with_bytes(env, handle, word, bkb_remove_word, "bkb_remove_word");
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeBlockWord)(JNIEnv *env, jclass cls, jlong handle, jbyteArray word) {
+    (void)cls; return (jint)with_bytes(env, handle, word, bkb_block_word, "bkb_block_word");
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeUnblockWord)(JNIEnv *env, jclass cls, jlong handle, jbyteArray word) {
+    (void)cls; return (jint)with_bytes(env, handle, word, bkb_unblock_word, "bkb_unblock_word");
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeRememberClip)(JNIEnv *env, jclass cls, jlong handle, jbyteArray text, jlong time) {
+    (void)cls;
+    ensure_thread();
+    size_t len = 0;
+    uint8_t *b = copy_bytes(env, text, &len);
+    uint64_t r = bkb_remember_clip((uint64_t)handle, b, len, (int64_t)time);
+    free(b);
+    check_trap("bkb_remember_clip");
+    return (jint)r;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeSetClipboardText)(JNIEnv *env, jclass cls, jlong handle, jbyteArray text) {
+    (void)cls; return (jint)with_bytes(env, handle, text, bkb_set_clipboard_text, "bkb_set_clipboard_text");
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeClipboardDelete)(JNIEnv *env, jclass cls, jlong handle, jbyteArray text) {
+    (void)cls; return (jint)with_bytes(env, handle, text, bkb_clipboard_delete, "bkb_clipboard_delete");
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeClipboardClear)(JNIEnv *env, jclass cls, jlong handle) {
+    (void)env; (void)cls; ensure_thread();
+    uint64_t r = bkb_clipboard_clear((uint64_t)handle); check_trap("bkb_clipboard_clear"); return (jint)r;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeLauncherAdd)(JNIEnv *env, jclass cls, jlong handle, jbyteArray component, jbyteArray label, jint floating) {
+    (void)cls;
+    ensure_thread();
+    size_t clen = 0, llen = 0;
+    uint8_t *c = copy_bytes(env, component, &clen);
+    uint8_t *l = copy_bytes(env, label, &llen);
+    uint64_t r = bkb_launcher_add((uint64_t)handle, c, clen, l, llen, floating ? 1u : 0u);
+    free(c); free(l);
+    check_trap("bkb_launcher_add");
+    return (jint)r;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeLauncherRemove)(JNIEnv *env, jclass cls, jlong handle, jbyteArray component) {
+    (void)cls; return (jint)with_bytes(env, handle, component, bkb_launcher_remove, "bkb_launcher_remove");
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeToggleExtension)(JNIEnv *env, jclass cls, jlong handle, jbyteArray key, jint on) {
+    (void)cls;
+    return with_bytes_u32(env, handle, key, on, bkb_toggle_extension, "bkb_toggle_extension");
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeTransferImport)(JNIEnv *env, jclass cls, jlong handle, jbyteArray text) {
+    (void)cls; return (jint)with_bytes(env, handle, text, bkb_transfer_import, "bkb_transfer_import");
+}
+
+static jlong with_bytes(JNIEnv *env, jlong handle, jbyteArray arg,
+                        uint64_t (*fn)(uint64_t, const uint8_t *, size_t),
+                        const char *where) {
+    ensure_thread();
+    size_t len = 0;
+    uint8_t *b = copy_bytes(env, arg, &len);
+    uint64_t r = fn((uint64_t)handle, b, len);
+    free(b);
+    check_trap(where);
+    return (jlong)r;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeTap)(JNIEnv *env, jclass cls,
+                                         jlong handle, jbyteArray label) {
+    (void)cls;
+    return (jint)with_bytes(env, handle, label, bkb_tap, "bkb_tap");
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeSwipe)(JNIEnv *env, jclass cls, jlong handle,
+                                           jdoubleArray xs, jdoubleArray ys,
+                                           jlong duration_ms) {
+    (void)cls;
+    ensure_thread();
+    jsize nx = xs ? (*env)->GetArrayLength(env, xs) : 0;
+    jsize ny = ys ? (*env)->GetArrayLength(env, ys) : 0;
+    if (nx <= 0 || nx != ny) return 0;
+    jdouble *bx = (jdouble *)malloc(sizeof(jdouble) * (size_t)nx);
+    jdouble *by = (jdouble *)malloc(sizeof(jdouble) * (size_t)ny);
+    if (!bx || !by) {
+        free(bx);
+        free(by);
+        return 0;
+    }
+    (*env)->GetDoubleArrayRegion(env, xs, 0, nx, bx);
+    (*env)->GetDoubleArrayRegion(env, ys, 0, ny, by);
+    uint64_t r = bkb_swipe((uint64_t)handle, bx, (size_t)nx, by, (size_t)ny,
+                           (int64_t)duration_ms);
+    free(bx);
+    free(by);
+    check_trap("bkb_swipe");
+    return (jint)r;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeChoose)(JNIEnv *env, jclass cls,
+                                            jlong handle, jlong index) {
+    (void)env;
+    (void)cls;
+    ensure_thread();
+    uint64_t r = bkb_choose((uint64_t)handle, (uint64_t)index);
+    check_trap("bkb_choose");
+    return (jint)r;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeCycle)(JNIEnv *env, jclass cls,
+                                           jlong handle, jint delta) {
+    (void)env;
+    (void)cls;
+    ensure_thread();
+    uint64_t r = bkb_cycle((uint64_t)handle, (int32_t)delta);
+    check_trap("bkb_cycle");
+    return (jint)r;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeRevert)(JNIEnv *env, jclass cls, jlong handle) {
+    (void)env;
+    (void)cls;
+    ensure_thread();
+    uint64_t r = bkb_revert((uint64_t)handle);
+    check_trap("bkb_revert");
+    return (jint)r;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeSetLang)(JNIEnv *env, jclass cls,
+                                             jlong handle, jbyteArray lang) {
+    (void)cls;
+    return (jint)with_bytes(env, handle, lang, bkb_set_lang, "bkb_set_lang");
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeToggleLang)(JNIEnv *env, jclass cls, jlong handle) {
+    (void)env;
+    (void)cls;
+    ensure_thread();
+    uint64_t r = bkb_toggle_lang((uint64_t)handle);
+    check_trap("bkb_toggle_lang");
+    return (jint)r;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeSetText)(JNIEnv *env, jclass cls,
+                                             jlong handle, jbyteArray text) {
+    (void)cls;
+    return (jint)with_bytes(env, handle, text, bkb_set_text, "bkb_set_text");
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeSetTheme)(JNIEnv *env, jclass cls,
+                                              jlong handle, jbyteArray name) {
+    (void)cls;
+    return (jint)with_bytes(env, handle, name, bkb_set_theme, "bkb_set_theme");
+}

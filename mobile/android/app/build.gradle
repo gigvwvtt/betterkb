@@ -1,0 +1,73 @@
+plugins {
+    id 'com.android.application'
+}
+
+def repoRoot = rootProject.projectDir.toPath().resolve('../..').normalize().toFile()
+def engineData = new File(repoRoot, 'data')
+def stagedAssets = file('src/main/assets/data')
+def engineFiles = [
+        'ru_swipe_frequency.txt',
+        'en_50k.txt',
+        'ru_next_words.bin',
+        'en_nwpv3.idx',
+        'emoji_rules.tsv',
+        'emoji_keywords.tsv',
+        'themes.tsv',
+        'chameleon.tsv',
+        'extensions.tsv',
+        'ru_engine_junk.txt',
+        'accents.tsv',
+        'emojis.json',
+        'fleksy-emojis.json',
+        'chameleon.json',
+        'extensions.json',
+        'fonts/*',
+]
+
+tasks.register('syncEngineAssets', Copy) {
+    from(engineData) {
+        include engineFiles
+    }
+    into stagedAssets
+}
+
+tasks.configureEach { task ->
+    if (task.name == 'preBuild' || task.name.startsWith('merge') && task.name.endsWith('Assets')) {
+        task.dependsOn('syncEngineAssets')
+    }
+}
+
+android {
+    namespace 'ru.betterkb.mobile'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'ru.betterkb.mobile'
+        minSdk 28
+        targetSdk 36
+        versionCode 1
+        versionName '0.1.0'
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    tasks.withType(JavaCompile).configureEach {
+        options.encoding = 'UTF-8'
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging true
+        }
+    }
+}

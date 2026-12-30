@@ -1,0 +1,588 @@
+package ru.betterkb.mobile;
+
+import android.graphics.Color;
+import android.os.Handler;
+import android.os.Looper;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/** Parsed view of the Blood keyboard engine state and layout. */
+public final class Engine implements AutoCloseable {
+    public static final class Key {
+        public String label = "";
+        public String hint = "";
+        public float x, y, w, h;
+        public int kind;
+    }
+
+    public static final class Layout {
+        public String id = "";
+        public float width = 1000f;
+        public float height = 480f;
+        public final List<Key> keys = new ArrayList<>();
+    }
+
+    public static final class Theme {
+        public String key = "fresh";
+        public String name = "Fresh";
+        public boolean dark = true;
+        public int bg1 = 0xFF141E30, bg2 = 0xFF243B55, bg3 = 0xFF243B55;
+        public int keyBg = 0x26FFFFFF, keyFg = 0xFFE6EDF7;
+        public int buttonBg = 0x14FFFFFF, buttonFg = 0xFFE6EDF7;
+        public int actionBg = 0xFF60A5FA, actionFg = 0xFF60A5FA;
+        public int spaceBg = 0x26FFFFFF, spaceFg = 0xFFE6EDF7;
+        public int suggestionFg = 0xB3E6EDF7, selectedFg = 0xFF60A5FA;
+        public int swipe = 0xFFE6EDF7;
+        public int hoverBg = 0x73F8F8F8, hoverFg = 0xFF322659;
+        public String style = "";
+        public String extra = "";
+        public String color = "";
+        public String backgroundImage = "";
+        public String preview = "";
+        public boolean prefersNoSpaceShape = false;
+        public String companion = "";
+
+        public static Theme fromJson(JSONObject t) {
+            Theme nt = new Theme();
+            nt.key = t.optString("key", "fresh");
+            nt.name = t.optString("name", nt.key);
+            nt.dark = t.optBoolean("dark", true);
+            nt.bg1 = color(t.optString("bg1"), 0xFF141E30);
+            nt.bg2 = color(t.optString("bg2"), nt.bg1);
+            nt.bg3 = color(t.optString("bg3"), nt.bg2);
+            nt.keyBg = color(t.optString("key_bg"), 0x26FFFFFF);
+            nt.keyFg = color(t.optString("key_fg"), 0xFFE6EDF7);
+            nt.buttonBg = color(t.optString("button_bg"), 0x14FFFFFF);
+            nt.buttonFg = color(t.optString("button_fg"), 0xFFE6EDF7);
+            nt.actionBg = color(t.optString("action_bg"), 0xFF60A5FA);
+            nt.actionFg = color(t.optString("action_fg"), 0xFFE6EDF7);
+            nt.spaceBg = color(t.optString("space_bg"), 0x26FFFFFF);
+            nt.spaceFg = color(t.optString("space_fg"), 0xFFE6EDF7);
+            nt.suggestionFg = color(t.optString("suggestion_fg"), 0xB3E6EDF7);
+            nt.selectedFg = color(t.optString("selected_fg"), 0xFF60A5FA);
+            nt.swipe = color(t.optString("swipe"), 0xFFE6EDF7);
+            nt.hoverBg = color(t.optString("hover_bg"), 0x73F8F8F8);
+            nt.hoverFg = color(t.optString("hover_fg"), 0xFF322659);
+            nt.style = t.optString("style", "");
+            nt.extra = t.optString("extra", "");
+            nt.color = t.optString("color", "");
+            nt.backgroundImage = t.optString("background_image", "");
+            nt.preview = t.optString("preview", "");
+            nt.prefersNoSpaceShape = t.optBoolean("prefers_no_space_shape", false);
+            nt.companion = t.optString("companion", "");
+            return nt;
+        }
+    }
+
+    public static final class LauncherApp {
+        public String component = "";
+        public String label = "";
+        public boolean floating = false;
+    }
+
+    private final NativeEngine nativeEngine;
+    private final File stateFile;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private boolean dirty = false;
+    private final Runnable saveTask = () -> {
+        if (dirty) {
+            dirty = false;
+            saveStateNow();
+        }
+    };
+
+    private String text = "";
+    private String lang = "ru";
+    private String mode = "letters";
+    private String shift = "off";
+    private int selStart = 0, selEnd = 0;
+    private boolean allowSwipe = true;
+    private boolean phonetic = false;
+    private final List<String> candidates = new ArrayList<>();
+    private final List<String> clipboard = new ArrayList<>();
+    private final List<String> userWords = new ArrayList<>();
+    private final List<String> blockedWords = new ArrayList<>();
+    private final List<String> extensions = new ArrayList<>();
+    private final List<LauncherApp> launcher = new ArrayList<>();
+    private final Map<String, Boolean> settings = new LinkedHashMap<>();
+    private final List<Theme> themes = new ArrayList<>();
+    private Theme theme = new Theme();
+    private Layout layout = new Layout();
+    private String layoutKey = "";
+    private boolean themesLoaded = false;
+    private String systemClipboard = "";
+
+    public Engine(String dataDir, String language) {
+        stateFile = new File(dataDir, "state.txt");
+        nativeEngine = new NativeEngine(dataDir, language);
+        if (nativeEngine.isOpen()) {
+            loadStateFile();
+            refresh();
+        }
+    }
+
+    private void loadStateFile() {
+        if (!stateFile.isFile()) return;
+        try (FileInputStream in = new FileInputStream(stateFile)) {
+            byte[] buf = new byte[(int) Math.min(stateFile.length(), 4 * 1024 * 1024)];
+            int off = 0;
+            while (off < buf.length) {
+                int n = in.read(buf, off, buf.length - off);
+                if (n < 0) break;
+                off += n;
+            }
+            String state = new String(buf, 0, off, StandardCharsets.UTF_8);
+            if (nativeEngine.importState(state)) {
+                refresh();
+            }
+        } catch (IOException ignored) {
+        }
+    }
+
+    private void scheduleSave() {
+        dirty = true;
+        mainHandler.removeCallbacks(saveTask);
+        mainHandler.postDelayed(saveTask, 700);
+    }
+
+    public void flushState() {
+        mainHandler.removeCallbacks(saveTask);
+        if (dirty || stateFile.isFile() || true) {
+            dirty = false;
+            saveStateNow();
+        }
+    }
+
+    private void saveStateNow() {
+        if (!nativeEngine.isOpen()) return;
+        String state = nativeEngine.exportState();
+        if (state == null || state.isEmpty()) return;
+        try {
+            File parent = stateFile.getParentFile();
+            if (parent != null && !parent.exists()) parent.mkdirs();
+            try (FileOutputStream out = new FileOutputStream(stateFile)) {
+                out.write(state.getBytes(StandardCharsets.UTF_8));
+            }
+        } catch (IOException ignored) {
+        }
+    }
+
+    public boolean isOpen() {
+        return nativeEngine.isOpen();
+    }
+
+    public void close() {
+        flushState();
+        nativeEngine.close();
+    }
+
+    public void refresh() {
+        if (!nativeEngine.isOpen()) return;
+        String json = nativeEngine.stateJson();
+        if (json == null || json.isEmpty()) return;
+        try {
+            JSONObject o = new JSONObject(json);
+            text = o.optString("text", text);
+            lang = o.optString("lang", lang);
+            mode = o.optString("mode", mode);
+            shift = o.optString("shift", shift);
+            selStart = o.optInt("sel_start", selStart);
+            selEnd = o.optInt("sel_end", selEnd);
+            allowSwipe = o.optBoolean("allow_swipe", true);
+            phonetic = o.optBoolean("phonetic", false);
+            systemClipboard = o.optString("system_clipboard", "");
+            candidates.clear();
+            JSONArray arr = o.optJSONArray("candidates");
+            if (arr != null) {
+                for (int i = 0; i < arr.length(); i++) candidates.add(arr.optString(i));
+            }
+            clipboard.clear();
+            JSONArray cl = o.optJSONArray("clipboard");
+            if (cl != null) {
+                for (int i = 0; i < cl.length(); i++) clipboard.add(cl.optString(i));
+            }
+            userWords.clear();
+            JSONArray uw = o.optJSONArray("user_words");
+            if (uw != null) {
+                for (int i = 0; i < uw.length(); i++) userWords.add(uw.optString(i));
+            }
+            blockedWords.clear();
+            JSONArray bw = o.optJSONArray("blocked");
+            if (bw != null) {
+                for (int i = 0; i < bw.length(); i++) blockedWords.add(bw.optString(i));
+            }
+            extensions.clear();
+            JSONArray ex = o.optJSONArray("extensions");
+            if (ex != null) {
+                for (int i = 0; i < ex.length(); i++) extensions.add(ex.optString(i));
+            }
+            launcher.clear();
+            JSONArray la = o.optJSONArray("launcher");
+            if (la != null) {
+                for (int i = 0; i < la.length(); i++) {
+                    JSONObject a = la.optJSONObject(i);
+                    if (a == null) continue;
+                    LauncherApp app = new LauncherApp();
+                    app.component = a.optString("component", "");
+                    app.label = a.optString("label", "");
+                    app.floating = a.optBoolean("floating", false);
+                    launcher.add(app);
+                }
+            }
+            settings.clear();
+            JSONObject st = o.optJSONObject("settings");
+            if (st != null) {
+                Iterator<String> keys = st.keys();
+                while (keys.hasNext()) {
+                    String k = keys.next();
+                    settings.put(k, st.optBoolean(k, false));
+                }
+            }
+            JSONObject t = o.optJSONObject("theme");
+            if (t != null) {
+                theme = Theme.fromJson(t);
+            }
+            String wantKey = lang + ":" + mode + ":" + phonetic;
+            if (!wantKey.equals(layoutKey)) {
+                reloadLayout();
+            }
+        } catch (JSONException ignored) {
+        }
+    }
+
+    private void reloadLayout() {
+        String json = nativeEngine.layoutJson();
+        if (json == null || json.isEmpty()) return;
+        try {
+            JSONObject o = new JSONObject(json);
+            Layout l = new Layout();
+            l.id = o.optString("id", "en");
+            l.width = (float) o.optDouble("width", 1000.0);
+            l.height = (float) o.optDouble("height", 480.0);
+            JSONArray arr = o.optJSONArray("keys");
+            if (arr != null) {
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject k = arr.optJSONObject(i);
+                    if (k == null) continue;
+                    Key key = new Key();
+                    key.label = k.optString("label", "");
+                    key.hint = k.optString("hint", "");
+                    key.x = (float) k.optDouble("x", 0.0);
+                    key.y = (float) k.optDouble("y", 0.0);
+                    key.w = (float) k.optDouble("w", 1.0);
+                    key.h = (float) k.optDouble("h", 1.0);
+                    key.kind = k.optInt("kind", 0);
+                    l.keys.add(key);
+                }
+            }
+            layout = l;
+            layoutKey = lang + ":" + mode + ":" + phonetic;
+        } catch (JSONException ignored) {
+        }
+    }
+
+    private static int color(String s, int fallback) {
+        if (s == null || s.isEmpty()) return fallback;
+        String v = s.trim();
+        try {
+            if (v.startsWith("#")) {
+                if (v.length() == 4 || v.length() == 5) {
+                    StringBuilder b = new StringBuilder("#");
+                    for (int i = 1; i < v.length(); i++) {
+                        b.append(v.charAt(i)).append(v.charAt(i));
+                    }
+                    v = b.toString();
+                }
+                return Color.parseColor(v);
+            }
+        } catch (IllegalArgumentException ignored) {
+        }
+        return fallback;
+    }
+
+    public String text() { return text; }
+    public String lang() { return lang; }
+    public String mode() { return mode; }
+    public String layoutKey() { return lang + ":" + mode + ":" + phonetic; }
+    public String shift() { return shift; }
+    public boolean shiftActive() { return !"off".equals(shift); }
+    public int selStart() { return selStart; }
+    public int selEnd() { return selEnd; }
+    public boolean allowSwipe() { return allowSwipe; }
+    public boolean phonetic() { return phonetic; }
+    public List<String> candidates() { return candidates; }
+    public List<String> clipboard() { return clipboard; }
+    public List<String> userWords() { return userWords; }
+    public List<String> blockedWords() { return blockedWords; }
+    public List<String> extensions() { return extensions; }
+    public List<LauncherApp> launcher() { return launcher; }
+    public Map<String, Boolean> settings() { return settings; }
+    public String systemClipboard() { return systemClipboard; }
+    public Theme theme() { return theme; }
+    public Layout layout() { return layout; }
+
+    public List<Theme> themes() {
+        if (!themesLoaded && nativeEngine.isOpen()) {
+            themes.clear();
+            try {
+                JSONArray arr = new JSONArray(nativeEngine.themesJson());
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject o = arr.optJSONObject(i);
+                    if (o != null) themes.add(Theme.fromJson(o));
+                }
+                themesLoaded = !themes.isEmpty();
+            } catch (JSONException ignored) {
+            }
+        }
+        return themes;
+    }
+
+    private void act() {
+        refresh();
+        scheduleSave();
+    }
+
+    private void actNoSave() {
+        refresh();
+    }
+
+    public boolean tap(String label) {
+        boolean r = nativeEngine.tap(label);
+        if (r) act();
+        return r;
+    }
+
+    public boolean swipe(double[] xs, double[] ys, long durationMs) {
+        boolean r = nativeEngine.swipe(xs, ys, durationMs);
+        if (r) act();
+        return r;
+    }
+
+    public boolean choose(int index) {
+        boolean r = nativeEngine.choose(index);
+        if (r) act();
+        return r;
+    }
+
+    public boolean cycle(int delta) {
+        boolean r = nativeEngine.cycle(delta);
+        if (r) act();
+        return r;
+    }
+
+    public boolean revert() {
+        boolean r = nativeEngine.revert();
+        if (r) act();
+        return r;
+    }
+
+    public boolean setLanguage(String code) {
+        boolean r = nativeEngine.setLanguage(code);
+        if (r) act();
+        return r;
+    }
+
+    public boolean toggleLanguage() {
+        boolean r = nativeEngine.toggleLanguage();
+        if (r) act();
+        return r;
+    }
+
+    public boolean setText(String value) {
+        boolean r = nativeEngine.setText(value == null ? "" : value);
+        if (r) actNoSave();
+        return r;
+    }
+
+    public boolean setTheme(String name) {
+        boolean r = nativeEngine.setTheme(name);
+        if (r) act();
+        return r;
+    }
+
+    public boolean undo() {
+        boolean r = nativeEngine.undo();
+        if (r) act();
+        return r;
+    }
+
+    public boolean redo() {
+        boolean r = nativeEngine.redo();
+        if (r) act();
+        return r;
+    }
+
+    public boolean copy() {
+        boolean r = nativeEngine.copy();
+        if (r) {
+            refresh();
+            nativeEngine.setClipboardText(systemClipboard);
+        }
+        return r;
+    }
+
+    public boolean cut() {
+        boolean r = nativeEngine.cut();
+        if (r) {
+            refresh();
+            nativeEngine.setClipboardText(systemClipboard);
+            act();
+        }
+        return r;
+    }
+
+    public boolean paste() {
+        boolean r = nativeEngine.paste();
+        if (r) act();
+        return r;
+    }
+
+    public boolean insertText(String value) {
+        boolean r = nativeEngine.insertText(value == null ? "" : value);
+        if (r) act();
+        return r;
+    }
+
+    public boolean selectAll() {
+        boolean r = nativeEngine.selectAll();
+        if (r) actNoSave();
+        return r;
+    }
+
+    public boolean trackpadToggle() {
+        boolean r = nativeEngine.trackpadToggle();
+        if (r) actNoSave();
+        return r;
+    }
+
+    public boolean trackpadMove(int delta) {
+        boolean r = nativeEngine.trackpadMove(delta);
+        if (r) actNoSave();
+        return r;
+    }
+
+    public boolean cursor(String action) {
+        boolean r = nativeEngine.cursor(action);
+        if (r) actNoSave();
+        return r;
+    }
+
+    public boolean setMode(String value) {
+        boolean r = nativeEngine.setMode(value);
+        if (r) actNoSave();
+        return r;
+    }
+
+    public boolean setInput(int inputType, int capsMode) {
+        boolean r = nativeEngine.setInput(inputType, capsMode);
+        if (r) actNoSave();
+        return r;
+    }
+
+    public boolean setSetting(String key, boolean on) {
+        boolean r = nativeEngine.setSetting(key, on);
+        if (r) act();
+        return r;
+    }
+
+    public boolean setPhonetic(boolean on) {
+        boolean r = nativeEngine.setPhonetic(on);
+        if (r) act();
+        return r;
+    }
+
+    public boolean addWord(String word) {
+        boolean r = nativeEngine.addWord(word);
+        if (r) act();
+        return r;
+    }
+
+    public boolean removeWord(String word) {
+        boolean r = nativeEngine.removeWord(word);
+        if (r) act();
+        return r;
+    }
+
+    public boolean blockWord(String word) {
+        boolean r = nativeEngine.blockWord(word);
+        if (r) act();
+        return r;
+    }
+
+    public boolean unblockWord(String word) {
+        boolean r = nativeEngine.unblockWord(word);
+        if (r) act();
+        return r;
+    }
+
+    public boolean rememberClip(String value) {
+        if (value == null || value.trim().isEmpty()) return false;
+        boolean r = nativeEngine.rememberClip(value, System.currentTimeMillis());
+        if (r) act();
+        return r;
+    }
+
+    public void clipboardDelete(String value) {
+        if (nativeEngine.clipboardDelete(value)) act();
+    }
+
+    public void clipboardClear() {
+        if (nativeEngine.clipboardClear()) act();
+    }
+
+    public void setClipboardText(String value) {
+        systemClipboard = value == null ? "" : value;
+        nativeEngine.setClipboardText(systemClipboard);
+    }
+
+    public List<String> emojiSearch(String query, int limit) {
+        List<String> out = new ArrayList<>();
+        try {
+            JSONArray arr = new JSONArray(nativeEngine.emojiSearch(query, limit));
+            for (int i = 0; i < arr.length(); i++) out.add(arr.optString(i));
+        } catch (JSONException ignored) {
+        }
+        return out;
+    }
+
+    public boolean launcherAdd(String component, String label, boolean floating) {
+        boolean r = nativeEngine.launcherAdd(component, label, floating);
+        if (r) act();
+        return r;
+    }
+
+    public boolean launcherRemove(String component) {
+        boolean r = nativeEngine.launcherRemove(component);
+        if (r) act();
+        return r;
+    }
+
+    public boolean toggleExtension(String key, boolean on) {
+        boolean r = nativeEngine.toggleExtension(key, on);
+        if (r) act();
+        return r;
+    }
+
+    public String transferExport(boolean asJson) {
+        return nativeEngine.transferExport(asJson);
+    }
+
+    public int transferImport(String text) {
+        int n = nativeEngine.transferImportCount(text);
+        if (n > 0) act();
+        return n;
+    }
+}
