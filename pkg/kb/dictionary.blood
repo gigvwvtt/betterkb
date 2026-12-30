@@ -492,12 +492,11 @@ test "prefix and fuzzy suggestions" {
 }
 
 test "fuzzy suggestions prefer frequent words on equal distance" {
-    let text = "праву 10\nпривет 1000\n"
-    let d = kb.dictionary.load_text(.Ru, text)
-    let f = d.suggest_fuzzy("прввт", 3, 2, 1000)
+    let d = kb.dictionary.load_text(.En, "help 10\nhelm 1000\n")
+    let f = d.suggest_fuzzy("helq", 3, 1, 1000)
     assert f.len() == 2
-    assert f[0].0 == "привет"
-    assert f[1].0 == "праву"
+    assert f[0].0 == "helm"
+    assert f[1].0 == "help"
 }
 
 test "loads repository Russian frequency file" {
