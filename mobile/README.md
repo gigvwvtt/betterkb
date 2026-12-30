@@ -112,6 +112,14 @@ pwsh -File mobile\build.ps1            # debug APK  -> build/betterkb-mobile-deb
 pwsh -File mobile\build.ps1 -Release   # release APK -> build/betterkb-mobile-release.apk
 ```
 
+На Linux/macOS то же самое делает `mobile/build.sh`:
+
+```bash
+bash mobile/build.sh --debug
+bash mobile/build.sh --release
+bash mobile/build.sh --all
+```
+
 Шаги скрипта: сборка `libbetterkb_core.so` (`blood build --emit cdylib
 --target android-arm64` с `BLOOD_CC` = NDK clang), компиляция
 `libbetterkb_jni.so` (`aarch64-linux-android28-clang`, линковка с
