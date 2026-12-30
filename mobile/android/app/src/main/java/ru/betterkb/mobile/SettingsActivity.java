@@ -1,7 +1,11 @@
 package ru.betterkb.mobile;
 
 import android.content.SharedPreferences;
+import android.graphics.Insets;
+import android.os.Build;
 import android.os.Bundle;
+import android.view.View;
+import android.view.WindowInsets;
 import android.preference.CheckBoxPreference;
 import android.preference.EditTextPreference;
 import android.preference.ListPreference;
@@ -10,9 +14,6 @@ import android.preference.PreferenceActivity;
 import android.preference.PreferenceCategory;
 import android.preference.PreferenceGroup;
 import android.preference.PreferenceScreen;
-import android.text.InputType;
-import android.widget.EditText;
-import android.widget.ListView;
 import android.widget.Toast;
 
 import java.util.List;
@@ -29,23 +30,23 @@ public class SettingsActivity extends PreferenceActivity {
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         engine = EngineHolder.get(this);
 
-        ListView list = getListView();
-        EditText input = new EditText(this);
-        input.setHint("Проверь ввод здесь…");
-        input.setTextSize(16f);
-        input.setSingleLine(false);
-        input.setMinLines(2);
-        input.setMaxLines(4);
-        input.setInputType(InputType.TYPE_CLASS_TEXT
-                | InputType.TYPE_TEXT_FLAG_MULTI_LINE
-                | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT);
-        float density = getResources().getDisplayMetrics().density;
-        input.setPadding((int) (20 * density), (int) (12 * density),
-                (int) (20 * density), (int) (12 * density));
-        list.addHeaderView(input, null, false);
-
         PreferenceScreen screen = getPreferenceManager().createPreferenceScreen(this);
         setPreferenceScreen(screen);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            View list = getListView();
+            list.setOnApplyWindowInsetsListener((v, insets) -> {
+                Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                v.setPadding(0, 0, 0, bars.bottom);
+                return insets;
+            });
+            list.requestApplyInsets();
+        }
+
+        PreferenceCategory testCat = category(screen, "Проверка ввода");
+        Preference testRow = new Preference(this);
+        testRow.setLayoutResource(R.layout.pref_test_input);
+        testRow.setSelectable(false);
+        testCat.addPreference(testRow);
 
         buildLanguage(screen);
         buildLook(screen);
