@@ -778,6 +778,10 @@ test "ideal trace and repl commands" {
         assert kb.keyboard.text_of(k) == "Привет "
         let r3 = betterkb.repl_command(mut k, "swipe кот")
         assert kb.keyboard.text_of(k) == "Привет кот " || kb.keyboard.text_of(k) == "Привет кот"
+        let _ = betterkb.repl_command(mut k, "clear")
+        let _ = betterkb.repl_command(mut k, "type прив")
+        let _ = betterkb.repl_command(mut k, "choose 0")
+        assert kb.keyboard.text_of(k) == "Привет "
         let r4 = betterkb.repl_command(mut k, "theme Midnight")
         assert r4.0.contains("midnight")
         let r5 = betterkb.repl_command(mut k, "quit")

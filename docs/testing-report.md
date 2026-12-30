@@ -1,0 +1,103 @@
+# Отчёт о функциональном тестировании
+
+Дата: 2026-12-30.
+
+## 1. TinyDroid (`D:\My Documents\Downloads\tinydroid-windows`)
+
+Запущен `tinydroid-v0.11.4.exe` (Android 11, экран 540×960, DPI 240, ARM64-трансляция),
+в него установлен и запущен `Fleksy-11.2.1-3672-RU.apk`:
+
+- `adb connect localhost:5555` — подключение работает, `adb shell screencap`,
+  `am start`, `pm list packages`, `--serve http://localhost:8099/` работают;
+- APK устанавливается и запускается: `ru.wave.fleksy/com.syntellia.fleksy.launcher.LauncherActivity`
+  показывает онбординг (превью клавиатуры, кнопка **Activate Fleksy**, слайдер-подсказки);
+- нажатие **Activate Fleksy** через веб-пульт `--serve` (WebSocket `t 0/1 x y`)
+  приводит к системному тосту TinyDroid:
+  **«Tinydroid has no settings page for this»**;
+- `ime list -a -s` и `ime list -a` возвращают только встроенную `tinydroid/.Ime`;
+  `ime enable ru.wave.fleksy/com.syntellia.fleksy.keyboard.Fleksy` — заглушка,
+  настройки `enabled_input_methods`/`default_input_method` не меняются;
+- в системе TinyDroid установлены только `android`, `com.keys.mobile`,
+  `id.tinydroid.home`, `ru.wave.fleksy` — приложения Settings и переключателя
+  методов ввода нет;
+- `adb shell input tap` блокируется для неподлежащих отладке приложений:
+  `input: ru.wave.fleksy is not debuggable. Tinydroid automates only apps under development`;
+- в `storage\tinydroid.log` предупреждение парсера `Unknown element <manifest>: queries`
+  (безвредно, APK при этом установлен).
+
+**Вывод по TinyDroid:** в v0.11.4 невозможно активировать стороннюю IME
+(Fleksy не появляется в списке методов ввода, нет страницы настроек IME),
+поэтому проверить клавиатурный ввод/свайпы/подсказки оригинального APK внутри
+TinyDroid нельзя. `betterkb` — нативная Windows-программа Blood, а не APK,
+и в TinyDroid она не устанавливается в принципе; для неё использовано прямое
+тестирование на Windows.
+
+## 2. betterkb — прогон функционала
+
+Сборка: `build/betterkb.exe` (Blood 0.0.25, Windows x64).
+
+### Автотесты
+- `blood test`: **54/54 passed**
+- `blood check`: **ok**
+- `blood lint`: **exit 0** (только advice-подсказки)
+
+### CLI: проверены все подкоманды
+
+| Команда | Результат |
+|---|---|
+| `help`, `version`, `features`, `privacy` | ожидаемый текст/код возврата 0 |
+| `dict ru привет`, `dict en hello` | найдены: ru count 177992 cost 0.0294; en count 405534 cost 0.0172 |
+| `dict ru неттакогослова` | `not found` |
+| `suggest ru прив`, `suggest en hel` | префиксные подсказки (8 шт.) |
+| `next ru "я "` | `не`, `знаю`, `хочу` (RNW2 триграмма/биграмма) |
+| `next en "i "` | `am`, `have`, `will` (learned/hints/unigram) |
+| `swipe ru привет` | `Привет `, кандидаты `[привет]` |
+| `swipe en hello` | `Hello `, кандидаты `[hello, helo]` |
+| `autocorrect ru превет` | `привет`, `changed: true` |
+| `autocorrect en helllo` | `hello`, `changed: true` |
+| `emoji heart` | 20 эмодзи по ключевым словам |
+| `emoji-word кот` | `кот -> 🐱` |
+| `themes` / `theme Midnight` | 12 тем; цвета Midnight выводятся корректно |
+| `layout ru` / `layout en` | 3 строки букв, RU 33 буквы с `ё` |
+
+### REPL: проверены все команды
+
+`help`, `lang ru|en`, `type`, `key` (`space`, `⌫`, `⏎`, `⇧`, `123`, `ABC`),
+`tap X Y`, `swipe`, `choose N`, `next/prev`, `select all|left|right`, `copy`,
+`cut`, `paste`, `undo/redo`, `revert`, `left/right/wordleft/wordright/home/end`,
+`mode letters|numbers|symbols`, `theme`, `set`, `settings`, `emoji`, `ext list|toggle`,
+`add`, `block`, `clipboard`, `launcher list|add|remove`, `flick left|right`,
+`delete/del`, `clear`, `status`, `quit`.
+
+Проверенные сценарии:
+
+- RU: `type привет` → автокапитализация `Привет`, кандидат `👋` (WaveEmoji),
+  `space` → next-word `[я, это, ребята]`;
+- RU: `type превет` + `space` → автокоррекция `Привет `; `undo` ×2 →
+  `Привет` → `Превет`, `redo` возвращает;
+- RU: `type прив` + `choose 0` → `Привет ` (сохранение заглавной буквы);
+- RU: `swipe привет` → `Привет `; `choose 1` → `Привет привет `; `revert` → `Привет `;
+- RU: `type привет мир` + `flick left` ×2 → `Привет ` → пусто;
+- RU: `flick right` после слова с пробелом → `. ` (`Привет. `);
+- RU: `block привет` + `swipe привет` → свайп отклонён без ложного тапа
+  (исправленный баг: раньше вставлялась буква `П`);
+- RU: `add фывапро` + `type фыва` → подсказка `фывапро`;
+- EN: `type helllo` + `space` → `Hello `; `HELLLO` → `HELLO `;
+- EN: обучение пары `hello world` дважды → после `hello ` первая подсказка `world`;
+- EN: `swipe hello` → `Hello `, кандидаты `[hello, helo]`;
+- `copy/cut/paste`, `select`, `undo/redo` — текст и буфер обмена корректны;
+- `mode numbers|symbols|letters`, `tap 60 60` (координатный хит-тест) — работают;
+- `theme Midnight` → `mode ... theme: midnight`; `ext toggle` снимает/возвращает слот;
+- `launcher add/remove` и `clipboard` — корректный вывод.
+
+### Найденные и исправленные при тестировании дефекты
+
+1. **Ложный tap-fallback при заблокированном свайпе.** Если все кандидаты
+   отфильтрованы (blocked/junk), длинная траектория слова ошибочно проходила
+   `Trace.isOutAndBack` и превращалась в тап по первой букве. Теперь tap-fallback
+   срабатывает только для короткой tap-подобной траектории
+   (`path_len <= 3 * min(key_w, key_h)`); добавлен `Trace.path_len`.
+2. **Потеря заглавной буквы при выборе подсказки.** Выбор `привет` для набранного
+   `Прив` вставлял `привет `; теперь регистр сохраняется (`Привет `).
+
+После исправлений: `blood test` 54/54, `check` ok, `lint` exit 0, бинарник пересобран.

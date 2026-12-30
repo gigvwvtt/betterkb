@@ -858,7 +858,10 @@ pub fn swipe_points(mut k: Keyboard, xs: [f64], ys: [f64], duration_ms: i64) -> 
     }
     let filtered = k.blocked.filter_candidates(raw.view_of(), k.user_words)
     if filtered.is_empty() {
-        if tr.is_out_and_back(sl) {
+        // Tap-like out-and-back only: a long word stroke whose words are all
+        // blocked must not turn into a tap on its first key.
+        let tap_like = tr.is_out_and_back(sl) && tr.path_len() <= 3.0 * std.f64.min(sl.width, sl.height)
+        if tap_like {
             return tap_at(mut k, xs[0], ys[0])
         }
         return false
@@ -953,9 +956,13 @@ pub fn choose_candidate(mut k: Keyboard, index: u64) -> bool {
             refresh_candidates(mut k)
             return true
         }
-        let txt = "${cand} "
+        // Preserve the user's capitalization (e.g. sentence-start "Прив" -> "Привет").
+        let old_first = if old.is_empty() { 0 } else { kb.text.cp_index(old, 0) }
+        let old_upper = old_first != 0 && old_first == kb.text.upper_cp(old_first) && old_first != kb.text.lower_cp(old_first)
+        let chosen = if old_upper { kb.text.cap_first(cand.clone()) } else { cand.clone() }
+        let txt = "${chosen} "
         k.editor.replace_range(start, end, txt)
-        kb.swipe_rank.record_typed_choice(mut k.choices, ctx_before, old, cand)
+        kb.swipe_rank.record_typed_choice(mut k.choices, ctx_before, old, chosen)
         k.swipe = .None
         k.has_autocorrect = false
         refresh_candidates(mut k)

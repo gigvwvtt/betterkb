@@ -151,7 +151,7 @@ pub fn Trace.add(mut t: Trace, x: f64, y: f64, time_ms: i64) {
     t.ts.push(time_ms)
 }
 
-fn trace_path_len(t: Trace) -> f64 {
+pub fn Trace.path_len(t: Trace) -> f64 {
     let sum = 0.0
     let i: u64 = 1
     while i < t.xs.len() {
@@ -199,7 +199,7 @@ pub fn Trace.gesture(t: Trace, l: SwipeLayout) -> i32 {
     if h < std.f64.min(l.width, l.height) * 0.8 {
         return -1
     }
-    let path = trace_path_len(t)
+    let path = t.path_len()
     if h < path * 0.85 {
         return -1
     }
