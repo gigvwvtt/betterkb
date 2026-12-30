@@ -375,7 +375,7 @@ pub fn refresh_candidates(mut k: Keyboard) {
     }
     if raw.len() < 5 {
         let maxd = if kb.text.char_count(lc) <= 4 { 1 } else { 2 }
-        let fz = dict_fuzzy(k, lc.clone(), 6, maxd, 30000)
+        let fz = dict_fuzzy(k, lc.clone(), 6, maxd, 3000)
         for pair in fz {
             let lw = kb.text.lower(pair.0)
             if lw != lc {
@@ -683,7 +683,7 @@ pub fn commit_current_word(mut k: Keyboard) -> bool {
         .None => {}
     }
     if mut_best.is_none() {
-        let fuzzy = dict_fuzzy(k, lc.clone(), 10, maxd, 30000)
+        let fuzzy = dict_fuzzy(k, lc.clone(), 10, maxd, 6000)
         for pair in fuzzy {
             let cand = pair.0.clone()
             if k.blocked.is_available(cand.clone(), k.user_words) {

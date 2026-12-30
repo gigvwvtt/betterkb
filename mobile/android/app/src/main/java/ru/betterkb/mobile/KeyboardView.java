@@ -115,11 +115,15 @@ public class KeyboardView extends View {
     private int bottomInset = 0;
     private boolean spaceSwipeSwitch = false;
     private boolean spaceMenuOpened = false;
+    private boolean punctFlickHandled = false;
+    private int punctIndex = 0;
+    private String spaceLabelMode = "layout";
     private String sizeKey = "M";
     private float sizeScale = 1f;
+    private static final String[] PUNCTUATION = {".", ",", "?", "!", ":", ";", "-", "—", "…", "\"", "'", "(", ")"};
 
-    public static final String[] SIZE_KEYS = {"S", "M", "L", "XL", "XXL"};
-    private static final float[] SIZE_FACTORS = {0.85f, 1.0f, 1.15f, 1.30f, 1.45f};
+    public static final String[] SIZE_KEYS = {"XXS", "XS", "S", "M", "M+", "L", "XL", "XXL"};
+    private static final float[] SIZE_FACTORS = {0.529f, 0.647f, 0.765f, 1.0f, 1.118f, 1.235f, 1.353f, 1.471f};
 
     public KeyboardView(Context context) {
         this(context, null);
@@ -149,15 +153,45 @@ public class KeyboardView extends View {
         int sizeIndex = sizeIndex(savedSize);
         sizeKey = SIZE_KEYS[sizeIndex];
         sizeScale = SIZE_FACTORS[sizeIndex];
+        String savedLabel = prefs.getString("space_label", "layout");
+        if ("app".equals(savedLabel) || "off".equals(savedLabel)) spaceLabelMode = savedLabel;
+    }
+
+    public String spaceLabelMode() {
+        return spaceLabelMode;
+    }
+
+    public void setSpaceLabelMode(String mode) {
+        String value = "app".equals(mode) || "off".equals(mode) ? mode : "layout";
+        if (value.equals(spaceLabelMode)) return;
+        spaceLabelMode = value;
+        getContext().getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE)
+                .edit().putString("space_label", spaceLabelMode).apply();
+        invalidate();
+    }
+
+    private String punctuationSymbol() {
+        return PUNCTUATION[punctIndex % PUNCTUATION.length];
+    }
+
+    private void cyclePunctuation(int delta) {
+        int n = PUNCTUATION.length;
+        punctIndex = ((punctIndex + delta) % n + n) % n;
     }
 
     private static int sizeIndex(String key) {
         if (key != null) {
+            String k = key.trim();
+            if ("Small".equalsIgnoreCase(k)) k = "S";
+            if ("Medium".equalsIgnoreCase(k)) k = "M";
+            if ("MediumBig".equalsIgnoreCase(k)) k = "M+";
+            if ("Big".equalsIgnoreCase(k)) k = "L";
+            if ("BIG".equals(k)) k = "L";
             for (int i = 0; i < SIZE_KEYS.length; i++) {
-                if (SIZE_KEYS[i].equalsIgnoreCase(key.trim())) return i;
+                if (SIZE_KEYS[i].equalsIgnoreCase(k)) return i;
             }
         }
-        return 1;
+        return 3;
     }
 
     public String keyboardSize() {
@@ -614,7 +648,13 @@ public class KeyboardView extends View {
                 preferred = theme.buttonFg;
                 break;
             case 5: // Space
-                shown = "fleksy";
+                if ("off".equals(spaceLabelMode)) {
+                    shown = "";
+                } else if ("app".equals(spaceLabelMode)) {
+                    shown = "betterkb";
+                } else {
+                    shown = "ru".equals(engine.lang()) ? "RU" : "EN";
+                }
                 size = 13f * density;
                 tf = boldFont;
                 preferred = theme.spaceFg;
@@ -635,6 +675,12 @@ public class KeyboardView extends View {
                 shown = ICON_EMOJI;
                 size = 22f * density;
                 tf = iconFont;
+                preferred = theme.buttonFg;
+                break;
+            case 14: // Punctuation (period cycles through signs on flick)
+                shown = ".".equals(label) ? punctuationSymbol() : label;
+                size = 22f * density;
+                tf = keyFont;
                 preferred = theme.buttonFg;
                 break;
             case 17: // Action
@@ -847,6 +893,7 @@ public class KeyboardView extends View {
         trackpadActive = false;
         spaceSwipeSwitch = false;
         spaceMenuOpened = false;
+        punctFlickHandled = false;
     }
 
     private void showKeyboardMenu() {
@@ -1030,6 +1077,15 @@ public class KeyboardView extends View {
                             invalidate();
                             return true;
                         }
+                    } else if (startKey.kind == 14 && ".".equals(startKey.label)) {
+                        float flick = Math.max(24f * density, touchSlop * 1.5f);
+                        if (!punctFlickHandled && Math.abs(dy) > flick && Math.abs(dy) > Math.abs(dx)) {
+                            punctFlickHandled = true;
+                            cyclePunctuation(dy > 0 ? 1 : -1);
+                            feedback();
+                        }
+                        invalidate();
+                        return true;
                     } else if (startKey.kind == 1) {
                         trace.add(new float[]{toLayoutX(x), toLayoutY(y)});
                         int hit = nearestLetterKey(x, y);
@@ -1103,6 +1159,11 @@ public class KeyboardView extends View {
                     invalidate();
                     return true;
                 }
+                if (punctFlickHandled) {
+                    resetTouch();
+                    invalidate();
+                    return true;
+                }
                 boolean wasSwiping = swiping;
                 int startKey = downKeyIndex;
                 if (wasSwiping && trace.size() >= 3) {
@@ -1135,6 +1196,10 @@ public class KeyboardView extends View {
                         if (tapped.kind == 13) {
                             feedback();
                             if (listener != null) listener.onOpenEmoji();
+                        } else if (tapped.kind == 14 && ".".equals(tapped.label)) {
+                            String symbol = punctuationSymbol();
+                            punctIndex = 0;
+                            if (engine.tap(symbol)) afterChange();
                         } else if (engine.tap(tapped.label)) {
                             afterChange();
                         }

@@ -184,25 +184,56 @@ public final class UiDialogs {
         sizeTitle.setTextSize(13.5f);
         root.addView(sizeTitle);
 
-        LinearLayout sizeRow = new LinearLayout(c);
-        sizeRow.setOrientation(LinearLayout.HORIZONTAL);
-        for (String sizeKey : KeyboardView.SIZE_KEYS) {
-            boolean active = sizeKey.equals(kv.keyboardSize());
-            TextView sizeButton = button(c, sizeKey,
+        for (int rowIndex = 0; rowIndex < 2; rowIndex++) {
+            LinearLayout sizeRow = new LinearLayout(c);
+            sizeRow.setOrientation(LinearLayout.HORIZONTAL);
+            for (int col = 0; col < 4; col++) {
+                String sizeKey = KeyboardView.SIZE_KEYS[rowIndex * 4 + col];
+                boolean active = sizeKey.equals(kv.keyboardSize());
+                TextView sizeButton = button(c, sizeKey,
+                        active ? ac : t.buttonBg,
+                        active ? readable(ac, 0xFFFFFFFF) : readable(t.buttonBg, fg));
+                sizeButton.setTextSize(12.5f);
+                sizeButton.setOnClickListener(v -> {
+                    kv.setKeyboardSize(sizeKey);
+                    toast(c, "Размер клавиатуры: " + sizeKey);
+                });
+                LinearLayout.LayoutParams sizeLp = new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                sizeLp.rightMargin = (int) dp(c, 4);
+                sizeLp.topMargin = (int) dp(c, 5);
+                sizeRow.addView(sizeButton, sizeLp);
+            }
+            root.addView(sizeRow);
+        }
+
+        TextView labelTitle = new TextView(c);
+        labelTitle.setText("Надпись на пробеле");
+        labelTitle.setTextColor(fg);
+        labelTitle.setTextSize(13.5f);
+        root.addView(labelTitle);
+        LinearLayout labelRow = new LinearLayout(c);
+        labelRow.setOrientation(LinearLayout.HORIZONTAL);
+        String[] labelModes = {"layout", "app", "off"};
+        String[] labelNames = {"Раскладка", "Приложение", "Выкл"};
+        for (int i = 0; i < labelModes.length; i++) {
+            boolean active = labelModes[i].equals(kv.spaceLabelMode());
+            TextView labelButton = button(c, labelNames[i],
                     active ? ac : t.buttonBg,
                     active ? readable(ac, 0xFFFFFFFF) : readable(t.buttonBg, fg));
-            sizeButton.setTextSize(12.5f);
-            sizeButton.setOnClickListener(v -> {
-                kv.setKeyboardSize(sizeKey);
-                toast(c, "Размер клавиатуры: " + sizeKey);
+            labelButton.setTextSize(12.5f);
+            final String mode = labelModes[i];
+            labelButton.setOnClickListener(v -> {
+                kv.setSpaceLabelMode(mode);
+                toast(c, "Пробел: " + labelNames[i]);
             });
-            LinearLayout.LayoutParams sizeLp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            sizeLp.rightMargin = (int) dp(c, 4);
-            sizeLp.topMargin = (int) dp(c, 5);
-            sizeRow.addView(sizeButton, sizeLp);
+            labelLp.rightMargin = (int) dp(c, 4);
+            labelLp.topMargin = (int) dp(c, 5);
+            labelRow.addView(labelButton, labelLp);
         }
-        root.addView(sizeRow);
+        root.addView(labelRow);
 
         Map<String, Boolean> current = new LinkedHashMap<>(e.settings());
         for (int i = 0; i < SETTING_KEYS.length; i++) {

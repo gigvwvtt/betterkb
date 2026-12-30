@@ -25,6 +25,8 @@ pub struct Dict {
     pub n_alpha: u64
     pub entries: Vec<Entry>
     pub buckets: Vec<Vec<u64>>
+    pub by_first: Vec<Vec<u64>>
+    pub by_prefix2: Vec<Vec<u64>>
     pub spellings: Map<str, str>
     pub index: Map<str, u64>
 }
@@ -50,12 +52,22 @@ pub fn new_with_alphabet(lang: kb.lang.Lang, alphabet: str) -> Dict {
     for _ in 0..total {
         buckets.push(Vec.new())
     }
+    let by_first: Vec<Vec<u64>> = []
+    for _ in 0..n {
+        by_first.push(Vec.new())
+    }
+    let by_prefix2: Vec<Vec<u64>> = []
+    for _ in 0..total {
+        by_prefix2.push(Vec.new())
+    }
     Dict {
         lang: lang,
         alphabet: alphabet.clone(),
         n_alpha: n,
         entries: [],
         buckets: buckets,
+        by_first: by_first,
+        by_prefix2: by_prefix2,
         spellings: Map.new(),
         index: Map.new(),
     }
@@ -141,6 +153,16 @@ priv fn append_word(mut d: Dict, word: str, count: u64, order: u64, user: bool, 
     if first >= 0 && last >= 0 {
         let bi = (first.to_u64() * d.n_alpha) + last.to_u64()
         d.buckets[bi].push(id)
+    }
+    if first >= 0 {
+        d.by_first[first.to_u64()].push(id)
+        if kb.text.char_count(word) >= 2 {
+            let second = d.alpha_index(kb.text.cp_index(word, 1))
+            if second >= 0 {
+                let pi = (first.to_u64() * d.n_alpha) + second.to_u64()
+                d.by_prefix2[pi].push(id)
+            }
+        }
     }
     if !d.index.contains(word) {
         d.index.insert(word.clone(), id)
@@ -377,7 +399,32 @@ pub fn Dict.suggest_prefix(d: Dict, prefix: str, max: u64) -> Vec<str> {
     if prefix.is_empty() || max == 0 {
         return out
     }
-    for e in d.entries {
+    let first = d.alpha_index(kb.text.cp_index(prefix, 0))
+    if first < 0 {
+        for e in d.entries {
+            if e.count == 0 && !e.user {
+                continue
+            }
+            if e.text.starts_with(prefix) {
+                out.push(d.display_of(e.text))
+                if out.len() >= max {
+                    break
+                }
+            }
+        }
+        return out
+    }
+    let ids: Vec<u64> = if kb.text.char_count(prefix) == 1 {
+        d.by_first[first.to_u64()].clone()
+    } else {
+        let second = d.alpha_index(kb.text.cp_index(prefix, 1))
+        if second < 0 {
+            return out
+        }
+        d.by_prefix2[(first.to_u64() * d.n_alpha) + second.to_u64()].clone()
+    }
+    for id in ids {
+        let e = d.entries[id].clone()
         if e.count == 0 && !e.user {
             continue
         }
