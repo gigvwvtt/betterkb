@@ -44,7 +44,7 @@ fn decay(mut s: ChoiceStore, k: str) {
     if v > 1 {
         s.counts.insert(k.clone(), v - 1)
     } else if v == 1 {
-        let old = s.counts.remove(k.clone())
+        let _old = s.counts.remove(k.clone())
     }
 }
 

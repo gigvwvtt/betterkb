@@ -96,7 +96,7 @@ test "block, unblock and junk filtering" {
     let users: Set<str> = Set.new()
     let filtered = b.filter_candidates(["слово", "??", "мир"], users)
     assert filtered.len() == 1 && filtered[0] == "мир"
-    let _ = users.insert("??".clone())
+    let _ = users.insert("??")
     let filtered2 = b.filter_candidates(["??"], users)
     assert filtered2.len() == 1
     assert b.unblock("слово")

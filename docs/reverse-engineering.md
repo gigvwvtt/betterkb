@@ -1,0 +1,133 @@
+# Reverse engineering report — Fleksy 11.2.1-3672-RU (Wave RU build)
+
+## Artifact
+
+- File: `Fleksy-11.2.1-3672-RU.apk`
+- SHA-256: `ED26AA5C656110A40375A1EA8D538CD27DAF3A1F8C6AAC078B12FF0304CFD7E5`
+- Size: 49,270,056 bytes
+- Package: `ru.wave.fleksy`, versionCode 3672, versionName 11.2.1
+- minSdk 21, targetSdk 31, compileSdk 31
+- Signature verification: not performed (signature scheme inspection was not needed
+  for the port; the APK was treated as a read-only behavioral reference).
+
+### Structure (2220 entries)
+
+| Part | Content |
+|---|---|
+| `classes.dex`, `classes2.dex`, `classes3.dex` | 4651464 / 3816668 / 363964 bytes; app code in `co.thingthing.fleksy.*`, `com.syntellia.fleksy.*`, plus the Wave RU mod in `fleksy.ru.test.*` (`classes3.dex`) |
+| `lib/arm64-v8a/libFleksy.so` | 23,192,760 bytes; native Fleksy C++ engine with JNI entry points (`FleksyAPI_*`, `FLUserWordManager_*`), language pack reader (`jet_explorer`), NLP/emoji/swipe models |
+| `assets/encrypted/resourceArchive-ru-RU.jet`, `resourceArchive-en-US.jet` | FLsa resource archives (encrypted/compressed payloads; not decrypted) with `ctx/file1.idx`, `file2.idx`, `nwpv3.idx`, `engine/settings.json`, keyboard JSONs, DAWG wordlists, `emoji_*.mlmodel/.pt/.cereal`, `main_char_dictionary.txt` |
+| `assets/ru_swipe_frequency.txt` | 5,045,635 bytes, 234,055 lines `word count` (UTF-8), added by Wave RU mod |
+| `assets/ru_next_words.bin` | 4,631,328 bytes, RNW2 next-word table added by Wave RU mod |
+| `assets/ru_engine_junk.txt` | junk tokens of the Russian dictionary removed at start |
+| `assets/themes.json`, `fleksy-plain-themes.json`, `emojis.json`, `fleksy-emojis.json`, `extensions.json`, `chameleon.json`, `inventory.json`, `sizes.json`, `starting_inventory.json`, `lang_packs.txt` | theme/store/emoji metadata, 48 language pack IDs |
+| `assets/WebStore/**` | HTML/JS theme store UI |
+| `AndroidManifest.xml` | IME service (`co.thingthing.fleksy.core.keyboard.KeyboardService`), launcher, settings, webstore, billing, Firebase, ads/location permissions |
+
+## Tooling
+
+- `jadx 1.5.7` (downloaded from GitHub releases) decompiled the APK to
+  `jadx-out/sources` (5073 Java files).
+- `dexdump.exe -d classes3.dex` (Android SDK build-tools 36.0.0) was used to verify
+  methods where JADX folded branches (`RussianSwipeCompact$RankedWords.withRareWords`,
+  `findAlignedShiftedWord`).
+- Python was used to parse the RNW2 binary, frequency file statistics, emoji rules and
+  to validate JADX sources.
+
+## Wave RU mod classes (`fleksy.ru.test.*`, `classes3.dex`)
+
+The APK is not stock Fleksy: a "Wave" Russian mod adds an offline build with Russian
+support implemented in Java on top of the native engine (because stock Fleksy's Russian
+pack was unsuitable/absent). Key classes:
+
+- **Layout**: `WaveRussianLayout` — rearranges bottom controls for Russian
+  (`arrange`: shift/delete under the side columns, 14% numbers, 11% comma/magic,
+  central space, 11% period, 14% enter, "magic" comma key).
+- **Swipe**: `RussianSwipeCompact` (used; 1300+ lines), `RussianSwipe` (older full
+  variant), `RussianIndex`, `WaveSwipeRank`, `WaveRussianUserWords`, `WaveLearnGuard`,
+  `WaveBlockedWords`. `RussianSwipeCompact` loads `ru_swipe_frequency.txt` into
+  33×33 endpoint buckets, builds word shapes from the 33-key Russian layout, resamples
+  gestures to 24 points, computes mean/rounded/aligned distances, ranks common and
+  rare words, handles shifted close forms and aligned recovery, and returns up to three
+  candidates plus `ё` spellings.
+- **Next-word**: `WaveNextModel` (RNW2 parser + trigram/bigram lookup + after-unknown
+  fallback), `WaveNextWords` (yo spelling, learned pairs), `WaveNextLearned` (pair
+  counts, halving decay every 500 updates, max 4000 pairs).
+- **Gestures/typing**: `WaveRussian` (trace `gesture` 6/7/8/9, `isOutAndBack`,
+  `isStraightLeft`, side-flick delete/period logic, insert spacing with
+  `JOINING_BEFORE`/`JOINING_AFTER`, `cased`, layoutFor aliases е→ё and ь→ъ),
+  `WaveRussianLayout`, `WaveEngine` (worker-thread tap wrapper).
+- **Candidates/UI**: `WaveCandidateRow` (83 KB), `WaveRowLogic`, `WaveTopBar`,
+  `WaveEmoji` (56 exact Russian word→emoji rules + 150 stems), `WaveClipboardBar`.
+- **Editor/clipboard/history**: `WaveEdit`, `WaveHistory` (undo/redo coalescing,
+  max 100 steps), `WaveClipboard` (AES-GCM encrypted 10-entry clipboard history),
+  `WaveClipboardBar`, `WaveEditorBar`, `WaveEditorBarSettings`, `DictionaryFileTransfer`,
+  `WaveDictionaryTransfer`, `WaveDictionaryEdit`.
+- **Launcher/extensions/themes**: `WaveLauncher` (max 6 pinned apps, floating flag),
+  `WaveLauncherSettings`, `WaveExtensions` (active slot migration removing GIF/highlights),
+  `WaveThemes`, `WaveThemeRefresh`, `WaveMaterialYou`, `WaveKeyColors`, `WaveImeBar`,
+  `WaveImeBarColor`, `WaveTrackPad`, `WaveVibration`, `WaveTopBar`.
+- **Settings/privacy/offline**: `WaveSettings` (6 toggles with defaults
+  `next_word_predictions`, `emoji_suggestions`, `clipboard_suggestions`, `auto_yo`,
+  `typo_guard`, `record_gestures`), `WaveTypingDefaults` (autoCapsBox/swipeLeft/
+  holdSwipeDelete), `WaveOffline`, `WavePrivacy` (tracker file cleanup list),
+  `WaveRemoteConfig`, `WaveLanguages`, `WaveLanguageAssets`, `WaveProfile`.
+- **QA/perf/logging**: `WaveQa`, `WavePerf`, `WaveGestureLog`, `WaveListener`.
+
+## RNW2 binary format (`ru_next_words.bin`)
+
+Big-endian, exactly as parsed by `WaveNextModel.read`:
+
+```
+"RNW2"
+i32 word_count (60001; word 0 is "")
+word_count × { u16 byte_len; UTF-8 bytes }        // lowercased + capital flag
+i32 bigram_source_count (59945)
+× { u16 source_id; u8 count; count × u16 next_id }
+i32 trigram_group_count (250000)
+× { i32 key (source_a<<16 | source_b, xor 0x80000000); u8 count; count × u16 next_id }
+i32 yo_pair_count (698)
+× { u16 len + UTF-8 from; u16 len + UTF-8 to }     // e.g. актерская -> актёрская
+```
+
+The trigram key array is sorted ascending as `u32`; binary search is used for
+trigram lookup. `AFTER_UNKNOWN = ["и", "в", "на", "с", "не"]`; unigram fill uses
+word ids 1..40.
+
+`context(text)` extracts two preceding Russian words; a sentence boundary
+(`.!?…`) yields empty context; a non-Russian token produces `"\0"` and stops.
+`predictionContext(text)` uses `[.!?…]+|\s-\s|^-|\n` as sentence breaks and
+`[а-яёА-ЯЁ]+(?:-[а-яёА-ЯЁ]+)*` as Russian words.
+
+## Data findings
+
+- `ru_swipe_frequency.txt`: 234,055 lines; first line `я 5081568`; includes
+  comments and hyphenated tokens which the Java loader rejects because they are
+  outside the 33-letter alphabet; 1763 lines contain hyphens/outside tokens.
+  Cost = `ln(400000/count + 1) * 0.025`, weight 0 → rare, cost 0.325.
+- `en_50k.txt` (FrequencyWords OpenSubtitles 2018) added as open English
+  unigram dictionary; tokens such as `'s` are skipped by the alphabet filter.
+- `.jet` payloads: directory lists resources and sizes, payload starts at
+  `16 + dirsize` and is not trivially readable (opaque compressed/encrypted
+  container; native `jet_explorer` reader). Not decrypted for this port; English
+  next-word model from `context/nwpv3.idx` therefore not extracted.
+- Native `libFleksy.so` exports (`llvm-nm -D`): ~120 `Java_com_syntellia_fleksy_api_*`
+  JNI functions (typing engine, predictions, swipe, emoji search, layout queries,
+  user dictionary, data collection) and a large C++ symbol table (FLKeyboard,
+  FLNLPModel, FLLanguageData, FLUserWordManager, etc.).
+
+## Port decisions and limitations
+
+- The core algorithms that live in readable Java (`RussianSwipeCompact`,
+  `WaveNextModel/Words/Learned`, `WaveSwipeRank`, `WaveRussianLayout`,
+  `WaveRussian.Trace`, `WaveBlockedWords`, `WaveSettings`, `WaveHistory`,
+  `WaveClipboard`, `WaveEdit`, `WaveEmoji`, `WaveExtensions`, `WaveOffline`,
+  `WavePrivacy`, `WaveLauncher`) were ported to Blood and covered by unit tests.
+- The opaque native C++ engine (`libFleksy.so`) and encrypted `.jet` archives were
+  not reverse-engineered at instruction level. Their user-visible behavior for
+  Russian/English typing was reimplemented in Blood (autocorrect, suggestions,
+  predictions, layouts) with documented simplifications: no neural swipe/emoji
+  models, no English RNW2 bigram/trigram table, no touch-noise adaptation.
+- Android UI/service shell, billing, cloud store, Firebase/ads, fonts and
+  proprietary assets are intentionally excluded (the Wave build itself is an
+  offline mod that removes trackers/cloud apps).

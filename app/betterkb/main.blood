@@ -1,5 +1,787 @@
 namespace betterkb
 
-pub fn main() -> u8 {
+const VERSION: str = "0.1.0"
+
+fn data_dir() -> str needs { std.sys.Env, std.sys.Fs } {
+    match std.sys.Env.var("BETTERKB_DATA") {
+        .Some(p) => return p,
+        .None => {}
+    }
+    let has_data = std.sys.Fs.exists("data") catch { std.sys.IoError { .. } => false }
+    if has_data {
+        return "data"
+    }
+    let has_parent = std.sys.Fs.exists("../../data") catch { std.sys.IoError { .. } => false }
+    if has_parent {
+        return "../../data"
+    }
+    "data"
+}
+
+fn out(s: str) -> () needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out(s)?
+}
+
+fn join_from(args: Vec<str>, start: u64) -> str {
+    let s = ""
+    let i = start
+    while i < args.len() {
+        if i > start {
+            s.push(" ")
+        }
+        s.push(args[i])
+        i += 1
+    }
+    s
+}
+
+fn parse_lang(s: str) -> kb.lang.Lang {
+    match kb.lang.parse_code(s.trim()) {
+        .Some(l) => l,
+        .None => .Ru,
+    }
+}
+
+fn kind_name(k: kb.keyboard.CandidateKind) -> str {
+    match k {
+        .None => "none",
+        .Swipe => "swipe",
+        .Predictions => "predictions",
+        .NextWord => "next-word",
+        .Clipboard => "clipboard",
+    }
+}
+
+/// Type text through the simulated keyboard (taps, spaces, autocorrect).
+pub fn type_text(mut k: kb.keyboard.Keyboard, s: str) {
+    for c in s.chars() {
+        if c == ' ' {
+            let _ = kb.keyboard.tap_key(mut k, "space")
+        } else if c == '\n' {
+            let _ = kb.keyboard.tap_key(mut k, "⏎")
+        } else if kb.text.is_letter_cp(c) {
+            let upper = kb.text.upper_cp(c)
+            let lower = kb.text.lower_cp(c)
+            if c == upper && upper != lower {
+                if kb.keyboard.effective_shift(k) == .Off {
+                    let _ = kb.keyboard.tap_key(mut k, "⇧")
+                }
+            }
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(lower))
+        } else if kb.text.is_digit_cp(c) {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        } else {
+            let lab = std.text.from_scalar(c)
+            let ok = kb.keyboard.tap_key(mut k, lab.clone())
+            if !ok {
+                k.editor.insert(lab)
+            }
+        }
+    }
+}
+
+/// Build an ideal swipe polyline through the letter keys of `word`.
+pub fn ideal_trace(k: kb.keyboard.Keyboard, word: str) -> Option<(Vec<f64>, Vec<f64>)> {
+    let sl = match kb.keyboard.swipe_layout(k) {
+        .Some(v) => v,
+        .None => return .None,
+    }
+    let alpha = match k.lang {
+        .Ru => kb.text.RU_ALPHABET,
+        .En => kb.text.EN_ALPHABET,
+    }
+    let xs: Vec<f64> = []
+    let ys: Vec<f64> = []
+    for c in word.chars() {
+        let idx = kb.swipe.alpha_index_of(alpha, c)
+        if idx < 0 {
+            return .None
+        }
+        let iu = idx.to_u64()
+        let x = sl.x[iu] * sl.width
+        let y = sl.y[iu] * sl.height
+        if !xs.is_empty() {
+            let n = xs.len()
+            let px = xs[n - 1]
+            let py = ys[n - 1]
+            for t in 1..8 {
+                let f = t.to_f64() / 8.0
+                xs.push(px + (x - px) * f)
+                ys.push(py + (y - py) * f)
+            }
+        }
+        xs.push(x)
+        ys.push(y)
+    }
+    .Some((xs, ys))
+}
+
+pub fn render_status(k: kb.keyboard.Keyboard) -> str {
+    let n = kb.editor.Editor.char_len(k.editor)
+    let cur = k.editor.sel_end
+    let before = kb.text.char_slice(k.editor.text, 0, cur)
+    let after = kb.text.char_slice(k.editor.text, cur, n)
+    let out = ""
+    let mode = match k.mode {
+        .Letters => "letters",
+        .Symbols => "symbols",
+        .Numbers => "numbers",
+    }
+    let lg = k.lang.code()
+    out.push("text: ${before}|${after}\n")
+    out.push("lang: ${lg}  mode: ${mode}  theme: ${k.theme_key}  kind: ${kind_name(k.candidate_kind)}\n")
+    out.push("candidates:")
+    for i in 0..k.candidates.len() {
+        out.push(" [${i}] ${k.candidates[i]}")
+    }
+    out.push("\n")
+    out
+}
+
+fn print_settings(k: kb.keyboard.Keyboard) -> str {
+    let out = ""
+    for key in kb.settings.bool_keys() {
+        let v = kb.settings.Settings.on(k.settings, key.clone())
+        let state = if v { "on" } else { "off" }
+        out.push("${key}: ${state}\n")
+    }
+    out
+}
+
+/// Execute one REPL command. Returns (output, should_quit).
+pub fn repl_command(mut k: kb.keyboard.Keyboard, line: str) -> (str, bool) {
+    let s = line.trim()
+    if s.is_empty() {
+        return ("", false)
+    }
+    let sp = s.find(" ") ?? s.len()
+    let cmd = kb.text.lower(s[0..sp].clone())
+    let rest = if sp < s.len() { s[sp + 1..].trim().clone() } else { "" }
+    if cmd == "quit" || cmd == "exit" {
+        return ("bye\n", true)
+    }
+    if cmd == "help" {
+        return (help_text(), false)
+    }
+    if cmd == "status" {
+        return (render_status(k), false)
+    }
+    if cmd == "type" {
+        type_text(mut k, rest)
+        return (render_status(k), false)
+    }
+    if cmd == "key" {
+        let ok = kb.keyboard.tap_key(mut k, rest)
+        if !ok {
+            return ("unknown key\n", false)
+        }
+        return (render_status(k), false)
+    }
+    if cmd == "tap" {
+        // tap x y
+        let parts = kb.text.split_ws(rest)
+        if parts.len() == 2 {
+            let x = std.num.parse_f64(parts[0].clone()) ?? 0.0
+            let y = std.num.parse_f64(parts[1].clone()) ?? 0.0
+            let _ = kb.keyboard.tap_at(mut k, x, y)
+            return (render_status(k), false)
+        }
+        return ("usage: tap X Y\n", false)
+    }
+    if cmd == "swipe" {
+        let word = rest
+        if word.is_empty() {
+            return ("usage: swipe WORD\n", false)
+        }
+        match ideal_trace(k, word.clone()) {
+            .Some(tr) => {
+                let ok = kb.keyboard.swipe_points(mut k, tr.0.view_of(), tr.1.view_of(), 300)
+                if ok {
+                    return (render_status(k), false)
+                }
+                return ("swipe could not be decoded\n", false)
+            }
+            .None => return ("word has letters outside the current layout\n", false),
+        }
+    }
+    if cmd == "choose" {
+        let idx = std.text.parse_u64(rest) catch { std.Malformed { .. } | std.Overflow { .. } => 0 }
+        if kb.keyboard.choose_candidate(mut k, idx) {
+            return (render_status(k), false)
+        }
+        return ("no such candidate\n", false)
+    }
+    if cmd == "next" {
+        let _ = kb.keyboard.next_suggestion(mut k)
+        return (render_status(k), false)
+    }
+    if cmd == "prev" {
+        let _ = kb.keyboard.previous_suggestion(mut k)
+        return (render_status(k), false)
+    }
+    if cmd == "lang" {
+        match kb.lang.parse_code(rest.clone()) {
+            .Some(l) => {
+                kb.keyboard.set_language(mut k, l)
+                return (render_status(k), false)
+            }
+            .None => return ("usage: lang ru|en\n", false),
+        }
+    }
+    if cmd == "mode" {
+        if rest == "letters" {
+            kb.keyboard.set_mode(mut k, .Letters)
+        } else if rest == "numbers" {
+            kb.keyboard.set_mode(mut k, .Numbers)
+        } else if rest == "symbols" {
+            kb.keyboard.set_mode(mut k, .Symbols)
+        } else {
+            return ("usage: mode letters|numbers|symbols\n", false)
+        }
+        return (render_status(k), false)
+    }
+    if cmd == "theme" {
+        if rest.is_empty() {
+            let t = kb.keyboard.theme(k)
+            return ("theme: ${t.name} (${t.key}) dark=${t.dark}\n".clone(), false)
+        }
+        let ok = kb.keyboard.set_theme(mut k, rest.clone())
+        if ok {
+            return ("theme set: ${k.theme_key}\n".clone(), false)
+        }
+        return ("unknown theme\n", false)
+    }
+    if cmd == "set" {
+        let parts = kb.text.split_ws(rest)
+        if parts.len() == 2 {
+            let val = parts[1] == "on" || parts[1] == "true" || parts[1] == "1"
+            let ok = kb.settings.Settings.set_bool(mut k.settings, parts[0].clone(), val)
+            if ok {
+                return ("${parts[0]}: ${parts[1]}\n".clone(), false)
+            }
+            return ("unknown setting\n", false)
+        }
+        return ("usage: set KEY on|off\n", false)
+    }
+    if cmd == "settings" {
+        return (print_settings(k), false)
+    }
+    if cmd == "text" {
+        return (render_status(k), false)
+    }
+    if cmd == "undo" {
+        if k.editor.undo() {
+            k.swipe = .None
+            kb.keyboard.refresh_candidates(mut k)
+        }
+        return (render_status(k), false)
+    }
+    if cmd == "redo" {
+        if k.editor.redo() {
+            k.swipe = .None
+            kb.keyboard.refresh_candidates(mut k)
+        }
+        return (render_status(k), false)
+    }
+    if cmd == "revert" {
+        let _ = kb.keyboard.revert(mut k)
+        return (render_status(k), false)
+    }
+    if cmd == "left" {
+        k.editor.move_left()
+        return (render_status(k), false)
+    }
+    if cmd == "right" {
+        k.editor.move_right()
+        return (render_status(k), false)
+    }
+    if cmd == "wordleft" {
+        k.editor.move_word_left()
+        return (render_status(k), false)
+    }
+    if cmd == "wordright" {
+        k.editor.move_word_right()
+        return (render_status(k), false)
+    }
+    if cmd == "home" {
+        k.editor.home()
+        return (render_status(k), false)
+    }
+    if cmd == "end" {
+        k.editor.end()
+        return (render_status(k), false)
+    }
+    if cmd == "select" {
+        if rest == "all" {
+            k.editor.select_all()
+        } else if rest == "left" {
+            k.editor.select_left()
+        } else if rest == "right" {
+            k.editor.select_right()
+        }
+        return (render_status(k), false)
+    }
+    if cmd == "copy" {
+        let t = k.editor.copy_selection()
+        if !t.is_empty() {
+            k.clipboard.remember(t.clone(), 0)
+        }
+        return ("copied: ${t}\n".clone(), false)
+    }
+    if cmd == "cut" {
+        let t = k.editor.cut()
+        if !t.is_empty() {
+            k.clipboard.remember(t.clone(), 0)
+        }
+        kb.keyboard.refresh_candidates(mut k)
+        return ("cut: ${t}\n".clone(), false)
+    }
+    if cmd == "paste" {
+        let _ = k.editor.paste()
+        kb.keyboard.refresh_candidates(mut k)
+        return (render_status(k), false)
+    }
+    if cmd == "flick" {
+        if rest == "left" {
+            kb.keyboard.side_flick(mut k, true)
+        } else if rest == "right" {
+            kb.keyboard.side_flick(mut k, false)
+        }
+        return (render_status(k), false)
+    }
+    if cmd == "delete" || cmd == "del" {
+        let _ = kb.keyboard.backspace(mut k)
+        return (render_status(k), false)
+    }
+    if cmd == "block" {
+        kb.keyboard.block_word(mut k, rest)
+        return (render_status(k), false)
+    }
+    if cmd == "add" {
+        kb.keyboard.add_user_word(mut k, rest)
+        return ("added to user dictionary\n", false)
+    }
+    if cmd == "emoji" {
+        let e = kb.keyboard.search_emoji(k, rest, 12)
+        let out = ""
+        for x in e {
+            out.push(x)
+            out.push(" ")
+        }
+        out.push("\n")
+        return (out, false)
+    }
+    if cmd == "ext" {
+        if rest == "list" || rest.is_empty() {
+            let out = ""
+            for key in k.active_extensions.keys {
+                out.push("active: ${key}\n")
+            }
+            for ext in k.extension_reg.items {
+                out.push("available: ${ext.key} (${ext.kind}, ${ext.slot_cost} slot)\n")
+            }
+            return (out, false)
+        }
+        if rest.starts_with("toggle ") {
+            let key = rest[7..].trim()
+            let _ = kb.keyboard.toggle_extension(mut k, key.clone())
+            let on = if k.active_extensions.contains(key) { "on" } else { "off" }
+            return ("${key}: ${on}\n".clone(), false)
+        }
+        return ("usage: ext list|toggle KEY\n", false)
+    }
+    if cmd == "clipboard" {
+        let out = ""
+        for e in k.clipboard.entries {
+            out.push("- ${e.text}\n")
+        }
+        if out.is_empty() {
+            out.push("(clipboard history empty)\n")
+        }
+        return (out, false)
+    }
+    if cmd == "launcher" {
+        if rest == "list" || rest.is_empty() {
+            let out = ""
+            for a in k.launcher.apps {
+                out.push("${a.label}\t${a.component}\n")
+            }
+            if out.is_empty() {
+                out.push("(no pinned apps)\n")
+            }
+            return (out, false)
+        }
+        if rest.starts_with("add ") {
+            let spec = rest[4..].trim()
+            let bar = spec.find("|") ?? spec.len()
+            if bar < spec.len() {
+                let label = spec[0..bar].clone()
+                let comp = spec[bar + 1..].clone()
+                let ok = k.launcher.add(comp, label, false)
+                return (if ok { "added\n" } else { "rejected (duplicate or limit 6)\n" }.clone(), false)
+            }
+        }
+        if rest.starts_with("remove ") {
+            let comp = rest[7..].trim()
+            let ok = k.launcher.remove(comp.clone())
+            return (if ok { "removed\n" } else { "not found\n" }.clone(), false)
+        }
+        return ("usage: launcher list|add LABEL|COMPONENT|remove COMPONENT\n", false)
+    }
+    if cmd == "clear" {
+        k.editor.clear()
+        k.swipe = .None
+        kb.keyboard.refresh_candidates(mut k)
+        return (render_status(k), false)
+    }
+    ("unknown command; try help\n", false)
+}
+
+fn run_repl(mut k: kb.keyboard.Keyboard) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    out("betterkb interactive keyboard — type 'help'\n")?
+    let buf = std.bytes.Bytes.new()
+    let pending = ""
+    let done = false
+    while !done {
+        if pending.is_empty() {
+            out("> ")?
+        }
+        let n = std.sys.Stdio.read_in(mut buf)?
+        if n == 0 {
+            if !pending.is_empty() {
+                let r = repl_command(mut k, pending.clone())
+                out(r.0)?
+            }
+            break
+        }
+        let chunk = buf.to_str()?
+        pending.push(chunk)
+        buf.clear()
+        while pending.contains("\n") {
+            let nl = pending.find("\n") ?? pending.len()
+            let line = pending[0..nl].clone()
+            pending = pending[nl + 1..].clone()
+            let r = repl_command(mut k, line)
+            out(r.0)?
+            if r.1 {
+                done = true
+                break
+            }
+        }
+    }
     0
+}
+
+fn help_text() -> str {
+    let s = ""
+    s.push("betterkb ${VERSION} — open-source Blood port of the Wave Russian Fleksy build\n\n")
+    s.push("Usage: betterkb [--data DIR] COMMAND [ARGS]\n\n")
+    s.push("Commands:\n")
+    s.push("  repl                         interactive keyboard simulation\n")
+    s.push("  features                     ported feature summary\n")
+    s.push("  dict LANG WORD               dictionary lookup (ru|en)\n")
+    s.push("  suggest LANG PREFIX          current-word suggestions\n")
+    s.push("  next LANG TEXT...            next-word predictions after TEXT\n")
+    s.push("  swipe LANG WORD              generate an ideal gesture and decode it\n")
+    s.push("  autocorrect LANG WORD        run autocorrect on WORD\n")
+    s.push("  emoji QUERY                  emoji search\n")
+    s.push("  emoji-word WORD              WaveEmoji suggestion for a word\n")
+    s.push("  themes                       list themes\n")
+    s.push("  theme NAME                   show theme colors\n")
+    s.push("  layout LANG                  print keyboard rows\n")
+    s.push("  privacy                      offline-build policy summary\n")
+    s.push("  version                      version\n")
+    s
+}
+
+fn features_text() -> str {
+    let s = ""
+    s.push("betterkb feature map (see docs/feature-matrix.md for full status):\n")
+    s.push("  [done] Russian + English layouts, WaveRussianLayout arrangement\n")
+    s.push("  [done] Frequency dictionaries ru/en, user words, blocked/junk words\n")
+    s.push("  [done] Swipe typing: RussianSwipeCompact port (shape, alignment, rare words, recovery)\n")
+    s.push("  [done] Next-word: RNW2 model (bigrams/trigrams/yo) + learned pairs with decay\n")
+    s.push("  [done] Typing: autocorrect, prefix/fuzzy predictions, emoji suggestions, auto-caps\n")
+    s.push("  [done] Spacebar gestures: double-space period, side-flick delete/period, vertical cycling\n")
+    s.push("  [done] Swipe ranking prefs, typed-choice learning, revert, undo/redo\n")
+    s.push("  [done] Editor, clipboard history, editor bar, word navigation, cut/copy/paste\n")
+    s.push("  [done] Themes, chameleon colors, extensions slots, launcher shortcuts\n")
+    s.push("  [done] Emoji keyword search + WaveEmoji Russian rules\n")
+    s.push("  [done] Offline privacy policy and tracker cleanup rules\n")
+    s.push("  [partial] English next-word model uses learned pairs + hints + unigram fallback\n")
+    s.push("  [not ported] Android IME/service/UI shell, Play billing, cloud store, fonts/tts\n")
+    s
+}
+
+fn load_keyboard(lang_s: str) -> kb.keyboard.Keyboard needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let st = kb.settings.defaults()
+    st.language = parse_lang(lang_s).code()
+    let k = kb.keyboard.load(data_dir(), st)?
+    kb.keyboard.set_language(mut k, parse_lang(lang_s))
+    k
+}
+
+fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    // data_dir also requires fs; all callers of dispatch provide both
+    let mut_i: u64 = 0
+    if args.len() >= 2 && args[0] == "--data" {
+        // handled via env by callers; keep simple
+        mut_i = 2
+    }
+    if mut_i >= args.len() {
+        out(help_text())?
+        return 0
+    }
+    let cmd = kb.text.lower(args[mut_i].clone())
+    if cmd == "help" || cmd == "--help" || cmd == "-h" {
+        out(help_text())?
+        return 0
+    }
+    if cmd == "version" || cmd == "--version" {
+        out("betterkb ${VERSION}\n")?
+        return 0
+    }
+    if cmd == "features" {
+        out(features_text())?
+        return 0
+    }
+    if cmd == "privacy" {
+        let s = "offline build: cloud apps are disabled except settings; tracker files are removed on startup\n"
+        s.push("allowed offline apps: store, settings, onboarding; filter_apps keeps only settings\n")
+        out(s)?
+        return 0
+    }
+    if cmd == "repl" {
+        let k = load_keyboard("ru")?
+        return run_repl(mut k)?
+    }
+    if cmd == "dict" {
+        let rest = join_from(args.clone(), mut_i + 1)
+        let parts = kb.text.split_ws(rest)
+        if parts.len() < 2 {
+            out("usage: dict LANG WORD\n")?
+            return 1
+        }
+        let lang = parse_lang(parts[0].clone())
+        let word = kb.text.lower(parts[1].clone())
+        let path = match lang {
+            .Ru => std.path.join(data_dir(), "ru_swipe_frequency.txt"),
+            .En => std.path.join(data_dir(), "en_50k.txt"),
+        }
+        let d = kb.dictionary.load_file(path, lang)?
+        let found = d.lookup(word.clone())
+        match found {
+            .Some(id) => {
+                let e = d.entries[id].clone()
+                let sp = match d.spelling_of(word.clone()) { .Some(s) => s, .None => "-" }
+                out("word: ${e.text}\ncount: ${e.count}\ncost: ${e.cost}\nrare: ${e.rare}\nspelling: ${sp}\nindex: ${id}\n")?
+            }
+            .None => out("not found: ${word}\n")?,
+        }
+        return 0
+    }
+    if cmd == "suggest" {
+        let rest = join_from(args.clone(), mut_i + 1)
+        let parts = kb.text.split_ws(rest)
+        if parts.len() < 2 {
+            out("usage: suggest LANG PREFIX\n")?
+            return 1
+        }
+        let lang = parse_lang(parts[0].clone())
+        let path = match lang {
+            .Ru => std.path.join(data_dir(), "ru_swipe_frequency.txt"),
+            .En => std.path.join(data_dir(), "en_50k.txt"),
+        }
+        let d = kb.dictionary.load_file(path, lang)?
+        let s = ""
+        for w in d.suggest_prefix(kb.text.lower(parts[1].clone()), 8) {
+            s.push(w)
+            s.push("\n")
+        }
+        out(s)?
+        return 0
+    }
+    if cmd == "next" {
+        let rest = join_from(args.clone(), mut_i + 1)
+        let parts = kb.text.split_ws(rest)
+        if parts.len() < 1 {
+            out("usage: next LANG TEXT...\n")?
+            return 1
+        }
+        let lang = parse_lang(parts[0].clone())
+        let text = join_from(args.clone(), mut_i + 2)
+        let k = load_keyboard(parts[0].clone())?
+        k.editor.text = text.clone()
+        let n = kb.text.char_count(text)
+        k.editor.sel_start = n
+        k.editor.sel_end = n
+        kb.keyboard.refresh_candidates(mut k)
+        let s = ""
+        for w in k.candidates {
+            s.push(w)
+            s.push("\n")
+        }
+        if s.is_empty() {
+            s.push("(no predictions)\n")
+        }
+        out(s)?
+        let _ = lang
+        return 0
+    }
+    if cmd == "swipe" {
+        let rest = join_from(args.clone(), mut_i + 1)
+        let parts = kb.text.split_ws(rest)
+        if parts.len() < 2 {
+            out("usage: swipe LANG WORD\n")?
+            return 1
+        }
+        let k = load_keyboard(parts[0].clone())?
+        let word = parts[1].clone()
+        match ideal_trace(k, word) {
+            .Some(tr) => {
+                let _ = kb.keyboard.swipe_points(mut k, tr.0.view_of(), tr.1.view_of(), 300)
+                out("text: ${kb.keyboard.text_of(k)}\n")?
+                let s = ""
+                for i in 0..k.candidates.len() {
+                    s.push("${i}. ${k.candidates[i]}\n")
+                }
+                out(s)?
+            }
+            .None => out("cannot swipe: letter outside current layout\n")?,
+        }
+        return 0
+    }
+    if cmd == "autocorrect" {
+        let rest = join_from(args.clone(), mut_i + 1)
+        let parts = kb.text.split_ws(rest)
+        if parts.len() < 2 {
+            out("usage: autocorrect LANG WORD\n")?
+            return 1
+        }
+        let k = load_keyboard(parts[0].clone())?
+        k.editor.set_text(parts[1].clone())
+        let changed = kb.keyboard.commit_current_word(mut k)
+        out("input: ${parts[1]}\noutput: ${k.editor.text}\nchanged: ${changed}\n")?
+        return 0
+    }
+    if cmd == "emoji" {
+        let q = join_from(args.clone(), mut_i + 1)
+        let k = load_keyboard("ru")?
+        let s = ""
+        for e in kb.keyboard.search_emoji(k, q, 20) {
+            s.push(e)
+            s.push(" ")
+        }
+        s.push("\n")
+        out(s)?
+        return 0
+    }
+    if cmd == "emoji-word" {
+        let w = join_from(args.clone(), mut_i + 1)
+        let k = load_keyboard("ru")?
+        match kb.keyboard.suggest_emoji(k, w.clone()) {
+            .Some(e) => out("${w} -> ${e}\n")?,
+            .None => out("${w} -> (none)\n")?,
+        }
+        return 0
+    }
+    if cmd == "themes" {
+        let k = load_keyboard("ru")?
+        let s = ""
+        for t in k.themes.themes {
+            s.push("${t.key}\t${t.name}\n")
+        }
+        out(s)?
+        return 0
+    }
+    if cmd == "theme" {
+        let name = join_from(args.clone(), mut_i + 1)
+        let k = load_keyboard("ru")?
+        match k.themes.find(name.clone()) {
+            .Some(t) => {
+                let s = ""
+                s.push("theme: ${t.name} (${t.key}) dark=${t.dark}\n")
+                s.push("background: ${t.bg1} ${t.bg2} ${t.bg3}\n")
+                s.push("key: ${t.key_bg} fg ${t.key_fg}\n")
+                s.push("action: ${t.action_bg} fg ${t.action_fg}\n")
+                s.push("space: ${t.space_bg} fg ${t.space_fg}\n")
+                s.push("swipe: ${t.swipe}\n")
+                out(s)?
+            }
+            .None => out("unknown theme\n")?,
+        }
+        return 0
+    }
+    if cmd == "layout" {
+        let rest = join_from(args.clone(), mut_i + 1)
+        let lang = parse_lang(rest)
+        let k = load_keyboard(lang.code())?
+        let l = kb.keyboard.layout(k)
+        let out_s = ""
+        let last_y: f64 = -1.0
+        for key in l.keys {
+            if key.kind is .Letter {
+                if last_y < 0.0 {
+                    out_s.push("row: ")
+                } else if key.y != last_y {
+                    out_s.push("\nrow: ")
+                }
+                out_s.push(key.label)
+                out_s.push(" ")
+                last_y = key.y
+            }
+        }
+        out_s.push("\n")
+        out(out_s)?
+        return 0
+    }
+    out("unknown command: ${cmd}\nTry betterkb help\n")?
+    1
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } {
+    let args = std.os.args()
+    let code = 1
+    try {
+        code = dispatch(args)?
+    } catch {
+        std.sys.IoError { .. } => return 1,
+        std.Malformed { .. } => return 1,
+    }
+    code
+}
+
+test "type_text types Russian and English with autocorrect" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        st.language = "ru"
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        betterkb.type_text(mut k, "превет ")
+        assert kb.keyboard.text_of(k) == "Привет "
+        kb.keyboard.set_language(mut k, .En)
+        k.editor.clear()
+        betterkb.type_text(mut k, "helllo ")
+        assert kb.keyboard.text_of(k) == "Hello "
+    }
+}
+
+test "ideal trace and repl commands" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        st.language = "ru"
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        let r1 = betterkb.repl_command(mut k, "type привет")
+        assert kb.keyboard.text_of(k) == "Привет"
+        let r2 = betterkb.repl_command(mut k, "key space")
+        assert kb.keyboard.text_of(k) == "Привет "
+        let r3 = betterkb.repl_command(mut k, "swipe кот")
+        assert kb.keyboard.text_of(k) == "Привет кот " || kb.keyboard.text_of(k) == "Привет кот"
+        let r4 = betterkb.repl_command(mut k, "theme Midnight")
+        assert r4.0.contains("midnight")
+        let r5 = betterkb.repl_command(mut k, "quit")
+        assert r5.1
+        let _ = (r1, r2, r3)
+    }
 }

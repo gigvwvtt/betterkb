@@ -1,0 +1,123 @@
+# betterkb — open-source Blood-порт Fleksy (Wave RU 11.2.1-3672)
+
+`betterkb` — открытая реализация клавиатурного движка из модифицированной сборки
+`Fleksy-11.2.1-3672-RU.apk` (`ru.wave.fleksy`, Wave RU build) на языке **Blood**.
+Цель — перенести алгоритмы и функции клавиатуры для русского и английского языков
+в переносимый открытый код с тестами, без проприетарных сервисов, рекламы и облака.
+
+> **Честно о полноте.** Перенесено и покрыто тестами ядро клавиатуры: раскладки,
+> набор, автокоррекция, предсказания слов и следующего слова, свайп-набор (полный
+> порт `RussianSwipeCompact`), ранжирование кандидатов, редактор с undo/redo,
+> буфер обмена, эмодзи, темы, расширения, лаунчер, офлайн-политика. **Не перенесены**
+> Android-оболочка (IME-сервис, Activity, настройки, Material You, Play Billing,
+> Firebase/аналитика, облачный магазин, шрифты) и проприетарные `.jet`-ресурсы
+> (английская next-word модель, веса нейросетей, 166 тем APK). Подробная матрица
+> функций и пробелов — в [docs/feature-matrix.md](docs/feature-matrix.md),
+> отчёт о реверс-инжиниринге — в [docs/reverse-engineering.md](docs/reverse-engineering.md).
+
+## Быстрый старт
+
+Требуется Blood 0.0.25 (Windows: Clang 16+, lld-link, MSVC Build Tools; проверка:
+`~/.config/opencode/scripts/doctor.ps1`).
+
+```powershell
+cd D:\repos\personal\betterkb
+blood test                       # 54 теста: движок, свайп, RNW2, редактор, CLI
+blood check
+blood lint                       # только advice-подсказки, без warning'ов
+
+cd app\betterkb
+blood run -- features            # карта функций
+blood run -- swipe ru привет     # свайп по идеальной траектории
+blood run -- next ru "я "        # предсказание следующего слова (RNW2)
+blood run -- autocorrect ru превет
+blood run -- layout ru
+blood run -- theme Midnight
+blood run -- emoji heart
+blood run -- repl                # интерактивный симулятор клавиатуры
+
+blood build -o ..\..\build\betterkb.exe
+..\..\build\betterkb.exe help
+```
+
+Данные ищутся в каталоге `data` (или `../../data` при запуске из `app/betterkb`);
+переопределяется переменной `BETTERKB_DATA`.
+
+### Пример REPL
+
+```text
+betterkb> type привет
+text: Привет|
+candidates: [0] приветствую [1] приветик ... [5] 👋
+betterkb> key space
+text: Привет |
+candidates: [0] я [1] это [2] ребята          # next-word модель
+betterkb> swipe кот
+text: Привет кот |
+candidates: [0] кот [1] крот
+betterkb> choose 1
+text: Привет крот |
+betterkb> revert
+text: Привет |
+betterkb> flick right
+text: Привет. |
+```
+
+Команды REPL: `type`, `key`, `tap x y`, `swipe`, `choose N`, `next`, `prev`,
+`lang ru|en`, `mode letters|numbers|symbols`, `theme [имя]`, `settings`,
+`set KEY on|off`, `undo`, `redo`, `revert`, `left/right/wordleft/wordright/home/end`,
+`select all|left|right`, `copy`, `cut`, `paste`, `flick left|right`, `delete`,
+`block WORD`, `add WORD`, `emoji QUERY`, `ext list|toggle KEY`,
+`launcher list|add LABEL|COMPONENT|remove COMPONENT`, `clipboard`, `clear`, `help`, `quit`.
+
+## Что внутри
+
+| Пакет | Назначение |
+|---|---|
+| `pkg/kb/text.blood` | UTF-8, регистр ASCII/кириллицы, `ё`, границы слов, русский алфавит (33 буквы, `ё` на индексе 6) |
+| `pkg/kb/lang.blood` | `Lang { Ru, En }`, теги `ru-RU`/`en-US`, имена раскладок Wave |
+| `pkg/kb/layout.blood` | клавиши, EN QWERTY, RU ЙЦУКЕН, символы/цифры, геометрия, `arrange_ru` (порт `WaveRussianLayout.arrange`: 14%/11% слоты, shift/delete по краям) |
+| `pkg/kb/dictionary.blood` | частотные словари (`word count`), стоимость слова, бакеты по первой/последней букве, `ё`-написания, пользовательские слова, префиксные и fuzzy-подсказки |
+| `pkg/kb/swipe_geom.blood` | геометрия жеста: measure, 24-точечный ресемплинг, deviation, aligned distance, скругление углов |
+| `pkg/kb/swipe.blood` | обобщённый порт `RussianSwipeCompact` (формы слов, эндпойнт-бакеты, редкие слова, shifted/aligned recovery) + `Trace` классификация жестов |
+| `pkg/kb/swipe_rank.blood` | `WaveSwipeRank`: обучение выбору кандидатов, контекстные предпочтения, auto-ё, typed choice, revert |
+| `pkg/kb/nextword.blood` | парсер RNW2 (`ru_next_words.bin`, 60001 слово, биграммы, триграммы, 698 пар `ё`), `WaveNextModel`/`WaveNextWords`/`WaveNextLearned` |
+| `pkg/kb/blocked.blood` | `WaveBlockedWords`: блок-лист и junk-токены `ru_engine_junk.txt` |
+| `pkg/kb/emoji.blood` | `WaveEmoji` (`exact`/`stem` правила для русского) + поиск по ключевым словам (emojilib) |
+| `pkg/kb/themes.blood` | схема тем Fleksy и chameleon-цвета приложений |
+| `pkg/kb/extensions.blood` | реестр расширений, слоты (3), миграция `WaveExtensions` (удаление highlights/GIF) |
+| `pkg/kb/settings.blood` | ключи/дефолты `WaveSettings`, `WaveTypingDefaults` |
+| `pkg/kb/editor.blood` | редактор, undo/redo с коалесценцией `WaveHistory`, буфер обмена `WaveClipboard` (10 записей), удаление слов `WaveEdit` |
+| `pkg/kb/launcher.blood` | `WaveLauncher`: до 6 закреплённых приложений, фильтр, порядок |
+| `pkg/kb/privacy.blood` | офлайн-политика `WaveOffline`/`WavePrivacy`, список tracker-файлов |
+| `pkg/kb/keyboard.blood` | интеграция: ввод, автокоррекция, подсказки, свайп, next-word, жесты пробела, темы, расширения, блокировки |
+| `app/betterkb/main.blood` | CLI и интерактивный REPL |
+
+## Данные и лицензии
+
+Код проекта — MIT (см. [LICENSE](LICENSE)). Данные:
+
+- `data/ru_swipe_frequency.txt` — FrequencyWords (Hermit Dave, OpenSubtitles 2018),
+  AOSP LatinIME (Apache-2.0), OpenRussian.org (CC BY-SA 4.0) и локальные дополнения.
+  Текст лицензии и атрибуция — в `data/ru_swipe_frequency_notice.txt` (из APK).
+- `data/en_50k.txt` — FrequencyWords, `en_50k.txt`, ревизия
+  `525f9b560de45753a5ea01069454e72e9aa541c6`, CC BY-SA 4.0
+  (`data/en_frequency_notice.txt`).
+- `data/ru_next_words.bin` — Russian next-word таблица RNW2 из APK (данные мода Wave);
+  формат восстановлен из `WaveNextModel.java` и проверен побайтово.
+- `data/emoji_rules.tsv` — извлечено из `WaveEmoji.java` (правила русского ввода эмодзи).
+- `data/emoji_keywords.tsv` — [muan/emojilib](https://github.com/muan/emojilib), MIT
+  (`data/emoji_keywords_notice.txt`).
+- `data/themes.tsv`, `data/chameleon.tsv`, `data/extensions.tsv` — авторский
+  открытый набор тем/цветов и метаданные расширений (проприетарные `themes.json`/
+  `fleksy-plain-themes.json` из APK не копировались).
+- `data/ru_engine_junk.txt`, `data/lang_packs.txt` — из APK.
+
+## Реверс-инжиниринг
+
+APK SHA-256: `ED26AA5C656110A40375A1EA8D538CD27DAF3A1F8C6AAC078B12FF0304CFD7E5`.
+JADX 1.5.7 + `dexdump -d` (Android SDK 36) использованы для декомпиляции 5000+
+Java-классов и проверки спорных методов по байткоду. 60+ классов `fleksy.ru.test.Wave*`
+реализуют русскую раскладку, свайп, next-word, буфер обмена, редактор, темы и
+офлайн-режим поверх нативного `libFleksy.so`. Полный отчёт — в
+[docs/reverse-engineering.md](docs/reverse-engineering.md).

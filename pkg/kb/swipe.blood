@@ -1074,7 +1074,7 @@ test "trace classifies direction and side flicks" {
     // Short flick not out-and-back, classify left
     let t2 = kb.swipe.trace_new()
     let w = lru.width
-    let h = lru.height
+    let _h = lru.height
     t2.add(500.0, 200.0, 100)
     t2.add(500.0 - w * 1.2, 202.0, 130)
     assert t2.gesture(lru) == 6

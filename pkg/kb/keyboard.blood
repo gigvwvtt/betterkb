@@ -398,13 +398,13 @@ fn en_hints(prev: str) -> Vec<str> {
             out.push(w.clone())
         }
     } else if prev == "thank" {
-        out.push("you".clone())
+        out.push("you")
     } else if prev == "good" {
         for w in ["morning", "night", "luck", "idea", "job", "to"] {
             out.push(w.clone())
         }
     } else if prev == "see" {
-        out.push("you".clone())
+        out.push("you")
     } else if prev == "what" {
         for w in ["is", "are", "do", "time"] {
             out.push(w.clone())
@@ -422,7 +422,7 @@ fn en_hints(prev: str) -> Vec<str> {
             out.push(w.clone())
         }
     } else if prev == "are" {
-        out.push("you".clone())
+        out.push("you")
     }
     out
 }

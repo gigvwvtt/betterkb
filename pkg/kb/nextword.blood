@@ -526,7 +526,7 @@ pub fn Learned.learn(mut l: Learned, w1: str, w2: str) {
                 if v > 0 {
                     l.pairs.insert(k.clone(), v)
                 } else {
-                    let old = l.pairs.remove(k.clone())
+                    let _old = l.pairs.remove(k.clone())
                 }
             }
         }
@@ -535,7 +535,7 @@ pub fn Learned.learn(mut l: Learned, w1: str, w2: str) {
         let keys = l.pairs.keys()
         for k in keys {
             if k.contains(" ") && l.count(k) <= 1 && k != key {
-                let old = l.pairs.remove(k.clone())
+                let _old = l.pairs.remove(k.clone())
             }
         }
     }
@@ -577,7 +577,7 @@ pub fn Learned.forget(mut l: Learned, word: str) {
             let a = k[0..sp]
             let b = k[sp + 1..]
             if a == lc || b == lc {
-                let old = l.pairs.remove(k.clone())
+                let _old = l.pairs.remove(k.clone())
             }
         }
     }

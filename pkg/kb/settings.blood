@@ -35,8 +35,8 @@ pub fn defaults() -> Settings {
         hold_swipe_delete: true,
         auto_learn: true,
         offline: true,
-        theme: "fresh".clone(),
-        language: "ru".clone(),
+        theme: "fresh",
+        language: "ru",
         migrated_defaults: true,
     }
 }
@@ -114,17 +114,17 @@ pub fn Settings.set_bool(mut s: Settings, key: str, value: bool) -> bool {
 /// Names of all toggleable settings in UI order (WaveSettings.KEYS + typing).
 pub fn bool_keys() -> Vec<str> {
     let out: Vec<str> = []
-    out.push("next_word_predictions".clone())
-    out.push("emoji_suggestions".clone())
-    out.push("clipboard_suggestions".clone())
-    out.push("auto_yo".clone())
-    out.push("typo_guard".clone())
-    out.push("record_gestures".clone())
-    out.push("autoCapsBox".clone())
-    out.push("swipeLeft".clone())
-    out.push("holdSwipeDelete".clone())
-    out.push("auto_learn".clone())
-    out.push("offline".clone())
+    out.push("next_word_predictions")
+    out.push("emoji_suggestions")
+    out.push("clipboard_suggestions")
+    out.push("auto_yo")
+    out.push("typo_guard")
+    out.push("record_gestures")
+    out.push("autoCapsBox")
+    out.push("swipeLeft")
+    out.push("holdSwipeDelete")
+    out.push("auto_learn")
+    out.push("offline")
     out
 }
 
@@ -146,8 +146,8 @@ test "defaults match WaveSettings and WaveTypingDefaults" {
         hold_swipe_delete: false,
         auto_learn: true,
         offline: true,
-        theme: "fresh".clone(),
-        language: "ru".clone(),
+        theme: "fresh",
+        language: "ru",
         migrated_defaults: false,
     }
     let restored = kb.settings.migrate_typing_defaults(mut m)

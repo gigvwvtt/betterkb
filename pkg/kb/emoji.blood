@@ -74,7 +74,7 @@ pub fn load_index(text: str) -> EmojiIndex {
         }
         let tab = line.find("\t") ?? line.len()
         let emoji = line[0..tab].clone()
-        let rest = if tab < line.len() { line[tab + 1..].clone() } else { "".clone() }
+        let rest = if tab < line.len() { line[tab + 1..].clone() } else { "" }
         let kws: Vec<str> = []
         for w in kb.text.split_ws(rest) {
             kws.push(kb.text.lower(w))
