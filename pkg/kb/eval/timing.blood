@@ -1,0 +1,96 @@
+namespace kb.eval
+
+// In-process load timing approximations. These measure `kb.keyboard.load`
+// inside one process, not IME window visibility or device hardware; treat the
+// first sample as a cold-ish approximation and later samples as warm-cache.
+
+pub struct TimingStats {
+    pub count: u64,
+    pub min_ns: u64,
+    pub median_ns: u64,
+    pub max_ns: u64,
+}
+
+pub fn summarize_ns(samples: Vec<u64>) -> TimingStats {
+    let n = samples.len()
+    if n == 0 {
+        return TimingStats { count: 0, min_ns: 0, median_ns: 0, max_ns: 0 }
+    }
+    let sorted = samples.clone()
+    sorted.sort()
+    let median = if n % 2 == 1 {
+        sorted[n / 2]
+    } else {
+        let a = sorted[n / 2 - 1]
+        let b = sorted[n / 2]
+        a / 2 + b / 2 + (a % 2 + b % 2) / 2
+    }
+    TimingStats {
+        count: n,
+        min_ns: sorted[0],
+        median_ns: median,
+        max_ns: sorted[n - 1],
+    }
+}
+
+pub struct LoadTiming {
+    pub cold_ns: u64,
+    pub warm: TimingStats,
+    pub lazy: TimingStats,
+    pub cold_samples: Vec<u64>,
+    pub warm_samples: Vec<u64>,
+    pub lazy_samples: Vec<u64>,
+}
+
+/// Load keyboards in-process: the first full `kb.keyboard.load` is the cold
+/// sample, then `warm_repeats` full loads and `warm_repeats` lazy loads.
+pub fn measure_load_timing(data_dir: str, warm_repeats: u64) -> LoadTiming needs { std.sys.Fs } fails { std.sys.IoError, std.sys.Malformed } {
+    let st = kb.settings.defaults()
+    let t0 = std.perf.now_ns()
+    let _ = kb.keyboard.load(data_dir.clone(), st.clone())?
+    let t1 = std.perf.now_ns()
+    let cold_ns = t1 - t0
+
+    let warm_samples: Vec<u64> = []
+    let lazy_samples: Vec<u64> = []
+    let reps = if warm_repeats == 0 { 1 } else { warm_repeats }
+    let i: u64 = 0
+    while i < reps {
+        let w0 = std.perf.now_ns()
+        let _ = kb.keyboard.load(data_dir.clone(), st.clone())?
+        let w1 = std.perf.now_ns()
+        warm_samples.push(w1 - w0)
+        let l0 = std.perf.now_ns()
+        let _ = kb.keyboard.load_lazy(data_dir.clone(), st.clone())?
+        let l1 = std.perf.now_ns()
+        lazy_samples.push(l1 - l0)
+        i += 1
+    }
+    let cold_samples: Vec<u64> = []
+    cold_samples.push(cold_ns)
+    LoadTiming {
+        cold_ns: cold_ns,
+        warm: summarize_ns(warm_samples.clone()),
+        lazy: summarize_ns(lazy_samples.clone()),
+        cold_samples: cold_samples,
+        warm_samples: warm_samples,
+        lazy_samples: lazy_samples,
+    }
+}
+
+pub fn format_ms(ns: u64) -> str {
+    let whole = ns / 1000000
+    let frac = (ns % 1000000) / 1000
+    let f1 = frac / 100
+    let f2 = (frac / 10) % 10
+    let f3 = frac % 10
+    "${whole}.${f1}${f2}${f3}"
+}
+
+pub fn load_timing_text(t: LoadTiming) -> str {
+    let out = "load timing approximation (in-process kb.keyboard.load; not IME window show or device hardware)\n"
+    out.push("cold_first_load_ms=${format_ms(t.cold_ns)} samples=1\n")
+    out.push("warm_full_load_ms median=${format_ms(t.warm.median_ns)} min=${format_ms(t.warm.min_ns)} max=${format_ms(t.warm.max_ns)} samples=${t.warm.count}\n")
+    out.push("warm_lazy_load_ms median=${format_ms(t.lazy.median_ns)} min=${format_ms(t.lazy.min_ns)} max=${format_ms(t.lazy.max_ns)} samples=${t.lazy.count}\n")
+    out
+}

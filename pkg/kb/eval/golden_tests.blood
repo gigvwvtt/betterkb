@@ -1,0 +1,68 @@
+namespace kb.eval
+
+// Golden snapshot tests: check/update semantics use an in-memory filesystem;
+// the checked-in fixtures are verified against production builders.
+
+test "golden check and update modes keep check read-only" {
+    provide { std.sys.MemFs } {
+        let path = "/fixtures/golden.txt"
+        let missing = golden_check(path, "alpha\nbeta\n", false)
+        assert !missing.matched && !missing.updated
+        assert missing.first_diff == "fixture missing or unreadable"
+
+        let first = golden_check(path, "alpha\nbeta\n", true)
+        assert first.matched && first.updated
+        assert std.sys.Fs.read_text(path)? == "alpha\nbeta\n"
+
+        let same = golden_check(path, "alpha\nbeta\n", false)
+        assert same.matched && !same.updated && same.first_diff == ""
+
+        let changed = golden_check(path, "alpha\ngamma\n", false)
+        assert !changed.matched && !changed.updated
+        assert changed.first_diff.contains("line 2")
+        assert changed.first_diff.contains("expected=[beta]")
+        assert changed.first_diff.contains("actual=[gamma]")
+        assert std.sys.Fs.read_text(path)? == "alpha\nbeta\n"
+
+        let updated = golden_check(path, "alpha\ngamma\n", true)
+        assert updated.matched && updated.updated
+        assert std.sys.Fs.read_text(path)? == "alpha\ngamma\n"
+        assert golden_first_diff("a\n", "a\nb\n") == "line count expected=1 actual=2"
+    }
+}
+
+fn golden_fixture(name: str) -> str {
+    "pkg/kb/eval/fixtures/${name}"
+}
+
+test "golden fixtures match production snapshots" {
+    provide { std.sys.Host } {
+        let update = golden_update_from_env()
+        let r1 = golden_check(golden_fixture("golden_autocorrect.txt"), golden_autocorrect_text()?, update)
+        assert r1.matched
+        let r2 = golden_check(golden_fixture("golden_candidates.txt"), golden_candidates_text()?, update)
+        assert r2.matched
+        let r3 = golden_check(golden_fixture("golden_swipe.txt"), golden_swipe_text()?, update)
+        assert r3.matched
+        let r4 = golden_check(golden_fixture("golden_nextword.txt"), golden_nextword_text()?, update)
+        assert r4.matched
+        let r5 = golden_check(golden_fixture("golden_spatial_gate.txt"), golden_spatial_gate_text()?, update)
+        assert r5.matched
+    }
+}
+
+// Temporary bootstrap helper; removed once fixtures are checked in.
+test "golden bootstrap dump" {
+    provide { std.sys.Host } {
+        let a = golden_autocorrect_text()?
+        let b = golden_candidates_text()?
+        let c = golden_swipe_text()?
+        let d = golden_nextword_text()?
+        let e = golden_spatial_gate_text()?
+        dbg("===GOLDEN golden_autocorrect.txt===\n${a}\n===END===")
+        dbg("===GOLDEN golden_candidates.txt===\n${b}\n===END===")
+        dbg("===GOLDEN golden_swipe.txt===\n${c}\n===END===")
+        dbg("===GOLDEN golden_nextword.txt===\n${d}\n===END===")
+        dbg("===GOLDEN golden_spatial_gate.txt===\n${e}\n===END===")
+    }
+}

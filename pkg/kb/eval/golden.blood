@@ -1,0 +1,96 @@
+namespace kb.eval
+
+// Golden snapshot check/update plumbing. Check mode never writes; update is
+// explicit (test env `BETTERKB_GOLDEN_UPDATE=1` or a caller-passed flag), so
+// normal CI runs always compare against the checked-in fixtures.
+
+pub struct GoldenResult {
+    pub path: str,
+    pub matched: bool,
+    pub updated: bool,
+    pub expected_len: u64,
+    pub actual_len: u64,
+    pub first_diff: str,
+}
+
+fn bounded_line(s: str) -> str {
+    let n = kb.text.char_count(s)
+    if n <= 120 {
+        return s.clone()
+    }
+    "${kb.text.char_slice(s, 0, 120)}..."
+}
+
+/// First differing line between two snapshot texts, or `""` when identical.
+pub fn golden_first_diff(expected: str, actual: str) -> str {
+    let el = expected.lines()
+    let al = actual.lines()
+    let n = if el.len() < al.len() { el.len() } else { al.len() }
+    let i: u64 = 0
+    while i < n {
+        if el[i] != al[i] {
+            return "line ${i + 1} expected=[${bounded_line(el[i].clone())}] actual=[${bounded_line(al[i].clone())}]"
+        }
+        i += 1
+    }
+    if el.len() != al.len() {
+        return "line count expected=${el.len()} actual=${al.len()}"
+    }
+    ""
+}
+
+/// Compare `actual` with the snapshot at `path`, or write it when `update` is
+/// true. Missing or unreadable fixtures count as mismatches in check mode.
+pub fn golden_check(path: str, actual: str, update: bool) -> GoldenResult needs { std.sys.Fs } {
+    if update {
+        let wrote = true
+        std.sys.write_text(path.clone(), actual.clone()) catch {
+            std.sys.IoError { .. } => wrote = false,
+        }
+        let diff = if wrote { "" } else { "write failed" }
+        return GoldenResult {
+            path: path.clone(),
+            matched: wrote,
+            updated: wrote,
+            expected_len: 0,
+            actual_len: actual.len(),
+            first_diff: diff,
+        }
+    }
+    let expected = std.sys.Fs.read_text(path.clone()) catch {
+        std.sys.IoError { .. } => return GoldenResult {
+            path: path.clone(),
+            matched: false,
+            updated: false,
+            expected_len: 0,
+            actual_len: actual.len(),
+            first_diff: "fixture missing or unreadable",
+        },
+        std.Malformed { .. } => return GoldenResult {
+            path: path.clone(),
+            matched: false,
+            updated: false,
+            expected_len: 0,
+            actual_len: actual.len(),
+            first_diff: "fixture is not valid UTF-8",
+        },
+    }
+    let same = expected == actual
+    let diff = if same { "" } else { golden_first_diff(expected.clone(), actual.clone()) }
+    GoldenResult {
+        path: path.clone(),
+        matched: same,
+        updated: false,
+        expected_len: expected.len(),
+        actual_len: actual.len(),
+        first_diff: diff,
+    }
+}
+
+/// Opt-in fixture refresh flag for local runs; CI never sets it.
+pub fn golden_update_from_env() -> bool needs { std.sys.Env } {
+    match std.sys.Env.var("BETTERKB_GOLDEN_UPDATE") {
+        .Some(v) => v == "1" || v == "true",
+        .None => false,
+    }
+}

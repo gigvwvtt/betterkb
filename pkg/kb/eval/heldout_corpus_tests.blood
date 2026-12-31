@@ -1,0 +1,212 @@
+namespace kb.eval
+
+// Held-out corpus determinism/disjointness and replay trace fixture tests.
+
+fn replay_spec(spec: TraceSpec, d: kb.dictionary.Dict, sl: kb.swipe.SwipeLayout, alphabet: str) -> bool {
+    let tr = match swipe_trace_for(sl, alphabet, spec.word.clone(), spec.variant, spec.seed) {
+        .Some(v) => v
+        .None => return false
+    }
+    let tr2 = match swipe_trace_for(sl, alphabet, spec.word.clone(), spec.variant, spec.seed) {
+        .Some(v) => v
+        .None => return false
+    }
+    if tr.0.len() != tr2.0.len() || tr.0.len() == 0 {
+        return false
+    }
+    let n = tr.0.len()
+    if tr.0[0] != tr2.0[0] || tr.1[n - 1] != tr2.1[n - 1] {
+        return false
+    }
+    let c = SwipeCase {
+        id: spec.id.clone()
+        lang: spec.lang.clone()
+        category: "heldout_replay"
+        kind: .Positive
+        variant: spec.variant
+        word: spec.word.clone()
+        expected: spec.expected.clone()
+        xs: tr.0
+        ys: tr.1
+    }
+    let r = swipe_run(d, sl, c)
+    let mut_found = false
+    let limit = if r.words.len() < 3 { r.words.len() } else { 3 }
+    let i: u64 = 0
+    while i < limit {
+        if r.words[i] == spec.expected {
+            mut_found = true
+        }
+        i += 1
+    }
+    mut_found
+}
+
+test "replay trace manifest fixtures are deterministic through swipe" {
+    provide { std.sys.Host } {
+        let text = std.sys.Fs.read_text(TRACE_MANIFEST_PATH)?
+        let specs = parse_trace_manifest(text)
+        assert specs.len() == 10
+        let seen: Set<str> = Set.new()
+        let si: u64 = 0
+        while si < specs.len() {
+            let spec = specs[si]
+            assert !spec.id.is_empty() && !spec.word.is_empty()
+            assert spec.word == spec.expected
+            assert !seen.contains(spec.id.clone())
+            let _ = seen.insert(spec.id.clone())
+            si += 1
+        }
+        let ru = kb.dictionary.load_file("data/ru_swipe_frequency.txt", .Ru)?
+        let en = kb.dictionary.load_file("data/en_50k.txt", .En)?
+        let rl = kb.layout.layout(.Ru)
+        let el = kb.layout.layout(.En)
+        let sl_ru = match kb.swipe.layout_from_keys(rl.keys.view_of(), kb.text.RU_ALPHABET) {
+            .Some(v) => v
+            .None => return
+        }
+        let sl_en = match kb.swipe.layout_from_keys(el.keys.view_of(), kb.text.EN_ALPHABET) {
+            .Some(v) => v
+            .None => return
+        }
+        let i: u64 = 0
+        while i < specs.len() {
+            let spec = specs[i]
+            if spec.lang == "en" {
+                assert replay_spec(spec, en, sl_en, kb.text.EN_ALPHABET)
+            } else {
+                assert replay_spec(spec, ru, sl_ru, kb.text.RU_ALPHABET)
+            }
+            i += 1
+        }
+    }
+}
+
+test "heldout corpus is deterministic, disjoint and bounded" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data", sweep_settings())?
+        let rl = kb.layout.layout(.Ru)
+        let el = kb.layout.layout(.En)
+        let ru_a = heldout_all_cases("ru", k.ru_dict, rl, 10, 3)
+        let ru_b = heldout_all_cases("ru", k.ru_dict, rl, 10, 3)
+        let en_a = heldout_all_cases("en", k.en_dict, el, 10, 3)
+        let en_b = heldout_all_cases("en", k.en_dict, el, 10, 3)
+        assert ru_a.len() == ru_b.len() && ru_a.len() >= 16 && ru_a.len() <= 60
+        assert en_a.len() == en_b.len() && en_a.len() >= 16 && en_a.len() <= 60
+        assert en_a.len() == en_b.len()
+        for i in 0..ru_a.len() {
+            assert ru_a[i].id == ru_b[i].id
+            assert ru_a[i].typed == ru_b[i].typed
+            assert ru_a[i].expected == ru_b[i].expected
+        }
+        for i in 0..en_a.len() {
+            assert en_a[i].id == en_b[i].id
+            assert en_a[i].typed == en_b[i].typed
+            assert en_a[i].expected == en_b[i].expected
+        }
+        let targets: Set<str> = Set.new()
+        let sub: u64 = 0
+        let trans: u64 = 0
+        let omis: u64 = 0
+        let oov: u64 = 0
+        for c in ru_a.clone() {
+            if c.kind is .Negative {
+                assert k.ru_dict.lookup(c.typed.clone()) is .None
+                oov += 1
+            } else if c.category == "heldout_neighbor_sub" {
+                sub += 1
+                assert targets.insert(c.expected.clone())
+            } else if c.category == "heldout_transpose" {
+                trans += 1
+                assert targets.insert(c.expected.clone())
+            } else if c.category == "heldout_omission" {
+                omis += 1
+                assert targets.insert(c.expected.clone())
+            }
+        }
+        assert sub > 0 && trans > 0 && omis > 0 && oov == 3
+        let en_oov: u64 = 0
+        for c in en_a.clone() {
+            if c.kind is .Negative {
+                assert k.en_dict.lookup(c.typed.clone()) is .None
+                en_oov += 1
+            } else {
+                assert targets.insert(c.expected.clone())
+            }
+        }
+        assert en_oov == 3
+        let dev = curated_cases()
+        let dev_syn_ru = synthetic_cases("ru", k.ru_dict, rl, 18)
+        let dev_syn_en = synthetic_cases("en", k.en_dict, el, 18)
+        for c in ru_a.clone() {
+            for d in dev.clone() {
+                assert c.id != d.id
+            }
+            if c.kind is .Typo {
+                for d in dev_syn_ru.clone() {
+                    assert c.expected != d.expected
+                }
+            }
+        }
+        for c in en_a.clone() {
+            for d in dev.clone() {
+                assert c.id != d.id
+            }
+            if c.kind is .Typo {
+                for d in dev_syn_en.clone() {
+                    assert c.expected != d.expected
+                }
+            }
+        }
+        assert ru_a.len() + en_a.len() > 0
+    }
+}
+
+test "heldout autocorrect scorecard meets regression floors" {
+    provide { std.sys.Host } {
+        let ru = kb.keyboard.load("data", sweep_settings())?
+        kb.keyboard.set_language(mut ru, .Ru)
+        kb.keyboard.set_incognito(mut ru, true)
+        let en = kb.keyboard.load("data", sweep_settings())?
+        kb.keyboard.set_language(mut en, .En)
+        kb.keyboard.set_incognito(mut en, true)
+        let cases: Vec<EvalCase> = []
+        for c in heldout_all_cases("ru", ru.ru_dict, kb.layout.layout(.Ru), 10, 3) {
+            cases.push(c)
+        }
+        for c in heldout_all_cases("en", en.en_dict, kb.layout.layout(.En), 10, 3) {
+            cases.push(c)
+        }
+        let actuals: Vec<str> = []
+        let i: u64 = 0
+        while i < cases.len() {
+            let c = cases[i]
+            if c.lang == "ru" {
+                reset_for_sweep(mut ru)
+                ru.editor.set_text(c.typed.clone())
+                let did = kb.keyboard.commit_current_word(mut ru)
+                if did {
+                    actuals.push(ru.editor.text.clone())
+                } else {
+                    actuals.push(c.typed.clone())
+                }
+            } else {
+                reset_for_sweep(mut en)
+                en.editor.set_text(c.typed.clone())
+                let did = kb.keyboard.commit_current_word(mut en)
+                if did {
+                    actuals.push(en.editor.text.clone())
+                } else {
+                    actuals.push(c.typed.clone())
+                }
+            }
+            i += 1
+        }
+        let score = score_cases(cases.clone(), actuals)
+        assert score.total == cases.len()
+        assert score.positives() > 0 && score.negatives() == 6
+        assert score.accurate_rate() >= 0.6
+        assert score.preserve_rate() >= 0.66
+        assert score.false_correction <= 2
+    }
+}

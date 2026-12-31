@@ -1,0 +1,157 @@
+namespace kb.eval
+
+// Reusable touch-noise sweep harness over production tap typing. Autocorrect
+// and candidate probes run at the deterministic 0/0.13/0.22/0.31 key-spacing
+// offsets from `spatial_noise_eval`; the spatial gate threshold 0.09 sits
+// between 0.22^2 and 0.31^2.
+
+pub struct SweepCell {
+    pub label: str,
+    pub radius: f64,
+    pub lang: str,
+    pub gate: bool,
+    pub score: Scorecard,
+}
+
+pub struct CandidateProbe {
+    pub id: str,
+    pub prefix: str,
+    pub target: str,
+}
+
+pub struct CandidateSweepCell {
+    pub label: str,
+    pub radius: f64,
+    pub lang: str,
+    pub total: u64,
+    pub top1: u64,
+    pub top3: u64,
+    pub present: u64,
+}
+
+pub fn sweep_settings() -> kb.settings.Settings {
+    let st = kb.settings.defaults()
+    let _ = st.set_bool("autoCapsBox", false)
+    let _ = st.set_bool("emoji_suggestions", false)
+    st
+}
+
+pub fn reset_for_sweep(mut k: kb.keyboard.Keyboard) {
+    k.editor.set_text("")
+    k.word_tap_x.clear()
+    k.word_tap_y.clear()
+    k.previous_word = .None
+    k.candidates.clear()
+    k.candidate_kind = .None
+    k.swipe = .None
+    k.has_autocorrect = false
+    k.defer_candidates = false
+    k.shift = .Off
+}
+
+pub fn run_autocorrect_sweep(mut k: kb.keyboard.Keyboard, cases: Vec<EvalCase>, radius: f64, gate: bool) -> Scorecard {
+    k.spatial_gate_enabled = gate
+    let actuals: Vec<str> = []
+    let ci: u64 = 0
+    while ci < cases.len() {
+        let c = cases[ci]
+        reset_for_sweep(mut k)
+        let i: u64 = 0
+        for ch in c.typed.chars() {
+            let off = noise_offset(radius, i)
+            let _ = kb.keyboard.tap_key_at(mut k, std.text.from_scalar(ch), off.0, off.1)
+            i += 1
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        let txt = kb.keyboard.text_of(k)
+        let n = kb.text.char_count(txt)
+        if n > 0 {
+            actuals.push(kb.text.char_slice(txt, 0, n - 1))
+        } else {
+            actuals.push("")
+        }
+        ci += 1
+    }
+    score_cases(cases, actuals)
+}
+
+/// Autocorrect sweep cells for every noise level with the gate on and off.
+/// Callers pass cases already filtered with `tap_eval_cases_for`.
+pub fn autocorrect_sweep_cells(mut k: kb.keyboard.Keyboard, lang: str, cases: Vec<EvalCase>) -> Vec<SweepCell> {
+    let out: Vec<SweepCell> = []
+    for level in noise_levels() {
+        for gate in [true, false] {
+            let score = run_autocorrect_sweep(mut k, cases.clone(), level.radius, gate)
+            out.push(SweepCell {
+                label: level.label.clone()
+                radius: level.radius
+                lang: lang.clone()
+                gate: gate
+                score: score
+            })
+        }
+    }
+    out
+}
+
+pub fn candidate_probes(lang: str) -> Vec<CandidateProbe> {
+    let out: Vec<CandidateProbe> = []
+    if lang == "en" {
+        out.push(CandidateProbe { id: "en_hello", prefix: "hell", target: "hello" })
+        out.push(CandidateProbe { id: "en_keyboard", prefix: "keyb", target: "keyboard" })
+        out.push(CandidateProbe { id: "en_world", prefix: "worl", target: "world" })
+    } else {
+        out.push(CandidateProbe { id: "ru_privet", prefix: "прив", target: "привет" })
+        out.push(CandidateProbe { id: "ru_vecherom", prefix: "вече", target: "вечером" })
+        out.push(CandidateProbe { id: "ru_slovo", prefix: "слов", target: "слово" })
+    }
+    out
+}
+
+pub fn run_candidate_sweep(mut k: kb.keyboard.Keyboard, lang: str, label: str, probes: Vec<CandidateProbe>, radius: f64) -> CandidateSweepCell {
+    let total: u64 = 0
+    let top1: u64 = 0
+    let top3: u64 = 0
+    let present: u64 = 0
+    let pi: u64 = 0
+    while pi < probes.len() {
+        let p = probes[pi]
+        let target = p.target.clone()
+        reset_for_sweep(mut k)
+        let i: u64 = 0
+        for ch in p.prefix.chars() {
+            let off = noise_offset(radius, i)
+            let _ = kb.keyboard.tap_key_at(mut k, std.text.from_scalar(ch), off.0, off.1)
+            i += 1
+        }
+        kb.keyboard.refresh_candidates(mut k)
+        let found: u64 = 9999
+        let ci: u64 = 0
+        while ci < k.candidates.len() {
+            if k.candidates[ci] == target && found == 9999 {
+                found = ci
+            }
+            ci += 1
+        }
+        total += 1
+        if found == 0 {
+            top1 += 1
+        }
+        if found < 3 {
+            top3 += 1
+        }
+        if found != 9999 {
+            present += 1
+        }
+        pi += 1
+    }
+    CandidateSweepCell {
+        label: label.clone()
+        radius: radius
+        lang: lang.clone()
+        total: total
+        top1: top1
+        top3: top3
+        present: present
+    }
+}

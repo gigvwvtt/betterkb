@@ -1,0 +1,12 @@
+# Deterministic held-out swipe replay manifest (synthetic traces from own layouts).
+# Columns: id	lang	word	variant	seed	expected
+ru_book_ideal	ru	книга	ideal	1301	книга
+ru_window_noisy	ru	окно	noisy	1307	окно
+ru_time_curved	ru	время	curved	1319	время
+ru_door_ideal	ru	дверь	ideal	1327	дверь
+ru_letter_noisy	ru	письмо	noisy	1361	письмо
+en_screen_ideal	en	screen	ideal	1401	screen
+en_water_noisy	en	water	noisy	1409	water
+en_house_curved	en	house	curved	1423	house
+en_green_ideal	en	green	ideal	1433	green
+en_garden_curved	en	garden	curved	1447	garden

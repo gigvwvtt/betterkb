@@ -1,0 +1,194 @@
+namespace kb.eval
+
+// Golden snapshot builders for key engine behaviors: autocorrect, candidate
+// rows, swipe ranking, next-word prediction and the spatial touch-noise gate.
+// Every value comes from production functions; fixtures are small text files
+// under pkg/kb/eval/fixtures/ checked by `golden_check`.
+
+fn join_words(words: [str], sep: str) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < words.len() {
+        if i > 0 {
+            out.push(sep.clone())
+        }
+        out.push(words[i].clone())
+        i += 1
+    }
+    out
+}
+
+fn top3(words: [str]) -> str {
+    let n = if words.len() < 3 { words.len() } else { 3 }
+    let out = ""
+    let i: u64 = 0
+    while i < n {
+        if i > 0 {
+            out.push("|")
+        }
+        out.push(words[i].clone())
+        i += 1
+    }
+    out
+}
+
+fn lang_of(code: str) -> kb.lang.Lang {
+    if code == "en" { .En } else { .Ru }
+}
+
+fn append_autocorrect(mut out: str, mut k: kb.keyboard.Keyboard, c: EvalCase) {
+    kb.keyboard.set_language(mut k, lang_of(c.lang.clone()))
+    reset_for_sweep(mut k)
+    k.editor.set_text(c.typed.clone())
+    let did = kb.keyboard.commit_current_word(mut k)
+    let actual = if did { k.editor.text.clone() } else { c.typed.clone() }
+    out.push("autocorrect\t${c.id}\t${actual}\n")
+}
+
+pub fn golden_autocorrect_text() -> str needs { std.sys.Fs } fails { std.sys.IoError, std.sys.Malformed } {
+    let k = kb.keyboard.load("data", sweep_settings())?
+    kb.keyboard.set_incognito(mut k, true)
+    let out = "# golden: autocorrect (production commit_current_word over local corpus)\n"
+    for c in curated_cases() {
+        append_autocorrect(mut out, mut k, c)
+    }
+    for c in phrase_cases() {
+        append_autocorrect(mut out, mut k, c)
+    }
+    out
+}
+
+fn append_candidate_probe(mut out: str, mut k: kb.keyboard.Keyboard, lang: kb.lang.Lang, probe: str) {
+    kb.keyboard.set_language(mut k, lang)
+    reset_for_sweep(mut k)
+    for ch in probe.chars() {
+        let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(ch))
+    }
+    kb.keyboard.refresh_candidates(mut k)
+    let fast_row = join_words(k.candidates.view_of(), "|")
+    out.push("candidates\t${lang.code()}\t${probe}\tfast\t${fast_row}\n")
+    if kb.keyboard.expand_candidates(mut k) {
+        let full_row = join_words(k.candidates.view_of(), "|")
+        out.push("candidates\t${lang.code()}\t${probe}\texpanded\t${full_row}\n")
+    }
+}
+
+pub fn golden_candidates_text() -> str needs { std.sys.Fs } fails { std.sys.IoError, std.sys.Malformed } {
+    let k = kb.keyboard.load("data", sweep_settings())?
+    kb.keyboard.set_incognito(mut k, true)
+    let out = "# golden: candidate rows (fast and expanded) over fixed prefixes\n"
+    append_candidate_probe(mut out, mut k, .Ru, "прив")
+    append_candidate_probe(mut out, mut k, .Ru, "вече")
+    append_candidate_probe(mut out, mut k, .En, "hell")
+    append_candidate_probe(mut out, mut k, .En, "keyb")
+    out
+}
+
+fn append_swipe_group(mut out: str, lang: str, category: str, d: kb.dictionary.Dict, sl: kb.swipe.SwipeLayout) {
+    for c in swipe_curated_cases(lang, sl) {
+        if c.category != category {
+            continue
+        }
+        let id = c.id.clone()
+        let variant = trace_variant_name(c.variant)
+        let expected = c.expected.clone()
+        let r = swipe_run(d, sl, c)
+        let ranked = top3(r.words.view_of())
+        out.push("swipe\t${id}\t${variant}\t${expected}\t${ranked}\n")
+    }
+}
+
+pub fn golden_swipe_text() -> str needs { std.sys.Fs } fails { std.sys.IoError, std.sys.Malformed } {
+    let ru = kb.dictionary.load_file("data/ru_swipe_frequency.txt", .Ru)?
+    let en = kb.dictionary.load_file("data/en_50k.txt", .En)?
+    let rl = kb.layout.layout(.Ru)
+    let el = kb.layout.layout(.En)
+    let sl_ru = match kb.swipe.layout_from_keys(rl.keys.view_of(), kb.text.RU_ALPHABET) {
+        .Some(v) => v
+        .None => return "# golden: swipe unavailable (ru layout missing)\n"
+    }
+    let sl_en = match kb.swipe.layout_from_keys(el.keys.view_of(), kb.text.EN_ALPHABET) {
+        .Some(v) => v
+        .None => return "# golden: swipe unavailable (en layout missing)\n"
+    }
+    let out = "# golden: swipe decode + ranking top-3 over curated medium words\n"
+    append_swipe_group(mut out, "ru", "medium_ru", ru, sl_ru)
+    append_swipe_group(mut out, "en", "medium_en", en, sl_en)
+    out
+}
+
+pub fn golden_nextword_text() -> str needs { std.sys.Fs } fails { std.sys.IoError, std.sys.Malformed } {
+    let out = "# golden: next-word learned model and keyboard prediction\n"
+    let g = kb.nextword.new_learned()
+    g.learn("я", "хочу")
+    g.learn("я", "хочу")
+    g.learn("я", "знаю")
+    g.learn("мы", "будем")
+    g.learn("мы", "будем")
+    g.learn("мы", "можем")
+    let after_ya = g.after("я")
+    let after_my = g.after("мы")
+    let after_ya_s = join_words(after_ya.view_of(), "|")
+    let after_my_s = join_words(after_my.view_of(), "|")
+    out.push("nextword\tlearned_after_ya\t${after_ya_s}\n")
+    out.push("nextword\tlearned_after_my\t${after_my_s}\n")
+    let nw = kb.nextword.NextWords.load("data/ru_next_words.bin")
+    let empty: Set<str> = Set.new()
+    match nw.predict("я ", false, false, empty) {
+        .Some(ws) => {
+            let pred_s = join_words(ws.view_of(), "|")
+            out.push("nextword\tmodel_ru_after_ya\t${pred_s}\n")
+        }
+        .None => out.push("nextword\tmodel_ru_after_ya\t<none>\n")
+    }
+    let k = kb.keyboard.load("data", sweep_settings())?
+    kb.keyboard.set_incognito(mut k, true)
+    kb.keyboard.set_language(mut k, .Ru)
+    k.editor.set_text("я ")
+    kb.keyboard.refresh_candidates(mut k)
+    let ru_pred = join_words(k.candidates.view_of(), "|")
+    out.push("nextword\tkeyboard_ru_after_ya\t${ru_pred}\n")
+    kb.keyboard.set_language(mut k, .En)
+    k.editor.set_text("i ")
+    kb.keyboard.refresh_candidates(mut k)
+    let en_pred = join_words(k.candidates.view_of(), "|")
+    out.push("nextword\tkeyboard_en_after_i\t${en_pred}\n")
+    out
+}
+
+fn gate_trace(mut k: kb.keyboard.Keyboard, lang: kb.lang.Lang, word: str, radius: f64, gate: bool) -> str {
+    kb.keyboard.set_language(mut k, lang)
+    reset_for_sweep(mut k)
+    k.spatial_gate_enabled = gate
+    let i: u64 = 0
+    for ch in word.chars() {
+        let off = noise_offset(radius, i)
+        let _ = kb.keyboard.tap_key_at(mut k, std.text.from_scalar(ch), off.0, off.1)
+        i += 1
+    }
+    let _ = kb.keyboard.tap_key(mut k, "space")
+    let txt = kb.keyboard.text_of(k)
+    let n = kb.text.char_count(txt)
+    if n == 0 {
+        return ""
+    }
+    let end = if n > 0 && kb.text.char_slice(txt.clone(), n - 1, n) == " " { n - 1 } else { n }
+    kb.text.char_slice(txt, 0, end)
+}
+
+pub fn golden_spatial_gate_text() -> str needs { std.sys.Fs } fails { std.sys.IoError, std.sys.Malformed } {
+    let k = kb.keyboard.load("data", sweep_settings())?
+    kb.keyboard.set_incognito(mut k, true)
+    let out = "# golden: spatial gate touch-noise sweep\n"
+    for level in noise_levels() {
+        let ru_on = gate_trace(mut k, .Ru, "веером", level.radius, true)
+        let ru_off = gate_trace(mut k, .Ru, "веером", level.radius, false)
+        out.push("spatial\tru\tвеером\t${level.label}\ton\t${ru_on}\n")
+        out.push("spatial\tru\tвеером\t${level.label}\toff\t${ru_off}\n")
+        let en_on = gate_trace(mut k, .En, "helllo", level.radius, true)
+        let en_off = gate_trace(mut k, .En, "helllo", level.radius, false)
+        out.push("spatial\ten\thelllo\t${level.label}\ton\t${en_on}\n")
+        out.push("spatial\ten\thelllo\t${level.label}\toff\t${en_off}\n")
+    }
+    out
+}

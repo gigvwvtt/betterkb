@@ -1,0 +1,41 @@
+namespace kb.eval
+
+// Pure timing stats tests plus one bounded in-process load measurement.
+
+test "timing summary computes min median max deterministically" {
+    let odd_samples: Vec<u64> = []
+    odd_samples.push(30)
+    odd_samples.push(10)
+    odd_samples.push(20)
+    let odd = summarize_ns(odd_samples)
+    assert odd.count == 3
+    assert odd.min_ns == 10 && odd.median_ns == 20 && odd.max_ns == 30
+
+    let even_samples: Vec<u64> = []
+    even_samples.push(10)
+    even_samples.push(20)
+    even_samples.push(30)
+    even_samples.push(40)
+    let even = summarize_ns(even_samples)
+    assert even.count == 4 && even.median_ns == 25
+    let none: Vec<u64> = []
+    let empty = summarize_ns(none)
+    assert empty.count == 0 && empty.median_ns == 0
+    assert format_ms(12345678) == "12.345"
+    assert format_ms(1000000) == "1.000"
+}
+
+test "in-process load timing reports cold warm and lazy samples" {
+    provide { std.sys.Host } {
+        let t = measure_load_timing("data", 1)?
+        assert t.cold_samples.len() == 1
+        assert t.warm.count == 1 && t.warm_samples.len() == 1
+        assert t.lazy.count == 1 && t.lazy_samples.len() == 1
+        assert t.cold_ns > 0 && t.warm.median_ns > 0 && t.lazy.median_ns > 0
+        let text = load_timing_text(t)
+        assert text.contains("cold_first_load_ms=")
+        assert text.contains("warm_full_load_ms median=")
+        assert text.contains("warm_lazy_load_ms median=")
+        assert text.contains("not IME window")
+    }
+}

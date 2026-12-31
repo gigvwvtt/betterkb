@@ -1,0 +1,78 @@
+namespace kb.eval
+
+// Touch-noise sweep tests: autocorrect cells stay deterministic and obey the
+// spatial gate threshold, candidate prefixes stay present across noise levels.
+
+fn pick_small_cases(all: Vec<EvalCase>, lang: str, l: kb.layout.Layout) -> Vec<EvalCase> {
+    let supported = tap_eval_cases_for(all, lang, l)
+    let out: Vec<EvalCase> = []
+    let pos: u64 = 0
+    let neg: u64 = 0
+    let i: u64 = 0
+    while i < supported.len() && (pos < 6 || neg < 2) {
+        let c = supported[i]
+        if c.kind is .Typo && pos < 6 {
+            out.push(c)
+            pos += 1
+        } else if c.kind is .Negative && neg < 2 {
+            out.push(c)
+            neg += 1
+        }
+        i += 1
+    }
+    out
+}
+
+test "autocorrect noise sweep is deterministic and gate monotone" {
+    provide { std.sys.Host } {
+        let ru = kb.keyboard.load("data", sweep_settings())?
+        kb.keyboard.set_language(mut ru, .Ru)
+        kb.keyboard.set_incognito(mut ru, true)
+        let small = pick_small_cases(curated_cases(), "ru", kb.layout.layout(.Ru))
+        assert small.len() >= 5
+        let cells = autocorrect_sweep_cells(mut ru, "ru", small.clone())
+        assert cells.len() == 8
+        let li: u64 = 0
+        while li < 4 {
+            assert cells[li * 2].gate && !cells[li * 2 + 1].gate
+            assert cells[li * 2].score.total == small.len()
+            assert cells[li * 2 + 1].score.total == small.len()
+            assert cells[li * 2 + 1].score.false_correction == 0
+            assert cells[li * 2].score.false_correction == 0
+            if cells[li * 2].radius <= 0.22 {
+                assert cells[li * 2].score.corrected == cells[li * 2 + 1].score.corrected
+                assert cells[li * 2].score.kept == cells[li * 2 + 1].score.kept
+            } else {
+                assert cells[li * 2].score.corrected == 0
+                assert cells[li * 2].score.kept == cells[li * 2].score.positives()
+            }
+            li += 1
+        }
+        let again = run_autocorrect_sweep(mut ru, small, 0.13, true)
+        assert again.corrected == cells[2].score.corrected
+        assert again.kept == cells[2].score.kept
+        assert again.false_correction == cells[2].score.false_correction
+    }
+}
+
+test "candidate noise sweep keeps target prefixes present for RU and EN" {
+    provide { std.sys.Host } {
+        let ru = kb.keyboard.load("data", sweep_settings())?
+        kb.keyboard.set_language(mut ru, .Ru)
+        kb.keyboard.set_incognito(mut ru, true)
+        let en = kb.keyboard.load("data", sweep_settings())?
+        kb.keyboard.set_language(mut en, .En)
+        kb.keyboard.set_incognito(mut en, true)
+        let ru_probes = candidate_probes("ru")
+        let en_probes = candidate_probes("en")
+        assert ru_probes.len() == 3 && en_probes.len() == 3
+        for level in noise_levels() {
+            let rc = run_candidate_sweep(mut ru, "ru", level.label.clone(), ru_probes.clone(), level.radius)
+            let ec = run_candidate_sweep(mut en, "en", level.label.clone(), en_probes.clone(), level.radius)
+            assert rc.total == ru_probes.len() && ec.total == en_probes.len()
+            assert rc.present == rc.total && ec.present == ec.total
+            let rc2 = run_candidate_sweep(mut ru, "ru", level.label.clone(), ru_probes.clone(), level.radius)
+            assert rc2.top1 == rc.top1 && rc2.top3 == rc.top3 && rc2.present == rc.present
+        }
+    }
+}

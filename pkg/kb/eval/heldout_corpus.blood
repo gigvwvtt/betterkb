@@ -1,0 +1,262 @@
+namespace kb.eval
+
+// Held-out deterministic evaluation split. Targets come from the repo's own
+// frequency dictionaries at a higher frequency-rank band than the dev
+// synthetic corpus, and mutations use separate position/stride constants.
+// All data is synthetic or authored locally; no third-party fixtures.
+
+pub const HELDOUT_ORDER_MIN: u64 = 3500;
+pub const HELDOUT_ORDER_MAX: u64 = 9000;
+pub const TRACE_MANIFEST_PATH: str = "pkg/kb/eval/fixtures/replay_traces.tsv";
+
+pub struct TraceSpec {
+    pub id: str,
+    pub lang: str,
+    pub word: str,
+    pub variant: SwipeVariant,
+    pub seed: u64,
+    pub expected: str,
+}
+
+fn ho_case(lang: str, category: str, kind: CaseKind, typed: str, expected: str) -> EvalCase {
+    EvalCase {
+        id: "heldout/${lang}/${category}/${typed}"
+        lang: lang.clone()
+        category: category.clone()
+        kind: kind
+        typed: typed.clone()
+        expected: expected.clone()
+    }
+}
+
+fn ho_nearest_letter(l: kb.layout.Layout, ch: u32) -> Option<str> {
+    let label = std.text.from_scalar(ch)
+    let base = match l.key_by_label(label.clone()) {
+        .Some(k) => k
+        .None => return .None,
+    }
+    let best = 1.0e300
+    let found: Option<str> = .None
+    for k in l.letters() {
+        if k.label == label || kb.text.char_count(k.label) != 1 {
+            continue
+        }
+        let dx = (k.x - base.x) / base.width
+        let dy = (k.y - base.y) / base.height
+        let d = dx * dx + dy * dy
+        if d > 0.0 && d < best {
+            best = d
+            found = .Some(k.label.clone())
+        }
+    }
+    found
+}
+
+fn ho_replace_at(s: str, at: u64, c: u32) -> str {
+    let out = ""
+    let i: u64 = 0
+    for x in s.chars() {
+        if i == at {
+            std.text.push_scalar(mut out, c)
+        } else {
+            std.text.push_scalar(mut out, x)
+        }
+        i += 1
+    }
+    out
+}
+
+fn ho_swap_at(s: str, at: u64) -> str {
+    let cs = kb.text.to_chars(s)
+    if at + 1 >= cs.len() {
+        return s.clone()
+    }
+    let t = cs[at]
+    cs[at] = cs[at + 1]
+    cs[at + 1] = t
+    kb.text.from_chars(cs)
+}
+
+fn ho_delete_at(s: str, at: u64) -> str {
+    let out = ""
+    let i: u64 = 0
+    for x in s.chars() {
+        if i != at {
+            std.text.push_scalar(mut out, x)
+        }
+        i += 1
+    }
+    out
+}
+
+/// Dictionary targets reserved for held-out checks: rank-banded, letters-only,
+/// lowercase, length 4..10, strided so the set is small and deterministic.
+pub fn heldout_targets(d: kb.dictionary.Dict, l: kb.layout.Layout, max_n: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    for e in d.entries {
+        if out.len() >= max_n {
+            break
+        }
+        if e.user || e.count == 0 || e.rare {
+            continue
+        }
+        if e.order < HELDOUT_ORDER_MIN || e.order >= HELDOUT_ORDER_MAX {
+            continue
+        }
+        if e.len < 4 || e.len > 10 {
+            continue
+        }
+        if (e.order - HELDOUT_ORDER_MIN) % 41 != 0 {
+            continue
+        }
+        let ok = true
+        for c in e.text.chars() {
+            if !kb.text.is_letter_cp(c) || c != kb.text.lower_cp(c) {
+                ok = false
+                break
+            }
+            if l.key_by_label(std.text.from_scalar(c)) is .None {
+                ok = false
+                break
+            }
+        }
+        if ok {
+            out.push(e.text.clone())
+        }
+    }
+    out
+}
+
+pub fn heldout_typo_cases(lang_code: str, d: kb.dictionary.Dict, l: kb.layout.Layout, max_targets: u64) -> Vec<EvalCase> {
+    let out: Vec<EvalCase> = []
+    let targets = heldout_targets(d, l, max_targets)
+    let ti: u64 = 0
+    while ti < targets.len() {
+        let target = targets[ti].clone()
+        let len = kb.text.char_count(target)
+        if len >= 4 {
+            let npos = (ti * 11 + 3) % len
+            match ho_nearest_letter(l, kb.text.cp_index(target.clone(), npos)) {
+                .Some(nc) => {
+                    let w = ho_replace_at(target.clone(), npos, kb.text.cp_index(nc, 0))
+                    if w != target && d.lookup(w.clone()) is .None {
+                        out.push(ho_case(lang_code, "heldout_neighbor_sub", .Typo, w, target.clone()))
+                    }
+                }
+                .None => {}
+            }
+            let tpos = (ti * 7 + 1) % (len - 1)
+            let tw = ho_swap_at(target.clone(), tpos)
+            if tw != target && d.lookup(tw.clone()) is .None {
+                out.push(ho_case(lang_code, "heldout_transpose", .Typo, tw, target.clone()))
+            }
+            let opos = 1 + ((ti * 5 + 2) % (len - 2))
+            let ow = ho_delete_at(target.clone(), opos)
+            if ow != target && d.lookup(ow.clone()) is .None {
+                out.push(ho_case(lang_code, "heldout_omission", .Typo, ow, target.clone()))
+            }
+        }
+        ti += 1
+    }
+    out
+}
+
+/// Deterministic fake OOV tokens built from the layout alphabet and checked
+/// against the dictionary, so they stay unknown in this data set.
+pub fn heldout_oov_cases(lang_code: str, d: kb.dictionary.Dict, alphabet: str, count: u64) -> Vec<EvalCase> {
+    let out: Vec<EvalCase> = []
+    let letters = kb.text.to_chars(alphabet)
+    let n = letters.len()
+    if n < 8 || count == 0 {
+        return out
+    }
+    let attempts: u64 = 0
+    while out.len() < count && attempts < 128 {
+        let offset = (attempts * 13 + 5) % n
+        let step = 7 + (attempts % 5)
+        let word = ""
+        let k: u64 = 0
+        while k < 9 {
+            let idx = (offset + k * step) % n
+            std.text.push_scalar(mut word, letters[idx])
+            k += 1
+        }
+        if d.lookup(word.clone()) is .None {
+            out.push(ho_case(lang_code, "heldout_oov", .Negative, word.clone(), word))
+        }
+        attempts += 1
+    }
+    out
+}
+
+pub fn heldout_all_cases(lang_code: str, d: kb.dictionary.Dict, l: kb.layout.Layout, max_targets: u64, oov_count: u64) -> Vec<EvalCase> {
+    let out: Vec<EvalCase> = []
+    for c in heldout_typo_cases(lang_code, d, l, max_targets) {
+        out.push(c)
+    }
+    let alphabet = if lang_code == "en" { kb.text.EN_ALPHABET } else { kb.text.RU_ALPHABET }
+    for c in heldout_oov_cases(lang_code, d, alphabet, oov_count) {
+        out.push(c)
+    }
+    out
+}
+
+pub fn trace_variant_name(v: SwipeVariant) -> str {
+    match v {
+        .Ideal => "ideal"
+        .Noisy => "noisy"
+        .Curved => "curved"
+    }
+}
+
+pub fn parse_trace_variant(s: str) -> Option<SwipeVariant> {
+    if s == "ideal" {
+        .Some(.Ideal)
+    } else if s == "noisy" {
+        .Some(.Noisy)
+    } else if s == "curved" {
+        .Some(.Curved)
+    } else {
+        .None
+    }
+}
+
+fn parse_seed(s: str) -> u64 {
+    let v = std.text.parse_u64(s.trim()) catch {
+        std.Malformed { .. } => 0,
+        std.Overflow { .. } => 0,
+    }
+    v
+}
+
+/// Parse the checked-in replay trace manifest. Columns are tab-separated:
+/// `id lang word variant seed expected`; blank and `#` lines are ignored.
+pub fn parse_trace_manifest(text: str) -> Vec<TraceSpec> {
+    let out: Vec<TraceSpec> = []
+    for line in text.lines() {
+        let s = line.trim()
+        if s.is_empty() || s.starts_with("#") {
+            continue
+        }
+        let p = s.split("\t")
+        if p.len() < 6 {
+            continue
+        }
+        let variant = parse_trace_variant(p[3].clone())
+        let seed = parse_seed(p[4].clone())
+        if seed > 0 {
+            match variant {
+                .Some(v) => out.push(TraceSpec {
+                    id: p[0].clone()
+                    lang: p[1].clone()
+                    word: p[2].clone()
+                    variant: v
+                    seed: seed
+                    expected: p[5].clone()
+                })
+                .None => {}
+            }
+        }
+    }
+    out
+}
