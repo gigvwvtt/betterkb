@@ -48,19 +48,19 @@ pub fn allow_learn(mut g: LearnGuard, word: str, dict: kb.dictionary.Dict, block
         return false
     }
     let lc = kb.text.lower(trimmed)
-    if blocked.is_blocked(lc.clone()) {
+    if blocked.is_blocked(lc) {
         return false
     }
     if !typo_guard {
         return true
     }
-    if !russian || kb.text.char_count(lc) < 3 || !is_russian_letters(lc.clone()) {
+    if !russian || kb.text.char_count(lc) < 3 || !is_russian_letters(lc) {
         return true
     }
-    if dict.contains(lc.clone()) || dict.is_common(lc.clone()) {
+    if dict.contains(lc) || dict.is_common(lc) {
         return true
     }
-    if !dict.has_common_neighbour(lc.clone(), blocked) {
+    if !dict.has_common_neighbour(lc, blocked) {
         return true
     }
     let n = (g.counts.lookup(lc.clone()) ?? 0) + 1
@@ -76,7 +76,7 @@ pub fn sweep_candidates(g: LearnGuard, learned: [str], dict: kb.dictionary.Dict,
     for w in learned {
         let trimmed = w.trim()
         let lc = kb.text.lower(trimmed)
-        if !is_russian_letters(lc.clone()) || kb.text.char_count(lc) < 3 {
+        if !is_russian_letters(lc) || kb.text.char_count(lc) < 3 {
             continue
         }
         if !trimmed.is_empty() {
@@ -93,7 +93,7 @@ pub fn sweep_candidates(g: LearnGuard, learned: [str], dict: kb.dictionary.Dict,
         if (g.counts.lookup(lc.clone()) ?? 0) >= KEEP_AFTER {
             continue
         }
-        if dict.contains(lc.clone()) && !user_words.contains_str(lc.clone()) {
+        if dict.contains(lc) && !user_words.contains_str(lc) {
             continue
         }
         if !dict.has_common_neighbour(lc, empty_blocked) {

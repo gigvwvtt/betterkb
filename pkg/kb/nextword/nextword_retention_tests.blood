@@ -130,7 +130,7 @@ test "capture undo redo restores retention metadata across decay and trim" {
     assert l.count("ctx c") == 1
     assert kb.nextword.Learned.denominator(l, "ctx") == 3
     assert kb.nextword.Learned.sample_total(l) == 3
-    kb.nextword.apply_undo(mut l, u.clone())
+    kb.nextword.apply_undo(mut l, u)
     assert l.tick == kb.nextword.DECAY_EVERY - 1
     assert l.clock == 2
     assert l.count("ctx a") == 1
@@ -172,7 +172,7 @@ test "capture undo redo restores retention metadata across decay and trim" {
     assert t.count("c w5") == 1
     assert t.count("c w0") == 0
     assert kb.nextword.Learned.denominator(t, "c") == 6
-    kb.nextword.apply_undo(mut t, tu.clone())
+    kb.nextword.apply_undo(mut t, tu)
     assert t.pairs.len() == 6
     assert t.count("c w0") == 1
     assert kb.nextword.Learned.denominator(t, "c") == 6

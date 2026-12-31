@@ -346,7 +346,7 @@ pub fn apply_undo(mut l: Learned, u: LearnedUndo) {
     while i > 0 {
         i -= 1
         let e = u.edits[i]
-        apply_entry(mut l, e.kind, e.key.clone(), e.old_existed, e.old_count)
+        apply_entry(mut l, e.kind, e.key, e.old_existed, e.old_count)
     }
     l.tick = u.old_tick
     l.clock = u.old_clock
@@ -358,7 +358,7 @@ pub fn apply_redo(mut l: Learned, u: LearnedUndo) {
         return
     }
     for e in u.edits {
-        apply_entry(mut l, e.kind, e.key.clone(), e.new_existed, e.new_count)
+        apply_entry(mut l, e.kind, e.key, e.new_existed, e.new_count)
     }
     l.tick = u.new_tick
     l.clock = u.new_clock
@@ -408,9 +408,9 @@ fn decay_window(mut l: Learned) {
         }
         let next = count / 2
         if next > 0 {
-            set_pair(mut l, k.clone(), next)
+            set_pair(mut l, k, next)
         } else {
-            remove_pair(mut l, k.clone())
+            remove_pair(mut l, k)
         }
     }
     l.tick = 0
@@ -418,7 +418,7 @@ fn decay_window(mut l: Learned) {
     survivors.sort()
     for k in survivors {
         if (l.recent.lookup(k.clone()) ?? 0) != 0 {
-            set_recent(mut l, k.clone(), 0)
+            set_recent(mut l, k, 0)
         }
     }
 }
@@ -562,16 +562,16 @@ pub fn Learned.learn(mut l: Learned, w1: str, w2: str) {
     l.clock += 1
     l.total += 1
     l.tick += 1
-    set_denom(mut l, w1.clone(), old_denom + 1)
+    set_denom(mut l, w1, old_denom + 1)
     if l.tick >= DECAY_EVERY {
         decay_window(mut l)
     }
     let current = l.pairs.lookup(key.clone()) ?? 0
-    set_pair(mut l, key.clone(), current + 1)
-    set_seen(mut l, key.clone(), l.clock)
-    set_recent(mut l, key.clone(), l.tick)
+    set_pair(mut l, key, current + 1)
+    set_seen(mut l, key, l.clock)
+    set_recent(mut l, key, l.tick)
     if (l.denoms.lookup(w1.clone()) ?? 0) > MAX_CONTEXT_ENTRIES && l.pairs.len() > MAX_CONTEXT_ENTRIES {
-        trim_context(mut l, w1.clone(), MAX_CONTEXT_ENTRIES)
+        trim_context(mut l, w1, MAX_CONTEXT_ENTRIES)
     }
     if l.pairs.len() > MAX_PAIRS {
         trim(mut l, MAX_PAIRS)
@@ -614,7 +614,7 @@ pub fn Learned.forget(mut l: Learned, word: str) {
             let a = k[0..sp]
             let b = k[sp + 1..]
             if a == lc || b == lc {
-                remove_pair(mut l, k.clone())
+                remove_pair(mut l, k)
             }
         }
     }

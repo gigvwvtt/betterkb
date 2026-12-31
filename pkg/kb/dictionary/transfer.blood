@@ -169,8 +169,8 @@ pub fn import_text(mut k: kb.keyboard.Keyboard, text: str) -> u64 {
         if !trimmed.contains("\"${FORMAT}\"") || !trimmed.contains("\"version\"") {
             return 0
         }
-        parse_json_array(trimmed.clone(), "manual", mut manual)
-        parse_json_array(trimmed.clone(), "automatic", mut automatic)
+        parse_json_array(trimmed, "manual", mut manual)
+        parse_json_array(trimmed, "automatic", mut automatic)
     } else {
         for line in text.lines() {
             let s = line.trim()
@@ -183,36 +183,36 @@ pub fn import_text(mut k: kb.keyboard.Keyboard, text: str) -> u64 {
     let weight_m = kb.dictionary.USER_MANUAL_WEIGHT
     let weight_a = kb.dictionary.USER_LEARNED_WEIGHT
     for w in manual {
-        let lc = kb.text.lower(w.clone())
+        let lc = kb.text.lower(w)
         if lc.is_empty() {
             continue
         }
         let exists = match k.lang {
-            .Ru => k.ru_dict.contains(lc.clone()),
-            .En => k.en_dict.contains(lc.clone()),
+            .Ru => k.ru_dict.contains(lc),
+            .En => k.en_dict.contains(lc),
         }
         if exists {
             continue
         }
         match k.lang {
             .Ru => {
-                let _ = k.ru_dict.add_user_word(lc.clone(), weight_m, .None)
+                let _ = k.ru_dict.add_user_word(lc, weight_m, .None)
             }
             .En => {
-                let _ = k.en_dict.add_user_word(lc.clone(), weight_m, .None)
+                let _ = k.en_dict.add_user_word(lc, weight_m, .None)
             }
         }
         let _ = k.user_words.insert(lc)
         added += 1
     }
     for w in automatic {
-        let lc = kb.text.lower(w.clone())
+        let lc = kb.text.lower(w)
         if lc.is_empty() {
             continue
         }
         let exists = match k.lang {
-            .Ru => k.ru_dict.contains(lc.clone()),
-            .En => k.en_dict.contains(lc.clone()),
+            .Ru => k.ru_dict.contains(lc),
+            .En => k.en_dict.contains(lc),
         }
         if exists {
             let _ = k.learned_words.insert(lc);
@@ -220,10 +220,10 @@ pub fn import_text(mut k: kb.keyboard.Keyboard, text: str) -> u64 {
         }
         match k.lang {
             .Ru => {
-                let _ = k.ru_dict.add_user_word(lc.clone(), weight_a, .None)
+                let _ = k.ru_dict.add_user_word(lc, weight_a, .None)
             }
             .En => {
-                let _ = k.en_dict.add_user_word(lc.clone(), weight_a, .None)
+                let _ = k.en_dict.add_user_word(lc, weight_a, .None)
             }
         }
         let _ = k.learned_words.insert(lc)
