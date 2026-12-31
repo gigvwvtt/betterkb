@@ -5,7 +5,7 @@ namespace kb.eval
 
 test "golden check and update modes keep check read-only" {
     provide { std.sys.MemFs } {
-        let path = "/fixtures/golden.txt"
+        let path = "/golden.txt"
         let missing = golden_check(path, "alpha\nbeta\n", false)
         assert !missing.matched && !missing.updated
         assert missing.first_diff == "fixture missing or unreadable"
@@ -59,10 +59,10 @@ test "golden bootstrap dump" {
         let c = golden_swipe_text()?
         let d = golden_nextword_text()?
         let e = golden_spatial_gate_text()?
-        let _ = dbg("===GOLDEN golden_autocorrect.txt===\n${a}\n===END===")
-        let _ = dbg("===GOLDEN golden_candidates.txt===\n${b}\n===END===")
-        let _ = dbg("===GOLDEN golden_swipe.txt===\n${c}\n===END===")
-        let _ = dbg("===GOLDEN golden_nextword.txt===\n${d}\n===END===")
-        let _ = dbg("===GOLDEN golden_spatial_gate.txt===\n${e}\n===END===")
+        std.sys.Stdio.write_out("===GOLDEN golden_autocorrect.txt===\n${a}\n===END===")?
+        std.sys.Stdio.write_out("===GOLDEN golden_candidates.txt===\n${b}\n===END===")?
+        std.sys.Stdio.write_out("===GOLDEN golden_swipe.txt===\n${c}\n===END===")?
+        std.sys.Stdio.write_out("===GOLDEN golden_nextword.txt===\n${d}\n===END===")?
+        std.sys.Stdio.write_out("===GOLDEN golden_spatial_gate.txt===\n${e}\n===END===")?
     }
 }
