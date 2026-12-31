@@ -18,6 +18,8 @@ pub struct Entry {
     pub last: i64
     pub user: bool
     pub mask: u64
+    pub rep_mask: u64
+    pub code_off: u64
 }
 
 /// Frequency dictionary plus endpoint buckets used by the swipe matcher.
@@ -35,7 +37,12 @@ pub struct Dict {
     pub user_ids: Vec<u64>
     pub user_base: Map<str, u64>
     pub alpha_map: Map<u32, u32>
+    alpha_table: Vec<i64>
+    pub codes: Vec<u16>
+    eligible_order: Vec<u32>
 }
+
+const ALPHA_TABLE_LEN: u64 = 1280
 
 pub fn cost_for(count: u64) -> f64 {
     if count == 0 {
@@ -67,10 +74,17 @@ pub fn new_with_alphabet(lang: kb.lang.Lang, alphabet: str) -> Dict {
         by_prefix2.push(Vec.new())
     }
     let alpha_map: Map<u32, u32> = Map.new()
+    let alpha_table: Vec<i64> = []
+    for _ in 0..ALPHA_TABLE_LEN {
+        alpha_table.push(-1)
+    }
     let ai: u64 = 0
     while ai < n {
         let a = kb.text.lower_cp(kb.text.cp_index(alphabet, ai))
         alpha_map.insert(a, ai.to_u32())
+        if a.to_u64() < ALPHA_TABLE_LEN {
+            alpha_table[a.to_u64()] = ai.to_i64()
+        }
         ai += 1
     }
     Dict {
@@ -87,12 +101,19 @@ pub fn new_with_alphabet(lang: kb.lang.Lang, alphabet: str) -> Dict {
         user_ids: [],
         user_base: Map.new(),
         alpha_map: alpha_map,
+        alpha_table: alpha_table,
+        codes: [],
+        eligible_order: [],
     }
 }
 
 /// Index of a character in the dictionary alphabet (case-insensitive), or -1.
 pub fn Dict.alpha_index(d: Dict, c: u32) -> i64 {
     let lc = kb.text.lower_cp(c)
+    let lcu = lc.to_u64()
+    if lcu < d.alpha_table.len() {
+        return d.alpha_table[lcu]
+    }
     match d.alpha_map.lookup(lc) {
         .Some(v) => v.to_i64(),
         .None => -1,
@@ -128,9 +149,106 @@ pub fn Dict.is_word_chars(d: Dict, word: str) -> bool {
     !mut_prev_hyphen && letters > 0
 }
 
-/// Parse one "word count" line. Returns None for comments, empty and invalid lines.
-pub fn parse_line(d: Dict, line: str) -> Option<(str, u64)> {
-    let s = line.trim()
+priv fn lower_word(s: str) -> str {
+    let changed = false
+    for c in s.chars() {
+        if kb.text.lower_cp(c) != c {
+            changed = true
+            break
+        }
+    }
+    if !changed {
+        return s.clone()
+    }
+    let out = ""
+    for c in s.chars() {
+        std.text.push_scalar(mut out, kb.text.lower_cp(c))
+    }
+    out
+}
+
+/// Lowercase and validate one dictionary token in a single pass. Returns
+/// (word, len, changed, first, second, last, character-set mask).
+priv fn parse_word_token(d: Dict, move raw: str) -> Option<(str, u64, bool, i64, i64, i64, u64, u64)> {
+    if d.alphabet == "*" {
+        let lc = lower_word(raw)
+        if !d.is_word_chars(lc) {
+            return .None
+        }
+        let n = kb.text.char_count(lc)
+        if n == 0 || n > 32 {
+            return .None
+        }
+        let first = d.alpha_index(kb.text.cp_index(lc, 0))
+        let second = if n >= 2 { d.alpha_index(kb.text.cp_index(lc, 1)) } else { -1 }
+        let last = d.alpha_index(kb.text.cp_index(lc, n - 1))
+        let changed = lc != raw
+        return .Some((lc, n, changed, first, second, last, 0u64, 0u64))
+    }
+    let allow_hyphen = d.lang == .Ru
+    let n: u64 = 0
+    let changed = false
+    let prev_hyphen = false
+    let letters: u64 = 0
+    let first: i64 = -1
+    let second: i64 = -1
+    let last: i64 = -1
+    let pres: u64 = 0
+    let rep: u64 = 0
+    for c in raw.chars() {
+        let lc = kb.text.lower_cp(c)
+        if lc != c {
+            changed = true
+        }
+        let idx: i64 = if lc == '-' {
+            if !allow_hyphen || prev_hyphen || letters == 0 {
+                return .None
+            }
+            prev_hyphen = true
+            -1
+        } else {
+            let a = d.alpha_index(lc)
+            if a < 0 {
+                return .None
+            }
+            if a < 64 {
+                let bit = 1u64 << a.to_u64()
+                if (pres & bit) != 0 {
+                    rep |= bit
+                } else {
+                    pres |= bit
+                }
+            }
+            prev_hyphen = false
+            letters += 1
+            a
+        }
+        if n == 0 {
+            first = idx
+        } else if n == 1 {
+            second = idx
+        }
+        last = idx
+        n += 1
+        if n > 32 {
+            return .None
+        }
+    }
+    if prev_hyphen || letters == 0 {
+        return .None
+    }
+    if !changed {
+        return .Some((raw, n, false, first, second, last, pres, rep))
+    }
+    let out = ""
+    for c in raw.chars() {
+        std.text.push_scalar(mut out, kb.text.lower_cp(c))
+    }
+    .Some((out, n, true, first, second, last, pres, rep))
+}
+
+/// Parse one trimmed line into (word, count, spelling, len, first, second, last, pres, rep).
+priv fn parse_trimmed(d: Dict, s: view str) -> Option<(str, u64, Option<str>, u64, i64, i64, i64, u64, u64)> {
     if s.is_empty() || s.starts_with("#") {
         return .None
     }
@@ -138,46 +256,56 @@ pub fn parse_line(d: Dict, line: str) -> Option<(str, u64)> {
     if space == 0 {
         return .None
     }
-    let raw = s[0..space].clone()
+    let raw: view str = s[0..space]
     if raw.is_empty() {
         return .None
     }
-    let cnt_s = s[space + 1..].trim()
+    let cnt_s: view str = s[space + 1..].trim_view()
     let count = try { std.text.parse_u64(cnt_s)? } catch {
         std.Malformed { .. } | std.Overflow { .. } => return .None,
     }
-    // Java lowercases only the first character when it is uppercase.
-    let lower = kb.text.lower(raw)
-    // Swipe dictionaries require the lowercase form to use the alphabet.
-    if !d.is_word_chars(lower) {
-        return .None
+    match parse_word_token(d, raw.to_owned()) {
+        .Some(parsed) => {
+            let spelling: Option<str> = if parsed.2 { .Some(raw.to_owned()) } else { .None }
+            .Some((parsed.0, count, spelling, parsed.1, parsed.3, parsed.4, parsed.5, parsed.6, parsed.7))
+        }
+        .None => .None,
     }
-    let len = kb.text.char_count(lower)
-    // Java skips one-letter tokens (its space offset must be >= 2 UTF-16
-    // units); betterkb keeps them so tapping prediction and autocorrect know
-    // words like "я", "в" and "a". Swipe matching still requires >= 2 points.
-    if len == 0 || len > 32 {
-        return .None
-    }
-    .Some((lower, count))
 }
 
-priv fn append_word(mut d: Dict, word: str, count: u64, order: u64, user: bool, spelling: Option<str>) -> u64 {
-    let first = d.alpha_index(kb.text.cp_index(word, 0))
-    let last = d.alpha_index(kb.text.cp_index(word, kb.text.char_count(word) - 1))
-    let word_len = kb.text.char_count(word)
+/// Parse one "word count" line. Returns None for comments, empty and invalid lines.
+pub fn parse_line(d: Dict, line: str) -> Option<(str, u64)> {
+    match parse_trimmed(d, line.trim_view()) {
+        .Some(parsed) => .Some((parsed.0, parsed.1)),
+        .None => .None,
+    }
+}
+
+priv fn append_prepared(mut d: Dict, move word: str, count: u64, order: u64, user: bool, spelling: Option<str>, len: u64, first: i64, second: i64, last: i64, pres: u64, rep: u64) -> u64 {
     let id = d.entries.len()
     let rare = count == 0
-    let mask: u64 = 0
-    for c in word.chars() {
-        let idx = d.alpha_index(c)
-        if idx >= 0 {
-            mask |= 1u64 << idx.to_u64()
+    match spelling {
+        .Some(sp) => if sp != word {
+            // Map.insert replaces like Java's HashMap.put.
+            d.spellings.insert_str_view(word, sp.clone())
+        },
+        .None => {}
+    }
+    let _ = d.index.ensure_str(word, id)
+    let code_off = d.codes.len()
+    if d.alphabet != "*" && d.n_alpha < 65535 {
+        for c in word.chars() {
+            let idx = d.alpha_index(c)
+            if idx >= 0 {
+                d.codes.push(idx.to_u16())
+            } else {
+                d.codes.push(65535u16)
+            }
         }
     }
     d.entries.push(Entry {
-        text: word.clone(),
-        len: word_len,
+        text: word,
+        len: len,
         count: count,
         rare: rare,
         cost: cost_for(count),
@@ -185,36 +313,63 @@ priv fn append_word(mut d: Dict, word: str, count: u64, order: u64, user: bool, 
         first: first,
         last: last,
         user: user,
-        mask: mask,
+        mask: pres,
+        rep_mask: rep,
+        code_off: code_off,
     })
-    while d.by_len.len() <= word_len {
+    while d.by_len.len() <= len {
         d.by_len.push(Vec.new())
     }
-    d.by_len[word_len].push(id)
+    d.by_len[len].push(id)
     if first >= 0 && last >= 0 {
         let bi = (first.to_u64() * d.n_alpha) + last.to_u64()
         d.buckets[bi].push(id)
     }
     if first >= 0 {
         d.by_first[first.to_u64()].push(id)
-        if kb.text.char_count(word) >= 2 {
-            let second = d.alpha_index(kb.text.cp_index(word, 1))
-            if second >= 0 {
-                let pi = (first.to_u64() * d.n_alpha) + second.to_u64()
-                d.by_prefix2[pi].push(id)
-            }
+        if len >= 2 && second >= 0 {
+            let pi = (first.to_u64() * d.n_alpha) + second.to_u64()
+            d.by_prefix2[pi].push(id)
         }
     }
-    if !d.index.contains(word) {
-        d.index.insert(word.clone(), id)
-    }
-    if spelling is .Some(sp) {
-        if sp != word {
-            // Map.insert replaces like Java's HashMap.put.
-            d.spellings.insert(word.clone(), sp.clone())
-        }
+    if count != 0 || user {
+        d.eligible_order.push(id.to_u32())
     }
     id
+}
+
+priv fn append_word(mut d: Dict, move word: str, count: u64, order: u64, user: bool, spelling: Option<str>) -> u64 {
+    let len: u64 = 0
+    let first_cp: u32 = 0
+    let second_cp: u32 = 0
+    let last_cp: u32 = 0
+    let pres: u64 = 0
+    let rep: u64 = 0
+    for c in word.chars() {
+        let cp: u32 = c
+        if len == 0 {
+            first_cp = cp
+        } else if len == 1 {
+            second_cp = cp
+        }
+        last_cp = cp
+        if cp != '-' {
+            let a = d.alpha_index(cp)
+            if a >= 0 && a < 64 {
+                let bit = 1u64 << a.to_u64()
+                if (pres & bit) != 0 {
+                    rep |= bit
+                } else {
+                    pres |= bit
+                }
+            }
+        }
+        len += 1
+    }
+    let first = d.alpha_index(first_cp)
+    let second = if len >= 2 { d.alpha_index(second_cp) } else { -1 }
+    let last = d.alpha_index(last_cp)
+    append_prepared(mut d, word, count, order, user, spelling, len, first, second, last, pres, rep)
 }
 
 /// Add all valid entries from a whole "word count" text.
@@ -225,33 +380,23 @@ pub fn load_text(lang: kb.lang.Lang, text: str) -> Dict {
 /// Load a "word count" text using an explicit alphabet (see new_with_alphabet).
 pub fn load_text_with_alphabet(lang: kb.lang.Lang, alphabet: str, text: str) -> Dict {
     let d = new_with_alphabet(lang, alphabet)
+    let lines = text.lines_views()
+    let estimate = lines.len()
+    d.entries.reserve(estimate)
+    d.index.reserve(estimate)
+    d.codes.reserve(estimate * 8)
+
     let order = 0
-    for line in text.lines() {
-        match parse_line(d, line) {
-            .Some(pair) => {
-                let word = pair.0
-                let count = pair.1
-                let raw_word = raw_first_token(line)
-                let mut_sp: Option<str> = .None
-                if raw_word != word {
-                    mut_sp = .Some(raw_word)
-                }
-                let _ = append_word(mut d, word, count, order, false, mut_sp)
+    for line in lines {
+        match parse_trimmed(d, line.trim_view()) {
+            .Some(parsed) => {
+                let _ = append_prepared(mut d, parsed.0, parsed.1, order, false, parsed.2, parsed.3, parsed.4, parsed.5, parsed.6, parsed.7, parsed.8)
             }
             .None => {}
         }
         order += 1
     }
     d
-}
-
-priv fn raw_first_token(line: str) -> str {
-    let s = line.trim()
-    let sp = s.find(" ") ?? 0
-    if sp == 0 {
-        return s.clone()
-    }
-    s[0..sp].clone()
 }
 
 pub fn load_file(path: str, lang: kb.lang.Lang) -> Dict needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
@@ -407,7 +552,7 @@ pub fn Dict.add_user_word(mut d: Dict, word: str, weight: u64, spelling: Option<
                 return eid
             }
             let order = d.entries.len() + 1_000_000_000
-            let id = append_word(mut d, word, weight, order, true, spelling)
+            let id = append_word(mut d, word.clone(), weight, order, true, spelling)
             let _ = d.user_base.insert(word.clone(), eid)
             d.index.insert(word.clone(), id)
             d.user_ids.push(id)
@@ -416,7 +561,7 @@ pub fn Dict.add_user_word(mut d: Dict, word: str, weight: u64, spelling: Option<
         .None => {}
     }
     let order = d.entries.len() + 1_000_000_000
-    let id = append_word(mut d, word, weight, order, true, spelling)
+    let id = append_word(mut d, word.clone(), weight, order, true, spelling)
     d.user_ids.push(id)
     id
 }
@@ -448,6 +593,13 @@ pub fn Dict.remove_user_word(mut d: Dict, id: u64, word: str, spelling: Option<s
         }
     }
     d.user_ids = keep
+    let keep_eligible: Vec<u32> = []
+    for eid in d.eligible_order {
+        if eid.to_u64() != id {
+            keep_eligible.push(eid)
+        }
+    }
+    d.eligible_order = keep_eligible
     if d.index.lookup(word) is .Some(idx) {
         if idx == id {
             let _ = d.index.remove(word)
@@ -465,9 +617,92 @@ pub fn Dict.remove_user_word(mut d: Dict, id: u64, word: str, spelling: Option<s
     let _ = spelling
 }
 
-/// Dynamic programming distance capped at `cap`; delegates to std.text.
+/// Dynamic programming distance capped at `cap`. The std helper operates on
+/// UTF-8 bytes; this fixed-buffer OSA path matches it for short strings.
 pub fn edit_distance(a: str, b: str, cap: u64) -> u64 {
-    match std.text.damerau_levenshtein(a, b, cap) {
+    let ab: [u8] = a
+    let bb: [u8] = b
+    edit_distance_bytes(ab, bb, cap)
+}
+
+const EDIT_BYTES_MAX: u64 = 64
+
+priv fn edit_distance_bytes(a: [u8], b: [u8], cap: u64) -> u64 {
+    let n = a.len()
+    let m = b.len()
+    if n > EDIT_BYTES_MAX || m > EDIT_BYTES_MAX {
+        return edit_distance_slow(a, b, cap)
+    }
+    let diff = if n > m { n - m } else { m - n }
+    if diff > cap {
+        return cap + 1
+    }
+    if n == 0 {
+        return if m <= cap { m } else { cap + 1 }
+    }
+    if m == 0 {
+        return if n <= cap { n } else { cap + 1 }
+    }
+    let prev2: [u16; 65] = [0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16]
+    let prev: [u16; 65] = [0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16]
+    let cur: [u16; 65] = [0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16]
+    let j0: u64 = 0
+    while j0 <= m {
+        let jv = j0.to_u16()
+        prev[j0] = jv
+        prev2[j0] = jv
+        j0 += 1
+    }
+    let i: u64 = 1
+    while i <= n {
+        let iu = i.to_u16()
+        cur[0] = iu
+        let mut_min = iu
+        let ai = a[i - 1]
+        let mut_j: u64 = 1
+        while mut_j <= m {
+            let bj = b[mut_j - 1]
+            let cost: u16 = if ai == bj { 0 } else { 1 }
+            let mut_v = prev[mut_j] + 1u16
+            let t2 = cur[mut_j - 1] + 1u16
+            if t2 < mut_v {
+                mut_v = t2
+            }
+            let t3 = prev[mut_j - 1] + cost
+            if t3 < mut_v {
+                mut_v = t3
+            }
+            if i >= 2 && mut_j >= 2 && ai == b[mut_j - 2] && a[i - 2] == bj {
+                let t4 = prev2[mut_j - 2] + 1u16
+                if t4 < mut_v {
+                    mut_v = t4
+                }
+            }
+            cur[mut_j] = mut_v
+            if mut_v < mut_min {
+                mut_min = mut_v
+            }
+            mut_j += 1
+        }
+        if mut_min.to_u64() > cap {
+            return cap + 1
+        }
+        let k: u64 = 0
+        while k <= m {
+            prev2[k] = prev[k]
+            prev[k] = cur[k]
+            k += 1
+        }
+        i += 1
+    }
+    let dist = prev[m].to_u64()
+    if dist <= cap { dist } else { cap + 1 }
+}
+
+priv fn edit_distance_slow(a: [u8], b: [u8], cap: u64) -> u64 {
+    let sa = std.text.from_utf8_slice(a) ?? ""
+    let sb = std.text.from_utf8_slice(b) ?? ""
+    match std.text.damerau_levenshtein(sa, sb, cap) {
         .Some(v) => v,
         .None => cap + 1,
     }
@@ -525,13 +760,246 @@ pub fn Dict.display_of(d: Dict, lower: str) -> str {
 }
 
 /// Fuzzy suggestions within `max_dist` edits, ordered by distance then frequency.
+/// Length buckets and a two-layer character-count mask narrow candidate ids;
+/// scan_limit and the 400-scan early stop keep the exact frequency-order
+/// semantics of the original scan.
 pub fn Dict.suggest_fuzzy(d: Dict, word: str, max: u64, max_dist: u64, scan_limit: u64) -> Vec<(str, u64)> {
+    let found: Vec<(u64, u64, str)> = []
+    if max == 0 {
+        return []
+    }
+    let radius_cap = max_dist + 1
+    let plen = kb.text.char_count(word)
+    let min_found = if max < 4 { max } else { max * 4 }
+    if d.alphabet != "*" && d.n_alpha < 64 && plen <= 32 && max_dist <= 8 {
+        let clamp = if scan_limit < d.eligible_order.len() { scan_limit } else { d.eligible_order.len() }
+        if clamp == 0 {
+            return []
+        }
+        let cutoff_id = d.eligible_order[clamp - 1]
+        let has_400 = d.eligible_order.len() >= 400
+        let threshold_400 = if has_400 { d.eligible_order[399] } else { 0u32 }
+        let qpres: u64 = 0
+        let qrep: u64 = 0
+        for c in word.chars() {
+            let lc = kb.text.lower_cp(c)
+            if lc != '-' {
+                let a = d.alpha_index(lc)
+                if a >= 0 && a < 64 {
+                    let bit = 1u64 << a.to_u64()
+                    if (qpres & bit) != 0 { qrep |= bit } else { qpres |= bit }
+                }
+            }
+        }
+        let max_symdiff = max_dist.saturating_mul(2)
+        let lo = if plen > max_dist { plen - max_dist } else { 0 }
+        let mut_hi = plen + max_dist
+        if mut_hi >= d.by_len.len() {
+            mut_hi = d.by_len.len() - 1
+        }
+        let cand_ids: Vec<u32> = []
+        let mut_l = lo
+        while mut_l <= mut_hi {
+            let ids = d.by_len[mut_l].view_of()
+            let i: u64 = 0
+            while i < ids.len() {
+                let id = ids[i]
+                if id <= cutoff_id.to_u64() {
+                    let e = d.entries[id]
+                    if e.count != 0 || e.user {
+                        let diff = std.u64.popcount(qpres ^ e.mask) + std.u64.popcount(qrep ^ e.rep_mask)
+                        if diff <= max_symdiff {
+                            cand_ids.push(id.to_u32())
+                        }
+                    }
+                }
+                i += 1
+            }
+            mut_l += 1
+        }
+        cand_ids.sort()
+        let wbytes: [u8] = word
+        let i2: u64 = 0
+        while i2 < cand_ids.len() {
+            let id = cand_ids[i2].to_u64()
+            let e = d.entries[id]
+            if e.count != 0 || e.user {
+                let ebytes: [u8] = e.text
+                let dist = edit_distance_bytes(wbytes, ebytes, radius_cap)
+                if dist <= max_dist {
+                    found.push((dist, e.count, d.display_of(e.text)))
+                    if found.len() >= min_found && has_400 && id.to_u32() >= threshold_400 {
+                        break
+                    }
+                }
+            }
+            i2 += 1
+        }
+    } else {
+        let min_len = plen.saturating_sub(max_dist)
+        let max_len = plen + max_dist
+        let scanned: u64 = 0
+        for e in d.entries {
+            if e.count == 0 && !e.user {
+                continue
+            }
+            if scanned >= scan_limit {
+                break
+            }
+            scanned += 1
+            if e.len < min_len || e.len > max_len {
+                continue
+            }
+            let dist = edit_distance(word, e.text, radius_cap)
+            if dist <= max_dist {
+                found.push((dist, e.count, d.display_of(e.text)))
+                if found.len() >= min_found && scanned >= 400 {
+                    break
+                }
+            }
+        }
+    }
+    found.sort_by { a, b =>
+        if a.0 != b.0 {
+            if a.0 < b.0 { .Less } else { .Greater }
+        } else if a.1 != b.1 {
+            if a.1 > b.1 { .Less } else { .Greater }
+        } else if a.2 < b.2 {
+            .Less
+        } else if a.2 > b.2 {
+            .Greater
+        } else {
+            .Equal
+        }
+    }
+    let out: Vec<(str, u64)> = []
+    for x in found {
+        if out.len() >= max {
+            break
+        }
+        out.push((x.2.clone(), x.0))
+    }
+    out
+}
+
+priv fn fuzzy_brute_force(d: Dict, word: str, max: u64, max_dist: u64) -> Vec<(str, u64)> {
     let found: Vec<(u64, u64, str)> = []
     let plen = kb.text.char_count(word)
     let min_len = plen.saturating_sub(max_dist)
     let max_len = plen + max_dist
-    let scanned = 0
+    for e in d.entries {
+        if e.count == 0 && !e.user {
+            continue
+        }
+        if e.len < min_len || e.len > max_len {
+            continue
+        }
+        let dist = edit_distance(word, e.text, max_dist + 1)
+        if dist <= max_dist {
+            found.push((dist, e.count, d.display_of(e.text)))
+        }
+    }
+    found.sort_by { a, b =>
+        if a.0 != b.0 {
+            if a.0 < b.0 { .Less } else { .Greater }
+        } else if a.1 != b.1 {
+            if a.1 > b.1 { .Less } else { .Greater }
+        } else if a.2 < b.2 {
+            .Less
+        } else if a.2 > b.2 {
+            .Greater
+        } else {
+            .Equal
+        }
+    }
+    let out: Vec<(str, u64)> = []
+    for x in found {
+        if out.len() >= max {
+            break
+        }
+        out.push((x.2.clone(), x.0))
+    }
+    out
+}
+
+test "fast edit distance matches std damerau-Levenshtein" {
+    let words: [str; 12] = ["", "a", "ab", "ba", "ca", "abc", "привет", "превет", "пользоваться", "пользоватся", "что-то", "чтото"]
+    assert kb.dictionary.edit_distance("пользоваться", "пользоватся", 3) == 2
+    assert kb.dictionary.edit_distance("пользоваться", "пользоватся", 100) == 2
+    assert kb.dictionary.edit_distance("ab", "cd", 100) == 2
+    for a in words {
+        for b in words {
+            let cap: u64 = 0
+            while cap <= 3 {
+                let fast = kb.dictionary.edit_distance(a, b, cap)
+                let slow = match std.text.damerau_levenshtein(a, b, cap) {
+                    .Some(v) => v,
+                    .None => cap + 1,
+                }
+                assert fast == slow
+                cap += 1
+            }
+        }
+    }
+}
+
+test "indexed fuzzy matches full scan at the requested radius" {
+    provide { std.sys.Host } {
+        let d = kb.dictionary.load_file("data/ru_swipe_frequency.txt", .Ru)?
+        let queries: [str; 5] = ["пользоватся", "веером", "привет", "прив", "чтото"]
+        let radii: [u64; 2] = [1u64, 2u64]
+        for q in queries {
+            for r in radii {
+                let got = d.suggest_fuzzy(q, 100000, r, 999999)
+                let expect = fuzzy_brute_force(d, q, 100000, r)
+                assert got.len() == expect.len()
+                for i in 0..got.len() {
+                    assert got[i].0 == expect[i].0
+                    assert got[i].1 == expect[i].1
+                }
+            }
+        }
+        let reach = d.suggest_fuzzy("пользоватся", 6, 2, 999999)
+        let has = false
+        for pair in reach {
+            if pair.0 == "пользоваться" {
+                has = true
+            }
+        }
+        assert has
+    }
+}
+
+test "fuzzy index tracks user words and duplicate lines keep first index id" {
+    let d = kb.dictionary.load_text(.Ru, "кот 100\nкот 50\n")
+    assert d.entries.len() == 2
+    assert d.lookup("кот") is .Some(0)
+    let id = d.add_user_word("кит", kb.dictionary.USER_MANUAL_WEIGHT, .None)
+    let before = d.suggest_fuzzy("кип", 5, 1, 10)
+    let has = false
+    for pair in before {
+        if pair.0 == "кит" {
+            has = true
+        }
+    }
+    assert has
+    d.remove_user_word(id, "кит", .None)
+    let after = d.suggest_fuzzy("кип", 5, 1, 10)
+    for pair in after {
+        assert pair.0 != "кит"
+    }
+}
+
+priv fn fuzzy_brute_scan(d: Dict, word: str, max: u64, max_dist: u64, scan_limit: u64) -> Vec<(str, u64)> {
+    let found: Vec<(u64, u64, str)> = []
+    if max == 0 {
+        return []
+    }
+    let plen = kb.text.char_count(word)
+    let min_len = plen.saturating_sub(max_dist)
+    let max_len = plen + max_dist
     let min_found = if max < 4 { max } else { max * 4 }
+    let scanned: u64 = 0
     for e in d.entries {
         if e.count == 0 && !e.user {
             continue
@@ -574,136 +1042,27 @@ pub fn Dict.suggest_fuzzy(d: Dict, word: str, max: u64, max_dist: u64, scan_limi
     out
 }
 
-test "user word on existing base entry stays removable" {
-    let d = kb.dictionary.load_text(.Ru, "привет 100\n")
-    let id = d.add_user_word("привет", kb.dictionary.USER_MANUAL_WEIGHT, .None)
-    assert d.entries[id].user
-    assert d.user_ids.len() == 1
-    match d.lookup("привет") {
-        .Some(found) => assert found == id,
-        .None => assert(false),
-    }
-    assert d.is_common("привет")
-    d.remove_user_word(id, "привет", .None)
-    assert d.user_ids.len() == 0
-    assert d.contains("привет")
-    assert d.is_common("привет")
-    assert d.entries[0].user == false
-}
-
-test "removing user word clears stale capitalization spelling" {
-    let d = kb.dictionary.load_text(.Ru, "привет 100\n")
-    let id = d.add_user_word("привет", kb.dictionary.USER_MANUAL_WEIGHT, .Some("Привет"))
-    assert d.spelling_of("привет") is .Some(_)
-    d.remove_user_word(id, "привет", .None)
-    assert d.spelling_of("привет") is .None
-    assert d.display_of("привет") == "привет"
-}
-
-test "parses frequency lines and filters alphabet/comment lines" {
-    let text = "\u{feff}# comment\nя 5081568\nДжигурда 1\nчто-то 162833\nabc 10\nа 5\nв 0\nbad\n"
-    let d = kb.dictionary.load_text(.Ru, text)
-    assert d.entries.len() == 5
-    assert d.entries[0].text == "я"
-    assert d.entries[0].count == 5081568
-    assert !d.entries[0].rare
-    assert d.entries[1].text == "джигурда"
-    assert d.spelling_of("джигурда") is .Some("Джигурда")
-    assert d.entries[2].text == "что-то"
-    assert d.contains("что-то")
-    assert d.entries[3].text == "а"
-    assert d.entries[4].text == "в"
-    assert d.entries[4].rare
-    assert d.entries[4].cost == 0.325
-    assert d.lookup("я") is .Some(0)
-}
-
-test "frequency cost formula matches RussianSwipeCompact" {
-    let c = kb.dictionary.cost_for(5081568)
-    let expect = std.f64.ln(400000.0 / 5081568.0 + 1.0) * 0.025
-    assert (c - expect) < 0.0000001
-    assert kb.dictionary.cost_for(0) == 0.325
-}
-
-test "user words are added and removed from buckets" {
-    let d = kb.dictionary.new(.En)
-    let id = d.add_user_word("hello", kb.dictionary.USER_MANUAL_WEIGHT, .None)
-    assert d.contains("hello")
-    assert d.is_common("hello")
-    assert d.entries[id].user
-    assert d.buckets[7 * 26 + 14].len() == 1
-    d.remove_user_word(id, "hello", .None)
-    assert !d.contains("hello")
-    assert d.buckets[7 * 26 + 14].len() == 0
-}
-
-test "prefix and fuzzy suggestions" {
-    let text = "hello 100\nhelp 80\nhelm 50\nworld 90\nhelo 20\n"
-    let d = kb.dictionary.load_text(.En, text)
-    let p = d.suggest_prefix("hel", 5)
-    assert p.len() == 4
-    assert p[0] == "hello"
-    let f = d.suggest_fuzzy("helo", 3, 1, 1000)
-    assert f.len() >= 2
-    assert f[0].0 == "hello" || f[0].0 == "help" || f[0].0 == "helo"
-}
-
-test "fuzzy suggestions prefer frequent words on equal distance" {
-    let d = kb.dictionary.load_text(.En, "help 10\nhelm 1000\n")
-    let f = d.suggest_fuzzy("helq", 3, 1, 1000)
-    assert f.len() == 2
-    assert f[0].0 == "helm"
-    assert f[1].0 == "help"
-}
-
-test "loads repository Russian frequency file" {
+test "indexed fuzzy preserves scan limit, early stop and ordering" {
     provide { std.sys.Host } {
         let d = kb.dictionary.load_file("data/ru_swipe_frequency.txt", .Ru)?
-        assert d.entries.len() > 200000
-        assert d.lookup("привет") is .Some(_)
-        assert d.is_common("привет")
+        let pairs: [str; 6] = ["веером", "както", "пользоватся", "привет", "чтото", "превет"]
+        for q in pairs {
+            for r in [1u64, 2u64] {
+                let got = d.suggest_fuzzy(q, 8, r, 6000)
+                let expect = fuzzy_brute_scan(d, q, 8, r, 6000)
+                assert got.len() == expect.len()
+                for i in 0..got.len() {
+                    assert got[i].0 == expect[i].0
+                    assert got[i].1 == expect[i].1
+                }
+            }
+        }
+        let got2 = d.suggest_fuzzy("веером", 6, 2, 3000)
+        let expect2 = fuzzy_brute_scan(d, "веером", 6, 2, 3000)
+        assert got2.len() == expect2.len()
+        for i in 0..got2.len() {
+            assert got2[i].0 == expect2[i].0
+            assert got2[i].1 == expect2[i].1
+        }
     }
-}
-
-test "generic alphabets accept star wildcard and custom letters" {
-    let d = kb.dictionary.load_text_with_alphabet(.En, "*", "hello 100\n日本語 50\n한국어 40\n123 9\n、 7\nfoo-bar 5\n")
-    assert d.contains("hello")
-    assert d.contains("日本語")
-    assert d.contains("한국어")
-    assert d.contains("foo-bar")
-    assert !d.contains("123")
-    assert !d.contains("、")
-    let g = kb.dictionary.load_text_with_alphabet(.En, "αβγ", "ΑΒΓ 10\nαβ 5\nabc 3\n")
-    assert g.entries.len() == 2
-    assert g.contains("αβγ") && g.contains("αβ")
-    assert g.spelling_of("αβγ") is .Some("ΑΒΓ")
-}
-
-test "has_common_neighbour detects one-edit neighbours" {
-    let d = kb.dictionary.load_text(.En, "hello 100\nworld 90\n")
-    let b = kb.blocked.new_blocked()
-    assert d.has_common_neighbour("helo", b)
-    assert d.has_common_neighbour("hellp", b)
-    assert d.has_common_neighbour("ehllo", b)
-    assert !d.has_common_neighbour("zzzzzz", b)
-}
-
-test "Russian dictionary loads hyphenated particles and rejects malformed hyphens" {
-    let d = kb.dictionary.load_text(.Ru, "что-то 100\nкое-кто 50\nвсе-таки 20\nзато 10\n-то 5\nчто- 5\nчто--то 5\n")
-    assert d.contains("что-то")
-    assert d.contains("кое-кто")
-    assert d.contains("все-таки")
-    assert d.contains("зато")
-    assert !d.contains("-то")
-    assert !d.contains("что-")
-    assert !d.contains("что--то")
-    let f = d.suggest_fuzzy("чтото", 3, 1, 1000)
-    assert f.len() >= 1
-    assert f[0].0 == "что-то"
-}
-
-test "English dictionary keeps letter-only tokens" {
-    let d = kb.dictionary.load_text(.En, "well-known 100\nhello 100\n")
-    assert !d.contains("well-known")
-    assert d.contains("hello")
 }

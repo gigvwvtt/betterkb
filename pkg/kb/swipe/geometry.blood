@@ -193,10 +193,7 @@ pub fn resample(xs: [f64], ys: [f64], dist: [f64], n: u64, total: f64) -> (Vec<f
 
 /// Maximum deviation of gesture sample points (gx, gy) from the word polyline (wx, wy).
 pub fn maximum_deviation(gx: [f64], gy: [f64], wx: [f64], wy: [f64], n: u64) -> f64 {
-    let best: Vec<f64> = []
-    for _ in 0..24 {
-        best.push(1.0e300)
-    }
+    let best: [f64; 24] = [1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300]
     let i8: u64 = 1
     while i8 < n {
         let prev = i8 - 1
@@ -236,20 +233,14 @@ pub fn mean_distance(gx: [f64], gy: [f64], wx: [f64], wy: [f64], off_x: f64, off
 }
 
 pub fn aligned_distance(gx: [f64], gy: [f64], wx: [f64], wy: [f64], off_x: f64, off_y: f64) -> f64 {
-    let prev: Vec<f64> = []
-    for _ in 0..24 {
-        prev.push(1.0e300)
-    }
+    let prev: [f64; 24] = [1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300]
     prev[0] = sqdist(gx[0] - off_x, gy[0] - off_y, wx[0], wy[0])
     for i in 1..=2 {
         prev[i] = prev[i - 1] + 0.1 + sqdist(gx[0] - off_x, gy[0] - off_y, wx[i], wy[i])
     }
     let i8: u64 = 1
     while i8 < 24 {
-        let cur: Vec<f64> = []
-        for _ in 0..24 {
-            cur.push(1.0e300)
-        }
+        let cur: [f64; 24] = [1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300, 1.0e300]
         let i_max = if i8 > 2 { i8 - 2 } else { 0 }
         let i_min = if i8 + 2 < 23 { i8 + 2 } else { 23 }
         let gxi = gx[i8] - off_x

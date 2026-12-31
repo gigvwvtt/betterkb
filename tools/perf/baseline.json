@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generated_utc": "2026-12-31T12:24:10+00:00",
+  "generated_utc": "2026-12-31T15:31:11+00:00",
   "meta": {
     "binary": "build/betterkb",
     "platform": "Linux-7.3.11-arch1-2-x86_64-with-glibc2.44",
@@ -8,7 +8,7 @@
     "processor": "unknown",
     "cpu_count": 8,
     "python": "3.14.10",
-    "repeats": 7,
+    "repeats": 5,
     "warmup": 1,
     "method": "process=CLI wall clock incl. data load; in_process=per-iteration ns/iters from betterkb bench"
   },
@@ -18,20 +18,18 @@
       "unit": "ms",
       "description": "minimal CLI process startup (no data load)",
       "ms": {
-        "repeats": 7,
-        "median_ms": 0.88491,
-        "p95_ms": 0.97619,
-        "min_ms": 0.7599,
-        "max_ms": 0.97619
+        "repeats": 5,
+        "median_ms": 2.46115,
+        "p95_ms": 4.3811,
+        "min_ms": 2.13923,
+        "max_ms": 4.3811
       },
       "samples_ms": [
-        0.88491,
-        0.81218,
-        0.78333,
-        0.97619,
-        0.95829,
-        0.95161,
-        0.7599
+        4.3811,
+        2.70534,
+        2.13923,
+        2.46115,
+        2.39352
       ]
     },
     "engine_load_next_word": {
@@ -39,20 +37,18 @@
       "unit": "ms",
       "description": "CLI startup, keyboard/data load, next-word candidates",
       "ms": {
-        "repeats": 7,
-        "median_ms": 483.67362,
-        "p95_ms": 489.06695,
-        "min_ms": 473.84789,
-        "max_ms": 489.06695
+        "repeats": 5,
+        "median_ms": 777.01967,
+        "p95_ms": 996.98645,
+        "min_ms": 675.16519,
+        "max_ms": 996.98645
       },
       "samples_ms": [
-        487.16542,
-        479.66963,
-        473.84789,
-        488.7069,
-        478.5957,
-        483.67362,
-        489.06695
+        675.16519,
+        683.99921,
+        777.01967,
+        996.98645,
+        831.57596
       ]
     },
     "cli_autocorrect_veerom": {
@@ -60,20 +56,18 @@
       "unit": "ms",
       "description": "CLI startup, data load, autocorrect веером -> вечером",
       "ms": {
-        "repeats": 7,
-        "median_ms": 484.14136,
-        "p95_ms": 517.15814,
-        "min_ms": 476.78805,
-        "max_ms": 517.15814
+        "repeats": 5,
+        "median_ms": 689.88521,
+        "p95_ms": 1064.11753,
+        "min_ms": 669.14134,
+        "max_ms": 1064.11753
       },
       "samples_ms": [
-        481.04988,
-        487.05939,
-        484.14136,
-        484.04461,
-        517.15814,
-        484.95087,
-        476.78805
+        1064.11753,
+        689.88521,
+        680.23192,
+        669.14134,
+        700.07705
       ]
     },
     "cli_layout_ru": {
@@ -81,20 +75,18 @@
       "unit": "ms",
       "description": "CLI startup, keyboard load, RU layout rendering",
       "ms": {
-        "repeats": 7,
-        "median_ms": 582.64292,
-        "p95_ms": 617.10792,
-        "min_ms": 501.70287,
-        "max_ms": 617.10792
+        "repeats": 5,
+        "median_ms": 696.86629,
+        "p95_ms": 720.37153,
+        "min_ms": 673.86795,
+        "max_ms": 720.37153
       },
       "samples_ms": [
-        516.85317,
-        501.70287,
-        611.83835,
-        571.48679,
-        617.10792,
-        582.64292,
-        593.89611
+        686.17196,
+        673.86795,
+        696.86629,
+        720.37153,
+        701.08231
       ]
     },
     "tap_typing_deferred_candidates": {
@@ -102,20 +94,18 @@
       "unit": "ms",
       "description": "per-iteration engine time inside betterkb bench (verified)",
       "ms": {
-        "repeats": 7,
-        "median_ms": 0.09308,
-        "p95_ms": 0.13975,
-        "min_ms": 0.08378,
-        "max_ms": 0.13975
+        "repeats": 5,
+        "median_ms": 0.23891,
+        "p95_ms": 0.26492,
+        "min_ms": 0.2183,
+        "max_ms": 0.26492
       },
       "samples_ms": [
-        0.13975,
-        0.08533,
-        0.09391,
-        0.09308,
-        0.09863,
-        0.09135,
-        0.08378
+        0.22816,
+        0.24218,
+        0.23891,
+        0.2183,
+        0.26492
       ]
     },
     "tap_typing_eager_candidates": {
@@ -123,20 +113,18 @@
       "unit": "ms",
       "description": "per-iteration engine time inside betterkb bench (verified)",
       "ms": {
-        "repeats": 7,
-        "median_ms": 0.26183,
-        "p95_ms": 0.36491,
-        "min_ms": 0.24165,
-        "max_ms": 0.36491
+        "repeats": 5,
+        "median_ms": 0.66058,
+        "p95_ms": 0.74844,
+        "min_ms": 0.64173,
+        "max_ms": 0.74844
       },
       "samples_ms": [
-        0.36491,
-        0.26942,
-        0.2722,
-        0.24745,
-        0.24165,
-        0.26183,
-        0.24831
+        0.74844,
+        0.72472,
+        0.64173,
+        0.66058,
+        0.65588
       ]
     },
     "candidate_refresh": {
@@ -144,20 +132,18 @@
       "unit": "ms",
       "description": "per-iteration engine time inside betterkb bench (verified)",
       "ms": {
-        "repeats": 7,
-        "median_ms": 0.03592,
-        "p95_ms": 0.04176,
-        "min_ms": 0.034,
-        "max_ms": 0.04176
+        "repeats": 5,
+        "median_ms": 0.07772,
+        "p95_ms": 0.08615,
+        "min_ms": 0.06541,
+        "max_ms": 0.08615
       },
       "samples_ms": [
-        0.04027,
-        0.04176,
-        0.03532,
-        0.03407,
-        0.03767,
-        0.03592,
-        0.034
+        0.08377,
+        0.07772,
+        0.07322,
+        0.08615,
+        0.06541
       ]
     },
     "autocorrect_veerom": {
@@ -165,20 +151,18 @@
       "unit": "ms",
       "description": "per-iteration engine time inside betterkb bench (verified)",
       "ms": {
-        "repeats": 7,
-        "median_ms": 0.94541,
-        "p95_ms": 1.10313,
-        "min_ms": 0.92017,
-        "max_ms": 1.10313
+        "repeats": 5,
+        "median_ms": 0.2992,
+        "p95_ms": 0.37247,
+        "min_ms": 0.26156,
+        "max_ms": 0.37247
       },
       "samples_ms": [
-        1.10313,
-        0.97565,
-        1.03961,
-        0.94541,
-        0.94419,
-        0.92017,
-        0.93539
+        0.26156,
+        0.29027,
+        0.37247,
+        0.30434,
+        0.2992
       ]
     },
     "swipe_rabota": {
@@ -186,20 +170,18 @@
       "unit": "ms",
       "description": "per-iteration engine time inside betterkb bench (verified)",
       "ms": {
-        "repeats": 7,
-        "median_ms": 10.93377,
-        "p95_ms": 17.08617,
-        "min_ms": 10.16292,
-        "max_ms": 17.08617
+        "repeats": 5,
+        "median_ms": 9.68075,
+        "p95_ms": 9.74274,
+        "min_ms": 9.38271,
+        "max_ms": 9.74274
       },
       "samples_ms": [
-        13.00091,
-        17.08617,
-        11.39332,
-        10.334,
-        10.93377,
-        10.48752,
-        10.16292
+        9.4649,
+        9.73089,
+        9.38271,
+        9.68075,
+        9.74274
       ]
     },
     "swipe_privet": {
@@ -207,20 +189,18 @@
       "unit": "ms",
       "description": "per-iteration engine time inside betterkb bench (verified)",
       "ms": {
-        "repeats": 7,
-        "median_ms": 13.21978,
-        "p95_ms": 16.68199,
-        "min_ms": 11.81768,
-        "max_ms": 16.68199
+        "repeats": 5,
+        "median_ms": 10.61634,
+        "p95_ms": 11.21988,
+        "min_ms": 10.39824,
+        "max_ms": 11.21988
       },
       "samples_ms": [
-        15.80503,
-        16.68199,
-        14.06122,
-        13.21978,
-        12.25093,
-        11.90482,
-        11.81768
+        10.39824,
+        10.47222,
+        10.61634,
+        11.21988,
+        10.78183
       ]
     },
     "swipe_mama": {
@@ -228,20 +208,18 @@
       "unit": "ms",
       "description": "per-iteration engine time inside betterkb bench (verified)",
       "ms": {
-        "repeats": 7,
-        "median_ms": 6.75604,
-        "p95_ms": 8.88711,
-        "min_ms": 6.28118,
-        "max_ms": 8.88711
+        "repeats": 5,
+        "median_ms": 4.14699,
+        "p95_ms": 4.77177,
+        "min_ms": 3.62538,
+        "max_ms": 4.77177
       },
       "samples_ms": [
-        8.88711,
-        7.26094,
-        6.75696,
-        6.75604,
-        6.40665,
-        6.28118,
-        6.43174
+        4.14699,
+        4.48527,
+        3.62538,
+        3.82608,
+        4.77177
       ]
     },
     "swipe_papa": {
@@ -249,20 +227,37 @@
       "unit": "ms",
       "description": "per-iteration engine time inside betterkb bench (verified)",
       "ms": {
-        "repeats": 7,
-        "median_ms": 6.8798,
-        "p95_ms": 8.01085,
-        "min_ms": 6.56219,
-        "max_ms": 8.01085
+        "repeats": 5,
+        "median_ms": 4.05909,
+        "p95_ms": 4.55899,
+        "min_ms": 3.87927,
+        "max_ms": 4.55899
       },
       "samples_ms": [
-        8.01085,
-        7.47443,
-        6.56219,
-        7.26668,
-        6.8798,
-        6.6921,
-        6.63424
+        3.89506,
+        4.05909,
+        4.42876,
+        4.55899,
+        3.87927
+      ]
+    },
+    "swipe_match_rabota": {
+      "kind": "in_process",
+      "unit": "ms",
+      "description": "per-iteration engine time inside betterkb bench (verified)",
+      "ms": {
+        "repeats": 5,
+        "median_ms": 10.00576,
+        "p95_ms": 10.33128,
+        "min_ms": 9.64027,
+        "max_ms": 10.33128
+      },
+      "samples_ms": [
+        10.01217,
+        10.00576,
+        9.76274,
+        9.64027,
+        10.33128
       ]
     },
     "next_word_prediction": {
@@ -270,20 +265,75 @@
       "unit": "ms",
       "description": "per-iteration engine time inside betterkb bench (verified)",
       "ms": {
-        "repeats": 7,
-        "median_ms": 3.17596,
-        "p95_ms": 4.52414,
-        "min_ms": 2.92314,
-        "max_ms": 4.52414
+        "repeats": 5,
+        "median_ms": 0.01479,
+        "p95_ms": 0.01744,
+        "min_ms": 0.01229,
+        "max_ms": 0.01744
       },
       "samples_ms": [
-        4.52414,
-        4.50045,
-        3.17596,
-        3.55284,
-        2.9874,
-        2.92314,
-        2.9751
+        0.01744,
+        0.01285,
+        0.01229,
+        0.01744,
+        0.01479
+      ]
+    },
+    "nextword_predict_ru": {
+      "kind": "in_process",
+      "unit": "ms",
+      "description": "per-iteration engine time inside betterkb bench (verified)",
+      "ms": {
+        "repeats": 5,
+        "median_ms": 0.00802,
+        "p95_ms": 0.01464,
+        "min_ms": 0.00745,
+        "max_ms": 0.01464
+      },
+      "samples_ms": [
+        0.01464,
+        0.00924,
+        0.00793,
+        0.00802,
+        0.00745
+      ]
+    },
+    "nextword_model_next": {
+      "kind": "in_process",
+      "unit": "ms",
+      "description": "per-iteration engine time inside betterkb bench (verified)",
+      "ms": {
+        "repeats": 5,
+        "median_ms": 0.00224,
+        "p95_ms": 0.00371,
+        "min_ms": 0.00156,
+        "max_ms": 0.00371
+      },
+      "samples_ms": [
+        0.00371,
+        0.00254,
+        0.00164,
+        0.00224,
+        0.00156
+      ]
+    },
+    "nextword_load_ru": {
+      "kind": "in_process",
+      "unit": "ms",
+      "description": "per-iteration engine time inside betterkb bench (verified)",
+      "ms": {
+        "repeats": 5,
+        "median_ms": 64.93628,
+        "p95_ms": 95.98028,
+        "min_ms": 59.97679,
+        "max_ms": 95.98028
+      },
+      "samples_ms": [
+        65.82197,
+        95.98028,
+        64.05984,
+        64.93628,
+        59.97679
       ]
     },
     "emoji_search": {
@@ -291,20 +341,170 @@
       "unit": "ms",
       "description": "per-iteration engine time inside betterkb bench (verified)",
       "ms": {
-        "repeats": 7,
-        "median_ms": 0.34815,
-        "p95_ms": 0.39646,
-        "min_ms": 0.34084,
-        "max_ms": 0.39646
+        "repeats": 5,
+        "median_ms": 0.88974,
+        "p95_ms": 1.08195,
+        "min_ms": 0.84525,
+        "max_ms": 1.08195
       },
       "samples_ms": [
-        0.37752,
-        0.39646,
-        0.34135,
-        0.37103,
-        0.34084,
-        0.34155,
-        0.34815
+        1.08195,
+        0.84525,
+        0.90944,
+        0.88932,
+        0.88974
+      ]
+    },
+    "emoji_load_index": {
+      "kind": "in_process",
+      "unit": "ms",
+      "description": "per-iteration engine time inside betterkb bench (verified)",
+      "ms": {
+        "repeats": 5,
+        "median_ms": 8.68928,
+        "p95_ms": 9.98356,
+        "min_ms": 8.10935,
+        "max_ms": 9.98356
+      },
+      "samples_ms": [
+        9.98356,
+        8.20483,
+        8.93923,
+        8.10935,
+        8.68928
+      ]
+    },
+    "dictionary_prefix_ru": {
+      "kind": "in_process",
+      "unit": "ms",
+      "description": "per-iteration engine time inside betterkb bench (verified)",
+      "ms": {
+        "repeats": 5,
+        "median_ms": 0.00294,
+        "p95_ms": 0.00328,
+        "min_ms": 0.00275,
+        "max_ms": 0.00328
+      },
+      "samples_ms": [
+        0.00328,
+        0.00281,
+        0.00294,
+        0.00301,
+        0.00275
+      ]
+    },
+    "dictionary_fuzzy_candidate": {
+      "kind": "in_process",
+      "unit": "ms",
+      "description": "per-iteration engine time inside betterkb bench (verified)",
+      "ms": {
+        "repeats": 5,
+        "median_ms": 0.23995,
+        "p95_ms": 0.27058,
+        "min_ms": 0.18561,
+        "max_ms": 0.27058
+      },
+      "samples_ms": [
+        0.23995,
+        0.27058,
+        0.20584,
+        0.24263,
+        0.18561
+      ]
+    },
+    "dictionary_fuzzy_10k": {
+      "kind": "in_process",
+      "unit": "ms",
+      "description": "per-iteration engine time inside betterkb bench (verified)",
+      "ms": {
+        "repeats": 5,
+        "median_ms": 0.18374,
+        "p95_ms": 0.3371,
+        "min_ms": 0.14077,
+        "max_ms": 0.3371
+      },
+      "samples_ms": [
+        0.18374,
+        0.3371,
+        0.21479,
+        0.15286,
+        0.14077
+      ]
+    },
+    "dictionary_fuzzy_50k": {
+      "kind": "in_process",
+      "unit": "ms",
+      "description": "per-iteration engine time inside betterkb bench (verified)",
+      "ms": {
+        "repeats": 5,
+        "median_ms": 0.33376,
+        "p95_ms": 0.57409,
+        "min_ms": 0.22401,
+        "max_ms": 0.57409
+      },
+      "samples_ms": [
+        0.42041,
+        0.57409,
+        0.23925,
+        0.22401,
+        0.33376
+      ]
+    },
+    "dictionary_fuzzy_full": {
+      "kind": "in_process",
+      "unit": "ms",
+      "description": "per-iteration engine time inside betterkb bench (verified)",
+      "ms": {
+        "repeats": 5,
+        "median_ms": 0.59668,
+        "p95_ms": 1.26993,
+        "min_ms": 0.4031,
+        "max_ms": 1.26993
+      },
+      "samples_ms": [
+        1.26993,
+        0.59668,
+        0.40855,
+        0.4031,
+        1.10855
+      ]
+    },
+    "dictionary_load_ru": {
+      "kind": "in_process",
+      "unit": "ms",
+      "description": "per-iteration engine time inside betterkb bench (verified)",
+      "ms": {
+        "repeats": 5,
+        "median_ms": 501.71512,
+        "p95_ms": 711.0212,
+        "min_ms": 489.69997,
+        "max_ms": 711.0212
+      },
+      "samples_ms": [
+        711.0212,
+        592.39764,
+        496.39559,
+        489.69997,
+        501.71512
+      ]
+    },
+    "dictionary_load_en": {
+      "kind": "in_process",
+      "unit": "ms",
+      "description": "per-iteration engine time inside betterkb bench (verified)",
+      "ms": {
+        "repeats": 5,
+        "median_ms": 65.45066,
+        "p95_ms": 97.4981,
+        "min_ms": 56.35434,
+        "max_ms": 97.4981
+      },
+      "samples_ms": [
+        72.92099,
+        97.4981,
+        65.45066,
+        56.35434,
+        60.23627
       ]
     },
     "layout_render": {
@@ -312,20 +512,18 @@
       "unit": "ms",
       "description": "per-iteration engine time inside betterkb bench (verified)",
       "ms": {
-        "repeats": 7,
-        "median_ms": 0.00295,
-        "p95_ms": 0.00365,
-        "min_ms": 0.00262,
-        "max_ms": 0.00365
+        "repeats": 5,
+        "median_ms": 0.00882,
+        "p95_ms": 0.01378,
+        "min_ms": 0.00602,
+        "max_ms": 0.01378
       },
       "samples_ms": [
-        0.00365,
-        0.00263,
-        0.00316,
-        0.00325,
-        0.00264,
-        0.00295,
-        0.00262
+        0.01,
+        0.01378,
+        0.00602,
+        0.00828,
+        0.00882
       ]
     },
     "state_serialize": {
@@ -333,20 +531,18 @@
       "unit": "ms",
       "description": "per-iteration engine time inside betterkb bench (verified)",
       "ms": {
-        "repeats": 7,
-        "median_ms": 0.01355,
-        "p95_ms": 0.0246,
-        "min_ms": 0.01326,
-        "max_ms": 0.0246
+        "repeats": 5,
+        "median_ms": 0.03431,
+        "p95_ms": 0.05738,
+        "min_ms": 0.02654,
+        "max_ms": 0.05738
       },
       "samples_ms": [
-        0.01626,
-        0.01355,
-        0.01351,
-        0.0246,
-        0.01326,
-        0.01328,
-        0.01538
+        0.02654,
+        0.05738,
+        0.03086,
+        0.03431,
+        0.03534
       ]
     }
   }

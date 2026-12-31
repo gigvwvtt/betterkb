@@ -311,7 +311,7 @@ fn find_aligned_shifted_word(d: kb.dictionary.Dict, word: str, bucket: u64, l: S
     let mut_second_err = 1.0e300
     let wlen = kb.text.char_count(word)
     for id in d.buckets[bucket] {
-        let entry = d.entries[id].clone()
+        let entry = d.entries[id]
         let clen = kb.text.char_count(entry.text)
         if short {
             if clen < 9 || clen < wlen + 3 {
@@ -407,7 +407,7 @@ fn find_shifted_close_form(d: kb.dictionary.Dict, word: str, l: SwipeLayout, fx:
         let mut_best_err = 1.0e300
         let wlen = kb.text.char_count(word)
         for id in d.buckets[bucket] {
-            let entry = d.entries[id].clone()
+            let entry = d.entries[id]
             if !entry.rare {
                 continue
             }
@@ -579,7 +579,7 @@ fn match_candidates(d: kb.dictionary.Dict, l: SwipeLayout, raw_x: [f64], raw_y: 
             }
             let z11 = word_path && d2a <= 0.3 && end_dists[b] <= 0.3
             for id in d.buckets[bi] {
-                let entry = d.entries[id].clone()
+                let entry = d.entries[id]
                 let is_rare = entry.rare
                 if is_rare && !z11 {
                     continue

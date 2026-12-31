@@ -69,14 +69,31 @@ pub struct EmojiIndex {
 /// Parse data/emoji_keywords.tsv: lines "emoji\tkeyword keyword ...".
 pub fn load_index(text: str) -> EmojiIndex {
     let es: Vec<EmojiEntry> = []
-    for line in text.lines() {
+    for line in text.lines_views() {
         if line.is_empty() {
             continue
         }
         let tab = line.find("\t") ?? line.len()
         let emoji = line[0..tab].clone()
-        let low = if tab < line.len() { kb.text.lower(line[tab + 1..]) } else { "" }
-        let kws = kb.text.split_ws(low)
+        let rest: view str = if tab < line.len() { line[tab + 1..] } else { "" }
+        let low = ""
+        let kws: Vec<str> = []
+        let cur = ""
+        for c in rest.chars() {
+            let lc = kb.text.lower_cp(c)
+            std.text.push_scalar(mut low, lc)
+            if kb.text.is_ws_cp(lc) {
+                if !cur.is_empty() {
+                    kws.push(cur)
+                    cur = ""
+                }
+            } else {
+                std.text.push_scalar(mut cur, lc)
+            }
+        }
+        if !cur.is_empty() {
+            kws.push(cur)
+        }
         es.push(EmojiEntry { emoji: emoji, keywords: kws, haystack: low })
     }
     EmojiIndex { entries: es }
