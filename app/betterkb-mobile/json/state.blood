@@ -17,7 +17,7 @@ fn write_candidates(mut w: JsonWriter, k: kb.keyboard.Keyboard) {
     let i: u64 = 0
     for c in k.candidates {
         w.comma_if(i)
-        w.string(c.clone())
+        w.string(c)
         i += 1
     }
     w.raw("],\"candidates_expanded\":")
@@ -35,7 +35,7 @@ fn write_dynamic_tail(mut w: JsonWriter, k: kb.keyboard.Keyboard) {
     w.raw(",\"context_fix\":")
     w.raw(context_fix_json(k))
     w.raw(",\"perf\":")
-    w.string(k.perf.clone())
+    w.string(k.perf)
 }
 
 /// JSON for the offer-only context fix, or null when none is offered.
@@ -65,7 +65,7 @@ pub fn state_json(k: kb.keyboard.Keyboard) -> str {
     let ci: u64 = 0
     for e in k.clipboard.entries {
         w.comma_if(ci)
-        w.string(e.text.clone())
+        w.string(e.text)
         ci += 1
     }
     w.raw("],\"clipboard_entries\":[")
@@ -80,43 +80,43 @@ pub fn state_json(k: kb.keyboard.Keyboard) -> str {
         cei += 1
     }
     w.raw("],\"system_clipboard\":")
-    w.string(k.editor.system_clipboard.clone())
+    w.string(k.editor.system_clipboard)
     w.raw(",\"sel_start\":${k.editor.sel_start},\"sel_end\":${k.editor.sel_end}")
     w.raw(",\"user_words\":[")
     let ui: u64 = 0
     for word in k.user_words.items_view() {
         w.comma_if(ui)
-        w.string(word.clone())
+        w.string(word)
         ui += 1
     }
     w.raw("],\"learned_words\":[")
     let lwi: u64 = 0
     for word in k.learned_words.items_view() {
         w.comma_if(lwi)
-        w.string(word.clone())
+        w.string(word)
         lwi += 1
     }
     w.raw("],\"blocked\":[")
     let bi2: u64 = 0
     for word in k.blocked.words_sorted() {
         w.comma_if(bi2)
-        w.string(word.clone())
+        w.string(word)
         bi2 += 1
     }
     w.raw("],\"settings\":{")
     let bi: u64 = 0
     for key in kb.settings.bool_keys() {
         w.comma_if(bi)
-        w.string(key.clone())
+        w.string(key)
         w.raw(":")
-        w.boolean(k.settings.on(key.clone()))
+        w.boolean(k.settings.on(key))
         bi += 1
     }
     w.raw("},\"extensions\":[")
     let ei: u64 = 0
     for key in k.active_extensions.keys {
         w.comma_if(ei)
-        w.string(key.clone())
+        w.string(key)
         ei += 1
     }
     w.raw("],\"launcher\":[")
@@ -124,9 +124,9 @@ pub fn state_json(k: kb.keyboard.Keyboard) -> str {
     for a in k.launcher.apps {
         w.comma_if(li)
         w.raw("{\"component\":")
-        w.string(a.component.clone())
+        w.string(a.component)
         w.raw(",\"label\":")
-        w.string(a.label.clone())
+        w.string(a.label)
         w.raw(",\"floating\":")
         w.boolean(a.floating)
         w.raw("}")
@@ -137,7 +137,7 @@ pub fn state_json(k: kb.keyboard.Keyboard) -> str {
     w.raw(",\"context_fix\":")
     w.raw(context_fix_json(k))
     w.raw(",\"perf\":")
-    w.string(k.perf.clone())
+    w.string(k.perf)
     w.raw(",\"allow_swipe\":")
     w.boolean(k.allow_swipe)
     w.raw(",\"incognito\":")
