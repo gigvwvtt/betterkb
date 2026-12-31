@@ -1,0 +1,193 @@
+namespace kb.eval
+
+// Unified one-page scorecard across evaluation families. Rows are plain data
+// built from the family-specific scorecards; text and JSON renderers share the
+// same rate helpers so the reported numbers cannot drift.
+
+pub struct ReportRow {
+    pub family: str,
+    pub lang: str,
+    pub total: u64,
+    pub passed: u64,
+    pub protected_total: u64,
+    pub protected_kept: u64,
+    pub note: str,
+}
+
+pub struct UnifiedReport {
+    pub rows: Vec<ReportRow>,
+}
+
+pub fn new_report() -> UnifiedReport {
+    UnifiedReport { rows: [] }
+}
+
+pub fn UnifiedReport.add(mut r: UnifiedReport, row: ReportRow) {
+    r.rows.push(row.clone())
+}
+
+/// Percentage in tenths of a percent (0..=1000) with nearest rounding.
+pub fn rate_tenths(part: u64, whole: u64) -> u64 {
+    if whole == 0 {
+        return 0
+    }
+    (part * 1000 + whole / 2) / whole
+}
+
+fn format_pct(tenths: u64) -> str {
+    "${tenths / 10}.${tenths % 10}%"
+}
+
+pub fn report_row(lang: str, family: str, total: u64, passed: u64, protected_total: u64, protected_kept: u64, note: str) -> ReportRow {
+    ReportRow {
+        family: family.clone(),
+        lang: lang.clone(),
+        total: total,
+        passed: passed,
+        protected_total: protected_total,
+        protected_kept: protected_kept,
+        note: note.clone(),
+    }
+}
+
+pub fn row_autocorrect(lang: str, family: str, s: Scorecard) -> ReportRow {
+    let note = "false_corrections=${s.false_correction} kept=${s.kept} rewritten_valid=${s.rewritten_valid}"
+    ReportRow {
+        family: family.clone(),
+        lang: lang.clone(),
+        total: s.total,
+        passed: s.corrected,
+        protected_total: s.negatives(),
+        protected_kept: s.negative_kept,
+        note: note,
+    }
+}
+
+pub fn row_swipe(lang: str, family: str, s: SwipeScorecard) -> ReportRow {
+    let note = "top3=${s.top3} rank_misses=${s.rank_misses} beam_misses=${s.beam_misses}"
+    ReportRow {
+        family: family.clone(),
+        lang: lang.clone(),
+        total: s.positives,
+        passed: s.top1,
+        protected_total: s.negatives,
+        protected_kept: s.neg_flagged,
+        note: note,
+    }
+}
+
+pub fn row_nextword(lang: str, family: str, s: NextWordScore) -> ReportRow {
+    let note = "top3=${s.top3}"
+    ReportRow {
+        family: family.clone(),
+        lang: lang.clone(),
+        total: s.total,
+        passed: s.top1,
+        protected_total: 0,
+        protected_kept: 0,
+        note: note,
+    }
+}
+
+pub fn ReportRow.valid(r: ReportRow) -> bool {
+    !r.family.is_empty()
+        && !r.lang.is_empty()
+        && r.passed <= r.total
+        && r.protected_kept <= r.protected_total
+}
+
+pub fn UnifiedReport.valid(r: UnifiedReport) -> bool {
+    if r.rows.is_empty() {
+        return false
+    }
+    for row in r.rows {
+        if !row.valid() {
+            return false
+        }
+    }
+    true
+}
+
+fn pad_right(s: str, width: u64) -> str {
+    let out = s.clone()
+    let n = kb.text.char_count(s)
+    let i = n
+    while i < width {
+        out.push(" ")
+        i += 1
+    }
+    out
+}
+
+pub fn report_text(r: UnifiedReport) -> str {
+    let out = "betterkb eval scorecard (deterministic local RU/EN corpora)\n"
+    let h_family = pad_right("family", 20)
+    let h_lang = pad_right("lang", 4)
+    let h_total = pad_right("total", 6)
+    let h_passed = pad_right("passed", 6)
+    let h_pass = pad_right("pass", 7)
+    let h_prot = pad_right("protected", 9)
+    let h_keep = pad_right("keep", 7)
+    out.push("${h_family} ${h_lang} ${h_total} ${h_passed} ${h_pass} ${h_prot} ${h_keep} note\n")
+    let total: u64 = 0
+    let passed: u64 = 0
+    let protected_total: u64 = 0
+    let protected_kept: u64 = 0
+    for row in r.rows {
+        total += row.total
+        passed += row.passed
+        protected_total += row.protected_total
+        protected_kept += row.protected_kept
+        let pass_pct = format_pct(rate_tenths(row.passed, row.total))
+        let keep_pct = format_pct(rate_tenths(row.protected_kept, row.protected_total))
+        let fam_s = pad_right(row.family.clone(), 20)
+        let lang_s = pad_right(row.lang.clone(), 4)
+        let total_s = pad_right("${row.total}", 6)
+        let passed_s = pad_right("${row.passed}", 6)
+        let pass_s = pad_right(pass_pct, 7)
+        let prot_s = pad_right("${row.protected_kept}/${row.protected_total}", 9)
+        let keep_s = pad_right(keep_pct, 7)
+        out.push("${fam_s} ${lang_s} ${total_s} ${passed_s} ${pass_s} ${prot_s} ${keep_s} ${row.note}\n")
+    }
+    let pass_all = format_pct(rate_tenths(passed, total))
+    let keep_all = format_pct(rate_tenths(protected_kept, protected_total))
+    out.push("all rows=${r.rows.len()} passed=${passed}/${total} (${pass_all}) protected=${protected_kept}/${protected_total} (${keep_all})\n")
+    out
+}
+
+fn json_escape(s: str) -> str {
+    let out = ""
+    for c in s.chars() {
+        if c == 34 {
+            out.push("\\\"")
+        } else if c == 92 {
+            out.push("\\\\")
+        } else if c == 10 {
+            out.push("\\n")
+        } else if c == 13 {
+            out.push("\\r")
+        } else if c == 9 {
+            out.push("\\t")
+        } else {
+            std.text.push_scalar(mut out, c)
+        }
+    }
+    out
+}
+
+pub fn report_json(r: UnifiedReport) -> str {
+    let out = "{\"schema\":\"betterkb.eval.unified.v1\",\"rows\":["
+    let i: u64 = 0
+    while i < r.rows.len() {
+        let row = r.rows[i]
+        if i > 0 {
+            out.push(",")
+        }
+        let pass_tenths = rate_tenths(row.passed, row.total)
+        let keep_tenths = rate_tenths(row.protected_kept, row.protected_total)
+        out.push("{\"family\":\"${json_escape(row.family.clone())}\",\"lang\":\"${json_escape(row.lang.clone())}\",\"total\":${row.total},\"passed\":${row.passed},\"pass_tenths\":${pass_tenths},\"protected_total\":${row.protected_total},\"protected_kept\":${row.protected_kept},\"keep_tenths\":${keep_tenths},\"note\":\"${json_escape(row.note.clone())}\"}")
+        i += 1
+    }
+    out.push("]}\n")
+    out
+}

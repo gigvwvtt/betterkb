@@ -1,0 +1,17 @@
+# golden: spatial gate touch-noise sweep
+spatial	ru	веером	centre	on	вечером
+spatial	ru	веером	centre	off	вечером
+spatial	en	helllo	centre	on	hello
+spatial	en	helllo	centre	off	hello
+spatial	ru	веером	0.13	on	вечером
+spatial	ru	веером	0.13	off	вечером
+spatial	en	helllo	0.13	on	hello
+spatial	en	helllo	0.13	off	hello
+spatial	ru	веером	0.22	on	вечером
+spatial	ru	веером	0.22	off	вечером
+spatial	en	helllo	0.22	on	hello
+spatial	en	helllo	0.22	off	hello
+spatial	ru	веером	0.31	on	веером
+spatial	ru	веером	0.31	off	вечером
+spatial	en	helllo	0.31	on	helllo
+spatial	en	helllo	0.31	off	hello

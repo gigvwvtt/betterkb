@@ -1,0 +1,6 @@
+# golden: next-word learned model and keyboard prediction
+nextword	learned_after_ya	хочу
+nextword	learned_after_my	будем
+nextword	model_ru_after_ya	не|знаю|хочу
+nextword	keyboard_ru_after_ya	не|знаю|хочу
+nextword	keyboard_en_after_i	and|in|to

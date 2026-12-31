@@ -58,6 +58,34 @@ missing or failed checks:
 | `layout_render` | render RU layout rows | 500 |
 | `state_serialize` | `kb.persist.serialize` keyboard state | 100 |
 
+## Evaluation scorecards, noise sweeps and golden snapshots
+
+`pkg/kb/eval` holds the deterministic local evaluation suite; details and
+fixture provenance are in [testing-matrix.md](testing-matrix.md#evaluation-scorecards-golden-snapshots-and-noise-sweeps).
+The CLI exposes it as:
+
+```bash
+./build/betterkb eval report            # one-page RU/EN scorecard
+./build/betterkb eval report --json     # machine-readable rows
+./build/betterkb eval golden            # check snapshots, exit 1 on diff
+./build/betterkb eval golden --update   # explicit local refresh
+./build/betterkb eval timing            # cold-first / warm median load ms
+```
+
+The report aggregates autocorrect (dev corpus), swipe (curated + dictionary
+traces), spatial gate sweeps at 0.13/0.22/0.31 key spacing, candidate-prefix
+presence across those noise levels, and learned next-word top-1/top-3 per
+language. Rows carry pass and protection rates so over-correction on protected
+inputs is visible next to correction accuracy.
+
+`eval timing` measures `kb.keyboard.load` and `kb.keyboard.load_lazy` in one
+process: the first full load is the cold sample and repeated full/lazy loads
+are medians. These are load approximations only, not keyboard-show latency or
+device numbers; use `bench.yml` and `android-bench.yml` for those. Golden
+snapshots are checked read-only by `blood test`; update them only with the
+explicit CLI flag and review the diff. All fixtures are local or synthesised
+from our own dictionaries and layouts.
+
 ## Baseline
 
 `tools/perf/baseline.json` was measured on 2026-12-31 on this host:

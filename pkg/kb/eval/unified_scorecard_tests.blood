@@ -1,0 +1,127 @@
+namespace kb.eval
+
+// Unified report rates, text and JSON formatting, plus one small live
+// aggregation across the four evaluation families.
+
+test "unified scorecard formats text and JSON deterministically" {
+    let r = new_report()
+    r.add(report_row("ru", "unit_a", 10, 9, 4, 4, "note"))
+    r.add(report_row("en", "unit_b", 0, 0, 0, 0, "empty"))
+    assert r.valid()
+    assert rate_tenths(1, 3) == 333
+    assert rate_tenths(0, 0) == 0
+    let t = report_text(r)
+    assert t.contains("unit_a")
+    assert t.contains("90.0%")
+    assert t.contains("100.0%")
+    assert t.contains("all rows=2")
+    let j = report_json(r)
+    assert j.contains("\"schema\":\"betterkb.eval.unified.v1\"")
+    assert j.contains("\"family\":\"unit_a\"")
+    assert j.contains("\"pass_tenths\":900")
+    assert j.contains("\"keep_tenths\":1000")
+
+    let bad = new_report()
+    bad.add(report_row("ru", "bad_rate", 1, 2, 0, 0, ""))
+    assert !bad.valid()
+    let empty = new_report()
+    assert !empty.valid()
+}
+
+fn mini_autocorrect_case(lang: str, typed: str, expected: str) -> EvalCase {
+    EvalCase {
+        id: "mini/${lang}/${typed}"
+        lang: lang.clone()
+        category: "mini"
+        kind: .Typo
+        typed: typed.clone()
+        expected: expected.clone()
+    }
+}
+
+fn run_mini_autocorrect(mut k: kb.keyboard.Keyboard, cases: Vec<EvalCase>) -> Scorecard {
+    let actuals: Vec<str> = []
+    let i: u64 = 0
+    while i < cases.len() {
+        let c = cases[i]
+        reset_for_sweep(mut k)
+        k.editor.set_text(c.typed.clone())
+        let did = kb.keyboard.commit_current_word(mut k)
+        if did {
+            actuals.push(k.editor.text.clone())
+        } else {
+            actuals.push(c.typed.clone())
+        }
+        i += 1
+    }
+    score_cases(cases, actuals)
+}
+
+test "unified scorecard aggregates live autocorrect swipe noise and nextword rows" {
+    provide { std.sys.Host } {
+        let ru_k = kb.keyboard.load("data", sweep_settings())?
+        kb.keyboard.set_language(mut ru_k, .Ru)
+        kb.keyboard.set_incognito(mut ru_k, true)
+        let en_k = kb.keyboard.load("data", sweep_settings())?
+        kb.keyboard.set_language(mut en_k, .En)
+        kb.keyboard.set_incognito(mut en_k, true)
+
+        let ru_cases: Vec<EvalCase> = []
+        ru_cases.push(mini_autocorrect_case("ru", "веером", "вечером"))
+        ru_cases.push(mini_autocorrect_case("ru", "превет", "привет"))
+        let en_cases: Vec<EvalCase> = []
+        en_cases.push(mini_autocorrect_case("en", "helllo", "hello"))
+        en_cases.push(mini_autocorrect_case("en", "teh", "the"))
+        let ru_ac = run_mini_autocorrect(mut ru_k, ru_cases.clone())
+        let en_ac = run_mini_autocorrect(mut en_k, en_cases.clone())
+        assert ru_ac.corrected == 2 && en_ac.corrected == 2
+
+        let rl = kb.layout.layout(.Ru)
+        let sl_ru = match kb.swipe.layout_from_keys(rl.keys.view_of(), kb.text.RU_ALPHABET) {
+            .Some(v) => v
+            .None => return
+        }
+        let runs: Vec<SwipeRun> = []
+        let taken: u64 = 0
+        for c in swipe_curated_cases("ru", sl_ru) {
+            if taken < 4 {
+                runs.push(swipe_run(ru_k.ru_dict, sl_ru, c))
+                taken += 1
+            }
+        }
+        assert taken == 4
+        let sw = swipe_score_runs(runs)
+        assert sw.total == 4
+
+        let noise_cases: Vec<EvalCase> = []
+        noise_cases.push(mini_autocorrect_case("ru", "веером", "вечером"))
+        noise_cases.push(mini_autocorrect_case("ru", "превет", "привет"))
+        let filtered = tap_eval_cases_for(noise_cases, "ru", rl)
+        assert filtered.len() == 2
+        let gate_031 = run_autocorrect_sweep(mut ru_k, filtered, 0.31, true)
+
+        let nw = kb.nextword.new_learned()
+        nw.learn("я", "хочу")
+        nw.learn("я", "хочу")
+        let after = nw.after("я")
+        let nw_passed: u64 = if after.len() > 0 && after[0] == "хочу" { 1 } else { 0 }
+        assert nw_passed == 1
+
+        let report = new_report()
+        report.add(row_autocorrect("ru", "autocorrect", ru_ac))
+        report.add(row_autocorrect("en", "autocorrect", en_ac))
+        report.add(row_swipe("ru", "swipe", sw))
+        report.add(row_autocorrect("ru", "spatial_gate_0.31", gate_031))
+        report.add(report_row("ru", "nextword", 1, nw_passed, 0, 0, "learned_after_ya"))
+        assert report.valid()
+        let text = report_text(report)
+        assert text.contains("autocorrect")
+        assert text.contains("swipe")
+        assert text.contains("spatial_gate_0.31")
+        assert text.contains("nextword")
+        assert text.contains("all rows=5")
+        let json = report_json(report)
+        assert json.contains("\"family\":\"swipe\"")
+        assert json.contains("\"family\":\"nextword\"")
+    }
+}

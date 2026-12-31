@@ -12,7 +12,7 @@ Backend состоит из трёх Blood-пакетов workspace: `pkg/kb` (�
 | Точка входа | Что делает |
 |---|---|
 | `app/betterkb/main.blood` | `main`, разбор `--data`, help/version/features/privacy/repl и вызов `dispatch_command` |
-| `app/betterkb/cli/commands.blood` | `dispatch_command`; обработчики `dict`/`suggest`/`next`/`swipe`/`autocorrect` в `dict_commands.blood`, `emoji*`/`themes`/`fonts`/`languages`/`layout` в `catalog_commands.blood`, `bench` в `bench.blood` |
+| `app/betterkb/cli/commands.blood` | `dispatch_command`; обработчики `dict`/`suggest`/`next`/`swipe`/`autocorrect` в `dict_commands.blood`, `emoji*`/`themes`/`fonts`/`languages`/`layout` в `catalog_commands.blood`, `bench` в `bench.blood`, `eval` в `eval_commands.blood` |
 | `app/betterkb-mobile/mobile.blood` | `Engine` с `Keyboard` и последним `ui_text` для дельты |
 | `app/betterkb-mobile/ffi/*.blood` | Экспорты `@export("bkb_*")`: lifecycle/state, input, candidates, dictionary, controls |
 | `pkg/kb/keyboard/state.blood` | `Keyboard` и публичные типы `kb.keyboard` |
@@ -54,7 +54,9 @@ pkg/kb/
                metrics (bounded counters/histograms), observability
                (sink/level config seam), file_sink
   eval/        autocorrect_corpus, autocorrect_scorecard, swipe_corpus,
-               swipe_scorecard (local evaluation)
+               swipe_scorecard, spatial_noise_eval, noise_sweep,
+               heldout_corpus, nextword_eval, unified_scorecard,
+               timing, golden, golden_snapshots, fixtures/ (local evaluation)
 ```
 
 `pkg/kb/logging` — структурированный debug-лог: уровни `debug/info/warn/error`,
@@ -175,8 +177,16 @@ Android FFI — экспортами `bkb_set_log`, `bkb_log_pending`, `bkb_log_
   незавершённый commit получает exact `NgramUndo` для последующего undo/redo.
 
 `pkg/kb/eval` содержит локальный детерминированный корпус и scorecard для
-свайпа (`swipe_corpus`, `swipe_scorecard`), построенные только из собственных
-раскладок и частотных словарей. `pkg/kb/swipe/smoothing` оценивает джиттер
+свайпа (`swipe_corpus`, `swipe_scorecard`), autocorrect (`autocorrect_corpus`,
+`autocorrect_scorecard`), held-out сплит и replay-манифест (`heldout_corpus`),
+touch-noise sweep для autocorrect и кандидатов (`spatial_noise_eval`,
+`noise_sweep`), next-word (`nextword_eval`), единый отчёт текст/JSON
+(`unified_scorecard`), оценку загрузки in-process (`timing`) и golden-снимки
+движка с check/update (`golden`, `golden_snapshots`). Всё построено только из
+собственных раскладок, словарей и локально авторских данных; CLI-команда
+`betterkb eval` (`app/betterkb/cli/eval_commands.blood`) печатает отчёт,
+проверяет/обновляет golden-файлы и выводит тайминги загрузки. Тесты лежат
+рядом с модулями в `pkg/kb/eval/*_tests.blood`. `pkg/kb/swipe/smoothing` оценивает джиттер
 трассы и мягко сглаживает шумные жесты, `pkg/kb/swipe/rescue` добавляет
 ограниченный fuzzy-rescue ниже основного geometric beam с порогом уверенности.
 

@@ -1,0 +1,72 @@
+namespace kb.eval
+
+// Deterministic learned next-word evaluation scorecard. Training pairs and
+// queries are authored locally; ranking comes from production `Learned.after`.
+
+pub struct NextWordScore {
+    pub total: u64,
+    pub top1: u64,
+    pub top3: u64,
+}
+
+fn hit_top(words: [str], expected: str) -> bool {
+    if words.len() == 0 {
+        return false
+    }
+    words[0] == expected
+}
+
+fn hit_top3(words: [str], expected: str) -> bool {
+    let n = if words.len() < 3 { words.len() } else { 3 }
+    let i: u64 = 0
+    while i < n {
+        if words[i] == expected {
+            return true
+        }
+        i += 1
+    }
+    false
+}
+
+pub fn nextword_learned_score(lang: str) -> NextWordScore {
+    let l = kb.nextword.new_learned()
+    if lang == "en" {
+        l.learn("i", "think")
+        l.learn("i", "think")
+        l.learn("i", "know")
+        l.learn("we", "will")
+        l.learn("we", "will")
+        l.learn("we", "can")
+        l.learn("they", "need")
+        l.learn("they", "need")
+        l.learn("they", "want")
+    } else {
+        l.learn("я", "хочу")
+        l.learn("я", "хочу")
+        l.learn("я", "знаю")
+        l.learn("мы", "будем")
+        l.learn("мы", "будем")
+        l.learn("мы", "можем")
+        l.learn("они", "будут")
+        l.learn("они", "будут")
+        l.learn("они", "хотят")
+    }
+    let c1 = if lang == "en" { "i" } else { "я" }
+    let c2 = if lang == "en" { "we" } else { "мы" }
+    let c3 = if lang == "en" { "they" } else { "они" }
+    let e1 = if lang == "en" { "think" } else { "хочу" }
+    let e2 = if lang == "en" { "will" } else { "будем" }
+    let e3 = if lang == "en" { "need" } else { "будут" }
+    let a1 = l.after(c1)
+    let a2 = l.after(c2)
+    let a3 = l.after(c3)
+    let top1: u64 = 0
+    if hit_top(a1.view_of(), e1) { top1 += 1 }
+    if hit_top(a2.view_of(), e2) { top1 += 1 }
+    if hit_top(a3.view_of(), e3) { top1 += 1 }
+    let top3: u64 = 0
+    if hit_top3(a1.view_of(), e1) { top3 += 1 }
+    if hit_top3(a2.view_of(), e2) { top3 += 1 }
+    if hit_top3(a3.view_of(), e3) { top3 += 1 }
+    NextWordScore { total: 3, top1: top1, top3: top3 }
+}
