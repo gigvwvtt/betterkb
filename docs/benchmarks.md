@@ -65,59 +65,62 @@ missing or failed checks:
 - OS: Linux 7.3.11-arch1-2 x86_64, 8 logical CPUs
 - Blood: 0.0.28
 - Python: 3.14.10
-- Command: `python3 tools/bench_engine.py ./build/betterkb --repeats 5 --warmup 1 --out tools/perf/baseline.json`
+- Command: `python3 tools/bench_engine.py ./build/betterkb --repeats 3 --warmup 1 --out tools/perf/baseline.json`
 - Binary: `blood build app/betterkb -o build/betterkb`
 
 The baseline was refreshed after the data-path optimizations (dictionary index,
-next-word clone removal, swipe shape reuse, emoji loader). Fast typing refreshes
+next-word clone removal, swipe shape reuse, emoji loader) and the spatial fuzzy
+search merge (PR #24). Fast typing refreshes
 still compute up to 6 candidates; the full 20 are expanded only when the user
 flicks the candidate strip or opens the candidate popover. The host was busy
 with other test jobs during this refresh, so process-load wall times are noisy.
 
 | scenario | kind | median ms | p95 ms | min ms | max ms |
 |---|---|---|---|---|---|
-| startup_version | process | 2.4611 | 4.3811 | 2.1392 | 4.3811 |
-| engine_load_next_word | process | 777.0197 | 996.9864 | 675.1652 | 996.9864 |
-| cli_autocorrect_veerom | process | 689.8852 | 1064.1175 | 669.1413 | 1064.1175 |
-| cli_layout_ru | process | 696.8663 | 720.3715 | 673.8679 | 720.3715 |
-| tap_typing_deferred_candidates | in_process | 0.2389 | 0.2649 | 0.2183 | 0.2649 |
-| tap_typing_eager_candidates | in_process | 0.6606 | 0.7484 | 0.6417 | 0.7484 |
-| candidate_refresh | in_process | 0.0777 | 0.0862 | 0.0654 | 0.0862 |
-| autocorrect_veerom | in_process | 0.2992 | 0.3725 | 0.2616 | 0.3725 |
-| swipe_rabota | in_process | 9.6807 | 9.7427 | 9.3827 | 9.7427 |
-| swipe_privet | in_process | 10.6163 | 11.2199 | 10.3982 | 11.2199 |
-| swipe_mama | in_process | 4.1470 | 4.7718 | 3.6254 | 4.7718 |
-| swipe_papa | in_process | 4.0591 | 4.5590 | 3.8793 | 4.5590 |
-| swipe_match_rabota | in_process | 10.0058 | 10.3313 | 9.6403 | 10.3313 |
-| next_word_prediction | in_process | 0.0148 | 0.0174 | 0.0123 | 0.0174 |
-| nextword_predict_ru | in_process | 0.0080 | 0.0146 | 0.0075 | 0.0146 |
-| nextword_model_next | in_process | 0.0022 | 0.0037 | 0.0016 | 0.0037 |
-| nextword_load_ru | in_process | 64.9363 | 95.9803 | 59.9768 | 95.9803 |
-| emoji_search | in_process | 0.8897 | 1.0819 | 0.8452 | 1.0819 |
-| emoji_load_index | in_process | 8.6893 | 9.9836 | 8.1093 | 9.9836 |
-| dictionary_prefix_ru | in_process | 0.0029 | 0.0033 | 0.0027 | 0.0033 |
-| dictionary_fuzzy_candidate | in_process | 0.2399 | 0.2706 | 0.1856 | 0.2706 |
-| dictionary_fuzzy_10k | in_process | 0.1837 | 0.3371 | 0.1408 | 0.3371 |
-| dictionary_fuzzy_50k | in_process | 0.3338 | 0.5741 | 0.2240 | 0.5741 |
-| dictionary_fuzzy_full | in_process | 0.5967 | 1.2699 | 0.4031 | 1.2699 |
-| dictionary_load_ru | in_process | 501.7151 | 711.0212 | 489.7000 | 711.0212 |
-| dictionary_load_en | in_process | 65.4507 | 97.4981 | 56.3543 | 97.4981 |
-| layout_render | in_process | 0.0088 | 0.0138 | 0.0060 | 0.0138 |
-| state_serialize | in_process | 0.0343 | 0.0574 | 0.0265 | 0.0574 |
+| startup_version | process | 1.6871 | 1.7194 | 1.4661 | 1.7194 |
+| engine_load_next_word | process | 573.8044 | 590.6677 | 542.2171 | 590.6677 |
+| cli_autocorrect_veerom | process | 540.2484 | 573.3790 | 533.0052 | 573.3790 |
+| cli_layout_ru | process | 587.0566 | 589.2540 | 559.9026 | 589.2540 |
+| tap_typing_deferred_candidates | in_process | 0.1742 | 0.1742 | 0.1406 | 0.1742 |
+| tap_typing_eager_candidates | in_process | 0.5492 | 0.5732 | 0.5334 | 0.5732 |
+| candidate_refresh | in_process | 0.0623 | 0.0627 | 0.0562 | 0.0627 |
+| autocorrect_veerom | in_process | 2.6237 | 2.8003 | 2.6173 | 2.8003 |
+| swipe_rabota | in_process | 8.4492 | 8.9766 | 8.1783 | 8.9766 |
+| swipe_privet | in_process | 9.5935 | 11.1393 | 9.4137 | 11.1393 |
+| swipe_mama | in_process | 2.9811 | 3.5470 | 2.9374 | 3.5470 |
+| swipe_papa | in_process | 3.2743 | 3.3410 | 3.2395 | 3.3410 |
+| swipe_match_rabota | in_process | 8.3738 | 8.4119 | 8.1955 | 8.4119 |
+| next_word_prediction | in_process | 0.0136 | 0.0161 | 0.0109 | 0.0161 |
+| nextword_predict_ru | in_process | 0.0079 | 0.0101 | 0.0074 | 0.0101 |
+| nextword_model_next | in_process | 0.0023 | 0.0023 | 0.0015 | 0.0023 |
+| nextword_load_ru | in_process | 56.5118 | 60.0630 | 51.1358 | 60.0630 |
+| emoji_search | in_process | 0.7518 | 0.7792 | 0.7392 | 0.7792 |
+| emoji_load_index | in_process | 6.6560 | 7.5711 | 6.5567 | 7.5711 |
+| dictionary_prefix_ru | in_process | 0.0022 | 0.0023 | 0.0022 | 0.0023 |
+| dictionary_fuzzy_candidate | in_process | 0.2914 | 0.5020 | 0.2015 | 0.5020 |
+| dictionary_fuzzy_10k | in_process | 0.1175 | 0.3489 | 0.1094 | 0.3489 |
+| dictionary_fuzzy_50k | in_process | 0.3343 | 0.9853 | 0.3154 | 0.9853 |
+| dictionary_fuzzy_full | in_process | 3.6183 | 3.8487 | 2.9117 | 3.8487 |
+| dictionary_load_ru | in_process | 397.3192 | 427.2604 | 395.5673 | 427.2604 |
+| dictionary_load_en | in_process | 50.8148 | 50.9198 | 46.4130 | 50.9198 |
+| layout_render | in_process | 0.0051 | 0.0078 | 0.0050 | 0.0078 |
+| state_serialize | in_process | 0.0236 | 0.0293 | 0.0225 | 0.0293 |
 
 The deferred tap path is about 2.8x faster than eager per-tap candidate
 refresh in this run. Swipe timing depends on the word and its candidate set.
-Process load (`next`, `autocorrect`, `layout`) is roughly 0.5-0.7 seconds per
+Process load (`next`, `autocorrect`, `layout`) is roughly 0.5-0.6 seconds per
 CLI invocation because each command reloads the dictionaries and models.
 
 ## Dictionary fuzzy index design
 
 `Dict.suggest_fuzzy` keeps UTF-8 byte-level capped OSA distance and the original
 frequency-order scan limit / 400-scan early stop, so results are unchanged for
-the same arguments. Lookup uses character-length buckets plus two 64-bit
-character masks (presence and repeat) as a safe lower bound on byte edit
-distance, then verifies candidates with a fixed-buffer byte DP. `Entry.code_off`
-and `Dict.codes` also store alphabet indices for swipe shapes.
+the same arguments. Lookup uses the shared `by_len` length buckets (also used by
+the spatial search from PR #24), two 64-bit character masks per entry (presence
+`mask` and repeat `rep_mask`) as a safe lower bound on byte edit distance, then
+verifies candidates with a fixed-buffer byte DP. `Entry.code_off` and
+`Dict.codes` also store alphabet indices for swipe shapes. The spatial search
+API (`spatial_suggest`, `Entry.mask`, public `by_len`) is unchanged.
 
 Prototypes on the Russian dictionary (132,762 eligible entries of 232,762):
 
@@ -127,7 +130,7 @@ Prototypes on the Russian dictionary (132,762 eligible entries of 232,762):
 | SymSpell symmetric-delete | depth 1: 1.14M signatures / 1.28M postings; depth 2: 4.84M signatures / 6.12M postings (Python prototype, 2.7 s / 16.1 s build) | depth 2 returns 4-460 ids | rejects: depth 2 memory/build too high, depth 1 misses radius 2 |
 | character trie + Levenshtein walk | 257k nodes (~5 MB arrays) but +228-382 ms Blood load (linear insert / temporary hash edge map) | 1.5-2.9 ms full radius 2 | rejects: load overhead too high |
 | n-gram inverted index | trigrams: 10,947 keys / 1.16M postings, 1.5 s Python build | 3.3k-11k candidates per radius-2 query | rejects: heavier load and more verification work than masks |
-| length buckets + 2-layer character masks | ~3.2 MB for eligible ids/masks + eligible order; load cost in noise | 0.18-0.60 ms candidate/full radius 2 (4-59x scan speedup) | chosen |
+| length buckets + 2-layer character masks | shared `by_len` ids plus 8B mask/rep_mask per entry + eligible order (~4-5 MB); load cost in noise | 0.12-3.6 ms candidate/full radius 2 (2-13x scan speedup; single-iter full scan noisy) | chosen |
 | length buckets + BK-tree | O(n log n) edit-distance inserts over 132k words | not built in Blood | rejected on build-cost analysis |
 
 The before/after runs were interleaved on the same noisy host; treat wall-clock

@@ -975,7 +975,7 @@ test "fuzzy index tracks user words and duplicate lines keep first index id" {
     assert d.entries.len() == 2
     assert d.lookup("кот") is .Some(0)
     let id = d.add_user_word("кит", kb.dictionary.USER_MANUAL_WEIGHT, .None)
-    let before = d.suggest_fuzzy("кип", 5, 1, 10)
+    let before = d.suggest_fuzzy("кис", 5, 1, 10)
     let has = false
     for pair in before {
         if pair.0 == "кит" {
@@ -984,7 +984,7 @@ test "fuzzy index tracks user words and duplicate lines keep first index id" {
     }
     assert has
     d.remove_user_word(id, "кит", .None)
-    let after = d.suggest_fuzzy("кип", 5, 1, 10)
+    let after = d.suggest_fuzzy("кис", 5, 1, 10)
     for pair in after {
         assert pair.0 != "кит"
     }
@@ -1065,4 +1065,138 @@ test "indexed fuzzy preserves scan limit, early stop and ordering" {
             assert got2[i].1 == expect2[i].1
         }
     }
+}
+
+test "user word on existing base entry stays removable" {
+    let d = kb.dictionary.load_text(.Ru, "привет 100\n")
+    let id = d.add_user_word("привет", kb.dictionary.USER_MANUAL_WEIGHT, .None)
+    assert d.entries[id].user
+    assert d.user_ids.len() == 1
+    match d.lookup("привет") {
+        .Some(found) => assert found == id,
+        .None => assert(false),
+    }
+    assert d.is_common("привет")
+    d.remove_user_word(id, "привет", .None)
+    assert d.user_ids.len() == 0
+    assert d.contains("привет")
+    assert d.is_common("привет")
+    assert d.entries[0].user == false
+}
+
+test "removing user word clears stale capitalization spelling" {
+    let d = kb.dictionary.load_text(.Ru, "привет 100\n")
+    let id = d.add_user_word("привет", kb.dictionary.USER_MANUAL_WEIGHT, .Some("Привет"))
+    assert d.spelling_of("привет") is .Some(_)
+    d.remove_user_word(id, "привет", .None)
+    assert d.spelling_of("привет") is .None
+    assert d.display_of("привет") == "привет"
+}
+
+test "parses frequency lines and filters alphabet/comment lines" {
+    let text = "\u{feff}# comment\nя 5081568\nДжигурда 1\nчто-то 162833\nabc 10\nа 5\nв 0\nbad\n"
+    let d = kb.dictionary.load_text(.Ru, text)
+    assert d.entries.len() == 5
+    assert d.entries[0].text == "я"
+    assert d.entries[0].count == 5081568
+    assert !d.entries[0].rare
+    assert d.entries[1].text == "джигурда"
+    assert d.spelling_of("джигурда") is .Some("Джигурда")
+    assert d.entries[2].text == "что-то"
+    assert d.contains("что-то")
+    assert d.entries[3].text == "а"
+    assert d.entries[4].text == "в"
+    assert d.entries[4].rare
+    assert d.entries[4].cost == 0.325
+    assert d.lookup("я") is .Some(0)
+}
+
+test "frequency cost formula matches RussianSwipeCompact" {
+    let c = kb.dictionary.cost_for(5081568)
+    let expect = std.f64.ln(400000.0 / 5081568.0 + 1.0) * 0.025
+    assert (c - expect) < 0.0000001
+    assert kb.dictionary.cost_for(0) == 0.325
+}
+
+test "user words are added and removed from buckets" {
+    let d = kb.dictionary.new(.En)
+    let id = d.add_user_word("hello", kb.dictionary.USER_MANUAL_WEIGHT, .None)
+    assert d.contains("hello")
+    assert d.is_common("hello")
+    assert d.entries[id].user
+    assert d.buckets[7 * 26 + 14].len() == 1
+    d.remove_user_word(id, "hello", .None)
+    assert !d.contains("hello")
+    assert d.buckets[7 * 26 + 14].len() == 0
+}
+
+test "prefix and fuzzy suggestions" {
+    let text = "hello 100\nhelp 80\nhelm 50\nworld 90\nhelo 20\n"
+    let d = kb.dictionary.load_text(.En, text)
+    let p = d.suggest_prefix("hel", 5)
+    assert p.len() == 4
+    assert p[0] == "hello"
+    let f = d.suggest_fuzzy("helo", 3, 1, 1000)
+    assert f.len() >= 2
+    assert f[0].0 == "hello" || f[0].0 == "help" || f[0].0 == "helo"
+}
+
+test "fuzzy suggestions prefer frequent words on equal distance" {
+    let d = kb.dictionary.load_text(.En, "help 10\nhelm 1000\n")
+    let f = d.suggest_fuzzy("helq", 3, 1, 1000)
+    assert f.len() == 2
+    assert f[0].0 == "helm"
+    assert f[1].0 == "help"
+}
+
+test "loads repository Russian frequency file" {
+    provide { std.sys.Host } {
+        let d = kb.dictionary.load_file("data/ru_swipe_frequency.txt", .Ru)?
+        assert d.entries.len() > 200000
+        assert d.lookup("привет") is .Some(_)
+        assert d.is_common("привет")
+    }
+}
+
+test "generic alphabets accept star wildcard and custom letters" {
+    let d = kb.dictionary.load_text_with_alphabet(.En, "*", "hello 100\n日本語 50\n한국어 40\n123 9\n、 7\nfoo-bar 5\n")
+    assert d.contains("hello")
+    assert d.contains("日本語")
+    assert d.contains("한국어")
+    assert d.contains("foo-bar")
+    assert !d.contains("123")
+    assert !d.contains("、")
+    let g = kb.dictionary.load_text_with_alphabet(.En, "αβγ", "ΑΒΓ 10\nαβ 5\nabc 3\n")
+    assert g.entries.len() == 2
+    assert g.contains("αβγ") && g.contains("αβ")
+    assert g.spelling_of("αβγ") is .Some("ΑΒΓ")
+}
+
+test "has_common_neighbour detects one-edit neighbours" {
+    let d = kb.dictionary.load_text(.En, "hello 100\nworld 90\n")
+    let b = kb.blocked.new_blocked()
+    assert d.has_common_neighbour("helo", b)
+    assert d.has_common_neighbour("hellp", b)
+    assert d.has_common_neighbour("ehllo", b)
+    assert !d.has_common_neighbour("zzzzzz", b)
+}
+
+test "Russian dictionary loads hyphenated particles and rejects malformed hyphens" {
+    let d = kb.dictionary.load_text(.Ru, "что-то 100\nкое-кто 50\nвсе-таки 20\nзато 10\n-то 5\nчто- 5\nчто--то 5\n")
+    assert d.contains("что-то")
+    assert d.contains("кое-кто")
+    assert d.contains("все-таки")
+    assert d.contains("зато")
+    assert !d.contains("-то")
+    assert !d.contains("что-")
+    assert !d.contains("что--то")
+    let f = d.suggest_fuzzy("чтото", 3, 1, 1000)
+    assert f.len() >= 1
+    assert f[0].0 == "что-то"
+}
+
+test "English dictionary keeps letter-only tokens" {
+    let d = kb.dictionary.load_text(.En, "well-known 100\nhello 100\n")
+    assert !d.contains("well-known")
+    assert d.contains("hello")
 }
