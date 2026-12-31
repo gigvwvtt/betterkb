@@ -1,0 +1,163 @@
+namespace kb.keyboard
+
+// Transactional cache invalidation for blocked-word mutations. Owns the
+// synchronous filter of cached suggestion surfaces and the forced refresh
+// seam so block/unblock never leave a stale candidate in the UI/engine.
+
+fn allowed_word(k: Keyboard, word: str) -> bool {
+    k.blocked.is_available(word, k.user_words)
+}
+
+fn filter_words(k: Keyboard, move words: Vec<str>) -> Vec<str> {
+    let changed = false
+    let i: u64 = 0
+    while i < words.len() {
+        if !allowed_word(k, words[i]) {
+            changed = true
+            break
+        }
+        i += 1
+    }
+    if !changed {
+        return words
+    }
+    let out: Vec<str> = []
+    for w in words {
+        if allowed_word(k, w) {
+            out.push(w.clone())
+        }
+    }
+    out
+}
+
+fn filter_previous_word(k: Keyboard, mut p: PreviousWord) -> Option<PreviousWord> {
+    let filtered = filter_words(k, p.candidates.clone())
+    if filtered.len() == p.candidates.len() {
+        return .Some(p)
+    }
+    if filtered.is_empty() {
+        return .None
+    }
+    let current = kb.text.lower(p.current.clone())
+    let mut_index: i64 = -1
+    let i: u64 = 0
+    while i < filtered.len() {
+        if kb.text.lower(filtered[i].clone()) == current {
+            mut_index = i.to_i64()
+            break
+        }
+        i += 1
+    }
+    p.candidates = filtered
+    p.index = mut_index
+    .Some(p)
+}
+
+fn filter_swipe_session(k: Keyboard, mut s: SwipeSession) -> SwipeSession {
+    let filtered = filter_words(k, s.candidates.clone())
+    if filtered.len() == s.candidates.len() {
+        return s
+    }
+    let old_index = s.index
+    let old_candidates = s.candidates.clone()
+    let old_selected = if old_index < old_candidates.len() {
+        old_candidates[old_index].clone()
+    } else {
+        ""
+    }
+    let mut_index: u64 = 0
+    let mut_found = false
+    if !old_selected.is_empty() {
+        let i: u64 = 0
+        while i < filtered.len() {
+            if filtered[i] == old_selected {
+                mut_index = i
+                mut_found = true
+                break
+            }
+            i += 1
+        }
+    }
+    if !mut_found {
+        let i: u64 = 0
+        while i < filtered.len() {
+            if filtered[i] == s.chosen {
+                mut_index = i
+                mut_found = true
+                break
+            }
+            i += 1
+        }
+    }
+    s.candidates = filtered
+    s.index = mut_index
+    s
+}
+
+/// Remove blocked/junk words from every cached suggestion surface:
+/// candidate strip, active swipe variants, previous-word alternatives,
+/// context-fix offer and a matching pending auto-learn.
+pub fn filter_cached_suggestions(mut k: Keyboard) {
+    if k.candidate_kind != .Clipboard && !k.candidates.is_empty() {
+        let filtered = filter_words(k, k.candidates.clone())
+        if filtered.len() != k.candidates.len() {
+            k.candidates = filtered
+            if k.candidates.is_empty() {
+                k.candidate_kind = .None
+                k.candidates_expanded = false
+            }
+        }
+    }
+    match k.swipe.clone() {
+        .Some(s) => {
+            let filtered = filter_swipe_session(k, s)
+            k.swipe = .Some(filtered.clone())
+            if k.candidate_kind == .Swipe {
+                k.candidates = filtered.candidates.clone()
+                if k.candidates.is_empty() {
+                    k.candidate_kind = .None
+                    k.candidates_expanded = false
+                }
+            }
+        }
+        .None => {}
+    }
+    match k.previous_word.clone() {
+        .Some(p) => {
+            k.previous_word = filter_previous_word(k, p)
+        }
+        .None => {}
+    }
+    match k.context_fix.clone() {
+        .Some(f) => {
+            if !allowed_word(k, f.new_word.clone()) {
+                k.context_fix = .None
+            }
+        }
+        .None => {}
+    }
+    match k.pending_learn.clone() {
+        .Some(w) => {
+            if !allowed_word(k, w.clone()) {
+                k.pending_learn = .None
+            }
+        }
+        .None => {}
+    }
+}
+
+/// Force an immediate candidate refresh even while a deferred tap burst is
+/// active, so block/unblock is visible synchronously and a refresh queued
+/// before the mutation cannot publish a stale blocked word.
+pub fn refresh_candidates_now(mut k: Keyboard) {
+    let deferred = k.defer_candidates
+    k.defer_candidates = false
+    refresh_candidates(mut k)
+    k.defer_candidates = deferred
+}
+
+/// Single seam called after the blocked set or user/learned lexicon changes.
+pub fn after_blocked_words_changed(mut k: Keyboard) {
+    filter_cached_suggestions(mut k)
+    refresh_candidates_now(mut k)
+}

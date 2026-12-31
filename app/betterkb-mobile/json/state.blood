@@ -97,7 +97,7 @@ pub fn state_json(k: kb.keyboard.Keyboard) -> str {
     }
     w.raw("],\"blocked\":[")
     let bi2: u64 = 0
-    for word in k.blocked.set.items_view() {
+    for word in k.blocked.words_sorted() {
         w.comma_if(bi2)
         w.string(word.clone())
         bi2 += 1

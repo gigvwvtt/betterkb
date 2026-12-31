@@ -1,0 +1,83 @@
+namespace kb.blocked
+
+// Canonical blocked-word storage, deterministic ordering and filtering tests.
+
+test "canonical blocking deduplicates case, ё and surrounding whitespace" {
+    let b = kb.blocked.new_blocked()
+    b.block("  Слово  ")
+    b.block("СЛОВО")
+    b.block("слово")
+    assert b.set.len() == 1
+    assert b.is_blocked("слово")
+    assert b.is_blocked("Слово")
+    assert b.is_blocked("СЛОВО")
+    assert b.is_blocked("  слово  ")
+    assert !b.is_blocked("слова")
+
+    b.block("Ёлка")
+    assert b.is_blocked("ёлка")
+    assert b.is_blocked("ЁЛКА")
+    assert !b.is_blocked("елка")
+
+    b.block("École")
+    assert b.is_blocked("école")
+    assert b.is_blocked("ÉCOLE")
+
+    b.block(" \t\n ")
+    b.block("")
+    assert b.set.len() == 3
+
+    assert b.unblock(" СЛОВО ")
+    assert !b.is_blocked("слово")
+    assert !b.unblock("слово")
+    assert b.set.len() == 2
+}
+
+test "junk list canonicalizes and deduplicates deterministically" {
+    let b = kb.blocked.new_blocked()
+    b.set_junk("# comment\n ?? \n??\n4? \n4?\n")
+    assert b.junk.len() == 2
+    assert b.is_junk("??")
+    assert b.is_junk("4?")
+    let users: Set<str> = Set.new()
+    assert !b.is_available("??", users)
+    let _ = users.insert("??")
+    assert b.is_available("??", users)
+}
+
+test "blocked words sort deterministically independent of insertion order" {
+    let a = kb.blocked.new_blocked()
+    let b = kb.blocked.new_blocked()
+    for w in ["мир", "слово", "ёлка", "apple"] {
+        a.block(w)
+    }
+    for w in ["apple", "ёлка", "слово", "мир"] {
+        b.block(w)
+    }
+    let sa = a.words_sorted()
+    let sb = b.words_sorted()
+    assert sa.len() == 4
+    for i in 0..sa.len() {
+        assert sa[i] == sb[i]
+    }
+    assert sa[0] == "apple"
+}
+
+test "filter_candidates and filter_owned keep allowed words in order" {
+    let b = kb.blocked.new_blocked()
+    b.block("Слово")
+    b.set_junk("??\n")
+    let users: Set<str> = Set.new()
+    let filtered = b.filter_candidates(["мир", "слово", "??", "дом"], users)
+    assert filtered.len() == 2
+    assert filtered[0] == "мир" && filtered[1] == "дом"
+
+    let owned_words: Vec<str> = ["мир", "слово", "дом"]
+    let owned = b.filter_owned(move owned_words, users)
+    assert owned.len() == 2 && owned[0] == "мир" && owned[1] == "дом"
+
+    let empty = kb.blocked.new_blocked()
+    let untouched_words: Vec<str> = ["мир", "дом"]
+    let untouched = empty.filter_owned(move untouched_words, users)
+    assert untouched.len() == 2
+}

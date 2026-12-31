@@ -27,7 +27,7 @@ Android/platform/proprietary surface outside the Blood engine.
 | Two-finger gestures | tap toggles symbols/letters, flick up Shift, hold up Caps Lock, flick down dismisses keyboard | ported | `TwoFingerGesture` + `KeyboardView`; `bkb_set_shift` exposes explicit shift state |
 | Gesture trace | 320-point downsample, out-and-back tap detection, 6/7/8/9 classification, straight-left | ported | `Trace` in `pkg/kb/swipe/gesture.blood` |
 | User dictionary | manual (60000) and learned (8000) user words, spelling preservation | ported | `Dict.add_user_word/remove_user_word`, `add_user_word`, `maybe_learn_word` |
-| Blocked/junk words | block/unblock, junk tokens from `ru_engine_junk.txt`, keep user-added junk | ported | `pkg/kb/dictionary/blocked.blood` |
+| Blocked/junk words | canonical case-insensitive block/unblock, junk tokens from `ru_engine_junk.txt`, keep user-added junk, synchronous cache invalidation across candidates/fuzzy/swipe/next-word/learning | ported | `pkg/kb/dictionary/blocked.blood`, `pkg/kb/keyboard/blocked_sync.blood`, `dictionary_ops.blood` |
 | Emoji suggestion | WaveEmoji 56 exact + 150 stem rules | ported | `data/emoji_rules.tsv` extracted from Java |
 | Emoji search | keyword search, ranking | ported | emojilib keywords (1914 emoji) |
 | Emoji categories/skin UI | categories, skin variations, recents | not ported | UI/data layer of Fleksy |

@@ -47,8 +47,8 @@ pkg/kb/
                prediction, context_fix, previous_word, typing, autocorrect,
                autocorrect_policy, autocorrect_costs, autocorrect_guards,
                autocorrect_phrases, autocorrect_search,
-               editing, gestures, picker, dictionary_ops, learning, history,
-               clipboard,
+               editing, gestures, picker, dictionary_ops, blocked_sync,
+               learning, history, clipboard,
                preferences
   logging/     logging (levels, fields, bounded Log ring + metrics),
                metrics (bounded counters/histograms), observability
@@ -111,9 +111,22 @@ Android FFI — экспортами `bkb_set_log`, `bkb_log_pending`, `bkb_log_
   по его типу (`CandidateKind`) и циклит строку. `previous_word` хранит
   альтернативы уже введённого слова.
 - `dictionary_ops` меняет пользовательские, выученные и заблокированные слова,
-  включая конечный автомат swipe-up toggle. `learning` ведёт очередь
-  отложенного автозаучивания. `clipboard` и `preferences` изолируют историю
-  буфера и настройки/темы/расширения.
+  включая конечный автомат swipe-up toggle. `blocked_sync` — единый seam
+  инвалидации после изменения blocked/user/learned-лексикона: синхронно чистит
+  `candidates`, активную swipe-сессию, `previous_word`, `context_fix` и
+  `pending_learn`, затем принудительно обновляет строку даже при
+  `defer_candidates`, чтобы заблокированное слово не публиковалось из
+  отложенной очереди. `learning` ведёт очередь отложенного автозаучивания.
+  `clipboard` и `preferences` изолируют историю буфера и
+  настройки/темы/расширения. Заблокированные слова хранятся в
+  `kb.blocked.Blocked` в канонической форме (trim + lowercase, включая
+  Ё/Ё и латинские акценты): блокировка идемпотентна, не плодит варианты по
+  регистру, сразу применяется к кандидатам/fuzzy/autocorrect/swipe/next-word,
+  удаляет совпадения из пользовательских/выученных слов обоих словарей,
+  next-word пар и счётчиков learn guard, а разблокировка не воскрешает
+  удалённые пользовательские слова. `persist` и mobile JSON пишут blocked
+  в отсортированном порядке, а загрузка состояния прогоняет тот же seam
+  инвалидации.
 - `history` ведёт epoch и per-commit rollback receipts для autocorrect/swipe
   коммитов: снимок текста/разделителя и suggestion span, обратимые изменения
   `ChoiceStore`, `nextword.Learned` и `nextword.NgramStore`, проверку
