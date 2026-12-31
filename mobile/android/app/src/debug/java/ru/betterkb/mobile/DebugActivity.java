@@ -30,6 +30,7 @@ import ru.betterkb.mobile.engine.EngineHolder;
 import ru.betterkb.mobile.ui.EdgeToEdge;
 
 import java.util.List;
+import ru.betterkb.mobile.ui.UiDialogs;
 
 /** Debug-only e2e playground: inline keyboard and test text field. */
 public class DebugActivity extends Activity {

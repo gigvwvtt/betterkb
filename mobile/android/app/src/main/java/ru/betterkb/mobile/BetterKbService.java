@@ -29,6 +29,7 @@ import android.view.inputmethod.InputMethodSubtype;
 import ru.betterkb.mobile.engine.Engine;
 import ru.betterkb.mobile.engine.EngineData;
 import ru.betterkb.mobile.engine.EngineHolder;
+import ru.betterkb.mobile.ui.UiDialogs;
 
 /** Android IME that draws betterkb's Blood-driven keyboard. */
 public class BetterKbService extends InputMethodService {

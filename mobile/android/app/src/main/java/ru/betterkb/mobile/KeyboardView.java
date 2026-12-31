@@ -47,6 +47,7 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import ru.betterkb.mobile.ui.UiDialogs;
 
 /**
  * Draws the betterkb keyboard (toolbar, candidate strip, keys, accent popup)

@@ -51,6 +51,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.function.Consumer;
+import ru.betterkb.mobile.ui.UiDialogs;
 
 /** Material settings screen, grouped as a searchable scrollable list. */
 public class SettingsActivity extends AppCompatActivity {
