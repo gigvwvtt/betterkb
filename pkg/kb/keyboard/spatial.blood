@@ -268,7 +268,6 @@ fn spatial_suggest_dict(d: kb.dictionary.Dict, mat: SpatialMatrix, word: str, ma
     }
     let max_cost = max_dist * SPATIAL_NORMAL_COST
     let max_edits = max_cost / SPATIAL_ADJACENT_COST
-    let sn = d.n_alpha + 1
     let q = [0u64; 36]
     let qcnt = [0u64; 36]
     let qmask: u64 = 0
