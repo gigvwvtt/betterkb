@@ -237,8 +237,9 @@ fn sample_error(xs: [f64], ys: [f64], dist: [f64], n: u64, total: f64, gx: [f64]
         }
         return mut_sum / 24.0
     }
-    let rx: [f64; 24] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
-    let ry: [f64; 24] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    let mut_sum = 0.0
+    let cxx = 0.0
+    let cyy = 0.0
     let i8: u64 = 1
     for k in 0..24 {
         let target = (k.to_f64() * total) / 23.0
@@ -256,39 +257,29 @@ fn sample_error(xs: [f64], ys: [f64], dist: [f64], n: u64, total: f64, gx: [f64]
         let y1 = ys[i8]
         let sx = x0 + (x1 - x0) * frac
         let sy = y0 + (y1 - y0) * frac
-        rx[k] = gx[k] - off_x - sx
-        ry[k] = gy[k] - off_y - sy
-        mut_sum += rx[k] * rx[k] + ry[k] * ry[k]
+        let dx = gx[k] - off_x - sx
+        let dy = gy[k] - off_y - sy
+        mut_sum += dx * dx + dy * dy
         if mut_sum > cutoff {
             return max_err + 1.0
         }
+        let u = k.to_f64() * 0.043478260869565216
+        let b = u * (1.0 - u)
+        cxx += dx * b
+        cyy += dy * b
     }
     // Project out one smooth parabolic bend along the stroke. It absorbs
-    // sloppy curved swipes without hiding sharp key-order differences.
-    mut_sum = 0.0
-    let cxx = 0.0
-    let cyy = 0.0
-    let den = 0.0
-    for k in 0..24 {
-        let u = k.to_f64() / 23.0
-        let b = u * (1.0 - u)
-        cxx += rx[k] * b
-        cyy += ry[k] * b
-        den += b * b
+    // sloppy curved swipes without hiding sharp key-order differences. The
+    // projection energy is removed in closed form, keeping this a single pass.
+    let den = 0.7666639270156982
+    let mut_proj = mut_sum - (cxx * cxx + cyy * cyy) / den
+    if mut_proj < 0.0 {
+        mut_proj = 0.0
     }
-    let bx = if den > 0.0 { cxx / den } else { 0.0 }
-    let by = if den > 0.0 { cyy / den } else { 0.0 }
-    for k in 0..24 {
-        let u = k.to_f64() / 23.0
-        let b = u * (1.0 - u)
-        let dx = rx[k] - bx * b
-        let dy = ry[k] - by * b
-        mut_sum += dx * dx + dy * dy
-    }
-    if mut_sum > cutoff {
+    if mut_proj > cutoff {
         return max_err + 1.0
     }
-    mut_sum / 24.0
+    mut_proj / 24.0
 }
 
 fn WordShape.ensure_sample(mut w: WordShape) {
