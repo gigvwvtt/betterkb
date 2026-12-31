@@ -61,7 +61,7 @@ priv fn load_impl(data_dir: str, settings: kb.settings.Settings, lazy_load: bool
     let rules_text = std.sys.Fs.read_text(std.path.join(data_dir, "emoji_rules.tsv"))?
     let emoji_rules = kb.emoji.load_rules(rules_text)
     let emoji_index_loaded = !lazy_load
-    let kw_text = read_if(emoji_index_loaded, std.path.join(data_dir, "emoji_keywords.tsv"))
+    let kw_text = read_if(emoji_index_loaded, std.path.join(data_dir, "emoji_keywords.tsv"))?
     let emoji_index = kb.emoji.load_index(kw_text)
     let themes_text = std.sys.Fs.read_text(std.path.join(data_dir, "themes.tsv"))?
     let themes = kb.themes.parse_themes(themes_text)
