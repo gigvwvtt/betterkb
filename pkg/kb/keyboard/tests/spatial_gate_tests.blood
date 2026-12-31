@@ -111,7 +111,7 @@ test "proximity grid matches brute-force nearest across layouts" {
         kb.layout.Layout.with_variant(kb.layout.Layout.en(), "ac-off"),
     ]
     for l in layouts {
-        let g = build_proximity_grid(l.clone())
+        let g = build_proximity_grid(l)
         let cy: u64 = 0
         while cy < PROXIMITY_GRID_ROWS {
             let y0 = cy.to_f64() * l.height / PROXIMITY_GRID_ROWS.to_f64()

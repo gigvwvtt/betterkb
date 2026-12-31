@@ -104,12 +104,12 @@ pub fn cased(k: Keyboard, word: str) -> str {
 
 /// Preserve ALL CAPS / Capitalized casing when replacing a word.
 fn preserve_case(word: str, lc: str, best: str) -> str {
-    if word == kb.text.upper(word.clone()) && word != lc {
-        kb.text.upper(best.clone())
+    if word == kb.text.upper(word) && word != lc {
+        kb.text.upper(best)
     } else {
         let first = kb.text.cp_index(word, 0)
         if first == kb.text.upper_cp(first) && first != kb.text.lower_cp(first) {
-            kb.text.cap_first(best.clone())
+            kb.text.cap_first(best)
         } else {
             best.clone()
         }

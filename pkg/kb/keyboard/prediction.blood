@@ -88,7 +88,7 @@ fn en_context_words(k: Keyboard, text: str) -> Vec<str> {
     if prev.is_empty() {
         return out
     }
-    for w in k.en_next.learned.after(prev.clone()) {
+    for w in k.en_next.learned.after(prev) {
         if out.len() >= 12 {
             break
         }
@@ -96,7 +96,7 @@ fn en_context_words(k: Keyboard, text: str) -> Vec<str> {
     }
     match k.en_model {
         .Some(m) => {
-            for h in m.hint(prev.clone()) {
+            for h in m.hint(prev) {
                 if out.len() >= 12 {
                     break
                 }
@@ -132,17 +132,17 @@ fn add_ngram_next(k: Keyboard, tb: str, mut list: Vec<str>, limit: u64, cap: boo
         if list.len() >= limit {
             break
         }
-        let c = if cap { kb.text.cap_first(w.clone()) } else { w.clone() }
-        if k.blocked.is_available(c.clone(), k.user_words) {
+        let c = if cap { kb.text.cap_first(w) } else { w.clone() }
+        if k.blocked.is_available(c, k.user_words) {
             push_unique(mut list, c)
         }
     }
 }
 
 fn ru_next_candidates(mut k: Keyboard, tb: str, cap: bool) -> Vec<str> {
-    stage_ngram_text(mut k, tb.clone())
+    stage_ngram_text(mut k, tb)
     let list: Vec<str> = []
-    match k.ru_next.predict(tb.clone(), cap, can_learn(k), k.blocked.set.clone()) {
+    match k.ru_next.predict(tb, cap, can_learn(k), k.blocked.set.clone()) {
         .Some(ws) => {
             for w in ws {
                 let c = if cap { kb.text.cap_first(w) } else { w }
@@ -158,17 +158,17 @@ fn ru_next_candidates(mut k: Keyboard, tb: str, cap: bool) -> Vec<str> {
 }
 
 fn en_next_candidates(mut k: Keyboard, tb: str, cap: bool) -> Vec<str> {
-    stage_ngram_text(mut k, tb.clone())
+    stage_ngram_text(mut k, tb)
     let list: Vec<str> = []
-    let prev = en_prev_word(tb.clone())
+    let prev = en_prev_word(tb)
     let mut_used_model = false
     match k.en_model {
         .Some(m) => {
             mut_used_model = true
-            match kb.en_next.predict(m, mut k.en_next.learned, tb.clone(), cap, can_learn(k), k.blocked.set.clone()) {
+            match kb.en_next.predict(m, mut k.en_next.learned, tb, cap, can_learn(k), k.blocked.set.clone()) {
                 .Some(ws) => {
                     for w in ws {
-                        if k.blocked.is_available(w.clone(), k.user_words) {
+                        if k.blocked.is_available(w, k.user_words) {
                             push_unique(mut list, w)
                         }
                     }
@@ -183,32 +183,32 @@ fn en_next_candidates(mut k: Keyboard, tb: str, cap: bool) -> Vec<str> {
     }
     if !mut_used_model {
         if can_learn(k) {
-            en_learn_context(mut k, tb.clone())
+            en_learn_context(mut k, tb)
         }
         // learned pairs first
         if !prev.is_empty() {
-            for w in k.en_next.learned.after(prev.clone()) {
+            for w in k.en_next.learned.after(prev) {
                 if list.len() >= 3 {
                     break
                 }
-                let c = if cap { kb.text.cap_first(w.clone()) } else { w.clone() }
-                if !k.blocked.is_available(c.clone(), k.user_words) {
+                let c = if cap { kb.text.cap_first(w) } else { w.clone() }
+                if !k.blocked.is_available(c, k.user_words) {
                     continue
                 }
-                if !prev.is_empty() && kb.text.lower(c.clone()) == prev {
+                if !prev.is_empty() && kb.text.lower(c) == prev {
                     continue
                 }
                 push_unique(mut list, c)
             }
-            for h in en_hints(prev.clone()) {
+            for h in en_hints(prev) {
                 if list.len() >= 3 {
                     break
                 }
-                if kb.text.lower(h.clone()) == prev {
+                if kb.text.lower(h) == prev {
                     continue
                 }
                 let c = if cap { kb.text.cap_first(h) } else { h }
-                if k.blocked.is_available(c.clone(), k.user_words) {
+                if k.blocked.is_available(c, k.user_words) {
                     push_unique(mut list, c)
                 }
             }
@@ -231,7 +231,7 @@ fn en_next_candidates(mut k: Keyboard, tb: str, cap: bool) -> Vec<str> {
                 continue
             }
             let c = if cap { kb.text.cap_first(e.text) } else { e.text.clone() }
-            if k.blocked.is_available(c.clone(), k.user_words) {
+            if k.blocked.is_available(c, k.user_words) {
                 push_unique(mut list, c)
             }
         }

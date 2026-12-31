@@ -156,7 +156,7 @@ priv fn load_impl(data_dir: str, settings: kb.settings.Settings, lazy_load: bool
 priv fn log_load_fail(mut k: Keyboard, resource: str, lang: kb.lang.Lang) {
     if kb.logging.Log.wants(k.log, .Warn) {
         log_event(mut k, .Warn, "loading", "resource.load_failed", [
-            kb.logging.text("resource", resource.clone()),
+            kb.logging.text("resource", resource),
             kb.logging.text("lang", lang.code()),
         ])
     }
@@ -179,7 +179,7 @@ priv fn append_user_entries(mut dst: kb.dictionary.Dict, src: kb.dictionary.Dict
                 .Some(v) => .Some(v),
                 .None => .None,
             }
-            let _ = dst.add_user_word(e.text.clone(), e.count, sp)
+            let _ = dst.add_user_word(e.text, e.count, sp)
         }
     }
 }
@@ -193,7 +193,7 @@ pub fn ensure_dict(mut k: Keyboard, lang: kb.lang.Lang) -> bool needs { std.sys.
             if k.ru_dict_loaded {
                 return true
             }
-            let path = std.path.join(k.data_dir.clone(), "ru_swipe_frequency.txt")
+            let path = std.path.join(k.data_dir, "ru_swipe_frequency.txt")
             let loaded = match load_dict_checked(path, .Ru) {
                 .Some(v) => v,
                 .None => {
@@ -211,7 +211,7 @@ pub fn ensure_dict(mut k: Keyboard, lang: kb.lang.Lang) -> bool needs { std.sys.
             if k.en_dict_loaded {
                 return true
             }
-            let path = std.path.join(k.data_dir.clone(), "en_50k.txt")
+            let path = std.path.join(k.data_dir, "en_50k.txt")
             let loaded = match load_dict_checked(path, .En) {
                 .Some(v) => v,
                 .None => {
@@ -234,7 +234,7 @@ priv fn load_next_model(mut k: Keyboard, lang: kb.lang.Lang) -> bool needs { std
             if k.ru_next_loaded {
                 return true
             }
-            match kb.nextword.load(std.path.join(k.data_dir.clone(), "ru_next_words.bin")) {
+            match kb.nextword.load(std.path.join(k.data_dir, "ru_next_words.bin")) {
                 .Some(model) => {
                     k.ru_next.model = .Some(model)
                     k.ru_next_loaded = true
@@ -250,7 +250,7 @@ priv fn load_next_model(mut k: Keyboard, lang: kb.lang.Lang) -> bool needs { std
             if k.en_next_loaded {
                 return true
             }
-            match kb.en_next.load(std.path.join(k.data_dir.clone(), "en_nwpv3.idx")) {
+            match kb.en_next.load(std.path.join(k.data_dir, "en_nwpv3.idx")) {
                 .Some(model) => {
                     k.en_model = .Some(model)
                     k.en_next_loaded = true
@@ -310,7 +310,7 @@ pub fn ensure_emoji_index(mut k: Keyboard) -> bool needs { std.sys.Fs } {
     if k.emoji_index_loaded {
         return true
     }
-    let path = std.path.join(k.data_dir.clone(), "emoji_keywords.tsv")
+    let path = std.path.join(k.data_dir, "emoji_keywords.tsv")
     let text = match read_text_checked(path) {
         .Some(v) => v,
         .None => {

@@ -304,8 +304,8 @@ pub fn fuzzy_prefix_suggest_traced(d: kb.dictionary.Dict, l: kb.layout.Layout, w
     if qlen < FUZZY_PREFIX_MIN_LEN || qlen > FUZZY_PREFIX_MAX_LEN {
         return trace
     }
-    let lc = kb.text.lower(word.clone())
-    if !d.is_word_chars(lc.clone()) {
+    let lc = kb.text.lower(word)
+    if !d.is_word_chars(lc) {
         return trace
     }
     let budget = fuzzy_prefix_budget(qlen)
@@ -325,7 +325,7 @@ pub fn fuzzy_prefix_suggest_traced(d: kb.dictionary.Dict, l: kb.layout.Layout, w
         }
         qi += 1
     }
-    let geom = fuzzy_geometry(d, l.clone())
+    let geom = fuzzy_geometry(d, l)
     let bucket_budget = if budget > FUZZY_PREFIX_BUCKET_COST_CAP {
         FUZZY_PREFIX_BUCKET_COST_CAP
     } else {

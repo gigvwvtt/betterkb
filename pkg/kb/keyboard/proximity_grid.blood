@@ -167,13 +167,13 @@ pub fn proximity_cache_matches(c: ProximityGridCache, lang: kb.lang.Lang, mode: 
 fn ensure_proximity_cache(mut k: Keyboard) {
     let l = layout(k)
     let matches = match k.proximity_cache {
-        .Some(c) => proximity_cache_matches(c, k.lang, k.mode, k.phonetic, k.variant.clone(), l.width, l.height),
+        .Some(c) => proximity_cache_matches(c, k.lang, k.mode, k.phonetic, k.variant, l.width, l.height),
         .None => false,
     }
     if matches {
         return
     }
-    let grid = build_proximity_grid(l.clone())
+    let grid = build_proximity_grid(l)
     k.proximity_cache = .Some(ProximityGridCache {
         lang: k.lang,
         mode: k.mode,

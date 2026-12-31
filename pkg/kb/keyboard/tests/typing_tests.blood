@@ -105,7 +105,7 @@ test "vertical flick cycles punctuation after smart-space punctuation" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let k = kb.keyboard.load("data", st.clone())?
+        let k = kb.keyboard.load("data", st)?
         kb.keyboard.set_language(mut k, .Ru)
         for c in "привет".chars() {
             let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
@@ -328,7 +328,7 @@ test "backspace, undo and blocked candidates stay safe after previous-word flick
         }
         assert session.candidates.len() > 1
         let next_alt = session.candidates[1].clone()
-        kb.keyboard.block_word(mut k2, next_alt.clone())
+        kb.keyboard.block_word(mut k2, next_alt)
         assert kb.keyboard.swipe_points(mut k2, [500.0, 500.0], [200.0, 320.0], 300)
         let after_block = kb.keyboard.text_of(k2)
         assert after_block != "дом "
@@ -354,7 +354,7 @@ test "autocaps capitalizes only empty input and sentence punctuation" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", true)
-        let k = kb.keyboard.load("data", st.clone())?
+        let k = kb.keyboard.load("data", st)?
         kb.keyboard.set_language(mut k, .Ru)
         kb.keyboard.set_input(mut k, 1, 16384, 0)
         for c in "привет".chars() {

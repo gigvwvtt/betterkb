@@ -61,7 +61,7 @@ test "scorecard classifies outcomes and sums totals" {
     actuals.push("привет")
     actuals.push("переключиться")
     actuals.push("вечером")
-    let score = kb.eval.score_cases(cases, actuals.clone())
+    let score = kb.eval.score_cases(cases, actuals)
     assert score.total == 3
     assert score.corrected == 2
     assert score.kept == 0
@@ -172,7 +172,7 @@ test "autocorrect guards protect rare, OOV, URL, case and prefix input" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let ru = kb.keyboard.load("data", st.clone())?
+        let ru = kb.keyboard.load("data", st)?
         kb.keyboard.set_language(mut ru, .Ru)
         kb.keyboard.set_incognito(mut ru, true)
         let en = kb.keyboard.load("data", st)?
@@ -181,7 +181,7 @@ test "autocorrect guards protect rare, OOV, URL, case and prefix input" {
 
         let ru_keep = ["кряква", "зяблик", "пескарь", "приветмир", "переключ", "фывапролдж", "хэболл", "пРивет", "слово123", "сайт.ру", "тест@mail.ru", "пример-текст"]
         for w in ru_keep {
-            ru.editor.set_text(w.clone())
+            ru.editor.set_text(w)
             let _ = kb.keyboard.commit_current_word(mut ru)
             assert ru.editor.text == w
         }
@@ -194,7 +194,7 @@ test "autocorrect guards protect rare, OOV, URL, case and prefix input" {
 
         let en_keep = ["wellknown", "betterkb", "zephyr", "serendipity", "quixotic", "qpqboard", "comput", "iPhone", "GitHub", "hello123", "example.com", "user@example.com"]
         for w in en_keep {
-            en.editor.set_text(w.clone())
+            en.editor.set_text(w)
             let _ = kb.keyboard.commit_current_word(mut en)
             assert en.editor.text == w
         }
@@ -221,7 +221,7 @@ test "autocorrect phrase apostrophe hyphen quote scorecard" {
         while i < cases.len() {
             let c = cases[i]
             if c.lang == "ru" {
-                ru.editor.set_text(c.typed.clone())
+                ru.editor.set_text(c.typed)
                 let did = kb.keyboard.commit_current_word(mut ru)
                 if did {
                     actuals.push(ru.editor.text.clone())
@@ -229,7 +229,7 @@ test "autocorrect phrase apostrophe hyphen quote scorecard" {
                     actuals.push(c.typed.clone())
                 }
             } else {
-                en.editor.set_text(c.typed.clone())
+                en.editor.set_text(c.typed)
                 let did = kb.keyboard.commit_current_word(mut en)
                 if did {
                     actuals.push(en.editor.text.clone())
@@ -239,7 +239,7 @@ test "autocorrect phrase apostrophe hyphen quote scorecard" {
             }
             i += 1
         }
-        let score = kb.eval.score_cases(cases.clone(), actuals.clone())
+        let score = kb.eval.score_cases(cases, actuals)
         assert score.total == 32
         assert score.positives() == 10
         assert score.negatives() == 22
@@ -248,11 +248,11 @@ test "autocorrect phrase apostrophe hyphen quote scorecard" {
         assert score.rewritten_valid == 0
         assert score.false_correction == 0
         assert score.negative_kept == 22
-        let hyphen = kb.eval.score_cases_filtered(cases.clone(), actuals.clone(), "phrase_hyphen_ru")
+        let hyphen = kb.eval.score_cases_filtered(cases, actuals, "phrase_hyphen_ru")
         assert hyphen.corrected == 5
-        let quote = kb.eval.score_cases_filtered(cases.clone(), actuals.clone(), "phrase_quote_ru")
+        let quote = kb.eval.score_cases_filtered(cases, actuals, "phrase_quote_ru")
         assert quote.corrected == 4
-        let quote_en = kb.eval.score_cases_filtered(cases.clone(), actuals.clone(), "phrase_quote_en")
+        let quote_en = kb.eval.score_cases_filtered(cases, actuals, "phrase_quote_en")
         assert quote_en.corrected == 1
         let protected = ["phrase_hyphen_neg_ru", "phrase_quote_neg_ru", "phrase_multiword_neg_ru", "phrase_multiword_neg_en", "phrase_apostrophe_neg_en", "phrase_hyphen_neg_en", "phrase_quote_neg_en"]
         for cat in protected {
@@ -282,7 +282,7 @@ test "autocorrect corpus quality scorecard" {
         while i < cases.len() {
             let c = cases[i]
             if c.lang == "ru" {
-                ru.editor.set_text(c.typed.clone())
+                ru.editor.set_text(c.typed)
                 let did = kb.keyboard.commit_current_word(mut ru)
                 if did {
                     actuals.push(ru.editor.text.clone())
@@ -290,7 +290,7 @@ test "autocorrect corpus quality scorecard" {
                     actuals.push(c.typed.clone())
                 }
             } else {
-                en.editor.set_text(c.typed.clone())
+                en.editor.set_text(c.typed)
                 let did = kb.keyboard.commit_current_word(mut en)
                 if did {
                     actuals.push(en.editor.text.clone())
@@ -300,7 +300,7 @@ test "autocorrect corpus quality scorecard" {
             }
             i += 1
         }
-        let score = kb.eval.score_cases(cases.clone(), actuals.clone())
+        let score = kb.eval.score_cases(cases, actuals)
         assert score.total == 225
         assert score.positives() == 197
         assert score.negatives() == 28
@@ -311,7 +311,7 @@ test "autocorrect corpus quality scorecard" {
         assert score.negative_kept == 28
         let protected = ["oov_ru", "oov_en", "truncated_ru", "truncated_en", "rare_valid_ru", "rare_valid_en", "gibberish_ru", "gibberish_en", "mixed_case_ru", "mixed_case_en", "non_letter_ru", "non_letter_en"]
         for cat in protected {
-            let sub = kb.eval.score_cases_filtered(cases.clone(), actuals.clone(), cat)
+            let sub = kb.eval.score_cases_filtered(cases, actuals, cat)
             assert sub.false_correction == 0
         }
     }

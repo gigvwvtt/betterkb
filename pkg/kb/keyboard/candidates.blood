@@ -89,13 +89,13 @@ fn prefix_scan(k: Keyboard, lc: str, limit: u64, fetch: u64) -> Vec<str> {
 
 fn prefix_candidates(k: Keyboard, lc: str, limit: u64) -> Vec<str> {
     let fetch = if limit >= MAX_PREDICTION_CANDIDATES { 32 } else { 8 }
-    let raw = prefix_scan(k, lc.clone(), limit, fetch)
+    let raw = prefix_scan(k, lc, limit, fetch)
     // A weak fast row re-scans with the full window so the exact completion
     // count (and the weak-exact fuzzy gate) matches the expanded popover row.
     if limit >= MAX_PREDICTION_CANDIDATES || raw.len() >= FUZZY_PREFIX_WEAK_EXACT {
         return raw
     }
-    prefix_scan(k, lc.clone(), limit, 32)
+    prefix_scan(k, lc, limit, 32)
 }
 
 fn append_fuzzy_candidates(mut k: Keyboard, lc: str, mut raw: Vec<str>, limit: u64) -> Vec<str> {
@@ -117,11 +117,11 @@ fn append_fuzzy_candidates(mut k: Keyboard, lc: str, mut raw: Vec<str>, limit: u
         // Both row and popover read the same bounded fuzzy result window so
         // expansion keeps the same ranked prefix of suggestions.
         let fetch = FUZZY_PREFIX_MAX_RESULTS
-        for pair in keyboard_fuzzy_prefix_suggest(k, lc.clone(), fetch) {
-            let lw = kb.text.lower(pair.0.clone())
-            if lw != lc && source_word_allowed(k, pair.0.clone()) {
+        for pair in keyboard_fuzzy_prefix_suggest(k, lc, fetch) {
+            let lw = kb.text.lower(pair.0)
+            if lw != lc && source_word_allowed(k, pair.0) {
                 let before = raw.len()
-                push_unique(mut raw, pair.0.clone())
+                push_unique(mut raw, pair.0)
                 if raw.len() > before {
                     added.push(pair.0.clone())
                     if added.len() >= mut_cap {
@@ -132,11 +132,11 @@ fn append_fuzzy_candidates(mut k: Keyboard, lc: str, mut raw: Vec<str>, limit: u
         }
         if added.is_empty() && raw.len() < limit {
             let maxd = if kb.text.char_count(lc) <= 4 { 1 } else { 2 }
-            for pair in dict_fuzzy(mut k, lc.clone(), 24, maxd, SPATIAL_SCAN_LIMIT) {
-                let lw = kb.text.lower(pair.0.clone())
-                if lw != lc && source_word_allowed(k, pair.0.clone()) {
+            for pair in dict_fuzzy(mut k, lc, 24, maxd, SPATIAL_SCAN_LIMIT) {
+                let lw = kb.text.lower(pair.0)
+                if lw != lc && source_word_allowed(k, pair.0) {
                     let before = raw.len()
-                    push_unique(mut raw, pair.0.clone())
+                    push_unique(mut raw, pair.0)
                     if raw.len() > before {
                         added.push(pair.0.clone())
                         if added.len() >= mut_cap {
@@ -155,7 +155,7 @@ fn append_fuzzy_candidates(mut k: Keyboard, lc: str, mut raw: Vec<str>, limit: u
         let typed = typed_word(k, lc)
         let guard_ctx = guard_context(k, lc, typed.known)
         let scored: Vec<(f64, str)> = []
-        for c in autocorrect_tier2(mut k, lc.clone()) {
+        for c in autocorrect_tier2(mut k, lc) {
             if c.lc == lc || !word_allowed(k, c.word) {
                 continue
             }
@@ -184,7 +184,7 @@ fn append_fuzzy_candidates(mut k: Keyboard, lc: str, mut raw: Vec<str>, limit: u
         if !scored.is_empty() {
             let merged: Vec<str> = []
             for pair in scored {
-                push_unique(mut merged, pair.1.clone())
+                push_unique(mut merged, pair.1)
             }
             let i: u64 = 0
             while i < raw.len() {
@@ -258,8 +258,8 @@ fn add_split_candidates(k: Keyboard, lc: str, ctx_before: str, mut list: Vec<str
         let b = kb.text.char_slice(lc, pos, ln)
         if k.ru_dict.is_common(a) && k.ru_dict.is_common(b) {
             let joined = "${a} ${b}"
-            if source_word_allowed(k, a.clone()) && source_word_allowed(k, b.clone())
-                    && source_word_allowed(k, joined.clone())
+            if source_word_allowed(k, a) && source_word_allowed(k, b)
+                    && source_word_allowed(k, joined)
                     && kb.row_logic.split_fits(joined, ctx_before, k.ru_dict, k.ru_next) {
                 push_unique(mut list, joined)
             }
@@ -282,7 +282,7 @@ fn rerank_candidates(k: Keyboard, lc: str, ctx_before: str, limit: u64, fuzzy_wo
     let need_rerank = k.lang == .Ru && list.len() >= 4 && k.ru_next.model is .Some(_)
         && !ctx_before.trim().is_empty()
     let out = if need_rerank {
-        kb.row_logic.rerank(list.view_of(), 0, ctx_before.clone(), k.ru_next)
+        kb.row_logic.rerank(list.view_of(), 0, ctx_before, k.ru_next)
     } else {
         list
     }
@@ -350,8 +350,8 @@ priv fn log_refresh(mut k: Keyboard, gate: str, typed: str, raw: u64, corr: u64,
         return
     }
     let fields = [
-        kb.logging.text("gate", gate.clone()),
-        kb.logging.text("typed", typed.clone()),
+        kb.logging.text("gate", gate),
+        kb.logging.text("typed", typed),
         kb.logging.uint("raw", raw),
         kb.logging.uint("corr", corr),
         kb.logging.uint("rerank", rerank),
@@ -361,7 +361,7 @@ priv fn log_refresh(mut k: Keyboard, gate: str, typed: str, raw: u64, corr: u64,
         kb.logging.text("lang", k.lang.code()),
         kb.logging.text("kind", kind_log_name(k.candidate_kind)),
         kb.logging.text("cands", join_words(k.candidates.view_of())),
-        kb.logging.text("perf", k.perf.clone()),
+        kb.logging.text("perf", k.perf),
     ]
     let _ = kb.logging.Log.emit(mut k.log, .Debug, "candidates", "refresh", fields);
 }
@@ -414,7 +414,7 @@ fn refresh_candidates_limited(mut k: Keyboard, limit: u64, expanded: bool) {
     let raw = prefix_candidates(k, lc, limit)
     let prefix_count = raw.len()
     let t_prefix = std.perf.now_ns()
-    let fuzzy_words = append_fuzzy_candidates(mut k, lc.clone(), mut raw, limit)
+    let fuzzy_words = append_fuzzy_candidates(mut k, lc, mut raw, limit)
     let fuzzy_count = fuzzy_words.len()
     let raw_count = raw.len()
     let t_fuzzy = std.perf.now_ns()
@@ -424,7 +424,7 @@ fn refresh_candidates_limited(mut k: Keyboard, limit: u64, expanded: bool) {
     let enforced = if k.choices.last.len() == 0 && k.blocked.set.is_empty() {
         corrected
     } else {
-        kb.keyboard.enforce_row_top(mut k, move corrected, ctx_before.clone())
+        kb.keyboard.enforce_row_top(mut k, move corrected, ctx_before)
     }
     let t_corr = std.perf.now_ns()
     let list = rerank_candidates(k, lc, ctx_before, limit, fuzzy_words, prefix_count, move enforced)
@@ -443,7 +443,7 @@ fn refresh_candidates_limited(mut k: Keyboard, limit: u64, expanded: bool) {
     if kb.logging.Log.wants(k.log, .Debug) {
         let fields = [
             kb.logging.text("gate", "normal"),
-            kb.logging.text("typed", lc.clone()),
+            kb.logging.text("typed", lc),
             kb.logging.uint("prefix", prefix_count),
             kb.logging.uint("fuzzy", fuzzy_count),
             kb.logging.uint("raw", raw_count),
@@ -454,7 +454,7 @@ fn refresh_candidates_limited(mut k: Keyboard, limit: u64, expanded: bool) {
             kb.logging.flag("expanded", expanded),
             kb.logging.text("lang", k.lang.code()),
             kb.logging.text("cands", join_words(k.candidates.view_of())),
-            kb.logging.text("perf", k.perf.clone()),
+            kb.logging.text("perf", k.perf),
         ]
         let _ = kb.logging.Log.emit(mut k.log, .Debug, "candidates", "refresh", fields);
     }
@@ -501,7 +501,7 @@ fn rank_fuzzy_by_taps(mut k: Keyboard, pairs: Vec<(str, u64)>) -> Vec<(str, u64)
     let items: Vec<(u64, f64, u64, str)> = []
     let idx: u64 = 0
     for pair in pairs {
-        let err = spatial_error(l, kb.text.lower(pair.0.clone()), k.word_tap_x.view_of(), k.word_tap_y.view_of())
+        let err = spatial_error(l, kb.text.lower(pair.0), k.word_tap_x.view_of(), k.word_tap_y.view_of())
         items.push((pair.1, err, idx, pair.0.clone()))
         idx += 1
     }

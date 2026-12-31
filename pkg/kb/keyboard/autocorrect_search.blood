@@ -33,7 +33,7 @@ pub fn typed_word(k: Keyboard, lc: str) -> TypedWord {
 }
 
 fn typed_word_in(d: kb.dictionary.Dict, lc: str, len: u64) -> TypedWord {
-    match d.lookup(lc.clone()) {
+    match d.lookup(lc) {
         .Some(id) => {
             let e = d.entries[id]
             TypedWord {
@@ -59,7 +59,7 @@ fn typed_word_in(d: kb.dictionary.Dict, lc: str, len: u64) -> TypedWord {
 }
 
 fn candidate_in_dict(d: kb.dictionary.Dict, word: str, lc: str, cost: u64, elongation: bool) -> Option<CorrectCandidate> {
-    match d.lookup(lc.clone()) {
+    match d.lookup(lc) {
         .Some(id) => {
             let e = d.entries[id]
             if e.count == 0 && !e.user {
@@ -156,19 +156,19 @@ fn collapse_long_runs(s: str, keep: u64) -> (str, u64) {
 
 fn elongation_candidates(mut k: Keyboard, lc: str) -> Vec<CorrectCandidate> {
     let out: Vec<CorrectCandidate> = []
-    if !has_triple_run(lc.clone()) {
+    if !has_triple_run(lc) {
         return out
     }
-    let one = collapse_long_runs(lc.clone(), 1)
+    let one = collapse_long_runs(lc, 1)
     if one.1 > 0 && one.0 != lc {
-        match candidate_for(k, one.0.clone(), one.0.clone(), one.1 * AUTOCORRECT_ELONGATION_EDIT_COST, true) {
+        match candidate_for(k, one.0, one.0, one.1 * AUTOCORRECT_ELONGATION_EDIT_COST, true) {
             .Some(c) => add_candidate(mut out, c)
             .None => {}
         }
     }
-    let two = collapse_long_runs(lc.clone(), 2)
+    let two = collapse_long_runs(lc, 2)
     if two.1 > 0 && two.0 != lc && two.0 != one.0 {
-        match candidate_for(k, two.0.clone(), two.0.clone(), two.1 * AUTOCORRECT_ELONGATION_EDIT_COST, true) {
+        match candidate_for(k, two.0, two.0, two.1 * AUTOCORRECT_ELONGATION_EDIT_COST, true) {
             .Some(c) => add_candidate(mut out, c)
             .None => {}
         }
@@ -177,11 +177,11 @@ fn elongation_candidates(mut k: Keyboard, lc: str) -> Vec<CorrectCandidate> {
 }
 
 fn collect_spatial(mut k: Keyboard, lc: str, max_results: u64, max_dist: u64, scan_limit: u64, cost_cap: u64, mut out: Vec<CorrectCandidate>) {
-    for pair in spatial_suggest_cached(mut k, lc.clone(), max_results, max_dist, scan_limit) {
+    for pair in spatial_suggest_cached(mut k, lc, max_results, max_dist, scan_limit) {
         if cost_cap > 0 && pair.1 > cost_cap {
             continue
         }
-        let pair_lc = kb.text.lower(pair.0.clone())
+        let pair_lc = kb.text.lower(pair.0)
         match candidate_for(k, pair.0, pair_lc, pair.1, false) {
             .Some(c) => add_candidate(mut out, c)
             .None => {}
@@ -192,22 +192,22 @@ fn collect_spatial(mut k: Keyboard, lc: str, max_results: u64, max_dist: u64, sc
 /// Known rare words only accept a single-edit replacement, so skip building
 /// evidence for spatial candidates above the one-edit cost cap.
 pub fn autocorrect_known_candidates(mut k: Keyboard, lc: str, max_results: u64) -> Vec<CorrectCandidate> {
-    let out = elongation_candidates(mut k, lc.clone())
-    let len = kb.text.char_count(lc.clone())
+    let out = elongation_candidates(mut k, lc)
+    let len = kb.text.char_count(lc)
     collect_spatial(mut k, lc, max_results, autocorrect_max_dist(len), SPATIAL_SCAN_LIMIT, SPATIAL_NORMAL_COST, mut out)
     out
 }
 
 pub fn autocorrect_tier1(mut k: Keyboard, lc: str) -> Vec<CorrectCandidate> {
-    let out = elongation_candidates(mut k, lc.clone())
-    let len = kb.text.char_count(lc.clone())
+    let out = elongation_candidates(mut k, lc)
+    let len = kb.text.char_count(lc)
     collect_spatial(mut k, lc, AUTOCORRECT_CANDIDATE_LIMIT, autocorrect_max_dist(len), SPATIAL_SCAN_LIMIT, 0, mut out)
     out
 }
 
 pub fn autocorrect_tier2(mut k: Keyboard, lc: str) -> Vec<CorrectCandidate> {
     let out: Vec<CorrectCandidate> = []
-    let len = kb.text.char_count(lc.clone())
+    let len = kb.text.char_count(lc)
     if len < AUTOCORRECT_WIDE_MIN_LEN {
         return out
     }
@@ -216,7 +216,7 @@ pub fn autocorrect_tier2(mut k: Keyboard, lc: str) -> Vec<CorrectCandidate> {
 }
 
 pub fn candidate_word(c: CorrectCandidate) -> CandidateWord {
-    let len = kb.text.char_count(c.lc.clone())
+    let len = kb.text.char_count(c.lc)
     CandidateWord {
         word: c.word.clone()
         lc: c.lc.clone()

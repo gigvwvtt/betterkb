@@ -216,15 +216,15 @@ pub fn candidate_evidence(cand: CandidateWord) -> f64 {
 
 pub fn candidate_confidence(cand: CandidateWord, typed: TypedWord) -> f64 {
     let spatial_cost = normalized_candidate_cost(cand, typed);
-    let profile = edit_cost_profile_spatial(typed.lc.clone(), cand.lc.clone(), cand.cost);
+    let profile = edit_cost_profile_spatial(typed.lc, cand.lc, cand.cost);
     let class_cost = edit_cost_normalized(profile, typed.len, cand.len);
     let blended = spatial_cost * (1.0 - AUTOCORRECT_EDIT_MODEL_WEIGHT)
         + class_cost * AUTOCORRECT_EDIT_MODEL_WEIGHT;
     let quality = exact_match_quality(
-        typed.lc.clone(),
-        typed.lc.clone(),
-        cand.word.clone(),
-        cand.lc.clone(),
+        typed.lc,
+        typed.lc,
+        cand.word,
+        cand.lc,
         cand.count,
     );
     candidate_evidence(cand) - blended + quality.boost

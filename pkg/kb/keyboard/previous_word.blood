@@ -4,15 +4,15 @@ namespace kb.keyboard
 
 fn previous_word_case(original: str, cand: str) -> str {
     let orig_lc = kb.text.lower(original)
-    if original == kb.text.upper(original.clone()) && original != orig_lc {
-        return kb.text.upper(cand.clone())
+    if original == kb.text.upper(original) && original != orig_lc {
+        return kb.text.upper(cand)
     }
     let o0 = if original.is_empty() { 0 } else { kb.text.cp_index(original, 0) }
     if o0 != 0 && o0 == kb.text.upper_cp(o0) && o0 != kb.text.lower_cp(o0) {
         return kb.text.cap_first(cand)
     }
-    let cand_lc = kb.text.lower(cand.clone())
-    if cand == kb.text.cap_first(cand_lc.clone()) {
+    let cand_lc = kb.text.lower(cand)
+    if cand == kb.text.cap_first(cand_lc) {
         return cand_lc
     }
     cand.clone()
@@ -34,7 +34,7 @@ fn previous_dict_candidates(mut k: Keyboard, word: str) -> Vec<str> {
     let lc = kb.text.lower(word)
     let raw: Vec<str> = []
     let lows: Vec<str> = []
-    for w in dict_prefix(k, lc.clone(), 8) {
+    for w in dict_prefix(k, lc, 8) {
         let lw = kb.text.lower(w)
         if lw != lc {
             push_unique_keyed(mut raw, mut lows, w, lw)
@@ -45,7 +45,7 @@ fn previous_dict_candidates(mut k: Keyboard, word: str) -> Vec<str> {
     }
     if raw.len() < 5 {
         let maxd = if kb.text.char_count(lc) <= 4 { 1 } else { 2 }
-        for pair in dict_fuzzy(mut k, lc.clone(), 6, maxd, SPATIAL_SCAN_LIMIT) {
+        for pair in dict_fuzzy(mut k, lc, 6, maxd, SPATIAL_SCAN_LIMIT) {
             let lw = kb.text.lower(pair.0)
             if lw != lc {
                 push_unique_keyed(mut raw, mut lows, pair.0, lw)
@@ -63,10 +63,10 @@ fn build_previous_candidates(k: Keyboard, original: str, pre: Vec<str>) -> Vec<s
     let lows: Vec<str> = []
     let orig_lc = kb.text.lower(original)
     if !original.is_empty() && word_allowed(k, original) {
-        push_unique_keyed(mut out, mut lows, original, orig_lc.clone())
+        push_unique_keyed(mut out, mut lows, original, orig_lc)
     }
     for c in pre {
-        if !starts_with_letter(c.clone()) {
+        if !starts_with_letter(c) {
             continue
         }
         let lc = kb.text.lower(c)
@@ -96,15 +96,15 @@ fn remember_previous_word(mut k: Keyboard, pre: Vec<str>, start: u64, word_end: 
         for c in extra {
             mut_fish.push(c.clone())
         }
-        mut_cands = build_previous_candidates(k, word.clone(), mut_fish)
+        mut_cands = build_previous_candidates(k, word, mut_fish)
     } else {
-        mut_cands = build_previous_candidates(k, word.clone(), mut_fish)
+        mut_cands = build_previous_candidates(k, word, mut_fish)
         if mut_cands.len() < 2 {
             let extra = previous_dict_candidates(mut k, word.clone())
             for c in extra {
                 mut_fish.push(c.clone())
             }
-            mut_cands = build_previous_candidates(k, word.clone(), mut_fish)
+            mut_cands = build_previous_candidates(k, word, mut_fish)
         }
     }
     let tb = k.editor.text_before_cursor()
@@ -151,7 +151,7 @@ pub fn cycle_previous_word(mut k: Keyboard, delta: i32) -> bool {
         return false
     }
     let len_i = len.to_i64()
-    let cur_lc = kb.text.lower(mut_s.current.clone())
+    let cur_lc = kb.text.lower(mut_s.current)
     let mut_idx = mut_s.index
     if mut_idx < 0 {
         if delta >= 0 {
@@ -174,8 +174,8 @@ pub fn cycle_previous_word(mut k: Keyboard, delta: i32) -> bool {
         }
         mut_idx = mut_next
         let raw = mut_s.candidates[mut_idx.to_u64()].clone()
-        if starts_with_letter(raw.clone())
-                && kb.text.lower(raw.clone()) != cur_lc
+        if starts_with_letter(raw)
+                && kb.text.lower(raw) != cur_lc
                 && word_allowed(k, raw) {
             let chosen = previous_word_case(mut_s.original, raw)
             if chosen != mut_s.current {
@@ -190,8 +190,8 @@ pub fn cycle_previous_word(mut k: Keyboard, delta: i32) -> bool {
     if !mut_found {
         return false
     }
-    let old_len = kb.text.char_count(mut_s.current.clone())
-    let new_len = kb.text.char_count(mut_chosen.clone())
+    let old_len = kb.text.char_count(mut_s.current)
+    let new_len = kb.text.char_count(mut_chosen)
     history_invalidate(mut k)
     k.editor.replace_range(mut_s.start, mut_s.word_end, mut_chosen.clone())
     let diff_i = new_len.to_i64() - old_len.to_i64()

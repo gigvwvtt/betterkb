@@ -84,7 +84,7 @@ fn choose_prediction_candidate(mut k: Keyboard, index: u64) -> bool {
     let end = b.1
     let old = if start < end { kb.text.char_slice(k.editor.text, start, end) } else { "" }
     let ctx_before = kb.text.char_slice(k.editor.text, 0, start)
-    let mut_idx = kb.keyboard.enforce_selection(mut k, k.candidates.view_of(), index, ctx_before.clone())
+    let mut_idx = kb.keyboard.enforce_selection(mut k, k.candidates.view_of(), index, ctx_before)
     if mut_idx >= k.candidates.len() {
         mut_idx = index
     }
@@ -104,7 +104,7 @@ fn choose_prediction_candidate(mut k: Keyboard, index: u64) -> bool {
         for c in k.candidates {
             entries.push(c.clone())
         }
-        let chosen_pos = kb.keyboard.context_choice_index(mut k, entries.view_of(), mut_idx + 1, ctx_before.clone())
+        let chosen_pos = kb.keyboard.context_choice_index(mut k, entries.view_of(), mut_idx + 1, ctx_before)
         if chosen_pos >= 1 && chosen_pos - 1 < k.candidates.len() {
             let adj = chosen_pos - 1
             if adj != mut_idx {
@@ -294,7 +294,7 @@ pub fn revert(mut k: Keyboard) -> bool {
             }
             history_invalidate(mut k)
             let n = kb.text.char_count(k.editor.text)
-            k.editor.replace_range(0, n, s.pre_text.clone())
+            k.editor.replace_range(0, n, s.pre_text)
             k.editor.set_cursor(s.pre_sel)
             if can_learn(k) {
                 let _ = kb.swipe_rank.record_revert(mut k.choices, s.chosen)

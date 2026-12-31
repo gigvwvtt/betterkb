@@ -16,15 +16,15 @@ fn maybe_learn_word(mut k: Keyboard, word: str) {
             return
         }
     }
-    if dict_contains(k, lc.clone()) {
+    if dict_contains(k, lc) {
         return
     }
-    if !k.blocked.is_available(lc.clone(), k.user_words) {
+    if !k.blocked.is_available(lc, k.user_words) {
         return
     }
     let allowed = match k.lang {
-        .Ru => kb.learn_guard.allow_learn(mut k.learn_guard, lc.clone(), k.ru_dict, k.blocked, k.settings.typo_guard, true),
-        .En => kb.learn_guard.allow_learn(mut k.learn_guard, lc.clone(), k.en_dict, k.blocked, k.settings.typo_guard, false),
+        .Ru => kb.learn_guard.allow_learn(mut k.learn_guard, lc, k.ru_dict, k.blocked, k.settings.typo_guard, true),
+        .En => kb.learn_guard.allow_learn(mut k.learn_guard, lc, k.en_dict, k.blocked, k.settings.typo_guard, false),
     }
     if !allowed {
         return
@@ -32,14 +32,14 @@ fn maybe_learn_word(mut k: Keyboard, word: str) {
     let tb_full = k.editor.text_before_cursor()
     let tn = kb.text.char_count(tb_full)
     let tb64 = if tn > 64 { kb.text.char_slice(tb_full, tn - 64, tn) } else { tb_full.clone() }
-    let spelled = kb.row_logic.learned_spelling(word.clone(), tb64, 64)
+    let spelled = kb.row_logic.learned_spelling(word, tb64, 64)
     let spelling: Option<str> = if lc != spelled { .Some(spelled) } else { .None }
     match k.lang {
         .Ru => {
-            let _ = k.ru_dict.add_user_word(lc.clone(), kb.dictionary.USER_LEARNED_WEIGHT, spelling)
+            let _ = k.ru_dict.add_user_word(lc, kb.dictionary.USER_LEARNED_WEIGHT, spelling)
         }
         .En => {
-            let _ = k.en_dict.add_user_word(lc.clone(), kb.dictionary.USER_LEARNED_WEIGHT, spelling)
+            let _ = k.en_dict.add_user_word(lc, kb.dictionary.USER_LEARNED_WEIGHT, spelling)
         }
     }
     let _ = k.learned_words.insert(lc)
@@ -153,7 +153,7 @@ pub fn flush_ngram_history_writes(mut k: Keyboard) {
             i += 1
         }
         let loc = items[fi].locale.clone()
-        kb.nextword.ngram_begin_capture(mut k.ngrams, loc.clone())
+        kb.nextword.ngram_begin_capture(mut k.ngrams, loc)
         let j = fi
         while j < items.len() {
             kb.nextword.apply_pending_item(mut k.ngrams, items[j].clone())

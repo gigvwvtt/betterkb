@@ -47,7 +47,7 @@ pub fn enter(mut k: Keyboard) -> bool {
         history_abort_commit(mut k)
     }
     if !did {
-        stage_learn(mut k, word_before.clone())
+        stage_learn(mut k, word_before)
     } else {
         flush_pending_learn(mut k)
     }
@@ -142,7 +142,7 @@ fn reset_text_buffer(mut k: Keyboard, text: str) {
     history_clear(mut k)
     k.editor.clear()
     if !text.is_empty() {
-        k.editor.insert(text.clone())
+        k.editor.insert(text)
     }
     k.word_tap_x.clear()
     k.word_tap_y.clear()

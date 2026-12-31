@@ -297,11 +297,11 @@ fn apply_learned_undo(mut k: Keyboard, r: CommitReceipt) {
     if !r.learnable || r.incognito || k.incognito {
         return
     }
-    kb.swipe_rank.apply_undo(mut k.choices, r.choice_undo.clone())
-    kb.nextword.apply_undo(mut k.ru_next.learned, r.ru_learned_undo.clone())
-    kb.nextword.apply_undo(mut k.en_next.learned, r.en_learned_undo.clone())
+    kb.swipe_rank.apply_undo(mut k.choices, r.choice_undo)
+    kb.nextword.apply_undo(mut k.ru_next.learned, r.ru_learned_undo)
+    kb.nextword.apply_undo(mut k.en_next.learned, r.en_learned_undo)
     if r.ngram_undo.captured {
-        kb.nextword.ngram_apply_undo(mut k.ngrams, r.ngram_undo.clone())
+        kb.nextword.ngram_apply_undo(mut k.ngrams, r.ngram_undo)
     } else {
         kb.nextword.drop_pending_since(mut k.ngram_pending, r.ngram_mark)
     }
@@ -313,13 +313,13 @@ fn apply_learned_redo(mut k: Keyboard, r: CommitReceipt) {
     if !r.learnable || r.incognito || k.incognito {
         return
     }
-    kb.swipe_rank.apply_redo(mut k.choices, r.choice_undo.clone())
-    kb.nextword.apply_redo(mut k.ru_next.learned, r.ru_learned_undo.clone())
-    kb.nextword.apply_redo(mut k.en_next.learned, r.en_learned_undo.clone())
+    kb.swipe_rank.apply_redo(mut k.choices, r.choice_undo)
+    kb.nextword.apply_redo(mut k.ru_next.learned, r.ru_learned_undo)
+    kb.nextword.apply_redo(mut k.en_next.learned, r.en_learned_undo)
     if r.ngram_undo.captured {
-        kb.nextword.ngram_apply_redo(mut k.ngrams, r.ngram_undo.clone())
+        kb.nextword.ngram_apply_redo(mut k.ngrams, r.ngram_undo)
     } else {
-        kb.nextword.restore_pending(mut k.ngram_pending, r.ngram_pending.clone())
+        kb.nextword.restore_pending(mut k.ngram_pending, r.ngram_pending)
     }
     k.ru_next.last_learned_context = r.ru_last_ctx_after.clone()
     k.en_next.last_learned_context = r.en_last_ctx_after.clone()
@@ -356,15 +356,15 @@ pub fn history_backspace_undo(mut k: Keyboard) -> bool {
         if k.editor.sel_end != r.end {
             return false
         }
-        apply_learned_undo(mut k, r.clone())
+        apply_learned_undo(mut k, r)
         k.editor.replace_range(r.start, r.end, "")
-        restore_suggestions(mut k, r.before.clone())
+        restore_suggestions(mut k, r.before)
         k.swipe = .None
         k.has_autocorrect = false
         cancel_pending_learn(mut k)
         clear_word_taps(mut k)
         if can_learn(k) {
-            let _ = kb.swipe_rank.record_revert(mut k.choices, r.committed.clone())
+            let _ = kb.swipe_rank.record_revert(mut k.choices, r.committed)
         }
         k.candidates = r.before.candidates.clone()
         k.candidate_kind = r.before.candidate_kind
@@ -383,12 +383,12 @@ pub fn history_backspace_undo(mut k: Keyboard) -> bool {
         return false
     }
     let keep_sep = cursor == r.end && r.sep_end > r.end
-    apply_learned_undo(mut k, r.clone())
+    apply_learned_undo(mut k, r)
     if can_learn(k) {
-        let _ = kb.swipe_rank.record_revert(mut k.choices, r.committed.clone())
+        let _ = kb.swipe_rank.record_revert(mut k.choices, r.committed)
     }
-    k.editor.replace_range(r.start, cursor, r.typed.clone())
-    restore_suggestions(mut k, r.before.clone())
+    k.editor.replace_range(r.start, cursor, r.typed)
+    restore_suggestions(mut k, r.before)
     k.swipe = .None
     k.has_autocorrect = false
     cancel_pending_learn(mut k)
@@ -406,18 +406,18 @@ pub fn history_undo_commit(mut k: Keyboard) -> bool {
         .Some(v) => v,
         .None => return false,
     }
-    apply_learned_undo(mut k, r.clone())
+    apply_learned_undo(mut k, r)
     if r.kind == COMMIT_KIND_SWIPE {
         k.editor.replace_range(r.start, r.end, "")
-        restore_suggestions(mut k, r.before.clone())
+        restore_suggestions(mut k, r.before)
         k.swipe = .None
         k.candidates = r.before.candidates.clone()
         k.candidate_kind = r.before.candidate_kind
         k.candidates_expanded = r.before.candidates_expanded
     } else {
         let span_end = r.sep_end
-        k.editor.replace_range(r.start, span_end, r.typed.clone())
-        restore_suggestions(mut k, r.before.clone())
+        k.editor.replace_range(r.start, span_end, r.typed)
+        restore_suggestions(mut k, r.before)
         k.candidates = r.before.candidates.clone()
         k.candidate_kind = r.before.candidate_kind
         k.candidates_expanded = r.before.candidates_expanded
@@ -448,15 +448,15 @@ pub fn history_revert_autocorrect(mut k: Keyboard, set_kept_typed: bool) -> bool
     }
     let old_cursor = k.editor.sel_end
     let sep_len = r.sep_end - r.end
-    apply_learned_undo(mut k, r.clone())
-    k.editor.replace_range(r.start, r.end, r.typed.clone())
-    let new_end = r.start + kb.text.char_count(r.typed.clone())
+    apply_learned_undo(mut k, r)
+    k.editor.replace_range(r.start, r.end, r.typed)
+    let new_end = r.start + kb.text.char_count(r.typed)
     if old_cursor >= r.sep_end && sep_len > 0 {
         k.editor.set_cursor(new_end + sep_len)
     } else {
         k.editor.set_cursor(new_end)
     }
-    restore_suggestions(mut k, r.before.clone())
+    restore_suggestions(mut k, r.before)
     k.has_autocorrect = false
     k.previous_word = .None
     k.kept_typed = .None
@@ -483,9 +483,9 @@ pub fn history_revert_swipe(mut k: Keyboard) -> bool {
     if k.editor.sel_end != r.end {
         return false
     }
-    apply_learned_undo(mut k, r.clone())
+    apply_learned_undo(mut k, r)
     k.editor.replace_range(r.start, r.end, "")
-    restore_suggestions(mut k, r.before.clone())
+    restore_suggestions(mut k, r.before)
     k.swipe = .None
     k.has_autocorrect = false
     cancel_pending_learn(mut k)
@@ -513,9 +513,9 @@ pub fn history_redo(mut k: Keyboard) -> bool {
         if k.editor.sel_end != r.start || r.start > text_len {
             return false
         }
-        apply_learned_redo(mut k, r.clone())
-        k.editor.replace_range(r.start, r.start, r.span_text.clone())
-        restore_suggestions(mut k, r.after.clone())
+        apply_learned_redo(mut k, r)
+        k.editor.replace_range(r.start, r.start, r.span_text)
+        restore_suggestions(mut k, r.after)
         k.has_autocorrect = false
         k.swipe = r.after.swipe.clone()
         if r.after.candidate_kind == .Swipe {
@@ -526,7 +526,7 @@ pub fn history_redo(mut k: Keyboard) -> bool {
         install_receipt(mut k, r)
         return true
     }
-    let typed_len = kb.text.char_count(r.typed.clone())
+    let typed_len = kb.text.char_count(r.typed)
     let typed_end = r.start + typed_len
     if typed_end > text_len {
         return false
@@ -543,14 +543,14 @@ pub fn history_redo(mut k: Keyboard) -> bool {
             return false
         }
     }
-    apply_learned_redo(mut k, r.clone())
+    apply_learned_redo(mut k, r)
     if h.keep_separator {
-        k.editor.replace_range(r.start, typed_end, r.committed.clone())
-        k.editor.set_cursor(r.start + kb.text.char_count(r.committed.clone()) + sep_len)
+        k.editor.replace_range(r.start, typed_end, r.committed)
+        k.editor.set_cursor(r.start + kb.text.char_count(r.committed) + sep_len)
     } else {
-        k.editor.replace_range(r.start, typed_end, r.span_text.clone())
+        k.editor.replace_range(r.start, typed_end, r.span_text)
     }
-    restore_suggestions(mut k, r.after.clone())
+    restore_suggestions(mut k, r.after)
     k.has_autocorrect = true
     k.autocorrect_start = r.start
     k.autocorrect_end = r.end

@@ -10,7 +10,7 @@ pub fn slide_tap(mut k: Keyboard, label: str, from_shift: bool) -> bool {
         return false
     }
     let l = layout(k)
-    let key = match l.key_by_label(label.clone()) {
+    let key = match l.key_by_label(label) {
         .Some(v) => v,
         .None => return false,
     }
@@ -18,7 +18,7 @@ pub fn slide_tap(mut k: Keyboard, label: str, from_shift: bool) -> bool {
         if k.mode != .Letters || !(key.kind is .Letter) {
             return false
         }
-        let cp = kb.text.cp_index(label.clone(), 0)
+        let cp = kb.text.cp_index(label, 0)
         if !kb.text.is_letter_cp(cp) {
             return false
         }
@@ -94,13 +94,13 @@ priv fn log_swipe_outcome(mut k: Keyboard, outcome: str, gesture: i32, straight:
         return
     }
     log_event(mut k, .Debug, "gestures", "swipe", [
-        kb.logging.text("outcome", outcome.clone()),
+        kb.logging.text("outcome", outcome),
         kb.logging.int("gesture", gesture.to_i64()),
         kb.logging.flag("straight", straight),
         kb.logging.flag("right", right),
         kb.logging.int("dur", duration_ms),
         kb.logging.uint("points", points),
-        kb.logging.text("first", first.clone()),
+        kb.logging.text("first", first),
         kb.logging.uint("count", k.candidates.len()),
         kb.logging.text("cands", join_words(k.candidates.view_of())),
         kb.logging.text("lang", k.lang.code()),
@@ -178,26 +178,26 @@ pub fn swipe_points(mut k: Keyboard, xs: [f64], ys: [f64], duration_ms: i64) -> 
     }
     let tb = k.editor.text_before_cursor()
     let ctx_words = match k.lang {
-        .Ru => k.ru_next.context_words(tb.clone(), 12, k.blocked.set.clone()),
-        .En => en_context_words(k, tb.clone()),
+        .Ru => k.ru_next.context_words(tb, 12, k.blocked.set),
+        .En => en_context_words(k, tb),
     }
     let yo: Option<str> = match k.lang {
         .Ru => match k.ru_next.yo_spelling(filtered[0].clone()) {
-            .Some(v) => if k.blocked.is_available(v.clone(), k.user_words) { .Some(v) } else { .None },
+            .Some(v) => if k.blocked.is_available(v, k.user_words) { .Some(v) } else { .None },
             .None => .None,
         },
         .En => Option.None,
     }
-    let ranked = kb.swipe_rank.rank(k.choices, filtered.view_of(), tb.clone(), k.settings.auto_yo, ctx_words.view_of(), yo)
+    let ranked = kb.swipe_rank.rank(k.choices, filtered.view_of(), tb, k.settings.auto_yo, ctx_words.view_of(), yo)
     if ranked.is_empty() {
         log_swipe_outcome(mut k, "rank_empty", gesture, straight, right, duration_ms, n, filtered[0])
         return false;
     }
-    let enforced = kb.keyboard.enforce_row_top(mut k, move ranked, tb.clone())
+    let enforced = kb.keyboard.enforce_row_top(mut k, move ranked, tb)
     let cased_ranked: Vec<str> = []
     for w in enforced {
-        let cw = cased(k, w.clone())
-        if k.blocked.is_available(cw.clone(), k.user_words) {
+        let cw = cased(k, w)
+        if k.blocked.is_available(cw, k.user_words) {
             cased_ranked.push(cw)
         }
     }
@@ -236,7 +236,7 @@ pub fn swipe_points(mut k: Keyboard, xs: [f64], ys: [f64], duration_ms: i64) -> 
     })
     k.candidates = cased_ranked
     k.candidate_kind = .Swipe
-    history_finish_swipe(mut k, cursor, insert_end, lead.clone(), first.clone(), trail.clone())
+    history_finish_swipe(mut k, cursor, insert_end, lead, first, trail)
     if k.settings.record_gestures {
         let msg = "swipe ${first} -> ${k.candidates[0]}"
         k.gesture_log.push(msg)

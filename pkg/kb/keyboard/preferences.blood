@@ -3,10 +3,10 @@ namespace kb.keyboard
 // Settings, theme and extension preferences applied to the keyboard session.
 
 pub fn set_setting(mut k: Keyboard, key: str, value: bool) -> bool {
-    let ok = k.settings.set_bool(key.clone(), value)
+    let ok = k.settings.set_bool(key, value)
     if kb.logging.Log.wants(k.log, .Info) {
         log_event(mut k, .Info, "state", "setting.change", [
-            kb.logging.text("key", key.clone()),
+            kb.logging.text("key", key),
             kb.logging.flag("value", value),
             kb.logging.flag("ok", ok),
         ])
@@ -33,8 +33,8 @@ pub fn set_theme(mut k: Keyboard, key_or_name: str) -> bool {
             k.settings.theme = t.key.clone()
             if kb.logging.Log.wants(k.log, .Info) {
                 log_event(mut k, .Info, "state", "theme.change", [
-                    kb.logging.text("theme", t.key.clone()),
-                    kb.logging.text("style", t.style.clone()),
+                    kb.logging.text("theme", t.key),
+                    kb.logging.text("style", t.style),
                     kb.logging.flag("dark", t.dark),
                 ])
             }
@@ -43,7 +43,7 @@ pub fn set_theme(mut k: Keyboard, key_or_name: str) -> bool {
         .None => {
             if kb.logging.Log.wants(k.log, .Warn) {
                 log_event(mut k, .Warn, "state", "theme.unknown", [
-                    kb.logging.text("name", key_or_name.clone()),
+                    kb.logging.text("name", key_or_name),
                 ])
             }
             false
@@ -60,7 +60,7 @@ pub fn toggle_extension(mut k: Keyboard, key: str) -> bool {
     }
     if kb.logging.Log.wants(k.log, .Info) {
         log_event(mut k, .Info, "state", "extension.toggle", [
-            kb.logging.text("key", key.clone()),
+            kb.logging.text("key", key),
             kb.logging.flag("active", active),
         ])
     }

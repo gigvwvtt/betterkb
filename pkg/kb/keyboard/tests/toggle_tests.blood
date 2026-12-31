@@ -27,7 +27,7 @@ test "swipe-up dictionary toggle learns, forgets and re-learns" {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
         let _ = st.set_bool("autocorrect", false)
-        let k = kb.keyboard.load("data", st.clone())?
+        let k = kb.keyboard.load("data", st)?
         kb.keyboard.set_language(mut k, .Ru)
         let word = "кызяка"
         assert !k.ru_dict.contains(word)
@@ -59,7 +59,7 @@ test "swipe-up dictionary toggle learns, forgets and re-learns" {
         assert kb.keyboard.text_of(k) == word
         // State survives persistence roundtrip.
         let state1 = kb.persist.serialize(k)
-        let k2 = kb.keyboard.load("data", st.clone())?
+        let k2 = kb.keyboard.load("data", st)?
         assert kb.persist.apply(mut k2, state1)
         assert k2.user_words.contains_str(word)
         assert k2.ru_dict.lookup(word) is .Some(_)
@@ -97,7 +97,7 @@ test "remove_user_word removes learned and user words across languages and repor
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
         let _ = st.set_bool("autocorrect", false)
-        let k = kb.keyboard.load("data", st.clone())?
+        let k = kb.keyboard.load("data", st)?
         kb.keyboard.set_language(mut k, .En)
         for c in "zxq".chars() {
             let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
@@ -164,7 +164,7 @@ test "swipe-up toggle preserves learned capitalization spelling" {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
         let _ = st.set_bool("autocorrect", false)
-        let k = kb.keyboard.load("data", st.clone())?
+        let k = kb.keyboard.load("data", st)?
         kb.keyboard.set_language(mut k, .Ru)
         k.editor.insert("привет Кызяка")
         assert kb.keyboard.toggle_current_word(mut k) == kb.keyboard.TOGGLE_LEARNED
@@ -227,7 +227,7 @@ test "swipe-up after autocorrect reverts then toggles kept typed word" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let k = kb.keyboard.load("data", st.clone())?
+        let k = kb.keyboard.load("data", st)?
         kb.keyboard.set_language(mut k, .Ru)
         for c in "веером".chars() {
             let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
@@ -252,7 +252,7 @@ test "swipe-up after autocorrect reverts then toggles kept typed word" {
         }
         // Learned state survives persistence and surfaces as a suggestion.
         let state = kb.persist.serialize(k)
-        let ks = kb.keyboard.load("data", st.clone())?
+        let ks = kb.keyboard.load("data", st)?
         assert kb.persist.apply(mut ks, state)
         assert ks.user_words.contains_str("веером")
         kb.keyboard.set_language(mut ks, .Ru)
@@ -324,7 +324,7 @@ test "swipe-up revert state clears on typing backspace and new word" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let k = kb.keyboard.load("data", st.clone())?
+        let k = kb.keyboard.load("data", st)?
         kb.keyboard.set_language(mut k, .Ru)
         for c in "веером".chars() {
             let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
@@ -337,7 +337,7 @@ test "swipe-up revert state clears on typing backspace and new word" {
         assert kb.keyboard.text_of(k) == "веером а"
         assert kb.keyboard.toggle_current_word(mut k) == kb.keyboard.TOGGLE_ALREADY
 
-        let k2 = kb.keyboard.load("data", st.clone())?
+        let k2 = kb.keyboard.load("data", st)?
         kb.keyboard.set_language(mut k2, .Ru)
         for c in "веером".chars() {
             let _ = kb.keyboard.tap_key(mut k2, std.text.from_scalar(c))

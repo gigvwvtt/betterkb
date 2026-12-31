@@ -20,7 +20,7 @@ fn nh_defaults() -> kb.settings.Settings {
 test "typed words are staged for ngram history and cancelled by backspace" {
     provide { std.sys.Host } {
         let st = nh_defaults()
-        let k = kb.keyboard.load("data", st.clone())?
+        let k = kb.keyboard.load("data", st)?
         kb.keyboard.set_language(mut k, .En)
         nh_type(mut k, "hello")
         let _ = kb.keyboard.tap_key(mut k, "space")
@@ -69,7 +69,7 @@ test "ngram history feeds next-word prediction as fallback evidence" {
 test "incognito and field policies cancel pending ngram evidence" {
     provide { std.sys.Host } {
         let st = nh_defaults()
-        let k = kb.keyboard.load("data", st.clone())?
+        let k = kb.keyboard.load("data", st)?
         kb.keyboard.set_language(mut k, .En)
         kb.keyboard.set_incognito(mut k, true)
         nh_type(mut k, "hello")
@@ -80,7 +80,7 @@ test "incognito and field policies cancel pending ngram evidence" {
         assert !kb.persist.serialize(k).contains("ngram\ten")
         assert k.history.latest is .None
 
-        let k2 = kb.keyboard.load("data", st.clone())?
+        let k2 = kb.keyboard.load("data", st)?
         kb.keyboard.set_language(mut k2, .En)
         nh_type(mut k2, "hello")
         let _ = kb.keyboard.tap_key(mut k2, "space")
@@ -94,7 +94,7 @@ test "incognito and field policies cancel pending ngram evidence" {
         kb.keyboard.flush_ngram_history_writes(mut k2)
         assert kb.nextword.ngram_count_phrase(k2.ngrams, "en", "hello") == 0
 
-        let k3 = kb.keyboard.load("data", st.clone())?
+        let k3 = kb.keyboard.load("data", st)?
         kb.keyboard.set_language(mut k3, .En)
         nh_type(mut k3, "hello")
         let _ = kb.keyboard.tap_key(mut k3, "space")
@@ -103,7 +103,7 @@ test "incognito and field policies cancel pending ngram evidence" {
         assert !k3.allows_words
         assert kb.nextword.pending_len(k3.ngram_pending) == 0
 
-        let k4 = kb.keyboard.load("data", st.clone())?
+        let k4 = kb.keyboard.load("data", st)?
         kb.keyboard.set_language(mut k4, .En)
         nh_type(mut k4, "hello")
         let _ = kb.keyboard.tap_key(mut k4, "space")
