@@ -19,7 +19,8 @@ public class TapRulesTest {
     @Test
     public void slopUsesLargerOfTouchSlopAndSixteenDp() {
         assertEquals(48f, TapRules.tapSlop(20, 3f), 0.0001f);
-        assertEquals(32f, TapRules.tapSlop(48, 2f), 0.0001f);
+        assertEquals(32f, TapRules.tapSlop(20, 2f), 0.0001f);
+        assertEquals(48f, TapRules.tapSlop(48, 2f), 0.0001f);
     }
 
     @Test
@@ -39,7 +40,7 @@ public class TapRulesTest {
                 100f, 30f, 1000f));
         assertFalse(TapRules.acceptsTap(backspace, false, 81f, 0f, 32f,
                 100f, 30f, 1000f));
-        assertFalse(TapRules.acceptsTap(backspace, false, 10f, 0f, 32f,
+        assertFalse(TapRules.acceptsTap(backspace, false, 50f, 0f, 32f,
                 20f, 30f, 1000f));
         assertFalse(TapRules.acceptsTap(key(1, "a"), false, 10f, 0f, 32f,
                 100f, 30f, 1000f));

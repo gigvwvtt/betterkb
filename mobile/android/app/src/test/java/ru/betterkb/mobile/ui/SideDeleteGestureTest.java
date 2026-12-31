@@ -12,7 +12,7 @@ public class SideDeleteGestureTest {
         assertEquals(108f, SideDeleteGesture.sideDx(2f, 1200f), 0.0001f);
         assertEquals(96f, SideDeleteGesture.sideDx(2f, 600f), 0.0001f);
         assertEquals(64f, SideDeleteGesture.sideDy(2f, 20), 0.0001f);
-        assertEquals(48f, SideDeleteGesture.sideDy(1f, 20), 0.0001f);
+        assertEquals(40f, SideDeleteGesture.sideDy(1f, 20), 0.0001f);
     }
 
     @Test

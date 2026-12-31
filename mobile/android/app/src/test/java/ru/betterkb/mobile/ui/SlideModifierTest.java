@@ -40,7 +40,8 @@ public class SlideModifierTest {
         Engine.Key symbols = key(17, "symbols");
         assertTrue(SlideModifier.isTarget(symbols, key(1, "\u0430")));
         assertTrue(SlideModifier.isTarget(symbols, key(14, ".")));
-        assertTrue(SlideModifier.isTarget(symbols, key(13, "magic")));
+        assertTrue(SlideModifier.isTarget(symbols, key(13, "\u2605")));
+        assertFalse(SlideModifier.isTarget(symbols, key(13, "magic")));
         assertFalse(SlideModifier.isTarget(symbols, key(1, "\u21e7")));
         assertFalse(SlideModifier.isTarget(symbols, key(6, "\u232b")));
         assertFalse(SlideModifier.isTarget(symbols, key(1, "")));
