@@ -65,8 +65,12 @@ jobs:
       - name: Lint
         run: blood lint
 
+      - name: JNI signature parity
+        run: python3 tools/ci/jni_signature_check.py
+
       - name: Self-test tooling
         run: |
+          python3 tools/ci/jni_signature_check.py --self-test
           python3 tools/ci/blood_report.py --self-test
           python3 tools/ci/cli_perf.py --self-test
           python3 tools/ci/bench_gate.py --self-test

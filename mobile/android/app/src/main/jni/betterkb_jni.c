@@ -884,17 +884,14 @@ JNIEXPORT jint JNICALL JNI_FN(nativeSetTextDeferredUtf8)(JNIEnv *env, jclass cls
 }
 
 JNIEXPORT jint JNICALL JNI_FN(nativeSetLog)(JNIEnv *env, jclass cls,
-                                            jlong handle, jstring level, jlong capacity) {
+                                            jlong handle, jbyteArray level, jlong capacity) {
     (void)cls;
     ensure_thread();
     if (handle == 0) return 0;
-    uint8_t stack[64];
     size_t len = 0;
-    uint8_t *to_free = NULL;
-    uint8_t *b = java_string_utf8(env, level, stack, sizeof(stack), &len, &to_free);
-    if (!b) return 0;
+    uint8_t *b = copy_bytes(env, level, &len);
     uint64_t r = bkb_set_log((uint64_t)handle, b, len, (uint64_t)capacity);
-    free(to_free);
+    free(b);
     check_trap("bkb_set_log");
     return (jint)r;
 }
