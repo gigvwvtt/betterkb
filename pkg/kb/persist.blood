@@ -109,7 +109,8 @@ pub fn serialize(k: kb.keyboard.Keyboard) -> str {
         push_line(mut out, "launcher\t${esc(a.component.clone())}\t${esc(a.label.clone())}\t${f}")
     }
     for e in k.clipboard.entries {
-        push_line(mut out, "clip\t${e.time}\t${esc(e.text.clone())}")
+        let pin = if e.pinned { "1" } else { "0" }
+        push_line(mut out, "clip\t${e.time}\t${esc(e.text)}\t${pin}")
     }
     // choice store
     for key in k.choices.counts.keys_view() {
@@ -200,7 +201,12 @@ pub fn apply(mut k: kb.keyboard.Keyboard, text: str) -> bool {
             let t = try { std.text.parse_i64(p[1])? } catch {
                 std.Malformed { .. } | std.Overflow { .. } => 0
             }
-            k.clipboard.remember(unesc(p[2]), t)
+            let clip_text = unesc(p[2])
+            let pinned = p.len() >= 4 && p[3] == "1"
+            k.clipboard.remember(clip_text, t)
+            if pinned {
+                let _ = k.clipboard.set_pinned(clip_text, true)
+            }
         } else if kind == "choice_count" && p.len() >= 3 {
             let v = try { std.text.parse_u64(p[2])? } catch {
                 std.Malformed { .. } | std.Overflow { .. } => 0
@@ -291,10 +297,46 @@ test "state serialize and apply roundtrip" {
         }
         assert kb.persist.apply(mut k2, text)
         assert k2.clipboard.entries.len() == 1 && k2.clipboard.entries[0].text == "clip one"
+        assert !k2.clipboard.entries[0].pinned
         assert k2.blocked.is_blocked("плохое")
         assert k2.user_words.contains_str("приветик")
         assert !k2.settings.multiple_space_punct
         assert k2.choices.last.len() > 0
         assert k2.learn_guard.counts.len() == 0
+    }
+}
+
+test "clip persistence roundtrips pinned state and reads legacy lines" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data", kb.settings.defaults()) catch {
+            std.sys.IoError { .. } => return,
+            std.Malformed { .. } => return,
+        }
+        k.clipboard.remember("plain clip", 12)
+        k.clipboard.remember("pinned clip", 13)
+        assert k.clipboard.set_pinned("pinned clip", true)
+        let text = kb.persist.serialize(k)
+        assert text.contains("clip\t13\tpinned clip\t1")
+        assert text.contains("clip\t12\tplain clip\t0")
+        let k2 = kb.keyboard.load("data", kb.settings.defaults()) catch {
+            std.sys.IoError { .. } => return,
+            std.Malformed { .. } => return,
+        }
+        assert kb.persist.apply(mut k2, text)
+        assert k2.clipboard.entries.len() == 2
+        assert k2.clipboard.all()[0] == "pinned clip"
+        assert k2.clipboard.entries[0].pinned
+        assert k2.clipboard.entries[1].text == "plain clip"
+        assert !k2.clipboard.entries[1].pinned
+
+        let k3 = kb.keyboard.load("data", kb.settings.defaults()) catch {
+            std.sys.IoError { .. } => return,
+            std.Malformed { .. } => return,
+        }
+        let legacy = "betterkb-state\t1\nclip\t42\told clip\n"
+        assert kb.persist.apply(mut k3, legacy)
+        assert k3.clipboard.entries.len() == 1
+        assert k3.clipboard.entries[0].text == "old clip"
+        assert !k3.clipboard.entries[0].pinned
     }
 }
