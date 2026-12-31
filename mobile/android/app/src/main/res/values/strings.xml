@@ -58,7 +58,7 @@
     <string name="smart_space_title">Auto-space after punctuation</string>
     <string name="backspace_undo_title">Backspace undoes autocorrect</string>
     <string name="incognito_title">Incognito</string>
-    <string name="incognito_summary">Don't save new words or clipboard history</string>
+    <string name="incognito_summary">Don\'t save new words or clipboard history</string>
     <string name="category_dictionary">Dictionary</string>
     <string name="dictionary_info_title">User words</string>
     <string name="dictionary_info_summary">Words: %1$d · blocked: %2$d</string>
