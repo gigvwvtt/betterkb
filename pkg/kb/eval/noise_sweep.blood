@@ -81,7 +81,7 @@ pub fn autocorrect_sweep_cells(mut k: kb.keyboard.Keyboard, lang: str, cases: Ve
     let out: Vec<SweepCell> = []
     for level in noise_levels() {
         for gate in [true, false] {
-            let score = run_autocorrect_sweep(mut k, cases.clone(), level.radius, gate)
+            let score = run_autocorrect_sweep(mut k, cases, level.radius, gate)
             out.push(SweepCell {
                 label: level.label.clone()
                 radius: level.radius

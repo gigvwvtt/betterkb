@@ -52,10 +52,10 @@ fn eval_swipe_for(lang: str, d: kb.dictionary.Dict, l: kb.layout.Layout) -> kb.e
 fn eval_report() -> kb.eval.UnifiedReport needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let dir = data_dir()
     let st = kb.eval.sweep_settings()
-    let ru = kb.keyboard.load(dir.clone(), st.clone())?
+    let ru = kb.keyboard.load(dir, st)?
     kb.keyboard.set_language(mut ru, .Ru)
     kb.keyboard.set_incognito(mut ru, true)
-    let en = kb.keyboard.load(dir.clone(), st.clone())?
+    let en = kb.keyboard.load(dir, st)?
     kb.keyboard.set_language(mut en, .En)
     kb.keyboard.set_incognito(mut en, true)
     let rl = kb.layout.layout(.Ru)
@@ -75,14 +75,14 @@ fn eval_report() -> kb.eval.UnifiedReport needs { std.sys.Env, std.sys.Fs } fail
     report.add(kb.eval.row_swipe("en", "swipe", en_sw))
 
     let curated = kb.eval.curated_cases()
-    let ru_tap = kb.eval.tap_eval_cases_for(curated.clone(), "ru", rl)
-    let en_tap = kb.eval.tap_eval_cases_for(curated.clone(), "en", el)
+    let ru_tap = kb.eval.tap_eval_cases_for(curated, "ru", rl)
+    let en_tap = kb.eval.tap_eval_cases_for(curated, "en", el)
     for level in kb.eval.noise_levels() {
         if level.radius > 0.0 {
-            let rs = kb.eval.run_autocorrect_sweep(mut ru, ru_tap.clone(), level.radius, true)
-            let es = kb.eval.run_autocorrect_sweep(mut en, en_tap.clone(), level.radius, true)
+            let rs = kb.eval.run_autocorrect_sweep(mut ru, ru_tap, level.radius, true)
+            let es = kb.eval.run_autocorrect_sweep(mut en, en_tap, level.radius, true)
             let family = "spatial_gate_${level.label}"
-            report.add(kb.eval.row_autocorrect("ru", family.clone(), rs))
+            report.add(kb.eval.row_autocorrect("ru", family, rs))
             report.add(kb.eval.row_autocorrect("en", family, es))
         }
     }
@@ -94,10 +94,10 @@ fn eval_report() -> kb.eval.UnifiedReport needs { std.sys.Env, std.sys.Fs } fail
     let en_total: u64 = 0
     let en_present: u64 = 0
     for level in kb.eval.noise_levels() {
-        let rc = kb.eval.run_candidate_sweep(mut ru, "ru", level.label.clone(), ru_probes.clone(), level.radius)
+        let rc = kb.eval.run_candidate_sweep(mut ru, "ru", level.label, ru_probes, level.radius)
         ru_total += rc.total
         ru_present += rc.present
-        let ec = kb.eval.run_candidate_sweep(mut en, "en", level.label.clone(), en_probes.clone(), level.radius)
+        let ec = kb.eval.run_candidate_sweep(mut en, "en", level.label, en_probes, level.radius)
         en_total += ec.total
         en_present += ec.present
     }

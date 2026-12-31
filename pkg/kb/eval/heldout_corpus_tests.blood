@@ -148,25 +148,43 @@ test "heldout corpus is deterministic, disjoint and bounded" {
         let dev = curated_cases()
         let dev_syn_ru = synthetic_cases("ru", k.ru_dict, rl, 18)
         let dev_syn_en = synthetic_cases("en", k.en_dict, el, 18)
-        for c in ru_a.clone() {
-            for d in dev.clone() {
+        let ci: u64 = 0
+        while ci < ru_a.len() {
+            let c = ru_a[ci]
+            let di: u64 = 0
+            while di < dev.len() {
+                let d = dev[di]
                 assert c.id != d.id
+                di += 1
             }
             if c.kind is .Typo {
-                for d in dev_syn_ru.clone() {
+                let si: u64 = 0
+                while si < dev_syn_ru.len() {
+                    let d = dev_syn_ru[si]
                     assert c.expected != d.expected
+                    si += 1
                 }
             }
+            ci += 1
         }
-        for c in en_a.clone() {
-            for d in dev.clone() {
+        let ei: u64 = 0
+        while ei < en_a.len() {
+            let c = en_a[ei]
+            let di: u64 = 0
+            while di < dev.len() {
+                let d = dev[di]
                 assert c.id != d.id
+                di += 1
             }
             if c.kind is .Typo {
-                for d in dev_syn_en.clone() {
+                let si: u64 = 0
+                while si < dev_syn_en.len() {
+                    let d = dev_syn_en[si]
                     assert c.expected != d.expected
+                    si += 1
                 }
             }
+            ei += 1
         }
         assert targets.len() > 0 && ru_a.len() + en_a.len() > 0
     }

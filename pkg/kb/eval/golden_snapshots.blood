@@ -7,13 +7,11 @@ namespace kb.eval
 
 fn join_words(words: [str], sep: str) -> str {
     let out = ""
-    let i: u64 = 0
-    while i < words.len() {
+    for i in 0..words.len() {
         if i > 0 {
-            out.push(sep.clone())
+            out.push(sep)
         }
-        out.push(words[i].clone())
-        i += 1
+        out.push(words[i])
     }
     out
 }
@@ -21,13 +19,11 @@ fn join_words(words: [str], sep: str) -> str {
 fn top3(words: [str]) -> str {
     let n = if words.len() < 3 { words.len() } else { 3 }
     let out = ""
-    let i: u64 = 0
-    while i < n {
+    for i in 0..n {
         if i > 0 {
             out.push("|")
         }
-        out.push(words[i].clone())
-        i += 1
+        out.push(words[i])
     }
     out
 }

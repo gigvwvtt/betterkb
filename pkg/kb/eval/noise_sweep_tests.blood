@@ -67,11 +67,11 @@ test "candidate noise sweep keeps target prefixes present for RU and EN" {
         let en_probes = candidate_probes("en")
         assert ru_probes.len() == 3 && en_probes.len() == 3
         for level in noise_levels() {
-            let rc = run_candidate_sweep(mut ru, "ru", level.label.clone(), ru_probes.clone(), level.radius)
-            let ec = run_candidate_sweep(mut en, "en", level.label.clone(), en_probes.clone(), level.radius)
+            let rc = run_candidate_sweep(mut ru, "ru", level.label, ru_probes, level.radius)
+            let ec = run_candidate_sweep(mut en, "en", level.label, en_probes, level.radius)
             assert rc.total == ru_probes.len() && ec.total == en_probes.len()
             assert rc.present == rc.total && ec.present == ec.total
-            let rc2 = run_candidate_sweep(mut ru, "ru", level.label.clone(), ru_probes.clone(), level.radius)
+            let rc2 = run_candidate_sweep(mut ru, "ru", level.label, ru_probes, level.radius)
             assert rc2.top1 == rc.top1 && rc2.top3 == rc.top3 && rc2.present == rc.present
         }
     }
