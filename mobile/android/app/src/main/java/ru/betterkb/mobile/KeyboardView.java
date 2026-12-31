@@ -22,8 +22,8 @@ import android.view.ViewConfiguration;
 import android.view.accessibility.AccessibilityManager;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
-import java.util.Locale;
 
 /**
  * Draws the betterkb keyboard (toolbar, candidate strip, keys, accent popup)
@@ -59,6 +59,7 @@ public class KeyboardView extends View {
     private static final String ICON_THEMES = "\ue90d";
 
     private static final String[] TOOLBAR_ACTIONS = {"lang", "emoji", "clipboard", "editor", "launcher", "themes", "settings"};
+    private static final String[] TOOLBAR_ICONS = {ICON_EMOJI, ICON_CLIPBOARD, ICON_EDITOR, ICON_LAUNCHER, ICON_THEMES, ICON_SETTINGS};
     private static final String TAG = "betterkb.perf";
 
     private static void logPerf(String message) {
@@ -78,9 +79,11 @@ public class KeyboardView extends View {
     private final Paint tracePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
     private final List<RectF> candidateRects = new ArrayList<>();
+    private int candidateRectCount = 0;
     private final RectF contextFixRect = new RectF();
     private boolean contextFixPressed = false;
     private final List<RectF> toolbarRects = new ArrayList<>();
+    private int toolbarRectCount = 0;
     private final List<float[]> trace = new ArrayList<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final int touchSlop;
@@ -88,6 +91,7 @@ public class KeyboardView extends View {
     private Typeface boldFont;
     private final Typeface iconFont;
     private String fontFile = "Gilroy-Medium.ttf";
+    private Accents accents;
 
     private Engine engine;
     private boolean starting;
@@ -97,9 +101,21 @@ public class KeyboardView extends View {
     private int themeIndex = 0;
     private AudioManager audio;
     private AccessibilityManager accessibilityManager;
-    private String candidateAnimKey = "";
+    private final List<String> animCandidates = new ArrayList<>();
+    private String animFixOld = "";
+    private String animFixNew = "";
     private long candidateAnimStart = 0L;
     private static final long CANDIDATE_ANIM_MS = 120L;
+    private Engine.Theme cachedTheme;
+    private boolean cachedBoxed;
+    private ThemeRoles.Family cachedFamily;
+    private ThemeRoles.Metrics cachedMetrics;
+    private boolean cachedDarkSurface;
+    private int cachedSurface;
+    private Shader cachedGradient;
+    private int cachedGradientW, cachedGradientH;
+    private int cachedGradientSurface, cachedGradientStop2, cachedGradientStop3;
+    private float cachedGradientTop;
 
     private int downKeyIndex = -1;
     private int pressedKeyIndex = -1;
@@ -119,7 +135,7 @@ public class KeyboardView extends View {
 
     private boolean accentActive = false;
     private int accentKeyIndex = -1;
-    private List<String> accentOptions = new ArrayList<>();
+    private List<String> accentOptions = Collections.emptyList();
     private final RectF accentRect = new RectF();
     private int pressedAccent = -1;
     private int accentCols = 1;
@@ -498,6 +514,7 @@ public class KeyboardView extends View {
 
     private void updateAccessibilitySummary() {
         if (engine == null || !engine.isOpen()) return;
+        if (accessibilityManager == null || !accessibilityManager.isEnabled()) return;
         StringBuilder sb = new StringBuilder("Клавиатура betterkb");
         if (engine.hasContextFix()) {
             sb.append(". Исправление: ").append(engine.contextFixOld())
@@ -531,7 +548,7 @@ public class KeyboardView extends View {
             announceForAccessibility("Эмодзи и действия");
         } else if (key.kind == 1) {
             String label = engine != null && engine.shiftActive()
-                    ? key.label.toUpperCase(Locale.forLanguageTag("ru-RU")) : key.label;
+                    ? key.labelUpper : key.labelLower;
             announceForAccessibility(label);
         } else if (key.kind == 14) {
             announceForAccessibility(key.label);
@@ -628,6 +645,7 @@ public class KeyboardView extends View {
         int width = getWidth();
         int height = getHeight();
         if (width == 0 || height == 0) return;
+        long drawStart = System.nanoTime();
         if (!isReady()) {
             fill.setShader(null);
             fill.setColor(0xFF141E30);
@@ -636,10 +654,10 @@ public class KeyboardView extends View {
         }
         Engine.Layout layout = engine.layout();
         Engine.Theme theme = engine.theme();
-        ThemeRoles.Family family = ThemeRoles.family(theme.style, theme.extra);
-        ThemeRoles.Metrics metrics = ThemeRoles.metrics(family, boxedKeys);
-        boolean darkSurface = ThemeRoles.isDarkSurface(theme.bg1, theme.dark, theme.companionIsDark);
-        int surface = ThemeRoles.surfaceColor(theme.bg1, theme.bg2, darkSurface);
+        ensureThemeCache(theme);
+        ThemeRoles.Metrics metrics = cachedMetrics;
+        boolean darkSurface = cachedDarkSurface;
+        int surface = cachedSurface;
         float scaleX = KeyboardGeometry.xScale(width, layout.width);
         float scaleY = KeyboardGeometry.yScale(width, sizeScale);
         float kbTop = stripH;
@@ -651,8 +669,19 @@ public class KeyboardView extends View {
         int stop2 = ThemeRoles.gradientStop(theme.bg2, surface, surface);
         int stop3 = ThemeRoles.gradientStop(theme.bg3, stop2, stop2);
         if (ThemeRoles.shouldDrawGradient(metrics.gradient, surface, stop2, stop3)) {
-            fill.setShader(new LinearGradient(0, kbTop, 0, height,
-                    new int[]{surface, stop2, stop3}, new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+            if (cachedGradient == null || cachedGradientW != width || cachedGradientH != height
+                    || cachedGradientSurface != surface || cachedGradientStop2 != stop2
+                    || cachedGradientStop3 != stop3 || cachedGradientTop != kbTop) {
+                cachedGradient = new LinearGradient(0, kbTop, 0, height,
+                        new int[]{surface, stop2, stop3}, new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP);
+                cachedGradientW = width;
+                cachedGradientH = height;
+                cachedGradientSurface = surface;
+                cachedGradientStop2 = stop2;
+                cachedGradientStop3 = stop3;
+                cachedGradientTop = kbTop;
+            }
+            fill.setShader(cachedGradient);
             canvas.drawRect(0, kbTop, width, height, fill);
             fill.setShader(null);
         }
@@ -726,14 +755,39 @@ public class KeyboardView extends View {
         if (accentActive && !accentOptions.isEmpty()) {
             drawAccentPopup(canvas, theme);
         }
+        long drawMs = elapsedMs(drawStart);
+        if (drawMs >= 8) logPerf("draw " + width + "x" + height + " " + drawMs + "ms");
+    }
+
+    private void ensureThemeCache(Engine.Theme theme) {
+        if (theme == cachedTheme && boxedKeys == cachedBoxed) return;
+        cachedTheme = theme;
+        cachedBoxed = boxedKeys;
+        cachedFamily = ThemeRoles.family(theme.style, theme.extra);
+        cachedMetrics = ThemeRoles.metrics(cachedFamily, boxedKeys);
+        cachedDarkSurface = ThemeRoles.isDarkSurface(theme.bg1, theme.dark, theme.companionIsDark);
+        cachedSurface = ThemeRoles.surfaceColor(theme.bg1, theme.bg2, cachedDarkSurface);
+    }
+
+    private static RectF pooledRect(List<RectF> pool, int index,
+                                    float left, float top, float right, float bottom) {
+        RectF r;
+        if (index < pool.size()) {
+            r = pool.get(index);
+        } else {
+            r = new RectF();
+            pool.add(r);
+        }
+        r.set(left, top, right, bottom);
+        return r;
     }
 
     private void drawKeyPreview(Canvas canvas, Engine.Key key, Engine.Layout layout,
                                 Engine.Theme theme, float scaleX, float scaleY, float kbTop) {
         if (key.kind == 5) return;
-        ThemeRoles.Family family = ThemeRoles.family(theme.style, theme.extra);
-        ThemeRoles.Metrics metrics = ThemeRoles.metrics(family, boxedKeys);
-        boolean darkSurface = ThemeRoles.isDarkSurface(theme.bg1, theme.dark, theme.companionIsDark);
+        ensureThemeCache(theme);
+        ThemeRoles.Metrics metrics = cachedMetrics;
+        boolean darkSurface = cachedDarkSurface;
         float kx = key.x * scaleX;
         float ky = kbTop + key.y * scaleY;
         float popW = Math.max(42f * density, key.w * scaleX * 0.9f);
@@ -758,8 +812,8 @@ public class KeyboardView extends View {
 
     private void drawToolbarAndCandidates(Canvas canvas, int width, Engine.Theme theme,
                                           ThemeRoles.Metrics metrics, int surface, boolean darkSurface) {
-        toolbarRects.clear();
-        candidateRects.clear();
+        toolbarRectCount = 0;
+        candidateRectCount = 0;
         contextFixRect.setEmpty();
         float top = toolbarH + 4f * density;
         float bottom = stripH - 4f * density;
@@ -771,8 +825,7 @@ public class KeyboardView extends View {
         float x = 6f * density;
         float t = 4f * density;
         float b = toolbarH - 3f * density;
-        RectF lang = new RectF(x, t, x + 50f * density, b);
-        toolbarRects.add(lang);
+        RectF lang = pooledRect(toolbarRects, toolbarRectCount++, x, t, x + 50f * density, b);
         int langBg = solidOrFallback(pressedToolbar == 0 ? theme.actionBg : theme.buttonBg,
                 pressedToolbar == 0 ? ThemeRoles.keycapFallback(surface, theme.keyFg, darkSurface)
                         : ThemeRoles.buttonFallback(surface, theme.keyFg, darkSurface), surface);
@@ -787,10 +840,8 @@ public class KeyboardView extends View {
         x = lang.right + 4f * density;
         float avail = width - x - 6f * density;
         float gap = Math.max(1f * density, (avail - TOOLBAR_ACTIONS.length * btnW) / Math.max(1, TOOLBAR_ACTIONS.length - 1));
-        String[] icons = {ICON_EMOJI, ICON_CLIPBOARD, ICON_EDITOR, ICON_LAUNCHER, ICON_THEMES, ICON_SETTINGS};
         for (int i = 1; i < TOOLBAR_ACTIONS.length; i++) {
-            RectF r = new RectF(x, t, x + btnW, b);
-            toolbarRects.add(r);
+            RectF r = pooledRect(toolbarRects, toolbarRectCount++, x, t, x + btnW, b);
             boolean active = extensionsActive(TOOLBAR_ACTIONS[i]);
             int rawBg = pressedToolbar == i ? theme.actionBg : (active ? theme.keyBg : theme.buttonBg);
             int btnBg = solidOrFallback(rawBg,
@@ -802,7 +853,7 @@ public class KeyboardView extends View {
             textPaint.setTextAlign(Paint.Align.CENTER);
             textPaint.setColor(readableOn(btnBg,
                     pressedToolbar == i ? theme.actionFg : theme.buttonFg, theme));
-            drawCentered(canvas, icons[i - 1], r.centerX(), r.centerY(), textPaint);
+            drawCentered(canvas, TOOLBAR_ICONS[i - 1], r.centerX(), r.centerY(), textPaint);
             x += btnW + gap;
         }
         }
@@ -816,16 +867,16 @@ public class KeyboardView extends View {
         int selectedColor = ThemeRoles.candidateColor(theme.selectedFg, theme.keyFg, surface, darkSurface);
         int suggestionColor = ThemeRoles.candidateColor(theme.suggestionFg, theme.keyFg, surface, darkSurface);
         List<String> candidates = engine.candidates();
-        StringBuilder animBuilder = new StringBuilder();
-        for (String c : candidates) animBuilder.append('\u0001').append(c);
-        if (engine.hasContextFix()) {
-            animBuilder.append('\u0002').append(engine.contextFixOld())
-                    .append('\u0003').append(engine.contextFixNew());
-        }
-        String newAnimKey = animBuilder.toString();
+        boolean hasFix = engine.hasContextFix();
+        String fixOld = hasFix ? engine.contextFixOld() : "";
+        String fixNew = hasFix ? engine.contextFixNew() : "";
         long now = SystemClock.uptimeMillis();
-        if (!newAnimKey.equals(candidateAnimKey)) {
-            candidateAnimKey = newAnimKey;
+        if (!animFixOld.equals(fixOld) || !animFixNew.equals(fixNew)
+                || !animCandidates.equals(candidates)) {
+            animCandidates.clear();
+            animCandidates.addAll(candidates);
+            animFixOld = fixOld;
+            animFixNew = fixNew;
             candidateAnimStart = now;
         }
         float animT = Math.min(1f, (now - candidateAnimStart) / (float) CANDIDATE_ANIM_MS);
@@ -839,8 +890,7 @@ public class KeyboardView extends View {
             float tw = textPaint.measureText(c);
             float cw = Math.min(tw + 22f * density, 160f * density);
             if (cx + cw > limit) break;
-            RectF r = new RectF(cx, top, cx + cw, bottom);
-            candidateRects.add(r);
+            RectF r = pooledRect(candidateRects, candidateRectCount++, cx, top, cx + cw, bottom);
             textPaint.setColor(i == 0 ? selectedColor : suggestionColor);
             textPaint.setAlpha(animAlpha);
             canvas.save();
@@ -849,7 +899,7 @@ public class KeyboardView extends View {
             canvas.restore();
             cx += cw + 2f * density;
         }
-        if (engine.hasContextFix()) {
+        if (hasFix) {
             String fixLabel = engine.contextFixOld() + " → " + engine.contextFixNew();
             textPaint.setTypeface(keyFont);
             textPaint.setTextSize(14f * density);
@@ -937,7 +987,7 @@ public class KeyboardView extends View {
         int preferred;
         switch (key.kind) {
             case 1: // Letter
-                shown = engine.shiftActive() ? label.toUpperCase(Locale.forLanguageTag("ru-RU")) : label.toLowerCase(Locale.forLanguageTag("ru-RU"));
+                shown = engine.shiftActive() ? key.labelUpper : key.labelLower;
                 size = Math.min(24f * density, r.height() * 0.50f);
                 tf = keyFont;
                 preferred = theme.keyFg;
@@ -1190,7 +1240,7 @@ public class KeyboardView extends View {
     }
 
     private int candidateAt(float x, float y) {
-        for (int i = 0; i < candidateRects.size(); i++) {
+        for (int i = 0; i < candidateRectCount; i++) {
             if (candidateRects.get(i).contains(x, y)) return i;
         }
         return -1;
@@ -1198,7 +1248,7 @@ public class KeyboardView extends View {
 
     private int toolbarAt(float x, float y) {
         if (y > toolbarH) return -1;
-        for (int i = 0; i < toolbarRects.size(); i++) {
+        for (int i = 0; i < toolbarRectCount; i++) {
             if (toolbarRects.get(i).contains(x, y)) return i;
         }
         return -1;
@@ -1323,7 +1373,7 @@ public class KeyboardView extends View {
         cancelAccentTimer();
         accentActive = false;
         accentKeyIndex = -1;
-        accentOptions = new ArrayList<>();
+        accentOptions = Collections.emptyList();
         pressedAccent = -1;
         spaceSwipeSwitch = false;
         spaceMenuOpened = false;
@@ -1472,12 +1522,13 @@ public class KeyboardView extends View {
         if (k.kind == 5) {
             scheduleSpaceHold();
         }
-        if (k.kind == 1 && Accents.get(getContext()).alternatives(langCode(), k.label).size() > 0) {
+        if (accents == null) accents = Accents.get(getContext());
+        if (k.kind == 1 && accents.hasAlternatives(langCode(), k.label)) {
             final int keyIdx = downKeyIndex;
             longPressAccent = () -> {
                 if (!tracking || swiping || !isReady() || keyIdx >= engine.layout().keys.size()) return;
                 Engine.Key key = engine.layout().keys.get(keyIdx);
-                List<String> alts = Accents.get(getContext()).alternatives(langCode(), key.label);
+                List<String> alts = accents.alternatives(langCode(), key.label);
                 if (alts.isEmpty()) return;
                 openHoldPanel(keyIdx, alts);
             };
@@ -1567,14 +1618,16 @@ public class KeyboardView extends View {
                 cancelDeleteRepeat();
             }
         }
+        boolean changed = false;
         if (!swiping && Math.hypot(dx, dy) > swipeStartSlop) {
             swiping = true;
             cancelAccentTimer();
             cancelDeleteRepeat();
+            changed = true;
         }
-        updateSideDeleteCandidate(x, y, dx, dy, moveSlop);
-        updateKeyGesture(event, x, y, dx, dy);
-        invalidate();
+        changed |= updateSideDeleteCandidate(x, y, dx, dy, moveSlop);
+        changed |= updateKeyGesture(event, x, y, dx, dy);
+        if (changed) invalidate();
         return true;
     }
 
@@ -1605,13 +1658,15 @@ public class KeyboardView extends View {
         }
     }
 
-    private void updateSideDeleteCandidate(float x, float y, float dx, float dy, float moveSlop) {
+    private boolean updateSideDeleteCandidate(float x, float y, float dx, float dy, float moveSlop) {
+        boolean changed = false;
         float sideDx = Math.max(48f * density, getWidth() * 0.09f);
         float sideDy = Math.max(32f * density, touchSlop * 2f);
         if (sideDeleteCandidate) {
             if (Math.abs(dy) > sideDy || dx > -moveSlop) {
                 sideDeleteCandidate = false;
                 cancelSideDeleteHold();
+                changed = true;
             } else if (Math.hypot(x - sideDeleteLastX, y - sideDeleteLastY) > 3f * density) {
                 sideDeleteLastX = x;
                 sideDeleteLastY = y;
@@ -1628,12 +1683,14 @@ public class KeyboardView extends View {
                 sideDeleteLastX = x;
                 sideDeleteLastY = y;
                 scheduleSideDeleteHold();
+                changed = true;
             }
         }
+        return changed;
     }
 
-    private void updateKeyGesture(MotionEvent event, float x, float y, float dx, float dy) {
-        if (!swiping || downKeyIndex < 0) return;
+    private boolean updateKeyGesture(MotionEvent event, float x, float y, float dx, float dy) {
+        if (!swiping || downKeyIndex < 0) return false;
         Engine.Key startKey = engine.layout().keys.get(downKeyIndex);
         if (startKey.kind == 5) {
             float threshold = Math.max(28f * density, getWidth() * 0.06f);
@@ -1641,18 +1698,21 @@ public class KeyboardView extends View {
                 spaceSwipeSwitch = true;
                 pressedKeyIndex = -1;
                 cancelAccentTimer();
+                return true;
             }
-            return;
+            return false;
         }
         if (startKey.kind == 14 && ".".equals(startKey.label)) {
             if (!punctFlickHandled
                     && FlickGesture.withinDuration(SystemClock.uptimeMillis() - downTime)
                     && FlickGesture.vertical(dx, dy, verticalFlickThreshold(startKey, 12f), 1f)) {
                 applyPunctFlick(FlickGesture.delta(dy));
+                return true;
             }
-            return;
+            return false;
         }
         if (startKey.kind == 1) {
+            boolean changed = false;
             if (event.getPointerCount() <= 1) {
                 int hist = event.getHistorySize();
                 for (int h = 0; h < hist; h++) {
@@ -1660,12 +1720,21 @@ public class KeyboardView extends View {
                             toLayoutY(event.getHistoricalY(0, h)));
                 }
                 addTracePoint(toLayoutX(x), toLayoutY(y));
+                changed = true;
             }
             int hit = nearestLetterKey(x, y);
-            if (hit >= 0) pressedKeyIndex = hit;
-            return;
+            if (hit >= 0 && hit != pressedKeyIndex) {
+                pressedKeyIndex = hit;
+                changed = true;
+            }
+            return changed;
         }
-        pressedKeyIndex = findKey(x, y) == downKeyIndex ? downKeyIndex : -1;
+        int nextPressed = findKey(x, y) == downKeyIndex ? downKeyIndex : -1;
+        if (nextPressed != pressedKeyIndex) {
+            pressedKeyIndex = nextPressed;
+            return true;
+        }
+        return false;
     }
 
     private void applyPunctFlick(int delta) {
@@ -1926,8 +1995,10 @@ public class KeyboardView extends View {
                     ? engine.tapAt(tapped.label, tapDx, tapDy)
                     : engine.tap(tapped.label);
             long ms = elapsedMs(t0);
-            logPerf("tap=" + tapped.label + " ok=" + ok + " " + ms
-                    + "ms cand=" + engine.candidates().size() + " text=" + engine.text().length());
+            if (ms >= 3) {
+                logPerf("tap=" + tapped.label + " ok=" + ok + " " + ms
+                        + "ms cand=" + engine.candidates().size() + " text=" + engine.text().length());
+            }
             if (ok) afterChange();
         }
     }
