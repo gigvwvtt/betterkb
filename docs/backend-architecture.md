@@ -105,7 +105,13 @@ Android FFI — экспортами `bkb_set_log`, `bkb_log_pending`, `bkb_log_
   кандидатов; при наличии точных слотов оставляет для fuzzy не более 2 в
   быстрой строке и 4 в popover, а без точных кандидатов ограничивает их
   общим лимитом строки/popover. Fuzzy не обходит точное дополнение или
-  принятый autocorrect.
+  принятый autocorrect. `refresh_candidates` считает быструю строку (до
+  `FAST_PREDICTION_CANDIDATES` = 6), а `expand_candidates` по требованию
+  пересчитывает полный упорядоченный список до `MAX_PREDICTION_CANDIDATES` = 20
+  из текущего слова/контекста и выставляет `candidates_expanded`; тот же
+  признак входит в JSON состояния. Любой новый ввод, смена языка/режима,
+  blocked-инвалидация или deferred refresh сбрасывают expanded и возвращают
+  быстрый лимит; повторный expand на уже раскрытом списке — дешёвый no-op.
   `prediction` отвечает за next-word для RU и EN. `context_fix`
   предлагает замену предыдущего слова без немедленной правки текста.
   `row_rules` — тонкий production-адаптер к `kb.row_logic`: сопоставляет

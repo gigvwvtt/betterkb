@@ -71,10 +71,15 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
 - Быстрый путь тапа: `Engine.tap` вызывает `NativeEngine.tapDeferred` →
   `bkb_tap_deferred` (`defer_candidates=true` атомарно внутри движка).
   Кандидаты пересчитываются в фоне через 80/160 мс после последнего нажатия
-  (`Engine.scheduleCandidateRefresh`).
+  (`Engine.scheduleCandidateRefresh`) и ограничены быстрым списком (до 6).
+  Полные 20 досчитываются по требованию через `Engine.expandCandidates` →
+  `bkb_expand_candidates` на флик/попап; `expandCandidates` сначала
+  сбрасывает отложенный refresh через `flushCandidateRefresh`, поэтому
+  генерационные токены `SuggestionRefreshGate` не публикуют устаревший список.
 - `bkb_fast_delta` возвращает динамические поля (`text` как префиксная дельта
-  `p/old_len/s`, `lang`, `mode`, `shift`, `candidates`, `sel_start/sel_end`,
-  `allow_swipe`, `phonetic`, `context_fix`, `perf`). `Engine.applyTextDelta`
+  `p/old_len/s`, `lang`, `mode`, `shift`, `candidates`,
+  `candidates_expanded`, `sel_start/sel_end`, `allow_swipe`, `phonetic`,
+  `context_fix`, `perf`). `Engine.applyTextDelta`
   склеивает дельту с прошлым текстом и при несовпадении базы падает обратно на
   полный `bkb_state`. Полный `bkb_state` читается на старте и после статических
   изменений (настройки, темы, словарь, буфер).
@@ -91,7 +96,10 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
   классификаторы и геометрия вынесены в `input/`, `theme/`, `ui/` с JUnit-тестами.
 - `pkg/kb/keyboard/candidates.blood` пишет в `perf`: `p=` prefix/fuzzy, `z=` fuzzy, `c=`
   corrections/emoji, `r=` rerank, `f=` filter (микросекунды). Лог:
-  `betterkb.perf: candidates bg=..ms refresh=..ms p=.. z=.. c=.. r=.. f=.. [...]`.
+  `betterkb.perf: candidates bg=..ms refresh=..ms p=.. z=.. c=.. r=.. f=..
+  expanded=.. count=.. [...]`; структурированный лог ядра добавляет `limit=6/20`
+  и `expanded=false/true`. On-demand expand логируется отдельной строкой
+  `candidates expand ..ms count=..` и метриками `candidate.expand*`.
 - `Engine.tap` логирует медленные нажатия (`native`/`act` >= 3 мс),
   `Engine.refresh`/`refreshFast` разбор >= 3 мс, `saveState` >= 4 мс.
   Те же строки и диагностика ядра через `bkb_set_log`/`bkb_log_drain`

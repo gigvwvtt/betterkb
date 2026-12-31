@@ -37,6 +37,8 @@ final class FastStateDeltaParser {
     String perf;
 
     final List<String> candidates = new ArrayList<>();
+    boolean hasCandidatesExpanded;
+    boolean candidatesExpanded;
 
     boolean hasContextFix;
     String contextFixOld = "";
@@ -107,6 +109,8 @@ final class FastStateDeltaParser {
         hasPerf = false;
         perf = null;
         candidates.clear();
+        hasCandidatesExpanded = false;
+        candidatesExpanded = false;
         hasContextFix = false;
         contextFixOld = "";
         contextFixNew = "";
@@ -191,6 +195,12 @@ final class FastStateDeltaParser {
             return true;
         }
         if (keyIs("candidates")) return parseCandidates();
+        if (keyIs("candidates_expanded")) {
+            if (!parseBoolean()) return false;
+            candidatesExpanded = intValue != 0;
+            hasCandidatesExpanded = true;
+            return true;
+        }
         if (keyIs("context_fix")) return parseContextFix();
         return skipValue();
     }

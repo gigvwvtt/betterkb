@@ -75,6 +75,7 @@ final class CandidatePopoverDialog {
         final Runnable[] rebuild = new Runnable[1];
         rebuild[0] = () -> {
             list.removeAllViews();
+            e.expandCandidates();
             List<String> words = new ArrayList<>(e.candidates());
             if (words.isEmpty()) {
                 TextView empty = new TextView(c);
