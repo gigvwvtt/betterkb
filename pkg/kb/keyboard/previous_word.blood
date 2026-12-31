@@ -18,12 +18,26 @@ fn previous_word_case(original: str, cand: str) -> str {
     cand.clone()
 }
 
+/// Append `w` and its lowercase key when no existing key matches, keeping
+/// previous-word candidate building allocation-free apart from one lowercase per input.
+fn push_unique_keyed(mut out: Vec<str>, mut keys: Vec<str>, w: str, lw: str) {
+    for key in keys {
+        if key == lw {
+            return
+        }
+    }
+    keys.push(lw.clone())
+    out.push(w.clone())
+}
+
 fn previous_dict_candidates(mut k: Keyboard, word: str) -> Vec<str> {
     let lc = kb.text.lower(word)
     let raw: Vec<str> = []
+    let lows: Vec<str> = []
     for w in dict_prefix(k, lc.clone(), 8) {
-        if kb.text.lower(w) != lc {
-            push_unique(mut raw, w)
+        let lw = kb.text.lower(w)
+        if lw != lc {
+            push_unique_keyed(mut raw, mut lows, w, lw)
             if raw.len() >= 5 {
                 break
             }
@@ -32,8 +46,9 @@ fn previous_dict_candidates(mut k: Keyboard, word: str) -> Vec<str> {
     if raw.len() < 5 {
         let maxd = if kb.text.char_count(lc) <= 4 { 1 } else { 2 }
         for pair in dict_fuzzy(mut k, lc.clone(), 6, maxd, SPATIAL_SCAN_LIMIT) {
-            if kb.text.lower(pair.0) != lc {
-                push_unique(mut raw, pair.0)
+            let lw = kb.text.lower(pair.0)
+            if lw != lc {
+                push_unique_keyed(mut raw, mut lows, pair.0, lw)
                 if raw.len() >= 5 {
                     break
                 }
@@ -45,18 +60,20 @@ fn previous_dict_candidates(mut k: Keyboard, word: str) -> Vec<str> {
 
 fn build_previous_candidates(k: Keyboard, original: str, pre: Vec<str>) -> Vec<str> {
     let out: Vec<str> = []
+    let lows: Vec<str> = []
     let orig_lc = kb.text.lower(original)
     if !original.is_empty() && word_allowed(k, original) {
-        out.push(original.clone())
+        push_unique_keyed(mut out, mut lows, original, orig_lc.clone())
     }
     for c in pre {
         if !starts_with_letter(c.clone()) {
             continue
         }
-        if kb.text.lower(c) == orig_lc || !word_allowed(k, c) {
+        let lc = kb.text.lower(c)
+        if lc == orig_lc || !word_allowed(k, c) {
             continue
         }
-        push_unique(mut out, c)
+        push_unique_keyed(mut out, mut lows, c, lc)
     }
     out
 }
