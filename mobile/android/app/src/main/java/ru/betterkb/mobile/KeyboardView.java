@@ -859,6 +859,15 @@ public class KeyboardView extends View {
         textPaint.setTextAlign(Paint.Align.CENTER);
         textPaint.setColor(readableOn(bg, preferred, theme));
         drawCentered(canvas, shown, r.centerX(), r.centerY(), textPaint);
+        if (key.kind == 1 && key.hint != null && !key.hint.isEmpty()) {
+            textPaint.setTypeface(keyFont);
+            textPaint.setTextSize(11f * density);
+            textPaint.setTextAlign(Paint.Align.RIGHT);
+            int hintColor = theme.keyFg;
+            hintColor = (hintColor & 0x00FFFFFF) | 0x80000000;
+            textPaint.setColor(readableOn(bg, hintColor, theme));
+            canvas.drawText(key.hint, r.right - 5f * density, r.top + 14f * density, textPaint);
+        }
     }
 
     private void drawAccentPopup(Canvas canvas, Engine.Theme theme) {

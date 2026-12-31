@@ -183,6 +183,34 @@ priv fn add_bottom_controls(mut out: Vec<Key>, first_id: i64, kb_id: i64, ru: bo
     }
 }
 
+fn en_hint(label: str) -> str {
+    if label == "q" { "1" }
+    else if label == "w" { "2" }
+    else if label == "e" { "3" }
+    else if label == "r" { "4" }
+    else if label == "t" { "5" }
+    else if label == "y" { "6" }
+    else if label == "u" { "7" }
+    else if label == "i" { "8" }
+    else if label == "o" { "9" }
+    else if label == "p" { "0" }
+    else if label == "a" { "@" }
+    else if label == "s" { "#" }
+    else if label == "d" { "¤" }
+    else if label == "f" { "_" }
+    else if label == "g" { "&" }
+    else if label == "j" { "+" }
+    else if label == "k" { "(" }
+    else if label == "l" { ")" }
+    else if label == "z" { "*" }
+    else if label == "x" { "\"" }
+    else if label == "v" { ":" }
+    else if label == "b" { ";" }
+    else if label == "n" { "!" }
+    else if label == "m" { "?" }
+    else { "" }
+}
+
 /// English layout from keyboard-latin.json (QWERTY): rows qwertyuiop /
 /// asdfghjkl / [shift] zxcvbnm [backspace] / [numbers] [magic] [space] . [enter].
 pub fn Layout.en() -> Layout {
@@ -196,6 +224,14 @@ pub fn Layout.en() -> Layout {
     letter_row(mut keys, "zxcvbnm", 300.0, 110.0, 780.0, h, kb_id)
     keys.push(mk(29, "⌫", .Delete, 945.0, 300.0, 106.0, h - 4.0, kb_id))
     add_en_bottom_row(mut keys, 30, kb_id, "default")
+    let i: u64 = 0
+    while i < keys.len() {
+        if keys[i].kind is .Letter {
+            let h = en_hint(keys[i].label.clone())
+            keys[i].hint = h
+        }
+        i += 1
+    }
     Layout { id: .En, name: "English", keys: keys, width: 1000.0, height: 480.0 }
 }
 
@@ -483,7 +519,7 @@ test "English layout has 26 unique letters and full QWERTY rows" {
     }
     assert labels == "qwertyuiopasdfghjklzxcvbnm"
     assert l.width == 1000.0
-    assert l.key_by_label("q").is_some()
+    assert match l.key_by_label("q") { .Some(k) => k.hint == "1", .None => false }
     assert l.key_by_label("123").is_some()
     assert l.key_by_label("space").is_some()
     let tw = kb.layout.Layout.with_variant(l, "twitter")
