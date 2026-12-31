@@ -6,57 +6,36 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Canvas;
-import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Shader;
-import android.graphics.Typeface;
-import android.media.AudioManager;
-import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
-import android.os.VibrationEffect;
-import android.os.Vibrator;
-import android.os.VibratorManager;
-import android.provider.Settings;
 import android.util.AttributeSet;
 import android.util.Log;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
-import android.view.accessibility.AccessibilityManager;
 
 import ru.betterkb.mobile.R;
 import ru.betterkb.mobile.engine.Engine;
 import ru.betterkb.mobile.engine.EngineHolder;
-import ru.betterkb.mobile.input.Accents;
+import ru.betterkb.mobile.input.FlickGesture;
 import ru.betterkb.mobile.panels.ClipboardPanel;
-import ru.betterkb.mobile.panels.EmojiCatalog;
 import ru.betterkb.mobile.panels.EmojiPanel;
 import ru.betterkb.mobile.panels.PanelHost;
 import ru.betterkb.mobile.panels.PanelMode;
 import ru.betterkb.mobile.panels.QuickActionsPanel;
-import ru.betterkb.mobile.input.FlickGesture;
 import ru.betterkb.mobile.input.PunctuationCycle;
 import ru.betterkb.mobile.input.SwipeTrace;
-import ru.betterkb.mobile.input.TwoFingerTracker;
-import ru.betterkb.mobile.input.TwoFingerGesture;
-import ru.betterkb.mobile.settings.HapticSettings;
-import ru.betterkb.mobile.settings.QuickActionsPrefs;
 import ru.betterkb.mobile.theme.ThemeRoles;
-import ru.betterkb.mobile.ui.KeyboardGeometry;
-import ru.betterkb.mobile.ui.KeyboardSize;
 
-import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Date;
 import java.util.List;
-import java.util.Locale;
-import ru.betterkb.mobile.ui.UiDialogs;
 
 /**
  * Draws the betterkb keyboard (toolbar, candidate strip, keys, accent popup)
@@ -76,23 +55,6 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
         default void onOneHandedChanged() {}
     }
 
-    private static final String ICON_SHIFT_OFF = "\ue606";
-    private static final String ICON_SHIFT_ON = "\ue605";
-    private static final String ICON_ENTER = "\ue607";
-    private static final String ICON_BACKSPACE = "\ue609";
-    private static final String ICON_NUMBERS = "\ue60a";
-    private static final String ICON_EMOJI = "\ue60b";
-    private static final String ICON_LETTERS = "\ue602";
-    private static final String ICON_SYMBOLS = "\ue601";
-    private static final String ICON_MIC = "\ue61d";
-    private static final String ICON_CLIPBOARD = "\ue630";
-    private static final String ICON_EDITOR = "\ue632";
-    private static final String ICON_LAUNCHER = "\ue63a";
-    private static final String ICON_SETTINGS = "\ue621";
-    private static final String ICON_THEMES = "\ue90d";
-
-    private static final String[] TOOLBAR_ACTIONS = {"lang", "emoji", "clipboard", "editor", "launcher", "themes", "settings"};
-    private static final String[] TOOLBAR_ICONS = {ICON_EMOJI, ICON_CLIPBOARD, ICON_EDITOR, ICON_LAUNCHER, ICON_THEMES, ICON_SETTINGS};
     private static final String TAG = "betterkb.perf";
     private static final float ONE_HANDED_WIDTH_FRACTION = 0.78f;
 

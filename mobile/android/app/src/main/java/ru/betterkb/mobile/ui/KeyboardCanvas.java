@@ -27,6 +27,7 @@ public final class KeyboardCanvas {
     public Typeface keyFont;
     public Typeface boldFont;
     public Typeface iconFont;
+    private String currentFontFile;
 
     private Engine.Theme cachedTheme;
     private boolean cachedBoxed;
@@ -63,8 +64,6 @@ public final class KeyboardCanvas {
                     Typeface.create("sans-serif-medium", Typeface.NORMAL));
         }
     }
-
-    private String currentFontFile;
 
     private static Typeface loadFont(Context context, String path, Typeface fallback) {
         try {

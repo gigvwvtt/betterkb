@@ -181,22 +181,22 @@ libbetterkb_core.so                 движок kb.*, данные читают
 libbetterkb_jni.so                  JNI-мост (mobile/android/.../jni/betterkb_jni.c)
         ▲
 Java-слой (mobile/android/app/src/main/java/ru/betterkb/mobile):
-  EngineHolder      процессный singleton, асинхронный prewarm, whenReady
-  NativeEngine      JNI-обёртка (System.loadLibrary), synchronized методы
-  Engine            разбор JSON, fast-delta, воркеры кандидатов/свайпа/IO
-  KeyboardView      отрисовка клавиш и кандидатов, тапы, жесты, флики, доступность
-  FlickGesture      классификация вертикальных фликов
-  TwoFingerGesture  классификация двухпальцевых жестов
-  KeyboardGeometry  канонический вертикальный масштаб и высота
-  KeyboardSize      пресеты размера XXS..XXL
-  PunctuationCycle  порядок знаков для флик-цикла
-  Accents           альтернативные символы (долгое нажатие)
-  ThemeRoles        роли тем и метрики стилей
   BetterKbService   InputMethodService, синхронизация с InputConnection
   SettingsActivity  Material3-настройки с поиском (точка входа launcher)
-  UiDialogs         диалоги тем, эмодзи, буфера, редактора, лаунчера, словаря
   DebugActivity     debug-only экран для e2e (src/debug, не в release)
-  EngineData        распаковка базовых data/* из assets в filesDir/engine-data
+  engine/           Engine, EngineState, EngineDelta, NativeEngine, EngineData, EngineHolder
+  input/            FlickGesture, TwoFingerGesture, TwoFingerTracker, PunctuationCycle,
+                    Accents, SwipeTrace, ImeTextMirror, ClipboardWatcher
+  panels/           EmojiPanel, ClipboardPanel, QuickActionsPanel, EmojiCatalog,
+                    PanelHost, PanelMode, PanelColors, PanelTouchState
+  settings/         SettingsScreenBuilder, SettingsFilter, QuickActionsDialog,
+                    QuickActionsPrefs, HapticSettings
+  theme/            ThemeRoles
+  ui/               KeyboardView, KeyboardTouchRouter, KeyboardCanvas, KeyPainter,
+                    CandidateStrip, KeyboardFeedback, KeyboardAccessibility,
+                    KeyboardGeometry, KeyboardSize, EdgeToEdge, ImeWindowChrome,
+                    UiDialogs и диалоги (темы, эмодзи, буфер, редактор, лаунчер,
+                    попап кандидатов, словарь)
 ```
 
 C ABI (`app/betterkb-mobile`): `bkb_open`, `bkb_close`, `bkb_state`,
