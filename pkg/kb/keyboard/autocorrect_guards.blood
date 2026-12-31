@@ -74,3 +74,55 @@ pub fn candidate_guard(ctx: CandidateGuardContext, typed_lc: str, cand_lc: str, 
     }
     .Acceptable
 }
+
+fn phrase_next_word_check(k: Keyboard, context_before: str, cand_lc: str) -> (bool, bool) {
+    let parts = kb.text.split_ws(cand_lc.clone())
+    if parts.len() != 2 {
+        return (true, false)
+    }
+    let first = kb.text.lower(parts[0].clone())
+    let second = kb.text.lower(parts[1].clone())
+    match k.lang {
+        .Ru => match k.ru_next.model {
+            .Some(model) => {
+                let bigram = model.bigram_rank(first.clone(), second.clone())
+                let prev = kb.row_logic.previous_word(context_before.clone())
+                let has_prev = prev is .Some(_)
+                let trigram = match prev {
+                    .Some(p) => model.trigram_rank(p, first.clone(), second.clone()),
+                    .None => -1,
+                }
+                let ok = phrase_next_word_ok(bigram, trigram, has_prev, true, false)
+                (true, ok)
+            }
+            .None => {
+                let strong = kb.row_logic.split_fits(cand_lc.clone(), context_before.clone(), k.ru_dict, k.ru_next)
+                let ok = phrase_next_word_ok(-1, -1, false, false, strong)
+                (true, ok)
+            }
+        },
+        .En => {
+            let ok = k.en_dict.is_common(first) && k.en_dict.is_common(second)
+            (true, ok)
+        }
+    }
+}
+
+pub fn phrase_candidate_guard(k: Keyboard, typed_lc: str, cand_lc: str, context_before: str) -> KeepReason {
+    if !is_multiword(cand_lc.clone()) {
+        return .Acceptable
+    }
+    let check = phrase_next_word_check(k, context_before.clone(), cand_lc.clone())
+    let input = PhraseGuardInput {
+        typed_lc: typed_lc.clone()
+        cand_lc: cand_lc.clone()
+        language_weight: 1.0
+        next_word_required: check.0
+        next_word_ok: check.1
+        lang: k.lang
+    }
+    match phrase_guard(input) {
+        .Acceptable => .Acceptable
+        _ => .PhraseGuarded,
+    }
+}

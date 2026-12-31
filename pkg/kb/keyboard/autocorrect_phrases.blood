@@ -1,0 +1,230 @@
+namespace kb.keyboard
+
+// Pure multi-word split guards and quote/apostrophe boundary helpers.
+// This module has no keyboard or dictionary dependency so guards can be
+// tested directly and reused by autocorrect selection and evaluation.
+
+pub const AUTOCORRECT_MULTIWORD_MIN_LEN: u64 = 6
+pub const AUTOCORRECT_MULTIWORD_MAX_SPACE_EDITS: u64 = 1
+pub const AUTOCORRECT_LANGUAGE_WEIGHT_MIN: f64 = 0.99
+
+const RU_PREPOSITIONS: str = "в к с у о на за по из от до об во со ко для при про без под над через сквозь около возле между перед ради кроме"
+const RU_PREFIXES: str = "вз вс воз взо пере пред пред при про под над раз рас без бес из ис низ нис об от до за на по не ни кое полу"
+
+@derive(Copy, Eq)
+pub enum PhraseGuard {
+    Acceptable
+    TooShort
+    ConsecutiveSingle
+    SpaceEditCap
+    WeakLanguage
+    NextWordWeak
+    RussianSplit
+    PhraseShape
+}
+
+@derive(Copy, Eq)
+pub enum RuSplitKind {
+    Preposition
+    Prefix
+    Rejected
+}
+
+pub fn phrase_guard_name(g: PhraseGuard) -> str {
+    match g {
+        .Acceptable => "acceptable"
+        .TooShort => "phrase_short"
+        .ConsecutiveSingle => "consecutive_single"
+        .SpaceEditCap => "space_edit_cap"
+        .WeakLanguage => "weak_language"
+        .NextWordWeak => "next_word_weak"
+        .RussianSplit => "russian_split"
+        .PhraseShape => "phrase_shape"
+    }
+}
+
+pub fn phrase_next_word_ok(bigram_rank: i64, trigram_rank: i64, has_prev: bool, model_available: bool, strong_fallback: bool) -> bool {
+    if bigram_rank >= 0 {
+        return true
+    }
+    if has_prev && trigram_rank >= 0 {
+        return true
+    }
+    if !model_available {
+        return strong_fallback
+    }
+    false
+}
+
+pub fn consecutive_single_letter_words(s: str) -> bool {
+    let prev_single = false
+    for word in kb.text.split_ws(s) {
+        let single = kb.text.char_count(word) == 1
+        if prev_single && single {
+            return true
+        }
+        prev_single = single
+    }
+    false
+}
+
+pub fn space_edit_count(typed_lc: str, cand_lc: str) -> u64 {
+    let ts = count_spaces(typed_lc)
+    let cs = count_spaces(cand_lc)
+    if cs > ts { cs - ts } else { ts - cs }
+}
+
+pub fn language_weight_allows_space(weight: f64) -> bool {
+    weight + 0.0000001 >= AUTOCORRECT_LANGUAGE_WEIGHT_MIN
+}
+
+fn word_in_list(word: str, list: str) -> bool {
+    for item in kb.text.split_ws(list) {
+        if item == word {
+            return true
+        }
+    }
+    false
+}
+
+pub fn ru_is_preposition(word_lc: str) -> bool {
+    word_in_list(word_lc, RU_PREPOSITIONS)
+}
+
+pub fn ru_is_prefix(word_lc: str) -> bool {
+    word_in_list(word_lc, RU_PREFIXES)
+}
+
+pub fn ru_split_kind(first_lc: str, second_lc: str) -> RuSplitKind {
+    let first_len = kb.text.char_count(first_lc)
+    let second_len = kb.text.char_count(second_lc)
+    if first_len == 0 || second_len < 2 {
+        return .Rejected
+    }
+    if ru_is_preposition(first_lc) {
+        return .Preposition
+    }
+    if first_len >= 2 && second_len >= 3 && ru_is_prefix(first_lc) {
+        return .Prefix
+    }
+    .Rejected
+}
+
+pub fn ru_split_allowed(first_lc: str, second_lc: str) -> bool {
+    ru_split_kind(first_lc, second_lc) != .Rejected
+}
+
+pub struct PhraseGuardInput {
+    pub typed_lc: str
+    pub cand_lc: str
+    pub language_weight: f64
+    pub next_word_required: bool
+    pub next_word_ok: bool
+    pub lang: kb.lang.Lang
+}
+
+pub fn phrase_guard(input: PhraseGuardInput) -> PhraseGuard {
+    if !is_multiword(input.cand_lc) {
+        return .Acceptable
+    }
+    if kb.text.char_count(input.typed_lc) < AUTOCORRECT_MULTIWORD_MIN_LEN {
+        return .TooShort
+    }
+    if consecutive_single_letter_words(input.cand_lc.clone()) {
+        return .ConsecutiveSingle
+    }
+    if space_edit_count(input.typed_lc.clone(), input.cand_lc.clone()) > AUTOCORRECT_MULTIWORD_MAX_SPACE_EDITS {
+        return .SpaceEditCap
+    }
+    if !language_weight_allows_space(input.language_weight) {
+        return .WeakLanguage
+    }
+    if input.next_word_required && !input.next_word_ok {
+        return .NextWordWeak
+    }
+    let parts = kb.text.split_ws(input.cand_lc.clone())
+    if parts.len() != 2 {
+        return .PhraseShape
+    }
+    match input.lang {
+        .Ru => {
+            let first = kb.text.lower(parts[0].clone())
+            let second = kb.text.lower(parts[1].clone())
+            if !ru_split_allowed(first, second) {
+                return .RussianSplit
+            }
+        }
+        .En => {
+            if kb.text.char_count(parts[0]) < 2 || kb.text.char_count(parts[1]) < 2 {
+                return .PhraseShape
+            }
+        }
+    }
+    .Acceptable
+}
+
+fn trim_trailing_quotes_end(text: str, cursor: u64) -> u64 {
+    let n = kb.text.char_count(text)
+    let mut_i = if cursor > n { n } else { cursor }
+    while mut_i > 0 && is_quote_cp(kb.text.cp_index(text, mut_i - 1)) {
+        mut_i -= 1
+    }
+    mut_i
+}
+
+/// Word core bounds before the cursor. Leading and trailing quote characters
+/// are excluded so correction replaces only the word and leaves quotes in
+/// place. Internal apostrophes stay inside the core.
+pub fn quote_aware_word_bounds(text: str, cursor: u64) -> (u64, u64) {
+    let n = kb.text.char_count(text)
+    let mut_cursor = if cursor > n { n } else { cursor }
+    if mut_cursor == 0 {
+        return (0, 0)
+    }
+    let mut_end = trim_trailing_quotes_end(text, mut_cursor)
+    let mut_start = mut_end
+    while mut_start > 0 {
+        let c = kb.text.cp_index(text, mut_start - 1)
+        if kb.text.is_letter_cp(c) || kb.text.is_digit_cp(c) || is_hyphen_cp(c) || is_apostrophe_cp(c) {
+            mut_start -= 1
+        } else {
+            break
+        }
+    }
+    while mut_start < mut_end && is_quote_cp(kb.text.cp_index(text, mut_start)) {
+        mut_start += 1
+    }
+    (mut_start, mut_end)
+}
+
+pub fn split_trailing_quotes(s: str) -> (str, str) {
+    let n = kb.text.char_count(s)
+    let cut = trim_trailing_quotes_end(s.clone(), n)
+    (kb.text.char_slice(s.clone(), 0, cut), kb.text.char_slice(s, cut, n))
+}
+
+fn has_apostrophe(s: str) -> bool {
+    count_apostrophes(s) > 0
+}
+
+/// Append trailing quote characters to a corrected core. When the core
+/// already carries an apostrophe, one trailing apostrophe is treated as the
+/// same internal mark and is not duplicated.
+pub fn reattach_trailing_quotes(core: str, trailing: str) -> str {
+    if trailing.is_empty() {
+        return core.clone()
+    }
+    if !has_apostrophe(trailing.clone()) || !has_apostrophe(core.clone()) {
+        return "${core}${trailing}"
+    }
+    let out = core.clone()
+    let skipped = false
+    for c in trailing.chars() {
+        if !skipped && is_apostrophe_cp(c) {
+            skipped = true
+        } else {
+            std.text.push_scalar(mut out, c)
+        }
+    }
+    out
+}

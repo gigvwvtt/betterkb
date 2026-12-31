@@ -33,6 +33,7 @@ pub enum KeepReason {
     KnownRareKept
     PrefixProtected
     MultiWordProtected
+    PhraseGuarded
     Blocked
     NoCandidate
 }
@@ -54,6 +55,7 @@ pub fn keep_reason_name(r: KeepReason) -> str {
         .KnownRareKept => "known_rare_kept"
         .PrefixProtected => "prefix_guard"
         .MultiWordProtected => "multiword_guard"
+        .PhraseGuarded => "phrase_guard"
         .Blocked => "blocked"
         .NoCandidate => "no_candidate"
     }
@@ -213,7 +215,19 @@ pub fn candidate_evidence(cand: CandidateWord) -> f64 {
 }
 
 pub fn candidate_confidence(cand: CandidateWord, typed: TypedWord) -> f64 {
-    candidate_evidence(cand) - normalized_candidate_cost(cand, typed)
+    let spatial_cost = normalized_candidate_cost(cand, typed);
+    let profile = edit_cost_profile_spatial(typed.lc.clone(), cand.lc.clone(), cand.cost);
+    let class_cost = edit_cost_normalized(profile, typed.len, cand.len);
+    let blended = spatial_cost * (1.0 - AUTOCORRECT_EDIT_MODEL_WEIGHT)
+        + class_cost * AUTOCORRECT_EDIT_MODEL_WEIGHT;
+    let quality = exact_match_quality(
+        typed.lc.clone(),
+        typed.lc.clone(),
+        cand.word.clone(),
+        cand.lc.clone(),
+        cand.count,
+    );
+    candidate_evidence(cand) - blended + quality.boost
 }
 
 fn candidate_base_decision(cand: CandidateWord, typed: TypedWord) -> Decision {
