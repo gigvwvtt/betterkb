@@ -28,14 +28,17 @@ pub struct NextModel {
     pub id_index: Map<str, u32>
 }
 
+@inline
 priv fn be16(data: Vec<u8>, pos: u64) -> u16 {
     (data[pos].to_u16() << 8) | data[pos + 1].to_u16()
 }
 
+@inline
 priv fn be32(data: Vec<u8>, pos: u64) -> u32 {
     (data[pos].to_u32() << 24) | (data[pos + 1].to_u32() << 16) | (data[pos + 2].to_u32() << 8) | data[pos + 3].to_u32()
 }
 
+@inline
 priv fn read_utf(data: Vec<u8>, pos: u64) -> (str, u64) {
     let n = be16(data, pos).to_u64()
     let start = pos + 2
@@ -56,23 +59,30 @@ pub fn parse(data: Vec<u8>) -> Option<NextModel> {
     pos += 4
     let words: Vec<str> = []
     let capital: Vec<bool> = []
-    let id_index: Map<str, u32> = Map.new()
+    words.reserve(n)
+    capital.reserve(n)
+    let id_index: Map<str, u32> = Map.with_capacity(n)
     for i in 0..n {
         let pair = read_utf(data, pos)
         let utf = pair.0
         pos = pair.1
-        let lc = kb.text.lower(utf)
-        capital.push(!(lc == utf))
-        id_index.insert(lc.clone(), i.to_u32())
+        let changed = false
+        for c in utf.chars() {
+            let cp: u32 = c
+            if kb.text.lower_cp(cp) != cp {
+                changed = true
+                break
+            }
+        }
+        let lc = if changed { kb.text.lower(utf) } else { utf }
+        capital.push(changed)
+        id_index.insert_str_view(lc, i.to_u32())
         words.push(lc)
     }
-    let bigram_from: Vec<u32> = []
-    let bigram_to: Vec<u32> = []
-    for _ in 0..n {
-        bigram_from.push(0)
-        bigram_to.push(0)
-    }
+    let bigram_from: Vec<u32> = Vec.filled(n, 0u32)
+    let bigram_to: Vec<u32> = Vec.filled(n, 0u32)
     let bigram_next: Vec<u16> = []
+    bigram_next.reserve(data.len() / 8)
     let bcount = be32(data, pos).to_u64()
     pos += 4
     for _ in 0..bcount {
@@ -91,6 +101,9 @@ pub fn parse(data: Vec<u8>) -> Option<NextModel> {
     let tri_keys: Vec<u32> = []
     let tri_start: Vec<u32> = []
     let tri_next: Vec<u16> = []
+    tri_keys.reserve(tcount)
+    tri_start.reserve(tcount + 1)
+    tri_next.reserve(data.len() / 4)
     for _ in 0..tcount {
         let key = be32(data, pos)
         let cnt = data[pos + 4].to_u64()
@@ -653,9 +666,8 @@ fn add_learned(nw: NextWords, word: str, mut list: Vec<str>, limit: u64, blocked
 
 /// WaveNextWords.predict. `learn_now` is true when a word was just finished.
 pub fn NextWords.predict(mut nw: NextWords, text: str, capitalize: bool, learn_now: bool, blocked: Set<str>) -> Option<Vec<str>> {
-    let model = match nw.model {
-        .Some(m) => m,
-        .None => return .None,
+    if nw.model is .None {
+        return .None
     }
     if text.is_empty() {
         return .None
@@ -674,45 +686,48 @@ pub fn NextWords.predict(mut nw: NextWords, text: str, capitalize: bool, learn_n
         .Some(w) => add_learned(nw, w, mut list, SHOWN, blocked),
         .None => {}
     }
-    let more = model.next(ctx, SHOWN, true, blocked)
-    for w in more {
-        if list.len() >= SHOWN {
-            break
-        }
-        let dup = false
-        for e in list {
-            if kb.text.lower(e) == kb.text.lower(w) {
-                dup = true
+    let yo_enabled = nw.yo_enabled
+    let out: Vec<str> = []
+    if nw.model is .Some(model) {
+        for w in model.next(ctx, SHOWN, true, blocked) {
+            if list.len() >= SHOWN {
+                break
+            }
+            let dup = false
+            for e in list {
+                if kb.text.lower(e) == kb.text.lower(w) {
+                    dup = true
+                }
+            }
+            if !dup {
+                list.push(w.clone())
             }
         }
-        if !dup {
-            list.push(w.clone())
+        for w in list {
+            let v = model.with_yo(w, yo_enabled)
+            if capitalize {
+                out.push(kb.text.cap_first(v))
+            } else {
+                out.push(v)
+            }
         }
-    }
-    let out: Vec<str> = []
-    for w in list {
-        let v = model.with_yo(w, nw.yo_enabled)
-        if capitalize {
-            v = kb.text.cap_first(v)
-        }
-        out.push(v)
     }
     if out.is_empty() { .None } else { .Some(out) }
 }
 
 pub fn NextWords.yo_spelling(nw: NextWords, word: str) -> Option<str> {
-    match nw.model {
-        .Some(m) => m.yo_spelling(word),
-        .None => .None,
+    if nw.model is .Some(model) {
+        model.yo_spelling(word)
+    } else {
+        .None
     }
 }
 
 /// WaveNextWords.contextWords: up to `limit` candidate context words, lowercase.
 pub fn NextWords.context_words(nw: NextWords, text: str, limit: u64, blocked: Set<str>) -> Vec<str> {
     let out: Vec<str> = []
-    let model = match nw.model {
-        .Some(m) => m,
-        .None => return out,
+    if nw.model is .None {
+        return out
     }
     let ctx = context(text)
     let prev2 = ctx.0
@@ -721,13 +736,15 @@ pub fn NextWords.context_words(nw: NextWords, text: str, limit: u64, blocked: Se
         .Some(w) => add_learned(nw, w, mut out, limit, blocked),
         .None => {}
     }
-    let id1 = match prev1 { .Some(w) => model.id(w), .None => 0 }
-    let id2 = match prev2 { .Some(w) => model.id(w), .None => 0 }
-    if id1 >= 0 {
-        if id2 >= 0 && prev1 is .Some(_) {
-            add_trigram(model, id2, id1, mut out, limit, prev1, blocked)
+    if nw.model is .Some(model) {
+        let id1 = match prev1 { .Some(w) => model.id(w), .None => 0 }
+        let id2 = match prev2 { .Some(w) => model.id(w), .None => 0 }
+        if id1 >= 0 {
+            if id2 >= 0 && prev1 is .Some(_) {
+                add_trigram(model, id2, id1, mut out, limit, prev1, blocked)
+            }
+            add_bigram(model, id1, mut out, limit, prev1, blocked)
         }
-        add_bigram(model, id1, mut out, limit, prev1, blocked)
     }
     for i in 0..out.len() {
         out[i] = kb.text.lower(out[i])

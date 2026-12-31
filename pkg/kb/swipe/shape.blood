@@ -35,23 +35,97 @@ pub fn word_shape(use_rounded: bool) -> WordShape {
     }
 }
 
+fn fill_word_dist(mut dist: Vec<f64>, xs: Vec<f64>, ys: Vec<f64>) {
+    dist.clear()
+    let n = xs.len()
+    if n == 0 {
+        return
+    }
+    dist.push(0.0)
+    let i: u64 = 1
+    while i < n {
+        let mut_step = std.f64.hypot(xs[i] - xs[i - 1], ys[i] - ys[i - 1])
+        if mut_step < 0.04 {
+            mut_step = 0.0
+        }
+        dist.push(dist[i - 1] + mut_step)
+        i += 1
+    }
+}
+
+fn fill_sample(mut sx: Vec<f64>, mut sy: Vec<f64>, xs: Vec<f64>, ys: Vec<f64>, dist: Vec<f64>, n: u64, total: f64) {
+    sx.clear()
+    sy.clear()
+    if n < 2 {
+        for _ in 0..24 {
+            sx.push(0.0)
+            sy.push(0.0)
+        }
+        return
+    }
+    let i8: u64 = 1
+    for k in 0..24 {
+        let target = (k.to_f64() * total) / 23.0
+        while i8 < n - 1 && dist[i8] <= target {
+            i8 += 1
+        }
+        let d1 = dist[i8]
+        let i10 = i8 - 1
+        let d0 = dist[i10]
+        let diff = d1 - d0
+        let frac = if diff > 0.0 { (target - d0) / diff } else { 1.0 }
+        let x0 = xs[i10]
+        let x1 = xs[i8]
+        let y0 = ys[i10]
+        let y1 = ys[i8]
+        sx.push(x0 + (x1 - x0) * frac)
+        sy.push(y0 + (y1 - y0) * frac)
+    }
+}
+
 pub fn WordShape.set_word_id(mut w: WordShape, d: kb.dictionary.Dict, l: SwipeLayout, id: u64) {
     w.x.clear()
     w.y.clear()
     w.points = 0
     let last: i64 = -1
     let bad = false
-    for c in d.entries[id].text.chars() {
-        let idx = kb.dictionary.Dict.alpha_index(d, c)
-        if idx < 0 || !l.present[idx.to_u64()] {
-            bad = true
-            break
+    let e = d.entries[id]
+    if d.alphabet == l.alphabet && d.n_alpha < 65535 {
+        let off = e.code_off
+        let end = off + e.len
+        let mut_ci = off
+        while mut_ci < end {
+            let code = d.codes[mut_ci]
+            if code == 65535u16 {
+                bad = true
+                break
+            }
+            let idx = code.to_i64()
+            if idx < 0 || !l.present[idx.to_u64()] {
+                bad = true
+                break
+            }
+            if idx != last {
+                w.x.push(l.x[idx.to_u64()])
+                w.y.push(l.y[idx.to_u64()])
+                w.points += 1
+                last = idx
+            }
+            mut_ci += 1
         }
-        if idx != last {
-            w.x.push(l.x[idx.to_u64()])
-            w.y.push(l.y[idx.to_u64()])
-            w.points += 1
-            last = idx
+    } else {
+        for c in e.text.chars() {
+            let idx = kb.dictionary.Dict.alpha_index(d, c)
+            if idx < 0 || !l.present[idx.to_u64()] {
+                bad = true
+                break
+            }
+            if idx != last {
+                w.x.push(l.x[idx.to_u64()])
+                w.y.push(l.y[idx.to_u64()])
+                w.points += 1
+                last = idx
+            }
         }
     }
     if bad {
@@ -62,12 +136,11 @@ pub fn WordShape.set_word_id(mut w: WordShape, d: kb.dictionary.Dict, l: SwipeLa
         w.dist.clear()
         return
     }
+    fill_word_dist(mut w.dist, w.x, w.y)
     if w.points < 2 {
         w.length = 0.0
-        w.dist = kb.swipe_geom.cumulative(w.x, w.y)
         return
     }
-    w.dist = kb.swipe_geom.cumulative(w.x, w.y)
     w.length = w.dist[w.dist.len() - 1]
 }
 
@@ -98,7 +171,7 @@ pub fn WordShape.set_word_str(mut w: WordShape, l: SwipeLayout, text: str) {
         w.dist.clear()
         return
     }
-    w.dist = kb.swipe_geom.cumulative(w.x, w.y)
+    fill_word_dist(mut w.dist, w.x, w.y)
     if w.points < 2 {
         w.length = 0.0
     } else {
@@ -110,25 +183,43 @@ fn WordShape.sample_rounded(mut w: WordShape, limit: f64) -> bool {
     if !w.has_rounded || w.points < 7 {
         return false
     }
-    let r = kb.swipe_geom.round_corners(w.x, w.y, w.points)
-    w.rounded_x = r.0
-    w.rounded_y = r.1
-    w.rounded_dist = kb.swipe_geom.cumulative(w.rounded_x, w.rounded_y)
-    let n = w.rounded_x.len()
-    let total = w.rounded_dist[n - 1]
+    w.rounded_x.clear()
+    w.rounded_y.clear()
+    let n = w.points
+    w.rounded_x.push(w.x[0])
+    w.rounded_y.push(w.y[0])
+    let i8: u64 = 1
+    while i8 < n - 1 {
+        let px = ((w.x[i8 - 1] - w.x[i8]) * 0.3) + w.x[i8]
+        let py = ((w.y[i8 - 1] - w.y[i8]) * 0.3) + w.y[i8]
+        let nx = w.x[i8] + ((w.x[i8 + 1] - w.x[i8]) * 0.3)
+        let ny = w.y[i8] + ((w.y[i8 + 1] - w.y[i8]) * 0.3)
+        for k in 0..=4 {
+            let t = k.to_f64() / 4.0
+            let u = 1.0 - t
+            let uu = u * u
+            let ut2 = u * 2.0 * t
+            let tt = t * t
+            w.rounded_x.push(uu * px + w.x[i8] * ut2 + tt * nx)
+            w.rounded_y.push(uu * py + ut2 * w.y[i8] + tt * ny)
+        }
+        i8 += 1
+    }
+    let last = n - 1
+    w.rounded_x.push(w.x[last])
+    w.rounded_y.push(w.y[last])
+    fill_word_dist(mut w.rounded_dist, w.rounded_x, w.rounded_y)
+    let rn = w.rounded_x.len()
+    let total = w.rounded_dist[rn - 1]
     if total < limit {
         return false
     }
-    let s = kb.swipe_geom.resample(w.rounded_x, w.rounded_y, w.rounded_dist, n, total)
-    w.sample_x = s.0
-    w.sample_y = s.1
+    fill_sample(mut w.sample_x, mut w.sample_y, w.rounded_x, w.rounded_y, w.rounded_dist, rn, total)
     true
 }
 
 fn WordShape.ensure_sample(mut w: WordShape) {
-    let s = kb.swipe_geom.resample(w.x, w.y, w.dist, w.points, w.length)
-    w.sample_x = s.0
-    w.sample_y = s.1
+    fill_sample(mut w.sample_x, mut w.sample_y, w.x, w.y, w.dist, w.points, w.length)
 }
 
 pub fn WordShape.error(mut w: WordShape, gx: [f64], gy: [f64], limit: f64, off_x: f64, off_y: f64) -> f64 {
