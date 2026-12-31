@@ -17,5 +17,7 @@
         android:minLines="2"
         android:maxLines="4"
         android:padding="12dp"
-        android:background="@null" />
+        android:background="@null"
+        android:textColor="#FFFFFF"
+        android:textColorHint="#8E8E93" />
 </FrameLayout>
