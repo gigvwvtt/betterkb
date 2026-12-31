@@ -18,7 +18,6 @@ import android.widget.TextView;
 
 import ru.betterkb.mobile.R;
 import ru.betterkb.mobile.engine.Engine;
-import ru.betterkb.mobile.KeyboardView;
 
 import java.util.ArrayList;
 import java.util.Collections;

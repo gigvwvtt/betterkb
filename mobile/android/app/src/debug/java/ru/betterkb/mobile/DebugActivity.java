@@ -28,6 +28,7 @@ import ru.betterkb.mobile.engine.Engine;
 import ru.betterkb.mobile.engine.EngineData;
 import ru.betterkb.mobile.engine.EngineHolder;
 import ru.betterkb.mobile.ui.EdgeToEdge;
+import ru.betterkb.mobile.ui.KeyboardView;
 
 import java.util.List;
 import ru.betterkb.mobile.ui.UiDialogs;

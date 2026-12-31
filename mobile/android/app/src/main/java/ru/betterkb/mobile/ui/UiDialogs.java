@@ -3,7 +3,6 @@ package ru.betterkb.mobile.ui;
 import android.app.Dialog;
 import android.content.Context;
 
-import ru.betterkb.mobile.KeyboardView;
 
 /** Stable entry point for keyboard dialogs, delegating to focused dialog classes. */
 public final class UiDialogs {

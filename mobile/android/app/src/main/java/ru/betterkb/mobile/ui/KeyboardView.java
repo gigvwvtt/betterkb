@@ -1,4 +1,4 @@
-package ru.betterkb.mobile;
+package ru.betterkb.mobile.ui;
 
 import android.app.Dialog;
 import android.content.ClipData;
@@ -29,9 +29,11 @@ import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.accessibility.AccessibilityManager;
 
+import ru.betterkb.mobile.R;
 import ru.betterkb.mobile.engine.Engine;
 import ru.betterkb.mobile.engine.EngineHolder;
 import ru.betterkb.mobile.input.Accents;
+import ru.betterkb.mobile.panels.EmojiCatalog;
 import ru.betterkb.mobile.input.FlickGesture;
 import ru.betterkb.mobile.input.PunctuationCycle;
 import ru.betterkb.mobile.input.TwoFingerGesture;

@@ -12,7 +12,6 @@ import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.view.WindowMetrics;
 
-import ru.betterkb.mobile.KeyboardView;
 import ru.betterkb.mobile.engine.Engine;
 
 /** Applies system bars, navigation inset and one-handed window background for the IME. */

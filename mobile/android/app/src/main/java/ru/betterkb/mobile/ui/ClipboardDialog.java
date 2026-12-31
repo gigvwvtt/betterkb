@@ -16,7 +16,6 @@ import android.widget.TextView;
 
 import ru.betterkb.mobile.R;
 import ru.betterkb.mobile.engine.Engine;
-import ru.betterkb.mobile.KeyboardView;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;

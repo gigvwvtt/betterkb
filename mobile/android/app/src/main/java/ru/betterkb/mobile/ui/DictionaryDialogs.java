@@ -15,7 +15,6 @@ import android.widget.TextView;
 import ru.betterkb.mobile.R;
 import ru.betterkb.mobile.engine.Engine;
 import ru.betterkb.mobile.engine.EngineHolder;
-import ru.betterkb.mobile.KeyboardView;
 
 import java.io.File;
 import java.io.FileInputStream;

@@ -16,7 +16,6 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import ru.betterkb.mobile.engine.Engine;
-import ru.betterkb.mobile.KeyboardView;
 
 /** Shared colors, sizing, buttons and window attachment for keyboard dialogs. */
 final class DialogChrome {

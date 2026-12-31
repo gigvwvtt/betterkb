@@ -12,7 +12,6 @@ import android.widget.TextView;
 
 import ru.betterkb.mobile.R;
 import ru.betterkb.mobile.engine.Engine;
-import ru.betterkb.mobile.KeyboardView;
 
 /** Editor action grid with cursor, clipboard and selection commands. */
 final class EditorDialog {

@@ -22,7 +22,6 @@ import org.json.JSONObject;
 
 import ru.betterkb.mobile.R;
 import ru.betterkb.mobile.engine.Engine;
-import ru.betterkb.mobile.KeyboardView;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
