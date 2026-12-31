@@ -103,7 +103,6 @@ pub struct Keyboard {
     pub allows_learning: bool,
     pub incognito: bool,
     pub caps_all: bool,
-    pub caps_words: bool,
     pub phonetic: bool,
     pub variant: str,
     pub defer_candidates: bool,
@@ -219,7 +218,6 @@ priv fn load_impl(data_dir: str, settings: kb.settings.Settings, lazy_models: bo
         allows_learning: true,
         incognito: false,
         caps_all: false,
-        caps_words: false,
         phonetic: false,
         variant: "",
         defer_candidates: false,
@@ -301,20 +299,8 @@ pub fn effective_shift(k: Keyboard) -> kb.settings.ShiftState {
         return .CapsLock
     }
     let tb = k.editor.text_before_cursor()
-    if k.caps_words && k.shift == .Off && k.settings.auto_caps {
-        let n = kb.text.char_count(tb)
-        if n == 0 {
-            return .Single
-        }
-        let last = kb.text.cp_index(tb, n - 1)
-        if kb.text.is_ws_cp(last) || !(kb.text.is_letter_cp(last) || kb.text.is_digit_cp(last)) {
-            return .Single
-        }
-    }
-    if k.shift == .Off && k.settings.auto_caps {
-        if sentence_start(tb) {
-            return .Single
-        }
+    if k.shift == .Off && sentence_start(tb) {
+        return .Single
     }
     k.shift
 }
@@ -345,7 +331,6 @@ pub fn set_input(mut k: Keyboard, input_type: u32, caps_mode: u32, ime_options: 
     k.allows_words = cls == 1 && !secret && !no_suggest && !non_text
     k.allows_learning = k.allows_words && (ime_options & 16777216) == 0
     k.caps_all = (caps_mode & 4096) != 0
-    k.caps_words = (caps_mode & 8192) != 0 && (caps_mode & 16384) == 0 && !k.caps_all
     if !k.allows_words {
         k.candidates.clear()
         k.candidate_kind = .None
@@ -3309,7 +3294,7 @@ test "backspace, undo and blocked candidates stay safe after previous-word flick
     }
 }
 
-test "autocaps only sentence start unless CAP_MODE_WORDS bit is set" {
+test "autocaps capitalizes only empty input and sentence punctuation" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", true)
@@ -3324,7 +3309,24 @@ test "autocaps only sentence start unless CAP_MODE_WORDS bit is set" {
             let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
         }
         assert kb.keyboard.text_of(k) == "Привет мир"
-        let k2 = kb.keyboard.load("data", st.clone())?
+        let _ = kb.keyboard.tap_key(mut k, ",")
+        for c in "дела".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        assert kb.keyboard.text_of(k) == "Привет мир, дела"
+        let _ = kb.keyboard.tap_key(mut k, ".")
+        for c in "как".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        assert kb.keyboard.text_of(k) == "Привет мир, дела. Как"
+        let _ = kb.keyboard.tap_key(mut k, "?")
+        for c in "да".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        assert kb.keyboard.text_of(k) == "Привет мир, дела. Как? Да"
+
+        // CAP_MODE_WORDS from the field must not capitalize every word.
+        let k2 = kb.keyboard.load("data", st)?
         kb.keyboard.set_language(mut k2, .Ru)
         kb.keyboard.set_input(mut k2, 1, 8192, 0)
         for c in "привет".chars() {
@@ -3334,7 +3336,7 @@ test "autocaps only sentence start unless CAP_MODE_WORDS bit is set" {
         for c in "мир".chars() {
             let _ = kb.keyboard.tap_key(mut k2, std.text.from_scalar(c))
         }
-        assert kb.keyboard.text_of(k2) == "Привет Мир"
+        assert kb.keyboard.text_of(k2) == "Привет мир"
     }
 }
 
