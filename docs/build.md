@@ -184,7 +184,9 @@ Copy-Item mobile\android\app\build\outputs\apk\debug\app-debug.apk build\betterk
   (`ru_swipe_frequency.txt`, `en_50k.txt`, `ru_next_words.bin`, `en_nwpv3.idx`,
   `emoji_rules.tsv`, `emoji_keywords.tsv`, `themes.tsv`, `chameleon.tsv`,
   `extensions.tsv`, `ru_engine_junk.txt`), а также `accents.tsv`, `emojis.json`,
-  `fleksy-emojis.json`, `chameleon.json`, `extensions.json` и `fonts/*`.
+  `fleksy-emojis.json`, `chameleon.json`, `extensions.json` и `fonts/*`
+  (кроме `fonts/NotoColorEmojiCompat.ttf`: эмодзи рисуются системным шрифтом,
+  поэтому ассет не упаковывается в APK).
 - `EngineData` при первом запуске распаковывает 10 базовых файлов из assets в
   `filesDir/engine-data` (см. [android.md](android.md)).
 - В APK попадают только нативные библиотеки `arm64-v8a`

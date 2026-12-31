@@ -221,7 +221,9 @@ C ABI (`app/betterkb-mobile`): `bkb_open`, `bkb_close`, `bkb_state`,
 `emoji_rules.tsv`, `emoji_keywords.tsv`, `themes.tsv`, `chameleon.tsv`,
 `extensions.tsv`, `ru_engine_junk.txt`. Остальные файлы из assets (`accents.tsv`,
 `emojis.json`, `fleksy-emojis.json`, `chameleon.json`, `extensions.json`,
-`fonts/*`) читаются Java-слоем напрямую из assets.
+`fonts/*`) читаются Java-слоем напрямую из assets. Исключение —
+`fonts/NotoColorEmojiCompat.ttf`: эмодзи рисуются системным шрифтом
+(`Typeface.DEFAULT`), поэтому в APK этот 10-мегабайтный ассет не попадает.
 
 ### Производительность UI
 
