@@ -31,19 +31,19 @@ public final class NativeEngine {
     }
 
     public synchronized String stateJson() {
-        return string(nativeState(handle));
+        return nonNull(nativeStateString(handle));
     }
 
     public synchronized String fastStateJson() {
-        return string(nativeFastState(handle));
+        return nonNull(nativeFastStateString(handle));
     }
 
     public synchronized String fastStateDeltaJson() {
-        return string(nativeFastDeltaState(handle));
+        return nonNull(nativeFastDeltaStateString(handle));
     }
 
     public synchronized String layoutJson() {
-        return string(nativeLayout(handle));
+        return nonNull(nativeLayoutString(handle));
     }
 
     public synchronized String exportState() {
@@ -67,11 +67,11 @@ public final class NativeEngine {
     }
 
     public synchronized boolean tap(String label) {
-        return nativeTap(handle, bytes(label)) != 0;
+        return nativeTapUtf8(handle, label) != 0;
     }
 
     public synchronized boolean slideTap(String label, boolean fromShift) {
-        return nativeSlideTap(handle, bytes(label), fromShift ? 1 : 0) != 0;
+        return nativeSlideTapUtf8(handle, label, fromShift ? 1 : 0) != 0;
     }
 
     public synchronized boolean tapAt(String label, double dx, double dy) {
@@ -79,7 +79,7 @@ public final class NativeEngine {
     }
 
     public synchronized boolean tapDeferred(String label, double dx, double dy) {
-        return nativeTapDeferred(handle, bytes(label), dx, dy) != 0;
+        return nativeTapDeferredUtf8(handle, label, dx, dy) != 0;
     }
 
     public synchronized boolean deleteWord() {
@@ -151,7 +151,7 @@ public final class NativeEngine {
     }
 
     public synchronized boolean setTextDeferred(String text) {
-        return nativeSetTextDeferred(handle, bytes(text == null ? "" : text)) != 0;
+        return nativeSetTextDeferredUtf8(handle, text == null ? "" : text) != 0;
     }
 
     public synchronized boolean setTheme(String name) {
@@ -306,6 +306,10 @@ public final class NativeEngine {
         return b == null ? "" : new String(b, StandardCharsets.UTF_8);
     }
 
+    private static String nonNull(String s) {
+        return s == null ? "" : s;
+    }
+
     private static native long nativeOpen(byte[] dataDir, byte[] lang);
 
     private static native void nativeClose(long handle);
@@ -441,4 +445,13 @@ public final class NativeEngine {
     private static native byte[] nativeTransferExport(long handle, int asJson);
 
     private static native int nativeTransferImport(long handle, byte[] text);
+
+    private static native String nativeStateString(long handle);
+    private static native String nativeFastStateString(long handle);
+    private static native String nativeFastDeltaStateString(long handle);
+    private static native String nativeLayoutString(long handle);
+    private static native int nativeTapUtf8(long handle, String label);
+    private static native int nativeSlideTapUtf8(long handle, String label, int fromShift);
+    private static native int nativeTapDeferredUtf8(long handle, String label, double dx, double dy);
+    private static native int nativeSetTextDeferredUtf8(long handle, String text);
 }

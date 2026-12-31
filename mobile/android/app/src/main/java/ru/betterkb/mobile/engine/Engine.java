@@ -158,6 +158,28 @@ public final class Engine implements AutoCloseable {
             }
         }
     };
+    private final Runnable candidateTask = () -> {
+        pendingCandidates = null;
+        if (!nativeEngine.isOpen()) return;
+        final int seq = refreshSeq.get();
+        candidateExecutor.execute(() -> {
+            if (seq != refreshSeq.get()) return;
+            long start = System.nanoTime();
+            nativeEngine.refreshCandidates();
+            long nativeMs = (System.nanoTime() - start) / 1_000_000L;
+            if (seq != refreshSeq.get()) return;
+            candidateDirty = false;
+            mainHandler.post(() -> {
+                if (seq != refreshSeq.get()) return;
+                long r0 = System.nanoTime();
+                refreshFast();
+                long refreshMs = (System.nanoTime() - r0) / 1_000_000L;
+                Log.d("betterkb.perf", "candidates bg=" + nativeMs + "ms refresh=" + refreshMs + "ms "
+                        + state.perf + " [" + String.join(",", state.candidates) + "]");
+                notifyCandidatesRefreshed();
+            });
+        });
+    };
 
     public Engine(String dataDir, String language) {
         stateFile = new File(dataDir, "state.txt");
@@ -412,6 +434,7 @@ public final class Engine implements AutoCloseable {
     }
 
     private void notifyCandidatesRefreshed() {
+        if (onCandidatesRefreshed.isEmpty()) return;
         for (Runnable listener : new ArrayList<>(onCandidatesRefreshed)) {
             listener.run();
         }
@@ -423,30 +446,10 @@ public final class Engine implements AutoCloseable {
         long gap = lastInputNanos == 0L ? 0L : now - lastInputNanos;
         lastInputNanos = now;
         long delay = gap < FAST_TYPING_GAP_NS ? CANDIDATE_DELAY_FAST_MS : CANDIDATE_DELAY_MS;
-        final int seq = refreshSeq.incrementAndGet();
+        refreshSeq.incrementAndGet();
         candidateDirty = true;
-        pendingCandidates = () -> {
-            pendingCandidates = null;
-            if (!nativeEngine.isOpen()) return;
-            candidateExecutor.execute(() -> {
-                if (seq != refreshSeq.get()) return;
-                long start = System.nanoTime();
-                nativeEngine.refreshCandidates();
-                long nativeMs = (System.nanoTime() - start) / 1_000_000L;
-                if (seq != refreshSeq.get()) return;
-                candidateDirty = false;
-                mainHandler.post(() -> {
-                    if (seq != refreshSeq.get()) return;
-                    long r0 = System.nanoTime();
-                    refreshFast();
-                    long refreshMs = (System.nanoTime() - r0) / 1_000_000L;
-                    Log.d("betterkb.perf", "candidates bg=" + nativeMs + "ms refresh=" + refreshMs + "ms "
-                            + state.perf + " [" + String.join(",", state.candidates) + "]");
-                    notifyCandidatesRefreshed();
-                });
-            });
-        };
-        mainHandler.postDelayed(pendingCandidates, delay);
+        pendingCandidates = candidateTask;
+        mainHandler.postDelayed(candidateTask, delay);
     }
 
     private void flushCandidateRefresh() {

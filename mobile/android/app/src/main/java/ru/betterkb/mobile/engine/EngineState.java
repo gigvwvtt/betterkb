@@ -43,6 +43,7 @@ final class EngineState {
     private String layoutMode;
     private boolean layoutPhonetic;
     boolean themesLoaded = false;
+    private final FastStateDeltaParser fastParser = new FastStateDeltaParser();
     String systemClipboard = "";
     String contextFixOld = "";
     String contextFixNew = "";
@@ -88,6 +89,47 @@ final class EngineState {
      * the current text so the caller can fall back to a full refresh.
      */
     boolean applyFast(String json, NativeEngine nativeEngine) {
+        FastStateDeltaParser p = fastParser;
+        if (!p.parse(json)) {
+            return applyFastJson(json, nativeEngine);
+        }
+        String nextText;
+        if (p.hasText) {
+            nextText = p.text;
+        } else {
+            String next = EngineDelta.applyTextDelta(text, p.prefix, p.oldLen, p.suffix);
+            if (next == null) return false;
+            nextText = next;
+        }
+        text = nextText;
+        if (p.hasLang) lang = p.lang;
+        if (p.hasMode) mode = p.mode;
+        if (p.hasShift) shift = p.shift;
+        if (p.hasSelStart) selStart = p.selStart;
+        if (p.hasSelEnd) selEnd = p.selEnd;
+        if (p.hasAllowSwipe) allowSwipe = p.allowSwipe;
+        if (p.hasPhonetic) phonetic = p.phonetic;
+        if (p.hasPerf) perf = p.perf;
+        candidates.clear();
+        candidates.addAll(p.candidates);
+        if (p.hasContextFix) {
+            contextFixOld = p.contextFixOld;
+            contextFixNew = p.contextFixNew;
+            contextFixStart = p.contextFixStart;
+            contextFixEnd = p.contextFixEnd;
+        } else {
+            contextFixOld = "";
+            contextFixNew = "";
+            contextFixStart = 0;
+            contextFixEnd = 0;
+        }
+        if (layoutFieldsChanged()) {
+            reloadLayout(nativeEngine);
+        }
+        return true;
+    }
+
+    private boolean applyFastJson(String json, NativeEngine nativeEngine) {
         try {
             JSONObject o = new JSONObject(json);
             if (o.has("text")) {
