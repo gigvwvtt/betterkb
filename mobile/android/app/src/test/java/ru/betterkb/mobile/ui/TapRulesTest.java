@@ -42,7 +42,7 @@ public class TapRulesTest {
                 100f, 30f, 1000f));
         assertFalse(TapRules.acceptsTap(backspace, false, 50f, 0f, 32f,
                 20f, 30f, 1000f));
-        assertFalse(TapRules.acceptsTap(key(1, "a"), false, 10f, 0f, 32f,
+        assertFalse(TapRules.acceptsTap(key(1, "a"), false, 50f, 0f, 32f,
                 100f, 30f, 1000f));
     }
 
