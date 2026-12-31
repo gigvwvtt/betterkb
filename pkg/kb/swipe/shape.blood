@@ -258,9 +258,14 @@ fn sample_error(xs: [f64], ys: [f64], dist: [f64], n: u64, total: f64, gx: [f64]
         let sy = y0 + (y1 - y0) * frac
         rx[k] = gx[k] - off_x - sx
         ry[k] = gy[k] - off_y - sy
+        mut_sum += rx[k] * rx[k] + ry[k] * ry[k]
+        if mut_sum > cutoff {
+            return max_err + 1.0
+        }
     }
     // Project out one smooth parabolic bend along the stroke. It absorbs
     // sloppy curved swipes without hiding sharp key-order differences.
+    mut_sum = 0.0
     let cxx = 0.0
     let cyy = 0.0
     let den = 0.0

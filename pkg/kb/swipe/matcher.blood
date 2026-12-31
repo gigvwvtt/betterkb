@@ -653,7 +653,17 @@ fn match_candidates(d: kb.dictionary.Dict, l: SwipeLayout, raw_x: [f64], raw_y: 
             .None => {}
         }
     }
-    let rescued = kb.swipe_rescue.rescue_candidates(d, l, result.view_of(), gx.view_of(), gy.view_of(), measure, straight_left, use_rounded, start_x, start_y, end_x, end_y)
+    let common_top_confident = !result.is_empty()
+        && !mut_common.words.is_empty()
+        && mut_common.words[0] == result[0]
+        && mut_common.shape_errors.len() > 0
+        && mut_common.shape_errors[0] < 0.035
+    let rescued = if common_top_confident {
+        let none: Vec<kb.swipe_rescue.RescueCandidate> = []
+        none
+    } else {
+        kb.swipe_rescue.rescue_candidates(d, l, result.view_of(), gx.view_of(), gy.view_of(), measure, straight_left, use_rounded, start_x, start_y, end_x, end_y)
+    }
     if rescued.is_empty() {
         result
     } else {
