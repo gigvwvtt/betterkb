@@ -199,8 +199,16 @@ fn utf16_len_prefix(s: str, byte_limit: u64) -> u64 {
 /// UI snapshot. Avoids copying/escaping the whole field text on every tap.
 pub fn fast_delta_json(k: kb.keyboard.Keyboard, prev: str, cur: str) -> str {
     let prefix_bytes = common_prefix_bytes(prev, cur)
-    let prefix16 = utf16_len_prefix(cur, prefix_bytes)
-    let old_len = utf16_len_prefix(prev, prev.len())
+    let prefix16: u64 = 0
+    let old_len: u64 = 0
+    if prefix_bytes == prev.len() {
+        let p16 = utf16_len_prefix(prev, prev.len())
+        prefix16 = p16
+        old_len = p16
+    } else {
+        prefix16 = utf16_len_prefix(cur, prefix_bytes)
+        old_len = utf16_len_prefix(prev, prev.len())
+    }
     let suffix = if prefix_bytes == 0 {
         cur
     } else if prefix_bytes >= cur.len() {

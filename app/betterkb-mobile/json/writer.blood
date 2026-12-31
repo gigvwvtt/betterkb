@@ -43,6 +43,23 @@ fn hex_digit(n: u8) -> str {
 
 /// Quote a UTF-8 string as a JSON string literal.
 pub fn json_quote(s: str) -> str {
+    let needs_escape = false
+    let i: u64 = 0
+    let len = s.len()
+    while i < len {
+        let b = s.byte(i)
+        if b == 34 || b == 92 || b < 32 {
+            needs_escape = true
+            break
+        }
+        i += 1
+    }
+    if !needs_escape {
+        let out = "\""
+        out.push(s)
+        out.push("\"")
+        return out
+    }
     let out = "\""
     for c in s.chars() {
         if c == 34 {

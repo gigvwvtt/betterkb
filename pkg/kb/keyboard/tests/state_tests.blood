@@ -105,6 +105,18 @@ test "incognito blocks autocorrect and swipe choice records" {
     }
 }
 
+test "word bounds and sentence start scan utf8 safely" {
+    assert kb.keyboard.current_word_start("привет мир", 10) == 7
+    assert kb.keyboard.current_word_start("ёжик", 4) == 0
+    assert kb.keyboard.current_word_start("hello, мир", 10) == 7
+    assert kb.keyboard.current_word_start("hello", 0) == 0
+    assert kb.keyboard.sentence_start("")
+    assert kb.keyboard.sentence_start("Привет. ")
+    assert kb.keyboard.sentence_start("строка\n  ")
+    assert !kb.keyboard.sentence_start("привет")
+    assert kb.keyboard.sentence_start("?!")
+}
+
 test "numeric input activates full-width number pad layout" {
     provide { std.sys.Host } {
         let k = kb.keyboard.load("data", kb.settings.defaults())?

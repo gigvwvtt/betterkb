@@ -49,3 +49,47 @@ test "last_word_length and word_delete_start" {
     assert kb.editor.word_delete_start("привет мир", 10) == 7
     assert kb.editor.word_delete_start("привет, ", 8) == 6
 }
+
+test "editor char_len stays exact across utf8 edits and undo" {
+    let e = kb.editor.new_editor()
+    e.set_text("ёжик")
+    assert e.char_len() == 4
+    e.move_left()
+    e.insert("а")
+    assert e.text == "ёжиак" && e.char_len() == 5
+    assert e.undo() && e.text == "ёжик" && e.char_len() == 4
+    assert e.redo() && e.text == "ёжиак" && e.char_len() == 5
+    assert e.backspace() && e.text == "ёжик" && e.char_len() == 4
+    e.set_text("😀a")
+    assert e.char_len() == 2 && e.sel_end == 2
+    assert e.backspace() && e.text == "😀" && e.char_len() == 1
+    e.move_word_left()
+    assert e.sel_end == 0
+    e.move_word_right()
+    assert e.sel_end == 1
+}
+
+test "editor long text append backspace and word helpers avoid scans" {
+    let e = kb.editor.new_editor()
+    let long = ""
+    let i: u64 = 0
+    while i < 9993 {
+        long.push("а")
+        i += 1
+    }
+    long.push(" привет")
+    e.set_text(long)
+    assert e.char_len() == 10000
+    e.insert("!")
+    assert e.text.starts_with("аааа") && e.char_len() == 10001 && e.sel_end == 10001
+    assert e.backspace() && e.char_len() == 10000
+    e.move_word_left()
+    assert e.sel_end == 9994
+    e.move_word_right()
+    assert e.sel_end == 10000
+    e.replace_range(9994, 10000, "мир")
+    assert e.char_len() == 9997 && e.sel_end == 9997
+    assert e.text.ends_with(" мир")
+    assert kb.editor.last_word_length(e.text) == 3
+    assert kb.editor.word_delete_start(e.text, e.char_len()) == 9994
+}

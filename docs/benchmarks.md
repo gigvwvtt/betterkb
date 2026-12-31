@@ -130,3 +130,124 @@ SettingsActivity list/field, and adb process spawning limits tap cadence, so
 these are an end-to-end IME/Settings stress snapshot, not a pure KeyboardView
 frame trace. Repeat with Perfetto or a macrobenchmark before treating
 percentile differences as a regression.
+
+
+## Interaction and FFI benchmark harness (`tools/bench_interaction.py`)
+
+`tools/bench_interaction.py` is a standalone Python 3 stdlib harness for the
+keystroke, editor/text, layout, emoji, persistence and mobile FFI/JSON paths.
+It does not modify or depend on `tools/bench_engine.py` or
+`tools/perf/baseline.json`. `--self-test` runs offline parser/validation
+checks without a binary.
+
+The in-process part calls the new `betterkb bench-interaction [ITERS]` CLI
+command (implemented in `app/betterkb/cli/bench_interaction.blood`). It emits
+the same `bench\t<name>\titers=\t total_ns=\t checked=` line format as
+`betterkb bench`, but every scenario has its own iteration count and
+verification. When `--ffi-lib` is passed, the harness loads a locally built
+desktop cdylib with `ctypes` and measures the C ABI boundary used by Android
+(`bkb_state`, `bkb_fast_state`, `bkb_fast_delta`, `bkb_export_state`,
+`bkb_import_state_at`, `bkb_layout`, `bkb_emoji_search`, `bkb_tap_deferred`).
+
+```bash
+export PATH="$HOME/.blood/bin:$PATH"
+blood build app/betterkb -o build/betterkb
+blood build app/betterkb-mobile --emit cdylib -o build/libbetterkb_core.so
+python3 tools/bench_interaction.py --self-test
+python3 tools/bench_interaction.py ./build/betterkb \
+  --ffi-lib ./build/libbetterkb_core.so --repeats 7 --warmup 1 \
+  --out interaction-after.json
+python3 tools/bench_interaction.py ./build/betterkb \
+  --ffi-lib ./build/libbetterkb_core.so --repeats 7 --warmup 1 \
+  --baseline interaction-before.json
+```
+
+`--baseline` compares medians and exits 2 on a regression above
+`--threshold-pct` (default +50%) and `--min-delta-ms` (default 0.005 ms).
+The JSON includes raw repetition samples, payload byte sizes
+(`payload_sizes`) and repeat metadata.
+
+### Interaction hot-path results (2026-12-31)
+
+Host: Linux x86_64, shared VM (load average ~6 on 8 logical CPUs during the
+run), Blood 0.0.28, Python 3.14. Baseline binary built from the harness-only
+commit (`c5384e4` before the rebase onto `dev`, re-based as `a70825e`); after
+binary from the optimization commits on the same branch. Command lines above with
+`--repeats 7 --warmup 1`; values are per-iteration medians on the same host.
+The shared VM drifted noticeably between runs, so small deltas under ~20%
+are noise; the FFI section also repeats a dedicated 20-repeat run of only the
+FFI scenarios because the 7-repeat medians were noisier.
+
+| scenario | before median | after median | change | after min |
+|---|---|---|---|---|
+| `tap_letter_deferred` | 4.310 us | 0.240 us | -94.4% | 0.235 us |
+| `tap_letter_eager` | 49.941 us | 41.510 us | -16.9% | 34.539 us |
+| `tap_word_deferred` | 29.053 us | 3.513 us | -87.9% | 2.803 us |
+| `tap_shift` | 0.036 us | 0.034 us | -5.6% | 0.030 us |
+| `tap_space` | 58.426 us | 55.016 us | -5.8% | 48.018 us |
+| `tap_punctuation` | 61.832 us | 51.365 us | -16.9% | 43.775 us |
+| `tap_backspace_short` | 0.533 us | 0.191 us | -64.2% | 0.124 us |
+| `editor_insert_end_short` | 0.557 us | 0.136 us | -75.6% | 0.111 us |
+| `editor_insert_end_10k_steady` | 573.399 us | 1.032 us | -99.8% | 0.915 us |
+| `editor_insert_end_10k_reset` | 733.683 us | 1.958 us | -99.7% | 1.624 us |
+| `editor_backspace_end_10k_steady` | 605.429 us | 2.025 us | -99.7% | 1.740 us |
+| `editor_replace_range_10k` | 598.074 us | 1.989 us | -99.7% | 1.560 us |
+| `editor_move_word_left_10k` | 142.528 us | 0.178 us | -99.9% | 0.133 us |
+| `editor_word_delete_start_10k` | 150.228 us | 20.403 us | -86.4% | 17.234 us |
+| `word_start_10k` | 912.612 us | 18.666 us | -98.0% | 18.007 us |
+| `text_cp_index_10k` | 117.585 us | 18.877 us | -83.9% | 16.529 us |
+| `text_char_slice_10k` | 148.086 us | 12.777 us | -91.4% | 11.155 us |
+| `text_lower_10k` | 390.396 us | 375.099 us | -3.9% | 340.667 us |
+| `text_upper_10k` | 430.223 us | 352.710 us | -18.0% | 334.282 us |
+| `layout_build_ru` | 3.541 us | 2.911 us | -17.8% | 2.682 us |
+| `layout_nearest_ru` | 0.269 us | 0.232 us | -13.8% | 0.212 us |
+| `layout_key_by_label_ru` | 0.057 us | 0.044 us | -22.8% | 0.039 us |
+| `emoji_search_heart` | 555.103 us | 155.293 us | -72.0% | 143.601 us |
+| `emoji_rule_for_word` | 1.456 us | 1.218 us | -16.3% | 1.078 us |
+| `emoji_index_load` | 11.040 ms | 6.778 ms | -38.6% | 6.067 ms |
+| `context_correction_offer` | 38.715 ms | 179.299 us | -99.5% | 166.907 us |
+| `persist_serialize` | 22.258 us | 5.053 us | -77.3% | 4.775 us |
+| `persist_apply` | 3.961 us | 3.802 us | -4.0% | 3.376 us |
+| `ffi_state_json` | 60.900 us | 34.230 us | -43.8% | 19.806 us |
+| `ffi_fast_state_json` | 10.409 us | 7.884 us | -24.3% | 7.328 us |
+| `ffi_fast_delta_json` | 13.277 us | 15.740 us | +18.6% | 7.677 us |
+| `ffi_state_export` | 22.965 us | 10.726 us | -53.3% | 9.379 us |
+| `ffi_import_state` | 29.611 us | 27.508 us | -7.1% | 27.156 us |
+| `ffi_layout_json` | 30.837 us | 34.082 us | +10.5% | 27.826 us |
+| `ffi_emoji_search` | 483.632 us | 168.982 us | -65.1% | 144.168 us |
+| `ffi_tap_deferred` | 15.279 us | 9.982 us | -34.7% | 9.923 us |
+| `ffi_tap_deferred_delta` | 24.884 us | 10.294 us | -58.6% | 9.247 us |
+
+The deferred tap path is the Android fast path: single-key dispatch drops to
+about 0.24 us and a six-letter word to 3.5 us. The eager path still pays
+dictionary fuzzy candidate refresh (owned elsewhere). `tap_space` and
+`tap_punctuation` remain dominated by previous-word fuzzy lookup in the
+dictionary layer. The large editor wins are on 10k-character fields: appends
+and backspaces previously copied/snapshotted the whole text on every key;
+they are now O(1) plus UTF-8 boundary work. Context-correction scoring
+previously cloned the 60k-word RNW2 model per call; it now borrows the model
+through the whole scoring path.
+
+FFI/JSON dedicated 20-repeat medians (same host, same two cdylibs):
+
+| scenario | before median | after median | change | after min |
+|---|---|---|---|---|
+| `ffi_state_json` | 29.419 us | 15.009 us | -49.0% | 13.599 us |
+| `ffi_fast_state_json` | 9.324 us | 6.764 us | -27.5% | 6.576 us |
+| `ffi_fast_delta_json` | 9.104 us | 6.920 us | -24.0% | 6.704 us |
+| `ffi_state_export` | 19.084 us | 8.477 us | -55.6% | 8.332 us |
+| `ffi_import_state` | 25.530 us | 24.581 us | -3.7% | 24.375 us |
+| `ffi_layout_json` | 27.671 us | 25.348 us | -8.4% | 24.895 us |
+| `ffi_emoji_search` | 430.752 us | 127.711 us | -70.4% | 125.807 us |
+| `ffi_tap_deferred` | 7.660 us | 4.066 us | -46.9% | 3.981 us |
+| `ffi_tap_deferred_delta` | 12.691 us | 8.509 us | -33.0% | 8.419 us |
+
+The full `ffi_fast_delta_json` median in the mixed 7-repeat run above was
+noisy; the dedicated 20-repeat run shows the append-prefix delta path at
+6.9 us versus 9.1 us before. Payload sizes recorded by the harness:
+`state_json_bytes=1815`, `fast_state_json_bytes=330`,
+`fast_delta_json_bytes=334`, `export_state_bytes=958`,
+`layout_json_bytes=3581`.
+
+Note: the locally built desktop cdylib is only a benchmark target for the
+C ABI; Android APK/Gradle/JUnit work still runs in CI.

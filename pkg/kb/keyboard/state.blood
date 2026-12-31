@@ -152,21 +152,25 @@ pub fn layout(k: Keyboard) -> kb.layout.Layout {
     }
 }
 
-pub fn sentence_start(text: str) -> bool {
-    let cs = kb.text.to_chars(text)
-    let mut_i = cs.len()
-    while mut_i > 0 {
-        let c = cs[mut_i - 1]
+fn sentence_start_at_byte(text: str, end: u64) -> bool {
+    let mut_at = if end > text.len() { text.len() } else { end }
+    while mut_at > 0 {
+        let p = kb.text.prev_boundary(text, mut_at)
+        let c = std.text.decode_char(text, p).c
         if c == '\n' {
             return true
         }
         if c == ' ' || c == '\t' || c == '\r' || c == 160 {
-            mut_i -= 1
+            mut_at = p
             continue
         }
         return c == '.' || c == '!' || c == '?' || c == 8230
     }
     true
+}
+
+pub fn sentence_start(text: str) -> bool {
+    sentence_start_at_byte(text, text.len())
 }
 
 pub fn effective_shift(k: Keyboard) -> kb.settings.ShiftState {
@@ -176,9 +180,15 @@ pub fn effective_shift(k: Keyboard) -> kb.settings.ShiftState {
     if k.caps_all {
         return .CapsLock
     }
-    let tb = k.editor.text_before_cursor()
-    if k.shift == .Off && sentence_start(tb) {
-        return .Single
+    if k.shift == .Off {
+        let end = if k.editor.sel_end >= k.editor.char_len {
+            k.editor.text.len()
+        } else {
+            kb.text.char_to_byte(k.editor.text, k.editor.sel_end)
+        }
+        if sentence_start_at_byte(k.editor.text, end) {
+            return .Single
+        }
     }
     k.shift
 }
@@ -243,11 +253,11 @@ fn contains_cp(s: str, c: u32) -> bool {
 }
 
 fn ends_with_ws(s: str) -> bool {
-    let n = kb.text.char_count(s)
-    if n == 0 {
+    if s.is_empty() {
         return false
     }
-    kb.text.is_ws_cp(kb.text.cp_index(s, n - 1))
+    let at = kb.text.prev_boundary(s, s.len())
+    kb.text.is_ws_cp(std.text.decode_char(s, at).c)
 }
 
 fn push_unique(mut list: Vec<str>, w: str) {
@@ -264,25 +274,39 @@ fn push_unique(mut list: Vec<str>, w: str) {
 pub fn current_word_bounds(k: Keyboard) -> (u64, u64) {
     let cursor = k.editor.sel_end
     let text = k.editor.text
-    let start = current_word_start(text, cursor)
-    (start, cursor)
+    if cursor == 0 {
+        return (0, 0)
+    }
+    let end_b = if cursor >= k.editor.char_len {
+        text.len()
+    } else {
+        kb.text.char_to_byte(text, cursor)
+    }
+    (current_word_start_at(text, cursor, end_b), cursor)
 }
 
 fn is_word_char(c: u32) -> bool {
     kb.text.is_letter_cp(c) || kb.text.is_digit_cp(c) || c == '\'' || c == 8217 || c == '-'
 }
 
-pub fn current_word_start(text: str, cursor: u64) -> u64 {
+fn current_word_start_at(text: str, cursor: u64, end_b: u64) -> u64 {
     let mut_i = cursor
-    while mut_i > 0 {
-        let c = kb.text.cp_index(text, mut_i - 1)
-        if is_word_char(c) {
+    let mut_at = if end_b > text.len() { text.len() } else { end_b }
+    while mut_i > 0 && mut_at > 0 {
+        let p = kb.text.prev_boundary(text, mut_at)
+        if is_word_char(std.text.decode_char(text, p).c) {
             mut_i -= 1
+            mut_at = p
         } else {
             break
         }
     }
     mut_i
+}
+
+pub fn current_word_start(text: str, cursor: u64) -> u64 {
+    let end_b = kb.text.char_to_byte(text, cursor)
+    current_word_start_at(text, cursor, end_b)
 }
 
 

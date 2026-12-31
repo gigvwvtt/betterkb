@@ -510,6 +510,74 @@ priv fn has_kind(l: Layout, kind: KeyKind) -> bool {
     false
 }
 
+fn row_key_metrics(label: str, row: str, y: f64, x0: f64, total_w: f64) -> Option<(f64, f64, f64, f64)> {
+    let pos = row.find(label) ?? row.len()
+    if pos >= row.len() {
+        return .None
+    }
+    let n = kb.text.char_count(row)
+    if n == 0 {
+        return .None
+    }
+    let col = kb.text.char_count(row[0..pos])
+    let w = total_w / n.to_f64()
+    let cx = x0 + w * (col.to_f64() + 0.5)
+    .Some((cx, y, w - 2.0, 112.0))
+}
+
+fn ru_letter_metrics(m: Option<(f64, f64, f64, f64)>) -> Option<(f64, f64, f64, f64)> {
+    let v = match m {
+        .Some(x) => x,
+        .None => return .None,
+    }
+    let total = 1200.0
+    let mid_x0 = 96.0
+    let mid_w = total - 192.0
+    if absf(v.1 - 300.0) < 1.0 {
+        return .Some((mid_x0 + (v.0 / 1000.0) * mid_w, v.1, (v.2 / 1000.0) * mid_w, v.3))
+    }
+    .Some((v.0 * total / 1000.0, v.1, v.2 * total / 1000.0, v.3))
+}
+
+/// Geometry of a letter key without building the whole layout. Mirrors
+/// `Layout.en`, `Layout.ru`, `Layout.ru_phonetic` plus `arrange_ru`.
+pub fn letter_metrics(id: LayoutId, label: str) -> Option<(f64, f64, f64, f64)> {
+    if id == .En {
+        let r0 = row_key_metrics(label, "qwertyuiop", 60.0, 0.0, 1000.0)
+        if r0 is .Some(_) {
+            return r0
+        }
+        let r1 = row_key_metrics(label, "asdfghjkl", 180.0, 0.0, 1000.0)
+        if r1 is .Some(_) {
+            return r1
+        }
+        return row_key_metrics(label, "zxcvbnm", 300.0, 110.0, 780.0)
+    }
+    if id == .Ru {
+        let r0 = row_key_metrics(label, "йцукенгшщзх", 60.0, 0.0, 1000.0)
+        if r0 is .Some(_) {
+            return ru_letter_metrics(r0)
+        }
+        let r1 = row_key_metrics(label, "фывапролджэ", 180.0, 0.0, 1000.0)
+        if r1 is .Some(_) {
+            return ru_letter_metrics(r1)
+        }
+        return ru_letter_metrics(row_key_metrics(label, "ячсмитьбю", 300.0, 0.0, 1000.0))
+    }
+    if id == .RuPhonetic {
+        let r0 = row_key_metrics(label, "явертыуиопш", 60.0, 0.0, 1000.0)
+        if r0 is .Some(_) {
+            return ru_letter_metrics(r0)
+        }
+        let r1 = row_key_metrics(label, "асдфгчйкль", 180.0, 0.0, 1000.0)
+        if r1 is .Some(_) {
+            return ru_letter_metrics(r1)
+        }
+        return ru_letter_metrics(row_key_metrics(label, "зхцжбнмю", 300.0, 0.0, 1000.0))
+    }
+    .None
+}
+
 test "English layout has 26 unique letters and full QWERTY rows" {
     let l = kb.layout.Layout.en()
     assert l.letters().len() == 26
@@ -627,6 +695,29 @@ test "number pad spans its declared width and five columns" {
     for label in ["-", "1", "2", "3", "#", "(", "4", "5", "6", ")", "*", "7", "8", "9", "⌫", "+", ".", "0", ",", "⏎"] {
         assert l.key_by_label(label) is .Some(_)
     }
+}
+
+test "letter_metrics matches built layouts for every letter" {
+    let ids: Vec<kb.layout.LayoutId> = [.En, .Ru, .RuPhonetic]
+    for id in ids {
+        let l = kb.layout.layout(id)
+        for k in l.keys {
+            if k.kind is .Letter {
+                let m = kb.layout.letter_metrics(id, k.label.clone())
+                match m {
+                    .Some(v) => {
+                        assert absf(v.0 - k.x) < 0.000001
+                        assert absf(v.1 - k.y) < 0.000001
+                        assert absf(v.2 - k.width) < 0.000001
+                        assert absf(v.3 - k.height) < 0.000001
+                    }
+                    .None => assert false,
+                }
+            }
+        }
+    }
+    assert kb.layout.letter_metrics(.En, "q") is .Some(_)
+    assert kb.layout.letter_metrics(.En, "ё") is .None
 }
 
 test "arrange_ru matches Fleksy rows and bottom controls" {

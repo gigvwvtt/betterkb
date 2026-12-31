@@ -6,6 +6,20 @@ namespace kb.persist
 /// active extensions, launcher shortcuts and the learn guard counters.
 /// The format is line-oriented, tab-separated, with backslash escaping.
 fn esc(s: str) -> str {
+    let needs = false
+    let i: u64 = 0
+    let len = s.len()
+    while i < len {
+        let b = s.byte(i)
+        if b == 92 || b == 10 || b == 13 || b == 9 {
+            needs = true
+            break
+        }
+        i += 1
+    }
+    if !needs {
+        return s.clone()
+    }
     let out = ""
     for c in s.chars() {
         if c == '\\' {
@@ -338,6 +352,26 @@ test "clip persistence roundtrips pinned state and reads legacy lines" {
         assert k3.clipboard.entries.len() == 1
         assert k3.clipboard.entries[0].text == "old clip"
         assert !k3.clipboard.entries[0].pinned
+    }
+}
+
+test "escaped clipboard text roundtrips tabs newlines and backslashes" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data", kb.settings.defaults()) catch {
+            std.sys.IoError { .. } => return,
+            std.Malformed { .. } => return,
+        }
+        let raw = "a\\b\tc\nd"
+        k.clipboard.remember(raw, 21)
+        let text = kb.persist.serialize(k)
+        assert text.contains("clip\t21\ta\\\\b\\tc\\nd\t0")
+        let k2 = kb.keyboard.load("data", kb.settings.defaults()) catch {
+            std.sys.IoError { .. } => return,
+            std.Malformed { .. } => return,
+        }
+        assert kb.persist.apply(mut k2, text)
+        assert k2.clipboard.entries.len() >= 1
+        assert k2.clipboard.entries[0].text == raw
     }
 }
 

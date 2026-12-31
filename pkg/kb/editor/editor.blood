@@ -15,12 +15,14 @@ pub struct Snap {
     pub text: str,
     pub sel_start: u64,
     pub sel_end: u64,
+    pub char_len: u64,
 }
 
 pub struct Editor {
     pub text: str,
     pub sel_start: u64,
     pub sel_end: u64,
+    pub char_len: u64,
     pub undo: Vec<Snap>,
     pub redo: Vec<Snap>,
     pub step_kind: u8,
@@ -34,6 +36,7 @@ pub fn new_editor() -> Editor {
         text: "",
         sel_start: 0,
         sel_end: 0,
+        char_len: 0,
         undo: [],
         redo: [],
         step_kind: 0,
@@ -44,17 +47,18 @@ pub fn new_editor() -> Editor {
 }
 
 pub fn Editor.snap(e: Editor) -> Snap {
-    Snap { text: e.text.clone(), sel_start: e.sel_start, sel_end: e.sel_end }
+    Snap { text: e.text.clone(), sel_start: e.sel_start, sel_end: e.sel_end, char_len: e.char_len }
 }
 
 fn restore(mut e: Editor, s: Snap) {
     e.text = s.text.clone()
     e.sel_start = s.sel_start
     e.sel_end = s.sel_end
+    e.char_len = s.char_len
 }
 
 fn push_undo(mut e: Editor, s: Snap) {
-    if kb.text.char_count(s.text) > MAX_HISTORY_TEXT {
+    if s.char_len > MAX_HISTORY_TEXT {
         return
     }
     e.undo.push(s.clone())
@@ -64,7 +68,7 @@ fn push_undo(mut e: Editor, s: Snap) {
 }
 
 pub fn Editor.char_len(e: Editor) -> u64 {
-    kb.text.char_count(e.text)
+    e.char_len
 }
 
 pub fn Editor.cursor(e: Editor) -> u64 {
@@ -92,12 +96,23 @@ pub fn Editor.selected_text(e: Editor) -> str {
 }
 
 pub fn Editor.text_before_cursor(e: Editor) -> str {
+    if e.sel_end <= 0 {
+        return ""
+    }
+    if e.sel_end >= e.char_len {
+        return e.text.clone()
+    }
     kb.text.char_slice(e.text, 0, e.sel_end)
 }
 
 pub fn Editor.text_after_cursor(e: Editor) -> str {
-    let n = e.char_len()
-    kb.text.char_slice(e.text, e.sel_end, n)
+    if e.sel_end <= 0 {
+        return e.text.clone()
+    }
+    if e.sel_end >= e.char_len {
+        return ""
+    }
+    kb.text.char_slice(e.text, e.sel_end, e.char_len)
 }
 
 pub fn Editor.set_cursor(mut e: Editor, pos: u64) {
@@ -133,13 +148,25 @@ pub fn Editor.move_right(mut e: Editor) {
 }
 
 pub fn Editor.move_word_left(mut e: Editor) {
-    let cs = kb.text.to_chars(e.text)
     let mut_i = e.sel_end
-    while mut_i > 0 && kb.text.is_ws_cp(cs[mut_i - 1]) {
-        mut_i -= 1
+    let mut_at = char_to_byte_known(e.text, mut_i, e.char_len)
+    while mut_i > 0 && mut_at > 0 {
+        let p = kb.text.prev_boundary(e.text, mut_at)
+        if kb.text.is_ws_cp(std.text.decode_char(e.text, p).c) {
+            mut_i -= 1
+            mut_at = p
+        } else {
+            break
+        }
     }
-    while mut_i > 0 && !kb.text.is_ws_cp(cs[mut_i - 1]) {
-        mut_i -= 1
+    while mut_i > 0 && mut_at > 0 {
+        let p = kb.text.prev_boundary(e.text, mut_at)
+        if !kb.text.is_ws_cp(std.text.decode_char(e.text, p).c) {
+            mut_i -= 1
+            mut_at = p
+        } else {
+            break
+        }
     }
     e.sel_start = mut_i
     e.sel_end = mut_i
@@ -147,14 +174,26 @@ pub fn Editor.move_word_left(mut e: Editor) {
 }
 
 pub fn Editor.move_word_right(mut e: Editor) {
-    let cs = kb.text.to_chars(e.text)
-    let n = cs.len()
+    let n = e.char_len
     let mut_i = e.sel_end
-    while mut_i < n && !kb.text.is_ws_cp(cs[mut_i]) {
-        mut_i += 1
+    let mut_at = char_to_byte_known(e.text, mut_i, e.char_len)
+    while mut_i < n && mut_at < e.text.len() {
+        let d = std.text.decode_char(e.text, mut_at)
+        if !kb.text.is_ws_cp(d.c) {
+            mut_i += 1
+            mut_at += d.len
+        } else {
+            break
+        }
     }
-    while mut_i < n && kb.text.is_ws_cp(cs[mut_i]) {
-        mut_i += 1
+    while mut_i < n && mut_at < e.text.len() {
+        let d = std.text.decode_char(e.text, mut_at)
+        if kb.text.is_ws_cp(d.c) {
+            mut_i += 1
+            mut_at += d.len
+        } else {
+            break
+        }
     }
     e.sel_start = mut_i
     e.sel_end = mut_i
@@ -196,49 +235,87 @@ pub fn Editor.clear(mut e: Editor) {
     e.text = ""
     e.sel_start = 0
     e.sel_end = 0
+    e.char_len = 0
     e.undo.clear()
     e.redo.clear()
     e.step_kind = 0
 }
 
-fn build_replace(text: str, start: u64, end: u64, insert: str) -> str {
-    let out: str = kb.text.char_slice(text, 0, start)
+fn char_to_byte_known(text: str, idx: u64, total: u64) -> u64 {
+    if idx == 0 {
+        return 0
+    }
+    if idx >= total {
+        return text.len()
+    }
+    if total - idx < idx {
+        let at = text.len()
+        let left = total - idx
+        while left > 0 && at > 0 {
+            at = kb.text.prev_boundary(text, at)
+            left -= 1
+        }
+        return at
+    }
+    kb.text.char_to_byte(text, idx)
+}
+
+fn replace_text(text: str, start: u64, end: u64, insert: str, total: u64) -> str {
+    let len = text.len()
+    if start == 0 && end >= total {
+        return insert.clone()
+    }
+    if start == end && start >= total {
+        let out = text.clone()
+        out.push(insert)
+        return out
+    }
+    let b0 = char_to_byte_known(text, start, total)
+    let b1 = if end >= total { len } else { char_to_byte_known(text, end, total) }
+    let out: str = text[0..b0].clone()
     out.push(insert)
-    let n = kb.text.char_count(text)
-    out.push(kb.text.char_slice(text, end, n))
-    out.clone()
+    if b1 < len {
+        out.push(text[b1..len])
+    }
+    out
 }
 
 pub fn Editor.insert(mut e: Editor, s: str) {
     if s.is_empty() {
         return
     }
-    let before = e.snap()
     let b = e.selection_bounds()
     let start = b.0
     let end = b.1
     let ins_len = kb.text.char_count(s)
     let had_sel = start != end
-    let prev_char: u32 = if start > 0 { kb.text.cp_index(e.text, start - 1) } else { 0 }
+    let old_len = e.char_len
+    let b0 = char_to_byte_known(e.text, start, old_len)
+    let prev_char: u32 = if start > 0 {
+        if b0 == 0 { 0 } else { std.text.decode_char(e.text, kb.text.prev_boundary(e.text, b0)).c }
+    } else {
+        0
+    }
     let c0 = kb.text.cp_index(s, 0)
-    e.text = build_replace(e.text, start, end, s)
+    let mut_need_push = true
+    if had_sel || ins_len > 3 {
+        mut_need_push = true
+    } else if ins_len == 1 {
+        mut_need_push = e.step_kind != 1 || (!kb.text.is_separator_cp(c0) && prev_char != 0 && kb.text.is_separator_cp(prev_char))
+    } else {
+        mut_need_push = e.step_kind != 1
+    }
+    if mut_need_push {
+        let before = e.snap()
+        push_undo(mut e, before)
+    }
+    e.text = replace_text(e.text, start, end, s, old_len)
+    e.char_len = old_len - (end - start) + ins_len
     e.sel_start = start + ins_len
     e.sel_end = start + ins_len
     if had_sel || ins_len > 3 {
-        push_undo(mut e, before)
         e.step_kind = 0
-    } else if ins_len == 1 {
-        let need_push = e.step_kind != 1 || (!kb.text.is_separator_cp(c0) && prev_char != 0 && kb.text.is_separator_cp(prev_char))
-        if need_push {
-            push_undo(mut e, before)
-        }
-        e.step_kind = 1
     } else {
-        // 2-3 char insertion: coalesce with typing, otherwise new step
-        let need_push = e.step_kind != 1
-        if need_push {
-            push_undo(mut e, before)
-        }
         e.step_kind = 1
     }
     e.removed_letter = false
@@ -249,7 +326,8 @@ pub fn Editor.insert(mut e: Editor, s: str) {
 pub fn Editor.set_text(mut e: Editor, s: str) {
     e.clear()
     e.text = s.clone()
-    let n = e.char_len()
+    let n = kb.text.char_count(s)
+    e.char_len = n
     e.sel_start = n
     e.sel_end = n
 }
@@ -260,14 +338,11 @@ pub fn Editor.delete_selection(mut e: Editor) -> bool {
     }
     let before = e.snap()
     let b = e.selection_bounds()
-    e.text = build_replace(e.text, b.0, b.1, "")
+    e.text = replace_text(e.text, b.0, b.1, "", e.char_len)
+    e.char_len = e.char_len - (b.1 - b.0)
     e.sel_start = b.0
     e.sel_end = b.0
-    if e.step_kind != 2 {
-        push_undo(mut e, before)
-    } else {
-        push_undo(mut e, before)
-    }
+    push_undo(mut e, before)
     e.step_kind = 0
     e.removed_letter = false
     e.removed_space = false
@@ -282,20 +357,30 @@ pub fn Editor.backspace(mut e: Editor) -> bool {
     if e.sel_end == 0 {
         return false
     }
-    let before = e.snap()
     let pos = e.sel_end - 1
-    let c = kb.text.cp_index(e.text, pos)
-    let n = e.char_len()
-    let out = kb.text.char_slice(e.text, 0, pos)
-    out.push(kb.text.char_slice(e.text, e.sel_end, n))
-    e.text = out
-    e.sel_end = pos
-    e.sel_start = pos
+    let end_b = char_to_byte_known(e.text, e.sel_end, e.char_len)
+    let start_b = kb.text.prev_boundary(e.text, end_b)
+    let c = std.text.decode_char(e.text, start_b).c
     let sep = kb.text.is_separator_cp(c)
     let need_push = e.step_kind != 2 || (sep && e.removed_letter)
     if need_push {
+        let before = e.snap()
         push_undo(mut e, before)
     }
+    if end_b == e.text.len() {
+        if start_b == 0 {
+            e.text = ""
+        } else {
+            e.text = e.text[0..start_b].clone()
+        }
+    } else {
+        let out: str = e.text[0..start_b].clone()
+        out.push(e.text[end_b..e.text.len()])
+        e.text = out
+    }
+    e.char_len -= 1
+    e.sel_end = pos
+    e.sel_start = pos
     e.step_kind = 2
     e.removed_space = sep
     e.removed_letter = e.removed_letter || !sep
@@ -307,13 +392,14 @@ pub fn Editor.delete_forward(mut e: Editor) -> bool {
     if e.has_selection() {
         return e.delete_selection()
     }
-    let n = e.char_len()
+    let n = e.char_len
     if e.sel_end >= n {
         return false
     }
     let before = e.snap()
     let start = e.sel_end
-    e.text = build_replace(e.text, start, start + 1, "")
+    e.text = replace_text(e.text, start, start + 1, "", e.char_len)
+    e.char_len -= 1
     push_undo(mut e, before)
     e.step_kind = 0
     e.removed_letter = false
@@ -322,23 +408,36 @@ pub fn Editor.delete_forward(mut e: Editor) -> bool {
     true
 }
 
+fn is_word_editor_cp(c: u32) -> bool {
+    kb.text.is_letter_cp(c) || kb.text.is_digit_cp(c) || c == '-' || c == '\'' || c == 8217 || c == '_'
+}
+
 /// Character index where deleting the word before `cursor` starts.
 pub fn word_delete_start(text: str, cursor: u64) -> u64 {
-    let cs = kb.text.to_chars(text)
-    let mut_i = cursor
-    while mut_i > 0 && kb.text.is_ws_cp(cs[mut_i - 1]) {
-        mut_i -= 1
+    let total = kb.text.char_count(text)
+    let mut_i = if cursor > total { total } else { cursor }
+    let mut_at = if mut_i >= total { text.len() } else { kb.text.char_to_byte(text, mut_i) }
+    while mut_i > 0 && mut_at > 0 {
+        let p = kb.text.prev_boundary(text, mut_at)
+        if kb.text.is_ws_cp(std.text.decode_char(text, p).c) {
+            mut_i -= 1
+            mut_at = p
+        } else {
+            break
+        }
     }
-    if mut_i > 0 {
-        let prev = cs[mut_i - 1]
-        let is_word_char = kb.text.is_letter_cp(prev) || kb.text.is_digit_cp(prev) || prev == '-' || prev == '\'' || prev == 8217 || prev == '_'
-        if !is_word_char {
+    if mut_i > 0 && mut_at > 0 {
+        let p = kb.text.prev_boundary(text, mut_at)
+        let prev = std.text.decode_char(text, p).c
+        if !is_word_editor_cp(prev) {
             mut_i -= 1
         } else {
-            while mut_i > 0 {
-                let c = cs[mut_i - 1]
-                if kb.text.is_letter_cp(c) || kb.text.is_digit_cp(c) || c == '-' || c == '\'' || c == 8217 || c == '_' {
+            while mut_i > 0 && mut_at > 0 {
+                let p2 = kb.text.prev_boundary(text, mut_at)
+                let c = std.text.decode_char(text, p2).c
+                if is_word_editor_cp(c) {
                     mut_i -= 1
+                    mut_at = p2
                 } else {
                     break
                 }
@@ -362,7 +461,8 @@ pub fn Editor.delete_word_backward(mut e: Editor) -> bool {
         return false
     }
     let before = e.snap()
-    e.text = build_replace(e.text, start, cursor, "")
+    e.text = replace_text(e.text, start, cursor, "", e.char_len)
+    e.char_len = e.char_len - (cursor - start)
     e.sel_start = start
     e.sel_end = start
     push_undo(mut e, before)
@@ -379,7 +479,8 @@ pub fn Editor.delete_range(mut e: Editor, start: u64, end: u64) -> bool {
         return false
     }
     let before = e.snap()
-    e.text = build_replace(e.text, start, end, "")
+    e.text = replace_text(e.text, start, end, "", e.char_len)
+    e.char_len = e.char_len - (end - start)
     e.sel_start = start
     e.sel_end = start
     push_undo(mut e, before)
@@ -399,15 +500,16 @@ pub fn Editor.trackpad_toggle(mut e: Editor) {
         e.sel_end = b.1
         return
     }
-    let cs = kb.text.to_chars(e.text)
-    let n = cs.len()
+    let n = e.char_len
     let pos = e.sel_end
     let mut_start = pos
-    while mut_start > 0 {
-        let c = cs[mut_start - 1]
-        let ok = kb.text.is_letter_cp(c) || kb.text.is_digit_cp(c) || c == '_' || c == '-' || c == '\'' || c == 8217
-        if ok {
+    let start_at = char_to_byte_known(e.text, pos, e.char_len)
+    let mut_back = start_at
+    while mut_start > 0 && mut_back > 0 {
+        let p = kb.text.prev_boundary(e.text, mut_back)
+        if is_word_editor_cp(std.text.decode_char(e.text, p).c) || std.text.decode_char(e.text, p).c == '_' {
             mut_start -= 1
+            mut_back = p
         } else {
             break
         }
@@ -415,11 +517,12 @@ pub fn Editor.trackpad_toggle(mut e: Editor) {
     if mut_start == pos {
         // select the next word if the cursor is on a boundary
         let mut_end = pos
-        while mut_end < n {
-            let c = cs[mut_end]
-            let ok = kb.text.is_letter_cp(c) || kb.text.is_digit_cp(c) || c == '_' || c == '-' || c == '\'' || c == 8217
-            if ok {
+        let mut_at = start_at
+        while mut_end < n && mut_at < e.text.len() {
+            let d = std.text.decode_char(e.text, mut_at)
+            if is_word_editor_cp(d.c) || d.c == '_' {
                 mut_end += 1
+                mut_at += d.len
             } else {
                 break
             }
@@ -431,11 +534,12 @@ pub fn Editor.trackpad_toggle(mut e: Editor) {
         return
     }
     let mut_end = pos
-    while mut_end < n {
-        let c = cs[mut_end]
-        let ok = kb.text.is_letter_cp(c) || kb.text.is_digit_cp(c) || c == '_' || c == '-' || c == '\'' || c == 8217
-        if ok {
+    let mut_at = char_to_byte_known(e.text, pos, e.char_len)
+    while mut_end < n && mut_at < e.text.len() {
+        let d = std.text.decode_char(e.text, mut_at)
+        if is_word_editor_cp(d.c) || d.c == '_' {
             mut_end += 1
+            mut_at += d.len
         } else {
             break
         }
@@ -474,8 +578,10 @@ pub fn Editor.replace_range(mut e: Editor, start: u64, end: u64, insert: str) {
         return
     }
     let before = e.snap()
-    e.text = build_replace(e.text, start, end, insert)
-    let pos = start + kb.text.char_count(insert)
+    e.text = replace_text(e.text, start, end, insert, e.char_len)
+    let ins_len = kb.text.char_count(insert)
+    e.char_len = e.char_len - (end - start) + ins_len
+    let pos = start + ins_len
     e.sel_start = pos
     e.sel_end = pos
     push_undo(mut e, before)
@@ -534,22 +640,31 @@ pub fn Editor.paste(mut e: Editor) -> bool {
 
 /// Port of WaveEdit.lastWordLength from the end of `text`.
 pub fn last_word_length(text: str) -> u64 {
-    let cs = kb.text.to_chars(text)
-    let len = cs.len()
+    let len = kb.text.char_count(text)
     let mut_i = len
-    while mut_i > 0 && kb.text.is_ws_cp(cs[mut_i - 1]) {
-        mut_i -= 1
+    let mut_at = text.len()
+    while mut_i > 0 && mut_at > 0 {
+        let p = kb.text.prev_boundary(text, mut_at)
+        if kb.text.is_ws_cp(std.text.decode_char(text, p).c) {
+            mut_i -= 1
+            mut_at = p
+        } else {
+            break
+        }
     }
-    if mut_i > 0 {
-        let p = cs[mut_i - 1]
-        let word_c = kb.text.is_letter_cp(p) || kb.text.is_digit_cp(p) || p == '-'
+    if mut_i > 0 && mut_at > 0 {
+        let p = kb.text.prev_boundary(text, mut_at)
+        let prev = std.text.decode_char(text, p).c
+        let word_c = kb.text.is_letter_cp(prev) || kb.text.is_digit_cp(prev) || prev == '-'
         if !word_c {
             mut_i -= 1
         } else {
-            while mut_i > 0 {
-                let c = cs[mut_i - 1]
+            while mut_i > 0 && mut_at > 0 {
+                let p2 = kb.text.prev_boundary(text, mut_at)
+                let c = std.text.decode_char(text, p2).c
                 if kb.text.is_letter_cp(c) || kb.text.is_digit_cp(c) || c == '-' {
                     mut_i -= 1
+                    mut_at = p2
                 } else {
                     break
                 }
