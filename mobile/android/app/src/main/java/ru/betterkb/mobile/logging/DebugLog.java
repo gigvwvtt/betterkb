@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -36,6 +37,7 @@ public final class DebugLog {
     private static volatile Thread worker;
     private static volatile boolean running;
     private static final AtomicLong dropped = new AtomicLong();
+    private static final AtomicLong sinkErrors = new AtomicLong();
 
     private DebugLog() {}
 
@@ -70,21 +72,40 @@ public final class DebugLog {
         if (app == null) app = context;
         synchronized (LOCK) {
             if (initialized) return;
-            ArrayBlockingQueue<LogEvent> q = new ArrayBlockingQueue<>(config.queueCapacity);
-            List<LogSink> copy = new ArrayList<>(configuredSinks);
-            queue = q;
-            sinks = copy;
-            minLevel = config.minLevel;
-            enabled = true;
-            initialized = true;
-            running = true;
-            Thread t = new Thread(() -> runWorker(q, copy), "betterkb-log");
-            t.setDaemon(true);
-            worker = t;
-            t.start();
+            startLocked(config, configuredSinks);
             long now = System.currentTimeMillis();
             enqueue(new LogEvent(now, LogLevel.INFO, SESSION_TAG, buildSessionHeader(app, now)));
         }
+    }
+
+    /** Test seam: starts the same worker/sinks without Android context plumbing. */
+    static void configureForTests(DebugLogConfig config, List<LogSink> configuredSinks) {
+        if (!BuildConfig.DEBUG || config == null || !config.enabled
+                || configuredSinks == null || configuredSinks.isEmpty()) {
+            return;
+        }
+        synchronized (LOCK) {
+            if (initialized) return;
+            startLocked(config, configuredSinks);
+        }
+    }
+
+    private static void startLocked(DebugLogConfig config, List<LogSink> configuredSinks) {
+        ArrayBlockingQueue<LogEvent> q = new ArrayBlockingQueue<>(config.queueCapacity);
+        List<LogSink> copy = new ArrayList<>(configuredSinks);
+        queue = q;
+        sinks = copy;
+        minLevel = config.minLevel;
+        DebugMetrics.configure(true, DebugMetrics.DEFAULT_CAPACITY);
+        dropped.set(0L);
+        sinkErrors.set(0L);
+        enabled = true;
+        initialized = true;
+        running = true;
+        Thread t = new Thread(() -> runWorker(q, copy), "betterkb-log");
+        t.setDaemon(true);
+        worker = t;
+        t.start();
     }
 
     public static void d(String tag, String message) { log(LogLevel.DEBUG, tag, message, null); }
@@ -110,6 +131,36 @@ public final class DebugLog {
         return dropped.get();
     }
 
+    public static long sinkErrorCount() {
+        return sinkErrors.get();
+    }
+
+    /** Enqueue a sync barrier and wait until the worker flushes all earlier events. */
+    public static boolean flush(long timeoutMs) {
+        if (!BuildConfig.DEBUG || !enabled) return false;
+        ArrayBlockingQueue<LogEvent> q = queue;
+        if (q == null) return false;
+        long timeout = Math.max(1L, timeoutMs);
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeout);
+        CountDownLatch latch = new CountDownLatch(1);
+        LogEvent barrier = new LogEvent(System.currentTimeMillis(), LogLevel.DEBUG, "", "", latch::countDown);
+        while (!q.offer(barrier)) {
+            if (System.nanoTime() >= deadline) return false;
+            try {
+                Thread.sleep(2L);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        try {
+            return latch.await(timeout, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
     /** Flush queued events and close sinks; used by tests and process teardown. */
     public static void shutdown() {
         Thread t;
@@ -133,6 +184,7 @@ public final class DebugLog {
             worker = null;
             sinks = new ArrayList<>();
             minLevel = LogLevel.DEBUG;
+            DebugMetrics.configure(false, DebugMetrics.DEFAULT_CAPACITY);
         }
     }
 
@@ -153,6 +205,7 @@ public final class DebugLog {
         if (q == null) return false;
         if (!q.offer(event)) {
             dropped.incrementAndGet();
+            DebugMetrics.increment("logging.queue_dropped");
             return false;
         }
         return true;
@@ -164,6 +217,7 @@ public final class DebugLog {
         } catch (RuntimeException ignored) {
         }
         List<LogEvent> batch = new ArrayList<>(64);
+        List<Runnable> barriers = new ArrayList<>(2);
         while (running || !q.isEmpty()) {
             try {
                 LogEvent first = q.poll(200L, TimeUnit.MILLISECONDS);
@@ -171,10 +225,16 @@ public final class DebugLog {
                 batch.add(first);
                 q.drainTo(batch, 63);
                 for (LogEvent event : batch) {
+                    if (event.barrier != null) {
+                        barriers.add(event.barrier);
+                        continue;
+                    }
                     for (LogSink sink : activeSinks) {
                         try {
                             sink.write(event);
                         } catch (Throwable ignored) {
+                            sinkErrors.incrementAndGet();
+                            DebugMetrics.increment("logging.sink_error");
                         }
                     }
                 }
@@ -183,8 +243,17 @@ public final class DebugLog {
                     try {
                         sink.flush();
                     } catch (Throwable ignored) {
+                        sinkErrors.incrementAndGet();
+                        DebugMetrics.increment("logging.sink_error");
                     }
                 }
+                for (Runnable barrier : barriers) {
+                    try {
+                        barrier.run();
+                    } catch (RuntimeException ignored) {
+                    }
+                }
+                barriers.clear();
             } catch (InterruptedException ignored) {
             } catch (Throwable ignored) {
             }

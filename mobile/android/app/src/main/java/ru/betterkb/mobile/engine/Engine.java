@@ -19,6 +19,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import ru.betterkb.mobile.logging.DebugLog;
+import ru.betterkb.mobile.logging.DebugMetrics;
 
 /** Parsed view of the Blood keyboard engine state and layout. */
 public final class Engine implements AutoCloseable {
@@ -193,9 +194,16 @@ public final class Engine implements AutoCloseable {
             refresh();
             long t3 = System.nanoTime();
             if (DebugLog.isEnabled()) {
-                DebugLog.d(DebugLog.PERF_TAG, "engine init native=" + ((t1 - t0) / 1_000_000L)
-                        + "ms state=" + ((t2 - t1) / 1_000_000L)
-                        + "ms refresh=" + ((t3 - t2) / 1_000_000L) + "ms");
+                long nativeMs = (t1 - t0) / 1_000_000L;
+                long stateMs = (t2 - t1) / 1_000_000L;
+                long refreshMs = (t3 - t2) / 1_000_000L;
+                DebugMetrics.observe("engine.init_native_ms", nativeMs);
+                DebugMetrics.observe("engine.init_state_ms", stateMs);
+                DebugMetrics.observe("engine.init_refresh_ms", refreshMs);
+                DebugMetrics.observe("engine.init_total_ms", nativeMs + stateMs + refreshMs);
+                DebugLog.d(DebugLog.PERF_TAG, "engine init native=" + nativeMs
+                        + "ms state=" + stateMs
+                        + "ms refresh=" + refreshMs + "ms");
             }
             candidateExecutor.execute(() -> {
                 if (nativeEngine.isOpen()) nativeEngine.fastStateJson();
@@ -240,10 +248,17 @@ public final class Engine implements AutoCloseable {
             long t0 = System.nanoTime();
             String state = nativeEngine.exportState();
             if (state == null || state.isEmpty()) return;
-            stateFile.write(state);
+            boolean wrote = stateFile.write(state);
             long ms = (System.nanoTime() - t0) / 1_000_000L;
-            if (DebugLog.isEnabled() && ms >= 4) {
-                DebugLog.d(DebugLog.PERF_TAG, "saveState " + state.length() + " chars " + ms + "ms");
+            if (DebugLog.isEnabled()) {
+                DebugMetrics.observe("engine.save_ms", ms);
+                if (!wrote) DebugMetrics.increment("storage.state_write_fail");
+                if (ms >= 4) {
+                    DebugLog.d(DebugLog.PERF_TAG, "saveState " + state.length() + " chars " + ms + "ms");
+                }
+                if (!wrote) {
+                    DebugLog.w(DebugLog.PERF_TAG, "ev=storage.state_write_fail chars=" + state.length() + " ms=" + ms);
+                }
             }
         }
     }
@@ -265,6 +280,12 @@ public final class Engine implements AutoCloseable {
 
     public boolean isOpen() {
         return nativeEngine.isOpen();
+    }
+
+    /** Core structured metric snapshot for the debug-only export path. */
+    public String metricsSnapshot() {
+        if (!DebugLog.isEnabled() || !nativeEngine.isOpen()) return "";
+        return nativeEngine.metricsSnapshot();
     }
 
     /** Releases transient native undo/gesture history on memory pressure. */

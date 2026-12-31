@@ -2,6 +2,9 @@ package ru.betterkb.mobile.input;
 
 import android.view.inputmethod.InputConnection;
 
+import ru.betterkb.mobile.logging.DebugLog;
+import ru.betterkb.mobile.logging.DebugMetrics;
+
 /**
  * Mirrors the engine text into the host field using the smallest suffix edit
  * and filters self-triggered selection updates.
@@ -65,7 +68,11 @@ public final class ImeTextMirror {
         syncing = true;
         try {
             ic.setSelection(start, end);
-        } catch (RuntimeException ignored) {
+        } catch (RuntimeException ex) {
+            if (DebugLog.isEnabled()) {
+                DebugMetrics.increment("exception.selection_sync");
+                DebugLog.w("betterkb.input", "ev=exception.selection_sync", ex);
+            }
         } finally {
             syncing = false;
         }

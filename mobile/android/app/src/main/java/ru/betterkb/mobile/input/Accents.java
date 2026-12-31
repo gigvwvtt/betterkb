@@ -11,6 +11,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+import ru.betterkb.mobile.logging.DebugLog;
+import ru.betterkb.mobile.logging.DebugMetrics;
+
 /** Long-press accent alternatives loaded from data/accents.tsv. */
 public final class Accents {
     private static Accents instance;
@@ -35,7 +38,11 @@ public final class Accents {
                 }
                 langMap.put(p[1], list);
             }
-        } catch (Exception ignored) {
+        } catch (Exception ex) {
+            if (DebugLog.isEnabled()) {
+                DebugMetrics.increment("exception.accents_load");
+                DebugLog.w("betterkb.input", "ev=exception.accents_load", ex);
+            }
         }
     }
 

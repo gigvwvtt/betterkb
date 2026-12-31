@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import ru.betterkb.mobile.logging.DebugLog;
+import ru.betterkb.mobile.logging.DebugMetrics;
 
 /** Process-wide shared Blood engine so IME, activity and settings load data once. */
 public final class EngineHolder {
@@ -42,7 +43,9 @@ public final class EngineHolder {
             created.flushState();
         }
         if (DebugLog.isEnabled()) {
-            DebugLog.d(DebugLog.PERF_TAG, "EngineHolder open " + ((System.nanoTime() - t0) / 1_000_000L) + "ms");
+            long openMs = (System.nanoTime() - t0) / 1_000_000L;
+            DebugMetrics.observe("engine.cold_open_ms", openMs);
+            DebugLog.d(DebugLog.PERF_TAG, "EngineHolder open " + openMs + "ms");
             DebugLog.session("engine.ready lang=" + created.lang()
                     + " mode=" + created.mode()
                     + " theme=" + created.theme().key
@@ -62,6 +65,7 @@ public final class EngineHolder {
             try {
                 built = create(app);
             } catch (Throwable ex) {
+                if (DebugLog.isEnabled()) DebugMetrics.increment("exception.engine_init");
                 DebugLog.e("betterkb", "engine init failed", ex);
             }
             List<Listener> ready;

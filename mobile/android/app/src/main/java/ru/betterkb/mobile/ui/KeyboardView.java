@@ -21,6 +21,7 @@ import ru.betterkb.mobile.panels.PanelMode;
 import ru.betterkb.mobile.panels.QuickActionsPanel;
 import ru.betterkb.mobile.input.PunctuationCycle;
 import ru.betterkb.mobile.logging.DebugLog;
+import ru.betterkb.mobile.logging.DebugMetrics;
 
 import java.util.List;
 
@@ -132,9 +133,14 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
     public void setSpaceLabelMode(String mode) {
         String value = "app".equals(mode) || "off".equals(mode) ? mode : "layout";
         if (value.equals(spaceLabelMode)) return;
+        String old = spaceLabelMode;
         spaceLabelMode = value;
         getContext().getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE)
                 .edit().putString("space_label", spaceLabelMode).apply();
+        if (DebugLog.isEnabled()) {
+            DebugMetrics.increment("state.space_label.change");
+            DebugLog.i("betterkb.state", "ev=space_label.change from=" + old + " to=" + spaceLabelMode);
+        }
         invalidate();
     }
 
@@ -145,10 +151,15 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
     public void setKeyboardSize(String key) {
         String normalized = KeyboardSize.normalize(key);
         if (normalized.equals(sizeKey)) return;
+        String old = sizeKey;
         sizeKey = normalized;
         sizeScale = KeyboardSize.factor(sizeKey);
         getContext().getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE)
                 .edit().putString("keyboard_size", sizeKey).apply();
+        if (DebugLog.isEnabled()) {
+            DebugMetrics.increment("state.layout_size.change");
+            DebugLog.i("betterkb.state", "ev=layout.size.change from=" + old + " to=" + sizeKey);
+        }
         requestLayout();
                 invalidate();
     }
@@ -169,9 +180,14 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
 
     public void setOneHandedSide(String side) {
         String value = normalizeOneHandedSide(side);
+        String old = oneHandedSide;
         oneHandedSide = value;
         getContext().getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE)
                 .edit().putString("one_handed_side", value).apply();
+        if (DebugLog.isEnabled()) {
+            DebugMetrics.increment("state.one_handed.change");
+            DebugLog.i("betterkb.state", "ev=one_handed.change from=" + old + " to=" + value);
+        }
         router.resetTouch();
         reloadFromState();
         requestLayout();
@@ -381,7 +397,11 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
         if (feedback.vibrateEnabled() && !feedback.hapticTicksOn()) {
             try {
                 performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-            } catch (Exception ignored) {
+            } catch (Exception ex) {
+                if (DebugLog.isEnabled()) {
+                    DebugMetrics.increment("exception.haptic");
+                    DebugLog.w("betterkb.ui", "ev=exception.haptic", ex);
+                }
             }
         }
     }
@@ -492,8 +512,13 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
             return;
         }
         if (!code.equals(engine.lang())) {
+            String old = engine.lang();
             engine.setLanguage(code);
             lastText = engine.text();
+            if (DebugLog.isEnabled()) {
+                DebugMetrics.increment("state.language.change");
+                DebugLog.i("betterkb.state", "ev=language.change from=" + old + " to=" + code);
+            }
             invalidate();
         }
     }
@@ -505,9 +530,14 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
 
     public void toggleLanguage() {
         if (!isReady()) return;
+        String old = engine.lang();
         if (engine.toggleLanguage()) {
             getContext().getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE)
                     .edit().putString("language", engine.lang()).apply();
+            if (DebugLog.isEnabled()) {
+                DebugMetrics.increment("state.language.change");
+                DebugLog.i("betterkb.state", "ev=language.change from=" + old + " to=" + engine.lang());
+            }
             afterChange();
         }
     }
@@ -530,6 +560,10 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
             engine.setTheme(next.key);
         }
         rememberTheme();
+        if (DebugLog.isEnabled()) {
+            DebugMetrics.increment("state.theme.change");
+            DebugLog.i("betterkb.state", "ev=theme.change from=" + current + " to=" + engine.theme().key);
+        }
         invalidate();
         if (listener != null) listener.onThemeChanged(engine.theme());
         return engine.theme().name;
@@ -537,9 +571,14 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
 
     public boolean setTheme(String keyOrName) {
         if (!isReady()) return false;
+        String old = engine.theme().key;
         boolean ok = engine.setTheme(keyOrName);
         if (ok) {
             rememberTheme();
+            if (DebugLog.isEnabled()) {
+                DebugMetrics.increment("state.theme.change");
+                DebugLog.i("betterkb.state", "ev=theme.change from=" + old + " to=" + engine.theme().key);
+            }
             if (listener != null) listener.onThemeChanged(engine.theme());
             invalidate();
         }
@@ -755,7 +794,10 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
 
     public void openAction(String action) {
         if (listener == null || action == null) return;
-        if (DebugLog.isEnabled()) logPerf("action=" + action);
+        if (DebugLog.isEnabled()) {
+            DebugMetrics.increment("action." + action);
+            logPerf("action=" + action);
+        }
         switch (action) {
             case "emoji": toggleEmojiPanel(); break;
             case "clipboard": setPanelMode(PanelMode.CLIPBOARD); break;
@@ -781,7 +823,10 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
         if (!isReady() || !engine.flag("flag_one_handed")) return;
         String current = oneHandedSide();
         String target = current.equals(side) ? "off" : side;
-        if (DebugLog.isEnabled()) logPerf("oneHanded side=" + target);
+        if (DebugLog.isEnabled()) {
+            DebugMetrics.increment("gesture.two_finger.one_handed");
+            logPerf("oneHanded side=" + target);
+        }
         setOneHandedSide(target);
         hapticGestureTick();
         feedback();
@@ -797,9 +842,16 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
     @Override
     public void setPanelMode(PanelMode mode) {
         boolean wasRow = isEmojiSearchRowMode();
+        PanelMode old = panelMode;
         panelMode = mode;
         emojiPanel.onModeChanged();
         clipboardPanel.onModeChanged();
+        if (DebugLog.isEnabled() && old != mode) {
+            String name = mode.name().toLowerCase(java.util.Locale.US);
+            DebugMetrics.increment("panel.open." + name);
+            DebugLog.i("betterkb.panel", "ev=panel.change from=" + old.name().toLowerCase(java.util.Locale.US)
+                    + " to=" + name);
+        }
         if (wasRow != isEmojiSearchRowMode()) requestLayout();
         invalidate();
     }

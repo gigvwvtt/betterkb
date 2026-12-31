@@ -9,6 +9,9 @@ import android.os.Looper;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import ru.betterkb.mobile.logging.DebugLog;
+import ru.betterkb.mobile.logging.DebugMetrics;
+
 /** Listens to the system clipboard and delivers non-empty entries off the main thread. */
 public final class ClipboardWatcher {
     public interface Listener {
@@ -48,7 +51,11 @@ public final class ClipboardWatcher {
                         main.post(() -> {
                             if (listener.canRecord()) listener.onClipboardText(text);
                         });
-                    } catch (RuntimeException ignored) {
+                    } catch (RuntimeException ex) {
+                        if (DebugLog.isEnabled()) {
+                            DebugMetrics.increment("exception.clipboard_read");
+                            DebugLog.w("betterkb.input", "ev=exception.clipboard_read", ex);
+                        }
                     }
                 });
             };
@@ -60,7 +67,11 @@ public final class ClipboardWatcher {
         if (clipboardManager != null && clipListener != null) {
             try {
                 clipboardManager.removePrimaryClipChangedListener(clipListener);
-            } catch (Exception ignored) {
+            } catch (Exception ex) {
+                if (DebugLog.isEnabled()) {
+                    DebugMetrics.increment("exception.clipboard_listener");
+                    DebugLog.w("betterkb.input", "ev=exception.clipboard_listener", ex);
+                }
             }
         }
         clipListener = null;

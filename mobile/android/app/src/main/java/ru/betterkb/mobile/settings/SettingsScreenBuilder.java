@@ -18,6 +18,8 @@ import androidx.preference.SeekBarPreference;
 
 import ru.betterkb.mobile.R;
 import ru.betterkb.mobile.engine.Engine;
+import ru.betterkb.mobile.logging.DebugLog;
+import ru.betterkb.mobile.logging.DebugMetrics;
 import ru.betterkb.mobile.ui.KeyboardSize;
 import ru.betterkb.mobile.ui.UiDialogs;
 
@@ -45,6 +47,13 @@ public final class SettingsScreenBuilder {
         this.engine = engine;
         this.prefs = prefs;
         this.host = host;
+    }
+
+    private static void logSettingChange(String key, Object value) {
+        if (!DebugLog.isEnabled()) return;
+        DebugMetrics.increment("state.setting.change");
+        DebugMetrics.increment("state.setting." + key);
+        DebugLog.i("betterkb.state", "ev=setting.change key=" + key + " value=" + String.valueOf(value));
     }
 
     public void build(PreferenceScreen screen) {
@@ -82,7 +91,11 @@ public final class SettingsScreenBuilder {
         enable.setOnPreferenceClickListener(p -> {
             try {
                 context.startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS));
-            } catch (Exception ignored) {
+            } catch (Exception ex) {
+                if (DebugLog.isEnabled()) {
+                    DebugMetrics.increment("exception.settings_intent");
+                    DebugLog.w("betterkb.settings", "ev=exception.settings_intent", ex);
+                }
                 showPicker();
             }
             return true;
@@ -120,6 +133,7 @@ public final class SettingsScreenBuilder {
             prefs.edit().putString("language", code).apply();
             engine.flushState();
             ((ListPreference) p).setValue(code);
+            logSettingChange("language", code);
             host.notifyService();
             return true;
         });
@@ -129,6 +143,7 @@ public final class SettingsScreenBuilder {
             boolean on = Boolean.TRUE.equals(v);
             engine.setPhonetic(on);
             engine.flushState();
+            logSettingChange("phonetic", on);
             host.notifyService();
             return true;
         });
@@ -145,6 +160,7 @@ public final class SettingsScreenBuilder {
             String key = String.valueOf(v);
             prefs.edit().putString("keyboard_size", key).apply();
             ((ListPreference) p).setValue(key);
+            logSettingChange("keyboard_size", key);
             host.notifyService();
             return true;
         });
@@ -161,6 +177,7 @@ public final class SettingsScreenBuilder {
             String mode = String.valueOf(v);
             prefs.edit().putString("space_label", mode).apply();
             ((ListPreference) p).setValue(mode);
+            logSettingChange("space_label", mode);
             host.notifyService();
             return true;
         });
@@ -170,6 +187,7 @@ public final class SettingsScreenBuilder {
                 prefs.getBoolean("boxed_keys", false));
         boxed.setOnPreferenceChangeListener((p, v) -> {
             prefs.edit().putBoolean("boxed_keys", Boolean.TRUE.equals(v)).apply();
+            logSettingChange("boxed_keys", Boolean.TRUE.equals(v));
             host.notifyService();
             return true;
         });
@@ -188,6 +206,7 @@ public final class SettingsScreenBuilder {
                 if (!"left".equals(side) && !"right".equals(side)) side = "off";
                 prefs.edit().putString("one_handed_side", side).apply();
                 ((ListPreference) p).setValue(side);
+                logSettingChange("one_handed_side", side);
                 host.notifyService();
                 return true;
             });
@@ -205,6 +224,7 @@ public final class SettingsScreenBuilder {
             String file = String.valueOf(v);
             prefs.edit().putString("keyboard_font", file).apply();
             ((ListPreference) p).setValue(file);
+            logSettingChange("keyboard_font", file);
             host.notifyService();
             return true;
         });
@@ -228,6 +248,7 @@ public final class SettingsScreenBuilder {
                 prefs.edit().putString("theme", key).apply();
                 engine.flushState();
                 ((ListPreference) p).setValue(key);
+                logSettingChange("theme", key);
                 host.notifyService();
             }
             return true;
@@ -283,6 +304,7 @@ public final class SettingsScreenBuilder {
                 boolean on = Boolean.TRUE.equals(v);
                 engine.setIncognito(on);
                 engine.flushState();
+                logSettingChange("incognito", on);
                 host.notifyService();
                 host.toast(context.getString(on
                         ? R.string.feedback_incognito_on
@@ -344,6 +366,10 @@ public final class SettingsScreenBuilder {
             if (!w.isEmpty()) {
                 action.accept(w);
                 engine.flushState();
+                if (DebugLog.isEnabled()) {
+                    DebugMetrics.increment("dictionary.action");
+                    DebugLog.i("betterkb.state", "ev=dictionary.action key=" + key);
+                }
                 host.notifyService();
                 host.toast(done + ": " + w);
             }
@@ -400,6 +426,7 @@ public final class SettingsScreenBuilder {
             boolean on = Boolean.TRUE.equals(v);
             engine.setSetting(key, on);
             engine.flushState();
+            logSettingChange(key, on);
             host.notifyService();
             if ("flag_haptic_ticks".equals(key)) syncHapticDurationPreference();
             return true;
@@ -414,6 +441,7 @@ public final class SettingsScreenBuilder {
                 prefs.getBoolean("sound", true));
         sound.setOnPreferenceChangeListener((p, v) -> {
             prefs.edit().putBoolean("sound", Boolean.TRUE.equals(v)).apply();
+            logSettingChange("sound", Boolean.TRUE.equals(v));
             host.notifyService();
             return true;
         });
@@ -422,6 +450,7 @@ public final class SettingsScreenBuilder {
                 prefs.getBoolean("vibrate", true));
         vibrate.setOnPreferenceChangeListener((p, v) -> {
             prefs.edit().putBoolean("vibrate", Boolean.TRUE.equals(v)).apply();
+            logSettingChange("vibrate", Boolean.TRUE.equals(v));
             host.notifyService();
             return true;
         });
@@ -436,7 +465,9 @@ public final class SettingsScreenBuilder {
         volume.setValue(prefs.getInt("sound_volume", 60));
         volume.setOnPreferenceChangeListener((p, v) -> {
             int value = v instanceof Integer ? (Integer) v : 60;
-            prefs.edit().putInt("sound_volume", Math.max(0, Math.min(100, value))).apply();
+            int clamped = Math.max(0, Math.min(100, value));
+            prefs.edit().putInt("sound_volume", clamped).apply();
+            logSettingChange("sound_volume", clamped);
             host.notifyService();
             return true;
         });
@@ -464,6 +495,7 @@ public final class SettingsScreenBuilder {
             value = HapticSettings.clampDuration(value);
             prefs.edit().putInt(HapticSettings.DURATION_KEY, value).apply();
             duration.setSummary(context.getString(R.string.haptic_duration_summary, value));
+            logSettingChange("haptic_duration", value);
             host.notifyService();
             return true;
         });
@@ -492,6 +524,7 @@ public final class SettingsScreenBuilder {
             boolean on = Boolean.TRUE.equals(v);
             engine.setSetting(key, on);
             engine.flushState();
+            logSettingChange(key, on);
             host.notifyService();
             return true;
         });
