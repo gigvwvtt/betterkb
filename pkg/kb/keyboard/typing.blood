@@ -143,11 +143,14 @@ pub fn insert_letter(mut k: Keyboard, c: u32) {
     let eff = effective_shift(k)
     let cp = if eff == .Off { kb.text.lower_cp(c) } else { kb.text.upper_cp(c) }
     let s = std.text.from_scalar(cp)
-    let l = layout(k)
-    match l.key_by_label(std.text.from_scalar(kb.text.lower_cp(cp))) {
-        .Some(key) => {
-            k.word_tap_x.push(key.x + k.tap_dx * key.width)
-            k.word_tap_y.push(key.y + k.tap_dy * key.height)
+    let id: kb.layout.LayoutId = match k.lang {
+        .Ru => if k.phonetic { .RuPhonetic } else { .Ru },
+        .En => .En,
+    }
+    match kb.layout.letter_metrics(id, std.text.from_scalar(kb.text.lower_cp(cp))) {
+        .Some(m) => {
+            k.word_tap_x.push(m.0 + k.tap_dx * m.2)
+            k.word_tap_y.push(m.1 + k.tap_dy * m.3)
         }
         .None => {}
     }

@@ -122,10 +122,7 @@ fn cmd_next(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Env, std.sys.Stdio
             return 0
         }
         let k = load_keyboard(parts[0].clone())?
-        k.editor.text = text.clone()
-        let n = kb.text.char_count(text)
-        k.editor.sel_start = n
-        k.editor.sel_end = n
+        k.editor.set_text(text.clone())
         kb.keyboard.refresh_candidates(mut k)
         let s = ""
         for w in k.candidates {

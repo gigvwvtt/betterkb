@@ -8,11 +8,44 @@ pub const RU_ALPHABET: str = "абвгдеёжзийклмнопрстуфхцч
 pub const EN_ALPHABET: str = "abcdefghijklmnopqrstuvwxyz"
 
 pub fn char_count(s: str) -> u64 {
-    let n = 0
-    for _c in s.chars() {
+    let n: u64 = 0
+    let at: u64 = 0
+    let len = s.len()
+    while at < len {
+        let b = s.byte(at)
+        if b < 0x80 {
+            at += 1
+        } else if b < 0xE0 {
+            at += 2
+        } else if b < 0xF0 {
+            at += 3
+        } else {
+            at += 4
+        }
         n += 1
     }
     n
+}
+
+/// Byte offset of code point index `idx`, clamped to `s.len()`.
+pub fn char_to_byte(s: str, idx: u64) -> u64 {
+    let at: u64 = 0
+    let i: u64 = 0
+    let len = s.len()
+    while at < len && i < idx {
+        let b = s.byte(at)
+        if b < 0x80 {
+            at += 1
+        } else if b < 0xE0 {
+            at += 2
+        } else if b < 0xF0 {
+            at += 3
+        } else {
+            at += 4
+        }
+        i += 1
+    }
+    at
 }
 
 /// Decode a string into Unicode scalar values.
@@ -380,22 +413,38 @@ pub fn is_sentence_end(s: str) -> bool {
     !s.is_empty()
 }
 
-/// Split on ASCII whitespace, dropping empty pieces.
+/// Split on whitespace (ASCII space/tab/LF/CR plus U+00A0), dropping empty pieces.
 pub fn split_ws(s: str) -> Vec<str> {
     let out: Vec<str> = []
-    let cur = ""
-    for c in s.chars() {
-        if is_ws_cp(c) {
-            if !cur.is_empty() {
-                out.push(cur)
-                cur = ""
-            }
+    let len = s.len()
+    let start: u64 = 0
+    let i: u64 = 0
+    let have = false
+    while i < len {
+        let b = s.byte(i)
+        let mut_step: u64 = 1
+        let is_ws = if b == 32 || b == 9 || b == 10 || b == 13 {
+            true
+        } else if b == 0xC2 && i + 1 < len && s.byte(i + 1) == 0xA0 {
+            mut_step = 2
+            true
         } else {
-            std.text.push_scalar(mut cur, c)
+            false
+        }
+        if is_ws {
+            if have {
+                out.push(s[start..i].clone())
+                have = false
+            }
+            i += mut_step
+            start = i
+        } else {
+            have = true
+            i += 1
         }
     }
-    if !cur.is_empty() {
-        out.push(cur)
+    if have {
+        out.push(s[start..len].clone())
     }
     out
 }
@@ -436,43 +485,39 @@ pub fn prev_boundary(s: str, at: u64) -> u64 {
 
 /// Character at code point index `i` (0-based), as a u32.
 pub fn cp_index(s: str, i: u64) -> u32 {
-    let at = 0
-    let n = 0
-    while at < s.len() {
-        let d = std.text.decode_char(s, at)
-        if n == i {
-            return d.c
-        }
-        n += 1
-        at += d.len
+    let at = char_to_byte(s, i)
+    if at >= s.len() {
+        return 0
     }
-    0
+    std.text.decode_char(s, at).c
 }
 
 /// Slice by character (code point) indices.
 pub fn char_slice(s: str, start: u64, end: u64) -> str {
-    let at = 0
-    let n = 0
-    let b0 = 0
-    let b1 = s.len()
-    let got0 = false
-    while at < s.len() {
+    let at: u64 = 0
+    let n: u64 = 0
+    let b0: u64 = s.len()
+    let len = s.len()
+    while at < len {
         if n == start {
             b0 = at
-            got0 = true
         }
         if n == end {
-            b1 = at
-            return s[b0..b1].clone()
+            return s[b0..at].clone()
         }
-        let d = std.text.decode_char(s, at)
-        at += d.len
+        let b = s.byte(at)
+        if b < 0x80 {
+            at += 1
+        } else if b < 0xE0 {
+            at += 2
+        } else if b < 0xF0 {
+            at += 3
+        } else {
+            at += 4
+        }
         n += 1
     }
-    if !got0 {
-        b0 = s.len()
-    }
-    s[b0..s.len()].clone()
+    s[b0..len].clone()
 }
 
 test "case folding covers ASCII and Cyrillic" {
@@ -530,4 +575,21 @@ test "word helpers" {
     assert kb.text.cp_index("ёжик", 0) == 1105
     assert kb.text.is_separator_cp(' ') && kb.text.is_separator_cp('.')
     assert !kb.text.is_separator_cp('a') && !kb.text.is_separator_cp('-')
+}
+
+test "char offsets handle mixed utf8 widths" {
+    let s = "aё😀x"
+    assert kb.text.char_count(s) == 4
+    assert kb.text.char_to_byte(s, 0) == 0
+    assert kb.text.char_to_byte(s, 1) == 1
+    assert kb.text.char_to_byte(s, 2) == 3
+    assert kb.text.char_to_byte(s, 3) == 7
+    assert kb.text.char_to_byte(s, 4) == 8
+    assert kb.text.char_to_byte(s, 99) == 8
+    assert kb.text.cp_index(s, 2) == 0x1F600
+    assert kb.text.cp_index(s, 3) == 'x'
+    assert kb.text.cp_index(s, 99) == 0
+    assert kb.text.char_slice(s, 1, 3) == "ё😀"
+    assert kb.text.char_slice(s, 2, 99) == "😀x"
+    assert kb.text.char_slice(s, 99, 99) == ""
 }
