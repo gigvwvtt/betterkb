@@ -1,0 +1,341 @@
+namespace kb.row_logic
+
+// Context scoring, reranking, split/close alternatives and the enforce rule.
+
+pub fn context_score(word: str, text: str, next: kb.nextword.NextWords) -> i64 {
+    if word.is_empty() || text.is_empty() || word.contains(" ") {
+        return 0
+    }
+    let t = if text.ends_with(" ") { text.clone() } else { "${text} " }
+    context_score_ctx(kb.nextword.context(t), word, next)
+}
+
+fn context_score_ctx(ctx: (Option<str>, Option<str>), word: str, next: kb.nextword.NextWords) -> i64 {
+    let model = match next.model {
+        .Some(m) => m,
+        .None => return 0,
+    }
+    if word.is_empty() || word.contains(" ") {
+        return 0
+    }
+    let p1 = match ctx.1.clone() {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    if p1.starts_with("\u{0}") {
+        return 0
+    }
+    let lc = lower(word)
+    let p2: Option<str> = match ctx.0.clone() {
+        .Some(v) => {
+            if v.starts_with("\u{0}") { .None } else { .Some(v) }
+        }
+        .None => .None,
+    }
+    match p2 {
+        .Some(a) => {
+            let tr = model.trigram_rank(a, p1.clone(), lc.clone())
+            if tr >= 0 {
+                return 20 - tr
+            }
+        }
+        .None => {}
+    }
+    let br = model.bigram_rank(p1, lc)
+    if br >= 0 {
+        return 10 - br
+    }
+    0
+}
+
+pub fn rerank(entries: [str], selected: u64, text: str, next: kb.nextword.NextWords) -> Vec<str> {
+    let orig: Vec<str> = []
+    for e in entries {
+        orig.push(e.clone())
+    }
+    if entries.len() < 4 || next.model.is_none() || text.trim().is_empty() {
+        return orig
+    }
+    let i_max: u64 = if selected + 1 > 2 { selected + 1 } else { 2 }
+    if i_max >= entries.len() - 1 {
+        return orig
+    }
+    let model = match next.model {
+        .Some(m) => m,
+        .None => return orig,
+    }
+    let ctx_text = if text.ends_with(" ") { text.clone() } else { "${text} " }
+    let ctx = kb.nextword.context(ctx_text)
+    let p1 = match ctx.1.clone() {
+        .Some(v) => v,
+        .None => return orig,
+    }
+    if p1.starts_with("\u{0}") {
+        return orig
+    }
+    let p1_id = model.id(p1)
+    if p1_id < 0 {
+        return orig
+    }
+    let p2_id: i64 = match ctx.0.clone() {
+        .Some(v) => {
+            if v.starts_with("\u{0}") { -1 } else { model.id(v) }
+        }
+        .None => -1,
+    }
+    let scores: Vec<i64> = []
+    for _ in 0..entries.len() {
+        scores.push(0)
+    }
+    let any = false
+    let order: Vec<u64> = []
+    for i in i_max..entries.len() {
+        let s: i64 = 0
+        if !is_emoji(entries[i]) {
+            let cid = model.id(lower(entries[i]))
+            if p2_id >= 0 {
+                let tr = model.trigram_rank_ids(p2_id, p1_id, cid)
+                if tr >= 0 {
+                    s = 20 - tr
+                }
+            }
+            if s == 0 {
+                let br = model.bigram_rank_ids(p1_id, cid)
+                if br >= 0 {
+                    s = 10 - br
+                }
+            }
+        }
+        scores[i] = s
+        if s > 0 {
+            any = true
+        }
+        order.push(i)
+    }
+    if !any {
+        return orig
+    }
+    // insertion sort by score desc, then original index asc
+    for i in 1..order.len() {
+        let key = order[i]
+        let mut_j = i
+        while mut_j > 0 {
+            let prev = order[mut_j - 1]
+            if scores[key] > scores[prev] || (scores[key] == scores[prev] && key < prev) {
+                order[mut_j] = prev
+                mut_j -= 1
+            } else {
+                break
+            }
+        }
+        order[mut_j] = key
+    }
+    let out = orig.clone()
+    for j in 0..order.len() {
+        out[i_max + j] = entries[order[j]].clone()
+    }
+    out
+}
+
+pub fn context_choice(entries: [str], selected: u64, text: str, next: kb.nextword.NextWords, dict: kb.dictionary.Dict, user_words: Set<str>, blocked: kb.blocked.Blocked, russian: bool) -> i64 {
+    if entries.len() < 3 || selected == 0 || selected >= entries.len() || text.is_empty() || next.model.is_none() {
+        return -1
+    }
+    if real_word(dict, user_words, blocked, entries[0]) || entries[0].contains(" ") {
+        return -1
+    }
+    let score = context_score(entries[selected], text, next)
+    let mut_threshold = CONTEXT_MARGIN + score - 1
+    let best: i64 = -1
+    for i in 1..entries.len() {
+        if i != selected && !is_emoji(entries[i]) && real_word(dict, user_words, blocked, entries[i]) {
+            let s = context_score(entries[i], text, next)
+            if s > mut_threshold {
+                best = i.to_i64()
+                mut_threshold = s
+            }
+        }
+    }
+    if score == 0 {
+        best
+    } else {
+        -1
+    }
+}
+
+pub fn text_before_entry(text: str, entry: str) -> Option<str> {
+    if text.is_empty() || entry.is_empty() {
+        return .None
+    }
+    let te = trimmed_end(text)
+    let el = kb.text.char_count(entry)
+    if te < el {
+        return .None
+    }
+    let start = te - el
+    if lower(kb.text.char_slice(text, start, te)) != lower(entry) {
+        return .None
+    }
+    .Some(kb.text.char_slice(text, 0, start))
+}
+
+pub fn previous_word(text: str) -> Option<str> {
+    if text.is_empty() {
+        return .None
+    }
+    let t = if text.ends_with(" ") { text.clone() } else { "${text} " }
+    let ctx = kb.nextword.context(t)
+    match ctx.1 {
+        .Some(v) => {
+            if v.starts_with("\u{0}") { .None } else { .Some(v) }
+        }
+        .None => .None,
+    }
+}
+
+pub fn split_fits(word: str, text: str, dict: kb.dictionary.Dict, next: kb.nextword.NextWords) -> bool {
+    let parts = split_spaces(word)
+    if parts.len() != 2 {
+        return false
+    }
+    let l1 = lower(parts[0])
+    let l2 = lower(parts[1])
+    let common1 = if kb.text.char_count(l1) == 1 {
+        contains_char(SPLIT_LETTERS, kb.text.cp_index(l1, 0))
+    } else {
+        dict.is_common(l1)
+    }
+    if !common1 || !dict.is_common(l2) {
+        return false
+    }
+    let model = match next.model {
+        .Some(m) => m,
+        .None => return true,
+    }
+    if SPLIT_TEST < 2 {
+        return true
+    }
+    let l1c = lower(parts[0])
+    let l2c = lower(parts[1])
+    let prev = previous_word(text)
+    if model.bigram_rank(l1c.clone(), l2c.clone()) >= 0 {
+        return true
+    }
+    match prev {
+        .Some(p) => {
+            if model.trigram_rank(p, l1c.clone(), l2c.clone()) >= 0 {
+                return true
+            }
+        }
+        .None => {}
+    }
+    if SPLIT_TEST < 3 {
+        return false
+    }
+    let r1: i64 = if kb.text.char_count(l1c) == 1 { 0 } else { model.rank_of(l1c) }
+    let r2 = model.rank_of(l2c)
+    r1 >= 0 && r2 >= 0 && r1 < SPLIT_RANK && r2 < SPLIT_RANK
+}
+
+pub fn close_alternative(entries: [str], selected: u64, typed: str, dict: kb.dictionary.Dict, user_words: Set<str>, blocked: kb.blocked.Blocked, russian: bool) -> i64 {
+    if typed.trim().is_empty() || typed.contains(" ") {
+        return -1
+    }
+    let lc = lower(typed.trim())
+    if kb.text.char_count(lc) < JUNK_MIN_LENGTH {
+        return -1
+    }
+    let best: i64 = -1
+    let best_dist: u64 = std.u64.MAX
+    for i in 1..entries.len() {
+        if i == selected {
+            continue
+        }
+        let c = entries[i].trim()
+        if kb.text.char_count(c) < 2 || c.contains(" ") || is_emoji(c) {
+            continue
+        }
+        if unwanted(c, typed, dict, user_words, russian) || blocked.is_blocked(c) {
+            continue
+        }
+        let l2 = lower(c)
+        let known = dictionary_word(dict, l2) || user_word(user_words, c) || user_word(user_words, l2)
+        if known {
+            let d = distance(lc, l2, JUNK_DISTANCE)
+            if d <= JUNK_DISTANCE && d < best_dist {
+                best = i.to_i64()
+                best_dist = d
+            }
+        }
+    }
+    best
+}
+
+pub fn enforce(entries: [str], selected: u64, dict: kb.dictionary.Dict, user_words: Set<str>, blocked: kb.blocked.Blocked, next: kb.nextword.NextWords, choices: kb.swipe_rank.ChoiceStore, russian: bool, rules: u64, text: Option<str>) -> Option<Decision> {
+    if entries.len() < 2 || selected >= entries.len() {
+        return .None
+    }
+    let top = entries[0]
+    let sel = entries[selected]
+    if selected != 0 && kb.text.char_count(top) == 1 && kb.text.is_letter_cp(kb.text.cp_index(top, 0)) {
+        if kb.text.char_count(sel.trim()) >= 2 {
+            return .Some(Decision { index: 0, rule: "letter" })
+        }
+        if rules >= 1 && russian {
+            if letter_word(top) {
+                return .Some(Decision { index: 0, rule: "letter-word" })
+            }
+            if !letter_word(sel) {
+                return .Some(Decision { index: 0, rule: "letter-nonword" })
+            }
+        }
+    }
+    if rules >= 4 && !top.is_empty() {
+        let prev: Option<str> = match text {
+            .Some(t) => previous_word(t),
+            .None => Option.None,
+        }
+        let preferred = kb.swipe_rank.typed_choice(choices, lower(top), prev)
+        let idx = match preferred {
+            .Some(p) => index_ignoring_case(entries, p),
+            .None => -1,
+        }
+        if idx >= 0 && idx.to_u64() != selected && !blocked.is_blocked(entries[idx.to_u64()]) {
+            return .Some(Decision { index: idx.to_u64(), rule: "learned-choice" })
+        }
+        if idx >= 0 && idx.to_u64() == selected {
+            return .None
+        }
+    }
+    if rules >= 2 && selected != 0 && russian && kb.text.char_count(top) >= 2 && !top.contains(" ") && cyrillic(top) && real_word(dict, user_words, blocked, top) {
+        if !B3_RARE_EXCEPTION || dict.is_common(lower(top.clone())) || !dict.is_common(lower(sel.clone())) {
+            return .Some(Decision { index: 0, rule: "valid" })
+        }
+    }
+    if rules >= 3 && selected != 0 && russian && !top.contains(" ") && sel.trim().contains(" ") {
+        let t = match text { .Some(v) => v, .None => "" }
+        if !split_fits(sel, t, dict, next) {
+            let close = if JUNK_ALTERNATIVE { close_alternative(entries, selected, top, dict, user_words, blocked, russian) } else { -1 }
+            if close <= 0 {
+                return .Some(Decision { index: 0, rule: "split" })
+            }
+            return .Some(Decision { index: close.to_u64(), rule: "split-alt" })
+        }
+    }
+    if rules >= 1 && single_letter(sel) {
+        return .None
+    }
+    if blocked.is_blocked(sel) {
+        return .Some(Decision { index: if selected == 0 { 1 } else { 0 }, rule: "deleted" })
+    }
+    if rules < 1 || selected == 0 || !unwanted(sel, top, dict, user_words, russian) {
+        return .None
+    }
+    let close = if JUNK_ALTERNATIVE { close_alternative(entries, selected, top, dict, user_words, blocked, russian) } else { -1 }
+    if close <= 0 {
+        .Some(Decision { index: 0, rule: "junk" })
+    } else {
+        .Some(Decision { index: close.to_u64(), rule: "junk-alt" })
+    }
+}
+

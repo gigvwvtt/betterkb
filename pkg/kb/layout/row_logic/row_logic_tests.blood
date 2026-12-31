@@ -1,0 +1,41 @@
+namespace kb.row_logic
+
+// Tests for casing, junk filtering, corrections and enforce decisions.
+
+test "row logic casing, junk and emoji helpers" {
+    assert kb.row_logic.is_word("привет")
+    assert !kb.row_logic.is_word(" ")
+    assert kb.row_logic.is_emoji("😀") && !kb.row_logic.is_emoji("a")
+    assert kb.row_logic.ends_sentence("Привет. ")
+    assert kb.row_logic.last_word("привет мир ") is .Some("мир")
+    assert kb.row_logic.word_before_cursor("мир ", "мир")
+    assert kb.row_logic.previous_word_bounds("привет мир") is .Some((0, 6, 7))
+    let entries = ["Привет", "привет"]
+    let c = kb.row_logic.in_case_of(entries, "привет")
+    assert c[0] == "привет"
+    let t = kb.row_logic.in_text_case(["Привет", "ПРИВЕТ"], "привет")
+    assert t[0] == "привет" && t[1] == "ПРИВЕТ"
+    let w = kb.row_logic.with_text_spelling(["privet"], 0, "Privet ")
+    assert w[0] == "Privet"
+    assert kb.row_logic.learned_spelling("Привет", "привет ", 64) == "привет"
+    assert kb.row_logic.distance("привет", "привт", 1) == 1
+    let e = kb.row_logic.with_emoji(["привет", "приветик"], 0, .Some("👋"))
+    assert e.entries.len() == 3 && e.entries[1] == "👋" && e.emoji_index == 1
+}
+
+test "row logic corrections and enforce with small dictionary" {
+    let d = kb.dictionary.load_text(.Ru, "привет 100\nприветик 50\n")
+    let users: Set<str> = Set.new()
+    let blocked = kb.blocked.new_blocked()
+    let next = kb.nextword.next_words(.None)
+    let choices = kb.swipe_rank.choice_store()
+    let row = kb.row_logic.corrections(["привет", "4?", "приветик"], 0, d, users, blocked, true, 1)
+    assert row.words.len() == 2
+    assert kb.row_logic.is_junk("4?", "привет", d, users, true)
+    assert !kb.row_logic.is_junk("привет", "привт", d, users, true)
+    let dec = kb.row_logic.enforce(["а", "аб"], 1, d, users, blocked, next, choices, true, 2, .None)
+    match dec {
+        .Some(x) => assert x.rule == "letter",
+        .None => assert(false),
+    }
+}

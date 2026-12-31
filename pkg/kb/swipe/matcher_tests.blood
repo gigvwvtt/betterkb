@@ -1,0 +1,187 @@
+namespace kb.swipe
+
+// Tests for swipe layouts, trace gestures, recovery and rare-word ranking.
+
+test "swipe layout built from Russian and English key lists" {
+    let lru = kb.layout.layout(.Ru)
+    let sru = kb.swipe.layout_from_keys(lru.keys.view_of(), kb.text.RU_ALPHABET)
+    assert sru.is_some()
+    let sr = match sru { .Some(v) => v, .None => return }
+    assert sr.n_alpha == 33
+    assert sr.present.len() == 33
+    assert sr.width > 0.0 && sr.height > 0.0
+    let len = kb.layout.Layout.en()
+    let sen = kb.swipe.layout_from_keys(len.keys.view_of(), kb.text.EN_ALPHABET)
+    assert sen.is_some()
+}
+
+test "trace classifies direction and side flicks" {
+    let rl = kb.layout.layout(.Ru)
+    let lru = match kb.swipe.layout_from_keys(rl.keys.view_of(), kb.text.RU_ALPHABET) { .Some(v) => v, .None => return }
+    let t = kb.swipe.trace_new()
+    // Tap out-and-back
+    t.add(100.0, 100.0, 0)
+    t.add(100.0, 102.0, 10)
+    t.add(110.0, 100.0, 60)
+    t.add(100.0, 100.0, 120)
+    // Short flick not out-and-back, classify left
+    let t2 = kb.swipe.trace_new()
+    let w = lru.width
+    let _h = lru.height
+    t2.add(500.0, 200.0, 100)
+    t2.add(500.0 - w * 1.2, 202.0, 130)
+    assert t2.gesture(lru) == 6
+    assert t2.is_straight_left(lru)
+    let _ = t
+}
+
+test "recovers an ideal gesture for привет from the Russian dictionary" {
+    provide { std.sys.Host } {
+        let d = kb.dictionary.load_file("data/ru_swipe_frequency.txt", .Ru)?
+        let lru = kb.layout.layout(.Ru)
+        let sl = match kb.swipe.layout_from_keys(lru.keys.view_of(), kb.text.RU_ALPHABET) { .Some(v) => v, .None => return }
+        // Build an ideal polyline through the normalized key centers of "привет"
+        // scaled back to layout units (median key width/height).
+        let word = "привет"
+        let xs: Vec<f64> = []
+        let ys: Vec<f64> = []
+        let cs = kb.text.to_chars(word)
+        let step_x = sl.width
+        let step_y = sl.height
+        for c in cs {
+            let idx = kb.swipe.alpha_index_of(kb.text.RU_ALPHABET, c)
+            if idx >= 0 {
+                let iu = idx.to_u64()
+                xs.push(sl.x[iu] * step_x)
+                ys.push(sl.y[iu] * step_y)
+            }
+        }
+        // densify between key points so the path has >= 3 samples and follows keys
+        let dx: Vec<f64> = []
+        let dy: Vec<f64> = []
+        for i in 0..xs.len() {
+            if i > 0 {
+                let px = xs[i - 1]
+                let py = ys[i - 1]
+                let qx = xs[i]
+                let qy = ys[i]
+                for k in 1..8 {
+                    let t = k.to_f64() / 8.0
+                    dx.push(px + (qx - px) * t)
+                    dy.push(py + (qy - py) * t)
+                }
+            }
+            dx.push(xs[i])
+            dy.push(ys[i])
+        }
+        let res = kb.swipe.match_word(d, sl, dx, dy, false)
+        assert res.len() >= 1
+        assert res[0] == "привет"
+    }
+}
+
+test "recovers an ideal gesture for hello from the English dictionary" {
+    provide { std.sys.Host } {
+        let d = kb.dictionary.load_file("data/en_50k.txt", .En)?
+        let el = kb.layout.layout(.En)
+        let sl = match kb.swipe.layout_from_keys(el.keys.view_of(), kb.text.EN_ALPHABET) { .Some(v) => v, .None => return }
+        let xs: Vec<f64> = []
+        let ys: Vec<f64> = []
+        for c in "hello".chars() {
+            let idx = kb.swipe.alpha_index_of(kb.text.EN_ALPHABET, c)
+            if idx >= 0 {
+                let iu = idx.to_u64()
+                xs.push(sl.x[iu] * sl.width)
+                ys.push(sl.y[iu] * sl.height)
+            }
+        }
+        let dx: Vec<f64> = []
+        let dy: Vec<f64> = []
+        for i in 0..xs.len() {
+            if i > 0 {
+                let px = xs[i - 1]
+                let py = ys[i - 1]
+                let qx = xs[i]
+                let qy = ys[i]
+                for k in 1..8 {
+                    let t = k.to_f64() / 8.0
+                    dx.push(px + (qx - px) * t)
+                    dy.push(py + (qy - py) * t)
+                }
+            }
+            dx.push(xs[i])
+            dy.push(ys[i])
+        }
+        let res = kb.swipe.match_word(d, sl, dx, dy, false)
+        assert res.len() >= 1
+        assert res[0] == "hello"
+    }
+}
+
+fn empty_swipe_layout() -> SwipeLayout {
+    SwipeLayout { alphabet: "", n_alpha: 0, width: 1.0, height: 1.0, x: [], y: [], present: [] }
+}
+
+test "with_rare_words keeps common first unless rare clearly wins" {
+    let l = empty_swipe_layout()
+    let fx: Vec<f64> = []
+    let fy: Vec<f64> = []
+    let dist: Vec<f64> = []
+    let common = RankedWords {
+        words: ["дом", "дол"],
+        scores: [0.30, 0.45],
+        shape_errors: [0.1, 0.1],
+        orders: [1, 2],
+    }
+    let rare = RankedWords {
+        words: ["дос", "досок"],
+        scores: [0.20, 0.50],
+        shape_errors: [0.1, 0.1],
+        orders: [3, 4],
+    }
+    let res = with_rare_words(common, rare, l, fx, fy, dist, 1.0)
+    assert res.len() == 3
+    assert res[0] == "дом"
+    assert res[1] == "дол"
+    assert res[2] == "дос"
+    let common2 = RankedWords {
+        words: ["дом", "дол", "дно"],
+        scores: [0.30, 0.34, 0.38],
+        shape_errors: [0.1, 0.1, 0.1],
+        orders: [1, 2, 3],
+    }
+    let rare2 = RankedWords {
+        words: ["даль"],
+        scores: [0.25],
+        shape_errors: [0.1],
+        orders: [4],
+    }
+    let res2 = with_rare_words(common2, rare2, l, fx, fy, dist, 1.0)
+    assert res2.len() == 3
+    assert res2[0] == "дом"
+    assert res2[2] == "дно"
+}
+
+test "with_rare_words lets a clearly better rare word lead" {
+    let l = empty_swipe_layout()
+    let fx: Vec<f64> = []
+    let fy: Vec<f64> = []
+    let dist: Vec<f64> = []
+    let common = RankedWords {
+        words: ["дом", "дол", "дно"],
+        scores: [0.50, 0.55, 0.60],
+        shape_errors: [0.3, 0.3, 0.3],
+        orders: [1, 2, 3],
+    }
+    let rare = RankedWords {
+        words: ["даль", "дальше"],
+        scores: [0.10, 0.40],
+        shape_errors: [0.3, 0.3],
+        orders: [4, 5],
+    }
+    let res = with_rare_words(common, rare, l, fx, fy, dist, 1.0)
+    assert res.len() == 3
+    assert res[0] == "даль"
+    assert res[1] == "дом"
+    assert res[2] == "дол"
+}

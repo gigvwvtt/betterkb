@@ -1,0 +1,155 @@
+namespace kb.swipe
+
+// Word shape sampling and gesture error for swipe matching.
+
+// ---------------------------------------------------------------------------
+// Word shape
+
+pub struct WordShape {
+    pub has_rounded: bool,
+    pub points: u64,
+    pub length: f64,
+    pub x: Vec<f64>,
+    pub y: Vec<f64>,
+    pub dist: Vec<f64>,
+    pub sample_x: Vec<f64>,
+    pub sample_y: Vec<f64>,
+    pub rounded_x: Vec<f64>,
+    pub rounded_y: Vec<f64>,
+    pub rounded_dist: Vec<f64>,
+}
+
+pub fn word_shape(use_rounded: bool) -> WordShape {
+    WordShape {
+        has_rounded: use_rounded,
+        points: 0,
+        length: 0.0,
+        x: [],
+        y: [],
+        dist: [],
+        sample_x: [],
+        sample_y: [],
+        rounded_x: [],
+        rounded_y: [],
+        rounded_dist: [],
+    }
+}
+
+pub fn WordShape.set_word_id(mut w: WordShape, d: kb.dictionary.Dict, l: SwipeLayout, id: u64) {
+    w.x.clear()
+    w.y.clear()
+    w.points = 0
+    let last: i64 = -1
+    let bad = false
+    for c in d.entries[id].text.chars() {
+        let idx = kb.dictionary.Dict.alpha_index(d, c)
+        if idx < 0 || !l.present[idx.to_u64()] {
+            bad = true
+            break
+        }
+        if idx != last {
+            w.x.push(l.x[idx.to_u64()])
+            w.y.push(l.y[idx.to_u64()])
+            w.points += 1
+            last = idx
+        }
+    }
+    if bad {
+        w.points = 0
+        w.x.clear()
+        w.y.clear()
+        w.length = 0.0
+        w.dist.clear()
+        return
+    }
+    if w.points < 2 {
+        w.length = 0.0
+        w.dist = kb.swipe_geom.cumulative(w.x, w.y)
+        return
+    }
+    w.dist = kb.swipe_geom.cumulative(w.x, w.y)
+    w.length = w.dist[w.dist.len() - 1]
+}
+
+pub fn WordShape.set_word_str(mut w: WordShape, l: SwipeLayout, text: str) {
+    w.x.clear()
+    w.y.clear()
+    w.points = 0
+    let last: i64 = -1
+    let bad = false
+    for c in text.chars() {
+        let idx = layout_alpha_index(l, c)
+        if idx < 0 || !l.present[idx.to_u64()] {
+            bad = true
+            break
+        }
+        if idx != last {
+            w.x.push(l.x[idx.to_u64()])
+            w.y.push(l.y[idx.to_u64()])
+            w.points += 1
+            last = idx
+        }
+    }
+    if bad {
+        w.points = 0
+        w.x.clear()
+        w.y.clear()
+        w.length = 0.0
+        w.dist.clear()
+        return
+    }
+    w.dist = kb.swipe_geom.cumulative(w.x, w.y)
+    if w.points < 2 {
+        w.length = 0.0
+    } else {
+        w.length = w.dist[w.dist.len() - 1]
+    }
+}
+
+fn WordShape.sample_rounded(mut w: WordShape, limit: f64) -> bool {
+    if !w.has_rounded || w.points < 7 {
+        return false
+    }
+    let r = kb.swipe_geom.round_corners(w.x, w.y, w.points)
+    w.rounded_x = r.0
+    w.rounded_y = r.1
+    w.rounded_dist = kb.swipe_geom.cumulative(w.rounded_x, w.rounded_y)
+    let n = w.rounded_x.len()
+    let total = w.rounded_dist[n - 1]
+    if total < limit {
+        return false
+    }
+    let s = kb.swipe_geom.resample(w.rounded_x, w.rounded_y, w.rounded_dist, n, total)
+    w.sample_x = s.0
+    w.sample_y = s.1
+    true
+}
+
+fn WordShape.ensure_sample(mut w: WordShape) {
+    let s = kb.swipe_geom.resample(w.x, w.y, w.dist, w.points, w.length)
+    w.sample_x = s.0
+    w.sample_y = s.1
+}
+
+pub fn WordShape.error(mut w: WordShape, gx: [f64], gy: [f64], limit: f64, off_x: f64, off_y: f64) -> f64 {
+    w.ensure_sample()
+    let d0 = kb.swipe_geom.mean_distance(gx, gy, w.sample_x, w.sample_y, off_x, off_y)
+    if d0 <= 0.035 || d0 > 4.0 {
+        return d0
+    }
+    if !w.sample_rounded(limit) {
+        return d0
+    }
+    let d1 = kb.swipe_geom.mean_distance(gx, gy, w.sample_x, w.sample_y, off_x, off_y) + 0.025
+    std.f64.min(d0, d1)
+}
+
+pub fn WordShape.aligned_error(mut w: WordShape, gx: [f64], gy: [f64], limit: f64, off_x: f64, off_y: f64) -> f64 {
+    w.ensure_sample()
+    let d0 = kb.swipe_geom.aligned_distance(gx, gy, w.sample_x, w.sample_y, off_x, off_y)
+    if !w.sample_rounded(limit) {
+        return d0
+    }
+    let d1 = kb.swipe_geom.aligned_distance(gx, gy, w.sample_x, w.sample_y, off_x, off_y) + 0.025
+    std.f64.min(d0, d1)
+}
