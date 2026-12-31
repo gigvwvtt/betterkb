@@ -55,7 +55,7 @@ pub fn score_word(d: kb.dictionary.Dict, l: kb.swipe.SwipeLayout, word: str, gx:
         return .None
     }
     let limit = if straight_left { 0.27 } else { RESCUE_SHAPE_LIMIT }
-    let err = ws.error_bounded(gx, gy, min_len, 0.0, 0.0, limit)
+    let err = ws.error_bounded_bend(gx, gy, min_len, 0.0, 0.0, limit)
     if err > limit {
         return .None
     }

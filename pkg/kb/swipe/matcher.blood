@@ -602,28 +602,36 @@ fn match_candidates(d: kb.dictionary.Dict, l: SwipeLayout, raw_x: [f64], raw_y: 
                     continue
                 }
                 let lim = if is_rare { 0.2 } else { error_limit }
-                let err = mut_word_shape.error_bounded(gx, gy, f16, 0.0, 0.0, lim)
-                if err > lim {
+                let err_raw = mut_word_shape.error_bounded(gx, gy, f16, 0.0, 0.0, lim)
+                if err_raw > lim {
                     continue
                 }
-                let mut_score = err + entry.cost + (end_dists[b] + d2a) * 0.1
+                let base_score = err_raw + entry.cost + (end_dists[b] + d2a) * 0.1
                 let ord = (entry.first.to_u64() << 32) | entry.order
                 let target_is_common = !is_rare
                 if target_is_common {
-                    if mut_common.may_improve(mut_score, ord) {
-                        if !straight_left {
-                            let dev = kb.swipe_geom.maximum_deviation(gx, gy, mut_word_shape.x, mut_word_shape.y, mut_word_shape.points)
-                            mut_score += dev * 0.35
+                    if mut_common.may_improve(base_score, ord) {
+                        let err = mut_word_shape.error_bounded_bend(gx, gy, f16, 0.0, 0.0, lim)
+                        let mut_score = err + entry.cost + (end_dists[b] + d2a) * 0.1
+                        if mut_common.may_improve(mut_score, ord) {
+                            if !straight_left {
+                                let dev = kb.swipe_geom.maximum_deviation(gx, gy, mut_word_shape.x, mut_word_shape.y, mut_word_shape.points)
+                                mut_score += dev * 0.35
+                            }
+                            mut_common.add(entry.text.clone(), mut_score, err, ord)
                         }
-                        mut_common.add(entry.text.clone(), mut_score, err, ord)
                     }
                 } else {
-                    if mut_rare.may_improve(mut_score, ord) {
-                        if !straight_left {
-                            let dev = kb.swipe_geom.maximum_deviation(gx, gy, mut_word_shape.x, mut_word_shape.y, mut_word_shape.points)
-                            mut_score += dev * 0.35
+                    if mut_rare.may_improve(base_score, ord) {
+                        let err = mut_word_shape.error_bounded_bend(gx, gy, f16, 0.0, 0.0, lim)
+                        let mut_score = err + entry.cost + (end_dists[b] + d2a) * 0.1
+                        if mut_rare.may_improve(mut_score, ord) {
+                            if !straight_left {
+                                let dev = kb.swipe_geom.maximum_deviation(gx, gy, mut_word_shape.x, mut_word_shape.y, mut_word_shape.points)
+                                mut_score += dev * 0.35
+                            }
+                            mut_rare.add(entry.text.clone(), mut_score, err, ord)
                         }
-                        mut_rare.add(entry.text.clone(), mut_score, err, ord)
                     }
                 }
             }

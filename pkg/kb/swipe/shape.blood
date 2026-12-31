@@ -226,18 +226,54 @@ fn WordShape.sample_rounded(mut w: WordShape, limit: f64) -> bool {
 }
 
 fn sample_error(xs: [f64], ys: [f64], dist: [f64], n: u64, total: f64, gx: [f64], gy: [f64], off_x: f64, off_y: f64, max_err: f64) -> f64 {
-    let mut_sum = 0.0
+    let sum = 0.0
     let cutoff = max_err * 24.0
     if n < 2 {
         for k in 0..24 {
-            mut_sum += kb.swipe_geom.sqdist(gx[k] - off_x, gy[k] - off_y, 0.0, 0.0)
-            if mut_sum > cutoff {
+            sum += kb.swipe_geom.sqdist(gx[k] - off_x, gy[k] - off_y, 0.0, 0.0)
+            if sum > cutoff {
                 return max_err + 1.0
             }
         }
-        return mut_sum / 24.0
+        return sum / 24.0
     }
-    let mut_sum = 0.0
+    let i8: u64 = 1
+    for k in 0..24 {
+        let target = (k.to_f64() * total) / 23.0
+        while i8 < n - 1 && dist[i8] <= target {
+            i8 += 1
+        }
+        let d1 = dist[i8]
+        let i10 = i8 - 1
+        let d0 = dist[i10]
+        let diff = d1 - d0
+        let frac = if diff > 0.0 { (target - d0) / diff } else { 1.0 }
+        let x0 = xs[i10]
+        let x1 = xs[i8]
+        let y0 = ys[i10]
+        let y1 = ys[i8]
+        let sx = x0 + (x1 - x0) * frac
+        let sy = y0 + (y1 - y0) * frac
+        sum += kb.swipe_geom.sqdist(gx[k] - off_x, gy[k] - off_y, sx, sy)
+        if sum > cutoff {
+            return max_err + 1.0
+        }
+    }
+    sum / 24.0
+}
+
+fn sample_error_bend(xs: [f64], ys: [f64], dist: [f64], n: u64, total: f64, gx: [f64], gy: [f64], off_x: f64, off_y: f64, max_err: f64) -> f64 {
+    let sum = 0.0
+    let cutoff = max_err * 24.0
+    if n < 2 {
+        for k in 0..24 {
+            sum += kb.swipe_geom.sqdist(gx[k] - off_x, gy[k] - off_y, 0.0, 0.0)
+            if sum > cutoff {
+                return max_err + 1.0
+            }
+        }
+        return sum / 24.0
+    }
     let cxx = 0.0
     let cyy = 0.0
     let i8: u64 = 1
@@ -259,8 +295,8 @@ fn sample_error(xs: [f64], ys: [f64], dist: [f64], n: u64, total: f64, gx: [f64]
         let sy = y0 + (y1 - y0) * frac
         let dx = gx[k] - off_x - sx
         let dy = gy[k] - off_y - sy
-        mut_sum += dx * dx + dy * dy
-        if mut_sum > cutoff {
+        sum += dx * dx + dy * dy
+        if sum > cutoff {
             return max_err + 1.0
         }
         let u = k.to_f64() * 0.043478260869565216
@@ -269,17 +305,14 @@ fn sample_error(xs: [f64], ys: [f64], dist: [f64], n: u64, total: f64, gx: [f64]
         cyy += dy * b
     }
     // Project out one smooth parabolic bend along the stroke. It absorbs
-    // sloppy curved swipes without hiding sharp key-order differences. The
-    // projection energy is removed in closed form, keeping this a single pass.
+    // sloppy curved swipes without hiding sharp key-order differences.
     let den = 0.7666639270156982
-    let mut_proj = mut_sum - (cxx * cxx + cyy * cyy) / den
-    if mut_proj < 0.0 {
-        mut_proj = 0.0
+    let proj = sum - (cxx * cxx + cyy * cyy) / den
+    if proj < 0.0 {
+        0.0
+    } else {
+        proj / 24.0
     }
-    if mut_proj > cutoff {
-        return max_err + 1.0
-    }
-    mut_proj / 24.0
 }
 
 fn WordShape.ensure_sample(mut w: WordShape) {
@@ -300,6 +333,23 @@ pub fn WordShape.error_bounded(mut w: WordShape, gx: [f64], gy: [f64], limit: f6
     let rn = w.rounded_x.len()
     let total = w.rounded_dist[rn - 1]
     let d1 = sample_error(w.rounded_x, w.rounded_y, w.rounded_dist, rn, total, gx, gy, off_x, off_y, 1.0e300) + 0.025
+    std.f64.min(d0, d1)
+}
+
+pub fn WordShape.error_bounded_bend(mut w: WordShape, gx: [f64], gy: [f64], limit: f64, off_x: f64, off_y: f64, max_err: f64) -> f64 {
+    if !w.has_rounded || w.points < 7 {
+        return sample_error_bend(w.x, w.y, w.dist, w.points, w.length, gx, gy, off_x, off_y, max_err)
+    }
+    let d0 = sample_error_bend(w.x, w.y, w.dist, w.points, w.length, gx, gy, off_x, off_y, 1.0e300)
+    if d0 <= 0.035 || d0 > 4.0 {
+        return d0
+    }
+    if !w.prepare_rounded(limit) {
+        return d0
+    }
+    let rn = w.rounded_x.len()
+    let total = w.rounded_dist[rn - 1]
+    let d1 = sample_error_bend(w.rounded_x, w.rounded_y, w.rounded_dist, rn, total, gx, gy, off_x, off_y, 1.0e300) + 0.025
     std.f64.min(d0, d1)
 }
 
