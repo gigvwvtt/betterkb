@@ -422,7 +422,6 @@ public class SettingsActivity extends AppCompatActivity {
             volume.setMin(0);
             volume.setMax(100);
             volume.setSeekBarIncrement(10);
-            volume.setShowValue(true);
             volume.setValue(prefs.getInt("sound_volume", 60));
             volume.setOnPreferenceChangeListener((p, v) -> {
                 int value = v instanceof Integer ? (Integer) v : 60;
