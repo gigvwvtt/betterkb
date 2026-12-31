@@ -13,9 +13,9 @@ Android/platform/proprietary surface outside the Blood engine.
 | Hit testing | nearest key by normalized distance, in-key lookup | ported | `Layout.nearest`, `Key.distance2` |
 | Tap typing | letters, digits, symbols, punctuation, shift/caps cycle, numbers mode, auto-caps at sentence start | ported | `kb.keyboard.tap_key`, `effective_shift`; double-tap caps not timed |
 | Auto-capitalization | `autoCapsBox` restore, sentence detection | ported | `sentence_start`, `WaveTypingDefaults` |
-| Autocorrect | correct word on space/punctuation/enter, fuzzy edit distance, casing, user/blocked filters, learning | partial | own implementation; Fleksy native noise/ML model not available |
+| Autocorrect | correct word on space/punctuation/enter, layout-weighted fuzzy edit distance with length-bucket index, casing, user/blocked filters, learning | partial | `kb.keyboard.spatial_suggest`, `commit_current_word`; Fleksy native noise/ML model not available |
 | Typo guard | `typo_guard` setting respected (no 1-letter corrections, limits) | partial | simplified heuristic |
-| Current-word suggestions | prefix + fuzzy suggestions, emoji candidate | ported | `refresh_candidates` |
+| Current-word suggestions | prefix + layout-weighted fuzzy suggestions, emoji candidate | ported | `refresh_candidates`, `spatial_suggest` |
 | Next-word RU | RNW2 parser, bigrams/trigrams, after-unknown fill, yo spelling, learned pairs + decay, context rules | ported | `pkg/kb/nextword/nextword.blood`, 60001-word real model tested |
 | Next-word EN | learned pairs, nwpv3 hint table, unigram frequency fallback | ported | `pkg/kb/nextword/en_next.blood`; extracted `context/nwpv3.idx` (52811 words, 9434 hint keys) via `pkg/kb/assets/jet.blood`; wired into `Keyboard` |
 | Swipe typing RU | `RussianSwipeCompact`: endpoints, word shape, 24-sample distance, rounded/aligned error, rare/common lists, close-form and endpoint recovery, spelling map | ported | `pkg/kb/swipe/matcher.blood`, `pkg/kb/swipe/geometry.blood`; real gazetteer tested |

@@ -9,11 +9,8 @@ fn dict_prefix(k: Keyboard, prefix: str, max: u64) -> Vec<str> {
     }
 }
 
-fn dict_fuzzy(k: Keyboard, word: str, max: u64, max_dist: u64, scan: u64) -> Vec<(str, u64)> {
-    match k.lang {
-        .Ru => k.ru_dict.suggest_fuzzy(word, max, max_dist, scan),
-        .En => k.en_dict.suggest_fuzzy(word, max, max_dist, scan),
-    }
+fn dict_fuzzy(k: Keyboard, word: str, max: u64, max_dist: u64, scan_limit: u64) -> Vec<(str, u64)> {
+    spatial_suggest(k, word, max, max_dist, scan_limit)
 }
 
 fn dict_contains(k: Keyboard, word: str) -> bool {
@@ -64,7 +61,7 @@ fn append_fuzzy_candidates(k: Keyboard, lc: str, mut raw: Vec<str>, limit: u64) 
     }
     let maxd = if kb.text.char_count(lc) <= 4 { 1 } else { 2 }
     let fetch = if limit >= MAX_PREDICTION_CANDIDATES { 24 } else { 6 }
-    for pair in dict_fuzzy(k, lc.clone(), fetch, maxd, 3000) {
+    for pair in dict_fuzzy(k, lc.clone(), fetch, maxd, SPATIAL_SCAN_LIMIT) {
         let lw = kb.text.lower(pair.0)
         if lw != lc {
             push_unique(mut raw, pair.0.clone())

@@ -38,7 +38,7 @@ pkg/kb/
   config/      settings, themes, extensions, persist, launcher, privacy
   assets/      jet, fonts, languages
   editor/      editor, clipboard
-  keyboard/    state, loading, candidates, prediction, context_fix,
+  keyboard/    state, loading, candidates, spatial, prediction, context_fix,
                previous_word, typing, gestures, picker, dictionary_ops,
                learning, clipboard, preferences
 ```
@@ -48,7 +48,9 @@ pkg/kb/
 - `state` хранит типы, поля `Keyboard`, раскладку, сдвиг и политику поля.
 - `loading` единственный читает файлы данных и применяет сохранённое состояние.
 - `candidates` строит строку кандидатов: prefix, fuzzy, corrections, split и
-  реранк. `prediction` отвечает за next-word для RU и EN. `context_fix`
+  реранк. `spatial` ищет fuzzy-кандидатов по length-бакетам с маской букв,
+  проверкой счётчиков символов и ограниченным DP по геометрии клавиш.
+  `prediction` отвечает за next-word для RU и EN. `context_fix`
   предлагает замену предыдущего слова без немедленной правки текста.
 - `typing` обрабатывает нажатия, пробел, enter, backspace, autocorrect и
   редакторные действия. `gestures` отвечает за свайпы, side-flick и цикл

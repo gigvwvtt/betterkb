@@ -59,7 +59,7 @@ fn check_context_fix(mut k: Keyboard, word_start: u64, current_word: str) {
     }
     let old_score = kb.row_logic.context_score(prev_word, before_prev, k.ru_next)
     let maxd = if kb.text.char_count(prev_lc) <= 4 { 1 } else { 2 }
-    let fuzzy = dict_fuzzy(k, prev_lc, 8, maxd, 6000)
+    let fuzzy = dict_fuzzy(k, prev_lc, 8, maxd, SPATIAL_SCAN_LIMIT)
     let mut_best = ""
     let mut_best_score = old_score
     let mut_found = false
