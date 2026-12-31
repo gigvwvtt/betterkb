@@ -592,6 +592,17 @@ priv fn parse_u64_view(s: view str) -> Option<u64> {
     }
     let v: u64 = 0
     let i: u64 = 0
+    if n <= 19 {
+        while i < n {
+            let c = b[i]
+            if c < 48u8 || c > 57u8 {
+                return .None
+            }
+            v = v * 10 + (c - 48u8).to_u64()
+            i += 1
+        }
+        return .Some(v)
+    }
     while i < n {
         let c = b[i]
         if c < 48u8 || c > 57u8 {
@@ -642,8 +653,108 @@ priv fn reserve_load_buckets(mut d: Dict, estimate: u64) {
     }
 }
 
+priv fn try_script_line(mut d: Dict, raw: view str, count: u64, order: u64, script_mode: u64) -> i64 {
+    let b: [u8] = raw
+    let rn = b.len()
+    if rn == 0 || rn > 64 {
+        return -1
+    }
+    let code_off = d.codes.len()
+    let push_codes = d.n_alpha < 65535
+    let n: u64 = 0
+    let prev_hyphen = false
+    let letters: u64 = 0
+    let first: i64 = -1
+    let second: i64 = -1
+    let last: i64 = -1
+    let pres: u64 = 0
+    let rep: u64 = 0
+    let mut_i: u64 = 0
+    while mut_i < rn {
+        let b0 = b[mut_i]
+        let idx: i64 = if script_mode == 2 {
+            if b0 < 97u8 || b0 > 122u8 {
+                d.codes.truncate(code_off)
+                if b0 == 45u8 { return 0 }
+                return -1
+            }
+            mut_i += 1
+            (b0 - 97u8).to_i64()
+        } else {
+            if b0 == 45u8 {
+                if prev_hyphen || letters == 0 {
+                    d.codes.truncate(code_off)
+                    return 0
+                }
+                if push_codes {
+                    d.codes.push(65535u16)
+                }
+                prev_hyphen = true
+                mut_i += 1
+                -1
+            } else if b0 == 0xD0u8 && mut_i + 1 < rn {
+                let b1 = b[mut_i + 1]
+                if b1 < 0xB0u8 || b1 > 0xBFu8 {
+                    d.codes.truncate(code_off)
+                    return -1
+                }
+                let off = (b1 - 0xB0u8).to_i64()
+                let a = if off < 6 { off } else { off + 1 }
+                mut_i += 2
+                a
+            } else if b0 == 0xD1u8 && mut_i + 1 < rn {
+                let b1 = b[mut_i + 1]
+                let a: i64 = if b1 == 0x91u8 {
+                    6
+                } else if b1 >= 0x80u8 && b1 <= 0x8Fu8 {
+                    (b1 - 0x80u8).to_i64() + 17
+                } else {
+                    d.codes.truncate(code_off)
+                    return -1
+                }
+                mut_i += 2
+                a
+            } else {
+                d.codes.truncate(code_off)
+                return -1
+            }
+        }
+        if idx >= 0 {
+            if push_codes {
+                d.codes.push(idx.to_u16())
+            }
+            let bit = 1u64 << idx.to_u64()
+            if (pres & bit) != 0 {
+                rep |= bit
+            } else {
+                pres |= bit
+            }
+            prev_hyphen = false
+            letters += 1
+        }
+        if n == 0 {
+            first = idx
+        } else if n == 1 {
+            second = idx
+        }
+        last = idx
+        n += 1
+        if n > 32 {
+            d.codes.truncate(code_off)
+            return 0
+        }
+    }
+    if prev_hyphen || letters == 0 {
+        d.codes.truncate(code_off)
+        return 0
+    }
+    let word = raw.to_owned()
+    let _ = append_entry_ready(mut d, word, count, order, false, .None, n, first, second, last, pres, rep, code_off)
+    1
+}
+
 @inline
-priv fn load_line_fast(mut d: Dict, line: view str, order: u64) {
+priv fn load_line_fast(mut d: Dict, line: view str, order: u64, script_mode: u64) {
     if line.is_empty() || line.starts_with("#") {
         return
     }
@@ -656,6 +767,12 @@ priv fn load_line_fast(mut d: Dict, line: view str, order: u64) {
     let count = match parse_u64_view(cnt_view) {
         .Some(v) => v,
         .None => return,
+    }
+    if script_mode != 0 {
+        let handled = try_script_line(mut d, raw, count, order, script_mode)
+        if handled >= 0 {
+            return
+        }
     }
     let allow_hyphen = d.lang == .Ru
     let code_off = d.codes.len()
@@ -762,6 +879,13 @@ pub fn load_text_with_alphabet(lang: kb.lang.Lang, alphabet: str, text: str) -> 
         return mut_d
     }
     reserve_load_buckets(mut mut_d, estimate)
+    let script_mode: u64 = if mut_d.lang == .Ru && mut_d.alphabet == kb.text.RU_ALPHABET {
+        1
+    } else if mut_d.lang == .En && mut_d.alphabet == kb.text.EN_ALPHABET {
+        2
+    } else {
+        0
+    }
     let bytes: [u8] = text
     let len = bytes.len()
     let at: u64 = 0
@@ -776,7 +900,7 @@ pub fn load_text_with_alphabet(lang: kb.lang.Lang, alphabet: str, text: str) -> 
             at += 1
         }
         let line = text[start..end].trim_view()
-        load_line_fast(mut mut_d, line, order)
+        load_line_fast(mut mut_d, line, order, script_mode)
         order += 1
     }
     mut_d
@@ -1600,4 +1724,24 @@ test "single-pass loader rejects count overflow and keeps following entries" {
     let d = kb.dictionary.load_text(.En, "hello 18446744073709551616\nworld 1\n")
     assert !d.contains("hello")
     assert d.lookup("world") is .Some(0)
+}
+
+test "fast script path maps Russian alphabet letters to ordered codes" {
+    let word = "абвгдеёжзийклмнопрстуфхцчшщъыьэю"
+    assert kb.text.char_count(word) == 32
+    let d = kb.dictionary.load_text(.Ru, "${word} 1\nя 2\n")
+    let id = d.lookup(word) ?? 999
+    assert id == 0
+    let e = d.entries[id]
+    assert e.len == 32
+    for i in 0..32 {
+        assert d.codes[e.code_off + i] == i.to_u16()
+    }
+    let yid = d.lookup("я") ?? 999
+    assert d.codes[d.entries[yid].code_off] == 32u16
+    let en = kb.dictionary.load_text(.En, "abcdefghijklmnopqrstuvwxyz 1\n")
+    let eid = en.lookup("abcdefghijklmnopqrstuvwxyz") ?? 999
+    for i in 0..26 {
+        assert en.codes[en.entries[eid].code_off + i] == i.to_u16()
+    }
 }
