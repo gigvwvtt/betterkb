@@ -593,7 +593,8 @@ public class KeyboardView extends View {
                     kx + kw / 2f - insets, ky + kh / 2f - insets);
             boolean pressed = i == pressedKeyIndex || (i == accentKeyIndex && accentActive);
             boolean flat = !boxedKeys && (key.kind == 1 || key.kind == 2 || key.kind == 6 || key.kind == 15
-                    || key.kind == 13 || key.kind == 14 || key.kind == 3 || key.kind == 17);
+                    || key.kind == 13 || key.kind == 14 || key.kind == 3 || key.kind == 17
+                    || (key.kind == 5 && theme.prefersNoSpaceShape && !pressed));
             int bg = flat && !pressed ? theme.bg1 : keyBackground(key, theme, pressed);
             if (!flat || pressed) {
                 fill.setColor(bg);
@@ -1373,6 +1374,12 @@ public class KeyboardView extends View {
             case MotionEvent.ACTION_UP: {
                 cancelDeleteRepeat();
                 cancelAccentTimer();
+                if (SystemClock.uptimeMillis() - downTime > 200 && vibrateEnabled) {
+                    try {
+                        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                    } catch (Exception ignored) {
+                    }
+                }
                 if (spaceMenuOpened) {
                     resetTouch();
                     return true;
