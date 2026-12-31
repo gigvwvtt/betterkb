@@ -55,6 +55,8 @@ adb shell ime set ru.betterkb.mobile/.BetterKbService
   пробел или `. ` (обрабатывается `kb.keyboard.swipe_points`).
 - Следующее слово: RNW2 для RU (`ru_next_words.bin`) и `nwpv3.idx` для EN.
 - Долгое нажатие `⌫` — повторное удаление.
+- Двухпальцевые жесты: вверх — Shift (удержание — Caps Lock), вниз — скрыть
+  клавиатуру, короткий тап — переключить символы.
 - Режимы `123`/символы/`ABC`, знаки препинания, Enter (вставка `\n`).
 - Темы: в демо-экране кнопка «Тема» переключает 6 тем из `themes.tsv`
   (Midnight по умолчанию, Fresh, True Material Dark, TValentine, Hexsy, Stardust).

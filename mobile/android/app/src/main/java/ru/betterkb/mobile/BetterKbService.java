@@ -108,6 +108,21 @@ public class BetterKbService extends InputMethodService {
                     syncing = false;
                 }
             }
+
+            @Override
+            public void onHideKeyboard() {
+                InputConnection ic = getCurrentInputConnection();
+                if (ic != null) {
+                    try {
+                        ic.finishComposingText();
+                    } catch (RuntimeException ignored) {
+                    }
+                }
+                if (keyboardView != null && keyboardView.isReady()) {
+                    keyboardView.engine().flushState();
+                }
+                requestHideSelf(0);
+            }
         });
         // Original WaveClipboard.listen: remember every clipboard change.
         clipboardManager = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);

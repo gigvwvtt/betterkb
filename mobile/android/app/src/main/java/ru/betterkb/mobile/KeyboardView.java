@@ -41,6 +41,7 @@ public class KeyboardView extends View {
         default void onOpenThemes() {}
         default void onThemeChanged(Engine.Theme theme) {}
         default void onSelectionChanged(int start, int end) {}
+        default void onHideKeyboard() {}
     }
 
     private static final String ICON_SHIFT_OFF = "\ue606";
@@ -132,6 +133,13 @@ public class KeyboardView extends View {
     private float downY;
     private long downTime;
     private Runnable deleteRepeat;
+    private boolean twoFingerActive = false;
+    private boolean twoFingerEvaluated = false;
+    private float twoFingerStartX;
+    private float twoFingerStartY;
+    private float twoFingerLastX;
+    private float twoFingerLastY;
+    private long twoFingerStartTime;
 
     private boolean accentActive = false;
     private int accentKeyIndex = -1;
@@ -1400,6 +1408,8 @@ public class KeyboardView extends View {
         sideDeleteCount = 0;
         cancelSideDeleteRepeat();
         cancelSideDeleteHold();
+        twoFingerActive = false;
+        twoFingerEvaluated = false;
     }
 
     private void showKeyboardMenu() {
@@ -1434,11 +1444,24 @@ public class KeyboardView extends View {
             case MotionEvent.ACTION_DOWN:
                 return handleTouchDown(x, y);
             case MotionEvent.ACTION_MOVE:
+                if (twoFingerActive) {
+                    if (!twoFingerEvaluated) readTwoFingerCentroid(event, false);
+                    return true;
+                }
                 return handleTouchMove(event, x, y);
             case MotionEvent.ACTION_UP:
+                if (twoFingerActive) return handleTwoFingerUp(event);
                 return handleTouchUp(x, y);
             case MotionEvent.ACTION_POINTER_DOWN:
-                resetTouch();
+                if (!twoFingerActive) {
+                    cancelDeleteRepeat();
+                    resetTouch();
+                    startTwoFinger(event);
+                    invalidate();
+                }
+                return true;
+            case MotionEvent.ACTION_POINTER_UP:
+                if (twoFingerActive) return handleTwoFingerPointerUp(event);
                 return true;
             case MotionEvent.ACTION_CANCEL:
                 cancelDeleteRepeat();
@@ -1447,6 +1470,103 @@ public class KeyboardView extends View {
                 return true;
             default:
                 return super.onTouchEvent(event);
+        }
+    }
+
+    private void startTwoFinger(MotionEvent event) {
+        twoFingerActive = true;
+        twoFingerEvaluated = false;
+        readTwoFingerCentroid(event, true);
+    }
+
+    private void readTwoFingerCentroid(MotionEvent event, boolean start) {
+        int count = event.getPointerCount();
+        float sx = 0f;
+        float sy = 0f;
+        int n = 0;
+        for (int i = 0; i < count; i++) {
+            sx += event.getX(i);
+            sy += event.getY(i);
+            n++;
+        }
+        float cx = n > 0 ? sx / n : event.getX();
+        float cy = n > 0 ? sy / n : event.getY();
+        if (start) {
+            twoFingerStartX = cx;
+            twoFingerStartY = cy;
+            twoFingerStartTime = event.getEventTime();
+        }
+        twoFingerLastX = cx;
+        twoFingerLastY = cy;
+    }
+
+    private boolean handleTwoFingerPointerUp(MotionEvent event) {
+        if (!twoFingerEvaluated) {
+            readTwoFingerCentroid(event, false);
+            if (event.getPointerCount() <= 2) {
+                finishTwoFinger(event.getEventTime());
+                twoFingerEvaluated = true;
+            }
+        }
+        return true;
+    }
+
+    private boolean handleTwoFingerUp(MotionEvent event) {
+        if (!twoFingerEvaluated) {
+            readTwoFingerCentroid(event, false);
+            finishTwoFinger(event.getEventTime());
+            twoFingerEvaluated = true;
+        }
+        resetTouch();
+        invalidate();
+        return true;
+    }
+
+    private void finishTwoFinger(long eventTime) {
+        float dx = twoFingerLastX - twoFingerStartX;
+        float dy = twoFingerLastY - twoFingerStartY;
+        long duration = Math.max(0L, eventTime - twoFingerStartTime);
+        TwoFingerGesture.Action action = TwoFingerGesture.classify(
+                dx, dy, duration,
+                TwoFingerGesture.tapSlop(touchSlop, density),
+                TwoFingerGesture.flickDistance(touchSlop, density));
+        logPerf("twoFinger action=" + action + " dx=" + Math.round(dx)
+                + " dy=" + Math.round(dy) + " dur=" + duration);
+        if (action == TwoFingerGesture.Action.NONE || !isReady()) return;
+        long t0 = System.nanoTime();
+        switch (action) {
+            case TAP: {
+                String mode = TwoFingerGesture.symbolsTarget(engine.mode());
+                if (engine.setMode(mode)) {
+                    logPerf("twoFinger tap mode=" + mode + " " + elapsedMs(t0) + "ms");
+                    feedback();
+                    afterChange();
+                }
+                break;
+            }
+            case SHIFT: {
+                String shift = engine.shiftActive() ? "off" : "single";
+                if (engine.setShift(shift)) {
+                    logPerf("twoFinger shift=" + shift + " " + elapsedMs(t0) + "ms");
+                    feedback();
+                    afterChange();
+                }
+                break;
+            }
+            case CAPS_LOCK:
+                if (engine.setShift("caps")) {
+                    logPerf("twoFinger caps=true " + elapsedMs(t0) + "ms");
+                    feedback();
+                    afterChange();
+                }
+                break;
+            case HIDE:
+                logPerf("twoFinger hide " + elapsedMs(t0) + "ms");
+                feedback();
+                if (listener != null) listener.onHideKeyboard();
+                break;
+            default:
+                break;
         }
     }
 
