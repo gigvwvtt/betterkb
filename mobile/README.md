@@ -115,7 +115,7 @@ Java-слой (mobile/android/app/src/main/java/ru/betterkb/mobile):
   PunctuationCycle / Accents / ThemeRoles      чистые классы с JUnit-тестами
   BetterKbService  InputMethodService, синхронизация с InputConnection
   SettingsActivity Material3-настройки с поиском (точка входа launcher)
-  UiDialogs      темы, эмодзи, буфер, редактор, лаунчер, словарь, действия
+  UiDialogs      темы, редактор, лаунчер, словарь, попап кандидатов; панели эмодзи и буфера в KeyboardView
   DebugActivity  debug-only экран для e2e (в release отсутствует)
   EngineData     распаковка data/* из assets в filesDir/engine-data
 ```

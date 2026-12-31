@@ -24,7 +24,7 @@ public class TwoFingerGestureTest {
         assertEquals(TwoFingerGesture.Action.NONE,
                 TwoFingerGesture.classify(25f, 0f, 100L, TAP_SLOP, FLICK_DISTANCE));
         assertEquals(TwoFingerGesture.Action.NONE,
-                TwoFingerGesture.classify(60f, 40f, 150L, TAP_SLOP, FLICK_DISTANCE));
+                TwoFingerGesture.classify(40f, 30f, 150L, TAP_SLOP, FLICK_DISTANCE));
     }
 
     @Test
@@ -47,6 +47,16 @@ public class TwoFingerGestureTest {
                 TwoFingerGesture.classify(-8f, 60f, 600L, TAP_SLOP, FLICK_DISTANCE));
         assertEquals(TwoFingerGesture.Action.NONE,
                 TwoFingerGesture.classify(0f, 80f, 601L, TAP_SLOP, FLICK_DISTANCE));
+    }
+
+    @Test
+    public void horizontalTwoFingerFlickDocksLeftOrRight() {
+        assertEquals(TwoFingerGesture.Action.LEFT,
+                TwoFingerGesture.classify(-80f, 5f, 250L, TAP_SLOP, FLICK_DISTANCE));
+        assertEquals(TwoFingerGesture.Action.RIGHT,
+                TwoFingerGesture.classify(80f, -5f, 250L, TAP_SLOP, FLICK_DISTANCE));
+        assertEquals(TwoFingerGesture.Action.NONE,
+                TwoFingerGesture.classify(50f, 55f, 150L, TAP_SLOP, FLICK_DISTANCE));
     }
 
     @Test

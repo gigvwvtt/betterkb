@@ -2,7 +2,7 @@ package ru.betterkb.mobile;
 
 /** Pure classification of Fleksy two-finger gestures from centroid movement and duration. */
 public final class TwoFingerGesture {
-    public enum Action { NONE, TAP, SHIFT, CAPS_LOCK, HIDE }
+    public enum Action { NONE, TAP, SHIFT, CAPS_LOCK, HIDE, LEFT, RIGHT }
 
     public static final long TAP_MAX_MILLIS = 300L;
     public static final long CAPS_HOLD_MILLIS = 450L;
@@ -22,6 +22,9 @@ public final class TwoFingerGesture {
                 return durationMs >= CAPS_HOLD_MILLIS ? Action.CAPS_LOCK : Action.SHIFT;
             }
             return durationMs <= FLICK_MAX_MILLIS ? Action.HIDE : Action.NONE;
+        }
+        if (adx > flickDistance && adx > ady * FLICK_RATIO) {
+            return dx > 0f ? Action.RIGHT : Action.LEFT;
         }
         if (durationMs <= TAP_MAX_MILLIS && Math.hypot(dx, dy) <= tapSlop) {
             return Action.TAP;

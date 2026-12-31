@@ -470,11 +470,6 @@ pub fn refresh_candidates(mut k: Keyboard) {
     let start = bounds.0
     let end = bounds.1
     if start == end {
-        if tb.is_empty() && k.settings.clipboard_suggestions && !k.clipboard.entries.is_empty() {
-            k.candidates.push(k.clipboard.entries[0].text.clone())
-            k.candidate_kind = .Clipboard
-            return
-        }
         if !tb.is_empty() && ends_with_ws(tb) {
             predict_next_word(mut k)
         }
@@ -3609,8 +3604,9 @@ test "themes, emoji search, extensions, blocking and clipboard" {
         assert k.blocked.is_blocked("Слово")
         k.clipboard.remember("clip text", 5)
         kb.keyboard.refresh_candidates(mut k)
-        assert kb.keyboard.clipboard_suggestion(k) is .Some("clip text")
-        assert kb.keyboard.choose_candidate(mut k, 0)
+        assert kb.keyboard.clipboard_suggestion(k) is .None
+        assert k.candidates.len() == 0
+        kb.keyboard.insert_text(mut k, "clip text")
         assert kb.keyboard.text_of(k) == "clip text"
         // undo/redo through the editor
         assert k.editor.undo()

@@ -139,10 +139,10 @@ public final class UiDialogs {
             WindowManager.LayoutParams lp = w.getAttributes();
             lp.token = token;
             lp.type = WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG;
-            // A focusable dialog steals focus from the client editor and the IME
-            // window hides; attached dialogs are then hidden with their parent
-            // on some OEM window managers. Keep focus on the client unless the
-            // dialog itself needs text input.
+            // Keep focus in the client editor so the IME window stays visible;
+            // an attached dialog becomes invisible with its parent when MIUI
+            // hides the IME after focus moves to the dialog. Dialogs with their
+            // own text field (theme search) still need input focus.
             if (!containsEditText(w.getDecorView())) {
                 lp.flags |= WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
             }
@@ -170,68 +170,6 @@ public final class UiDialogs {
     }
 
     // ---------------------------------------------------------------- settings
-
-    /** Long-press magic key menu: extension entry points without a permanent toolbar. */
-    public static void showActions(Context c, KeyboardView kv) {
-        Engine e = kv.engine();
-        Engine.Theme t = (e != null && e.isOpen()) ? e.theme() : new Engine.Theme();
-        int bg = bgColor(t), fg = fgColor(t), btn = t.buttonBg, ac = accent(t);
-        Dialog dialog = new Dialog(c);
-        LinearLayout root = new LinearLayout(c);
-        root.setOrientation(LinearLayout.VERTICAL);
-        int pad = (int) dp(c, 10);
-        root.setPadding(pad, pad, pad, pad);
-        GradientDrawable bgd = new GradientDrawable();
-        bgd.setColor(bg);
-        bgd.setCornerRadius(dp(c, 16));
-        root.setBackground(bgd);
-        TextView title = new TextView(c);
-        title.setText(R.string.actions_title);
-        title.setTextColor(fg);
-        title.setTextSize(15f);
-        title.setPadding((int) dp(c, 6), (int) dp(c, 2), (int) dp(c, 6), (int) dp(c, 8));
-        root.addView(title);
-        List<String[]> items = new ArrayList<>();
-        items.add(new String[]{c.getString(R.string.action_clipboard), "clipboard"});
-        items.add(new String[]{c.getString(R.string.action_editor), "editor"});
-        items.add(new String[]{c.getString(R.string.action_launcher), "launcher"});
-        items.add(new String[]{c.getString(R.string.action_themes), "themes"});
-        if (e != null && e.isOpen() && e.flag("flag_one_handed")) {
-            String current = kv.oneHandedSide();
-            items.add(new String[]{("left".equals(current) ? "✓ " : "")
-                    + c.getString(R.string.action_one_handed_left), "one_handed_left"});
-            items.add(new String[]{("right".equals(current) ? "✓ " : "")
-                    + c.getString(R.string.action_one_handed_right), "one_handed_right"});
-            items.add(new String[]{("off".equals(current) ? "✓ " : "")
-                    + c.getString(R.string.action_one_handed_full), "one_handed_full"});
-        }
-        if (e != null && e.isOpen() && e.flag("flag_incognito")) {
-            items.add(new String[]{c.getString(e.incognito()
-                    ? R.string.action_incognito_on : R.string.action_incognito_off), "incognito"});
-        }
-        items.add(new String[]{c.getString(R.string.action_settings), "settings"});
-        for (String[] item : items) {
-            final String action = item[1];
-            boolean highlight = action.equals("settings")
-                    || (action.equals("incognito") && e != null && e.incognito());
-            TextView row = button(c, item[0], highlight ? ac : btn,
-                    readable(highlight ? ac : btn, fg));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.topMargin = (int) dp(c, 4);
-            row.setOnClickListener(v -> {
-                dialog.dismiss();
-                if ("one_handed_left".equals(action)) kv.setOneHandedSide("left");
-                else if ("one_handed_right".equals(action)) kv.setOneHandedSide("right");
-                else if ("one_handed_full".equals(action)) kv.setOneHandedSide("off");
-                else if ("incognito".equals(action)) kv.toggleIncognito();
-                else kv.openAction(action);
-            });
-            root.addView(row, lp);
-        }
-        dialog.setContentView(root);
-        showDialog(dialog, c, kv);
-    }
 
     // ------------------------------------------------------------------ themes
 

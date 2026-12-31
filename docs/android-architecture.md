@@ -122,7 +122,7 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
   launcher-точка входа.
 - **`DebugActivity.java`** (source set `src/debug`) — отладочная площадка с
   inline `KeyboardView` для `tools/android_e2e.py`; в release APK не входит.
-- **`UiDialogs.java`** — диалоги эмодзи/буфера/редактора/лаунчера/тем
+- **`UiDialogs.java`** — диалоги редактора/лаунчера/тем/попапа кандидатов; старые диалоги эмодзи и буфера заменены панелями `KeyboardView`
   (сетка с превью и поиском), действий и словаря (просмотр, экспорт
   JSON/TXT, импорт).
 - **`Accents.java`**, **`PunctuationCycle.java`**, **`EngineData.java`** —

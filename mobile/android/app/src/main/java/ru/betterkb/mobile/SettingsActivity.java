@@ -394,8 +394,6 @@ public class SettingsActivity extends AppCompatActivity {
                     context.getString(R.string.next_word_predictions_title));
             addEngineToggle(cat, "emoji_suggestions",
                     context.getString(R.string.emoji_suggestions_title));
-            addEngineToggle(cat, "clipboard_suggestions",
-                    context.getString(R.string.clipboard_suggestions_title));
             addEngineToggle(cat, "auto_yo", context.getString(R.string.auto_yo_title));
             addEngineToggle(cat, "typo_guard", context.getString(R.string.typo_guard_title));
             addEngineToggle(cat, "auto_learn", context.getString(R.string.auto_learn_title));

@@ -41,7 +41,7 @@ Android/platform/proprietary surface outside the Blood engine.
 | Revert | swipe/autocorrect revert + revert counters | ported | `revert` |
 | Offline policy | offline apps list/filter, cloud refusal message, tracker file list | ported (predicates) | `pkg/kb/privacy.blood`; actual Android file deletion not applicable |
 | Data transfer | dictionary import/export UI | ported (app dialog) | `UiDialogs.showDictionary` с `transferExport`/`transferImport` (JSON/TXT) из настроек; импорт выбором файла, без SAF-селектора экспорта |
-| Editor bar / clipboard bar UI | overlay bars, settings dialogs | partial | диалоги буфера/редактора доступны из панели клавиатуры (`UiDialogs`); отдельных overlay-баров как в Fleksy нет |
+| Editor bar / clipboard bar UI | overlay bars, settings dialogs | partial | панель буфера и редактор открываются из magic quick actions; панель буфера рисуется в `KeyboardView`, редактор остаётся диалогом `UiDialogs` |
 | Launcher/Editor bar settings UI | dialogs, app picker | partial | диалог лаунчера и редактора есть; отдельных экранов настроек лаунчера/редактора нет |
 | Theme refresh/Material You | dynamic OS color extraction | not ported | Material3 settings есть, динамические цвета ОС не извлекаются |
 | Trackpad mode, vibration, IME bar colors | Android input/UI integration | partial | vibration and system bar colors ported (`KeyboardView`, `BetterKbService.applySystemBars`); trackpad toggle/move есть в движке и JNI, отдельного UI-режима нет |
