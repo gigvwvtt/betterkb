@@ -129,15 +129,15 @@ fn cmd_eval(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Env, std.sys.Stdio
         let update = mut_i + 2 < args.len() && args[mut_i + 2] == "--update"
         let bad: u64 = 0
         let r1 = kb.eval.golden_check("pkg/kb/eval/fixtures/golden_autocorrect.txt", kb.eval.golden_autocorrect_text()?, update)
-        bad = eval_golden_result("golden_autocorrect.txt", r1, bad)
+        bad = eval_golden_result("golden_autocorrect.txt", r1, bad)?
         let r2 = kb.eval.golden_check("pkg/kb/eval/fixtures/golden_candidates.txt", kb.eval.golden_candidates_text()?, update)
-        bad = eval_golden_result("golden_candidates.txt", r2, bad)
+        bad = eval_golden_result("golden_candidates.txt", r2, bad)?
         let r3 = kb.eval.golden_check("pkg/kb/eval/fixtures/golden_swipe.txt", kb.eval.golden_swipe_text()?, update)
-        bad = eval_golden_result("golden_swipe.txt", r3, bad)
+        bad = eval_golden_result("golden_swipe.txt", r3, bad)?
         let r4 = kb.eval.golden_check("pkg/kb/eval/fixtures/golden_nextword.txt", kb.eval.golden_nextword_text()?, update)
-        bad = eval_golden_result("golden_nextword.txt", r4, bad)
+        bad = eval_golden_result("golden_nextword.txt", r4, bad)?
         let r5 = kb.eval.golden_check("pkg/kb/eval/fixtures/golden_spatial_gate.txt", kb.eval.golden_spatial_gate_text()?, update)
-        bad = eval_golden_result("golden_spatial_gate.txt", r5, bad)
+        bad = eval_golden_result("golden_spatial_gate.txt", r5, bad)?
         if bad == 0 {
             if update {
                 out("golden snapshots updated\n")?
