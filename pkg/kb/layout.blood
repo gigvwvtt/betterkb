@@ -183,6 +183,34 @@ priv fn add_bottom_controls(mut out: Vec<Key>, first_id: i64, kb_id: i64, ru: bo
     }
 }
 
+fn en_hint(label: str) -> str {
+    if label == "q" { "1" }
+    else if label == "w" { "2" }
+    else if label == "e" { "3" }
+    else if label == "r" { "4" }
+    else if label == "t" { "5" }
+    else if label == "y" { "6" }
+    else if label == "u" { "7" }
+    else if label == "i" { "8" }
+    else if label == "o" { "9" }
+    else if label == "p" { "0" }
+    else if label == "a" { "@" }
+    else if label == "s" { "#" }
+    else if label == "d" { "¤" }
+    else if label == "f" { "_" }
+    else if label == "g" { "&" }
+    else if label == "j" { "+" }
+    else if label == "k" { "(" }
+    else if label == "l" { ")" }
+    else if label == "z" { "*" }
+    else if label == "x" { "\"" }
+    else if label == "v" { ":" }
+    else if label == "b" { ";" }
+    else if label == "n" { "!" }
+    else if label == "m" { "?" }
+    else { "" }
+}
+
 /// English layout from keyboard-latin.json (QWERTY): rows qwertyuiop /
 /// asdfghjkl / [shift] zxcvbnm [backspace] / [numbers] [magic] [space] . [enter].
 pub fn Layout.en() -> Layout {
@@ -196,6 +224,14 @@ pub fn Layout.en() -> Layout {
     letter_row(mut keys, "zxcvbnm", 300.0, 110.0, 780.0, h, kb_id)
     keys.push(mk(29, "⌫", .Delete, 945.0, 300.0, 106.0, h - 4.0, kb_id))
     add_en_bottom_row(mut keys, 30, kb_id, "default")
+    let i: u64 = 0
+    while i < keys.len() {
+        if keys[i].kind is .Letter {
+            let h = en_hint(keys[i].label.clone())
+            keys[i].hint = h
+        }
+        i += 1
+    }
     Layout { id: .En, name: "English", keys: keys, width: 1000.0, height: 480.0 }
 }
 
@@ -265,9 +301,10 @@ pub fn Layout.ru() -> Layout {
     let keys: Vec<Key> = []
     let kb_id: i64 = 2
     let h = 116.0
-    letter_row(mut keys, "йцукенгшщзхъ", 60.0, 0.0, 1000.0, h, kb_id)
+    // Fleksy keyboard-ru-RU.json: 11 + 11 + 9 letters, no ъ and no ё.
+    letter_row(mut keys, "йцукенгшщзх", 60.0, 0.0, 1000.0, h, kb_id)
     letter_row(mut keys, "фывапролджэ", 180.0, 0.0, 1000.0, h, kb_id)
-    letter_row(mut keys, "ячсмитьбюё", 300.0, 0.0, 1000.0, h, kb_id)
+    letter_row(mut keys, "ячсмитьбю", 300.0, 0.0, 1000.0, h, kb_id)
     add_bottom_controls(mut keys, 40, kb_id, true)
     Layout { id: .Ru, name: "Russian", keys: keys, width: 1000.0, height: 480.0 }
 }
@@ -280,17 +317,29 @@ pub fn Layout.for_language(lang: kb.languages.Language) -> Layout {
     let kb_id: i64 = if is_ru { 2 } else { 1 }
     let h = 116.0
     let rows = kb.languages.Language.layout_rows(lang)
+    let total_w = if is_ru { 1000.0 } else { 1120.0 }
     let i: u64 = 0
     for row in rows {
         let y = 60.0 + i.to_f64() * 120.0
-        letter_row(mut keys, row, y, 0.0, 1000.0, h, kb_id)
+        letter_row(mut keys, row, y, 0.0, total_w, h, kb_id)
         i += 1
     }
-    let first_id = keys.len().to_i64() + 1
-    add_bottom_controls(mut keys, first_id, kb_id, is_ru)
-    let id: LayoutId = if is_ru { .Ru } else { .En }
-    let width = if is_ru { 1000.0 } else { 1120.0 }
-    Layout { id: id, name: lang.name.clone(), keys: keys, width: width, height: 480.0 }
+    let base = Layout {
+        id: if is_ru { .Ru } else { .En },
+        name: lang.name.clone(),
+        keys: keys,
+        width: if is_ru { 1000.0 } else { 1120.0 },
+        height: 480.0,
+    }
+    if is_ru {
+        let arranged = arrange_ru(base)
+        arranged.name = lang.name.clone()
+        return arranged
+    }
+    let first_id = base.keys.len().to_i64() + 1
+    let out_keys = base.keys.clone()
+    add_bottom_controls(mut out_keys, first_id, kb_id, false)
+    Layout { id: .En, name: lang.name.clone(), keys: out_keys, width: 1120.0, height: 480.0 }
 }
 
 /// Russian phonetic layout from data/jet/extracted/ru-RU/keyboards/keyboard-ru-RU.json
@@ -408,44 +457,47 @@ pub fn layout(id: LayoutId) -> Layout {
     }
 }
 
-/// Port of WaveRussianLayout.arrange: the Russian keyboard places shift and
-/// delete at the bottom corners and the 14%/11% number, comma, period and
-/// enter slots around a central spacebar.
+/// Fleksy Russian arrangement: shift and backspace sit on the third letter
+/// row, and the bottom row is [123] [,] [space] [.] [enter].
 pub fn arrange_ru(l: Layout) -> Layout {
     let keys: Vec<Key> = []
     let total = 1200.0
     let h = 116.0
     let y_bottom = 420.0
-    let w_num = 0.14 * total
-    let w_small = 0.11 * total
-    let w_enter = 0.14 * total
     let shift_w = 96.0
     let delete_w = 96.0
-    let avail = total - shift_w - delete_w
-    let w_mid = avail - w_num - w_small - w_small - w_enter
-    let x_num0 = shift_w
-    let x_magic0 = x_num0 + w_num
-    let x_space0 = x_magic0 + w_small
-    let x_period0 = x_space0 + w_mid
-    let x_enter0 = x_period0 + w_small
+    let mid_x0 = shift_w
+    let mid_w = total - shift_w - delete_w
+    let w_num = 0.14 * total
+    let w_magic = 0.11 * total
+    let w_space = 0.50 * total
+    let w_dot = 0.11 * total
+    let w_enter = 0.14 * total
     for k in l.keys {
         if k.kind is .Letter {
             let c = k.clone()
-            c.x = k.x * total / 1000.0
-            c.width = k.width * total / 1000.0
+            if absf(k.y - 300.0) < 1.0 {
+                c.x = mid_x0 + (k.x / 1000.0) * mid_w
+                c.width = (k.width / 1000.0) * mid_w
+            } else {
+                c.x = k.x * total / 1000.0
+                c.width = k.width * total / 1000.0
+            }
             keys.push(c)
         }
     }
-    keys.push(mk(100, "⇧", .Shift, shift_w / 2.0, y_bottom, shift_w - 2.0, h - 4.0, 2))
-    keys.push(mk(101, "123", .Numbers, x_num0 + w_num / 2.0, y_bottom, w_num - 2.0, h - 4.0, 2))
-    let magic_x = x_magic0 + w_small / 2.0
-    if has_kind(l, .Magic) || true {
-        keys.push(mk(102, ",", .Magic, magic_x, y_bottom, w_small - 2.0, h - 4.0, 2))
-    }
-    keys.push(mk(103, "space", .Space, x_space0 + w_mid / 2.0, y_bottom, w_mid - 2.0, h - 4.0, 2))
-    keys.push(mk(104, ".", .Punctuation, x_period0 + w_small / 2.0, y_bottom, w_small - 2.0, h - 4.0, 2))
-    keys.push(mk(105, "⏎", .Enter, x_enter0 + w_enter / 2.0, y_bottom, w_enter - 2.0, h - 4.0, 2))
-    keys.push(mk(106, "⌫", .Delete, total - delete_w / 2.0, y_bottom, delete_w - 2.0, h - 4.0, 2))
+    keys.push(mk(100, "⇧", .Shift, shift_w / 2.0, 300.0, shift_w - 2.0, h - 4.0, 2))
+    keys.push(mk(106, "⌫", .Delete, total - delete_w / 2.0, 300.0, delete_w - 2.0, h - 4.0, 2))
+    let x = 0.0
+    keys.push(mk(101, "123", .Numbers, x + w_num / 2.0, y_bottom, w_num - 2.0, h - 4.0, 2))
+    x += w_num
+    keys.push(mk(102, ",", .Magic, x + w_magic / 2.0, y_bottom, w_magic - 2.0, h - 4.0, 2))
+    x += w_magic
+    keys.push(mk(103, "space", .Space, x + w_space / 2.0, y_bottom, w_space - 2.0, h - 4.0, 2))
+    x += w_space
+    keys.push(mk(104, ".", .Punctuation, x + w_dot / 2.0, y_bottom, w_dot - 2.0, h - 4.0, 2))
+    x += w_dot
+    keys.push(mk(105, "⏎", .Enter, x + w_enter / 2.0, y_bottom, w_enter - 2.0, h - 4.0, 2))
     Layout { id: .Ru, name: "Russian", keys: keys, width: total, height: 480.0 }
 }
 
@@ -467,7 +519,7 @@ test "English layout has 26 unique letters and full QWERTY rows" {
     }
     assert labels == "qwertyuiopasdfghjklzxcvbnm"
     assert l.width == 1000.0
-    assert l.key_by_label("q").is_some()
+    assert match l.key_by_label("q") { .Some(k) => k.hint == "1", .None => false }
     assert l.key_by_label("123").is_some()
     assert l.key_by_label("space").is_some()
     let tw = kb.layout.Layout.with_variant(l, "twitter")
@@ -476,15 +528,15 @@ test "English layout has 26 unique letters and full QWERTY rows" {
     assert ac.key_by_label("@").is_some() && ac.key_by_label(".").is_some()
 }
 
-test "Russian layout has all 33 letters incl. ё and Wave control types" {
+test "Russian layout matches Fleksy 31 letters without ъ and ё" {
     let l = kb.layout.Layout.ru()
-    assert l.letters().len() == 33
+    assert l.letters().len() == 31
     let labels = ""
     for k in l.letters() {
         labels.push(k.label)
         assert kb.text.in_ru_alphabet(k.label)
     }
-    assert labels == "йцукенгшщзхъфывапролджэячсмитьбюё"
+    assert labels == "йцукенгшщзхфывапролджэячсмитьбю"
     let codes: Vec<i64> = []
     for k in l.keys {
         if k.kind is .Shift || k.kind is .Delete || k.kind is .Enter || k.kind is .Space || k.kind is .Numbers {
@@ -526,10 +578,37 @@ test "for_language builds rows and includes every alphabet letter" {
         let lr = kb.layout.Layout.for_language(ru)
         assert lr.letters().len() == 33
         assert lr.key_by_label(",").is_some()
+        for key in lr.keys {
+            assert key.x - key.width / 2.0 >= -0.01
+            assert key.x + key.width / 2.0 <= lr.width + 0.01
+        }
+        for key in la.keys {
+            assert key.x - key.width / 2.0 >= -0.01
+            assert key.x + key.width / 2.0 <= la.width + 0.01
+        }
     }
 }
 
-test "arrange_ru places controls left to right without overlap" {
+test "all built layouts keep keys inside declared width" {
+    let lays: Vec<kb.layout.Layout> = [
+        kb.layout.Layout.en(),
+        kb.layout.arrange_ru(kb.layout.Layout.ru()),
+        kb.layout.arrange_ru(kb.layout.Layout.ru_phonetic()),
+        kb.layout.Layout.symbols(),
+        kb.layout.Layout.numbers(),
+        kb.layout.Layout.number_pad(),
+        kb.layout.Layout.with_variant(kb.layout.Layout.en(), "twitter"),
+        kb.layout.Layout.with_variant(kb.layout.Layout.en(), "ac-off"),
+    ]
+    for l in lays {
+        for key in l.keys {
+            assert key.x - key.width / 2.0 >= -0.01
+            assert key.x + key.width / 2.0 <= l.width + 0.01
+        }
+    }
+}
+
+test "arrange_ru matches Fleksy rows and bottom controls" {
     let l = kb.layout.arrange_ru(kb.layout.Layout.ru())
     let d = kb.layout.Key { id: 0, label: "?", hint: "", x: 0.0, y: 0.0, width: 1.0, height: 1.0, weight: 0.0, kind: .Action, transparent: false, keyboard_id: 0 }
     let shift = l.key_by_label("⇧").unwrap_or(d.clone())
@@ -540,9 +619,11 @@ test "arrange_ru places controls left to right without overlap" {
     let enter = l.key_by_label("⏎").unwrap_or(d.clone())
     let del = l.key_by_label("⌫").unwrap_or(d.clone())
     assert shift.kind is .Shift && del.kind is .Delete && magic.kind is .Magic
-    assert shift.x < num.x && num.x < magic.x && magic.x < space.x && space.x < dot.x && dot.x < enter.x && enter.x < del.x
-    assert space.width > 300.0
-    assert shift.x - shift.width / 2.0 >= 0.0
+    assert shift.y < num.y && del.y < num.y
+    assert shift.x < del.x && del.x - del.width / 2.0 > l.width - 120.0
+    assert num.x < magic.x && magic.x < space.x && space.x < dot.x && dot.x < enter.x
+    assert space.width > 500.0
+    assert shift.x - shift.width / 2.0 >= -0.01
     assert del.x + del.width / 2.0 <= l.width + 0.01
-    assert l.letters().len() == 33
+    assert l.letters().len() == 31
 }

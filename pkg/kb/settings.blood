@@ -14,8 +14,16 @@ pub struct Settings {
     pub record_gestures: bool,
     pub auto_caps: bool,
     pub swipe_left: bool,
+    pub swipe_right_add_space: bool,
     pub hold_swipe_delete: bool,
     pub auto_learn: bool,
+    pub swipe_typing: bool,
+    pub double_space_period: bool,
+    pub multiple_space_punct: bool,
+    pub autocorrect: bool,
+    pub autocorrect_after_punctuation: bool,
+    pub smart_space: bool,
+    pub backspace_undo_autocorrection: bool,
     pub offline: bool,
     pub theme: str,
     pub language: str,
@@ -32,8 +40,16 @@ pub fn defaults() -> Settings {
         record_gestures: false,
         auto_caps: true,
         swipe_left: true,
+        swipe_right_add_space: true,
         hold_swipe_delete: true,
         auto_learn: true,
+        swipe_typing: true,
+        double_space_period: true,
+        multiple_space_punct: true,
+        autocorrect: true,
+        autocorrect_after_punctuation: false,
+        smart_space: true,
+        backspace_undo_autocorrection: false,
         offline: true,
         theme: "fresh",
         language: "ru",
@@ -70,10 +86,26 @@ pub fn Settings.on(s: Settings, key: str) -> bool {
         s.auto_caps
     } else if key == "swipeLeft" || key == "swipe_left" {
         s.swipe_left
+    } else if key == "swipeRightToAddSpace" || key == "swipe_right_add_space" {
+        s.swipe_right_add_space
     } else if key == "holdSwipeDelete" || key == "hold_swipe_delete" {
         s.hold_swipe_delete
     } else if key == "auto_learn" {
         s.auto_learn
+    } else if key == "swipe_typing" {
+        s.swipe_typing
+    } else if key == "doubleSpaceTapAddsPunctuation" || key == "double_space_period" {
+        s.double_space_period
+    } else if key == "multipleSpaceTapAddsPunctuation" || key == "multipleSpaceTapAddsPunct" || key == "multiple_space_punct" {
+        s.multiple_space_punct
+    } else if key == "autocorrect" || key == "auto_correct" {
+        s.autocorrect
+    } else if key == "autocorrectPunct_key" || key == "autocorrect_after_punctuation" {
+        s.autocorrect_after_punctuation
+    } else if key == "smartSpace" || key == "smart_space" {
+        s.smart_space
+    } else if key == "backspaceUndoAutoCorrection" || key == "backspace_undo_autocorrection" {
+        s.backspace_undo_autocorrection
     } else if key == "offline" {
         s.offline
     } else {
@@ -99,10 +131,26 @@ pub fn Settings.set_bool(mut s: Settings, key: str, value: bool) -> bool {
         s.auto_caps = value
     } else if key == "swipeLeft" || key == "swipe_left" {
         s.swipe_left = value
+    } else if key == "swipeRightToAddSpace" || key == "swipe_right_add_space" {
+        s.swipe_right_add_space = value
     } else if key == "holdSwipeDelete" || key == "hold_swipe_delete" {
         s.hold_swipe_delete = value
     } else if key == "auto_learn" {
         s.auto_learn = value
+    } else if key == "swipe_typing" {
+        s.swipe_typing = value
+    } else if key == "doubleSpaceTapAddsPunctuation" || key == "double_space_period" {
+        s.double_space_period = value
+    } else if key == "multipleSpaceTapAddsPunctuation" || key == "multipleSpaceTapAddsPunct" || key == "multiple_space_punct" {
+        s.multiple_space_punct = value
+    } else if key == "autocorrect" || key == "auto_correct" {
+        s.autocorrect = value
+    } else if key == "autocorrectPunct_key" || key == "autocorrect_after_punctuation" {
+        s.autocorrect_after_punctuation = value
+    } else if key == "smartSpace" || key == "smart_space" {
+        s.smart_space = value
+    } else if key == "backspaceUndoAutoCorrection" || key == "backspace_undo_autocorrection" {
+        s.backspace_undo_autocorrection = value
     } else if key == "offline" {
         s.offline = value
     } else {
@@ -122,9 +170,16 @@ pub fn bool_keys() -> Vec<str> {
     out.push("record_gestures")
     out.push("autoCapsBox")
     out.push("swipeLeft")
+    out.push("swipeRightToAddSpace")
     out.push("holdSwipeDelete")
     out.push("auto_learn")
-    out.push("offline")
+    out.push("swipe_typing")
+    out.push("doubleSpaceTapAddsPunctuation")
+    out.push("multipleSpaceTapAddsPunctuation")
+    out.push("auto_correct")
+    out.push("autocorrect_after_punctuation")
+    out.push("smart_space")
+    out.push("backspace_undo_autocorrection")
     out
 }
 
@@ -134,6 +189,9 @@ test "defaults match WaveSettings and WaveTypingDefaults" {
     assert s.auto_yo && s.typo_guard && !s.record_gestures
     assert s.auto_caps && s.swipe_left && s.hold_swipe_delete
     assert s.offline
+    assert s.double_space_period
+    assert s.multiple_space_punct
+    assert s.swipe_right_add_space
     let m = kb.settings.Settings {
         next_word_predictions: true,
         emoji_suggestions: true,
@@ -143,8 +201,16 @@ test "defaults match WaveSettings and WaveTypingDefaults" {
         record_gestures: false,
         auto_caps: false,
         swipe_left: false,
+        swipe_right_add_space: false,
         hold_swipe_delete: false,
         auto_learn: true,
+        swipe_typing: true,
+        double_space_period: true,
+        multiple_space_punct: true,
+        autocorrect: true,
+        autocorrect_after_punctuation: false,
+        smart_space: true,
+        backspace_undo_autocorrection: false,
         offline: true,
         theme: "fresh",
         language: "ru",
@@ -160,5 +226,9 @@ test "set_bool and on" {
     assert s.set_bool("auto_yo", false)
     assert !s.on("auto_yo")
     assert !s.set_bool("nonexistent", true)
-    assert kb.settings.bool_keys().len() == 11
+    assert kb.settings.bool_keys().len() == 18
+    assert s.on("multipleSpaceTapAddsPunctuation")
+    assert s.on("multiple_space_punct")
+    assert s.set_bool("multiple_space_punct", false)
+    assert !s.on("multipleSpaceTapAddsPunctuation")
 }

@@ -14,7 +14,7 @@ import java.util.Map;
 /** Long-press accent alternatives loaded from data/accents.tsv. */
 public final class Accents {
     private static Accents instance;
-    private final Map<String, List<String>> map = new HashMap<>();
+    private final Map<String, Map<String, List<String>>> byLang = new HashMap<>();
 
     private Accents(Context context) {
         try (BufferedReader r = new BufferedReader(new InputStreamReader(
@@ -28,7 +28,12 @@ public final class Accents {
                 for (int i = 2; i < p.length; i++) {
                     if (!p[i].isEmpty()) list.add(p[i]);
                 }
-                map.put(p[0] + ":" + p[1], list);
+                Map<String, List<String>> langMap = byLang.get(p[0]);
+                if (langMap == null) {
+                    langMap = new HashMap<>();
+                    byLang.put(p[0], langMap);
+                }
+                langMap.put(p[1], list);
             }
         } catch (Exception ignored) {
         }
@@ -39,17 +44,44 @@ public final class Accents {
         return instance;
     }
 
+    public boolean hasAlternatives(String lang, String base) {
+        if (base == null || base.length() != 1) return false;
+        Map<String, List<String>> langMap = byLang.get(lang);
+        if (langMap != null) {
+            List<String> direct = langMap.get(base);
+            if (direct != null && !direct.isEmpty()) return true;
+            String lower = base.toLowerCase(Locale.ROOT);
+            if (!lower.equals(base)) {
+                List<String> low = langMap.get(lower);
+                if (low != null && !low.isEmpty()) return true;
+            }
+        }
+        if ("ru".equals(lang)) {
+            return "ь".equals(base) || "Ь".equals(base) || "е".equals(base) || "Е".equals(base);
+        }
+        return false;
+    }
+
     public List<String> alternatives(String lang, String base) {
         if (base == null || base.length() != 1) return new ArrayList<>();
         List<String> out = new ArrayList<>();
-        List<String> direct = map.get(lang + ":" + base);
-        if (direct != null) out.addAll(direct);
-        if (out.isEmpty()) {
-            String lower = base.toLowerCase(Locale.ROOT);
-            List<String> low = map.get(lang + ":" + lower);
-            if (low != null) {
-                for (String s : low) out.add(s.toUpperCase(Locale.ROOT));
+        Map<String, List<String>> langMap = byLang.get(lang);
+        if (langMap != null) {
+            List<String> direct = langMap.get(base);
+            if (direct != null) out.addAll(direct);
+            if (out.isEmpty()) {
+                String lower = base.toLowerCase(Locale.ROOT);
+                List<String> low = langMap.get(lower);
+                if (low != null) {
+                    for (String s : low) out.add(s.toUpperCase(Locale.ROOT));
+                }
             }
+        }
+        if (out.isEmpty() && "ru".equals(lang)) {
+            if ("ь".equals(base)) out.add("ъ");
+            else if ("Ь".equals(base)) out.add("Ъ");
+            else if ("е".equals(base)) out.add("ё");
+            else if ("Е".equals(base)) out.add("Ё");
         }
         return out;
     }

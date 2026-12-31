@@ -9,6 +9,7 @@ pub const USER_LEARNED_WEIGHT: u64 = 8000
 
 pub struct Entry {
     pub text: str
+    pub len: u64
     pub count: u64
     pub rare: bool
     pub cost: f64
@@ -25,8 +26,13 @@ pub struct Dict {
     pub n_alpha: u64
     pub entries: Vec<Entry>
     pub buckets: Vec<Vec<u64>>
+    pub by_first: Vec<Vec<u64>>
+    pub by_prefix2: Vec<Vec<u64>>
     pub spellings: Map<str, str>
     pub index: Map<str, u64>
+    pub user_ids: Vec<u64>
+    pub user_base: Map<str, u64>
+    pub alpha_map: Map<u32, u32>
 }
 
 pub fn cost_for(count: u64) -> f64 {
@@ -50,28 +56,44 @@ pub fn new_with_alphabet(lang: kb.lang.Lang, alphabet: str) -> Dict {
     for _ in 0..total {
         buckets.push(Vec.new())
     }
+    let by_first: Vec<Vec<u64>> = []
+    for _ in 0..n {
+        by_first.push(Vec.new())
+    }
+    let by_prefix2: Vec<Vec<u64>> = []
+    for _ in 0..total {
+        by_prefix2.push(Vec.new())
+    }
+    let alpha_map: Map<u32, u32> = Map.new()
+    let ai: u64 = 0
+    while ai < n {
+        let a = kb.text.lower_cp(kb.text.cp_index(alphabet, ai))
+        alpha_map.insert(a, ai.to_u32())
+        ai += 1
+    }
     Dict {
         lang: lang,
         alphabet: alphabet.clone(),
         n_alpha: n,
         entries: [],
         buckets: buckets,
+        by_first: by_first,
+        by_prefix2: by_prefix2,
         spellings: Map.new(),
         index: Map.new(),
+        user_ids: [],
+        user_base: Map.new(),
+        alpha_map: alpha_map,
     }
 }
 
 /// Index of a character in the dictionary alphabet (case-insensitive), or -1.
 pub fn Dict.alpha_index(d: Dict, c: u32) -> i64 {
     let lc = kb.text.lower_cp(c)
-    let idx: i64 = 0
-    for a in d.alphabet.chars() {
-        if a == lc {
-            return idx
-        }
-        idx += 1
+    match d.alpha_map.lookup(lc) {
+        .Some(v) => v.to_i64(),
+        .None => -1,
     }
-    -1
 }
 
 pub fn Dict.is_word_chars(d: Dict, word: str) -> bool {
@@ -130,6 +152,7 @@ priv fn append_word(mut d: Dict, word: str, count: u64, order: u64, user: bool, 
     let rare = count == 0
     d.entries.push(Entry {
         text: word.clone(),
+        len: kb.text.char_count(word),
         count: count,
         rare: rare,
         cost: cost_for(count),
@@ -141,6 +164,16 @@ priv fn append_word(mut d: Dict, word: str, count: u64, order: u64, user: bool, 
     if first >= 0 && last >= 0 {
         let bi = (first.to_u64() * d.n_alpha) + last.to_u64()
         d.buckets[bi].push(id)
+    }
+    if first >= 0 {
+        d.by_first[first.to_u64()].push(id)
+        if kb.text.char_count(word) >= 2 {
+            let second = d.alpha_index(kb.text.cp_index(word, 1))
+            if second >= 0 {
+                let pi = (first.to_u64() * d.n_alpha) + second.to_u64()
+                d.by_prefix2[pi].push(id)
+            }
+        }
     }
     if !d.index.contains(word) {
         d.index.insert(word.clone(), id)
@@ -215,6 +248,13 @@ pub fn Dict.lookup(d: Dict, word: str) -> Option<u64> {
     }
 }
 
+pub fn Dict.word_count(d: Dict, word: str) -> u64 {
+    match d.index.lookup(word) {
+        .Some(id) => d.entries[id].count,
+        .None => 0,
+    }
+}
+
 pub fn Dict.contains(d: Dict, word: str) -> bool {
     d.index.contains(word)
 }
@@ -228,19 +268,19 @@ pub fn Dict.is_common(d: Dict, word: str) -> bool {
 
 /// True when a single edit (delete/swap/replace/insert) yields a common word.
 /// Port of RussianSwipeCompact.hasCommonNeighbour.
-pub fn Dict.has_common_neighbour(d: Dict, word: str) -> bool {
+pub fn Dict.has_common_neighbour(d: Dict, word: str, blocked: kb.blocked.Blocked) -> bool {
     let len = kb.text.char_count(word)
     // deletion
     for i in 0..len {
         let s = remove_char(word, i)
-        if kb.text.char_count(s) >= 2 && d.is_common(s) {
+        if kb.text.char_count(s) >= 2 && d.is_common(s) && !blocked.is_blocked(s) {
             return true
         }
     }
     // adjacent swap
     for i in 0..(len.saturating_sub(1)) {
         let s = swap_chars(word, i, i + 1)
-        if d.is_common(s) {
+        if d.is_common(s) && !blocked.is_blocked(s) {
             return true
         }
     }
@@ -252,7 +292,7 @@ pub fn Dict.has_common_neighbour(d: Dict, word: str) -> bool {
                 continue
             }
             let s = replace_char(word, i, a)
-            if d.is_common(s) {
+            if d.is_common(s) && !blocked.is_blocked(s) {
                 return true
             }
         }
@@ -261,7 +301,7 @@ pub fn Dict.has_common_neighbour(d: Dict, word: str) -> bool {
     for i in 0..=len {
         for a in d.alphabet.chars() {
             let s = insert_char(word, i, a)
-            if d.is_common(s) {
+            if d.is_common(s) && !blocked.is_blocked(s) {
                 return true
             }
         }
@@ -325,8 +365,30 @@ priv fn insert_char(s: str, at: u64, c: u32) -> str {
 /// Add a user word (manual weight 60000 or learned 8000). Mirrors
 /// RussianSwipeCompact.addUserWord + WaveRussianUserWords weights.
 pub fn Dict.add_user_word(mut d: Dict, word: str, weight: u64, spelling: Option<str>) -> u64 {
+    match d.index.lookup(word) {
+        .Some(eid) => {
+            if d.entries[eid].user {
+                let cur = d.entries[eid].count
+                if weight > cur {
+                    d.entries[eid].count = weight
+                    d.entries[eid].cost = cost_for(weight)
+                    d.entries[eid].rare = false
+                }
+                return eid
+            }
+            let order = d.entries.len() + 1_000_000_000
+            let id = append_word(mut d, word, weight, order, true, spelling)
+            let _ = d.user_base.insert(word.clone(), eid)
+            d.index.insert(word.clone(), id)
+            d.user_ids.push(id)
+            return id
+        }
+        .None => {}
+    }
     let order = d.entries.len() + 1_000_000_000
-    append_word(mut d, word, weight, order, true, spelling)
+    let id = append_word(mut d, word, weight, order, true, spelling)
+    d.user_ids.push(id)
+    id
 }
 
 /// Remove a previously added user word by id (mirrors removeUserWord).
@@ -349,18 +411,28 @@ pub fn Dict.remove_user_word(mut d: Dict, id: u64, word: str, spelling: Option<s
     d.entries[id].count = 0
     d.entries[id].rare = true
     d.entries[id].cost = RARE_FREQUENCY_COST
+    let keep: Vec<u64> = []
+    for uid in d.user_ids {
+        if uid != id {
+            keep.push(uid)
+        }
+    }
+    d.user_ids = keep
     if d.index.lookup(word) is .Some(idx) {
         if idx == id {
             let _ = d.index.remove(word)
-        }
-    }
-    if spelling is .Some(sp) {
-        if d.spellings.lookup(word) is .Some(cur) {
-            if cur == sp {
-                let _ = d.spellings.remove(word)
+            if d.user_base.lookup(word) is .Some(base) {
+                d.index.insert(word.clone(), base)
             }
         }
     }
+    if d.user_base.lookup(word) is .Some(_) {
+        let _ = d.user_base.remove(word)
+    }
+    if d.spellings.lookup(word) is .Some(_) {
+        let _old = d.spellings.remove(word)
+    }
+    let _ = spelling
 }
 
 /// Dynamic programming distance capped at `cap`; delegates to std.text.
@@ -377,16 +449,40 @@ pub fn Dict.suggest_prefix(d: Dict, prefix: str, max: u64) -> Vec<str> {
     if prefix.is_empty() || max == 0 {
         return out
     }
-    for e in d.entries {
-        if e.count == 0 && !e.user {
-            continue
+    let first = d.alpha_index(kb.text.cp_index(prefix, 0))
+    if first < 0 {
+        for e in d.entries {
+            if e.count == 0 && !e.user {
+                continue
+            }
+            if e.text.starts_with(prefix) {
+                out.push(d.display_of(e.text))
+                if out.len() >= max {
+                    break
+                }
+            }
         }
-        if e.text.starts_with(prefix) {
+        return out
+    }
+    let ids: [u64] = if kb.text.char_count(prefix) == 1 {
+        d.by_first[first.to_u64()].view_of()
+    } else {
+        let second = d.alpha_index(kb.text.cp_index(prefix, 1))
+        if second < 0 {
+            return out
+        }
+        d.by_prefix2[(first.to_u64() * d.n_alpha) + second.to_u64()].view_of()
+    }
+    let i: u64 = 0
+    while i < ids.len() {
+        let e = d.entries[ids[i]]
+        if (e.count != 0 || e.user) && e.text.starts_with(prefix) {
             out.push(d.display_of(e.text))
             if out.len() >= max {
                 break
             }
         }
+        i += 1
     }
     out
 }
@@ -400,9 +496,12 @@ pub fn Dict.display_of(d: Dict, lower: str) -> str {
 
 /// Fuzzy suggestions within `max_dist` edits, ordered by distance then frequency.
 pub fn Dict.suggest_fuzzy(d: Dict, word: str, max: u64, max_dist: u64, scan_limit: u64) -> Vec<(str, u64)> {
-    let found: Vec<(u64, str)> = []
+    let found: Vec<(u64, u64, str)> = []
     let plen = kb.text.char_count(word)
+    let min_len = plen.saturating_sub(max_dist)
+    let max_len = plen + max_dist
     let scanned = 0
+    let min_found = if max < 4 { max } else { max * 4 }
     for e in d.entries {
         if e.count == 0 && !e.user {
             continue
@@ -411,25 +510,64 @@ pub fn Dict.suggest_fuzzy(d: Dict, word: str, max: u64, max_dist: u64, scan_limi
             break
         }
         scanned += 1
-        let elen = kb.text.char_count(e.text)
-        let diff = if elen > plen { elen - plen } else { plen - elen }
-        if diff > max_dist {
+        if e.len < min_len || e.len > max_len {
             continue
         }
         let dist = edit_distance(word, e.text, max_dist + 1)
         if dist <= max_dist {
-            found.push((dist, d.display_of(e.text)))
+            found.push((dist, e.count, d.display_of(e.text)))
+            if found.len() >= min_found && scanned >= 400 {
+                break
+            }
         }
     }
-    found.sort()
+    found.sort_by { a, b =>
+        if a.0 != b.0 {
+            if a.0 < b.0 { .Less } else { .Greater }
+        } else if a.1 != b.1 {
+            if a.1 > b.1 { .Less } else { .Greater }
+        } else if a.2 < b.2 {
+            .Less
+        } else if a.2 > b.2 {
+            .Greater
+        } else {
+            .Equal
+        }
+    }
     let out: Vec<(str, u64)> = []
     for x in found {
         if out.len() >= max {
             break
         }
-        out.push((x.1.clone(), x.0))
+        out.push((x.2.clone(), x.0))
     }
     out
+}
+
+test "user word on existing base entry stays removable" {
+    let d = kb.dictionary.load_text(.Ru, "привет 100\n")
+    let id = d.add_user_word("привет", kb.dictionary.USER_MANUAL_WEIGHT, .None)
+    assert d.entries[id].user
+    assert d.user_ids.len() == 1
+    match d.lookup("привет") {
+        .Some(found) => assert found == id,
+        .None => assert(false),
+    }
+    assert d.is_common("привет")
+    d.remove_user_word(id, "привет", .None)
+    assert d.user_ids.len() == 0
+    assert d.contains("привет")
+    assert d.is_common("привет")
+    assert d.entries[0].user == false
+}
+
+test "removing user word clears stale capitalization spelling" {
+    let d = kb.dictionary.load_text(.Ru, "привет 100\n")
+    let id = d.add_user_word("привет", kb.dictionary.USER_MANUAL_WEIGHT, .Some("Привет"))
+    assert d.spelling_of("привет") is .Some(_)
+    d.remove_user_word(id, "привет", .None)
+    assert d.spelling_of("привет") is .None
+    assert d.display_of("привет") == "привет"
 }
 
 test "parses frequency lines and filters alphabet/comment lines" {
@@ -479,6 +617,14 @@ test "prefix and fuzzy suggestions" {
     assert f[0].0 == "hello" || f[0].0 == "help" || f[0].0 == "helo"
 }
 
+test "fuzzy suggestions prefer frequent words on equal distance" {
+    let d = kb.dictionary.load_text(.En, "help 10\nhelm 1000\n")
+    let f = d.suggest_fuzzy("helq", 3, 1, 1000)
+    assert f.len() == 2
+    assert f[0].0 == "helm"
+    assert f[1].0 == "help"
+}
+
 test "loads repository Russian frequency file" {
     provide { std.sys.Host } {
         let d = kb.dictionary.load_file("data/ru_swipe_frequency.txt", .Ru)?
@@ -504,8 +650,9 @@ test "generic alphabets accept star wildcard and custom letters" {
 
 test "has_common_neighbour detects one-edit neighbours" {
     let d = kb.dictionary.load_text(.En, "hello 100\nworld 90\n")
-    assert d.has_common_neighbour("helo")
-    assert d.has_common_neighbour("hellp")
-    assert d.has_common_neighbour("ehllo" )
-    assert !d.has_common_neighbour("zzzzzz")
+    let b = kb.blocked.new_blocked()
+    assert d.has_common_neighbour("helo", b)
+    assert d.has_common_neighbour("hellp", b)
+    assert d.has_common_neighbour("ehllo", b)
+    assert !d.has_common_neighbour("zzzzzz", b)
 }

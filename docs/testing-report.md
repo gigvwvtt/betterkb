@@ -101,3 +101,129 @@ TinyDroid нельзя. `betterkb` — нативная Windows-программ
    `Прив` вставлял `привет `; теперь регистр сохраняется (`Привет `).
 
 После исправлений: `blood test` 54/54, `check` ok, `lint` exit 0, бинарник пересобран.
+
+## 2026-12-31: automated checks added
+
+- `blood check`, `blood test`, `blood lint`; `blood test` output is parsed by
+  `tools/ci/blood_report.py` (fails on zero tests/failures/refusals).
+- CLI smoke: `python3 tools/smoke_cli.py ./build/betterkb` (dictionary, suggest,
+  autocorrect `превет`/`веером`, swipe `привет`/`мама`/`папа`/`работа`/`ад`,
+  emoji, layouts, REPL double-space toggle and autocorrect).
+- CLI latency probe (report-only): `python3 tools/ci/cli_perf.py ./build/betterkb`.
+- Engine benchmark harness: `python3 tools/bench_engine.py ./build/betterkb --repeats 7 --baseline tools/perf/baseline.json`
+  (baseline in `tools/perf/baseline.json`, details in [benchmarks.md](benchmarks.md), offline self-test with `--self-test`).
+- Android JUnit: `cd mobile/android && ./gradlew --no-daemon testDebugUnitTest`
+  (`PunctuationCycleTest`, `KeyboardSizeTest`).
+- Device/emulator harness: `python3 tools/android_e2e.py --serial <id> --scenario all --out artifacts`
+  (`--self-test` runs offline; writes `summary.md`, `results.json`, `logcat.txt`, `screenshot.png`).
+- CI retries Gradle steps with `tools/ci/retry.sh` and caches Gradle/Blood;
+  `.github/workflows/android-e2e.yml` runs the emulator lane manually/nightly.
+
+## TinyDroid x86_64 (local device e2e without phone/Waydroid)
+
+Waydroid x86_64 cannot install the APK because the Blood core is arm64-v8a only.
+TinyDroid 0.11.5 (Linux x86-64, no VM/container) translates ARM64 native
+libraries and runs the arm64 APK on x86-64.
+
+```bash
+# Download/extract tinydroid-v0.11.5-linux-x86_64.tar.xz (verify SHA256SUMS)
+cd tinydroid-linux-x86_64
+./tinydroid --serve 8080 --net --adb --no-stats --app betterkb-mobile-debug.apk
+adb connect localhost:5555
+python3 tools/android_e2e.py --serial localhost:5555 --scenario all --out artifacts
+```
+
+Use the debug APK: TinyDroid only allows adb input/view automation for
+debuggable apps (`release` has identical engine/UI code, just not debuggable).
+TinyDroid does not run third-party IMEs, so its e2e exercises `DebugActivity`'s
+inline `KeyboardView`; IME service checks still need a phone/emulator.
+
+TinyDroid pitfall: its `--app` install registers `/data/app/<apk-filename>`, while
+`adb install -r` adds a second `/data/app/ru.betterkb.mobile.apk` registration.
+`am start` may keep running the old APK, so new code silently does not appear.
+For a clean run, stop TinyDroid, remove its `storage/` directory and start it
+again with `--app <latest-debug.apk>`.
+
+Latest clean run (Android 11, 720x1280, debug APK, `--scenario all`): 39/39 passed,
+including typing/autocorrect, candidate flick, RU swipe words, swipe-left delete
+with hold repeat, settings sections and new typing toggles, punctuation 2D hold
+panel (`? `), magic-key actions menu, and the theme grid with search.
+
+## 2026-12-31: IME e2e, launcher check, and benchmark gate
+
+### Android e2e scenarios
+
+`python3 tools/android_e2e.py --self-test` runs offline parser/geometry checks.
+
+Device runs (`--scenario` choices: `all`, `start`, `type`, `swipe`, `delete`,
+`settings`, `hold`, `actions`, `launcher`, `ime`):
+
+- `launcher`: checks
+  `cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER ru.betterkb.mobile`
+  resolves to `ru.betterkb.mobile/.SettingsActivity`.
+- `ime` (real arm64 phone/emulator; not TinyDroid): checks the service is listed
+  by `ime list -a -s`, enables/sets `ru.betterkb.mobile/.BetterKbService`,
+  verifies it is the default IME via `settings get secure default_input_method`,
+  opens `SettingsActivity`, focuses the "Проверка ввода" EditText, waits for the
+  IME window (`dumpsys input_method`, `mCurMethodId` + shown flag), derives key
+  geometry from the IME window/uiautomator dump, taps `привет` on the RU layout,
+  asserts the field commits the text, and checks logcat/pid for crashes. The
+  previous default and `enabled_input_methods` are restored in a `finally`
+  block.
+- If the IME cannot be enabled/selected, `all` records a `SKIP` (not a failure);
+  an explicit `--scenario ime` exits non-zero with a clear skip message because
+  the requested check did not run.
+- `.github/workflows/android-e2e.yml` accepts a `scenario` dispatch input
+  (default `all`) so `ime`/`launcher` can be requested on the emulator lane.
+- No real-device/emulator IME run was performed for this change; only offline
+  self-test and static checks are reported.
+
+### Engine performance gate
+
+`tools/ci/bench_gate.py` wraps `tools/bench_engine.py`, validates the binary
+and baseline JSON, compares against `tools/perf/baseline.json`, and writes
+optional raw benchmark JSON, gate JSON, and a markdown summary.
+
+```bash
+# offline wrapper self-test (also run in CI Self-test tooling)
+python3 tools/ci/bench_gate.py --self-test
+
+# local strict gate (exits 2 on regression)
+python3 tools/ci/bench_gate.py --binary ./build/betterkb \
+  --baseline tools/perf/baseline.json --threshold-pct 50
+
+# report-only gate for noisy/shared runners (regressions still in artifacts)
+python3 tools/ci/bench_gate.py --binary ./build/betterkb \
+  --baseline tools/perf/baseline.json --threshold-pct 100 --report-only \
+  --out bench-results.json --json bench-gate.json --summary "$GITHUB_STEP_SUMMARY"
+```
+
+Defaults: `--threshold-pct 100`, `--repeats 7`, `--warmup 1`,
+`--compare-stat median`, `--min-delta-ms 0.02`. Suggested levels: strict local
+regression gate at +50% median (known floor applies to process scenarios),
+report-only CI at +100% median; harness errors stay non-zero even with
+`--report-only`. In `.github/workflows/ci.yml` the gate runs only on
+`workflow_dispatch` as a report-only, `continue-on-error` step after the CLI
+build and uploads `bench-results.json`, `bench-gate.json`, and `bench-gate.log`.
+
+
+## 2026-12-31: lazy models, accessibility, async settings, volume
+
+- Next-word models now load lazily for the active language (`load_lazy` in
+  `pkg/kb/keyboard.blood`): `bkb_open` parses only the current language model;
+  `bkb_set_lang` / `bkb_toggle_lang` / `bkb_import_state` call
+  `ensure_next_model` so the first switch loads the other model while keeping
+  learned pairs intact. Unit test: `lazy load defers inactive next-word model`.
+- `SettingsActivity` loads the engine asynchronously with a loading label and
+  keeps the Material3 search/settings fragment; dictionary export/import dialog
+  is reachable from the Dictionary category with a null-view engine fallback.
+- Sound volume preference (0–100%) is wired into key feedback. Candidate strip
+  gets a short fade-in, and `KeyboardView` publishes an accessibility summary
+  plus key/candidate/context-fix announcements when touch exploration is on.
+- Added `context_fix` offer chip (tap accepts `ни → не`), multiple-space
+  punctuation toggle, trim-memory export, and dictionary dialog guards.
+- Verification: `blood test` 109/109, `blood check`/`lint` ok, CI runs green
+  for 97c20b8; TinyDroid clean install `--scenario all` 46 passed, 0 failed,
+  1 skipped (IME needs real arm64 device); manually verified context-fix chip,
+  Dictionary export/import dialog, and switching to English + typing `hello`
+  with lazy model loading.

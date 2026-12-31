@@ -8,8 +8,11 @@ on:
       - 'app/**'
       - 'data/**'
       - 'mobile/**'
+      - 'tools/**'
+      - 'docs/**'
       - 'workspace.blood'
       - '.github/workflows/ci.yml'
+      - '.github/actions/**'
   pull_request:
     branches: [dev]
     paths:
@@ -17,8 +20,11 @@ on:
       - 'app/**'
       - 'data/**'
       - 'mobile/**'
+      - 'tools/**'
+      - 'docs/**'
       - 'workspace.blood'
       - '.github/workflows/ci.yml'
+      - '.github/actions/**'
   workflow_dispatch:
 
 permissions: {}
@@ -41,20 +47,33 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang
 
-      - name: Install Blood 0.0.25
-        run: |
-          curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/v0.0.25/tools/install/install.sh -o /tmp/install-blood.sh
-          sh /tmp/install-blood.sh --version 0.0.25
-          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Setup Blood
+        uses: ./.github/actions/setup-blood
+        with:
+          version: '0.0.25'
 
       - name: Check
         run: blood check
 
       - name: Test
-        run: blood test
+        run: |
+          set -o pipefail
+          blood test | tee blood-test.log
+
+      - name: Test summary
+        if: always()
+        run: python3 tools/ci/blood_report.py --log blood-test.log --summary "$GITHUB_STEP_SUMMARY" --json blood-test.json
 
       - name: Lint
         run: blood lint
+
+      - name: Self-test tooling
+        run: |
+          python3 tools/ci/blood_report.py --self-test
+          python3 tools/ci/cli_perf.py --self-test
+          python3 tools/ci/bench_gate.py --self-test
+          python3 tools/bench_engine.py --self-test
+          python3 tools/android_e2e.py --self-test
 
       - name: Build CLI
         run: |
@@ -63,7 +82,31 @@ jobs:
           blood build -o ../../build/betterkb
 
       - name: Smoke test CLI
-        run: ./build/betterkb version
+        run: python3 tools/smoke_cli.py ./build/betterkb
+
+      - name: CLI latency probe (report-only)
+        run: python3 tools/ci/cli_perf.py ./build/betterkb --runs 3 --summary "$GITHUB_STEP_SUMMARY" --json cli-perf.json
+
+      - name: Engine benchmark gate (report-only, manual dispatch)
+        if: github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          python3 tools/ci/bench_gate.py --binary ./build/betterkb --baseline tools/perf/baseline.json \
+            --threshold-pct 100 --report-only --out bench-results.json --json bench-gate.json \
+            --summary "$GITHUB_STEP_SUMMARY" | tee bench-gate.log
+
+      - name: Upload benchmark gate artifacts
+        if: always() && github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v7
+        with:
+          name: betterkb-bench-gate
+          path: |
+            bench-results.json
+            bench-gate.json
+            bench-gate.log
+          retention-days: 14
+          if-no-files-found: warn
 
       - name: Package CLI
         run: |
@@ -111,14 +154,37 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang
 
-      - name: Install Blood 0.0.25
-        run: |
-          curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/v0.0.25/tools/install/install.sh -o /tmp/install-blood.sh
-          sh /tmp/install-blood.sh --version 0.0.25
-          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Setup Blood
+        uses: ./.github/actions/setup-blood
+        with:
+          version: '0.0.25'
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('mobile/android/**/*.gradle', 'mobile/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
 
       - name: Build debug and release APKs
-        run: bash mobile/build.sh --all
+        run: bash tools/ci/retry.sh bash mobile/build.sh --all
+
+      - name: Run Android unit tests
+        working-directory: mobile/android
+        run: bash ../../tools/ci/retry.sh ./gradlew --no-daemon testDebugUnitTest
+
+      - name: Upload Android test reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: betterkb-android-test-reports
+          path: |
+            mobile/android/app/build/reports/tests/
+            mobile/android/app/build/test-results/
+          retention-days: 14
+          if-no-files-found: warn
 
       - name: Upload APK artifacts
         uses: actions/upload-artifact@v7
@@ -129,3 +195,15 @@ jobs:
             build/betterkb-mobile-release.apk
           retention-days: 14
           if-no-files-found: error
+
+  gate:
+    runs-on: ubuntu-24.04
+    needs: [check, android]
+    if: always()
+    permissions: {}
+    steps:
+      - name: Verify required jobs succeeded
+        run: |
+          test "${{ needs.check.result }}" = "success"
+          test "${{ needs.android.result }}" = "success"
+          echo "check and android are green"

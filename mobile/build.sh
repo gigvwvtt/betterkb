@@ -84,7 +84,7 @@ mkdir -p "$jni_dir"
 echo "[1/3] Blood engine cdylib (android-arm64)..."
 (
     cd "$repo_root"
-    "$blood_bin" build app/betterkb-mobile --emit cdylib --target android-arm64 \
+    "$blood_bin" build --release app/betterkb-mobile --emit cdylib --target android-arm64 \
         -o "$jni_dir/libbetterkb_core.so"
 )
 

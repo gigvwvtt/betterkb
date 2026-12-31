@@ -6,14 +6,18 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
+import android.graphics.Insets;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
+import android.view.Window;
+import android.view.WindowInsets;
 import android.view.inputmethod.InputMethodInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
@@ -22,8 +26,8 @@ import android.widget.TextView;
 
 import java.util.List;
 
-/** Launcher screen: instructions to enable the IME plus an inline keyboard playground. */
-public class MainActivity extends Activity {
+/** Debug-only e2e playground: inline keyboard and test text field. */
+public class DebugActivity extends Activity {
     private KeyboardView keyboardView;
     private EditText editText;
     private TextView statusView;
@@ -37,6 +41,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        EngineHolder.prewarm(this);
         density = getResources().getDisplayMetrics().density;
 
         LinearLayout root = new LinearLayout(this);
@@ -46,6 +51,7 @@ public class MainActivity extends Activity {
                 new int[]{0xFF0B1220, 0xFF101B30});
         root.setBackground(bg);
         setContentView(root);
+        applySystemBarInsets(root);
 
         TextView title = new TextView(this);
         title.setText("betterkb");
@@ -85,6 +91,11 @@ public class MainActivity extends Activity {
         TextView pickButton = styledButton("Выбрать", 0xFF1E293B, 0xFFE2E8F0);
         pickButton.setOnClickListener(v -> showPicker());
         buttons.addView(pickButton, weightLp(dp(8)));
+
+        TextView settingsButton = styledButton("Настройки", 0xFF1E293B, 0xFFE2E8F0);
+        settingsButton.setTextSize(12f);
+        settingsButton.setOnClickListener(v -> startActivity(new Intent(DebugActivity.this, SettingsActivity.class)));
+        buttons.addView(settingsButton, weightLp(dp(8)));
 
         editText = new EditText(this);
         editText.setHint("Попробуйте набрать «привет» или свайпните слово…");
@@ -146,32 +157,32 @@ public class MainActivity extends Activity {
 
             @Override
             public void onOpenSettings() {
-                UiDialogs.showSettings(MainActivity.this, keyboardView);
+                startActivity(new Intent(DebugActivity.this, SettingsActivity.class));
             }
 
             @Override
             public void onOpenEmoji() {
-                UiDialogs.showEmoji(MainActivity.this, keyboardView);
+                UiDialogs.showEmoji(DebugActivity.this, keyboardView);
             }
 
             @Override
             public void onOpenClipboard() {
-                UiDialogs.showClipboard(MainActivity.this, keyboardView);
+                UiDialogs.showClipboard(DebugActivity.this, keyboardView);
             }
 
             @Override
             public void onOpenEditor() {
-                UiDialogs.showEditor(MainActivity.this, keyboardView);
+                UiDialogs.showEditor(DebugActivity.this, keyboardView);
             }
 
             @Override
             public void onOpenLauncher() {
-                UiDialogs.showLauncher(MainActivity.this, keyboardView);
+                UiDialogs.showLauncher(DebugActivity.this, keyboardView);
             }
 
             @Override
             public void onOpenThemes() {
-                UiDialogs.showThemes(MainActivity.this, keyboardView);
+                UiDialogs.showThemes(DebugActivity.this, keyboardView);
             }
 
             @Override
@@ -214,7 +225,8 @@ public class MainActivity extends Activity {
         });
 
         keyboardView.start(EngineData.ensure(this));
-        themeButton.setText("Тема: " + keyboardView.themeName());
+        String themeName = keyboardView.themeName();
+        if (!themeName.isEmpty()) themeButton.setText("Тема: " + themeName);
         clipboardManager = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (clipboardManager != null) {
             clipListener = () -> {
@@ -237,6 +249,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (keyboardView != null && keyboardView.isReady()) keyboardView.reloadFromState();
         updateStatus();
     }
 
@@ -310,6 +323,14 @@ public class MainActivity extends Activity {
         v.setClickable(true);
         v.setFocusable(true);
         return v;
+    }
+
+    /**
+     * Android 15+ draws the activity edge-to-edge; reserve the system bar and
+     * cutout areas so the title and inline keyboard stay on screen.
+     */
+    private void applySystemBarInsets(View root) {
+        EdgeToEdge.apply(this, root);
     }
 
     private GradientDrawable rounded(int color, float radius, int strokeColor) {

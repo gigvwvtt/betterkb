@@ -3,6 +3,7 @@ namespace betterkb_mobile
 /// Stateful native engine handle exposed to Android through the `bkb_*` C ABI.
 pub struct Engine {
     k: kb.keyboard.Keyboard
+    ui_text: str
 }
 
 fn parse_lang(s: str) -> kb.lang.Lang {
@@ -80,7 +81,7 @@ pub fn json_quote(s: str) -> str {
             out.push(hex_digit(b >> 4))
             out.push(hex_digit(b & 15))
         } else {
-            out.push(std.text.from_scalar(c))
+            std.text.push_scalar(mut out, c)
         }
     }
     out.push("\"")
@@ -105,6 +106,21 @@ fn write_out(s: str, mut out: [u8]) -> u64 {
         mut_i += 1
     }
     n
+}
+
+/// JSON for the offer-only context fix, or null when none is offered.
+pub fn context_fix_json(k: kb.keyboard.Keyboard) -> str {
+    match k.context_fix {
+        .Some(f) => {
+            let out = "{\"old\":"
+            out.push(json_quote(f.old_word))
+            out.push(",\"new\":")
+            out.push(json_quote(f.new_word))
+            out.push(",\"start\":${f.start},\"end\":${f.end}}")
+            out
+        }
+        .None => "null",
+    }
 }
 
 /// Build the JSON snapshot of the keyboard state.
@@ -194,6 +210,10 @@ pub fn state_json(k: kb.keyboard.Keyboard) -> str {
     }
     out.push("],\"autocorrect\":")
     out.push(if k.has_autocorrect { "true" } else { "false" })
+    out.push(",\"context_fix\":")
+    out.push(context_fix_json(k))
+    out.push(",\"perf\":")
+    out.push(json_quote(k.perf.clone()))
     out.push(",\"allow_swipe\":")
     out.push(if k.allow_swipe { "true" } else { "false" })
     out.push(",\"phonetic\":")
@@ -252,6 +272,8 @@ pub fn state_json(k: kb.keyboard.Keyboard) -> str {
     out.push(if t.prefers_no_space_shape { "true" } else { "false" })
     out.push(",\"companion\":")
     out.push(json_quote(t.companion.clone()))
+    out.push(",\"companion_is_dark\":")
+    out.push(if t.companion_is_dark { "true" } else { "false" })
     out.push("}}")
     out
 }
@@ -303,12 +325,12 @@ pub fn bkb_open(data_dir: [u8], lang_raw: [u8]) -> u64 {
         }
         let st = kb.settings.defaults()
         st.language = lang_code(parse_lang(lang_s))
-        let k = kb.keyboard.load(dir, st) catch {
+        let k = kb.keyboard.load_lazy(dir, st) catch {
             std.sys.IoError { .. } => return 0,
             std.Malformed { .. } => return 0,
         }
         kb.keyboard.set_language(mut k, parse_lang(lang_s))
-        std.hot.box_new<Engine>(Engine { k: k })
+        std.hot.box_new_shared<Engine>(Engine { k: k, ui_text: "" })
     }
 }
 
@@ -326,12 +348,28 @@ pub fn bkb_import_state(h: u64, text_raw: [u8]) -> u64 {
         .Some(v) => v,
         .None => return 0,
     }
+    provide { std.sys.Host } {
+        std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+            if kb.persist.apply(mut e.k, text.clone()) {
+                let l = e.k.lang
+                kb.keyboard.ensure_next_model(mut e.k, l)
+                1
+            } else {
+                0
+            }
+        })
+    }
+}
+
+/// Drop transient engine history/caches under memory pressure.
+@export("bkb_trim_memory")
+pub fn bkb_trim_memory(h: u64) -> u64 {
+    if h == 0 {
+        return 0
+    }
     std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
-        if kb.persist.apply(mut e.k, text.clone()) {
-            1
-        } else {
-            0
-        }
+        kb.keyboard.trim_memory(mut e.k)
+        1
     })
 }
 
@@ -343,10 +381,149 @@ pub fn bkb_close(h: u64) {
     }
 }
 
+/// Dynamic part of the state used on the fast typing path.
+pub fn fast_state_json(k: kb.keyboard.Keyboard) -> str {
+    let out = "{\"text\":"
+    out.push(json_quote(kb.keyboard.text_of(k)))
+    out.push(",\"lang\":")
+    out.push(json_quote(lang_code(k.lang)))
+    out.push(",\"mode\":")
+    out.push(json_quote(mode_code(k.mode)))
+    out.push(",\"shift\":")
+    out.push(json_quote(shift_code(kb.keyboard.effective_shift(k))))
+    out.push(",\"candidates\":[")
+    let i: u64 = 0
+    for c in k.candidates {
+        if i > 0 {
+            out.push(",")
+        }
+        out.push(json_quote(c.clone()))
+        i += 1
+    }
+    out.push("],\"sel_start\":${k.editor.sel_start},\"sel_end\":${k.editor.sel_end}")
+    out.push(",\"allow_swipe\":")
+    out.push(if k.allow_swipe { "true" } else { "false" })
+    out.push(",\"phonetic\":")
+    out.push(if k.phonetic { "true" } else { "false" })
+    out.push(",\"context_fix\":")
+    out.push(context_fix_json(k))
+    out.push(",\"perf\":")
+    out.push(json_quote(k.perf.clone()))
+    out.push("}")
+    out
+}
+
+fn common_prefix_bytes(a: str, b: str) -> u64 {
+    let n = if a.len() < b.len() { a.len() } else { b.len() }
+    let i = 0
+    while i < n && a.byte(i) == b.byte(i) {
+        i += 1
+    }
+    while i > 0 && !a.is_char_boundary(i) {
+        i -= 1
+    }
+    i
+}
+
+/// UTF-16 code units in the first `byte_limit` bytes of a UTF-8 string.
+/// The limit must lie on a UTF-8 character boundary.
+fn utf16_len_prefix(s: str, byte_limit: u64) -> u64 {
+    let i = 0
+    let units = 0
+    while i < byte_limit {
+        let b = s.byte(i)
+        if b < 0x80 {
+            i += 1
+            units += 1
+        } else if b < 0xE0 {
+            i += 2
+            units += 1
+        } else if b < 0xF0 {
+            i += 3
+            units += 1
+        } else {
+            i += 4
+            units += 2
+        }
+    }
+    units
+}
+
+/// Fast state JSON with the text sent as a prefix delta against the previous
+/// UI snapshot. Avoids copying/escaping the whole field text on every tap.
+pub fn fast_delta_json(k: kb.keyboard.Keyboard, prev: str, cur: str) -> str {
+    let prefix_bytes = common_prefix_bytes(prev, cur)
+    let prefix16 = utf16_len_prefix(cur, prefix_bytes)
+    let old_len = utf16_len_prefix(prev, prev.len())
+    let suffix = if prefix_bytes == 0 {
+        cur
+    } else if prefix_bytes >= cur.len() {
+        ""
+    } else {
+        cur[prefix_bytes..cur.len()]
+    }
+    let out = "{\"p\":${prefix16},\"old_len\":${old_len},\"s\":"
+    out.push(json_quote(suffix))
+    out.push(",\"lang\":")
+    out.push(json_quote(lang_code(k.lang)))
+    out.push(",\"mode\":")
+    out.push(json_quote(mode_code(k.mode)))
+    out.push(",\"shift\":")
+    out.push(json_quote(shift_code(kb.keyboard.effective_shift(k))))
+    out.push(",\"candidates\":[")
+    let i: u64 = 0
+    for c in k.candidates {
+        if i > 0 {
+            out.push(",")
+        }
+        out.push(json_quote(c.clone()))
+        i += 1
+    }
+    out.push("],\"sel_start\":${k.editor.sel_start},\"sel_end\":${k.editor.sel_end}")
+    out.push(",\"allow_swipe\":")
+    out.push(if k.allow_swipe { "true" } else { "false" })
+    out.push(",\"phonetic\":")
+    out.push(if k.phonetic { "true" } else { "false" })
+    out.push(",\"context_fix\":")
+    out.push(context_fix_json(k))
+    out.push(",\"perf\":")
+    out.push(json_quote(k.perf.clone()))
+    out.push("}")
+    out
+}
+
 /// Copy the current keyboard state JSON into `out`. Returns total length.
 @export("bkb_state")
 pub fn bkb_state(h: u64, mut out: [u8]) -> u64 {
-    let json = std.hot.with_box_mut<Engine, str>(h, |mut e| -> str { state_json(e.k) })
+    let json = std.hot.with_box_mut<Engine, str>(h, |mut e| -> str {
+        let state = state_json(e.k)
+        e.ui_text = kb.keyboard.text_of(e.k)
+        state
+    })
+    write_out(json, mut out)
+}
+
+/// Copy the fast dynamic state JSON into `out`. Returns total length.
+@export("bkb_fast_state")
+pub fn bkb_fast_state(h: u64, mut out: [u8]) -> u64 {
+    let json = std.hot.with_box_mut<Engine, str>(h, |mut e| -> str {
+        let state = fast_state_json(e.k)
+        e.ui_text = kb.keyboard.text_of(e.k)
+        state
+    })
+    write_out(json, mut out)
+}
+
+/// Copy the fast state with a text delta against the last emitted snapshot.
+@export("bkb_fast_delta")
+pub fn bkb_fast_delta(h: u64, mut out: [u8]) -> u64 {
+    let json = std.hot.with_box_mut<Engine, str>(h, |mut e| -> str {
+        let prev = e.ui_text.clone()
+        let cur = kb.keyboard.text_of(e.k)
+        let state = fast_delta_json(e.k, prev, cur.clone())
+        e.ui_text = cur
+        state
+    })
     write_out(json, mut out)
 }
 
@@ -370,12 +547,68 @@ pub fn bkb_tap(h: u64, label_raw: [u8]) -> u64 {
     })
 }
 
+/// Tap a key with normalized touch offset from the key center (-0.5..0.5).
+@export("bkb_tap_at")
+pub fn bkb_tap_at(h: u64, label_raw: [u8], dx: f64, dy: f64) -> u64 {
+    let label = match utf8_arg(label_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        let ok = kb.keyboard.tap_key_at(mut e.k, label.clone(), dx, dy)
+        if ok { 1 } else { 0 }
+    })
+}
+
+/// Atomic deferred tap used by the Android fast key path.
+@export("bkb_tap_deferred")
+pub fn bkb_tap_deferred(h: u64, label_raw: [u8], dx: f64, dy: f64) -> u64 {
+    let label = match utf8_arg(label_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        e.k.defer_candidates = true
+        let ok = kb.keyboard.tap_key_at(mut e.k, label.clone(), dx, dy)
+        e.k.defer_candidates = false
+        if ok { 1 } else { 0 }
+    })
+}
+
+/// Delete the previous word for the hold-swipe gesture, ignoring swipe settings.
+@export("bkb_delete_word")
+pub fn bkb_delete_word(h: u64) -> u64 {
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        kb.keyboard.delete_word(mut e.k)
+        1
+    })
+}
+
 /// Swipe typing with layout-unit coordinates. Returns 1 if handled.
 @export("bkb_swipe")
 pub fn bkb_swipe(h: u64, xs: [f64], ys: [f64], duration_ms: i64) -> u64 {
     std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
         let ok = kb.keyboard.swipe_points(mut e.k, xs, ys, duration_ms)
         if ok { 1 } else { 0 }
+    })
+}
+
+/// Defer candidate recalculation for the fast key path.
+@export("bkb_set_defer")
+pub fn bkb_set_defer(h: u64, on: u32) -> u64 {
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        e.k.defer_candidates = on != 0
+        1
+    })
+}
+
+/// Recalculate candidates after the deferred tap burst.
+@export("bkb_refresh_candidates")
+pub fn bkb_refresh_candidates(h: u64) -> u64 {
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        e.k.defer_candidates = false
+        kb.keyboard.refresh_candidates(mut e.k)
+        1
     })
 }
 
@@ -397,11 +630,50 @@ pub fn bkb_cycle(h: u64, delta: i32) -> u64 {
     })
 }
 
+/// Fleksy swipe-up dictionary toggle for an explicit word.
+/// Returns 0 none, 1 learned, 2 forgotten, 3 already in dictionary.
+/// Current/candidate word toggles may also return 4 after reverting autocorrect.
+@export("bkb_toggle_word")
+pub fn bkb_toggle_word(h: u64, word_raw: [u8]) -> u64 {
+    let w = match utf8_arg(word_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        kb.keyboard.toggle_user_word(mut e.k, w.clone()).to_u64()
+    })
+}
+
+/// Fleksy swipe-up dictionary toggle for the current typed word.
+@export("bkb_toggle_current_word")
+pub fn bkb_toggle_current_word(h: u64) -> u64 {
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        kb.keyboard.toggle_current_word(mut e.k).to_u64()
+    })
+}
+
+/// Candidate-strip swipe-up toggle; 0 means fall back to cycling.
+@export("bkb_toggle_candidate_word")
+pub fn bkb_toggle_candidate_word(h: u64) -> u64 {
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        kb.keyboard.toggle_candidate_word(mut e.k).to_u64()
+    })
+}
+
 /// Revert the last autocorrect/swipe replacement.
 @export("bkb_revert")
 pub fn bkb_revert(h: u64) -> u64 {
     std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
         let ok = kb.keyboard.revert(mut e.k)
+        if ok { 1 } else { 0 }
+    })
+}
+
+/// Apply the offered context fix to the previous word. Returns 1 if applied.
+@export("bkb_accept_context_fix")
+pub fn bkb_accept_context_fix(h: u64) -> u64 {
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        let ok = kb.keyboard.accept_context_fix(mut e.k)
         if ok { 1 } else { 0 }
     })
 }
@@ -413,23 +685,29 @@ pub fn bkb_set_lang(h: u64, lang_raw: [u8]) -> u64 {
         .Some(v) => parse_lang(v),
         .None => return 0,
     }
-    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
-        kb.keyboard.set_language(mut e.k, l)
-        1
-    })
+    provide { std.sys.Host } {
+        std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+            kb.keyboard.ensure_next_model(mut e.k, l)
+            kb.keyboard.set_language(mut e.k, l)
+            1
+        })
+    }
 }
 
 /// Switch between Russian and English.
 @export("bkb_toggle_lang")
 pub fn bkb_toggle_lang(h: u64) -> u64 {
-    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
-        let next: kb.lang.Lang = match e.k.lang {
-            .Ru => .En,
-            .En => .Ru,
-        }
-        kb.keyboard.set_language(mut e.k, next)
-        1
-    })
+    provide { std.sys.Host } {
+        std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+            let next: kb.lang.Lang = match e.k.lang {
+                .Ru => .En,
+                .En => .Ru,
+            }
+            kb.keyboard.ensure_next_model(mut e.k, next)
+            kb.keyboard.set_language(mut e.k, next)
+            1
+        })
+    }
 }
 
 /// Replace the whole editor text (used to sync with the host input connection).
@@ -440,11 +718,56 @@ pub fn bkb_set_text(h: u64, text_raw: [u8]) -> u64 {
         .None => return 0,
     }
     std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        e.k.swipe = .None
+        e.k.previous_word = .None
+        e.k.has_autocorrect = false
+        e.k.candidate_kind = .None
+        e.k.candidates.clear()
         e.k.editor.clear()
         if !text.is_empty() {
             e.k.editor.insert(text.clone())
         }
+        e.k.word_tap_x.clear()
+        e.k.word_tap_y.clear()
         kb.keyboard.refresh_candidates(mut e.k)
+        1
+    })
+}
+
+/// Atomic deferred external-text sync used by the Android fast path.
+@export("bkb_choose_text")
+pub fn bkb_choose_text(h: u64, text_raw: [u8]) -> u64 {
+    let text = match utf8_arg(text_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        let ok = kb.keyboard.choose_candidate_text(mut e.k, text.clone())
+        if ok { 1 } else { 0 }
+    })
+}
+
+@export("bkb_set_text_deferred")
+pub fn bkb_set_text_deferred(h: u64, text_raw: [u8]) -> u64 {
+    let text = match utf8_arg(text_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        e.k.swipe = .None
+        e.k.previous_word = .None
+        e.k.has_autocorrect = false
+        e.k.candidate_kind = .None
+        e.k.candidates.clear()
+        e.k.defer_candidates = true
+        e.k.editor.clear()
+        if !text.is_empty() {
+            e.k.editor.insert(text.clone())
+        }
+        e.k.word_tap_x.clear()
+        e.k.word_tap_y.clear()
+        kb.keyboard.refresh_candidates(mut e.k)
+        e.k.defer_candidates = false
         1
     })
 }
@@ -524,6 +847,8 @@ pub fn bkb_themes(h: u64, mut out: [u8]) -> u64 {
             o.push(if t.prefers_no_space_shape { "true" } else { "false" })
             o.push(",\"companion\":")
             o.push(json_quote(t.companion.clone()))
+            o.push(",\"companion_is_dark\":")
+            o.push(if t.companion_is_dark { "true" } else { "false" })
             o.push("}")
             i += 1
         }
@@ -586,10 +911,22 @@ pub fn bkb_insert_text(h: u64, text_raw: [u8]) -> u64 {
     })
 }
 
-@export("bkb_set_input")
-pub fn bkb_set_input(h: u64, input_type: u32, caps_mode: u32) -> u64 {
+@export("bkb_insert_accent")
+pub fn bkb_insert_accent(h: u64, text_raw: [u8]) -> u64 {
+    let text = match utf8_arg(text_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
     std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
-        kb.keyboard.set_input(mut e.k, input_type, caps_mode)
+        kb.keyboard.insert_accent(mut e.k, text.clone())
+        1
+    })
+}
+
+@export("bkb_set_input")
+pub fn bkb_set_input(h: u64, input_type: u32, caps_mode: u32, ime_options: u32) -> u64 {
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        kb.keyboard.set_input(mut e.k, input_type, caps_mode, ime_options)
         1
     })
 }
@@ -753,6 +1090,25 @@ pub fn bkb_set_mode(h: u64, mode_raw: [u8]) -> u64 {
     })
 }
 
+@export("bkb_set_shift")
+pub fn bkb_set_shift(h: u64, shift_raw: [u8]) -> u64 {
+    let ss = match utf8_arg(shift_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    let s: kb.settings.ShiftState = if ss == "single" {
+        .Single
+    } else if ss == "caps" {
+        .CapsLock
+    } else {
+        .Off
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        kb.keyboard.set_shift(mut e.k, s)
+        1
+    })
+}
+
 @export("bkb_clipboard_delete")
 pub fn bkb_clipboard_delete(h: u64, text_raw: [u8]) -> u64 {
     let text = match utf8_arg(text_raw) {
@@ -868,6 +1224,41 @@ test "json_quote escapes control and quote characters" {
     assert json_quote("привет") == "\"привет\""
 }
 
+test "fast delta serializes only the changed suffix with utf16 prefix" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data", kb.settings.defaults())?
+        kb.keyboard.set_language(mut k, .Ru)
+        k.editor.clear()
+        k.editor.insert("привет")
+        let appended = fast_delta_json(k, "прив", "привет")
+        assert appended.contains("\"p\":4")
+        assert appended.contains("\"old_len\":4")
+        assert appended.contains("\"s\":\"ет\"")
+        k.editor.clear()
+        k.editor.insert("приве")
+        let deleted = fast_delta_json(k, "привет", "приве")
+        assert deleted.contains("\"p\":5")
+        assert deleted.contains("\"old_len\":6")
+        assert deleted.contains("\"s\":\"\"")
+        k.editor.clear()
+        k.editor.insert("a😀x")
+        let emoji = fast_delta_json(k, "a😀", "a😀x")
+        assert emoji.contains("\"p\":3")
+        assert emoji.contains("\"old_len\":3")
+        assert emoji.contains("\"s\":\"x\"")
+        let long = ""
+        let n: u64 = 0
+        while n < 1000 {
+            long.push("а")
+            n += 1
+        }
+        let next = "${long}б"
+        let small = fast_delta_json(k, long, next)
+        assert small.len() < 400
+        assert small.contains("\"s\":\"б\"")
+    }
+}
+
 test "engine handle opens, types, switches language and closes" {
     let h = bkb_open("data", "ru")
     assert h != 0u64
@@ -879,7 +1270,43 @@ test "engine handle opens, types, switches language and closes" {
     assert bkb_tap(h, " ") == 1u64
     assert bkb_set_theme(h, "Midnight") == 1u64
     assert bkb_set_theme(h, "no-such-theme") == 0u64
+    assert bkb_set_shift(h, "single") == 1u64
+    assert bkb_set_shift(h, "caps") == 1u64
+    assert bkb_set_shift(h, "off") == 1u64
     bkb_close(h)
     let bad = bkb_open("data/does-not-exist", "ru")
     assert bad == 0u64
+}
+
+test "context fix json includes old/new range and null when absent" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        assert context_fix_json(k) == "null"
+        let full_before = state_json(k)
+        assert full_before.contains("\"multipleSpaceTapAddsPunctuation\":true")
+        assert full_before.contains("\"context_fix\":null")
+        kb.keyboard.insert_text(mut k, "я ни п")
+        let json = context_fix_json(k)
+        assert json.contains("\"old\":\"ни\"")
+        assert json.contains("\"new\":\"не\"")
+        assert json.contains("\"start\":2")
+        assert json.contains("\"end\":4")
+        let full_after = state_json(k)
+        assert full_after.contains("\"context_fix\":{\"old\":\"ни\"")
+        let fast_after = fast_state_json(k)
+        assert fast_after.contains("\"context_fix\":{\"old\":\"ни\"")
+    }
+}
+
+test "engine handle accepts offered context fix through export" {
+    let h = bkb_open("data", "ru")
+    assert h != 0u64
+    assert bkb_accept_context_fix(h) == 0u64
+    assert bkb_set_text(h, "я ни п") == 1u64
+    assert bkb_accept_context_fix(h) == 1u64
+    assert bkb_accept_context_fix(h) == 0u64
+    bkb_close(h)
 }

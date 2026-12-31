@@ -1,6 +1,6 @@
 # Android-приложение betterkb
 
-Приложение — настоящая Android-клавиатура (IME) плюс экран-демо. Вся логика
+Приложение — настоящая Android-клавиатура (IME) плюс экран настроек. Вся логика
 ввода реализована Blood-движком (`libbetterkb_core.so`), Java-слой отвечает за
 отрисовку и обмен текстом с системой.
 
@@ -9,9 +9,9 @@
 - **IME-сервис** `ru.betterkb.mobile/.BetterKbService` — системная клавиатура
   для любого поля ввода (подтипы RU/EN, переключение языка, кандидаты,
   автокоррекция, свайп-набор, next-word, жесты пробела, темы).
-- **Экран-демо** `MainActivity` — инструкция по включению, кнопки «Включить
-  клавиатуру» и «Выбрать», встроенное поле ввода с той же клавиатурой и
-  кнопка выбора темы.
+- **Настройки** `SettingsActivity` — единственный экран в release APK и точка
+  входа лаунчера. Отладочный экран `DebugActivity` собирается только в debug
+  варианте для `tools/android_e2e.py` и в release не входит.
 
 Скриншоты: [mobile-main.png](mobile-main.png), [mobile-swipe.png](mobile-swipe.png).
 Возможности и матрица покрытия — в [../mobile/README.md](../mobile/README.md)
@@ -83,6 +83,9 @@ adb shell ime reset
 - **Следующее слово**: RNW2 для RU (`ru_next_words.bin`) и `nwpv3.idx` для EN.
 - **Удаление**: `⌫`, долгое нажатие — повторное удаление.
 - **Режимы**: `123`/символы/`ABC`, знаки препинания, Enter (вставка `\n`).
+- **Двухпальцевые жесты**: смахнуть двумя пальцами вверх — Shift (удержать
+  дольше 450 мс — Caps Lock), вниз — скрыть клавиатуру, короткий тап двумя
+  пальцами — переключить символы.
 - **Темы**: кнопка «Тема» на демо-экране (диалог тем), долгое нажатие —
   переключение по кругу.
 - **Дополнительно**: диалоги эмодзи, буфера обмена, редактора, лаунчера и
@@ -103,16 +106,19 @@ Java-слой (mobile/android/app/src/main/java/ru/betterkb/mobile):
   Engine            парсинг JSON состояния/раскладки/темы, действия
   KeyboardView      отрисовка клавиш и кандидатов, тапы и свайпы
   BetterKbService   InputMethodService, синхронизация с InputConnection
-  MainActivity      экран-демо и инструкция по включению
+  DebugActivity     debug-only экран для e2e (src/debug, не в release)
   EngineData        распаковка базовых data/* из assets в filesDir/engine-data
   Accents           альтернативные символы (долгое нажатие)
   UiDialogs         диалоги тем, эмодзи, буфера, редактора, лаунчера
 ```
 
 C ABI (`app/betterkb-mobile`): `bkb_open`, `bkb_close`, `bkb_state`,
-`bkb_layout`, `bkb_tap`, `bkb_swipe`, `bkb_choose`, `bkb_cycle`, `bkb_revert`,
-`bkb_set_lang`, `bkb_toggle_lang`, `bkb_set_text`, `bkb_set_theme`. Состояние
-и раскладка передаются как JSON в буфер; состояние движка живёт в handle
+`bkb_fast_state`, `bkb_fast_delta`, `bkb_layout`, `bkb_tap`, `bkb_swipe`,
+`bkb_choose`, `bkb_cycle`, `bkb_toggle_word`, `bkb_toggle_current_word`,
+`bkb_toggle_candidate_word`, `bkb_revert`, `bkb_set_lang`, `bkb_toggle_lang`,
+`bkb_set_text`, `bkb_set_theme`. Состояние и раскладка передаются как JSON в
+буфер; быстрый путь тапа (`bkb_fast_delta`) присылает текст только префиксной
+дельтой от прошлого снимка UI; состояние движка живёт в handle
 (`std.hot.box_*`), поток JNI регистрируется через `blood_thread_enter()`.
 
 Данные при сборке копирует Gradle-задача `syncEngineAssets` из корневого
@@ -140,7 +146,7 @@ adb logcat AndroidRuntime:E ActivityManager:I *:S
 
 # перезапуск приложения после переустановки
 adb shell am force-stop ru.betterkb.mobile
-adb shell am start -n ru.betterkb.mobile/.MainActivity
+adb shell am start -n ru.betterkb.mobile/.SettingsActivity
 ```
 
 При проблемах с IME убедитесь, что сервис виден системе:

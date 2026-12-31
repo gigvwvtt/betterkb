@@ -126,7 +126,7 @@ adb shell settings get secure default_input_method
 
 ```powershell
 adb logcat -c
-adb shell am start -n ru.betterkb.mobile/.MainActivity
+adb shell am start -n ru.betterkb.mobile/.SettingsActivity
 adb logcat AndroidRuntime:E *:S
 ```
 

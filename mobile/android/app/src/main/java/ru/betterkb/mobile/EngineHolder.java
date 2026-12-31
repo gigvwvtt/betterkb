@@ -1,0 +1,111 @@
+package ru.betterkb.mobile;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** Process-wide shared Blood engine so IME, activity and settings load data once. */
+public final class EngineHolder {
+    public interface Listener {
+        void onEngineReady(Engine engine);
+    }
+
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final List<Listener> listeners = new ArrayList<>();
+    private static Engine engine;
+    private static boolean loading;
+
+    private EngineHolder() {}
+
+    private static Engine create(Context app) {
+        SharedPreferences prefs = app.getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE);
+        long t0 = System.nanoTime();
+        Engine created = new Engine(EngineData.ensure(app), prefs.getString("language", "ru"));
+        String savedTheme = prefs.getString("theme", "");
+        if (!savedTheme.isEmpty()) created.setTheme(savedTheme);
+        String savedLang = prefs.getString("language", "");
+        if (!savedLang.isEmpty()) created.setLanguage(savedLang);
+        // Product requirement: auto-capitalization is off by default; apply the
+        // one-time migration here so Settings before first IME attach agree.
+        // Persist both the flag and engine state synchronously before returning
+        // so a fast force-stop right after first launch cannot replay the old default.
+        if (!prefs.getBoolean("auto_caps_off_v1", false)) {
+            created.setSetting("autoCapsBox", false);
+            prefs.edit().putBoolean("auto_caps_off_v1", true).commit();
+            created.flushState();
+        }
+        Log.d("betterkb.perf", "EngineHolder open " + ((System.nanoTime() - t0) / 1_000_000L) + "ms");
+        return created;
+    }
+
+    public static synchronized void prewarm(Context context) {
+        if (engine != null && engine.isOpen()) return;
+        if (loading) return;
+        loading = true;
+        final Context app = context.getApplicationContext();
+        Thread loader = new Thread(() -> {
+            Engine built = null;
+            try {
+                built = create(app);
+            } catch (Throwable ex) {
+                Log.e("betterkb", "engine init failed", ex);
+            }
+            List<Listener> ready;
+            synchronized (EngineHolder.class) {
+                if (built != null && built.isOpen()) engine = built;
+                loading = false;
+                ready = new ArrayList<>(listeners);
+                listeners.clear();
+                EngineHolder.class.notifyAll();
+            }
+            if (!ready.isEmpty()) {
+                final Engine delivered = (built != null && built.isOpen()) ? built : null;
+                MAIN.post(() -> {
+                    for (Listener listener : ready) listener.onEngineReady(delivered);
+                });
+            }
+        }, "betterkb-init");
+        loader.setDaemon(true);
+        loader.start();
+    }
+
+    public static void whenReady(Context context, Listener listener) {
+        Engine ready;
+        synchronized (EngineHolder.class) {
+            if (engine != null && engine.isOpen()) {
+                ready = engine;
+            } else {
+                listeners.add(listener);
+                prewarm(context);
+                return;
+            }
+        }
+        MAIN.post(() -> listener.onEngineReady(ready));
+    }
+
+    public static synchronized Engine peek() {
+        return engine != null && engine.isOpen() ? engine : null;
+    }
+
+    public static synchronized Engine get(Context context) {
+        if (engine != null && engine.isOpen()) return engine;
+        prewarm(context);
+        boolean interrupted = false;
+        while (loading) {
+            try {
+                EngineHolder.class.wait();
+            } catch (InterruptedException ex) {
+                interrupted = true;
+            }
+        }
+        if (interrupted) Thread.currentThread().interrupt();
+        if (engine != null && engine.isOpen()) return engine;
+        engine = create(context.getApplicationContext());
+        return engine;
+    }
+}

@@ -3,6 +3,8 @@ package ru.betterkb.mobile;
 import android.graphics.Color;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.Process;
+import android.util.Log;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -17,12 +19,19 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /** Parsed view of the Blood keyboard engine state and layout. */
 public final class Engine implements AutoCloseable {
     public static final class Key {
         public String label = "";
+        public String labelLower = "";
+        public String labelUpper = "";
         public String hint = "";
         public float x, y, w, h;
         public int kind;
@@ -54,6 +63,7 @@ public final class Engine implements AutoCloseable {
         public String preview = "";
         public boolean prefersNoSpaceShape = false;
         public String companion = "";
+        public boolean companionIsDark = false;
 
         public static Theme fromJson(JSONObject t) {
             Theme nt = new Theme();
@@ -83,6 +93,7 @@ public final class Engine implements AutoCloseable {
             nt.preview = t.optString("preview", "");
             nt.prefersNoSpaceShape = t.optBoolean("prefers_no_space_shape", false);
             nt.companion = t.optString("companion", "");
+            nt.companionIsDark = t.optBoolean("companion_is_dark", false);
             return nt;
         }
     }
@@ -95,12 +106,46 @@ public final class Engine implements AutoCloseable {
 
     private final NativeEngine nativeEngine;
     private final File stateFile;
+    private final Object saveLock = new Object();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private boolean dirty = false;
+    private volatile boolean candidateDirty = false;
+    private final List<Runnable> onCandidatesRefreshed = new ArrayList<>();
+    private Runnable pendingCandidates;
+    private final AtomicInteger refreshSeq = new AtomicInteger();
+    private final AtomicInteger inputGen = new AtomicInteger();
+    public interface SwipeCallback {
+        void onSwipeResult(boolean handled);
+    }
+
+    private static final long CANDIDATE_DELAY_MS = 80L;
+    private static final long CANDIDATE_DELAY_FAST_MS = 160L;
+    private static final long FAST_TYPING_GAP_NS = 250_000_000L;
+    private long lastInputNanos = 0L;
+
+    private static Thread workerThread(String name, Runnable r) {
+        Thread t = new Thread(() -> {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND);
+            r.run();
+        }, name);
+        t.setDaemon(true);
+        return t;
+    }
+
+    private final ExecutorService candidateExecutor = Executors.newSingleThreadExecutor(
+            r -> workerThread("betterkb-candidates", r));
+    private final ExecutorService swipeExecutor = Executors.newSingleThreadExecutor(
+            r -> workerThread("betterkb-swipe", r));
+    private volatile Future<?> pendingSwipe;
+    private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor(
+            r -> workerThread("betterkb-io", r));
     private final Runnable saveTask = () -> {
         if (dirty) {
             dirty = false;
-            saveStateNow();
+            try {
+                ioExecutor.execute(this::saveStateNow);
+            } catch (RuntimeException ignored) {
+            }
         }
     };
 
@@ -111,6 +156,7 @@ public final class Engine implements AutoCloseable {
     private int selStart = 0, selEnd = 0;
     private boolean allowSwipe = true;
     private boolean phonetic = false;
+    private String perf = "";
     private final List<String> candidates = new ArrayList<>();
     private final List<String> clipboard = new ArrayList<>();
     private final List<String> userWords = new ArrayList<>();
@@ -122,15 +168,35 @@ public final class Engine implements AutoCloseable {
     private Theme theme = new Theme();
     private Layout layout = new Layout();
     private String layoutKey = "";
+    private String layoutLang;
+    private String layoutMode;
+    private boolean layoutPhonetic;
     private boolean themesLoaded = false;
     private String systemClipboard = "";
+    private String contextFixOld = "";
+    private String contextFixNew = "";
+    private int contextFixStart = 0;
+    private int contextFixEnd = 0;
 
     public Engine(String dataDir, String language) {
         stateFile = new File(dataDir, "state.txt");
+        long t0 = System.nanoTime();
         nativeEngine = new NativeEngine(dataDir, language);
+        long t1 = System.nanoTime();
         if (nativeEngine.isOpen()) {
             loadStateFile();
+            long t2 = System.nanoTime();
             refresh();
+            long t3 = System.nanoTime();
+            Log.d("betterkb.perf", "engine init native=" + ((t1 - t0) / 1_000_000L)
+                    + "ms state=" + ((t2 - t1) / 1_000_000L)
+                    + "ms refresh=" + ((t3 - t2) / 1_000_000L) + "ms");
+            candidateExecutor.execute(() -> {
+                if (nativeEngine.isOpen()) nativeEngine.fastStateJson();
+            });
+            swipeExecutor.execute(() -> {
+                if (nativeEngine.isOpen()) nativeEngine.fastStateJson();
+            });
         }
     }
 
@@ -160,23 +226,43 @@ public final class Engine implements AutoCloseable {
 
     public void flushState() {
         mainHandler.removeCallbacks(saveTask);
-        if (dirty || stateFile.isFile() || true) {
-            dirty = false;
+        boolean need = dirty || !stateFile.isFile();
+        dirty = false;
+        if (!need || !nativeEngine.isOpen()) return;
+        try {
+            ioExecutor.submit(this::saveStateNow).get();
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            saveStateNow();
+        } catch (Exception ex) {
             saveStateNow();
         }
     }
 
     private void saveStateNow() {
-        if (!nativeEngine.isOpen()) return;
-        String state = nativeEngine.exportState();
-        if (state == null || state.isEmpty()) return;
-        try {
-            File parent = stateFile.getParentFile();
-            if (parent != null && !parent.exists()) parent.mkdirs();
-            try (FileOutputStream out = new FileOutputStream(stateFile)) {
-                out.write(state.getBytes(StandardCharsets.UTF_8));
+        synchronized (saveLock) {
+            if (!nativeEngine.isOpen()) return;
+            long t0 = System.nanoTime();
+            String state = nativeEngine.exportState();
+            if (state == null || state.isEmpty()) return;
+            try {
+                File parent = stateFile.getParentFile();
+                if (parent != null && !parent.exists()) parent.mkdirs();
+                File tmp = new File(parent, stateFile.getName() + ".tmp");
+                try (FileOutputStream out = new FileOutputStream(tmp)) {
+                    out.write(state.getBytes(StandardCharsets.UTF_8));
+                    out.getFD().sync();
+                }
+                if (!tmp.renameTo(stateFile)) {
+                    try (FileOutputStream out = new FileOutputStream(stateFile)) {
+                        out.write(state.getBytes(StandardCharsets.UTF_8));
+                    }
+                    if (!tmp.delete()) tmp.deleteOnExit();
+                }
+            } catch (IOException ignored) {
             }
-        } catch (IOException ignored) {
+            long ms = (System.nanoTime() - t0) / 1_000_000L;
+            if (ms >= 4) Log.d("betterkb.perf", "saveState " + state.length() + " chars " + ms + "ms");
         }
     }
 
@@ -184,15 +270,41 @@ public final class Engine implements AutoCloseable {
         return nativeEngine.isOpen();
     }
 
+    /** Releases transient native undo/gesture history on memory pressure. */
+    public synchronized void trimMemory() {
+        if (!nativeEngine.isOpen()) return;
+        nativeEngine.trimMemory();
+        themes.clear();
+        themesLoaded = false;
+    }
+
+    public void reloadState() {
+        if (!nativeEngine.isOpen()) return;
+        loadStateFile();
+        refresh();
+    }
+
     public void close() {
+        refreshSeq.incrementAndGet();
+        if (pendingCandidates != null) {
+            mainHandler.removeCallbacks(pendingCandidates);
+            pendingCandidates = null;
+        }
+        candidateDirty = false;
+        inputGen.incrementAndGet();
+        candidateExecutor.shutdownNow();
+        swipeExecutor.shutdownNow();
         flushState();
+        ioExecutor.shutdownNow();
         nativeEngine.close();
     }
 
     public void refresh() {
         if (!nativeEngine.isOpen()) return;
+        long t0 = System.nanoTime();
         String json = nativeEngine.stateJson();
         if (json == null || json.isEmpty()) return;
+        final int jsonLen = json.length();
         try {
             JSONObject o = new JSONObject(json);
             text = o.optString("text", text);
@@ -203,6 +315,7 @@ public final class Engine implements AutoCloseable {
             selEnd = o.optInt("sel_end", selEnd);
             allowSwipe = o.optBoolean("allow_swipe", true);
             phonetic = o.optBoolean("phonetic", false);
+            perf = o.optString("perf", "");
             systemClipboard = o.optString("system_clipboard", "");
             candidates.clear();
             JSONArray arr = o.optJSONArray("candidates");
@@ -255,12 +368,14 @@ public final class Engine implements AutoCloseable {
             if (t != null) {
                 theme = Theme.fromJson(t);
             }
-            String wantKey = lang + ":" + mode + ":" + phonetic;
-            if (!wantKey.equals(layoutKey)) {
+            parseContextFix(o);
+            if (layoutFieldsChanged()) {
                 reloadLayout();
             }
         } catch (JSONException ignored) {
         }
+        long ms = (System.nanoTime() - t0) / 1_000_000L;
+        if (ms >= 3) Log.d("betterkb.perf", "refresh " + jsonLen + " chars " + ms + "ms");
     }
 
     private void reloadLayout() {
@@ -279,6 +394,8 @@ public final class Engine implements AutoCloseable {
                     if (k == null) continue;
                     Key key = new Key();
                     key.label = k.optString("label", "");
+                    key.labelLower = key.label.toLowerCase(Locale.ROOT);
+                    key.labelUpper = key.label.toUpperCase(Locale.ROOT);
                     key.hint = k.optString("hint", "");
                     key.x = (float) k.optDouble("x", 0.0);
                     key.y = (float) k.optDouble("y", 0.0);
@@ -289,9 +406,17 @@ public final class Engine implements AutoCloseable {
                 }
             }
             layout = l;
+            layoutLang = lang;
+            layoutMode = mode;
+            layoutPhonetic = phonetic;
             layoutKey = lang + ":" + mode + ":" + phonetic;
         } catch (JSONException ignored) {
         }
+    }
+
+    private boolean layoutFieldsChanged() {
+        return layoutLang == null || !layoutLang.equals(lang)
+                || !layoutMode.equals(mode) || layoutPhonetic != phonetic;
     }
 
     private static int color(String s, int fallback) {
@@ -316,7 +441,7 @@ public final class Engine implements AutoCloseable {
     public String text() { return text; }
     public String lang() { return lang; }
     public String mode() { return mode; }
-    public String layoutKey() { return lang + ":" + mode + ":" + phonetic; }
+    public String layoutKey() { return layoutKey; }
     public String shift() { return shift; }
     public boolean shiftActive() { return !"off".equals(shift); }
     public int selStart() { return selStart; }
@@ -355,55 +480,307 @@ public final class Engine implements AutoCloseable {
         scheduleSave();
     }
 
+    private void actFast() {
+        refreshFast();
+        scheduleSave();
+    }
+
+    private void actFastNoSave() {
+        refreshFast();
+    }
+
     private void actNoSave() {
         refresh();
     }
 
+    /** Applies a native UTF-16 prefix delta; returns null when the base text mismatches. */
+    static String applyTextDelta(String oldText, int prefix, int oldLen, String suffix) {
+        if (oldText == null || suffix == null) return null;
+        if (oldLen < 0 || oldText.length() != oldLen) return null;
+        if (prefix < 0 || prefix > oldLen) return null;
+        if (prefix == oldText.length()) {
+            return suffix.isEmpty() ? oldText : oldText.concat(suffix);
+        }
+        String head = oldText.substring(0, prefix);
+        return suffix.isEmpty() ? head : head.concat(suffix);
+    }
+
+    private void refreshFast() {
+        if (!nativeEngine.isOpen()) return;
+        long t0 = System.nanoTime();
+        String json = nativeEngine.fastStateDeltaJson();
+        if (json == null || json.isEmpty()) return;
+        final int jsonLen = json.length();
+        try {
+            JSONObject o = new JSONObject(json);
+            if (o.has("text")) {
+                text = o.optString("text", text);
+            } else {
+                String next = applyTextDelta(text, o.optInt("p", -1),
+                        o.optInt("old_len", -1), o.optString("s", null));
+                if (next == null) {
+                    refresh();
+                    return;
+                }
+                text = next;
+            }
+            lang = o.optString("lang", lang);
+            mode = o.optString("mode", mode);
+            shift = o.optString("shift", shift);
+            selStart = o.optInt("sel_start", selStart);
+            selEnd = o.optInt("sel_end", selEnd);
+            allowSwipe = o.optBoolean("allow_swipe", allowSwipe);
+            phonetic = o.optBoolean("phonetic", phonetic);
+            perf = o.optString("perf", perf);
+            candidates.clear();
+            JSONArray arr = o.optJSONArray("candidates");
+            if (arr != null) {
+                for (int i = 0; i < arr.length(); i++) candidates.add(arr.optString(i));
+            }
+            parseContextFix(o);
+            if (layoutFieldsChanged()) {
+                reloadLayout();
+            }
+        } catch (JSONException ignored) {
+        }
+        long ms = (System.nanoTime() - t0) / 1_000_000L;
+        if (ms >= 3) Log.d("betterkb.perf", "refreshFast " + jsonLen + " chars " + ms + "ms");
+    }
+
+    private void parseContextFix(JSONObject o) {
+        JSONObject cf = o.optJSONObject("context_fix");
+        if (cf == null) {
+            contextFixOld = "";
+            contextFixNew = "";
+            contextFixStart = 0;
+            contextFixEnd = 0;
+            return;
+        }
+        contextFixOld = cf.optString("old", "");
+        contextFixNew = cf.optString("new", "");
+        contextFixStart = cf.optInt("start", 0);
+        contextFixEnd = cf.optInt("end", 0);
+    }
+
+    public boolean hasContextFix() {
+        return !contextFixOld.isEmpty() && !contextFixNew.isEmpty();
+    }
+
+    public String contextFixOld() { return contextFixOld; }
+    public String contextFixNew() { return contextFixNew; }
+
+    public synchronized boolean acceptContextFix() {
+        if (!nativeEngine.isOpen()) return false;
+        boolean ok = nativeEngine.acceptContextFix();
+        if (ok) act();
+        return ok;
+    }
+
+    public void addOnCandidatesRefreshed(Runnable listener) {
+        if (listener != null && !onCandidatesRefreshed.contains(listener)) {
+            onCandidatesRefreshed.add(listener);
+        }
+    }
+
+    public void removeOnCandidatesRefreshed(Runnable listener) {
+        onCandidatesRefreshed.remove(listener);
+    }
+
+    private void notifyCandidatesRefreshed() {
+        for (Runnable listener : new ArrayList<>(onCandidatesRefreshed)) {
+            listener.run();
+        }
+    }
+
+    private void scheduleCandidateRefresh() {
+        if (pendingCandidates != null) mainHandler.removeCallbacks(pendingCandidates);
+        long now = System.nanoTime();
+        long gap = lastInputNanos == 0L ? 0L : now - lastInputNanos;
+        lastInputNanos = now;
+        long delay = gap < FAST_TYPING_GAP_NS ? CANDIDATE_DELAY_FAST_MS : CANDIDATE_DELAY_MS;
+        final int seq = refreshSeq.incrementAndGet();
+        candidateDirty = true;
+        pendingCandidates = () -> {
+            pendingCandidates = null;
+            if (!nativeEngine.isOpen()) return;
+            candidateExecutor.execute(() -> {
+                if (seq != refreshSeq.get()) return;
+                long start = System.nanoTime();
+                nativeEngine.refreshCandidates();
+                long nativeMs = (System.nanoTime() - start) / 1_000_000L;
+                if (seq != refreshSeq.get()) return;
+                candidateDirty = false;
+                mainHandler.post(() -> {
+                    if (seq != refreshSeq.get()) return;
+                    long r0 = System.nanoTime();
+                    refreshFast();
+                    long refreshMs = (System.nanoTime() - r0) / 1_000_000L;
+                    Log.d("betterkb.perf", "candidates bg=" + nativeMs + "ms refresh=" + refreshMs + "ms "
+                            + perf + " [" + String.join(",", candidates) + "]");
+                    notifyCandidatesRefreshed();
+                });
+            });
+        };
+        mainHandler.postDelayed(pendingCandidates, delay);
+    }
+
+    private void flushCandidateRefresh() {
+        if (pendingCandidates != null) {
+            mainHandler.removeCallbacks(pendingCandidates);
+            pendingCandidates = null;
+        }
+        refreshSeq.incrementAndGet();
+        if (!candidateDirty || !nativeEngine.isOpen()) return;
+        candidateDirty = false;
+        nativeEngine.refreshCandidates();
+        refreshFast();
+    }
+
+    private int bumpInput() {
+        return inputGen.incrementAndGet();
+    }
+
     public boolean tap(String label) {
-        boolean r = nativeEngine.tap(label);
-        if (r) act();
+        return tapInternal(label, 0, 0);
+    }
+
+    public boolean tapAt(String label, double dx, double dy) {
+        return tapInternal(label, dx, dy);
+    }
+
+    private boolean tapInternal(String label, double dx, double dy) {
+        bumpInput();
+        long t0 = System.nanoTime();
+        boolean r = nativeEngine.tapDeferred(label, dx, dy);
+        long t1 = System.nanoTime();
+        if (r) actFast();
+        if (r) scheduleCandidateRefresh();
+        long t2 = System.nanoTime();
+        long nativeMs = (t1 - t0) / 1_000_000L;
+        long actMs = (t2 - t1) / 1_000_000L;
+        if (nativeMs + actMs >= 3) {
+            Log.d("betterkb.perf", "engine.tap=" + label + " native=" + nativeMs + "ms act=" + actMs + "ms");
+        }
         return r;
     }
 
     public boolean swipe(double[] xs, double[] ys, long durationMs) {
+        bumpInput();
         boolean r = nativeEngine.swipe(xs, ys, durationMs);
-        if (r) act();
+        if (r) actFast();
         return r;
     }
 
+    public boolean deleteWord() {
+        bumpInput();
+        boolean r = nativeEngine.deleteWord();
+        if (r) actFast();
+        return r;
+    }
+
+    public void swipeAsync(double[] xs, double[] ys, long durationMs, SwipeCallback callback) {
+        final int seq = bumpInput();
+        final double[] xx = xs.clone();
+        final double[] yy = ys.clone();
+        pendingSwipe = swipeExecutor.submit(() -> {
+            if (seq != inputGen.get()) return;
+            long t0 = System.nanoTime();
+            boolean ok = nativeEngine.isOpen() && nativeEngine.swipe(xx, yy, durationMs);
+            long ms = (System.nanoTime() - t0) / 1_000_000L;
+            mainHandler.post(() -> {
+                if (seq != inputGen.get()) {
+                    Log.d("betterkb.perf", "swipe match stale " + ms + "ms");
+                    return;
+                }
+                if (ok) {
+                    refreshFast();
+                    scheduleSave();
+                }
+                if (callback != null) callback.onSwipeResult(ok);
+                Log.d("betterkb.perf", "swipe match ok=" + ok + " " + ms + "ms");
+            });
+        });
+    }
+
     public boolean choose(int index) {
+        bumpInput();
+        flushCandidateRefresh();
         boolean r = nativeEngine.choose(index);
-        if (r) act();
+        if (r) actFast();
+        return r;
+    }
+
+    public boolean chooseText(String text) {
+        bumpInput();
+        flushCandidateRefresh();
+        boolean r = nativeEngine.chooseText(text);
+        if (r) actFast();
         return r;
     }
 
     public boolean cycle(int delta) {
+        bumpInput();
+        flushCandidateRefresh();
         boolean r = nativeEngine.cycle(delta);
-        if (r) act();
+        if (r) actFast();
+        return r;
+    }
+
+    /** Fleksy swipe-up dictionary toggle for an explicit word. */
+    public int toggleUserWord(String word) {
+        bumpInput();
+        flushCandidateRefresh();
+        int r = nativeEngine.toggleWord(word);
+        if (r != 0) act();
+        return r;
+    }
+
+    /** Fleksy swipe-up dictionary toggle for the word before the cursor. */
+    public int toggleCurrentWord() {
+        bumpInput();
+        flushCandidateRefresh();
+        int r = nativeEngine.toggleCurrentWord();
+        if (r != 0) act();
+        return r;
+    }
+
+    /** Candidate-row swipe-up toggle; 0 means fall back to cycling. */
+    public int toggleCandidateWord() {
+        bumpInput();
+        flushCandidateRefresh();
+        int r = nativeEngine.toggleCandidateWord();
+        if (r != 0) act();
         return r;
     }
 
     public boolean revert() {
+        bumpInput();
         boolean r = nativeEngine.revert();
-        if (r) act();
+        if (r) actFast();
         return r;
     }
 
     public boolean setLanguage(String code) {
+        bumpInput();
         boolean r = nativeEngine.setLanguage(code);
         if (r) act();
         return r;
     }
 
     public boolean toggleLanguage() {
+        bumpInput();
         boolean r = nativeEngine.toggleLanguage();
         if (r) act();
         return r;
     }
 
     public boolean setText(String value) {
-        boolean r = nativeEngine.setText(value == null ? "" : value);
-        if (r) actNoSave();
+        bumpInput();
+        boolean r = nativeEngine.setTextDeferred(value == null ? "" : value);
+        if (r) {
+            actFastNoSave();
+            scheduleCandidateRefresh();
+        }
         return r;
     }
 
@@ -414,18 +791,21 @@ public final class Engine implements AutoCloseable {
     }
 
     public boolean undo() {
+        bumpInput();
         boolean r = nativeEngine.undo();
-        if (r) act();
+        if (r) actFast();
         return r;
     }
 
     public boolean redo() {
+        bumpInput();
         boolean r = nativeEngine.redo();
-        if (r) act();
+        if (r) actFast();
         return r;
     }
 
     public boolean copy() {
+        bumpInput();
         boolean r = nativeEngine.copy();
         if (r) {
             refresh();
@@ -435,6 +815,7 @@ public final class Engine implements AutoCloseable {
     }
 
     public boolean cut() {
+        bumpInput();
         boolean r = nativeEngine.cut();
         if (r) {
             refresh();
@@ -445,55 +826,74 @@ public final class Engine implements AutoCloseable {
     }
 
     public boolean paste() {
+        bumpInput();
         boolean r = nativeEngine.paste();
         if (r) act();
         return r;
     }
 
     public boolean insertText(String value) {
+        bumpInput();
         boolean r = nativeEngine.insertText(value == null ? "" : value);
-        if (r) act();
+        if (r) actFast();
+        return r;
+    }
+
+    public boolean insertAccent(String value) {
+        bumpInput();
+        boolean r = nativeEngine.insertAccent(value == null ? "" : value);
+        if (r) actFast();
         return r;
     }
 
     public boolean selectAll() {
         boolean r = nativeEngine.selectAll();
-        if (r) actNoSave();
+        if (r) actFastNoSave();
         return r;
     }
 
     public boolean trackpadToggle() {
         boolean r = nativeEngine.trackpadToggle();
-        if (r) actNoSave();
+        if (r) actFastNoSave();
         return r;
     }
 
     public boolean trackpadMove(int delta) {
         boolean r = nativeEngine.trackpadMove(delta);
-        if (r) actNoSave();
+        if (r) actFastNoSave();
         return r;
     }
 
     public boolean cursor(String action) {
         boolean r = nativeEngine.cursor(action);
-        if (r) actNoSave();
+        if (r) actFastNoSave();
         return r;
     }
 
     public boolean setMode(String value) {
+        bumpInput();
         boolean r = nativeEngine.setMode(value);
         if (r) actNoSave();
         return r;
     }
 
+    public boolean setShift(String value) {
+        bumpInput();
+        boolean r = nativeEngine.setShift(value);
+        if (r) actNoSave();
+        return r;
+    }
+
     public boolean setVariant(String value) {
+        bumpInput();
         boolean r = nativeEngine.setVariant(value == null ? "" : value);
         if (r) actNoSave();
         return r;
     }
 
-    public boolean setInput(int inputType, int capsMode) {
-        boolean r = nativeEngine.setInput(inputType, capsMode);
+    public boolean setInput(int inputType, int capsMode, int imeOptions) {
+        bumpInput();
+        boolean r = nativeEngine.setInput(inputType, capsMode, imeOptions);
         if (r) actNoSave();
         return r;
     }

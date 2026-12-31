@@ -770,16 +770,22 @@ pub fn with_emoji(entries: [str], selected: u64, emoji: Option<str>) -> WithEmoj
 }
 
 pub fn context_score(word: str, text: str, next: kb.nextword.NextWords) -> i64 {
-    let model = match next.model {
-        .Some(m) => m,
-        .None => return 0,
-    }
     if word.is_empty() || text.is_empty() || word.contains(" ") {
         return 0
     }
     let t = if text.ends_with(" ") { text.clone() } else { "${text} " }
-    let ctx = kb.nextword.context(t)
-    let p1 = match ctx.1 {
+    context_score_ctx(kb.nextword.context(t), word, next)
+}
+
+fn context_score_ctx(ctx: (Option<str>, Option<str>), word: str, next: kb.nextword.NextWords) -> i64 {
+    let model = match next.model {
+        .Some(m) => m,
+        .None => return 0,
+    }
+    if word.is_empty() || word.contains(" ") {
+        return 0
+    }
+    let p1 = match ctx.1.clone() {
         .Some(v) => v,
         .None => return 0,
     }
@@ -787,7 +793,7 @@ pub fn context_score(word: str, text: str, next: kb.nextword.NextWords) -> i64 {
         return 0
     }
     let lc = lower(word)
-    let p2: Option<str> = match ctx.0 {
+    let p2: Option<str> = match ctx.0.clone() {
         .Some(v) => {
             if v.starts_with("\u{0}") { .None } else { .Some(v) }
         }
@@ -814,12 +820,35 @@ pub fn rerank(entries: [str], selected: u64, text: str, next: kb.nextword.NextWo
     for e in entries {
         orig.push(e.clone())
     }
-    if entries.len() < 4 || next.model.is_none() || text.is_empty() {
+    if entries.len() < 4 || next.model.is_none() || text.trim().is_empty() {
         return orig
     }
     let i_max: u64 = if selected + 1 > 2 { selected + 1 } else { 2 }
     if i_max >= entries.len() - 1 {
         return orig
+    }
+    let model = match next.model {
+        .Some(m) => m,
+        .None => return orig,
+    }
+    let ctx_text = if text.ends_with(" ") { text.clone() } else { "${text} " }
+    let ctx = kb.nextword.context(ctx_text)
+    let p1 = match ctx.1.clone() {
+        .Some(v) => v,
+        .None => return orig,
+    }
+    if p1.starts_with("\u{0}") {
+        return orig
+    }
+    let p1_id = model.id(p1)
+    if p1_id < 0 {
+        return orig
+    }
+    let p2_id: i64 = match ctx.0.clone() {
+        .Some(v) => {
+            if v.starts_with("\u{0}") { -1 } else { model.id(v) }
+        }
+        .None => -1,
     }
     let scores: Vec<i64> = []
     for _ in 0..entries.len() {
@@ -828,7 +857,22 @@ pub fn rerank(entries: [str], selected: u64, text: str, next: kb.nextword.NextWo
     let any = false
     let order: Vec<u64> = []
     for i in i_max..entries.len() {
-        let s = if is_emoji(entries[i]) { 0 } else { context_score(entries[i], text, next) }
+        let s: i64 = 0
+        if !is_emoji(entries[i]) {
+            let cid = model.id(lower(entries[i]))
+            if p2_id >= 0 {
+                let tr = model.trigram_rank_ids(p2_id, p1_id, cid)
+                if tr >= 0 {
+                    s = 20 - tr
+                }
+            }
+            if s == 0 {
+                let br = model.bigram_rank_ids(p1_id, cid)
+                if br >= 0 {
+                    s = 10 - br
+                }
+            }
+        }
         scores[i] = s
         if s > 0 {
             any = true

@@ -60,7 +60,7 @@ pub fn allow_learn(mut g: LearnGuard, word: str, dict: kb.dictionary.Dict, block
     if dict.contains(lc.clone()) || dict.is_common(lc.clone()) {
         return true
     }
-    if !dict.has_common_neighbour(lc.clone()) {
+    if !dict.has_common_neighbour(lc.clone(), blocked) {
         return true
     }
     let n = (g.counts.lookup(lc.clone()) ?? 0) + 1
@@ -72,6 +72,7 @@ pub fn allow_learn(mut g: LearnGuard, word: str, dict: kb.dictionary.Dict, block
 /// not in the dictionary, have a common neighbour and were seen < 3 times.
 pub fn sweep_candidates(g: LearnGuard, learned: [str], dict: kb.dictionary.Dict, user_words: Set<str>) -> Vec<str> {
     let out: Vec<str> = []
+    let empty_blocked = kb.blocked.new_blocked()
     for w in learned {
         let trimmed = w.trim()
         let lc = kb.text.lower(trimmed)
@@ -95,7 +96,7 @@ pub fn sweep_candidates(g: LearnGuard, learned: [str], dict: kb.dictionary.Dict,
         if dict.contains(lc.clone()) && !user_words.contains_str(lc.clone()) {
             continue
         }
-        if !dict.has_common_neighbour(lc) {
+        if !dict.has_common_neighbour(lc, empty_blocked) {
             continue
         }
         out.push(trimmed.clone())

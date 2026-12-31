@@ -23,7 +23,7 @@ Android/platform/proprietary surface outside the Blood engine.
 | Swipe ranking | preference learning, context preference, auto-ё, top 4, typed-choice memory, revert counts | ported | `pkg/kb/swipe_rank.blood` |
 | Swipe candidates | cycling, choose replacement, spacing before/after punctuation | ported | `choose_candidate`, `cycle_candidate`, joining sets |
 | Spacebar gestures | side-flick left deletes word/punctuation, right adds space / ". ", double-space period | ported | `side_flick`, `space` |
-| Vertical flick | quick up/down dispatches candidate cycling when candidates exist | partial | original delegates up/down to native `onSwipe`/candidate row |
+| Vertical flick | quick up/down dispatches candidate cycling; swipe up reverts autocorrect first, then toggles the current/kept word (learn/forget/re-learn, base words unchanged outside the revert chain) | partial | `swipe_points`, `toggle_user_word`, `toggle_current_word`, `toggle_candidate_word`; Android `KeyboardView` routes key and candidate-strip up flicks and shows "Отменено"; original delegates up/down to native `onSwipe`/candidate row |
 | Gesture trace | 320-point downsample, out-and-back tap detection, 6/7/8/9 classification, straight-left | ported | `Trace` in `swipe.blood` |
 | User dictionary | manual (60000) and learned (8000) user words, spelling preservation | ported | `Dict.add_user_word/remove_user_word`, `add_user_word`, `maybe_learn_word` |
 | Blocked/junk words | block/unblock, junk tokens from `ru_engine_junk.txt`, keep user-added junk | ported | `pkg/kb/blocked.blood` |
@@ -52,7 +52,7 @@ Android/platform/proprietary surface outside the Blood engine.
 | Area | Status | Notes |
 |---|---|---|
 | Android IME service, input view rendering, candidate bar drawing | ported (basic app) | `mobile/android`: `BetterKbService` (InputMethodService), `KeyboardView` рисует клавиатуру/кандидатов и обрабатывает тапы/свайпы; движок — `app/betterkb-mobile` (`libbetterkb_core.so`) через JNI; демо-экран и ввод проверены в TinyDroid (Android 11, ARM64), активация IME в TinyDroid недоступна — нужна проверка на реальном устройстве |
-| Launcher/settings/onboarding activities, Material UI | partial | `MainActivity` — инструкция по включению, выбор клавиатуры и встроенное поле ввода; полноценных экранов настроек, Material You, вибрации и панели эмодзи нет |
+| Launcher/settings/onboarding activities, Material UI | partial | `SettingsActivity` — точка входа лаунчера и единственный экран release APK, Material3-настройки с поиском; `DebugActivity` только в debug для e2e; Material You, вибрации и панели эмодзи нет |
 | WebStore theme/extension store, Play Billing, coins/achievements | intentionally not ported | offline build removes cloud/store |
 | Firebase, Amplitude, ads, tracking | intentionally not ported | offline privacy policy filters/removes them |
 | Native `libFleksy.so` C++ engine (JNI) | replaced by Blood port for RU/EN core + EN next-word | only data formats/preprocessing needed for port were reverse-engineered at instruction level |

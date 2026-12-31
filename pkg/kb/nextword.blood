@@ -18,7 +18,6 @@ pub const TICK_KEY: str = "#decay"
 pub struct NextModel {
     pub words: Vec<str>
     pub capital: Vec<bool>
-    pub sorted: Vec<u32>
     pub bigram_from: Vec<u32>
     pub bigram_to: Vec<u32>
     pub bigram_next: Vec<u16>
@@ -26,6 +25,7 @@ pub struct NextModel {
     pub tri_start: Vec<u32>
     pub tri_next: Vec<u16>
     pub yo: Map<str, str>
+    pub id_index: Map<str, u32>
 }
 
 priv fn be16(data: Vec<u8>, pos: u64) -> u16 {
@@ -56,19 +56,16 @@ pub fn parse(data: Vec<u8>) -> Option<NextModel> {
     pos += 4
     let words: Vec<str> = []
     let capital: Vec<bool> = []
-    for _ in 0..n {
+    let id_index: Map<str, u32> = Map.new()
+    for i in 0..n {
         let pair = read_utf(data, pos)
         let utf = pair.0
         pos = pair.1
         let lc = kb.text.lower(utf)
         capital.push(!(lc == utf))
+        id_index.insert(lc.clone(), i.to_u32())
         words.push(lc)
     }
-    let sorted: Vec<u32> = []
-    for i in 0..n {
-        sorted.push(i.to_u32())
-    }
-    sorted.sort_by { a, b => std.text.cmp(words[a.to_u64()], words[b.to_u64()]) }
     let bigram_from: Vec<u32> = []
     let bigram_to: Vec<u32> = []
     for _ in 0..n {
@@ -119,7 +116,6 @@ pub fn parse(data: Vec<u8>) -> Option<NextModel> {
     .Some(NextModel {
         words: words,
         capital: capital,
-        sorted: sorted,
         bigram_from: bigram_from,
         bigram_to: bigram_to,
         bigram_next: bigram_next,
@@ -127,6 +123,7 @@ pub fn parse(data: Vec<u8>) -> Option<NextModel> {
         tri_start: tri_start,
         tri_next: tri_next,
         yo: yo,
+        id_index: id_index,
     })
 }
 
@@ -138,19 +135,11 @@ pub fn load(path: str) -> Option<NextModel> needs { std.sys.Fs } {
 }
 
 pub fn NextModel.id(m: NextModel, word: str) -> i64 {
-    let lo: u64 = 0
-    let hi: u64 = m.sorted.len()
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2
-        let idx = m.sorted[mid].to_u64()
-        let ord = std.text.cmp(m.words[idx], word)
-        match ord {
-            .Less => lo = mid + 1,
-            .Greater => hi = mid,
-            .Equal => return idx.to_i64(),
-        }
+    let lc = kb.text.lower(word)
+    match m.id_index.lookup(lc) {
+        .Some(v) => v.to_i64(),
+        .None => -1,
     }
-    -1
 }
 
 pub fn NextModel.knows(m: NextModel, word: str) -> bool {
@@ -180,7 +169,14 @@ priv fn find_tri(m: NextModel, key: u32) -> i64 {
 
 pub fn NextModel.bigram_rank(m: NextModel, from_word: str, to_word: str) -> i64 {
     let a = m.id(from_word)
+    if a < 0 {
+        return -1
+    }
     let b = m.id(to_word)
+    m.bigram_rank_ids(a, b)
+}
+
+pub fn NextModel.bigram_rank_ids(m: NextModel, a: i64, b: i64) -> i64 {
     if a < 0 || b < 0 {
         return -1
     }
@@ -200,8 +196,18 @@ pub fn NextModel.bigram_rank(m: NextModel, from_word: str, to_word: str) -> i64 
 
 pub fn NextModel.trigram_rank(m: NextModel, a_word: str, b_word: str, c_word: str) -> i64 {
     let a = m.id(a_word)
+    if a < 0 {
+        return -1
+    }
     let b = m.id(b_word)
+    if b < 0 {
+        return -1
+    }
     let c = m.id(c_word)
+    m.trigram_rank_ids(a, b, c)
+}
+
+pub fn NextModel.trigram_rank_ids(m: NextModel, a: i64, b: i64, c: i64) -> i64 {
     if a < 0 || b < 0 || c < 0 {
         return -1
     }
@@ -545,8 +551,7 @@ pub fn Learned.learn(mut l: Learned, w1: str, w2: str) {
 pub fn Learned.after(l: Learned, word: str) -> Vec<str> {
     let prefix = "${word} "
     let items: Vec<(u64, str)> = []
-    let keys = l.pairs.keys()
-    for k in keys {
+    for k in l.pairs.keys_view() {
         if k.starts_with(prefix) {
             let cnt = l.count(k)
             if cnt >= LEARN_SHOWN_FROM {

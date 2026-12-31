@@ -31,11 +31,39 @@ public final class EngineData {
         if (!dir.exists() && !dir.mkdirs()) {
             throw new IllegalStateException("cannot create " + dir);
         }
+        long stamp = 0L;
+        try {
+            stamp = context.getPackageManager()
+                    .getPackageInfo(context.getPackageName(), 0).lastUpdateTime;
+        } catch (Exception ignored) {
+        }
+        String version = context.getPackageName() + ":" + stamp;
+        File marker = new File(dir, ".version");
+        boolean current = false;
+        if (marker.isFile()) {
+            try {
+                byte[] mb = java.nio.file.Files.readAllBytes(marker.toPath());
+                current = version.equals(new String(mb, java.nio.charset.StandardCharsets.UTF_8));
+            } catch (IOException ignored) {
+            }
+        }
+        boolean allPresent = current;
+        if (allPresent) {
+            for (String name : FILES) {
+                File f = new File(dir, name);
+                if (!f.isFile() || f.length() <= 0) {
+                    allPresent = false;
+                    break;
+                }
+            }
+        }
+        if (allPresent) return dir.getAbsolutePath();
+
         for (String name : FILES) {
             File out = new File(dir, name);
-            if (out.exists() && out.length() > 0) continue;
+            File tmp = new File(dir, name + ".tmp");
             try (InputStream in = context.getAssets().open("data/" + name);
-                 OutputStream os = new FileOutputStream(out)) {
+                 OutputStream os = new FileOutputStream(tmp)) {
                 byte[] buf = new byte[64 * 1024];
                 int n;
                 while ((n = in.read(buf)) > 0) {
@@ -44,6 +72,23 @@ public final class EngineData {
             } catch (IOException e) {
                 throw new IllegalStateException("cannot extract engine data: " + name, e);
             }
+            if (!tmp.renameTo(out)) {
+                try (InputStream in = context.getAssets().open("data/" + name);
+                     OutputStream os = new FileOutputStream(out)) {
+                    byte[] buf = new byte[64 * 1024];
+                    int n;
+                    while ((n = in.read(buf)) > 0) {
+                        os.write(buf, 0, n);
+                    }
+                } catch (IOException e) {
+                    throw new IllegalStateException("cannot extract engine data: " + name, e);
+                }
+                if (!tmp.delete()) tmp.deleteOnExit();
+            }
+        }
+        try (FileOutputStream os = new FileOutputStream(marker)) {
+            os.write(version.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } catch (IOException ignored) {
         }
         return dir.getAbsolutePath();
     }

@@ -4,8 +4,10 @@
 
 - **IME-клавиатура** `ru.betterkb.mobile/.BetterKbService` — системная клавиатура
   для любого поля ввода (RU/EN, раскладка, жесты, подсказки).
-- **Экран-демо** `MainActivity` — инструкция по включению, кнопка выбора
-  клавиатуры и встроенное поле ввода с тем же движком и темой.
+- **Настройки** `SettingsActivity` — единственный экран приложения в release
+  APK и точка входа лаунчера. Отладочный экран `DebugActivity` собирается
+  только в debug-варианте и используется `tools/android_e2e.py`; в release его
+  нет.
 
 Скриншоты: [набор и подсказки](../docs/mobile-main.png),
 [свайп-набор](../docs/mobile-swipe.png).
@@ -53,6 +55,8 @@ adb shell ime set ru.betterkb.mobile/.BetterKbService
   пробел или `. ` (обрабатывается `kb.keyboard.swipe_points`).
 - Следующее слово: RNW2 для RU (`ru_next_words.bin`) и `nwpv3.idx` для EN.
 - Долгое нажатие `⌫` — повторное удаление.
+- Двухпальцевые жесты: вверх — Shift (удержание — Caps Lock), вниз — скрыть
+  клавиатуру, короткий тап — переключить символы.
 - Режимы `123`/символы/`ABC`, знаки препинания, Enter (вставка `\n`).
 - Темы: в демо-экране кнопка «Тема» переключает 6 тем из `themes.tsv`
   (Midnight по умолчанию, Fresh, True Material Dark, TValentine, Hexsy, Stardust).
@@ -75,7 +79,7 @@ Java-слой (mobile/android/app/src/main/java/ru/betterkb/mobile):
   Engine         парсинг JSON состояния/раскладки, действия
   KeyboardView   отрисовка клавиш/кандидатов, тапы и свайпы
   BetterKbService  InputMethodService, синхронизация текста с InputConnection
-  MainActivity   экран-демо и инструкция
+  DebugActivity  debug-only экран для e2e (в release отсутствует)
   EngineData     распаковка data/* из assets в filesDir/engine-data
 ```
 

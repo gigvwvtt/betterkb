@@ -1,5 +1,6 @@
 package ru.betterkb.mobile;
 
+import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.ClipData;
@@ -14,16 +15,19 @@ import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.text.Editable;
 import android.text.InputType;
+import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowManager;
 import android.widget.ArrayAdapter;
 import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.GridView;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
@@ -49,25 +53,6 @@ import java.util.Map;
 
 /** Settings, theme picker, emoji panel, clipboard/editor bars, launcher and dictionary dialogs. */
 public final class UiDialogs {
-    private static final String[] SETTING_KEYS = {
-            "next_word_predictions", "emoji_suggestions", "clipboard_suggestions",
-            "auto_yo", "typo_guard", "record_gestures", "autoCapsBox", "swipeLeft",
-            "holdSwipeDelete", "auto_learn", "offline"
-    };
-    private static final String[] SETTING_TITLES = {
-            "Предсказание следующего слова",
-            "Подсказки эмодзи по словам",
-            "История буфера обмена (долгое нажатие на «Вставить»)",
-            "Автоматическая «ё» в свайпе и подсказках",
-            "Не запоминать вероятные опечатки",
-            "Записывать жесты свайпа для настройки",
-            "Автозаглавные в начале фразы",
-            "Свайп влево по пробелу удаляет слово",
-            "Свайп-удержание для удаления",
-            "Автообучение новым словам",
-            "Офлайн-режим"
-    };
-
     private UiDialogs() {}
 
     private static float dp(Context c, float v) {
@@ -75,11 +60,13 @@ public final class UiDialogs {
     }
 
     private static int bgColor(Engine.Theme t) {
-        return t.dark ? (t.bg1 | 0xFF000000) : 0xFFF7F5FA;
+        return t.bg1 | 0xFF000000;
     }
 
     private static int fgColor(Engine.Theme t) {
-        return t.dark ? 0xFFEDE7F6 : 0xFF1C1B1F;
+        int bg = bgColor(t);
+        int preferred = t.keyFg != 0 ? t.keyFg : (t.dark ? 0xFFEDE7F6 : 0xFF1C1B1F);
+        return readable(bg, preferred);
     }
 
     private static int accent(Engine.Theme t) {
@@ -129,6 +116,30 @@ public final class UiDialogs {
         Window w = d.getWindow();
         if (w != null) {
             w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        }
+    }
+
+    /**
+     * Shows a dialog. Dialogs opened from an IME have no activity token, so
+     * attach them to the keyboard window as an attached dialog.
+     */
+    public static void showDialog(Dialog dialog, Context c, KeyboardView kv) {
+        Window w = dialog.getWindow();
+        if (w != null && kv != null && !(c instanceof Activity)) {
+            android.os.IBinder token = kv.getWindowToken();
+            if (token == null) {
+                dialog.dismiss();
+                return;
+            }
+            WindowManager.LayoutParams lp = w.getAttributes();
+            lp.token = token;
+            lp.type = WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG;
+            w.setAttributes(lp);
+        }
+        try {
+            dialog.show();
+        } catch (RuntimeException ignored) {
         }
     }
 
@@ -138,102 +149,47 @@ public final class UiDialogs {
 
     // ---------------------------------------------------------------- settings
 
-    public static void showSettings(Context c, KeyboardView kv) {
+    /** Long-press magic key menu: extension entry points without a permanent toolbar. */
+    public static void showActions(Context c, KeyboardView kv) {
         Engine e = kv.engine();
-        if (e == null || !e.isOpen()) return;
-        Engine.Theme t = e.theme();
-        int bg = bgColor(t), fg = fgColor(t), ac = accent(t);
+        Engine.Theme t = (e != null && e.isOpen()) ? e.theme() : new Engine.Theme();
+        int bg = bgColor(t), fg = fgColor(t), btn = t.buttonBg, ac = accent(t);
+        Dialog dialog = new Dialog(c);
         LinearLayout root = new LinearLayout(c);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding((int) dp(c, 16), (int) dp(c, 12), (int) dp(c, 16), (int) dp(c, 12));
+        int pad = (int) dp(c, 10);
+        root.setPadding(pad, pad, pad, pad);
         GradientDrawable bgd = new GradientDrawable();
         bgd.setColor(bg);
         bgd.setCornerRadius(dp(c, 16));
         root.setBackground(bgd);
-
         TextView title = new TextView(c);
-        title.setText("Настройки betterkb");
+        title.setText("Действия");
         title.setTextColor(fg);
-        title.setTextSize(19f);
-        title.setPadding(0, 0, 0, (int) dp(c, 6));
+        title.setTextSize(15f);
+        title.setPadding((int) dp(c, 6), (int) dp(c, 2), (int) dp(c, 6), (int) dp(c, 8));
         root.addView(title);
-
-        Map<String, Boolean> current = new LinkedHashMap<>(e.settings());
-        for (int i = 0; i < SETTING_KEYS.length; i++) {
-            String key = SETTING_KEYS[i];
-            CheckBox cb = new CheckBox(c);
-            cb.setText(SETTING_TITLES[i]);
-            cb.setTextColor(fg);
-            cb.setTextSize(13.5f);
-            cb.setChecked(current.containsKey(key) ? current.get(key) : false);
-            cb.setOnCheckedChangeListener((v, checked) -> {
-                e.setSetting(key, checked);
-                kv.invalidate();
+        String[][] items = {
+                {"Буфер обмена", "clipboard"},
+                {"Редактор", "editor"},
+                {"Лаунчер", "launcher"},
+                {"Темы", "themes"},
+                {"Настройки", "settings"},
+        };
+        for (String[] item : items) {
+            TextView row = button(c, item[0], item[1].equals("settings") ? ac : btn,
+                    readable(item[1].equals("settings") ? ac : btn, fg));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = (int) dp(c, 4);
+            row.setOnClickListener(v -> {
+                dialog.dismiss();
+                kv.openAction(item[1]);
             });
-            root.addView(cb);
+            root.addView(row, lp);
         }
-        CheckBox phonetic = new CheckBox(c);
-        phonetic.setText("Фонетическая русская раскладка (Russian phonetic)");
-        phonetic.setTextColor(fg);
-        phonetic.setChecked(e.phonetic());
-        phonetic.setOnCheckedChangeListener((v, checked) -> {
-            e.setPhonetic(checked);
-            kv.syncFromEngine();
-        });
-        root.addView(phonetic);
-
-        CheckBox sound = new CheckBox(c);
-        sound.setText("Звук клавиш");
-        sound.setTextColor(fg);
-        sound.setChecked(kv.soundEnabled());
-        sound.setOnCheckedChangeListener((v, checked) -> kv.setFeedback(checked, kv.vibrateEnabled()));
-        root.addView(sound);
-        CheckBox vib = new CheckBox(c);
-        vib.setText("Вибрация клавиш");
-        vib.setTextColor(fg);
-        vib.setChecked(kv.vibrateEnabled());
-        vib.setOnCheckedChangeListener((v, checked) -> kv.setFeedback(kv.soundEnabled(), checked));
-        root.addView(vib);
-
-        LinearLayout row = new LinearLayout(c);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        TextView themesB = button(c, "Темы", ac, readable(ac, 0xFFFFFFFF));
-        themesB.setOnClickListener(v -> showThemes(c, kv));
-        row.addView(themesB, wrapParams(c, 8));
-        TextView dictB = button(c, "Словарь", ac, readable(ac, 0xFFFFFFFF));
-        dictB.setOnClickListener(v -> showDictionary(c, kv));
-        row.addView(dictB, wrapParams(c, 8));
-        TextView launcherB = button(c, "Лаунчер", ac, readable(ac, 0xFFFFFFFF));
-        launcherB.setOnClickListener(v -> showLauncher(c, kv));
-        row.addView(launcherB, wrapParams(c, 8));
-        root.addView(row);
-
-        LinearLayout row2 = new LinearLayout(c);
-        row2.setOrientation(LinearLayout.HORIZONTAL);
-        String[] extKeys = {"extension_key_numbers", "extension_key_editor", "extension_key_launcher"};
-        String[] extNames = {"Цифры", "Редактор", "Лаунчер"};
-        for (int i = 0; i < extKeys.length; i++) {
-            final String key = extKeys[i];
-            CheckBox cb = new CheckBox(c);
-            cb.setText(extNames[i]);
-            cb.setTextColor(fg);
-            cb.setChecked(e.extensions().contains(key));
-            cb.setOnCheckedChangeListener((v, checked) -> {
-                e.toggleExtension(key, checked);
-                kv.syncFromEngine();
-            });
-            row2.addView(cb);
-        }
-        root.addView(row2);
-
-        ScrollView scroll = new ScrollView(c);
-        scroll.addView(root);
-        AlertDialog dlg = new AlertDialog.Builder(c).setView(scroll).setNegativeButton("Закрыть", null).create();
-        dlg.setOnDismissListener(d -> {
-            e.flushState();
-            kv.syncFromEngine();
-        });
-        dlg.show();
+        dialog.setContentView(root);
+        showDialog(dialog, c, kv);
     }
 
     // ------------------------------------------------------------------ themes
@@ -246,24 +202,115 @@ public final class UiDialogs {
             toast(c, "Темы не загружены");
             return;
         }
-        String current = e.theme().key;
-        final List<Engine.Theme> sorted = new ArrayList<>(list);
-        Collections.sort(sorted, Comparator.comparing(th -> th.name == null ? "" : th.name.toLowerCase()));
-        String[] names = new String[sorted.size()];
-        for (int i = 0; i < sorted.size(); i++) {
-            Engine.Theme th = sorted.get(i);
-            names[i] = (th.key.equals(current) ? "★ " : "   ") + th.name + (th.dark ? "  🌙" : "  ☀");
-        }
-        AlertDialog.Builder b = new AlertDialog.Builder(c);
-        b.setTitle("Темы Fleksy (" + sorted.size() + ")");
-        b.setItems(names, (d, which) -> {
-            Engine.Theme th = sorted.get(which);
+        final Engine.Theme active = e.theme();
+        final String current = active.key;
+        final int bg = bgColor(active), fg = fgColor(active);
+        final List<Engine.Theme> all = new ArrayList<>(list);
+        Collections.sort(all, Comparator.comparing(th -> th.name == null ? "" : th.name.toLowerCase()));
+        final List<Engine.Theme> filtered = new ArrayList<>(all);
+
+        Dialog dialog = new Dialog(c);
+        LinearLayout root = new LinearLayout(c);
+        root.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) dp(c, 10);
+        root.setPadding(pad, pad, pad, pad);
+        GradientDrawable bgd = new GradientDrawable();
+        bgd.setColor(bg);
+        bgd.setCornerRadius(dp(c, 16));
+        root.setBackground(bgd);
+
+        TextView title = new TextView(c);
+        title.setText("Темы Fleksy (" + all.size() + ")");
+        title.setTextColor(fg);
+        title.setTextSize(16f);
+        title.setPadding((int) dp(c, 4), (int) dp(c, 2), (int) dp(c, 4), (int) dp(c, 6));
+        root.addView(title);
+
+        EditText search = new EditText(c);
+        search.setHint("Поиск темы…");
+        search.setTextColor(fg);
+        search.setHintTextColor((fg & 0x00FFFFFF) | 0x80000000);
+        search.setSingleLine(true);
+        root.addView(search);
+
+        GridView grid = new GridView(c);
+        grid.setNumColumns(3);
+        grid.setHorizontalSpacing((int) dp(c, 4));
+        grid.setVerticalSpacing((int) dp(c, 6));
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, (int) dp(c, 330));
+        grid.setLayoutParams(glp);
+        BaseAdapter adapter = new BaseAdapter() {
+            @Override public int getCount() { return filtered.size(); }
+            @Override public Object getItem(int position) { return filtered.get(position); }
+            @Override public long getItemId(int position) { return position; }
+            @Override public View getView(int position, View convertView, ViewGroup parent) {
+                Engine.Theme th = filtered.get(position);
+                LinearLayout box = new LinearLayout(c);
+                box.setOrientation(LinearLayout.VERTICAL);
+                box.setPadding((int) dp(c, 2), (int) dp(c, 2), (int) dp(c, 2), (int) dp(c, 2));
+                FrameLayout preview = new FrameLayout(c);
+                GradientDrawable grad = new GradientDrawable(
+                        GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[]{th.bg1, th.bg2 != 0 ? th.bg2 : th.bg1, th.bg3 != 0 ? th.bg3 : th.bg1});
+                grad.setCornerRadius(dp(c, 8));
+                preview.setBackground(grad);
+                TextView mockKey = new TextView(c);
+                mockKey.setText("A");
+                mockKey.setTextSize(14f);
+                mockKey.setGravity(Gravity.CENTER);
+                mockKey.setTextColor(readable(th.keyBg, th.keyFg));
+                GradientDrawable keyBg = new GradientDrawable();
+                keyBg.setColor(th.keyBg);
+                keyBg.setCornerRadius(dp(c, 5));
+                mockKey.setBackground(keyBg);
+                FrameLayout.LayoutParams klp = new FrameLayout.LayoutParams((int) dp(c, 26), (int) dp(c, 26));
+                klp.gravity = Gravity.CENTER;
+                preview.addView(mockKey, klp);
+                box.addView(preview, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, (int) dp(c, 42)));
+                TextView name = new TextView(c);
+                name.setText((th.key.equals(current) ? "★ " : "") + th.name);
+                name.setTextColor(fg);
+                name.setTextSize(11f);
+                name.setGravity(Gravity.CENTER);
+                name.setSingleLine(true);
+                name.setEllipsize(TextUtils.TruncateAt.END);
+                name.setPadding(0, (int) dp(c, 3), 0, 0);
+                box.addView(name);
+                return box;
+            }
+        };
+        grid.setAdapter(adapter);
+        grid.setOnItemClickListener((parent, view, position, id) -> {
+            if (position < 0 || position >= filtered.size()) return;
+            Engine.Theme th = filtered.get(position);
+            dialog.dismiss();
             if (kv.setTheme(th.key)) {
                 toast(c, "Тема: " + th.name);
             }
         });
-        b.setNegativeButton("Закрыть", null);
-        b.show();
+        root.addView(grid);
+
+        search.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) {
+                String q = s == null ? "" : s.toString().trim().toLowerCase();
+                filtered.clear();
+                for (Engine.Theme th : all) {
+                    if (q.isEmpty()
+                            || (th.name != null && th.name.toLowerCase().contains(q))
+                            || (th.key != null && th.key.toLowerCase().contains(q))) {
+                        filtered.add(th);
+                    }
+                }
+                adapter.notifyDataSetChanged();
+            }
+        });
+        dialog.setContentView(root);
+        styleDialog(dialog, active);
+        showDialog(dialog, c, kv);
     }
 
     // ------------------------------------------------------------------- emoji
@@ -342,7 +389,7 @@ public final class UiDialogs {
                 tv.setTextSize(26f);
                 tv.setGravity(Gravity.CENTER);
                 tv.setPadding(0, (int) dp(c, 4), 0, (int) dp(c, 4));
-                tv.setTextColor(0xFF000000);
+                tv.setTextColor(fg);
                 return tv;
             }
         };
@@ -393,8 +440,8 @@ public final class UiDialogs {
         root.addView(bottom);
         refresh.run();
         dialog.setContentView(root);
-        dialog.show();
         styleDialog(dialog, t);
+        showDialog(dialog, c, kv);
     }
 
     // ---------------------------------------------------------------- clipboard
@@ -489,8 +536,8 @@ public final class UiDialogs {
         row.addView(close, wrapParams(c, 8));
         root.addView(row);
         dialog.setContentView(root);
-        dialog.show();
         styleDialog(dialog, t);
+        showDialog(dialog, c, kv);
     }
 
     // ------------------------------------------------------------------ editor
@@ -542,8 +589,8 @@ public final class UiDialogs {
         close.setOnClickListener(v -> dialog.dismiss());
         root.addView(close, wrapParams(c, 10));
         dialog.setContentView(root);
-        dialog.show();
         styleDialog(dialog, t);
+        showDialog(dialog, c, kv);
     }
 
     private static void runEditorAction(Context c, KeyboardView kv, String action) {
@@ -639,8 +686,8 @@ public final class UiDialogs {
         actions.addView(close, wrapParams(c, 8));
         root.addView(actions);
         dialog.setContentView(root);
-        dialog.show();
         styleDialog(dialog, t);
+        showDialog(dialog, c, kv);
     }
 
     private static void showAppPicker(Context c, KeyboardView kv) {
@@ -678,13 +725,13 @@ public final class UiDialogs {
             showLauncher(c, kv);
         });
         b.setNegativeButton("Отмена", null);
-        b.show();
+        showDialog(b.create(), c, kv);
     }
 
     // -------------------------------------------------------------- dictionary
 
     public static void showDictionary(Context c, KeyboardView kv) {
-        Engine e = kv.engine();
+        final Engine e = resolveDictionaryEngine(c, kv);
         if (e == null || !e.isOpen()) return;
         Engine.Theme t = e.theme();
         int bg = bgColor(t), fg = fgColor(t), ac = accent(t);
@@ -741,7 +788,7 @@ public final class UiDialogs {
                 }
                 input.setText("");
                 updateDictionaryInfo(info, e);
-                kv.invalidate();
+                if (kv != null) kv.invalidate();
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             lp.topMargin = (int) dp(c, 6);
@@ -778,9 +825,10 @@ public final class UiDialogs {
             }
             String content = readFile(src);
             int n = e.transferImport(content);
+            e.flushState();
             toast(c, "Импортировано: " + n);
             updateDictionaryInfo(info, e);
-            kv.syncFromEngine();
+            if (kv != null) kv.syncFromEngine();
         });
         row2.addView(imp, wrapParams(c, 4));
         root.addView(row2);
@@ -794,8 +842,16 @@ public final class UiDialogs {
         close.setOnClickListener(v -> dialog.dismiss());
         root.addView(close, wrapParams(c, 10));
         dialog.setContentView(root);
-        dialog.show();
         styleDialog(dialog, t);
+        showDialog(dialog, c, kv);
+    }
+
+    private static Engine resolveDictionaryEngine(Context c, KeyboardView kv) {
+        Engine engine = kv != null ? kv.engine() : null;
+        if (engine == null || !engine.isOpen()) {
+            engine = c instanceof Activity ? EngineHolder.get(c) : null;
+        }
+        return engine;
     }
 
     private static void updateDictionaryInfo(TextView info, Engine e) {
