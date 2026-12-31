@@ -121,6 +121,7 @@ final class KeyboardTouchRouter {
     private int pendingAccentKeyIndex = -1;
     private List<String> accentOptions = Collections.emptyList();
     private final RectF accentRect = new RectF();
+    private final HoldPanelLayout holdPanel = new HoldPanelLayout();
     private final Runnable accentHoldTask;
     private int pressedAccent = -1;
     private int accentCols = 1;
@@ -592,48 +593,18 @@ final class KeyboardTouchRouter {
         accentActive = true;
         pressedAccent = -1;
         int n = accentOptions.size();
-        int cols = Math.min(4, n);
-        int rows = (n + cols - 1) / cols;
-        accentCols = cols;
-        float cellW = 40f * host.density();
-        float cellH = 44f * host.density();
-        if (rows > 0) {
-            float maxCellH = (host.viewHeight() - 8f * host.density()) / rows;
-            if (maxCellH > 24f * host.density() && cellH > maxCellH) cellH = maxCellH;
-        }
-        float maxCellW = (host.contentWidth() - 8f * host.density()) / cols;
-        if (maxCellW > 28f * host.density() && cellW > maxCellW) cellW = maxCellW;
-        float popW = cols * cellW;
-        float popH = rows * cellH;
-        float scaleX = host.xScale();
-        float scaleY = host.yScale();
-        float cx = key.x * scaleX;
-        float kh = key.h * scaleY;
-        float keyTop = host.stripHeight() + key.y * scaleY - kh / 2f;
-        float keyBottom = host.stripHeight() + key.y * scaleY + kh / 2f;
-        float top = keyTop - popH - 4f * host.density();
-        if (top < 2f * host.density()) top = keyBottom + 4f * host.density();
-        if (top + popH > host.viewHeight() - 2f * host.density()) top = Math.max(2f * host.density(), host.viewHeight() - popH - 2f * host.density());
-        float left = Math.max(4f * host.density(), Math.min(host.contentWidth() - popW - 4f * host.density(), cx - popW / 2f));
-        if (left < 4f * host.density()) left = 4f * host.density();
-        accentRect.set(left, top, left + popW, top + popH);
-        logPerf("hold panel key=" + keyIdx + " options=" + n + " cols=" + cols);
+        holdPanel.compute(key, n, host.density(), host.contentWidth(), host.viewHeight(),
+                host.stripHeight(), host.xScale(), host.yScale());
+        accentCols = holdPanel.cols;
+        accentRect.set(holdPanel.left, holdPanel.top, holdPanel.right, holdPanel.bottom);
+        logPerf("hold panel key=" + keyIdx + " options=" + n + " cols=" + accentCols);
         host.invalidate();
     }
 
     int holdPanelIndex(float x, float y) {
         int n = accentOptions.size();
-        if (n == 0 || accentActive == false) return -1;
-        int cols = Math.max(1, Math.min(accentCols, n));
-        int rows = (n + cols - 1) / cols;
-        float cw = accentRect.width() / cols;
-        float ch = accentRect.height() / rows;
-        if (x < accentRect.left || y < accentRect.top) return -1;
-        int col = (int) ((x - accentRect.left) / cw);
-        int row = (int) ((y - accentRect.top) / ch);
-        if (col < 0 || col >= cols || row < 0 || row >= rows) return -1;
-        int idx = row * cols + col;
-        return idx < n ? idx : -1;
+        if (n == 0 || !accentActive) return -1;
+        return holdPanel.hit(x, y, n);
     }
 
     private boolean beginEmojiSearchRowKeyTouch(float x, float y) {
@@ -721,7 +692,7 @@ final class KeyboardTouchRouter {
             tracking = false;
             return;
         }
-        if (host.isReady() && host.slideModifiersOn() && isSlideModifierKey(k)) {
+        if (host.isReady() && host.slideModifiersOn() && SlideModifier.isModifierKey(k)) {
             slideModifierCandidate = true;
         }
         host.feedbackFor(k);
@@ -920,8 +891,7 @@ final class KeyboardTouchRouter {
 
     private boolean updateSideDeleteCandidate(float x, float y, float dx, float dy, float moveSlop) {
         boolean changed = false;
-        float sideDx = Math.max(48f * host.density(), host.contentWidth() * 0.09f);
-        float sideDy = Math.max(32f * host.density(), host.touchSlop() * 2f);
+        float sideDy = SideDeleteGesture.sideDy(host.density(), host.touchSlop());
         if (sideDeleteCandidate) {
             if (Math.abs(dy) > sideDy || dx > -moveSlop) {
                 sideDeleteCandidate = false;
@@ -931,7 +901,8 @@ final class KeyboardTouchRouter {
             return changed;
         }
         if (swiping && !sideDeleteActive && downKeyIndex >= 0
-                && dx < -sideDx && Math.abs(dy) < sideDy
+                && SideDeleteGesture.isLeftSwipe(dx, dy, host.density(),
+                        host.contentWidth(), host.touchSlop())
                 && Boolean.TRUE.equals(host.engine().settings().get("holdSwipeDelete"))) {
             Engine.Key startKey = keyAt(downKeyIndex);
             if (startKey != null && startKey.kind != 14 && startKey.kind != 5) {
@@ -1096,9 +1067,8 @@ final class KeyboardTouchRouter {
             cancelSideDeleteHold();
             float dxUp = x - downX;
             float dyUp = y - downY;
-            float sideDx = Math.max(48f * host.density(), host.contentWidth() * 0.09f);
-            float sideDy = Math.max(32f * host.density(), host.touchSlop() * 2f);
-            boolean straightLeft = dxUp < -sideDx && Math.abs(dyUp) < sideDy;
+            boolean straightLeft = SideDeleteGesture.isLeftSwipe(dxUp, dyUp,
+                    host.density(), host.contentWidth(), host.touchSlop());
             sideDeleteCandidate = false;
             if (straightLeft) {
                 deleteWordOnce();
@@ -1281,15 +1251,6 @@ final class KeyboardTouchRouter {
         return true;
     }
 
-    private static boolean isSlideModifierKey(Engine.Key key) {
-        if (key == null) return false;
-        if (key.kind == 2 || key.kind == 15) return true;
-        if (key.kind == 17) {
-            return "symbols".equals(key.label) || "ABC".equals(key.label);
-        }
-        return false;
-    }
-
     private float slideMoveSlop() {
         return Math.max(host.touchSlop(), 14f * host.density());
     }
@@ -1301,17 +1262,7 @@ final class KeyboardTouchRouter {
         int idx = findKey(x, y);
         if (idx < 0 || idx == downKeyIndex) return -1;
         Engine.Key target = keyAt(idx);
-        if (target == null || target.label == null || target.label.isEmpty()) return -1;
-        if (target.label.codePointCount(0, target.label.length()) != 1) return -1;
-        int cp = target.label.codePointAt(0);
-        if (start.kind == 2) {
-            return target.kind == 1 && Character.isLetter(cp) ? idx : -1;
-        }
-        if (target.kind == 1 || target.kind == 13 || target.kind == 14) {
-            if (cp == 0x21E7) return -1;
-            return idx;
-        }
-        return -1;
+        return SlideModifier.isTarget(start, target) ? idx : -1;
     }
 
     private boolean finishSlideModifier(float x, float y) {
@@ -1348,17 +1299,10 @@ final class KeyboardTouchRouter {
         int endKey = findKey(x, y);
         float dxUp = x - downX;
         float dyUp = y - downY;
-        float tapSlop = Math.max(host.touchSlop(), 16f * host.density());
-        boolean withinSlop = Math.hypot(dxUp, dyUp) <= tapSlop;
-        boolean fire = endKey == startKey || withinSlop;
-        if (!fire && host.isReady()) {
-            Engine.Key k = keyAt(startKey);
-            if (k != null) {
-                fire = (k.kind == 5 || k.kind == 6 || k.kind == 3 || k.kind == 2)
-                        && y >= host.stripHeight() && Math.abs(dxUp) < host.contentWidth() * 0.08f;
-            }
-        }
-        Engine.Key tapped = fire ? keyAt(startKey) : null;
+        float tapSlop = TapRules.tapSlop(host.touchSlop(), host.density());
+        Engine.Key tapped = TapRules.acceptsTap(keyAt(startKey), endKey == startKey,
+                dxUp, dyUp, tapSlop, y, host.stripHeight(), host.contentWidth())
+                ? keyAt(startKey) : null;
         String startLabel = keyLabel(startKey);
         String endLabel = keyLabel(endKey);
         resetTouch();
@@ -1401,12 +1345,8 @@ final class KeyboardTouchRouter {
             long t0 = System.nanoTime();
             double tapDx = 0.0, tapDy = 0.0;
             if (tapped.w > 0f && tapped.h > 0f) {
-                tapDx = (host.toLayoutX(x) - tapped.x) / tapped.w;
-                tapDy = (host.toLayoutY(y) - tapped.y) / tapped.h;
-                if (tapDx < -1.0) tapDx = -1.0;
-                if (tapDx > 1.0) tapDx = 1.0;
-                if (tapDy < -1.0) tapDy = -1.0;
-                if (tapDy > 1.0) tapDy = 1.0;
+                tapDx = TapRules.normalizedOffset(host.toLayoutX(x), tapped.x, tapped.w);
+                tapDy = TapRules.normalizedOffset(host.toLayoutY(y), tapped.y, tapped.h);
             }
             boolean ok = tapped.kind == 1
                     ? host.engine().tapAt(tapped.label, tapDx, tapDy)
