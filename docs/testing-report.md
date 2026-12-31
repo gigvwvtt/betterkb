@@ -205,3 +205,25 @@ report-only CI at +100% median; harness errors stay non-zero even with
 `--report-only`. In `.github/workflows/ci.yml` the gate runs only on
 `workflow_dispatch` as a report-only, `continue-on-error` step after the CLI
 build and uploads `bench-results.json`, `bench-gate.json`, and `bench-gate.log`.
+
+
+## 2026-12-31: lazy models, accessibility, async settings, volume
+
+- Next-word models now load lazily for the active language (`load_lazy` in
+  `pkg/kb/keyboard.blood`): `bkb_open` parses only the current language model;
+  `bkb_set_lang` / `bkb_toggle_lang` / `bkb_import_state` call
+  `ensure_next_model` so the first switch loads the other model while keeping
+  learned pairs intact. Unit test: `lazy load defers inactive next-word model`.
+- `SettingsActivity` loads the engine asynchronously with a loading label and
+  keeps the Material3 search/settings fragment; dictionary export/import dialog
+  is reachable from the Dictionary category with a null-view engine fallback.
+- Sound volume preference (0–100%) is wired into key feedback. Candidate strip
+  gets a short fade-in, and `KeyboardView` publishes an accessibility summary
+  plus key/candidate/context-fix announcements when touch exploration is on.
+- Added `context_fix` offer chip (tap accepts `ни → не`), multiple-space
+  punctuation toggle, trim-memory export, and dictionary dialog guards.
+- Verification: `blood test` 109/109, `blood check`/`lint` ok, CI runs green
+  for 97c20b8; TinyDroid clean install `--scenario all` 46 passed, 0 failed,
+  1 skipped (IME needs real arm64 device); manually verified context-fix chip,
+  Dictionary export/import dialog, and switching to English + typing `hello`
+  with lazy model loading.

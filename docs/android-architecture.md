@@ -69,7 +69,7 @@ Engine (Java JSON-мост) ──► NativeEngine (JNI, synchronized) ──►
 - Blood: `blood check`, `blood test`, `blood lint`. В CI `blood test` пишется в лог, `tools/ci/blood_report.py` строит summary и валит zero-test/failed.
 - Host CLI: `tools/smoke_cli.py ./build/betterkb` проверяет словарь, предикты, автокоррекцию, свайпы (`привет`, `мама`, `папа`, `работа`, `ад`), emoji, раскладки и ошибки.
 - Android JUnit: `PunctuationCycleTest`, `KeyboardSizeTest`, `ThemeRolesTest` (`./gradlew testDebugUnitTest`).
-- Устройство/эмулятор: `tools/android_e2e.py --serial <id> --scenario all --out artifacts` — лаунчер, тапы, автокоррекция, флик, свайп-набор, удаление, hold-delete, настройки, hold-панель, magic-меню, frame-чип context fix; сценарий `ime` для реального arm64 устройства (на TinyDroid пропускается). Есть `--self-test` без устройства.
+- Устройство/эмулятор: `tools/android_e2e.py --serial <id> --scenario all --out artifacts` — лаунчер, тапы, автокоррекция, флик, свайп-набор, удаление, hold-delete, настройки, hold-панель, magic-меню, чип context fix; сценарий `ime` для реального arm64 устройства (на TinyDroid пропускается). Есть `--self-test` без устройства.
 - Бенчмарки: `tools/bench_engine.py` + `tools/ci/bench_gate.py` (baseline `tools/perf/baseline.json`, отчёт `docs/benchmarks.md`).
 - CI: `.github/workflows/ci.yml` (check + android + gate), `.github/workflows/android-e2e.yml` (эмулятор, ручной запуск/расписание, input сценария). Установка Blood — `.github/actions/setup-blood` с кэшем и pinned SHA; Maven-шаги обёрнуты в `tools/ci/retry.sh`.
 
