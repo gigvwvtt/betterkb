@@ -635,8 +635,9 @@ def scenario_typing(kb, res, serial):
     res.info("candidates after 'прив'", cand_words[-1] if cand_words else "(none)")
     res.check("deferred candidates populated", bool(cand_words and cand_words[-1].strip()), cand_words[-1] if cand_words else "")
     # Vertical flick somewhere on the keyboard cycles the current word.
+    # 300ms models a human flick; it must still win over swipe-typing.
     x, y = kb.xy("п")
-    shell("input swipe %d %d %d %d 140" % (x, y + 60, x, y + 170), serial=serial)
+    shell("input swipe %d %d %d %d 300" % (x, y + 60, x, y + 170), serial=serial)
     time.sleep(0.4)
     text, _ = ui_state(serial=serial)
     log = perf_log(serial=serial)

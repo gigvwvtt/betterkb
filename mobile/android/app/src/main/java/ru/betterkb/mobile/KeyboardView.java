@@ -614,6 +614,15 @@ public class KeyboardView extends View {
         return KeyboardGeometry.toLayoutY(px, stripH, getWidth(), sizeScale);
     }
 
+    private float verticalFlickThreshold(Engine.Key key, float minDp) {
+        float keyHeightPx = key != null && key.h > 0f ? key.h * yScale() : 0f;
+        return FlickGesture.threshold(touchSlop, density, keyHeightPx, minDp, 0.45f);
+    }
+
+    private float candidateFlickThreshold() {
+        return FlickGesture.threshold(touchSlop, density, stripH, 12f, 0.45f);
+    }
+
     @Override
     protected void onDraw(Canvas canvas) {
         int width = getWidth();
@@ -1547,6 +1556,17 @@ public class KeyboardView extends View {
                 swipeStartSlop = Math.max(moveSlop, startKey0.w * 0.8f * xScale());
             }
         }
+        if (!swiping && downKeyIndex >= 0 && downKeyIndex < engine.layout().keys.size()) {
+            Engine.Key startKey1 = engine.layout().keys.get(downKeyIndex);
+            if (startKey1.kind != 5
+                    && FlickGesture.withinDuration(SystemClock.uptimeMillis() - downTime)
+                    && FlickGesture.vertical(dx, dy,
+                            verticalFlickThreshold(startKey1, startKey1.kind == 14 ? 12f : 14f),
+                            startKey1.kind == 14 ? 1f : 1.2f)) {
+                cancelAccentTimer();
+                cancelDeleteRepeat();
+            }
+        }
         if (!swiping && Math.hypot(dx, dy) > swipeStartSlop) {
             swiping = true;
             cancelAccentTimer();
@@ -1559,23 +1579,30 @@ public class KeyboardView extends View {
     }
 
     private boolean moveCandidate(float x, float y) {
+        float dx = x - downX;
         float dy = y - downY;
-        if (Math.abs(dy) > touchSlop || Math.abs(x - downX) > touchSlop) {
+        if (Math.abs(dy) > touchSlop || Math.abs(dx) > touchSlop) {
             cancelCandidateLongPress();
         }
-        if (!candidateFlickHandled && Math.abs(dy) > Math.max(20f * density, touchSlop * 1.5f)) {
+        if (!candidateFlickHandled
+                && FlickGesture.withinDuration(SystemClock.uptimeMillis() - downTime)
+                && FlickGesture.vertical(dx, dy, candidateFlickThreshold(), 1.2f)) {
             candidateFlickHandled = true;
-            long t0 = System.nanoTime();
-            boolean ok = engine.cycle(dy > 0 ? 1 : -1);
-            logPerf("candFlick delta=" + (dy > 0 ? 1 : -1) + " ok=" + ok
-                    + " cand=" + engine.candidates().size()
-                    + " " + elapsedMs(t0) + "ms");
-            if (ok) {
-                afterChange();
-                feedback();
-            }
+            cycleCandidateFromFlick(FlickGesture.delta(dy));
         }
         return true;
+    }
+
+    private void cycleCandidateFromFlick(int delta) {
+        long t0 = System.nanoTime();
+        boolean ok = engine.cycle(delta);
+        logPerf("candFlick delta=" + delta + " ok=" + ok
+                + " cand=" + engine.candidates().size()
+                + " " + elapsedMs(t0) + "ms");
+        if (ok) {
+            afterChange();
+            feedback();
+        }
     }
 
     private void updateSideDeleteCandidate(float x, float y, float dx, float dy, float moveSlop) {
@@ -1618,11 +1645,10 @@ public class KeyboardView extends View {
             return;
         }
         if (startKey.kind == 14 && ".".equals(startKey.label)) {
-            float flick = Math.max(24f * density, touchSlop * 1.5f);
-            if (!punctFlickHandled && Math.abs(dy) > flick && Math.abs(dy) > Math.abs(dx)) {
-                punctFlickHandled = true;
-                punctuation.cycle(dy > 0 ? 1 : -1);
-                feedback();
+            if (!punctFlickHandled
+                    && FlickGesture.withinDuration(SystemClock.uptimeMillis() - downTime)
+                    && FlickGesture.vertical(dx, dy, verticalFlickThreshold(startKey, 12f), 1f)) {
+                applyPunctFlick(FlickGesture.delta(dy));
             }
             return;
         }
@@ -1640,6 +1666,14 @@ public class KeyboardView extends View {
             return;
         }
         pressedKeyIndex = findKey(x, y) == downKeyIndex ? downKeyIndex : -1;
+    }
+
+    private void applyPunctFlick(int delta) {
+        punctFlickHandled = true;
+        punctuation.cycle(delta);
+        logPerf("punctFlick delta=" + delta + " sign=" + punctuation.current());
+        feedback();
+        invalidate();
     }
 
     private boolean handleTouchUp(float x, float y) {
@@ -1674,6 +1708,18 @@ public class KeyboardView extends View {
             invalidate();
             return true;
         }
+        if (!punctFlickHandled && downKeyIndex >= 0 && downKeyIndex < engine.layout().keys.size()) {
+            Engine.Key startKey = engine.layout().keys.get(downKeyIndex);
+            if (startKey.kind == 14 && ".".equals(startKey.label)) {
+                long duration = SystemClock.uptimeMillis() - downTime;
+                float dxUp = x - downX;
+                float dyUp = y - downY;
+                if (FlickGesture.withinDuration(duration)
+                        && FlickGesture.vertical(dxUp, dyUp, verticalFlickThreshold(startKey, 12f), 1f)) {
+                    applyPunctFlick(FlickGesture.delta(dyUp));
+                }
+            }
+        }
         if (punctFlickHandled) {
             resetTouch();
             invalidate();
@@ -1688,7 +1734,7 @@ public class KeyboardView extends View {
             cancelSideDeleteHold();
             sideDeleteCandidate = false;
         }
-        if (swiping && downKeyIndex >= 0 && finishFlick(x, y)) {
+        if (downKeyIndex >= 0 && finishFlick(x, y)) {
             return true;
         }
         return finishSwipeOrTap(x, y);
@@ -1729,8 +1775,19 @@ public class KeyboardView extends View {
         String chosenText = downCandidateText;
         boolean flicked = candidateFlickHandled;
         boolean forgotten = candidateLongPressed;
+        long duration = SystemClock.uptimeMillis() - downTime;
+        float dxUp = x - downX;
+        float dyUp = y - downY;
+        int flickDelta = 0;
+        if (!flicked && !forgotten
+                && FlickGesture.withinDuration(duration)
+                && FlickGesture.vertical(dxUp, dyUp, candidateFlickThreshold(), 1.2f)) {
+            flickDelta = FlickGesture.delta(dyUp);
+        }
         resetTouch();
-        if (!flicked && !forgotten && c == chosen && chosen >= 0) {
+        if (flickDelta != 0) {
+            cycleCandidateFromFlick(flickDelta);
+        } else if (!flicked && !forgotten && c == chosen && chosen >= 0) {
             if (!chosenText.isEmpty()) engine.chooseText(chosenText);
             else engine.choose(chosen);
             afterChange();
@@ -1761,17 +1818,20 @@ public class KeyboardView extends View {
     }
 
     private boolean finishFlick(float x, float y) {
+        if (downKeyIndex < 0 || downKeyIndex >= engine.layout().keys.size()) return false;
+        Engine.Key startKey = engine.layout().keys.get(downKeyIndex);
+        if (startKey.kind != 1) return false;
         long duration = SystemClock.uptimeMillis() - downTime;
         float dxUp = x - downX;
         float dyUp = y - downY;
-        float flickThreshold = Math.max(24f * density, touchSlop * 1.5f);
-        if (duration > 200 || Math.abs(dyUp) <= flickThreshold
-                || Math.abs(dyUp) <= Math.abs(dxUp) * 1.2f) {
+        if (!FlickGesture.withinDuration(duration)
+                || !FlickGesture.vertical(dxUp, dyUp, verticalFlickThreshold(startKey, 14f), 1.2f)) {
             return false;
         }
+        int delta = FlickGesture.delta(dyUp);
         long t0 = System.nanoTime();
-        boolean ok = engine.cycle(dyUp > 0 ? 1 : -1);
-        logPerf("flick delta=" + (dyUp > 0 ? 1 : -1) + " dur=" + duration
+        boolean ok = engine.cycle(delta);
+        logPerf("flick delta=" + delta + " dur=" + duration
                 + " ok=" + ok + " cand=" + engine.candidates().size()
                 + " " + elapsedMs(t0) + "ms");
         if (ok) {
@@ -1786,9 +1846,18 @@ public class KeyboardView extends View {
     private boolean finishSwipeOrTap(float x, float y) {
         boolean wasSwiping = swiping;
         int startKey = downKeyIndex;
-        if (wasSwiping && startKey >= 0 && startKey < engine.layout().keys.size()
-                && engine.layout().keys.get(startKey).kind == 1) {
-            addTracePoint(toLayoutX(x), toLayoutY(y));
+        float dxUp = x - downX;
+        float dyUp = y - downY;
+        if (wasSwiping && startKey >= 0 && startKey < engine.layout().keys.size()) {
+            Engine.Key key = engine.layout().keys.get(startKey);
+            if (key.kind == 1) {
+                addTracePoint(toLayoutX(x), toLayoutY(y));
+                if (FlickGesture.vertical(dxUp, dyUp, verticalFlickThreshold(key, 14f), 1.2f)) {
+                    resetTouch();
+                    invalidate();
+                    return true;
+                }
+            }
         }
         if (wasSwiping && trace.size() >= 3) {
             double[] xs = new double[trace.size()];
