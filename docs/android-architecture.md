@@ -64,11 +64,9 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
   суффиксную правку.
 - JNI `read_json` переиспользует thread-local буфер вместо `malloc(256 KiB)`
   на каждый вызов.
-- `KeyboardView` переиспользует пулы `RectF` для клавиш/кандидатов/панели,
-  кэширует метрики темы (`ensureThemeCache`) и шрифты; строка кандидатов
-  анимируется 120 мс fade-in. `FlickGesture`, `TwoFingerGesture`,
-  `KeyboardGeometry`, `KeyboardSize`, `PunctuationCycle`, `ThemeRoles` вынесены
-  в чистые классы с JUnit-тестами.
+- `KeyboardCanvas` переиспользует пулы `RectF`, кисти, метрики темы и шрифты;
+  `CandidateStrip` анимирует строку кандидатов 120 мс fade-in. Чистые
+  классификаторы и геометрия вынесены в `input/`, `theme/`, `ui/` с JUnit-тестами.
 - `pkg/kb/keyboard/candidates.blood` пишет в `perf`: `p=` prefix/fuzzy, `z=` fuzzy, `c=`
   corrections/emoji, `r=` rerank, `f=` filter (микросекунды). Лог:
   `betterkb.perf: candidates bg=..ms refresh=..ms p=.. z=.. c=.. r=.. f=.. [...]`.
@@ -80,54 +78,78 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
 | Задача | Файлы |
 |---|---|
 | Новая логика ввода/предиктов | `pkg/kb/**/*.blood`, при необходимости `app/betterkb-mobile/ffi/*.blood` или `json/*.blood` |
-| Новый JNI-метод | `app/betterkb-mobile/ffi/*.blood` → `betterkb_jni.c` → `NativeEngine.java` → `Engine.java` |
-| Внешний вид клавиш/подсказок | `KeyboardView.java`, `ThemeRoles.java` |
-| Размеры и геометрия клавиатуры | `KeyboardSize.java`, `KeyboardGeometry.java`, `KeyboardView.java` |
-| Жесты, флики, свайпы | `KeyboardView.java` (`onTouchEvent`), `FlickGesture.java`, `TwoFingerGesture.java`, `pkg/kb/keyboard/gestures.blood` (`swipe_points`, `side_flick`) |
-| Настройки | `SettingsActivity.java`, `pkg/kb/config/settings.blood` |
-| Словарь и экспорт/импорт | `UiDialogs.java`, `Engine.java`, `pkg/kb/dictionary/transfer.blood` |
-| IME-окно и системные бары | `BetterKbService.java`, `EdgeToEdge.java` |
+| Новый JNI-метод | `app/betterkb-mobile/ffi/*.blood` → `betterkb_jni.c` (префикс `Java_ru_betterkb_mobile_engine_NativeEngine_*`) → `engine/NativeEngine.java` → `engine/Engine.java` |
+| Внешний вид клавиш/подсказок | `ui/KeyboardView.java`, `ui/KeyPainter.java`, `ui/KeyboardCanvas.java`, `theme/ThemeRoles.java` |
+| Размеры и геометрия клавиатуры | `ui/KeyboardSize.java`, `ui/KeyboardGeometry.java`, `ui/KeyboardView.java` |
+| Жесты, флики, свайпы | `ui/KeyboardTouchRouter.java`, `input/FlickGesture.java`, `input/TwoFingerGesture.java`, `input/TwoFingerTracker.java`, `pkg/kb/keyboard/gestures.blood` (`swipe_points`, `side_flick`) |
+| Панели эмодзи и буфера | `panels/EmojiPanel.java`, `panels/ClipboardPanel.java`, `panels/QuickActionsPanel.java` |
+| Настройки | `SettingsActivity.java`, `settings/SettingsScreenBuilder.java`, `settings/SettingsFilter.java`, `pkg/kb/config/settings.blood` |
+| Словарь и экспорт/импорт | `ui/DictionaryDialogs.java`, `ui/UiDialogs.java`, `engine/Engine.java`, `pkg/kb/dictionary/transfer.blood` |
+| IME-окно и системные бары | `BetterKbService.java`, `input/ImeTextMirror.java`, `input/ClipboardWatcher.java`, `ui/ImeWindowChrome.java`, `ui/EdgeToEdge.java` |
 | Упаковка и сборка | `mobile/build.sh`, `mobile/build.ps1`, `mobile/android/app/build.gradle` |
 | Тесты и CI | `pkg/kb/**/*_tests.blood`, `app/betterkb-mobile/tests/`, `mobile/android/app/src/test/`, `tools/android_e2e.py`, `tools/smoke_cli.py`, `tools/bench_engine.py`, `tools/ci/`, `.github/workflows/` |
 
 ## Ключевые классы Java
 
-- **`EngineHolder.java`** — процессный singleton: `prewarm`/`whenReady`
-  (неблокирующий прогрев движка), `peek` для мгновенной проверки, `get` для
-  фоновых/сервисных путей; одноразовая миграция `autoCapsBox=false`
-  сохраняется синхронно.
-- **`Engine.java`** — разбор состояния, `refresh`/`refreshFast`, `applyTextDelta`,
-  воркер кандидатов, асинхронный свайп, IO-сохранение, `context_fix`,
-  `trimMemory`, обёртки словаря/буфера/экспорта.
-- **`NativeEngine.java`** — JNI-обёртка, `synchronized` методы (включая
-  `fastStateDeltaJson`, `setShift`, `toggleWord`/`toggleCurrentWord`/
-  `toggleCandidateWord`, `trimMemory`, `acceptContextFix`).
-- **`KeyboardView.java`** — отрисовка, разбитые на хендлеры тач/жесты/флики,
-  2D hold-панель, magic-меню действий, side-delete, inline feedback,
-  анимация строки кандидатов, звук/вибрация с громкостью, accessibility-сводка
-  и объявления.
-- **`FlickGesture.java`**, **`TwoFingerGesture.java`** — чистые классификаторы
-  вертикальных и двухпальцевых жестов с JUnit-тестами.
-- **`KeyboardGeometry.java`**, **`KeyboardSize.java`** — канонический масштаб
-  по ширине 1000 единиц (RU и EN одной высоты на пресете) и пресеты
-  `XXS..XXL`.
-- **`ThemeRoles.java`** — чистая логика ролей тем (семейства стилей, метрики,
-  тени/контуры, hover/candidate цвета) с JUnit-тестами.
-- **`BetterKbService.java`** — `InputMethodService`, `EditorInfo`
-  (`inputType`/`imeOptions`/caps) → `bkb_set_input`, синхронизация текста с
-  `InputConnection`, фоновое чтение буфера, `onTrimMemory`.
-- **`SettingsActivity.java`** — Material3 `AppCompatActivity` +
-  `PreferenceFragmentCompat` с поиском, асинхронной загрузкой движка,
-  категориями «Клавиатура», «Проверка ввода», «Языки», «Вид», «Темы»,
-  «Жесты», «Набор», «Словарь», «Звук»; единственный экран release APK и
-  launcher-точка входа.
-- **`DebugActivity.java`** (source set `src/debug`) — отладочная площадка с
-  inline `KeyboardView` для `tools/android_e2e.py`; в release APK не входит.
-- **`UiDialogs.java`** — диалоги редактора/лаунчера/тем/попапа кандидатов; старые диалоги эмодзи и буфера заменены панелями `KeyboardView`
-  (сетка с превью и поиском), действий и словаря (просмотр, экспорт
-  JSON/TXT, импорт).
-- **`Accents.java`**, **`PunctuationCycle.java`**, **`EngineData.java`** —
-  панель акцентов, порядок знаков для флик-цикла, распаковка данных.
+Корневые Android-компоненты остаются в `ru.betterkb.mobile`, остальной слой
+разбит по назначению:
+
+- **`BetterKbService.java`** — `InputMethodService`; связывает `KeyboardView`,
+  `ImeTextMirror` (суффиксная синхронизация `InputConnection` и выборки),
+  `ClipboardWatcher` (фоновое чтение буфера) и `ImeWindowChrome` (системные
+  бары, inset навигации, прозрачный фон one-handed).
+- **`SettingsActivity.java`** — Material3-экран с поиском и асинхронной
+  загрузкой движка; дерево настроек собирает `SettingsScreenBuilder`,
+  фильтрует `SettingsFilter`, диалог быстрых действий — `QuickActionsDialog`.
+- **`DebugActivity.java`** (`src/debug`) — отладочная площадка с inline
+  `KeyboardView` для `tools/android_e2e.py`; в release APK не входит.
+- **`engine/`** — `Engine` (команды и фоновые воркеры), `EngineState`
+  (разбор JSON состояния и раскладки), `EngineDelta` (чистая текстовая
+  дельта), `NativeEngine` (JNI, `synchronized`), `EngineData` (распаковка
+  данных), `EngineHolder` (процессный singleton, `prewarm`/`whenReady`).
+- **`ui/`** — `KeyboardView` (жизненный цикл view, отрисовка и делегирование),
+  `KeyboardCanvas` (кисти, шрифты, кэш темы и градиента), `KeyPainter`
+  (клавиши, превью, панель акцентов), `CandidateStrip` (3 слота, context-fix,
+  анимация), `KeyboardTouchRouter` (тапы, свайпы, флики, two-finger,
+  side-delete, hold-панель), `KeyboardFeedback` (звук/вибрация/тики),
+  `KeyboardAccessibility` (сводка и объявления), `KeyboardGeometry`,
+  `KeyboardSize`, `EdgeToEdge`, `ImeWindowChrome`. Диалоги разбиты на
+  `UiDialogs` (фасад), `DialogChrome`, `ThemePickerDialog`, `EmojiDialog`,
+  `ClipboardDialog`, `EditorDialog`, `LauncherDialog`,
+  `CandidatePopoverDialog`, `DictionaryDialogs`, `SystemClipboard`.
+- **`panels/`** — `PanelHost` (интерфейс хоста), `PanelMode`, `PanelColors`,
+  `PanelTouchState`, `EmojiPanel` (сетка, поиск split/row, компактная
+  клавиатура), `ClipboardPanel` (карточки, pin, свайп-удаление),
+  `QuickActionsPanel` (hold-and-slide меню), `EmojiCatalog`.
+- **`input/`** — `FlickGesture`, `TwoFingerGesture`, `TwoFingerTracker`,
+  `PunctuationCycle`, `Accents`, `SwipeTrace`, `ImeTextMirror`,
+  `ClipboardWatcher`.
+- **`theme/`** — `ThemeRoles` (семейства стилей, метрики, цвета, контраст).
+- **`settings/`** — `SettingsScreenBuilder`, `SettingsFilter`,
+  `QuickActionsDialog`, `QuickActionsPrefs`, `HapticSettings`.
+
+## Структура пакетов
+
+```text
+ru/betterkb/mobile/
+  BetterKbService.java
+  SettingsActivity.java
+  engine/    Engine, EngineState, EngineDelta, NativeEngine, EngineData, EngineHolder
+  input/     FlickGesture, TwoFingerGesture, TwoFingerTracker, PunctuationCycle,
+             Accents, SwipeTrace, ImeTextMirror, ClipboardWatcher
+  panels/    PanelHost, PanelMode, PanelColors, PanelTouchState,
+             EmojiPanel, ClipboardPanel, QuickActionsPanel, EmojiCatalog
+  settings/  SettingsScreenBuilder, SettingsFilter, QuickActionsDialog,
+             QuickActionsPrefs, HapticSettings
+  theme/     ThemeRoles
+  ui/        KeyboardView, KeyboardTouchRouter, KeyboardCanvas, KeyPainter,
+             CandidateStrip, KeyboardFeedback, KeyboardAccessibility,
+             KeyboardGeometry, KeyboardSize, EdgeToEdge, ImeWindowChrome,
+             UiDialogs, DialogChrome, ThemePickerDialog, EmojiDialog,
+             ClipboardDialog, EditorDialog, LauncherDialog,
+             CandidatePopoverDialog, DictionaryDialogs, SystemClipboard
+  DebugActivity.java (src/debug)
+```
 
 ## Тесты и проверка
 
@@ -135,61 +157,16 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
   В CI `blood test` пишется в лог, `tools/ci/blood_report.py` строит summary и
   валит zero-test/failed.
 - Host CLI: `tools/smoke_cli.py ./build/betterkb` проверяет словарь, предикты,
-  автокоррекцию, свайпы (`привет`, `мама`, `папа`, `работа`, `ад`), emoji,
-  раскладки и ошибки.
-- Android JUnit (7 классов, 37 тестов): `EngineDeltaTest`,
-  `FlickGestureTest`, `KeyboardGeometryTest`, `KeyboardSizeTest`,
-  `PunctuationCycleTest`, `ThemeRolesTest`, `TwoFingerGestureTest`
-  (`./gradlew --no-daemon testDebugUnitTest`).
+  автокоррекцию, свайпы, emoji, раскладки и ошибки.
+- Android JUnit (11 классов, 50 тестов): `engine/EngineDeltaTest`,
+  `input/FlickGestureTest`, `input/TwoFingerGestureTest`,
+  `input/TwoFingerTrackerTest`, `input/PunctuationCycleTest`,
+  `input/SwipeTraceTest`, `ui/KeyboardGeometryTest`, `ui/KeyboardSizeTest`,
+  `theme/ThemeRolesTest`, `settings/HapticSettingsTest`,
+  `settings/QuickActionsPrefsTest` (`./gradlew --no-daemon testDebugUnitTest`).
 - Устройство/эмулятор: `tools/android_e2e.py --serial <id> --scenario all --out
-  artifacts` (лаунчер, старт, тапы, автокоррекция, флик, свайп-набор, удаление,
-  hold-delete, настройки, hold-панель, magic-меню, context fix). Сценарий
-  `ime` проверяет реальный `BetterKbService` на arm64-устройстве или
-  эмуляторе (на TinyDroid пропускается). Есть `--self-test` без устройства.
-  Для UI-сценариев нужен debug APK с `DebugActivity`.
-- Бенчмарки: `tools/bench_engine.py` + `tools/ci/bench_gate.py` (baseline
-  `tools/perf/baseline.json`, отчёт `docs/benchmarks.md`).
-- CI: `.github/workflows/ci.yml` (jobs `check`, `android`, `gate`; триггеры
-  включают `docs/**` и `tools/**`; `check` гоняет Blood, self-test
-  инструментов, CLI smoke/perf и ручной benchmark gate; `android` собирает
-  debug/release APK и гоняет JUnit). `.github/workflows/android-e2e.yml`:
-  ручной запуск с выбором `scenario`, self-hosted arm64-раннер,
-  `android-emulator-runner` (APK содержит только `arm64-v8a`, для x86_64
-  нужна отдельная сборка ядра). Установка Blood через
-  `.github/actions/setup-blood` с кэшем и pinned SHA; Maven-шаги обёрнуты в
-  `tools/ci/retry.sh`.
-
-## Целевая разбивка Java
-
-`KeyboardView` уже разбит на хендлеры, чистые классы жестов/геометрии/тем
-вынесены; `Engine` и `UiDialogs` ещё крупные. Дальнейшая целевая разбивка без
-изменения поведения:
-
-```text
-ru/betterkb/mobile/
-  SettingsActivity.java
-  DebugActivity.java            # src/debug only
-  ime/BetterKbService.java
-  engine/NativeEngine.java
-  engine/Engine.java
-  engine/EngineModels.java       # Theme, Layout, Key
-  engine/EngineDelta.java        # applyTextDelta (сейчас статический в Engine)
-  engine/EngineData.java
-  keyboard/KeyboardView.java
-  keyboard/KeyboardRenderer.java
-  keyboard/KeyboardGeometry.java
-  keyboard/KeyboardGestures.java
-  keyboard/FlickGesture.java
-  keyboard/TwoFingerGesture.java
-  keyboard/KeyboardSize.java
-  keyboard/PunctuationCycle.java
-  keyboard/Accents.java
-  keyboard/ThemeRoles.java
-  prefs/KeyboardPrefs.java
-  ui/SettingsActivity.java
-  ui/ThemePicker.java
-  ui/EmojiPanel.java
-  ui/ClipboardPanel.java
-  ui/EditorPanel.java
-  ui/LauncherPanel.java
-```
+  artifacts`; `--self-test` проверяет парсинг без устройства. Для UI-сценариев
+  нужен debug APK с `DebugActivity`.
+- CI: `.github/workflows/ci.yml` (jobs `check`, `android`, `gate`; `android`
+  собирает debug/release APK и гоняет JUnit). `.github/workflows/android-e2e.yml`
+  запускает ручные e2e-сценарии на self-hosted arm64-раннере.

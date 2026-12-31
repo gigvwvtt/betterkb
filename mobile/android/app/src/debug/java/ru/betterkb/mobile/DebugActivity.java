@@ -24,7 +24,14 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import ru.betterkb.mobile.engine.Engine;
+import ru.betterkb.mobile.engine.EngineData;
+import ru.betterkb.mobile.engine.EngineHolder;
+import ru.betterkb.mobile.ui.EdgeToEdge;
+import ru.betterkb.mobile.ui.KeyboardView;
+
 import java.util.List;
+import ru.betterkb.mobile.ui.UiDialogs;
 
 /** Debug-only e2e playground: inline keyboard and test text field. */
 public class DebugActivity extends Activity {

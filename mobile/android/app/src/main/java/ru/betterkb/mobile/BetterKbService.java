@@ -1,47 +1,34 @@
 package ru.betterkb.mobile;
 
-import android.content.ClipData;
-import android.content.ClipboardManager;
-import android.content.Context;
 import android.content.Intent;
-import android.graphics.Color;
-import android.graphics.drawable.ColorDrawable;
-import android.graphics.drawable.Drawable;
+import android.inputmethodservice.InputMethodService;
 import android.os.Handler;
 import android.os.Looper;
-
-import java.lang.ref.WeakReference;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import android.inputmethodservice.InputMethodService;
-import android.os.Build;
 import android.view.View;
-import android.view.Window;
-import android.view.WindowInsets;
-import android.view.WindowInsetsController;
-import android.view.WindowManager;
-import android.view.WindowMetrics;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
 import android.view.inputmethod.InputMethodSubtype;
+
+import ru.betterkb.mobile.engine.Engine;
+import ru.betterkb.mobile.engine.EngineData;
+import ru.betterkb.mobile.engine.EngineHolder;
+import ru.betterkb.mobile.input.ClipboardWatcher;
+import ru.betterkb.mobile.input.ImeTextMirror;
+import ru.betterkb.mobile.ui.ImeWindowChrome;
+import ru.betterkb.mobile.ui.KeyboardView;
+import ru.betterkb.mobile.ui.UiDialogs;
+
+import java.lang.ref.WeakReference;
 
 /** Android IME that draws betterkb's Blood-driven keyboard. */
 public class BetterKbService extends InputMethodService {
     private static WeakReference<BetterKbService> INSTANCE;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private KeyboardView keyboardView;
-    private Drawable defaultWindowBackground;
-    private boolean windowBackgroundCaptured;
-    private boolean windowBackgroundTransparent;
-    private String lastCommitted = "";
-    private int lastSelection = -1;
-    private int expectedSelection = -1;
-    private boolean syncing = false;
-    private boolean hadInput = false;
-    private ClipboardManager clipboardManager;
-    private ClipboardManager.OnPrimaryClipChangedListener clipListener;
-    private ExecutorService clipExecutor;
+    private ImeWindowChrome windowChrome;
+    private ClipboardWatcher clipboardWatcher;
+    private final ImeTextMirror textMirror = new ImeTextMirror();
 
     public static void notifySettingsChanged() {
         final BetterKbService service = INSTANCE == null ? null : INSTANCE.get();
@@ -58,11 +45,12 @@ public class BetterKbService extends InputMethodService {
         super.onCreate();
         INSTANCE = new WeakReference<>(this);
         EngineHolder.prewarm(this);
+        windowChrome = new ImeWindowChrome(this);
         keyboardView = new KeyboardView(this);
         keyboardView.setListener(new KeyboardView.Listener() {
             @Override
             public void onTextChanged(String text) {
-                syncText(text);
+                textMirror.syncText(text, getCurrentInputConnection());
             }
 
             @Override
@@ -88,20 +76,12 @@ public class BetterKbService extends InputMethodService {
 
             @Override
             public void onThemeChanged(Engine.Theme theme) {
-                applySystemBars(theme);
+                windowChrome.applySystemBars(theme);
             }
 
             @Override
             public void onSelectionChanged(int start, int end) {
-                InputConnection ic = getCurrentInputConnection();
-                if (ic == null || syncing) return;
-                syncing = true;
-                try {
-                    ic.setSelection(start, end);
-                } catch (RuntimeException ignored) {
-                } finally {
-                    syncing = false;
-                }
+                textMirror.setSelection(getCurrentInputConnection(), start, end);
             }
 
             @Override
@@ -124,41 +104,18 @@ public class BetterKbService extends InputMethodService {
                 requestHideSelf(0);
             }
         });
-        // Original WaveClipboard.listen: remember every clipboard change.
-        clipboardManager = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-        clipExecutor = Executors.newSingleThreadExecutor(r -> {
-            Thread t = new Thread(r, "betterkb-clip");
-            t.setDaemon(true);
-            return t;
+        clipboardWatcher = new ClipboardWatcher(this, new ClipboardWatcher.Listener() {
+            @Override
+            public boolean canRecord() {
+                return keyboardView != null && keyboardView.isReady()
+                        && !keyboardView.engine().incognito();
+            }
+
+            @Override
+            public void onClipboardText(String text) {
+                if (keyboardView != null) keyboardView.rememberClip(text);
+            }
         });
-        if (clipboardManager != null) {
-            final Context appContext = getApplicationContext();
-            clipListener = () -> {
-                if (keyboardView == null || !keyboardView.isReady()) return;
-                if (keyboardView.engine().incognito()) return;
-                ExecutorService executor = clipExecutor;
-                if (executor == null || executor.isShutdown()) return;
-                executor.execute(() -> {
-                    try {
-                        if (!clipboardManager.hasPrimaryClip()) return;
-                        ClipData clip = clipboardManager.getPrimaryClip();
-                        if (clip == null || clip.getItemCount() == 0) return;
-                        CharSequence cs = clip.getItemAt(0).coerceToText(appContext);
-                        if (cs == null) return;
-                        final String text = cs.toString();
-                        if (text.trim().isEmpty()) return;
-                        MAIN.post(() -> {
-                            if (keyboardView != null && keyboardView.isReady()
-                                    && !keyboardView.engine().incognito()) {
-                                keyboardView.rememberClip(text);
-                            }
-                        });
-                    } catch (RuntimeException ignored) {
-                    }
-                });
-            };
-            clipboardManager.addPrimaryClipChangedListener(clipListener);
-        }
         String dataDir = EngineData.ensure(this);
         keyboardView.start(dataDir);
     }
@@ -172,23 +129,7 @@ public class BetterKbService extends InputMethodService {
 
     private void applyOneHandedWindowBackground() {
         if (keyboardView == null) return;
-        boolean active = !"off".equals(keyboardView.oneHandedSide());
-        if (active == windowBackgroundTransparent) return;
-        if (getWindow() == null) return;
-        Window w = getWindow().getWindow();
-        if (w == null) return;
-        if (active) {
-            if (!windowBackgroundCaptured) {
-                View decor = w.getDecorView();
-                defaultWindowBackground = decor == null ? null : decor.getBackground();
-                windowBackgroundCaptured = true;
-            }
-            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            windowBackgroundTransparent = true;
-        } else {
-            w.setBackgroundDrawable(defaultWindowBackground);
-            windowBackgroundTransparent = false;
-        }
+        windowChrome.applyOneHandedBackground(!"off".equals(keyboardView.oneHandedSide()));
     }
 
     @Override
@@ -204,30 +145,13 @@ public class BetterKbService extends InputMethodService {
     }
 
     private void updateNavigationBarInset() {
-        if (keyboardView == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return;
-        int bottom = 0;
-        WindowManager wm = getSystemService(WindowManager.class);
-        if (wm != null) {
-            WindowMetrics metrics = wm.getCurrentWindowMetrics();
-            bottom = metrics.getWindowInsets()
-                    .getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars()).bottom;
-        }
-        if (bottom == 0) {
-            Window w = getWindow() == null ? null : getWindow().getWindow();
-            WindowInsets root = w == null ? null : w.getDecorView().getRootWindowInsets();
-            if (root != null) {
-                bottom = root.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars()).bottom;
-            }
-        }
-        keyboardView.setBottomInset(bottom);
+        windowChrome.updateNavigationBarInset(keyboardView);
     }
 
     @Override
     public void onStartInput(EditorInfo attribute, boolean restarting) {
         super.onStartInput(attribute, restarting);
-        hadInput = false;
-        lastSelection = -1;
-        expectedSelection = -1;
+        textMirror.resetForNewInput();
     }
 
     @Override
@@ -266,13 +190,9 @@ public class BetterKbService extends InputMethodService {
         int imeOptions = info == null ? 0 : info.imeOptions;
         keyboardView.setInput(inputType, caps, imeOptions);
         if (ic != null) {
-            CharSequence before = ic.getTextBeforeCursor(4096, 0);
-            String text = before == null ? "" : before.toString();
-            lastCommitted = text;
-            lastSelection = -1;
-            expectedSelection = -1;
+            String text = textMirror.readFieldText(ic);
+            textMirror.beginField(text);
             keyboardView.resetText(text);
-            hadInput = true;
         }
         keyboardView.syncFromEngine();
     }
@@ -280,7 +200,7 @@ public class BetterKbService extends InputMethodService {
     @Override
     public void onFinishInput() {
         super.onFinishInput();
-        hadInput = false;
+        textMirror.finishInput();
         if (keyboardView != null && keyboardView.engine() != null) {
             keyboardView.engine().flushState();
         }
@@ -291,98 +211,10 @@ public class BetterKbService extends InputMethodService {
                                   int candidatesStart, int candidatesEnd) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd,
                 candidatesStart, candidatesEnd);
-        if (syncing) return;
-        if (!hadInput || keyboardView == null) return;
-        if (newSelStart != newSelEnd) {
-            lastSelection = -1;
-            expectedSelection = -1;
-            return;
-        }
-        if (expectedSelection >= 0 && newSelStart == expectedSelection) {
-            lastSelection = newSelStart;
-            expectedSelection = -1;
-            return;
-        }
-        lastSelection = newSelEnd;
-        expectedSelection = -1;
-        InputConnection ic = getCurrentInputConnection();
-        if (ic == null) return;
-        CharSequence before = ic.getTextBeforeCursor(4096, 0);
-        String text = before == null ? "" : before.toString();
-        if (!text.equals(lastCommitted)) {
-            lastCommitted = text;
-            keyboardView.resetText(text);
-        }
-    }
-
-    /** Mirrors the engine text into the host field using the smallest suffix edit. */
-    private void syncText(String text) {
-        InputConnection ic = getCurrentInputConnection();
-        if (ic == null) {
-            lastCommitted = text;
-            expectedSelection = -1;
-            return;
-        }
-        String old = lastCommitted;
-        if (text.equals(old)) return;
-        int prefix = 0;
-        int min = Math.min(old.length(), text.length());
-        while (prefix < min && old.charAt(prefix) == text.charAt(prefix)) {
-            prefix++;
-        }
-        int deleteBefore = old.length() - prefix;
-        int suffixLen = text.length() - prefix;
-        String suffix = prefix < text.length() ? text.substring(prefix) : "";
-        int expected = lastSelection >= 0 ? lastSelection - deleteBefore + suffixLen : -1;
-        syncing = true;
-        try {
-            if (deleteBefore == 0 && prefix == old.length()) {
-                if (suffixLen > 0) ic.commitText(suffix, 1);
-            } else {
-                ic.beginBatchEdit();
-                try {
-                    if (deleteBefore > 0) {
-                        ic.deleteSurroundingText(deleteBefore, 0);
-                    }
-                    if (suffixLen > 0) {
-                        ic.commitText(suffix, 1);
-                    }
-                } finally {
-                    ic.endBatchEdit();
-                }
-            }
-            lastCommitted = text;
-            if (expected >= 0) {
-                lastSelection = expected;
-                expectedSelection = expected;
-            }
-        } finally {
-            syncing = false;
-        }
-    }
-
-    private void applySystemBars(Engine.Theme theme) {
-        try {
-            Window w = getWindow().getWindow();
-            if (w == null || theme == null) return;
-            int color = theme.bg1 | 0xFF000000;
-            w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
-            w.setStatusBarColor(color);
-            w.setNavigationBarColor(color);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                w.setNavigationBarContrastEnforced(false);
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                WindowInsetsController controller = w.getInsetsController();
-                if (controller != null) {
-                    int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                            | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-                    int appearance = theme.dark ? 0 : mask;
-                    controller.setSystemBarsAppearance(appearance, mask);
-                }
-            }
-        } catch (Exception ignored) {
-        }
+        if (keyboardView == null) return;
+        String changed = textMirror.handleSelection(newSelStart, newSelEnd,
+                getCurrentInputConnection());
+        if (changed != null) keyboardView.resetText(changed);
     }
 
     @Override
@@ -412,15 +244,9 @@ public class BetterKbService extends InputMethodService {
     @Override
     public void onDestroy() {
         if (INSTANCE != null && INSTANCE.get() == this) INSTANCE = null;
-        if (clipboardManager != null && clipListener != null) {
-            try {
-                clipboardManager.removePrimaryClipChangedListener(clipListener);
-            } catch (Exception ignored) {
-            }
-        }
-        if (clipExecutor != null) {
-            clipExecutor.shutdownNow();
-            clipExecutor = null;
+        if (clipboardWatcher != null) {
+            clipboardWatcher.stop();
+            clipboardWatcher = null;
         }
         if (keyboardView != null) {
             keyboardView.release();

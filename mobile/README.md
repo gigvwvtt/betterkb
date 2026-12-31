@@ -107,17 +107,22 @@ libbetterkb_core.so                движок + kb.*, data читается и
 libbetterkb_jni.so                 JNI-мост (mobile/android/.../jni/betterkb_jni.c)
         ▲
 Java-слой (mobile/android/app/src/main/java/ru/betterkb/mobile):
-  EngineHolder   процессный singleton, асинхронный prewarm движка
-  NativeEngine   JNI-обёртка, synchronized методы
-  Engine         разбор JSON, fast-delta, воркеры кандидатов/свайпа/IO
-  KeyboardView   отрисовка, жесты, флики, анимация, accessibility
-  FlickGesture / TwoFingerGesture / KeyboardGeometry / KeyboardSize
-  PunctuationCycle / Accents / ThemeRoles      чистые классы с JUnit-тестами
-  BetterKbService  InputMethodService, синхронизация с InputConnection
-  SettingsActivity Material3-настройки с поиском (точка входа launcher)
-  UiDialogs      темы, редактор, лаунчер, словарь, попап кандидатов; панели эмодзи и буфера в KeyboardView
-  DebugActivity  debug-only экран для e2e (в release отсутствует)
-  EngineData     распаковка data/* из assets в filesDir/engine-data
+  BetterKbService  InputMethodService; делегирует ImeTextMirror, ClipboardWatcher, ImeWindowChrome
+  SettingsActivity Material3-настройки (SettingsScreenBuilder, SettingsFilter)
+  DebugActivity    debug-only экран для e2e (src/debug, в release отсутствует)
+  engine/          Engine, EngineState, EngineDelta, NativeEngine, EngineData, EngineHolder
+  input/           FlickGesture, TwoFingerGesture, TwoFingerTracker, PunctuationCycle,
+                   Accents, SwipeTrace, ImeTextMirror, ClipboardWatcher
+  panels/          EmojiPanel, ClipboardPanel, QuickActionsPanel, EmojiCatalog,
+                   PanelHost, PanelMode, PanelColors, PanelTouchState
+  settings/        SettingsScreenBuilder, SettingsFilter, QuickActionsDialog,
+                   QuickActionsPrefs, HapticSettings
+  theme/           ThemeRoles
+  ui/              KeyboardView, KeyboardTouchRouter, KeyboardCanvas, KeyPainter,
+                   CandidateStrip, KeyboardFeedback, KeyboardAccessibility,
+                   KeyboardGeometry, KeyboardSize, EdgeToEdge, ImeWindowChrome,
+                   UiDialogs и диалоги (темы, эмодзи, буфер, редактор, лаунчер,
+                   попап кандидатов, словарь)
 ```
 
 ABI (`app/betterkb-mobile`) экспортирует `bkb_open`, `bkb_close`, `bkb_state`,
@@ -186,10 +191,11 @@ JNI-обёртка собирается с `jni.h` из sysroot NDK (не из J
   закреплённый Blood 0.0.25.
 - `blood check` и `blood lint`; `blood test` в CI разбирает
   `tools/ci/blood_report.py` и падает на нуле тестов или ошибках.
-- Android JUnit: 7 классов, 37 тестов (`./gradlew --no-daemon
+- Android JUnit: 11 классов, 50 тестов (`./gradlew --no-daemon
   testDebugUnitTest`): `EngineDeltaTest`, `FlickGestureTest`,
-  `KeyboardGeometryTest`, `KeyboardSizeTest`, `PunctuationCycleTest`,
-  `ThemeRolesTest`, `TwoFingerGestureTest`.
+  `TwoFingerGestureTest`, `TwoFingerTrackerTest`, `PunctuationCycleTest`,
+  `SwipeTraceTest`, `KeyboardGeometryTest`, `KeyboardSizeTest`,
+  `ThemeRolesTest`, `HapticSettingsTest`, `QuickActionsPrefsTest`.
 - `python3 tools/android_e2e.py --self-test` проверяет парсинг раскладки,
   геометрии, uiautomator и IME-вывода без устройства.
 - Сценарии `tools/android_e2e.py`: `start`, `type`, `swipe`, `delete`,
