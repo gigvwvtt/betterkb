@@ -50,20 +50,3 @@ test "golden fixtures match production snapshots" {
         assert r5.matched
     }
 }
-
-// Temporary bootstrap helper; removed once fixtures are checked in.
-test "golden bootstrap dump" {
-    provide { std.sys.Host } {
-        let a = golden_autocorrect_text()?
-        let b = golden_candidates_text()?
-        let c = golden_swipe_text()?
-        let d = golden_nextword_text()?
-        let e = golden_spatial_gate_text()?
-        let dump = "===GOLDEN golden_autocorrect.txt===\n${a}\n===END===\n===GOLDEN golden_candidates.txt===\n${b}\n===END===\n===GOLDEN golden_swipe.txt===\n${c}\n===END===\n===GOLDEN golden_nextword.txt===\n${d}\n===END===\n===GOLDEN golden_spatial_gate.txt===\n${e}\n===END===\n"
-        let ok = true
-        std.sys.write_text("golden_dump.txt", dump) catch {
-            std.sys.IoError { .. } => ok = false,
-        }
-        assert ok
-    }
-}

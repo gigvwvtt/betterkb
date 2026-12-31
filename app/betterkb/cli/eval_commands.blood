@@ -1,0 +1,164 @@
+namespace betterkb
+
+// `betterkb eval` command: report the unified deterministic scorecard, check
+// or update golden snapshots, and print in-process load timing approximations.
+
+fn eval_autocorrect(mut k: kb.keyboard.Keyboard, cases: Vec<kb.eval.EvalCase>) -> kb.eval.Scorecard {
+    let actuals: Vec<str> = []
+    let i: u64 = 0
+    while i < cases.len() {
+        let c = cases[i]
+        kb.eval.reset_for_sweep(mut k)
+        k.editor.set_text(c.typed.clone())
+        let did = kb.keyboard.commit_current_word(mut k)
+        if did {
+            actuals.push(k.editor.text.clone())
+        } else {
+            actuals.push(c.typed.clone())
+        }
+        i += 1
+    }
+    kb.eval.score_cases(cases, actuals)
+}
+
+fn eval_cases_for(lang: str, d: kb.dictionary.Dict, l: kb.layout.Layout) -> Vec<kb.eval.EvalCase> {
+    let out: Vec<kb.eval.EvalCase> = []
+    for c in kb.eval.curated_cases() {
+        if c.lang == lang {
+            out.push(c.clone())
+        }
+    }
+    for c in kb.eval.synthetic_cases(lang, d, l, 18) {
+        out.push(c.clone())
+    }
+    out
+}
+
+fn eval_swipe_for(lang: str, d: kb.dictionary.Dict, l: kb.layout.Layout) -> kb.eval.SwipeScorecard {
+    let runs: Vec<kb.eval.SwipeRun> = []
+    let sl = match kb.swipe.layout_from_keys(l.keys.view_of(), kb.eval.swipe_alphabet(lang)) {
+        .Some(v) => v
+        .None => return kb.eval.new_swipe_scorecard(),
+    }
+    for c in kb.eval.swipe_curated_cases(lang, sl) {
+        runs.push(kb.eval.swipe_run(d, sl, c))
+    }
+    for c in kb.eval.swipe_dictionary_cases(lang, d, sl) {
+        runs.push(kb.eval.swipe_run(d, sl, c))
+    }
+    kb.eval.swipe_score_runs(runs)
+}
+
+fn eval_report() -> kb.eval.UnifiedReport needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let dir = data_dir()
+    let st = kb.eval.sweep_settings()
+    let ru = kb.keyboard.load(dir.clone(), st.clone())?
+    kb.keyboard.set_language(mut ru, .Ru)
+    kb.keyboard.set_incognito(mut ru, true)
+    let en = kb.keyboard.load(dir.clone(), st.clone())?
+    kb.keyboard.set_language(mut en, .En)
+    kb.keyboard.set_incognito(mut en, true)
+    let rl = kb.layout.layout(.Ru)
+    let el = kb.layout.layout(.En)
+    let report = kb.eval.new_report()
+
+    let ru_ac_cases = eval_cases_for("ru", ru.ru_dict, rl)
+    let en_ac_cases = eval_cases_for("en", en.en_dict, el)
+    let ru_ac = eval_autocorrect(mut ru, ru_ac_cases)
+    let en_ac = eval_autocorrect(mut en, en_ac_cases)
+    report.add(kb.eval.row_autocorrect("ru", "autocorrect", ru_ac))
+    report.add(kb.eval.row_autocorrect("en", "autocorrect", en_ac))
+
+    let ru_sw = eval_swipe_for("ru", ru.ru_dict, rl)
+    let en_sw = eval_swipe_for("en", en.en_dict, el)
+    report.add(kb.eval.row_swipe("ru", "swipe", ru_sw))
+    report.add(kb.eval.row_swipe("en", "swipe", en_sw))
+
+    let curated = kb.eval.curated_cases()
+    let ru_tap = kb.eval.tap_eval_cases_for(curated.clone(), "ru", rl)
+    let en_tap = kb.eval.tap_eval_cases_for(curated.clone(), "en", el)
+    for level in kb.eval.noise_levels() {
+        if level.radius > 0.0 {
+            let rs = kb.eval.run_autocorrect_sweep(mut ru, ru_tap.clone(), level.radius, true)
+            let es = kb.eval.run_autocorrect_sweep(mut en, en_tap.clone(), level.radius, true)
+            let family = "spatial_gate_${level.label}"
+            report.add(kb.eval.row_autocorrect("ru", family.clone(), rs))
+            report.add(kb.eval.row_autocorrect("en", family, es))
+        }
+    }
+
+    let ru_probes = kb.eval.candidate_probes("ru")
+    let en_probes = kb.eval.candidate_probes("en")
+    let ru_total: u64 = 0
+    let ru_present: u64 = 0
+    let en_total: u64 = 0
+    let en_present: u64 = 0
+    for level in kb.eval.noise_levels() {
+        let rc = kb.eval.run_candidate_sweep(mut ru, "ru", level.label.clone(), ru_probes.clone(), level.radius)
+        ru_total += rc.total
+        ru_present += rc.present
+        let ec = kb.eval.run_candidate_sweep(mut en, "en", level.label.clone(), en_probes.clone(), level.radius)
+        en_total += ec.total
+        en_present += ec.present
+    }
+    report.add(kb.eval.report_row("ru", "candidates_noise", ru_total, ru_present, 0, 0, "target present in row"))
+    report.add(kb.eval.report_row("en", "candidates_noise", en_total, en_present, 0, 0, "target present in row"))
+
+    let ru_nw = kb.eval.nextword_learned_score("ru")
+    let en_nw = kb.eval.nextword_learned_score("en")
+    report.add(kb.eval.row_nextword("ru", "nextword", ru_nw))
+    report.add(kb.eval.row_nextword("en", "nextword", en_nw))
+    report
+}
+
+fn eval_golden_result(label: str, r: kb.eval.GoldenResult, mut_bad: u64) -> u64 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    if r.matched {
+        return mut_bad
+    }
+    if r.updated {
+        out("updated ${label}\n")?
+        return mut_bad
+    }
+    out("mismatch ${label}: ${r.first_diff}\n")?
+    mut_bad + 1
+}
+
+fn cmd_eval(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let sub = if mut_i + 1 < args.len() { args[mut_i + 1].clone() } else { "report" }
+    if sub == "golden" {
+        let update = mut_i + 2 < args.len() && args[mut_i + 2] == "--update"
+        let bad: u64 = 0
+        let r1 = kb.eval.golden_check("pkg/kb/eval/fixtures/golden_autocorrect.txt", kb.eval.golden_autocorrect_text()?, update)
+        bad = eval_golden_result("golden_autocorrect.txt", r1, bad)
+        let r2 = kb.eval.golden_check("pkg/kb/eval/fixtures/golden_candidates.txt", kb.eval.golden_candidates_text()?, update)
+        bad = eval_golden_result("golden_candidates.txt", r2, bad)
+        let r3 = kb.eval.golden_check("pkg/kb/eval/fixtures/golden_swipe.txt", kb.eval.golden_swipe_text()?, update)
+        bad = eval_golden_result("golden_swipe.txt", r3, bad)
+        let r4 = kb.eval.golden_check("pkg/kb/eval/fixtures/golden_nextword.txt", kb.eval.golden_nextword_text()?, update)
+        bad = eval_golden_result("golden_nextword.txt", r4, bad)
+        let r5 = kb.eval.golden_check("pkg/kb/eval/fixtures/golden_spatial_gate.txt", kb.eval.golden_spatial_gate_text()?, update)
+        bad = eval_golden_result("golden_spatial_gate.txt", r5, bad)
+        if bad == 0 {
+            if update {
+                out("golden snapshots updated\n")?
+            } else {
+                out("golden snapshots ok\n")?
+            }
+            return 0
+        }
+        return 1
+    }
+    if sub == "timing" {
+        let t = kb.eval.measure_load_timing(data_dir(), 2)?
+        out(kb.eval.load_timing_text(t))?
+        return 0
+    }
+    let report = eval_report()?
+    let json = mut_i + 2 < args.len() && args[mut_i + 2] == "--json"
+    if json {
+        out(kb.eval.report_json(report))?
+    } else {
+        out(kb.eval.report_text(report))?
+    }
+    0
+}

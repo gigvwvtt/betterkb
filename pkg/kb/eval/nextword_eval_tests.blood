@@ -1,0 +1,13 @@
+namespace kb.eval
+
+// Learned next-word scorecard determinism test.
+
+test "learned next-word scorecard is deterministic for RU and EN" {
+    let ru1 = nextword_learned_score("ru")
+    let ru2 = nextword_learned_score("ru")
+    let en1 = nextword_learned_score("en")
+    let en2 = nextword_learned_score("en")
+    assert ru1.total == 3 && ru1.top1 == 3 && ru1.top3 == 3
+    assert en1.total == 3 && en1.top1 == 3 && en1.top3 == 3
+    assert ru1.top1 == ru2.top1 && en1.top1 == en2.top1
+}

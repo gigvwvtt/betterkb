@@ -17,6 +17,7 @@ added this file were the offline self-tests listed at the end.
 | Safe phone runner | `python3 tools/phone_e2e.py --serial <id> [--apk <apk>] [--scenario <name>] [--out <dir>]` | Wraps `android_e2e.py`: backs up `shared_prefs/betterkb_ui.xml` and `files/engine-data/state.txt` via `run-as` into `<backup-dir>/<timestamp>/` (default `/home/nbook/Projects/tmp/phone-backups/`), runs the chosen scenario, and restores the backed-up files in a `finally` path after force-stop/push/`run-as` copy, even on failure or timeout. Removes its temporary device files in `/data/local/tmp/` during restore. `--self-test` checks backup/restore using a fake adb and temp dirs. Requires a debug APK (`run-as` requires a debuggable package); a missing file or denied `run-as` is reported and skipped cleanly. Not device-tested in this change. |
 | Maestro pilot | `maestro test --config e2e/maestro/config.yaml e2e/maestro`; safe wrapper `python3 tools/maestro_e2e.py --serial <id> [--apk <apk>] [--flow <name>] [--tag <tags>]` | Pilot YAML flows for debug-screen smoke, RU typing/candidates, emoji split/row search, clipboard pro, quick actions/settings and candidate popover. Uses `DebugActivity` only (debug APK); the wrapper starts it via `am start -n` and drives the keyboard canvas and debug-panel scroll with element-relative points/swipes. The wrapper reuses the phone backup/restore helpers, runs Maestro with `ANDROID_SERIAL`, streams output, and has `--self-test` with fake adb. See [e2e/README.md](../e2e/README.md) for setup and Maestro limits (no multi-touch, no hold-before-drag). `.github/workflows/android-e2e.yml` is manual-dispatch only (run before a release), on free `ubuntu-24.04` with the API 35 `google_apis` x86_64 emulator and ARM translation. |
 | Engine/CLI perf | `python3 tools/bench_engine.py --self-test`; full run in [benchmarks.md](benchmarks.md) | Benchmark harness and baseline gate; CI runs `--self-test`, manual dispatch runs report-only gate. |
+| Eval scorecard/goldens | `blood test` (includes `pkg/kb/eval/*_tests.blood`); CLI `betterkb eval report [--json]`, `betterkb eval golden [--update]`, `betterkb eval timing` | Unified RU/EN scorecard across autocorrect, swipe, touch-noise gate, candidate prefixes and learned next-word; golden snapshot check/update; in-process cold/warm load timing approximation. See [Evaluation scorecards, golden snapshots and noise sweeps](#evaluation-scorecards-golden-snapshots-and-noise-sweeps). |
 | CI | `.github/workflows/ci.yml` jobs `check`, `android`, `gate`; `.github/workflows/android-e2e.yml` | `blood check/test/lint`, tool self-tests (including `maestro_e2e.py --self-test`), CLI smoke/perf, APK build, JUnit. Maestro e2e runs only on manual dispatch before a release, on free GitHub-hosted `ubuntu-24.04` with API 35 `google_apis` x86_64 emulator and ARM translation, followed by `connectedDebugAndroidTest`. |
 
 `--scenario all` runs `launcher` + `start` + `type` + `swipe` + `delete` +
@@ -119,6 +120,70 @@ scenario; **partial** = engine/helper tested but UI/device wiring is manual;
 | `sound`, `vibrate`, `sound_volume` | Звук; true/true/60 | Java `KeyboardFeedback` prefs; device-only audio/vibration, gap. |
 | `haptic_duration_ms` | Звук (with `flag_haptic_ticks`); `HapticSettings.DEFAULT_DURATION_MS` | JUnit `HapticSettingsTest` clamp; device haptic feel manual. |
 | Quick actions order | Быстрые действия (`QuickActionsPrefs`) | JUnit `QuickActionsPrefsTest`; e2e `actions` menu labels. |
+
+## Evaluation scorecards, golden snapshots and noise sweeps
+
+The `pkg/kb/eval` modules own the local evaluation data and reporting. All
+fixtures are authored in this repo or synthesised from the repo's own
+frequency dictionaries and layouts (`data/ru_swipe_frequency.txt`,
+`data/en_50k.txt`, `data/ru_next_words.bin`, RU/EN layouts). No third-party
+typo corpora, wordlists, gesture traces or GPL fixtures are copied.
+
+| Module | Responsibility |
+|---|---|
+| `autocorrect_corpus.blood`, `autocorrect_scorecard.blood` | Dev RU/EN corpus (curated, logged and synthetic slips, phrase/quote families) and outcome scorecard. |
+| `heldout_corpus.blood` | Held-out RU/EN split from a higher dictionary rank band with separate mutation strides and generated OOV negatives; also parses `pkg/kb/eval/fixtures/replay_traces.tsv`. |
+| `swipe_corpus.blood`, `swipe_scorecard.blood` | Synthetic swipe traces and top-1/top-3/rank/beam scoring over both languages. |
+| `spatial_noise_eval.blood`, `noise_sweep.blood` | Deterministic touch-noise levels (0/0.13/0.22/0.31 key spacing), autocorrect gate cells (gate on/off) and candidate-prefix presence probes over production `tap_key_at`/`refresh_candidates`. |
+| `nextword_eval.blood` | Learned next-word ranking scorecard over authored RU/EN pairs. |
+| `unified_scorecard.blood` | One-page text table and `betterkb.eval.unified.v1` JSON with per-language/per-family pass and protection rates. |
+| `timing.blood` | In-process `kb.keyboard.load`/`load_lazy` cold-first/warm-median samples, clearly labelled as load approximations, not IME-window or device numbers. |
+| `golden.blood`, `golden_snapshots.blood` | Snapshot builders for autocorrect, candidate rows, swipe top-3, next-word and spatial gate outputs, plus check/update plumbing. |
+
+Fixtures live in `pkg/kb/eval/fixtures/`:
+
+- `golden_autocorrect.txt`, `golden_candidates.txt`, `golden_swipe.txt`,
+  `golden_nextword.txt`, `golden_spatial_gate.txt` pin production outputs over
+  fixed local inputs. `golden_check` only reads in check mode; CI runs the
+  check-only test. Refresh them explicitly from a built CLI with
+  `./build/betterkb eval golden --update` and review the diff; never update
+  fixtures from CI.
+- `replay_traces.tsv` is the held-out swipe replay manifest
+  (`id`, `lang`, `word`, `variant`, `seed`, `expected`); tests regenerate the
+  same synthetic traces through `swipe_trace_for` and replay production decode
+  and ranking.
+
+Commands (from the repository root):
+
+```bash
+blood test                              # includes pkg/kb/eval/*_tests.blood
+./build/betterkb eval report            # unified one-page RU/EN scorecard
+./build/betterkb eval report --json     # same rows as JSON
+./build/betterkb eval golden            # check fixtures, exit 1 on mismatch
+./build/betterkb eval golden --update   # explicit local fixture refresh
+./build/betterkb eval timing            # in-process load timing approximation
+```
+
+Regression checks in Blood:
+
+- `heldout_corpus_tests.blood` asserts held-out determinism, target/OOV
+  disjointness from the dev corpus, replay trace determinism through
+  production swipe, and autocorrect accurate/preserve floors.
+- `noise_sweep_tests.blood` asserts gate monotonicity (unchanged below the
+  threshold, blocked at 0.31), deterministic cells and candidate presence at
+  every level for RU and EN.
+- `golden_tests.blood` asserts check-vs-update behavior on an in-memory
+  filesystem and checks all five golden fixtures against production builders.
+- `unified_scorecard_tests.blood` checks rate/text/JSON formatting and builds a
+  live report across all families; `nextword_eval_tests.blood` and
+  `timing_tests.blood` cover ranking determinism and stats/load sampling.
+
+Limitations: the noise sweep models offsets in key-width/key-height units with
+rotating deterministic directions, not recorded finger trajectories; the
+held-out split still comes from the repo's own frequency data, not external
+blind data; swipe replay fixtures are synthetic, not human swipes; load timing
+numbers are in-process approximations and do not replace device/IME-window
+measurements or `bench.yml`/`android-bench.yml`.
 
 ## Device-only and manual checks
 

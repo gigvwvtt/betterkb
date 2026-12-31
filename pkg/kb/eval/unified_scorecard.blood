@@ -76,6 +76,19 @@ pub fn row_swipe(lang: str, family: str, s: SwipeScorecard) -> ReportRow {
     }
 }
 
+pub fn row_nextword(lang: str, family: str, s: NextWordScore) -> ReportRow {
+    let note = "top3=${s.top3}"
+    ReportRow {
+        family: family.clone(),
+        lang: lang.clone(),
+        total: s.total,
+        passed: s.top1,
+        protected_total: 0,
+        protected_kept: 0,
+        note: note,
+    }
+}
+
 pub fn ReportRow.valid(r: ReportRow) -> bool {
     !r.family.is_empty()
         && !r.lang.is_empty()
