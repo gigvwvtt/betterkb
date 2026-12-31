@@ -84,8 +84,10 @@ next-word с ленивой загрузкой моделей, свайп-наб
 [docs/build.md](docs/build.md), установка и включение клавиатуры в
 [docs/android.md](docs/android.md), описание приложения в
 [mobile/README.md](mobile/README.md), скриншоты:
-[docs/mobile-main.png](docs/mobile-main.png) и
-[docs/mobile-swipe.png](docs/mobile-swipe.png).
+[docs/screenshots/keyboard-ru-amoled.png](docs/screenshots/keyboard-ru-amoled.png),
+[docs/screenshots/keyboard-light.png](docs/screenshots/keyboard-light.png),
+[docs/screenshots/themes-grid.png](docs/screenshots/themes-grid.png),
+[docs/screenshots/keyboard-reverted-feedback.png](docs/screenshots/keyboard-reverted-feedback.png).
 
 ```powershell
 pwsh -File mobile\build.ps1 -Release   # -> build\betterkb-mobile-release.apk

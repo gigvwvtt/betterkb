@@ -16,7 +16,12 @@
 - **Отладка** `DebugActivity`: собирается только в debug-варианте
   (`src/debug`) для `tools/android_e2e.py`; в release его нет.
 
-Скриншоты: [mobile-main.png](mobile-main.png), [mobile-swipe.png](mobile-swipe.png).
+Скриншоты: [клавиатура RU AMOLED](screenshots/keyboard-ru-amoled.png),
+[светлая тема](screenshots/keyboard-light.png),
+[сетка тем](screenshots/themes-grid.png),
+[отмена автокоррекции](screenshots/keyboard-reverted-feedback.png),
+[настройки](screenshots/settings-top.png),
+[жесты и набор](screenshots/settings-gestures.png).
 Возможности и матрица покрытия в [../mobile/README.md](../mobile/README.md) и
 [feature-matrix.md](feature-matrix.md), карта кода в
 [android-architecture.md](android-architecture.md).

@@ -10,8 +10,11 @@
 - **Отладка** `DebugActivity`: debug-only экран с inline `KeyboardView` для
   `tools/android_e2e.py`. В release APK его нет.
 
-Скриншоты: [набор и подсказки](../docs/mobile-main.png),
-[свайп-набор](../docs/mobile-swipe.png).
+Скриншоты: [клавиатура RU AMOLED и подсказки](../docs/screenshots/keyboard-ru-amoled.png),
+[светлая тема](../docs/screenshots/keyboard-light.png),
+[сетка тем](../docs/screenshots/themes-grid.png),
+[обратная связь после свайпа вверх](../docs/screenshots/keyboard-reverted-feedback.png),
+[настройки](../docs/screenshots/settings-top.png).
 
 ## Готовые APK
 
