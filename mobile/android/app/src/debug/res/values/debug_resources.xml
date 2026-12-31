@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="debug_ui_controls_show">Show controls</string>
+    <string name="debug_ui_controls_hide">Hide controls</string>
+    <string name="debug_ui_controls_cd">Toggle debug controls</string>
+    <string name="debug_ui_section_flags">Feature flags</string>
+    <string name="debug_ui_section_settings">Settings</string>
+    <string name="debug_ui_section_actions">Scenario actions</string>
+    <string name="debug_ui_language">Language</string>
+    <string name="debug_ui_size">Size</string>
+    <string name="debug_ui_side">One-handed side</string>
+    <string name="debug_ui_ru">RU</string>
+    <string name="debug_ui_en">EN</string>
+    <string name="debug_ui_size_dec">-</string>
+    <string name="debug_ui_size_inc">+</string>
+    <string name="debug_ui_side_off">Off</string>
+    <string name="debug_ui_side_left">Left</string>
+    <string name="debug_ui_side_right">Right</string>
+    <string name="debug_ui_flag_clipboard_pro">Clipboard pro</string>
+    <string name="debug_ui_flag_candidate_popover">Candidate popover</string>
+    <string name="debug_ui_flag_one_handed">One-handed</string>
+    <string name="debug_ui_flag_incognito">Incognito flag</string>
+    <string name="debug_ui_flag_emoji_split">Emoji split</string>
+    <string name="debug_ui_flag_emoji_row">Emoji row</string>
+    <string name="debug_ui_flag_haptic_ticks">Haptic ticks</string>
+    <string name="debug_ui_setting_slide_modifiers">Slide modifiers</string>
+    <string name="debug_ui_setting_autocorrect">Autocorrect</string>
+    <string name="debug_ui_setting_swipe_typing">Swipe typing</string>
+    <string name="debug_ui_setting_next_word">Next word</string>
+    <string name="debug_ui_setting_emoji_suggestions">Emoji suggest</string>
+    <string name="debug_ui_setting_autocaps">Auto-caps</string>
+    <string name="debug_ui_setting_incognito">Incognito</string>
+    <string name="debug_ui_setting_sound">Sound</string>
+    <string name="debug_ui_setting_vibrate">Vibrate</string>
+    <string name="debug_ui_action_clear_field">Clear field</string>
+    <string name="debug_ui_action_sample_ru">Sample RU</string>
+    <string name="debug_ui_action_sample_en">Sample EN</string>
+    <string name="debug_ui_action_toggle_language">Toggle language</string>
+    <string name="debug_ui_action_cycle_theme">Cycle theme</string>
+    <string name="debug_ui_action_toggle_incognito">Toggle incognito</string>
+    <string name="debug_ui_action_seed_clips">Seed clips</string>
+    <string name="debug_ui_action_clear_clips">Clear clips</string>
+    <string name="debug_ui_action_panel_clipboard">Clipboard panel</string>
+    <string name="debug_ui_action_panel_emoji">Emoji panel</string>
+    <string name="debug_ui_action_panel_letters">Letters</string>
+    <string name="debug_ui_action_quick_actions">Quick actions</string>
+    <string name="debug_ui_action_popover">Popover</string>
+    <string name="debug_ui_action_reset">Reset defaults</string>
+    <string name="debug_ui_loading">Loading state...</string>
+
+    <item name="debug_controls_toggle" type="id" />
+    <item name="debug_state_summary" type="id" />
+    <item name="debug_controls_scroll" type="id" />
+    <item name="debug_flag_clipboard_pro" type="id" />
+    <item name="debug_flag_candidate_popover" type="id" />
+    <item name="debug_flag_one_handed" type="id" />
+    <item name="debug_flag_incognito" type="id" />
+    <item name="debug_flag_emoji_search_split" type="id" />
+    <item name="debug_flag_emoji_search_row" type="id" />
+    <item name="debug_flag_haptic_ticks" type="id" />
+    <item name="debug_setting_slide_modifiers" type="id" />
+    <item name="debug_setting_autocorrect" type="id" />
+    <item name="debug_setting_swipe_typing" type="id" />
+    <item name="debug_setting_next_word" type="id" />
+    <item name="debug_setting_emoji_suggestions" type="id" />
+    <item name="debug_setting_autocaps" type="id" />
+    <item name="debug_setting_incognito" type="id" />
+    <item name="debug_setting_sound" type="id" />
+    <item name="debug_setting_vibrate" type="id" />
+    <item name="debug_lang_ru" type="id" />
+    <item name="debug_lang_en" type="id" />
+    <item name="debug_size_dec" type="id" />
+    <item name="debug_size_inc" type="id" />
+    <item name="debug_size_value" type="id" />
+    <item name="debug_one_handed_off" type="id" />
+    <item name="debug_one_handed_left" type="id" />
+    <item name="debug_one_handed_right" type="id" />
+    <item name="debug_action_clear_field" type="id" />
+    <item name="debug_action_sample_ru" type="id" />
+    <item name="debug_action_sample_en" type="id" />
+    <item name="debug_action_toggle_language" type="id" />
+    <item name="debug_action_cycle_theme" type="id" />
+    <item name="debug_action_toggle_incognito" type="id" />
+    <item name="debug_action_seed_clips" type="id" />
+    <item name="debug_action_clear_clips" type="id" />
+    <item name="debug_action_panel_clipboard" type="id" />
+    <item name="debug_action_panel_emoji" type="id" />
+    <item name="debug_action_panel_letters" type="id" />
+    <item name="debug_action_quick_actions" type="id" />
+    <item name="debug_action_popover" type="id" />
+    <item name="debug_action_reset" type="id" />
+</resources>
