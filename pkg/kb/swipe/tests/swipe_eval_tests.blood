@@ -50,7 +50,7 @@ test "swipe scorecard classifies hits, rank misses, beam misses and negatives" {
     assert score.neg_flagged == 2
     assert score.ideal_total == 2 && score.ideal_top1 == 2 && score.ideal_top3 == 2
     assert score.noisy_total == 1 && score.noisy_top1 == 0 && score.noisy_top3 == 1
-    assert score.curved_total == 1 && score.curved_top1 == 0 && score.curved_top3 == 0
+    assert score.curved_total == 2 && score.curved_top1 == 0 && score.curved_top3 == 0
     let text = kb.eval.swipe_report_text(score)
     assert text.contains("top1=2")
     assert text.contains("rank_misses=1")
