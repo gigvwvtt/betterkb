@@ -229,6 +229,10 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
         this.listener = listener;
     }
 
+    public void start() {
+        start("");
+    }
+
     public void start(String dataDir) {
         if (engine != null || starting) return;
         Engine ready = EngineHolder.peek();

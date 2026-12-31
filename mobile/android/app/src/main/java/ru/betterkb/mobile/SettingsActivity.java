@@ -73,18 +73,22 @@ public class SettingsActivity extends AppCompatActivity {
         if (loading != null) loading.setVisibility(View.GONE);
         View container = findViewById(R.id.settings_fragment);
         container.setVisibility(View.VISIBLE);
-        if (fragmentAttached) return;
-        fragmentAttached = true;
-        Fragment existing = getSupportFragmentManager().findFragmentById(R.id.settings_fragment);
-        if (existing instanceof SettingsFragment) {
-            fragment = (SettingsFragment) existing;
-        } else {
-            fragment = new SettingsFragment();
-            getSupportFragmentManager().beginTransaction()
-                    .replace(R.id.settings_fragment, fragment)
-                    .commitNowAllowingStateLoss();
+        if (!fragmentAttached) {
+            fragmentAttached = true;
+            Fragment existing = getSupportFragmentManager().findFragmentById(R.id.settings_fragment);
+            if (existing instanceof SettingsFragment) {
+                fragment = (SettingsFragment) existing;
+            } else {
+                fragment = new SettingsFragment();
+                getSupportFragmentManager().beginTransaction()
+                        .replace(R.id.settings_fragment, fragment)
+                        .commitNowAllowingStateLoss();
+            }
         }
-        if (search != null) fragment.applyFilter(search.getText().toString());
+        if (fragment != null) {
+            fragment.bindEngine(ready);
+            if (search != null) fragment.applyFilter(search.getText().toString());
+        }
     }
 
     @Override
@@ -115,6 +119,7 @@ public class SettingsActivity extends AppCompatActivity {
         private Engine engine;
         private SharedPreferences prefs;
         private String pendingFilter = "";
+        private boolean preferencesBuilt = false;
 
         @Override
         public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
@@ -123,18 +128,40 @@ public class SettingsActivity extends AppCompatActivity {
             SettingsActivity activity = getActivity() instanceof SettingsActivity
                     ? (SettingsActivity) getActivity() : null;
             engine = activity != null && activity.engine != null
-                    ? activity.engine : EngineHolder.get(context);
+                    ? activity.engine : EngineHolder.peek();
             getPreferenceManager().setSharedPreferencesName(PREFS);
 
             PreferenceScreen screen = getPreferenceManager().createPreferenceScreen(context);
             setPreferenceScreen(screen);
+            if (engine != null && engine.isOpen()) {
+                buildPreferences(screen);
+            }
+            applyFilter(pendingFilter);
+        }
+
+        private void buildPreferences(PreferenceScreen screen) {
+            if (preferencesBuilt || screen == null || engine == null || !engine.isOpen()) return;
+            Context context = requireContext();
+            if (prefs == null) prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
             new SettingsScreenBuilder(context, engine, prefs, this).build(screen);
+            preferencesBuilt = true;
+        }
+
+        /** Called when the shared engine becomes ready after a restored fragment shell. */
+        void bindEngine(Engine ready) {
+            if (ready == null || !ready.isOpen()) return;
+            engine = ready;
+            if (preferencesBuilt || !isAdded()) return;
+            PreferenceScreen screen = getPreferenceScreen();
+            if (screen == null) return;
+            buildPreferences(screen);
             applyFilter(pendingFilter);
         }
 
         void applyFilter(String query) {
             pendingFilter = query == null ? "" : query;
-            SettingsFilter.apply(getPreferenceScreen(), pendingFilter);
+            PreferenceScreen screen = getPreferenceScreen();
+            if (screen != null) SettingsFilter.apply(screen, pendingFilter);
         }
 
         @Override

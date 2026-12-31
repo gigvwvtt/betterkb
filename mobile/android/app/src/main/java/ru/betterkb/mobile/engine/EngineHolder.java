@@ -28,7 +28,9 @@ public final class EngineHolder {
         DebugLog.init(app);
         SharedPreferences prefs = app.getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE);
         long t0 = System.nanoTime();
-        Engine created = new Engine(EngineData.ensure(app), prefs.getString("language", "ru"));
+        String dataDir = EngineData.ensure(app);
+        long tData = System.nanoTime();
+        Engine created = new Engine(dataDir, prefs.getString("language", "ru"));
         String savedTheme = prefs.getString("theme", "");
         if (!savedTheme.isEmpty()) created.setTheme(savedTheme);
         String savedLang = prefs.getString("language", "");
@@ -44,8 +46,10 @@ public final class EngineHolder {
         }
         if (DebugLog.isEnabled()) {
             long openMs = (System.nanoTime() - t0) / 1_000_000L;
+            long dataMs = (tData - t0) / 1_000_000L;
+            DebugMetrics.observe("engine.cold_data_ms", dataMs);
             DebugMetrics.observe("engine.cold_open_ms", openMs);
-            DebugLog.d(DebugLog.PERF_TAG, "EngineHolder open " + openMs + "ms");
+            DebugLog.d(DebugLog.PERF_TAG, "EngineHolder open " + openMs + "ms data=" + dataMs + "ms");
             DebugLog.session("engine.ready lang=" + created.lang()
                     + " mode=" + created.mode()
                     + " theme=" + created.theme().key

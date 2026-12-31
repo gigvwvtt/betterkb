@@ -75,6 +75,28 @@ public class EngineBridgeBenchTest {
         }
     }
 
+    @Test
+    public void nativeColdOpenLazy() {
+        final int warmups = 2;
+        final int measured = 15;
+        final long[] samples = new long[measured];
+        for (int i = 0; i < warmups; i++) {
+            NativeEngine warm = new NativeEngine(dataDir, "ru");
+            assertTrue(warm.isOpen());
+            warm.close();
+        }
+        for (int i = 0; i < measured; i++) {
+            long t0 = System.nanoTime();
+            NativeEngine cold = new NativeEngine(dataDir, "ru");
+            long dt = System.nanoTime() - t0;
+            assertTrue(cold.isOpen());
+            cold.close();
+            samples[i] = dt;
+        }
+        recordSamples("engine_cold_open_ru", 1, samples);
+        settle();
+    }
+
     private void settle() {
         SystemClock.sleep(450L);
         InstrumentationRegistry.getInstrumentation().waitForIdleSync();

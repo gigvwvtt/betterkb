@@ -11,7 +11,6 @@ import android.view.inputmethod.InputMethodManager;
 import android.view.inputmethod.InputMethodSubtype;
 
 import ru.betterkb.mobile.engine.Engine;
-import ru.betterkb.mobile.engine.EngineData;
 import ru.betterkb.mobile.engine.EngineHolder;
 import ru.betterkb.mobile.input.ClipboardWatcher;
 import ru.betterkb.mobile.input.ImeTextMirror;
@@ -120,8 +119,7 @@ public class BetterKbService extends InputMethodService {
                 if (keyboardView != null) keyboardView.rememberClip(text);
             }
         });
-        String dataDir = EngineData.ensure(this);
-        keyboardView.start(dataDir);
+        keyboardView.start();
     }
 
     @Override
@@ -232,9 +230,10 @@ public class BetterKbService extends InputMethodService {
     public void onTrimMemory(int level) {
         super.onTrimMemory(level);
         Engine e = keyboardView != null ? keyboardView.engine() : null;
+        if (e == null) e = EngineHolder.peek();
         if (e != null && e.isOpen()) {
             e.trimMemory();
-            if (level >= TRIM_MEMORY_COMPLETE) e.flushState();
+            if (level >= TRIM_MEMORY_COMPLETE) e.flushStateAsync();
         }
     }
 
