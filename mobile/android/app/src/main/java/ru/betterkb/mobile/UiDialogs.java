@@ -731,10 +731,7 @@ public final class UiDialogs {
     // -------------------------------------------------------------- dictionary
 
     public static void showDictionary(Context c, KeyboardView kv) {
-        Engine e = kv != null ? kv.engine() : null;
-        if (e == null || !e.isOpen()) {
-            e = c instanceof Activity ? EngineHolder.get(c) : null;
-        }
+        final Engine e = resolveDictionaryEngine(c, kv);
         if (e == null || !e.isOpen()) return;
         Engine.Theme t = e.theme();
         int bg = bgColor(t), fg = fgColor(t), ac = accent(t);
@@ -847,6 +844,14 @@ public final class UiDialogs {
         dialog.setContentView(root);
         styleDialog(dialog, t);
         showDialog(dialog, c, kv);
+    }
+
+    private static Engine resolveDictionaryEngine(Context c, KeyboardView kv) {
+        Engine engine = kv != null ? kv.engine() : null;
+        if (engine == null || !engine.isOpen()) {
+            engine = c instanceof Activity ? EngineHolder.get(c) : null;
+        }
+        return engine;
     }
 
     private static void updateDictionaryInfo(TextView info, Engine e) {
