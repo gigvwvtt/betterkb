@@ -1089,6 +1089,25 @@ pub fn bkb_set_mode(h: u64, mode_raw: [u8]) -> u64 {
     })
 }
 
+@export("bkb_set_shift")
+pub fn bkb_set_shift(h: u64, shift_raw: [u8]) -> u64 {
+    let ss = match utf8_arg(shift_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    let s: kb.settings.ShiftState = if ss == "single" {
+        .Single
+    } else if ss == "caps" {
+        .CapsLock
+    } else {
+        .Off
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        kb.keyboard.set_shift(mut e.k, s)
+        1
+    })
+}
+
 @export("bkb_clipboard_delete")
 pub fn bkb_clipboard_delete(h: u64, text_raw: [u8]) -> u64 {
     let text = match utf8_arg(text_raw) {
@@ -1250,6 +1269,9 @@ test "engine handle opens, types, switches language and closes" {
     assert bkb_tap(h, " ") == 1u64
     assert bkb_set_theme(h, "Midnight") == 1u64
     assert bkb_set_theme(h, "no-such-theme") == 0u64
+    assert bkb_set_shift(h, "single") == 1u64
+    assert bkb_set_shift(h, "caps") == 1u64
+    assert bkb_set_shift(h, "off") == 1u64
     bkb_close(h)
     let bad = bkb_open("data/does-not-exist", "ru")
     assert bad == 0u64

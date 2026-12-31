@@ -877,6 +877,13 @@ public final class Engine implements AutoCloseable {
         return r;
     }
 
+    public boolean setShift(String value) {
+        bumpInput();
+        boolean r = nativeEngine.setShift(value);
+        if (r) actNoSave();
+        return r;
+    }
+
     public boolean setVariant(String value) {
         bumpInput();
         boolean r = nativeEngine.setVariant(value == null ? "" : value);

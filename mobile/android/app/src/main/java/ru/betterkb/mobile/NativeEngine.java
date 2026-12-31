@@ -190,6 +190,10 @@ public final class NativeEngine {
         return nativeSetMode(handle, bytes(mode)) != 0;
     }
 
+    public synchronized boolean setShift(String shift) {
+        return nativeSetShift(handle, bytes(shift)) != 0;
+    }
+
     public synchronized boolean setVariant(String variant) {
         return nativeSetVariant(handle, bytes(variant)) != 0;
     }
@@ -353,6 +357,8 @@ public final class NativeEngine {
     private static native int nativeCursor(long handle, byte[] action);
 
     private static native int nativeSetMode(long handle, byte[] mode);
+
+    private static native int nativeSetShift(long handle, byte[] shift);
 
     private static native int nativeSetVariant(long handle, byte[] variant);
 

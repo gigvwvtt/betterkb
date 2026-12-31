@@ -2174,6 +2174,10 @@ pub fn set_mode(mut k: Keyboard, mode: LayoutMode) {
     k.mode = mode
 }
 
+pub fn set_shift(mut k: Keyboard, shift: kb.settings.ShiftState) {
+    k.shift = shift
+}
+
 pub fn set_phonetic(mut k: Keyboard, on: bool) {
     k.phonetic = on
 }
@@ -3036,6 +3040,20 @@ test "accent insertion follows shift and clears one-shot shift" {
         k.shift = .Single
         kb.keyboard.insert_accent(mut k, "ё")
         assert kb.keyboard.text_of(k) == "Ё"
+        assert k.shift == .Off
+    }
+}
+
+test "set_shift switches between single caps lock and off" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_shift(mut k, .Single)
+        assert k.shift == .Single
+        kb.keyboard.set_shift(mut k, .CapsLock)
+        assert k.shift == .CapsLock
+        kb.keyboard.set_shift(mut k, .Off)
         assert k.shift == .Off
     }
 }
