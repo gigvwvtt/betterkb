@@ -1917,11 +1917,13 @@ public class KeyboardView extends View {
         int startKey = downKeyIndex;
         float dxUp = x - downX;
         float dyUp = y - downY;
+        long swipeDuration = Math.max(1L, SystemClock.uptimeMillis() - downTime);
         if (wasSwiping && startKey >= 0 && startKey < engine.layout().keys.size()) {
             Engine.Key key = engine.layout().keys.get(startKey);
             if (key.kind == 1) {
                 addTracePoint(toLayoutX(x), toLayoutY(y));
-                if (FlickGesture.vertical(dxUp, dyUp, verticalFlickThreshold(key, 14f), 1.2f)) {
+                if (FlickGesture.withinDuration(swipeDuration)
+                        && FlickGesture.vertical(dxUp, dyUp, verticalFlickThreshold(key, 14f), 1.2f)) {
                     resetTouch();
                     invalidate();
                     return true;
@@ -1935,7 +1937,7 @@ public class KeyboardView extends View {
                 xs[i] = trace.get(i)[0];
                 ys[i] = trace.get(i)[1];
             }
-            long duration = Math.max(1L, SystemClock.uptimeMillis() - downTime);
+            long duration = swipeDuration;
             Engine eng = engine;
             resetTouch();
             final long swipedAt = System.nanoTime();
