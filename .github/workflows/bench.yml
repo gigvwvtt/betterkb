@@ -1,0 +1,131 @@
+name: Bench
+
+on:
+  # Manual only: run performance measurements on a clean GitHub-hosted runner.
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: "Benchmark suite to run"
+        type: choice
+        default: both
+        options:
+          - both
+          - engine
+          - interaction
+      repeats:
+        description: "Measured repetitions"
+        type: string
+        default: "7"
+      warmup:
+        description: "Warmup passes"
+        type: string
+        default: "1"
+      compare_ref:
+        description: "Optional git ref to build and run as baseline in the same job"
+        type: string
+        default: ""
+
+permissions: {}
+
+jobs:
+  bench:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Checkout compare ref
+        if: inputs.compare_ref != ''
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.compare_ref }}
+          path: bench-baseline
+
+      - name: Install Clang
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang
+
+      - name: Setup Blood
+        uses: ./.github/actions/setup-blood
+        with:
+          version: '0.0.25'
+
+      - name: Build current CLI and FFI library
+        run: |
+          mkdir -p build
+          (cd app/betterkb && blood build -o ../../build/betterkb)
+          blood build app/betterkb-mobile --emit cdylib -o build/libbetterkb_core.so
+
+      - name: Build compare-ref CLI and FFI library
+        if: inputs.compare_ref != ''
+        run: |
+          mkdir -p bench-baseline/build
+          (cd bench-baseline/app/betterkb && blood build -o ../../build/betterkb)
+          (cd bench-baseline && blood build app/betterkb-mobile --emit cdylib -o build/libbetterkb_core.so)
+
+      - name: Self-test benchmark harnesses
+        run: |
+          python3 tools/bench_engine.py --self-test
+          python3 tools/bench_interaction.py --self-test
+
+      - name: Run benchmarks
+        env:
+          SUITE: ${{ inputs.suite }}
+          REPEATS: ${{ inputs.repeats }}
+          WARMUP: ${{ inputs.warmup }}
+          COMPARE_REF: ${{ inputs.compare_ref }}
+        run: |
+          set -euo pipefail
+          mkdir -p bench-artifacts
+          run_suite() {
+            label="$1"
+            bin="$2"
+            lib="$3"
+            out="bench-artifacts/$label"
+            mkdir -p "$out"
+            if [ "$SUITE" = "both" ] || [ "$SUITE" = "engine" ]; then
+              python3 tools/bench_engine.py "$bin" \
+                --repeats "$REPEATS" --warmup "$WARMUP" \
+                --out "$out/engine.json" | tee "$out/engine.txt"
+            fi
+            if [ "$SUITE" = "both" ] || [ "$SUITE" = "interaction" ]; then
+              python3 tools/bench_interaction.py "$bin" \
+                --ffi-lib "$lib" \
+                --repeats "$REPEATS" --warmup "$WARMUP" \
+                --out "$out/interaction.json" | tee "$out/interaction.txt"
+            fi
+          }
+          run_suite current "$PWD/build/betterkb" "$PWD/build/libbetterkb_core.so"
+          if [ -n "$COMPARE_REF" ]; then
+            run_suite baseline "$PWD/bench-baseline/build/betterkb" "$PWD/bench-baseline/build/libbetterkb_core.so"
+          fi
+
+      - name: Publish summary
+        if: always()
+        run: |
+          {
+            echo "## Benchmarks: ${{ inputs.suite }} (repeats=${{ inputs.repeats }}, warmup=${{ inputs.warmup }})"
+            if [ -n "${{ inputs.compare_ref }}" ]; then
+              echo "Compare ref: \`${{ inputs.compare_ref }}\`"
+            fi
+            for f in bench-artifacts/*/*.txt; do
+              [ -f "$f" ] || continue
+              echo
+              echo "### $f"
+              echo '```text'
+              cat "$f"
+              echo '```'
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload benchmark artifacts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: betterkb-bench-results
+          path: bench-artifacts/
+          retention-days: 14
+          if-no-files-found: warn
