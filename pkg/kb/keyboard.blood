@@ -4534,6 +4534,31 @@ test "incognito blocks autocorrect and swipe choice records" {
     }
 }
 
+test "common Russian prefix yields up to 20 unique prediction candidates" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let _ = st.set_bool("emoji_suggestions", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        for c in "прив".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        assert kb.keyboard.text_of(k) == "прив"
+        assert k.candidate_kind == .Predictions
+        assert k.candidates.len() > 6
+        assert k.candidates.len() >= 15
+        assert k.candidates.len() <= 20
+        for i in 0..k.candidates.len() {
+            assert kb.text.is_letter_cp(kb.text.cp_index(k.candidates[i], 0))
+            let ci = kb.text.lower(k.candidates[i].clone())
+            for j in (i + 1)..k.candidates.len() {
+                assert ci != kb.text.lower(k.candidates[j].clone())
+            }
+        }
+    }
+}
+
 test "learned words removal preserves manual user words" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
