@@ -29,6 +29,16 @@
         android:textColorHint="#8E8E93"
         android:textSize="16sp" />
 
+    <TextView
+        android:id="@+id/settings_loading"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:padding="24dp"
+        android:text="Загрузка настроек…"
+        android:textColor="#A1A1A6"
+        android:textSize="14sp" />
+
     <androidx.fragment.app.FragmentContainerView
         android:id="@+id/settings_fragment"
         android:layout_width="match_parent"

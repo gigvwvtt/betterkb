@@ -15,6 +15,7 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
@@ -39,23 +40,15 @@ public class SettingsActivity extends AppCompatActivity {
     private Engine engine;
     private SettingsFragment fragment;
     private EditText search;
+    private TextView loading;
+    private boolean fragmentAttached = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_settings);
-        prefsEngine();
+        loading = findViewById(R.id.settings_loading);
         applyEdgeToEdge(findViewById(R.id.settings_root));
-
-        Fragment existing = getSupportFragmentManager().findFragmentById(R.id.settings_fragment);
-        if (existing instanceof SettingsFragment) {
-            fragment = (SettingsFragment) existing;
-        } else {
-            fragment = new SettingsFragment();
-            getSupportFragmentManager().beginTransaction()
-                    .replace(R.id.settings_fragment, fragment)
-                    .commit();
-        }
 
         search = findViewById(R.id.settings_search);
         search.addTextChangedListener(new TextWatcher() {
@@ -68,10 +61,40 @@ public class SettingsActivity extends AppCompatActivity {
         if (savedInstanceState != null) {
             search.setText(savedInstanceState.getString(STATE_SEARCH, ""));
         }
+        prefsEngineAsync();
     }
 
-    private void prefsEngine() {
-        engine = EngineHolder.get(this);
+    private void prefsEngineAsync() {
+        Engine ready = EngineHolder.peek();
+        if (ready != null && ready.isOpen()) {
+            attachEngine(ready);
+            return;
+        }
+        if (loading != null) loading.setVisibility(View.VISIBLE);
+        findViewById(R.id.settings_fragment).setVisibility(View.GONE);
+        EngineHolder.whenReady(this, e -> {
+            if (isFinishing() || isDestroyed()) return;
+            if (e != null && e.isOpen()) attachEngine(e);
+        });
+    }
+
+    private void attachEngine(Engine ready) {
+        engine = ready;
+        if (loading != null) loading.setVisibility(View.GONE);
+        View container = findViewById(R.id.settings_fragment);
+        container.setVisibility(View.VISIBLE);
+        if (fragmentAttached) return;
+        fragmentAttached = true;
+        Fragment existing = getSupportFragmentManager().findFragmentById(R.id.settings_fragment);
+        if (existing instanceof SettingsFragment) {
+            fragment = (SettingsFragment) existing;
+        } else {
+            fragment = new SettingsFragment();
+            getSupportFragmentManager().beginTransaction()
+                    .replace(R.id.settings_fragment, fragment)
+                    .commitNowAllowingStateLoss();
+        }
+        if (search != null) fragment.applyFilter(search.getText().toString());
     }
 
     private void applyEdgeToEdge(View root) {
@@ -128,7 +151,10 @@ public class SettingsActivity extends AppCompatActivity {
         public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
             Context context = requireContext();
             prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-            engine = EngineHolder.get(context);
+            SettingsActivity activity = getActivity() instanceof SettingsActivity
+                    ? (SettingsActivity) getActivity() : null;
+            engine = activity != null && activity.engine != null
+                    ? activity.engine : EngineHolder.get(context);
             getPreferenceManager().setSharedPreferencesName(PREFS);
 
             PreferenceScreen screen = getPreferenceManager().createPreferenceScreen(context);
