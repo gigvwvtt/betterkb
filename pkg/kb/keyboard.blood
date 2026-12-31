@@ -1518,6 +1518,41 @@ pub fn tap_key(mut k: Keyboard, label: str) -> bool {
     false
 }
 
+/// One-shot value insertion from a slide that starts on a modifier key.
+/// A Shift slide types one uppercase letter and leaves Shift off. A
+/// numbers/symbols slide types the target once and returns to letters.
+pub fn slide_tap(mut k: Keyboard, label: str, from_shift: bool) -> bool {
+    if kb.text.char_count(label) != 1 {
+        return false
+    }
+    let l = layout(k)
+    let key = match l.key_by_label(label.clone()) {
+        .Some(v) => v,
+        .None => return false,
+    }
+    if from_shift {
+        if k.mode != .Letters || !(key.kind is .Letter) {
+            return false
+        }
+        let cp = kb.text.cp_index(label.clone(), 0)
+        if !kb.text.is_letter_cp(cp) {
+            return false
+        }
+        k.shift = .Single
+        let ok = tap_key(mut k, label)
+        k.shift = .Off
+        return ok
+    }
+    if !(key.kind is .Letter || key.kind is .Punctuation || key.kind is .Magic) {
+        return false
+    }
+    let ok = tap_key(mut k, label)
+    if ok {
+        k.mode = .Letters
+    }
+    ok
+}
+
 fn smart_space_punct(label: str) -> bool {
     label == "." || label == "," || label == "!" || label == "?" || label == ";" || label == ":"
 }
@@ -4110,5 +4145,60 @@ test "swipe-up without autocorrection keeps plain toggle behavior" {
         assert k.user_words.contains_str("кызяка")
         assert kb.keyboard.toggle_current_word(mut k) == kb.keyboard.TOGGLE_FORGOTTEN
         assert k.blocked.is_blocked("кызяка")
+    }
+}
+
+test "slide from shift types uppercase once and leaves shift off" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        assert kb.keyboard.slide_tap(mut k, "п", true)
+        assert kb.keyboard.text_of(k) == "П"
+        assert k.shift == .Off
+        assert kb.keyboard.slide_tap(mut k, "р", true)
+        assert kb.keyboard.text_of(k) == "ПР"
+        assert k.shift == .Off
+        assert !kb.keyboard.slide_tap(mut k, ".", true)
+        assert kb.keyboard.text_of(k) == "ПР"
+        k.shift = .CapsLock
+        assert kb.keyboard.slide_tap(mut k, "и", true)
+        assert kb.keyboard.text_of(k) == "ПРИ"
+        assert k.shift == .Off
+    }
+}
+
+test "slide from shift respects autocaps sentence start" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        assert kb.keyboard.slide_tap(mut k, "д", true)
+        assert kb.keyboard.text_of(k) == "Д"
+        assert k.shift == .Off
+        assert kb.keyboard.slide_tap(mut k, "а", true)
+        assert kb.keyboard.text_of(k) == "ДА"
+        assert k.shift == .Off
+    }
+}
+
+test "slide from numbers or symbols inserts once and returns to letters" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_mode(mut k, .Numbers)
+        assert kb.keyboard.slide_tap(mut k, "5", false)
+        assert kb.keyboard.text_of(k) == "5"
+        assert k.mode == .Letters
+        assert !kb.keyboard.slide_tap(mut k, "ABC", false)
+        kb.keyboard.set_mode(mut k, .Symbols)
+        assert kb.keyboard.slide_tap(mut k, "~", false)
+        assert kb.keyboard.text_of(k) == "5~"
+        assert k.mode == .Letters
+        assert !kb.keyboard.slide_tap(mut k, "~", true)
+        assert kb.keyboard.text_of(k) == "5~"
     }
 }

@@ -66,6 +66,10 @@ public final class NativeEngine {
         return nativeTap(handle, bytes(label)) != 0;
     }
 
+    public synchronized boolean slideTap(String label, boolean fromShift) {
+        return nativeSlideTap(handle, bytes(label), fromShift ? 1 : 0) != 0;
+    }
+
     public synchronized boolean tapAt(String label, double dx, double dy) {
         return nativeTapAt(handle, bytes(label), dx, dy) != 0;
     }
@@ -296,6 +300,8 @@ public final class NativeEngine {
     private static native byte[] nativeEmojiSearch(long handle, byte[] query, long limit);
 
     private static native int nativeTap(long handle, byte[] label);
+
+    private static native int nativeSlideTap(long handle, byte[] label, int fromShift);
 
     private static native int nativeTapAt(long handle, byte[] label, double dx, double dy);
 
