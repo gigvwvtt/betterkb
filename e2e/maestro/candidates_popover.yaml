@@ -1,0 +1,52 @@
+appId: ru.betterkb.mobile
+name: Candidate popover
+tags:
+  - candidates
+  - popover
+  - pilot
+---
+- runFlow: subflows/open_debug.yaml
+- runFlow: subflows/reset_defaults.yaml
+- runFlow:
+    file: subflows/tap_action.yaml
+    env:
+      ACTION: debug_action_clear_field
+- tapOn:
+    id: debug_input
+- inputText: "прив"
+- assertVisible:
+    id: debug_input
+    text: "прив"
+
+- runFlow: subflows/scroll_to_top.yaml
+- tapOn:
+    id: debug_flag_candidate_popover
+- assertVisible:
+    id: debug_flag_candidate_popover
+    checked: true
+- assertVisible:
+    id: debug_state_summary
+    text: "(?s).*flags: candidate_popover.*"
+
+- runFlow:
+    file: subflows/tap_action.yaml
+    env:
+      ACTION: debug_action_popover
+- assertVisible: "Candidates"
+- assertVisible: "Remove"
+- assertVisible: "Block"
+- assertVisible: "привет"
+- tapOn: "привет"
+- assertNotVisible: "Candidates"
+- assertVisible:
+    id: debug_input
+    text: "привет.*"
+
+- runFlow:
+    file: subflows/tap_action.yaml
+    env:
+      ACTION: debug_action_clear_field
+- runFlow: subflows/reset_defaults.yaml
+- assertVisible:
+    id: debug_state_summary
+    text: "(?s).*flags: none.*panel letters.*"

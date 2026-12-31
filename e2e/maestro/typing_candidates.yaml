@@ -1,0 +1,84 @@
+appId: ru.betterkb.mobile
+name: Russian typing and candidates
+tags:
+  - typing
+  - candidates
+  - pilot
+---
+- runFlow: subflows/open_debug.yaml
+- runFlow: subflows/reset_defaults.yaml
+- runFlow:
+    file: subflows/tap_action.yaml
+    env:
+      ACTION: debug_action_clear_field
+
+# Tap п, р, и, в on the RU canvas keyboard (key centers relative to debug_keyboard).
+- tapOn:
+    id: debug_keyboard
+    point: "40.9%, 47%"
+- tapOn:
+    id: debug_keyboard
+    point: "50%, 47%"
+- tapOn:
+    id: debug_keyboard
+    point: "50%, 68%"
+- tapOn:
+    id: debug_keyboard
+    point: "22.7%, 47%"
+- assertVisible:
+    id: debug_input
+    text: "прив"
+
+# Tap the center candidate slot (candidates[0]).
+- tapOn:
+    id: debug_keyboard
+    point: "50%, 7%"
+- assertNotVisible:
+    id: debug_input
+    text: "прив"
+- assertVisible:
+    id: debug_input
+    text: ".+"
+
+- runFlow:
+    file: subflows/tap_action.yaml
+    env:
+      ACTION: debug_action_clear_field
+- tapOn:
+    id: debug_keyboard
+    point: "40.9%, 47%"
+- tapOn:
+    id: debug_keyboard
+    point: "50%, 47%"
+- tapOn:
+    id: debug_keyboard
+    point: "50%, 68%"
+- tapOn:
+    id: debug_keyboard
+    point: "22.7%, 47%"
+- assertVisible:
+    id: debug_input
+    text: "прив"
+
+# Downward flick on the candidate strip cycles the candidate.
+- swipe:
+    from:
+      id: debug_keyboard
+      point: "50%, 7%"
+    direction: DOWN
+    duration: 250
+- assertNotVisible:
+    id: debug_input
+    text: "прив"
+- assertVisible:
+    id: debug_input
+    text: ".+"
+
+- runFlow:
+    file: subflows/tap_action.yaml
+    env:
+      ACTION: debug_action_clear_field
+- runFlow: subflows/reset_defaults.yaml
+- assertVisible:
+    id: debug_state_summary
+    text: "(?s).*flags: none.*panel letters.*"

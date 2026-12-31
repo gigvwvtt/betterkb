@@ -1,0 +1,92 @@
+appId: ru.betterkb.mobile
+name: Clipboard panel and pro flag
+tags:
+  - clipboard
+  - panels
+  - pilot
+---
+- runFlow: subflows/open_debug.yaml
+- runFlow: subflows/reset_defaults.yaml
+
+- runFlow: subflows/scroll_to_top.yaml
+- tapOn:
+    id: debug_flag_clipboard_pro
+- assertVisible:
+    id: debug_flag_clipboard_pro
+    checked: true
+- assertVisible:
+    id: debug_state_summary
+    text: "(?s).*flags: clipboard_pro.*"
+
+- runFlow:
+    file: subflows/tap_action.yaml
+    env:
+      ACTION: debug_action_clear_clips
+- runFlow:
+    file: subflows/tap_action.yaml
+    env:
+      ACTION: debug_action_seed_clips
+- assertVisible:
+    id: debug_state_summary
+    text: "(?s).*clips 3.*"
+- runFlow:
+    file: subflows/tap_action.yaml
+    env:
+      ACTION: debug_action_clear_field
+- runFlow:
+    file: subflows/tap_action.yaml
+    env:
+      ACTION: debug_action_panel_clipboard
+- assertVisible:
+    id: debug_state_summary
+    text: "(?s).*clips 3.*panel clipboard.*"
+
+# Pin the first card (newest seeded clip: "Привет из буфера").
+- tapOn:
+    id: debug_keyboard
+    point: "91.8%, 43.7%"
+- takeScreenshot: clipboard_pinned_card
+- tapOn:
+    id: debug_keyboard
+    point: "50%, 43.7%"
+- assertVisible:
+    id: debug_input
+    text: "Привет из буфера"
+- runFlow:
+    file: subflows/tap_action.yaml
+    env:
+      ACTION: debug_action_panel_letters
+- assertVisible:
+    id: debug_state_summary
+    text: "(?s).*panel letters.*"
+
+# Reopen and swipe-delete the first card.
+- runFlow:
+    file: subflows/tap_action.yaml
+    env:
+      ACTION: debug_action_panel_clipboard
+- assertVisible:
+    id: debug_state_summary
+    text: "(?s).*panel clipboard.*"
+- swipe:
+    from:
+      id: debug_keyboard
+      point: "70%, 43.7%"
+    direction: LEFT
+    duration: 200
+- runFlow:
+    file: subflows/tap_action.yaml
+    env:
+      ACTION: debug_action_panel_letters
+- assertVisible:
+    id: debug_state_summary
+    text: "(?s).*clips 2.*panel letters.*"
+
+- runFlow:
+    file: subflows/tap_action.yaml
+    env:
+      ACTION: debug_action_clear_clips
+- runFlow: subflows/reset_defaults.yaml
+- assertVisible:
+    id: debug_state_summary
+    text: "(?s).*flags: none.*clips 0.*panel letters.*"

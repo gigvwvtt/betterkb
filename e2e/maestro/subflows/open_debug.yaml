@@ -1,0 +1,9 @@
+appId: ru.betterkb.mobile
+---
+- stopApp
+- openLink: betterkb-debug://open
+- assertVisible:
+    id: debug_controls_toggle
+- assertVisible:
+    id: debug_state_summary
+    text: "(?s).*panel [a-z]+.*"

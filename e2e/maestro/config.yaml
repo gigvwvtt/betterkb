@@ -1,0 +1,7 @@
+flows:
+  - "*.yaml"
+  - "!config.yaml"
+  - "!subflows/*.yaml"
+platform:
+  android:
+    disableAnimations: true
