@@ -16,6 +16,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import ru.betterkb.mobile.engine.Engine;
+import ru.betterkb.mobile.theme.ThemeRoles;
 
 /** Shared colors, sizing, buttons and window attachment for keyboard dialogs. */
 final class DialogChrome {
@@ -25,33 +26,37 @@ final class DialogChrome {
         return v * c.getResources().getDisplayMetrics().density;
     }
 
+    static boolean darkSurface(Engine.Theme t) {
+        return ThemeRoles.isDarkSurface(t.bg1, t.dark, t.companionIsDark);
+    }
+
     static int bgColor(Engine.Theme t) {
-        return t.bg1 | 0xFF000000;
+        return ThemeRoles.surfaceColor(t.bg1, t.bg2, darkSurface(t));
     }
 
     static int fgColor(Engine.Theme t) {
         int bg = bgColor(t);
-        int preferred = t.keyFg != 0 ? t.keyFg : (t.dark ? 0xFFEDE7F6 : 0xFF1C1B1F);
+        int preferred = (t.keyFg >>> 24) != 0
+                ? t.keyFg : (darkSurface(t) ? 0xFFEDE7F6 : 0xFF1C1B1F);
         return readable(bg, preferred);
     }
 
     static int accent(Engine.Theme t) {
-        return (t.actionBg | 0xFF000000);
+        int bg = bgColor(t);
+        return ThemeRoles.accentColor(t.actionBg, bg, t.keyFg, darkSurface(t));
+    }
+
+    static int buttonBg(Engine.Theme t) {
+        int bg = bgColor(t);
+        return ThemeRoles.buttonColor(t.buttonBg, bg, t.keyFg, darkSurface(t));
+    }
+
+    static int buttonFg(Engine.Theme t) {
+        return readable(buttonBg(t), fgColor(t));
     }
 
     static int readable(int bg, int preferred) {
-        double l1 = lum(bg);
-        double l2 = lum(preferred);
-        double hi = Math.max(l1, l2), lo = Math.min(l1, l2);
-        if ((hi + 0.05) / (lo + 0.05) >= 2.4) return preferred;
-        return l1 > 0.5 ? 0xFF111827 : 0xFFFFFFFF;
-    }
-
-    static double lum(int c) {
-        double r = ((c >> 16) & 0xFF) / 255.0;
-        double g = ((c >> 8) & 0xFF) / 255.0;
-        double b = (c & 0xFF) / 255.0;
-        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        return ThemeRoles.readable(bg, preferred);
     }
 
     static TextView button(Context c, String label, int bg, int fg) {

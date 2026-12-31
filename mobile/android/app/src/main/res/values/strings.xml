@@ -148,6 +148,9 @@
     <string name="clipboard_unpin">Unpin</string>
     <string name="clipboard_pinned_marker">📌</string>
     <string name="clipboard_swipe_hint">Swipe left on a clip to delete it</string>
+    <string name="clipboard_kept_pinned">Kept %1$d pinned</string>
+    <string name="clipboard_pinned_feedback">Pinned</string>
+    <string name="clipboard_unpinned_feedback">Unpinned</string>
     <string name="editor_title">Editor</string>
     <string name="editor_undo">↶ Undo</string>
     <string name="editor_redo">↷ Redo</string>
@@ -212,7 +215,7 @@
     <!-- Feature flags -->
     <string name="category_flags">Feature flags</string>
     <string name="flag_clipboard_pro_title">Clipboard: pins, expiry, timestamps</string>
-    <string name="flag_clipboard_pro_summary">Pin clips, 24h expiry for unpinned, timestamps, swipe-left delete</string>
+    <string name="flag_clipboard_pro_summary">Pin clips (kept on clear and expiry), 24h expiry for unpinned, timestamps, swipe-left delete</string>
     <string name="flag_candidate_popover_title">Candidate long-press popover</string>
     <string name="flag_candidate_popover_summary">Long-press a suggestion for all candidates, remove/block and undo</string>
     <string name="flag_one_handed_title">One-handed compact dock</string>

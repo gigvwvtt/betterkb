@@ -304,6 +304,10 @@ public final class NativeEngine {
         return nativeClipboardClear(handle) != 0;
     }
 
+    public synchronized boolean clipboardClearUnpinned() {
+        return nativeClipboardClearUnpinned(handle) != 0;
+    }
+
     public synchronized boolean clipboardSetPinned(String text, boolean pinned) {
         return nativeClipboardSetPinned(handle, bytes(text), pinned ? 1 : 0) != 0;
     }
@@ -463,6 +467,8 @@ public final class NativeEngine {
     private static native int nativeClipboardDelete(long handle, byte[] text);
 
     private static native int nativeClipboardClear(long handle);
+
+    private static native int nativeClipboardClearUnpinned(long handle);
 
     private static native int nativeClipboardSetPinned(long handle, byte[] text, int pinned);
 

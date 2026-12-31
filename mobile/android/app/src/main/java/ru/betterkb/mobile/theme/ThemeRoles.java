@@ -183,6 +183,23 @@ public final class ThemeRoles {
         return blendColor(surface, fg, darkSurface ? 0.14f : 0.12f);
     }
 
+    public static int resolvedFill(int preferred, int surface, int fallback) {
+        if ((preferred >>> 24) == 0) return fallback;
+        return compositeOver(preferred, opaque(surface) ? surface : fallback);
+    }
+
+    public static int keycapColor(int keyBg, int surface, int keyFg, boolean darkSurface) {
+        return resolvedFill(keyBg, surface, keycapFallback(surface, keyFg, darkSurface));
+    }
+
+    public static int buttonColor(int buttonBg, int surface, int keyFg, boolean darkSurface) {
+        return resolvedFill(buttonBg, surface, buttonFallback(surface, keyFg, darkSurface));
+    }
+
+    public static int accentColor(int actionBg, int surface, int keyFg, boolean darkSurface) {
+        return resolvedFill(actionBg, surface, keycapFallback(surface, keyFg, darkSurface));
+    }
+
     public static int hintColor(int keyFg, int suggestionFg) {
         int base = opaque(suggestionFg) ? suggestionFg : keyFg;
         if (!opaque(base)) base = 0xFFFFFFFF;
@@ -192,9 +209,14 @@ public final class ThemeRoles {
     }
 
     public static int outlineColor(int keyFg, int hoverFg, int surface, boolean darkSurface) {
+        int solid = opaque(surface) ? surface
+                : (darkSurface ? 0xFF101418 : 0xFFF5F5F7);
         int base = opaque(keyFg) ? keyFg : (opaque(hoverFg) ? hoverFg
                 : (darkSurface ? 0xFFFFFFFF : 0xFF111827));
-        return (0x66 << 24) | (base & 0x00FFFFFF);
+        if (contrast(solid, base) < 1.8) {
+            base = darkSurface ? 0xFFFFFFFF : 0xFF111827;
+        }
+        return withAlpha(base, 0x99);
     }
 
     public static int keyShadowColor(boolean darkSurface) {

@@ -102,6 +102,14 @@ pub fn bkb_clipboard_clear(h: u64) -> u64 {
     })
 }
 
+@export("bkb_clipboard_clear_unpinned")
+pub fn bkb_clipboard_clear_unpinned(h: u64) -> u64 {
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        kb.keyboard.clear_unpinned_clipboard(mut e.k)
+        1
+    })
+}
+
 @export("bkb_emoji_search")
 pub fn bkb_emoji_search(h: u64, query_raw: [u8], limit: u64, mut out: [u8]) -> u64 {
     let query = match utf8_arg(query_raw) {

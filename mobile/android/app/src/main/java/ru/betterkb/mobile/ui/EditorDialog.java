@@ -53,7 +53,7 @@ final class EditorDialog {
             row.setOrientation(LinearLayout.HORIZONTAL);
             for (int j = i; j < Math.min(i + 3, actions.length); j++) {
                 final String action = actions[j][1];
-                TextView b = button(c, actions[j][0], t.buttonBg, readable(t.buttonBg, fg));
+                TextView b = button(c, actions[j][0], buttonBg(t), buttonFg(t));
                 b.setOnClickListener(v -> runEditorAction(c, kv, action));
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
                 lp.topMargin = (int) dp(c, 5);

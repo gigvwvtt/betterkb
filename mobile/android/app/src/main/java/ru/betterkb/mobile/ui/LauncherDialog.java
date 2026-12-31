@@ -56,7 +56,7 @@ final class LauncherDialog {
             root.addView(empty);
         }
         for (Engine.LauncherApp app : apps) {
-            TextView row = button(c, "▶  " + app.label, t.buttonBg, readable(t.buttonBg, fg));
+            TextView row = button(c, "▶  " + app.label, buttonBg(t), buttonFg(t));
             row.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
             row.setOnClickListener(v -> {
                 Intent intent = new Intent();
@@ -86,8 +86,8 @@ final class LauncherDialog {
             showAppPicker(c, kv);
         });
         actions.addView(add, wrapParams(c, 8));
-        TextView close = button(c, c.getString(R.string.dialog_close), t.buttonBg,
-                readable(t.buttonBg, fg));
+        TextView close = button(c, c.getString(R.string.dialog_close), buttonBg(t),
+                buttonFg(t));
         close.setOnClickListener(v -> dialog.dismiss());
         actions.addView(close, wrapParams(c, 8));
         root.addView(actions);

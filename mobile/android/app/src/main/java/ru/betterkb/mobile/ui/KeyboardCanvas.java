@@ -133,8 +133,7 @@ public final class KeyboardCanvas {
     }
 
     public static int solidOrFallback(int color, int fallback, int surface) {
-        if ((color >>> 24) == 0) return fallback;
-        return ThemeRoles.compositeOver(color, surface);
+        return ThemeRoles.resolvedFill(color, surface, fallback);
     }
 
     public static RectF pooledRect(List<RectF> pool, int index,

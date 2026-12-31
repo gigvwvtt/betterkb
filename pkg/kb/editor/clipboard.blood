@@ -159,6 +159,25 @@ pub fn ClipboardHistory.clear(mut c: ClipboardHistory) {
     c.entries.clear()
 }
 
+/// Clear unpinned history like `clear`, but keep pinned clips and suppress only
+/// the newest removed unpinned clip from being re-remembered immediately.
+pub fn ClipboardHistory.clear_unpinned(mut c: ClipboardHistory) {
+    let kept: Vec<ClipEntry> = []
+    let dismissed_set = false
+    for e in c.entries {
+        if e.pinned {
+            kept.push(ClipEntry { text: e.text.clone(), time: e.time, pinned: true })
+        } else if !dismissed_set {
+            c.dismissed = e.text.clone()
+            dismissed_set = true
+        }
+    }
+    c.entries.clear()
+    for e in move kept {
+        c.entries.push(e)
+    }
+}
+
 pub fn ClipboardHistory.all(c: ClipboardHistory) -> Vec<str> {
     let out: Vec<str> = []
     for e in c.entries {

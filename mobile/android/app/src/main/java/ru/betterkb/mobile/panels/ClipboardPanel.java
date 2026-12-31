@@ -81,14 +81,19 @@ public final class ClipboardPanel {
         int accent = PanelColors.accentBg(theme, surface, darkSurface);
         int btnBg = PanelColors.buttonBg(theme, surface, darkSurface);
         int cardBg = PanelColors.keyBg(theme, surface, darkSurface);
+        int headerFg = KeyboardCanvas.readableOn(surface, theme.keyFg, theme);
         int fg = KeyboardCanvas.readableOn(cardBg, theme.keyFg, theme);
+        int metaFg = ThemeRoles.candidateColor(
+                theme.suggestionFg, theme.keyFg, cardBg, darkSurface);
+        int emptyFg = ThemeRoles.candidateColor(
+                theme.suggestionFg, theme.keyFg, surface, darkSurface);
         int btnFg = KeyboardCanvas.readableOn(btnBg, theme.buttonFg, theme);
         int accentFg = KeyboardCanvas.readableOn(accent, theme.actionFg, theme);
         // header title + buttons
         kit.textPaint.setTypeface(kit.boldFont);
         kit.textPaint.setTextSize(14f * density);
         kit.textPaint.setTextAlign(Paint.Align.LEFT);
-        kit.textPaint.setColor(fg);
+        kit.textPaint.setColor(headerFg);
         kit.drawCenteredLeft(canvas, host.context().getString(R.string.clipboard_title),
                 margin, top + headerH / 2f, kit.textPaint);
         float btnH = headerH - 4f * density;
@@ -125,12 +130,13 @@ public final class ClipboardPanel {
             kit.textPaint.setTypeface(kit.keyFont);
             kit.textPaint.setTextSize(13f * density);
             kit.textPaint.setTextAlign(Paint.Align.CENTER);
-            kit.textPaint.setColor(ThemeRoles.candidateColor(
-                    theme.suggestionFg, theme.keyFg, surface, darkSurface));
+            kit.textPaint.setColor(emptyFg);
             kit.drawCentered(canvas, host.context().getString(R.string.clipboard_empty),
                     width / 2f, (listTop + bottom) / 2f, kit.textPaint);
             return;
         }
+        String pinnedMarker = pro
+                ? host.context().getString(R.string.clipboard_pinned_marker) : "";
         canvas.save();
         canvas.clipRect(0f, listTop, width, bottom);
         float y = listTop - scrollY;
@@ -161,11 +167,8 @@ public final class ClipboardPanel {
                 kit.textPaint.setTextSize(13.5f * density);
                 kit.textPaint.setTextAlign(Paint.Align.LEFT);
                 kit.textPaint.setColor(fg);
-                String shown = entry.text.replace('\n', ' ');
-                if (pro && entry.pinned) {
-                    shown = host.context().getString(R.string.clipboard_pinned_marker)
-                            + " " + shown;
-                }
+                String shown = ClipboardPanelState.cardTitle(
+                        entry.text, pro, entry.pinned, pinnedMarker);
                 canvas.save();
                 canvas.clipRect(textLeft, card.top + 2f * density,
                         pin.left - 2f * density, card.bottom - 2f * density);
@@ -175,8 +178,7 @@ public final class ClipboardPanel {
                     String meta = formatClipTime(entry.time);
                     if (!meta.isEmpty()) {
                         kit.textPaint.setTextSize(9.5f * density);
-                        kit.textPaint.setColor(ThemeRoles.candidateColor(
-                                theme.suggestionFg, theme.keyFg, surface, darkSurface));
+                        kit.textPaint.setColor(metaFg);
                         kit.drawCenteredLeft(canvas, meta, textLeft,
                                 card.top + cardH * 0.70f, kit.textPaint);
                     }
@@ -198,8 +200,7 @@ public final class ClipboardPanel {
             kit.textPaint.setTypeface(kit.keyFont);
             kit.textPaint.setTextSize(9f * density);
             kit.textPaint.setTextAlign(Paint.Align.CENTER);
-            kit.textPaint.setColor(ThemeRoles.candidateColor(
-                    theme.suggestionFg, theme.keyFg, surface, darkSurface));
+            kit.textPaint.setColor(emptyFg);
             kit.drawCentered(canvas, host.context().getString(R.string.clipboard_swipe_hint),
                     width / 2f, bottom - 5f * density, kit.textPaint);
         }
@@ -219,21 +220,21 @@ public final class ClipboardPanel {
     public boolean beginTouch(float x, float y) {
         touch.begin(x, y, scrollY);
         if (host.panelMode() == PanelMode.CLIPBOARD) {
-            if (pasteRect.contains(x, y)) {
-                touch.kind = 4;
-            } else if (clearRect.contains(x, y)) {
-                touch.kind = 5;
-            } else {
-                for (int i = 0; i < cardCount; i++) {
-                    if (cardRects.get(i).contains(x, y)) {
-                        boolean onPin = engine().flag("flag_clipboard_pro")
-                                && i < pinCount && pinRects.get(i).contains(x, y);
-                        touch.kind = onPin ? 11 : 10;
-                        touch.index = i;
-                        break;
-                    }
+            boolean onCard = false;
+            boolean onPin = false;
+            int cardIndex = -1;
+            for (int i = 0; i < cardCount; i++) {
+                if (cardRects.get(i).contains(x, y)) {
+                    onCard = true;
+                    onPin = i < pinCount && pinRects.get(i).contains(x, y);
+                    cardIndex = i;
+                    break;
                 }
             }
+            boolean pro = engine().flag("flag_clipboard_pro");
+            touch.kind = ClipboardPanelState.touchKind(true, pro,
+                    pasteRect.contains(x, y), clearRect.contains(x, y), onCard, onPin);
+            if (onCard) touch.index = cardIndex;
         }
         if (touch.kind != 0) host.feedback();
         host.invalidate();
@@ -243,7 +244,7 @@ public final class ClipboardPanel {
     public boolean moveTouch(float x, float y) {
         KeyboardCanvas kit = host.canvas();
         touch.updateDrag(x, y, Math.max(host.touchSlop(), 8f * kit.density));
-        if ((touch.kind == 10 || touch.kind == 11)
+        if ((touch.kind == ClipboardPanelState.CARD || touch.kind == ClipboardPanelState.PIN)
                 && host.panelMode() == PanelMode.CLIPBOARD) {
             if (Math.abs(touch.dragDy) > Math.abs(touch.dragDx)) {
                 scrollY = touch.startScroll - touch.dragDy;
@@ -264,23 +265,50 @@ public final class ClipboardPanel {
         Engine engine = engine();
         if (host.panelMode() == PanelMode.CLIPBOARD) {
             List<Engine.ClipboardEntry> entries = engine.clipboardEntries();
-            if (kind == 4 && !moved) {
+            boolean pro = engine.flag("flag_clipboard_pro");
+            if (kind == ClipboardPanelState.PASTE && !moved) {
                 pasteSystemClipboard();
-            } else if (kind == 5 && !moved) {
-                engine.clipboardClear();
+            } else if (kind == ClipboardPanelState.CLEAR && !moved) {
+                int pinned = ClipboardPanelState.pinnedCount(pro, entries);
+                if (ClipboardPanelState.clearKeepsPinned(pro)) {
+                    engine.clipboardClearUnpinned();
+                } else {
+                    engine.clipboardClear();
+                }
                 scrollY = 0f;
+                if (pinned > 0) {
+                    host.showFeedback(host.context().getString(
+                            R.string.clipboard_kept_pinned, pinned));
+                }
+                if (DebugLog.isEnabled()) {
+                    DebugMetrics.increment("clipboard.clear");
+                    DebugLog.i("betterkb.panel", "ev=clipboard.clear kept_pinned="
+                            + (ClipboardPanelState.clearKeepsPinned(pro) ? pinned : 0));
+                }
                 host.invalidate();
-            } else if ((kind == 10 || kind == 11) && index >= 0
-                    && index < cardCount) {
+            } else if ((kind == ClipboardPanelState.CARD || kind == ClipboardPanelState.PIN)
+                    && index >= 0 && index < cardCount) {
                 int entryIdx = cardEntries.get(index);
                 if (entryIdx < 0 || entryIdx >= entries.size()) {
                     host.invalidate();
                     return true;
                 }
                 Engine.ClipboardEntry entry = entries.get(entryIdx);
-                if (kind == 11) {
+                if (kind == ClipboardPanelState.PIN) {
                     if (!moved) {
-                        engine.setClipboardPinned(entry.text, !entry.pinned);
+                        boolean pin = !entry.pinned;
+                        if (engine.setClipboardPinned(entry.text, pin)) {
+                            String msg = host.context().getString(pin
+                                    ? R.string.clipboard_pinned_feedback
+                                    : R.string.clipboard_unpinned_feedback);
+                            host.showFeedback(msg);
+                            if (host.touchExplorationEnabled()) host.announce(msg);
+                            if (DebugLog.isEnabled()) {
+                                DebugMetrics.increment(pin ? "clipboard.pin" : "clipboard.unpin");
+                                DebugLog.i("betterkb.panel", "ev=clipboard.pin pinned=" + pin
+                                        + " len=" + entry.text.length());
+                            }
+                        }
                         host.invalidate();
                     }
                 } else {
