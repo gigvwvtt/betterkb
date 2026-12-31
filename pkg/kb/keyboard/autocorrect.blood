@@ -57,7 +57,7 @@ fn pick_correction(k: Keyboard, typed: TypedWord, typed_lc: str, candidates: Vec
             }
             continue
         }
-        let phrase = phrase_candidate_guard(k, typed_lc, cand.lc.clone(), context_before.clone())
+        let phrase = phrase_candidate_guard(k, typed_lc, cand.lc, context_before)
         if phrase != .Acceptable {
             last_reason = phrase
             if log_on {

@@ -256,7 +256,7 @@ test "autocorrect phrase apostrophe hyphen quote scorecard" {
         assert quote_en.corrected == 1
         let protected = ["phrase_hyphen_neg_ru", "phrase_quote_neg_ru", "phrase_multiword_neg_ru", "phrase_multiword_neg_en", "phrase_apostrophe_neg_en", "phrase_hyphen_neg_en", "phrase_quote_neg_en"]
         for cat in protected {
-            let sub = kb.eval.score_cases_filtered(cases.clone(), actuals.clone(), cat)
+            let sub = kb.eval.score_cases_filtered(cases, actuals, cat)
             assert sub.false_correction == 0
         }
     }
