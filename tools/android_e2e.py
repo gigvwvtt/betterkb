@@ -424,12 +424,28 @@ def scenario_delete(kb, res, serial):
 def scenario_settings(kb, res, serial):
     shell("am start -n " + SETTINGS, serial=serial)
     time.sleep(1.0)
-    root = ui_dump(serial=serial)
-    texts = [n.get("text") or "" for n in root.iter("node")]
-    joined = "\n".join(texts)
-    for title in ("Проверка ввода", "Языки", "Вид", "Темы", "Жесты", "Набор", "Словарь", "Звук"):
+    size = shell("wm size", serial=serial).stdout.decode("utf-8", "replace")
+    m = re.search(r"(\d+)x(\d+)", size)
+    sw, sh = (int(m.group(1)), int(m.group(2))) if m else (720, 1280)
+    all_texts = set()
+    has_input = False
+    titles = ("Проверка ввода", "Языки", "Вид", "Темы", "Жесты", "Набор", "Словарь", "Звук")
+    for attempt in range(10):
+        root = ui_dump(serial=serial)
+        for n in root.iter("node"):
+            t = n.get("text") or ""
+            if t:
+                all_texts.add(t)
+            if n.get("class") == "android.widget.EditText":
+                has_input = True
+        if all(t in all_texts for t in titles):
+            break
+        shell("input swipe %d %d %d %d 250" % (sw // 2, int(sh * 0.78), sw // 2, int(sh * 0.30)),
+              serial=serial)
+        time.sleep(0.35)
+    joined = "\n".join(sorted(all_texts))
+    for title in titles:
         res.check("settings section '" + title + "'", title in joined)
-    has_input = any(n.get("class") == "android.widget.EditText" for n in root.iter("node"))
     res.check("settings test input field present", has_input)
     shell("input keyevent 4", serial=serial)
     time.sleep(0.4)

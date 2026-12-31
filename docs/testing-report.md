@@ -116,3 +116,22 @@ TinyDroid нельзя. `betterkb` — нативная Windows-программ
   (`--self-test` runs offline; writes `summary.md`, `results.json`, `logcat.txt`, `screenshot.png`).
 - CI retries Gradle steps with `tools/ci/retry.sh` and caches Gradle/Blood;
   `.github/workflows/android-e2e.yml` runs the emulator lane manually/nightly.
+
+## TinyDroid x86_64 (local device e2e without phone/Waydroid)
+
+Waydroid x86_64 cannot install the APK because the Blood core is arm64-v8a only.
+TinyDroid 0.11.5 (Linux x86-64, no VM/container) translates ARM64 native
+libraries and runs the arm64 APK on x86-64.
+
+```bash
+# Download/extract tinydroid-v0.11.5-linux-x86_64.tar.xz (verify SHA256SUMS)
+cd tinydroid-linux-x86_64
+./tinydroid --serve 8080 --net --adb --no-stats --app betterkb-mobile-debug.apk
+adb connect localhost:5555
+python3 tools/android_e2e.py --serial localhost:5555 --scenario all --out artifacts
+```
+
+Use the debug APK: TinyDroid only allows adb input/view automation for
+debuggable apps (`release` has identical engine/UI code, just not debuggable).
+TinyDroid does not run third-party IMEs, so its e2e exercises `MainActivity`'s
+inline `KeyboardView`; IME service checks still need a phone/emulator.
