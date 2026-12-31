@@ -15,7 +15,7 @@ pub const GESTURE_LEFT: i32 = 6
 pub const GESTURE_RIGHT: i32 = 7
 pub const GESTURE_DOWN: i32 = 8
 pub const GESTURE_UP: i32 = 9
-pub const FLICK_MILLIS: i64 = 200
+pub const FLICK_MILLIS: i64 = 400
 pub const SIDE_FLICK_MILLIS: i64 = 170
 
 pub struct SwipeSession {
@@ -1736,6 +1736,14 @@ fn rotate_right(mut v: Vec<str>) {
     }
 }
 
+fn starts_with_letter(s: str) -> bool {
+    if s.is_empty() {
+        return false
+    }
+    let cp = kb.text.cp_index(s, 0)
+    cp != 0 && kb.text.is_letter_cp(cp)
+}
+
 pub fn cycle_candidate(mut k: Keyboard, delta: i32) -> bool {
     if !k.allows_words || k.candidates.is_empty() {
         return false
@@ -1765,6 +1773,18 @@ pub fn cycle_candidate(mut k: Keyboard, delta: i32) -> bool {
         rotate_right(mut k.candidates)
     }
     if k.candidate_kind == .Predictions && !k.candidates.is_empty() {
+        // Emoji candidates sit in the same row but cannot replace a typed word.
+        // Keep rotating in the requested direction until a word candidate is first.
+        let n = k.candidates.len()
+        let skipped: u64 = 0
+        while skipped < n && !starts_with_letter(k.candidates[0]) {
+            if delta >= 0 {
+                rotate_left(mut k.candidates)
+            } else {
+                rotate_right(mut k.candidates)
+            }
+            skipped += 1
+        }
         let b = current_word_bounds(k)
         if b.0 < b.1 {
             let old = kb.text.char_slice(k.editor.text, b.0, b.1)
@@ -2127,6 +2147,46 @@ test "Russian typing, emoji suggestion, next-word prediction and autocorrect" {
         assert kb.keyboard.text_of(k) == "Привет превет"
         let _ = kb.keyboard.tap_key(mut k, "space")
         assert kb.keyboard.text_of(k) == "Привет привет "
+    }
+}
+
+test "candidate cycle skips emoji and changes an exact typed word" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        for c in "привет".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        assert kb.keyboard.text_of(k) == "привет"
+        assert k.candidates.len() > 2
+        let top = k.candidates[0].clone()
+        assert kb.keyboard.cycle_candidate(mut k, 1)
+        assert kb.keyboard.text_of(k) != "привет"
+        assert k.candidates[0] != "👋"
+        assert kb.keyboard.cycle_candidate(mut k, -1)
+        assert kb.keyboard.text_of(k) == top
+    }
+}
+
+test "vertical swipe_points cycles candidate within flick duration" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        for c in "прив".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        assert kb.keyboard.text_of(k) == "прив"
+        assert k.candidates.len() > 1
+        // 300ms is past the old 200ms limit: a deliberate human flick.
+        let ok = kb.keyboard.swipe_points(mut k, [500.0, 500.0], [200.0, 320.0], 300)
+        assert ok
+        assert kb.keyboard.text_of(k) != "прив"
+        let back = kb.keyboard.swipe_points(mut k, [500.0, 500.0], [320.0, 200.0], 300)
+        assert back
     }
 }
 
