@@ -25,6 +25,36 @@ IME_COMPONENT = PKG + "/.BetterKbService"
 PERF_TAG = "betterkb.perf"
 
 RU_ROWS = ["йцукенгшщзх", "фывапролджэ", "ячсмитьбю"]
+HINT_PREFIXES = ("Попробуйте набрать", "Try typing")
+SETTINGS_READY = ("Клавиатура", "Проверка ввода", "Keyboard", "Input test")
+SETTINGS_TITLES = (
+    ("Проверка ввода", "Input test"),
+    ("Языки", "Languages"),
+    ("Вид", "Appearance"),
+    ("Темы", "Themes"),
+    ("Жесты", "Gestures"),
+    ("Набор", "Typing"),
+    ("Словарь", "Dictionary"),
+    ("Звук", "Sound"),
+    ("Автокоррекция", "Autocorrect"),
+    ("Автокоррекция после знака", "Autocorrect after punctuation"),
+    ("Двойной пробел продолжает добавлять знаки", "Double space keeps cycling punctuation"),
+    ("Автопробел после знака", "Auto-space after punctuation"),
+    ("Клавиатура", "Keyboard"),
+    ("Включить клавиатуру", "Enable keyboard"),
+    ("Выбрать клавиатуру", "Choose keyboard"),
+    ("Backspace отменяет автокоррекцию", "Backspace undoes autocorrect"),
+    ("Громкость звука клавиш", "Key sound volume"),
+    ("Словарь и экспорт/импорт", "Dictionary and import/export"),
+)
+MENU_LABELS = (
+    ("Буфер обмена", "Clipboard"),
+    ("Редактор", "Editor"),
+    ("Лаунчер", "Launcher"),
+    ("Темы", "Themes"),
+    ("Настройки", "Settings"),
+)
+THEMES_LABELS = ("Темы", "Themes")
 ROW_YS = [60.0, 180.0, 300.0]
 LAYOUT_W = 1200.0
 LAYOUT_H = 480.0
@@ -111,7 +141,7 @@ def ui_state(serial=None):
         if cls == "android.widget.EditText" and edit is None:
             edit = n
             t = n.get("text") or ""
-            text = "" if t.startswith("Попробуйте набрать") else t
+            text = "" if t.startswith(HINT_PREFIXES) else t
         if (cls == "android.view.View" or cls.endswith("KeyboardView")) and not n.get("text"):
             b = bounds(n)
             area = (b[2] - b[0]) * (b[3] - b[1])
@@ -512,20 +542,22 @@ def restart_main(kb, serial):
 
 def engine_toggle(serial, title, desired):
     """Toggle a SettingsActivity CheckBoxPreference through the real UI."""
+    variants = (title,) if isinstance(title, str) else tuple(title)
+    label = " / ".join(variants)
     shell("am start -n " + SETTINGS, serial=serial)
     deadline = time.time() + 8.0
     root = None
     while time.time() < deadline:
         root = ui_dump(serial=serial)
         texts = {n.get("text") or "" for n in root.iter("node")}
-        if "Клавиатура" in texts or "Проверка ввода" in texts or title in texts:
+        if any(t in texts for t in SETTINGS_READY) or any(t in texts for t in variants):
             break
         time.sleep(0.25)
     node = None
     for attempt in range(16):
         root = ui_dump(serial=serial)
         for n in root.iter("node"):
-            if (n.get("text") or "") == title:
+            if (n.get("text") or "") in variants:
                 node = n
                 break
         if node is not None:
@@ -537,7 +569,7 @@ def engine_toggle(serial, title, desired):
               serial=serial)
         time.sleep(0.35)
     if node is None:
-        raise RuntimeError("setting not found in UI: " + title)
+        raise RuntimeError("setting not found in UI: " + label)
     left, top, right, bottom = bounds(node)
     row_y = (top + bottom) // 2
     checkbox = None
@@ -550,7 +582,7 @@ def engine_toggle(serial, title, desired):
                 best = d
                 checkbox = n
     if checkbox is None or best > 120:
-        raise RuntimeError("checkbox not found next to setting: " + title)
+        raise RuntimeError("checkbox not found next to setting: " + label)
     was = checkbox.get("checked") == "true"
     if was != desired:
         shell("input tap %d %d" % ((left + right) // 2, row_y), serial=serial)
@@ -563,7 +595,7 @@ def engine_toggle(serial, title, desired):
                 if abs((b[1] + b[3]) // 2 - row_y) < 120:
                     now = n.get("checked") == "true"
         if now != desired:
-            raise RuntimeError("toggle did not change: %s -> %s" % (title, now))
+            raise RuntimeError("toggle did not change: %s -> %s" % (label, now))
     return was
 
 
@@ -648,7 +680,8 @@ def scenario_typing(kb, res, serial):
 
 
 def scenario_swipe(kb, res, serial):
-    original = engine_toggle(serial, "Свайп-набор слов", True)
+    swipe_title = ("Свайп-набор слов", "Swipe typing")
+    original = engine_toggle(serial, swipe_title, True)
     restart_main(kb, serial)
     try:
         for word in ("работа", "привет", "мама", "папа"):
@@ -664,7 +697,7 @@ def scenario_swipe(kb, res, serial):
             kb.try_refresh_geometry()
     finally:
         if not original:
-            engine_toggle(serial, "Свайп-набор слов", False)
+            engine_toggle(serial, swipe_title, False)
             restart_main(kb, serial)
 
 
@@ -707,11 +740,6 @@ def scenario_settings(kb, res, serial):
     sw, sh = (int(m.group(1)), int(m.group(2))) if m else (720, 1280)
     all_texts = set()
     has_input = False
-    titles = ("Проверка ввода", "Языки", "Вид", "Темы", "Жесты", "Набор", "Словарь", "Звук",
-              "Автокоррекция", "Автокоррекция после знака",
-              "Двойной пробел продолжает добавлять знаки", "Автопробел после знака",
-              "Клавиатура", "Включить клавиатуру", "Выбрать клавиатуру", "Backspace отменяет автокоррекцию",
-              "Громкость звука клавиш", "Словарь и экспорт/импорт")
     # Wait for the async engine load to attach the preference fragment.
     deadline = time.time() + 8.0
     while time.time() < deadline:
@@ -724,11 +752,11 @@ def scenario_settings(kb, res, serial):
                 texts.add(t)
             if n.get("class") == "android.widget.EditText":
                 has_input = True
-        if "Клавиатура" in texts or "Проверка ввода" in texts:
+        if any(t in texts for t in SETTINGS_READY):
             break
         time.sleep(0.25)
     for attempt in range(18):
-        if all(t in all_texts for t in titles):
+        if all(any(v in all_texts for v in variants) for variants in SETTINGS_TITLES):
             break
         shell("input swipe %d %d %d %d 300" % (sw // 2, int(sh * 0.68), sw // 2, int(sh * 0.28)),
               serial=serial)
@@ -741,8 +769,9 @@ def scenario_settings(kb, res, serial):
             if n.get("class") == "android.widget.EditText":
                 has_input = True
     joined = "\n".join(sorted(all_texts))
-    for title in titles:
-        res.check("settings section '" + title + "'", title in joined)
+    for variants in SETTINGS_TITLES:
+        res.check("settings section '" + " / ".join(variants) + "'",
+                  any(v in joined for v in variants))
     res.check("settings test input field present", has_input)
     # Close Settings and restore DebugActivity cleanly (Back can just dismiss a
     # soft keyboard or dialog on real devices and leave Settings in front).
@@ -817,11 +846,12 @@ def scenario_actions(kb, res, serial):
     root = ui_dump(serial=serial)
     texts = [n.get("text") or "" for n in root.iter("node")]
     joined = "\n".join(texts)
-    for label in ("Буфер обмена", "Редактор", "Лаунчер", "Темы", "Настройки"):
-        res.check("magic menu entry '" + label + "'", label in joined)
+    for variants in MENU_LABELS:
+        res.check("magic menu entry '" + " / ".join(variants) + "'",
+                  any(v in joined for v in variants))
     target = None
     for n in root.iter("node"):
-        if (n.get("text") or "") == "Темы":
+        if (n.get("text") or "") in THEMES_LABELS:
             target = n
             break
     if target is not None:
@@ -830,12 +860,14 @@ def scenario_actions(kb, res, serial):
         time.sleep(0.8)
         root2 = ui_dump(serial=serial)
         joined2 = "\n".join((n.get("text") or "") for n in root2.iter("node"))
-        res.check("magic menu opens themes dialog", "Темы Fleksy" in joined2)
-        res.check("themes grid has search field", "Поиск темы" in joined2)
+        res.check("magic menu opens themes dialog",
+                  any(v in joined2 for v in ("Темы Fleksy (", "Fleksy themes (")))
+        res.check("themes grid has search field",
+                  any(v in joined2 for v in ("Поиск темы", "Search themes")))
         shell("input keyevent 4", serial=serial)
         time.sleep(0.3)
     else:
-        res.check("magic menu opens themes dialog", False, "no Темы entry")
+        res.check("magic menu opens themes dialog", False, "no Themes entry")
     shell("input keyevent 4", serial=serial)
     time.sleep(0.3)
     kb.try_refresh_geometry()
