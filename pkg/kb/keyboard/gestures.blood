@@ -193,7 +193,7 @@ pub fn swipe_points(mut k: Keyboard, xs: [f64], ys: [f64], duration_ms: i64) -> 
         log_swipe_outcome(mut k, "rank_empty", gesture, straight, right, duration_ms, n, filtered[0])
         return false;
     }
-    let enforced = kb.keyboard.enforce_row_top(mut k, ranked, tb.clone())
+    let enforced = kb.keyboard.enforce_row_top(mut k, move ranked, tb.clone())
     let cased_ranked: Vec<str> = []
     for w in enforced {
         let cw = cased(k, w.clone())

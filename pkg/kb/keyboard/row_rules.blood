@@ -8,17 +8,12 @@ namespace kb.keyboard
 pub const ROW_RULES_CLEAN: u64 = 1
 pub const ROW_RULES_LEARNED: u64 = 4
 
-fn row_dict(k: Keyboard) -> kb.dictionary.Dict {
+fn enforce_with_rules(mut k: Keyboard, entries: [str], selected: u64, rules: u64, text: Option<str>) -> Option<kb.row_logic.Decision> {
     match k.lang {
-        .Ru => k.ru_dict,
-        .En => k.en_dict,
-    }
-}
-
-fn row_next(k: Keyboard) -> kb.nextword.NextWords {
-    match k.lang {
-        .Ru => k.ru_next,
-        .En => k.en_next,
+        .Ru => kb.row_logic.enforce(entries, selected, k.ru_dict, k.user_words, k.blocked,
+            k.ru_next, k.choices, true, rules, text),
+        .En => kb.row_logic.enforce(entries, selected, k.en_dict, k.user_words, k.blocked,
+            k.en_next, k.choices, false, rules, text),
     }
 }
 
@@ -42,7 +37,7 @@ fn log_row_rule(mut k: Keyboard, rule: str, selected: u64, decision: i64, count:
 /// In that position enforce only resolves a learned typed choice or a
 /// blocked top; all aggressive selection rules need selected != 0 and stay
 /// off for automatic top selection.
-pub fn enforce_row_top(mut k: Keyboard, entries: Vec<str>, text: str) -> Vec<str> {
+pub fn enforce_row_top(mut k: Keyboard, move entries: Vec<str>, text: str) -> Vec<str> {
     let n = entries.len()
     if n < 2 {
         return entries
@@ -51,8 +46,7 @@ pub fn enforce_row_top(mut k: Keyboard, entries: Vec<str>, text: str) -> Vec<str
     if k.choices.last.len() == 0 && !top_blocked {
         return entries
     }
-    let dec = kb.row_logic.enforce(entries.view_of(), 0, row_dict(k), k.user_words,
-        k.blocked, row_next(k), k.choices, k.lang == .Ru, ROW_RULES_LEARNED, .Some(text.clone()))
+    let dec = enforce_with_rules(mut k, entries.view_of(), 0, ROW_RULES_LEARNED, .Some(text.clone()))
     match dec {
         .Some(d) => {
             let idx = d.index
@@ -81,8 +75,7 @@ pub fn enforce_selection(mut k: Keyboard, entries: [str], selected: u64, text: s
     if entries.len() < 2 || selected >= entries.len() {
         return selected
     }
-    let dec = kb.row_logic.enforce(entries, selected, row_dict(k), k.user_words,
-        k.blocked, row_next(k), k.choices, k.lang == .Ru, ROW_RULES_CLEAN, .Some(text.clone()))
+    let dec = enforce_with_rules(mut k, entries, selected, ROW_RULES_CLEAN, .Some(text.clone()))
     match dec {
         .Some(d) => {
             let idx = d.index
@@ -104,12 +97,20 @@ pub fn context_choice_index(mut k: Keyboard, entries: [str], selected: u64, text
     if selected == 0 || selected >= entries.len() || entries.len() < 3 || text.trim().is_empty() {
         return selected
     }
-    let next = row_next(k)
-    if next.model.is_none() {
-        return selected
+    let idx = match k.lang {
+        .Ru => if k.ru_next.model.is_none() {
+            -1
+        } else {
+            kb.row_logic.context_choice(entries, selected, text, k.ru_next, k.ru_dict,
+                k.user_words, k.blocked, true)
+        },
+        .En => if k.en_next.model.is_none() {
+            -1
+        } else {
+            kb.row_logic.context_choice(entries, selected, text, k.en_next, k.en_dict,
+                k.user_words, k.blocked, false)
+        },
     }
-    let idx = kb.row_logic.context_choice(entries, selected, text, next, row_dict(k),
-        k.user_words, k.blocked, k.lang == .Ru)
     if idx > 0 && idx.to_u64() < entries.len() {
         let chosen = idx.to_u64()
         if chosen != selected {
@@ -124,7 +125,7 @@ pub fn context_choice_index(mut k: Keyboard, entries: [str], selected: u64, text
 /// `text`, then keep the exact text spelling (entry_in_text +
 /// with_text_spelling). Returns the synced entries and matched index, or -1
 /// when text does not end with a separated candidate.
-pub fn sync_text_entries(entries: Vec<str>, text: str) -> (Vec<str>, i64) {
+pub fn sync_text_entries(move entries: Vec<str>, text: str) -> (Vec<str>, i64) {
     if entries.len() == 0 || text.is_empty() {
         return (entries, -1)
     }

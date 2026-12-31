@@ -45,7 +45,8 @@ fn choose_swipe_candidate(mut k: Keyboard, index: u64) -> bool {
     mut_ns.index = mut_index
     mut_ns.insert_end = mut_ns.insert_start + kb.text.char_count(mut_ns.lead) + kb.text.char_count(new_cased) + kb.text.char_count(mut_ns.trail)
     mut_ns.chosen = new_cased
-    let synced = kb.keyboard.sync_text_entries(mut_ns.candidates.clone(), k.editor.text_before_cursor())
+    let candidate_copy = mut_ns.candidates.clone()
+    let synced = kb.keyboard.sync_text_entries(move candidate_copy, k.editor.text_before_cursor())
     mut_ns.candidates = synced.0
     if synced.1 >= 0 && synced.1.to_u64() < mut_ns.candidates.len() {
         mut_ns.index = synced.1.to_u64()

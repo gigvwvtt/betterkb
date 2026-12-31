@@ -24,14 +24,16 @@ test "row rules enforce promotes learned choice and skips blocked top" {
         let k = kb.keyboard.load("data", rr_defaults())?
         kb.keyboard.set_language(mut k, .Ru)
         kb.keyboard.enable_log(mut k, .Debug, 128)
-        let plain = kb.keyboard.enforce_row_top(mut k, rr_vec(["мама", "папа", "рама"]), "")
+        let plain_entries = rr_vec(["мама", "папа", "рама"])
+        let plain = kb.keyboard.enforce_row_top(mut k, move plain_entries, "")
         assert plain[0] == "мама"
         let i: u64 = 0
         while i < 3 {
             kb.swipe_rank.record_typed_choice(mut k.choices, "", "мама", "папа")
             i += 1
         }
-        let promoted = kb.keyboard.enforce_row_top(mut k, rr_vec(["мама", "папа", "рама"]), "")
+        let promoted_entries = rr_vec(["мама", "папа", "рама"])
+        let promoted = kb.keyboard.enforce_row_top(mut k, move promoted_entries, "")
         assert promoted[0] == "папа"
         assert promoted.len() == 3
         let log = k.log.drain_text()
@@ -41,7 +43,8 @@ test "row rules enforce promotes learned choice and skips blocked top" {
         let k2 = kb.keyboard.load("data", rr_defaults())?
         kb.keyboard.set_language(mut k2, .Ru)
         kb.keyboard.block_word(mut k2, "мама")
-        let fallback = kb.keyboard.enforce_row_top(mut k2, rr_vec(["мама", "папа"]), "")
+        let fallback_entries = rr_vec(["мама", "папа"])
+        let fallback = kb.keyboard.enforce_row_top(mut k2, move fallback_entries, "")
         assert fallback[0] == "папа"
         assert fallback.len() == 2
     }
@@ -69,17 +72,17 @@ test "row rules enforce selection repairs junk with close alternative and blocke
 
 test "row rules sync text spelling and locate separated entry" {
     let entries = rr_vec(["привет", "мир"])
-    let synced = kb.keyboard.sync_text_entries(entries, "Привет ")
+    let synced = kb.keyboard.sync_text_entries(move entries, "Привет ")
     assert synced.1 == 0
     assert synced.0[0] == "Привет"
 
     let entries2 = rr_vec(["привет", "приветик"])
-    let synced2 = kb.keyboard.sync_text_entries(entries2, "Приветик ")
+    let synced2 = kb.keyboard.sync_text_entries(move entries2, "Приветик ")
     assert synced2.1 == 1
     assert synced2.0[1] == "Приветик"
 
     let entries3 = rr_vec(["привет"])
-    let synced3 = kb.keyboard.sync_text_entries(entries3, "Привет")
+    let synced3 = kb.keyboard.sync_text_entries(move entries3, "Привет")
     assert synced3.1 == -1
     assert synced3.0[0] == "привет"
 }

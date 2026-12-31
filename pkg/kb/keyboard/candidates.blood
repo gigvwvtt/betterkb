@@ -413,7 +413,7 @@ fn refresh_candidates_limited(mut k: Keyboard, limit: u64, expanded: bool) {
     let enforced = if k.choices.last.len() == 0 && k.blocked.set.is_empty() {
         corrected
     } else {
-        kb.keyboard.enforce_row_top(mut k, corrected, ctx_before.clone())
+        kb.keyboard.enforce_row_top(mut k, move corrected, ctx_before.clone())
     }
     let t_corr = std.perf.now_ns()
     let list = rerank_candidates(k, lc, ctx_before, limit, fuzzy_words, prefix_count, move enforced)

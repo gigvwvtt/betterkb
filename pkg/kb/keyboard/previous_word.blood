@@ -108,7 +108,7 @@ fn remember_previous_word(mut k: Keyboard, pre: Vec<str>, start: u64, word_end: 
         }
     }
     let tb = k.editor.text_before_cursor()
-    let synced = kb.keyboard.sync_text_entries(mut_cands, tb)
+    let synced = kb.keyboard.sync_text_entries(move mut_cands, tb)
     let cands = synced.0
     let mut_located = synced.1
     if mut_located < 0 && cands.len() > 0 && cands[0] == word {
@@ -201,7 +201,8 @@ pub fn cycle_previous_word(mut k: Keyboard, delta: i32) -> bool {
     mut_s.trailing_end = new_cursor
     mut_s.current = mut_chosen
     mut_s.index = mut_found_idx.to_i64()
-    let synced = kb.keyboard.sync_text_entries(mut_s.candidates.clone(), k.editor.text_before_cursor())
+    let candidate_copy = mut_s.candidates.clone()
+    let synced = kb.keyboard.sync_text_entries(move candidate_copy, k.editor.text_before_cursor())
     mut_s.candidates = synced.0
     if synced.1 >= 0 {
         mut_s.index = synced.1
