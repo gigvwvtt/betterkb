@@ -10,6 +10,7 @@ import android.os.SystemClock;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
+import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -19,6 +20,7 @@ import java.io.File;
 
 import ru.betterkb.mobile.engine.Engine;
 import ru.betterkb.mobile.engine.EngineData;
+import ru.betterkb.mobile.engine.EngineDelta;
 import ru.betterkb.mobile.engine.NativeEngine;
 
 @RunWith(AndroidJUnit4.class)
@@ -94,19 +96,19 @@ public class EngineBridgeBenchTest {
     @Test
     public void engineTapDeferredPath() {
         final String label = "а";
-        final int batch = 20;
-        final int warmupBatches = 2;
-        final int measuredBatches = 15;
+        final int batch = 10;
+        final int warmupBatches = 10;
+        final int measuredSamples = 25;
         final String expected = repeat(label, batch);
-        final long[] samples = new long[measuredBatches];
+        final long[] samples = new long[measuredSamples];
         InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
             for (int b = 0; b < warmupBatches; b++) {
                 runEngineTapBatch(label, batch, expected, null);
             }
-            for (int b = 0; b < measuredBatches; b++) {
+            for (int s = 0; s < measuredSamples; s++) {
                 long[] sample = new long[1];
                 runEngineTapBatch(label, batch, expected, sample);
-                samples[b] = sample[0];
+                samples[s] = sample[0];
             }
         });
         recordSamples("engine_tap_deferred_ru", batch, samples);
@@ -130,17 +132,17 @@ public class EngineBridgeBenchTest {
     @Test
     public void nativeTapDeferredBridge() {
         final String label = "а";
-        final int batch = 20;
-        final int warmupBatches = 2;
-        final int measuredBatches = 15;
-        final long[] samples = new long[measuredBatches];
+        final int batch = 10;
+        final int warmupBatches = 10;
+        final int measuredSamples = 25;
+        final long[] samples = new long[measuredSamples];
         for (int b = 0; b < warmupBatches; b++) {
             runNativeTapBatch(label, batch, null);
         }
-        for (int b = 0; b < measuredBatches; b++) {
+        for (int s = 0; s < measuredSamples; s++) {
             long[] sample = new long[1];
             runNativeTapBatch(label, batch, sample);
-            samples[b] = sample[0];
+            samples[s] = sample[0];
         }
         String snapshot = nativeEngine.stateJson();
         assertTrue(snapshot.contains("\"text\":\"" + repeat(label, batch) + "\""));
@@ -163,11 +165,13 @@ public class EngineBridgeBenchTest {
     public void nativeFastDeltaJson() {
         nativeEngine.setText("привет");
         nativeEngine.stateJson();
-        String warm = nativeEngine.fastStateDeltaJson();
-        assertNotNull(warm);
-        assertTrue(warm.contains("\"old_len\":6"));
-        final int batch = 50;
-        final int measuredSamples = 10;
+        for (int i = 0; i < 100; i++) {
+            String warm = nativeEngine.fastStateDeltaJson();
+            assertNotNull(warm);
+            assertTrue(warm.contains("\"old_len\":6"));
+        }
+        final int batch = 20;
+        final int measuredSamples = 25;
         final long[] samples = new long[measuredSamples];
         for (int s = 0; s < measuredSamples; s++) {
             long t0 = System.nanoTime();
@@ -186,10 +190,12 @@ public class EngineBridgeBenchTest {
     @Test
     public void nativeStateJson() {
         assertTrue(nativeEngine.setText("привет мир"));
-        String snapshot = nativeEngine.stateJson();
-        assertTrue(snapshot.contains("\"text\":\"привет мир\""));
-        final int batch = 25;
-        final int measuredSamples = 10;
+        for (int i = 0; i < 20; i++) {
+            String snapshot = nativeEngine.stateJson();
+            assertTrue(snapshot.contains("\"text\":\"привет мир\""));
+        }
+        final int batch = 10;
+        final int measuredSamples = 25;
         final long[] samples = new long[measuredSamples];
         for (int s = 0; s < measuredSamples; s++) {
             long t0 = System.nanoTime();
@@ -212,11 +218,11 @@ public class EngineBridgeBenchTest {
             engine.refresh();
         });
         settle();
-        final int batch = 20;
-        final int measuredSamples = 10;
+        final int batch = 10;
+        final int measuredSamples = 25;
         final long[] samples = new long[measuredSamples];
         InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
-            for (int w = 0; w < 2; w++) {
+            for (int w = 0; w < 20; w++) {
                 for (int i = 0; i < batch; i++) engine.refresh();
             }
             for (int s = 0; s < measuredSamples; s++) {
@@ -229,5 +235,37 @@ public class EngineBridgeBenchTest {
         });
         recordSamples("engine_refresh_full", batch, samples);
         settle();
+    }
+
+    @Test
+    public void utf8EmojiAndLongTextRoundTrip() throws Exception {
+        String mixed = "Привет, мир! 😀Ё \"кавычки\" \\ слэш\nстрока";
+        assertTrue(nativeEngine.setText(mixed));
+        assertEquals(mixed, new JSONObject(nativeEngine.stateJson()).getString("text"));
+        assertEquals(mixed, new JSONObject(nativeEngine.fastStateJson()).getString("text"));
+
+        StringBuilder longBuilder = new StringBuilder();
+        for (int i = 0; i < 80; i++) longBuilder.append("Привет😀 ");
+        String longText = longBuilder.toString();
+        assertTrue(nativeEngine.setText(longText));
+        assertEquals(longText, new JSONObject(nativeEngine.stateJson()).getString("text"));
+        assertEquals(longText, new JSONObject(nativeEngine.fastStateJson()).getString("text"));
+
+        String base = "старт";
+        assertTrue(nativeEngine.setText(base));
+        nativeEngine.stateJson();
+        String next = "старт 😀 \"x\"\n" + longText;
+        assertTrue(nativeEngine.setText(next));
+        JSONObject delta = new JSONObject(nativeEngine.fastStateDeltaJson());
+        assertEquals(next, EngineDelta.applyTextDelta(base, delta.getInt("p"),
+                delta.getInt("old_len"), delta.getString("s")));
+        assertEquals(next, new JSONObject(nativeEngine.stateJson()).getString("text"));
+
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            assertTrue(engine.setText(base));
+            engine.refresh();
+            assertTrue(engine.setText(next));
+            assertEquals(next, engine.text());
+        });
     }
 }
