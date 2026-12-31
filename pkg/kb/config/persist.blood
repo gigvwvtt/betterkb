@@ -75,12 +75,12 @@ pub fn serialize(k: kb.keyboard.Keyboard) -> str {
     // settings
     let bools = kb.settings.bool_keys()
     for key in bools {
-        let on = k.settings.on(key.clone())
+        let on = k.settings.on(key)
         let v = if on { "1" } else { "0" }
         push_line(mut out, "setting\t${esc(key)}\t${v}")
     }
-    push_line(mut out, "string\ttheme\t${esc(k.settings.theme.clone())}")
-    push_line(mut out, "string\tlanguage\t${esc(k.settings.language.clone())}")
+    push_line(mut out, "string\ttheme\t${esc(k.settings.theme)}")
+    push_line(mut out, "string\tlanguage\t${esc(k.settings.language)}")
     // user words for both dictionaries
     push_line(mut out, "ru_user_begin")
     for id in k.ru_dict.user_ids {
@@ -92,7 +92,7 @@ pub fn serialize(k: kb.keyboard.Keyboard) -> str {
             .Some(v) => v,
             .None => "",
         }
-        push_line(mut out, "ru_user\t${esc(e.text.clone())}\t${e.count}\t${esc(sp)}")
+        push_line(mut out, "ru_user\t${esc(e.text)}\t${e.count}\t${esc(sp)}")
     }
     push_line(mut out, "en_user_begin")
     for id in k.en_dict.user_ids {
@@ -104,7 +104,7 @@ pub fn serialize(k: kb.keyboard.Keyboard) -> str {
             .Some(v) => v,
             .None => "",
         }
-        push_line(mut out, "en_user\t${esc(e.text.clone())}\t${e.count}\t${esc(sp)}")
+        push_line(mut out, "en_user\t${esc(e.text)}\t${e.count}\t${esc(sp)}")
     }
     for w in k.user_words.items_view() {
         push_line(mut out, "user_word\t${esc(w)}")
@@ -120,7 +120,7 @@ pub fn serialize(k: kb.keyboard.Keyboard) -> str {
     }
     for a in k.launcher.apps {
         let f = if a.floating { "1" } else { "0" }
-        push_line(mut out, "launcher\t${esc(a.component.clone())}\t${esc(a.label.clone())}\t${f}")
+        push_line(mut out, "launcher\t${esc(a.component)}\t${esc(a.label)}\t${f}")
     }
     for e in k.clipboard.entries {
         let pin = if e.pinned { "1" } else { "0" }
@@ -177,7 +177,7 @@ pub fn serialize(k: kb.keyboard.Keyboard) -> str {
     }
     // per-locale user n-gram store (flushed evidence only)
     for code in kb.nextword.store_locales(k.ngrams) {
-        let loc = kb.nextword.store_locale(k.ngrams, code.clone())
+        let loc = kb.nextword.store_locale(k.ngrams, code)
         if loc.entries.len() == 0 && loc.denoms.len() == 0 && loc.total == 0 && loc.clock == 0 {
             continue
         }
@@ -201,7 +201,7 @@ pub fn serialize(k: kb.keyboard.Keyboard) -> str {
         dkeys.sort()
         for key in dkeys {
             let cnt = loc.denoms.lookup(key.clone()) ?? 0
-            let order = kb.nextword.denom_order(key.clone())
+            let order = kb.nextword.denom_order(key)
             let line = "ngram_denom\t${esc(code)}\t${order}\t${cnt}"
             for tok in kb.nextword.denom_context(key) {
                 line.push("\t")
@@ -216,7 +216,7 @@ pub fn serialize(k: kb.keyboard.Keyboard) -> str {
     }
     // gesture log
     for g in k.gesture_log {
-        push_line(mut out, "gesture\t${esc(g.clone())}")
+        push_line(mut out, "gesture\t${esc(g)}")
     }
     out
 }
@@ -242,7 +242,7 @@ pub fn apply(mut k: kb.keyboard.Keyboard, text: str) -> bool {
         } else if kind == "string" && p.len() >= 3 {
             if p[1] == "theme" {
                 let th = unesc(p[2])
-                let _ = kb.keyboard.set_theme(mut k, th.clone())
+                let _ = kb.keyboard.set_theme(mut k, th)
             } else if p[1] == "language" {
                 let l = kb.lang.parse_code(unesc(p[2]))
                 match l {
@@ -257,7 +257,7 @@ pub fn apply(mut k: kb.keyboard.Keyboard, text: str) -> bool {
             }
             let sp_raw = unesc(p[3])
             let sp: Option<str> = if sp_raw.is_empty() { .None } else { .Some(sp_raw) }
-            let _ = k.ru_dict.add_user_word(w.clone(), cnt, sp)
+            let _ = k.ru_dict.add_user_word(w, cnt, sp)
             let _ = k.user_words.insert(w)
         } else if kind == "en_user" && p.len() >= 4 {
             let w = unesc(p[1])
@@ -266,7 +266,7 @@ pub fn apply(mut k: kb.keyboard.Keyboard, text: str) -> bool {
             }
             let sp_raw = unesc(p[3])
             let sp: Option<str> = if sp_raw.is_empty() { .None } else { .Some(sp_raw) }
-            let _ = k.en_dict.add_user_word(w.clone(), cnt, sp)
+            let _ = k.en_dict.add_user_word(w, cnt, sp)
             let _ = k.user_words.insert(w)
         } else if kind == "user_word" && p.len() >= 2 {
             let _ = k.user_words.insert(unesc(p[1]))
@@ -563,7 +563,7 @@ test "escaped clipboard text roundtrips tabs newlines and backslashes" {
 test "incognito session flag is not persisted" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
-        let k = kb.keyboard.load("data", st.clone()) catch {
+        let k = kb.keyboard.load("data", st) catch {
             std.sys.IoError { .. } => return,
             std.Malformed { .. } => return,
         }
