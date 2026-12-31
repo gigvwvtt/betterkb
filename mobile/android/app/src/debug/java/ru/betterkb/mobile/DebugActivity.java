@@ -5,43 +5,86 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.Color;
-import android.graphics.Insets;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
-import android.view.Window;
-import android.view.WindowInsets;
 import android.view.inputmethod.InputMethodInfo;
 import android.view.inputmethod.InputMethodManager;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import ru.betterkb.mobile.engine.Engine;
 import ru.betterkb.mobile.engine.EngineData;
 import ru.betterkb.mobile.engine.EngineHolder;
+import ru.betterkb.mobile.panels.PanelMode;
 import ru.betterkb.mobile.ui.EdgeToEdge;
+import ru.betterkb.mobile.ui.KeyboardSize;
 import ru.betterkb.mobile.ui.KeyboardView;
-
-import java.util.List;
 import ru.betterkb.mobile.ui.UiDialogs;
 
-/** Debug-only e2e playground: inline keyboard and test text field. */
+import java.util.ArrayList;
+import java.util.List;
+
+/** Debug-only e2e playground: inline keyboard, test text field and control panel. */
 public class DebugActivity extends Activity {
+    private static final String[] FLAG_KEYS = {
+            "flag_clipboard_pro",
+            "flag_candidate_popover",
+            "flag_one_handed",
+            "flag_incognito",
+            "flag_emoji_search_split",
+            "flag_emoji_search_row",
+            "flag_haptic_ticks",
+    };
+    private static final String[] SETTING_KEYS = {
+            "slide_modifiers",
+            "auto_correct",
+            "swipe_typing",
+            "next_word_predictions",
+            "emoji_suggestions",
+            "autoCapsBox",
+    };
+    private static final String[] DEBUG_CLIPS = {
+            "Debug clip alpha",
+            "Debug clip beta",
+            "Привет из буфера",
+    };
+
     private KeyboardView keyboardView;
     private EditText editText;
     private TextView statusView;
     private TextView themeButton;
+    private TextView controlsToggle;
+    private TextView stateSummary;
+    private TextView sizeValue;
+    private TextView langRuButton;
+    private TextView langEnButton;
+    private TextView sideOffButton;
+    private TextView sideLeftButton;
+    private TextView sideRightButton;
+    private final List<CheckBox> flagBoxes = new ArrayList<>();
+    private final List<String> flagKeys = new ArrayList<>();
+    private final List<CheckBox> settingBoxes = new ArrayList<>();
+    private final List<String> settingKeys = new ArrayList<>();
+    private CheckBox incognitoBox;
+    private CheckBox soundBox;
+    private CheckBox vibrateBox;
+    private boolean controlsExpanded = true;
+    private boolean updatingControls = false;
     private boolean syncingText = false;
     private ClipboardManager clipboardManager;
     private ClipboardManager.OnPrimaryClipChangedListener clipListener;
+    private SharedPreferences prefs;
 
     private float density;
 
@@ -50,6 +93,7 @@ public class DebugActivity extends Activity {
         super.onCreate(savedInstanceState);
         EngineHolder.prewarm(this);
         density = getResources().getDisplayMetrics().density;
+        prefs = getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -107,6 +151,8 @@ public class DebugActivity extends Activity {
         settingsButton.setOnClickListener(v -> startActivity(new Intent(DebugActivity.this, SettingsActivity.class)));
         buttons.addView(settingsButton, weightLp(dp(8)));
 
+        buildDebugControls(root);
+
         editText = new EditText(this);
         editText.setHint(R.string.debug_test_hint);
         editText.setHintTextColor(0xFF64748B);
@@ -148,7 +194,11 @@ public class DebugActivity extends Activity {
         themeButton.setOnLongClickListener(v -> {
             if (keyboardView != null) {
                 String name = keyboardView.cycleTheme();
+                if (keyboardView.isReady() && keyboardView.engine() != null) {
+                    keyboardView.engine().flushState();
+                }
                 themeButton.setText(getString(R.string.debug_theme_label, name));
+                updateControlState();
             }
             return true;
         });
@@ -190,6 +240,7 @@ public class DebugActivity extends Activity {
                 if (themeButton != null && theme != null) {
                     themeButton.setText(getString(R.string.debug_theme_label, theme.name));
                 }
+                updateControlState();
             }
 
             @Override
@@ -225,10 +276,16 @@ public class DebugActivity extends Activity {
         });
 
         keyboardView.start(EngineData.ensure(this));
+        EngineHolder.whenReady(this, e -> {
+            if (isFinishing() || isDestroyed()) return;
+            updateControlState();
+            updateStatus();
+        });
         String themeName = keyboardView.themeName();
         if (!themeName.isEmpty()) {
             themeButton.setText(getString(R.string.debug_theme_label, themeName));
         }
+        updateControlState();
         clipboardManager = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (clipboardManager != null) {
             clipListener = () -> {
@@ -240,6 +297,7 @@ public class DebugActivity extends Activity {
                     CharSequence cs = clip.getItemAt(0).coerceToText(this);
                     if (cs != null && !cs.toString().trim().isEmpty()) {
                         keyboardView.rememberClip(cs.toString());
+                        updateControlState();
                     }
                 } catch (RuntimeException ignored) {
                 }
@@ -248,11 +306,597 @@ public class DebugActivity extends Activity {
         }
     }
 
+    private void buildDebugControls(LinearLayout root) {
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams headerLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        headerLp.topMargin = dp(8);
+        root.addView(header, headerLp);
+
+        stateSummary = new TextView(this);
+        stateSummary.setId(R.id.debug_state_summary);
+        stateSummary.setText(R.string.debug_ui_loading);
+        stateSummary.setTextColor(0xFF94A3B8);
+        stateSummary.setTextSize(10.5f);
+        stateSummary.setIncludeFontPadding(false);
+        stateSummary.setMaxLines(3);
+        header.addView(stateSummary, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        controlsToggle = styledButton(getString(R.string.debug_ui_controls_hide),
+                0xFF1E293B, 0xFFE2E8F0);
+        controlsToggle.setId(R.id.debug_controls_toggle);
+        controlsToggle.setContentDescription(getString(R.string.debug_ui_controls_cd));
+        controlsToggle.setTextSize(11f);
+        controlsToggle.setPadding(dp(9), dp(5), dp(9), dp(5));
+        controlsToggle.setOnClickListener(v -> toggleControls());
+        LinearLayout.LayoutParams toggleLp = lpWrapWrap(0);
+        toggleLp.leftMargin = dp(6);
+        header.addView(controlsToggle, toggleLp);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setId(R.id.debug_controls_scroll);
+        scroll.setBackground(rounded(0xCC0F172A, dp(12), 0x33FFFFFF));
+        scroll.setPadding(dp(8), dp(6), dp(8), dp(6));
+        LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(154));
+        scrollLp.topMargin = dp(6);
+        root.addView(scroll, scrollLp);
+
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(content, new ScrollView.LayoutParams(
+                ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
+
+        content.addView(sectionLabel(R.string.debug_ui_section_flags));
+        addCheckRow(content,
+                flagCheck(R.string.debug_ui_flag_clipboard_pro, "flag_clipboard_pro",
+                        R.id.debug_flag_clipboard_pro),
+                flagCheck(R.string.debug_ui_flag_candidate_popover, "flag_candidate_popover",
+                        R.id.debug_flag_candidate_popover));
+        addCheckRow(content,
+                flagCheck(R.string.debug_ui_flag_one_handed, "flag_one_handed",
+                        R.id.debug_flag_one_handed),
+                flagCheck(R.string.debug_ui_flag_incognito, "flag_incognito",
+                        R.id.debug_flag_incognito));
+        addCheckRow(content,
+                flagCheck(R.string.debug_ui_flag_emoji_split, "flag_emoji_search_split",
+                        R.id.debug_flag_emoji_search_split),
+                flagCheck(R.string.debug_ui_flag_emoji_row, "flag_emoji_search_row",
+                        R.id.debug_flag_emoji_search_row));
+        addCheckRow(content,
+                flagCheck(R.string.debug_ui_flag_haptic_ticks, "flag_haptic_ticks",
+                        R.id.debug_flag_haptic_ticks),
+                null);
+
+        content.addView(sectionLabel(R.string.debug_ui_section_settings));
+
+        LinearLayout languageRow = controlRow(content, R.string.debug_ui_language);
+        langRuButton = smallButton(R.string.debug_ui_ru, R.id.debug_lang_ru, "RU",
+                () -> applyLanguage("ru"));
+        langEnButton = smallButton(R.string.debug_ui_en, R.id.debug_lang_en, "EN",
+                () -> applyLanguage("en"));
+        addWeighted(languageRow, langRuButton);
+        addWeighted(languageRow, langEnButton);
+
+        LinearLayout sizeRow = controlRow(content, R.string.debug_ui_size);
+        TextView sizeDec = smallButton(R.string.debug_ui_size_dec, R.id.debug_size_dec,
+                "Keyboard size smaller", () -> stepSize(-1));
+        addWeighted(sizeRow, sizeDec);
+        sizeValue = new TextView(this);
+        sizeValue.setId(R.id.debug_size_value);
+        sizeValue.setTextColor(Color.WHITE);
+        sizeValue.setTextSize(11.5f);
+        sizeValue.setTypeface(Typeface.DEFAULT_BOLD);
+        sizeValue.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams sizeValueLp = new LinearLayout.LayoutParams(
+                dp(34), LinearLayout.LayoutParams.WRAP_CONTENT);
+        sizeRow.addView(sizeValue, sizeValueLp);
+        TextView sizeInc = smallButton(R.string.debug_ui_size_inc, R.id.debug_size_inc,
+                "Keyboard size larger", () -> stepSize(1));
+        addWeighted(sizeRow, sizeInc);
+
+        LinearLayout sideRow = controlRow(content, R.string.debug_ui_side);
+        sideOffButton = smallButton(R.string.debug_ui_side_off, R.id.debug_one_handed_off,
+                "One-handed side off", () -> applyOneHandedSide("off"));
+        sideLeftButton = smallButton(R.string.debug_ui_side_left, R.id.debug_one_handed_left,
+                "One-handed side left", () -> applyOneHandedSide("left"));
+        sideRightButton = smallButton(R.string.debug_ui_side_right, R.id.debug_one_handed_right,
+                "One-handed side right", () -> applyOneHandedSide("right"));
+        addWeighted(sideRow, sideOffButton);
+        addWeighted(sideRow, sideLeftButton);
+        addWeighted(sideRow, sideRightButton);
+
+        addCheckRow(content,
+                settingCheck(R.string.debug_ui_setting_slide_modifiers, "slide_modifiers",
+                        R.id.debug_setting_slide_modifiers),
+                settingCheck(R.string.debug_ui_setting_autocorrect, "auto_correct",
+                        R.id.debug_setting_autocorrect));
+        addCheckRow(content,
+                settingCheck(R.string.debug_ui_setting_swipe_typing, "swipe_typing",
+                        R.id.debug_setting_swipe_typing),
+                settingCheck(R.string.debug_ui_setting_next_word, "next_word_predictions",
+                        R.id.debug_setting_next_word));
+        addCheckRow(content,
+                settingCheck(R.string.debug_ui_setting_emoji_suggestions, "emoji_suggestions",
+                        R.id.debug_setting_emoji_suggestions),
+                settingCheck(R.string.debug_ui_setting_autocaps, "autoCapsBox",
+                        R.id.debug_setting_autocaps));
+        incognitoBox = makeCheck(R.string.debug_ui_setting_incognito, "incognito",
+                R.id.debug_setting_incognito);
+        incognitoBox.setOnCheckedChangeListener((b, checked) -> {
+            if (updatingControls) return;
+            applyIncognito(checked);
+        });
+        soundBox = makeCheck(R.string.debug_ui_setting_sound, "sound",
+                R.id.debug_setting_sound);
+        soundBox.setOnCheckedChangeListener((b, checked) -> {
+            if (updatingControls) return;
+            applyFeedback();
+        });
+        vibrateBox = makeCheck(R.string.debug_ui_setting_vibrate, "vibrate",
+                R.id.debug_setting_vibrate);
+        vibrateBox.setOnCheckedChangeListener((b, checked) -> {
+            if (updatingControls) return;
+            applyFeedback();
+        });
+        addCheckRow(content, incognitoBox, soundBox);
+        addCheckRow(content, vibrateBox, null);
+
+        content.addView(sectionLabel(R.string.debug_ui_section_actions));
+        addButtonRow(content,
+                actionButton(R.string.debug_ui_action_clear_field, R.id.debug_action_clear_field,
+                        this::clearTestField),
+                actionButton(R.string.debug_ui_action_sample_ru, R.id.debug_action_sample_ru,
+                        () -> insertSample("привет ")),
+                actionButton(R.string.debug_ui_action_sample_en, R.id.debug_action_sample_en,
+                        () -> insertSample("hello ")));
+        addButtonRow(content,
+                actionButton(R.string.debug_ui_action_toggle_language,
+                        R.id.debug_action_toggle_language, this::toggleLanguage),
+                actionButton(R.string.debug_ui_action_cycle_theme,
+                        R.id.debug_action_cycle_theme, this::cycleTheme),
+                actionButton(R.string.debug_ui_action_toggle_incognito,
+                        R.id.debug_action_toggle_incognito, this::toggleIncognito));
+        addButtonRow(content,
+                actionButton(R.string.debug_ui_action_seed_clips,
+                        R.id.debug_action_seed_clips, this::seedClips),
+                actionButton(R.string.debug_ui_action_clear_clips,
+                        R.id.debug_action_clear_clips, this::clearClips),
+                actionButton(R.string.debug_ui_action_panel_clipboard,
+                        R.id.debug_action_panel_clipboard, () -> togglePanel(PanelMode.CLIPBOARD)));
+        addButtonRow(content,
+                actionButton(R.string.debug_ui_action_panel_emoji,
+                        R.id.debug_action_panel_emoji, () -> togglePanel(PanelMode.EMOJI)),
+                actionButton(R.string.debug_ui_action_panel_letters,
+                        R.id.debug_action_panel_letters, this::showLettersPanel),
+                actionButton(R.string.debug_ui_action_quick_actions,
+                        R.id.debug_action_quick_actions, this::toggleQuickActions));
+        addButtonRow(content,
+                actionButton(R.string.debug_ui_action_popover,
+                        R.id.debug_action_popover, this::showCandidatePopover),
+                actionButton(R.string.debug_ui_action_reset,
+                        R.id.debug_action_reset, this::resetDebugDefaults),
+                new View(this));
+    }
+
+    private void toggleControls() {
+        controlsExpanded = !controlsExpanded;
+        ScrollView scroll = findViewById(R.id.debug_controls_scroll);
+        if (scroll != null) scroll.setVisibility(controlsExpanded ? View.VISIBLE : View.GONE);
+        if (controlsToggle != null) {
+            controlsToggle.setText(controlsExpanded
+                    ? R.string.debug_ui_controls_hide : R.string.debug_ui_controls_show);
+        }
+    }
+
+    private CheckBox flagCheck(int labelRes, String key, int id) {
+        CheckBox box = makeCheck(labelRes, key, id);
+        box.setOnCheckedChangeListener((b, checked) -> {
+            if (updatingControls) return;
+            applyEngineSetting(key, checked);
+        });
+        flagBoxes.add(box);
+        flagKeys.add(key);
+        return box;
+    }
+
+    private CheckBox settingCheck(int labelRes, String key, int id) {
+        CheckBox box = makeCheck(labelRes, key, id);
+        box.setOnCheckedChangeListener((b, checked) -> {
+            if (updatingControls) return;
+            applyEngineSetting(key, checked);
+        });
+        settingBoxes.add(box);
+        settingKeys.add(key);
+        return box;
+    }
+
+    private CheckBox makeCheck(int labelRes, String contentDesc, int id) {
+        CheckBox cb = new CheckBox(this);
+        cb.setText(labelRes);
+        cb.setTextSize(11.5f);
+        cb.setTextColor(0xFFE2E8F0);
+        cb.setIncludeFontPadding(false);
+        cb.setMinHeight(0);
+        cb.setMinimumHeight(0);
+        cb.setPadding(0, dp(2), 0, dp(2));
+        cb.setId(id);
+        cb.setContentDescription(contentDesc);
+        return cb;
+    }
+
+    private TextView sectionLabel(int textRes) {
+        TextView v = new TextView(this);
+        v.setText(textRes);
+        v.setTextColor(0xFF60A5FA);
+        v.setTextSize(10.5f);
+        v.setTypeface(Typeface.DEFAULT_BOLD);
+        v.setIncludeFontPadding(false);
+        v.setPadding(0, dp(4), 0, dp(2));
+        return v;
+    }
+
+    private void addCheckRow(LinearLayout parent, CheckBox first, CheckBox second) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        parent.addView(row, rowLp);
+        if (first != null) addWeighted(row, first);
+        if (second != null) {
+            addWeighted(row, second);
+        } else {
+            row.addView(new View(this), new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        }
+    }
+
+    private LinearLayout controlRow(LinearLayout parent, int labelRes) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        rowLp.topMargin = dp(3);
+        parent.addView(row, rowLp);
+        TextView label = new TextView(this);
+        label.setText(labelRes);
+        label.setTextColor(0xFF94A3B8);
+        label.setTextSize(11f);
+        label.setIncludeFontPadding(false);
+        row.addView(label, new LinearLayout.LayoutParams(
+                dp(92), LinearLayout.LayoutParams.WRAP_CONTENT));
+        return row;
+    }
+
+    private void addWeighted(LinearLayout row, View view) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        lp.leftMargin = dp(2);
+        lp.rightMargin = dp(2);
+        row.addView(view, lp);
+    }
+
+    private void addButtonRow(LinearLayout parent, View left, View middle, View right) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        rowLp.topMargin = dp(3);
+        parent.addView(row, rowLp);
+        addWeighted(row, left);
+        addWeighted(row, middle);
+        addWeighted(row, right);
+    }
+
+    private TextView smallButton(int labelRes, int id, String cd, Runnable action) {
+        TextView b = styledButton(getString(labelRes), 0xFF1E293B, 0xFFE2E8F0);
+        b.setTextSize(10.5f);
+        b.setPadding(dp(6), dp(6), dp(6), dp(6));
+        b.setId(id);
+        b.setContentDescription(cd);
+        b.setOnClickListener(v -> action.run());
+        return b;
+    }
+
+    private TextView actionButton(int labelRes, int id, Runnable action) {
+        String label = getString(labelRes);
+        return smallButton(labelRes, id, label, action);
+    }
+
+    private Engine currentEngine() {
+        if (keyboardView != null && keyboardView.engine() != null) return keyboardView.engine();
+        return EngineHolder.peek();
+    }
+
+    private void applyEngineSetting(String key, boolean on) {
+        Engine engine = currentEngine();
+        if (engine == null) {
+            updateControlState();
+            return;
+        }
+        engine.setSetting(key, on);
+        engine.flushState();
+        if (keyboardView != null && keyboardView.isReady()) {
+            keyboardView.reloadFromState();
+            keyboardView.syncFromEngine();
+        }
+        BetterKbService.notifySettingsChanged();
+        updateControlState();
+    }
+
+    private void applyLanguage(String code) {
+        if (keyboardView == null) return;
+        keyboardView.setLanguage(code);
+        if (keyboardView.isReady()) {
+            keyboardView.afterChange();
+            if (keyboardView.engine() != null) keyboardView.engine().flushState();
+        }
+        BetterKbService.notifySettingsChanged();
+        updateControlState();
+    }
+
+    private void toggleLanguage() {
+        if (keyboardView == null) return;
+        keyboardView.toggleLanguage();
+        if (keyboardView.isReady() && keyboardView.engine() != null) {
+            keyboardView.engine().flushState();
+        }
+        BetterKbService.notifySettingsChanged();
+        updateControlState();
+    }
+
+    private void cycleTheme() {
+        if (keyboardView == null || !keyboardView.isReady()) return;
+        keyboardView.cycleTheme();
+        if (keyboardView.engine() != null) keyboardView.engine().flushState();
+        BetterKbService.notifySettingsChanged();
+        updateControlState();
+    }
+
+    private void stepSize(int delta) {
+        if (keyboardView == null) return;
+        String[] keys = KeyboardSize.KEYS;
+        int index = KeyboardSize.index(keyboardView.keyboardSize());
+        int next = Math.max(0, Math.min(keys.length - 1, index + delta));
+        if (next == index) return;
+        keyboardView.setKeyboardSize(keys[next]);
+        BetterKbService.notifySettingsChanged();
+        updateControlState();
+    }
+
+    private void applyOneHandedSide(String side) {
+        if (keyboardView == null) return;
+        keyboardView.setOneHandedSide(side);
+        if (keyboardView.isReady() && keyboardView.engine() != null) {
+            keyboardView.engine().flushState();
+        }
+        BetterKbService.notifySettingsChanged();
+        updateControlState();
+    }
+
+    private void applyIncognito(boolean on) {
+        Engine engine = currentEngine();
+        if (engine == null) {
+            updateControlState();
+            return;
+        }
+        engine.setIncognito(on);
+        engine.flushState();
+        if (keyboardView != null && keyboardView.isReady()) {
+            keyboardView.syncFromEngine();
+            keyboardView.showFeedback(getString(on
+                    ? R.string.feedback_incognito_on : R.string.feedback_incognito_off));
+        }
+        BetterKbService.notifySettingsChanged();
+        updateControlState();
+    }
+
+    private void toggleIncognito() {
+        Engine engine = currentEngine();
+        if (engine == null) return;
+        applyIncognito(!engine.incognito());
+    }
+
+    private void applyFeedback() {
+        if (keyboardView == null) return;
+        boolean sound = soundBox != null && soundBox.isChecked();
+        boolean vibrate = vibrateBox != null && vibrateBox.isChecked();
+        keyboardView.setFeedback(sound, vibrate);
+        BetterKbService.notifySettingsChanged();
+        updateControlState();
+    }
+
+    private void clearTestField() {
+        if (editText == null || keyboardView == null) return;
+        syncingText = true;
+        editText.setText("");
+        syncingText = false;
+        editText.setSelection(0);
+        keyboardView.resetText("");
+        if (keyboardView.isReady()) keyboardView.afterChange();
+        updateControlState();
+    }
+
+    private void insertSample(String sample) {
+        if (keyboardView == null || !keyboardView.isReady()) return;
+        keyboardView.insertText(sample);
+        updateControlState();
+    }
+
+    private void seedClips() {
+        Engine engine = currentEngine();
+        if (engine == null) return;
+        for (String clip : DEBUG_CLIPS) engine.rememberClip(clip);
+        engine.flushState();
+        if (keyboardView != null && keyboardView.isReady()) {
+            keyboardView.syncFromEngine();
+            keyboardView.invalidate();
+        }
+        BetterKbService.notifySettingsChanged();
+        updateControlState();
+    }
+
+    private void clearClips() {
+        Engine engine = currentEngine();
+        if (engine == null) return;
+        engine.clipboardClear();
+        engine.flushState();
+        if (keyboardView != null && keyboardView.isReady()) {
+            keyboardView.syncFromEngine();
+            keyboardView.invalidate();
+        }
+        BetterKbService.notifySettingsChanged();
+        updateControlState();
+    }
+
+    private void togglePanel(PanelMode mode) {
+        if (keyboardView == null || !keyboardView.isReady()) return;
+        if (keyboardView.panelMode() == mode) {
+            keyboardView.setPanelMode(PanelMode.LETTERS);
+        } else {
+            keyboardView.setPanelMode(mode);
+        }
+        updateControlState();
+    }
+
+    private void showLettersPanel() {
+        if (keyboardView == null || !keyboardView.isReady()) return;
+        keyboardView.setPanelMode(PanelMode.LETTERS);
+        updateControlState();
+    }
+
+    private void toggleQuickActions() {
+        if (keyboardView == null || !keyboardView.isReady()) return;
+        if (keyboardView.quickActions().active()) {
+            keyboardView.quickActions().reset();
+        } else {
+            keyboardView.quickActions().load(this);
+            keyboardView.quickActions().open();
+        }
+        keyboardView.invalidate();
+        updateControlState();
+    }
+
+    private void showCandidatePopover() {
+        if (keyboardView == null || !keyboardView.isReady()) return;
+        Engine engine = keyboardView.engine();
+        String word = "";
+        if (engine != null && !engine.candidates().isEmpty()) {
+            word = engine.candidates().get(0);
+        }
+        if (word == null || word.isEmpty()) {
+            word = engine != null && "en".equals(engine.lang()) ? "hello" : "привет";
+        }
+        keyboardView.showCandidatePopover(word);
+        updateControlState();
+    }
+
+    private void resetDebugDefaults() {
+        if (keyboardView != null) {
+            keyboardView.setLanguage("ru");
+            boolean fresh = keyboardView.setTheme("Fresh");
+            if (!fresh && keyboardView.isReady() && keyboardView.engine() != null) {
+                List<Engine.Theme> themes = keyboardView.engine().themes();
+                if (!themes.isEmpty()) keyboardView.setTheme(themes.get(0).key);
+            }
+        }
+        Engine engine = currentEngine();
+        if (engine != null) {
+            for (String key : FLAG_KEYS) engine.setSetting(key, false);
+            engine.setSetting("slide_modifiers", true);
+            engine.setSetting("auto_correct", true);
+            engine.setSetting("swipe_typing", true);
+            engine.setSetting("next_word_predictions", true);
+            engine.setSetting("emoji_suggestions", true);
+            engine.setSetting("autoCapsBox", false);
+            engine.setIncognito(false);
+        }
+        if (keyboardView != null) {
+            keyboardView.setKeyboardSize("M");
+            keyboardView.setOneHandedSide("off");
+            keyboardView.setFeedback(true, true);
+        }
+        if (engine != null) engine.flushState();
+        if (keyboardView != null && keyboardView.isReady()) {
+            keyboardView.reloadFromState();
+            keyboardView.syncFromEngine();
+            keyboardView.invalidate();
+        }
+        BetterKbService.notifySettingsChanged();
+        updateControlState();
+    }
+
+    private void updateControlState() {
+        updatingControls = true;
+        try {
+            Engine engine = currentEngine();
+            for (int i = 0; i < flagBoxes.size(); i++) {
+                flagBoxes.get(i).setChecked(engine != null && engine.flag(flagKeys.get(i)));
+            }
+            for (int i = 0; i < settingBoxes.size(); i++) {
+                settingBoxes.get(i).setChecked(engine != null
+                        && Boolean.TRUE.equals(engine.settings().get(settingKeys.get(i))));
+            }
+            if (incognitoBox != null) {
+                incognitoBox.setChecked(engine != null && engine.incognito());
+            }
+            if (soundBox != null) soundBox.setChecked(prefs.getBoolean("sound", true));
+            if (vibrateBox != null) vibrateBox.setChecked(prefs.getBoolean("vibrate", true));
+
+            String lang = engine != null ? engine.lang() : prefs.getString("language", "ru");
+            styleActive(langRuButton, "ru".equals(lang));
+            styleActive(langEnButton, "en".equals(lang));
+            String side = prefs.getString("one_handed_side", "off");
+            if (!"left".equals(side) && !"right".equals(side)) side = "off";
+            styleActive(sideOffButton, "off".equals(side));
+            styleActive(sideLeftButton, "left".equals(side));
+            styleActive(sideRightButton, "right".equals(side));
+            String size = keyboardView != null ? keyboardView.keyboardSize() : prefs.getString("keyboard_size", "M");
+            if (sizeValue != null) sizeValue.setText(size);
+
+            if (stateSummary == null) return;
+            if (engine == null) {
+                stateSummary.setText(R.string.debug_ui_loading);
+                return;
+            }
+            StringBuilder enabledFlags = new StringBuilder();
+            for (String key : FLAG_KEYS) {
+                if (!engine.flag(key)) continue;
+                if (enabledFlags.length() > 0) enabledFlags.append(',');
+                enabledFlags.append(key.startsWith("flag_") ? key.substring(5) : key);
+            }
+            String theme = keyboardView != null && keyboardView.isReady()
+                    ? keyboardView.themeName() : engine.theme().name;
+            String panel = keyboardView != null
+                    ? keyboardView.panelMode().name().toLowerCase(java.util.Locale.US) : "letters";
+            String line1 = lang + " · " + size + " · side " + side
+                    + " · incognito " + (engine.incognito() ? "on" : "off")
+                    + " · theme " + theme;
+            String line2 = "flags: " + (enabledFlags.length() == 0 ? "none" : enabledFlags)
+                    + " · clips " + engine.clipboard().size()
+                    + " · panel " + panel;
+            stateSummary.setText(line1 + "\n" + line2);
+        } finally {
+            updatingControls = false;
+        }
+    }
+
+    private void styleActive(TextView view, boolean active) {
+        if (view == null) return;
+        view.setBackground(rounded(active ? 0xFF2563EB : 0xFF1E293B, dp(9), 0));
+        view.setTextColor(active ? Color.WHITE : 0xFFE2E8F0);
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
         if (keyboardView != null && keyboardView.isReady()) keyboardView.reloadFromState();
         updateStatus();
+        updateControlState();
     }
 
     @Override
