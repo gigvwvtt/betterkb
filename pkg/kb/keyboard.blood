@@ -18,6 +18,7 @@ pub const GESTURE_UP: i32 = 9
 pub const FLICK_MILLIS: i64 = 400
 pub const SIDE_FLICK_MILLIS: i64 = 170
 pub const CLIPBOARD_TTL_MS: i64 = 86400000
+pub const MAX_PREDICTION_CANDIDATES: u64 = 20
 
 pub struct SwipeSession {
     pub candidates: Vec<str>,
@@ -482,25 +483,25 @@ pub fn refresh_candidates(mut k: Keyboard) {
     let word = kb.text.char_slice(k.editor.text, start, end)
     let lc = kb.text.lower(word)
     let raw: Vec<str> = []
-    let pref = dict_prefix(k, lc, 8)
+    let pref = dict_prefix(k, lc, 32)
     for w in pref {
         let lw = kb.text.lower(w)
         if lw != lc {
             push_unique(mut raw, w)
-            if raw.len() >= 5 {
+            if raw.len() >= MAX_PREDICTION_CANDIDATES {
                 break
             }
         }
     }
     let t_prefix = std.perf.now_ns()
-    if raw.len() < 5 {
+    if raw.len() < MAX_PREDICTION_CANDIDATES {
         let maxd = if kb.text.char_count(lc) <= 4 { 1 } else { 2 }
-        let fz = dict_fuzzy(k, lc.clone(), 6, maxd, 3000)
+        let fz = dict_fuzzy(k, lc.clone(), 24, maxd, 3000)
         for pair in fz {
             let lw = kb.text.lower(pair.0)
             if lw != lc {
                 push_unique(mut raw, pair.0.clone())
-                if raw.len() >= 5 {
+                if raw.len() >= MAX_PREDICTION_CANDIDATES {
                     break
                 }
             }
@@ -547,8 +548,8 @@ pub fn refresh_candidates(mut k: Keyboard) {
     }
     let t_rerank = std.perf.now_ns()
     let filtered = filter_blocked(k, mut_list)
-    if filtered.len() > 6 {
-        filtered = filtered[0..6].to_vec()
+    if filtered.len() > MAX_PREDICTION_CANDIDATES {
+        filtered = filtered[0..MAX_PREDICTION_CANDIDATES].to_vec()
     }
     k.candidates = filtered
     k.candidate_kind = .Predictions
