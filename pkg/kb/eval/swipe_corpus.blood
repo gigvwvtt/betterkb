@@ -194,10 +194,10 @@ fn make_case(l: kb.swipe.SwipeLayout, lang: str, category: str, kind: SwipeCaseK
 fn add_group(mut out: Vec<SwipeCase>, l: kb.swipe.SwipeLayout, lang: str, category: str, kind: SwipeCaseKind, words: [str], base_seed: u64) {
     let wi: u64 = 0
     for w in words {
+        let expected = if kind is .Positive { w.clone() } else { "" }
         for variant in [SwipeVariant.Ideal, SwipeVariant.Noisy, SwipeVariant.Curved] {
             let seed = base_seed + wi * 97 + variant_index(variant) * 13 + 1
-            let expected = if kind is .Positive { w.clone() } else { "" }
-            match make_case(l, lang, category.clone(), kind, w.clone(), expected, variant, seed) {
+            match make_case(l, lang, category, kind, w, expected, variant, seed) {
                 .Some(c) => out.push(c),
                 .None => {}
             }
