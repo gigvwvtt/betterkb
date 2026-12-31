@@ -187,19 +187,22 @@ Java-слой (mobile/android/app/src/main/java/ru/betterkb/mobile):
   BetterKbService   InputMethodService, синхронизация с InputConnection
   SettingsActivity  Material3-настройки с поиском (точка входа launcher)
   DebugActivity     debug-only экран для e2e (src/debug, не в release)
-  engine/           Engine, EngineState, EngineDelta, NativeEngine, EngineData, EngineHolder
+  engine/           Engine, EngineState, EngineStateFile, EngineDelta, NativeEngine,
+                    EngineData, EngineHolder
   input/            FlickGesture, TwoFingerGesture, TwoFingerTracker, PunctuationCycle,
                     Accents, SwipeTrace, ImeTextMirror, ClipboardWatcher
-  panels/           EmojiPanel, ClipboardPanel, QuickActionsPanel, EmojiCatalog,
-                    PanelHost, PanelMode, PanelColors, PanelTouchState
+  panels/           EmojiPanel, EmojiQuery, EmojiPanelRenderer, ClipboardPanel,
+                    QuickActionsPanel, EmojiCatalog, PanelHost, PanelMode,
+                    PanelColors, PanelTouchState
   settings/         SettingsScreenBuilder, SettingsFilter, QuickActionsDialog,
                     QuickActionsPrefs, HapticSettings
   theme/            ThemeRoles
-  ui/               KeyboardView, KeyboardTouchRouter, KeyboardCanvas, KeyPainter,
-                    CandidateStrip, KeyboardFeedback, KeyboardAccessibility,
-                    KeyboardGeometry, KeyboardSize, EdgeToEdge, ImeWindowChrome,
-                    UiDialogs и диалоги (темы, эмодзи, буфер, редактор, лаунчер,
-                    попап кандидатов, словарь)
+  ui/               KeyboardView, KeyboardRenderer, KeyboardTouchRouter,
+                    KeyboardCanvas, KeyPainter, CandidateStrip, KeyboardFeedback,
+                    KeyboardAccessibility, KeyboardGeometry, KeyboardSize,
+                    TapRules, HoldPanelLayout, SlideModifier, SideDeleteGesture,
+                    EdgeToEdge, ImeWindowChrome, UiDialogs и диалоги (темы,
+                    эмодзи, буфер, редактор, лаунчер, попап кандидатов, словарь)
 ```
 
 C ABI (`app/betterkb-mobile`): `bkb_open`, `bkb_close`, `bkb_state`,

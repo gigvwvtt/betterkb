@@ -104,23 +104,28 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
 - **`DebugActivity.java`** (`src/debug`) — отладочная площадка с inline
   `KeyboardView` для `tools/android_e2e.py`; в release APK не входит.
 - **`engine/`** — `Engine` (команды и фоновые воркеры), `EngineState`
-  (разбор JSON состояния и раскладки), `EngineDelta` (чистая текстовая
-  дельта), `NativeEngine` (JNI, `synchronized`), `EngineData` (распаковка
-  данных), `EngineHolder` (процессный singleton, `prewarm`/`whenReady`).
-- **`ui/`** — `KeyboardView` (жизненный цикл view, отрисовка и делегирование),
+  (разбор JSON состояния и раскладки), `EngineStateFile` (чтение и атомарная
+  запись `state.txt`), `EngineDelta` (чистая текстовая дельта), `NativeEngine`
+  (JNI, `synchronized`), `EngineData` (распаковка данных), `EngineHolder`
+  (процессный singleton, `prewarm`/`whenReady`).
+- **`ui/`** — `KeyboardView` (жизненный цикл view и делегирование),
+  `KeyboardRenderer` (отрисовка сцены, фон, dock, trace, панель feedback),
   `KeyboardCanvas` (кисти, шрифты, кэш темы и градиента), `KeyPainter`
   (клавиши, превью, панель акцентов), `CandidateStrip` (3 слота, context-fix,
   анимация), `KeyboardTouchRouter` (тапы, свайпы, флики, two-finger,
-  side-delete, hold-панель), `KeyboardFeedback` (звук/вибрация/тики),
-  `KeyboardAccessibility` (сводка и объявления), `KeyboardGeometry`,
-  `KeyboardSize`, `EdgeToEdge`, `ImeWindowChrome`. Диалоги разбиты на
-  `UiDialogs` (фасад), `DialogChrome`, `ThemePickerDialog`, `EmojiDialog`,
-  `ClipboardDialog`, `EditorDialog`, `LauncherDialog`,
+  side-delete, hold-панель), `TapRules`, `HoldPanelLayout`, `SlideModifier`,
+  `SideDeleteGesture` (чистые правила жестов), `KeyboardFeedback`
+  (звук/вибрация/тики), `KeyboardAccessibility` (сводка и объявления),
+  `KeyboardGeometry`, `KeyboardSize`, `EdgeToEdge`, `ImeWindowChrome`. Диалоги
+  разбиты на `UiDialogs` (фасад), `DialogChrome`, `ThemePickerDialog`,
+  `EmojiDialog`, `ClipboardDialog`, `EditorDialog`, `LauncherDialog`,
   `CandidatePopoverDialog`, `DictionaryDialogs`, `SystemClipboard`.
 - **`panels/`** — `PanelHost` (интерфейс хоста), `PanelMode`, `PanelColors`,
-  `PanelTouchState`, `EmojiPanel` (сетка, поиск split/row, компактная
-  клавиатура), `ClipboardPanel` (карточки, pin, свайп-удаление),
-  `QuickActionsPanel` (hold-and-slide меню), `EmojiCatalog`.
+  `PanelTouchState`, `EmojiPanel` (состояние, поиск, touch), `EmojiQuery`
+  (чистое состояние строки поиска), `EmojiPanelRenderer` (сетка, поиск
+  split/row, компактная клавиатура, пулы геометрии), `ClipboardPanel`
+  (карточки, pin, свайп-удаление), `QuickActionsPanel` (hold-and-slide меню),
+  `EmojiCatalog`.
 - **`input/`** — `FlickGesture`, `TwoFingerGesture`, `TwoFingerTracker`,
   `PunctuationCycle`, `Accents`, `SwipeTrace`, `ImeTextMirror`,
   `ClipboardWatcher`.
@@ -134,20 +139,24 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
 ru/betterkb/mobile/
   BetterKbService.java
   SettingsActivity.java
-  engine/    Engine, EngineState, EngineDelta, NativeEngine, EngineData, EngineHolder
+  engine/    Engine, EngineState, EngineStateFile, EngineDelta, NativeEngine,
+             EngineData, EngineHolder
   input/     FlickGesture, TwoFingerGesture, TwoFingerTracker, PunctuationCycle,
              Accents, SwipeTrace, ImeTextMirror, ClipboardWatcher
   panels/    PanelHost, PanelMode, PanelColors, PanelTouchState,
-             EmojiPanel, ClipboardPanel, QuickActionsPanel, EmojiCatalog
+             EmojiPanel, EmojiQuery, EmojiPanelRenderer, ClipboardPanel,
+             QuickActionsPanel, EmojiCatalog
   settings/  SettingsScreenBuilder, SettingsFilter, QuickActionsDialog,
              QuickActionsPrefs, HapticSettings
   theme/     ThemeRoles
-  ui/        KeyboardView, KeyboardTouchRouter, KeyboardCanvas, KeyPainter,
-             CandidateStrip, KeyboardFeedback, KeyboardAccessibility,
-             KeyboardGeometry, KeyboardSize, EdgeToEdge, ImeWindowChrome,
-             UiDialogs, DialogChrome, ThemePickerDialog, EmojiDialog,
-             ClipboardDialog, EditorDialog, LauncherDialog,
-             CandidatePopoverDialog, DictionaryDialogs, SystemClipboard
+  ui/        KeyboardView, KeyboardRenderer, KeyboardTouchRouter,
+             KeyboardCanvas, KeyPainter, CandidateStrip, KeyboardFeedback,
+             KeyboardAccessibility, KeyboardGeometry, KeyboardSize,
+             TapRules, HoldPanelLayout, SlideModifier, SideDeleteGesture,
+             EdgeToEdge, ImeWindowChrome, UiDialogs, DialogChrome,
+             ThemePickerDialog, EmojiDialog, ClipboardDialog, EditorDialog,
+             LauncherDialog, CandidatePopoverDialog, DictionaryDialogs,
+             SystemClipboard
   DebugActivity.java (src/debug)
 ```
 
