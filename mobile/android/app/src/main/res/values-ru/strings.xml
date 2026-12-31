@@ -147,6 +147,20 @@
     <string name="dictionary_imported">Импортировано: %1$d</string>
     <string name="dictionary_files">Файлы: %1$s</string>
 
+    <!-- Candidate long-press popover -->
+    <string name="candidate_popover_title">Кандидаты</string>
+    <string name="candidate_popover_remove">Удалить</string>
+    <string name="candidate_popover_block">Заблокировать</string>
+    <string name="candidate_popover_undo">Отменить</string>
+    <string name="candidate_popover_removed">Удалено: %1$s</string>
+    <string name="candidate_popover_not_removable">%1$s — не пользовательское слово</string>
+    <string name="candidate_popover_blocked">Заблокировано: %1$s</string>
+    <string name="candidate_popover_block_failed">Не удалось заблокировать %1$s</string>
+    <string name="candidate_popover_choose_failed">Не удалось выбрать %1$s</string>
+    <string name="candidate_popover_restored">Возвращено: %1$s</string>
+    <string name="candidate_popover_restore_failed">Не удалось вернуть %1$s</string>
+    <string name="candidate_popover_empty">Нет кандидатов</string>
+
     <!-- Debug-only e2e screen -->
     <string name="debug_subtitle">Открытая клавиатура Fleksy · движок на Blood</string>
     <string name="debug_enable_keyboard">Включить клавиатуру</string>
