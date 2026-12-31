@@ -24,7 +24,14 @@ fn choose_swipe_candidate(mut k: Keyboard, index: u64) -> bool {
         .Some(v) => v,
         .None => return false,
     }
-    let new_cased = s.candidates[index].clone()
+    if index >= s.candidates.len() {
+        return false
+    }
+    let mut_index = kb.keyboard.enforce_selection(mut k, s.candidates.view_of(), index, s.context_text.clone())
+    if mut_index >= s.candidates.len() {
+        mut_index = index
+    }
+    let new_cased = s.candidates[mut_index].clone()
     let new_text = "${s.lead}${new_cased}${s.trail}"
     let expected = "${s.lead}${s.chosen}${s.trail}"
     let current = kb.text.char_slice(k.editor.text, s.insert_start, s.insert_end)
@@ -35,9 +42,17 @@ fn choose_swipe_candidate(mut k: Keyboard, index: u64) -> bool {
     k.editor.replace_range(s.insert_start, s.insert_end, new_text)
     let top = s.candidates[0].clone()
     let mut_ns = s
-    mut_ns.index = index
+    mut_ns.index = mut_index
     mut_ns.insert_end = mut_ns.insert_start + kb.text.char_count(mut_ns.lead) + kb.text.char_count(new_cased) + kb.text.char_count(mut_ns.trail)
     mut_ns.chosen = new_cased
+    let synced = kb.keyboard.sync_text_entries(mut_ns.candidates.clone(), k.editor.text_before_cursor())
+    mut_ns.candidates = synced.0
+    if synced.1 >= 0 && synced.1.to_u64() < mut_ns.candidates.len() {
+        mut_ns.index = synced.1.to_u64()
+    }
+    if k.candidate_kind == .Swipe {
+        k.candidates = mut_ns.candidates.clone()
+    }
     if top != mut_ns.chosen && can_learn(k) {
         kb.swipe_rank.record_choice(mut k.choices, mut_ns.context_text.clone(), top, mut_ns.chosen.clone())
     }
@@ -59,23 +74,45 @@ fn cased_candidate(k: Keyboard, old: str, cand: str) -> str {
     }
 }
 
-fn choose_prediction_candidate(mut k: Keyboard, cand: str) -> bool {
+fn choose_prediction_candidate(mut k: Keyboard, index: u64) -> bool {
+    if index >= k.candidates.len() {
+        return false
+    }
     let b = current_word_bounds(k)
     let start = b.0
     let end = b.1
     let old = if start < end { kb.text.char_slice(k.editor.text, start, end) } else { "" }
     let ctx_before = kb.text.char_slice(k.editor.text, 0, start)
-    let cp0 = if cand.is_empty() { 0 } else { kb.text.cp_index(cand, 0) }
+    let mut_idx = kb.keyboard.enforce_selection(mut k, k.candidates.view_of(), index, ctx_before.clone())
+    if mut_idx >= k.candidates.len() {
+        mut_idx = index
+    }
+    let mut_cand = k.candidates[mut_idx].clone()
+    let cp0 = if mut_cand.is_empty() { 0 } else { kb.text.cp_index(mut_cand, 0) }
     if cp0 > 0x2000 && !kb.text.is_letter_cp(cp0) {
         history_invalidate(mut k)
-        k.editor.replace_range(start, end, "${cand} ")
+        k.editor.replace_range(start, end, "${mut_cand} ")
         k.candidates.clear()
         k.candidate_kind = .None
         k.swipe = .None
         refresh_candidates(mut k)
         return true
     }
-    let chosen = cased_candidate(k, old, cand)
+    if !old.is_empty() {
+        let entries: Vec<str> = [old.clone()]
+        for c in k.candidates {
+            entries.push(c.clone())
+        }
+        let chosen_pos = kb.keyboard.context_choice_index(mut k, entries.view_of(), mut_idx + 1, ctx_before.clone())
+        if chosen_pos >= 1 && chosen_pos - 1 < k.candidates.len() {
+            let adj = chosen_pos - 1
+            if adj != mut_idx {
+                mut_idx = adj
+                mut_cand = k.candidates[mut_idx].clone()
+            }
+        }
+    }
+    let chosen = cased_candidate(k, old, mut_cand)
     let txt = "${chosen} "
     history_invalidate(mut k)
     k.editor.replace_range(start, end, txt)
@@ -124,7 +161,7 @@ pub fn choose_candidate(mut k: Keyboard, index: u64) -> bool {
     k.kept_typed = .None
     match k.candidate_kind {
         .Swipe => choose_swipe_candidate(mut k, index),
-        .Predictions => choose_prediction_candidate(mut k, k.candidates[index].clone()),
+        .Predictions => choose_prediction_candidate(mut k, index),
         .NextWord => choose_next_word_candidate(mut k, k.candidates[index].clone()),
         .Clipboard => choose_clipboard_candidate(mut k, k.candidates[index].clone()),
         .None => false,

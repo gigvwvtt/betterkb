@@ -9,6 +9,7 @@ struct PickResult {
     pub last_word: str
     pub last_count: u64
     pub last_cost: u64
+    pub accepted: Vec<CandidateWord>
 }
 
 fn better_correction(cand: CandidateWord, conf: f64, best: CandidateWord, best_conf: f64) -> bool {
@@ -34,6 +35,7 @@ fn pick_correction(k: Keyboard, typed: TypedWord, typed_lc: str, candidates: Vec
     let last_word = ""
     let last_count: u64 = 0
     let last_cost: u64 = 0
+    let accepted: Vec<CandidateWord> = []
     let guard_ctx = guard_context(k, typed_lc, typed.known)
     for raw in candidates {
         let raw_word = if log_on { raw.word.clone() } else { "" }
@@ -81,6 +83,7 @@ fn pick_correction(k: Keyboard, typed: TypedWord, typed_lc: str, candidates: Vec
             }
             continue
         }
+        accepted.push(cand.clone())
         match best {
             .Some(prev) => {
                 if better_correction(cand, dec.confidence, prev, best_conf) {
@@ -100,6 +103,7 @@ fn pick_correction(k: Keyboard, typed: TypedWord, typed_lc: str, candidates: Vec
         last_word: last_word
         last_count: last_count
         last_cost: last_cost
+        accepted: accepted
     }
 }
 
@@ -232,6 +236,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
     let mut_word = p1.last_word
     let mut_count = p1.last_count
     let mut_cost = p1.last_cost
+    let mut_accepted: Vec<CandidateWord> = p1.accepted
     let mut_maxd = maxd1
     if mut_best is .None && wlen >= AUTOCORRECT_WIDE_MIN_LEN {
         let tier2 = autocorrect_tier2(mut k, lc.clone())
@@ -241,12 +246,49 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
         mut_word = p2.last_word
         mut_count = p2.last_count
         mut_cost = p2.last_cost
+        mut_accepted = p2.accepted
         mut_maxd = 3
     }
     match mut_best {
         .Some(best) => {
-            log_autocorrect(mut k, word, false, 0, mut_maxd, best.word, best.count, best.cost, true, "fuzzy")
-            apply_correction(mut k, start, end, word, lc, best.word, true, context_before)
+            let mut_chosen = best.clone()
+            let has_ctx_model = false
+            match k.lang {
+                .Ru => if k.ru_next.model is .Some(_) {
+                    has_ctx_model = true
+                }
+                .En => if k.en_next.model is .Some(_) {
+                    has_ctx_model = true
+                }
+            }
+            if has_ctx_model && !context_before.trim().is_empty() && mut_accepted.len() >= 2 {
+                let entries: Vec<str> = [lc.clone()]
+                let mut_selected: u64 = 0
+                let i: u64 = 0
+                while i < mut_accepted.len() {
+                    entries.push(mut_accepted[i].word.clone())
+                    if mut_accepted[i].lc == best.lc {
+                        mut_selected = i + 1
+                    }
+                    i += 1
+                }
+                if mut_selected > 0 {
+                    let adjusted = kb.keyboard.context_choice_index(mut k, entries.view_of(), mut_selected, context_before.clone())
+                    if adjusted != mut_selected && adjusted >= 1 && adjusted < entries.len() {
+                        let want = entries[adjusted].clone()
+                        let j: u64 = 0
+                        while j < mut_accepted.len() {
+                            if mut_accepted[j].lc == kb.text.lower(want.clone()) {
+                                mut_chosen = mut_accepted[j].clone()
+                                break
+                            }
+                            j += 1
+                        }
+                    }
+                }
+            }
+            log_autocorrect(mut k, word, false, 0, mut_maxd, mut_chosen.word, mut_chosen.count, mut_chosen.cost, true, "fuzzy")
+            apply_correction(mut k, start, end, word, lc, mut_chosen.word, true, context_before)
         }
         .None => {
             log_autocorrect(mut k, word, false, 0, mut_maxd, mut_word, mut_count, mut_cost, false, keep_reason_name(mut_reason))
