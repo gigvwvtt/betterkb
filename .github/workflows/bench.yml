@@ -24,6 +24,10 @@ on:
         description: "Optional git ref to build and run as baseline in the same job"
         type: string
         default: ""
+      threshold_pct:
+        description: "Optional regression threshold % (requires compare_ref; empty = report-only)"
+        type: string
+        default: ""
 
 permissions: {}
 
@@ -68,6 +72,7 @@ jobs:
         run: |
           python3 tools/bench_engine.py --self-test
           python3 tools/bench_interaction.py --self-test
+          python3 tools/ci/bench_trend.py --self-test
 
       - name: Run benchmarks
         env:
@@ -118,6 +123,27 @@ jobs:
               echo '```'
             done
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Compare benchmark trend
+        if: always()
+        env:
+          THRESHOLD_PCT: ${{ inputs.threshold_pct }}
+        run: |
+          set -euo pipefail
+          if [ ! -d bench-artifacts/current ]; then
+            echo "no benchmark results to compare"
+            exit 0
+          fi
+          args=(--current bench-artifacts/current --summary "$GITHUB_STEP_SUMMARY" --out bench-artifacts/trend.json)
+          if [ -d bench-artifacts/baseline ]; then
+            args+=(--baseline bench-artifacts/baseline)
+            if [ -n "$THRESHOLD_PCT" ]; then
+              args+=(--threshold-pct "$THRESHOLD_PCT" --gate)
+            fi
+          elif [ -n "$THRESHOLD_PCT" ]; then
+            echo "threshold_pct set without compare_ref; running report-only"
+          fi
+          python3 tools/ci/bench_trend.py "${args[@]}"
 
       - name: Upload benchmark artifacts
         if: always()

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """CLI smoke checks for betterkb (stdlib only)."""
 
+import json
 import os
 import subprocess
 import sys
@@ -50,6 +51,13 @@ def main():
     check("layout ru", "й" in r.stdout and "я" in r.stdout)
     r = run(binary, "layout", "en")
     check("layout en", "q" in r.stdout and "m" in r.stdout)
+    r = run(binary, "eval", "golden")
+    check("eval golden", "golden snapshots ok" in r.stdout, r.stdout.strip())
+    r = run(binary, "eval", "report", "--json")
+    report = json.loads(r.stdout)
+    families = {row.get("family") for row in report.get("rows", [])}
+    check("eval report --json", report.get("schema") == "betterkb.eval.unified.v1"
+          and {"autocorrect", "swipe"} <= families, "families=%s" % sorted(families))
     r = run(binary, "repl", stdin="type привет\nkey space\nkey space\nquit\n")
     check("double space -> period", "Привет. " in r.stdout, "; ".join(r.stdout.strip().splitlines()[-2:]))
     r = run(binary, "repl", stdin="set doubleSpaceTapAddsPunctuation off\ntype привет\nkey space\nkey space\nquit\n")

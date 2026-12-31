@@ -31,38 +31,11 @@ jobs:
           ref: ${{ inputs.compare_ref }}
           path: bench-baseline
 
-      - name: Set up Java 17
-        uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: 17
-
-      - name: Install Android SDK packages and NDK
-        run: |
-          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
-          SDKMANAGER="$(command -v sdkmanager || find "$SDK/cmdline-tools" -name sdkmanager -type f | sort -V | tail -n 1)"
-          yes | "$SDKMANAGER" --licenses >/dev/null || true
-          "$SDKMANAGER" --install "platforms;android-36" "build-tools;36.0.0" "platform-tools" "ndk;27.1.12297006"
-          echo "ANDROID_NDK_HOME=$SDK/ndk/27.1.12297006" >> "$GITHUB_ENV"
-
-      - name: Install Clang and unzip
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y clang unzip
+      - name: Setup Android
+        uses: ./.github/actions/setup-android
 
       - name: Setup Blood
         uses: ./.github/actions/setup-blood
-
-      - name: Cache Gradle
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('mobile/android/**/*.gradle', 'mobile/android/gradle/wrapper/gradle-wrapper.properties') }}
-          restore-keys: gradle-${{ runner.os }}-
 
       - name: Build current debug APK and test APK
         run: |
@@ -124,6 +97,20 @@ jobs:
               echo '```'
             done
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Compare Android benchmark trend
+        if: always()
+        run: |
+          set -euo pipefail
+          if [ ! -f bench-artifacts/current-bench.log ]; then
+            echo "no Android benchmark results to compare"
+            exit 0
+          fi
+          args=(--current bench-artifacts/current-bench.log --summary "$GITHUB_STEP_SUMMARY" --out bench-artifacts/trend.json)
+          if [ -f bench-artifacts/baseline-bench.log ]; then
+            args+=(--baseline bench-artifacts/baseline-bench.log)
+          fi
+          python3 tools/ci/bench_trend.py "${args[@]}"
 
       - name: Upload benchmark results
         if: always()

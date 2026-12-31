@@ -101,26 +101,37 @@ testDebugUnitTest` из `mobile/android`) и проверьте по [android.md
 - Рабочая ветка — `dev`. Pull request'ы и push идут только в неё.
 - `.github/workflows/ci.yml` запускается на PR в `dev`, push в `dev` и
   `workflow_dispatch` при изменениях в `pkg/**`, `app/**`, `data/**`,
-  `mobile/**`, `tools/**`, `docs/**`, `workspace.blood`,
-  `.github/workflows/ci.yml` или `.github/actions/**`. Jobs:
+  `mobile/**`, `tools/**`, `docs/**`, `e2e/**`, `workspace.blood`,
+  `.github/workflows/*.yml` или `.github/actions/**`. Jobs:
   `check` (Blood check/test/lint, разбор `blood_report.py`, self-test
-  инструментов, сборка CLI, `smoke_cli.py`, report-only `cli_perf.py`, на
-  `workflow_dispatch` report-only `bench_gate.py`), `android` (NDK/SDK,
-  `mobile/build.sh --all`, `testDebugUnitTest`, загрузка APK и отчётов
-  тестов) и `gate` (проверяет, что `check` и `android` прошли).
+  инструментов, включая `ci/bench_trend.py --self-test`, сборка CLI,
+  `smoke_cli.py` с `eval golden` и `eval report --json`, report-only
+  `cli_perf.py`, на `workflow_dispatch` report-only `bench_gate.py`),
+  `android` (NDK/SDK, `mobile/build.sh --all`, `testDebugUnitTest`, загрузка
+  APK и отчётов тестов) и `gate` (проверяет, что `check` и `android` прошли).
+- Общая настройка Android (`actions/setup-java@v5`, SDK/NDK, Clang, Gradle
+  cache на `actions/cache@v6`) вынесена в
+  `.github/actions/setup-android/action.yml`; установка Blood и кеш тулчейна
+  (`actions/cache@v6`) живут в `.github/actions/setup-blood/action.yml`.
 - Новый push или мердж в ту же ветку отменяет предыдущий запуск через
   `concurrency` (`cancel-in-progress`).
 - PR мержится только зелёным и сразу удаляет свою ветку:
   `gh pr merge <N> --merge --delete-branch`.
 - `.github/workflows/android-e2e.yml` запускается вручную с выбором
-  `scenario` (`all`, `start`, `type`, `swipe`, `delete`, `settings`, `hold`,
-  `actions`, `launcher`, `ime`) на self-hosted arm64-раннере и гоняет
-  `tools/android_e2e.py`. APK содержит только `arm64-v8a`, поэтому
-  x86_64-эмулятору нужна отдельная сборка ядра.
+  Maestro flow (`all`, `smoke`, `typing_candidates`, `emoji_panels`,
+  `clipboard`, `quick_actions_settings`, `candidates_popover`) на
+  `ubuntu-24.04` с API 35 x86_64-эмулятором и ARM-трансляцией, и гоняет
+  `tools/maestro_e2e.py`. APK содержит только `arm64-v8a`, поэтому нужен
+  эмулятор с трансляцией.
+- Ручные `bench.yml` и `android-bench.yml` дополнительно запускают
+  `tools/ci/bench_trend.py` по current/baseline артефактам и пишут
+  `trend.json` и таблицу в summary; подробности и опциональный гейт порога
+  описаны в [benchmarks.md](benchmarks.md).
 - Артефакты хранятся 14 дней: `betterkb-linux-x64`,
   `betterkb-mobile-apk` (`betterkb-mobile-debug.apk`,
   `betterkb-mobile-release.apk`), `betterkb-android-test-reports`,
-  `betterkb-bench-gate`, а также артефакты e2e-прогона
+  `betterkb-bench-gate`, `betterkb-bench-results`,
+  `betterkb-android-bench-results`, а также артефакты e2e-прогона
   `betterkb-android-e2e`.
 
 ## Работа с данными
@@ -136,12 +147,13 @@ Python-инструменты (`tools/`):
 | `extract_jet.py` | разбирает FLsa-архивы `resourceArchive-*.jet` из APK, извлекает файлы в `data/jet/extracted/` | `python tools/extract_jet.py [--apk PATH] [--root PATH]` |
 | `extract_emoji_ml.py` | достаёт `emoji_*.cereal`, `emoji_net.pt/.mlmodel`, `main_char_dictionary.txt` из `en-US.jet` и конвертирует веса в `data/ml/emoji_net_weights.bin` | `python tools/extract_emoji_ml.py [--apk PATH] [--out DIR]` |
 | `fetch_language_dicts.py` | скачивает открытые частотные словари FrequencyWords в `data/dicts/` | `python tools/fetch_language_dicts.py [--force]` |
-| `smoke_cli.py` | дымовые проверки CLI: словарь, подсказки, автокоррекция, свайп, эмодзи, раскладки, ошибки | `python tools/smoke_cli.py ./build/betterkb` |
+| `smoke_cli.py` | дымовые проверки CLI: словарь, подсказки, автокоррекция, свайп, эмодзи, раскладки, ошибки, `eval golden` и `eval report --json` | `python tools/smoke_cli.py ./build/betterkb` |
 | `.github/workflows/bench.yml` | ручной CI-прогон замеров на чистом `ubuntu-24.04`, опционально с `compare_ref` для A/B | `gh workflow run bench.yml --ref <branch> -f compare_ref=dev` |
 | `.github/workflows/android-bench.yml` | ручной instrumentation-замер Java/Kotlin слоя на эмуляторе в CI, опционально с `compare_ref` | `gh workflow run android-bench.yml --ref <branch> -f bench_class=ru.betterkb.mobile.bench.EngineBridgeBenchTest -f compare_ref=dev` |
 | `bench_engine.py` | замеры CLI и in-process сценариев движка, сравнение с baseline | `python tools/bench_engine.py ./build/betterkb --repeats 7` |
 | `bench_interaction.py` | отдельные замеры keystroke/editor/text/layout/emoji/state и FFI/JSON границы (Python stdlib, `--self-test`) | `python tools/bench_interaction.py ./build/betterkb --ffi-lib ./build/libbetterkb_core.so --repeats 7` |
 | `ci/bench_gate.py` | обёртка гейта регрессий вокруг `bench_engine.py`, JSON/markdown отчёты | `python tools/ci/bench_gate.py --self-test` |
+| `ci/bench_trend.py` | сравнивает артефакты `bench.yml`/`android-bench.yml` и debug/perf-логи (`engine.*`, `interaction.*`, `android.*`, `p/z/c/r/f` и `tap` метрики), пишет markdown/JSON, опциональный `--gate` | `python tools/ci/bench_trend.py --self-test` |
 | `ci/blood_report.py` | парсит вывод `blood test`, падает на нуле/ошибках | `python tools/ci/blood_report.py --log blood-test.log` |
 | `ci/cli_perf.py` | report-only замер латентности CLI | `python tools/ci/cli_perf.py ./build/betterkb` |
 | `ci/retry.sh` | повтор Gradle/Maven шагов в CI | `bash tools/ci/retry.sh <cmd>` |

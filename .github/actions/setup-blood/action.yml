@@ -11,10 +11,10 @@ runs:
   using: composite
   steps:
     - name: Cache Blood
-      uses: actions/cache@v4
+      uses: actions/cache@v6
       with:
         path: ~/.blood
-        key: blood-${{ runner.os }}-${{ inputs.version }}
+        key: blood-${{ runner.os }}-${{ runner.arch }}-${{ inputs.version }}
 
     - name: Install Blood ${{ inputs.version }}
       shell: bash
