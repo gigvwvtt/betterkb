@@ -1,0 +1,104 @@
+namespace kb.keyboard
+
+// Autocorrect quality evaluation: deterministic corpus, aggregate scorecard
+// and policy regression tests. Corpus provenance lives in
+// pkg/kb/eval/autocorrect_corpus.blood.
+
+fn case_typo(typed: str, expected: str) -> kb.eval.EvalCase {
+    kb.eval.EvalCase {
+        id: typed.clone()
+        lang: "ru"
+        category: "unit"
+        kind: .Typo
+        typed: typed.clone()
+        expected: expected.clone()
+    }
+}
+
+fn case_neg(typed: str) -> kb.eval.EvalCase {
+    kb.eval.EvalCase {
+        id: typed.clone()
+        lang: "ru"
+        category: "unit"
+        kind: .Negative
+        typed: typed.clone()
+        expected: typed.clone()
+    }
+}
+
+test "scorecard classifies outcomes and sums totals" {
+    let cases: Vec<kb.eval.EvalCase> = []
+    cases.push(case_typo("превет", "привет"))
+    cases.push(case_typo("пеиеключаттсч", "переключиться"))
+    cases.push(case_neg("кряква"))
+    let actuals: Vec<str> = []
+    actuals.push("привет")
+    actuals.push("переключиться")
+    actuals.push("вечером")
+    let score = kb.eval.score_cases(cases, actuals.clone())
+    assert score.total == 3
+    assert score.corrected == 2
+    assert score.kept == 0
+    assert score.rewritten_valid == 0
+    assert score.false_correction == 1
+    assert score.negative_kept == 0
+    assert score.positives() == 2
+    assert score.negatives() == 1
+
+    let kept_actuals: Vec<str> = []
+    kept_actuals.push("превет")
+    kept_actuals.push("переключилась")
+    kept_actuals.push("кряква")
+    let s2 = kb.eval.score_cases(cases, kept_actuals)
+    assert s2.kept == 1
+    assert s2.rewritten_valid == 1
+    assert s2.negative_kept == 1
+    assert s2.corrected == 0
+    assert s2.false_correction == 0
+}
+
+test "autocorrect corpus baseline quality" {
+    provide { std.sys.Host } {
+        let ru = kb.keyboard.load("data", kb.settings.defaults())?
+        kb.keyboard.set_language(mut ru, .Ru)
+        kb.keyboard.set_incognito(mut ru, true)
+        let en = kb.keyboard.load("data", kb.settings.defaults())?
+        kb.keyboard.set_language(mut en, .En)
+        kb.keyboard.set_incognito(mut en, true)
+        let cases: Vec<kb.eval.EvalCase> = kb.eval.curated_cases()
+        for c in kb.eval.synthetic_cases("ru", ru.ru_dict, kb.layout.layout(.Ru), 18) {
+            cases.push(c.clone())
+        }
+        for c in kb.eval.synthetic_cases("en", en.en_dict, kb.layout.layout(.En), 18) {
+            cases.push(c.clone())
+        }
+        let actuals: Vec<str> = []
+        let i: u64 = 0
+        while i < cases.len() {
+            let c = cases[i]
+            if c.lang == "ru" {
+                ru.editor.set_text(c.typed.clone())
+                let did = kb.keyboard.commit_current_word(mut ru)
+                if did {
+                    actuals.push(ru.editor.text.clone())
+                } else {
+                    actuals.push(c.typed.clone())
+                }
+            } else {
+                en.editor.set_text(c.typed.clone())
+                let did = kb.keyboard.commit_current_word(mut en)
+                if did {
+                    actuals.push(en.editor.text.clone())
+                } else {
+                    actuals.push(c.typed.clone())
+                }
+            }
+            i += 1
+        }
+        let score = kb.eval.score_cases(cases, actuals)
+        assert score.total >= 200
+        assert score.positives() + score.negatives() == score.total
+        assert score.corrected >= 140
+        assert score.false_correction <= 2
+    }
+}
