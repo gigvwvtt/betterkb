@@ -88,8 +88,11 @@ public final class DebugLog {
     }
 
     public static void d(String tag, String message) { log(LogLevel.DEBUG, tag, message, null); }
+    public static void d(String tag, String message, Throwable tr) { log(LogLevel.DEBUG, tag, message, tr); }
     public static void i(String tag, String message) { log(LogLevel.INFO, tag, message, null); }
+    public static void i(String tag, String message, Throwable tr) { log(LogLevel.INFO, tag, message, tr); }
     public static void w(String tag, String message) { log(LogLevel.WARN, tag, message, null); }
+    public static void w(String tag, String message, Throwable tr) { log(LogLevel.WARN, tag, message, tr); }
     public static void e(String tag, String message) { log(LogLevel.ERROR, tag, message, null); }
     public static void e(String tag, String message, Throwable tr) { log(LogLevel.ERROR, tag, message, tr); }
     public static void debug(String tag, String message) { d(tag, message); }
