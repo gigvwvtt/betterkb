@@ -105,27 +105,7 @@ final class KeyboardTouchRouter {
     private boolean candidateFlickHandled = false;
     private Runnable longPressCandidate;
     private Runnable longPressAccent;
-    private final Runnable candidateLongPressTask = () -> {
-        longPressCandidate = null;
-        if (candidateFlickHandled || !host.isReady()) return;
-        String word = downCandidateText;
-        if (word == null || word.isEmpty()) return;
-        int cp = word.codePointAt(0);
-        if (!Character.isLetter(cp)) return;
-        candidateLongPressed = true;
-        host.hapticLongPressTick();
-        if (host.engine().flag("flag_candidate_popover")) {
-            logPerf("candidate popover " + word);
-            host.feedback();
-            host.invalidate();
-            host.showCandidatePopover(word);
-        } else {
-            host.engine().blockWord(word);
-            logPerf("candidate forgotten " + word);
-            host.feedback();
-            host.invalidate();
-        }
-    };
+    private final Runnable candidateLongPressTask;
     private int pressedToolbar = -1;
     private int downToolbar = -1;
     private boolean tracking = false;
@@ -141,21 +121,7 @@ final class KeyboardTouchRouter {
     private int pendingAccentKeyIndex = -1;
     private List<String> accentOptions = Collections.emptyList();
     private final RectF accentRect = new RectF();
-    private final Runnable accentHoldTask = () -> {
-        longPressAccent = null;
-        if (!tracking || swiping || !host.isReady()) return;
-        Engine.Key key = keyAt(pendingAccentKeyIndex);
-        if (key == null) return;
-        List<String> opts;
-        if (key.kind == 14) {
-            opts = new ArrayList<>();
-            for (String symbol : PunctuationCycle.symbols()) opts.add(symbol);
-        } else {
-            opts = accents.alternatives(host.langCode(), key.label);
-            if (opts.isEmpty()) return;
-        }
-        openHoldPanel(pendingAccentKeyIndex, opts);
-    };
+    private final Runnable accentHoldTask;
     private int pressedAccent = -1;
     private int accentCols = 1;
     private Runnable longPressSpace;
@@ -185,6 +151,46 @@ final class KeyboardTouchRouter {
 
     KeyboardTouchRouter(Host host) {
         this.host = host;
+        this.candidateLongPressTask = this::handleCandidateLongPress;
+        this.accentHoldTask = this::handleAccentHold;
+    }
+
+    private void handleCandidateLongPress() {
+        longPressCandidate = null;
+        if (candidateFlickHandled || !host.isReady()) return;
+        String word = downCandidateText;
+        if (word == null || word.isEmpty()) return;
+        int cp = word.codePointAt(0);
+        if (!Character.isLetter(cp)) return;
+        candidateLongPressed = true;
+        host.hapticLongPressTick();
+        if (host.engine().flag("flag_candidate_popover")) {
+            logPerf("candidate popover " + word);
+            host.feedback();
+            host.invalidate();
+            host.showCandidatePopover(word);
+        } else {
+            host.engine().blockWord(word);
+            logPerf("candidate forgotten " + word);
+            host.feedback();
+            host.invalidate();
+        }
+    }
+
+    private void handleAccentHold() {
+        longPressAccent = null;
+        if (!tracking || swiping || !host.isReady()) return;
+        Engine.Key key = keyAt(pendingAccentKeyIndex);
+        if (key == null) return;
+        List<String> opts;
+        if (key.kind == 14) {
+            opts = new ArrayList<>();
+            for (String symbol : PunctuationCycle.symbols()) opts.add(symbol);
+        } else {
+            opts = accents.alternatives(host.langCode(), key.label);
+            if (opts.isEmpty()) return;
+        }
+        openHoldPanel(pendingAccentKeyIndex, opts);
     }
 
     int pressedKeyIndex() { return pressedKeyIndex; }
