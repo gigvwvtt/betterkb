@@ -374,15 +374,30 @@ def ime_shown_in_dumpsys(dumpsys, component):
 def parse_ime_window_bounds(dumpsys_window):
     lines = dumpsys_window.splitlines()
     for i, line in enumerate(lines):
-        if "Window{" not in line or "BetterKbService" not in line:
+        if "Window{" not in line or not (
+            "BetterKbService" in line or "InputMethod}" in line
+        ):
             continue
-        for j in range(i, min(i + 60, len(lines))):
+        block = lines[i:min(i + 80, len(lines))]
+        if not any("package=" + PKG in row for row in block):
+            continue
+        for row in block:
+            if not row.strip().startswith("Frames:"):
+                continue
             m = re.search(
-                r"m(?:Frame|Bounds)=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", lines[j]
+                r"frame=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", row
+            )
+            if m:
+                left, top, right, bottom = (int(v) for v in m.groups())
+                if right > left and bottom > top:
+                    return (left, top, right, bottom)
+        for row in block:
+            m = re.search(
+                r"m(?:Frame|Bounds)=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", row
             )
             if not m:
                 m = re.search(
-                    r"mBounds=Rect\((-?\d+), (-?\d+) - (-?\d+), (-?\d+)\)", lines[j]
+                    r"mBounds=Rect\((-?\d+), (-?\d+) - (-?\d+), (-?\d+)\)", row
                 )
             if m:
                 left, top, right, bottom = (int(v) for v in m.groups())
@@ -967,12 +982,25 @@ def self_test():
     )
     window_dump = (
         "Window{abc u0 ru.betterkb.mobile/ru.betterkb.mobile.BetterKbService}:\n"
+        "  package=ru.betterkb.mobile\n"
         "  mFrame=[0,1620][1080,2400]\n"
     )
     assert parse_ime_window_bounds(window_dump) == (0, 1620, 1080, 2400)
-    rect_dump = "Window{x BetterKbService}:\n  mBounds=Rect(0, 1000 - 1080, 2400)\n"
+    rect_dump = (
+        "Window{x BetterKbService}:\n  package=ru.betterkb.mobile\n"
+        "  mBounds=Rect(0, 1000 - 1080, 2400)\n"
+    )
     assert parse_ime_window_bounds(rect_dump) == (0, 1000, 1080, 2400)
     assert parse_ime_window_bounds("Window{other}:\n mFrame=[0,0][10,10]\n") is None
+    api35_dump = (
+        "  Window #8 Window{4e7d73 u0 InputMethod}:\n"
+        "    package=ru.betterkb.mobile appop=NONE\n"
+        "    Frames: parent=[0,94][1080,2400] display=[0,94][1080,2400] "
+        "frame=[0,1557][1080,2400] last=[0,1557][1080,2400]\n"
+    )
+    assert parse_ime_window_bounds(api35_dump) == (0, 1557, 1080, 2400)
+    other_ime = api35_dump.replace("ru.betterkb.mobile", "com.example.ime")
+    assert parse_ime_window_bounds(other_ime) is None
     skipped = Results()
     skipped.skip("ime", "unsupported")
     assert skipped.skipped == 1 and skipped.passed == 0 and skipped.failed == 0
