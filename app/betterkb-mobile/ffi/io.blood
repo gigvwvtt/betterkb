@@ -1,0 +1,24 @@
+namespace betterkb_mobile
+
+// FFI boundary helpers: UTF-8 argument decoding and output buffer copy.
+
+fn utf8_arg(raw: [u8]) -> Option<str> {
+    try {
+        .Some(std.text.from_utf8_slice(raw)?)
+    } catch {
+        std.Malformed { .. } => .None,
+    }
+}
+
+/// Write bytes of a string into an output buffer, returning the full byte length.
+fn write_out(s: str, mut out: [u8]) -> u64 {
+    let bytes = std.bytes.of_str(s)
+    let n = bytes.len()
+    let mut_i: u64 = 0
+    while mut_i < n && mut_i < out.len() {
+        out[mut_i] = bytes[mut_i]
+        mut_i += 1
+    }
+    n
+}
+

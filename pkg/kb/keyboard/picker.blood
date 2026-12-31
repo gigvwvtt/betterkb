@@ -1,0 +1,270 @@
+namespace kb.keyboard
+
+// Candidate selection, cycling and revert.
+
+/// Choose a candidate by its displayed text (robust against list refreshes).
+pub fn choose_candidate_text(mut k: Keyboard, text: str) -> bool {
+    let idx: i64 = -1
+    let i: u64 = 0
+    while i < k.candidates.len() {
+        if k.candidates[i] == text {
+            idx = i.to_i64()
+            break
+        }
+        i += 1
+    }
+    if idx < 0 {
+        return false
+    }
+    choose_candidate(mut k, idx.to_u64())
+}
+
+fn choose_swipe_candidate(mut k: Keyboard, index: u64) -> bool {
+    let s = match k.swipe.clone() {
+        .Some(v) => v,
+        .None => return false,
+    }
+    let new_cased = s.candidates[index].clone()
+    let new_text = "${s.lead}${new_cased}${s.trail}"
+    let expected = "${s.lead}${s.chosen}${s.trail}"
+    let current = kb.text.char_slice(k.editor.text, s.insert_start, s.insert_end)
+    if current != expected {
+        return false
+    }
+    k.editor.replace_range(s.insert_start, s.insert_end, new_text)
+    let top = s.candidates[0].clone()
+    let mut_ns = s
+    mut_ns.index = index
+    mut_ns.insert_end = mut_ns.insert_start + kb.text.char_count(mut_ns.lead) + kb.text.char_count(new_cased) + kb.text.char_count(mut_ns.trail)
+    mut_ns.chosen = new_cased
+    if top != mut_ns.chosen && can_learn(k) {
+        kb.swipe_rank.record_choice(mut k.choices, mut_ns.context_text.clone(), top, mut_ns.chosen.clone())
+    }
+    k.swipe = .Some(mut_ns)
+    true
+}
+
+fn choose_prediction_candidate(mut k: Keyboard, cand: str) -> bool {
+    let b = current_word_bounds(k)
+    let start = b.0
+    let end = b.1
+    let old = if start < end { kb.text.char_slice(k.editor.text, start, end) } else { "" }
+    let ctx_before = kb.text.char_slice(k.editor.text, 0, start)
+    let cp0 = if cand.is_empty() { 0 } else { kb.text.cp_index(cand, 0) }
+    if cp0 > 0x2000 && !kb.text.is_letter_cp(cp0) {
+        k.editor.replace_range(start, end, "${cand} ")
+        k.candidates.clear()
+        k.candidate_kind = .None
+        k.swipe = .None
+        refresh_candidates(mut k)
+        return true
+    }
+    // Preserve the user's capitalization (e.g. sentence-start "Прив" -> "Привет").
+    let old_first = if old.is_empty() { 0 } else { kb.text.cp_index(old, 0) }
+    let old_upper = old_first != 0 && old_first == kb.text.upper_cp(old_first) && old_first != kb.text.lower_cp(old_first)
+    let caps = k.caps_all || k.shift == .CapsLock
+    let chosen = if caps { kb.text.upper(cand.clone()) } else if old_upper { kb.text.cap_first(cand.clone()) } else { cand.clone() }
+    let txt = "${chosen} "
+    k.editor.replace_range(start, end, txt)
+    clear_word_taps(mut k)
+    if can_learn(k) {
+        kb.swipe_rank.record_typed_choice(mut k.choices, ctx_before, old, chosen)
+    }
+    k.swipe = .None
+    k.has_autocorrect = false
+    k.kept_typed = .None
+    refresh_candidates(mut k)
+    true
+}
+
+fn choose_next_word_candidate(mut k: Keyboard, cand: str) -> bool {
+    let tb = k.editor.text_before_cursor()
+    let cap = sentence_start(tb)
+    let w = if cap { kb.text.cap_first(cand) } else { cand }
+    k.editor.insert("${w} ")
+    k.swipe = .None
+    k.has_autocorrect = false
+    k.kept_typed = .None
+    refresh_candidates(mut k)
+    true
+}
+
+fn choose_clipboard_candidate(mut k: Keyboard, cand: str) -> bool {
+    k.editor.insert(cand)
+    k.candidates.clear()
+    k.candidate_kind = .None
+    k.swipe = .None
+    k.kept_typed = .None
+    refresh_candidates(mut k)
+    true
+}
+
+pub fn choose_candidate(mut k: Keyboard, index: u64) -> bool {
+    if !k.allows_words || index >= k.candidates.len() {
+        return false
+    }
+    if k.candidate_kind != .Swipe {
+        k.previous_word = .None
+    }
+    k.kept_typed = .None
+    match k.candidate_kind {
+        .Swipe => choose_swipe_candidate(mut k, index),
+        .Predictions => choose_prediction_candidate(mut k, k.candidates[index].clone()),
+        .NextWord => choose_next_word_candidate(mut k, k.candidates[index].clone()),
+        .Clipboard => choose_clipboard_candidate(mut k, k.candidates[index].clone()),
+        .None => false,
+    }
+}
+
+fn rotate_left(mut v: Vec<str>) {
+    if v.len() <= 1 {
+        return
+    }
+    let first = v[0].clone()
+    let out: Vec<str> = []
+    for i in 1..v.len() {
+        out.push(v[i].clone())
+    }
+    out.push(first)
+    v.clear()
+    for x in move out {
+        v.push(x)
+    }
+}
+
+fn rotate_right(mut v: Vec<str>) {
+    if v.len() <= 1 {
+        return
+    }
+    let n = v.len()
+    let last = v[n - 1].clone()
+    let out: Vec<str> = [last]
+    for i in 0..(n - 1) {
+        out.push(v[i].clone())
+    }
+    v.clear()
+    for x in move out {
+        v.push(x)
+    }
+}
+pub fn cycle_candidate(mut k: Keyboard, delta: i32) -> bool {
+    if !k.allows_words {
+        return false
+    }
+    let bounds = current_word_bounds(k)
+    let active_word = bounds.0 < bounds.1
+    let active_swipe = k.candidate_kind == .Swipe && !k.candidates.is_empty()
+    if !active_word && !active_swipe {
+        if cycle_trailing_punctuation(mut k, delta) {
+            return true
+        }
+    }
+    if k.candidate_kind != .Swipe && k.previous_word.is_some() {
+        if cycle_previous_word(mut k, delta) {
+            return true
+        }
+    }
+    if k.candidates.is_empty() {
+        return false
+    }
+    if k.candidate_kind == .Swipe {
+        let len = k.candidates.len()
+        let opt = k.swipe.clone()
+        match opt {
+            .Some(s) => {
+                let cur = s.index
+                let mut_idx: i64 = cur.to_i64() + delta.to_i64()
+                if mut_idx < 0 || mut_idx >= len.to_i64() {
+                    return true
+                }
+                let target = mut_idx.to_u64()
+                let mut_ns = s
+                mut_ns.index = target
+                k.swipe = .Some(mut_ns)
+                return choose_candidate(mut k, target)
+            }
+            .None => {}
+        }
+    }
+    if delta >= 0 {
+        rotate_left(mut k.candidates)
+    } else {
+        rotate_right(mut k.candidates)
+    }
+    if k.candidate_kind == .Predictions && !k.candidates.is_empty() {
+        // Emoji candidates sit in the same row but cannot replace a typed word.
+        // Keep rotating in the requested direction until a word candidate is first.
+        let n = k.candidates.len()
+        let skipped: u64 = 0
+        while skipped < n && !starts_with_letter(k.candidates[0]) {
+            if delta >= 0 {
+                rotate_left(mut k.candidates)
+            } else {
+                rotate_right(mut k.candidates)
+            }
+            skipped += 1
+        }
+        let b = current_word_bounds(k)
+        if b.0 < b.1 {
+            let old = kb.text.char_slice(k.editor.text, b.0, b.1)
+            let cand = k.candidates[0].clone()
+            let cp0 = if cand.is_empty() { 0 } else { kb.text.cp_index(cand, 0) }
+            if cp0 != 0 && kb.text.is_letter_cp(cp0) {
+                let old_first = if old.is_empty() { 0 } else { kb.text.cp_index(old, 0) }
+                let old_upper = old_first != 0 && old_first == kb.text.upper_cp(old_first) && old_first != kb.text.lower_cp(old_first)
+                let caps = k.caps_all || k.shift == .CapsLock
+                let chosen = if caps { kb.text.upper(cand) } else if old_upper { kb.text.cap_first(cand) } else { cand }
+                k.editor.replace_range(b.0, b.1, chosen)
+                k.kept_typed = .None
+            }
+        }
+    }
+    true
+}
+
+pub fn next_suggestion(mut k: Keyboard) -> bool {
+    cycle_candidate(mut k, 1)
+}
+
+pub fn previous_suggestion(mut k: Keyboard) -> bool {
+    cycle_candidate(mut k, -1)
+}
+
+/// Revert the last swipe word or autocorrection (records a revert in preferences).
+pub fn revert(mut k: Keyboard) -> bool {
+    match k.swipe.clone() {
+        .Some(s) => {
+            let n = kb.text.char_count(k.editor.text)
+            k.editor.replace_range(0, n, s.pre_text.clone())
+            k.editor.set_cursor(s.pre_sel)
+            if !k.incognito {
+                let _ = kb.swipe_rank.record_revert(mut k.choices, s.chosen)
+            }
+            k.swipe = .None
+            k.previous_word = .None
+            k.kept_typed = .None
+            k.candidates.clear()
+            k.candidate_kind = .None
+            k.has_autocorrect = false
+            refresh_candidates(mut k)
+            return true
+        }
+        .None => {}
+    }
+    if k.has_autocorrect {
+        let cur = kb.text.char_slice(k.editor.text, k.autocorrect_start, k.autocorrect_end)
+        if cur == k.autocorrect_to {
+            k.editor.replace_range(k.autocorrect_start, k.autocorrect_end, k.autocorrect_from.clone())
+            if !k.incognito {
+                let _ = kb.swipe_rank.record_revert(mut k.choices, k.autocorrect_to.clone())
+            }
+            k.previous_word = .None
+            k.kept_typed = .None
+            k.has_autocorrect = false
+            refresh_candidates(mut k)
+            return true
+        }
+        k.has_autocorrect = false
+    }
+    false
+}

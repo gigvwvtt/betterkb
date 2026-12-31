@@ -1,0 +1,77 @@
+namespace betterkb
+
+// CLI simulation, helper and REPL tests.
+
+test "type_text types Russian and English with autocorrect" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        st.language = "ru"
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        betterkb.type_text(mut k, "превет ")
+        assert kb.keyboard.text_of(k) == "Привет "
+        kb.keyboard.set_language(mut k, .En)
+        k.editor.clear()
+        betterkb.type_text(mut k, "helllo ")
+        assert kb.keyboard.text_of(k) == "Hello "
+    }
+}
+
+test "multilingual helpers, fonts and emoji model are wired" {
+    provide { std.sys.Host } {
+        let feats = betterkb.features_text()
+        assert feats.contains("49 language")
+        assert feats.contains("emoji_net")
+        let cfg = match betterkb.dict_config("data", "de-DE") {
+            .Some(c) => c,
+            .None => { assert(false); return }
+        }
+        assert cfg.0 == "data/dicts/de.txt"
+        assert kb.text.char_count(cfg.1) > 26
+        let ls = kb.languages.load_registry("data")?
+        assert ls.len() == 49
+        let de = match kb.languages.find_language(ls, "de") { .Some(l) => l, .None => { assert(false); return } }
+        let lt = betterkb.layout_text(kb.layout.Layout.for_language(de))
+        assert lt.contains("row: q w e r t z")
+        assert kb.fonts.all().len() == 17
+        let ed = kb.emoji_ml.load_dictionary("data/ml/emoji_dictionary.cereal")
+        assert ed.is_some()
+        let em = kb.emoji_ml.load_keywords("data/ml/emoji_keywords.cereal")
+        assert em.is_some()
+    }
+}
+
+test "ideal trace and repl commands" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        st.language = "ru"
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        let r1 = betterkb.repl_command(mut k, "type привет")
+        assert kb.keyboard.text_of(k) == "Привет"
+        let r2 = betterkb.repl_command(mut k, "key space")
+        assert kb.keyboard.text_of(k) == "Привет "
+        let r3 = betterkb.repl_command(mut k, "swipe кот")
+        assert kb.keyboard.text_of(k) == "Привет кот " || kb.keyboard.text_of(k) == "Привет кот"
+        let _ = betterkb.repl_command(mut k, "clear")
+        let _ = betterkb.repl_command(mut k, "type прив")
+        let _ = betterkb.repl_command(mut k, "choose 0")
+        assert kb.keyboard.text_of(k) == "Привет "
+        let r4 = betterkb.repl_command(mut k, "theme Midnight")
+        assert r4.0.contains("midnight")
+        let r5 = betterkb.repl_command(mut k, "quit")
+        assert r5.1
+        let _ = (r1, r2, r3)
+        let _ = betterkb.repl_command(mut k, "clear")
+        k.defer_candidates = true
+        betterkb.type_text(mut k, "привет")
+        assert k.candidates.is_empty()
+        k.defer_candidates = false
+        kb.keyboard.refresh_candidates(mut k)
+        assert kb.keyboard.text_of(k) == "Привет"
+        assert k.candidates.len() > 0
+        let b = betterkb.bench_one(mut k, "tap_typing_deferred_candidates", 2)
+        assert b.0 > 0 && b.1 == 2
+    }
+}
+

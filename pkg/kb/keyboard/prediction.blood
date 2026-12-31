@@ -1,0 +1,268 @@
+namespace kb.keyboard
+
+// Next-word prediction sources for Russian RNW2 and English nwpv3 models.
+
+fn trim_word_token(s: str) -> str {
+    let cs = kb.text.to_chars(s)
+    let out: Vec<u32> = []
+    for c in cs {
+        if kb.text.is_letter_cp(c) || c == '\'' || c == 8217 || c == '-' {
+            out.push(c)
+        }
+    }
+    kb.text.lower(kb.text.from_chars(out.view_of()))
+}
+
+fn en_learn_context(mut k: Keyboard, text: str) {
+    let trimmed = text.trim()
+    let words = kb.text.split_ws(trimmed)
+    if words.len() < 2 {
+        return
+    }
+    let w1 = trim_word_token(words[words.len() - 2])
+    let w2 = trim_word_token(words[words.len() - 1])
+    if w1.is_empty() || w2.is_empty() {
+        return
+    }
+    let n = kb.text.char_count(text)
+    let tail = if n > 32 { kb.text.char_slice(text, n - 32, n) } else { text.clone() }
+    if tail == k.en_next.last_learned_context {
+        return
+    }
+    k.en_next.last_learned_context = tail
+    k.en_next.learned.learn(w1, w2)
+}
+
+fn en_hints(prev: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if prev == "i" {
+        for w in ["am", "have", "will", "can", "need", "want", "think", "know", "was", "love", "don't"] {
+            out.push(w.clone())
+        }
+    } else if prev == "you" {
+        for w in ["are", "can", "will", "have", "know", "want", "should", "don't"] {
+            out.push(w.clone())
+        }
+    } else if prev == "how" {
+        for w in ["are", "do", "to", "much", "many"] {
+            out.push(w.clone())
+        }
+    } else if prev == "thank" {
+        out.push("you")
+    } else if prev == "good" {
+        for w in ["morning", "night", "luck", "idea", "job", "to"] {
+            out.push(w.clone())
+        }
+    } else if prev == "see" {
+        out.push("you")
+    } else if prev == "what" {
+        for w in ["is", "are", "do", "time"] {
+            out.push(w.clone())
+        }
+    } else if prev == "where" {
+        for w in ["are", "is"] {
+            out.push(w.clone())
+        }
+    } else if prev == "can" {
+        for w in ["you", "i"] {
+            out.push(w.clone())
+        }
+    } else if prev == "do" {
+        for w in ["you", "not"] {
+            out.push(w.clone())
+        }
+    } else if prev == "are" {
+        out.push("you")
+    }
+    out
+}
+
+fn en_context_words(k: Keyboard, text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let trimmed = text.trim()
+    let words = kb.text.split_ws(trimmed)
+    if words.is_empty() {
+        return out
+    }
+    let prev = trim_word_token(words[words.len() - 1])
+    if prev.is_empty() {
+        return out
+    }
+    for w in k.en_next.learned.after(prev.clone()) {
+        if out.len() >= 12 {
+            break
+        }
+        push_unique(mut out, w)
+    }
+    match k.en_model {
+        .Some(m) => {
+            for h in m.hint(prev.clone()) {
+                if out.len() >= 12 {
+                    break
+                }
+                push_unique(mut out, kb.text.lower(h))
+            }
+        }
+        .None => {
+            for h in en_hints(prev) {
+                if out.len() >= 12 {
+                    break
+                }
+                push_unique(mut out, h)
+            }
+        }
+    }
+    out
+}
+
+fn en_prev_word(text: str) -> str {
+    let trimmed = text.trim()
+    let words = kb.text.split_ws(trimmed)
+    if words.is_empty() {
+        return ""
+    }
+    trim_word_token(words[words.len() - 1])
+}
+
+fn ru_next_candidates(mut k: Keyboard, tb: str, cap: bool) -> Vec<str> {
+    let list: Vec<str> = []
+    match k.ru_next.predict(tb, cap, can_learn(k), k.blocked.set.clone()) {
+        .Some(ws) => {
+            for w in ws {
+                let c = if cap { kb.text.cap_first(w) } else { w }
+                if k.blocked.is_available(c, k.user_words) {
+                    push_unique(mut list, c)
+                }
+            }
+        }
+        .None => {}
+    }
+    list
+}
+
+fn en_next_candidates(mut k: Keyboard, tb: str, cap: bool) -> Vec<str> {
+    let list: Vec<str> = []
+    let prev = en_prev_word(tb)
+    let mut_used_model = false
+    match k.en_model {
+        .Some(m) => {
+            mut_used_model = true
+            match kb.en_next.predict(m, mut k.en_next.learned, tb, cap, can_learn(k), k.blocked.set.clone()) {
+                .Some(ws) => {
+                    for w in ws {
+                        if k.blocked.is_available(w.clone(), k.user_words) {
+                            push_unique(mut list, w)
+                        }
+                    }
+                }
+                .None => {}
+            }
+        }
+        .None => {}
+    }
+    if !mut_used_model {
+        if can_learn(k) {
+            en_learn_context(mut k, tb)
+        }
+        // learned pairs first
+        if !prev.is_empty() {
+            for w in k.en_next.learned.after(prev.clone()) {
+                if list.len() >= 3 {
+                    break
+                }
+                let c = if cap { kb.text.cap_first(w.clone()) } else { w.clone() }
+                if !k.blocked.is_available(c.clone(), k.user_words) {
+                    continue
+                }
+                if !prev.is_empty() && kb.text.lower(c.clone()) == prev {
+                    continue
+                }
+                push_unique(mut list, c)
+            }
+            for h in en_hints(prev.clone()) {
+                if list.len() >= 3 {
+                    break
+                }
+                if kb.text.lower(h.clone()) == prev {
+                    continue
+                }
+                let c = if cap { kb.text.cap_first(h) } else { h }
+                if k.blocked.is_available(c.clone(), k.user_words) {
+                    push_unique(mut list, c)
+                }
+            }
+        }
+        // unigram frequency fallback from the top of en_50k
+        let mut_scan: u64 = 0
+        for e in k.en_dict.entries {
+            if list.len() >= 3 || mut_scan > 4000 {
+                break
+            }
+            if e.rare || e.user {
+                continue
+            }
+            mut_scan += 1
+            if kb.text.char_count(e.text) < 2 {
+                continue
+            }
+            if kb.text.lower(e.text) == prev {
+                continue
+            }
+            let c = if cap { kb.text.cap_first(e.text) } else { e.text.clone() }
+            if k.blocked.is_available(c.clone(), k.user_words) {
+                push_unique(mut list, c)
+            }
+        }
+    }
+    list
+}
+
+fn insert_next_emoji(k: Keyboard, tb: str, move list: Vec<str>) -> Vec<str> {
+    if !k.settings.emoji_suggestions {
+        return list
+    }
+    let em = match kb.row_logic.previous_word(tb) {
+        .Some(prev_w) => match k.emoji_rules.for_word(prev_w) {
+            .Some(em) => em,
+            .None => return list,
+        },
+        .None => return list,
+    }
+    for w in list {
+        if w == em {
+            return list
+        }
+    }
+    let out: Vec<str> = []
+    if list.is_empty() {
+        out.push(em)
+    } else {
+        out.push(list[0].clone())
+        out.push(em)
+        for i in 1..list.len() {
+            out.push(list[i].clone())
+        }
+    }
+    out
+}
+
+fn predict_next_word(mut k: Keyboard) {
+    k.candidates.clear()
+    k.candidate_kind = .None
+    if !k.settings.next_word_predictions || !k.allows_words {
+        return
+    }
+    let tb = k.editor.text_before_cursor()
+    if tb.is_empty() || !ends_with_ws(tb) {
+        return
+    }
+    let cap = sentence_start(tb)
+    let list = match k.lang {
+        .Ru => ru_next_candidates(mut k, tb, cap),
+        .En => en_next_candidates(mut k, tb, cap),
+    }
+    k.candidates = insert_next_emoji(k, tb, move list)
+    if !k.candidates.is_empty() {
+        k.candidate_kind = .NextWord
+    }
+}

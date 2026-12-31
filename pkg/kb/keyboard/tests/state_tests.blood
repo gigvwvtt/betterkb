@@ -1,0 +1,166 @@
+namespace kb.keyboard
+
+// Tests for incognito mode, prefix candidates and learned-word removal.
+
+test "incognito blocks auto-learned words and choice records" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let _ = st.set_bool("autocorrect", false)
+        let k = kb.keyboard.load("data", st.clone())?
+        kb.keyboard.set_language(mut k, .En)
+        kb.keyboard.set_incognito(mut k, true)
+        assert k.incognito
+        assert k.allows_learning
+        assert !kb.keyboard.can_learn(k)
+        for w in ["zxq", "qwf"] {
+            for c in w.chars() {
+                let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+            }
+            let _ = kb.keyboard.tap_key(mut k, "space")
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert k.learned_words.len() == 0
+        assert k.en_dict.lookup("zxq") is .None
+        assert k.en_dict.lookup("qwf") is .None
+        assert k.pending_learn is .None
+
+        // Turning incognito off restores normal learning.
+        let k2 = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k2, .En)
+        for c in "zxq".chars() {
+            let _ = kb.keyboard.tap_key(mut k2, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k2, "space")
+        for c in "qwf".chars() {
+            let _ = kb.keyboard.tap_key(mut k2, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k2, "space")
+        assert k2.learned_words.contains_str("zxq")
+        match k2.en_dict.lookup("zxq") {
+            .Some(id) => assert k2.en_dict.entries[id].user,
+            .None => assert false,
+        }
+    }
+}
+
+test "incognito blocks autocorrect and swipe choice records" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st.clone())?
+        kb.keyboard.set_language(mut k, .En)
+        kb.keyboard.set_incognito(mut k, true)
+        for c in "helllo".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "hello "
+        assert k.choices.counts.len() == 0
+        assert k.choices.last.len() == 0
+        assert k.choices.revert.len() == 0
+        kb.keyboard.revert(mut k)
+        assert k.choices.revert.len() == 0
+
+        // Swipe candidate choice stays unrecorded while incognito is on.
+        let k2 = kb.keyboard.load("data", st.clone())?
+        kb.keyboard.set_language(mut k2, .En)
+        kb.keyboard.set_incognito(mut k2, true)
+        let sl = match kb.keyboard.swipe_layout(k2) { .Some(v) => v, .None => return }
+        let xs: Vec<f64> = []
+        let ys: Vec<f64> = []
+        for c in "hello".chars() {
+            let idx = kb.swipe.alpha_index_of(kb.text.EN_ALPHABET, c)
+            let iu = idx.to_u64()
+            let x = sl.x[iu] * sl.width
+            let y = sl.y[iu] * sl.height
+            if !xs.is_empty() {
+                let px = xs[xs.len() - 1]
+                let py = ys[ys.len() - 1]
+                for t in 1..8 {
+                    let f = t.to_f64() / 8.0
+                    xs.push(px + (x - px) * f)
+                    ys.push(py + (y - py) * f)
+                }
+            }
+            xs.push(x)
+            ys.push(y)
+        }
+        let _ = kb.keyboard.swipe_points(mut k2, xs.view_of(), ys.view_of(), 400)
+        if k2.candidates.len() > 1 {
+            assert kb.keyboard.choose_candidate(mut k2, 1)
+            assert k2.choices.counts.len() == 0
+            assert k2.choices.last.len() == 0
+        }
+
+        // Normal typing still records choices when incognito is off.
+        let k3 = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k3, .En)
+        for c in "helllo".chars() {
+            let _ = kb.keyboard.tap_key(mut k3, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k3, "space")
+        assert kb.keyboard.text_of(k3) == "hello "
+        assert k3.choices.counts.len() > 0
+    }
+}
+
+test "common Russian prefix yields up to 20 unique prediction candidates" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let _ = st.set_bool("emoji_suggestions", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        for c in "прив".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        assert kb.keyboard.text_of(k) == "прив"
+        assert k.candidate_kind == .Predictions
+        assert k.candidates.len() > 6
+        assert k.candidates.len() >= 15
+        assert k.candidates.len() <= 20
+        for i in 0..k.candidates.len() {
+            assert kb.text.is_letter_cp(kb.text.cp_index(k.candidates[i], 0))
+            let ci = kb.text.lower(k.candidates[i].clone())
+            for j in (i + 1)..k.candidates.len() {
+                assert ci != kb.text.lower(k.candidates[j].clone())
+            }
+        }
+    }
+}
+
+test "learned words removal preserves manual user words" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let _ = st.set_bool("autocorrect", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .En)
+        kb.keyboard.add_user_word(mut k, "manualword")
+        let _ = k.en_dict.add_user_word("learnedword", kb.dictionary.USER_LEARNED_WEIGHT, .None)
+        let _ = k.learned_words.insert("learnedword")
+        assert k.user_words.contains_str("manualword")
+        assert k.learned_words.contains_str("learnedword")
+
+        assert kb.keyboard.remove_learned_word(mut k, "learnedword")
+        assert !k.learned_words.contains_str("learnedword")
+        assert k.en_dict.lookup("learnedword") is .None
+        assert k.user_words.contains_str("manualword")
+        assert k.en_dict.lookup("manualword") is .Some(_)
+        assert !kb.keyboard.remove_learned_word(mut k, "manualword")
+        assert k.en_dict.lookup("manualword") is .Some(_)
+        assert k.user_words.contains_str("manualword")
+
+        let _ = k.en_dict.add_user_word("autoone", kb.dictionary.USER_LEARNED_WEIGHT, .None)
+        let _ = k.learned_words.insert("autoone")
+        let _ = k.en_dict.add_user_word("autotwo", kb.dictionary.USER_LEARNED_WEIGHT, .None)
+        let _ = k.learned_words.insert("autotwo")
+        assert kb.keyboard.clear_learned_words(mut k)
+        assert k.learned_words.len() == 0
+        assert k.en_dict.lookup("autoone") is .None
+        assert k.en_dict.lookup("autotwo") is .None
+        assert k.en_dict.lookup("manualword") is .Some(_)
+        assert k.user_words.contains_str("manualword")
+    }
+}

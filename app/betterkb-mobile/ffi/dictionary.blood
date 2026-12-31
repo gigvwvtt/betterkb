@@ -1,0 +1,73 @@
+namespace betterkb_mobile
+
+// C ABI user-dictionary and blocked-word exports.
+
+@export("bkb_add_word")
+pub fn bkb_add_word(h: u64, word_raw: [u8]) -> u64 {
+    let w = match utf8_arg(word_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        kb.keyboard.add_user_word(mut e.k, w.clone())
+        1
+    })
+}
+
+@export("bkb_remove_word")
+pub fn bkb_remove_word(h: u64, word_raw: [u8]) -> u64 {
+    let w = match utf8_arg(word_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        let ok = kb.keyboard.remove_user_word(mut e.k, w.clone())
+        if ok { 1 } else { 0 }
+    })
+}
+
+@export("bkb_remove_learned_word")
+pub fn bkb_remove_learned_word(h: u64, word_raw: [u8]) -> u64 {
+    let w = match utf8_arg(word_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        let ok = kb.keyboard.remove_learned_word(mut e.k, w.clone())
+        if ok { 1 } else { 0 }
+    })
+}
+
+@export("bkb_clear_learned_words")
+pub fn bkb_clear_learned_words(h: u64) -> u64 {
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        let _ = kb.keyboard.clear_learned_words(mut e.k)
+        1
+    })
+}
+
+@export("bkb_block_word")
+pub fn bkb_block_word(h: u64, word_raw: [u8]) -> u64 {
+    let w = match utf8_arg(word_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        kb.keyboard.block_word(mut e.k, w.clone())
+        1
+    })
+}
+
+@export("bkb_unblock_word")
+pub fn bkb_unblock_word(h: u64, word_raw: [u8]) -> u64 {
+    let w = match utf8_arg(word_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        let ok = kb.keyboard.unblock_word(mut e.k, w.clone())
+        if ok { 1 } else { 0 }
+    })
+}
+
+

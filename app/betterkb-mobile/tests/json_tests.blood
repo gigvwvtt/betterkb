@@ -1,0 +1,139 @@
+namespace betterkb_mobile
+
+// Tests for JSON quoting, state snapshots and fast delta serialization.
+
+test "json_quote escapes control and quote characters" {
+    assert json_quote("a\"b") == "\"a\\\"b\""
+    assert json_quote("line\n") == "\"line\\n\""
+    assert json_quote("привет") == "\"привет\""
+}
+
+test "fast delta serializes only the changed suffix with utf16 prefix" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data", kb.settings.defaults())?
+        kb.keyboard.set_language(mut k, .Ru)
+        k.editor.clear()
+        k.editor.insert("привет")
+        let appended = fast_delta_json(k, "прив", "привет")
+        assert appended.contains("\"p\":4")
+        assert appended.contains("\"old_len\":4")
+        assert appended.contains("\"s\":\"ет\"")
+        k.editor.clear()
+        k.editor.insert("приве")
+        let deleted = fast_delta_json(k, "привет", "приве")
+        assert deleted.contains("\"p\":5")
+        assert deleted.contains("\"old_len\":6")
+        assert deleted.contains("\"s\":\"\"")
+        k.editor.clear()
+        k.editor.insert("a😀x")
+        let emoji = fast_delta_json(k, "a😀", "a😀x")
+        assert emoji.contains("\"p\":3")
+        assert emoji.contains("\"old_len\":3")
+        assert emoji.contains("\"s\":\"x\"")
+        let long = ""
+        let n: u64 = 0
+        while n < 1000 {
+            long.push("а")
+            n += 1
+        }
+        let next = "${long}б"
+        let small = fast_delta_json(k, long, next)
+        assert small.len() < 400
+        assert small.contains("\"s\":\"б\"")
+    }
+}
+
+
+test "context fix json includes old/new range and null when absent" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        assert context_fix_json(k) == "null"
+        let full_before = state_json(k)
+        assert full_before.contains("\"multipleSpaceTapAddsPunctuation\":true")
+        assert full_before.contains("\"context_fix\":null")
+        kb.keyboard.insert_text(mut k, "я ни п")
+        let json = context_fix_json(k)
+        assert json.contains("\"old\":\"ни\"")
+        assert json.contains("\"new\":\"не\"")
+        assert json.contains("\"start\":2")
+        assert json.contains("\"end\":4")
+        let full_after = state_json(k)
+        assert full_after.contains("\"context_fix\":{\"old\":\"ни\"")
+        let fast_after = fast_state_json(k)
+        assert fast_after.contains("\"context_fix\":{\"old\":\"ни\"")
+    }
+}
+
+
+test "state json exposes clipboard entries and pin export works" {
+    let h = bkb_open("data", "ru")
+    assert h != 0u64
+    assert bkb_remember_clip(h, "clip a", 100) == 1u64
+    assert bkb_set_clipboard_pin(h, "clip a", 1) == 1u64
+    let buf = [0u8; 65536]
+    let n = bkb_state(h, mut buf)
+    let json = std.text.from_utf8_slice(buf[0..n]) catch {
+        std.Malformed { .. } => {
+            assert false
+            return
+        }
+    }
+    assert json.contains("\"clipboard\":[\"clip a\"]")
+    assert json.contains("\"clipboard_entries\":[{\"text\":\"clip a\",\"time\":100,\"pinned\":true}]")
+    assert bkb_set_clipboard_pin(h, "missing", 1) == 0u64
+    bkb_close(h)
+}
+
+
+
+test "incognito state json and learned words listing" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let _ = st.set_bool("autocorrect", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .En)
+        let before = state_json(k)
+        assert before.contains("\"incognito\":false")
+        assert before.contains("\"learned_words\":[")
+        kb.keyboard.set_incognito(mut k, true)
+        let on = state_json(k)
+        assert on.contains("\"incognito\":true")
+        for c in "zxq".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        for c in "qwf".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert k.learned_words.len() == 0
+        kb.keyboard.set_incognito(mut k, false)
+        for c in "qqq".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        for c in "zzz".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert k.learned_words.contains_str("qqq")
+        assert state_json(k).contains("\"learned_words\":[\"qqq\"]")
+    }
+}
+
+test "themes_json serializes every theme through the shared writer" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data", kb.settings.defaults())?
+        let json = themes_json(k)
+        assert json.starts_with("[{\"key\":\"fresh\"")
+        assert json.ends_with("}]")
+        assert json.contains("\"companion_is_dark\":")
+        assert json.split("\"key\":").len() - 1 == k.themes.themes.len()
+    }
+}
+
+

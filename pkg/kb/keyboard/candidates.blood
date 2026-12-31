@@ -1,0 +1,254 @@
+namespace kb.keyboard
+
+// Candidate pipeline: dictionary lookup helpers, prediction refresh and tap-error ranking.
+
+fn dict_prefix(k: Keyboard, prefix: str, max: u64) -> Vec<str> {
+    match k.lang {
+        .Ru => k.ru_dict.suggest_prefix(prefix, max),
+        .En => k.en_dict.suggest_prefix(prefix, max),
+    }
+}
+
+fn dict_fuzzy(k: Keyboard, word: str, max: u64, max_dist: u64, scan: u64) -> Vec<(str, u64)> {
+    match k.lang {
+        .Ru => k.ru_dict.suggest_fuzzy(word, max, max_dist, scan),
+        .En => k.en_dict.suggest_fuzzy(word, max, max_dist, scan),
+    }
+}
+
+fn dict_contains(k: Keyboard, word: str) -> bool {
+    if k.blocked.is_blocked(word) {
+        return false
+    }
+    match k.lang {
+        .Ru => k.ru_dict.contains(word) || k.ru_dict.is_common(word),
+        .En => k.en_dict.contains(word) || k.en_dict.is_common(word),
+    }
+}
+
+fn dict_word_cost(k: Keyboard, word: str) -> Option<f64> {
+    match k.lang {
+        .Ru => match k.ru_dict.lookup(word) {
+            .Some(id) => .Some(k.ru_dict.entries[id].cost),
+            .None => .None,
+        },
+        .En => match k.en_dict.lookup(word) {
+            .Some(id) => .Some(k.en_dict.entries[id].cost),
+            .None => .None,
+        },
+    }
+}
+
+fn filter_blocked(k: Keyboard, words: Vec<str>) -> Vec<str> {
+    k.blocked.filter_candidates(words.view_of(), k.user_words)
+}
+
+fn prefix_candidates(k: Keyboard, lc: str) -> Vec<str> {
+    let raw: Vec<str> = []
+    for w in dict_prefix(k, lc, 32) {
+        let lw = kb.text.lower(w)
+        if lw != lc {
+            push_unique(mut raw, w)
+            if raw.len() >= MAX_PREDICTION_CANDIDATES {
+                break
+            }
+        }
+    }
+    raw
+}
+
+fn append_fuzzy_candidates(k: Keyboard, lc: str, mut raw: Vec<str>) {
+    if raw.len() >= MAX_PREDICTION_CANDIDATES {
+        return
+    }
+    let maxd = if kb.text.char_count(lc) <= 4 { 1 } else { 2 }
+    for pair in dict_fuzzy(k, lc.clone(), 24, maxd, 3000) {
+        let lw = kb.text.lower(pair.0)
+        if lw != lc {
+            push_unique(mut raw, pair.0.clone())
+            if raw.len() >= MAX_PREDICTION_CANDIDATES {
+                break
+            }
+        }
+    }
+}
+
+fn corrected_candidates(k: Keyboard, word: str, raw: Vec<str>) -> Vec<str> {
+    let cased_raw = kb.row_logic.in_text_case(raw.view_of(), word)
+    // WaveRowLogic.corrections/RULES_CURRENT: known-only, clean junk,
+    // filter blocked, fix casing.
+    let corrected = match k.lang {
+        .Ru => kb.row_logic.corrections(cased_raw.view_of(), 0, k.ru_dict, k.user_words, k.blocked, true, 1),
+        .En => kb.row_logic.corrections(cased_raw.view_of(), 0, k.en_dict, k.user_words, k.blocked, false, 1),
+    }
+    let mut_emoji: Option<str> = .None
+    if k.settings.emoji_suggestions {
+        match k.emoji_rules.for_word(word) {
+            .Some(e) => mut_emoji = .Some(e),
+            .None => {}
+        }
+    }
+    kb.row_logic.with_emoji(corrected.words.view_of(), 0, mut_emoji).entries
+}
+
+fn add_split_candidates(k: Keyboard, lc: str, ctx_before: str, mut list: Vec<str>) {
+    if k.lang != .Ru || kb.text.char_count(lc) < 5 {
+        return
+    }
+    let ln = kb.text.char_count(lc)
+    let pos: u64 = 2
+    while pos <= ln - 2 {
+        let a = kb.text.char_slice(lc, 0, pos)
+        let b = kb.text.char_slice(lc, pos, ln)
+        if k.ru_dict.is_common(a) && k.ru_dict.is_common(b) {
+            let joined = "${a} ${b}"
+            if kb.row_logic.split_fits(joined, ctx_before, k.ru_dict, k.ru_next) {
+                push_unique(mut list, joined)
+            }
+        }
+        pos += 1
+    }
+}
+
+fn rerank_candidates(k: Keyboard, lc: str, ctx_before: str, move list: Vec<str>) -> Vec<str> {
+    let out = if k.lang == .Ru {
+        kb.row_logic.rerank(list.view_of(), 0, ctx_before.clone(), k.ru_next)
+    } else {
+        list
+    }
+    // Missing-space suggestions ("приветмир" -> "привет мир").
+    add_split_candidates(k, lc, ctx_before, mut out)
+    out
+}
+
+/// Recompute the candidate row for the current word or the next-word context.
+pub fn refresh_candidates(mut k: Keyboard) {
+    k.perf = ""
+    k.context_fix = .None
+    if k.swipe.is_some() {
+        return
+    }
+    if k.defer_candidates {
+        return
+    }
+    k.candidates.clear()
+    k.candidate_kind = .None
+    if k.editor.has_selection() || !k.allows_words {
+        return
+    }
+    let t0 = std.perf.now_ns()
+    let tb = k.editor.text_before_cursor()
+    let bounds = current_word_bounds(k)
+    let start = bounds.0
+    let end = bounds.1
+    if start == end {
+        if !tb.is_empty() && ends_with_ws(tb) {
+            predict_next_word(mut k)
+        }
+        return
+    }
+    let word = kb.text.char_slice(k.editor.text, start, end)
+    let lc = kb.text.lower(word)
+    let raw = prefix_candidates(k, lc)
+    let t_prefix = std.perf.now_ns()
+    append_fuzzy_candidates(k, lc, mut raw)
+    let t_fuzzy = std.perf.now_ns()
+    let list = corrected_candidates(k, word, raw)
+    let t_corr = std.perf.now_ns()
+    let ctx_before = kb.text.char_slice(k.editor.text, 0, start)
+    let list = rerank_candidates(k, lc, ctx_before, move list)
+    let t_rerank = std.perf.now_ns()
+    let filtered = filter_blocked(k, list)
+    if filtered.len() > MAX_PREDICTION_CANDIDATES {
+        filtered = filtered[0..MAX_PREDICTION_CANDIDATES].to_vec()
+    }
+    k.candidates = filtered
+    k.candidate_kind = .Predictions
+    check_context_fix(mut k, start, word)
+    let t_end = std.perf.now_ns()
+    k.perf = "p=${(t_prefix - t0) / 1000} z=${(t_fuzzy - t_prefix) / 1000} c=${(t_corr - t_fuzzy) / 1000} r=${(t_rerank - t_corr) / 1000} f=${(t_end - t_rerank) / 1000}"
+}
+
+
+fn spatial_error(l: kb.layout.Layout, cand: str, tx: [f64], ty: [f64]) -> f64 {
+    if kb.text.char_count(cand) != tx.len() {
+        return 999.0
+    }
+    let out = 0.0
+    let i: u64 = 0
+    while i < tx.len() {
+        let label = std.text.from_scalar(kb.text.cp_index(cand, i))
+        match l.key_by_label(label) {
+            .Some(key) => {
+                let dx = (tx[i] - key.x) / key.width
+                let dy = (ty[i] - key.y) / key.height
+                out += dx * dx + dy * dy
+            }
+            .None => out += 9.0,
+        }
+        i += 1
+    }
+    out
+}
+
+fn rank_fuzzy_by_taps(k: Keyboard, pairs: Vec<(str, u64)>) -> Vec<(str, u64)> {
+    if k.word_tap_x.is_empty() {
+        return pairs.clone()
+    }
+    let l = layout(k)
+    let items: Vec<(u64, f64, u64, str)> = []
+    let idx: u64 = 0
+    for pair in pairs {
+        let err = spatial_error(l, kb.text.lower(pair.0.clone()), k.word_tap_x.view_of(), k.word_tap_y.view_of())
+        items.push((pair.1, err, idx, pair.0.clone()))
+        idx += 1
+    }
+    items.sort_by { a, b =>
+        if a.0 != b.0 {
+            if a.0 < b.0 { .Less } else { .Greater }
+        } else if a.1 < b.1 - 0.000001 {
+            .Less
+        } else if a.1 > b.1 + 0.000001 {
+            .Greater
+        } else if a.2 < b.2 {
+            .Less
+        } else if a.2 > b.2 {
+            .Greater
+        } else {
+            .Equal
+        }
+    }
+    let out: Vec<(str, u64)> = []
+    for it in items {
+        out.push((it.3.clone(), it.0))
+    }
+    out
+}
+
+fn clear_word_taps(mut k: Keyboard) {
+    k.word_tap_x.clear()
+    k.word_tap_y.clear()
+}
+
+fn current_word_candidate_snapshot(k: Keyboard) -> Vec<str> {
+    let out: Vec<str> = []
+    if k.candidate_kind != .Predictions {
+        return out
+    }
+    for c in k.candidates {
+        out.push(c.clone())
+    }
+    out
+}
+fn preserve_case(word: str, lc: str, best: str) -> str {
+    if word == kb.text.upper(word.clone()) && word != lc {
+        kb.text.upper(best.clone())
+    } else {
+        let first = kb.text.cp_index(word, 0)
+        if first == kb.text.upper_cp(first) && first != kb.text.lower_cp(first) {
+            kb.text.cap_first(best.clone())
+        } else {
+            best.clone()
+        }
+    }
+}

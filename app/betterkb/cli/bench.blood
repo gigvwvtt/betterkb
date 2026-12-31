@@ -1,0 +1,178 @@
+namespace betterkb
+
+// In-process benchmark scenarios and bench command.
+
+fn bench_iters(name: str) -> u64 {
+    if name == "tap_typing_deferred_candidates" || name == "tap_typing_eager_candidates" {
+        100u64
+    } else if name == "candidate_refresh" || name == "next_word_prediction" {
+        30u64
+    } else if name == "autocorrect_veerom" {
+        50u64
+    } else if name == "swipe_rabota" || name == "swipe_privet" || name == "swipe_mama" || name == "swipe_papa" {
+        10u64
+    } else if name == "emoji_search" {
+        100u64
+    } else if name == "layout_render" {
+        500u64
+    } else {
+        100u64
+    }
+}
+
+fn bench_reset(mut k: kb.keyboard.Keyboard) {
+    k.editor.clear()
+    k.swipe = .None
+    k.previous_word = .None
+    k.candidates.clear()
+    k.candidate_kind = .None
+    k.has_autocorrect = false
+    k.defer_candidates = false
+    k.shift = .Off
+    k.pending_learn = .None
+}
+
+/// Run one timing scenario in-process. Returns (total_ns, verified_iters).
+fn bench_one(mut k: kb.keyboard.Keyboard, name: str, override_iters: u64) -> (u64, u64) {
+    let n = if override_iters > 0 { override_iters } else { bench_iters(name) }
+    let total: u64 = 0u64
+    let ok: u64 = 0u64
+    if name == "tap_typing_deferred_candidates" {
+        let i: u64 = 0
+        while i < n {
+            bench_reset(mut k)
+            k.defer_candidates = true
+            let t0 = std.perf.now_ns()
+            type_text(mut k, "привет")
+            k.defer_candidates = false
+            kb.keyboard.refresh_candidates(mut k)
+            let t1 = std.perf.now_ns()
+            total += t1 - t0
+            if kb.keyboard.text_of(k) == "Привет" && k.candidates.len() > 0 {
+                ok += 1
+            }
+            i += 1
+        }
+    } else if name == "tap_typing_eager_candidates" {
+        let i: u64 = 0
+        while i < n {
+            bench_reset(mut k)
+            let t0 = std.perf.now_ns()
+            type_text(mut k, "привет")
+            let t1 = std.perf.now_ns()
+            total += t1 - t0
+            if kb.keyboard.text_of(k) == "Привет" && k.candidates.len() > 0 {
+                ok += 1
+            }
+            i += 1
+        }
+    } else if name == "candidate_refresh" {
+        bench_reset(mut k)
+        k.editor.set_text("прив")
+        let i: u64 = 0
+        while i < n {
+            let t0 = std.perf.now_ns()
+            kb.keyboard.refresh_candidates(mut k)
+            let t1 = std.perf.now_ns()
+            total += t1 - t0
+            if kb.keyboard.text_of(k) == "прив" && k.candidates.len() > 0 {
+                ok += 1
+            }
+            i += 1
+        }
+    } else if name == "autocorrect_veerom" {
+        let i: u64 = 0
+        while i < n {
+            bench_reset(mut k)
+            k.editor.set_text("веером")
+            let t0 = std.perf.now_ns()
+            let changed = kb.keyboard.commit_current_word(mut k)
+            let t1 = std.perf.now_ns()
+            total += t1 - t0
+            if changed && kb.keyboard.text_of(k) == "вечером" {
+                ok += 1
+            }
+            i += 1
+        }
+    } else if name == "swipe_rabota" || name == "swipe_privet" || name == "swipe_mama" || name == "swipe_papa" {
+        let word = if name == "swipe_rabota" {
+            "работа"
+        } else if name == "swipe_privet" {
+            "привет"
+        } else if name == "swipe_mama" {
+            "мама"
+        } else {
+            "папа"
+        }
+        let i: u64 = 0
+        while i < n {
+            bench_reset(mut k)
+            let t0 = std.perf.now_ns()
+            match ideal_trace(k, word) {
+                .Some(tr) => {
+                    let _ = kb.keyboard.swipe_points(mut k, tr.0.view_of(), tr.1.view_of(), 300)
+                }
+                .None => {}
+            }
+            let t1 = std.perf.now_ns()
+            total += t1 - t0
+            let txt = kb.text.lower(kb.keyboard.text_of(k))
+            if txt.contains(word) && k.candidates.len() > 0 {
+                ok += 1
+            }
+            i += 1
+        }
+    } else if name == "next_word_prediction" {
+        bench_reset(mut k)
+        k.editor.set_text("я ")
+        let i: u64 = 0
+        while i < n {
+            let t0 = std.perf.now_ns()
+            kb.keyboard.refresh_candidates(mut k)
+            let t1 = std.perf.now_ns()
+            total += t1 - t0
+            if k.candidates.len() >= 2 {
+                ok += 1
+            }
+            i += 1
+        }
+    } else if name == "emoji_search" {
+        let i: u64 = 0
+        while i < n {
+            let t0 = std.perf.now_ns()
+            let items = kb.keyboard.search_emoji(k, "heart", 20)
+            let t1 = std.perf.now_ns()
+            total += t1 - t0
+            if items.len() >= 10 {
+                ok += 1
+            }
+            i += 1
+        }
+    } else if name == "layout_render" {
+        let i: u64 = 0
+        while i < n {
+            let t0 = std.perf.now_ns()
+            let s = layout_text(kb.keyboard.layout(k))
+            let t1 = std.perf.now_ns()
+            total += t1 - t0
+            if s.contains("й") {
+                ok += 1
+            }
+            i += 1
+        }
+    } else if name == "state_serialize" {
+        let i: u64 = 0
+        while i < n {
+            let t0 = std.perf.now_ns()
+            let s = kb.persist.serialize(k)
+            let t1 = std.perf.now_ns()
+            total += t1 - t0
+            if s.contains("betterkb-state") {
+                ok += 1
+            }
+            i += 1
+        }
+    }
+    (total, ok)
+}
+

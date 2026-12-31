@@ -1,0 +1,410 @@
+namespace kb.keyboard
+
+// Tests for themes, clipboard, smart space, context fix and memory trimming.
+
+test "themes, emoji search, extensions, blocking and clipboard" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data", kb.settings.defaults())?
+        assert kb.keyboard.set_theme(mut k, "Midnight")
+        assert kb.keyboard.theme(k).key == "midnight"
+        assert !kb.keyboard.set_theme(mut k, "NoSuchTheme")
+        let e = kb.keyboard.search_emoji(k, "heart", 3)
+        assert e.len() >= 1
+        assert kb.keyboard.suggest_emoji(k, "кот") is .Some("🐱")
+        assert k.active_extensions.contains("extension_key_numbers")
+        let _ = kb.keyboard.toggle_extension(mut k, "extension_key_numbers")
+        assert !k.active_extensions.contains("extension_key_numbers")
+        kb.keyboard.block_word(mut k, "слово")
+        assert k.blocked.is_blocked("Слово")
+        k.clipboard.remember("clip text", 5)
+        kb.keyboard.refresh_candidates(mut k)
+        assert kb.keyboard.clipboard_suggestion(k) is .None
+        assert k.candidates.len() == 0
+        kb.keyboard.insert_text(mut k, "clip text")
+        assert kb.keyboard.text_of(k) == "clip text"
+        // undo/redo through the editor
+        assert k.editor.undo()
+        assert kb.keyboard.text_of(k) == ""
+        assert k.editor.redo()
+        assert kb.keyboard.text_of(k) == "clip text"
+    }
+}
+
+test "clipboard pro flag gates expiry while pin survives" {
+    provide { std.sys.Host } {
+        let now: i64 = 1000000000
+        let old: i64 = now - kb.keyboard.CLIPBOARD_TTL_MS - 5
+
+        // Flag off: old unpinned history is kept as before.
+        let st_off = kb.settings.defaults()
+        let k_off = kb.keyboard.load("data", st_off)?
+        kb.keyboard.remember_clipboard(mut k_off, "old off", old)
+        kb.keyboard.remember_clipboard(mut k_off, "new off", now)
+        assert k_off.clipboard.all().contains("old off")
+
+        // Flag on: remember prunes expired unpinned clips but keeps pinned ones.
+        let st_on = kb.settings.defaults()
+        let _ = st_on.set_bool("flag_clipboard_pro", true)
+        let k_on = kb.keyboard.load("data", st_on)?
+        kb.keyboard.remember_clipboard(mut k_on, "old keep", old)
+        assert kb.keyboard.set_clipboard_pin(mut k_on, "old keep", true)
+        kb.keyboard.remember_clipboard(mut k_on, "old drop", old)
+        kb.keyboard.remember_clipboard(mut k_on, "new clip", now)
+        assert k_on.clipboard.all().contains("old keep")
+        assert !k_on.clipboard.all().contains("old drop")
+        assert k_on.clipboard.all().contains("new clip")
+
+        // State apply path also prunes only under the flag.
+        let state = "betterkb-state\t1\nclip\t${old}\tlegacy old\t0\nclip\t${old}\tpinned old\t1\n"
+        let k_apply_off = kb.keyboard.load("data", kb.settings.defaults())?
+        assert kb.keyboard.apply_state(mut k_apply_off, state, now)
+        assert k_apply_off.clipboard.all().contains("legacy old")
+        let st_apply = kb.settings.defaults()
+        let _ = st_apply.set_bool("flag_clipboard_pro", true)
+        let k_apply_on = kb.keyboard.load("data", st_apply)?
+        assert kb.keyboard.apply_state(mut k_apply_on, state, now)
+        assert !k_apply_on.clipboard.all().contains("legacy old")
+        assert k_apply_on.clipboard.all().contains("pinned old")
+        assert k_apply_on.clipboard.entries[0].pinned
+    }
+}
+
+test "autocorrect toggle, smart space and backspace undo" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        for c in "веером".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "вечером "
+        assert k.has_autocorrect
+        k.settings.backspace_undo_autocorrection = true
+        let _ = kb.keyboard.tap_key(mut k, "⌫")
+        assert kb.keyboard.text_of(k) == "веером"
+        assert !k.has_autocorrect
+
+        let k2 = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k2, .Ru)
+        k2.settings.autocorrect = false
+        for c in "веером".chars() {
+            let _ = kb.keyboard.tap_key(mut k2, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k2, "space")
+        assert kb.keyboard.text_of(k2) == "веером "
+
+        let k3 = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k3, .Ru)
+        for c in "привет".chars() {
+            let _ = kb.keyboard.tap_key(mut k3, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k3, ".")
+        assert kb.keyboard.text_of(k3) == "привет. "
+
+        let k4 = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k4, .Ru)
+        k4.settings.smart_space = false
+        for c in "привет".chars() {
+            let _ = kb.keyboard.tap_key(mut k4, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k4, ".")
+        assert kb.keyboard.text_of(k4) == "привет."
+
+        let k5 = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k5, .Ru)
+        for c in "привет".chars() {
+            let _ = kb.keyboard.tap_key(mut k5, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k5, "space")
+        let _ = kb.keyboard.tap_key(mut k5, ".")
+        assert kb.keyboard.text_of(k5) == "привет. "
+    }
+}
+
+test "autocorrect after punctuation setting gates punctuation commit" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        for c in "веером".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k, ".")
+        assert kb.keyboard.text_of(k) == "веером. "
+
+        let k2 = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k2, .Ru)
+        k2.settings.autocorrect_after_punctuation = true
+        for c in "веером".chars() {
+            let _ = kb.keyboard.tap_key(mut k2, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k2, ".")
+        assert kb.keyboard.text_of(k2) == "вечером. "
+    }
+}
+
+test "trim_memory drops transient history but keeps text" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        for c in "дом".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        assert k.editor.undo.len() > 0
+        kb.keyboard.trim_memory(mut k)
+        assert k.editor.undo.len() == 0
+        assert k.editor.redo.len() == 0
+        assert kb.keyboard.text_of(k) == "дом"
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "дом "
+    }
+}
+
+test "context recheck offers previous-word fix after next word without auto-applying" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        for c in "я".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        for c in "ни".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "я ни "
+        assert k.context_fix is .None
+        let _ = kb.keyboard.tap_key(mut k, "п")
+        assert kb.keyboard.text_of(k) == "я ни п"
+        match k.context_fix {
+            .Some(f) => {
+                assert f.old_word == "ни"
+                assert f.new_word == "не"
+                assert f.start == 2 && f.end == 4
+            }
+            .None => assert(false),
+        }
+        // Offer-only until accepted explicitly.
+        assert kb.keyboard.accept_context_fix(mut k)
+        assert kb.keyboard.text_of(k) == "я не п"
+        assert k.editor.sel_end == 6
+        assert k.context_fix is .None
+        assert k.editor.undo()
+        assert kb.keyboard.text_of(k) == "я ни п"
+        // Backspace after the next word clears the stale offer.
+        let _ = kb.keyboard.tap_key(mut k, "⌫")
+        let _ = kb.keyboard.tap_key(mut k, "⌫")
+        assert k.context_fix is .None
+    }
+}
+
+test "multiple space punctuation setting extends repeated double-space periods" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        for c in "привет".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "привет. "
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "привет.. "
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "привет... "
+
+        let st2 = kb.settings.defaults()
+        let _ = st2.set_bool("autoCapsBox", false)
+        let _ = st2.set_bool("multipleSpaceTapAddsPunctuation", false)
+        let k2 = kb.keyboard.load("data", st2)?
+        kb.keyboard.set_language(mut k2, .Ru)
+        for c in "привет".chars() {
+            let _ = kb.keyboard.tap_key(mut k2, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k2, "space")
+        let _ = kb.keyboard.tap_key(mut k2, "space")
+        assert kb.keyboard.text_of(k2) == "привет. "
+        let _ = kb.keyboard.tap_key(mut k2, "space")
+        assert kb.keyboard.text_of(k2) == "привет.  "
+
+        let st3 = kb.settings.defaults()
+        let _ = st3.set_bool("autoCapsBox", false)
+        let _ = st3.set_bool("doubleSpaceTapAddsPunctuation", false)
+        let k3 = kb.keyboard.load("data", st3)?
+        kb.keyboard.set_language(mut k3, .Ru)
+        for c in "привет".chars() {
+            let _ = kb.keyboard.tap_key(mut k3, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k3, "space")
+        let _ = kb.keyboard.tap_key(mut k3, "space")
+        assert kb.keyboard.text_of(k3) == "привет  "
+
+        let st4 = kb.settings.defaults()
+        let _ = st4.set_bool("autoCapsBox", false)
+        let _ = st4.set_bool("autocorrect", false)
+        let k4 = kb.keyboard.load("data", st4)?
+        kb.keyboard.set_language(mut k4, .Ru)
+        for c in "привет".chars() {
+            let _ = kb.keyboard.tap_key(mut k4, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k4, "space")
+        let _ = kb.keyboard.tap_key(mut k4, "space")
+        assert kb.keyboard.text_of(k4) == "привет  "
+    }
+}
+
+test "multiple space punctuation repeats any trailing punctuation sign" {
+    provide { std.sys.Host } {
+        let signs: Vec<str> = ["!", "?", "…", ",", ";", ":"]
+        let st_signs = kb.settings.defaults()
+        let _ = st_signs.set_bool("autoCapsBox", false)
+        let _ = st_signs.set_bool("smart_space", false)
+        let k = kb.keyboard.load("data", st_signs)?
+        kb.keyboard.set_language(mut k, .Ru)
+        for sign in signs {
+            k.editor.clear()
+            kb.keyboard.trim_memory(mut k)
+            for c in "привет".chars() {
+                let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+            }
+            let _ = kb.keyboard.tap_key(mut k, sign.clone())
+            assert kb.keyboard.text_of(k) == "привет${sign}"
+            let _ = kb.keyboard.tap_key(mut k, "space")
+            assert kb.keyboard.text_of(k) == "привет${sign} "
+            let _ = kb.keyboard.tap_key(mut k, "space")
+            assert kb.keyboard.text_of(k) == "привет${sign}${sign} "
+            assert k.previous_word is .None
+            assert k.kept_typed is .None
+            let _ = kb.keyboard.tap_key(mut k, "space")
+            assert kb.keyboard.text_of(k) == "привет${sign}${sign}${sign} "
+        }
+
+        // Smart space after punctuation still feeds the repeat path.
+        let st_smart = kb.settings.defaults()
+        let _ = st_smart.set_bool("autoCapsBox", false)
+        let k_smart = kb.keyboard.load("data", st_smart)?
+        kb.keyboard.set_language(mut k_smart, .Ru)
+        for c in "привет".chars() {
+            let _ = kb.keyboard.tap_key(mut k_smart, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k_smart, "!")
+        assert kb.keyboard.text_of(k_smart) == "привет! "
+        let _ = kb.keyboard.tap_key(mut k_smart, "space")
+        assert kb.keyboard.text_of(k_smart) == "привет!! "
+        let _ = kb.keyboard.tap_key(mut k_smart, "space")
+        assert kb.keyboard.text_of(k_smart) == "привет!!! "
+
+        // Right side-flick follows the same repeat rule.
+        let st_flick = kb.settings.defaults()
+        let _ = st_flick.set_bool("autoCapsBox", false)
+        let k_flick = kb.keyboard.load("data", st_flick)?
+        kb.keyboard.set_language(mut k_flick, .Ru)
+        for c in "привет".chars() {
+            let _ = kb.keyboard.tap_key(mut k_flick, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k_flick, "?")
+        assert kb.keyboard.text_of(k_flick) == "привет? "
+        kb.keyboard.side_flick(mut k_flick, false)
+        assert kb.keyboard.text_of(k_flick) == "привет?? "
+        kb.keyboard.side_flick(mut k_flick, false)
+        assert kb.keyboard.text_of(k_flick) == "привет??? "
+
+        // Setting off keeps plain spaces after punctuation.
+        let st_off = kb.settings.defaults()
+        let _ = st_off.set_bool("autoCapsBox", false)
+        let _ = st_off.set_bool("multipleSpaceTapAddsPunctuation", false)
+        let k_off = kb.keyboard.load("data", st_off)?
+        kb.keyboard.set_language(mut k_off, .Ru)
+        for c in "привет".chars() {
+            let _ = kb.keyboard.tap_key(mut k_off, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k_off, "!")
+        assert kb.keyboard.text_of(k_off) == "привет! "
+        let _ = kb.keyboard.tap_key(mut k_off, "space")
+        assert kb.keyboard.text_of(k_off) == "привет!  "
+
+        // Signs outside the set and unrelated punctuation still take plain spaces.
+        let st_other = kb.settings.defaults()
+        let _ = st_other.set_bool("autoCapsBox", false)
+        let k_other = kb.keyboard.load("data", st_other)?
+        kb.keyboard.set_language(mut k_other, .Ru)
+        for c in "привет".chars() {
+            let _ = kb.keyboard.tap_key(mut k_other, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k_other, "—")
+        let _ = kb.keyboard.tap_key(mut k_other, "space")
+        let _ = kb.keyboard.tap_key(mut k_other, "space")
+        assert kb.keyboard.text_of(k_other) == "привет—  "
+
+        // Period and word/digit regression paths are unchanged.
+        let st_period = kb.settings.defaults()
+        let _ = st_period.set_bool("autoCapsBox", false)
+        let k_period = kb.keyboard.load("data", st_period)?
+        kb.keyboard.set_language(mut k_period, .Ru)
+        for c in "привет".chars() {
+            let _ = kb.keyboard.tap_key(mut k_period, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k_period, "space")
+        let _ = kb.keyboard.tap_key(mut k_period, "space")
+        assert kb.keyboard.text_of(k_period) == "привет. "
+        let _ = kb.keyboard.tap_key(mut k_period, "space")
+        assert kb.keyboard.text_of(k_period) == "привет.. "
+        let _ = kb.keyboard.tap_key(mut k_period, "space")
+        assert kb.keyboard.text_of(k_period) == "привет... "
+    }
+}
+
+test "deferred burst, rapid backspace, paste and undo keep engine invariants" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        k.defer_candidates = true
+        for c in "прив".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        assert kb.keyboard.text_of(k) == "прив"
+        assert k.candidates.len() == 0
+        k.defer_candidates = false
+        kb.keyboard.refresh_candidates(mut k)
+        assert k.candidates.len() > 0
+        let first = k.candidates[0].clone()
+        kb.keyboard.refresh_candidates(mut k)
+        assert k.candidates.len() > 0 && k.candidates[0] == first
+        k.editor.system_clipboard = " мир"
+        assert kb.keyboard.paste(mut k)
+        assert kb.keyboard.text_of(k) == "прив мир"
+        assert k.context_fix is .None
+        assert kb.keyboard.undo(mut k)
+        assert kb.keyboard.text_of(k) == "прив"
+        assert kb.keyboard.redo(mut k)
+        assert kb.keyboard.text_of(k) == "прив мир"
+        for _ in 0..4 {
+            let _ = kb.keyboard.tap_key(mut k, "⌫")
+        }
+        assert kb.keyboard.text_of(k) == "прив"
+        assert kb.keyboard.undo(mut k)
+        let after_undo = kb.keyboard.text_of(k)
+        assert after_undo != "прив"
+        assert kb.keyboard.redo(mut k)
+        assert kb.keyboard.text_of(k) == "прив"
+        k.editor.system_clipboard = " мир"
+        assert kb.keyboard.paste(mut k)
+        assert kb.keyboard.text_of(k) == "прив мир"
+        assert kb.keyboard.undo(mut k)
+        assert kb.keyboard.text_of(k) == "прив"
+        kb.keyboard.trim_memory(mut k)
+        assert kb.keyboard.text_of(k) == "прив"
+    }
+}
+

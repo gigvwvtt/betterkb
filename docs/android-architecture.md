@@ -16,7 +16,8 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
                                                                               │
                                                                               ▼
                                                                         libbetterkb_core.so
-                                                                        (app/betterkb-mobile/mobile.blood)
+                                                                        (app/betterkb-mobile/ffi/*.blood,
+                                                                         mobile.blood, json/*.blood)
                                                                               │
                                                                               ▼
                                                                           pkg/kb (движок)
@@ -68,7 +69,7 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
   анимируется 120 мс fade-in. `FlickGesture`, `TwoFingerGesture`,
   `KeyboardGeometry`, `KeyboardSize`, `PunctuationCycle`, `ThemeRoles` вынесены
   в чистые классы с JUnit-тестами.
-- `keyboard.blood` пишет в `perf`: `p=` prefix/fuzzy, `z=` fuzzy, `c=`
+- `pkg/kb/keyboard/candidates.blood` пишет в `perf`: `p=` prefix/fuzzy, `z=` fuzzy, `c=`
   corrections/emoji, `r=` rerank, `f=` filter (микросекунды). Лог:
   `betterkb.perf: candidates bg=..ms refresh=..ms p=.. z=.. c=.. r=.. f=.. [...]`.
 - `Engine.tap` логирует медленные нажатия (`native`/`act` >= 3 мс),
@@ -78,16 +79,16 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
 
 | Задача | Файлы |
 |---|---|
-| Новая логика ввода/предиктов | `pkg/kb/*.blood`, при необходимости `app/betterkb-mobile/mobile.blood` |
-| Новый JNI-метод | `mobile.blood` → `betterkb_jni.c` → `NativeEngine.java` → `Engine.java` |
+| Новая логика ввода/предиктов | `pkg/kb/**/*.blood`, при необходимости `app/betterkb-mobile/ffi/*.blood` или `json/*.blood` |
+| Новый JNI-метод | `app/betterkb-mobile/ffi/*.blood` → `betterkb_jni.c` → `NativeEngine.java` → `Engine.java` |
 | Внешний вид клавиш/подсказок | `KeyboardView.java`, `ThemeRoles.java` |
 | Размеры и геометрия клавиатуры | `KeyboardSize.java`, `KeyboardGeometry.java`, `KeyboardView.java` |
-| Жесты, флики, свайпы | `KeyboardView.java` (`onTouchEvent`), `FlickGesture.java`, `TwoFingerGesture.java`, `pkg/kb/keyboard.blood` (`swipe_points`, `side_flick`) |
-| Настройки | `SettingsActivity.java`, `pkg/kb/settings.blood` |
-| Словарь и экспорт/импорт | `UiDialogs.java`, `Engine.java`, `pkg/kb/transfer.blood` |
+| Жесты, флики, свайпы | `KeyboardView.java` (`onTouchEvent`), `FlickGesture.java`, `TwoFingerGesture.java`, `pkg/kb/keyboard/gestures.blood` (`swipe_points`, `side_flick`) |
+| Настройки | `SettingsActivity.java`, `pkg/kb/config/settings.blood` |
+| Словарь и экспорт/импорт | `UiDialogs.java`, `Engine.java`, `pkg/kb/dictionary/transfer.blood` |
 | IME-окно и системные бары | `BetterKbService.java`, `EdgeToEdge.java` |
 | Упаковка и сборка | `mobile/build.sh`, `mobile/build.ps1`, `mobile/android/app/build.gradle` |
-| Тесты и CI | `pkg/kb/*.blood` (`test`), `mobile/android/app/src/test/`, `tools/android_e2e.py`, `tools/smoke_cli.py`, `tools/bench_engine.py`, `tools/ci/`, `.github/workflows/` |
+| Тесты и CI | `pkg/kb/**/*_tests.blood`, `app/betterkb-mobile/tests/`, `mobile/android/app/src/test/`, `tools/android_e2e.py`, `tools/smoke_cli.py`, `tools/bench_engine.py`, `tools/ci/`, `.github/workflows/` |
 
 ## Ключевые классы Java
 
@@ -130,7 +131,7 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
 
 ## Тесты и проверка
 
-- Blood: `blood check`, `blood test`, `blood lint`; 130 тестов в workspace.
+- Blood: `blood check`, `blood test`, `blood lint`; 147 тестов в workspace.
   В CI `blood test` пишется в лог, `tools/ci/blood_report.py` строит summary и
   валит zero-test/failed.
 - Host CLI: `tools/smoke_cli.py ./build/betterkb` проверяет словарь, предикты,

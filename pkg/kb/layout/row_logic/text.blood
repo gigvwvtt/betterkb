@@ -1,0 +1,489 @@
+namespace kb.row_logic
+
+// Word/character helpers, casing transforms and edit distance.
+
+pub const LETTER_WORDS: str = "авиксоуяжб"
+pub const SPLIT_LETTERS: str = "авиксоуя"
+pub const SPLIT_TEST: u64 = 3
+pub const SPLIT_RANK: i64 = 5000
+pub const B3_RARE_EXCEPTION: bool = false
+pub const CONTEXT_MARGIN: i64 = 5
+pub const JUNK_ALTERNATIVE: bool = true
+pub const JUNK_DISTANCE: u64 = 1
+pub const JUNK_MIN_LENGTH: u64 = 6
+
+pub struct Row {
+    pub words: Vec<str>
+    pub selected: u64
+    pub deleted_in_text: bool
+}
+
+pub struct WithEmoji {
+    pub entries: Vec<str>
+    pub selected: u64
+    pub emoji_index: i64
+}
+
+pub struct Decision {
+    pub index: u64
+    pub rule: str
+}
+
+priv fn contains_char(s: str, c: u32) -> bool {
+    for x in s.chars() {
+        if x == c {
+            return true
+        }
+    }
+    false
+}
+
+pub fn lower(s: str) -> str {
+    kb.text.lower(s)
+}
+
+pub fn is_word(s: str) -> bool {
+    if s.is_empty() {
+        return false
+    }
+    let has_letter = false
+    for c in s.chars() {
+        if kb.text.is_ws_cp(c) {
+            return false
+        }
+        if kb.text.is_letter_cp(c) {
+            has_letter = true
+        }
+    }
+    has_letter
+}
+
+pub fn is_emoji(s: str) -> bool {
+    if s.is_empty() {
+        return false
+    }
+    let c = kb.text.cp_index(s, 0)
+    !(kb.text.is_letter_cp(c) || kb.text.is_digit_cp(c))
+}
+
+pub fn ends_sentence(text: str) -> bool {
+    let n = kb.text.char_count(text)
+    if n == 0 {
+        return false
+    }
+    if !kb.text.is_ws_cp(kb.text.cp_index(text, n - 1)) {
+        return false
+    }
+    let mut_i = n
+    while mut_i > 0 && kb.text.is_ws_cp(kb.text.cp_index(text, mut_i - 1)) {
+        mut_i -= 1
+    }
+    if mut_i == 0 {
+        return false
+    }
+    let c = kb.text.cp_index(text, mut_i - 1)
+    c == '.' || c == '!' || c == '?' || c == 8230
+}
+
+pub fn trimmed_end(text: str) -> u64 {
+    let mut_i = kb.text.char_count(text)
+    while mut_i > 0 && kb.text.is_ws_cp(kb.text.cp_index(text, mut_i - 1)) {
+        mut_i -= 1
+    }
+    mut_i
+}
+
+pub fn last_word(text: str) -> Option<str> {
+    let n = kb.text.char_count(text)
+    let mut_end = n
+    while mut_end > 0 && kb.text.is_ws_cp(kb.text.cp_index(text, mut_end - 1)) {
+        mut_end -= 1
+    }
+    let mut_i = mut_end
+    while mut_i > 0 {
+        let c = kb.text.cp_index(text, mut_i - 1)
+        if kb.text.is_letter_cp(c) || c == '-' {
+            mut_i -= 1
+        } else {
+            break
+        }
+    }
+    if mut_i < mut_end {
+        .Some(kb.text.char_slice(text, mut_i, mut_end))
+    } else {
+        .None
+    }
+}
+
+pub fn word_before_cursor(text: str, word: str) -> bool {
+    if text.is_empty() || word.is_empty() {
+        return false
+    }
+    let n = kb.text.char_count(text)
+    let te = trimmed_end(text)
+    if te >= n {
+        return false
+    }
+    let wl = kb.text.char_count(word)
+    if te < wl {
+        return false
+    }
+    let start = te - wl
+    let seg = kb.text.char_slice(text, start, te)
+    if lower(seg) != lower(word) {
+        return false
+    }
+    if start == 0 {
+        return true
+    }
+    !kb.text.is_letter_cp(kb.text.cp_index(text, start - 1))
+}
+
+pub fn ends_with_entry(text: str, entry: str) -> bool {
+    if entry.is_empty() {
+        return false
+    }
+    let n = kb.text.char_count(text)
+    let el = kb.text.char_count(entry)
+    if el > n {
+        return false
+    }
+    let start = n - el
+    if lower(kb.text.char_slice(text, start, n)) != lower(entry) {
+        return false
+    }
+    if start == 0 {
+        return true
+    }
+    let prev = kb.text.cp_index(text, start - 1)
+    !(kb.text.is_letter_cp(prev) || kb.text.is_digit_cp(prev))
+}
+
+/// (start, end_of_word, first_nonword_before_trailing_space) — matches
+/// WaveRowLogic.previousWordBounds.
+pub fn previous_word_bounds(text: str) -> Option<(u64, u64, u64)> {
+    let n = kb.text.char_count(text)
+    let mut_len = n
+    while mut_len > 0 {
+        let c = kb.text.cp_index(text, mut_len - 1)
+        if kb.text.is_letter_cp(c) || kb.text.is_digit_cp(c) {
+            mut_len -= 1
+        } else {
+            break
+        }
+    }
+    let mut_i4 = mut_len
+    while mut_i4 > 0 && kb.text.cp_index(text, mut_i4 - 1) == ' ' {
+        mut_i4 -= 1
+    }
+    if mut_i4 == mut_len {
+        return .None
+    }
+    let mut_i8 = mut_i4
+    while mut_i8 > 0 {
+        let c = kb.text.cp_index(text, mut_i8 - 1)
+        if !(kb.text.is_letter_cp(c) || c == '-') {
+            break
+        }
+        mut_i8 -= 1
+    }
+    if mut_i8 == mut_i4 {
+        return .None
+    }
+    .Some((mut_i8, mut_i4, mut_len))
+}
+
+pub fn entry_in_text(text: str, entries: [str]) -> i64 {
+    if text.is_empty() {
+        return -1
+    }
+    let te = trimmed_end(text)
+    let n = kb.text.char_count(text)
+    if te == n || te == 0 {
+        return -1
+    }
+    let sub = kb.text.char_slice(text, 0, te)
+    let best: i64 = -1
+    let best_len: u64 = 0
+    for i in 0..entries.len() {
+        let e = entries[i]
+        if e.trim().is_empty() || is_emoji(e) {
+            continue
+        }
+        if ends_with_entry(sub, e) {
+            let l = kb.text.char_count(e)
+            if best < 0 || l > best_len {
+                best = i.to_i64()
+                best_len = l
+            }
+        }
+    }
+    best
+}
+
+pub fn index_ignoring_case(entries: [str], word: str) -> i64 {
+    for i in 0..entries.len() {
+        if lower(entries[i]) == lower(word) {
+            return i.to_i64()
+        }
+    }
+    -1
+}
+
+fn vec_eq(a: [str], b: [str]) -> bool {
+    if a.len() != b.len() {
+        return false
+    }
+    for i in 0..a.len() {
+        if a[i] != b[i] {
+            return false
+        }
+    }
+    true
+}
+
+pub fn in_case_of(entries: [str], word: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if entries.len() < 2 || word.is_empty() {
+        for e in entries {
+            out.push(e.clone())
+        }
+        return out
+    }
+    let w0 = kb.text.cp_index(word, 0)
+    let is_upper = w0 != kb.text.lower_cp(w0)
+    let is_lower = w0 != kb.text.upper_cp(w0)
+    let changed = false
+    for e in entries {
+        let mut_e = e.clone()
+        if !mut_e.is_empty() {
+            let e0 = kb.text.cp_index(mut_e, 0)
+            if is_upper && e0 == kb.text.lower_cp(e0) && e0 != kb.text.upper_cp(e0) {
+                mut_e = kb.text.cap_first(mut_e.clone())
+                changed = true
+            } else if is_lower && kb.text.char_count(mut_e) == 1 && e0 == kb.text.upper_cp(e0) && e0 != kb.text.lower_cp(e0) {
+                mut_e = lower(mut_e.clone())
+                changed = true
+            }
+        }
+        if lower(mut_e.clone()) == lower(word) {
+            mut_e = word.clone()
+        }
+        let idx = index_ignoring_case(out.view_of(), mut_e.clone())
+        if idx >= 0 {
+            if mut_e == word {
+                out[idx.to_u64()] = word.clone()
+            }
+            changed = true
+        } else {
+            out.push(mut_e)
+        }
+    }
+    if changed {
+        out
+    } else {
+        let orig: Vec<str> = []
+        for e in entries {
+            orig.push(e.clone())
+        }
+        orig
+    }
+}
+
+pub fn in_text_case(entries: [str], text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if entries.len() == 0 || entries[0].is_empty() || text.is_empty() {
+        for e in entries {
+            out.push(e.clone())
+        }
+        return out
+    }
+    let t0 = kb.text.cp_index(text, 0)
+    let e0 = kb.text.cp_index(entries[0], 0)
+    let text_lower = t0 == kb.text.lower_cp(t0) && t0 != kb.text.upper_cp(t0)
+    let entry_upper = e0 == kb.text.upper_cp(e0) && e0 != kb.text.lower_cp(e0)
+    if !(text_lower && entry_upper) {
+        for e in entries {
+            out.push(e.clone())
+        }
+        return out
+    }
+    for e in entries {
+        let mut_s = e.clone()
+        if !mut_s.is_empty() {
+            let first = kb.text.cp_index(mut_s, 0)
+            let mut_cap = first == kb.text.upper_cp(first) && first != kb.text.lower_cp(first)
+            for i in 1..kb.text.char_count(mut_s) {
+                let c = kb.text.cp_index(mut_s, i)
+                if c == kb.text.upper_cp(c) && c != kb.text.lower_cp(c) {
+                    mut_cap = false
+                    break
+                }
+            }
+            if mut_cap {
+                mut_s = kb.text.lower(mut_s)
+            }
+        }
+        out.push(mut_s)
+    }
+    out
+}
+
+pub fn with_text_spelling(entries: [str], idx: u64, text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for e in entries {
+        out.push(e.clone())
+    }
+    if idx >= out.len() {
+        return out
+    }
+    match last_word(text) {
+        .Some(lw) => {
+            if lw != out[idx] && lower(out[idx].clone()) == lower(lw.clone()) {
+                out[idx] = lw
+            }
+        }
+        .None => {}
+    }
+    out
+}
+
+pub fn learned_spelling(word: str, text: str, cursor_end: u64) -> str {
+    let wl = kb.text.char_count(word)
+    if wl < 2 {
+        return word.clone()
+    }
+    let w0 = kb.text.cp_index(word, 0)
+    if !(w0 == kb.text.upper_cp(w0) && w0 != kb.text.lower_cp(w0)) {
+        return word.clone()
+    }
+    for i in 1..wl {
+        let c = kb.text.cp_index(word, i)
+        if c == kb.text.upper_cp(c) && c != kb.text.lower_cp(c) {
+            return word.clone()
+        }
+    }
+    let te = trimmed_end(text)
+    if te < wl {
+        return word.clone()
+    }
+    let sub = kb.text.char_slice(text, 0, te)
+    let sl = kb.text.char_count(sub)
+    let seg = kb.text.char_slice(sub, sl - wl, sl)
+    if lower(seg) != lower(word) {
+        return word.clone()
+    }
+    let prefix = kb.text.char_slice(sub, 0, sl - wl)
+    let tn = kb.text.char_count(text)
+    if prefix.is_empty() && tn >= cursor_end {
+        return word.clone()
+    }
+    let te2 = trimmed_end(prefix)
+    let tail = kb.text.char_slice(prefix, te2, kb.text.char_count(prefix))
+    let z8 = (prefix.trim().is_empty() && tn < cursor_end) || tail.contains("\n") || ends_sentence(prefix)
+    let mut_z4 = true
+    if !prefix.is_empty() || tn >= cursor_end {
+        mut_z4 = z8
+    }
+    if mut_z4 {
+        lower(word.clone())
+    } else {
+        word.clone()
+    }
+}
+
+pub fn has_digit(s: str) -> bool {
+    for c in s.chars() {
+        if kb.text.is_digit_cp(c) {
+            return true
+        }
+    }
+    false
+}
+
+pub fn letters_only(s: str) -> bool {
+    if s.is_empty() {
+        return false
+    }
+    for c in s.chars() {
+        if !(kb.text.is_letter_cp(c) || c == '-' || c == '\'') {
+            return false
+        }
+    }
+    true
+}
+
+pub fn cyrillic(s: str) -> bool {
+    if s.is_empty() {
+        return false
+    }
+    for c in s.chars() {
+        let lc = kb.text.lower_cp(c)
+        if !((lc >= 1072 && lc <= 1103) || lc == 1105 || lc == '-' || lc == ' ') {
+            return false
+        }
+    }
+    true
+}
+
+pub fn letter_word(s: str) -> bool {
+    let t = s.trim()
+    if kb.text.char_count(t) != 1 {
+        return false
+    }
+    let c = kb.text.lower_cp(kb.text.cp_index(t, 0))
+    contains_char(LETTER_WORDS, c)
+}
+
+pub fn single_letter(s: str) -> bool {
+    kb.text.char_count(s) == 1 && kb.text.is_letter_cp(kb.text.cp_index(s, 0))
+}
+
+pub fn distance(a: str, b: str, cap: u64) -> u64 {
+    let la = kb.text.char_count(a)
+    let lb = kb.text.char_count(b)
+    if la > lb {
+        if la - lb > cap {
+            return cap + 1
+        }
+    } else if lb - la > cap {
+        return cap + 1
+    }
+    let ca = kb.text.to_chars(a)
+    let cb = kb.text.to_chars(b)
+    let cols = lb + 1
+    let zero: u64 = 0
+    let dp: Vec<u64> = []
+    for _ in 0..((la + 1) * cols) {
+        dp.push(zero)
+    }
+    for i in 0..(la + 1) {
+        dp[i * cols] = i
+    }
+    for j in 0..(lb + 1) {
+        dp[j] = j
+    }
+    for i in 1..(la + 1) {
+        for j in 1..(lb + 1) {
+            let cost: u64 = if ca[i - 1] == cb[j - 1] { zero } else { 1 }
+            let mut_v = dp[(i - 1) * cols + j] + 1
+            let left = dp[i * cols + (j - 1)] + 1
+            if left < mut_v {
+                mut_v = left
+            }
+            let diag = dp[(i - 1) * cols + (j - 1)] + cost
+            if diag < mut_v {
+                mut_v = diag
+            }
+            if i > 1 && j > 1 && ca[i - 1] == cb[j - 2] && ca[i - 2] == cb[j - 1] {
+                let trans = dp[(i - 2) * cols + (j - 2)] + 1
+                if trans < mut_v {
+                    mut_v = trans
+                }
+            }
+            dp[i * cols + j] = mut_v
+        }
+    }
+    dp[la * cols + lb]
+}
+

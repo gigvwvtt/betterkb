@@ -1,0 +1,337 @@
+namespace kb.keyboard
+
+/// Full keyboard controller: layouts, tap typing, autocorrect, predictions,
+/// swipe typing, next-word model, emoji, themes, extensions, clipboard,
+/// launcher and offline policy. Port of the Wave Russian Fleksy build.
+@derive(Copy, Eq)
+pub enum LayoutMode { Letters, Symbols, Numbers, NumberPad }
+
+@derive(Copy, Eq)
+pub enum CandidateKind { None, Swipe, Predictions, NextWord, Clipboard }
+
+pub const JOINING_BEFORE: str = "([{«„“\"'-/@#\u{a0}"
+pub const JOINING_AFTER: str = ",.!?:;)]}»…"
+pub const GESTURE_LEFT: i32 = 6
+pub const GESTURE_RIGHT: i32 = 7
+pub const GESTURE_DOWN: i32 = 8
+pub const GESTURE_UP: i32 = 9
+pub const FLICK_MILLIS: i64 = 400
+pub const SIDE_FLICK_MILLIS: i64 = 170
+pub const CLIPBOARD_TTL_MS: i64 = 86400000
+pub const MAX_PREDICTION_CANDIDATES: u64 = 20
+
+pub struct SwipeSession {
+    pub candidates: Vec<str>,
+    pub index: u64,
+    pub insert_start: u64,
+    pub insert_end: u64,
+    pub lead: str,
+    pub trail: str,
+    pub context_text: str,
+    pub pre_text: str,
+    pub pre_sel: u64,
+    pub chosen: str,
+}
+
+pub struct ContextFix {
+    pub start: u64,
+    pub end: u64,
+    pub old_word: str,
+    pub new_word: str,
+}
+
+/// Original typed spelling kept after a swipe-up undo of an autocorrection.
+pub struct KeptTyped {
+    pub start: u64,
+    pub end: u64,
+    pub word: str,
+}
+
+/// Word committed with a trailing space or punctuation that the candidate
+/// strip can still cycle after the word is no longer being typed.
+pub struct PreviousWord {
+    pub start: u64,
+    pub word_end: u64,
+    pub trailing_end: u64,
+    pub original: str,
+    pub current: str,
+    pub candidates: Vec<str>,
+    pub index: i64,
+}
+
+pub struct Keyboard {
+    pub settings: kb.settings.Settings,
+    pub lang: kb.lang.Lang,
+    pub mode: LayoutMode,
+    pub shift: kb.settings.ShiftState,
+    pub editor: kb.editor.Editor,
+    pub clipboard: kb.editor.ClipboardHistory,
+    pub ru_dict: kb.dictionary.Dict,
+    pub en_dict: kb.dictionary.Dict,
+    pub ru_swipe: Option<kb.swipe.SwipeLayout>,
+    pub en_swipe: Option<kb.swipe.SwipeLayout>,
+    pub ru_next: kb.nextword.NextWords,
+    pub en_next: kb.nextword.NextWords,
+    pub en_model: Option<kb.en_next.EnNextModel>,
+    pub choices: kb.swipe_rank.ChoiceStore,
+    pub blocked: kb.blocked.Blocked,
+    pub user_words: Set<str>,
+    pub learned_words: Set<str>,
+    pub emoji_rules: kb.emoji.EmojiRules,
+    pub emoji_index: kb.emoji.EmojiIndex,
+    pub themes: kb.themes.ThemeSet,
+    pub theme_key: str,
+    pub chameleon: Map<str, str>,
+    pub extension_reg: kb.extensions.Registry,
+    pub active_extensions: kb.extensions.ActiveExtensions,
+    pub launcher: kb.launcher.Launcher,
+    pub candidates: Vec<str>,
+    pub candidate_kind: CandidateKind,
+    pub swipe: Option<SwipeSession>,
+    pub has_autocorrect: bool,
+    pub autocorrect_start: u64,
+    pub autocorrect_end: u64,
+    pub autocorrect_from: str,
+    pub autocorrect_to: str,
+    pub kept_typed: Option<KeptTyped>,
+    pub context_fix: Option<ContextFix>,
+    pub previous_word: Option<PreviousWord>,
+    pub events: Vec<str>,
+    pub gesture_log: Vec<str>,
+    pub learn_guard: kb.learn_guard.LearnGuard,
+    pub allow_swipe: bool,
+    pub allows_words: bool,
+    pub allows_learning: bool,
+    pub incognito: bool,
+    pub caps_all: bool,
+    pub phonetic: bool,
+    pub variant: str,
+    pub defer_candidates: bool,
+    pub perf: str,
+    pub tap_dx: f64,
+    pub tap_dy: f64,
+    pub word_tap_x: Vec<f64>,
+    pub word_tap_y: Vec<f64>,
+    pub pending_learn: Option<str>,
+    pub data_dir: str,
+    pub ru_next_loaded: bool,
+    pub en_next_loaded: bool,
+}
+
+fn lang_index(l: kb.lang.Lang) -> u64 {
+    match l {
+        .Ru => 0,
+        .En => 1,
+    }
+}
+
+pub fn swipe_layout(k: Keyboard) -> Option<kb.swipe.SwipeLayout> {
+    match k.lang {
+        .Ru => k.ru_swipe.clone(),
+        .En => k.en_swipe.clone(),
+    }
+}
+
+pub fn layout(k: Keyboard) -> kb.layout.Layout {
+    match k.mode {
+        .Letters => match k.lang {
+            .Ru => {
+                if k.phonetic {
+                    kb.layout.layout(.RuPhonetic)
+                } else {
+                    kb.layout.layout(.Ru)
+                }
+            }
+            .En => kb.layout.Layout.with_variant(kb.layout.Layout.en(), k.variant.clone()),
+        },
+        .Symbols => kb.layout.layout(.Symbols),
+        .Numbers => kb.layout.layout(.Numbers),
+        .NumberPad => kb.layout.layout(.NumberPad),
+    }
+}
+
+pub fn sentence_start(text: str) -> bool {
+    let cs = kb.text.to_chars(text)
+    let mut_i = cs.len()
+    while mut_i > 0 {
+        let c = cs[mut_i - 1]
+        if c == '\n' {
+            return true
+        }
+        if c == ' ' || c == '\t' || c == '\r' || c == 160 {
+            mut_i -= 1
+            continue
+        }
+        return c == '.' || c == '!' || c == '?' || c == 8230
+    }
+    true
+}
+
+pub fn effective_shift(k: Keyboard) -> kb.settings.ShiftState {
+    if !k.settings.auto_caps {
+        return k.shift
+    }
+    if k.caps_all {
+        return .CapsLock
+    }
+    let tb = k.editor.text_before_cursor()
+    if k.shift == .Off && sentence_start(tb) {
+        return .Single
+    }
+    k.shift
+}
+
+/// True when the current field and session policy allow recording any learning.
+pub fn can_learn(k: Keyboard) -> bool {
+    k.allows_learning && !k.incognito
+}
+
+/// Toggle session incognito. The flag is transient and never persisted.
+pub fn set_incognito(mut k: Keyboard, on: bool) {
+    if k.incognito != on {
+        k.incognito = on
+        k.pending_learn = .None
+    }
+    refresh_candidates(mut k)
+}
+
+/// WaveRussian.cased with Android InputConnection.getCursorCapsMode support
+/// and password-field swipe protection (WaveRussian.allowsSwipe).
+pub fn set_input(mut k: Keyboard, input_type: u32, caps_mode: u32, ime_options: u32) {
+    let cls = input_type & 15
+    let variation = input_type & 4080
+    let no_suggest = (input_type & 524288) != 0
+    let secret = variation == 128 || variation == 144 || variation == 224
+    let non_text = cls == 2 || cls == 3 || cls == 4 || variation == 16 || variation == 32 || variation == 48 || variation == 64 || variation == 80 || variation == 96
+    k.allow_swipe = cls == 1 && !secret
+    k.allows_words = cls == 1 && !secret && !no_suggest && !non_text
+    k.allows_learning = k.allows_words && (ime_options & 16777216) == 0
+    k.caps_all = (caps_mode & 4096) != 0
+    if !k.allows_words {
+        k.candidates.clear()
+        k.candidate_kind = .None
+        k.swipe = .None
+        k.has_autocorrect = false
+        k.kept_typed = .None
+        k.context_fix = .None
+        clear_word_taps(mut k)
+    }
+    if cls == 2 && k.mode == .Letters {
+        k.mode = .NumberPad
+    } else if cls == 1 && k.mode == .NumberPad {
+        k.mode = .Letters
+    }
+}
+
+pub fn cased(k: Keyboard, word: str) -> str {
+    match effective_shift(k) {
+        .CapsLock => kb.text.upper(word),
+        .Single => kb.text.cap_first(word),
+        .Off => word.clone(),
+    }
+}
+
+fn contains_cp(s: str, c: u32) -> bool {
+    for x in s.chars() {
+        if x == c {
+            return true
+        }
+    }
+    false
+}
+
+fn ends_with_ws(s: str) -> bool {
+    let n = kb.text.char_count(s)
+    if n == 0 {
+        return false
+    }
+    kb.text.is_ws_cp(kb.text.cp_index(s, n - 1))
+}
+
+fn push_unique(mut list: Vec<str>, w: str) {
+    let lw = kb.text.lower(w)
+    for e in list {
+        if kb.text.lower(e) == lw {
+            return
+        }
+    }
+    list.push(w.clone())
+}
+
+/// Current word bounds immediately before the cursor (start, end).
+pub fn current_word_bounds(k: Keyboard) -> (u64, u64) {
+    let cursor = k.editor.sel_end
+    let text = k.editor.text
+    let start = current_word_start(text, cursor)
+    (start, cursor)
+}
+
+fn is_word_char(c: u32) -> bool {
+    kb.text.is_letter_cp(c) || kb.text.is_digit_cp(c) || c == '\'' || c == 8217 || c == '-'
+}
+
+pub fn current_word_start(text: str, cursor: u64) -> u64 {
+    let mut_i = cursor
+    while mut_i > 0 {
+        let c = kb.text.cp_index(text, mut_i - 1)
+        if is_word_char(c) {
+            mut_i -= 1
+        } else {
+            break
+        }
+    }
+    mut_i
+}
+
+
+/// Drop transient history/caches under memory pressure. Text, learned words,
+/// clipboard history and settings stay intact.
+pub fn trim_memory(mut k: Keyboard) {
+    k.editor.undo.clear()
+    k.editor.redo.clear()
+    k.editor.step_kind = 0
+    k.events.clear()
+    k.gesture_log.clear()
+    k.pending_learn = .None
+    k.context_fix = .None
+    k.previous_word = .None
+    k.kept_typed = .None
+}
+
+fn starts_with_letter(s: str) -> bool {
+    if s.is_empty() {
+        return false
+    }
+    let cp = kb.text.cp_index(s, 0)
+    cp != 0 && kb.text.is_letter_cp(cp)
+}
+
+pub fn set_language(mut k: Keyboard, lang: kb.lang.Lang) {
+    k.lang = lang
+    k.shift = .Off
+    k.swipe = .None
+    k.previous_word = .None
+    k.has_autocorrect = false
+    k.kept_typed = .None
+    refresh_candidates(mut k)
+}
+
+pub fn set_mode(mut k: Keyboard, mode: LayoutMode) {
+    k.mode = mode
+}
+
+pub fn set_shift(mut k: Keyboard, shift: kb.settings.ShiftState) {
+    k.shift = shift
+}
+
+pub fn set_phonetic(mut k: Keyboard, on: bool) {
+    k.phonetic = on
+}
+
+pub fn set_variant(mut k: Keyboard, variant: str) {
+    k.variant = variant.clone()
+}
+
+pub fn text_of(k: Keyboard) -> str {
+    k.editor.text.clone()
+}

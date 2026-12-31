@@ -1,0 +1,147 @@
+namespace kb.keyboard
+
+// Tests for English typing, swipe decoding and gesture settings.
+
+test "English typing, autocorrect, next-word hints and swipe" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data", kb.settings.defaults())?
+        kb.keyboard.set_language(mut k, .En)
+        for c in "helllo".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "Hello "
+        // next-word suggestions after hello
+        assert k.candidates.len() >= 1
+        // swipe "hello" ideally
+        let el = kb.keyboard.layout(k)
+        let sl = match kb.keyboard.swipe_layout(k) { .Some(v) => v, .None => return }
+        let xs: Vec<f64> = []
+        let ys: Vec<f64> = []
+        for c in "hello".chars() {
+            let idx = kb.swipe.alpha_index_of(kb.text.EN_ALPHABET, c)
+            let iu = idx.to_u64()
+            let x = sl.x[iu] * sl.width
+            let y = sl.y[iu] * sl.height
+            if !xs.is_empty() {
+                let px = xs[xs.len() - 1]
+                let py = ys[ys.len() - 1]
+                for t in 1..8 {
+                    let f = t.to_f64() / 8.0
+                    xs.push(px + (x - px) * f)
+                    ys.push(py + (y - py) * f)
+                }
+            }
+            xs.push(x)
+            ys.push(y)
+        }
+        let _ = kb.keyboard.swipe_points(mut k, xs.view_of(), ys.view_of(), 400)
+        assert k.candidate_kind == .Swipe
+        assert k.candidates.len() >= 1
+        assert k.candidates[0] == "hello"
+        assert kb.keyboard.text_of(k) == "Hello hello "
+        let _ = el
+    }
+}
+
+test "Russian swipe inserts word, cycling and revert work" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data", kb.settings.defaults())?
+        kb.keyboard.set_language(mut k, .Ru)
+        let sl = match kb.keyboard.swipe_layout(k) { .Some(v) => v, .None => return }
+        let xs: Vec<f64> = []
+        let ys: Vec<f64> = []
+        for c in "привет".chars() {
+            let idx = kb.swipe.alpha_index_of(kb.text.RU_ALPHABET, c)
+            let iu = idx.to_u64()
+            let x = sl.x[iu] * sl.width
+            let y = sl.y[iu] * sl.height
+            if !xs.is_empty() {
+                let px = xs[xs.len() - 1]
+                let py = ys[ys.len() - 1]
+                for t in 1..8 {
+                    let f = t.to_f64() / 8.0
+                    xs.push(px + (x - px) * f)
+                    ys.push(py + (y - py) * f)
+                }
+            }
+            xs.push(x)
+            ys.push(y)
+        }
+        let _ = kb.keyboard.swipe_points(mut k, xs.view_of(), ys.view_of(), 300)
+        assert kb.keyboard.text_of(k) == "Привет "
+        assert k.candidate_kind == .Swipe
+        assert kb.keyboard.revert(mut k)
+        assert kb.keyboard.text_of(k) == ""
+        // side flick right adds a period after a word+space
+        let _ = kb.keyboard.tap_key(mut k, "п")
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "П "
+        kb.keyboard.side_flick(mut k, false)
+        assert kb.keyboard.text_of(k) == "П. "
+    }
+}
+
+test "swipe-left delete obeys setting and double space can be disabled" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        for c in "привет".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "привет "
+        // Fast horizontal swipe with a real trace (more than two points).
+        let sl = match kb.keyboard.swipe_layout(k) { .Some(v) => v, .None => return }
+        let y = sl.y[kb.swipe.alpha_index_of(kb.text.RU_ALPHABET, 'п').to_u64()] * sl.height
+        let x1 = sl.x[kb.swipe.alpha_index_of(kb.text.RU_ALPHABET, 'п').to_u64()] * sl.width
+        let x2 = sl.x[kb.swipe.alpha_index_of(kb.text.RU_ALPHABET, 'а').to_u64()] * sl.width
+        let _ = kb.keyboard.swipe_points(mut k, [x1, (x1 + x2) / 2.0, x2], [y, y, y], 80)
+        assert kb.keyboard.text_of(k) == ""
+        let _ = kb.keyboard.tap_key(mut k, "п")
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        let _ = st.set_bool("swipeLeft", false)
+        k.settings.swipe_left = false
+        let _ = kb.keyboard.swipe_points(mut k, [x1, (x1 + x2) / 2.0, x2], [y, y, y], 80)
+        assert kb.keyboard.text_of(k) == "п "
+        // Double space becomes a period only when enabled.
+        k.settings.double_space_period = false
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "п   "
+    }
+}
+
+test "swipe accepts straight-line words like мама" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data", kb.settings.defaults())?
+        kb.keyboard.set_language(mut k, .Ru)
+        let sl = match kb.keyboard.swipe_layout(k) { .Some(v) => v, .None => return }
+        let xs: Vec<f64> = []
+        let ys: Vec<f64> = []
+        for c in "мама".chars() {
+            let idx = kb.swipe.alpha_index_of(kb.text.RU_ALPHABET, c)
+            let iu = idx.to_u64()
+            let x = sl.x[iu] * sl.width
+            let y = sl.y[iu] * sl.height
+            if !xs.is_empty() {
+                let px = xs[xs.len() - 1]
+                let py = ys[ys.len() - 1]
+                for t in 1..8 {
+                    let f = t.to_f64() / 8.0
+                    xs.push(px + (x - px) * f)
+                    ys.push(py + (y - py) * f)
+                }
+            }
+            xs.push(x)
+            ys.push(y)
+        }
+        let _ = kb.keyboard.swipe_points(mut k, xs.view_of(), ys.view_of(), 300)
+        assert kb.keyboard.text_of(k) == "Мама "
+        assert k.candidate_kind == .Swipe
+        assert k.candidates[0] == "Мама"
+    }
+}
+

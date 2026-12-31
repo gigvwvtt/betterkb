@@ -1,0 +1,64 @@
+namespace kb.keyboard
+
+// Clipboard history operations and the system-clipboard bridge.
+
+pub fn copy(mut k: Keyboard) -> str {
+    k.editor.copy_selection()
+}
+
+pub fn cut(mut k: Keyboard) -> str {
+    let s = k.editor.cut()
+    if !s.is_empty() {
+        k.swipe = .None
+        k.previous_word = .None
+        k.has_autocorrect = false
+        k.kept_typed = .None
+        cancel_pending_learn(mut k)
+        clear_word_taps(mut k)
+        refresh_candidates(mut k)
+    }
+    s
+}
+
+pub fn paste(mut k: Keyboard) -> bool {
+    let ok = k.editor.paste()
+    if ok {
+        k.swipe = .None
+        k.previous_word = .None
+        k.has_autocorrect = false
+        k.kept_typed = .None
+        cancel_pending_learn(mut k)
+        clear_word_taps(mut k)
+        refresh_candidates(mut k)
+    }
+    ok
+}
+pub fn set_clipboard_text(mut k: Keyboard, text: str) {
+    k.editor.system_clipboard = text.clone()
+}
+
+pub fn remember_clipboard(mut k: Keyboard, text: str, time: i64) {
+    if k.settings.flag_clipboard_pro {
+        k.clipboard.prune_expired(time, CLIPBOARD_TTL_MS)
+    }
+    k.clipboard.remember(text, time)
+}
+
+pub fn set_clipboard_pin(mut k: Keyboard, text: str, pinned: bool) -> bool {
+    k.clipboard.set_pinned(text, pinned)
+}
+
+pub fn delete_clipboard(mut k: Keyboard, text: str) {
+    k.clipboard.delete(text)
+}
+
+pub fn clear_clipboard(mut k: Keyboard) {
+    k.clipboard.clear()
+}
+pub fn clipboard_suggestion(k: Keyboard) -> Option<str> {
+    if k.candidates.len() == 1 && k.candidate_kind == .Clipboard {
+        .Some(k.candidates[0].clone())
+    } else {
+        .None
+    }
+}

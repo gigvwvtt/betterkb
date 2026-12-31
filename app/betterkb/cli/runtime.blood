@@ -1,0 +1,83 @@
+namespace betterkb
+
+// CLI runtime adapters: data directory lookup, stdout and keyboard loading.
+
+fn data_dir() -> str needs { std.sys.Env, std.sys.Fs } {
+    match std.sys.Env.var("BETTERKB_DATA") {
+        .Some(p) => return p,
+        .None => {}
+    }
+    let has_data = std.sys.Fs.exists("data") catch { std.sys.IoError { .. } => false }
+    if has_data {
+        return "data"
+    }
+    let has_parent = std.sys.Fs.exists("../../data") catch { std.sys.IoError { .. } => false }
+    if has_parent {
+        return "../../data"
+    }
+    "data"
+}
+
+fn out(s: str) -> () needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out(s)?
+}
+
+fn join_from(args: Vec<str>, start: u64) -> str {
+    let s = ""
+    let i = start
+    while i < args.len() {
+        if i > start {
+            s.push(" ")
+        }
+        s.push(args[i])
+        i += 1
+    }
+    s
+}
+
+fn parse_lang(s: str) -> kb.lang.Lang {
+    match kb.lang.parse_code(s.trim()) {
+        .Some(l) => l,
+        .None => .Ru,
+    }
+}
+
+fn kind_name(k: kb.keyboard.CandidateKind) -> str {
+    match k {
+        .None => "none",
+        .Swipe => "swipe",
+        .Predictions => "predictions",
+        .NextWord => "next-word",
+        .Clipboard => "clipboard",
+    }
+}
+
+/// Resolve dictionary path, alphabet and legacy Lang bucket for any registered
+/// language code/tag/name.
+fn dict_config(data_dir: str, q: str) -> Option<(str, str, kb.lang.Lang)> needs { std.sys.Fs } {
+    match kb.lang.parse_code(q.clone()) {
+        .Some(.Ru) => return .Some((std.path.join(data_dir, "ru_swipe_frequency.txt"), kb.text.RU_ALPHABET, .Ru)),
+        .Some(.En) => return .Some((std.path.join(data_dir, "en_50k.txt"), kb.text.EN_ALPHABET, .En)),
+        .None => {}
+    }
+    let ls = kb.languages.load_registry(data_dir) catch {
+        std.sys.IoError { .. } => return .None,
+        std.Malformed { .. } => return .None,
+    }
+    match kb.languages.find_language(ls, q) {
+        .Some(l) => {
+            let dl = if l.code == "ru" { kb.lang.Lang.Ru } else { kb.lang.Lang.En }
+            .Some((std.path.join(data_dir, l.dict), l.alphabet, dl))
+        }
+        .None => .None,
+    }
+}
+
+fn load_keyboard(lang_s: str) -> kb.keyboard.Keyboard needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let st = kb.settings.defaults()
+    st.language = parse_lang(lang_s).code()
+    let k = kb.keyboard.load(data_dir(), st)?
+    kb.keyboard.set_language(mut k, parse_lang(lang_s))
+    k
+}
+

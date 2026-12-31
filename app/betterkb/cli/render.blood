@@ -1,0 +1,117 @@
+namespace betterkb
+
+// Human-readable rendering of keyboard status, layouts and help text.
+
+pub fn render_status(k: kb.keyboard.Keyboard) -> str {
+    let n = kb.editor.Editor.char_len(k.editor)
+    let cur = k.editor.sel_end
+    let before = kb.text.char_slice(k.editor.text, 0, cur)
+    let after = kb.text.char_slice(k.editor.text, cur, n)
+    let out = ""
+    let mode = match k.mode {
+        .Letters => "letters",
+        .Symbols => "symbols",
+        .Numbers => "numbers",
+        .NumberPad => "numberpad",
+    }
+    let lg = k.lang.code()
+    out.push("text: ${before}|${after}\n")
+    out.push("lang: ${lg}  mode: ${mode}  theme: ${k.theme_key}  kind: ${kind_name(k.candidate_kind)}\n")
+    out.push("candidates:")
+    for i in 0..k.candidates.len() {
+        out.push(" [${i}] ${k.candidates[i]}")
+    }
+    out.push("\n")
+    out
+}
+
+fn help_text() -> str {
+    let s = ""
+    s.push("betterkb ${VERSION} — open-source Blood port of the Wave Russian Fleksy build\n\n")
+    s.push("Usage: betterkb [--data DIR] COMMAND [ARGS]\n\n")
+    s.push("Commands:\n")
+    s.push("  repl                         interactive keyboard simulation\n")
+    s.push("  bench [ITERS]                in-process engine timing scenarios\n")
+    s.push("  features                     ported feature summary\n")
+    s.push("  dict LANG WORD               dictionary lookup (all 49 language codes)\n")
+    s.push("  suggest LANG PREFIX          current-word suggestions\n")
+    s.push("  next LANG TEXT...            next-word predictions after TEXT\n")
+    s.push("  swipe LANG WORD              generate an ideal gesture and decode it\n")
+    s.push("  autocorrect LANG WORD        run autocorrect on WORD\n")
+    s.push("  emoji QUERY                  emoji search\n")
+    s.push("  emoji-word WORD              WaveEmoji suggestion for a word\n")
+    s.push("  emoji-ml WORDS...            neural emoji prediction (TorchScript weights)\n")
+    s.push("  emoji-keywords QUERY         emoji_keywords.cereal search\n")
+    s.push("  themes                       list all 166 APK themes\n")
+    s.push("  theme NAME                   show theme colors\n")
+    s.push("  fonts                        list bundled APK fonts\n")
+    s.push("  font NAME                    show one font file\n")
+    s.push("  languages                    list the 49 registered language packs\n")
+    s.push("  layout LANG                  print keyboard rows (ru|en|any language code; also ru-phonetic|symbols|numbers|number-pad)\n")
+    s.push("  privacy                      offline-build policy summary\n")
+    s.push("  version                      version\n")
+    s
+}
+
+fn features_text() -> str {
+    let s = ""
+    s.push("betterkb feature map (see docs/feature-matrix.md for full status):\n")
+    s.push("  [done] Russian + English layouts, WaveRussianLayout arrangement\n")
+    s.push("  [done] 49 language registry entries, alphabets, layouts, open FrequencyWords dictionaries\n")
+    s.push("  [done] Frequency dictionaries for all registered languages, user words, blocked/junk words\n")
+    s.push("  [done] Swipe typing: RussianSwipeCompact port (shape, alignment, rare words, recovery)\n")
+    s.push("  [done] Next-word: RNW2 model (bigrams/trigrams/yo) + learned pairs with decay\n")
+    s.push("  [done] English next-word: nwpv3.idx hints + learned pairs + unigram fallback\n")
+    s.push("  [done] Typing: autocorrect, prefix/fuzzy predictions, emoji suggestions, auto-caps, cap modes, password swipe guard\n")
+    s.push("  [done] WaveRowLogic candidate rules + WaveLearnGuard typo protection, original symbols/numbers/numberpad/phonetic layouts + accents\n")
+    s.push("  [done] Spacebar gestures: double-space period, side-flick delete/period, vertical cycling\n")
+    s.push("  [done] Swipe ranking prefs, typed-choice learning, revert, undo/redo, persisted state\n")
+    s.push("  [done] Editor, clipboard history, word navigation, cut/copy/paste, fleksy-dictionary import/export\n")
+    s.push("  [done] 166 Fleksy themes + chameleon colors, extensions slots, launcher shortcuts\n")
+    s.push("  [done] 17 APK fonts (keyboard fonts + NotoColorEmoji), FLsa .jet archive reader\n")
+    s.push("  [done] Emoji keyword search + WaveEmoji Russian rules\n")
+    s.push("  [done] Emoji ML assets: emoji_net inference, dictionary/keywords cereal parsers\n")
+    s.push("  [done] Offline privacy policy and tracker cleanup rules\n")
+    s.push("  [not ported] Android IME/service/UI shell, Play billing, cloud store\n")
+    s
+}
+
+fn layout_text(l: kb.layout.Layout) -> str {
+    let out_s = ""
+    let last_y: f64 = -1.0
+    for key in l.keys {
+        if key.kind is .Letter {
+            if last_y < 0.0 {
+                out_s.push("row: ")
+            } else if key.y != last_y {
+                out_s.push("\nrow: ")
+            }
+            out_s.push(key.label)
+            out_s.push(" ")
+            last_y = key.y
+        }
+    }
+    out_s.push("\n")
+    out_s
+}
+
+fn layout_all_text(l: kb.layout.Layout) -> str {
+    let out_s = ""
+    let last_y: f64 = -1.0
+    for key in l.keys {
+        let show = key.kind is .Letter || key.kind is .Punctuation || key.kind is .Magic
+        if show {
+            if last_y < 0.0 {
+                out_s.push("row: ")
+            } else if key.y != last_y {
+                out_s.push("\nrow: ")
+            }
+            out_s.push(key.label)
+            out_s.push(" ")
+            last_y = key.y
+        }
+    }
+    out_s.push("\n")
+    out_s
+}
+

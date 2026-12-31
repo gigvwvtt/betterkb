@@ -1,0 +1,284 @@
+namespace kb.row_logic
+
+// Dictionary predicates, junk cleaning, candidate corrections and emoji insertion.
+
+fn user_word(user_words: Set<str>, w: str) -> bool {
+    if w.is_empty() || user_words.is_empty() {
+        return false
+    }
+    if user_words.contains_str(w) || user_words.contains_str(lower(w)) {
+        return true
+    }
+    user_words.contains_str(kb.text.cap_first(lower(w)))
+}
+
+/// inDictionary + dictionaryWord (е→ё variants) from WaveRowLogic.Lexicon.
+pub fn dictionary_word(dict: kb.dictionary.Dict, word: str) -> bool {
+    if dict.contains(word) {
+        return true
+    }
+    let n = kb.text.char_count(word)
+    for i in 0..n {
+        let c = kb.text.cp_index(word, i)
+        if c == 1077 {
+            let head = kb.text.char_slice(word, 0, i)
+            let tail = kb.text.char_slice(word, i + 1, n)
+            let yo = "${head}ё${tail}"
+            if dict.contains(yo) {
+                return true
+            }
+        }
+    }
+    false
+}
+
+pub fn real_word(dict: kb.dictionary.Dict, user_words: Set<str>, blocked: kb.blocked.Blocked, word: str) -> bool {
+    if word.is_empty() || blocked.is_blocked(word) {
+        return false
+    }
+    let lc = lower(word)
+    if user_word(user_words, word) || user_word(user_words, lc.clone()) {
+        return true
+    }
+    dictionary_word(dict, lc)
+}
+
+fn engine_knows(dict: kb.dictionary.Dict, word: str) -> bool {
+    let lc = lower(word)
+    dict.contains(lc.clone()) || dict.spelling_of(lc).is_some()
+}
+
+priv fn split_spaces(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for part in s.trim().split(" ") {
+        if !part.is_empty() {
+            out.push(part.clone())
+        }
+    }
+    out
+}
+
+pub fn is_junk(word: str, typed: str, dict: kb.dictionary.Dict, user_words: Set<str>, russian: bool) -> bool {
+    if word.is_empty() || is_emoji(word) {
+        return false
+    }
+    if has_digit(word) && letters_only(typed) {
+        return true
+    }
+    if !russian || !cyrillic(word) {
+        return false
+    }
+    let parts = split_spaces(word)
+    for i in 0..parts.len() {
+        let p = parts[i]
+        let lc = lower(p)
+        if parts.len() > 1 && kb.text.char_count(lc) == 1 {
+            let c = kb.text.cp_index(lc, 0)
+            if i > 0 || !contains_char(SPLIT_LETTERS, c) {
+                return true
+            }
+        }
+        if !letter_word(lc.clone()) && !dictionary_word(dict, lc.clone()) && !user_word(user_words, p) && !user_word(user_words, lc) {
+            return true
+        }
+    }
+    false
+}
+
+pub fn unwanted(word: str, typed: str, dict: kb.dictionary.Dict, user_words: Set<str>, russian: bool) -> bool {
+    if word.is_empty() {
+        return false
+    }
+    if !typed.is_empty() && lower(word) == lower(typed) {
+        return false
+    }
+    is_junk(word, typed, dict, user_words, russian)
+}
+
+pub fn clean(entries: [str], selected: u64, dict: kb.dictionary.Dict, user_words: Set<str>, russian: bool) -> Vec<str> {
+    let out: Vec<str> = []
+    if entries.len() < 2 {
+        for e in entries {
+            out.push(e.clone())
+        }
+        return out
+    }
+    let top = entries[0]
+    let changed = false
+    for i in 0..entries.len() {
+        if i == 0 || i == selected || !unwanted(entries[i], top, dict, user_words, russian) {
+            out.push(entries[i].clone())
+        } else {
+            changed = true
+        }
+    }
+    if !changed {
+        let orig: Vec<str> = []
+        for e in entries {
+            orig.push(e.clone())
+        }
+        orig
+    } else {
+        out
+    }
+}
+
+pub fn filter_blocked(entries: [str], blocked: kb.blocked.Blocked) -> Vec<str> {
+    let out: Vec<str> = []
+    for e in entries {
+        if !blocked.is_blocked(e) {
+            out.push(e.clone())
+        }
+    }
+    out
+}
+
+pub fn known_only(entries: [str], selected: u64, dict: kb.dictionary.Dict) -> Vec<str> {
+    let out: Vec<str> = []
+    if entries.len() < 2 {
+        for e in entries {
+            out.push(e.clone())
+        }
+        return out
+    }
+    let changed = false
+    for i in 0..entries.len() {
+        let e = entries[i]
+        let keep = i == 0 || i == selected || e.is_empty() || is_emoji(e) || !kb.text.is_letter_cp(kb.text.cp_index(e, 0)) || engine_knows(dict, e)
+        if keep {
+            out.push(e.clone())
+        } else {
+            changed = true
+        }
+    }
+    if !changed {
+        let orig: Vec<str> = []
+        for e in entries {
+            orig.push(e.clone())
+        }
+        orig
+    } else {
+        out
+    }
+}
+
+pub fn corrections(entries: [str], selected: u64, dict: kb.dictionary.Dict, user_words: Set<str>, blocked: kb.blocked.Blocked, russian: bool, rules: u64) -> Row {
+    let mut_words: Vec<str> = []
+    for e in entries {
+        mut_words.push(e.clone())
+    }
+    let mut_sel = selected
+    let orig_word: Option<str> = if selected < mut_words.len() { .Some(mut_words[selected].clone()) } else { .None }
+    let known = known_only(mut_words.view_of(), mut_sel, dict)
+    if !vec_eq(known.view_of(), mut_words.view_of()) {
+        mut_words = known
+        match orig_word {
+            .Some(w) => {
+                let idx = index_ignoring_case(mut_words.view_of(), w)
+                mut_sel = if idx > 0 { idx.to_u64() } else { 0 }
+            }
+            .None => {}
+        }
+    }
+    if rules >= 1 {
+        mut_words = clean(mut_words.view_of(), mut_sel, dict, user_words, russian)
+    }
+    match orig_word {
+        .Some(w) => {
+            let idx = index_ignoring_case(mut_words.view_of(), w)
+            mut_sel = if idx > 0 { idx.to_u64() } else { 0 }
+        }
+        .None => {}
+    }
+    let blocked_orig = match orig_word { .Some(w) => blocked.is_blocked(w), .None => false }
+    let filtered = filter_blocked(mut_words.view_of(), blocked)
+    if !vec_eq(filtered.view_of(), mut_words.view_of()) {
+        let out: Vec<str> = []
+        if mut_words.len() > 0 && blocked.is_blocked(mut_words[0]) {
+            out.push(mut_words[0].clone())
+        }
+        match orig_word {
+            .Some(w) => {
+                if blocked_orig && !contains_str(out.view_of(), w) {
+                    out.push(w.clone())
+                }
+            }
+            .None => {}
+        }
+        for s in filtered {
+            if !contains_str(out.view_of(), s) {
+                out.push(s.clone())
+            }
+        }
+        let mut_new = match orig_word {
+            .Some(w) => {
+                let idx = index_str(out.view_of(), w)
+                if idx > 0 { idx.to_u64() } else { 0 }
+            }
+            .None => 0
+        }
+        mut_words = out
+        mut_sel = mut_new
+    }
+    if mut_sel < mut_words.len() {
+        let mut_str3 = mut_words[mut_sel].clone()
+        if !mut_str3.is_empty() && mut_words.len() > 0 && !mut_words[0].is_empty() {
+            let f0 = kb.text.cp_index(mut_words[0], 0)
+            let f3 = kb.text.cp_index(mut_str3, 0)
+            if f0 == kb.text.upper_cp(f0) && f0 != kb.text.lower_cp(f0) && f3 == kb.text.lower_cp(f3) && f3 != kb.text.upper_cp(f3) {
+                mut_str3 = kb.text.cap_first(mut_str3)
+            }
+        }
+        let cased = in_case_of(mut_words.view_of(), mut_str3.clone())
+        if !vec_eq(cased.view_of(), mut_words.view_of()) {
+            let idx = index_ignoring_case(cased.view_of(), mut_str3)
+            mut_sel = if idx > 0 { idx.to_u64() } else { 0 }
+            mut_words = cased
+        }
+    }
+    Row { words: mut_words, selected: mut_sel, deleted_in_text: blocked_orig }
+}
+
+fn contains_str(entries: [str], w: str) -> bool {
+    for e in entries {
+        if e == w {
+            return true
+        }
+    }
+    false
+}
+
+fn index_str(entries: [str], w: str) -> i64 {
+    for i in 0..entries.len() {
+        if entries[i] == w {
+            return i.to_i64()
+        }
+    }
+    -1
+}
+
+pub fn with_emoji(entries: [str], selected: u64, emoji: Option<str>) -> WithEmoji {
+    let base: Vec<str> = []
+    for e in entries {
+        base.push(e.clone())
+    }
+    let e = match emoji {
+        .Some(v) => v.clone(),
+        .None => return WithEmoji { entries: base, selected: selected, emoji_index: -1 },
+    }
+    if contains_str(base.view_of(), e) {
+        return WithEmoji { entries: base, selected: selected, emoji_index: -1 }
+    }
+    let out: Vec<str> = []
+    if base.len() > 0 {
+        out.push(base[0].clone())
+        out.push(e)
+        for i in 1..base.len() {
+            out.push(base[i].clone())
+        }
+    } else {
+        out.push(e)
+    }
+    let sel = if selected != 0 { selected + 1 } else { 0 }
+    WithEmoji { entries: out, selected: sel, emoji_index: 1 }
+}

@@ -1,0 +1,188 @@
+namespace kb.keyboard
+
+// Candidate cycling for the word committed before the cursor.
+
+fn previous_word_case(original: str, cand: str) -> str {
+    let orig_lc = kb.text.lower(original)
+    if original == kb.text.upper(original.clone()) && original != orig_lc {
+        return kb.text.upper(cand.clone())
+    }
+    let o0 = if original.is_empty() { 0 } else { kb.text.cp_index(original, 0) }
+    if o0 != 0 && o0 == kb.text.upper_cp(o0) && o0 != kb.text.lower_cp(o0) {
+        return kb.text.cap_first(cand)
+    }
+    let cand_lc = kb.text.lower(cand.clone())
+    if cand == kb.text.cap_first(cand_lc.clone()) {
+        return cand_lc
+    }
+    cand.clone()
+}
+
+fn previous_dict_candidates(k: Keyboard, word: str) -> Vec<str> {
+    let lc = kb.text.lower(word)
+    let raw: Vec<str> = []
+    let pref = dict_prefix(k, lc.clone(), 8)
+    for w in pref {
+        let lw = kb.text.lower(w.clone())
+        if lw != lc {
+            push_unique(mut raw, w)
+            if raw.len() >= 5 {
+                break
+            }
+        }
+    }
+    if raw.len() < 5 {
+        let maxd = if kb.text.char_count(lc) <= 4 { 1 } else { 2 }
+        let fz = dict_fuzzy(k, lc.clone(), 6, maxd, 3000)
+        for pair in fz {
+            let lw = kb.text.lower(pair.0.clone())
+            if lw != lc {
+                push_unique(mut raw, pair.0.clone())
+                if raw.len() >= 5 {
+                    break
+                }
+            }
+        }
+    }
+    raw
+}
+
+fn build_previous_candidates(k: Keyboard, original: str, pre: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    let orig_lc = kb.text.lower(original)
+    if !original.is_empty() && k.blocked.is_available(original.clone(), k.user_words) {
+        out.push(original.clone())
+    }
+    for c in pre {
+        if !starts_with_letter(c.clone()) {
+            continue
+        }
+        let lc = kb.text.lower(c.clone())
+        if lc == orig_lc || !k.blocked.is_available(c.clone(), k.user_words) {
+            continue
+        }
+        let exists = false
+        for e in out {
+            if kb.text.lower(e.clone()) == lc {
+                exists = true
+            }
+        }
+        if !exists {
+            out.push(c.clone())
+        }
+    }
+    out
+}
+
+fn remember_previous_word(mut k: Keyboard, pre: Vec<str>, start: u64, word_end: u64) {
+    if start >= word_end {
+        k.previous_word = .None
+        return
+    }
+    let word = kb.text.char_slice(k.editor.text, start, word_end)
+    let trailing_end = k.editor.sel_end
+    if word.is_empty() || trailing_end < word_end {
+        k.previous_word = .None
+        return
+    }
+    let mut_fish = pre.clone()
+    let mut_cands = build_previous_candidates(k, word.clone(), mut_fish)
+    if mut_cands.len() < 2 {
+        let extra = previous_dict_candidates(k, word.clone())
+        for c in extra {
+            mut_fish.push(c.clone())
+        }
+        mut_cands = build_previous_candidates(k, word.clone(), mut_fish)
+    }
+    let cands = mut_cands
+    let idx: i64 = if cands.len() > 0 && cands[0] == word { 0 } else { -1 }
+    k.previous_word = .Some(PreviousWord {
+        start: start,
+        word_end: word_end,
+        trailing_end: trailing_end,
+        original: word.clone(),
+        current: word,
+        candidates: cands,
+        index: idx,
+    })
+}
+
+/// Cycle alternatives for the word committed before the cursor while keeping
+/// its trailing space/punctuation and original capitalization.
+pub fn cycle_previous_word(mut k: Keyboard, delta: i32) -> bool {
+    let s = match k.previous_word.clone() {
+        .Some(v) => v,
+        .None => return false,
+    };
+    let mut_s = s
+    let cursor = k.editor.sel_end
+    let text_len = kb.text.char_count(k.editor.text)
+    let valid = k.allows_words && !k.editor.has_selection()
+        && mut_s.start < mut_s.word_end
+        && mut_s.word_end <= mut_s.trailing_end
+        && cursor == mut_s.trailing_end
+        && mut_s.trailing_end <= text_len
+        && kb.text.char_slice(k.editor.text, mut_s.start, mut_s.word_end) == mut_s.current
+    if !valid {
+        k.previous_word = .None
+        return false
+    }
+    let len = mut_s.candidates.len()
+    if len == 0 {
+        return false
+    }
+    let len_i = len.to_i64()
+    let cur_lc = kb.text.lower(mut_s.current.clone())
+    let mut_idx = mut_s.index
+    if mut_idx < 0 {
+        if delta >= 0 {
+            mut_idx = len_i - 1
+        } else {
+            mut_idx = 0
+        }
+    }
+    let mut_found = false
+    let mut_found_idx: u64 = 0
+    let mut_chosen = ""
+    let mut_step: u64 = 0
+    while mut_step < len {
+        let mut_next = mut_idx + delta.to_i64()
+        while mut_next < 0 {
+            mut_next += len_i
+        }
+        while mut_next >= len_i {
+            mut_next -= len_i
+        }
+        mut_idx = mut_next
+        let raw = mut_s.candidates[mut_idx.to_u64()].clone()
+        if starts_with_letter(raw.clone())
+                && kb.text.lower(raw.clone()) != cur_lc
+                && k.blocked.is_available(raw.clone(), k.user_words) {
+            let chosen = previous_word_case(mut_s.original, raw)
+            if chosen != mut_s.current {
+                mut_found = true
+                mut_found_idx = mut_idx.to_u64()
+                mut_chosen = chosen
+                break
+            }
+        }
+        mut_step += 1
+    }
+    if !mut_found {
+        return false
+    }
+    let old_len = kb.text.char_count(mut_s.current.clone())
+    let new_len = kb.text.char_count(mut_chosen.clone())
+    k.editor.replace_range(mut_s.start, mut_s.word_end, mut_chosen.clone())
+    let diff_i = new_len.to_i64() - old_len.to_i64()
+    let new_cursor = (cursor.to_i64() + diff_i).to_u64()
+    k.editor.set_cursor(new_cursor)
+    mut_s.word_end = (mut_s.word_end.to_i64() + diff_i).to_u64()
+    mut_s.trailing_end = new_cursor
+    mut_s.current = mut_chosen
+    mut_s.index = mut_found_idx.to_i64()
+    k.previous_word = .Some(mut_s)
+    k.has_autocorrect = false
+    k.context_fix = .None
+    true
+}

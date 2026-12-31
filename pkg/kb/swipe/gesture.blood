@@ -1,0 +1,240 @@
+namespace kb.swipe
+
+/// Port of RussianSwipeCompact.java (the Wave build's Russian swipe engine),
+/// generalized to any alphabet/layout (used for both ru-RU and en-US).
+pub const MAX_POINTS: u64 = 320
+pub const MAX_WORD_LENGTH: u64 = 32
+pub const RARE_FREQUENCY_COST: f64 = 0.325
+pub const MAX_CANDIDATES: u64 = 3
+
+/// Layout used by the swipe matcher: normalized key centers and the median
+/// key size (the units Wave's Trace heuristics work in).
+pub struct SwipeLayout {
+    pub alphabet: str
+    pub n_alpha: u64
+    pub width: f64
+    pub height: f64
+    pub x: Vec<f64>,
+    pub y: Vec<f64>,
+    pub present: Vec<bool>,
+}
+
+pub fn alpha_index_of(alphabet: str, c: u32) -> i64 {
+    let lc = kb.text.lower_cp(c)
+    let idx: i64 = 0
+    for a in alphabet.chars() {
+        if a == lc {
+            return idx
+        }
+        idx += 1
+    }
+    -1
+}
+
+/// WaveRussian.layoutFor: collect letter keys, take median key size, alias
+/// е→ё and ь→ъ when missing, normalize coordinates by the median key size.
+pub fn layout_from_keys(keys: [kb.layout.Key], alphabet: str) -> Option<SwipeLayout> {
+    let n = kb.text.char_count(alphabet)
+    let x: Vec<f64> = []
+    let y: Vec<f64> = []
+    let present: Vec<bool> = []
+    for _ in 0..n {
+        x.push(0.0)
+        y.push(0.0)
+        present.push(false)
+    }
+    let widths: Vec<f64> = []
+    let heights: Vec<f64> = []
+    let count: u64 = 0
+    for k in keys {
+        if !(k.kind is .Letter) || k.width <= 0.0 || k.height <= 0.0 {
+            continue
+        }
+        if kb.text.char_count(k.label) != 1 {
+            continue
+        }
+        let idx = alpha_index_of(alphabet, kb.text.cp_index(k.label, 0))
+        if idx < 0 {
+            continue
+        }
+        let iu = idx.to_u64()
+        if present[iu] {
+            continue
+        }
+        present[iu] = true
+        x[iu] = k.x
+        y[iu] = k.y
+        widths.push(k.width)
+        heights.push(k.height)
+        count += 1
+    }
+    if count < n - 5 {
+        return .None
+    }
+    widths.sort()
+    heights.sort()
+    let width = widths[count / 2]
+    let height = heights[count / 2]
+    // Alias е→ё and ь→ъ when the layout lacks the second key.
+    alias_char(mut x, mut y, mut present, alphabet, 'е', 'ё')
+    alias_char(mut x, mut y, mut present, alphabet, 'ь', 'ъ')
+    for i in 0..n {
+        x[i] = x[i] / width
+        y[i] = y[i] / height
+    }
+    .Some(SwipeLayout {
+        alphabet: alphabet.clone(),
+        n_alpha: n,
+        width: width,
+        height: height,
+        x: x,
+        y: y,
+        present: present,
+    })
+}
+
+fn alias_char(mut x: Vec<f64>, mut y: Vec<f64>, mut present: Vec<bool>, alphabet: str, from_c: u32, to_c: u32) {
+    let i_from = alpha_index_of(alphabet, from_c)
+    let i_to = alpha_index_of(alphabet, to_c)
+    if i_from < 0 || i_to < 0 {
+        return
+    }
+    let f = i_from.to_u64()
+    let t = i_to.to_u64()
+    if present[f] && !present[t] {
+        x[t] = x[f]
+        y[t] = y[f]
+        present[t] = true
+    }
+}
+
+pub fn layout_alpha_index(l: SwipeLayout, c: u32) -> i64 {
+    alpha_index_of(l.alphabet, c)
+}
+
+/// Gesture trace with the same history handling as WaveRussian.Trace.
+pub struct Trace {
+    pub xs: Vec<f64>,
+    pub ys: Vec<f64>,
+    pub ts: Vec<i64>,
+}
+
+pub fn trace_new() -> Trace {
+    Trace { xs: [], ys: [], ts: [] }
+}
+
+pub fn Trace.add(mut t: Trace, x: f64, y: f64, time_ms: i64) {
+    if t.xs.len() == MAX_POINTS {
+        let nx: Vec<f64> = []
+        let ny: Vec<f64> = []
+        let nt: Vec<i64> = []
+        nx.push(t.xs[0])
+        ny.push(t.ys[0])
+        nt.push(t.ts[0])
+        let i: u64 = 2
+        while i < t.xs.len() {
+            nx.push(t.xs[i])
+            ny.push(t.ys[i])
+            nt.push(t.ts[i])
+            i += 2
+        }
+        t.xs = nx
+        t.ys = ny
+        t.ts = nt
+    }
+    let n = t.xs.len()
+    if n > 0 && t.xs[n - 1] == x && t.ys[n - 1] == y {
+        return
+    }
+    t.xs.push(x)
+    t.ys.push(y)
+    t.ts.push(time_ms)
+}
+
+pub fn Trace.path_len(t: Trace) -> f64 {
+    let sum = 0.0
+    let i: u64 = 1
+    while i < t.xs.len() {
+        sum += std.f64.hypot(t.xs[i] - t.xs[i - 1], t.ys[i] - t.ys[i - 1])
+        i += 1
+    }
+    sum
+}
+
+/// Tap-without-slide heuristic (WaveRussian.Trace.isOutAndBack).
+pub fn Trace.is_out_and_back(t: Trace, l: SwipeLayout) -> bool {
+    let n = t.xs.len()
+    if n == 0 {
+        return false
+    }
+    let fmin = std.f64.min(l.width, l.height)
+    let threshold = 0.35 * fmin
+    let reached_ms: i64 = -1
+    let fmax = 0.0
+    let path = 0.0
+    let i: u64 = 1
+    while i < n {
+        let h = std.f64.hypot(t.xs[i] - t.xs[0], t.ys[i] - t.ys[0])
+        if reached_ms < 0 && h > threshold {
+            reached_ms = t.ts[i]
+        }
+        if h > fmax {
+            fmax = h
+        }
+        path += std.f64.hypot(t.xs[i] - t.xs[i - 1], t.ys[i] - t.ys[i - 1])
+        i += 1
+    }
+    reached_ms >= 0 && reached_ms <= 220 && fmax >= 0.75 * fmin && path >= fmin * 1.6
+}
+
+/// 6 left, 7 right, 8 down, 9 up, -1 none (WaveRussian.Trace.gesture).
+pub fn Trace.gesture(t: Trace, l: SwipeLayout) -> i32 {
+    let n = t.xs.len()
+    if n < 2 {
+        return -1
+    }
+    let dx = t.xs[n - 1] - t.xs[0]
+    let dy = t.ys[n - 1] - t.ys[0]
+    let h = std.f64.hypot(dx, dy)
+    if h < std.f64.min(l.width, l.height) * 0.8 {
+        return -1
+    }
+    let path = t.path_len()
+    if h < path * 0.85 {
+        return -1
+    }
+    let adx = if dx < 0.0 { -dx } else { dx }
+    let ady = if dy < 0.0 { -dy } else { dy }
+    if adx >= ady * 2.0 {
+        return if dx < 0.0 { 6 } else { 7 }
+    }
+    if ady >= adx * 2.0 {
+        return if dy > 0.0 { 8 } else { 9 }
+    }
+    -1
+}
+
+/// Straight swipe left (side-flick word deletion heuristic).
+pub fn Trace.is_straight_left(t: Trace, l: SwipeLayout) -> bool {
+    let n = t.xs.len()
+    if n < 2 {
+        return false
+    }
+    let dx = t.xs[0] - t.xs[n - 1]
+    if dx < l.width * 0.9 {
+        return false
+    }
+    let mut_sum = 0.0
+    let i: u64 = 1
+    while i < n {
+        let ay = t.ys[i] - t.ys[0]
+        let abs_ay = if ay < 0.0 { -ay } else { ay }
+        if abs_ay > 0.24 * l.height {
+            return false
+        }
+        let ddx = t.xs[i] - t.xs[i - 1]
+        mut_sum += if ddx < 0.0 { -ddx } else { ddx }
+        i += 1
+    }
+    mut_sum <= dx * 1.18
+}

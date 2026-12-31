@@ -1,0 +1,51 @@
+namespace kb.editor
+
+// Tests for text editing, undo/redo, word deletion and selection.
+
+test "editor typing coalesces words into undo steps" {
+    let e = kb.editor.new_editor()
+    for c in "hello world".chars() {
+        e.insert(std.text.from_scalar(c))
+    }
+    assert e.text == "hello world"
+    assert e.undo()
+    assert e.text == "hello "
+    assert e.undo()
+    assert e.text == ""
+    assert !e.undo()
+    assert e.redo() && e.text == "hello "
+    assert e.redo() && e.text == "hello world"
+}
+
+test "backspace coalesces and undo restores" {
+    let e = kb.editor.new_editor()
+    e.set_text("привет")
+    let _ = e.backspace()
+    let _ = e.backspace()
+    assert e.text == "прив"
+    assert e.undo()
+    assert e.text == "привет"
+    assert !e.undo()
+}
+
+test "word delete, selection and clipboard" {
+    let e = kb.editor.new_editor()
+    e.set_text("привет мир")
+    assert e.delete_word_backward()
+    assert e.text == "привет "
+    e.select_all()
+    assert e.selected_text() == "привет "
+    let copied = e.copy_selection()
+    assert copied == "привет "
+    assert e.cut() == "привет "
+    assert e.text == ""
+    assert e.paste()
+    assert e.text == "привет "
+}
+
+test "last_word_length and word_delete_start" {
+    assert kb.editor.last_word_length("привет мир ") == 4
+    assert kb.editor.last_word_length("слово") == 5
+    assert kb.editor.word_delete_start("привет мир", 10) == 7
+    assert kb.editor.word_delete_start("привет, ", 8) == 6
+}

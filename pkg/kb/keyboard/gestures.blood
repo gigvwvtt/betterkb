@@ -1,0 +1,261 @@
+namespace kb.keyboard
+
+// Swipe, side-flick and punctuation-cycle gestures.
+
+/// One-shot value insertion from a slide that starts on a modifier key.
+/// A Shift slide types one uppercase letter and leaves Shift off. A
+/// numbers/symbols slide types the target once and returns to letters.
+pub fn slide_tap(mut k: Keyboard, label: str, from_shift: bool) -> bool {
+    if kb.text.char_count(label) != 1 {
+        return false
+    }
+    let l = layout(k)
+    let key = match l.key_by_label(label.clone()) {
+        .Some(v) => v,
+        .None => return false,
+    }
+    if from_shift {
+        if k.mode != .Letters || !(key.kind is .Letter) {
+            return false
+        }
+        let cp = kb.text.cp_index(label.clone(), 0)
+        if !kb.text.is_letter_cp(cp) {
+            return false
+        }
+        k.shift = .Single
+        let ok = tap_key(mut k, label)
+        k.shift = .Off
+        return ok
+    }
+    if !(key.kind is .Letter || key.kind is .Punctuation || key.kind is .Magic) {
+        return false
+    }
+    let ok = tap_key(mut k, label)
+    if ok {
+        k.mode = .Letters
+    }
+    ok
+}
+/// Explicit word delete for the UI hold-swipe gesture; independent of swipe settings.
+pub fn delete_word(mut k: Keyboard) {
+    side_flick(mut k, true)
+}
+
+pub fn side_flick(mut k: Keyboard, left: bool) {
+    k.previous_word = .None
+    k.kept_typed = .None
+    let tb = k.editor.text_before_cursor()
+    let cursor = k.editor.sel_end
+    if left {
+        let cs = kb.text.to_chars(tb)
+        let mut_i = cs.len()
+        while mut_i > 0 && kb.text.is_ws_cp(cs[mut_i - 1]) {
+            mut_i -= 1
+        }
+        if mut_i > 0 && !(kb.text.is_letter_cp(cs[mut_i - 1]) || kb.text.is_digit_cp(cs[mut_i - 1])) {
+            mut_i -= 1
+        } else {
+            while mut_i > 0 && (kb.text.is_letter_cp(cs[mut_i - 1]) || kb.text.is_digit_cp(cs[mut_i - 1]) || cs[mut_i - 1] == '-') {
+                mut_i -= 1
+            }
+        }
+        if mut_i < cs.len() {
+            let del = cs.len() - mut_i
+            let _ = k.editor.delete_range(cursor - del, cursor)
+        }
+    } else {
+        let n = kb.text.char_count(tb)
+        let insert = double_space_replacement(k, tb)
+        if !insert.is_empty() {
+            k.editor.replace_range(cursor - 1, cursor, insert)
+        } else if tb.is_empty() || !kb.text.is_ws_cp(kb.text.cp_index(tb, n - 1)) {
+            k.editor.insert(" ")
+        }
+    }
+    k.swipe = .None
+    k.has_autocorrect = false
+    clear_word_taps(mut k)
+    refresh_candidates(mut k)
+}
+
+/// Swipe typing. Coordinates are in layout units (same as keys). Returns
+/// true when a word or gesture was handled.
+pub fn swipe_points(mut k: Keyboard, xs: [f64], ys: [f64], duration_ms: i64) -> bool {
+    if k.mode != .Letters || xs.len() < 2 || xs.len() != ys.len() {
+        return false
+    }
+    k.context_fix = .None
+    clear_word_taps(mut k)
+    let sl = match swipe_layout(k) {
+        .Some(v) => v,
+        .None => return false,
+    };
+    let tr = kb.swipe.trace_new()
+    let n = xs.len()
+    for i in 0..n {
+        let t = if n <= 1 { 0 } else { (duration_ms * i.to_i64()) / (n - 1).to_i64() }
+        tr.add(xs[i], ys[i], t)
+    }
+    let gesture = tr.gesture(sl)
+    let straight = tr.is_straight_left(sl)
+    let right = xs[n - 1] > xs[0]
+    if (gesture == GESTURE_LEFT || gesture == GESTURE_RIGHT) && duration_ms <= SIDE_FLICK_MILLIS {
+        let left = gesture == GESTURE_LEFT
+        if left && !k.settings.swipe_left {
+            return false
+        }
+        if !left && !k.settings.swipe_right_add_space {
+            return false
+        }
+        side_flick(mut k, left)
+        return true
+    }
+    if (gesture == GESTURE_DOWN || gesture == GESTURE_UP) && duration_ms <= FLICK_MILLIS {
+        let delta: i32 = if gesture == GESTURE_DOWN { 1 } else { -1 }
+        if k.allows_words && (k.candidates.len() > 1 || k.swipe.is_some() || k.previous_word.is_some()) {
+            cycle_candidate(mut k, delta)
+            return true
+        }
+        if cycle_trailing_punctuation(mut k, delta) {
+            return true
+        }
+        return false
+    }
+    if !k.allow_swipe || !k.settings.swipe_typing {
+        return false
+    }
+    let raw = match k.lang {
+        .Ru => kb.swipe.candidates(k.ru_dict, sl, xs, ys, straight, right),
+        .En => kb.swipe.candidates(k.en_dict, sl, xs, ys, straight, right),
+    }
+    let filtered = k.blocked.filter_candidates(raw.view_of(), k.user_words)
+    if filtered.is_empty() {
+        // Tap-like out-and-back only: a long word stroke whose words are all
+        // blocked must not turn into a tap on its first key.
+        let tap_like = tr.is_out_and_back(sl) && tr.path_len() <= 3.0 * std.f64.min(sl.width, sl.height)
+        if tap_like {
+            return tap_at(mut k, xs[0], ys[0])
+        }
+        return false
+    }
+    let tb = k.editor.text_before_cursor()
+    let ctx_words = match k.lang {
+        .Ru => k.ru_next.context_words(tb.clone(), 12, k.blocked.set.clone()),
+        .En => en_context_words(k, tb.clone()),
+    }
+    let yo: Option<str> = match k.lang {
+        .Ru => k.ru_next.yo_spelling(filtered[0].clone()),
+        .En => Option.None,
+    }
+    let ranked = kb.swipe_rank.rank(k.choices, filtered.view_of(), tb.clone(), k.settings.auto_yo, ctx_words.view_of(), yo)
+    if ranked.is_empty() {
+        return false;
+    }
+    let cased_ranked: Vec<str> = []
+    for w in ranked {
+        cased_ranked.push(cased(k, w.clone()))
+    }
+    let first = cased_ranked[0].clone()
+    let cursor = k.editor.sel_end
+    let last_cp: u32 = if tb.is_empty() { 0 } else { kb.text.cp_index(tb, kb.text.char_count(tb) - 1) }
+    let ta = k.editor.text_after_cursor()
+    let next_cp: u32 = if ta.is_empty() { 0 } else { kb.text.cp_index(ta, 0) }
+    let lead = if tb.is_empty() || kb.text.is_ws_cp(last_cp) || contains_cp(JOINING_BEFORE, last_cp) { "" } else { " " }
+    let trail = if !ta.is_empty() && (kb.text.is_ws_cp(next_cp) || contains_cp(JOINING_AFTER, next_cp)) { "" } else { " " }
+    let combined = "${lead}${first}${trail}"
+    let pre_text = k.editor.text.clone()
+    let pre_sel = k.editor.sel_end
+    k.previous_word = .None
+    k.kept_typed = .None
+    k.editor.insert(combined)
+    let insert_end = cursor + kb.text.char_count(lead) + kb.text.char_count(first) + kb.text.char_count(trail)
+    k.has_autocorrect = false
+    k.swipe = .Some(SwipeSession {
+        candidates: cased_ranked.clone(),
+        index: 0,
+        insert_start: cursor,
+        insert_end: insert_end,
+        lead: lead.clone(),
+        trail: trail.clone(),
+        context_text: tb.clone(),
+        pre_text: pre_text,
+        pre_sel: pre_sel,
+        chosen: first.clone(),
+    })
+    k.candidates = cased_ranked
+    k.candidate_kind = .Swipe
+    if k.settings.record_gestures {
+        let msg = "swipe ${first} -> ${k.candidates[0]}"
+        k.gesture_log.push(msg)
+    }
+    true
+}
+/// Punctuation symbols rotated by vertical flicks on punctuation or on the
+/// word row. Order matches Android PunctuationCycle.
+pub fn punctuation_symbols() -> Vec<str> {
+    let syms: Vec<str> = [".", ",", "?", "!", ":", ";", "-", "—", "…", "\"", "'", "(", ")"]
+    syms
+}
+
+fn trailing_punctuation_span(k: Keyboard) -> Option<(u64, str)> {
+    if k.editor.has_selection() {
+        return .None
+    }
+    let tb = k.editor.text_before_cursor()
+    let n = kb.text.char_count(tb)
+    if n == 0 {
+        return .None
+    }
+    let syms = punctuation_symbols()
+    let last = kb.text.cp_index(tb, n - 1)
+    if last == ' ' {
+        if n < 2 {
+            return .None
+        }
+        let old = kb.text.char_slice(tb, n - 2, n - 1)
+        for s in syms {
+            if s == old {
+                return .Some((n - 2, old))
+            }
+        }
+        return .None
+    }
+    let old = kb.text.char_slice(tb, n - 1, n)
+    for s in syms {
+        if s == old {
+            return .Some((n - 1, old))
+        }
+    }
+    .None
+}
+
+fn cycle_trailing_punctuation(mut k: Keyboard, delta: i32) -> bool {
+    let span = match trailing_punctuation_span(k) {
+        .Some(v) => v,
+        .None => return false,
+    }
+    let syms = punctuation_symbols()
+    let n = syms.len()
+    let mut_idx: i64 = -1
+    let i: u64 = 0
+    while i < n {
+        if syms[i] == span.1 {
+            mut_idx = i.to_i64()
+            break
+        }
+        i += 1
+    }
+    if mut_idx < 0 {
+        return false
+    }
+    let next = ((mut_idx + delta.to_i64()) % n.to_i64() + n.to_i64()) % n.to_i64()
+    let label = syms[next.to_u64()].clone()
+    let cursor = k.editor.sel_end
+    k.editor.replace_range(span.0, span.0 + 1, label)
+    k.editor.set_cursor(cursor)
+    k.swipe = .None
+    k.has_autocorrect = false
+    k.kept_typed = .None
+    refresh_candidates(mut k)
+    true
+}

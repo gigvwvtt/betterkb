@@ -173,7 +173,7 @@ adb shell ime reset
 ## Архитектура
 
 ```text
-app/betterkb-mobile/mobile.blood    C ABI движка (@export bkb_*)
+app/betterkb-mobile/ffi/*.blood   C ABI движка (@export bkb_*), json/ и mobile.blood
         │  blood build --emit cdylib --target android-arm64
         ▼
 libbetterkb_core.so                 движок kb.*, данные читаются из filesDir

@@ -1,0 +1,67 @@
+namespace kb.keyboard
+
+// Deferred auto-learning queue for user dictionary words.
+
+fn maybe_learn_word(mut k: Keyboard, word: str) {
+    if !k.settings.auto_learn || !can_learn(k) {
+        return
+    }
+    let lc = kb.text.lower(word)
+    let n = kb.text.char_count(lc)
+    if n < 2 || n > 32 {
+        return
+    }
+    for c in lc.chars() {
+        if !kb.text.is_letter_cp(c) {
+            return
+        }
+    }
+    if dict_contains(k, lc.clone()) {
+        return
+    }
+    if k.blocked.is_blocked(lc.clone()) {
+        return
+    }
+    let allowed = match k.lang {
+        .Ru => kb.learn_guard.allow_learn(mut k.learn_guard, lc.clone(), k.ru_dict, k.blocked, k.settings.typo_guard, true),
+        .En => kb.learn_guard.allow_learn(mut k.learn_guard, lc.clone(), k.en_dict, k.blocked, k.settings.typo_guard, false),
+    }
+    if !allowed {
+        return
+    }
+    let tb_full = k.editor.text_before_cursor()
+    let tn = kb.text.char_count(tb_full)
+    let tb64 = if tn > 64 { kb.text.char_slice(tb_full, tn - 64, tn) } else { tb_full.clone() }
+    let spelled = kb.row_logic.learned_spelling(word.clone(), tb64, 64)
+    let spelling: Option<str> = if lc != spelled { .Some(spelled) } else { .None }
+    match k.lang {
+        .Ru => {
+            let _ = k.ru_dict.add_user_word(lc.clone(), kb.dictionary.USER_LEARNED_WEIGHT, spelling)
+        }
+        .En => {
+            let _ = k.en_dict.add_user_word(lc.clone(), kb.dictionary.USER_LEARNED_WEIGHT, spelling)
+        }
+    }
+    let _ = k.learned_words.insert(lc)
+}
+pub fn flush_pending_learn(mut k: Keyboard) {
+    match k.pending_learn.clone() {
+        .Some(w) => {
+            k.pending_learn = .None
+            maybe_learn_word(mut k, w)
+        }
+        .None => {}
+    }
+}
+
+fn stage_learn(mut k: Keyboard, word: str) {
+    flush_pending_learn(mut k)
+    if word.is_empty() {
+        return
+    }
+    k.pending_learn = .Some(word.clone())
+}
+
+pub fn cancel_pending_learn(mut k: Keyboard) {
+    k.pending_learn = .None
+}

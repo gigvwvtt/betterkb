@@ -1,0 +1,169 @@
+namespace betterkb_mobile
+
+// C ABI settings, clipboard, launcher, extension and emoji search exports.
+
+/// Select a theme by key or display name.
+@export("bkb_set_theme")
+pub fn bkb_set_theme(h: u64, name_raw: [u8]) -> u64 {
+    let name = match utf8_arg(name_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        let ok = kb.keyboard.set_theme(mut e.k, name.clone())
+        if ok { 1 } else { 0 }
+    })
+}
+
+@export("bkb_set_setting")
+pub fn bkb_set_setting(h: u64, key_raw: [u8], on: u32) -> u64 {
+    let key = match utf8_arg(key_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        let ok = kb.keyboard.set_setting(mut e.k, key.clone(), on != 0)
+        if ok { 1 } else { 0 }
+    })
+}
+
+@export("bkb_set_phonetic")
+pub fn bkb_set_phonetic(h: u64, on: u32) -> u64 {
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        kb.keyboard.set_phonetic(mut e.k, on != 0)
+        1
+    })
+}
+
+@export("bkb_set_incognito")
+pub fn bkb_set_incognito(h: u64, on: u32) -> u64 {
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        kb.keyboard.set_incognito(mut e.k, on != 0)
+        1
+    })
+}
+
+@export("bkb_remember_clip")
+pub fn bkb_remember_clip(h: u64, text_raw: [u8], time: i64) -> u64 {
+    let text = match utf8_arg(text_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        kb.keyboard.remember_clipboard(mut e.k, text.clone(), time)
+        1
+    })
+}
+
+@export("bkb_set_clipboard_pin")
+pub fn bkb_set_clipboard_pin(h: u64, text_raw: [u8], pinned: u32) -> u64 {
+    let text = match utf8_arg(text_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        if kb.keyboard.set_clipboard_pin(mut e.k, text.clone(), pinned != 0) {
+            1
+        } else {
+            0
+        }
+    })
+}
+
+@export("bkb_set_clipboard_text")
+pub fn bkb_set_clipboard_text(h: u64, text_raw: [u8]) -> u64 {
+    let text = match utf8_arg(text_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        kb.keyboard.set_clipboard_text(mut e.k, text.clone())
+        1
+    })
+}
+
+@export("bkb_clipboard_delete")
+pub fn bkb_clipboard_delete(h: u64, text_raw: [u8]) -> u64 {
+    let text = match utf8_arg(text_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        kb.keyboard.delete_clipboard(mut e.k, text.clone())
+        1
+    })
+}
+
+@export("bkb_clipboard_clear")
+pub fn bkb_clipboard_clear(h: u64) -> u64 {
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        kb.keyboard.clear_clipboard(mut e.k)
+        1
+    })
+}
+
+@export("bkb_emoji_search")
+pub fn bkb_emoji_search(h: u64, query_raw: [u8], limit: u64, mut out: [u8]) -> u64 {
+    let query = match utf8_arg(query_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    let json = std.hot.with_box_mut<Engine, str>(h, |mut e| -> str {
+        let res = kb.keyboard.search_emoji(e.k, query.clone(), limit)
+        let o = "["
+        for i in 0..res.len() {
+            if i > 0 {
+                o.push(",")
+            }
+            o.push(json_quote(res[i].clone()))
+        }
+        o.push("]")
+        o
+    })
+    write_out(json, mut out)
+}
+
+@export("bkb_launcher_add")
+pub fn bkb_launcher_add(h: u64, component_raw: [u8], label_raw: [u8], floating: u32) -> u64 {
+    let comp = match utf8_arg(component_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    let label = match utf8_arg(label_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        let ok = e.k.launcher.add(comp.clone(), label.clone(), floating != 0)
+        if ok { 1 } else { 0 }
+    })
+}
+
+@export("bkb_launcher_remove")
+pub fn bkb_launcher_remove(h: u64, component_raw: [u8]) -> u64 {
+    let comp = match utf8_arg(component_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        let ok = e.k.launcher.remove(comp.clone())
+        if ok { 1 } else { 0 }
+    })
+}
+
+@export("bkb_toggle_extension")
+pub fn bkb_toggle_extension(h: u64, key_raw: [u8], on: u32) -> u64 {
+    let key = match utf8_arg(key_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        let has = e.k.active_extensions.contains(key.clone())
+        let want = on != 0
+        if has != want {
+            let _ = kb.keyboard.toggle_extension(mut e.k, key.clone())
+        }
+        1
+    })
+}
+

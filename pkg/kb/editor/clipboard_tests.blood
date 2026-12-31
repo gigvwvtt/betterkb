@@ -1,0 +1,78 @@
+namespace kb.editor
+
+// Tests for clipboard history dedupe, pinning, expiry and clearing.
+
+test "clipboard history dedupes, dismisses and caps at 10" {
+    let c = kb.editor.new_clipboard()
+    for i in 0..12 {
+        let s = "item $i"
+        c.remember(s, i.to_i64())
+    }
+    assert c.entries.len() == 10
+    let all = c.all()
+    assert all[0] == "item 11"
+    c.remember("item 5", 99)
+    assert c.all()[0] == "item 5"
+    c.delete("item 5")
+    assert c.all()[0] != "item 5"
+    c.remember("item 5", 100)
+    assert c.all()[0] != "item 5"
+    c.clear()
+    assert c.all().len() == 0
+}
+
+test "clipboard pin reorders deterministically and survives cap and expiry" {
+    let c = kb.editor.new_clipboard()
+    c.remember("one", 1)
+    c.remember("two", 2)
+    c.remember("three", 3)
+    assert c.set_pinned("one", true)
+    assert c.all()[0] == "one"
+    assert c.entries[0].pinned
+    assert c.set_pinned("three", true)
+    assert c.all()[0] == "one"
+    assert c.all()[1] == "three"
+    assert c.all()[2] == "two"
+    assert c.set_pinned("one", false)
+    assert c.all()[0] == "three"
+    assert c.all()[1] == "one"
+    assert c.all()[2] == "two"
+    assert !c.set_pinned("missing", true)
+
+    // Pinned entries survive the entry cap; oldest unpinned are evicted first.
+    let cap = kb.editor.new_clipboard()
+    cap.remember("keep", 1)
+    assert cap.set_pinned("keep", true)
+    for i in 0..12 {
+        cap.remember("item $i", (i + 2).to_i64())
+    }
+    assert cap.entries.len() == 10
+    assert cap.all()[0] == "keep"
+    assert cap.all().contains("item 11")
+    assert cap.all().contains("item 10")
+    assert cap.all().contains("item 3")
+    assert !cap.all().contains("item 2")
+
+    // Expiry removes old unpinned entries only; pinned survive.
+    let exp = kb.editor.new_clipboard()
+    exp.remember("old unpinned", 1000)
+    exp.remember("old pinned", 1000)
+    exp.remember("new unpinned", 2000)
+    assert exp.set_pinned("old pinned", true)
+    exp.prune_expired(1000 + kb.editor.CLIP_TTL_MS + 1, kb.editor.CLIP_TTL_MS)
+    assert exp.all().len() == 2
+    assert exp.all()[0] == "old pinned"
+    assert exp.all().contains("new unpinned")
+    assert !exp.all().contains("old unpinned")
+    exp.remember("fresh", 1000 + kb.editor.CLIP_TTL_MS + 1)
+    exp.prune_expired(1000 + kb.editor.CLIP_TTL_MS + 1, kb.editor.CLIP_TTL_MS)
+    assert exp.all().len() == 3
+
+    // Manual delete removes pinned entries; clear removes everything.
+    assert exp.set_pinned("old pinned", false)
+    exp.delete("old pinned")
+    assert !exp.all().contains("old pinned")
+    assert exp.set_pinned("fresh", true)
+    exp.clear()
+    assert exp.all().len() == 0
+}
