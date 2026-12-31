@@ -15,9 +15,6 @@ import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import java.util.ArrayList;
-import java.util.List;
-
 import ru.betterkb.mobile.DebugActivity;
 import ru.betterkb.mobile.R;
 import ru.betterkb.mobile.engine.Engine;
@@ -42,9 +39,14 @@ public class UiPipelineBenchTest {
             "flag_emoji_search_row",
             "flag_haptic_ticks",
     };
-    private static final int DRAW_ITERS = 40;
-    private static final int TOUCH_ITERS = 120;
+    private static final int DRAW_WARMUP = 15;
+    private static final int DRAW_ITERS = 50;
+    private static final int DRAW_TRIALS = 5;
+    private static final int TOUCH_WARMUP = 50;
+    private static final int TOUCH_ITERS = 150;
+    private static final int TOUCH_TRIALS = 5;
     private static final int MOVE_COUNT = 8;
+    private static volatile double cpuSink;
 
     private ActivityScenario<DebugActivity> scenario;
     private KeyboardView view;
@@ -87,6 +89,7 @@ public class UiPipelineBenchTest {
 
     @Test
     public void uiPipeline() {
+        runCpuCalibration();
         runTouchScenarios();
         runPlainDrawScenario();
         seedCandidates();
@@ -96,6 +99,16 @@ public class UiPipelineBenchTest {
         runEmojiDrawScenario();
         runEmojiRibbonDrawScenario();
         runSwipeTraceScenario();
+    }
+
+    private void runCpuCalibration() {
+        measure("cpu_calibration", 5, 200, 5, () -> {
+            double x = 1.0;
+            for (int i = 1; i <= 4000; i++) {
+                x += (i & 7) * 0.25 + x * 0.0001;
+            }
+            cpuSink = x;
+        });
     }
 
     private void runTouchScenarios() {
@@ -125,11 +138,11 @@ public class UiPipelineBenchTest {
                 keyPoint[0] + step * MOVE_COUNT, keyPoint[1]);
         try {
             onMain(() -> {
-                measure("touch_down_cancel_letter", 10, TOUCH_ITERS, () -> {
+                measure("touch_down_cancel_letter", TOUCH_WARMUP, TOUCH_ITERS, TOUCH_TRIALS, () -> {
                     view.dispatchTouchEvent(down);
                     view.dispatchTouchEvent(cancel);
                 });
-                measure("touch_move_swipe_trace", 5, TOUCH_ITERS / 2, () -> {
+                measure("touch_move_swipe_trace", TOUCH_WARMUP / 2, TOUCH_ITERS, TOUCH_TRIALS, () -> {
                     view.dispatchTouchEvent(down);
                     for (MotionEvent move : moves) view.dispatchTouchEvent(move);
                     view.dispatchTouchEvent(cancelMoved);
@@ -147,7 +160,8 @@ public class UiPipelineBenchTest {
         onMain(() -> {
             Bitmap bitmap = Bitmap.createBitmap(view.getWidth(), view.getHeight(), Bitmap.Config.ARGB_8888);
             Canvas canvas = new Canvas(bitmap);
-            measure("view_draw_letters", 5, DRAW_ITERS, () -> view.draw(canvas));
+            measure("view_draw_letters", DRAW_WARMUP, DRAW_ITERS, DRAW_TRIALS,
+                    () -> view.draw(canvas));
             bitmap.recycle();
         });
     }
@@ -182,13 +196,14 @@ public class UiPipelineBenchTest {
                 Bitmap warm = Bitmap.createBitmap(view.getWidth(), view.getHeight(), Bitmap.Config.ARGB_8888);
                 view.draw(new Canvas(warm));
                 warm.recycle();
-                measure("touch_candidate_down_cancel", 10, TOUCH_ITERS, () -> {
+                measure("touch_candidate_down_cancel", TOUCH_WARMUP, TOUCH_ITERS, TOUCH_TRIALS, () -> {
                     view.dispatchTouchEvent(down);
                     view.dispatchTouchEvent(cancel);
                 });
                 Bitmap bitmap = Bitmap.createBitmap(view.getWidth(), view.getHeight(), Bitmap.Config.ARGB_8888);
                 Canvas canvas = new Canvas(bitmap);
-                measure("view_draw_letters_candidates", 5, DRAW_ITERS, () -> view.draw(canvas));
+                measure("view_draw_letters_candidates", DRAW_WARMUP, DRAW_ITERS, DRAW_TRIALS,
+                        () -> view.draw(canvas));
                 bitmap.recycle();
             });
         } finally {
@@ -213,7 +228,8 @@ public class UiPipelineBenchTest {
                 view.dispatchTouchEvent(move);
                 Bitmap bitmap = Bitmap.createBitmap(view.getWidth(), view.getHeight(), Bitmap.Config.ARGB_8888);
                 Canvas canvas = new Canvas(bitmap);
-                measure("view_draw_swipe_trace", 5, DRAW_ITERS, () -> view.draw(canvas));
+                measure("view_draw_swipe_trace", DRAW_WARMUP, DRAW_ITERS, DRAW_TRIALS,
+                        () -> view.draw(canvas));
                 bitmap.recycle();
                 view.dispatchTouchEvent(cancel);
             });
@@ -232,7 +248,8 @@ public class UiPipelineBenchTest {
             view.syncFromEngine();
             Bitmap bitmap = Bitmap.createBitmap(view.getWidth(), view.getHeight(), Bitmap.Config.ARGB_8888);
             Canvas canvas = new Canvas(bitmap);
-            measure("view_draw_one_handed", 5, DRAW_ITERS, () -> view.draw(canvas));
+            measure("view_draw_one_handed", DRAW_WARMUP, DRAW_ITERS, DRAW_TRIALS,
+                    () -> view.draw(canvas));
             bitmap.recycle();
             view.setOneHandedSide("off");
             engine.setSetting("flag_one_handed", false);
@@ -245,7 +262,8 @@ public class UiPipelineBenchTest {
             view.setPanelMode(PanelMode.EMOJI);
             Bitmap bitmap = Bitmap.createBitmap(view.getWidth(), view.getHeight(), Bitmap.Config.ARGB_8888);
             Canvas canvas = new Canvas(bitmap);
-            measure("view_draw_emoji", 5, DRAW_ITERS, () -> view.draw(canvas));
+            measure("view_draw_emoji", DRAW_WARMUP, DRAW_ITERS, DRAW_TRIALS,
+                    () -> view.draw(canvas));
             bitmap.recycle();
             view.setPanelMode(PanelMode.LETTERS);
         });
@@ -266,7 +284,8 @@ public class UiPipelineBenchTest {
             view.layout(0, 0, width, height);
             Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
             Canvas canvas = new Canvas(bitmap);
-            measure("view_draw_emoji_ribbon", 5, DRAW_ITERS, () -> view.draw(canvas));
+            measure("view_draw_emoji_ribbon", DRAW_WARMUP, DRAW_ITERS, DRAW_TRIALS,
+                    () -> view.draw(canvas));
             bitmap.recycle();
             view.emojiPanel().toggleSearch();
             view.setPanelMode(PanelMode.LETTERS);
@@ -277,7 +296,7 @@ public class UiPipelineBenchTest {
 
     private void runSwipeTraceScenario() {
         final SwipeTrace trace = new SwipeTrace();
-        measure("swipe_trace_add_clear", 2, 200, () -> {
+        measure("swipe_trace_add_clear", 20, 100, 5, () -> {
             trace.clear();
             for (int i = 0; i < 100; i++) {
                 trace.add(i * 3f, i * 2f);
@@ -296,13 +315,18 @@ public class UiPipelineBenchTest {
         return view.getResources().getDisplayMetrics().density;
     }
 
-    private void measure(String scenarioName, int warmup, int iterations, Runnable body) {
-        if (iterations <= 0) throw new IllegalArgumentException("iterations must be > 0");
+    private void measure(String scenarioName, int warmup, int iterations, int trials,
+                         Runnable body) {
+        if (iterations <= 0 || trials <= 0) {
+            throw new IllegalArgumentException("iterations and trials must be > 0");
+        }
         for (int i = 0; i < warmup; i++) body.run();
-        long start = System.nanoTime();
-        for (int i = 0; i < iterations; i++) body.run();
-        long total = System.nanoTime() - start;
-        BenchReport.record(scenarioName, iterations, total);
+        for (int trial = 0; trial < trials; trial++) {
+            long start = System.nanoTime();
+            for (int i = 0; i < iterations; i++) body.run();
+            long total = System.nanoTime() - start;
+            BenchReport.record(scenarioName, iterations, total);
+        }
     }
 
     private void onMain(Runnable action) {

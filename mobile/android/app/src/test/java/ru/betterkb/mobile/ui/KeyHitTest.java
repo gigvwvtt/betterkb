@@ -66,4 +66,24 @@ public class KeyHitTest {
         assertEquals(-1, KeyHit.find(keys, 45f, 700f, true));
         assertEquals(-1, KeyHit.find(keys, 900f, 60f, true));
     }
+
+    @Test
+    public void arrayLookupMatchesListLookupForHitsAndGaps() {
+        List<Engine.Key> keys = new ArrayList<>();
+        keys.add(key(45f, 60f, 88f, 112f));
+        keys.add(key(150f, 60f, 88f, 112f));
+        keys.add(null);
+        keys.add(key(45f, 420f, 88f, 112f));
+        Engine.Key[] array = keys.toArray(new Engine.Key[0]);
+        float[][] points = {
+                {45f, 119f}, {95f, 60f}, {102f, 60f}, {45f, 1f}, {45f, 479f},
+                {45f, 700f}, {900f, 60f}, {45f, 400f},
+        };
+        for (float[] point : points) {
+            for (boolean allowTop : new boolean[]{true, false}) {
+                assertEquals(KeyHit.find(keys, point[0], point[1], allowTop),
+                        KeyHit.find(array, point[0], point[1], allowTop));
+            }
+        }
+    }
 }

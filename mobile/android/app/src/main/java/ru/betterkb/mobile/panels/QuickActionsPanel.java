@@ -25,6 +25,7 @@ public final class QuickActionsPanel {
     private final PanelHost host;
     private final List<String> ids = new ArrayList<>();
     private final List<RectF> rects = new ArrayList<>();
+    private int rectCount = 0;
     private boolean active = false;
     private int selected = -1;
 
@@ -68,8 +69,8 @@ public final class QuickActionsPanel {
     }
 
     private void buildRects(float width) {
-        rects.clear();
         int n = ids.size();
+        rectCount = 0;
         if (n <= 0) return;
         KeyboardCanvas kit = host.canvas();
         float margin = 6f * kit.density;
@@ -81,13 +82,14 @@ public final class QuickActionsPanel {
         float itemW = (total - gap * (n - 1)) / n;
         for (int i = 0; i < n; i++) {
             float left = margin + i * (itemW + gap);
-            rects.add(new RectF(left, top, left + itemW, bottom));
+            KeyboardCanvas.pooledRect(rects, i, left, top, left + itemW, bottom);
+            rectCount++;
         }
     }
 
     public int hit(float x, float y, float contentWidth) {
         buildRects(contentWidth);
-        for (int i = 0; i < rects.size(); i++) {
+        for (int i = 0; i < rectCount; i++) {
             if (rects.get(i).contains(x, y)) return i;
         }
         return -1;
@@ -104,7 +106,7 @@ public final class QuickActionsPanel {
         canvas.drawRect(0, host.stripHeight(), width, height, kit.fill);
         float radius = 14f * kit.density;
         for (int i = 0; i < n; i++) {
-            if (i >= rects.size()) break;
+            if (i >= rectCount) break;
             RectF r = rects.get(i);
             String id = ids.get(i);
             boolean isSelected = i == selected;

@@ -37,5 +37,23 @@ public class SwipeTraceTest {
         trace.add(1f, 2f);
         trace.clear();
         assertEquals(0, trace.size());
+        trace.add(3f, 4f);
+        assertEquals(1, trace.size());
+        assertEquals(3f, trace.x(0), 0.0001f);
+        assertEquals(4f, trace.y(0), 0.0001f);
+    }
+
+    @Test
+    public void growsStorageAndThinsAgainAfterSecondOverflow() {
+        SwipeTrace trace = new SwipeTrace();
+        for (int i = 0; i < 320; i++) trace.add(i, i);
+        trace.add(320f, 320f);
+        assertEquals(161, trace.size());
+        for (int i = 161; i < 320; i++) trace.add(i, i);
+        trace.add(320f, 320f);
+        assertEquals(161, trace.size());
+        assertEquals(0f, trace.x(0), 0.0001f);
+        assertEquals(2f, trace.x(1), 0.0001f);
+        assertEquals(320f, trace.x(trace.size() - 1), 0.0001f);
     }
 }

@@ -24,6 +24,7 @@ public final class KeyboardCanvas {
     public final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     public final Paint tracePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     public final RectF rect = new RectF();
+    private final Paint.FontMetrics fontMetrics = new Paint.FontMetrics();
     public Typeface keyFont;
     public Typeface boldFont;
     public Typeface iconFont;
@@ -151,15 +152,15 @@ public final class KeyboardCanvas {
 
     public void drawCentered(android.graphics.Canvas canvas, String s,
                              float cx, float cy, Paint p) {
-        Paint.FontMetrics fm = p.getFontMetrics();
-        float baseline = cy - (fm.ascent + fm.descent) / 2f;
+        p.getFontMetrics(fontMetrics);
+        float baseline = cy - (fontMetrics.ascent + fontMetrics.descent) / 2f;
         canvas.drawText(s, cx, baseline, p);
     }
 
     public void drawCenteredLeft(android.graphics.Canvas canvas, String s,
                                  float left, float cy, Paint p) {
-        Paint.FontMetrics fm = p.getFontMetrics();
-        float baseline = cy - (fm.ascent + fm.descent) / 2f;
+        p.getFontMetrics(fontMetrics);
+        float baseline = cy - (fontMetrics.ascent + fontMetrics.descent) / 2f;
         canvas.drawText(s, left, baseline, p);
     }
 }
