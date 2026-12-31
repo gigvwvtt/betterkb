@@ -102,6 +102,18 @@ public final class NativeEngine {
         return nativeCycle(handle, delta) != 0;
     }
 
+    public synchronized int toggleWord(String word) {
+        return nativeToggleWord(handle, bytes(word == null ? "" : word));
+    }
+
+    public synchronized int toggleCurrentWord() {
+        return nativeToggleCurrentWord(handle);
+    }
+
+    public synchronized int toggleCandidateWord() {
+        return nativeToggleCandidateWord(handle);
+    }
+
     public synchronized boolean acceptContextFix() {
         return handle != 0 && nativeAcceptContextFix(handle) != 0;
     }
@@ -300,6 +312,12 @@ public final class NativeEngine {
     private static native int nativeChooseText(long handle, byte[] text);
 
     private static native int nativeCycle(long handle, int delta);
+
+    private static native int nativeToggleWord(long handle, byte[] word);
+
+    private static native int nativeToggleCurrentWord(long handle);
+
+    private static native int nativeToggleCandidateWord(long handle);
 
     private static native int nativeRevert(long handle);
     private static native int nativeAcceptContextFix(long handle);

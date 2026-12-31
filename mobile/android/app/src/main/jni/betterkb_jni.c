@@ -31,6 +31,9 @@ extern uint64_t bkb_refresh_candidates(uint64_t handle);
 extern uint64_t bkb_choose(uint64_t handle, uint64_t index);
 extern uint64_t bkb_choose_text(uint64_t handle, const uint8_t *text, size_t text_len);
 extern uint64_t bkb_cycle(uint64_t handle, int32_t delta);
+extern uint64_t bkb_toggle_word(uint64_t handle, const uint8_t *word, size_t word_len);
+extern uint64_t bkb_toggle_current_word(uint64_t handle);
+extern uint64_t bkb_toggle_candidate_word(uint64_t handle);
 extern uint64_t bkb_revert(uint64_t handle);
 extern uint64_t bkb_accept_context_fix(uint64_t handle);
 extern uint64_t bkb_set_lang(uint64_t handle, const uint8_t *lang, size_t lang_len);
@@ -624,6 +627,29 @@ JNIEXPORT jint JNICALL JNI_FN(nativeCycle)(JNIEnv *env, jclass cls,
     ensure_thread();
     uint64_t r = bkb_cycle((uint64_t)handle, (int32_t)delta);
     check_trap("bkb_cycle");
+    return (jint)r;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeToggleWord)(JNIEnv *env, jclass cls, jlong handle, jbyteArray word) {
+    (void)cls;
+    return (jint)with_bytes(env, handle, word, bkb_toggle_word, "bkb_toggle_word");
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeToggleCurrentWord)(JNIEnv *env, jclass cls, jlong handle) {
+    (void)env;
+    (void)cls;
+    ensure_thread();
+    uint64_t r = bkb_toggle_current_word((uint64_t)handle);
+    check_trap("bkb_toggle_current_word");
+    return (jint)r;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeToggleCandidateWord)(JNIEnv *env, jclass cls, jlong handle) {
+    (void)env;
+    (void)cls;
+    ensure_thread();
+    uint64_t r = bkb_toggle_candidate_word((uint64_t)handle);
+    check_trap("bkb_toggle_candidate_word");
     return (jint)r;
 }
 

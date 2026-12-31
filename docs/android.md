@@ -111,7 +111,8 @@ Java-слой (mobile/android/app/src/main/java/ru/betterkb/mobile):
 
 C ABI (`app/betterkb-mobile`): `bkb_open`, `bkb_close`, `bkb_state`,
 `bkb_fast_state`, `bkb_fast_delta`, `bkb_layout`, `bkb_tap`, `bkb_swipe`,
-`bkb_choose`, `bkb_cycle`, `bkb_revert`, `bkb_set_lang`, `bkb_toggle_lang`,
+`bkb_choose`, `bkb_cycle`, `bkb_toggle_word`, `bkb_toggle_current_word`,
+`bkb_toggle_candidate_word`, `bkb_revert`, `bkb_set_lang`, `bkb_toggle_lang`,
 `bkb_set_text`, `bkb_set_theme`. Состояние и раскладка передаются как JSON в
 буфер; быстрый путь тапа (`bkb_fast_delta`) присылает текст только префиксной
 дельтой от прошлого снимка UI; состояние движка живёт в handle

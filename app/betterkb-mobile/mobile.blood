@@ -630,6 +630,35 @@ pub fn bkb_cycle(h: u64, delta: i32) -> u64 {
     })
 }
 
+/// Fleksy swipe-up dictionary toggle for an explicit word.
+/// Returns 0 none, 1 learned, 2 forgotten, 3 already in dictionary.
+@export("bkb_toggle_word")
+pub fn bkb_toggle_word(h: u64, word_raw: [u8]) -> u64 {
+    let w = match utf8_arg(word_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        kb.keyboard.toggle_user_word(mut e.k, w.clone()).to_u64()
+    })
+}
+
+/// Fleksy swipe-up dictionary toggle for the current typed word.
+@export("bkb_toggle_current_word")
+pub fn bkb_toggle_current_word(h: u64) -> u64 {
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        kb.keyboard.toggle_current_word(mut e.k).to_u64()
+    })
+}
+
+/// Candidate-strip swipe-up toggle; 0 means fall back to cycling.
+@export("bkb_toggle_candidate_word")
+pub fn bkb_toggle_candidate_word(h: u64) -> u64 {
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        kb.keyboard.toggle_candidate_word(mut e.k).to_u64()
+    })
+}
+
 /// Revert the last autocorrect/swipe replacement.
 @export("bkb_revert")
 pub fn bkb_revert(h: u64) -> u64 {

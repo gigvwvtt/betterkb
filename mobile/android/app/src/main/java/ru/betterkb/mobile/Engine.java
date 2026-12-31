@@ -726,6 +726,33 @@ public final class Engine implements AutoCloseable {
         return r;
     }
 
+    /** Fleksy swipe-up dictionary toggle for an explicit word. */
+    public int toggleUserWord(String word) {
+        bumpInput();
+        flushCandidateRefresh();
+        int r = nativeEngine.toggleWord(word);
+        if (r != 0) act();
+        return r;
+    }
+
+    /** Fleksy swipe-up dictionary toggle for the word before the cursor. */
+    public int toggleCurrentWord() {
+        bumpInput();
+        flushCandidateRefresh();
+        int r = nativeEngine.toggleCurrentWord();
+        if (r != 0) act();
+        return r;
+    }
+
+    /** Candidate-row swipe-up toggle; 0 means fall back to cycling. */
+    public int toggleCandidateWord() {
+        bumpInput();
+        flushCandidateRefresh();
+        int r = nativeEngine.toggleCandidateWord();
+        if (r != 0) act();
+        return r;
+    }
+
     public boolean revert() {
         bumpInput();
         boolean r = nativeEngine.revert();

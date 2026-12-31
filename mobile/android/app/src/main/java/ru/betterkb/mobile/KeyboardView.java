@@ -1648,6 +1648,20 @@ public class KeyboardView extends View {
 
     private void cycleCandidateFromFlick(int delta) {
         long t0 = System.nanoTime();
+        if (delta < 0) {
+            // Fleksy candidate-row routing: swipe up on the typed/current word
+            // toggles the user dictionary; with other candidates visible the
+            // gesture keeps cycling as before.
+            int toggle = engine.toggleCandidateWord();
+            if (toggle != 0) {
+                logPerf("candFlick delta=" + delta + " toggle=" + toggle
+                        + " cand=" + engine.candidates().size()
+                        + " " + elapsedMs(t0) + "ms");
+                afterChange();
+                feedback();
+                return;
+            }
+        }
         boolean ok = engine.cycle(delta);
         logPerf("candFlick delta=" + delta + " ok=" + ok
                 + " cand=" + engine.candidates().size()
@@ -1899,6 +1913,21 @@ public class KeyboardView extends View {
         }
         int delta = FlickGesture.delta(dyUp);
         long t0 = System.nanoTime();
+        if (delta < 0) {
+            // Swipe up on the current word learns an unknown word, forgets a
+            // saved one, and re-learns a blocked one (Fleksy toggleDictionary).
+            int toggle = engine.toggleCurrentWord();
+            if (toggle != 0) {
+                logPerf("flick delta=" + delta + " dur=" + duration
+                        + " toggle=" + toggle + " cand=" + engine.candidates().size()
+                        + " " + elapsedMs(t0) + "ms");
+                afterChange();
+                feedback();
+                resetTouch();
+                invalidate();
+                return true;
+            }
+        }
         boolean ok = engine.cycle(delta);
         logPerf("flick delta=" + delta + " dur=" + duration
                 + " ok=" + ok + " cand=" + engine.candidates().size()
