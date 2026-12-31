@@ -73,9 +73,8 @@ fn filter_blocked(k: Keyboard, move words: Vec<str>) -> Vec<str> {
     out
 }
 
-fn prefix_candidates(k: Keyboard, lc: str, limit: u64) -> Vec<str> {
+fn prefix_scan(k: Keyboard, lc: str, limit: u64, fetch: u64) -> Vec<str> {
     let raw: Vec<str> = []
-    let fetch = if limit >= MAX_PREDICTION_CANDIDATES { 32 } else { 8 }
     for w in dict_prefix(k, lc, fetch) {
         let lw = kb.text.lower(w)
         if lw != lc && source_word_allowed(k, w) {
@@ -86,6 +85,17 @@ fn prefix_candidates(k: Keyboard, lc: str, limit: u64) -> Vec<str> {
         }
     }
     raw
+}
+
+fn prefix_candidates(k: Keyboard, lc: str, limit: u64) -> Vec<str> {
+    let fetch = if limit >= MAX_PREDICTION_CANDIDATES { 32 } else { 8 }
+    let raw = prefix_scan(k, lc.clone(), limit, fetch)
+    // A weak fast row re-scans with the full window so the exact completion
+    // count (and the weak-exact fuzzy gate) matches the expanded popover row.
+    if limit >= MAX_PREDICTION_CANDIDATES || raw.len() >= FUZZY_PREFIX_WEAK_EXACT {
+        return raw
+    }
+    prefix_scan(k, lc.clone(), limit, 32)
 }
 
 fn append_fuzzy_candidates(mut k: Keyboard, lc: str, mut raw: Vec<str>, limit: u64) -> Vec<str> {
@@ -104,7 +114,9 @@ fn append_fuzzy_candidates(mut k: Keyboard, lc: str, mut raw: Vec<str>, limit: u
     let room = limit - raw.len()
     let mut_cap = if slots < room { slots } else { room }
     if mut_cap > 0 {
-        let fetch = mut_cap + prefix_count + 4
+        // Both row and popover read the same bounded fuzzy result window so
+        // expansion keeps the same ranked prefix of suggestions.
+        let fetch = FUZZY_PREFIX_MAX_RESULTS
         for pair in keyboard_fuzzy_prefix_suggest(k, lc.clone(), fetch) {
             let lw = kb.text.lower(pair.0.clone())
             if lw != lc && source_word_allowed(k, pair.0.clone()) {
@@ -120,8 +132,7 @@ fn append_fuzzy_candidates(mut k: Keyboard, lc: str, mut raw: Vec<str>, limit: u
         }
         if added.is_empty() && raw.len() < limit {
             let maxd = if kb.text.char_count(lc) <= 4 { 1 } else { 2 }
-            let fetch_legacy = if limit >= MAX_PREDICTION_CANDIDATES { 24 } else { 6 }
-            for pair in dict_fuzzy(mut k, lc.clone(), fetch_legacy, maxd, SPATIAL_SCAN_LIMIT) {
+            for pair in dict_fuzzy(mut k, lc.clone(), 24, maxd, SPATIAL_SCAN_LIMIT) {
                 let lw = kb.text.lower(pair.0.clone())
                 if lw != lc && source_word_allowed(k, pair.0.clone()) {
                     let before = raw.len()
@@ -320,7 +331,7 @@ pub fn expand_candidates(mut k: Keyboard) -> bool {
         return false
     }
     refresh_candidates_limited(mut k, MAX_PREDICTION_CANDIDATES, true)
-    true
+    k.candidates_expanded
 }
 
 priv fn join_words(words: [str]) -> str {

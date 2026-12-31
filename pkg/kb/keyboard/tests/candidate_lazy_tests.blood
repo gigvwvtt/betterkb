@@ -1,0 +1,275 @@
+namespace kb.keyboard
+
+// Lazy candidate expansion invariants: fast row cap, ordered full expansion
+// parity, stale/invalid expansion rejection, cycle/choose parity, fuzzy and
+// autocorrect slot preservation, blocked-word invalidation, history receipts
+// and debug logging fields.
+
+fn klz_defaults() -> kb.settings.Settings {
+    let st = kb.settings.defaults()
+    let _ = st.set_bool("autoCapsBox", false)
+    let _ = st.set_bool("emoji_suggestions", false)
+    st
+}
+
+fn klz_type(mut k: Keyboard, s: str) {
+    for c in s.chars() {
+        let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+    }
+}
+
+fn klz_equal(a: Vec<str>, b: Vec<str>) -> bool {
+    if a.len() != b.len() {
+        return false
+    }
+    for i in 0..a.len() {
+        if a[i] != b[i] {
+            return false
+        }
+    }
+    true
+}
+
+fn klz_has(words: Vec<str>, word: str) -> bool {
+    for w in words {
+        if w == word {
+            return true
+        }
+    }
+    false
+}
+
+fn klz_swipe_ru(mut k: Keyboard, word: str) -> bool {
+    let sl = match kb.keyboard.swipe_layout(k) {
+        .Some(v) => v,
+        .None => return false,
+    }
+    let xs: Vec<f64> = []
+    let ys: Vec<f64> = []
+    for c in word.chars() {
+        let idx = kb.swipe.alpha_index_of(kb.text.RU_ALPHABET, c)
+        let iu = idx.to_u64()
+        let x = sl.x[iu] * sl.width
+        let y = sl.y[iu] * sl.height
+        if !xs.is_empty() {
+            let px = xs[xs.len() - 1]
+            let py = ys[ys.len() - 1]
+            for t in 1..8 {
+                let f = t.to_f64() / 8.0
+                xs.push(px + (x - px) * f)
+                ys.push(py + (y - py) * f)
+            }
+        }
+        xs.push(x)
+        ys.push(y)
+    }
+    kb.keyboard.swipe_points(mut k, xs.view_of(), ys.view_of(), 300)
+}
+
+test "lazy fast row caps at six and expansion matches deterministic full order" {
+    provide { std.sys.Host } {
+        let k1 = kb.keyboard.load("data", klz_defaults())?
+        let k2 = kb.keyboard.load("data", klz_defaults())?
+        kb.keyboard.set_language(mut k1, .Ru)
+        kb.keyboard.set_language(mut k2, .Ru)
+        klz_type(mut k1, "прив")
+        klz_type(mut k2, "прив")
+
+        assert k1.candidate_kind == .Predictions
+        assert k1.candidates.len() >= 1
+        assert k1.candidates.len() <= kb.keyboard.FAST_PREDICTION_CANDIDATES
+        assert !k1.candidates_expanded
+        let fast = k1.candidates.clone()
+        assert klz_equal(k1.candidates, k2.candidates)
+
+        assert kb.keyboard.expand_candidates(mut k1)
+        assert kb.keyboard.expand_candidates(mut k2)
+        assert k1.candidates_expanded
+        assert !kb.keyboard.expand_candidates(mut k1)
+        assert klz_equal(k1.candidates, k2.candidates)
+        assert k1.candidates.len() > fast.len()
+        assert k1.candidates.len() <= kb.keyboard.MAX_PREDICTION_CANDIDATES
+        for i in 0..fast.len() {
+            assert k1.candidates[i] == fast[i]
+        }
+
+        // A new keystroke invalidates the expanded list and recomputes the
+        // fast row for the new word; the next expansion uses that word.
+        let _ = kb.keyboard.tap_key(mut k1, "е")
+        assert kb.keyboard.text_of(k1) == "приве"
+        assert !k1.candidates_expanded
+        assert k1.candidates.len() <= kb.keyboard.FAST_PREDICTION_CANDIDATES
+        assert kb.keyboard.expand_candidates(mut k1)
+        assert k1.candidates_expanded
+        for w in k1.candidates {
+            assert kb.text.lower(w).starts_with("приве")
+        }
+    }
+}
+
+test "lazy expansion rejects deferred swipe selection no-words and empty states" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data", klz_defaults())?
+        kb.keyboard.set_language(mut k, .Ru)
+        klz_type(mut k, "прив")
+        k.defer_candidates = true
+        assert !kb.keyboard.expand_candidates(mut k)
+        assert !k.candidates_expanded
+        k.defer_candidates = false
+        assert kb.keyboard.expand_candidates(mut k)
+
+        let k2 = kb.keyboard.load("data", klz_defaults())?
+        kb.keyboard.set_language(mut k2, .Ru)
+        klz_type(mut k2, "прив")
+        kb.keyboard.select_all(mut k2)
+        assert !kb.keyboard.expand_candidates(mut k2)
+        assert !k2.candidates_expanded
+
+        let k3 = kb.keyboard.load("data", klz_defaults())?
+        kb.keyboard.set_language(mut k3, .Ru)
+        klz_type(mut k3, "прив")
+        kb.keyboard.set_input(mut k3, 0, 0, 0)
+        assert !k3.allows_words
+        assert !kb.keyboard.expand_candidates(mut k3)
+        assert !k3.candidates_expanded
+
+        let k4 = kb.keyboard.load("data", klz_defaults())?
+        kb.keyboard.set_language(mut k4, .Ru)
+        assert !kb.keyboard.expand_candidates(mut k4)
+        assert !k4.candidates_expanded
+
+        let k5 = kb.keyboard.load("data", klz_defaults())?
+        kb.keyboard.set_language(mut k5, .Ru)
+        assert klz_swipe_ru(mut k5, "мама")
+        assert k5.candidate_kind == .Swipe
+        assert !kb.keyboard.expand_candidates(mut k5)
+        assert !k5.candidates_expanded
+    }
+}
+
+test "expanded cycle and choose reach candidates past the fast row" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data", klz_defaults())?
+        kb.keyboard.set_language(mut k, .Ru)
+        klz_type(mut k, "прив")
+        let fast_len = k.candidates.len()
+        assert fast_len <= kb.keyboard.FAST_PREDICTION_CANDIDATES
+        assert kb.keyboard.expand_candidates(mut k)
+        let full_len = k.candidates.len()
+        assert full_len > fast_len
+
+        let top = k.candidates[0].clone()
+        let mut_seen = true
+        let prev = top.clone()
+        for i in 0..(full_len - 1) {
+            assert kb.keyboard.cycle_candidate(mut k, 1)
+            assert kb.keyboard.text_of(k) != prev || i == 0
+        }
+        assert kb.keyboard.cycle_candidate(mut k, 1)
+        assert kb.keyboard.text_of(k) == top
+        assert mut_seen
+
+        let k2 = kb.keyboard.load("data", klz_defaults())?
+        kb.keyboard.set_language(mut k2, .Ru)
+        klz_type(mut k2, "прив")
+        assert kb.keyboard.expand_candidates(mut k2)
+        let last = k2.candidates[k2.candidates.len() - 1].clone()
+        assert kb.keyboard.choose_candidate_text(mut k2, last.clone())
+        assert kb.keyboard.text_of(k2) == "${last} "
+        assert !k2.candidates_expanded
+    }
+}
+
+test "fuzzy exact-first slots survive expansion and expansion preserves autocorrect lead" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data", klz_defaults())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.insert_text(mut k, "веер")
+        assert k.candidates[0] == "веером"
+        assert k.candidates[1] == "веера"
+        assert k.candidates.len() > 2
+        assert k.candidates.len() <= kb.keyboard.FAST_PREDICTION_CANDIDATES
+        assert kb.keyboard.expand_candidates(mut k)
+        let full_len = k.candidates.len()
+        assert full_len > 2
+        assert full_len <= kb.keyboard.MAX_PREDICTION_CANDIDATES
+        assert k.candidates[0] == "веером"
+        assert k.candidates[1] == "веера"
+        let mut_tail = false
+        for i in 2..full_len {
+            let exact = kb.text.lower(k.candidates[i]).starts_with("веер")
+            if !exact {
+                mut_tail = true
+            } else {
+                assert !mut_tail
+            }
+        }
+        assert mut_tail
+
+        let long = kb.keyboard.load("data", klz_defaults())?
+        kb.keyboard.set_language(mut long, .Ru)
+        kb.keyboard.insert_text(mut long, "пеиеключаттсч")
+        assert long.candidates.len() > 0
+        assert long.candidates[0] == "переключиться"
+        assert kb.keyboard.expand_candidates(mut long)
+        assert long.candidates[0] == "переключиться"
+        let _ = kb.keyboard.tap_key(mut long, "space")
+        assert kb.keyboard.text_of(long) == "переключиться "
+        assert kb.keyboard.current_receipt(long) is .Some(_)
+
+        let hist = kb.keyboard.load("data", klz_defaults())?
+        kb.keyboard.set_language(mut hist, .Ru)
+        kb.keyboard.insert_text(mut hist, "веером")
+        assert kb.keyboard.expand_candidates(mut hist)
+        let before = hist.candidates.clone()
+        let _ = kb.keyboard.tap_key(mut hist, "space")
+        assert kb.keyboard.text_of(hist) == "вечером "
+        assert kb.keyboard.current_receipt(hist) is .Some(_)
+        assert kb.keyboard.revert(mut hist)
+        assert kb.keyboard.text_of(hist) == "веером "
+        assert hist.candidates_expanded
+        assert klz_equal(hist.candidates, before)
+    }
+}
+
+test "blocked invalidation resets expansion and expansion never resurrects blocked word" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data", klz_defaults())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.insert_text(mut k, "веером")
+        assert klz_has(k.candidates, "вечером")
+        assert kb.keyboard.expand_candidates(mut k)
+        assert klz_has(k.candidates, "вечером")
+        kb.keyboard.block_word(mut k, "вечером")
+        assert !k.candidates_expanded
+        assert k.candidates.len() <= kb.keyboard.FAST_PREDICTION_CANDIDATES
+        assert !klz_has(k.candidates, "вечером")
+        assert kb.keyboard.expand_candidates(mut k)
+        assert k.candidates_expanded
+        assert !klz_has(k.candidates, "вечером")
+        kb.keyboard.unblock_word(mut k, "вечером")
+        assert !k.candidates_expanded
+        assert kb.keyboard.expand_candidates(mut k)
+        assert klz_has(k.candidates, "вечером")
+    }
+}
+
+test "lazy candidate logging exposes limit and expanded fields" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data", klz_defaults())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.enable_log(mut k, .Debug, 512)
+        kb.keyboard.insert_text(mut k, "прив")
+        let fast_log = k.log.drain_text()
+        assert fast_log.contains("src=candidates ev=refresh")
+        assert fast_log.contains("limit=6")
+        assert fast_log.contains("expanded=false")
+        assert fast_log.contains("perf=")
+        assert kb.keyboard.expand_candidates(mut k)
+        let full_log = k.log.drain_text()
+        assert full_log.contains("src=candidates ev=refresh")
+        assert full_log.contains("limit=20")
+        assert full_log.contains("expanded=true")
+        assert full_log.contains("perf=")
+    }
+}

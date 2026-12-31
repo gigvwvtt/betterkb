@@ -1,0 +1,281 @@
+namespace betterkb_mobile
+
+// C ABI lazy candidate expansion: fast cap, expanded JSON flag, ordered
+// on-demand expansion, cycle/choose parity, deferred/selection rejection and
+// blocked-word invalidation.
+
+fn ffilz_candidate_body(state: str) -> str {
+    let start = state.find("\"candidates\":[") ?? return ""
+    let rest = state[start..]
+    let open = rest.find("[") ?? return ""
+    let after = rest[open + 1..]
+    let end = after.find("]") ?? return ""
+    after[0..end].clone()
+}
+
+fn ffilz_count(state: str) -> u64 {
+    let body = ffilz_candidate_body(state)
+    if body.trim().is_empty() {
+        return 0
+    }
+    let n: u64 = 1
+    for ch in body.chars() {
+        if ch == ',' {
+            n += 1
+        }
+    }
+    n
+}
+
+fn ffilz_has(state: str, word: str) -> bool {
+    ffilz_candidate_body(state).contains("\"${word}\"")
+}
+
+fn ffilz_first_word(state: str) -> str {
+    let body = ffilz_candidate_body(state)
+    let start = body.find("\"") ?? return ""
+    let rest = body[start + 1..]
+    let end = rest.find("\"") ?? return ""
+    rest[0..end].clone()
+}
+
+fn ffilz_text(state: str) -> str {
+    let start = state.find("\"text\":\"") ?? return ""
+    let rest = state[start + 8..]
+    let end = rest.find("\"") ?? return ""
+    rest[0..end].clone()
+}
+
+test "ffi lazy candidates cap fast refresh and expand on demand" {
+    let h = bkb_open("data", "ru")
+    assert h != 0u64
+    assert bkb_set_setting(h, "autoCapsBox", 0) == 1u64
+    assert bkb_set_setting(h, "emoji_suggestions", 0) == 1u64
+    assert bkb_insert_text(h, "прив") == 1u64
+
+    let b1 = [0u8; 65536]
+    let n1 = bkb_state(h, mut b1)
+    let fast_state = std.text.from_utf8_slice(b1[0..n1]) catch {
+        std.Malformed { .. } => {
+            assert false
+            return
+        }
+    }
+    let fast = ffilz_count(fast_state)
+    assert fast >= 1
+    assert fast <= kb.keyboard.FAST_PREDICTION_CANDIDATES
+    assert fast_state.contains("\"candidates_expanded\":false")
+    let first_fast = ffilz_first_word(fast_state)
+
+    assert bkb_expand_candidates(h) == 1u64
+    let b2 = [0u8; 65536]
+    let n2 = bkb_state(h, mut b2)
+    let full_state = std.text.from_utf8_slice(b2[0..n2]) catch {
+        std.Malformed { .. } => {
+            assert false
+            return
+        }
+    }
+    let full = ffilz_count(full_state)
+    assert full > fast
+    assert full <= kb.keyboard.MAX_PREDICTION_CANDIDATES
+    assert full_state.contains("\"candidates_expanded\":true")
+    assert ffilz_first_word(full_state) == first_fast
+    assert bkb_expand_candidates(h) == 0u64
+
+    // Typing invalidates the expanded list; the next expansion uses the new
+    // current word instead of publishing the stale full list.
+    assert bkb_tap(h, "е") == 1u64
+    let b3 = [0u8; 65536]
+    let n3 = bkb_state(h, mut b3)
+    let next_fast = std.text.from_utf8_slice(b3[0..n3]) catch {
+        std.Malformed { .. } => {
+            assert false
+            return
+        }
+    }
+    assert ffilz_text(next_fast) == "приве"
+    assert ffilz_count(next_fast) <= kb.keyboard.FAST_PREDICTION_CANDIDATES
+    assert next_fast.contains("\"candidates_expanded\":false")
+    assert bkb_expand_candidates(h) == 1u64
+    let b4 = [0u8; 65536]
+    let n4 = bkb_state(h, mut b4)
+    let next_full = std.text.from_utf8_slice(b4[0..n4]) catch {
+        std.Malformed { .. } => {
+            assert false
+            return
+        }
+    }
+    assert next_full.contains("\"candidates_expanded\":true")
+    assert ffilz_count(next_full) > ffilz_count(next_fast)
+    assert ffilz_first_word(next_full).starts_with("приве")
+    bkb_close(h)
+}
+
+test "ffi lazy expansion rejects deferred selection empty and next-word states" {
+    let h = bkb_open("data", "ru")
+    assert h != 0u64
+    assert bkb_set_setting(h, "autoCapsBox", 0) == 1u64
+    assert bkb_set_setting(h, "emoji_suggestions", 0) == 1u64
+    assert bkb_insert_text(h, "прив") == 1u64
+    assert bkb_set_defer(h, 1) == 1u64
+    assert bkb_tap(h, "е") == 1u64
+    assert bkb_expand_candidates(h) == 0u64
+    let b1 = [0u8; 65536]
+    let n1 = bkb_state(h, mut b1)
+    let deferred = std.text.from_utf8_slice(b1[0..n1]) catch {
+        std.Malformed { .. } => {
+            assert false
+            return
+        }
+    }
+    assert deferred.contains("\"candidates_expanded\":false")
+    assert bkb_set_defer(h, 0) == 1u64
+    assert bkb_refresh_candidates(h) == 1u64
+    assert bkb_expand_candidates(h) == 1u64
+    assert bkb_set_text(h, "прив") == 1u64
+    assert bkb_select_all(h) == 1u64
+    assert bkb_expand_candidates(h) == 0u64
+    assert bkb_set_text(h, "") == 1u64
+    let b2 = [0u8; 65536]
+    let n2 = bkb_state(h, mut b2)
+    let empty = std.text.from_utf8_slice(b2[0..n2]) catch {
+        std.Malformed { .. } => {
+            assert false
+            return
+        }
+    }
+    assert ffilz_count(empty) == 0
+    assert bkb_expand_candidates(h) == 0u64
+    assert bkb_set_text(h, "я ") == 1u64
+    assert bkb_expand_candidates(h) == 0u64
+    bkb_close(h)
+}
+
+test "ffi expanded cycle and choose stay consistent past fast row" {
+    let h = bkb_open("data", "ru")
+    assert h != 0u64
+    assert bkb_set_setting(h, "autoCapsBox", 0) == 1u64
+    assert bkb_set_setting(h, "emoji_suggestions", 0) == 1u64
+    assert bkb_insert_text(h, "прив") == 1u64
+    let b1 = [0u8; 65536]
+    let n1 = bkb_state(h, mut b1)
+    let fast = ffilz_count(std.text.from_utf8_slice(b1[0..n1]) catch {
+        std.Malformed { .. } => {
+            assert false
+            return
+        }
+    })
+    assert bkb_expand_candidates(h) == 1u64
+    let b2 = [0u8; 65536]
+    let n2 = bkb_state(h, mut b2)
+    let expanded = std.text.from_utf8_slice(b2[0..n2]) catch {
+        std.Malformed { .. } => {
+            assert false
+            return
+        }
+    }
+    let full = ffilz_count(expanded)
+    let top = ffilz_first_word(expanded)
+    assert full > fast
+    let i: u64 = 0
+    while i < full {
+        assert bkb_cycle(h, 1) == 1u64
+        i += 1
+    }
+    let b3 = [0u8; 65536]
+    let n3 = bkb_state(h, mut b3)
+    let cycled = std.text.from_utf8_slice(b3[0..n3]) catch {
+        std.Malformed { .. } => {
+            assert false
+            return
+        }
+    }
+    assert ffilz_text(cycled) == top
+    assert ffilz_count(cycled) == full
+    assert bkb_choose(h, full - 1) == 1u64
+    let b4 = [0u8; 65536]
+    let n4 = bkb_state(h, mut b4)
+    let chosen = std.text.from_utf8_slice(b4[0..n4]) catch {
+        std.Malformed { .. } => {
+            assert false
+            return
+        }
+    }
+    assert ffilz_text(chosen) != "прив"
+    assert ffilz_text(chosen).ends_with(" ")
+    assert chosen.contains("\"candidates_expanded\":false")
+    bkb_close(h)
+}
+
+test "ffi blocked invalidation restores expanded candidate list" {
+    let h = bkb_open("data", "ru")
+    assert h != 0u64
+    assert bkb_set_setting(h, "autoCapsBox", 0) == 1u64
+    assert bkb_set_setting(h, "emoji_suggestions", 0) == 1u64
+    assert bkb_insert_text(h, "веером") == 1u64
+    let b1 = [0u8; 65536]
+    let n1 = bkb_state(h, mut b1)
+    let fast = std.text.from_utf8_slice(b1[0..n1]) catch {
+        std.Malformed { .. } => {
+            assert false
+            return
+        }
+    }
+    assert ffilz_has(fast, "вечером")
+    assert bkb_expand_candidates(h) == 1u64
+    let b2 = [0u8; 65536]
+    let n2 = bkb_state(h, mut b2)
+    let expanded = std.text.from_utf8_slice(b2[0..n2]) catch {
+        std.Malformed { .. } => {
+            assert false
+            return
+        }
+    }
+    assert expanded.contains("\"candidates_expanded\":true")
+    assert ffilz_has(expanded, "вечером")
+    assert bkb_block_word(h, "вечером") == 1u64
+    let b3 = [0u8; 65536]
+    let n3 = bkb_state(h, mut b3)
+    let blocked = std.text.from_utf8_slice(b3[0..n3]) catch {
+        std.Malformed { .. } => {
+            assert false
+            return
+        }
+    }
+    assert blocked.contains("\"candidates_expanded\":false")
+    assert ffilz_count(blocked) <= kb.keyboard.FAST_PREDICTION_CANDIDATES
+    assert !ffilz_has(blocked, "вечером")
+    assert bkb_expand_candidates(h) == 1u64
+    let b4 = [0u8; 65536]
+    let n4 = bkb_state(h, mut b4)
+    let blocked_full = std.text.from_utf8_slice(b4[0..n4]) catch {
+        std.Malformed { .. } => {
+            assert false
+            return
+        }
+    }
+    assert blocked_full.contains("\"candidates_expanded\":true")
+    assert !ffilz_has(blocked_full, "вечером")
+    assert bkb_unblock_word(h, "вечером") == 1u64
+    let b5 = [0u8; 65536]
+    let n5 = bkb_state(h, mut b5)
+    let unblocked = std.text.from_utf8_slice(b5[0..n5]) catch {
+        std.Malformed { .. } => {
+            assert false
+            return
+        }
+    }
+    assert unblocked.contains("\"candidates_expanded\":false")
+    assert bkb_expand_candidates(h) == 1u64
+    let b6 = [0u8; 65536]
+    let n6 = bkb_state(h, mut b6)
+    let restored = std.text.from_utf8_slice(b6[0..n6]) catch {
+        std.Malformed { .. } => {
+            assert false
+            return
+        }
+    }
+    assert ffilz_has(restored, "вечером")
+    bkb_close(h)
+}

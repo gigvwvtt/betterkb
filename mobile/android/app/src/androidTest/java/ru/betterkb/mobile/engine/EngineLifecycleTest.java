@@ -1,10 +1,14 @@
 package ru.betterkb.mobile.engine;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -60,6 +64,33 @@ public class EngineLifecycleTest {
         String emoji2 = engine.emojiSearch("heart", 20);
         assertNotNull(emoji2);
         assertTrue(emoji2.startsWith("[") && emoji2.length() > 4);
+    }
+
+    @Test
+    public void lazyCandidatesCapFastRowAndExpandOnDemand() throws Exception {
+        assertTrue(engine.setSetting("autoCapsBox", false));
+        assertTrue(engine.setSetting("emoji_suggestions", false));
+        assertTrue(engine.insertText("прив"));
+        JSONObject fast = new JSONObject(engine.stateJson());
+        assertFalse(fast.optBoolean("candidates_expanded", true));
+        JSONArray fastCandidates = fast.optJSONArray("candidates");
+        assertNotNull(fastCandidates);
+        assertTrue(fastCandidates.length() >= 1 && fastCandidates.length() <= 6);
+
+        assertTrue(engine.expandCandidates());
+        JSONObject full = new JSONObject(engine.stateJson());
+        assertTrue(full.optBoolean("candidates_expanded", false));
+        JSONArray fullCandidates = full.optJSONArray("candidates");
+        assertNotNull(fullCandidates);
+        assertTrue(fullCandidates.length() > 6 && fullCandidates.length() <= 20);
+        assertEquals(fastCandidates.optString(0), fullCandidates.optString(0));
+        assertFalse(engine.expandCandidates());
+
+        assertTrue(engine.tap("е"));
+        JSONObject fresh = new JSONObject(engine.stateJson());
+        assertTrue(fresh.optString("text").equals("приве"));
+        assertFalse(fresh.optBoolean("candidates_expanded", true));
+        assertTrue(fresh.optJSONArray("candidates").length() <= 6);
     }
 
     @Test

@@ -181,7 +181,9 @@ public final class Engine implements AutoCloseable {
                     long refreshMs = (System.nanoTime() - r0) / 1_000_000L;
                     if (DebugLog.isEnabled()) {
                         DebugLog.d(DebugLog.PERF_TAG, "candidates bg=" + nativeMs + "ms refresh=" + refreshMs + "ms "
-                                + state.perf + " [" + String.join(",", state.candidates) + "]");
+                                + state.perf + " expanded=" + state.candidatesExpanded
+                                + " count=" + state.candidates.size()
+                                + " [" + String.join(",", state.candidates) + "]");
                     }
                     notifyCandidatesRefreshed();
                 });
@@ -376,6 +378,7 @@ public final class Engine implements AutoCloseable {
     public boolean allowSwipe() { return state.allowSwipe; }
     public boolean phonetic() { return state.phonetic; }
     public List<String> candidates() { return state.candidates; }
+    public boolean candidatesExpanded() { return state.candidatesExpanded; }
     public List<String> clipboard() { return state.clipboard; }
     public List<ClipboardEntry> clipboardEntries() { return state.clipboardEntries; }
     public List<String> userWords() { return state.userWords; }
@@ -628,8 +631,17 @@ public final class Engine implements AutoCloseable {
     public boolean expandCandidates() {
         bumpInput();
         flushCandidateRefresh();
-        if (!nativeEngine.isOpen() || !nativeEngine.expandCandidates()) return false;
+        if (!nativeEngine.isOpen()) return false;
+        long t0 = System.nanoTime();
+        if (!nativeEngine.expandCandidates()) return false;
         refreshFast();
+        if (DebugLog.isEnabled()) {
+            long ms = (System.nanoTime() - t0) / 1_000_000L;
+            DebugMetrics.increment("candidate.expand");
+            DebugMetrics.observe("candidate.expand_ms", ms);
+            DebugLog.d(DebugLog.PERF_TAG, "candidates expand " + ms + "ms count="
+                    + state.candidates.size() + " " + state.perf);
+        }
         notifyCandidatesRefreshed();
         return true;
     }

@@ -20,7 +20,8 @@ fn write_candidates(mut w: JsonWriter, k: kb.keyboard.Keyboard) {
         w.string(c.clone())
         i += 1
     }
-    w.raw("]")
+    w.raw("],\"candidates_expanded\":")
+    w.boolean(k.candidates_expanded)
 }
 
 fn write_dynamic_tail(mut w: JsonWriter, k: kb.keyboard.Keyboard) {

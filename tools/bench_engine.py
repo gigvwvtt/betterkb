@@ -51,6 +51,7 @@ BENCH_SCENARIOS = [
     "tap_typing_deferred_candidates",
     "tap_typing_eager_candidates",
     "candidate_refresh",
+    "candidate_expand",
     "autocorrect_veerom",
     "swipe_rabota",
     "swipe_privet",
@@ -73,6 +74,12 @@ BENCH_SCENARIOS = [
     "layout_render",
     "state_serialize",
 ]
+
+# Scenarios added after an existing baseline binary may not exist there; the
+# harness tracks them when present but does not fail older compare_ref builds.
+OPTIONAL_BENCH_SCENARIOS = {
+    "candidate_expand",
+}
 
 
 def percentile(values, pct):
@@ -119,6 +126,8 @@ def validated_bench_rows(text):
     rows = parse_bench_output(text)
     for name in BENCH_SCENARIOS:
         if name not in rows:
+            if name in OPTIONAL_BENCH_SCENARIOS:
+                continue
             raise RuntimeError("bench output missing scenario %s" % name)
         row = rows[name]
         if row["iters"] <= 0:
@@ -192,10 +201,14 @@ def measure(binary, repeats, warmup):
     for _ in range(repeats):
         rows = run_bench_suite()
         for name in BENCH_SCENARIOS:
+            if name not in rows:
+                continue
             row = rows[name]
             samples[name].append(row["total_ns"] / float(row["iters"]) / 1e6)
 
     for name in BENCH_SCENARIOS:
+        if not samples[name]:
+            continue
         order.append(name)
         scenarios[name] = {
             "kind": "in_process",

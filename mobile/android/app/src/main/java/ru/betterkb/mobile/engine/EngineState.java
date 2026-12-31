@@ -27,6 +27,7 @@ final class EngineState {
     volatile boolean incognito = false;
     String perf = "";
     final List<String> candidates = new ArrayList<>();
+    boolean candidatesExpanded = false;
     final List<String> clipboard = new ArrayList<>();
     final List<Engine.ClipboardEntry> clipboardEntries = new ArrayList<>();
     final List<String> userWords = new ArrayList<>();
@@ -65,6 +66,7 @@ final class EngineState {
             perf = o.optString("perf", "");
             systemClipboard = o.optString("system_clipboard", "");
             readCandidates(o);
+            candidatesExpanded = o.optBoolean("candidates_expanded", false);
             readClipboard(o);
             readStringList(o, "user_words", userWords);
             readStringList(o, "learned_words", learnedWords);
@@ -112,6 +114,7 @@ final class EngineState {
         if (p.hasPerf) perf = p.perf;
         candidates.clear();
         candidates.addAll(p.candidates);
+        if (p.hasCandidatesExpanded) candidatesExpanded = p.candidatesExpanded;
         if (p.hasContextFix) {
             contextFixOld = p.contextFixOld;
             contextFixNew = p.contextFixNew;
@@ -149,6 +152,9 @@ final class EngineState {
             phonetic = o.optBoolean("phonetic", phonetic);
             perf = o.optString("perf", perf);
             readCandidates(o);
+            if (o.has("candidates_expanded")) {
+                candidatesExpanded = o.optBoolean("candidates_expanded", false);
+            }
             parseContextFix(o);
             if (layoutFieldsChanged()) {
                 reloadLayout(nativeEngine);
