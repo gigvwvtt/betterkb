@@ -6,10 +6,11 @@ namespace kb.blocked
 pub struct Blocked {
     pub set: Set<str>,
     pub junk: Vec<str>,
+    pub junk_set: Set<str>,
 }
 
 pub fn new_blocked() -> Blocked {
-    Blocked { set: Set.new(), junk: [] }
+    Blocked { set: Set.new(), junk: [], junk_set: Set.new() }
 }
 
 /// Canonical storage key for blocked words: trimmed lowercase. This matches
@@ -71,37 +72,33 @@ pub fn Blocked.unblock(mut b: Blocked, word: str) -> bool {
     b.set.remove(lc)
 }
 
-fn junk_contains(list: [str], token: str) -> bool {
-    for j in list {
-        if j == token {
-            return true
-        }
-    }
-    false
-}
-
 pub fn Blocked.set_junk(mut b: Blocked, text: str) {
     let out: Vec<str> = []
+    let out_set: Set<str> = Set.new()
     for line in text.lines() {
         let s = line.trim()
         if s.is_empty() || s.starts_with("#") {
             continue
         }
         let token = canonical_word(s)
-        if token.is_empty() || junk_contains(out.view_of(), token) {
+        if token.is_empty() || out_set.contains_str(token.clone()) {
             continue
         }
+        let _ = out_set.insert(token.clone())
         out.push(token)
     }
     b.junk = out
+    b.junk_set = out_set
 }
 
 pub fn Blocked.is_junk(b: Blocked, word: str) -> bool {
-    if word.is_empty() || b.junk.is_empty() {
+    if word.is_empty() || b.junk_set.is_empty() {
         return false
     }
-    let lc = if is_canonical(word) { word } else { canonical_word(word) }
-    junk_contains(b.junk.view_of(), lc)
+    if is_canonical(word) {
+        return b.junk_set.contains_str(word)
+    }
+    b.junk_set.contains_str(canonical_word(word))
 }
 
 /// Sorted canonical blocked words, independent of hash-set iteration order.
@@ -152,7 +149,7 @@ pub fn Blocked.filter_candidates(b: Blocked, words: [str], user_words: Set<str>)
 /// Owned-vector variant used by swipe filtering; returns the input untouched
 /// when every candidate is allowed.
 pub fn Blocked.filter_owned(b: Blocked, move words: Vec<str>, user_words: Set<str>) -> Vec<str> {
-    if b.set.is_empty() && b.junk.is_empty() {
+    if b.set.is_empty() && b.junk_set.is_empty() {
         return words
     }
     let changed = false

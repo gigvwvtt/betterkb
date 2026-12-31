@@ -443,7 +443,7 @@ pub fn apply(mut k: kb.keyboard.Keyboard, text: str) -> bool {
         }
     }
     kb.nextword.trim_store(mut k.ngrams)
-    if ok && blocked_changed {
+    if blocked_changed {
         kb.keyboard.after_blocked_words_changed(mut k)
     }
     ok
