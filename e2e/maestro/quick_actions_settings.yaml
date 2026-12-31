@@ -36,8 +36,8 @@ tags:
 - tapOn:
     id: debug_size_inc
 - assertVisible:
-    id: debug_size_value
-    text: "M\\+"
+    id: debug_state_summary
+    text: "(?s).*en · M\\+ ·.*"
 - runFlow:
     file: subflows/reveal_control.yaml
     env:

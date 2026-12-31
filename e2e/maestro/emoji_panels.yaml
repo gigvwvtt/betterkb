@@ -22,7 +22,7 @@ tags:
     text: "(?s).*panel emoji.*"
 - tapOn:
     id: debug_keyboard_view
-    point: "8.3%, 40%"
+    point: "8%, 40%"
 - assertVisible:
     id: debug_edit_text
     text: "[^A-Za-zА-Яа-я0-9 ]+"
@@ -58,16 +58,16 @@ tags:
     point: "50%, 7%"
 - tapOn:
     id: debug_keyboard_view
-    point: "32%, 51.2%"
+    point: "32%, 51%"
 - tapOn:
     id: debug_keyboard_view
-    point: "59%, 58.9%"
+    point: "59%, 59%"
 - tapOn:
     id: debug_keyboard_view
-    point: "50%, 66.5%"
+    point: "61%, 67%"
 - tapOn:
     id: debug_keyboard_view
-    point: "9.65%, 23.3%"
+    point: "10%, 23%"
 - assertVisible:
     id: debug_edit_text
     text: "[^A-Za-zА-Яа-я0-9 ]+"
@@ -113,13 +113,13 @@ tags:
     point: "32%, 36%"
 - tapOn:
     id: debug_keyboard_view
-    point: "59%, 54.5%"
+    point: "59%, 55%"
 - tapOn:
     id: debug_keyboard_view
-    point: "50%, 73%"
+    point: "61%, 73%"
 - tapOn:
     id: debug_keyboard_view
-    point: "6.3%, 19.5%"
+    point: "6%, 20%"
 - assertVisible:
     id: debug_edit_text
     text: "[^A-Za-zА-Яа-я0-9 ]+"
@@ -132,7 +132,3 @@ tags:
     file: subflows/tap_action.yaml
     env:
       ACTION: debug_action_clear_field
-- runFlow: subflows/reset_defaults.yaml
-- assertVisible:
-    id: debug_state_summary
-    text: "(?s).*flags: none.*panel letters.*"

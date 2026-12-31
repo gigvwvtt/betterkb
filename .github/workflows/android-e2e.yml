@@ -1,6 +1,7 @@
 name: Android e2e
 
 on:
+  # Manual only: run before cutting a release, not on every push or PR.
   workflow_dispatch:
     inputs:
       flow:
@@ -28,10 +29,11 @@ concurrency:
 
 jobs:
   emulator:
-    # NOTE: the bundled Blood core is arm64-v8a only. API 35 x86_64 images
-    # provide ARM ABI translation, so the debug APK can run on the emulator
-    # image configured below. DebugActivity exists only in the debug APK.
-    runs-on: [self-hosted, linux, arm64, android]
+    # NOTE: the bundled Blood core is arm64-v8a only. API 35 google_apis
+    # x86_64 images include libndk_translation, so the debug APK runs on the
+    # GitHub-hosted ubuntu runner without a self-hosted device. DebugActivity
+    # exists only in the debug APK.
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
       contents: read
@@ -83,30 +85,29 @@ jobs:
           export PATH="$HOME/.maestro/bin:$PATH"
           maestro --version
 
+      - name: Enable KVM for the Android emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+
       - name: Run Maestro flows on emulator
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          E2E_FLOW: ${{ inputs.flow || 'all' }}
+          E2E_TAG: ${{ inputs.tag }}
         with:
           api-level: 35
           target: google_apis
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: |
-            export PATH="$HOME/.maestro/bin:$PATH"
-            export ANDROID_SERIAL="${ANDROID_SERIAL:-$(adb get-serialno)}"
-            python3 tools/maestro_e2e.py --self-test
-            set -- --apk build/betterkb-mobile-debug.apk --backup-dir e2e-artifacts/backups --timeout 900
-            if [ "${{ inputs.flow || 'all' }}" != "all" ]; then
-              set -- "$@" --flow "${{ inputs.flow }}"
-            fi
-            if [ -n "${{ inputs.tag }}" ]; then
-              set -- "$@" --tag "${{ inputs.tag }}"
-            fi
-            python3 tools/maestro_e2e.py "$@" > e2e.log 2>&1
-            rc=$?
-            cat e2e.log
-            exit $rc
+          disable-linux-hw-accel: false
+          emulator-options: -no-snapshot-load -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          # The action splits `script` by newline and runs each line in its own sh -c.
+          script: bash tools/ci/android-e2e.sh
 
       - name: Upload e2e artifacts
         if: always()
@@ -116,5 +117,7 @@ jobs:
           path: |
             e2e-artifacts/
             e2e.log
+            mobile/android/app/build/reports/androidTests/
+            mobile/android/app/build/outputs/androidTest-results/
           retention-days: 14
           if-no-files-found: warn

@@ -1,10 +1,14 @@
 appId: ru.betterkb.mobile
 ---
-# Slow swipes keep the gesture inside the 154dp debug control panel.
+# Swipe inside the debug controls scroll view (screen percentages chosen to
+# stay inside its 154dp panel on both 540x960 Waydroid and Pixel 6 profiles).
 - repeat:
-    times: 8
+    times: 7
+    while:
+      notVisible:
+        id: debug_flag_clipboard_pro
     commands:
       - swipe:
-          start: "50%, 24%"
-          end: "50%, 30%"
-          duration: 500
+          start: "50%, 32%"
+          end: "50%, 41%"
+          duration: 400

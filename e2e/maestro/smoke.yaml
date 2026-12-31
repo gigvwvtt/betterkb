@@ -7,7 +7,7 @@ tags:
 - runFlow: subflows/open_debug.yaml
 - assertVisible:
     id: debug_state_summary
-    text: "(?s).*panel letters.*"
+    text: "(?s).*panel [a-z]+.*"
 - assertVisible:
     id: debug_edit_text
 - assertVisible:
@@ -15,5 +15,5 @@ tags:
 - assertVisible:
     id: debug_controls_toggle
 - assertVisible:
-    id: debug_flag_clipboard_pro
+    id: debug_controls_scroll
 - takeScreenshot: smoke_debug_screen

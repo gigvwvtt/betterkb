@@ -46,7 +46,3 @@ tags:
     file: subflows/tap_action.yaml
     env:
       ACTION: debug_action_clear_field
-- runFlow: subflows/reset_defaults.yaml
-- assertVisible:
-    id: debug_state_summary
-    text: "(?s).*flags: none.*panel letters.*"

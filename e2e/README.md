@@ -15,27 +15,28 @@ accessibility and debug-screen controls. The pilot replaces the growing
    `~/.maestro/bin` to `PATH`).
 3. Connect a device/emulator or set `ANDROID_SERIAL`.
 
-`DebugActivity` has a debug-only deep link, `betterkb-debug://open`, so flows
-open it with `openLink`. The flows use the debug IDs `debug_edit_text` (test
-field), `debug_keyboard_view` (the keyboard `Canvas` view) and
-`debug_state_summary`, plus the control IDs and content descriptions from the
-debug control panel.
+`tools/maestro_e2e.py` starts `DebugActivity` with
+`adb shell am start -n ru.betterkb.mobile/.DebugActivity` before launching
+Maestro; the flows do not rely on the debug-only `betterkb-debug://open` deep
+link. Direct `maestro test` runs need the same `am start` first. The flows use
+the debug IDs `debug_edit_text` (test field), `debug_keyboard_view` (the
+keyboard `Canvas` view), `debug_controls_scroll` (the scrollable debug panel)
+and `debug_state_summary`, plus the control IDs and content descriptions from
+the debug control panel.
 
 ## Run
 
 ```bash
-# all pilot flows
-maestro test --config e2e/maestro/config.yaml e2e/maestro
-
-# one flow or one tag
-maestro test --config e2e/maestro/config.yaml e2e/maestro/smoke.yaml
-maestro test --config e2e/maestro/config.yaml --include-tags smoke e2e/maestro
-
-# safe wrapper: backs up betterkb_ui.xml + engine state.txt, runs, restores
+# safe wrapper: starts DebugActivity, backs up state, runs, restores
 python3 tools/maestro_e2e.py --serial <id> --apk build/betterkb-mobile-debug.apk --all
 python3 tools/maestro_e2e.py --serial <id> --flow clipboard
 python3 tools/maestro_e2e.py --serial <id> --tag smoke,pilot
 python3 tools/maestro_e2e.py --self-test   # offline fake adb, no device
+
+# direct Maestro (open DebugActivity first, then run flows)
+adb -s <id> shell am start -n ru.betterkb.mobile/.DebugActivity
+maestro test --config e2e/maestro/config.yaml --udid <id> e2e/maestro
+maestro test --config e2e/maestro/config.yaml --udid <id> --include-tags smoke e2e/maestro
 ```
 
 `tools/maestro_e2e.py` accepts `--serial` / `ANDROID_SERIAL`, optional `--apk`,
@@ -46,9 +47,16 @@ and the backup is restored in a `finally` path even on failure or timeout.
 The wrapper's Maestro output, JUnit report, screenshots and manifest live
 under `<backup-dir>/<timestamp>/maestro/`, next to the state backup.
 
-CI: manual dispatch of `.github/workflows/android-e2e.yml` builds the debug
-APK, installs Maestro CLI, and runs the flows on the API 35 emulator. Choose a
-`flow` input or an optional comma-separated `tag` filter.
+CI: `.github/workflows/android-e2e.yml` is **manual dispatch only** and runs
+before a release, not on every push or pull request. It uses the free
+GitHub-hosted `ubuntu-24.04` runner, builds the debug APK, installs Maestro
+CLI, and runs the flows on the API 35 `google_apis` x86_64 emulator, whose
+`libndk_translation` runs the arm64-v8a Blood library. After Maestro passes,
+the same emulator job runs `connectedDebugAndroidTest` for the Kotlin
+instrumentation suite (two-finger, magic hold-slide, dead-zone and side-swipe
+tests). Manual dispatch accepts a `flow` input and an optional comma-separated
+`tag` filter. The wrapper streams Maestro output and starts the debug panel
+itself, so `openLink` support is not required.
 
 ## Pilot flows
 
@@ -88,6 +96,12 @@ restores the pre-run state files on a real device.
   starting; use a stable USB/Wi-Fi ADB connection or an emulator and check
   `adb devices` first. Maestro's device setup also installs its UiAutomator
   driver APKs on the target.
+- Tinydroid (Android compatibility layer) cannot run these flows: its
+  accessibility tree returns an empty window root once Maestro's driver
+  starts. Use an Android emulator, Waydroid with ARM translation, or a real
+  device.
+- Waydroid can fail Maestro's `run-as` state backup with `setegid` denied;
+  the wrapper reports the warning and continues without a state backup.
 - Flows write through `betterkb_ui.xml` and `files/engine-data/state.txt`;
   prefer `tools/maestro_e2e.py` on a personal phone so those files are backed
   up and restored. A fresh install has no captured state, so restore is a
