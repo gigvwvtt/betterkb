@@ -26,7 +26,6 @@ autocorrect	ru/non_letter_ru/сайт.ру	сайт.ру
 autocorrect	ru/non_letter_ru/тест@mail.ru	тест@mail.ru
 autocorrect	ru/non_letter_ru/пример-текст	пример-текст
 autocorrect	en/curated_en/jrtboard	keyboard
-FAILED: zero tests or failures/refusals
 autocorrect	en/curated_en/helllo	hello
 autocorrect	en/curated_en/recieve	receive
 autocorrect	en/curated_en/teh	the
