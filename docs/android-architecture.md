@@ -119,13 +119,23 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
   `KeyboardCanvas` (кисти, шрифты, кэш темы и градиента), `KeyPainter`
   (клавиши, превью, панель акцентов), `CandidateStrip` (3 слота, context-fix,
   анимация), `KeyboardTouchRouter` (тапы, свайпы, флики, two-finger,
-  side-delete, hold-панель), `TapRules`, `HoldPanelLayout`, `SlideModifier`,
+  side-delete, hold-панель), `TapRules`, `KeyHit`, `KeyProximityGrid`
+  (сетка 32×16, до 16 клавиш на ячейку), `KeyHitCache` (кэш по раскладке,
+  размеру и режиму), `HoldPanelLayout`, `SlideModifier`,
   `SideDeleteGesture` (чистые правила жестов), `KeyboardFeedback`
   (звук/вибрация/тики), `KeyboardAccessibility` (сводка и объявления),
   `KeyboardGeometry`, `KeyboardSize`, `EdgeToEdge`, `ImeWindowChrome`. Диалоги
   разбиты на `UiDialogs` (фасад), `DialogChrome`, `ThemePickerDialog`,
   `EmojiDialog`, `ClipboardDialog`, `EditorDialog`, `LauncherDialog`,
   `CandidatePopoverDialog`, `DictionaryDialogs`, `SystemClipboard`.
+- **`pkg/kb/keyboard/proximity_grid.blood`** — чистая сетка ближайших клавиш
+  32×16 и кэш `proximity_cache` в `Keyboard`; инвалидация по языку, режиму,
+  фонетике, варианту и размеру раскладки.
+- **`pkg/kb/keyboard/spatial_gate.blood`** — пространственный гейт
+  автокоррекции по реальным координатам тапов и геометрии клавиш.
+- **`pkg/kb/eval/spatial_noise_eval.blood`** — детерминированные уровни
+  шума касаний и метрики `accurate_rate`/`preserve_rate`/
+  `false_correction_rate` для RU/EN sweep.
 - **`panels/`** — `PanelHost` (интерфейс хоста), `PanelMode`, `PanelColors`,
   `PanelTouchState`, `EmojiPanel` (состояние, поиск, touch), `EmojiQuery`
   (чистое состояние строки поиска), `EmojiPanelRenderer` (сетка, поиск
@@ -165,6 +175,7 @@ ru/betterkb/mobile/
   ui/        KeyboardView, KeyboardRenderer, KeyboardTouchRouter,
              KeyboardCanvas, KeyPainter, CandidateStrip, KeyboardFeedback,
              KeyboardAccessibility, KeyboardGeometry, KeyboardSize,
+             KeyHit, KeyProximityGrid, KeyHitCache,
              TapRules, HoldPanelLayout, SlideModifier, SideDeleteGesture,
              EdgeToEdge, ImeWindowChrome, UiDialogs, DialogChrome,
              ThemePickerDialog, EmojiDialog, ClipboardDialog, EditorDialog,
