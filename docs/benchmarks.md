@@ -61,27 +61,27 @@ missing or failed checks:
 
 | scenario | kind | median ms | p95 ms | min ms | max ms |
 |---|---|---|---|---|---|
-| startup_version | process | 0.8804 | 1.9676 | 0.7472 | 1.9676 |
-| engine_load_next_word | process | 499.2685 | 502.9148 | 489.2255 | 502.9148 |
-| cli_autocorrect_veerom | process | 500.0483 | 520.9007 | 492.0216 | 520.9007 |
-| cli_layout_ru | process | 521.6470 | 542.0574 | 495.7530 | 542.0574 |
-| tap_typing_deferred_candidates | in_process | 0.0809 | 0.1201 | 0.0713 | 0.1201 |
-| tap_typing_eager_candidates | in_process | 0.2070 | 0.2167 | 0.1963 | 0.2167 |
-| candidate_refresh | in_process | 0.0273 | 0.0362 | 0.0264 | 0.0362 |
-| autocorrect_veerom | in_process | 0.9569 | 1.0778 | 0.9338 | 1.0778 |
-| swipe_rabota | in_process | 10.7380 | 11.1368 | 10.2085 | 11.1368 |
-| swipe_privet | in_process | 12.1420 | 13.7770 | 11.8055 | 13.7770 |
-| swipe_mama | in_process | 6.2473 | 6.8460 | 6.0613 | 6.8460 |
-| swipe_papa | in_process | 6.7044 | 7.1928 | 6.3129 | 7.1928 |
-| next_word_prediction | in_process | 3.0088 | 3.7434 | 2.9021 | 3.7434 |
-| emoji_search | in_process | 0.3526 | 0.3800 | 0.3484 | 0.3800 |
-| layout_render | in_process | 0.0030 | 0.0035 | 0.0028 | 0.0035 |
-| state_serialize | in_process | 0.0077 | 0.0097 | 0.0077 | 0.0097 |
+| startup_version | process | 1.1731 | 2.9575 | 0.9647 | 2.9575 |
+| engine_load_next_word | process | 652.3116 | 724.3590 | 599.7435 | 724.3590 |
+| cli_autocorrect_veerom | process | 739.3061 | 802.0542 | 606.7185 | 802.0542 |
+| cli_layout_ru | process | 633.6295 | 690.6623 | 590.9840 | 690.6623 |
+| tap_typing_deferred_candidates | in_process | 0.0974 | 0.1246 | 0.0819 | 0.1246 |
+| tap_typing_eager_candidates | in_process | 0.2835 | 0.3056 | 0.2339 | 0.3056 |
+| candidate_refresh | in_process | 0.0314 | 0.0432 | 0.0295 | 0.0432 |
+| autocorrect_veerom | in_process | 1.1769 | 1.3209 | 1.0732 | 1.3209 |
+| swipe_rabota | in_process | 13.6488 | 16.1057 | 12.4026 | 16.1057 |
+| swipe_privet | in_process | 16.6351 | 23.5872 | 15.3408 | 23.5872 |
+| swipe_mama | in_process | 8.9234 | 9.2180 | 8.0725 | 9.2180 |
+| swipe_papa | in_process | 9.1578 | 10.4763 | 8.4020 | 10.4763 |
+| next_word_prediction | in_process | 4.3764 | 5.4501 | 4.1585 | 5.4501 |
+| emoji_search | in_process | 0.4429 | 0.5637 | 0.4201 | 0.5637 |
+| layout_render | in_process | 0.0035 | 0.0060 | 0.0033 | 0.0060 |
+| state_serialize | in_process | 0.0090 | 0.0160 | 0.0089 | 0.0160 |
 
-The deferred tap path is about 2.5x faster than eager per-tap candidate
+The deferred tap path is about 3x faster than eager per-tap candidate
 refresh in this run. Swipe timing depends on the word and its candidate set.
-Process load (`next`, `autocorrect`, `layout`) is roughly 0.5 seconds per CLI
-invocation because each command reloads the dictionaries and models.
+Process load (`next`, `autocorrect`, `layout`) is roughly 0.6-0.7 seconds per
+CLI invocation because each command reloads the dictionaries and models.
 
 ## Noise and comparison
 
