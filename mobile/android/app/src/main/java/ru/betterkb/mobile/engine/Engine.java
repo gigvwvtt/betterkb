@@ -521,6 +521,13 @@ public final class Engine implements AutoCloseable {
         return r;
     }
 
+    public boolean sideFlick(boolean left) {
+        bumpInput();
+        boolean r = nativeEngine.sideFlick(left);
+        if (r) actFast();
+        return r;
+    }
+
     public void swipeAsync(double[] xs, double[] ys, long durationMs, SwipeCallback callback) {
         final int seq = bumpInput();
         final double[] xx = xs.clone();

@@ -86,6 +86,10 @@ public final class NativeEngine {
         return nativeDeleteWord(handle) != 0;
     }
 
+    public synchronized boolean sideFlick(boolean left) {
+        return nativeSideFlick(handle, left ? 1 : 0) != 0;
+    }
+
     public synchronized boolean swipe(double[] xs, double[] ys, long durationMs) {
         return nativeSwipe(handle, xs, ys, durationMs) != 0;
     }
@@ -334,6 +338,8 @@ public final class NativeEngine {
     private static native int nativeTapDeferred(long handle, byte[] label, double dx, double dy);
 
     private static native int nativeDeleteWord(long handle);
+
+    private static native int nativeSideFlick(long handle, int left);
 
     private static native int nativeSetTextDeferred(long handle, byte[] text);
 

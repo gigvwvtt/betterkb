@@ -158,14 +158,8 @@ final class KeyboardTouchRouter {
         float lx = host.toLayoutX(px);
         float ly = host.toLayoutY(py);
         Engine.Layout layout = host.engine().layout();
-        for (int i = 0; i < layout.keys.size(); i++) {
-            Engine.Key k = layout.keys.get(i);
-            if (host.panelMode() != PanelMode.LETTERS && !host.panelShowsLetterKeys() && k.y < 400f) continue;
-            if (Math.abs(lx - k.x) <= k.w / 2f + 2f && Math.abs(ly - k.y) <= k.h / 2f + 2f) {
-                return i;
-            }
-        }
-        return -1;
+        boolean allowTopRows = host.panelMode() == PanelMode.LETTERS || host.panelShowsLetterKeys();
+        return KeyHit.find(layout.keys, lx, ly, allowTopRows);
     }
 
     private int nearestLetterKey(float px, float py) {
@@ -857,17 +851,14 @@ final class KeyboardTouchRouter {
                 sideDeleteCandidate = false;
                 cancelSideDeleteHold();
                 changed = true;
-            } else if (Math.hypot(x - sideDeleteLastX, y - sideDeleteLastY) > 3f * host.density()) {
-                sideDeleteLastX = x;
-                sideDeleteLastY = y;
-                scheduleSideDeleteHold();
             }
+            return changed;
         }
         boolean holdDeleteOn = Boolean.TRUE.equals(host.engine().settings().get("holdSwipeDelete"));
-        if (swiping && !sideDeleteActive && !sideDeleteCandidate && holdDeleteOn && downKeyIndex >= 0
+        if (swiping && !sideDeleteActive && holdDeleteOn && downKeyIndex >= 0
                 && dx < -sideDx && Math.abs(dy) < sideDy) {
             Engine.Key startKey = host.engine().layout().keys.get(downKeyIndex);
-            if (startKey.kind != 5 && startKey.kind != 14) {
+            if (startKey.kind != 14) {
                 cancelAccentTimer();
                 sideDeleteCandidate = true;
                 sideDeleteLastX = x;
@@ -891,8 +882,15 @@ final class KeyboardTouchRouter {
         }
         Engine.Key startKey = host.engine().layout().keys.get(downKeyIndex);
         if (startKey.kind == 5) {
+            if (sideDeleteCandidate || sideDeleteActive) {
+                if (pressedKeyIndex != -1) {
+                    pressedKeyIndex = -1;
+                    return true;
+                }
+                return false;
+            }
             float threshold = Math.max(28f * host.density(), host.contentWidth() * 0.06f);
-            if (!spaceSwipeSwitch && Math.abs(dx) > threshold && Math.abs(dx) > Math.abs(dy)) {
+            if (!spaceSwipeSwitch && dx > threshold && dx > Math.abs(dy)) {
                 spaceSwipeSwitch = true;
                 pressedKeyIndex = -1;
                 cancelAccentTimer();
@@ -993,9 +991,13 @@ final class KeyboardTouchRouter {
             return finishSlideModifier(x, y);
         }
         if (spaceSwipeSwitch) {
+            boolean addSpace = Boolean.TRUE.equals(
+                    host.engine().settings().get("swipeRightToAddSpace"));
             resetTouch();
-            host.feedback();
-            host.toggleLanguage();
+            if (addSpace && host.engine().sideFlick(false)) {
+                host.feedback();
+                host.afterChange();
+            }
             host.invalidate();
             return true;
         }
@@ -1023,7 +1025,16 @@ final class KeyboardTouchRouter {
         }
         if (sideDeleteCandidate && !sideDeleteActive) {
             cancelSideDeleteHold();
+            float sideDx = Math.max(48f * host.density(), host.contentWidth() * 0.09f);
+            float sideDy = Math.max(32f * host.density(), host.touchSlop() * 2f);
+            boolean straightLeft = dxUp < -sideDx && Math.abs(dyUp) < sideDy;
             sideDeleteCandidate = false;
+            if (straightLeft) {
+                deleteWordOnce();
+                resetTouch();
+                host.invalidate();
+                return true;
+            }
         }
         if (downKeyIndex >= 0 && finishFlick(x, y)) {
             return true;
