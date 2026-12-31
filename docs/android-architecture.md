@@ -54,25 +54,28 @@ Engine (Java JSON-мост) ──► NativeEngine (JNI, synchronized) ──►
 
 ## Ключевые классы Java
 
-- **`EngineHolder.java`** — процессный singleton: `prewarm`, `whenReady`, блокирующий `get` (для настроек).
-- **`Engine.java`** — разбор состояния, `refresh`/`refreshFast`, воркер кандидатов, IO-сохранение, `SwipeCallback`-готовность.
-- **`NativeEngine.java`** — JNI-обёртка, `synchronized` методы.
-- **`KeyboardView.java`** — отрисовка, тач, жесты, флики, акценты, side-delete, feedback.
-- **`BetterKbService.java`** — `InputMethodService`, `EditorInfo` (`inputType`/`imeOptions`/caps) → `setInput`, синхронизация текста.
-- **`SettingsActivity.java`** — `PreferenceActivity` со списком категорий, тестовым полем, словарём (добавить/удалить/блокировать).
-- **`Accents.java`**, **`PunctuationCycle.java`**, **`KeyboardSize.java`** — чистые классы с JUnit-тестами.
+- **`EngineHolder.java`** — процессный singleton: `prewarm`/`whenReady` (неблокирующий прогрев движка), `get` для фоновых/сервисных путей; миграция авто-капса по умолчанию (`autoCapsBox=false`) сохраняется синхронно.
+- **`Engine.java`** — разбор состояния, `refresh`/`refreshFast`, воркер кандидатов, асинхронный свайп, IO-сохранение, `context_fix`, `trimMemory`.
+- **`NativeEngine.java`** — JNI-обёртка, `synchronized` методы (включая `trimMemory`, `acceptContextFix`).
+- **`KeyboardView.java`** — отрисовка, разбитые на хендлеры тач/жесты/флики, 2D hold-панель, magic-меню действий, side-delete, feedback, анимация строки кандидатов, accessibility-сводка/объявления.
+- **`ThemeRoles.java`** — чистая логика ролей тем (семейства стилей, метрики, тени/контуры, hover/candidate цвета) с JUnit-тестами.
+- **`BetterKbService.java`** — `InputMethodService`, `EditorInfo` (`inputType`/`imeOptions`/caps) → `setInput`, синхронизация текста, `onTrimMemory`.
+- **`SettingsActivity.java`** — Material3 `AppCompatActivity` + `PreferenceFragmentCompat` с поиском, асинхронной загрузкой движка, категорией «Клавиатура» и словарём/экспортом.
+- **`UiDialogs.java`** — тематические диалоги эмодзи/буфера/редактора/лаунчера/тем/действий/словаря.
+- **`Accents.java`**, **`PunctuationCycle.java`**, **`KeyboardSize.java`**, **`ThemeRoles.java`** — чистые классы с JUnit-тестами.
 
 ## Тесты и проверка
 
 - Blood: `blood check`, `blood test`, `blood lint`. В CI `blood test` пишется в лог, `tools/ci/blood_report.py` строит summary и валит zero-test/failed.
 - Host CLI: `tools/smoke_cli.py ./build/betterkb` проверяет словарь, предикты, автокоррекцию, свайпы (`привет`, `мама`, `папа`, `работа`, `ад`), emoji, раскладки и ошибки.
-- Android JUnit: `PunctuationCycleTest`, `KeyboardSizeTest` (`./gradlew testDebugUnitTest`).
-- Устройство/эмулятор: `tools/android_e2e.py --serial <id> --out artifacts` — тапы, автокоррекция, флик, свайп-набор, удаление, hold-delete, настройки, метрики. Есть `--self-test` без устройства.
-- CI: `.github/workflows/ci.yml` (check + android), `.github/workflows/android-e2e.yml` (эмулятор, ручной запуск/расписание). Установка Blood — `.github/actions/setup-blood` с кэшем и pinned SHA; Maven-шаги обёрнуты в `tools/ci/retry.sh`.
+- Android JUnit: `PunctuationCycleTest`, `KeyboardSizeTest`, `ThemeRolesTest` (`./gradlew testDebugUnitTest`).
+- Устройство/эмулятор: `tools/android_e2e.py --serial <id> --scenario all --out artifacts` — лаунчер, тапы, автокоррекция, флик, свайп-набор, удаление, hold-delete, настройки, hold-панель, magic-меню, frame-чип context fix; сценарий `ime` для реального arm64 устройства (на TinyDroid пропускается). Есть `--self-test` без устройства.
+- Бенчмарки: `tools/bench_engine.py` + `tools/ci/bench_gate.py` (baseline `tools/perf/baseline.json`, отчёт `docs/benchmarks.md`).
+- CI: `.github/workflows/ci.yml` (check + android + gate), `.github/workflows/android-e2e.yml` (эмулятор, ручной запуск/расписание, input сценария). Установка Blood — `.github/actions/setup-blood` с кэшем и pinned SHA; Maven-шаги обёрнуты в `tools/ci/retry.sh`.
 
 ## Целевая разбивка Java
 
-Сейчас `KeyboardView` и `Engine` крупные. Дальше разрезаем без изменения поведения:
+`KeyboardView` уже разбит на хендлеры, `ThemeRoles` вынесен; `Engine` и `UiDialogs` ещё крупные. Дальнейшая целевая разбивка без изменения поведения:
 
 ```text
 ru/betterkb/mobile/
