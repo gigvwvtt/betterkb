@@ -20,6 +20,15 @@ struct SpatialMatrix {
     special: u64
 }
 
+pub struct SpatialCache {
+    pub lang: kb.lang.Lang
+    pub mode: LayoutMode
+    pub phonetic: bool
+    pub variant: str
+    layout: kb.layout.Layout
+    matrix: SpatialMatrix
+}
+
 fn spatial_matrix(d: kb.dictionary.Dict, l: kb.layout.Layout) -> SpatialMatrix {
     let n = d.n_alpha
     let sn = n + 1
@@ -123,13 +132,20 @@ fn sub_cost(mat: SpatialMatrix, a: u64, b: u64) -> u64 {
 }
 
 fn spatial_distance(q: [u64], qlen: u64, c: [u64], clen: u64, mat: SpatialMatrix, max_cost: u64) -> u64 {
-    let inf = max_cost + 1
-    let band = max_cost / SPATIAL_NORMAL_COST
+    let cost_cap = if max_cost > SPATIAL_MAX_CHARS * SPATIAL_NORMAL_COST {
+        SPATIAL_MAX_CHARS * SPATIAL_NORMAL_COST
+    } else {
+        max_cost
+    }
+    let limit = cost_cap.to_u16()
+    let inf = limit + 1u16
+    let indel = SPATIAL_INDEL_COST.to_u16()
+    let band = cost_cap / SPATIAL_NORMAL_COST
     if qlen == 0 || clen == 0 || qlen >= SPATIAL_MAX_CHARS || clen >= SPATIAL_MAX_CHARS {
-        return inf
+        return max_cost + 1
     }
     if qlen > clen + band || clen > qlen + band {
-        return inf
+        return max_cost + 1
     }
     let prev2 = [inf; 36]
     let prev = [inf; 36]
@@ -137,7 +153,7 @@ fn spatial_distance(q: [u64], qlen: u64, c: [u64], clen: u64, mat: SpatialMatrix
     let first_j = if clen < band { clen } else { band }
     let j: u64 = 0
     while j <= first_j {
-        prev[j] = j * SPATIAL_INDEL_COST
+        prev[j] = (j * SPATIAL_INDEL_COST).to_u16()
         j += 1
     }
     let i: u64 = 0
@@ -150,37 +166,41 @@ fn spatial_distance(q: [u64], qlen: u64, c: [u64], clen: u64, mat: SpatialMatrix
         }
         let jlo = if row > band { row - band } else { 0 }
         let jhi = if row + band < clen { row + band } else { clen }
+        let qv = q[i]
+        let qprev = if row > 1 { q[i - 1] } else { qv }
         let j2 = jlo
         while j2 <= jhi {
-            let best = inf
+            let mut_best = inf
             if j2 == 0 {
                 if row <= band {
-                    best = row * SPATIAL_INDEL_COST
+                    mut_best = (row * SPATIAL_INDEL_COST).to_u16()
                 }
             } else {
-                let del = prev[j2] + SPATIAL_INDEL_COST
-                if del < best {
-                    best = del
+                let del = prev[j2] + indel
+                if del < mut_best {
+                    mut_best = del
                 }
-                let ins = cur[j2 - 1] + SPATIAL_INDEL_COST
-                if ins < best {
-                    best = ins
+                let ins = cur[j2 - 1] + indel
+                if ins < mut_best {
+                    mut_best = ins
                 }
-                let sub = prev[j2 - 1] + sub_cost(mat, q[i], c[j2 - 1])
-                if sub < best {
-                    best = sub
+                let cv = c[j2 - 1]
+                let sc: u16 = if qv == cv { 0u16 } else { mat.costs[qv * mat.n + cv].to_u16() }
+                let sub = prev[j2 - 1] + sc
+                if sub < mut_best {
+                    mut_best = sub
                 }
-                if row > 1 && j2 > 1 && q[i] == c[j2 - 2] && q[i - 1] == c[j2 - 1] {
-                    let tr = prev2[j2 - 2] + SPATIAL_TRANSPOSE_COST
-                    if tr < best {
-                        best = tr
+                if row > 1 && j2 > 1 && qv == c[j2 - 2] && qprev == cv {
+                    let tr = prev2[j2 - 2] + SPATIAL_TRANSPOSE_COST.to_u16()
+                    if tr < mut_best {
+                        mut_best = tr
                     }
                 }
             }
-            if best > max_cost {
+            if mut_best > limit {
                 cur[j2] = inf
             } else {
-                cur[j2] = best
+                cur[j2] = mut_best
             }
             j2 += 1
         }
@@ -192,16 +212,54 @@ fn spatial_distance(q: [u64], qlen: u64, c: [u64], clen: u64, mat: SpatialMatrix
         }
         i += 1
     }
-    if prev[clen] <= max_cost {
-        prev[clen]
+    let dist = prev[clen].to_u64()
+    if dist <= cost_cap {
+        dist
     } else {
-        inf
+        max_cost + 1
     }
 }
 
-fn spatial_suggest_dict(d: kb.dictionary.Dict, l: kb.layout.Layout, word: str, max: u64, max_dist: u64, scan_limit: u64) -> Vec<(str, u64)> {
+fn spatial_cache_matches(k: Keyboard) -> bool {
+    match k.spatial_cache {
+        .Some(c) => c.lang == k.lang && c.mode == k.mode && c.phonetic == k.phonetic && c.variant == k.variant,
+        .None => false,
+    }
+}
+
+fn ensure_spatial_cache(mut k: Keyboard) {
+    if spatial_cache_matches(k) {
+        return
+    }
+    let l = layout(k)
+    let matrix = match k.lang {
+        .Ru => spatial_matrix(k.ru_dict, l.clone()),
+        .En => spatial_matrix(k.en_dict, l.clone()),
+    }
+    k.spatial_cache = .Some(SpatialCache {
+        lang: k.lang,
+        mode: k.mode,
+        phonetic: k.phonetic,
+        variant: k.variant.clone(),
+        layout: l,
+        matrix: matrix,
+    })
+}
+
+fn cached_spatial_layout(mut k: Keyboard) -> kb.layout.Layout {
+    ensure_spatial_cache(mut k)
+    match k.spatial_cache {
+        .Some(c) => c.layout,
+        .None => layout(k),
+    }
+}
+
+fn spatial_suggest_dict(d: kb.dictionary.Dict, mat: SpatialMatrix, word: str, max: u64, max_dist: u64, scan_limit: u64) -> Vec<(str, u64)> {
     let out: Vec<(str, u64)> = []
     if max == 0 || max_dist == 0 || word.is_empty() {
+        return out
+    }
+    if d.n_alpha + 1 > SPATIAL_MAX_CHARS {
         return out
     }
     let qlen = kb.text.char_count(word)
@@ -210,8 +268,6 @@ fn spatial_suggest_dict(d: kb.dictionary.Dict, l: kb.layout.Layout, word: str, m
     }
     let max_cost = max_dist * SPATIAL_NORMAL_COST
     let max_edits = max_cost / SPATIAL_ADJACENT_COST
-    let mat = spatial_matrix(d, l)
-    let sn = d.n_alpha + 1
     let q = [0u64; 36]
     let qcnt = [0u64; 36]
     let qmask: u64 = 0
@@ -228,6 +284,9 @@ fn spatial_suggest_dict(d: kb.dictionary.Dict, l: kb.layout.Layout, word: str, m
     let min_len = if qlen > max_dist { qlen - max_dist } else { 1 }
     let max_len = qlen + max_dist
     let found: Vec<(u64, u64, u64, str)> = []
+    let cbuf = [0u64; 36]
+    let ccnt = [0u64; 36]
+    let use_codes = d.alphabet != "*" && d.n_alpha < 65535
     let len = min_len
     while len <= max_len {
         if len < d.by_len.len() {
@@ -237,54 +296,76 @@ fn spatial_suggest_dict(d: kb.dictionary.Dict, l: kb.layout.Layout, word: str, m
                     break
                 }
                 scanned += 1
-                if d.entries[id].count == 0 && !d.entries[id].user {
+                let e = d.entries[id]
+                if e.count == 0 && !e.user {
                     continue
                 }
-                let em = d.entries[id].mask
+                let em = e.mask
                 let qonly = (qmask & ~em).popcount()
                 let conly = (em & ~qmask).popcount()
                 if qonly > max_edits || conly > max_edits {
                     continue
                 }
-                let text = d.entries[id].text
-                let clen = d.entries[id].len
-                let c = [0u64; 36]
-                let ci: u64 = 0
-                for ch in text.chars() {
-                    if ci >= SPATIAL_MAX_CHARS {
-                        break
-                    }
-                    c[ci] = mat.lookup(ch)
-                    ci += 1
-                }
-                if ci != clen {
+                let clen = e.len
+                if clen >= SPATIAL_MAX_CHARS {
                     continue
                 }
-                let cc = [0u64; 36]
-                let kc: u64 = 0
-                while kc < ci {
-                    cc[c[kc]] += 1
-                    kc += 1
-                }
-                let qdef: u64 = 0
+                let valid = true
+                let qdef = qlen
                 let cdef: u64 = 0
-                let k: u64 = 0
-                while k < sn {
-                    if qcnt[k] > cc[k] {
-                        qdef += qcnt[k] - cc[k]
-                    } else {
-                        cdef += cc[k] - qcnt[k]
+                let ci: u64 = 0
+                if use_codes {
+                    let base = e.code_off
+                    while ci < clen {
+                        let raw = d.codes[base + ci].to_u64()
+                        let idx = if raw == 65535 { mat.special } else { raw }
+                        cbuf[ci] = idx
+                        let before = ccnt[idx]
+                        if before < qcnt[idx] {
+                            qdef -= 1
+                        } else {
+                            cdef += 1
+                        }
+                        ccnt[idx] = before + 1
+                        ci += 1
+                        if cdef > max_edits {
+                            valid = false
+                            break
+                        }
                     }
-                    k += 1
+                } else {
+                    for ch in e.text.chars() {
+                        if ci >= SPATIAL_MAX_CHARS {
+                            break
+                        }
+                        let idx = mat.lookup(ch)
+                        cbuf[ci] = idx
+                        let before = ccnt[idx]
+                        if before < qcnt[idx] {
+                            qdef -= 1
+                        } else {
+                            cdef += 1
+                        }
+                        ccnt[idx] = before + 1
+                        ci += 1
+                        if cdef > max_edits {
+                            valid = false
+                            break
+                        }
+                    }
                 }
-                if qdef > max_edits || cdef > max_edits {
-                    continue
+                let mut_dist = max_cost + 1
+                if valid && ci == clen && qdef <= max_edits {
+                    mut_dist = spatial_distance(q, qlen, cbuf, clen, mat, max_cost)
+                    if mut_dist <= max_cost {
+                        let prior = (e.cost * 24.0).round().to_u64()
+                        found.push((mut_dist + prior, mut_dist, e.count, d.display_of(e.text)))
+                    }
                 }
-                let dist = spatial_distance(q, qlen, c, ci, mat, max_cost)
-                if dist <= max_cost {
-                    let e = d.entries[id]
-                    let prior = (e.cost * 24.0).round().to_u64()
-                    found.push((dist + prior, dist, e.count, d.display_of(text)))
+                let ri: u64 = 0
+                while ri < ci {
+                    ccnt[cbuf[ri]] = 0
+                    ri += 1
                 }
             }
         }
@@ -314,13 +395,36 @@ fn spatial_suggest_dict(d: kb.dictionary.Dict, l: kb.layout.Layout, word: str, m
     out
 }
 
-/// Fuzzy suggestions ranked by layout-weighted edit cost then frequency.
-/// `scan_limit` caps entries scanned per length bucket; 0 scans whole buckets.
-pub fn spatial_suggest(k: Keyboard, word: str, max: u64, max_dist: u64, scan_limit: u64) -> Vec<(str, u64)> {
-    let l = layout(k)
+fn spatial_suggest_for(k: Keyboard, mat: SpatialMatrix, word: str, max: u64, max_dist: u64, scan_limit: u64) -> Vec<(str, u64)> {
     match k.lang {
-        .Ru => spatial_suggest_dict(k.ru_dict, l, word, max, max_dist, scan_limit)
-        .En => spatial_suggest_dict(k.en_dict, l, word, max, max_dist, scan_limit)
+        .Ru => spatial_suggest_dict(k.ru_dict, mat, word, max, max_dist, scan_limit)
+        .En => spatial_suggest_dict(k.en_dict, mat, word, max, max_dist, scan_limit)
     }
 }
 
+/// Fuzzy suggestions ranked by layout-weighted edit cost then frequency.
+/// `scan_limit` caps entries scanned per length bucket; 0 scans whole buckets.
+pub fn spatial_suggest(k: Keyboard, word: str, max: u64, max_dist: u64, scan_limit: u64) -> Vec<(str, u64)> {
+    if spatial_cache_matches(k) {
+        match k.spatial_cache {
+            .Some(c) => return spatial_suggest_for(k, c.matrix, word, max, max_dist, scan_limit),
+            .None => {}
+        }
+    }
+    let l = layout(k)
+    let mat = match k.lang {
+        .Ru => spatial_matrix(k.ru_dict, l),
+        .En => spatial_matrix(k.en_dict, l),
+    }
+    spatial_suggest_for(k, mat, word, max, max_dist, scan_limit)
+}
+
+/// Cached variant used by keyboard candidate, autocorrect and previous-word paths.
+fn spatial_suggest_cached(mut k: Keyboard, word: str, max: u64, max_dist: u64, scan_limit: u64) -> Vec<(str, u64)> {
+    ensure_spatial_cache(mut k)
+    let mat = match k.spatial_cache {
+        .Some(c) => c.matrix,
+        .None => return [],
+    }
+    spatial_suggest_for(k, mat, word, max, max_dist, scan_limit)
+}

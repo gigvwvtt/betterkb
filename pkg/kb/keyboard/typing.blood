@@ -25,12 +25,14 @@ pub fn commit_current_word(mut k: Keyboard) -> bool {
         return false
     }
     let b = current_word_bounds(k)
-    let start = b.0
-    let end = b.1
-    if start >= end {
+    if b.0 >= b.1 {
         return false
     }
-    let word = kb.text.char_slice(k.editor.text, start, end)
+    let word = kb.text.char_slice(k.editor.text, b.0, b.1)
+    commit_word(mut k, b.0, b.1, word)
+}
+
+fn commit_word(mut k: Keyboard, start: u64, end: u64, move word: str) -> bool {
     // Only letter words are autocorrected (skip digits/hyphens/apostrophes).
     for c in word.chars() {
         if !kb.text.is_letter_cp(c) {
@@ -53,7 +55,7 @@ pub fn commit_current_word(mut k: Keyboard) -> bool {
         if typed_count == 0 || typed_count >= 500 {
             return false
         }
-        let fuzzy = rank_fuzzy_by_taps(k, dict_fuzzy(k, lc.clone(), 8, maxd, SPATIAL_SCAN_LIMIT))
+        let fuzzy = rank_fuzzy_by_taps(mut k, dict_fuzzy(mut k, lc.clone(), 8, maxd, SPATIAL_SCAN_LIMIT))
         let mut_replacement: Option<str> = .None
         for pair in fuzzy {
             let cand = pair.0.clone()
@@ -62,7 +64,8 @@ pub fn commit_current_word(mut k: Keyboard) -> bool {
                 .Ru => k.ru_dict.word_count(cand_lc),
                 .En => k.en_dict.word_count(cand_lc),
             }
-            if cand_count >= 1000 && cand_count >= typed_count * 20 && !k.blocked.is_blocked(cand.clone()) {
+            if cand_count >= 1000 && cand_count >= typed_count * 20
+                    && (k.blocked.set.is_empty() || !k.blocked.is_blocked(cand.clone())) {
                 mut_replacement = .Some(cand)
                 break
             }
@@ -93,17 +96,17 @@ pub fn commit_current_word(mut k: Keyboard) -> bool {
     let prev = kb.row_logic.previous_word(context_before.clone())
     match kb.swipe_rank.typed_choice(k.choices, lc.clone(), prev) {
         .Some(chosen) => {
-            if !k.blocked.is_blocked(chosen.clone()) {
+            if k.blocked.set.is_empty() || !k.blocked.is_blocked(chosen.clone()) {
                 mut_best = .Some(chosen)
             }
         }
         .None => {}
     }
     if mut_best.is_none() {
-        let fuzzy = rank_fuzzy_by_taps(k, dict_fuzzy(k, lc.clone(), 10, maxd, SPATIAL_SCAN_LIMIT))
+        let fuzzy = rank_fuzzy_by_taps(mut k, dict_fuzzy(mut k, lc.clone(), 10, maxd, SPATIAL_SCAN_LIMIT))
         for pair in fuzzy {
             let cand = pair.0.clone()
-            if k.blocked.is_available(cand.clone(), k.user_words)
+            if word_allowed(k, cand)
                 && unknown_correction_confident(k, lc, cand.clone(), pair.1) {
                 mut_best = .Some(cand)
                 break
@@ -261,14 +264,21 @@ fn tap_punctuation(mut k: Keyboard, label: str) -> bool {
     let b = current_word_bounds(k)
     let word_before = if b.0 < b.1 { kb.text.char_slice(k.editor.text, b.0, b.1) } else { "" }
     let pre_cands = current_word_candidate_snapshot(k)
-    let did = if k.settings.autocorrect && k.settings.autocorrect_after_punctuation {
-        commit_current_word(mut k)
+    let did = if k.settings.autocorrect && k.settings.autocorrect_after_punctuation
+            && k.allows_words && !k.editor.has_selection() && b.0 < b.1 {
+        commit_word(mut k, b.0, b.1, word_before.clone())
     } else {
         false
     }
-    let wb2 = current_word_bounds(k)
-    let prev_start = wb2.0
-    let prev_end = wb2.1
+    let mut_prev_start = b.0
+    let mut_prev_end = b.1
+    if did {
+        let wb2 = current_word_bounds(k)
+        mut_prev_start = wb2.0
+        mut_prev_end = wb2.1
+    }
+    let prev_start = mut_prev_start
+    let prev_end = mut_prev_end
     if !did {
         stage_learn(mut k, word_before.clone())
     } else {
@@ -277,18 +287,17 @@ fn tap_punctuation(mut k: Keyboard, label: str) -> bool {
     clear_word_taps(mut k)
     let smart = k.settings.smart_space && smart_space_punct(label.clone())
     if smart {
-        let tb = k.editor.text_before_cursor()
-        let n = kb.text.char_count(tb)
-        if n > 0 && kb.text.is_ws_cp(kb.text.cp_index(tb, n - 1)) {
-            let cursor = k.editor.sel_end
+        let cursor = k.editor.sel_end
+        if cursor > 0 && kb.text.is_ws_cp(kb.text.cp_index(k.editor.text, cursor - 1)) {
             let _ = k.editor.delete_range(cursor - 1, cursor)
         }
     }
     k.editor.insert(label)
     if smart {
-        let after = k.editor.text_after_cursor()
-        let next = if after.is_empty() { 0 } else { kb.text.cp_index(after, 0) }
-        if after.is_empty() || !kb.text.is_ws_cp(next) {
+        let cursor = k.editor.sel_end
+        let at_end = cursor >= k.editor.char_len
+        let next = if at_end { 0 } else { kb.text.cp_index(k.editor.text, cursor) }
+        if at_end || !kb.text.is_ws_cp(next) {
             k.editor.insert(" ")
         }
     }
@@ -323,8 +332,8 @@ pub fn backspace(mut k: Keyboard) -> bool {
         let cursor = k.editor.sel_end
         let cur = kb.text.char_slice(k.editor.text, k.autocorrect_start, k.autocorrect_end)
         let at_word = cursor == k.autocorrect_end
-        let after_space = cursor == k.autocorrect_end + 1
-            && kb.text.cp_index(k.editor.text_before_cursor(), cursor - 1) == ' '
+        let after_space = cursor == k.autocorrect_end + 1 && cursor > 0
+            && kb.text.cp_index(k.editor.text, cursor - 1) == ' '
         if cur == k.autocorrect_to && (at_word || after_space) {
             k.editor.replace_range(k.autocorrect_start, cursor, k.autocorrect_from.clone())
             if !k.incognito {
@@ -353,7 +362,11 @@ pub fn backspace(mut k: Keyboard) -> bool {
 pub fn enter(mut k: Keyboard) -> bool {
     let b = current_word_bounds(k)
     let word_before = if b.0 < b.1 { kb.text.char_slice(k.editor.text, b.0, b.1) } else { "" }
-    let did = commit_current_word(mut k)
+    let did = if k.allows_words && k.settings.autocorrect && !k.editor.has_selection() && b.0 < b.1 {
+        commit_word(mut k, b.0, b.1, word_before.clone())
+    } else {
+        false
+    }
     if !did {
         stage_learn(mut k, word_before.clone())
     } else {
@@ -380,15 +393,7 @@ fn repeatable_punct_cp(c: u32) -> bool {
 /// - After a letter/digit followed by a space it produces `. `.
 /// - With `multiple_space_punct` enabled, a trailing space after
 ///   `. ! ? … , ; :` repeats that same sign (`word! ` -> `word!! `).
-fn double_space_replacement(k: Keyboard, tb: str) -> str {
-    if !k.settings.autocorrect || !k.settings.double_space_period {
-        return ""
-    }
-    let n = kb.text.char_count(tb)
-    if n < 2 || kb.text.cp_index(tb, n - 1) != ' ' {
-        return ""
-    }
-    let prev = kb.text.cp_index(tb, n - 2)
+fn double_space_suffix_replacement(k: Keyboard, prev: u32) -> str {
     if kb.text.is_letter_cp(prev) || kb.text.is_digit_cp(prev) {
         return ". "
     }
@@ -399,6 +404,18 @@ fn double_space_replacement(k: Keyboard, tb: str) -> str {
     ""
 }
 
+fn double_space_replacement(k: Keyboard, tb: str) -> str {
+    if !k.settings.autocorrect || !k.settings.double_space_period {
+        return ""
+    }
+    let n = kb.text.char_count(tb)
+    if n < 2 || kb.text.cp_index(tb, n - 1) != ' ' {
+        return ""
+    }
+    let prev = kb.text.cp_index(tb, n - 2)
+    double_space_suffix_replacement(k, prev)
+}
+
 /// Fleksy double-space punctuation behavior.
 /// - A space tap after a space immediately following a letter/digit replaces
 ///   that trailing space with `. ` (`word ` + space -> `word. `).
@@ -406,8 +423,15 @@ fn double_space_replacement(k: Keyboard, tb: str) -> str {
 ///   trailing `. ! ? … , ; :` (`word! ` -> `word!! `).
 /// - After other punctuation or whitespace the tap inserts a plain space.
 fn try_double_space_punct(mut k: Keyboard) -> bool {
-    let tb = k.editor.text_before_cursor()
-    let insert = double_space_replacement(k, tb)
+    if !k.settings.autocorrect || !k.settings.double_space_period {
+        return false
+    }
+    let cursor = k.editor.sel_end
+    if cursor < 2 || kb.text.cp_index(k.editor.text, cursor - 1) != ' ' {
+        return false
+    }
+    let prev = kb.text.cp_index(k.editor.text, cursor - 2)
+    let insert = double_space_suffix_replacement(k, prev)
     if insert.is_empty() {
         return false
     }
@@ -434,7 +458,11 @@ pub fn space(mut k: Keyboard) -> bool {
     let b = current_word_bounds(k)
     let word_before = if b.0 < b.1 { kb.text.char_slice(k.editor.text, b.0, b.1) } else { "" }
     let pre_cands = current_word_candidate_snapshot(k)
-    let did = commit_current_word(mut k)
+    let did = if k.allows_words && k.settings.autocorrect && !k.editor.has_selection() && b.0 < b.1 {
+        commit_word(mut k, b.0, b.1, word_before.clone())
+    } else {
+        false
+    }
     if !did {
         stage_learn(mut k, word_before.clone())
     } else {
@@ -446,8 +474,7 @@ pub fn space(mut k: Keyboard) -> bool {
     k.has_autocorrect = did
     refresh_candidates(mut k)
     let end = k.editor.sel_end - 1
-    let start = current_word_start(k.editor.text, end)
-    remember_previous_word(mut k, pre_cands, start, end)
+    remember_previous_word(mut k, pre_cands, b.0, end)
     true
 }
 /// Insert arbitrary text (emoji panel, clipboard paste, raw input).
