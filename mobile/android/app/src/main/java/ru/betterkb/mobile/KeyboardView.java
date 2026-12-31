@@ -14,12 +14,11 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.AttributeSet;
+import android.util.Log;
 import android.view.HapticFeedbackConstants;
-import android.view.Menu;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
-import android.widget.PopupMenu;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -61,6 +60,14 @@ public class KeyboardView extends View {
     private static final String[] TOOLBAR_ACTIONS = {"lang", "emoji", "clipboard", "editor", "launcher", "themes", "settings"};
     private static final String TAG = "betterkb.perf";
 
+    private static void logPerf(String message) {
+        Log.d(TAG, message);
+    }
+
+    private static long elapsedMs(long startNanos) {
+        return (System.nanoTime() - startNanos) / 1_000_000L;
+    }
+
     private final float density;
     private final float toolbarH;
     private final float stripH;
@@ -91,7 +98,6 @@ public class KeyboardView extends View {
     private int downKeyIndex = -1;
     private int pressedKeyIndex = -1;
     private int downCandidate = -1;
-    private int pressedCandidate = -1;
     private String downCandidateText = "";
     private boolean candidateLongPressed = false;
     private Runnable longPressCandidate;
@@ -113,9 +119,7 @@ public class KeyboardView extends View {
     private int accentCols = 1;
     private Runnable longPressAccent;
 
-    private boolean trackpadActive = false;
-    private float trackpadLastX = 0f;
-    private Runnable longPressTrackpad;
+    private Runnable longPressSpace;
     private Runnable longPressMagic;
     private boolean magicMenuOpened = false;
 
@@ -292,7 +296,7 @@ public class KeyboardView extends View {
             lastLayoutKey = engine.layoutKey();
             requestLayout();
             invalidate();
-            android.util.Log.d(TAG, "keyboard ready " + engine.layout().keys.size() + " keys");
+            logPerf("keyboard ready " + engine.layout().keys.size() + " keys");
             if (listener != null) listener.onThemeChanged(engine.theme());
         }
     }
@@ -473,8 +477,8 @@ public class KeyboardView extends View {
             if (listener != null) listener.onTextChanged(now);
         }
         invalidate();
-        long ms = (System.nanoTime() - t0) / 1_000_000L;
-        if (ms >= 4) android.util.Log.d(TAG, "afterChange " + ms + "ms");
+        long ms = elapsedMs(t0);
+        if (ms >= 4) logPerf("afterChange " + ms + "ms");
     }
 
     private void feedback() {
@@ -908,6 +912,7 @@ public class KeyboardView extends View {
         float left = Math.max(4f * density, Math.min(getWidth() - popW - 4f * density, cx - popW / 2f));
         if (left < 4f * density) left = 4f * density;
         accentRect.set(left, top, left + popW, top + popH);
+        logPerf("hold panel key=" + keyIdx + " options=" + n + " cols=" + cols);
         invalidate();
     }
 
@@ -1081,9 +1086,9 @@ public class KeyboardView extends View {
             handler.removeCallbacks(longPressAccent);
             longPressAccent = null;
         }
-        if (longPressTrackpad != null) {
-            handler.removeCallbacks(longPressTrackpad);
-            longPressTrackpad = null;
+        if (longPressSpace != null) {
+            handler.removeCallbacks(longPressSpace);
+            longPressSpace = null;
         }
         if (longPressMagic != null) {
             handler.removeCallbacks(longPressMagic);
@@ -1109,7 +1114,7 @@ public class KeyboardView extends View {
         if (!isReady()) return;
         long t0 = System.nanoTime();
         boolean ok = engine.deleteWord();
-        android.util.Log.d(TAG, "sideDelete ok=" + ok + " " + ((System.nanoTime() - t0) / 1_000_000L) + "ms");
+        logPerf("sideDelete ok=" + ok + " " + elapsedMs(t0) + "ms");
         if (ok) afterChange();
         feedback();
     }
@@ -1163,7 +1168,6 @@ public class KeyboardView extends View {
         downKeyIndex = -1;
         pressedKeyIndex = -1;
         downCandidate = -1;
-        pressedCandidate = -1;
         downCandidateText = "";
         candidateLongPressed = false;
         cancelCandidateLongPress();
@@ -1178,7 +1182,6 @@ public class KeyboardView extends View {
         accentKeyIndex = -1;
         accentOptions = new ArrayList<>();
         pressedAccent = -1;
-        trackpadActive = false;
         spaceSwipeSwitch = false;
         spaceMenuOpened = false;
         magicMenuOpened = false;
@@ -1202,6 +1205,7 @@ public class KeyboardView extends View {
 
     void openAction(String action) {
         if (listener == null || action == null) return;
+        logPerf("action=" + action);
         switch (action) {
             case "emoji": listener.onOpenEmoji(); break;
             case "clipboard": listener.onOpenClipboard(); break;
@@ -1218,440 +1222,475 @@ public class KeyboardView extends View {
         if (!isReady()) return false;
         float x = event.getX();
         float y = event.getY();
-        int action = event.getActionMasked();
-        switch (action) {
-            case MotionEvent.ACTION_DOWN: {
-                downX = x;
-                downY = y;
-                downTime = SystemClock.uptimeMillis();
-                resetTouch();
-                if (y < toolbarH) {
-                    int ti = toolbarAt(x, y);
-                    downToolbar = ti;
-                    pressedToolbar = ti;
-                    invalidate();
-                    return true;
-                }
-                if (y < stripH) {
-                    int ci = candidateAt(x, y);
-                    downCandidate = ci;
-                    pressedCandidate = ci;
-                    downCandidateText = "";
-                    if (ci >= 0) {
-                        List<String> cs = engine.candidates();
-                        if (ci < cs.size()) downCandidateText = cs.get(ci);
-                        feedback();
-                        final int key = ci;
-                        longPressCandidate = () -> {
-                            longPressCandidate = null;
-                            if (downCandidate != key || candidateFlickHandled || !isReady()) return;
-                            List<String> candList = engine.candidates();
-                            if (key < 0 || key >= candList.size()) return;
-                            String word = candList.get(key);
-                            if (word == null || word.isEmpty()) return;
-                            int cp = word.codePointAt(0);
-                            if (!Character.isLetter(cp)) return;
-                            candidateLongPressed = true;
-                            engine.blockWord(word);
-                            android.util.Log.d(TAG, "candidate forgotten " + word);
-                            feedback();
-                            invalidate();
-                        };
-                        handler.postDelayed(longPressCandidate, 400);
-                    }
-                    invalidate();
-                    return true;
-                }
-                downKeyIndex = findKey(x, y);
-                pressedKeyIndex = downKeyIndex;
-                tracking = downKeyIndex >= 0;
-                if (downKeyIndex >= 0) {
-                    Engine.Key k = engine.layout().keys.get(downKeyIndex);
-                    feedbackFor(k);
-                    if (k.kind == 1) {
-                        addTracePoint(toLayoutX(x), toLayoutY(y));
-                    }
-                    if (k.kind == 6) {
-                        scheduleDeleteRepeat();
-                    }
-                    if (k.kind == 13) {
-                        longPressMagic = () -> {
-                            android.util.Log.d(TAG, "magic hold tracking=" + tracking
-                                    + " swiping=" + swiping + " opened=" + magicMenuOpened
-                                    + " ready=" + isReady());
-                            if (tracking && !swiping && !magicMenuOpened && isReady()) {
-                                magicMenuOpened = true;
-                                feedback();
-                                UiDialogs.showActions(getContext(), this);
-                            }
-                        };
-                        handler.postDelayed(longPressMagic, 300);
-                    }
-                    if (k.kind == 5) {
-                        longPressTrackpad = () -> {
-                            if (tracking && !swiping && isReady() && !spaceSwipeSwitch && !spaceMenuOpened) {
-                                spaceMenuOpened = true;
-                                feedback();
-                                showKeyboardMenu();
-                            }
-                        };
-                        handler.postDelayed(longPressTrackpad, 300);
-                    }
-                    if (k.kind == 1 && Accents.get(getContext()).alternatives(langCode(), k.label).size() > 0) {
-                        final int keyIdx = downKeyIndex;
-                        longPressAccent = () -> {
-                            if (!tracking || swiping || !isReady() || keyIdx >= engine.layout().keys.size()) return;
-                            Engine.Key key = engine.layout().keys.get(keyIdx);
-                            List<String> alts = Accents.get(getContext()).alternatives(langCode(), key.label);
-                            if (alts.isEmpty()) return;
-                            openHoldPanel(keyIdx, alts);
-                        };
-                        handler.postDelayed(longPressAccent, 300);
-                    }
-                    if (k.kind == 14) {
-                        final int keyIdx = downKeyIndex;
-                        longPressAccent = () -> {
-                            if (!tracking || swiping || !isReady() || keyIdx >= engine.layout().keys.size()) return;
-                            List<String> opts = new ArrayList<>();
-                            for (String symbol : PunctuationCycle.symbols()) opts.add(symbol);
-                            openHoldPanel(keyIdx, opts);
-                        };
-                        handler.postDelayed(longPressAccent, 300);
-                    }
-                }
-                invalidate();
-                return true;
-            }
-            case MotionEvent.ACTION_MOVE: {
-                if (spaceMenuOpened || magicMenuOpened) {
-                    return true;
-                }
-                if (downToolbar >= 0) {
-                    pressedToolbar = toolbarAt(x, y) == downToolbar ? downToolbar : -1;
-                    invalidate();
-                    return true;
-                }
-                if (downCandidate >= 0) {
-                    float dy = y - downY;
-                    if (Math.abs(dy) > touchSlop || Math.abs(x - downX) > touchSlop) {
-                        cancelCandidateLongPress();
-                    }
-                    if (!candidateFlickHandled && Math.abs(dy) > Math.max(20f * density, touchSlop * 1.5f)) {
-                        candidateFlickHandled = true;
-                        long t0 = System.nanoTime();
-                        boolean ok = engine.cycle(dy > 0 ? 1 : -1);
-                        android.util.Log.d(TAG, "candFlick delta=" + (dy > 0 ? 1 : -1) + " ok=" + ok
-                                + " cand=" + engine.candidates().size()
-                                + " " + ((System.nanoTime() - t0) / 1_000_000L) + "ms");
-                        if (ok) {
-                            afterChange();
-                            feedback();
-                        }
-                    }
-                    return true;
-                }
-                if (accentActive) {
-                    pressedAccent = holdPanelIndex(x, y);
-                    invalidate();
-                    return true;
-                }
-                if (trackpadActive) {
-                    float step = 22f * density;
-                    float dx = x - trackpadLastX;
-                    while (dx >= step) {
-                        if (engine.trackpadMove(1)) {
-                            if (listener != null) listener.onSelectionChanged(engine.selStart(), engine.selEnd());
-                        }
-                        trackpadLastX += step;
-                        dx -= step;
-                    }
-                    while (dx <= -step) {
-                        if (engine.trackpadMove(-1)) {
-                            if (listener != null) listener.onSelectionChanged(engine.selStart(), engine.selEnd());
-                        }
-                        trackpadLastX -= step;
-                        dx += step;
-                    }
-                    invalidate();
-                    return true;
-                }
-                if (!tracking) return true;
-                if (sideDeleteActive) return true;
-                float dx = x - downX;
-                float dy = y - downY;
-                float moveSlop = Math.max(touchSlop, 14f * density);
-                float swipeStartSlop = moveSlop;
-                if (downKeyIndex >= 0 && downKeyIndex < engine.layout().keys.size()) {
-                    Engine.Key startKey0 = engine.layout().keys.get(downKeyIndex);
-                    if (startKey0.kind == 1) {
-                        swipeStartSlop = Math.max(moveSlop, startKey0.w * 0.8f * xScale());
-                    }
-                }
-                if (!swiping && Math.hypot(dx, dy) > swipeStartSlop) {
-                    swiping = true;
-                    cancelAccentTimer();
-                    cancelDeleteRepeat();
-                }
-                float sideDx = Math.max(48f * density, getWidth() * 0.09f);
-                float sideDy = Math.max(32f * density, touchSlop * 2f);
-                if (sideDeleteCandidate) {
-                    if (Math.abs(dy) > sideDy || dx > -moveSlop) {
-                        sideDeleteCandidate = false;
-                        cancelSideDeleteHold();
-                    } else if (Math.hypot(x - sideDeleteLastX, y - sideDeleteLastY) > 3f * density) {
-                        sideDeleteLastX = x;
-                        sideDeleteLastY = y;
-                        scheduleSideDeleteHold();
-                    }
-                }
-                boolean holdDeleteOn = Boolean.TRUE.equals(engine.settings().get("holdSwipeDelete"));
-                if (swiping && !sideDeleteActive && !sideDeleteCandidate && holdDeleteOn && downKeyIndex >= 0
-                        && dx < -sideDx && Math.abs(dy) < sideDy) {
-                    Engine.Key startKey = engine.layout().keys.get(downKeyIndex);
-                    if (startKey.kind != 5 && startKey.kind != 14) {
-                        cancelAccentTimer();
-                        sideDeleteCandidate = true;
-                        sideDeleteLastX = x;
-                        sideDeleteLastY = y;
-                        scheduleSideDeleteHold();
-                    }
-                }
-                if (swiping && downKeyIndex >= 0) {
-                    Engine.Key startKey = engine.layout().keys.get(downKeyIndex);
-                    if (startKey.kind == 5) {
-                        float threshold = Math.max(28f * density, getWidth() * 0.06f);
-                        if (!spaceSwipeSwitch && Math.abs(dx) > threshold && Math.abs(dx) > Math.abs(dy)) {
-                            spaceSwipeSwitch = true;
-                            pressedKeyIndex = -1;
-                            cancelAccentTimer();
-                        }
-                        if (spaceSwipeSwitch) {
-                            invalidate();
-                            return true;
-                        }
-                    } else if (startKey.kind == 14 && ".".equals(startKey.label)) {
-                        float flick = Math.max(24f * density, touchSlop * 1.5f);
-                        if (!punctFlickHandled && Math.abs(dy) > flick && Math.abs(dy) > Math.abs(dx)) {
-                            punctFlickHandled = true;
-                            punctuation.cycle(dy > 0 ? 1 : -1);
-                            feedback();
-                        }
-                        invalidate();
-                        return true;
-                    } else if (startKey.kind == 1) {
-                        if (event.getPointerCount() <= 1) {
-                            int hist = event.getHistorySize();
-                            for (int h = 0; h < hist; h++) {
-                                addTracePoint(toLayoutX(event.getHistoricalX(0, h)),
-                                        toLayoutY(event.getHistoricalY(0, h)));
-                            }
-                            addTracePoint(toLayoutX(x), toLayoutY(y));
-                        }
-                        int hit = nearestLetterKey(x, y);
-                        if (hit >= 0) pressedKeyIndex = hit;
-                    } else {
-                        pressedKeyIndex = findKey(x, y) == downKeyIndex ? downKeyIndex : -1;
-                    }
-                }
-                invalidate();
-                return true;
-            }
-            case MotionEvent.ACTION_UP: {
-                cancelDeleteRepeat();
-                cancelAccentTimer();
-                if (SystemClock.uptimeMillis() - downTime > 200 && vibrateEnabled) {
-                    try {
-                        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-                    } catch (Exception ignored) {
-                    }
-                }
-                if (spaceMenuOpened || magicMenuOpened) {
-                    resetTouch();
-                    return true;
-                }
-                if (downToolbar >= 0) {
-                    int chosen = downToolbar;
-                    boolean fire = toolbarAt(x, y) == chosen;
-                    resetTouch();
-                    if (fire) {
-                        if (chosen == 0) {
-                            engine.toggleLanguage();
-                            afterChange();
-                        } else {
-                            feedback();
-                            openToolbar(chosen);
-                        }
-                    }
-                    invalidate();
-                    return true;
-                }
-                if (downCandidate >= 0) {
-                    int c = candidateAt(x, y);
-                    int chosen = downCandidate;
-                    String chosenText = downCandidateText;
-                    boolean flicked = candidateFlickHandled;
-                    boolean forgotten = candidateLongPressed;
-                    resetTouch();
-                    if (!flicked && !forgotten && c == chosen && chosen >= 0) {
-                        if (!chosenText.isEmpty()) engine.chooseText(chosenText);
-                        else engine.choose(chosen);
-                        afterChange();
-                    }
-                    invalidate();
-                    return true;
-                }
-                if (accentActive) {
-                    int chosen = pressedAccent;
-                    List<String> opts = accentOptions;
-                    int keyIdx = accentKeyIndex;
-                    boolean punct = keyIdx >= 0 && keyIdx < engine.layout().keys.size()
-                            && engine.layout().keys.get(keyIdx).kind == 14;
-                    resetTouch();
-                    if (chosen >= 0 && chosen < opts.size()) {
-                        if (punct) engine.tap(opts.get(chosen));
-                        else engine.insertAccent(opts.get(chosen));
-                    } else if (keyIdx >= 0 && keyIdx < engine.layout().keys.size()) {
-                        engine.tap(engine.layout().keys.get(keyIdx).label);
-                    }
-                    afterChange();
-                    invalidate();
-                    return true;
-                }
-                if (trackpadActive) {
-                    resetTouch();
-                    if (listener != null) listener.onSelectionChanged(engine.selStart(), engine.selEnd());
-                    invalidate();
-                    return true;
-                }
-                if (spaceSwipeSwitch) {
-                    resetTouch();
-                    feedback();
-                    toggleLanguage();
-                    invalidate();
-                    return true;
-                }
-                if (punctFlickHandled) {
-                    resetTouch();
-                    invalidate();
-                    return true;
-                }
-                if (sideDeleteActive) {
-                    resetTouch();
-                    invalidate();
-                    return true;
-                }
-                if (sideDeleteCandidate && !sideDeleteActive) {
-                    cancelSideDeleteHold();
-                    sideDeleteCandidate = false;
-                }
-                if (swiping && downKeyIndex >= 0) {
-                    long duration = SystemClock.uptimeMillis() - downTime;
-                    float dxUp = x - downX;
-                    float dyUp = y - downY;
-                    float flickThreshold = Math.max(24f * density, touchSlop * 1.5f);
-                    if (duration <= 200 && Math.abs(dyUp) > flickThreshold
-                            && Math.abs(dyUp) > Math.abs(dxUp) * 1.2f) {
-                        long t0 = System.nanoTime();
-                        boolean ok = engine.cycle(dyUp > 0 ? 1 : -1);
-                        android.util.Log.d(TAG, "flick delta=" + (dyUp > 0 ? 1 : -1) + " dur=" + duration
-                                + " ok=" + ok + " cand=" + engine.candidates().size()
-                                + " " + ((System.nanoTime() - t0) / 1_000_000L) + "ms");
-                        if (ok) {
-                            afterChange();
-                            feedback();
-                        }
-                        resetTouch();
-                        invalidate();
-                        return true;
-                    }
-                }
-                boolean wasSwiping = swiping;
-                int startKey = downKeyIndex;
-                if (wasSwiping && startKey >= 0 && startKey < engine.layout().keys.size()
-                        && engine.layout().keys.get(startKey).kind == 1) {
-                    addTracePoint(toLayoutX(x), toLayoutY(y));
-                }
-                if (wasSwiping && trace.size() >= 3) {
-                    double[] xs = new double[trace.size()];
-                    double[] ys = new double[trace.size()];
-                    for (int i = 0; i < trace.size(); i++) {
-                        xs[i] = trace.get(i)[0];
-                        ys[i] = trace.get(i)[1];
-                    }
-                    long duration = Math.max(1L, SystemClock.uptimeMillis() - downTime);
-                    Engine eng = engine;
-                    resetTouch();
-                    final long swipedAt = System.nanoTime();
-                    final int pointCount = xs.length;
-                    eng.swipeAsync(xs, ys, duration, done -> {
-                        long ms = (System.nanoTime() - swipedAt) / 1_000_000L;
-                        android.util.Log.d(TAG, "swipe trace=" + pointCount + " dur=" + duration + " done=" + done + " " + ms + "ms");
-                        if (!isReady()) return;
-                        if (done) afterChange();
-                        invalidate();
-                    });
-                    invalidate();
-                    return true;
-                }
-                if (startKey >= 0 && !deleteRepeated) {
-                    int endKey = findKey(x, y);
-                    boolean fire = endKey == startKey;
-                    if (!fire && isReady()) {
-                        Engine.Key k = engine.layout().keys.get(startKey);
-                        fire = (k.kind == 5 || k.kind == 6 || k.kind == 3 || k.kind == 2)
-                                && y >= stripH && Math.abs(x - downX) < getWidth() * 0.08f;
-                    }
-                    Engine.Key tapped = fire ? engine.layout().keys.get(startKey) : null;
-                    resetTouch();
-                    if (tapped != null) {
-                        if (tapped.kind == 13) {
-                            feedback();
-                            if (listener != null) listener.onOpenEmoji();
-                        } else if (tapped.kind == 14 && punctuation.isPeriodKey(tapped.label)) {
-                            String symbol = punctuation.takeAndReset();
-                            long t0 = System.nanoTime();
-                            boolean ok = engine.tap(symbol);
-                            android.util.Log.d(TAG, "tap punct=" + symbol + " ok=" + ok
-                                    + " " + ((System.nanoTime() - t0) / 1_000_000L) + "ms");
-                            if (ok) afterChange();
-                        } else {
-                            long t0 = System.nanoTime();
-                            double tapDx = 0.0, tapDy = 0.0;
-                            if (tapped.w > 0f && tapped.h > 0f) {
-                                tapDx = (toLayoutX(x) - tapped.x) / tapped.w;
-                                tapDy = (toLayoutY(y) - tapped.y) / tapped.h;
-                                if (tapDx < -1.0) tapDx = -1.0;
-                                if (tapDx > 1.0) tapDx = 1.0;
-                                if (tapDy < -1.0) tapDy = -1.0;
-                                if (tapDy > 1.0) tapDy = 1.0;
-                            }
-                            boolean ok = tapped.kind == 1
-                                    ? engine.tapAt(tapped.label, tapDx, tapDy)
-                                    : engine.tap(tapped.label);
-                            long ms = (System.nanoTime() - t0) / 1_000_000L;
-                            android.util.Log.d(TAG, "tap=" + tapped.label + " ok=" + ok + " " + ms
-                                    + "ms cand=" + engine.candidates().size() + " text=" + engine.text().length());
-                            if (ok) afterChange();
-                        }
-                    }
-                } else {
-                    resetTouch();
-                }
-                invalidate();
-                return true;
-            }
-            case MotionEvent.ACTION_POINTER_DOWN: {
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                return handleTouchDown(x, y);
+            case MotionEvent.ACTION_MOVE:
+                return handleTouchMove(event, x, y);
+            case MotionEvent.ACTION_UP:
+                return handleTouchUp(x, y);
+            case MotionEvent.ACTION_POINTER_DOWN:
                 resetTouch();
                 return true;
-            }
-            case MotionEvent.ACTION_CANCEL: {
+            case MotionEvent.ACTION_CANCEL:
                 cancelDeleteRepeat();
                 resetTouch();
                 invalidate();
                 return true;
-            }
             default:
                 return super.onTouchEvent(event);
+        }
+    }
+
+    private boolean handleTouchDown(float x, float y) {
+        downX = x;
+        downY = y;
+        downTime = SystemClock.uptimeMillis();
+        resetTouch();
+        if (y < toolbarH) {
+            return beginToolbarTouch(x, y);
+        }
+        if (y < stripH) {
+            return beginCandidateTouch(x, y);
+        }
+        beginKeyTouch(x, y);
+        invalidate();
+        return true;
+    }
+
+    private boolean beginToolbarTouch(float x, float y) {
+        int ti = toolbarAt(x, y);
+        downToolbar = ti;
+        pressedToolbar = ti;
+        invalidate();
+        return true;
+    }
+
+    private boolean beginCandidateTouch(float x, float y) {
+        int ci = candidateAt(x, y);
+        downCandidate = ci;
+        downCandidateText = "";
+        if (ci >= 0) {
+            List<String> cs = engine.candidates();
+            if (ci < cs.size()) downCandidateText = cs.get(ci);
+            feedback();
+            final int key = ci;
+            longPressCandidate = () -> {
+                longPressCandidate = null;
+                if (downCandidate != key || candidateFlickHandled || !isReady()) return;
+                List<String> candList = engine.candidates();
+                if (key < 0 || key >= candList.size()) return;
+                String word = candList.get(key);
+                if (word == null || word.isEmpty()) return;
+                int cp = word.codePointAt(0);
+                if (!Character.isLetter(cp)) return;
+                candidateLongPressed = true;
+                engine.blockWord(word);
+                logPerf("candidate forgotten " + word);
+                feedback();
+                invalidate();
+            };
+            handler.postDelayed(longPressCandidate, 400);
+        }
+        invalidate();
+        return true;
+    }
+
+    private void beginKeyTouch(float x, float y) {
+        downKeyIndex = findKey(x, y);
+        pressedKeyIndex = downKeyIndex;
+        tracking = downKeyIndex >= 0;
+        if (downKeyIndex < 0) return;
+        Engine.Key k = engine.layout().keys.get(downKeyIndex);
+        feedbackFor(k);
+        if (k.kind == 1) {
+            addTracePoint(toLayoutX(x), toLayoutY(y));
+        }
+        if (k.kind == 6) {
+            scheduleDeleteRepeat();
+        }
+        if (k.kind == 13) {
+            scheduleMagicHold();
+        }
+        if (k.kind == 5) {
+            scheduleSpaceHold();
+        }
+        if (k.kind == 1 && Accents.get(getContext()).alternatives(langCode(), k.label).size() > 0) {
+            final int keyIdx = downKeyIndex;
+            longPressAccent = () -> {
+                if (!tracking || swiping || !isReady() || keyIdx >= engine.layout().keys.size()) return;
+                Engine.Key key = engine.layout().keys.get(keyIdx);
+                List<String> alts = Accents.get(getContext()).alternatives(langCode(), key.label);
+                if (alts.isEmpty()) return;
+                openHoldPanel(keyIdx, alts);
+            };
+            handler.postDelayed(longPressAccent, 300);
+        }
+        if (k.kind == 14) {
+            final int keyIdx = downKeyIndex;
+            longPressAccent = () -> {
+                if (!tracking || swiping || !isReady() || keyIdx >= engine.layout().keys.size()) return;
+                List<String> opts = new ArrayList<>();
+                for (String symbol : PunctuationCycle.symbols()) opts.add(symbol);
+                openHoldPanel(keyIdx, opts);
+            };
+            handler.postDelayed(longPressAccent, 300);
+        }
+    }
+
+    private void scheduleMagicHold() {
+        longPressMagic = () -> {
+            logPerf("magic hold tracking=" + tracking
+                    + " swiping=" + swiping + " opened=" + magicMenuOpened
+                    + " ready=" + isReady());
+            if (tracking && !swiping && !magicMenuOpened && isReady()) {
+                magicMenuOpened = true;
+                feedback();
+                UiDialogs.showActions(getContext(), this);
+            }
+        };
+        handler.postDelayed(longPressMagic, 300);
+    }
+
+    private void scheduleSpaceHold() {
+        longPressSpace = () -> {
+            if (tracking && !swiping && isReady() && !spaceSwipeSwitch && !spaceMenuOpened) {
+                spaceMenuOpened = true;
+                feedback();
+                logPerf("space hold menu");
+                showKeyboardMenu();
+            }
+        };
+        handler.postDelayed(longPressSpace, 300);
+    }
+
+    private boolean handleTouchMove(MotionEvent event, float x, float y) {
+        if (spaceMenuOpened || magicMenuOpened) {
+            return true;
+        }
+        if (downToolbar >= 0) {
+            pressedToolbar = toolbarAt(x, y) == downToolbar ? downToolbar : -1;
+            invalidate();
+            return true;
+        }
+        if (downCandidate >= 0) {
+            return moveCandidate(x, y);
+        }
+        if (accentActive) {
+            pressedAccent = holdPanelIndex(x, y);
+            invalidate();
+            return true;
+        }
+        if (!tracking) return true;
+        if (sideDeleteActive) return true;
+        float dx = x - downX;
+        float dy = y - downY;
+        float moveSlop = Math.max(touchSlop, 14f * density);
+        float swipeStartSlop = moveSlop;
+        if (downKeyIndex >= 0 && downKeyIndex < engine.layout().keys.size()) {
+            Engine.Key startKey0 = engine.layout().keys.get(downKeyIndex);
+            if (startKey0.kind == 1) {
+                swipeStartSlop = Math.max(moveSlop, startKey0.w * 0.8f * xScale());
+            }
+        }
+        if (!swiping && Math.hypot(dx, dy) > swipeStartSlop) {
+            swiping = true;
+            cancelAccentTimer();
+            cancelDeleteRepeat();
+        }
+        updateSideDeleteCandidate(x, y, dx, dy, moveSlop);
+        updateKeyGesture(event, x, y, dx, dy);
+        invalidate();
+        return true;
+    }
+
+    private boolean moveCandidate(float x, float y) {
+        float dy = y - downY;
+        if (Math.abs(dy) > touchSlop || Math.abs(x - downX) > touchSlop) {
+            cancelCandidateLongPress();
+        }
+        if (!candidateFlickHandled && Math.abs(dy) > Math.max(20f * density, touchSlop * 1.5f)) {
+            candidateFlickHandled = true;
+            long t0 = System.nanoTime();
+            boolean ok = engine.cycle(dy > 0 ? 1 : -1);
+            logPerf("candFlick delta=" + (dy > 0 ? 1 : -1) + " ok=" + ok
+                    + " cand=" + engine.candidates().size()
+                    + " " + elapsedMs(t0) + "ms");
+            if (ok) {
+                afterChange();
+                feedback();
+            }
+        }
+        return true;
+    }
+
+    private void updateSideDeleteCandidate(float x, float y, float dx, float dy, float moveSlop) {
+        float sideDx = Math.max(48f * density, getWidth() * 0.09f);
+        float sideDy = Math.max(32f * density, touchSlop * 2f);
+        if (sideDeleteCandidate) {
+            if (Math.abs(dy) > sideDy || dx > -moveSlop) {
+                sideDeleteCandidate = false;
+                cancelSideDeleteHold();
+            } else if (Math.hypot(x - sideDeleteLastX, y - sideDeleteLastY) > 3f * density) {
+                sideDeleteLastX = x;
+                sideDeleteLastY = y;
+                scheduleSideDeleteHold();
+            }
+        }
+        boolean holdDeleteOn = Boolean.TRUE.equals(engine.settings().get("holdSwipeDelete"));
+        if (swiping && !sideDeleteActive && !sideDeleteCandidate && holdDeleteOn && downKeyIndex >= 0
+                && dx < -sideDx && Math.abs(dy) < sideDy) {
+            Engine.Key startKey = engine.layout().keys.get(downKeyIndex);
+            if (startKey.kind != 5 && startKey.kind != 14) {
+                cancelAccentTimer();
+                sideDeleteCandidate = true;
+                sideDeleteLastX = x;
+                sideDeleteLastY = y;
+                scheduleSideDeleteHold();
+            }
+        }
+    }
+
+    private void updateKeyGesture(MotionEvent event, float x, float y, float dx, float dy) {
+        if (!swiping || downKeyIndex < 0) return;
+        Engine.Key startKey = engine.layout().keys.get(downKeyIndex);
+        if (startKey.kind == 5) {
+            float threshold = Math.max(28f * density, getWidth() * 0.06f);
+            if (!spaceSwipeSwitch && Math.abs(dx) > threshold && Math.abs(dx) > Math.abs(dy)) {
+                spaceSwipeSwitch = true;
+                pressedKeyIndex = -1;
+                cancelAccentTimer();
+            }
+            return;
+        }
+        if (startKey.kind == 14 && ".".equals(startKey.label)) {
+            float flick = Math.max(24f * density, touchSlop * 1.5f);
+            if (!punctFlickHandled && Math.abs(dy) > flick && Math.abs(dy) > Math.abs(dx)) {
+                punctFlickHandled = true;
+                punctuation.cycle(dy > 0 ? 1 : -1);
+                feedback();
+            }
+            return;
+        }
+        if (startKey.kind == 1) {
+            if (event.getPointerCount() <= 1) {
+                int hist = event.getHistorySize();
+                for (int h = 0; h < hist; h++) {
+                    addTracePoint(toLayoutX(event.getHistoricalX(0, h)),
+                            toLayoutY(event.getHistoricalY(0, h)));
+                }
+                addTracePoint(toLayoutX(x), toLayoutY(y));
+            }
+            int hit = nearestLetterKey(x, y);
+            if (hit >= 0) pressedKeyIndex = hit;
+            return;
+        }
+        pressedKeyIndex = findKey(x, y) == downKeyIndex ? downKeyIndex : -1;
+    }
+
+    private boolean handleTouchUp(float x, float y) {
+        cancelDeleteRepeat();
+        cancelAccentTimer();
+        if (SystemClock.uptimeMillis() - downTime > 200 && vibrateEnabled) {
+            try {
+                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            } catch (Exception ignored) {
+            }
+        }
+        if (spaceMenuOpened || magicMenuOpened) {
+            resetTouch();
+            return true;
+        }
+        if (downToolbar >= 0) {
+            return finishToolbarTouch(x, y);
+        }
+        if (downCandidate >= 0) {
+            return finishCandidateTouch(x, y);
+        }
+        if (accentActive) {
+            return finishHoldPanelTouch();
+        }
+        if (spaceSwipeSwitch) {
+            resetTouch();
+            feedback();
+            toggleLanguage();
+            invalidate();
+            return true;
+        }
+        if (punctFlickHandled) {
+            resetTouch();
+            invalidate();
+            return true;
+        }
+        if (sideDeleteActive) {
+            resetTouch();
+            invalidate();
+            return true;
+        }
+        if (sideDeleteCandidate && !sideDeleteActive) {
+            cancelSideDeleteHold();
+            sideDeleteCandidate = false;
+        }
+        if (swiping && downKeyIndex >= 0 && finishFlick(x, y)) {
+            return true;
+        }
+        return finishSwipeOrTap(x, y);
+    }
+
+    private boolean finishToolbarTouch(float x, float y) {
+        int chosen = downToolbar;
+        boolean fire = toolbarAt(x, y) == chosen;
+        resetTouch();
+        if (fire) {
+            if (chosen == 0) {
+                engine.toggleLanguage();
+                afterChange();
+            } else {
+                feedback();
+                openToolbar(chosen);
+            }
+        }
+        invalidate();
+        return true;
+    }
+
+    private boolean finishCandidateTouch(float x, float y) {
+        int c = candidateAt(x, y);
+        int chosen = downCandidate;
+        String chosenText = downCandidateText;
+        boolean flicked = candidateFlickHandled;
+        boolean forgotten = candidateLongPressed;
+        resetTouch();
+        if (!flicked && !forgotten && c == chosen && chosen >= 0) {
+            if (!chosenText.isEmpty()) engine.chooseText(chosenText);
+            else engine.choose(chosen);
+            afterChange();
+        }
+        invalidate();
+        return true;
+    }
+
+    private boolean finishHoldPanelTouch() {
+        int chosen = pressedAccent;
+        List<String> opts = accentOptions;
+        int keyIdx = accentKeyIndex;
+        boolean punct = keyIdx >= 0 && keyIdx < engine.layout().keys.size()
+                && engine.layout().keys.get(keyIdx).kind == 14;
+        String picked = chosen >= 0 && chosen < opts.size() ? opts.get(chosen) : null;
+        resetTouch();
+        if (chosen >= 0 && chosen < opts.size()) {
+            if (punct) engine.tap(opts.get(chosen));
+            else engine.insertAccent(opts.get(chosen));
+        } else if (keyIdx >= 0 && keyIdx < engine.layout().keys.size()) {
+            engine.tap(engine.layout().keys.get(keyIdx).label);
+        }
+        logPerf("hold pick key=" + keyIdx + " value=" + (picked != null ? picked : "base")
+                + " punct=" + punct);
+        afterChange();
+        invalidate();
+        return true;
+    }
+
+    private boolean finishFlick(float x, float y) {
+        long duration = SystemClock.uptimeMillis() - downTime;
+        float dxUp = x - downX;
+        float dyUp = y - downY;
+        float flickThreshold = Math.max(24f * density, touchSlop * 1.5f);
+        if (duration > 200 || Math.abs(dyUp) <= flickThreshold
+                || Math.abs(dyUp) <= Math.abs(dxUp) * 1.2f) {
+            return false;
+        }
+        long t0 = System.nanoTime();
+        boolean ok = engine.cycle(dyUp > 0 ? 1 : -1);
+        logPerf("flick delta=" + (dyUp > 0 ? 1 : -1) + " dur=" + duration
+                + " ok=" + ok + " cand=" + engine.candidates().size()
+                + " " + elapsedMs(t0) + "ms");
+        if (ok) {
+            afterChange();
+            feedback();
+        }
+        resetTouch();
+        invalidate();
+        return true;
+    }
+
+    private boolean finishSwipeOrTap(float x, float y) {
+        boolean wasSwiping = swiping;
+        int startKey = downKeyIndex;
+        if (wasSwiping && startKey >= 0 && startKey < engine.layout().keys.size()
+                && engine.layout().keys.get(startKey).kind == 1) {
+            addTracePoint(toLayoutX(x), toLayoutY(y));
+        }
+        if (wasSwiping && trace.size() >= 3) {
+            double[] xs = new double[trace.size()];
+            double[] ys = new double[trace.size()];
+            for (int i = 0; i < trace.size(); i++) {
+                xs[i] = trace.get(i)[0];
+                ys[i] = trace.get(i)[1];
+            }
+            long duration = Math.max(1L, SystemClock.uptimeMillis() - downTime);
+            Engine eng = engine;
+            resetTouch();
+            final long swipedAt = System.nanoTime();
+            final int pointCount = xs.length;
+            eng.swipeAsync(xs, ys, duration, done -> {
+                long ms = elapsedMs(swipedAt);
+                logPerf("swipe trace=" + pointCount + " dur=" + duration + " done=" + done + " " + ms + "ms");
+                if (!isReady()) return;
+                if (done) afterChange();
+                invalidate();
+            });
+            invalidate();
+            return true;
+        }
+        if (startKey >= 0 && !deleteRepeated) {
+            finishTap(startKey, x, y);
+        } else {
+            resetTouch();
+        }
+        invalidate();
+        return true;
+    }
+
+    private void finishTap(int startKey, float x, float y) {
+        int endKey = findKey(x, y);
+        boolean fire = endKey == startKey;
+        if (!fire && isReady()) {
+            Engine.Key k = engine.layout().keys.get(startKey);
+            fire = (k.kind == 5 || k.kind == 6 || k.kind == 3 || k.kind == 2)
+                    && y >= stripH && Math.abs(x - downX) < getWidth() * 0.08f;
+        }
+        Engine.Key tapped = fire ? engine.layout().keys.get(startKey) : null;
+        resetTouch();
+        if (tapped == null) return;
+        if (tapped.kind == 13) {
+            feedback();
+            if (listener != null) listener.onOpenEmoji();
+        } else if (tapped.kind == 14 && punctuation.isPeriodKey(tapped.label)) {
+            String symbol = punctuation.takeAndReset();
+            long t0 = System.nanoTime();
+            boolean ok = engine.tap(symbol);
+            logPerf("tap punct=" + symbol + " ok=" + ok
+                    + " " + elapsedMs(t0) + "ms");
+            if (ok) afterChange();
+        } else {
+            long t0 = System.nanoTime();
+            double tapDx = 0.0, tapDy = 0.0;
+            if (tapped.w > 0f && tapped.h > 0f) {
+                tapDx = (toLayoutX(x) - tapped.x) / tapped.w;
+                tapDy = (toLayoutY(y) - tapped.y) / tapped.h;
+                if (tapDx < -1.0) tapDx = -1.0;
+                if (tapDx > 1.0) tapDx = 1.0;
+                if (tapDy < -1.0) tapDy = -1.0;
+                if (tapDy > 1.0) tapDy = 1.0;
+            }
+            boolean ok = tapped.kind == 1
+                    ? engine.tapAt(tapped.label, tapDx, tapDy)
+                    : engine.tap(tapped.label);
+            long ms = elapsedMs(t0);
+            logPerf("tap=" + tapped.label + " ok=" + ok + " " + ms
+                    + "ms cand=" + engine.candidates().size() + " text=" + engine.text().length());
+            if (ok) afterChange();
         }
     }
 
