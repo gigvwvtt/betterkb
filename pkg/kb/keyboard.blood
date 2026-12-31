@@ -1155,7 +1155,7 @@ pub fn cycle_previous_word(mut k: Keyboard, delta: i32) -> bool {
         if starts_with_letter(raw.clone())
                 && kb.text.lower(raw.clone()) != cur_lc
                 && k.blocked.is_available(raw.clone(), k.user_words) {
-            let chosen = previous_word_case(mut_s.original.clone(), raw)
+            let chosen = previous_word_case(mut_s.original, raw)
             if chosen != mut_s.current {
                 mut_found = true
                 mut_found_idx = mut_idx.to_u64()
