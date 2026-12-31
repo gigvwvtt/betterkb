@@ -71,6 +71,7 @@ jobs:
         run: |
           python3 tools/ci/blood_report.py --self-test
           python3 tools/ci/cli_perf.py --self-test
+          python3 tools/bench_engine.py --self-test
           python3 tools/android_e2e.py --self-test
 
       - name: Build CLI
