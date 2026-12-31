@@ -28,6 +28,7 @@ import androidx.preference.PreferenceCategory;
 import androidx.preference.PreferenceFragmentCompat;
 import androidx.preference.PreferenceGroup;
 import androidx.preference.PreferenceScreen;
+import androidx.preference.SeekBarPreference;
 
 import java.util.List;
 import java.util.Locale;
@@ -402,6 +403,23 @@ public class SettingsActivity extends AppCompatActivity {
                 notifyService();
                 return true;
             });
+            SeekBarPreference volume = new SeekBarPreference(requireContext());
+            volume.setKey("sound_volume");
+            volume.setTitle("Громкость звука клавиш");
+            volume.setSummary("0–100%");
+            volume.setPersistent(false);
+            volume.setMin(0);
+            volume.setMax(100);
+            volume.setSeekBarIncrement(10);
+            volume.setShowValue(true);
+            volume.setValue(prefs.getInt("sound_volume", 60));
+            volume.setOnPreferenceChangeListener((p, v) -> {
+                int value = v instanceof Integer ? (Integer) v : 60;
+                prefs.edit().putInt("sound_volume", Math.max(0, Math.min(100, value))).apply();
+                notifyService();
+                return true;
+            });
+            cat.addPreference(volume);
         }
 
         private void addEngineToggle(PreferenceGroup parent, String key, String title) {

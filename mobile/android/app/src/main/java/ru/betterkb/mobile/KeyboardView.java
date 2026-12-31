@@ -131,6 +131,7 @@ public class KeyboardView extends View {
 
     private boolean soundEnabled = true;
     private boolean vibrateEnabled = true;
+    private float soundVolume = 0.6f;
     private boolean boxedKeys = false;
     private int bottomInset = 0;
     private boolean spaceSwipeSwitch = false;
@@ -184,6 +185,7 @@ public class KeyboardView extends View {
         boldFont = loadFont(context, "data/fonts/Gilroy-Bold.otf", Typeface.DEFAULT_BOLD);
         soundEnabled = prefs.getBoolean("sound", true);
         vibrateEnabled = prefs.getBoolean("vibrate", true);
+        soundVolume = Math.max(0, Math.min(100, prefs.getInt("sound_volume", 60))) / 100f;
         boxedKeys = prefs.getBoolean("boxed_keys", false);
         sizeKey = KeyboardSize.normalize(prefs.getString("keyboard_size", "M"));
         sizeScale = KeyboardSize.factor(sizeKey);
@@ -323,6 +325,7 @@ public class KeyboardView extends View {
         spaceLabelMode = ("app".equals(savedLabel) || "off".equals(savedLabel)) ? savedLabel : "layout";
         soundEnabled = prefs.getBoolean("sound", true);
         vibrateEnabled = prefs.getBoolean("vibrate", true);
+        soundVolume = Math.max(0, Math.min(100, prefs.getInt("sound_volume", 60))) / 100f;
         boxedKeys = prefs.getBoolean("boxed_keys", false);
         String wantedFont = prefs.getString("keyboard_font", "Gilroy-Medium.ttf");
         if (!wantedFont.equals(fontFile)) {
@@ -560,7 +563,7 @@ public class KeyboardView extends View {
         }
         if (soundEnabled && audio != null) {
             try {
-                audio.playSoundEffect(effect, 0.6f);
+                audio.playSoundEffect(effect, soundVolume);
             } catch (Exception ignored) {
             }
         }
