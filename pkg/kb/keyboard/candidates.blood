@@ -87,7 +87,9 @@ fn append_fuzzy_candidates(mut k: Keyboard, lc: str, mut raw: Vec<str>, limit: u
     if prefix_count >= FUZZY_PREFIX_WEAK_EXACT || prefix_count >= limit {
         return added
     }
-    let slots = if limit >= MAX_PREDICTION_CANDIDATES {
+    let slots = if prefix_count == 0 {
+        limit
+    } else if limit >= MAX_PREDICTION_CANDIDATES {
         FUZZY_PREFIX_POPOVER_SLOTS
     } else {
         FUZZY_PREFIX_ROW_SLOTS
