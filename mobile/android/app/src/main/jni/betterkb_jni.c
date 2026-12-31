@@ -21,6 +21,7 @@ extern uint64_t bkb_fast_state(uint64_t handle, uint8_t *out, size_t out_len);
 extern uint64_t bkb_fast_delta(uint64_t handle, uint8_t *out, size_t out_len);
 extern uint64_t bkb_layout(uint64_t handle, uint8_t *out, size_t out_len);
 extern uint64_t bkb_tap(uint64_t handle, const uint8_t *label, size_t label_len);
+extern uint64_t bkb_slide_tap(uint64_t handle, const uint8_t *label, size_t label_len, uint32_t from_shift);
 extern uint64_t bkb_tap_at(uint64_t handle, const uint8_t *label, size_t label_len, double dx, double dy);
 extern uint64_t bkb_tap_deferred(uint64_t handle, const uint8_t *label, size_t label_len, double dx, double dy);
 extern uint64_t bkb_delete_word(uint64_t handle);
@@ -557,6 +558,13 @@ JNIEXPORT jint JNICALL JNI_FN(nativeTap)(JNIEnv *env, jclass cls,
                                          jlong handle, jbyteArray label) {
     (void)cls;
     return (jint)with_bytes(env, handle, label, bkb_tap, "bkb_tap");
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeSlideTap)(JNIEnv *env, jclass cls,
+                                              jlong handle, jbyteArray label,
+                                              jint fromShift) {
+    (void)cls;
+    return with_bytes_u32(env, handle, label, fromShift, bkb_slide_tap, "bkb_slide_tap");
 }
 
 JNIEXPORT jint JNICALL JNI_FN(nativeTapAt)(JNIEnv *env, jclass cls,

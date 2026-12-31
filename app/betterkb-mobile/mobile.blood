@@ -566,6 +566,19 @@ pub fn bkb_tap(h: u64, label_raw: [u8]) -> u64 {
     })
 }
 
+/// One-shot tap from a modifier slide gesture (Shift or numbers/symbols).
+@export("bkb_slide_tap")
+pub fn bkb_slide_tap(h: u64, label_raw: [u8], from_shift: u32) -> u64 {
+    let label = match utf8_arg(label_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        let ok = kb.keyboard.slide_tap(mut e.k, label.clone(), from_shift != 0)
+        if ok { 1 } else { 0 }
+    })
+}
+
 /// Tap a key with normalized touch offset from the key center (-0.5..0.5).
 @export("bkb_tap_at")
 pub fn bkb_tap_at(h: u64, label_raw: [u8], dx: f64, dy: f64) -> u64 {

@@ -682,6 +682,24 @@ public final class Engine implements AutoCloseable {
         return tapInternal(label, dx, dy);
     }
 
+    /** One-shot value insertion from a modifier slide gesture. */
+    public boolean slideTap(String label, boolean fromShift) {
+        bumpInput();
+        long t0 = System.nanoTime();
+        boolean r = nativeEngine.slideTap(label, fromShift);
+        long t1 = System.nanoTime();
+        if (r) actFast();
+        if (r) scheduleCandidateRefresh();
+        long t2 = System.nanoTime();
+        long nativeMs = (t1 - t0) / 1_000_000L;
+        long actMs = (t2 - t1) / 1_000_000L;
+        if (nativeMs + actMs >= 3) {
+            Log.d("betterkb.perf", "engine.slideTap=" + label + " shift=" + fromShift
+                    + " native=" + nativeMs + "ms act=" + actMs + "ms");
+        }
+        return r;
+    }
+
     private boolean tapInternal(String label, double dx, double dy) {
         bumpInput();
         long t0 = System.nanoTime();

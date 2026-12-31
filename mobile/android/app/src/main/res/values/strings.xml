@@ -74,6 +74,8 @@
     <string name="vibrate_title">Key vibration</string>
     <string name="sound_volume_title">Key sound volume</string>
     <string name="sound_volume_summary">0–100%</string>
+    <string name="haptic_duration_title">Vibration duration</string>
+    <string name="haptic_duration_summary">%1$d ms</string>
 
     <!-- Keyboard accessibility and on-keyboard feedback -->
     <string name="keyboard_content_description">betterkb keyboard</string>
