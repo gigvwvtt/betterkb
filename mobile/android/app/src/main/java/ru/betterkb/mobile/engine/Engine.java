@@ -158,33 +158,34 @@ public final class Engine implements AutoCloseable {
             }
         }
     };
-    private final Runnable candidateTask = () -> {
-        pendingCandidates = null;
-        if (!nativeEngine.isOpen()) return;
-        final int seq = refreshSeq.get();
-        candidateExecutor.execute(() -> {
-            if (seq != refreshSeq.get()) return;
-            long start = System.nanoTime();
-            nativeEngine.refreshCandidates();
-            long nativeMs = (System.nanoTime() - start) / 1_000_000L;
-            if (seq != refreshSeq.get()) return;
-            candidateDirty = false;
-            mainHandler.post(() -> {
-                if (seq != refreshSeq.get()) return;
-                long r0 = System.nanoTime();
-                refreshFast();
-                long refreshMs = (System.nanoTime() - r0) / 1_000_000L;
-                Log.d("betterkb.perf", "candidates bg=" + nativeMs + "ms refresh=" + refreshMs + "ms "
-                        + state.perf + " [" + String.join(",", state.candidates) + "]");
-                notifyCandidatesRefreshed();
-            });
-        });
-    };
+    private final Runnable candidateTask;
 
     public Engine(String dataDir, String language) {
         stateFile = new File(dataDir, "state.txt");
         long t0 = System.nanoTime();
         nativeEngine = new NativeEngine(dataDir, language);
+        candidateTask = () -> {
+            pendingCandidates = null;
+            if (!nativeEngine.isOpen()) return;
+            final int seq = refreshSeq.get();
+            candidateExecutor.execute(() -> {
+                if (seq != refreshSeq.get()) return;
+                long start = System.nanoTime();
+                nativeEngine.refreshCandidates();
+                long nativeMs = (System.nanoTime() - start) / 1_000_000L;
+                if (seq != refreshSeq.get()) return;
+                candidateDirty = false;
+                mainHandler.post(() -> {
+                    if (seq != refreshSeq.get()) return;
+                    long r0 = System.nanoTime();
+                    refreshFast();
+                    long refreshMs = (System.nanoTime() - r0) / 1_000_000L;
+                    Log.d("betterkb.perf", "candidates bg=" + nativeMs + "ms refresh=" + refreshMs + "ms "
+                            + state.perf + " [" + String.join(",", state.candidates) + "]");
+                    notifyCandidatesRefreshed();
+                });
+            });
+        };
         long t1 = System.nanoTime();
         if (nativeEngine.isOpen()) {
             loadStateFile();
