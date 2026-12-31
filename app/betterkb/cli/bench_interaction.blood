@@ -388,10 +388,11 @@ fn bench_interaction_one(mut k: kb.keyboard.Keyboard, name: str, override_iters:
         }
     } else if name == "layout_nearest_ru" {
         let l = kb.layout.layout(.Ru)
+        let g = kb.keyboard.build_proximity_grid(l.clone())
         let i: u64 = 0
         while i < n {
             let t0 = std.perf.now_ns()
-            let hit = l.nearest(500.0, 300.0)
+            let hit = g.nearest(l, 500.0, 300.0)
             let t1 = std.perf.now_ns()
             total += t1 - t0
             if hit is .Some(_) {

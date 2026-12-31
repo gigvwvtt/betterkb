@@ -1,0 +1,195 @@
+namespace kb.keyboard
+
+// Per-cell proximity grid and cached nearest-key lookup. The grid covers the
+// layout bounds with 32x16 cells and stores up to 16 key indices per cell:
+// every key whose normalized center distance to the cell rectangle is at most
+// one key size (plus small raw-distance slack for letter-key lookup). A query
+// scans only the cell bucket and falls back to the full layout near the border
+// or when no key is within the normalized fallback radius.
+
+pub const PROXIMITY_GRID_COLS: u64 = 32
+pub const PROXIMITY_GRID_ROWS: u64 = 16
+pub const PROXIMITY_GRID_MAX_KEYS: u64 = 16
+const PROXIMITY_GRID_SLACK: f64 = 1.0000001
+const PROXIMITY_GRID_BOUNDARY_SLACK: f64 = 1.0e-9
+
+pub struct ProximityGrid {
+    pub cols: u64
+    pub rows: u64
+    pub width: f64
+    pub height: f64
+    offsets: Vec<u64>
+    entries: Vec<u64>
+}
+
+pub struct ProximityGridCache {
+    pub lang: kb.lang.Lang
+    pub mode: LayoutMode
+    pub phonetic: bool
+    pub variant: str
+    pub width: f64
+    pub height: f64
+    pub layout: kb.layout.Layout
+    pub grid: ProximityGrid
+}
+
+fn key_min_dist2_to_cell(k: kb.layout.Key, x0: f64, x1: f64, y0: f64, y1: f64) -> f64 {
+    let dx = if k.x < x0 {
+        (x0 - k.x) / k.width
+    } else if k.x > x1 {
+        (k.x - x1) / k.width
+    } else {
+        0.0
+    }
+    let dy = if k.y < y0 {
+        (y0 - k.y) / k.height
+    } else if k.y > y1 {
+        (k.y - y1) / k.height
+    } else {
+        0.0
+    }
+    dx * dx + dy * dy
+}
+
+pub fn build_proximity_grid(l: kb.layout.Layout) -> ProximityGrid {
+    let cols = PROXIMITY_GRID_COLS
+    let rows = PROXIMITY_GRID_ROWS
+    let offsets: Vec<u64> = []
+    let entries: Vec<u64> = []
+    if l.width <= 0.0 || l.height <= 0.0 {
+        let i: u64 = 0
+        while i <= cols * rows {
+            offsets.push(0)
+            i += 1
+        }
+        return ProximityGrid { cols: cols, rows: rows, width: l.width, height: l.height, offsets: offsets, entries: entries }
+    }
+    let cw = l.width / cols.to_f64()
+    let ch = l.height / rows.to_f64()
+    let cy: u64 = 0
+    while cy < rows {
+        let y0 = cy.to_f64() * ch
+        let y1 = y0 + ch
+        let cx: u64 = 0
+        while cx < cols {
+            let x0 = cx.to_f64() * cw
+            let x1 = x0 + cw
+            offsets.push(entries.len())
+            let count: u64 = 0
+            let ki: u64 = 0
+            while ki < l.keys.len() && count < PROXIMITY_GRID_MAX_KEYS {
+                let key = l.keys[ki]
+                if key.width > 0.0 && key.height > 0.0 {
+                    let d = key_min_dist2_to_cell(key, x0, x1, y0, y1)
+                    if d <= PROXIMITY_GRID_SLACK {
+                        entries.push(ki)
+                        count += 1
+                    }
+                }
+                ki += 1
+            }
+            cx += 1
+        }
+        cy += 1
+    }
+    offsets.push(entries.len())
+    ProximityGrid { cols: cols, rows: rows, width: l.width, height: l.height, offsets: offsets, entries: entries }
+}
+
+pub fn proximity_grid_cell_count(g: ProximityGrid, cx: u64, cy: u64) -> u64 {
+    if cx >= g.cols || cy >= g.rows || g.offsets.len() <= g.rows * g.cols {
+        return 0
+    }
+    let cell = cy * g.cols + cx
+    g.offsets[cell + 1] - g.offsets[cell]
+}
+
+fn grid_cell_of(g: ProximityGrid, px: f64, py: f64) -> u64 {
+    let mut_cx = (px / g.width * g.cols.to_f64()).to_u64()
+    let mut_cy = (py / g.height * g.rows.to_f64()).to_u64()
+    if mut_cx >= g.cols {
+        mut_cx = g.cols - 1
+    }
+    if mut_cy >= g.rows {
+        mut_cy = g.rows - 1
+    }
+    mut_cy * g.cols + mut_cx
+}
+
+/// Nearest key using a prebuilt grid. Inside the grid bounds the result is
+/// identical to `Layout.nearest`; border/outside points and cells whose best
+/// candidate is beyond the normalized fallback radius use the full scan.
+pub fn ProximityGrid.nearest(g: ProximityGrid, l: kb.layout.Layout, px: f64, py: f64) -> Option<kb.layout.Key> {
+    proximity_nearest(l, g, px, py)
+}
+
+pub fn proximity_nearest(l: kb.layout.Layout, g: ProximityGrid, px: f64, py: f64) -> Option<kb.layout.Key> {
+    if g.cols == 0 || g.rows == 0 || g.width <= 0.0 || g.height <= 0.0
+            || px < 0.0 || py < 0.0 || px >= g.width || py >= g.height
+            || g.offsets.len() <= g.rows * g.cols {
+        return l.nearest(px, py)
+    }
+    let cell = grid_cell_of(g, px, py)
+    let start = g.offsets[cell]
+    let end = g.offsets[cell + 1]
+    let best: Option<kb.layout.Key> = .None
+    let best_d = 1.0e300
+    let pos = start
+    while pos < end {
+        let ki = g.entries[pos]
+        if ki < l.keys.len() {
+            let k = l.keys[ki]
+            if k.width > 0.0 && k.height > 0.0 {
+                if k.contains(px, py) {
+                    return .Some(k.clone())
+                }
+                let d = k.distance2(px, py)
+                if d < best_d {
+                    best_d = d
+                    best = .Some(k.clone())
+                }
+            }
+        }
+        pos += 1
+    }
+    if best is .Some(_) && best_d <= 1.0 {
+        return best
+    }
+    l.nearest(px, py)
+}
+
+pub fn proximity_cache_matches(c: ProximityGridCache, lang: kb.lang.Lang, mode: LayoutMode, phonetic: bool,
+        variant: str, width: f64, height: f64) -> bool {
+    c.lang == lang && c.mode == mode && c.phonetic == phonetic && c.variant == variant
+        && c.width == width && c.height == height
+}
+
+fn ensure_proximity_cache(mut k: Keyboard) {
+    let l = layout(k)
+    let matches = match k.proximity_cache {
+        .Some(c) => proximity_cache_matches(c, k.lang, k.mode, k.phonetic, k.variant.clone(), l.width, l.height),
+        .None => false,
+    }
+    if matches {
+        return
+    }
+    let grid = build_proximity_grid(l.clone())
+    k.proximity_cache = .Some(ProximityGridCache {
+        lang: k.lang,
+        mode: k.mode,
+        phonetic: k.phonetic,
+        variant: k.variant.clone(),
+        width: l.width,
+        height: l.height,
+        layout: l,
+        grid: grid,
+    })
+}
+
+pub fn cached_proximity_nearest(mut k: Keyboard, px: f64, py: f64) -> Option<kb.layout.Key> {
+    ensure_proximity_cache(mut k)
+    match k.proximity_cache {
+        .Some(c) => proximity_nearest(c.layout, c.grid, px, py),
+        .None => layout(k).nearest(px, py),
+    }
+}

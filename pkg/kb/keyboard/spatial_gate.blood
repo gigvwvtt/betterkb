@@ -1,0 +1,76 @@
+namespace kb.keyboard
+
+// Touch-noise spatial gate for autocorrect edits. The gate averages the
+// normalized squared distance between each real tap point for the current
+// word and the center of the key that produced that letter. Taps far from
+// their key geometry are uncertain, so the engine keeps the typed word
+// instead of applying an edit. Text-driven input, paste, swipe and other
+// paths without per-letter tap coordinates bypass the gate.
+//
+// Threshold 0.09 sits in the gap between the 0.22 and 0.31 key-spacing noise
+// levels in the local touch-noise sweep (0.22^2 = 0.0484, 0.31^2 = 0.0961).
+// A non-positive threshold disables the gate.
+
+pub const SPATIAL_GATE_MAX_AVG_DIST2: f64 = 0.09
+
+pub fn spatial_gate_layout_id(k: Keyboard) -> kb.layout.LayoutId {
+    match k.lang {
+        .Ru => if k.phonetic { .RuPhonetic } else { .Ru },
+        .En => .En,
+    }
+}
+
+/// Average normalized squared tap-to-key-center distance for `word`.
+/// Returns -1.0 when tap coordinates are absent or do not match the word.
+pub fn word_tap_avg_dist2(id: kb.layout.LayoutId, word: str, xs: [f64], ys: [f64]) -> f64 {
+    let n = kb.text.char_count(word)
+    if n == 0 || xs.len() != n || ys.len() != n {
+        return -1.0
+    }
+    let total = 0.0
+    let count: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        let cp = kb.text.lower_cp(kb.text.cp_index(word, i))
+        let label = std.text.from_scalar(cp)
+        match kb.layout.letter_metrics(id, label) {
+            .Some(m) => {
+                if m.2 > 0.0 && m.3 > 0.0 {
+                    let dx = (xs[i] - m.0) / m.2
+                    let dy = (ys[i] - m.1) / m.3
+                    total += dx * dx + dy * dy
+                    count += 1
+                }
+            }
+            .None => {}
+        }
+        i += 1
+    }
+    if count == 0 {
+        -1.0
+    } else {
+        total / count.to_f64()
+    }
+}
+
+pub fn spatial_gate_allows_distance(dist2: f64) -> bool {
+    if SPATIAL_GATE_MAX_AVG_DIST2 <= 0.0 {
+        return true
+    }
+    if dist2 < 0.0 {
+        return true
+    }
+    dist2 < SPATIAL_GATE_MAX_AVG_DIST2
+}
+
+/// True when autocorrect edits are allowed for the current typed word.
+pub fn spatial_gate_allows(k: Keyboard, word: str) -> bool {
+    if !k.spatial_gate_enabled {
+        return true
+    }
+    if k.word_tap_x.is_empty() || k.word_tap_y.is_empty() {
+        return true
+    }
+    let dist2 = word_tap_avg_dist2(spatial_gate_layout_id(k), word, k.word_tap_x.view_of(), k.word_tap_y.view_of())
+    spatial_gate_allows_distance(dist2)
+}

@@ -1,0 +1,203 @@
+namespace kb.keyboard
+
+// Tests for the touch-noise spatial gate and the cached per-cell proximity grid.
+
+fn gate_defaults() -> kb.settings.Settings {
+    let st = kb.settings.defaults()
+    let _ = st.set_bool("autoCapsBox", false)
+    st
+}
+
+fn gate_type_offsets(mut k: Keyboard, word: str, dx: f64, dy: f64) {
+    for ch in word.chars() {
+        let _ = tap_key_at(mut k, std.text.from_scalar(ch), dx, dy)
+    }
+}
+
+fn same_key_option(a: Option<kb.layout.Key>, b: Option<kb.layout.Key>) -> bool {
+    match a {
+        .Some(ka) => match b {
+            .Some(kb) => ka.label == kb.label && ka.x == kb.x && ka.y == kb.y
+                && ka.width == kb.width && ka.height == kb.height,
+            .None => false,
+        },
+        .None => match b {
+            .None => true,
+            .Some(_) => false,
+        },
+    }
+}
+
+test "spatial gate threshold and tap distances follow key geometry" {
+    assert spatial_gate_allows_distance(-1.0)
+    assert spatial_gate_allows_distance(0.0)
+    assert spatial_gate_allows_distance(0.0484)
+    assert spatial_gate_allows_distance(0.0899)
+    assert !spatial_gate_allows_distance(0.09)
+    assert !spatial_gate_allows_distance(0.0961)
+
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data", gate_defaults())?
+        let m = kb.layout.letter_metrics(.En, "a")
+        assert m is .Some(_)
+        match m {
+            .Some(v) => {
+                let dx: [f64] = [v.0 + v.2 * 0.22]
+                let dy: [f64] = [v.1 + v.3 * 0.0]
+                let d = kb.keyboard.word_tap_avg_dist2(.En, "a", dx, dy)
+                assert d > 0.0483 && d < 0.0485
+                let empty_x: Vec<f64> = []
+                assert kb.keyboard.word_tap_avg_dist2(.En, "a", empty_x.view_of(), empty_x.view_of()) < 0.0
+            }
+            .None => assert(false),
+        }
+        assert kb.keyboard.spatial_gate_layout_id(k) is .En
+    }
+}
+
+test "spatial gate blocks noisy taps and keeps log and history semantics" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data", gate_defaults())?
+        kb.keyboard.set_language(mut k, .En)
+        kb.keyboard.set_incognito(mut k, true)
+        kb.keyboard.enable_log(mut k, .Debug, 256)
+
+        // Normalized squared distance 0.35^2 = 0.1225 exceeds 0.09.
+        gate_type_offsets(mut k, "helllo", 0.35, 0.0)
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "helllo "
+        assert !k.has_autocorrect
+        let log = k.log.drain_text()
+        assert log.contains("src=autocorrect ev=decision")
+        assert log.contains("gate=spatial_gate")
+        assert log.contains("accepted=false")
+        assert k.choices.counts.len() == 0
+        assert k.choices.revert.len() == 0
+
+        // Noise 0.22 stays below the threshold: 0.0484 < 0.09.
+        k.editor.set_text("")
+        gate_type_offsets(mut k, "helllo", 0.22, 0.0)
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "hello "
+        assert k.has_autocorrect
+
+        // Turning the gate off restores the noisy-tap correction.
+        k.editor.set_text("")
+        k.spatial_gate_enabled = false
+        gate_type_offsets(mut k, "helllo", 0.35, 0.0)
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "hello "
+        assert k.has_autocorrect
+
+        // Text-driven input has no tap geometry and keeps correcting.
+        k.editor.set_text("")
+        k.spatial_gate_enabled = true
+        kb.keyboard.insert_text(mut k, "helllo")
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "hello "
+    }
+}
+
+test "proximity grid matches brute-force nearest across layouts" {
+    let layouts: Vec<kb.layout.Layout> = [
+        kb.layout.Layout.en(),
+        kb.layout.arrange_ru(kb.layout.Layout.ru()),
+        kb.layout.arrange_ru(kb.layout.Layout.ru_phonetic()),
+        kb.layout.Layout.symbols(),
+        kb.layout.Layout.numbers(),
+        kb.layout.Layout.number_pad(),
+        kb.layout.Layout.with_variant(kb.layout.Layout.en(), "twitter"),
+        kb.layout.Layout.with_variant(kb.layout.Layout.en(), "ac-off"),
+    ]
+    for l in layouts {
+        let g = build_proximity_grid(l.clone())
+        let cy: u64 = 0
+        while cy < PROXIMITY_GRID_ROWS {
+            let y0 = cy.to_f64() * l.height / PROXIMITY_GRID_ROWS.to_f64()
+            let y1 = y0 + l.height / PROXIMITY_GRID_ROWS.to_f64()
+            let cx: u64 = 0
+            while cx < PROXIMITY_GRID_COLS {
+                assert proximity_grid_cell_count(g, cx, cy) <= PROXIMITY_GRID_MAX_KEYS
+                let x0 = cx.to_f64() * l.width / PROXIMITY_GRID_COLS.to_f64()
+                let x1 = x0 + l.width / PROXIMITY_GRID_COLS.to_f64()
+                let mx = (x0 + x1) * 0.5
+                let my = (y0 + y1) * 0.5
+                assert same_key_option(l.nearest(mx, my), g.nearest(l, mx, my))
+                let qx = x0 + (x1 - x0) * 0.23
+                let qy = y0 + (y1 - y0) * 0.77
+                assert same_key_option(l.nearest(qx, qy), g.nearest(l, qx, qy))
+                cx += 1
+            }
+            cy += 1
+        }
+        for key in l.keys {
+            assert same_key_option(l.nearest(key.x, key.y), g.nearest(l, key.x, key.y))
+        }
+        assert same_key_option(l.nearest(-5.0, 20.0), g.nearest(l, -5.0, 20.0))
+        assert same_key_option(l.nearest(l.width + 5.0, 20.0), g.nearest(l, l.width + 5.0, 20.0))
+    }
+}
+
+test "proximity cache rebuilds on language mode phonetic variant size and trim" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data", gate_defaults())?
+        kb.keyboard.set_language(mut k, .Ru)
+        let _ = cached_proximity_nearest(mut k, 500.0, 300.0)
+        match k.proximity_cache {
+            .Some(c) => {
+                assert c.lang == .Ru && c.mode == .Letters && !c.phonetic && c.variant == ""
+                assert c.width == 1200.0 && c.height == 480.0
+                assert proximity_cache_matches(c, .Ru, .Letters, false, "", 1200.0, 480.0)
+                assert !proximity_cache_matches(c, .Ru, .Letters, false, "", 1201.0, 480.0)
+            }
+            .None => assert(false),
+        }
+        kb.keyboard.set_language(mut k, .En)
+        let _ = cached_proximity_nearest(mut k, 500.0, 300.0)
+        match k.proximity_cache {
+            .Some(c) => assert c.lang == .En && c.width == 1000.0
+            .None => assert(false),
+        }
+        kb.keyboard.set_mode(mut k, .Numbers)
+        let _ = cached_proximity_nearest(mut k, 500.0, 300.0)
+        match k.proximity_cache {
+            .Some(c) => assert c.mode == .Numbers
+            .None => assert(false),
+        }
+        kb.keyboard.set_mode(mut k, .Letters)
+        kb.keyboard.set_phonetic(mut k, true)
+        let _ = cached_proximity_nearest(mut k, 500.0, 300.0)
+        match k.proximity_cache {
+            .Some(c) => assert c.phonetic && c.lang == .En
+            .None => assert(false),
+        }
+        kb.keyboard.set_phonetic(mut k, false)
+        kb.keyboard.set_variant(mut k, "twitter")
+        let _ = cached_proximity_nearest(mut k, 500.0, 300.0)
+        match k.proximity_cache {
+            .Some(c) => assert c.variant == "twitter"
+            .None => assert(false),
+        }
+        kb.keyboard.trim_memory(mut k)
+        assert k.proximity_cache is .None
+        let _ = cached_proximity_nearest(mut k, 500.0, 300.0)
+        assert k.proximity_cache is .Some(_)
+    }
+}
+
+test "tap_at resolves keys through the cached proximity grid" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data", gate_defaults())?
+        kb.keyboard.set_language(mut k, .En)
+        let l = kb.layout.Layout.en()
+        let q = l.key_by_label("q")
+        match q {
+            .Some(key) => {
+                assert kb.keyboard.tap_at(mut k, key.x, key.y)
+                assert kb.keyboard.text_of(k) == "q"
+                assert k.proximity_cache is .Some(_)
+            }
+            .None => assert(false),
+        }
+    }
+}

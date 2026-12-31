@@ -117,6 +117,8 @@ pub struct Keyboard {
     pub word_tap_x: Vec<f64>,
     pub word_tap_y: Vec<f64>,
     pub spatial_cache: Option<SpatialCache>,
+    pub proximity_cache: Option<ProximityGridCache>,
+    pub spatial_gate_enabled: bool,
     pub pending_learn: Option<str>,
     pub data_dir: str,
     pub ru_next_loaded: bool,
@@ -229,6 +231,7 @@ pub fn trim_memory(mut k: Keyboard) {
     k.previous_word = .None
     k.kept_typed = .None
     k.spatial_cache = .None
+    k.proximity_cache = .None
     history_clear(mut k)
 }
 
