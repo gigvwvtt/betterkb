@@ -74,6 +74,8 @@
     <string name="vibrate_title">Вибрация клавиш</string>
     <string name="sound_volume_title">Громкость звука клавиш</string>
     <string name="sound_volume_summary">0–100%</string>
+    <string name="haptic_duration_title">Длительность вибрации</string>
+    <string name="haptic_duration_summary">%1$d мс</string>
 
     <!-- Keyboard accessibility and on-keyboard feedback -->
     <string name="keyboard_content_description">Клавиатура betterkb</string>

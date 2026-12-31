@@ -464,6 +464,7 @@ public class SettingsActivity extends AppCompatActivity {
                 engine.setSetting(key, on);
                 engine.flushState();
                 notifyService();
+                if ("flag_haptic_ticks".equals(key)) syncHapticDurationPreference();
                 return true;
             });
         }
@@ -504,6 +505,50 @@ public class SettingsActivity extends AppCompatActivity {
                 return true;
             });
             cat.addPreference(volume);
+            if (Boolean.TRUE.equals(engine.settings().get("flag_haptic_ticks"))) {
+                addHapticDurationPreference(cat);
+            }
+        }
+
+        private void addHapticDurationPreference(PreferenceCategory cat) {
+            if (cat.findPreference(HapticSettings.DURATION_KEY) != null) return;
+            Context context = requireContext();
+            final SeekBarPreference duration = new SeekBarPreference(context);
+            duration.setKey(HapticSettings.DURATION_KEY);
+            duration.setTitle(R.string.haptic_duration_title);
+            duration.setPersistent(false);
+            duration.setMin(HapticSettings.MIN_DURATION_MS);
+            duration.setMax(HapticSettings.MAX_DURATION_MS);
+            duration.setSeekBarIncrement(5);
+            int initial = HapticSettings.clampDuration(prefs.getInt(
+                    HapticSettings.DURATION_KEY, HapticSettings.DEFAULT_DURATION_MS));
+            duration.setValue(initial);
+            duration.setSummary(context.getString(R.string.haptic_duration_summary, initial));
+            duration.setOnPreferenceChangeListener((p, v) -> {
+                int value = v instanceof Integer ? (Integer) v : initial;
+                value = HapticSettings.clampDuration(value);
+                prefs.edit().putInt(HapticSettings.DURATION_KEY, value).apply();
+                duration.setSummary(context.getString(R.string.haptic_duration_summary, value));
+                notifyService();
+                return true;
+            });
+            cat.addPreference(duration);
+        }
+
+        private void syncHapticDurationPreference() {
+            PreferenceScreen screen = getPreferenceScreen();
+            if (screen == null) return;
+            Preference sound = screen.findPreference("category_sound");
+            if (!(sound instanceof PreferenceCategory)) return;
+            PreferenceCategory cat = (PreferenceCategory) sound;
+            boolean on = Boolean.TRUE.equals(engine.settings().get("flag_haptic_ticks"));
+            Preference existing = cat.findPreference(HapticSettings.DURATION_KEY);
+            if (on && existing == null) {
+                addHapticDurationPreference(cat);
+                applyFilter(pendingFilter);
+            } else if (!on && existing != null) {
+                cat.removePreference(existing);
+            }
         }
 
         private void addEngineToggle(PreferenceGroup parent, String key, String title) {

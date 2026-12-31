@@ -634,7 +634,9 @@ public final class UiDialogs {
                 break;
             }
             case "selectall": e.selectAll(); break;
-            default: e.cursor(action); break;
+            default:
+                if (e.cursor(action)) kv.hapticCursorTick();
+                break;
         }
         kv.syncFromEngine();
     }
