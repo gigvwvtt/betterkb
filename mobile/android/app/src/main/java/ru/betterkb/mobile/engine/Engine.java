@@ -903,6 +903,10 @@ public final class Engine implements AutoCloseable {
         if (nativeEngine.clipboardClear()) act();
     }
 
+    public void clipboardClearUnpinned() {
+        if (nativeEngine.clipboardClearUnpinned()) act();
+    }
+
     public boolean setClipboardPinned(String value, boolean pinned) {
         if (value == null) return false;
         boolean r = nativeEngine.clipboardSetPinned(value, pinned);

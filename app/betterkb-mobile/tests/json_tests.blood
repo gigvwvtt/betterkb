@@ -84,6 +84,28 @@ test "state json exposes clipboard entries and pin export works" {
     assert json.contains("\"clipboard\":[\"clip a\"]")
     assert json.contains("\"clipboard_entries\":[{\"text\":\"clip a\",\"time\":100,\"pinned\":true}]")
     assert bkb_set_clipboard_pin(h, "missing", 1) == 0u64
+    assert bkb_remember_clip(h, "clip b", 101) == 1u64
+    assert bkb_clipboard_clear_unpinned(h) == 1u64
+    let buf2 = [0u8; 65536]
+    let n2 = bkb_state(h, mut buf2)
+    let json2 = std.text.from_utf8_slice(buf2[0..n2]) catch {
+        std.Malformed { .. } => {
+            assert false
+            return
+        }
+    }
+    assert json2.contains("\"clipboard\":[\"clip a\"]")
+    assert json2.contains("\"clipboard_entries\":[{\"text\":\"clip a\",\"time\":100,\"pinned\":true}]")
+    assert bkb_clipboard_clear(h) == 1u64
+    let buf3 = [0u8; 65536]
+    let n3 = bkb_state(h, mut buf3)
+    let json3 = std.text.from_utf8_slice(buf3[0..n3]) catch {
+        std.Malformed { .. } => {
+            assert false
+            return
+        }
+    }
+    assert json3.contains("\"clipboard\":[]")
     bkb_close(h)
 }
 

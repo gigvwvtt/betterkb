@@ -122,7 +122,7 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
 | Внешний вид клавиш/подсказок | `ui/KeyboardView.java`, `ui/KeyPainter.java`, `ui/KeyboardCanvas.java`, `theme/ThemeRoles.java` |
 | Размеры и геометрия клавиатуры | `ui/KeyboardSize.java`, `ui/KeyboardGeometry.java`, `ui/KeyboardView.java`; ширины раскладок нормализованы в `pkg/kb/layout/layout_builders.blood` |
 | Жесты, флики, свайпы | `ui/KeyboardTouchRouter.java`, `input/FlickGesture.java`, `input/TwoFingerGesture.java`, `input/TwoFingerTracker.java`, `pkg/kb/keyboard/gestures.blood` (`swipe_points`, `side_flick`) |
-| Панели эмодзи и буфера | `panels/EmojiPanel.java`, `panels/ClipboardPanel.java`, `panels/QuickActionsPanel.java` |
+| Панели эмодзи и буфера | `panels/EmojiPanel.java`, `panels/ClipboardPanel.java`, `panels/ClipboardPanelState.java`, `panels/QuickActionsPanel.java` |
 | Настройки | `SettingsActivity.java`, `settings/SettingsScreenBuilder.java`, `settings/SettingsFilter.java`, `pkg/kb/config/settings.blood` |
 | Словарь и экспорт/импорт | `ui/DictionaryDialogs.java`, `ui/UiDialogs.java`, `engine/Engine.java`, `pkg/kb/dictionary/transfer.blood` |
 | IME-окно и системные бары | `BetterKbService.java`, `input/ImeTextMirror.java`, `input/ClipboardWatcher.java`, `ui/ImeWindowChrome.java`, `ui/EdgeToEdge.java` |
@@ -178,8 +178,9 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
   `PanelTouchState`, `EmojiPanel` (состояние, поиск, touch), `EmojiQuery`
   (чистое состояние строки поиска), `EmojiPanelRenderer` (сетка, поиск
   split/row, компактная клавиатура, пулы геометрии), `ClipboardPanel`
-  (карточки, pin, свайп-удаление), `QuickActionsPanel` (hold-and-slide меню),
-  `EmojiCatalog`.
+  (карточки, pin, свайп-удаление), `ClipboardPanelState` (чистое отображение
+  заголовков карточек, hit-классификация и подсчёт закреплённых), `QuickActionsPanel`
+  (hold-and-slide меню), `EmojiCatalog`.
 - **`input/`** — `FlickGesture`, `TwoFingerGesture`, `TwoFingerTracker`,
   `PunctuationCycle`, `Accents`, `SwipeTrace`, `ImeTextMirror`,
   `ClipboardWatcher`.
@@ -208,7 +209,7 @@ ru/betterkb/mobile/
              Accents, SwipeTrace, ImeTextMirror, ClipboardWatcher
   panels/    PanelHost, PanelMode, PanelColors, PanelTouchState,
              EmojiPanel, EmojiQuery, EmojiPanelRenderer, ClipboardPanel,
-             QuickActionsPanel, EmojiCatalog
+             ClipboardPanelState, QuickActionsPanel, EmojiCatalog
   logging/   DebugLog, DebugLogConfig, LogSink, LogcatSink,
              DebugLogFileSink, LogFormatter, LogEvent, LogLevel,
              DebugMetrics, DebugLogExportCopier, DebugLogExport
@@ -244,9 +245,10 @@ ru/betterkb/mobile/
   `input/TwoFingerTrackerTest`, `input/PunctuationCycleTest`,
   `input/SwipeTraceTest`, `ui/KeyboardGeometryTest` (EN/RU/Symbols/Numbers/
   NumberPad widths, portrait/landscape, all size presets, one-handed dock),
-  `ui/KeyboardSizeTest`, `ui/KeyFeedbackTest`, `theme/ThemeRolesTest`,
-  `settings/HapticSettingsTest`, `settings/SettingsFilterTest`,
-  `settings/QuickActionsPrefsTest` (`./gradlew --no-daemon testDebugUnitTest`).
+  `ui/KeyboardSizeTest`, `ui/KeyFeedbackTest`, `panels/ClipboardPanelStateTest`,
+  `theme/ThemeRolesTest`, `settings/HapticSettingsTest`,
+  `settings/SettingsFilterTest`, `settings/QuickActionsPrefsTest`
+  (`./gradlew --no-daemon testDebugUnitTest`).
 - Устройство/эмулятор: `tools/android_e2e.py --serial <id> --scenario all --out
   artifacts`; `--self-test` проверяет парсинг без устройства. Для UI-сценариев
   нужен debug APK с `DebugActivity`.

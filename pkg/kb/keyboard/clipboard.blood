@@ -51,6 +51,10 @@ pub fn delete_clipboard(mut k: Keyboard, text: str) {
 pub fn clear_clipboard(mut k: Keyboard) {
     k.clipboard.clear()
 }
+
+pub fn clear_unpinned_clipboard(mut k: Keyboard) {
+    k.clipboard.clear_unpinned()
+}
 pub fn clipboard_suggestion(k: Keyboard) -> Option<str> {
     if k.candidates.len() == 1 && k.candidate_kind == .Clipboard {
         .Some(k.candidates[0].clone())

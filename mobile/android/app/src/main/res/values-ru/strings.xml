@@ -148,6 +148,9 @@
     <string name="clipboard_unpin">Открепить</string>
     <string name="clipboard_pinned_marker">📌</string>
     <string name="clipboard_swipe_hint">Свайп влево по записи удаляет её</string>
+    <string name="clipboard_kept_pinned">Закреплённых сохранено: %1$d</string>
+    <string name="clipboard_pinned_feedback">Закреплено</string>
+    <string name="clipboard_unpinned_feedback">Откреплено</string>
     <string name="editor_title">Редактор</string>
     <string name="editor_undo">↶ Отменить</string>
     <string name="editor_redo">↷ Повторить</string>
@@ -212,7 +215,7 @@
     <!-- Feature flags -->
     <string name="category_flags">Флаги функций</string>
     <string name="flag_clipboard_pro_title">Буфер: закрепление, срок, метки времени</string>
-    <string name="flag_clipboard_pro_summary">Закреплять записи, срок 24 ч для остальных, метки времени, удаление свайпом влево</string>
+    <string name="flag_clipboard_pro_summary">Закреплять записи (сохраняются при очистке и истечении срока), срок 24 ч для остальных, метки времени, удаление свайпом влево</string>
     <string name="flag_candidate_popover_title">Попап кандидатов по долгому нажатию</string>
     <string name="flag_candidate_popover_summary">Долгое нажатие на подсказку: все кандидаты, удалить/заблокировать и отменить</string>
     <string name="flag_one_handed_title">Компактная клавиатура одной рукой</string>

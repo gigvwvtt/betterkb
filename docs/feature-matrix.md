@@ -33,16 +33,17 @@ Android/platform/proprietary surface outside the Blood engine.
 | Emoji search | keyword search, ranking | ported | emojilib keywords (1914 emoji) |
 | Emoji categories/skin UI | categories, skin variations, recents | not ported | UI/data layer of Fleksy |
 | Settings | WaveSettings 6 toggles + typing defaults + theme/language/offline | ported (model + Android screen) | `pkg/kb/config/settings.blood`; Android `SettingsActivity` (Material3 + search, RU/EN strings with full key parity, `SettingsFilter` pure label matching) с категориями «Клавиатура», «Языки», «Вид», «Темы», «Жесты», «Набор», «Словарь», «Звук», асинхронной загрузкой движка и словарём/экспортом/импортом |
-| Themes | schema, gradient, colors, companion, chameleon app colors, list/select | ported (166 APK themes) | `data/themes.tsv` from `assets/themes.json` (115) + `fleksy-plain-themes.json` (51); full catalogs in `data/theme_catalog/`; `data/chameleon.tsv` 40 apps; `pkg/kb/config/themes.blood`; Android grid dialog with preview/search and `ThemeRoles` style-aware rendering; keyboard size presets `XXS..XXL` via `KeyboardGeometry`/`KeyboardSize` |
+| Themes | schema, gradient, colors, companion, chameleon app colors, list/select | ported (166 APK themes) | `data/themes.tsv` from `assets/themes.json` (115) + `fleksy-plain-themes.json` (51); full catalogs in `data/theme_catalog/`; `data/chameleon.tsv` 40 apps; `pkg/kb/config/themes.blood`; Android grid dialog with preview/search and `ThemeRoles` style-aware rendering (resolved transparent-role fallbacks, visible outlines/shadows, shared contrast for keyboard/panels/dialogs/previews); keyboard size presets `XXS..XXL` via `KeyboardGeometry`/`KeyboardSize` |
 | Extensions | registry, slot costs (max 3), active storage, Wave migration, toggle | ported | `pkg/kb/config/extensions.blood`; numbers/editor/launcher behavior partially |
 | Launcher | max 6 pinned apps, filter, reorder, add/remove, floating flag | ported (data model) | actual Android launch intent not possible on desktop |
 | Editor | text editing, cursor/word/home/end, selection, cut/copy/paste, word deletion, delete surrounding | ported | `pkg/kb/editor/editor.blood` |
 | Undo/redo | WaveHistory coalescing (word typing, backspace, max 100 steps, 20000 chars) | ported | `Editor.undo/redo` tests |
-| Clipboard history | 10 entries, 2000 chars, dedupe, dismiss/delete/clear, latest suggestion | ported (in memory; no AES/Keystore) | `ClipboardHistory`; Android keystore encryption not portable |
+| Clipboard history | 10 entries, 2000 chars, dedupe, dismiss/delete/clear, pin/expiry, latest suggestion | ported (in memory; no AES/Keystore) | `ClipboardHistory` with `clear_unpinned`; Android panel pin/unpin, clear keeps pinned under `flag_clipboard_pro`; Android keystore encryption not portable |
+| Snippets | persistent user text snippets inserted from a keyboard panel | not ported (design open) | Proposed storage in keyboard state plus clipboard/editor entry; pending owner choice of entry point before adding UX |
 | Revert | swipe/autocorrect revert + revert counters | ported | `revert` |
 | Offline policy | offline apps list/filter, cloud refusal message, tracker file list | ported (predicates) | `pkg/kb/config/privacy.blood`; actual Android file deletion not applicable |
 | Data transfer | dictionary import/export UI | ported (app dialog) | `UiDialogs.showDictionary` с `transferExport`/`transferImport` (JSON/TXT) из настроек; импорт выбором файла, без SAF-селектора экспорта |
-| Editor bar / clipboard bar UI | overlay bars, settings dialogs | partial | панель буфера и редактор открываются из magic quick actions; панель буфера рисуется в `KeyboardView`, редактор остаётся диалогом `UiDialogs` |
+| Editor bar / clipboard bar UI | overlay bars, settings dialogs | partial | панель буфера и редактор открываются из magic quick actions; панель буфера рисуется в `KeyboardView` (pin/Unpin, очистка с сохранением закреплённых, свайп-удаление), редактор остаётся диалогом `UiDialogs` |
 | Launcher/Editor bar settings UI | dialogs, app picker | partial | диалог лаунчера и редактора есть; отдельных экранов настроек лаунчера/редактора нет |
 | Theme refresh/Material You | dynamic OS color extraction | not ported | Material3 settings есть, динамические цвета ОС не извлекаются |
 | Trackpad mode, vibration, IME bar colors | Android input/UI integration | partial | vibration and system bar colors ported (`KeyboardView`, `BetterKbService.applySystemBars`); trackpad toggle/move есть в движке и JNI, отдельного UI-режима нет |
@@ -86,9 +87,10 @@ chain, two-finger shift state, lazy next-word model loading, context fix,
 multiple-space punctuation, revert, themes, emoji, blocking, clipboard),
 CLI/REPL command behavior, and the mobile C ABI (engine handle lifecycle, tap,
 text sync, fast delta, word toggles, language/theme switching).
-Android JUnit adds 7 classes and 37 tests (`EngineDeltaTest`, `FlickGestureTest`,
-`KeyboardGeometryTest`, `KeyboardSizeTest`, `PunctuationCycleTest`,
-`ThemeRolesTest`, `TwoFingerGestureTest`); `tools/android_e2e.py --self-test`
+Android JUnit covers 32 classes and 137 tests (including `EngineDeltaTest`,
+`FlickGestureTest`, `KeyboardGeometryTest`, `KeyboardSizeTest`,
+`PunctuationCycleTest`, `ThemeRolesTest`, `ClipboardPanelStateTest`,
+`TwoFingerGestureTest`); `tools/android_e2e.py --self-test`
 checks the device harness offline. Device e2e (`--scenario all`) on TinyDroid
 covers the debug-only `DebugActivity` (rendering, taps, candidates, next-word,
 RU/EN, swipe, delete, settings, hold, actions, themes); the `ime` scenario

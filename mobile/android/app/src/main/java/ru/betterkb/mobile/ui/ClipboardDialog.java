@@ -74,7 +74,7 @@ final class ClipboardDialog {
             for (String entry : entries) {
                 String single = entry.replace('\n', ' ');
                 if (single.length() > 80) single = single.substring(0, 80) + "…";
-                TextView row = button(c, single, t.buttonBg, readable(t.buttonBg, fg));
+                TextView row = button(c, single, buttonBg(t), buttonFg(t));
                 row.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
                 row.setOnClickListener(v -> {
                     kv.insertText(entry);
@@ -113,7 +113,7 @@ final class ClipboardDialog {
                 LinearLayout row = new LinearLayout(c);
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 row.setGravity(Gravity.CENTER_VERTICAL);
-                TextView body = button(c, label.toString(), t.buttonBg, readable(t.buttonBg, fg));
+                TextView body = button(c, label.toString(), buttonBg(t), buttonFg(t));
                 body.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
                 final float[] downX = {0f};
                 final float[] downY = {0f};
@@ -152,7 +152,7 @@ final class ClipboardDialog {
                 LinearLayout.LayoutParams bodyLp = new LinearLayout.LayoutParams(
                         0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
                 row.addView(body, bodyLp);
-                int pinBg = entry.pinned ? ac : t.buttonBg;
+                int pinBg = entry.pinned ? ac : buttonBg(t);
                 TextView pin = button(c, c.getString(entry.pinned
                                 ? R.string.clipboard_unpin : R.string.clipboard_pin),
                         pinBg, readable(pinBg, entry.pinned ? 0xFFFFFFFF : fg));
@@ -181,15 +181,16 @@ final class ClipboardDialog {
             dialog.dismiss();
         });
         row.addView(pasteSys, wrapParams(c, 8));
-        TextView clear = button(c, c.getString(R.string.clipboard_clear), t.buttonBg,
-                readable(t.buttonBg, fg));
+        TextView clear = button(c, c.getString(R.string.clipboard_clear), buttonBg(t),
+                buttonFg(t));
         clear.setOnClickListener(v -> {
-            e.clipboardClear();
+            if (e.flag("flag_clipboard_pro")) e.clipboardClearUnpinned();
+            else e.clipboardClear();
             dialog.dismiss();
         });
         row.addView(clear, wrapParams(c, 8));
-        TextView close = button(c, c.getString(R.string.dialog_close), t.buttonBg,
-                readable(t.buttonBg, fg));
+        TextView close = button(c, c.getString(R.string.dialog_close), buttonBg(t),
+                buttonFg(t));
         close.setOnClickListener(v -> dialog.dismiss());
         row.addView(close, wrapParams(c, 8));
         root.addView(row);
