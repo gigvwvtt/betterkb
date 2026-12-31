@@ -278,7 +278,7 @@ pub fn store_locale(s: NgramStore, locale: str) -> LocaleNgrams {
 
 fn put_locale(mut s: NgramStore, locale: str, loc: LocaleNgrams) {
     let code = normalize_locale(locale)
-    s.locales.insert(code, loc)
+    s.locales.insert(code, loc.clone())
 }
 
 pub fn store_locales(s: NgramStore) -> Vec<str> {
@@ -294,7 +294,7 @@ fn log_edit(mut loc: LocaleNgrams, e: NgramEdit) {
     if !loc.capture_active {
         return
     }
-    loc.capture_edits.push(e)
+    loc.capture_edits.push(e.clone())
 }
 
 fn set_entry(mut loc: LocaleNgrams, key: str, entry: NgramEntry) {
@@ -958,11 +958,8 @@ fn collect_entry_scores(loc: LocaleNgrams, context: [str], mut scores: Map<str, 
                 continue
             }
             let rest = k[prefix.len()..]
-            let has_more = match rest.find(NGRAM_SEP) {
-                .Some(_) => true,
-                .None => false,
-            }
-            if has_more {
+            let more_pos = rest.find(NGRAM_SEP) ?? rest.len()
+            if more_pos < rest.len() {
                 continue
             }
             let e = entry_or_zero(loc, k.clone())
@@ -1131,7 +1128,7 @@ pub fn drop_pending_since(mut p: PendingNgramWrites, mark: u64) {
     let kept: Vec<PendingEvidence> = []
     for item in p.items {
         if item.id < mark {
-            kept.push(item)
+            kept.push(item.clone())
         } else {
             p.cancelled += item.repeat
         }
