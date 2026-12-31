@@ -14,7 +14,7 @@ public final class KeyFeedback {
     public static final int KIND_NUMBERS = 15;
     public static final int KIND_EMOJI = 16;
     public static final int KIND_ACTION = 17;
-    public static final int KIND_CAPS_LOCK = 23;
+    public static final int KIND_CAPSLOCK = 23;
 
     private KeyFeedback() {}
 
