@@ -233,9 +233,9 @@ fn candidate_base_decision(cand: CandidateWord, typed: TypedWord) -> Decision {
             return Decision { reason: .CandidateFrequency, confidence: 0.0 }
         }
     }
-    if !cand.elongation && plain_edits(typed.lc, cand.lc) >= 2 {
+    if !cand.elongation {
         let edits = plain_edits(typed.lc, cand.lc)
-        if cand.cost.to_f64() > edits.to_f64() * AUTOCORRECT_MAX_AVG_EDIT_COST {
+        if edits >= 2 && cand.cost.to_f64() > edits.to_f64() * AUTOCORRECT_MAX_AVG_EDIT_COST {
             return Decision { reason: .DistantEdits, confidence: 0.0 }
         }
     }

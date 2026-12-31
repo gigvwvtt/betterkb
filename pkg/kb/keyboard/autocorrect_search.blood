@@ -176,8 +176,11 @@ fn elongation_candidates(mut k: Keyboard, lc: str) -> Vec<CorrectCandidate> {
     out
 }
 
-fn collect_spatial(mut k: Keyboard, lc: str, max_results: u64, max_dist: u64, scan_limit: u64, mut out: Vec<CorrectCandidate>) {
+fn collect_spatial(mut k: Keyboard, lc: str, max_results: u64, max_dist: u64, scan_limit: u64, cost_cap: u64, mut out: Vec<CorrectCandidate>) {
     for pair in spatial_suggest_cached(mut k, lc.clone(), max_results, max_dist, scan_limit) {
+        if cost_cap > 0 && pair.1 > cost_cap {
+            continue
+        }
         let pair_lc = kb.text.lower(pair.0.clone())
         match candidate_for(k, pair.0, pair_lc, pair.1, false) {
             .Some(c) => add_candidate(mut out, c)
@@ -186,10 +189,19 @@ fn collect_spatial(mut k: Keyboard, lc: str, max_results: u64, max_dist: u64, sc
     }
 }
 
+/// Known rare words only accept a single-edit replacement, so skip building
+/// evidence for spatial candidates above the one-edit cost cap.
+pub fn autocorrect_known_candidates(mut k: Keyboard, lc: str, max_results: u64) -> Vec<CorrectCandidate> {
+    let out = elongation_candidates(mut k, lc.clone())
+    let len = kb.text.char_count(lc.clone())
+    collect_spatial(mut k, lc, max_results, autocorrect_max_dist(len), SPATIAL_SCAN_LIMIT, SPATIAL_NORMAL_COST, mut out)
+    out
+}
+
 pub fn autocorrect_tier1(mut k: Keyboard, lc: str) -> Vec<CorrectCandidate> {
     let out = elongation_candidates(mut k, lc.clone())
     let len = kb.text.char_count(lc.clone())
-    collect_spatial(mut k, lc, AUTOCORRECT_CANDIDATE_LIMIT, autocorrect_max_dist(len), SPATIAL_SCAN_LIMIT, mut out)
+    collect_spatial(mut k, lc, AUTOCORRECT_CANDIDATE_LIMIT, autocorrect_max_dist(len), SPATIAL_SCAN_LIMIT, 0, mut out)
     out
 }
 
@@ -199,7 +211,7 @@ pub fn autocorrect_tier2(mut k: Keyboard, lc: str) -> Vec<CorrectCandidate> {
     if len < AUTOCORRECT_WIDE_MIN_LEN {
         return out
     }
-    collect_spatial(mut k, lc, AUTOCORRECT_CANDIDATE_LIMIT, 3, AUTOCORRECT_TIER2_SCAN_LIMIT, mut out)
+    collect_spatial(mut k, lc, AUTOCORRECT_CANDIDATE_LIMIT, 3, AUTOCORRECT_TIER2_SCAN_LIMIT, 0, mut out)
     out
 }
 

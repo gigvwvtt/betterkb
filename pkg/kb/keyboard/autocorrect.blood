@@ -34,7 +34,7 @@ fn pick_correction(k: Keyboard, typed: TypedWord, typed_lc: str, candidates: Vec
     let last_word = ""
     let last_count: u64 = 0
     let last_cost: u64 = 0
-    let guard_ctx = guard_context(k, typed_lc, !typed.known)
+    let guard_ctx = guard_context(k, typed_lc, typed.known)
     for raw in candidates {
         let raw_word = if log_on { raw.word.clone() } else { "" }
         if !word_allowed(k, raw.word) {
@@ -172,7 +172,7 @@ fn commit_known_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str, 
         log_autocorrect(mut k, word, true, typed.count, maxd, "", 0, 0, false, reason)
         return false
     }
-    let candidates = autocorrect_tier1(mut k, lc.clone())
+    let candidates = autocorrect_known_candidates(mut k, lc.clone(), 8)
     let log_on = kb.logging.Log.wants(k.log, .Debug)
     let picked = pick_correction(k, typed, lc.clone(), candidates, true, log_on)
     match picked.best {

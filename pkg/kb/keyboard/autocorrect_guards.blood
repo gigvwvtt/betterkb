@@ -35,9 +35,12 @@ pub struct CandidateGuardContext {
     pub has_strong_split: bool
 }
 
-pub fn guard_context(k: Keyboard, typed_lc: str, check_prefix: bool) -> CandidateGuardContext {
+pub fn guard_context(k: Keyboard, typed_lc: str, typed_known: bool) -> CandidateGuardContext {
+    if typed_known {
+        return CandidateGuardContext { completion_count: 0, has_strong_split: false }
+    }
     let tlen = kb.text.char_count(typed_lc)
-    let completion_count = if check_prefix && tlen >= 3 {
+    let completion_count = if tlen >= 3 {
         match k.lang {
             .Ru => k.ru_dict.prefix_completion_count(typed_lc, AUTOCORRECT_RANK_FLOOR, AUTOCORRECT_COMMON_LOG_FREQ)
             .En => k.en_dict.prefix_completion_count(typed_lc, AUTOCORRECT_RANK_FLOOR, AUTOCORRECT_COMMON_LOG_FREQ)
