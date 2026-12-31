@@ -9,6 +9,8 @@ import android.os.Handler;
 import android.os.Looper;
 
 import java.lang.ref.WeakReference;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import android.inputmethodservice.InputMethodService;
 import android.os.Build;
 import android.view.View;
@@ -28,10 +30,13 @@ public class BetterKbService extends InputMethodService {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private KeyboardView keyboardView;
     private String lastCommitted = "";
+    private int lastSelection = -1;
+    private int expectedSelection = -1;
     private boolean syncing = false;
     private boolean hadInput = false;
     private ClipboardManager clipboardManager;
     private ClipboardManager.OnPrimaryClipChangedListener clipListener;
+    private ExecutorService clipExecutor;
 
     public static void notifySettingsChanged() {
         final BetterKbService service = INSTANCE == null ? null : INSTANCE.get();
@@ -106,19 +111,34 @@ public class BetterKbService extends InputMethodService {
         });
         // Original WaveClipboard.listen: remember every clipboard change.
         clipboardManager = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        clipExecutor = Executors.newSingleThreadExecutor(r -> {
+            Thread t = new Thread(r, "betterkb-clip");
+            t.setDaemon(true);
+            return t;
+        });
         if (clipboardManager != null) {
+            final Context appContext = getApplicationContext();
             clipListener = () -> {
-                try {
-                    if (keyboardView == null || !keyboardView.isReady()) return;
-                    if (!clipboardManager.hasPrimaryClip()) return;
-                    ClipData clip = clipboardManager.getPrimaryClip();
-                    if (clip == null || clip.getItemCount() == 0) return;
-                    CharSequence cs = clip.getItemAt(0).coerceToText(this);
-                    if (cs == null) return;
-                    String text = cs.toString();
-                    if (!text.trim().isEmpty()) keyboardView.rememberClip(text);
-                } catch (RuntimeException ignored) {
-                }
+                if (keyboardView == null || !keyboardView.isReady()) return;
+                ExecutorService executor = clipExecutor;
+                if (executor == null || executor.isShutdown()) return;
+                executor.execute(() -> {
+                    try {
+                        if (!clipboardManager.hasPrimaryClip()) return;
+                        ClipData clip = clipboardManager.getPrimaryClip();
+                        if (clip == null || clip.getItemCount() == 0) return;
+                        CharSequence cs = clip.getItemAt(0).coerceToText(appContext);
+                        if (cs == null) return;
+                        final String text = cs.toString();
+                        if (text.trim().isEmpty()) return;
+                        MAIN.post(() -> {
+                            if (keyboardView != null && keyboardView.isReady()) {
+                                keyboardView.rememberClip(text);
+                            }
+                        });
+                    } catch (RuntimeException ignored) {
+                    }
+                });
             };
             clipboardManager.addPrimaryClipChangedListener(clipListener);
         }
@@ -167,6 +187,8 @@ public class BetterKbService extends InputMethodService {
     public void onStartInput(EditorInfo attribute, boolean restarting) {
         super.onStartInput(attribute, restarting);
         hadInput = false;
+        lastSelection = -1;
+        expectedSelection = -1;
     }
 
     @Override
@@ -208,6 +230,8 @@ public class BetterKbService extends InputMethodService {
             CharSequence before = ic.getTextBeforeCursor(4096, 0);
             String text = before == null ? "" : before.toString();
             lastCommitted = text;
+            lastSelection = -1;
+            expectedSelection = -1;
             keyboardView.resetText(text);
             hadInput = true;
         }
@@ -228,8 +252,20 @@ public class BetterKbService extends InputMethodService {
                                   int candidatesStart, int candidatesEnd) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd,
                 candidatesStart, candidatesEnd);
-        if (syncing || !hadInput || keyboardView == null) return;
-        if (newSelStart != newSelEnd) return;
+        if (syncing) return;
+        if (!hadInput || keyboardView == null) return;
+        if (newSelStart != newSelEnd) {
+            lastSelection = -1;
+            expectedSelection = -1;
+            return;
+        }
+        if (expectedSelection >= 0 && newSelStart == expectedSelection) {
+            lastSelection = newSelStart;
+            expectedSelection = -1;
+            return;
+        }
+        lastSelection = newSelEnd;
+        expectedSelection = -1;
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
         CharSequence before = ic.getTextBeforeCursor(4096, 0);
@@ -245,6 +281,7 @@ public class BetterKbService extends InputMethodService {
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) {
             lastCommitted = text;
+            expectedSelection = -1;
             return;
         }
         String old = lastCommitted;
@@ -255,20 +292,31 @@ public class BetterKbService extends InputMethodService {
             prefix++;
         }
         int deleteBefore = old.length() - prefix;
+        int suffixLen = text.length() - prefix;
+        String suffix = prefix < text.length() ? text.substring(prefix) : "";
+        int expected = lastSelection >= 0 ? lastSelection - deleteBefore + suffixLen : -1;
         syncing = true;
         try {
-            ic.beginBatchEdit();
-            try {
-                if (deleteBefore > 0) {
-                    ic.deleteSurroundingText(deleteBefore, 0);
+            if (deleteBefore == 0 && prefix == old.length()) {
+                if (suffixLen > 0) ic.commitText(suffix, 1);
+            } else {
+                ic.beginBatchEdit();
+                try {
+                    if (deleteBefore > 0) {
+                        ic.deleteSurroundingText(deleteBefore, 0);
+                    }
+                    if (suffixLen > 0) {
+                        ic.commitText(suffix, 1);
+                    }
+                } finally {
+                    ic.endBatchEdit();
                 }
-                if (prefix < text.length()) {
-                    ic.commitText(text.substring(prefix), 1);
-                }
-            } finally {
-                ic.endBatchEdit();
             }
             lastCommitted = text;
+            if (expected >= 0) {
+                lastSelection = expected;
+                expectedSelection = expected;
+            }
         } finally {
             syncing = false;
         }
@@ -330,6 +378,10 @@ public class BetterKbService extends InputMethodService {
                 clipboardManager.removePrimaryClipChangedListener(clipListener);
             } catch (Exception ignored) {
             }
+        }
+        if (clipExecutor != null) {
+            clipExecutor.shutdownNow();
+            clipExecutor = null;
         }
         if (keyboardView != null) {
             keyboardView.release();
