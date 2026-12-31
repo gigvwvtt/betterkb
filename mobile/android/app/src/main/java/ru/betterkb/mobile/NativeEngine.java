@@ -26,6 +26,10 @@ public final class NativeEngine {
         }
     }
 
+    public synchronized void trimMemory() {
+        if (handle != 0) nativeTrimMemory(handle);
+    }
+
     public synchronized String stateJson() {
         return string(nativeState(handle));
     }
@@ -249,6 +253,7 @@ public final class NativeEngine {
     private static native long nativeOpen(byte[] dataDir, byte[] lang);
 
     private static native void nativeClose(long handle);
+    private static native void nativeTrimMemory(long handle);
 
     private static native byte[] nativeState(long handle);
 

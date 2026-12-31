@@ -299,6 +299,16 @@ public class BetterKbService extends InputMethodService {
     }
 
     @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        Engine e = keyboardView != null ? keyboardView.engine() : null;
+        if (e != null && e.isOpen()) {
+            e.trimMemory();
+            if (level >= TRIM_MEMORY_COMPLETE) e.flushState();
+        }
+    }
+
+    @Override
     public boolean onEvaluateFullscreenMode() {
         return false;
     }

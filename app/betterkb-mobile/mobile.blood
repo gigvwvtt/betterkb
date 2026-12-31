@@ -337,6 +337,18 @@ pub fn bkb_import_state(h: u64, text_raw: [u8]) -> u64 {
     })
 }
 
+/// Drop transient engine history/caches under memory pressure.
+@export("bkb_trim_memory")
+pub fn bkb_trim_memory(h: u64) -> u64 {
+    if h == 0 {
+        return 0
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        kb.keyboard.trim_memory(mut e.k)
+        1
+    })
+}
+
 /// Release a keyboard handle.
 @export("bkb_close")
 pub fn bkb_close(h: u64) {

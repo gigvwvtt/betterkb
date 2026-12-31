@@ -252,6 +252,14 @@ public final class Engine implements AutoCloseable {
         return nativeEngine.isOpen();
     }
 
+    /** Releases transient native undo/gesture history on memory pressure. */
+    public synchronized void trimMemory() {
+        if (!nativeEngine.isOpen()) return;
+        nativeEngine.trimMemory();
+        themes.clear();
+        themesLoaded = false;
+    }
+
     public void reloadState() {
         if (!nativeEngine.isOpen()) return;
         loadStateFile();

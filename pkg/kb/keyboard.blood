@@ -973,6 +973,17 @@ fn maybe_learn_word(mut k: Keyboard, word: str) {
     let _ = k.learned_words.insert(lc)
 }
 
+/// Drop transient history/caches under memory pressure. Text, learned words,
+/// clipboard history and settings stay intact.
+pub fn trim_memory(mut k: Keyboard) {
+    k.editor.undo.clear()
+    k.editor.redo.clear()
+    k.editor.step_kind = 0
+    k.events.clear()
+    k.gesture_log.clear()
+    k.pending_learn = .None
+}
+
 pub fn flush_pending_learn(mut k: Keyboard) {
     match k.pending_learn.clone() {
         .Some(w) => {
@@ -2286,5 +2297,24 @@ test "autocorrect after punctuation setting gates punctuation commit" {
         }
         let _ = kb.keyboard.tap_key(mut k2, ".")
         assert kb.keyboard.text_of(k2) == "вечером. "
+    }
+}
+
+test "trim_memory drops transient history but keeps text" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        for c in "дом".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        assert k.editor.undo.len() > 0
+        kb.keyboard.trim_memory(mut k)
+        assert k.editor.undo.len() == 0
+        assert k.editor.redo.len() == 0
+        assert kb.keyboard.text_of(k) == "дом"
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "дом "
     }
 }

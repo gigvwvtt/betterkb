@@ -15,6 +15,7 @@
 extern uint64_t bkb_open(const uint8_t *data_dir, size_t data_dir_len,
                          const uint8_t *lang, size_t lang_len);
 extern void bkb_close(uint64_t handle);
+extern uint64_t bkb_trim_memory(uint64_t handle);
 extern uint64_t bkb_state(uint64_t handle, uint8_t *out, size_t out_len);
 extern uint64_t bkb_fast_state(uint64_t handle, uint8_t *out, size_t out_len);
 extern uint64_t bkb_layout(uint64_t handle, uint8_t *out, size_t out_len);
@@ -128,6 +129,14 @@ JNIEXPORT void JNICALL JNI_FN(nativeClose)(JNIEnv *env, jclass cls, jlong handle
     ensure_thread();
     if (handle != 0) bkb_close((uint64_t)handle);
     check_trap("bkb_close");
+}
+
+JNIEXPORT void JNICALL JNI_FN(nativeTrimMemory)(JNIEnv *env, jclass cls, jlong handle) {
+    (void)env;
+    (void)cls;
+    ensure_thread();
+    if (handle != 0) bkb_trim_memory((uint64_t)handle);
+    check_trap("bkb_trim_memory");
 }
 
 static __thread uint8_t *tls_json_buf = NULL;
