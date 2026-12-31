@@ -274,6 +274,8 @@ public class KeyboardView extends View {
             };
             engine.addOnCandidatesRefreshed(candidatesListener);
             SharedPreferences prefs = getContext().getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE);
+            sizeKey = KeyboardSize.normalize(prefs.getString("keyboard_size", "M"));
+            sizeScale = KeyboardSize.factor(sizeKey);
             String savedLang = prefs.getString("language", "");
             if (!savedLang.isEmpty() && !savedLang.equals(engine.lang())) {
                 engine.setLanguage(savedLang);
@@ -574,8 +576,8 @@ public class KeyboardView extends View {
         int w = MeasureSpec.getSize(widthMeasureSpec);
         float h;
         if (isReady() && engine.layout().width > 0f) {
-            float yScale = w / engine.layout().width * sizeScale;
-            h = stripH + (engine.layout().height - 4f) * yScale + bottomInset;
+            h = KeyboardGeometry.keyboardHeight(
+                    stripH, engine.layout().height, w, sizeScale, bottomInset);
         } else {
             h = stripH + 190f * density * sizeScale + bottomInset;
         }
@@ -592,26 +594,24 @@ public class KeyboardView extends View {
     }
 
     private float xScale() {
-        Engine.Layout l = engine != null ? engine.layout() : null;
-        float width = l != null && l.width > 0f ? l.width : 1000f;
-        return getWidth() / width;
+        return KeyboardGeometry.xScale(getWidth(), layoutWidth());
     }
 
     private float layoutWidth() {
         Engine.Layout l = engine != null ? engine.layout() : null;
-        return l != null && l.width > 0f ? l.width : 1000f;
+        return l != null && l.width > 0f ? l.width : KeyboardGeometry.BASE_WIDTH;
     }
 
     private float yScale() {
-        return getWidth() / layoutWidth() * sizeScale;
+        return KeyboardGeometry.yScale(getWidth(), sizeScale);
     }
 
     private float toLayoutX(float px) {
-        return px / xScale();
+        return KeyboardGeometry.toLayoutX(px, getWidth(), layoutWidth());
     }
 
     private float toLayoutY(float px) {
-        return (px - stripH) / yScale();
+        return KeyboardGeometry.toLayoutY(px, stripH, getWidth(), sizeScale);
     }
 
     @Override
@@ -631,8 +631,8 @@ public class KeyboardView extends View {
         ThemeRoles.Metrics metrics = ThemeRoles.metrics(family, boxedKeys);
         boolean darkSurface = ThemeRoles.isDarkSurface(theme.bg1, theme.dark, theme.companionIsDark);
         int surface = ThemeRoles.surfaceColor(theme.bg1, theme.bg2, darkSurface);
-        float scaleX = width / (layout.width > 0f ? layout.width : 1000f);
-        float scaleY = width / layoutWidth() * sizeScale;
+        float scaleX = KeyboardGeometry.xScale(width, layout.width);
+        float scaleY = KeyboardGeometry.yScale(width, sizeScale);
         float kbTop = stripH;
 
         // Background: theme gradient (bg1 -> bg2 -> bg3) or flat fill.
