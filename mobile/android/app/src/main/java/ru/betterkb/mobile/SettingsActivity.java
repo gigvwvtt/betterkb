@@ -10,11 +10,17 @@ import android.os.Bundle;
 import android.provider.Settings;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.inputmethod.InputMethodManager;
+import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -30,8 +36,14 @@ import androidx.preference.PreferenceGroup;
 import androidx.preference.PreferenceScreen;
 import androidx.preference.SeekBarPreference;
 
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.function.Consumer;
 
 /** Material settings screen, grouped as a searchable scrollable list. */
@@ -179,6 +191,7 @@ public class SettingsActivity extends AppCompatActivity {
             buildTyping(screen);
             buildDictionary(screen);
             buildSound(screen);
+            buildQuickActions(screen);
             buildFeatureFlags(screen);
 
             applyFilter(pendingFilter);
@@ -363,6 +376,12 @@ public class SettingsActivity extends AppCompatActivity {
                     context.getString(R.string.hold_swipe_delete_title));
             addEngineToggle(cat, "record_gestures",
                     context.getString(R.string.record_gestures_title));
+            addEngineToggle(cat, "slide_modifiers",
+                    context.getString(R.string.slide_modifiers_title));
+            Preference slideModifiers = cat.findPreference("slide_modifiers");
+            if (slideModifiers != null) {
+                slideModifiers.setSummary(R.string.slide_modifiers_summary);
+            }
         }
 
         private void buildTyping(PreferenceScreen screen) {
@@ -390,6 +409,21 @@ public class SettingsActivity extends AppCompatActivity {
             addEngineToggle(cat, "smart_space", context.getString(R.string.smart_space_title));
             addEngineToggle(cat, "backspace_undo_autocorrection",
                     context.getString(R.string.backspace_undo_title));
+            if (engine.flag("flag_incognito")) {
+                CheckBoxPreference incognito = checkbox(cat, "incognito",
+                        context.getString(R.string.incognito_title), engine.incognito());
+                incognito.setSummary(R.string.incognito_summary);
+                incognito.setOnPreferenceChangeListener((p, v) -> {
+                    boolean on = Boolean.TRUE.equals(v);
+                    engine.setIncognito(on);
+                    engine.flushState();
+                    notifyService();
+                    toast(context.getString(on
+                            ? R.string.feedback_incognito_on
+                            : R.string.feedback_incognito_off));
+                    return true;
+                });
+            }
         }
 
         private void buildDictionary(PreferenceScreen screen) {
@@ -455,6 +489,162 @@ public class SettingsActivity extends AppCompatActivity {
             parent.addPreference(pref);
         }
 
+        private void buildQuickActions(PreferenceScreen screen) {
+            Context context = requireContext();
+            PreferenceCategory cat = category(screen, "category_quick_actions",
+                    context.getString(R.string.category_quick_actions));
+            Preference config = new Preference(context);
+            config.setKey("quick_actions_config");
+            config.setTitle(R.string.quick_actions_title);
+            config.setSummary(quickActionsSummary(context, QuickActionsPrefs.load(context)));
+            config.setPersistent(false);
+            config.setOnPreferenceClickListener(p -> {
+                showQuickActionsDialog();
+                return true;
+            });
+            cat.addPreference(config);
+        }
+
+        private String quickActionsSummary(Context context, List<String> actions) {
+            if (actions == null || actions.isEmpty()) {
+                return context.getString(R.string.quick_actions_empty);
+            }
+            StringBuilder out = new StringBuilder();
+            for (String action : actions) {
+                if (out.length() > 0) out.append(", ");
+                out.append(context.getString(quickActionLabelRes(action)));
+            }
+            return out.toString();
+        }
+
+        private int quickActionLabelRes(String action) {
+            switch (action) {
+                case "clipboard": return R.string.action_clipboard;
+                case "editor": return R.string.action_editor;
+                case "launcher": return R.string.action_launcher;
+                case "themes": return R.string.action_themes;
+                case "settings":
+                default: return R.string.action_settings;
+            }
+        }
+
+        private void showQuickActionsDialog() {
+            Context context = requireContext();
+            List<String> saved = QuickActionsPrefs.load(context);
+            final Set<String> enabled = new LinkedHashSet<>(saved);
+            final List<String> order = new ArrayList<>(saved);
+            for (String action : QuickActionsPrefs.ACTIONS) {
+                if (!order.contains(action)) order.add(action);
+            }
+            final LinearLayout list = new LinearLayout(context);
+            list.setOrientation(LinearLayout.VERTICAL);
+            list.setPadding(dp(8), dp(4), dp(8), dp(4));
+            final Runnable[] refresh = new Runnable[1];
+            refresh[0] = () -> {
+                list.removeAllViews();
+                for (int i = 0; i < order.size(); i++) {
+                    final String action = order.get(i);
+                    final int index = i;
+                    LinearLayout row = new LinearLayout(context);
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    row.setGravity(Gravity.CENTER_VERTICAL);
+                    row.setPadding(0, dp(4), 0, dp(4));
+
+                    CheckBox check = new CheckBox(context);
+                    check.setChecked(enabled.contains(action));
+                    check.setOnCheckedChangeListener((button, isChecked) -> {
+                        if (isChecked) enabled.add(action);
+                        else enabled.remove(action);
+                        saveQuickActions(order, enabled);
+                    });
+                    row.addView(check);
+
+                    TextView label = new TextView(context);
+                    label.setText(quickActionLabelRes(action));
+                    label.setTextSize(16f);
+                    label.setLayoutParams(new LinearLayout.LayoutParams(
+                            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                    row.addView(label);
+
+                    Button up = quickActionArrowButton(context, "↑",
+                            context.getString(R.string.quick_actions_move_up));
+                    up.setEnabled(index > 0);
+                    up.setAlpha(index > 0 ? 1f : 0.35f);
+                    up.setOnClickListener(v -> {
+                        int at = order.indexOf(action);
+                        if (at > 0) {
+                            Collections.swap(order, at, at - 1);
+                            saveQuickActions(order, enabled);
+                            refresh[0].run();
+                        }
+                    });
+                    row.addView(up);
+
+                    Button down = quickActionArrowButton(context, "↓",
+                            context.getString(R.string.quick_actions_move_down));
+                    down.setEnabled(index < order.size() - 1);
+                    down.setAlpha(index < order.size() - 1 ? 1f : 0.35f);
+                    down.setOnClickListener(v -> {
+                        int at = order.indexOf(action);
+                        if (at >= 0 && at < order.size() - 1) {
+                            Collections.swap(order, at, at + 1);
+                            saveQuickActions(order, enabled);
+                            refresh[0].run();
+                        }
+                    });
+                    row.addView(down);
+
+                    list.addView(row);
+                }
+            };
+            refresh[0].run();
+            ScrollView scroll = new ScrollView(context);
+            scroll.addView(list);
+            new MaterialAlertDialogBuilder(context)
+                    .setTitle(R.string.quick_actions_title)
+                    .setView(scroll)
+                    .setPositiveButton(R.string.quick_actions_done, null)
+                    .show();
+        }
+
+        private Button quickActionArrowButton(Context context, String symbol,
+                String description) {
+            Button button = new Button(context);
+            button.setText(symbol);
+            button.setContentDescription(description);
+            button.setBackgroundColor(Color.TRANSPARENT);
+            button.setTextSize(18f);
+            button.setMinWidth(0);
+            button.setMinimumWidth(0);
+            button.setMinHeight(0);
+            button.setMinimumHeight(0);
+            button.setPadding(dp(10), dp(4), dp(10), dp(4));
+            button.setLayoutParams(new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            return button;
+        }
+
+        private void saveQuickActions(List<String> order, Set<String> enabled) {
+            List<String> saved = new ArrayList<>();
+            for (String action : order) {
+                if (enabled.contains(action)) saved.add(action);
+            }
+            QuickActionsPrefs.save(requireContext(), saved);
+            updateQuickActionsSummary();
+            notifyService();
+        }
+
+        private void updateQuickActionsSummary() {
+            Preference pref = findPreference("quick_actions_config");
+            Context context = getContext();
+            if (pref == null || context == null) return;
+            pref.setSummary(quickActionsSummary(context, QuickActionsPrefs.load(context)));
+        }
+
+        private int dp(int value) {
+            return Math.round(value * getResources().getDisplayMetrics().density);
+        }
+
         private void buildFeatureFlags(PreferenceScreen screen) {
             Context context = requireContext();
             PreferenceCategory cat = category(screen, "category_flags",
@@ -467,8 +657,12 @@ public class SettingsActivity extends AppCompatActivity {
                     R.string.flag_one_handed_title, R.string.flag_one_handed_summary);
             addFeatureFlag(cat, "flag_incognito",
                     R.string.flag_incognito_title, R.string.flag_incognito_summary);
-            addFeatureFlag(cat, "flag_slide_modifiers",
-                    R.string.flag_slide_modifiers_title, R.string.flag_slide_modifiers_summary);
+            addFeatureFlag(cat, "flag_emoji_search_split",
+                    R.string.flag_emoji_search_split_title,
+                    R.string.flag_emoji_search_split_summary);
+            addFeatureFlag(cat, "flag_emoji_search_row",
+                    R.string.flag_emoji_search_row_title,
+                    R.string.flag_emoji_search_row_summary);
             addFeatureFlag(cat, "flag_haptic_ticks",
                     R.string.flag_haptic_ticks_title, R.string.flag_haptic_ticks_summary);
         }

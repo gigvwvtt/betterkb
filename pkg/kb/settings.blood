@@ -18,6 +18,7 @@ pub struct Settings {
     pub hold_swipe_delete: bool,
     pub auto_learn: bool,
     pub swipe_typing: bool,
+    pub slide_modifiers: bool,
     pub double_space_period: bool,
     pub multiple_space_punct: bool,
     pub autocorrect: bool,
@@ -29,7 +30,8 @@ pub struct Settings {
     pub flag_candidate_popover: bool,
     pub flag_one_handed: bool,
     pub flag_incognito: bool,
-    pub flag_slide_modifiers: bool,
+    pub flag_emoji_search_split: bool,
+    pub flag_emoji_search_row: bool,
     pub flag_haptic_ticks: bool,
     pub theme: str,
     pub language: str,
@@ -50,6 +52,7 @@ pub fn defaults() -> Settings {
         hold_swipe_delete: true,
         auto_learn: true,
         swipe_typing: true,
+        slide_modifiers: true,
         double_space_period: true,
         multiple_space_punct: true,
         autocorrect: true,
@@ -61,7 +64,8 @@ pub fn defaults() -> Settings {
         flag_candidate_popover: false,
         flag_one_handed: false,
         flag_incognito: false,
-        flag_slide_modifiers: false,
+        flag_emoji_search_split: false,
+        flag_emoji_search_row: false,
         flag_haptic_ticks: false,
         theme: "fresh",
         language: "ru",
@@ -106,6 +110,8 @@ pub fn Settings.on(s: Settings, key: str) -> bool {
         s.auto_learn
     } else if key == "swipe_typing" {
         s.swipe_typing
+    } else if key == "slide_modifiers" {
+        s.slide_modifiers
     } else if key == "doubleSpaceTapAddsPunctuation" || key == "double_space_period" {
         s.double_space_period
     } else if key == "multipleSpaceTapAddsPunctuation" || key == "multipleSpaceTapAddsPunct" || key == "multiple_space_punct" {
@@ -128,8 +134,10 @@ pub fn Settings.on(s: Settings, key: str) -> bool {
         s.flag_one_handed
     } else if key == "flag_incognito" {
         s.flag_incognito
-    } else if key == "flag_slide_modifiers" {
-        s.flag_slide_modifiers
+    } else if key == "flag_emoji_search_split" {
+        s.flag_emoji_search_split
+    } else if key == "flag_emoji_search_row" {
+        s.flag_emoji_search_row
     } else if key == "flag_haptic_ticks" {
         s.flag_haptic_ticks
     } else {
@@ -163,6 +171,8 @@ pub fn Settings.set_bool(mut s: Settings, key: str, value: bool) -> bool {
         s.auto_learn = value
     } else if key == "swipe_typing" {
         s.swipe_typing = value
+    } else if key == "slide_modifiers" {
+        s.slide_modifiers = value
     } else if key == "doubleSpaceTapAddsPunctuation" || key == "double_space_period" {
         s.double_space_period = value
     } else if key == "multipleSpaceTapAddsPunctuation" || key == "multipleSpaceTapAddsPunct" || key == "multiple_space_punct" {
@@ -185,8 +195,10 @@ pub fn Settings.set_bool(mut s: Settings, key: str, value: bool) -> bool {
         s.flag_one_handed = value
     } else if key == "flag_incognito" {
         s.flag_incognito = value
-    } else if key == "flag_slide_modifiers" {
-        s.flag_slide_modifiers = value
+    } else if key == "flag_emoji_search_split" {
+        s.flag_emoji_search_split = value
+    } else if key == "flag_emoji_search_row" {
+        s.flag_emoji_search_row = value
     } else if key == "flag_haptic_ticks" {
         s.flag_haptic_ticks = value
     } else {
@@ -210,6 +222,7 @@ pub fn bool_keys() -> Vec<str> {
     out.push("holdSwipeDelete")
     out.push("auto_learn")
     out.push("swipe_typing")
+    out.push("slide_modifiers")
     out.push("doubleSpaceTapAddsPunctuation")
     out.push("multipleSpaceTapAddsPunctuation")
     out.push("auto_correct")
@@ -220,7 +233,8 @@ pub fn bool_keys() -> Vec<str> {
     out.push("flag_candidate_popover")
     out.push("flag_one_handed")
     out.push("flag_incognito")
-    out.push("flag_slide_modifiers")
+    out.push("flag_emoji_search_split")
+    out.push("flag_emoji_search_row")
     out.push("flag_haptic_ticks")
     out
 }
@@ -232,7 +246,8 @@ pub fn flag_keys() -> Vec<str> {
     out.push("flag_candidate_popover")
     out.push("flag_one_handed")
     out.push("flag_incognito")
-    out.push("flag_slide_modifiers")
+    out.push("flag_emoji_search_split")
+    out.push("flag_emoji_search_row")
     out.push("flag_haptic_ticks")
     out
 }
@@ -259,6 +274,7 @@ test "defaults match WaveSettings and WaveTypingDefaults" {
         hold_swipe_delete: false,
         auto_learn: true,
         swipe_typing: true,
+        slide_modifiers: true,
         double_space_period: true,
         multiple_space_punct: true,
         autocorrect: true,
@@ -270,7 +286,8 @@ test "defaults match WaveSettings and WaveTypingDefaults" {
         flag_candidate_popover: false,
         flag_one_handed: false,
         flag_incognito: false,
-        flag_slide_modifiers: false,
+        flag_emoji_search_split: false,
+        flag_emoji_search_row: false,
         flag_haptic_ticks: false,
         theme: "fresh",
         language: "ru",
@@ -286,8 +303,8 @@ test "set_bool and on" {
     assert s.set_bool("auto_yo", false)
     assert !s.on("auto_yo")
     assert !s.set_bool("nonexistent", true)
-    assert kb.settings.bool_keys().len() == 24
-    assert kb.settings.flag_keys().len() == 6
+    assert kb.settings.bool_keys().len() == 26
+    assert kb.settings.flag_keys().len() == 7
     assert s.on("multipleSpaceTapAddsPunctuation")
     assert s.on("multiple_space_punct")
     assert s.set_bool("multiple_space_punct", false)
@@ -295,4 +312,14 @@ test "set_bool and on" {
     assert !s.on("flag_clipboard_pro")
     assert s.set_bool("flag_clipboard_pro", true)
     assert s.on("flag_clipboard_pro")
+    assert s.on("slide_modifiers")
+    assert s.set_bool("slide_modifiers", false)
+    assert !s.on("slide_modifiers")
+    assert !s.set_bool("flag_slide_modifiers", true)
+    assert !s.on("flag_emoji_search_split")
+    assert !s.on("flag_emoji_search_row")
+    assert s.set_bool("flag_emoji_search_split", true)
+    assert s.set_bool("flag_emoji_search_row", true)
+    assert s.on("flag_emoji_search_split")
+    assert s.on("flag_emoji_search_row")
 }
