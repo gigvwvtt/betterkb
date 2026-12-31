@@ -1,0 +1,138 @@
+appId: ru.betterkb.mobile
+name: Emoji panels and search flags
+tags:
+  - emoji
+  - panels
+  - pilot
+---
+- runFlow: subflows/open_debug.yaml
+- runFlow: subflows/reset_defaults.yaml
+
+# Base emoji grid: open through the debug action, tap the first cell.
+- runFlow:
+    file: subflows/tap_action.yaml
+    env:
+      ACTION: debug_action_clear_field
+- runFlow:
+    file: subflows/tap_action.yaml
+    env:
+      ACTION: debug_action_panel_emoji
+- assertVisible:
+    id: debug_state_summary
+    text: "(?s).*panel emoji.*"
+- tapOn:
+    id: debug_keyboard_view
+    point: "8.3%, 40%"
+- assertVisible:
+    id: debug_edit_text
+    text: "[^A-Za-zА-Яа-я0-9 ]+"
+- takeScreenshot: emoji_categories_grid
+- runFlow:
+    file: subflows/tap_action.yaml
+    env:
+      ACTION: debug_action_clear_field
+- runFlow:
+    file: subflows/tap_action.yaml
+    env:
+      ACTION: debug_action_panel_letters
+- assertVisible:
+    id: debug_state_summary
+    text: "(?s).*panel letters.*"
+
+# Split search layout.
+- runFlow: subflows/scroll_to_top.yaml
+- tapOn:
+    id: debug_flag_emoji_search_split
+- assertVisible:
+    id: debug_flag_emoji_search_split
+    checked: true
+- assertVisible:
+    id: debug_state_summary
+    text: "(?s).*flags: [^\\n]*emoji_search_split.*"
+- runFlow:
+    file: subflows/tap_action.yaml
+    env:
+      ACTION: debug_action_panel_emoji
+- tapOn:
+    id: debug_keyboard_view
+    point: "50%, 7%"
+- tapOn:
+    id: debug_keyboard_view
+    point: "32%, 51.2%"
+- tapOn:
+    id: debug_keyboard_view
+    point: "59%, 58.9%"
+- tapOn:
+    id: debug_keyboard_view
+    point: "50%, 66.5%"
+- tapOn:
+    id: debug_keyboard_view
+    point: "9.65%, 23.3%"
+- assertVisible:
+    id: debug_edit_text
+    text: "[^A-Za-zА-Яа-я0-9 ]+"
+- takeScreenshot: emoji_split_search
+- runFlow:
+    file: subflows/tap_action.yaml
+    env:
+      ACTION: debug_action_panel_letters
+- runFlow:
+    file: subflows/tap_action.yaml
+    env:
+      ACTION: debug_action_clear_field
+
+# Row search layout.
+- runFlow: subflows/scroll_to_top.yaml
+- tapOn:
+    id: debug_flag_emoji_search_split
+- tapOn:
+    id: debug_flag_emoji_search_row
+- assertVisible:
+    id: debug_flag_emoji_search_split
+    checked: false
+- assertVisible:
+    id: debug_flag_emoji_search_row
+    checked: true
+- assertVisible:
+    id: debug_state_summary
+    text: "(?s).*flags: emoji_search_row.*"
+- runFlow:
+    file: subflows/tap_action.yaml
+    env:
+      ACTION: debug_action_clear_field
+- runFlow:
+    file: subflows/tap_action.yaml
+    env:
+      ACTION: debug_action_panel_emoji
+- tapOn:
+    id: debug_keyboard_view
+    point: "50%, 7%"
+# Row search adds a 36dp ribbon, shifting the keyboard keys down.
+- tapOn:
+    id: debug_keyboard_view
+    point: "32%, 36%"
+- tapOn:
+    id: debug_keyboard_view
+    point: "59%, 54.5%"
+- tapOn:
+    id: debug_keyboard_view
+    point: "50%, 73%"
+- tapOn:
+    id: debug_keyboard_view
+    point: "6.3%, 19.5%"
+- assertVisible:
+    id: debug_edit_text
+    text: "[^A-Za-zА-Яа-я0-9 ]+"
+- takeScreenshot: emoji_row_search
+- runFlow:
+    file: subflows/tap_action.yaml
+    env:
+      ACTION: debug_action_panel_letters
+- runFlow:
+    file: subflows/tap_action.yaml
+    env:
+      ACTION: debug_action_clear_field
+- runFlow: subflows/reset_defaults.yaml
+- assertVisible:
+    id: debug_state_summary
+    text: "(?s).*flags: none.*panel letters.*"

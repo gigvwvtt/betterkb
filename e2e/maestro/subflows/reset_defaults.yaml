@@ -1,0 +1,5 @@
+appId: ru.betterkb.mobile
+---
+- runFlow: scroll_to_bottom.yaml
+- tapOn:
+    id: debug_action_reset

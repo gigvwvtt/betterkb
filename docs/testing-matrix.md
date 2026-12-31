@@ -15,6 +15,7 @@ added this file were the offline self-tests listed at the end.
 | Offline e2e self-test | `python3 tools/android_e2e.py --self-test` | Device harness parsers/geometry/IME-output logic without adb. |
 | Device e2e | `python3 tools/android_e2e.py --serial <id> --scenario <name> --out <dir>` | Debug APK on a real device/emulator. Scenarios: `start`, `type`, `swipe`, `delete`, `settings`, `hold`, `actions`, `launcher`, `ime`, `all` (writes `summary.md`, `results.json`, `logcat.txt`, `screenshot.png`). Needs the debug APK for UI scenarios because `DebugActivity` is debug-only. |
 | Safe phone runner | `python3 tools/phone_e2e.py --serial <id> [--apk <apk>] [--scenario <name>] [--out <dir>]` | Wraps `android_e2e.py`: backs up `shared_prefs/betterkb_ui.xml` and `files/engine-data/state.txt` via `run-as` into `<backup-dir>/<timestamp>/` (default `/home/nbook/Projects/tmp/phone-backups/`), runs the chosen scenario, and restores the backed-up files in a `finally` path after force-stop/push/`run-as` copy, even on failure or timeout. Removes its temporary device files in `/data/local/tmp/` during restore. `--self-test` checks backup/restore using a fake adb and temp dirs. Requires a debug APK (`run-as` requires a debuggable package); a missing file or denied `run-as` is reported and skipped cleanly. Not device-tested in this change. |
+| Maestro pilot | `maestro test --config e2e/maestro/config.yaml e2e/maestro`; safe wrapper `python3 tools/maestro_e2e.py --serial <id> [--apk <apk>] [--flow <name>] [--tag <tags>]` | Pilot YAML flows for debug-screen smoke, RU typing/candidates, emoji split/row search, clipboard pro, quick actions/settings and candidate popover. Uses `DebugActivity` only (debug APK) and `betterkb-debug://open`; the keyboard canvas is driven with element-relative points. The wrapper reuses the phone backup/restore helpers, runs Maestro with `ANDROID_SERIAL`, and has `--self-test` with fake adb. See [e2e/README.md](../e2e/README.md) for setup and Maestro limits (no multi-touch, no hold-before-drag). Manual `android-e2e.yml` dispatch builds the debug APK and runs the pilot on the API 35 emulator. |
 | Engine/CLI perf | `python3 tools/bench_engine.py --self-test`; full run in [benchmarks.md](benchmarks.md) | Benchmark harness and baseline gate; CI runs `--self-test`, manual dispatch runs report-only gate. |
 | CI | `.github/workflows/ci.yml` jobs `check`, `android`, `gate` | `blood check/test/lint`, tool self-tests, CLI smoke/perf, APK build, JUnit. Device e2e lives in manual/nightly `.github/workflows/android-e2e.yml`. |
 
@@ -152,6 +153,8 @@ Offline only, no phone or Android build:
 
 - `python3 tools/android_e2e.py --self-test` — `self-test ok`.
 - `python3 tools/phone_e2e.py --self-test` — `phone_e2e self-test ok`.
+- `python3 tools/maestro_e2e.py --self-test` — `maestro_e2e self-test ok`.
+- Maestro flow YAML and flow/subflow/id references parsed and checked offline.
 - `git diff --check` — clean.
 
 Device e2e, Gradle, Blood test suites and APK builds are not claimed by this

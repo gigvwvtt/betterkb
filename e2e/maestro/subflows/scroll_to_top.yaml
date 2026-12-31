@@ -1,0 +1,10 @@
+appId: ru.betterkb.mobile
+---
+# Slow swipes keep the gesture inside the 154dp debug control panel.
+- repeat:
+    times: 8
+    commands:
+      - swipe:
+          start: "50%, 24%"
+          end: "50%, 30%"
+          duration: 500

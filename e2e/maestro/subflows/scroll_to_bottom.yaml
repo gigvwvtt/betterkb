@@ -1,0 +1,9 @@
+appId: ru.betterkb.mobile
+---
+- repeat:
+    times: 8
+    commands:
+      - swipe:
+          start: "50%, 30%"
+          end: "50%, 24%"
+          duration: 500

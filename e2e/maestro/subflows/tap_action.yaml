@@ -1,0 +1,11 @@
+appId: ru.betterkb.mobile
+env:
+  ACTION: debug_action_clear_field
+---
+- runFlow: scroll_to_top.yaml
+- runFlow:
+    file: reveal_control.yaml
+    env:
+      TARGET: "${ACTION}"
+- tapOn:
+    id: "${ACTION}"

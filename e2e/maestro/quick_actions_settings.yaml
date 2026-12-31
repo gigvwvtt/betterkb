@@ -1,0 +1,85 @@
+appId: ru.betterkb.mobile
+name: Settings, one-handed, incognito and quick actions
+tags:
+  - quick-actions
+  - settings
+  - pilot
+---
+- runFlow: subflows/open_debug.yaml
+- runFlow: subflows/reset_defaults.yaml
+- runFlow: subflows/scroll_to_top.yaml
+
+# Flags and settings through the debug controls.
+- tapOn:
+    id: debug_flag_one_handed
+- assertVisible:
+    id: debug_flag_one_handed
+    checked: true
+- assertVisible:
+    id: debug_state_summary
+    text: "(?s).*flags: one_handed.*"
+- tapOn:
+    id: debug_flag_incognito
+- assertVisible:
+    id: debug_state_summary
+    text: "(?s).*flags: one_handed,incognito.*"
+
+- runFlow:
+    file: subflows/reveal_control.yaml
+    env:
+      TARGET: debug_lang_ru
+- tapOn:
+    id: debug_lang_en
+- assertVisible:
+    id: debug_state_summary
+    text: "(?s).*en · .*"
+- tapOn:
+    id: debug_size_inc
+- assertVisible:
+    id: debug_size_value
+    text: "M\\+"
+- runFlow:
+    file: subflows/reveal_control.yaml
+    env:
+      TARGET: debug_one_handed_left
+- tapOn:
+    id: debug_one_handed_left
+- assertVisible:
+    id: debug_state_summary
+    text: "(?s).*side left.*"
+- runFlow:
+    file: subflows/reveal_control.yaml
+    env:
+      TARGET: debug_setting_slide_modifiers
+- tapOn:
+    id: debug_setting_slide_modifiers
+- assertVisible:
+    id: debug_setting_slide_modifiers
+    checked: false
+- runFlow:
+    file: subflows/reveal_control.yaml
+    env:
+      TARGET: debug_setting_incognito
+- tapOn:
+    id: debug_setting_incognito
+- assertVisible:
+    id: debug_state_summary
+    text: "(?s).*incognito on.*"
+
+# Quick actions overlay via debug action. The overlay records the gesture that
+# opened it, so a new tap resets it; close it with the same debug action.
+- runFlow:
+    file: subflows/tap_action.yaml
+    env:
+      ACTION: debug_action_quick_actions
+- takeScreenshot: quick_actions_overlay
+- tapOn:
+    id: debug_action_quick_actions
+- assertVisible:
+    id: debug_state_summary
+    text: "(?s).*panel letters.*"
+
+- runFlow: subflows/reset_defaults.yaml
+- assertVisible:
+    id: debug_state_summary
+    text: "(?s).*ru · M · side off · incognito off.*flags: none.*panel letters.*"
