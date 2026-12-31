@@ -2785,6 +2785,197 @@ test "punctuation cycle yields to active word candidates and ignores missing pun
     }
 }
 
+test "vertical flick after space cycles previous autocorrected word and wraps" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        for c in "превет".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "привет "
+        let original = kb.keyboard.text_of(k)
+        assert k.previous_word is .Some
+        let ok = kb.keyboard.swipe_points(mut k, [500.0, 500.0], [200.0, 320.0], 300)
+        assert ok
+        let first = kb.keyboard.text_of(k)
+        assert first != original
+        assert first.ends_with(" ")
+        let ok2 = kb.keyboard.swipe_points(mut k, [500.0, 500.0], [200.0, 320.0], 300)
+        assert ok2
+        let second = kb.keyboard.text_of(k)
+        assert second != first
+        assert second.ends_with(" ")
+        // Bounded cycling eventually wraps back to the committed word.
+        let mut_seen_original = false
+        let mut_n: u64 = 0
+        while mut_n < 16 {
+            if kb.keyboard.text_of(k) == original {
+                mut_seen_original = true
+                break
+            }
+            let _ = kb.keyboard.swipe_points(mut k, [500.0, 500.0], [200.0, 320.0], 300)
+            mut_n += 1
+        }
+        assert mut_seen_original
+    }
+}
+
+test "vertical flick after space cycles exact word preserving punctuation and case" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", true)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        for c in "превет".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        let original = kb.keyboard.text_of(k)
+        assert original == "Привет "
+        assert kb.keyboard.swipe_points(mut k, [500.0, 500.0], [200.0, 320.0], 300)
+        let changed = kb.keyboard.text_of(k)
+        assert changed != original
+        assert changed.ends_with(" ")
+        let first_cp = kb.text.cp_index(changed, 0)
+        assert first_cp == kb.text.upper_cp(first_cp)
+        assert kb.keyboard.swipe_points(mut k, [500.0, 500.0], [320.0, 200.0], 300)
+        assert kb.keyboard.text_of(k) == original
+
+        // Exact word after space.
+        let k2 = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k2, .Ru)
+        for c in "дом".chars() {
+            let _ = kb.keyboard.tap_key(mut k2, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k2, "space")
+        assert kb.keyboard.text_of(k2) == "Дом "
+        assert k2.previous_word is .Some
+        assert kb.keyboard.swipe_points(mut k2, [500.0, 500.0], [200.0, 320.0], 300)
+        let exact_changed = kb.keyboard.text_of(k2)
+        assert exact_changed != "Дом "
+        assert exact_changed.ends_with(" ")
+
+        // Punctuation after the committed word stays after it.
+        let k3 = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k3, .Ru)
+        for c in "привет".chars() {
+            let _ = kb.keyboard.tap_key(mut k3, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k3, ".")
+        assert kb.keyboard.text_of(k3) == "Привет. "
+        assert kb.keyboard.swipe_points(mut k3, [500.0, 500.0], [200.0, 320.0], 300)
+        let punct_changed = kb.keyboard.text_of(k3)
+        assert punct_changed != "Привет. "
+        assert punct_changed.ends_with(". ")
+    }
+}
+
+test "deferred candidate row still supports previous-word flick after space" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        k.defer_candidates = true
+        for c in "превет".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        k.defer_candidates = false
+        kb.keyboard.refresh_candidates(mut k)
+        assert kb.keyboard.text_of(k) == "привет "
+        assert k.previous_word is .Some
+        assert kb.keyboard.swipe_points(mut k, [500.0, 500.0], [200.0, 320.0], 300)
+        let after = kb.keyboard.text_of(k)
+        assert after != "привет "
+        assert after.ends_with(" ")
+    }
+}
+
+test "typing a new letter returns flick to the current word" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        for c in "превет".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "привет "
+        assert k.previous_word is .Some
+        for c in "ма".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        assert kb.keyboard.text_of(k) == "привет ма"
+        assert k.previous_word is .None
+        assert k.candidates.len() > 1
+        assert kb.keyboard.swipe_points(mut k, [500.0, 500.0], [200.0, 320.0], 300)
+        let after = kb.keyboard.text_of(k)
+        assert after.starts_with("привет ")
+        assert after != "привет ма"
+    }
+}
+
+test "backspace, undo and blocked candidates stay safe after previous-word flicks" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        for c in "превет".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        let original = kb.keyboard.text_of(k)
+        assert original == "привет "
+        assert kb.keyboard.swipe_points(mut k, [500.0, 500.0], [200.0, 320.0], 300)
+        assert kb.keyboard.text_of(k) != original
+        assert kb.keyboard.undo(mut k)
+        assert kb.keyboard.text_of(k) == original
+        assert k.previous_word is .None
+        let _ = kb.keyboard.tap_key(mut k, "⌫")
+        assert kb.keyboard.text_of(k) == "привет"
+
+        // Blocking the next alternative removes it from the previous-word cycle.
+        let k2 = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k2, .Ru)
+        for c in "дом".chars() {
+            let _ = kb.keyboard.tap_key(mut k2, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k2, "space")
+        assert kb.keyboard.text_of(k2) == "дом "
+        let session = match k2.previous_word.clone() {
+            .Some(v) => v,
+            .None => return,
+        }
+        assert session.candidates.len() > 1
+        let next_alt = session.candidates[1].clone()
+        kb.keyboard.block_word(mut k2, next_alt.clone())
+        assert kb.keyboard.swipe_points(mut k2, [500.0, 500.0], [200.0, 320.0], 300)
+        let after_block = kb.keyboard.text_of(k2)
+        assert after_block != "дом "
+        assert kb.text.lower(after_block.trim()) != kb.text.lower(next_alt)
+        assert after_block.ends_with(" ")
+
+        // A custom word is kept as a selectable alternative.
+        let k3 = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k3, .Ru)
+        kb.keyboard.add_user_word(mut k3, "прив")
+        for c in "прив".chars() {
+            let _ = kb.keyboard.tap_key(mut k3, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k3, "space")
+        assert kb.keyboard.text_of(k3) == "прив "
+        assert kb.keyboard.swipe_points(mut k3, [500.0, 500.0], [200.0, 320.0], 300)
+        assert kb.keyboard.text_of(k3) != "прив "
+        assert kb.keyboard.text_of(k3).ends_with(" ")
+    }
+}
+
 test "autocaps only sentence start unless CAP_MODE_WORDS bit is set" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
