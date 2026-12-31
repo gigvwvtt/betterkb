@@ -7,7 +7,7 @@ test "incognito blocks auto-learned words and choice records" {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
         let _ = st.set_bool("autocorrect", false)
-        let k = kb.keyboard.load("data", st.clone())?
+        let k = kb.keyboard.load("data", st)?
         kb.keyboard.set_language(mut k, .En)
         kb.keyboard.set_incognito(mut k, true)
         assert k.incognito
@@ -48,7 +48,7 @@ test "incognito blocks autocorrect and swipe choice records" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let k = kb.keyboard.load("data", st.clone())?
+        let k = kb.keyboard.load("data", st)?
         kb.keyboard.set_language(mut k, .En)
         kb.keyboard.set_incognito(mut k, true)
         for c in "helllo".chars() {
@@ -63,7 +63,7 @@ test "incognito blocks autocorrect and swipe choice records" {
         assert k.choices.revert.len() == 0
 
         // Swipe candidate choice stays unrecorded while incognito is on.
-        let k2 = kb.keyboard.load("data", st.clone())?
+        let k2 = kb.keyboard.load("data", st)?
         kb.keyboard.set_language(mut k2, .En)
         kb.keyboard.set_incognito(mut k2, true)
         let sl = match kb.keyboard.swipe_layout(k2) { .Some(v) => v, .None => return }

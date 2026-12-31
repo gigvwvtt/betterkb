@@ -148,7 +148,7 @@ pub fn layout(k: Keyboard) -> kb.layout.Layout {
                     kb.layout.layout(.Ru)
                 }
             }
-            .En => kb.layout.Layout.with_variant(kb.layout.Layout.en(), k.variant.clone()),
+            .En => kb.layout.Layout.with_variant(kb.layout.Layout.en(), k.variant),
         },
         .Symbols => kb.layout.layout(.Symbols),
         .Numbers => kb.layout.layout(.Numbers),
@@ -342,7 +342,7 @@ pub fn set_variant(mut k: Keyboard, variant: str) {
         if kb.logging.Log.wants(k.log, .Info) {
             log_event(mut k, .Info, "state", "layout.variant", [
                 kb.logging.text("from", old),
-                kb.logging.text("to", variant.clone()),
+                kb.logging.text("to", variant),
             ])
         }
     }

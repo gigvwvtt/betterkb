@@ -174,7 +174,7 @@ test "expanded cycle and choose reach candidates past the fast row" {
         klz_type(mut k2, "прив")
         assert kb.keyboard.expand_candidates(mut k2)
         let last = k2.candidates[k2.candidates.len() - 1].clone()
-        assert kb.keyboard.choose_candidate_text(mut k2, last.clone())
+        assert kb.keyboard.choose_candidate_text(mut k2, last)
         assert kb.keyboard.text_of(k2) == "${last} "
         assert !k2.candidates_expanded
     }

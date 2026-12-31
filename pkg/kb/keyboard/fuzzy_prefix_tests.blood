@@ -23,20 +23,20 @@ fn fz_cost_of(pairs: Vec<(str, u64)>, word: str) -> i64 {
 test "fuzzy prefix exact completions cost zero and typos use layout geometry" {
     let d = kb.dictionary.load_text(.En, "keyboard 5000\nkeyhole 900\nkeyboarder 300\nkezboard 20\n")
     let l = kb.layout.layout(.En)
-    let exact = kb.keyboard.fuzzy_prefix_suggest(d, l.clone(), "keyb", 8)
+    let exact = kb.keyboard.fuzzy_prefix_suggest(d, l, "keyb", 8)
     assert exact.len() >= 2
     assert exact[0].0 == "keyboard"
     assert exact[0].1 == 0
-    let completion = kb.keyboard.fuzzy_prefix_suggest(d, l.clone(), "keyboar", 8)
+    let completion = kb.keyboard.fuzzy_prefix_suggest(d, l, "keyboar", 8)
     assert completion[0].0 == "keyboard"
     assert completion[0].1 == 0
 
-    let transposed = kb.keyboard.fuzzy_prefix_suggest(d, l.clone(), "kyeboard", 8)
+    let transposed = kb.keyboard.fuzzy_prefix_suggest(d, l, "kyeboard", 8)
     assert fz_has_word(transposed, "keyboard")
     assert fz_cost_of(transposed, "keyboard") == SPATIAL_TRANSPOSE_COST.to_i64()
 
     let neighbour = kb.dictionary.load_text(.En, "yest 100\nbest 100\n")
-    let ranked = kb.keyboard.fuzzy_prefix_suggest(neighbour, l.clone(), "test", 4)
+    let ranked = kb.keyboard.fuzzy_prefix_suggest(neighbour, l, "test", 4)
     assert ranked.len() == 2
     assert ranked[0].0 == "yest"
     assert ranked[1].0 == "best"
@@ -45,7 +45,7 @@ test "fuzzy prefix exact completions cost zero and typos use layout geometry" {
 
     let ru = kb.dictionary.load_text(.Ru, "вечером 3000\nвечер 2000\nвеер 500\nвеером 400\n")
     let rl = kb.layout.layout(.Ru)
-    let ru_res = kb.keyboard.fuzzy_prefix_suggest(ru, rl.clone(), "веером", 8)
+    let ru_res = kb.keyboard.fuzzy_prefix_suggest(ru, rl, "веером", 8)
     assert ru_res.len() > 0
     assert ru_res[0].0 == "вечером"
     assert ru_res[0].1 == SPATIAL_INDEL_COST
@@ -57,14 +57,14 @@ test "fuzzy prefix exact completions cost zero and typos use layout geometry" {
 test "fuzzy prefix budget, short words, caps, duplicates and trace counters" {
     let d = kb.dictionary.load_text(.En, "testa 100\ntestb 100\ntestc 100\ntestd 100\ntesta 500\n")
     let l = kb.layout.layout(.En)
-    assert kb.keyboard.fuzzy_prefix_suggest(d, l.clone(), "", 4).len() == 0
-    assert kb.keyboard.fuzzy_prefix_suggest(d, l.clone(), "te", 4).len() == 0
-    assert kb.keyboard.fuzzy_prefix_suggest(d, l.clone(), "test", 0).len() == 0
-    assert kb.keyboard.fuzzy_prefix_suggest(d, l.clone(), "abcdefghijklmnopqrstuvwxy", 4).len() == 0
-    let capped = kb.keyboard.fuzzy_prefix_suggest(d, l.clone(), "test", 2)
+    assert kb.keyboard.fuzzy_prefix_suggest(d, l, "", 4).len() == 0
+    assert kb.keyboard.fuzzy_prefix_suggest(d, l, "te", 4).len() == 0
+    assert kb.keyboard.fuzzy_prefix_suggest(d, l, "test", 0).len() == 0
+    assert kb.keyboard.fuzzy_prefix_suggest(d, l, "abcdefghijklmnopqrstuvwxy", 4).len() == 0
+    let capped = kb.keyboard.fuzzy_prefix_suggest(d, l, "test", 2)
     assert capped.len() == 2
     assert capped[0].0 == "testa"
-    let all = kb.keyboard.fuzzy_prefix_suggest(d, l.clone(), "test", 16)
+    let all = kb.keyboard.fuzzy_prefix_suggest(d, l, "test", 16)
     assert all.len() == 4
     for i in 0..all.len() {
         for j in (i + 1)..all.len() {
@@ -72,7 +72,7 @@ test "fuzzy prefix budget, short words, caps, duplicates and trace counters" {
         }
     }
     let distant = kb.dictionary.load_text(.En, "keyboard 5000\n")
-    let none = kb.keyboard.fuzzy_prefix_suggest(distant.clone(), l.clone(), "qqqqqq", 4)
+    let none = kb.keyboard.fuzzy_prefix_suggest(distant, l, "qqqqqq", 4)
     assert none.len() == 0
 
     provide { std.sys.Host } {

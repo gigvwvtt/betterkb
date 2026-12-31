@@ -76,7 +76,7 @@ pub fn candidate_guard(ctx: CandidateGuardContext, typed_lc: str, cand_lc: str, 
 }
 
 fn phrase_next_word_check(k: Keyboard, context_before: str, cand_lc: str) -> (bool, bool) {
-    let parts = kb.text.split_ws(cand_lc.clone())
+    let parts = kb.text.split_ws(cand_lc)
     if parts.len() != 2 {
         return (true, false)
     }
@@ -85,18 +85,18 @@ fn phrase_next_word_check(k: Keyboard, context_before: str, cand_lc: str) -> (bo
     match k.lang {
         .Ru => match k.ru_next.model {
             .Some(model) => {
-                let bigram = model.bigram_rank(first.clone(), second.clone())
-                let prev = kb.row_logic.previous_word(context_before.clone())
+                let bigram = model.bigram_rank(first, second)
+                let prev = kb.row_logic.previous_word(context_before)
                 let has_prev = prev is .Some(_)
                 let trigram = match prev {
-                    .Some(p) => model.trigram_rank(p, first.clone(), second.clone()),
+                    .Some(p) => model.trigram_rank(p, first, second),
                     .None => -1,
                 }
                 let ok = phrase_next_word_ok(bigram, trigram, has_prev, true, false)
                 (true, ok)
             }
             .None => {
-                let strong = kb.row_logic.split_fits(cand_lc.clone(), context_before.clone(), k.ru_dict, k.ru_next)
+                let strong = kb.row_logic.split_fits(cand_lc, context_before, k.ru_dict, k.ru_next)
                 let ok = phrase_next_word_ok(-1, -1, false, false, strong)
                 (true, ok)
             }
@@ -109,10 +109,10 @@ fn phrase_next_word_check(k: Keyboard, context_before: str, cand_lc: str) -> (bo
 }
 
 pub fn phrase_candidate_guard(k: Keyboard, typed_lc: str, cand_lc: str, context_before: str) -> KeepReason {
-    if !is_multiword(cand_lc.clone()) {
+    if !is_multiword(cand_lc) {
         return .Acceptable
     }
-    let check = phrase_next_word_check(k, context_before.clone(), cand_lc.clone())
+    let check = phrase_next_word_check(k, context_before, cand_lc)
     let input = PhraseGuardInput {
         typed_lc: typed_lc.clone()
         cand_lc: cand_lc.clone()

@@ -44,8 +44,8 @@ pub fn insert_accent(mut k: Keyboard, text: str) {
     clear_word_taps(mut k)
     let eff = effective_shift(k)
     let out = match eff {
-        .CapsLock => kb.text.upper(text.clone()),
-        .Single => kb.text.cap_first(text.clone()),
+        .CapsLock => kb.text.upper(text),
+        .Single => kb.text.cap_first(text),
         .Off => text.clone(),
     }
     k.editor.insert(out)
@@ -64,7 +64,7 @@ pub fn tap_key(mut k: Keyboard, label: str) -> bool {
         let bounds = current_word_bounds(k)
         let word = if bounds.0 < bounds.1 { kb.text.char_slice(k.editor.text, bounds.0, bounds.1) } else { "" }
         log_event(mut k, .Debug, "typing", "tap", [
-            kb.logging.text("label", label.clone()),
+            kb.logging.text("label", label),
             kb.logging.float("dx", k.tap_dx),
             kb.logging.float("dy", k.tap_dy),
             kb.logging.flag("ok", ok),
@@ -75,7 +75,7 @@ pub fn tap_key(mut k: Keyboard, label: str) -> bool {
             kb.logging.uint("text_len", kb.text.char_count(k.editor.text)),
             kb.logging.uint("count", k.candidates.len()),
             kb.logging.text("cands", join_words(k.candidates.view_of())),
-            kb.logging.text("perf", k.perf.clone()),
+            kb.logging.text("perf", k.perf),
         ])
     }
     ok
@@ -123,7 +123,7 @@ fn tap_key_impl(mut k: Keyboard, label: str) -> bool {
         }
         // digits, symbols and punctuation
         if kb.text.is_digit_cp(c) {
-            k.editor.insert(label.clone())
+            k.editor.insert(label)
             history_invalidate(mut k)
             k.swipe = .None
             k.has_autocorrect = false
@@ -171,12 +171,12 @@ fn tap_punctuation(mut k: Keyboard, label: str) -> bool {
     let prev_start = mut_prev_start
     let prev_end = mut_prev_end
     if !did {
-        stage_learn(mut k, word_before.clone())
+        stage_learn(mut k, word_before)
     } else {
         flush_pending_learn(mut k)
     }
     clear_word_taps(mut k)
-    let smart = k.settings.smart_space && smart_space_punct(label.clone())
+    let smart = k.settings.smart_space && smart_space_punct(label)
     if smart {
         let cursor = k.editor.sel_end
         if cursor > 0 && kb.text.is_ws_cp(kb.text.cp_index(k.editor.text, cursor - 1)) {
@@ -208,11 +208,11 @@ fn tap_punctuation(mut k: Keyboard, label: str) -> bool {
     if kb.logging.Log.wants(k.log, .Debug) {
         log_event(mut k, .Debug, "typing", "commit", [
             kb.logging.text("trigger", "punct"),
-            kb.logging.text("label", label.clone()),
-            kb.logging.text("typed", word_before.clone()),
+            kb.logging.text("label", label),
+            kb.logging.text("typed", word_before),
             kb.logging.flag("autocorrect", did),
-            kb.logging.text("from", k.autocorrect_from.clone()),
-            kb.logging.text("to", k.autocorrect_to.clone()),
+            kb.logging.text("from", k.autocorrect_from),
+            kb.logging.text("to", k.autocorrect_to),
             kb.logging.uint("count", k.candidates.len()),
             kb.logging.text("cands", join_words(k.candidates.view_of())),
             kb.logging.text("lang", k.lang.code()),
@@ -326,7 +326,7 @@ pub fn space(mut k: Keyboard) -> bool {
         history_abort_commit(mut k)
     }
     if !did {
-        stage_learn(mut k, word_before.clone())
+        stage_learn(mut k, word_before)
     } else {
         flush_pending_learn(mut k)
     }
@@ -346,10 +346,10 @@ pub fn space(mut k: Keyboard) -> bool {
     if kb.logging.Log.wants(k.log, .Debug) {
         log_event(mut k, .Debug, "typing", "commit", [
             kb.logging.text("trigger", "space"),
-            kb.logging.text("typed", word_before.clone()),
+            kb.logging.text("typed", word_before),
             kb.logging.flag("autocorrect", did),
-            kb.logging.text("from", k.autocorrect_from.clone()),
-            kb.logging.text("to", k.autocorrect_to.clone()),
+            kb.logging.text("from", k.autocorrect_from),
+            kb.logging.text("to", k.autocorrect_to),
             kb.logging.uint("count", k.candidates.len()),
             kb.logging.text("cands", join_words(k.candidates.view_of())),
             kb.logging.text("lang", k.lang.code()),

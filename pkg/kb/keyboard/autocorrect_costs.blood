@@ -508,11 +508,11 @@ pub fn fold_digraphs(s: str) -> str {
 pub fn exact_match_quality(typed_raw: str, typed_lc: str, cand_raw: str, cand_lc: str, cand_count: u64) -> ExactMatchQuality {
     let lc_equal = typed_lc == cand_lc
     let raw_equal = typed_raw == cand_raw && lc_equal
-    let t_acc = fold_accents(typed_lc.clone())
-    let c_acc = fold_accents(cand_lc.clone())
+    let t_acc = fold_accents(typed_lc)
+    let c_acc = fold_accents(cand_lc)
     let accent_diff = !lc_equal && t_acc == c_acc
-    let t_dig = fold_digraphs(t_acc.clone())
-    let c_dig = fold_digraphs(c_acc.clone())
+    let t_dig = fold_digraphs(t_acc)
+    let c_dig = fold_digraphs(c_acc)
     let digraph_diff = !lc_equal && !accent_diff && t_dig == c_dig
     let near = lc_equal || accent_diff || digraph_diff
     let case_diff = lc_equal && typed_raw != cand_raw

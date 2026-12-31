@@ -207,7 +207,7 @@ test "choice and learned capture undo redo restore exact old and new state" {
     let last_key = "${kb.swipe_rank.LAST}пир"
     assert s.counts.lookup(key.clone()) is .Some(1)
     assert s.last.lookup(last_key.clone()) is .Some("мир")
-    kb.swipe_rank.apply_undo(mut s, cu.clone())
+    kb.swipe_rank.apply_undo(mut s, cu)
     assert s.counts.len() == 0
     assert s.last.len() == 0
     kb.swipe_rank.apply_redo(mut s, cu)
@@ -225,7 +225,7 @@ test "choice and learned capture undo redo restore exact old and new state" {
     assert l.tick == 0
     assert l.count("a b") == 1
     assert l.count("b c") == 0
-    kb.nextword.apply_undo(mut l, lu.clone())
+    kb.nextword.apply_undo(mut l, lu)
     assert l.tick == old_tick
     assert l.count("a b") == 1
     assert l.count("b c") == 1
@@ -247,7 +247,7 @@ test "manual prediction pick invalidates receipt and is not silently reverted" {
         let mut_chosen = ""
         for i in 0..k.candidates.len() {
             let c = k.candidates[i].clone()
-            if kb.text.lower(c.clone()) != "прив" {
+            if kb.text.lower(c) != "прив" {
                 mut_idx = i.to_i64()
                 mut_chosen = c
                 break
@@ -270,7 +270,7 @@ test "manual prediction pick invalidates receipt and is not silently reverted" {
 test "swipe commit backspace rejection restores pre-text and respects incognito" {
     provide { std.sys.Host } {
         let st = rt_defaults()
-        let k = kb.keyboard.load("data", st.clone())?
+        let k = kb.keyboard.load("data", st)?
         kb.keyboard.set_language(mut k, .Ru)
         rt_type(mut k, "дом")
         let _ = kb.keyboard.tap_key(mut k, "space")
@@ -434,7 +434,7 @@ test "previous word deferred learning survives autocorrect rollback" {
 test "rolled back learned state persists consistently across restart" {
     provide { std.sys.Host } {
         let st = rt_defaults()
-        let k = kb.keyboard.load("data", st.clone())?
+        let k = kb.keyboard.load("data", st)?
         kb.keyboard.set_language(mut k, .Ru)
         rt_type(mut k, "я")
         let _ = kb.keyboard.tap_key(mut k, "space")
@@ -462,7 +462,7 @@ test "rolled back learned state persists consistently across restart" {
 test "candidate bar top word matches space autocorrect commit" {
     provide { std.sys.Host } {
         let st = rt_defaults()
-        let k = kb.keyboard.load("data", st.clone())?
+        let k = kb.keyboard.load("data", st)?
         kb.keyboard.set_language(mut k, .Ru)
         rt_type(mut k, "веером")
         assert k.candidates.len() > 0

@@ -21,10 +21,10 @@ fn log_row_rule(mut k: Keyboard, rule: str, selected: u64, decision: i64, count:
     if !kb.logging.Log.wants(k.log, .Debug) {
         return
     }
-    let n = kb.text.char_count(text.clone())
+    let n = kb.text.char_count(text)
     let tail = if n > 24 { kb.text.char_slice(text, n - 24, n) } else { text.clone() }
     let _ = kb.logging.Log.emit(mut k.log, .Debug, "row_rules", "decision", [
-        kb.logging.text("rule", rule.clone()),
+        kb.logging.text("rule", rule),
         kb.logging.uint("selected", selected),
         kb.logging.int("index", decision),
         kb.logging.uint("count", count),
@@ -53,7 +53,7 @@ pub fn enforce_row_top(mut k: Keyboard, move entries: Vec<str>, text: str) -> Ve
             if idx == 0 || idx >= n {
                 return entries
             }
-            log_row_rule(mut k, d.rule.clone(), 0, idx.to_i64(), n, text)
+            log_row_rule(mut k, d.rule, 0, idx.to_i64(), n, text)
             let out: Vec<str> = [entries[idx].clone()]
             let i: u64 = 0
             while i < n {
@@ -80,7 +80,7 @@ pub fn enforce_selection(mut k: Keyboard, entries: [str], selected: u64, text: s
         .Some(d) => {
             let idx = d.index
             if idx < entries.len() {
-                log_row_rule(mut k, d.rule.clone(), selected, idx.to_i64(), entries.len(), text)
+                log_row_rule(mut k, d.rule, selected, idx.to_i64(), entries.len(), text)
                 idx
             } else {
                 selected

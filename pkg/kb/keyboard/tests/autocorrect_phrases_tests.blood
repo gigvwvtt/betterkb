@@ -137,7 +137,7 @@ test "edit class features rerank equal spatial candidates" {
     let typed = typed_cost_probe("teh")
     let transposed = cand_cost_probe("the", SPATIAL_TRANSPOSE_COST)
     let boundary = cand_cost_probe("tea", SPATIAL_TRANSPOSE_COST)
-    assert candidate_confidence(transposed, typed.clone()) > candidate_confidence(boundary, typed)
+    assert candidate_confidence(transposed, typed) > candidate_confidence(boundary, typed)
 }
 
 test "phrase guards enforce length single letters space cap weak language next word and ru splits" {
@@ -195,7 +195,7 @@ test "quoted typos commit with quotes while contractions hyphens urls and quoted
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let ru = kb.keyboard.load("data", st.clone())?
+        let ru = kb.keyboard.load("data", st)?
         kb.keyboard.set_language(mut ru, .Ru)
         kb.keyboard.set_incognito(mut ru, true)
         let en = kb.keyboard.load("data", st)?
@@ -214,7 +214,7 @@ test "quoted typos commit with quotes while contractions hyphens urls and quoted
         }
         let ru_keep = ["\"привет\"", "\"кряква\"", "«привет»", "кто-то", "что-нибудь", "приветмир", "https://example.com", "тест@mail.ru"]
         for w in ru_keep {
-            ru.editor.set_text(w.clone())
+            ru.editor.set_text(w)
             let _ = kb.keyboard.commit_current_word(mut ru)
             assert ru.editor.text == w
         }
@@ -228,7 +228,7 @@ test "quoted typos commit with quotes while contractions hyphens urls and quoted
         assert en.editor.text == "\"keyboard\""
         let en_keep = ["don't", "can't", "it's", "we'll", "well-known", "\"zephyr\"", "\"hello\"", "\"don't\"", "wellknown", "https://example.com", "user@example.com"]
         for w in en_keep {
-            en.editor.set_text(w.clone())
+            en.editor.set_text(w)
             let _ = kb.keyboard.commit_current_word(mut en)
             assert en.editor.text == w
         }

@@ -37,7 +37,7 @@ pub fn real_word(dict: kb.dictionary.Dict, user_words: Set<str>, blocked: kb.blo
         return false
     }
     let lc = lower(word)
-    if user_word(user_words, word) || user_word(user_words, lc.clone()) {
+    if user_word(user_words, word) || user_word(user_words, lc) {
         return true
     }
     dictionary_word(dict, lc)
@@ -45,7 +45,7 @@ pub fn real_word(dict: kb.dictionary.Dict, user_words: Set<str>, blocked: kb.blo
 
 fn engine_knows(dict: kb.dictionary.Dict, word: str) -> bool {
     let lc = lower(word)
-    dict.contains(lc.clone()) || dict.spelling_of(lc).is_some()
+    dict.contains(lc) || dict.spelling_of(lc).is_some()
 }
 
 priv fn split_spaces(s: str) -> Vec<str> {
@@ -78,7 +78,7 @@ pub fn is_junk(word: str, typed: str, dict: kb.dictionary.Dict, user_words: Set<
                 return true
             }
         }
-        if !letter_word(lc.clone()) && !dictionary_word(dict, lc.clone()) && !user_word(user_words, p) && !user_word(user_words, lc) {
+        if !letter_word(lc) && !dictionary_word(dict, lc) && !user_word(user_words, p) && !user_word(user_words, lc) {
             return true
         }
     }
@@ -229,7 +229,7 @@ pub fn corrections(entries: [str], selected: u64, dict: kb.dictionary.Dict, user
                 mut_str3 = kb.text.cap_first(mut_str3)
             }
         }
-        let cased = in_case_of(mut_words.view_of(), mut_str3.clone())
+        let cased = in_case_of(mut_words.view_of(), mut_str3)
         if !vec_eq(cased.view_of(), mut_words.view_of()) {
             let idx = index_ignoring_case(cased.view_of(), mut_str3)
             mut_sel = if idx > 0 { idx.to_u64() } else { 0 }

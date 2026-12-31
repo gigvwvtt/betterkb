@@ -232,8 +232,8 @@ pub fn Dict.split_pair(d: Dict, word: str, min_rank: f64) -> Option<(str, str)> 
     while pos <= n - 3 {
         let a = kb.text.char_slice(word, 0, pos)
         let b = kb.text.char_slice(word, pos, n)
-        match d.lookup(a.clone()) {
-            .Some(ia) => match d.lookup(b.clone()) {
+        match d.lookup(a) {
+            .Some(ia) => match d.lookup(b) {
                 .Some(ib) => {
                     if d.entry_rank_score(ia) >= min_rank && d.entry_rank_score(ib) >= min_rank {
                         return .Some((a, b))

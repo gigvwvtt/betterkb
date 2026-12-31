@@ -81,7 +81,7 @@ pub fn Blocked.set_junk(mut b: Blocked, text: str) {
             continue
         }
         let token = canonical_word(s)
-        if token.is_empty() || out_set.contains_str(token.clone()) {
+        if token.is_empty() || out_set.contains_str(token) {
             continue
         }
         let _ = out_set.insert(token.clone())
@@ -119,7 +119,7 @@ fn user_has(user_words: Set<str>, word: str) -> bool {
     if lc.is_empty() {
         return false
     }
-    user_words.contains_str(word) || user_words.contains_str(lc.clone()) || user_words.contains_str(kb.text.cap_first(lc))
+    user_words.contains_str(word) || user_words.contains_str(lc) || user_words.contains_str(kb.text.cap_first(lc))
 }
 
 /// Keep words that are not blocked and not junk (unless the user added them).

@@ -276,7 +276,7 @@ test "multiple space punctuation repeats any trailing punctuation sign" {
             for c in "привет".chars() {
                 let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
             }
-            let _ = kb.keyboard.tap_key(mut k, sign.clone())
+            let _ = kb.keyboard.tap_key(mut k, sign)
             assert kb.keyboard.text_of(k) == "привет${sign}"
             let _ = kb.keyboard.tap_key(mut k, "space")
             assert kb.keyboard.text_of(k) == "привет${sign} "

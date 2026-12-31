@@ -119,15 +119,15 @@ priv fn log_autocorrect(mut k: Keyboard, typed: str, known: bool, typed_count: u
         return
     }
     let fields = [
-        kb.logging.text("typed", typed.clone()),
+        kb.logging.text("typed", typed),
         kb.logging.flag("known", known),
         kb.logging.uint("typed_count", typed_count),
         kb.logging.uint("maxd", maxd),
-        kb.logging.text("cand", cand.clone()),
+        kb.logging.text("cand", cand),
         kb.logging.uint("cand_count", cand_count),
         kb.logging.uint("cost", cost),
         kb.logging.flag("accepted", accepted),
-        kb.logging.text("gate", reason.clone()),
+        kb.logging.text("gate", reason),
         kb.logging.text("lang", k.lang.code()),
         kb.logging.uint("blocked", k.blocked.set.len()),
     ]
@@ -135,20 +135,20 @@ priv fn log_autocorrect(mut k: Keyboard, typed: str, known: bool, typed_count: u
 }
 
 fn apply_correction(mut k: Keyboard, start: u64, end: u64, word: str, lc: str, best: str, learn: bool, context_before: str) -> bool {
-    let corrected = preserve_case(word.clone(), lc, best)
+    let corrected = preserve_case(word, lc, best)
     if corrected == word {
         return false
     }
     let suffix_len = if k.editor.sel_end > end { k.editor.sel_end - end } else { 0 }
     let suffix = if suffix_len > 0 { kb.text.char_slice(k.editor.text, end, k.editor.sel_end) } else { "" }
-    let with_quotes = reattach_trailing_quotes(corrected.clone(), suffix)
+    let with_quotes = reattach_trailing_quotes(corrected, suffix)
     k.editor.replace_range(start, end + suffix_len, with_quotes.clone())
     if learn && can_learn(k) {
         kb.swipe_rank.record_typed_choice(mut k.choices, context_before, word, corrected)
     }
     k.has_autocorrect = true
     k.autocorrect_start = start
-    k.autocorrect_end = start + kb.text.char_count(with_quotes.clone())
+    k.autocorrect_end = start + kb.text.char_count(with_quotes)
     k.autocorrect_from = "${word}${suffix}"
     k.autocorrect_to = with_quotes
     true
@@ -176,7 +176,7 @@ pub fn commit_current_word(mut k: Keyboard) -> bool {
 }
 
 fn commit_known_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str, wlen: u64, context_before: str) -> bool {
-    let typed = typed_word(k, lc.clone())
+    let typed = typed_word(k, lc)
     let maxd = autocorrect_max_dist(wlen)
     if typed.user || typed.count == 0 || typed.log_freq >= AUTOCORRECT_COMMON_LOG_FREQ {
         let reason = if typed.user {
@@ -189,9 +189,9 @@ fn commit_known_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str, 
         log_autocorrect(mut k, word, true, typed.count, maxd, "", 0, 0, false, reason)
         return false
     }
-    let candidates = autocorrect_known_candidates(mut k, lc.clone(), 8)
+    let candidates = autocorrect_known_candidates(mut k, lc, 8)
     let log_on = kb.logging.Log.wants(k.log, .Debug)
-    let picked = pick_correction(k, typed, lc.clone(), candidates, true, log_on, context_before)
+    let picked = pick_correction(k, typed, lc, candidates, true, log_on, context_before)
     match picked.best {
         .Some(best) => {
             log_autocorrect(mut k, word, true, typed.count, maxd, best.word, best.count, best.cost, true, "known_rare")
@@ -209,11 +209,11 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
     let log_on = kb.logging.Log.wants(k.log, .Debug)
     // WaveRowLogic.enforce(learned-choice): consistently typed replacement
     // wins over fuzzy candidates (WaveSwipeRank.typedChoice).
-    let prev = kb.row_logic.previous_word(context_before.clone())
+    let prev = kb.row_logic.previous_word(context_before)
     let chosen: Option<str> = .None
-    match kb.swipe_rank.typed_choice(k.choices, lc.clone(), prev) {
+    match kb.swipe_rank.typed_choice(k.choices, lc, prev) {
         .Some(v) => {
-            if word_allowed(k, v.clone()) {
+            if word_allowed(k, v) {
                 chosen = .Some(v)
             }
         }
@@ -224,13 +224,13 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
             .Some(v) => v
             .None => return false
         }
-        let count = if log_on { log_word_count(k, best.clone()) } else { 0 }
+        let count = if log_on { log_word_count(k, best) } else { 0 }
         log_autocorrect(mut k, word, false, 0, maxd1, best, count, 0, true, "typed_choice")
         return apply_correction(mut k, start, end, word, lc, best, true, context_before)
     }
-    let typed = typed_word(k, lc.clone())
-    let tier1 = autocorrect_tier1(mut k, lc.clone())
-    let p1 = pick_correction(k, typed, lc.clone(), tier1, false, log_on, context_before.clone())
+    let typed = typed_word(k, lc)
+    let tier1 = autocorrect_tier1(mut k, lc)
+    let p1 = pick_correction(k, typed, lc, tier1, false, log_on, context_before)
     let mut_best: Option<CandidateWord> = p1.best
     let mut_reason = p1.last_reason
     let mut_word = p1.last_word
@@ -239,8 +239,8 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
     let mut_accepted: Vec<CandidateWord> = p1.accepted
     let mut_maxd = maxd1
     if mut_best is .None && wlen >= AUTOCORRECT_WIDE_MIN_LEN {
-        let tier2 = autocorrect_tier2(mut k, lc.clone())
-        let p2 = pick_correction(k, typed, lc.clone(), tier2, false, log_on, context_before.clone())
+        let tier2 = autocorrect_tier2(mut k, lc)
+        let p2 = pick_correction(k, typed, lc, tier2, false, log_on, context_before)
         mut_best = p2.best
         mut_reason = p2.last_reason
         mut_word = p2.last_word
@@ -273,7 +273,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
                     i += 1
                 }
                 if mut_selected > 0 {
-                    let adjusted = kb.keyboard.context_choice_index(mut k, entries.view_of(), mut_selected, context_before.clone())
+                    let adjusted = kb.keyboard.context_choice_index(mut k, entries.view_of(), mut_selected, context_before)
                     if adjusted != mut_selected && adjusted >= 1 && adjusted < entries.len() {
                         let want = entries[adjusted].clone()
                         let j: u64 = 0
@@ -298,13 +298,13 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
 }
 
 fn commit_word(mut k: Keyboard, start: u64, end: u64, move word: str) -> bool {
-    let shape = word_shape_guard(word.clone())
+    let shape = word_shape_guard(word)
     if shape != .Acceptable {
         log_autocorrect(mut k, word, false, 0, 0, "", 0, 0, false, keep_reason_name(shape))
         return false
     }
-    let lc = kb.text.lower(word.clone())
-    let wlen = kb.text.char_count(lc.clone())
+    let lc = kb.text.lower(word)
+    let wlen = kb.text.char_count(lc)
     if wlen == 0 {
         log_autocorrect(mut k, word, false, 0, 0, "", 0, 0, false, "empty")
         return false
@@ -317,12 +317,12 @@ fn commit_word(mut k: Keyboard, start: u64, end: u64, move word: str) -> bool {
         log_autocorrect(mut k, word, false, 0, 0, "", 0, 0, false, "url_or_path")
         return false
     }
-    if !spatial_gate_allows(k, word.clone()) {
+    if !spatial_gate_allows(k, word) {
         log_autocorrect(mut k, word, false, 0, autocorrect_max_dist(wlen), "", 0, 0, false, "spatial_gate")
         return false
     }
     let context_before = kb.text.char_slice(k.editor.text, 0, start)
-    let known = dict_contains(k, lc.clone())
+    let known = dict_contains(k, lc)
     if known {
         return commit_known_word(mut k, start, end, word, lc, wlen, context_before)
     }

@@ -233,8 +233,8 @@ fn ensure_spatial_cache(mut k: Keyboard) {
     }
     let l = layout(k)
     let matrix = match k.lang {
-        .Ru => spatial_matrix(k.ru_dict, l.clone()),
-        .En => spatial_matrix(k.en_dict, l.clone()),
+        .Ru => spatial_matrix(k.ru_dict, l),
+        .En => spatial_matrix(k.en_dict, l),
     }
     k.spatial_cache = .Some(SpatialCache {
         lang: k.lang,

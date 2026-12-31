@@ -118,19 +118,19 @@ test "blocked swipe candidate is removed from active picker variants" {
         assert bl_swipe_ru(mut k, "мама")
         assert k.candidates.len() >= 1
         let top = k.candidates[0].clone()
-        block_word(mut k, top.clone())
-        assert !bl_has(k.candidates, top.clone())
+        block_word(mut k, top)
+        assert !bl_has(k.candidates, top)
         match k.swipe.clone() {
             .Some(s) => {
-                assert !bl_has(s.candidates, top.clone())
+                assert !bl_has(s.candidates, top)
             }
             .None => {}
         }
         // Choosing from the filtered session can never pick the blocked word.
         if !k.candidates.is_empty() {
             assert choose_candidate(mut k, 0)
-            assert kb.text.lower(text_of(k).trim()) != kb.text.lower(top.clone())
-            assert !bl_has(k.candidates, top.clone())
+            assert kb.text.lower(text_of(k).trim()) != kb.text.lower(top)
+            assert !bl_has(k.candidates, top)
         }
 
         // A fresh swipe after unblock restores normal ranking.

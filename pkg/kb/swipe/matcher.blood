@@ -618,7 +618,7 @@ fn match_candidates(d: kb.dictionary.Dict, l: SwipeLayout, raw_x: [f64], raw_y: 
                                 let dev = kb.swipe_geom.maximum_deviation(gx, gy, mut_word_shape.x, mut_word_shape.y, mut_word_shape.points)
                                 mut_score += dev * 0.35
                             }
-                            mut_common.add(entry.text.clone(), mut_score, err, ord)
+                            mut_common.add(entry.text, mut_score, err, ord)
                         }
                     }
                 } else {
@@ -630,7 +630,7 @@ fn match_candidates(d: kb.dictionary.Dict, l: SwipeLayout, raw_x: [f64], raw_y: 
                                 let dev = kb.swipe_geom.maximum_deviation(gx, gy, mut_word_shape.x, mut_word_shape.y, mut_word_shape.points)
                                 mut_score += dev * 0.35
                             }
-                            mut_rare.add(entry.text.clone(), mut_score, err, ord)
+                            mut_rare.add(entry.text, mut_score, err, ord)
                         }
                     }
                 }

@@ -130,10 +130,10 @@ pub fn phrase_guard(input: PhraseGuardInput) -> PhraseGuard {
     if kb.text.char_count(input.typed_lc) < AUTOCORRECT_MULTIWORD_MIN_LEN {
         return .TooShort
     }
-    if consecutive_single_letter_words(input.cand_lc.clone()) {
+    if consecutive_single_letter_words(input.cand_lc) {
         return .ConsecutiveSingle
     }
-    if space_edit_count(input.typed_lc.clone(), input.cand_lc.clone()) > AUTOCORRECT_MULTIWORD_MAX_SPACE_EDITS {
+    if space_edit_count(input.typed_lc, input.cand_lc) > AUTOCORRECT_MULTIWORD_MAX_SPACE_EDITS {
         return .SpaceEditCap
     }
     if !language_weight_allows_space(input.language_weight) {
@@ -142,7 +142,7 @@ pub fn phrase_guard(input: PhraseGuardInput) -> PhraseGuard {
     if input.next_word_required && !input.next_word_ok {
         return .NextWordWeak
     }
-    let parts = kb.text.split_ws(input.cand_lc.clone())
+    let parts = kb.text.split_ws(input.cand_lc)
     if parts.len() != 2 {
         return .PhraseShape
     }
@@ -239,7 +239,7 @@ pub fn split_trailing_quotes(s: str) -> (str, str) {
     while mut_cut > 0 && is_quote_cp(kb.text.cp_index(s, mut_cut - 1)) {
         mut_cut -= 1
     }
-    (kb.text.char_slice(s.clone(), 0, mut_cut), kb.text.char_slice(s, mut_cut, n))
+    (kb.text.char_slice(s, 0, mut_cut), kb.text.char_slice(s, mut_cut, n))
 }
 
 fn has_apostrophe(s: str) -> bool {
@@ -253,7 +253,7 @@ pub fn reattach_trailing_quotes(core: str, trailing: str) -> str {
     if trailing.is_empty() {
         return core.clone()
     }
-    if !has_apostrophe(trailing.clone()) || !has_apostrophe(core.clone()) {
+    if !has_apostrophe(trailing) || !has_apostrophe(core) {
         return "${core}${trailing}"
     }
     let out = core.clone()

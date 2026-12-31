@@ -65,7 +65,7 @@ test "fuzzy prefix respects blocked words and guards accepted autocorrect" {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
         let _ = st.set_bool("emoji_suggestions", false)
-        let ru = kb.keyboard.load("data", st.clone())?
+        let ru = kb.keyboard.load("data", st)?
         kb.keyboard.set_language(mut ru, .Ru)
         kb.keyboard.insert_text(mut ru, "веером")
         assert fzc_has_word(ru.candidates, "вечером")

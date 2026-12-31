@@ -152,7 +152,7 @@ pub fn normalize_token(s: str) -> str {
 fn normalize_tokens_limit(tokens: [str], limit: u64) -> Vec<str> {
     let out: Vec<str> = []
     for t in tokens {
-        let n = normalize_token(t.clone())
+        let n = normalize_token(t)
         if !n.is_empty() {
             out.push(n)
         }
@@ -186,7 +186,7 @@ pub fn recent_tokens(text: str, limit: u64) -> Vec<str> {
             out = []
             pending_reset = false
         }
-        let tok = normalize_token(raw.clone())
+        let tok = normalize_token(raw)
         if !tok.is_empty() {
             out.push(tok)
         }
@@ -220,7 +220,7 @@ pub fn key_of_tokens(tokens: [str]) -> str {
         if i > 0 {
             out.push(NGRAM_SEP)
         }
-        out.push(t.clone())
+        out.push(t)
         i += 1
     }
     out
@@ -434,13 +434,13 @@ fn ngram_decay_window(mut loc: LocaleNgrams) {
                 if age >= NGRAM_DECAY_GRACE_TICKS {
                     let next = e.count / 2
                     if next > 0 {
-                        set_entry(mut loc, k.clone(), NgramEntry {
+                        set_entry(mut loc, k, NgramEntry {
                             count: next,
                             seen: e.seen,
                             recent: e.recent,
                         })
                     } else {
-                        set_entry(mut loc, k.clone(), NgramEntry { count: 0, seen: 0, recent: 0 })
+                        set_entry(mut loc, k, NgramEntry { count: 0, seen: 0, recent: 0 })
                     }
                 }
             }
@@ -457,7 +457,7 @@ fn ngram_decay_window(mut loc: LocaleNgrams) {
         match loc.entries.lookup(k.clone()) {
             .Some(e) => {
                 if e.recent != 0 {
-                    set_entry(mut loc, k.clone(), NgramEntry {
+                    set_entry(mut loc, k, NgramEntry {
                         count: e.count,
                         seen: e.seen,
                         recent: 0,
@@ -485,7 +485,7 @@ fn trim_entries(mut loc: LocaleNgrams, max_entries: u64) {
     let protected: Set<str> = Set.new()
     let by_seen: Vec<(u64, str)> = []
     for k in loc.entries.keys_view() {
-        let e = entry_or_zero(loc, k.clone())
+        let e = entry_or_zero(loc, k)
         by_seen.push((e.seen, k.clone()))
     }
     by_seen.sort_by { a, b =>
@@ -505,7 +505,7 @@ fn trim_entries(mut loc: LocaleNgrams, max_entries: u64) {
         if protected.contains_str(k) {
             continue
         }
-        let e = entry_or_zero(loc, k.clone())
+        let e = entry_or_zero(loc, k)
         victims.push((ngram_aging_score(loc, k), e.seen, e.count, k.clone()))
     }
     victims.sort_by { a, b =>
@@ -553,7 +553,7 @@ pub fn observe_locale(mut s: NgramStore, locale: str, context: [str], word: str)
         return
     }
     let ctx = normalize_context(context)
-    let mut_loc = store_locale(s, code.clone())
+    let mut_loc = store_locale(s, code)
     mut_loc.clock += 1
     mut_loc.total += 1
     mut_loc.tick += 1
@@ -596,7 +596,7 @@ pub fn observe_locale(mut s: NgramStore, locale: str, context: [str], word: str)
 
 pub fn ngram_begin_capture(mut s: NgramStore, locale: str) {
     let code = normalize_locale(locale)
-    let mut_loc = store_locale(s, code.clone())
+    let mut_loc = store_locale(s, code)
     mut_loc.capture_edits = []
     mut_loc.capture_old_tick = mut_loc.tick
     mut_loc.capture_old_clock = mut_loc.clock
@@ -607,7 +607,7 @@ pub fn ngram_begin_capture(mut s: NgramStore, locale: str) {
 
 pub fn ngram_abort_capture(mut s: NgramStore, locale: str) {
     let code = normalize_locale(locale)
-    let mut_loc = store_locale(s, code.clone())
+    let mut_loc = store_locale(s, code)
     mut_loc.capture_active = false
     mut_loc.capture_edits = []
     put_locale(mut s, code, mut_loc)
@@ -615,7 +615,7 @@ pub fn ngram_abort_capture(mut s: NgramStore, locale: str) {
 
 pub fn ngram_take_capture(mut s: NgramStore, locale: str) -> NgramUndo {
     let code = normalize_locale(locale)
-    let mut_loc = store_locale(s, code.clone())
+    let mut_loc = store_locale(s, code)
     if !mut_loc.capture_active {
         return NgramUndo {
             captured: false,
@@ -675,7 +675,7 @@ pub fn ngram_apply_undo(mut s: NgramStore, u: NgramUndo) {
         return
     }
     let code = normalize_locale(u.locale)
-    let mut_loc = store_locale(s, code.clone())
+    let mut_loc = store_locale(s, code)
     let i = u.edits.len()
     while i > 0 {
         i -= 1
@@ -692,9 +692,9 @@ pub fn ngram_apply_redo(mut s: NgramStore, u: NgramUndo) {
         return
     }
     let code = normalize_locale(u.locale)
-    let mut_loc = store_locale(s, code.clone())
+    let mut_loc = store_locale(s, code)
     for e in u.edits {
-        apply_edit(mut mut_loc, e.clone(), false)
+        apply_edit(mut mut_loc, e, false)
     }
     mut_loc.tick = u.new_tick
     mut_loc.clock = u.new_clock
@@ -705,7 +705,7 @@ pub fn ngram_apply_redo(mut s: NgramStore, u: NgramUndo) {
 pub fn trim_store(mut s: NgramStore) {
     let codes = store_locales(s)
     for code in codes {
-        let mut_loc = store_locale(s, code.clone())
+        let mut_loc = store_locale(s, code)
         let was_active = mut_loc.capture_active
         mut_loc.capture_active = false
         if mut_loc.entries.len() > NGRAM_MAX_LOCALE {
@@ -728,7 +728,7 @@ pub fn load_entry(mut s: NgramStore, locale: str, tokens: [str], count: u64, see
         return
     }
     let code = normalize_locale(locale)
-    let mut_loc = store_locale(s, code.clone())
+    let mut_loc = store_locale(s, code)
     let key = key_of_tokens(norm.view_of())
     mut_loc.entries.insert(key, NgramEntry {
         count: count,
@@ -747,14 +747,14 @@ pub fn load_denom(mut s: NgramStore, locale: str, order: u64, context: [str], co
         return
     }
     let code = normalize_locale(locale)
-    let mut_loc = store_locale(s, code.clone())
+    let mut_loc = store_locale(s, code)
     mut_loc.denoms.insert(denom_key(order, ctx.view_of()), count)
     put_locale(mut s, code, mut_loc)
 }
 
 pub fn load_meta(mut s: NgramStore, locale: str, clock: u64, tick: u64, total: u64) {
     let code = normalize_locale(locale)
-    let mut_loc = store_locale(s, code.clone())
+    let mut_loc = store_locale(s, code)
     mut_loc.clock = clock
     mut_loc.tick = tick
     mut_loc.total = total
@@ -770,14 +770,14 @@ fn ngram_derived_denominator(loc: LocaleNgrams, order: u64, context: [str]) -> u
     }
     let mut_sum: u64 = 0
     for k in loc.entries.keys_view() {
-        let toks = key_tokens(k.clone())
+        let toks = key_tokens(k)
         if toks.len() != order {
             continue
         }
         if ctx.len() > 0 && !k.starts_with(prefix) {
             continue
         }
-        let e = entry_or_zero(loc, k.clone())
+        let e = entry_or_zero(loc, k)
         mut_sum += e.count
     }
     mut_sum
@@ -808,7 +808,7 @@ pub fn ngram_count_tokens(s: NgramStore, locale: str, tokens: [str]) -> u64 {
 pub fn ngram_count_phrase(s: NgramStore, locale: str, phrase: str) -> u64 {
     let tokens: Vec<str> = []
     for raw in kb.text.split_ws(phrase) {
-        let t = normalize_token(raw.clone())
+        let t = normalize_token(raw)
         if !t.is_empty() {
             tokens.push(t)
         }
@@ -851,7 +851,7 @@ pub fn ngram_probability_tokens(s: NgramStore, locale: str, tokens: [str]) -> f6
 pub fn ngram_probability(s: NgramStore, locale: str, phrase: str) -> f64 {
     let tokens: Vec<str> = []
     for raw in kb.text.split_ws(phrase) {
-        let t = normalize_token(raw.clone())
+        let t = normalize_token(raw)
         if !t.is_empty() {
             tokens.push(t)
         }
@@ -869,10 +869,10 @@ pub fn forget_word(mut s: NgramStore, locale: str, word: str) {
     if w.is_empty() {
         return
     }
-    let mut_loc = store_locale(s, code.clone())
+    let mut_loc = store_locale(s, code)
     let keys: Vec<str> = []
     for k in mut_loc.entries.keys_view() {
-        let toks = key_tokens(k.clone())
+        let toks = key_tokens(k)
         let mut_hit = false
         for t in toks {
             if t == w {
@@ -889,7 +889,7 @@ pub fn forget_word(mut s: NgramStore, locale: str, word: str) {
     }
     let dkeys: Vec<str> = []
     for k in mut_loc.denoms.keys_view() {
-        let ctx = denom_context(k.clone())
+        let ctx = denom_context(k)
         let mut_hit = false
         for t in ctx {
             if t == w {
@@ -962,7 +962,7 @@ fn collect_entry_scores(loc: LocaleNgrams, context: [str], mut scores: Map<str, 
             if more_pos < rest.len() {
                 continue
             }
-            let e = entry_or_zero(loc, k.clone())
+            let e = entry_or_zero(loc, k)
             add_score(mut scores, rest.clone(), e.count * n)
         }
         n -= 1
@@ -1003,7 +1003,7 @@ fn collect_pending_scores(p: PendingNgramWrites, locale: str, context: [str], mu
         let n = max_n
         while n >= 1 {
             if suffix_eq(item.context.view_of(), ctx.view_of(), n) {
-                add_score(mut scores, item.word.clone(), item.repeat * (n + 1))
+                add_score(mut scores, item.word, item.repeat * (n + 1))
                 break
             }
             n -= 1
@@ -1170,6 +1170,6 @@ pub fn apply_pending_item(mut s: NgramStore, item: PendingEvidence) {
 
 pub fn flush_items(mut s: NgramStore, p: PendingNgramWrites) {
     for item in p.items {
-        apply_pending_item(mut s, item.clone())
+        apply_pending_item(mut s, item)
     }
 }
