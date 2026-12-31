@@ -3854,12 +3854,14 @@ test "multiple space punctuation setting extends repeated double-space periods" 
 test "multiple space punctuation repeats any trailing punctuation sign" {
     provide { std.sys.Host } {
         let signs: Vec<str> = ["!", "?", "…", ",", ";", ":"]
+        let st_signs = kb.settings.defaults()
+        let _ = st_signs.set_bool("autoCapsBox", false)
+        let _ = st_signs.set_bool("smart_space", false)
+        let k = kb.keyboard.load("data", st_signs)?
+        kb.keyboard.set_language(mut k, .Ru)
         for sign in signs {
-            let st = kb.settings.defaults()
-            let _ = st.set_bool("autoCapsBox", false)
-            let _ = st.set_bool("smart_space", false)
-            let k = kb.keyboard.load("data", st)?
-            kb.keyboard.set_language(mut k, .Ru)
+            k.editor.clear()
+            kb.keyboard.trim_memory(mut k)
             for c in "привет".chars() {
                 let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
             }
