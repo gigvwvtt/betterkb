@@ -1,0 +1,155 @@
+namespace betterkb
+
+// CLI dictionary, prediction, swipe and autocorrect commands.
+
+fn cmd_dict(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+        let rest = join_from(args.clone(), mut_i + 1)
+        let parts = kb.text.split_ws(rest)
+        if parts.len() < 2 {
+            out("usage: dict LANG WORD\n")?
+            return 1
+        }
+        let cfg = match dict_config(data_dir(), parts[0].clone()) {
+            .Some(c) => c,
+            .None => {
+                out("unknown language: ${parts[0]}\n")?
+                return 1
+            }
+        }
+        let word = kb.text.lower(parts[1].clone())
+        let d = kb.dictionary.load_file_with_alphabet(cfg.0, cfg.2, cfg.1)?
+        let found = d.lookup(word.clone())
+        match found {
+            .Some(id) => {
+                let e = d.entries[id].clone()
+                let sp = match d.spelling_of(word.clone()) { .Some(s) => s, .None => "-" }
+                out("word: ${e.text}\ncount: ${e.count}\ncost: ${e.cost}\nrare: ${e.rare}\nspelling: ${sp}\nindex: ${id}\n")?
+            }
+            .None => out("not found: ${word}\n")?,
+        }
+        return 0
+}
+
+fn cmd_suggest(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+        let rest = join_from(args.clone(), mut_i + 1)
+        let parts = kb.text.split_ws(rest)
+        if parts.len() < 2 {
+            out("usage: suggest LANG PREFIX\n")?
+            return 1
+        }
+        let cfg = match dict_config(data_dir(), parts[0].clone()) {
+            .Some(c) => c,
+            .None => {
+                out("unknown language: ${parts[0]}\n")?
+                return 1
+            }
+        }
+        let d = kb.dictionary.load_file_with_alphabet(cfg.0, cfg.2, cfg.1)?
+        let s = ""
+        for w in d.suggest_prefix(kb.text.lower(parts[1].clone()), 8) {
+            s.push(w)
+            s.push("\n")
+        }
+        out(s)?
+        return 0
+}
+
+fn cmd_next(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+        let rest = join_from(args.clone(), mut_i + 1)
+        let parts = kb.text.split_ws(rest)
+        if parts.len() < 1 {
+            out("usage: next LANG TEXT...\n")?
+            return 1
+        }
+        let lang = parse_lang(parts[0].clone())
+        let text = join_from(args.clone(), mut_i + 2)
+        if kb.lang.parse_code(parts[0].clone()) is .None {
+            let cfg = match dict_config(data_dir(), parts[0].clone()) {
+                .Some(c) => c,
+                .None => {
+                    out("unknown language: ${parts[0]}\n")?
+                    return 1
+                }
+            }
+            let d = kb.dictionary.load_file_with_alphabet(cfg.0, cfg.2, cfg.1)?
+            let s = ""
+            let count: u64 = 0
+            for e in d.entries {
+                if count >= 3 {
+                    break
+                }
+                if e.rare || e.user || kb.text.char_count(e.text) < 2 {
+                    continue
+                }
+                s.push(e.text.clone())
+                s.push("\n")
+                count += 1
+            }
+            if s.is_empty() {
+                s.push("(no predictions)\n")
+            }
+            out(s)?
+            return 0
+        }
+        let k = load_keyboard(parts[0].clone())?
+        k.editor.set_text(text.clone())
+        kb.keyboard.refresh_candidates(mut k)
+        let s = ""
+        for w in k.candidates {
+            s.push(w)
+            s.push("\n")
+        }
+        if s.is_empty() {
+            s.push("(no predictions)\n")
+        }
+        out(s)?
+        let _ = lang
+        return 0
+}
+
+fn cmd_swipe(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+        let rest = join_from(args.clone(), mut_i + 1)
+        let parts = kb.text.split_ws(rest)
+        if parts.len() < 2 {
+            out("usage: swipe LANG WORD\n")?
+            return 1
+        }
+        if kb.lang.parse_code(parts[0].clone()) is .None {
+            out("swipe simulation supports ru and en; use layout/dict/suggest/next for the other 47 codes\n")?
+            return 1
+        }
+        let k = load_keyboard(parts[0].clone())?
+        let word = parts[1].clone()
+        match ideal_trace(k, word) {
+            .Some(tr) => {
+                let _ = kb.keyboard.swipe_points(mut k, tr.0.view_of(), tr.1.view_of(), 300)
+                out("text: ${kb.keyboard.text_of(k)}\n")?
+                let s = ""
+                for i in 0..k.candidates.len() {
+                    s.push("${i}. ${k.candidates[i]}\n")
+                }
+                out(s)?
+            }
+            .None => out("cannot swipe: letter outside current layout\n")?,
+        }
+        return 0
+}
+
+fn cmd_autocorrect(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+        let rest = join_from(args.clone(), mut_i + 1)
+        let parts = kb.text.split_ws(rest)
+        if parts.len() < 2 {
+            out("usage: autocorrect LANG WORD\n")?
+            return 1
+        }
+        if kb.lang.parse_code(parts[0].clone()) is .None {
+            out("autocorrect simulation supports ru and en; use dict/suggest for the other 47 codes\n")?
+            return 1
+        }
+        let k = load_keyboard(parts[0].clone())?
+        k.editor.set_text(parts[1].clone())
+        let changed = kb.keyboard.commit_current_word(mut k)
+        out("input: ${parts[1]}\noutput: ${k.editor.text}\nchanged: ${changed}\n")?
+        return 0
+}
+
