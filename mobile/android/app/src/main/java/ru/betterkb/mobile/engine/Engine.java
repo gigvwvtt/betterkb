@@ -11,10 +11,6 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -115,7 +111,7 @@ public final class Engine implements AutoCloseable {
 
     private final NativeEngine nativeEngine;
     private final EngineState state = new EngineState();
-    private final File stateFile;
+    private final EngineStateFile stateFile;
     private final Object saveLock = new Object();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private boolean dirty = false;
@@ -161,7 +157,7 @@ public final class Engine implements AutoCloseable {
     private final Runnable candidateTask;
 
     public Engine(String dataDir, String language) {
-        stateFile = new File(dataDir, "state.txt");
+        stateFile = new EngineStateFile(new File(dataDir, "state.txt"));
         long t0 = System.nanoTime();
         nativeEngine = new NativeEngine(dataDir, language);
         candidateTask = () -> {
@@ -205,20 +201,9 @@ public final class Engine implements AutoCloseable {
     }
 
     private void loadStateFile() {
-        if (!stateFile.isFile()) return;
-        try (FileInputStream in = new FileInputStream(stateFile)) {
-            byte[] buf = new byte[(int) Math.min(stateFile.length(), 4 * 1024 * 1024)];
-            int off = 0;
-            while (off < buf.length) {
-                int n = in.read(buf, off, buf.length - off);
-                if (n < 0) break;
-                off += n;
-            }
-            String state = new String(buf, 0, off, StandardCharsets.UTF_8);
-            if (nativeEngine.importState(state)) {
-                refresh();
-            }
-        } catch (IOException ignored) {
+        String saved = stateFile.read();
+        if (saved != null && nativeEngine.importState(saved)) {
+            refresh();
         }
     }
 
@@ -230,7 +215,7 @@ public final class Engine implements AutoCloseable {
 
     public void flushState() {
         mainHandler.removeCallbacks(saveTask);
-        boolean need = dirty || !stateFile.isFile();
+        boolean need = dirty || !stateFile.exists();
         dirty = false;
         if (!need || !nativeEngine.isOpen()) return;
         try {
@@ -249,22 +234,7 @@ public final class Engine implements AutoCloseable {
             long t0 = System.nanoTime();
             String state = nativeEngine.exportState();
             if (state == null || state.isEmpty()) return;
-            try {
-                File parent = stateFile.getParentFile();
-                if (parent != null && !parent.exists()) parent.mkdirs();
-                File tmp = new File(parent, stateFile.getName() + ".tmp");
-                try (FileOutputStream out = new FileOutputStream(tmp)) {
-                    out.write(state.getBytes(StandardCharsets.UTF_8));
-                    out.getFD().sync();
-                }
-                if (!tmp.renameTo(stateFile)) {
-                    try (FileOutputStream out = new FileOutputStream(stateFile)) {
-                        out.write(state.getBytes(StandardCharsets.UTF_8));
-                    }
-                    if (!tmp.delete()) tmp.deleteOnExit();
-                }
-            } catch (IOException ignored) {
-            }
+            stateFile.write(state);
             long ms = (System.nanoTime() - t0) / 1_000_000L;
             if (ms >= 4) Log.d("betterkb.perf", "saveState " + state.length() + " chars " + ms + "ms");
         }
