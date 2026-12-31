@@ -137,6 +137,7 @@ Python-инструменты (`tools/`):
 | `extract_emoji_ml.py` | достаёт `emoji_*.cereal`, `emoji_net.pt/.mlmodel`, `main_char_dictionary.txt` из `en-US.jet` и конвертирует веса в `data/ml/emoji_net_weights.bin` | `python tools/extract_emoji_ml.py [--apk PATH] [--out DIR]` |
 | `fetch_language_dicts.py` | скачивает открытые частотные словари FrequencyWords в `data/dicts/` | `python tools/fetch_language_dicts.py [--force]` |
 | `smoke_cli.py` | дымовые проверки CLI: словарь, подсказки, автокоррекция, свайп, эмодзи, раскладки, ошибки | `python tools/smoke_cli.py ./build/betterkb` |
+| `.github/workflows/bench.yml` | ручной CI-прогон замеров на чистом `ubuntu-24.04`, опционально с `compare_ref` для A/B | `gh workflow run bench.yml --ref <branch> -f compare_ref=dev` |
 | `bench_engine.py` | замеры CLI и in-process сценариев движка, сравнение с baseline | `python tools/bench_engine.py ./build/betterkb --repeats 7` |
 | `bench_interaction.py` | отдельные замеры keystroke/editor/text/layout/emoji/state и FFI/JSON границы (Python stdlib, `--self-test`) | `python tools/bench_interaction.py ./build/betterkb --ffi-lib ./build/libbetterkb_core.so --repeats 7` |
 | `ci/bench_gate.py` | обёртка гейта регрессий вокруг `bench_engine.py`, JSON/markdown отчёты | `python tools/ci/bench_gate.py --self-test` |

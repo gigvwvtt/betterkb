@@ -299,3 +299,33 @@ noisy; the dedicated 20-repeat run shows the append-prefix delta path at
 
 Note: the locally built desktop cdylib is only a benchmark target for the
 C ABI; Android APK/Gradle/JUnit work still runs in CI.
+
+## CI benchmark workflow (`workflow_dispatch`)
+
+`.github/workflows/bench.yml` runs benchmarks on a clean free GitHub-hosted
+`ubuntu-24.04` runner, without touching the developer machine. It is manual
+only (`workflow_dispatch`) and builds the CLI plus the desktop cdylib.
+
+Inputs:
+- `suite`: `both` (default), `engine`, or `interaction`
+- `repeats`: measured repetitions (default `7`)
+- `warmup`: unmeasured warmup passes (default `1`)
+- `compare_ref`: optional git ref (for example `dev` or a commit SHA) built and
+  benchmarked in the same job as `baseline` before/alongside the current ref
+
+The job uploads `betterkb-bench-results` with `current/` and, when
+`compare_ref` is set, `baseline/` folders containing `engine.json`,
+`engine.txt`, `interaction.json`, and `interaction.txt`, and writes the tables
+to the Actions step summary.
+
+```bash
+# Current branch only
+gh workflow run bench.yml --ref <branch> -f suite=both -f repeats=7
+
+# Current branch compared with dev in one job
+gh workflow run bench.yml --ref <branch> -f compare_ref=dev -f repeats=7
+gh run watch "$(gh run list --workflow bench.yml --limit 1 --json databaseId -q '.[0].databaseId')"
+
+# Download the JSON/text artifacts
+gh run download <run-id> -n betterkb-bench-results -D /tmp/bench-results
+```
