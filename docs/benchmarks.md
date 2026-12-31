@@ -111,6 +111,44 @@ refresh in this run. Swipe timing depends on the word and its candidate set.
 Process load (`next`, `autocorrect`, `layout`) is roughly 0.5-0.6 seconds per
 CLI invocation because each command reloads the dictionaries and models.
 
+## Startup data and swipe hot paths (2026-12-31)
+
+GitHub Actions run `52997164540` (`.github/workflows/bench.yml`, `suite=both`,
+`repeats=5`, `warmup=1`, `compare_ref=dev`) compared this branch with `dev` on
+the same `ubuntu-24.04` runner in one job. Medians:
+
+| scenario | dev median ms | branch median ms | delta |
+|---|---|---|---|
+| `dictionary_load_ru` | 155.374 | 84.665 | -45.5% |
+| `dictionary_load_en` | 16.890 | 10.390 | -38.5% |
+| `engine_load_next_word` | 217.513 | 130.504 | -40.0% |
+| `cli_autocorrect_veerom` | 213.311 | 138.578 | -35.0% |
+| `cli_layout_ru` | 213.107 | 126.815 | -40.5% |
+| `nextword_load_ru` | 18.621 | 15.331 | -17.7% |
+| `emoji_load_index` | 3.292 | 2.058 | -37.5% |
+| `swipe_rabota` | 3.338 | 2.462 | -26.2% |
+| `swipe_privet` | 4.299 | 2.130 | -50.4% |
+| `swipe_mama` | 1.192 | 0.698 | -41.5% |
+| `swipe_papa` | 1.185 | 0.692 | -41.6% |
+| `swipe_match_rabota` | 3.203 | 2.171 | -32.2% |
+
+The dictionary loader now parses each line from the source bytes in one pass,
+validates, lowercases, builds masks and swipe codes while reading the token,
+and fills entry, index, length and endpoint buckets without intermediate line
+views or tuples. The Russian and English lowercase tokens use direct byte
+mapping; other alphabets keep the generic path. Endpoint, prefix and length
+bucket grids are reserved before loading, and `Dict.index` is an open-addressed
+`WordIndex` that stores entry ids and compares against `Entry.text` instead of
+duplicating every word as a `Map` key. `NextModel.id_index` uses the same id-only
+index design.
+
+Swipe matching computes the sampled word error directly from the shape instead
+of writing sample vectors, exits early once a candidate exceeds its error limit
+when corner rounding cannot apply, measures word segments with `sqrt`, reuses
+pre-sized shape vectors, and compares UTF-8 prefixes and suffixes without
+allocating char vectors. The emoji index reserves its haystack capacity and
+lowercases ASCII keywords without the full case-mapping chain.
+
 ## Dictionary fuzzy index design
 
 `Dict.suggest_fuzzy` keeps UTF-8 byte-level capped OSA distance and the original
