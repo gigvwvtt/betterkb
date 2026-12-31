@@ -632,6 +632,7 @@ pub fn bkb_cycle(h: u64, delta: i32) -> u64 {
 
 /// Fleksy swipe-up dictionary toggle for an explicit word.
 /// Returns 0 none, 1 learned, 2 forgotten, 3 already in dictionary.
+/// Current/candidate word toggles may also return 4 after reverting autocorrect.
 @export("bkb_toggle_word")
 pub fn bkb_toggle_word(h: u64, word_raw: [u8]) -> u64 {
     let w = match utf8_arg(word_raw) {

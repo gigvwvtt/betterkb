@@ -1795,6 +1795,7 @@ public class KeyboardView extends View {
             case 1: return "Выучено";
             case 2: return "Забыто";
             case 3: return "Уже в словаре";
+            case 4: return "Отменено";
             default: return "";
         }
     }
@@ -1802,8 +1803,8 @@ public class KeyboardView extends View {
     private void cycleCandidateFromFlick(int delta) {
         long t0 = System.nanoTime();
         if (delta < 0) {
-            // Fleksy candidate-row routing: swipe up on the typed/current word
-            // toggles the user dictionary; with other candidates visible the
+            // Fleksy candidate-row routing: revert autocorrection first, then
+            // toggle the kept/user word; with other candidates visible the
             // gesture keeps cycling as before.
             int toggle = engine.toggleCandidateWord();
             if (toggle != 0) {
@@ -2068,8 +2069,8 @@ public class KeyboardView extends View {
         int delta = FlickGesture.delta(dyUp);
         long t0 = System.nanoTime();
         if (delta < 0) {
-            // Swipe up on the current word learns an unknown word, forgets a
-            // saved one, and re-learns a blocked one (Fleksy toggleDictionary).
+            // Swipe up reverts autocorrection first, then toggles the kept
+            // typed word (learn/forget/re-learn) on later swipes.
             int toggle = engine.toggleCurrentWord();
             if (toggle != 0) {
                 logPerf("flick delta=" + delta + " dur=" + duration
