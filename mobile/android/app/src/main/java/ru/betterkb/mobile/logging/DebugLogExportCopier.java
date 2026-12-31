@@ -59,6 +59,7 @@ public final class DebugLogExportCopier {
                 try {
                     File target = new File(destDir, source.getName());
                     Files.copy(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                    makeReadable(target);
                     files++;
                     bytes += target.length();
                 } catch (IOException | RuntimeException ex) {
@@ -123,9 +124,17 @@ public final class DebugLogExportCopier {
         if (skipEmpty && text.isEmpty()) return true;
         try (FileOutputStream out = new FileOutputStream(target, false)) {
             out.write(text.getBytes(StandardCharsets.UTF_8));
+            makeReadable(target);
             return true;
         } catch (IOException | RuntimeException ex) {
             return false;
+        }
+    }
+
+    private static void makeReadable(File file) {
+        if (file != null) {
+            //noinspection ResultOfMethodCallIgnored
+            file.setReadable(true, false);
         }
     }
 }
