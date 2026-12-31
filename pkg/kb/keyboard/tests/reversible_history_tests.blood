@@ -1,0 +1,483 @@
+namespace kb.keyboard
+
+// Tests for per-commit rollback receipts, reversible learning and restore state.
+
+fn rt_defaults() -> kb.settings.Settings {
+    let st = kb.settings.defaults()
+    let _ = st.set_bool("autoCapsBox", false)
+    st
+}
+
+fn rt_type(mut k: Keyboard, s: str) {
+    for c in s.chars() {
+        let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+    }
+}
+
+fn rt_swipe_ru(mut k: Keyboard, word: str) -> bool {
+    let sl = match kb.keyboard.swipe_layout(k) {
+        .Some(v) => v,
+        .None => return false,
+    }
+    let xs: Vec<f64> = []
+    let ys: Vec<f64> = []
+    for c in word.chars() {
+        let idx = kb.swipe.alpha_index_of(kb.text.RU_ALPHABET, c)
+        let iu = idx.to_u64()
+        let x = sl.x[iu] * sl.width
+        let y = sl.y[iu] * sl.height
+        if !xs.is_empty() {
+            let px = xs[xs.len() - 1]
+            let py = ys[ys.len() - 1]
+            for t in 1..8 {
+                let f = t.to_f64() / 8.0
+                xs.push(px + (x - px) * f)
+                ys.push(py + (y - py) * f)
+            }
+        }
+        xs.push(x)
+        ys.push(y)
+    }
+    kb.keyboard.swipe_points(mut k, xs.view_of(), ys.view_of(), 300)
+}
+
+fn rt_candidates_equal(a: Vec<str>, b: Vec<str>) -> bool {
+    if a.len() != b.len() {
+        return false
+    }
+    for i in 0..a.len() {
+        if a[i] != b[i] {
+            return false
+        }
+    }
+    true
+}
+
+test "autocorrect receipt rolls back choice learning and supports undo redo" {
+    provide { std.sys.Host } {
+        let st = rt_defaults()
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .En)
+        rt_type(mut k, "helllo")
+        assert kb.keyboard.text_of(k) == "helllo"
+        let before_cands = k.candidates.clone()
+        let before_kind = k.candidate_kind
+        let before_expanded = k.candidates_expanded
+        assert k.choices.counts.len() == 0
+        assert k.history.latest is .None
+
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "hello "
+        assert k.has_autocorrect
+        assert kb.keyboard.current_receipt(k) is .Some(_)
+        let learned_counts = k.choices.counts.len()
+        let learned_last = k.choices.last.len()
+        assert learned_counts > 0
+        assert learned_last > 0
+
+        k.settings.backspace_undo_autocorrection = true
+        let _ = kb.keyboard.tap_key(mut k, "⌫")
+        assert kb.keyboard.text_of(k) == "helllo"
+        assert !k.has_autocorrect
+        assert k.choices.counts.len() == 0
+        assert k.choices.last.len() == 0
+        assert k.candidates_expanded == before_expanded
+        assert rt_candidates_equal(k.candidates.clone(), before_cands.clone())
+        assert k.candidate_kind == before_kind
+        assert k.history.redo is .Some(_)
+        assert kb.keyboard.current_receipt(k) is .None
+
+        assert kb.keyboard.redo(mut k)
+        assert kb.keyboard.text_of(k) == "hello "
+        assert k.has_autocorrect
+        assert k.choices.counts.len() == learned_counts
+        assert k.choices.last.len() == learned_last
+        assert kb.keyboard.current_receipt(k) is .Some(_)
+
+        assert kb.keyboard.undo(mut k)
+        assert kb.keyboard.text_of(k) == "helllo"
+        assert k.choices.counts.len() == 0
+        assert k.choices.last.len() == 0
+
+        // A later edit clears the redo and never resurrects the receipt.
+        rt_type(mut k, "x")
+        assert kb.keyboard.text_of(k) == "helllox"
+        assert !kb.keyboard.redo(mut k)
+        assert kb.keyboard.current_receipt(k) is .None
+    }
+}
+
+test "autocorrect revert rolls back learned pair and redo reapplies it" {
+    provide { std.sys.Host } {
+        let st = rt_defaults()
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        rt_type(mut k, "я")
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "я "
+        assert k.ru_next.learned.count("я веером") == 0
+        assert k.ru_next.learned.count("я вечером") == 0
+
+        rt_type(mut k, "веером")
+        let before_cands = k.candidates.clone()
+        let before_kind = k.candidate_kind
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "я вечером "
+        assert k.ru_next.learned.count("я вечером") == 1
+        assert kb.keyboard.current_receipt(k) is .Some(_)
+
+        assert kb.keyboard.revert(mut k)
+        assert kb.keyboard.text_of(k) == "я веером "
+        assert k.ru_next.learned.count("я вечером") == 0
+        assert !k.has_autocorrect
+        assert k.kept_typed is .None
+        assert k.candidate_kind == before_kind
+        assert rt_candidates_equal(k.candidates.clone(), before_cands.clone())
+
+        // Redo restores the corrected word, separator and learned pair.
+        assert kb.keyboard.redo(mut k)
+        assert kb.keyboard.text_of(k) == "я вечером "
+        assert k.ru_next.learned.count("я вечером") == 1
+        assert k.has_autocorrect
+    }
+}
+
+test "punctuation commit backspace restores typed word and suggestions" {
+    provide { std.sys.Host } {
+        let st = rt_defaults()
+        let _ = st.set_bool("autocorrect_after_punctuation", true)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        rt_type(mut k, "веером")
+        assert kb.keyboard.text_of(k) == "веером"
+        let before_cands = k.candidates.clone()
+        let before_kind = k.candidate_kind
+        let _ = kb.keyboard.tap_key(mut k, ".")
+        assert kb.keyboard.text_of(k) == "вечером. "
+        assert k.has_autocorrect
+        match kb.keyboard.current_receipt(k) {
+            .Some(r) => {
+                assert r.kind == kb.keyboard.COMMIT_KIND_AUTOCORRECT
+                assert r.typed == "веером"
+                assert r.committed == "вечером"
+                assert r.separator == ". "
+            }
+            .None => assert false,
+        }
+
+        k.settings.backspace_undo_autocorrection = true
+        let _ = kb.keyboard.tap_key(mut k, "⌫")
+        assert kb.keyboard.text_of(k) == "веером"
+        assert !k.has_autocorrect
+        assert k.candidate_kind == before_kind
+        assert rt_candidates_equal(k.candidates.clone(), before_cands.clone())
+
+        assert kb.keyboard.redo(mut k)
+        assert kb.keyboard.text_of(k) == "вечером. "
+        assert k.has_autocorrect
+    }
+}
+
+test "valid known word keeps no receipt and normal backspace still deletes" {
+    provide { std.sys.Host } {
+        let st = rt_defaults()
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        rt_type(mut k, "привет")
+        assert kb.keyboard.current_receipt(k) is .None
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "привет "
+        assert kb.keyboard.current_receipt(k) is .None
+        assert !k.choices.capture_active
+        assert !k.ru_next.learned.capture_active
+        assert !k.en_next.learned.capture_active
+        k.settings.backspace_undo_autocorrection = true
+        let _ = kb.keyboard.tap_key(mut k, "⌫")
+        assert kb.keyboard.text_of(k) == "привет"
+        assert !k.has_autocorrect
+    }
+}
+
+test "choice and learned capture undo redo restore exact old and new state" {
+    let s = kb.swipe_rank.choice_store()
+    kb.swipe_rank.begin_capture(mut s)
+    kb.swipe_rank.record_typed_choice(mut s, "", "пир", "мир")
+    let cu = kb.swipe_rank.take_capture(mut s)
+    let key = "${kb.swipe_rank.TYPED}пир${kb.swipe_rank.SEP}мир"
+    let last_key = "${kb.swipe_rank.LAST}пир"
+    assert s.counts.lookup(key.clone()) is .Some(1)
+    assert s.last.lookup(last_key.clone()) is .Some("мир")
+    kb.swipe_rank.apply_undo(mut s, cu.clone())
+    assert s.counts.len() == 0
+    assert s.last.len() == 0
+    kb.swipe_rank.apply_redo(mut s, cu)
+    assert s.counts.lookup(key) is .Some(1)
+    assert s.last.lookup(last_key) is .Some("мир")
+
+    let l = kb.nextword.new_learned()
+    l.learn("a", "b")
+    l.learn("b", "c")
+    l.tick = kb.nextword.DECAY_EVERY - 1
+    let old_tick = l.tick
+    kb.nextword.begin_capture(mut l)
+    l.learn("a", "b")
+    let lu = kb.nextword.take_capture(mut l)
+    assert l.tick == 0
+    assert l.count("a b") == 1
+    assert l.count("b c") == 0
+    kb.nextword.apply_undo(mut l, lu.clone())
+    assert l.tick == old_tick
+    assert l.count("a b") == 1
+    assert l.count("b c") == 1
+    kb.nextword.apply_redo(mut l, lu)
+    assert l.tick == 0
+    assert l.count("a b") == 1
+    assert l.count("b c") == 0
+}
+
+test "manual prediction pick invalidates receipt and is not silently reverted" {
+    provide { std.sys.Host } {
+        let st = rt_defaults()
+        let _ = st.set_bool("emoji_suggestions", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        rt_type(mut k, "прив")
+        assert k.candidates.len() > 0
+        let mut_idx: i64 = -1
+        let mut_chosen = ""
+        for i in 0..k.candidates.len() {
+            let c = k.candidates[i].clone()
+            if kb.text.lower(c.clone()) != "прив" {
+                mut_idx = i.to_i64()
+                mut_chosen = c
+                break
+            }
+        }
+        assert mut_idx >= 0
+        assert kb.keyboard.choose_candidate(mut k, mut_idx.to_u64())
+        assert kb.keyboard.text_of(k) == "${mut_chosen} "
+        assert k.choices.counts.len() > 0
+        assert k.history.latest is .None
+        assert kb.keyboard.current_receipt(k) is .None
+
+        k.settings.backspace_undo_autocorrection = true
+        let _ = kb.keyboard.tap_key(mut k, "⌫")
+        assert kb.keyboard.text_of(k) == mut_chosen
+        assert k.choices.counts.len() > 0
+    }
+}
+
+test "swipe commit backspace rejection restores pre-text and respects incognito" {
+    provide { std.sys.Host } {
+        let st = rt_defaults()
+        let k = kb.keyboard.load("data", st.clone())?
+        kb.keyboard.set_language(mut k, .Ru)
+        rt_type(mut k, "дом")
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "дом "
+        let before_cands = k.candidates.clone()
+        let before_kind = k.candidate_kind
+        assert rt_swipe_ru(mut k, "мама")
+        assert kb.keyboard.text_of(k) == "дом мама "
+        assert k.candidate_kind == .Swipe
+        match kb.keyboard.current_receipt(k) {
+            .Some(r) => assert r.kind == kb.keyboard.COMMIT_KIND_SWIPE,
+            .None => assert false,
+        }
+        assert k.choices.revert.len() == 0
+
+        let _ = kb.keyboard.tap_key(mut k, "⌫")
+        assert kb.keyboard.text_of(k) == "дом "
+        assert k.editor.sel_end == 4
+        assert k.swipe is .None
+        assert !k.has_autocorrect
+        assert k.candidate_kind == before_kind
+        assert rt_candidates_equal(k.candidates.clone(), before_cands.clone())
+        assert k.choices.revert.len() == 1
+
+        // Redo restores the swipe and its session; rejecting again stays valid.
+        assert kb.keyboard.redo(mut k)
+        assert kb.keyboard.text_of(k) == "дом мама "
+        assert k.candidate_kind == .Swipe
+        let _ = kb.keyboard.tap_key(mut k, "⌫")
+        assert kb.keyboard.text_of(k) == "дом "
+        assert k.choices.revert.len() == 1
+
+        // Incognito rejection restores text but records no revert feedback.
+        let k2 = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k2, .Ru)
+        kb.keyboard.set_incognito(mut k2, true)
+        assert rt_swipe_ru(mut k2, "мама")
+        assert kb.keyboard.text_of(k2) == "мама "
+        match kb.keyboard.current_receipt(k2) {
+            .Some(r) => assert !r.learnable && r.incognito,
+            .None => assert false,
+        }
+        let _ = kb.keyboard.tap_key(mut k2, "⌫")
+        assert kb.keyboard.text_of(k2) == ""
+        assert k2.choices.revert.len() == 0
+    }
+}
+
+test "incognito autocorrect receipt reverts text without touching learning" {
+    provide { std.sys.Host } {
+        let st = rt_defaults()
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .En)
+        kb.keyboard.set_incognito(mut k, true)
+        rt_type(mut k, "helllo")
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "hello "
+        assert k.choices.counts.len() == 0
+        assert k.choices.last.len() == 0
+        match kb.keyboard.current_receipt(k) {
+            .Some(r) => assert r.incognito && !r.learnable,
+            .None => assert false,
+        }
+        k.settings.backspace_undo_autocorrection = true
+        let _ = kb.keyboard.tap_key(mut k, "⌫")
+        assert kb.keyboard.text_of(k) == "helllo"
+        assert k.choices.counts.len() == 0
+        assert k.choices.last.len() == 0
+        assert k.choices.revert.len() == 0
+    }
+}
+
+test "later edits, punctuation and space after commit invalidate stale receipts" {
+    provide { std.sys.Host } {
+        let st = rt_defaults()
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .En)
+        rt_type(mut k, "helllo")
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "hello "
+        let learned = k.choices.counts.len()
+        assert learned > 0
+        assert kb.keyboard.current_receipt(k) is .Some(_)
+
+        // Typing after the commit clears the receipt; backspace cannot roll back.
+        rt_type(mut k, "a")
+        assert kb.keyboard.text_of(k) == "hello a"
+        assert kb.keyboard.current_receipt(k) is .None
+        let _ = kb.keyboard.tap_key(mut k, "⌫")
+        let _ = kb.keyboard.tap_key(mut k, "⌫")
+        assert kb.keyboard.text_of(k) == "hello"
+        assert k.choices.counts.len() == learned
+        assert !k.has_autocorrect
+
+        // Double-space after a commit is a new edit, not part of the receipt.
+        let k2 = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k2, .En)
+        rt_type(mut k2, "helllo")
+        let _ = kb.keyboard.tap_key(mut k2, "space")
+        assert kb.keyboard.text_of(k2) == "hello "
+        let _ = kb.keyboard.tap_key(mut k2, "space")
+        assert kb.keyboard.text_of(k2) == "hello. "
+        assert kb.keyboard.current_receipt(k2) is .None
+        k2.settings.backspace_undo_autocorrection = true
+        let _ = kb.keyboard.tap_key(mut k2, "⌫")
+        assert kb.keyboard.text_of(k2) == "hello."
+        assert k2.choices.counts.len() > 0
+    }
+}
+
+test "repeated autocorrect commits roll back only the latest commit" {
+    provide { std.sys.Host } {
+        let st = rt_defaults()
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        rt_type(mut k, "веером")
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "вечером "
+        assert k.ru_next.learned.count("вечером вечером") == 0
+
+        rt_type(mut k, "веером")
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "вечером вечером "
+        assert k.ru_next.learned.count("вечером вечером") == 1
+        let receipt_id = match k.history.latest {
+            .Some(r) => r.id,
+            .None => 0,
+        }
+        assert receipt_id > 0
+
+        // Undo restores only the second typed word and rolls back its pair.
+        assert kb.keyboard.undo(mut k)
+        assert kb.keyboard.text_of(k) == "вечером веером"
+        assert k.ru_next.learned.count("вечером вечером") == 0
+        assert k.history.latest is .None
+    }
+}
+
+test "previous word deferred learning survives autocorrect rollback" {
+    provide { std.sys.Host } {
+        let st = rt_defaults()
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .En)
+        rt_type(mut k, "zxq")
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert k.pending_learn is .Some("zxq")
+        rt_type(mut k, "helllo")
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "zxq hello "
+        assert k.learned_words.contains_str("zxq")
+        assert k.pending_learn is .None
+
+        k.settings.backspace_undo_autocorrection = true
+        let _ = kb.keyboard.tap_key(mut k, "⌫")
+        assert kb.keyboard.text_of(k) == "zxq helllo"
+        assert k.learned_words.contains_str("zxq")
+        assert k.pending_learn is .None
+    }
+}
+
+test "rolled back learned state persists consistently across restart" {
+    provide { std.sys.Host } {
+        let st = rt_defaults()
+        let k = kb.keyboard.load("data", st.clone())?
+        kb.keyboard.set_language(mut k, .Ru)
+        rt_type(mut k, "я")
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        rt_type(mut k, "веером")
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "я вечером "
+        assert k.ru_next.learned.count("я вечером") == 1
+        assert kb.persist.serialize(k).contains("я вечером")
+
+        k.settings.backspace_undo_autocorrection = true
+        let _ = kb.keyboard.tap_key(mut k, "⌫")
+        assert kb.keyboard.text_of(k) == "я веером"
+        assert k.ru_next.learned.count("я вечером") == 0
+        let state = kb.persist.serialize(k)
+        assert !state.contains("я вечером")
+
+        let k2 = kb.keyboard.load("data", st)?
+        assert kb.persist.apply(mut k2, state)
+        assert k2.ru_next.learned.count("я вечером") == 0
+        assert k2.choices.counts.len() == 0
+        assert k2.choices.last.len() == 0
+    }
+}
+
+test "candidate bar top word matches space autocorrect commit" {
+    provide { std.sys.Host } {
+        let st = rt_defaults()
+        let k = kb.keyboard.load("data", st.clone())?
+        kb.keyboard.set_language(mut k, .Ru)
+        rt_type(mut k, "веером")
+        assert k.candidates.len() > 0
+        let top_ru = k.candidates[0].clone()
+        assert top_ru == "вечером"
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "${top_ru} "
+
+        let k2 = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k2, .En)
+        rt_type(mut k2, "helllo")
+        assert k2.candidates.len() > 0
+        let top_en = k2.candidates[0].clone()
+        assert top_en == "hello"
+        let _ = kb.keyboard.tap_key(mut k2, "space")
+        assert kb.keyboard.text_of(k2) == "${top_en} "
+    }
+}
