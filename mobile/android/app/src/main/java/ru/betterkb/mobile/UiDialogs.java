@@ -731,7 +731,10 @@ public final class UiDialogs {
     // -------------------------------------------------------------- dictionary
 
     public static void showDictionary(Context c, KeyboardView kv) {
-        Engine e = kv.engine();
+        Engine e = kv != null ? kv.engine() : null;
+        if (e == null || !e.isOpen()) {
+            e = c instanceof Activity ? EngineHolder.get(c) : null;
+        }
         if (e == null || !e.isOpen()) return;
         Engine.Theme t = e.theme();
         int bg = bgColor(t), fg = fgColor(t), ac = accent(t);
