@@ -1025,6 +1025,8 @@ final class KeyboardTouchRouter {
         }
         if (sideDeleteCandidate && !sideDeleteActive) {
             cancelSideDeleteHold();
+            float dxUp = x - downX;
+            float dyUp = y - downY;
             float sideDx = Math.max(48f * host.density(), host.contentWidth() * 0.09f);
             float sideDy = Math.max(32f * host.density(), host.touchSlop() * 2f);
             boolean straightLeft = dxUp < -sideDx && Math.abs(dyUp) < sideDy;
