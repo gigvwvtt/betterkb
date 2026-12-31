@@ -170,9 +170,9 @@ The JSON includes raw repetition samples, payload byte sizes
 ### Interaction hot-path results (2026-12-31)
 
 Host: Linux x86_64, shared VM (load average ~6 on 8 logical CPUs during the
-run), Blood 0.0.28, Python 3.14. Baseline binary built from commit `c5384e4`
-(`perf/interaction-hotpaths-bench` harness commit); after binary from the
-optimization commits on the same branch. Command lines above with
+run), Blood 0.0.28, Python 3.14. Baseline binary built from the harness-only
+commit (`c5384e4` before the rebase onto `dev`, re-based as `a70825e`); after
+binary from the optimization commits on the same branch. Command lines above with
 `--repeats 7 --warmup 1`; values are per-iteration medians on the same host.
 The shared VM drifted noticeably between runs, so small deltas under ~20%
 are noise; the FFI section also repeats a dedicated 20-repeat run of only the
