@@ -288,10 +288,10 @@ e2e/maestro`). Безопасная обёртка `tools/maestro_e2e.py` бэк
 `--apk`, `--serial`/`ANDROID_SERIAL` и имеет офлайн `--self-test`. Нужен
 debug APK; обёртка сама запускает `DebugActivity` через `am start -n` и
 стримит вывод Maestro. `.github/workflows/android-e2e.yml` запускается
-автоматически на push/PR в `dev` (с фильтром путей) и вручную: собирает
-debug APK, ставит Maestro CLI и гоняет flows на бесплатном GitHub-hosted
-`ubuntu-24.04` с эмулятором API 35 `google_apis` x86_64 (ARM-трансляция
-`libndk_translation`).
+только вручную (`workflow_dispatch`) перед релизом: собирает debug APK,
+ставит Maestro CLI, гоняет flows на бесплатном GitHub-hosted `ubuntu-24.04`
+с эмулятором API 35 `google_apis` x86_64 (ARM-трансляция
+`libndk_translation`), затем запускает `connectedDebugAndroidTest`.
 
 Сценарии (`--scenario`): `all`, `start`, `type`, `swipe`, `delete`, `settings`,
 `hold`, `actions`, `launcher`, `ime`. Для сценариев интерфейса нужен debug APK:

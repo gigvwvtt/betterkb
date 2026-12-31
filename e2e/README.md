@@ -47,16 +47,16 @@ and the backup is restored in a `finally` path even on failure or timeout.
 The wrapper's Maestro output, JUnit report, screenshots and manifest live
 under `<backup-dir>/<timestamp>/maestro/`, next to the state backup.
 
-CI: `.github/workflows/android-e2e.yml` runs automatically on pushes and pull
-requests to `dev` (path-filtered to e2e, tools, Android and Engine changes) and
-on manual dispatch. It uses the free GitHub-hosted `ubuntu-24.04` runner,
-builds the debug APK, installs Maestro CLI, and runs the flows on the API 35
-`google_apis` x86_64 emulator, whose `libndk_translation` runs the arm64-v8a
-Blood library. After Maestro passes, the same emulator job runs
-`connectedDebugAndroidTest` for the Kotlin instrumentation suite (two-finger,
-magic hold-slide, dead-zone and side-swipe tests). Manual dispatch accepts a
-`flow` input and an optional comma-separated `tag` filter. The wrapper streams Maestro output and starts the
-debug panel itself, so `openLink` support is not required.
+CI: `.github/workflows/android-e2e.yml` is **manual dispatch only** and runs
+before a release, not on every push or pull request. It uses the free
+GitHub-hosted `ubuntu-24.04` runner, builds the debug APK, installs Maestro
+CLI, and runs the flows on the API 35 `google_apis` x86_64 emulator, whose
+`libndk_translation` runs the arm64-v8a Blood library. After Maestro passes,
+the same emulator job runs `connectedDebugAndroidTest` for the Kotlin
+instrumentation suite (two-finger, magic hold-slide, dead-zone and side-swipe
+tests). Manual dispatch accepts a `flow` input and an optional comma-separated
+`tag` filter. The wrapper streams Maestro output and starts the debug panel
+itself, so `openLink` support is not required.
 
 ## Pilot flows
 
