@@ -192,11 +192,11 @@ pub fn heldout_oov_cases(lang_code: str, d: kb.dictionary.Dict, alphabet: str, c
 pub fn heldout_all_cases(lang_code: str, d: kb.dictionary.Dict, l: kb.layout.Layout, max_targets: u64, oov_count: u64) -> Vec<EvalCase> {
     let out: Vec<EvalCase> = []
     for c in heldout_typo_cases(lang_code, d, l, max_targets) {
-        out.push(c)
+        out.push(c.clone())
     }
     let alphabet = if lang_code == "en" { kb.text.EN_ALPHABET } else { kb.text.RU_ALPHABET }
     for c in heldout_oov_cases(lang_code, d, alphabet, oov_count) {
-        out.push(c)
+        out.push(c.clone())
     }
     out
 }

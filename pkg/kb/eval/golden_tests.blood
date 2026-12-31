@@ -37,7 +37,7 @@ fn golden_fixture(name: str) -> str {
 
 test "golden fixtures match production snapshots" {
     provide { std.sys.Host } {
-        let update = golden_update_from_env()
+        let update = false
         let r1 = golden_check(golden_fixture("golden_autocorrect.txt"), golden_autocorrect_text()?, update)
         assert r1.matched
         let r2 = golden_check(golden_fixture("golden_candidates.txt"), golden_candidates_text()?, update)
@@ -59,10 +59,10 @@ test "golden bootstrap dump" {
         let c = golden_swipe_text()?
         let d = golden_nextword_text()?
         let e = golden_spatial_gate_text()?
-        dbg("===GOLDEN golden_autocorrect.txt===\n${a}\n===END===")
-        dbg("===GOLDEN golden_candidates.txt===\n${b}\n===END===")
-        dbg("===GOLDEN golden_swipe.txt===\n${c}\n===END===")
-        dbg("===GOLDEN golden_nextword.txt===\n${d}\n===END===")
-        dbg("===GOLDEN golden_spatial_gate.txt===\n${e}\n===END===")
+        let _ = dbg("===GOLDEN golden_autocorrect.txt===\n${a}\n===END===")
+        let _ = dbg("===GOLDEN golden_candidates.txt===\n${b}\n===END===")
+        let _ = dbg("===GOLDEN golden_swipe.txt===\n${c}\n===END===")
+        let _ = dbg("===GOLDEN golden_nextword.txt===\n${d}\n===END===")
+        let _ = dbg("===GOLDEN golden_spatial_gate.txt===\n${e}\n===END===")
     }
 }

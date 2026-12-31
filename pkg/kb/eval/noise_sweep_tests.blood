@@ -12,10 +12,10 @@ fn pick_small_cases(all: Vec<EvalCase>, lang: str, l: kb.layout.Layout) -> Vec<E
     while i < supported.len() && (pos < 6 || neg < 2) {
         let c = supported[i]
         if c.kind is .Typo && pos < 6 {
-            out.push(c)
+            out.push(c.clone())
             pos += 1
         } else if c.kind is .Negative && neg < 2 {
-            out.push(c)
+            out.push(c.clone())
             neg += 1
         }
         i += 1

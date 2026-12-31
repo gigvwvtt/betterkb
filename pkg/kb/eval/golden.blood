@@ -87,10 +87,3 @@ pub fn golden_check(path: str, actual: str, update: bool) -> GoldenResult needs 
     }
 }
 
-/// Opt-in fixture refresh flag for local runs; CI never sets it.
-pub fn golden_update_from_env() -> bool needs { std.sys.Env } {
-    match std.sys.Env.var("BETTERKB_GOLDEN_UPDATE") {
-        .Some(v) => v == "1" || v == "true",
-        .None => false,
-    }
-}

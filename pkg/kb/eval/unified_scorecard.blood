@@ -23,7 +23,7 @@ pub fn new_report() -> UnifiedReport {
 }
 
 pub fn UnifiedReport.add(mut r: UnifiedReport, row: ReportRow) {
-    r.rows.push(row)
+    r.rows.push(row.clone())
 }
 
 /// Percentage in tenths of a percent (0..=1000) with nearest rounding.

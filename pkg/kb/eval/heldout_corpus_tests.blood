@@ -172,10 +172,10 @@ test "heldout autocorrect scorecard meets regression floors" {
         kb.keyboard.set_incognito(mut en, true)
         let cases: Vec<EvalCase> = []
         for c in heldout_all_cases("ru", ru.ru_dict, kb.layout.layout(.Ru), 10, 3) {
-            cases.push(c)
+            cases.push(c.clone())
         }
         for c in heldout_all_cases("en", en.en_dict, kb.layout.layout(.En), 10, 3) {
-            cases.push(c)
+            cases.push(c.clone())
         }
         let actuals: Vec<str> = []
         let i: u64 = 0
