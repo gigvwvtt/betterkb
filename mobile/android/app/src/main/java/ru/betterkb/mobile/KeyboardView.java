@@ -172,6 +172,12 @@ public class KeyboardView extends View {
     private boolean hasPendingText = false;
     private String pendingText = "";
     private String pendingLanguage = "";
+    private String feedbackText = "";
+    private long feedbackUntil = 0L;
+    private final Runnable clearFeedback = () -> {
+        feedbackText = "";
+        invalidate();
+    };
     private Runnable candidatesListener;
 
     public KeyboardView(Context context) {
@@ -818,6 +824,15 @@ public class KeyboardView extends View {
         float top = toolbarH + 4f * density;
         float bottom = stripH - 4f * density;
         float radius = metrics.radiusDp * density;
+        if (!feedbackText.isEmpty() && SystemClock.uptimeMillis() < feedbackUntil) {
+            textPaint.setTypeface(keyFont);
+            textPaint.setTextSize(15f * density);
+            textPaint.setTextAlign(Paint.Align.CENTER);
+            textPaint.setColor(ThemeRoles.candidateColor(
+                    theme.selectedFg, theme.keyFg, surface, darkSurface));
+            drawCentered(canvas, feedbackText, width / 2f, (top + bottom) / 2f, textPaint);
+            return;
+        }
 
         // Toolbar row: language pill + six extension buttons.
         if (toolbarH > 0f) {
@@ -1646,6 +1661,24 @@ public class KeyboardView extends View {
         return true;
     }
 
+    private void showFeedback(String text) {
+        if (text == null || text.isEmpty()) return;
+        feedbackText = text;
+        feedbackUntil = SystemClock.uptimeMillis() + 1200L;
+        handler.removeCallbacks(clearFeedback);
+        handler.postDelayed(clearFeedback, 1200L);
+        invalidate();
+    }
+
+    private String toggleFeedback(int toggle) {
+        switch (toggle) {
+            case 1: return "Выучено";
+            case 2: return "Забыто";
+            case 3: return "Уже в словаре";
+            default: return "";
+        }
+    }
+
     private void cycleCandidateFromFlick(int delta) {
         long t0 = System.nanoTime();
         if (delta < 0) {
@@ -1658,6 +1691,7 @@ public class KeyboardView extends View {
                         + " cand=" + engine.candidates().size()
                         + " " + elapsedMs(t0) + "ms");
                 afterChange();
+                showFeedback(toggleFeedback(toggle));
                 feedback();
                 return;
             }
@@ -1922,6 +1956,7 @@ public class KeyboardView extends View {
                         + " toggle=" + toggle + " cand=" + engine.candidates().size()
                         + " " + elapsedMs(t0) + "ms");
                 afterChange();
+                showFeedback(toggleFeedback(toggle));
                 feedback();
                 resetTouch();
                 invalidate();
