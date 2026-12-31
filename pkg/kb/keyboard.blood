@@ -38,6 +38,18 @@ pub struct ContextFix {
     pub new_word: str,
 }
 
+/// Word committed with a trailing space or punctuation that the candidate
+/// strip can still cycle after the word is no longer being typed.
+pub struct PreviousWord {
+    pub start: u64,
+    pub word_end: u64,
+    pub trailing_end: u64,
+    pub original: str,
+    pub current: str,
+    pub candidates: Vec<str>,
+    pub index: i64,
+}
+
 pub struct Keyboard {
     pub settings: kb.settings.Settings,
     pub lang: kb.lang.Lang,
@@ -73,6 +85,7 @@ pub struct Keyboard {
     pub autocorrect_from: str,
     pub autocorrect_to: str,
     pub context_fix: Option<ContextFix>,
+    pub previous_word: Option<PreviousWord>,
     pub events: Vec<str>,
     pub gesture_log: Vec<str>,
     pub learn_guard: kb.learn_guard.LearnGuard,
@@ -186,6 +199,7 @@ priv fn load_impl(data_dir: str, settings: kb.settings.Settings, lazy_models: bo
         autocorrect_from: "",
         autocorrect_to: "",
         context_fix: .None,
+        previous_word: .None,
         events: [],
         gesture_log: [],
         learn_guard: kb.learn_guard.new_guard(),
@@ -974,6 +988,202 @@ fn clear_word_taps(mut k: Keyboard) {
     k.word_tap_y.clear()
 }
 
+fn current_word_candidate_snapshot(k: Keyboard) -> Vec<str> {
+    let out: Vec<str> = []
+    if k.candidate_kind != .Predictions {
+        return out
+    }
+    for c in k.candidates {
+        out.push(c.clone())
+    }
+    out
+}
+
+fn previous_word_case(original: str, cand: str) -> str {
+    let orig_lc = kb.text.lower(original)
+    if original == kb.text.upper(original.clone()) && original != orig_lc {
+        return kb.text.upper(cand.clone())
+    }
+    let o0 = if original.is_empty() { 0 } else { kb.text.cp_index(original, 0) }
+    if o0 != 0 && o0 == kb.text.upper_cp(o0) && o0 != kb.text.lower_cp(o0) {
+        return kb.text.cap_first(cand)
+    }
+    let cand_lc = kb.text.lower(cand.clone())
+    if cand == kb.text.cap_first(cand_lc.clone()) {
+        return cand_lc
+    }
+    cand.clone()
+}
+
+fn previous_dict_candidates(k: Keyboard, word: str) -> Vec<str> {
+    let lc = kb.text.lower(word)
+    let raw: Vec<str> = []
+    let pref = dict_prefix(k, lc.clone(), 8)
+    for w in pref {
+        let lw = kb.text.lower(w.clone())
+        if lw != lc {
+            push_unique(mut raw, w)
+            if raw.len() >= 5 {
+                break
+            }
+        }
+    }
+    if raw.len() < 5 {
+        let maxd = if kb.text.char_count(lc) <= 4 { 1 } else { 2 }
+        let fz = dict_fuzzy(k, lc.clone(), 6, maxd, 3000)
+        for pair in fz {
+            let lw = kb.text.lower(pair.0.clone())
+            if lw != lc {
+                push_unique(mut raw, pair.0.clone())
+                if raw.len() >= 5 {
+                    break
+                }
+            }
+        }
+    }
+    raw
+}
+
+fn build_previous_candidates(k: Keyboard, original: str, pre: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    let orig_lc = kb.text.lower(original)
+    if !original.is_empty() && k.blocked.is_available(original.clone(), k.user_words) {
+        out.push(original.clone())
+    }
+    for c in pre {
+        if !starts_with_letter(c.clone()) {
+            continue
+        }
+        let lc = kb.text.lower(c.clone())
+        if lc == orig_lc || !k.blocked.is_available(c.clone(), k.user_words) {
+            continue
+        }
+        let exists = false
+        for e in out {
+            if kb.text.lower(e.clone()) == lc {
+                exists = true
+            }
+        }
+        if !exists {
+            out.push(c.clone())
+        }
+    }
+    out
+}
+
+fn remember_previous_word(mut k: Keyboard, pre: Vec<str>, start: u64, word_end: u64) {
+    if start >= word_end {
+        k.previous_word = .None
+        return
+    }
+    let word = kb.text.char_slice(k.editor.text, start, word_end)
+    let trailing_end = k.editor.sel_end
+    if word.is_empty() || trailing_end < word_end {
+        k.previous_word = .None
+        return
+    }
+    let mut_fish = pre.clone()
+    let mut_cands = build_previous_candidates(k, word.clone(), mut_fish)
+    if mut_cands.len() < 2 {
+        let extra = previous_dict_candidates(k, word.clone())
+        for c in extra {
+            mut_fish.push(c.clone())
+        }
+        mut_cands = build_previous_candidates(k, word.clone(), mut_fish)
+    }
+    let cands = mut_cands
+    let idx: i64 = if cands.len() > 0 && cands[0] == word { 0 } else { -1 }
+    k.previous_word = .Some(PreviousWord {
+        start: start,
+        word_end: word_end,
+        trailing_end: trailing_end,
+        original: word.clone(),
+        current: word,
+        candidates: cands,
+        index: idx,
+    })
+}
+
+/// Cycle alternatives for the word committed before the cursor while keeping
+/// its trailing space/punctuation and original capitalization.
+pub fn cycle_previous_word(mut k: Keyboard, delta: i32) -> bool {
+    let s = match k.previous_word.clone() {
+        .Some(v) => v,
+        .None => return false,
+    };
+    let mut_s = s
+    let cursor = k.editor.sel_end
+    let text_len = kb.text.char_count(k.editor.text)
+    let valid = k.allows_words && !k.editor.has_selection()
+        && mut_s.start < mut_s.word_end
+        && mut_s.word_end <= mut_s.trailing_end
+        && cursor == mut_s.trailing_end
+        && mut_s.trailing_end <= text_len
+        && kb.text.char_slice(k.editor.text, mut_s.start, mut_s.word_end) == mut_s.current
+    if !valid {
+        k.previous_word = .None
+        return false
+    }
+    let len = mut_s.candidates.len()
+    if len == 0 {
+        return false
+    }
+    let len_i = len.to_i64()
+    let cur_lc = kb.text.lower(mut_s.current.clone())
+    let mut_idx = mut_s.index
+    if mut_idx < 0 {
+        if delta >= 0 {
+            mut_idx = len_i - 1
+        } else {
+            mut_idx = 0
+        }
+    }
+    let mut_found = false
+    let mut_found_idx: u64 = 0
+    let mut_chosen = ""
+    let mut_step: u64 = 0
+    while mut_step < len {
+        let mut_next = mut_idx + delta.to_i64()
+        while mut_next < 0 {
+            mut_next += len_i
+        }
+        while mut_next >= len_i {
+            mut_next -= len_i
+        }
+        mut_idx = mut_next
+        let raw = mut_s.candidates[mut_idx.to_u64()].clone()
+        if starts_with_letter(raw.clone())
+                && kb.text.lower(raw.clone()) != cur_lc
+                && k.blocked.is_available(raw.clone(), k.user_words) {
+            let chosen = previous_word_case(mut_s.original.clone(), raw)
+            if chosen != mut_s.current {
+                mut_found = true
+                mut_found_idx = mut_idx.to_u64()
+                mut_chosen = chosen
+                break
+            }
+        }
+        mut_step += 1
+    }
+    if !mut_found {
+        return false
+    }
+    let old_len = kb.text.char_count(mut_s.current.clone())
+    let new_len = kb.text.char_count(mut_chosen.clone())
+    k.editor.replace_range(mut_s.start, mut_s.word_end, mut_chosen.clone())
+    let diff_i = new_len.to_i64() - old_len.to_i64()
+    let new_cursor = (cursor.to_i64() + diff_i).to_u64()
+    k.editor.set_cursor(new_cursor)
+    mut_s.word_end = (mut_s.word_end.to_i64() + diff_i).to_u64()
+    mut_s.trailing_end = new_cursor
+    mut_s.current = mut_chosen
+    mut_s.index = mut_found_idx.to_i64()
+    k.previous_word = .Some(mut_s)
+    k.has_autocorrect = false
+    k.context_fix = .None
+    true
+}
+
 fn preserve_case(word: str, lc: str, best: str) -> str {
     if word == kb.text.upper(word.clone()) && word != lc {
         kb.text.upper(best.clone())
@@ -1160,6 +1370,7 @@ pub fn trim_memory(mut k: Keyboard) {
     k.gesture_log.clear()
     k.pending_learn = .None
     k.context_fix = .None
+    k.previous_word = .None
 }
 
 pub fn flush_pending_learn(mut k: Keyboard) {
@@ -1201,6 +1412,7 @@ pub fn insert_letter(mut k: Keyboard, c: u32) {
         k.shift = .Off
     }
     k.swipe = .None
+    k.previous_word = .None
     k.has_autocorrect = false
     refresh_candidates(mut k)
 }
@@ -1232,6 +1444,7 @@ pub fn insert_accent(mut k: Keyboard, text: str) {
         k.shift = .Off
     }
     k.swipe = .None
+    k.previous_word = .None
     k.has_autocorrect = false
     refresh_candidates(mut k)
 }
@@ -1297,11 +1510,15 @@ fn smart_space_punct(label: str) -> bool {
 fn tap_punctuation(mut k: Keyboard, label: str) -> bool {
     let b = current_word_bounds(k)
     let word_before = if b.0 < b.1 { kb.text.char_slice(k.editor.text, b.0, b.1) } else { "" }
+    let pre_cands = current_word_candidate_snapshot(k)
     let did = if k.settings.autocorrect && k.settings.autocorrect_after_punctuation {
         commit_current_word(mut k)
     } else {
         false
     }
+    let wb2 = current_word_bounds(k)
+    let prev_start = wb2.0
+    let prev_end = wb2.1
     if !did {
         stage_learn(mut k, word_before.clone())
     } else {
@@ -1326,10 +1543,14 @@ fn tap_punctuation(mut k: Keyboard, label: str) -> bool {
         }
     }
     k.swipe = .None
+    k.previous_word = .None
     k.has_autocorrect = did
     k.candidates.clear()
     k.candidate_kind = .None
     refresh_candidates(mut k)
+    if prev_start < prev_end {
+        remember_previous_word(mut k, pre_cands, prev_start, prev_end)
+    }
     true
 }
 
@@ -1343,6 +1564,7 @@ pub fn tap_at(mut k: Keyboard, x: f64, y: f64) -> bool {
 
 pub fn backspace(mut k: Keyboard) -> bool {
     k.swipe = .None
+    k.previous_word = .None
     cancel_pending_learn(mut k)
     if k.settings.backspace_undo_autocorrection && k.has_autocorrect
             && k.editor.sel_start == k.editor.sel_end {
@@ -1386,6 +1608,7 @@ pub fn enter(mut k: Keyboard) -> bool {
     clear_word_taps(mut k)
     k.editor.insert("\n")
     k.swipe = .None
+    k.previous_word = .None
     k.has_autocorrect = false
     k.candidates.clear()
     k.candidate_kind = .None
@@ -1418,6 +1641,7 @@ fn try_double_space_punct(mut k: Keyboard) -> bool {
     let cursor = k.editor.sel_end
     k.editor.replace_range(cursor - 1, cursor, ". ")
     k.swipe = .None
+    k.previous_word = .None
     k.has_autocorrect = false
     k.candidates.clear()
     k.candidate_kind = .None
@@ -1434,6 +1658,7 @@ pub fn space(mut k: Keyboard) -> bool {
     }
     let b = current_word_bounds(k)
     let word_before = if b.0 < b.1 { kb.text.char_slice(k.editor.text, b.0, b.1) } else { "" }
+    let pre_cands = current_word_candidate_snapshot(k)
     let did = commit_current_word(mut k)
     if !did {
         stage_learn(mut k, word_before.clone())
@@ -1445,6 +1670,9 @@ pub fn space(mut k: Keyboard) -> bool {
     k.swipe = .None
     k.has_autocorrect = did
     refresh_candidates(mut k)
+    let end = k.editor.sel_end - 1
+    let start = current_word_start(k.editor.text, end)
+    remember_previous_word(mut k, pre_cands, start, end)
     true
 }
 
@@ -1454,6 +1682,7 @@ pub fn delete_word(mut k: Keyboard) {
 }
 
 pub fn side_flick(mut k: Keyboard, left: bool) {
+    k.previous_word = .None
     let tb = k.editor.text_before_cursor()
     let cursor = k.editor.sel_end
     if left {
@@ -1526,7 +1755,7 @@ pub fn swipe_points(mut k: Keyboard, xs: [f64], ys: [f64], duration_ms: i64) -> 
     }
     if (gesture == GESTURE_DOWN || gesture == GESTURE_UP) && duration_ms <= FLICK_MILLIS {
         let delta: i32 = if gesture == GESTURE_DOWN { 1 } else { -1 }
-        if k.allows_words && (k.candidates.len() > 1 || k.swipe.is_some()) {
+        if k.allows_words && (k.candidates.len() > 1 || k.swipe.is_some() || k.previous_word.is_some()) {
             cycle_candidate(mut k, delta)
             return true
         }
@@ -1579,6 +1808,7 @@ pub fn swipe_points(mut k: Keyboard, xs: [f64], ys: [f64], duration_ms: i64) -> 
     let combined = "${lead}${first}${trail}"
     let pre_text = k.editor.text.clone()
     let pre_sel = k.editor.sel_end
+    k.previous_word = .None
     k.editor.insert(combined)
     let insert_end = cursor + kb.text.char_count(lead) + kb.text.char_count(first) + kb.text.char_count(trail)
     k.has_autocorrect = false
@@ -1623,6 +1853,9 @@ pub fn choose_candidate_text(mut k: Keyboard, text: str) -> bool {
 pub fn choose_candidate(mut k: Keyboard, index: u64) -> bool {
     if !k.allows_words || index >= k.candidates.len() {
         return false
+    }
+    if k.candidate_kind != .Swipe {
+        k.previous_word = .None
     }
     if k.candidate_kind == .Swipe {
         let opt = k.swipe.clone()
@@ -1814,15 +2047,23 @@ fn cycle_trailing_punctuation(mut k: Keyboard, delta: i32) -> bool {
 }
 
 pub fn cycle_candidate(mut k: Keyboard, delta: i32) -> bool {
+    if !k.allows_words {
+        return false
+    }
     let bounds = current_word_bounds(k)
     let active_word = bounds.0 < bounds.1
     let active_swipe = k.candidate_kind == .Swipe && !k.candidates.is_empty()
+    if k.candidate_kind != .Swipe && k.previous_word.is_some() {
+        if cycle_previous_word(mut k, delta) {
+            return true
+        }
+    }
     if !active_word && !active_swipe {
         if cycle_trailing_punctuation(mut k, delta) {
             return true
         }
     }
-    if !k.allows_words || k.candidates.is_empty() {
+    if k.candidates.is_empty() {
         return false
     }
     if k.candidate_kind == .Swipe {
@@ -1896,6 +2137,7 @@ pub fn revert(mut k: Keyboard) -> bool {
             k.editor.set_cursor(s.pre_sel)
             let _ = kb.swipe_rank.record_revert(mut k.choices, s.chosen)
             k.swipe = .None
+            k.previous_word = .None
             k.candidates.clear()
             k.candidate_kind = .None
             k.has_autocorrect = false
@@ -1909,6 +2151,7 @@ pub fn revert(mut k: Keyboard) -> bool {
         if cur == k.autocorrect_to {
             k.editor.replace_range(k.autocorrect_start, k.autocorrect_end, k.autocorrect_from.clone())
             let _ = kb.swipe_rank.record_revert(mut k.choices, k.autocorrect_to.clone())
+            k.previous_word = .None
             k.has_autocorrect = false
             refresh_candidates(mut k)
             return true
@@ -1922,6 +2165,7 @@ pub fn set_language(mut k: Keyboard, lang: kb.lang.Lang) {
     k.lang = lang
     k.shift = .Off
     k.swipe = .None
+    k.previous_word = .None
     k.has_autocorrect = false
     refresh_candidates(mut k)
 }
@@ -1947,6 +2191,7 @@ pub fn insert_text(mut k: Keyboard, s: str) {
     clear_word_taps(mut k)
     k.editor.insert(s)
     k.swipe = .None
+    k.previous_word = .None
     k.has_autocorrect = false
     refresh_candidates(mut k)
 }
@@ -1955,6 +2200,7 @@ pub fn undo(mut k: Keyboard) -> bool {
     let ok = k.editor.undo()
     if ok {
         k.swipe = .None
+        k.previous_word = .None
         k.has_autocorrect = false
         cancel_pending_learn(mut k)
         clear_word_taps(mut k)
@@ -1967,6 +2213,7 @@ pub fn redo(mut k: Keyboard) -> bool {
     let ok = k.editor.redo()
     if ok {
         k.swipe = .None
+        k.previous_word = .None
         k.has_autocorrect = false
         clear_word_taps(mut k)
         refresh_candidates(mut k)
@@ -1982,6 +2229,7 @@ pub fn cut(mut k: Keyboard) -> str {
     let s = k.editor.cut()
     if !s.is_empty() {
         k.swipe = .None
+        k.previous_word = .None
         k.has_autocorrect = false
         cancel_pending_learn(mut k)
         clear_word_taps(mut k)
@@ -1994,6 +2242,7 @@ pub fn paste(mut k: Keyboard) -> bool {
     let ok = k.editor.paste()
     if ok {
         k.swipe = .None
+        k.previous_word = .None
         k.has_autocorrect = false
         cancel_pending_learn(mut k)
         clear_word_taps(mut k)
