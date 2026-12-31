@@ -45,6 +45,25 @@ test "swipe evaluation scorecard baseline" {
         }
         let score = kb.eval.swipe_score_runs(all_runs)
         let report = kb.eval.swipe_report_text(score)
+        for r in all_runs {
+            let vname = match r.variant {
+                .Ideal => "ideal",
+                .Noisy => "noisy",
+                .Curved => "curved",
+            }
+            if r.kind is .Positive {
+                let hit1 = r.words.len() > 0 && r.words[0] == r.expected
+                if !hit1 {
+                    let got = match r.words.get(0) { .Some(w) => w.clone(), .None => "-" }
+                    let got2 = match r.words.get(1) { .Some(w) => w.clone(), .None => "-" }
+                    let got3 = match r.words.get(2) { .Some(w) => w.clone(), .None => "-" }
+                    let _ = dbg("MISS ${r.category} ${vname} exp=${r.expected} got=${got},${got2},${got3}")
+                }
+            } else {
+                let got = match r.words.get(0) { .Some(w) => w.clone(), .None => "-" }
+                let _ = dbg("NEG ${r.category} ${vname} exp=${r.expected} got=${got} err_milli=${(r.top_error * 1000.0).to_u64()}")
+            }
+        }
         let _ = dbg(report.clone())
         std.test.assert_eq_str("swipe-scorecard", report, "debug")
     }
