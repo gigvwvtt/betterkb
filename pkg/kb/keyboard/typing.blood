@@ -2,6 +2,23 @@ namespace kb.keyboard
 
 // Key dispatch, text insertion, autocorrect, word boundaries and editor actions on a Keyboard.
 
+fn unknown_correction_confident(k: Keyboard, typed_lc: str, cand: str, cost: u64) -> bool {
+    let cand_lc = kb.text.lower(cand)
+    let count = match k.lang {
+        .Ru => k.ru_dict.word_count(cand_lc),
+        .En => k.en_dict.word_count(cand_lc),
+    }
+    if count < 1000 {
+        return false
+    }
+    if cost <= SPATIAL_NORMAL_COST {
+        return true
+    }
+    let typed_len = kb.text.char_count(typed_lc)
+    let cand_len = kb.text.char_count(cand_lc)
+    typed_len <= cand_len + 1 && cand_len <= typed_len + 1
+}
+
 /// Autocorrect the word before the cursor. Returns true when text was replaced.
 pub fn commit_current_word(mut k: Keyboard) -> bool {
     if !k.allows_words || !k.settings.autocorrect || k.editor.has_selection() {
@@ -36,7 +53,7 @@ pub fn commit_current_word(mut k: Keyboard) -> bool {
         if typed_count == 0 || typed_count >= 500 {
             return false
         }
-        let fuzzy = rank_fuzzy_by_taps(k, dict_fuzzy(k, lc.clone(), 8, maxd, 6000))
+        let fuzzy = rank_fuzzy_by_taps(k, dict_fuzzy(k, lc.clone(), 8, maxd, SPATIAL_SCAN_LIMIT))
         let mut_replacement: Option<str> = .None
         for pair in fuzzy {
             let cand = pair.0.clone()
@@ -83,10 +100,11 @@ pub fn commit_current_word(mut k: Keyboard) -> bool {
         .None => {}
     }
     if mut_best.is_none() {
-        let fuzzy = rank_fuzzy_by_taps(k, dict_fuzzy(k, lc.clone(), 10, maxd, 6000))
+        let fuzzy = rank_fuzzy_by_taps(k, dict_fuzzy(k, lc.clone(), 10, maxd, SPATIAL_SCAN_LIMIT))
         for pair in fuzzy {
             let cand = pair.0.clone()
-            if k.blocked.is_available(cand.clone(), k.user_words) {
+            if k.blocked.is_available(cand.clone(), k.user_words)
+                && unknown_correction_confident(k, lc, cand.clone(), pair.1) {
                 mut_best = .Some(cand)
                 break
             }

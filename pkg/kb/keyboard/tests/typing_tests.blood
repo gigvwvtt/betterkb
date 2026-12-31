@@ -601,3 +601,103 @@ test "hyphen autocorrect leaves ordinary words and typed hyphens alone; English 
     }
 }
 
+
+test "adjacent-key Russian typo suggests and autocorrects пользоваться" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        // Text-driven input has no tap coordinates and must still be corrected.
+        kb.keyboard.insert_text(mut k, "полтщоватьсч")
+        let offered = false
+        for c in k.candidates {
+            if c == "пользоваться" {
+                offered = true
+            }
+        }
+        assert offered
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "пользоваться "
+
+        // The tap path keeps the same candidate and commit behavior.
+        k.editor.set_text("")
+        for c in "полтщоватьсч".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        assert k.word_tap_x.len() == 12
+        let tapped_offered = false
+        for c in k.candidates {
+            if c == "пользоваться" {
+                tapped_offered = true
+            }
+        }
+        assert tapped_offered
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "пользоваться "
+
+        // Capitalization is preserved through correction.
+        k.editor.set_text("")
+        kb.keyboard.insert_text(mut k, "Полтщоватьсч")
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "Пользоваться "
+    }
+}
+
+test "adjacent-key English typo suggests and autocorrects keyboard" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .En)
+        kb.keyboard.insert_text(mut k, "jrtboard")
+        let offered = false
+        for c in k.candidates {
+            if c == "keyboard" {
+                offered = true
+            }
+        }
+        assert offered
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "keyboard "
+    }
+}
+
+test "distant-key typos do not get spatial suggestions or rewrites" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.insert_text(mut k, "полйфоватьсх")
+        for c in k.candidates {
+            assert c != "пользоваться"
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "полйфоватьсх "
+
+        k.editor.set_text("")
+        kb.keyboard.set_language(mut k, .En)
+        kb.keyboard.insert_text(mut k, "qpqboard")
+        for c in k.candidates {
+            assert c != "keyboard"
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "qpqboard "
+    }
+}
+
+test "gibberish is not rewritten by low-confidence fuzzy matches" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        for w in ["фывапролдж", "йцукенгшщз", "хэболл"] {
+            k.editor.set_text("")
+            kb.keyboard.insert_text(mut k, w)
+            let _ = kb.keyboard.tap_key(mut k, "space")
+            assert kb.keyboard.text_of(k) == "${w} "
+        }
+    }
+}

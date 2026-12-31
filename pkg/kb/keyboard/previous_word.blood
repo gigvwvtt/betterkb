@@ -33,7 +33,7 @@ fn previous_dict_candidates(k: Keyboard, word: str) -> Vec<str> {
     }
     if raw.len() < 5 {
         let maxd = if kb.text.char_count(lc) <= 4 { 1 } else { 2 }
-        let fz = dict_fuzzy(k, lc.clone(), 6, maxd, 3000)
+        let fz = dict_fuzzy(k, lc.clone(), 6, maxd, SPATIAL_SCAN_LIMIT)
         for pair in fz {
             let lw = kb.text.lower(pair.0.clone())
             if lw != lc {
