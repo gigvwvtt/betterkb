@@ -293,9 +293,26 @@ pub fn new_with_alphabet(lang: kb.lang.Lang, alphabet: str) -> Dict {
     }
 }
 
-/// Index of a character in the dictionary alphabet (case-insensitive), or -1.
-pub fn Dict.alpha_index(d: Dict, c: u32) -> i64 {
-    let lc = kb.text.lower_cp(c)
+@inline
+priv fn lower_cp_fast(c: u32) -> u32 {
+    if c >= 97 && c <= 122 {
+        return c
+    }
+    if c >= 1072 && c <= 1103 {
+        return c
+    }
+    if c == 1105 {
+        return c
+    }
+    if c < 65 || (c > 90 && c < 128) {
+        return c
+    }
+    kb.text.lower_cp(c)
+}
+
+/// Alphabet index for an already-lowercased code point.
+@inline
+priv fn alpha_index_lc(d: Dict, lc: u32) -> i64 {
     let lcu = lc.to_u64()
     if lcu < d.alpha_table.len() {
         return d.alpha_table[lcu]
@@ -304,6 +321,11 @@ pub fn Dict.alpha_index(d: Dict, c: u32) -> i64 {
         .Some(v) => v.to_i64(),
         .None => -1,
     }
+}
+
+/// Index of a character in the dictionary alphabet (case-insensitive), or -1.
+pub fn Dict.alpha_index(d: Dict, c: u32) -> i64 {
+    alpha_index_lc(d, lower_cp_fast(c))
 }
 
 pub fn Dict.is_word_chars(d: Dict, word: str) -> bool {
@@ -338,7 +360,7 @@ pub fn Dict.is_word_chars(d: Dict, word: str) -> bool {
 priv fn lower_word(s: str) -> str {
     let changed = false
     for c in s.chars() {
-        if kb.text.lower_cp(c) != c {
+        if lower_cp_fast(c) != c {
             changed = true
             break
         }
@@ -348,7 +370,7 @@ priv fn lower_word(s: str) -> str {
     }
     let out = ""
     for c in s.chars() {
-        std.text.push_scalar(mut out, kb.text.lower_cp(c))
+        std.text.push_scalar(mut out, lower_cp_fast(c))
     }
     out
 }
@@ -382,7 +404,7 @@ priv fn parse_word_token(d: Dict, move raw: str) -> Option<(str, u64, bool, i64,
     let pres: u64 = 0
     let rep: u64 = 0
     for c in raw.chars() {
-        let lc = kb.text.lower_cp(c)
+        let lc = lower_cp_fast(c)
         if lc != c {
             changed = true
         }
@@ -393,7 +415,7 @@ priv fn parse_word_token(d: Dict, move raw: str) -> Option<(str, u64, bool, i64,
             prev_hyphen = true
             -1
         } else {
-            let a = d.alpha_index(lc)
+            let a = alpha_index_lc(d, lc)
             if a < 0 {
                 return .None
             }
@@ -428,7 +450,7 @@ priv fn parse_word_token(d: Dict, move raw: str) -> Option<(str, u64, bool, i64,
     }
     let out = ""
     for c in raw.chars() {
-        std.text.push_scalar(mut out, kb.text.lower_cp(c))
+        std.text.push_scalar(mut out, lower_cp_fast(c))
     }
     .Some((out, n, true, first, second, last, pres, rep))
 }
@@ -517,7 +539,7 @@ priv fn append_prepared(mut d: Dict, move word: str, count: u64, order: u64, use
     let code_off = d.codes.len()
     if d.alphabet != "*" && d.n_alpha < 65535 {
         for c in word.chars() {
-            let idx = d.alpha_index(c)
+            let idx = alpha_index_lc(d, c)
             if idx >= 0 {
                 d.codes.push(idx.to_u16())
             } else {
@@ -648,7 +670,7 @@ priv fn load_line_fast(mut d: Dict, line: view str, order: u64) {
     let rep: u64 = 0
     let push_codes = d.n_alpha < 65535
     for c in raw.chars() {
-        let lc = kb.text.lower_cp(c)
+        let lc = lower_cp_fast(c)
         if lc != c {
             changed = true
         }
@@ -663,7 +685,7 @@ priv fn load_line_fast(mut d: Dict, line: view str, order: u64) {
             }
             -1
         } else {
-            let a = d.alpha_index(lc)
+            let a = alpha_index_lc(d, lc)
             if a < 0 {
                 d.codes.truncate(code_off)
                 return
@@ -706,7 +728,7 @@ priv fn load_line_fast(mut d: Dict, line: view str, order: u64) {
     }
     let out = ""
     for c in raw.chars() {
-        std.text.push_scalar(mut out, kb.text.lower_cp(c))
+        std.text.push_scalar(mut out, lower_cp_fast(c))
     }
     let spelling: Option<str> = .Some(raw.to_owned())
     let _ = append_entry_ready(mut d, out, count, order, false, spelling, n, first, second, last, pres, rep, code_off)
@@ -1137,9 +1159,9 @@ pub fn Dict.suggest_fuzzy(d: Dict, word: str, max: u64, max_dist: u64, scan_limi
         let qpres: u64 = 0
         let qrep: u64 = 0
         for c in word.chars() {
-            let lc = kb.text.lower_cp(c)
+            let lc = lower_cp_fast(c)
             if lc != '-' {
-                let a = d.alpha_index(lc)
+                let a = alpha_index_lc(d, lc)
                 if a >= 0 && a < 64 {
                     let bit = 1u64 << a.to_u64()
                     if (qpres & bit) != 0 { qrep |= bit } else { qpres |= bit }

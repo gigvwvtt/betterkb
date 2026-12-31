@@ -23,6 +23,23 @@ pub struct NextIndex {
 }
 
 @inline
+priv fn lower_cp_fast(c: u32) -> u32 {
+    if c >= 97 && c <= 122 {
+        return c
+    }
+    if c >= 1072 && c <= 1103 {
+        return c
+    }
+    if c == 1105 {
+        return c
+    }
+    if c < 65 || (c > 90 && c < 128) {
+        return c
+    }
+    kb.text.lower_cp(c)
+}
+
+@inline
 priv fn next_hash(s: str) -> u64 {
     let b: [u8] = s
     std.hash.mix64(std.hash.fnv1a(b))
@@ -125,12 +142,12 @@ pub struct NextModel {
 
 @inline
 priv fn be16(data: [u8], pos: u64) -> u16 {
-    (data[pos].to_u16() << 8) | data[pos + 1].to_u16()
+    std.bytes.load_u16_be(data, pos)
 }
 
 @inline
 priv fn be32(data: [u8], pos: u64) -> u32 {
-    (data[pos].to_u32() << 24) | (data[pos + 1].to_u32() << 16) | (data[pos + 2].to_u32() << 8) | data[pos + 3].to_u32()
+    std.bytes.load_u32_be(data, pos)
 }
 
 @inline
@@ -165,7 +182,7 @@ pub fn parse(data: Vec<u8>) -> Option<NextModel> {
         let changed = false
         for c in utf.chars() {
             let cp: u32 = c
-            if kb.text.lower_cp(cp) != cp {
+            if lower_cp_fast(cp) != cp {
                 changed = true
                 break
             }

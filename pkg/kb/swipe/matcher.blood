@@ -599,8 +599,8 @@ fn match_candidates(d: kb.dictionary.Dict, l: SwipeLayout, raw_x: [f64], raw_y: 
                 if wlen > 1.7 * measure {
                     continue
                 }
-                let err = mut_word_shape.error(gx, gy, f16, 0.0, 0.0)
                 let lim = if is_rare { 0.2 } else { error_limit }
+                let err = mut_word_shape.error_bounded(gx, gy, f16, 0.0, 0.0, lim)
                 if err > lim {
                     continue
                 }
