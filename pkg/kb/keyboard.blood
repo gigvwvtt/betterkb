@@ -31,6 +31,13 @@ pub struct SwipeSession {
     pub chosen: str,
 }
 
+pub struct ContextFix {
+    pub start: u64,
+    pub end: u64,
+    pub old_word: str,
+    pub new_word: str,
+}
+
 pub struct Keyboard {
     pub settings: kb.settings.Settings,
     pub lang: kb.lang.Lang,
@@ -65,6 +72,7 @@ pub struct Keyboard {
     pub autocorrect_end: u64,
     pub autocorrect_from: str,
     pub autocorrect_to: str,
+    pub context_fix: Option<ContextFix>,
     pub events: Vec<str>,
     pub gesture_log: Vec<str>,
     pub learn_guard: kb.learn_guard.LearnGuard,
@@ -154,6 +162,7 @@ pub fn load(data_dir: str, settings: kb.settings.Settings) -> Keyboard needs { s
         autocorrect_end: 0,
         autocorrect_from: "",
         autocorrect_to: "",
+        context_fix: .None,
         events: [],
         gesture_log: [],
         learn_guard: kb.learn_guard.new_guard(),
@@ -261,6 +270,7 @@ pub fn set_input(mut k: Keyboard, input_type: u32, caps_mode: u32, ime_options: 
         k.candidate_kind = .None
         k.swipe = .None
         k.has_autocorrect = false
+        k.context_fix = .None
         clear_word_taps(mut k)
     }
     if cls == 2 && k.mode == .Letters {
@@ -374,6 +384,7 @@ fn filter_blocked(k: Keyboard, words: Vec<str>) -> Vec<str> {
 /// Recompute the candidate row for the current word or the next-word context.
 pub fn refresh_candidates(mut k: Keyboard) {
     k.perf = ""
+    k.context_fix = .None
     if k.swipe.is_some() {
         return
     }
@@ -474,8 +485,133 @@ pub fn refresh_candidates(mut k: Keyboard) {
     }
     k.candidates = filtered
     k.candidate_kind = .Predictions
+    check_context_fix(mut k, start, word)
     let t_end = std.perf.now_ns()
     k.perf = "p=${(t_prefix - t0) / 1000} z=${(t_fuzzy - t_prefix) / 1000} c=${(t_corr - t_fuzzy) / 1000} r=${(t_rerank - t_corr) / 1000} f=${(t_end - t_rerank) / 1000}"
+}
+
+/// Context recheck for a real-word error in the word just before the one
+/// being typed. This is offer-only: it fills `context_fix` and never edits
+/// the buffer until `accept_context_fix` is called explicitly.
+pub const CONTEXT_FIX_MIN_SCORE: i64 = 4
+pub const CONTEXT_FIX_LEAD: i64 = 4
+
+fn check_context_fix(mut k: Keyboard, word_start: u64, current_word: str) {
+    if k.lang != .Ru || !k.settings.autocorrect || current_word.is_empty() {
+        return
+    }
+    if k.ru_next.model is .None {
+        return
+    }
+    let text = k.editor.text
+    if word_start == 0 {
+        return
+    }
+    if !kb.text.is_ws_cp(kb.text.cp_index(text, word_start - 1)) {
+        return
+    }
+    let before_current = kb.text.char_slice(text, 0, word_start)
+    let pb = match kb.row_logic.previous_word_bounds(before_current) {
+        .Some(v) => v,
+        .None => return,
+    }
+    let pstart = pb.0
+    let pend = pb.1
+    if pstart >= pend {
+        return
+    }
+    let prev_word = kb.text.char_slice(text, pstart, pend)
+    for c in prev_word.chars() {
+        if !kb.text.is_letter_cp(c) {
+            return
+        }
+    }
+    let prev_lc = kb.text.lower(prev_word)
+    if k.user_words.contains_str(prev_lc) || k.learned_words.contains_str(prev_lc) {
+        return
+    }
+    if !kb.row_logic.real_word(k.ru_dict, k.user_words, k.blocked, prev_word) {
+        return
+    }
+    match k.ru_dict.lookup(prev_lc) {
+        .Some(id) => {
+            if k.ru_dict.entries[id].user {
+                return
+            }
+        }
+        .None => {}
+    }
+    let before_prev = kb.text.char_slice(text, 0, pstart)
+    if before_prev.trim().is_empty() {
+        return
+    }
+    let old_score = kb.row_logic.context_score(prev_word, before_prev, k.ru_next)
+    let maxd = if kb.text.char_count(prev_lc) <= 4 { 1 } else { 2 }
+    let fuzzy = dict_fuzzy(k, prev_lc, 8, maxd, 6000)
+    let mut_best = ""
+    let mut_best_score = old_score
+    let mut_found = false
+    for pair in fuzzy {
+        let cand = pair.0
+        let cand_lc = kb.text.lower(cand)
+        if cand_lc == prev_lc {
+            continue
+        }
+        if !kb.row_logic.real_word(k.ru_dict, k.user_words, k.blocked, cand) {
+            continue
+        }
+        if k.user_words.contains_str(cand_lc) {
+            continue
+        }
+        let score = kb.row_logic.context_score(cand_lc, before_prev, k.ru_next)
+        if score < CONTEXT_FIX_MIN_SCORE || score - old_score < CONTEXT_FIX_LEAD {
+            continue
+        }
+        if !mut_found || score > mut_best_score {
+            mut_found = true
+            mut_best_score = score
+            mut_best = cand.clone()
+        }
+    }
+    if !mut_found {
+        return
+    }
+    let cased_new = preserve_case(prev_word, prev_lc, mut_best)
+    if cased_new == prev_word {
+        return
+    }
+    k.context_fix = .Some(ContextFix {
+        start: pstart,
+        end: pend,
+        old_word: prev_word,
+        new_word: cased_new,
+    })
+}
+
+/// Apply the offered context fix to the previous word. The replacement is a
+/// normal undoable edit; the current word and cursor position are preserved.
+pub fn accept_context_fix(mut k: Keyboard) -> bool {
+    let fix = match k.context_fix.clone() {
+        .Some(v) => v,
+        .None => return false,
+    }
+    let cur = kb.text.char_slice(k.editor.text, fix.start, fix.end)
+    if cur != fix.old_word {
+        k.context_fix = .None
+        return false
+    }
+    let cursor = k.editor.sel_end
+    k.editor.replace_range(fix.start, fix.end, fix.new_word)
+    let old_len = kb.text.char_count(fix.old_word)
+    let new_len = kb.text.char_count(fix.new_word)
+    if cursor >= fix.end {
+        k.editor.set_cursor(cursor + new_len - old_len)
+    }
+    k.context_fix = .None
+    k.swipe = .None
+    k.has_autocorrect = false
+    refresh_candidates(mut k)
+    true
 }
 
 fn trim_word_token(s: str) -> str {
@@ -982,6 +1118,7 @@ pub fn trim_memory(mut k: Keyboard) {
     k.events.clear()
     k.gesture_log.clear()
     k.pending_learn = .None
+    k.context_fix = .None
 }
 
 pub fn flush_pending_learn(mut k: Keyboard) {
@@ -1214,22 +1351,42 @@ pub fn enter(mut k: Keyboard) -> bool {
     true
 }
 
-pub fn space(mut k: Keyboard) -> bool {
+/// Fleksy double-space punctuation behavior.
+/// - Requires both `autocorrect` and `double_space_period`.
+/// - A space tap after a space immediately following a letter/digit replaces
+///   that trailing space with `. ` (`word ` + space -> `word. `).
+/// - With `multiple_space_punct` enabled, the same rule also fires when the
+///   character before the trailing space is already `.`, so repeated
+///   double-space keeps appending periods (`word. ` -> `word.. ` -> ...).
+/// - After other punctuation or whitespace the tap inserts a plain space.
+fn try_double_space_punct(mut k: Keyboard) -> bool {
+    if !k.settings.autocorrect || !k.settings.double_space_period {
+        return false
+    }
     let tb = k.editor.text_before_cursor()
     let n = kb.text.char_count(tb)
-    // double space (or word + space + space) becomes ". "
-    if k.settings.autocorrect && k.settings.double_space_period && n >= 2 && kb.text.cp_index(tb, n - 1) == ' ' {
-        let prev = kb.text.cp_index(tb, n - 2)
-        if kb.text.is_letter_cp(prev) || kb.text.is_digit_cp(prev) {
-            let cursor = k.editor.sel_end
-            k.editor.replace_range(cursor - 1, cursor, ". ")
-            k.swipe = .None
-            k.has_autocorrect = false
-            k.candidates.clear()
-            k.candidate_kind = .None
-            refresh_candidates(mut k)
-            return true
-        }
+    if n < 2 || kb.text.cp_index(tb, n - 1) != ' ' {
+        return false
+    }
+    let prev = kb.text.cp_index(tb, n - 2)
+    let word_or_digit = kb.text.is_letter_cp(prev) || kb.text.is_digit_cp(prev)
+    let repeated_period = k.settings.multiple_space_punct && prev == '.'
+    if !word_or_digit && !repeated_period {
+        return false
+    }
+    let cursor = k.editor.sel_end
+    k.editor.replace_range(cursor - 1, cursor, ". ")
+    k.swipe = .None
+    k.has_autocorrect = false
+    k.candidates.clear()
+    k.candidate_kind = .None
+    refresh_candidates(mut k)
+    true
+}
+
+pub fn space(mut k: Keyboard) -> bool {
+    if try_double_space_punct(mut k) {
+        return true
     }
     if k.editor.has_selection() {
         k.editor.delete_selection()
@@ -1279,7 +1436,9 @@ pub fn side_flick(mut k: Keyboard, left: bool) {
         let n = kb.text.char_count(tb)
         if k.settings.autocorrect && k.settings.double_space_period && n >= 2 && kb.text.cp_index(tb, n - 1) == ' ' {
             let prev = kb.text.cp_index(tb, n - 2)
-            if kb.text.is_letter_cp(prev) || kb.text.is_digit_cp(prev) {
+            let word_or_digit = kb.text.is_letter_cp(prev) || kb.text.is_digit_cp(prev)
+            let repeated_period = k.settings.multiple_space_punct && prev == '.'
+            if word_or_digit || repeated_period {
                 k.editor.replace_range(cursor - 1, cursor, ". ")
             }
         } else if tb.is_empty() || !kb.text.is_ws_cp(kb.text.cp_index(tb, n - 1)) {
@@ -1298,6 +1457,7 @@ pub fn swipe_points(mut k: Keyboard, xs: [f64], ys: [f64], duration_ms: i64) -> 
     if k.mode != .Letters || xs.len() < 2 || xs.len() != ys.len() {
         return false
     }
+    k.context_fix = .None
     clear_word_taps(mut k)
     let sl = match swipe_layout(k) {
         .Some(v) => v,
@@ -2316,5 +2476,147 @@ test "trim_memory drops transient history but keeps text" {
         assert kb.keyboard.text_of(k) == "дом"
         let _ = kb.keyboard.tap_key(mut k, "space")
         assert kb.keyboard.text_of(k) == "дом "
+    }
+}
+
+test "context recheck offers previous-word fix after next word without auto-applying" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        for c in "я".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        for c in "ни".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "я ни "
+        assert k.context_fix is .None
+        let _ = kb.keyboard.tap_key(mut k, "п")
+        assert kb.keyboard.text_of(k) == "я ни п"
+        match k.context_fix {
+            .Some(f) => {
+                assert f.old_word == "ни"
+                assert f.new_word == "не"
+                assert f.start == 2 && f.end == 4
+            }
+            .None => assert(false),
+        }
+        // Offer-only until accepted explicitly.
+        assert kb.keyboard.accept_context_fix(mut k)
+        assert kb.keyboard.text_of(k) == "я не п"
+        assert k.editor.sel_end == 6
+        assert k.context_fix is .None
+        assert k.editor.undo()
+        assert kb.keyboard.text_of(k) == "я ни п"
+        // Backspace after the next word clears the stale offer.
+        let _ = kb.keyboard.tap_key(mut k, "⌫")
+        let _ = kb.keyboard.tap_key(mut k, "⌫")
+        assert k.context_fix is .None
+    }
+}
+
+test "multiple space punctuation setting extends repeated double-space periods" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        for c in "привет".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "привет. "
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "привет.. "
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "привет... "
+
+        let st2 = kb.settings.defaults()
+        let _ = st2.set_bool("autoCapsBox", false)
+        let _ = st2.set_bool("multipleSpaceTapAddsPunctuation", false)
+        let k2 = kb.keyboard.load("data", st2)?
+        kb.keyboard.set_language(mut k2, .Ru)
+        for c in "привет".chars() {
+            let _ = kb.keyboard.tap_key(mut k2, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k2, "space")
+        let _ = kb.keyboard.tap_key(mut k2, "space")
+        assert kb.keyboard.text_of(k2) == "привет. "
+        let _ = kb.keyboard.tap_key(mut k2, "space")
+        assert kb.keyboard.text_of(k2) == "привет.  "
+
+        let st3 = kb.settings.defaults()
+        let _ = st3.set_bool("autoCapsBox", false)
+        let _ = st3.set_bool("doubleSpaceTapAddsPunctuation", false)
+        let k3 = kb.keyboard.load("data", st3)?
+        kb.keyboard.set_language(mut k3, .Ru)
+        for c in "привет".chars() {
+            let _ = kb.keyboard.tap_key(mut k3, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k3, "space")
+        let _ = kb.keyboard.tap_key(mut k3, "space")
+        assert kb.keyboard.text_of(k3) == "привет  "
+
+        let st4 = kb.settings.defaults()
+        let _ = st4.set_bool("autoCapsBox", false)
+        let _ = st4.set_bool("autocorrect", false)
+        let k4 = kb.keyboard.load("data", st4)?
+        kb.keyboard.set_language(mut k4, .Ru)
+        for c in "привет".chars() {
+            let _ = kb.keyboard.tap_key(mut k4, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k4, "space")
+        let _ = kb.keyboard.tap_key(mut k4, "space")
+        assert kb.keyboard.text_of(k4) == "привет  "
+    }
+}
+
+test "deferred burst, rapid backspace, paste and undo keep engine invariants" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        k.defer_candidates = true
+        for c in "прив".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        assert kb.keyboard.text_of(k) == "прив"
+        assert k.candidates.len() == 0
+        k.defer_candidates = false
+        kb.keyboard.refresh_candidates(mut k)
+        assert k.candidates.len() > 0
+        let first = k.candidates[0].clone()
+        kb.keyboard.refresh_candidates(mut k)
+        assert k.candidates.len() > 0 && k.candidates[0] == first
+        k.editor.system_clipboard = " мир"
+        assert kb.keyboard.paste(mut k)
+        assert kb.keyboard.text_of(k) == "прив мир"
+        assert k.context_fix is .None
+        assert kb.keyboard.undo(mut k)
+        assert kb.keyboard.text_of(k) == "прив"
+        assert kb.keyboard.redo(mut k)
+        assert kb.keyboard.text_of(k) == "прив мир"
+        for _ in 0..4 {
+            let _ = kb.keyboard.tap_key(mut k, "⌫")
+        }
+        assert kb.keyboard.text_of(k) == "прив"
+        assert kb.keyboard.undo(mut k)
+        let after_undo = kb.keyboard.text_of(k)
+        assert after_undo != "прив"
+        assert kb.keyboard.redo(mut k)
+        assert kb.keyboard.text_of(k) == "прив"
+        k.editor.system_clipboard = " мир"
+        assert kb.keyboard.paste(mut k)
+        assert kb.keyboard.text_of(k) == "прив мир"
+        assert kb.keyboard.undo(mut k)
+        assert kb.keyboard.text_of(k) == "прив"
+        kb.keyboard.trim_memory(mut k)
+        assert kb.keyboard.text_of(k) == "прив"
     }
 }
