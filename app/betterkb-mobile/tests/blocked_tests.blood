@@ -19,14 +19,20 @@ test "engine handle blocks and unblocks canonical words immediately" {
     let buf0 = [0u8; 65536]
     let n0 = bkb_state(h, mut buf0)
     let state0 = std.text.from_utf8_slice(buf0[0..n0]) catch {
-        std.Malformed { .. } => ""
+        std.Malformed { .. } => {
+            assert false
+            return
+        }
     }
     assert bkb_candidate_segment(state0).contains("вечером")
     assert bkb_block_word(h, "  ВЕЧЕРОМ ") == 1u64
     let buf1 = [0u8; 65536]
     let n1 = bkb_state(h, mut buf1)
     let blocked_state = std.text.from_utf8_slice(buf1[0..n1]) catch {
-        std.Malformed { .. } => ""
+        std.Malformed { .. } => {
+            assert false
+            return
+        }
     }
     assert blocked_state.contains("\"blocked\":[\"вечером\"]")
     assert !bkb_candidate_segment(blocked_state).contains("вечером")
@@ -34,7 +40,10 @@ test "engine handle blocks and unblocks canonical words immediately" {
     let buf2 = [0u8; 65536]
     let n2 = bkb_state(h, mut buf2)
     let repeated = std.text.from_utf8_slice(buf2[0..n2]) catch {
-        std.Malformed { .. } => ""
+        std.Malformed { .. } => {
+            assert false
+            return
+        }
     }
     assert repeated.contains("\"blocked\":[\"вечером\"]")
     assert bkb_unblock_word(h, "Вечером") == 1u64
@@ -42,7 +51,10 @@ test "engine handle blocks and unblocks canonical words immediately" {
     let buf3 = [0u8; 65536]
     let n3 = bkb_state(h, mut buf3)
     let restored = std.text.from_utf8_slice(buf3[0..n3]) catch {
-        std.Malformed { .. } => ""
+        std.Malformed { .. } => {
+            assert false
+            return
+        }
     }
     assert restored.contains("\"blocked\":[]")
     assert bkb_candidate_segment(restored).contains("вечером")
@@ -60,7 +72,10 @@ test "engine handle deferred refresh never publishes a blocked word" {
     let buf0 = [0u8; 65536]
     let n0 = bkb_state(h, mut buf0)
     let state0 = std.text.from_utf8_slice(buf0[0..n0]) catch {
-        std.Malformed { .. } => ""
+        std.Malformed { .. } => {
+            assert false
+            return
+        }
     }
     assert bkb_candidate_segment(state0).contains("вечером")
     assert bkb_set_defer(h, 1) == 1u64
@@ -68,14 +83,20 @@ test "engine handle deferred refresh never publishes a blocked word" {
     let buf1 = [0u8; 65536]
     let n1 = bkb_state(h, mut buf1)
     let during = std.text.from_utf8_slice(buf1[0..n1]) catch {
-        std.Malformed { .. } => ""
+        std.Malformed { .. } => {
+            assert false
+            return
+        }
     }
     assert !bkb_candidate_segment(during).contains("вечером")
     assert bkb_refresh_candidates(h) == 1u64
     let buf2 = [0u8; 65536]
     let n2 = bkb_state(h, mut buf2)
     let after_defer = std.text.from_utf8_slice(buf2[0..n2]) catch {
-        std.Malformed { .. } => ""
+        std.Malformed { .. } => {
+            assert false
+            return
+        }
     }
     assert !bkb_candidate_segment(after_defer).contains("вечером")
     assert bkb_set_defer(h, 0) == 1u64
@@ -83,7 +104,10 @@ test "engine handle deferred refresh never publishes a blocked word" {
     let buf3 = [0u8; 65536]
     let n3 = bkb_state(h, mut buf3)
     let final_state = std.text.from_utf8_slice(buf3[0..n3]) catch {
-        std.Malformed { .. } => ""
+        std.Malformed { .. } => {
+            assert false
+            return
+        }
     }
     assert !bkb_candidate_segment(final_state).contains("вечером")
     bkb_close(h)
@@ -98,13 +122,19 @@ test "engine handle state and export sort canonical blocked words" {
     let buf = [0u8; 65536]
     let n = bkb_state(h, mut buf)
     let state = std.text.from_utf8_slice(buf[0..n]) catch {
-        std.Malformed { .. } => ""
+        std.Malformed { .. } => {
+            assert false
+            return
+        }
     }
     assert state.contains("\"blocked\":[\"вечером\",\"слово\"]")
     let ebuf = [0u8; 65536]
     let en = bkb_export_state(h, mut ebuf)
     let exported = std.text.from_utf8_slice(ebuf[0..en]) catch {
-        std.Malformed { .. } => ""
+        std.Malformed { .. } => {
+            assert false
+            return
+        }
     }
     let idx1 = exported.find("blocked\tвечером\n") ?? exported.len()
     let idx2 = exported.find("blocked\tслово\n") ?? exported.len()

@@ -6,7 +6,7 @@ namespace kb.keyboard
 
 fn bl_has(words: Vec<str>, word: str) -> bool {
     for w in words {
-        if kb.text.lower(w.clone()) == kb.text.lower(word.clone()) {
+        if kb.text.lower(w) == kb.text.lower(word) {
             return true
         }
     }
