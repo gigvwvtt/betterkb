@@ -18,6 +18,7 @@ pub const GESTURE_UP: i32 = 9
 pub const FLICK_MILLIS: i64 = 400
 pub const SIDE_FLICK_MILLIS: i64 = 170
 pub const CLIPBOARD_TTL_MS: i64 = 86400000
+pub const MAX_PREDICTION_CANDIDATES: u64 = 20
 
 pub struct SwipeSession {
     pub candidates: Vec<str>,
@@ -469,11 +470,6 @@ pub fn refresh_candidates(mut k: Keyboard) {
     let start = bounds.0
     let end = bounds.1
     if start == end {
-        if tb.is_empty() && k.settings.clipboard_suggestions && !k.clipboard.entries.is_empty() {
-            k.candidates.push(k.clipboard.entries[0].text.clone())
-            k.candidate_kind = .Clipboard
-            return
-        }
         if !tb.is_empty() && ends_with_ws(tb) {
             predict_next_word(mut k)
         }
@@ -482,25 +478,25 @@ pub fn refresh_candidates(mut k: Keyboard) {
     let word = kb.text.char_slice(k.editor.text, start, end)
     let lc = kb.text.lower(word)
     let raw: Vec<str> = []
-    let pref = dict_prefix(k, lc, 8)
+    let pref = dict_prefix(k, lc, 32)
     for w in pref {
         let lw = kb.text.lower(w)
         if lw != lc {
             push_unique(mut raw, w)
-            if raw.len() >= 5 {
+            if raw.len() >= MAX_PREDICTION_CANDIDATES {
                 break
             }
         }
     }
     let t_prefix = std.perf.now_ns()
-    if raw.len() < 5 {
+    if raw.len() < MAX_PREDICTION_CANDIDATES {
         let maxd = if kb.text.char_count(lc) <= 4 { 1 } else { 2 }
-        let fz = dict_fuzzy(k, lc.clone(), 6, maxd, 3000)
+        let fz = dict_fuzzy(k, lc.clone(), 24, maxd, 3000)
         for pair in fz {
             let lw = kb.text.lower(pair.0)
             if lw != lc {
                 push_unique(mut raw, pair.0.clone())
-                if raw.len() >= 5 {
+                if raw.len() >= MAX_PREDICTION_CANDIDATES {
                     break
                 }
             }
@@ -547,8 +543,8 @@ pub fn refresh_candidates(mut k: Keyboard) {
     }
     let t_rerank = std.perf.now_ns()
     let filtered = filter_blocked(k, mut_list)
-    if filtered.len() > 6 {
-        filtered = filtered[0..6].to_vec()
+    if filtered.len() > MAX_PREDICTION_CANDIDATES {
+        filtered = filtered[0..MAX_PREDICTION_CANDIDATES].to_vec()
     }
     k.candidates = filtered
     k.candidate_kind = .Predictions
@@ -3608,8 +3604,9 @@ test "themes, emoji search, extensions, blocking and clipboard" {
         assert k.blocked.is_blocked("Слово")
         k.clipboard.remember("clip text", 5)
         kb.keyboard.refresh_candidates(mut k)
-        assert kb.keyboard.clipboard_suggestion(k) is .Some("clip text")
-        assert kb.keyboard.choose_candidate(mut k, 0)
+        assert kb.keyboard.clipboard_suggestion(k) is .None
+        assert k.candidates.len() == 0
+        kb.keyboard.insert_text(mut k, "clip text")
         assert kb.keyboard.text_of(k) == "clip text"
         // undo/redo through the editor
         assert k.editor.undo()
@@ -4530,6 +4527,31 @@ test "incognito blocks autocorrect and swipe choice records" {
         let _ = kb.keyboard.tap_key(mut k3, "space")
         assert kb.keyboard.text_of(k3) == "hello "
         assert k3.choices.counts.len() > 0
+    }
+}
+
+test "common Russian prefix yields up to 20 unique prediction candidates" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let _ = st.set_bool("emoji_suggestions", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        for c in "прив".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        assert kb.keyboard.text_of(k) == "прив"
+        assert k.candidate_kind == .Predictions
+        assert k.candidates.len() > 6
+        assert k.candidates.len() >= 15
+        assert k.candidates.len() <= 20
+        for i in 0..k.candidates.len() {
+            assert kb.text.is_letter_cp(kb.text.cp_index(k.candidates[i], 0))
+            let ci = kb.text.lower(k.candidates[i].clone())
+            for j in (i + 1)..k.candidates.len() {
+                assert ci != kb.text.lower(k.candidates[j].clone())
+            }
+        }
     }
 }
 

@@ -72,16 +72,6 @@ public class BetterKbService extends InputMethodService {
             }
 
             @Override
-            public void onOpenEmoji() {
-                UiDialogs.showEmoji(BetterKbService.this, keyboardView);
-            }
-
-            @Override
-            public void onOpenClipboard() {
-                UiDialogs.showClipboard(BetterKbService.this, keyboardView);
-            }
-
-            @Override
             public void onOpenEditor() {
                 UiDialogs.showEditor(BetterKbService.this, keyboardView);
             }
