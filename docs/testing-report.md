@@ -110,6 +110,8 @@ TinyDroid нельзя. `betterkb` — нативная Windows-программ
   autocorrect `превет`/`веером`, swipe `привет`/`мама`/`папа`/`работа`/`ад`,
   emoji, layouts, REPL double-space toggle and autocorrect).
 - CLI latency probe (report-only): `python3 tools/ci/cli_perf.py ./build/betterkb`.
+- Engine benchmark harness: `python3 tools/bench_engine.py ./build/betterkb --repeats 7 --baseline tools/perf/baseline.json`
+  (baseline in `tools/perf/baseline.json`, details in [benchmarks.md](benchmarks.md), offline self-test with `--self-test`).
 - Android JUnit: `cd mobile/android && ./gradlew --no-daemon testDebugUnitTest`
   (`PunctuationCycleTest`, `KeyboardSizeTest`).
 - Device/emulator harness: `python3 tools/android_e2e.py --serial <id> --scenario all --out artifacts`
