@@ -35,6 +35,7 @@ pkg/kb/
   dictionary/  dictionary, word_index, dictionary_load, dictionary_suggest,
                blocked, learn_guard, transfer
   nextword/    nextword (RNW2), nextword_predict, nextword_learned,
+               ngram_store (per-locale user n-grams + pending writes),
                en_next (nwpv3)
   swipe/       geometry, gesture, shape, smoothing, matcher, rescue,
                ranking
@@ -95,11 +96,18 @@ CLI включает его опциями `--log LEVEL` и `--log-file PATH`, A
   буфера и настройки/темы/расширения.
 - `history` ведёт epoch и per-commit rollback receipts для autocorrect/swipe
   коммитов: снимок текста/разделителя и suggestion span, обратимые изменения
-  `ChoiceStore` и `nextword.Learned`, проверку «последний коммит ещё актуален»
-  и undo/redo/revert. `ChoiceStore` и `Learned` дают явные capture/apply
-  undo-redo хуки, чтобы обучение откатывалось точно и только через этот шов.
-  Любая правка текста, ручной выбор кандидата, смена поля/языка/incognito
-  увеличивает epoch и сбрасывает устаревшие receipts.
+  `ChoiceStore`, `nextword.Learned` и `nextword.NgramStore`, проверку
+  «последний коммит ещё актуален» и undo/redo/revert. `ChoiceStore`, `Learned`
+  и `NgramStore` дают явные capture/apply undo-redo хуки, чтобы обучение
+  откатывалось точно и только через этот шов. Любая правка текста, ручной
+  выбор кандидата, смена поля/языка/incognito увеличивает epoch и сбрасывает
+  устаревшие receipts. `learning` также ведёт `pending_learn` и
+  `ngram_pending`: наблюдения n-граммов копятся в deferred-очереди вне
+  сохраняемого стора, backspace/revert отменяют последнее наблюдение, а
+  смена поля/incognito/очистка истории отменяют всю очередь. В persisted store
+  попадает только результат `flush_ngram_history_writes`, который вызывается
+  на границе debounced save/export (в Android — на фоновом IO-потоке), а
+  незавершённый commit получает exact `NgramUndo` для последующего undo/redo.
 
 `pkg/kb/eval` содержит локальный детерминированный корпус и scorecard для
 свайпа (`swipe_corpus`, `swipe_scorecard`), построенные только из собственных
@@ -115,7 +123,19 @@ CLI включает его опциями `--log LEVEL` и `--log-file PATH`, A
 `pkg/kb/eval` содержит локальный корпус и scorecard для autocorrect-качества
 (только собственные данные и детерминированные синтетические примеры).
 `pkg/kb/nextword` делит RNW2-модель (`nextword`), контекст/предсказание
-(`nextword_predict`) и learned-пары с `NextWords` (`nextword_learned`).
+(`nextword_predict`), learned-пары с `NextWords` (`nextword_learned`) и
+независимый per-locale пользовательский n-gram стор (`ngram_store`, до 4-gram).
+`ngram_store` хранит ограниченные `MAX_LOCALE_NGRAMS` записи на локаль,
+детерминированно вытесняет старые контексты с grace-слотами, использует
+commit-clock aging/halving decay, хранит истинные знаменатели контекстов и
+общий счётчик наблюдений, поддерживает точные capture/undo/redo и
+детерминированную сортировку. `pending_ngram_writes` держит отложенные
+наблюдения с coalescing и cancellation; `suggest_with_pending` даёт
+next-word предсказанию evidence/fallback поверх flushed-стора, не меняя
+оценки существующих моделей. Формат `persist`: `ngram_meta`,
+`ngram_denom`, `ngram` (токены через `\t`, locale в поле); старые
+`state.txt` без этих строк загружаются с пустым стором, а слишком большой
+загруженный стор обрезается до границ.
 `nextword_learned` хранит ограниченный per-language набор пар (до `MAX_PAIRS`),
 grace-слоты для новых продолжений (`GRACE_SLOTS`), commit-clock aging и
 периодическое halving decay с защитой свежих наблюдений (`DECAY_GRACE_TICKS`),

@@ -175,6 +175,41 @@ pub fn serialize(k: kb.keyboard.Keyboard) -> str {
             push_line(mut out, "learned_denom_en\t${esc(word)}\t${k.en_next.learned.denoms.lookup(word) ?? 0}")
         }
     }
+    // per-locale user n-gram store (flushed evidence only)
+    for code in kb.nextword.store_locales(k.ngrams) {
+        let loc = kb.nextword.store_locale(k.ngrams, code.clone())
+        if loc.entries.len() == 0 && loc.denoms.len() == 0 && loc.total == 0 && loc.clock == 0 {
+            continue
+        }
+        push_line(mut out, "ngram_meta\t${esc(code)}\t${loc.clock}\t${loc.tick}\t${loc.total}")
+        let ekeys = loc.entries.keys()
+        ekeys.sort()
+        for key in ekeys {
+            match loc.entries.lookup(key.clone()) {
+                .Some(entry) => {
+                    let line = "ngram\t${esc(code.clone())}\t${entry.count}\t${entry.seen}\t${entry.recent}"
+                    for tok in kb.nextword.key_tokens(key) {
+                        line.push("\t")
+                        line.push(esc(tok))
+                    }
+                    push_line(mut out, line)
+                }
+                .None => {}
+            }
+        }
+        let dkeys = loc.denoms.keys()
+        dkeys.sort()
+        for key in dkeys {
+            let cnt = loc.denoms.lookup(key.clone()) ?? 0
+            let order = kb.nextword.denom_order(key.clone())
+            let line = "ngram_denom\t${esc(code.clone())}\t${order}\t${cnt}"
+            for tok in kb.nextword.denom_context(key) {
+                line.push("\t")
+                line.push(esc(tok))
+            }
+            push_line(mut out, line)
+        }
+    }
     // learn guard
     for key in k.learn_guard.counts.keys_view() {
         push_line(mut out, "guard\t${esc(key)}\t${k.learn_guard.counts.lookup(key) ?? 0}")
@@ -188,6 +223,8 @@ pub fn serialize(k: kb.keyboard.Keyboard) -> str {
 
 pub fn apply(mut k: kb.keyboard.Keyboard, text: str) -> bool {
     let ok = false
+    k.ngrams = kb.nextword.ngram_store()
+    k.ngram_pending = kb.nextword.pending_ngram_writes()
     for line in text.lines() {
         if line.is_empty() || line.starts_with("#") {
             continue
@@ -344,6 +381,56 @@ pub fn apply(mut k: kb.keyboard.Keyboard, text: str) -> bool {
                     }
                 }
             }
+        } else if kind == "ngram_meta" && p.len() >= 5 {
+            let clock = try { std.text.parse_u64(p[2])? } catch {
+                std.Malformed { .. } | std.Overflow { .. } => 0
+            }
+            let tick = try { std.text.parse_u64(p[3])? } catch {
+                std.Malformed { .. } | std.Overflow { .. } => 0
+            }
+            let total = try { std.text.parse_u64(p[4])? } catch {
+                std.Malformed { .. } | std.Overflow { .. } => 0
+            }
+            kb.nextword.load_meta(mut k.ngrams, unesc(p[1]), clock, tick, total)
+        } else if kind == "ngram" && p.len() >= 6 {
+            let cnt = try { std.text.parse_u64(p[2])? } catch {
+                std.Malformed { .. } | std.Overflow { .. } => 0
+            }
+            let seen = try { std.text.parse_u64(p[3])? } catch {
+                std.Malformed { .. } | std.Overflow { .. } => 0
+            }
+            let recent = try { std.text.parse_u64(p[4])? } catch {
+                std.Malformed { .. } | std.Overflow { .. } => 0
+            }
+            let toks: Vec<str> = []
+            let ti: u64 = 5
+            while ti < p.len() && toks.len() < kb.nextword.NGRAM_MAX_ORDER {
+                let tok = unesc(p[ti])
+                if !tok.is_empty() {
+                    toks.push(tok)
+                }
+                ti += 1
+            }
+            if toks.len() > 0 && cnt > 0 {
+                kb.nextword.load_entry(mut k.ngrams, unesc(p[1]), toks.view_of(), cnt, seen, recent)
+            }
+        } else if kind == "ngram_denom" && p.len() >= 4 {
+            let order = try { std.text.parse_u64(p[2])? } catch {
+                std.Malformed { .. } | std.Overflow { .. } => 0
+            }
+            let cnt = try { std.text.parse_u64(p[3])? } catch {
+                std.Malformed { .. } | std.Overflow { .. } => 0
+            }
+            let ctx: Vec<str> = []
+            let ti: u64 = 4
+            while ti < p.len() && ctx.len() < kb.nextword.NGRAM_MAX_ORDER {
+                let tok = unesc(p[ti])
+                if !tok.is_empty() {
+                    ctx.push(tok)
+                }
+                ti += 1
+            }
+            kb.nextword.load_denom(mut k.ngrams, unesc(p[1]), order, ctx.view_of(), cnt)
         } else if kind == "guard" && p.len() >= 3 {
             let v = try { std.text.parse_u64(p[2])? } catch {
                 std.Malformed { .. } | std.Overflow { .. } => 0
@@ -353,6 +440,7 @@ pub fn apply(mut k: kb.keyboard.Keyboard, text: str) -> bool {
             k.gesture_log.push(unesc(p[1]))
         }
     }
+    kb.nextword.trim_store(mut k.ngrams)
     ok
 }
 
