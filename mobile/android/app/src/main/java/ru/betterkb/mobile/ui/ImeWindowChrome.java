@@ -13,6 +13,7 @@ import android.view.WindowManager;
 import android.view.WindowMetrics;
 
 import ru.betterkb.mobile.engine.Engine;
+import ru.betterkb.mobile.theme.ThemeRoles;
 
 /** Applies system bars, navigation inset and one-handed window background for the IME. */
 public final class ImeWindowChrome {
@@ -67,7 +68,9 @@ public final class ImeWindowChrome {
         try {
             Window w = service.getWindow().getWindow();
             if (w == null || theme == null) return;
-            int color = theme.bg1 | 0xFF000000;
+            boolean darkSurface = ThemeRoles.isDarkSurface(
+                    theme.bg1, theme.dark, theme.companionIsDark);
+            int color = ThemeRoles.surfaceColor(theme.bg1, theme.bg2, darkSurface);
             w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
             w.setStatusBarColor(color);
             w.setNavigationBarColor(color);
@@ -79,7 +82,7 @@ public final class ImeWindowChrome {
                 if (controller != null) {
                     int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
                             | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-                    int appearance = theme.dark ? 0 : mask;
+                    int appearance = darkSurface ? 0 : mask;
                     controller.setSystemBarsAppearance(appearance, mask);
                 }
             }

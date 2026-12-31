@@ -20,6 +20,7 @@ import android.widget.TextView;
 
 import ru.betterkb.mobile.R;
 import ru.betterkb.mobile.engine.Engine;
+import ru.betterkb.mobile.theme.ThemeRoles;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -82,22 +83,32 @@ final class ThemePickerDialog {
             @Override public long getItemId(int position) { return position; }
             @Override public View getView(int position, View convertView, ViewGroup parent) {
                 Engine.Theme th = filtered.get(position);
+                boolean darkPreview = ThemeRoles.isDarkSurface(
+                        th.bg1, th.dark, th.companionIsDark);
+                int previewSurface = ThemeRoles.surfaceColor(th.bg1, th.bg2, darkPreview);
+                int stop2 = ThemeRoles.gradientStop(th.bg2, previewSurface, previewSurface);
+                int stop3 = ThemeRoles.gradientStop(th.bg3, stop2, stop2);
                 LinearLayout box = new LinearLayout(c);
                 box.setOrientation(LinearLayout.VERTICAL);
                 box.setPadding((int) dp(c, 2), (int) dp(c, 2), (int) dp(c, 2), (int) dp(c, 2));
                 FrameLayout preview = new FrameLayout(c);
                 GradientDrawable grad = new GradientDrawable(
                         GradientDrawable.Orientation.TOP_BOTTOM,
-                        new int[]{th.bg1, th.bg2 != 0 ? th.bg2 : th.bg1, th.bg3 != 0 ? th.bg3 : th.bg1});
+                        new int[]{previewSurface, stop2, stop3});
                 grad.setCornerRadius(dp(c, 8));
                 preview.setBackground(grad);
+                int keyFill = ThemeRoles.keycapColor(
+                        th.keyBg, previewSurface, th.keyFg, darkPreview);
+                int keyFallback = darkPreview ? 0xFFFFFFFF : 0xFF111827;
+                int keyText = ThemeRoles.readable(keyFill,
+                        (th.keyFg >>> 24) != 0 ? th.keyFg : keyFallback);
                 TextView mockKey = new TextView(c);
                 mockKey.setText("A");
                 mockKey.setTextSize(14f);
                 mockKey.setGravity(Gravity.CENTER);
-                mockKey.setTextColor(readable(th.keyBg, th.keyFg));
+                mockKey.setTextColor(keyText);
                 GradientDrawable keyBg = new GradientDrawable();
-                keyBg.setColor(th.keyBg);
+                keyBg.setColor(keyFill);
                 keyBg.setCornerRadius(dp(c, 5));
                 mockKey.setBackground(keyBg);
                 FrameLayout.LayoutParams klp = new FrameLayout.LayoutParams((int) dp(c, 26), (int) dp(c, 26));

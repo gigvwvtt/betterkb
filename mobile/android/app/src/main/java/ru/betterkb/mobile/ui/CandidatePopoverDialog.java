@@ -64,8 +64,8 @@ final class CandidatePopoverDialog {
                 readable(ac, 0xFFFFFFFF));
         undo.setVisibility(View.GONE);
         footer.addView(undo, wrapParams(c, 8));
-        TextView close = button(c, c.getString(R.string.dialog_close), t.buttonBg,
-                readable(t.buttonBg, fg));
+        TextView close = button(c, c.getString(R.string.dialog_close), buttonBg(t),
+                buttonFg(t));
         close.setOnClickListener(v -> dialog.dismiss());
         footer.addView(close, wrapParams(c, 8));
         root.addView(footer);
@@ -90,7 +90,7 @@ final class CandidatePopoverDialog {
                 LinearLayout row = new LinearLayout(c);
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 boolean highlighted = word.equals(selected);
-                int rowBg = highlighted ? ac : t.buttonBg;
+                int rowBg = highlighted ? ac : buttonBg(t);
                 int rowFg = readable(rowBg, highlighted ? 0xFFFFFFFF : fg);
                 TextView choice = button(c, word, rowBg, rowFg);
                 choice.setTextSize(15f);
@@ -108,7 +108,7 @@ final class CandidatePopoverDialog {
                         0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
                 TextView remove = button(c, c.getString(R.string.candidate_popover_remove),
-                        t.buttonBg, readable(t.buttonBg, fg));
+                        buttonBg(t), buttonFg(t));
                 remove.setTextSize(11f);
                 remove.setOnClickListener(v -> {
                     if (e.removeWord(word)) {
@@ -130,7 +130,7 @@ final class CandidatePopoverDialog {
                 row.addView(remove, actionLp);
 
                 TextView block = button(c, c.getString(R.string.candidate_popover_block),
-                        t.buttonBg, readable(t.buttonBg, fg));
+                        buttonBg(t), buttonFg(t));
                 block.setTextSize(11f);
                 block.setOnClickListener(v -> {
                     if (e.blockWord(word)) {

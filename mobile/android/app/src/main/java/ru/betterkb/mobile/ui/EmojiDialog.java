@@ -142,7 +142,7 @@ final class EmojiDialog {
             List<String> list = categories.get(key);
             if (list == null || list.isEmpty()) continue;
             String first = list.get(0);
-            TextView tab = button(c, first + " " + catNames[i], t.buttonBg, readable(t.buttonBg, fg));
+            TextView tab = button(c, first + " " + catNames[i], buttonBg(t), buttonFg(t));
             tab.setTextSize(15f);
             tab.setOnClickListener(v -> {
                 activeKey[0] = key;

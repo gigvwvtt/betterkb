@@ -65,7 +65,7 @@ final class DictionaryDialogs {
             refreshLearned.run();
             root.addView(learnedInfo);
             TextView learnedBtn = button(c, c.getString(R.string.learned_words_button),
-                    t.buttonBg, readable(t.buttonBg, fg));
+                    buttonBg(t), buttonFg(t));
             learnedBtn.setOnClickListener(v -> showLearnedWords(c, kv, () -> {
                 updateDictionaryInfo(c, info, e);
                 refreshLearned.run();
@@ -118,7 +118,7 @@ final class DictionaryDialogs {
         LinearLayout row2 = new LinearLayout(c);
         row2.setOrientation(LinearLayout.HORIZONTAL);
         TextView expJson = button(c, c.getString(R.string.dictionary_export_json),
-                t.buttonBg, readable(t.buttonBg, fg));
+                buttonBg(t), buttonFg(t));
         expJson.setOnClickListener(v -> {
             File out = new File(dirF, "Fleksy-dictionary.json");
             writeFile(out, e.transferExport(true));
@@ -126,7 +126,7 @@ final class DictionaryDialogs {
         });
         row2.addView(expJson, wrapParams(c, 4));
         TextView expTxt = button(c, c.getString(R.string.dictionary_export_txt),
-                t.buttonBg, readable(t.buttonBg, fg));
+                buttonBg(t), buttonFg(t));
         expTxt.setOnClickListener(v -> {
             File out = new File(dirF, "Fleksy-dictionary.txt");
             writeFile(out, e.transferExport(false));
@@ -134,7 +134,7 @@ final class DictionaryDialogs {
         });
         row2.addView(expTxt, wrapParams(c, 4));
         TextView imp = button(c, c.getString(R.string.dictionary_import),
-                t.buttonBg, readable(t.buttonBg, fg));
+                buttonBg(t), buttonFg(t));
         imp.setOnClickListener(v -> {
             File jf = new File(dirF, "Fleksy-dictionary.json");
             File tf = new File(dirF, "Fleksy-dictionary.txt");
@@ -158,8 +158,8 @@ final class DictionaryDialogs {
         pathInfo.setTextColor(fg & 0x80FFFFFF);
         pathInfo.setTextSize(10.5f);
         root.addView(pathInfo);
-        TextView close = button(c, c.getString(R.string.dialog_close), t.buttonBg,
-                readable(t.buttonBg, fg));
+        TextView close = button(c, c.getString(R.string.dialog_close), buttonBg(t),
+                buttonFg(t));
         close.setOnClickListener(v -> dialog.dismiss());
         root.addView(close, wrapParams(c, 10));
         dialog.setContentView(root);
@@ -223,7 +223,7 @@ final class DictionaryDialogs {
                 lp.topMargin = (int) dp(c, 4);
                 row.addView(label, lp);
                 TextView del = button(c, c.getString(R.string.learned_words_delete),
-                        t.buttonBg, readable(t.buttonBg, fg));
+                        buttonBg(t), buttonFg(t));
                 del.setTextSize(12f);
                 del.setOnClickListener(v -> {
                     e.removeLearnedWord(w);
@@ -246,8 +246,8 @@ final class DictionaryDialogs {
             refresh[0].run();
         });
         root.addView(clear, wrapParams(c, 10));
-        TextView close = button(c, c.getString(R.string.dialog_close), t.buttonBg,
-                readable(t.buttonBg, fg));
+        TextView close = button(c, c.getString(R.string.dialog_close), buttonBg(t),
+                buttonFg(t));
         close.setOnClickListener(v -> dialog.dismiss());
         root.addView(close, wrapParams(c, 4));
 

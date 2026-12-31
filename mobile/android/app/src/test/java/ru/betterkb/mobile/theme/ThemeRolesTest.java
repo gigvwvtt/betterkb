@@ -154,4 +154,53 @@ public class ThemeRolesTest {
         int darkOnDark = ThemeRoles.candidateColor(0xFF000000, 0xFF000000, 0xFF141E30, true);
         assertTrue(ThemeRoles.contrast(0xFF141E30, darkOnDark) >= 2.4);
     }
+
+    @Test
+    public void familyCoversAllBundledStyleLabels() {
+        assertEquals(ThemeRoles.Family.MATERIAL, ThemeRoles.family("material", ""));
+        assertEquals(ThemeRoles.Family.PLAYFUL, ThemeRoles.family("pastel", ""));
+        assertEquals(ThemeRoles.Family.PLAYFUL, ThemeRoles.family("colorchanging", "Timelapse"));
+        assertEquals(ThemeRoles.Family.PLAYFUL, ThemeRoles.family("animated", "Swipechange"));
+        assertEquals(ThemeRoles.Family.PLAYFUL, ThemeRoles.family("christmas", "Twinkles"));
+        assertEquals(ThemeRoles.Family.IMAGE, ThemeRoles.family("image", ""));
+        assertEquals(ThemeRoles.Family.FLAT, ThemeRoles.family("flat", ""));
+    }
+
+    @Test
+    public void resolvedFillsMatchDialogAndPanelFallbacks() {
+        int darkSurface = ThemeRoles.surfaceColor(0xFF000000, 0xFF000000, true);
+        int lightSurface = ThemeRoles.surfaceColor(0xFFFFFFFF, 0xFFFFFFFF, false);
+        int darkKey = ThemeRoles.keycapColor(0x00000000, darkSurface, 0x00000000, true);
+        int lightKey = ThemeRoles.keycapColor(0x00000000, lightSurface, 0x00000000, false);
+        assertTrue(ThemeRoles.opaque(darkKey));
+        assertTrue(ThemeRoles.opaque(lightKey));
+        assertTrue(ThemeRoles.contrast(darkSurface, ThemeRoles.readable(darkKey, 0)) >= 2.4);
+        assertTrue(ThemeRoles.contrast(lightSurface, ThemeRoles.readable(lightKey, 0)) >= 2.4);
+
+        int semiButton = ThemeRoles.buttonColor(0x66FFFFFF, darkSurface, 0xFF111827, true);
+        assertNotEquals(0x66FFFFFF, semiButton);
+        assertTrue(ThemeRoles.opaque(semiButton));
+        assertEquals(ThemeRoles.keycapFallback(darkSurface, 0xFF111827, true),
+                ThemeRoles.resolvedFill(0x00000000, darkSurface,
+                        ThemeRoles.keycapFallback(darkSurface, 0xFF111827, true)));
+        assertTrue(ThemeRoles.opaque(ThemeRoles.accentColor(
+                0x00000000, lightSurface, 0x00000000, false)));
+    }
+
+    @Test
+    public void outlineBorderStaysVisibleOnKeyBackground() {
+        int darkBg = 0xFF141E30;
+        int darkOutline = ThemeRoles.outlineColor(0x00000000, 0x00000000, darkBg, true);
+        assertEquals(0x99, darkOutline >>> 24);
+        assertTrue(ThemeRoles.contrast(darkBg,
+                ThemeRoles.compositeOver(darkOutline, darkBg)) >= 1.5);
+        int lowContrast = ThemeRoles.outlineColor(0xFF151F31, 0x00000000, darkBg, true);
+        assertTrue(ThemeRoles.contrast(darkBg,
+                ThemeRoles.compositeOver(lowContrast, darkBg)) >= 1.5);
+
+        int lightBg = 0xFFF5F5F7;
+        int lightOutline = ThemeRoles.outlineColor(0xFFFFFFFF, 0x00000000, lightBg, false);
+        assertTrue(ThemeRoles.contrast(lightBg,
+                ThemeRoles.compositeOver(lightOutline, lightBg)) >= 1.5);
+    }
 }

@@ -225,7 +225,7 @@ final class KeyPainter {
                 hintFg = 0;
             }
             if (drawCap) {
-                if (metrics.shadowHeightDp > 0f && !metrics.outline) {
+                if (metrics.shadowHeightDp > 0f) {
                     float sh = metrics.shadowHeightDp * density;
                     kit.fill.setColor(keyShadow);
                     canvas.drawRoundRect(rect.left, rect.top + sh, rect.right, rect.bottom + sh,
