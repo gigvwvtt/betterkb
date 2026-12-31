@@ -1,5 +1,6 @@
 package ru.betterkb.mobile;
 
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Insets;
 import android.os.Build;
@@ -15,6 +16,8 @@ import android.preference.PreferenceActivity;
 import android.preference.PreferenceCategory;
 import android.preference.PreferenceGroup;
 import android.preference.PreferenceScreen;
+import android.provider.Settings;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.Toast;
 
 import java.util.List;
@@ -51,6 +54,8 @@ public class SettingsActivity extends PreferenceActivity {
             list.requestApplyInsets();
         }
 
+        buildKeyboard(screen);
+
         PreferenceCategory testCat = category(screen, "Проверка ввода");
         Preference testRow = new Preference(this);
         testRow.setLayoutResource(R.layout.pref_test_input);
@@ -64,6 +69,35 @@ public class SettingsActivity extends PreferenceActivity {
         buildTyping(screen);
         buildDictionary(screen);
         buildSound(screen);
+    }
+
+    private void buildKeyboard(PreferenceScreen screen) {
+        PreferenceCategory cat = category(screen, "Клавиатура");
+        Preference enable = new Preference(this);
+        enable.setTitle("Включить клавиатуру");
+        enable.setSummary("Открыть системные настройки ввода");
+        enable.setOnPreferenceClickListener(p -> {
+            try {
+                startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS));
+            } catch (Exception ignored) {
+                showPicker();
+            }
+            return true;
+        });
+        cat.addPreference(enable);
+        Preference pick = new Preference(this);
+        pick.setTitle("Выбрать клавиатуру");
+        pick.setSummary("Показать список доступных клавиатур");
+        pick.setOnPreferenceClickListener(p -> {
+            showPicker();
+            return true;
+        });
+        cat.addPreference(pick);
+    }
+
+    private void showPicker() {
+        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (imm != null) imm.showInputMethodPicker();
     }
 
     private void buildLanguage(PreferenceScreen screen) {

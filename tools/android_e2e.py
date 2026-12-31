@@ -431,7 +431,7 @@ def scenario_settings(kb, res, serial):
     has_input = False
     titles = ("Проверка ввода", "Языки", "Вид", "Темы", "Жесты", "Набор", "Словарь", "Звук",
               "Автокоррекция", "Автокоррекция после знака", "Автопробел после знака",
-              "Backspace отменяет автокоррекцию")
+              "Клавиатура", "Включить клавиатуру", "Выбрать клавиатуру", "Backspace отменяет автокоррекцию")
     for attempt in range(10):
         root = ui_dump(serial=serial)
         for n in root.iter("node"):
