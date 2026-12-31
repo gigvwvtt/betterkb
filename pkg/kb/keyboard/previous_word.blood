@@ -18,28 +18,49 @@ fn previous_word_case(original: str, cand: str) -> str {
     cand.clone()
 }
 
-fn previous_dict_candidates(k: Keyboard, word: str) -> Vec<str> {
+fn previous_dict_candidates(mut k: Keyboard, word: str) -> Vec<str> {
     let lc = kb.text.lower(word)
     let raw: Vec<str> = []
+    let lows: Vec<str> = []
     let pref = dict_prefix(k, lc.clone(), 8)
     for w in pref {
         let lw = kb.text.lower(w.clone())
         if lw != lc {
-            push_unique(mut raw, w)
-            if raw.len() >= 5 {
-                break
+            let exists = false
+            for e in lows {
+                if e == lw {
+                    exists = true
+                    break
+                }
+            }
+            if !exists {
+                raw.push(w.clone())
+                lows.push(lw.clone())
+                if raw.len() >= 5 {
+                    break
+                }
             }
         }
     }
     if raw.len() < 5 {
         let maxd = if kb.text.char_count(lc) <= 4 { 1 } else { 2 }
-        let fz = dict_fuzzy(k, lc.clone(), 6, maxd, SPATIAL_SCAN_LIMIT)
+        let fz = dict_fuzzy(mut k, lc.clone(), 6, maxd, SPATIAL_SCAN_LIMIT)
         for pair in fz {
             let lw = kb.text.lower(pair.0.clone())
             if lw != lc {
-                push_unique(mut raw, pair.0.clone())
-                if raw.len() >= 5 {
-                    break
+                let exists = false
+                for e in lows {
+                    if e == lw {
+                        exists = true
+                        break
+                    }
+                }
+                if !exists {
+                    raw.push(pair.0.clone())
+                    lows.push(lw.clone())
+                    if raw.len() >= 5 {
+                        break
+                    }
                 }
             }
         }
@@ -49,9 +70,11 @@ fn previous_dict_candidates(k: Keyboard, word: str) -> Vec<str> {
 
 fn build_previous_candidates(k: Keyboard, original: str, pre: Vec<str>) -> Vec<str> {
     let out: Vec<str> = []
+    let lows: Vec<str> = []
     let orig_lc = kb.text.lower(original)
     if !original.is_empty() && k.blocked.is_available(original.clone(), k.user_words) {
         out.push(original.clone())
+        lows.push(orig_lc.clone())
     }
     for c in pre {
         if !starts_with_letter(c.clone()) {
@@ -62,13 +85,15 @@ fn build_previous_candidates(k: Keyboard, original: str, pre: Vec<str>) -> Vec<s
             continue
         }
         let exists = false
-        for e in out {
-            if kb.text.lower(e.clone()) == lc {
+        for e in lows {
+            if e == lc {
                 exists = true
+                break
             }
         }
         if !exists {
             out.push(c.clone())
+            lows.push(lc.clone())
         }
     }
     out
@@ -86,13 +111,22 @@ fn remember_previous_word(mut k: Keyboard, pre: Vec<str>, start: u64, word_end: 
         return
     }
     let mut_fish = pre.clone()
-    let mut_cands = build_previous_candidates(k, word.clone(), mut_fish)
-    if mut_cands.len() < 2 {
-        let extra = previous_dict_candidates(k, word.clone())
+    let mut_cands: Vec<str> = []
+    if mut_fish.is_empty() {
+        let extra = previous_dict_candidates(mut k, word.clone())
         for c in extra {
             mut_fish.push(c.clone())
         }
         mut_cands = build_previous_candidates(k, word.clone(), mut_fish)
+    } else {
+        mut_cands = build_previous_candidates(k, word.clone(), mut_fish)
+        if mut_cands.len() < 2 {
+            let extra = previous_dict_candidates(mut k, word.clone())
+            for c in extra {
+                mut_fish.push(c.clone())
+            }
+            mut_cands = build_previous_candidates(k, word.clone(), mut_fish)
+        }
     }
     let cands = mut_cands
     let idx: i64 = if cands.len() > 0 && cands[0] == word { 0 } else { -1 }

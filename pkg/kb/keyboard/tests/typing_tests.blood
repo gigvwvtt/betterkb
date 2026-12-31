@@ -701,3 +701,69 @@ test "gibberish is not rewritten by low-confidence fuzzy matches" {
         }
     }
 }
+
+test "spatial cache rebuilds across language, layout and user-word changes" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        let ru = kb.keyboard.spatial_suggest(mut k, "веером", 8, 2, SPATIAL_SCAN_LIMIT)
+        let saw_ru = false
+        for pair in ru {
+            if pair.0 == "вечером" {
+                saw_ru = true
+            }
+        }
+        assert saw_ru
+        match k.spatial_cache {
+            .Some(c) => assert c.lang == .Ru && c.mode == .Letters && !c.phonetic && c.variant == ""
+            .None => assert(false),
+        }
+
+        kb.keyboard.set_language(mut k, .En)
+        let en = kb.keyboard.spatial_suggest(mut k, "jrtboard", 8, 2, SPATIAL_SCAN_LIMIT)
+        let saw_en = false
+        for pair in en {
+            if pair.0 == "keyboard" {
+                saw_en = true
+            }
+        }
+        assert saw_en
+        match k.spatial_cache {
+            .Some(c) => assert c.lang == .En
+            .None => assert(false),
+        }
+
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_phonetic(mut k, true)
+        let phon = kb.keyboard.spatial_suggest(mut k, "веером", 8, 2, SPATIAL_SCAN_LIMIT)
+        assert phon.len() > 0
+        match k.spatial_cache {
+            .Some(c) => assert c.phonetic && c.lang == .Ru
+            .None => assert(false),
+        }
+        kb.keyboard.set_phonetic(mut k, false)
+
+        kb.keyboard.add_user_word(mut k, "вееромй")
+        assert k.ru_dict.lookup("вееромй") is .Some(_)
+        assert k.ru_dict.entries[k.ru_dict.lookup("вееромй") ?? 0].len == 7
+        let with_user = kb.keyboard.spatial_suggest(mut k, "вееромй", 8, 2, 0)
+        let saw_user = false
+        for pair in with_user {
+            if pair.0 == "вееромй" {
+                saw_user = true
+            }
+        }
+        assert saw_user
+        assert kb.keyboard.remove_user_word(mut k, "вееромй")
+        let without_user = kb.keyboard.spatial_suggest(mut k, "вееромй", 8, 2, 0)
+        let saw_removed = false
+        for pair in without_user {
+            if pair.0 == "вееромй" {
+                saw_removed = true
+            }
+        }
+        assert !saw_removed
+    }
+}

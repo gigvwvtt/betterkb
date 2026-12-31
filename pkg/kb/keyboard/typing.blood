@@ -53,7 +53,7 @@ pub fn commit_current_word(mut k: Keyboard) -> bool {
         if typed_count == 0 || typed_count >= 500 {
             return false
         }
-        let fuzzy = rank_fuzzy_by_taps(k, dict_fuzzy(k, lc.clone(), 8, maxd, SPATIAL_SCAN_LIMIT))
+        let fuzzy = rank_fuzzy_by_taps(mut k, dict_fuzzy(mut k, lc.clone(), 8, maxd, SPATIAL_SCAN_LIMIT))
         let mut_replacement: Option<str> = .None
         for pair in fuzzy {
             let cand = pair.0.clone()
@@ -100,7 +100,7 @@ pub fn commit_current_word(mut k: Keyboard) -> bool {
         .None => {}
     }
     if mut_best.is_none() {
-        let fuzzy = rank_fuzzy_by_taps(k, dict_fuzzy(k, lc.clone(), 10, maxd, SPATIAL_SCAN_LIMIT))
+        let fuzzy = rank_fuzzy_by_taps(mut k, dict_fuzzy(mut k, lc.clone(), 10, maxd, SPATIAL_SCAN_LIMIT))
         for pair in fuzzy {
             let cand = pair.0.clone()
             if k.blocked.is_available(cand.clone(), k.user_words)

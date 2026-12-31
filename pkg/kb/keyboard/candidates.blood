@@ -9,8 +9,8 @@ fn dict_prefix(k: Keyboard, prefix: str, max: u64) -> Vec<str> {
     }
 }
 
-fn dict_fuzzy(k: Keyboard, word: str, max: u64, max_dist: u64, scan_limit: u64) -> Vec<(str, u64)> {
-    spatial_suggest(k, word, max, max_dist, scan_limit)
+fn dict_fuzzy(mut k: Keyboard, word: str, max: u64, max_dist: u64, scan_limit: u64) -> Vec<(str, u64)> {
+    spatial_suggest(mut k, word, max, max_dist, scan_limit)
 }
 
 fn dict_contains(k: Keyboard, word: str) -> bool {
@@ -36,8 +36,40 @@ fn dict_word_cost(k: Keyboard, word: str) -> Option<f64> {
     }
 }
 
-fn filter_blocked(k: Keyboard, words: Vec<str>) -> Vec<str> {
-    k.blocked.filter_candidates(words.view_of(), k.user_words)
+fn filter_blocked(k: Keyboard, move words: Vec<str>) -> Vec<str> {
+    let blocked_set = !k.blocked.set.is_empty()
+    let changed = false
+    for i in 0..words.len() {
+        let w = words[i]
+        let keep = if blocked_set {
+            k.blocked.is_available(w, k.user_words)
+        } else if k.blocked.is_junk(w) {
+            k.blocked.is_available(w, k.user_words)
+        } else {
+            true
+        }
+        if !keep {
+            changed = true
+            break
+        }
+    }
+    if !changed {
+        return words
+    }
+    let out: Vec<str> = []
+    for w in words {
+        let keep = if blocked_set {
+            k.blocked.is_available(w, k.user_words)
+        } else if k.blocked.is_junk(w) {
+            k.blocked.is_available(w, k.user_words)
+        } else {
+            true
+        }
+        if keep {
+            out.push(w.clone())
+        }
+    }
+    out
 }
 
 fn prefix_candidates(k: Keyboard, lc: str, limit: u64) -> Vec<str> {
@@ -55,13 +87,13 @@ fn prefix_candidates(k: Keyboard, lc: str, limit: u64) -> Vec<str> {
     raw
 }
 
-fn append_fuzzy_candidates(k: Keyboard, lc: str, mut raw: Vec<str>, limit: u64) {
+fn append_fuzzy_candidates(mut k: Keyboard, lc: str, mut raw: Vec<str>, limit: u64) {
     if raw.len() >= limit {
         return
     }
     let maxd = if kb.text.char_count(lc) <= 4 { 1 } else { 2 }
     let fetch = if limit >= MAX_PREDICTION_CANDIDATES { 24 } else { 6 }
-    for pair in dict_fuzzy(k, lc.clone(), fetch, maxd, SPATIAL_SCAN_LIMIT) {
+    for pair in dict_fuzzy(mut k, lc.clone(), fetch, maxd, SPATIAL_SCAN_LIMIT) {
         let lw = kb.text.lower(pair.0)
         if lw != lc {
             push_unique(mut raw, pair.0.clone())
@@ -72,13 +104,21 @@ fn append_fuzzy_candidates(k: Keyboard, lc: str, mut raw: Vec<str>, limit: u64) 
     }
 }
 
-fn corrected_candidates(k: Keyboard, word: str, raw: Vec<str>) -> Vec<str> {
-    let cased_raw = kb.row_logic.in_text_case(raw.view_of(), word)
-    // WaveRowLogic.corrections/RULES_CURRENT: known-only, clean junk,
-    // filter blocked, fix casing.
-    let corrected = match k.lang {
-        .Ru => kb.row_logic.corrections(cased_raw.view_of(), 0, k.ru_dict, k.user_words, k.blocked, true, 1),
-        .En => kb.row_logic.corrections(cased_raw.view_of(), 0, k.en_dict, k.user_words, k.blocked, false, 1),
+fn corrected_candidates(k: Keyboard, word: str, move raw: Vec<str>) -> Vec<str> {
+    // Prefix and fuzzy sources are dictionary entries, so known-only and junk
+    // cleaning are no-ops for plain lowercase entries with no blocked words.
+    let fast = k.blocked.set.is_empty()
+    if fast {
+        for i in 0..raw.len() {
+            let e = raw[i]
+            if !e.is_empty() {
+                let c = kb.text.cp_index(e, 0)
+                if c == kb.text.upper_cp(c) && c != kb.text.lower_cp(c) {
+                    fast = false
+                    break
+                }
+            }
+        }
     }
     let mut_emoji: Option<str> = .None
     if k.settings.emoji_suggestions {
@@ -86,6 +126,19 @@ fn corrected_candidates(k: Keyboard, word: str, raw: Vec<str>) -> Vec<str> {
             .Some(e) => mut_emoji = .Some(e),
             .None => {}
         }
+    }
+    if fast {
+        if mut_emoji is .None {
+            return raw
+        }
+        return kb.row_logic.with_emoji(raw.view_of(), 0, mut_emoji).entries
+    }
+    let cased_raw = kb.row_logic.in_text_case(raw.view_of(), word)
+    // WaveRowLogic.corrections/RULES_CURRENT: known-only, clean junk,
+    // filter blocked, fix casing.
+    let corrected = match k.lang {
+        .Ru => kb.row_logic.corrections(cased_raw.view_of(), 0, k.ru_dict, k.user_words, k.blocked, true, 1),
+        .En => kb.row_logic.corrections(cased_raw.view_of(), 0, k.en_dict, k.user_words, k.blocked, false, 1),
     }
     kb.row_logic.with_emoji(corrected.words.view_of(), 0, mut_emoji).entries
 }
@@ -109,14 +162,20 @@ fn add_split_candidates(k: Keyboard, lc: str, ctx_before: str, mut list: Vec<str
     }
 }
 
-fn rerank_candidates(k: Keyboard, lc: str, ctx_before: str, move list: Vec<str>) -> Vec<str> {
-    let out = if k.lang == .Ru {
+fn rerank_candidates(k: Keyboard, lc: str, ctx_before: str, limit: u64, move list: Vec<str>) -> Vec<str> {
+    let need_rerank = k.lang == .Ru && list.len() >= 4 && k.ru_next.model is .Some(_)
+        && !ctx_before.trim().is_empty()
+    let out = if need_rerank {
         kb.row_logic.rerank(list.view_of(), 0, ctx_before.clone(), k.ru_next)
     } else {
         list
     }
-    // Missing-space suggestions ("приветмир" -> "привет мир").
-    add_split_candidates(k, lc, ctx_before, mut out)
+    // Missing-space suggestions ("приветмир" -> "привет мир"). A suggestion
+    // appended past the row limit is dropped unless blocking later removes an
+    // earlier candidate, so skip the work when the row is already full.
+    if out.len() < limit || !k.blocked.set.is_empty() {
+        add_split_candidates(k, lc, ctx_before, mut out)
+    }
     out
 }
 
@@ -169,14 +228,14 @@ fn refresh_candidates_limited(mut k: Keyboard, limit: u64, expanded: bool) {
     let lc = kb.text.lower(word)
     let raw = prefix_candidates(k, lc, limit)
     let t_prefix = std.perf.now_ns()
-    append_fuzzy_candidates(k, lc, mut raw, limit)
+    append_fuzzy_candidates(mut k, lc, mut raw, limit)
     let t_fuzzy = std.perf.now_ns()
-    let list = corrected_candidates(k, word, raw)
+    let list = corrected_candidates(k, word, move raw)
     let t_corr = std.perf.now_ns()
     let ctx_before = kb.text.char_slice(k.editor.text, 0, start)
-    let list = rerank_candidates(k, lc, ctx_before, move list)
+    let list = rerank_candidates(k, lc, ctx_before, limit, move list)
     let t_rerank = std.perf.now_ns()
-    let filtered = filter_blocked(k, list)
+    let filtered = filter_blocked(k, move list)
     if filtered.len() > limit {
         filtered = filtered[0..limit].to_vec()
     }
@@ -210,11 +269,22 @@ fn spatial_error(l: kb.layout.Layout, cand: str, tx: [f64], ty: [f64]) -> f64 {
     out
 }
 
-fn rank_fuzzy_by_taps(k: Keyboard, pairs: Vec<(str, u64)>) -> Vec<(str, u64)> {
+fn rank_fuzzy_by_taps(mut k: Keyboard, pairs: Vec<(str, u64)>) -> Vec<(str, u64)> {
     if k.word_tap_x.is_empty() {
         return pairs.clone()
     }
-    let l = layout(k)
+    let tx_len = k.word_tap_x.len()
+    let has_match = false
+    for i in 0..pairs.len() {
+        if kb.text.char_count(pairs[i].0) == tx_len {
+            has_match = true
+            break
+        }
+    }
+    if !has_match {
+        return pairs.clone()
+    }
+    let l = cached_spatial_layout(mut k)
     let items: Vec<(u64, f64, u64, str)> = []
     let idx: u64 = 0
     for pair in pairs {

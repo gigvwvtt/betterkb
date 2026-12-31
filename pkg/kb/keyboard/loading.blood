@@ -105,6 +105,7 @@ priv fn load_impl(data_dir: str, settings: kb.settings.Settings, lazy_models: bo
         tap_dy: 0.0,
         word_tap_x: [],
         word_tap_y: [],
+        spatial_cache: .None,
         pending_learn: .None,
         data_dir: data_dir.clone(),
         ru_next_loaded: load_ru_model,
