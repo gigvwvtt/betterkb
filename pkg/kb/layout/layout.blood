@@ -440,7 +440,7 @@ pub fn Layout.number_pad() -> Layout {
             mut_i += 1
         }
     }
-    Layout { id: .NumberPad, name: "Number pad", keys: keys, width: 1000.0, height: 480.0 }
+    Layout { id: .NumberPad, name: "Number pad", keys: keys, width: 500.0, height: 480.0 }
 }
 
 /// Build the visible keyboard for a layout id. Russian is arranged like
@@ -605,6 +605,27 @@ test "all built layouts keep keys inside declared width" {
             assert key.x - key.width / 2.0 >= -0.01
             assert key.x + key.width / 2.0 <= l.width + 0.01
         }
+    }
+}
+
+test "number pad spans its declared width and five columns" {
+    let l = kb.layout.layout(.NumberPad)
+    assert l.width == 500.0
+    assert l.height == 480.0
+    assert l.keys.len() == 20
+    let leftmost = 100000.0
+    let rightmost = -100000.0
+    for key in l.keys {
+        assert key.x - key.width / 2.0 >= -0.01
+        assert key.x + key.width / 2.0 <= l.width + 0.01
+        if key.x < leftmost { leftmost = key.x }
+        if key.x > rightmost { rightmost = key.x }
+        assert l.nearest(key.x, key.y) is .Some(_)
+    }
+    assert leftmost == 50.0
+    assert rightmost == 450.0
+    for label in ["-", "1", "2", "3", "#", "(", "4", "5", "6", ")", "*", "7", "8", "9", "⌫", "+", ".", "0", ",", "⏎"] {
+        assert l.key_by_label(label) is .Some(_)
     }
 }
 

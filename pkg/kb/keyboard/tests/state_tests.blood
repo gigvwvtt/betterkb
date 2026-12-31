@@ -105,6 +105,20 @@ test "incognito blocks autocorrect and swipe choice records" {
     }
 }
 
+test "numeric input activates full-width number pad layout" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data", kb.settings.defaults())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_input(mut k, 2, 0, 0)
+        assert k.mode == .NumberPad
+        let l = kb.keyboard.layout(k)
+        assert l.id is .NumberPad
+        assert l.width == 500.0
+        kb.keyboard.set_input(mut k, 1, 0, 0)
+        assert k.mode == .Letters
+    }
+}
+
 test "common Russian prefix expands candidates to 20 on demand" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
