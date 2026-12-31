@@ -2,6 +2,22 @@ name: Android e2e
 
 on:
   workflow_dispatch:
+    inputs:
+      scenario:
+        description: "e2e scenario to run"
+        type: choice
+        default: all
+        options:
+          - all
+          - start
+          - type
+          - swipe
+          - delete
+          - settings
+          - hold
+          - actions
+          - launcher
+          - ime
 
 permissions: {}
 
@@ -69,7 +85,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
             adb install -r build/betterkb-mobile-release.apk
-            python3 tools/android_e2e.py --scenario all --out e2e-artifacts | tee e2e.log
+            python3 tools/android_e2e.py --scenario "${{ inputs.scenario || 'all' }}" --out e2e-artifacts | tee e2e.log
 
       - name: Upload e2e artifacts
         if: always()
