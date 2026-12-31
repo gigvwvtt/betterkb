@@ -141,31 +141,39 @@ pub fn serialize(k: kb.keyboard.Keyboard) -> str {
     push_line(mut out, "learned_tick\ten\t${k.en_next.learned.tick}")
     push_line(mut out, "learned_meta\tru\t${k.ru_next.learned.clock}\t${k.ru_next.learned.total}")
     push_line(mut out, "learned_meta\ten\t${k.en_next.learned.clock}\t${k.en_next.learned.total}")
-    let ru_keys = k.ru_next.learned.pairs.keys()
-    ru_keys.sort()
-    for key in ru_keys {
-        let cnt = k.ru_next.learned.pairs.lookup(key.clone()) ?? 0
-        let seen = k.ru_next.learned.seen.lookup(key.clone()) ?? 0
-        let recent = k.ru_next.learned.recent.lookup(key.clone()) ?? 0
-        push_line(mut out, "learned_ru\t${esc(key)}\t${cnt}\t${seen}\t${recent}")
+    if k.ru_next.learned.pairs.len() > 0 {
+        let ru_keys = k.ru_next.learned.pairs.keys()
+        ru_keys.sort()
+        for key in ru_keys {
+            let cnt = k.ru_next.learned.pairs.lookup(key.clone()) ?? 0
+            let seen = k.ru_next.learned.seen.lookup(key.clone()) ?? 0
+            let recent = k.ru_next.learned.recent.lookup(key.clone()) ?? 0
+            push_line(mut out, "learned_ru\t${esc(key)}\t${cnt}\t${seen}\t${recent}")
+        }
     }
-    let en_keys = k.en_next.learned.pairs.keys()
-    en_keys.sort()
-    for key in en_keys {
-        let cnt = k.en_next.learned.pairs.lookup(key.clone()) ?? 0
-        let seen = k.en_next.learned.seen.lookup(key.clone()) ?? 0
-        let recent = k.en_next.learned.recent.lookup(key.clone()) ?? 0
-        push_line(mut out, "learned_en\t${esc(key)}\t${cnt}\t${seen}\t${recent}")
+    if k.en_next.learned.pairs.len() > 0 {
+        let en_keys = k.en_next.learned.pairs.keys()
+        en_keys.sort()
+        for key in en_keys {
+            let cnt = k.en_next.learned.pairs.lookup(key.clone()) ?? 0
+            let seen = k.en_next.learned.seen.lookup(key.clone()) ?? 0
+            let recent = k.en_next.learned.recent.lookup(key.clone()) ?? 0
+            push_line(mut out, "learned_en\t${esc(key)}\t${cnt}\t${seen}\t${recent}")
+        }
     }
-    let ru_denoms = k.ru_next.learned.denoms.keys()
-    ru_denoms.sort()
-    for word in ru_denoms {
-        push_line(mut out, "learned_denom_ru\t${esc(word)}\t${k.ru_next.learned.denoms.lookup(word) ?? 0}")
+    if k.ru_next.learned.denoms.len() > 0 {
+        let ru_denoms = k.ru_next.learned.denoms.keys()
+        ru_denoms.sort()
+        for word in ru_denoms {
+            push_line(mut out, "learned_denom_ru\t${esc(word)}\t${k.ru_next.learned.denoms.lookup(word) ?? 0}")
+        }
     }
-    let en_denoms = k.en_next.learned.denoms.keys()
-    en_denoms.sort()
-    for word in en_denoms {
-        push_line(mut out, "learned_denom_en\t${esc(word)}\t${k.en_next.learned.denoms.lookup(word) ?? 0}")
+    if k.en_next.learned.denoms.len() > 0 {
+        let en_denoms = k.en_next.learned.denoms.keys()
+        en_denoms.sort()
+        for word in en_denoms {
+            push_line(mut out, "learned_denom_en\t${esc(word)}\t${k.en_next.learned.denoms.lookup(word) ?? 0}")
+        }
     }
     // learn guard
     for key in k.learn_guard.counts.keys_view() {

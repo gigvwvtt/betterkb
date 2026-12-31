@@ -158,13 +158,13 @@ fn set_pair(mut l: Learned, key: str, value: u64) {
             if old == value {
                 return
             }
-            log_learned_edit(mut l, EDIT_PAIR, key.clone(), true, old)
+            log_learned_edit(mut l, EDIT_PAIR, key, true, old)
         }
         .None => {
             if value == 0 {
                 return
             }
-            log_learned_edit(mut l, EDIT_PAIR, key.clone(), false, 0)
+            log_learned_edit(mut l, EDIT_PAIR, key, false, 0)
         }
     }
     if value == 0 {
@@ -180,13 +180,13 @@ fn set_denom(mut l: Learned, word: str, value: u64) {
             if old == value {
                 return
             }
-            log_learned_edit(mut l, EDIT_DENOM, word.clone(), true, old)
+            log_learned_edit(mut l, EDIT_DENOM, word, true, old)
         }
         .None => {
             if value == 0 {
                 return
             }
-            log_learned_edit(mut l, EDIT_DENOM, word.clone(), false, 0)
+            log_learned_edit(mut l, EDIT_DENOM, word, false, 0)
         }
     }
     if value == 0 {
@@ -202,13 +202,13 @@ fn set_seen(mut l: Learned, key: str, value: u64) {
             if old == value {
                 return
             }
-            log_learned_edit(mut l, EDIT_SEEN, key.clone(), true, old)
+            log_learned_edit(mut l, EDIT_SEEN, key, true, old)
         }
         .None => {
             if value == 0 {
                 return
             }
-            log_learned_edit(mut l, EDIT_SEEN, key.clone(), false, 0)
+            log_learned_edit(mut l, EDIT_SEEN, key, false, 0)
         }
     }
     if value == 0 {
@@ -224,13 +224,13 @@ fn set_recent(mut l: Learned, key: str, value: u64) {
             if old == value {
                 return
             }
-            log_learned_edit(mut l, EDIT_RECENT, key.clone(), true, old)
+            log_learned_edit(mut l, EDIT_RECENT, key, true, old)
         }
         .None => {
             if value == 0 {
                 return
             }
-            log_learned_edit(mut l, EDIT_RECENT, key.clone(), false, 0)
+            log_learned_edit(mut l, EDIT_RECENT, key, false, 0)
         }
     }
     if value == 0 {
@@ -313,7 +313,7 @@ pub fn take_capture(mut l: Learned) -> LearnedUndo {
     let out: Vec<LearnedEdit> = []
     for e in raw {
         let ne = e.clone()
-        let cur = edit_entry(l, ne.kind, ne.key.clone())
+        let cur = edit_entry(l, ne.kind, ne.key)
         ne.new_existed = cur.0
         ne.new_count = cur.1
         out.push(ne)
@@ -368,9 +368,9 @@ pub fn apply_redo(mut l: Learned, u: LearnedUndo) {
 fn remove_pair(mut l: Learned, key: str) {
     match l.pairs.lookup(key.clone()) {
         .Some(_) => {
-            set_pair(mut l, key.clone(), 0)
-            set_seen(mut l, key.clone(), 0)
-            set_recent(mut l, key.clone(), 0)
+            set_pair(mut l, key, 0)
+            set_seen(mut l, key, 0)
+            set_recent(mut l, key, 0)
         }
         .None => {}
     }
