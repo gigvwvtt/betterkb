@@ -1,5 +1,6 @@
 package ru.betterkb.mobile;
 
+import android.app.Dialog;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Canvas;
@@ -124,6 +125,7 @@ public class KeyboardView extends View {
     private String downCandidateText = "";
     private boolean candidateLongPressed = false;
     private Runnable longPressCandidate;
+    private Dialog activePopover;
     private int pressedToolbar = -1;
     private int downToolbar = -1;
     private boolean tracking = false;
@@ -385,11 +387,37 @@ public class KeyboardView extends View {
         cancelAccentTimer();
         cancelSideDeleteRepeat();
         cancelCandidateLongPress();
+        dismissPopover();
         if (engine != null && candidatesListener != null) {
             engine.removeOnCandidatesRefreshed(candidatesListener);
         }
         candidatesListener = null;
         engine = null;
+    }
+
+    public void attachPopover(Dialog dialog) {
+        if (dialog == null) {
+            dismissPopover();
+            return;
+        }
+        if (activePopover != null && activePopover != dialog) activePopover.dismiss();
+        activePopover = dialog;
+        dialog.setOnDismissListener(d -> {
+            if (activePopover == dialog) activePopover = null;
+        });
+    }
+
+    public void dismissPopover() {
+        Dialog dialog = activePopover;
+        activePopover = null;
+        if (dialog != null) dialog.dismiss();
+    }
+
+    public boolean chooseCandidateText(String text) {
+        if (!isReady() || text == null || text.isEmpty()) return false;
+        if (!engine.chooseText(text)) return false;
+        afterChange();
+        return true;
     }
 
     /** External text reset (IME field sync or demo EditText change) without a listener callback. */
@@ -1631,10 +1659,17 @@ public class KeyboardView extends View {
                 int cp = word.codePointAt(0);
                 if (!Character.isLetter(cp)) return;
                 candidateLongPressed = true;
-                engine.blockWord(word);
-                logPerf("candidate forgotten " + word);
-                feedback();
-                invalidate();
+                if (engine.flag("flag_candidate_popover")) {
+                    logPerf("candidate popover " + word);
+                    feedback();
+                    invalidate();
+                    UiDialogs.showCandidatePopover(getContext(), this, word);
+                } else {
+                    engine.blockWord(word);
+                    logPerf("candidate forgotten " + word);
+                    feedback();
+                    invalidate();
+                }
             };
             handler.postDelayed(longPressCandidate, 400);
         }
@@ -2206,6 +2241,8 @@ public class KeyboardView extends View {
         cancelDeleteRepeat();
         cancelAccentTimer();
         cancelSideDeleteRepeat();
+        cancelCandidateLongPress();
+        dismissPopover();
     }
 }
 

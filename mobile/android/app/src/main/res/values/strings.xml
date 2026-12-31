@@ -147,6 +147,20 @@
     <string name="dictionary_imported">Imported: %1$d</string>
     <string name="dictionary_files">Files: %1$s</string>
 
+    <!-- Candidate long-press popover -->
+    <string name="candidate_popover_title">Candidates</string>
+    <string name="candidate_popover_remove">Remove</string>
+    <string name="candidate_popover_block">Block</string>
+    <string name="candidate_popover_undo">Undo</string>
+    <string name="candidate_popover_removed">Removed: %1$s</string>
+    <string name="candidate_popover_not_removable">%1$s is not a user word</string>
+    <string name="candidate_popover_blocked">Blocked: %1$s</string>
+    <string name="candidate_popover_block_failed">Could not block %1$s</string>
+    <string name="candidate_popover_choose_failed">Could not choose %1$s</string>
+    <string name="candidate_popover_restored">Restored: %1$s</string>
+    <string name="candidate_popover_restore_failed">Could not restore %1$s</string>
+    <string name="candidate_popover_empty">No candidates</string>
+
     <!-- Debug-only e2e screen -->
     <string name="debug_subtitle">Open Fleksy keyboard · Blood-powered engine</string>
     <string name="debug_enable_keyboard">Enable keyboard</string>
