@@ -103,12 +103,26 @@ pub fn Dict.is_word_chars(d: Dict, word: str) -> bool {
     if d.alphabet == "*" {
         return kb.text.is_generic_word(word)
     }
+    // Russian keeps dictionary hyphen compounds and particles (что-то,
+    // кое-кто, по-моему). A hyphen is valid only between alphabet letters.
+    let allow_hyphen = d.lang == .Ru
+    let mut_prev_hyphen = false
+    let letters: u64 = 0
     for c in word.chars() {
-        if d.alpha_index(c) < 0 {
-            return false
+        if c == '-' && allow_hyphen {
+            if mut_prev_hyphen || letters == 0 {
+                return false
+            }
+            mut_prev_hyphen = true
+        } else {
+            if d.alpha_index(c) < 0 {
+                return false
+            }
+            mut_prev_hyphen = false
+            letters += 1
         }
     }
-    true
+    !mut_prev_hyphen && letters > 0
 }
 
 /// Parse one "word count" line. Returns None for comments, empty and invalid lines.
@@ -573,18 +587,19 @@ test "removing user word clears stale capitalization spelling" {
 test "parses frequency lines and filters alphabet/comment lines" {
     let text = "\u{feff}# comment\nя 5081568\nДжигурда 1\nчто-то 162833\nabc 10\nа 5\nв 0\nbad\n"
     let d = kb.dictionary.load_text(.Ru, text)
-    assert d.entries.len() == 4
+    assert d.entries.len() == 5
     assert d.entries[0].text == "я"
     assert d.entries[0].count == 5081568
     assert !d.entries[0].rare
     assert d.entries[1].text == "джигурда"
     assert d.spelling_of("джигурда") is .Some("Джигурда")
-    assert d.entries[2].text == "а"
-    assert d.entries[3].text == "в"
-    assert d.entries[3].rare
-    assert d.entries[3].cost == 0.325
+    assert d.entries[2].text == "что-то"
+    assert d.contains("что-то")
+    assert d.entries[3].text == "а"
+    assert d.entries[4].text == "в"
+    assert d.entries[4].rare
+    assert d.entries[4].cost == 0.325
     assert d.lookup("я") is .Some(0)
-    assert !d.contains("что-то")
 }
 
 test "frequency cost formula matches RussianSwipeCompact" {
@@ -655,4 +670,24 @@ test "has_common_neighbour detects one-edit neighbours" {
     assert d.has_common_neighbour("hellp", b)
     assert d.has_common_neighbour("ehllo", b)
     assert !d.has_common_neighbour("zzzzzz", b)
+}
+
+test "Russian dictionary loads hyphenated particles and rejects malformed hyphens" {
+    let d = kb.dictionary.load_text(.Ru, "что-то 100\nкое-кто 50\nвсе-таки 20\nзато 10\n-то 5\nчто- 5\nчто--то 5\n")
+    assert d.contains("что-то")
+    assert d.contains("кое-кто")
+    assert d.contains("все-таки")
+    assert d.contains("зато")
+    assert !d.contains("-то")
+    assert !d.contains("что-")
+    assert !d.contains("что--то")
+    let f = d.suggest_fuzzy("чтото", 3, 1, 1000)
+    assert f.len() >= 1
+    assert f[0].0 == "что-то"
+}
+
+test "English dictionary keeps letter-only tokens" {
+    let d = kb.dictionary.load_text(.En, "well-known 100\nhello 100\n")
+    assert !d.contains("well-known")
+    assert d.contains("hello")
 }

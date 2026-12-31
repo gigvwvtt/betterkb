@@ -505,3 +505,99 @@ test "rare valid word autocorrects to a frequent neighbour" {
     }
 }
 
+test "Russian glued particles offer and commit hyphenated forms" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        let typed = ["какието", "ктото", "чтото", "както", "гдето", "какойто", "когданибудь", "ктонибудь", "коекто", "всетаки"]
+        let expected = ["какие-то", "кто-то", "что-то", "как-то", "где-то", "какой-то", "когда-нибудь", "кто-нибудь", "кое-кто", "все-таки"]
+        let i = 0
+        while i < typed.len() {
+            k.editor.set_text("")
+            let word = typed[i]
+            for c in word.chars() {
+                let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+            }
+            let want = expected[i]
+            let offered = false
+            for c in k.candidates {
+                if c == want || (word == "всетаки" && c == "всё-таки") {
+                    offered = true
+                }
+            }
+            assert offered
+            let _ = kb.keyboard.tap_key(mut k, "space")
+            let got = kb.keyboard.text_of(k)
+            if word == "всетаки" {
+                assert got == "все-таки " || got == "всё-таки "
+            } else {
+                assert got == "${want} "
+            }
+            i += 1
+        }
+        assert k.ru_dict.contains("все-таки")
+        assert k.ru_dict.contains("всё-таки")
+    }
+}
+
+test "hyphen particle autocorrect preserves case and works after punctuation" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let _ = st.set_bool("autocorrect_after_punctuation", true)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.insert_text(mut k, "Ктото")
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "Кто-то "
+        k.editor.set_text("")
+        kb.keyboard.insert_text(mut k, "КТОТО")
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "КТО-ТО "
+        k.editor.set_text("")
+        for c in "какието".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k, ".")
+        assert kb.keyboard.text_of(k) == "какие-то. "
+    }
+}
+
+test "hyphen autocorrect leaves ordinary words and typed hyphens alone; English unaffected" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        for w in ["зато", "это"] {
+            k.editor.set_text("")
+            for c in w.chars() {
+                let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+            }
+            let _ = kb.keyboard.tap_key(mut k, "space")
+            assert kb.keyboard.text_of(k) == "${w} "
+        }
+        k.editor.set_text("")
+        for c in "какие-то".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "какие-то "
+        k.editor.set_text("")
+        kb.keyboard.set_language(mut k, .En)
+        for c in "wellknown".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "wellknown "
+        k.editor.set_text("")
+        for c in "helllo".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "hello "
+    }
+}
+

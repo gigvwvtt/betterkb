@@ -18,6 +18,77 @@ public class TwoFingerGestureTest {
     }
 
     @Test
+    public void deliberateTwoFingerTapRequiresTimingAndPerFingerStillness() {
+        assertEquals(TwoFingerGesture.Action.TAP,
+                TwoFingerGesture.classifyDetailed(
+                        4f, 3f, -2f, 5f, 5f, 5.4f,
+                        140L, 30L, 20L, 90L, false,
+                        TAP_SLOP, FLICK_DISTANCE));
+        // Both fingers moved opposite ways so the centroid is still: reject.
+        assertEquals(TwoFingerGesture.Action.NONE,
+                TwoFingerGesture.classifyDetailed(
+                        30f, 0f, -30f, 0f, 30f, 30f,
+                        140L, 10L, 10L, 100L, false,
+                        TAP_SLOP, FLICK_DISTANCE));
+        // One finger moved beyond tap slop even though centroid is inside.
+        assertEquals(TwoFingerGesture.Action.NONE,
+                TwoFingerGesture.classifyDetailed(
+                        35f, 0f, -5f, 0f, 35f, 5f,
+                        140L, 10L, 10L, 100L, false,
+                        TAP_SLOP, FLICK_DISTANCE));
+    }
+
+    @Test
+    public void rejectsAccidentalOverlapAndAsymmetricTiming() {
+        assertEquals(TwoFingerGesture.Action.NONE,
+                TwoFingerGesture.classifyDetailed(
+                        0f, 0f, 0f, 0f, 0f, 0f,
+                        100L, 90L, 10L, 90L, false,
+                        TAP_SLOP, FLICK_DISTANCE));
+        assertEquals(TwoFingerGesture.Action.NONE,
+                TwoFingerGesture.classifyDetailed(
+                        0f, 0f, 0f, 0f, 0f, 0f,
+                        100L, 10L, 90L, 90L, false,
+                        TAP_SLOP, FLICK_DISTANCE));
+        assertEquals(TwoFingerGesture.Action.NONE,
+                TwoFingerGesture.classifyDetailed(
+                        0f, 0f, 0f, 0f, 0f, 0f,
+                        150L, 10L, 10L, 20L, false,
+                        TAP_SLOP, FLICK_DISTANCE));
+        assertEquals(TwoFingerGesture.Action.NONE,
+                TwoFingerGesture.classifyDetailed(
+                        0f, 0f, 0f, 0f, 0f, 0f,
+                        140L, 10L, 10L, 100L, true,
+                        TAP_SLOP, FLICK_DISTANCE));
+    }
+
+    @Test
+    public void deliberateTwoFingerFlicksRequireBothFingersToMoveTogether() {
+        assertEquals(TwoFingerGesture.Action.SHIFT,
+                TwoFingerGesture.classifyDetailed(
+                        5f, -80f, 5f, -80f, 80.2f, 80.2f,
+                        150L, 20L, 10L, 120L, false,
+                        TAP_SLOP, FLICK_DISTANCE));
+        assertEquals(TwoFingerGesture.Action.HIDE,
+                TwoFingerGesture.classifyDetailed(
+                        0f, 80f, 0f, 80f, 80f, 80f,
+                        200L, 20L, 10L, 170L, false,
+                        TAP_SLOP, FLICK_DISTANCE));
+        assertEquals(TwoFingerGesture.Action.LEFT,
+                TwoFingerGesture.classifyDetailed(
+                        -80f, 5f, -80f, 5f, 80.2f, 80.2f,
+                        250L, 20L, 10L, 220L, false,
+                        TAP_SLOP, FLICK_DISTANCE));
+        // Only one finger moved: centroid moved too, but this is not a
+        // deliberate two-finger flick.
+        assertEquals(TwoFingerGesture.Action.NONE,
+                TwoFingerGesture.classifyDetailed(
+                        0f, -160f, 0f, 0f, 160f, 0f,
+                        150L, 10L, 10L, 130L, false,
+                        TAP_SLOP, FLICK_DISTANCE));
+    }
+
+    @Test
     public void rejectsSlowOrDistantNonFlick() {
         assertEquals(TwoFingerGesture.Action.NONE,
                 TwoFingerGesture.classify(0f, 0f, 301L, TAP_SLOP, FLICK_DISTANCE));
