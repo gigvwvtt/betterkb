@@ -164,17 +164,17 @@ public final class UiDialogs {
         bgd.setCornerRadius(dp(c, 16));
         root.setBackground(bgd);
         TextView title = new TextView(c);
-        title.setText("Действия");
+        title.setText(R.string.actions_title);
         title.setTextColor(fg);
         title.setTextSize(15f);
         title.setPadding((int) dp(c, 6), (int) dp(c, 2), (int) dp(c, 6), (int) dp(c, 8));
         root.addView(title);
         String[][] items = {
-                {"Буфер обмена", "clipboard"},
-                {"Редактор", "editor"},
-                {"Лаунчер", "launcher"},
-                {"Темы", "themes"},
-                {"Настройки", "settings"},
+                {c.getString(R.string.action_clipboard), "clipboard"},
+                {c.getString(R.string.action_editor), "editor"},
+                {c.getString(R.string.action_launcher), "launcher"},
+                {c.getString(R.string.action_themes), "themes"},
+                {c.getString(R.string.action_settings), "settings"},
         };
         for (String[] item : items) {
             TextView row = button(c, item[0], item[1].equals("settings") ? ac : btn,
@@ -199,7 +199,7 @@ public final class UiDialogs {
         if (e == null || !e.isOpen()) return;
         List<Engine.Theme> list = e.themes();
         if (list.isEmpty()) {
-            toast(c, "Темы не загружены");
+            toast(c, c.getString(R.string.themes_not_loaded));
             return;
         }
         final Engine.Theme active = e.theme();
@@ -220,14 +220,14 @@ public final class UiDialogs {
         root.setBackground(bgd);
 
         TextView title = new TextView(c);
-        title.setText("Темы Fleksy (" + all.size() + ")");
+        title.setText(c.getString(R.string.themes_title, all.size()));
         title.setTextColor(fg);
         title.setTextSize(16f);
         title.setPadding((int) dp(c, 4), (int) dp(c, 2), (int) dp(c, 4), (int) dp(c, 6));
         root.addView(title);
 
         EditText search = new EditText(c);
-        search.setHint("Поиск темы…");
+        search.setHint(R.string.theme_search_hint);
         search.setTextColor(fg);
         search.setHintTextColor((fg & 0x00FFFFFF) | 0x80000000);
         search.setSingleLine(true);
@@ -287,7 +287,7 @@ public final class UiDialogs {
             Engine.Theme th = filtered.get(position);
             dialog.dismiss();
             if (kv.setTheme(th.key)) {
-                toast(c, "Тема: " + th.name);
+                toast(c, c.getString(R.string.theme_applied, th.name));
             }
         });
         root.addView(grid);
@@ -333,7 +333,16 @@ public final class UiDialogs {
         int bg = bgColor(t), fg = fgColor(t), ac = accent(t);
         Map<String, List<String>> categories = new LinkedHashMap<>();
         String[] catKeys = {"face", "flower", "cake", "car", "ball", "crown", "triangle", "flag"};
-        String[] catNames = {"Лица", "Цветы", "Торты", "Машины", "Мячи", "Короны", "Треугольники", "Флаги"};
+        String[] catNames = {
+                c.getString(R.string.emoji_category_face),
+                c.getString(R.string.emoji_category_flower),
+                c.getString(R.string.emoji_category_cake),
+                c.getString(R.string.emoji_category_car),
+                c.getString(R.string.emoji_category_ball),
+                c.getString(R.string.emoji_category_crown),
+                c.getString(R.string.emoji_category_triangle),
+                c.getString(R.string.emoji_category_flag)
+        };
         try {
             JSONObject o = new JSONObject(readAsset(c, "data/emojis.json"));
             for (String key : catKeys) {
@@ -347,7 +356,7 @@ public final class UiDialogs {
         } catch (Exception ignored) {
         }
         if (categories.isEmpty()) {
-            toast(c, "Каталог эмодзи не найден");
+            toast(c, c.getString(R.string.emoji_catalog_missing));
             return;
         }
         Dialog dialog = new Dialog(c);
@@ -360,7 +369,7 @@ public final class UiDialogs {
         root.setBackground(bgd);
 
         EditText search = new EditText(c);
-        search.setHint("Поиск эмодзи…");
+        search.setHint(R.string.emoji_search_hint);
         search.setTextColor(fg);
         search.setHintTextColor(fg & 0x80FFFFFF);
         search.setSingleLine(true);
@@ -434,7 +443,8 @@ public final class UiDialogs {
         });
         LinearLayout bottom = new LinearLayout(c);
         bottom.setOrientation(LinearLayout.HORIZONTAL);
-        TextView close = button(c, "Закрыть", ac, readable(ac, 0xFFFFFFFF));
+        TextView close = button(c, c.getString(R.string.dialog_close), ac,
+                readable(ac, 0xFFFFFFFF));
         close.setOnClickListener(v -> dialog.dismiss());
         bottom.addView(close, wrapParams(c, 4));
         root.addView(bottom);
@@ -476,7 +486,7 @@ public final class UiDialogs {
         bgd.setCornerRadius(dp(c, 16));
         root.setBackground(bgd);
         TextView title = new TextView(c);
-        title.setText("Буфер обмена");
+        title.setText(R.string.clipboard_title);
         title.setTextColor(fg);
         title.setTextSize(18f);
         root.addView(title);
@@ -490,7 +500,7 @@ public final class UiDialogs {
         List<String> entries = new ArrayList<>(e.clipboard());
         if (entries.isEmpty()) {
             TextView empty = new TextView(c);
-            empty.setText("История пуста. Скопируйте текст — он появится здесь.");
+            empty.setText(R.string.clipboard_empty);
             empty.setTextColor(fg & 0xAAFFFFFF);
             empty.setPadding(0, (int) dp(c, 8), 0, (int) dp(c, 8));
             list.addView(empty);
@@ -506,7 +516,7 @@ public final class UiDialogs {
             });
             row.setOnLongClickListener(v -> {
                 e.clipboardDelete(entry);
-                toast(c, "Удалено из истории");
+                toast(c, c.getString(R.string.clipboard_deleted));
                 dialog.dismiss();
                 showClipboard(c, kv);
                 return true;
@@ -515,7 +525,8 @@ public final class UiDialogs {
         }
         LinearLayout row = new LinearLayout(c);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        TextView pasteSys = button(c, "Вставить из системы", ac, readable(ac, 0xFFFFFFFF));
+        TextView pasteSys = button(c, c.getString(R.string.clipboard_paste_system), ac,
+                readable(ac, 0xFFFFFFFF));
         pasteSys.setOnClickListener(v -> {
             String text = systemClipboardText(c);
             if (!text.isEmpty()) {
@@ -525,13 +536,15 @@ public final class UiDialogs {
             dialog.dismiss();
         });
         row.addView(pasteSys, wrapParams(c, 8));
-        TextView clear = button(c, "Очистить", t.buttonBg, readable(t.buttonBg, fg));
+        TextView clear = button(c, c.getString(R.string.clipboard_clear), t.buttonBg,
+                readable(t.buttonBg, fg));
         clear.setOnClickListener(v -> {
             e.clipboardClear();
             dialog.dismiss();
         });
         row.addView(clear, wrapParams(c, 8));
-        TextView close = button(c, "Закрыть", t.buttonBg, readable(t.buttonBg, fg));
+        TextView close = button(c, c.getString(R.string.dialog_close), t.buttonBg,
+                readable(t.buttonBg, fg));
         close.setOnClickListener(v -> dialog.dismiss());
         row.addView(close, wrapParams(c, 8));
         root.addView(row);
@@ -556,7 +569,7 @@ public final class UiDialogs {
         bgd.setCornerRadius(dp(c, 16));
         root.setBackground(bgd);
         TextView title = new TextView(c);
-        title.setText("Редактор");
+        title.setText(R.string.editor_title);
         title.setTextColor(fg);
         title.setTextSize(18f);
         root.addView(title);
@@ -564,9 +577,12 @@ public final class UiDialogs {
         LinearLayout grid = new LinearLayout(c);
         grid.setOrientation(LinearLayout.VERTICAL);
         String[][] actions = {
-                {"↶ Отменить", "undo"}, {"↷ Повторить", "redo"},
-                {"✂ Вырезать", "cut"}, {"⧉ Копировать", "copy"},
-                {"📋 Вставить", "paste"}, {"▣ Выделить всё", "selectall"},
+                {c.getString(R.string.editor_undo), "undo"},
+                {c.getString(R.string.editor_redo), "redo"},
+                {c.getString(R.string.editor_cut), "cut"},
+                {c.getString(R.string.editor_copy), "copy"},
+                {c.getString(R.string.editor_paste), "paste"},
+                {c.getString(R.string.editor_select_all), "selectall"},
                 {"◀", "left"}, {"▶", "right"}, {"⏮", "wordleft"}, {"⏭", "wordright"},
                 {"|◀", "home"}, {"▶|", "end"}
         };
@@ -585,7 +601,8 @@ public final class UiDialogs {
             grid.addView(row);
         }
         root.addView(grid);
-        TextView close = button(c, "Закрыть", ac, readable(ac, 0xFFFFFFFF));
+        TextView close = button(c, c.getString(R.string.dialog_close), ac,
+                readable(ac, 0xFFFFFFFF));
         close.setOnClickListener(v -> dialog.dismiss());
         root.addView(close, wrapParams(c, 10));
         dialog.setContentView(root);
@@ -638,7 +655,7 @@ public final class UiDialogs {
         bgd.setCornerRadius(dp(c, 16));
         root.setBackground(bgd);
         TextView title = new TextView(c);
-        title.setText("Лаунчер (до 6 приложений)");
+        title.setText(R.string.launcher_title);
         title.setTextColor(fg);
         title.setTextSize(18f);
         root.addView(title);
@@ -646,7 +663,7 @@ public final class UiDialogs {
         List<Engine.LauncherApp> apps = new ArrayList<>(e.launcher());
         if (apps.isEmpty()) {
             TextView empty = new TextView(c);
-            empty.setText("Нет закреплённых приложений. Нажмите «Добавить приложение».");
+            empty.setText(R.string.launcher_empty);
             empty.setTextColor(fg & 0xAAFFFFFF);
             empty.setPadding(0, (int) dp(c, 8), 0, (int) dp(c, 8));
             root.addView(empty);
@@ -662,7 +679,7 @@ public final class UiDialogs {
                     c.startActivity(intent);
                     dialog.dismiss();
                 } catch (Exception ex) {
-                    toast(c, "Не удалось открыть приложение");
+                    toast(c, c.getString(R.string.launcher_open_failed));
                 }
             });
             row.setOnLongClickListener(v -> {
@@ -675,13 +692,15 @@ public final class UiDialogs {
         }
         LinearLayout actions = new LinearLayout(c);
         actions.setOrientation(LinearLayout.HORIZONTAL);
-        TextView add = button(c, "Добавить приложение", ac, readable(ac, 0xFFFFFFFF));
+        TextView add = button(c, c.getString(R.string.launcher_add), ac,
+                readable(ac, 0xFFFFFFFF));
         add.setOnClickListener(v -> {
             dialog.dismiss();
             showAppPicker(c, kv);
         });
         actions.addView(add, wrapParams(c, 8));
-        TextView close = button(c, "Закрыть", t.buttonBg, readable(t.buttonBg, fg));
+        TextView close = button(c, c.getString(R.string.dialog_close), t.buttonBg,
+                readable(t.buttonBg, fg));
         close.setOnClickListener(v -> dialog.dismiss());
         actions.addView(close, wrapParams(c, 8));
         root.addView(actions);
@@ -714,17 +733,17 @@ public final class UiDialogs {
             if (labels.size() >= 80) break;
         }
         if (labels.isEmpty()) {
-            toast(c, "Приложения не найдены");
+            toast(c, c.getString(R.string.launcher_no_apps));
             return;
         }
         AlertDialog.Builder b = new AlertDialog.Builder(c);
-        b.setTitle("Выберите приложение");
+        b.setTitle(R.string.launcher_pick_title);
         b.setItems(labels.toArray(new String[0]), (d, which) -> {
             boolean ok = e.launcherAdd(components.get(which), labels.get(which), false);
-            if (!ok) toast(c, "Лимит 6 приложений");
+            if (!ok) toast(c, c.getString(R.string.launcher_limit));
             showLauncher(c, kv);
         });
-        b.setNegativeButton("Отмена", null);
+        b.setNegativeButton(R.string.action_cancel, null);
         showDialog(b.create(), c, kv);
     }
 
@@ -744,7 +763,7 @@ public final class UiDialogs {
         bgd.setCornerRadius(dp(c, 16));
         root.setBackground(bgd);
         TextView title = new TextView(c);
-        title.setText("Словарь пользователя");
+        title.setText(R.string.dictionary_title);
         title.setTextColor(fg);
         title.setTextSize(18f);
         root.addView(title);
@@ -752,17 +771,12 @@ public final class UiDialogs {
         TextView info = new TextView(c);
         info.setTextColor(fg & 0xCCFFFFFF);
         info.setTextSize(12.5f);
-        StringBuilder sb = new StringBuilder();
-        sb.append("Слова пользователя (").append(e.userWords().size()).append("): ")
-                .append(joinLimited(e.userWords(), 60)).append("\n");
-        sb.append("Заблокированные (").append(e.blockedWords().size()).append("): ")
-                .append(joinLimited(e.blockedWords(), 40));
-        info.setText(sb.toString());
+        updateDictionaryInfo(c, info, e);
         info.setPadding(0, (int) dp(c, 6), 0, (int) dp(c, 6));
         root.addView(info);
 
         EditText input = new EditText(c);
-        input.setHint("Слово");
+        input.setHint(R.string.dictionary_input_hint);
         input.setTextColor(fg);
         input.setHintTextColor(fg & 0x80FFFFFF);
         input.setSingleLine(true);
@@ -771,8 +785,10 @@ public final class UiDialogs {
         LinearLayout row = new LinearLayout(c);
         row.setOrientation(LinearLayout.HORIZONTAL);
         String[][] actions = {
-                {"Добавить", "add"}, {"Удалить", "remove"},
-                {"Блок", "block"}, {"Разблокировать", "unblock"}
+                {c.getString(R.string.dictionary_button_add), "add"},
+                {c.getString(R.string.dictionary_button_remove), "remove"},
+                {c.getString(R.string.dictionary_button_block), "block"},
+                {c.getString(R.string.dictionary_button_unblock), "unblock"}
         };
         for (String[] a : actions) {
             TextView b = button(c, a[0], ac, readable(ac, 0xFFFFFFFF));
@@ -787,7 +803,7 @@ public final class UiDialogs {
                     case "unblock": e.unblockWord(w); break;
                 }
                 input.setText("");
-                updateDictionaryInfo(info, e);
+                updateDictionaryInfo(c, info, e);
                 if (kv != null) kv.invalidate();
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -802,43 +818,49 @@ public final class UiDialogs {
         final File dirF = dir;
         LinearLayout row2 = new LinearLayout(c);
         row2.setOrientation(LinearLayout.HORIZONTAL);
-        TextView expJson = button(c, "Экспорт JSON", t.buttonBg, readable(t.buttonBg, fg));
+        TextView expJson = button(c, c.getString(R.string.dictionary_export_json),
+                t.buttonBg, readable(t.buttonBg, fg));
         expJson.setOnClickListener(v -> {
-            writeFile(new File(dirF, "Fleksy-dictionary.json"), e.transferExport(true));
-            toast(c, "Сохранено: " + new File(dirF, "Fleksy-dictionary.json"));
+            File out = new File(dirF, "Fleksy-dictionary.json");
+            writeFile(out, e.transferExport(true));
+            toast(c, c.getString(R.string.dictionary_saved, out));
         });
         row2.addView(expJson, wrapParams(c, 4));
-        TextView expTxt = button(c, "Экспорт TXT", t.buttonBg, readable(t.buttonBg, fg));
+        TextView expTxt = button(c, c.getString(R.string.dictionary_export_txt),
+                t.buttonBg, readable(t.buttonBg, fg));
         expTxt.setOnClickListener(v -> {
-            writeFile(new File(dirF, "Fleksy-dictionary.txt"), e.transferExport(false));
-            toast(c, "Сохранено: " + new File(dirF, "Fleksy-dictionary.txt"));
+            File out = new File(dirF, "Fleksy-dictionary.txt");
+            writeFile(out, e.transferExport(false));
+            toast(c, c.getString(R.string.dictionary_saved, out));
         });
         row2.addView(expTxt, wrapParams(c, 4));
-        TextView imp = button(c, "Импорт", t.buttonBg, readable(t.buttonBg, fg));
+        TextView imp = button(c, c.getString(R.string.dictionary_import),
+                t.buttonBg, readable(t.buttonBg, fg));
         imp.setOnClickListener(v -> {
             File jf = new File(dirF, "Fleksy-dictionary.json");
             File tf = new File(dirF, "Fleksy-dictionary.txt");
             File src = jf.isFile() ? jf : (tf.isFile() ? tf : null);
             if (src == null) {
-                toast(c, "Файл не найден в " + dirF);
+                toast(c, c.getString(R.string.dictionary_file_missing, dirF));
                 return;
             }
             String content = readFile(src);
             int n = e.transferImport(content);
             e.flushState();
-            toast(c, "Импортировано: " + n);
-            updateDictionaryInfo(info, e);
+            toast(c, c.getString(R.string.dictionary_imported, n));
+            updateDictionaryInfo(c, info, e);
             if (kv != null) kv.syncFromEngine();
         });
         row2.addView(imp, wrapParams(c, 4));
         root.addView(row2);
 
         TextView pathInfo = new TextView(c);
-        pathInfo.setText("Файлы: " + dirF.getAbsolutePath());
+        pathInfo.setText(c.getString(R.string.dictionary_files, dirF.getAbsolutePath()));
         pathInfo.setTextColor(fg & 0x80FFFFFF);
         pathInfo.setTextSize(10.5f);
         root.addView(pathInfo);
-        TextView close = button(c, "Закрыть", t.buttonBg, readable(t.buttonBg, fg));
+        TextView close = button(c, c.getString(R.string.dialog_close), t.buttonBg,
+                readable(t.buttonBg, fg));
         close.setOnClickListener(v -> dialog.dismiss());
         root.addView(close, wrapParams(c, 10));
         dialog.setContentView(root);
@@ -854,13 +876,10 @@ public final class UiDialogs {
         return engine;
     }
 
-    private static void updateDictionaryInfo(TextView info, Engine e) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("Слова пользователя (").append(e.userWords().size()).append("): ")
-                .append(joinLimited(e.userWords(), 60)).append("\n");
-        sb.append("Заблокированные (").append(e.blockedWords().size()).append("): ")
-                .append(joinLimited(e.blockedWords(), 40));
-        info.setText(sb.toString());
+    private static void updateDictionaryInfo(Context c, TextView info, Engine e) {
+        info.setText(c.getString(R.string.dictionary_info_full,
+                e.userWords().size(), joinLimited(e.userWords(), 60),
+                e.blockedWords().size(), joinLimited(e.blockedWords(), 40)));
     }
 
     private static String joinLimited(List<String> list, int limit) {

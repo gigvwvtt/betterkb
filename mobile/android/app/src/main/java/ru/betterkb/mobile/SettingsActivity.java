@@ -163,7 +163,8 @@ public class SettingsActivity extends AppCompatActivity {
 
             buildKeyboard(screen);
 
-            PreferenceCategory testCat = category(screen, "category_test", "Проверка ввода");
+            PreferenceCategory testCat = category(screen, "category_test",
+                    context.getString(R.string.category_test));
             Preference testRow = new Preference(context);
             testRow.setKey("test_input");
             testRow.setLayoutResource(R.layout.pref_test_input);
@@ -183,11 +184,13 @@ public class SettingsActivity extends AppCompatActivity {
         }
 
         private void buildKeyboard(PreferenceScreen screen) {
-            PreferenceCategory cat = category(screen, "category_keyboard", "Клавиатура");
-            Preference enable = new Preference(requireContext());
+            Context context = requireContext();
+            PreferenceCategory cat = category(screen, "category_keyboard",
+                    context.getString(R.string.category_keyboard));
+            Preference enable = new Preference(context);
             enable.setKey("enable_keyboard");
-            enable.setTitle("Включить клавиатуру");
-            enable.setSummary("Открыть системные настройки ввода");
+            enable.setTitle(R.string.enable_keyboard_title);
+            enable.setSummary(R.string.enable_keyboard_summary);
             enable.setPersistent(false);
             enable.setOnPreferenceClickListener(p -> {
                 try {
@@ -198,10 +201,10 @@ public class SettingsActivity extends AppCompatActivity {
                 return true;
             });
             cat.addPreference(enable);
-            Preference pick = new Preference(requireContext());
+            Preference pick = new Preference(context);
             pick.setKey("pick_keyboard");
-            pick.setTitle("Выбрать клавиатуру");
-            pick.setSummary("Показать список доступных клавиатур");
+            pick.setTitle(R.string.pick_keyboard_title);
+            pick.setSummary(R.string.pick_keyboard_summary);
             pick.setPersistent(false);
             pick.setOnPreferenceClickListener(p -> {
                 showPicker();
@@ -217,9 +220,13 @@ public class SettingsActivity extends AppCompatActivity {
         }
 
         private void buildLanguage(PreferenceScreen screen) {
-            PreferenceCategory cat = category(screen, "category_language", "Языки");
-            final ListPreference lang = listPreference(cat, "language", "Язык",
-                    new String[]{"Русский", "English"},
+            Context context = requireContext();
+            PreferenceCategory cat = category(screen, "category_language",
+                    context.getString(R.string.category_language));
+            final ListPreference lang = listPreference(cat, "language",
+                    context.getString(R.string.language_title),
+                    new String[]{context.getString(R.string.language_ru),
+                            context.getString(R.string.language_en)},
                     new String[]{"ru", "en"}, engine.lang());
             lang.setOnPreferenceChangeListener((p, v) -> {
                 String code = String.valueOf(v);
@@ -231,7 +238,7 @@ public class SettingsActivity extends AppCompatActivity {
                 return true;
             });
             CheckBoxPreference phonetic = checkbox(cat, "phonetic",
-                    "Фонетическая русская раскладка", engine.phonetic());
+                    context.getString(R.string.phonetic_title), engine.phonetic());
             phonetic.setOnPreferenceChangeListener((p, v) -> {
                 boolean on = Boolean.TRUE.equals(v);
                 engine.setPhonetic(on);
@@ -242,9 +249,12 @@ public class SettingsActivity extends AppCompatActivity {
         }
 
         private void buildLook(PreferenceScreen screen) {
-            PreferenceCategory cat = category(screen, "category_look", "Вид");
+            Context context = requireContext();
+            PreferenceCategory cat = category(screen, "category_look",
+                    context.getString(R.string.category_look));
             final ListPreference size = listPreference(cat, "keyboard_size",
-                    "Размер клавиатуры", KeyboardSize.KEYS, KeyboardSize.KEYS,
+                    context.getString(R.string.keyboard_size_title),
+                    KeyboardSize.KEYS, KeyboardSize.KEYS,
                     KeyboardSize.normalize(prefs.getString("keyboard_size", "M")));
             size.setOnPreferenceChangeListener((p, v) -> {
                 String key = String.valueOf(v);
@@ -256,8 +266,10 @@ public class SettingsActivity extends AppCompatActivity {
 
             String curLabel = prefs.getString("space_label", "layout");
             final ListPreference label = listPreference(cat, "space_label",
-                    "Надпись на пробеле",
-                    new String[]{"Раскладка", "Приложение", "Выкл"},
+                    context.getString(R.string.space_label_title),
+                    new String[]{context.getString(R.string.space_label_layout),
+                            context.getString(R.string.space_label_app),
+                            context.getString(R.string.space_label_off)},
                     new String[]{"layout", "app", "off"},
                     "app".equals(curLabel) || "off".equals(curLabel) ? curLabel : "layout");
             label.setOnPreferenceChangeListener((p, v) -> {
@@ -268,7 +280,8 @@ public class SettingsActivity extends AppCompatActivity {
                 return true;
             });
 
-            CheckBoxPreference boxed = checkbox(cat, "boxed_keys", "Рамки клавиш",
+            CheckBoxPreference boxed = checkbox(cat, "boxed_keys",
+                    context.getString(R.string.boxed_keys_title),
                     prefs.getBoolean("boxed_keys", false));
             boxed.setOnPreferenceChangeListener((p, v) -> {
                 prefs.edit().putBoolean("boxed_keys", Boolean.TRUE.equals(v)).apply();
@@ -282,7 +295,7 @@ public class SettingsActivity extends AppCompatActivity {
                     "Roboto-Regular.ttf", "FiraSans-Regular.ttf", "Montserrat-Regular.ttf",
                     "Oswald-Regular.ttf", "TitilliumWeb-Regular.ttf", "ZillaSlab-Medium.ttf"};
             final ListPreference font = listPreference(cat, "keyboard_font",
-                    "Шрифт клавиатуры", fontNames, fontValues,
+                    context.getString(R.string.keyboard_font_title), fontNames, fontValues,
                     prefs.getString("keyboard_font", "Gilroy-Medium.ttf"));
             font.setOnPreferenceChangeListener((p, v) -> {
                 String file = String.valueOf(v);
@@ -294,7 +307,9 @@ public class SettingsActivity extends AppCompatActivity {
         }
 
         private void buildThemes(PreferenceScreen screen) {
-            PreferenceCategory cat = category(screen, "category_themes", "Темы");
+            Context context = requireContext();
+            PreferenceCategory cat = category(screen, "category_themes",
+                    context.getString(R.string.category_themes));
             List<Engine.Theme> list = engine.themes();
             String[] names = new String[list.size()];
             String[] values = new String[list.size()];
@@ -302,8 +317,8 @@ public class SettingsActivity extends AppCompatActivity {
                 names[i] = list.get(i).name;
                 values[i] = list.get(i).key;
             }
-            final ListPreference themes = listPreference(cat, "theme", "Тема клавиатуры",
-                    names, values, engine.theme().key);
+            final ListPreference themes = listPreference(cat, "theme",
+                    context.getString(R.string.theme_title), names, values, engine.theme().key);
             themes.setOnPreferenceChangeListener((p, v) -> {
                 String key = String.valueOf(v);
                 if (engine.setTheme(key)) {
@@ -317,47 +332,62 @@ public class SettingsActivity extends AppCompatActivity {
         }
 
         private void buildGestures(PreferenceScreen screen) {
-            PreferenceCategory cat = category(screen, "category_gestures", "Жесты");
-            addEngineToggle(cat, "swipe_typing", "Свайп-набор слов");
-            addEngineToggle(cat, "swipeLeft", "Свайп влево удаляет слово");
-            addEngineToggle(cat, "swipeRightToAddSpace", "Свайп вправо добавляет пробел/точку");
-            addEngineToggle(cat, "holdSwipeDelete", "Свайп-удержание для удаления");
-            addEngineToggle(cat, "record_gestures", "Записывать жесты свайпа");
+            Context context = requireContext();
+            PreferenceCategory cat = category(screen, "category_gestures",
+                    context.getString(R.string.category_gestures));
+            addEngineToggle(cat, "swipe_typing", context.getString(R.string.swipe_typing_title));
+            addEngineToggle(cat, "swipeLeft", context.getString(R.string.swipe_left_title));
+            addEngineToggle(cat, "swipeRightToAddSpace",
+                    context.getString(R.string.swipe_right_title));
+            addEngineToggle(cat, "holdSwipeDelete",
+                    context.getString(R.string.hold_swipe_delete_title));
+            addEngineToggle(cat, "record_gestures",
+                    context.getString(R.string.record_gestures_title));
         }
 
         private void buildTyping(PreferenceScreen screen) {
-            PreferenceCategory cat = category(screen, "category_typing", "Набор");
-            addEngineToggle(cat, "autoCapsBox", "Заглавные в начале фразы");
-            addEngineToggle(cat, "next_word_predictions", "Предсказание следующего слова");
-            addEngineToggle(cat, "emoji_suggestions", "Подсказки эмодзи по словам");
-            addEngineToggle(cat, "clipboard_suggestions", "Подсказки из буфера обмена");
-            addEngineToggle(cat, "auto_yo", "Автоматическая ё в свайпе и подсказках");
-            addEngineToggle(cat, "typo_guard", "Не запоминать вероятные опечатки");
-            addEngineToggle(cat, "auto_learn", "Автообучение новым словам");
-            addEngineToggle(cat, "auto_correct", "Автокоррекция");
+            Context context = requireContext();
+            PreferenceCategory cat = category(screen, "category_typing",
+                    context.getString(R.string.category_typing));
+            addEngineToggle(cat, "autoCapsBox",
+                    context.getString(R.string.auto_caps_box_title));
+            addEngineToggle(cat, "next_word_predictions",
+                    context.getString(R.string.next_word_predictions_title));
+            addEngineToggle(cat, "emoji_suggestions",
+                    context.getString(R.string.emoji_suggestions_title));
+            addEngineToggle(cat, "clipboard_suggestions",
+                    context.getString(R.string.clipboard_suggestions_title));
+            addEngineToggle(cat, "auto_yo", context.getString(R.string.auto_yo_title));
+            addEngineToggle(cat, "typo_guard", context.getString(R.string.typo_guard_title));
+            addEngineToggle(cat, "auto_learn", context.getString(R.string.auto_learn_title));
+            addEngineToggle(cat, "auto_correct", context.getString(R.string.auto_correct_title));
             addEngineToggle(cat, "autocorrect_after_punctuation",
-                    "Автокоррекция после знака");
-            addEngineToggle(cat, "doubleSpaceTapAddsPunctuation", "Двойной пробел — точка");
-            addEngineToggle(cat, "multipleSpaceTapAddsPunctuation", "Двойной пробел продолжает добавлять знаки");
-            addEngineToggle(cat, "smart_space", "Автопробел после знака");
+                    context.getString(R.string.autocorrect_after_punctuation_title));
+            addEngineToggle(cat, "doubleSpaceTapAddsPunctuation",
+                    context.getString(R.string.double_space_title));
+            addEngineToggle(cat, "multipleSpaceTapAddsPunctuation",
+                    context.getString(R.string.multiple_space_title));
+            addEngineToggle(cat, "smart_space", context.getString(R.string.smart_space_title));
             addEngineToggle(cat, "backspace_undo_autocorrection",
-                    "Backspace отменяет автокоррекцию");
+                    context.getString(R.string.backspace_undo_title));
         }
 
         private void buildDictionary(PreferenceScreen screen) {
-            PreferenceCategory cat = category(screen, "category_dictionary", "Словарь");
-            Preference info = new Preference(requireContext());
+            Context context = requireContext();
+            PreferenceCategory cat = category(screen, "category_dictionary",
+                    context.getString(R.string.category_dictionary));
+            Preference info = new Preference(context);
             info.setKey("dictionary_info");
-            info.setTitle("Слова пользователя");
-            info.setSummary("Слов: " + engine.userWords().size()
-                    + " · заблокировано: " + engine.blockedWords().size());
+            info.setTitle(R.string.dictionary_info_title);
+            info.setSummary(context.getString(R.string.dictionary_info_summary,
+                    engine.userWords().size(), engine.blockedWords().size()));
             info.setPersistent(false);
             cat.addPreference(info);
 
-            Preference dictionary = new Preference(requireContext());
+            Preference dictionary = new Preference(context);
             dictionary.setKey("open_dictionary");
-            dictionary.setTitle("Словарь и экспорт/импорт");
-            dictionary.setSummary("Слова пользователя, блокировка, экспорт JSON/TXT");
+            dictionary.setTitle(R.string.dictionary_open_title);
+            dictionary.setSummary(R.string.dictionary_open_summary);
             dictionary.setPersistent(false);
             dictionary.setOnPreferenceClickListener(p -> {
                 UiDialogs.showDictionary(requireContext(), null);
@@ -365,24 +395,31 @@ public class SettingsActivity extends AppCompatActivity {
             });
             cat.addPreference(dictionary);
 
-            addDictionaryAction(cat, "dictionary_add", "Добавить слово", "Добавить",
-                    "Добавлено", word -> engine.addWord(word));
-            addDictionaryAction(cat, "dictionary_remove", "Удалить слово", "Удалить",
-                    "Удалено", word -> engine.removeWord(word));
-            addDictionaryAction(cat, "dictionary_block", "Заблокировать слово",
-                    "Заблокировать", "Заблокировано", word -> engine.blockWord(word));
-            addDictionaryAction(cat, "dictionary_unblock", "Разблокировать слово",
-                    "Разблокировать", "Разблокировано", word -> engine.unblockWord(word));
+            addDictionaryAction(cat, "dictionary_add", R.string.dictionary_add_title,
+                    R.string.dictionary_add_button, R.string.dictionary_add_done,
+                    word -> engine.addWord(word));
+            addDictionaryAction(cat, "dictionary_remove", R.string.dictionary_remove_title,
+                    R.string.dictionary_remove_button, R.string.dictionary_remove_done,
+                    word -> engine.removeWord(word));
+            addDictionaryAction(cat, "dictionary_block", R.string.dictionary_block_title,
+                    R.string.dictionary_block_button, R.string.dictionary_block_done,
+                    word -> engine.blockWord(word));
+            addDictionaryAction(cat, "dictionary_unblock", R.string.dictionary_unblock_title,
+                    R.string.dictionary_unblock_button, R.string.dictionary_unblock_done,
+                    word -> engine.unblockWord(word));
         }
 
-        private void addDictionaryAction(PreferenceGroup parent, String key, String title,
-                String positiveButton, String donePrefix, Consumer<String> action) {
-            EditTextPreference pref = new EditTextPreference(requireContext());
+        private void addDictionaryAction(PreferenceGroup parent, String key, int titleRes,
+                int positiveRes, int doneRes, Consumer<String> action) {
+            Context context = requireContext();
+            EditTextPreference pref = new EditTextPreference(context);
+            String title = context.getString(titleRes);
+            String done = context.getString(doneRes);
             pref.setKey(key);
             pref.setTitle(title);
             pref.setDialogTitle(title);
-            pref.setPositiveButtonText(positiveButton);
-            pref.setNegativeButtonText("Отмена");
+            pref.setPositiveButtonText(context.getString(positiveRes));
+            pref.setNegativeButtonText(context.getString(R.string.action_cancel));
             pref.setPersistent(false);
             pref.setOnPreferenceChangeListener((p, v) -> {
                 String w = String.valueOf(v).trim();
@@ -390,7 +427,7 @@ public class SettingsActivity extends AppCompatActivity {
                     action.accept(w);
                     engine.flushState();
                     notifyService();
-                    toast(donePrefix + ": " + w);
+                    toast(done + ": " + w);
                 }
                 reload();
                 return false;
@@ -399,25 +436,29 @@ public class SettingsActivity extends AppCompatActivity {
         }
 
         private void buildSound(PreferenceScreen screen) {
-            PreferenceCategory cat = category(screen, "category_sound", "Звук");
-            CheckBoxPreference sound = checkbox(cat, "sound", "Звук клавиш",
+            Context context = requireContext();
+            PreferenceCategory cat = category(screen, "category_sound",
+                    context.getString(R.string.category_sound));
+            CheckBoxPreference sound = checkbox(cat, "sound",
+                    context.getString(R.string.sound_title),
                     prefs.getBoolean("sound", true));
             sound.setOnPreferenceChangeListener((p, v) -> {
                 prefs.edit().putBoolean("sound", Boolean.TRUE.equals(v)).apply();
                 notifyService();
                 return true;
             });
-            CheckBoxPreference vibrate = checkbox(cat, "vibrate", "Вибрация клавиш",
+            CheckBoxPreference vibrate = checkbox(cat, "vibrate",
+                    context.getString(R.string.vibrate_title),
                     prefs.getBoolean("vibrate", true));
             vibrate.setOnPreferenceChangeListener((p, v) -> {
                 prefs.edit().putBoolean("vibrate", Boolean.TRUE.equals(v)).apply();
                 notifyService();
                 return true;
             });
-            SeekBarPreference volume = new SeekBarPreference(requireContext());
+            SeekBarPreference volume = new SeekBarPreference(context);
             volume.setKey("sound_volume");
-            volume.setTitle("Громкость звука клавиш");
-            volume.setSummary("0–100%");
+            volume.setTitle(R.string.sound_volume_title);
+            volume.setSummary(R.string.sound_volume_summary);
             volume.setPersistent(false);
             volume.setMin(0);
             volume.setMax(100);

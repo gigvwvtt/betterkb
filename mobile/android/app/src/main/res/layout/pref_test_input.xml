@@ -11,7 +11,7 @@
         android:id="@+id/test_input"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:hint="Проверь ввод здесь…"
+        android:hint="@string/settings_test_input_hint"
         android:textSize="16sp"
         android:inputType="textMultiLine|textAutoCorrect"
         android:minLines="2"

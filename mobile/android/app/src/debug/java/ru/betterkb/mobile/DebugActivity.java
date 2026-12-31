@@ -54,7 +54,7 @@ public class DebugActivity extends Activity {
         applySystemBarInsets(root);
 
         TextView title = new TextView(this);
-        title.setText("betterkb");
+        title.setText(R.string.app_name);
         title.setTextColor(Color.WHITE);
         title.setTextSize(26f);
         title.setLineSpacing(0f, 1f);
@@ -63,7 +63,7 @@ public class DebugActivity extends Activity {
         root.addView(title);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("Открытая клавиатура Fleksy · движок на Blood");
+        subtitle.setText(R.string.debug_subtitle);
         subtitle.setTextColor(0xFF94A3B8);
         subtitle.setTextSize(12.5f);
         subtitle.setIncludeFontPadding(false);
@@ -84,21 +84,24 @@ public class DebugActivity extends Activity {
         buttonsLp.topMargin = dp(8);
         root.addView(buttons, buttonsLp);
 
-        TextView enableButton = styledButton("Включить клавиатуру", 0xFF60A5FA, 0xFF081120);
+        TextView enableButton = styledButton(getString(R.string.debug_enable_keyboard),
+                0xFF60A5FA, 0xFF081120);
         enableButton.setOnClickListener(v -> openSettings());
         buttons.addView(enableButton, weightLp(dp(8)));
 
-        TextView pickButton = styledButton("Выбрать", 0xFF1E293B, 0xFFE2E8F0);
+        TextView pickButton = styledButton(getString(R.string.debug_pick_keyboard),
+                0xFF1E293B, 0xFFE2E8F0);
         pickButton.setOnClickListener(v -> showPicker());
         buttons.addView(pickButton, weightLp(dp(8)));
 
-        TextView settingsButton = styledButton("Настройки", 0xFF1E293B, 0xFFE2E8F0);
+        TextView settingsButton = styledButton(getString(R.string.debug_settings),
+                0xFF1E293B, 0xFFE2E8F0);
         settingsButton.setTextSize(12f);
         settingsButton.setOnClickListener(v -> startActivity(new Intent(DebugActivity.this, SettingsActivity.class)));
         buttons.addView(settingsButton, weightLp(dp(8)));
 
         editText = new EditText(this);
-        editText.setHint("Попробуйте набрать «привет» или свайпните слово…");
+        editText.setHint(R.string.debug_test_hint);
         editText.setHintTextColor(0xFF64748B);
         editText.setTextColor(Color.WHITE);
         editText.setTextSize(17f);
@@ -123,13 +126,13 @@ public class DebugActivity extends Activity {
         root.addView(toolbar, toolbarLp);
 
         TextView hint = new TextView(this);
-        hint.setText("Свайп · RU/EN · удержание буквы — акценты");
+        hint.setText(R.string.debug_hint);
         hint.setTextColor(0xFF64748B);
         hint.setTextSize(10.5f);
         hint.setMaxLines(1);
         toolbar.addView(hint, weightLp(0));
 
-        themeButton = styledButton("Темы", 0xFF1E293B, 0xFFE2E8F0);
+        themeButton = styledButton(getString(R.string.debug_themes), 0xFF1E293B, 0xFFE2E8F0);
         themeButton.setTextSize(12f);
         themeButton.setPadding(dp(10), dp(6), dp(10), dp(6));
         themeButton.setOnClickListener(v -> {
@@ -138,7 +141,7 @@ public class DebugActivity extends Activity {
         themeButton.setOnLongClickListener(v -> {
             if (keyboardView != null) {
                 String name = keyboardView.cycleTheme();
-                themeButton.setText("Тема: " + name);
+                themeButton.setText(getString(R.string.debug_theme_label, name));
             }
             return true;
         });
@@ -188,7 +191,7 @@ public class DebugActivity extends Activity {
             @Override
             public void onThemeChanged(Engine.Theme theme) {
                 if (themeButton != null && theme != null) {
-                    themeButton.setText("Тема: " + theme.name);
+                    themeButton.setText(getString(R.string.debug_theme_label, theme.name));
                 }
             }
 
@@ -226,7 +229,9 @@ public class DebugActivity extends Activity {
 
         keyboardView.start(EngineData.ensure(this));
         String themeName = keyboardView.themeName();
-        if (!themeName.isEmpty()) themeButton.setText("Тема: " + themeName);
+        if (!themeName.isEmpty()) {
+            themeButton.setText(getString(R.string.debug_theme_label, themeName));
+        }
         clipboardManager = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (clipboardManager != null) {
             clipListener = () -> {
@@ -288,11 +293,11 @@ public class DebugActivity extends Activity {
             }
         }
         if (enabled) {
-            statusView.setText("Клавиатура включена — выберите «betterkb» в списке");
+            statusView.setText(R.string.debug_status_enabled);
             statusView.setTextColor(0xFF34D399);
             statusView.setBackground(rounded(0x1F34D399, dp(20), 0x5534D399));
         } else {
-            statusView.setText("Клавиатура не включена — нажмите «Включить клавиатуру»");
+            statusView.setText(R.string.debug_status_disabled);
             statusView.setTextColor(0xFFFBBF24);
             statusView.setBackground(rounded(0x1FFBBF24, dp(20), 0x55FBBF24));
         }

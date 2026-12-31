@@ -201,7 +201,7 @@ public class KeyboardView extends View {
         touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
         setFocusable(false);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
-        setContentDescription("Клавиатура betterkb");
+        setContentDescription(context.getString(R.string.keyboard_content_description));
         accessibilityManager = (AccessibilityManager) context.getSystemService(Context.ACCESSIBILITY_SERVICE);
         tracePaint.setStyle(Paint.Style.STROKE);
         tracePaint.setStrokeCap(Paint.Cap.ROUND);
@@ -529,19 +529,21 @@ public class KeyboardView extends View {
     private void updateAccessibilitySummary() {
         if (engine == null || !engine.isOpen()) return;
         if (accessibilityManager == null || !accessibilityManager.isEnabled()) return;
-        StringBuilder sb = new StringBuilder("Клавиатура betterkb");
+        Context context = getContext();
+        StringBuilder sb = new StringBuilder(context.getString(R.string.keyboard_content_description));
         if (engine.hasContextFix()) {
-            sb.append(". Исправление: ").append(engine.contextFixOld())
-                    .append(" на ").append(engine.contextFixNew());
+            sb.append(context.getString(R.string.a11y_summary_fix,
+                    engine.contextFixOld(), engine.contextFixNew()));
         }
         List<String> cs = engine.candidates();
         if (!cs.isEmpty()) {
-            sb.append(". Подсказки: ");
+            StringBuilder suggestions = new StringBuilder();
             int n = Math.min(3, cs.size());
             for (int i = 0; i < n; i++) {
-                if (i > 0) sb.append(", ");
-                sb.append(cs.get(i));
+                if (i > 0) suggestions.append(", ");
+                suggestions.append(cs.get(i));
             }
+            sb.append(context.getString(R.string.a11y_summary_suggestions, suggestions));
         }
         setContentDescription(sb.toString());
     }
@@ -552,14 +554,15 @@ public class KeyboardView extends View {
 
     private void announceKey(Engine.Key key) {
         if (!touchExplorationEnabled() || key == null) return;
+        Context context = getContext();
         if (key.kind == 5) {
-            announceForAccessibility("Пробел");
+            announceForAccessibility(context.getString(R.string.a11y_space));
         } else if (key.kind == 6) {
-            announceForAccessibility("Удалить");
+            announceForAccessibility(context.getString(R.string.a11y_delete));
         } else if (key.kind == 3) {
-            announceForAccessibility("Ввод");
+            announceForAccessibility(context.getString(R.string.a11y_enter));
         } else if (key.kind == 13) {
-            announceForAccessibility("Эмодзи и действия");
+            announceForAccessibility(context.getString(R.string.a11y_emoji_actions));
         } else if (key.kind == 1) {
             String label = engine != null && engine.shiftActive()
                     ? key.labelUpper : key.labelLower;
@@ -859,7 +862,9 @@ public class KeyboardView extends View {
         textPaint.setTextAlign(Paint.Align.CENTER);
         textPaint.setColor(readableOn(langBg,
                 pressedToolbar == 0 ? theme.actionFg : theme.buttonFg, theme));
-        drawCentered(canvas, "ru".equals(engine.lang()) ? "РУ" : "EN", lang.centerX(), lang.centerY(), textPaint);
+        String langLabel = getContext().getString("ru".equals(engine.lang())
+                ? R.string.keyboard_lang_ru : R.string.keyboard_lang_en);
+        drawCentered(canvas, langLabel, lang.centerX(), lang.centerY(), textPaint);
         x = lang.right + 4f * density;
         float avail = width - x - 6f * density;
         float gap = Math.max(1f * density, (avail - TOOLBAR_ACTIONS.length * btnW) / Math.max(1, TOOLBAR_ACTIONS.length - 1));
@@ -1599,8 +1604,8 @@ public class KeyboardView extends View {
             contextFixPressed = true;
             feedback();
             if (touchExplorationEnabled()) {
-                announceForAccessibility("Исправить " + engine.contextFixOld()
-                        + " на " + engine.contextFixNew());
+                announceForAccessibility(getContext().getString(R.string.a11y_fix,
+                        engine.contextFixOld(), engine.contextFixNew()));
             }
             invalidate();
             return true;
@@ -1791,11 +1796,12 @@ public class KeyboardView extends View {
     }
 
     private String toggleFeedback(int toggle) {
+        Context context = getContext();
         switch (toggle) {
-            case 1: return "Выучено";
-            case 2: return "Забыто";
-            case 3: return "Уже в словаре";
-            case 4: return "Отменено";
+            case 1: return context.getString(R.string.feedback_learned);
+            case 2: return context.getString(R.string.feedback_forgotten);
+            case 3: return context.getString(R.string.feedback_already_in_dictionary);
+            case 4: return context.getString(R.string.feedback_canceled);
             default: return "";
         }
     }
