@@ -33,7 +33,12 @@ import ru.betterkb.mobile.R;
 import ru.betterkb.mobile.engine.Engine;
 import ru.betterkb.mobile.engine.EngineHolder;
 import ru.betterkb.mobile.input.Accents;
+import ru.betterkb.mobile.panels.ClipboardPanel;
 import ru.betterkb.mobile.panels.EmojiCatalog;
+import ru.betterkb.mobile.panels.EmojiPanel;
+import ru.betterkb.mobile.panels.PanelHost;
+import ru.betterkb.mobile.panels.PanelMode;
+import ru.betterkb.mobile.panels.QuickActionsPanel;
 import ru.betterkb.mobile.input.FlickGesture;
 import ru.betterkb.mobile.input.PunctuationCycle;
 import ru.betterkb.mobile.input.SwipeTrace;
@@ -58,7 +63,7 @@ import ru.betterkb.mobile.ui.UiDialogs;
  * and routes taps, long-press accents and swipes to the Blood engine.
  * Uses the Fleksy fonts/icons and theme color roles ported from the APK.
  */
-public class KeyboardView extends View {
+public class KeyboardView extends View implements PanelHost {
     public interface Listener {
         void onTextChanged(String text);
         default void onOpenSettings() {}
@@ -108,41 +113,10 @@ public class KeyboardView extends View {
     private final KeyPainter keyPainter;
     private final TwoFingerTracker twoFinger = new TwoFingerTracker();
     private final SwipeTrace swipeTrace = new SwipeTrace();
+    private final EmojiPanel emojiPanel;
+    private final ClipboardPanel clipboardPanel;
+    private final QuickActionsPanel quickActions;
     private PanelMode panelMode = PanelMode.LETTERS;
-    private final List<String> quickActionIds = new ArrayList<>();
-    private boolean quickActionsActive = false;
-    private int quickActionSelected = -1;
-    private final List<RectF> quickActionRects = new ArrayList<>();
-    private EmojiCatalog emojiCatalog;
-    private final List<String> emojiItems = new ArrayList<>();
-    private int emojiCategory = 0;
-    private int emojiPage = 0;
-    private boolean emojiSearchActive = false;
-    private String emojiQuery = "";
-    private int emojiSearchLang = 0;
-    private final List<RectF> emojiGridRects = new ArrayList<>();
-    private final List<String> emojiGridTexts = new ArrayList<>();
-    private final List<RectF> emojiTabRects = new ArrayList<>();
-    private final List<RectF> emojiMiniRects = new ArrayList<>();
-    private final List<String> emojiMiniLabels = new ArrayList<>();
-    private final List<RectF> emojiRibbonRects = new ArrayList<>();
-    private final List<String> emojiRibbonTexts = new ArrayList<>();
-    private final List<RectF> clipCardRects = new ArrayList<>();
-    private final List<RectF> clipPinRects = new ArrayList<>();
-    private final List<Integer> clipCardEntries = new ArrayList<>();
-    private final RectF clipPasteRect = new RectF();
-    private final RectF clipClearRect = new RectF();
-    private final RectF clipSearchRect = new RectF();
-    private float clipboardScrollY = 0f;
-    private int panelDownKind = 0;
-    private int panelDownIndex = -1;
-    private float panelDragDx = 0f;
-    private float panelDragDy = 0f;
-    private float panelDownX = 0f;
-    private float panelDownY = 0f;
-    private float panelStartScroll = 0f;
-    private boolean panelMoved = false;
-    private boolean emojiSearchCursor = false;
     private boolean contextFixPressed = false;
     private final List<RectF> toolbarRects = new ArrayList<>();
     private int toolbarRectCount = 0;
@@ -156,7 +130,6 @@ public class KeyboardView extends View {
     private String lastText = "";
     private String lastLayoutKey = "";
     private int themeIndex = 0;
-    private enum PanelMode { LETTERS, EMOJI, CLIPBOARD }
     private static final long EMOJI_SEARCH_DEBOUNCE_MS = 0L;
 
     private int downKeyIndex = -1;
@@ -233,6 +206,9 @@ public class KeyboardView extends View {
         accessibility = new KeyboardAccessibility(this, context);
         candidateStrip = new CandidateStrip(this);
         keyPainter = new KeyPainter(kit);
+        emojiPanel = new EmojiPanel(this);
+        clipboardPanel = new ClipboardPanel(this);
+        quickActions = new QuickActionsPanel(this);
         toolbarH = 0f;
         stripH = 30f * kit.density;
         touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
@@ -318,13 +294,10 @@ public class KeyboardView extends View {
     }
 
     private void loadQuickActions() {
-        quickActionIds.clear();
-        quickActionIds.addAll(QuickActionsPrefs.load(getContext()));
+        quickActions.load(getContext());
     }
 
-    private void ensureEmojiCatalog() {
-        if (emojiCatalog == null) emojiCatalog = EmojiCatalog.load(getContext());
-    }
+
 
     public boolean soundEnabled() { return feedback.soundEnabled(); }
     public boolean vibrateEnabled() { return feedback.vibrateEnabled(); }
@@ -390,7 +363,7 @@ public class KeyboardView extends View {
             }
             engine.refresh();
             loadQuickActions();
-            ensureEmojiCatalog();
+            emojiPanel.warmCatalog();
             lastText = engine.text();
             lastLayoutKey = engine.layoutKey();
             requestLayout();
@@ -403,6 +376,36 @@ public class KeyboardView extends View {
 
     public boolean isReady() {
         return engine != null && engine.isOpen();
+    }
+
+    @Override
+    public Context context() {
+        return getContext();
+    }
+
+    @Override
+    public KeyboardCanvas canvas() {
+        return kit;
+    }
+
+    @Override
+    public PanelMode panelMode() {
+        return panelMode;
+    }
+
+    @Override
+    public float stripHeight() {
+        return stripH;
+    }
+
+    @Override
+    public int touchSlop() {
+        return touchSlop;
+    }
+
+    @Override
+    public void announce(String text) {
+        announceForAccessibility(text);
     }
 
     public void reloadFromState() {
@@ -421,9 +424,8 @@ public class KeyboardView extends View {
         String savedLang = prefs.getString("language", "");
         if (!savedLang.isEmpty()) engine.setLanguage(savedLang);
         loadQuickActions();
-        ensureEmojiCatalog();
-        if (panelMode == PanelMode.EMOJI && !emojiSearchAvailable()) emojiSearchActive = false;
-        refreshEmojiItems();
+        emojiPanel.warmCatalog();
+        emojiPanel.onReloadFromState();
         lastText = engine.text();
         lastLayoutKey = engine.layoutKey();
         requestLayout();
@@ -601,7 +603,7 @@ public class KeyboardView extends View {
         syncFromEngine();
     }
 
-    private void afterChange() {
+    public void afterChange() {
         if (!isReady()) return;
         long t0 = System.nanoTime();
         String now = engine.text();
@@ -624,7 +626,7 @@ public class KeyboardView extends View {
         accessibility.updateSummary(engine);
     }
 
-    private boolean touchExplorationEnabled() {
+    public boolean touchExplorationEnabled() {
         return accessibility.touchExplorationEnabled();
     }
 
@@ -632,7 +634,7 @@ public class KeyboardView extends View {
         accessibility.announceKey(engine, key);
     }
 
-    private void feedback() {
+    public void feedback() {
         feedback.feedback();
     }
 
@@ -644,7 +646,7 @@ public class KeyboardView extends View {
         feedback.hapticCursorTick();
     }
 
-    private void hapticGestureTick() {
+    public void hapticGestureTick() {
         feedback.hapticGestureTick();
     }
 
@@ -670,20 +672,12 @@ public class KeyboardView extends View {
         return contentLeftFor(getWidth());
     }
 
-    private boolean emojiSearchSplitEnabled() {
-        return isReady() && engine.flag("flag_emoji_search_split");
-    }
-
-    private boolean emojiSearchRowEnabled() {
-        return isReady() && engine.flag("flag_emoji_search_row") && !emojiSearchSplitEnabled();
-    }
-
     private boolean emojiSearchAvailable() {
-        return emojiSearchSplitEnabled() || emojiSearchRowEnabled();
+        return emojiPanel.searchAvailable();
     }
 
     private boolean isEmojiSearchRowMode() {
-        return panelMode == PanelMode.EMOJI && emojiSearchActive && emojiSearchRowEnabled();
+        return emojiPanel.isSearchRowMode();
     }
 
     private boolean panelShowsLetterKeys() {
@@ -698,7 +692,7 @@ public class KeyboardView extends View {
         return isEmojiSearchRowMode() ? emojiRibbonHeight() : 0f;
     }
 
-    private float bottomRowTop() {
+    public float bottomRowTop() {
         return stripH + keyTopOffset() + (420f - 56f) * yScale();
     }
 
@@ -828,7 +822,7 @@ public class KeyboardView extends View {
         keyPainter.drawKeys(canvas, engine, layout, theme, metrics, surface, darkSurface,
                 panelMode == PanelMode.LETTERS, panelShowsLetterKeys(),
                 pressedKeyIndex, accentKeyIndex, accentActive,
-                panelMode == PanelMode.EMOJI && !quickActionsActive,
+                panelMode == PanelMode.EMOJI && !quickActions.active(),
                 keysTop, scaleX, scaleY, radiusPx, insetX, insetY, keyShadow,
                 punctuation, spaceLabelMode);
 
@@ -854,8 +848,8 @@ public class KeyboardView extends View {
             keyPainter.drawAccentPopup(canvas, theme, accentRect, accentOptions,
                     pressedAccent, accentCols, boxedKeys);
         }
-        if (quickActionsActive) {
-            drawQuickActions(canvas, width, theme, metrics, surface, darkSurface);
+        if (quickActions.active()) {
+            quickActions.draw(canvas, width, height, theme, surface, darkSurface);
         }
         if (dockPath != null) {
             drawOneHandedDockEdge(canvas, dockPath, theme, surface, darkSurface);
@@ -1122,13 +1116,9 @@ public class KeyboardView extends View {
         spaceSwipeSwitch = false;
         spaceMenuOpened = false;
         magicMenuOpened = false;
-        quickActionsActive = false;
-        quickActionSelected = -1;
-        panelDownKind = 0;
-        panelDownIndex = -1;
-        panelDragDx = 0f;
-        panelDragDy = 0f;
-        panelMoved = false;
+        quickActions.reset();
+        emojiPanel.resetTouch();
+        clipboardPanel.resetTouch();
         punctFlickHandled = false;
         candidateFlickHandled = false;
         sideDeleteActive = false;
@@ -1322,15 +1312,17 @@ public class KeyboardView extends View {
             return beginToolbarTouch(x, y);
         }
         if (y < stripH) {
-            if (panelMode != PanelMode.LETTERS) return beginPanelStripTouch(x, y);
-            return beginCandidateTouch(x, y);
+            if (panelMode == PanelMode.LETTERS) return beginCandidateTouch(x, y);
+            if (panelMode == PanelMode.EMOJI) return emojiPanel.beginStripTouch(x, y);
+            return true;
         }
         if (panelMode == PanelMode.EMOJI && isEmojiSearchRowMode()) {
-            if (y < stripH + emojiRibbonHeight()) return beginEmojiRibbonTouch(x, y);
+            if (y < stripH + emojiRibbonHeight()) return emojiPanel.beginRibbonTouch(x, y);
             return beginEmojiSearchRowKeyTouch(x, y);
         }
         if (panelMode != PanelMode.LETTERS && y < bottomRowTop()) {
-            return beginPanelTouch(x, y);
+            if (panelMode == PanelMode.EMOJI) return emojiPanel.beginTouch(x, y);
+            return clipboardPanel.beginTouch(x, y);
         }
         beginKeyTouch(x, y);
         invalidate();
@@ -1441,12 +1433,11 @@ public class KeyboardView extends View {
     private void scheduleMagicHold() {
         longPressMagic = () -> {
             logPerf("magic hold tracking=" + tracking
-                    + " swiping=" + swiping + " active=" + quickActionsActive
+                    + " swiping=" + swiping + " active=" + quickActions.active()
                     + " ready=" + isReady());
-            if (tracking && !swiping && !quickActionsActive && isReady()
-                    && !quickActionIds.isEmpty()) {
-                quickActionsActive = true;
-                quickActionSelected = -1;
+            if (tracking && !swiping && !quickActions.active() && isReady()
+                    && !quickActions.isEmpty()) {
+                quickActions.open();
                 hapticLongPressTick();
                 feedback();
                 invalidate();
@@ -1469,10 +1460,10 @@ public class KeyboardView extends View {
     }
 
     private boolean handleTouchMove(MotionEvent event, float x, float y) {
-        if (quickActionsActive) {
-            int selected = quickActionAt(x, y);
-            if (selected != quickActionSelected) {
-                quickActionSelected = selected;
+        if (quickActions.active()) {
+            int selected = quickActions.hit(x, y, contentWidth());
+            if (selected != quickActions.selected()) {
+                quickActions.setSelected(selected);
                 if (selected >= 0) hapticLongPressTick();
                 invalidate();
             }
@@ -1487,8 +1478,11 @@ public class KeyboardView extends View {
             }
             return true;
         }
-        if (panelDownKind != 0) {
-            return movePanelTouch(x, y);
+        if (emojiPanel.hasPanelTouch()) {
+            return emojiPanel.moveTouch(x, y);
+        }
+        if (clipboardPanel.hasPanelTouch()) {
+            return clipboardPanel.moveTouch(x, y);
         }
         if (spaceMenuOpened) {
             return true;
@@ -1565,7 +1559,7 @@ public class KeyboardView extends View {
         return true;
     }
 
-    private void showFeedback(String text) {
+    public void showFeedback(String text) {
         if (text == null || text.isEmpty()) return;
         feedbackText = text;
         feedbackUntil = SystemClock.uptimeMillis() + 1200L;
@@ -1719,13 +1713,13 @@ public class KeyboardView extends View {
             } catch (Exception ignored) {
             }
         }
-        if (quickActionsActive) {
-            int selected = quickActionSelected;
+        if (quickActions.active()) {
+            int selected = quickActions.selected();
+            String id = quickActions.idAt(selected);
+            quickActions.reset();
             resetTouch();
             invalidate();
-            if (selected >= 0 && selected < quickActionIds.size()) {
-                handleQuickAction(quickActionIds.get(selected));
-            }
+            if (id != null) handleQuickAction(id);
             return true;
         }
         if (isEmojiSearchRowMode() && downKeyIndex >= 0) {
@@ -1733,13 +1727,16 @@ public class KeyboardView extends View {
             int startKey = downKeyIndex;
             resetTouch();
             if (endKey == startKey && startKey >= 0 && startKey < engine.layout().keys.size()) {
-                handleEmojiSearchRowKey(startKey);
+                emojiPanel.handleSearchRowKey(startKey);
             }
             invalidate();
             return true;
         }
-        if (panelDownKind != 0) {
-            return finishPanelTouch(x, y);
+        if (emojiPanel.hasPanelTouch()) {
+            return emojiPanel.finishTouch(x, y);
+        }
+        if (clipboardPanel.hasPanelTouch()) {
+            return clipboardPanel.finishTouch(x, y);
         }
         if (spaceMenuOpened) {
             resetTouch();
@@ -2080,89 +2077,6 @@ public class KeyboardView extends View {
 
     // ------------------------------------------------------------ quick actions
 
-    private String quickActionIcon(String id) {
-        switch (id) {
-            case "clipboard": return ICON_CLIPBOARD;
-            case "editor": return ICON_EDITOR;
-            case "launcher": return ICON_LAUNCHER;
-            case "themes": return ICON_THEMES;
-            case "settings": return ICON_SETTINGS;
-            default: return "";
-        }
-    }
-
-    private int quickActionLabelRes(String id) {
-        switch (id) {
-            case "clipboard": return R.string.action_clipboard;
-            case "editor": return R.string.action_editor;
-            case "launcher": return R.string.action_launcher;
-            case "themes": return R.string.action_themes;
-            case "settings": return R.string.action_settings;
-            default: return R.string.action_settings;
-        }
-    }
-
-    private void buildQuickActionRects(float width) {
-        quickActionRects.clear();
-        int n = quickActionIds.size();
-        if (n <= 0) return;
-        float margin = 6f * kit.density;
-        float gap = 4f * kit.density;
-        float itemH = 56f * kit.density;
-        float bottom = bottomRowTop() - 8f * kit.density;
-        float top = bottom - itemH;
-        float total = width - margin * 2f;
-        float itemW = (total - gap * (n - 1)) / n;
-        for (int i = 0; i < n; i++) {
-            float left = margin + i * (itemW + gap);
-            quickActionRects.add(new RectF(left, top, left + itemW, bottom));
-        }
-    }
-
-    private int quickActionAt(float x, float y) {
-        buildQuickActionRects(contentWidth());
-        for (int i = 0; i < quickActionRects.size(); i++) {
-            if (quickActionRects.get(i).contains(x, y)) return i;
-        }
-        return -1;
-    }
-
-    private void drawQuickActions(Canvas canvas, float width, Engine.Theme theme,
-                                  ThemeRoles.Metrics metrics, int surface, boolean darkSurface) {
-        buildQuickActionRects(width);
-        int n = quickActionIds.size();
-        if (n <= 0) return;
-        kit.fill.setShader(null);
-        kit.fill.setColor(0xB8000000);
-        canvas.drawRect(0, stripH, width, getHeight(), kit.fill);
-        float radius = 14f * kit.density;
-        for (int i = 0; i < n; i++) {
-            if (i >= quickActionRects.size()) break;
-            RectF r = quickActionRects.get(i);
-            String id = quickActionIds.get(i);
-            boolean selected = i == quickActionSelected;
-            int bg = KeyboardCanvas.solidOrFallback(selected ? theme.actionBg : theme.buttonBg,
-                    selected ? ThemeRoles.keycapFallback(surface, theme.keyFg, darkSurface)
-                            : ThemeRoles.buttonFallback(surface, theme.keyFg, darkSurface), surface);
-            kit.fill.setColor(bg);
-            canvas.drawRoundRect(r, radius, radius, kit.fill);
-            int fg = KeyboardCanvas.readableOn(bg, selected ? theme.actionFg : theme.buttonFg, theme);
-            float cx = r.centerX();
-            float iconCy = r.top + r.height() * 0.38f;
-            kit.textPaint.setTypeface(kit.iconFont);
-            kit.textPaint.setTextSize(22f * kit.density);
-            kit.textPaint.setTextAlign(Paint.Align.CENTER);
-            kit.textPaint.setColor(fg);
-            kit.drawCentered(canvas, quickActionIcon(id), cx, iconCy, kit.textPaint);
-            kit.textPaint.setTypeface(kit.keyFont);
-            kit.textPaint.setTextSize(9.5f * kit.density);
-            kit.textPaint.setColor(fg);
-            String label = getContext().getString(quickActionLabelRes(id));
-            kit.drawCentered(canvas, label, cx, r.top + r.height() * 0.76f, kit.textPaint);
-        }
-        kit.textPaint.setAlpha(255);
-    }
-
     private void handleQuickAction(String id) {
         if (id == null) return;
         logPerf("quickAction=" + id);
@@ -2189,23 +2103,12 @@ public class KeyboardView extends View {
 
     // ------------------------------------------------------------- panel helpers
 
-    private void setPanelMode(PanelMode mode) {
+    @Override
+    public void setPanelMode(PanelMode mode) {
         boolean wasRow = isEmojiSearchRowMode();
         panelMode = mode;
-        emojiSearchActive = false;
-        emojiQuery = "";
-        emojiPage = 0;
-        emojiSearchLang = "en".equals(engine != null ? engine.lang() : "ru") ? 1 : 0;
-        clipboardScrollY = 0f;
-        panelDownKind = 0;
-        panelDownIndex = -1;
-        panelDragDx = 0f;
-        panelDragDy = 0f;
-        panelMoved = false;
-        if (panelMode == PanelMode.EMOJI) {
-            ensureEmojiCatalog();
-            refreshEmojiItems();
-        }
+        emojiPanel.onModeChanged();
+        clipboardPanel.onModeChanged();
         if (wasRow != isEmojiSearchRowMode()) requestLayout();
         invalidate();
     }
@@ -2213,529 +2116,6 @@ public class KeyboardView extends View {
     private void toggleEmojiPanel() {
         if (panelMode == PanelMode.LETTERS) setPanelMode(PanelMode.EMOJI);
         else setPanelMode(PanelMode.LETTERS);
-    }
-
-    private void toggleEmojiSearch() {
-        if (panelMode != PanelMode.EMOJI || !emojiSearchAvailable()) return;
-        emojiSearchActive = !emojiSearchActive;
-        emojiQuery = "";
-        emojiPage = 0;
-        if (emojiSearchActive) {
-            emojiSearchLang = "en".equals(engine.lang()) ? 1 : 0;
-        }
-        refreshEmojiItems();
-        requestLayout();
-        invalidate();
-    }
-
-    private void refreshEmojiItems() {
-        if (panelMode != PanelMode.EMOJI) return;
-        ensureEmojiCatalog();
-        emojiItems.clear();
-        if (emojiSearchActive) {
-            if (!emojiQuery.trim().isEmpty()) {
-                emojiItems.addAll(emojiCatalog.search(engine, emojiQuery, 240));
-            }
-        } else {
-            emojiItems.addAll(emojiCatalog.category(emojiCategory));
-        }
-        int per = emojiPerPage();
-        int pages = Math.max(1, (emojiItems.size() + per - 1) / per);
-        if (emojiPage >= pages) emojiPage = pages - 1;
-        if (emojiPage < 0) emojiPage = 0;
-    }
-
-    private int emojiPerPage() {
-        if (isEmojiSearchRowMode()) return 8;
-        if (panelMode == PanelMode.EMOJI && emojiSearchActive && emojiSearchSplitEnabled()) return 12;
-        return 18;
-    }
-
-    private int emojiPageCount() {
-        int per = emojiPerPage();
-        return Math.max(1, (emojiItems.size() + per - 1) / per);
-    }
-
-    private void chooseEmoji(String emoji) {
-        if (emoji == null || emoji.isEmpty() || !isReady()) return;
-        if (engine.insertText(emoji)) {
-            hapticGestureTick();
-            feedback();
-            afterChange();
-        }
-    }
-
-    private void handleEmojiSearchRowKey(int keyIndex) {
-        if (!isReady() || keyIndex < 0 || keyIndex >= engine.layout().keys.size()) return;
-        Engine.Key key = engine.layout().keys.get(keyIndex);
-        if (key.kind == 13) {
-            setPanelMode(PanelMode.LETTERS);
-            return;
-        }
-        if (key.kind == 6) {
-            handleEmojiSearchKey("⌫");
-            return;
-        }
-        if (key.kind == 5) {
-            handleEmojiSearchKey("space");
-            return;
-        }
-        if (key.kind == 2 || key.kind == 3 || key.kind == 4 || key.kind == 15 || key.kind == 17) {
-            return;
-        }
-        handleEmojiSearchKey(key.label);
-    }
-
-    private void handleEmojiSearchKey(String label) {
-        if (label == null) return;
-        if ("⌫".equals(label)) {
-            if (emojiQuery.isEmpty()) {
-                toggleEmojiSearch();
-                return;
-            }
-            int n = emojiQuery.offsetByCodePoints(0, emojiQuery.codePointCount(0, emojiQuery.length()) - 1);
-            emojiQuery = emojiQuery.substring(0, n);
-            emojiPage = 0;
-            refreshEmojiItems();
-            invalidate();
-            return;
-        }
-        if ("RU".equals(label) || "EN".equals(label)) {
-            emojiSearchLang = "RU".equals(label) ? 0 : 1;
-            invalidate();
-            return;
-        }
-        if ("space".equals(label)) {
-            if (emojiQuery.length() < 32 && !emojiQuery.endsWith(" ")) emojiQuery += " ";
-            emojiPage = 0;
-            refreshEmojiItems();
-            invalidate();
-            return;
-        }
-        if (label.length() == 1) {
-            char c = label.charAt(0);
-            if (Character.isLetterOrDigit(c)) {
-                if (emojiQuery.length() < 32) {
-                    emojiQuery += Character.toLowerCase(c);
-                    emojiPage = 0;
-                    refreshEmojiItems();
-                    invalidate();
-                }
-            }
-        }
-    }
-
-    private int panelAccentBg(Engine.Theme theme, int surface, boolean darkSurface) {
-        return KeyboardCanvas.solidOrFallback(theme.actionBg,
-                ThemeRoles.keycapFallback(surface, theme.keyFg, darkSurface), surface);
-    }
-
-    private int panelButtonBg(Engine.Theme theme, int surface, boolean darkSurface) {
-        return KeyboardCanvas.solidOrFallback(theme.buttonBg,
-                ThemeRoles.buttonFallback(surface, theme.keyFg, darkSurface), surface);
-    }
-
-    private int panelKeyBg(Engine.Theme theme, int surface, boolean darkSurface) {
-        return KeyboardCanvas.solidOrFallback(theme.keyBg,
-                ThemeRoles.keycapFallback(surface, theme.keyFg, darkSurface), surface);
-    }
-
-    private void drawPanelStrip(Canvas canvas, float width, Engine.Theme theme,
-                                ThemeRoles.Metrics metrics, int surface, boolean darkSurface) {
-        toolbarRectCount = 0;
-        candidateStrip.beginFrame();
-        clipSearchRect.setEmpty();
-        if (!feedbackText.isEmpty() && SystemClock.uptimeMillis() < feedbackUntil) {
-            candidateStrip.drawFeedback(canvas, kit, width, feedbackText, theme,
-                    surface, darkSurface, stripH / 2f);
-            kit.textPaint.setAlpha(255);
-            return;
-        }
-        if (panelMode == PanelMode.EMOJI && emojiSearchAvailable()) {
-            float margin = 6f * kit.density;
-            RectF pill = new RectF(margin, 4f * kit.density, width - margin, stripH - 4f * kit.density);
-            clipSearchRect.set(pill);
-            int bg = panelButtonBg(theme, surface, darkSurface);
-            kit.fill.setColor(bg);
-            canvas.drawRoundRect(pill, pill.height() / 2f, pill.height() / 2f, kit.fill);
-            int fg = KeyboardCanvas.readableOn(bg, theme.buttonFg, theme);
-            kit.textPaint.setTypeface(kit.keyFont);
-            kit.textPaint.setTextSize(13.5f * kit.density);
-            kit.textPaint.setTextAlign(Paint.Align.LEFT);
-            kit.textPaint.setColor(emojiSearchActive ? fg : ThemeRoles.candidateColor(
-                    theme.suggestionFg, theme.keyFg, surface, darkSurface));
-            String label = emojiSearchActive
-                    ? (emojiQuery.isEmpty() ? getContext().getString(R.string.emoji_search_hint) : emojiQuery)
-                    : getContext().getString(R.string.emoji_search_hint);
-            kit.drawCenteredLeft(canvas, label, pill.left + 14f * kit.density, pill.centerY(), kit.textPaint);
-            if (emojiSearchActive) {
-                float tw = kit.textPaint.measureText(label);
-                float cx = pill.left + 14f * kit.density + tw + 2f * kit.density;
-                kit.textPaint.setColor(ThemeRoles.candidateColor(theme.selectedFg, theme.keyFg, surface, darkSurface));
-                canvas.drawRect(cx, pill.top + 6f * kit.density, cx + 1.5f * kit.density,
-                        pill.bottom - 6f * kit.density, kit.textPaint);
-            }
-        }
-        kit.textPaint.setAlpha(255);
-    }
-
-    private void drawPanelContent(Canvas canvas, float width, Engine.Theme theme,
-                                  ThemeRoles.Metrics metrics, int surface, boolean darkSurface) {
-        emojiGridRects.clear();
-        emojiGridTexts.clear();
-        emojiTabRects.clear();
-        emojiMiniRects.clear();
-        emojiMiniLabels.clear();
-        emojiRibbonRects.clear();
-        emojiRibbonTexts.clear();
-        clipCardRects.clear();
-        clipPinRects.clear();
-        clipCardEntries.clear();
-        clipPasteRect.setEmpty();
-        clipClearRect.setEmpty();
-        if (panelMode == PanelMode.EMOJI) {
-            drawEmojiContent(canvas, width, theme, metrics, surface, darkSurface);
-        } else if (panelMode == PanelMode.CLIPBOARD) {
-            drawClipboardContent(canvas, width, theme, metrics, surface, darkSurface);
-        }
-    }
-
-    private void drawEmojiContent(Canvas canvas, float width, Engine.Theme theme,
-                                  ThemeRoles.Metrics metrics, int surface, boolean darkSurface) {
-        ensureEmojiCatalog();
-        boolean split = emojiSearchActive && emojiSearchSplitEnabled();
-        if (split) {
-            float gridTop = stripH + 4f * kit.density;
-            float panelBottom = bottomRowTop() - 4f * kit.density;
-            float gridBottom = gridTop + (panelBottom - gridTop) * 0.46f;
-            int cols = 6;
-            int per = 12;
-            int gridRows = 2;
-            float cellW = (width - 12f * kit.density) / cols;
-            float cellH = (gridBottom - gridTop) / gridRows;
-            int start = emojiPage * per;
-            int color = KeyboardCanvas.readableOn(panelKeyBg(theme, surface, darkSurface), theme.keyFg, theme);
-            kit.textPaint.setTypeface(Typeface.DEFAULT);
-            kit.textPaint.setTextAlign(Paint.Align.CENTER);
-            kit.textPaint.setTextSize(22f * kit.density);
-            kit.textPaint.setColor(color);
-            for (int i = 0; i < per && start + i < emojiItems.size(); i++) {
-                int col = i % cols;
-                int row = i / cols;
-                float l = 6f * kit.density + col * cellW;
-                RectF r = new RectF(l, gridTop + row * cellH, l + cellW, gridTop + (row + 1) * cellH);
-                RectF stored = new RectF(r);
-                emojiGridRects.add(stored);
-                String emoji = emojiItems.get(start + i);
-                emojiGridTexts.add(emoji);
-                kit.drawCentered(canvas, emoji, r.centerX(), r.centerY(), kit.textPaint);
-            }
-            drawEmojiPageDots(canvas, width, theme, surface, darkSurface, gridBottom - 3f * kit.density);
-            // compact query keyboard
-            float keysTop = gridBottom + 6f * kit.density;
-            float keysBottom = panelBottom;
-            int rowsCount = 4;
-            float rowH = (keysBottom - keysTop) / rowsCount;
-            String[] letterRows = emojiSearchLang == 0
-                    ? new String[]{"йцукенгшщзх", "фывапролджэ", "ячсмитьбю"}
-                    : new String[]{"qwertyuiop", "asdfghjkl", "zxcvbnm"};
-            int kbBg = panelKeyBg(theme, surface, darkSurface);
-            int btnBg = panelButtonBg(theme, surface, darkSurface);
-            int kbFg = KeyboardCanvas.readableOn(kbBg, theme.keyFg, theme);
-            int btnFg = KeyboardCanvas.readableOn(btnBg, theme.buttonFg, theme);
-            for (int row = 0; row < 3; row++) {
-                String chars = letterRows[row];
-                int n = chars.length();
-                float cw = (width - 4f * kit.density) / n;
-                for (int i = 0; i < n; i++) {
-                    String ch = chars.substring(i, i + 1);
-                    float l = 2f * kit.density + i * cw;
-                    RectF r = new RectF(l + 1f * kit.density, keysTop + row * rowH + 1.5f * kit.density,
-                            l + cw - 1f * kit.density, keysTop + (row + 1) * rowH - 1.5f * kit.density);
-                    emojiMiniRects.add(new RectF(r));
-                    emojiMiniLabels.add(ch);
-                    kit.fill.setColor(kbBg);
-                    canvas.drawRoundRect(r, 6f * kit.density, 6f * kit.density, kit.fill);
-                    kit.textPaint.setTypeface(kit.keyFont);
-                    kit.textPaint.setTextSize(16f * kit.density);
-                    kit.textPaint.setTextAlign(Paint.Align.CENTER);
-                    kit.textPaint.setColor(kbFg);
-                    kit.drawCentered(canvas, ch, r.centerX(), r.centerY(), kit.textPaint);
-                }
-            }
-            // bottom query row: [lang] [space] [backspace]
-            float[] weights = {0.20f, 0.55f, 0.25f};
-            String[] labels = {emojiSearchLang == 0 ? "RU" : "EN", "space", "⌫"};
-            float x = 2f * kit.density;
-            float avail = width - 4f * kit.density;
-            for (int i = 0; i < 3; i++) {
-                float w = avail * weights[i];
-                RectF r = new RectF(x + 1f * kit.density, keysTop + 3 * rowH + 1.5f * kit.density,
-                        x + w - 1f * kit.density, keysTop + 4 * rowH - 1.5f * kit.density);
-                emojiMiniRects.add(new RectF(r));
-                emojiMiniLabels.add(labels[i]);
-                boolean last = i == 2;
-                kit.fill.setColor(last ? btnBg : kbBg);
-                canvas.drawRoundRect(r, 6f * kit.density, 6f * kit.density, kit.fill);
-                kit.textPaint.setTypeface(last ? kit.iconFont : kit.keyFont);
-                kit.textPaint.setTextSize(last ? 18f * kit.density : 13f * kit.density);
-                kit.textPaint.setTextAlign(Paint.Align.CENTER);
-                kit.textPaint.setColor(last ? btnFg : kbFg);
-                kit.drawCentered(canvas, labels[i], r.centerX(), r.centerY(), kit.textPaint);
-                x += w;
-            }
-            kit.textPaint.setAlpha(255);
-            return;
-        }
-        // categories + grid
-        float tabsTop = stripH + 4f * kit.density;
-        float tabH = 28f * kit.density;
-        float tabsBottom = tabsTop + tabH;
-        int catCount = Math.max(1, emojiCatalog.categoryCount());
-        float tabGap = 3f * kit.density;
-        float tabW = (width - 12f * kit.density - tabGap * (catCount - 1)) / catCount;
-        int accent = panelAccentBg(theme, surface, darkSurface);
-        int btnBg = panelButtonBg(theme, surface, darkSurface);
-        int accentFg = KeyboardCanvas.readableOn(accent, theme.actionFg, theme);
-        int btnFg = KeyboardCanvas.readableOn(btnBg, theme.buttonFg, theme);
-        for (int i = 0; i < catCount; i++) {
-            float l = 6f * kit.density + i * (tabW + tabGap);
-            RectF r = new RectF(l, tabsTop, l + tabW, tabsBottom);
-            emojiTabRects.add(new RectF(r));
-            boolean sel = i == emojiCategory && !emojiSearchActive;
-            kit.fill.setColor(sel ? accent : btnBg);
-            canvas.drawRoundRect(r, tabH / 2f, tabH / 2f, kit.fill);
-            kit.textPaint.setTypeface(Typeface.DEFAULT);
-            kit.textPaint.setTextSize(15f * kit.density);
-            kit.textPaint.setTextAlign(Paint.Align.CENTER);
-            kit.textPaint.setColor(sel ? accentFg : btnFg);
-            String icon = i < EmojiCatalog.CATEGORY_ICONS.length
-                    ? EmojiCatalog.CATEGORY_ICONS[i] : "•";
-            kit.drawCentered(canvas, icon, r.centerX(), r.centerY(), kit.textPaint);
-        }
-        float gridTop = tabsBottom + 6f * kit.density;
-        float gridBottom = bottomRowTop() - 4f * kit.density;
-        int cols = 6;
-        int rows = 3;
-        int per = 18;
-        float cellW = width / cols;
-        float cellH = (gridBottom - gridTop) / rows;
-        int start = emojiPage * per;
-        int fg = KeyboardCanvas.readableOn(panelKeyBg(theme, surface, darkSurface), theme.keyFg, theme);
-        kit.textPaint.setTypeface(Typeface.DEFAULT);
-        kit.textPaint.setTextAlign(Paint.Align.CENTER);
-        kit.textPaint.setTextSize(24f * kit.density);
-        kit.textPaint.setColor(fg);
-        for (int i = 0; i < per && start + i < emojiItems.size(); i++) {
-            int col = i % cols;
-            int row = i / cols;
-            float l = col * cellW;
-            RectF r = new RectF(l, gridTop + row * cellH, l + cellW, gridTop + (row + 1) * cellH);
-            emojiGridRects.add(new RectF(r));
-            String emoji = emojiItems.get(start + i);
-            emojiGridTexts.add(emoji);
-            kit.drawCentered(canvas, emoji, r.centerX(), r.centerY(), kit.textPaint);
-        }
-        drawEmojiPageDots(canvas, width, theme, surface, darkSurface, gridBottom - 2f * kit.density);
-        kit.textPaint.setAlpha(255);
-    }
-
-    private void drawEmojiPageDots(Canvas canvas, float width, Engine.Theme theme,
-                                   int surface, boolean darkSurface, float cy) {
-        int pages = emojiPageCount();
-        if (pages <= 1) return;
-        int maxDots = 7;
-        int show = Math.min(pages, maxDots);
-        float dot = 4f * kit.density;
-        float gap = 5f * kit.density;
-        float total = show * dot + (show - 1) * gap;
-        float x = width / 2f - total / 2f;
-        int active = panelAccentBg(theme, surface, darkSurface);
-        int idle = ThemeRoles.candidateColor(theme.suggestionFg, theme.keyFg, surface, darkSurface);
-        for (int i = 0; i < show; i++) {
-            int pageIdx = pages <= maxDots ? i
-                    : Math.round(emojiPage * (show - 1) / (float) Math.max(1, pages - 1));
-            kit.fill.setColor(i == pageIdx ? active : idle);
-            canvas.drawCircle(x + i * (dot + gap) + dot / 2f, cy, dot / 2f, kit.fill);
-        }
-    }
-
-    private void drawEmojiRibbon(Canvas canvas, float width, Engine.Theme theme,
-                                 ThemeRoles.Metrics metrics, int surface, boolean darkSurface) {
-        emojiRibbonRects.clear();
-        emojiRibbonTexts.clear();
-        float top = stripH + 3f * kit.density;
-        float bottom = stripH + emojiRibbonHeight() - 3f * kit.density;
-        int per = 8;
-        int start = emojiPage * per;
-        float cellW = width / per;
-        int fg = KeyboardCanvas.readableOn(panelKeyBg(theme, surface, darkSurface), theme.keyFg, theme);
-        kit.textPaint.setTypeface(Typeface.DEFAULT);
-        kit.textPaint.setTextAlign(Paint.Align.CENTER);
-        kit.textPaint.setTextSize(21f * kit.density);
-        kit.textPaint.setColor(fg);
-        for (int i = 0; i < per && start + i < emojiItems.size(); i++) {
-            float l = i * cellW;
-            RectF r = new RectF(l, top, l + cellW, bottom);
-            emojiRibbonRects.add(r);
-            String emoji = emojiItems.get(start + i);
-            emojiRibbonTexts.add(emoji);
-            kit.drawCentered(canvas, emoji, r.centerX(), r.centerY(), kit.textPaint);
-        }
-        int pages = emojiPageCount();
-        if (pages > 1) {
-            int active = panelAccentBg(theme, surface, darkSurface);
-            int idle = ThemeRoles.candidateColor(theme.suggestionFg, theme.keyFg, surface, darkSurface);
-            float dot = 3.5f * kit.density;
-            float total = pages * dot * 2f + (pages - 1) * dot;
-            float x = width / 2f - total / 2f;
-            for (int i = 0; i < pages; i++) {
-                kit.fill.setColor(i == emojiPage ? active : idle);
-                canvas.drawCircle(x + i * dot * 3f, bottom - dot, dot, kit.fill);
-            }
-        }
-        kit.textPaint.setAlpha(255);
-    }
-
-    private String formatClipTime(long timeMs) {
-        if (timeMs <= 0L) return "";
-        try {
-            return new SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()).format(new Date(timeMs));
-        } catch (Exception e) {
-            return "";
-        }
-    }
-
-    private void drawClipboardContent(Canvas canvas, float width, Engine.Theme theme,
-                                      ThemeRoles.Metrics metrics, int surface, boolean darkSurface) {
-        float margin = 6f * kit.density;
-        float top = stripH + 4f * kit.density;
-        float bottom = bottomRowTop() - 4f * kit.density;
-        boolean pro = engine.flag("flag_clipboard_pro");
-        float headerH = 28f * kit.density;
-        int accent = panelAccentBg(theme, surface, darkSurface);
-        int btnBg = panelButtonBg(theme, surface, darkSurface);
-        int cardBg = panelKeyBg(theme, surface, darkSurface);
-        int fg = KeyboardCanvas.readableOn(cardBg, theme.keyFg, theme);
-        int btnFg = KeyboardCanvas.readableOn(btnBg, theme.buttonFg, theme);
-        int accentFg = KeyboardCanvas.readableOn(accent, theme.actionFg, theme);
-        // header title + buttons
-        kit.textPaint.setTypeface(kit.boldFont);
-        kit.textPaint.setTextSize(14f * kit.density);
-        kit.textPaint.setTextAlign(Paint.Align.LEFT);
-        kit.textPaint.setColor(fg);
-        kit.drawCenteredLeft(canvas, getContext().getString(R.string.clipboard_title),
-                margin, top + headerH / 2f, kit.textPaint);
-        float btnH = headerH - 4f * kit.density;
-        float clearW = kit.textPaint.measureText(getContext().getString(R.string.clipboard_clear)) + 18f * kit.density;
-        float pasteW = kit.textPaint.measureText(getContext().getString(R.string.clipboard_paste_system)) + 16f * kit.density;
-        float right = width - margin;
-        clipClearRect.set(right - clearW, top + 2f * kit.density, right, top + 2f * kit.density + btnH);
-        clipPasteRect.set(clipClearRect.left - 4f * kit.density - pasteW, clipClearRect.top,
-                clipClearRect.left - 4f * kit.density, clipClearRect.bottom);
-        kit.fill.setColor(btnBg);
-        canvas.drawRoundRect(clipPasteRect, btnH / 2f, btnH / 2f, kit.fill);
-        canvas.drawRoundRect(clipClearRect, btnH / 2f, btnH / 2f, kit.fill);
-        kit.textPaint.setTypeface(kit.keyFont);
-        kit.textPaint.setTextSize(9.5f * kit.density);
-        kit.textPaint.setTextAlign(Paint.Align.CENTER);
-        kit.textPaint.setColor(btnFg);
-        kit.drawCentered(canvas, getContext().getString(R.string.clipboard_paste_system),
-                clipPasteRect.centerX(), clipPasteRect.centerY(), kit.textPaint);
-        kit.drawCentered(canvas, getContext().getString(R.string.clipboard_clear),
-                clipClearRect.centerX(), clipClearRect.centerY(), kit.textPaint);
-        // list
-        float listTop = top + headerH + 4f * kit.density;
-        List<Engine.ClipboardEntry> entries = engine.clipboardEntries();
-        float cardH = 52f * kit.density;
-        float gap = 4f * kit.density;
-        float contentH = entries.size() * (cardH + gap);
-        float visibleH = bottom - listTop;
-        float maxScroll = Math.max(0f, contentH - visibleH);
-        if (clipboardScrollY > maxScroll) clipboardScrollY = maxScroll;
-        if (clipboardScrollY < 0f) clipboardScrollY = 0f;
-        if (entries.isEmpty()) {
-            kit.textPaint.setTypeface(kit.keyFont);
-            kit.textPaint.setTextSize(13f * kit.density);
-            kit.textPaint.setTextAlign(Paint.Align.CENTER);
-            kit.textPaint.setColor(ThemeRoles.candidateColor(theme.suggestionFg, theme.keyFg, surface, darkSurface));
-            kit.drawCentered(canvas, getContext().getString(R.string.clipboard_empty),
-                    width / 2f, (listTop + bottom) / 2f, kit.textPaint);
-            return;
-        }
-        canvas.save();
-        canvas.clipRect(0f, listTop, width, bottom);
-        float y = listTop - clipboardScrollY;
-        for (int i = 0; i < entries.size(); i++) {
-            Engine.ClipboardEntry entry = entries.get(i);
-            RectF card = new RectF(margin, y, width - margin, y + cardH);
-            if (card.bottom >= listTop && card.top <= bottom) {
-                clipCardRects.add(new RectF(card));
-                clipCardEntries.add(i);
-                kit.fill.setColor(cardBg);
-                canvas.drawRoundRect(card, 10f * kit.density, 10f * kit.density, kit.fill);
-                if (pro && entry.pinned) {
-                    kit.strokePaint.setColor(accent);
-                    kit.strokePaint.setStrokeWidth(1.5f * kit.density);
-                    canvas.drawRoundRect(card, 10f * kit.density, 10f * kit.density, kit.strokePaint);
-                }
-                float textLeft = card.left + 10f * kit.density;
-                float pinW = 42f * kit.density;
-                RectF pin = new RectF(card.right - pinW - 4f * kit.density, card.top + 4f * kit.density,
-                        card.right - 4f * kit.density, card.bottom - 4f * kit.density);
-                clipPinRects.add(new RectF(pin));
-                float titleCy = pro ? card.top + cardH * 0.36f : card.centerY();
-                kit.textPaint.setTypeface(kit.keyFont);
-                kit.textPaint.setTextSize(13.5f * kit.density);
-                kit.textPaint.setTextAlign(Paint.Align.LEFT);
-                kit.textPaint.setColor(fg);
-                String shown = entry.text.replace('\n', ' ');
-                if (pro && entry.pinned) {
-                    shown = getContext().getString(R.string.clipboard_pinned_marker) + " " + shown;
-                }
-                canvas.save();
-                canvas.clipRect(textLeft, card.top + 2f * kit.density, pin.left - 2f * kit.density, card.bottom - 2f * kit.density);
-                kit.drawCenteredLeft(canvas, shown, textLeft, titleCy, kit.textPaint);
-                canvas.restore();
-                if (pro) {
-                    String meta = formatClipTime(entry.time);
-                    if (!meta.isEmpty()) {
-                        kit.textPaint.setTextSize(9.5f * kit.density);
-                        kit.textPaint.setColor(ThemeRoles.candidateColor(theme.suggestionFg, theme.keyFg, surface, darkSurface));
-                        kit.drawCenteredLeft(canvas, meta, textLeft, card.top + cardH * 0.70f, kit.textPaint);
-                    }
-                    kit.fill.setColor(entry.pinned ? accent : btnBg);
-                    canvas.drawRoundRect(pin, pin.height() / 2f, pin.height() / 2f, kit.fill);
-                    kit.textPaint.setTypeface(kit.keyFont);
-                    kit.textPaint.setTextSize(9.5f * kit.density);
-                    kit.textPaint.setTextAlign(Paint.Align.CENTER);
-                    kit.textPaint.setColor(entry.pinned ? accentFg : btnFg);
-                    kit.drawCentered(canvas, getContext().getString(entry.pinned
-                            ? R.string.clipboard_unpin : R.string.clipboard_pin),
-                            pin.centerX(), pin.centerY(), kit.textPaint);
-                }
-            }
-            y += cardH + gap;
-        }
-        canvas.restore();
-        if (pro && entries.size() > 1) {
-            kit.textPaint.setTypeface(kit.keyFont);
-            kit.textPaint.setTextSize(9f * kit.density);
-            kit.textPaint.setTextAlign(Paint.Align.CENTER);
-            kit.textPaint.setColor(ThemeRoles.candidateColor(theme.suggestionFg, theme.keyFg, surface, darkSurface));
-            kit.drawCentered(canvas, getContext().getString(R.string.clipboard_swipe_hint),
-                    width / 2f, bottom - 5f * kit.density, kit.textPaint);
-        }
-        kit.textPaint.setAlpha(255);
-    }
-
-    // ------------------------------------------------------------ panel touch
-
-    private boolean beginPanelStripTouch(float x, float y) {
-        if (panelMode == PanelMode.EMOJI && emojiSearchAvailable() && clipSearchRect.contains(x, y)) {
-            toggleEmojiSearch();
-        }
-        return true;
     }
 
     private boolean beginEmojiSearchRowKeyTouch(float x, float y) {
@@ -2749,223 +2129,35 @@ public class KeyboardView extends View {
         return true;
     }
 
-    private boolean beginEmojiRibbonTouch(float x, float y) {
-        panelDownKind = 20;
-        panelDownIndex = -1;
-        for (int i = 0; i < emojiRibbonRects.size(); i++) {
-            if (emojiRibbonRects.get(i).contains(x, y)) {
-                panelDownIndex = i;
-                break;
-            }
-        }
-        panelDownX = x;
-        panelDownY = y;
-        panelDragDx = 0f;
-        panelDragDy = 0f;
-        panelMoved = false;
-        if (panelDownIndex >= 0 && panelDownIndex < emojiRibbonTexts.size()) {
-            if (touchExplorationEnabled()) announceForAccessibility(emojiRibbonTexts.get(panelDownIndex));
-            feedback();
-        }
-        invalidate();
-        return true;
-    }
-
-    private boolean beginPanelTouch(float x, float y) {
-        panelDownKind = 0;
-        panelDownIndex = -1;
-        panelDownX = x;
-        panelDownY = y;
-        panelDragDx = 0f;
-        panelDragDy = 0f;
-        panelMoved = false;
-        panelStartScroll = clipboardScrollY;
-        if (panelMode == PanelMode.EMOJI) {
-            for (int i = 0; i < emojiTabRects.size(); i++) {
-                if (emojiTabRects.get(i).contains(x, y)) {
-                    panelDownKind = 1;
-                    panelDownIndex = i;
-                    break;
-                }
-            }
-            if (panelDownKind == 0) {
-                for (int i = 0; i < emojiGridRects.size(); i++) {
-                    if (emojiGridRects.get(i).contains(x, y)) {
-                        panelDownKind = 2;
-                        panelDownIndex = i;
-                        break;
-                    }
-                }
-            }
-            if (panelDownKind == 0) {
-                for (int i = 0; i < emojiMiniRects.size(); i++) {
-                    if (emojiMiniRects.get(i).contains(x, y)) {
-                        panelDownKind = 3;
-                        panelDownIndex = i;
-                        break;
-                    }
-                }
-            }
-        } else if (panelMode == PanelMode.CLIPBOARD) {
-            if (clipPasteRect.contains(x, y)) {
-                panelDownKind = 4;
-            } else if (clipClearRect.contains(x, y)) {
-                panelDownKind = 5;
-            } else {
-                for (int i = 0; i < clipCardRects.size(); i++) {
-                    if (clipCardRects.get(i).contains(x, y)) {
-                        boolean onPin = engine.flag("flag_clipboard_pro")
-                                && i < clipPinRects.size() && clipPinRects.get(i).contains(x, y);
-                        panelDownKind = onPin ? 11 : 10;
-                        panelDownIndex = i;
-                        break;
-                    }
-                }
-            }
-        }
-        if (panelDownKind == 2 && panelDownIndex >= 0 && panelDownIndex < emojiGridTexts.size()) {
-            if (touchExplorationEnabled()) announceForAccessibility(emojiGridTexts.get(panelDownIndex));
-        }
-        if (panelDownKind == 3 && panelDownIndex >= 0 && panelDownIndex < emojiMiniLabels.size()) {
-            if (touchExplorationEnabled()) announceForAccessibility(emojiMiniLabels.get(panelDownIndex));
-        }
-        if (panelDownKind != 0) feedback();
-        invalidate();
-        return true;
-    }
-
-    private boolean movePanelTouch(float x, float y) {
-        panelDragDx = x - panelDownX;
-        panelDragDy = y - panelDownY;
-        float slop = Math.max(touchSlop, 8f * kit.density);
-        if (Math.hypot(panelDragDx, panelDragDy) > slop) panelMoved = true;
-        if ((panelDownKind == 10 || panelDownKind == 11) && panelMode == PanelMode.CLIPBOARD) {
-            if (Math.abs(panelDragDy) > Math.abs(panelDragDx)) {
-                clipboardScrollY = panelStartScroll - panelDragDy;
-                invalidate();
-            }
-        }
-        return true;
-    }
-
-    private boolean finishPanelTouch(float x, float y) {
-        int kind = panelDownKind;
-        int index = panelDownIndex;
-        float dx = panelDragDx;
-        float dy = panelDragDy;
-        boolean moved = panelMoved;
-        panelDownKind = 0;
-        panelDownIndex = -1;
-        panelDragDx = 0f;
-        panelDragDy = 0f;
-        panelMoved = false;
-        if (kind == 20) {
-            if (moved && Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 32f * kit.density) {
-                int pages = emojiPageCount();
-                if (dx < 0f && emojiPage + 1 < pages) emojiPage++;
-                else if (dx > 0f && emojiPage > 0) emojiPage--;
-                invalidate();
-                return true;
-            }
-            if (!moved && index >= 0 && index < emojiRibbonTexts.size()) {
-                chooseEmoji(emojiRibbonTexts.get(index));
-            }
-            invalidate();
-            return true;
+    private void drawPanelStrip(Canvas canvas, float width, Engine.Theme theme,
+                                ThemeRoles.Metrics metrics, int surface, boolean darkSurface) {
+        toolbarRectCount = 0;
+        candidateStrip.beginFrame();
+        emojiPanel.beginFrame();
+        if (!feedbackText.isEmpty() && SystemClock.uptimeMillis() < feedbackUntil) {
+            candidateStrip.drawFeedback(canvas, kit, width, feedbackText, theme,
+                    surface, darkSurface, stripH / 2f);
+            kit.textPaint.setAlpha(255);
+            return;
         }
         if (panelMode == PanelMode.EMOJI) {
-            if (kind == 1 && index >= 0) {
-                emojiCategory = index;
-                emojiPage = 0;
-                emojiSearchActive = false;
-                refreshEmojiItems();
-            } else if (kind == 2) {
-                if (moved) {
-                    if (Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 24f * kit.density) {
-                        int pages = emojiPageCount();
-                        if (dy < 0f && emojiPage + 1 < pages) emojiPage++;
-                        else if (dy > 0f && emojiPage > 0) emojiPage--;
-                    } else if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 40f * kit.density) {
-                        int cats = Math.max(1, emojiCatalog.categoryCount());
-                        emojiCategory = (emojiCategory + (dx < 0f ? 1 : cats - 1)) % cats;
-                        emojiPage = 0;
-                        refreshEmojiItems();
-                    }
-                } else if (index >= 0 && index < emojiGridTexts.size()) {
-                    chooseEmoji(emojiGridTexts.get(index));
-                }
-            } else if (kind == 3 && !moved && index >= 0 && index < emojiMiniLabels.size()) {
-                handleEmojiSearchKey(emojiMiniLabels.get(index));
-            }
+            emojiPanel.drawStrip(canvas, width, theme, surface, darkSurface);
+        }
+        kit.textPaint.setAlpha(255);
+    }
+
+    private void drawPanelContent(Canvas canvas, float width, Engine.Theme theme,
+                                  ThemeRoles.Metrics metrics, int surface, boolean darkSurface) {
+        if (panelMode == PanelMode.EMOJI) {
+            emojiPanel.drawContent(canvas, width, theme, surface, darkSurface);
         } else if (panelMode == PanelMode.CLIPBOARD) {
-            List<Engine.ClipboardEntry> entries = engine.clipboardEntries();
-            if (kind == 4 && !moved) {
-                pasteSystemClipboard();
-            } else if (kind == 5 && !moved) {
-                engine.clipboardClear();
-                clipboardScrollY = 0f;
-                invalidate();
-            } else if ((kind == 10 || kind == 11) && index >= 0 && index < clipCardEntries.size()) {
-                int entryIdx = clipCardEntries.get(index);
-                if (entryIdx < 0 || entryIdx >= entries.size()) {
-                    invalidate();
-                    return true;
-                }
-                Engine.ClipboardEntry entry = entries.get(entryIdx);
-                if (kind == 11) {
-                    if (!moved) {
-                        engine.setClipboardPinned(entry.text, !entry.pinned);
-                        invalidate();
-                    }
-                } else {
-                    if (moved && dx < -48f * kit.density && Math.abs(dy) < 48f * kit.density) {
-                        engine.clipboardDelete(entry.text);
-                        toastText(getContext().getString(R.string.clipboard_deleted));
-                        invalidate();
-                    } else if (!moved) {
-                        insertClipText(entry.text);
-                    }
-                }
-            }
-        }
-        invalidate();
-        return true;
-    }
-
-    private void toastText(String text) {
-        showFeedback(text);
-    }
-
-    private void insertClipText(String text) {
-        if (text == null) return;
-        if (engine.insertText(text)) {
-            setPanelMode(PanelMode.LETTERS);
-            hapticGestureTick();
-            feedback();
-            afterChange();
+            clipboardPanel.drawContent(canvas, width, theme, surface, darkSurface);
         }
     }
 
-    private void pasteSystemClipboard() {
-        try {
-            ClipboardManager cm = (ClipboardManager) getContext()
-                    .getSystemService(Context.CLIPBOARD_SERVICE);
-            if (cm == null || !cm.hasPrimaryClip()) return;
-            ClipData clip = cm.getPrimaryClip();
-            if (clip == null || clip.getItemCount() == 0) return;
-            CharSequence cs = clip.getItemAt(0).coerceToText(getContext());
-            if (cs == null) return;
-            String text = cs.toString();
-            if (text.trim().isEmpty()) return;
-            if (engine.insertText(text)) {
-                if (!engine.incognito()) engine.rememberClip(text);
-                setPanelMode(PanelMode.LETTERS);
-                hapticGestureTick();
-                feedback();
-                afterChange();
-            }
-        } catch (RuntimeException ignored) {
-        }
+    private void drawEmojiRibbon(Canvas canvas, float width, Engine.Theme theme,
+                                 ThemeRoles.Metrics metrics, int surface, boolean darkSurface) {
+        emojiPanel.drawRibbon(canvas, width, theme, surface, darkSurface);
     }
 
     private String langCode() {
