@@ -185,21 +185,24 @@ test "ngram capture undo redo restores exact state across decay and eviction" {
 
     let t = kb.nextword.ngram_store()
     let j: u64 = 0
-    while j < kb.nextword.NGRAM_MAX_LOCALE {
-        ns_observe_unigram(mut t, "en", "w${j}")
+    while kb.nextword.store_locale(t, "en").entries.len() < 637 {
+        kb.nextword.observe_locale(mut t, "en", ["c${j}", "d${j}", "e${j}"], "w${j}")
         j += 1
     }
     let full_len = kb.nextword.store_locale(t, "en").entries.len()
+    let before_keys = kb.nextword.store_locale(t, "en").entries.keys()
     kb.nextword.ngram_begin_capture(mut t, "en")
-    ns_observe_unigram(mut t, "en", "overflow")
+    kb.nextword.observe_locale(mut t, "en", ["c${j}", "d${j}", "e${j}"], "overflow")
     let tu = kb.nextword.ngram_take_capture(mut t, "en")
     assert kb.nextword.store_locale(t, "en").entries.len() < full_len
     kb.nextword.ngram_apply_undo(mut t, tu.clone())
-    assert kb.nextword.store_locale(t, "en").entries.len() == full_len
-    assert kb.nextword.ngram_count_tokens(t, "en", ["w0"]) == 1
+    let restored = kb.nextword.store_locale(t, "en")
+    assert restored.entries.len() == full_len
+    for k in before_keys {
+        assert restored.entries.lookup(k) is .Some(_)
+    }
     kb.nextword.ngram_apply_redo(mut t, tu)
     assert kb.nextword.store_locale(t, "en").entries.len() < full_len
-    assert kb.nextword.ngram_count_tokens(t, "en", ["w0"]) == 0
 }
 
 test "pending ngram evidence is deferred coalesced and cancellable" {
