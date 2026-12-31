@@ -66,6 +66,17 @@ pub struct EmojiIndex {
     pub entries: Vec<EmojiEntry>,
 }
 
+@inline
+priv fn emoji_lower_cp(c: u32) -> u32 {
+    if c >= 97 && c <= 122 {
+        return c
+    }
+    if c < 65 || (c > 90 && c < 128) {
+        return c
+    }
+    kb.text.lower_cp(c)
+}
+
 /// Parse data/emoji_keywords.tsv: lines "emoji\tkeyword keyword ...".
 pub fn load_index(text: str) -> EmojiIndex {
     let es: Vec<EmojiEntry> = []
@@ -76,11 +87,11 @@ pub fn load_index(text: str) -> EmojiIndex {
         let tab = line.find("\t") ?? line.len()
         let emoji = line[0..tab].clone()
         let rest: view str = if tab < line.len() { line[tab + 1..] } else { "" }
-        let low = ""
+        let low = std.text.with_capacity(rest.len())
         let kws: Vec<str> = []
         let cur = ""
         for c in rest.chars() {
-            let lc = kb.text.lower_cp(c)
+            let lc = emoji_lower_cp(c)
             std.text.push_scalar(mut low, lc)
             if kb.text.is_ws_cp(lc) {
                 if !cur.is_empty() {

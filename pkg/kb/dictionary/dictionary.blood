@@ -22,6 +22,192 @@ pub struct Entry {
     pub code_off: u64
 }
 
+/// Compact open-addressed index from lowercase word bytes to entry id.
+/// Slots hold id + 1, 0 means empty, max u32 means deleted. Keys stay in
+/// `Dict.entries`, so building the index allocates no extra strings.
+pub struct WordIndex {
+    slots: Vec<u32>
+    count: u64
+    filled: u64
+}
+
+const WORD_INDEX_EMPTY: u32 = 0
+const WORD_INDEX_TOMB: u32 = 0xFFFFFFFF
+const WORD_INDEX_MIN_CAP: u64 = 16
+
+@inline
+priv fn word_hash(s: str) -> u64 {
+    let b: [u8] = s
+    std.hash.mix64(std.hash.fnv1a(b))
+}
+
+priv fn word_index_capacity_for(need: u64) -> u64 {
+    let cap = WORD_INDEX_MIN_CAP
+    while cap * 7 < need * 10 {
+        cap = cap * 2
+    }
+    cap
+}
+
+priv fn word_index_with_capacity(need: u64) -> WordIndex {
+    let cap = word_index_capacity_for(need)
+    WordIndex { slots: Vec.filled(cap, WORD_INDEX_EMPTY), count: 0, filled: 0 }
+}
+
+pub fn WordIndex.len(ix: WordIndex) -> u64 {
+    ix.count
+}
+
+pub fn WordIndex.is_empty(ix: WordIndex) -> bool {
+    ix.count == 0
+}
+
+priv fn word_index_rehash(entries: Vec<Entry>, ix: WordIndex, new_cap: u64) -> WordIndex {
+    let slots: Vec<u32> = Vec.filled(new_cap, WORD_INDEX_EMPTY)
+    let mask = new_cap - 1
+    let old_cap = ix.slots.len()
+    let j: u64 = 0
+    while j < old_cap {
+        let s = ix.slots[j]
+        if s != WORD_INDEX_EMPTY && s != WORD_INDEX_TOMB {
+            let id = s - 1
+            let h = word_hash(entries[id].text)
+            let mut_pos = h & mask
+            while slots[mut_pos] != WORD_INDEX_EMPTY {
+                mut_pos = (mut_pos + 1) & mask
+            }
+            slots[mut_pos] = s
+        }
+        j += 1
+    }
+    WordIndex { slots: slots, count: ix.count, filled: ix.count }
+}
+
+priv fn word_index_find(ix: WordIndex, entries: Vec<Entry>, key: str) -> i64 {
+    let cap = ix.slots.len()
+    if cap == 0 || ix.count == 0 {
+        return -1
+    }
+    let mask = cap - 1
+    let h = word_hash(key)
+    let mut_pos = h & mask
+    while true {
+        let s = ix.slots[mut_pos]
+        if s == WORD_INDEX_EMPTY {
+            return -1
+        }
+        if s != WORD_INDEX_TOMB {
+            let id = s - 1
+            if entries[id].text == key {
+                return id.to_i64()
+            }
+        }
+        mut_pos = (mut_pos + 1) & mask
+    }
+    -1
+}
+
+/// Find `key` or allocate its slot. Returns (slot, existing_id_or_minus_one).
+priv fn word_index_slot(ix: WordIndex, entries: Vec<Entry>, key: str) -> (u64, i64) {
+    let cap = ix.slots.len()
+    let mask = cap - 1
+    let h = word_hash(key)
+    let mut_pos = h & mask
+    let first_tomb: i64 = -1
+    while true {
+        let s = ix.slots[mut_pos]
+        if s == WORD_INDEX_EMPTY {
+            let target = if first_tomb >= 0 { first_tomb.to_u64() } else { mut_pos }
+            return (target, -1)
+        }
+        if s == WORD_INDEX_TOMB {
+            if first_tomb < 0 {
+                first_tomb = mut_pos.to_i64()
+            }
+        } else {
+            let id = s - 1
+            if entries[id].text == key {
+                return (mut_pos, id.to_i64())
+            }
+        }
+        mut_pos = (mut_pos + 1) & mask
+    }
+    (0, -1)
+}
+
+priv fn word_index_ensure_capacity(mut d: Dict) -> u64 {
+    if d.index.slots.len() == 0 || (d.index.filled + 1) * 10 > d.index.slots.len() * 7 {
+        let want = if d.index.count + 1 < 8 { 8 } else { d.index.count + 1 }
+        let cap = word_index_capacity_for(want)
+        d.index = word_index_rehash(d.entries, d.index, cap)
+    }
+    d.index.filled
+}
+
+priv fn index_put_id(mut d: Dict, id: u64, overwrite: bool) -> u64 {
+    let _ = word_index_ensure_capacity(mut d)
+    let key = d.entries[id].text
+    let pair = word_index_slot(d.index, d.entries, key)
+    let slot = pair.0
+    let existing = pair.1
+    if existing >= 0 {
+        if overwrite {
+            d.index.slots[slot] = (id + 1).to_u32()
+        }
+        return existing.to_u64()
+    }
+    let was_tomb = d.index.slots[slot] == WORD_INDEX_TOMB
+    d.index.slots[slot] = (id + 1).to_u32()
+    d.index.count += 1
+    if !was_tomb {
+        d.index.filled += 1
+    }
+    id
+}
+
+priv fn index_put_key(mut d: Dict, key: str, id: u64) {
+    let _ = word_index_ensure_capacity(mut d)
+    let pair = word_index_slot(d.index, d.entries, key)
+    let slot = pair.0
+    let existing = pair.1
+    if existing >= 0 {
+        d.index.slots[slot] = (id + 1).to_u32()
+        return
+    }
+    let was_tomb = d.index.slots[slot] == WORD_INDEX_TOMB
+    d.index.slots[slot] = (id + 1).to_u32()
+    d.index.count += 1
+    if !was_tomb {
+        d.index.filled += 1
+    }
+}
+
+priv fn index_remove_key(mut d: Dict, key: str) -> bool {
+    let cap = d.index.slots.len()
+    if cap == 0 || d.index.count == 0 {
+        return false
+    }
+    let mask = cap - 1
+    let h = word_hash(key)
+    let mut_pos = h & mask
+    while true {
+        let s = d.index.slots[mut_pos]
+        if s == WORD_INDEX_EMPTY {
+            return false
+        }
+        if s != WORD_INDEX_TOMB {
+            let id = s - 1
+            if d.entries[id].text == key {
+                d.index.slots[mut_pos] = WORD_INDEX_TOMB
+                d.index.count -= 1
+                return true
+            }
+        }
+        mut_pos = (mut_pos + 1) & mask
+    }
+    false
+}
+
 /// Frequency dictionary plus endpoint buckets used by the swipe matcher.
 pub struct Dict {
     pub lang: kb.lang.Lang
@@ -33,7 +219,7 @@ pub struct Dict {
     pub by_prefix2: Vec<Vec<u64>>
     pub by_len: Vec<Vec<u64>>
     pub spellings: Map<str, str>
-    pub index: Map<str, u64>
+    pub index: WordIndex
     pub user_ids: Vec<u64>
     pub user_base: Map<str, u64>
     pub alpha_map: Map<u32, u32>
@@ -97,7 +283,7 @@ pub fn new_with_alphabet(lang: kb.lang.Lang, alphabet: str) -> Dict {
         by_prefix2: by_prefix2,
         by_len: [],
         spellings: Map.new(),
-        index: Map.new(),
+        index: WordIndex { slots: [], count: 0, filled: 0 },
         user_ids: [],
         user_base: Map.new(),
         alpha_map: alpha_map,
@@ -107,9 +293,26 @@ pub fn new_with_alphabet(lang: kb.lang.Lang, alphabet: str) -> Dict {
     }
 }
 
-/// Index of a character in the dictionary alphabet (case-insensitive), or -1.
-pub fn Dict.alpha_index(d: Dict, c: u32) -> i64 {
-    let lc = kb.text.lower_cp(c)
+@inline
+priv fn lower_cp_fast(c: u32) -> u32 {
+    if c >= 97 && c <= 122 {
+        return c
+    }
+    if c >= 1072 && c <= 1103 {
+        return c
+    }
+    if c == 1105 {
+        return c
+    }
+    if c < 65 || (c > 90 && c < 128) {
+        return c
+    }
+    kb.text.lower_cp(c)
+}
+
+/// Alphabet index for an already-lowercased code point.
+@inline
+priv fn alpha_index_lc(d: Dict, lc: u32) -> i64 {
     let lcu = lc.to_u64()
     if lcu < d.alpha_table.len() {
         return d.alpha_table[lcu]
@@ -118,6 +321,11 @@ pub fn Dict.alpha_index(d: Dict, c: u32) -> i64 {
         .Some(v) => v.to_i64(),
         .None => -1,
     }
+}
+
+/// Index of a character in the dictionary alphabet (case-insensitive), or -1.
+pub fn Dict.alpha_index(d: Dict, c: u32) -> i64 {
+    alpha_index_lc(d, lower_cp_fast(c))
 }
 
 pub fn Dict.is_word_chars(d: Dict, word: str) -> bool {
@@ -152,7 +360,7 @@ pub fn Dict.is_word_chars(d: Dict, word: str) -> bool {
 priv fn lower_word(s: str) -> str {
     let changed = false
     for c in s.chars() {
-        if kb.text.lower_cp(c) != c {
+        if lower_cp_fast(c) != c {
             changed = true
             break
         }
@@ -162,7 +370,7 @@ priv fn lower_word(s: str) -> str {
     }
     let out = ""
     for c in s.chars() {
-        std.text.push_scalar(mut out, kb.text.lower_cp(c))
+        std.text.push_scalar(mut out, lower_cp_fast(c))
     }
     out
 }
@@ -196,7 +404,7 @@ priv fn parse_word_token(d: Dict, move raw: str) -> Option<(str, u64, bool, i64,
     let pres: u64 = 0
     let rep: u64 = 0
     for c in raw.chars() {
-        let lc = kb.text.lower_cp(c)
+        let lc = lower_cp_fast(c)
         if lc != c {
             changed = true
         }
@@ -207,7 +415,7 @@ priv fn parse_word_token(d: Dict, move raw: str) -> Option<(str, u64, bool, i64,
             prev_hyphen = true
             -1
         } else {
-            let a = d.alpha_index(lc)
+            let a = alpha_index_lc(d, lc)
             if a < 0 {
                 return .None
             }
@@ -242,7 +450,7 @@ priv fn parse_word_token(d: Dict, move raw: str) -> Option<(str, u64, bool, i64,
     }
     let out = ""
     for c in raw.chars() {
-        std.text.push_scalar(mut out, kb.text.lower_cp(c))
+        std.text.push_scalar(mut out, lower_cp_fast(c))
     }
     .Some((out, n, true, first, second, last, pres, rep))
 }
@@ -281,7 +489,7 @@ pub fn parse_line(d: Dict, line: str) -> Option<(str, u64)> {
     }
 }
 
-priv fn append_prepared(mut d: Dict, move word: str, count: u64, order: u64, user: bool, spelling: Option<str>, len: u64, first: i64, second: i64, last: i64, pres: u64, rep: u64) -> u64 {
+priv fn append_entry_ready(mut d: Dict, move word: str, count: u64, order: u64, user: bool, spelling: Option<str>, len: u64, first: i64, second: i64, last: i64, pres: u64, rep: u64, code_off: u64) -> u64 {
     let id = d.entries.len()
     let rare = count == 0
     match spelling {
@@ -290,18 +498,6 @@ priv fn append_prepared(mut d: Dict, move word: str, count: u64, order: u64, use
             d.spellings.insert_str_view(word, sp.clone())
         },
         .None => {}
-    }
-    let _ = d.index.ensure_str(word, id)
-    let code_off = d.codes.len()
-    if d.alphabet != "*" && d.n_alpha < 65535 {
-        for c in word.chars() {
-            let idx = d.alpha_index(c)
-            if idx >= 0 {
-                d.codes.push(idx.to_u16())
-            } else {
-                d.codes.push(65535u16)
-            }
-        }
     }
     d.entries.push(Entry {
         text: word,
@@ -317,6 +513,7 @@ priv fn append_prepared(mut d: Dict, move word: str, count: u64, order: u64, use
         rep_mask: rep,
         code_off: code_off,
     })
+    let _ = index_put_id(mut d, id, false)
     while d.by_len.len() <= len {
         d.by_len.push(Vec.new())
     }
@@ -336,6 +533,21 @@ priv fn append_prepared(mut d: Dict, move word: str, count: u64, order: u64, use
         d.eligible_order.push(id.to_u32())
     }
     id
+}
+
+priv fn append_prepared(mut d: Dict, move word: str, count: u64, order: u64, user: bool, spelling: Option<str>, len: u64, first: i64, second: i64, last: i64, pres: u64, rep: u64) -> u64 {
+    let code_off = d.codes.len()
+    if d.alphabet != "*" && d.n_alpha < 65535 {
+        for c in word.chars() {
+            let idx = alpha_index_lc(d, c)
+            if idx >= 0 {
+                d.codes.push(idx.to_u16())
+            } else {
+                d.codes.push(65535u16)
+            }
+        }
+    }
+    append_entry_ready(mut d, word, count, order, user, spelling, len, first, second, last, pres, rep, code_off)
 }
 
 priv fn append_word(mut d: Dict, move word: str, count: u64, order: u64, user: bool, spelling: Option<str>) -> u64 {
@@ -372,6 +584,273 @@ priv fn append_word(mut d: Dict, move word: str, count: u64, order: u64, user: b
     append_prepared(mut d, word, count, order, user, spelling, len, first, second, last, pres, rep)
 }
 
+priv fn parse_u64_view(s: view str) -> Option<u64> {
+    let b: [u8] = s
+    let n = b.len()
+    if n == 0 {
+        return .None
+    }
+    let v: u64 = 0
+    let i: u64 = 0
+    if n <= 19 {
+        while i < n {
+            let c = b[i]
+            if c < 48u8 || c > 57u8 {
+                return .None
+            }
+            v = v * 10 + (c - 48u8).to_u64()
+            i += 1
+        }
+        return .Some(v)
+    }
+    while i < n {
+        let c = b[i]
+        if c < 48u8 || c > 57u8 {
+            return .None
+        }
+        let digit = (c - 48u8).to_u64()
+        if v > (std.u64.MAX - digit) / 10 {
+            return .None
+        }
+        v = v * 10 + digit
+        i += 1
+    }
+    .Some(v)
+}
+
+priv fn reserve_load_buckets(mut d: Dict, estimate: u64) {
+    if estimate < 512 || d.n_alpha == 0 {
+        return
+    }
+    let total = d.n_alpha * d.n_alpha
+    let per_bucket = estimate / total + 1
+    let i: u64 = 0
+    while i < total {
+        d.buckets[i].reserve(per_bucket)
+        i += 1
+    }
+    let per_first = estimate / d.n_alpha + 1
+    let f: u64 = 0
+    while f < d.n_alpha {
+        d.by_first[f].reserve(per_first)
+        f += 1
+    }
+    // Prefix buckets follow per-bucket averages as well; reserve the whole
+    // prefix grid when the dictionary is large enough to amortize it.
+    let p: u64 = 0
+    while p < total {
+        d.by_prefix2[p].reserve(per_bucket)
+        p += 1
+    }
+    let per_len = estimate / 16 + 1
+    while d.by_len.len() <= 32 {
+        d.by_len.push(Vec.new())
+    }
+    let l: u64 = 0
+    while l < d.by_len.len() {
+        d.by_len[l].reserve(per_len)
+        l += 1
+    }
+}
+
+priv fn try_script_line(mut d: Dict, raw: view str, count: u64, order: u64, script_mode: u64) -> i64 {
+    let b: [u8] = raw
+    let rn = b.len()
+    if rn == 0 || rn > 64 {
+        return -1
+    }
+    let code_off = d.codes.len()
+    let push_codes = d.n_alpha < 65535
+    let n: u64 = 0
+    let prev_hyphen = false
+    let letters: u64 = 0
+    let first: i64 = -1
+    let second: i64 = -1
+    let last: i64 = -1
+    let pres: u64 = 0
+    let rep: u64 = 0
+    let mut_i: u64 = 0
+    while mut_i < rn {
+        let b0 = b[mut_i]
+        let idx: i64 = if script_mode == 2 {
+            if b0 < 97u8 || b0 > 122u8 {
+                d.codes.truncate(code_off)
+                if b0 == 45u8 { return 0 }
+                return -1
+            }
+            mut_i += 1
+            (b0 - 97u8).to_i64()
+        } else {
+            if b0 == 45u8 {
+                if prev_hyphen || letters == 0 {
+                    d.codes.truncate(code_off)
+                    return 0
+                }
+                if push_codes {
+                    d.codes.push(65535u16)
+                }
+                prev_hyphen = true
+                mut_i += 1
+                -1
+            } else if b0 == 0xD0u8 && mut_i + 1 < rn {
+                let b1 = b[mut_i + 1]
+                if b1 < 0xB0u8 || b1 > 0xBFu8 {
+                    d.codes.truncate(code_off)
+                    return -1
+                }
+                let off = (b1 - 0xB0u8).to_i64()
+                let a = if off < 6 { off } else { off + 1 }
+                mut_i += 2
+                a
+            } else if b0 == 0xD1u8 && mut_i + 1 < rn {
+                let b1 = b[mut_i + 1]
+                let a: i64 = if b1 == 0x91u8 {
+                    6
+                } else if b1 >= 0x80u8 && b1 <= 0x8Fu8 {
+                    (b1 - 0x80u8).to_i64() + 17
+                } else {
+                    d.codes.truncate(code_off)
+                    return -1
+                }
+                mut_i += 2
+                a
+            } else {
+                d.codes.truncate(code_off)
+                return -1
+            }
+        }
+        if idx >= 0 {
+            if push_codes {
+                d.codes.push(idx.to_u16())
+            }
+            let bit = 1u64 << idx.to_u64()
+            if (pres & bit) != 0 {
+                rep |= bit
+            } else {
+                pres |= bit
+            }
+            prev_hyphen = false
+            letters += 1
+        }
+        if n == 0 {
+            first = idx
+        } else if n == 1 {
+            second = idx
+        }
+        last = idx
+        n += 1
+        if n > 32 {
+            d.codes.truncate(code_off)
+            return 0
+        }
+    }
+    if prev_hyphen || letters == 0 {
+        d.codes.truncate(code_off)
+        return 0
+    }
+    let word = raw.to_owned()
+    let _ = append_entry_ready(mut d, word, count, order, false, .None, n, first, second, last, pres, rep, code_off)
+    1
+}
+
+@inline
+priv fn load_line_fast(mut d: Dict, line: view str, order: u64, script_mode: u64) {
+    if line.is_empty() || line.starts_with("#") {
+        return
+    }
+    let sp = line.find(" ") ?? 0
+    if sp == 0 {
+        return
+    }
+    let raw: view str = line[0..sp]
+    let cnt_view: view str = line[sp + 1..].trim_view()
+    let count = match parse_u64_view(cnt_view) {
+        .Some(v) => v,
+        .None => return,
+    }
+    if script_mode != 0 {
+        let handled = try_script_line(mut d, raw, count, order, script_mode)
+        if handled >= 0 {
+            return
+        }
+    }
+    let allow_hyphen = d.lang == .Ru
+    let code_off = d.codes.len()
+    let n: u64 = 0
+    let changed = false
+    let prev_hyphen = false
+    let letters: u64 = 0
+    let first: i64 = -1
+    let second: i64 = -1
+    let last: i64 = -1
+    let pres: u64 = 0
+    let rep: u64 = 0
+    let push_codes = d.n_alpha < 65535
+    for c in raw.chars() {
+        let lc = lower_cp_fast(c)
+        if lc != c {
+            changed = true
+        }
+        let idx: i64 = if lc == '-' {
+            if !allow_hyphen || prev_hyphen || letters == 0 {
+                d.codes.truncate(code_off)
+                return
+            }
+            prev_hyphen = true
+            if push_codes {
+                d.codes.push(65535u16)
+            }
+            -1
+        } else {
+            let a = alpha_index_lc(d, lc)
+            if a < 0 {
+                d.codes.truncate(code_off)
+                return
+            }
+            if a < 64 {
+                let bit = 1u64 << a.to_u64()
+                if (pres & bit) != 0 {
+                    rep |= bit
+                } else {
+                    pres |= bit
+                }
+            }
+            if push_codes {
+                d.codes.push(a.to_u16())
+            }
+            prev_hyphen = false
+            letters += 1
+            a
+        }
+        if n == 0 {
+            first = idx
+        } else if n == 1 {
+            second = idx
+        }
+        last = idx
+        n += 1
+        if n > 32 {
+            d.codes.truncate(code_off)
+            return
+        }
+    }
+    if prev_hyphen || letters == 0 {
+        d.codes.truncate(code_off)
+        return
+    }
+    if !changed {
+        let word = raw.to_owned()
+        let _ = append_entry_ready(mut d, word, count, order, false, .None, n, first, second, last, pres, rep, code_off)
+        return
+    }
+    let out = ""
+    for c in raw.chars() {
+        std.text.push_scalar(mut out, lower_cp_fast(c))
+    }
+    let spelling: Option<str> = .Some(raw.to_owned())
+    let _ = append_entry_ready(mut d, out, count, order, false, spelling, n, first, second, last, pres, rep, code_off)
+}
+
 /// Add all valid entries from a whole "word count" text.
 pub fn load_text(lang: kb.lang.Lang, text: str) -> Dict {
     load_text_with_alphabet(lang, lang.alphabet(), text)
@@ -379,24 +858,52 @@ pub fn load_text(lang: kb.lang.Lang, text: str) -> Dict {
 
 /// Load a "word count" text using an explicit alphabet (see new_with_alphabet).
 pub fn load_text_with_alphabet(lang: kb.lang.Lang, alphabet: str, text: str) -> Dict {
-    let d = new_with_alphabet(lang, alphabet)
-    let lines = text.lines_views()
-    let estimate = lines.len()
-    d.entries.reserve(estimate)
-    d.index.reserve(estimate)
-    d.codes.reserve(estimate * 8)
-
-    let order = 0
-    for line in lines {
-        match parse_trimmed(d, line.trim_view()) {
-            .Some(parsed) => {
-                let _ = append_prepared(mut d, parsed.0, parsed.1, order, false, parsed.2, parsed.3, parsed.4, parsed.5, parsed.6, parsed.7, parsed.8)
+    let mut_d = new_with_alphabet(lang, alphabet)
+    let estimate = text.count("\n") + 1
+    mut_d.entries.reserve(estimate)
+    mut_d.codes.reserve(estimate * 9)
+    mut_d.eligible_order.reserve(estimate)
+    mut_d.index = word_index_with_capacity(estimate)
+    if mut_d.alphabet == "*" {
+        let lines = text.lines_views()
+        let order = 0
+        for line in lines {
+            match parse_trimmed(mut_d, line.trim_view()) {
+                .Some(parsed) => {
+                    let _ = append_prepared(mut mut_d, parsed.0, parsed.1, order, false, parsed.2, parsed.3, parsed.4, parsed.5, parsed.6, parsed.7, parsed.8)
+                }
+                .None => {}
             }
-            .None => {}
+            order += 1
         }
+        return mut_d
+    }
+    reserve_load_buckets(mut mut_d, estimate)
+    let script_mode: u64 = if mut_d.lang == .Ru && mut_d.alphabet == kb.text.RU_ALPHABET {
+        1
+    } else if mut_d.lang == .En && mut_d.alphabet == kb.text.EN_ALPHABET {
+        2
+    } else {
+        0
+    }
+    let bytes: [u8] = text
+    let len = bytes.len()
+    let at: u64 = 0
+    let order: u64 = 0
+    while at < len {
+        let start = at
+        while at < len && bytes[at] != 10u8 {
+            at += 1
+        }
+        let end = at
+        if at < len {
+            at += 1
+        }
+        let line = text[start..end].trim_view()
+        load_line_fast(mut mut_d, line, order, script_mode)
         order += 1
     }
-    d
+    mut_d
 }
 
 pub fn load_file(path: str, lang: kb.lang.Lang) -> Dict needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
@@ -417,28 +924,22 @@ pub fn Dict.spelling_of(d: Dict, lower: str) -> Option<str> {
 }
 
 pub fn Dict.lookup(d: Dict, word: str) -> Option<u64> {
-    match d.index.lookup(word) {
-        .Some(v) => .Some(v),
-        .None => .None,
-    }
+    let id = word_index_find(d.index, d.entries, word)
+    if id >= 0 { .Some(id.to_u64()) } else { .None }
 }
 
 pub fn Dict.word_count(d: Dict, word: str) -> u64 {
-    match d.index.lookup(word) {
-        .Some(id) => d.entries[id].count,
-        .None => 0,
-    }
+    let id = word_index_find(d.index, d.entries, word)
+    if id >= 0 { d.entries[id.to_u64()].count } else { 0 }
 }
 
 pub fn Dict.contains(d: Dict, word: str) -> bool {
-    d.index.contains(word)
+    word_index_find(d.index, d.entries, word) >= 0
 }
 
 pub fn Dict.is_common(d: Dict, word: str) -> bool {
-    match d.index.lookup(word) {
-        .Some(id) => !d.entries[id].rare,
-        .None => false,
-    }
+    let id = word_index_find(d.index, d.entries, word)
+    id >= 0 && !d.entries[id.to_u64()].rare
 }
 
 /// True when a single edit (delete/swap/replace/insert) yields a common word.
@@ -540,8 +1041,10 @@ priv fn insert_char(s: str, at: u64, c: u32) -> str {
 /// Add a user word (manual weight 60000 or learned 8000). Mirrors
 /// RussianSwipeCompact.addUserWord + WaveRussianUserWords weights.
 pub fn Dict.add_user_word(mut d: Dict, word: str, weight: u64, spelling: Option<str>) -> u64 {
-    match d.index.lookup(word) {
-        .Some(eid) => {
+    let existing = word_index_find(d.index, d.entries, word)
+    if existing >= 0 {
+        let eid = existing.to_u64()
+        {
             if d.entries[eid].user {
                 let cur = d.entries[eid].count
                 if weight > cur {
@@ -554,11 +1057,10 @@ pub fn Dict.add_user_word(mut d: Dict, word: str, weight: u64, spelling: Option<
             let order = d.entries.len() + 1_000_000_000
             let id = append_word(mut d, word.clone(), weight, order, true, spelling)
             let _ = d.user_base.insert(word.clone(), eid)
-            d.index.insert(word.clone(), id)
+            index_put_key(mut d, word, id)
             d.user_ids.push(id)
             return id
         }
-        .None => {}
     }
     let order = d.entries.len() + 1_000_000_000
     let id = append_word(mut d, word.clone(), weight, order, true, spelling)
@@ -600,12 +1102,11 @@ pub fn Dict.remove_user_word(mut d: Dict, id: u64, word: str, spelling: Option<s
         }
     }
     d.eligible_order = keep_eligible
-    if d.index.lookup(word) is .Some(idx) {
-        if idx == id {
-            let _ = d.index.remove(word)
-            if d.user_base.lookup(word) is .Some(base) {
-                d.index.insert(word.clone(), base)
-            }
+    let idx = word_index_find(d.index, d.entries, word)
+    if idx >= 0 && idx.to_u64() == id {
+        let _ = index_remove_key(mut d, word)
+        if d.user_base.lookup(word) is .Some(base) {
+            index_put_key(mut d, word, base)
         }
     }
     if d.user_base.lookup(word) is .Some(_) {
@@ -782,9 +1283,9 @@ pub fn Dict.suggest_fuzzy(d: Dict, word: str, max: u64, max_dist: u64, scan_limi
         let qpres: u64 = 0
         let qrep: u64 = 0
         for c in word.chars() {
-            let lc = kb.text.lower_cp(c)
+            let lc = lower_cp_fast(c)
             if lc != '-' {
-                let a = d.alpha_index(lc)
+                let a = alpha_index_lc(d, lc)
                 if a >= 0 && a < 64 {
                     let bit = 1u64 << a.to_u64()
                     if (qpres & bit) != 0 { qrep |= bit } else { qpres |= bit }
@@ -1199,4 +1700,48 @@ test "English dictionary keeps letter-only tokens" {
     let d = kb.dictionary.load_text(.En, "well-known 100\nhello 100\n")
     assert !d.contains("well-known")
     assert d.contains("hello")
+}
+
+test "single-pass loader matches parse rules for trimming, order and codes" {
+    let d = kb.dictionary.load_text(.Ru, "  привет 100 \n\n# comment\nчто-то 5\nПЛОХО 1\nчто--то 9\nпривет 7\n")
+    assert d.entries.len() == 4
+    assert d.entries[0].text == "привет"
+    assert d.entries[0].order == 0
+    assert d.lookup("привет") is .Some(0)
+    let id = d.lookup("что-то") ?? 999
+    let e = d.entries[id]
+    assert e.order == 3
+    assert e.len == 6
+    assert e.code_off + 6 <= d.codes.len()
+    assert d.codes[e.code_off + 3] == 65535u16
+    let bad = d.lookup("плохо") ?? 999
+    assert d.entries[bad].cost == kb.dictionary.cost_for(1)
+    assert d.spelling_of("плохо") is .Some("ПЛОХО")
+    assert !d.contains("что--то")
+}
+
+test "single-pass loader rejects count overflow and keeps following entries" {
+    let d = kb.dictionary.load_text(.En, "hello 18446744073709551616\nworld 1\n")
+    assert !d.contains("hello")
+    assert d.lookup("world") is .Some(0)
+}
+
+test "fast script path maps Russian alphabet letters to ordered codes" {
+    let word = "абвгдеёжзийклмнопрстуфхцчшщъыьэю"
+    assert kb.text.char_count(word) == 32
+    let d = kb.dictionary.load_text(.Ru, "${word} 1\nя 2\n")
+    let id = d.lookup(word) ?? 999
+    assert id == 0
+    let e = d.entries[id]
+    assert e.len == 32
+    for i in 0..32 {
+        assert d.codes[e.code_off + i] == i.to_u16()
+    }
+    let yid = d.lookup("я") ?? 999
+    assert d.codes[d.entries[yid].code_off] == 32u16
+    let en = kb.dictionary.load_text(.En, "abcdefghijklmnopqrstuvwxyz 1\n")
+    let eid = en.lookup("abcdefghijklmnopqrstuvwxyz") ?? 999
+    for i in 0..26 {
+        assert en.codes[en.entries[eid].code_off + i] == i.to_u16()
+    }
 }

@@ -15,6 +15,118 @@ pub const SHOWN: u64 = 3
 pub const CONTEXT_CHARS: u64 = 64
 pub const TICK_KEY: str = "#decay"
 
+/// Compact word-to-id table; ids point into `NextModel.words` so parsing
+/// does not duplicate every word string into a Map key.
+pub struct NextIndex {
+    slots: Vec<u32>
+    filled: u64
+}
+
+@inline
+priv fn lower_cp_fast(c: u32) -> u32 {
+    if c >= 97 && c <= 122 {
+        return c
+    }
+    if c >= 1072 && c <= 1103 {
+        return c
+    }
+    if c == 1105 {
+        return c
+    }
+    if c < 65 || (c > 90 && c < 128) {
+        return c
+    }
+    kb.text.lower_cp(c)
+}
+
+@inline
+priv fn next_hash(s: str) -> u64 {
+    let b: [u8] = s
+    std.hash.mix64(std.hash.fnv1a(b))
+}
+
+priv fn next_index_capacity_for(need: u64) -> u64 {
+    let cap: u64 = 16
+    while cap * 7 < need * 10 {
+        cap = cap * 2
+    }
+    cap
+}
+
+priv fn next_index_with_capacity(need: u64) -> NextIndex {
+    let cap = next_index_capacity_for(need)
+    NextIndex { slots: Vec.filled(cap, 0u32), filled: 0 }
+}
+
+priv fn next_index_rehash(words: Vec<str>, ix: NextIndex, new_cap: u64) -> NextIndex {
+    let slots: Vec<u32> = Vec.filled(new_cap, 0u32)
+    let mask = new_cap - 1
+    let old_cap = ix.slots.len()
+    let mut_filled: u64 = 0
+    let j: u64 = 0
+    while j < old_cap {
+        let s = ix.slots[j]
+        if s != 0 {
+            let id = s - 1
+            let h = next_hash(words[id])
+            let mut_pos = h & mask
+            while slots[mut_pos] != 0 {
+                mut_pos = (mut_pos + 1) & mask
+            }
+            slots[mut_pos] = s
+            mut_filled += 1
+        }
+        j += 1
+    }
+    NextIndex { slots: slots, filled: mut_filled }
+}
+
+priv fn next_index_put_id(words: Vec<str>, mut ix: NextIndex, id: u64) {
+    if ix.slots.len() == 0 || (ix.filled + 1) * 10 > ix.slots.len() * 7 {
+        ix = next_index_rehash(words, ix, next_index_capacity_for(ix.filled + 1))
+    }
+    let key = words[id]
+    let mask = ix.slots.len() - 1
+    let h = next_hash(key)
+    let mut_pos = h & mask
+    while true {
+        let s = ix.slots[mut_pos]
+        if s == 0 {
+            ix.slots[mut_pos] = (id + 1).to_u32()
+            ix.filled += 1
+            return
+        }
+        let eid = s - 1
+        if words[eid] == key {
+            ix.slots[mut_pos] = (id + 1).to_u32()
+            return
+        }
+        mut_pos = (mut_pos + 1) & mask
+    }
+}
+
+priv fn next_index_find(words: Vec<str>, ix: NextIndex, key: str) -> i64 {
+    let cap = ix.slots.len()
+    if cap == 0 || ix.filled == 0 {
+        return -1
+    }
+    let mask = cap - 1
+    let h = next_hash(key)
+    let mut_pos = h & mask
+    while true {
+        let s = ix.slots[mut_pos]
+        if s == 0 {
+            return -1
+        }
+        let id = s - 1
+        if words[id] == key {
+            return id.to_i64()
+        }
+        mut_pos = (mut_pos + 1) & mask
+    }
+    -1
+}
+
 pub struct NextModel {
     pub words: Vec<str>
     pub capital: Vec<bool>
@@ -25,21 +137,21 @@ pub struct NextModel {
     pub tri_start: Vec<u32>
     pub tri_next: Vec<u16>
     pub yo: Map<str, str>
-    pub id_index: Map<str, u32>
+    pub id_index: NextIndex
 }
 
 @inline
-priv fn be16(data: Vec<u8>, pos: u64) -> u16 {
-    (data[pos].to_u16() << 8) | data[pos + 1].to_u16()
+priv fn be16(data: [u8], pos: u64) -> u16 {
+    std.bytes.load_u16_be(data, pos)
 }
 
 @inline
-priv fn be32(data: Vec<u8>, pos: u64) -> u32 {
-    (data[pos].to_u32() << 24) | (data[pos + 1].to_u32() << 16) | (data[pos + 2].to_u32() << 8) | data[pos + 3].to_u32()
+priv fn be32(data: [u8], pos: u64) -> u32 {
+    std.bytes.load_u32_be(data, pos)
 }
 
 @inline
-priv fn read_utf(data: Vec<u8>, pos: u64) -> (str, u64) {
+priv fn read_utf(data: [u8], pos: u64) -> (str, u64) {
     let n = be16(data, pos).to_u64()
     let start = pos + 2
     let s = std.text.from_utf8_slice(data[start..start + n]) ?? ""
@@ -51,52 +163,53 @@ pub fn parse(data: Vec<u8>) -> Option<NextModel> {
     if data.len() < 8 {
         return .None
     }
-    if !(data[0] == 82 && data[1] == 78 && data[2] == 87 && data[3] == 50) {
+    let bytes: [u8] = data.view_of()
+    if !(bytes[0] == 82 && bytes[1] == 78 && bytes[2] == 87 && bytes[3] == 50) {
         return .None
     }
     let pos: u64 = 4
-    let n = be32(data, pos).to_u64()
+    let n = be32(bytes, pos).to_u64()
     pos += 4
     let words: Vec<str> = []
     let capital: Vec<bool> = []
     words.reserve(n)
     capital.reserve(n)
-    let id_index: Map<str, u32> = Map.with_capacity(n)
+    let id_index = next_index_with_capacity(n)
     for i in 0..n {
-        let pair = read_utf(data, pos)
+        let pair = read_utf(bytes, pos)
         let utf = pair.0
         pos = pair.1
         let changed = false
         for c in utf.chars() {
             let cp: u32 = c
-            if kb.text.lower_cp(cp) != cp {
+            if lower_cp_fast(cp) != cp {
                 changed = true
                 break
             }
         }
         let lc = if changed { kb.text.lower(utf) } else { utf }
         capital.push(changed)
-        id_index.insert_str_view(lc, i.to_u32())
         words.push(lc)
+        next_index_put_id(words, mut id_index, i)
     }
     let bigram_from: Vec<u32> = Vec.filled(n, 0u32)
     let bigram_to: Vec<u32> = Vec.filled(n, 0u32)
     let bigram_next: Vec<u16> = []
     bigram_next.reserve(data.len() / 8)
-    let bcount = be32(data, pos).to_u64()
+    let bcount = be32(bytes, pos).to_u64()
     pos += 4
     for _ in 0..bcount {
         let src = be16(data, pos).to_u64()
-        let cnt = data[pos + 2].to_u64()
+        let cnt = bytes[pos + 2].to_u64()
         pos += 3
         bigram_from[src] = bigram_next.len().to_u32()
         for _ in 0..cnt {
-            bigram_next.push(be16(data, pos))
+            bigram_next.push(be16(bytes, pos))
             pos += 2
         }
         bigram_to[src] = bigram_next.len().to_u32()
     }
-    let tcount = be32(data, pos).to_u64()
+    let tcount = be32(bytes, pos).to_u64()
     pos += 4
     let tri_keys: Vec<u32> = []
     let tri_start: Vec<u32> = []
@@ -105,24 +218,24 @@ pub fn parse(data: Vec<u8>) -> Option<NextModel> {
     tri_start.reserve(tcount + 1)
     tri_next.reserve(data.len() / 4)
     for _ in 0..tcount {
-        let key = be32(data, pos)
-        let cnt = data[pos + 4].to_u64()
+        let key = be32(bytes, pos)
+        let cnt = bytes[pos + 4].to_u64()
         pos += 5
         tri_keys.push(key)
         tri_start.push(tri_next.len().to_u32())
         for _ in 0..cnt {
-            tri_next.push(be16(data, pos))
+            tri_next.push(be16(bytes, pos))
             pos += 2
         }
     }
     tri_start.push(tri_next.len().to_u32())
-    let yo_count = be32(data, pos).to_u64()
+    let yo_count = be32(bytes, pos).to_u64()
     pos += 4
     let yo: Map<str, str> = Map.new()
     for _ in 0..yo_count {
-        let a = read_utf(data, pos)
+        let a = read_utf(bytes, pos)
         pos = a.1
-        let b = read_utf(data, pos)
+        let b = read_utf(bytes, pos)
         pos = b.1
         yo.insert(a.0, b.0)
     }
@@ -149,10 +262,7 @@ pub fn load(path: str) -> Option<NextModel> needs { std.sys.Fs } {
 
 pub fn NextModel.id(m: NextModel, word: str) -> i64 {
     let lc = kb.text.lower(word)
-    match m.id_index.lookup(lc) {
-        .Some(v) => v.to_i64(),
-        .None => -1,
-    }
+    next_index_find(m.words, m.id_index, lc)
 }
 
 pub fn NextModel.knows(m: NextModel, word: str) -> bool {
