@@ -1,0 +1,46 @@
+namespace kb.keyboard
+
+// Settings, theme and extension preferences applied to the keyboard session.
+
+pub fn set_setting(mut k: Keyboard, key: str, value: bool) -> bool {
+    let ok = k.settings.set_bool(key.clone(), value)
+    if ok {
+        refresh_candidates(mut k)
+    }
+    ok
+}
+pub fn theme(k: Keyboard) -> kb.themes.Theme {
+    match k.themes.find(k.theme_key) {
+        .Some(t) => t,
+        .None => match k.themes.find(k.settings.theme) {
+            .Some(t) => t,
+            .None => k.themes.default_theme(),
+        },
+    }
+}
+
+pub fn set_theme(mut k: Keyboard, key_or_name: str) -> bool {
+    match k.themes.find(key_or_name) {
+        .Some(t) => {
+            k.theme_key = t.key.clone()
+            k.settings.theme = t.key.clone()
+            true
+        }
+        .None => false,
+    }
+}
+
+pub fn toggle_extension(mut k: Keyboard, key: str) -> bool {
+    if k.active_extensions.contains(key) {
+        k.active_extensions.remove(key)
+    } else {
+        k.active_extensions.add(k.extension_reg, key)
+    }
+}
+pub fn suggest_emoji(k: Keyboard, word: str) -> Option<str> {
+    k.emoji_rules.for_word(word)
+}
+
+pub fn search_emoji(k: Keyboard, query: str, limit: u64) -> Vec<str> {
+    k.emoji_index.search(query, limit)
+}

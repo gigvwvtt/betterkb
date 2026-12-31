@@ -1,0 +1,136 @@
+namespace kb.keyboard
+
+// Keyboard construction and persisted-state IO. This module owns filesystem reads and writes.
+
+pub fn load(data_dir: str, settings: kb.settings.Settings) -> Keyboard needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    load_impl(data_dir, settings, false)?
+}
+
+/// Like `load`, but parses only the active language's next-word model. The
+/// other language's model is loaded on first switch via `ensure_next_model`.
+pub fn load_lazy(data_dir: str, settings: kb.settings.Settings) -> Keyboard needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    load_impl(data_dir, settings, true)?
+}
+
+priv fn load_impl(data_dir: str, settings: kb.settings.Settings, lazy_models: bool) -> Keyboard needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let lang = kb.lang.parse_code(settings.language) ?? .Ru
+    let ru_dict = kb.dictionary.load_file(std.path.join(data_dir, "ru_swipe_frequency.txt"), .Ru)?
+    let en_dict = kb.dictionary.load_file(std.path.join(data_dir, "en_50k.txt"), .En)?
+    let load_ru_model = !lazy_models || lang == .Ru
+    let load_en_model = !lazy_models || lang == .En
+    let ru_next = if load_ru_model {
+        kb.nextword.NextWords.load(std.path.join(data_dir, "ru_next_words.bin"))
+    } else {
+        kb.nextword.next_words(.None)
+    }
+    let en_next = kb.nextword.next_words(.None)
+    let en_model: Option<kb.en_next.EnNextModel> = if load_en_model {
+        kb.en_next.load(std.path.join(data_dir, "en_nwpv3.idx"))
+    } else {
+        .None
+    }
+    let rules_text = std.sys.Fs.read_text(std.path.join(data_dir, "emoji_rules.tsv"))?
+    let emoji_rules = kb.emoji.load_rules(rules_text)
+    let kw_text = std.sys.Fs.read_text(std.path.join(data_dir, "emoji_keywords.tsv"))?
+    let emoji_index = kb.emoji.load_index(kw_text)
+    let themes_text = std.sys.Fs.read_text(std.path.join(data_dir, "themes.tsv"))?
+    let themes = kb.themes.parse_themes(themes_text)
+    let cham_text = std.sys.Fs.read_text(std.path.join(data_dir, "chameleon.tsv"))?
+    let chameleon = kb.themes.parse_chameleon(cham_text)
+    let ext_text = std.sys.Fs.read_text(std.path.join(data_dir, "extensions.tsv"))?
+    let extension_reg = kb.extensions.parse_registry(ext_text)
+    let junk_text = std.sys.Fs.read_text(std.path.join(data_dir, "ru_engine_junk.txt"))?
+    let blocked = kb.blocked.new_blocked()
+    blocked.set_junk(junk_text)
+    let ru_keys = kb.layout.layout(.Ru)
+    let en_keys = kb.layout.layout(.En)
+    let ru_swipe = kb.swipe.layout_from_keys(ru_keys.keys.view_of(), kb.text.RU_ALPHABET)
+    let en_swipe = kb.swipe.layout_from_keys(en_keys.keys.view_of(), kb.text.EN_ALPHABET)
+    let theme_key = settings.theme.clone()
+    let active_extensions = kb.extensions.new_active()
+    let _ = active_extensions.add(extension_reg, "extension_key_numbers")
+    let _ = active_extensions.add(extension_reg, "extension_key_editor")
+    let _ = active_extensions.add(extension_reg, "extension_key_launcher")
+    let k = Keyboard {
+        settings: settings.clone(),
+        lang: lang,
+        mode: .Letters,
+        shift: .Off,
+        editor: kb.editor.new_editor(),
+        clipboard: kb.editor.new_clipboard(),
+        ru_dict: ru_dict,
+        en_dict: en_dict,
+        ru_swipe: ru_swipe,
+        en_swipe: en_swipe,
+        ru_next: ru_next,
+        en_next: en_next,
+        en_model: en_model,
+        choices: kb.swipe_rank.choice_store(),
+        blocked: blocked,
+        user_words: Set.new(),
+        learned_words: Set.new(),
+        emoji_rules: emoji_rules,
+        emoji_index: emoji_index,
+        themes: themes,
+        theme_key: theme_key,
+        chameleon: chameleon,
+        extension_reg: extension_reg,
+        active_extensions: active_extensions,
+        launcher: kb.launcher.new_launcher(),
+        candidates: [],
+        candidate_kind: .None,
+        swipe: .None,
+        has_autocorrect: false,
+        autocorrect_start: 0,
+        autocorrect_end: 0,
+        autocorrect_from: "",
+        autocorrect_to: "",
+        kept_typed: .None,
+        context_fix: .None,
+        previous_word: .None,
+        events: [],
+        gesture_log: [],
+        learn_guard: kb.learn_guard.new_guard(),
+        allow_swipe: true,
+        allows_words: true,
+        allows_learning: true,
+        incognito: false,
+        caps_all: false,
+        phonetic: false,
+        variant: "",
+        defer_candidates: false,
+        perf: "",
+        tap_dx: 0.0,
+        tap_dy: 0.0,
+        word_tap_x: [],
+        word_tap_y: [],
+        pending_learn: .None,
+        data_dir: data_dir.clone(),
+        ru_next_loaded: load_ru_model,
+        en_next_loaded: load_en_model,
+    }
+    k
+}
+
+/// Load a language's next-word model on demand (dictionaries are always
+/// loaded; learned pairs stay intact while the model attaches).
+pub fn ensure_next_model(mut k: Keyboard, lang: kb.lang.Lang) needs { std.sys.Fs } {
+    match lang {
+        .Ru => if !k.ru_next_loaded {
+            k.ru_next.model = kb.nextword.load(std.path.join(k.data_dir.clone(), "ru_next_words.bin"))
+            k.ru_next_loaded = true
+        },
+        .En => if !k.en_next_loaded {
+            k.en_model = kb.en_next.load(std.path.join(k.data_dir.clone(), "en_nwpv3.idx"))
+            k.en_next_loaded = true
+        },
+    }
+}
+/// Apply persisted state; when the clipboard pro flag is on, expire old unpinned clips.
+pub fn apply_state(mut k: Keyboard, text: str, now_ms: i64) -> bool {
+    let ok = kb.persist.apply(mut k, text)
+    if ok && k.settings.flag_clipboard_pro {
+        k.clipboard.prune_expired(now_ms, CLIPBOARD_TTL_MS)
+    }
+    ok
+}

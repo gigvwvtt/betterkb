@@ -1,0 +1,472 @@
+namespace kb.keyboard
+
+// User dictionary, learned-word and blocked-word mutations plus swipe-up toggle state machine.
+
+pub fn remove_user_word(mut k: Keyboard, word: str) -> bool {
+    let lc = kb.text.lower(word.clone())
+    let removed_user = k.user_words.remove(lc.clone())
+    let removed_learned = k.learned_words.remove(lc.clone())
+    let removed_dict = false
+    match k.ru_dict.lookup(lc.clone()) {
+        .Some(id) => {
+            if k.ru_dict.entries[id].user {
+                k.ru_dict.remove_user_word(id, lc.clone(), .None)
+                removed_dict = true
+            }
+        }
+        .None => {}
+    }
+    match k.en_dict.lookup(lc.clone()) {
+        .Some(id) => {
+            if k.en_dict.entries[id].user {
+                k.en_dict.remove_user_word(id, lc.clone(), .None)
+                removed_dict = true
+            }
+        }
+        .None => {}
+    }
+    if removed_user || removed_learned || removed_dict {
+        refresh_candidates(mut k)
+        return true
+    }
+    false
+}
+
+fn remove_automatic_dict_entry(mut d: kb.dictionary.Dict, lc: str) -> bool {
+    match d.lookup(lc.clone()) {
+        .Some(id) => {
+            if d.entries[id].user && d.entries[id].count < kb.dictionary.USER_MANUAL_WEIGHT {
+                d.remove_user_word(id, lc.clone(), .None)
+                true
+            } else {
+                false
+            }
+        }
+        .None => false,
+    }
+}
+
+fn has_manual_dict_entry(k: Keyboard, lc: str) -> bool {
+    match k.ru_dict.lookup(lc.clone()) {
+        .Some(id) => {
+            if k.ru_dict.entries[id].user && k.ru_dict.entries[id].count >= kb.dictionary.USER_MANUAL_WEIGHT {
+                return true
+            }
+        }
+        .None => {}
+    }
+    match k.en_dict.lookup(lc.clone()) {
+        .Some(id) => {
+            if k.en_dict.entries[id].user && k.en_dict.entries[id].count >= kb.dictionary.USER_MANUAL_WEIGHT {
+                return true
+            }
+        }
+        .None => {}
+    }
+    false
+}
+
+fn remove_learned_word_impl(mut k: Keyboard, lc: str) -> bool {
+    let removed = k.learned_words.remove(lc.clone())
+    let ru = remove_automatic_dict_entry(mut k.ru_dict, lc.clone())
+    let en = remove_automatic_dict_entry(mut k.en_dict, lc.clone())
+    if ru || en {
+        removed = true
+        if !has_manual_dict_entry(k, lc.clone()) {
+            let _ = k.user_words.remove(lc.clone())
+        }
+    }
+    removed
+}
+
+/// Remove one auto-learned word without touching manually added user words.
+pub fn remove_learned_word(mut k: Keyboard, word: str) -> bool {
+    let lc = kb.text.lower(word.trim())
+    if lc.is_empty() {
+        return false
+    }
+    let removed = remove_learned_word_impl(mut k, lc)
+    if removed {
+        refresh_candidates(mut k)
+    }
+    removed
+}
+
+/// Clear auto-learned words and their automatic dictionary entries.
+pub fn clear_learned_words(mut k: Keyboard) -> bool {
+    let words: Vec<str> = []
+    for w in k.learned_words.items_view() {
+        words.push(w.clone())
+    }
+    for e in k.ru_dict.entries {
+        if e.user && e.count < kb.dictionary.USER_MANUAL_WEIGHT {
+            let found = false
+            for w in words {
+                if w == e.text {
+                    found = true
+                }
+            }
+            if !found {
+                words.push(e.text.clone())
+            }
+        }
+    }
+    for e in k.en_dict.entries {
+        if e.user && e.count < kb.dictionary.USER_MANUAL_WEIGHT {
+            let found = false
+            for w in words {
+                if w == e.text {
+                    found = true
+                }
+            }
+            if !found {
+                words.push(e.text.clone())
+            }
+        }
+    }
+    let removed = false
+    for w in words {
+        if remove_learned_word_impl(mut k, w) {
+            removed = true
+        }
+    }
+    if removed {
+        refresh_candidates(mut k)
+    }
+    removed
+}
+
+pub fn unblock_word(mut k: Keyboard, word: str) -> bool {
+    let ok = k.blocked.unblock(word)
+    if ok {
+        refresh_candidates(mut k)
+    }
+    ok
+}
+
+pub const TOGGLE_NONE: i32 = 0
+pub const TOGGLE_LEARNED: i32 = 1
+pub const TOGGLE_FORGOTTEN: i32 = 2
+pub const TOGGLE_ALREADY: i32 = 3
+pub const TOGGLE_REVERTED: i32 = 4
+
+fn toggle_word_valid(word: str) -> bool {
+    let n = kb.text.char_count(word)
+    if n < 1 || n > 32 {
+        return false
+    }
+    let first = kb.text.cp_index(word, 0)
+    if !kb.text.is_letter_cp(first) {
+        return false
+    }
+    for c in word.chars() {
+        if !(kb.text.is_letter_cp(c) || c == '\'' || c == 8217 || c == '-') {
+            return false
+        }
+    }
+    true
+}
+
+fn dict_saved_user_word(k: Keyboard, lc: str) -> bool {
+    if k.user_words.contains_str(lc) || k.learned_words.contains_str(lc) {
+        return true
+    }
+    match k.lang {
+        .Ru => match k.ru_dict.lookup(lc.clone()) {
+            .Some(id) => k.ru_dict.entries[id].user,
+            .None => false,
+        },
+        .En => match k.en_dict.lookup(lc.clone()) {
+            .Some(id) => k.en_dict.entries[id].user,
+            .None => false,
+        },
+    }
+}
+
+fn dict_base_word(k: Keyboard, lc: str) -> bool {
+    match k.lang {
+        .Ru => kb.row_logic.dictionary_word(k.ru_dict, lc.clone()),
+        .En => kb.row_logic.dictionary_word(k.en_dict, lc.clone()),
+    }
+}
+
+fn remove_user_entry(mut k: Keyboard, lc: str) -> bool {
+    match k.lang {
+        .Ru => match k.ru_dict.lookup(lc.clone()) {
+            .Some(id) => {
+                if k.ru_dict.entries[id].user {
+                    k.ru_dict.remove_user_word(id, lc.clone(), .None)
+                    return true
+                }
+            }
+            .None => {}
+        },
+        .En => match k.en_dict.lookup(lc.clone()) {
+            .Some(id) => {
+                if k.en_dict.entries[id].user {
+                    k.en_dict.remove_user_word(id, lc.clone(), .None)
+                    return true
+                }
+            }
+            .None => {}
+        },
+    }
+    false
+}
+
+fn learn_toggle_word(mut k: Keyboard, word: str, lc: str) -> i32 {
+    let _ = k.blocked.unblock(lc.clone())
+    cancel_pending_learn(mut k)
+    let tb_full = k.editor.text_before_cursor()
+    let tn = kb.text.char_count(tb_full)
+    let tb64 = if tn > 64 { kb.text.char_slice(tb_full, tn - 64, tn) } else { tb_full.clone() }
+    let spelled = kb.row_logic.learned_spelling(word.clone(), tb64, 64)
+    let spelling: Option<str> = if lc != spelled { .Some(spelled) } else { .None }
+    let _ = k.user_words.insert(lc.clone())
+    let _ = k.learned_words.remove(lc.clone())
+    match k.lang {
+        .Ru => {
+            let _ = k.ru_dict.add_user_word(lc.clone(), kb.dictionary.USER_MANUAL_WEIGHT, spelling)
+        }
+        .En => {
+            let _ = k.en_dict.add_user_word(lc.clone(), kb.dictionary.USER_MANUAL_WEIGHT, spelling)
+        }
+    }
+    k.events.push("word_learned")
+    if k.settings.record_gestures {
+        k.gesture_log.push("dict learn ${word}")
+    }
+    refresh_candidates(mut k)
+    TOGGLE_LEARNED
+}
+
+fn forget_toggle_word(mut k: Keyboard, word: str, lc: str) -> i32 {
+    let _ = k.user_words.remove(lc.clone())
+    let _ = k.learned_words.remove(lc.clone())
+    let _ = remove_user_entry(mut k, lc.clone())
+    k.blocked.block(lc.clone())
+    kb.nextword.Learned.forget(mut k.ru_next.learned, lc.clone())
+    kb.nextword.Learned.forget(mut k.en_next.learned, lc.clone())
+    cancel_pending_learn(mut k)
+    k.events.push("word_forgotten")
+    if k.settings.record_gestures {
+        k.gesture_log.push("dict forget ${word}")
+    }
+    refresh_candidates(mut k)
+    TOGGLE_FORGOTTEN
+}
+
+fn toggle_word_mode(mut k: Keyboard, raw: str, force_learn: bool) -> i32 {
+    let word = raw.trim()
+    if !toggle_word_valid(word) {
+        return TOGGLE_NONE
+    }
+    if kb.text.char_count(word) < 2 {
+        k.events.push("word_known")
+        return TOGGLE_ALREADY
+    }
+    let lc = kb.text.lower(word)
+    if k.blocked.is_blocked(lc.clone()) {
+        return learn_toggle_word(mut k, word, lc)
+    }
+    if dict_saved_user_word(k, lc.clone()) {
+        return forget_toggle_word(mut k, word, lc)
+    }
+    if !force_learn && dict_base_word(k, lc.clone()) {
+        k.events.push("word_known")
+        return TOGGLE_ALREADY
+    }
+    learn_toggle_word(mut k, word, lc)
+}
+
+/// Fleksy swipe-up dictionary toggle for an explicit word. Mirrors
+/// WaveCandidateRow.toggleDictionary/learn/forget:
+/// - blocked word -> unblock and add as a manual user word (learned);
+/// - saved user or auto-learned word -> remove it and block it (forgotten);
+/// - word already in the base dictionary -> unchanged (already);
+/// - unknown word -> add as a manual user word with learned spelling.
+/// A second toggle forgets, a third learns again. Returns TOGGLE_*.
+pub fn toggle_user_word(mut k: Keyboard, raw: str) -> i32 {
+    toggle_word_mode(mut k, raw, false)
+}
+
+fn clear_kept_typed(mut k: Keyboard) {
+    k.kept_typed = .None
+}
+
+fn autocorrect_undo_context(k: Keyboard) -> bool {
+    if !k.has_autocorrect || k.editor.has_selection() {
+        return false
+    }
+    let text_len = kb.text.char_count(k.editor.text)
+    if k.autocorrect_start >= k.autocorrect_end || k.autocorrect_end > text_len {
+        return false
+    }
+    if kb.text.char_slice(k.editor.text, k.autocorrect_start, k.autocorrect_end) != k.autocorrect_to {
+        return false
+    }
+    let cursor = k.editor.sel_end
+    if cursor == k.autocorrect_end {
+        return true
+    }
+    cursor == k.autocorrect_end + 1 && k.autocorrect_end < text_len
+        && kb.text.cp_index(k.editor.text, k.autocorrect_end) == ' '
+}
+
+fn kept_typed_context(k: Keyboard) -> Option<KeptTyped> {
+    let s = match k.kept_typed.clone() {
+        .Some(v) => v,
+        .None => return .None,
+    }
+    if k.editor.has_selection() {
+        return .None
+    }
+    let text_len = kb.text.char_count(k.editor.text)
+    if s.start >= s.end || s.end > text_len {
+        return .None
+    }
+    if kb.text.char_slice(k.editor.text, s.start, s.end) != s.word {
+        return .None
+    }
+    let cursor = k.editor.sel_end
+    let at_word = cursor == s.end
+    let after_space = cursor == s.end + 1 && s.end < text_len
+        && kb.text.cp_index(k.editor.text, s.end) == ' '
+    if !at_word && !after_space {
+        return .None
+    }
+    .Some(s)
+}
+
+/// First swipe-up after autocorrection restores the typed spelling and keeps
+/// it for the following dictionary toggle; later swipes toggle that kept word,
+/// even for rare base-dictionary words that autocorrect tried to replace.
+fn toggle_autocorrect_chain(mut k: Keyboard) -> Option<i32> {
+    if k.editor.has_selection() {
+        return .None
+    }
+    if k.has_autocorrect {
+        if autocorrect_undo_context(k) {
+            let start = k.autocorrect_start
+            let end = k.autocorrect_end
+            let from = k.autocorrect_from.clone()
+            let to = k.autocorrect_to.clone()
+            let cursor = k.editor.sel_end
+            let trailing_space = cursor == end + 1
+            k.editor.replace_range(start, end, from.clone())
+            let new_end = start + kb.text.char_count(from.clone())
+            k.editor.set_cursor(if trailing_space { new_end + 1 } else { new_end })
+            if !k.incognito {
+                let _ = kb.swipe_rank.record_revert(mut k.choices, to)
+            }
+            k.has_autocorrect = false
+            k.previous_word = .None
+            k.kept_typed = .Some(KeptTyped { start: start, end: new_end, word: from })
+            refresh_candidates(mut k)
+            return .Some(TOGGLE_REVERTED)
+        }
+        k.has_autocorrect = false
+    }
+    match kept_typed_context(k) {
+        .Some(s) => .Some(toggle_word_mode(mut k, s.word, true)),
+        .None => {
+            if k.kept_typed.is_some() {
+                k.kept_typed = .None
+            }
+            .None
+        }
+    }
+}
+
+/// Toggle the word before the cursor (the current typed word). After an
+/// autocorrection the first swipe reverts it (TOGGLE_REVERTED), the second
+/// learns the typed spelling, and the third forgets it. Returns TOGGLE_NONE
+/// when there is no word to toggle.
+pub fn toggle_current_word(mut k: Keyboard) -> i32 {
+    if k.editor.has_selection() {
+        return TOGGLE_NONE
+    }
+    match toggle_autocorrect_chain(mut k) {
+        .Some(r) => return r,
+        .None => {}
+    }
+    let b = current_word_bounds(k)
+    if b.0 >= b.1 {
+        return TOGGLE_NONE
+    }
+    let word = kb.text.char_slice(k.editor.text, b.0, b.1)
+    toggle_user_word(mut k, word)
+}
+
+/// Candidate-row swipe up: toggle the current word when the row shows no
+/// competing suggestions (empty row or only the exact current word) or when
+/// the word is already saved/blocked so repeated swipes can forget/re-learn.
+/// The revert chain above always handles an autocorrected word first.
+/// Otherwise return TOGGLE_NONE and keep the existing candidate cycling.
+pub fn toggle_candidate_word(mut k: Keyboard) -> i32 {
+    if k.editor.has_selection() {
+        return TOGGLE_NONE
+    }
+    match toggle_autocorrect_chain(mut k) {
+        .Some(r) => return r,
+        .None => {}
+    }
+    let b = current_word_bounds(k)
+    if b.0 >= b.1 {
+        return TOGGLE_NONE
+    }
+    let word = kb.text.char_slice(k.editor.text, b.0, b.1)
+    let lc = kb.text.lower(word.clone())
+    let only_current = k.candidates.len() == 1
+        && kb.text.lower(k.candidates[0].clone()) == lc.clone()
+    let toggles = k.candidates.is_empty() || only_current
+        || k.blocked.is_blocked(lc.clone()) || dict_saved_user_word(k, lc)
+    if toggles {
+        return toggle_user_word(mut k, word)
+    }
+    TOGGLE_NONE
+}
+pub fn add_user_word(mut k: Keyboard, word: str) {
+    let lc = kb.text.lower(word)
+    if lc.is_empty() {
+        return
+    }
+    let _ = k.user_words.insert(lc.clone())
+    let spelling: Option<str> = if lc != word { .Some(word.clone()) } else { .None }
+    match k.lang {
+        .Ru => {
+            let _ = k.ru_dict.add_user_word(lc, kb.dictionary.USER_MANUAL_WEIGHT, spelling)
+        }
+        .En => {
+            let _ = k.en_dict.add_user_word(lc, kb.dictionary.USER_MANUAL_WEIGHT, spelling)
+        }
+    }
+    refresh_candidates(mut k)
+}
+
+pub fn block_word(mut k: Keyboard, word: str) {
+    let lc = kb.text.lower(word)
+    k.blocked.block(lc.clone())
+    let _ = k.user_words.remove(lc.clone())
+    let _ = k.learned_words.remove(lc.clone())
+    // remove from current dictionary if it was a user word
+    match k.lang {
+        .Ru => match k.ru_dict.lookup(lc.clone()) {
+            .Some(id) => {
+                if k.ru_dict.entries[id].user {
+                    k.ru_dict.remove_user_word(id, lc.clone(), .None)
+                }
+            }
+            .None => {}
+        },
+        .En => match k.en_dict.lookup(lc.clone()) {
+            .Some(id) => {
+                if k.en_dict.entries[id].user {
+                    k.en_dict.remove_user_word(id, lc.clone(), .None)
+                }
+            }
+            .None => {}
+        },
+    }
+    refresh_candidates(mut k)
+}

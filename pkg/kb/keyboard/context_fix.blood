@@ -1,0 +1,128 @@
+namespace kb.keyboard
+
+// Offer-only context correction for the previous word.
+
+/// Context recheck for a real-word error in the word just before the one
+/// being typed. This is offer-only: it fills `context_fix` and never edits
+/// the buffer until `accept_context_fix` is called explicitly.
+pub const CONTEXT_FIX_MIN_SCORE: i64 = 4
+pub const CONTEXT_FIX_LEAD: i64 = 4
+
+fn check_context_fix(mut k: Keyboard, word_start: u64, current_word: str) {
+    if k.lang != .Ru || !k.settings.autocorrect || current_word.is_empty() {
+        return
+    }
+    if k.ru_next.model is .None {
+        return
+    }
+    let text = k.editor.text
+    if word_start == 0 {
+        return
+    }
+    if !kb.text.is_ws_cp(kb.text.cp_index(text, word_start - 1)) {
+        return
+    }
+    let before_current = kb.text.char_slice(text, 0, word_start)
+    let pb = match kb.row_logic.previous_word_bounds(before_current) {
+        .Some(v) => v,
+        .None => return,
+    }
+    let pstart = pb.0
+    let pend = pb.1
+    if pstart >= pend {
+        return
+    }
+    let prev_word = kb.text.char_slice(text, pstart, pend)
+    for c in prev_word.chars() {
+        if !kb.text.is_letter_cp(c) {
+            return
+        }
+    }
+    let prev_lc = kb.text.lower(prev_word)
+    if k.user_words.contains_str(prev_lc) || k.learned_words.contains_str(prev_lc) {
+        return
+    }
+    if !kb.row_logic.real_word(k.ru_dict, k.user_words, k.blocked, prev_word) {
+        return
+    }
+    match k.ru_dict.lookup(prev_lc) {
+        .Some(id) => {
+            if k.ru_dict.entries[id].user {
+                return
+            }
+        }
+        .None => {}
+    }
+    let before_prev = kb.text.char_slice(text, 0, pstart)
+    if before_prev.trim().is_empty() {
+        return
+    }
+    let old_score = kb.row_logic.context_score(prev_word, before_prev, k.ru_next)
+    let maxd = if kb.text.char_count(prev_lc) <= 4 { 1 } else { 2 }
+    let fuzzy = dict_fuzzy(k, prev_lc, 8, maxd, 6000)
+    let mut_best = ""
+    let mut_best_score = old_score
+    let mut_found = false
+    for pair in fuzzy {
+        let cand = pair.0
+        let cand_lc = kb.text.lower(cand)
+        if cand_lc == prev_lc {
+            continue
+        }
+        if !kb.row_logic.real_word(k.ru_dict, k.user_words, k.blocked, cand) {
+            continue
+        }
+        if k.user_words.contains_str(cand_lc) {
+            continue
+        }
+        let score = kb.row_logic.context_score(cand_lc, before_prev, k.ru_next)
+        if score < CONTEXT_FIX_MIN_SCORE || score - old_score < CONTEXT_FIX_LEAD {
+            continue
+        }
+        if !mut_found || score > mut_best_score {
+            mut_found = true
+            mut_best_score = score
+            mut_best = cand.clone()
+        }
+    }
+    if !mut_found {
+        return
+    }
+    let cased_new = preserve_case(prev_word, prev_lc, mut_best)
+    if cased_new == prev_word {
+        return
+    }
+    k.context_fix = .Some(ContextFix {
+        start: pstart,
+        end: pend,
+        old_word: prev_word,
+        new_word: cased_new,
+    })
+}
+
+/// Apply the offered context fix to the previous word. The replacement is a
+/// normal undoable edit; the current word and cursor position are preserved.
+pub fn accept_context_fix(mut k: Keyboard) -> bool {
+    let fix = match k.context_fix.clone() {
+        .Some(v) => v,
+        .None => return false,
+    }
+    let cur = kb.text.char_slice(k.editor.text, fix.start, fix.end)
+    if cur != fix.old_word {
+        k.context_fix = .None
+        return false
+    }
+    let cursor = k.editor.sel_end
+    k.editor.replace_range(fix.start, fix.end, fix.new_word)
+    let old_len = kb.text.char_count(fix.old_word)
+    let new_len = kb.text.char_count(fix.new_word)
+    if cursor >= fix.end {
+        k.editor.set_cursor(cursor + new_len - old_len)
+    }
+    k.context_fix = .None
+    k.swipe = .None
+    k.has_autocorrect = false
+    k.kept_typed = .None
+    refresh_candidates(mut k)
+    true
+}

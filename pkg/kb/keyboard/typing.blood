@@ -1,0 +1,507 @@
+namespace kb.keyboard
+
+// Key dispatch, text insertion, autocorrect, word boundaries and editor actions on a Keyboard.
+
+/// Autocorrect the word before the cursor. Returns true when text was replaced.
+pub fn commit_current_word(mut k: Keyboard) -> bool {
+    if !k.allows_words || !k.settings.autocorrect || k.editor.has_selection() {
+        return false
+    }
+    let b = current_word_bounds(k)
+    let start = b.0
+    let end = b.1
+    if start >= end {
+        return false
+    }
+    let word = kb.text.char_slice(k.editor.text, start, end)
+    // Only letter words are autocorrected (skip digits/hyphens/apostrophes).
+    for c in word.chars() {
+        if !kb.text.is_letter_cp(c) {
+            return false
+        }
+    }
+    let lc = kb.text.lower(word)
+    let wlen = kb.text.char_count(lc)
+    if wlen == 0 {
+        return false
+    }
+    let known = dict_contains(k, lc.clone())
+    let maxd: u64 = if wlen <= 4 { 1 } else { 2 }
+    if known {
+        let typed_count = match k.lang {
+            .Ru => k.ru_dict.word_count(lc.clone()),
+            .En => k.en_dict.word_count(lc.clone()),
+        }
+        // Valid but very rare words can still be typos ("веером" -> "вечером").
+        if typed_count == 0 || typed_count >= 500 {
+            return false
+        }
+        let fuzzy = rank_fuzzy_by_taps(k, dict_fuzzy(k, lc.clone(), 8, maxd, 6000))
+        let mut_replacement: Option<str> = .None
+        for pair in fuzzy {
+            let cand = pair.0.clone()
+            let cand_lc = kb.text.lower(cand.clone())
+            let cand_count = match k.lang {
+                .Ru => k.ru_dict.word_count(cand_lc),
+                .En => k.en_dict.word_count(cand_lc),
+            }
+            if cand_count >= 1000 && cand_count >= typed_count * 20 && !k.blocked.is_blocked(cand.clone()) {
+                mut_replacement = .Some(cand)
+                break
+            }
+        }
+        let repl = match mut_replacement {
+            .Some(v) => v,
+            .None => return false,
+        }
+        let corrected = preserve_case(word, lc.clone(), repl)
+        if corrected == word {
+            return false
+        }
+        k.editor.replace_range(start, end, corrected.clone())
+        k.has_autocorrect = true
+        k.autocorrect_start = start
+        k.autocorrect_end = start + kb.text.char_count(corrected.clone())
+        k.autocorrect_from = word
+        k.autocorrect_to = corrected
+        return true
+    }
+    if k.settings.typo_guard && wlen <= 1 {
+        return false
+    }
+    let mut_best: Option<str> = .None
+    let context_before = kb.text.char_slice(k.editor.text, 0, start)
+    // WaveRowLogic.enforce(learned-choice): consistently typed replacement
+    // wins over fuzzy candidates (WaveSwipeRank.typedChoice).
+    let prev = kb.row_logic.previous_word(context_before.clone())
+    match kb.swipe_rank.typed_choice(k.choices, lc.clone(), prev) {
+        .Some(chosen) => {
+            if !k.blocked.is_blocked(chosen.clone()) {
+                mut_best = .Some(chosen)
+            }
+        }
+        .None => {}
+    }
+    if mut_best.is_none() {
+        let fuzzy = rank_fuzzy_by_taps(k, dict_fuzzy(k, lc.clone(), 10, maxd, 6000))
+        for pair in fuzzy {
+            let cand = pair.0.clone()
+            if k.blocked.is_available(cand.clone(), k.user_words) {
+                mut_best = .Some(cand)
+                break
+            }
+        }
+    }
+    let best = match mut_best {
+        .Some(v) => v,
+        .None => return false,
+    };
+    // Preserve ALL CAPS / Capitalized casing.
+    let corrected = if word == kb.text.upper(word.clone()) && word != lc {
+        kb.text.upper(best.clone())
+    } else {
+        let first = kb.text.cp_index(word, 0)
+        if first == kb.text.upper_cp(first) && first != kb.text.lower_cp(first) {
+            kb.text.cap_first(best.clone())
+        } else {
+            best.clone()
+        }
+    };
+    if corrected == word {
+        return false;
+    }
+    k.editor.replace_range(start, end, corrected.clone())
+    if can_learn(k) {
+        kb.swipe_rank.record_typed_choice(mut k.choices, context_before, word.clone(), corrected.clone())
+    }
+    k.has_autocorrect = true
+    k.autocorrect_start = start
+    k.autocorrect_end = start + kb.text.char_count(corrected.clone())
+    k.autocorrect_from = word
+    k.autocorrect_to = corrected
+    true
+}
+pub fn insert_letter(mut k: Keyboard, c: u32) {
+    let eff = effective_shift(k)
+    let cp = if eff == .Off { kb.text.lower_cp(c) } else { kb.text.upper_cp(c) }
+    let s = std.text.from_scalar(cp)
+    let l = layout(k)
+    match l.key_by_label(std.text.from_scalar(kb.text.lower_cp(cp))) {
+        .Some(key) => {
+            k.word_tap_x.push(key.x + k.tap_dx * key.width)
+            k.word_tap_y.push(key.y + k.tap_dy * key.height)
+        }
+        .None => {}
+    }
+    k.editor.insert(s)
+    if k.shift == .Single {
+        k.shift = .Off
+    }
+    k.swipe = .None
+    k.previous_word = .None
+    k.has_autocorrect = false
+    k.kept_typed = .None
+    refresh_candidates(mut k)
+}
+
+pub fn tap_key_at(mut k: Keyboard, label: str, dx: f64, dy: f64) -> bool {
+    k.tap_dx = dx
+    k.tap_dy = dy
+    let ok = tap_key(mut k, label)
+    k.tap_dx = 0.0
+    k.tap_dy = 0.0
+    ok
+}
+
+/// Insert an accent/symbol alternative with the same shift/caps rules as a
+/// letter key, clearing a one-shot shift afterwards.
+pub fn insert_accent(mut k: Keyboard, text: str) {
+    if text.is_empty() {
+        return
+    }
+    clear_word_taps(mut k)
+    let eff = effective_shift(k)
+    let out = match eff {
+        .CapsLock => kb.text.upper(text.clone()),
+        .Single => kb.text.cap_first(text.clone()),
+        .Off => text.clone(),
+    }
+    k.editor.insert(out)
+    if k.shift == .Single {
+        k.shift = .Off
+    }
+    k.swipe = .None
+    k.previous_word = .None
+    k.has_autocorrect = false
+    k.kept_typed = .None
+    refresh_candidates(mut k)
+}
+
+/// Handle a key by its label (letter, symbol or special label).
+pub fn tap_key(mut k: Keyboard, label: str) -> bool {
+    if label == "⇧" {
+        k.shift = match k.shift {
+            .Off => .Single,
+            .Single => .CapsLock,
+            .CapsLock => .Off,
+        }
+        return true
+    }
+    if label == "123" {
+        k.mode = .Numbers
+        return true
+    }
+    if label == "symbols" {
+        k.mode = .Symbols
+        return true
+    }
+    if label == "ABC" {
+        k.mode = .Letters
+        return true
+    }
+    if label == "space" {
+        return space(mut k)
+    }
+    if label == "⌫" {
+        return backspace(mut k)
+    }
+    if label == "⏎" {
+        return enter(mut k)
+    }
+    if label == "," && k.mode == .Letters && k.lang == .Ru {
+        // Russian magic key in the Wave arrangement acts as comma.
+        return tap_punctuation(mut k, ",")
+    }
+    if kb.text.char_count(label) == 1 {
+        let c = kb.text.cp_index(label, 0)
+        if kb.text.is_letter_cp(c) && k.mode == .Letters {
+            insert_letter(mut k, c)
+            return true
+        }
+        // digits, symbols and punctuation
+        if kb.text.is_digit_cp(c) {
+            k.editor.insert(label.clone())
+            k.swipe = .None
+            k.has_autocorrect = false
+            k.kept_typed = .None
+            refresh_candidates(mut k)
+            return true
+        }
+        return tap_punctuation(mut k, label)
+    }
+    false
+}
+
+fn smart_space_punct(label: str) -> bool {
+    label == "." || label == "," || label == "!" || label == "?" || label == ";" || label == ":"
+}
+
+fn tap_punctuation(mut k: Keyboard, label: str) -> bool {
+    let b = current_word_bounds(k)
+    let word_before = if b.0 < b.1 { kb.text.char_slice(k.editor.text, b.0, b.1) } else { "" }
+    let pre_cands = current_word_candidate_snapshot(k)
+    let did = if k.settings.autocorrect && k.settings.autocorrect_after_punctuation {
+        commit_current_word(mut k)
+    } else {
+        false
+    }
+    let wb2 = current_word_bounds(k)
+    let prev_start = wb2.0
+    let prev_end = wb2.1
+    if !did {
+        stage_learn(mut k, word_before.clone())
+    } else {
+        flush_pending_learn(mut k)
+    }
+    clear_word_taps(mut k)
+    let smart = k.settings.smart_space && smart_space_punct(label.clone())
+    if smart {
+        let tb = k.editor.text_before_cursor()
+        let n = kb.text.char_count(tb)
+        if n > 0 && kb.text.is_ws_cp(kb.text.cp_index(tb, n - 1)) {
+            let cursor = k.editor.sel_end
+            let _ = k.editor.delete_range(cursor - 1, cursor)
+        }
+    }
+    k.editor.insert(label)
+    if smart {
+        let after = k.editor.text_after_cursor()
+        let next = if after.is_empty() { 0 } else { kb.text.cp_index(after, 0) }
+        if after.is_empty() || !kb.text.is_ws_cp(next) {
+            k.editor.insert(" ")
+        }
+    }
+    k.swipe = .None
+    k.previous_word = .None
+    k.has_autocorrect = did
+    k.kept_typed = .None
+    k.candidates.clear()
+    k.candidate_kind = .None
+    refresh_candidates(mut k)
+    if prev_start < prev_end {
+        remember_previous_word(mut k, pre_cands, prev_start, prev_end)
+    }
+    true
+}
+
+pub fn tap_at(mut k: Keyboard, x: f64, y: f64) -> bool {
+    let l = layout(k)
+    match l.nearest(x, y) {
+        .Some(key) => tap_key(mut k, key.label),
+        .None => false,
+    }
+}
+
+pub fn backspace(mut k: Keyboard) -> bool {
+    k.swipe = .None
+    k.previous_word = .None
+    k.kept_typed = .None
+    cancel_pending_learn(mut k)
+    if k.settings.backspace_undo_autocorrection && k.has_autocorrect
+            && k.editor.sel_start == k.editor.sel_end {
+        let cursor = k.editor.sel_end
+        let cur = kb.text.char_slice(k.editor.text, k.autocorrect_start, k.autocorrect_end)
+        let at_word = cursor == k.autocorrect_end
+        let after_space = cursor == k.autocorrect_end + 1
+            && kb.text.cp_index(k.editor.text_before_cursor(), cursor - 1) == ' '
+        if cur == k.autocorrect_to && (at_word || after_space) {
+            k.editor.replace_range(k.autocorrect_start, cursor, k.autocorrect_from.clone())
+            if !k.incognito {
+                let _ = kb.swipe_rank.record_revert(mut k.choices, k.autocorrect_to.clone())
+            }
+            k.has_autocorrect = false
+            refresh_candidates(mut k)
+            return true
+        }
+    }
+    k.has_autocorrect = false
+    if !k.editor.backspace() {
+        k.candidates.clear()
+        k.candidate_kind = .None
+        return false
+    }
+    let n = k.word_tap_x.len()
+    if n > 0 {
+        k.word_tap_x.truncate(n - 1)
+        k.word_tap_y.truncate(n - 1)
+    }
+    refresh_candidates(mut k)
+    true
+}
+
+pub fn enter(mut k: Keyboard) -> bool {
+    let b = current_word_bounds(k)
+    let word_before = if b.0 < b.1 { kb.text.char_slice(k.editor.text, b.0, b.1) } else { "" }
+    let did = commit_current_word(mut k)
+    if !did {
+        stage_learn(mut k, word_before.clone())
+    } else {
+        flush_pending_learn(mut k)
+    }
+    clear_word_taps(mut k)
+    k.editor.insert("\n")
+    k.swipe = .None
+    k.previous_word = .None
+    k.has_autocorrect = false
+    k.kept_typed = .None
+    k.candidates.clear()
+    k.candidate_kind = .None
+    true
+}
+
+fn repeatable_punct_cp(c: u32) -> bool {
+    c == '.' || c == '!' || c == '?' || c == ',' || c == ';' || c == ':' || c == 8230
+}
+
+/// Replacement text for a double-space gesture at the end of `tb`, or `""`
+/// when the gesture does not apply.
+/// - Requires both `autocorrect` and `double_space_period`.
+/// - After a letter/digit followed by a space it produces `. `.
+/// - With `multiple_space_punct` enabled, a trailing space after
+///   `. ! ? … , ; :` repeats that same sign (`word! ` -> `word!! `).
+fn double_space_replacement(k: Keyboard, tb: str) -> str {
+    if !k.settings.autocorrect || !k.settings.double_space_period {
+        return ""
+    }
+    let n = kb.text.char_count(tb)
+    if n < 2 || kb.text.cp_index(tb, n - 1) != ' ' {
+        return ""
+    }
+    let prev = kb.text.cp_index(tb, n - 2)
+    if kb.text.is_letter_cp(prev) || kb.text.is_digit_cp(prev) {
+        return ". "
+    }
+    if k.settings.multiple_space_punct && repeatable_punct_cp(prev) {
+        let sign = std.text.from_scalar(prev)
+        return "${sign} "
+    }
+    ""
+}
+
+/// Fleksy double-space punctuation behavior.
+/// - A space tap after a space immediately following a letter/digit replaces
+///   that trailing space with `. ` (`word ` + space -> `word. `).
+/// - With `multiple_space_punct` enabled, the same rule also repeats a
+///   trailing `. ! ? … , ; :` (`word! ` -> `word!! `).
+/// - After other punctuation or whitespace the tap inserts a plain space.
+fn try_double_space_punct(mut k: Keyboard) -> bool {
+    let tb = k.editor.text_before_cursor()
+    let insert = double_space_replacement(k, tb)
+    if insert.is_empty() {
+        return false
+    }
+    let cursor = k.editor.sel_end
+    k.editor.replace_range(cursor - 1, cursor, insert)
+    k.swipe = .None
+    k.previous_word = .None
+    k.has_autocorrect = false
+    k.kept_typed = .None
+    k.candidates.clear()
+    k.candidate_kind = .None
+    refresh_candidates(mut k)
+    true
+}
+
+pub fn space(mut k: Keyboard) -> bool {
+    k.kept_typed = .None
+    if try_double_space_punct(mut k) {
+        return true
+    }
+    if k.editor.has_selection() {
+        k.editor.delete_selection()
+    }
+    let b = current_word_bounds(k)
+    let word_before = if b.0 < b.1 { kb.text.char_slice(k.editor.text, b.0, b.1) } else { "" }
+    let pre_cands = current_word_candidate_snapshot(k)
+    let did = commit_current_word(mut k)
+    if !did {
+        stage_learn(mut k, word_before.clone())
+    } else {
+        flush_pending_learn(mut k)
+    }
+    clear_word_taps(mut k)
+    k.editor.insert(" ")
+    k.swipe = .None
+    k.has_autocorrect = did
+    refresh_candidates(mut k)
+    let end = k.editor.sel_end - 1
+    let start = current_word_start(k.editor.text, end)
+    remember_previous_word(mut k, pre_cands, start, end)
+    true
+}
+/// Insert arbitrary text (emoji panel, clipboard paste, raw input).
+pub fn insert_text(mut k: Keyboard, s: str) {
+    if s.is_empty() {
+        return
+    }
+    cancel_pending_learn(mut k)
+    clear_word_taps(mut k)
+    k.editor.insert(s)
+    k.swipe = .None
+    k.previous_word = .None
+    k.has_autocorrect = false
+    k.kept_typed = .None
+    refresh_candidates(mut k)
+}
+pub fn undo(mut k: Keyboard) -> bool {
+    let ok = k.editor.undo()
+    if ok {
+        k.swipe = .None
+        k.previous_word = .None
+        k.has_autocorrect = false
+        k.kept_typed = .None
+        cancel_pending_learn(mut k)
+        clear_word_taps(mut k)
+        refresh_candidates(mut k)
+    }
+    ok
+}
+
+pub fn redo(mut k: Keyboard) -> bool {
+    let ok = k.editor.redo()
+    if ok {
+        k.swipe = .None
+        k.previous_word = .None
+        k.has_autocorrect = false
+        k.kept_typed = .None
+        clear_word_taps(mut k)
+        refresh_candidates(mut k)
+    }
+    ok
+}
+
+pub fn trackpad_toggle(mut k: Keyboard) {
+    k.editor.trackpad_toggle()
+}
+
+pub fn trackpad_move(mut k: Keyboard, delta: i64) -> bool {
+    k.editor.trackpad_move(delta)
+}
+
+pub fn select_all(mut k: Keyboard) {
+    k.editor.select_all()
+}
+
+pub fn cursor_move(mut k: Keyboard, action: str) -> bool {
+    if action == "left" {
+        k.editor.move_left()
+    } else if action == "right" {
+        k.editor.move_right()
+    } else if action == "wordleft" {
+        k.editor.move_word_left()
+    } else if action == "wordright" {
+        k.editor.move_word_right()
+    } else if action == "home" {
+        k.editor.home()
+    } else if action == "end" {
+        k.editor.end()
+    } else if action == "selectleft" {
+        k.editor.select_left()
+    } else if action == "selectright" {
+        k.editor.select_right()
+    } else {
+        return false
+    }
+    k.kept_typed = .None
+    true
+}
