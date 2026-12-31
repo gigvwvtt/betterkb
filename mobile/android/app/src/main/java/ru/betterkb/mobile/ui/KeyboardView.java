@@ -1,18 +1,9 @@
 package ru.betterkb.mobile.ui;
 
 import android.app.Dialog;
-import android.content.ClipData;
-import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Canvas;
-import android.graphics.Paint;
-import android.graphics.Path;
-import android.graphics.RectF;
-import android.graphics.Shader;
-import android.os.Handler;
-import android.os.Looper;
-import android.os.SystemClock;
 import android.util.AttributeSet;
 import android.util.Log;
 import android.view.HapticFeedbackConstants;
@@ -30,11 +21,7 @@ import ru.betterkb.mobile.panels.PanelHost;
 import ru.betterkb.mobile.panels.PanelMode;
 import ru.betterkb.mobile.panels.QuickActionsPanel;
 import ru.betterkb.mobile.input.PunctuationCycle;
-import ru.betterkb.mobile.input.SwipeTrace;
-import ru.betterkb.mobile.theme.ThemeRoles;
 
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 
 /**
@@ -74,11 +61,11 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
     private final CandidateStrip candidateStrip;
     private final KeyPainter keyPainter;
     private final KeyboardTouchRouter router;
+    private final KeyboardRenderer renderer;
     private final EmojiPanel emojiPanel;
     private final ClipboardPanel clipboardPanel;
     private final QuickActionsPanel quickActions;
     private PanelMode panelMode = PanelMode.LETTERS;
-    private final Handler handler = new Handler(Looper.getMainLooper());
     private final int touchSlop;
 
     private Engine engine;
@@ -90,15 +77,6 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
     private static final long EMOJI_SEARCH_DEBOUNCE_MS = 0L;
 
     private Dialog activePopover;
-    private Path dockPath;
-    private final RectF dockRect = new RectF();
-    private final float[] dockRadii = new float[8];
-    private float dockPathWidth = -1f;
-    private float dockPathHeight = -1f;
-    private String dockPathSide = "";
-    private final Path tracePath = new Path();
-
-
 
     private boolean boxedKeys = false;
     private int bottomInset = 0;
@@ -114,12 +92,6 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
     private boolean hasPendingText = false;
     private String pendingText = "";
     private String pendingLanguage = "";
-    private String feedbackText = "";
-    private long feedbackUntil = 0L;
-    private final Runnable clearFeedback = () -> {
-        feedbackText = "";
-        invalidate();
-    };
     private Runnable candidatesListener;
 
     public KeyboardView(Context context) {
@@ -150,6 +122,7 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
         String savedLabel = prefs.getString("space_label", "layout");
         if ("app".equals(savedLabel) || "off".equals(savedLabel)) spaceLabelMode = savedLabel;
         router = new KeyboardTouchRouter(this);
+        renderer = new KeyboardRenderer(this);
     }
 
     public String spaceLabelMode() {
@@ -385,6 +358,22 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
     @Override
     public PunctuationCycle punctuation() {
         return punctuation;
+    }
+
+    KeyboardTouchRouter router() {
+        return router;
+    }
+
+    KeyPainter keyPainter() {
+        return keyPainter;
+    }
+
+    boolean boxedKeys() {
+        return boxedKeys;
+    }
+
+    float sizeScale() {
+        return sizeScale;
     }
 
     @Override
@@ -692,7 +681,7 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
         return 36f * kit.density;
     }
 
-    private float keyTopOffset() {
+    float keyTopOffset() {
         return isEmojiSearchRowMode() ? emojiRibbonHeight() : 0f;
     }
 
@@ -761,163 +750,8 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
 
     @Override
     protected void onDraw(Canvas canvas) {
-        int viewWidth = getWidth();
-        int height = getHeight();
-        if (viewWidth == 0 || height == 0) return;
-        long drawStart = System.nanoTime();
-        if (!isReady()) {
-            kit.fill.setShader(null);
-            kit.fill.setColor(0xFF141E30);
-            canvas.drawRect(0, 0, viewWidth, height, kit.fill);
-            return;
-        }
-        final float width = contentWidth();
-        if (width <= 0f) return;
-        final float offsetLeft = contentLeft();
-        final String dockSide = effectiveOneHandedSide();
-        final boolean docked = !"off".equals(dockSide);
-        canvas.save();
-        if (offsetLeft != 0f) canvas.translate(offsetLeft, 0f);
-
-        Engine.Layout layout = engine.layout();
-        Engine.Theme theme = engine.theme();
-        kit.ensureTheme(theme, boxedKeys);
-        ThemeRoles.Metrics metrics = kit.metrics();
-        boolean darkSurface = kit.darkSurface();
-        int surface = kit.surface();
-        float scaleX = KeyboardGeometry.xScale(width, layout.width);
-        float scaleY = KeyboardGeometry.yScale(width, sizeScale);
-        float kbTop = stripH;
-
-        Path dockPath = docked ? oneHandedDockPath(width, height, dockSide) : null;
-
-        // Background: theme gradient (bg1 -> bg2 -> bg3) or flat kit.fill.
-        if (dockPath != null) {
-            canvas.save();
-            canvas.clipPath(dockPath);
-        }
-        kit.fill.setShader(null);
-        kit.fill.setColor(surface);
-        canvas.drawRect(0, 0, width, height, kit.fill);
-        Shader gradient = kit.backgroundGradient(theme, width, height, kbTop, surface);
-        if (gradient != null) {
-            kit.fill.setShader(gradient);
-            canvas.drawRect(0, kbTop, width, height, kit.fill);
-            kit.fill.setShader(null);
-        }
-        if (dockPath != null) canvas.restore();
-
-        if (panelMode == PanelMode.LETTERS) {
-            drawToolbarAndCandidates(canvas, width, theme, metrics, surface, darkSurface);
-        } else {
-            drawPanelStrip(canvas, width, theme, metrics, surface, darkSurface);
-            if (panelMode == PanelMode.EMOJI && isEmojiSearchRowMode()) {
-                drawEmojiRibbon(canvas, width, theme, metrics, surface, darkSurface);
-            } else {
-                drawPanelContent(canvas, width, theme, metrics, surface, darkSurface);
-            }
-        }
-
-        float keysTop = kbTop + keyTopOffset();
-        float radiusPx = metrics.radiusDp * kit.density;
-        float insetX = metrics.insetXDp * kit.density;
-        float insetY = metrics.insetYDp * kit.density;
-        int keyShadow = ThemeRoles.keyShadowColor(darkSurface);
-        keyPainter.drawKeys(canvas, engine, layout, theme, metrics, surface, darkSurface,
-                panelMode == PanelMode.LETTERS, panelShowsLetterKeys(),
-                router.pressedKeyIndex(), router.accentKeyIndex(), router.accentActive(),
-                panelMode == PanelMode.EMOJI && !quickActions.active(),
-                keysTop, scaleX, scaleY, radiusPx, insetX, insetY, keyShadow,
-                punctuation, spaceLabelMode);
-
-        SwipeTrace trace = router.swipeTrace();
-        if (router.isSwiping() && trace.size() > 1) {
-            int traceColor = (theme.swipe >>> 24) != 0 ? theme.swipe
-                    : (theme.selectedFg >>> 24) != 0 ? theme.selectedFg
-                    : ThemeRoles.readable(surface, theme.keyFg);
-            kit.tracePaint.setColor(traceColor);
-            Path path = tracePath;
-            path.reset();
-            for (int i = 0; i < trace.size(); i++) {
-                float px = trace.x(i) * scaleX;
-                float py = keysTop + trace.y(i) * scaleY;
-                if (i == 0) path.moveTo(px, py);
-                else path.lineTo(px, py);
-            }
-            canvas.drawPath(path, kit.tracePaint);
-        }
-        int pressedKey = router.pressedKeyIndex();
-        if (pressedKey >= 0 && pressedKey < layout.keys.size() && !router.accentActive()) {
-            keyPainter.drawPreview(canvas, engine, layout.keys.get(pressedKey), theme,
-                    scaleX, scaleY, keysTop, width, boxedKeys, punctuation, spaceLabelMode);
-        }
-        if (router.accentActive() && !router.accentOptions().isEmpty()) {
-            keyPainter.drawAccentPopup(canvas, theme, router.accentRect(), router.accentOptions(),
-                    router.pressedAccent(), router.accentCols(), boxedKeys);
-        }
-        if (quickActions.active()) {
-            quickActions.draw(canvas, width, height, theme, surface, darkSurface);
-        }
-        if (dockPath != null) {
-            drawOneHandedDockEdge(canvas, dockPath, theme, surface, darkSurface);
-        }
-        canvas.restore();
-        long drawMs = elapsedMs(drawStart);
-        if (drawMs >= 8) logPerf("draw " + viewWidth + "x" + height + " " + drawMs + "ms");
+        renderer.draw(canvas);
     }
-
-    private Path oneHandedDockPath(float width, float height, String side) {
-        if (dockPath == null) dockPath = new Path();
-        if (dockPathWidth == width && dockPathHeight == height && dockPathSide.equals(side)) {
-            return dockPath;
-        }
-        float r = 14f * kit.density;
-        float[] radii = dockRadii;
-        if ("right".equals(side)) {
-            radii[0] = r; radii[1] = r;
-            radii[2] = 0f; radii[3] = 0f;
-            radii[4] = 0f; radii[5] = 0f;
-            radii[6] = 0f; radii[7] = 0f;
-        } else {
-            radii[0] = 0f; radii[1] = 0f;
-            radii[2] = r; radii[3] = r;
-            radii[4] = 0f; radii[5] = 0f;
-            radii[6] = 0f; radii[7] = 0f;
-        }
-        dockRect.set(0f, 0f, width, height);
-        dockPath.reset();
-        dockPath.addRoundRect(dockRect, radii, Path.Direction.CW);
-        dockPathWidth = width;
-        dockPathHeight = height;
-        dockPathSide = side;
-        return dockPath;
-    }
-
-    private void drawOneHandedDockEdge(Canvas canvas, Path dockPath, Engine.Theme theme,
-                                       int surface, boolean darkSurface) {
-        int outline = ThemeRoles.outlineColor(theme.keyFg, theme.hoverFg, surface, darkSurface);
-        kit.strokePaint.setColor(ThemeRoles.withAlpha(outline, 0x80));
-        kit.strokePaint.setStrokeWidth(1f * kit.density);
-        canvas.drawPath(dockPath, kit.strokePaint);
-    }
-
-    private void drawToolbarAndCandidates(Canvas canvas, float width, Engine.Theme theme,
-                                          ThemeRoles.Metrics metrics, int surface, boolean darkSurface) {
-        candidateStrip.beginFrame();
-        float top = toolbarH + 4f * kit.density;
-        float bottom = stripH - 4f * kit.density;
-        float radius = metrics.radiusDp * kit.density;
-        if (!feedbackText.isEmpty() && SystemClock.uptimeMillis() < feedbackUntil) {
-            candidateStrip.drawFeedback(canvas, kit, width, feedbackText, theme,
-                    surface, darkSurface, (top + bottom) / 2f);
-            return;
-        }
-        if (panelMode != PanelMode.LETTERS) return;
-        candidateStrip.draw(canvas, kit, width, engine, theme, surface, darkSurface,
-                top, bottom, radius);
-    }
-
-
 
     public void openAction(String action) {
         if (listener == null || action == null) return;
@@ -935,12 +769,7 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
 
     @Override
     public void showFeedback(String text) {
-        if (text == null || text.isEmpty()) return;
-        feedbackText = text;
-        feedbackUntil = SystemClock.uptimeMillis() + 1200L;
-        handler.removeCallbacks(clearFeedback);
-        handler.postDelayed(clearFeedback, 1200L);
-        invalidate();
+        renderer.showFeedback(text);
     }
 
 
@@ -978,36 +807,6 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
     public void toggleEmojiPanel() {
         if (panelMode == PanelMode.LETTERS) setPanelMode(PanelMode.EMOJI);
         else setPanelMode(PanelMode.LETTERS);
-    }
-
-    private void drawPanelStrip(Canvas canvas, float width, Engine.Theme theme,
-                                ThemeRoles.Metrics metrics, int surface, boolean darkSurface) {
-        candidateStrip.beginFrame();
-        emojiPanel.beginFrame();
-        if (!feedbackText.isEmpty() && SystemClock.uptimeMillis() < feedbackUntil) {
-            candidateStrip.drawFeedback(canvas, kit, width, feedbackText, theme,
-                    surface, darkSurface, stripH / 2f);
-            kit.textPaint.setAlpha(255);
-            return;
-        }
-        if (panelMode == PanelMode.EMOJI) {
-            emojiPanel.drawStrip(canvas, width, theme, surface, darkSurface);
-        }
-        kit.textPaint.setAlpha(255);
-    }
-
-    private void drawPanelContent(Canvas canvas, float width, Engine.Theme theme,
-                                  ThemeRoles.Metrics metrics, int surface, boolean darkSurface) {
-        if (panelMode == PanelMode.EMOJI) {
-            emojiPanel.drawContent(canvas, width, theme, surface, darkSurface);
-        } else if (panelMode == PanelMode.CLIPBOARD) {
-            clipboardPanel.drawContent(canvas, width, theme, surface, darkSurface);
-        }
-    }
-
-    private void drawEmojiRibbon(Canvas canvas, float width, Engine.Theme theme,
-                                 ThemeRoles.Metrics metrics, int surface, boolean darkSurface) {
-        emojiPanel.drawRibbon(canvas, width, theme, surface, darkSurface);
     }
 
     public String langCode() {
