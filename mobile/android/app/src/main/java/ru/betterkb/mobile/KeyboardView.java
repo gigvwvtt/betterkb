@@ -110,6 +110,7 @@ public class KeyboardView extends View {
     private List<String> accentOptions = new ArrayList<>();
     private final RectF accentRect = new RectF();
     private int pressedAccent = -1;
+    private int accentCols = 1;
     private Runnable longPressAccent;
 
     private boolean trackpadActive = false;
@@ -873,18 +874,74 @@ public class KeyboardView extends View {
         }
     }
 
+    private void openHoldPanel(int keyIdx, List<String> options) {
+        if (!isReady() || keyIdx < 0 || keyIdx >= engine.layout().keys.size()) return;
+        if (options == null || options.isEmpty()) return;
+        Engine.Key key = engine.layout().keys.get(keyIdx);
+        accentOptions = new ArrayList<>(options);
+        accentKeyIndex = keyIdx;
+        accentActive = true;
+        pressedAccent = -1;
+        int n = accentOptions.size();
+        int cols = Math.min(4, n);
+        int rows = (n + cols - 1) / cols;
+        accentCols = cols;
+        float cellW = 40f * density;
+        float cellH = 44f * density;
+        if (rows > 0) {
+            float maxCellH = (getHeight() - 8f * density) / rows;
+            if (maxCellH > 24f * density && cellH > maxCellH) cellH = maxCellH;
+        }
+        float maxCellW = (getWidth() - 8f * density) / cols;
+        if (maxCellW > 28f * density && cellW > maxCellW) cellW = maxCellW;
+        float popW = cols * cellW;
+        float popH = rows * cellH;
+        float scaleX = xScale();
+        float scaleY = yScale();
+        float cx = key.x * scaleX;
+        float kh = key.h * scaleY;
+        float keyTop = stripH + key.y * scaleY - kh / 2f;
+        float keyBottom = stripH + key.y * scaleY + kh / 2f;
+        float top = keyTop - popH - 4f * density;
+        if (top < 2f * density) top = keyBottom + 4f * density;
+        if (top + popH > getHeight() - 2f * density) top = Math.max(2f * density, getHeight() - popH - 2f * density);
+        float left = Math.max(4f * density, Math.min(getWidth() - popW - 4f * density, cx - popW / 2f));
+        if (left < 4f * density) left = 4f * density;
+        accentRect.set(left, top, left + popW, top + popH);
+        invalidate();
+    }
+
+    private int holdPanelIndex(float x, float y) {
+        int n = accentOptions.size();
+        if (n == 0 || accentActive == false) return -1;
+        int cols = Math.max(1, Math.min(accentCols, n));
+        int rows = (n + cols - 1) / cols;
+        float cw = accentRect.width() / cols;
+        float ch = accentRect.height() / rows;
+        if (x < accentRect.left || y < accentRect.top) return -1;
+        int col = (int) ((x - accentRect.left) / cw);
+        int row = (int) ((y - accentRect.top) / ch);
+        if (col < 0 || col >= cols || row < 0 || row >= rows) return -1;
+        int idx = row * cols + col;
+        return idx < n ? idx : -1;
+    }
+
     private void drawAccentPopup(Canvas canvas, Engine.Theme theme) {
         int n = accentOptions.size();
-        float cell = Math.max(36f * density, accentRect.height());
-        accentRect.set(0, accentRect.top, n * cell, accentRect.top + 42f * density);
-        float left = accentRect.left;
+        int cols = Math.max(1, Math.min(accentCols, n));
+        int rows = (n + cols - 1) / cols;
+        float cw = accentRect.width() / cols;
+        float ch = accentRect.height() / rows;
         fill.setColor(theme.buttonBg);
         canvas.drawRoundRect(accentRect, radius, radius, fill);
         textPaint.setTypeface(keyFont);
         textPaint.setTextSize(21f * density);
         textPaint.setTextAlign(Paint.Align.CENTER);
         for (int i = 0; i < n; i++) {
-            RectF r = new RectF(left + i * cell, accentRect.top, left + (i + 1) * cell, accentRect.bottom);
+            int row = i / cols;
+            int col = i % cols;
+            RectF r = new RectF(accentRect.left + col * cw, accentRect.top + row * ch,
+                    accentRect.left + (col + 1) * cw, accentRect.top + (row + 1) * ch);
             if (i == pressedAccent) {
                 fill.setColor(theme.actionBg);
                 canvas.drawRoundRect(r, radius, radius, fill);
@@ -1244,21 +1301,17 @@ public class KeyboardView extends View {
                             Engine.Key key = engine.layout().keys.get(keyIdx);
                             List<String> alts = Accents.get(getContext()).alternatives(langCode(), key.label);
                             if (alts.isEmpty()) return;
-                            accentOptions = alts;
-                            accentKeyIndex = keyIdx;
-                            accentActive = true;
-                            pressedAccent = -1;
-                            float scaleX = xScale();
-                            float scaleY = yScale();
-                            float kh = key.h * scaleY;
-                            float kw = key.w * scaleX;
-                            float cell = Math.max(36f * density, 36f * density);
-                            float popW = accentOptions.size() * cell;
-                            float cx = key.x * scaleX;
-                            float topY = stripH + key.y * scaleY - kh / 2f - 46f * density;
-                            float left = Math.max(4f * density, Math.min(getWidth() - popW - 4f * density, cx - popW / 2f));
-                            accentRect.set(left, Math.max(2f * density, topY), left + popW, Math.max(2f * density, topY) + 42f * density);
-                            invalidate();
+                            openHoldPanel(keyIdx, alts);
+                        };
+                        handler.postDelayed(longPressAccent, 300);
+                    }
+                    if (k.kind == 14) {
+                        final int keyIdx = downKeyIndex;
+                        longPressAccent = () -> {
+                            if (!tracking || swiping || !isReady() || keyIdx >= engine.layout().keys.size()) return;
+                            List<String> opts = new ArrayList<>();
+                            for (String symbol : PunctuationCycle.symbols()) opts.add(symbol);
+                            openHoldPanel(keyIdx, opts);
                         };
                         handler.postDelayed(longPressAccent, 300);
                     }
@@ -1295,10 +1348,7 @@ public class KeyboardView extends View {
                     return true;
                 }
                 if (accentActive) {
-                    float left = accentRect.left;
-                    float cell = accentRect.width() / Math.max(1, accentOptions.size());
-                    int idx = (int) ((x - left) / cell);
-                    pressedAccent = (idx >= 0 && idx < accentOptions.size()) ? idx : -1;
+                    pressedAccent = holdPanelIndex(x, y);
                     invalidate();
                     return true;
                 }
@@ -1451,9 +1501,12 @@ public class KeyboardView extends View {
                     int chosen = pressedAccent;
                     List<String> opts = accentOptions;
                     int keyIdx = accentKeyIndex;
+                    boolean punct = keyIdx >= 0 && keyIdx < engine.layout().keys.size()
+                            && engine.layout().keys.get(keyIdx).kind == 14;
                     resetTouch();
                     if (chosen >= 0 && chosen < opts.size()) {
-                        engine.insertAccent(opts.get(chosen));
+                        if (punct) engine.tap(opts.get(chosen));
+                        else engine.insertAccent(opts.get(chosen));
                     } else if (keyIdx >= 0 && keyIdx < engine.layout().keys.size()) {
                         engine.tap(engine.layout().keys.get(keyIdx).label);
                     }

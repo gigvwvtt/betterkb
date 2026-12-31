@@ -7,6 +7,10 @@ public final class PunctuationCycle {
     };
     private int index = 0;
 
+    public static String[] symbols() {
+        return SYMBOLS.clone();
+    }
+
     public String current() {
         return SYMBOLS[index];
     }
