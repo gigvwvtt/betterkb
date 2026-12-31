@@ -21,10 +21,10 @@ tags:
     id: debug_state_summary
     text: "(?s).*panel emoji.*"
 - tapOn:
-    id: debug_keyboard
+    id: debug_keyboard_view
     point: "8.3%, 40%"
 - assertVisible:
-    id: debug_input
+    id: debug_edit_text
     text: "[^A-Za-zА-Яа-я0-9 ]+"
 - takeScreenshot: emoji_categories_grid
 - runFlow:
@@ -54,22 +54,22 @@ tags:
     env:
       ACTION: debug_action_panel_emoji
 - tapOn:
-    id: debug_keyboard
+    id: debug_keyboard_view
     point: "50%, 7%"
 - tapOn:
-    id: debug_keyboard
+    id: debug_keyboard_view
     point: "32%, 51.2%"
 - tapOn:
-    id: debug_keyboard
+    id: debug_keyboard_view
     point: "59%, 58.9%"
 - tapOn:
-    id: debug_keyboard
+    id: debug_keyboard_view
     point: "50%, 66.5%"
 - tapOn:
-    id: debug_keyboard
+    id: debug_keyboard_view
     point: "9.65%, 23.3%"
 - assertVisible:
-    id: debug_input
+    id: debug_edit_text
     text: "[^A-Za-zА-Яа-я0-9 ]+"
 - takeScreenshot: emoji_split_search
 - runFlow:
@@ -105,23 +105,23 @@ tags:
     env:
       ACTION: debug_action_panel_emoji
 - tapOn:
-    id: debug_keyboard
+    id: debug_keyboard_view
     point: "50%, 7%"
 # Row search adds a 36dp ribbon, shifting the keyboard keys down.
 - tapOn:
-    id: debug_keyboard
+    id: debug_keyboard_view
     point: "32%, 36%"
 - tapOn:
-    id: debug_keyboard
+    id: debug_keyboard_view
     point: "59%, 54.5%"
 - tapOn:
-    id: debug_keyboard
+    id: debug_keyboard_view
     point: "50%, 73%"
 - tapOn:
-    id: debug_keyboard
+    id: debug_keyboard_view
     point: "6.3%, 19.5%"
 - assertVisible:
-    id: debug_input
+    id: debug_edit_text
     text: "[^A-Za-zА-Яа-я0-9 ]+"
 - takeScreenshot: emoji_row_search
 - runFlow:

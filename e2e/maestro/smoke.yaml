@@ -9,9 +9,9 @@ tags:
     id: debug_state_summary
     text: "(?s).*panel letters.*"
 - assertVisible:
-    id: debug_input
+    id: debug_edit_text
 - assertVisible:
-    id: debug_keyboard
+    id: debug_keyboard_view
 - assertVisible:
     id: debug_controls_toggle
 - assertVisible:

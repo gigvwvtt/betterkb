@@ -17,7 +17,7 @@ accessibility and debug-screen controls. The pilot replaces the growing
 
 `DebugActivity` has a debug-only deep link, `betterkb-debug://open`, so flows
 open it with `openLink`. Stable IDs added in the debug source set are
-`debug_input` (test field) and `debug_keyboard` (the keyboard `Canvas` view).
+`debug_edit_text` (test field) and `debug_keyboard_view` (the keyboard `Canvas` view).
 All existing debug controls keep their IDs and content descriptions; the state
 summary is `debug_state_summary`.
 
@@ -55,7 +55,7 @@ APK, installs Maestro CLI, and runs the flows on the API 35 emulator. Choose a
 | Flow | Tags | Covers |
 |---|---|---|
 | `smoke.yaml` | `smoke`, `pilot` | Open debug screen, wait for engine summary, assert debug field/keyboard/controls. |
-| `typing_candidates.yaml` | `typing`, `candidates`, `pilot` | Tap `прив` on the RU canvas keyboard, tap the center candidate, flick the candidate strip, verify `debug_input`, clear and reset defaults. |
+| `typing_candidates.yaml` | `typing`, `candidates`, `pilot` | Tap `прив` on the RU canvas keyboard, tap the center candidate, flick the candidate strip, verify `debug_edit_text`, clear and reset defaults. |
 | `emoji_panels.yaml` | `emoji`, `panels`, `pilot` | Insert from category grid, split search and row search under `flag_emoji_search_split` / `flag_emoji_search_row`, verify panel state, screenshots, restore flags. |
 | `clipboard.yaml` | `clipboard`, `panels`, `pilot` | Seed clips, pin and insert a clip with `flag_clipboard_pro`, swipe-delete a card, assert clip counts, clear clips and restore. |
 | `quick_actions_settings.yaml` | `quick-actions`, `settings`, `pilot` | Toggle one-handed and incognito flags, language, size, side, slide modifiers and incognito setting; assert summary changes; open/close quick actions overlay; reset defaults. |
@@ -68,10 +68,10 @@ restores the pre-run state files on a real device.
 ## Maestro limitations
 
 - Maestro is black-box accessibility: `KeyboardView` is a single `Canvas` view
-  (`contentDescription: "betterkb keyboard"`, debug id `debug_keyboard`). Keys,
+  (`contentDescription: "betterkb keyboard"`, debug id `debug_keyboard_view`). Keys,
   candidates, emoji grid cells, clipboard cards and quick action items have no
   individual accessibility nodes. Flow coordinates are percentages relative to
-  `debug_keyboard` and are tuned for the Pixel 6 profile (~411dp width, 1080 x
+  `debug_keyboard_view` and are tuned for the Pixel 6 profile (~411dp width, 1080 x
   2400). Dynamic elements and settings use debug-screen IDs/text first.
 - No multi-touch injection: two-finger tap/flick, two-finger dock and Caps
   hold are JUnit/instrumentation territory. Do not fake them in Maestro.

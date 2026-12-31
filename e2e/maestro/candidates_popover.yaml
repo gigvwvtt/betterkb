@@ -12,10 +12,10 @@ tags:
     env:
       ACTION: debug_action_clear_field
 - tapOn:
-    id: debug_input
+    id: debug_edit_text
 - inputText: "прив"
 - assertVisible:
-    id: debug_input
+    id: debug_edit_text
     text: "прив"
 
 - runFlow: subflows/scroll_to_top.yaml
@@ -39,7 +39,7 @@ tags:
 - tapOn: "привет"
 - assertNotVisible: "Candidates"
 - assertVisible:
-    id: debug_input
+    id: debug_edit_text
     text: "привет.*"
 
 - runFlow:

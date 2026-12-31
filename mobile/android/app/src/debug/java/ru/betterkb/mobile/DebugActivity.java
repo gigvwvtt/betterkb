@@ -154,7 +154,7 @@ public class DebugActivity extends Activity {
         buildDebugControls(root);
 
         editText = new EditText(this);
-        editText.setId(R.id.debug_input);
+        editText.setId(R.id.debug_edit_text);
         editText.setHint(R.string.debug_test_hint);
         editText.setHintTextColor(0xFF64748B);
         editText.setTextColor(Color.WHITE);
@@ -206,7 +206,7 @@ public class DebugActivity extends Activity {
         toolbar.addView(themeButton, lpWrapWrap(0));
 
         keyboardView = new KeyboardView(this);
-        keyboardView.setId(R.id.debug_keyboard);
+        keyboardView.setId(R.id.debug_keyboard_view);
         keyboardView.setListener(new KeyboardView.Listener() {
             @Override
             public void onTextChanged(String text) {

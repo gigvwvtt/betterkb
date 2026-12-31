@@ -12,32 +12,32 @@ tags:
     env:
       ACTION: debug_action_clear_field
 
-# Tap п, р, и, в on the RU canvas keyboard (key centers relative to debug_keyboard).
+# Tap п, р, и, в on the RU canvas keyboard (key centers relative to debug_keyboard_view).
 - tapOn:
-    id: debug_keyboard
+    id: debug_keyboard_view
     point: "40.9%, 47%"
 - tapOn:
-    id: debug_keyboard
+    id: debug_keyboard_view
     point: "50%, 47%"
 - tapOn:
-    id: debug_keyboard
+    id: debug_keyboard_view
     point: "50%, 68%"
 - tapOn:
-    id: debug_keyboard
+    id: debug_keyboard_view
     point: "22.7%, 47%"
 - assertVisible:
-    id: debug_input
+    id: debug_edit_text
     text: "прив"
 
 # Tap the center candidate slot (candidates[0]).
 - tapOn:
-    id: debug_keyboard
+    id: debug_keyboard_view
     point: "50%, 7%"
 - assertNotVisible:
-    id: debug_input
+    id: debug_edit_text
     text: "прив"
 - assertVisible:
-    id: debug_input
+    id: debug_edit_text
     text: ".+"
 
 - runFlow:
@@ -45,33 +45,33 @@ tags:
     env:
       ACTION: debug_action_clear_field
 - tapOn:
-    id: debug_keyboard
+    id: debug_keyboard_view
     point: "40.9%, 47%"
 - tapOn:
-    id: debug_keyboard
+    id: debug_keyboard_view
     point: "50%, 47%"
 - tapOn:
-    id: debug_keyboard
+    id: debug_keyboard_view
     point: "50%, 68%"
 - tapOn:
-    id: debug_keyboard
+    id: debug_keyboard_view
     point: "22.7%, 47%"
 - assertVisible:
-    id: debug_input
+    id: debug_edit_text
     text: "прив"
 
 # Downward flick on the candidate strip cycles the candidate.
 - swipe:
     from:
-      id: debug_keyboard
+      id: debug_keyboard_view
       point: "50%, 7%"
     direction: DOWN
     duration: 250
 - assertNotVisible:
-    id: debug_input
+    id: debug_edit_text
     text: "прив"
 - assertVisible:
-    id: debug_input
+    id: debug_edit_text
     text: ".+"
 
 - runFlow:
