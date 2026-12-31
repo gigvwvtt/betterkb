@@ -131,19 +131,22 @@ priv fn log_autocorrect(mut k: Keyboard, typed: str, known: bool, typed_count: u
 }
 
 fn apply_correction(mut k: Keyboard, start: u64, end: u64, word: str, lc: str, best: str, learn: bool, context_before: str) -> bool {
-    let corrected = preserve_case(word, lc, best)
+    let corrected = preserve_case(word.clone(), lc, best)
     if corrected == word {
         return false
     }
-    k.editor.replace_range(start, end, corrected.clone())
+    let suffix = quote_suffix_at(k.editor.text.clone(), end)
+    let suffix_len = kb.text.char_count(suffix.clone())
+    let with_quotes = reattach_trailing_quotes(corrected.clone(), suffix.clone())
+    k.editor.replace_range(start, end + suffix_len, with_quotes.clone())
     if learn && can_learn(k) {
         kb.swipe_rank.record_typed_choice(mut k.choices, context_before, word, corrected)
     }
     k.has_autocorrect = true
     k.autocorrect_start = start
-    k.autocorrect_end = start + kb.text.char_count(corrected)
-    k.autocorrect_from = word.clone()
-    k.autocorrect_to = corrected
+    k.autocorrect_end = start + kb.text.char_count(with_quotes.clone())
+    k.autocorrect_from = "${word}${suffix}"
+    k.autocorrect_to = with_quotes
     true
 }
 

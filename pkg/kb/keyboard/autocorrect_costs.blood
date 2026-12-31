@@ -329,11 +329,11 @@ fn edit_cost_profile_spatial(typed_lc: str, cand_lc: str, spatial_cost: u64) -> 
             let b = qb[j - 1]
             let sub: u64 = if same_edit_cp(a, b) { 0 } else { substitution_cost_for(a, b, spatial_cost) }
             let mut_v = prev[j - 1] + sub
-            let omit = prev[j] + omission_cost_for(b)
+            let omit = cur[j - 1] + omission_cost_for(b)
             if omit < mut_v {
                 mut_v = omit
             }
-            let ins = cur[j - 1] + insertion_cost_for(a)
+            let ins = prev[j] + insertion_cost_for(a)
             if ins < mut_v {
                 mut_v = ins
             }

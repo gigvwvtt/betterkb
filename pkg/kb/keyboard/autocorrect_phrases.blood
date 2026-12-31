@@ -197,6 +197,16 @@ pub fn quote_aware_word_bounds(text: str, cursor: u64) -> (u64, u64) {
     (mut_start, mut_end)
 }
 
+pub fn quote_suffix_at(text: str, char_pos: u64) -> str {
+    let n = kb.text.char_count(text)
+    let mut_i = if char_pos > n { n } else { char_pos }
+    let start = mut_i
+    while mut_i < n && is_quote_cp(kb.text.cp_index(text, mut_i)) {
+        mut_i += 1
+    }
+    kb.text.char_slice(text, start, mut_i)
+}
+
 pub fn split_trailing_quotes(s: str) -> (str, str) {
     let n = kb.text.char_count(s)
     let cut = trim_trailing_quotes_end(s.clone(), n)
