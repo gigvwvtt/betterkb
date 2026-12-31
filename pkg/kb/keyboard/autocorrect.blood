@@ -135,9 +135,9 @@ fn apply_correction(mut k: Keyboard, start: u64, end: u64, word: str, lc: str, b
     if corrected == word {
         return false
     }
-    let suffix = quote_suffix_at(k.editor.text.clone(), end)
-    let suffix_len = kb.text.char_count(suffix.clone())
-    let with_quotes = reattach_trailing_quotes(corrected.clone(), suffix.clone())
+    let suffix_len = if k.editor.sel_end > end { k.editor.sel_end - end } else { 0 }
+    let suffix = if suffix_len > 0 { kb.text.char_slice(k.editor.text, end, k.editor.sel_end) } else { "" }
+    let with_quotes = reattach_trailing_quotes(corrected.clone(), suffix)
     k.editor.replace_range(start, end + suffix_len, with_quotes.clone())
     if learn && can_learn(k) {
         kb.swipe_rank.record_typed_choice(mut k.choices, context_before, word, corrected)

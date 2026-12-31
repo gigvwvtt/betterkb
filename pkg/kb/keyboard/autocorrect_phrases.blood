@@ -172,6 +172,50 @@ fn trim_trailing_quotes_end(text: str, cursor: u64) -> u64 {
     mut_i
 }
 
+fn is_word_core_cp(c: u32) -> bool {
+    kb.text.is_letter_cp(c) || kb.text.is_digit_cp(c) || is_hyphen_cp(c) || is_apostrophe_cp(c)
+}
+
+/// Quote-aware word core bounds using a byte cursor offset. Runs in word
+/// length time so the keyboard hot path never scans the whole document.
+pub fn quote_aware_word_bounds_at(text: str, cursor: u64, end_b: u64) -> (u64, u64) {
+    let mut_end_b = if end_b > text.len() { text.len() } else { end_b }
+    let mut_end_i = cursor
+    while mut_end_b > 0 {
+        let p = kb.text.prev_boundary(text, mut_end_b)
+        let c = std.text.decode_char(text, p).c
+        if !is_quote_cp(c) {
+            break
+        }
+        mut_end_b = p
+        if mut_end_i > 0 {
+            mut_end_i -= 1
+        }
+    }
+    let mut_start_i = mut_end_i
+    let mut_at = mut_end_b
+    while mut_start_i > 0 && mut_at > 0 {
+        let p = kb.text.prev_boundary(text, mut_at)
+        let c = std.text.decode_char(text, p).c
+        if !is_word_core_cp(c) {
+            break
+        }
+        if is_apostrophe_cp(c) {
+            if p == 0 {
+                break
+            }
+            let pp = kb.text.prev_boundary(text, p)
+            let pc = std.text.decode_char(text, pp).c
+            if !is_word_core_cp(pc) {
+                break
+            }
+        }
+        mut_start_i -= 1
+        mut_at = p
+    }
+    (mut_start_i, mut_end_i)
+}
+
 /// Word core bounds before the cursor. Leading and trailing quote characters
 /// are excluded so correction replaces only the word and leaves quotes in
 /// place. Internal apostrophes stay inside the core.
@@ -181,36 +225,21 @@ pub fn quote_aware_word_bounds(text: str, cursor: u64) -> (u64, u64) {
     if mut_cursor == 0 {
         return (0, 0)
     }
-    let mut_end = trim_trailing_quotes_end(text, mut_cursor)
-    let mut_start = mut_end
-    while mut_start > 0 {
-        let c = kb.text.cp_index(text, mut_start - 1)
-        if kb.text.is_letter_cp(c) || kb.text.is_digit_cp(c) || is_hyphen_cp(c) || is_apostrophe_cp(c) {
-            mut_start -= 1
-        } else {
-            break
-        }
+    let end_b = if mut_cursor >= n {
+        text.len()
+    } else {
+        kb.text.char_to_byte(text, mut_cursor)
     }
-    while mut_start < mut_end && is_quote_cp(kb.text.cp_index(text, mut_start)) {
-        mut_start += 1
-    }
-    (mut_start, mut_end)
-}
-
-pub fn quote_suffix_at(text: str, char_pos: u64) -> str {
-    let n = kb.text.char_count(text)
-    let mut_i = if char_pos > n { n } else { char_pos }
-    let start = mut_i
-    while mut_i < n && is_quote_cp(kb.text.cp_index(text, mut_i)) {
-        mut_i += 1
-    }
-    kb.text.char_slice(text, start, mut_i)
+    quote_aware_word_bounds_at(text, mut_cursor, end_b)
 }
 
 pub fn split_trailing_quotes(s: str) -> (str, str) {
     let n = kb.text.char_count(s)
-    let cut = trim_trailing_quotes_end(s.clone(), n)
-    (kb.text.char_slice(s.clone(), 0, cut), kb.text.char_slice(s, cut, n))
+    let mut_cut = n
+    while mut_cut > 0 && is_quote_cp(kb.text.cp_index(s, mut_cut - 1)) {
+        mut_cut -= 1
+    }
+    (kb.text.char_slice(s.clone(), 0, mut_cut), kb.text.char_slice(s, mut_cut, n))
 }
 
 fn has_apostrophe(s: str) -> bool {
