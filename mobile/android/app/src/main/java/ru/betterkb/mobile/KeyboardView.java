@@ -71,9 +71,8 @@ public class KeyboardView extends View {
     private final float density;
     private final float toolbarH;
     private final float stripH;
-    private final float radius;
-    private final float insets;
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint tracePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
@@ -160,8 +159,7 @@ public class KeyboardView extends View {
         density = context.getResources().getDisplayMetrics().density;
         toolbarH = 0f;
         stripH = 30f * density;
-        radius = 8f * density;
-        insets = 2.2f * density;
+        strokePaint.setStyle(Paint.Style.STROKE);
         touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
         setFocusable(false);
         tracePaint.setStyle(Paint.Style.STROKE);
@@ -572,46 +570,76 @@ public class KeyboardView extends View {
         }
         Engine.Layout layout = engine.layout();
         Engine.Theme theme = engine.theme();
+        ThemeRoles.Family family = ThemeRoles.family(theme.style, theme.extra);
+        ThemeRoles.Metrics metrics = ThemeRoles.metrics(family, boxedKeys);
+        boolean darkSurface = ThemeRoles.isDarkSurface(theme.bg1, theme.dark, theme.companionIsDark);
+        int surface = ThemeRoles.surfaceColor(theme.bg1, theme.bg2, darkSurface);
         float scaleX = width / (layout.width > 0f ? layout.width : 1000f);
         float scaleY = width / layoutWidth() * sizeScale;
         float kbTop = stripH;
 
         // Background: theme gradient (bg1 -> bg2 -> bg3) or flat fill.
         fill.setShader(null);
-        fill.setColor(theme.bg1);
+        fill.setColor(surface);
         canvas.drawRect(0, 0, width, height, fill);
-        if (theme.style == null || !"flat".equals(theme.style)) {
-            int c3 = theme.bg3 != 0 ? theme.bg3 : theme.bg2;
+        int stop2 = ThemeRoles.gradientStop(theme.bg2, surface, surface);
+        int stop3 = ThemeRoles.gradientStop(theme.bg3, stop2, stop2);
+        if (ThemeRoles.shouldDrawGradient(metrics.gradient, surface, stop2, stop3)) {
             fill.setShader(new LinearGradient(0, kbTop, 0, height,
-                    new int[]{theme.bg1, theme.bg2, c3}, new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+                    new int[]{surface, stop2, stop3}, new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
             canvas.drawRect(0, kbTop, width, height, fill);
             fill.setShader(null);
         }
 
-        drawToolbarAndCandidates(canvas, width, theme);
+        drawToolbarAndCandidates(canvas, width, theme, metrics, surface, darkSurface);
 
+        float radiusPx = metrics.radiusDp * density;
+        float insetX = metrics.insetXDp * density;
+        float insetY = metrics.insetYDp * density;
+        int keyShadow = ThemeRoles.keyShadowColor(darkSurface);
         for (int i = 0; i < layout.keys.size(); i++) {
             Engine.Key key = layout.keys.get(i);
             float kx = key.x * scaleX;
             float ky = kbTop + key.y * scaleY;
             float kw = key.w * scaleX;
             float kh = key.h * scaleY;
-            rect.set(kx - kw / 2f + insets, ky - kh / 2f + insets,
-                    kx + kw / 2f - insets, ky + kh / 2f - insets);
+            float ix = Math.min(insetX, kw * 0.18f);
+            float iy = Math.min(insetY, kh * 0.18f);
+            rect.set(kx - kw / 2f + ix, ky - kh / 2f + iy,
+                    kx + kw / 2f - ix, ky + kh / 2f - iy);
             boolean pressed = i == pressedKeyIndex || (i == accentKeyIndex && accentActive);
-            boolean flat = !boxedKeys && (key.kind == 1 || key.kind == 2 || key.kind == 6 || key.kind == 15
-                    || key.kind == 13 || key.kind == 14 || key.kind == 3 || key.kind == 17
-                    || (key.kind == 5 && theme.prefersNoSpaceShape && !pressed));
-            int bg = flat && !pressed ? theme.bg1 : keyBackground(key, theme, pressed);
-            if (!flat || pressed) {
-                fill.setColor(bg);
-                canvas.drawRoundRect(rect, radius, radius, fill);
+            boolean drawCap;
+            if (key.kind == 5) {
+                drawCap = !theme.prefersNoSpaceShape || pressed;
+            } else if (key.kind == 1) {
+                drawCap = metrics.letterKeycaps || pressed;
+            } else {
+                drawCap = metrics.buttonKeycaps || pressed;
             }
-            drawKeyLabel(canvas, key, rect, theme, bg, layout, false);
+            int bg = drawCap ? keyBackground(key, theme, pressed, surface, darkSurface) : surface;
+            if (drawCap) {
+                if (metrics.shadowHeightDp > 0f && !metrics.outline) {
+                    float sh = metrics.shadowHeightDp * density;
+                    fill.setColor(keyShadow);
+                    canvas.drawRoundRect(rect.left, rect.top + sh, rect.right, rect.bottom + sh,
+                            radiusPx, radiusPx, fill);
+                }
+                fill.setColor(bg);
+                canvas.drawRoundRect(rect, radiusPx, radiusPx, fill);
+                if (metrics.outline) {
+                    strokePaint.setColor(ThemeRoles.outlineColor(theme.keyFg, theme.hoverFg, bg, darkSurface));
+                    strokePaint.setStrokeWidth(1f * density);
+                    canvas.drawRoundRect(rect, radiusPx, radiusPx, strokePaint);
+                }
+            }
+            drawKeyLabel(canvas, key, rect, theme, bg, layout, false, darkSurface);
         }
 
         if (swiping && trace.size() > 1) {
-            tracePaint.setColor(theme.swipe);
+            int traceColor = (theme.swipe >>> 24) != 0 ? theme.swipe
+                    : (theme.selectedFg >>> 24) != 0 ? theme.selectedFg
+                    : ThemeRoles.readable(surface, theme.keyFg);
+            tracePaint.setColor(traceColor);
             Path path = new Path();
             boolean first = true;
             for (float[] p : trace) {
@@ -637,6 +665,9 @@ public class KeyboardView extends View {
     private void drawKeyPreview(Canvas canvas, Engine.Key key, Engine.Layout layout,
                                 Engine.Theme theme, float scaleX, float scaleY, float kbTop) {
         if (key.kind == 5) return;
+        ThemeRoles.Family family = ThemeRoles.family(theme.style, theme.extra);
+        ThemeRoles.Metrics metrics = ThemeRoles.metrics(family, boxedKeys);
+        boolean darkSurface = ThemeRoles.isDarkSurface(theme.bg1, theme.dark, theme.companionIsDark);
         float kx = key.x * scaleX;
         float ky = kbTop + key.y * scaleY;
         float popW = Math.max(42f * density, key.w * scaleX * 0.9f);
@@ -645,22 +676,27 @@ public class KeyboardView extends View {
         float top = ky - key.h * scaleY / 2f - popH - 4f * density;
         if (top < kbTop + 2f * density) top = kbTop + 2f * density;
         rect.set(left, top, left + popW, top + popH);
-        int bg = theme.hoverBg;
-        if ((bg >>> 24) == 0) bg = blend(theme.bg1, theme.actionBg, 0.5f);
+        int bg = ThemeRoles.hoverPopupBg(theme.hoverBg, theme.buttonBg, theme.bg1, darkSurface);
+        float r = Math.max(1f, metrics.hoverRadiusDp) * density;
+        int shadow = ThemeRoles.keyShadowColor(darkSurface);
         fill.setShader(null);
-        fill.setColor(0x55000000);
-        canvas.drawRoundRect(left + 1f * density, top + 2f * density,
-                left + popW + 1f * density, top + popH + 2f * density, 3f * density, 3f * density, fill);
+        fill.setColor(shadow);
+        canvas.drawRoundRect(left, top + 2.5f * density, left + popW, top + popH + 2.5f * density, r, r, fill);
+        fill.setColor(ThemeRoles.withAlpha(shadow, 0x55));
+        canvas.drawRoundRect(left + 0.5f * density, top + 1.25f * density,
+                left + popW + 0.5f * density, top + popH + 1.25f * density, r, r, fill);
         fill.setColor(bg);
-        canvas.drawRoundRect(rect, 3f * density, 3f * density, fill);
-        drawKeyLabel(canvas, key, rect, theme, bg, layout, true);
+        canvas.drawRoundRect(rect, r, r, fill);
+        drawKeyLabel(canvas, key, rect, theme, bg, layout, true, darkSurface);
     }
 
-    private void drawToolbarAndCandidates(Canvas canvas, int width, Engine.Theme theme) {
+    private void drawToolbarAndCandidates(Canvas canvas, int width, Engine.Theme theme,
+                                          ThemeRoles.Metrics metrics, int surface, boolean darkSurface) {
         toolbarRects.clear();
         candidateRects.clear();
         float top = toolbarH + 4f * density;
         float bottom = stripH - 4f * density;
+        float radius = metrics.radiusDp * density;
 
         // Toolbar row: language pill + six extension buttons.
         if (toolbarH > 0f) {
@@ -670,12 +706,15 @@ public class KeyboardView extends View {
         float b = toolbarH - 3f * density;
         RectF lang = new RectF(x, t, x + 50f * density, b);
         toolbarRects.add(lang);
-        fill.setColor(pressedToolbar == 0 ? theme.actionBg : theme.buttonBg);
+        int langBg = solidOrFallback(pressedToolbar == 0 ? theme.actionBg : theme.buttonBg,
+                pressedToolbar == 0 ? ThemeRoles.keycapFallback(surface, theme.keyFg, darkSurface)
+                        : ThemeRoles.buttonFallback(surface, theme.keyFg, darkSurface), surface);
+        fill.setColor(langBg);
         canvas.drawRoundRect(lang, radius, radius, fill);
         textPaint.setTypeface(boldFont);
         textPaint.setTextSize(12f * density);
         textPaint.setTextAlign(Paint.Align.CENTER);
-        textPaint.setColor(readableOn(pressedToolbar == 0 ? theme.actionBg : theme.buttonBg,
+        textPaint.setColor(readableOn(langBg,
                 pressedToolbar == 0 ? theme.actionFg : theme.buttonFg, theme));
         drawCentered(canvas, "ru".equals(engine.lang()) ? "РУ" : "EN", lang.centerX(), lang.centerY(), textPaint);
         x = lang.right + 4f * density;
@@ -686,12 +725,15 @@ public class KeyboardView extends View {
             RectF r = new RectF(x, t, x + btnW, b);
             toolbarRects.add(r);
             boolean active = extensionsActive(TOOLBAR_ACTIONS[i]);
-            fill.setColor(pressedToolbar == i ? theme.actionBg : (active ? theme.keyBg : theme.buttonBg));
+            int rawBg = pressedToolbar == i ? theme.actionBg : (active ? theme.keyBg : theme.buttonBg);
+            int btnBg = solidOrFallback(rawBg,
+                    ThemeRoles.buttonFallback(surface, theme.keyFg, darkSurface), surface);
+            fill.setColor(btnBg);
             canvas.drawRoundRect(r, radius, radius, fill);
             textPaint.setTypeface(iconFont);
             textPaint.setTextSize(17f * density);
             textPaint.setTextAlign(Paint.Align.CENTER);
-            textPaint.setColor(readableOn(pressedToolbar == i ? theme.actionBg : (active ? theme.keyBg : theme.buttonBg),
+            textPaint.setColor(readableOn(btnBg,
                     pressedToolbar == i ? theme.actionFg : theme.buttonFg, theme));
             drawCentered(canvas, icons[i - 1], r.centerX(), r.centerY(), textPaint);
             x += btnW + gap;
@@ -704,8 +746,9 @@ public class KeyboardView extends View {
         textPaint.setTypeface(keyFont);
         textPaint.setTextAlign(Paint.Align.LEFT);
         textPaint.setTextSize(17f * density);
+        int selectedColor = ThemeRoles.candidateColor(theme.selectedFg, theme.keyFg, surface, darkSurface);
+        int suggestionColor = ThemeRoles.candidateColor(theme.suggestionFg, theme.keyFg, surface, darkSurface);
         List<String> candidates = engine.candidates();
-        boolean drawn = false;
         for (int i = 0; i < candidates.size() && i < 6; i++) {
             String c = candidates.get(i);
             if (c == null || c.isEmpty()) continue;
@@ -716,14 +759,12 @@ public class KeyboardView extends View {
             if (cx + cw > limit) break;
             RectF r = new RectF(cx, top, cx + cw, bottom);
             candidateRects.add(r);
-            textPaint.setColor(i == 0 ? theme.selectedFg : theme.suggestionFg);
-            textPaint.setColor(readableOn(theme.bg1, textPaint.getColor(), theme));
+            textPaint.setColor(i == 0 ? selectedColor : suggestionColor);
             canvas.save();
             canvas.clipRect(r.left + 8f * density, r.top, r.right - 8f * density, r.bottom);
             drawCenteredLeft(canvas, c, r.left + 11f * density, r.centerY(), textPaint);
             canvas.restore();
             cx += cw + 2f * density;
-            drawn = true;
         }
     }
 
@@ -737,20 +778,30 @@ public class KeyboardView extends View {
         }
     }
 
-    private int keyBackground(Engine.Key key, Engine.Theme theme, boolean pressed) {
+    private static int solidOrFallback(int color, int fallback, int surface) {
+        if ((color >>> 24) == 0) return fallback;
+        return ThemeRoles.compositeOver(color, surface);
+    }
+
+    private int keyBackground(Engine.Key key, Engine.Theme theme, boolean pressed,
+                               int surface, boolean darkSurface) {
         int bg;
         switch (key.kind) {
             case 1: // Letter
-                bg = theme.keyBg;
+                bg = solidOrFallback(theme.keyBg,
+                        ThemeRoles.keycapFallback(surface, theme.keyFg, darkSurface), surface);
                 break;
             case 2: // Shift
-                bg = engine.shiftActive() ? theme.actionBg : theme.buttonBg;
+                bg = solidOrFallback(engine.shiftActive() ? theme.actionBg : theme.buttonBg,
+                        ThemeRoles.buttonFallback(surface, theme.keyFg, darkSurface), surface);
                 break;
             case 3: // Enter
-                bg = theme.actionBg;
+                bg = solidOrFallback(theme.actionBg,
+                        ThemeRoles.keycapFallback(surface, theme.keyFg, darkSurface), surface);
                 break;
             case 5: // Space
-                bg = theme.spaceBg;
+                bg = solidOrFallback(theme.spaceBg,
+                        ThemeRoles.spaceFallback(surface, theme.keyFg, darkSurface), surface);
                 break;
             case 6: // Delete
             case 15: // Numbers
@@ -758,22 +809,18 @@ public class KeyboardView extends View {
             case 13: // Magic comma
             case 14: // Punctuation
             default:
-                bg = theme.buttonBg;
+                bg = solidOrFallback(theme.buttonBg,
+                        ThemeRoles.buttonFallback(surface, theme.keyFg, darkSurface), surface);
                 break;
         }
         if (pressed) {
-            int hover = theme.hoverBg;
-            if ((hover >>> 24) != 0) {
-                bg = blend(bg, hover, 0.55f);
-            } else {
-                bg = blend(bg, theme.actionBg, 0.30f);
-            }
+            bg = ThemeRoles.pressedBg(bg, theme.hoverBg, theme.actionBg, surface);
         }
         return bg;
     }
 
     private void drawKeyLabel(Canvas canvas, Engine.Key key, RectF r, Engine.Theme theme,
-                              int bg, Engine.Layout layout, boolean hover) {
+                              int bg, Engine.Layout layout, boolean hover, boolean darkSurface) {
         String label = key.label;
         String shown;
         float size = 22f * density;
@@ -861,7 +908,10 @@ public class KeyboardView extends View {
                 preferred = theme.buttonFg;
                 break;
         }
-        if (hover && theme.hoverFg != 0) preferred = theme.hoverFg;
+        if (hover && (theme.hoverFg >>> 24) != 0) preferred = theme.hoverFg;
+        if ((preferred >>> 24) == 0) {
+            preferred = darkSurface ? 0xFFFFFFFF : 0xFF111827;
+        }
         textPaint.setTypeface(tf);
         textPaint.setTextSize(size);
         textPaint.setTextAlign(Paint.Align.CENTER);
@@ -871,8 +921,7 @@ public class KeyboardView extends View {
             textPaint.setTypeface(keyFont);
             textPaint.setTextSize(11f * density);
             textPaint.setTextAlign(Paint.Align.RIGHT);
-            int hintColor = theme.keyFg;
-            hintColor = (hintColor & 0x00FFFFFF) | 0x80000000;
+            int hintColor = ThemeRoles.hintColor(theme.keyFg, theme.suggestionFg);
             textPaint.setColor(readableOn(bg, hintColor, theme));
             canvas.drawText(key.hint, r.right - 5f * density, r.top + 14f * density, textPaint);
         }
@@ -937,23 +986,43 @@ public class KeyboardView extends View {
         int rows = (n + cols - 1) / cols;
         float cw = accentRect.width() / cols;
         float ch = accentRect.height() / rows;
-        fill.setColor(theme.buttonBg);
-        canvas.drawRoundRect(accentRect, radius, radius, fill);
+        ThemeRoles.Metrics metrics = ThemeRoles.metrics(
+                ThemeRoles.family(theme.style, theme.extra), boxedKeys);
+        boolean darkSurface = ThemeRoles.isDarkSurface(theme.bg1, theme.dark, theme.companionIsDark);
+        int panelBg = ThemeRoles.hoverPanelBg(theme.hoverBg, theme.buttonBg, theme.bg1, darkSurface);
+        int panelFg = ThemeRoles.hoverPanelFg(theme.hoverFg, theme.keyFg, panelBg, darkSurface);
+        int selectedBg = ThemeRoles.hoverSelectedBg(panelBg, theme.hoverBg, theme.hoverFg,
+                theme.actionBg, theme.bg1, darkSurface);
+        int selectedFg = ThemeRoles.hoverSelectedFg(selectedBg, theme.hoverBg, theme.hoverFg,
+                theme.actionFg, darkSurface);
+        float r = Math.max(3f, metrics.hoverRadiusDp) * density;
+        int shadow = ThemeRoles.keyShadowColor(darkSurface);
+        fill.setShader(null);
+        fill.setColor(shadow);
+        canvas.drawRoundRect(accentRect.left, accentRect.top + 2f * density,
+                accentRect.right, accentRect.bottom + 2f * density, r, r, fill);
+        fill.setColor(ThemeRoles.withAlpha(shadow, 0x55));
+        canvas.drawRoundRect(accentRect.left + 0.5f * density, accentRect.top + 1f * density,
+                accentRect.right + 0.5f * density, accentRect.bottom + 1f * density, r, r, fill);
+        fill.setColor(panelBg);
+        canvas.drawRoundRect(accentRect, r, r, fill);
+        strokePaint.setColor(ThemeRoles.outlineColor(theme.keyFg, theme.hoverFg, panelBg, darkSurface));
+        strokePaint.setStrokeWidth(1f * density);
+        canvas.drawRoundRect(accentRect, r, r, strokePaint);
         textPaint.setTypeface(keyFont);
         textPaint.setTextSize(21f * density);
         textPaint.setTextAlign(Paint.Align.CENTER);
         for (int i = 0; i < n; i++) {
             int row = i / cols;
             int col = i % cols;
-            RectF r = new RectF(accentRect.left + col * cw, accentRect.top + row * ch,
+            RectF cell = new RectF(accentRect.left + col * cw, accentRect.top + row * ch,
                     accentRect.left + (col + 1) * cw, accentRect.top + (row + 1) * ch);
             if (i == pressedAccent) {
-                fill.setColor(theme.actionBg);
-                canvas.drawRoundRect(r, radius, radius, fill);
+                fill.setColor(selectedBg);
+                canvas.drawRoundRect(cell, r, r, fill);
             }
-            textPaint.setColor(readableOn(i == pressedAccent ? theme.actionBg : theme.buttonBg,
-                    i == pressedAccent ? theme.actionFg : theme.keyFg, theme));
-            drawCentered(canvas, accentOptions.get(i), r.centerX(), r.centerY(), textPaint);
+            textPaint.setColor(i == pressedAccent ? selectedFg : panelFg);
+            drawCentered(canvas, accentOptions.get(i), cell.centerX(), cell.centerY(), textPaint);
         }
     }
 
@@ -969,47 +1038,11 @@ public class KeyboardView extends View {
         canvas.drawText(s, left, baseline, p);
     }
 
-    private static int blend(int a, int b, float t) {
-        float inv = 1f - t;
-        int aa = (a >>> 24) & 0xFF;
-        int ar = (a >> 16) & 0xFF;
-        int ag = (a >> 8) & 0xFF;
-        int ab = a & 0xFF;
-        int ba = (b >>> 24) & 0xFF;
-        int br = (b >> 16) & 0xFF;
-        int bg = (b >> 8) & 0xFF;
-        int bb = b & 0xFF;
-        int oa = Math.round(aa * inv + ba * t);
-        int or = Math.round(ar * (aa / 255f) * inv + br * (ba / 255f) * t);
-        int og = Math.round(ag * (aa / 255f) * inv + bg * (ba / 255f) * t);
-        int ob = Math.round(ab * (aa / 255f) * inv + bb * (ba / 255f) * t);
-        if (oa <= 0) return 0;
-        or = Math.min(255, Math.round(or * 255f / oa));
-        og = Math.min(255, Math.round(og * 255f / oa));
-        ob = Math.min(255, Math.round(ob * 255f / oa));
-        return (oa << 24) | (or << 16) | (og << 8) | ob;
-    }
-
-    private static int composite(int color, int background) {
-        return blend(background, color, (color >>> 24) / 255f);
-    }
-
-    private static double luminance(int color) {
-        double r = ((color >> 16) & 0xFF) / 255.0;
-        double g = ((color >> 8) & 0xFF) / 255.0;
-        double b = (color & 0xFF) / 255.0;
-        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    }
-
     private static int readableOn(int bg, int preferred, Engine.Theme theme) {
-        int solid = composite(bg, theme.bg1);
-        double lb = luminance(solid);
-        double lp = luminance(preferred);
-        double hi = Math.max(lb, lp);
-        double lo = Math.min(lb, lp);
-        double ratio = (hi + 0.05) / (lo + 0.05);
-        if (ratio >= 2.4) return preferred;
-        return lb > 0.5 ? 0xFF111827 : 0xFFFFFFFF;
+        boolean darkSurface = ThemeRoles.isDarkSurface(theme.bg1, theme.dark, theme.companionIsDark);
+        int surface = ThemeRoles.surfaceColor(theme.bg1, theme.bg2, darkSurface);
+        int solid = (bg >>> 24) == 0 ? surface : ThemeRoles.compositeOver(bg, surface);
+        return ThemeRoles.readable(solid, preferred);
     }
 
     private int findKey(float px, float py) {

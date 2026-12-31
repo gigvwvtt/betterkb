@@ -59,6 +59,7 @@ public final class Engine implements AutoCloseable {
         public String preview = "";
         public boolean prefersNoSpaceShape = false;
         public String companion = "";
+        public boolean companionIsDark = false;
 
         public static Theme fromJson(JSONObject t) {
             Theme nt = new Theme();
@@ -88,6 +89,7 @@ public final class Engine implements AutoCloseable {
             nt.preview = t.optString("preview", "");
             nt.prefersNoSpaceShape = t.optBoolean("prefers_no_space_shape", false);
             nt.companion = t.optString("companion", "");
+            nt.companionIsDark = t.optBoolean("companion_is_dark", false);
             return nt;
         }
     }
