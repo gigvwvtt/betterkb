@@ -602,7 +602,7 @@ public class KeyboardView extends View {
                 fill.setColor(bg);
                 canvas.drawRoundRect(rect, radius, radius, fill);
             }
-            drawKeyLabel(canvas, key, rect, theme, bg, layout);
+            drawKeyLabel(canvas, key, rect, theme, bg, layout, false);
         }
 
         if (swiping && trace.size() > 1) {
@@ -648,7 +648,7 @@ public class KeyboardView extends View {
                 left + popW + 1f * density, top + popH + 2f * density, 3f * density, 3f * density, fill);
         fill.setColor(bg);
         canvas.drawRoundRect(rect, 3f * density, 3f * density, fill);
-        drawKeyLabel(canvas, key, rect, theme, bg, layout);
+        drawKeyLabel(canvas, key, rect, theme, bg, layout, true);
     }
 
     private void drawToolbarAndCandidates(Canvas canvas, int width, Engine.Theme theme) {
@@ -768,7 +768,7 @@ public class KeyboardView extends View {
     }
 
     private void drawKeyLabel(Canvas canvas, Engine.Key key, RectF r, Engine.Theme theme,
-                              int bg, Engine.Layout layout) {
+                              int bg, Engine.Layout layout, boolean hover) {
         String label = key.label;
         String shown;
         float size = 22f * density;
@@ -856,6 +856,7 @@ public class KeyboardView extends View {
                 preferred = theme.buttonFg;
                 break;
         }
+        if (hover && theme.hoverFg != 0) preferred = theme.hoverFg;
         textPaint.setTypeface(tf);
         textPaint.setTextSize(size);
         textPaint.setTextAlign(Paint.Align.CENTER);

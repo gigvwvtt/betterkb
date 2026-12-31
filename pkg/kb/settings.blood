@@ -19,6 +19,9 @@ pub struct Settings {
     pub auto_learn: bool,
     pub swipe_typing: bool,
     pub double_space_period: bool,
+    pub autocorrect: bool,
+    pub smart_space: bool,
+    pub backspace_undo_autocorrection: bool,
     pub offline: bool,
     pub theme: str,
     pub language: str,
@@ -40,6 +43,9 @@ pub fn defaults() -> Settings {
         auto_learn: true,
         swipe_typing: true,
         double_space_period: true,
+        autocorrect: true,
+        smart_space: true,
+        backspace_undo_autocorrection: false,
         offline: true,
         theme: "fresh",
         language: "ru",
@@ -86,6 +92,12 @@ pub fn Settings.on(s: Settings, key: str) -> bool {
         s.swipe_typing
     } else if key == "doubleSpaceTapAddsPunctuation" || key == "double_space_period" {
         s.double_space_period
+    } else if key == "autocorrect" || key == "auto_correct" {
+        s.autocorrect
+    } else if key == "smartSpace" || key == "smart_space" {
+        s.smart_space
+    } else if key == "backspaceUndoAutoCorrection" || key == "backspace_undo_autocorrection" {
+        s.backspace_undo_autocorrection
     } else if key == "offline" {
         s.offline
     } else {
@@ -121,6 +133,12 @@ pub fn Settings.set_bool(mut s: Settings, key: str, value: bool) -> bool {
         s.swipe_typing = value
     } else if key == "doubleSpaceTapAddsPunctuation" || key == "double_space_period" {
         s.double_space_period = value
+    } else if key == "autocorrect" || key == "auto_correct" {
+        s.autocorrect = value
+    } else if key == "smartSpace" || key == "smart_space" {
+        s.smart_space = value
+    } else if key == "backspaceUndoAutoCorrection" || key == "backspace_undo_autocorrection" {
+        s.backspace_undo_autocorrection = value
     } else if key == "offline" {
         s.offline = value
     } else {
@@ -145,6 +163,9 @@ pub fn bool_keys() -> Vec<str> {
     out.push("auto_learn")
     out.push("swipe_typing")
     out.push("doubleSpaceTapAddsPunctuation")
+    out.push("auto_correct")
+    out.push("smart_space")
+    out.push("backspace_undo_autocorrection")
     out
 }
 
@@ -170,6 +191,9 @@ test "defaults match WaveSettings and WaveTypingDefaults" {
         auto_learn: true,
         swipe_typing: true,
         double_space_period: true,
+        autocorrect: true,
+        smart_space: true,
+        backspace_undo_autocorrection: false,
         offline: true,
         theme: "fresh",
         language: "ru",
@@ -185,5 +209,5 @@ test "set_bool and on" {
     assert s.set_bool("auto_yo", false)
     assert !s.on("auto_yo")
     assert !s.set_bool("nonexistent", true)
-    assert kb.settings.bool_keys().len() == 13
+    assert kb.settings.bool_keys().len() == 16
 }

@@ -207,7 +207,10 @@ public class SettingsActivity extends PreferenceActivity {
         addEngineToggle(cat, "auto_yo", "Автоматическая ё в свайпе и подсказках");
         addEngineToggle(cat, "typo_guard", "Не запоминать вероятные опечатки");
         addEngineToggle(cat, "auto_learn", "Автообучение новым словам");
+        addEngineToggle(cat, "auto_correct", "Автокоррекция");
         addEngineToggle(cat, "doubleSpaceTapAddsPunctuation", "Двойной пробел — точка");
+        addEngineToggle(cat, "smart_space", "Автопробел после знака");
+        addEngineToggle(cat, "backspace_undo_autocorrection", "Backspace отменяет автокоррекцию");
     }
 
     private void buildDictionary(PreferenceScreen screen) {
