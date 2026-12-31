@@ -107,6 +107,21 @@ fn write_out(s: str, mut out: [u8]) -> u64 {
     n
 }
 
+/// JSON for the offer-only context fix, or null when none is offered.
+pub fn context_fix_json(k: kb.keyboard.Keyboard) -> str {
+    match k.context_fix {
+        .Some(f) => {
+            let out = "{\"old\":"
+            out.push(json_quote(f.old_word))
+            out.push(",\"new\":")
+            out.push(json_quote(f.new_word))
+            out.push(",\"start\":${f.start},\"end\":${f.end}}")
+            out
+        }
+        .None => "null",
+    }
+}
+
 /// Build the JSON snapshot of the keyboard state.
 pub fn state_json(k: kb.keyboard.Keyboard) -> str {
     let out = "{\"text\":"
@@ -194,6 +209,8 @@ pub fn state_json(k: kb.keyboard.Keyboard) -> str {
     }
     out.push("],\"autocorrect\":")
     out.push(if k.has_autocorrect { "true" } else { "false" })
+    out.push(",\"context_fix\":")
+    out.push(context_fix_json(k))
     out.push(",\"perf\":")
     out.push(json_quote(k.perf.clone()))
     out.push(",\"allow_swipe\":")
@@ -381,6 +398,8 @@ pub fn fast_state_json(k: kb.keyboard.Keyboard) -> str {
     out.push(if k.allow_swipe { "true" } else { "false" })
     out.push(",\"phonetic\":")
     out.push(if k.phonetic { "true" } else { "false" })
+    out.push(",\"context_fix\":")
+    out.push(context_fix_json(k))
     out.push(",\"perf\":")
     out.push(json_quote(k.perf.clone()))
     out.push("}")
@@ -509,6 +528,15 @@ pub fn bkb_cycle(h: u64, delta: i32) -> u64 {
 pub fn bkb_revert(h: u64) -> u64 {
     std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
         let ok = kb.keyboard.revert(mut e.k)
+        if ok { 1 } else { 0 }
+    })
+}
+
+/// Apply the offered context fix to the previous word. Returns 1 if applied.
+@export("bkb_accept_context_fix")
+pub fn bkb_accept_context_fix(h: u64) -> u64 {
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        let ok = kb.keyboard.accept_context_fix(mut e.k)
         if ok { 1 } else { 0 }
     })
 }
@@ -1044,4 +1072,37 @@ test "engine handle opens, types, switches language and closes" {
     bkb_close(h)
     let bad = bkb_open("data/does-not-exist", "ru")
     assert bad == 0u64
+}
+
+test "context fix json includes old/new range and null when absent" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        assert context_fix_json(k) == "null"
+        let full_before = state_json(k)
+        assert full_before.contains("\"multipleSpaceTapAddsPunctuation\":true")
+        assert full_before.contains("\"context_fix\":null")
+        kb.keyboard.insert_text(mut k, "я ни п")
+        let json = context_fix_json(k)
+        assert json.contains("\"old\":\"ни\"")
+        assert json.contains("\"new\":\"не\"")
+        assert json.contains("\"start\":2")
+        assert json.contains("\"end\":4")
+        let full_after = state_json(k)
+        assert full_after.contains("\"context_fix\":{\"old\":\"ни\"")
+        let fast_after = fast_state_json(k)
+        assert fast_after.contains("\"context_fix\":{\"old\":\"ни\"")
+    }
+}
+
+test "engine handle accepts offered context fix through export" {
+    let h = bkb_open("data", "ru")
+    assert h != 0u64
+    assert bkb_accept_context_fix(h) == 0u64
+    assert bkb_set_text(h, "я ни п") == 1u64
+    assert bkb_accept_context_fix(h) == 1u64
+    assert bkb_accept_context_fix(h) == 0u64
+    bkb_close(h)
 }

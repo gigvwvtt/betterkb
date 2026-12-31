@@ -277,6 +277,7 @@ test "state serialize and apply roundtrip" {
         }
         kb.keyboard.add_user_word(mut k, "приветик")
         kb.keyboard.block_word(mut k, "плохое")
+        let _ = k.settings.set_bool("multiple_space_punct", false)
         k.clipboard.remember("clip one", 12)
         kb.swipe_rank.record_typed_choice(mut k.choices, "", "привет", "приветик")
         let text = kb.persist.serialize(k)
@@ -292,6 +293,7 @@ test "state serialize and apply roundtrip" {
         assert k2.clipboard.entries.len() == 1 && k2.clipboard.entries[0].text == "clip one"
         assert k2.blocked.is_blocked("плохое")
         assert k2.user_words.contains_str("приветик")
+        assert !k2.settings.multiple_space_punct
         assert k2.choices.last.len() > 0
         assert k2.learn_guard.counts.len() == 0
     }
