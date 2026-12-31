@@ -52,8 +52,10 @@ requests to `dev` (path-filtered to e2e, tools, Android and Engine changes) and
 on manual dispatch. It uses the free GitHub-hosted `ubuntu-24.04` runner,
 builds the debug APK, installs Maestro CLI, and runs the flows on the API 35
 `google_apis` x86_64 emulator, whose `libndk_translation` runs the arm64-v8a
-Blood library. Manual dispatch accepts a `flow` input and an optional
-comma-separated `tag` filter. The wrapper streams Maestro output and starts the
+Blood library. After Maestro passes, the same emulator job runs
+`connectedDebugAndroidTest` for the Kotlin instrumentation suite (two-finger,
+magic hold-slide, dead-zone and side-swipe tests). Manual dispatch accepts a
+`flow` input and an optional comma-separated `tag` filter. The wrapper streams Maestro output and starts the
 debug panel itself, so `openLink` support is not required.
 
 ## Pilot flows

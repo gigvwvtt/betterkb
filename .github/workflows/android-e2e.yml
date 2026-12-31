@@ -133,6 +133,13 @@ jobs:
             python3 tools/maestro_e2e.py "$@" > e2e.log 2>&1
             rc=$?
             cat e2e.log
+            if [ "$rc" -eq 0 ]; then
+              (
+                cd mobile/android
+                bash ../../tools/ci/retry.sh ./gradlew --no-daemon connectedDebugAndroidTest
+              )
+              rc=$?
+            fi
             exit $rc
 
       - name: Upload e2e artifacts
@@ -143,5 +150,7 @@ jobs:
           path: |
             e2e-artifacts/
             e2e.log
+            mobile/android/app/build/reports/androidTests/
+            mobile/android/app/build/outputs/androidTest-results/
           retention-days: 14
           if-no-files-found: warn
