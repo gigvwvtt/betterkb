@@ -9,14 +9,222 @@ pub const TYPED: str = "\u{3}"
 pub const REVERT: str = "\u{4}"
 pub const LAST: str = "\u{5}"
 
+pub struct ChoiceEdit {
+    pub kind: u8,
+    pub key: str,
+    pub old_count: u64,
+    pub new_count: u64,
+    pub old_text: str,
+    pub new_text: str,
+    pub old_existed: bool,
+    pub new_existed: bool,
+}
+
+pub struct ChoiceUndo {
+    pub edits: Vec<ChoiceEdit>,
+}
+
 pub struct ChoiceStore {
     pub counts: Map<str, u64>,
     pub last: Map<str, str>,
     pub revert: Map<str, u64>,
+    pub capture_active: bool,
+    pub capture_edits: Vec<ChoiceEdit>,
 }
 
 pub fn choice_store() -> ChoiceStore {
-    ChoiceStore { counts: Map.new(), last: Map.new(), revert: Map.new() }
+    ChoiceStore {
+        counts: Map.new(),
+        last: Map.new(),
+        revert: Map.new(),
+        capture_active: false,
+        capture_edits: [],
+    }
+}
+
+fn log_count(mut s: ChoiceStore, k: str, kind: u8) {
+    if !s.capture_active {
+        return
+    }
+    match s.counts.lookup(k.clone()) {
+        .Some(v) => s.capture_edits.push(ChoiceEdit {
+            kind: kind,
+            key: k.clone(),
+            old_count: v,
+            new_count: 0,
+            old_text: "",
+            new_text: "",
+            old_existed: true,
+            new_existed: false,
+        }),
+        .None => s.capture_edits.push(ChoiceEdit {
+            kind: kind,
+            key: k.clone(),
+            old_count: 0,
+            new_count: 0,
+            old_text: "",
+            new_text: "",
+            old_existed: false,
+            new_existed: false,
+        }),
+    }
+}
+
+fn log_revert_count(mut s: ChoiceStore, k: str) {
+    if !s.capture_active {
+        return
+    }
+    match s.revert.lookup(k.clone()) {
+        .Some(v) => s.capture_edits.push(ChoiceEdit {
+            kind: 3,
+            key: k.clone(),
+            old_count: v,
+            new_count: 0,
+            old_text: "",
+            new_text: "",
+            old_existed: true,
+            new_existed: false,
+        }),
+        .None => s.capture_edits.push(ChoiceEdit {
+            kind: 3,
+            key: k.clone(),
+            old_count: 0,
+            new_count: 0,
+            old_text: "",
+            new_text: "",
+            old_existed: false,
+            new_existed: false,
+        }),
+    }
+}
+
+fn log_last(mut s: ChoiceStore, k: str) {
+    if !s.capture_active {
+        return
+    }
+    match s.last.lookup(k.clone()) {
+        .Some(v) => s.capture_edits.push(ChoiceEdit {
+            kind: 2,
+            key: k.clone(),
+            old_count: 0,
+            new_count: 0,
+            old_text: v,
+            new_text: "",
+            old_existed: true,
+            new_existed: false,
+        }),
+        .None => s.capture_edits.push(ChoiceEdit {
+            kind: 2,
+            key: k.clone(),
+            old_count: 0,
+            new_count: 0,
+            old_text: "",
+            new_text: "",
+            old_existed: false,
+            new_existed: false,
+        }),
+    }
+}
+
+pub fn begin_capture(mut s: ChoiceStore) {
+    s.capture_edits.clear()
+    s.capture_active = true
+}
+
+pub fn abort_capture(mut s: ChoiceStore) {
+    s.capture_active = false
+    s.capture_edits.clear()
+}
+
+pub fn take_capture(mut s: ChoiceStore) -> ChoiceUndo {
+    let raw = s.capture_edits.clone()
+    let out: Vec<ChoiceEdit> = []
+    for e in raw {
+        let ne = e.clone()
+        if ne.kind == 2 {
+            match s.last.lookup(ne.key.clone()) {
+                .Some(v) => {
+                    ne.new_existed = true
+                    ne.new_text = v
+                }
+                .None => ne.new_existed = false,
+            }
+        } else if ne.kind == 3 {
+            match s.revert.lookup(ne.key.clone()) {
+                .Some(v) => {
+                    ne.new_existed = true
+                    ne.new_count = v
+                }
+                .None => ne.new_existed = false,
+            }
+        } else {
+            match s.counts.lookup(ne.key.clone()) {
+                .Some(v) => {
+                    ne.new_existed = true
+                    ne.new_count = v
+                }
+                .None => ne.new_existed = false,
+            }
+        }
+        out.push(ne)
+    }
+    s.capture_active = false
+    s.capture_edits.clear()
+    ChoiceUndo { edits: out }
+}
+
+fn apply_old(mut s: ChoiceStore, e: ChoiceEdit) {
+    if e.kind == 2 {
+        if e.old_existed {
+            s.last.insert(e.key.clone(), e.old_text.clone())
+        } else {
+            let _old = s.last.remove(e.key.clone())
+        }
+    } else if e.kind == 3 {
+        if e.old_existed {
+            s.revert.insert(e.key.clone(), e.old_count)
+        } else {
+            let _old = s.revert.remove(e.key.clone())
+        }
+    } else if e.old_existed {
+        s.counts.insert(e.key.clone(), e.old_count)
+    } else {
+        let _old = s.counts.remove(e.key.clone())
+    }
+}
+
+fn apply_new(mut s: ChoiceStore, e: ChoiceEdit) {
+    if e.kind == 2 {
+        if e.new_existed {
+            s.last.insert(e.key.clone(), e.new_text.clone())
+        } else {
+            let _old = s.last.remove(e.key.clone())
+        }
+    } else if e.kind == 3 {
+        if e.new_existed {
+            s.revert.insert(e.key.clone(), e.new_count)
+        } else {
+            let _old = s.revert.remove(e.key.clone())
+        }
+    } else if e.new_existed {
+        s.counts.insert(e.key.clone(), e.new_count)
+    } else {
+        let _old = s.counts.remove(e.key.clone())
+    }
+}
+
+pub fn apply_undo(mut s: ChoiceStore, u: ChoiceUndo) {
+    let i = u.edits.len()
+    while i > 0 {
+        i -= 1
+        apply_old(mut s, u.edits[i].clone())
+    }
+}
+
+pub fn apply_redo(mut s: ChoiceStore, u: ChoiceUndo) {
+    for e in u.edits {
+        apply_new(mut s, e.clone())
+    }
 }
 
 fn lower(s: str) -> str {
@@ -36,14 +244,17 @@ fn bump(mut s: ChoiceStore, k: str, by: u64) {
     if v > 100 {
         v = 100
     }
+    log_count(mut s, k.clone(), 1)
     s.counts.insert(k.clone(), v)
 }
 
 fn decay(mut s: ChoiceStore, k: str) {
     let v = count_of(s, k)
     if v > 1 {
+        log_count(mut s, k.clone(), 1)
         s.counts.insert(k.clone(), v - 1)
     } else if v == 1 {
+        log_count(mut s, k.clone(), 1)
         let _old = s.counts.remove(k.clone())
     }
 }
@@ -211,13 +422,17 @@ pub fn record(mut store: ChoiceStore, text: str, prefix: str, from: str, to: str
             bump(mut store, ck.clone(), 1)
             decay(mut store, "${p}${kb.swipe_rank.CTX}${key3(prefix, b, a)}")
             if prefix == TYPED {
-                store.last.insert("${kb.swipe_rank.LAST}${p}${kb.swipe_rank.CTX}${a}", b.clone())
+                let lk = "${kb.swipe_rank.LAST}${p}${kb.swipe_rank.CTX}${a}"
+                log_last(mut store, lk.clone())
+                store.last.insert(lk, b.clone())
             }
         }
         .None => {}
     }
     if prefix == TYPED {
-        store.last.insert("${kb.swipe_rank.LAST}${a}", b)
+        let lk = "${kb.swipe_rank.LAST}${a}"
+        log_last(mut store, lk.clone())
+        store.last.insert(lk, b)
     }
 }
 
@@ -272,6 +487,7 @@ pub fn record_revert(mut store: ChoiceStore, word: str) -> u64 {
     let k = "${kb.swipe_rank.REVERT}${lower(word)}"
     let v = count_of(store, k) + 1
     let next = if v > 100 { 100 } else { v }
+    log_revert_count(mut store, k.clone())
     store.revert.insert(k, next)
     next
 }

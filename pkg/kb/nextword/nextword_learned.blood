@@ -1,32 +1,148 @@
 namespace kb.nextword
 
+pub struct LearnedEdit {
+    pub key: str,
+    pub old_count: u64,
+    pub new_count: u64,
+    pub old_existed: bool,
+    pub new_existed: bool,
+}
+
+pub struct LearnedUndo {
+    pub captured: bool,
+    pub edits: Vec<LearnedEdit>,
+    pub old_tick: u64,
+    pub new_tick: u64,
+}
+
 /// Learn adjacent-word pair counts with halving decay (WaveNextLearned).
 pub struct Learned {
     pub pairs: Map<str, u64>,
     pub tick: u64,
+    pub capture_active: bool,
+    pub capture_edits: Vec<LearnedEdit>,
+    pub capture_old_tick: u64,
 }
 
 pub fn new_learned() -> Learned {
-    Learned { pairs: Map.new(), tick: 0 }
+    Learned {
+        pairs: Map.new(),
+        tick: 0,
+        capture_active: false,
+        capture_edits: [],
+        capture_old_tick: 0,
+    }
 }
 
 pub fn Learned.count(l: Learned, key: str) -> u64 {
     l.pairs.lookup(key) ?? 0
 }
 
+fn log_pair(mut l: Learned, key: str) {
+    if !l.capture_active {
+        return
+    }
+    match l.pairs.lookup(key.clone()) {
+        .Some(v) => l.capture_edits.push(LearnedEdit {
+            key: key.clone(),
+            old_count: v,
+            new_count: 0,
+            old_existed: true,
+            new_existed: false,
+        }),
+        .None => l.capture_edits.push(LearnedEdit {
+            key: key.clone(),
+            old_count: 0,
+            new_count: 0,
+            old_existed: false,
+            new_existed: false,
+        }),
+    }
+}
+
+pub fn begin_capture(mut l: Learned) {
+    l.capture_edits.clear()
+    l.capture_old_tick = l.tick
+    l.capture_active = true
+}
+
+pub fn abort_capture(mut l: Learned) {
+    l.capture_active = false
+    l.capture_edits.clear()
+}
+
+pub fn take_capture(mut l: Learned) -> LearnedUndo {
+    if !l.capture_active {
+        return LearnedUndo { captured: false, edits: [], old_tick: l.tick, new_tick: l.tick }
+    }
+    let raw = l.capture_edits.clone()
+    let out: Vec<LearnedEdit> = []
+    for e in raw {
+        let ne = e.clone()
+        match l.pairs.lookup(ne.key.clone()) {
+            .Some(v) => {
+                ne.new_existed = true
+                ne.new_count = v
+            }
+            .None => ne.new_existed = false,
+        }
+        out.push(ne)
+    }
+    let old_tick = l.capture_old_tick
+    let new_tick = l.tick
+    l.capture_active = false
+    l.capture_edits.clear()
+    LearnedUndo { captured: true, edits: out, old_tick: old_tick, new_tick: new_tick }
+}
+
+pub fn apply_undo(mut l: Learned, u: LearnedUndo) {
+    if !u.captured {
+        return
+    }
+    let i = u.edits.len()
+    while i > 0 {
+        i -= 1
+        let e = u.edits[i]
+        if e.old_existed {
+            l.pairs.insert(e.key.clone(), e.old_count)
+        } else {
+            let _old = l.pairs.remove(e.key.clone())
+        }
+    }
+    l.tick = u.old_tick
+}
+
+pub fn apply_redo(mut l: Learned, u: LearnedUndo) {
+    if !u.captured {
+        return
+    }
+    for e in u.edits {
+        if e.new_existed {
+            l.pairs.insert(e.key.clone(), e.new_count)
+        } else {
+            let _old = l.pairs.remove(e.key.clone())
+        }
+    }
+    l.tick = u.new_tick
+}
+
 pub fn Learned.learn(mut l: Learned, w1: str, w2: str) {
     let key = "${w1} ${w2}"
     let next = l.count(key) + 1
+    log_pair(mut l, key.clone())
     l.pairs.insert(key.clone(), next)
     l.tick += 1
     if l.tick >= DECAY_EVERY {
         let keys = l.pairs.keys()
         for k in keys {
             if k.contains(" ") {
-                let v = l.count(k) / 2
+                let old = l.count(k)
+                let v = old / 2
                 if v > 0 {
+                    log_pair(mut l, k.clone())
                     l.pairs.insert(k.clone(), v)
                 } else {
+                    log_pair(mut l, k.clone())
                     let _old = l.pairs.remove(k.clone())
                 }
             }
@@ -36,6 +152,7 @@ pub fn Learned.learn(mut l: Learned, w1: str, w2: str) {
         let keys = l.pairs.keys()
         for k in keys {
             if k.contains(" ") && l.count(k) <= 1 && k != key {
+                log_pair(mut l, k.clone())
                 let _old = l.pairs.remove(k.clone())
             }
         }
