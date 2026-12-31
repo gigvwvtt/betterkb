@@ -1119,8 +1119,17 @@ fn tap_punctuation(mut k: Keyboard, label: str) -> bool {
         flush_pending_learn(mut k)
     }
     clear_word_taps(mut k)
+    let smart = k.settings.smart_space && smart_space_punct(label.clone())
+    if smart {
+        let tb = k.editor.text_before_cursor()
+        let n = kb.text.char_count(tb)
+        if n > 0 && kb.text.is_ws_cp(kb.text.cp_index(tb, n - 1)) {
+            let cursor = k.editor.sel_end
+            let _ = k.editor.delete_range(cursor - 1, cursor)
+        }
+    }
     k.editor.insert(label)
-    if k.settings.smart_space && smart_space_punct(label.clone()) {
+    if smart {
         let after = k.editor.text_after_cursor()
         let next = if after.is_empty() { 0 } else { kb.text.cp_index(after, 0) }
         if after.is_empty() || !kb.text.is_ws_cp(next) {
@@ -2245,6 +2254,15 @@ test "autocorrect toggle, smart space and backspace undo" {
         }
         let _ = kb.keyboard.tap_key(mut k4, ".")
         assert kb.keyboard.text_of(k4) == "привет."
+
+        let k5 = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k5, .Ru)
+        for c in "привет".chars() {
+            let _ = kb.keyboard.tap_key(mut k5, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k5, "space")
+        let _ = kb.keyboard.tap_key(mut k5, ".")
+        assert kb.keyboard.text_of(k5) == "привет. "
     }
 }
 
