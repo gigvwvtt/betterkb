@@ -28,6 +28,7 @@ RU_ROWS = ["йцукенгшщзх", "фывапролджэ", "ячсмитьб
 ROW_YS = [60.0, 180.0, 300.0]
 LAYOUT_W = 1200.0
 LAYOUT_H = 480.0
+REFERENCE_W = 1000.0
 
 _sdk = None
 
@@ -120,6 +121,14 @@ def ui_state(serial=None):
     return text, view
 
 
+def horizontal_scale(view_width, layout_width=LAYOUT_W):
+    return view_width / layout_width
+
+
+def vertical_scale(view_width, size_factor):
+    return view_width / REFERENCE_W * size_factor
+
+
 class Keyboard:
     def __init__(self, serial=None, view_bounds=None):
         self.serial = serial
@@ -172,11 +181,12 @@ class Keyboard:
         self.top = top
         self.width = right - left
         self.height = bottom - top
-        self.scale_x = self.width / LAYOUT_W
-        # Keys are drawn with yScale == xScale * sizeScale; on devices with a
-        # navigation-bar inset the view height also includes bottomInset, so
-        # deriving yScale from height stretches every key and breaks gestures.
-        self.scale_y = self.scale_x * self.size_factor
+        self.scale_x = horizontal_scale(self.width, LAYOUT_W)
+        # Row heights scale from the canonical 1000-unit width and the size
+        # preset, independent of the layout's own coordinate width. On devices
+        # with a navigation-bar inset the view height also includes bottomInset,
+        # so deriving yScale from height stretches every key and breaks gestures.
+        self.scale_y = vertical_scale(self.width, self.size_factor)
 
     def try_refresh_geometry(self):
         try:
@@ -960,6 +970,10 @@ def self_test():
     assert keys["п"][0] == 90.9090909090909 * 4.5 * 1.2 or abs(keys["п"][0] - 490.9090909) < 1e-4, keys["п"]
     assert keys["space"][0] == 600.0 and keys["."][0] == 966.0, keys["space"]
     assert keys["delete"][0] == 1152.0 and keys["shift"][0] == 48.0
+    assert abs(horizontal_scale(1080.0, LAYOUT_W) - 0.9) < 1e-9
+    assert abs(vertical_scale(1080.0, 1.0) - 1.08) < 1e-9
+    assert abs(vertical_scale(1080.0, SIZE_FACTORS["XL"]) - 1.08 * 1.353) < 1e-9
+    assert abs(vertical_scale(1080.0, 1.0) - horizontal_scale(1080.0, REFERENCE_W)) < 1e-9
 
     ime_components = parse_ime_list(
         "ru.betterkb.mobile/.BetterKbService\n"
