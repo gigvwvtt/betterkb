@@ -120,7 +120,7 @@ public final class Engine implements AutoCloseable {
     private volatile boolean candidateDirty = false;
     private final List<Runnable> onCandidatesRefreshed = new ArrayList<>();
     private Runnable pendingCandidates;
-    private final AtomicInteger refreshSeq = new AtomicInteger();
+    private final SuggestionRefreshGate refreshGate = new SuggestionRefreshGate();
     private final AtomicInteger inputGen = new AtomicInteger();
     public interface SwipeCallback {
         void onSwipeResult(boolean handled);
@@ -166,16 +166,16 @@ public final class Engine implements AutoCloseable {
         candidateTask = () -> {
             pendingCandidates = null;
             if (!nativeEngine.isOpen()) return;
-            final int seq = refreshSeq.get();
+            final int seq = refreshGate.current();
             candidateExecutor.execute(() -> {
-                if (seq != refreshSeq.get()) return;
+                if (!refreshGate.isCurrent(seq)) return;
                 long start = System.nanoTime();
                 nativeEngine.refreshCandidates();
                 long nativeMs = (System.nanoTime() - start) / 1_000_000L;
-                if (seq != refreshSeq.get()) return;
+                if (!refreshGate.isCurrent(seq)) return;
                 candidateDirty = false;
                 mainHandler.post(() -> {
-                    if (seq != refreshSeq.get()) return;
+                    if (!refreshGate.isCurrent(seq)) return;
                     long r0 = System.nanoTime();
                     refreshFast();
                     long refreshMs = (System.nanoTime() - r0) / 1_000_000L;
@@ -302,7 +302,7 @@ public final class Engine implements AutoCloseable {
     }
 
     public void close() {
-        refreshSeq.incrementAndGet();
+        refreshGate.advance();
         if (pendingCandidates != null) {
             mainHandler.removeCallbacks(pendingCandidates);
             pendingCandidates = null;
@@ -467,7 +467,7 @@ public final class Engine implements AutoCloseable {
         long gap = lastInputNanos == 0L ? 0L : now - lastInputNanos;
         lastInputNanos = now;
         long delay = gap < FAST_TYPING_GAP_NS ? CANDIDATE_DELAY_FAST_MS : CANDIDATE_DELAY_MS;
-        refreshSeq.incrementAndGet();
+        refreshGate.advance();
         candidateDirty = true;
         pendingCandidates = candidateTask;
         mainHandler.postDelayed(candidateTask, delay);
@@ -478,11 +478,21 @@ public final class Engine implements AutoCloseable {
             mainHandler.removeCallbacks(pendingCandidates);
             pendingCandidates = null;
         }
-        refreshSeq.incrementAndGet();
+        refreshGate.advance();
         if (!candidateDirty || !nativeEngine.isOpen()) return;
         candidateDirty = false;
         nativeEngine.refreshCandidates();
         refreshFast();
+    }
+
+    private void invalidateSuggestionWork() {
+        bumpInput();
+        if (pendingCandidates != null) {
+            mainHandler.removeCallbacks(pendingCandidates);
+            pendingCandidates = null;
+        }
+        refreshGate.advance();
+        candidateDirty = false;
     }
 
     private int bumpInput() {
@@ -832,13 +842,21 @@ public final class Engine implements AutoCloseable {
 
     public boolean blockWord(String word) {
         boolean r = nativeEngine.blockWord(word);
-        if (r) act();
+        if (r) {
+            invalidateSuggestionWork();
+            act();
+            notifyCandidatesRefreshed();
+        }
         return r;
     }
 
     public boolean unblockWord(String word) {
         boolean r = nativeEngine.unblockWord(word);
-        if (r) act();
+        if (r) {
+            invalidateSuggestionWork();
+            act();
+            notifyCandidatesRefreshed();
+        }
         return r;
     }
 

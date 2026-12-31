@@ -3,7 +3,7 @@ namespace kb.keyboard
 // User dictionary, learned-word and blocked-word mutations plus swipe-up toggle state machine.
 
 pub fn remove_user_word(mut k: Keyboard, word: str) -> bool {
-    let lc = kb.text.lower(word.clone())
+    let lc = kb.blocked.canonical_word(word)
     let removed_user = k.user_words.remove(lc.clone())
     let removed_learned = k.learned_words.remove(lc.clone())
     let removed_dict = false
@@ -81,7 +81,7 @@ fn remove_learned_word_impl(mut k: Keyboard, lc: str) -> bool {
 
 /// Remove one auto-learned word without touching manually added user words.
 pub fn remove_learned_word(mut k: Keyboard, word: str) -> bool {
-    let lc = kb.text.lower(word.trim())
+    let lc = kb.blocked.canonical_word(word)
     if lc.is_empty() {
         return false
     }
@@ -139,7 +139,7 @@ pub fn clear_learned_words(mut k: Keyboard) -> bool {
 pub fn unblock_word(mut k: Keyboard, word: str) -> bool {
     let ok = k.blocked.unblock(word)
     if ok {
-        refresh_candidates(mut k)
+        kb.keyboard.after_blocked_words_changed(mut k)
     }
     ok
 }
@@ -190,28 +190,74 @@ fn dict_base_word(k: Keyboard, lc: str) -> bool {
     }
 }
 
-fn remove_user_entry(mut k: Keyboard, lc: str) -> bool {
-    match k.lang {
-        .Ru => match k.ru_dict.lookup(lc.clone()) {
-            .Some(id) => {
-                if k.ru_dict.entries[id].user {
-                    k.ru_dict.remove_user_word(id, lc.clone(), .None)
-                    return true
-                }
-            }
-            .None => {}
-        },
-        .En => match k.en_dict.lookup(lc.clone()) {
-            .Some(id) => {
-                if k.en_dict.entries[id].user {
-                    k.en_dict.remove_user_word(id, lc.clone(), .None)
-                    return true
-                }
-            }
-            .None => {}
-        },
+fn remove_variant_words(mut words: Set<str>, lc: str) -> bool {
+    let remove: Vec<str> = []
+    for w in words.items_view() {
+        if kb.blocked.canonical_word(w.clone()) == lc {
+            remove.push(w.clone())
+        }
     }
-    false
+    let removed = false
+    for w in remove {
+        if words.remove(w) {
+            removed = true
+        }
+    }
+    removed
+}
+
+fn remove_user_entry_both(mut k: Keyboard, lc: str) -> bool {
+    let removed = false
+    match k.ru_dict.lookup(lc.clone()) {
+        .Some(id) => {
+            if k.ru_dict.entries[id].user {
+                k.ru_dict.remove_user_word(id, lc.clone(), .None)
+                removed = true
+            }
+        }
+        .None => {}
+    }
+    match k.en_dict.lookup(lc.clone()) {
+        .Some(id) => {
+            if k.en_dict.entries[id].user {
+                k.en_dict.remove_user_word(id, lc.clone(), .None)
+                removed = true
+            }
+        }
+        .None => {}
+    }
+    removed
+}
+
+fn remove_guard_count(mut k: Keyboard, lc: str) {
+    let keys: Vec<str> = []
+    for key in k.learn_guard.counts.keys_view() {
+        if kb.blocked.canonical_word(key.clone()) == lc {
+            keys.push(key.clone())
+        }
+    }
+    for key in keys {
+        let _ = k.learn_guard.counts.remove(key)
+    }
+}
+
+fn apply_block(mut k: Keyboard, lc: str) {
+    k.blocked.block(lc.clone())
+    let _ = remove_variant_words(mut k.user_words, lc.clone())
+    let _ = remove_variant_words(mut k.learned_words, lc.clone())
+    let _ = remove_user_entry_both(mut k, lc.clone())
+    remove_guard_count(mut k, lc.clone())
+    match k.pending_learn.clone() {
+        .Some(w) => {
+            if kb.blocked.canonical_word(w.clone()) == lc {
+                k.pending_learn = .None
+            }
+        }
+        .None => {}
+    }
+    kb.nextword.Learned.forget(mut k.ru_next.learned, lc.clone())
+    kb.nextword.Learned.forget(mut k.en_next.learned, lc.clone())
+    kb.keyboard.after_blocked_words_changed(mut k)
 }
 
 fn learn_toggle_word(mut k: Keyboard, word: str, lc: str) -> i32 {
@@ -241,18 +287,12 @@ fn learn_toggle_word(mut k: Keyboard, word: str, lc: str) -> i32 {
 }
 
 fn forget_toggle_word(mut k: Keyboard, word: str, lc: str) -> i32 {
-    let _ = k.user_words.remove(lc.clone())
-    let _ = k.learned_words.remove(lc.clone())
-    let _ = remove_user_entry(mut k, lc.clone())
-    k.blocked.block(lc.clone())
-    kb.nextword.Learned.forget(mut k.ru_next.learned, lc.clone())
-    kb.nextword.Learned.forget(mut k.en_next.learned, lc.clone())
+    apply_block(mut k, lc.clone())
     cancel_pending_learn(mut k)
     k.events.push("word_forgotten")
     if k.settings.record_gestures {
         k.gesture_log.push("dict forget ${word}")
     }
-    refresh_candidates(mut k)
     TOGGLE_FORGOTTEN
 }
 
@@ -265,7 +305,7 @@ fn toggle_word_mode(mut k: Keyboard, raw: str, force_learn: bool) -> i32 {
         k.events.push("word_known")
         return TOGGLE_ALREADY
     }
-    let lc = kb.text.lower(word)
+    let lc = kb.blocked.canonical_word(word)
     if k.blocked.is_blocked(lc.clone()) {
         return learn_toggle_word(mut k, word, lc)
     }
@@ -441,7 +481,7 @@ pub fn toggle_candidate_word(mut k: Keyboard) -> i32 {
     TOGGLE_NONE
 }
 pub fn add_user_word(mut k: Keyboard, word: str) {
-    let lc = kb.text.lower(word)
+    let lc = kb.blocked.canonical_word(word)
     if lc.is_empty() {
         return
     }
@@ -459,28 +499,9 @@ pub fn add_user_word(mut k: Keyboard, word: str) {
 }
 
 pub fn block_word(mut k: Keyboard, word: str) {
-    let lc = kb.text.lower(word)
-    k.blocked.block(lc.clone())
-    let _ = k.user_words.remove(lc.clone())
-    let _ = k.learned_words.remove(lc.clone())
-    // remove from current dictionary if it was a user word
-    match k.lang {
-        .Ru => match k.ru_dict.lookup(lc.clone()) {
-            .Some(id) => {
-                if k.ru_dict.entries[id].user {
-                    k.ru_dict.remove_user_word(id, lc.clone(), .None)
-                }
-            }
-            .None => {}
-        },
-        .En => match k.en_dict.lookup(lc.clone()) {
-            .Some(id) => {
-                if k.en_dict.entries[id].user {
-                    k.en_dict.remove_user_word(id, lc.clone(), .None)
-                }
-            }
-            .None => {}
-        },
+    let lc = kb.blocked.canonical_word(word)
+    if lc.is_empty() {
+        return
     }
-    refresh_candidates(mut k)
+    apply_block(mut k, lc)
 }

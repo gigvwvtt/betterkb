@@ -164,7 +164,7 @@ pub fn swipe_points(mut k: Keyboard, xs: [f64], ys: [f64], duration_ms: i64) -> 
         .Ru => kb.swipe.candidates(k.ru_dict, sl, xs, ys, straight, right),
         .En => kb.swipe.candidates(k.en_dict, sl, xs, ys, straight, right),
     }
-    let filtered = k.blocked.filter_candidates(raw.view_of(), k.user_words)
+    let filtered = k.blocked.filter_owned(raw, k.user_words)
     if filtered.is_empty() {
         // Tap-like out-and-back only: a long word stroke whose words are all
         // blocked must not turn into a tap on its first key.
@@ -182,7 +182,10 @@ pub fn swipe_points(mut k: Keyboard, xs: [f64], ys: [f64], duration_ms: i64) -> 
         .En => en_context_words(k, tb.clone()),
     }
     let yo: Option<str> = match k.lang {
-        .Ru => k.ru_next.yo_spelling(filtered[0].clone()),
+        .Ru => match k.ru_next.yo_spelling(filtered[0].clone()) {
+            .Some(v) => if k.blocked.is_available(v.clone(), k.user_words) { .Some(v) } else { .None },
+            .None => .None,
+        },
         .En => Option.None,
     }
     let ranked = kb.swipe_rank.rank(k.choices, filtered.view_of(), tb.clone(), k.settings.auto_yo, ctx_words.view_of(), yo)
@@ -192,7 +195,14 @@ pub fn swipe_points(mut k: Keyboard, xs: [f64], ys: [f64], duration_ms: i64) -> 
     }
     let cased_ranked: Vec<str> = []
     for w in ranked {
-        cased_ranked.push(cased(k, w.clone()))
+        let cw = cased(k, w.clone())
+        if k.blocked.is_available(cw.clone(), k.user_words) {
+            cased_ranked.push(cw)
+        }
+    }
+    if cased_ranked.is_empty() {
+        log_swipe_outcome(mut k, "rank_blocked", gesture, straight, right, duration_ms, n, filtered[0])
+        return false
     }
     let first = cased_ranked[0].clone()
     let cursor = k.editor.sel_end

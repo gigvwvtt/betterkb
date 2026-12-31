@@ -112,7 +112,7 @@ pub fn serialize(k: kb.keyboard.Keyboard) -> str {
     for w in k.learned_words.items_view() {
         push_line(mut out, "learned_word\t${esc(w)}")
     }
-    for w in k.blocked.set.items_view() {
+    for w in k.blocked.words_sorted() {
         push_line(mut out, "blocked\t${esc(w)}")
     }
     for key in k.active_extensions.keys {
@@ -225,6 +225,7 @@ pub fn apply(mut k: kb.keyboard.Keyboard, text: str) -> bool {
     let ok = false
     k.ngrams = kb.nextword.ngram_store()
     k.ngram_pending = kb.nextword.pending_ngram_writes()
+    let blocked_changed = false
     for line in text.lines() {
         if line.is_empty() || line.starts_with("#") {
             continue
@@ -273,6 +274,7 @@ pub fn apply(mut k: kb.keyboard.Keyboard, text: str) -> bool {
             let _ = k.learned_words.insert(unesc(p[1]))
         } else if kind == "blocked" && p.len() >= 2 {
             k.blocked.block(unesc(p[1]))
+            blocked_changed = true
         } else if kind == "active_ext" && p.len() >= 2 {
             let key = unesc(p[1])
             k.active_extensions.keys.push(key)
@@ -441,6 +443,9 @@ pub fn apply(mut k: kb.keyboard.Keyboard, text: str) -> bool {
         }
     }
     kb.nextword.trim_store(mut k.ngrams)
+    if blocked_changed {
+        kb.keyboard.after_blocked_words_changed(mut k)
+    }
     ok
 }
 

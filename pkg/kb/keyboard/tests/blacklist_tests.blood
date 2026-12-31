@@ -1,0 +1,274 @@
+namespace kb.keyboard
+
+// Transactional blocked-word layer tests: canonical storage, immediate
+// filtering across every suggestion surface, stale-cache invalidation,
+// persistence determinism and preserved receipts/events.
+
+fn bl_has(words: Vec<str>, word: str) -> bool {
+    for w in words {
+        if kb.text.lower(w) == kb.text.lower(word) {
+            return true
+        }
+    }
+    false
+}
+
+fn bl_settings() -> kb.settings.Settings {
+    let st = kb.settings.defaults()
+    let _ = st.set_bool("autoCapsBox", false)
+    let _ = st.set_bool("emoji_suggestions", false)
+    st
+}
+
+fn bl_type(mut k: Keyboard, s: str) {
+    for c in s.chars() {
+        let _ = tap_key(mut k, std.text.from_scalar(c))
+    }
+}
+
+fn bl_swipe_ru(mut k: Keyboard, word: str) -> bool {
+    let sl = match swipe_layout(k) {
+        .Some(v) => v,
+        .None => return false,
+    }
+    let xs: Vec<f64> = []
+    let ys: Vec<f64> = []
+    for c in word.chars() {
+        let idx = kb.swipe.alpha_index_of(kb.text.RU_ALPHABET, c)
+        let iu = idx.to_u64()
+        let x = sl.x[iu] * sl.width
+        let y = sl.y[iu] * sl.height
+        if !xs.is_empty() {
+            let px = xs[xs.len() - 1]
+            let py = ys[ys.len() - 1]
+            for t in 1..8 {
+                let f = t.to_f64() / 8.0
+                xs.push(px + (x - px) * f)
+                ys.push(py + (y - py) * f)
+            }
+        }
+        xs.push(x)
+        ys.push(y)
+    }
+    swipe_points(mut k, xs.view_of(), ys.view_of(), 300)
+}
+
+test "block and unblock are canonical immediate and idempotent" {
+    provide { std.sys.Host } {
+        let k = load("data", bl_settings())?
+        set_language(mut k, .Ru)
+        insert_text(mut k, "веером")
+        assert bl_has(k.candidates, "вечером")
+        block_word(mut k, "  ВЕЧЕРОМ  ")
+        assert k.blocked.set.len() == 1
+        assert k.blocked.is_blocked("вечером")
+        assert !bl_has(k.candidates, "вечером")
+        block_word(mut k, "Вечером")
+        assert k.blocked.set.len() == 1
+        assert unblock_word(mut k, "вЕчЕрОм") == true
+        assert !unblock_word(mut k, "вечером")
+        assert k.blocked.set.len() == 0
+        assert bl_has(k.candidates, "вечером")
+    }
+}
+
+test "blocking filters fuzzy prefix source and allows alternatives" {
+    provide { std.sys.Host } {
+        let k = load("data", bl_settings())?
+        set_language(mut k, .En)
+        insert_text(mut k, "jrtboard")
+        assert bl_has(k.candidates, "keyboard")
+        block_word(mut k, "KEYBOARD")
+        assert !bl_has(k.candidates, "keyboard")
+        assert unblock_word(mut k, "keyboard")
+        assert bl_has(k.candidates, "keyboard")
+    }
+}
+
+test "deferred refresh and cached rows never expose a blocked word" {
+    provide { std.sys.Host } {
+        let k = load("data", bl_settings())?
+        set_language(mut k, .Ru)
+        insert_text(mut k, "веером")
+        assert bl_has(k.candidates, "вечером")
+        k.defer_candidates = true
+        block_word(mut k, "вечером")
+        assert !bl_has(k.candidates, "вечером")
+        assert k.defer_candidates
+        k.defer_candidates = false
+        refresh_candidates(mut k)
+        assert !bl_has(k.candidates, "вечером")
+
+        // A stale context-fix offer for the blocked word is dropped too.
+        k.context_fix = .Some(ContextFix {
+            start: 0
+            end: 6
+            old_word: "веером"
+            new_word: "вечером"
+        })
+        block_word(mut k, "вечером")
+        assert k.context_fix is .None
+    }
+}
+
+test "blocked swipe candidate is removed from active picker variants" {
+    provide { std.sys.Host } {
+        let k = load("data", bl_settings())?
+        set_language(mut k, .Ru)
+        assert bl_swipe_ru(mut k, "мама")
+        assert k.candidates.len() >= 1
+        let top = k.candidates[0].clone()
+        block_word(mut k, top.clone())
+        assert !bl_has(k.candidates, top.clone())
+        match k.swipe.clone() {
+            .Some(s) => {
+                assert !bl_has(s.candidates, top.clone())
+            }
+            .None => {}
+        }
+        // Choosing from the filtered session can never pick the blocked word.
+        if !k.candidates.is_empty() {
+            assert choose_candidate(mut k, 0)
+            assert kb.text.lower(text_of(k).trim()) != kb.text.lower(top.clone())
+            assert !bl_has(k.candidates, top.clone())
+        }
+
+        // A fresh swipe after unblock restores normal ranking.
+        let k2 = load("data", bl_settings())?
+        set_language(mut k2, .Ru)
+        block_word(mut k2, "мама")
+        assert bl_swipe_ru(mut k2, "мама")
+        assert kb.text.lower(text_of(k2).trim()) != "мама"
+        assert unblock_word(mut k2, "мама")
+        k2.editor.set_text("")
+        assert bl_swipe_ru(mut k2, "мама")
+        assert kb.text.lower(text_of(k2).trim()) == "мама"
+    }
+}
+
+test "blocked words are excluded from autocorrect and learning guard" {
+    provide { std.sys.Host } {
+        let k = load("data", bl_settings())?
+        set_language(mut k, .Ru)
+        insert_text(mut k, "веером")
+        block_word(mut k, "вечером")
+        let _ = tap_key(mut k, "space")
+        assert text_of(k) == "веером "
+
+        let en = load("data", bl_settings())?
+        set_language(mut en, .En)
+        en.settings.autocorrect = false
+        block_word(mut en, "zxq")
+        bl_type(mut en, "zxq")
+        let _ = tap_key(mut en, "space")
+        assert en.pending_learn is .Some(_)
+        bl_type(mut en, "abc")
+        let _ = tap_key(mut en, "space")
+        assert !en.learned_words.contains_str("zxq")
+        assert en.en_dict.lookup("zxq") is .None
+        let g = kb.learn_guard.new_guard()
+        assert !kb.learn_guard.allow_learn(mut g, "zxq", en.en_dict, en.blocked, true, false)
+
+        bl_type(mut en, "qqq")
+        let _ = tap_key(mut en, "space")
+        assert en.pending_learn is .Some("qqq")
+        block_word(mut en, "QQQ")
+        assert en.pending_learn is .None
+        bl_type(mut en, "zzz")
+        let _ = tap_key(mut en, "space")
+        assert !en.learned_words.contains_str("qqq")
+    }
+}
+
+test "blocking purges user and learned words from both dictionaries and next-word learning" {
+    provide { std.sys.Host } {
+        let k = load("data", bl_settings())?
+        set_language(mut k, .Ru)
+        add_user_word(mut k, "фывапро")
+        let _ = k.en_dict.add_user_word("фывапро", kb.dictionary.USER_MANUAL_WEIGHT, .None)
+        let _ = k.user_words.insert("ФЫВАПРО")
+        let _ = k.learned_words.insert("фывапро")
+        k.ru_next.learned.learn("я", "вечером")
+        k.ru_next.learned.learn("я", "вечером")
+        assert k.ru_next.learned.count("я вечером") == 2
+        block_word(mut k, " ФЫВАПРО ")
+        assert !k.user_words.contains_str("фывапро")
+        assert !k.user_words.contains_str("ФЫВАПРО")
+        assert !k.learned_words.contains_str("фывапро")
+        assert k.ru_dict.lookup("фывапро") is .None
+        assert k.en_dict.lookup("фывапро") is .None
+        assert unblock_word(mut k, "фывапро")
+        assert !k.user_words.contains_str("фывапро")
+        assert k.ru_dict.lookup("фывапро") is .None
+        assert k.en_dict.lookup("фывапро") is .None
+
+        k.editor.set_text("я ")
+        refresh_candidates(mut k)
+        assert bl_has(k.candidates, "вечером")
+        block_word(mut k, "вечером")
+        assert k.ru_next.learned.count("я вечером") == 0
+        assert !bl_has(k.candidates, "вечером")
+        assert unblock_word(mut k, "вечером")
+        assert k.ru_next.learned.count("я вечером") == 0
+    }
+}
+
+test "blocked persistence is canonical deterministic and refreshes stale rows" {
+    provide { std.sys.Host } {
+        let k = load("data", bl_settings())?
+        block_word(mut k, "Яблоко")
+        block_word(mut k, "слово")
+        block_word(mut k, "СЛОВО")
+        let text1 = kb.persist.serialize(k)
+        let text2 = kb.persist.serialize(k)
+        assert text1 == text2
+        assert text1.contains("blocked\tслово\n")
+        assert text1.contains("blocked\tяблоко\n")
+        assert !text1.contains("blocked\tСЛОВО")
+        assert k.blocked.set.len() == 2
+
+        let state_a = "betterkb-state\t1\nblocked\t ВЕЧЕРОМ \nblocked\tвечером\nblocked\tЁлка\n"
+        let state_b = "betterkb-state\t1\nblocked\tёлка\nblocked\tвечером\n"
+        let ka = load("data", bl_settings())?
+        let kb_ = load("data", bl_settings())?
+        insert_text(mut ka, "веером")
+        assert bl_has(ka.candidates, "вечером")
+        assert kb.persist.apply(mut ka, state_a)
+        assert kb.persist.apply(mut ka, state_b)
+        assert kb.persist.apply(mut kb_, state_b)
+        assert ka.blocked.set.len() == 2
+        assert kb_.blocked.set.len() == 2
+        assert ka.blocked.is_blocked("вечером")
+        assert ka.blocked.is_blocked("ёлка")
+        assert !bl_has(ka.candidates, "вечером")
+        assert kb.persist.serialize(ka) == kb.persist.serialize(kb_)
+    }
+}
+
+test "blocking preserves rollback receipts and toggle events" {
+    provide { std.sys.Host } {
+        let k = load("data", bl_settings())?
+        set_language(mut k, .Ru)
+        insert_text(mut k, "веером")
+        let _ = tap_key(mut k, "space")
+        assert text_of(k) == "вечером "
+        assert current_receipt(k) is .Some(_)
+        block_word(mut k, "слово")
+        assert current_receipt(k) is .Some(_)
+        assert revert(mut k)
+        assert text_of(k) == "веером "
+
+        let t = load("data", bl_settings())?
+        set_language(mut t, .Ru)
+        assert toggle_user_word(mut t, "кызяка") == TOGGLE_LEARNED
+        assert toggle_user_word(mut t, "кызяка") == TOGGLE_FORGOTTEN
+        assert t.blocked.is_blocked("кызяка")
+        let saw = false
+        for e in t.events {
+            if e == "word_forgotten" {
+                saw = true
+            }
+        }
+        assert saw
+    }
+}

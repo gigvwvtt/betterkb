@@ -6,7 +6,7 @@ fn maybe_learn_word(mut k: Keyboard, word: str) {
     if !k.settings.auto_learn || !can_learn(k) {
         return
     }
-    let lc = kb.text.lower(word)
+    let lc = kb.blocked.canonical_word(word)
     let n = kb.text.char_count(lc)
     if n < 2 || n > 32 {
         return
@@ -19,7 +19,7 @@ fn maybe_learn_word(mut k: Keyboard, word: str) {
     if dict_contains(k, lc.clone()) {
         return
     }
-    if k.blocked.is_blocked(lc.clone()) {
+    if !k.blocked.is_available(lc.clone(), k.user_words) {
         return
     }
     let allowed = match k.lang {

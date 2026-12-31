@@ -6,72 +6,169 @@ namespace kb.blocked
 pub struct Blocked {
     pub set: Set<str>,
     pub junk: Vec<str>,
+    pub junk_set: Set<str>,
 }
 
 pub fn new_blocked() -> Blocked {
-    Blocked { set: Set.new(), junk: [] }
+    Blocked { set: Set.new(), junk: [], junk_set: Set.new() }
+}
+
+/// Canonical storage key for blocked words: trimmed lowercase. This matches
+/// the case folding used by dictionaries, user words and next-word filters
+/// (including Cyrillic Ё/Ё and Latin accents).
+pub fn canonical_word(word: str) -> str {
+    kb.text.lower(word.trim())
+}
+
+/// True when `word` is already equal to its canonical form, avoiding an
+/// allocation on the candidate hot path.
+fn is_canonical(word: str) -> bool {
+    if word.is_empty() {
+        return false
+    }
+    let first = kb.text.cp_index(word, 0)
+    if kb.text.is_ws_cp(first) {
+        return false
+    }
+    let n = kb.text.char_count(word)
+    if kb.text.is_ws_cp(kb.text.cp_index(word, n - 1)) {
+        return false
+    }
+    for c in word.chars() {
+        if kb.text.lower_cp(c) != c {
+            return false
+        }
+    }
+    true
 }
 
 pub fn Blocked.is_blocked(b: Blocked, word: str) -> bool {
-    if word.is_empty() {
+    if word.is_empty() || b.set.is_empty() {
         return false
     }
-    b.set.contains_str(kb.text.lower(word))
+    if is_canonical(word) {
+        return b.set.contains_str(word)
+    }
+    let lc = canonical_word(word)
+    if lc.is_empty() {
+        return false
+    }
+    b.set.contains_str(lc)
 }
 
 pub fn Blocked.block(mut b: Blocked, word: str) {
-    if word.is_empty() {
+    let lc = canonical_word(word)
+    if lc.is_empty() {
         return
     }
-    let _ = b.set.insert(kb.text.lower(word))
+    let _ = b.set.insert(lc)
 }
 
 pub fn Blocked.unblock(mut b: Blocked, word: str) -> bool {
-    if word.is_empty() {
+    let lc = canonical_word(word)
+    if lc.is_empty() {
         return false
     }
-    b.set.remove(kb.text.lower(word))
+    b.set.remove(lc)
 }
 
 pub fn Blocked.set_junk(mut b: Blocked, text: str) {
     let out: Vec<str> = []
+    let out_set: Set<str> = Set.new()
     for line in text.lines() {
         let s = line.trim()
         if s.is_empty() || s.starts_with("#") {
             continue
         }
-        out.push(s.clone())
+        let token = canonical_word(s)
+        if token.is_empty() || out_set.contains_str(token.clone()) {
+            continue
+        }
+        let _ = out_set.insert(token.clone())
+        out.push(token)
     }
     b.junk = out
+    b.junk_set = out_set
 }
 
 pub fn Blocked.is_junk(b: Blocked, word: str) -> bool {
-    for j in b.junk {
-        if j == word {
-            return true
-        }
+    if word.is_empty() || b.junk_set.is_empty() {
+        return false
     }
-    false
+    if is_canonical(word) {
+        return b.junk_set.contains_str(word)
+    }
+    b.junk_set.contains_str(canonical_word(word))
+}
+
+/// Sorted canonical blocked words, independent of hash-set iteration order.
+pub fn Blocked.words_sorted(b: Blocked) -> Vec<str> {
+    let out: Vec<str> = []
+    for w in b.set.items_view() {
+        out.push(w.clone())
+    }
+    out.sort()
+    out
 }
 
 fn user_has(user_words: Set<str>, word: str) -> bool {
     if user_words.is_empty() {
         return false
     }
-    user_words.contains_str(word) || user_words.contains_str(kb.text.lower(word)) || user_words.contains_str(kb.text.cap_first(kb.text.lower(word)))
+    let lc = canonical_word(word)
+    if lc.is_empty() {
+        return false
+    }
+    user_words.contains_str(word) || user_words.contains_str(lc.clone()) || user_words.contains_str(kb.text.cap_first(lc))
 }
 
 /// Keep words that are not blocked and not junk (unless the user added them).
 pub fn Blocked.filter_candidates(b: Blocked, words: [str], user_words: Set<str>) -> Vec<str> {
+    let changed = false
+    for w in words {
+        if !b.is_available(w, user_words) {
+            changed = true
+            break
+        }
+    }
+    let out: Vec<str> = []
+    if !changed {
+        for w in words {
+            out.push(w.clone())
+        }
+        return out
+    }
+    for w in words {
+        if b.is_available(w, user_words) {
+            out.push(w.clone())
+        }
+    }
+    out
+}
+
+/// Owned-vector variant used by swipe filtering; returns the input untouched
+/// when every candidate is allowed.
+pub fn Blocked.filter_owned(b: Blocked, move words: Vec<str>, user_words: Set<str>) -> Vec<str> {
+    if b.set.is_empty() && b.junk_set.is_empty() {
+        return words
+    }
+    let changed = false
+    let i: u64 = 0
+    while i < words.len() {
+        if !b.is_available(words[i], user_words) {
+            changed = true
+            break
+        }
+        i += 1
+    }
+    if !changed {
+        return words
+    }
     let out: Vec<str> = []
     for w in words {
-        if b.is_blocked(w) {
-            continue
+        if b.is_available(w, user_words) {
+            out.push(w.clone())
         }
-        if b.is_junk(w) && !user_has(user_words, w) {
-            continue
-        }
-        out.push(w.clone())
     }
     out
 }
