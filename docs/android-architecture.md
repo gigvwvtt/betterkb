@@ -132,6 +132,11 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
 - **`theme/`** — `ThemeRoles` (семейства стилей, метрики, цвета, контраст).
 - **`settings/`** — `SettingsScreenBuilder`, `SettingsFilter`,
   `QuickActionsDialog`, `QuickActionsPrefs`, `HapticSettings`.
+- **`logging/`** — `DebugLog` (debug-only facade, bounded queue, background
+  `betterkb-log` thread), `DebugLogConfig`, `LogSink`, `LogcatSink`,
+  `DebugLogFileSink` (`filesDir/logs/betterkb-perf-YYYY-MM-DD.log`, 2 MiB × 5
+  rotation), `LogFormatter`, `LogEvent`, `LogLevel`. Полное описание и
+  извлечение логов: [logging.md](logging.md).
 
 ## Структура пакетов
 
@@ -146,6 +151,8 @@ ru/betterkb/mobile/
   panels/    PanelHost, PanelMode, PanelColors, PanelTouchState,
              EmojiPanel, EmojiQuery, EmojiPanelRenderer, ClipboardPanel,
              QuickActionsPanel, EmojiCatalog
+  logging/   DebugLog, DebugLogConfig, LogSink, LogcatSink,
+             DebugLogFileSink, LogFormatter, LogEvent, LogLevel
   settings/  SettingsScreenBuilder, SettingsFilter, QuickActionsDialog,
              QuickActionsPrefs, HapticSettings
   theme/     ThemeRoles
@@ -167,7 +174,8 @@ ru/betterkb/mobile/
   валит zero-test/failed.
 - Host CLI: `tools/smoke_cli.py ./build/betterkb` проверяет словарь, предикты,
   автокоррекцию, свайпы, emoji, раскладки и ошибки.
-- Android JUnit (11 классов, 50 тестов): `engine/EngineDeltaTest`,
+- Android JUnit: `logging/LogFormatterTest`, `logging/DebugLogFileSinkTest`,
+  `logging/DebugLogTest`, `engine/EngineDeltaTest`,
   `input/FlickGestureTest`, `input/TwoFingerGestureTest`,
   `input/TwoFingerTrackerTest`, `input/PunctuationCycleTest`,
   `input/SwipeTraceTest`, `ui/KeyboardGeometryTest`, `ui/KeyboardSizeTest`,
