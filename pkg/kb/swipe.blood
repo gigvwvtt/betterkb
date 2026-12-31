@@ -624,22 +624,17 @@ fn with_rare_words(common: RankedWords, rare: RankedWords, l: SwipeLayout, fx: [
     if common.words.is_empty() {
         return rare.plausible_words()
     }
-    let prefer_common = if rare.scores[0] + 0.2 < common.scores[0] {
-        clearly_fits_close_form(common, rare, l, fx, fy, dist, measure)
-    } else {
-        true
-    }
-    if prefer_common && plausible_common.len() == 3 {
+    let rare_wins = rare.scores[0] + 0.2 < common.scores[0]
+        || clearly_fits_close_form(common, rare, l, fx, fy, dist, measure)
+    if !rare_wins && plausible_common.len() == 3 {
         return plausible_common
     }
     let res: Vec<str> = []
     let mut_idx: u64 = 0
     let mut_rare_idx: u64 = 0
-    if !prefer_common {
+    if rare_wins {
         res.push(rare.words[0].clone())
         mut_idx = 1
-        mut_rare_idx = 0
-    } else {
         mut_rare_idx = 1
     }
     for w in plausible_common {
@@ -651,11 +646,11 @@ fn with_rare_words(common: RankedWords, rare: RankedWords, l: SwipeLayout, fx: [
             mut_idx += 1
         }
     }
-    let base = if prefer_common { rare.scores[0] } else { common.scores[0] }
+    let base = if rare_wins { rare.scores[0] } else { common.scores[0] }
     while mut_rare_idx < rare.words.len() && mut_idx < 3 && rare.scores[mut_rare_idx] - base <= 0.25 {
         let w = rare.words[mut_rare_idx].clone()
         if !contains_str(res, w) {
-            res.push(w)
+            res.push(w.clone())
             mut_idx += 1
         }
         mut_rare_idx += 1
@@ -1163,6 +1158,74 @@ test "recovers an ideal gesture for hello from the English dictionary" {
         assert res.len() >= 1
         assert res[0] == "hello"
     }
+}
+
+fn empty_swipe_layout() -> SwipeLayout {
+    SwipeLayout { alphabet: "", n_alpha: 0, width: 1.0, height: 1.0, x: [], y: [], present: [] }
+}
+
+test "with_rare_words keeps common first unless rare clearly wins" {
+    let l = empty_swipe_layout()
+    let fx: Vec<f64> = []
+    let fy: Vec<f64> = []
+    let dist: Vec<f64> = []
+    let common = RankedWords {
+        words: ["дом", "дол"],
+        scores: [0.30, 0.45],
+        shape_errors: [0.1, 0.1],
+        orders: [1, 2],
+    }
+    let rare = RankedWords {
+        words: ["дос", "досок"],
+        scores: [0.20, 0.50],
+        shape_errors: [0.1, 0.1],
+        orders: [3, 4],
+    }
+    let res = with_rare_words(common, rare, l, fx, fy, dist, 1.0)
+    assert res.len() == 3
+    assert res[0] == "дом"
+    assert res[1] == "дол"
+    assert res[2] == "дос"
+    let common2 = RankedWords {
+        words: ["дом", "дол", "дно"],
+        scores: [0.30, 0.34, 0.38],
+        shape_errors: [0.1, 0.1, 0.1],
+        orders: [1, 2, 3],
+    }
+    let rare2 = RankedWords {
+        words: ["даль"],
+        scores: [0.25],
+        shape_errors: [0.1],
+        orders: [4],
+    }
+    let res2 = with_rare_words(common2, rare2, l, fx, fy, dist, 1.0)
+    assert res2.len() == 3
+    assert res2[0] == "дом"
+    assert res2[2] == "дно"
+}
+
+test "with_rare_words lets a clearly better rare word lead" {
+    let l = empty_swipe_layout()
+    let fx: Vec<f64> = []
+    let fy: Vec<f64> = []
+    let dist: Vec<f64> = []
+    let common = RankedWords {
+        words: ["дом", "дол", "дно"],
+        scores: [0.50, 0.55, 0.60],
+        shape_errors: [0.3, 0.3, 0.3],
+        orders: [1, 2, 3],
+    }
+    let rare = RankedWords {
+        words: ["даль", "дальше"],
+        scores: [0.10, 0.40],
+        shape_errors: [0.3, 0.3],
+        orders: [4, 5],
+    }
+    let res = with_rare_words(common, rare, l, fx, fy, dist, 1.0)
+    assert res.len() == 3
+    assert res[0] == "даль"
+    assert res[1] == "дом"
+    assert res[2] == "дол"
 }
 
 /// Convenience helper: match and return the top candidate (or None).
