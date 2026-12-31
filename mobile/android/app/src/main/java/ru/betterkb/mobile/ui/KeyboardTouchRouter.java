@@ -345,22 +345,23 @@ final class KeyboardTouchRouter {
         float y = event.getY();
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
-                return handleTouchDown(x, y);
+                return handleTouchDown(event, x, y);
             case MotionEvent.ACTION_MOVE:
                 if (twoFinger.isActive()) {
-                    if (!twoFinger.isEvaluated()) readTwoFingerCentroid(event);
+                    if (!twoFinger.isEvaluated()) readTwoFingerPointers(event);
                     return true;
                 }
                 return handleTouchMove(event, x, y);
             case MotionEvent.ACTION_UP:
-                if (twoFinger.isActive()) return handleTwoFingerUp(event);
+                if (twoFinger.isActive()) return handleTwoFingerUp(event, x, y);
                 return handleTouchUp(x, y);
             case MotionEvent.ACTION_POINTER_DOWN:
                 if (!twoFinger.isActive()) {
                     cancelDeleteRepeat();
-                    resetTouch();
                     startTwoFinger(event);
                     host.invalidate();
+                } else {
+                    twoFinger.markExtraPointer();
                 }
                 return true;
             case MotionEvent.ACTION_POINTER_UP:
@@ -376,53 +377,48 @@ final class KeyboardTouchRouter {
         }
     }
 
+    private float pointerX(MotionEvent event, int index) {
+        return event.getX(index) - host.contentLeft();
+    }
+
     private void startTwoFinger(MotionEvent event) {
-        float cx = centroidX(event);
-        float cy = centroidY(event);
-        twoFinger.start(cx, cy, event.getEventTime());
-    }
-
-    private void readTwoFingerCentroid(MotionEvent event) {
-        twoFinger.update(centroidX(event), centroidY(event));
-    }
-
-    private float centroidX(MotionEvent event) {
-        int count = event.getPointerCount();
-        float sx = 0f;
-        int n = 0;
-        float offset = host.contentLeft();
-        for (int i = 0; i < count; i++) {
-            sx += event.getX(i) - offset;
-            n++;
+        int actionIndex = event.getActionIndex();
+        if (event.getPointerCount() < 2) {
+            resetTouch();
+            return;
         }
-        return n > 0 ? sx / n : event.getX() - offset;
+        int otherIndex = actionIndex == 0 ? 1 : 0;
+        int primaryId = event.getPointerId(otherIndex);
+        int secondId = event.getPointerId(actionIndex);
+        float primaryX = pointerX(event, otherIndex);
+        float primaryY = event.getY(otherIndex);
+        float secondX = pointerX(event, actionIndex);
+        float secondY = event.getY(actionIndex);
+        long primaryDownTime = event.getDownTime();
+        long secondDownTime = event.getEventTime();
+        resetTouch();
+        twoFinger.primaryDown(primaryId, primaryX, primaryY, primaryDownTime);
+        twoFinger.startTwoFinger(secondId, secondX, secondY, secondDownTime);
     }
 
-    private float centroidY(MotionEvent event) {
-        int count = event.getPointerCount();
-        float sy = 0f;
-        int n = 0;
-        for (int i = 0; i < count; i++) {
-            sy += event.getY(i);
-            n++;
+    private void readTwoFingerPointers(MotionEvent event) {
+        for (int i = 0; i < event.getPointerCount(); i++) {
+            twoFinger.updatePointer(event.getPointerId(i), pointerX(event, i), event.getY(i));
         }
-        return n > 0 ? sy / n : event.getY();
     }
 
     private boolean handleTwoFingerPointerUp(MotionEvent event) {
         if (!twoFinger.isEvaluated()) {
-            readTwoFingerCentroid(event);
-            if (event.getPointerCount() <= 2) {
-                finishTwoFinger(event.getEventTime());
-                twoFinger.markEvaluated();
-            }
+            int index = event.getActionIndex();
+            twoFinger.pointerUp(event.getPointerId(index), pointerX(event, index),
+                    event.getY(index), event.getEventTime());
         }
         return true;
     }
 
-    private boolean handleTwoFingerUp(MotionEvent event) {
+    private boolean handleTwoFingerUp(MotionEvent event, float x, float y) {
         if (!twoFinger.isEvaluated()) {
-            readTwoFingerCentroid(event);
+            twoFinger.pointerUp(event.getPointerId(0), x, y, event.getEventTime());
             finishTwoFinger(event.getEventTime());
             twoFinger.markEvaluated();
         }
@@ -553,12 +549,13 @@ final class KeyboardTouchRouter {
         return true;
     }
 
-    private boolean handleTouchDown(float x, float y) {
+    private boolean handleTouchDown(MotionEvent event, float x, float y) {
         if (x < 0f || x > host.contentWidth()) return false;
         downX = x;
         downY = y;
         downTime = SystemClock.uptimeMillis();
         resetTouch();
+        twoFinger.primaryDown(event.getPointerId(0), x, y, event.getEventTime());
         if (y < host.toolbarHeight()) {
             return beginToolbarTouch(x, y);
         }
