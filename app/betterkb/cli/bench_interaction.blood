@@ -237,7 +237,7 @@ fn bench_interaction_one(mut k: kb.keyboard.Keyboard, name: str, override_iters:
         let i: u64 = 0
         while i < n {
             interaction_reset(mut k)
-            k.editor.set_text(long.clone())
+            k.editor.set_text(long)
             let t0 = std.perf.now_ns()
             k.editor.insert("а")
             let t1 = std.perf.now_ns()
@@ -267,7 +267,7 @@ fn bench_interaction_one(mut k: kb.keyboard.Keyboard, name: str, override_iters:
         let i: u64 = 0
         while i < n {
             interaction_reset(mut k)
-            k.editor.set_text(long.clone())
+            k.editor.set_text(long)
             let t0 = std.perf.now_ns()
             k.editor.replace_range(9990, 10000, "тест")
             let t1 = std.perf.now_ns()
@@ -283,7 +283,7 @@ fn bench_interaction_one(mut k: kb.keyboard.Keyboard, name: str, override_iters:
         let i: u64 = 0
         while i < n {
             interaction_reset(mut k)
-            k.editor.set_text(long.clone())
+            k.editor.set_text(long)
             k.editor.move_word_left()
             let t0 = std.perf.now_ns()
             k.editor.move_word_right()
@@ -438,13 +438,13 @@ fn bench_interaction_one(mut k: kb.keyboard.Keyboard, name: str, override_iters:
         }
     } else if name == "emoji_index_load" {
         let txt = std.sys.Fs.read_text(std.path.join(data_dir(), "emoji_keywords.tsv")) catch {
-            std.sys.IoError { .. } => "",
-            std.Malformed { .. } => "",
+            std.sys.IoError { .. } => return (total, ok),
+            std.Malformed { .. } => return (total, ok),
         }
         let i: u64 = 0
         while i < n {
             let t0 = std.perf.now_ns()
-            let ix = kb.emoji.load_index(txt.clone())
+            let ix = kb.emoji.load_index(txt)
             let t1 = std.perf.now_ns()
             total += t1 - t0
             if ix.entries.len() > 1800 {

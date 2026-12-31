@@ -59,6 +59,7 @@ pub fn EmojiRules.for_word(r: EmojiRules, word: str) -> Option<str> {
 pub struct EmojiEntry {
     pub emoji: str,
     pub keywords: Vec<str>,
+    pub haystack: str,
 }
 
 pub struct EmojiIndex {
@@ -74,12 +75,9 @@ pub fn load_index(text: str) -> EmojiIndex {
         }
         let tab = line.find("\t") ?? line.len()
         let emoji = line[0..tab].clone()
-        let rest = if tab < line.len() { line[tab + 1..].clone() } else { "" }
-        let kws: Vec<str> = []
-        for w in kb.text.split_ws(rest) {
-            kws.push(kb.text.lower(w))
-        }
-        es.push(EmojiEntry { emoji: emoji, keywords: kws })
+        let low = if tab < line.len() { kb.text.lower(line[tab + 1..]) } else { "" }
+        let kws = kb.text.split_ws(low)
+        es.push(EmojiEntry { emoji: emoji, keywords: kws, haystack: low })
     }
     EmojiIndex { entries: es }
 }
@@ -97,18 +95,20 @@ pub fn EmojiIndex.search(ix: EmojiIndex, query: str, limit: u64) -> Vec<str> {
     for e in ix.entries {
         let score: i64 = 0
         for t in tokens {
+            if !e.haystack.contains(t) {
+                continue
+            }
             let best: i64 = 0
             for kw in e.keywords {
-                let s: i64 = 0
                 if kw == t {
-                    s = 3
+                    best = 3
+                    break
                 } else if kw.starts_with(t) {
-                    s = 2
-                } else if kw.contains(t) {
-                    s = 1
-                }
-                if s > best {
-                    best = s
+                    if best < 2 {
+                        best = 2
+                    }
+                } else if best < 1 && kw.contains(t) {
+                    best = 1
                 }
             }
             score += best
@@ -155,6 +155,14 @@ test "emoji keyword search ranks exact and prefix matches" {
     assert res.len() == 1 && res[0] == "❤️"
     let res2 = ix.search("cat", 3)
     assert res2.len() == 1 && res2[0] == "😺"
+    let mixed = ix.search("grin happy", 3)
+    assert mixed.len() == 1 && mixed[0] == "😺"
+    let sub = ix.search("mil", 3)
+    assert sub.len() == 1 && sub[0] == "😺"
+    let multi = ix.search("HEART red", 3)
+    assert multi.len() == 1 && multi[0] == "❤️"
+    let none = ix.search("zzzz", 3)
+    assert none.len() == 0
 }
 
 test "package emoji data loads from repository" {

@@ -138,6 +138,7 @@ Python-инструменты (`tools/`):
 | `fetch_language_dicts.py` | скачивает открытые частотные словари FrequencyWords в `data/dicts/` | `python tools/fetch_language_dicts.py [--force]` |
 | `smoke_cli.py` | дымовые проверки CLI: словарь, подсказки, автокоррекция, свайп, эмодзи, раскладки, ошибки | `python tools/smoke_cli.py ./build/betterkb` |
 | `bench_engine.py` | замеры CLI и in-process сценариев движка, сравнение с baseline | `python tools/bench_engine.py ./build/betterkb --repeats 7` |
+| `bench_interaction.py` | отдельные замеры keystroke/editor/text/layout/emoji/state и FFI/JSON границы (Python stdlib, `--self-test`) | `python tools/bench_interaction.py ./build/betterkb --ffi-lib ./build/libbetterkb_core.so --repeats 7` |
 | `ci/bench_gate.py` | обёртка гейта регрессий вокруг `bench_engine.py`, JSON/markdown отчёты | `python tools/ci/bench_gate.py --self-test` |
 | `ci/blood_report.py` | парсит вывод `blood test`, падает на нуле/ошибках | `python tools/ci/blood_report.py --log blood-test.log` |
 | `ci/cli_perf.py` | report-only замер латентности CLI | `python tools/ci/cli_perf.py ./build/betterkb` |

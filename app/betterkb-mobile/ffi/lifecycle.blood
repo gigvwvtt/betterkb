@@ -104,9 +104,9 @@ pub fn bkb_fast_state(h: u64, mut out: [u8]) -> u64 {
 @export("bkb_fast_delta")
 pub fn bkb_fast_delta(h: u64, mut out: [u8]) -> u64 {
     let json = std.hot.with_box_mut<Engine, str>(h, |mut e| -> str {
-        let prev = e.ui_text.clone()
+        let prev = std.mem.take(mut e.ui_text)
         let cur = kb.keyboard.text_of(e.k)
-        let state = fast_delta_json(e.k, prev, cur.clone())
+        let state = fast_delta_json(e.k, prev, cur)
         e.ui_text = cur
         state
     })
