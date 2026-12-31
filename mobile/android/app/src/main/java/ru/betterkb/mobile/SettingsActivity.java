@@ -290,6 +290,25 @@ public class SettingsActivity extends AppCompatActivity {
                 return true;
             });
 
+            if (engine.flag("flag_one_handed")) {
+                String curSide = prefs.getString("one_handed_side", "off");
+                if (!"left".equals(curSide) && !"right".equals(curSide)) curSide = "off";
+                final ListPreference oneHanded = listPreference(cat, "one_handed_side",
+                        context.getString(R.string.one_handed_side_title),
+                        new String[]{context.getString(R.string.one_handed_full),
+                                context.getString(R.string.one_handed_left),
+                                context.getString(R.string.one_handed_right)},
+                        new String[]{"off", "left", "right"}, curSide);
+                oneHanded.setOnPreferenceChangeListener((p, v) -> {
+                    String side = String.valueOf(v);
+                    if (!"left".equals(side) && !"right".equals(side)) side = "off";
+                    prefs.edit().putString("one_handed_side", side).apply();
+                    ((ListPreference) p).setValue(side);
+                    notifyService();
+                    return true;
+                });
+            }
+
             String[] fontNames = {"Gilroy Medium", "Gilroy Bold", "Roboto Medium", "Roboto Regular",
                     "Fira Sans", "Montserrat", "Oswald", "Titillium Web", "Zilla Slab"};
             String[] fontValues = {"Gilroy-Medium.ttf", "Gilroy-Bold.otf", "Roboto-Medium.ttf",

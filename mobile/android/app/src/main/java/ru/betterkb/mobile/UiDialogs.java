@@ -169,22 +169,34 @@ public final class UiDialogs {
         title.setTextSize(15f);
         title.setPadding((int) dp(c, 6), (int) dp(c, 2), (int) dp(c, 6), (int) dp(c, 8));
         root.addView(title);
-        String[][] items = {
-                {c.getString(R.string.action_clipboard), "clipboard"},
-                {c.getString(R.string.action_editor), "editor"},
-                {c.getString(R.string.action_launcher), "launcher"},
-                {c.getString(R.string.action_themes), "themes"},
-                {c.getString(R.string.action_settings), "settings"},
-        };
+        List<String[]> items = new ArrayList<>();
+        items.add(new String[]{c.getString(R.string.action_clipboard), "clipboard"});
+        items.add(new String[]{c.getString(R.string.action_editor), "editor"});
+        items.add(new String[]{c.getString(R.string.action_launcher), "launcher"});
+        items.add(new String[]{c.getString(R.string.action_themes), "themes"});
+        if (e != null && e.isOpen() && e.flag("flag_one_handed")) {
+            String current = kv.oneHandedSide();
+            items.add(new String[]{("left".equals(current) ? "✓ " : "")
+                    + c.getString(R.string.action_one_handed_left), "one_handed_left"});
+            items.add(new String[]{("right".equals(current) ? "✓ " : "")
+                    + c.getString(R.string.action_one_handed_right), "one_handed_right"});
+            items.add(new String[]{("off".equals(current) ? "✓ " : "")
+                    + c.getString(R.string.action_one_handed_full), "one_handed_full"});
+        }
+        items.add(new String[]{c.getString(R.string.action_settings), "settings"});
         for (String[] item : items) {
-            TextView row = button(c, item[0], item[1].equals("settings") ? ac : btn,
-                    readable(item[1].equals("settings") ? ac : btn, fg));
+            boolean primary = "settings".equals(item[1]);
+            TextView row = button(c, item[0], primary ? ac : btn, readable(primary ? ac : btn, fg));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.topMargin = (int) dp(c, 4);
             row.setOnClickListener(v -> {
                 dialog.dismiss();
-                kv.openAction(item[1]);
+                String action = item[1];
+                if ("one_handed_left".equals(action)) kv.setOneHandedSide("left");
+                else if ("one_handed_right".equals(action)) kv.setOneHandedSide("right");
+                else if ("one_handed_full".equals(action)) kv.setOneHandedSide("off");
+                else kv.openAction(action);
             });
             root.addView(row, lp);
         }

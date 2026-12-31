@@ -28,6 +28,10 @@
     <string name="space_label_app">Приложение</string>
     <string name="space_label_off">Выкл</string>
     <string name="boxed_keys_title">Рамки клавиш</string>
+    <string name="one_handed_side_title">Сторона клавиатуры одной рукой</string>
+    <string name="one_handed_full">На всю ширину</string>
+    <string name="one_handed_left">Слева</string>
+    <string name="one_handed_right">Справа</string>
     <string name="keyboard_font_title">Шрифт клавиатуры</string>
     <string name="category_themes">Темы</string>
     <string name="theme_title">Тема клавиатуры</string>
@@ -97,6 +101,9 @@
     <string name="action_editor">Редактор</string>
     <string name="action_launcher">Лаунчер</string>
     <string name="action_themes">Темы</string>
+    <string name="action_one_handed_left">Одной рукой: слева</string>
+    <string name="action_one_handed_right">Одной рукой: справа</string>
+    <string name="action_one_handed_full">На всю ширину</string>
     <string name="action_settings">Настройки</string>
     <string name="themes_not_loaded">Темы не загружены</string>
     <string name="themes_title">Темы Fleksy (%1$d)</string>
