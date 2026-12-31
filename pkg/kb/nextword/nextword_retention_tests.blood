@@ -1,0 +1,254 @@
+namespace kb.nextword
+
+test "grace slots keep newest context continuations under eviction" {
+    let l = kb.nextword.new_learned()
+    l.learn("ctx", "old")
+    let bg: u64 = 0
+    while bg < 200 {
+        l.learn("bg", "x")
+        bg += 1
+    }
+    let i: u64 = 0
+    while i < 40 {
+        l.learn("ctx", "new${i}")
+        i += 1
+    }
+    let entries: u64 = 0
+    for k in l.pairs.keys_view() {
+        if k.starts_with("ctx ") {
+            entries += 1
+        }
+    }
+    assert entries <= kb.nextword.MAX_CONTEXT_ENTRIES
+    assert l.count("ctx old") == 0
+    assert l.count("ctx new39") == 1
+    assert l.count("bg x") > 0
+}
+
+test "commit-clock decay protects recent evidence and ages stale entries" {
+    let l = kb.nextword.new_learned()
+    l.learn("old", "pair")
+    let bg: u64 = 0
+    while bg < kb.nextword.DECAY_EVERY - 10 {
+        l.learn("bg", "x")
+        bg += 1
+    }
+    l.learn("fresh", "pair")
+    let tail: u64 = 0
+    while tail < 8 {
+        l.learn("bg", "x")
+        tail += 1
+    }
+    assert l.tick == 0
+    assert l.count("old pair") == 0
+    assert l.count("fresh pair") == 1
+    let next_window: u64 = 0
+    while next_window < kb.nextword.DECAY_EVERY {
+        l.learn("bg2", "y")
+        next_window += 1
+    }
+    assert l.count("fresh pair") == 0
+}
+
+test "denominators and sample totals do not inflate after pruning and decay" {
+    let l = kb.nextword.new_learned()
+    l.learn("я", "хочу")
+    l.learn("я", "хочу")
+    l.learn("я", "хочу")
+    l.learn("я", "знаю")
+    assert kb.nextword.Learned.denominator(l, "я") == 4
+    assert kb.nextword.Learned.sample_total(l) == 4
+    assert l.probability("я", "хочу") > 0.74
+    assert l.probability("я", "хочу") < 0.76
+    l.forget("знаю")
+    assert l.count("я знаю") == 0
+    assert kb.nextword.Learned.denominator(l, "я") == 4
+    assert kb.nextword.Learned.sample_total(l) == 4
+    assert l.probability("я", "хочу") > 0.74
+    assert l.probability("я", "хочу") < 0.76
+    assert l.probability("я", "знаю") == 0.0
+}
+
+test "retention state roundtrips through persistence and loads legacy state" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        st.language = "ru"
+        let k = kb.keyboard.load("data", st.clone())?
+        k.ru_next.learned.learn("я", "хочу")
+        k.ru_next.learned.learn("я", "хочу")
+        k.ru_next.learned.learn("я", "хочу")
+        k.ru_next.learned.learn("я", "знаю")
+        let state = kb.persist.serialize(k)
+        assert state.contains("learned_meta\tru\t4\t4")
+        assert state.contains("learned_denom_ru\tя\t4")
+        let k2 = kb.keyboard.load("data", st.clone())?
+        assert kb.persist.apply(mut k2, state)
+        assert k2.ru_next.learned.count("я хочу") == 3
+        assert k2.ru_next.learned.count("я знаю") == 1
+        assert kb.nextword.Learned.denominator(k2.ru_next.learned, "я") == 4
+        assert kb.nextword.Learned.sample_total(k2.ru_next.learned) == 4
+        assert k2.ru_next.learned.clock == 4
+        assert k2.ru_next.learned.tick == k.ru_next.learned.tick
+        match k2.ru_next.learned.seen.lookup("я хочу") {
+            .Some(v) => assert v == 3,
+            .None => assert false,
+        }
+        match k2.ru_next.learned.recent.lookup("я хочу") {
+            .Some(v) => assert v == 3,
+            .None => assert false,
+        }
+        assert k2.ru_next.learned.probability("я", "хочу") > 0.74
+        assert k2.ru_next.learned.probability("я", "хочу") < 0.76
+
+        let legacy = "betterkb-state\t1\nlearned_tick\tru\t7\nlearned_ru\tя хочу\t2\nlearned_ru\tя знаю\t1\n"
+        let k3 = kb.keyboard.load("data", st)?
+        assert kb.persist.apply(mut k3, legacy)
+        assert k3.ru_next.learned.count("я хочу") == 2
+        assert k3.ru_next.learned.count("я знаю") == 1
+        assert k3.ru_next.learned.tick == 7
+        assert kb.nextword.Learned.denominator(k3.ru_next.learned, "я") == 3
+        assert k3.ru_next.learned.probability("я", "хочу") > 0.66
+        assert k3.ru_next.learned.probability("я", "хочу") < 0.67
+        k3.ru_next.learned.learn("я", "хочу")
+        assert k3.ru_next.learned.count("я хочу") == 3
+        assert kb.nextword.Learned.denominator(k3.ru_next.learned, "я") == 4
+        assert kb.nextword.Learned.sample_total(k3.ru_next.learned) == 4
+    }
+}
+
+test "capture undo redo restores retention metadata across decay and trim" {
+    let l = kb.nextword.new_learned()
+    l.learn("ctx", "a")
+    l.learn("ctx", "b")
+    l.tick = kb.nextword.DECAY_EVERY - 1
+    kb.nextword.begin_capture(mut l)
+    l.learn("ctx", "c")
+    let u = kb.nextword.take_capture(mut l)
+    assert l.tick == 0
+    assert l.count("ctx a") == 0
+    assert l.count("ctx b") == 0
+    assert l.count("ctx c") == 1
+    assert kb.nextword.Learned.denominator(l, "ctx") == 3
+    assert kb.nextword.Learned.sample_total(l) == 3
+    kb.nextword.apply_undo(mut l, u.clone())
+    assert l.tick == kb.nextword.DECAY_EVERY - 1
+    assert l.clock == 2
+    assert l.count("ctx a") == 1
+    assert l.count("ctx b") == 1
+    assert l.count("ctx c") == 0
+    assert kb.nextword.Learned.denominator(l, "ctx") == 2
+    assert kb.nextword.Learned.sample_total(l) == 2
+    match l.seen.lookup("ctx a") {
+        .Some(v) => assert v == 1,
+        .None => assert false,
+    }
+    match l.recent.lookup("ctx b") {
+        .Some(v) => assert v == 2,
+        .None => assert false,
+    }
+    kb.nextword.apply_redo(mut l, u)
+    assert l.tick == 0
+    assert l.clock == 3
+    assert l.count("ctx a") == 0
+    assert l.count("ctx b") == 0
+    assert l.count("ctx c") == 1
+    assert kb.nextword.Learned.denominator(l, "ctx") == 3
+    assert kb.nextword.Learned.sample_total(l) == 3
+    match l.seen.lookup("ctx c") {
+        .Some(v) => assert v == 3,
+        .None => assert false,
+    }
+
+    let t = kb.nextword.new_learned()
+    let i: u64 = 0
+    while i < 6 {
+        t.learn("c", "w${i}")
+        i += 1
+    }
+    kb.nextword.begin_capture(mut t)
+    kb.nextword.Learned.trim(mut t, 4)
+    let tu = kb.nextword.take_capture(mut t)
+    assert t.pairs.len() == 3
+    assert t.count("c w5") == 1
+    assert t.count("c w0") == 0
+    assert kb.nextword.Learned.denominator(t, "c") == 6
+    kb.nextword.apply_undo(mut t, tu.clone())
+    assert t.pairs.len() == 6
+    assert t.count("c w0") == 1
+    assert kb.nextword.Learned.denominator(t, "c") == 6
+    kb.nextword.apply_redo(mut t, tu)
+    assert t.pairs.len() == 3
+    assert t.count("c w0") == 0
+    assert kb.nextword.Learned.denominator(t, "c") == 6
+}
+
+test "bounded learned store evicts deterministically" {
+    let a = kb.nextword.new_learned()
+    let b = kb.nextword.new_learned()
+    let i: u64 = 0
+    while i < 60 {
+        a.learn("main", "w${i}")
+        b.learn("main", "w${i}")
+        i += 1
+    }
+    assert a.pairs.len() <= kb.nextword.MAX_CONTEXT_ENTRIES
+    let ka = a.pairs.keys()
+    ka.sort()
+    let bk = b.pairs.keys()
+    bk.sort()
+    assert ka.len() == bk.len()
+    for j in 0..ka.len() {
+        assert ka[j] == bk[j]
+        assert a.count(ka[j]) == b.count(bk[j])
+    }
+    let g = kb.nextword.new_learned()
+    let n: u64 = 0
+    while n < kb.nextword.MAX_PAIRS + 5 {
+        g.learn("c${n}", "n")
+        n += 1
+    }
+    assert g.pairs.len() <= kb.nextword.MAX_PAIRS
+    assert g.count("c${kb.nextword.MAX_PAIRS + 4} n") == 1
+    let gb = kb.nextword.new_learned()
+    let m: u64 = 0
+    while m < kb.nextword.MAX_PAIRS + 5 {
+        gb.learn("c${m}", "n")
+        m += 1
+    }
+    let gk = g.pairs.keys()
+    gk.sort()
+    let gbk = gb.pairs.keys()
+    gbk.sort()
+    assert gk.len() == gbk.len()
+    for x in 0..gk.len() {
+        assert gk[x] == gbk[x]
+    }
+}
+
+test "tiny deterministic next-word quality scorecard" {
+    let l = kb.nextword.new_learned()
+    l.learn("я", "хочу")
+    l.learn("я", "хочу")
+    l.learn("я", "знаю")
+    l.learn("я", "хочу")
+    l.learn("он", "сказал")
+    l.learn("он", "сказал")
+    l.learn("он", "пошел")
+    l.learn("мы", "будем")
+    l.learn("мы", "будем")
+    l.learn("мы", "можем")
+    let after_ya = l.after("я")
+    assert after_ya.len() >= 1 && after_ya[0] == "хочу"
+    let after_on = l.after("он")
+    assert after_on.len() >= 1 && after_on[0] == "сказал"
+    let after_my = l.after("мы")
+    assert after_my.len() >= 1 && after_my[0] == "будем"
+    assert l.probability("я", "хочу") > l.probability("я", "знаю")
+    let sum = l.probability("я", "хочу") + l.probability("я", "знаю")
+    assert sum > 0.99 && sum < 1.01
+    let before = l.probability("я", "хочу")
+    kb.nextword.Learned.trim(mut l, 4)
+    assert l.pairs.len() <= 4
+    assert l.probability("я", "хочу") <= before + 0.000001
+    assert kb.nextword.Learned.sample_total(l) == 10
+}
