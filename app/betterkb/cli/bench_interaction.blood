@@ -1,0 +1,521 @@
+namespace betterkb
+
+// Interaction, editor/text/layout/emoji, persistence and mobile FFI benchmarks.
+// Standalone entry point: `betterkb bench-interaction [ITERS]`.
+// Existing `betterkb bench` scenarios and output stay unchanged.
+
+pub fn interaction_scenarios() -> Vec<str> {
+    [
+        "tap_letter_deferred",
+        "tap_letter_eager",
+        "tap_word_deferred",
+        "tap_shift",
+        "tap_space",
+        "tap_punctuation",
+        "tap_backspace_short",
+        "editor_insert_end_short",
+        "editor_insert_end_10k_steady",
+        "editor_insert_end_10k_reset",
+        "editor_backspace_end_10k_steady",
+        "editor_replace_range_10k",
+        "editor_move_word_left_10k",
+        "editor_word_delete_start_10k",
+        "word_start_10k",
+        "text_cp_index_10k",
+        "text_char_slice_10k",
+        "text_lower_10k",
+        "text_upper_10k",
+        "layout_build_ru",
+        "layout_nearest_ru",
+        "layout_key_by_label_ru",
+        "emoji_search_heart",
+        "emoji_rule_for_word",
+        "emoji_index_load",
+        "context_correction_offer",
+        "persist_serialize",
+        "persist_apply",
+    ]
+}
+
+fn interaction_iters(name: str) -> u64 {
+    if name == "tap_letter_deferred" || name == "tap_letter_eager" || name == "tap_shift" || name == "tap_space" || name == "editor_insert_end_short" {
+        500u64
+    } else if name == "tap_word_deferred" || name == "tap_punctuation" || name == "tap_backspace_short" {
+        100u64
+    } else if name == "editor_insert_end_10k_steady" || name == "editor_insert_end_10k_reset" || name == "editor_backspace_end_10k_steady" || name == "editor_replace_range_10k" || name == "editor_move_word_left_10k" || name == "editor_word_delete_start_10k" || name == "word_start_10k" || name == "text_cp_index_10k" || name == "text_char_slice_10k" {
+        100u64
+    } else if name == "text_lower_10k" || name == "text_upper_10k" {
+        50u64
+    } else if name == "layout_build_ru" || name == "layout_nearest_ru" || name == "layout_key_by_label_ru" {
+        500u64
+    } else if name == "emoji_search_heart" {
+        100u64
+    } else if name == "emoji_rule_for_word" {
+        500u64
+    } else if name == "emoji_index_load" {
+        10u64
+    } else if name == "context_correction_offer" {
+        10u64
+    } else if name == "persist_serialize" {
+        200u64
+    } else if name == "persist_apply" {
+        20u64
+    } else {
+        100u64
+    }
+}
+
+fn interaction_reset(mut k: kb.keyboard.Keyboard) {
+    k.editor.clear()
+    k.swipe = .None
+    k.previous_word = .None
+    k.candidates.clear()
+    k.candidate_kind = .None
+    k.candidates_expanded = false
+    k.has_autocorrect = false
+    k.defer_candidates = false
+    k.shift = .Off
+    k.pending_learn = .None
+    k.context_fix = .None
+    k.kept_typed = .None
+    k.word_tap_x.clear()
+    k.word_tap_y.clear()
+}
+
+fn repeat_char(c: str, n: u64) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < n {
+        out.push(c)
+        i += 1
+    }
+    out
+}
+
+fn bench_interaction_one(mut k: kb.keyboard.Keyboard, name: str, override_iters: u64) -> (u64, u64) needs { std.sys.Fs, std.sys.Env } {
+    let n = if override_iters > 0 { override_iters } else { interaction_iters(name) }
+    let total: u64 = 0u64
+    let ok: u64 = 0u64
+    if name == "tap_letter_deferred" {
+        let i: u64 = 0
+        while i < n {
+            interaction_reset(mut k)
+            k.defer_candidates = true
+            let t0 = std.perf.now_ns()
+            let _ = kb.keyboard.tap_key(mut k, "п")
+            let t1 = std.perf.now_ns()
+            total += t1 - t0
+            k.defer_candidates = false
+            if kb.keyboard.text_of(k) == "П" || kb.keyboard.text_of(k) == "п" {
+                ok += 1
+            }
+            i += 1
+        }
+    } else if name == "tap_letter_eager" {
+        let i: u64 = 0
+        while i < n {
+            interaction_reset(mut k)
+            let t0 = std.perf.now_ns()
+            let _ = kb.keyboard.tap_key(mut k, "п")
+            let t1 = std.perf.now_ns()
+            total += t1 - t0
+            if kb.keyboard.text_of(k) == "П" || kb.keyboard.text_of(k) == "п" {
+                ok += 1
+            }
+            i += 1
+        }
+    } else if name == "tap_word_deferred" {
+        let i: u64 = 0
+        while i < n {
+            interaction_reset(mut k)
+            k.defer_candidates = true
+            let t0 = std.perf.now_ns()
+            for c in "привет".chars() {
+                let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+            }
+            let t1 = std.perf.now_ns()
+            total += t1 - t0
+            k.defer_candidates = false
+            kb.keyboard.refresh_candidates(mut k)
+            if kb.keyboard.text_of(k) == "Привет" && k.candidates.len() > 0 {
+                ok += 1
+            }
+            i += 1
+        }
+    } else if name == "tap_shift" {
+        let i: u64 = 0
+        while i < n {
+            interaction_reset(mut k)
+            let t0 = std.perf.now_ns()
+            let _ = kb.keyboard.tap_key(mut k, "⇧")
+            let t1 = std.perf.now_ns()
+            total += t1 - t0
+            if k.shift is .Single {
+                ok += 1
+            }
+            i += 1
+        }
+    } else if name == "tap_space" {
+        let i: u64 = 0
+        while i < n {
+            interaction_reset(mut k)
+            k.editor.insert("привет")
+            k.defer_candidates = true
+            let t0 = std.perf.now_ns()
+            let _ = kb.keyboard.tap_key(mut k, "space")
+            let t1 = std.perf.now_ns()
+            total += t1 - t0
+            k.defer_candidates = false
+            if kb.keyboard.text_of(k) == "привет " {
+                ok += 1
+            }
+            i += 1
+        }
+    } else if name == "tap_punctuation" {
+        let i: u64 = 0
+        while i < n {
+            interaction_reset(mut k)
+            k.editor.insert("привет")
+            k.defer_candidates = true
+            let t0 = std.perf.now_ns()
+            let _ = kb.keyboard.tap_key(mut k, ".")
+            let t1 = std.perf.now_ns()
+            total += t1 - t0
+            k.defer_candidates = false
+            if kb.keyboard.text_of(k) == "привет. " {
+                ok += 1
+            }
+            i += 1
+        }
+    } else if name == "tap_backspace_short" {
+        let i: u64 = 0
+        while i < n {
+            interaction_reset(mut k)
+            k.editor.insert("привет")
+            k.defer_candidates = true
+            let t0 = std.perf.now_ns()
+            let _ = kb.keyboard.tap_key(mut k, "⌫")
+            let t1 = std.perf.now_ns()
+            total += t1 - t0
+            k.defer_candidates = false
+            if kb.keyboard.text_of(k) == "приве" {
+                ok += 1
+            }
+            i += 1
+        }
+    } else if name == "editor_insert_end_short" {
+        let i: u64 = 0
+        while i < n {
+            interaction_reset(mut k)
+            k.editor.set_text("привет")
+            let t0 = std.perf.now_ns()
+            k.editor.insert("т")
+            let t1 = std.perf.now_ns()
+            total += t1 - t0
+            if k.editor.text == "приветт" {
+                ok += 1
+            }
+            i += 1
+        }
+    } else if name == "editor_insert_end_10k_steady" {
+        interaction_reset(mut k)
+        let long = repeat_char("а", 10000)
+        k.editor.set_text(long)
+        let i: u64 = 0
+        while i < n {
+            let t0 = std.perf.now_ns()
+            k.editor.insert("а")
+            let t1 = std.perf.now_ns()
+            total += t1 - t0
+            if k.editor.char_len() == 10001 + i {
+                ok += 1
+            }
+            i += 1
+        }
+    } else if name == "editor_insert_end_10k_reset" {
+        let long = repeat_char("а", 10000)
+        let i: u64 = 0
+        while i < n {
+            interaction_reset(mut k)
+            k.editor.set_text(long.clone())
+            let t0 = std.perf.now_ns()
+            k.editor.insert("а")
+            let t1 = std.perf.now_ns()
+            total += t1 - t0
+            if k.editor.char_len() == 10001 {
+                ok += 1
+            }
+            i += 1
+        }
+    } else if name == "editor_backspace_end_10k_steady" {
+        interaction_reset(mut k)
+        let long = repeat_char("а", 10000 + n)
+        k.editor.set_text(long)
+        let i: u64 = 0
+        while i < n {
+            let t0 = std.perf.now_ns()
+            let _ = k.editor.backspace()
+            let t1 = std.perf.now_ns()
+            total += t1 - t0
+            if k.editor.char_len() == 10000 + n - 1 - i {
+                ok += 1
+            }
+            i += 1
+        }
+    } else if name == "editor_replace_range_10k" {
+        let long = repeat_char("а", 10000)
+        let i: u64 = 0
+        while i < n {
+            interaction_reset(mut k)
+            k.editor.set_text(long.clone())
+            let t0 = std.perf.now_ns()
+            k.editor.replace_range(9990, 10000, "тест")
+            let t1 = std.perf.now_ns()
+            total += t1 - t0
+            if k.editor.char_len() == 9994 {
+                ok += 1
+            }
+            i += 1
+        }
+    } else if name == "editor_move_word_left_10k" {
+        let pad = repeat_char("а", 9993)
+        let long = "${pad} привет"
+        let i: u64 = 0
+        while i < n {
+            interaction_reset(mut k)
+            k.editor.set_text(long.clone())
+            k.editor.move_word_left()
+            let t0 = std.perf.now_ns()
+            k.editor.move_word_right()
+            let t1 = std.perf.now_ns()
+            total += t1 - t0
+            if k.editor.sel_end == 10000 {
+                ok += 1
+            }
+            i += 1
+        }
+    } else if name == "editor_word_delete_start_10k" {
+        let pad = repeat_char("а", 9993)
+        let long = "${pad} привет"
+        let i: u64 = 0
+        while i < n {
+            let t0 = std.perf.now_ns()
+            let pos = kb.editor.word_delete_start(long, 10000)
+            let t1 = std.perf.now_ns()
+            total += t1 - t0
+            if pos == 9994 {
+                ok += 1
+            }
+            i += 1
+        }
+    } else if name == "word_start_10k" {
+        let pad = repeat_char("а", 9993)
+        let long = "${pad} привет"
+        let i: u64 = 0
+        while i < n {
+            let t0 = std.perf.now_ns()
+            let pos = kb.keyboard.current_word_start(long, 10000)
+            let t1 = std.perf.now_ns()
+            total += t1 - t0
+            if pos == 9994 {
+                ok += 1
+            }
+            i += 1
+        }
+    } else if name == "text_cp_index_10k" {
+        let long = repeat_char("а", 10000)
+        let i: u64 = 0
+        while i < n {
+            let t0 = std.perf.now_ns()
+            let c = kb.text.cp_index(long, 9999)
+            let t1 = std.perf.now_ns()
+            total += t1 - t0
+            if c == 'а' {
+                ok += 1
+            }
+            i += 1
+        }
+    } else if name == "text_char_slice_10k" {
+        let long = repeat_char("а", 10000)
+        let i: u64 = 0
+        while i < n {
+            let t0 = std.perf.now_ns()
+            let part = kb.text.char_slice(long, 9990, 10000)
+            let t1 = std.perf.now_ns()
+            total += t1 - t0
+            if kb.text.char_count(part) == 10 {
+                ok += 1
+            }
+            i += 1
+        }
+    } else if name == "text_lower_10k" {
+        let long = repeat_char("А", 10000)
+        let i: u64 = 0
+        while i < n {
+            let t0 = std.perf.now_ns()
+            let lowered = kb.text.lower(long)
+            let t1 = std.perf.now_ns()
+            total += t1 - t0
+            if kb.text.char_count(lowered) == 10000 {
+                ok += 1
+            }
+            i += 1
+        }
+    } else if name == "text_upper_10k" {
+        let long = repeat_char("а", 10000)
+        let i: u64 = 0
+        while i < n {
+            let t0 = std.perf.now_ns()
+            let upper = kb.text.upper(long)
+            let t1 = std.perf.now_ns()
+            total += t1 - t0
+            if kb.text.char_count(upper) == 10000 {
+                ok += 1
+            }
+            i += 1
+        }
+    } else if name == "layout_build_ru" {
+        let i: u64 = 0
+        while i < n {
+            let t0 = std.perf.now_ns()
+            let l = kb.layout.layout(.Ru)
+            let t1 = std.perf.now_ns()
+            total += t1 - t0
+            if l.keys.len() >= 38 && l.name == "Russian" {
+                ok += 1
+            }
+            i += 1
+        }
+    } else if name == "layout_nearest_ru" {
+        let l = kb.layout.layout(.Ru)
+        let i: u64 = 0
+        while i < n {
+            let t0 = std.perf.now_ns()
+            let hit = l.nearest(500.0, 300.0)
+            let t1 = std.perf.now_ns()
+            total += t1 - t0
+            if hit is .Some(_) {
+                ok += 1
+            }
+            i += 1
+        }
+    } else if name == "layout_key_by_label_ru" {
+        let l = kb.layout.layout(.Ru)
+        let i: u64 = 0
+        while i < n {
+            let t0 = std.perf.now_ns()
+            let hit = l.key_by_label("й")
+            let t1 = std.perf.now_ns()
+            total += t1 - t0
+            if hit is .Some(_) {
+                ok += 1
+            }
+            i += 1
+        }
+    } else if name == "emoji_search_heart" {
+        let i: u64 = 0
+        while i < n {
+            let t0 = std.perf.now_ns()
+            let items = kb.keyboard.search_emoji(k, "heart", 20)
+            let t1 = std.perf.now_ns()
+            total += t1 - t0
+            if items.len() >= 10 {
+                ok += 1
+            }
+            i += 1
+        }
+    } else if name == "emoji_rule_for_word" {
+        let i: u64 = 0
+        while i < n {
+            let t0 = std.perf.now_ns()
+            let hit = k.emoji_rules.for_word("привет")
+            let t1 = std.perf.now_ns()
+            total += t1 - t0
+            if hit is .Some(_) {
+                ok += 1
+            }
+            i += 1
+        }
+    } else if name == "emoji_index_load" {
+        let txt = std.sys.Fs.read_text(std.path.join(data_dir(), "emoji_keywords.tsv")) catch {
+            std.sys.IoError { .. } => "",
+            std.Malformed { .. } => "",
+        }
+        let i: u64 = 0
+        while i < n {
+            let t0 = std.perf.now_ns()
+            let ix = kb.emoji.load_index(txt.clone())
+            let t1 = std.perf.now_ns()
+            total += t1 - t0
+            if ix.entries.len() > 1800 {
+                ok += 1
+            }
+            i += 1
+        }
+    } else if name == "context_correction_offer" {
+        let i: u64 = 0
+        while i < n {
+            interaction_reset(mut k)
+            k.editor.set_text("я ни п")
+            let t0 = std.perf.now_ns()
+            kb.keyboard.refresh_candidates(mut k)
+            let t1 = std.perf.now_ns()
+            total += t1 - t0
+            let good = match k.context_fix {
+                .Some(f) => f.old_word == "ни" && f.new_word == "не",
+                .None => false,
+            }
+            if good {
+                ok += 1
+            }
+            i += 1
+        }
+    } else if name == "persist_serialize" {
+        let i: u64 = 0
+        while i < n {
+            let t0 = std.perf.now_ns()
+            let s = kb.persist.serialize(k)
+            let t1 = std.perf.now_ns()
+            total += t1 - t0
+            if s.starts_with("betterkb-state\t1") {
+                ok += 1
+            }
+            i += 1
+        }
+    } else if name == "persist_apply" {
+        let state_text = "betterkb-state\t1\nsetting\tautocorrect\t0\nuser_word\tприветик\nblocked\tплохое\nclip\t12\tclip one\t0\nlearned_ru\tпривет мир\t2\n"
+        let k2 = kb.keyboard.load_lazy(data_dir(), kb.settings.defaults()) catch {
+            std.sys.IoError { .. } => return (total, ok),
+            std.Malformed { .. } => return (total, ok),
+        }
+        let j: u64 = 0
+        while j < n {
+            let t0 = std.perf.now_ns()
+            let applied = kb.persist.apply(mut k2, state_text)
+            let t1 = std.perf.now_ns()
+            total += t1 - t0
+            if applied && k2.blocked.is_blocked("плохое") && k2.user_words.contains_str("приветик") {
+                ok += 1
+            }
+            j += 1
+        }
+    }
+    (total, ok)
+}
+
+pub fn cmd_bench_interaction(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let rest = join_from(args.clone(), mut_i + 1)
+    let parts = kb.text.split_ws(rest)
+    let override_iters: u64 = if parts.len() >= 1 {
+        std.text.parse_u64(parts[0].clone()) catch { std.Malformed { .. } | std.Overflow { .. } => 0 }
+    } else {
+        0
+    }
+    let k = load_keyboard("ru")?
+    for name in interaction_scenarios() {
+        let r = bench_interaction_one(mut k, name.clone(), override_iters)
+        let n = if override_iters > 0 { override_iters } else { interaction_iters(name.clone()) }
+        out("bench\t${name}\titers=${n}\ttotal_ns=${r.0}\tchecked=${r.1}\n")?
+    }
+    return 0
+}

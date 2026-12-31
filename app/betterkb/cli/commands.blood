@@ -355,6 +355,9 @@ fn dispatch_command(cmd: str, args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.
     if cmd == "bench" {
         return cmd_bench(args, mut_i)?
     }
+    if cmd == "bench-interaction" {
+        return cmd_bench_interaction(args, mut_i)?
+    }
     if cmd == "dict" {
         return cmd_dict(args, mut_i)?
     }
