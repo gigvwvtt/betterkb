@@ -39,17 +39,18 @@ public class UiPipelineBenchTest {
             "flag_emoji_search_row",
             "flag_haptic_ticks",
     };
-    private static final int DRAW_WARMUP = 15;
+    private static final int DRAW_WARMUP = 10;
     private static final int DRAW_ITERS = 50;
-    private static final int DRAW_TRIALS = 5;
-    private static final int TOUCH_WARMUP = 50;
+    private static final int DRAW_TRIALS = 7;
+    private static final int TOUCH_WARMUP = 30;
     private static final int TOUCH_ITERS = 150;
-    private static final int TOUCH_TRIALS = 5;
+    private static final int TOUCH_TRIALS = 7;
     private static final int MOVE_COUNT = 8;
     private static volatile double cpuSink;
 
     private ActivityScenario<DebugActivity> scenario;
     private KeyboardView view;
+    private boolean recording = true;
 
     @Before
     public void setUp() {
@@ -89,6 +90,15 @@ public class UiPipelineBenchTest {
 
     @Test
     public void uiPipeline() {
+        recording = false;
+        runAllScenarios();
+        SystemClock.sleep(2000L);
+        recording = true;
+        runAllScenarios();
+    }
+
+    private void runAllScenarios() {
+        onMain(() -> view.resetText(""));
         runCpuCalibration();
         runTouchScenarios();
         runPlainDrawScenario();
@@ -102,7 +112,7 @@ public class UiPipelineBenchTest {
     }
 
     private void runCpuCalibration() {
-        measure("cpu_calibration", 5, 200, 5, () -> {
+        measure("cpu_calibration", 5, 200, 7, () -> {
             double x = 1.0;
             for (int i = 1; i <= 4000; i++) {
                 x += (i & 7) * 0.25 + x * 0.0001;
@@ -277,7 +287,8 @@ public class UiPipelineBenchTest {
             view.emojiPanel().toggleSearch();
             view.syncFromEngine();
             int width = view.getWidth();
-            int height = view.getHeight() + (int) Math.ceil(view.emojiRibbonHeight());
+            int originalHeight = view.getHeight();
+            int height = originalHeight + (int) Math.ceil(view.emojiRibbonHeight());
             view.measure(
                     android.view.View.MeasureSpec.makeMeasureSpec(width, android.view.View.MeasureSpec.EXACTLY),
                     android.view.View.MeasureSpec.makeMeasureSpec(height, android.view.View.MeasureSpec.EXACTLY));
@@ -291,12 +302,17 @@ public class UiPipelineBenchTest {
             view.setPanelMode(PanelMode.LETTERS);
             engine.setSetting("flag_emoji_search_row", false);
             view.syncFromEngine();
+            view.measure(
+                    android.view.View.MeasureSpec.makeMeasureSpec(width, android.view.View.MeasureSpec.EXACTLY),
+                    android.view.View.MeasureSpec.makeMeasureSpec(originalHeight,
+                            android.view.View.MeasureSpec.EXACTLY));
+            view.layout(0, 0, width, originalHeight);
         });
     }
 
     private void runSwipeTraceScenario() {
         final SwipeTrace trace = new SwipeTrace();
-        measure("swipe_trace_add_clear", 20, 100, 5, () -> {
+        measure("swipe_trace_add_clear", 20, 100, 7, () -> {
             trace.clear();
             for (int i = 0; i < 100; i++) {
                 trace.add(i * 3f, i * 2f);
@@ -325,7 +341,7 @@ public class UiPipelineBenchTest {
             long start = System.nanoTime();
             for (int i = 0; i < iterations; i++) body.run();
             long total = System.nanoTime() - start;
-            BenchReport.record(scenarioName, iterations, total);
+            if (recording) BenchReport.record(scenarioName, iterations, total);
         }
     }
 
