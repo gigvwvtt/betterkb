@@ -1,14 +1,12 @@
 appId: ru.betterkb.mobile
-env:
-  TARGET: debug_lang_ru
 ---
 - repeat:
-    times: 8
+    times: 7
     while:
       notVisible:
         id: "${TARGET}"
     commands:
       - swipe:
-          start: "50%, 30%"
-          end: "50%, 24%"
-          duration: 500
+          start: "50%, 41%"
+          end: "50%, 32%"
+          duration: 400

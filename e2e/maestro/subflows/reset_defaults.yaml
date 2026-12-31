@@ -3,3 +3,7 @@ appId: ru.betterkb.mobile
 - runFlow: scroll_to_bottom.yaml
 - tapOn:
     id: debug_action_reset
+- runFlow:
+    file: tap_action.yaml
+    env:
+      ACTION: debug_action_panel_letters

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Back up betterkb state, run Maestro flows, restore state even on failure."""
-import argparse, os, shlex, shutil, subprocess, sys, tempfile
+import argparse, os, selectors, shlex, shutil, subprocess, sys, tempfile, time
 from phone_e2e import (Adb, AdbError, FakeAdb, PKG, backup_files,
                        device_state, force_stop, restore_files)
 
@@ -34,15 +34,40 @@ def build_maestro_command(args, output_dir):
 
 def run_maestro(cmd, timeout, env):
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env)
-        return p.returncode, (p.stdout or "") + (p.stderr or ""), False
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                             text=True, bufsize=1, env=env)
     except FileNotFoundError:
         return 127, "ERROR maestro CLI not found: %s\n" % cmd[0], False
-    except subprocess.TimeoutExpired as exc:
-        out = exc.stdout or ""
-        if isinstance(out, bytes):
-            out = out.decode("utf-8", "replace")
-        return 124, out + "\nERROR maestro timed out after %ss\n" % timeout, True
+    out, timed_out = [], False
+    deadline = time.monotonic() + timeout
+    sel = selectors.DefaultSelector()
+    sel.register(p.stdout, selectors.EVENT_READ)
+    try:
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                timed_out = True
+                p.kill()
+                break
+            for key, _ in sel.select(min(remaining, 0.25)):
+                line = key.fileobj.readline()
+                if line:
+                    out.append(line)
+                    sys.stdout.write(line)
+                    sys.stdout.flush()
+            if p.poll() is not None:
+                rest = p.stdout.read()
+                if rest:
+                    out.append(rest)
+                    sys.stdout.write(rest)
+                    sys.stdout.flush()
+                break
+    finally:
+        sel.close()
+    rc = p.wait()
+    if timed_out:
+        rc = 124
+    return rc, "".join(out), timed_out
 
 
 def run_checks(args, adb, runner):
@@ -55,6 +80,7 @@ def run_checks(args, adb, runner):
                 print(text.splitlines()[-1])
         backup, _ = backup_files(adb, PKG, args.backup_dir)
         force_stop(adb, PKG)
+        adb.shell("am start -n %s/.DebugActivity" % PKG, timeout=30)
         out_dir = os.path.join(backup["dir"], "maestro")
         os.makedirs(out_dir, exist_ok=True)
         cmd = build_maestro_command(args, out_dir)
@@ -65,8 +91,6 @@ def run_checks(args, adb, runner):
             env["ANDROID_SERIAL"] = args.serial
         print("Running: %s" % " ".join(shlex.quote(c) for c in cmd))
         rc, output, timed_out = runner(cmd, args.timeout, env)
-        if output:
-            sys.stdout.write(output if output.endswith("\n") else output + "\n")
         with open(os.path.join(backup["dir"], "maestro.log"), "w", encoding="utf-8") as f:
             f.write(output)
         if timed_out:
