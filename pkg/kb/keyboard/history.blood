@@ -38,6 +38,9 @@ pub struct CommitReceipt {
     pub choice_undo: kb.swipe_rank.ChoiceUndo,
     pub ru_learned_undo: kb.nextword.LearnedUndo,
     pub en_learned_undo: kb.nextword.LearnedUndo,
+    pub ngram_mark: u64,
+    pub ngram_pending: Vec<kb.nextword.PendingEvidence>,
+    pub ngram_undo: kb.nextword.NgramUndo,
     pub ru_last_ctx_before: str,
     pub ru_last_ctx_after: str,
     pub en_last_ctx_before: str,
@@ -52,6 +55,7 @@ pub struct CommitCapture {
     pub en_last_ctx_before: str,
     pub incognito: bool,
     pub learnable: bool,
+    pub ngram_mark: u64,
 }
 
 pub struct HistoryRedo {
@@ -109,6 +113,7 @@ pub fn history_invalidate(mut k: Keyboard) {
 /// Drop all transient commit history, including any in-flight capture.
 pub fn history_clear(mut k: Keyboard) {
     history_abort_commit(mut k)
+    kb.keyboard.clear_pending_ngram_evidence(mut k)
     k.history.epoch += 1
     k.history.latest = .None
     k.history.redo = .None
@@ -124,6 +129,7 @@ pub fn history_begin_commit(mut k: Keyboard) {
     kb.swipe_rank.begin_capture(mut k.choices)
     kb.nextword.begin_capture(mut k.ru_next.learned)
     kb.nextword.begin_capture(mut k.en_next.learned)
+    k.ngram_pending.barrier = k.ngram_pending.next_id
     history_invalidate(mut k)
     k.history.pending = .Some(CommitCapture {
         suggestions_before: .None,
@@ -131,6 +137,7 @@ pub fn history_begin_commit(mut k: Keyboard) {
         en_last_ctx_before: k.en_next.last_learned_context.clone(),
         incognito: k.incognito,
         learnable: can_learn(k),
+        ngram_mark: k.ngram_pending.next_id,
     })
 }
 
@@ -164,6 +171,7 @@ pub fn history_finish_autocorrect(mut k: Keyboard) {
         history_abort_commit(mut k)
         return
     }
+    stage_ngram_text(mut k, k.editor.text_before_cursor())
     let before = match p.suggestions_before.clone() {
         .Some(v) => v,
         .None => snapshot_suggestions(k),
@@ -172,6 +180,7 @@ pub fn history_finish_autocorrect(mut k: Keyboard) {
     let choice_undo = kb.swipe_rank.take_capture(mut k.choices)
     let ru_undo = kb.nextword.take_capture(mut k.ru_next.learned)
     let en_undo = kb.nextword.take_capture(mut k.en_next.learned)
+    let ngram_pending = kb.nextword.pending_since(k.ngram_pending, p.ngram_mark)
     k.history.epoch += 1
     let id = k.history.next_id
     k.history.next_id += 1
@@ -192,6 +201,9 @@ pub fn history_finish_autocorrect(mut k: Keyboard) {
         choice_undo: choice_undo,
         ru_learned_undo: ru_undo,
         en_learned_undo: en_undo,
+        ngram_mark: p.ngram_mark,
+        ngram_pending: ngram_pending,
+        ngram_undo: kb.nextword.empty_ngram_undo(),
         ru_last_ctx_before: p.ru_last_ctx_before.clone(),
         ru_last_ctx_after: k.ru_next.last_learned_context.clone(),
         en_last_ctx_before: p.en_last_ctx_before.clone(),
@@ -208,6 +220,7 @@ pub fn history_finish_swipe(mut k: Keyboard, start: u64, end: u64, lead: str, co
         .Some(v) => v,
         .None => return,
     }
+    stage_ngram_text(mut k, k.editor.text_before_cursor())
     let before = match p.suggestions_before.clone() {
         .Some(v) => v,
         .None => snapshot_suggestions(k),
@@ -216,6 +229,7 @@ pub fn history_finish_swipe(mut k: Keyboard, start: u64, end: u64, lead: str, co
     let choice_undo = kb.swipe_rank.take_capture(mut k.choices)
     let ru_undo = kb.nextword.take_capture(mut k.ru_next.learned)
     let en_undo = kb.nextword.take_capture(mut k.en_next.learned)
+    let ngram_pending = kb.nextword.pending_since(k.ngram_pending, p.ngram_mark)
     k.history.epoch += 1
     let id = k.history.next_id
     k.history.next_id += 1
@@ -237,6 +251,9 @@ pub fn history_finish_swipe(mut k: Keyboard, start: u64, end: u64, lead: str, co
         choice_undo: choice_undo,
         ru_learned_undo: ru_undo,
         en_learned_undo: en_undo,
+        ngram_mark: p.ngram_mark,
+        ngram_pending: ngram_pending,
+        ngram_undo: kb.nextword.empty_ngram_undo(),
         ru_last_ctx_before: p.ru_last_ctx_before.clone(),
         ru_last_ctx_after: k.ru_next.last_learned_context.clone(),
         en_last_ctx_before: p.en_last_ctx_before.clone(),
@@ -283,6 +300,11 @@ fn apply_learned_undo(mut k: Keyboard, r: CommitReceipt) {
     kb.swipe_rank.apply_undo(mut k.choices, r.choice_undo.clone())
     kb.nextword.apply_undo(mut k.ru_next.learned, r.ru_learned_undo.clone())
     kb.nextword.apply_undo(mut k.en_next.learned, r.en_learned_undo.clone())
+    if r.ngram_undo.captured {
+        kb.nextword.apply_undo(mut k.ngrams, r.ngram_undo.clone())
+    } else {
+        kb.nextword.drop_pending_since(mut k.ngram_pending, r.ngram_mark)
+    }
     k.ru_next.last_learned_context = r.ru_last_ctx_before.clone()
     k.en_next.last_learned_context = r.en_last_ctx_before.clone()
 }
@@ -294,6 +316,11 @@ fn apply_learned_redo(mut k: Keyboard, r: CommitReceipt) {
     kb.swipe_rank.apply_redo(mut k.choices, r.choice_undo.clone())
     kb.nextword.apply_redo(mut k.ru_next.learned, r.ru_learned_undo.clone())
     kb.nextword.apply_redo(mut k.en_next.learned, r.en_learned_undo.clone())
+    if r.ngram_undo.captured {
+        kb.nextword.apply_redo(mut k.ngrams, r.ngram_undo.clone())
+    } else {
+        kb.nextword.restore_pending(mut k.ngram_pending, r.ngram_pending.clone())
+    }
     k.ru_next.last_learned_context = r.ru_last_ctx_after.clone()
     k.en_next.last_learned_context = r.en_last_ctx_after.clone()
 }

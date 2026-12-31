@@ -28,7 +28,10 @@ pub fn bkb_open(data_dir: [u8], lang_raw: [u8]) -> u64 {
 /// Export the full keyboard state (settings, user words, history) as text.
 @export("bkb_export_state")
 pub fn bkb_export_state(h: u64, mut out: [u8]) -> u64 {
-    let text = std.hot.with_box_mut<Engine, str>(h, |mut e| -> str { kb.persist.serialize(e.k) })
+    let text = std.hot.with_box_mut<Engine, str>(h, |mut e| -> str {
+        kb.keyboard.flush_ngram_history_writes(mut e.k)
+        kb.persist.serialize(e.k)
+    })
     write_out(text, mut out)
 }
 

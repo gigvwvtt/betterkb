@@ -1,0 +1,182 @@
+namespace kb.keyboard
+
+// Integration tests for deferred/cancellable user n-gram history writes,
+// privacy gates and reversible receipt integration.
+
+fn nh_type(mut k: Keyboard, s: str) {
+    for c in s.chars() {
+        let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+    }
+}
+
+fn nh_defaults() -> kb.settings.Settings {
+    let st = kb.settings.defaults()
+    let _ = st.set_bool("autoCapsBox", false)
+    let _ = st.set_bool("autocorrect", false)
+    let _ = st.set_bool("emoji_suggestions", false)
+    st
+}
+
+test "typed words are staged for ngram history and cancelled by backspace" {
+    provide { std.sys.Host } {
+        let st = nh_defaults()
+        let k = kb.keyboard.load("data", st.clone())?
+        kb.keyboard.set_language(mut k, .En)
+        nh_type(mut k, "hello")
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "hello "
+        assert kb.nextword.pending_len(k.ngram_pending) >= 1
+        assert kb.nextword.ngram_count_phrase(k.ngrams, "en", "hello") == 0
+        assert !kb.persist.serialize(k).contains("ngram\t")
+
+        let _ = kb.keyboard.tap_key(mut k, "⌫")
+        assert kb.keyboard.text_of(k) == "hello"
+        assert kb.nextword.pending_len(k.ngram_pending) == 0
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.nextword.pending_len(k.ngram_pending) >= 1
+        kb.keyboard.flush_ngram_history_writes(mut k)
+        assert kb.nextword.pending_len(k.ngram_pending) == 0
+        assert kb.nextword.ngram_count_phrase(k.ngrams, "en", "hello") == 1
+        let state = kb.persist.serialize(k)
+        assert state.contains("ngram\ten\t1")
+        assert state.contains("ngram_meta\ten")
+
+        let k2 = kb.keyboard.load("data", st)?
+        assert kb.persist.apply(mut k2, state)
+        assert kb.nextword.ngram_count_phrase(k2.ngrams, "en", "hello") == 1
+        assert k2.ngram_pending.items.len() == 0
+    }
+}
+
+test "ngram history feeds next-word prediction as fallback evidence" {
+    provide { std.sys.Host } {
+        let st = nh_defaults()
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .En)
+        k.en_model = .None
+        nh_type(mut k, "qwerty")
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        nh_type(mut k, "asdf")
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        kb.keyboard.flush_ngram_history_writes(mut k)
+        assert kb.nextword.ngram_count_phrase(k.ngrams, "en", "qwerty asdf") == 1
+        kb.keyboard.set_text(mut k, "qwerty ")
+        assert k.candidates.len() > 0
+        assert k.candidates[0] == "asdf"
+    }
+}
+
+test "incognito and field policies cancel pending ngram evidence" {
+    provide { std.sys.Host } {
+        let st = nh_defaults()
+        let k = kb.keyboard.load("data", st.clone())?
+        kb.keyboard.set_language(mut k, .En)
+        kb.keyboard.set_incognito(mut k, true)
+        nh_type(mut k, "hello")
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.nextword.pending_len(k.ngram_pending) == 0
+        kb.keyboard.flush_ngram_history_writes(mut k)
+        assert kb.nextword.ngram_count_phrase(k.ngrams, "en", "hello") == 0
+        assert !kb.persist.serialize(k).contains("ngram\ten")
+        assert k.history.latest is .None
+
+        let k2 = kb.keyboard.load("data", st.clone())?
+        kb.keyboard.set_language(mut k2, .En)
+        nh_type(mut k2, "hello")
+        let _ = kb.keyboard.tap_key(mut k2, "space")
+        assert kb.nextword.pending_len(k2.ngram_pending) >= 1
+        kb.keyboard.set_input(mut k2, 1, 0, 16777216)
+        assert !k2.allows_learning
+        assert kb.nextword.pending_len(k2.ngram_pending) == 0
+        nh_type(mut k2, "world")
+        let _ = kb.keyboard.tap_key(mut k2, "space")
+        assert kb.nextword.pending_len(k2.ngram_pending) == 0
+        kb.keyboard.flush_ngram_history_writes(mut k2)
+        assert kb.nextword.ngram_count_phrase(k2.ngrams, "en", "hello") == 0
+
+        let k3 = kb.keyboard.load("data", st.clone())?
+        kb.keyboard.set_language(mut k3, .En)
+        nh_type(mut k3, "hello")
+        let _ = kb.keyboard.tap_key(mut k3, "space")
+        assert kb.nextword.pending_len(k3.ngram_pending) >= 1
+        kb.keyboard.set_input(mut k3, 1 | 128, 0, 0)
+        assert !k3.allows_words
+        assert kb.nextword.pending_len(k3.ngram_pending) == 0
+
+        let k4 = kb.keyboard.load("data", st.clone())?
+        kb.keyboard.set_language(mut k4, .En)
+        nh_type(mut k4, "hello")
+        let _ = kb.keyboard.tap_key(mut k4, "space")
+        kb.keyboard.set_input(mut k4, 1 | 16, 0, 0)
+        assert !k4.allows_words
+        assert kb.nextword.pending_len(k4.ngram_pending) == 0
+
+        let k5 = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k5, .En)
+        nh_type(mut k5, "hello")
+        let _ = kb.keyboard.tap_key(mut k5, "space")
+        kb.keyboard.set_input(mut k5, 1 | 524288, 0, 0)
+        assert !k5.allows_words
+        assert kb.nextword.pending_len(k5.ngram_pending) == 0
+    }
+}
+
+test "autocorrect receipt cancels pending ngram evidence and restores it on redo" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let _ = st.set_bool("emoji_suggestions", false)
+        st.backspace_undo_autocorrection = true
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .En)
+        nh_type(mut k, "helllo")
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "hello "
+        assert kb.nextword.pending_len(k.ngram_pending) >= 1
+        assert kb.nextword.ngram_count_phrase(k.ngrams, "en", "hello") == 0
+        assert kb.keyboard.current_receipt(k) is .Some(_)
+
+        let _ = kb.keyboard.tap_key(mut k, "⌫")
+        assert kb.keyboard.text_of(k) == "helllo"
+        assert kb.nextword.pending_len(k.ngram_pending) == 0
+        assert k.history.redo is .Some(_)
+        assert kb.keyboard.redo(mut k)
+        assert kb.keyboard.text_of(k) == "hello "
+        assert kb.nextword.pending_len(k.ngram_pending) >= 1
+        kb.keyboard.flush_ngram_history_writes(mut k)
+        assert kb.nextword.ngram_count_phrase(k.ngrams, "en", "hello") == 1
+        match k.history.latest {
+            .Some(r) => assert r.ngram_undo.captured,
+            .None => assert false,
+        }
+
+        let _ = kb.keyboard.tap_key(mut k, "⌫")
+        assert kb.keyboard.text_of(k) == "helllo"
+        assert kb.nextword.ngram_count_phrase(k.ngrams, "en", "hello") == 0
+        assert kb.keyboard.redo(mut k)
+        assert kb.keyboard.text_of(k) == "hello "
+        assert kb.nextword.ngram_count_phrase(k.ngrams, "en", "hello") == 1
+    }
+}
+
+test "incognito autocorrect leaves no ngram evidence or undo leakage" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let _ = st.set_bool("emoji_suggestions", false)
+        st.backspace_undo_autocorrection = true
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .En)
+        kb.keyboard.set_incognito(mut k, true)
+        nh_type(mut k, "helllo")
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "hello "
+        assert kb.nextword.pending_len(k.ngram_pending) == 0
+        assert kb.nextword.ngram_count_phrase(k.ngrams, "en", "hello") == 0
+        let _ = kb.keyboard.tap_key(mut k, "⌫")
+        assert kb.keyboard.text_of(k) == "helllo"
+        kb.keyboard.flush_ngram_history_writes(mut k)
+        assert kb.nextword.ngram_count_phrase(k.ngrams, "en", "hello") == 0
+        assert !kb.persist.serialize(k).contains("ngram\ten")
+    }
+}

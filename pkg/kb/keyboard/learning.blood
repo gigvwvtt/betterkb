@@ -65,3 +65,113 @@ fn stage_learn(mut k: Keyboard, word: str) {
 pub fn cancel_pending_learn(mut k: Keyboard) {
     k.pending_learn = .None
 }
+
+/// Stage one completed word for the per-locale n-gram history store. Evidence
+/// stays pending until `flush_ngram_history_writes` so backspace/reject and
+/// field/privacy changes can cancel it before it becomes persistent state.
+pub fn stage_ngram_text(mut k: Keyboard, text: str) {
+    if !can_learn(k) {
+        return
+    }
+    let n = kb.text.char_count(text)
+    let tail = if n > 64 { kb.text.char_slice(text, n - 64, n) } else { text.clone() }
+    if tail == k.ngram_pending.last_text {
+        return
+    }
+    let tokens = kb.nextword.recent_tokens(text, kb.nextword.NGRAM_MAX_ORDER)
+    if tokens.len() == 0 {
+        return
+    }
+    let last_idx = tokens.len() - 1
+    let word = tokens[last_idx].clone()
+    let ctx: Vec<str> = []
+    let i: u64 = 0
+    while i < last_idx {
+        ctx.push(tokens[i].clone())
+        i += 1
+    }
+    let id = kb.nextword.stage_evidence(mut k.ngram_pending, k.lang.code(), ctx.view_of(), word)
+    if id > 0 {
+        k.ngram_pending.last_text = tail
+    }
+}
+
+pub fn cancel_pending_ngram_evidence(mut k: Keyboard) {
+    let _ = kb.nextword.cancel_last_pending(mut k.ngram_pending)
+}
+
+pub fn clear_pending_ngram_evidence(mut k: Keyboard) {
+    kb.nextword.clear_pending(mut k.ngram_pending)
+}
+
+/// Candidate n-grams for the current context, merging flushed store entries
+/// with pending evidence. Caller filters blocked words and deduplicates.
+pub fn ngram_next_candidates(k: Keyboard, text: str, limit: u64) -> Vec<str> {
+    let ctx = kb.nextword.recent_tokens(text, kb.nextword.NGRAM_MAX_ORDER - 1)
+    if ctx.is_empty() {
+        return []
+    }
+    kb.nextword.suggest_with_pending(k.ngrams, k.ngram_pending, k.lang.code(), ctx.view_of(), limit)
+}
+
+/// Apply pending n-gram evidence to the persisted store. Runs at the debounced
+/// save/export boundary (Android background IO), never on the hot typing path.
+/// Pending evidence for the latest reversible commit is captured so later
+/// undo/redo still restores the n-gram store exactly.
+pub fn flush_ngram_history_writes(mut k: Keyboard) {
+    let p = k.ngram_pending.clone()
+    if p.items.len() == 0 {
+        return
+    }
+    let items = p.items
+    let mark = match k.history.latest.clone() {
+        .Some(r) => r.ngram_mark,
+        .None => 0,
+    }
+    let first: i64 = -1
+    let idx: u64 = 0
+    if mark > 0 {
+        while idx < items.len() {
+            if items[idx].id >= mark {
+                first = idx.to_i64()
+                break
+            }
+            idx += 1
+        }
+    }
+    if first < 0 {
+        let i: u64 = 0
+        while i < items.len() {
+            kb.nextword.apply_pending_item(mut k.ngrams, items[i].clone())
+            i += 1
+        }
+    } else {
+        let fi = first.to_u64()
+        let i: u64 = 0
+        while i < fi {
+            kb.nextword.apply_pending_item(mut k.ngrams, items[i].clone())
+            i += 1
+        }
+        let loc = items[fi].locale.clone()
+        kb.nextword.begin_capture(mut k.ngrams, loc.clone())
+        let j = fi
+        while j < items.len() {
+            kb.nextword.apply_pending_item(mut k.ngrams, items[j].clone())
+            j += 1
+        }
+        let undo = kb.nextword.take_capture(mut k.ngrams, loc)
+        match k.history.latest.clone() {
+            .Some(r) => {
+                let nr = r
+                nr.ngram_undo = undo
+                k.history.latest = .Some(nr)
+            }
+            .None => {}
+        }
+    }
+    let repeats = kb.nextword.pending_pending_total(p)
+    k.ngram_pending.flushed += repeats
+    k.ngram_pending.items = []
+    k.ngram_pending.last_text = ""
+    k.ngram_pending.barrier = k.ngram_pending.next_id
+}

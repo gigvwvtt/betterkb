@@ -124,9 +124,25 @@ fn en_prev_word(text: str) -> str {
     trim_word_token(words[words.len() - 1])
 }
 
+fn add_ngram_next(k: Keyboard, tb: str, mut list: Vec<str>, limit: u64, cap: bool) {
+    if list.len() >= limit {
+        return
+    }
+    for w in kb.keyboard.ngram_next_candidates(k, tb, limit) {
+        if list.len() >= limit {
+            break
+        }
+        let c = if cap { kb.text.cap_first(w.clone()) } else { w.clone() }
+        if k.blocked.is_available(c.clone(), k.user_words) {
+            push_unique(mut list, c)
+        }
+    }
+}
+
 fn ru_next_candidates(mut k: Keyboard, tb: str, cap: bool) -> Vec<str> {
+    stage_ngram_text(mut k, tb.clone())
     let list: Vec<str> = []
-    match k.ru_next.predict(tb, cap, can_learn(k), k.blocked.set.clone()) {
+    match k.ru_next.predict(tb.clone(), cap, can_learn(k), k.blocked.set.clone()) {
         .Some(ws) => {
             for w in ws {
                 let c = if cap { kb.text.cap_first(w) } else { w }
@@ -137,17 +153,19 @@ fn ru_next_candidates(mut k: Keyboard, tb: str, cap: bool) -> Vec<str> {
         }
         .None => {}
     }
+    add_ngram_next(k, tb, mut list, kb.nextword.SHOWN, cap)
     list
 }
 
 fn en_next_candidates(mut k: Keyboard, tb: str, cap: bool) -> Vec<str> {
+    stage_ngram_text(mut k, tb.clone())
     let list: Vec<str> = []
-    let prev = en_prev_word(tb)
+    let prev = en_prev_word(tb.clone())
     let mut_used_model = false
     match k.en_model {
         .Some(m) => {
             mut_used_model = true
-            match kb.en_next.predict(m, mut k.en_next.learned, tb, cap, can_learn(k), k.blocked.set.clone()) {
+            match kb.en_next.predict(m, mut k.en_next.learned, tb.clone(), cap, can_learn(k), k.blocked.set.clone()) {
                 .Some(ws) => {
                     for w in ws {
                         if k.blocked.is_available(w.clone(), k.user_words) {
@@ -160,9 +178,12 @@ fn en_next_candidates(mut k: Keyboard, tb: str, cap: bool) -> Vec<str> {
         }
         .None => {}
     }
+    if mut_used_model {
+        add_ngram_next(k, tb, mut list, kb.en_next.SHOWN, cap)
+    }
     if !mut_used_model {
         if can_learn(k) {
-            en_learn_context(mut k, tb)
+            en_learn_context(mut k, tb.clone())
         }
         // learned pairs first
         if !prev.is_empty() {
@@ -192,6 +213,7 @@ fn en_next_candidates(mut k: Keyboard, tb: str, cap: bool) -> Vec<str> {
                 }
             }
         }
+        add_ngram_next(k, tb, mut list, kb.en_next.SHOWN, cap)
         // unigram frequency fallback from the top of en_50k
         let mut_scan: u64 = 0
         for e in k.en_dict.entries {

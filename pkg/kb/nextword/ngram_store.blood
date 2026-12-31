@@ -1,10 +1,9 @@
 namespace kb.nextword
 
-/// Independent per-locale user-history n-gram store up to 4-grams with
-/// bounded capacity, commit-clocked aging/decay and exact capture/undo/redo.
-/// Pending evidence is staged outside the persisted store so delayed writes
-/// can be cancelled before they are flushed into persistent state.
-
+// Independent per-locale user-history n-gram store up to 4-grams with
+// bounded capacity, commit-clocked aging/decay and exact capture/undo/redo.
+// Pending evidence is staged outside the persisted store so delayed writes
+// can be cancelled before they are flushed into persistent state.
 pub const NGRAM_MAX_ORDER: u64 = 4
 pub const NGRAM_MAX_LOCALE: u64 = 640
 pub const NGRAM_PRUNE_TO_NUM: u64 = 9
