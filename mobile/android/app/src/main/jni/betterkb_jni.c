@@ -29,6 +29,7 @@ extern uint64_t bkb_swipe(uint64_t handle, const double *xs, size_t xs_len,
                           const double *ys, size_t ys_len, int64_t duration_ms);
 extern uint64_t bkb_set_defer(uint64_t handle, uint32_t on);
 extern uint64_t bkb_refresh_candidates(uint64_t handle);
+extern uint64_t bkb_expand_candidates(uint64_t handle);
 extern uint64_t bkb_choose(uint64_t handle, uint64_t index);
 extern uint64_t bkb_choose_text(uint64_t handle, const uint8_t *text, size_t text_len);
 extern uint64_t bkb_cycle(uint64_t handle, int32_t delta);
@@ -666,6 +667,16 @@ JNIEXPORT jint JNICALL JNI_FN(nativeRefreshCandidates)(JNIEnv *env, jclass cls,
     ensure_thread();
     uint64_t r = bkb_refresh_candidates((uint64_t)handle);
     check_trap("bkb_refresh_candidates");
+    return (jint)r;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeExpandCandidates)(JNIEnv *env, jclass cls,
+                                                      jlong handle) {
+    (void)env;
+    (void)cls;
+    ensure_thread();
+    uint64_t r = bkb_expand_candidates((uint64_t)handle);
+    check_trap("bkb_expand_candidates");
     return (jint)r;
 }
 

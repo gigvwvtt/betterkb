@@ -391,6 +391,9 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
 
     @Override
     public void showCandidatePopover(String word) {
+        if (!isReady()) return;
+        engine.expandCandidates();
+        invalidate();
         UiDialogs.showCandidatePopover(getContext(), this, word);
     }
 

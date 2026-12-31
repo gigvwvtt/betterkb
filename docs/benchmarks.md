@@ -59,31 +59,31 @@ missing or failed checks:
 - Command: `python3 tools/bench_engine.py ./build/betterkb --repeats 7 --warmup 1 --out tools/perf/baseline.json`
 - Binary: `blood build app/betterkb -o build/betterkb`
 
-The baseline was recorded before the gesture/dictionary engine changes merged
-in PR #6 (`e0bf6a1`, `d332c39` and related commits). Re-measure on the same
-host before comparing after engine work; numbers below describe that earlier
-binary, not a fresh run on the current `dev`.
+The baseline was refreshed after the backend/frontend refactors and lazy
+20-candidate expansion (dev after PR #12). Fast typing refreshes still compute
+up to 6 candidates; the full 20 are expanded only when the user flicks the
+candidate strip or opens the candidate popover.
 
 | scenario | kind | median ms | p95 ms | min ms | max ms |
 |---|---|---|---|---|---|
-| startup_version | process | 1.1731 | 2.9575 | 0.9647 | 2.9575 |
-| engine_load_next_word | process | 652.3116 | 724.3590 | 599.7435 | 724.3590 |
-| cli_autocorrect_veerom | process | 739.3061 | 802.0542 | 606.7185 | 802.0542 |
-| cli_layout_ru | process | 633.6295 | 690.6623 | 590.9840 | 690.6623 |
-| tap_typing_deferred_candidates | in_process | 0.0974 | 0.1246 | 0.0819 | 0.1246 |
-| tap_typing_eager_candidates | in_process | 0.2835 | 0.3056 | 0.2339 | 0.3056 |
-| candidate_refresh | in_process | 0.0314 | 0.0432 | 0.0295 | 0.0432 |
-| autocorrect_veerom | in_process | 1.1769 | 1.3209 | 1.0732 | 1.3209 |
-| swipe_rabota | in_process | 13.6488 | 16.1057 | 12.4026 | 16.1057 |
-| swipe_privet | in_process | 16.6351 | 23.5872 | 15.3408 | 23.5872 |
-| swipe_mama | in_process | 8.9234 | 9.2180 | 8.0725 | 9.2180 |
-| swipe_papa | in_process | 9.1578 | 10.4763 | 8.4020 | 10.4763 |
-| next_word_prediction | in_process | 4.3764 | 5.4501 | 4.1585 | 5.4501 |
-| emoji_search | in_process | 0.4429 | 0.5637 | 0.4201 | 0.5637 |
-| layout_render | in_process | 0.0035 | 0.0060 | 0.0033 | 0.0060 |
-| state_serialize | in_process | 0.0090 | 0.0160 | 0.0089 | 0.0160 |
+| startup_version | process | 0.8849 | 0.9762 | 0.7599 | 0.9762 |
+| engine_load_next_word | process | 483.6736 | 489.0670 | 473.8479 | 489.0670 |
+| cli_autocorrect_veerom | process | 484.1414 | 517.1581 | 476.7880 | 517.1581 |
+| cli_layout_ru | process | 582.6429 | 617.1079 | 501.7029 | 617.1079 |
+| tap_typing_deferred_candidates | in_process | 0.0931 | 0.1398 | 0.0838 | 0.1398 |
+| tap_typing_eager_candidates | in_process | 0.2618 | 0.3649 | 0.2417 | 0.3649 |
+| candidate_refresh | in_process | 0.0359 | 0.0418 | 0.0340 | 0.0418 |
+| autocorrect_veerom | in_process | 0.9454 | 1.1031 | 0.9202 | 1.1031 |
+| swipe_rabota | in_process | 10.9338 | 17.0862 | 10.1629 | 17.0862 |
+| swipe_privet | in_process | 13.2198 | 16.6820 | 11.8177 | 16.6820 |
+| swipe_mama | in_process | 6.7560 | 8.8871 | 6.2812 | 8.8871 |
+| swipe_papa | in_process | 6.8798 | 8.0108 | 6.5622 | 8.0108 |
+| next_word_prediction | in_process | 3.1760 | 4.5241 | 2.9231 | 4.5241 |
+| emoji_search | in_process | 0.3482 | 0.3965 | 0.3408 | 0.3965 |
+| layout_render | in_process | 0.0029 | 0.0037 | 0.0026 | 0.0037 |
+| state_serialize | in_process | 0.0135 | 0.0246 | 0.0133 | 0.0246 |
 
-The deferred tap path is about 3x faster than eager per-tap candidate
+The deferred tap path is about 2.8x faster than eager per-tap candidate
 refresh in this run. Swipe timing depends on the word and its candidate set.
 Process load (`next`, `autocorrect`, `layout`) is roughly 0.6-0.7 seconds per
 CLI invocation because each command reloads the dictionaries and models.

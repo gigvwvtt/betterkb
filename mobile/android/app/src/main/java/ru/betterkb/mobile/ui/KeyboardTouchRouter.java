@@ -823,6 +823,7 @@ final class KeyboardTouchRouter {
 
     private void cycleCandidateFromFlick(int delta) {
         long t0 = System.nanoTime();
+        host.engine().expandCandidates();
         if (delta < 0) {
             // Fleksy candidate-row routing: revert autocorrection first, then
             // toggle the kept/user word; with other candidates visible the

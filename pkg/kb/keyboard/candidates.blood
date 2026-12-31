@@ -43,13 +43,14 @@ fn filter_blocked(k: Keyboard, words: Vec<str>) -> Vec<str> {
     k.blocked.filter_candidates(words.view_of(), k.user_words)
 }
 
-fn prefix_candidates(k: Keyboard, lc: str) -> Vec<str> {
+fn prefix_candidates(k: Keyboard, lc: str, limit: u64) -> Vec<str> {
     let raw: Vec<str> = []
-    for w in dict_prefix(k, lc, 32) {
+    let fetch = if limit >= MAX_PREDICTION_CANDIDATES { 32 } else { 8 }
+    for w in dict_prefix(k, lc, fetch) {
         let lw = kb.text.lower(w)
         if lw != lc {
             push_unique(mut raw, w)
-            if raw.len() >= MAX_PREDICTION_CANDIDATES {
+            if raw.len() >= limit {
                 break
             }
         }
@@ -57,16 +58,17 @@ fn prefix_candidates(k: Keyboard, lc: str) -> Vec<str> {
     raw
 }
 
-fn append_fuzzy_candidates(k: Keyboard, lc: str, mut raw: Vec<str>) {
-    if raw.len() >= MAX_PREDICTION_CANDIDATES {
+fn append_fuzzy_candidates(k: Keyboard, lc: str, mut raw: Vec<str>, limit: u64) {
+    if raw.len() >= limit {
         return
     }
     let maxd = if kb.text.char_count(lc) <= 4 { 1 } else { 2 }
-    for pair in dict_fuzzy(k, lc.clone(), 24, maxd, 3000) {
+    let fetch = if limit >= MAX_PREDICTION_CANDIDATES { 24 } else { 6 }
+    for pair in dict_fuzzy(k, lc.clone(), fetch, maxd, 3000) {
         let lw = kb.text.lower(pair.0)
         if lw != lc {
             push_unique(mut raw, pair.0.clone())
-            if raw.len() >= MAX_PREDICTION_CANDIDATES {
+            if raw.len() >= limit {
                 break
             }
         }
@@ -121,10 +123,29 @@ fn rerank_candidates(k: Keyboard, lc: str, ctx_before: str, move list: Vec<str>)
     out
 }
 
-/// Recompute the candidate row for the current word or the next-word context.
+/// Recompute the fast candidate row for the current word or next-word context.
+/// Full 20-candidate expansion happens lazily on candidate interaction.
 pub fn refresh_candidates(mut k: Keyboard) {
+    refresh_candidates_limited(mut k, FAST_PREDICTION_CANDIDATES, false)
+}
+
+/// Expand the current prediction list to the full 20 candidates on demand.
+/// Returns true when an expansion ran.
+pub fn expand_candidates(mut k: Keyboard) -> bool {
+    if k.candidate_kind != .Predictions || k.candidates_expanded {
+        return false
+    }
+    if k.swipe.is_some() || k.defer_candidates || k.editor.has_selection() || !k.allows_words {
+        return false
+    }
+    refresh_candidates_limited(mut k, MAX_PREDICTION_CANDIDATES, true)
+    true
+}
+
+fn refresh_candidates_limited(mut k: Keyboard, limit: u64, expanded: bool) {
     k.perf = ""
     k.context_fix = .None
+    k.candidates_expanded = false
     if k.swipe.is_some() {
         return
     }
@@ -149,9 +170,9 @@ pub fn refresh_candidates(mut k: Keyboard) {
     }
     let word = kb.text.char_slice(k.editor.text, start, end)
     let lc = kb.text.lower(word)
-    let raw = prefix_candidates(k, lc)
+    let raw = prefix_candidates(k, lc, limit)
     let t_prefix = std.perf.now_ns()
-    append_fuzzy_candidates(k, lc, mut raw)
+    append_fuzzy_candidates(k, lc, mut raw, limit)
     let t_fuzzy = std.perf.now_ns()
     let list = corrected_candidates(k, word, raw)
     let t_corr = std.perf.now_ns()
@@ -159,11 +180,12 @@ pub fn refresh_candidates(mut k: Keyboard) {
     let list = rerank_candidates(k, lc, ctx_before, move list)
     let t_rerank = std.perf.now_ns()
     let filtered = filter_blocked(k, list)
-    if filtered.len() > MAX_PREDICTION_CANDIDATES {
-        filtered = filtered[0..MAX_PREDICTION_CANDIDATES].to_vec()
+    if filtered.len() > limit {
+        filtered = filtered[0..limit].to_vec()
     }
     k.candidates = filtered
     k.candidate_kind = .Predictions
+    k.candidates_expanded = expanded
     check_context_fix(mut k, start, word)
     let t_end = std.perf.now_ns()
     k.perf = "p=${(t_prefix - t0) / 1000} z=${(t_fuzzy - t_prefix) / 1000} c=${(t_corr - t_fuzzy) / 1000} r=${(t_rerank - t_corr) / 1000} f=${(t_end - t_rerank) / 1000}"

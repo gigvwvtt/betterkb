@@ -79,6 +79,7 @@ priv fn load_impl(data_dir: str, settings: kb.settings.Settings, lazy_models: bo
         launcher: kb.launcher.new_launcher(),
         candidates: [],
         candidate_kind: .None,
+        candidates_expanded: false,
         swipe: .None,
         has_autocorrect: false,
         autocorrect_start: 0,

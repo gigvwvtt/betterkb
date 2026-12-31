@@ -98,6 +98,10 @@ public final class NativeEngine {
         return nativeRefreshCandidates(handle) != 0;
     }
 
+    public synchronized boolean expandCandidates() {
+        return handle != 0 && nativeExpandCandidates(handle) != 0;
+    }
+
     public synchronized boolean choose(long index) {
         return nativeChoose(handle, index) != 0;
     }
@@ -338,6 +342,8 @@ public final class NativeEngine {
     private static native int nativeSetDefer(long handle, int on);
 
     private static native int nativeRefreshCandidates(long handle);
+
+    private static native int nativeExpandCandidates(long handle);
 
     private static native int nativeChoose(long handle, long index);
 
