@@ -77,6 +77,8 @@ public class KeyboardView extends View {
     private final Paint tracePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
     private final List<RectF> candidateRects = new ArrayList<>();
+    private final RectF contextFixRect = new RectF();
+    private boolean contextFixPressed = false;
     private final List<RectF> toolbarRects = new ArrayList<>();
     private final List<float[]> trace = new ArrayList<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -694,6 +696,7 @@ public class KeyboardView extends View {
                                           ThemeRoles.Metrics metrics, int surface, boolean darkSurface) {
         toolbarRects.clear();
         candidateRects.clear();
+        contextFixRect.setEmpty();
         float top = toolbarH + 4f * density;
         float bottom = stripH - 4f * density;
         float radius = metrics.radiusDp * density;
@@ -765,6 +768,30 @@ public class KeyboardView extends View {
             drawCenteredLeft(canvas, c, r.left + 11f * density, r.centerY(), textPaint);
             canvas.restore();
             cx += cw + 2f * density;
+        }
+        if (engine.hasContextFix()) {
+            String fixLabel = engine.contextFixOld() + " → " + engine.contextFixNew();
+            textPaint.setTypeface(keyFont);
+            textPaint.setTextSize(14f * density);
+            textPaint.setTextAlign(Paint.Align.LEFT);
+            float tw = textPaint.measureText(fixLabel);
+            float cw = Math.min(tw + 20f * density, 180f * density);
+            if (cx + cw > limit) {
+                cx = 6f * density;
+            }
+            if (cx + cw <= limit) {
+                RectF r = new RectF(cx, top + 2f * density, cx + cw, bottom - 2f * density);
+                contextFixRect.set(r);
+                int pill = solidOrFallback(theme.actionBg,
+                        ThemeRoles.keycapFallback(surface, theme.keyFg, darkSurface), surface);
+                fill.setColor(pill);
+                canvas.drawRoundRect(r, radius, radius, fill);
+                textPaint.setColor(readableOn(pill, theme.actionFg, theme));
+                canvas.save();
+                canvas.clipRect(r.left + 6f * density, r.top, r.right - 6f * density, r.bottom);
+                drawCenteredLeft(canvas, fixLabel, r.left + 10f * density, r.centerY(), textPaint);
+                canvas.restore();
+            }
         }
     }
 
@@ -1199,6 +1226,7 @@ public class KeyboardView extends View {
 
     private void resetTouch() {
         downKeyIndex = -1;
+        contextFixPressed = false;
         pressedKeyIndex = -1;
         downCandidate = -1;
         downCandidateText = "";
@@ -1300,6 +1328,12 @@ public class KeyboardView extends View {
     }
 
     private boolean beginCandidateTouch(float x, float y) {
+        if (engine.hasContextFix() && contextFixRect.contains(x, y)) {
+            contextFixPressed = true;
+            feedback();
+            invalidate();
+            return true;
+        }
         int ci = candidateAt(x, y);
         downCandidate = ci;
         downCandidateText = "";
@@ -1404,6 +1438,12 @@ public class KeyboardView extends View {
         if (downToolbar >= 0) {
             pressedToolbar = toolbarAt(x, y) == downToolbar ? downToolbar : -1;
             invalidate();
+            return true;
+        }
+        if (contextFixPressed) {
+            if (Math.abs(x - downX) > touchSlop || Math.abs(y - downY) > touchSlop) {
+                contextFixPressed = false;
+            }
             return true;
         }
         if (downCandidate >= 0) {
@@ -1537,6 +1577,9 @@ public class KeyboardView extends View {
         if (downToolbar >= 0) {
             return finishToolbarTouch(x, y);
         }
+        if (contextFixPressed) {
+            return finishContextFixTouch(x, y);
+        }
         if (downCandidate >= 0) {
             return finishCandidateTouch(x, y);
         }
@@ -1582,6 +1625,18 @@ public class KeyboardView extends View {
                 feedback();
                 openToolbar(chosen);
             }
+        }
+        invalidate();
+        return true;
+    }
+
+    private boolean finishContextFixTouch(float x, float y) {
+        boolean fire = contextFixRect.contains(x, y);
+        resetTouch();
+        if (fire && engine != null && engine.acceptContextFix()) {
+            logPerf("context fix accepted");
+            feedback();
+            afterChange();
         }
         invalidate();
         return true;

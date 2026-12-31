@@ -98,6 +98,10 @@ public final class NativeEngine {
         return nativeCycle(handle, delta) != 0;
     }
 
+    public synchronized boolean acceptContextFix() {
+        return handle != 0 && nativeAcceptContextFix(handle) != 0;
+    }
+
     public synchronized boolean revert() {
         return nativeRevert(handle) != 0;
     }
@@ -292,6 +296,7 @@ public final class NativeEngine {
     private static native int nativeCycle(long handle, int delta);
 
     private static native int nativeRevert(long handle);
+    private static native int nativeAcceptContextFix(long handle);
 
     private static native int nativeSetLang(long handle, byte[] lang);
 

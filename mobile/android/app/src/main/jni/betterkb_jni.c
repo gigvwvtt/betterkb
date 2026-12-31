@@ -31,6 +31,7 @@ extern uint64_t bkb_choose(uint64_t handle, uint64_t index);
 extern uint64_t bkb_choose_text(uint64_t handle, const uint8_t *text, size_t text_len);
 extern uint64_t bkb_cycle(uint64_t handle, int32_t delta);
 extern uint64_t bkb_revert(uint64_t handle);
+extern uint64_t bkb_accept_context_fix(uint64_t handle);
 extern uint64_t bkb_set_lang(uint64_t handle, const uint8_t *lang, size_t lang_len);
 extern uint64_t bkb_toggle_lang(uint64_t handle);
 extern uint64_t bkb_set_text(uint64_t handle, const uint8_t *text, size_t text_len);
@@ -137,6 +138,16 @@ JNIEXPORT void JNICALL JNI_FN(nativeTrimMemory)(JNIEnv *env, jclass cls, jlong h
     ensure_thread();
     if (handle != 0) bkb_trim_memory((uint64_t)handle);
     check_trap("bkb_trim_memory");
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeAcceptContextFix)(JNIEnv *env, jclass cls, jlong handle) {
+    (void)env;
+    (void)cls;
+    ensure_thread();
+    uint64_t ok = 0;
+    if (handle != 0) ok = bkb_accept_context_fix((uint64_t)handle);
+    check_trap("bkb_accept_context_fix");
+    return (jint)ok;
 }
 
 static __thread uint8_t *tls_json_buf = NULL;

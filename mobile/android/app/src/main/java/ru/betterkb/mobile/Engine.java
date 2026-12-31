@@ -161,6 +161,10 @@ public final class Engine implements AutoCloseable {
     private String layoutKey = "";
     private boolean themesLoaded = false;
     private String systemClipboard = "";
+    private String contextFixOld = "";
+    private String contextFixNew = "";
+    private int contextFixStart = 0;
+    private int contextFixEnd = 0;
 
     public Engine(String dataDir, String language) {
         stateFile = new File(dataDir, "state.txt");
@@ -352,6 +356,7 @@ public final class Engine implements AutoCloseable {
             if (t != null) {
                 theme = Theme.fromJson(t);
             }
+            parseContextFix(o);
             String wantKey = lang + ":" + mode + ":" + phonetic;
             if (!wantKey.equals(layoutKey)) {
                 reloadLayout();
@@ -489,6 +494,7 @@ public final class Engine implements AutoCloseable {
             if (arr != null) {
                 for (int i = 0; i < arr.length(); i++) candidates.add(arr.optString(i));
             }
+            parseContextFix(o);
             String wantKey = lang + ":" + mode + ":" + phonetic;
             if (!wantKey.equals(layoutKey)) {
                 reloadLayout();
@@ -497,6 +503,35 @@ public final class Engine implements AutoCloseable {
         }
         long ms = (System.nanoTime() - t0) / 1_000_000L;
         if (ms >= 3) Log.d("betterkb.perf", "refreshFast " + jsonLen + " chars " + ms + "ms");
+    }
+
+    private void parseContextFix(JSONObject o) {
+        JSONObject cf = o.optJSONObject("context_fix");
+        if (cf == null) {
+            contextFixOld = "";
+            contextFixNew = "";
+            contextFixStart = 0;
+            contextFixEnd = 0;
+            return;
+        }
+        contextFixOld = cf.optString("old", "");
+        contextFixNew = cf.optString("new", "");
+        contextFixStart = cf.optInt("start", 0);
+        contextFixEnd = cf.optInt("end", 0);
+    }
+
+    public boolean hasContextFix() {
+        return !contextFixOld.isEmpty() && !contextFixNew.isEmpty();
+    }
+
+    public String contextFixOld() { return contextFixOld; }
+    public String contextFixNew() { return contextFixNew; }
+
+    public synchronized boolean acceptContextFix() {
+        if (!nativeEngine.isOpen()) return false;
+        boolean ok = nativeEngine.acceptContextFix();
+        if (ok) act();
+        return ok;
     }
 
     public void addOnCandidatesRefreshed(Runnable listener) {
