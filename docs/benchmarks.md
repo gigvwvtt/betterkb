@@ -329,3 +329,34 @@ gh run watch "$(gh run list --workflow bench.yml --limit 1 --json databaseId -q 
 # Download the JSON/text artifacts
 gh run download <run-id> -n betterkb-bench-results -D /tmp/bench-results
 ```
+
+## Android instrumentation benchmark workflow (`workflow_dispatch`)
+
+`.github/workflows/android-bench.yml` runs Java/Kotlin instrumentation
+benchmarks on a free GitHub-hosted `ubuntu-24.04` emulator (API 35
+`google_apis` x86_64 with KVM), so Android-layer measurements do not run on
+the developer machine. It is manual only (`workflow_dispatch`).
+
+Inputs:
+- `bench_class`: instrumentation test class to run, for example
+  `ru.betterkb.mobile.bench.EngineBridgeBenchTest` or
+  `ru.betterkb.mobile.bench.UiPipelineBenchTest`
+- `compare_ref`: optional git ref whose debug APK is installed after the
+  current APK and measured by the same current test APK in the same emulator
+  session
+
+The job builds the current debug + androidTest APKs, optionally builds the
+compare-ref debug APK, starts the emulator, runs `adb shell am instrument` for
+the class, and collects `BKB_BENCH` lines written through
+`ru.betterkb.mobile.bench.BenchReport.record(scenario, iterations, totalNs)`.
+Artifacts `betterkb-android-bench-results` contain `current-bench.log`,
+`current-instrument.txt`, and for a compare ref `baseline-bench.log`,
+`baseline-instrument.txt`. Benchmark tests must use only public APIs that
+exist on `dev` so the same test APK can run against the baseline app APK.
+
+```bash
+gh workflow run android-bench.yml --ref <branch> \
+  -f bench_class=ru.betterkb.mobile.bench.EngineBridgeBenchTest \
+  -f compare_ref=dev
+gh run download <run-id> -n betterkb-android-bench-results -D /tmp/android-bench
+```
