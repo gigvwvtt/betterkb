@@ -2,6 +2,7 @@ package ru.betterkb.mobile.bench;
 
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.os.Debug;
 import android.os.SystemClock;
 import android.view.InputDevice;
 import android.view.MotionEvent;
