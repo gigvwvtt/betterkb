@@ -697,7 +697,7 @@ fn bench_one(mut k: kb.keyboard.Keyboard, name: str, override_iters: u64) -> (u6
         while i < n {
             bench_reset(mut k)
             let t0 = std.perf.now_ns()
-            match ideal_trace(k, word.clone()) {
+            match ideal_trace(k, word) {
                 .Some(tr) => {
                     let _ = kb.keyboard.swipe_points(mut k, tr.0.view_of(), tr.1.view_of(), 300)
                 }
