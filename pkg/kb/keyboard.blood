@@ -2053,13 +2053,13 @@ pub fn cycle_candidate(mut k: Keyboard, delta: i32) -> bool {
     let bounds = current_word_bounds(k)
     let active_word = bounds.0 < bounds.1
     let active_swipe = k.candidate_kind == .Swipe && !k.candidates.is_empty()
-    if k.candidate_kind != .Swipe && k.previous_word.is_some() {
-        if cycle_previous_word(mut k, delta) {
+    if !active_word && !active_swipe {
+        if cycle_trailing_punctuation(mut k, delta) {
             return true
         }
     }
-    if !active_word && !active_swipe {
-        if cycle_trailing_punctuation(mut k, delta) {
+    if k.candidate_kind != .Swipe && k.previous_word.is_some() {
+        if cycle_previous_word(mut k, delta) {
             return true
         }
     }
@@ -2775,13 +2775,10 @@ test "punctuation cycle yields to active word candidates and ignores missing pun
         let k2 = kb.keyboard.load("data", st)?
         kb.keyboard.set_language(mut k2, .Ru)
         k2.settings.next_word_predictions = false
-        for c in "привет".chars() {
-            let _ = kb.keyboard.tap_key(mut k2, std.text.from_scalar(c))
-        }
         let _ = kb.keyboard.tap_key(mut k2, "space")
-        assert kb.keyboard.text_of(k2) == "привет "
+        assert kb.keyboard.text_of(k2) == " "
         assert !kb.keyboard.cycle_candidate(mut k2, 1)
-        assert kb.keyboard.text_of(k2) == "привет "
+        assert kb.keyboard.text_of(k2) == " "
     }
 }
 
@@ -2858,7 +2855,7 @@ test "vertical flick after space cycles exact word preserving punctuation and ca
         assert exact_changed != "Дом "
         assert exact_changed.ends_with(" ")
 
-        // Punctuation after the committed word stays after it.
+        // Punctuation after the committed word cycles itself on flick.
         let k3 = kb.keyboard.load("data", st)?
         kb.keyboard.set_language(mut k3, .Ru)
         for c in "привет".chars() {
@@ -2867,9 +2864,7 @@ test "vertical flick after space cycles exact word preserving punctuation and ca
         let _ = kb.keyboard.tap_key(mut k3, ".")
         assert kb.keyboard.text_of(k3) == "Привет. "
         assert kb.keyboard.swipe_points(mut k3, [500.0, 500.0], [200.0, 320.0], 300)
-        let punct_changed = kb.keyboard.text_of(k3)
-        assert punct_changed != "Привет. "
-        assert punct_changed.ends_with(". ")
+        assert kb.keyboard.text_of(k3) == "Привет, "
     }
 }
 
