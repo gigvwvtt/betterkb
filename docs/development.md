@@ -35,7 +35,8 @@ betterkb/
   хранится через `std.hot.box_*`.
 - **`mobile/android`** — Java-слой (`NativeEngine` → JNI → `libbetterkb_core.so`),
   IME-сервис `BetterKbService`, отрисовка `KeyboardView`, экран-демо
-  `MainActivity`, диалоги `UiDialogs`, распаковка данных `EngineData`.
+  `SettingsActivity` (единственный экран release APK), debug-only
+  `DebugActivity` для e2e, диалоги `UiDialogs`, распаковка данных `EngineData`.
 
 Поток данных desktop-версии: `data/` → загрузчик `kb.keyboard.load` →
 `Keyboard` (редактор, словарь, свайп, next-word, темы) → CLI/REPL.

@@ -26,8 +26,8 @@ import android.widget.TextView;
 
 import java.util.List;
 
-/** Launcher screen: instructions to enable the IME plus an inline keyboard playground. */
-public class MainActivity extends Activity {
+/** Debug-only e2e playground: inline keyboard and test text field. */
+public class DebugActivity extends Activity {
     private KeyboardView keyboardView;
     private EditText editText;
     private TextView statusView;
@@ -94,7 +94,7 @@ public class MainActivity extends Activity {
 
         TextView settingsButton = styledButton("Настройки", 0xFF1E293B, 0xFFE2E8F0);
         settingsButton.setTextSize(12f);
-        settingsButton.setOnClickListener(v -> startActivity(new Intent(MainActivity.this, SettingsActivity.class)));
+        settingsButton.setOnClickListener(v -> startActivity(new Intent(DebugActivity.this, SettingsActivity.class)));
         buttons.addView(settingsButton, weightLp(dp(8)));
 
         editText = new EditText(this);
@@ -157,32 +157,32 @@ public class MainActivity extends Activity {
 
             @Override
             public void onOpenSettings() {
-                startActivity(new Intent(MainActivity.this, SettingsActivity.class));
+                startActivity(new Intent(DebugActivity.this, SettingsActivity.class));
             }
 
             @Override
             public void onOpenEmoji() {
-                UiDialogs.showEmoji(MainActivity.this, keyboardView);
+                UiDialogs.showEmoji(DebugActivity.this, keyboardView);
             }
 
             @Override
             public void onOpenClipboard() {
-                UiDialogs.showClipboard(MainActivity.this, keyboardView);
+                UiDialogs.showClipboard(DebugActivity.this, keyboardView);
             }
 
             @Override
             public void onOpenEditor() {
-                UiDialogs.showEditor(MainActivity.this, keyboardView);
+                UiDialogs.showEditor(DebugActivity.this, keyboardView);
             }
 
             @Override
             public void onOpenLauncher() {
-                UiDialogs.showLauncher(MainActivity.this, keyboardView);
+                UiDialogs.showLauncher(DebugActivity.this, keyboardView);
             }
 
             @Override
             public void onOpenThemes() {
-                UiDialogs.showThemes(MainActivity.this, keyboardView);
+                UiDialogs.showThemes(DebugActivity.this, keyboardView);
             }
 
             @Override

@@ -52,7 +52,7 @@ Android/platform/proprietary surface outside the Blood engine.
 | Area | Status | Notes |
 |---|---|---|
 | Android IME service, input view rendering, candidate bar drawing | ported (basic app) | `mobile/android`: `BetterKbService` (InputMethodService), `KeyboardView` рисует клавиатуру/кандидатов и обрабатывает тапы/свайпы; движок — `app/betterkb-mobile` (`libbetterkb_core.so`) через JNI; демо-экран и ввод проверены в TinyDroid (Android 11, ARM64), активация IME в TinyDroid недоступна — нужна проверка на реальном устройстве |
-| Launcher/settings/onboarding activities, Material UI | partial | `MainActivity` — инструкция по включению, выбор клавиатуры и встроенное поле ввода; полноценных экранов настроек, Material You, вибрации и панели эмодзи нет |
+| Launcher/settings/onboarding activities, Material UI | partial | `SettingsActivity` — точка входа лаунчера и единственный экран release APK, Material3-настройки с поиском; `DebugActivity` только в debug для e2e; Material You, вибрации и панели эмодзи нет |
 | WebStore theme/extension store, Play Billing, coins/achievements | intentionally not ported | offline build removes cloud/store |
 | Firebase, Amplitude, ads, tracking | intentionally not ported | offline privacy policy filters/removes them |
 | Native `libFleksy.so` C++ engine (JNI) | replaced by Blood port for RU/EN core + EN next-word | only data formats/preprocessing needed for port were reverse-engineered at instruction level |

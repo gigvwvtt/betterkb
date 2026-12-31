@@ -135,7 +135,7 @@ python3 tools/android_e2e.py --serial localhost:5555 --scenario all --out artifa
 
 Use the debug APK: TinyDroid only allows adb input/view automation for
 debuggable apps (`release` has identical engine/UI code, just not debuggable).
-TinyDroid does not run third-party IMEs, so its e2e exercises `MainActivity`'s
+TinyDroid does not run third-party IMEs, so its e2e exercises `DebugActivity`'s
 inline `KeyboardView`; IME service checks still need a phone/emulator.
 
 TinyDroid pitfall: its `--app` install registers `/data/app/<apk-filename>`, while

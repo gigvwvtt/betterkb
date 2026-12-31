@@ -19,7 +19,7 @@ import time
 import xml.etree.ElementTree as ET
 
 PKG = "ru.betterkb.mobile"
-ACTIVITY = PKG + "/.MainActivity"
+ACTIVITY = PKG + "/.DebugActivity"
 SETTINGS = PKG + "/.SettingsActivity"
 IME_COMPONENT = PKG + "/.BetterKbService"
 PERF_TAG = "betterkb.perf"
@@ -67,6 +67,24 @@ def density(serial=None):
     raise RuntimeError("cannot parse wm density:\n" + out)
 
 
+SIZE_FACTORS = {
+    "XXS": 0.529, "XS": 0.647, "S": 0.765, "M": 1.0,
+    "M+": 1.118, "L": 1.235, "XL": 1.353, "XXL": 1.471,
+}
+
+
+def keyboard_size_factor(serial=None):
+    try:
+        out = shell("run-as " + PKG + " cat shared_prefs/betterkb_ui.xml",
+                    serial=serial, check=False).stdout.decode("utf-8", "replace")
+        m = re.search(r'name="keyboard_size">([^<]+)<', out)
+        if m and m.group(1) in SIZE_FACTORS:
+            return SIZE_FACTORS[m.group(1)]
+    except Exception:
+        pass
+    return 1.0
+
+
 def ui_dump(serial=None):
     shell("uiautomator dump /sdcard/betterkb_ui.xml >/dev/null", serial=serial)
     p = adb("exec-out", "cat", "/sdcard/betterkb_ui.xml", serial=serial)
@@ -107,6 +125,7 @@ class Keyboard:
         self.serial = serial
         self.density = density(serial)
         self.strip = 30.0 * self.density
+        self.size_factor = keyboard_size_factor(serial)
         self.keys = self._ru_keys()
         self.fixed_view = view_bounds
         self.view = None
@@ -157,7 +176,7 @@ class Keyboard:
         # Keys are drawn with yScale == xScale * sizeScale; on devices with a
         # navigation-bar inset the view height also includes bottomInset, so
         # deriving yScale from height stretches every key and breaks gestures.
-        self.scale_y = self.scale_x
+        self.scale_y = self.scale_x * self.size_factor
 
     def try_refresh_geometry(self):
         try:
@@ -221,10 +240,23 @@ class Keyboard:
         self.refresh_geometry()
         if not self.text:
             return
-        n = len(self.text) + 2
+        n = len(self.text)
         x, y = self.xy("delete")
-        shell("\n".join(["input tap %d %d" % (x, y) for _ in range(n)]), serial=self.serial)
+        # Hold backspace: the keyboard repeats deletion after 400ms every 45ms.
+        hold_ms = min(15000, 700 + n * 55)
+        shell("input swipe %d %d %d %d %d" % (x, y, x, y, hold_ms),
+              serial=self.serial, timeout=40)
+        time.sleep(0.3)
         self.refresh_geometry()
+        # Fallback for residual characters or a device that did not repeat.
+        guard = 0
+        while self.text and guard < 4:
+            guard += 1
+            n = min(len(self.text) + 2, 40)
+            lines = ["input tap %d %d" % (x, y) for _ in range(n)]
+            shell("\n".join(lines), serial=self.serial, timeout=30)
+            time.sleep(0.3)
+            self.refresh_geometry()
 
 
 class Results:
@@ -438,6 +470,78 @@ def launch_main(serial=None, clear_logs=True):
     return total
 
 
+def restart_main(kb, serial):
+    shell("am force-stop " + PKG, serial=serial)
+    time.sleep(0.3)
+    logcat_clear(serial=serial)
+    shell("am start -W -n " + ACTIVITY + " >/dev/null", serial=serial, timeout=60)
+    wait_engine_ready(serial=serial)
+    time.sleep(0.8)
+    for _ in range(4):
+        if focus_edit(serial=serial):
+            break
+        time.sleep(0.4)
+    time.sleep(0.5)
+    kb.try_refresh_geometry()
+
+
+def engine_toggle(serial, title, desired):
+    """Toggle a SettingsActivity CheckBoxPreference through the real UI."""
+    shell("am start -n " + SETTINGS, serial=serial)
+    deadline = time.time() + 8.0
+    root = None
+    while time.time() < deadline:
+        root = ui_dump(serial=serial)
+        texts = {n.get("text") or "" for n in root.iter("node")}
+        if "Клавиатура" in texts or "Проверка ввода" in texts or title in texts:
+            break
+        time.sleep(0.25)
+    node = None
+    for attempt in range(16):
+        root = ui_dump(serial=serial)
+        for n in root.iter("node"):
+            if (n.get("text") or "") == title:
+                node = n
+                break
+        if node is not None:
+            break
+        size = shell("wm size", serial=serial).stdout.decode("utf-8", "replace")
+        m = re.search(r"(\d+)x(\d+)", size)
+        sw, sh = (int(m.group(1)), int(m.group(2))) if m else (720, 1280)
+        shell("input swipe %d %d %d %d 280" % (sw // 2, int(sh * 0.66), sw // 2, int(sh * 0.28)),
+              serial=serial)
+        time.sleep(0.35)
+    if node is None:
+        raise RuntimeError("setting not found in UI: " + title)
+    left, top, right, bottom = bounds(node)
+    row_y = (top + bottom) // 2
+    checkbox = None
+    best = 1e9
+    for n in root.iter("node"):
+        if n.get("class") == "android.widget.CheckBox":
+            b = bounds(n)
+            d = abs((b[1] + b[3]) // 2 - row_y)
+            if d < best:
+                best = d
+                checkbox = n
+    if checkbox is None or best > 120:
+        raise RuntimeError("checkbox not found next to setting: " + title)
+    was = checkbox.get("checked") == "true"
+    if was != desired:
+        shell("input tap %d %d" % ((left + right) // 2, row_y), serial=serial)
+        time.sleep(0.45)
+        root = ui_dump(serial=serial)
+        now = None
+        for n in root.iter("node"):
+            if n.get("class") == "android.widget.CheckBox":
+                b = bounds(n)
+                if abs((b[1] + b[3]) // 2 - row_y) < 120:
+                    now = n.get("checked") == "true"
+        if now != desired:
+            raise RuntimeError("toggle did not change: %s -> %s" % (title, now))
+    return was
+
+
 def parse_metrics(log):
     taps = re.findall(r"engine\.tap=(\S+) native=(\d+)ms act=(\d+)ms", log)
     cands = re.findall(r"candidates bg=(\d+)ms refresh=(\d+)ms(.*)", log)
@@ -518,17 +622,24 @@ def scenario_typing(kb, res, serial):
 
 
 def scenario_swipe(kb, res, serial):
-    for word in ("работа", "привет", "мама", "папа"):
-        kb.clear_text()
-        kb.swipe_points(list(word))
-        time.sleep(0.7)
-        text, _ = ui_state(serial=serial)
-        got = text.strip().lower()
-        res.check("swipe typing '%s'" % word, got == word, repr(text))
-        log = perf_log(serial=serial)
-        traces = re.findall(r"swipe trace=(\d+) dur=(\d+) done=(\S+) (\d+)ms", log)
-        res.info("swipe log", str(traces[-1]) if traces else "(none)")
-        kb.try_refresh_geometry()
+    original = engine_toggle(serial, "Свайп-набор слов", True)
+    restart_main(kb, serial)
+    try:
+        for word in ("работа", "привет", "мама", "папа"):
+            kb.clear_text()
+            kb.swipe_points(list(word))
+            time.sleep(0.7)
+            text, _ = ui_state(serial=serial)
+            got = text.strip().lower()
+            res.check("swipe typing '%s'" % word, got == word, repr(text))
+            log = perf_log(serial=serial)
+            traces = re.findall(r"swipe trace=(\d+) dur=(\d+) done=(\S+) (\d+)ms", log)
+            res.info("swipe log", str(traces[-1]) if traces else "(none)")
+            kb.try_refresh_geometry()
+    finally:
+        if not original:
+            engine_toggle(serial, "Свайп-набор слов", False)
+            restart_main(kb, serial)
 
 
 def scenario_delete(kb, res, serial):
@@ -607,7 +718,7 @@ def scenario_settings(kb, res, serial):
     for title in titles:
         res.check("settings section '" + title + "'", title in joined)
     res.check("settings test input field present", has_input)
-    # Close Settings and restore MainActivity cleanly (Back can just dismiss a
+    # Close Settings and restore DebugActivity cleanly (Back can just dismiss a
     # soft keyboard or dialog on real devices and leave Settings in front).
     shell("am force-stop " + PKG, serial=serial)
     time.sleep(0.3)

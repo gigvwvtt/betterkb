@@ -48,7 +48,7 @@ Engine (Java JSON-мост) ──► NativeEngine (JNI, synchronized) ──►
 | Размеры клавиатуры | `KeyboardSize.java`, `KeyboardView.java` |
 | Жесты и свайпы | `KeyboardView.java` (`onTouchEvent`), `pkg/kb/keyboard.blood` (`swipe_points`, `side_flick`), `pkg/kb/swipe_geom.blood` |
 | Настройки | `SettingsActivity.java`, `pkg/kb/settings.blood` |
-| IME-окно и системные бары | `BetterKbService.java`, `MainActivity.java`, `EdgeToEdge.java` |
+| IME-окно и системные бары | `BetterKbService.java`, `DebugActivity.java`, `EdgeToEdge.java` |
 | Упаковка и сборка | `mobile/build.sh`, `mobile/build.ps1`, `mobile/android/app/build.gradle` |
 | Тесты и CI | `pkg/kb/*.blood` (`test`), `mobile/android/app/src/test/`, `tools/android_e2e.py`, `tools/smoke_cli.py`, `tools/ci/`, `.github/workflows/` |
 
@@ -60,7 +60,8 @@ Engine (Java JSON-мост) ──► NativeEngine (JNI, synchronized) ──►
 - **`KeyboardView.java`** — отрисовка, разбитые на хендлеры тач/жесты/флики, 2D hold-панель, magic-меню действий, side-delete, feedback, анимация строки кандидатов, accessibility-сводка/объявления.
 - **`ThemeRoles.java`** — чистая логика ролей тем (семейства стилей, метрики, тени/контуры, hover/candidate цвета) с JUnit-тестами.
 - **`BetterKbService.java`** — `InputMethodService`, `EditorInfo` (`inputType`/`imeOptions`/caps) → `setInput`, синхронизация текста, `onTrimMemory`.
-- **`SettingsActivity.java`** — Material3 `AppCompatActivity` + `PreferenceFragmentCompat` с поиском, асинхронной загрузкой движка, категорией «Клавиатура» и словарём/экспортом.
+- **`SettingsActivity.java`** — Material3 `AppCompatActivity` + `PreferenceFragmentCompat` с поиском, асинхронной загрузкой движка, категорией «Клавиатура» и словарём/экспортом; единственный экран release APK и launcher-точка входа.
+- **`DebugActivity.java`** (source set `src/debug`) — отладочная площадка с inline `KeyboardView` для `tools/android_e2e.py`; в release APK не входит.
 - **`UiDialogs.java`** — тематические диалоги эмодзи/буфера/редактора/лаунчера/тем/действий/словаря.
 - **`Accents.java`**, **`PunctuationCycle.java`**, **`KeyboardSize.java`**, **`ThemeRoles.java`** — чистые классы с JUnit-тестами.
 
@@ -79,7 +80,8 @@ Engine (Java JSON-мост) ──► NativeEngine (JNI, synchronized) ──►
 
 ```text
 ru/betterkb/mobile/
-  MainActivity.java
+  SettingsActivity.java
+  DebugActivity.java            # src/debug only
   ime/BetterKbService.java
   engine/NativeEngine.java
   engine/Engine.java

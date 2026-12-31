@@ -135,7 +135,7 @@ text: Привет. |
 | `pkg/kb/keyboard.blood` | интеграция: ввод, автокоррекция, подсказки, свайп, next-word, жесты пробела, темы, расширения, блокировки |
 | `app/betterkb/main.blood` | CLI и интерактивный REPL |
 | `app/betterkb-mobile/mobile.blood` | C ABI движка для Android (`bkb_open/state/layout/tap/swipe/...`), JSON состояния и раскладки, handle через `std.hot.box_*` |
-| `mobile/` | Android-приложение: Java IME-сервис `BetterKbService` + демо `MainActivity`, `KeyboardView`, `NativeEngine`, JNI-мост `betterkb_jni.c`, Gradle-проект, `build.ps1` и `build.sh` |
+| `mobile/` | Android-приложение: Java IME-сервис `BetterKbService`, настройки `SettingsActivity` (точка входа), debug-only `DebugActivity` для e2e, `KeyboardView`, `NativeEngine`, JNI-мост `betterkb_jni.c`, Gradle-проект, `build.ps1` и `build.sh` |
 
 ## Данные и лицензии
 

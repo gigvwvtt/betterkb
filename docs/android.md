@@ -1,6 +1,6 @@
 # Android-приложение betterkb
 
-Приложение — настоящая Android-клавиатура (IME) плюс экран-демо. Вся логика
+Приложение — настоящая Android-клавиатура (IME) плюс экран настроек. Вся логика
 ввода реализована Blood-движком (`libbetterkb_core.so`), Java-слой отвечает за
 отрисовку и обмен текстом с системой.
 
@@ -9,9 +9,9 @@
 - **IME-сервис** `ru.betterkb.mobile/.BetterKbService` — системная клавиатура
   для любого поля ввода (подтипы RU/EN, переключение языка, кандидаты,
   автокоррекция, свайп-набор, next-word, жесты пробела, темы).
-- **Экран-демо** `MainActivity` — инструкция по включению, кнопки «Включить
-  клавиатуру» и «Выбрать», встроенное поле ввода с той же клавиатурой и
-  кнопка выбора темы.
+- **Настройки** `SettingsActivity` — единственный экран в release APK и точка
+  входа лаунчера. Отладочный экран `DebugActivity` собирается только в debug
+  варианте для `tools/android_e2e.py` и в release не входит.
 
 Скриншоты: [mobile-main.png](mobile-main.png), [mobile-swipe.png](mobile-swipe.png).
 Возможности и матрица покрытия — в [../mobile/README.md](../mobile/README.md)
@@ -103,7 +103,7 @@ Java-слой (mobile/android/app/src/main/java/ru/betterkb/mobile):
   Engine            парсинг JSON состояния/раскладки/темы, действия
   KeyboardView      отрисовка клавиш и кандидатов, тапы и свайпы
   BetterKbService   InputMethodService, синхронизация с InputConnection
-  MainActivity      экран-демо и инструкция по включению
+  DebugActivity     debug-only экран для e2e (src/debug, не в release)
   EngineData        распаковка базовых data/* из assets в filesDir/engine-data
   Accents           альтернативные символы (долгое нажатие)
   UiDialogs         диалоги тем, эмодзи, буфера, редактора, лаунчера
@@ -140,7 +140,7 @@ adb logcat AndroidRuntime:E ActivityManager:I *:S
 
 # перезапуск приложения после переустановки
 adb shell am force-stop ru.betterkb.mobile
-adb shell am start -n ru.betterkb.mobile/.MainActivity
+adb shell am start -n ru.betterkb.mobile/.SettingsActivity
 ```
 
 При проблемах с IME убедитесь, что сервис виден системе:
