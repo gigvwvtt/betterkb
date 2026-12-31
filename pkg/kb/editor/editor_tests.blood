@@ -59,7 +59,6 @@ test "editor char_len stays exact across utf8 edits and undo" {
     assert e.text == "ёжиак" && e.char_len() == 5
     assert e.undo() && e.text == "ёжик" && e.char_len() == 4
     assert e.redo() && e.text == "ёжиак" && e.char_len() == 5
-    e.move_left()
     assert e.backspace() && e.text == "ёжик" && e.char_len() == 4
     e.set_text("😀a")
     assert e.char_len() == 2 && e.sel_end == 2
