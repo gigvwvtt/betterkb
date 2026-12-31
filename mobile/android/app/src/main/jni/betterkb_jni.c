@@ -172,64 +172,6 @@ static uint8_t *java_string_utf8(JNIEnv *env, jstring str,
     return buf;
 }
 
-/* Decode standard UTF-8 into a Java String without an intermediate byte[]. */
-static jstring utf8_to_jstring(JNIEnv *env, const uint8_t *buf, size_t n) {
-    jchar stack[1024];
-    jchar *out = stack;
-    if (n > 1024) {
-        out = (jchar *)malloc((n ? n : 1) * sizeof(jchar));
-        if (out == NULL) return (*env)->NewString(env, stack, 0);
-    }
-    size_t len = 0;
-    size_t i = 0;
-    while (i < n) {
-        uint8_t b = buf[i];
-        uint32_t cp;
-        size_t extra;
-        if (b < 0x80) {
-            cp = b;
-            extra = 0;
-        } else if ((b & 0xE0) == 0xC0 && i + 1 < n
-                   && (buf[i + 1] & 0xC0) == 0x80) {
-            cp = ((uint32_t)(b & 0x1F) << 6) | (uint32_t)(buf[i + 1] & 0x3F);
-            extra = 1;
-            if (cp < 0x80) cp = 0xFFFD;
-        } else if ((b & 0xF0) == 0xE0 && i + 2 < n
-                   && (buf[i + 1] & 0xC0) == 0x80
-                   && (buf[i + 2] & 0xC0) == 0x80) {
-            cp = ((uint32_t)(b & 0x0F) << 12)
-                 | ((uint32_t)(buf[i + 1] & 0x3F) << 6)
-                 | (uint32_t)(buf[i + 2] & 0x3F);
-            extra = 2;
-            if (cp < 0x800 || (cp >= 0xD800 && cp <= 0xDFFF)) cp = 0xFFFD;
-        } else if ((b & 0xF8) == 0xF0 && i + 3 < n
-                   && (buf[i + 1] & 0xC0) == 0x80
-                   && (buf[i + 2] & 0xC0) == 0x80
-                   && (buf[i + 3] & 0xC0) == 0x80) {
-            cp = ((uint32_t)(b & 0x07) << 18)
-                 | ((uint32_t)(buf[i + 1] & 0x3F) << 12)
-                 | ((uint32_t)(buf[i + 2] & 0x3F) << 6)
-                 | (uint32_t)(buf[i + 3] & 0x3F);
-            extra = 3;
-            if (cp < 0x10000 || cp > 0x10FFFF) cp = 0xFFFD;
-        } else {
-            cp = 0xFFFD;
-            extra = 0;
-        }
-        i += 1 + extra;
-        if (cp >= 0x10000) {
-            cp -= 0x10000;
-            out[len++] = (jchar)(0xD800 | (cp >> 10));
-            out[len++] = (jchar)(0xDC00 | (cp & 0x3FF));
-        } else {
-            out[len++] = (jchar)cp;
-        }
-    }
-    jstring result = (*env)->NewString(env, out, (jsize)len);
-    if (out != stack) free(out);
-    return result;
-}
-
 #define JNI_FN(name) Java_ru_betterkb_mobile_engine_NativeEngine_##name
 
 JNIEXPORT jlong JNICALL JNI_FN(nativeOpen)(JNIEnv *env, jclass cls,
@@ -310,36 +252,6 @@ static jbyteArray read_json(JNIEnv *env, jlong handle, int mode) {
     if (out && n > 0) {
         (*env)->SetByteArrayRegion(env, out, 0, (jsize)n, (jbyte *)buf);
     }
-    check_trap(mode == 1 ? "bkb_layout" : mode == 2 ? "bkb_fast_state"
-               : mode == 3 ? "bkb_fast_delta" : "bkb_state");
-    return out;
-}
-
-static jstring read_json_string(JNIEnv *env, jlong handle, int mode) {
-    ensure_thread();
-    if (handle == 0) return utf8_to_jstring(env, NULL, 0);
-    const size_t cap0 = 65536;
-    if (tls_json_cap < cap0) {
-        free(tls_json_buf);
-        tls_json_buf = (uint8_t *)malloc(cap0);
-        tls_json_cap = tls_json_buf ? cap0 : 0;
-    }
-    if (!tls_json_buf) return utf8_to_jstring(env, NULL, 0);
-    uint8_t *buf = tls_json_buf;
-    size_t cap = tls_json_cap;
-    uint64_t n = read_state_mode(mode, (uint64_t)handle, buf, cap);
-    if (n > cap) {
-        size_t ncap = (size_t)n + 16;
-        uint8_t *bigger = (uint8_t *)realloc(buf, ncap);
-        if (!bigger) return utf8_to_jstring(env, NULL, 0);
-        tls_json_buf = bigger;
-        tls_json_cap = ncap;
-        buf = bigger;
-        cap = ncap;
-        n = read_state_mode(mode, (uint64_t)handle, buf, cap);
-    }
-    if (n > cap) n = cap;
-    jstring out = utf8_to_jstring(env, buf, (size_t)n);
     check_trap(mode == 1 ? "bkb_layout" : mode == 2 ? "bkb_fast_state"
                : mode == 3 ? "bkb_fast_delta" : "bkb_state");
     return out;
@@ -922,26 +834,6 @@ static jint with_string(JNIEnv *env, jlong handle, jstring arg,
     free(to_free);
     check_trap(where);
     return (jint)r;
-}
-
-JNIEXPORT jstring JNICALL JNI_FN(nativeStateString)(JNIEnv *env, jclass cls, jlong handle) {
-    (void)cls;
-    return read_json_string(env, handle, 0);
-}
-
-JNIEXPORT jstring JNICALL JNI_FN(nativeFastStateString)(JNIEnv *env, jclass cls, jlong handle) {
-    (void)cls;
-    return read_json_string(env, handle, 2);
-}
-
-JNIEXPORT jstring JNICALL JNI_FN(nativeFastDeltaStateString)(JNIEnv *env, jclass cls, jlong handle) {
-    (void)cls;
-    return read_json_string(env, handle, 3);
-}
-
-JNIEXPORT jstring JNICALL JNI_FN(nativeLayoutString)(JNIEnv *env, jclass cls, jlong handle) {
-    (void)cls;
-    return read_json_string(env, handle, 1);
 }
 
 JNIEXPORT jint JNICALL JNI_FN(nativeTapUtf8)(JNIEnv *env, jclass cls,

@@ -31,19 +31,19 @@ public final class NativeEngine {
     }
 
     public synchronized String stateJson() {
-        return nonNull(nativeStateString(handle));
+        return string(nativeState(handle));
     }
 
     public synchronized String fastStateJson() {
-        return nonNull(nativeFastStateString(handle));
+        return string(nativeFastState(handle));
     }
 
     public synchronized String fastStateDeltaJson() {
-        return nonNull(nativeFastDeltaStateString(handle));
+        return string(nativeFastDeltaState(handle));
     }
 
     public synchronized String layoutJson() {
-        return nonNull(nativeLayoutString(handle));
+        return string(nativeLayout(handle));
     }
 
     public synchronized String exportState() {
@@ -306,10 +306,6 @@ public final class NativeEngine {
         return b == null ? "" : new String(b, StandardCharsets.UTF_8);
     }
 
-    private static String nonNull(String s) {
-        return s == null ? "" : s;
-    }
-
     private static native long nativeOpen(byte[] dataDir, byte[] lang);
 
     private static native void nativeClose(long handle);
@@ -446,10 +442,6 @@ public final class NativeEngine {
 
     private static native int nativeTransferImport(long handle, byte[] text);
 
-    private static native String nativeStateString(long handle);
-    private static native String nativeFastStateString(long handle);
-    private static native String nativeFastDeltaStateString(long handle);
-    private static native String nativeLayoutString(long handle);
     private static native int nativeTapUtf8(long handle, String label);
     private static native int nativeSlideTapUtf8(long handle, String label, int fromShift);
     private static native int nativeTapDeferredUtf8(long handle, String label, double dx, double dy);
