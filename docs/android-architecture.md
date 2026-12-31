@@ -38,7 +38,10 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
 - **`betterkb-swipe`**: асинхронный разбор свайпа через `bkb_swipe`; результат
   применяется на main только если `inputGen` не изменился.
 - **`betterkb-io`**: `saveStateNow()`: экспорт состояния и запись `state.txt`
-  вне main-потока.
+  вне main-потока. `bkb_export_state` перед сериализацией применяет
+  отложенную очередь `pending_ngram_writes` (`flush_ngram_history_writes`);
+  до этого backspace/revert/incognito/смена поля могут отменить ожидающие
+  наблюдения. Атомарная запись через `EngineStateFile` не меняется.
 - **`betterkb-clip`**: чтение системного буфера обмена в `BetterKbService`,
   чтобы не блокировать main.
 - **`NativeEngine`**: все JNI-вызовы `synchronized` на инстансе; Blood-движок

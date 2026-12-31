@@ -10,6 +10,7 @@ pub fn backspace(mut k: Keyboard) -> bool {
     k.previous_word = .None
     k.kept_typed = .None
     cancel_pending_learn(mut k)
+    cancel_pending_ngram_evidence(mut k)
     k.has_autocorrect = false
     history_invalidate(mut k)
     if !k.editor.backspace() {
@@ -71,6 +72,7 @@ pub fn undo(mut k: Keyboard) -> bool {
         history_invalidate(mut k)
         clear_edit_tracking(mut k)
         cancel_pending_learn(mut k)
+        cancel_pending_ngram_evidence(mut k)
         clear_word_taps(mut k)
         refresh_candidates(mut k)
     }

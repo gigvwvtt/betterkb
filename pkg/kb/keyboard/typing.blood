@@ -361,6 +361,7 @@ pub fn insert_text(mut k: Keyboard, s: str) {
         return
     }
     cancel_pending_learn(mut k)
+    cancel_pending_ngram_evidence(mut k)
     clear_word_taps(mut k)
     k.editor.insert(s)
     history_invalidate(mut k)

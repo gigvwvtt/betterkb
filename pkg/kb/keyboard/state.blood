@@ -120,6 +120,8 @@ pub struct Keyboard {
     pub proximity_cache: Option<ProximityGridCache>,
     pub spatial_gate_enabled: bool,
     pub pending_learn: Option<str>,
+    pub ngrams: kb.nextword.NgramStore,
+    pub ngram_pending: kb.nextword.PendingNgramWrites,
     pub data_dir: str,
     pub ru_next_loaded: bool,
     pub en_next_loaded: bool,

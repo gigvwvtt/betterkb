@@ -1,0 +1,281 @@
+namespace kb.nextword
+
+// Deterministic tests for the per-locale user n-gram store, retention,
+// reversibility and deferred/cancellable pending evidence.
+
+fn ns_test_empty() -> Vec<str> {
+    let out: Vec<str> = []
+    out
+}
+
+fn ns_observe_unigram(mut s: NgramStore, locale: str, word: str) {
+    let e: Vec<str> = []
+    kb.nextword.observe_locale(mut s, locale, e.view_of(), word)
+}
+
+test "ngram store records 1 to 4 gram counts denominators and probabilities" {
+    let s = kb.nextword.ngram_store()
+    kb.nextword.observe_locale(mut s, "en", ["a", "b"], "c")
+    kb.nextword.observe_locale(mut s, "en", ["a", "b"], "c")
+    kb.nextword.observe_locale(mut s, "en", ["b"], "x")
+    kb.nextword.observe_locale(mut s, "en", ["a", "b", "c"], "d")
+    kb.nextword.observe_locale(mut s, "en", ["a", "b", "c"], "d")
+    kb.nextword.observe_locale(mut s, "en", ["b"], "y")
+    kb.nextword.observe_locale(mut s, "en", ["a", "b"], "e")
+
+    assert kb.nextword.ngram_count_phrase(s, "en", "c") == 2
+    assert kb.nextword.ngram_count_phrase(s, "en", "b c") == 2
+    assert kb.nextword.ngram_count_phrase(s, "en", "a b c") == 2
+    assert kb.nextword.ngram_count_phrase(s, "en", "a b c d") == 2
+    assert kb.nextword.ngram_count_phrase(s, "en", "b c d") == 2
+
+    let loc = kb.nextword.store_locale(s, "en")
+    let empty = ns_test_empty()
+    assert kb.nextword.denominator(loc, 1, empty.view_of()) == 7
+    assert kb.nextword.denominator(loc, 2, ["b"]) == 5
+    assert kb.nextword.denominator(loc, 3, ["a", "b"]) == 3
+    assert kb.nextword.denominator(loc, 4, ["a", "b", "c"]) == 2
+    assert kb.nextword.sample_total(s, "en") == 7
+
+    assert kb.nextword.ngram_probability(s, "en", "a b c") > 0.66
+    assert kb.nextword.ngram_probability(s, "en", "a b c") < 0.67
+    assert kb.nextword.ngram_probability(s, "en", "b c") > 0.39
+    assert kb.nextword.ngram_probability(s, "en", "b c") < 0.41
+    assert kb.nextword.ngram_probability(s, "en", "a b c d") > 0.99
+    assert kb.nextword.ngram_probability(s, "en", "b c d") > 0.99
+    assert kb.nextword.ngram_probability(s, "en", "c") > 0.28
+    assert kb.nextword.ngram_probability(s, "en", "c") < 0.29
+    assert kb.nextword.ngram_probability(s, "en", "missing ngram") == 0.0
+}
+
+test "ngram store isolates locales and forgets words per locale" {
+    let s = kb.nextword.ngram_store()
+    kb.nextword.observe_locale(mut s, "en", ["hello"], "world")
+    kb.nextword.observe_locale(mut s, "ru", ["привет"], "мир")
+    kb.nextword.observe_locale(mut s, "ru", ["привет"], "мир")
+    assert kb.nextword.ngram_count_phrase(s, "en", "hello world") == 1
+    assert kb.nextword.ngram_count_phrase(s, "ru", "привет мир") == 2
+    assert kb.nextword.ngram_count_phrase(s, "en", "привет мир") == 0
+    assert kb.nextword.ngram_count_phrase(s, "ru", "hello world") == 0
+    let en_next = kb.nextword.suggest(s, "en", ["hello"], 3)
+    assert en_next.len() == 1 && en_next[0] == "world"
+    let ru_next = kb.nextword.suggest(s, "ru", ["привет"], 3)
+    assert ru_next.len() == 1 && ru_next[0] == "мир"
+    kb.nextword.forget_word(mut s, "ru", "мир")
+    assert kb.nextword.ngram_count_phrase(s, "ru", "привет мир") == 0
+    assert kb.nextword.ngram_count_phrase(s, "en", "hello world") == 1
+}
+
+test "ngram store evicts deterministically within per-locale bounds" {
+    let a = kb.nextword.ngram_store()
+    let b = kb.nextword.ngram_store()
+    let i: u64 = 0
+    while i < kb.nextword.NGRAM_MAX_LOCALE + 12 {
+        let w = "w${i}"
+        ns_observe_unigram(mut a, "en", w.clone())
+        ns_observe_unigram(mut b, "en", w.clone())
+        i += 1
+    }
+    let la = kb.nextword.store_locale(a, "en")
+    let lb = kb.nextword.store_locale(b, "en")
+    assert la.entries.len() <= kb.nextword.NGRAM_MAX_LOCALE
+    assert la.entries.len() == lb.entries.len()
+    let ka = la.entries.keys()
+    ka.sort()
+    let kb2 = lb.entries.keys()
+    kb2.sort()
+    for j in 0..ka.len() {
+        assert ka[j] == kb2[j]
+        let ea = match la.entries.lookup(ka[j].clone()) {
+            .Some(v) => v,
+            .None => kb.nextword.NgramEntry { count: 0, seen: 0, recent: 0 },
+        }
+        let eb = match lb.entries.lookup(kb2[j].clone()) {
+            .Some(v) => v,
+            .None => kb.nextword.NgramEntry { count: 0, seen: 0, recent: 0 },
+        }
+        assert ea.count == eb.count && ea.seen == eb.seen && ea.recent == eb.recent
+    }
+    // Grace slots keep the newest observations even while older entries evict.
+    assert kb.nextword.ngram_count_tokens(a, "en", ["w${kb.nextword.NGRAM_MAX_LOCALE + 11}"]) == 1
+    // Another locale keeps its own independent capacity.
+    ns_observe_unigram(mut a, "ru", "мир")
+    assert kb.nextword.ngram_count_phrase(a, "ru", "мир") == 1
+    assert kb.nextword.ngram_count_phrase(a, "en", "мир") == 0
+}
+
+test "ngram store persistence roundtrips and legacy state still loads" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        st.language = "en"
+        let k = kb.keyboard.load("data", st.clone())?
+        kb.nextword.observe_locale(mut k.ngrams, "en", ["hello"], "world")
+        kb.nextword.observe_locale(mut k.ngrams, "en", ["hello"], "world")
+        kb.nextword.observe_locale(mut k.ngrams, "ru", ["я"], "хочу")
+        kb.nextword.observe_locale(mut k.ngrams, "ru", ["я"], "хочу")
+        kb.nextword.observe_locale(mut k.ngrams, "ru", ["я"], "хочу")
+        let state = kb.persist.serialize(k)
+        assert state.contains("ngram_meta\ten")
+        assert state.contains("ngram_meta\tru")
+        assert state.contains("ngram\ten\t2")
+
+        let k2 = kb.keyboard.load("data", st.clone())?
+        assert kb.persist.apply(mut k2, state)
+        assert kb.nextword.ngram_count_phrase(k2.ngrams, "en", "hello world") == 2
+        assert kb.nextword.ngram_count_phrase(k2.ngrams, "ru", "я хочу") == 3
+        assert kb.nextword.ngram_probability(k2.ngrams, "ru", "я хочу") > 0.99
+        let l1 = kb.nextword.store_locale(k.ngrams, "en")
+        let l2 = kb.nextword.store_locale(k2.ngrams, "en")
+        assert l1.clock == l2.clock && l1.tick == l2.tick && l1.total == l2.total
+        assert kb.nextword.denominator(l1, 2, ["hello"]) == kb.nextword.denominator(l2, 2, ["hello"])
+
+        // A legacy state file without ngram lines loads with an empty store.
+        let legacy = "betterkb-state\t1\nlearned_tick\ten\t7\nlearned_en\thello world\t2\n"
+        let k3 = kb.keyboard.load("data", st.clone())?
+        assert kb.persist.apply(mut k3, legacy)
+        let l3 = kb.nextword.store_locale(k3.ngrams, "en")
+        assert l3.entries.len() == 0 && l3.total == 0
+        assert k3.en_next.learned.count("hello world") == 2
+
+        // Oversized ngram state is still bounded after load.
+        let lines = "betterkb-state\t1\n"
+        let n: u64 = 0
+        while n < kb.nextword.NGRAM_MAX_LOCALE + 20 {
+            lines.push("ngram\ten\t1\t${n}\t${n}\tw${n}\n")
+            n += 1
+        }
+        let k4 = kb.keyboard.load("data", st)?
+        assert kb.persist.apply(mut k4, lines)
+        assert kb.nextword.store_locale(k4.ngrams, "en").entries.len() <= kb.nextword.NGRAM_MAX_LOCALE
+    }
+}
+
+test "ngram capture undo redo restores exact state across decay and eviction" {
+    let s = kb.nextword.ngram_store()
+    ns_observe_unigram(mut s, "en", "keep")
+    let i: u64 = 0
+    while i < kb.nextword.NGRAM_DECAY_EVERY - 2 {
+        kb.nextword.observe_locale(mut s, "en", ["ctx"], "bg")
+        i += 1
+    }
+    let before_loc = kb.nextword.store_locale(s, "en")
+    let before_keep = kb.nextword.ngram_count_tokens(s, "en", ["keep"])
+    let before_tick = before_loc.tick
+    let before_clock = before_loc.clock
+    let before_total = before_loc.total
+    kb.nextword.ngram_begin_capture(mut s, "en")
+    kb.nextword.observe_locale(mut s, "en", ["fresh"], "pair")
+    let u = kb.nextword.ngram_take_capture(mut s, "en")
+    assert u.captured
+    let mid_loc = kb.nextword.store_locale(s, "en")
+    assert mid_loc.tick == 0
+    assert kb.nextword.ngram_count_tokens(s, "en", ["keep"]) == before_keep / 2
+    assert kb.nextword.ngram_count_phrase(s, "en", "fresh pair") == 1
+    kb.nextword.ngram_apply_undo(mut s, u.clone())
+    let undo_loc = kb.nextword.store_locale(s, "en")
+    assert undo_loc.tick == before_tick
+    assert undo_loc.clock == before_clock
+    assert undo_loc.total == before_total
+    assert kb.nextword.ngram_count_tokens(s, "en", ["keep"]) == before_keep
+    assert kb.nextword.ngram_count_phrase(s, "en", "fresh pair") == 0
+    kb.nextword.ngram_apply_redo(mut s, u)
+    assert kb.nextword.store_locale(s, "en").tick == 0
+    assert kb.nextword.ngram_count_tokens(s, "en", ["keep"]) == before_keep / 2
+    assert kb.nextword.ngram_count_phrase(s, "en", "fresh pair") == 1
+
+    let t = kb.nextword.ngram_store()
+    let j: u64 = 0
+    while kb.nextword.store_locale(t, "en").entries.len() < 637 {
+        kb.nextword.observe_locale(mut t, "en", ["c${j}", "d${j}", "e${j}"], "w${j}")
+        j += 1
+    }
+    let full_len = kb.nextword.store_locale(t, "en").entries.len()
+    let before_keys = kb.nextword.store_locale(t, "en").entries.keys()
+    kb.nextword.ngram_begin_capture(mut t, "en")
+    kb.nextword.observe_locale(mut t, "en", ["c${j}", "d${j}", "e${j}"], "overflow")
+    let tu = kb.nextword.ngram_take_capture(mut t, "en")
+    assert kb.nextword.store_locale(t, "en").entries.len() < full_len
+    kb.nextword.ngram_apply_undo(mut t, tu.clone())
+    let restored = kb.nextword.store_locale(t, "en")
+    assert restored.entries.len() == full_len
+    for k in before_keys {
+        assert restored.entries.lookup(k) is .Some(_)
+    }
+    kb.nextword.ngram_apply_redo(mut t, tu)
+    assert kb.nextword.store_locale(t, "en").entries.len() < full_len
+}
+
+test "pending ngram evidence is deferred coalesced and cancellable" {
+    let s = kb.nextword.ngram_store()
+    let p = kb.nextword.pending_ngram_writes()
+    let id1 = kb.nextword.stage_evidence(mut p, "en", ["hello"], "world")
+    let id2 = kb.nextword.stage_evidence(mut p, "en", ["hello"], "world")
+    assert id1 > 0 && id1 == id2
+    assert kb.nextword.pending_len(p) == 1
+    assert p.coalesced == 1
+    assert kb.nextword.pending_pending_total(p) == 2
+    assert kb.nextword.ngram_count_phrase(s, "en", "hello world") == 0
+    let overlay = kb.nextword.suggest_with_pending(s, p, "en", ["hello"], 3)
+    assert overlay.len() == 1 && overlay[0] == "world"
+
+    kb.nextword.apply_pending_item(mut s, p.items[0].clone())
+    assert kb.nextword.ngram_count_phrase(s, "en", "hello world") == 2
+    let flushed = kb.nextword.suggest(s, "en", ["hello"], 3)
+    assert flushed.len() == 1 && flushed[0] == "world"
+
+    let q = kb.nextword.pending_ngram_writes()
+    kb.nextword.stage_evidence(mut q, "en", ["hello"], "there")
+    assert kb.nextword.pending_len(q) == 1
+    assert kb.nextword.cancel_last_pending(mut q)
+    assert kb.nextword.pending_len(q) == 0
+    assert q.cancelled == 1
+    kb.nextword.stage_evidence(mut q, "en", ["hello"], "there")
+    kb.nextword.clear_pending(mut q)
+    assert kb.nextword.pending_len(q) == 0
+}
+
+test "ngram suggestion quality scorecard is deterministic and order aware" {
+    let s = kb.nextword.ngram_store()
+    kb.nextword.observe_locale(mut s, "en", ["i"], "drink")
+    kb.nextword.observe_locale(mut s, "en", ["i"], "drink")
+    kb.nextword.observe_locale(mut s, "en", ["i"], "like")
+    kb.nextword.observe_locale(mut s, "en", ["i", "like"], "tea")
+    kb.nextword.observe_locale(mut s, "en", ["i", "like"], "tea")
+    kb.nextword.observe_locale(mut s, "en", ["i", "like"], "tea")
+    kb.nextword.observe_locale(mut s, "en", ["i", "like", "tea"], "hot")
+    kb.nextword.observe_locale(mut s, "en", ["i", "like", "tea"], "hot")
+    kb.nextword.observe_locale(mut s, "en", ["i", "like", "tea"], "hot")
+    kb.nextword.observe_locale(mut s, "en", ["you"], "like")
+    kb.nextword.observe_locale(mut s, "en", ["you"], "like")
+
+    let after_i = kb.nextword.suggest(s, "en", ["i"], 3)
+    assert after_i.len() >= 2 && after_i[0] == "drink"
+    let after_il = kb.nextword.suggest(s, "en", ["i", "like"], 3)
+    assert after_il.len() >= 1 && after_il[0] == "tea"
+    let after_ilt = kb.nextword.suggest(s, "en", ["i", "like", "tea"], 3)
+    assert after_ilt.len() >= 1 && after_ilt[0] == "hot"
+    let after_you = kb.nextword.suggest(s, "en", ["you"], 3)
+    assert after_you.len() >= 1 && after_you[0] == "like"
+    // Probability of the observed 4-gram is not inflated above one.
+    assert kb.nextword.ngram_probability(s, "en", "i like tea hot") > 0.99
+    assert kb.nextword.ngram_probability(s, "en", "i like tea hot") <= 1.0
+
+    let copy = kb.nextword.ngram_store()
+    kb.nextword.observe_locale(mut copy, "en", ["i"], "drink")
+    kb.nextword.observe_locale(mut copy, "en", ["i"], "drink")
+    kb.nextword.observe_locale(mut copy, "en", ["i"], "like")
+    kb.nextword.observe_locale(mut copy, "en", ["i", "like"], "tea")
+    kb.nextword.observe_locale(mut copy, "en", ["i", "like"], "tea")
+    kb.nextword.observe_locale(mut copy, "en", ["i", "like"], "tea")
+    kb.nextword.observe_locale(mut copy, "en", ["i", "like", "tea"], "hot")
+    kb.nextword.observe_locale(mut copy, "en", ["i", "like", "tea"], "hot")
+    kb.nextword.observe_locale(mut copy, "en", ["i", "like", "tea"], "hot")
+    kb.nextword.observe_locale(mut copy, "en", ["you"], "like")
+    kb.nextword.observe_locale(mut copy, "en", ["you"], "like")
+    let a = kb.nextword.suggest(s, "en", ["i", "like"], 3)
+    let b = kb.nextword.suggest(copy, "en", ["i", "like"], 3)
+    assert a.len() == b.len()
+    for i in 0..a.len() {
+        assert a[i] == b[i]
+    }
+}

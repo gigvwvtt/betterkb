@@ -111,6 +111,8 @@ priv fn load_impl(data_dir: str, settings: kb.settings.Settings, lazy_models: bo
         proximity_cache: .None,
         spatial_gate_enabled: true,
         pending_learn: .None,
+        ngrams: kb.nextword.ngram_store(),
+        ngram_pending: kb.nextword.pending_ngram_writes(),
         data_dir: data_dir.clone(),
         ru_next_loaded: load_ru_model,
         en_next_loaded: load_en_model,
