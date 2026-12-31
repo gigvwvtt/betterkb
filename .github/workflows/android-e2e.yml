@@ -95,6 +95,9 @@ jobs:
 
       - name: Run Maestro flows on emulator
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          E2E_FLOW: ${{ inputs.flow || 'all' }}
+          E2E_TAG: ${{ inputs.tag }}
         with:
           api-level: 35
           target: google_apis
@@ -103,28 +106,8 @@ jobs:
           disable-animations: true
           disable-linux-hw-accel: false
           emulator-options: -no-snapshot-load -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: |
-            export PATH="$HOME/.maestro/bin:$PATH"
-            export ANDROID_SERIAL="${ANDROID_SERIAL:-$(adb get-serialno)}"
-            python3 tools/maestro_e2e.py --self-test
-            set -- --apk build/betterkb-mobile-debug.apk --backup-dir e2e-artifacts/backups --timeout 900
-            if [ "${{ inputs.flow || 'all' }}" != "all" ]; then
-              set -- "$@" --flow "${{ inputs.flow }}"
-            fi
-            if [ -n "${{ inputs.tag }}" ]; then
-              set -- "$@" --tag "${{ inputs.tag }}"
-            fi
-            python3 tools/maestro_e2e.py "$@" > e2e.log 2>&1
-            rc=$?
-            cat e2e.log
-            if [ "$rc" -eq 0 ]; then
-              (
-                cd mobile/android
-                bash ../../tools/ci/retry.sh ./gradlew --no-daemon connectedDebugAndroidTest
-              )
-              rc=$?
-            fi
-            exit $rc
+          # The action splits `script` by newline and runs each line in its own sh -c.
+          script: bash tools/ci/android-e2e.sh
 
       - name: Upload e2e artifacts
         if: always()
