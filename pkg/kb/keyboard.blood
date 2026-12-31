@@ -1108,7 +1108,11 @@ fn smart_space_punct(label: str) -> bool {
 fn tap_punctuation(mut k: Keyboard, label: str) -> bool {
     let b = current_word_bounds(k)
     let word_before = if b.0 < b.1 { kb.text.char_slice(k.editor.text, b.0, b.1) } else { "" }
-    let did = commit_current_word(mut k)
+    let did = if k.settings.autocorrect && k.settings.autocorrect_after_punctuation {
+        commit_current_word(mut k)
+    } else {
+        false
+    }
     if !did {
         stage_learn(mut k, word_before.clone())
     } else {
@@ -2241,5 +2245,28 @@ test "autocorrect toggle, smart space and backspace undo" {
         }
         let _ = kb.keyboard.tap_key(mut k4, ".")
         assert kb.keyboard.text_of(k4) == "привет."
+    }
+}
+
+test "autocorrect after punctuation setting gates punctuation commit" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        for c in "веером".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k, ".")
+        assert kb.keyboard.text_of(k) == "веером. "
+
+        let k2 = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k2, .Ru)
+        k2.settings.autocorrect_after_punctuation = true
+        for c in "веером".chars() {
+            let _ = kb.keyboard.tap_key(mut k2, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k2, ".")
+        assert kb.keyboard.text_of(k2) == "вечером. "
     }
 }

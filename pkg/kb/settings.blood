@@ -20,6 +20,7 @@ pub struct Settings {
     pub swipe_typing: bool,
     pub double_space_period: bool,
     pub autocorrect: bool,
+    pub autocorrect_after_punctuation: bool,
     pub smart_space: bool,
     pub backspace_undo_autocorrection: bool,
     pub offline: bool,
@@ -44,6 +45,7 @@ pub fn defaults() -> Settings {
         swipe_typing: true,
         double_space_period: true,
         autocorrect: true,
+        autocorrect_after_punctuation: false,
         smart_space: true,
         backspace_undo_autocorrection: false,
         offline: true,
@@ -94,6 +96,8 @@ pub fn Settings.on(s: Settings, key: str) -> bool {
         s.double_space_period
     } else if key == "autocorrect" || key == "auto_correct" {
         s.autocorrect
+    } else if key == "autocorrectPunct_key" || key == "autocorrect_after_punctuation" {
+        s.autocorrect_after_punctuation
     } else if key == "smartSpace" || key == "smart_space" {
         s.smart_space
     } else if key == "backspaceUndoAutoCorrection" || key == "backspace_undo_autocorrection" {
@@ -135,6 +139,8 @@ pub fn Settings.set_bool(mut s: Settings, key: str, value: bool) -> bool {
         s.double_space_period = value
     } else if key == "autocorrect" || key == "auto_correct" {
         s.autocorrect = value
+    } else if key == "autocorrectPunct_key" || key == "autocorrect_after_punctuation" {
+        s.autocorrect_after_punctuation = value
     } else if key == "smartSpace" || key == "smart_space" {
         s.smart_space = value
     } else if key == "backspaceUndoAutoCorrection" || key == "backspace_undo_autocorrection" {
@@ -164,6 +170,7 @@ pub fn bool_keys() -> Vec<str> {
     out.push("swipe_typing")
     out.push("doubleSpaceTapAddsPunctuation")
     out.push("auto_correct")
+    out.push("autocorrect_after_punctuation")
     out.push("smart_space")
     out.push("backspace_undo_autocorrection")
     out
@@ -192,6 +199,7 @@ test "defaults match WaveSettings and WaveTypingDefaults" {
         swipe_typing: true,
         double_space_period: true,
         autocorrect: true,
+        autocorrect_after_punctuation: false,
         smart_space: true,
         backspace_undo_autocorrection: false,
         offline: true,
@@ -209,5 +217,5 @@ test "set_bool and on" {
     assert s.set_bool("auto_yo", false)
     assert !s.on("auto_yo")
     assert !s.set_bool("nonexistent", true)
-    assert kb.settings.bool_keys().len() == 16
+    assert kb.settings.bool_keys().len() == 17
 }
