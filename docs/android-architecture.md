@@ -79,8 +79,12 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
   (`Engine.drainCoreLog`) идут в `DebugLog`; в debug-сборке `LogcatSink`
   сохраняет тег `betterkb.perf`, а `DebugLogFileSink` пишет в
   `filesDir/logs/betterkb-perf-YYYY-MM-DD.log` (ротация 2 МиБ × 5).
-  Release: `BuildConfig.DEBUG` == false, `DebugLog` — no-op, файлы не
-  создаются. Подробности в [logging.md](logging.md).
+  `DebugMetrics` копит ограниченные счётчики/гистограммы, а debug-only
+  `DebugLogExport`/`DebugLogExportReceiver` копирует логи и метрики в
+  external files dir для `adb pull` без `run-as`.
+  Release: `BuildConfig.DEBUG` == false, `DebugLog`/`DebugMetrics` — no-op,
+  файлы не создаются, экспорт-приёмника нет. Подробности в
+  [logging.md](logging.md).
 
 ## Где что менять
 
@@ -154,8 +158,12 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
 - **`logging/`** — `DebugLog` (debug-only facade, bounded queue, background
   `betterkb-log` thread), `DebugLogConfig`, `LogSink`, `LogcatSink`,
   `DebugLogFileSink` (`filesDir/logs/betterkb-perf-YYYY-MM-DD.log`, 2 MiB × 5
-  rotation), `LogFormatter`, `LogEvent`, `LogLevel`. Полное описание и
-  извлечение логов: [logging.md](logging.md).
+  rotation), `LogFormatter`, `LogEvent`, `LogLevel`, `DebugMetrics`
+  (потокобезопасные ограниченные счётчики/гистограммы), `DebugLogExportCopier`
+  (чистое Java-копирование экспорта) и `DebugLogExport` (debug-only экспорт в
+  external files dir). В debug-манифесте также `DebugLogExportReceiver` для
+  `am broadcast` без `run-as`. Полное описание и извлечение логов:
+  [logging.md](logging.md).
 
 ## Структура пакетов
 
@@ -171,7 +179,8 @@ ru/betterkb/mobile/
              EmojiPanel, EmojiQuery, EmojiPanelRenderer, ClipboardPanel,
              QuickActionsPanel, EmojiCatalog
   logging/   DebugLog, DebugLogConfig, LogSink, LogcatSink,
-             DebugLogFileSink, LogFormatter, LogEvent, LogLevel
+             DebugLogFileSink, LogFormatter, LogEvent, LogLevel,
+             DebugMetrics, DebugLogExportCopier, DebugLogExport
   settings/  SettingsScreenBuilder, SettingsFilter, QuickActionsDialog,
              QuickActionsPrefs, HapticSettings
   theme/     ThemeRoles
@@ -195,7 +204,9 @@ ru/betterkb/mobile/
 - Host CLI: `tools/smoke_cli.py ./build/betterkb` проверяет словарь, предикты,
   автокоррекцию, свайпы, emoji, раскладки и ошибки.
 - Android JUnit: `logging/LogFormatterTest`, `logging/DebugLogFileSinkTest`,
-  `logging/DebugLogTest`, `engine/EngineDeltaTest`,
+  `logging/DebugLogTest`, `logging/DebugMetricsTest`,
+  `logging/DebugLogExportCopierTest`, `logging/DebugLogQueueTest`,
+  `engine/EngineDeltaTest`,
   `input/FlickGestureTest`, `input/TwoFingerGestureTest`,
   `input/TwoFingerTrackerTest`, `input/PunctuationCycleTest`,
   `input/SwipeTraceTest`, `ui/KeyboardGeometryTest`, `ui/KeyboardSizeTest`,

@@ -88,6 +88,9 @@ extern uint64_t bkb_transfer_import(uint64_t handle, const uint8_t *text, size_t
 extern uint64_t bkb_set_log(uint64_t handle, const uint8_t *level, size_t level_len, uint64_t capacity);
 extern uint64_t bkb_log_pending(uint64_t handle);
 extern uint64_t bkb_log_drain(uint64_t handle, uint8_t *out, size_t out_len);
+extern uint64_t bkb_metrics_enable(uint64_t handle, uint64_t capacity);
+extern uint64_t bkb_metrics_clear(uint64_t handle);
+extern uint64_t bkb_metrics_snapshot(uint64_t handle, uint8_t *out, size_t out_len);
 
 extern int32_t blood_thread_enter(void);
 extern int32_t blood_last_trap_code(void);
@@ -921,5 +924,45 @@ JNIEXPORT jbyteArray JNICALL JNI_FN(nativeLogDrain)(JNIEnv *env, jclass cls, jlo
     }
     free(buf);
     check_trap("bkb_log_drain");
+    return out;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeMetricsEnable)(JNIEnv *env, jclass cls,
+                                                   jlong handle, jlong capacity) {
+    (void)env;
+    (void)cls;
+    ensure_thread();
+    if (handle == 0) return 0;
+    uint64_t r = bkb_metrics_enable((uint64_t)handle, (uint64_t)capacity);
+    check_trap("bkb_metrics_enable");
+    return (jint)r;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeMetricsClear)(JNIEnv *env, jclass cls, jlong handle) {
+    (void)env;
+    (void)cls;
+    ensure_thread();
+    if (handle == 0) return 0;
+    uint64_t r = bkb_metrics_clear((uint64_t)handle);
+    check_trap("bkb_metrics_clear");
+    return (jint)r;
+}
+
+JNIEXPORT jbyteArray JNICALL JNI_FN(nativeMetricsSnapshot)(JNIEnv *env, jclass cls,
+                                                           jlong handle) {
+    (void)cls;
+    ensure_thread();
+    if (handle == 0) return (*env)->NewByteArray(env, 0);
+    const size_t cap = 65536;
+    uint8_t *buf = (uint8_t *)malloc(cap);
+    if (!buf) return (*env)->NewByteArray(env, 0);
+    uint64_t n = bkb_metrics_snapshot((uint64_t)handle, buf, cap);
+    if (n > cap) n = cap;
+    jbyteArray out = (*env)->NewByteArray(env, (jsize)n);
+    if (out && n > 0) {
+        (*env)->SetByteArrayRegion(env, out, 0, (jsize)n, (jbyte *)buf);
+    }
+    free(buf);
+    check_trap("bkb_metrics_snapshot");
     return out;
 }

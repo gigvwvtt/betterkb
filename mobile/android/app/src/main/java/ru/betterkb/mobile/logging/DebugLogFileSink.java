@@ -75,6 +75,7 @@ public final class DebugLogFileSink implements LogSink {
             return true;
         } catch (IOException | RuntimeException ex) {
             closeWriter();
+            DebugMetrics.increment("logging.file_write_fail");
             return false;
         }
     }
@@ -86,6 +87,7 @@ public final class DebugLogFileSink implements LogSink {
             writer.flush();
         } catch (IOException | RuntimeException ex) {
             closeWriter();
+            DebugMetrics.increment("logging.file_write_fail");
         }
     }
 

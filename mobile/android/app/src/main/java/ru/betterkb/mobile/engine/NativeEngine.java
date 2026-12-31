@@ -50,6 +50,20 @@ public final class NativeEngine {
         return out.toString();
     }
 
+    public synchronized boolean metricsEnable(long capacity) {
+        return handle != 0 && nativeMetricsEnable(handle, capacity) != 0;
+    }
+
+    public synchronized boolean metricsClear() {
+        return handle != 0 && nativeMetricsClear(handle) != 0;
+    }
+
+    public synchronized String metricsSnapshot() {
+        if (handle == 0) return "";
+        String text = string(nativeMetricsSnapshot(handle));
+        return text == null ? "" : text;
+    }
+
     public synchronized String stateJson() {
         return string(nativeState(handle));
     }
@@ -467,6 +481,12 @@ public final class NativeEngine {
     private static native long nativeLogPending(long handle);
 
     private static native byte[] nativeLogDrain(long handle);
+
+    private static native int nativeMetricsEnable(long handle, long capacity);
+
+    private static native int nativeMetricsClear(long handle);
+
+    private static native byte[] nativeMetricsSnapshot(long handle);
 
     private static native int nativeTapUtf8(long handle, String label);
     private static native int nativeSlideTapUtf8(long handle, String label, int fromShift);

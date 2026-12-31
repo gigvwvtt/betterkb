@@ -1,0 +1,162 @@
+namespace kb.logging
+
+/// Bounded in-memory counters and value histograms for the debug observability
+/// seam. Disabled metrics return after one boolean check. `Metrics` is
+/// single-owner like `Log`; Android access is serialized through the engine box
+/// and the Android logging package holds its own thread-safe mirror.
+pub const DEFAULT_METRICS_CAPACITY: u64 = 256
+
+pub struct Metric {
+    pub name: str,
+    pub count: u64,
+    pub min: u64,
+    pub max: u64,
+    pub sum: u64,
+}
+
+pub struct Metrics {
+    pub enabled: bool,
+    pub capacity: u64,
+    pub dropped: u64,
+    entries: Vec<Metric>,
+}
+
+pub fn metrics_disabled() -> Metrics {
+    Metrics {
+        enabled: false,
+        capacity: DEFAULT_METRICS_CAPACITY,
+        dropped: 0,
+        entries: Vec.new(),
+    }
+}
+
+pub fn metrics_configured(capacity: u64) -> Metrics {
+    let m = metrics_disabled()
+    m.enabled = true
+    m.capacity = if capacity == 0 { DEFAULT_METRICS_CAPACITY } else { capacity }
+    m
+}
+
+pub fn Metrics.enable(mut m: Metrics, capacity: u64) {
+    m.enabled = true
+    m.capacity = if capacity == 0 { DEFAULT_METRICS_CAPACITY } else { capacity }
+    m.dropped = 0
+    m.entries.clear()
+}
+
+pub fn Metrics.disable(mut m: Metrics) {
+    m.enabled = false
+    m.dropped = 0
+    m.entries.clear()
+}
+
+pub fn Metrics.clear(mut m: Metrics) {
+    m.dropped = 0
+    m.entries.clear()
+}
+
+fn find_metric(m: Metrics, name: str) -> i64 {
+    let i: u64 = 0
+    while i < m.entries.len() {
+        if m.entries[i].name == name {
+            return i.to_i64()
+        }
+        i += 1
+    }
+    -1
+}
+
+/// Record one observation for `name`. New names are admitted until `capacity`;
+/// further names are counted in `dropped` instead of growing without bound.
+pub fn Metrics.observe(mut m: Metrics, name: str, value: u64) {
+    if !m.enabled {
+        return
+    }
+    if name.is_empty() {
+        return
+    }
+    let idx = find_metric(m, name.clone())
+    if idx >= 0 {
+        let i = idx.to_u64()
+        m.entries[i].count += 1
+        if value < m.entries[i].min {
+            m.entries[i].min = value
+        }
+        if value > m.entries[i].max {
+            m.entries[i].max = value
+        }
+        m.entries[i].sum += value
+        return
+    }
+    if m.entries.len() >= m.capacity {
+        m.dropped += 1
+        return
+    }
+    m.entries.push(Metric {
+        name: name.clone(),
+        count: 1,
+        min: value,
+        max: value,
+        sum: value,
+    })
+}
+
+pub fn Metrics.increment(mut m: Metrics, name: str) {
+    Metrics.observe(mut m, name, 1)
+}
+
+pub fn Metrics.entries_count(m: Metrics) -> u64 {
+    m.entries.len()
+}
+
+pub fn Metrics.count_of(m: Metrics, name: str) -> u64 {
+    let idx = find_metric(m, name.clone())
+    if idx >= 0 {
+        m.entries[idx.to_u64()].count
+    } else {
+        0
+    }
+}
+
+pub fn Metrics.sum_of(m: Metrics, name: str) -> u64 {
+    let idx = find_metric(m, name.clone())
+    if idx >= 0 {
+        m.entries[idx.to_u64()].sum
+    } else {
+        0
+    }
+}
+
+pub fn Metrics.min_of(m: Metrics, name: str) -> u64 {
+    let idx = find_metric(m, name.clone())
+    if idx >= 0 {
+        m.entries[idx.to_u64()].min
+    } else {
+        0
+    }
+}
+
+pub fn Metrics.max_of(m: Metrics, name: str) -> u64 {
+    let idx = find_metric(m, name.clone())
+    if idx >= 0 {
+        m.entries[idx.to_u64()].max
+    } else {
+        0
+    }
+}
+
+/// Render a stable newline-separated snapshot. Each line is a machine-readable
+/// `metric name=... count=... min=... max=... sum=... avg=...` record.
+pub fn Metrics.format_text(m: Metrics) -> str {
+    let out = ""
+    for e in m.entries {
+        let avg = if e.count > 0 { e.sum / e.count } else { 0 }
+        out.push("metric name=")
+        out.push(e.name.clone())
+        out.push(" count=${e.count} min=${e.min} max=${e.max} sum=${e.sum} avg=${avg}\n")
+    }
+    if m.dropped > 0 {
+        out.push("metric name=metrics.dropped count=${m.dropped} min=1 max=1 sum=${m.dropped} avg=1\n")
+    }
+    out
+}

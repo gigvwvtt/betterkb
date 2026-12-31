@@ -11,6 +11,7 @@ import android.os.SystemClock;
 import ru.betterkb.mobile.engine.Engine;
 import ru.betterkb.mobile.input.SwipeTrace;
 import ru.betterkb.mobile.logging.DebugLog;
+import ru.betterkb.mobile.logging.DebugMetrics;
 import ru.betterkb.mobile.panels.PanelMode;
 import ru.betterkb.mobile.theme.ThemeRoles;
 
@@ -170,7 +171,11 @@ final class KeyboardRenderer {
         }
         canvas.restore();
         long drawMs = elapsedMs(drawStart);
-        if (DebugLog.isEnabled() && drawMs >= 8) logPerf("draw " + viewWidth + "x" + height + " " + drawMs + "ms");
+        if (DebugLog.isEnabled()) {
+            DebugMetrics.increment("ui.draw.frames");
+            DebugMetrics.observe("ui.draw_ms", drawMs);
+            if (drawMs >= 8) logPerf("draw " + viewWidth + "x" + height + " " + drawMs + "ms");
+        }
     }
 
     private Path oneHandedDockPath(float width, float height, String side) {

@@ -16,6 +16,7 @@ import ru.betterkb.mobile.engine.EngineHolder;
 import ru.betterkb.mobile.input.ClipboardWatcher;
 import ru.betterkb.mobile.input.ImeTextMirror;
 import ru.betterkb.mobile.logging.DebugLog;
+import ru.betterkb.mobile.logging.DebugMetrics;
 import ru.betterkb.mobile.ui.ImeWindowChrome;
 import ru.betterkb.mobile.ui.KeyboardView;
 import ru.betterkb.mobile.ui.UiDialogs;
@@ -188,6 +189,7 @@ public class BetterKbService extends InputMethodService {
             try {
                 caps = ic.getCursorCapsMode(inputType);
             } catch (RuntimeException ex) {
+                if (DebugLog.isEnabled()) DebugMetrics.increment("exception.cursor_caps");
                 DebugLog.w("betterkb.ime", "cursor caps failed", ex);
             }
         }

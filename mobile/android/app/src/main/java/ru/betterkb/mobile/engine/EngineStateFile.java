@@ -6,6 +6,8 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 
+import ru.betterkb.mobile.logging.DebugLog;
+
 /** Reads and atomically replaces the persisted engine state file. */
 final class EngineStateFile {
     private static final int MAX_BYTES = 4 * 1024 * 1024;
@@ -32,13 +34,16 @@ final class EngineStateFile {
                 off += n;
             }
             return new String(buf, 0, off, StandardCharsets.UTF_8);
-        } catch (IOException ignored) {
+        } catch (IOException ex) {
+            if (DebugLog.isEnabled()) {
+                DebugLog.w("betterkb.storage", "ev=storage.state_read_fail", ex);
+            }
             return null;
         }
     }
 
     /** Writes through a synced temporary file and renames it over the state file. */
-    void write(String state) {
+    boolean write(String state) {
         try {
             File parent = file.getParentFile();
             if (parent != null && !parent.exists()) parent.mkdirs();
@@ -53,7 +58,9 @@ final class EngineStateFile {
                 }
                 if (!tmp.delete()) tmp.deleteOnExit();
             }
-        } catch (IOException ignored) {
+            return true;
+        } catch (IOException ex) {
+            return false;
         }
     }
 }

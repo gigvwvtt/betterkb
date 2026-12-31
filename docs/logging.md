@@ -10,38 +10,57 @@ The same pieces are the seam for future opt-in observability paths.
 
 ```text
 Blood core (pkg/kb/logging)
-  Level{debug,info,warn,error}, Field key=value, format_event, Log ring, FileSink
+  Level{debug,info,warn,error}, Field key=value, format_event, Log ring,
+  Metrics (bounded counters/histograms), ObservabilityConfig, FileSink
         │
         ├── CLI/desktop: --log LEVEL [--log-file PATH] → Log ring → FileSink
         │
         └── Android FFI (app/betterkb-mobile/ffi/logging.blood)
               bkb_set_log / bkb_log_pending / bkb_log_drain
+              bkb_metrics_enable / bkb_metrics_clear / bkb_metrics_snapshot
                     │
                     ▼
         ru.betterkb.mobile.logging.DebugLog (debug-only gate: BuildConfig.DEBUG)
               │  bounded queue + background thread "betterkb-log"
               ├── LogcatSink        → logcat tag betterkb.perf
-              └── DebugLogFileSink  → filesDir/logs/betterkb-perf-YYYY-MM-DD.log
+              ├── DebugLogFileSink  → filesDir/logs/betterkb-perf-YYYY-MM-DD.log
+              └── DebugMetrics      → bounded counters/histograms in snapshot
+                    │
+                    ▼
+        DebugLogExport (debug-only) → externalFilesDir/debug-logs
 ```
 
 - **`pkg/kb/logging/logging.blood`** owns levels, key=value field formatting,
   the bounded in-memory `Log` ring, `Log.emit` / `Log.emit_with` callback
   sink and `Log.drain_*`. Disabled logs return after a single boolean check
   before formatting or allocating. `Log` is single-owner; Android/FFI access
-  is serialized by the engine box lock.
+  is serialized by the engine box lock. An enabled log also owns a bounded
+  `Metrics` catalog and records one counter per emitted `src.event`.
+- **`pkg/kb/logging/metrics.blood`** owns the bounded counters/histograms
+  (`count/min/max/sum/avg` per named metric, fixed capacity, dropped-name
+  counter) and the `metric name=...` snapshot format. Disabled metrics are a
+  single boolean check and never allocate.
+- **`pkg/kb/logging/observability.blood`** is the structured sink/level config
+  seam (`SinkKind`, `SinkSpec`, `ObservabilityConfig`) for future opt-in sinks.
+  Existing debug file/logcat paths are still driven by `DebugLog`; release
+  builds keep `observability_disabled()` and never enable a sink.
 - **`pkg/kb/logging/file_sink.blood`** is the local rotating `FileSink` for
   CLI/desktop and tests. Every filesystem error is caught and returned as
   `false`; logging never breaks the engine.
-- **`app/betterkb-mobile/ffi/logging.blood`** exposes log control and a
-  bounded newline drain. Existing ABI exports are unchanged; call sites in the
-  engine emit to `k.log` only when `Log.wants` says the level is enabled.
+- **`app/betterkb-mobile/ffi/logging.blood`** exposes log control, a bounded
+  newline drain and metrics snapshot/clear/enable. Existing ABI exports are
+  unchanged; call sites in the engine emit to `k.log` only when `Log.wants`
+  says the level is enabled.
 - **Android `logging/` package** has `DebugLog` (facade + background worker),
   `DebugLogConfig` (enable flag, minimum level, directory, prefix, 2 MiB/file,
   5 files, queue capacity), `LogSink` interface, `LogcatSink`,
-  `DebugLogFileSink`, `LogFormatter`, `LogEvent` and `LogLevel`.
-  The only build gate is `BuildConfig.DEBUG` in `DebugLog`; adding a future
-  sink or opt-in level does not touch call sites. Debug builds fan out to
-  logcat and the private file sink; release builds return immediately.
+  `DebugLogFileSink`, `LogFormatter`, `LogEvent`, `LogLevel`, `DebugMetrics`
+  (thread-safe bounded counters/histograms), `DebugLogExportCopier` (pure-Java
+  export copy) and `DebugLogExport` (debug-only external-files export).
+  The only build gate is `BuildConfig.DEBUG` in `DebugLog`/`DebugMetrics`;
+  adding a future sink or opt-in level does not touch call sites. Debug builds
+  fan out to logcat and the private file sink; release builds return
+  immediately.
 
 The file sink is append-only and daily:
 `filesDir/logs/betterkb-perf-YYYY-MM-DD.log`, with size rotation to
@@ -80,7 +99,29 @@ The Android UI/touch layer routes its existing `betterkb.perf` strings
 `bkb_log_drain` after refresh/tap/swipe into `betterkb.core` events. The
 `DebugLog` facade is initialized from `EngineHolder`/`BetterKbService`, emits
 session markers on IME create/start/finish/destroy, and `NativeEngine` exposes
-`setLog`/`logPending`/`drainLog` backed by the new JNI functions.
+`setLog`/`logPending`/`drainLog`/`metricsEnable`/`metricsClear`/`metricsSnapshot`
+backed by the JNI functions.
+
+Phase 2 adds a bounded `DebugMetrics` layer on Android and richer structured
+events without changing existing e2e log strings:
+
+- touch/gesture: two-finger start/action/recovered/tap/shift/caps/hide,
+  one-handed side switches, slide modifiers, flicks, candidate flicks,
+  punctuation/symbol flicks, side delete, hold panel open/pick and
+  accent/symbol picks, swipe trace start/result/miss, tap key/drop/symbol;
+- UI/state: panel mode opens (emoji/clipboard/letters), action/quick-action
+  opens, slow draw/refresh timings (`ui.draw_ms`, candidate refresh), language,
+  theme, layout size, space label, one-handed, phonetic, font and engine
+  setting changes (`betterkb.state` `ev=setting.change`/`language.change`/
+  `theme.change`/`layout.size.change`/`one_handed.change`);
+- engine/storage/exceptions: cold-open/init/save timing histograms
+  (`engine.cold_open_ms`, `engine.init_*_ms`, `engine.save_ms`), state
+  write/read failures, queue drop/sink failure counters, and caught
+  clipboard/asset/selection/haptic/IME/settings exceptions with metric
+  counters;
+- metrics snapshots use the shared line format
+  `metric name=<name> count=<n> min=<n> max=<n> sum=<n> avg=<n>` and include
+  `metrics.dropped` when the metric-name cap is exceeded.
 
 Example line:
 
@@ -105,6 +146,37 @@ adb exec-out run-as ru.betterkb.mobile cat files/logs/betterkb-perf-$(date +%F).
 
 The existing host collector (`betterkb-log-collector.sh` streaming logcat tag
 `betterkb.perf`) remains a fallback; `LogcatSink` preserves that tag.
+
+### Debug-only export without `run-as`
+
+When `run-as` is unavailable (some emulators/user builds), a debug APK can copy
+its logs and metrics into the app external files directory:
+
+```bash
+adb shell am broadcast -a ru.betterkb.mobile.action.EXPORT_DEBUG_LOGS -p ru.betterkb.mobile
+adb pull /sdcard/Android/data/ru.betterkb.mobile/files/debug-logs betterkb-logs-export
+```
+
+The receiver exists only in the debug manifest (`src/debug`); release builds
+have no receiver, no export directory and no file/logcat sink. The export
+folder contains raw `betterkb-perf-*.log` files, `metrics.txt` (Android
+metrics) and, when an engine is open, `core-metrics.txt` (Blood metrics).
+`DebugLogExportCopier` replaces only its managed files on each export so the
+export directory stays bounded.
+
+### Analysis report
+
+```bash
+python3 tools/analyze_debug_logs.py --input betterkb-logs/betterkb-perf-merged.log
+# or analyze a debug export directory (logs + metrics.txt + core-metrics.txt):
+python3 tools/analyze_debug_logs.py --input betterkb-logs-export \
+  --report-out report.txt --json-out report.json
+```
+
+The analyzer summarizes sessions, event counts, autocorrect gate reasons,
+timings, metrics and errors, flags anomalies (`dropped_logs`, `repeated_crash`,
+`repeated_errors`, `missing_sessions`) and prints a one-page text report or
+machine JSON. `python3 tools/analyze_debug_logs.py --self-test` runs offline.
 
 ## CLI
 
@@ -131,11 +203,20 @@ betterkb --log info --data data autocorrect ru превет
 
 - Blood: `pkg/kb/logging/logging_tests.blood` (levels, disabled no-op,
   formatting, bounded eviction, callback sink, file rotation/retention and
-  storage-failure tolerance), `pkg/kb/keyboard/tests/diagnostics_tests.blood`
+  storage-failure tolerance), `pkg/kb/logging/metrics_tests.blood` (disabled
+  metrics, counters/histograms, capacity overflow/dropped accounting, log-event
+  metrics), `pkg/kb/logging/observability_tests.blood` (structured sink/level
+  config stub), `pkg/kb/keyboard/tests/diagnostics_tests.blood`
   (autocorrect/state diagnostics, disabled path),
   `app/betterkb/tests/logging_tests.blood` (CLI options/file output),
-  `app/betterkb-mobile/tests/logging_tests.blood` (FFI enable/filter/drain).
+  `app/betterkb-mobile/tests/logging_tests.blood` (FFI enable/filter/drain and
+  metrics snapshot/clear).
 - Android JUnit: `logging/LogFormatterTest`, `logging/DebugLogFileSinkTest`
   (append across sessions/days, size rotation, day retention, disabled config,
-  storage failure tolerance), `logging/DebugLogTest`.
-- Tool: `python3 tools/pull_debug_logs.py --self-test`.
+  storage failure tolerance), `logging/DebugLogTest`,
+  `logging/DebugMetricsTest` (disabled no-op, counters/histograms, bounded
+  capacity), `logging/DebugLogExportCopierTest` (export copy/stale cleanup/
+  failure tolerance), `logging/DebugLogQueueTest` (queue/sink flush, full-queue
+  drop metric, shutdown).
+- Tool: `python3 tools/pull_debug_logs.py --self-test` and
+  `python3 tools/analyze_debug_logs.py --self-test`.

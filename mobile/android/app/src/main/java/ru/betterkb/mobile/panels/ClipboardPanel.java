@@ -9,6 +9,8 @@ import android.graphics.RectF;
 
 import ru.betterkb.mobile.R;
 import ru.betterkb.mobile.engine.Engine;
+import ru.betterkb.mobile.logging.DebugLog;
+import ru.betterkb.mobile.logging.DebugMetrics;
 import ru.betterkb.mobile.theme.ThemeRoles;
 import ru.betterkb.mobile.ui.KeyboardCanvas;
 
@@ -327,7 +329,11 @@ public final class ClipboardPanel {
                 host.feedback();
                 host.afterChange();
             }
-        } catch (RuntimeException ignored) {
+        } catch (RuntimeException ex) {
+            if (DebugLog.isEnabled()) {
+                DebugMetrics.increment("exception.clipboard_paste");
+                DebugLog.w("betterkb.panel", "ev=exception.clipboard_paste", ex);
+            }
         }
     }
 }

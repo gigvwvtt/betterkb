@@ -15,6 +15,14 @@
                 <data android:scheme="betterkb-debug" />
             </intent-filter>
         </activity>
+        <!-- Debug-only log export trigger; release APK has no receiver. -->
+        <receiver
+            android:name=".DebugLogExportReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="ru.betterkb.mobile.action.EXPORT_DEBUG_LOGS" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>

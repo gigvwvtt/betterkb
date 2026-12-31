@@ -3,6 +3,8 @@ package ru.betterkb.mobile.panels;
 import android.content.Context;
 
 import ru.betterkb.mobile.engine.Engine;
+import ru.betterkb.mobile.logging.DebugLog;
+import ru.betterkb.mobile.logging.DebugMetrics;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -74,6 +76,10 @@ public final class EmojiCatalog {
             while ((line = reader.readLine()) != null) sb.append(line).append('\n');
             return sb.toString();
         } catch (Exception e) {
+            if (DebugLog.isEnabled()) {
+                DebugMetrics.increment("exception.emoji_asset_load");
+                DebugLog.w("betterkb.panel", "ev=exception.emoji_asset_load path=" + path, e);
+            }
             return "";
         }
     }

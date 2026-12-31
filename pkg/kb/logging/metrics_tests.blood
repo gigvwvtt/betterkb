@@ -1,0 +1,79 @@
+namespace kb.logging
+
+// Tests for the bounded metrics catalog: disabled no-op, counters, value
+// histograms, bounded admission/overflow and snapshot formatting.
+
+test "disabled metrics ignore observations and format empty" {
+    let m = metrics_disabled()
+    assert !m.enabled
+    Metrics.increment(mut m, "typing.tap")
+    Metrics.observe(mut m, "engine.save_ms", 12)
+    assert m.entries_count() == 0
+    assert m.count_of("typing.tap") == 0
+    assert m.format_text() == ""
+}
+
+test "counters and histograms track count/min/max/sum/avg" {
+    let m = metrics_configured(8)
+    assert m.enabled
+    Metrics.increment(mut m, "typing.tap")
+    Metrics.increment(mut m, "typing.tap")
+    Metrics.observe(mut m, "engine.save_ms", 5)
+    Metrics.observe(mut m, "engine.save_ms", 15)
+    Metrics.observe(mut m, "engine.save_ms", 10)
+    assert m.entries_count() == 2
+    assert m.count_of("typing.tap") == 2
+    assert m.sum_of("typing.tap") == 2
+    assert m.count_of("engine.save_ms") == 3
+    assert m.min_of("engine.save_ms") == 5
+    assert m.max_of("engine.save_ms") == 15
+    assert m.sum_of("engine.save_ms") == 30
+    let text = m.format_text()
+    assert text.contains("metric name=typing.tap count=2 min=1 max=1 sum=2 avg=1")
+    assert text.contains("metric name=engine.save_ms count=3 min=5 max=15 sum=30 avg=10")
+}
+
+test "metrics capacity bounds entries and counts drops" {
+    let m = metrics_configured(2)
+    Metrics.increment(mut m, "a")
+    Metrics.increment(mut m, "b")
+    Metrics.increment(mut m, "c")
+    Metrics.increment(mut m, "a")
+    assert m.entries_count() == 2
+    assert m.dropped == 1
+    assert m.count_of("a") == 2
+    assert m.count_of("c") == 0
+    assert m.format_text().contains("metric name=metrics.dropped count=1 min=1 max=1 sum=1 avg=1")
+    Metrics.clear(mut m)
+    assert m.entries_count() == 0
+    assert m.dropped == 0
+    Metrics.increment(mut m, "c")
+    assert m.count_of("c") == 1
+    Metrics.disable(mut m)
+    assert !m.enabled
+    Metrics.increment(mut m, "d")
+    assert m.entries_count() == 0
+}
+
+test "enabled log records event metrics and dropped line metrics" {
+    let log = configured(.Debug, 1)
+    assert log.metrics.enabled
+    assert log.emit(.Debug, "typing", "tap", [])
+    assert log.emit(.Debug, "typing", "tap", [])
+    let snap = log.metrics_snapshot()
+    assert snap.contains("metric name=typing.tap count=2")
+    assert snap.contains("metric name=logging.dropped count=1")
+    log.metrics_clear()
+    assert log.metrics_snapshot() == ""
+    log.metrics_observe("engine.save_ms", 9)
+    assert log.metrics_snapshot().contains("metric name=engine.save_ms count=1 min=9 max=9 sum=9 avg=9")
+    log.disable()
+    assert !log.metrics.enabled
+    assert !log.metrics_snapshot().contains("engine.save_ms")
+}
+
+test "disabled log does not record metrics" {
+    let log = disabled()
+    assert !log.emit(.Error, "x", "boom", [])
+    assert log.metrics_snapshot() == ""
+}

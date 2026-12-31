@@ -76,6 +76,7 @@ fn dict_config(data_dir: str, q: str) -> Option<(str, str, kb.lang.Lang)> needs 
 fn apply_cli_log(mut k: kb.keyboard.Keyboard, cfg: kb.logging.Config) {
     if cfg.enabled {
         kb.keyboard.enable_log(mut k, cfg.level, cfg.capacity)
+        kb.logging.Log.metrics_enable(mut k.log, cfg.metrics_capacity)
         if kb.logging.Log.wants(k.log, .Info) {
             kb.keyboard.log_event(mut k, .Info, "cli", "load", [
                 kb.logging.text("lang", k.lang.code()),
