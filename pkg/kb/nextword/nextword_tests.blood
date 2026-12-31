@@ -1,0 +1,45 @@
+namespace kb.nextword
+
+test "loads real Russian next-word model and predicts after я" {
+    provide { std.sys.Host } {
+        let maybe = kb.nextword.load("data/ru_next_words.bin")
+        assert maybe.is_some()
+        let model = match maybe { .Some(m) => m, .None => return }
+        assert model.words.len() == 60001
+        assert model.words[1] == "я"
+        assert model.id("я") == 1
+        assert model.id("не") == 2
+        assert model.id("нет такого слова") == -1
+        assert model.bigram_rank("я", "не") >= 0
+        assert model.yo_spelling("актерская") is .Some("актёрская")
+        let ctx = kb.nextword.context("я ")
+        assert ctx.1 is .Some("я")
+        let empty: Set<str> = Set.new()
+        let list = model.next(ctx, 3, true, empty)
+        assert list.len() >= 1
+        assert list[0] == "не" || list[0] == "знаю" || list[0] == "хочу"
+    }
+}
+
+test "learned pairs decay and forget" {
+    let l = kb.nextword.new_learned()
+    l.learn("я", "хочу")
+    assert l.after("я").len() == 0
+    l.learn("я", "хочу")
+    let a = l.after("я")
+    assert a.len() == 1 && a[0] == "хочу"
+    l.forget("хочу")
+    assert l.after("я").len() == 0
+}
+
+test "context handles sentence boundaries and non-Russian tokens" {
+    let c1 = kb.nextword.context("привет мир ")
+    assert c1.0 is .Some("привет")
+    assert c1.1 is .Some("мир")
+    let c2 = kb.nextword.context("Привет. ")
+    assert c2.0 is .None && c2.1 is .None
+    let c3 = kb.nextword.context("hello ")
+    assert c3.1 is .Some("\u{0}")
+    let pc = kb.nextword.prediction_context("Привет! Как дела ")
+    assert pc.0 is .Some("как") && pc.1 is .Some("дела")
+}
