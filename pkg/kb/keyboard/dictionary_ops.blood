@@ -290,10 +290,6 @@ pub fn toggle_user_word(mut k: Keyboard, raw: str) -> i32 {
     toggle_word_mode(mut k, raw, false)
 }
 
-fn clear_kept_typed(mut k: Keyboard) {
-    k.kept_typed = .None
-}
-
 fn autocorrect_undo_context(k: Keyboard) -> bool {
     if !k.has_autocorrect || k.editor.has_selection() {
         return false

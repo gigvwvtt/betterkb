@@ -44,6 +44,20 @@ fn choose_swipe_candidate(mut k: Keyboard, index: u64) -> bool {
     true
 }
 
+/// Preserve the user's capitalization (e.g. sentence-start "Прив" -> "Привет").
+fn cased_candidate(k: Keyboard, old: str, cand: str) -> str {
+    let old_first = if old.is_empty() { 0 } else { kb.text.cp_index(old, 0) }
+    let old_upper = old_first != 0 && old_first == kb.text.upper_cp(old_first) && old_first != kb.text.lower_cp(old_first)
+    let caps = k.caps_all || k.shift == .CapsLock
+    if caps {
+        kb.text.upper(cand)
+    } else if old_upper {
+        kb.text.cap_first(cand)
+    } else {
+        cand
+    }
+}
+
 fn choose_prediction_candidate(mut k: Keyboard, cand: str) -> bool {
     let b = current_word_bounds(k)
     let start = b.0
@@ -59,11 +73,7 @@ fn choose_prediction_candidate(mut k: Keyboard, cand: str) -> bool {
         refresh_candidates(mut k)
         return true
     }
-    // Preserve the user's capitalization (e.g. sentence-start "Прив" -> "Привет").
-    let old_first = if old.is_empty() { 0 } else { kb.text.cp_index(old, 0) }
-    let old_upper = old_first != 0 && old_first == kb.text.upper_cp(old_first) && old_first != kb.text.lower_cp(old_first)
-    let caps = k.caps_all || k.shift == .CapsLock
-    let chosen = if caps { kb.text.upper(cand.clone()) } else if old_upper { kb.text.cap_first(cand.clone()) } else { cand.clone() }
+    let chosen = cased_candidate(k, old, cand)
     let txt = "${chosen} "
     k.editor.replace_range(start, end, txt)
     clear_word_taps(mut k)
@@ -210,10 +220,7 @@ pub fn cycle_candidate(mut k: Keyboard, delta: i32) -> bool {
             let cand = k.candidates[0].clone()
             let cp0 = if cand.is_empty() { 0 } else { kb.text.cp_index(cand, 0) }
             if cp0 != 0 && kb.text.is_letter_cp(cp0) {
-                let old_first = if old.is_empty() { 0 } else { kb.text.cp_index(old, 0) }
-                let old_upper = old_first != 0 && old_first == kb.text.upper_cp(old_first) && old_first != kb.text.lower_cp(old_first)
-                let caps = k.caps_all || k.shift == .CapsLock
-                let chosen = if caps { kb.text.upper(cand) } else if old_upper { kb.text.cap_first(cand) } else { cand }
+                let chosen = cased_candidate(k, old, cand)
                 k.editor.replace_range(b.0, b.1, chosen)
                 k.kept_typed = .None
             }
