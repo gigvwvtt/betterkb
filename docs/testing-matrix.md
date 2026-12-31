@@ -153,6 +153,8 @@ Offline only, no phone or Android build:
 
 - `python3 tools/android_e2e.py --self-test` — `self-test ok`.
 - `python3 tools/phone_e2e.py --self-test` — `phone_e2e self-test ok`.
+- `python3 tools/maestro_e2e.py --self-test` — `maestro_e2e self-test ok`.
+- Maestro flow YAML and flow/subflow/id references parsed and checked offline.
 - `git diff --check` — clean.
 
 Device e2e, Gradle, Blood test suites and APK builds are not claimed by this

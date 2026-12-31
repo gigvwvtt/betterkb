@@ -13,13 +13,11 @@ DEFAULT_BACKUP_DIR = "/home/nbook/Projects/tmp/maestro-backups"
 def selected_targets(args):
     if not args.flow:
         return [E2E_DIR]
-    paths = []
-    for raw in args.flow:
-        name = raw[:-5] if raw.endswith(".yaml") else raw
-        path = os.path.join(E2E_DIR, name + ".yaml")
+    paths = [os.path.join(E2E_DIR, (r[:-5] if r.endswith(".yaml") else r) + ".yaml")
+             for r in args.flow]
+    for raw, path in zip(args.flow, paths):
         if not os.path.isfile(path):
             raise ValueError("unknown flow: %s" % raw)
-        paths.append(path)
     return paths
 
 
@@ -103,9 +101,9 @@ def resolve_maestro(explicit):
 
 class Args:
     def __init__(self, **kw):
-        defaults = dict(serial="fake-serial", apk=None, backup_dir="", timeout=5,
-                        flow=["smoke"], tag=None, all=False, maestro="maestro")
-        self.__dict__.update(defaults, **kw)
+        base = dict(serial="fake-serial", apk=None, backup_dir="", timeout=5,
+                    flow=["smoke"], tag=None, all=False, maestro="maestro")
+        self.__dict__.update(base, **kw)
 
 
 def self_test():
@@ -135,9 +133,12 @@ def self_test():
         except ValueError:
             pass
         timeout_adb = FakeAdb(files)
-        assert run_checks(Args(backup_dir=tmp), timeout_adb,
-                          lambda c, t, e: (timeout_adb.files.update(
-                              {"files/engine-data/state.txt": b"mutated"}), (124, "partial\n", True))[1]) == 124
+
+        def timeout_runner(cmd, timeout, env):
+            timeout_adb.files["files/engine-data/state.txt"] = b"mutated"
+            return 124, "partial\n", True
+
+        assert run_checks(Args(backup_dir=tmp), timeout_adb, timeout_runner) == 124
         assert timeout_adb.files["files/engine-data/state.txt"] == state
     print("maestro_e2e self-test ok")
     return 0
