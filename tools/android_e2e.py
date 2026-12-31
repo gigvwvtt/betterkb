@@ -456,9 +456,56 @@ def scenario_settings(kb, res, serial):
     kb.try_refresh_geometry()
 
 
+def hold_panel_point(kb, key_name, idx, n):
+    x0, y0, w, h = kb.keys[key_name]
+    d = kb.density
+    cx = x0 * kb.scale_x
+    key_cy = y0 * kb.scale_y
+    kh = h * kb.scale_y
+    key_top = kb.strip + key_cy - kh / 2.0
+    key_bottom = kb.strip + key_cy + kh / 2.0
+    cols = min(4, n)
+    rows = (n + cols - 1) // cols
+    cell_w = 40.0 * d
+    cell_h = 44.0 * d
+    max_cell_h = (kb.height - 8.0 * d) / rows
+    if max_cell_h > 24.0 * d and cell_h > max_cell_h:
+        cell_h = max_cell_h
+    max_cell_w = (kb.width - 8.0 * d) / cols
+    if max_cell_w > 28.0 * d and cell_w > max_cell_w:
+        cell_w = max_cell_w
+    pop_w = cols * cell_w
+    pop_h = rows * cell_h
+    top = key_top - pop_h - 4.0 * d
+    if top < 2.0 * d:
+        top = key_bottom + 4.0 * d
+    if top + pop_h > kb.height - 2.0 * d:
+        top = max(2.0 * d, kb.height - pop_h - 2.0 * d)
+    left = max(4.0 * d, min(kb.width - pop_w - 4.0 * d, cx - pop_w / 2.0))
+    if left < 4.0 * d:
+        left = 4.0 * d
+    col = idx % cols
+    row = idx // cols
+    px = kb.left + left + (col + 0.5) * cell_w
+    py = kb.top + top + (row + 0.5) * cell_h
+    return int(round(px)), int(round(py))
+
+
+def scenario_hold(kb, res, serial):
+    kb.clear_text()
+    x, y = kb.xy(".")
+    tx, ty = hold_panel_point(kb, ".", 2, 13)
+    shell("input motionevent DOWN %d %d\nsleep 0.5\ninput motionevent MOVE %d %d\n"
+          "sleep 0.15\ninput motionevent UP %d %d" % (x, y, tx, ty, tx, ty), serial=serial)
+    time.sleep(0.5)
+    text, _ = ui_state(serial=serial)
+    res.check("punctuation hold panel picks '?'", text.startswith("?"), repr(text))
+    kb.refresh_geometry()
+
+
 def scenario_actions(kb, res, serial):
     focus_edit(serial=serial)
-    time.sleep(0.5)
+    time.sleep(0.4)
     kb.refresh_geometry()
     x, y = kb.xy(",")
     shell("input swipe %d %d %d %d 600" % (x, y, x, y), serial=serial)
@@ -514,7 +561,7 @@ def main():
     ap.add_argument("--serial", default=os.environ.get("ANDROID_SERIAL"))
     ap.add_argument("--apk", help="APK to install before testing")
     ap.add_argument("--scenario", default="all",
-                    choices=["all", "start", "type", "swipe", "delete", "settings", "actions"])
+                    choices=["all", "start", "type", "swipe", "delete", "settings", "hold", "actions"])
     ap.add_argument("--self-test", action="store_true", help="run offline self-tests and exit")
     ap.add_argument("--out", help="write summary.md, results.json, logcat.txt and screenshot.png here")
     args = ap.parse_args()
@@ -553,6 +600,8 @@ def main():
         scenario_delete(kb, res, serial)
     if args.scenario in ("all", "settings"):
         scenario_settings(kb, res, serial)
+    if args.scenario in ("all", "hold"):
+        scenario_hold(kb, res, serial)
     if args.scenario in ("all", "actions"):
         scenario_actions(kb, res, serial)
 
