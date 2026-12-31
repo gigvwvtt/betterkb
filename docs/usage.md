@@ -41,6 +41,7 @@ build\betterkb.exe dict ru привет
 | `features` | карта перенесённых функций | `betterkb features` |
 | `privacy` | сводка офлайн-политики | `betterkb privacy` |
 | `repl` | интерактивный симулятор клавиатуры (RU) | `betterkb repl` |
+| `bench [ITERS]` | in-process замеры сценариев движка (`total_ns`, `checked`) | `betterkb bench 10` |
 | `dict LANG WORD` | поиск слова в словаре (49 кодов языков; `ru`/`en` и остальные) | `betterkb dict ru привет`, `betterkb dict de der` |
 | `suggest LANG PREFIX` | префиксные подсказки (до 8) | `betterkb suggest en hel` |
 | `next LANG TEXT...` | предсказание следующего слова после `TEXT` (RNW2 для RU, nwpv3 для EN) | `betterkb next ru "я "`, `betterkb next en "hello "` |
@@ -111,6 +112,7 @@ text: Привет. |
 | Команда | Действие |
 |---|---|
 | `type ТЕКСТ` | ввести текст как с клавиатуры |
+| `text` | показать текущий текст и состояние (как `status`) |
 | `key ИМЯ` | нажатие клавиши (`space`, `⌫`, `⏎`, `⇧`, `123`, `ABC`, ...) |
 | `tap X Y` | тап по координатам в раскладке |
 | `swipe СЛОВО` | свайп-набор по идеальной траектории |
@@ -136,4 +138,4 @@ text: Привет. |
 | `clear` | очистить текст |
 | `status` | текущее состояние |
 | `help` | справка REPL |
-| `quit` | выход |
+| `quit` / `exit` | выход |

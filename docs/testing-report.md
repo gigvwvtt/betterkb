@@ -1,6 +1,6 @@
 # Отчёт о функциональном тестировании
 
-Дата: 2026-12-30.
+Дата: 2026-12-30, дополнен 2026-12-31.
 
 ## 1. TinyDroid
 
@@ -113,7 +113,9 @@ TinyDroid нельзя. `betterkb` — нативная Windows-программ
 - Engine benchmark harness: `python3 tools/bench_engine.py ./build/betterkb --repeats 7 --baseline tools/perf/baseline.json`
   (baseline in `tools/perf/baseline.json`, details in [benchmarks.md](benchmarks.md), offline self-test with `--self-test`).
 - Android JUnit: `cd mobile/android && ./gradlew --no-daemon testDebugUnitTest`
-  (`PunctuationCycleTest`, `KeyboardSizeTest`).
+  (`EngineDeltaTest`, `FlickGestureTest`, `KeyboardGeometryTest`,
+  `KeyboardSizeTest`, `PunctuationCycleTest`, `ThemeRolesTest`,
+  `TwoFingerGestureTest`; всего 7 классов и 37 тестов).
 - Device/emulator harness: `python3 tools/android_e2e.py --serial <id> --scenario all --out artifacts`
   (`--self-test` runs offline; writes `summary.md`, `results.json`, `logcat.txt`, `screenshot.png`).
 - CI retries Gradle steps with `tools/ci/retry.sh` and caches Gradle/Blood;
@@ -222,8 +224,55 @@ build and uploads `bench-results.json`, `bench-gate.json`, and `bench-gate.log`.
   plus key/candidate/context-fix announcements when touch exploration is on.
 - Added `context_fix` offer chip (tap accepts `ни → не`), multiple-space
   punctuation toggle, trim-memory export, and dictionary dialog guards.
-- Verification: `blood test` 109/109, `blood check`/`lint` ok, CI runs green
-  for 97c20b8; TinyDroid clean install `--scenario all` 46 passed, 0 failed,
+- Verification at 97c20b8: `blood test` 109/109, `blood check`/`lint` ok, CI
+  runs green; TinyDroid clean install `--scenario all` 46 passed, 0 failed,
   1 skipped (IME needs real arm64 device); manually verified context-fix chip,
   Dictionary export/import dialog, and switching to English + typing `hello`
-  with lazy model loading.
+  with lazy model loading. Число тестов 109 относится к коммиту 97c20b8;
+  позже добавлены тесты жестов и свайп-вверх (см. следующий раздел).
+
+## 2026-12-31: PR #6 — жесты Fleksy, производительность, настройки
+
+Состояние на коммите 0535076 (мердж PR #6):
+
+- `blood test`: **130/130 passed** (локально, Blood 0.0.28, 2026-12-31),
+  `listed=0 picked=130 executed=130 passed=130 failed=0 skipped=0 refused=0`.
+- Офлайн self-test инструментов: `tools/android_e2e.py --self-test`,
+  `tools/bench_engine.py --self-test`, `tools/ci/bench_gate.py --self-test`,
+  `tools/ci/blood_report.py --self-test`, `tools/ci/cli_perf.py --self-test`
+  прошли (`android_e2e` помечает `ime` как `SKIP unsupported` без устройства).
+- Android JUnit: 7 классов, 37 `@Test` (`EngineDeltaTest`, `FlickGestureTest`,
+  `KeyboardGeometryTest`, `KeyboardSizeTest`, `PunctuationCycleTest`,
+  `ThemeRolesTest`, `TwoFingerGestureTest`); в этом прогоне Gradle-тесты не
+  запускались, проверка была только по составу тестов.
+- Android UI и настройки:
+  - `SettingsActivity` это единственный экран release APK и точка входа
+    лаунчера: Material3 `PreferenceFragmentCompat` с поиском, асинхронная
+    загрузка движка с заглушкой, категории «Клавиатура», «Проверка ввода»,
+    «Языки», «Вид», «Темы», «Жесты», «Набор», «Словарь», «Звук».
+  - Диалог словаря с просмотром, экспортом JSON/TXT и импортом открывается
+    из настроек; звук и громкость 0–100% подключены к feedback.
+  - Темы: сетка с превью и поиском, `ThemeRoles` для стилевых ролей клавиш;
+    размеры клавиатуры `XXS..XXL`, `KeyboardGeometry` считает высоту от
+    канонической ширины 1000, поэтому RU и EN одной высоты на пресете.
+  - Доступность: сводка клавиатуры и объявления клавиш/кандидатов/context-fix;
+    кандидаты появляются с fade-in 120 мс.
+- Жесты:
+  - вертикальные флики по буквам, точке и строке кандидатов: циклическая
+    смена кандидатов, знаков препинания после двойного пробела/smart-space,
+    кандидатов предыдущего слова после пробела; свайп вверх отменяет
+    автокоррекцию и затем переключает слово в словаре с inline-подсказкой
+    «Отменено/Выучено/Забыто/Уже в словаре»;
+  - двухпальцевые жесты: тап переключает символы, флик вверх Shift,
+    удержание Caps Lock, флик вниз скрывает клавиатуру;
+  - явный `bkb_set_shift` для Shift/Caps, `bkb_toggle_word` /
+    `bkb_toggle_current_word` / `bkb_toggle_candidate_word` для словаря.
+- Производительность: `bkb_fast_delta` передаёт текст префиксной дельтой;
+  кэширование отрисовки и пулы объектов в `KeyboardView`; адаптивная задержка
+  пересчёта кандидатов 80/160 мс; пропуск самовызовов синхронизации выбора;
+  фоновое чтение буфера обмена; ленивая загрузка next-word моделей по языку.
+- `DebugActivity` вынесен в `src/debug`; release APK его не содержит.
+- Ограничение проверки: новых прогонов на реальном arm64-устройстве или
+  эмуляторе для сценария `ime` в этом обновлении документации не было;
+  TinyDroid сторонний IME не поддерживает, поэтому его сценарии проверяют
+  `DebugActivity`, а `ime` там пропускается.

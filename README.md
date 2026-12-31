@@ -8,20 +8,26 @@
 > (оказались не зашифрованы), английская next-word модель `nwpv3.idx`, веса и
 > инференс эмодзи-нейросети (`emoji_net.pt`), словари `.cereal` и все 49 кодов
 > языков из `lang_packs.txt` с открытыми частотными словарями FrequencyWords.
-> **Не перенесены** Android-оболочка (IME-сервис, Activity, настройки, Material You,
-> Play Billing, Firebase/аналитика, облачный магазин), обход нативных DAWG-словарей
-> и нейросетевой свайп; проприетарные `.jet`-паки для остальных 47 языков не входили
-> в APK (грузились из облака) и заменены открытыми словарями. Подробная матрица
-> функций и пробелов — в [docs/feature-matrix.md](docs/feature-matrix.md),
-> отчёт о реверс-инжиниринге — в [docs/reverse-engineering.md](docs/reverse-engineering.md).
+> Android-приложение работает на этом движке через JNI: IME-сервис
+> `BetterKbService`, настройки Material3 `SettingsActivity`, жесты Fleksy,
+> темы, словарь с экспортом/импортом. **Не перенесены** Material You
+> (динамические цвета ОС), Play Billing, Firebase/аналитика, облачный магазин,
+> обход нативных DAWG-словарей и нейросетевой свайп; проприетарные `.jet`-паки
+> для остальных 47 языков не входили в APK (грузились из облака) и заменены
+> открытыми словарями. Подробная матрица функций и пробелов в
+> [docs/feature-matrix.md](docs/feature-matrix.md), отчёт о реверс-инжиниринге в
+> [docs/reverse-engineering.md](docs/reverse-engineering.md).
 
 ## Документация
 
 - [docs/README.md](docs/README.md) — оглавление всех руководств.
 - [docs/build.md](docs/build.md) — сборка desktop-версии и Android APK (требования, debug/release, ручная сборка, подпись, проверка, очистка).
-- [docs/android.md](docs/android.md) — установка APK, включение IME-клавиатуры, использование, отладка через adb, ограничения.
+- [docs/android.md](docs/android.md) — установка APK, включение IME-клавиатуры, использование, жесты, отладка через adb, ограничения.
+- [docs/android-architecture.md](docs/android-architecture.md) — карта Android-слоя, потоки, быстрый путь JNI, тесты и CI.
 - [docs/usage.md](docs/usage.md) — все команды CLI и REPL с примерами.
 - [docs/development.md](docs/development.md) — архитектура, автотесты, данные и Python-инструменты, чек-лист изменений.
+- [docs/benchmarks.md](docs/benchmarks.md) — замеры движка и baseline-гейт.
+- [docs/testing-report.md](docs/testing-report.md) — отчёты о функциональном тестировании.
 - [docs/troubleshooting.md](docs/troubleshooting.md) — частые ошибки и решения.
 - [mobile/README.md](mobile/README.md) — Android-приложение: возможности, архитектура, сборка.
 
@@ -32,7 +38,7 @@
 
 ```powershell
 cd D:\repos\personal\betterkb
-blood test                       # 78 тестов: движок, свайп, RNW2/nwpv3, ассеты, языки, ML, CLI, mobile ABI
+blood test                       # 130 тестов: движок, свайп, RNW2/nwpv3, ассеты, языки, ML, CLI, mobile ABI
 blood check
 blood lint                       # только advice-подсказки, без warning'ов
 
@@ -62,15 +68,22 @@ blood build -o ..\..\build\betterkb.exe
 
 ### Мобильное приложение (Android)
 
-Собраны установочные APK: `build/betterkb-mobile-release.apk` (~4.8 МБ) и
-`build/betterkb-mobile-debug.apk` (~5.5 МБ). Это настоящая Android-клавиатура
-(IME-сервис `ru.betterkb.mobile/.BetterKbService`) плюс экран-демо: раскладки
-RU/EN, набор, автокоррекция, строка кандидатов, next-word, свайп-набор, темы,
-повтор удаления. Логика ввода — Blood-движок в `libbetterkb_core.so` через JNI;
-Java-слой отвечает за отрисовку и ввод. Подробная инструкция по сборке —
-[docs/build.md](docs/build.md), установка и включение клавиатуры —
-[docs/android.md](docs/android.md), описание приложения —
-[mobile/README.md](mobile/README.md), скриншоты —
+Собираются `build/betterkb-mobile-release.apk` и
+`build/betterkb-mobile-debug.apk`. Release-вариант это системная клавиатура
+(IME-сервис `ru.betterkb.mobile/.BetterKbService`) с экраном настроек
+`SettingsActivity` в качестве единственного экрана и точки входа лаунчера.
+Debug-вариант дополнительно содержит `DebugActivity` для `tools/android_e2e.py`.
+Возможности: раскладки RU/EN, набор, автокоррекция, строка кандидатов,
+next-word с ленивой загрузкой моделей, свайп-набор, темы сеткой с поиском
+(166 тем), вертикальные флики Fleksy, свайп-вверх по словарю, двухпальцевые
+жесты, настройки Material3 с поиском, словарь с экспортом/импортом, звук и
+громкость, accessibility-сводка. Логика ввода в Blood-движке
+`libbetterkb_core.so` через JNI; Java-слой отвечает за отрисовку, настройки и
+ввод. APK пока только для `arm64-v8a`, потому что Blood собирает цель
+`android-arm64`. Подробная инструкция по сборке в
+[docs/build.md](docs/build.md), установка и включение клавиатуры в
+[docs/android.md](docs/android.md), описание приложения в
+[mobile/README.md](mobile/README.md), скриншоты:
 [docs/mobile-main.png](docs/mobile-main.png) и
 [docs/mobile-swipe.png](docs/mobile-swipe.png).
 
@@ -105,7 +118,8 @@ text: Привет. |
 `set KEY on|off`, `undo`, `redo`, `revert`, `left/right/wordleft/wordright/home/end`,
 `select all|left|right`, `copy`, `cut`, `paste`, `flick left|right`, `delete`,
 `block WORD`, `add WORD`, `emoji QUERY`, `ext list|toggle KEY`,
-`launcher list|add LABEL|COMPONENT|remove COMPONENT`, `clipboard`, `clear`, `help`, `quit`.
+`launcher list|add LABEL|COMPONENT|remove COMPONENT`, `clipboard`, `clear`,
+`status`, `help`, `quit`/`exit`.
 
 ## Что внутри
 

@@ -59,6 +59,11 @@ missing or failed checks:
 - Command: `python3 tools/bench_engine.py ./build/betterkb --repeats 7 --warmup 1 --out tools/perf/baseline.json`
 - Binary: `blood build app/betterkb -o build/betterkb`
 
+The baseline was recorded before the gesture/dictionary engine changes merged
+in PR #6 (`e0bf6a1`, `d332c39` and related commits). Re-measure on the same
+host before comparing after engine work; numbers below describe that earlier
+binary, not a fresh run on the current `dev`.
+
 | scenario | kind | median ms | p95 ms | min ms | max ms |
 |---|---|---|---|---|---|
 | startup_version | process | 1.1731 | 2.9575 | 0.9647 | 2.9575 |
@@ -100,5 +105,7 @@ The baseline comparison uses relative thresholds and absolute floors:
   (`--min-delta-ms`)
 
 The harness reports `median`, `p95`, `min`, and `max` and keeps raw repetition
-samples in JSON. CI runs only `--self-test`; run the full benchmark before and
-after engine changes on the same host and compare medians.
+samples in JSON. Normal CI runs only `--self-test`; a manual
+`workflow_dispatch` additionally runs `tools/ci/bench_gate.py` report-only with
+the `betterkb-bench-gate` artifact. Run the full benchmark before and after
+engine changes on the same host and compare medians.

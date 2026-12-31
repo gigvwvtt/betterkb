@@ -2,12 +2,13 @@
 
 Мобильное приложение (Android APK) с движком betterkb на Blood:
 
-- **IME-клавиатура** `ru.betterkb.mobile/.BetterKbService` — системная клавиатура
-  для любого поля ввода (RU/EN, раскладка, жесты, подсказки).
-- **Настройки** `SettingsActivity` — единственный экран приложения в release
-  APK и точка входа лаунчера. Отладочный экран `DebugActivity` собирается
-  только в debug-варианте и используется `tools/android_e2e.py`; в release его
-  нет.
+- **IME-клавиатура** `ru.betterkb.mobile/.BetterKbService` для любого поля
+  ввода (RU/EN, раскладки, жесты, кандидаты, next-word, свайп-набор, темы).
+- **Настройки** `SettingsActivity`: Material3-экран с поиском, единственный
+  экран release APK и точка входа лаунчера. Движок грузится асинхронно, на
+  время загрузки показывается заглушка.
+- **Отладка** `DebugActivity`: debug-only экран с inline `KeyboardView` для
+  `tools/android_e2e.py`. В release APK его нет.
 
 Скриншоты: [набор и подсказки](../docs/mobile-main.png),
 [свайп-набор](../docs/mobile-swipe.png).
@@ -16,20 +17,22 @@
 
 Собираются в `build/`:
 
-| Файл | Размер | Подпись |
+| Файл | Назначение | Подпись |
 |---|---|---|
-| `build/betterkb-mobile-release.apk` | ~4.8 МБ | debug-ключ (устанавливается напрямую) |
-| `build/betterkb-mobile-debug.apk` | ~5.5 МБ | debug-ключ, `android:debuggable` |
+| `build/betterkb-mobile-release.apk` | release-сборка, устанавливается напрямую | dev-ключ `betterkb-dev.keystore` |
+| `build/betterkb-mobile-debug.apk` | debug-сборка, `android:debuggable`, содержит `DebugActivity` | dev-ключ |
 
-Установка и включение (APK только для **arm64-v8a**, Android 9 / API 28+):
+APK содержит только `arm64-v8a`, потому что Blood собирает цель
+`android-arm64`. Минимальная версия Android 9 (API 28).
 
 ```powershell
 adb install -r build\betterkb-mobile-release.apk
 ```
 
-1. Открыть **betterkb** → «Включить клавиатуру» → включить **betterkb (RU/EN)**.
-2. «Выбрать» → выбрать **betterkb (RU/EN)**.
-3. В любом приложении тапнуть в поле ввода — появится клавиатура betterkb.
+1. Открыть **betterkb**. В категории «Клавиатура» нажать «Включить
+   клавиатуру» и включить **betterkb (RU/EN)** в системных настройках.
+2. Нажать «Выбрать клавиатуру» и выбрать **betterkb (RU/EN)**.
+3. В любом приложении тапнуть в поле ввода: появится клавиатура betterkb.
 
 То же через adb:
 
@@ -38,31 +41,57 @@ adb shell ime enable ru.betterkb.mobile/.BetterKbService
 adb shell ime set ru.betterkb.mobile/.BetterKbService
 ```
 
-Пошаговая инструкция, отладка через adb и ограничения —
-[docs/android.md](../docs/android.md); частые ошибки —
+Пошаговая инструкция, отладка через adb и ограничения в
+[docs/android.md](../docs/android.md), частые ошибки в
 [docs/troubleshooting.md](../docs/troubleshooting.md).
 
 ## Что работает
 
-- Раскладки RU (33 буквы, включая `ё`) и EN QWERTY; порядок RU-раскладки —
-  `arrange_ru` из `pkg/kb/layout.blood`.
-- Набор, авто-заглавные в начале фразы, `⇧`/капс, автокоррекция при пробеле/знаке,
-  подсказки текущего слова и эмодзи.
-- Строка кандидатов: тап по кандидату заменяет слово; кнопка `РУ`/`EN` слева
-  переключает язык и раскладку.
-- Свайп-набор: провести пальцем по буквам слова; кандидаты ранжируются движком
-  (`kb.swipe` / `swipe_rank`). Свайп по пробелу влево/вправо — удаление слова /
-  пробел или `. ` (обрабатывается `kb.keyboard.swipe_points`).
+- Раскладки RU (33 буквы, включая `ё`) и EN QWERTY; порядок RU-раскладки из
+  `arrange_ru` в `pkg/kb/layout.blood`; фонетическая русская раскладка.
+- Набор, авто-заглавные в начале фразы, `⇧`/капс, автокоррекция при пробеле
+  и знаке, подсказки текущего слова и эмодзи. Настройка `Свайп-набор слов`
+  включает и выключает свайп-ввод.
+- Строка кандидатов: тап заменяет слово, долгое нажатие забывает слово,
+  кнопка `РУ`/`EN` слева переключает язык и раскладку. Появление кандидатов
+  анимируется коротким fade-in.
 - Следующее слово: RNW2 для RU (`ru_next_words.bin`) и `nwpv3.idx` для EN.
-- Долгое нажатие `⌫` — повторное удаление.
-- Двухпальцевые жесты: вверх — Shift (удержание — Caps Lock), вниз — скрыть
-  клавиатуру, короткий тап — переключить символы.
-- Режимы `123`/символы/`ABC`, знаки препинания, Enter (вставка `\n`).
-- Темы: в демо-экране кнопка «Тема» переключает 6 тем из `themes.tsv`
-  (Midnight по умолчанию, Fresh, True Material Dark, TValentine, Hexsy, Stardust).
-
-Движок и UI работают в одном APK: Java-слой только рисует клавиатуру и
-пересылает действия/текст, вся логика ввода — в Blood.
+  Модели грузятся лениво: при старте читается модель активного языка, вторая
+  подгружается при переключении языка.
+- Свайп-набор: провести пальцем по буквам слова; кандидаты ранжируются
+  движком (`kb.swipe` / `swipe_rank`). Свайп по пробелу влево/вправо удаляет
+  слово или ставит пробел/`. ` (обрабатывается `kb.keyboard.swipe_points`).
+- Вертикальные флики в духе Fleksy:
+  - быстрый флик по букве или строке кандидатов вверх/вниз листает кандидатов
+    текущего слова;
+  - флик по точке листает знак на клавише (`. , ? ! : ; - — … " ' ( )`) до
+    тапа; после двойного пробела или smart-space флик по букве или строке
+    кандидатов листает конечный знак препинания в тексте;
+  - после пробела флик листает кандидатов предыдущего слова;
+  - свайп вверх после автокоррекции сначала возвращает набранное слово
+    («Отменено»), затем переключает словарную запись текущего или выбранного
+    кандидата («Выучено», «Забыто», «Уже в словаре»); базовые слова вне цепочки
+    отката не меняются.
+- Двухпальцевые жесты: короткий тап переключает буквы/символы, флик вверх
+  переключает Shift, удержанный вверх — Caps Lock, флик вниз скрывает
+  клавиатуру.
+- Темы: сетка всех 166 тем с превью и поиском из панели инструментов
+  клавиатуры; `ThemeRoles` учитывает стиль темы (градиент, flat, material,
+  outline, classic, boxed) при отрисовке клавиш. Размер клавиатуры задают
+  пресеты `XXS XS S M M+ L XL XXL`; высота считается от канонической ширины
+  `KeyboardGeometry`, поэтому RU и EN на одном пресете имеют одинаковую высоту.
+- Настройки `SettingsActivity`: категории «Клавиатура», «Проверка ввода»,
+  «Языки», «Вид», «Темы», «Жесты», «Набор», «Словарь», «Звук»; поиск фильтрует
+  пункты. В «Вид» выбираются размер, шрифт, рамки клавиш и надпись на пробеле.
+- Словарь: диалог «Словарь и экспорт/импорт» показывает пользовательские и
+  заблокированные слова, экспортирует `Fleksy-dictionary.json` / `.txt`,
+  импортирует файл; из категории «Словарь» доступны добавить, удалить,
+  заблокировать и разблокировать слово.
+- Звук и тактильная отдача: включение звука и вибрации, громкость 0–100%.
+- Доступность: `KeyboardView` публикует сводку клавиатуры и объявляет клавиши,
+  кандидатов и предложение исправления при touch exploration.
+- Движок и UI работают в одном APK: Java-слой рисует клавиатуру, настройки и
+  диалоги, пересылает действия и текст; логика ввода в Blood.
 
 ## Архитектура
 
@@ -75,19 +104,31 @@ libbetterkb_core.so                движок + kb.*, data читается и
 libbetterkb_jni.so                 JNI-мост (mobile/android/.../jni/betterkb_jni.c)
         ▲
 Java-слой (mobile/android/app/src/main/java/ru/betterkb/mobile):
-  NativeEngine   JNI-обёртка
-  Engine         парсинг JSON состояния/раскладки, действия
-  KeyboardView   отрисовка клавиш/кандидатов, тапы и свайпы
-  BetterKbService  InputMethodService, синхронизация текста с InputConnection
+  EngineHolder   процессный singleton, асинхронный prewarm движка
+  NativeEngine   JNI-обёртка, synchronized методы
+  Engine         разбор JSON, fast-delta, воркеры кандидатов/свайпа/IO
+  KeyboardView   отрисовка, жесты, флики, анимация, accessibility
+  FlickGesture / TwoFingerGesture / KeyboardGeometry / KeyboardSize
+  PunctuationCycle / Accents / ThemeRoles      чистые классы с JUnit-тестами
+  BetterKbService  InputMethodService, синхронизация с InputConnection
+  SettingsActivity Material3-настройки с поиском (точка входа launcher)
+  UiDialogs      темы, эмодзи, буфер, редактор, лаунчер, словарь, действия
   DebugActivity  debug-only экран для e2e (в release отсутствует)
   EngineData     распаковка data/* из assets в filesDir/engine-data
 ```
 
-ABI (`app/betterkb-mobile`): `bkb_open`, `bkb_close`, `bkb_state`, `bkb_layout`,
-`bkb_tap`, `bkb_swipe`, `bkb_choose`, `bkb_cycle`, `bkb_revert`, `bkb_set_lang`,
-`bkb_toggle_lang`, `bkb_set_text`, `bkb_set_theme`. Состояние и раскладка
-передаются как JSON в буфер; состояние движка живёт в handle (`std.hot.box_*`),
-поток JNI регистрируется через `blood_thread_enter()`.
+ABI (`app/betterkb-mobile`) экспортирует `bkb_open`, `bkb_close`, `bkb_state`,
+`bkb_fast_state`, `bkb_fast_delta`, `bkb_layout`, `bkb_tap`, `bkb_tap_at`,
+`bkb_tap_deferred`, `bkb_swipe`, `bkb_choose`, `bkb_choose_text`, `bkb_cycle`,
+`bkb_toggle_word`, `bkb_toggle_current_word`, `bkb_toggle_candidate_word`,
+`bkb_revert`, `bkb_accept_context_fix`, `bkb_set_lang`, `bkb_toggle_lang`,
+`bkb_set_text`, `bkb_set_text_deferred`, `bkb_set_shift`, `bkb_set_theme`,
+`bkb_export_state`, `bkb_import_state`, `bkb_trim_memory` и остальные
+`bkb_*` для редактора, буфера, словаря, эмодзи, лаунчера и расширений.
+Состояние и раскладка передаются как JSON в буфер; быстрый путь тапа получает
+`bkb_fast_delta` с префиксной дельтой текста от прошлого снимка UI. Handle
+движка живёт через `std.hot.box_*`, поток JNI регистрируется через
+`blood_thread_enter()`.
 
 Данные движка при сборке копируются Gradle-задачей `syncEngineAssets` из
 корневого `data/` в assets APK (список `engineFiles` в `app/build.gradle`):
@@ -103,12 +144,12 @@ assets напрямую.
 
 Требования:
 
-- Blood 0.0.25 (`blood` в PATH);
+- Blood 0.0.25 (`blood` в PATH) по CI; локально проверяется и 0.0.28;
 - Android SDK с `platforms/android-36` и `build-tools` (проверено на 36.0.0);
-- Android NDK 27.1.12297006 (API 28+, Clang + `wasm`/`lld` не нужны);
+- Android NDK 27.1.12297006 (API 28+, Clang);
 - JDK 17+ (`JAVA_HOME`, проверено на Temurin 21).
 
-`ANDROID_HOME` / `ANDROID_NDK_HOME` можно не задавать — скрипт сам найдёт SDK
+`ANDROID_HOME` / `ANDROID_NDK_HOME` можно не задавать: скрипт сам найдёт SDK
 (`D:\Programs\Android\Sdk` или `%LOCALAPPDATA%\Android\Sdk`) и последний NDK.
 
 ```powershell
@@ -131,36 +172,58 @@ bash mobile/build.sh --all
 JNI-обёртка собирается с `jni.h` из sysroot NDK (не из JDK).
 
 Подробное руководство по сборке (переменные окружения, ручная сборка,
-подпись своим ключом, очистка) — [docs/build.md](../docs/build.md).
+подпись своим ключом, очистка) в [docs/build.md](../docs/build.md).
 
 ## Проверка
 
-- `blood test`: 78/78 (включая `betterkb_mobile` — handle движка, tap,
-  `set_text`, смена языка и темы, ошибочный путь данных).
-- `blood check` — ok; `blood lint` — без warning'ов в новом пакете.
-- C ABI проверен через `ctypes` на Windows-сборке `betterkb_core.dll`:
-  открытие, состояние, раскладка, набор, backspace, автокоррекция, next-word,
-  RU↔EN, тема, свайп `привет` — все вернули ожидаемые значения.
-- APK (release и debug) установлен и запущен в **TinyDroid v0.11.4**
-  (Android 11, ARM64-трансляция, 720×1280): проверены отрисовка, тапы букв,
-  подсказки, выбор кандидата тапом, next-word после пробела, переключение RU/EN,
-  свайп-набор через `input motionevent` (получилось «Привет» + кандидат
-  «привет»), смена темы.
+- `blood test`: 130 тестов workspace, включая `betterkb_mobile` (handle
+  движка, tap, `set_text`, смена языка и темы, ошибочный путь данных,
+  `bkb_fast_delta`, `bkb_toggle_*`, ленивая загрузка next-word модели).
+  На 0535076 локальный прогон дал 130/130 passed (Blood 0.0.28); CI использует
+  закреплённый Blood 0.0.25.
+- `blood check` и `blood lint`; `blood test` в CI разбирает
+  `tools/ci/blood_report.py` и падает на нуле тестов или ошибках.
+- Android JUnit: 7 классов, 37 тестов (`./gradlew --no-daemon
+  testDebugUnitTest`): `EngineDeltaTest`, `FlickGestureTest`,
+  `KeyboardGeometryTest`, `KeyboardSizeTest`, `PunctuationCycleTest`,
+  `ThemeRolesTest`, `TwoFingerGestureTest`.
+- `python3 tools/android_e2e.py --self-test` проверяет парсинг раскладки,
+  геометрии, uiautomator и IME-вывода без устройства.
+- Сценарии `tools/android_e2e.py`: `start`, `type`, `swipe`, `delete`,
+  `settings`, `hold`, `actions`, `launcher`, `ime` (или `all`). `launcher`
+  проверяет, что лаунчер открывает `SettingsActivity`; `ime` включает
+  `BetterKbService` на реальном arm64-устройстве или эмуляторе, открывает
+  поле «Проверка ввода» в настройках и печатает `привет`.
+- `python3 tools/bench_engine.py --self-test` и
+  `python3 tools/ci/bench_gate.py --self-test` проверяют бенчмарк-обвязку;
+  подробности в [docs/benchmarks.md](../docs/benchmarks.md).
+- APK (release и debug) ранее проверялся в TinyDroid v0.11.4 (Android 11,
+  ARM64-трансляция, 720×1280): отрисовка, тапы, подсказки, next-word, RU/EN,
+  свайп-набор, темы. Чистый прогон `--scenario all` на debug APK проходил
+  сценарии `DebugActivity`; про актуальные прогоны см.
+  [docs/testing-report.md](../docs/testing-report.md).
 
 **Ограничение проверки IME:** TinyDroid предоставляет только собственную
 `tinydroid/.Ime` и не даёт включить сторонний `InputMethodService`, поэтому
-системная активация `BetterKbService` в нём не проверялась — проверены сборка
-APK, манифест (`aapt2 dump badging` показывает `provides-component:'ime'`),
-запуск движка и сам UI в демо-режиме. На реальном устройстве/эмуляторе с
-полноценными настройками IME нужно один раз включить клавиатуру вручную.
+системная активация `BetterKbService` в нём не проверяется. Для сценария `ime`
+нужен реальный arm64-девайс или эмулятор с полноценными настройками IME.
+На TinyDroid `--scenario all` помечает `ime` как `SKIP`, а явный
+`--scenario ime` завершается ошибкой, потому что запрошенная проверка не
+выполнилась.
 
 ## Известные ограничения
 
-- Клавиатура не показывает встроенную панель эмодзи/настроек Android; доступны
-  только кандидаты-эмодзи из движка и 6 быстрых тем в демо-экране.
+- Только `arm64-v8a`: Blood собирает цель `android-arm64`, x86/x86_64
+  библиотек в APK нет.
+- Клавиатура не показывает встроенную панель эмодзи/настроек Android;
+  эмодзи, темы, буфер, редактор, лаунчер, словарь и настройки открываются
+  диалогами и экраном betterkb.
 - Синхронизация с полем ввода односторонняя по фрагменту до курсора:
   `onStartInputView`/`onUpdateSelection` пересылают текст до курсора в движок,
   а изменения движка применяются к `InputConnection` через
   `deleteSurroundingText` + `commitText`. Текст после курсора не затрагивается.
 - Слова с `ё` и автозамена работают по данным движка; облачные функции,
-  магазин тем/расширений и реклама отсутствуют (как и в основном порте).
+  магазин тем/расширений, реклама и аналитика отсутствуют. Material You
+  (динамические цвета ОС) не портирован.
+- Release APK не содержит `DebugActivity`; инструменту `tools/android_e2e.py`
+  нужен debug APK.

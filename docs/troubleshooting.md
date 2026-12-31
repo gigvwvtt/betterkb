@@ -88,7 +88,8 @@ Gradle wrapper скачивает `gradle-8.14.3-bin.zip` с `services.gradle.or
 
 ### `INSTALL_FAILED_NO_MATCHING_ABIS`
 
-APK содержит только `arm64-v8a`. Нужно реальное ARM64-устройство или
+APK содержит только `arm64-v8a`: Blood собирает цель `android-arm64`, других
+Android-целей у сборки движка нет. Нужно реальное ARM64-устройство или
 ARM64-эмулятор с поддержкой трансляции; x86/x86_64-эмулятор не подойдёт.
 
 ### `INSTALL_FAILED_UPDATE_INCOMPATIBLE` / подпись не совпадает
@@ -116,9 +117,24 @@ adb shell settings get secure default_input_method
 ### TinyDroid не даёт включить betterkb
 
 В TinyDroid v0.11.4 нет страницы настроек IME и нельзя включить сторонний
-`InputMethodService` — это ограничение среды, а не приложения. Проверяйте
-активацию клавиатуры на реальном устройстве или обычном эмуляторе Android.
-Подробности — в [testing-report.md](testing-report.md).
+`InputMethodService`: это ограничение среды, а не приложения. Проверяйте
+активацию клавиатуры на реальном arm64-устройстве или обычном эмуляторе
+Android. Подробности в [testing-report.md](testing-report.md).
+
+### `android_e2e.py` не находит `DebugActivity` или пропускает `ime`
+
+- `DebugActivity` есть только в debug APK (`build/betterkb-mobile-debug.apk`);
+  release-сборка его не содержит. Для UI-сценариев устанавливайте debug APK.
+- `--self-test` работает без устройства и проверяет только парсинг геометрии
+  и IME-вывода. В нём сценарий `ime` помечается `SKIP unsupported`.
+- Сценарий `ime` требует arm64-устройство или эмулятор, где можно включить
+  сторонний `InputMethodService`. В `--scenario all` невозможность включить
+  IME даёт `SKIP`, а явный `--scenario ime` завершается ненулевым кодом,
+  потому что запрошенная проверка не выполнилась.
+- На TinyDroid UI-сценарии идут через `DebugActivity`; после установки нового
+  APK поверх старой регистрации `am start` может запустить старый файл.
+  Очистите `storage/` TinyDroid и запустите его с `--app <свежий-debug.apk>`
+  (см. [testing-report.md](testing-report.md)).
 
 ### Приложение падает при запуске
 
@@ -132,6 +148,9 @@ adb logcat AndroidRuntime:E *:S
 
 Частые причины: неподходящая ABI (см. выше), повреждённые/отсутствующие
 данные в assets (пересоберите APK), несовместимая версия Android (нужен API 28+).
+Настройки грузят движок асинхронно; если упал `EngineHolder` или не хватает
+файла в `EngineData.FILES`, проверьте, что `syncEngineAssets` положила все
+10 базовых файлов в APK (`aapt2 dump` или пересборка после очистки).
 
 ## Проверки Blood
 

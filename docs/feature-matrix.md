@@ -22,16 +22,17 @@ Android/platform/proprietary surface outside the Blood engine.
 | Swipe typing EN | same generalized matcher on QWERTY + `en_50k` | ported | generalized alphabet/layout |
 | Swipe ranking | preference learning, context preference, auto-ё, top 4, typed-choice memory, revert counts | ported | `pkg/kb/swipe_rank.blood` |
 | Swipe candidates | cycling, choose replacement, spacing before/after punctuation | ported | `choose_candidate`, `cycle_candidate`, joining sets |
-| Spacebar gestures | side-flick left deletes word/punctuation, right adds space / ". ", double-space period | ported | `side_flick`, `space` |
-| Vertical flick | quick up/down dispatches candidate cycling; swipe up reverts autocorrect first, then toggles the current/kept word (learn/forget/re-learn, base words unchanged outside the revert chain) | partial | `swipe_points`, `toggle_user_word`, `toggle_current_word`, `toggle_candidate_word`; Android `KeyboardView` routes key and candidate-strip up flicks and shows "Отменено"; original delegates up/down to native `onSwipe`/candidate row |
+| Spacebar gestures | side-flick left deletes word/punctuation, right adds space / ". ", double-space period, optional repeated-space punctuation | ported | `side_flick`, `space`; settings `doubleSpaceTapAddsPunctuation`, `multipleSpaceTapAddsPunctuation`, `swipeLeft`, `swipeRightToAddSpace`, `holdSwipeDelete` |
+| Vertical flick | quick up/down cycles current-word candidates; period-key flick cycles key symbols (`. , ? ! : ; - — … " ' ( )`); after double-space/smart-space flick cycles trailing punctuation; after space cycles previous-word candidates; swipe up reverts autocorrect first, then toggles the current/candidate word (learn/forget/re-learn, base words unchanged outside the revert chain) | partial | `swipe_points`, `cycle_trailing_punctuation`, `toggle_user_word`, `toggle_current_word`, `toggle_candidate_word`; Android `KeyboardView` routes key, period and candidate-strip flicks with `FlickGesture`/`PunctuationCycle` and shows "Отменено/Выучено/Забыто/Уже в словаре"; original delegates up/down to native `onSwipe`/candidate row |
+| Two-finger gestures | tap toggles symbols/letters, flick up Shift, hold up Caps Lock, flick down dismisses keyboard | ported | `TwoFingerGesture` + `KeyboardView`; `bkb_set_shift` exposes explicit shift state |
 | Gesture trace | 320-point downsample, out-and-back tap detection, 6/7/8/9 classification, straight-left | ported | `Trace` in `swipe.blood` |
 | User dictionary | manual (60000) and learned (8000) user words, spelling preservation | ported | `Dict.add_user_word/remove_user_word`, `add_user_word`, `maybe_learn_word` |
 | Blocked/junk words | block/unblock, junk tokens from `ru_engine_junk.txt`, keep user-added junk | ported | `pkg/kb/blocked.blood` |
 | Emoji suggestion | WaveEmoji 56 exact + 150 stem rules | ported | `data/emoji_rules.tsv` extracted from Java |
 | Emoji search | keyword search, ranking | ported | emojilib keywords (1914 emoji) |
 | Emoji categories/skin UI | categories, skin variations, recents | not ported | UI/data layer of Fleksy |
-| Settings | WaveSettings 6 toggles + typing defaults + theme/language/offline | ported (model) | `pkg/kb/settings.blood`; Android settings screens not ported |
-| Themes | schema, gradient, colors, companion, chameleon app colors, list/select | ported (166 APK themes) | `data/themes.tsv` from `assets/themes.json` (115) + `fleksy-plain-themes.json` (51); full catalogs in `data/theme_catalog/`; `data/chameleon.tsv` 40 apps; `pkg/kb/themes.blood` |
+| Settings | WaveSettings 6 toggles + typing defaults + theme/language/offline | ported (model + Android screen) | `pkg/kb/settings.blood`; Android `SettingsActivity` (Material3 + search) с категориями «Клавиатура», «Языки», «Вид», «Темы», «Жесты», «Набор», «Словарь», «Звук», асинхронной загрузкой движка и словарём/экспортом/импортом |
+| Themes | schema, gradient, colors, companion, chameleon app colors, list/select | ported (166 APK themes) | `data/themes.tsv` from `assets/themes.json` (115) + `fleksy-plain-themes.json` (51); full catalogs in `data/theme_catalog/`; `data/chameleon.tsv` 40 apps; `pkg/kb/themes.blood`; Android grid dialog with preview/search and `ThemeRoles` style-aware rendering; keyboard size presets `XXS..XXL` via `KeyboardGeometry`/`KeyboardSize` |
 | Extensions | registry, slot costs (max 3), active storage, Wave migration, toggle | ported | `pkg/kb/extensions.blood`; numbers/editor/launcher behavior partially |
 | Launcher | max 6 pinned apps, filter, reorder, add/remove, floating flag | ported (data model) | actual Android launch intent not possible on desktop |
 | Editor | text editing, cursor/word/home/end, selection, cut/copy/paste, word deletion, delete surrounding | ported | `pkg/kb/editor.blood` |
@@ -39,11 +40,11 @@ Android/platform/proprietary surface outside the Blood engine.
 | Clipboard history | 10 entries, 2000 chars, dedupe, dismiss/delete/clear, latest suggestion | ported (in memory; no AES/Keystore) | `ClipboardHistory`; Android keystore encryption not portable |
 | Revert | swipe/autocorrect revert + revert counters | ported | `revert` |
 | Offline policy | offline apps list/filter, cloud refusal message, tracker file list | ported (predicates) | `pkg/kb/privacy.blood`; actual Android file deletion not applicable |
-| Data transfer | dictionary import/export UI | not ported | Android SAF/UI layer |
-| Editor bar / clipboard bar UI | overlay bars, settings dialogs | partial | operations exist in engine/REPL; overlay UI not ported |
-| Launcher/Editor bar settings UI | dialogs, app picker | not ported | data model only |
-| Theme refresh/Material You | dynamic OS color extraction | not ported | Android UI |
-| Trackpad mode, vibration, IME bar colors | Android input/UI integration | not ported | engine settings absent |
+| Data transfer | dictionary import/export UI | ported (app dialog) | `UiDialogs.showDictionary` с `transferExport`/`transferImport` (JSON/TXT) из настроек; импорт выбором файла, без SAF-селектора экспорта |
+| Editor bar / clipboard bar UI | overlay bars, settings dialogs | partial | диалоги буфера/редактора доступны из панели клавиатуры (`UiDialogs`); отдельных overlay-баров как в Fleksy нет |
+| Launcher/Editor bar settings UI | dialogs, app picker | partial | диалог лаунчера и редактора есть; отдельных экранов настроек лаунчера/редактора нет |
+| Theme refresh/Material You | dynamic OS color extraction | not ported | Material3 settings есть, динамические цвета ОС не извлекаются |
+| Trackpad mode, vibration, IME bar colors | Android input/UI integration | partial | vibration and system bar colors ported (`KeyboardView`, `BetterKbService.applySystemBars`); trackpad toggle/move есть в движке и JNI, отдельного UI-режима нет |
 | Gesture log / QA / perf | logging hooks | partial | `record_gestures`, `gesture_log`, events |
 | Remote config / cloud languages | Firebase remote config, language downloads | intentionally not ported | offline build replaces them |
 
@@ -51,8 +52,8 @@ Android/platform/proprietary surface outside the Blood engine.
 
 | Area | Status | Notes |
 |---|---|---|
-| Android IME service, input view rendering, candidate bar drawing | ported (basic app) | `mobile/android`: `BetterKbService` (InputMethodService), `KeyboardView` рисует клавиатуру/кандидатов и обрабатывает тапы/свайпы; движок — `app/betterkb-mobile` (`libbetterkb_core.so`) через JNI; демо-экран и ввод проверены в TinyDroid (Android 11, ARM64), активация IME в TinyDroid недоступна — нужна проверка на реальном устройстве |
-| Launcher/settings/onboarding activities, Material UI | partial | `SettingsActivity` — точка входа лаунчера и единственный экран release APK, Material3-настройки с поиском; `DebugActivity` только в debug для e2e; Material You, вибрации и панели эмодзи нет |
+| Android IME service, input view rendering, candidate bar drawing | ported (app) | `mobile/android`: `BetterKbService` (InputMethodService), `KeyboardView` рисует клавиатуру/кандидатов, обрабатывает тапы, свайпы, вертикальные флики, двухпальцевые жесты, доступность и анимацию; движок — `app/betterkb-mobile` (`libbetterkb_core.so`) через JNI с fast-delta `bkb_fast_delta`; реальный IME-сценарий `ime` в `tools/android_e2e.py` требует arm64-устройство/эмулятор, в TinyDroid он пропускается |
+| Launcher/settings/onboarding activities, Material UI | partial | `SettingsActivity`: точка входа лаунчера и единственный экран release APK, Material3 с поиском, асинхронная загрузка движка, словарь/экспорт/импорт, звук и громкость; `DebugActivity` только в debug для e2e; Material You и системная панель эмодзи не портированы |
 | WebStore theme/extension store, Play Billing, coins/achievements | intentionally not ported | offline build removes cloud/store |
 | Firebase, Amplitude, ads, tracking | intentionally not ported | offline privacy policy filters/removes them |
 | Native `libFleksy.so` C++ engine (JNI) | replaced by Blood port for RU/EN core + EN next-word | only data formats/preprocessing needed for port were reverse-engineered at instruction level |
@@ -67,7 +68,7 @@ Android/platform/proprietary surface outside the Blood engine.
 
 ## Tests
 
-`blood test` in the workspace runs 78 tests covering: text/Unicode,
+`blood test` in the workspace runs 130 tests covering: text/Unicode,
 layouts, arrangement, frequency dictionary loading/filtering/costs, user words,
 fuzzy and prefix suggestions, RNW2 parsing and real 60001-word model prediction,
 learned pairs decay/forget, FLsa `.jet` archive parsing/extraction, `nwpv3.idx`
@@ -78,10 +79,18 @@ typed choices, blocked words, emoji rules/search, `emoji_dictionary.cereal`/
 166 extracted themes + chameleon colors, 17 APK fonts, 49-language registry +
 open dictionaries + generic layouts, extensions slots/migration, settings defaults,
 editor coalescing/undo/redo, clipboard history, privacy, launcher, integrated
-Keyboard (Russian/English typing, autocorrect, next-word, swipe, cycling, revert,
-themes, emoji, blocking, clipboard), CLI/REPL command behavior, and the mobile
-C ABI (engine handle lifecycle, tap, text sync, language/theme switching).
-The Android APK (`mobile/build.ps1`) was built with Gradle/NDK and smoke-tested
-in TinyDroid (demo rendering, taps, candidates, next-word, RU/EN, swipe,
-themes); system IME activation is untested in TinyDroid (its `ime` command only
-exposes its own keyboard).
+Keyboard (Russian/English typing, autocorrect, next-word, swipe, candidate and
+punctuation flicks, previous-word flicks, swipe-up dictionary toggle and revert
+chain, two-finger shift state, lazy next-word model loading, context fix,
+multiple-space punctuation, revert, themes, emoji, blocking, clipboard),
+CLI/REPL command behavior, and the mobile C ABI (engine handle lifecycle, tap,
+text sync, fast delta, word toggles, language/theme switching).
+Android JUnit adds 7 classes and 37 tests (`EngineDeltaTest`, `FlickGestureTest`,
+`KeyboardGeometryTest`, `KeyboardSizeTest`, `PunctuationCycleTest`,
+`ThemeRolesTest`, `TwoFingerGestureTest`); `tools/android_e2e.py --self-test`
+checks the device harness offline. Device e2e (`--scenario all`) on TinyDroid
+covers the debug-only `DebugActivity` (rendering, taps, candidates, next-word,
+RU/EN, swipe, delete, settings, hold, actions, themes); the `ime` scenario
+checks real `BetterKbService` on an arm64 device/emulator and is skipped where
+third-party IMEs cannot be enabled (TinyDroid's `ime` command only exposes its
+own keyboard).

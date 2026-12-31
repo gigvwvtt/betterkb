@@ -10,7 +10,7 @@ Android-приложения (`betterkb-mobile-*.apk`). Все команды в
 
 | Компонент | Версия / где взять | Зачем |
 |---|---|---|
-| Blood | 0.0.25 (`blood --version`) | компилятор языка Blood |
+| Blood | 0.0.25 в CI (`blood --version`); локально проверялся 0.0.28 | компилятор языка Blood |
 | Clang + lld-link + MSVC Build Tools | Clang 16+ | сборка desktop-версии на Windows |
 | PowerShell | Windows PowerShell 5.1+ или PowerShell 7 (`pwsh`) | запуск `mobile/build.ps1` |
 | JDK | 17+ (проверено на Temurin 21), задать `JAVA_HOME` | Gradle и компиляция Java-слоя Android |
@@ -55,7 +55,7 @@ sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools" "ndk;27.
 ```powershell
 cd D:\repos\personal\betterkb
 
-blood test                                   # автотесты движка, свайпа, CLI, mobile ABI
+blood test                                   # 130 тестов движка, свайпа, CLI, mobile ABI
 blood check                                  # проверка типов/семантики
 blood lint                                   # линтер (advice-подсказки допустимы)
 
@@ -99,8 +99,8 @@ bash mobile/build.sh --all
 
 | Команда | Артефакт | Подпись |
 |---|---|---|
-| `mobile\build.ps1` / `mobile/build.sh --debug` | `build\betterkb-mobile-debug.apk` | debug-ключ, `android:debuggable` |
-| `mobile\build.ps1 -Release` / `mobile/build.sh --release` | `build\betterkb-mobile-release.apk` | debug-ключ (устанавливается напрямую, но не для публикации в магазинах) |
+| `mobile\build.ps1` / `mobile/build.sh --debug` | `build\betterkb-mobile-debug.apk` | dev-ключ `betterkb-dev.keystore`, `android:debuggable` |
+| `mobile\build.ps1 -Release` / `mobile/build.sh --release` | `build\betterkb-mobile-release.apk` | dev-ключ `betterkb-dev.keystore` (устанавливается напрямую, но не для публикации в магазинах) |
 
 Что делает `mobile/build.ps1`:
 
@@ -152,8 +152,8 @@ Copy-Item mobile\android\app\build\outputs\apk\debug\app-debug.apk build\betterk
 - Gradle wrapper `8.14.3`, Android Gradle Plugin `8.13.2` (`mobile/android/build.gradle`).
 - `applicationId` / `namespace`: `ru.betterkb.mobile`, `minSdk 28` (Android 9),
   `compileSdk`/`targetSdk 36`, Java 17, `versionCode 1`, `versionName 0.1.0`.
-- Release-сборка по умолчанию подписана debug-ключом
-  (`signingConfig signingConfigs.debug`), `minifyEnabled false`.
+- Debug- и release-сборки подписаны dev-ключом из `betterkb-dev.keystore`
+  (`signingConfig signingConfigs.dev`), `minifyEnabled false`.
 - Задача `syncEngineAssets` перед сборкой копирует данные из корневого `data/`
   в `mobile/android/app/src/main/assets/data/` по списку `engineFiles` в
   `mobile/android/app/build.gradle`: 10 базовых файлов движка
@@ -164,11 +164,12 @@ Copy-Item mobile\android\app\build\outputs\apk\debug\app-debug.apk build\betterk
 - `EngineData` при первом запуске распаковывает 10 базовых файлов из assets в
   `filesDir/engine-data` (см. [android.md](android.md)).
 - В APK попадают только нативные библиотеки `arm64-v8a`
-  (`libbetterkb_core.so`, `libbetterkb_jni.so`).
+  (`libbetterkb_core.so`, `libbetterkb_jni.so`): Blood собирает цель
+  `android-arm64`, других Android-целей у сборки движка сейчас нет.
 
 ### Подпись release-APK своим ключом
 
-Собранный `build/betterkb-mobile-release.apk` уже подписан debug-ключом и
+Собранный `build/betterkb-mobile-release.apk` уже подписан dev-ключом и
 устанавливается на устройство. Для распространения вне отладки переподпишите
 его собственным ключом:
 
@@ -199,7 +200,23 @@ $bt = "$env:ANDROID_HOME\build-tools\36.0.0"
 adb install -r build\betterkb-mobile-release.apk
 ```
 
-Инструкция по включению клавиатуры и отладке — в [android.md](android.md).
+Android JUnit-тесты (7 классов, 37 тестов):
+
+```bash
+cd mobile/android
+./gradlew --no-daemon testDebugUnitTest
+```
+
+Сквозные проверки без устройства и на устройстве:
+
+```bash
+python3 tools/android_e2e.py --self-test
+python3 tools/android_e2e.py --serial <id> --scenario all --out artifacts
+```
+
+UI-сценарии требуют debug APK (с `DebugActivity`), сценарий `ime` требует
+arm64-устройство или эмулятор с поддержкой сторонних IME. Инструкция по
+включению клавиатуры и отладке в [android.md](android.md).
 
 ### Очистка перед пересборкой
 

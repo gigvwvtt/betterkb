@@ -172,6 +172,8 @@ word ids 1..40.
   drive suggestions/swipe); native touch-noise/neural swipe models are not
   ported; `emoji_net.mlmodel` is kept but unused (TorchScript weights drive the
   Blood inference); the proprietary `.jet` packs for the other 47 language codes
-  were cloud downloads not present in the APK, replaced by open dictionaries;
-  Android UI/service shell, billing, cloud store and Firebase/ads remain out of
-  scope (Wave build is an offline mod that removes trackers/cloud apps).
+  were cloud downloads not present in the APK, replaced by open dictionaries.
+  Android IME/settings/dialog UI is ported separately in `mobile/` on top of the
+  Blood engine (not a port of the original Java UI); Material You, billing,
+  cloud store and Firebase/ads remain out of scope (Wave build is an offline mod
+  that removes trackers/cloud apps).
