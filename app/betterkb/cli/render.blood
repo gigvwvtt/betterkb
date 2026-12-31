@@ -28,7 +28,7 @@ pub fn render_status(k: kb.keyboard.Keyboard) -> str {
 fn help_text() -> str {
     let s = ""
     s.push("betterkb ${VERSION} — open-source Blood port of the Wave Russian Fleksy build\n\n")
-    s.push("Usage: betterkb [--data DIR] COMMAND [ARGS]\n\n")
+    s.push("Usage: betterkb [--data DIR] [--log LEVEL] [--log-file PATH] COMMAND [ARGS]\n\n")
     s.push("Commands:\n")
     s.push("  repl                         interactive keyboard simulation\n")
     s.push("  bench [ITERS]                in-process engine timing scenarios\n")
@@ -49,7 +49,7 @@ fn help_text() -> str {
     s.push("  languages                    list the 49 registered language packs\n")
     s.push("  layout LANG                  print keyboard rows (ru|en|any language code; also ru-phonetic|symbols|numbers|number-pad)\n")
     s.push("  privacy                      offline-build policy summary\n")
-    s.push("  version                      version\n")
+    s.push("  version                      version\n\nGlobal options:\n  --log LEVEL                  debug|info|warn|error|off structured diagnostics (disabled by default)\n  --log-file PATH              write diagnostics to a rotating file (implies --log debug)\n")
     s
 }
 

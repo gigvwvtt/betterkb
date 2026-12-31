@@ -54,7 +54,7 @@ fn cmd_suggest(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Env, std.sys.St
         return 0
 }
 
-fn cmd_next(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+fn cmd_next(args: Vec<str>, mut_i: u64, cfg: kb.logging.Config) -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
         let rest = join_from(args.clone(), mut_i + 1)
         let parts = kb.text.split_ws(rest)
         if parts.len() < 1 {
@@ -64,14 +64,14 @@ fn cmd_next(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Env, std.sys.Stdio
         let lang = parse_lang(parts[0].clone())
         let text = join_from(args.clone(), mut_i + 2)
         if kb.lang.parse_code(parts[0].clone()) is .None {
-            let cfg = match dict_config(data_dir(), parts[0].clone()) {
+            let dcfg = match dict_config(data_dir(), parts[0].clone()) {
                 .Some(c) => c,
                 .None => {
                     out("unknown language: ${parts[0]}\n")?
                     return 1
                 }
             }
-            let d = kb.dictionary.load_file_with_alphabet(cfg.0, cfg.2, cfg.1)?
+            let d = kb.dictionary.load_file_with_alphabet(dcfg.0, dcfg.2, dcfg.1)?
             let s = ""
             let count: u64 = 0
             for e in d.entries {
@@ -91,7 +91,7 @@ fn cmd_next(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Env, std.sys.Stdio
             out(s)?
             return 0
         }
-        let k = load_keyboard(parts[0].clone())?
+        let k = load_keyboard(parts[0].clone(), cfg.clone())?
         k.editor.set_text(text.clone())
         kb.keyboard.refresh_candidates(mut k)
         let s = ""
@@ -103,11 +103,12 @@ fn cmd_next(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Env, std.sys.Stdio
             s.push("(no predictions)\n")
         }
         out(s)?
+        cli_flush_log(mut k, cfg)
         let _ = lang
         return 0
 }
 
-fn cmd_swipe(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+fn cmd_swipe(args: Vec<str>, mut_i: u64, cfg: kb.logging.Config) -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
         let rest = join_from(args.clone(), mut_i + 1)
         let parts = kb.text.split_ws(rest)
         if parts.len() < 2 {
@@ -118,7 +119,7 @@ fn cmd_swipe(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Env, std.sys.Stdi
             out("swipe simulation supports ru and en; use layout/dict/suggest/next for the other 47 codes\n")?
             return 1
         }
-        let k = load_keyboard(parts[0].clone())?
+        let k = load_keyboard(parts[0].clone(), cfg.clone())?
         let word = parts[1].clone()
         match ideal_trace(k, word) {
             .Some(tr) => {
@@ -132,10 +133,11 @@ fn cmd_swipe(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Env, std.sys.Stdi
             }
             .None => out("cannot swipe: letter outside current layout\n")?,
         }
+        cli_flush_log(mut k, cfg)
         return 0
 }
 
-fn cmd_autocorrect(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+fn cmd_autocorrect(args: Vec<str>, mut_i: u64, cfg: kb.logging.Config) -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
         let rest = join_from(args.clone(), mut_i + 1)
         let parts = kb.text.split_ws(rest)
         if parts.len() < 2 {
@@ -146,10 +148,11 @@ fn cmd_autocorrect(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Env, std.sy
             out("autocorrect simulation supports ru and en; use dict/suggest for the other 47 codes\n")?
             return 1
         }
-        let k = load_keyboard(parts[0].clone())?
+        let k = load_keyboard(parts[0].clone(), cfg.clone())?
         k.editor.set_text(parts[1].clone())
         let changed = kb.keyboard.commit_current_word(mut k)
         out("input: ${parts[1]}\noutput: ${k.editor.text}\nchanged: ${changed}\n")?
+        cli_flush_log(mut k, cfg)
         return 0
 }
 

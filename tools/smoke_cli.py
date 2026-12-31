@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """CLI smoke checks for betterkb (stdlib only)."""
 
+import os
 import subprocess
 import sys
+import tempfile
 
 
 def run(binary, *args, ok=True, stdin=None):
@@ -56,6 +58,11 @@ def main():
     check("REPL autocorrect веером", "вечером " in r.stdout.lower(), "; ".join(r.stdout.strip().splitlines()[-2:]))
     r = run(binary, "definitely-not-a-command", ok=False)
     check("unknown command exits non-zero", r.returncode != 0)
+    with tempfile.TemporaryDirectory(prefix="bkb-smoke-") as tmp:
+        log_path = os.path.join(tmp, "betterkb.log")
+        r = run(binary, "--log", "debug", "--log-file", log_path, "autocorrect", "ru", "превет")
+        log_text = open(log_path, encoding="utf-8").read() if os.path.isfile(log_path) else ""
+        check("cli --log-file writes structured diagnostics", "ev=decision" in log_text and "src=cli ev=load" in log_text, log_text.splitlines()[0] if log_text else "no log")
     print("SMOKE OK")
     return 0
 
