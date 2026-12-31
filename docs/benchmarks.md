@@ -109,3 +109,24 @@ samples in JSON. Normal CI runs only `--self-test`; a manual
 `workflow_dispatch` additionally runs `tools/ci/bench_gate.py` report-only with
 the `betterkb-bench-gate` artifact. Run the full benchmark before and after
 engine changes on the same host and compare medians.
+
+## Android real-device check (2026-12-31)
+
+Device: Redmi Note 13 4G (`sapphiren_ru`, Android 15, 1080x2400 @ 440 dpi).
+APK: debug `25b2ee8`, RU layout, XXL size. Method: 38-character Russian phrase
+typed into the Settings test field with 38 adb taps in one shell script
+(15.9 chars/s wall time including adb process spawn); `dumpsys gfxinfo
+ru.betterkb.mobile reset` before the run and `betterkb.perf` logcat captured.
+
+- Perf log: no `draw >= 8ms`, no `refreshFast >= 3ms`, one `afterChange 4ms`;
+  deferred candidate refresh worst `bg=24ms` (single refresh after the final
+  pause), `saveState 6ms` on the background IO executor.
+- `gfxinfo`: 103 frames rendered, 50th percentile 11ms, 90th 14ms, 95th 15ms,
+  99th 19ms, 0 missed vsync, 51/103 janky frames (49.5%), 45 slow-UI-thread,
+  30 high-input-latency, 16 slow-draw frames.
+
+Caveat: `gfxinfo` covers the whole `ru.betterkb.mobile` process, including the
+SettingsActivity list/field, and adb process spawning limits tap cadence, so
+these are an end-to-end IME/Settings stress snapshot, not a pure KeyboardView
+frame trace. Repeat with Perfetto or a macrobenchmark before treating
+percentile differences as a regression.
