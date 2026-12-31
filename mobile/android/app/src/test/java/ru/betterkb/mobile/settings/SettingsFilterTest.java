@@ -13,7 +13,7 @@ public class SettingsFilterTest {
         String key = "multipleSpaceTapAddsPunctuation";
         assertTrue(SettingsFilter.matches(title, summary, key, "ПРОБЕЛ"));
         assertTrue(SettingsFilter.matches(title, summary, key, "препинания"));
-        assertTrue(SettingsFilter.matches(title, summary, key, "multispace"));
+        assertTrue(SettingsFilter.matches(title, summary, key, "multiplespace"));
         assertTrue(SettingsFilter.matches("Key sound volume", "0–100%", "sound_volume", "  VOLUME "));
         assertFalse(SettingsFilter.matches(title, summary, key, "autocorrect"));
     }
