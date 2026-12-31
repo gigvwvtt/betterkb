@@ -1,0 +1,39 @@
+namespace betterkb_mobile
+
+// Layout JSON serialization for the Android keyboard view.
+
+fn layout_id_name(id: kb.layout.LayoutId) -> str {
+    match id {
+        .En => "en",
+        .Ru => "ru",
+        .Symbols => "symbols",
+        .Numbers => "numbers",
+        .NumberPad => "numberpad",
+        .RuPhonetic => "ru-phonetic",
+        .Emoji => "emoji",
+    }
+}
+
+/// Build the JSON description of the visible layout.
+pub fn layout_json(k: kb.keyboard.Keyboard) -> str {
+    let l = kb.keyboard.layout(k)
+    let w = new_json_writer()
+    w.raw("{\"id\":")
+    w.string(layout_id_name(l.id))
+    w.raw(",\"width\":${l.width}")
+    w.raw(",\"height\":${l.height}")
+    w.raw(",\"keys\":[")
+    let i: u64 = 0
+    for key in l.keys {
+        w.comma_if(i)
+        w.raw("{\"label\":")
+        w.string(key.label.clone())
+        w.raw(",\"hint\":")
+        w.string(key.hint.clone())
+        w.raw(",\"x\":${key.x},\"y\":${key.y},\"w\":${key.width},\"h\":${key.height}")
+        w.raw(",\"kind\":${kind_code(key.kind)}}")
+        i += 1
+    }
+    w.raw("]}")
+    w.take()
+}

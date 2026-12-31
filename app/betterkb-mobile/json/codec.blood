@@ -1,0 +1,51 @@
+namespace betterkb_mobile
+
+// Wire-code mappings between engine enums and JSON/FFI strings.
+
+fn parse_lang(s: str) -> kb.lang.Lang {
+    match kb.lang.parse_code(s.trim()) {
+        .Some(l) => l,
+        .None => .Ru,
+    }
+}
+
+fn lang_code(l: kb.lang.Lang) -> str {
+    match l {
+        .Ru => "ru",
+        .En => "en",
+    }
+}
+
+fn mode_code(m: kb.keyboard.LayoutMode) -> str {
+    match m {
+        .Letters => "letters",
+        .Symbols => "symbols",
+        .Numbers => "numbers",
+        .NumberPad => "numberpad",
+    }
+}
+
+fn shift_code(s: kb.settings.ShiftState) -> str {
+    match s {
+        .Off => "off",
+        .Single => "single",
+        .CapsLock => "caps",
+    }
+}
+
+fn kind_code(k: kb.layout.KeyKind) -> i64 {
+    match k {
+        .Letter => 1,
+        .Shift => 2,
+        .Enter => 3,
+        .Space => 5,
+        .Delete => 6,
+        .Magic => 13,
+        .Punctuation => 14,
+        .Numbers => 15,
+        .Emoji => 16,
+        .Action => 17,
+        .CapsLock => 23,
+    }
+}
+

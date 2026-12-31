@@ -1,0 +1,56 @@
+namespace betterkb_mobile
+
+// Tests for the native engine handle lifecycle and mutations.
+
+test "engine handle opens, types, switches language and closes" {
+    let h = bkb_open("data", "ru")
+    assert h != 0u64
+    assert bkb_tap(h, "п") == 1u64
+    assert bkb_tap(h, "р") == 1u64
+    assert bkb_tap(h, "и") == 1u64
+    assert bkb_set_text(h, "hello") == 1u64
+    assert bkb_toggle_lang(h) == 1u64
+    assert bkb_tap(h, " ") == 1u64
+    assert bkb_set_theme(h, "Midnight") == 1u64
+    assert bkb_set_theme(h, "no-such-theme") == 0u64
+    assert bkb_set_shift(h, "single") == 1u64
+    assert bkb_set_shift(h, "caps") == 1u64
+    assert bkb_set_shift(h, "off") == 1u64
+    bkb_close(h)
+    let bad = bkb_open("data/does-not-exist", "ru")
+    assert bad == 0u64
+}
+
+
+test "engine handle accepts offered context fix through export" {
+    let h = bkb_open("data", "ru")
+    assert h != 0u64
+    assert bkb_accept_context_fix(h) == 0u64
+    assert bkb_set_text(h, "я ни п") == 1u64
+    assert bkb_accept_context_fix(h) == 1u64
+    assert bkb_accept_context_fix(h) == 0u64
+    bkb_close(h)
+}
+
+
+test "engine handle toggles incognito and removes learned words" {
+    let h = bkb_open("data", "en")
+    assert h != 0u64
+    assert bkb_set_incognito(h, 1) == 1u64
+    assert bkb_set_incognito(h, 0) == 1u64
+    assert bkb_set_setting(h, "autoCapsBox", 0) == 1u64
+    assert bkb_set_setting(h, "autocorrect", 0) == 1u64
+    for w in ["zxq", "qwf"] {
+        for c in w.chars() {
+            let _ = bkb_tap(h, std.text.from_scalar(c))
+        }
+        let _ = bkb_tap(h, "space")
+    }
+    let _ = bkb_tap(h, "space")
+    assert bkb_remove_learned_word(h, "zxq") == 1u64
+    assert bkb_remove_learned_word(h, "zxq") == 0u64
+    let _ = bkb_toggle_word(h, "qwf")
+    assert bkb_clear_learned_words(h) == 1u64
+    bkb_close(h)
+}
+
