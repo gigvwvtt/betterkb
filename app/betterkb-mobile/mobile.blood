@@ -163,6 +163,15 @@ pub fn state_json(k: kb.keyboard.Keyboard) -> str {
         out.push(json_quote(w.clone()))
         ui += 1
     }
+    out.push("],\"learned_words\":[")
+    let lwi: u64 = 0
+    for w in k.learned_words.items_view() {
+        if lwi > 0 {
+            out.push(",")
+        }
+        out.push(json_quote(w.clone()))
+        lwi += 1
+    }
     out.push("],\"blocked\":[")
     let bi2: u64 = 0
     for w in k.blocked.set.items_view() {
@@ -216,6 +225,8 @@ pub fn state_json(k: kb.keyboard.Keyboard) -> str {
     out.push(json_quote(k.perf.clone()))
     out.push(",\"allow_swipe\":")
     out.push(if k.allow_swipe { "true" } else { "false" })
+    out.push(",\"incognito\":")
+    out.push(if k.incognito { "true" } else { "false" })
     out.push(",\"phonetic\":")
     out.push(if k.phonetic { "true" } else { "false" })
     out.push(",\"theme\":")
@@ -951,6 +962,14 @@ pub fn bkb_set_phonetic(h: u64, on: u32) -> u64 {
     })
 }
 
+@export("bkb_set_incognito")
+pub fn bkb_set_incognito(h: u64, on: u32) -> u64 {
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        kb.keyboard.set_incognito(mut e.k, on != 0)
+        1
+    })
+}
+
 @export("bkb_add_word")
 pub fn bkb_add_word(h: u64, word_raw: [u8]) -> u64 {
     let w = match utf8_arg(word_raw) {
@@ -972,6 +991,26 @@ pub fn bkb_remove_word(h: u64, word_raw: [u8]) -> u64 {
     std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
         let ok = kb.keyboard.remove_user_word(mut e.k, w.clone())
         if ok { 1 } else { 0 }
+    })
+}
+
+@export("bkb_remove_learned_word")
+pub fn bkb_remove_learned_word(h: u64, word_raw: [u8]) -> u64 {
+    let w = match utf8_arg(word_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        let ok = kb.keyboard.remove_learned_word(mut e.k, w.clone())
+        if ok { 1 } else { 0 }
+    })
+}
+
+@export("bkb_clear_learned_words")
+pub fn bkb_clear_learned_words(h: u64) -> u64 {
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        let _ = kb.keyboard.clear_learned_words(mut e.k)
+        1
     })
 }
 
@@ -1308,5 +1347,62 @@ test "engine handle accepts offered context fix through export" {
     assert bkb_set_text(h, "я ни п") == 1u64
     assert bkb_accept_context_fix(h) == 1u64
     assert bkb_accept_context_fix(h) == 0u64
+    bkb_close(h)
+}
+
+test "incognito state json and learned words listing" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let _ = st.set_bool("autocorrect", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .En)
+        let before = state_json(k)
+        assert before.contains("\"incognito\":false")
+        assert before.contains("\"learned_words\":[")
+        kb.keyboard.set_incognito(mut k, true)
+        let on = state_json(k)
+        assert on.contains("\"incognito\":true")
+        for c in "zxq".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        for c in "qwf".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert k.learned_words.len() == 0
+        kb.keyboard.set_incognito(mut k, false)
+        for c in "qqq".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        for c in "zzz".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert k.learned_words.contains_str("qqq")
+        assert state_json(k).contains("\"learned_words\":[\"qqq\"]")
+    }
+}
+
+test "engine handle toggles incognito and removes learned words" {
+    let h = bkb_open("data", "en")
+    assert h != 0u64
+    assert bkb_set_incognito(h, 1) == 1u64
+    assert bkb_set_incognito(h, 0) == 1u64
+    assert bkb_set_setting(h, "autoCapsBox", 0) == 1u64
+    assert bkb_set_setting(h, "autocorrect", 0) == 1u64
+    for w in ["zxq", "qwf"] {
+        for c in w.chars() {
+            let _ = bkb_tap(h, std.text.from_scalar(c))
+        }
+        let _ = bkb_tap(h, "space")
+    }
+    let _ = bkb_tap(h, "space")
+    assert bkb_remove_learned_word(h, "zxq") == 1u64
+    assert bkb_remove_learned_word(h, "zxq") == 0u64
+    let _ = bkb_toggle_word(h, "qwf")
+    assert bkb_clear_learned_words(h) == 1u64
     bkb_close(h)
 }
