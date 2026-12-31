@@ -50,7 +50,9 @@ pkg/kb/
                editing, gestures, picker, dictionary_ops, learning, history,
                clipboard,
                preferences
-  logging/     logging (levels, fields, bounded Log ring), file_sink
+  logging/     logging (levels, fields, bounded Log ring + metrics),
+               metrics (bounded counters/histograms), observability
+               (sink/level config seam), file_sink
   eval/        autocorrect_corpus, autocorrect_scorecard, swipe_corpus,
                swipe_scorecard (local evaluation)
 ```
@@ -58,11 +60,15 @@ pkg/kb/
 `pkg/kb/logging` — структурированный debug-лог: уровни `debug/info/warn/error`,
 `key=value` поля, ограниченный кольцевой буфер `Log` и ротируемый `FileSink`.
 Лог выключен по умолчанию; при выключенном логгере горячие пути платят только
-проверку `Log.wants` до форматирования. `Keyboard.log` — явный seam для ядра;
-CLI включает его опциями `--log LEVEL` и `--log-file PATH`, Android FFI —
-экспортами `bkb_set_log`, `bkb_log_pending`, `bkb_log_drain` (существующий
-`perf` в JSON и ABI не меняются). Полное описание формата, ротации и
-извлечения логов — в [logging.md](logging.md).
+проверку `Log.wants` до форматирования. `Log` также владеет ограниченным
+`Metrics` (счётчики/гистограммы `count/min/max/sum/avg` по `src.event`,
+`metrics.dropped` при переполнении каталога имён); `observability.blood`
+фиксирует структурированный конфиг будущих sink'ов/уровней. `Keyboard.log` —
+явный seam для ядра; CLI включает его опциями `--log LEVEL` и `--log-file PATH`,
+Android FFI — экспортами `bkb_set_log`, `bkb_log_pending`, `bkb_log_drain`,
+`bkb_metrics_enable`, `bkb_metrics_clear`, `bkb_metrics_snapshot`
+(существующий `perf` в JSON и ABI не меняются). Полное описание формата,
+ротации, метрик, debug-экспорта и анализатора — в [logging.md](logging.md).
 
 `pkg/kb/keyboard` делит интеграцию по ответственностям:
 
@@ -180,6 +186,8 @@ Capture/undo/redo в `Learned` восстанавливает пары, знам
 - Диагностические события ядра пишите через `kb.logging` (`k.log`) только под
   проверкой `kb.logging.Log.wants(k.log, .Debug)`; не добавляйте логи в
   `perf`-строку или JSON без необходимости и не трогайте release-путь.
+  Числовые метрики — через `kb.logging.Log.metrics_observe`/`metrics_snapshot`
+  (или `Metrics` напрямую рядом с модулем) с ограниченным каталогом имён.
 - JSON-поля и порядок ключей задают `app/betterkb-mobile/json/writer.blood` и
   сериализаторы `state.blood`, `layout.blood`, `themes.blood`. Общий
   `JsonWriter` держит запятые, экранирование и булевы значения в одном месте.

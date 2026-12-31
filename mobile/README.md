@@ -119,7 +119,8 @@ Java-слой (mobile/android/app/src/main/java/ru/betterkb/mobile):
                    QuickActionsPanel, EmojiCatalog, PanelHost, PanelMode,
                    PanelColors, PanelTouchState
   logging/         DebugLog, DebugLogConfig, LogSink, LogcatSink,
-                   DebugLogFileSink, LogFormatter, LogEvent, LogLevel
+                   DebugLogFileSink, LogFormatter, LogEvent, LogLevel,
+                   DebugMetrics, DebugLogExportCopier, DebugLogExport
   settings/        SettingsScreenBuilder, SettingsFilter, QuickActionsDialog,
                    QuickActionsPrefs, HapticSettings
   theme/           ThemeRoles
@@ -200,7 +201,9 @@ JNI-обёртка собирается с `jni.h` из sysroot NDK (не из J
   `tools/ci/blood_report.py` и падает на нуле тестов или ошибках.
 - Android JUnit (`./gradlew --no-daemon testDebugUnitTest`):
   `logging/LogFormatterTest`, `logging/DebugLogFileSinkTest`,
-  `logging/DebugLogTest`, `EngineDeltaTest`, `FlickGestureTest`,
+  `logging/DebugLogTest`, `logging/DebugMetricsTest`,
+  `logging/DebugLogExportCopierTest`, `logging/DebugLogQueueTest`,
+  `EngineDeltaTest`, `FlickGestureTest`,
   `TwoFingerGestureTest`, `TwoFingerTrackerTest`, `PunctuationCycleTest`,
   `SwipeTraceTest`, `KeyboardGeometryTest`, `KeyboardSizeTest`,
   `ThemeRolesTest`, `HapticSettingsTest`, `QuickActionsPrefsTest`.
@@ -208,7 +211,9 @@ JNI-обёртка собирается с `jni.h` из sysroot NDK (не из J
   геометрии, uiautomator и IME-вывода без устройства.
 - Debug-логи на устройстве (`files/logs/betterkb-perf-YYYY-MM-DD.log`)
   забираются `python3 tools/pull_debug_logs.py --serial <id> --out betterkb-logs`;
-  формат и ротация в [docs/logging.md](../docs/logging.md).
+  без `run-as` помогает debug-broadcast экспорт в external files dir, разбор —
+  `python3 tools/analyze_debug_logs.py --self-test` и `--input`; формат,
+  ротация, метрики и экспорт в [docs/logging.md](../docs/logging.md).
 - `python3 tools/phone_e2e.py --serial <id> --scenario all` запускает
   `android_e2e.py` на телефоне с бэкапом `betterkb_ui.xml` и `state.txt` и
   восстановлением в `finally`; `--self-test` офлайн. Матрица покрытия:

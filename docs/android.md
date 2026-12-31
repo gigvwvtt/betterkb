@@ -16,6 +16,22 @@
 - **Отладка** `DebugActivity`: собирается только в debug-варианте
   (`src/debug`) для `tools/android_e2e.py`; в release его нет.
 
+## Debug-логи и диагностика
+
+Debug-сборка пишет структурированный лог в `filesDir/logs/` и дублирует его в
+logcat (`betterkb.perf`), release-сборка молчит и не создаёт файлов. Если
+`run-as` недоступен (часть эмуляторов), debug-сборка умеет экспортировать
+логи и метрики в `Android/data/ru.betterkb.mobile/files/debug-logs`:
+
+```bash
+adb shell am broadcast -a ru.betterkb.mobile.action.EXPORT_DEBUG_LOGS -p ru.betterkb.mobile
+adb pull /sdcard/Android/data/ru.betterkb.mobile/files/debug-logs betterkb-logs-export
+python3 tools/analyze_debug_logs.py --input betterkb-logs-export
+```
+
+Приёмник экспорта есть только в debug-манифесте (`src/debug`). Полный формат
+событий, метрик и анализатора описан в [logging.md](logging.md).
+
 Скриншоты: [клавиатура RU AMOLED](screenshots/keyboard-ru-amoled.png),
 [светлая тема](screenshots/keyboard-light.png),
 [сетка тем](screenshots/themes-grid.png),
@@ -195,7 +211,8 @@ Java-слой (mobile/android/app/src/main/java/ru/betterkb/mobile):
                     QuickActionsPanel, EmojiCatalog, PanelHost, PanelMode,
                     PanelColors, PanelTouchState
   logging/          DebugLog, DebugLogConfig, LogSink, LogcatSink,
-                    DebugLogFileSink, LogFormatter, LogEvent, LogLevel
+                    DebugLogFileSink, LogFormatter, LogEvent, LogLevel,
+                    DebugMetrics, DebugLogExportCopier, DebugLogExport
   settings/         SettingsScreenBuilder, SettingsFilter, QuickActionsDialog,
                     QuickActionsPrefs, HapticSettings
   theme/            ThemeRoles
