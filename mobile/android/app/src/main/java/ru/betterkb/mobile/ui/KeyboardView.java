@@ -90,6 +90,13 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
     private static final long EMOJI_SEARCH_DEBOUNCE_MS = 0L;
 
     private Dialog activePopover;
+    private Path dockPath;
+    private final RectF dockRect = new RectF();
+    private final float[] dockRadii = new float[8];
+    private float dockPathWidth = -1f;
+    private float dockPathHeight = -1f;
+    private String dockPathSide = "";
+    private final Path tracePath = new Path();
 
 
 
@@ -178,6 +185,7 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
     }
 
     private String effectiveOneHandedSide() {
+        if ("off".equals(oneHandedSide)) return "off";
         if (!isReady() || engine == null || !engine.flag("flag_one_handed")) return "off";
         return normalizeOneHandedSide(oneHandedSide);
     }
@@ -828,7 +836,8 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
                     : (theme.selectedFg >>> 24) != 0 ? theme.selectedFg
                     : ThemeRoles.readable(surface, theme.keyFg);
             kit.tracePaint.setColor(traceColor);
-            Path path = new Path();
+            Path path = tracePath;
+            path.reset();
             for (int i = 0; i < trace.size(); i++) {
                 float px = trace.x(i) * scaleX;
                 float py = keysTop + trace.y(i) * scaleY;
@@ -858,13 +867,30 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
     }
 
     private Path oneHandedDockPath(float width, float height, String side) {
+        if (dockPath == null) dockPath = new Path();
+        if (dockPathWidth == width && dockPathHeight == height && dockPathSide.equals(side)) {
+            return dockPath;
+        }
         float r = 14f * kit.density;
-        float[] radii = "right".equals(side)
-                ? new float[]{r, r, 0f, 0f, 0f, 0f, 0f, 0f}
-                : new float[]{0f, 0f, r, r, 0f, 0f, 0f, 0f};
-        Path path = new Path();
-        path.addRoundRect(new RectF(0f, 0f, width, height), radii, Path.Direction.CW);
-        return path;
+        float[] radii = dockRadii;
+        if ("right".equals(side)) {
+            radii[0] = r; radii[1] = r;
+            radii[2] = 0f; radii[3] = 0f;
+            radii[4] = 0f; radii[5] = 0f;
+            radii[6] = 0f; radii[7] = 0f;
+        } else {
+            radii[0] = 0f; radii[1] = 0f;
+            radii[2] = r; radii[3] = r;
+            radii[4] = 0f; radii[5] = 0f;
+            radii[6] = 0f; radii[7] = 0f;
+        }
+        dockRect.set(0f, 0f, width, height);
+        dockPath.reset();
+        dockPath.addRoundRect(dockRect, radii, Path.Direction.CW);
+        dockPathWidth = width;
+        dockPathHeight = height;
+        dockPathSide = side;
+        return dockPath;
     }
 
     private void drawOneHandedDockEdge(Canvas canvas, Path dockPath, Engine.Theme theme,

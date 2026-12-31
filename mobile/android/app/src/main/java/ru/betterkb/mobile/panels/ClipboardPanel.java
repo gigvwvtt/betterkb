@@ -22,12 +22,22 @@ import java.util.Locale;
 public final class ClipboardPanel {
     private final PanelHost host;
     private final List<RectF> cardRects = new ArrayList<>();
+    private int cardCount = 0;
     private final List<RectF> pinRects = new ArrayList<>();
+    private int pinCount = 0;
     private final List<Integer> cardEntries = new ArrayList<>();
     private final RectF pasteRect = new RectF();
     private final RectF clearRect = new RectF();
+    private final Date clipDate = new Date();
+    private final SimpleDateFormat clipTimeFormat =
+            new SimpleDateFormat("dd.MM HH:mm", Locale.getDefault());
     private float scrollY = 0f;
     private final PanelTouchState touch = new PanelTouchState();
+
+    private static void setEntry(List<Integer> list, int index, int value) {
+        if (index < list.size()) list.set(index, value);
+        else list.add(value);
+    }
 
     public ClipboardPanel(PanelHost host) {
         this.host = host;
@@ -54,9 +64,8 @@ public final class ClipboardPanel {
 
     public void drawContent(Canvas canvas, float width, Engine.Theme theme,
                             int surface, boolean darkSurface) {
-        cardRects.clear();
-        pinRects.clear();
-        cardEntries.clear();
+        cardCount = 0;
+        pinCount = 0;
         pasteRect.setEmpty();
         clearRect.setEmpty();
         KeyboardCanvas kit = host.canvas();
@@ -125,10 +134,12 @@ public final class ClipboardPanel {
         float y = listTop - scrollY;
         for (int i = 0; i < entries.size(); i++) {
             Engine.ClipboardEntry entry = entries.get(i);
-            RectF card = new RectF(margin, y, width - margin, y + cardH);
-            if (card.bottom >= listTop && card.top <= bottom) {
-                cardRects.add(new RectF(card));
-                cardEntries.add(i);
+            float cardBottom = y + cardH;
+            if (cardBottom >= listTop && y <= bottom) {
+                RectF card = KeyboardCanvas.pooledRect(cardRects, cardCount,
+                        margin, y, width - margin, cardBottom);
+                setEntry(cardEntries, cardCount, i);
+                cardCount++;
                 kit.fill.setColor(cardBg);
                 canvas.drawRoundRect(card, 10f * density, 10f * density, kit.fill);
                 if (pro && entry.pinned) {
@@ -138,10 +149,11 @@ public final class ClipboardPanel {
                 }
                 float textLeft = card.left + 10f * density;
                 float pinW = 42f * density;
-                RectF pin = new RectF(card.right - pinW - 4f * density,
+                RectF pin = KeyboardCanvas.pooledRect(pinRects, pinCount,
+                        card.right - pinW - 4f * density,
                         card.top + 4f * density, card.right - 4f * density,
                         card.bottom - 4f * density);
-                pinRects.add(new RectF(pin));
+                pinCount++;
                 float titleCy = pro ? card.top + cardH * 0.36f : card.centerY();
                 kit.textPaint.setTypeface(kit.keyFont);
                 kit.textPaint.setTextSize(13.5f * density);
@@ -195,7 +207,8 @@ public final class ClipboardPanel {
     private String formatClipTime(long timeMs) {
         if (timeMs <= 0L) return "";
         try {
-            return new SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()).format(new Date(timeMs));
+            clipDate.setTime(timeMs);
+            return clipTimeFormat.format(clipDate);
         } catch (Exception e) {
             return "";
         }
@@ -209,10 +222,10 @@ public final class ClipboardPanel {
             } else if (clearRect.contains(x, y)) {
                 touch.kind = 5;
             } else {
-                for (int i = 0; i < cardRects.size(); i++) {
+                for (int i = 0; i < cardCount; i++) {
                     if (cardRects.get(i).contains(x, y)) {
                         boolean onPin = engine().flag("flag_clipboard_pro")
-                                && i < pinRects.size() && pinRects.get(i).contains(x, y);
+                                && i < pinCount && pinRects.get(i).contains(x, y);
                         touch.kind = onPin ? 11 : 10;
                         touch.index = i;
                         break;
@@ -256,7 +269,7 @@ public final class ClipboardPanel {
                 scrollY = 0f;
                 host.invalidate();
             } else if ((kind == 10 || kind == 11) && index >= 0
-                    && index < cardEntries.size()) {
+                    && index < cardCount) {
                 int entryIdx = cardEntries.get(index);
                 if (entryIdx < 0 || entryIdx >= entries.size()) {
                     host.invalidate();

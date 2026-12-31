@@ -102,7 +102,10 @@ final class KeyboardTouchRouter {
     private int downCandidate = -1;
     private String downCandidateText = "";
     private boolean candidateLongPressed = false;
+    private boolean candidateFlickHandled = false;
     private Runnable longPressCandidate;
+    private Runnable longPressAccent;
+    private final Runnable candidateLongPressTask;
     private int pressedToolbar = -1;
     private int downToolbar = -1;
     private boolean tracking = false;
@@ -115,11 +118,12 @@ final class KeyboardTouchRouter {
     private Runnable deleteRepeat;
     private boolean accentActive = false;
     private int accentKeyIndex = -1;
+    private int pendingAccentKeyIndex = -1;
     private List<String> accentOptions = Collections.emptyList();
     private final RectF accentRect = new RectF();
+    private final Runnable accentHoldTask;
     private int pressedAccent = -1;
     private int accentCols = 1;
-    private Runnable longPressAccent;
     private Runnable longPressSpace;
     private Runnable longPressMagic;
     private boolean magicMenuOpened = false;
@@ -132,7 +136,6 @@ final class KeyboardTouchRouter {
     private float twoFingerSecondX;
     private float twoFingerSecondY;
     private boolean punctFlickHandled = false;
-    private boolean candidateFlickHandled = false;
     private boolean sideDeleteActive = false;
     private boolean sideDeleteCandidate = false;
     private float sideDeleteLastX;
@@ -143,9 +146,51 @@ final class KeyboardTouchRouter {
     private boolean contextFixPressed = false;
     private final List<RectF> toolbarRects = new ArrayList<>();
     private int toolbarRectCount = 0;
+    private Engine.Layout cachedLayout;
+    private Engine.Key[] cachedKeys = new Engine.Key[0];
 
     KeyboardTouchRouter(Host host) {
         this.host = host;
+        this.candidateLongPressTask = this::handleCandidateLongPress;
+        this.accentHoldTask = this::handleAccentHold;
+    }
+
+    private void handleCandidateLongPress() {
+        longPressCandidate = null;
+        if (candidateFlickHandled || !host.isReady()) return;
+        String word = downCandidateText;
+        if (word == null || word.isEmpty()) return;
+        int cp = word.codePointAt(0);
+        if (!Character.isLetter(cp)) return;
+        candidateLongPressed = true;
+        host.hapticLongPressTick();
+        if (host.engine().flag("flag_candidate_popover")) {
+            logPerf("candidate popover " + word);
+            host.feedback();
+            host.invalidate();
+            host.showCandidatePopover(word);
+        } else {
+            host.engine().blockWord(word);
+            logPerf("candidate forgotten " + word);
+            host.feedback();
+            host.invalidate();
+        }
+    }
+
+    private void handleAccentHold() {
+        longPressAccent = null;
+        if (!tracking || swiping || !host.isReady()) return;
+        Engine.Key key = keyAt(pendingAccentKeyIndex);
+        if (key == null) return;
+        List<String> opts;
+        if (key.kind == 14) {
+            opts = new ArrayList<>();
+            for (String symbol : PunctuationCycle.symbols()) opts.add(symbol);
+        } else {
+            opts = accents.alternatives(host.langCode(), key.label);
+            if (opts.isEmpty()) return;
+        }
+        openHoldPanel(pendingAccentKeyIndex, opts);
     }
 
     int pressedKeyIndex() { return pressedKeyIndex; }
@@ -159,26 +204,44 @@ final class KeyboardTouchRouter {
     SwipeTrace swipeTrace() { return swipeTrace; }
 
 
+    private void syncLayoutKeys() {
+        Engine.Layout layout = host.engine().layout();
+        if (layout != cachedLayout) {
+            cachedLayout = layout;
+            cachedKeys = layout.keys.toArray(new Engine.Key[layout.keys.size()]);
+        }
+    }
+
+    private Engine.Key keyAt(int index) {
+        syncLayoutKeys();
+        return index >= 0 && index < cachedKeys.length ? cachedKeys[index] : null;
+    }
+
     private int findKey(float px, float py) {
         if (!host.isReady() || py < host.stripHeight() || px < 0f || px > host.contentWidth()) return -1;
         float lx = host.toLayoutX(px);
         float ly = host.toLayoutY(py);
-        Engine.Layout layout = host.engine().layout();
+        syncLayoutKeys();
         boolean allowTopRows = host.panelMode() == PanelMode.LETTERS || host.panelShowsLetterKeys();
-        return KeyHit.find(layout.keys, lx, ly, allowTopRows);
+        return KeyHit.find(cachedKeys, lx, ly, allowTopRows);
     }
 
     private int nearestLetterKey(float px, float py) {
         if (!host.isReady() || px < 0f || px > host.contentWidth()) return -1;
-        if (host.panelMode() != PanelMode.LETTERS && !host.panelShowsLetterKeys()) return -1;
         float lx = host.toLayoutX(px);
         float ly = host.toLayoutY(py);
-        Engine.Layout layout = host.engine().layout();
+        return nearestLetterKeyAt(px, py, lx, ly);
+    }
+
+    private int nearestLetterKeyAt(float px, float py, float lx, float ly) {
+        if (!host.isReady() || px < 0f || px > host.contentWidth()) return -1;
+        if (host.panelMode() != PanelMode.LETTERS && !host.panelShowsLetterKeys()) return -1;
+        syncLayoutKeys();
         int best = -1;
         float bestD = Float.MAX_VALUE;
-        for (int i = 0; i < layout.keys.size(); i++) {
-            Engine.Key k = layout.keys.get(i);
-            if (k.kind != 1) continue;
+        for (int i = 0; i < cachedKeys.length; i++) {
+            Engine.Key k = cachedKeys[i];
+            if (k == null || k.kind != 1) continue;
             float dx = lx - k.x;
             float dy = ly - k.y;
             float d = dx * dx + dy * dy;
@@ -520,10 +583,10 @@ final class KeyboardTouchRouter {
     }
 
     void openHoldPanel(int keyIdx, List<String> options) {
-        if (!host.isReady() || keyIdx < 0 || keyIdx >= host.engine().layout().keys.size()) return;
-        if (options == null || options.isEmpty()) return;
+        if (!host.isReady() || options == null || options.isEmpty()) return;
+        Engine.Key key = keyAt(keyIdx);
+        if (key == null) return;
         host.hapticLongPressTick();
-        Engine.Key key = host.engine().layout().keys.get(keyIdx);
         accentOptions = new ArrayList<>(options);
         accentKeyIndex = keyIdx;
         accentActive = true;
@@ -578,7 +641,8 @@ final class KeyboardTouchRouter {
         pressedKeyIndex = downKeyIndex;
         tracking = downKeyIndex >= 0;
         if (downKeyIndex >= 0) {
-            host.feedbackFor(host.engine().layout().keys.get(downKeyIndex));
+            Engine.Key key = keyAt(downKeyIndex);
+            if (key != null) host.feedbackFor(key);
         }
         host.invalidate();
         return true;
@@ -638,28 +702,7 @@ final class KeyboardTouchRouter {
             downCandidateText = host.candidateStrip().candidateText(ci);
             if (host.touchExplorationEnabled()) host.announce(downCandidateText);
             host.feedback();
-            final int key = ci;
-            final String word = downCandidateText;
-            longPressCandidate = () -> {
-                longPressCandidate = null;
-                if (downCandidate != key || candidateFlickHandled || !host.isReady()) return;
-                if (word == null || word.isEmpty()) return;
-                int cp = word.codePointAt(0);
-                if (!Character.isLetter(cp)) return;
-                candidateLongPressed = true;
-                host.hapticLongPressTick();
-                if (host.engine().flag("flag_candidate_popover")) {
-                    logPerf("candidate popover " + word);
-                    host.feedback();
-                    host.invalidate();
-                    host.showCandidatePopover(word);
-                } else {
-                    host.engine().blockWord(word);
-                    logPerf("candidate forgotten " + word);
-                    host.feedback();
-                    host.invalidate();
-                }
-            };
+            longPressCandidate = candidateLongPressTask;
             handler.postDelayed(longPressCandidate, 400);
         }
         host.invalidate();
@@ -671,7 +714,13 @@ final class KeyboardTouchRouter {
         pressedKeyIndex = downKeyIndex;
         tracking = downKeyIndex >= 0;
         if (downKeyIndex < 0) return;
-        Engine.Key k = host.engine().layout().keys.get(downKeyIndex);
+        Engine.Key k = keyAt(downKeyIndex);
+        if (k == null) {
+            downKeyIndex = -1;
+            pressedKeyIndex = -1;
+            tracking = false;
+            return;
+        }
         if (host.isReady() && host.slideModifiersOn() && isSlideModifierKey(k)) {
             slideModifierCandidate = true;
         }
@@ -691,24 +740,13 @@ final class KeyboardTouchRouter {
         }
         if (accents == null) accents = Accents.get(host.context());
         if (k.kind == 1 && accents.hasAlternatives(host.langCode(), k.label)) {
-            final int keyIdx = downKeyIndex;
-            longPressAccent = () -> {
-                if (!tracking || swiping || !host.isReady() || keyIdx >= host.engine().layout().keys.size()) return;
-                Engine.Key key = host.engine().layout().keys.get(keyIdx);
-                List<String> alts = accents.alternatives(host.langCode(), key.label);
-                if (alts.isEmpty()) return;
-                openHoldPanel(keyIdx, alts);
-            };
+            pendingAccentKeyIndex = downKeyIndex;
+            longPressAccent = accentHoldTask;
             handler.postDelayed(longPressAccent, 300);
         }
         if (k.kind == 14) {
-            final int keyIdx = downKeyIndex;
-            longPressAccent = () -> {
-                if (!tracking || swiping || !host.isReady() || keyIdx >= host.engine().layout().keys.size()) return;
-                List<String> opts = new ArrayList<>();
-                for (String symbol : PunctuationCycle.symbols()) opts.add(symbol);
-                openHoldPanel(keyIdx, opts);
-            };
+            pendingAccentKeyIndex = downKeyIndex;
+            longPressAccent = accentHoldTask;
             handler.postDelayed(longPressAccent, 300);
         }
     }
@@ -795,19 +833,16 @@ final class KeyboardTouchRouter {
         float dy = y - downY;
         float moveSlop = Math.max(host.touchSlop(), 14f * host.density());
         float swipeStartSlop = moveSlop;
-        if (downKeyIndex >= 0 && downKeyIndex < host.engine().layout().keys.size()) {
-            Engine.Key startKey0 = host.engine().layout().keys.get(downKeyIndex);
-            if (startKey0.kind == 1) {
-                swipeStartSlop = Math.max(moveSlop, startKey0.w * 0.8f * host.xScale());
-            }
+        Engine.Key startKey = keyAt(downKeyIndex);
+        if (startKey != null && startKey.kind == 1) {
+            swipeStartSlop = Math.max(moveSlop, startKey.w * 0.8f * host.xScale());
         }
-        if (!swiping && downKeyIndex >= 0 && downKeyIndex < host.engine().layout().keys.size()) {
-            Engine.Key startKey1 = host.engine().layout().keys.get(downKeyIndex);
-            if (startKey1.kind != 5
+        if (!swiping && startKey != null) {
+            if (startKey.kind != 5
                     && FlickGesture.withinDuration(SystemClock.uptimeMillis() - downTime)
                     && FlickGesture.vertical(dx, dy,
-                            host.verticalFlickThreshold(startKey1, startKey1.kind == 14 ? 12f : 14f),
-                            startKey1.kind == 14 ? 1f : 1.2f)) {
+                            host.verticalFlickThreshold(startKey, startKey.kind == 14 ? 12f : 14f),
+                            startKey.kind == 14 ? 1f : 1.2f)) {
                 cancelAccentTimer();
                 cancelDeleteRepeat();
             }
@@ -895,11 +930,11 @@ final class KeyboardTouchRouter {
             }
             return changed;
         }
-        boolean holdDeleteOn = Boolean.TRUE.equals(host.engine().settings().get("holdSwipeDelete"));
-        if (swiping && !sideDeleteActive && holdDeleteOn && downKeyIndex >= 0
-                && dx < -sideDx && Math.abs(dy) < sideDy) {
-            Engine.Key startKey = host.engine().layout().keys.get(downKeyIndex);
-            if (startKey.kind != 14 && startKey.kind != 5) {
+        if (swiping && !sideDeleteActive && downKeyIndex >= 0
+                && dx < -sideDx && Math.abs(dy) < sideDy
+                && Boolean.TRUE.equals(host.engine().settings().get("holdSwipeDelete"))) {
+            Engine.Key startKey = keyAt(downKeyIndex);
+            if (startKey != null && startKey.kind != 14 && startKey.kind != 5) {
                 cancelAccentTimer();
                 sideDeleteCandidate = true;
                 sideDeleteLastX = x;
@@ -921,7 +956,8 @@ final class KeyboardTouchRouter {
             }
             return false;
         }
-        Engine.Key startKey = host.engine().layout().keys.get(downKeyIndex);
+        Engine.Key startKey = keyAt(downKeyIndex);
+        if (startKey == null) return false;
         if (startKey.kind == 5) {
             float threshold = Math.max(28f * host.density(), host.contentWidth() * 0.06f);
             if (!spaceSwipeSwitch && Math.abs(dx) > threshold && Math.abs(dx) > Math.abs(dy)) {
@@ -943,6 +979,8 @@ final class KeyboardTouchRouter {
         }
         if (startKey.kind == 1) {
             boolean changed = false;
+            float lx = host.toLayoutX(x);
+            float ly = host.toLayoutY(y);
             if (event.getPointerCount() <= 1) {
                 int hist = event.getHistorySize();
                 float offset = host.contentLeft();
@@ -950,10 +988,10 @@ final class KeyboardTouchRouter {
                     addTracePoint(host.toLayoutX(event.getHistoricalX(0, h) - offset),
                             host.toLayoutY(event.getHistoricalY(0, h)));
                 }
-                addTracePoint(host.toLayoutX(x), host.toLayoutY(y));
+                addTracePoint(lx, ly);
                 changed = true;
             }
-            int hit = nearestLetterKey(x, y);
+            int hit = nearestLetterKeyAt(x, y, lx, ly);
             if (hit >= 0 && hit != pressedKeyIndex) {
                 pressedKeyIndex = hit;
                 changed = true;
@@ -993,7 +1031,7 @@ final class KeyboardTouchRouter {
             int endKey = findKey(x, y);
             int startKey = downKeyIndex;
             resetTouch();
-            if (endKey == startKey && startKey >= 0 && startKey < host.engine().layout().keys.size()) {
+            if (endKey == startKey && startKey >= 0 && keyAt(startKey) != null) {
                 host.emojiPanel().handleSearchRowKey(startKey);
             }
             host.invalidate();
@@ -1031,8 +1069,9 @@ final class KeyboardTouchRouter {
             host.invalidate();
             return true;
         }
-        if (!punctFlickHandled && downKeyIndex >= 0 && downKeyIndex < host.engine().layout().keys.size()) {
-            Engine.Key startKey = host.engine().layout().keys.get(downKeyIndex);
+        Engine.Key dotKey = keyAt(downKeyIndex);
+        if (!punctFlickHandled && dotKey != null) {
+            Engine.Key startKey = dotKey;
             if (startKey.kind == 14 && ".".equals(startKey.label)) {
                 long duration = SystemClock.uptimeMillis() - downTime;
                 float dxUp = x - downX;
@@ -1134,15 +1173,15 @@ final class KeyboardTouchRouter {
         int chosen = pressedAccent;
         List<String> opts = accentOptions;
         int keyIdx = accentKeyIndex;
-        boolean punct = keyIdx >= 0 && keyIdx < host.engine().layout().keys.size()
-                && host.engine().layout().keys.get(keyIdx).kind == 14;
+        Engine.Key key = keyAt(keyIdx);
+        boolean punct = key != null && key.kind == 14;
         String picked = chosen >= 0 && chosen < opts.size() ? opts.get(chosen) : null;
         resetTouch();
         if (chosen >= 0 && chosen < opts.size()) {
             if (punct) host.engine().tap(opts.get(chosen));
             else host.engine().insertAccent(opts.get(chosen));
-        } else if (keyIdx >= 0 && keyIdx < host.engine().layout().keys.size()) {
-            host.engine().tap(host.engine().layout().keys.get(keyIdx).label);
+        } else if (key != null) {
+            host.engine().tap(key.label);
         }
         logPerf("hold pick key=" + keyIdx + " value=" + (picked != null ? picked : "base")
                 + " punct=" + punct);
@@ -1152,9 +1191,8 @@ final class KeyboardTouchRouter {
     }
 
     private boolean finishFlick(float x, float y) {
-        if (downKeyIndex < 0 || downKeyIndex >= host.engine().layout().keys.size()) return false;
-        Engine.Key startKey = host.engine().layout().keys.get(downKeyIndex);
-        if (startKey.kind != 1) return false;
+        Engine.Key startKey = keyAt(downKeyIndex);
+        if (startKey == null || startKey.kind != 1) return false;
         long duration = SystemClock.uptimeMillis() - downTime;
         float dxUp = x - downX;
         float dyUp = y - downY;
@@ -1201,9 +1239,9 @@ final class KeyboardTouchRouter {
         float dxUp = x - downX;
         float dyUp = y - downY;
         long swipeDuration = Math.max(1L, SystemClock.uptimeMillis() - downTime);
-        if (wasSwiping && startKey >= 0 && startKey < host.engine().layout().keys.size()) {
-            Engine.Key key = host.engine().layout().keys.get(startKey);
-            if (key.kind == 1) {
+        if (wasSwiping && startKey >= 0) {
+            Engine.Key key = keyAt(startKey);
+            if (key != null && key.kind == 1) {
                 addTracePoint(host.toLayoutX(x), host.toLayoutY(y));
                 if (FlickGesture.withinDuration(swipeDuration)
                         && FlickGesture.vertical(dxUp, dyUp, host.verticalFlickThreshold(key, 14f), 1.2f)) {
@@ -1257,14 +1295,13 @@ final class KeyboardTouchRouter {
     }
 
     private int findSlideTarget(float x, float y) {
-        if (!host.isReady() || downKeyIndex < 0 || downKeyIndex >= host.engine().layout().keys.size()) {
-            return -1;
-        }
+        if (!host.isReady()) return -1;
+        Engine.Key start = keyAt(downKeyIndex);
+        if (start == null) return -1;
         int idx = findKey(x, y);
-        if (idx < 0 || idx == downKeyIndex || idx >= host.engine().layout().keys.size()) return -1;
-        Engine.Key start = host.engine().layout().keys.get(downKeyIndex);
-        Engine.Key target = host.engine().layout().keys.get(idx);
-        if (target.label == null || target.label.isEmpty()) return -1;
+        if (idx < 0 || idx == downKeyIndex) return -1;
+        Engine.Key target = keyAt(idx);
+        if (target == null || target.label == null || target.label.isEmpty()) return -1;
         if (target.label.codePointCount(0, target.label.length()) != 1) return -1;
         int cp = target.label.codePointAt(0);
         if (start.kind == 2) {
@@ -1279,15 +1316,13 @@ final class KeyboardTouchRouter {
 
     private boolean finishSlideModifier(float x, float y) {
         int startKey = downKeyIndex;
-        boolean hasStart = startKey >= 0 && startKey < host.engine().layout().keys.size();
-        Engine.Key modKey = hasStart ? host.engine().layout().keys.get(startKey) : null;
+        Engine.Key modKey = keyAt(startKey);
         boolean fromShift = modKey != null && modKey.kind == 2;
         float dx = x - downX;
         float dy = y - downY;
         boolean moved = Math.hypot(dx, dy) > slideMoveSlop();
         int targetIdx = moved ? findSlideTarget(x, y) : -1;
-        Engine.Key target = hasStart && targetIdx >= 0 && targetIdx < host.engine().layout().keys.size()
-                ? host.engine().layout().keys.get(targetIdx) : null;
+        Engine.Key target = targetIdx >= 0 ? keyAt(targetIdx) : null;
         String modLabel = modKey != null ? modKey.label : "?";
         int modKind = modKey != null ? modKey.kind : -1;
         String targetLabel = target != null ? target.label : "";
@@ -1317,11 +1352,13 @@ final class KeyboardTouchRouter {
         boolean withinSlop = Math.hypot(dxUp, dyUp) <= tapSlop;
         boolean fire = endKey == startKey || withinSlop;
         if (!fire && host.isReady()) {
-            Engine.Key k = host.engine().layout().keys.get(startKey);
-            fire = (k.kind == 5 || k.kind == 6 || k.kind == 3 || k.kind == 2)
-                    && y >= host.stripHeight() && Math.abs(dxUp) < host.contentWidth() * 0.08f;
+            Engine.Key k = keyAt(startKey);
+            if (k != null) {
+                fire = (k.kind == 5 || k.kind == 6 || k.kind == 3 || k.kind == 2)
+                        && y >= host.stripHeight() && Math.abs(dxUp) < host.contentWidth() * 0.08f;
+            }
         }
-        Engine.Key tapped = fire ? host.engine().layout().keys.get(startKey) : null;
+        Engine.Key tapped = fire ? keyAt(startKey) : null;
         String startLabel = keyLabel(startKey);
         String endLabel = keyLabel(endKey);
         resetTouch();
@@ -1335,16 +1372,17 @@ final class KeyboardTouchRouter {
     }
 
     private void applyTapKey(int keyIdx, float x, float y) {
-        if (!host.isReady() || keyIdx < 0 || keyIdx >= host.engine().layout().keys.size()) {
-            return;
-        }
-        applyTap(host.engine().layout().keys.get(keyIdx), x, y);
+        if (!host.isReady()) return;
+        Engine.Key key = keyAt(keyIdx);
+        if (key == null) return;
+        applyTap(key, x, y);
     }
 
     private String keyLabel(int keyIdx) {
         if (keyIdx < 0 || !host.isReady()) return "";
-        if (keyIdx >= host.engine().layout().keys.size()) return "";
-        String label = host.engine().layout().keys.get(keyIdx).label;
+        Engine.Key key = keyAt(keyIdx);
+        if (key == null) return "";
+        String label = key.label;
         return label == null ? "" : label;
     }
 

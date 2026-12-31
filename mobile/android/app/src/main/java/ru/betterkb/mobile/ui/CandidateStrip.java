@@ -17,14 +17,20 @@ final class CandidateStrip {
     private static final long CANDIDATE_ANIM_MS = 120L;
 
     private final View view;
-    private final List<RectF> candidateRects = new ArrayList<>();
+    private final RectF[] candidateRects = {new RectF(), new RectF(), new RectF()};
+    private final String[] candidateTexts = new String[3];
     private int candidateRectCount = 0;
-    private final List<String> candidateTexts = new ArrayList<>();
     private final RectF contextFixRect = new RectF();
     private final List<String> animCandidates = new ArrayList<>();
     private String animFixOld = "";
     private String animFixNew = "";
+    private String animFixLabel = "";
     private long candidateAnimStart = 0L;
+    private Engine.Theme colorTheme;
+    private int colorSurface;
+    private boolean colorDark;
+    private int selectedColor;
+    private int suggestionColor;
 
     CandidateStrip(View view) {
         this.view = view;
@@ -32,14 +38,15 @@ final class CandidateStrip {
 
     void beginFrame() {
         candidateRectCount = 0;
-        candidateRects.clear();
-        candidateTexts.clear();
+        candidateTexts[0] = null;
+        candidateTexts[1] = null;
+        candidateTexts[2] = null;
         contextFixRect.setEmpty();
     }
 
     int candidateAt(float x, float y) {
         for (int i = 0; i < candidateRectCount; i++) {
-            if (candidateRects.get(i).contains(x, y)) return i;
+            if (candidateRects[i].contains(x, y)) return i;
         }
         return -1;
     }
@@ -49,7 +56,8 @@ final class CandidateStrip {
     }
 
     String candidateText(int index) {
-        return index >= 0 && index < candidateTexts.size() ? candidateTexts.get(index) : "";
+        return index >= 0 && index < candidateRectCount && candidateTexts[index] != null
+                ? candidateTexts[index] : "";
     }
 
     boolean contextFixContains(float x, float y) {
@@ -70,42 +78,56 @@ final class CandidateStrip {
               Engine.Theme theme, int surface, boolean darkSurface,
               float top, float bottom, float radiusPx) {
         List<String> candidates = engine.text().isEmpty()
-                ? Collections.emptyList() : new ArrayList<>(engine.candidates());
+                ? Collections.emptyList() : engine.candidates();
         boolean hasFix = engine.hasContextFix();
         String fixOld = hasFix ? engine.contextFixOld() : "";
         String fixNew = hasFix ? engine.contextFixNew() : "";
         long now = SystemClock.uptimeMillis();
-        if (!animFixOld.equals(fixOld) || !animFixNew.equals(fixNew)
-                || !animCandidates.equals(candidates)) {
+        boolean candidatesChanged = candidates.size() != animCandidates.size();
+        if (!candidatesChanged) {
+            for (int i = 0; i < candidates.size(); i++) {
+                if (!candidates.get(i).equals(animCandidates.get(i))) {
+                    candidatesChanged = true;
+                    break;
+                }
+            }
+        }
+        if (candidatesChanged || !animFixOld.equals(fixOld) || !animFixNew.equals(fixNew)) {
             animCandidates.clear();
             animCandidates.addAll(candidates);
             animFixOld = fixOld;
             animFixNew = fixNew;
+            animFixLabel = hasFix ? fixOld + " → " + fixNew : "";
             candidateAnimStart = now;
         }
         float animT = Math.min(1f, (now - candidateAnimStart) / (float) CANDIDATE_ANIM_MS);
         if (animT < 1f) view.postInvalidateOnAnimation();
         int animAlpha = Math.round(0.45f * 255f + 0.55f * 255f * animT);
-        int selectedColor = ThemeRoles.candidateColor(
-                theme.selectedFg, theme.keyFg, surface, darkSurface);
-        int suggestionColor = ThemeRoles.candidateColor(
-                theme.suggestionFg, theme.keyFg, surface, darkSurface);
+        if (colorTheme != theme || colorSurface != surface || colorDark != darkSurface) {
+            colorTheme = theme;
+            colorSurface = surface;
+            colorDark = darkSurface;
+            selectedColor = ThemeRoles.candidateColor(
+                    theme.selectedFg, theme.keyFg, surface, darkSurface);
+            suggestionColor = ThemeRoles.candidateColor(
+                    theme.suggestionFg, theme.keyFg, surface, darkSurface);
+        }
         String left = candidates.size() > 1 ? candidates.get(candidates.size() - 1) : "";
         String center = candidates.isEmpty() ? "" : candidates.get(0);
         String right = candidates.size() > 1 ? candidates.get(1) : "";
-        String[] slots = {left, center, right};
         float density = kit.density;
         float margin = 6f * density;
         float gap = 3f * density;
         float slotW = (width - margin * 2f - gap * 2f) / 3f;
-        candidateRects.clear();
+        candidateRectCount = 0;
         for (int i = 0; i < 3; i++) {
-            String text = slots[i];
+            String text = i == 0 ? left : i == 1 ? center : right;
             if (text == null || text.isEmpty()) continue;
             float leftX = margin + i * (slotW + gap);
-            RectF r = new RectF(leftX, top, leftX + slotW, bottom);
-            candidateRects.add(r);
-            candidateTexts.add(text);
+            int slot = candidateRectCount++;
+            RectF r = candidateRects[slot];
+            candidateTexts[slot] = text;
+            r.set(leftX, top, leftX + slotW, bottom);
             kit.textPaint.setTypeface(i == 1 ? kit.boldFont : kit.keyFont);
             kit.textPaint.setTextSize(17f * density);
             kit.textPaint.setTextAlign(android.graphics.Paint.Align.CENTER);
@@ -116,17 +138,15 @@ final class CandidateStrip {
             kit.drawCentered(canvas, text, r.centerX(), r.centerY(), kit.textPaint);
             canvas.restore();
         }
-        candidateRectCount = candidateRects.size();
         if (hasFix) {
-            String fixLabel = engine.contextFixOld() + " → " + engine.contextFixNew();
+            String fixLabel = animFixLabel;
             kit.textPaint.setTypeface(kit.keyFont);
             kit.textPaint.setTextSize(14f * density);
             kit.textPaint.setTextAlign(android.graphics.Paint.Align.LEFT);
             float tw = kit.textPaint.measureText(fixLabel);
             float cw = Math.min(tw + 20f * density, 180f * density);
-            RectF r = new RectF(6f * density, top + 2f * density,
-                    6f * density + cw, bottom - 2f * density);
-            contextFixRect.set(r);
+            RectF r = contextFixRect;
+            r.set(6f * density, top + 2f * density, 6f * density + cw, bottom - 2f * density);
             int pill = KeyboardCanvas.solidOrFallback(theme.actionBg,
                     ThemeRoles.keycapFallback(surface, theme.keyFg, darkSurface), surface);
             kit.fill.setColor(pill);

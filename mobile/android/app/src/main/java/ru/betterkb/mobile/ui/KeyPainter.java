@@ -24,9 +24,117 @@ final class KeyPainter {
     private static final String ICON_MIC = "\ue61d";
 
     private final KeyboardCanvas kit;
+    private final RectF accentCell = new RectF();
+
+    private Engine.Theme paletteTheme;
+    private ThemeRoles.Metrics paletteMetrics;
+    private int paletteSurface;
+    private boolean paletteDark;
+
+    private int palLetterBg;
+    private int palLetterBgPressed;
+    private int palButtonBg;
+    private int palButtonBgPressed;
+    private int palShiftOnBg;
+    private int palShiftOnBgPressed;
+    private int palEnterBg;
+    private int palEnterBgPressed;
+    private int palSpaceBg;
+    private int palSpaceBgPressed;
+
+    private int palLetterFg;
+    private int palLetterFgPressed;
+    private int palButtonFg;
+    private int palButtonFgPressed;
+    private int palShiftOnFg;
+    private int palShiftOnFgPressed;
+    private int palEnterFg;
+    private int palEnterFgPressed;
+    private int palSpaceFg;
+    private int palSpaceFgPressed;
+    private int palKeyOnSurface;
+    private int palButtonOnSurface;
+    private int palActionOnSurface;
+    private int palSpaceOnSurface;
+    private int palHintOnLetter;
+    private int palHintOnLetterPressed;
+    private int palHintOnSurface;
 
     KeyPainter(KeyboardCanvas kit) {
         this.kit = kit;
+    }
+
+    private void ensurePalette(Engine.Theme theme, ThemeRoles.Metrics metrics,
+                               int surface, boolean darkSurface) {
+        if (paletteTheme == theme && paletteMetrics == metrics
+                && paletteSurface == surface && paletteDark == darkSurface) {
+            return;
+        }
+        paletteTheme = theme;
+        paletteMetrics = metrics;
+        paletteSurface = surface;
+        paletteDark = darkSurface;
+        int keycapFallback = ThemeRoles.keycapFallback(surface, theme.keyFg, darkSurface);
+        int buttonFallback = ThemeRoles.buttonFallback(surface, theme.keyFg, darkSurface);
+        int spaceFallback = ThemeRoles.spaceFallback(surface, theme.keyFg, darkSurface);
+        int actionButton = KeyboardCanvas.solidOrFallback(
+                theme.actionBg, buttonFallback, surface);
+        int actionKeycap = KeyboardCanvas.solidOrFallback(
+                theme.actionBg, keycapFallback, surface);
+        palLetterBg = KeyboardCanvas.solidOrFallback(theme.keyBg, keycapFallback, surface);
+        palButtonBg = KeyboardCanvas.solidOrFallback(theme.buttonBg, buttonFallback, surface);
+        palSpaceBg = KeyboardCanvas.solidOrFallback(theme.spaceBg, spaceFallback, surface);
+        palShiftOnBg = actionButton;
+        palEnterBg = actionKeycap;
+        palLetterBgPressed = ThemeRoles.pressedBg(
+                palLetterBg, theme.hoverBg, theme.actionBg, surface);
+        palButtonBgPressed = ThemeRoles.pressedBg(
+                palButtonBg, theme.hoverBg, theme.actionBg, surface);
+        palShiftOnBgPressed = ThemeRoles.pressedBg(
+                actionButton, theme.hoverBg, theme.actionBg, surface);
+        palEnterBgPressed = ThemeRoles.pressedBg(
+                actionKeycap, theme.hoverBg, theme.actionBg, surface);
+        palSpaceBgPressed = ThemeRoles.pressedBg(
+                palSpaceBg, theme.hoverBg, theme.actionBg, surface);
+
+        palLetterFg = labelColor(palLetterBg, theme.keyFg, theme, darkSurface);
+        palLetterFgPressed = labelColor(palLetterBgPressed, theme.keyFg, theme, darkSurface);
+        palButtonFg = labelColor(palButtonBg, theme.buttonFg, theme, darkSurface);
+        palButtonFgPressed = labelColor(palButtonBgPressed, theme.buttonFg, theme, darkSurface);
+        palShiftOnFg = labelColor(palShiftOnBg, theme.actionFg, theme, darkSurface);
+        palShiftOnFgPressed = labelColor(
+                palShiftOnBgPressed, theme.actionFg, theme, darkSurface);
+        palEnterFg = labelColor(palEnterBg, theme.buttonFg, theme, darkSurface);
+        palEnterFgPressed = labelColor(palEnterBgPressed, theme.buttonFg, theme, darkSurface);
+        palSpaceFg = labelColor(palSpaceBg, theme.spaceFg, theme, darkSurface);
+        palSpaceFgPressed = labelColor(palSpaceBgPressed, theme.spaceFg, theme, darkSurface);
+        palKeyOnSurface = labelColor(surface, theme.keyFg, theme, darkSurface);
+        palButtonOnSurface = labelColor(surface, theme.buttonFg, theme, darkSurface);
+        palActionOnSurface = labelColor(surface, theme.actionFg, theme, darkSurface);
+        palSpaceOnSurface = labelColor(surface, theme.spaceFg, theme, darkSurface);
+        int hintColor = ThemeRoles.hintColor(theme.keyFg, theme.suggestionFg);
+        palHintOnLetter = KeyboardCanvas.readableOn(palLetterBg, hintColor, theme);
+        palHintOnLetterPressed = KeyboardCanvas.readableOn(
+                palLetterBgPressed, hintColor, theme);
+        palHintOnSurface = KeyboardCanvas.readableOn(surface, hintColor, theme);
+    }
+
+    private static int labelColor(int bg, int preferred, Engine.Theme theme,
+                                  boolean darkSurface) {
+        if ((preferred >>> 24) == 0) {
+            preferred = darkSurface ? 0xFFFFFFFF : 0xFF111827;
+        }
+        return KeyboardCanvas.readableOn(bg, preferred, theme);
+    }
+
+    private static int preferredColor(Engine engine, Engine.Key key, Engine.Theme theme) {
+        switch (key.kind) {
+            case 1: return theme.keyFg;
+            case 2: return engine.shiftActive() ? theme.actionFg : theme.buttonFg;
+            case 3: return theme.buttonFg;
+            case 5: return theme.spaceFg;
+            default: return theme.buttonFg;
+        }
     }
 
     void drawKeys(Canvas canvas, Engine engine, Engine.Layout layout, Engine.Theme theme,
@@ -37,6 +145,8 @@ final class KeyPainter {
                   float radiusPx, float insetX, float insetY, int keyShadow,
                   PunctuationCycle punctuation, String spaceLabelMode) {
         float density = kit.density;
+        ensurePalette(theme, metrics, surface, darkSurface);
+        boolean shiftOn = engine.shiftActive();
         for (int i = 0; i < layout.keys.size(); i++) {
             Engine.Key key = layout.keys.get(i);
             if (!lettersPanel && !showLetterKeys && key.y < 400f) continue;
@@ -59,8 +169,61 @@ final class KeyPainter {
             } else {
                 drawCap = metrics.buttonKeycaps || pressed;
             }
-            int bg = drawCap ? keyBackground(engine, key, theme, pressed, surface, darkSurface)
-                    : surface;
+            int bg;
+            int fg;
+            int hintFg;
+            if (key.kind == 1) {
+                if (drawCap) {
+                    bg = pressed ? palLetterBgPressed : palLetterBg;
+                    fg = pressed ? palLetterFgPressed : palLetterFg;
+                    hintFg = pressed ? palHintOnLetterPressed : palHintOnLetter;
+                } else {
+                    bg = surface;
+                    fg = palKeyOnSurface;
+                    hintFg = palHintOnSurface;
+                }
+            } else if (key.kind == 5) {
+                if (drawCap) {
+                    bg = pressed ? palSpaceBgPressed : palSpaceBg;
+                    fg = pressed ? palSpaceFgPressed : palSpaceFg;
+                } else {
+                    bg = surface;
+                    fg = palSpaceOnSurface;
+                }
+                hintFg = 0;
+            } else if (key.kind == 2) {
+                if (drawCap) {
+                    if (shiftOn) {
+                        bg = pressed ? palShiftOnBgPressed : palShiftOnBg;
+                        fg = pressed ? palShiftOnFgPressed : palShiftOnFg;
+                    } else {
+                        bg = pressed ? palButtonBgPressed : palButtonBg;
+                        fg = pressed ? palButtonFgPressed : palButtonFg;
+                    }
+                } else {
+                    bg = surface;
+                    fg = shiftOn ? palActionOnSurface : palButtonOnSurface;
+                }
+                hintFg = 0;
+            } else if (key.kind == 3) {
+                if (drawCap) {
+                    bg = pressed ? palEnterBgPressed : palEnterBg;
+                    fg = pressed ? palEnterFgPressed : palEnterFg;
+                } else {
+                    bg = surface;
+                    fg = palButtonOnSurface;
+                }
+                hintFg = 0;
+            } else {
+                if (drawCap) {
+                    bg = pressed ? palButtonBgPressed : palButtonBg;
+                    fg = pressed ? palButtonFgPressed : palButtonFg;
+                } else {
+                    bg = surface;
+                    fg = palButtonOnSurface;
+                }
+                hintFg = 0;
+            }
             if (drawCap) {
                 if (metrics.shadowHeightDp > 0f && !metrics.outline) {
                     float sh = metrics.shadowHeightDp * density;
@@ -77,7 +240,7 @@ final class KeyPainter {
                     canvas.drawRoundRect(rect, radiusPx, radiusPx, kit.strokePaint);
                 }
             }
-            drawLabel(canvas, engine, key, rect, theme, bg, false, darkSurface,
+            drawLabel(canvas, engine, key, rect, theme, fg, hintFg, shiftOn,
                     punctuation, spaceLabelMode);
         }
     }
@@ -112,7 +275,14 @@ final class KeyPainter {
                 left + popW + 0.5f * density, top + popH + 1.25f * density, r, r, kit.fill);
         kit.fill.setColor(bg);
         canvas.drawRoundRect(rect, r, r, kit.fill);
-        drawLabel(canvas, engine, key, rect, theme, bg, true, darkSurface,
+        int preferred = preferredColor(engine, key, theme);
+        if ((theme.hoverFg >>> 24) != 0) preferred = theme.hoverFg;
+        int fg = labelColor(bg, preferred, theme, darkSurface);
+        int hintFg = key.kind == 1
+                ? KeyboardCanvas.readableOn(bg,
+                        ThemeRoles.hintColor(theme.keyFg, theme.suggestionFg), theme)
+                : 0;
+        drawLabel(canvas, engine, key, rect, theme, fg, hintFg, engine.shiftActive(),
                 punctuation, spaceLabelMode);
     }
 
@@ -155,7 +325,8 @@ final class KeyPainter {
         for (int i = 0; i < n; i++) {
             int row = i / cols;
             int col = i % cols;
-            RectF cell = new RectF(accentRect.left + col * cw, accentRect.top + row * ch,
+            RectF cell = accentCell;
+            cell.set(accentRect.left + col * cw, accentRect.top + row * ch,
                     accentRect.left + (col + 1) * cw, accentRect.top + (row + 1) * ch);
             if (i == pressedAccent) {
                 kit.fill.setColor(selectedBg);
@@ -166,72 +337,29 @@ final class KeyPainter {
         }
     }
 
-    private int keyBackground(Engine engine, Engine.Key key, Engine.Theme theme, boolean pressed,
-                              int surface, boolean darkSurface) {
-        int bg;
-        switch (key.kind) {
-            case 1: // Letter
-                bg = KeyboardCanvas.solidOrFallback(theme.keyBg,
-                        ThemeRoles.keycapFallback(surface, theme.keyFg, darkSurface), surface);
-                break;
-            case 2: // Shift
-                bg = KeyboardCanvas.solidOrFallback(
-                        engine.shiftActive() ? theme.actionBg : theme.buttonBg,
-                        ThemeRoles.buttonFallback(surface, theme.keyFg, darkSurface), surface);
-                break;
-            case 3: // Enter
-                bg = KeyboardCanvas.solidOrFallback(theme.actionBg,
-                        ThemeRoles.keycapFallback(surface, theme.keyFg, darkSurface), surface);
-                break;
-            case 5: // Space
-                bg = KeyboardCanvas.solidOrFallback(theme.spaceBg,
-                        ThemeRoles.spaceFallback(surface, theme.keyFg, darkSurface), surface);
-                break;
-            case 6: // Delete
-            case 15: // Numbers
-            case 17: // Action (ABC/symbols/mic)
-            case 13: // Magic comma
-            case 14: // Punctuation
-            default:
-                bg = KeyboardCanvas.solidOrFallback(theme.buttonBg,
-                        ThemeRoles.buttonFallback(surface, theme.keyFg, darkSurface), surface);
-                break;
-        }
-        if (pressed) {
-            bg = ThemeRoles.pressedBg(bg, theme.hoverBg, theme.actionBg, surface);
-        }
-        return bg;
-    }
-
     private void drawLabel(Canvas canvas, Engine engine, Engine.Key key, RectF r,
-                           Engine.Theme theme, int bg, boolean hover, boolean darkSurface,
+                           Engine.Theme theme, int fg, int hintFg, boolean shift,
                            PunctuationCycle punctuation, String spaceLabelMode) {
         String label = key.label;
         String shown;
         float density = kit.density;
         float size = 22f * density;
         Typeface tf = kit.keyFont;
-        int preferred;
         switch (key.kind) {
             case 1: // Letter
-                boolean shift = engine.shiftActive();
                 shown = shift ? key.labelUpper : key.labelLower;
                 size = Math.min(24f * density, r.height() * 0.50f);
                 tf = kit.keyFont;
-                preferred = theme.keyFg;
                 break;
             case 2: // Shift
-                boolean shiftOn = engine.shiftActive();
-                shown = shiftOn ? ICON_SHIFT_ON : ICON_SHIFT_OFF;
+                shown = shift ? ICON_SHIFT_ON : ICON_SHIFT_OFF;
                 size = 22f * density;
                 tf = kit.iconFont;
-                preferred = shiftOn ? theme.actionFg : theme.buttonFg;
                 break;
             case 3: // Enter
                 shown = ICON_ENTER;
                 size = 22f * density;
                 tf = kit.iconFont;
-                preferred = theme.buttonFg;
                 break;
             case 5: // Space
                 if ("off".equals(spaceLabelMode)) {
@@ -243,31 +371,26 @@ final class KeyPainter {
                 }
                 size = 13f * density;
                 tf = kit.boldFont;
-                preferred = theme.spaceFg;
                 break;
             case 6: // Delete
                 shown = ICON_BACKSPACE;
                 size = 22f * density;
                 tf = kit.iconFont;
-                preferred = theme.buttonFg;
                 break;
             case 15: // Numbers
                 shown = ICON_NUMBERS;
                 size = 20f * density;
                 tf = kit.iconFont;
-                preferred = theme.buttonFg;
                 break;
             case 13: // Magic / emoji key
                 shown = ICON_EMOJI;
                 size = 22f * density;
                 tf = kit.iconFont;
-                preferred = theme.buttonFg;
                 break;
             case 14: // Punctuation (period cycles through signs on flick)
                 shown = punctuation.isPeriodKey(label) ? punctuation.current() : label;
                 size = 22f * density;
                 tf = kit.keyFont;
-                preferred = theme.buttonFg;
                 break;
             case 17: // Action
                 if ("ABC".equals(label)) {
@@ -287,30 +410,23 @@ final class KeyPainter {
                     tf = kit.boldFont;
                     size = 16f * density;
                 }
-                preferred = theme.buttonFg;
                 break;
             default:
                 shown = label;
                 size = key.w > 60f ? 18f * density : 21f * density;
                 tf = kit.keyFont;
-                preferred = theme.buttonFg;
                 break;
-        }
-        if (hover && (theme.hoverFg >>> 24) != 0) preferred = theme.hoverFg;
-        if ((preferred >>> 24) == 0) {
-            preferred = darkSurface ? 0xFFFFFFFF : 0xFF111827;
         }
         kit.textPaint.setTypeface(tf);
         kit.textPaint.setTextSize(size);
         kit.textPaint.setTextAlign(Paint.Align.CENTER);
-        kit.textPaint.setColor(KeyboardCanvas.readableOn(bg, preferred, theme));
+        kit.textPaint.setColor(fg);
         kit.drawCentered(canvas, shown, r.centerX(), r.centerY(), kit.textPaint);
         if (key.kind == 1 && key.hint != null && !key.hint.isEmpty()) {
             kit.textPaint.setTypeface(kit.keyFont);
             kit.textPaint.setTextSize(11f * density);
             kit.textPaint.setTextAlign(Paint.Align.RIGHT);
-            int hintColor = ThemeRoles.hintColor(theme.keyFg, theme.suggestionFg);
-            kit.textPaint.setColor(KeyboardCanvas.readableOn(bg, hintColor, theme));
+            kit.textPaint.setColor(hintFg);
             canvas.drawText(key.hint, r.right - 5f * density, r.top + 14f * density, kit.textPaint);
         }
     }

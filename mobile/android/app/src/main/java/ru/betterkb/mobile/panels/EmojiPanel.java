@@ -25,14 +25,60 @@ public final class EmojiPanel {
     private String query = "";
     private int searchLang = 0;
     private final List<RectF> gridRects = new ArrayList<>();
+    private int gridCount = 0;
     private final List<String> gridTexts = new ArrayList<>();
     private final List<RectF> tabRects = new ArrayList<>();
+    private int tabCount = 0;
     private final List<RectF> miniRects = new ArrayList<>();
+    private int miniCount = 0;
     private final List<String> miniLabels = new ArrayList<>();
     private final List<RectF> ribbonRects = new ArrayList<>();
+    private int ribbonCount = 0;
     private final List<String> ribbonTexts = new ArrayList<>();
     private final RectF searchRect = new RectF();
     private final PanelTouchState touch = new PanelTouchState();
+    private String searchHint = "";
+    private Engine.Theme paletteTheme;
+    private int paletteSurface;
+    private boolean paletteDark;
+    private int palAccentBg;
+    private int palButtonBg;
+    private int palKeyBg;
+    private int palAccentFg;
+    private int palButtonFg;
+    private int palKeyFg;
+    private int palSelectedFg;
+    private int palSuggestionFg;
+    private static final String LABEL_RU = "RU";
+    private static final String LABEL_EN = "EN";
+    private static final String LABEL_SPACE = "space";
+    private static final String LABEL_BACKSPACE = "\u232b";
+    private static final String ROW_RU_0 = "йцукенгшщзх";
+    private static final String ROW_RU_1 = "фывапролджэ";
+    private static final String ROW_RU_2 = "ячсмитьбю";
+    private static final String ROW_EN_0 = "qwertyuiop";
+    private static final String ROW_EN_1 = "asdfghjkl";
+    private static final String ROW_EN_2 = "zxcvbnm";
+    private static final String[][] RU_CHARS = splitRows(ROW_RU_0, ROW_RU_1, ROW_RU_2);
+    private static final String[][] EN_CHARS = splitRows(ROW_EN_0, ROW_EN_1, ROW_EN_2);
+    private static final float[] BOTTOM_WEIGHTS = {0.20f, 0.55f, 0.25f};
+
+    private static String[][] splitRows(String... rows) {
+        String[][] out = new String[rows.length][];
+        for (int r = 0; r < rows.length; r++) {
+            String row = rows[r];
+            out[r] = new String[row.length()];
+            for (int i = 0; i < row.length(); i++) {
+                out[r][i] = row.substring(i, i + 1);
+            }
+        }
+        return out;
+    }
+
+    private static void setText(List<String> list, int index, String value) {
+        if (index < list.size()) list.set(index, value);
+        else list.add(value);
+    }
 
     public EmojiPanel(PanelHost host) {
         this.host = host;
@@ -63,6 +109,25 @@ public final class EmojiPanel {
         return ready() && engine().flag("flag_emoji_search_row") && !splitEnabled();
     }
 
+    private void ensurePalette(Engine.Theme theme, int surface, boolean darkSurface) {
+        if (paletteTheme == theme && paletteSurface == surface && paletteDark == darkSurface) {
+            return;
+        }
+        paletteTheme = theme;
+        paletteSurface = surface;
+        paletteDark = darkSurface;
+        palAccentBg = PanelColors.accentBg(theme, surface, darkSurface);
+        palButtonBg = PanelColors.buttonBg(theme, surface, darkSurface);
+        palKeyBg = PanelColors.keyBg(theme, surface, darkSurface);
+        palAccentFg = KeyboardCanvas.readableOn(palAccentBg, theme.actionFg, theme);
+        palButtonFg = KeyboardCanvas.readableOn(palButtonBg, theme.buttonFg, theme);
+        palKeyFg = KeyboardCanvas.readableOn(palKeyBg, theme.keyFg, theme);
+        palSelectedFg = ThemeRoles.candidateColor(
+                theme.selectedFg, theme.keyFg, surface, darkSurface);
+        palSuggestionFg = ThemeRoles.candidateColor(
+                theme.suggestionFg, theme.keyFg, surface, darkSurface);
+    }
+
     public boolean searchAvailable() {
         return splitEnabled() || rowEnabled();
     }
@@ -72,6 +137,7 @@ public final class EmojiPanel {
     }
 
     public void onReloadFromState() {
+        searchHint = "";
         if (host.panelMode() == PanelMode.EMOJI && !searchAvailable()) searchActive = false;
         refreshItems();
     }
@@ -209,29 +275,27 @@ public final class EmojiPanel {
         beginFrame();
         KeyboardCanvas kit = kit();
         if (!searchAvailable()) return;
+        ensurePalette(theme, surface, darkSurface);
         float margin = 6f * kit.density;
-        RectF pill = new RectF(margin, 4f * kit.density, width - margin,
+        RectF pill = searchRect;
+        pill.set(margin, 4f * kit.density, width - margin,
                 host.stripHeight() - 4f * kit.density);
-        searchRect.set(pill);
-        int bg = PanelColors.buttonBg(theme, surface, darkSurface);
-        kit.fill.setColor(bg);
+        kit.fill.setColor(palButtonBg);
         canvas.drawRoundRect(pill, pill.height() / 2f, pill.height() / 2f, kit.fill);
-        int fg = KeyboardCanvas.readableOn(bg, theme.buttonFg, theme);
         kit.textPaint.setTypeface(kit.keyFont);
         kit.textPaint.setTextSize(13.5f * kit.density);
         kit.textPaint.setTextAlign(Paint.Align.LEFT);
-        kit.textPaint.setColor(searchActive ? fg : ThemeRoles.candidateColor(
-                theme.suggestionFg, theme.keyFg, surface, darkSurface));
-        String label = searchActive
-                ? (query.isEmpty() ? host.context().getString(R.string.emoji_search_hint) : query)
-                : host.context().getString(R.string.emoji_search_hint);
+        kit.textPaint.setColor(searchActive ? palButtonFg : palSuggestionFg);
+        if (searchHint.isEmpty()) {
+            searchHint = host.context().getString(R.string.emoji_search_hint);
+        }
+        String label = searchActive && !query.isEmpty() ? query : searchHint;
         kit.drawCenteredLeft(canvas, label, pill.left + 14f * kit.density,
                 pill.centerY(), kit.textPaint);
         if (searchActive) {
             float tw = kit.textPaint.measureText(label);
             float cx = pill.left + 14f * kit.density + tw + 2f * kit.density;
-            kit.textPaint.setColor(ThemeRoles.candidateColor(
-                    theme.selectedFg, theme.keyFg, surface, darkSurface));
+            kit.textPaint.setColor(palSelectedFg);
             canvas.drawRect(cx, pill.top + 6f * kit.density, cx + 1.5f * kit.density,
                     pill.bottom - 6f * kit.density, kit.textPaint);
         }
@@ -239,14 +303,12 @@ public final class EmojiPanel {
 
     public void drawContent(Canvas canvas, float width, Engine.Theme theme,
                             int surface, boolean darkSurface) {
-        gridRects.clear();
-        gridTexts.clear();
-        tabRects.clear();
-        miniRects.clear();
-        miniLabels.clear();
-        ribbonRects.clear();
-        ribbonTexts.clear();
+        gridCount = 0;
+        tabCount = 0;
+        miniCount = 0;
+        ribbonCount = 0;
         warmCatalog();
+        ensurePalette(theme, surface, darkSurface);
         KeyboardCanvas kit = kit();
         boolean split = searchActive && splitEnabled();
         float stripH = host.stripHeight();
@@ -260,8 +322,7 @@ public final class EmojiPanel {
             float cellW = (width - 12f * kit.density) / cols;
             float cellH = (gridBottom - gridTop) / gridRows;
             int start = page * per;
-            int color = KeyboardCanvas.readableOn(
-                    PanelColors.keyBg(theme, surface, darkSurface), theme.keyFg, theme);
+            int color = palKeyFg;
             kit.textPaint.setTypeface(Typeface.DEFAULT);
             kit.textPaint.setTextAlign(Paint.Align.CENTER);
             kit.textPaint.setTextSize(22f * kit.density);
@@ -270,12 +331,12 @@ public final class EmojiPanel {
                 int col = i % cols;
                 int row = i / cols;
                 float l = 6f * kit.density + col * cellW;
-                RectF r = new RectF(l, gridTop + row * cellH, l + cellW,
-                        gridTop + (row + 1) * cellH);
-                gridRects.add(new RectF(r));
-                String emoji = items.get(start + i);
-                gridTexts.add(emoji);
-                kit.drawCentered(canvas, emoji, r.centerX(), r.centerY(), kit.textPaint);
+                RectF r = KeyboardCanvas.pooledRect(gridRects, gridCount,
+                        l, gridTop + row * cellH, l + cellW, gridTop + (row + 1) * cellH);
+                setText(gridTexts, gridCount, items.get(start + i));
+                gridCount++;
+                kit.drawCentered(canvas, items.get(start + i), r.centerX(), r.centerY(),
+                        kit.textPaint);
             }
             drawPageDots(canvas, width, theme, surface, darkSurface, gridBottom - 3f * kit.density);
             // compact query keyboard
@@ -283,26 +344,25 @@ public final class EmojiPanel {
             float keysBottom = panelBottom;
             int rowsCount = 4;
             float rowH = (keysBottom - keysTop) / rowsCount;
-            String[] letterRows = searchLang == 0
-                    ? new String[]{"йцукенгшщзх", "фывапролджэ", "ячсмитьбю"}
-                    : new String[]{"qwertyuiop", "asdfghjkl", "zxcvbnm"};
-            int kbBg = PanelColors.keyBg(theme, surface, darkSurface);
-            int btnBg = PanelColors.buttonBg(theme, surface, darkSurface);
-            int kbFg = KeyboardCanvas.readableOn(kbBg, theme.keyFg, theme);
-            int btnFg = KeyboardCanvas.readableOn(btnBg, theme.buttonFg, theme);
+            String[][] letterRows = searchLang == 0 ? RU_CHARS : EN_CHARS;
+            int kbBg = palKeyBg;
+            int btnBg = palButtonBg;
+            int kbFg = palKeyFg;
+            int btnFg = palButtonFg;
             for (int row = 0; row < 3; row++) {
-                String chars = letterRows[row];
-                int n = chars.length();
+                String[] chars = letterRows[row];
+                int n = chars.length;
                 float cw = (width - 4f * kit.density) / n;
                 for (int i = 0; i < n; i++) {
-                    String ch = chars.substring(i, i + 1);
+                    String ch = chars[i];
                     float l = 2f * kit.density + i * cw;
-                    RectF r = new RectF(l + 1f * kit.density,
+                    RectF r = KeyboardCanvas.pooledRect(miniRects, miniCount,
+                            l + 1f * kit.density,
                             keysTop + row * rowH + 1.5f * kit.density,
                             l + cw - 1f * kit.density,
                             keysTop + (row + 1) * rowH - 1.5f * kit.density);
-                    miniRects.add(new RectF(r));
-                    miniLabels.add(ch);
+                    setText(miniLabels, miniCount, ch);
+                    miniCount++;
                     kit.fill.setColor(kbBg);
                     canvas.drawRoundRect(r, 6f * kit.density, 6f * kit.density, kit.fill);
                     kit.textPaint.setTypeface(kit.keyFont);
@@ -313,18 +373,19 @@ public final class EmojiPanel {
                 }
             }
             // bottom query row: [lang] [space] [backspace]
-            float[] weights = {0.20f, 0.55f, 0.25f};
-            String[] labels = {searchLang == 0 ? "RU" : "EN", "space", "⌫"};
             float x = 2f * kit.density;
             float avail = width - 4f * kit.density;
             for (int i = 0; i < 3; i++) {
-                float w = avail * weights[i];
-                RectF r = new RectF(x + 1f * kit.density,
+                float w = avail * BOTTOM_WEIGHTS[i];
+                RectF r = KeyboardCanvas.pooledRect(miniRects, miniCount,
+                        x + 1f * kit.density,
                         keysTop + 3 * rowH + 1.5f * kit.density,
                         x + w - 1f * kit.density,
                         keysTop + 4 * rowH - 1.5f * kit.density);
-                miniRects.add(new RectF(r));
-                miniLabels.add(labels[i]);
+                String label = i == 0 ? (searchLang == 0 ? LABEL_RU : LABEL_EN)
+                        : i == 1 ? LABEL_SPACE : LABEL_BACKSPACE;
+                setText(miniLabels, miniCount, label);
+                miniCount++;
                 boolean last = i == 2;
                 kit.fill.setColor(last ? btnBg : kbBg);
                 canvas.drawRoundRect(r, 6f * kit.density, 6f * kit.density, kit.fill);
@@ -332,7 +393,7 @@ public final class EmojiPanel {
                 kit.textPaint.setTextSize(last ? 18f * kit.density : 13f * kit.density);
                 kit.textPaint.setTextAlign(Paint.Align.CENTER);
                 kit.textPaint.setColor(last ? btnFg : kbFg);
-                kit.drawCentered(canvas, labels[i], r.centerX(), r.centerY(), kit.textPaint);
+                kit.drawCentered(canvas, label, r.centerX(), r.centerY(), kit.textPaint);
                 x += w;
             }
             kit.textPaint.setAlpha(255);
@@ -345,14 +406,15 @@ public final class EmojiPanel {
         int catCount = Math.max(1, catalog.categoryCount());
         float tabGap = 3f * kit.density;
         float tabW = (width - 12f * kit.density - tabGap * (catCount - 1)) / catCount;
-        int accent = PanelColors.accentBg(theme, surface, darkSurface);
-        int btnBg = PanelColors.buttonBg(theme, surface, darkSurface);
-        int accentFg = KeyboardCanvas.readableOn(accent, theme.actionFg, theme);
-        int btnFg = KeyboardCanvas.readableOn(btnBg, theme.buttonFg, theme);
+        int accent = palAccentBg;
+        int btnBg = palButtonBg;
+        int accentFg = palAccentFg;
+        int btnFg = palButtonFg;
         for (int i = 0; i < catCount; i++) {
             float l = 6f * kit.density + i * (tabW + tabGap);
-            RectF r = new RectF(l, tabsTop, l + tabW, tabsBottom);
-            tabRects.add(new RectF(r));
+            RectF r = KeyboardCanvas.pooledRect(tabRects, tabCount,
+                    l, tabsTop, l + tabW, tabsBottom);
+            tabCount++;
             boolean sel = i == category && !searchActive;
             kit.fill.setColor(sel ? accent : btnBg);
             canvas.drawRoundRect(r, tabH / 2f, tabH / 2f, kit.fill);
@@ -372,8 +434,7 @@ public final class EmojiPanel {
         float cellW = width / cols;
         float cellH = (gridBottom - gridTop) / rows;
         int start = page * per;
-        int fg = KeyboardCanvas.readableOn(
-                PanelColors.keyBg(theme, surface, darkSurface), theme.keyFg, theme);
+        int fg = palKeyFg;
         kit.textPaint.setTypeface(Typeface.DEFAULT);
         kit.textPaint.setTextAlign(Paint.Align.CENTER);
         kit.textPaint.setTextSize(24f * kit.density);
@@ -382,11 +443,11 @@ public final class EmojiPanel {
             int col = i % cols;
             int row = i / cols;
             float l = col * cellW;
-            RectF r = new RectF(l, gridTop + row * cellH, l + cellW,
-                    gridTop + (row + 1) * cellH);
-            gridRects.add(new RectF(r));
+            RectF r = KeyboardCanvas.pooledRect(gridRects, gridCount,
+                    l, gridTop + row * cellH, l + cellW, gridTop + (row + 1) * cellH);
             String emoji = items.get(start + i);
-            gridTexts.add(emoji);
+            setText(gridTexts, gridCount, emoji);
+            gridCount++;
             kit.drawCentered(canvas, emoji, r.centerX(), r.centerY(), kit.textPaint);
         }
         drawPageDots(canvas, width, theme, surface, darkSurface, gridBottom - 2f * kit.density);
@@ -404,8 +465,9 @@ public final class EmojiPanel {
         float gap = 5f * kit.density;
         float total = show * dot + (show - 1) * gap;
         float x = width / 2f - total / 2f;
-        int active = PanelColors.accentBg(theme, surface, darkSurface);
-        int idle = ThemeRoles.candidateColor(theme.suggestionFg, theme.keyFg, surface, darkSurface);
+        ensurePalette(theme, surface, darkSurface);
+        int active = palAccentBg;
+        int idle = palSuggestionFg;
         for (int i = 0; i < show; i++) {
             int pageIdx = pages <= maxDots ? i
                     : Math.round(page * (show - 1) / (float) Math.max(1, pages - 1));
@@ -416,32 +478,32 @@ public final class EmojiPanel {
 
     public void drawRibbon(Canvas canvas, float width, Engine.Theme theme,
                            int surface, boolean darkSurface) {
-        ribbonRects.clear();
-        ribbonTexts.clear();
+        ribbonCount = 0;
+        ensurePalette(theme, surface, darkSurface);
         KeyboardCanvas kit = kit();
         float top = host.stripHeight() + 3f * kit.density;
         float bottom = host.stripHeight() + ribbonHeight() - 3f * kit.density;
         int per = 8;
         int start = page * per;
         float cellW = width / per;
-        int fg = KeyboardCanvas.readableOn(
-                PanelColors.keyBg(theme, surface, darkSurface), theme.keyFg, theme);
+        int fg = palKeyFg;
         kit.textPaint.setTypeface(Typeface.DEFAULT);
         kit.textPaint.setTextAlign(Paint.Align.CENTER);
         kit.textPaint.setTextSize(21f * kit.density);
         kit.textPaint.setColor(fg);
         for (int i = 0; i < per && start + i < items.size(); i++) {
             float l = i * cellW;
-            RectF r = new RectF(l, top, l + cellW, bottom);
-            ribbonRects.add(r);
+            RectF r = KeyboardCanvas.pooledRect(ribbonRects, ribbonCount,
+                    l, top, l + cellW, bottom);
             String emoji = items.get(start + i);
-            ribbonTexts.add(emoji);
+            setText(ribbonTexts, ribbonCount, emoji);
+            ribbonCount++;
             kit.drawCentered(canvas, emoji, r.centerX(), r.centerY(), kit.textPaint);
         }
         int pages = pageCount();
         if (pages > 1) {
-            int active = PanelColors.accentBg(theme, surface, darkSurface);
-            int idle = ThemeRoles.candidateColor(theme.suggestionFg, theme.keyFg, surface, darkSurface);
+            int active = palAccentBg;
+            int idle = palSuggestionFg;
             float dot = 3.5f * kit.density;
             float total = pages * dot * 2f + (pages - 1) * dot;
             float x = width / 2f - total / 2f;
@@ -469,13 +531,13 @@ public final class EmojiPanel {
     public boolean beginRibbonTouch(float x, float y) {
         touch.begin(x, y, 0f);
         touch.kind = 20;
-        for (int i = 0; i < ribbonRects.size(); i++) {
+        for (int i = 0; i < ribbonCount; i++) {
             if (ribbonRects.get(i).contains(x, y)) {
                 touch.index = i;
                 break;
             }
         }
-        if (touch.index >= 0 && touch.index < ribbonTexts.size()) {
+        if (touch.index >= 0 && touch.index < ribbonCount) {
             if (host.touchExplorationEnabled()) host.announce(ribbonTexts.get(touch.index));
             host.feedback();
         }
@@ -486,7 +548,7 @@ public final class EmojiPanel {
     public boolean beginTouch(float x, float y) {
         touch.begin(x, y, 0f);
         if (host.panelMode() == PanelMode.EMOJI) {
-            for (int i = 0; i < tabRects.size(); i++) {
+            for (int i = 0; i < tabCount; i++) {
                 if (tabRects.get(i).contains(x, y)) {
                     touch.kind = 1;
                     touch.index = i;
@@ -494,7 +556,7 @@ public final class EmojiPanel {
                 }
             }
             if (touch.kind == 0) {
-                for (int i = 0; i < gridRects.size(); i++) {
+                for (int i = 0; i < gridCount; i++) {
                     if (gridRects.get(i).contains(x, y)) {
                         touch.kind = 2;
                         touch.index = i;
@@ -503,7 +565,7 @@ public final class EmojiPanel {
                 }
             }
             if (touch.kind == 0) {
-                for (int i = 0; i < miniRects.size(); i++) {
+                for (int i = 0; i < miniCount; i++) {
                     if (miniRects.get(i).contains(x, y)) {
                         touch.kind = 3;
                         touch.index = i;
@@ -512,10 +574,10 @@ public final class EmojiPanel {
                 }
             }
         }
-        if (touch.kind == 2 && touch.index >= 0 && touch.index < gridTexts.size()) {
+        if (touch.kind == 2 && touch.index >= 0 && touch.index < gridCount) {
             if (host.touchExplorationEnabled()) host.announce(gridTexts.get(touch.index));
         }
-        if (touch.kind == 3 && touch.index >= 0 && touch.index < miniLabels.size()) {
+        if (touch.kind == 3 && touch.index >= 0 && touch.index < miniCount) {
             if (host.touchExplorationEnabled()) host.announce(miniLabels.get(touch.index));
         }
         if (touch.kind != 0) host.feedback();
@@ -548,7 +610,7 @@ public final class EmojiPanel {
                 host.invalidate();
                 return true;
             }
-            if (!moved && index >= 0 && index < ribbonTexts.size()) {
+            if (!moved && index >= 0 && index < ribbonCount) {
                 chooseEmoji(ribbonTexts.get(index));
             }
             host.invalidate();
@@ -572,10 +634,10 @@ public final class EmojiPanel {
                         page = 0;
                         refreshItems();
                     }
-                } else if (index >= 0 && index < gridTexts.size()) {
+                } else if (index >= 0 && index < gridCount) {
                     chooseEmoji(gridTexts.get(index));
                 }
-            } else if (kind == 3 && !moved && index >= 0 && index < miniLabels.size()) {
+            } else if (kind == 3 && !moved && index >= 0 && index < miniCount) {
                 handleSearchKey(miniLabels.get(index));
             }
         }
