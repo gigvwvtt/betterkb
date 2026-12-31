@@ -36,6 +36,8 @@ import ru.betterkb.mobile.input.Accents;
 import ru.betterkb.mobile.panels.EmojiCatalog;
 import ru.betterkb.mobile.input.FlickGesture;
 import ru.betterkb.mobile.input.PunctuationCycle;
+import ru.betterkb.mobile.input.SwipeTrace;
+import ru.betterkb.mobile.input.TwoFingerTracker;
 import ru.betterkb.mobile.input.TwoFingerGesture;
 import ru.betterkb.mobile.settings.HapticSettings;
 import ru.betterkb.mobile.settings.QuickActionsPrefs;
@@ -97,17 +99,15 @@ public class KeyboardView extends View {
         return (System.nanoTime() - startNanos) / 1_000_000L;
     }
 
-    private final float density;
     private final float toolbarH;
     private final float stripH;
-    private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint tracePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final RectF rect = new RectF();
-    private final List<RectF> candidateRects = new ArrayList<>();
-    private int candidateRectCount = 0;
-    private final List<String> candidateTexts = new ArrayList<>();
+    private final KeyboardCanvas kit;
+    private final KeyboardFeedback feedback;
+    private final KeyboardAccessibility accessibility;
+    private final CandidateStrip candidateStrip;
+    private final KeyPainter keyPainter;
+    private final TwoFingerTracker twoFinger = new TwoFingerTracker();
+    private final SwipeTrace swipeTrace = new SwipeTrace();
     private PanelMode panelMode = PanelMode.LETTERS;
     private final List<String> quickActionIds = new ArrayList<>();
     private boolean quickActionsActive = false;
@@ -143,17 +143,11 @@ public class KeyboardView extends View {
     private float panelStartScroll = 0f;
     private boolean panelMoved = false;
     private boolean emojiSearchCursor = false;
-    private final RectF contextFixRect = new RectF();
     private boolean contextFixPressed = false;
     private final List<RectF> toolbarRects = new ArrayList<>();
     private int toolbarRectCount = 0;
-    private final List<float[]> trace = new ArrayList<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final int touchSlop;
-    private Typeface keyFont;
-    private Typeface boldFont;
-    private final Typeface iconFont;
-    private String fontFile = "Gilroy-Medium.ttf";
     private Accents accents;
 
     private Engine engine;
@@ -162,25 +156,8 @@ public class KeyboardView extends View {
     private String lastText = "";
     private String lastLayoutKey = "";
     private int themeIndex = 0;
-    private AudioManager audio;
-    private AccessibilityManager accessibilityManager;
-    private final List<String> animCandidates = new ArrayList<>();
-    private String animFixOld = "";
-    private String animFixNew = "";
-    private long candidateAnimStart = 0L;
-    private static final long CANDIDATE_ANIM_MS = 120L;
     private enum PanelMode { LETTERS, EMOJI, CLIPBOARD }
     private static final long EMOJI_SEARCH_DEBOUNCE_MS = 0L;
-    private Engine.Theme cachedTheme;
-    private boolean cachedBoxed;
-    private ThemeRoles.Family cachedFamily;
-    private ThemeRoles.Metrics cachedMetrics;
-    private boolean cachedDarkSurface;
-    private int cachedSurface;
-    private Shader cachedGradient;
-    private float cachedGradientW, cachedGradientH;
-    private int cachedGradientSurface, cachedGradientStop2, cachedGradientStop3;
-    private float cachedGradientTop;
 
     private int downKeyIndex = -1;
     private int pressedKeyIndex = -1;
@@ -199,13 +176,6 @@ public class KeyboardView extends View {
     private float downY;
     private long downTime;
     private Runnable deleteRepeat;
-    private boolean twoFingerActive = false;
-    private boolean twoFingerEvaluated = false;
-    private float twoFingerStartX;
-    private float twoFingerStartY;
-    private float twoFingerLastX;
-    private float twoFingerLastY;
-    private long twoFingerStartTime;
 
     private boolean accentActive = false;
     private int accentKeyIndex = -1;
@@ -219,16 +189,6 @@ public class KeyboardView extends View {
     private Runnable longPressMagic;
     private boolean magicMenuOpened = false;
 
-    private boolean soundEnabled = true;
-    private boolean vibrateEnabled = true;
-    private float soundVolume = 0.6f;
-    private int hapticDurationMs = HapticSettings.DEFAULT_DURATION_MS;
-    private Vibrator vibrator;
-    private long lastHapticPulseAt = 0L;
-    private static final long HAPTIC_THROTTLE_MS = 30L;
-    private static final int HAPTIC_TICK_CURSOR_MS = 8;
-    private static final int HAPTIC_TICK_GESTURE_MS = 12;
-    private static final int HAPTIC_TICK_LONG_MS = 20;
     private boolean boxedKeys = false;
     private int bottomInset = 0;
     private boolean spaceSwipeSwitch = false;
@@ -268,31 +228,18 @@ public class KeyboardView extends View {
 
     public KeyboardView(Context context, AttributeSet attrs) {
         super(context, attrs);
-        density = context.getResources().getDisplayMetrics().density;
+        kit = new KeyboardCanvas(context);
+        feedback = new KeyboardFeedback(this, context);
+        accessibility = new KeyboardAccessibility(this, context);
+        candidateStrip = new CandidateStrip(this);
+        keyPainter = new KeyPainter(kit);
         toolbarH = 0f;
-        stripH = 30f * density;
-        strokePaint.setStyle(Paint.Style.STROKE);
+        stripH = 30f * kit.density;
         touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
         setFocusable(false);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
         setContentDescription(context.getString(R.string.keyboard_content_description));
-        accessibilityManager = (AccessibilityManager) context.getSystemService(Context.ACCESSIBILITY_SERVICE);
-        tracePaint.setStyle(Paint.Style.STROKE);
-        tracePaint.setStrokeCap(Paint.Cap.ROUND);
-        tracePaint.setStrokeJoin(Paint.Join.ROUND);
-        tracePaint.setStrokeWidth(4f * density);
-        iconFont = loadFont(context, "data/fonts/flicon.ttf", Typeface.DEFAULT);
-        audio = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
         SharedPreferences prefs = context.getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE);
-        fontFile = prefs.getString("keyboard_font", "Gilroy-Medium.ttf");
-        keyFont = loadFont(context, "data/fonts/" + fontFile, Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        boldFont = loadFont(context, "data/fonts/Gilroy-Bold.otf", Typeface.DEFAULT_BOLD);
-        soundEnabled = prefs.getBoolean("sound", true);
-        vibrateEnabled = prefs.getBoolean("vibrate", true);
-        soundVolume = Math.max(0, Math.min(100, prefs.getInt("sound_volume", 60))) / 100f;
-        hapticDurationMs = HapticSettings.clampDuration(prefs.getInt(
-                HapticSettings.DURATION_KEY, HapticSettings.DEFAULT_DURATION_MS));
-        initVibrator();
         boxedKeys = prefs.getBoolean("boxed_keys", false);
         oneHandedSide = normalizeOneHandedSide(prefs.getString("one_handed_side", "off"));
         sizeKey = KeyboardSize.normalize(prefs.getString("keyboard_size", "M"));
@@ -358,14 +305,6 @@ public class KeyboardView extends View {
         if (listener != null) listener.onOneHandedChanged();
     }
 
-    private static Typeface loadFont(Context context, String path, Typeface fallback) {
-        try {
-            return Typeface.createFromAsset(context.getAssets(), path);
-        } catch (Exception e) {
-            return fallback;
-        }
-    }
-
     public void setBottomInset(int px) {
         int value = Math.max(0, px);
         if (value == bottomInset) return;
@@ -375,10 +314,7 @@ public class KeyboardView extends View {
     }
 
     public void setFeedback(boolean sound, boolean vibrate) {
-        soundEnabled = sound;
-        vibrateEnabled = vibrate;
-        getContext().getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE)
-                .edit().putBoolean("sound", sound).putBoolean("vibrate", vibrate).apply();
+        feedback.setFeedback(getContext(), sound, vibrate);
     }
 
     private void loadQuickActions() {
@@ -390,8 +326,8 @@ public class KeyboardView extends View {
         if (emojiCatalog == null) emojiCatalog = EmojiCatalog.load(getContext());
     }
 
-    public boolean soundEnabled() { return soundEnabled; }
-    public boolean vibrateEnabled() { return vibrateEnabled; }
+    public boolean soundEnabled() { return feedback.soundEnabled(); }
+    public boolean vibrateEnabled() { return feedback.vibrateEnabled(); }
 
     public void setListener(Listener listener) {
         this.listener = listener;
@@ -412,6 +348,7 @@ public class KeyboardView extends View {
         starting = false;
         if (engine != null || ready == null || !ready.isOpen()) return;
         engine = ready;
+        feedback.setEngine(engine);
         {
             candidatesListener = () -> {
                 if (!isReady()) return;
@@ -476,19 +413,9 @@ public class KeyboardView extends View {
         oneHandedSide = normalizeOneHandedSide(prefs.getString("one_handed_side", "off"));
         String savedLabel = prefs.getString("space_label", "layout");
         spaceLabelMode = ("app".equals(savedLabel) || "off".equals(savedLabel)) ? savedLabel : "layout";
-        soundEnabled = prefs.getBoolean("sound", true);
-        vibrateEnabled = prefs.getBoolean("vibrate", true);
-        soundVolume = Math.max(0, Math.min(100, prefs.getInt("sound_volume", 60))) / 100f;
-        hapticDurationMs = HapticSettings.clampDuration(prefs.getInt(
-                HapticSettings.DURATION_KEY, HapticSettings.DEFAULT_DURATION_MS));
-        initVibrator();
+        feedback.reload(getContext());
         boxedKeys = prefs.getBoolean("boxed_keys", false);
-        String wantedFont = prefs.getString("keyboard_font", "Gilroy-Medium.ttf");
-        if (!wantedFont.equals(fontFile)) {
-            fontFile = wantedFont;
-            keyFont = loadFont(getContext(), "data/fonts/" + fontFile,
-                    Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        }
+        kit.reloadFont(getContext());
         String savedTheme = prefs.getString("theme", "");
         if (!savedTheme.isEmpty()) engine.setTheme(savedTheme);
         String savedLang = prefs.getString("language", "");
@@ -519,6 +446,7 @@ public class KeyboardView extends View {
             engine.removeOnCandidatesRefreshed(candidatesListener);
         }
         candidatesListener = null;
+        feedback.setEngine(null);
         engine = null;
     }
 
@@ -693,148 +621,35 @@ public class KeyboardView extends View {
     }
 
     private void updateAccessibilitySummary() {
-        if (engine == null || !engine.isOpen()) return;
-        if (accessibilityManager == null || !accessibilityManager.isEnabled()) return;
-        Context context = getContext();
-        StringBuilder sb = new StringBuilder(context.getString(R.string.keyboard_content_description));
-        if (engine.hasContextFix()) {
-            sb.append(context.getString(R.string.a11y_summary_fix,
-                    engine.contextFixOld(), engine.contextFixNew()));
-        }
-        List<String> cs = engine.candidates();
-        if (!cs.isEmpty()) {
-            StringBuilder suggestions = new StringBuilder();
-            int n = Math.min(3, cs.size());
-            for (int i = 0; i < n; i++) {
-                if (i > 0) suggestions.append(", ");
-                suggestions.append(cs.get(i));
-            }
-            sb.append(context.getString(R.string.a11y_summary_suggestions, suggestions));
-        }
-        setContentDescription(sb.toString());
+        accessibility.updateSummary(engine);
     }
 
     private boolean touchExplorationEnabled() {
-        return accessibilityManager != null && accessibilityManager.isTouchExplorationEnabled();
+        return accessibility.touchExplorationEnabled();
     }
 
     private void announceKey(Engine.Key key) {
-        if (!touchExplorationEnabled() || key == null) return;
-        Context context = getContext();
-        if (key.kind == 5) {
-            announceForAccessibility(context.getString(R.string.a11y_space));
-        } else if (key.kind == 6) {
-            announceForAccessibility(context.getString(R.string.a11y_delete));
-        } else if (key.kind == 3) {
-            announceForAccessibility(context.getString(R.string.a11y_enter));
-        } else if (key.kind == 13) {
-            announceForAccessibility(context.getString(R.string.a11y_emoji_actions));
-        } else if (key.kind == 1) {
-            String label = engine != null && engine.shiftActive()
-                    ? key.labelUpper : key.labelLower;
-            announceForAccessibility(label);
-        } else if (key.kind == 14) {
-            announceForAccessibility(key.label);
-        }
+        accessibility.announceKey(engine, key);
     }
 
     private void feedback() {
-        feedbackSound(AudioManager.FX_KEY_CLICK);
+        feedback.feedback();
     }
 
     private void feedbackFor(Engine.Key key) {
-        int effect = AudioManager.FX_KEY_CLICK;
-        if (key.kind == 5) {
-            effect = AudioManager.FX_KEYPRESS_SPACEBAR;
-        } else if (key.kind == 6) {
-            effect = AudioManager.FX_KEYPRESS_DELETE;
-        } else if (key.kind == 3) {
-            effect = AudioManager.FX_KEYPRESS_RETURN;
-        } else if (key.kind == 1 || key.kind == 2 || key.kind == 14 || key.kind == 15) {
-            effect = AudioManager.FX_KEYPRESS_STANDARD;
-        }
-        feedbackSound(effect);
-    }
-
-    private void initVibrator() {
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                VibratorManager manager = (VibratorManager) getContext()
-                        .getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
-                vibrator = manager != null ? manager.getDefaultVibrator() : null;
-            } else {
-                vibrator = (Vibrator) getContext().getSystemService(Context.VIBRATOR_SERVICE);
-            }
-        } catch (Exception ignored) {
-            vibrator = null;
-        }
-    }
-
-    private boolean hapticTicksOn() {
-        return engine != null && engine.flag("flag_haptic_ticks");
-    }
-
-    private boolean hapticsAllowedBySystem() {
-        if (!vibrateEnabled) return false;
-        try {
-            if (audio != null && audio.getRingerMode() == AudioManager.RINGER_MODE_SILENT) {
-                return false;
-            }
-        } catch (Exception ignored) {
-        }
-        try {
-            if (Settings.System.getInt(getContext().getContentResolver(),
-                    Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) == 0) {
-                return false;
-            }
-        } catch (Exception ignored) {
-        }
-        return true;
-    }
-
-    private void hapticPulse(int durationMs) {
-        if (!hapticsAllowedBySystem()) return;
-        long now = SystemClock.uptimeMillis();
-        if (now - lastHapticPulseAt < HAPTIC_THROTTLE_MS) return;
-        lastHapticPulseAt = now;
-        try {
-            Vibrator v = vibrator;
-            if (v == null || !v.hasVibrator()) return;
-            int ms = Math.max(1, Math.min(HapticSettings.MAX_DURATION_MS, durationMs));
-            v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE));
-        } catch (Exception ignored) {
-        }
+        feedback.feedbackFor(key);
     }
 
     public void hapticCursorTick() {
-        if (hapticTicksOn()) hapticPulse(HAPTIC_TICK_CURSOR_MS);
+        feedback.hapticCursorTick();
     }
 
     private void hapticGestureTick() {
-        if (hapticTicksOn()) hapticPulse(HAPTIC_TICK_GESTURE_MS);
+        feedback.hapticGestureTick();
     }
 
     private void hapticLongPressTick() {
-        if (hapticTicksOn()) hapticPulse(HAPTIC_TICK_LONG_MS);
-    }
-
-    private void feedbackSound(int effect) {
-        if (vibrateEnabled) {
-            if (hapticTicksOn()) {
-                hapticPulse(hapticDurationMs);
-            } else {
-                try {
-                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
-                } catch (Exception ignored) {
-                }
-            }
-        }
-        if (soundEnabled && audio != null) {
-            try {
-                audio.playSoundEffect(effect, soundVolume);
-            } catch (Exception ignored) {
-            }
-        }
+        feedback.hapticLongPressTick();
     }
 
     private float contentWidthFor(float viewWidth) {
@@ -876,7 +691,7 @@ public class KeyboardView extends View {
     }
 
     private float emojiRibbonHeight() {
-        return 36f * density;
+        return 36f * kit.density;
     }
 
     private float keyTopOffset() {
@@ -902,7 +717,7 @@ public class KeyboardView extends View {
                     stripH, engine.layout().height, contentWidthFor(w), sizeScale, bottomInset)
                     + (isEmojiSearchRowMode() ? emojiRibbonHeight() : 0f);
         } else {
-            h = stripH + 190f * density * sizeScale + bottomInset;
+            h = stripH + 190f * kit.density * sizeScale + bottomInset;
         }
         int heightMode = MeasureSpec.getMode(heightMeasureSpec);
         int measuredH;
@@ -939,11 +754,11 @@ public class KeyboardView extends View {
 
     private float verticalFlickThreshold(Engine.Key key, float minDp) {
         float keyHeightPx = key != null && key.h > 0f ? key.h * yScale() : 0f;
-        return FlickGesture.threshold(touchSlop, density, keyHeightPx, minDp, 0.45f);
+        return FlickGesture.threshold(touchSlop, kit.density, keyHeightPx, minDp, 0.45f);
     }
 
     private float candidateFlickThreshold() {
-        return FlickGesture.threshold(touchSlop, density, stripH, 12f, 0.45f);
+        return FlickGesture.threshold(touchSlop, kit.density, stripH, 12f, 0.45f);
     }
 
     @Override
@@ -953,9 +768,9 @@ public class KeyboardView extends View {
         if (viewWidth == 0 || height == 0) return;
         long drawStart = System.nanoTime();
         if (!isReady()) {
-            fill.setShader(null);
-            fill.setColor(0xFF141E30);
-            canvas.drawRect(0, 0, viewWidth, height, fill);
+            kit.fill.setShader(null);
+            kit.fill.setColor(0xFF141E30);
+            canvas.drawRect(0, 0, viewWidth, height, kit.fill);
             return;
         }
         final float width = contentWidth();
@@ -968,42 +783,29 @@ public class KeyboardView extends View {
 
         Engine.Layout layout = engine.layout();
         Engine.Theme theme = engine.theme();
-        ensureThemeCache(theme);
-        ThemeRoles.Metrics metrics = cachedMetrics;
-        boolean darkSurface = cachedDarkSurface;
-        int surface = cachedSurface;
+        kit.ensureTheme(theme, boxedKeys);
+        ThemeRoles.Metrics metrics = kit.metrics();
+        boolean darkSurface = kit.darkSurface();
+        int surface = kit.surface();
         float scaleX = KeyboardGeometry.xScale(width, layout.width);
         float scaleY = KeyboardGeometry.yScale(width, sizeScale);
         float kbTop = stripH;
 
         Path dockPath = docked ? oneHandedDockPath(width, height, dockSide) : null;
 
-        // Background: theme gradient (bg1 -> bg2 -> bg3) or flat fill.
+        // Background: theme gradient (bg1 -> bg2 -> bg3) or flat kit.fill.
         if (dockPath != null) {
             canvas.save();
             canvas.clipPath(dockPath);
         }
-        fill.setShader(null);
-        fill.setColor(surface);
-        canvas.drawRect(0, 0, width, height, fill);
-        int stop2 = ThemeRoles.gradientStop(theme.bg2, surface, surface);
-        int stop3 = ThemeRoles.gradientStop(theme.bg3, stop2, stop2);
-        if (ThemeRoles.shouldDrawGradient(metrics.gradient, surface, stop2, stop3)) {
-            if (cachedGradient == null || cachedGradientW != width || cachedGradientH != height
-                    || cachedGradientSurface != surface || cachedGradientStop2 != stop2
-                    || cachedGradientStop3 != stop3 || cachedGradientTop != kbTop) {
-                cachedGradient = new LinearGradient(0, kbTop, 0, height,
-                        new int[]{surface, stop2, stop3}, new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP);
-                cachedGradientW = width;
-                cachedGradientH = height;
-                cachedGradientSurface = surface;
-                cachedGradientStop2 = stop2;
-                cachedGradientStop3 = stop3;
-                cachedGradientTop = kbTop;
-            }
-            fill.setShader(cachedGradient);
-            canvas.drawRect(0, kbTop, width, height, fill);
-            fill.setShader(null);
+        kit.fill.setShader(null);
+        kit.fill.setColor(surface);
+        canvas.drawRect(0, 0, width, height, kit.fill);
+        Shader gradient = kit.backgroundGradient(theme, width, height, kbTop, surface);
+        if (gradient != null) {
+            kit.fill.setShader(gradient);
+            canvas.drawRect(0, kbTop, width, height, kit.fill);
+            kit.fill.setShader(null);
         }
         if (dockPath != null) canvas.restore();
 
@@ -1019,75 +821,38 @@ public class KeyboardView extends View {
         }
 
         float keysTop = kbTop + keyTopOffset();
-        float radiusPx = metrics.radiusDp * density;
-        float insetX = metrics.insetXDp * density;
-        float insetY = metrics.insetYDp * density;
+        float radiusPx = metrics.radiusDp * kit.density;
+        float insetX = metrics.insetXDp * kit.density;
+        float insetY = metrics.insetYDp * kit.density;
         int keyShadow = ThemeRoles.keyShadowColor(darkSurface);
-        for (int i = 0; i < layout.keys.size(); i++) {
-            Engine.Key key = layout.keys.get(i);
-            if (panelMode != PanelMode.LETTERS && !panelShowsLetterKeys() && key.y < 400f) continue;
-            float kx = key.x * scaleX;
-            float ky = keysTop + key.y * scaleY;
-            float kw = key.w * scaleX;
-            float kh = key.h * scaleY;
-            float ix = Math.min(insetX, kw * 0.18f);
-            float iy = Math.min(insetY, kh * 0.18f);
-            rect.set(kx - kw / 2f + ix, ky - kh / 2f + iy,
-                    kx + kw / 2f - ix, ky + kh / 2f - iy);
-            boolean pressed = i == pressedKeyIndex || (i == accentKeyIndex && accentActive)
-                    || (key.kind == 13 && panelMode == PanelMode.EMOJI && !quickActionsActive);
-            boolean drawCap;
-            if (key.kind == 5) {
-                drawCap = !theme.prefersNoSpaceShape || pressed;
-            } else if (key.kind == 1) {
-                drawCap = metrics.letterKeycaps || pressed;
-            } else {
-                drawCap = metrics.buttonKeycaps || pressed;
-            }
-            int bg = drawCap ? keyBackground(key, theme, pressed, surface, darkSurface) : surface;
-            if (drawCap) {
-                if (metrics.shadowHeightDp > 0f && !metrics.outline) {
-                    float sh = metrics.shadowHeightDp * density;
-                    fill.setColor(keyShadow);
-                    canvas.drawRoundRect(rect.left, rect.top + sh, rect.right, rect.bottom + sh,
-                            radiusPx, radiusPx, fill);
-                }
-                fill.setColor(bg);
-                canvas.drawRoundRect(rect, radiusPx, radiusPx, fill);
-                if (metrics.outline) {
-                    strokePaint.setColor(ThemeRoles.outlineColor(theme.keyFg, theme.hoverFg, bg, darkSurface));
-                    strokePaint.setStrokeWidth(1f * density);
-                    canvas.drawRoundRect(rect, radiusPx, radiusPx, strokePaint);
-                }
-            }
-            drawKeyLabel(canvas, key, rect, theme, bg, layout, false, darkSurface);
-        }
+        keyPainter.drawKeys(canvas, engine, layout, theme, metrics, surface, darkSurface,
+                panelMode == PanelMode.LETTERS, panelShowsLetterKeys(),
+                pressedKeyIndex, accentKeyIndex, accentActive,
+                panelMode == PanelMode.EMOJI && !quickActionsActive,
+                keysTop, scaleX, scaleY, radiusPx, insetX, insetY, keyShadow,
+                punctuation, spaceLabelMode);
 
-        if (swiping && trace.size() > 1) {
+        if (swiping && swipeTrace.size() > 1) {
             int traceColor = (theme.swipe >>> 24) != 0 ? theme.swipe
                     : (theme.selectedFg >>> 24) != 0 ? theme.selectedFg
                     : ThemeRoles.readable(surface, theme.keyFg);
-            tracePaint.setColor(traceColor);
+            kit.tracePaint.setColor(traceColor);
             Path path = new Path();
-            boolean first = true;
-            for (float[] p : trace) {
-                float px = p[0] * scaleX;
-                float py = keysTop + p[1] * scaleY;
-                if (first) {
-                    path.moveTo(px, py);
-                    first = false;
-                } else {
-                    path.lineTo(px, py);
-                }
+            for (int i = 0; i < swipeTrace.size(); i++) {
+                float px = swipeTrace.x(i) * scaleX;
+                float py = keysTop + swipeTrace.y(i) * scaleY;
+                if (i == 0) path.moveTo(px, py);
+                else path.lineTo(px, py);
             }
-            canvas.drawPath(path, tracePaint);
+            canvas.drawPath(path, kit.tracePaint);
         }
         if (pressedKeyIndex >= 0 && pressedKeyIndex < layout.keys.size() && !accentActive) {
-            drawKeyPreview(canvas, layout.keys.get(pressedKeyIndex), layout, theme,
-                    scaleX, scaleY, keysTop, width);
+            keyPainter.drawPreview(canvas, engine, layout.keys.get(pressedKeyIndex), theme,
+                    scaleX, scaleY, keysTop, width, boxedKeys, punctuation, spaceLabelMode);
         }
         if (accentActive && !accentOptions.isEmpty()) {
-            drawAccentPopup(canvas, theme);
+            keyPainter.drawAccentPopup(canvas, theme, accentRect, accentOptions,
+                    pressedAccent, accentCols, boxedKeys);
         }
         if (quickActionsActive) {
             drawQuickActions(canvas, width, theme, metrics, surface, darkSurface);
@@ -1101,7 +866,7 @@ public class KeyboardView extends View {
     }
 
     private Path oneHandedDockPath(float width, float height, String side) {
-        float r = 14f * density;
+        float r = 14f * kit.density;
         float[] radii = "right".equals(side)
                 ? new float[]{r, r, 0f, 0f, 0f, 0f, 0f, 0f}
                 : new float[]{0f, 0f, r, r, 0f, 0f, 0f, 0f};
@@ -1113,309 +878,26 @@ public class KeyboardView extends View {
     private void drawOneHandedDockEdge(Canvas canvas, Path dockPath, Engine.Theme theme,
                                        int surface, boolean darkSurface) {
         int outline = ThemeRoles.outlineColor(theme.keyFg, theme.hoverFg, surface, darkSurface);
-        strokePaint.setColor(ThemeRoles.withAlpha(outline, 0x80));
-        strokePaint.setStrokeWidth(1f * density);
-        canvas.drawPath(dockPath, strokePaint);
-    }
-
-    private void ensureThemeCache(Engine.Theme theme) {
-        if (theme == cachedTheme && boxedKeys == cachedBoxed) return;
-        cachedTheme = theme;
-        cachedBoxed = boxedKeys;
-        cachedFamily = ThemeRoles.family(theme.style, theme.extra);
-        cachedMetrics = ThemeRoles.metrics(cachedFamily, boxedKeys);
-        cachedDarkSurface = ThemeRoles.isDarkSurface(theme.bg1, theme.dark, theme.companionIsDark);
-        cachedSurface = ThemeRoles.surfaceColor(theme.bg1, theme.bg2, cachedDarkSurface);
-    }
-
-    private static RectF pooledRect(List<RectF> pool, int index,
-                                    float left, float top, float right, float bottom) {
-        RectF r;
-        if (index < pool.size()) {
-            r = pool.get(index);
-        } else {
-            r = new RectF();
-            pool.add(r);
-        }
-        r.set(left, top, right, bottom);
-        return r;
-    }
-
-    private void drawKeyPreview(Canvas canvas, Engine.Key key, Engine.Layout layout,
-                                Engine.Theme theme, float scaleX, float scaleY, float kbTop,
-                                float width) {
-        if (key.kind == 5) return;
-        ensureThemeCache(theme);
-        ThemeRoles.Metrics metrics = cachedMetrics;
-        boolean darkSurface = cachedDarkSurface;
-        float kx = key.x * scaleX;
-        float ky = kbTop + key.y * scaleY;
-        float popW = Math.max(42f * density, key.w * scaleX * 0.9f);
-        float popH = 74f * density;
-        float left = Math.max(4f * density, Math.min(width - popW - 4f * density, kx - popW / 2f));
-        float top = ky - key.h * scaleY / 2f - popH - 4f * density;
-        if (top < kbTop + 2f * density) top = kbTop + 2f * density;
-        rect.set(left, top, left + popW, top + popH);
-        int bg = ThemeRoles.hoverPopupBg(theme.hoverBg, theme.buttonBg, theme.bg1, darkSurface);
-        float r = Math.max(1f, metrics.hoverRadiusDp) * density;
-        int shadow = ThemeRoles.keyShadowColor(darkSurface);
-        fill.setShader(null);
-        fill.setColor(shadow);
-        canvas.drawRoundRect(left, top + 2.5f * density, left + popW, top + popH + 2.5f * density, r, r, fill);
-        fill.setColor(ThemeRoles.withAlpha(shadow, 0x55));
-        canvas.drawRoundRect(left + 0.5f * density, top + 1.25f * density,
-                left + popW + 0.5f * density, top + popH + 1.25f * density, r, r, fill);
-        fill.setColor(bg);
-        canvas.drawRoundRect(rect, r, r, fill);
-        drawKeyLabel(canvas, key, rect, theme, bg, layout, true, darkSurface);
+        kit.strokePaint.setColor(ThemeRoles.withAlpha(outline, 0x80));
+        kit.strokePaint.setStrokeWidth(1f * kit.density);
+        canvas.drawPath(dockPath, kit.strokePaint);
     }
 
     private void drawToolbarAndCandidates(Canvas canvas, float width, Engine.Theme theme,
                                           ThemeRoles.Metrics metrics, int surface, boolean darkSurface) {
         toolbarRectCount = 0;
-        candidateRectCount = 0;
-        candidateRects.clear();
-        candidateTexts.clear();
-        contextFixRect.setEmpty();
-        float top = toolbarH + 4f * density;
-        float bottom = stripH - 4f * density;
-        float radius = metrics.radiusDp * density;
+        candidateStrip.beginFrame();
+        float top = toolbarH + 4f * kit.density;
+        float bottom = stripH - 4f * kit.density;
+        float radius = metrics.radiusDp * kit.density;
         if (!feedbackText.isEmpty() && SystemClock.uptimeMillis() < feedbackUntil) {
-            textPaint.setTypeface(keyFont);
-            textPaint.setTextSize(15f * density);
-            textPaint.setTextAlign(Paint.Align.CENTER);
-            textPaint.setColor(ThemeRoles.candidateColor(
-                    theme.selectedFg, theme.keyFg, surface, darkSurface));
-            drawCentered(canvas, feedbackText, width / 2f, (top + bottom) / 2f, textPaint);
+            candidateStrip.drawFeedback(canvas, kit, width, feedbackText, theme,
+                    surface, darkSurface, (top + bottom) / 2f);
             return;
         }
         if (panelMode != PanelMode.LETTERS) return;
-        List<String> candidates = engine.text().isEmpty()
-                ? Collections.emptyList() : new ArrayList<>(engine.candidates());
-        boolean hasFix = engine.hasContextFix();
-        String fixOld = hasFix ? engine.contextFixOld() : "";
-        String fixNew = hasFix ? engine.contextFixNew() : "";
-        long now = SystemClock.uptimeMillis();
-        if (!animFixOld.equals(fixOld) || !animFixNew.equals(fixNew)
-                || !animCandidates.equals(candidates)) {
-            animCandidates.clear();
-            animCandidates.addAll(candidates);
-            animFixOld = fixOld;
-            animFixNew = fixNew;
-            candidateAnimStart = now;
-        }
-        float animT = Math.min(1f, (now - candidateAnimStart) / (float) CANDIDATE_ANIM_MS);
-        if (animT < 1f) postInvalidateOnAnimation();
-        int animAlpha = Math.round(0.45f * 255f + 0.55f * 255f * animT);
-        int selectedColor = ThemeRoles.candidateColor(theme.selectedFg, theme.keyFg, surface, darkSurface);
-        int suggestionColor = ThemeRoles.candidateColor(theme.suggestionFg, theme.keyFg, surface, darkSurface);
-        String left = candidates.size() > 1 ? candidates.get(candidates.size() - 1) : "";
-        String center = candidates.isEmpty() ? "" : candidates.get(0);
-        String right = candidates.size() > 1 ? candidates.get(1) : "";
-        String[] slots = {left, center, right};
-        float margin = 6f * density;
-        float gap = 3f * density;
-        float slotW = (width - margin * 2f - gap * 2f) / 3f;
-        candidateRects.clear();
-        for (int i = 0; i < 3; i++) {
-            String text = slots[i];
-            if (text == null || text.isEmpty()) continue;
-            float leftX = margin + i * (slotW + gap);
-            RectF r = new RectF(leftX, top, leftX + slotW, bottom);
-            candidateRects.add(r);
-            candidateTexts.add(text);
-            textPaint.setTypeface(i == 1 ? boldFont : keyFont);
-            textPaint.setTextSize(17f * density);
-            textPaint.setTextAlign(Paint.Align.CENTER);
-            textPaint.setColor(i == 1 ? selectedColor : suggestionColor);
-            textPaint.setAlpha(animAlpha);
-            canvas.save();
-            canvas.clipRect(r.left + 4f * density, r.top, r.right - 4f * density, r.bottom);
-            drawCentered(canvas, text, r.centerX(), r.centerY(), textPaint);
-            canvas.restore();
-        }
-        candidateRectCount = candidateRects.size();
-        if (hasFix) {
-            String fixLabel = engine.contextFixOld() + " → " + engine.contextFixNew();
-            textPaint.setTypeface(keyFont);
-            textPaint.setTextSize(14f * density);
-            textPaint.setTextAlign(Paint.Align.LEFT);
-            float tw = textPaint.measureText(fixLabel);
-            float cw = Math.min(tw + 20f * density, 180f * density);
-            RectF r = new RectF(6f * density, top + 2f * density,
-                    6f * density + cw, bottom - 2f * density);
-            contextFixRect.set(r);
-            int pill = solidOrFallback(theme.actionBg,
-                    ThemeRoles.keycapFallback(surface, theme.keyFg, darkSurface), surface);
-            fill.setColor(pill);
-            canvas.drawRoundRect(r, radius, radius, fill);
-            textPaint.setColor(readableOn(pill, theme.actionFg, theme));
-            textPaint.setAlpha(animAlpha);
-            canvas.save();
-            canvas.clipRect(r.left + 6f * density, r.top, r.right - 6f * density, r.bottom);
-            drawCenteredLeft(canvas, fixLabel, r.left + 10f * density, r.centerY(), textPaint);
-            canvas.restore();
-        }
-        textPaint.setAlpha(255);
-    }
-
-    private boolean extensionsActive(String action) {
-        if (engine == null) return false;
-        List<String> ext = engine.extensions();
-        switch (action) {
-            case "editor": return ext.contains("extension_key_editor");
-            case "launcher": return ext.contains("extension_key_launcher");
-            default: return false;
-        }
-    }
-
-    private static int solidOrFallback(int color, int fallback, int surface) {
-        if ((color >>> 24) == 0) return fallback;
-        return ThemeRoles.compositeOver(color, surface);
-    }
-
-    private int keyBackground(Engine.Key key, Engine.Theme theme, boolean pressed,
-                               int surface, boolean darkSurface) {
-        int bg;
-        switch (key.kind) {
-            case 1: // Letter
-                bg = solidOrFallback(theme.keyBg,
-                        ThemeRoles.keycapFallback(surface, theme.keyFg, darkSurface), surface);
-                break;
-            case 2: // Shift
-                bg = solidOrFallback(engine.shiftActive() ? theme.actionBg : theme.buttonBg,
-                        ThemeRoles.buttonFallback(surface, theme.keyFg, darkSurface), surface);
-                break;
-            case 3: // Enter
-                bg = solidOrFallback(theme.actionBg,
-                        ThemeRoles.keycapFallback(surface, theme.keyFg, darkSurface), surface);
-                break;
-            case 5: // Space
-                bg = solidOrFallback(theme.spaceBg,
-                        ThemeRoles.spaceFallback(surface, theme.keyFg, darkSurface), surface);
-                break;
-            case 6: // Delete
-            case 15: // Numbers
-            case 17: // Action (ABC/symbols/mic)
-            case 13: // Magic comma
-            case 14: // Punctuation
-            default:
-                bg = solidOrFallback(theme.buttonBg,
-                        ThemeRoles.buttonFallback(surface, theme.keyFg, darkSurface), surface);
-                break;
-        }
-        if (pressed) {
-            bg = ThemeRoles.pressedBg(bg, theme.hoverBg, theme.actionBg, surface);
-        }
-        return bg;
-    }
-
-    private void drawKeyLabel(Canvas canvas, Engine.Key key, RectF r, Engine.Theme theme,
-                              int bg, Engine.Layout layout, boolean hover, boolean darkSurface) {
-        String label = key.label;
-        String shown;
-        float size = 22f * density;
-        Typeface tf = keyFont;
-        int preferred;
-        switch (key.kind) {
-            case 1: // Letter
-                shown = engine.shiftActive() ? key.labelUpper : key.labelLower;
-                size = Math.min(24f * density, r.height() * 0.50f);
-                tf = keyFont;
-                preferred = theme.keyFg;
-                break;
-            case 2: // Shift
-                shown = engine.shiftActive() ? ICON_SHIFT_ON : ICON_SHIFT_OFF;
-                size = 22f * density;
-                tf = iconFont;
-                preferred = engine.shiftActive() ? theme.actionFg : theme.buttonFg;
-                break;
-            case 3: // Enter
-                shown = ICON_ENTER;
-                size = 22f * density;
-                tf = iconFont;
-                preferred = theme.buttonFg;
-                break;
-            case 5: // Space
-                if ("off".equals(spaceLabelMode)) {
-                    shown = "";
-                } else if ("app".equals(spaceLabelMode)) {
-                    shown = "betterkb";
-                } else {
-                    shown = "ru".equals(engine.lang()) ? "RU" : "EN";
-                }
-                size = 13f * density;
-                tf = boldFont;
-                preferred = theme.spaceFg;
-                break;
-            case 6: // Delete
-                shown = ICON_BACKSPACE;
-                size = 22f * density;
-                tf = iconFont;
-                preferred = theme.buttonFg;
-                break;
-            case 15: // Numbers
-                shown = ICON_NUMBERS;
-                size = 20f * density;
-                tf = iconFont;
-                preferred = theme.buttonFg;
-                break;
-            case 13: // Magic / emoji key
-                shown = ICON_EMOJI;
-                size = 22f * density;
-                tf = iconFont;
-                preferred = theme.buttonFg;
-                break;
-            case 14: // Punctuation (period cycles through signs on flick)
-                shown = punctuation.isPeriodKey(label) ? punctuation.current() : label;
-                size = 22f * density;
-                tf = keyFont;
-                preferred = theme.buttonFg;
-                break;
-            case 17: // Action
-                if ("ABC".equals(label)) {
-                    shown = ICON_LETTERS;
-                    tf = iconFont;
-                    size = 20f * density;
-                } else if ("symbols".equals(label)) {
-                    shown = ICON_SYMBOLS;
-                    tf = iconFont;
-                    size = 20f * density;
-                } else if ("mic".equals(label)) {
-                    shown = ICON_MIC;
-                    tf = iconFont;
-                    size = 20f * density;
-                } else {
-                    shown = label;
-                    tf = boldFont;
-                    size = 16f * density;
-                }
-                preferred = theme.buttonFg;
-                break;
-            default:
-                shown = label;
-                size = key.w > 60f ? 18f * density : 21f * density;
-                tf = keyFont;
-                preferred = theme.buttonFg;
-                break;
-        }
-        if (hover && (theme.hoverFg >>> 24) != 0) preferred = theme.hoverFg;
-        if ((preferred >>> 24) == 0) {
-            preferred = darkSurface ? 0xFFFFFFFF : 0xFF111827;
-        }
-        textPaint.setTypeface(tf);
-        textPaint.setTextSize(size);
-        textPaint.setTextAlign(Paint.Align.CENTER);
-        textPaint.setColor(readableOn(bg, preferred, theme));
-        drawCentered(canvas, shown, r.centerX(), r.centerY(), textPaint);
-        if (key.kind == 1 && key.hint != null && !key.hint.isEmpty()) {
-            textPaint.setTypeface(keyFont);
-            textPaint.setTextSize(11f * density);
-            textPaint.setTextAlign(Paint.Align.RIGHT);
-            int hintColor = ThemeRoles.hintColor(theme.keyFg, theme.suggestionFg);
-            textPaint.setColor(readableOn(bg, hintColor, theme));
-            canvas.drawText(key.hint, r.right - 5f * density, r.top + 14f * density, textPaint);
-        }
+        candidateStrip.draw(canvas, kit, width, engine, theme, surface, darkSurface,
+                top, bottom, radius);
     }
 
     private void openHoldPanel(int keyIdx, List<String> options) {
@@ -1431,14 +913,14 @@ public class KeyboardView extends View {
         int cols = Math.min(4, n);
         int rows = (n + cols - 1) / cols;
         accentCols = cols;
-        float cellW = 40f * density;
-        float cellH = 44f * density;
+        float cellW = 40f * kit.density;
+        float cellH = 44f * kit.density;
         if (rows > 0) {
-            float maxCellH = (getHeight() - 8f * density) / rows;
-            if (maxCellH > 24f * density && cellH > maxCellH) cellH = maxCellH;
+            float maxCellH = (getHeight() - 8f * kit.density) / rows;
+            if (maxCellH > 24f * kit.density && cellH > maxCellH) cellH = maxCellH;
         }
-        float maxCellW = (contentWidth() - 8f * density) / cols;
-        if (maxCellW > 28f * density && cellW > maxCellW) cellW = maxCellW;
+        float maxCellW = (contentWidth() - 8f * kit.density) / cols;
+        if (maxCellW > 28f * kit.density && cellW > maxCellW) cellW = maxCellW;
         float popW = cols * cellW;
         float popH = rows * cellH;
         float scaleX = xScale();
@@ -1447,11 +929,11 @@ public class KeyboardView extends View {
         float kh = key.h * scaleY;
         float keyTop = stripH + key.y * scaleY - kh / 2f;
         float keyBottom = stripH + key.y * scaleY + kh / 2f;
-        float top = keyTop - popH - 4f * density;
-        if (top < 2f * density) top = keyBottom + 4f * density;
-        if (top + popH > getHeight() - 2f * density) top = Math.max(2f * density, getHeight() - popH - 2f * density);
-        float left = Math.max(4f * density, Math.min(contentWidth() - popW - 4f * density, cx - popW / 2f));
-        if (left < 4f * density) left = 4f * density;
+        float top = keyTop - popH - 4f * kit.density;
+        if (top < 2f * kit.density) top = keyBottom + 4f * kit.density;
+        if (top + popH > getHeight() - 2f * kit.density) top = Math.max(2f * kit.density, getHeight() - popH - 2f * kit.density);
+        float left = Math.max(4f * kit.density, Math.min(contentWidth() - popW - 4f * kit.density, cx - popW / 2f));
+        if (left < 4f * kit.density) left = 4f * kit.density;
         accentRect.set(left, top, left + popW, top + popH);
         logPerf("hold panel key=" + keyIdx + " options=" + n + " cols=" + cols);
         invalidate();
@@ -1470,71 +952,6 @@ public class KeyboardView extends View {
         if (col < 0 || col >= cols || row < 0 || row >= rows) return -1;
         int idx = row * cols + col;
         return idx < n ? idx : -1;
-    }
-
-    private void drawAccentPopup(Canvas canvas, Engine.Theme theme) {
-        int n = accentOptions.size();
-        int cols = Math.max(1, Math.min(accentCols, n));
-        int rows = (n + cols - 1) / cols;
-        float cw = accentRect.width() / cols;
-        float ch = accentRect.height() / rows;
-        ThemeRoles.Metrics metrics = ThemeRoles.metrics(
-                ThemeRoles.family(theme.style, theme.extra), boxedKeys);
-        boolean darkSurface = ThemeRoles.isDarkSurface(theme.bg1, theme.dark, theme.companionIsDark);
-        int panelBg = ThemeRoles.hoverPanelBg(theme.hoverBg, theme.buttonBg, theme.bg1, darkSurface);
-        int panelFg = ThemeRoles.hoverPanelFg(theme.hoverFg, theme.keyFg, panelBg, darkSurface);
-        int selectedBg = ThemeRoles.hoverSelectedBg(panelBg, theme.hoverBg, theme.hoverFg,
-                theme.actionBg, theme.bg1, darkSurface);
-        int selectedFg = ThemeRoles.hoverSelectedFg(selectedBg, theme.hoverBg, theme.hoverFg,
-                theme.actionFg, darkSurface);
-        float r = Math.max(3f, metrics.hoverRadiusDp) * density;
-        int shadow = ThemeRoles.keyShadowColor(darkSurface);
-        fill.setShader(null);
-        fill.setColor(shadow);
-        canvas.drawRoundRect(accentRect.left, accentRect.top + 2f * density,
-                accentRect.right, accentRect.bottom + 2f * density, r, r, fill);
-        fill.setColor(ThemeRoles.withAlpha(shadow, 0x55));
-        canvas.drawRoundRect(accentRect.left + 0.5f * density, accentRect.top + 1f * density,
-                accentRect.right + 0.5f * density, accentRect.bottom + 1f * density, r, r, fill);
-        fill.setColor(panelBg);
-        canvas.drawRoundRect(accentRect, r, r, fill);
-        strokePaint.setColor(ThemeRoles.outlineColor(theme.keyFg, theme.hoverFg, panelBg, darkSurface));
-        strokePaint.setStrokeWidth(1f * density);
-        canvas.drawRoundRect(accentRect, r, r, strokePaint);
-        textPaint.setTypeface(keyFont);
-        textPaint.setTextSize(21f * density);
-        textPaint.setTextAlign(Paint.Align.CENTER);
-        for (int i = 0; i < n; i++) {
-            int row = i / cols;
-            int col = i % cols;
-            RectF cell = new RectF(accentRect.left + col * cw, accentRect.top + row * ch,
-                    accentRect.left + (col + 1) * cw, accentRect.top + (row + 1) * ch);
-            if (i == pressedAccent) {
-                fill.setColor(selectedBg);
-                canvas.drawRoundRect(cell, r, r, fill);
-            }
-            textPaint.setColor(i == pressedAccent ? selectedFg : panelFg);
-            drawCentered(canvas, accentOptions.get(i), cell.centerX(), cell.centerY(), textPaint);
-        }
-    }
-
-    private void drawCentered(Canvas canvas, String s, float cx, float cy, Paint p) {
-        Paint.FontMetrics fm = p.getFontMetrics();
-        float baseline = cy - (fm.ascent + fm.descent) / 2f;
-        canvas.drawText(s, cx, baseline, p);
-    }
-
-    private void drawCenteredLeft(Canvas canvas, String s, float left, float cy, Paint p) {
-        Paint.FontMetrics fm = p.getFontMetrics();
-        float baseline = cy - (fm.ascent + fm.descent) / 2f;
-        canvas.drawText(s, left, baseline, p);
-    }
-
-    private static int readableOn(int bg, int preferred, Engine.Theme theme) {
-        boolean darkSurface = ThemeRoles.isDarkSurface(theme.bg1, theme.dark, theme.companionIsDark);
-        int surface = ThemeRoles.surfaceColor(theme.bg1, theme.bg2, darkSurface);
-        int solid = (bg >>> 24) == 0 ? surface : ThemeRoles.compositeOver(bg, surface);
-        return ThemeRoles.readable(solid, preferred);
     }
 
     private int findKey(float px, float py) {
@@ -1576,10 +993,7 @@ public class KeyboardView extends View {
 
     private int candidateAt(float x, float y) {
         if (x < 0f || x > contentWidth()) return -1;
-        for (int i = 0; i < candidateRectCount; i++) {
-            if (candidateRects.get(i).contains(x, y)) return i;
-        }
-        return -1;
+        return candidateStrip.candidateAt(x, y);
     }
 
     private int toolbarAt(float x, float y) {
@@ -1667,7 +1081,7 @@ public class KeyboardView extends View {
             sideDeleteHold = null;
             if (!sideDeleteCandidate || sideDeleteActive || !isReady()) return;
             sideDeleteCandidate = false;
-            trace.clear();
+            swipeTrace.clear();
             hapticLongPressTick();
             startSideDeleteRepeat();
         };
@@ -1675,16 +1089,7 @@ public class KeyboardView extends View {
     }
 
     private void addTracePoint(float layoutX, float layoutY) {
-        if (trace.size() >= 320) {
-            List<float[]> thinned = new ArrayList<>(160);
-            thinned.add(trace.get(0));
-            for (int i = 2; i < trace.size(); i += 2) {
-                thinned.add(trace.get(i));
-            }
-            trace.clear();
-            trace.addAll(thinned);
-        }
-        trace.add(new float[]{layoutX, layoutY});
+        swipeTrace.add(layoutX, layoutY);
     }
 
     private void cancelCandidateLongPress() {
@@ -1708,7 +1113,7 @@ public class KeyboardView extends View {
         swiping = false;
         slideModifierCandidate = false;
         deleteRepeated = false;
-        trace.clear();
+        swipeTrace.clear();
         cancelAccentTimer();
         accentActive = false;
         accentKeyIndex = -1;
@@ -1731,8 +1136,7 @@ public class KeyboardView extends View {
         sideDeleteCount = 0;
         cancelSideDeleteRepeat();
         cancelSideDeleteHold();
-        twoFingerActive = false;
-        twoFingerEvaluated = false;
+        twoFinger.reset();
     }
 
     private void showKeyboardMenu() {
@@ -1767,16 +1171,16 @@ public class KeyboardView extends View {
             case MotionEvent.ACTION_DOWN:
                 return handleTouchDown(x, y);
             case MotionEvent.ACTION_MOVE:
-                if (twoFingerActive) {
-                    if (!twoFingerEvaluated) readTwoFingerCentroid(event, false);
+                if (twoFinger.isActive()) {
+                    if (!twoFinger.isEvaluated()) readTwoFingerCentroid(event);
                     return true;
                 }
                 return handleTouchMove(event, x, y);
             case MotionEvent.ACTION_UP:
-                if (twoFingerActive) return handleTwoFingerUp(event);
+                if (twoFinger.isActive()) return handleTwoFingerUp(event);
                 return handleTouchUp(x, y);
             case MotionEvent.ACTION_POINTER_DOWN:
-                if (!twoFingerActive) {
+                if (!twoFinger.isActive()) {
                     cancelDeleteRepeat();
                     resetTouch();
                     startTwoFinger(event);
@@ -1784,7 +1188,7 @@ public class KeyboardView extends View {
                 }
                 return true;
             case MotionEvent.ACTION_POINTER_UP:
-                if (twoFingerActive) return handleTwoFingerPointerUp(event);
+                if (twoFinger.isActive()) return handleTwoFingerPointerUp(event);
                 return true;
             case MotionEvent.ACTION_CANCEL:
                 cancelDeleteRepeat();
@@ -1797,49 +1201,54 @@ public class KeyboardView extends View {
     }
 
     private void startTwoFinger(MotionEvent event) {
-        twoFingerActive = true;
-        twoFingerEvaluated = false;
-        readTwoFingerCentroid(event, true);
+        float cx = centroidX(event);
+        float cy = centroidY(event);
+        twoFinger.start(cx, cy, event.getEventTime());
     }
 
-    private void readTwoFingerCentroid(MotionEvent event, boolean start) {
+    private void readTwoFingerCentroid(MotionEvent event) {
+        twoFinger.update(centroidX(event), centroidY(event));
+    }
+
+    private float centroidX(MotionEvent event) {
         int count = event.getPointerCount();
         float sx = 0f;
-        float sy = 0f;
         int n = 0;
         float offset = contentLeft();
         for (int i = 0; i < count; i++) {
             sx += event.getX(i) - offset;
+            n++;
+        }
+        return n > 0 ? sx / n : event.getX() - offset;
+    }
+
+    private float centroidY(MotionEvent event) {
+        int count = event.getPointerCount();
+        float sy = 0f;
+        int n = 0;
+        for (int i = 0; i < count; i++) {
             sy += event.getY(i);
             n++;
         }
-        float cx = n > 0 ? sx / n : event.getX() - offset;
-        float cy = n > 0 ? sy / n : event.getY();
-        if (start) {
-            twoFingerStartX = cx;
-            twoFingerStartY = cy;
-            twoFingerStartTime = event.getEventTime();
-        }
-        twoFingerLastX = cx;
-        twoFingerLastY = cy;
+        return n > 0 ? sy / n : event.getY();
     }
 
     private boolean handleTwoFingerPointerUp(MotionEvent event) {
-        if (!twoFingerEvaluated) {
-            readTwoFingerCentroid(event, false);
+        if (!twoFinger.isEvaluated()) {
+            readTwoFingerCentroid(event);
             if (event.getPointerCount() <= 2) {
                 finishTwoFinger(event.getEventTime());
-                twoFingerEvaluated = true;
+                twoFinger.markEvaluated();
             }
         }
         return true;
     }
 
     private boolean handleTwoFingerUp(MotionEvent event) {
-        if (!twoFingerEvaluated) {
-            readTwoFingerCentroid(event, false);
+        if (!twoFinger.isEvaluated()) {
+            readTwoFingerCentroid(event);
             finishTwoFinger(event.getEventTime());
-            twoFingerEvaluated = true;
+            twoFinger.markEvaluated();
         }
         resetTouch();
         invalidate();
@@ -1847,13 +1256,12 @@ public class KeyboardView extends View {
     }
 
     private void finishTwoFinger(long eventTime) {
-        float dx = twoFingerLastX - twoFingerStartX;
-        float dy = twoFingerLastY - twoFingerStartY;
-        long duration = Math.max(0L, eventTime - twoFingerStartTime);
-        TwoFingerGesture.Action action = TwoFingerGesture.classify(
-                dx, dy, duration,
-                TwoFingerGesture.tapSlop(touchSlop, density),
-                TwoFingerGesture.flickDistance(touchSlop, density));
+        TwoFingerGesture.Action action = twoFinger.finish(eventTime,
+                TwoFingerGesture.tapSlop(touchSlop, kit.density),
+                TwoFingerGesture.flickDistance(touchSlop, kit.density));
+        float dx = twoFinger.dx();
+        float dy = twoFinger.dy();
+        long duration = twoFinger.durationMs();
         logPerf("twoFinger action=" + action + " dx=" + Math.round(dx)
                 + " dy=" + Math.round(dy) + " dur=" + duration);
         if (action == TwoFingerGesture.Action.NONE || !isReady()) return;
@@ -1938,7 +1346,7 @@ public class KeyboardView extends View {
     }
 
     private boolean beginCandidateTouch(float x, float y) {
-        if (engine.hasContextFix() && contextFixRect.contains(x, y)) {
+        if (engine.hasContextFix() && candidateStrip.contextFixContains(x, y)) {
             contextFixPressed = true;
             feedback();
             if (touchExplorationEnabled()) {
@@ -1951,8 +1359,8 @@ public class KeyboardView extends View {
         int ci = candidateAt(x, y);
         downCandidate = ci;
         downCandidateText = "";
-        if (ci >= 0 && ci < candidateTexts.size()) {
-            downCandidateText = candidateTexts.get(ci);
+        if (ci >= 0 && ci < candidateStrip.count()) {
+            downCandidateText = candidateStrip.candidateText(ci);
             if (touchExplorationEnabled()) announceForAccessibility(downCandidateText);
             feedback();
             final int key = ci;
@@ -2108,7 +1516,7 @@ public class KeyboardView extends View {
         if (sideDeleteActive) return true;
         float dx = x - downX;
         float dy = y - downY;
-        float moveSlop = Math.max(touchSlop, 14f * density);
+        float moveSlop = Math.max(touchSlop, 14f * kit.density);
         float swipeStartSlop = moveSlop;
         if (downKeyIndex >= 0 && downKeyIndex < engine.layout().keys.size()) {
             Engine.Key startKey0 = engine.layout().keys.get(downKeyIndex);
@@ -2208,14 +1616,14 @@ public class KeyboardView extends View {
 
     private boolean updateSideDeleteCandidate(float x, float y, float dx, float dy, float moveSlop) {
         boolean changed = false;
-        float sideDx = Math.max(48f * density, contentWidth() * 0.09f);
-        float sideDy = Math.max(32f * density, touchSlop * 2f);
+        float sideDx = Math.max(48f * kit.density, contentWidth() * 0.09f);
+        float sideDy = Math.max(32f * kit.density, touchSlop * 2f);
         if (sideDeleteCandidate) {
             if (Math.abs(dy) > sideDy || dx > -moveSlop) {
                 sideDeleteCandidate = false;
                 cancelSideDeleteHold();
                 changed = true;
-            } else if (Math.hypot(x - sideDeleteLastX, y - sideDeleteLastY) > 3f * density) {
+            } else if (Math.hypot(x - sideDeleteLastX, y - sideDeleteLastY) > 3f * kit.density) {
                 sideDeleteLastX = x;
                 sideDeleteLastY = y;
                 scheduleSideDeleteHold();
@@ -2249,7 +1657,7 @@ public class KeyboardView extends View {
         }
         Engine.Key startKey = engine.layout().keys.get(downKeyIndex);
         if (startKey.kind == 5) {
-            float threshold = Math.max(28f * density, contentWidth() * 0.06f);
+            float threshold = Math.max(28f * kit.density, contentWidth() * 0.06f);
             if (!spaceSwipeSwitch && Math.abs(dx) > threshold && Math.abs(dx) > Math.abs(dy)) {
                 spaceSwipeSwitch = true;
                 pressedKeyIndex = -1;
@@ -2305,7 +1713,7 @@ public class KeyboardView extends View {
     private boolean handleTouchUp(float x, float y) {
         cancelDeleteRepeat();
         cancelAccentTimer();
-        if (SystemClock.uptimeMillis() - downTime > 200 && vibrateEnabled && !hapticTicksOn()) {
+        if (SystemClock.uptimeMillis() - downTime > 200 && feedback.vibrateEnabled() && !feedback.hapticTicksOn()) {
             try {
                 performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
             } catch (Exception ignored) {
@@ -2409,7 +1817,7 @@ public class KeyboardView extends View {
     }
 
     private boolean finishContextFixTouch(float x, float y) {
-        boolean fire = contextFixRect.contains(x, y);
+        boolean fire = candidateStrip.contextFixContains(x, y);
         resetTouch();
         if (fire && engine != null && engine.acceptContextFix()) {
             logPerf("context fix accepted");
@@ -2529,13 +1937,9 @@ public class KeyboardView extends View {
                 }
             }
         }
-        if (wasSwiping && trace.size() >= 3) {
-            double[] xs = new double[trace.size()];
-            double[] ys = new double[trace.size()];
-            for (int i = 0; i < trace.size(); i++) {
-                xs[i] = trace.get(i)[0];
-                ys[i] = trace.get(i)[1];
-            }
+        if (wasSwiping && swipeTrace.size() >= 3) {
+            double[] xs = swipeTrace.xs();
+            double[] ys = swipeTrace.ys();
             long duration = swipeDuration;
             Engine eng = engine;
             resetTouch();
@@ -2573,7 +1977,7 @@ public class KeyboardView extends View {
     }
 
     private float slideMoveSlop() {
-        return Math.max(touchSlop, 14f * density);
+        return Math.max(touchSlop, 14f * kit.density);
     }
 
     private int findSlideTarget(float x, float y) {
@@ -2702,10 +2106,10 @@ public class KeyboardView extends View {
         quickActionRects.clear();
         int n = quickActionIds.size();
         if (n <= 0) return;
-        float margin = 6f * density;
-        float gap = 4f * density;
-        float itemH = 56f * density;
-        float bottom = bottomRowTop() - 8f * density;
+        float margin = 6f * kit.density;
+        float gap = 4f * kit.density;
+        float itemH = 56f * kit.density;
+        float bottom = bottomRowTop() - 8f * kit.density;
         float top = bottom - itemH;
         float total = width - margin * 2f;
         float itemW = (total - gap * (n - 1)) / n;
@@ -2728,35 +2132,35 @@ public class KeyboardView extends View {
         buildQuickActionRects(width);
         int n = quickActionIds.size();
         if (n <= 0) return;
-        fill.setShader(null);
-        fill.setColor(0xB8000000);
-        canvas.drawRect(0, stripH, width, getHeight(), fill);
-        float radius = 14f * density;
+        kit.fill.setShader(null);
+        kit.fill.setColor(0xB8000000);
+        canvas.drawRect(0, stripH, width, getHeight(), kit.fill);
+        float radius = 14f * kit.density;
         for (int i = 0; i < n; i++) {
             if (i >= quickActionRects.size()) break;
             RectF r = quickActionRects.get(i);
             String id = quickActionIds.get(i);
             boolean selected = i == quickActionSelected;
-            int bg = solidOrFallback(selected ? theme.actionBg : theme.buttonBg,
+            int bg = KeyboardCanvas.solidOrFallback(selected ? theme.actionBg : theme.buttonBg,
                     selected ? ThemeRoles.keycapFallback(surface, theme.keyFg, darkSurface)
                             : ThemeRoles.buttonFallback(surface, theme.keyFg, darkSurface), surface);
-            fill.setColor(bg);
-            canvas.drawRoundRect(r, radius, radius, fill);
-            int fg = readableOn(bg, selected ? theme.actionFg : theme.buttonFg, theme);
+            kit.fill.setColor(bg);
+            canvas.drawRoundRect(r, radius, radius, kit.fill);
+            int fg = KeyboardCanvas.readableOn(bg, selected ? theme.actionFg : theme.buttonFg, theme);
             float cx = r.centerX();
             float iconCy = r.top + r.height() * 0.38f;
-            textPaint.setTypeface(iconFont);
-            textPaint.setTextSize(22f * density);
-            textPaint.setTextAlign(Paint.Align.CENTER);
-            textPaint.setColor(fg);
-            drawCentered(canvas, quickActionIcon(id), cx, iconCy, textPaint);
-            textPaint.setTypeface(keyFont);
-            textPaint.setTextSize(9.5f * density);
-            textPaint.setColor(fg);
+            kit.textPaint.setTypeface(kit.iconFont);
+            kit.textPaint.setTextSize(22f * kit.density);
+            kit.textPaint.setTextAlign(Paint.Align.CENTER);
+            kit.textPaint.setColor(fg);
+            kit.drawCentered(canvas, quickActionIcon(id), cx, iconCy, kit.textPaint);
+            kit.textPaint.setTypeface(kit.keyFont);
+            kit.textPaint.setTextSize(9.5f * kit.density);
+            kit.textPaint.setColor(fg);
             String label = getContext().getString(quickActionLabelRes(id));
-            drawCentered(canvas, label, cx, r.top + r.height() * 0.76f, textPaint);
+            kit.drawCentered(canvas, label, cx, r.top + r.height() * 0.76f, kit.textPaint);
         }
-        textPaint.setAlpha(255);
+        kit.textPaint.setAlpha(255);
     }
 
     private void handleQuickAction(String id) {
@@ -2922,64 +2326,57 @@ public class KeyboardView extends View {
     }
 
     private int panelAccentBg(Engine.Theme theme, int surface, boolean darkSurface) {
-        return solidOrFallback(theme.actionBg,
+        return KeyboardCanvas.solidOrFallback(theme.actionBg,
                 ThemeRoles.keycapFallback(surface, theme.keyFg, darkSurface), surface);
     }
 
     private int panelButtonBg(Engine.Theme theme, int surface, boolean darkSurface) {
-        return solidOrFallback(theme.buttonBg,
+        return KeyboardCanvas.solidOrFallback(theme.buttonBg,
                 ThemeRoles.buttonFallback(surface, theme.keyFg, darkSurface), surface);
     }
 
     private int panelKeyBg(Engine.Theme theme, int surface, boolean darkSurface) {
-        return solidOrFallback(theme.keyBg,
+        return KeyboardCanvas.solidOrFallback(theme.keyBg,
                 ThemeRoles.keycapFallback(surface, theme.keyFg, darkSurface), surface);
     }
 
     private void drawPanelStrip(Canvas canvas, float width, Engine.Theme theme,
                                 ThemeRoles.Metrics metrics, int surface, boolean darkSurface) {
         toolbarRectCount = 0;
-        candidateRectCount = 0;
-        candidateRects.clear();
-        candidateTexts.clear();
-        contextFixRect.setEmpty();
+        candidateStrip.beginFrame();
         clipSearchRect.setEmpty();
         if (!feedbackText.isEmpty() && SystemClock.uptimeMillis() < feedbackUntil) {
-            textPaint.setTypeface(keyFont);
-            textPaint.setTextSize(15f * density);
-            textPaint.setTextAlign(Paint.Align.CENTER);
-            textPaint.setColor(ThemeRoles.candidateColor(
-                    theme.selectedFg, theme.keyFg, surface, darkSurface));
-            drawCentered(canvas, feedbackText, width / 2f, stripH / 2f, textPaint);
-            textPaint.setAlpha(255);
+            candidateStrip.drawFeedback(canvas, kit, width, feedbackText, theme,
+                    surface, darkSurface, stripH / 2f);
+            kit.textPaint.setAlpha(255);
             return;
         }
         if (panelMode == PanelMode.EMOJI && emojiSearchAvailable()) {
-            float margin = 6f * density;
-            RectF pill = new RectF(margin, 4f * density, width - margin, stripH - 4f * density);
+            float margin = 6f * kit.density;
+            RectF pill = new RectF(margin, 4f * kit.density, width - margin, stripH - 4f * kit.density);
             clipSearchRect.set(pill);
             int bg = panelButtonBg(theme, surface, darkSurface);
-            fill.setColor(bg);
-            canvas.drawRoundRect(pill, pill.height() / 2f, pill.height() / 2f, fill);
-            int fg = readableOn(bg, theme.buttonFg, theme);
-            textPaint.setTypeface(keyFont);
-            textPaint.setTextSize(13.5f * density);
-            textPaint.setTextAlign(Paint.Align.LEFT);
-            textPaint.setColor(emojiSearchActive ? fg : ThemeRoles.candidateColor(
+            kit.fill.setColor(bg);
+            canvas.drawRoundRect(pill, pill.height() / 2f, pill.height() / 2f, kit.fill);
+            int fg = KeyboardCanvas.readableOn(bg, theme.buttonFg, theme);
+            kit.textPaint.setTypeface(kit.keyFont);
+            kit.textPaint.setTextSize(13.5f * kit.density);
+            kit.textPaint.setTextAlign(Paint.Align.LEFT);
+            kit.textPaint.setColor(emojiSearchActive ? fg : ThemeRoles.candidateColor(
                     theme.suggestionFg, theme.keyFg, surface, darkSurface));
             String label = emojiSearchActive
                     ? (emojiQuery.isEmpty() ? getContext().getString(R.string.emoji_search_hint) : emojiQuery)
                     : getContext().getString(R.string.emoji_search_hint);
-            drawCenteredLeft(canvas, label, pill.left + 14f * density, pill.centerY(), textPaint);
+            kit.drawCenteredLeft(canvas, label, pill.left + 14f * kit.density, pill.centerY(), kit.textPaint);
             if (emojiSearchActive) {
-                float tw = textPaint.measureText(label);
-                float cx = pill.left + 14f * density + tw + 2f * density;
-                textPaint.setColor(ThemeRoles.candidateColor(theme.selectedFg, theme.keyFg, surface, darkSurface));
-                canvas.drawRect(cx, pill.top + 6f * density, cx + 1.5f * density,
-                        pill.bottom - 6f * density, textPaint);
+                float tw = kit.textPaint.measureText(label);
+                float cx = pill.left + 14f * kit.density + tw + 2f * kit.density;
+                kit.textPaint.setColor(ThemeRoles.candidateColor(theme.selectedFg, theme.keyFg, surface, darkSurface));
+                canvas.drawRect(cx, pill.top + 6f * kit.density, cx + 1.5f * kit.density,
+                        pill.bottom - 6f * kit.density, kit.textPaint);
             }
         }
-        textPaint.setAlpha(255);
+        kit.textPaint.setAlpha(255);
     }
 
     private void drawPanelContent(Canvas canvas, float width, Engine.Theme theme,
@@ -3008,34 +2405,34 @@ public class KeyboardView extends View {
         ensureEmojiCatalog();
         boolean split = emojiSearchActive && emojiSearchSplitEnabled();
         if (split) {
-            float gridTop = stripH + 4f * density;
-            float panelBottom = bottomRowTop() - 4f * density;
+            float gridTop = stripH + 4f * kit.density;
+            float panelBottom = bottomRowTop() - 4f * kit.density;
             float gridBottom = gridTop + (panelBottom - gridTop) * 0.46f;
             int cols = 6;
             int per = 12;
             int gridRows = 2;
-            float cellW = (width - 12f * density) / cols;
+            float cellW = (width - 12f * kit.density) / cols;
             float cellH = (gridBottom - gridTop) / gridRows;
             int start = emojiPage * per;
-            int color = readableOn(panelKeyBg(theme, surface, darkSurface), theme.keyFg, theme);
-            textPaint.setTypeface(Typeface.DEFAULT);
-            textPaint.setTextAlign(Paint.Align.CENTER);
-            textPaint.setTextSize(22f * density);
-            textPaint.setColor(color);
+            int color = KeyboardCanvas.readableOn(panelKeyBg(theme, surface, darkSurface), theme.keyFg, theme);
+            kit.textPaint.setTypeface(Typeface.DEFAULT);
+            kit.textPaint.setTextAlign(Paint.Align.CENTER);
+            kit.textPaint.setTextSize(22f * kit.density);
+            kit.textPaint.setColor(color);
             for (int i = 0; i < per && start + i < emojiItems.size(); i++) {
                 int col = i % cols;
                 int row = i / cols;
-                float l = 6f * density + col * cellW;
+                float l = 6f * kit.density + col * cellW;
                 RectF r = new RectF(l, gridTop + row * cellH, l + cellW, gridTop + (row + 1) * cellH);
                 RectF stored = new RectF(r);
                 emojiGridRects.add(stored);
                 String emoji = emojiItems.get(start + i);
                 emojiGridTexts.add(emoji);
-                drawCentered(canvas, emoji, r.centerX(), r.centerY(), textPaint);
+                kit.drawCentered(canvas, emoji, r.centerX(), r.centerY(), kit.textPaint);
             }
-            drawEmojiPageDots(canvas, width, theme, surface, darkSurface, gridBottom - 3f * density);
+            drawEmojiPageDots(canvas, width, theme, surface, darkSurface, gridBottom - 3f * kit.density);
             // compact query keyboard
-            float keysTop = gridBottom + 6f * density;
+            float keysTop = gridBottom + 6f * kit.density;
             float keysBottom = panelBottom;
             int rowsCount = 4;
             float rowH = (keysBottom - keysTop) / rowsCount;
@@ -3044,91 +2441,91 @@ public class KeyboardView extends View {
                     : new String[]{"qwertyuiop", "asdfghjkl", "zxcvbnm"};
             int kbBg = panelKeyBg(theme, surface, darkSurface);
             int btnBg = panelButtonBg(theme, surface, darkSurface);
-            int kbFg = readableOn(kbBg, theme.keyFg, theme);
-            int btnFg = readableOn(btnBg, theme.buttonFg, theme);
+            int kbFg = KeyboardCanvas.readableOn(kbBg, theme.keyFg, theme);
+            int btnFg = KeyboardCanvas.readableOn(btnBg, theme.buttonFg, theme);
             for (int row = 0; row < 3; row++) {
                 String chars = letterRows[row];
                 int n = chars.length();
-                float cw = (width - 4f * density) / n;
+                float cw = (width - 4f * kit.density) / n;
                 for (int i = 0; i < n; i++) {
                     String ch = chars.substring(i, i + 1);
-                    float l = 2f * density + i * cw;
-                    RectF r = new RectF(l + 1f * density, keysTop + row * rowH + 1.5f * density,
-                            l + cw - 1f * density, keysTop + (row + 1) * rowH - 1.5f * density);
+                    float l = 2f * kit.density + i * cw;
+                    RectF r = new RectF(l + 1f * kit.density, keysTop + row * rowH + 1.5f * kit.density,
+                            l + cw - 1f * kit.density, keysTop + (row + 1) * rowH - 1.5f * kit.density);
                     emojiMiniRects.add(new RectF(r));
                     emojiMiniLabels.add(ch);
-                    fill.setColor(kbBg);
-                    canvas.drawRoundRect(r, 6f * density, 6f * density, fill);
-                    textPaint.setTypeface(keyFont);
-                    textPaint.setTextSize(16f * density);
-                    textPaint.setTextAlign(Paint.Align.CENTER);
-                    textPaint.setColor(kbFg);
-                    drawCentered(canvas, ch, r.centerX(), r.centerY(), textPaint);
+                    kit.fill.setColor(kbBg);
+                    canvas.drawRoundRect(r, 6f * kit.density, 6f * kit.density, kit.fill);
+                    kit.textPaint.setTypeface(kit.keyFont);
+                    kit.textPaint.setTextSize(16f * kit.density);
+                    kit.textPaint.setTextAlign(Paint.Align.CENTER);
+                    kit.textPaint.setColor(kbFg);
+                    kit.drawCentered(canvas, ch, r.centerX(), r.centerY(), kit.textPaint);
                 }
             }
             // bottom query row: [lang] [space] [backspace]
             float[] weights = {0.20f, 0.55f, 0.25f};
             String[] labels = {emojiSearchLang == 0 ? "RU" : "EN", "space", "⌫"};
-            float x = 2f * density;
-            float avail = width - 4f * density;
+            float x = 2f * kit.density;
+            float avail = width - 4f * kit.density;
             for (int i = 0; i < 3; i++) {
                 float w = avail * weights[i];
-                RectF r = new RectF(x + 1f * density, keysTop + 3 * rowH + 1.5f * density,
-                        x + w - 1f * density, keysTop + 4 * rowH - 1.5f * density);
+                RectF r = new RectF(x + 1f * kit.density, keysTop + 3 * rowH + 1.5f * kit.density,
+                        x + w - 1f * kit.density, keysTop + 4 * rowH - 1.5f * kit.density);
                 emojiMiniRects.add(new RectF(r));
                 emojiMiniLabels.add(labels[i]);
                 boolean last = i == 2;
-                fill.setColor(last ? btnBg : kbBg);
-                canvas.drawRoundRect(r, 6f * density, 6f * density, fill);
-                textPaint.setTypeface(last ? iconFont : keyFont);
-                textPaint.setTextSize(last ? 18f * density : 13f * density);
-                textPaint.setTextAlign(Paint.Align.CENTER);
-                textPaint.setColor(last ? btnFg : kbFg);
-                drawCentered(canvas, labels[i], r.centerX(), r.centerY(), textPaint);
+                kit.fill.setColor(last ? btnBg : kbBg);
+                canvas.drawRoundRect(r, 6f * kit.density, 6f * kit.density, kit.fill);
+                kit.textPaint.setTypeface(last ? kit.iconFont : kit.keyFont);
+                kit.textPaint.setTextSize(last ? 18f * kit.density : 13f * kit.density);
+                kit.textPaint.setTextAlign(Paint.Align.CENTER);
+                kit.textPaint.setColor(last ? btnFg : kbFg);
+                kit.drawCentered(canvas, labels[i], r.centerX(), r.centerY(), kit.textPaint);
                 x += w;
             }
-            textPaint.setAlpha(255);
+            kit.textPaint.setAlpha(255);
             return;
         }
         // categories + grid
-        float tabsTop = stripH + 4f * density;
-        float tabH = 28f * density;
+        float tabsTop = stripH + 4f * kit.density;
+        float tabH = 28f * kit.density;
         float tabsBottom = tabsTop + tabH;
         int catCount = Math.max(1, emojiCatalog.categoryCount());
-        float tabGap = 3f * density;
-        float tabW = (width - 12f * density - tabGap * (catCount - 1)) / catCount;
+        float tabGap = 3f * kit.density;
+        float tabW = (width - 12f * kit.density - tabGap * (catCount - 1)) / catCount;
         int accent = panelAccentBg(theme, surface, darkSurface);
         int btnBg = panelButtonBg(theme, surface, darkSurface);
-        int accentFg = readableOn(accent, theme.actionFg, theme);
-        int btnFg = readableOn(btnBg, theme.buttonFg, theme);
+        int accentFg = KeyboardCanvas.readableOn(accent, theme.actionFg, theme);
+        int btnFg = KeyboardCanvas.readableOn(btnBg, theme.buttonFg, theme);
         for (int i = 0; i < catCount; i++) {
-            float l = 6f * density + i * (tabW + tabGap);
+            float l = 6f * kit.density + i * (tabW + tabGap);
             RectF r = new RectF(l, tabsTop, l + tabW, tabsBottom);
             emojiTabRects.add(new RectF(r));
             boolean sel = i == emojiCategory && !emojiSearchActive;
-            fill.setColor(sel ? accent : btnBg);
-            canvas.drawRoundRect(r, tabH / 2f, tabH / 2f, fill);
-            textPaint.setTypeface(Typeface.DEFAULT);
-            textPaint.setTextSize(15f * density);
-            textPaint.setTextAlign(Paint.Align.CENTER);
-            textPaint.setColor(sel ? accentFg : btnFg);
+            kit.fill.setColor(sel ? accent : btnBg);
+            canvas.drawRoundRect(r, tabH / 2f, tabH / 2f, kit.fill);
+            kit.textPaint.setTypeface(Typeface.DEFAULT);
+            kit.textPaint.setTextSize(15f * kit.density);
+            kit.textPaint.setTextAlign(Paint.Align.CENTER);
+            kit.textPaint.setColor(sel ? accentFg : btnFg);
             String icon = i < EmojiCatalog.CATEGORY_ICONS.length
                     ? EmojiCatalog.CATEGORY_ICONS[i] : "•";
-            drawCentered(canvas, icon, r.centerX(), r.centerY(), textPaint);
+            kit.drawCentered(canvas, icon, r.centerX(), r.centerY(), kit.textPaint);
         }
-        float gridTop = tabsBottom + 6f * density;
-        float gridBottom = bottomRowTop() - 4f * density;
+        float gridTop = tabsBottom + 6f * kit.density;
+        float gridBottom = bottomRowTop() - 4f * kit.density;
         int cols = 6;
         int rows = 3;
         int per = 18;
         float cellW = width / cols;
         float cellH = (gridBottom - gridTop) / rows;
         int start = emojiPage * per;
-        int fg = readableOn(panelKeyBg(theme, surface, darkSurface), theme.keyFg, theme);
-        textPaint.setTypeface(Typeface.DEFAULT);
-        textPaint.setTextAlign(Paint.Align.CENTER);
-        textPaint.setTextSize(24f * density);
-        textPaint.setColor(fg);
+        int fg = KeyboardCanvas.readableOn(panelKeyBg(theme, surface, darkSurface), theme.keyFg, theme);
+        kit.textPaint.setTypeface(Typeface.DEFAULT);
+        kit.textPaint.setTextAlign(Paint.Align.CENTER);
+        kit.textPaint.setTextSize(24f * kit.density);
+        kit.textPaint.setColor(fg);
         for (int i = 0; i < per && start + i < emojiItems.size(); i++) {
             int col = i % cols;
             int row = i / cols;
@@ -3137,10 +2534,10 @@ public class KeyboardView extends View {
             emojiGridRects.add(new RectF(r));
             String emoji = emojiItems.get(start + i);
             emojiGridTexts.add(emoji);
-            drawCentered(canvas, emoji, r.centerX(), r.centerY(), textPaint);
+            kit.drawCentered(canvas, emoji, r.centerX(), r.centerY(), kit.textPaint);
         }
-        drawEmojiPageDots(canvas, width, theme, surface, darkSurface, gridBottom - 2f * density);
-        textPaint.setAlpha(255);
+        drawEmojiPageDots(canvas, width, theme, surface, darkSurface, gridBottom - 2f * kit.density);
+        kit.textPaint.setAlpha(255);
     }
 
     private void drawEmojiPageDots(Canvas canvas, float width, Engine.Theme theme,
@@ -3149,8 +2546,8 @@ public class KeyboardView extends View {
         if (pages <= 1) return;
         int maxDots = 7;
         int show = Math.min(pages, maxDots);
-        float dot = 4f * density;
-        float gap = 5f * density;
+        float dot = 4f * kit.density;
+        float gap = 5f * kit.density;
         float total = show * dot + (show - 1) * gap;
         float x = width / 2f - total / 2f;
         int active = panelAccentBg(theme, surface, darkSurface);
@@ -3158,8 +2555,8 @@ public class KeyboardView extends View {
         for (int i = 0; i < show; i++) {
             int pageIdx = pages <= maxDots ? i
                     : Math.round(emojiPage * (show - 1) / (float) Math.max(1, pages - 1));
-            fill.setColor(i == pageIdx ? active : idle);
-            canvas.drawCircle(x + i * (dot + gap) + dot / 2f, cy, dot / 2f, fill);
+            kit.fill.setColor(i == pageIdx ? active : idle);
+            canvas.drawCircle(x + i * (dot + gap) + dot / 2f, cy, dot / 2f, kit.fill);
         }
     }
 
@@ -3167,37 +2564,37 @@ public class KeyboardView extends View {
                                  ThemeRoles.Metrics metrics, int surface, boolean darkSurface) {
         emojiRibbonRects.clear();
         emojiRibbonTexts.clear();
-        float top = stripH + 3f * density;
-        float bottom = stripH + emojiRibbonHeight() - 3f * density;
+        float top = stripH + 3f * kit.density;
+        float bottom = stripH + emojiRibbonHeight() - 3f * kit.density;
         int per = 8;
         int start = emojiPage * per;
         float cellW = width / per;
-        int fg = readableOn(panelKeyBg(theme, surface, darkSurface), theme.keyFg, theme);
-        textPaint.setTypeface(Typeface.DEFAULT);
-        textPaint.setTextAlign(Paint.Align.CENTER);
-        textPaint.setTextSize(21f * density);
-        textPaint.setColor(fg);
+        int fg = KeyboardCanvas.readableOn(panelKeyBg(theme, surface, darkSurface), theme.keyFg, theme);
+        kit.textPaint.setTypeface(Typeface.DEFAULT);
+        kit.textPaint.setTextAlign(Paint.Align.CENTER);
+        kit.textPaint.setTextSize(21f * kit.density);
+        kit.textPaint.setColor(fg);
         for (int i = 0; i < per && start + i < emojiItems.size(); i++) {
             float l = i * cellW;
             RectF r = new RectF(l, top, l + cellW, bottom);
             emojiRibbonRects.add(r);
             String emoji = emojiItems.get(start + i);
             emojiRibbonTexts.add(emoji);
-            drawCentered(canvas, emoji, r.centerX(), r.centerY(), textPaint);
+            kit.drawCentered(canvas, emoji, r.centerX(), r.centerY(), kit.textPaint);
         }
         int pages = emojiPageCount();
         if (pages > 1) {
             int active = panelAccentBg(theme, surface, darkSurface);
             int idle = ThemeRoles.candidateColor(theme.suggestionFg, theme.keyFg, surface, darkSurface);
-            float dot = 3.5f * density;
+            float dot = 3.5f * kit.density;
             float total = pages * dot * 2f + (pages - 1) * dot;
             float x = width / 2f - total / 2f;
             for (int i = 0; i < pages; i++) {
-                fill.setColor(i == emojiPage ? active : idle);
-                canvas.drawCircle(x + i * dot * 3f, bottom - dot, dot, fill);
+                kit.fill.setColor(i == emojiPage ? active : idle);
+                canvas.drawCircle(x + i * dot * 3f, bottom - dot, dot, kit.fill);
             }
         }
-        textPaint.setAlpha(255);
+        kit.textPaint.setAlpha(255);
     }
 
     private String formatClipTime(long timeMs) {
@@ -3211,59 +2608,59 @@ public class KeyboardView extends View {
 
     private void drawClipboardContent(Canvas canvas, float width, Engine.Theme theme,
                                       ThemeRoles.Metrics metrics, int surface, boolean darkSurface) {
-        float margin = 6f * density;
-        float top = stripH + 4f * density;
-        float bottom = bottomRowTop() - 4f * density;
+        float margin = 6f * kit.density;
+        float top = stripH + 4f * kit.density;
+        float bottom = bottomRowTop() - 4f * kit.density;
         boolean pro = engine.flag("flag_clipboard_pro");
-        float headerH = 28f * density;
+        float headerH = 28f * kit.density;
         int accent = panelAccentBg(theme, surface, darkSurface);
         int btnBg = panelButtonBg(theme, surface, darkSurface);
         int cardBg = panelKeyBg(theme, surface, darkSurface);
-        int fg = readableOn(cardBg, theme.keyFg, theme);
-        int btnFg = readableOn(btnBg, theme.buttonFg, theme);
-        int accentFg = readableOn(accent, theme.actionFg, theme);
+        int fg = KeyboardCanvas.readableOn(cardBg, theme.keyFg, theme);
+        int btnFg = KeyboardCanvas.readableOn(btnBg, theme.buttonFg, theme);
+        int accentFg = KeyboardCanvas.readableOn(accent, theme.actionFg, theme);
         // header title + buttons
-        textPaint.setTypeface(boldFont);
-        textPaint.setTextSize(14f * density);
-        textPaint.setTextAlign(Paint.Align.LEFT);
-        textPaint.setColor(fg);
-        drawCenteredLeft(canvas, getContext().getString(R.string.clipboard_title),
-                margin, top + headerH / 2f, textPaint);
-        float btnH = headerH - 4f * density;
-        float clearW = textPaint.measureText(getContext().getString(R.string.clipboard_clear)) + 18f * density;
-        float pasteW = textPaint.measureText(getContext().getString(R.string.clipboard_paste_system)) + 16f * density;
+        kit.textPaint.setTypeface(kit.boldFont);
+        kit.textPaint.setTextSize(14f * kit.density);
+        kit.textPaint.setTextAlign(Paint.Align.LEFT);
+        kit.textPaint.setColor(fg);
+        kit.drawCenteredLeft(canvas, getContext().getString(R.string.clipboard_title),
+                margin, top + headerH / 2f, kit.textPaint);
+        float btnH = headerH - 4f * kit.density;
+        float clearW = kit.textPaint.measureText(getContext().getString(R.string.clipboard_clear)) + 18f * kit.density;
+        float pasteW = kit.textPaint.measureText(getContext().getString(R.string.clipboard_paste_system)) + 16f * kit.density;
         float right = width - margin;
-        clipClearRect.set(right - clearW, top + 2f * density, right, top + 2f * density + btnH);
-        clipPasteRect.set(clipClearRect.left - 4f * density - pasteW, clipClearRect.top,
-                clipClearRect.left - 4f * density, clipClearRect.bottom);
-        fill.setColor(btnBg);
-        canvas.drawRoundRect(clipPasteRect, btnH / 2f, btnH / 2f, fill);
-        canvas.drawRoundRect(clipClearRect, btnH / 2f, btnH / 2f, fill);
-        textPaint.setTypeface(keyFont);
-        textPaint.setTextSize(9.5f * density);
-        textPaint.setTextAlign(Paint.Align.CENTER);
-        textPaint.setColor(btnFg);
-        drawCentered(canvas, getContext().getString(R.string.clipboard_paste_system),
-                clipPasteRect.centerX(), clipPasteRect.centerY(), textPaint);
-        drawCentered(canvas, getContext().getString(R.string.clipboard_clear),
-                clipClearRect.centerX(), clipClearRect.centerY(), textPaint);
+        clipClearRect.set(right - clearW, top + 2f * kit.density, right, top + 2f * kit.density + btnH);
+        clipPasteRect.set(clipClearRect.left - 4f * kit.density - pasteW, clipClearRect.top,
+                clipClearRect.left - 4f * kit.density, clipClearRect.bottom);
+        kit.fill.setColor(btnBg);
+        canvas.drawRoundRect(clipPasteRect, btnH / 2f, btnH / 2f, kit.fill);
+        canvas.drawRoundRect(clipClearRect, btnH / 2f, btnH / 2f, kit.fill);
+        kit.textPaint.setTypeface(kit.keyFont);
+        kit.textPaint.setTextSize(9.5f * kit.density);
+        kit.textPaint.setTextAlign(Paint.Align.CENTER);
+        kit.textPaint.setColor(btnFg);
+        kit.drawCentered(canvas, getContext().getString(R.string.clipboard_paste_system),
+                clipPasteRect.centerX(), clipPasteRect.centerY(), kit.textPaint);
+        kit.drawCentered(canvas, getContext().getString(R.string.clipboard_clear),
+                clipClearRect.centerX(), clipClearRect.centerY(), kit.textPaint);
         // list
-        float listTop = top + headerH + 4f * density;
+        float listTop = top + headerH + 4f * kit.density;
         List<Engine.ClipboardEntry> entries = engine.clipboardEntries();
-        float cardH = 52f * density;
-        float gap = 4f * density;
+        float cardH = 52f * kit.density;
+        float gap = 4f * kit.density;
         float contentH = entries.size() * (cardH + gap);
         float visibleH = bottom - listTop;
         float maxScroll = Math.max(0f, contentH - visibleH);
         if (clipboardScrollY > maxScroll) clipboardScrollY = maxScroll;
         if (clipboardScrollY < 0f) clipboardScrollY = 0f;
         if (entries.isEmpty()) {
-            textPaint.setTypeface(keyFont);
-            textPaint.setTextSize(13f * density);
-            textPaint.setTextAlign(Paint.Align.CENTER);
-            textPaint.setColor(ThemeRoles.candidateColor(theme.suggestionFg, theme.keyFg, surface, darkSurface));
-            drawCentered(canvas, getContext().getString(R.string.clipboard_empty),
-                    width / 2f, (listTop + bottom) / 2f, textPaint);
+            kit.textPaint.setTypeface(kit.keyFont);
+            kit.textPaint.setTextSize(13f * kit.density);
+            kit.textPaint.setTextAlign(Paint.Align.CENTER);
+            kit.textPaint.setColor(ThemeRoles.candidateColor(theme.suggestionFg, theme.keyFg, surface, darkSurface));
+            kit.drawCentered(canvas, getContext().getString(R.string.clipboard_empty),
+                    width / 2f, (listTop + bottom) / 2f, kit.textPaint);
             return;
         }
         canvas.save();
@@ -3275,61 +2672,61 @@ public class KeyboardView extends View {
             if (card.bottom >= listTop && card.top <= bottom) {
                 clipCardRects.add(new RectF(card));
                 clipCardEntries.add(i);
-                fill.setColor(cardBg);
-                canvas.drawRoundRect(card, 10f * density, 10f * density, fill);
+                kit.fill.setColor(cardBg);
+                canvas.drawRoundRect(card, 10f * kit.density, 10f * kit.density, kit.fill);
                 if (pro && entry.pinned) {
-                    strokePaint.setColor(accent);
-                    strokePaint.setStrokeWidth(1.5f * density);
-                    canvas.drawRoundRect(card, 10f * density, 10f * density, strokePaint);
+                    kit.strokePaint.setColor(accent);
+                    kit.strokePaint.setStrokeWidth(1.5f * kit.density);
+                    canvas.drawRoundRect(card, 10f * kit.density, 10f * kit.density, kit.strokePaint);
                 }
-                float textLeft = card.left + 10f * density;
-                float pinW = 42f * density;
-                RectF pin = new RectF(card.right - pinW - 4f * density, card.top + 4f * density,
-                        card.right - 4f * density, card.bottom - 4f * density);
+                float textLeft = card.left + 10f * kit.density;
+                float pinW = 42f * kit.density;
+                RectF pin = new RectF(card.right - pinW - 4f * kit.density, card.top + 4f * kit.density,
+                        card.right - 4f * kit.density, card.bottom - 4f * kit.density);
                 clipPinRects.add(new RectF(pin));
                 float titleCy = pro ? card.top + cardH * 0.36f : card.centerY();
-                textPaint.setTypeface(keyFont);
-                textPaint.setTextSize(13.5f * density);
-                textPaint.setTextAlign(Paint.Align.LEFT);
-                textPaint.setColor(fg);
+                kit.textPaint.setTypeface(kit.keyFont);
+                kit.textPaint.setTextSize(13.5f * kit.density);
+                kit.textPaint.setTextAlign(Paint.Align.LEFT);
+                kit.textPaint.setColor(fg);
                 String shown = entry.text.replace('\n', ' ');
                 if (pro && entry.pinned) {
                     shown = getContext().getString(R.string.clipboard_pinned_marker) + " " + shown;
                 }
                 canvas.save();
-                canvas.clipRect(textLeft, card.top + 2f * density, pin.left - 2f * density, card.bottom - 2f * density);
-                drawCenteredLeft(canvas, shown, textLeft, titleCy, textPaint);
+                canvas.clipRect(textLeft, card.top + 2f * kit.density, pin.left - 2f * kit.density, card.bottom - 2f * kit.density);
+                kit.drawCenteredLeft(canvas, shown, textLeft, titleCy, kit.textPaint);
                 canvas.restore();
                 if (pro) {
                     String meta = formatClipTime(entry.time);
                     if (!meta.isEmpty()) {
-                        textPaint.setTextSize(9.5f * density);
-                        textPaint.setColor(ThemeRoles.candidateColor(theme.suggestionFg, theme.keyFg, surface, darkSurface));
-                        drawCenteredLeft(canvas, meta, textLeft, card.top + cardH * 0.70f, textPaint);
+                        kit.textPaint.setTextSize(9.5f * kit.density);
+                        kit.textPaint.setColor(ThemeRoles.candidateColor(theme.suggestionFg, theme.keyFg, surface, darkSurface));
+                        kit.drawCenteredLeft(canvas, meta, textLeft, card.top + cardH * 0.70f, kit.textPaint);
                     }
-                    fill.setColor(entry.pinned ? accent : btnBg);
-                    canvas.drawRoundRect(pin, pin.height() / 2f, pin.height() / 2f, fill);
-                    textPaint.setTypeface(keyFont);
-                    textPaint.setTextSize(9.5f * density);
-                    textPaint.setTextAlign(Paint.Align.CENTER);
-                    textPaint.setColor(entry.pinned ? accentFg : btnFg);
-                    drawCentered(canvas, getContext().getString(entry.pinned
+                    kit.fill.setColor(entry.pinned ? accent : btnBg);
+                    canvas.drawRoundRect(pin, pin.height() / 2f, pin.height() / 2f, kit.fill);
+                    kit.textPaint.setTypeface(kit.keyFont);
+                    kit.textPaint.setTextSize(9.5f * kit.density);
+                    kit.textPaint.setTextAlign(Paint.Align.CENTER);
+                    kit.textPaint.setColor(entry.pinned ? accentFg : btnFg);
+                    kit.drawCentered(canvas, getContext().getString(entry.pinned
                             ? R.string.clipboard_unpin : R.string.clipboard_pin),
-                            pin.centerX(), pin.centerY(), textPaint);
+                            pin.centerX(), pin.centerY(), kit.textPaint);
                 }
             }
             y += cardH + gap;
         }
         canvas.restore();
         if (pro && entries.size() > 1) {
-            textPaint.setTypeface(keyFont);
-            textPaint.setTextSize(9f * density);
-            textPaint.setTextAlign(Paint.Align.CENTER);
-            textPaint.setColor(ThemeRoles.candidateColor(theme.suggestionFg, theme.keyFg, surface, darkSurface));
-            drawCentered(canvas, getContext().getString(R.string.clipboard_swipe_hint),
-                    width / 2f, bottom - 5f * density, textPaint);
+            kit.textPaint.setTypeface(kit.keyFont);
+            kit.textPaint.setTextSize(9f * kit.density);
+            kit.textPaint.setTextAlign(Paint.Align.CENTER);
+            kit.textPaint.setColor(ThemeRoles.candidateColor(theme.suggestionFg, theme.keyFg, surface, darkSurface));
+            kit.drawCentered(canvas, getContext().getString(R.string.clipboard_swipe_hint),
+                    width / 2f, bottom - 5f * kit.density, kit.textPaint);
         }
-        textPaint.setAlpha(255);
+        kit.textPaint.setAlpha(255);
     }
 
     // ------------------------------------------------------------ panel touch
@@ -3440,7 +2837,7 @@ public class KeyboardView extends View {
     private boolean movePanelTouch(float x, float y) {
         panelDragDx = x - panelDownX;
         panelDragDy = y - panelDownY;
-        float slop = Math.max(touchSlop, 8f * density);
+        float slop = Math.max(touchSlop, 8f * kit.density);
         if (Math.hypot(panelDragDx, panelDragDy) > slop) panelMoved = true;
         if ((panelDownKind == 10 || panelDownKind == 11) && panelMode == PanelMode.CLIPBOARD) {
             if (Math.abs(panelDragDy) > Math.abs(panelDragDx)) {
@@ -3463,7 +2860,7 @@ public class KeyboardView extends View {
         panelDragDy = 0f;
         panelMoved = false;
         if (kind == 20) {
-            if (moved && Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 32f * density) {
+            if (moved && Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 32f * kit.density) {
                 int pages = emojiPageCount();
                 if (dx < 0f && emojiPage + 1 < pages) emojiPage++;
                 else if (dx > 0f && emojiPage > 0) emojiPage--;
@@ -3484,11 +2881,11 @@ public class KeyboardView extends View {
                 refreshEmojiItems();
             } else if (kind == 2) {
                 if (moved) {
-                    if (Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 24f * density) {
+                    if (Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 24f * kit.density) {
                         int pages = emojiPageCount();
                         if (dy < 0f && emojiPage + 1 < pages) emojiPage++;
                         else if (dy > 0f && emojiPage > 0) emojiPage--;
-                    } else if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 40f * density) {
+                    } else if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 40f * kit.density) {
                         int cats = Math.max(1, emojiCatalog.categoryCount());
                         emojiCategory = (emojiCategory + (dx < 0f ? 1 : cats - 1)) % cats;
                         emojiPage = 0;
@@ -3521,7 +2918,7 @@ public class KeyboardView extends View {
                         invalidate();
                     }
                 } else {
-                    if (moved && dx < -48f * density && Math.abs(dy) < 48f * density) {
+                    if (moved && dx < -48f * kit.density && Math.abs(dy) < 48f * kit.density) {
                         engine.clipboardDelete(entry.text);
                         toastText(getContext().getString(R.string.clipboard_deleted));
                         invalidate();
