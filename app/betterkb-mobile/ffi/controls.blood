@@ -108,19 +108,28 @@ pub fn bkb_emoji_search(h: u64, query_raw: [u8], limit: u64, mut out: [u8]) -> u
         .Some(v) => v,
         .None => return 0,
     }
-    let json = std.hot.with_box_mut<Engine, str>(h, |mut e| -> str {
-        let res = kb.keyboard.search_emoji(e.k, query.clone(), limit)
-        let o = "["
-        for i in 0..res.len() {
-            if i > 0 {
-                o.push(",")
+    provide { std.sys.Host } {
+        let json = std.hot.with_box_mut<Engine, str>(h, |mut e| -> str {
+            if kb.keyboard.ensure_emoji_index(mut e.k) {
+                let res = kb.keyboard.search_emoji(e.k, query.clone(), limit)
+                let o = "["
+                for i in 0..res.len() {
+                    if i > 0 {
+                        o.push(",")
+                    }
+                    o.push(json_quote(res[i].clone()))
+                }
+                o.push("]")
+                o
+            } else {
+                ""
             }
-            o.push(json_quote(res[i].clone()))
+        })
+        if json.is_empty() {
+            return 0
         }
-        o.push("]")
-        o
-    })
-    write_out(json, mut out)
+        write_out(json, mut out)
+    }
 }
 
 @export("bkb_launcher_add")

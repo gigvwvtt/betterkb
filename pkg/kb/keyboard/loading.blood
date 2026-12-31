@@ -1,23 +1,50 @@
 namespace kb.keyboard
 
 // Keyboard construction and persisted-state IO. This module owns filesystem reads and writes.
+//
+// Loading contracts:
+// - `load` is eager: both dictionaries, both next-word models, the emoji
+//   keyword index and all auxiliary tables are parsed before returning.
+// - `load_lazy` is the Android startup path: only the active language's
+//   dictionary and next-word model are parsed; the inactive language, the
+//   emoji keyword index and transient caches stay unloaded. Call
+//   `switch_language` (or `ensure_language`) before using another language and
+//   `ensure_emoji_index` before searching emoji. Failed lazy loads return
+//   `false` and keep the previous language active; they never silently run
+//   suggestions against an empty dictionary or model.
 
 pub fn load(data_dir: str, settings: kb.settings.Settings) -> Keyboard needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     load_impl(data_dir, settings, false)?
 }
 
-/// Like `load`, but parses only the active language's next-word model. The
-/// other language's model is loaded on first switch via `ensure_next_model`.
 pub fn load_lazy(data_dir: str, settings: kb.settings.Settings) -> Keyboard needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     load_impl(data_dir, settings, true)?
 }
 
-priv fn load_impl(data_dir: str, settings: kb.settings.Settings, lazy_models: bool) -> Keyboard needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+priv fn read_if(enabled: bool, path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    if !enabled {
+        return ""
+    }
+    let text = std.sys.Fs.read_text(path)?
+    text
+}
+
+priv fn load_impl(data_dir: str, settings: kb.settings.Settings, lazy_load: bool) -> Keyboard needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let lang = kb.lang.parse_code(settings.language) ?? .Ru
-    let ru_dict = kb.dictionary.load_file(std.path.join(data_dir, "ru_swipe_frequency.txt"), .Ru)?
-    let en_dict = kb.dictionary.load_file(std.path.join(data_dir, "en_50k.txt"), .En)?
-    let load_ru_model = !lazy_models || lang == .Ru
-    let load_en_model = !lazy_models || lang == .En
+    let load_ru_dict = !lazy_load || lang == .Ru
+    let load_en_dict = !lazy_load || lang == .En
+    let ru_dict = if load_ru_dict {
+        kb.dictionary.load_file(std.path.join(data_dir, "ru_swipe_frequency.txt"), .Ru)?
+    } else {
+        kb.dictionary.new(.Ru)
+    }
+    let en_dict = if load_en_dict {
+        kb.dictionary.load_file(std.path.join(data_dir, "en_50k.txt"), .En)?
+    } else {
+        kb.dictionary.new(.En)
+    }
+    let load_ru_model = !lazy_load || lang == .Ru
+    let load_en_model = !lazy_load || lang == .En
     let ru_next = if load_ru_model {
         kb.nextword.NextWords.load(std.path.join(data_dir, "ru_next_words.bin"))
     } else {
@@ -29,9 +56,12 @@ priv fn load_impl(data_dir: str, settings: kb.settings.Settings, lazy_models: bo
     } else {
         .None
     }
+    let ru_model_loaded = ru_next.model.is_some()
+    let en_model_loaded = en_model.is_some()
     let rules_text = std.sys.Fs.read_text(std.path.join(data_dir, "emoji_rules.tsv"))?
     let emoji_rules = kb.emoji.load_rules(rules_text)
-    let kw_text = std.sys.Fs.read_text(std.path.join(data_dir, "emoji_keywords.tsv"))?
+    let emoji_index_loaded = !lazy_load
+    let kw_text = read_if(emoji_index_loaded, std.path.join(data_dir, "emoji_keywords.tsv"))
     let emoji_index = kb.emoji.load_index(kw_text)
     let themes_text = std.sys.Fs.read_text(std.path.join(data_dir, "themes.tsv"))?
     let themes = kb.themes.parse_themes(themes_text)
@@ -114,26 +144,231 @@ priv fn load_impl(data_dir: str, settings: kb.settings.Settings, lazy_models: bo
         ngrams: kb.nextword.ngram_store(),
         ngram_pending: kb.nextword.pending_ngram_writes(),
         data_dir: data_dir.clone(),
-        ru_next_loaded: load_ru_model,
-        en_next_loaded: load_en_model,
+        ru_next_loaded: ru_model_loaded,
+        en_next_loaded: en_model_loaded,
+        ru_dict_loaded: load_ru_dict,
+        en_dict_loaded: load_en_dict,
+        emoji_index_loaded: emoji_index_loaded,
     }
     k
 }
 
-/// Load a language's next-word model on demand (dictionaries are always
-/// loaded; learned pairs stay intact while the model attaches).
-pub fn ensure_next_model(mut k: Keyboard, lang: kb.lang.Lang) needs { std.sys.Fs } {
-    match lang {
-        .Ru => if !k.ru_next_loaded {
-            k.ru_next.model = kb.nextword.load(std.path.join(k.data_dir.clone(), "ru_next_words.bin"))
-            k.ru_next_loaded = true
-        },
-        .En => if !k.en_next_loaded {
-            k.en_model = kb.en_next.load(std.path.join(k.data_dir.clone(), "en_nwpv3.idx"))
-            k.en_next_loaded = true
-        },
+priv fn log_load_fail(mut k: Keyboard, resource: str, lang: kb.lang.Lang) {
+    if kb.logging.Log.wants(k.log, .Warn) {
+        log_event(mut k, .Warn, "loading", "resource.load_failed", [
+            kb.logging.text("resource", resource.clone()),
+            kb.logging.text("lang", lang.code()),
+        ])
     }
 }
+
+priv fn load_dict_checked(path: str, lang: kb.lang.Lang) -> Option<kb.dictionary.Dict> needs { std.sys.Fs } {
+    try {
+        .Some(kb.dictionary.load_file(path, lang)?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+        std.Malformed { .. } => .None,
+    }
+}
+
+priv fn append_user_entries(mut dst: kb.dictionary.Dict, src: kb.dictionary.Dict) {
+    for id in src.user_ids {
+        let e = src.entries[id]
+        if e.user {
+            let sp: Option<str> = match src.spellings.lookup(e.text.clone()) {
+                .Some(v) => .Some(v),
+                .None => .None,
+            }
+            let _ = dst.add_user_word(e.text.clone(), e.count, sp)
+        }
+    }
+}
+
+/// Load a language's dictionary on demand. User words already added to the
+/// placeholder dictionary (persisted state, manual words, learned entries) are
+/// merged into the freshly loaded base dictionary.
+pub fn ensure_dict(mut k: Keyboard, lang: kb.lang.Lang) -> bool needs { std.sys.Fs } {
+    match lang {
+        .Ru => {
+            if k.ru_dict_loaded {
+                return true
+            }
+            let path = std.path.join(k.data_dir.clone(), "ru_swipe_frequency.txt")
+            let loaded = match load_dict_checked(path, .Ru) {
+                .Some(v) => v,
+                .None => {
+                    log_load_fail(mut k, "ru_swipe_frequency.txt", .Ru)
+                    return false
+                }
+            }
+            let mut_d = loaded
+            append_user_entries(mut mut_d, k.ru_dict)
+            k.ru_dict = mut_d
+            k.ru_dict_loaded = true
+            true
+        }
+        .En => {
+            if k.en_dict_loaded {
+                return true
+            }
+            let path = std.path.join(k.data_dir.clone(), "en_50k.txt")
+            let loaded = match load_dict_checked(path, .En) {
+                .Some(v) => v,
+                .None => {
+                    log_load_fail(mut k, "en_50k.txt", .En)
+                    return false
+                }
+            }
+            let mut_d = loaded
+            append_user_entries(mut mut_d, k.en_dict)
+            k.en_dict = mut_d
+            k.en_dict_loaded = true
+            true
+        }
+    }
+}
+
+priv fn load_next_model(mut k: Keyboard, lang: kb.lang.Lang) -> bool needs { std.sys.Fs } {
+    match lang {
+        .Ru => {
+            if k.ru_next_loaded {
+                return true
+            }
+            match kb.nextword.load(std.path.join(k.data_dir.clone(), "ru_next_words.bin")) {
+                .Some(model) => {
+                    k.ru_next.model = .Some(model)
+                    k.ru_next_loaded = true
+                    true
+                }
+                .None => {
+                    log_load_fail(mut k, "ru_next_words.bin", .Ru)
+                    false
+                }
+            }
+        }
+        .En => {
+            if k.en_next_loaded {
+                return true
+            }
+            match kb.en_next.load(std.path.join(k.data_dir.clone(), "en_nwpv3.idx")) {
+                .Some(model) => {
+                    k.en_model = .Some(model)
+                    k.en_next_loaded = true
+                    true
+                }
+                .None => {
+                    log_load_fail(mut k, "en_nwpv3.idx", .En)
+                    false
+                }
+            }
+        }
+    }
+}
+
+/// Load a language's next-word model on demand (learned pairs stay intact
+/// while the model attaches). Kept as a void helper for callers that only
+/// need to warm one language; use `ensure_language`/`switch_language` when the
+/// result must be checked.
+pub fn ensure_next_model(mut k: Keyboard, lang: kb.lang.Lang) needs { std.sys.Fs } {
+    let _ = load_next_model(mut k, lang)
+}
+
+/// Load both dictionary and next-word model for a language without changing
+/// the active language. Returns false when either resource is unavailable.
+pub fn ensure_language(mut k: Keyboard, lang: kb.lang.Lang) -> bool needs { std.sys.Fs } {
+    if !ensure_dict(mut k, lang) {
+        return false
+    }
+    if !load_next_model(mut k, lang) {
+        return false
+    }
+    true
+}
+
+/// Deterministic synchronous language switch: loads dictionary and model
+/// first and only then changes the active language.
+pub fn switch_language(mut k: Keyboard, lang: kb.lang.Lang) -> bool needs { std.sys.Fs } {
+    if !ensure_language(mut k, lang) {
+        return false
+    }
+    kb.keyboard.set_language(mut k, lang)
+    true
+}
+
+priv fn read_text_checked(path: str) -> Option<str> needs { std.sys.Fs } {
+    try {
+        .Some(std.sys.Fs.read_text(path)?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+        std.Malformed { .. } => .None,
+    }
+}
+
+/// Load the emoji keyword index on demand. Returns false when the file is
+/// missing or unreadable; the caller decides how to report the empty search.
+pub fn ensure_emoji_index(mut k: Keyboard) -> bool needs { std.sys.Fs } {
+    if k.emoji_index_loaded {
+        return true
+    }
+    let path = std.path.join(k.data_dir.clone(), "emoji_keywords.tsv")
+    let text = match read_text_checked(path) {
+        .Some(v) => v,
+        .None => {
+            let lang = k.lang
+            log_load_fail(mut k, "emoji_keywords.tsv", lang)
+            return false
+        }
+    }
+    k.emoji_index = kb.emoji.load_index(text)
+    k.emoji_index_loaded = true
+    true
+}
+
+priv fn unload_dict(mut k: Keyboard, lang: kb.lang.Lang) {
+    match lang {
+        .Ru => {
+            if !k.ru_dict_loaded {
+                return
+            }
+            let mut_d = kb.dictionary.new(.Ru)
+            append_user_entries(mut mut_d, k.ru_dict)
+            k.ru_dict = mut_d
+            k.ru_dict_loaded = false
+        }
+        .En => {
+            if !k.en_dict_loaded {
+                return
+            }
+            let mut_d = kb.dictionary.new(.En)
+            append_user_entries(mut mut_d, k.en_dict)
+            k.en_dict = mut_d
+            k.en_dict_loaded = false
+        }
+    }
+}
+
+/// Release inactive lazy resources under memory pressure: the inactive
+/// language dictionary keeps only user entries, the inactive next-word model
+/// and the emoji keyword index are dropped. Active language resources stay
+/// loaded so suggestions never run against an empty dictionary; learned pairs,
+/// user words, text and settings are untouched.
+pub fn trim_lazy_resources(mut k: Keyboard) {
+    match k.lang {
+        .Ru => {
+            unload_dict(mut k, .En)
+            k.en_model = .None
+            k.en_next_loaded = false
+        }
+        .En => {
+            unload_dict(mut k, .Ru)
+            k.ru_next.model = .None
+            k.ru_next_loaded = false
+        }
+    }
+    k.emoji_index = kb.emoji.load_index("")
+    k.emoji_index_loaded = false
+}
+
 /// Apply persisted state; when the clipboard pro flag is on, expire old unpinned clips.
 pub fn apply_state(mut k: Keyboard, text: str, now_ms: i64) -> bool {
     let ok = kb.persist.apply(mut k, text)

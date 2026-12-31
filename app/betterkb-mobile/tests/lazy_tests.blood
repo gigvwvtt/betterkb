@@ -1,0 +1,44 @@
+namespace betterkb_mobile
+
+// Tests for Android FFI lazy resource reload on language switch and trim.
+
+test "bkb lazy engine reloads emoji and language resources after trim" {
+    let h = bkb_open("data", "ru")
+    assert h != 0u64
+    let buf = [0u8; 65536]
+    assert bkb_emoji_search(h, "heart", 20, mut buf) > 4u64
+    let _ = bkb_trim_memory(h)
+    assert bkb_emoji_search(h, "heart", 20, mut buf) > 4u64
+
+    assert bkb_set_lang(h, "en") == 1u64
+    let state = [0u8; 65536]
+    let ns = bkb_state(h, mut state)
+    let json = std.text.from_utf8_slice(state[0..ns])?
+    assert json.contains("\"lang\":\"en\"")
+    assert bkb_set_setting(h, "autoCapsBox", 0) == 1u64
+    assert bkb_add_word(h, "zxqcustom") == 1u64
+
+    let _ = bkb_trim_memory(h)
+    assert bkb_set_lang(h, "ru") == 1u64
+    let _ = bkb_trim_memory(h)
+    assert bkb_set_lang(h, "en") == 1u64
+
+    let exp = [0u8; 65536]
+    let ne = bkb_export_state(h, mut exp)
+    let text = std.text.from_utf8_slice(exp[0..ne])?
+    assert text.contains("zxqcustom")
+    assert bkb_emoji_search(h, "heart", 20, mut buf) > 4u64
+    bkb_close(h)
+}
+
+test "bkb import state verifies active lazy language resources" {
+    let h = bkb_open("data", "ru")
+    assert h != 0u64
+    assert bkb_import_state(h, "betterkb-state\t1\nstring\tlanguage\ten\nsetting\tautoCapsBox\t0\nuser_word\thello\n") == 1u64
+    let buf = [0u8; 65536]
+    let n = bkb_state(h, mut buf)
+    let json = std.text.from_utf8_slice(buf[0..n])?
+    assert json.contains("\"lang\":\"en\"")
+    assert bkb_tap(h, "h") == 1u64
+    bkb_close(h)
+}

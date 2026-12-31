@@ -112,9 +112,7 @@ pub fn bkb_set_lang(h: u64, lang_raw: [u8]) -> u64 {
     }
     provide { std.sys.Host } {
         std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
-            kb.keyboard.ensure_next_model(mut e.k, l)
-            kb.keyboard.set_language(mut e.k, l)
-            1
+            if kb.keyboard.switch_language(mut e.k, l) { 1 } else { 0 }
         })
     }
 }
@@ -128,9 +126,7 @@ pub fn bkb_toggle_lang(h: u64) -> u64 {
                 .Ru => .En,
                 .En => .Ru,
             }
-            kb.keyboard.ensure_next_model(mut e.k, next)
-            kb.keyboard.set_language(mut e.k, next)
-            1
+            if kb.keyboard.switch_language(mut e.k, next) { 1 } else { 0 }
         })
     }
 }
