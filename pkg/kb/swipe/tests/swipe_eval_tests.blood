@@ -3,6 +3,14 @@ namespace kb.swipe
 // Swipe quality evaluation: deterministic synthetic gestures from the repo's
 // own layouts and dictionaries, scored through production decode and ranking.
 
+priv fn pick_word(words: [str], idx: u64) -> str {
+    if idx < words.len() {
+        words[idx].clone()
+    } else {
+        "-"
+    }
+}
+
 fn eval_build_cases(lang: str, d: kb.dictionary.Dict, l: kb.swipe.SwipeLayout) -> Vec<kb.eval.SwipeCase> {
     let out: Vec<kb.eval.SwipeCase> = []
     for c in move kb.eval.swipe_curated_cases(lang, l) {
@@ -54,13 +62,13 @@ test "swipe evaluation scorecard baseline" {
             if r.kind is .Positive {
                 let hit1 = r.words.len() > 0 && r.words[0] == r.expected
                 if !hit1 {
-                    let got = match r.words.get(0) { .Some(w) => w.clone(), .None => "-" }
-                    let got2 = match r.words.get(1) { .Some(w) => w.clone(), .None => "-" }
-                    let got3 = match r.words.get(2) { .Some(w) => w.clone(), .None => "-" }
+                    let got = pick_word(r.words.view_of(), 0)
+                    let got2 = pick_word(r.words.view_of(), 1)
+                    let got3 = pick_word(r.words.view_of(), 2)
                     let _ = dbg("MISS ${r.category} ${vname} exp=${r.expected} got=${got},${got2},${got3}")
                 }
             } else {
-                let got = match r.words.get(0) { .Some(w) => w.clone(), .None => "-" }
+                let got = pick_word(r.words.view_of(), 0)
                 let _ = dbg("NEG ${r.category} ${vname} exp=${r.expected} got=${got} err_milli=${(r.top_error * 1000.0).to_u64()}")
             }
         }
