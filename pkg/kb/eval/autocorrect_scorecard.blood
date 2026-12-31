@@ -1,0 +1,111 @@
+namespace kb.eval
+
+// Deterministic autocorrect scorecard. The corpus and scorecard are local
+// evaluation data: cases are authored in this repo or synthesized from our
+// own frequency dictionaries and layouts.
+
+@derive(Copy, Eq)
+pub enum CaseKind { Typo, Negative }
+
+pub struct EvalCase {
+    pub id: str
+    pub lang: str
+    pub category: str
+    pub kind: CaseKind
+    pub typed: str
+    pub expected: str
+}
+
+@derive(Copy, Eq)
+pub enum Outcome {
+    Corrected
+    Kept
+    RewrittenValid
+    FalseCorrection
+    NegativeKept
+}
+
+pub struct Scorecard {
+    pub total: u64
+    pub corrected: u64
+    pub kept: u64
+    pub rewritten_valid: u64
+    pub false_correction: u64
+    pub negative_kept: u64
+}
+
+pub fn new_scorecard() -> Scorecard {
+    Scorecard {
+        total: 0
+        corrected: 0
+        kept: 0
+        rewritten_valid: 0
+        false_correction: 0
+        negative_kept: 0
+    }
+}
+
+pub fn classify(c: EvalCase, actual: str) -> Outcome {
+    match c.kind {
+        .Typo => {
+            if actual == c.expected {
+                .Corrected
+            } else if actual == c.typed {
+                .Kept
+            } else {
+                .RewrittenValid
+            }
+        }
+        .Negative => {
+            if actual == c.typed {
+                .NegativeKept
+            } else {
+                .FalseCorrection
+            }
+        }
+    }
+}
+
+pub fn Scorecard.add(mut s: Scorecard, o: Outcome) {
+    s.total += 1
+    match o {
+        .Corrected => s.corrected += 1
+        .Kept => s.kept += 1
+        .RewrittenValid => s.rewritten_valid += 1
+        .FalseCorrection => s.false_correction += 1
+        .NegativeKept => s.negative_kept += 1
+    }
+}
+
+pub fn score_cases(cases: Vec<EvalCase>, actuals: Vec<str>) -> Scorecard {
+    let mut_s = new_scorecard()
+    let n = if cases.len() < actuals.len() { cases.len() } else { actuals.len() }
+    let i: u64 = 0
+    while i < n {
+        let o = classify(cases[i], actuals[i].clone())
+        mut_s.add(o)
+        i += 1
+    }
+    mut_s
+}
+
+pub fn Scorecard.positives(s: Scorecard) -> u64 {
+    s.corrected + s.kept + s.rewritten_valid
+}
+
+pub fn Scorecard.negatives(s: Scorecard) -> u64 {
+    s.false_correction + s.negative_kept
+}
+
+pub fn score_cases_filtered(cases: Vec<EvalCase>, actuals: Vec<str>, category: str) -> Scorecard {
+    let mut_s = new_scorecard()
+    let n = if cases.len() < actuals.len() { cases.len() } else { actuals.len() }
+    let i: u64 = 0
+    while i < n {
+        if cases[i].category == category {
+            mut_s.add(classify(cases[i], actuals[i].clone()))
+        }
+        i += 1
+    }
+    mut_s
+}

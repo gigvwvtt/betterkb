@@ -44,7 +44,7 @@ test "enabled keyboard log records autocorrect decisions and gates" {
         // A heavily mangled unknown word records a rejected decision gate.
         let k2 = kb.keyboard.load("data", st)?
         kb.keyboard.enable_log(mut k2, .Debug, 128)
-        for c in "пеиеключаттсч".chars() {
+        for c in "зуберкот".chars() {
             let _ = kb.keyboard.tap_key(mut k2, std.text.from_scalar(c))
         }
         let _ = kb.keyboard.tap_key(mut k2, "space")

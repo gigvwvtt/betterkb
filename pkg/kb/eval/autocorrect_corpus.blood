@@ -1,0 +1,274 @@
+namespace kb.eval
+
+// Local autocorrect evaluation corpus. Provenance:
+// - `logged`: the user bug report on 2026-12-31 (`пеиеключаттсч`).
+// - `curated`: hand-written typos and protected inputs (existing regression
+//   cases plus common typing slips). No third-party typo corpus was copied.
+// - `synthetic`: deterministic neighbor slips, transpositions, omissions,
+//   insertions and elongations derived from the repo's own frequency
+//   dictionaries (`data/ru_swipe_frequency.txt`, `data/en_50k.txt`) and
+//   layouts. A generated typing slip is skipped when it is itself a
+//   dictionary word, so every generated positive has an unambiguous target.
+// - `negative_*`: valid words, rare/OOV words, truncations, concatenations,
+//   mixed case, digits, URLs, emails and hyphenated words that must stay.
+
+fn typo(lang: str, category: str, typed: str, expected: str) -> EvalCase {
+    EvalCase {
+        id: "${lang}/${category}/${typed}"
+        lang: lang.clone()
+        category: category.clone()
+        kind: .Typo
+        typed: typed.clone()
+        expected: expected.clone()
+    }
+}
+
+fn neg(lang: str, category: str, typed: str) -> EvalCase {
+    EvalCase {
+        id: "${lang}/${category}/${typed}"
+        lang: lang.clone()
+        category: category.clone()
+        kind: .Negative
+        typed: typed.clone()
+        expected: typed.clone()
+    }
+}
+
+pub fn curated_cases() -> Vec<EvalCase> {
+    let out: Vec<EvalCase> = []
+    // RU logged regression.
+    out.push(typo("ru", "logged", "пеиеключаттсч", "переключиться"))
+    // RU curated positives.
+    out.push(typo("ru", "curated_ru", "превет", "привет"))
+    out.push(typo("ru", "curated_ru", "полтщоватьсч", "пользоваться"))
+    out.push(typo("ru", "curated_ru", "веером", "вечером"))
+    out.push(typo("ru", "curated_ru", "ктото", "кто-то"))
+    out.push(typo("ru", "curated_ru", "какието", "какие-то"))
+    out.push(typo("ru", "curated_ru", "програмист", "программист"))
+    out.push(typo("ru", "curated_ru", "сабака", "собака"))
+    out.push(typo("ru", "curated_ru", "малоко", "молоко"))
+    out.push(typo("ru", "curated_ru", "зделать", "сделать"))
+    out.push(typo("ru", "curated_ru", "риально", "реально"))
+    out.push(typo("ru", "curated_ru", "привееет", "привет"))
+    // RU negatives.
+    out.push(neg("ru", "gibberish_ru", "фывапролдж"))
+    out.push(neg("ru", "gibberish_ru", "йцукенгшщз"))
+    out.push(neg("ru", "gibberish_ru", "хэболл"))
+    out.push(neg("ru", "oov_ru", "приветмир"))
+    out.push(neg("ru", "oov_ru", "зуберкот"))
+    out.push(neg("ru", "truncated_ru", "переключ"))
+    out.push(neg("ru", "rare_valid_ru", "кряква"))
+    out.push(neg("ru", "rare_valid_ru", "зяблик"))
+    out.push(neg("ru", "rare_valid_ru", "пескарь"))
+    out.push(neg("ru", "mixed_case_ru", "пРивет"))
+    out.push(neg("ru", "non_letter_ru", "слово123"))
+    out.push(neg("ru", "non_letter_ru", "сайт.ру"))
+    out.push(neg("ru", "non_letter_ru", "тест@mail.ru"))
+    out.push(neg("ru", "non_letter_ru", "пример-текст"))
+    // EN curated positives.
+    out.push(typo("en", "curated_en", "jrtboard", "keyboard"))
+    out.push(typo("en", "curated_en", "helllo", "hello"))
+    out.push(typo("en", "curated_en", "recieve", "receive"))
+    out.push(typo("en", "curated_en", "teh", "the"))
+    out.push(typo("en", "curated_en", "adn", "and"))
+    out.push(typo("en", "curated_en", "becuse", "because"))
+    out.push(typo("en", "curated_en", "definately", "definitely"))
+    out.push(typo("en", "curated_en", "seperate", "separate"))
+    out.push(typo("en", "curated_en", "occured", "occurred"))
+    out.push(typo("en", "curated_en", "wich", "which"))
+    out.push(typo("en", "curated_en", "thier", "their"))
+    out.push(typo("en", "curated_en", "freind", "friend"))
+    out.push(typo("en", "curated_en", "beleive", "believe"))
+    out.push(typo("en", "curated_en", "knowlege", "knowledge"))
+    out.push(typo("en", "curated_en", "enviroment", "environment"))
+    out.push(typo("en", "curated_en", "goverment", "government"))
+    out.push(typo("en", "curated_en", "acheive", "achieve"))
+    out.push(typo("en", "curated_en", "keyboar", "keyboard"))
+    // EN negatives.
+    out.push(neg("en", "oov_en", "wellknown"))
+    out.push(neg("en", "oov_en", "betterkb"))
+    out.push(neg("en", "oov_en", "opencode"))
+    out.push(neg("en", "oov_en", "helloworld"))
+    out.push(neg("en", "truncated_en", "comput"))
+    out.push(neg("en", "rare_valid_en", "zephyr"))
+    out.push(neg("en", "rare_valid_en", "serendipity"))
+    out.push(neg("en", "rare_valid_en", "quixotic"))
+    out.push(neg("en", "gibberish_en", "qpqboard"))
+    out.push(neg("en", "mixed_case_en", "iPhone"))
+    out.push(neg("en", "mixed_case_en", "GitHub"))
+    out.push(neg("en", "non_letter_en", "hello123"))
+    out.push(neg("en", "non_letter_en", "example.com"))
+    out.push(neg("en", "non_letter_en", "user@example.com"))
+    out
+}
+
+fn nearest_letter(l: kb.layout.Layout, ch: u32) -> Option<str> {
+    let label = std.text.from_scalar(ch)
+    let base = match l.key_by_label(label.clone()) {
+        .Some(k) => k
+        .None => return .None
+    }
+    let mut_best = 1.0e300
+    let mut_out: Option<str> = .None
+    for k in l.letters() {
+        if k.label == label || kb.text.char_count(k.label) != 1 {
+            continue
+        }
+        let dx = (k.x - base.x) / base.width
+        let dy = (k.y - base.y) / base.height
+        let d = dx * dx + dy * dy
+        if d > 0.0 && d < mut_best {
+            mut_best = d
+            mut_out = .Some(k.label.clone())
+        }
+    }
+    mut_out
+}
+
+fn replace_at(s: str, at: u64, c: u32) -> str {
+    let out = ""
+    let i: u64 = 0
+    for x in s.chars() {
+        if i == at {
+            std.text.push_scalar(mut out, c)
+        } else {
+            std.text.push_scalar(mut out, x)
+        }
+        i += 1
+    }
+    out
+}
+
+fn delete_at(s: str, at: u64) -> str {
+    let out = ""
+    let i: u64 = 0
+    for x in s.chars() {
+        if i != at {
+            std.text.push_scalar(mut out, x)
+        }
+        i += 1
+    }
+    out
+}
+
+fn swap_at(s: str, at: u64) -> str {
+    let cs = kb.text.to_chars(s)
+    if at + 1 >= cs.len() {
+        return s.clone()
+    }
+    let t = cs[at]
+    cs[at] = cs[at + 1]
+    cs[at + 1] = t
+    kb.text.from_chars(cs)
+}
+
+fn insert_at(s: str, at: u64, c: u32) -> str {
+    let out = ""
+    let i: u64 = 0
+    for x in s.chars() {
+        std.text.push_scalar(mut out, x)
+        if i == at {
+            std.text.push_scalar(mut out, c)
+        }
+        i += 1
+    }
+    out
+}
+
+fn duplicate_at(s: str, at: u64) -> str {
+    let out = ""
+    let i: u64 = 0
+    for x in s.chars() {
+        std.text.push_scalar(mut out, x)
+        if i == at {
+            std.text.push_scalar(mut out, x)
+        }
+        i += 1
+    }
+    out
+}
+
+fn elongate_at(s: str, at: u64) -> str {
+    let out = ""
+    let i: u64 = 0
+    for x in s.chars() {
+        std.text.push_scalar(mut out, x)
+        if i == at {
+            std.text.push_scalar(mut out, x)
+            std.text.push_scalar(mut out, x)
+        }
+        i += 1
+    }
+    out
+}
+
+fn common_targets(d: kb.dictionary.Dict, max_n: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    let idx: u64 = 0
+    while idx < d.entries.len() && out.len() < max_n {
+        let e = d.entries[idx]
+        if e.user || e.count == 0 || e.order > 2500 || e.len < 4 || e.len > 11 {
+            idx += 1
+            continue
+        }
+        let ok = true
+        for c in e.text.chars() {
+            if !kb.text.is_letter_cp(c) {
+                ok = false
+                break
+            }
+        }
+        if ok {
+            out.push(e.text.clone())
+        }
+        idx += 1
+    }
+    out
+}
+
+pub fn synthetic_cases(lang_code: str, d: kb.dictionary.Dict, layout: kb.layout.Layout, max_targets: u64) -> Vec<EvalCase> {
+    let out: Vec<EvalCase> = []
+    let targets = common_targets(d, max_targets)
+    let ti: u64 = 0
+    while ti < targets.len() {
+        let target = targets[ti].clone()
+        let len = kb.text.char_count(target)
+        // neighbor substitution
+        let npos = (ti * 7 + 2) % len
+        match nearest_letter(layout, kb.text.cp_index(target, npos)) {
+            .Some(nc) => {
+                let w = replace_at(target.clone(), npos, kb.text.cp_index(nc, 0))
+                if w != target && d.lookup(w) is .None {
+                    out.push(typo(lang_code, "syn_neighbor_sub", w, target.clone()))
+                }
+            }
+            .None => {}
+        }
+        // adjacent transposition
+        let tpos = (ti * 3 + 1) % (len - 1)
+        let tw = swap_at(target.clone(), tpos)
+        if tw != target && d.lookup(tw) is .None {
+            out.push(typo(lang_code, "syn_transpose", tw, target.clone()))
+        }
+        // inner omission
+        let opos = 1 + ((ti * 5) % (len - 2))
+        let ow = delete_at(target.clone(), opos)
+        if ow != target && d.lookup(ow) is .None {
+            out.push(typo(lang_code, "syn_omission", ow, target.clone()))
+        }
+        // duplicated letter insertion
+        let ipos = (ti * 2 + 1) % len
+        let iw = duplicate_at(target.clone(), ipos)
+        if iw != target && d.lookup(iw) is .None {
+            out.push(typo(lang_code, "syn_insertion", iw, target.clone()))
+        }
+        // elongated letter run
+        let epos = (ti * 3 + 1) % len
+        let ew = elongate_at(target.clone(), epos)
+        if ew != target && d.lookup(ew) is .None {
+            out.push(typo(lang_code, "syn_elongation", ew, target.clone()))
+        }
+        ti += 1
+    }
+    out
+}

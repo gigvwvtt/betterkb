@@ -1,0 +1,263 @@
+namespace kb.keyboard
+
+// Autocorrect quality evaluation: deterministic corpus, aggregate scorecard,
+// confidence/guard policy tests and logged regression cases. Corpus
+// provenance lives in pkg/kb/eval/autocorrect_corpus.blood.
+
+fn case_typo(typed: str, expected: str) -> kb.eval.EvalCase {
+    kb.eval.EvalCase {
+        id: typed.clone()
+        lang: "ru"
+        category: "unit"
+        kind: .Typo
+        typed: typed.clone()
+        expected: expected.clone()
+    }
+}
+
+fn case_neg(typed: str) -> kb.eval.EvalCase {
+    kb.eval.EvalCase {
+        id: typed.clone()
+        lang: "ru"
+        category: "unit"
+        kind: .Negative
+        typed: typed.clone()
+        expected: typed.clone()
+    }
+}
+
+fn typed_probe(lc: str) -> TypedWord {
+    TypedWord {
+        lc: lc.clone()
+        len: kb.text.char_count(lc)
+        known: false
+        count: 0
+        rank_score: 0.0
+        log_freq: 0.0
+        user: false
+    }
+}
+
+fn cand_probe(word: str, cost: u64) -> CandidateWord {
+    CandidateWord {
+        word: word.clone()
+        lc: word.clone()
+        len: kb.text.char_count(word)
+        cost: cost
+        count: 10000
+        rank_score: 0.99
+        log_freq: 0.8
+        user: false
+        elongation: false
+    }
+}
+
+test "scorecard classifies outcomes and sums totals" {
+    let cases: Vec<kb.eval.EvalCase> = []
+    cases.push(case_typo("превет", "привет"))
+    cases.push(case_typo("пеиеключаттсч", "переключиться"))
+    cases.push(case_neg("кряква"))
+    let actuals: Vec<str> = []
+    actuals.push("привет")
+    actuals.push("переключиться")
+    actuals.push("вечером")
+    let score = kb.eval.score_cases(cases, actuals.clone())
+    assert score.total == 3
+    assert score.corrected == 2
+    assert score.kept == 0
+    assert score.rewritten_valid == 0
+    assert score.false_correction == 1
+    assert score.negative_kept == 0
+    assert score.positives() == 2
+    assert score.negatives() == 1
+
+    let kept_actuals: Vec<str> = []
+    kept_actuals.push("превет")
+    kept_actuals.push("переключилась")
+    kept_actuals.push("кряква")
+    let s2 = kb.eval.score_cases(cases, kept_actuals)
+    assert s2.kept == 1
+    assert s2.rewritten_valid == 1
+    assert s2.negative_kept == 1
+    assert s2.corrected == 0
+    assert s2.false_correction == 0
+}
+
+test "shape guard and confidence thresholds price candidates" {
+    assert word_shape_guard("") == .Empty
+    assert word_shape_guard("iPhone") == .MixedCase
+    assert word_shape_guard("GitHub") == .MixedCase
+    assert word_shape_guard("пРивет") == .MixedCase
+    assert word_shape_guard("HELLO") == .Acceptable
+    assert word_shape_guard("Hello") == .Acceptable
+    assert word_shape_guard("hello123") == .Digit
+    assert word_shape_guard("example.com") == .NonLetter
+    assert max_weighted_cost(3) == 10
+    assert max_weighted_cost(6) == 20
+    assert max_weighted_cost(9) == 22
+    assert max_weighted_cost(12) == 30
+
+    let typed = typed_probe("fried")
+    let ok = cand_probe("friend", 8)
+    assert evaluate_unknown_candidate(typed, ok).reason == .Acceptable
+
+    let low_rank = cand_probe("friend", 8)
+    low_rank.rank_score = 0.5
+    assert evaluate_unknown_candidate(typed, low_rank).reason == .CandidateRank
+
+    let low_freq = cand_probe("friend", 8)
+    low_freq.log_freq = 0.1
+    assert evaluate_unknown_candidate(typed, low_freq).reason == .CandidateFrequency
+
+    let too_distant = cand_probe("friend", 21)
+    assert evaluate_unknown_candidate(typed, too_distant).reason == .CostLimit
+
+    let long_typed = typed_probe("abcdefghijkl")
+    assert evaluate_unknown_candidate(long_typed, cand_probe("abcdefghijklxy", 8)).reason == .LengthDiff
+
+    let typo12 = typed_probe("abcdefghijkl")
+    let far12 = cand_probe("abcdxxghijkl", 30)
+    assert evaluate_unknown_candidate(typo12, far12).reason == .DistantEdits
+
+    let elongated = typed_probe("aaabbbbb")
+    let collapsed = cand_probe("abbb", 8)
+    collapsed.elongation = true
+    assert evaluate_unknown_candidate(elongated, collapsed).reason == .Acceptable
+
+    let mut_common = typed_probe("hello")
+    mut_common.known = true
+    mut_common.count = 100000
+    mut_common.log_freq = 0.6
+    assert evaluate_known_candidate(mut_common, cand_probe("hallo", 8)).reason == .KnownValid
+
+    let mut_rare = typed_probe("hello")
+    mut_rare.known = true
+    mut_rare.count = 100
+    mut_rare.log_freq = 0.25
+    let weak = cand_probe("hallo", 8)
+    weak.count = 1000
+    assert evaluate_known_candidate(mut_rare, weak).reason == .KnownRareKept
+    let strong = cand_probe("hallo", 8)
+    strong.count = 10000
+    assert evaluate_known_candidate(mut_rare, strong).reason == .Acceptable
+}
+
+test "logged multi-edit typo offers and commits pereklyuchit'sya" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        kb.keyboard.insert_text(mut k, "пеиеключаттсч")
+        let offered = false
+        for c in k.candidates {
+            if c == "переключиться" {
+                offered = true
+            }
+        }
+        assert offered
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "переключиться "
+
+        // Direct text-driven commit takes the same confidence path.
+        k.editor.set_text("Пеиеключаттсч")
+        let changed = kb.keyboard.commit_current_word(mut k)
+        assert changed
+        assert k.editor.text == "Переключиться"
+    }
+}
+
+test "autocorrect guards protect rare, OOV, URL, case and prefix input" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let ru = kb.keyboard.load("data", st.clone())?
+        kb.keyboard.set_language(mut ru, .Ru)
+        kb.keyboard.set_incognito(mut ru, true)
+        let en = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut en, .En)
+        kb.keyboard.set_incognito(mut en, true)
+
+        let ru_keep = ["кряква", "зяблик", "пескарь", "приветмир", "переключ", "фывапролдж", "хэболл", "пРивет", "слово123", "сайт.ру", "тест@mail.ru", "пример-текст"]
+        for w in ru_keep {
+            ru.editor.set_text(w.clone())
+            let _ = kb.keyboard.commit_current_word(mut ru)
+            assert ru.editor.text == w
+        }
+        ru.editor.set_text("веером")
+        let _ = kb.keyboard.commit_current_word(mut ru)
+        assert ru.editor.text == "вечером"
+        ru.editor.set_text("привееет")
+        let _ = kb.keyboard.commit_current_word(mut ru)
+        assert ru.editor.text == "привет"
+
+        let en_keep = ["wellknown", "betterkb", "zephyr", "serendipity", "quixotic", "qpqboard", "comput", "iPhone", "GitHub", "hello123", "example.com", "user@example.com"]
+        for w in en_keep {
+            en.editor.set_text(w.clone())
+            let _ = kb.keyboard.commit_current_word(mut en)
+            assert en.editor.text == w
+        }
+        en.editor.set_text("keyboar")
+        let _ = kb.keyboard.commit_current_word(mut en)
+        assert en.editor.text == "keyboard"
+        en.editor.set_text("wwwill")
+        let _ = kb.keyboard.commit_current_word(mut en)
+        assert en.editor.text == "will"
+    }
+}
+
+test "autocorrect corpus quality scorecard" {
+    provide { std.sys.Host } {
+        let ru = kb.keyboard.load("data", kb.settings.defaults())?
+        kb.keyboard.set_language(mut ru, .Ru)
+        kb.keyboard.set_incognito(mut ru, true)
+        let en = kb.keyboard.load("data", kb.settings.defaults())?
+        kb.keyboard.set_language(mut en, .En)
+        kb.keyboard.set_incognito(mut en, true)
+        let cases: Vec<kb.eval.EvalCase> = kb.eval.curated_cases()
+        for c in kb.eval.synthetic_cases("ru", ru.ru_dict, kb.layout.layout(.Ru), 18) {
+            cases.push(c.clone())
+        }
+        for c in kb.eval.synthetic_cases("en", en.en_dict, kb.layout.layout(.En), 18) {
+            cases.push(c.clone())
+        }
+        let actuals: Vec<str> = []
+        let i: u64 = 0
+        while i < cases.len() {
+            let c = cases[i]
+            if c.lang == "ru" {
+                ru.editor.set_text(c.typed.clone())
+                let did = kb.keyboard.commit_current_word(mut ru)
+                if did {
+                    actuals.push(ru.editor.text.clone())
+                } else {
+                    actuals.push(c.typed.clone())
+                }
+            } else {
+                en.editor.set_text(c.typed.clone())
+                let did = kb.keyboard.commit_current_word(mut en)
+                if did {
+                    actuals.push(en.editor.text.clone())
+                } else {
+                    actuals.push(c.typed.clone())
+                }
+            }
+            i += 1
+        }
+        let score = kb.eval.score_cases(cases.clone(), actuals.clone())
+        assert score.total == 225
+        assert score.positives() == 197
+        assert score.negatives() == 28
+        assert score.corrected >= 192
+        assert score.kept <= 1
+        assert score.rewritten_valid <= 5
+        assert score.false_correction == 0
+        assert score.negative_kept == 28
+        let protected = ["oov_ru", "oov_en", "truncated_ru", "truncated_en", "rare_valid_ru", "rare_valid_en", "gibberish_ru", "gibberish_en", "mixed_case_ru", "mixed_case_en", "non_letter_ru", "non_letter_en"]
+        for cat in protected {
+            let sub = kb.eval.score_cases_filtered(cases.clone(), actuals.clone(), cat)
+            assert sub.false_correction == 0
+        }
+    }
+}

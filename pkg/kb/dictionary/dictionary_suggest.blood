@@ -142,6 +142,112 @@ pub fn Dict.display_of(d: Dict, lower: str) -> str {
     }
 }
 
+/// Rank-derived confidence in [0, 1]. The loader keeps entries in frequency
+/// order, so a word's position normalizes frequency across dictionaries of
+/// different sizes (RU 234k entries vs EN 50k).
+pub fn rank_score(order: u64, total: u64) -> f64 {
+    if total == 0 {
+        return 0.0
+    }
+    let pos = (order + 1).to_f64() / (total + 1).to_f64()
+    if pos >= 1.0 { 0.0 } else { 1.0 - pos }
+}
+
+/// Log-frequency normalized to the dictionary's most frequent entry.
+pub fn log_freq_score(count: u64, max_count: u64) -> f64 {
+    if count == 0 || max_count == 0 {
+        return 0.0
+    }
+    std.f64.ln((count + 1).to_f64()) / std.f64.ln((max_count + 1).to_f64())
+}
+
+pub fn Dict.max_count(d: Dict) -> u64 {
+    if d.entries.is_empty() {
+        return 0
+    }
+    d.entries[0].count
+}
+
+pub fn Dict.entry_rank_score(d: Dict, id: u64) -> f64 {
+    if id >= d.entries.len() {
+        return 0.0
+    }
+    let e = d.entries[id]
+    if e.user {
+        return 1.0
+    }
+    rank_score(e.order, d.entries.len())
+}
+
+pub fn Dict.entry_log_freq(d: Dict, id: u64) -> f64 {
+    if id >= d.entries.len() {
+        return 0.0
+    }
+    let e = d.entries[id]
+    if e.user {
+        return 1.0
+    }
+    log_freq_score(e.count, d.max_count())
+}
+
+/// Count of the most frequent dictionary word that strictly extends `prefix`,
+/// or 0 when there is no common completion. Used once per typed word to keep
+/// unfinished prefixes from being rewritten by a less frequent unrelated
+/// word. Uses the prefix buckets instead of scanning entries.
+pub fn Dict.prefix_completion_count(d: Dict, prefix: str, min_rank: f64, min_log: f64) -> u64 {
+    if prefix.is_empty() {
+        return 0
+    }
+    let plen = kb.text.char_count(prefix)
+    for w in d.suggest_prefix(prefix, 1) {
+        let lw = kb.text.lower(w)
+        if kb.text.char_count(lw) > plen && lw.starts_with(prefix) {
+            match d.lookup(lw) {
+                .Some(id) => {
+                    let e = d.entries[id]
+                    if e.count == 0 {
+                        return 0
+                    }
+                    if d.entry_rank_score(id) >= min_rank && d.entry_log_freq(id) >= min_log {
+                        return e.count
+                    }
+                    return 0
+                }
+                .None => return 0,
+            }
+        }
+    }
+    0
+}
+
+/// First split of `word` into two strong dictionary words (at least 3
+/// letters each), used to keep concatenated multi-word input from being
+/// rewritten as one word.
+pub fn Dict.split_pair(d: Dict, word: str, min_rank: f64) -> Option<(str, str)> {
+    let n = kb.text.char_count(word)
+    if n < 6 {
+        return .None
+    }
+    let pos: u64 = 3
+    while pos <= n - 3 {
+        let a = kb.text.char_slice(word, 0, pos)
+        let b = kb.text.char_slice(word, pos, n)
+        match d.lookup(a.clone()) {
+            .Some(ia) => match d.lookup(b.clone()) {
+                .Some(ib) => {
+                    if d.entry_rank_score(ia) >= min_rank && d.entry_rank_score(ib) >= min_rank {
+                        return .Some((a, b))
+                    }
+                }
+                .None => {}
+            }
+            .None => {}
+        }
+        pos += 1
+    }
+    .None
+}
+
 /// Fuzzy suggestions within `max_dist` edits, ordered by distance then frequency.
 /// Length buckets and a two-layer character-count mask narrow candidate ids;
 /// scan_limit and the 400-scan early stop keep the exact frequency-order
