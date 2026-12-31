@@ -9,10 +9,7 @@ pub fn copy(mut k: Keyboard) -> str {
 pub fn cut(mut k: Keyboard) -> str {
     let s = k.editor.cut()
     if !s.is_empty() {
-        k.swipe = .None
-        k.previous_word = .None
-        k.has_autocorrect = false
-        k.kept_typed = .None
+        clear_edit_tracking(mut k)
         cancel_pending_learn(mut k)
         clear_word_taps(mut k)
         refresh_candidates(mut k)
@@ -23,10 +20,7 @@ pub fn cut(mut k: Keyboard) -> str {
 pub fn paste(mut k: Keyboard) -> bool {
     let ok = k.editor.paste()
     if ok {
-        k.swipe = .None
-        k.previous_word = .None
-        k.has_autocorrect = false
-        k.kept_typed = .None
+        clear_edit_tracking(mut k)
         cancel_pending_learn(mut k)
         clear_word_taps(mut k)
         refresh_candidates(mut k)

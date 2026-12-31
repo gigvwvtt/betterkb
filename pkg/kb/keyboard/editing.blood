@@ -1,0 +1,118 @@
+namespace kb.keyboard
+
+// Backspace, enter, undo/redo, trackpad, selection and cursor actions on a Keyboard.
+
+pub fn backspace(mut k: Keyboard) -> bool {
+    k.swipe = .None
+    k.previous_word = .None
+    k.kept_typed = .None
+    cancel_pending_learn(mut k)
+    if k.settings.backspace_undo_autocorrection && k.has_autocorrect
+            && k.editor.sel_start == k.editor.sel_end {
+        let cursor = k.editor.sel_end
+        let cur = kb.text.char_slice(k.editor.text, k.autocorrect_start, k.autocorrect_end)
+        let at_word = cursor == k.autocorrect_end
+        let after_space = cursor == k.autocorrect_end + 1 && cursor > 0
+            && kb.text.cp_index(k.editor.text, cursor - 1) == ' '
+        if cur == k.autocorrect_to && (at_word || after_space) {
+            k.editor.replace_range(k.autocorrect_start, cursor, k.autocorrect_from.clone())
+            if !k.incognito {
+                let _ = kb.swipe_rank.record_revert(mut k.choices, k.autocorrect_to.clone())
+            }
+            k.has_autocorrect = false
+            refresh_candidates(mut k)
+            return true
+        }
+    }
+    k.has_autocorrect = false
+    if !k.editor.backspace() {
+        k.candidates.clear()
+        k.candidate_kind = .None
+        return false
+    }
+    let n = k.word_tap_x.len()
+    if n > 0 {
+        k.word_tap_x.truncate(n - 1)
+        k.word_tap_y.truncate(n - 1)
+    }
+    refresh_candidates(mut k)
+    true
+}
+
+pub fn enter(mut k: Keyboard) -> bool {
+    let b = current_word_bounds(k)
+    let word_before = if b.0 < b.1 { kb.text.char_slice(k.editor.text, b.0, b.1) } else { "" }
+    let did = if k.allows_words && k.settings.autocorrect && !k.editor.has_selection() && b.0 < b.1 {
+        commit_word(mut k, b.0, b.1, word_before.clone())
+    } else {
+        false
+    }
+    if !did {
+        stage_learn(mut k, word_before.clone())
+    } else {
+        flush_pending_learn(mut k)
+    }
+    clear_word_taps(mut k)
+    k.editor.insert("\n")
+    clear_edit_tracking(mut k)
+    k.candidates.clear()
+    k.candidate_kind = .None
+    true
+}
+
+pub fn undo(mut k: Keyboard) -> bool {
+    let ok = k.editor.undo()
+    if ok {
+        clear_edit_tracking(mut k)
+        cancel_pending_learn(mut k)
+        clear_word_taps(mut k)
+        refresh_candidates(mut k)
+    }
+    ok
+}
+
+pub fn redo(mut k: Keyboard) -> bool {
+    let ok = k.editor.redo()
+    if ok {
+        clear_edit_tracking(mut k)
+        clear_word_taps(mut k)
+        refresh_candidates(mut k)
+    }
+    ok
+}
+
+pub fn trackpad_toggle(mut k: Keyboard) {
+    k.editor.trackpad_toggle()
+}
+
+pub fn trackpad_move(mut k: Keyboard, delta: i64) -> bool {
+    k.editor.trackpad_move(delta)
+}
+
+pub fn select_all(mut k: Keyboard) {
+    k.editor.select_all()
+}
+
+pub fn cursor_move(mut k: Keyboard, action: str) -> bool {
+    if action == "left" {
+        k.editor.move_left()
+    } else if action == "right" {
+        k.editor.move_right()
+    } else if action == "wordleft" {
+        k.editor.move_word_left()
+    } else if action == "wordright" {
+        k.editor.move_word_right()
+    } else if action == "home" {
+        k.editor.home()
+    } else if action == "end" {
+        k.editor.end()
+    } else if action == "selectleft" {
+        k.editor.select_left()
+    } else if action == "selectright" {
+        k.editor.select_right()
+    } else {
+        return false
+    }
+    k.kept_typed = .None
+    true
+}
