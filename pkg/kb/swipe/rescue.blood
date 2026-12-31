@@ -153,7 +153,7 @@ fn collect_seed(mut out: Vec<RescueCandidate>, mut seen: Set<str>, d: kb.diction
             continue
         }
         seen.insert(lw.clone())
-        match score_word(d, l, lw.clone(), gx, gy, measure, straight_left, use_rounded, start_x, start_y, end_x, end_y) {
+        match score_word(d, l, lw, gx, gy, measure, straight_left, use_rounded, start_x, start_y, end_x, end_y) {
             .Some(sc) => {
                 out.push(RescueCandidate { word: lw, score: sc.1, shape_error: sc.0 })
             }
@@ -176,7 +176,7 @@ pub fn rescue_candidates(d: kb.dictionary.Dict, l: kb.swipe.SwipeLayout, beam: [
     }
     let seed_lower = if beam.len() > 0 { kb.text.lower(beam[0]) } else { "" }
     let seen: Set<str> = Set.new()
-    collect_seed(mut out, mut seen, d, l, beam, seed_lower.clone(), gx, gy, measure, straight_left, use_rounded, start_x, start_y, end_x, end_y)
+    collect_seed(mut out, mut seen, d, l, beam, seed_lower, gx, gy, measure, straight_left, use_rounded, start_x, start_y, end_x, end_y)
     let greedy = greedy_seed(l, gx, gy)
     if !greedy.is_empty() && greedy != seed_lower {
         collect_seed(mut out, mut seen, d, l, beam, greedy, gx, gy, measure, straight_left, use_rounded, start_x, start_y, end_x, end_y)

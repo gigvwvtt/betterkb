@@ -177,7 +177,7 @@ test "letter_metrics matches built layouts for every letter" {
         let l = kb.layout.layout(id)
         for k in l.keys {
             if k.kind is .Letter {
-                let m = kb.layout.letter_metrics(id, k.label.clone())
+                let m = kb.layout.letter_metrics(id, k.label)
                 match m {
                     .Some(v) => {
                         assert absf(v.0 - k.x) < 0.000001

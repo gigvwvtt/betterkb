@@ -33,7 +33,7 @@ fn context_score_model(ctx: (Option<str>, Option<str>), word: str, model: kb.nex
     }
     match p2 {
         .Some(a) => {
-            let tr = model.trigram_rank(a, p1.clone(), lc.clone())
+            let tr = model.trigram_rank(a, p1, lc)
             if tr >= 0 {
                 return 20 - tr
             }
@@ -317,7 +317,7 @@ pub fn enforce(entries: [str], selected: u64, dict: kb.dictionary.Dict, user_wor
         }
     }
     if rules >= 2 && selected != 0 && russian && kb.text.char_count(top) >= 2 && !top.contains(" ") && cyrillic(top) && real_word(dict, user_words, blocked, top) {
-        if !B3_RARE_EXCEPTION || dict.is_common(lower(top.clone())) || !dict.is_common(lower(sel.clone())) {
+        if !B3_RARE_EXCEPTION || dict.is_common(lower(top)) || !dict.is_common(lower(sel)) {
             return .Some(Decision { index: 0, rule: "valid" })
         }
     }

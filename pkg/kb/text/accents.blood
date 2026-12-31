@@ -50,12 +50,12 @@ pub fn Accents.alternatives(a: Accents, lang: str, base: str) -> Vec<str> {
         .None => {}
     }
     if out.is_empty() && kb.text.char_count(base) == 1 {
-        let lo = kb.text.lower(base.clone())
+        let lo = kb.text.lower(base)
         if lo != base {
             match a.map.lookup("${lang}:${lo}") {
                 .Some(v) => {
                     for x in v {
-                        out.push(kb.text.upper(x.clone()))
+                        out.push(kb.text.upper(x))
                     }
                 }
                 .None => {}

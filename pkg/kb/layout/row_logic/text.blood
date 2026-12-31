@@ -259,17 +259,17 @@ pub fn in_case_of(entries: [str], word: str) -> Vec<str> {
         if !mut_e.is_empty() {
             let e0 = kb.text.cp_index(mut_e, 0)
             if is_upper && e0 == kb.text.lower_cp(e0) && e0 != kb.text.upper_cp(e0) {
-                mut_e = kb.text.cap_first(mut_e.clone())
+                mut_e = kb.text.cap_first(mut_e)
                 changed = true
             } else if is_lower && kb.text.char_count(mut_e) == 1 && e0 == kb.text.upper_cp(e0) && e0 != kb.text.lower_cp(e0) {
-                mut_e = lower(mut_e.clone())
+                mut_e = lower(mut_e)
                 changed = true
             }
         }
-        if lower(mut_e.clone()) == lower(word) {
+        if lower(mut_e) == lower(word) {
             mut_e = word.clone()
         }
-        let idx = index_ignoring_case(out.view_of(), mut_e.clone())
+        let idx = index_ignoring_case(out.view_of(), mut_e)
         if idx >= 0 {
             if mut_e == word {
                 out[idx.to_u64()] = word.clone()
@@ -339,7 +339,7 @@ pub fn with_text_spelling(entries: [str], idx: u64, text: str) -> Vec<str> {
     }
     match last_word(text) {
         .Some(lw) => {
-            if lw != out[idx] && lower(out[idx].clone()) == lower(lw.clone()) {
+            if lw != out[idx] && lower(out[idx].clone()) == lower(lw) {
                 out[idx] = lw
             }
         }
@@ -386,7 +386,7 @@ pub fn learned_spelling(word: str, text: str, cursor_end: u64) -> str {
         mut_z4 = z8
     }
     if mut_z4 {
-        lower(word.clone())
+        lower(word)
     } else {
         word.clone()
     }
