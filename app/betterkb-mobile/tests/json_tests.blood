@@ -125,4 +125,15 @@ test "incognito state json and learned words listing" {
     }
 }
 
+test "themes_json serializes every theme through the shared writer" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data", kb.settings.defaults())?
+        let json = themes_json(k)
+        assert json.starts_with("[{\"key\":\"fresh\"")
+        assert json.ends_with("}]")
+        assert json.contains("\"companion_is_dark\":")
+        assert json.split("\"key\":").len() - 1 == k.themes.themes.len()
+    }
+}
+
 
