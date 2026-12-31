@@ -1,0 +1,534 @@
+namespace kb.keyboard
+
+// Per-commit rollback receipts and the history epoch seam.
+//
+// A receipt binds one autocorrect or swipe commit to the exact text span,
+// suggestions, and learned mutations it produced. Undo/backspace/revert may
+// roll those mutations back only while the receipt is the latest commit and
+// the editor still matches the recorded span. Any later edit, manual pick,
+// privacy switch, or redo/undo invalidates the receipt through `epoch`.
+
+pub const COMMIT_KIND_AUTOCORRECT: u8 = 1
+pub const COMMIT_KIND_SWIPE: u8 = 2
+
+pub struct SuggestionState {
+    pub candidates: Vec<str>,
+    pub candidate_kind: CandidateKind,
+    pub candidates_expanded: bool,
+    pub previous_word: Option<PreviousWord>,
+    pub kept_typed: Option<KeptTyped>,
+    pub context_fix: Option<ContextFix>,
+    pub swipe: Option<SwipeSession>,
+}
+
+pub struct CommitReceipt {
+    pub id: u64,
+    pub epoch: u64,
+    pub kind: u8,
+    pub start: u64,
+    pub end: u64,
+    pub sep_start: u64,
+    pub sep_end: u64,
+    pub typed: str,
+    pub committed: str,
+    pub separator: str,
+    pub span_text: str,
+    pub before: SuggestionState,
+    pub after: SuggestionState,
+    pub choice_undo: kb.swipe_rank.ChoiceUndo,
+    pub ru_learned_undo: kb.nextword.LearnedUndo,
+    pub en_learned_undo: kb.nextword.LearnedUndo,
+    pub ru_last_ctx_before: str,
+    pub ru_last_ctx_after: str,
+    pub en_last_ctx_before: str,
+    pub en_last_ctx_after: str,
+    pub incognito: bool,
+    pub learnable: bool,
+}
+
+pub struct CommitCapture {
+    pub suggestions_before: Option<SuggestionState>,
+    pub ru_last_ctx_before: str,
+    pub en_last_ctx_before: str,
+    pub incognito: bool,
+    pub learnable: bool,
+}
+
+pub struct HistoryRedo {
+    pub receipt: CommitReceipt,
+    pub keep_separator: bool,
+}
+
+pub struct CommitHistory {
+    pub epoch: u64,
+    pub next_id: u64,
+    pub latest: Option<CommitReceipt>,
+    pub redo: Option<HistoryRedo>,
+    pub pending: Option<CommitCapture>,
+}
+
+pub fn new_history() -> CommitHistory {
+    CommitHistory {
+        epoch: 0,
+        next_id: 1,
+        latest: .None,
+        redo: .None,
+        pending: .None,
+    }
+}
+
+fn snapshot_suggestions(k: Keyboard) -> SuggestionState {
+    SuggestionState {
+        candidates: k.candidates.clone(),
+        candidate_kind: k.candidate_kind,
+        candidates_expanded: k.candidates_expanded,
+        previous_word: k.previous_word.clone(),
+        kept_typed: k.kept_typed.clone(),
+        context_fix: k.context_fix.clone(),
+        swipe: k.swipe.clone(),
+    }
+}
+
+fn restore_suggestions(mut k: Keyboard, s: SuggestionState) {
+    k.candidates = s.candidates.clone()
+    k.candidate_kind = s.candidate_kind
+    k.candidates_expanded = s.candidates_expanded
+    k.previous_word = s.previous_word.clone()
+    k.kept_typed = s.kept_typed.clone()
+    k.context_fix = s.context_fix.clone()
+    k.swipe = s.swipe.clone()
+}
+
+/// Bump the mutation epoch and drop stale receipts and redo entries.
+pub fn history_invalidate(mut k: Keyboard) {
+    k.history.epoch += 1
+    k.history.latest = .None
+    k.history.redo = .None
+}
+
+/// Drop all transient commit history, including any in-flight capture.
+pub fn history_clear(mut k: Keyboard) {
+    history_abort_commit(mut k)
+    k.history.epoch += 1
+    k.history.latest = .None
+    k.history.redo = .None
+}
+
+/// Start a reversible commit transaction. Call before mutating learned state;
+/// calibrate suggestions with `history_capture_before_suggestions` once the
+/// commit replacement is known to happen.
+pub fn history_begin_commit(mut k: Keyboard) {
+    if k.history.pending.is_some() {
+        history_abort_commit(mut k)
+    }
+    kb.swipe_rank.begin_capture(mut k.choices)
+    kb.nextword.begin_capture(mut k.ru_next.learned)
+    kb.nextword.begin_capture(mut k.en_next.learned)
+    history_invalidate(mut k)
+    k.history.pending = .Some(CommitCapture {
+        suggestions_before: .None,
+        ru_last_ctx_before: k.ru_next.last_learned_context.clone(),
+        en_last_ctx_before: k.en_next.last_learned_context.clone(),
+        incognito: k.incognito,
+        learnable: can_learn(k),
+    })
+}
+
+pub fn history_capture_before_suggestions(mut k: Keyboard) {
+    let p = match k.history.pending.clone() {
+        .Some(v) => v,
+        .None => return,
+    }
+    let np = p
+    np.suggestions_before = .Some(snapshot_suggestions(k))
+    k.history.pending = .Some(np)
+}
+
+pub fn history_abort_commit(mut k: Keyboard) {
+    kb.swipe_rank.abort_capture(mut k.choices)
+    kb.nextword.abort_capture(mut k.ru_next.learned)
+    kb.nextword.abort_capture(mut k.en_next.learned)
+    k.history.pending = .None
+}
+
+pub fn history_finish_autocorrect(mut k: Keyboard) {
+    let p = match k.history.pending.clone() {
+        .Some(v) => v,
+        .None => return,
+    }
+    let start = k.autocorrect_start
+    let end = k.autocorrect_end
+    let sep_end = k.editor.sel_end
+    let text_len = kb.text.char_count(k.editor.text)
+    if start >= end || end > sep_end || sep_end > text_len {
+        history_abort_commit(mut k)
+        return
+    }
+    let before = match p.suggestions_before.clone() {
+        .Some(v) => v,
+        .None => snapshot_suggestions(k),
+    }
+    let after = snapshot_suggestions(k)
+    let choice_undo = kb.swipe_rank.take_capture(mut k.choices)
+    let ru_undo = kb.nextword.take_capture(mut k.ru_next.learned)
+    let en_undo = kb.nextword.take_capture(mut k.en_next.learned)
+    k.history.epoch += 1
+    let id = k.history.next_id
+    k.history.next_id += 1
+    let receipt = CommitReceipt {
+        id: id,
+        epoch: k.history.epoch,
+        kind: COMMIT_KIND_AUTOCORRECT,
+        start: start,
+        end: end,
+        sep_start: end,
+        sep_end: sep_end,
+        typed: k.autocorrect_from.clone(),
+        committed: k.autocorrect_to.clone(),
+        separator: kb.text.char_slice(k.editor.text, end, sep_end),
+        span_text: kb.text.char_slice(k.editor.text, start, sep_end),
+        before: before,
+        after: after,
+        choice_undo: choice_undo,
+        ru_learned_undo: ru_undo,
+        en_learned_undo: en_undo,
+        ru_last_ctx_before: p.ru_last_ctx_before.clone(),
+        ru_last_ctx_after: k.ru_next.last_learned_context.clone(),
+        en_last_ctx_before: p.en_last_ctx_before.clone(),
+        en_last_ctx_after: k.en_next.last_learned_context.clone(),
+        incognito: p.incognito,
+        learnable: p.learnable,
+    }
+    k.history.pending = .None
+    k.history.latest = .Some(receipt)
+}
+
+pub fn history_finish_swipe(mut k: Keyboard, start: u64, end: u64, lead: str, committed: str, trail: str) {
+    let p = match k.history.pending.clone() {
+        .Some(v) => v,
+        .None => return,
+    }
+    let before = match p.suggestions_before.clone() {
+        .Some(v) => v,
+        .None => snapshot_suggestions(k),
+    }
+    let after = snapshot_suggestions(k)
+    let choice_undo = kb.swipe_rank.take_capture(mut k.choices)
+    let ru_undo = kb.nextword.take_capture(mut k.ru_next.learned)
+    let en_undo = kb.nextword.take_capture(mut k.en_next.learned)
+    k.history.epoch += 1
+    let id = k.history.next_id
+    k.history.next_id += 1
+    let sep_start = start + kb.text.char_count(lead) + kb.text.char_count(committed)
+    let receipt = CommitReceipt {
+        id: id,
+        epoch: k.history.epoch,
+        kind: COMMIT_KIND_SWIPE,
+        start: start,
+        end: end,
+        sep_start: sep_start,
+        sep_end: end,
+        typed: "",
+        committed: committed.clone(),
+        separator: trail.clone(),
+        span_text: kb.text.char_slice(k.editor.text, start, end),
+        before: before,
+        after: after,
+        choice_undo: choice_undo,
+        ru_learned_undo: ru_undo,
+        en_learned_undo: en_undo,
+        ru_last_ctx_before: p.ru_last_ctx_before.clone(),
+        ru_last_ctx_after: k.ru_next.last_learned_context.clone(),
+        en_last_ctx_before: p.en_last_ctx_before.clone(),
+        en_last_ctx_after: k.en_next.last_learned_context.clone(),
+        incognito: p.incognito,
+        learnable: p.learnable,
+    }
+    k.history.pending = .None
+    k.history.latest = .Some(receipt)
+}
+
+fn receipt_span_end(r: CommitReceipt) -> u64 {
+    if r.kind == COMMIT_KIND_SWIPE {
+        r.end
+    } else {
+        r.sep_end
+    }
+}
+
+/// Latest receipt when the epoch and editor span still match exactly.
+pub fn current_receipt(k: Keyboard) -> Option<CommitReceipt> {
+    let r = match k.history.latest.clone() {
+        .Some(v) => v,
+        .None => return .None,
+    }
+    if r.epoch != k.history.epoch {
+        return .None
+    }
+    let span_end = receipt_span_end(r)
+    let text_len = kb.text.char_count(k.editor.text)
+    if r.start >= span_end || span_end > text_len {
+        return .None
+    }
+    if kb.text.char_slice(k.editor.text, r.start, span_end) != r.span_text {
+        return .None
+    }
+    .Some(r)
+}
+
+fn apply_learned_undo(mut k: Keyboard, r: CommitReceipt) {
+    if !r.learnable || r.incognito || k.incognito {
+        return
+    }
+    kb.swipe_rank.apply_undo(mut k.choices, r.choice_undo.clone())
+    kb.nextword.apply_undo(mut k.ru_next.learned, r.ru_learned_undo.clone())
+    kb.nextword.apply_undo(mut k.en_next.learned, r.en_learned_undo.clone())
+    k.ru_next.last_learned_context = r.ru_last_ctx_before.clone()
+    k.en_next.last_learned_context = r.en_last_ctx_before.clone()
+}
+
+fn apply_learned_redo(mut k: Keyboard, r: CommitReceipt) {
+    if !r.learnable || r.incognito || k.incognito {
+        return
+    }
+    kb.swipe_rank.apply_redo(mut k.choices, r.choice_undo.clone())
+    kb.nextword.apply_redo(mut k.ru_next.learned, r.ru_learned_undo.clone())
+    kb.nextword.apply_redo(mut k.en_next.learned, r.en_learned_undo.clone())
+    k.ru_next.last_learned_context = r.ru_last_ctx_after.clone()
+    k.en_next.last_learned_context = r.en_last_ctx_after.clone()
+}
+
+fn store_redo(mut k: Keyboard, r: CommitReceipt, keep_separator: bool) {
+    k.history.latest = .None
+    k.history.redo = .Some(HistoryRedo { receipt: r.clone(), keep_separator: keep_separator })
+    k.history.epoch += 1
+}
+
+fn install_receipt(mut k: Keyboard, r: CommitReceipt) {
+    k.history.epoch += 1
+    let id = k.history.next_id
+    k.history.next_id += 1
+    let nr = r.clone()
+    nr.id = id
+    nr.epoch = k.history.epoch
+    k.history.redo = .None
+    k.history.latest = .Some(nr)
+}
+
+/// Backspace rollback for an untouched latest commit. Autocorrect undo obeys
+/// `backspace_undo_autocorrection`; swipe rejection always reverts the stroke.
+pub fn history_backspace_undo(mut k: Keyboard) -> bool {
+    if k.editor.has_selection() {
+        return false
+    }
+    let r = match current_receipt(k) {
+        .Some(v) => v,
+        .None => return false,
+    }
+    if r.kind == COMMIT_KIND_SWIPE {
+        if k.editor.sel_end != r.end {
+            return false
+        }
+        apply_learned_undo(mut k, r.clone())
+        k.editor.replace_range(r.start, r.end, "")
+        restore_suggestions(mut k, r.before.clone())
+        k.swipe = .None
+        k.has_autocorrect = false
+        cancel_pending_learn(mut k)
+        clear_word_taps(mut k)
+        if can_learn(k) {
+            let _ = kb.swipe_rank.record_revert(mut k.choices, r.committed.clone())
+        }
+        k.candidates = r.before.candidates.clone()
+        k.candidate_kind = r.before.candidate_kind
+        k.candidates_expanded = r.before.candidates_expanded
+        store_redo(mut k, r, false)
+        return true
+    }
+    if !k.settings.backspace_undo_autocorrection {
+        return false
+    }
+    let cursor = k.editor.sel_end
+    if cursor != r.sep_end && cursor != r.end {
+        return false
+    }
+    if cursor == r.sep_end && r.separator.contains("\n") {
+        return false
+    }
+    let keep_sep = cursor == r.end && r.sep_end > r.end
+    apply_learned_undo(mut k, r.clone())
+    if can_learn(k) {
+        let _ = kb.swipe_rank.record_revert(mut k.choices, r.committed.clone())
+    }
+    k.editor.replace_range(r.start, cursor, r.typed.clone())
+    restore_suggestions(mut k, r.before.clone())
+    k.swipe = .None
+    k.has_autocorrect = false
+    cancel_pending_learn(mut k)
+    store_redo(mut k, r, keep_sep)
+    true
+}
+
+/// Full editor undo of the latest commit: restore the original typed word,
+/// remove the commit separator, restore suggestions, and roll learned state.
+pub fn history_undo_commit(mut k: Keyboard) -> bool {
+    if k.editor.has_selection() {
+        return false
+    }
+    let r = match current_receipt(k) {
+        .Some(v) => v,
+        .None => return false,
+    }
+    apply_learned_undo(mut k, r.clone())
+    if r.kind == COMMIT_KIND_SWIPE {
+        k.editor.replace_range(r.start, r.end, "")
+        restore_suggestions(mut k, r.before.clone())
+        k.swipe = .None
+        k.candidates = r.before.candidates.clone()
+        k.candidate_kind = r.before.candidate_kind
+        k.candidates_expanded = r.before.candidates_expanded
+    } else {
+        let span_end = r.sep_end
+        k.editor.replace_range(r.start, span_end, r.typed.clone())
+        restore_suggestions(mut k, r.before.clone())
+        k.candidates = r.before.candidates.clone()
+        k.candidate_kind = r.before.candidate_kind
+        k.candidates_expanded = r.before.candidates_expanded
+    }
+    k.has_autocorrect = false
+    k.swipe = .None
+    cancel_pending_learn(mut k)
+    store_redo(mut k, r, false)
+    true
+}
+
+/// Revert an autocorrect word while preserving the trailing separator.
+/// Returns the restored state for callers that install toggle tracking.
+pub fn history_revert_autocorrect(mut k: Keyboard, set_kept_typed: bool) -> bool {
+    if k.editor.has_selection() {
+        return false
+    }
+    let r = match current_receipt(k) {
+        .Some(v) => v,
+        .None => return false,
+    }
+    if r.kind != COMMIT_KIND_AUTOCORRECT {
+        return false
+    }
+    let text_len = kb.text.char_count(k.editor.text)
+    if r.end > text_len {
+        return false
+    }
+    let old_cursor = k.editor.sel_end
+    let sep_len = r.sep_end - r.end
+    apply_learned_undo(mut k, r.clone())
+    k.editor.replace_range(r.start, r.end, r.typed.clone())
+    let new_end = r.start + kb.text.char_count(r.typed.clone())
+    if old_cursor >= r.sep_end && sep_len > 0 {
+        k.editor.set_cursor(new_end + sep_len)
+    } else {
+        k.editor.set_cursor(new_end)
+    }
+    restore_suggestions(mut k, r.before.clone())
+    k.has_autocorrect = false
+    k.previous_word = .None
+    k.kept_typed = .None
+    if set_kept_typed {
+        k.kept_typed = .Some(KeptTyped { start: r.start, end: new_end, word: r.typed.clone() })
+    }
+    cancel_pending_learn(mut k)
+    store_redo(mut k, r, true)
+    true
+}
+
+/// Revert an untouched latest swipe commit to the text before the stroke.
+pub fn history_revert_swipe(mut k: Keyboard) -> bool {
+    if k.editor.has_selection() {
+        return false
+    }
+    let r = match current_receipt(k) {
+        .Some(v) => v,
+        .None => return false,
+    }
+    if r.kind != COMMIT_KIND_SWIPE {
+        return false
+    }
+    if k.editor.sel_end != r.end {
+        return false
+    }
+    apply_learned_undo(mut k, r.clone())
+    k.editor.replace_range(r.start, r.end, "")
+    restore_suggestions(mut k, r.before.clone())
+    k.swipe = .None
+    k.has_autocorrect = false
+    cancel_pending_learn(mut k)
+    clear_word_taps(mut k)
+    k.candidates = r.before.candidates.clone()
+    k.candidate_kind = r.before.candidate_kind
+    k.candidates_expanded = r.before.candidates_expanded
+    store_redo(mut k, r, false)
+    true
+}
+
+/// Redo a commit rollback. Refuses when the text no longer matches the
+/// restored typed word or the preserved separator is gone.
+pub fn history_redo(mut k: Keyboard) -> bool {
+    if k.editor.has_selection() {
+        return false
+    }
+    let h = match k.history.redo.clone() {
+        .Some(v) => v,
+        .None => return false,
+    }
+    let r = h.receipt
+    let text_len = kb.text.char_count(k.editor.text)
+    if r.kind == COMMIT_KIND_SWIPE {
+        if k.editor.sel_end != r.start || r.start > text_len {
+            return false
+        }
+        apply_learned_redo(mut k, r.clone())
+        k.editor.replace_range(r.start, r.start, r.span_text.clone())
+        restore_suggestions(mut k, r.after.clone())
+        k.has_autocorrect = false
+        k.swipe = r.after.swipe.clone()
+        if r.after.candidate_kind == .Swipe {
+            k.candidates = r.after.candidates.clone()
+            k.candidate_kind = r.after.candidate_kind
+            k.candidates_expanded = r.after.candidates_expanded
+        }
+        install_receipt(mut k, r)
+        return true
+    }
+    let typed_len = kb.text.char_count(r.typed.clone())
+    let typed_end = r.start + typed_len
+    if typed_end > text_len {
+        return false
+    }
+    if kb.text.char_slice(k.editor.text, r.start, typed_end) != r.typed {
+        return false
+    }
+    let sep_len = r.sep_end - r.end
+    if h.keep_separator && sep_len > 0 {
+        if typed_end + sep_len > text_len {
+            return false
+        }
+        if kb.text.char_slice(k.editor.text, typed_end, typed_end + sep_len) != r.separator {
+            return false
+        }
+    }
+    apply_learned_redo(mut k, r.clone())
+    if h.keep_separator {
+        k.editor.replace_range(r.start, typed_end, r.committed.clone())
+        k.editor.set_cursor(r.start + kb.text.char_count(r.committed.clone()) + sep_len)
+    } else {
+        k.editor.replace_range(r.start, typed_end, r.span_text.clone())
+    }
+    restore_suggestions(mut k, r.after.clone())
+    k.has_autocorrect = true
+    k.autocorrect_start = r.start
+    k.autocorrect_end = r.end
+    k.autocorrect_from = r.typed.clone()
+    k.autocorrect_to = r.committed.clone()
+    install_receipt(mut k, r)
+    true
+}

@@ -31,6 +31,7 @@ fn choose_swipe_candidate(mut k: Keyboard, index: u64) -> bool {
     if current != expected {
         return false
     }
+    history_invalidate(mut k)
     k.editor.replace_range(s.insert_start, s.insert_end, new_text)
     let top = s.candidates[0].clone()
     let mut_ns = s
@@ -66,6 +67,7 @@ fn choose_prediction_candidate(mut k: Keyboard, cand: str) -> bool {
     let ctx_before = kb.text.char_slice(k.editor.text, 0, start)
     let cp0 = if cand.is_empty() { 0 } else { kb.text.cp_index(cand, 0) }
     if cp0 > 0x2000 && !kb.text.is_letter_cp(cp0) {
+        history_invalidate(mut k)
         k.editor.replace_range(start, end, "${cand} ")
         k.candidates.clear()
         k.candidate_kind = .None
@@ -75,6 +77,7 @@ fn choose_prediction_candidate(mut k: Keyboard, cand: str) -> bool {
     }
     let chosen = cased_candidate(k, old, cand)
     let txt = "${chosen} "
+    history_invalidate(mut k)
     k.editor.replace_range(start, end, txt)
     clear_word_taps(mut k)
     if can_learn(k) {
@@ -91,6 +94,7 @@ fn choose_next_word_candidate(mut k: Keyboard, cand: str) -> bool {
     let tb = k.editor.text_before_cursor()
     let cap = sentence_start(tb)
     let w = if cap { kb.text.cap_first(cand) } else { cand }
+    history_invalidate(mut k)
     k.editor.insert("${w} ")
     k.swipe = .None
     k.has_autocorrect = false
@@ -100,6 +104,7 @@ fn choose_next_word_candidate(mut k: Keyboard, cand: str) -> bool {
 }
 
 fn choose_clipboard_candidate(mut k: Keyboard, cand: str) -> bool {
+    history_invalidate(mut k)
     k.editor.insert(cand)
     k.candidates.clear()
     k.candidate_kind = .None
@@ -221,7 +226,9 @@ pub fn cycle_candidate(mut k: Keyboard, delta: i32) -> bool {
             let cp0 = if cand.is_empty() { 0 } else { kb.text.cp_index(cand, 0) }
             if cp0 != 0 && kb.text.is_letter_cp(cp0) {
                 let chosen = cased_candidate(k, old, cand)
+                history_invalidate(mut k)
                 k.editor.replace_range(b.0, b.1, chosen)
+                k.has_autocorrect = false
                 k.kept_typed = .None
             }
         }
@@ -241,10 +248,17 @@ pub fn previous_suggestion(mut k: Keyboard) -> bool {
 pub fn revert(mut k: Keyboard) -> bool {
     match k.swipe.clone() {
         .Some(s) => {
+            if history_revert_swipe(mut k) {
+                if can_learn(k) {
+                    let _ = kb.swipe_rank.record_revert(mut k.choices, s.chosen)
+                }
+                return true
+            }
+            history_invalidate(mut k)
             let n = kb.text.char_count(k.editor.text)
             k.editor.replace_range(0, n, s.pre_text.clone())
             k.editor.set_cursor(s.pre_sel)
-            if !k.incognito {
+            if can_learn(k) {
                 let _ = kb.swipe_rank.record_revert(mut k.choices, s.chosen)
             }
             k.swipe = .None
@@ -259,11 +273,19 @@ pub fn revert(mut k: Keyboard) -> bool {
         .None => {}
     }
     if k.has_autocorrect {
+        let committed = k.autocorrect_to.clone()
+        if history_revert_autocorrect(mut k, false) {
+            if can_learn(k) {
+                let _ = kb.swipe_rank.record_revert(mut k.choices, committed)
+            }
+            return true
+        }
         let cur = kb.text.char_slice(k.editor.text, k.autocorrect_start, k.autocorrect_end)
         if cur == k.autocorrect_to {
+            history_invalidate(mut k)
             k.editor.replace_range(k.autocorrect_start, k.autocorrect_end, k.autocorrect_from.clone())
-            if !k.incognito {
-                let _ = kb.swipe_rank.record_revert(mut k.choices, k.autocorrect_to.clone())
+            if can_learn(k) {
+                let _ = kb.swipe_rank.record_revert(mut k.choices, committed)
             }
             k.previous_word = .None
             k.kept_typed = .None

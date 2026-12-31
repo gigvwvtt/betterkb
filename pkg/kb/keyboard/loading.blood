@@ -89,6 +89,7 @@ priv fn load_impl(data_dir: str, settings: kb.settings.Settings, lazy_models: bo
         kept_typed: .None,
         context_fix: .None,
         previous_word: .None,
+        history: kb.keyboard.new_history(),
         events: [],
         gesture_log: [],
         learn_guard: kb.learn_guard.new_guard(),

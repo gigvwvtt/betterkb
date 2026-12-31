@@ -18,6 +18,7 @@ pub fn insert_letter(mut k: Keyboard, c: u32) {
         .None => {}
     }
     k.editor.insert(s)
+    history_invalidate(mut k)
     if k.shift == .Single {
         k.shift = .Off
     }
@@ -48,6 +49,7 @@ pub fn insert_accent(mut k: Keyboard, text: str) {
         .Off => text.clone(),
     }
     k.editor.insert(out)
+    history_invalidate(mut k)
     if k.shift == .Single {
         k.shift = .Off
     }
@@ -122,6 +124,7 @@ fn tap_key_impl(mut k: Keyboard, label: str) -> bool {
         // digits, symbols and punctuation
         if kb.text.is_digit_cp(c) {
             k.editor.insert(label.clone())
+            history_invalidate(mut k)
             k.swipe = .None
             k.has_autocorrect = false
             k.kept_typed = .None
@@ -141,11 +144,22 @@ fn tap_punctuation(mut k: Keyboard, label: str) -> bool {
     let b = current_word_bounds(k)
     let word_before = if b.0 < b.1 { kb.text.char_slice(k.editor.text, b.0, b.1) } else { "" }
     let pre_cands = current_word_candidate_snapshot(k)
-    let did = if k.settings.autocorrect && k.settings.autocorrect_after_punctuation
-            && k.allows_words && !k.editor.has_selection() && b.0 < b.1 {
+    let attempt = k.settings.autocorrect && k.settings.autocorrect_after_punctuation
+        && k.allows_words && !k.editor.has_selection() && b.0 < b.1
+    if attempt {
+        history_begin_commit(mut k)
+    } else {
+        history_invalidate(mut k)
+    }
+    let did = if attempt {
         commit_word(mut k, b.0, b.1, word_before.clone())
     } else {
         false
+    }
+    if did {
+        history_capture_before_suggestions(mut k)
+    } else if attempt {
+        history_abort_commit(mut k)
     }
     let mut_prev_start = b.0
     let mut_prev_end = b.1
@@ -187,6 +201,9 @@ fn tap_punctuation(mut k: Keyboard, label: str) -> bool {
     refresh_candidates(mut k)
     if prev_start < prev_end {
         remember_previous_word(mut k, pre_cands, prev_start, prev_end)
+    }
+    if did {
+        history_finish_autocorrect(mut k)
     }
     if kb.logging.Log.wants(k.log, .Debug) {
         log_event(mut k, .Debug, "typing", "commit", [
@@ -266,6 +283,7 @@ fn try_double_space_punct(mut k: Keyboard) -> bool {
     }
     let cursor = k.editor.sel_end
     k.editor.replace_range(cursor - 1, cursor, insert)
+    history_invalidate(mut k)
     clear_edit_tracking(mut k)
     k.candidates.clear()
     k.candidate_kind = .None
@@ -284,14 +302,26 @@ pub fn space(mut k: Keyboard) -> bool {
     }
     if k.editor.has_selection() {
         k.editor.delete_selection()
+        history_invalidate(mut k)
     }
     let b = current_word_bounds(k)
     let word_before = if b.0 < b.1 { kb.text.char_slice(k.editor.text, b.0, b.1) } else { "" }
     let pre_cands = current_word_candidate_snapshot(k)
-    let did = if k.allows_words && k.settings.autocorrect && !k.editor.has_selection() && b.0 < b.1 {
+    let attempt = k.allows_words && k.settings.autocorrect && !k.editor.has_selection() && b.0 < b.1
+    if attempt {
+        history_begin_commit(mut k)
+    } else {
+        history_invalidate(mut k)
+    }
+    let did = if attempt {
         commit_word(mut k, b.0, b.1, word_before.clone())
     } else {
         false
+    }
+    if did {
+        history_capture_before_suggestions(mut k)
+    } else if attempt {
+        history_abort_commit(mut k)
     }
     if !did {
         stage_learn(mut k, word_before.clone())
@@ -308,6 +338,9 @@ pub fn space(mut k: Keyboard) -> bool {
     refresh_candidates(mut k)
     let end = k.editor.sel_end - 1
     remember_previous_word(mut k, pre_cands, b.0, end)
+    if did {
+        history_finish_autocorrect(mut k)
+    }
     if kb.logging.Log.wants(k.log, .Debug) {
         log_event(mut k, .Debug, "typing", "commit", [
             kb.logging.text("trigger", "space"),
@@ -331,6 +364,7 @@ pub fn insert_text(mut k: Keyboard, s: str) {
     cancel_pending_learn(mut k)
     clear_word_taps(mut k)
     k.editor.insert(s)
+    history_invalidate(mut k)
     clear_edit_tracking(mut k)
     refresh_candidates(mut k)
 }

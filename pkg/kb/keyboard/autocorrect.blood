@@ -29,7 +29,15 @@ pub fn commit_current_word(mut k: Keyboard) -> bool {
         return false
     }
     let word = kb.text.char_slice(k.editor.text, b.0, b.1)
-    commit_word(mut k, b.0, b.1, word)
+    history_begin_commit(mut k)
+    let did = commit_word(mut k, b.0, b.1, word)
+    if did {
+        history_capture_before_suggestions(mut k)
+        history_finish_autocorrect(mut k)
+    } else {
+        history_abort_commit(mut k)
+    }
+    did
 }
 
 fn log_word_count(k: Keyboard, word: str) -> u64 {

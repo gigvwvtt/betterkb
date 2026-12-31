@@ -3,28 +3,15 @@ namespace kb.keyboard
 // Backspace, enter, undo/redo, trackpad, selection and cursor actions on a Keyboard.
 
 pub fn backspace(mut k: Keyboard) -> bool {
+    if k.editor.sel_start == k.editor.sel_end && history_backspace_undo(mut k) {
+        return true
+    }
     k.swipe = .None
     k.previous_word = .None
     k.kept_typed = .None
     cancel_pending_learn(mut k)
-    if k.settings.backspace_undo_autocorrection && k.has_autocorrect
-            && k.editor.sel_start == k.editor.sel_end {
-        let cursor = k.editor.sel_end
-        let cur = kb.text.char_slice(k.editor.text, k.autocorrect_start, k.autocorrect_end)
-        let at_word = cursor == k.autocorrect_end
-        let after_space = cursor == k.autocorrect_end + 1 && cursor > 0
-            && kb.text.cp_index(k.editor.text, cursor - 1) == ' '
-        if cur == k.autocorrect_to && (at_word || after_space) {
-            k.editor.replace_range(k.autocorrect_start, cursor, k.autocorrect_from.clone())
-            if !k.incognito {
-                let _ = kb.swipe_rank.record_revert(mut k.choices, k.autocorrect_to.clone())
-            }
-            k.has_autocorrect = false
-            refresh_candidates(mut k)
-            return true
-        }
-    }
     k.has_autocorrect = false
+    history_invalidate(mut k)
     if !k.editor.backspace() {
         k.candidates.clear()
         k.candidate_kind = .None
@@ -42,10 +29,21 @@ pub fn backspace(mut k: Keyboard) -> bool {
 pub fn enter(mut k: Keyboard) -> bool {
     let b = current_word_bounds(k)
     let word_before = if b.0 < b.1 { kb.text.char_slice(k.editor.text, b.0, b.1) } else { "" }
-    let did = if k.allows_words && k.settings.autocorrect && !k.editor.has_selection() && b.0 < b.1 {
+    let attempt = k.allows_words && k.settings.autocorrect && !k.editor.has_selection() && b.0 < b.1
+    if attempt {
+        history_begin_commit(mut k)
+    } else {
+        history_invalidate(mut k)
+    }
+    let did = if attempt {
         commit_word(mut k, b.0, b.1, word_before.clone())
     } else {
         false
+    }
+    if did {
+        history_capture_before_suggestions(mut k)
+    } else if attempt {
+        history_abort_commit(mut k)
     }
     if !did {
         stage_learn(mut k, word_before.clone())
@@ -57,12 +55,20 @@ pub fn enter(mut k: Keyboard) -> bool {
     clear_edit_tracking(mut k)
     k.candidates.clear()
     k.candidate_kind = .None
+    if did {
+        history_finish_autocorrect(mut k)
+    }
     true
 }
 
 pub fn undo(mut k: Keyboard) -> bool {
+    if history_undo_commit(mut k) {
+        clear_word_taps(mut k)
+        return true
+    }
     let ok = k.editor.undo()
     if ok {
+        history_invalidate(mut k)
         clear_edit_tracking(mut k)
         cancel_pending_learn(mut k)
         clear_word_taps(mut k)
@@ -72,8 +78,16 @@ pub fn undo(mut k: Keyboard) -> bool {
 }
 
 pub fn redo(mut k: Keyboard) -> bool {
+    if history_redo(mut k) {
+        clear_word_taps(mut k)
+        return true
+    }
+    if k.history.redo.is_some() {
+        history_invalidate(mut k)
+    }
     let ok = k.editor.redo()
     if ok {
+        history_invalidate(mut k)
         clear_edit_tracking(mut k)
         clear_word_taps(mut k)
         refresh_candidates(mut k)
@@ -123,6 +137,7 @@ fn reset_text_buffer(mut k: Keyboard, text: str) {
     k.has_autocorrect = false
     k.candidate_kind = .None
     k.candidates.clear()
+    history_clear(mut k)
     k.editor.clear()
     if !text.is_empty() {
         k.editor.insert(text.clone())
