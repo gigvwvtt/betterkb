@@ -50,8 +50,6 @@ jobs:
 
       - name: Setup Blood
         uses: ./.github/actions/setup-blood
-        with:
-          version: '0.0.25'
 
       - name: Build current CLI and FFI library
         run: |

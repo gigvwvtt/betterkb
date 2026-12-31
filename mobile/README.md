@@ -156,7 +156,7 @@ assets напрямую.
 
 Требования:
 
-- Blood 0.0.25 (`blood` в PATH) по CI; локально проверяется и 0.0.28;
+- Blood 0.0.28 (`blood` в PATH), закреплён в CI;
 - Android SDK с `platforms/android-36` и `build-tools` (проверено на 36.0.0);
 - Android NDK 27.1.12297006 (API 28+, Clang);
 - JDK 17+ (`JAVA_HOME`, проверено на Temurin 21).
@@ -192,7 +192,7 @@ JNI-обёртка собирается с `jni.h` из sysroot NDK (не из J
   движка, tap, `set_text`, смена языка и темы, ошибочный путь данных,
   `bkb_fast_delta`, `bkb_toggle_*`, ленивая загрузка next-word модели).
   На 0535076 локальный прогон дал 130/130 passed (Blood 0.0.28); CI использует
-  закреплённый Blood 0.0.25.
+  закреплённый Blood 0.0.28.
 - `blood check` и `blood lint`; `blood test` в CI разбирает
   `tools/ci/blood_report.py` и падает на нуле тестов или ошибках.
 - Android JUnit: 11 классов, 50 тестов (`./gradlew --no-daemon

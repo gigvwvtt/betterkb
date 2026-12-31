@@ -34,7 +34,7 @@
 
 ## Быстрый старт
 
-Требуется Blood 0.0.25 (Windows: Clang 16+, lld-link, MSVC Build Tools; проверка:
+Требуется Blood 0.0.28 (Windows: Clang 16+, lld-link, MSVC Build Tools; проверка:
 `~/.config/opencode/scripts/doctor.ps1`).
 
 ```powershell
