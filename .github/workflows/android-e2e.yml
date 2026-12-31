@@ -3,21 +3,22 @@ name: Android e2e
 on:
   workflow_dispatch:
     inputs:
-      scenario:
-        description: "e2e scenario to run"
+      flow:
+        description: "Maestro flow to run"
         type: choice
         default: all
         options:
           - all
-          - start
-          - type
-          - swipe
-          - delete
-          - settings
-          - hold
-          - actions
-          - launcher
-          - ime
+          - smoke
+          - typing_candidates
+          - emoji_panels
+          - clipboard
+          - quick_actions_settings
+          - candidates_popover
+      tag:
+        description: "Optional Maestro tag filter (comma-separated)"
+        type: string
+        default: ""
 
 permissions: {}
 
@@ -27,8 +28,9 @@ concurrency:
 
 jobs:
   emulator:
-    # NOTE: the bundled Blood core is arm64-v8a only; run this lane on an arm64
-    # device/runner (for x86_64 emulators a separate x86_64 core build is needed).
+    # NOTE: the bundled Blood core is arm64-v8a only. API 35 x86_64 images
+    # provide ARM ABI translation, so the debug APK can run on the emulator
+    # image configured below. DebugActivity exists only in the debug APK.
     runs-on: [self-hosted, linux, arm64, android]
     timeout-minutes: 45
     permissions:
@@ -52,10 +54,10 @@ jobs:
           "$SDKMANAGER" --install "platforms;android-36" "build-tools;36.0.0" "platform-tools" "ndk;27.1.12297006"
           echo "ANDROID_NDK_HOME=$SDK/ndk/27.1.12297006" >> "$GITHUB_ENV"
 
-      - name: Install Clang
+      - name: Install Clang and unzip
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang
+          sudo apt-get install -y clang unzip
 
       - name: Setup Blood
         uses: ./.github/actions/setup-blood
@@ -71,10 +73,17 @@ jobs:
           key: gradle-${{ runner.os }}-${{ hashFiles('mobile/android/**/*.gradle', 'mobile/android/gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-${{ runner.os }}-
 
-      - name: Build release APK
-        run: bash tools/ci/retry.sh bash mobile/build.sh --release
+      - name: Build debug APK
+        run: bash tools/ci/retry.sh bash mobile/build.sh --debug
 
-      - name: Run keyboard e2e on emulator
+      - name: Install Maestro CLI
+        run: |
+          curl -fsSL https://get.maestro.mobile.dev | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.maestro/bin:$PATH"
+          maestro --version
+
+      - name: Run Maestro flows on emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -84,14 +93,26 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
-            adb install -r build/betterkb-mobile-release.apk
-            python3 tools/android_e2e.py --scenario "${{ inputs.scenario || 'all' }}" --out e2e-artifacts | tee e2e.log
+            export PATH="$HOME/.maestro/bin:$PATH"
+            export ANDROID_SERIAL="${ANDROID_SERIAL:-$(adb get-serialno)}"
+            python3 tools/maestro_e2e.py --self-test
+            set -- --apk build/betterkb-mobile-debug.apk --backup-dir e2e-artifacts/backups --timeout 900
+            if [ "${{ inputs.flow || 'all' }}" != "all" ]; then
+              set -- "$@" --flow "${{ inputs.flow }}"
+            fi
+            if [ -n "${{ inputs.tag }}" ]; then
+              set -- "$@" --tag "${{ inputs.tag }}"
+            fi
+            python3 tools/maestro_e2e.py "$@" > e2e.log 2>&1
+            rc=$?
+            cat e2e.log
+            exit $rc
 
       - name: Upload e2e artifacts
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: betterkb-android-e2e
+          name: betterkb-maestro-e2e
           path: |
             e2e-artifacts/
             e2e.log

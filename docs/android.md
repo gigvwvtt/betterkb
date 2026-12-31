@@ -281,6 +281,15 @@ python3 tools/phone_e2e.py --serial <id> --apk build/betterkb-mobile-debug.apk \
 `--self-test`. Карта покрытия по функциям, настройкам и флагам —
 [testing-matrix.md](testing-matrix.md).
 
+Пилот Maestro для UI-сценариев лежит в [e2e/README.md](../e2e/README.md)
+(`e2e/maestro/*.yaml`, запуск `maestro test --config e2e/maestro/config.yaml
+e2e/maestro`). Безопасная обёртка `tools/maestro_e2e.py` бэкапит и
+восстанавливает те же файлы состояния, принимает `--flow`/`--tag`,
+`--apk`, `--serial`/`ANDROID_SERIAL` и имеет офлайн `--self-test`. Нужен
+debug APK; `DebugActivity` открывается deep link `betterkb-debug://open`.
+Ручной `.github/workflows/android-e2e.yml` собирает debug APK, ставит
+Maestro CLI и гоняет flows на эмуляторе.
+
 Сценарии (`--scenario`): `all`, `start`, `type`, `swipe`, `delete`, `settings`,
 `hold`, `actions`, `launcher`, `ime`. Для сценариев интерфейса нужен debug APK:
 `DebugActivity` есть только в нём. Сценарий `ime` проверяет реальный
