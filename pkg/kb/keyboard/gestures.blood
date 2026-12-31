@@ -46,7 +46,7 @@ pub fn side_flick(mut k: Keyboard, left: bool) {
     k.kept_typed = .None
     let tb = k.editor.text_before_cursor()
     let cursor = k.editor.sel_end
-    let before_len = kb.text.char_count(tb)
+    let before_len = if kb.logging.Log.wants(k.log, .Debug) { kb.text.char_count(tb) } else { 0 }
     if left {
         let cs = kb.text.to_chars(tb)
         let mut_i = cs.len()

@@ -57,7 +57,7 @@ pub fn insert_accent(mut k: Keyboard, text: str) {
 
 /// Handle a key by its label (letter, symbol or special label).
 pub fn tap_key(mut k: Keyboard, label: str) -> bool {
-    let ok = tap_key_impl(mut k, label.clone())
+    let ok = tap_key_impl(mut k, label)
     if kb.logging.Log.wants(k.log, .Debug) {
         let bounds = current_word_bounds(k)
         let word = if bounds.0 < bounds.1 { kb.text.char_slice(k.editor.text, bounds.0, bounds.1) } else { "" }
