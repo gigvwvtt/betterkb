@@ -102,6 +102,50 @@ pub fn curated_cases() -> Vec<EvalCase> {
     out
 }
 
+/// Phrase, apostrophe, hyphen, quote and multiword families. These cases are
+/// authored locally and exercise the edit-class/phrase guard modules plus the
+/// quote-aware word bounds in autocorrect commit.
+pub fn phrase_cases() -> Vec<EvalCase> {
+    let out: Vec<EvalCase> = []
+    // RU hyphenated particles: omitted hyphen is intentional and cheap.
+    out.push(typo("ru", "phrase_hyphen_ru", "ктото", "кто-то"))
+    out.push(typo("ru", "phrase_hyphen_ru", "чтото", "что-то"))
+    out.push(typo("ru", "phrase_hyphen_ru", "какието", "какие-то"))
+    out.push(typo("ru", "phrase_hyphen_ru", "гдето", "где-то"))
+    out.push(typo("ru", "phrase_hyphen_ru", "когданибудь", "когда-нибудь"))
+    out.push(neg("ru", "phrase_hyphen_neg_ru", "кто-то"))
+    out.push(neg("ru", "phrase_hyphen_neg_ru", "что-нибудь"))
+    out.push(neg("ru", "phrase_hyphen_neg_ru", "из-за"))
+    out.push(neg("ru", "phrase_hyphen_neg_ru", "по-моему"))
+    out.push(neg("ru", "phrase_hyphen_neg_ru", "все-таки"))
+    // Quoted typos keep the trailing quote; quoted valid words stay untouched.
+    out.push(typo("ru", "phrase_quote_ru", "\"превет\"", "\"привет\""))
+    out.push(typo("ru", "phrase_quote_ru", "'превет'", "'привет'"))
+    out.push(typo("ru", "phrase_quote_ru", "«превет»", "«привет»"))
+    out.push(typo("ru", "phrase_quote_ru", "\"Ктото\"", "\"Кто-то\""))
+    out.push(neg("ru", "phrase_quote_neg_ru", "\"привет\""))
+    out.push(neg("ru", "phrase_quote_neg_ru", "\"кряква\""))
+    out.push(neg("ru", "phrase_quote_neg_ru", "«привет»"))
+    // Multiword commits stay protected for concatenated input.
+    out.push(neg("ru", "phrase_multiword_neg_ru", "приветмир"))
+    out.push(neg("ru", "phrase_multiword_neg_ru", "какдела"))
+    out.push(neg("en", "phrase_multiword_neg_en", "wellknown"))
+    out.push(neg("en", "phrase_multiword_neg_en", "helloworld"))
+    // English contractions and hyphenated compounds are kept intact.
+    out.push(neg("en", "phrase_apostrophe_neg_en", "don't"))
+    out.push(neg("en", "phrase_apostrophe_neg_en", "can't"))
+    out.push(neg("en", "phrase_apostrophe_neg_en", "it's"))
+    out.push(neg("en", "phrase_apostrophe_neg_en", "we'll"))
+    out.push(neg("en", "phrase_apostrophe_neg_en", "they've"))
+    out.push(neg("en", "phrase_hyphen_neg_en", "well-known"))
+    out.push(neg("en", "phrase_hyphen_neg_en", "state-of-the-art"))
+    out.push(neg("en", "phrase_quote_neg_en", "\"hello\""))
+    out.push(neg("en", "phrase_quote_neg_en", "\"zephyr\""))
+    out.push(neg("en", "phrase_quote_neg_en", "\"don't\""))
+    out.push(typo("en", "phrase_quote_en", "\"jrtboard\"", "\"keyboard\""))
+    out
+}
+
 fn nearest_letter(l: kb.layout.Layout, ch: u32) -> Option<str> {
     let label = std.text.from_scalar(ch)
     let base = match l.key_by_label(label.clone()) {

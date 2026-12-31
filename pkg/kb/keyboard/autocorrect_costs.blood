@@ -1,0 +1,551 @@
+namespace kb.keyboard
+
+// Pure edit-class cost model for autocorrect reranking and phrase guards.
+// Costs use the same integer scale as spatial edit costs (10 = one arbitrary
+// substitution). Constants are calibrated on the local RU/EN corpus in
+// pkg/kb/eval/autocorrect_corpus.blood instead of copying external values.
+
+pub const AUTOCORRECT_COST_PROXIMITY: u64 = 6
+pub const AUTOCORRECT_COST_NORMAL_OMISSION: u64 = 8
+pub const AUTOCORRECT_COST_INSERTION: u64 = 9
+pub const AUTOCORRECT_COST_SUBSTITUTION: u64 = 10
+pub const AUTOCORRECT_COST_TRANSPOSE: u64 = 8
+pub const AUTOCORRECT_COST_APOSTROPHE_FIRST: u64 = 2
+pub const AUTOCORRECT_COST_APOSTROPHE_NEXT: u64 = 0
+pub const AUTOCORRECT_COST_HYPHEN_OMISSION: u64 = 4
+pub const AUTOCORRECT_COST_SPACE_SUBSTITUTION: u64 = 12
+pub const AUTOCORRECT_COST_SPACE_OMISSION: u64 = 14
+pub const AUTOCORRECT_COST_COMPLETION_BASE: u64 = 4
+pub const AUTOCORRECT_COST_COMPLETION_PER_CHAR: u64 = 2
+pub const AUTOCORRECT_COST_TERMINAL_MULTIWORD: u64 = 14
+pub const AUTOCORRECT_COST_BOUNDARY_SURCHARGE: u64 = 3
+pub const AUTOCORRECT_EXACT_BOOST: f64 = 0.06
+pub const AUTOCORRECT_CASE_PENALTY: f64 = 0.004
+pub const AUTOCORRECT_ACCENT_PENALTY: f64 = 0.008
+pub const AUTOCORRECT_DIGRAPH_PENALTY: f64 = 0.012
+pub const AUTOCORRECT_EDIT_MODEL_WEIGHT: f64 = 0.25
+const EDIT_COST_MAX_CHARS: u64 = 36
+
+@derive(Copy, Eq)
+pub enum EditClass {
+    ExactMatch
+    ProximityMatch
+    NormalOmission
+    ApostropheOmission
+    HyphenOmission
+    Insertion
+    FirstCharError
+    LastCharError
+    Transposition
+    Substitution
+    SpaceSubstitution
+    SpaceOmission
+    Completion
+    TerminalMultiWord
+}
+
+pub fn edit_class_cost(c: EditClass) -> u64 {
+    match c {
+        .ExactMatch => 0
+        .ProximityMatch => AUTOCORRECT_COST_PROXIMITY
+        .NormalOmission => AUTOCORRECT_COST_NORMAL_OMISSION
+        .ApostropheOmission => AUTOCORRECT_COST_APOSTROPHE_FIRST
+        .HyphenOmission => AUTOCORRECT_COST_HYPHEN_OMISSION
+        .Insertion => AUTOCORRECT_COST_INSERTION
+        .FirstCharError => AUTOCORRECT_COST_BOUNDARY_SURCHARGE
+        .LastCharError => AUTOCORRECT_COST_BOUNDARY_SURCHARGE
+        .Transposition => AUTOCORRECT_COST_TRANSPOSE
+        .Substitution => AUTOCORRECT_COST_SUBSTITUTION
+        .SpaceSubstitution => AUTOCORRECT_COST_SPACE_SUBSTITUTION
+        .SpaceOmission => AUTOCORRECT_COST_SPACE_OMISSION
+        .Completion => AUTOCORRECT_COST_COMPLETION_BASE
+        .TerminalMultiWord => AUTOCORRECT_COST_TERMINAL_MULTIWORD
+    }
+}
+
+pub fn edit_class_name(c: EditClass) -> str {
+    match c {
+        .ExactMatch => "exact"
+        .ProximityMatch => "proximity"
+        .NormalOmission => "omission"
+        .ApostropheOmission => "apostrophe"
+        .HyphenOmission => "hyphen"
+        .Insertion => "insertion"
+        .FirstCharError => "first_char"
+        .LastCharError => "last_char"
+        .Transposition => "transpose"
+        .Substitution => "substitution"
+        .SpaceSubstitution => "space_substitution"
+        .SpaceOmission => "space_omission"
+        .Completion => "completion"
+        .TerminalMultiWord => "multiword"
+    }
+}
+
+pub struct EditCostProfile {
+    pub total: u64
+    pub exact: bool
+    pub proximity_matches: u64
+    pub omissions: u64
+    pub insertions: u64
+    pub apostrophe_omissions: u64
+    pub hyphen_omissions: u64
+    pub transpositions: u64
+    pub substitutions: u64
+    pub first_char_errors: u64
+    pub last_char_errors: u64
+    pub space_substitutions: u64
+    pub space_omissions: u64
+    pub completions: u64
+    pub terminal_multiword: u64
+}
+
+pub struct ExactMatchQuality {
+    pub exact: bool
+    pub perfect: bool
+    pub near: bool
+    pub case_diff: bool
+    pub accent_diff: bool
+    pub digraph_diff: bool
+    pub boost: f64
+}
+
+pub fn is_apostrophe_cp(c: u32) -> bool {
+    c == 39 || c == 8216 || c == 8217
+}
+
+pub fn is_hyphen_cp(c: u32) -> bool {
+    c == '-' || c == 8208 || c == 8209
+}
+
+pub fn is_space_cp(c: u32) -> bool {
+    c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == 160
+}
+
+pub fn is_quote_cp(c: u32) -> bool {
+    c == '"' || c == 39 || c == 8216 || c == 8217 || c == 8220 || c == 8221 || c == 171 || c == 187
+}
+
+pub fn is_apostrophe(c: u32) -> bool {
+    is_apostrophe_cp(c)
+}
+
+pub fn is_hyphen(c: u32) -> bool {
+    is_hyphen_cp(c)
+}
+
+pub fn same_edit_cp(a: u32, b: u32) -> bool {
+    if a == b {
+        true
+    } else {
+        is_apostrophe_cp(a) && is_apostrophe_cp(b)
+    }
+}
+
+pub fn count_apostrophes(s: str) -> u64 {
+    let n: u64 = 0
+    for c in s.chars() {
+        if is_apostrophe_cp(c) {
+            n += 1
+        }
+    }
+    n
+}
+
+pub fn count_hyphens(s: str) -> u64 {
+    let n: u64 = 0
+    for c in s.chars() {
+        if is_hyphen_cp(c) {
+            n += 1
+        }
+    }
+    n
+}
+
+pub fn count_spaces(s: str) -> u64 {
+    let n: u64 = 0
+    for c in s.chars() {
+        if is_space_cp(c) {
+            n += 1
+        }
+    }
+    n
+}
+
+pub fn is_multiword(s: str) -> bool {
+    count_spaces(s) > 0
+}
+
+fn is_single_transposition(a: str, b: str) -> bool {
+    let an = kb.text.char_count(a)
+    if an < 2 || an != kb.text.char_count(b) {
+        return false
+    }
+    let first: u64 = 0
+    let found = false
+    let i: u64 = 0
+    while i < an {
+        if !same_edit_cp(kb.text.cp_index(a, i), kb.text.cp_index(b, i)) {
+            first = i
+            found = true
+            break
+        }
+        i += 1
+    }
+    if !found || first + 1 >= an {
+        return false
+    }
+    let a0 = kb.text.cp_index(a, first)
+    let a1 = kb.text.cp_index(a, first + 1)
+    let b0 = kb.text.cp_index(b, first)
+    let b1 = kb.text.cp_index(b, first + 1)
+    if !same_edit_cp(a0, b1) || !same_edit_cp(a1, b0) || same_edit_cp(a0, a1) {
+        return false
+    }
+    let j = first + 2
+    while j < an {
+        if !same_edit_cp(kb.text.cp_index(a, j), kb.text.cp_index(b, j)) {
+            return false
+        }
+        j += 1
+    }
+    true
+}
+
+fn omission_cost_for(b: u32) -> u64 {
+    if is_space_cp(b) {
+        AUTOCORRECT_COST_SPACE_OMISSION
+    } else if is_apostrophe_cp(b) {
+        0
+    } else if is_hyphen_cp(b) {
+        AUTOCORRECT_COST_HYPHEN_OMISSION
+    } else {
+        AUTOCORRECT_COST_NORMAL_OMISSION
+    }
+}
+
+fn insertion_cost_for(a: u32) -> u64 {
+    if is_space_cp(a) {
+        AUTOCORRECT_COST_SPACE_SUBSTITUTION
+    } else if is_hyphen_cp(a) {
+        AUTOCORRECT_COST_HYPHEN_OMISSION
+    } else if is_apostrophe_cp(a) {
+        AUTOCORRECT_COST_NORMAL_OMISSION
+    } else {
+        AUTOCORRECT_COST_INSERTION
+    }
+}
+
+fn substitution_cost_for(a: u32, b: u32, spatial_cost: u64) -> u64 {
+    if is_space_cp(a) || is_space_cp(b) {
+        if is_space_cp(b) {
+            AUTOCORRECT_COST_SPACE_OMISSION
+        } else {
+            AUTOCORRECT_COST_SPACE_SUBSTITUTION
+        }
+    } else if is_apostrophe_cp(a) || is_apostrophe_cp(b) {
+        if is_apostrophe_cp(b) {
+            0
+        } else {
+            AUTOCORRECT_COST_NORMAL_OMISSION
+        }
+    } else if is_hyphen_cp(a) || is_hyphen_cp(b) {
+        AUTOCORRECT_COST_HYPHEN_OMISSION
+    } else if spatial_cost > 0 && spatial_cost <= SPATIAL_ADJACENT_COST {
+        AUTOCORRECT_COST_PROXIMITY
+    } else {
+        AUTOCORRECT_COST_SUBSTITUTION
+    }
+}
+
+fn empty_edit_profile() -> EditCostProfile {
+    EditCostProfile {
+        total: 0
+        exact: false
+        proximity_matches: 0
+        omissions: 0
+        insertions: 0
+        apostrophe_omissions: 0
+        hyphen_omissions: 0
+        transpositions: 0
+        substitutions: 0
+        first_char_errors: 0
+        last_char_errors: 0
+        space_substitutions: 0
+        space_omissions: 0
+        completions: 0
+        terminal_multiword: 0
+    }
+}
+
+fn edit_cost_profile_spatial(typed_lc: str, cand_lc: str, spatial_cost: u64) -> EditCostProfile {
+    let mut_p = empty_edit_profile()
+    let typed_len = kb.text.char_count(typed_lc)
+    let cand_len = kb.text.char_count(cand_lc)
+    if typed_lc == cand_lc {
+        mut_p.exact = true
+        return mut_p
+    }
+    let cand_spaces = count_spaces(cand_lc)
+    let typed_spaces = count_spaces(typed_lc)
+    if cand_spaces > typed_spaces {
+        mut_p.space_omissions = cand_spaces - typed_spaces
+    } else if typed_spaces > cand_spaces {
+        mut_p.space_substitutions = typed_spaces - cand_spaces
+    }
+    if typed_len > 0 && cand_len > typed_len && typed_spaces == 0 && cand_spaces == 0 && cand_lc.starts_with(typed_lc) {
+        let extra = cand_len - typed_len
+        mut_p.completions = extra
+        mut_p.total = AUTOCORRECT_COST_COMPLETION_BASE + extra * AUTOCORRECT_COST_COMPLETION_PER_CHAR
+        return mut_p
+    }
+    if typed_len >= EDIT_COST_MAX_CHARS || cand_len >= EDIT_COST_MAX_CHARS {
+        mut_p.total = AUTOCORRECT_COST_SUBSTITUTION * EDIT_COST_MAX_CHARS
+        return mut_p
+    }
+    let transposed = is_single_transposition(typed_lc, cand_lc)
+    if transposed {
+        mut_p.transpositions = 1
+    }
+    let qa = kb.text.to_chars(typed_lc)
+    let qb = kb.text.to_chars(cand_lc)
+    let n = qa.len()
+    let m = qb.len()
+    let prev = [0u64; 40]
+    let prev2 = [0u64; 40]
+    let cur = [0u64; 40]
+    let j0: u64 = 0
+    while j0 <= m {
+        prev[j0] = j0 * AUTOCORRECT_COST_NORMAL_OMISSION
+        prev2[j0] = prev[j0]
+        j0 += 1
+    }
+    let i: u64 = 1
+    while i <= n {
+        cur[0] = i * AUTOCORRECT_COST_INSERTION
+        let j: u64 = 1
+        while j <= m {
+            let a = qa[i - 1]
+            let b = qb[j - 1]
+            let sub: u64 = if same_edit_cp(a, b) { 0 } else { substitution_cost_for(a, b, spatial_cost) }
+            let mut_v = prev[j - 1] + sub
+            let omit = cur[j - 1] + omission_cost_for(b)
+            if omit < mut_v {
+                mut_v = omit
+            }
+            let ins = prev[j] + insertion_cost_for(a)
+            if ins < mut_v {
+                mut_v = ins
+            }
+            if i >= 2 && j >= 2 {
+                let a_prev = qa[i - 2]
+                let b_prev = qb[j - 2]
+                if same_edit_cp(a, b_prev) && same_edit_cp(a_prev, b) {
+                    let tr = prev2[j - 2] + AUTOCORRECT_COST_TRANSPOSE
+                    if tr < mut_v {
+                        mut_v = tr
+                    }
+                }
+            }
+            cur[j] = mut_v
+            j += 1
+        }
+        let k0: u64 = 0
+        while k0 <= m {
+            prev2[k0] = prev[k0]
+            prev[k0] = cur[k0]
+            k0 += 1
+        }
+        i += 1
+    }
+    mut_p.total = prev[m]
+    let typed_apo = count_apostrophes(typed_lc)
+    let cand_apo = count_apostrophes(cand_lc)
+    if cand_apo > typed_apo {
+        mut_p.apostrophe_omissions = cand_apo - typed_apo
+        if mut_p.apostrophe_omissions > 0 {
+            mut_p.total += AUTOCORRECT_COST_APOSTROPHE_FIRST
+            if mut_p.apostrophe_omissions > 1 {
+                mut_p.total += (mut_p.apostrophe_omissions - 1) * AUTOCORRECT_COST_APOSTROPHE_NEXT
+            }
+        }
+    }
+    let typed_hyphens = count_hyphens(typed_lc)
+    let cand_hyphens = count_hyphens(cand_lc)
+    if cand_hyphens > typed_hyphens {
+        mut_p.hyphen_omissions = cand_hyphens - typed_hyphens
+    }
+    if cand_spaces > 0 {
+        mut_p.terminal_multiword = 1
+        mut_p.total += AUTOCORRECT_COST_TERMINAL_MULTIWORD
+    }
+    if typed_len > 0 && cand_len > 0 {
+        let tfirst = kb.text.cp_index(typed_lc, 0)
+        let cfirst = kb.text.cp_index(cand_lc, 0)
+        let tlast = kb.text.cp_index(typed_lc, typed_len - 1)
+        let clast = kb.text.cp_index(cand_lc, cand_len - 1)
+        let first_diff = !same_edit_cp(tfirst, cfirst)
+        let last_diff = !same_edit_cp(tlast, clast)
+        if (first_diff || last_diff) && !transposed {
+            if first_diff {
+                mut_p.first_char_errors = 1
+                mut_p.total += AUTOCORRECT_COST_BOUNDARY_SURCHARGE
+            }
+            if last_diff {
+                mut_p.last_char_errors = 1
+                mut_p.total += AUTOCORRECT_COST_BOUNDARY_SURCHARGE
+            }
+        }
+    }
+    if typed_len > cand_len && typed_spaces == 0 && cand_spaces == 0 {
+        mut_p.insertions = typed_len - cand_len
+    } else if typed_len < cand_len && typed_spaces == 0 && cand_spaces == 0 && typed_lc != cand_lc {
+        if typed_len > 0 && !cand_lc.starts_with(typed_lc) && mut_p.hyphen_omissions == 0 && mut_p.apostrophe_omissions == 0 {
+            mut_p.omissions = cand_len - typed_len
+        }
+    }
+    if typed_len == cand_len && typed_len > 0 && !transposed {
+        let mismatches = count_mismatch_cps(typed_lc, cand_lc, typed_len)
+        if mismatches > 0 {
+            if spatial_cost > 0 && spatial_cost <= SPATIAL_ADJACENT_COST && mismatches == 1 {
+                mut_p.proximity_matches = 1
+            } else {
+                mut_p.substitutions = mismatches
+            }
+        }
+    }
+    mut_p
+}
+
+fn count_mismatch_cps(a: str, b: str, n: u64) -> u64 {
+    let count: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        if !same_edit_cp(kb.text.cp_index(a, i), kb.text.cp_index(b, i)) {
+            count += 1
+        }
+        i += 1
+    }
+    count
+}
+
+pub fn edit_cost_profile(typed_lc: str, cand_lc: str) -> EditCostProfile {
+    edit_cost_profile_spatial(typed_lc, cand_lc, 0)
+}
+
+pub fn edit_price(typed_lc: str, cand_lc: str, spatial_cost: u64) -> EditCostProfile {
+    edit_cost_profile_spatial(typed_lc, cand_lc, spatial_cost)
+}
+
+pub fn edit_cost_normalized(profile: EditCostProfile, typed_len: u64, cand_len: u64) -> f64 {
+    let longest = if typed_len > cand_len { typed_len } else { cand_len }
+    if longest == 0 {
+        return 1.0
+    }
+    profile.total.to_f64() / (SPATIAL_NORMAL_COST.to_f64() * longest.to_f64())
+}
+
+fn accent_base_cp(c: u32) -> u32 {
+    let lc = kb.text.lower_cp(c)
+    if lc == 1105 {
+        return 1077
+    }
+    if lc >= 0xE0 && lc <= 0xE5 {
+        return 97
+    }
+    if lc == 0xE7 {
+        return 99
+    }
+    if lc >= 0xE8 && lc <= 0xEB {
+        return 101
+    }
+    if lc >= 0xEC && lc <= 0xEF {
+        return 105
+    }
+    if lc == 0xF1 {
+        return 110
+    }
+    if lc >= 0xF2 && lc <= 0xF5 {
+        return 111
+    }
+    if lc >= 0xF9 && lc <= 0xFC {
+        return 117
+    }
+    if lc == 0xFD || lc == 0xFF {
+        return 121
+    }
+    lc
+}
+
+pub fn fold_accents(s: str) -> str {
+    let out = ""
+    for c in s.chars() {
+        std.text.push_scalar(mut out, accent_base_cp(c))
+    }
+    out
+}
+
+pub fn fold_digraphs(s: str) -> str {
+    let out = ""
+    for c in s.chars() {
+        let lc = kb.text.lower_cp(c)
+        if lc == 0xDF {
+            std.text.push_scalar(mut out, 's')
+            std.text.push_scalar(mut out, 's')
+        } else if lc == 0xE6 {
+            std.text.push_scalar(mut out, 'a')
+            std.text.push_scalar(mut out, 'e')
+        } else if lc == 0x153 {
+            std.text.push_scalar(mut out, 'o')
+            std.text.push_scalar(mut out, 'e')
+        } else {
+            std.text.push_scalar(mut out, lc)
+        }
+    }
+    out
+}
+
+pub fn exact_match_quality(typed_raw: str, typed_lc: str, cand_raw: str, cand_lc: str, cand_count: u64) -> ExactMatchQuality {
+    let lc_equal = typed_lc == cand_lc
+    let raw_equal = typed_raw == cand_raw && lc_equal
+    let t_acc = fold_accents(typed_lc.clone())
+    let c_acc = fold_accents(cand_lc.clone())
+    let accent_diff = !lc_equal && t_acc == c_acc
+    let t_dig = fold_digraphs(t_acc.clone())
+    let c_dig = fold_digraphs(c_acc.clone())
+    let digraph_diff = !lc_equal && !accent_diff && t_dig == c_dig
+    let near = lc_equal || accent_diff || digraph_diff
+    let case_diff = lc_equal && typed_raw != cand_raw
+    let mut_boost: f64 = 0.0
+    if near {
+        if cand_count == 0 {
+            if raw_equal {
+                mut_boost = AUTOCORRECT_EXACT_BOOST
+            }
+        } else {
+            let mut_penalty: f64 = 0.0
+            if case_diff {
+                mut_penalty += AUTOCORRECT_CASE_PENALTY
+            }
+            if accent_diff {
+                mut_penalty += AUTOCORRECT_ACCENT_PENALTY
+            }
+            if digraph_diff {
+                mut_penalty += AUTOCORRECT_DIGRAPH_PENALTY
+            }
+            mut_boost = AUTOCORRECT_EXACT_BOOST - mut_penalty
+            if mut_boost < 0.0 {
+                mut_boost = 0.0
+            }
+        }
+    }
+    ExactMatchQuality {
+        exact: raw_equal
+        perfect: raw_equal
+        near: near
+        case_diff: case_diff
+        accent_diff: accent_diff
+        digraph_diff: digraph_diff
+        boost: mut_boost
+    }
+}

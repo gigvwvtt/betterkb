@@ -207,6 +207,61 @@ test "autocorrect guards protect rare, OOV, URL, case and prefix input" {
     }
 }
 
+test "autocorrect phrase apostrophe hyphen quote scorecard" {
+    provide { std.sys.Host } {
+        let ru = kb.keyboard.load("data", kb.settings.defaults())?
+        kb.keyboard.set_language(mut ru, .Ru)
+        kb.keyboard.set_incognito(mut ru, true)
+        let en = kb.keyboard.load("data", kb.settings.defaults())?
+        kb.keyboard.set_language(mut en, .En)
+        kb.keyboard.set_incognito(mut en, true)
+        let cases = kb.eval.phrase_cases()
+        let actuals: Vec<str> = []
+        let i: u64 = 0
+        while i < cases.len() {
+            let c = cases[i]
+            if c.lang == "ru" {
+                ru.editor.set_text(c.typed.clone())
+                let did = kb.keyboard.commit_current_word(mut ru)
+                if did {
+                    actuals.push(ru.editor.text.clone())
+                } else {
+                    actuals.push(c.typed.clone())
+                }
+            } else {
+                en.editor.set_text(c.typed.clone())
+                let did = kb.keyboard.commit_current_word(mut en)
+                if did {
+                    actuals.push(en.editor.text.clone())
+                } else {
+                    actuals.push(c.typed.clone())
+                }
+            }
+            i += 1
+        }
+        let score = kb.eval.score_cases(cases.clone(), actuals.clone())
+        assert score.total == 32
+        assert score.positives() == 10
+        assert score.negatives() == 22
+        assert score.corrected == 10
+        assert score.kept == 0
+        assert score.rewritten_valid == 0
+        assert score.false_correction == 0
+        assert score.negative_kept == 22
+        let hyphen = kb.eval.score_cases_filtered(cases.clone(), actuals.clone(), "phrase_hyphen_ru")
+        assert hyphen.corrected == 5
+        let quote = kb.eval.score_cases_filtered(cases.clone(), actuals.clone(), "phrase_quote_ru")
+        assert quote.corrected == 4
+        let quote_en = kb.eval.score_cases_filtered(cases.clone(), actuals.clone(), "phrase_quote_en")
+        assert quote_en.corrected == 1
+        let protected = ["phrase_hyphen_neg_ru", "phrase_quote_neg_ru", "phrase_multiword_neg_ru", "phrase_multiword_neg_en", "phrase_apostrophe_neg_en", "phrase_hyphen_neg_en", "phrase_quote_neg_en"]
+        for cat in protected {
+            let sub = kb.eval.score_cases_filtered(cases, actuals, cat)
+            assert sub.false_correction == 0
+        }
+    }
+}
+
 test "autocorrect corpus quality scorecard" {
     provide { std.sys.Host } {
         let ru = kb.keyboard.load("data", kb.settings.defaults())?

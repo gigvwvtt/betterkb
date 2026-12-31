@@ -45,7 +45,8 @@ pkg/kb/
   editor/      editor, editor_ops, clipboard
   keyboard/    state, input_policy, loading, candidates, spatial, fuzzy_prefix,
                prediction, context_fix, previous_word, typing, autocorrect,
-               autocorrect_policy, autocorrect_guards, autocorrect_search,
+               autocorrect_policy, autocorrect_costs, autocorrect_guards,
+               autocorrect_phrases, autocorrect_search,
                editing, gestures, picker, dictionary_ops, learning, history,
                clipboard,
                preferences
@@ -86,7 +87,20 @@ CLI включает его опциями `--log LEVEL` и `--log-file PATH`, A
   предлагает замену предыдущего слова без немедленной правки текста.
 - `typing` обрабатывает нажатия, пунктуацию, пробел и double-space, `autocorrect`
   отвечает за замену текущего слова, а `editing` за backspace/enter, undo/redo,
-  trackpad, выделение, курсор и синхронизацию текста из хоста. `gestures`
+  trackpad, выделение, курсор и синхронизацию текста из хоста. `autocorrect` —
+  тонкая оркестрация: `autocorrect_costs` владеет чистым edit-class cost model
+  (proximity, omission, вставка, transposition, substitution, apostrophe/hyphen
+  omission, space, completion, terminal multi-word, exact-match boost и
+  case/accent/digraph штрафы) и даёт признаки для rerank и confidence;
+  `autocorrect_phrases` владеет чистыми multi-word guard'ами (минимальная длина,
+  consecutive single-letter, лимит space-правок, weak language, next-word
+  evidence, RU preposition/prefix split) и quote-aware границами слова с
+  reattach хвостовых кавычек без дублирования внутреннего апострофа;
+  `autocorrect_guards` связывает эти проверки с клавиатурой и next-word
+  моделью, `autocorrect_policy` применяет стоимость правок и confidence гейт,
+  `autocorrect_search` остаётся генерацией кандидатов. `current_word_bounds`
+  использует quote-aware границы, поэтому кавычки остаются вне заменяемого
+  слова. `gestures`
   отвечает за свайпы, side-flick и цикл пунктуации. `picker` выбирает кандидата
   по его типу (`CandidateKind`) и циклит строку. `previous_word` хранит
   альтернативы уже введённого слова.
@@ -121,7 +135,9 @@ CLI включает его опциями `--log LEVEL` и `--log-file PATH`, A
 `dictionary_suggest` — edit distance, префиксные и fuzzy-подсказки, rank/log
 нормализация частот и проверки префиксных/составных слов.
 `pkg/kb/eval` содержит локальный корпус и scorecard для autocorrect-качества
-(только собственные данные и детерминированные синтетические примеры).
+(только собственные данные и детерминированные синтетические примеры);
+`phrase_cases` покрывает RU/EN hyphen, apostrophe, quote и multiword guard
+семейства отдельно от базового корпуса.
 `pkg/kb/nextword` делит RNW2-модель (`nextword`), контекст/предсказание
 (`nextword_predict`), learned-пары с `NextWords` (`nextword_learned`) и
 независимый per-locale пользовательский n-gram стор (`ngram_store`, до 4-gram).

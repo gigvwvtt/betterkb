@@ -181,6 +181,7 @@ fn push_unique(mut list: Vec<str>, w: str) {
 }
 
 /// Current word bounds immediately before the cursor (start, end).
+/// Trailing quotes stay outside the span so correction reattaches them.
 pub fn current_word_bounds(k: Keyboard) -> (u64, u64) {
     let cursor = k.editor.sel_end
     let text = k.editor.text
@@ -191,8 +192,8 @@ pub fn current_word_bounds(k: Keyboard) -> (u64, u64) {
         text.len()
     } else {
         kb.text.char_to_byte(text, cursor)
-    }
-    (current_word_start_at(text, cursor, end_b), cursor)
+    };
+    quote_aware_word_bounds_at(text, cursor, end_b)
 }
 
 fn is_word_char(c: u32) -> bool {
