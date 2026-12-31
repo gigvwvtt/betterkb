@@ -135,3 +135,14 @@ Use the debug APK: TinyDroid only allows adb input/view automation for
 debuggable apps (`release` has identical engine/UI code, just not debuggable).
 TinyDroid does not run third-party IMEs, so its e2e exercises `MainActivity`'s
 inline `KeyboardView`; IME service checks still need a phone/emulator.
+
+TinyDroid pitfall: its `--app` install registers `/data/app/<apk-filename>`, while
+`adb install -r` adds a second `/data/app/ru.betterkb.mobile.apk` registration.
+`am start` may keep running the old APK, so new code silently does not appear.
+For a clean run, stop TinyDroid, remove its `storage/` directory and start it
+again with `--app <latest-debug.apk>`.
+
+Latest clean run (Android 11, 720x1280, debug APK, `--scenario all`): 39/39 passed,
+including typing/autocorrect, candidate flick, RU swipe words, swipe-left delete
+with hold repeat, settings sections and new typing toggles, punctuation 2D hold
+panel (`? `), magic-key actions menu, and the theme grid with search.
