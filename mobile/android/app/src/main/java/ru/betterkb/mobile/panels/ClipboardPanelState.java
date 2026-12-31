@@ -31,7 +31,8 @@ public final class ClipboardPanelState {
     public static String cardTitle(String text, boolean clipboardPro,
                                    boolean pinned, String marker) {
         String shown = text == null ? "" : text.replace('\n', ' ');
-        if (clipboardPro && pinned && marker != null && !marker.isEmpty()) {
+        if (clipboardPro && pinned && !shown.isEmpty()
+                && marker != null && !marker.isEmpty()) {
             return marker + " " + shown;
         }
         return shown;
