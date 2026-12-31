@@ -9,34 +9,34 @@ import org.junit.Test;
 public class EngineDeltaTest {
     @Test
     public void appendsAsciiSuffix() {
-        assertEquals("привет!", Engine.applyTextDelta("привет", 6, 6, "!"));
+        assertEquals("привет!", EngineDelta.applyTextDelta("привет", 6, 6, "!"));
     }
 
     @Test
     public void replacesWordSuffix() {
-        assertEquals("вечером", Engine.applyTextDelta("веером", 2, 6, "чером"));
+        assertEquals("вечером", EngineDelta.applyTextDelta("веером", 2, 6, "чером"));
     }
 
     @Test
     public void appliesBackspaceDelete() {
-        assertEquals("приве", Engine.applyTextDelta("привет", 5, 6, ""));
+        assertEquals("приве", EngineDelta.applyTextDelta("привет", 5, 6, ""));
     }
 
     @Test
     public void countsSurrogatePairsAsTwoUtf16Units() {
-        assertEquals("a😀x", Engine.applyTextDelta("a😀", 3, 3, "x"));
+        assertEquals("a😀x", EngineDelta.applyTextDelta("a😀", 3, 3, "x"));
     }
 
     @Test
     public void reusesStringWhenTextIsUnchanged() {
         String text = "привет";
-        assertSame(text, Engine.applyTextDelta(text, 6, 6, ""));
+        assertSame(text, EngineDelta.applyTextDelta(text, 6, 6, ""));
     }
 
     @Test
     public void rejectsStaleBaseText() {
-        assertNull(Engine.applyTextDelta("old", 1, 2, "x"));
-        assertNull(Engine.applyTextDelta("old", 5, 3, "x"));
-        assertNull(Engine.applyTextDelta("old", 1, 3, null));
+        assertNull(EngineDelta.applyTextDelta("old", 1, 2, "x"));
+        assertNull(EngineDelta.applyTextDelta("old", 5, 3, "x"));
+        assertNull(EngineDelta.applyTextDelta("old", 1, 3, null));
     }
 }

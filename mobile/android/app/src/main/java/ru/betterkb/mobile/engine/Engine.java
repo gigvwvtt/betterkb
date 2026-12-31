@@ -16,10 +16,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Iterator;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -117,6 +114,7 @@ public final class Engine implements AutoCloseable {
     }
 
     private final NativeEngine nativeEngine;
+    private final EngineState state = new EngineState();
     private final File stateFile;
     private final Object saveLock = new Object();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -160,38 +158,6 @@ public final class Engine implements AutoCloseable {
             }
         }
     };
-
-    private String text = "";
-    private String lang = "ru";
-    private String mode = "letters";
-    private String shift = "off";
-    private int selStart = 0, selEnd = 0;
-    private boolean allowSwipe = true;
-    private boolean phonetic = false;
-    private volatile boolean incognito = false;
-    private String perf = "";
-    private final List<String> candidates = new ArrayList<>();
-    private final List<String> clipboard = new ArrayList<>();
-    private final List<ClipboardEntry> clipboardEntries = new ArrayList<>();
-    private final List<String> userWords = new ArrayList<>();
-    private final List<String> learnedWords = new ArrayList<>();
-    private final List<String> blockedWords = new ArrayList<>();
-    private final List<String> extensions = new ArrayList<>();
-    private final List<LauncherApp> launcher = new ArrayList<>();
-    private final Map<String, Boolean> settings = new LinkedHashMap<>();
-    private final List<Theme> themes = new ArrayList<>();
-    private Theme theme = new Theme();
-    private Layout layout = new Layout();
-    private String layoutKey = "";
-    private String layoutLang;
-    private String layoutMode;
-    private boolean layoutPhonetic;
-    private boolean themesLoaded = false;
-    private String systemClipboard = "";
-    private String contextFixOld = "";
-    private String contextFixNew = "";
-    private int contextFixStart = 0;
-    private int contextFixEnd = 0;
 
     public Engine(String dataDir, String language) {
         stateFile = new File(dataDir, "state.txt");
@@ -289,8 +255,7 @@ public final class Engine implements AutoCloseable {
     public synchronized void trimMemory() {
         if (!nativeEngine.isOpen()) return;
         nativeEngine.trimMemory();
-        themes.clear();
-        themesLoaded = false;
+        state.clearThemes();
     }
 
     public void reloadState() {
@@ -320,143 +285,9 @@ public final class Engine implements AutoCloseable {
         String json = nativeEngine.stateJson();
         if (json == null || json.isEmpty()) return;
         final int jsonLen = json.length();
-        try {
-            JSONObject o = new JSONObject(json);
-            text = o.optString("text", text);
-            lang = o.optString("lang", lang);
-            mode = o.optString("mode", mode);
-            shift = o.optString("shift", shift);
-            selStart = o.optInt("sel_start", selStart);
-            selEnd = o.optInt("sel_end", selEnd);
-            allowSwipe = o.optBoolean("allow_swipe", true);
-            phonetic = o.optBoolean("phonetic", false);
-            incognito = o.optBoolean("incognito", false);
-            perf = o.optString("perf", "");
-            systemClipboard = o.optString("system_clipboard", "");
-            candidates.clear();
-            JSONArray arr = o.optJSONArray("candidates");
-            if (arr != null) {
-                for (int i = 0; i < arr.length(); i++) candidates.add(arr.optString(i));
-            }
-            clipboard.clear();
-            clipboardEntries.clear();
-            JSONArray cl = o.optJSONArray("clipboard");
-            if (cl != null) {
-                for (int i = 0; i < cl.length(); i++) clipboard.add(cl.optString(i));
-            }
-            JSONArray cle = o.optJSONArray("clipboard_entries");
-            if (cle != null) {
-                for (int i = 0; i < cle.length(); i++) {
-                    JSONObject eo = cle.optJSONObject(i);
-                    if (eo == null) continue;
-                    clipboardEntries.add(new ClipboardEntry(
-                            eo.optString("text", ""),
-                            eo.optLong("time", 0L),
-                            eo.optBoolean("pinned", false)));
-                }
-            } else {
-                for (String value : clipboard) {
-                    clipboardEntries.add(new ClipboardEntry(value, 0L, false));
-                }
-            }
-            if (cl == null && cle != null) {
-                for (ClipboardEntry value : clipboardEntries) clipboard.add(value.text);
-            }
-            userWords.clear();
-            JSONArray uw = o.optJSONArray("user_words");
-            if (uw != null) {
-                for (int i = 0; i < uw.length(); i++) userWords.add(uw.optString(i));
-            }
-            learnedWords.clear();
-            JSONArray lw = o.optJSONArray("learned_words");
-            if (lw != null) {
-                for (int i = 0; i < lw.length(); i++) learnedWords.add(lw.optString(i));
-            }
-            blockedWords.clear();
-            JSONArray bw = o.optJSONArray("blocked");
-            if (bw != null) {
-                for (int i = 0; i < bw.length(); i++) blockedWords.add(bw.optString(i));
-            }
-            extensions.clear();
-            JSONArray ex = o.optJSONArray("extensions");
-            if (ex != null) {
-                for (int i = 0; i < ex.length(); i++) extensions.add(ex.optString(i));
-            }
-            launcher.clear();
-            JSONArray la = o.optJSONArray("launcher");
-            if (la != null) {
-                for (int i = 0; i < la.length(); i++) {
-                    JSONObject a = la.optJSONObject(i);
-                    if (a == null) continue;
-                    LauncherApp app = new LauncherApp();
-                    app.component = a.optString("component", "");
-                    app.label = a.optString("label", "");
-                    app.floating = a.optBoolean("floating", false);
-                    launcher.add(app);
-                }
-            }
-            settings.clear();
-            JSONObject st = o.optJSONObject("settings");
-            if (st != null) {
-                Iterator<String> keys = st.keys();
-                while (keys.hasNext()) {
-                    String k = keys.next();
-                    settings.put(k, st.optBoolean(k, false));
-                }
-            }
-            JSONObject t = o.optJSONObject("theme");
-            if (t != null) {
-                theme = Theme.fromJson(t);
-            }
-            parseContextFix(o);
-            if (layoutFieldsChanged()) {
-                reloadLayout();
-            }
-        } catch (JSONException ignored) {
-        }
+        state.applyFull(json, nativeEngine);
         long ms = (System.nanoTime() - t0) / 1_000_000L;
         if (ms >= 3) Log.d("betterkb.perf", "refresh " + jsonLen + " chars " + ms + "ms");
-    }
-
-    private void reloadLayout() {
-        String json = nativeEngine.layoutJson();
-        if (json == null || json.isEmpty()) return;
-        try {
-            JSONObject o = new JSONObject(json);
-            Layout l = new Layout();
-            l.id = o.optString("id", "en");
-            l.width = (float) o.optDouble("width", 1000.0);
-            l.height = (float) o.optDouble("height", 480.0);
-            JSONArray arr = o.optJSONArray("keys");
-            if (arr != null) {
-                for (int i = 0; i < arr.length(); i++) {
-                    JSONObject k = arr.optJSONObject(i);
-                    if (k == null) continue;
-                    Key key = new Key();
-                    key.label = k.optString("label", "");
-                    key.labelLower = key.label.toLowerCase(Locale.ROOT);
-                    key.labelUpper = key.label.toUpperCase(Locale.ROOT);
-                    key.hint = k.optString("hint", "");
-                    key.x = (float) k.optDouble("x", 0.0);
-                    key.y = (float) k.optDouble("y", 0.0);
-                    key.w = (float) k.optDouble("w", 1.0);
-                    key.h = (float) k.optDouble("h", 1.0);
-                    key.kind = k.optInt("kind", 0);
-                    l.keys.add(key);
-                }
-            }
-            layout = l;
-            layoutLang = lang;
-            layoutMode = mode;
-            layoutPhonetic = phonetic;
-            layoutKey = lang + ":" + mode + ":" + phonetic;
-        } catch (JSONException ignored) {
-        }
-    }
-
-    private boolean layoutFieldsChanged() {
-        return layoutLang == null || !layoutLang.equals(lang)
-                || !layoutMode.equals(mode) || layoutPhonetic != phonetic;
     }
 
     private static int color(String s, int fallback) {
@@ -478,45 +309,45 @@ public final class Engine implements AutoCloseable {
         return fallback;
     }
 
-    public String text() { return text; }
-    public String lang() { return lang; }
-    public String mode() { return mode; }
-    public String layoutKey() { return layoutKey; }
-    public String shift() { return shift; }
-    public boolean shiftActive() { return !"off".equals(shift); }
-    public int selStart() { return selStart; }
-    public int selEnd() { return selEnd; }
-    public boolean allowSwipe() { return allowSwipe; }
-    public boolean phonetic() { return phonetic; }
-    public List<String> candidates() { return candidates; }
-    public List<String> clipboard() { return clipboard; }
-    public List<ClipboardEntry> clipboardEntries() { return clipboardEntries; }
-    public List<String> userWords() { return userWords; }
-    public List<String> learnedWords() { return learnedWords; }
-    public List<String> blockedWords() { return blockedWords; }
-    public List<String> extensions() { return extensions; }
-    public List<LauncherApp> launcher() { return launcher; }
-    public Map<String, Boolean> settings() { return settings; }
-    public boolean flag(String key) { return Boolean.TRUE.equals(settings.get(key)); }
-    public boolean incognito() { return incognito; }
-    public String systemClipboard() { return systemClipboard; }
-    public Theme theme() { return theme; }
-    public Layout layout() { return layout; }
+    public String text() { return state.text; }
+    public String lang() { return state.lang; }
+    public String mode() { return state.mode; }
+    public String layoutKey() { return state.layoutKey; }
+    public String shift() { return state.shift; }
+    public boolean shiftActive() { return !"off".equals(state.shift); }
+    public int selStart() { return state.selStart; }
+    public int selEnd() { return state.selEnd; }
+    public boolean allowSwipe() { return state.allowSwipe; }
+    public boolean phonetic() { return state.phonetic; }
+    public List<String> candidates() { return state.candidates; }
+    public List<String> clipboard() { return state.clipboard; }
+    public List<ClipboardEntry> clipboardEntries() { return state.clipboardEntries; }
+    public List<String> userWords() { return state.userWords; }
+    public List<String> learnedWords() { return state.learnedWords; }
+    public List<String> blockedWords() { return state.blockedWords; }
+    public List<String> extensions() { return state.extensions; }
+    public List<LauncherApp> launcher() { return state.launcher; }
+    public Map<String, Boolean> settings() { return state.settings; }
+    public boolean flag(String key) { return Boolean.TRUE.equals(state.settings.get(key)); }
+    public boolean incognito() { return state.incognito; }
+    public String systemClipboard() { return state.systemClipboard; }
+    public Theme theme() { return state.theme; }
+    public Layout layout() { return state.layout; }
 
     public List<Theme> themes() {
-        if (!themesLoaded && nativeEngine.isOpen()) {
-            themes.clear();
+        if (!state.themesLoaded && nativeEngine.isOpen()) {
+            state.themes.clear();
             try {
                 JSONArray arr = new JSONArray(nativeEngine.themesJson());
                 for (int i = 0; i < arr.length(); i++) {
                     JSONObject o = arr.optJSONObject(i);
-                    if (o != null) themes.add(Theme.fromJson(o));
+                    if (o != null) state.themes.add(Theme.fromJson(o));
                 }
-                themesLoaded = !themes.isEmpty();
+                state.themesLoaded = !state.themes.isEmpty();
             } catch (JSONException ignored) {
             }
         }
-        return themes;
+        return state.themes;
     }
 
     private void act() {
@@ -539,14 +370,7 @@ public final class Engine implements AutoCloseable {
 
     /** Applies a native UTF-16 prefix delta; returns null when the base text mismatches. */
     static String applyTextDelta(String oldText, int prefix, int oldLen, String suffix) {
-        if (oldText == null || suffix == null) return null;
-        if (oldLen < 0 || oldText.length() != oldLen) return null;
-        if (prefix < 0 || prefix > oldLen) return null;
-        if (prefix == oldText.length()) {
-            return suffix.isEmpty() ? oldText : oldText.concat(suffix);
-        }
-        String head = oldText.substring(0, prefix);
-        return suffix.isEmpty() ? head : head.concat(suffix);
+        return EngineDelta.applyTextDelta(oldText, prefix, oldLen, suffix);
     }
 
     private void refreshFast() {
@@ -555,63 +379,20 @@ public final class Engine implements AutoCloseable {
         String json = nativeEngine.fastStateDeltaJson();
         if (json == null || json.isEmpty()) return;
         final int jsonLen = json.length();
-        try {
-            JSONObject o = new JSONObject(json);
-            if (o.has("text")) {
-                text = o.optString("text", text);
-            } else {
-                String next = applyTextDelta(text, o.optInt("p", -1),
-                        o.optInt("old_len", -1), o.optString("s", null));
-                if (next == null) {
-                    refresh();
-                    return;
-                }
-                text = next;
-            }
-            lang = o.optString("lang", lang);
-            mode = o.optString("mode", mode);
-            shift = o.optString("shift", shift);
-            selStart = o.optInt("sel_start", selStart);
-            selEnd = o.optInt("sel_end", selEnd);
-            allowSwipe = o.optBoolean("allow_swipe", allowSwipe);
-            phonetic = o.optBoolean("phonetic", phonetic);
-            perf = o.optString("perf", perf);
-            candidates.clear();
-            JSONArray arr = o.optJSONArray("candidates");
-            if (arr != null) {
-                for (int i = 0; i < arr.length(); i++) candidates.add(arr.optString(i));
-            }
-            parseContextFix(o);
-            if (layoutFieldsChanged()) {
-                reloadLayout();
-            }
-        } catch (JSONException ignored) {
+        if (!state.applyFast(json, nativeEngine)) {
+            refresh();
+            return;
         }
         long ms = (System.nanoTime() - t0) / 1_000_000L;
         if (ms >= 3) Log.d("betterkb.perf", "refreshFast " + jsonLen + " chars " + ms + "ms");
     }
 
-    private void parseContextFix(JSONObject o) {
-        JSONObject cf = o.optJSONObject("context_fix");
-        if (cf == null) {
-            contextFixOld = "";
-            contextFixNew = "";
-            contextFixStart = 0;
-            contextFixEnd = 0;
-            return;
-        }
-        contextFixOld = cf.optString("old", "");
-        contextFixNew = cf.optString("new", "");
-        contextFixStart = cf.optInt("start", 0);
-        contextFixEnd = cf.optInt("end", 0);
-    }
-
     public boolean hasContextFix() {
-        return !contextFixOld.isEmpty() && !contextFixNew.isEmpty();
+        return !state.contextFixOld.isEmpty() && !state.contextFixNew.isEmpty();
     }
 
-    public String contextFixOld() { return contextFixOld; }
-    public String contextFixNew() { return contextFixNew; }
+    public String contextFixOld() { return state.contextFixOld; }
+    public String contextFixNew() { return state.contextFixNew; }
 
     public synchronized boolean acceptContextFix() {
         if (!nativeEngine.isOpen()) return false;
@@ -660,7 +441,7 @@ public final class Engine implements AutoCloseable {
                     refreshFast();
                     long refreshMs = (System.nanoTime() - r0) / 1_000_000L;
                     Log.d("betterkb.perf", "candidates bg=" + nativeMs + "ms refresh=" + refreshMs + "ms "
-                            + perf + " [" + String.join(",", candidates) + "]");
+                            + state.perf + " [" + String.join(",", state.candidates) + "]");
                     notifyCandidatesRefreshed();
                 });
             });
@@ -871,7 +652,7 @@ public final class Engine implements AutoCloseable {
         boolean r = nativeEngine.copy();
         if (r) {
             refresh();
-            nativeEngine.setClipboardText(systemClipboard);
+            nativeEngine.setClipboardText(state.systemClipboard);
         }
         return r;
     }
@@ -881,7 +662,7 @@ public final class Engine implements AutoCloseable {
         boolean r = nativeEngine.cut();
         if (r) {
             refresh();
-            nativeEngine.setClipboardText(systemClipboard);
+            nativeEngine.setClipboardText(state.systemClipboard);
             act();
         }
         return r;
@@ -1037,8 +818,8 @@ public final class Engine implements AutoCloseable {
     }
 
     public void setClipboardText(String value) {
-        systemClipboard = value == null ? "" : value;
-        nativeEngine.setClipboardText(systemClipboard);
+        state.systemClipboard = value == null ? "" : value;
+        nativeEngine.setClipboardText(state.systemClipboard);
     }
 
     public List<String> emojiSearch(String query, int limit) {
