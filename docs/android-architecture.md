@@ -6,7 +6,7 @@
 data/ + assets/data
         │
         ▼
-EngineData.ensure() ──► filesDir/engine-data
+EngineData.ensure() ──► filesDir/engine-data   (фоновый поток betterkb-init)
         │
         ▼
 EngineHolder (betterkb-init thread, prewarm/whenReady)
@@ -27,10 +27,16 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
 
 - **main (UI)**: отрисовка `KeyboardView`, обработка касаний, разбор состояния
   в `Engine`, экран настроек `SettingsActivity`.
-- **`betterkb-init`**: `EngineHolder.prewarm()` создаёт `Engine` и грузит
-  движок; `SettingsActivity` и IME не ждут загрузку, а получают движок через
-  `whenReady()` (на время загрузки показывается заглушка). Миграция
-  авто-капса по умолчанию (`autoCapsBox=false`) сохраняется синхронно.
+- **`betterkb-init`**: `EngineHolder.prewarm()` распаковывает данные
+  (`EngineData.ensure()`), создаёт `Engine` и грузит движок через
+  `bkb_open`/`load_lazy` (только словарь и модель активного языка);
+  `SettingsActivity` и IME не ждут загрузку и не вызывают `EngineData.ensure`
+  на main, а получают движок через `whenReady()` (на время загрузки
+  показывается заглушка). Восстановленный fragment настроек не блокирует
+  `EngineHolder.get`, а догружает экран после `bindEngine`. Метрики
+  `engine.cold_data_ms`/`engine.cold_open_ms`, строка
+  `EngineHolder open ..ms data=..ms`. Миграция авто-капса по умолчанию
+  (`autoCapsBox=false`) сохраняется синхронно.
 - **`betterkb-candidates`**: фоновый пересчёт кандидатов через
   `bkb_refresh_candidates`; `SuggestionRefreshGate` (`refreshSeq`) отбрасывает
   устаревшие результаты, `candidateDirty` не даёт пересчитывать дважды,
@@ -42,7 +48,8 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
 - **`betterkb-swipe`**: асинхронный разбор свайпа через `bkb_swipe`; результат
   применяется на main только если `inputGen` не изменился.
 - **`betterkb-io`**: `saveStateNow()`: экспорт состояния и запись `state.txt`
-  вне main-потока. `bkb_export_state` перед сериализацией применяет
+  вне main-потока; `onTrimMemory(TRIM_MEMORY_COMPLETE)` вызывает
+  `flushStateAsync()`, не блокируя main. `bkb_export_state` перед сериализацией применяет
   отложенную очередь `pending_ngram_writes` (`flush_ngram_history_writes`);
   до этого backspace/revert/incognito/смена поля могут отменить ожидающие
   наблюдения. Атомарная запись через `EngineStateFile` не меняется.
@@ -50,6 +57,14 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
   чтобы не блокировать main.
 - **`NativeEngine`**: все JNI-вызовы `synchronized` на инстансе; Blood-движок
   создаётся через `std.hot.box_new_shared` и может вызываться с разных потоков.
+- **Ленивые ресурсы и память**: `load_lazy` не парсит словарь/модель
+  неактивного языка и emoji-индекс; `bkb_set_lang`/`bkb_toggle_lang` синхронно
+  вызывают `switch_language` (при ошибке возвращают 0 и оставляют язык
+  прежним), `bkb_emoji_search` догружает emoji-индекс. `bkb_trim_memory`
+  выгружает неактивные словарь/модель, emoji-индекс и кэш тем Java;
+  активный язык, user-слова, выученные пары и `state.txt` сохраняются.
+  `BetterKbService.onTrimMemory` дергает trim даже без привязанного view через
+  `EngineHolder.peek()`.
 
 ## Быстрый путь и телеметрия
 
@@ -116,7 +131,9 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
   `ClipboardWatcher` (фоновое чтение буфера) и `ImeWindowChrome` (системные
   бары, inset навигации, прозрачный фон one-handed).
 - **`SettingsActivity.java`** — Material3-экран с поиском и асинхронной
-  загрузкой движка; дерево настроек собирает `SettingsScreenBuilder`,
+  загрузкой движка (без блокирующего `EngineHolder.get` даже для
+  восстановленного fragment: экран собирается в `bindEngine` после
+  готовности движка); дерево настроек собирает `SettingsScreenBuilder`,
   фильтрует `SettingsFilter`, диалог быстрых действий — `QuickActionsDialog`.
 - **`DebugActivity.java`** (`src/debug`) — отладочная площадка с inline
   `KeyboardView` для `tools/android_e2e.py`; в release APK не входит.
@@ -210,7 +227,9 @@ ru/betterkb/mobile/
 - Android JUnit: `logging/LogFormatterTest`, `logging/DebugLogFileSinkTest`,
   `logging/DebugLogTest`, `logging/DebugMetricsTest`,
   `logging/DebugLogExportCopierTest`, `logging/DebugLogQueueTest`,
-  `engine/EngineDeltaTest`,
+  `engine/EngineDeltaTest`, `engine/EngineDataTest`,
+  `engine/EngineStateFileTest`, `engine/FastStateDeltaParserTest`,
+  `engine/EngineLifecycleTest` (instrumentation),
   `input/FlickGestureTest`, `input/TwoFingerGestureTest`,
   `input/TwoFingerTrackerTest`, `input/PunctuationCycleTest`,
   `input/SwipeTraceTest`, `ui/KeyboardGeometryTest`, `ui/KeyboardSizeTest`,

@@ -112,7 +112,7 @@ Java-слой (mobile/android/app/src/main/java/ru/betterkb/mobile):
   SettingsActivity Material3-настройки (SettingsScreenBuilder, SettingsFilter)
   DebugActivity    debug-only экран для e2e (src/debug, в release отсутствует)
   engine/          Engine, EngineState, EngineStateFile, EngineDelta, NativeEngine,
-                   EngineData, EngineHolder
+                   EngineData, EngineHolder (ленивый старт и trim в фоне)
   input/           FlickGesture, TwoFingerGesture, TwoFingerTracker, PunctuationCycle,
                    Accents, SwipeTrace, ImeTextMirror, ClipboardWatcher
   panels/          EmojiPanel, EmojiQuery, EmojiPanelRenderer, ClipboardPanel,
@@ -192,21 +192,25 @@ JNI-обёртка собирается с `jni.h` из sysroot NDK (не из J
 
 ## Проверка
 
-- `blood test`: 130 тестов workspace, включая `betterkb_mobile` (handle
-  движка, tap, `set_text`, смена языка и темы, ошибочный путь данных,
-  `bkb_fast_delta`, `bkb_toggle_*`, ленивая загрузка next-word модели).
-  На 0535076 локальный прогон дал 130/130 passed (Blood 0.0.28); CI использует
-  закреплённый Blood 0.0.28.
+- `blood test`: тесты workspace, включая `betterkb_mobile` (handle движка,
+  tap, `set_text`, смена языка и темы, ошибочный путь данных, `bkb_fast_delta`,
+  `bkb_toggle_*`, ленивая загрузка словаря/next-word модели/emoji-индекса и
+  перезагрузка после `bkb_trim_memory`). CI использует закреплённый Blood
+  0.0.28.
 - `blood check` и `blood lint`; `blood test` в CI разбирает
   `tools/ci/blood_report.py` и падает на нуле тестов или ошибках.
 - Android JUnit (`./gradlew --no-daemon testDebugUnitTest`):
   `logging/LogFormatterTest`, `logging/DebugLogFileSinkTest`,
   `logging/DebugLogTest`, `logging/DebugMetricsTest`,
   `logging/DebugLogExportCopierTest`, `logging/DebugLogQueueTest`,
-  `EngineDeltaTest`, `FlickGestureTest`,
+  `EngineDeltaTest`, `EngineDataTest`, `EngineStateFileTest`,
+  `FastStateDeltaParserTest`, `FlickGestureTest`,
   `TwoFingerGestureTest`, `TwoFingerTrackerTest`, `PunctuationCycleTest`,
   `SwipeTraceTest`, `KeyboardGeometryTest`, `KeyboardSizeTest`,
   `ThemeRolesTest`, `HapticSettingsTest`, `QuickActionsPrefsTest`.
+  Instrumentation `EngineLifecycleTest` проверяет ленивую смену языка,
+  `trimMemory` и явную ошибку загрузки; `EngineBridgeBenchTest` содержит
+  сценарий `engine_cold_open_ru`.
 - `python3 tools/android_e2e.py --self-test` проверяет парсинг раскладки,
   геометрии, uiautomator и IME-вывода без устройства.
 - Debug-логи на устройстве (`files/logs/betterkb-perf-YYYY-MM-DD.log`)
