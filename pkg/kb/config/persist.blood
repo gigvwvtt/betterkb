@@ -187,7 +187,7 @@ pub fn serialize(k: kb.keyboard.Keyboard) -> str {
         for key in ekeys {
             match loc.entries.lookup(key.clone()) {
                 .Some(entry) => {
-                    let line = "ngram\t${esc(code.clone())}\t${entry.count}\t${entry.seen}\t${entry.recent}"
+                    let line = "ngram\t${esc(code)}\t${entry.count}\t${entry.seen}\t${entry.recent}"
                     for tok in kb.nextword.key_tokens(key) {
                         line.push("\t")
                         line.push(esc(tok))
@@ -202,7 +202,7 @@ pub fn serialize(k: kb.keyboard.Keyboard) -> str {
         for key in dkeys {
             let cnt = loc.denoms.lookup(key.clone()) ?? 0
             let order = kb.nextword.denom_order(key.clone())
-            let line = "ngram_denom\t${esc(code.clone())}\t${order}\t${cnt}"
+            let line = "ngram_denom\t${esc(code)}\t${order}\t${cnt}"
             for tok in kb.nextword.denom_context(key) {
                 line.push("\t")
                 line.push(esc(tok))

@@ -1163,7 +1163,7 @@ pub fn restore_pending(mut p: PendingNgramWrites, items: Vec<PendingEvidence>) {
 pub fn apply_pending_item(mut s: NgramStore, item: PendingEvidence) {
     let r: u64 = 0
     while r < item.repeat {
-        observe_locale(mut s, item.locale.clone(), item.context.view_of(), item.word.clone())
+        observe_locale(mut s, item.locale, item.context.view_of(), item.word)
         r += 1
     }
 }
