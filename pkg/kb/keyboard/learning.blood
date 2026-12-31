@@ -153,13 +153,13 @@ pub fn flush_ngram_history_writes(mut k: Keyboard) {
             i += 1
         }
         let loc = items[fi].locale.clone()
-        kb.nextword.begin_capture(mut k.ngrams, loc.clone())
+        kb.nextword.ngram_begin_capture(mut k.ngrams, loc.clone())
         let j = fi
         while j < items.len() {
             kb.nextword.apply_pending_item(mut k.ngrams, items[j].clone())
             j += 1
         }
-        let undo = kb.nextword.take_capture(mut k.ngrams, loc)
+        let undo = kb.nextword.ngram_take_capture(mut k.ngrams, loc)
         match k.history.latest.clone() {
             .Some(r) => {
                 let nr = r

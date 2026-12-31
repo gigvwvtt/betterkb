@@ -341,7 +341,7 @@ fn set_entry(mut loc: LocaleNgrams, key: str, entry: NgramEntry) {
     }
 }
 
-fn set_denom(mut loc: LocaleNgrams, key: str, value: u64) {
+fn ngram_set_denom(mut loc: LocaleNgrams, key: str, value: u64) {
     let old_exists = false
     let old_value: u64 = 0
     match loc.denoms.lookup(key.clone()) {
@@ -398,10 +398,10 @@ fn bump_entry(mut loc: LocaleNgrams, key: str, count_add: u64, seen: u64, recent
 
 fn bump_denom(mut loc: LocaleNgrams, key: str, count_add: u64) {
     let old: u64 = loc.denoms.lookup(key.clone()) ?? 0
-    set_denom(mut loc, key, old + count_add)
+    ngram_set_denom(mut loc, key, old + count_add)
 }
 
-fn aged_count(count: u64, age: u64) -> u64 {
+fn ngram_aged_count(count: u64, age: u64) -> u64 {
     let v = count
     let steps = age / NGRAM_AGING_HALF_WINDOW
     let i: u64 = 0
@@ -412,16 +412,16 @@ fn aged_count(count: u64, age: u64) -> u64 {
     v
 }
 
-fn aging_score(loc: LocaleNgrams, key: str) -> u64 {
+fn ngram_aging_score(loc: LocaleNgrams, key: str) -> u64 {
     let e = match loc.entries.lookup(key.clone()) {
         .Some(v) => v,
         .None => return 0,
     }
     let age = if loc.clock > e.seen { loc.clock - e.seen } else { 0 }
-    aged_count(e.count, age)
+    ngram_aged_count(e.count, age)
 }
 
-fn decay_window(mut loc: LocaleNgrams) {
+fn ngram_decay_window(mut loc: LocaleNgrams) {
     let keys: Vec<str> = []
     for k in loc.entries.keys_view() {
         keys.push(k.clone())
@@ -506,7 +506,7 @@ fn trim_entries(mut loc: LocaleNgrams, max_entries: u64) {
             continue
         }
         let e = entry_or_zero(loc, k.clone())
-        victims.push((aging_score(loc, k), e.seen, e.count, k.clone()))
+        victims.push((ngram_aging_score(loc, k), e.seen, e.count, k.clone()))
     }
     victims.sort_by { a, b =>
         if a.0 != b.0 {
@@ -541,7 +541,7 @@ fn trim_denoms(mut loc: LocaleNgrams, max_denoms: u64) {
     let remove_count = loc.denoms.len() - cap
     let i: u64 = 0
     while i < remove_count && i < keys.len() {
-        set_denom(mut loc, keys[i].clone(), 0)
+        ngram_set_denom(mut loc, keys[i].clone(), 0)
         i += 1
     }
 }
@@ -558,7 +558,7 @@ pub fn observe_locale(mut s: NgramStore, locale: str, context: [str], word: str)
     mut_loc.total += 1
     mut_loc.tick += 1
     if mut_loc.tick >= NGRAM_DECAY_EVERY {
-        decay_window(mut mut_loc)
+        ngram_decay_window(mut mut_loc)
     }
     let seen = mut_loc.clock
     let recent = mut_loc.tick
@@ -594,7 +594,7 @@ pub fn observe_locale(mut s: NgramStore, locale: str, context: [str], word: str)
     put_locale(mut s, code, mut_loc)
 }
 
-pub fn begin_capture(mut s: NgramStore, locale: str) {
+pub fn ngram_begin_capture(mut s: NgramStore, locale: str) {
     let code = normalize_locale(locale)
     let mut_loc = store_locale(s, code.clone())
     mut_loc.capture_edits = []
@@ -605,7 +605,7 @@ pub fn begin_capture(mut s: NgramStore, locale: str) {
     put_locale(mut s, code, mut_loc)
 }
 
-pub fn abort_capture(mut s: NgramStore, locale: str) {
+pub fn ngram_abort_capture(mut s: NgramStore, locale: str) {
     let code = normalize_locale(locale)
     let mut_loc = store_locale(s, code.clone())
     mut_loc.capture_active = false
@@ -613,7 +613,7 @@ pub fn abort_capture(mut s: NgramStore, locale: str) {
     put_locale(mut s, code, mut_loc)
 }
 
-pub fn take_capture(mut s: NgramStore, locale: str) -> NgramUndo {
+pub fn ngram_take_capture(mut s: NgramStore, locale: str) -> NgramUndo {
     let code = normalize_locale(locale)
     let mut_loc = store_locale(s, code.clone())
     if !mut_loc.capture_active {
@@ -670,7 +670,7 @@ fn apply_edit(mut loc: LocaleNgrams, e: NgramEdit, undo: bool) {
     }
 }
 
-pub fn apply_undo(mut s: NgramStore, u: NgramUndo) {
+pub fn ngram_apply_undo(mut s: NgramStore, u: NgramUndo) {
     if !u.captured {
         return
     }
@@ -687,7 +687,7 @@ pub fn apply_undo(mut s: NgramStore, u: NgramUndo) {
     put_locale(mut s, code, mut_loc)
 }
 
-pub fn apply_redo(mut s: NgramStore, u: NgramUndo) {
+pub fn ngram_apply_redo(mut s: NgramStore, u: NgramUndo) {
     if !u.captured {
         return
     }
@@ -761,7 +761,7 @@ pub fn load_meta(mut s: NgramStore, locale: str, clock: u64, tick: u64, total: u
     put_locale(mut s, code, mut_loc)
 }
 
-fn derived_denominator(loc: LocaleNgrams, order: u64, context: [str]) -> u64 {
+fn ngram_derived_denominator(loc: LocaleNgrams, order: u64, context: [str]) -> u64 {
     let ctx = normalize_context(context)
     let prefix = if ctx.len() == 0 {
         ""
@@ -788,7 +788,7 @@ pub fn denominator(loc: LocaleNgrams, order: u64, context: [str]) -> u64 {
     let key = denom_key(order, ctx.view_of())
     match loc.denoms.lookup(key) {
         .Some(v) => v,
-        .None => derived_denominator(loc, order, ctx.view_of()),
+        .None => ngram_derived_denominator(loc, order, ctx.view_of()),
     }
 }
 
@@ -902,7 +902,7 @@ pub fn forget_word(mut s: NgramStore, locale: str, word: str) {
     }
     dkeys.sort()
     for k in dkeys {
-        set_denom(mut mut_loc, k, 0)
+        ngram_set_denom(mut mut_loc, k, 0)
     }
     put_locale(mut s, code, mut_loc)
 }

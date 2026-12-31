@@ -163,22 +163,22 @@ test "ngram capture undo redo restores exact state across decay and eviction" {
     let before_tick = before_loc.tick
     let before_clock = before_loc.clock
     let before_total = before_loc.total
-    kb.nextword.begin_capture(mut s, "en")
+    kb.nextword.ngram_begin_capture(mut s, "en")
     kb.nextword.observe_locale(mut s, "en", ["fresh"], "pair")
-    let u = kb.nextword.take_capture(mut s, "en")
+    let u = kb.nextword.ngram_take_capture(mut s, "en")
     assert u.captured
     let mid_loc = kb.nextword.store_locale(s, "en")
     assert mid_loc.tick == 0
     assert kb.nextword.ngram_count_tokens(s, "en", ["keep"]) == before_keep / 2
     assert kb.nextword.ngram_count_phrase(s, "en", "fresh pair") == 1
-    kb.nextword.apply_undo(mut s, u.clone())
+    kb.nextword.ngram_apply_undo(mut s, u.clone())
     let undo_loc = kb.nextword.store_locale(s, "en")
     assert undo_loc.tick == before_tick
     assert undo_loc.clock == before_clock
     assert undo_loc.total == before_total
     assert kb.nextword.ngram_count_tokens(s, "en", ["keep"]) == before_keep
     assert kb.nextword.ngram_count_phrase(s, "en", "fresh pair") == 0
-    kb.nextword.apply_redo(mut s, u)
+    kb.nextword.ngram_apply_redo(mut s, u)
     assert kb.nextword.store_locale(s, "en").tick == 0
     assert kb.nextword.ngram_count_tokens(s, "en", ["keep"]) == before_keep / 2
     assert kb.nextword.ngram_count_phrase(s, "en", "fresh pair") == 1
@@ -190,14 +190,14 @@ test "ngram capture undo redo restores exact state across decay and eviction" {
         j += 1
     }
     let full_len = kb.nextword.store_locale(t, "en").entries.len()
-    kb.nextword.begin_capture(mut t, "en")
+    kb.nextword.ngram_begin_capture(mut t, "en")
     ns_observe_unigram(mut t, "en", "overflow")
-    let tu = kb.nextword.take_capture(mut t, "en")
+    let tu = kb.nextword.ngram_take_capture(mut t, "en")
     assert kb.nextword.store_locale(t, "en").entries.len() < full_len
-    kb.nextword.apply_undo(mut t, tu.clone())
+    kb.nextword.ngram_apply_undo(mut t, tu.clone())
     assert kb.nextword.store_locale(t, "en").entries.len() == full_len
     assert kb.nextword.ngram_count_tokens(t, "en", ["w0"]) == 1
-    kb.nextword.apply_redo(mut t, tu)
+    kb.nextword.ngram_apply_redo(mut t, tu)
     assert kb.nextword.store_locale(t, "en").entries.len() < full_len
     assert kb.nextword.ngram_count_tokens(t, "en", ["w0"]) == 0
 }

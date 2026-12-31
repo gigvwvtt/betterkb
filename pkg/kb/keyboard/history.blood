@@ -301,7 +301,7 @@ fn apply_learned_undo(mut k: Keyboard, r: CommitReceipt) {
     kb.nextword.apply_undo(mut k.ru_next.learned, r.ru_learned_undo.clone())
     kb.nextword.apply_undo(mut k.en_next.learned, r.en_learned_undo.clone())
     if r.ngram_undo.captured {
-        kb.nextword.apply_undo(mut k.ngrams, r.ngram_undo.clone())
+        kb.nextword.ngram_apply_undo(mut k.ngrams, r.ngram_undo.clone())
     } else {
         kb.nextword.drop_pending_since(mut k.ngram_pending, r.ngram_mark)
     }
@@ -317,7 +317,7 @@ fn apply_learned_redo(mut k: Keyboard, r: CommitReceipt) {
     kb.nextword.apply_redo(mut k.ru_next.learned, r.ru_learned_undo.clone())
     kb.nextword.apply_redo(mut k.en_next.learned, r.en_learned_undo.clone())
     if r.ngram_undo.captured {
-        kb.nextword.apply_redo(mut k.ngrams, r.ngram_undo.clone())
+        kb.nextword.ngram_apply_redo(mut k.ngrams, r.ngram_undo.clone())
     } else {
         kb.nextword.restore_pending(mut k.ngram_pending, r.ngram_pending.clone())
     }
