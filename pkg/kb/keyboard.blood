@@ -2063,6 +2063,185 @@ pub fn unblock_word(mut k: Keyboard, word: str) -> bool {
     ok
 }
 
+pub const TOGGLE_NONE: i32 = 0
+pub const TOGGLE_LEARNED: i32 = 1
+pub const TOGGLE_FORGOTTEN: i32 = 2
+pub const TOGGLE_ALREADY: i32 = 3
+
+fn toggle_word_valid(word: str) -> bool {
+    let n = kb.text.char_count(word)
+    if n < 1 || n > 32 {
+        return false
+    }
+    let first = kb.text.cp_index(word, 0)
+    if !kb.text.is_letter_cp(first) {
+        return false
+    }
+    for c in word.chars() {
+        if !(kb.text.is_letter_cp(c) || c == '\'' || c == 8217 || c == '-') {
+            return false
+        }
+    }
+    true
+}
+
+fn dict_saved_user_word(k: Keyboard, lc: str) -> bool {
+    if k.user_words.contains_str(lc) || k.learned_words.contains_str(lc) {
+        return true
+    }
+    match k.lang {
+        .Ru => match k.ru_dict.lookup(lc.clone()) {
+            .Some(id) => k.ru_dict.entries[id].user,
+            .None => false,
+        },
+        .En => match k.en_dict.lookup(lc.clone()) {
+            .Some(id) => k.en_dict.entries[id].user,
+            .None => false,
+        },
+    }
+}
+
+fn dict_base_word(k: Keyboard, lc: str) -> bool {
+    match k.lang {
+        .Ru => kb.row_logic.dictionary_word(k.ru_dict, lc.clone()),
+        .En => kb.row_logic.dictionary_word(k.en_dict, lc.clone()),
+    }
+}
+
+fn remove_user_entry(mut k: Keyboard, lc: str) -> bool {
+    match k.lang {
+        .Ru => match k.ru_dict.lookup(lc.clone()) {
+            .Some(id) => {
+                if k.ru_dict.entries[id].user {
+                    k.ru_dict.remove_user_word(id, lc.clone(), .None)
+                    return true
+                }
+            }
+            .None => {}
+        },
+        .En => match k.en_dict.lookup(lc.clone()) {
+            .Some(id) => {
+                if k.en_dict.entries[id].user {
+                    k.en_dict.remove_user_word(id, lc.clone(), .None)
+                    return true
+                }
+            }
+            .None => {}
+        },
+    }
+    false
+}
+
+fn learn_toggle_word(mut k: Keyboard, word: str, lc: str) -> i32 {
+    let _ = k.blocked.unblock(lc.clone())
+    cancel_pending_learn(mut k)
+    let tb_full = k.editor.text_before_cursor()
+    let tn = kb.text.char_count(tb_full)
+    let tb64 = if tn > 64 { kb.text.char_slice(tb_full, tn - 64, tn) } else { tb_full.clone() }
+    let spelled = kb.row_logic.learned_spelling(word.clone(), tb64, 64)
+    let spelling: Option<str> = if lc != spelled { .Some(spelled) } else { .None }
+    let _ = k.user_words.insert(lc.clone())
+    let _ = k.learned_words.remove(lc.clone())
+    match k.lang {
+        .Ru => {
+            let _ = k.ru_dict.add_user_word(lc.clone(), kb.dictionary.USER_MANUAL_WEIGHT, spelling)
+        }
+        .En => {
+            let _ = k.en_dict.add_user_word(lc.clone(), kb.dictionary.USER_MANUAL_WEIGHT, spelling)
+        }
+    }
+    k.events.push("word_learned")
+    if k.settings.record_gestures {
+        k.gesture_log.push("dict learn ${word}")
+    }
+    refresh_candidates(mut k)
+    TOGGLE_LEARNED
+}
+
+fn forget_toggle_word(mut k: Keyboard, word: str, lc: str) -> i32 {
+    let _ = k.user_words.remove(lc.clone())
+    let _ = k.learned_words.remove(lc.clone())
+    let _ = remove_user_entry(mut k, lc.clone())
+    k.blocked.block(lc.clone())
+    kb.nextword.Learned.forget(mut k.ru_next.learned, lc.clone())
+    kb.nextword.Learned.forget(mut k.en_next.learned, lc.clone())
+    cancel_pending_learn(mut k)
+    k.events.push("word_forgotten")
+    if k.settings.record_gestures {
+        k.gesture_log.push("dict forget ${word}")
+    }
+    refresh_candidates(mut k)
+    TOGGLE_FORGOTTEN
+}
+
+/// Fleksy swipe-up dictionary toggle for an explicit word. Mirrors
+/// WaveCandidateRow.toggleDictionary/learn/forget:
+/// - blocked word -> unblock and add as a manual user word (learned);
+/// - saved user or auto-learned word -> remove it and block it (forgotten);
+/// - word already in the base dictionary -> unchanged (already);
+/// - unknown word -> add as a manual user word with learned spelling.
+/// A second toggle forgets, a third learns again. Returns TOGGLE_*.
+pub fn toggle_user_word(mut k: Keyboard, raw: str) -> i32 {
+    let word = raw.trim()
+    if !toggle_word_valid(word) {
+        return TOGGLE_NONE
+    }
+    if kb.text.char_count(word) < 2 {
+        k.events.push("word_known")
+        return TOGGLE_ALREADY
+    }
+    let lc = kb.text.lower(word)
+    if k.blocked.is_blocked(lc.clone()) {
+        return learn_toggle_word(mut k, word, lc)
+    }
+    if dict_saved_user_word(k, lc.clone()) {
+        return forget_toggle_word(mut k, word, lc)
+    }
+    if dict_base_word(k, lc.clone()) {
+        k.events.push("word_known")
+        return TOGGLE_ALREADY
+    }
+    learn_toggle_word(mut k, word, lc)
+}
+
+/// Toggle the word before the cursor (the current typed word). Returns
+/// TOGGLE_NONE when there is no word to toggle.
+pub fn toggle_current_word(mut k: Keyboard) -> i32 {
+    if k.editor.has_selection() {
+        return TOGGLE_NONE
+    }
+    let b = current_word_bounds(k)
+    if b.0 >= b.1 {
+        return TOGGLE_NONE
+    }
+    let word = kb.text.char_slice(k.editor.text, b.0, b.1)
+    toggle_user_word(mut k, word)
+}
+
+/// Candidate-row swipe up: toggle the current word when the row shows no
+/// competing suggestions (empty row or only the exact current word) or when
+/// the word is already saved/blocked so repeated swipes can forget/re-learn.
+/// Otherwise return TOGGLE_NONE and keep the existing candidate cycling.
+pub fn toggle_candidate_word(mut k: Keyboard) -> i32 {
+    if k.editor.has_selection() {
+        return TOGGLE_NONE
+    }
+    let b = current_word_bounds(k)
+    if b.0 >= b.1 {
+        return TOGGLE_NONE
+    }
+    let word = kb.text.char_slice(k.editor.text, b.0, b.1)
+    let lc = kb.text.lower(word.clone())
+    let only_current = k.candidates.len() == 1
+        && kb.text.lower(k.candidates[0].clone()) == lc.clone()
+    let toggles = k.candidates.is_empty() || only_current
+        || k.blocked.is_blocked(lc.clone()) || dict_saved_user_word(k, lc)
+    if toggles {
+        return toggle_user_word(mut k, word)
+    }
+    TOGGLE_NONE
+}
+
 pub fn trackpad_toggle(mut k: Keyboard) {
     k.editor.trackpad_toggle()
 }
@@ -2149,6 +2328,7 @@ pub fn block_word(mut k: Keyboard, word: str) {
     let lc = kb.text.lower(word)
     k.blocked.block(lc.clone())
     let _ = k.user_words.remove(lc.clone())
+    let _ = k.learned_words.remove(lc.clone())
     // remove from current dictionary if it was a user word
     match k.lang {
         .Ru => match k.ru_dict.lookup(lc.clone()) {
@@ -2905,5 +3085,169 @@ test "lazy load defers inactive next-word model" {
         assert k2.ru_next.model.is_none() && k2.en_model.is_some()
         kb.keyboard.ensure_next_model(mut k2, .Ru)
         assert k2.ru_next_loaded && k2.ru_next.model.is_some()
+    }
+}
+
+test "swipe-up dictionary toggle learns, forgets and re-learns" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let _ = st.set_bool("autocorrect", false)
+        let k = kb.keyboard.load("data", st.clone())?
+        kb.keyboard.set_language(mut k, .Ru)
+        let word = "кызяка"
+        assert !k.ru_dict.contains(word)
+        for c in word.chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        assert kb.keyboard.text_of(k) == word
+        assert kb.keyboard.toggle_current_word(mut k) == kb.keyboard.TOGGLE_LEARNED
+        assert k.user_words.contains_str(word)
+        match k.ru_dict.lookup(word) {
+            .Some(id) => {
+                assert k.ru_dict.entries[id].user
+                assert k.ru_dict.entries[id].count == kb.dictionary.USER_MANUAL_WEIGHT
+            }
+            .None => assert false,
+        }
+        assert kb.keyboard.text_of(k) == word
+        // The learned word becomes a prefix suggestion.
+        let _ = kb.keyboard.tap_key(mut k, "⌫")
+        kb.keyboard.refresh_candidates(mut k)
+        let seen = false
+        for c in k.candidates {
+            if c == word {
+                seen = true
+            }
+        }
+        assert seen
+        let _ = kb.keyboard.tap_key(mut k, "а")
+        assert kb.keyboard.text_of(k) == word
+        // State survives persistence roundtrip.
+        let state1 = kb.persist.serialize(k)
+        let k2 = kb.keyboard.load("data", st.clone())?
+        assert kb.persist.apply(mut k2, state1)
+        assert k2.user_words.contains_str(word)
+        assert k2.ru_dict.lookup(word) is .Some(_)
+
+        assert kb.keyboard.toggle_current_word(mut k) == kb.keyboard.TOGGLE_FORGOTTEN
+        assert !k.user_words.contains_str(word)
+        assert k.blocked.is_blocked(word)
+        assert k.ru_dict.lookup(word) is .None
+        let _ = kb.keyboard.tap_key(mut k, "⌫")
+        kb.keyboard.refresh_candidates(mut k)
+        let gone = true
+        for c in k.candidates {
+            if c == word {
+                gone = false
+            }
+        }
+        assert gone
+        let _ = kb.keyboard.tap_key(mut k, "а")
+        assert kb.keyboard.text_of(k) == word
+        let state2 = kb.persist.serialize(k)
+        let k3 = kb.keyboard.load("data", st)?
+        assert kb.persist.apply(mut k3, state2)
+        assert k3.blocked.is_blocked(word)
+        assert !k3.user_words.contains_str(word)
+
+        assert kb.keyboard.toggle_current_word(mut k) == kb.keyboard.TOGGLE_LEARNED
+        assert !k.blocked.is_blocked(word)
+        assert k.user_words.contains_str(word)
+        assert k.ru_dict.lookup(word) is .Some(_)
+    }
+}
+
+test "swipe-up toggle preserves base words and toggles blocked base words" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let _ = st.set_bool("autocorrect", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        for c in "привет".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        assert kb.keyboard.text_of(k) == "привет"
+        assert kb.keyboard.toggle_current_word(mut k) == kb.keyboard.TOGGLE_ALREADY
+        assert !k.user_words.contains_str("привет")
+        assert !k.learned_words.contains_str("привет")
+        assert !k.blocked.is_blocked("привет")
+
+        kb.keyboard.block_word(mut k, "привет")
+        assert k.blocked.is_blocked("привет")
+        assert kb.keyboard.toggle_current_word(mut k) == kb.keyboard.TOGGLE_LEARNED
+        assert !k.blocked.is_blocked("привет")
+        assert k.user_words.contains_str("привет")
+        assert kb.keyboard.toggle_current_word(mut k) == kb.keyboard.TOGGLE_FORGOTTEN
+        assert k.blocked.is_blocked("привет")
+        assert !k.user_words.contains_str("привет")
+        assert kb.keyboard.toggle_current_word(mut k) == kb.keyboard.TOGGLE_LEARNED
+        assert !k.blocked.is_blocked("привет")
+        assert k.user_words.contains_str("привет")
+    }
+}
+
+test "swipe-up toggle preserves learned capitalization spelling" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let _ = st.set_bool("autocorrect", false)
+        let k = kb.keyboard.load("data", st.clone())?
+        kb.keyboard.set_language(mut k, .Ru)
+        k.editor.insert("привет Кызяка")
+        assert kb.keyboard.toggle_current_word(mut k) == kb.keyboard.TOGGLE_LEARNED
+        assert k.user_words.contains_str("кызяка")
+        assert k.ru_dict.spelling_of("кызяка") is .Some("Кызяка")
+        let _ = kb.keyboard.tap_key(mut k, "⌫")
+        kb.keyboard.refresh_candidates(mut k)
+        let cased = false
+        for c in k.candidates {
+            if c == "Кызяка" {
+                cased = true
+            }
+        }
+        assert cased
+
+        let k2 = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k2, .Ru)
+        k2.editor.insert("Кызяка")
+        assert kb.keyboard.toggle_current_word(mut k2) == kb.keyboard.TOGGLE_LEARNED
+        assert k2.user_words.contains_str("кызяка")
+        // Sentence-start capitalization is folded to lowercase by learnedSpelling.
+        assert k2.ru_dict.spelling_of("кызяка") is .None
+    }
+}
+
+test "candidate swipe up toggles only without competing suggestions" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let _ = st.set_bool("autocorrect", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        for c in "прив".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        assert k.candidates.len() > 1
+        // With suggestions shown, candidate swipe up falls back to cycling.
+        assert kb.keyboard.toggle_candidate_word(mut k) == kb.keyboard.TOGGLE_NONE
+        assert kb.keyboard.cycle_candidate(mut k, -1)
+
+        let k2 = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k2, .Ru)
+        for c in "кызяка".chars() {
+            let _ = kb.keyboard.tap_key(mut k2, std.text.from_scalar(c))
+        }
+        k2.candidates.clear()
+        k2.candidate_kind = .None
+        assert kb.keyboard.toggle_candidate_word(mut k2) == kb.keyboard.TOGGLE_LEARNED
+        assert k2.user_words.contains_str("кызяка")
+        // Repeated candidate swipe toggles forget/re-learn even if the row
+        // repopulated with suggestions.
+        assert kb.keyboard.toggle_candidate_word(mut k2) == kb.keyboard.TOGGLE_FORGOTTEN
+        assert k2.blocked.is_blocked("кызяка")
+        assert kb.keyboard.toggle_candidate_word(mut k2) == kb.keyboard.TOGGLE_LEARNED
+        assert k2.user_words.contains_str("кызяка")
     }
 }
