@@ -51,6 +51,7 @@ BENCH_SCENARIOS = [
     "tap_typing_deferred_candidates",
     "tap_typing_eager_candidates",
     "candidate_refresh",
+    "candidate_expand",
     "autocorrect_veerom",
     "swipe_rabota",
     "swipe_privet",
