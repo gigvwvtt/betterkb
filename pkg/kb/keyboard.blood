@@ -38,6 +38,13 @@ pub struct ContextFix {
     pub new_word: str,
 }
 
+/// Original typed spelling kept after a swipe-up undo of an autocorrection.
+pub struct KeptTyped {
+    pub start: u64,
+    pub end: u64,
+    pub word: str,
+}
+
 /// Word committed with a trailing space or punctuation that the candidate
 /// strip can still cycle after the word is no longer being typed.
 pub struct PreviousWord {
@@ -84,6 +91,7 @@ pub struct Keyboard {
     pub autocorrect_end: u64,
     pub autocorrect_from: str,
     pub autocorrect_to: str,
+    pub kept_typed: Option<KeptTyped>,
     pub context_fix: Option<ContextFix>,
     pub previous_word: Option<PreviousWord>,
     pub events: Vec<str>,
@@ -198,6 +206,7 @@ priv fn load_impl(data_dir: str, settings: kb.settings.Settings, lazy_models: bo
         autocorrect_end: 0,
         autocorrect_from: "",
         autocorrect_to: "",
+        kept_typed: .None,
         context_fix: .None,
         previous_word: .None,
         events: [],
@@ -325,6 +334,7 @@ pub fn set_input(mut k: Keyboard, input_type: u32, caps_mode: u32, ime_options: 
         k.candidate_kind = .None
         k.swipe = .None
         k.has_autocorrect = false
+        k.kept_typed = .None
         k.context_fix = .None
         clear_word_taps(mut k)
     }
@@ -665,6 +675,7 @@ pub fn accept_context_fix(mut k: Keyboard) -> bool {
     k.context_fix = .None
     k.swipe = .None
     k.has_autocorrect = false
+    k.kept_typed = .None
     refresh_candidates(mut k)
     true
 }
@@ -1371,6 +1382,7 @@ pub fn trim_memory(mut k: Keyboard) {
     k.pending_learn = .None
     k.context_fix = .None
     k.previous_word = .None
+    k.kept_typed = .None
 }
 
 pub fn flush_pending_learn(mut k: Keyboard) {
@@ -1414,6 +1426,7 @@ pub fn insert_letter(mut k: Keyboard, c: u32) {
     k.swipe = .None
     k.previous_word = .None
     k.has_autocorrect = false
+    k.kept_typed = .None
     refresh_candidates(mut k)
 }
 
@@ -1446,6 +1459,7 @@ pub fn insert_accent(mut k: Keyboard, text: str) {
     k.swipe = .None
     k.previous_word = .None
     k.has_autocorrect = false
+    k.kept_typed = .None
     refresh_candidates(mut k)
 }
 
@@ -1495,6 +1509,7 @@ pub fn tap_key(mut k: Keyboard, label: str) -> bool {
             k.editor.insert(label.clone())
             k.swipe = .None
             k.has_autocorrect = false
+            k.kept_typed = .None
             refresh_candidates(mut k)
             return true
         }
@@ -1545,6 +1560,7 @@ fn tap_punctuation(mut k: Keyboard, label: str) -> bool {
     k.swipe = .None
     k.previous_word = .None
     k.has_autocorrect = did
+    k.kept_typed = .None
     k.candidates.clear()
     k.candidate_kind = .None
     refresh_candidates(mut k)
@@ -1565,6 +1581,7 @@ pub fn tap_at(mut k: Keyboard, x: f64, y: f64) -> bool {
 pub fn backspace(mut k: Keyboard) -> bool {
     k.swipe = .None
     k.previous_word = .None
+    k.kept_typed = .None
     cancel_pending_learn(mut k)
     if k.settings.backspace_undo_autocorrection && k.has_autocorrect
             && k.editor.sel_start == k.editor.sel_end {
@@ -1610,6 +1627,7 @@ pub fn enter(mut k: Keyboard) -> bool {
     k.swipe = .None
     k.previous_word = .None
     k.has_autocorrect = false
+    k.kept_typed = .None
     k.candidates.clear()
     k.candidate_kind = .None
     true
@@ -1643,6 +1661,7 @@ fn try_double_space_punct(mut k: Keyboard) -> bool {
     k.swipe = .None
     k.previous_word = .None
     k.has_autocorrect = false
+    k.kept_typed = .None
     k.candidates.clear()
     k.candidate_kind = .None
     refresh_candidates(mut k)
@@ -1650,6 +1669,7 @@ fn try_double_space_punct(mut k: Keyboard) -> bool {
 }
 
 pub fn space(mut k: Keyboard) -> bool {
+    k.kept_typed = .None
     if try_double_space_punct(mut k) {
         return true
     }
@@ -1683,6 +1703,7 @@ pub fn delete_word(mut k: Keyboard) {
 
 pub fn side_flick(mut k: Keyboard, left: bool) {
     k.previous_word = .None
+    k.kept_typed = .None
     let tb = k.editor.text_before_cursor()
     let cursor = k.editor.sel_end
     if left {
@@ -1809,6 +1830,7 @@ pub fn swipe_points(mut k: Keyboard, xs: [f64], ys: [f64], duration_ms: i64) -> 
     let pre_text = k.editor.text.clone()
     let pre_sel = k.editor.sel_end
     k.previous_word = .None
+    k.kept_typed = .None
     k.editor.insert(combined)
     let insert_end = cursor + kb.text.char_count(lead) + kb.text.char_count(first) + kb.text.char_count(trail)
     k.has_autocorrect = false
@@ -1857,6 +1879,7 @@ pub fn choose_candidate(mut k: Keyboard, index: u64) -> bool {
     if k.candidate_kind != .Swipe {
         k.previous_word = .None
     }
+    k.kept_typed = .None
     if k.candidate_kind == .Swipe {
         let opt = k.swipe.clone()
         match opt {
@@ -1913,6 +1936,7 @@ pub fn choose_candidate(mut k: Keyboard, index: u64) -> bool {
         }
         k.swipe = .None
         k.has_autocorrect = false
+        k.kept_typed = .None
         refresh_candidates(mut k)
         return true
     }
@@ -1923,6 +1947,7 @@ pub fn choose_candidate(mut k: Keyboard, index: u64) -> bool {
         k.editor.insert("${w} ")
         k.swipe = .None
         k.has_autocorrect = false
+        k.kept_typed = .None
         refresh_candidates(mut k)
         return true
     }
@@ -1931,6 +1956,7 @@ pub fn choose_candidate(mut k: Keyboard, index: u64) -> bool {
         k.candidates.clear()
         k.candidate_kind = .None
         k.swipe = .None
+        k.kept_typed = .None
         refresh_candidates(mut k)
         return true
     }
@@ -2042,6 +2068,7 @@ fn cycle_trailing_punctuation(mut k: Keyboard, delta: i32) -> bool {
     k.editor.set_cursor(cursor)
     k.swipe = .None
     k.has_autocorrect = false
+    k.kept_typed = .None
     refresh_candidates(mut k)
     true
 }
@@ -2114,6 +2141,7 @@ pub fn cycle_candidate(mut k: Keyboard, delta: i32) -> bool {
                 let caps = k.caps_all || k.shift == .CapsLock
                 let chosen = if caps { kb.text.upper(cand) } else if old_upper { kb.text.cap_first(cand) } else { cand }
                 k.editor.replace_range(b.0, b.1, chosen)
+                k.kept_typed = .None
             }
         }
     }
@@ -2138,6 +2166,7 @@ pub fn revert(mut k: Keyboard) -> bool {
             let _ = kb.swipe_rank.record_revert(mut k.choices, s.chosen)
             k.swipe = .None
             k.previous_word = .None
+            k.kept_typed = .None
             k.candidates.clear()
             k.candidate_kind = .None
             k.has_autocorrect = false
@@ -2152,6 +2181,7 @@ pub fn revert(mut k: Keyboard) -> bool {
             k.editor.replace_range(k.autocorrect_start, k.autocorrect_end, k.autocorrect_from.clone())
             let _ = kb.swipe_rank.record_revert(mut k.choices, k.autocorrect_to.clone())
             k.previous_word = .None
+            k.kept_typed = .None
             k.has_autocorrect = false
             refresh_candidates(mut k)
             return true
@@ -2167,6 +2197,7 @@ pub fn set_language(mut k: Keyboard, lang: kb.lang.Lang) {
     k.swipe = .None
     k.previous_word = .None
     k.has_autocorrect = false
+    k.kept_typed = .None
     refresh_candidates(mut k)
 }
 
@@ -2197,6 +2228,7 @@ pub fn insert_text(mut k: Keyboard, s: str) {
     k.swipe = .None
     k.previous_word = .None
     k.has_autocorrect = false
+    k.kept_typed = .None
     refresh_candidates(mut k)
 }
 
@@ -2206,6 +2238,7 @@ pub fn undo(mut k: Keyboard) -> bool {
         k.swipe = .None
         k.previous_word = .None
         k.has_autocorrect = false
+        k.kept_typed = .None
         cancel_pending_learn(mut k)
         clear_word_taps(mut k)
         refresh_candidates(mut k)
@@ -2219,6 +2252,7 @@ pub fn redo(mut k: Keyboard) -> bool {
         k.swipe = .None
         k.previous_word = .None
         k.has_autocorrect = false
+        k.kept_typed = .None
         clear_word_taps(mut k)
         refresh_candidates(mut k)
     }
@@ -2235,6 +2269,7 @@ pub fn cut(mut k: Keyboard) -> str {
         k.swipe = .None
         k.previous_word = .None
         k.has_autocorrect = false
+        k.kept_typed = .None
         cancel_pending_learn(mut k)
         clear_word_taps(mut k)
         refresh_candidates(mut k)
@@ -2248,6 +2283,7 @@ pub fn paste(mut k: Keyboard) -> bool {
         k.swipe = .None
         k.previous_word = .None
         k.has_autocorrect = false
+        k.kept_typed = .None
         cancel_pending_learn(mut k)
         clear_word_taps(mut k)
         refresh_candidates(mut k)
@@ -2320,6 +2356,7 @@ pub const TOGGLE_NONE: i32 = 0
 pub const TOGGLE_LEARNED: i32 = 1
 pub const TOGGLE_FORGOTTEN: i32 = 2
 pub const TOGGLE_ALREADY: i32 = 3
+pub const TOGGLE_REVERTED: i32 = 4
 
 fn toggle_word_valid(word: str) -> bool {
     let n = kb.text.char_count(word)
@@ -2427,14 +2464,7 @@ fn forget_toggle_word(mut k: Keyboard, word: str, lc: str) -> i32 {
     TOGGLE_FORGOTTEN
 }
 
-/// Fleksy swipe-up dictionary toggle for an explicit word. Mirrors
-/// WaveCandidateRow.toggleDictionary/learn/forget:
-/// - blocked word -> unblock and add as a manual user word (learned);
-/// - saved user or auto-learned word -> remove it and block it (forgotten);
-/// - word already in the base dictionary -> unchanged (already);
-/// - unknown word -> add as a manual user word with learned spelling.
-/// A second toggle forgets, a third learns again. Returns TOGGLE_*.
-pub fn toggle_user_word(mut k: Keyboard, raw: str) -> i32 {
+fn toggle_word_mode(mut k: Keyboard, raw: str, force_learn: bool) -> i32 {
     let word = raw.trim()
     if !toggle_word_valid(word) {
         return TOGGLE_NONE
@@ -2450,18 +2480,121 @@ pub fn toggle_user_word(mut k: Keyboard, raw: str) -> i32 {
     if dict_saved_user_word(k, lc.clone()) {
         return forget_toggle_word(mut k, word, lc)
     }
-    if dict_base_word(k, lc.clone()) {
+    if !force_learn && dict_base_word(k, lc.clone()) {
         k.events.push("word_known")
         return TOGGLE_ALREADY
     }
     learn_toggle_word(mut k, word, lc)
 }
 
-/// Toggle the word before the cursor (the current typed word). Returns
-/// TOGGLE_NONE when there is no word to toggle.
+/// Fleksy swipe-up dictionary toggle for an explicit word. Mirrors
+/// WaveCandidateRow.toggleDictionary/learn/forget:
+/// - blocked word -> unblock and add as a manual user word (learned);
+/// - saved user or auto-learned word -> remove it and block it (forgotten);
+/// - word already in the base dictionary -> unchanged (already);
+/// - unknown word -> add as a manual user word with learned spelling.
+/// A second toggle forgets, a third learns again. Returns TOGGLE_*.
+pub fn toggle_user_word(mut k: Keyboard, raw: str) -> i32 {
+    toggle_word_mode(mut k, raw, false)
+}
+
+fn clear_kept_typed(mut k: Keyboard) {
+    k.kept_typed = .None
+}
+
+fn autocorrect_undo_context(k: Keyboard) -> bool {
+    if !k.has_autocorrect || k.editor.has_selection() {
+        return false
+    }
+    let text_len = kb.text.char_count(k.editor.text)
+    if k.autocorrect_start >= k.autocorrect_end || k.autocorrect_end > text_len {
+        return false
+    }
+    if kb.text.char_slice(k.editor.text, k.autocorrect_start, k.autocorrect_end) != k.autocorrect_to {
+        return false
+    }
+    let cursor = k.editor.sel_end
+    if cursor == k.autocorrect_end {
+        return true
+    }
+    cursor == k.autocorrect_end + 1 && k.autocorrect_end < text_len
+        && kb.text.cp_index(k.editor.text, k.autocorrect_end) == ' '
+}
+
+fn kept_typed_context(k: Keyboard) -> Option<KeptTyped> {
+    let s = match k.kept_typed.clone() {
+        .Some(v) => v,
+        .None => return .None,
+    }
+    if k.editor.has_selection() {
+        return .None
+    }
+    let text_len = kb.text.char_count(k.editor.text)
+    if s.start >= s.end || s.end > text_len {
+        return .None
+    }
+    if kb.text.char_slice(k.editor.text, s.start, s.end) != s.word {
+        return .None
+    }
+    let cursor = k.editor.sel_end
+    let at_word = cursor == s.end
+    let after_space = cursor == s.end + 1 && s.end < text_len
+        && kb.text.cp_index(k.editor.text, s.end) == ' '
+    if !at_word && !after_space {
+        return .None
+    }
+    .Some(s)
+}
+
+/// First swipe-up after autocorrection restores the typed spelling and keeps
+/// it for the following dictionary toggle; later swipes toggle that kept word,
+/// even for rare base-dictionary words that autocorrect tried to replace.
+fn toggle_autocorrect_chain(mut k: Keyboard) -> Option<i32> {
+    if k.editor.has_selection() {
+        return .None
+    }
+    if k.has_autocorrect {
+        if autocorrect_undo_context(k) {
+            let start = k.autocorrect_start
+            let end = k.autocorrect_end
+            let from = k.autocorrect_from.clone()
+            let to = k.autocorrect_to.clone()
+            let cursor = k.editor.sel_end
+            let trailing_space = cursor == end + 1
+            k.editor.replace_range(start, end, from.clone())
+            let new_end = start + kb.text.char_count(from.clone())
+            k.editor.set_cursor(if trailing_space { new_end + 1 } else { new_end })
+            let _ = kb.swipe_rank.record_revert(mut k.choices, to)
+            k.has_autocorrect = false
+            k.previous_word = .None
+            k.kept_typed = .Some(KeptTyped { start: start, end: new_end, word: from })
+            refresh_candidates(mut k)
+            return .Some(TOGGLE_REVERTED)
+        }
+        k.has_autocorrect = false
+    }
+    match kept_typed_context(k) {
+        .Some(s) => .Some(toggle_word_mode(mut k, s.word, true)),
+        .None => {
+            if k.kept_typed.is_some() {
+                k.kept_typed = .None
+            }
+            .None
+        }
+    }
+}
+
+/// Toggle the word before the cursor (the current typed word). After an
+/// autocorrection the first swipe reverts it (TOGGLE_REVERTED), the second
+/// learns the typed spelling, and the third forgets it. Returns TOGGLE_NONE
+/// when there is no word to toggle.
 pub fn toggle_current_word(mut k: Keyboard) -> i32 {
     if k.editor.has_selection() {
         return TOGGLE_NONE
+    }
+    match toggle_autocorrect_chain(mut k) {
+        .Some(r) => return r,
+        .None => {}
     }
     let b = current_word_bounds(k)
     if b.0 >= b.1 {
@@ -2474,10 +2607,15 @@ pub fn toggle_current_word(mut k: Keyboard) -> i32 {
 /// Candidate-row swipe up: toggle the current word when the row shows no
 /// competing suggestions (empty row or only the exact current word) or when
 /// the word is already saved/blocked so repeated swipes can forget/re-learn.
+/// The revert chain above always handles an autocorrected word first.
 /// Otherwise return TOGGLE_NONE and keep the existing candidate cycling.
 pub fn toggle_candidate_word(mut k: Keyboard) -> i32 {
     if k.editor.has_selection() {
         return TOGGLE_NONE
+    }
+    match toggle_autocorrect_chain(mut k) {
+        .Some(r) => return r,
+        .None => {}
     }
     let b = current_word_bounds(k)
     if b.0 >= b.1 {
@@ -2527,6 +2665,7 @@ pub fn cursor_move(mut k: Keyboard, action: str) -> bool {
     } else {
         return false
     }
+    k.kept_typed = .None
     true
 }
 
@@ -3702,5 +3841,161 @@ test "candidate swipe up toggles only without competing suggestions" {
         assert k2.blocked.is_blocked("кызяка")
         assert kb.keyboard.toggle_candidate_word(mut k2) == kb.keyboard.TOGGLE_LEARNED
         assert k2.user_words.contains_str("кызяка")
+    }
+}
+
+test "swipe-up after autocorrect reverts then toggles kept typed word" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st.clone())?
+        kb.keyboard.set_language(mut k, .Ru)
+        for c in "веером".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "вечером "
+        assert k.has_autocorrect
+        assert kb.keyboard.toggle_current_word(mut k) == kb.keyboard.TOGGLE_REVERTED
+        assert kb.keyboard.text_of(k) == "веером "
+        assert k.editor.sel_end == kb.text.char_count("веером ")
+        assert !k.has_autocorrect
+        assert !k.user_words.contains_str("веером")
+        assert kb.keyboard.toggle_current_word(mut k) == kb.keyboard.TOGGLE_LEARNED
+        assert kb.keyboard.text_of(k) == "веером "
+        assert k.user_words.contains_str("веером")
+        match k.ru_dict.lookup("веером") {
+            .Some(id) => {
+                assert k.ru_dict.entries[id].user
+                assert k.ru_dict.entries[id].count == kb.dictionary.USER_MANUAL_WEIGHT
+            }
+            .None => assert false,
+        }
+        // Learned state survives persistence and surfaces as a suggestion.
+        let state = kb.persist.serialize(k)
+        let ks = kb.keyboard.load("data", st.clone())?
+        assert kb.persist.apply(mut ks, state)
+        assert ks.user_words.contains_str("веером")
+        kb.keyboard.set_language(mut ks, .Ru)
+        ks.editor.insert("вееро")
+        kb.keyboard.refresh_candidates(mut ks)
+        let seen = false
+        for c in ks.candidates {
+            if c == "веером" {
+                seen = true
+            }
+        }
+        assert seen
+        // Third flick forgets and blocks the kept word.
+        assert kb.keyboard.toggle_current_word(mut k) == kb.keyboard.TOGGLE_FORGOTTEN
+        assert kb.keyboard.text_of(k) == "веером "
+        assert !k.user_words.contains_str("веером")
+        assert k.blocked.is_blocked("веером")
+        let state2 = kb.persist.serialize(k)
+        let kf = kb.keyboard.load("data", st)?
+        assert kb.persist.apply(mut kf, state2)
+        assert kf.blocked.is_blocked("веером")
+        assert !kf.user_words.contains_str("веером")
+    }
+}
+
+test "swipe-up reverts autocorrect before trailing space" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        for c in "веером".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        assert kb.keyboard.commit_current_word(mut k)
+        assert kb.keyboard.text_of(k) == "вечером"
+        assert k.has_autocorrect
+        assert kb.keyboard.toggle_current_word(mut k) == kb.keyboard.TOGGLE_REVERTED
+        assert kb.keyboard.text_of(k) == "веером"
+        assert k.editor.sel_end == kb.text.char_count("веером")
+        assert kb.keyboard.toggle_current_word(mut k) == kb.keyboard.TOGGLE_LEARNED
+        assert k.user_words.contains_str("веером")
+        assert kb.keyboard.toggle_current_word(mut k) == kb.keyboard.TOGGLE_FORGOTTEN
+        assert k.blocked.is_blocked("веером")
+    }
+}
+
+test "candidate-strip swipe-up uses autocorrect revert chain" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        for c in "веером".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "вечером "
+        assert kb.keyboard.toggle_candidate_word(mut k) == kb.keyboard.TOGGLE_REVERTED
+        assert kb.keyboard.text_of(k) == "веером "
+        assert kb.keyboard.toggle_candidate_word(mut k) == kb.keyboard.TOGGLE_LEARNED
+        assert k.user_words.contains_str("веером")
+        assert kb.keyboard.toggle_candidate_word(mut k) == kb.keyboard.TOGGLE_FORGOTTEN
+        assert k.blocked.is_blocked("веером")
+    }
+}
+
+test "swipe-up revert state clears on typing backspace and new word" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st.clone())?
+        kb.keyboard.set_language(mut k, .Ru)
+        for c in "веером".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.toggle_current_word(mut k) == kb.keyboard.TOGGLE_REVERTED
+        assert k.kept_typed is .Some(_)
+        let _ = kb.keyboard.tap_key(mut k, "а")
+        assert k.kept_typed is .None
+        assert kb.keyboard.text_of(k) == "веером а"
+        assert kb.keyboard.toggle_current_word(mut k) == kb.keyboard.TOGGLE_ALREADY
+
+        let k2 = kb.keyboard.load("data", st.clone())?
+        kb.keyboard.set_language(mut k2, .Ru)
+        for c in "веером".chars() {
+            let _ = kb.keyboard.tap_key(mut k2, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k2, "space")
+        assert kb.keyboard.toggle_current_word(mut k2) == kb.keyboard.TOGGLE_REVERTED
+        let _ = kb.keyboard.tap_key(mut k2, "⌫")
+        assert k2.kept_typed is .None
+        assert kb.keyboard.text_of(k2) == "веером"
+        assert kb.keyboard.toggle_current_word(mut k2) == kb.keyboard.TOGGLE_ALREADY
+
+        let k3 = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k3, .Ru)
+        for c in "веером".chars() {
+            let _ = kb.keyboard.tap_key(mut k3, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k3, "space")
+        assert kb.keyboard.toggle_current_word(mut k3) == kb.keyboard.TOGGLE_REVERTED
+        let _ = kb.keyboard.tap_key(mut k3, "space")
+        assert k3.kept_typed is .None
+        assert kb.keyboard.text_of(k3) == "веером. "
+    }
+}
+
+test "swipe-up without autocorrection keeps plain toggle behavior" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let _ = st.set_bool("autocorrect", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        for c in "кызяка".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        assert kb.keyboard.toggle_current_word(mut k) == kb.keyboard.TOGGLE_LEARNED
+        assert k.user_words.contains_str("кызяка")
+        assert kb.keyboard.toggle_current_word(mut k) == kb.keyboard.TOGGLE_FORGOTTEN
+        assert k.blocked.is_blocked("кызяка")
     }
 }
