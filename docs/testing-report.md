@@ -148,3 +148,60 @@ Latest clean run (Android 11, 720x1280, debug APK, `--scenario all`): 39/39 pass
 including typing/autocorrect, candidate flick, RU swipe words, swipe-left delete
 with hold repeat, settings sections and new typing toggles, punctuation 2D hold
 panel (`? `), magic-key actions menu, and the theme grid with search.
+
+## 2026-12-31: IME e2e, launcher check, and benchmark gate
+
+### Android e2e scenarios
+
+`python3 tools/android_e2e.py --self-test` runs offline parser/geometry checks.
+
+Device runs (`--scenario` choices: `all`, `start`, `type`, `swipe`, `delete`,
+`settings`, `hold`, `actions`, `launcher`, `ime`):
+
+- `launcher`: checks
+  `cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER ru.betterkb.mobile`
+  resolves to `ru.betterkb.mobile/.SettingsActivity`.
+- `ime` (real arm64 phone/emulator; not TinyDroid): checks the service is listed
+  by `ime list -a -s`, enables/sets `ru.betterkb.mobile/.BetterKbService`,
+  verifies it is the default IME via `settings get secure default_input_method`,
+  opens `SettingsActivity`, focuses the "Проверка ввода" EditText, waits for the
+  IME window (`dumpsys input_method`, `mCurMethodId` + shown flag), derives key
+  geometry from the IME window/uiautomator dump, taps `привет` on the RU layout,
+  asserts the field commits the text, and checks logcat/pid for crashes. The
+  previous default and `enabled_input_methods` are restored in a `finally`
+  block.
+- If the IME cannot be enabled/selected, `all` records a `SKIP` (not a failure);
+  an explicit `--scenario ime` exits non-zero with a clear skip message because
+  the requested check did not run.
+- `.github/workflows/android-e2e.yml` accepts a `scenario` dispatch input
+  (default `all`) so `ime`/`launcher` can be requested on the emulator lane.
+- No real-device/emulator IME run was performed for this change; only offline
+  self-test and static checks are reported.
+
+### Engine performance gate
+
+`tools/ci/bench_gate.py` wraps `tools/bench_engine.py`, validates the binary
+and baseline JSON, compares against `tools/perf/baseline.json`, and writes
+optional raw benchmark JSON, gate JSON, and a markdown summary.
+
+```bash
+# offline wrapper self-test (also run in CI Self-test tooling)
+python3 tools/ci/bench_gate.py --self-test
+
+# local strict gate (exits 2 on regression)
+python3 tools/ci/bench_gate.py --binary ./build/betterkb \
+  --baseline tools/perf/baseline.json --threshold-pct 50
+
+# report-only gate for noisy/shared runners (regressions still in artifacts)
+python3 tools/ci/bench_gate.py --binary ./build/betterkb \
+  --baseline tools/perf/baseline.json --threshold-pct 100 --report-only \
+  --out bench-results.json --json bench-gate.json --summary "$GITHUB_STEP_SUMMARY"
+```
+
+Defaults: `--threshold-pct 100`, `--repeats 7`, `--warmup 1`,
+`--compare-stat median`, `--min-delta-ms 0.02`. Suggested levels: strict local
+regression gate at +50% median (known floor applies to process scenarios),
+report-only CI at +100% median; harness errors stay non-zero even with
+`--report-only`. In `.github/workflows/ci.yml` the gate runs only on
+`workflow_dispatch` as a report-only, `continue-on-error` step after the CLI
+build and uploads `bench-results.json`, `bench-gate.json`, and `bench-gate.log`.

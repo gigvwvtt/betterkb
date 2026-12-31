@@ -12,6 +12,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import time
@@ -20,6 +21,7 @@ import xml.etree.ElementTree as ET
 PKG = "ru.betterkb.mobile"
 ACTIVITY = PKG + "/.MainActivity"
 SETTINGS = PKG + "/.SettingsActivity"
+IME_COMPONENT = PKG + "/.BetterKbService"
 PERF_TAG = "betterkb.perf"
 
 RU_ROWS = ["йцукенгшщзх", "фывапролджэ", "ячсмитьбю"]
@@ -91,7 +93,7 @@ def ui_state(serial=None):
             edit = n
             t = n.get("text") or ""
             text = "" if t.startswith("Попробуйте набрать") else t
-        if cls == "android.view.View" and not n.get("text"):
+        if (cls == "android.view.View" or cls.endswith("KeyboardView")) and not n.get("text"):
             b = bounds(n)
             area = (b[2] - b[0]) * (b[3] - b[1])
             if area > best_area:
@@ -101,11 +103,12 @@ def ui_state(serial=None):
 
 
 class Keyboard:
-    def __init__(self, serial=None):
+    def __init__(self, serial=None, view_bounds=None):
         self.serial = serial
         self.density = density(serial)
         self.strip = 30.0 * self.density
         self.keys = self._ru_keys()
+        self.fixed_view = view_bounds
         self.view = None
         self.text = ""
         self.refresh_geometry()
@@ -138,7 +141,8 @@ class Keyboard:
         return keys
 
     def refresh_geometry(self):
-        self.text, self.view = ui_state(self.serial)
+        self.text, state_view = ui_state(self.serial)
+        self.view = self.fixed_view if self.fixed_view is not None else state_view
         if self.view is None:
             raise RuntimeError("keyboard view not found in ui dump")
         self.process_geometry()
@@ -224,6 +228,7 @@ class Results:
     def __init__(self):
         self.passed = 0
         self.failed = 0
+        self.skipped = 0
         self.records = []
 
     def check(self, name, cond, detail=""):
@@ -236,6 +241,11 @@ class Results:
             self.records.append({"kind": "fail", "name": name, "detail": detail})
             print("FAIL  " + name + (("  (" + detail + ")") if detail else ""))
 
+    def skip(self, name, detail):
+        self.skipped += 1
+        self.records.append({"kind": "skip", "name": name, "detail": detail})
+        print("SKIP  " + name + "  (" + detail + ")")
+
     def info(self, name, detail):
         self.records.append({"kind": "info", "name": name, "detail": detail})
         print("INFO  " + name + ": " + detail)
@@ -243,9 +253,11 @@ class Results:
     def write_artifacts(self, out_dir, serial=None):
         os.makedirs(out_dir, exist_ok=True)
         with open(os.path.join(out_dir, "results.json"), "w", encoding="utf-8") as f:
-            json.dump({"passed": self.passed, "failed": self.failed, "records": self.records}, f, ensure_ascii=False, indent=2)
+            json.dump({"passed": self.passed, "failed": self.failed, "skipped": self.skipped,
+                       "records": self.records}, f, ensure_ascii=False, indent=2)
         with open(os.path.join(out_dir, "summary.md"), "w", encoding="utf-8") as f:
-            f.write("# betterkb Android e2e\n\n%d passed, %d failed\n\n" % (self.passed, self.failed))
+            f.write("# betterkb Android e2e\n\n%d passed, %d failed, %d skipped\n\n"
+                    % (self.passed, self.failed, self.skipped))
             f.write("| result | check | detail |\n|---|---|---|\n")
             for r in self.records:
                 f.write("| %s | %s | %s |\n" % (r["kind"], r["name"].replace("|", "\\|"), r["detail"].replace("|", "\\|").replace("\n", " ")))
@@ -281,6 +293,133 @@ def focus_edit(serial=None):
     except Exception:
         pass
     return False
+
+
+def normalize_component(component):
+    component = component.strip()
+    if "/" not in component:
+        return component
+    pkg, cls = component.split("/", 1)
+    if cls.startswith("."):
+        cls = pkg + cls
+    return pkg + "/" + cls
+
+
+def parse_ime_list(text):
+    components = set()
+    for line in text.splitlines():
+        m = re.search(r"([A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+/[A-Za-z0-9_.$]+)", line)
+        if m:
+            components.add(normalize_component(m.group(1)))
+    return components
+
+
+def ime_list_text(serial=None):
+    p = shell("ime list -a -s", serial=serial, check=False)
+    return p.stdout.decode("utf-8", "replace")
+
+
+def parse_resolve_activity(text):
+    matches = re.findall(r"([A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+/[A-Za-z0-9_.$]+)", text)
+    return normalize_component(matches[-1]) if matches else None
+
+
+def ime_active_component(dumpsys):
+    m = re.search(r"mCurMethodId=(\S+)", dumpsys)
+    return normalize_component(m.group(1)) if m else None
+
+
+def ime_shown_in_dumpsys(dumpsys, component):
+    return (
+        ime_active_component(dumpsys) == normalize_component(component)
+        and bool(re.search(r"m(?:InputShown|IsInputViewShown|ShowRequested)=true", dumpsys))
+    )
+
+
+def parse_ime_window_bounds(dumpsys_window):
+    lines = dumpsys_window.splitlines()
+    for i, line in enumerate(lines):
+        if "Window{" not in line or "BetterKbService" not in line:
+            continue
+        for j in range(i, min(i + 60, len(lines))):
+            m = re.search(
+                r"m(?:Frame|Bounds)=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", lines[j]
+            )
+            if not m:
+                m = re.search(
+                    r"mBounds=Rect\((-?\d+), (-?\d+) - (-?\d+), (-?\d+)\)", lines[j]
+                )
+            if m:
+                left, top, right, bottom = (int(v) for v in m.groups())
+                if right > left and bottom > top:
+                    return (left, top, right, bottom)
+    return None
+
+
+def ime_dumpsys(serial=None):
+    p = shell("dumpsys input_method", serial=serial, check=False, timeout=30)
+    return p.stdout.decode("utf-8", "replace")
+
+
+def wait_ime_shown(serial=None, timeout=8.0):
+    deadline = time.time() + timeout
+    dump = ""
+    while time.time() < deadline:
+        dump = ime_dumpsys(serial=serial)
+        if ime_shown_in_dumpsys(dump, IME_COMPONENT):
+            return True, dump
+        time.sleep(0.25)
+    return False, dump
+
+
+def wait_for_edit(serial=None, timeout=6.0):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            root = ui_dump(serial=serial)
+            for n in root.iter("node"):
+                if n.get("class") == "android.widget.EditText":
+                    return bounds(n)
+        except Exception:
+            pass
+        time.sleep(0.25)
+    return None
+
+
+def ime_keyboard_bounds(serial=None):
+    try:
+        root = ui_dump(serial=serial)
+        best = None
+        best_area = 0
+        for n in root.iter("node"):
+            if n.get("class", "").endswith("KeyboardView"):
+                b = bounds(n)
+                area = (b[2] - b[0]) * (b[3] - b[1])
+                if area > best_area:
+                    best_area = area
+                    best = b
+        if best is not None:
+            return best
+    except Exception:
+        pass
+    p = shell("dumpsys window windows", serial=serial, check=False)
+    return parse_ime_window_bounds(p.stdout.decode("utf-8", "replace"))
+
+
+def restore_ime(serial, original_default, original_enabled):
+    try:
+        if original_enabled and original_enabled not in ("null", "0"):
+            shell(
+                "settings put secure enabled_input_methods " + shlex.quote(original_enabled),
+                serial=serial,
+                check=False,
+            )
+        if original_default and original_default not in ("null", "0"):
+            shell("ime set " + shlex.quote(original_default), serial=serial, check=False)
+        else:
+            shell("ime reset", serial=serial, check=False)
+    except Exception:
+        pass
 
 
 def launch_main(serial=None, clear_logs=True):
@@ -539,6 +678,120 @@ def scenario_actions(kb, res, serial):
     kb.try_refresh_geometry()
 
 
+def scenario_launcher(res, serial):
+    p = shell(
+        "cmd package resolve-activity --brief -a android.intent.action.MAIN "
+        "-c android.intent.category.LAUNCHER " + PKG,
+        serial=serial,
+        check=False,
+    )
+    out = p.stdout.decode("utf-8", "replace").strip()
+    component = parse_resolve_activity(out)
+    expected = normalize_component(SETTINGS)
+    res.check(
+        "launcher resolves to .SettingsActivity",
+        component == expected,
+        component or (out.splitlines()[-1] if out else "no output"),
+    )
+
+
+def scenario_ime(res, serial):
+    component = normalize_component(IME_COMPONENT)
+    listed = parse_ime_list(ime_list_text(serial=serial))
+    if component not in listed:
+        res.skip(
+            "IME service available",
+            "%s not in `ime list -a -s` (device lacks third-party IME support or APK is not installed)"
+            % IME_COMPONENT,
+        )
+        return False
+    original_default = shell(
+        "settings get secure default_input_method", serial=serial, check=False
+    ).stdout.decode("utf-8", "replace").strip()
+    original_enabled = shell(
+        "settings get secure enabled_input_methods", serial=serial, check=False
+    ).stdout.decode("utf-8", "replace").strip()
+    try:
+        p = shell("ime enable " + IME_COMPONENT, serial=serial, check=False)
+        enabled = component in parse_ime_list(ime_list_text(serial=serial))
+        detail = p.stdout.decode("utf-8", "replace").strip() or p.stderr.decode("utf-8", "replace").strip()
+        res.check("ime enable BetterKbService", enabled, detail or "listed=%s" % enabled)
+        if not enabled:
+            res.skip("IME e2e", "could not enable %s; skipping keyboard IME checks" % IME_COMPONENT)
+            return False
+
+        p = shell("ime set " + IME_COMPONENT, serial=serial, check=False)
+        current = shell(
+            "settings get secure default_input_method", serial=serial, check=False
+        ).stdout.decode("utf-8", "replace").strip()
+        selected = normalize_component(current) == component
+        detail = current or p.stderr.decode("utf-8", "replace").strip()
+        res.check("ime set BetterKbService as default", selected, detail)
+        if not selected:
+            res.skip("IME e2e", "could not select %s; skipping keyboard IME checks" % IME_COMPONENT)
+            return False
+
+        logcat_clear(serial=serial)
+        shell("am force-stop " + PKG, serial=serial, check=False)
+        p = shell("am start -W -n " + SETTINGS, serial=serial, check=False, timeout=60)
+        out = p.stdout.decode("utf-8", "replace").strip()
+        res.check(
+            "settings activity started",
+            p.returncode == 0 and "Error" not in out,
+            out.splitlines()[-1] if out else "rc=%d" % p.returncode,
+        )
+
+        edit_bounds = wait_for_edit(serial=serial)
+        res.check("settings test input found", edit_bounds is not None, str(edit_bounds))
+        if edit_bounds is None:
+            return True
+        left, top, right, bottom = edit_bounds
+        shell(
+            "input tap %d %d" % ((left + right) // 2, (top + bottom) // 2),
+            serial=serial,
+        )
+        shown, dump = wait_ime_shown(serial=serial)
+        res.check(
+            "IME window shown by BetterKbService",
+            shown,
+            "mCurMethodId=%s" % (ime_active_component(dump) or "?"),
+        )
+        if not shown:
+            return True
+
+        view_bounds = ime_keyboard_bounds(serial=serial)
+        res.check("IME keyboard geometry found", view_bounds is not None, str(view_bounds))
+        if view_bounds is None:
+            return True
+        try:
+            kb = Keyboard(serial=serial, view_bounds=view_bounds)
+            res.check("IME keyboard geometry usable", True, str(view_bounds))
+        except Exception as exc:
+            res.check("IME keyboard geometry usable", False, str(exc))
+            return True
+
+        kb.type("привет")
+        time.sleep(0.8)
+        text, _ = ui_state(serial=serial)
+        res.check(
+            "IME commits typed text 'привет'",
+            "привет" in text.strip().lower(),
+            repr(text),
+        )
+        log = adb(
+            "logcat", "-d", "-v", "brief", serial=serial, check=False
+        ).stdout.decode("utf-8", "replace")
+        crash = bool(re.search(r"FATAL EXCEPTION", log)) and bool(
+            re.search(r"Process: %s(?:,|\s)" % re.escape(PKG), log)
+        )
+        res.check("no crash during IME typing", not crash, "FATAL EXCEPTION in logcat" if crash else "clean")
+        pid = shell("pidof " + PKG, serial=serial, check=False).stdout.decode("utf-8", "replace").strip()
+        res.check("app process alive after IME typing", bool(pid), "pid=%s" % pid)
+        return True
+    finally:
+        restore_ime(serial, original_default, original_enabled)
+
+
 def self_test():
     log = (
         "D/betterkb.perf: engine init native=1500ms state=1ms refresh=2ms\n"
@@ -555,6 +808,37 @@ def self_test():
     assert keys["п"][0] == 90.9090909090909 * 4.5 * 1.2 or abs(keys["п"][0] - 490.9090909) < 1e-4, keys["п"]
     assert keys["space"][0] == 600.0 and keys["."][0] == 966.0, keys["space"]
     assert keys["delete"][0] == 1152.0 and keys["shift"][0] == 48.0
+
+    ime_components = parse_ime_list(
+        "ru.betterkb.mobile/.BetterKbService\n"
+        "com.example/.Ime\n"
+        "ru.betterkb.mobile/ru.betterkb.mobile.OtherIme\n"
+    )
+    assert normalize_component(IME_COMPONENT) in ime_components
+    assert normalize_component("ru.betterkb.mobile/ru.betterkb.mobile.BetterKbService") in ime_components
+    assert "com.example/com.example.Ime" in ime_components
+    resolved = "priority=0 preferredOrder=0 match=0x108000\nru.betterkb.mobile/.SettingsActivity\n"
+    assert parse_resolve_activity(resolved) == "ru.betterkb.mobile/ru.betterkb.mobile.SettingsActivity"
+    assert parse_resolve_activity("No activity found") is None
+    shown_dump = "mCurMethodId=ru.betterkb.mobile/.BetterKbService\nmInputShown=true\n"
+    assert ime_shown_in_dumpsys(shown_dump, IME_COMPONENT)
+    assert not ime_shown_in_dumpsys(
+        "mCurMethodId=com.android/.Latin\nmInputShown=true\n", IME_COMPONENT
+    )
+    assert not ime_shown_in_dumpsys(
+        "mCurMethodId=ru.betterkb.mobile/.BetterKbService\nmInputShown=false\n", IME_COMPONENT
+    )
+    window_dump = (
+        "Window{abc u0 ru.betterkb.mobile/ru.betterkb.mobile.BetterKbService}:\n"
+        "  mFrame=[0,1620][1080,2400]\n"
+    )
+    assert parse_ime_window_bounds(window_dump) == (0, 1620, 1080, 2400)
+    rect_dump = "Window{x BetterKbService}:\n  mBounds=Rect(0, 1000 - 1080, 2400)\n"
+    assert parse_ime_window_bounds(rect_dump) == (0, 1000, 1080, 2400)
+    assert parse_ime_window_bounds("Window{other}:\n mFrame=[0,0][10,10]\n") is None
+    skipped = Results()
+    skipped.skip("ime", "unsupported")
+    assert skipped.skipped == 1 and skipped.passed == 0 and skipped.failed == 0
     print("self-test ok")
     return 0
 
@@ -564,7 +848,8 @@ def main():
     ap.add_argument("--serial", default=os.environ.get("ANDROID_SERIAL"))
     ap.add_argument("--apk", help="APK to install before testing")
     ap.add_argument("--scenario", default="all",
-                    choices=["all", "start", "type", "swipe", "delete", "settings", "hold", "actions"])
+                    choices=["all", "start", "type", "swipe", "delete", "settings",
+                             "hold", "actions", "launcher", "ime"])
     ap.add_argument("--self-test", action="store_true", help="run offline self-tests and exit")
     ap.add_argument("--out", help="write summary.md, results.json, logcat.txt and screenshot.png here")
     args = ap.parse_args()
@@ -593,6 +878,8 @@ def main():
         res.info("engine init", "native=%dms state=%dms refresh=%dms" % m["init"])
     res.info("cold open", "EngineHolder open=%sms" % m["launch_ms"])
 
+    if args.scenario in ("all", "launcher"):
+        scenario_launcher(res, serial)
     if args.scenario in ("all", "start"):
         scenario_start(kb, res, serial, m)
     if args.scenario in ("all", "type"):
@@ -607,11 +894,19 @@ def main():
         scenario_hold(kb, res, serial)
     if args.scenario in ("all", "actions"):
         scenario_actions(kb, res, serial)
+    ime_ran = None
+    if args.scenario in ("all", "ime"):
+        ime_ran = scenario_ime(res, serial)
 
-    print("\nRESULT %d passed, %d failed" % (res.passed, res.failed))
+    print("\nRESULT %d passed, %d failed, %d skipped" % (res.passed, res.failed, res.skipped))
     if args.out:
         res.write_artifacts(args.out, serial=serial)
-    return 0 if res.failed == 0 else 1
+    if res.failed:
+        return 1
+    if args.scenario == "ime" and ime_ran is False:
+        print("IME scenario skipped: device cannot enable a third-party IME; explicit --scenario ime is not a pass")
+        return 1
+    return 0
 
 
 if __name__ == "__main__":

@@ -71,6 +71,7 @@ jobs:
         run: |
           python3 tools/ci/blood_report.py --self-test
           python3 tools/ci/cli_perf.py --self-test
+          python3 tools/ci/bench_gate.py --self-test
           python3 tools/bench_engine.py --self-test
           python3 tools/android_e2e.py --self-test
 
@@ -85,6 +86,27 @@ jobs:
 
       - name: CLI latency probe (report-only)
         run: python3 tools/ci/cli_perf.py ./build/betterkb --runs 3 --summary "$GITHUB_STEP_SUMMARY" --json cli-perf.json
+
+      - name: Engine benchmark gate (report-only, manual dispatch)
+        if: github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          python3 tools/ci/bench_gate.py --binary ./build/betterkb --baseline tools/perf/baseline.json \
+            --threshold-pct 100 --report-only --out bench-results.json --json bench-gate.json \
+            --summary "$GITHUB_STEP_SUMMARY" | tee bench-gate.log
+
+      - name: Upload benchmark gate artifacts
+        if: always() && github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v7
+        with:
+          name: betterkb-bench-gate
+          path: |
+            bench-results.json
+            bench-gate.json
+            bench-gate.log
+          retention-days: 14
+          if-no-files-found: warn
 
       - name: Package CLI
         run: |
