@@ -14,7 +14,7 @@ pub fn bkb_set_log(h: u64, level_raw: [u8], capacity: u64) -> u64 {
     if h == 0 {
         return 0
     }
-    let lower = kb.text.lower(raw.clone())
+    let lower = kb.text.lower(raw)
     if lower.is_empty() || lower == "off" || lower == "none" {
         std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
             kb.keyboard.disable_log(mut e.k)
