@@ -27,9 +27,9 @@ pub fn layout_json(k: kb.keyboard.Keyboard) -> str {
     for key in l.keys {
         w.comma_if(i)
         w.raw("{\"label\":")
-        w.string(key.label.clone())
+        w.string(key.label)
         w.raw(",\"hint\":")
-        w.string(key.hint.clone())
+        w.string(key.hint)
         w.raw(",\"x\":${key.x},\"y\":${key.y},\"w\":${key.width},\"h\":${key.height}")
         w.raw(",\"kind\":${key.kind.code()}}")
         i += 1
