@@ -17,13 +17,13 @@ Backend состоит из трёх Blood-пакетов workspace: `pkg/kb` (�
 | `app/betterkb-mobile/ffi/*.blood` | Экспорты `@export("bkb_*")`: lifecycle/state, input, candidates, dictionary, controls |
 | `pkg/kb/keyboard/state.blood` | `Keyboard` и публичные типы `kb.keyboard` |
 | `pkg/kb/keyboard/input_policy.blood` | Политика `InputType`, auto-caps/sentence start и регистр замен |
-| `pkg/kb/keyboard/loading.blood` | Загрузка `Keyboard` с диска, ленивые next-word модели, применение `state.txt` |
+| `pkg/kb/keyboard/loading.blood` | Загрузка `Keyboard` с диска (`load`/`load_lazy`), ленивые словарь/модель/emoji-индекс и `trim_memory`, применение `state.txt` |
 
 Поток desktop: `data/` -> `kb.keyboard.load` -> `Keyboard` -> CLI/REPL/bench.
-Поток Android: `data/` (assets) -> `bkb_open` -> `libbetterkb_core.so` ->
-`bkb_state`/`bkb_fast_delta`/`bkb_fast_state` или команды ввода. JSON строят
-`app/betterkb-mobile/json/*`, C ABI оставляет только разбор аргументов и
-вызовы движка.
+Поток Android: `data/` (assets) -> `bkb_open` (`load_lazy`) ->
+`libbetterkb_core.so` -> `bkb_state`/`bkb_fast_delta`/`bkb_fast_state` или
+команды ввода. JSON строят `app/betterkb-mobile/json/*`, C ABI оставляет
+только разбор аргументов и вызовы движка.
 
 ## Карта `pkg/kb`
 
@@ -76,6 +76,21 @@ Android FFI — экспортами `bkb_set_log`, `bkb_log_pending`, `bkb_log_
   `input_policy` изолирует `InputType`/caps-политику, `sentence_start`, сдвиг и
   регистр замен.
 - `loading` единственный читает файлы данных и применяет сохранённое состояние.
+  Контракт загрузки: `load` синхронно парсит оба словаря, обе next-word модели,
+  emoji-индекс ключевых слов и вспомогательные таблицы; `load_lazy` (старт
+  Android) парсит только словарь и next-word модель активного языка, оставляя
+  неактивный язык и emoji-индекс невыгруженными. `ensure_dict`/`ensure_next_model`
+  (публичная обёртка) и `ensure_emoji_index` догружают ресурс по требованию, а
+  `switch_language`/`ensure_language` синхронно грузят словарь и модель и только
+  затем меняют язык; при ошибке загрузки возвращается `false`, прежний язык и
+  его словарь остаются активными, а в debug-лог уходит
+  `resource.load_failed` (пустой словарь никогда не используется для
+  подсказок). При загрузке неактивного словаря в него переносятся уже
+  накопленные user-записи (из `state.txt`/ручного словаря). `trim_memory`
+  помимо истории/кэшей выгружает неактивный словарь (сохраняя только
+  user-записи), неактивную next-word модель и emoji-индекс; активный язык
+  остаётся готов, а выгруженное перезагружается по требованию; выученные пары,
+  пользовательские слова и настройки не теряются.
 - `candidates` строит строку кандидатов: prefix, fuzzy, corrections, split и
   реранк. `spatial` ищет fuzzy-кандидатов по length-бакетам с маской букв,
   проверкой счётчиков символов и ограниченным DP по геометрии клавиш.

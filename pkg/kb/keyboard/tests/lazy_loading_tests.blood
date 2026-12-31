@@ -1,0 +1,129 @@
+namespace kb.keyboard
+
+// Tests for lazy dictionary/model/emoji loading, deterministic language
+// switches and trim-memory release/reload invariants.
+
+test "lazy load keeps inactive language lazy and switches synchronously" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        st.language = "ru"
+        let k = kb.keyboard.load_lazy("data", st)?
+        assert k.ru_dict_loaded && !k.en_dict_loaded
+        assert k.ru_dict.contains("привет")
+        assert k.en_dict.entries.len() == 0
+        assert k.ru_next_loaded && !k.en_next_loaded
+        assert k.ru_next.model.is_some() && k.en_model.is_none()
+        assert !k.emoji_index_loaded && k.emoji_index.entries.len() == 0
+
+        assert kb.keyboard.switch_language(mut k, .En)
+        assert k.lang == .En
+        assert k.en_dict_loaded && k.en_dict.contains("hello")
+        assert k.en_next_loaded && k.en_model.is_some()
+        assert kb.keyboard.switch_language(mut k, .Ru)
+        assert k.lang == .Ru && k.ru_dict.contains("привет")
+
+        // Autocorrect and fuzzy-prefix behavior stay intact on lazy resources.
+        let _ = k.settings.set_bool("autoCapsBox", false)
+        k.editor.clear()
+        for c in "веером".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "вечером "
+        k.editor.clear()
+        kb.keyboard.insert_text(mut k, "пеиеключаттсч")
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "переключиться "
+
+        // Eager load still parses everything up front.
+        let full = kb.keyboard.load("data", st)?
+        assert full.ru_dict_loaded && full.en_dict_loaded && full.emoji_index_loaded
+        assert full.ru_next_loaded && full.en_next_loaded
+    }
+}
+
+test "lazy emoji index loads on demand and reloads after trim" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        st.language = "ru"
+        let k = kb.keyboard.load_lazy("data", st)?
+        assert !k.emoji_index_loaded
+        assert kb.keyboard.search_emoji(k, "heart", 3).len() == 0
+        assert kb.keyboard.ensure_emoji_index(mut k)
+        assert k.emoji_index_loaded
+        assert kb.keyboard.search_emoji(k, "heart", 3).len() >= 1
+        kb.keyboard.trim_memory(mut k)
+        assert !k.emoji_index_loaded
+        assert kb.keyboard.search_emoji(k, "heart", 3).len() == 0
+        assert kb.keyboard.ensure_emoji_index(mut k)
+        assert kb.keyboard.search_emoji(k, "heart", 3).len() >= 1
+    }
+}
+
+test "trim_memory releases inactive language and model but keeps user data" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data", kb.settings.defaults())?
+        assert k.ru_dict_loaded && k.en_dict_loaded
+        assert k.ru_next_loaded && k.en_next_loaded
+        assert k.emoji_index_loaded
+
+        kb.keyboard.add_user_word(mut k, "кызяка")
+        assert k.ru_dict.lookup("кызяка") is .Some(_)
+        assert kb.keyboard.switch_language(mut k, .En)
+        kb.keyboard.add_user_word(mut k, "zxqcustom")
+        assert k.en_dict.lookup("zxqcustom") is .Some(_)
+        k.en_next.learned.learn("hello", "world")
+        let learned_before = k.en_next.learned.count("hello world")
+        assert learned_before >= 1
+
+        kb.keyboard.trim_memory(mut k)
+        // Active language resources and learned pairs stay usable.
+        assert k.en_dict_loaded && k.en_dict.contains("hello")
+        assert k.en_next_loaded && k.en_model.is_some()
+        assert k.en_next.learned.count("hello world") == learned_before
+        assert k.user_words.contains_str("zxqcustom")
+        // Inactive resources are released, but inactive user entries survive.
+        assert !k.ru_dict_loaded
+        assert k.ru_dict.lookup("привет") is .None
+        match k.ru_dict.lookup("кызяка") {
+            .Some(id) => assert k.ru_dict.entries[id].user,
+            .None => assert false,
+        }
+        assert !k.ru_next_loaded && k.ru_next.model.is_none()
+        assert !k.emoji_index_loaded
+
+        // Switching back reloads the base dictionary and model synchronously.
+        assert kb.keyboard.switch_language(mut k, .Ru)
+        assert k.ru_dict_loaded && k.ru_dict.contains("привет")
+        assert k.ru_dict.lookup("кызяка") is .Some(_)
+        assert k.ru_next_loaded && k.ru_next.model.is_some()
+        // Switching to English again keeps the learned entry and user word.
+        assert kb.keyboard.switch_language(mut k, .En)
+        assert k.en_dict.contains("hello")
+        assert k.en_dict.lookup("zxqcustom") is .Some(_)
+        assert k.en_next.learned.count("hello world") == learned_before
+        assert kb.keyboard.ensure_emoji_index(mut k)
+        assert kb.keyboard.search_emoji(k, "heart", 3).len() >= 1
+    }
+}
+
+test "failed lazy language switch keeps previous language active" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        st.language = "ru"
+        let k = kb.keyboard.load_lazy("data", st)?
+        k.data_dir = "data/does-not-exist"
+        assert !kb.keyboard.switch_language(mut k, .En)
+        assert k.lang == .Ru
+        assert !k.en_dict_loaded && !k.en_next_loaded
+        assert k.ru_dict.contains("привет")
+        // Active suggestions still have their loaded dictionary.
+        let _ = k.settings.set_bool("autoCapsBox", false)
+        let _ = kb.keyboard.tap_key(mut k, "п")
+        assert kb.keyboard.text_of(k) == "п"
+
+        k.data_dir = "data"
+        assert kb.keyboard.switch_language(mut k, .En)
+        assert k.lang == .En && k.en_dict.contains("hello") && k.en_next_loaded
+    }
+}

@@ -242,6 +242,17 @@ public final class Engine implements AutoCloseable {
         }
     }
 
+    /** Schedules the same state save without blocking the caller thread. */
+    public void flushStateAsync() {
+        if (!dirty && stateFile.exists()) return;
+        dirty = false;
+        if (!nativeEngine.isOpen()) return;
+        try {
+            ioExecutor.execute(this::saveStateNow);
+        } catch (RuntimeException ignored) {
+        }
+    }
+
     private void saveStateNow() {
         synchronized (saveLock) {
             if (!nativeEngine.isOpen()) return;
@@ -288,11 +299,16 @@ public final class Engine implements AutoCloseable {
         return nativeEngine.metricsSnapshot();
     }
 
-    /** Releases transient native undo/gesture history on memory pressure. */
+    /**
+     * Releases transient native undo/gesture history, inactive language/model
+     * caches and the Java theme catalog on memory pressure. Active language
+     * resources, user words, learned state and text stay intact.
+     */
     public synchronized void trimMemory() {
         if (!nativeEngine.isOpen()) return;
         nativeEngine.trimMemory();
         state.clearThemes();
+        if (DebugLog.isEnabled()) DebugMetrics.increment("engine.trim_memory");
     }
 
     public void reloadState() {

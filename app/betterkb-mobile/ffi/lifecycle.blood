@@ -20,7 +20,9 @@ pub fn bkb_open(data_dir: [u8], lang_raw: [u8]) -> u64 {
             std.sys.IoError { .. } => return 0,
             std.Malformed { .. } => return 0,
         }
-        kb.keyboard.set_language(mut k, parse_lang(lang_s))
+        if !kb.keyboard.switch_language(mut k, parse_lang(lang_s)) {
+            return 0
+        }
         std.hot.box_new_shared<Engine>(Engine { k: k, ui_text: "" })
     }
 }
@@ -52,8 +54,12 @@ pub fn bkb_import_state_at(h: u64, text_raw: [u8], now_ms: i64) -> u64 {
         std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
             if kb.keyboard.apply_state(mut e.k, text.clone(), now_ms) {
                 let l = e.k.lang
-                kb.keyboard.ensure_next_model(mut e.k, l)
-                1
+                if kb.keyboard.ensure_language(mut e.k, l) {
+                    kb.keyboard.refresh_candidates(mut e.k)
+                    1
+                } else {
+                    0
+                }
             } else {
                 0
             }
@@ -61,7 +67,9 @@ pub fn bkb_import_state_at(h: u64, text_raw: [u8], now_ms: i64) -> u64 {
     }
 }
 
-/// Drop transient engine history/caches under memory pressure.
+/// Drop transient engine history/caches and inactive lazy resources under
+/// memory pressure. Active language suggestions keep working; inactive
+/// dictionaries/models and the emoji keyword index reload on demand.
 @export("bkb_trim_memory")
 pub fn bkb_trim_memory(h: u64) -> u64 {
     if h == 0 {

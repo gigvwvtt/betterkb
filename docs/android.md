@@ -117,8 +117,13 @@ adb shell ime reset
   буквам влево удаляет слово, вправо ставит пробел или `. `; удержание свайпа
   влево по буквам повторяет удаление.
 - **Следующее слово**: RNW2 для RU (`ru_next_words.bin`) и `nwpv3.idx` для EN.
-  Next-word модели грузятся лениво: при старте читается модель активного
-  языка, вторая подгружается при переключении.
+  При старте (`load_lazy`) читаются только словарь и next-word модель активного
+  языка; неактивный словарь, вторая модель и emoji-индекс подгружаются
+  синхронно при переключении/поиске эмодзи. Ошибка загрузки языка возвращает
+  ошибку и не меняет активный язык. `trim_memory`/`onTrimMemory` выгружает
+  неактивные словарь и модель, emoji-индекс и кэш истории, сохраняя
+  пользовательские слова, выученные пары и `state.txt`; всё выгруженное
+  перезагружается по требованию.
 - **Вертикальные флики Fleksy**:
   - быстрый флик вверх/вниз по букве листает кандидатов текущего слова;
   - флик по точке листает знак на клавише (`. , ? ! : ; - — … " ' ( )`) до
@@ -262,6 +267,12 @@ C ABI (`app/betterkb-mobile`): `bkb_open`, `bkb_close`, `bkb_state`,
   читает системный буфер обмена в отдельном потоке `betterkb-clip`.
 - `NativeEngine` читает JSON в переиспользуемый thread-local буфер; свайп
   выполняется асинхронно, сохранение состояния уходит в `betterkb-io`.
+- `BetterKbService` и `SettingsActivity` не блокируют main на распаковке данных
+  и открытии движка: `EngineData.ensure()`/`bkb_open` (ленивый) идут в
+  `betterkb-init`, UI получает движок через `whenReady`; `onTrimMemory` при
+  `TRIM_MEMORY_COMPLETE` пишет состояние через `flushStateAsync()`. Cold open
+  измеряется метриками `engine.cold_open_ms`/`engine.cold_data_ms` и
+  instrumentation-сценарием `engine_cold_open_ru` в `EngineBridgeBenchTest`.
 
 ## Отладка
 
@@ -328,7 +339,7 @@ debug APK; обёртка сама запускает `DebugActivity` через
 
 Логи производительности пишутся с тегом `betterkb.perf`:
 `candidates bg=..ms refresh=..ms ...`, `flick ...`, `swipe trace=...`,
-`twoFinger ...`, `EngineHolder open ..ms`, `engine.tap=... native=..ms act=..ms`.
+`twoFinger ...`, `EngineHolder open ..ms data=..ms`, `engine.tap=... native=..ms act=..ms`.
 
 В debug-сборке structured-логи дополнительно пишутся в приватный файл
 `files/logs/betterkb-perf-YYYY-MM-DD.log` (2 МиБ на файл, ротация до 5 файлов,

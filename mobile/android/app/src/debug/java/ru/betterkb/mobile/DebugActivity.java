@@ -24,7 +24,6 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import ru.betterkb.mobile.engine.Engine;
-import ru.betterkb.mobile.engine.EngineData;
 import ru.betterkb.mobile.engine.EngineHolder;
 import ru.betterkb.mobile.panels.PanelMode;
 import ru.betterkb.mobile.ui.EdgeToEdge;
@@ -277,7 +276,7 @@ public class DebugActivity extends Activity {
             }
         });
 
-        keyboardView.start(EngineData.ensure(this));
+        keyboardView.start();
         EngineHolder.whenReady(this, e -> {
             if (isFinishing() || isDestroyed()) return;
             updateControlState();

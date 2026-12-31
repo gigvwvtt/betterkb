@@ -10,7 +10,8 @@ import java.io.OutputStream;
 
 /** Copies the bundled betterkb engine data from APK assets to app storage. */
 public final class EngineData {
-    private static final String[] FILES = {
+    static final String MARKER = ".version";
+    static final String[] FILES = {
             "ru_swipe_frequency.txt",
             "en_50k.txt",
             "ru_next_words.bin",
@@ -38,26 +39,7 @@ public final class EngineData {
         } catch (Exception ignored) {
         }
         String version = context.getPackageName() + ":" + stamp;
-        File marker = new File(dir, ".version");
-        boolean current = false;
-        if (marker.isFile()) {
-            try {
-                byte[] mb = java.nio.file.Files.readAllBytes(marker.toPath());
-                current = version.equals(new String(mb, java.nio.charset.StandardCharsets.UTF_8));
-            } catch (IOException ignored) {
-            }
-        }
-        boolean allPresent = current;
-        if (allPresent) {
-            for (String name : FILES) {
-                File f = new File(dir, name);
-                if (!f.isFile() || f.length() <= 0) {
-                    allPresent = false;
-                    break;
-                }
-            }
-        }
-        if (allPresent) return dir.getAbsolutePath();
+        if (dataCurrent(dir, version)) return dir.getAbsolutePath();
 
         for (String name : FILES) {
             File out = new File(dir, name);
@@ -86,10 +68,29 @@ public final class EngineData {
                 if (!tmp.delete()) tmp.deleteOnExit();
             }
         }
-        try (FileOutputStream os = new FileOutputStream(marker)) {
+        try (FileOutputStream os = new FileOutputStream(new File(dir, MARKER))) {
             os.write(version.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         } catch (IOException ignored) {
         }
         return dir.getAbsolutePath();
+    }
+
+    /** True when the marker matches this version and all base files are non-empty. */
+    static boolean dataCurrent(File dir, String version) {
+        File marker = new File(dir, MARKER);
+        boolean current = false;
+        if (marker.isFile()) {
+            try {
+                byte[] mb = java.nio.file.Files.readAllBytes(marker.toPath());
+                current = version.equals(new String(mb, java.nio.charset.StandardCharsets.UTF_8));
+            } catch (IOException ignored) {
+            }
+        }
+        if (!current) return false;
+        for (String name : FILES) {
+            File f = new File(dir, name);
+            if (!f.isFile() || f.length() <= 0) return false;
+        }
+        return true;
     }
 }

@@ -125,6 +125,9 @@ pub struct Keyboard {
     pub data_dir: str,
     pub ru_next_loaded: bool,
     pub en_next_loaded: bool,
+    pub ru_dict_loaded: bool,
+    pub en_dict_loaded: bool,
+    pub emoji_index_loaded: bool,
 }
 
 
@@ -221,8 +224,10 @@ pub fn current_word_start(text: str, cursor: u64) -> u64 {
 }
 
 
-/// Drop transient history/caches under memory pressure. Text, learned words,
-/// clipboard history and settings stay intact.
+/// Drop transient history/caches and inactive lazy resources under memory
+/// pressure. Text, user/learned words, clipboard history, settings and the
+/// active language dictionary/model stay intact; active resources reload the
+/// inactive ones and the emoji keyword index on demand.
 pub fn trim_memory(mut k: Keyboard) {
     k.editor.undo.clear()
     k.editor.redo.clear()
@@ -236,6 +241,7 @@ pub fn trim_memory(mut k: Keyboard) {
     k.spatial_cache = .None
     k.proximity_cache = .None
     history_clear(mut k)
+    kb.keyboard.trim_lazy_resources(mut k)
 }
 
 fn starts_with_letter(s: str) -> bool {
@@ -278,6 +284,9 @@ pub fn log_event(mut k: Keyboard, level: kb.logging.Level, source: str, event: s
     let _ = kb.logging.Log.emit(mut k.log, level, source, event, fields);
 }
 
+/// Switch the active language and reset per-language transient state.
+/// Filesystem-free; on lazy keyboards load language resources first through
+/// `switch_language` or `ensure_language`.
 pub fn set_language(mut k: Keyboard, lang: kb.lang.Lang) {
     let old = k.lang
     k.lang = lang
