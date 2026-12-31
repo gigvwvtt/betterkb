@@ -414,6 +414,28 @@ test "slide from shift respects autocaps sentence start" {
     }
 }
 
+test "space on symbols or numbers returns to letters" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_mode(mut k, .Symbols)
+        assert kb.keyboard.tap_key(mut k, "~")
+        assert kb.keyboard.text_of(k) == "~"
+        assert k.mode == .Symbols
+        assert kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "~ "
+        assert k.mode == .Letters
+        kb.keyboard.set_mode(mut k, .Numbers)
+        assert kb.keyboard.tap_key(mut k, "5")
+        assert k.mode == .Numbers
+        assert kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "~ 5 "
+        assert k.mode == .Letters
+    }
+}
+
 test "slide from numbers or symbols inserts once and returns to letters" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()

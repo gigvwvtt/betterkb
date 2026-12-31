@@ -239,7 +239,11 @@ fn try_double_space_punct(mut k: Keyboard) -> bool {
 
 pub fn space(mut k: Keyboard) -> bool {
     k.kept_typed = .None
+    let return_to_letters = k.mode == .Symbols || k.mode == .Numbers
     if try_double_space_punct(mut k) {
+        if return_to_letters {
+            k.mode = .Letters
+        }
         return true
     }
     if k.editor.has_selection() {
@@ -260,6 +264,9 @@ pub fn space(mut k: Keyboard) -> bool {
     }
     clear_word_taps(mut k)
     k.editor.insert(" ")
+    if return_to_letters {
+        k.mode = .Letters
+    }
     k.swipe = .None
     k.has_autocorrect = did
     refresh_candidates(mut k)
