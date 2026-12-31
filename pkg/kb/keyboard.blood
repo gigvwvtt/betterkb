@@ -1525,12 +1525,12 @@ pub fn swipe_points(mut k: Keyboard, xs: [f64], ys: [f64], duration_ms: i64) -> 
         return true
     }
     if (gesture == GESTURE_DOWN || gesture == GESTURE_UP) && duration_ms <= FLICK_MILLIS {
+        let delta: i32 = if gesture == GESTURE_DOWN { 1 } else { -1 }
         if k.allows_words && (k.candidates.len() > 1 || k.swipe.is_some()) {
-            if gesture == GESTURE_DOWN {
-                cycle_candidate(mut k, 1)
-            } else {
-                cycle_candidate(mut k, -1)
-            }
+            cycle_candidate(mut k, delta)
+            return true
+        }
+        if cycle_trailing_punctuation(mut k, delta) {
             return true
         }
         return false
@@ -1744,7 +1744,84 @@ fn starts_with_letter(s: str) -> bool {
     cp != 0 && kb.text.is_letter_cp(cp)
 }
 
+/// Punctuation symbols rotated by vertical flicks on punctuation or on the
+/// word row. Order matches Android PunctuationCycle.
+pub fn punctuation_symbols() -> Vec<str> {
+    let syms: Vec<str> = [".", ",", "?", "!", ":", ";", "-", "—", "…", "\"", "'", "(", ")"]
+    syms
+}
+
+fn trailing_punctuation_span(k: Keyboard) -> Option<(u64, str)> {
+    if k.editor.has_selection() {
+        return .None
+    }
+    let tb = k.editor.text_before_cursor()
+    let n = kb.text.char_count(tb)
+    if n == 0 {
+        return .None
+    }
+    let syms = punctuation_symbols()
+    let last = kb.text.cp_index(tb, n - 1)
+    if last == ' ' {
+        if n < 2 {
+            return .None
+        }
+        let old = kb.text.char_slice(tb, n - 2, n - 1)
+        for s in syms {
+            if s == old {
+                return .Some((n - 2, old))
+            }
+        }
+        return .None
+    }
+    let old = kb.text.char_slice(tb, n - 1, n)
+    for s in syms {
+        if s == old {
+            return .Some((n - 1, old))
+        }
+    }
+    .None
+}
+
+fn cycle_trailing_punctuation(mut k: Keyboard, delta: i32) -> bool {
+    let span = match trailing_punctuation_span(k) {
+        .Some(v) => v,
+        .None => return false,
+    }
+    let syms = punctuation_symbols()
+    let n = syms.len()
+    let mut_idx: i64 = -1
+    let i: u64 = 0
+    while i < n {
+        if syms[i] == span.1 {
+            mut_idx = i.to_i64()
+            break
+        }
+        i += 1
+    }
+    if mut_idx < 0 {
+        return false
+    }
+    let next = ((mut_idx + delta.to_i64()) % n.to_i64() + n.to_i64()) % n.to_i64()
+    let label = syms[next.to_u64()].clone()
+    let cursor = k.editor.sel_end
+    k.editor.replace_range(span.0, span.0 + 1, label)
+    k.editor.set_cursor(cursor)
+    k.swipe = .None
+    k.has_autocorrect = false
+    refresh_candidates(mut k)
+    true
+}
+
 pub fn cycle_candidate(mut k: Keyboard, delta: i32) -> bool {
+    let bounds = current_word_bounds(k)
+    let active_word = bounds.0 < bounds.1
+    let active_swipe = k.candidate_kind == .Swipe && !k.candidates.is_empty()
+    if !active_word && !active_swipe {
+        if cycle_trailing_punctuation(mut k, delta) {
+            return true
+        }
+    }
     if !k.allows_words || k.candidates.is_empty() {
         return false
     }
@@ -2187,6 +2264,95 @@ test "vertical swipe_points cycles candidate within flick duration" {
         assert kb.keyboard.text_of(k) != "прив"
         let back = kb.keyboard.swipe_points(mut k, [500.0, 500.0], [320.0, 200.0], 300)
         assert back
+    }
+}
+
+test "vertical flick cycles punctuation after double-space period" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        for c in "привет".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "привет. "
+        // Flick down: period -> comma -> question mark, space preserved.
+        assert kb.keyboard.swipe_points(mut k, [500.0, 500.0], [200.0, 320.0], 300)
+        assert kb.keyboard.text_of(k) == "привет, "
+        assert k.editor.sel_end == 8 && k.editor.sel_start == 8
+        assert kb.keyboard.swipe_points(mut k, [500.0, 500.0], [200.0, 320.0], 300)
+        assert kb.keyboard.text_of(k) == "привет? "
+        // Flick up walks back.
+        assert kb.keyboard.swipe_points(mut k, [500.0, 500.0], [320.0, 200.0], 300)
+        assert kb.keyboard.text_of(k) == "привет, "
+        assert kb.keyboard.swipe_points(mut k, [500.0, 500.0], [320.0, 200.0], 300)
+        assert kb.keyboard.text_of(k) == "привет. "
+    }
+}
+
+test "vertical flick cycles punctuation after smart-space punctuation" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st.clone())?
+        kb.keyboard.set_language(mut k, .Ru)
+        for c in "привет".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k, ".")
+        assert kb.keyboard.text_of(k) == "привет. "
+        assert kb.keyboard.cycle_candidate(mut k, 1)
+        assert kb.keyboard.text_of(k) == "привет, "
+        assert kb.keyboard.cycle_candidate(mut k, -1)
+        assert kb.keyboard.text_of(k) == "привет. "
+
+        // Without smart space the punctuation sits directly at the cursor.
+        let k2 = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k2, .Ru)
+        k2.settings.smart_space = false
+        for c in "привет".chars() {
+            let _ = kb.keyboard.tap_key(mut k2, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k2, ".")
+        assert kb.keyboard.text_of(k2) == "привет."
+        assert kb.keyboard.cycle_candidate(mut k2, 1)
+        assert kb.keyboard.text_of(k2) == "привет,"
+        assert k2.editor.sel_end == 7
+        assert kb.keyboard.cycle_candidate(mut k2, -1)
+        assert kb.keyboard.text_of(k2) == "привет."
+    }
+}
+
+test "punctuation cycle yields to active word candidates and ignores missing punctuation" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        for c in "прив".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        assert k.candidates.len() > 1
+        let top = k.candidates[0].clone()
+        assert kb.keyboard.cycle_candidate(mut k, 1)
+        assert kb.keyboard.text_of(k) != "прив"
+        assert k.candidates[0] != top
+        assert kb.keyboard.cycle_candidate(mut k, -1)
+        assert kb.keyboard.text_of(k) == top
+
+        let k2 = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k2, .Ru)
+        k2.settings.next_word_predictions = false
+        for c in "привет".chars() {
+            let _ = kb.keyboard.tap_key(mut k2, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k2, "space")
+        assert kb.keyboard.text_of(k2) == "привет "
+        assert !kb.keyboard.cycle_candidate(mut k2, 1)
+        assert kb.keyboard.text_of(k2) == "привет "
     }
 }
 
