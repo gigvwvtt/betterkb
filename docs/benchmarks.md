@@ -84,7 +84,9 @@ are medians. These are load approximations only, not keyboard-show latency or
 device numbers; use `bench.yml` and `android-bench.yml` for those. Golden
 snapshots are checked read-only by `blood test`; update them only with the
 explicit CLI flag and review the diff. All fixtures are local or synthesised
-from our own dictionaries and layouts.
+from our own dictionaries and layouts. CI also runs `eval golden` and
+`eval report --json` in `tools/smoke_cli.py` so the built CLI exercises the
+eval wiring without updating fixtures.
 
 ## Baseline
 
@@ -378,23 +380,81 @@ Inputs:
 - `warmup`: unmeasured warmup passes (default `1`)
 - `compare_ref`: optional git ref (for example `dev` or a commit SHA) built and
   benchmarked in the same job as `baseline` before/alongside the current ref
+- `threshold_pct`: optional regression threshold for `tools/ci/bench_trend.py`.
+  Leave empty for report-only output; set it together with `compare_ref` to
+  turn the trend step into a gate (exit 2 on a regression).
 
 The job uploads `betterkb-bench-results` with `current/` and, when
 `compare_ref` is set, `baseline/` folders containing `engine.json`,
 `engine.txt`, `interaction.json`, and `interaction.txt`, and writes the tables
-to the Actions step summary.
+to the Actions step summary. It also runs `tools/ci/bench_trend.py` over the
+current and baseline folders, adds a `Benchmark trend` section to the summary,
+and uploads `bench-artifacts/trend.json`.
 
 ```bash
 # Current branch only
 gh workflow run bench.yml --ref <branch> -f suite=both -f repeats=7
 
-# Current branch compared with dev in one job
+# Current branch compared with dev in one job (report-only trend)
 gh workflow run bench.yml --ref <branch> -f compare_ref=dev -f repeats=7
+
+# Same comparison as an optional threshold gate
+gh workflow run bench.yml --ref <branch> -f compare_ref=dev -f repeats=7 -f threshold_pct=30
 gh run watch "$(gh run list --workflow bench.yml --limit 1 --json databaseId -q '.[0].databaseId')"
 
 # Download the JSON/text artifacts
 gh run download <run-id> -n betterkb-bench-results -D /tmp/bench-results
 ```
+
+### Trend and gate results (`tools/ci/bench_trend.py`)
+
+`tools/ci/bench_trend.py` reads benchmark artifacts and diagnostic logs and
+prints one comparison table. It accepts files or directories for `--current`
+and optional `--baseline`, and scans `.json`, `.log`, and `.txt` files in a
+directory. Use it to compare `bench.yml` `current/` and `baseline/` folders,
+`android-bench.yml` `current-bench.log` and `baseline-bench.log` files, or
+pulled debug logs with `betterkb.perf` timings.
+
+Rows are grouped by metric prefix:
+
+| prefix | unit | source and interpretation |
+|---|---|---|
+| `engine.*` | ms | `engine.json` median and p95 from `bench_engine.py`. Process scenarios keep a 2 ms noise floor, in-process scenarios 0.02 ms. |
+| `interaction.*` | us | `interaction.json` median and p95 from `bench_interaction.py`. 5 us noise floor. |
+| `android.*` | us | Per-iteration time from `BKB_BENCH` instrumentation log lines. 1 us noise floor. |
+| `perf.*` | ms or us | Median and p95 from `betterkb.perf` debug logs. `bg`, `refresh`, `tap_native`, `tap_act`, and `ui_tap` are ms; `p`, `z`, `c`, `r`, `f` are us from `candidates.blood` (`(ns delta) / 1000`), the candidate refresh phases: prefix lookup, fuzzy append, corrected candidates and row enforcement, rerank, then filter/limit/context fix. Floors are 1 ms for ms fields and 50 us for `p/z/c/r/f`. Pass a debug export directory or merged log to inspect a phone/e2e run. |
+
+The table marks each selected statistic (`--stat median|p95|both`, default
+median). `delta` is `(current - baseline) / baseline`; a negative delta is an
+improvement. `REGRESSION` appears when current exceeds
+`baseline * (1 + threshold_pct / 100)` and the absolute delta is above the
+kind noise floor. Missing baseline metrics are failures; metrics only in the
+current run are marked `new`. The default is report-only (exit 0). Pass
+`--gate` to exit 2 on a regression; a gate requires `--baseline`. Without a
+baseline the table reports current values with status `no_baseline`.
+
+```bash
+# Offline self-test (also run by ci.yml and bench.yml)
+python3 tools/ci/bench_trend.py --self-test
+
+# Compare downloaded bench.yml artifacts
+python3 tools/ci/bench_trend.py \
+  --current /tmp/bench-results/current \
+  --baseline /tmp/bench-results/baseline \
+  --stat median --out trend.json --summary "$GITHUB_STEP_SUMMARY"
+
+# Optional gate against a baseline directory or JSON file
+python3 tools/ci/bench_trend.py --current /tmp/android-bench \
+  --baseline /tmp/android-baseline --threshold-pct 30 --gate
+
+# Analyze pulled debug/perf logs (trend only)
+python3 tools/ci/bench_trend.py --current betterkb-logs --out trend.json
+```
+
+On shared runners use `compare_ref=dev` so baseline and current run in the same
+job, prefer medians over a single run, and treat small `p/z/c/r/f` changes as
+noise. The optional gate is intended for stable scenarios or dedicated runner
+capacity, not as a default requirement on every pull request.
 
 ## Android instrumentation benchmark workflow (`workflow_dispatch`)
 
@@ -417,7 +477,8 @@ the class, and collects `BKB_BENCH` lines written through
 `ru.betterkb.mobile.bench.BenchReport.record(scenario, iterations, totalNs)`.
 Artifacts `betterkb-android-bench-results` contain `current-bench.log`,
 `current-instrument.txt`, and for a compare ref `baseline-bench.log`,
-`baseline-instrument.txt`. Benchmark tests must use only public APIs that
+`baseline-instrument.txt`, plus `trend.json` from
+`tools/ci/bench_trend.py`. Benchmark tests must use only public APIs that
 exist on `dev` so the same test APK can run against the baseline app APK.
 
 ```bash

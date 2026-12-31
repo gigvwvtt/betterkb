@@ -131,7 +131,7 @@ pub fn SwipeScorecard.add(mut s: SwipeScorecard, r: SwipeRun) {
         .Positive => {
             s.positives += 1
             let hit1 = r.words.len() > 0 && r.words[0] == r.expected
-            let hit3 = in_top_list(r.words.view_of(), r.expected.clone(), SWIPE_TOP_DEPTH)
+            let hit3 = in_top_list(r.words.view_of(), r.expected, SWIPE_TOP_DEPTH)
             if hit1 {
                 s.top1 += 1
             } else if hit3 {

@@ -3,11 +3,11 @@ namespace kb.eval
 // Held-out corpus determinism/disjointness and replay trace fixture tests.
 
 fn replay_spec(spec: TraceSpec, d: kb.dictionary.Dict, sl: kb.swipe.SwipeLayout, alphabet: str) -> bool {
-    let tr = match swipe_trace_for(sl, alphabet, spec.word.clone(), spec.variant, spec.seed) {
+    let tr = match swipe_trace_for(sl, alphabet, spec.word, spec.variant, spec.seed) {
         .Some(v) => v
         .None => return false
     }
-    let tr2 = match swipe_trace_for(sl, alphabet, spec.word.clone(), spec.variant, spec.seed) {
+    let tr2 = match swipe_trace_for(sl, alphabet, spec.word, spec.variant, spec.seed) {
         .Some(v) => v
         .None => return false
     }
@@ -121,7 +121,7 @@ test "heldout corpus is deterministic, disjoint and bounded" {
         let oov: u64 = 0
         for c in ru_a.clone() {
             if c.kind is .Negative {
-                assert k.ru_dict.lookup(c.typed.clone()) is .None
+                assert k.ru_dict.lookup(c.typed) is .None
                 oov += 1
             } else if c.category == "heldout_neighbor_sub" {
                 sub += 1
@@ -138,7 +138,7 @@ test "heldout corpus is deterministic, disjoint and bounded" {
         let en_oov: u64 = 0
         for c in en_a.clone() {
             if c.kind is .Negative {
-                assert k.en_dict.lookup(c.typed.clone()) is .None
+                assert k.en_dict.lookup(c.typed) is .None
                 en_oov += 1
             } else {
                 let _ = targets.insert(c.expected.clone())
@@ -211,7 +211,7 @@ test "heldout autocorrect scorecard meets regression floors" {
             let c = cases[i]
             if c.lang == "ru" {
                 reset_for_sweep(mut ru)
-                ru.editor.set_text(c.typed.clone())
+                ru.editor.set_text(c.typed)
                 let did = kb.keyboard.commit_current_word(mut ru)
                 if did {
                     actuals.push(ru.editor.text.clone())
@@ -220,7 +220,7 @@ test "heldout autocorrect scorecard meets regression floors" {
                 }
             } else {
                 reset_for_sweep(mut en)
-                en.editor.set_text(c.typed.clone())
+                en.editor.set_text(c.typed)
                 let did = kb.keyboard.commit_current_word(mut en)
                 if did {
                     actuals.push(en.editor.text.clone())
@@ -230,7 +230,7 @@ test "heldout autocorrect scorecard meets regression floors" {
             }
             i += 1
         }
-        let score = score_cases(cases.clone(), actuals)
+        let score = score_cases(cases, actuals)
         assert score.total == cases.len()
         assert score.positives() > 0 && score.negatives() == 6
         assert score.accurate_rate() >= 0.6

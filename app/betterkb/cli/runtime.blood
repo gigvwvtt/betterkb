@@ -55,7 +55,7 @@ fn kind_name(k: kb.keyboard.CandidateKind) -> str {
 /// Resolve dictionary path, alphabet and legacy Lang bucket for any registered
 /// language code/tag/name.
 fn dict_config(data_dir: str, q: str) -> Option<(str, str, kb.lang.Lang)> needs { std.sys.Fs } {
-    match kb.lang.parse_code(q.clone()) {
+    match kb.lang.parse_code(q) {
         .Some(.Ru) => return .Some((std.path.join(data_dir, "ru_swipe_frequency.txt"), kb.text.RU_ALPHABET, .Ru)),
         .Some(.En) => return .Some((std.path.join(data_dir, "en_50k.txt"), kb.text.EN_ALPHABET, .En)),
         .None => {}
@@ -80,7 +80,7 @@ fn apply_cli_log(mut k: kb.keyboard.Keyboard, cfg: kb.logging.Config) {
         if kb.logging.Log.wants(k.log, .Info) {
             kb.keyboard.log_event(mut k, .Info, "cli", "load", [
                 kb.logging.text("lang", k.lang.code()),
-                kb.logging.text("data", k.data_dir.clone()),
+                kb.logging.text("data", k.data_dir),
             ])
         }
     }
@@ -97,7 +97,7 @@ fn cli_flush_log(mut k: kb.keyboard.Keyboard, cfg: kb.logging.Config) needs { st
         }
         return
     }
-    let sink = kb.logging.file_sink(cfg.file_path.clone(), cfg.max_file_bytes, cfg.max_files)
+    let sink = kb.logging.file_sink(cfg.file_path, cfg.max_file_bytes, cfg.max_files)
     let _ = kb.logging.FileSink.emit_log(mut sink, mut k.log)
 }
 

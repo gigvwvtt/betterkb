@@ -45,7 +45,7 @@ fn run_mini_autocorrect(mut k: kb.keyboard.Keyboard, cases: Vec<EvalCase>) -> Sc
     while i < cases.len() {
         let c = cases[i]
         reset_for_sweep(mut k)
-        k.editor.set_text(c.typed.clone())
+        k.editor.set_text(c.typed)
         let did = kb.keyboard.commit_current_word(mut k)
         if did {
             actuals.push(k.editor.text.clone())
@@ -72,8 +72,8 @@ test "unified scorecard aggregates live autocorrect swipe noise and nextword row
         let en_cases: Vec<EvalCase> = []
         en_cases.push(mini_autocorrect_case("en", "helllo", "hello"))
         en_cases.push(mini_autocorrect_case("en", "teh", "the"))
-        let ru_ac = run_mini_autocorrect(mut ru_k, ru_cases.clone())
-        let en_ac = run_mini_autocorrect(mut en_k, en_cases.clone())
+        let ru_ac = run_mini_autocorrect(mut ru_k, ru_cases)
+        let en_ac = run_mini_autocorrect(mut en_k, en_cases)
         assert ru_ac.corrected == 2 && en_ac.corrected == 2
 
         let rl = kb.layout.layout(.Ru)

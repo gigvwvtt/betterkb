@@ -9,7 +9,7 @@ fn eval_autocorrect(mut k: kb.keyboard.Keyboard, cases: Vec<kb.eval.EvalCase>) -
     while i < cases.len() {
         let c = cases[i]
         kb.eval.reset_for_sweep(mut k)
-        k.editor.set_text(c.typed.clone())
+        k.editor.set_text(c.typed)
         let did = kb.keyboard.commit_current_word(mut k)
         if did {
             actuals.push(k.editor.text.clone())

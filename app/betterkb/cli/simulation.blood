@@ -22,7 +22,7 @@ pub fn type_text(mut k: kb.keyboard.Keyboard, s: str) {
             let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
         } else {
             let lab = std.text.from_scalar(c)
-            let ok = kb.keyboard.tap_key(mut k, lab.clone())
+            let ok = kb.keyboard.tap_key(mut k, lab)
             if !ok {
                 k.previous_word = .None
                 k.editor.insert(lab)

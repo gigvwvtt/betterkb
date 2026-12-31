@@ -68,7 +68,7 @@ pub fn tap_eval_supported(l: kb.layout.Layout, word: str) -> bool {
 pub fn tap_eval_cases(cases: Vec<EvalCase>, l: kb.layout.Layout) -> Vec<EvalCase> {
     let out: Vec<EvalCase> = []
     for c in cases {
-        if tap_eval_supported(l, c.typed.clone()) {
+        if tap_eval_supported(l, c.typed) {
             out.push(c.clone())
         }
     }
@@ -78,7 +78,7 @@ pub fn tap_eval_cases(cases: Vec<EvalCase>, l: kb.layout.Layout) -> Vec<EvalCase
 pub fn tap_eval_cases_for(cases: Vec<EvalCase>, lang: str, l: kb.layout.Layout) -> Vec<EvalCase> {
     let out: Vec<EvalCase> = []
     for c in cases {
-        if c.lang == lang && tap_eval_supported(l, c.typed.clone()) {
+        if c.lang == lang && tap_eval_supported(l, c.typed) {
             out.push(c.clone())
         }
     }

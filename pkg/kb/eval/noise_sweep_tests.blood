@@ -30,7 +30,7 @@ test "autocorrect noise sweep is deterministic and gate monotone" {
         kb.keyboard.set_incognito(mut ru, true)
         let small = pick_small_cases(curated_cases(), "ru", kb.layout.layout(.Ru))
         assert small.len() >= 5
-        let cells = autocorrect_sweep_cells(mut ru, "ru", small.clone())
+        let cells = autocorrect_sweep_cells(mut ru, "ru", small)
         assert cells.len() == 8
         let li: u64 = 0
         while li < 4 {
