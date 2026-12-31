@@ -32,9 +32,13 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
   `whenReady()` (на время загрузки показывается заглушка). Миграция
   авто-капса по умолчанию (`autoCapsBox=false`) сохраняется синхронно.
 - **`betterkb-candidates`**: фоновый пересчёт кандидатов через
-  `bkb_refresh_candidates`; `refreshSeq` отбрасывает устаревшие результаты,
-  `candidateDirty` не даёт пересчитывать дважды, задержка зависит от темпа
-  набора (80 мс обычно, 160 мс при быстром вводе).
+  `bkb_refresh_candidates`; `SuggestionRefreshGate` (`refreshSeq`) отбрасывает
+  устаревшие результаты, `candidateDirty` не даёт пересчитывать дважды,
+  задержка зависит от темпа набора (80 мс обычно, 160 мс при быстром вводе).
+  Синхронные `Engine.blockWord`/`Engine.unblockWord` после нативного вызова
+  инвалидируют очередь отложенного refresh и pending swipe (`inputGen`), затем
+  делают полный `act()` и `notifyCandidatesRefreshed()`, поэтому задача,
+  поставленная до блокировки, не может опубликовать заблокированное слово.
 - **`betterkb-swipe`**: асинхронный разбор свайпа через `bkb_swipe`; результат
   применяется на main только если `inputGen` не изменился.
 - **`betterkb-io`**: `saveStateNow()`: экспорт состояния и запись `state.txt`

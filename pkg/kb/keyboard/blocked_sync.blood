@@ -30,10 +30,10 @@ fn filter_words(k: Keyboard, move words: Vec<str>) -> Vec<str> {
     out
 }
 
-fn filter_previous_word(k: Keyboard, mut p: PreviousWord) -> Option<PreviousWord> {
+fn filter_previous_word(k: Keyboard, p: PreviousWord) -> Option<PreviousWord> {
     let filtered = filter_words(k, p.candidates.clone())
     if filtered.len() == p.candidates.len() {
-        return .Some(p)
+        return .Some(p.clone())
     }
     if filtered.is_empty() {
         return .None
@@ -48,15 +48,21 @@ fn filter_previous_word(k: Keyboard, mut p: PreviousWord) -> Option<PreviousWord
         }
         i += 1
     }
-    p.candidates = filtered
-    p.index = mut_index
-    .Some(p)
+    .Some(PreviousWord {
+        start: p.start
+        word_end: p.word_end
+        trailing_end: p.trailing_end
+        original: p.original.clone()
+        current: p.current.clone()
+        candidates: filtered
+        index: mut_index
+    })
 }
 
-fn filter_swipe_session(k: Keyboard, mut s: SwipeSession) -> SwipeSession {
+fn filter_swipe_session(k: Keyboard, s: SwipeSession) -> SwipeSession {
     let filtered = filter_words(k, s.candidates.clone())
     if filtered.len() == s.candidates.len() {
-        return s
+        return s.clone()
     }
     let old_index = s.index
     let old_candidates = s.candidates.clone()
@@ -89,9 +95,18 @@ fn filter_swipe_session(k: Keyboard, mut s: SwipeSession) -> SwipeSession {
             i += 1
         }
     }
-    s.candidates = filtered
-    s.index = mut_index
-    s
+    SwipeSession {
+        candidates: filtered
+        index: mut_index
+        insert_start: s.insert_start
+        insert_end: s.insert_end
+        lead: s.lead.clone()
+        trail: s.trail.clone()
+        context_text: s.context_text.clone()
+        pre_text: s.pre_text.clone()
+        pre_sel: s.pre_sel
+        chosen: s.chosen.clone()
+    }
 }
 
 /// Remove blocked/junk words from every cached suggestion surface:
