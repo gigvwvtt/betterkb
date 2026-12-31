@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
 import java.util.Comparator;
 import java.util.stream.Stream;
 
@@ -64,6 +65,10 @@ public class DebugLogExportCopierTest {
         assertFalse(new File(dest, "betterkb-perf-2025-01-01.log").exists());
         assertTrue(read(new File(dest, "metrics.txt")).contains("metric name=tap count=2"));
         assertTrue(read(new File(dest, "core-metrics.txt")).contains("metric name=core count=1"));
+        assertTrue(Files.getPosixFilePermissions(new File(dest, "betterkb-perf-2026-12-31.log").toPath())
+                .contains(PosixFilePermission.OTHERS_READ));
+        assertTrue(Files.getPosixFilePermissions(new File(dest, "metrics.txt").toPath())
+                .contains(PosixFilePermission.OTHERS_READ));
     }
 
     @Test
