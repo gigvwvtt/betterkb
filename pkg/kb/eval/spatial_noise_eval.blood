@@ -1,0 +1,122 @@
+namespace kb.eval
+
+// Deterministic touch-noise evaluation helpers for the spatial gate. Noise is
+// modeled as a normalized offset of radius r key-widths/key-heights around the
+// intended key center, so the per-tap normalized squared distance is r^2.
+// Directions rotate through eight deterministic unit vectors; at r = 0 taps
+// sit at the exact key centers.
+
+pub struct NoiseLevel {
+    pub label: str
+    pub radius: f64
+}
+
+pub fn noise_levels() -> Vec<NoiseLevel> {
+    [
+        NoiseLevel { label: "centre", radius: 0.0 },
+        NoiseLevel { label: "0.13", radius: 0.13 },
+        NoiseLevel { label: "0.22", radius: 0.22 },
+        NoiseLevel { label: "0.31", radius: 0.31 },
+    ]
+}
+
+const NOISE_DIAGONAL: f64 = 0.7071067811865476
+
+/// Offset in normalized key units (multiply by key width/height to get layout coordinates).
+pub fn noise_offset(radius: f64, index: u64) -> (f64, f64) {
+    if radius <= 0.0 {
+        return (0.0, 0.0)
+    }
+    let dir = index % 8
+    if dir == 0 {
+        (radius, 0.0)
+    } else if dir == 1 {
+        (radius * NOISE_DIAGONAL, radius * NOISE_DIAGONAL)
+    } else if dir == 2 {
+        (0.0, radius)
+    } else if dir == 3 {
+        (-radius * NOISE_DIAGONAL, radius * NOISE_DIAGONAL)
+    } else if dir == 4 {
+        (-radius, 0.0)
+    } else if dir == 5 {
+        (-radius * NOISE_DIAGONAL, -radius * NOISE_DIAGONAL)
+    } else if dir == 6 {
+        (0.0, -radius)
+    } else {
+        (radius * NOISE_DIAGONAL, -radius * NOISE_DIAGONAL)
+    }
+}
+
+/// True when every code point of the typed word is a letter with key geometry
+/// in `l`; those are the cases the tap-noise sweep can generate faithfully.
+pub fn tap_eval_supported(l: kb.layout.Layout, word: str) -> bool {
+    if word.is_empty() {
+        return false
+    }
+    for ch in word.chars() {
+        if !kb.text.is_letter_cp(ch) || ch != kb.text.lower_cp(ch) {
+            return false
+        }
+        let label = std.text.from_scalar(ch)
+        if l.key_by_label(label) is .None {
+            return false
+        }
+    }
+    true
+}
+
+pub fn tap_eval_cases(cases: Vec<EvalCase>, l: kb.layout.Layout) -> Vec<EvalCase> {
+    let out: Vec<EvalCase> = []
+    for c in cases {
+        if tap_eval_supported(l, c.typed.clone()) {
+            out.push(c.clone())
+        }
+    }
+    out
+}
+
+pub fn tap_eval_cases_for(cases: Vec<EvalCase>, lang: str, l: kb.layout.Layout) -> Vec<EvalCase> {
+    let out: Vec<EvalCase> = []
+    for c in cases {
+        if c.lang == lang && tap_eval_supported(l, c.typed.clone()) {
+            out.push(c.clone())
+        }
+    }
+    out
+}
+
+pub fn Scorecard.accurate_rate(s: Scorecard) -> f64 {
+    let p = s.positives()
+    if p == 0 {
+        0.0
+    } else {
+        s.corrected.to_f64() / p.to_f64()
+    }
+}
+
+pub fn Scorecard.preserve_rate(s: Scorecard) -> f64 {
+    let n = s.negatives()
+    if n == 0 {
+        0.0
+    } else {
+        s.negative_kept.to_f64() / n.to_f64()
+    }
+}
+
+pub fn Scorecard.false_correction_rate(s: Scorecard) -> f64 {
+    let n = s.negatives()
+    if n == 0 {
+        0.0
+    } else {
+        s.false_correction.to_f64() / n.to_f64()
+    }
+}
+
+pub fn Scorecard.typo_keep_rate(s: Scorecard) -> f64 {
+    let p = s.positives()
+    if p == 0 {
+        0.0
+    } else {
+        s.kept.to_f64() / p.to_f64()
+    }
+}

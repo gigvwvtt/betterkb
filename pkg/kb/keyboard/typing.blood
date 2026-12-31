@@ -222,8 +222,7 @@ fn tap_punctuation(mut k: Keyboard, label: str) -> bool {
 }
 
 pub fn tap_at(mut k: Keyboard, x: f64, y: f64) -> bool {
-    let l = layout(k)
-    match l.nearest(x, y) {
+    match cached_proximity_nearest(mut k, x, y) {
         .Some(key) => tap_key(mut k, key.label),
         .None => false,
     }

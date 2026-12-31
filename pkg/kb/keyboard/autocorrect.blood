@@ -262,6 +262,10 @@ fn commit_word(mut k: Keyboard, start: u64, end: u64, move word: str) -> bool {
         log_autocorrect(mut k, word, false, 0, 0, "", 0, 0, false, "url_or_path")
         return false
     }
+    if !spatial_gate_allows(k, word.clone()) {
+        log_autocorrect(mut k, word, false, 0, autocorrect_max_dist(wlen), "", 0, 0, false, "spatial_gate")
+        return false
+    }
     let known = dict_contains(k, lc.clone())
     if known {
         return commit_known_word(mut k, start, end, word, lc, wlen)
