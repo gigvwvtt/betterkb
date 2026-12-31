@@ -13,6 +13,26 @@ fn bench_iters(name: str) -> u64 {
         10u64
     } else if name == "emoji_search" {
         100u64
+    } else if name == "dictionary_load_ru" || name == "dictionary_load_en" || name == "nextword_load_ru" {
+        1u64
+    } else if name == "dictionary_fuzzy_10k" {
+        10u64
+    } else if name == "dictionary_fuzzy_50k" {
+        5u64
+    } else if name == "dictionary_fuzzy_full" {
+        1u64
+    } else if name == "dictionary_fuzzy_candidate" {
+        30u64
+    } else if name == "dictionary_prefix_ru" {
+        1000u64
+    } else if name == "nextword_predict_ru" {
+        30u64
+    } else if name == "nextword_model_next" {
+        100u64
+    } else if name == "swipe_match_rabota" {
+        10u64
+    } else if name == "emoji_load_index" {
+        3u64
     } else if name == "layout_render" {
         500u64
     } else {
@@ -32,8 +52,17 @@ fn bench_reset(mut k: kb.keyboard.Keyboard) {
     k.pending_learn = .None
 }
 
+fn bench_has_word(pairs: Vec<(str, u64)>, word: str) -> bool {
+    for pair in pairs {
+        if pair.0 == word {
+            return true
+        }
+    }
+    false
+}
+
 /// Run one timing scenario in-process. Returns (total_ns, verified_iters).
-fn bench_one(mut k: kb.keyboard.Keyboard, name: str, override_iters: u64) -> (u64, u64) {
+fn bench_one(mut k: kb.keyboard.Keyboard, name: str, override_iters: u64) -> (u64, u64) needs { std.sys.Fs } {
     let n = if override_iters > 0 { override_iters } else { bench_iters(name) }
     let total: u64 = 0u64
     let ok: u64 = 0u64
@@ -144,6 +173,163 @@ fn bench_one(mut k: kb.keyboard.Keyboard, name: str, override_iters: u64) -> (u6
             let t1 = std.perf.now_ns()
             total += t1 - t0
             if items.len() >= 10 {
+                ok += 1
+            }
+            i += 1
+        }
+    } else if name == "dictionary_load_ru" {
+        let i: u64 = 0
+        while i < n {
+            let t0 = std.perf.now_ns()
+            let d = kb.dictionary.load_file("data/ru_swipe_frequency.txt", .Ru) catch {
+                std.sys.IoError { .. } => kb.dictionary.new(.Ru),
+                std.Malformed { .. } => kb.dictionary.new(.Ru),
+            }
+            let t1 = std.perf.now_ns()
+            total += t1 - t0
+            if d.entries.len() > 200000 && d.contains("привет") && d.contains("пользоваться") {
+                ok += 1
+            }
+            i += 1
+        }
+    } else if name == "dictionary_load_en" {
+        let i: u64 = 0
+        while i < n {
+            let t0 = std.perf.now_ns()
+            let d = kb.dictionary.load_file("data/en_50k.txt", .En) catch {
+                std.sys.IoError { .. } => kb.dictionary.new(.En),
+                std.Malformed { .. } => kb.dictionary.new(.En),
+            }
+            let t1 = std.perf.now_ns()
+            total += t1 - t0
+            if d.entries.len() > 40000 && d.contains("hello") {
+                ok += 1
+            }
+            i += 1
+        }
+    } else if name == "dictionary_fuzzy_10k" || name == "dictionary_fuzzy_50k" || name == "dictionary_fuzzy_full" {
+        let limit: u64 = if name == "dictionary_fuzzy_10k" {
+            10000
+        } else if name == "dictionary_fuzzy_50k" {
+            50000
+        } else {
+            999999
+        }
+        let i: u64 = 0
+        while i < n {
+            let t0 = std.perf.now_ns()
+            let res = k.ru_dict.suggest_fuzzy("пользоватся", 1000, 2, limit)
+            let t1 = std.perf.now_ns()
+            total += t1 - t0
+            if bench_has_word(res.clone(), "пользоваться") {
+                ok += 1
+            }
+            i += 1
+        }
+    } else if name == "dictionary_fuzzy_candidate" {
+        let i: u64 = 0
+        while i < n {
+            let t0 = std.perf.now_ns()
+            let res = k.ru_dict.suggest_fuzzy("веером", 6, 2, 3000)
+            let t1 = std.perf.now_ns()
+            total += t1 - t0
+            if res.len() > 0 && res.len() <= 6 && bench_has_word(res.clone(), "вечером") {
+                ok += 1
+            }
+            i += 1
+        }
+    } else if name == "dictionary_prefix_ru" {
+        let i: u64 = 0
+        while i < n {
+            let t0 = std.perf.now_ns()
+            let res = k.ru_dict.suggest_prefix("прив", 8)
+            let t1 = std.perf.now_ns()
+            total += t1 - t0
+            if res.len() >= 5 && res[0].starts_with("прив") {
+                ok += 1
+            }
+            i += 1
+        }
+    } else if name == "nextword_predict_ru" {
+        let i: u64 = 0
+        while i < n {
+            let t0 = std.perf.now_ns()
+            let res = k.ru_next.predict("я ", false, true, k.blocked.set.clone())
+            let t1 = std.perf.now_ns()
+            total += t1 - t0
+            match res {
+                .Some(ws) => if ws.len() >= 1 {
+                    ok += 1
+                },
+                .None => {}
+            }
+            i += 1
+        }
+    } else if name == "nextword_load_ru" {
+        let i: u64 = 0
+        while i < n {
+            let t0 = std.perf.now_ns()
+            let m = kb.nextword.load("data/ru_next_words.bin")
+            let t1 = std.perf.now_ns()
+            total += t1 - t0
+            match m {
+                .Some(model) => if model.words.len() == 60001 {
+                    ok += 1
+                },
+                .None => {}
+            }
+            i += 1
+        }
+    } else if name == "nextword_model_next" {
+        match k.ru_next.model {
+            .Some(model) => {
+                let i: u64 = 0
+                while i < n {
+                    let t0 = std.perf.now_ns()
+                    let res = model.next((.None, .Some("я")), 3, true, k.blocked.set.clone())
+                    let t1 = std.perf.now_ns()
+                    total += t1 - t0
+                    if res.len() >= 1 {
+                        ok += 1
+                    }
+                    i += 1
+                }
+            }
+            .None => {}
+        }
+    } else if name == "swipe_match_rabota" {
+        match ideal_trace(k, "работа") {
+            .Some(tr) => match k.ru_swipe {
+                .Some(sl) => {
+                    let right = tr.0[tr.0.len() - 1] > tr.0[0]
+                    let i: u64 = 0
+                    while i < n {
+                        let t0 = std.perf.now_ns()
+                        let res = kb.swipe.candidates(k.ru_dict, sl, tr.0.view_of(), tr.1.view_of(), false, right)
+                        let t1 = std.perf.now_ns()
+                        total += t1 - t0
+                        if res.len() > 0 && res[0] == "работа" {
+                            ok += 1
+                        }
+                        i += 1
+                    }
+                }
+                .None => {}
+            }
+            .None => {}
+        }
+    } else if name == "emoji_load_index" {
+        let kw = std.sys.Fs.read_text("data/emoji_keywords.tsv") catch {
+            std.sys.IoError { .. } => "",
+            std.Malformed { .. } => "",
+        }
+        let i: u64 = 0
+        while i < n {
+            let t0 = std.perf.now_ns()
+            let ix = kb.emoji.load_index(kw.clone())
+            let t1 = std.perf.now_ns()
+            total += t1 - t0
+            if ix.entries.len() > 1800 {
                 ok += 1
             }
             i += 1
