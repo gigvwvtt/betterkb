@@ -1276,6 +1276,9 @@ public class KeyboardView extends View {
                     }
                     if (k.kind == 13) {
                         longPressMagic = () -> {
+                            android.util.Log.d(TAG, "magic hold tracking=" + tracking
+                                    + " swiping=" + swiping + " opened=" + magicMenuOpened
+                                    + " ready=" + isReady());
                             if (tracking && !swiping && !magicMenuOpened && isReady()) {
                                 magicMenuOpened = true;
                                 feedback();

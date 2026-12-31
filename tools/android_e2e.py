@@ -451,14 +451,18 @@ def scenario_settings(kb, res, serial):
     time.sleep(0.4)
     shell("am start -n " + ACTIVITY + " >/dev/null", serial=serial)
     time.sleep(0.5)
+    focus_edit(serial=serial)
+    time.sleep(0.4)
     kb.try_refresh_geometry()
 
 
 def scenario_actions(kb, res, serial):
+    focus_edit(serial=serial)
+    time.sleep(0.5)
     kb.refresh_geometry()
     x, y = kb.xy(",")
-    shell("input swipe %d %d %d %d 450" % (x, y, x, y), serial=serial)
-    time.sleep(0.6)
+    shell("input swipe %d %d %d %d 600" % (x, y, x, y), serial=serial)
+    time.sleep(0.8)
     root = ui_dump(serial=serial)
     texts = [n.get("text") or "" for n in root.iter("node")]
     joined = "\n".join(texts)
