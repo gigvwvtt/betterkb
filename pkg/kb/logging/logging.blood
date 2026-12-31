@@ -54,6 +54,7 @@ pub struct Config {
     pub enabled: bool,
     pub level: Level,
     pub capacity: u64,
+    pub metrics_capacity: u64,
     pub file_path: str,
     pub max_file_bytes: u64,
     pub max_files: u64,
@@ -64,6 +65,7 @@ pub fn Config.disabled() -> Config {
         enabled: false,
         level: .Info,
         capacity: 256,
+        metrics_capacity: DEFAULT_METRICS_CAPACITY,
         file_path: "",
         max_file_bytes: 2 * 1024 * 1024,
         max_files: 5,
@@ -82,6 +84,7 @@ pub fn Config.with_file(c: Config, path: str) -> Config {
         enabled: c.enabled,
         level: c.level,
         capacity: c.capacity,
+        metrics_capacity: c.metrics_capacity,
         file_path: path.clone(),
         max_file_bytes: c.max_file_bytes,
         max_files: c.max_files,
@@ -93,6 +96,19 @@ pub fn Config.with_capacity(c: Config, capacity: u64) -> Config {
         enabled: c.enabled,
         level: c.level,
         capacity: if capacity == 0 { 256 } else { capacity },
+        metrics_capacity: c.metrics_capacity,
+        file_path: c.file_path.clone(),
+        max_file_bytes: c.max_file_bytes,
+        max_files: c.max_files,
+    }
+}
+
+pub fn Config.with_metrics(c: Config, capacity: u64) -> Config {
+    Config {
+        enabled: c.enabled,
+        level: c.level,
+        capacity: c.capacity,
+        metrics_capacity: if capacity == 0 { DEFAULT_METRICS_CAPACITY } else { capacity },
         file_path: c.file_path.clone(),
         max_file_bytes: c.max_file_bytes,
         max_files: c.max_files,
@@ -105,6 +121,7 @@ pub struct Log {
     pub capacity: u64,
     pub dropped: u64,
     pub total: u64,
+    pub metrics: Metrics,
     lines: Vec<str>,
 }
 
@@ -115,6 +132,7 @@ pub fn disabled() -> Log {
         capacity: 256,
         dropped: 0,
         total: 0,
+        metrics: metrics_disabled(),
         lines: Vec.new(),
     }
 }
@@ -124,6 +142,7 @@ pub fn configured(level: Level, capacity: u64) -> Log {
     l.enabled = true
     l.min_level = level
     l.capacity = if capacity == 0 { 256 } else { capacity }
+    l.metrics = metrics_configured(DEFAULT_METRICS_CAPACITY)
     l
 }
 
@@ -137,11 +156,15 @@ pub fn Log.enable(mut l: Log, level: Level, capacity: u64) {
     if capacity > 0 {
         l.capacity = capacity
     }
+    if !l.metrics.enabled {
+        Metrics.enable(mut l.metrics, DEFAULT_METRICS_CAPACITY)
+    }
 }
 
 pub fn Log.disable(mut l: Log) {
     l.enabled = false
     l.lines.clear()
+    Metrics.disable(mut l.metrics)
 }
 
 pub fn Log.clear(mut l: Log) {
@@ -246,6 +269,9 @@ fn record(mut l: Log, move line: str) {
     while l.lines.len() >= l.capacity {
         l.lines.drop_front(1)
         l.dropped += 1
+        if l.metrics.enabled {
+            Metrics.increment(mut l.metrics, "logging.dropped")
+        }
     }
     l.lines.push(line)
 }
@@ -256,6 +282,9 @@ pub fn Log.emit(mut l: Log, level: Level, target: str, event: str, fields: [Fiel
     }
     let line = format_event(level, target, event, fields)
     record(mut l, line)
+    if l.metrics.enabled {
+        Metrics.increment(mut l.metrics, "${target}.${event}")
+    }
     true
 }
 
@@ -266,6 +295,9 @@ pub fn Log.emit_with(mut l: Log, level: Level, target: str, event: str, fields: 
     let line = format_event(level, target, event, fields)
     l.total += 1
     sink(line)
+    if l.metrics.enabled {
+        Metrics.increment(mut l.metrics, "${target}.${event}")
+    }
     true
 }
 
@@ -325,6 +357,26 @@ pub fn Log.drain_text_max(mut l: Log, max_bytes: u64) -> str {
 
 pub fn Log.pending(l: Log) -> u64 {
     l.lines.len()
+}
+
+pub fn Log.metrics_enable(mut l: Log, capacity: u64) {
+    Metrics.enable(mut l.metrics, capacity)
+}
+
+pub fn Log.metrics_disable(mut l: Log) {
+    Metrics.disable(mut l.metrics)
+}
+
+pub fn Log.metrics_clear(mut l: Log) {
+    Metrics.clear(mut l.metrics)
+}
+
+pub fn Log.metrics_observe(mut l: Log, name: str, value: u64) {
+    Metrics.observe(mut l.metrics, name, value)
+}
+
+pub fn Log.metrics_snapshot(l: Log) -> str {
+    Metrics.format_text(l.metrics)
 }
 
 pub fn stamp_line(stamp: str, line: str) -> str {

@@ -62,3 +62,42 @@ pub fn bkb_log_drain(h: u64, mut out: [u8]) -> u64 {
     })
     write_out(text, mut out)
 }
+
+/// Enable/resize bounded event counters/histograms. Event metrics are
+/// recorded alongside the enabled debug log (`bkb_set_log`); capacity 0 keeps
+/// the default.
+@export("bkb_metrics_enable")
+pub fn bkb_metrics_enable(h: u64, capacity: u64) -> u64 {
+    if h == 0 {
+        return 0
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        kb.logging.Log.metrics_enable(mut e.k.log, capacity)
+        1
+    })
+}
+
+/// Reset counters/histograms for the next observation window.
+@export("bkb_metrics_clear")
+pub fn bkb_metrics_clear(h: u64) -> u64 {
+    if h == 0 {
+        return 0
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        kb.logging.Log.metrics_clear(mut e.k.log)
+        1
+    })
+}
+
+/// Snapshot metrics as newline-separated `metric name=... count=...` lines.
+/// Returns the full byte length; callers with smaller buffers read the prefix.
+@export("bkb_metrics_snapshot")
+pub fn bkb_metrics_snapshot(h: u64, mut out: [u8]) -> u64 {
+    if h == 0 || out.len() == 0 {
+        return 0
+    }
+    let text = std.hot.with_box_mut<Engine, str>(h, |mut e| -> str {
+        kb.logging.Log.metrics_snapshot(e.k.log)
+    })
+    write_out(text, mut out)
+}

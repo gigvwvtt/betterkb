@@ -1,0 +1,76 @@
+namespace kb.logging
+
+/// Structured observability configuration stub for future opt-in sinks.
+/// Existing CLI/Android paths still drive `Log`/`FileSink` directly; this type
+/// fixes the vocabulary so new sinks can be wired without changing call sites.
+@derive(Copy, Eq, Ord)
+pub enum SinkKind { Memory, File, Logcat }
+
+pub fn SinkKind.as_str(kind: SinkKind) -> str {
+    match kind {
+        .Memory => "memory",
+        .File => "file",
+        .Logcat => "logcat",
+    }
+}
+
+pub struct SinkSpec {
+    pub kind: SinkKind,
+    pub level: Level,
+    pub target: str,
+    pub enabled: bool,
+}
+
+pub struct ObservabilityConfig {
+    pub enabled: bool,
+    pub level: Level,
+    pub metrics_capacity: u64,
+    pub sinks: Vec<SinkSpec>,
+}
+
+pub fn observability_disabled() -> ObservabilityConfig {
+    ObservabilityConfig {
+        enabled: false,
+        level: .Info,
+        metrics_capacity: DEFAULT_METRICS_CAPACITY,
+        sinks: [],
+    }
+}
+
+/// Debug preset: memory ring plus an optional rotating file sink, all at debug
+/// level. Release builds keep `observability_disabled()`.
+pub fn observability_debug(file_path: str, metrics_capacity: u64) -> ObservabilityConfig {
+    let cfg = observability_disabled()
+    cfg.enabled = true
+    cfg.level = .Debug
+    cfg.metrics_capacity = if metrics_capacity == 0 { DEFAULT_METRICS_CAPACITY } else { metrics_capacity }
+    let sinks: Vec<SinkSpec> = []
+    sinks.push(SinkSpec { kind: .Memory, level: .Debug, target: "", enabled: true })
+    sinks.push(SinkSpec {
+        kind: .File,
+        level: .Debug,
+        target: file_path.clone(),
+        enabled: !file_path.is_empty(),
+    })
+    cfg.sinks = sinks
+    cfg
+}
+
+pub fn ObservabilityConfig.wants(c: ObservabilityConfig, level: Level) -> bool {
+    c.enabled && level.severity() >= c.level.severity()
+}
+
+pub fn ObservabilityConfig.sink_count(c: ObservabilityConfig) -> u64 {
+    c.sinks.len()
+}
+
+pub fn ObservabilityConfig.sink_enabled(c: ObservabilityConfig, kind: SinkKind) -> bool {
+    let i: u64 = 0
+    while i < c.sinks.len() {
+        if c.sinks[i].enabled && c.sinks[i].kind == kind {
+            return true
+        }
+        i += 1
+    }
+    false
+}

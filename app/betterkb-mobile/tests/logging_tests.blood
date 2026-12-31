@@ -47,6 +47,31 @@ test "bkb log level filters events and rejects unknown levels" {
     bkb_close(h)
 }
 
+test "bkb metrics track events and support clear and snapshot" {
+    let h = bkb_open("data", "ru")
+    assert h != 0u64
+    let snap = [0u8; 65536]
+    assert bkb_metrics_snapshot(h, mut snap) == 0u64
+    assert bkb_set_log(h, "debug", 64) == 1u64
+    assert bkb_metrics_enable(h, 8) == 1u64
+    let _ = bkb_tap(h, "п")
+    let _ = bkb_tap(h, "р")
+    let n = bkb_metrics_snapshot(h, mut snap)
+    assert n > 0u64
+    let text = std.text.from_utf8_slice(snap[0..n])?
+    assert text.contains("metric name=typing.tap count=2")
+    assert bkb_metrics_clear(h) == 1u64
+    assert bkb_metrics_snapshot(h, mut snap) == 0u64
+    let _ = bkb_tap(h, "и")
+    let m = bkb_metrics_snapshot(h, mut snap)
+    assert m > 0u64
+    let text2 = std.text.from_utf8_slice(snap[0..m])?
+    assert text2.contains("metric name=typing.tap count=1")
+    assert bkb_set_log(h, "off", 64) == 1u64
+    assert bkb_metrics_snapshot(h, mut snap) == 0u64
+    bkb_close(h)
+}
+
 test "bkb log drain respects output buffer and keeps remaining events" {
     let h = bkb_open("data", "ru")
     assert h != 0u64

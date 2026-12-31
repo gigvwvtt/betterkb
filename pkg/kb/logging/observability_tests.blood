@@ -1,0 +1,35 @@
+namespace kb.logging
+
+// Tests for the structured observability config seam reserved for future sinks.
+
+test "observability config defaults disabled and silent" {
+    let cfg = observability_disabled()
+    assert !cfg.enabled
+    assert cfg.sink_count() == 0
+    assert !cfg.wants(.Error)
+    assert !cfg.sink_enabled(.File)
+    assert cfg.metrics_capacity == DEFAULT_METRICS_CAPACITY
+}
+
+test "debug observability config enables memory and optional file sinks" {
+    let cfg = observability_debug("/tmp/bkb.log", 32)
+    assert cfg.enabled
+    assert cfg.wants(.Debug)
+    assert cfg.metrics_capacity == 32
+    assert cfg.sink_count() == 2
+    assert cfg.sink_enabled(.Memory)
+    assert cfg.sink_enabled(.File)
+    assert !cfg.sink_enabled(.Logcat)
+    assert SinkKind.File.as_str() == "file"
+    let memory_only = observability_debug("", 0)
+    assert memory_only.sink_count() == 2
+    assert !memory_only.sink_enabled(.File)
+    assert memory_only.metrics_capacity == DEFAULT_METRICS_CAPACITY
+}
+
+test "log config carries metrics capacity through combinators" {
+    let cfg = Config.with_metrics(Config.with_level(.Info), 16)
+    assert cfg.metrics_capacity == 16
+    let clamped = Config.with_metrics(cfg, 0)
+    assert clamped.metrics_capacity == DEFAULT_METRICS_CAPACITY
+}
