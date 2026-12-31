@@ -334,7 +334,12 @@ final class KeyboardTouchRouter {
     }
 
     public boolean onTouchEvent(MotionEvent event) {
-        if (!host.isReady()) return false;
+        if (!host.isReady()) {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                logPerf("touchIgnored notReady");
+            }
+            return false;
+        }
         float x = event.getX() - host.contentLeft();
         float y = event.getY();
         switch (event.getActionMasked()) {
@@ -381,6 +386,8 @@ final class KeyboardTouchRouter {
             resetTouch();
             return;
         }
+        logPerf("twoFingerStart pointers=" + event.getPointerCount()
+                + " downKey=" + downKeyIndex + " swiping=" + swiping);
         int otherIndex = actionIndex == 0 ? 1 : 0;
         int primaryId = event.getPointerId(otherIndex);
         int secondId = event.getPointerId(actionIndex);
@@ -858,7 +865,7 @@ final class KeyboardTouchRouter {
         if (swiping && !sideDeleteActive && holdDeleteOn && downKeyIndex >= 0
                 && dx < -sideDx && Math.abs(dy) < sideDy) {
             Engine.Key startKey = host.engine().layout().keys.get(downKeyIndex);
-            if (startKey.kind != 14) {
+            if (startKey.kind != 14 && startKey.kind != 5) {
                 cancelAccentTimer();
                 sideDeleteCandidate = true;
                 sideDeleteLastX = x;
@@ -882,15 +889,8 @@ final class KeyboardTouchRouter {
         }
         Engine.Key startKey = host.engine().layout().keys.get(downKeyIndex);
         if (startKey.kind == 5) {
-            if (sideDeleteCandidate || sideDeleteActive) {
-                if (pressedKeyIndex != -1) {
-                    pressedKeyIndex = -1;
-                    return true;
-                }
-                return false;
-            }
             float threshold = Math.max(28f * host.density(), host.contentWidth() * 0.06f);
-            if (!spaceSwipeSwitch && dx > threshold && dx > Math.abs(dy)) {
+            if (!spaceSwipeSwitch && Math.abs(dx) > threshold && Math.abs(dx) > Math.abs(dy)) {
                 spaceSwipeSwitch = true;
                 pressedKeyIndex = -1;
                 cancelAccentTimer();
@@ -991,13 +991,9 @@ final class KeyboardTouchRouter {
             return finishSlideModifier(x, y);
         }
         if (spaceSwipeSwitch) {
-            boolean addSpace = Boolean.TRUE.equals(
-                    host.engine().settings().get("swipeRightToAddSpace"));
             resetTouch();
-            if (addSpace && host.engine().sideFlick(false)) {
-                host.feedback();
-                host.afterChange();
-            }
+            host.feedback();
+            host.toggleLanguage();
             host.invalidate();
             return true;
         }
@@ -1281,15 +1277,23 @@ final class KeyboardTouchRouter {
 
     private void finishTap(int startKey, float x, float y) {
         int endKey = findKey(x, y);
-        boolean fire = endKey == startKey;
+        float dxUp = x - downX;
+        float dyUp = y - downY;
+        float tapSlop = Math.max(host.touchSlop(), 8f * host.density());
+        boolean withinSlop = Math.hypot(dxUp, dyUp) <= tapSlop;
+        boolean fire = endKey == startKey || withinSlop;
         if (!fire && host.isReady()) {
             Engine.Key k = host.engine().layout().keys.get(startKey);
             fire = (k.kind == 5 || k.kind == 6 || k.kind == 3 || k.kind == 2)
-                    && y >= host.stripHeight() && Math.abs(x - downX) < host.contentWidth() * 0.08f;
+                    && y >= host.stripHeight() && Math.abs(dxUp) < host.contentWidth() * 0.08f;
         }
         Engine.Key tapped = fire ? host.engine().layout().keys.get(startKey) : null;
         resetTouch();
-        if (tapped == null) return;
+        if (tapped == null) {
+            logPerf("tapDrop start=" + startKey + " end=" + endKey
+                    + " dx=" + dxUp + " dy=" + dyUp + " slop=" + tapSlop);
+            return;
+        }
         if (tapped.kind == 13) {
             host.feedback();
             host.toggleEmojiPanel();
