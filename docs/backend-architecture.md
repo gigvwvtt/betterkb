@@ -12,10 +12,11 @@ Backend состоит из трёх Blood-пакетов workspace: `pkg/kb` (�
 | Точка входа | Что делает |
 |---|---|
 | `app/betterkb/main.blood` | `main`, разбор `--data`, help/version/features/privacy/repl и вызов `dispatch_command` |
-| `app/betterkb/cli/commands.blood` | `dispatch_command` и обработчики `dict`, `suggest`, `next`, `swipe`, `autocorrect`, `emoji*`, `themes`, `fonts`, `languages`, `layout` |
+| `app/betterkb/cli/commands.blood` | `dispatch_command`; обработчики `dict`/`suggest`/`next`/`swipe`/`autocorrect` в `dict_commands.blood`, `emoji*`/`themes`/`fonts`/`languages`/`layout` в `catalog_commands.blood`, `bench` в `bench.blood` |
 | `app/betterkb-mobile/mobile.blood` | `Engine` с `Keyboard` и последним `ui_text` для дельты |
 | `app/betterkb-mobile/ffi/*.blood` | Экспорты `@export("bkb_*")`: lifecycle/state, input, candidates, dictionary, controls |
 | `pkg/kb/keyboard/state.blood` | `Keyboard` и публичные типы `kb.keyboard` |
+| `pkg/kb/keyboard/input_policy.blood` | Политика `InputType`, auto-caps/sentence start и регистр замен |
 | `pkg/kb/keyboard/loading.blood` | Загрузка `Keyboard` с диска, ленивые next-word модели, применение `state.txt` |
 
 Поток desktop: `data/` -> `kb.keyboard.load` -> `Keyboard` -> CLI/REPL/bench.
@@ -30,36 +31,53 @@ Backend состоит из трёх Blood-пакетов workspace: `pkg/kb` (�
 pkg/kb/
   package.blood
   text/        text, lang, accents
-  layout/      layout; row_logic/{text,filters,ranking}
-  dictionary/  dictionary, blocked, learn_guard, transfer
-  nextword/    nextword (RNW2), en_next (nwpv3)
+  layout/      layout, layout_builders; row_logic/{text,filters,ranking}
+  dictionary/  dictionary, word_index, dictionary_load, dictionary_suggest,
+               blocked, learn_guard, transfer
+  nextword/    nextword (RNW2), nextword_predict, nextword_learned,
+               en_next (nwpv3)
   swipe/       geometry, gesture, shape, matcher, ranking
   emoji/       emoji, ml_data, ml_net
   config/      settings, themes, extensions, persist, launcher, privacy
   assets/      jet, fonts, languages
-  editor/      editor, clipboard
-  keyboard/    state, loading, candidates, spatial, prediction, context_fix,
-               previous_word, typing, gestures, picker, dictionary_ops,
-               learning, clipboard, preferences
+  editor/      editor, editor_ops, clipboard
+  keyboard/    state, input_policy, loading, candidates, spatial, prediction,
+               context_fix, previous_word, typing, autocorrect, editing,
+               gestures, picker, dictionary_ops, learning, clipboard,
+               preferences
 ```
 
 `pkg/kb/keyboard` делит интеграцию по ответственностям:
 
-- `state` хранит типы, поля `Keyboard`, раскладку, сдвиг и политику поля.
+- `state` хранит типы, поля `Keyboard`, раскладку и общее состояние сессии;
+  `input_policy` изолирует `InputType`/caps-политику, `sentence_start`, сдвиг и
+  регистр замен.
 - `loading` единственный читает файлы данных и применяет сохранённое состояние.
 - `candidates` строит строку кандидатов: prefix, fuzzy, corrections, split и
   реранк. `spatial` ищет fuzzy-кандидатов по length-бакетам с маской букв,
   проверкой счётчиков символов и ограниченным DP по геометрии клавиш.
   `prediction` отвечает за next-word для RU и EN. `context_fix`
   предлагает замену предыдущего слова без немедленной правки текста.
-- `typing` обрабатывает нажатия, пробел, enter, backspace, autocorrect и
-  редакторные действия. `gestures` отвечает за свайпы, side-flick и цикл
-  пунктуации. `picker` выбирает кандидата по его типу (`CandidateKind`) и
-  циклит строку. `previous_word` хранит альтернативы уже введённого слова.
+- `typing` обрабатывает нажатия, пунктуацию, пробел и double-space, `autocorrect`
+  отвечает за замену текущего слова, а `editing` за backspace/enter, undo/redo,
+  trackpad, выделение, курсор и синхронизацию текста из хоста. `gestures`
+  отвечает за свайпы, side-flick и цикл пунктуации. `picker` выбирает кандидата
+  по его типу (`CandidateKind`) и циклит строку. `previous_word` хранит
+  альтернативы уже введённого слова.
 - `dictionary_ops` меняет пользовательские, выученные и заблокированные слова,
   включая конечный автомат swipe-up toggle. `learning` ведёт очередь
   отложенного автозаучивания. `clipboard` и `preferences` изолируют историю
   буфера и настройки/темы/расширения.
+
+`pkg/kb/dictionary` разделён по ответственностям: `dictionary` держит типы,
+индексный доступ и пользовательские слова, `word_index` — open-addressed
+индекс, `dictionary_load` — разбор и загрузку частотных файлов,
+`dictionary_suggest` — edit distance, префиксные и fuzzy-подсказки.
+`pkg/kb/nextword` делит RNW2-модель (`nextword`), контекст/предсказание
+(`nextword_predict`) и learned-пары с `NextWords` (`nextword_learned`).
+`pkg/kb/layout` отделяет геометрию и метрики (`layout`) от описаний
+раскладок (`layout_builders`), а `pkg/kb/editor` — базовый буфер от
+операций удаления/истории/буфера обмена (`editor_ops`).
 
 ## Границы и расширение
 
