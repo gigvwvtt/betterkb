@@ -36,7 +36,8 @@ pkg/kb/
                blocked, learn_guard, transfer
   nextword/    nextword (RNW2), nextword_predict, nextword_learned,
                en_next (nwpv3)
-  swipe/       geometry, gesture, shape, matcher, ranking
+  swipe/       geometry, gesture, shape, smoothing, matcher, rescue,
+               ranking
   emoji/       emoji, ml_data, ml_net
   config/      settings, themes, extensions, persist, launcher, privacy
   assets/      jet, fonts, languages
@@ -48,7 +49,8 @@ pkg/kb/
                clipboard,
                preferences
   logging/     logging (levels, fields, bounded Log ring), file_sink
-  eval/        autocorrect_corpus, autocorrect_scorecard (local evaluation)
+  eval/        autocorrect_corpus, autocorrect_scorecard, swipe_corpus,
+               swipe_scorecard (local evaluation)
 ```
 
 `pkg/kb/logging` — структурированный debug-лог: уровни `debug/info/warn/error`,
@@ -98,6 +100,12 @@ CLI включает его опциями `--log LEVEL` и `--log-file PATH`, A
   undo-redo хуки, чтобы обучение откатывалось точно и только через этот шов.
   Любая правка текста, ручной выбор кандидата, смена поля/языка/incognito
   увеличивает epoch и сбрасывает устаревшие receipts.
+
+`pkg/kb/eval` содержит локальный детерминированный корпус и scorecard для
+свайпа (`swipe_corpus`, `swipe_scorecard`), построенные только из собственных
+раскладок и частотных словарей. `pkg/kb/swipe/smoothing` оценивает джиттер
+трассы и мягко сглаживает шумные жесты, `pkg/kb/swipe/rescue` добавляет
+ограниченный fuzzy-rescue ниже основного geometric beam с порогом уверенности.
 
 `pkg/kb/dictionary` разделён по ответственностям: `dictionary` держит типы,
 индексный доступ и пользовательские слова, `word_index` — open-addressed

@@ -88,8 +88,8 @@ test "swipe corpus is deterministic and covers positives and OOV negatives" {
             }
         }
         assert same
-        let pos = 0
-        let neg = 0
+        let pos: u64 = 0
+        let neg: u64 = 0
         for x in a {
             if x.kind is .Positive {
                 pos += 1
@@ -99,8 +99,8 @@ test "swipe corpus is deterministic and covers positives and OOV negatives" {
         }
         assert pos == 138
         assert neg == 12
-        let en_pos = 0
-        let en_neg = 0
+        let en_pos: u64 = 0
+        let en_neg: u64 = 0
         for x in c {
             if x.kind is .Positive {
                 en_pos += 1
