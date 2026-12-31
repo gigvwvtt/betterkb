@@ -1,0 +1,257 @@
+namespace kb.emoji_ml
+
+/// Parsed Fleksy emoji data and the emoji prediction network from the en-US
+/// `.jet` language pack (see tools/extract_emoji_ml.py for asset extraction).
+pub struct EmojiEntry {
+    pub emoji: str,
+    pub keywords: Vec<str>,
+}
+
+pub struct EmojiDict {
+    pub entries: Vec<EmojiEntry>,
+}
+
+priv fn le32(data: Vec<u8>, pos: u64) -> Option<u32> {
+    if pos > data.len() || data.len() - pos < 4 {
+        return .None
+    }
+    let v = data[pos].to_u32()
+        | (data[pos + 1].to_u32() << 8)
+        | (data[pos + 2].to_u32() << 16)
+        | (data[pos + 3].to_u32() << 24)
+    .Some(v)
+}
+
+priv fn le64(data: Vec<u8>, pos: u64) -> Option<u64> {
+    if pos > data.len() || data.len() - pos < 8 {
+        return .None
+    }
+    let v = data[pos].to_u64()
+        | (data[pos + 1].to_u64() << 8)
+        | (data[pos + 2].to_u64() << 16)
+        | (data[pos + 3].to_u64() << 24)
+        | (data[pos + 4].to_u64() << 32)
+        | (data[pos + 5].to_u64() << 40)
+        | (data[pos + 6].to_u64() << 48)
+        | (data[pos + 7].to_u64() << 56)
+    .Some(v)
+}
+
+priv fn read_str(data: Vec<u8>, pos: u64, n: u64) -> Option<(str, u64)> {
+    if pos > data.len() || n > data.len() - pos {
+        return .None
+    }
+    let s = std.text.from_utf8_slice(data[pos..pos + n]) catch {
+        std.Malformed { .. } => return .None
+    }
+    .Some((s, pos + n))
+}
+
+/// Parse `emoji_dictionary.cereal`:
+///   u8 version=1, u64 count,
+///   count * { u64 emoji_len, emoji, u64 keyword_count, keyword_count * (u64 len, keyword) }.
+pub fn parse_dictionary(data: Vec<u8>) -> Option<EmojiDict> {
+    if data.len() < 9 || data[0] != 1 {
+        return .None
+    }
+    let .Some(count) = le64(data, 1) else { return .None }
+    let entries_out: Vec<EmojiEntry> = []
+    let pos: u64 = 9
+    for _ in 0..count {
+        let .Some(emoji_len) = le64(data, pos) else { return .None }
+        pos += 8
+        let .Some(emoji_pair) = read_str(data, pos, emoji_len) else { return .None }
+        let emoji = emoji_pair.0
+        pos = emoji_pair.1
+        let .Some(kw_count) = le64(data, pos) else { return .None }
+        pos += 8
+        let kws: Vec<str> = []
+        for _ in 0..kw_count {
+            let .Some(kw_len) = le64(data, pos) else { return .None }
+            pos += 8
+            let .Some(kw_pair) = read_str(data, pos, kw_len) else { return .None }
+            kws.push(kw_pair.0)
+            pos = kw_pair.1
+        }
+        entries_out.push(EmojiEntry { emoji: emoji, keywords: kws })
+    }
+    if pos != data.len() {
+        return .None
+    }
+    .Some(EmojiDict { entries: entries_out })
+}
+
+/// Parse `emoji_keywords.cereal`:
+///   u8 version=1, u64 count,
+///   count * { u64 emoji_len, emoji, u64 category_count,
+///             category_count * { u64 name_len, name, u64 keyword_count,
+///                               keyword_count * (u64 len, keyword) } }.
+/// Categories ("search", "suggestions") are flattened into `keywords`,
+/// keeping first-seen order and dropping duplicates within one emoji.
+pub fn parse_keywords(data: Vec<u8>) -> Option<EmojiDict> {
+    if data.len() < 9 || data[0] != 1 {
+        return .None
+    }
+    let .Some(count) = le64(data, 1) else { return .None }
+    let entries_out: Vec<EmojiEntry> = []
+    let pos: u64 = 9
+    for _ in 0..count {
+        let .Some(emoji_len) = le64(data, pos) else { return .None }
+        pos += 8
+        let .Some(emoji_pair) = read_str(data, pos, emoji_len) else { return .None }
+        let emoji = emoji_pair.0
+        pos = emoji_pair.1
+        let .Some(cat_count) = le64(data, pos) else { return .None }
+        pos += 8
+        let kws: Vec<str> = []
+        for _ in 0..cat_count {
+            let .Some(name_len) = le64(data, pos) else { return .None }
+            pos += 8
+            let .Some(name_pair) = read_str(data, pos, name_len) else { return .None }
+            pos = name_pair.1
+            let .Some(kw_count) = le64(data, pos) else { return .None }
+            pos += 8
+            for _ in 0..kw_count {
+                let .Some(kw_len) = le64(data, pos) else { return .None }
+                pos += 8
+                let .Some(kw_pair) = read_str(data, pos, kw_len) else { return .None }
+                pos = kw_pair.1
+                if !kws.contains(kw_pair.0) {
+                    kws.push(kw_pair.0)
+                }
+            }
+        }
+        entries_out.push(EmojiEntry { emoji: emoji, keywords: kws })
+    }
+    if pos != data.len() {
+        return .None
+    }
+    .Some(EmojiDict { entries: entries_out })
+}
+
+pub fn EmojiDict.len(d: EmojiDict) -> u64 {
+    d.entries.len()
+}
+
+pub fn EmojiDict.by_index(d: EmojiDict, idx: u64) -> Option<str> {
+    if idx >= d.entries.len() {
+        return .None
+    }
+    .Some(d.entries[idx].emoji.clone())
+}
+
+/// Exact keyword match (case-insensitive), preserving file order.
+pub fn EmojiDict.lookup_keyword(d: EmojiDict, query: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let q = kb.text.lower(query.trim())
+    if q.is_empty() {
+        return out
+    }
+    for e in d.entries {
+        if e.keywords.contains(q) {
+            out.push(e.emoji.clone())
+        }
+    }
+    out
+}
+
+/// Search emojis by keyword tokens: exact=3, prefix=2, substring=1; sorted by
+/// score then file order.
+pub fn EmojiDict.search(d: EmojiDict, query: str, limit: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    let tokens = kb.text.split_ws(kb.text.lower(query))
+    if tokens.is_empty() || limit == 0 {
+        return out
+    }
+    let scored: Vec<(i64, u64, str)> = []
+    let idx: u64 = 0
+    for e in d.entries {
+        let score: i64 = 0
+        for t in tokens {
+            let best: i64 = 0
+            for kw in e.keywords {
+                let s: i64 = 0
+                if kw == t {
+                    s = 3
+                } else if kw.starts_with(t) {
+                    s = 2
+                } else if kw.contains(t) {
+                    s = 1
+                }
+                if s > best {
+                    best = s
+                }
+            }
+            score += best
+        }
+        if score > 0 {
+            scored.push((score, idx, e.emoji.clone()))
+        }
+        idx += 1
+    }
+    scored.sort_by { a, b =>
+        if a.0 != b.0 {
+            if a.0 > b.0 { .Less } else { .Greater }
+        } else if a.1 < b.1 {
+            .Less
+        } else if a.1 > b.1 {
+            .Greater
+        } else {
+            .Equal
+        }
+    }
+    for item in scored {
+        if out.len() >= limit {
+            break
+        }
+        out.push(item.2.clone())
+    }
+    out
+}
+
+/// Input character vocabulary from `main_char_dictionary.txt` (char -> id).
+pub struct Vocab {
+    pub chars: Vec<str>,
+    pub by_cp: Map<u32, u64>,
+    pub by_str: Map<str, u64>,
+}
+
+pub fn parse_vocab(text: str) -> Option<Vocab> {
+    let chars: Vec<str> = []
+    let by_cp: Map<u32, u64> = Map.new()
+    let by_str: Map<str, u64> = Map.new()
+    for line in text.lines() {
+        if line.is_empty() {
+            continue
+        }
+        let tab = line.find("\t") ?? line.len()
+        if tab >= line.len() {
+            return .None
+        }
+        let ch = line[0..tab].clone()
+        let id_text = line[tab + 1..].clone()
+        let id = std.text.parse_u64(id_text.trim()) catch {
+            std.Malformed { .. } | std.Overflow { .. } => return .None
+        }
+        if id != chars.len() {
+            return .None
+        }
+        let cp: u32 = 0
+        for c in ch.chars() {
+            let first: u32 = c
+            cp = first
+            break
+        }
+        if by_cp.contains(cp) {
+            return .None
+        }
+        by_cp.insert(cp, id)
+        by_str.insert(ch.clone(), id)
+        chars.push(ch)
+    }
+    if chars.is_empty() {
+        return .None
+    }
+    .Some(Vocab { chars: chars, by_cp: by_cp, by_str: by_str })
+}
+

@@ -1,0 +1,168 @@
+namespace kb.editor
+
+// Clipboard history ring (WaveClipboard port): dedupe, pinning, expiry and clearing.
+
+// ---------------------------------------------------------------------------
+// Clipboard history (WaveClipboard)
+
+pub const CLIP_TTL_MS: i64 = 86400000
+
+pub struct ClipEntry {
+    pub text: str,
+    pub time: i64,
+    pub pinned: bool,
+}
+
+pub struct ClipboardHistory {
+    pub entries: Vec<ClipEntry>,
+    pub dismissed: str,
+}
+
+pub fn new_clipboard() -> ClipboardHistory {
+    ClipboardHistory { entries: [], dismissed: "" }
+}
+
+fn reorder_pinned(mut c: ClipboardHistory) {
+    let pinned_out: Vec<ClipEntry> = []
+    let unpinned_out: Vec<ClipEntry> = []
+    for e in c.entries {
+        let copy = ClipEntry { text: e.text.clone(), time: e.time, pinned: e.pinned }
+        if e.pinned {
+            pinned_out.push(copy)
+        } else {
+            unpinned_out.push(copy)
+        }
+    }
+    c.entries.clear()
+    for e in move pinned_out {
+        c.entries.push(e)
+    }
+    for e in move unpinned_out {
+        c.entries.push(e)
+    }
+}
+
+pub fn ClipboardHistory.remember(mut c: ClipboardHistory, text: str, time: i64) {
+    let trimmed = text.trim()
+    if trimmed.is_empty() || kb.text.char_count(text) > MAX_CLIP_LEN {
+        return
+    }
+    if text == c.dismissed {
+        return
+    }
+    let mut_idx: i64 = -1
+    let mut_pinned = false
+    for i in 0..c.entries.len() {
+        if c.entries[i].text == text {
+            mut_idx = i.to_i64()
+            mut_pinned = c.entries[i].pinned
+            break
+        }
+    }
+    if mut_idx == 0 {
+        return
+    }
+    // insert at front (existing item keeps its pinned flag)
+    let out: Vec<ClipEntry> = [ClipEntry { text: text.clone(), time: time, pinned: mut_pinned }]
+    for i in 0..c.entries.len() {
+        if i.to_i64() != mut_idx {
+            out.push(ClipEntry {
+                text: c.entries[i].text.clone(),
+                time: c.entries[i].time,
+                pinned: c.entries[i].pinned,
+            })
+        }
+    }
+    c.entries.clear()
+    for e in move out {
+        c.entries.push(e)
+    }
+    reorder_pinned(mut c)
+    while c.entries.len() > MAX_CLIPBOARD {
+        // Evict the oldest unpinned entry; pinned entries are never auto-evicted.
+        let evict_idx: i64 = -1
+        let i = c.entries.len()
+        while i > 0 {
+            let idx = i - 1
+            if !c.entries[idx].pinned {
+                evict_idx = idx.to_i64()
+                break
+            }
+            i -= 1
+        }
+        if evict_idx < 0 {
+            break
+        }
+        let kept: Vec<ClipEntry> = []
+        for j in 0..c.entries.len() {
+            if j.to_i64() != evict_idx {
+                kept.push(ClipEntry {
+                    text: c.entries[j].text.clone(),
+                    time: c.entries[j].time,
+                    pinned: c.entries[j].pinned,
+                })
+            }
+        }
+        c.entries.clear()
+        for e in move kept {
+            c.entries.push(e)
+        }
+    }
+}
+
+pub fn ClipboardHistory.set_pinned(mut c: ClipboardHistory, text: str, pinned: bool) -> bool {
+    let found = for i in 0..c.entries.len() {
+        if c.entries[i].text == text {
+            c.entries[i].pinned = pinned
+            break true
+        }
+    } else {
+        false
+    }
+    if found {
+        reorder_pinned(mut c)
+    }
+    found
+}
+
+pub fn ClipboardHistory.prune_expired(mut c: ClipboardHistory, now_ms: i64, ttl_ms: i64) {
+    let out: Vec<ClipEntry> = []
+    for e in c.entries {
+        if e.pinned || now_ms - e.time <= ttl_ms {
+            out.push(ClipEntry { text: e.text.clone(), time: e.time, pinned: e.pinned })
+        }
+    }
+    c.entries.clear()
+    for e in move out {
+        c.entries.push(e)
+    }
+}
+
+pub fn ClipboardHistory.delete(mut c: ClipboardHistory, text: str) {
+    c.dismissed = text.clone()
+    let out: Vec<ClipEntry> = []
+    for e in c.entries {
+        if e.text != text {
+            out.push(ClipEntry { text: e.text.clone(), time: e.time, pinned: e.pinned })
+        }
+    }
+    c.entries.clear()
+    for e in move out {
+        c.entries.push(e)
+    }
+}
+
+pub fn ClipboardHistory.clear(mut c: ClipboardHistory) {
+    if !c.entries.is_empty() {
+        c.dismissed = c.entries[0].text.clone()
+    }
+    c.entries.clear()
+}
+
+pub fn ClipboardHistory.all(c: ClipboardHistory) -> Vec<str> {
+    let out: Vec<str> = []
+    for e in c.entries {
+        out.push(e.text.clone())
+    }
+    out
+}

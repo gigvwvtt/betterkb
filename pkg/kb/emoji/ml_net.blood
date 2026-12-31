@@ -1,0 +1,403 @@
+namespace kb.emoji_ml
+
+// EmojiNet weight loader, tokenizer and GRU/Linear forward pass.
+
+/// Weights extracted from `emoji_net.pt` by tools/extract_emoji_ml.py.
+pub struct ModelWeights {
+    pub vocab_size: u64,
+    pub embed_dim: u64,
+    pub seq_len: u64,
+    pub max_chars: u64,
+    pub fc1_out: u64,
+    pub hidden: u64,
+    pub classes: u64,
+    pub embeddings: Vec<f64>,
+    pub fc1_w: Vec<f64>,
+    pub fc1_b: Vec<f64>,
+    pub gru_wih: Vec<f64>,
+    pub gru_whh: Vec<f64>,
+    pub gru_bih: Vec<f64>,
+    pub gru_bhh: Vec<f64>,
+    pub fc_out_w: Vec<f64>,
+    pub fc_out_b: Vec<f64>,
+}
+
+priv fn read_f32(data: Vec<u8>, pos: u64) -> f64 {
+    let bits = data[pos].to_u32()
+        | (data[pos + 1].to_u32() << 8)
+        | (data[pos + 2].to_u32() << 16)
+        | (data[pos + 3].to_u32() << 24)
+    let sign = bits >> 31
+    let exp = (bits >> 23) & 0xff
+    let mant = bits & 0x7fffff
+    let mag: f64 = if exp == 0 {
+        if mant == 0 {
+            0.0
+        } else {
+            mant.to_f64() * std.f64.exp2(-149.0)
+        }
+    } else if exp == 0xff {
+        0.0
+    } else {
+        (8388608.0 + mant.to_f64()) * std.f64.exp2(exp.to_f64() - 150.0)
+    }
+    if sign != 0 { -mag } else { mag }
+}
+
+priv fn take_floats(data: Vec<u8>, pos: u64, n: u64) -> Vec<f64> {
+    let out: Vec<f64> = []
+    let i: u64 = 0
+    while i < n {
+        out.push(read_f32(data, pos + i * 4))
+        i += 1
+    }
+    out
+}
+
+/// Parse `data/ml/emoji_net_weights.bin` ("BKEM" header + header dims + raw f32).
+pub fn parse_weights(data: Vec<u8>) -> Option<ModelWeights> {
+    if data.len() < 40 {
+        return .None
+    }
+    if !(data[0] == 66 && data[1] == 75 && data[2] == 69 && data[3] == 77) {
+        return .None
+    }
+    let .Some(version) = le32(data, 4) else { return .None }
+    if version != 1 {
+        return .None
+    }
+    let .Some(vocab_size) = le32(data, 8) else { return .None }
+    let .Some(embed_dim) = le32(data, 12) else { return .None }
+    let .Some(seq_len) = le32(data, 16) else { return .None }
+    let .Some(max_chars) = le32(data, 20) else { return .None }
+    let .Some(fc1_out) = le32(data, 24) else { return .None }
+    let .Some(hidden) = le32(data, 28) else { return .None }
+    let .Some(classes) = le32(data, 32) else { return .None }
+    let v = vocab_size.to_u64()
+    let ed = embed_dim.to_u64()
+    let sl = seq_len.to_u64()
+    let mc = max_chars.to_u64()
+    let f1 = fc1_out.to_u64()
+    let h = hidden.to_u64()
+    let cls = classes.to_u64()
+    if v == 0 || ed == 0 || sl == 0 || mc == 0 || f1 == 0 || h == 0 || cls == 0 {
+        return .None
+    }
+    let gru_in = ed * f1
+    let total = v * ed + f1 * mc + f1 + 3 * h * gru_in + 3 * h * h + 6 * h + cls * h + cls
+    if data.len() != 40 + total * 4 {
+        return .None
+    }
+    let pos: u64 = 40
+    let embeddings = take_floats(data, pos, v * ed)
+    pos += v * ed * 4
+    let fc1_w = take_floats(data, pos, f1 * mc)
+    pos += f1 * mc * 4
+    let fc1_b = take_floats(data, pos, f1)
+    pos += f1 * 4
+    let gru_wih = take_floats(data, pos, 3 * h * gru_in)
+    pos += 3 * h * gru_in * 4
+    let gru_whh = take_floats(data, pos, 3 * h * h)
+    pos += 3 * h * h * 4
+    let gru_bih = take_floats(data, pos, 3 * h)
+    pos += 3 * h * 4
+    let gru_bhh = take_floats(data, pos, 3 * h)
+    pos += 3 * h * 4
+    let fc_out_w = take_floats(data, pos, cls * h)
+    pos += cls * h * 4
+    let fc_out_b = take_floats(data, pos, cls)
+    .Some(ModelWeights {
+        vocab_size: v,
+        embed_dim: ed,
+        seq_len: sl,
+        max_chars: mc,
+        fc1_out: f1,
+        hidden: h,
+        classes: cls,
+        embeddings: embeddings,
+        fc1_w: fc1_w,
+        fc1_b: fc1_b,
+        gru_wih: gru_wih,
+        gru_whh: gru_whh,
+        gru_bih: gru_bih,
+        gru_bhh: gru_bhh,
+        fc_out_w: fc_out_w,
+        fc_out_b: fc_out_b,
+    })
+}
+
+pub struct EmojiModel {
+    pub weights: ModelWeights,
+    pub vocab: Vocab,
+    pub labels: Vec<str>,
+}
+
+pub fn new_model(move weights: ModelWeights, move vocab: Vocab, labels: Vec<str>) -> Option<EmojiModel> {
+    if weights.vocab_size != vocab.chars.len() {
+        return .None
+    }
+    if labels.len() < weights.classes {
+        return .None
+    }
+    let kept: Vec<str> = []
+    for i in 0..weights.classes {
+        kept.push(labels[i].clone())
+    }
+    .Some(EmojiModel { weights: weights, vocab: vocab, labels: kept })
+}
+
+pub fn load_weights(path: str) -> Option<ModelWeights> needs { std.sys.Fs } {
+    let data = std.sys.Fs.read(path) catch {
+        std.sys.IoError { .. } => return .None
+    }
+    parse_weights(data)
+}
+
+pub fn load_vocab(path: str) -> Option<Vocab> needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } | std.Malformed { .. } => return .None
+    }
+    parse_vocab(text)
+}
+
+pub fn load_dictionary(path: str) -> Option<EmojiDict> needs { std.sys.Fs } {
+    let data = std.sys.Fs.read(path) catch {
+        std.sys.IoError { .. } => return .None
+    }
+    parse_dictionary(data)
+}
+
+/// Load `emoji_keywords.cereal` (category/keyword format).
+pub fn load_keywords(path: str) -> Option<EmojiDict> needs { std.sys.Fs } {
+    let data = std.sys.Fs.read(path) catch {
+        std.sys.IoError { .. } => return .None
+    }
+    parse_keywords(data)
+}
+
+/// Load the complete emoji prediction model. Labels are the first `classes`
+/// emojis of `emoji_dictionary.cereal` (confirmed against libFleksy.so:
+/// forwardEmojiPrediction maps output index i through getEmoji(i)).
+pub fn load_model(weights_path: str, vocab_path: str, dict_path: str) -> Option<EmojiModel> needs { std.sys.Fs } {
+    let .Some(weights) = load_weights(weights_path) else { return .None }
+    let .Some(vocab) = load_vocab(vocab_path) else { return .None }
+    let .Some(dict) = load_dictionary(dict_path) else { return .None }
+    let labels: Vec<str> = []
+    for i in 0..dict.entries.len() {
+        if i >= weights.classes {
+            break
+        }
+        labels.push(dict.entries[i].emoji.clone())
+    }
+    new_model(move weights, move vocab, labels)
+}
+
+/// Tokenize context words into the model's [seq_len][max_chars] id grid.
+/// Mirrors ModelImpl::forwardEmojiPrediction: last 50 words, each truncated to
+/// its last 25 Unicode scalars, unknown chars map to id 0, remaining slots 0.
+pub fn EmojiModel.encode(m: EmojiModel, words: Vec<str>) -> Vec<u64> {
+    let cells = m.weights.seq_len * m.weights.max_chars
+    let ids: Vec<u64> = []
+    for _ in 0..cells {
+        ids.push(0)
+    }
+    let total = words.len()
+    let start = if total > m.weights.seq_len { total - m.weights.seq_len } else { 0 }
+    let slot: u64 = 0
+    let wi = start
+    while wi < total {
+        let word = words[wi]
+        let cps: Vec<u32> = []
+        for c in word.chars() {
+            let cp: u32 = c
+            cps.push(cp)
+        }
+        let n = cps.len()
+        let cstart = if n > m.weights.max_chars { n - m.weights.max_chars } else { 0 }
+        let ci: u64 = 0
+        while cstart + ci < n {
+            let cp = cps[cstart + ci]
+            let id = m.vocab.by_cp.lookup(cp) ?? 0
+            ids[slot * m.weights.max_chars + ci] = id
+            ci += 1
+        }
+        slot += 1
+        wi += 1
+    }
+    ids
+}
+
+priv fn sigmoid(x: f64) -> f64 {
+    if x >= 0.0 {
+        let e = std.f64.exp(-x)
+        1.0 / (1.0 + e)
+    } else {
+        let e = std.f64.exp(x)
+        e / (1.0 + e)
+    }
+}
+
+priv fn tanh(x: f64) -> f64 {
+    if x >= 0.0 {
+        let e = std.f64.exp(-2.0 * x)
+        (1.0 - e) / (1.0 + e)
+    } else {
+        let e = std.f64.exp(2.0 * x)
+        (e - 1.0) / (e + 1.0)
+    }
+}
+
+/// Forward pass of EmojiNet: Embedding(184,10) -> fc1(25->20)+ReLU ->
+/// view(200) -> GRU(200->64, 50 steps) -> fc_out(64->200) -> log_softmax.
+pub fn EmojiModel.forward_logprobs(m: EmojiModel, words: Vec<str>) -> Vec<f64> {
+    let ids = m.encode(words)
+    let ed = m.weights.embed_dim
+    let mc = m.weights.max_chars
+    let f1 = m.weights.fc1_out
+    let h = m.weights.hidden
+    let cls = m.weights.classes
+    let sl = m.weights.seq_len
+    let gru_in = ed * f1
+
+    let hidden_state: Vec<f64> = []
+    for _ in 0..h {
+        hidden_state.push(0.0)
+    }
+
+    let t: u64 = 0
+    while t < sl {
+        // Character embeddings -> permute [10,25] -> Linear(25->20) -> ReLU -> [200].
+        let word_vec: Vec<f64> = []
+        for _ in 0..gru_in {
+            word_vec.push(0.0)
+        }
+        let d: u64 = 0
+        while d < ed {
+            let o: u64 = 0
+            while o < f1 {
+                let acc: f64 = m.weights.fc1_b[o]
+                let c: u64 = 0
+                while c < mc {
+                    let id = ids[t * mc + c]
+                    let e = m.weights.embeddings[id * ed + d]
+                    acc += m.weights.fc1_w[o * mc + c] * e
+                    c += 1
+                }
+                if acc > 0.0 {
+                    word_vec[d * f1 + o] = acc
+                }
+                o += 1
+            }
+            d += 1
+        }
+
+        // GRU gates (PyTorch order: r, z, n).
+        let gi: Vec<f64> = []
+        let gh: Vec<f64> = []
+        let g: u64 = 0
+        while g < 3 * h {
+            let acc_i: f64 = m.weights.gru_bih[g]
+            let k: u64 = 0
+            while k < gru_in {
+                acc_i += m.weights.gru_wih[g * gru_in + k] * word_vec[k]
+                k += 1
+            }
+            let acc_h: f64 = m.weights.gru_bhh[g]
+            let j: u64 = 0
+            while j < h {
+                acc_h += m.weights.gru_whh[g * h + j] * hidden_state[j]
+                j += 1
+            }
+            gi.push(acc_i)
+            gh.push(acc_h)
+            g += 1
+        }
+        let next_h: Vec<f64> = []
+        let j: u64 = 0
+        while j < h {
+            let r = sigmoid(gi[j] + gh[j])
+            let z = sigmoid(gi[h + j] + gh[h + j])
+            let n = tanh(gi[2 * h + j] + r * gh[2 * h + j])
+            next_h.push((1.0 - z) * n + z * hidden_state[j])
+            j += 1
+        }
+        let copy_i: u64 = 0
+        while copy_i < h {
+            hidden_state[copy_i] = next_h[copy_i]
+            copy_i += 1
+        }
+        t += 1
+    }
+
+    let logits: Vec<f64> = []
+    let c: u64 = 0
+    while c < cls {
+        let acc: f64 = m.weights.fc_out_b[c]
+        let k: u64 = 0
+        while k < h {
+            acc += m.weights.fc_out_w[c * h + k] * hidden_state[k]
+            k += 1
+        }
+        logits.push(acc)
+        c += 1
+    }
+    let best: f64 = logits[0]
+    for v in logits {
+        if v > best {
+            best = v
+        }
+    }
+    let sum_exp: f64 = 0.0
+    for v in logits {
+        sum_exp += std.f64.exp(v - best)
+    }
+    let lse = best + std.f64.ln(sum_exp)
+    let out: Vec<f64> = []
+    for v in logits {
+        out.push(v - lse)
+    }
+    out
+}
+
+/// Top emoji predictions (emoji, log-probability), descending by probability.
+pub fn EmojiModel.predict(m: EmojiModel, words: Vec<str>, top: u64) -> Vec<(str, f64)> {
+    let out: Vec<(str, f64)> = []
+    if top == 0 || m.weights.classes == 0 {
+        return out
+    }
+    let lp = m.forward_logprobs(words)
+    let scored: Vec<(f64, u64)> = []
+    let n = if lp.len() < m.weights.classes { lp.len() } else { m.weights.classes }
+    for i in 0..n {
+        scored.push((lp[i], i))
+    }
+    scored.sort_by { a, b =>
+        if a.0 > b.0 {
+            .Less
+        } else if a.0 < b.0 {
+            .Greater
+        } else if a.1 < b.1 {
+            .Less
+        } else if a.1 > b.1 {
+            .Greater
+        } else {
+            .Equal
+        }
+    }
+    let count = if top < scored.len() { top } else { scored.len() }
+    for i in 0..count {
+        let item = scored[i]
+        out.push((m.labels[item.1].clone(), item.0))
+    }
+    out
+}
+
+
+/// |a - b| <= 0.001 for test expectations from the Python reference.
+pub fn close(a: f64, b: f64) -> bool {
+    let d = a - b
+    if d < 0.0 {
+        return -d <= 0.001
+    }
+    d <= 0.001
+}
