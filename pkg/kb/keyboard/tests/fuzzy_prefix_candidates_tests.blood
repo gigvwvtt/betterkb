@@ -1,0 +1,108 @@
+namespace kb.keyboard
+
+// Candidate-row integration tests for fuzzy-prefix gating, slot caps,
+// blocked words and the preserved logging/history hooks.
+
+fn fzc_has_word(words: Vec<str>, word: str) -> bool {
+    for w in words {
+        if w == word {
+            return true
+        }
+    }
+    false
+}
+
+test "fuzzy prefix candidate source runs only on weak exact completions" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let _ = st.set_bool("emoji_suggestions", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.insert_text(mut k, "прив")
+        assert k.candidates.len() >= kb.keyboard.FUZZY_PREFIX_WEAK_EXACT
+        for w in k.candidates {
+            assert kb.text.lower(w).starts_with("прив")
+        }
+    }
+}
+
+test "weak exact completions stay ahead of fuzzy prefix suggestions" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let _ = st.set_bool("emoji_suggestions", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.insert_text(mut k, "веер")
+        assert k.candidates[0] == "веером"
+        assert k.candidates[1] == "веера"
+        assert k.candidates.len() > 2
+        let i: u64 = 2
+        while i < k.candidates.len() {
+            assert !kb.text.lower(k.candidates[i]).starts_with("веер")
+            i += 1
+        }
+    }
+}
+
+test "layout-aware neighbor typo completes in the candidate row" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let _ = st.set_bool("emoji_suggestions", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .En)
+        kb.keyboard.insert_text(mut k, "jrtboard")
+        assert fzc_has_word(k.candidates, "keyboard")
+        kb.keyboard.insert_text(mut k, " qpqboard")
+        assert !fzc_has_word(k.candidates, "keyboard")
+    }
+}
+
+test "fuzzy prefix respects blocked words and guards accepted autocorrect" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let _ = st.set_bool("emoji_suggestions", false)
+        let ru = kb.keyboard.load("data", st.clone())?
+        kb.keyboard.set_language(mut ru, .Ru)
+        kb.keyboard.insert_text(mut ru, "веером")
+        assert fzc_has_word(ru.candidates, "вечером")
+        kb.keyboard.block_word(mut ru, "вечером")
+        assert !fzc_has_word(ru.candidates, "вечером")
+        assert ru.candidates.len() > 0
+        assert kb.keyboard.unblock_word(mut ru, "вечером")
+        assert fzc_has_word(ru.candidates, "вечером")
+
+        let long = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut long, .Ru)
+        kb.keyboard.insert_text(mut long, "пеиеключаттсч")
+        assert long.candidates.len() > 0
+        assert long.candidates[0] == "переключиться"
+        let _ = kb.keyboard.tap_key(mut long, "space")
+        assert kb.keyboard.text_of(long) == "переключиться "
+    }
+}
+
+test "fuzzy prefix candidate refresh keeps logs and rollback history" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let _ = st.set_bool("emoji_suggestions", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.enable_log(mut k, .Debug, 256)
+        kb.keyboard.insert_text(mut k, "веером")
+        assert fzc_has_word(k.candidates, "вечером")
+        let text = k.log.drain_text()
+        assert text.contains("src=candidates ev=refresh")
+        assert text.contains("fuzzy=")
+        assert text.contains("perf=")
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "вечером "
+        assert kb.keyboard.current_receipt(k) is .Some(_)
+        assert kb.keyboard.revert(mut k)
+        assert kb.keyboard.text_of(k) == "веером "
+    }
+}

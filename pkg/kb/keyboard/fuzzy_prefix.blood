@@ -1,0 +1,467 @@
+namespace kb.keyboard
+
+// Bounded typo-tolerant completion over the dictionary prefix buckets.
+// The first two characters come from the shared by_prefix2 buckets: a
+// two-level DP row over bucket keys prunes them by layout-weighted cost.
+// Candidate words then run a per-level DP where once the typed prefix is
+// consumed the remaining suffix is a free completion. Costs use the active
+// layout key geometry and the same spatial cost constants as tap scoring.
+// No full dictionary scan, no per-candidate geometry matrix, no QWERTY
+// assumptions outside the supplied layout.
+
+pub const FUZZY_PREFIX_MIN_LEN: u64 = 3
+pub const FUZZY_PREFIX_MAX_LEN: u64 = 24
+pub const FUZZY_PREFIX_WEAK_EXACT: u64 = 5
+pub const FUZZY_PREFIX_MAX_RESULTS: u64 = 20
+pub const FUZZY_PREFIX_ROW_SLOTS: u64 = 2
+pub const FUZZY_PREFIX_POPOVER_SLOTS: u64 = 4
+pub const FUZZY_PREFIX_BUCKET_COST_CAP: u64 = 14
+pub const FUZZY_PREFIX_EXACT_BUCKET_CAP: u64 = 320
+pub const FUZZY_PREFIX_VARIANT_BUCKET_CAP: u64 = 32
+pub const FUZZY_PREFIX_SCAN_CAP: u64 = 1536
+pub const FUZZY_PREFIX_ALPHA_MAX: u64 = 40
+
+pub struct FuzzyPrefixTrace {
+    pub candidates: Vec<(str, u64)>
+    pub budget: u64
+    pub buckets: u64
+    pub scanned: u64
+    pub pruned: u64
+    pub accepted: u64
+}
+
+struct FuzzyGeometry {
+    n: u64,
+    costs: Vec<u64>,
+    min_sub: u64,
+}
+
+pub fn fuzzy_prefix_budget(qlen: u64) -> u64 {
+    if qlen <= 3 {
+        SPATIAL_NORMAL_COST
+    } else if qlen <= 7 {
+        16
+    } else {
+        22
+    }
+}
+
+fn fuzzy_min_u64(a: u64, b: u64) -> u64 {
+    if a < b { a } else { b }
+}
+
+fn fuzzy_alpha_cp(d: kb.dictionary.Dict, idx: u64) -> u32 {
+    kb.text.lower_cp(kb.text.cp_index(d.alphabet, idx))
+}
+
+fn fuzzy_geometry(d: kb.dictionary.Dict, l: kb.layout.Layout) -> FuzzyGeometry {
+    let n = d.n_alpha
+    let costs: Vec<u64> = []
+    let total = n * n
+    let i0: u64 = 0
+    while i0 < total {
+        costs.push(SPATIAL_NORMAL_COST)
+        i0 += 1
+    }
+    if n == 0 || n > FUZZY_PREFIX_ALPHA_MAX {
+        return FuzzyGeometry { n: n, costs: costs, min_sub: 0 }
+    }
+    let xs: Vec<f64> = []
+    let ys: Vec<f64> = []
+    let ws: Vec<f64> = []
+    let hs: Vec<f64> = []
+    let has: Vec<bool> = []
+    let j: u64 = 0
+    while j < n {
+        xs.push(0.0)
+        ys.push(0.0)
+        ws.push(1.0)
+        hs.push(1.0)
+        has.push(false)
+        j += 1
+    }
+    for key in l.keys {
+        if key.kind is .Letter {
+            let cp = kb.text.cp_index(key.label, 0)
+            let idx = d.alpha_index(cp)
+            if idx >= 0 && idx.to_u64() < n {
+                let k = idx.to_u64()
+                xs[k] = key.x
+                ys[k] = key.y
+                ws[k] = key.width
+                hs[k] = key.height
+                has[k] = true
+            }
+        }
+    }
+    let min_sub = SPATIAL_NORMAL_COST
+    let a: u64 = 0
+    while a < n {
+        let b: u64 = 0
+        while b < n {
+            let bi = a * n + b
+            if a == b {
+                costs[bi] = 0
+            } else if has[a] && has[b] {
+                let w = (ws[a] + ws[b]) * 0.5
+                let h = (hs[a] + hs[b]) * 0.5
+                let dx = (xs[a] - xs[b]) / w
+                let dy = (ys[a] - ys[b]) / h
+                let d2 = dx * dx + dy * dy
+                let raw = (SPATIAL_ADJACENT_COST.to_f64() * d2).round().to_u64()
+                let c = if raw > SPATIAL_NORMAL_COST { SPATIAL_NORMAL_COST } else { raw }
+                costs[bi] = c
+                if c > 0 && c < min_sub {
+                    min_sub = c
+                }
+            } else {
+                costs[bi] = SPATIAL_NORMAL_COST
+            }
+            b += 1
+        }
+        a += 1
+    }
+    FuzzyGeometry { n: n, costs: costs, min_sub: min_sub }
+}
+
+fn fuzzy_sub_cost(g: FuzzyGeometry, d: kb.dictionary.Dict, a: u32, b: u32) -> u64 {
+    if a == b {
+        return 0
+    }
+    if g.n == 0 || g.n > FUZZY_PREFIX_ALPHA_MAX {
+        return SPATIAL_NORMAL_COST
+    }
+    let ia = d.alpha_index(a)
+    let ib = d.alpha_index(b)
+    if ia >= 0 && ib >= 0 {
+        let iu = ia.to_u64()
+        let ju = ib.to_u64()
+        if iu < g.n && ju < g.n {
+            return g.costs[iu * g.n + ju]
+        }
+    }
+    SPATIAL_NORMAL_COST
+}
+
+// Weighted OSA cost between the first two typed characters and a two-letter
+// prefix bucket key. Rows advance one bucket level at a time; the caller only
+// keeps keys inside the prefix budget.
+fn fuzzy_bucket_key_cost(d: kb.dictionary.Dict, g: FuzzyGeometry, qa: u32, qb: u32, ca: u32, cb: u32) -> u64 {
+    let indel = SPATIAL_INDEL_COST
+    let r0_0: u64 = 0
+    let r0_1 = indel
+    let r0_2 = indel * 2
+    let r1_0 = r0_0 + indel
+    let r1_1 = fuzzy_min_u64(r0_1 + indel, r1_0 + indel)
+    let s0 = fuzzy_sub_cost(g, d, qa, ca)
+    let cand = r0_0 + s0
+    if cand < r1_1 {
+        r1_1 = cand
+    }
+    let r1_2 = r0_2 + indel
+    let cand1 = r1_1 + indel
+    if cand1 < r1_2 {
+        r1_2 = cand1
+    }
+    let s1 = fuzzy_sub_cost(g, d, qb, ca)
+    let cand2 = r0_1 + s1
+    if cand2 < r1_2 {
+        r1_2 = cand2
+    }
+    let r2_0 = r1_0 + indel
+    let r2_1 = fuzzy_min_u64(r1_1 + indel, r2_0 + indel)
+    let s2 = fuzzy_sub_cost(g, d, qa, cb)
+    let cand3 = r1_0 + s2
+    if cand3 < r2_1 {
+        r2_1 = cand3
+    }
+    let r2_2 = r1_2 + indel
+    let cand4 = r2_1 + indel
+    if cand4 < r2_2 {
+        r2_2 = cand4
+    }
+    let s3 = fuzzy_sub_cost(g, d, qb, cb)
+    let cand5 = r1_1 + s3
+    if cand5 < r2_2 {
+        r2_2 = cand5
+    }
+    if qb == ca && qa == cb {
+        let tr = r0_0 + SPATIAL_TRANSPOSE_COST
+        if tr < r2_2 {
+            r2_2 = tr
+        }
+    }
+    r2_2
+}
+
+// Layout-weighted OSA cost matching the full typed query to a word prefix;
+// after the query is consumed, the rest of the word is a free completion.
+fn fuzzy_word_cost(d: kb.dictionary.Dict, g: FuzzyGeometry, q: [u32], qlen: u64, word: str, budget: u64) -> u64 {
+    let inf = budget + 1
+    let prev: [u64; 32] = [0; 32]
+    let prev2: [u64; 32] = [0; 32]
+    let cur: [u64; 32] = [0; 32]
+    let i0: u64 = 0
+    while i0 <= qlen {
+        let del = i0 * SPATIAL_INDEL_COST
+        let v = if del > budget { inf } else { del }
+        prev[i0] = v
+        prev2[i0] = v
+        i0 += 1
+    }
+    let prev_cp: u32 = 0
+    let j: u64 = 0
+    for ch in word.chars() {
+        let cp = kb.text.lower_cp(ch)
+        let jn = j + 1
+        let c0 = prev[0] + SPATIAL_INDEL_COST
+        cur[0] = if c0 > budget { inf } else { c0 }
+        let mut_min = cur[0]
+        let i: u64 = 1
+        while i <= qlen {
+            let mut_best = inf
+            let ins_add = if i == qlen { 0u64 } else { SPATIAL_INDEL_COST }
+            let ins = prev[i] + ins_add
+            if ins < mut_best {
+                mut_best = ins
+            }
+            let del = cur[i - 1] + SPATIAL_INDEL_COST
+            if del < mut_best {
+                mut_best = del
+            }
+            let sub = prev[i - 1] + fuzzy_sub_cost(g, d, q[i - 1], cp)
+            if sub < mut_best {
+                mut_best = sub
+            }
+            if jn >= 2 && i >= 2 && q[i - 1] == prev_cp && q[i - 2] == cp {
+                let tr = prev2[i - 2] + SPATIAL_TRANSPOSE_COST
+                if tr < mut_best {
+                    mut_best = tr
+                }
+            }
+            cur[i] = if mut_best > budget { inf } else { mut_best }
+            if cur[i] < mut_min {
+                mut_min = cur[i]
+            }
+            i += 1
+        }
+        if mut_min > budget {
+            return inf
+        }
+        let k: u64 = 0
+        while k <= qlen {
+            prev2[k] = prev[k]
+            prev[k] = cur[k]
+            k += 1
+        }
+        prev_cp = cp
+        j = jn
+    }
+    let dist = prev[qlen]
+    if dist <= budget { dist } else { inf }
+}
+
+fn fuzzy_bucket_less(a: (u64, u64, u64, u64), b: (u64, u64, u64, u64)) -> bool {
+    if a.0 != b.0 {
+        return a.0 < b.0
+    }
+    if a.1 != b.1 {
+        return a.1 < b.1
+    }
+    if a.2 != b.2 {
+        return a.2 < b.2
+    }
+    a.3 < b.3
+}
+
+fn fuzzy_found_less(a: (u64, u64, str), b: (u64, u64, str)) -> bool {
+    if a.0 != b.0 {
+        return a.0 < b.0
+    }
+    if a.1 != b.1 {
+        return a.1 > b.1
+    }
+    a.2 < b.2
+}
+
+pub fn fuzzy_prefix_suggest_traced(d: kb.dictionary.Dict, l: kb.layout.Layout, word: str, max_results: u64) -> FuzzyPrefixTrace {
+    let empty: Vec<(str, u64)> = []
+    let trace = FuzzyPrefixTrace {
+        candidates: empty
+        budget: 0
+        buckets: 0
+        scanned: 0
+        pruned: 0
+        accepted: 0
+    }
+    if max_results == 0 || word.is_empty() {
+        return trace
+    }
+    if d.alphabet == "*" || d.n_alpha == 0 || d.n_alpha > FUZZY_PREFIX_ALPHA_MAX {
+        return trace
+    }
+    let qlen = kb.text.char_count(word)
+    if qlen < FUZZY_PREFIX_MIN_LEN || qlen > FUZZY_PREFIX_MAX_LEN {
+        return trace
+    }
+    let lc = kb.text.lower(word.clone())
+    if !d.is_word_chars(lc.clone()) {
+        return trace
+    }
+    let budget = fuzzy_prefix_budget(qlen)
+    trace.budget = budget
+    let result_cap = if max_results > FUZZY_PREFIX_MAX_RESULTS { FUZZY_PREFIX_MAX_RESULTS } else { max_results }
+    let q: [u32; 32] = [0; 32]
+    let qmask: u64 = 0
+    let qi: u64 = 0
+    for ch in lc.chars() {
+        if qi < 32 {
+            let cp = kb.text.lower_cp(ch)
+            q[qi] = cp
+            let ai = d.alpha_index(cp)
+            if ai >= 0 && ai < 64 {
+                qmask |= 1u64 << ai.to_u64()
+            }
+        }
+        qi += 1
+    }
+    let geom = fuzzy_geometry(d, l.clone())
+    let bucket_budget = if budget > FUZZY_PREFIX_BUCKET_COST_CAP {
+        FUZZY_PREFIX_BUCKET_COST_CAP
+    } else {
+        budget
+    }
+    let qa = q[0]
+    let qb = q[1]
+    let n = d.n_alpha
+    let buckets: Vec<(u64, u64, u64, u64)> = []
+    let ai: u64 = 0
+    while ai < n {
+        let ca = fuzzy_alpha_cp(d, ai)
+        let bi: u64 = 0
+        while bi < n {
+            let bucket_index = ai * n + bi
+            if bucket_index < d.by_prefix2.len() {
+                let ids = d.by_prefix2[bucket_index].view_of()
+                if ids.len() > 0 {
+                    let cb = fuzzy_alpha_cp(d, bi)
+                    let cost = fuzzy_bucket_key_cost(d, geom, qa, qb, ca, cb)
+                    if cost <= bucket_budget {
+                        buckets.push((cost, ids[0], ai, bi))
+                    }
+                }
+            }
+            bi += 1
+        }
+        ai += 1
+    }
+    buckets.sort_by { a, b =>
+        if fuzzy_bucket_less(a, b) {
+            .Less
+        } else if fuzzy_bucket_less(b, a) {
+            .Greater
+        } else {
+            .Equal
+        }
+    }
+    let exact_ai = d.alpha_index(qa)
+    let exact_bi = d.alpha_index(qb)
+    let found: Vec<(u64, u64, str)> = []
+    let bidx: u64 = 0
+    while bidx < buckets.len() && trace.scanned < FUZZY_PREFIX_SCAN_CAP {
+        let b = buckets[bidx]
+        let bai = b.2
+        let bbi = b.3
+        let bucket_index = bai * n + bbi
+        let ids = d.by_prefix2[bucket_index].view_of()
+        let is_exact = exact_ai >= 0 && exact_bi >= 0 && bai.to_i64() == exact_ai && bbi.to_i64() == exact_bi
+        let bucket_cap = if is_exact { FUZZY_PREFIX_EXACT_BUCKET_CAP } else { FUZZY_PREFIX_VARIANT_BUCKET_CAP }
+        let bucket_scan: u64 = 0
+        while bucket_scan < bucket_cap && bucket_scan < ids.len() && trace.scanned < FUZZY_PREFIX_SCAN_CAP {
+            let id = ids[bucket_scan]
+            bucket_scan += 1
+            trace.scanned += 1
+            let e = d.entries[id]
+            if e.count == 0 && !e.user {
+                trace.pruned += 1
+                continue
+            }
+            if e.text == lc {
+                trace.pruned += 1
+                continue
+            }
+            if e.len < qlen {
+                let missing_len = qlen - e.len
+                if missing_len * SPATIAL_INDEL_COST > budget {
+                    trace.pruned += 1
+                    continue
+                }
+            }
+            if geom.min_sub > 0 && qmask != 0 {
+                let missing = std.u64.popcount(qmask & ~e.mask)
+                if missing * geom.min_sub > budget {
+                    trace.pruned += 1
+                    continue
+                }
+            }
+            let cost = fuzzy_word_cost(d, geom, q, qlen, e.text, budget)
+            if cost <= budget {
+                trace.accepted += 1
+                found.push((cost, e.count, e.text.clone()))
+            } else {
+                trace.pruned += 1
+            }
+        }
+        trace.buckets += 1
+        bidx += 1
+    }
+    found.sort_by { a, b =>
+        if fuzzy_found_less(a, b) {
+            .Less
+        } else if fuzzy_found_less(b, a) {
+            .Greater
+        } else {
+            .Equal
+        }
+    }
+    let out: Vec<(str, u64)> = []
+    let seen: Vec<str> = []
+    for x in found {
+        if out.len() >= result_cap {
+            break
+        }
+        let lower = x.2
+        let duplicate = false
+        for s in seen {
+            if s == lower {
+                duplicate = true
+                break
+            }
+        }
+        if duplicate {
+            continue
+        }
+        seen.push(lower.clone())
+        out.push((d.display_of(lower), x.0))
+    }
+    trace.candidates = out
+    trace
+}
+
+pub fn fuzzy_prefix_suggest(d: kb.dictionary.Dict, l: kb.layout.Layout, word: str, max_results: u64) -> Vec<(str, u64)> {
+    fuzzy_prefix_suggest_traced(d, l, word, max_results).candidates
+}
+
+pub fn keyboard_fuzzy_prefix_suggest_traced(k: Keyboard, word: str, max_results: u64) -> FuzzyPrefixTrace {
+    match k.lang {
+        .Ru => fuzzy_prefix_suggest_traced(k.ru_dict, layout(k), word, max_results)
+        .En => fuzzy_prefix_suggest_traced(k.en_dict, layout(k), word, max_results)
+    }
+}
+
+pub fn keyboard_fuzzy_prefix_suggest(k: Keyboard, word: str, max_results: u64) -> Vec<(str, u64)> {
+    match k.lang {
+        .Ru => fuzzy_prefix_suggest(k.ru_dict, layout(k), word, max_results)
+        .En => fuzzy_prefix_suggest(k.en_dict, layout(k), word, max_results)
+    }
+}

@@ -41,8 +41,8 @@ pkg/kb/
   config/      settings, themes, extensions, persist, launcher, privacy
   assets/      jet, fonts, languages
   editor/      editor, editor_ops, clipboard
-  keyboard/    state, input_policy, loading, candidates, spatial, prediction,
-               context_fix, previous_word, typing, autocorrect,
+  keyboard/    state, input_policy, loading, candidates, spatial, fuzzy_prefix,
+               prediction, context_fix, previous_word, typing, autocorrect,
                autocorrect_policy, autocorrect_guards, autocorrect_search,
                editing, gestures, picker, dictionary_ops, learning, history,
                clipboard,
@@ -69,6 +69,16 @@ CLI включает его опциями `--log LEVEL` и `--log-file PATH`, A
 - `candidates` строит строку кандидатов: prefix, fuzzy, corrections, split и
   реранк. `spatial` ищет fuzzy-кандидатов по length-бакетам с маской букв,
   проверкой счётчиков символов и ограниченным DP по геометрии клавиш.
+  `fuzzy_prefix` — отдельный источник typo-tolerant дополнений поверх общих
+  `by_prefix2`-бакетов: DP-строки по уровням префикса с бюджетом правок и
+  layout-weighted стоимостью из геометрии активной раскладки, свободный
+  суффикс после введённого префикса, жёсткие лимиты бакетов/сканирования и
+  `FuzzyPrefixTrace` со счётчиками. `candidates` вызывает его только при
+  слабом точном префиксе (<5 кандидатов), добавляет результат после точных
+  кандидатов; при наличии точных слотов оставляет для fuzzy не более 2 в
+  быстрой строке и 4 в popover, а без точных кандидатов ограничивает их
+  общим лимитом строки/popover. Fuzzy не обходит точное дополнение или
+  принятый autocorrect.
   `prediction` отвечает за next-word для RU и EN. `context_fix`
   предлагает замену предыдущего слова без немедленной правки текста.
 - `typing` обрабатывает нажатия, пунктуацию, пробел и double-space, `autocorrect`
