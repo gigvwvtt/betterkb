@@ -147,8 +147,7 @@ final class KeyboardTouchRouter {
     private boolean contextFixPressed = false;
     private final List<RectF> toolbarRects = new ArrayList<>();
     private int toolbarRectCount = 0;
-    private Engine.Layout cachedLayout;
-    private Engine.Key[] cachedKeys = new Engine.Key[0];
+    private final KeyHitCache keyHit = new KeyHitCache();
 
     KeyboardTouchRouter(Host host) {
         this.host = host;
@@ -206,16 +205,12 @@ final class KeyboardTouchRouter {
 
 
     private void syncLayoutKeys() {
-        Engine.Layout layout = host.engine().layout();
-        if (layout != cachedLayout) {
-            cachedLayout = layout;
-            cachedKeys = layout.keys.toArray(new Engine.Key[layout.keys.size()]);
-        }
+        keyHit.sync(host.engine().layout());
     }
 
     private Engine.Key keyAt(int index) {
         syncLayoutKeys();
-        return index >= 0 && index < cachedKeys.length ? cachedKeys[index] : null;
+        return keyHit.keyAt(index);
     }
 
     private int findKey(float px, float py) {
@@ -224,7 +219,7 @@ final class KeyboardTouchRouter {
         float ly = host.toLayoutY(py);
         syncLayoutKeys();
         boolean allowTopRows = host.panelMode() == PanelMode.LETTERS || host.panelShowsLetterKeys();
-        return KeyHit.find(cachedKeys, lx, ly, allowTopRows);
+        return keyHit.find(lx, ly, allowTopRows);
     }
 
     private int nearestLetterKey(float px, float py) {
@@ -238,20 +233,7 @@ final class KeyboardTouchRouter {
         if (!host.isReady() || px < 0f || px > host.contentWidth()) return -1;
         if (host.panelMode() != PanelMode.LETTERS && !host.panelShowsLetterKeys()) return -1;
         syncLayoutKeys();
-        int best = -1;
-        float bestD = Float.MAX_VALUE;
-        for (int i = 0; i < cachedKeys.length; i++) {
-            Engine.Key k = cachedKeys[i];
-            if (k == null || k.kind != 1) continue;
-            float dx = lx - k.x;
-            float dy = ly - k.y;
-            float d = dx * dx + dy * dy;
-            if (d < bestD) {
-                bestD = d;
-                best = i;
-            }
-        }
-        return bestD <= 110f * 110f ? best : -1;
+        return keyHit.nearestLetter(lx, ly);
     }
 
     private int candidateAt(float x, float y) {
