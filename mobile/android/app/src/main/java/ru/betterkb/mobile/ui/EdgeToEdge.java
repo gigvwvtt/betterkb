@@ -13,6 +13,14 @@ public final class EdgeToEdge {
     private EdgeToEdge() {}
 
     public static void apply(Activity activity, View root) {
+        apply(activity, root, false);
+    }
+
+    public static void applyWithIme(Activity activity, View root) {
+        apply(activity, root, true);
+    }
+
+    private static void apply(Activity activity, View root, boolean includeIme) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return;
         Window window = activity.getWindow();
         window.setDecorFitsSystemWindows(false);
@@ -26,8 +34,12 @@ public final class EdgeToEdge {
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             Insets bars = insets.getInsets(
                     WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            int bottomInset = bars.bottom;
+            if (includeIme) {
+                bottomInset = Math.max(bottomInset, insets.getInsets(WindowInsets.Type.ime()).bottom);
+            }
             v.setPadding(left + bars.left, top + bars.top,
-                    right + bars.right, bottom + bars.bottom);
+                    right + bars.right, bottom + bottomInset);
             return insets;
         });
         root.requestApplyInsets();
