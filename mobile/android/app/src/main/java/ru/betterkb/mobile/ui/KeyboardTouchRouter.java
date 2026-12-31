@@ -1123,6 +1123,7 @@ final class KeyboardTouchRouter {
             return false;
         }
         int delta = FlickGesture.delta(dyUp);
+        host.engine().expandCandidates();
         long t0 = System.nanoTime();
         if (delta < 0) {
             // Swipe up reverts autocorrection first, then toggles the kept
