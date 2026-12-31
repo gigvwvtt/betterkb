@@ -340,3 +340,21 @@ test "clip persistence roundtrips pinned state and reads legacy lines" {
         assert !k3.clipboard.entries[0].pinned
     }
 }
+
+test "incognito session flag is not persisted" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let k = kb.keyboard.load("data", st.clone()) catch {
+            std.sys.IoError { .. } => return,
+            std.Malformed { .. } => return,
+        }
+        kb.keyboard.set_incognito(mut k, true)
+        let text = kb.persist.serialize(k)
+        let k2 = kb.keyboard.load("data", st) catch {
+            std.sys.IoError { .. } => return,
+            std.Malformed { .. } => return,
+        }
+        assert kb.persist.apply(mut k2, text)
+        assert !k2.incognito
+    }
+}

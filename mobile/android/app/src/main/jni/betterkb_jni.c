@@ -63,8 +63,11 @@ extern uint64_t bkb_set_variant(uint64_t handle, const uint8_t *variant, size_t 
 extern uint64_t bkb_set_input(uint64_t handle, uint32_t input_type, uint32_t caps_mode, uint32_t ime_options);
 extern uint64_t bkb_set_setting(uint64_t handle, const uint8_t *key, size_t key_len, uint32_t on);
 extern uint64_t bkb_set_phonetic(uint64_t handle, uint32_t on);
+extern uint64_t bkb_set_incognito(uint64_t handle, uint32_t on);
 extern uint64_t bkb_add_word(uint64_t handle, const uint8_t *word, size_t word_len);
 extern uint64_t bkb_remove_word(uint64_t handle, const uint8_t *word, size_t word_len);
+extern uint64_t bkb_remove_learned_word(uint64_t handle, const uint8_t *word, size_t word_len);
+extern uint64_t bkb_clear_learned_words(uint64_t handle);
 extern uint64_t bkb_block_word(uint64_t handle, const uint8_t *word, size_t word_len);
 extern uint64_t bkb_unblock_word(uint64_t handle, const uint8_t *word, size_t word_len);
 extern uint64_t bkb_remember_clip(uint64_t handle, const uint8_t *text, size_t text_len, int64_t time);
@@ -465,12 +468,30 @@ JNIEXPORT jint JNICALL JNI_FN(nativeSetPhonetic)(JNIEnv *env, jclass cls, jlong 
     return (jint)r;
 }
 
+JNIEXPORT jint JNICALL JNI_FN(nativeSetIncognito)(JNIEnv *env, jclass cls, jlong handle, jint on) {
+    (void)env; (void)cls; ensure_thread();
+    uint64_t r = bkb_set_incognito((uint64_t)handle, on ? 1u : 0u);
+    check_trap("bkb_set_incognito");
+    return (jint)r;
+}
+
 JNIEXPORT jint JNICALL JNI_FN(nativeAddWord)(JNIEnv *env, jclass cls, jlong handle, jbyteArray word) {
     (void)cls; return (jint)with_bytes(env, handle, word, bkb_add_word, "bkb_add_word");
 }
 
 JNIEXPORT jint JNICALL JNI_FN(nativeRemoveWord)(JNIEnv *env, jclass cls, jlong handle, jbyteArray word) {
     (void)cls; return (jint)with_bytes(env, handle, word, bkb_remove_word, "bkb_remove_word");
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeRemoveLearnedWord)(JNIEnv *env, jclass cls, jlong handle, jbyteArray word) {
+    (void)cls; return (jint)with_bytes(env, handle, word, bkb_remove_learned_word, "bkb_remove_learned_word");
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeClearLearnedWords)(JNIEnv *env, jclass cls, jlong handle) {
+    (void)env; (void)cls; ensure_thread();
+    uint64_t r = bkb_clear_learned_words((uint64_t)handle);
+    check_trap("bkb_clear_learned_words");
+    return (jint)r;
 }
 
 JNIEXPORT jint JNICALL JNI_FN(nativeBlockWord)(JNIEnv *env, jclass cls, jlong handle, jbyteArray word) {

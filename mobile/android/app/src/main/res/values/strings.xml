@@ -107,6 +107,11 @@
     <string name="action_one_handed_right">One-handed: right</string>
     <string name="action_one_handed_full">Full width</string>
     <string name="action_settings">Settings</string>
+    <string name="action_incognito_on">Incognito: ON</string>
+    <string name="action_incognito_off">Incognito: OFF</string>
+    <string name="incognito_indicator">Incognito</string>
+    <string name="feedback_incognito_on">Incognito on</string>
+    <string name="feedback_incognito_off">Incognito off</string>
     <string name="themes_not_loaded">Themes not loaded</string>
     <string name="themes_title">Fleksy themes (%1$d)</string>
     <string name="theme_search_hint">Search themes…</string>
@@ -159,6 +164,12 @@
     <string name="dictionary_file_missing">File not found in %1$s</string>
     <string name="dictionary_imported">Imported: %1$d</string>
     <string name="dictionary_files">Files: %1$s</string>
+    <string name="learned_words_count">Learned words: %1$d</string>
+    <string name="learned_words_button">Learned words</string>
+    <string name="learned_words_title">Learned words (%1$d)</string>
+    <string name="learned_words_empty">No learned words</string>
+    <string name="learned_words_delete">Delete</string>
+    <string name="learned_words_clear_all">Clear all</string>
 
     <!-- Candidate long-press popover -->
     <string name="candidate_popover_title">Candidates</string>

@@ -187,19 +187,26 @@ public final class UiDialogs {
             items.add(new String[]{("off".equals(current) ? "✓ " : "")
                     + c.getString(R.string.action_one_handed_full), "one_handed_full"});
         }
+        if (e != null && e.isOpen() && e.flag("flag_incognito")) {
+            items.add(new String[]{c.getString(e.incognito()
+                    ? R.string.action_incognito_on : R.string.action_incognito_off), "incognito"});
+        }
         items.add(new String[]{c.getString(R.string.action_settings), "settings"});
         for (String[] item : items) {
-            boolean primary = "settings".equals(item[1]);
-            TextView row = button(c, item[0], primary ? ac : btn, readable(primary ? ac : btn, fg));
+            final String action = item[1];
+            boolean highlight = action.equals("settings")
+                    || (action.equals("incognito") && e != null && e.incognito());
+            TextView row = button(c, item[0], highlight ? ac : btn,
+                    readable(highlight ? ac : btn, fg));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.topMargin = (int) dp(c, 4);
             row.setOnClickListener(v -> {
                 dialog.dismiss();
-                String action = item[1];
                 if ("one_handed_left".equals(action)) kv.setOneHandedSide("left");
                 else if ("one_handed_right".equals(action)) kv.setOneHandedSide("right");
                 else if ("one_handed_full".equals(action)) kv.setOneHandedSide("off");
+                else if ("incognito".equals(action)) kv.toggleIncognito();
                 else kv.openAction(action);
             });
             root.addView(row, lp);
@@ -1054,6 +1061,27 @@ public final class UiDialogs {
         info.setPadding(0, (int) dp(c, 6), 0, (int) dp(c, 6));
         root.addView(info);
 
+        final TextView learnedInfo = new TextView(c);
+        final Runnable refreshLearned = () -> {
+            if (e.flag("flag_incognito")) {
+                learnedInfo.setText(c.getString(R.string.learned_words_count, e.learnedWords().size()));
+            }
+        };
+        if (e.flag("flag_incognito")) {
+            learnedInfo.setTextColor(fg & 0xCCFFFFFF);
+            learnedInfo.setTextSize(12.5f);
+            refreshLearned.run();
+            root.addView(learnedInfo);
+            TextView learnedBtn = button(c, c.getString(R.string.learned_words_button),
+                    t.buttonBg, readable(t.buttonBg, fg));
+            learnedBtn.setOnClickListener(v -> showLearnedWords(c, kv, () -> {
+                updateDictionaryInfo(c, info, e);
+                refreshLearned.run();
+                if (kv != null) kv.invalidate();
+            }));
+            root.addView(learnedBtn, wrapParams(c, 6));
+        }
+
         EditText input = new EditText(c);
         input.setHint(R.string.dictionary_input_hint);
         input.setTextColor(fg);
@@ -1142,6 +1170,95 @@ public final class UiDialogs {
                 readable(t.buttonBg, fg));
         close.setOnClickListener(v -> dialog.dismiss());
         root.addView(close, wrapParams(c, 10));
+        dialog.setContentView(root);
+        styleDialog(dialog, t);
+        showDialog(dialog, c, kv);
+    }
+
+    public static void showLearnedWords(Context c, KeyboardView kv) {
+        showLearnedWords(c, kv, null);
+    }
+
+    private static void showLearnedWords(Context c, KeyboardView kv, Runnable onChanged) {
+        final Engine e = resolveDictionaryEngine(c, kv);
+        if (e == null || !e.isOpen()) return;
+        Engine.Theme t = e.theme();
+        int bg = bgColor(t), fg = fgColor(t), ac = accent(t);
+        Dialog dialog = new Dialog(c);
+        LinearLayout root = new LinearLayout(c);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding((int) dp(c, 14), (int) dp(c, 12), (int) dp(c, 14), (int) dp(c, 12));
+        GradientDrawable bgd = new GradientDrawable();
+        bgd.setColor(bg);
+        bgd.setCornerRadius(dp(c, 16));
+        root.setBackground(bgd);
+
+        TextView title = new TextView(c);
+        title.setTextColor(fg);
+        title.setTextSize(18f);
+        root.addView(title);
+
+        LinearLayout listBox = new LinearLayout(c);
+        listBox.setOrientation(LinearLayout.VERTICAL);
+        ScrollView scroll = new ScrollView(c);
+        scroll.addView(listBox);
+        LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, (int) dp(c, 300));
+        scroll.setLayoutParams(scrollLp);
+        root.addView(scroll);
+
+        final Runnable[] refresh = new Runnable[1];
+        refresh[0] = () -> {
+            List<String> words = new ArrayList<>(e.learnedWords());
+            title.setText(c.getString(R.string.learned_words_title, words.size()));
+            listBox.removeAllViews();
+            if (words.isEmpty()) {
+                TextView empty = new TextView(c);
+                empty.setText(R.string.learned_words_empty);
+                empty.setTextColor(fg & 0xCCFFFFFF);
+                empty.setTextSize(13f);
+                listBox.addView(empty);
+            }
+            for (String w : words) {
+                LinearLayout row = new LinearLayout(c);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                TextView label = new TextView(c);
+                label.setText(w);
+                label.setTextColor(fg);
+                label.setTextSize(14f);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                lp.topMargin = (int) dp(c, 4);
+                row.addView(label, lp);
+                TextView del = button(c, c.getString(R.string.learned_words_delete),
+                        t.buttonBg, readable(t.buttonBg, fg));
+                del.setTextSize(12f);
+                del.setOnClickListener(v -> {
+                    e.removeLearnedWord(w);
+                    if (kv != null) kv.invalidate();
+                    if (onChanged != null) onChanged.run();
+                    refresh[0].run();
+                });
+                row.addView(del, wrapParams(c, 4));
+                listBox.addView(row);
+            }
+        };
+        refresh[0].run();
+
+        TextView clear = button(c, c.getString(R.string.learned_words_clear_all),
+                ac, readable(ac, 0xFFFFFFFF));
+        clear.setOnClickListener(v -> {
+            e.clearLearnedWords();
+            if (kv != null) kv.invalidate();
+            if (onChanged != null) onChanged.run();
+            refresh[0].run();
+        });
+        root.addView(clear, wrapParams(c, 10));
+        TextView close = button(c, c.getString(R.string.dialog_close), t.buttonBg,
+                readable(t.buttonBg, fg));
+        close.setOnClickListener(v -> dialog.dismiss());
+        root.addView(close, wrapParams(c, 4));
+
         dialog.setContentView(root);
         styleDialog(dialog, t);
         showDialog(dialog, c, kv);

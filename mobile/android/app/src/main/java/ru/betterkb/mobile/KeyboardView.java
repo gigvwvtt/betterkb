@@ -566,13 +566,24 @@ public class KeyboardView extends View {
         invalidate();
     }
 
+    public void toggleIncognito() {
+        if (!isReady()) return;
+        boolean on = !engine.incognito();
+        if (engine.setIncognito(on)) {
+            showFeedback(getContext().getString(on
+                    ? R.string.feedback_incognito_on : R.string.feedback_incognito_off));
+            updateAccessibilitySummary();
+            invalidate();
+        }
+    }
+
     public void insertText(String value) {
         if (!isReady()) return;
         if (engine.insertText(value)) afterChange();
     }
 
     public void rememberClip(String value) {
-        if (isReady()) engine.rememberClip(value);
+        if (isReady() && !engine.incognito()) engine.rememberClip(value);
     }
 
     public void setClipboardText(String value) {
@@ -1095,7 +1106,18 @@ public class KeyboardView extends View {
 
         // Candidate row.
         float cx = 6f * density;
-        float limit = width - 6f * density;
+        float rightLimit = width - 6f * density;
+        float limit = rightLimit;
+        boolean showIncognito = engine.flag("flag_incognito") && engine.incognito();
+        String incognitoLabel = showIncognito
+                ? getContext().getString(R.string.incognito_indicator) : "";
+        float incognitoW = 0f;
+        if (showIncognito) {
+            textPaint.setTypeface(boldFont);
+            textPaint.setTextSize(12f * density);
+            incognitoW = textPaint.measureText(incognitoLabel) + 14f * density;
+            limit = rightLimit - incognitoW - 4f * density;
+        }
         textPaint.setTypeface(keyFont);
         textPaint.setTextAlign(Paint.Align.LEFT);
         textPaint.setTextSize(17f * density);
@@ -1158,6 +1180,20 @@ public class KeyboardView extends View {
                 drawCenteredLeft(canvas, fixLabel, r.left + 10f * density, r.centerY(), textPaint);
                 canvas.restore();
             }
+        }
+        if (showIncognito) {
+            float left = rightLimit - incognitoW;
+            RectF ir = new RectF(left, top + 2f * density, rightLimit, bottom - 2f * density);
+            int pill = solidOrFallback(theme.actionBg,
+                    ThemeRoles.keycapFallback(surface, theme.keyFg, darkSurface), surface);
+            fill.setColor(pill);
+            canvas.drawRoundRect(ir, radius, radius, fill);
+            textPaint.setTypeface(boldFont);
+            textPaint.setTextSize(12f * density);
+            textPaint.setTextAlign(Paint.Align.CENTER);
+            textPaint.setColor(readableOn(pill, theme.actionFg, theme));
+            textPaint.setAlpha(255);
+            drawCentered(canvas, incognitoLabel, ir.centerX(), ir.centerY(), textPaint);
         }
         textPaint.setAlpha(255);
     }

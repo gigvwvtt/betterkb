@@ -107,6 +107,11 @@
     <string name="action_one_handed_right">Одной рукой: справа</string>
     <string name="action_one_handed_full">На всю ширину</string>
     <string name="action_settings">Настройки</string>
+    <string name="action_incognito_on">Инкогнито: ВКЛ</string>
+    <string name="action_incognito_off">Инкогнито: ВЫКЛ</string>
+    <string name="incognito_indicator">Инкогнито</string>
+    <string name="feedback_incognito_on">Инкогнито включено</string>
+    <string name="feedback_incognito_off">Инкогнито выключено</string>
     <string name="themes_not_loaded">Темы не загружены</string>
     <string name="themes_title">Темы Fleksy (%1$d)</string>
     <string name="theme_search_hint">Поиск темы…</string>
@@ -159,6 +164,12 @@
     <string name="dictionary_file_missing">Файл не найден в %1$s</string>
     <string name="dictionary_imported">Импортировано: %1$d</string>
     <string name="dictionary_files">Файлы: %1$s</string>
+    <string name="learned_words_count">Выученные слова: %1$d</string>
+    <string name="learned_words_button">Выученные слова</string>
+    <string name="learned_words_title">Выученные слова (%1$d)</string>
+    <string name="learned_words_empty">Выученных слов нет</string>
+    <string name="learned_words_delete">Удалить</string>
+    <string name="learned_words_clear_all">Очистить все</string>
 
     <!-- Candidate long-press popover -->
     <string name="candidate_popover_title">Кандидаты</string>

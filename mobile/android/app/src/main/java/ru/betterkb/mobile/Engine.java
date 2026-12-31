@@ -168,11 +168,13 @@ public final class Engine implements AutoCloseable {
     private int selStart = 0, selEnd = 0;
     private boolean allowSwipe = true;
     private boolean phonetic = false;
+    private volatile boolean incognito = false;
     private String perf = "";
     private final List<String> candidates = new ArrayList<>();
     private final List<String> clipboard = new ArrayList<>();
     private final List<ClipboardEntry> clipboardEntries = new ArrayList<>();
     private final List<String> userWords = new ArrayList<>();
+    private final List<String> learnedWords = new ArrayList<>();
     private final List<String> blockedWords = new ArrayList<>();
     private final List<String> extensions = new ArrayList<>();
     private final List<LauncherApp> launcher = new ArrayList<>();
@@ -328,6 +330,7 @@ public final class Engine implements AutoCloseable {
             selEnd = o.optInt("sel_end", selEnd);
             allowSwipe = o.optBoolean("allow_swipe", true);
             phonetic = o.optBoolean("phonetic", false);
+            incognito = o.optBoolean("incognito", false);
             perf = o.optString("perf", "");
             systemClipboard = o.optString("system_clipboard", "");
             candidates.clear();
@@ -363,6 +366,11 @@ public final class Engine implements AutoCloseable {
             JSONArray uw = o.optJSONArray("user_words");
             if (uw != null) {
                 for (int i = 0; i < uw.length(); i++) userWords.add(uw.optString(i));
+            }
+            learnedWords.clear();
+            JSONArray lw = o.optJSONArray("learned_words");
+            if (lw != null) {
+                for (int i = 0; i < lw.length(); i++) learnedWords.add(lw.optString(i));
             }
             blockedWords.clear();
             JSONArray bw = o.optJSONArray("blocked");
@@ -484,11 +492,13 @@ public final class Engine implements AutoCloseable {
     public List<String> clipboard() { return clipboard; }
     public List<ClipboardEntry> clipboardEntries() { return clipboardEntries; }
     public List<String> userWords() { return userWords; }
+    public List<String> learnedWords() { return learnedWords; }
     public List<String> blockedWords() { return blockedWords; }
     public List<String> extensions() { return extensions; }
     public List<LauncherApp> launcher() { return launcher; }
     public Map<String, Boolean> settings() { return settings; }
     public boolean flag(String key) { return Boolean.TRUE.equals(settings.get(key)); }
+    public boolean incognito() { return incognito; }
     public String systemClipboard() { return systemClipboard; }
     public Theme theme() { return theme; }
     public Layout layout() { return layout; }
@@ -962,6 +972,12 @@ public final class Engine implements AutoCloseable {
         return r;
     }
 
+    public boolean setIncognito(boolean on) {
+        boolean r = nativeEngine.setIncognito(on);
+        if (r) refresh();
+        return r;
+    }
+
     public boolean addWord(String word) {
         boolean r = nativeEngine.addWord(word);
         if (r) act();
@@ -970,6 +986,18 @@ public final class Engine implements AutoCloseable {
 
     public boolean removeWord(String word) {
         boolean r = nativeEngine.removeWord(word);
+        if (r) act();
+        return r;
+    }
+
+    public boolean removeLearnedWord(String word) {
+        boolean r = nativeEngine.removeLearnedWord(word);
+        if (r) act();
+        return r;
+    }
+
+    public boolean clearLearnedWords() {
+        boolean r = nativeEngine.clearLearnedWords();
         if (r) act();
         return r;
     }
