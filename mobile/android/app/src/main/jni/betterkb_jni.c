@@ -121,6 +121,57 @@ static uint8_t *copy_bytes(JNIEnv *env, jbyteArray arr, size_t *out_len) {
     return buf;
 }
 
+/* Encode a Java UTF-16 string as standard UTF-8, using a caller stack buffer
+ * for short strings. *to_free receives a malloc'd buffer when allocation was
+ * needed. Returns NULL only when allocation failed. */
+static uint8_t *java_string_utf8(JNIEnv *env, jstring str,
+                                 uint8_t *stack, size_t stack_cap,
+                                 size_t *out_len, uint8_t **to_free) {
+    *out_len = 0;
+    *to_free = NULL;
+    if (str == NULL) return stack;
+    jsize n = (*env)->GetStringLength(env, str);
+    if (n <= 0) return stack;
+    const jchar *chars = (*env)->GetStringChars(env, str, NULL);
+    if (chars == NULL) return NULL;
+    size_t need = (size_t)n * 3u;
+    uint8_t *buf = stack;
+    if (need > stack_cap) {
+        buf = (uint8_t *)malloc(need);
+        if (buf == NULL) {
+            (*env)->ReleaseStringChars(env, str, chars);
+            return NULL;
+        }
+        *to_free = buf;
+    }
+    size_t pos = 0;
+    for (jsize i = 0; i < n; i++) {
+        uint32_t c = chars[i];
+        if (c < 0x80) {
+            buf[pos++] = (uint8_t)c;
+        } else if (c < 0x800) {
+            buf[pos++] = (uint8_t)(0xC0u | (c >> 6));
+            buf[pos++] = (uint8_t)(0x80u | (c & 0x3Fu));
+        } else if (c >= 0xD800u && c <= 0xDBFFu && i + 1 < n
+                   && chars[i + 1] >= 0xDC00u && chars[i + 1] <= 0xDFFFu) {
+            uint32_t cp = 0x10000u + ((c - 0xD800u) << 10) + (chars[++i] - 0xDC00u);
+            buf[pos++] = (uint8_t)(0xF0u | (cp >> 18));
+            buf[pos++] = (uint8_t)(0x80u | ((cp >> 12) & 0x3Fu));
+            buf[pos++] = (uint8_t)(0x80u | ((cp >> 6) & 0x3Fu));
+            buf[pos++] = (uint8_t)(0x80u | (cp & 0x3Fu));
+        } else if (c >= 0xD800u && c <= 0xDFFFu) {
+            buf[pos++] = '?';
+        } else {
+            buf[pos++] = (uint8_t)(0xE0u | (c >> 12));
+            buf[pos++] = (uint8_t)(0x80u | ((c >> 6) & 0x3Fu));
+            buf[pos++] = (uint8_t)(0x80u | (c & 0x3Fu));
+        }
+    }
+    (*env)->ReleaseStringChars(env, str, chars);
+    *out_len = pos;
+    return buf;
+}
+
 #define JNI_FN(name) Java_ru_betterkb_mobile_engine_NativeEngine_##name
 
 JNIEXPORT jlong JNICALL JNI_FN(nativeOpen)(JNIEnv *env, jclass cls,
@@ -767,4 +818,64 @@ JNIEXPORT jint JNICALL JNI_FN(nativeSetTheme)(JNIEnv *env, jclass cls,
                                               jlong handle, jbyteArray name) {
     (void)cls;
     return (jint)with_bytes(env, handle, name, bkb_set_theme, "bkb_set_theme");
+}
+
+static jint with_string(JNIEnv *env, jlong handle, jstring arg,
+                        uint64_t (*fn)(uint64_t, const uint8_t *, size_t),
+                        const char *where) {
+    ensure_thread();
+    if (handle == 0) return 0;
+    uint8_t stack[256];
+    size_t len = 0;
+    uint8_t *to_free = NULL;
+    uint8_t *b = java_string_utf8(env, arg, stack, sizeof(stack), &len, &to_free);
+    if (!b) return 0;
+    uint64_t r = fn((uint64_t)handle, b, len);
+    free(to_free);
+    check_trap(where);
+    return (jint)r;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeTapUtf8)(JNIEnv *env, jclass cls,
+                                             jlong handle, jstring label) {
+    (void)cls;
+    return with_string(env, handle, label, bkb_tap, "bkb_tap");
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeSlideTapUtf8)(JNIEnv *env, jclass cls,
+                                                  jlong handle, jstring label,
+                                                  jint fromShift) {
+    (void)cls;
+    ensure_thread();
+    uint8_t stack[256];
+    size_t len = 0;
+    uint8_t *to_free = NULL;
+    uint8_t *b = java_string_utf8(env, label, stack, sizeof(stack), &len, &to_free);
+    if (!b) return 0;
+    uint64_t r = bkb_slide_tap((uint64_t)handle, b, len, fromShift ? 1u : 0u);
+    free(to_free);
+    check_trap("bkb_slide_tap");
+    return (jint)r;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeTapDeferredUtf8)(JNIEnv *env, jclass cls,
+                                                     jlong handle, jstring label,
+                                                     jdouble dx, jdouble dy) {
+    (void)cls;
+    ensure_thread();
+    uint8_t stack[128];
+    size_t len = 0;
+    uint8_t *to_free = NULL;
+    uint8_t *b = java_string_utf8(env, label, stack, sizeof(stack), &len, &to_free);
+    if (!b) return 0;
+    uint64_t r = bkb_tap_deferred((uint64_t)handle, b, len, (double)dx, (double)dy);
+    free(to_free);
+    check_trap("bkb_tap_deferred");
+    return (jint)r;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeSetTextDeferredUtf8)(JNIEnv *env, jclass cls,
+                                                         jlong handle, jstring text) {
+    (void)cls;
+    return with_string(env, handle, text, bkb_set_text_deferred, "bkb_set_text_deferred");
 }

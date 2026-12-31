@@ -67,11 +67,11 @@ public final class NativeEngine {
     }
 
     public synchronized boolean tap(String label) {
-        return nativeTap(handle, bytes(label)) != 0;
+        return nativeTapUtf8(handle, label) != 0;
     }
 
     public synchronized boolean slideTap(String label, boolean fromShift) {
-        return nativeSlideTap(handle, bytes(label), fromShift ? 1 : 0) != 0;
+        return nativeSlideTapUtf8(handle, label, fromShift ? 1 : 0) != 0;
     }
 
     public synchronized boolean tapAt(String label, double dx, double dy) {
@@ -79,7 +79,7 @@ public final class NativeEngine {
     }
 
     public synchronized boolean tapDeferred(String label, double dx, double dy) {
-        return nativeTapDeferred(handle, bytes(label), dx, dy) != 0;
+        return nativeTapDeferredUtf8(handle, label, dx, dy) != 0;
     }
 
     public synchronized boolean deleteWord() {
@@ -151,7 +151,7 @@ public final class NativeEngine {
     }
 
     public synchronized boolean setTextDeferred(String text) {
-        return nativeSetTextDeferred(handle, bytes(text == null ? "" : text)) != 0;
+        return nativeSetTextDeferredUtf8(handle, text == null ? "" : text) != 0;
     }
 
     public synchronized boolean setTheme(String name) {
@@ -441,4 +441,9 @@ public final class NativeEngine {
     private static native byte[] nativeTransferExport(long handle, int asJson);
 
     private static native int nativeTransferImport(long handle, byte[] text);
+
+    private static native int nativeTapUtf8(long handle, String label);
+    private static native int nativeSlideTapUtf8(long handle, String label, int fromShift);
+    private static native int nativeTapDeferredUtf8(long handle, String label, double dx, double dy);
+    private static native int nativeSetTextDeferredUtf8(long handle, String text);
 }
