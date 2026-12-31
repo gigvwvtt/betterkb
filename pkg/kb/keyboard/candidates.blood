@@ -323,15 +323,3 @@ fn current_word_candidate_snapshot(k: Keyboard) -> Vec<str> {
     }
     out
 }
-fn preserve_case(word: str, lc: str, best: str) -> str {
-    if word == kb.text.upper(word.clone()) && word != lc {
-        kb.text.upper(best.clone())
-    } else {
-        let first = kb.text.cp_index(word, 0)
-        if first == kb.text.upper_cp(first) && first != kb.text.lower_cp(first) {
-            kb.text.cap_first(best.clone())
-        } else {
-            best.clone()
-        }
-    }
-}

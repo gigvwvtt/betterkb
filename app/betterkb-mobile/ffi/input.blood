@@ -143,18 +143,7 @@ pub fn bkb_set_text(h: u64, text_raw: [u8]) -> u64 {
         .None => return 0,
     }
     std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
-        e.k.swipe = .None
-        e.k.previous_word = .None
-        e.k.has_autocorrect = false
-        e.k.candidate_kind = .None
-        e.k.candidates.clear()
-        e.k.editor.clear()
-        if !text.is_empty() {
-            e.k.editor.insert(text.clone())
-        }
-        e.k.word_tap_x.clear()
-        e.k.word_tap_y.clear()
-        kb.keyboard.refresh_candidates(mut e.k)
+        kb.keyboard.set_text(mut e.k, text.clone())
         1
     })
 }
@@ -166,20 +155,7 @@ pub fn bkb_set_text_deferred(h: u64, text_raw: [u8]) -> u64 {
         .None => return 0,
     }
     std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
-        e.k.swipe = .None
-        e.k.previous_word = .None
-        e.k.has_autocorrect = false
-        e.k.candidate_kind = .None
-        e.k.candidates.clear()
-        e.k.defer_candidates = true
-        e.k.editor.clear()
-        if !text.is_empty() {
-            e.k.editor.insert(text.clone())
-        }
-        e.k.word_tap_x.clear()
-        e.k.word_tap_y.clear()
-        kb.keyboard.refresh_candidates(mut e.k)
-        e.k.defer_candidates = false
+        kb.keyboard.set_text_deferred(mut e.k, text.clone())
         1
     })
 }

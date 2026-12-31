@@ -18,49 +18,39 @@ fn previous_word_case(original: str, cand: str) -> str {
     cand.clone()
 }
 
+/// Append `w` and its lowercase key when no existing key matches, keeping
+/// previous-word candidate building allocation-free apart from one lowercase per input.
+fn push_unique_keyed(mut out: Vec<str>, mut keys: Vec<str>, w: str, lw: str) {
+    for key in keys {
+        if key == lw {
+            return
+        }
+    }
+    keys.push(lw.clone())
+    out.push(w.clone())
+}
+
 fn previous_dict_candidates(mut k: Keyboard, word: str) -> Vec<str> {
     let lc = kb.text.lower(word)
     let raw: Vec<str> = []
     let lows: Vec<str> = []
-    let pref = dict_prefix(k, lc.clone(), 8)
-    for w in pref {
-        let lw = kb.text.lower(w.clone())
+    for w in dict_prefix(k, lc.clone(), 8) {
+        let lw = kb.text.lower(w)
         if lw != lc {
-            let exists = false
-            for e in lows {
-                if e == lw {
-                    exists = true
-                    break
-                }
-            }
-            if !exists {
-                raw.push(w.clone())
-                lows.push(lw.clone())
-                if raw.len() >= 5 {
-                    break
-                }
+            push_unique_keyed(mut raw, mut lows, w, lw)
+            if raw.len() >= 5 {
+                break
             }
         }
     }
     if raw.len() < 5 {
         let maxd = if kb.text.char_count(lc) <= 4 { 1 } else { 2 }
-        let fz = dict_fuzzy(mut k, lc.clone(), 6, maxd, SPATIAL_SCAN_LIMIT)
-        for pair in fz {
-            let lw = kb.text.lower(pair.0.clone())
+        for pair in dict_fuzzy(mut k, lc.clone(), 6, maxd, SPATIAL_SCAN_LIMIT) {
+            let lw = kb.text.lower(pair.0)
             if lw != lc {
-                let exists = false
-                for e in lows {
-                    if e == lw {
-                        exists = true
-                        break
-                    }
-                }
-                if !exists {
-                    raw.push(pair.0.clone())
-                    lows.push(lw.clone())
-                    if raw.len() >= 5 {
-                        break
-                    }
+                push_unique_keyed(mut raw, mut lows, pair.0, lw)
+                if raw.len() >= 5 {
+                    break
                 }
             }
         }
@@ -73,28 +63,17 @@ fn build_previous_candidates(k: Keyboard, original: str, pre: Vec<str>) -> Vec<s
     let lows: Vec<str> = []
     let orig_lc = kb.text.lower(original)
     if !original.is_empty() && word_allowed(k, original) {
-        out.push(original.clone())
-        lows.push(orig_lc.clone())
+        push_unique_keyed(mut out, mut lows, original, orig_lc.clone())
     }
     for c in pre {
         if !starts_with_letter(c.clone()) {
             continue
         }
-        let lc = kb.text.lower(c.clone())
+        let lc = kb.text.lower(c)
         if lc == orig_lc || !word_allowed(k, c) {
             continue
         }
-        let exists = false
-        for e in lows {
-            if e == lc {
-                exists = true
-                break
-            }
-        }
-        if !exists {
-            out.push(c.clone())
-            lows.push(lc.clone())
-        }
+        push_unique_keyed(mut out, mut lows, c, lc)
     }
     out
 }

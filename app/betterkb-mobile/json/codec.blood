@@ -33,19 +33,3 @@ fn shift_code(s: kb.settings.ShiftState) -> str {
     }
 }
 
-fn kind_code(k: kb.layout.KeyKind) -> i64 {
-    match k {
-        .Letter => 1,
-        .Shift => 2,
-        .Enter => 3,
-        .Space => 5,
-        .Delete => 6,
-        .Magic => 13,
-        .Punctuation => 14,
-        .Numbers => 15,
-        .Emoji => 16,
-        .Action => 17,
-        .CapsLock => 23,
-    }
-}
-

@@ -1,0 +1,104 @@
+namespace kb.keyboard
+
+// Android InputType flags and editable-text shift/casing policy.
+
+const INPUT_CLASS_MASK: u32 = 15
+const INPUT_VARIATION_MASK: u32 = 4080
+const INPUT_FLAG_NO_SUGGEST: u32 = 524288
+const IME_FLAG_NO_PERSONALIZED_LEARNING: u32 = 16777216
+const CAPS_MODE_CAPS: u32 = 4096
+const INPUT_CLASS_TEXT: u32 = 1
+const INPUT_CLASS_NUMBER: u32 = 2
+const INPUT_CLASS_PHONE: u32 = 3
+const INPUT_CLASS_DATETIME: u32 = 4
+
+fn sentence_start_at_byte(text: str, end: u64) -> bool {
+    let mut_at = if end > text.len() { text.len() } else { end }
+    while mut_at > 0 {
+        let p = kb.text.prev_boundary(text, mut_at)
+        let c = std.text.decode_char(text, p).c
+        if c == '\n' {
+            return true
+        }
+        if c == ' ' || c == '\t' || c == '\r' || c == 160 {
+            mut_at = p
+            continue
+        }
+        return c == '.' || c == '!' || c == '?' || c == 8230
+    }
+    true
+}
+
+pub fn sentence_start(text: str) -> bool {
+    sentence_start_at_byte(text, text.len())
+}
+
+pub fn effective_shift(k: Keyboard) -> kb.settings.ShiftState {
+    if !k.settings.auto_caps {
+        return k.shift
+    }
+    if k.caps_all {
+        return .CapsLock
+    }
+    if k.shift == .Off {
+        let end = if k.editor.sel_end >= k.editor.char_len {
+            k.editor.text.len()
+        } else {
+            kb.text.char_to_byte(k.editor.text, k.editor.sel_end)
+        }
+        if sentence_start_at_byte(k.editor.text, end) {
+            return .Single
+        }
+    }
+    k.shift
+}
+
+/// WaveRussian.cased with Android InputConnection.getCursorCapsMode support
+/// and password-field swipe protection (WaveRussian.allowsSwipe).
+pub fn set_input(mut k: Keyboard, input_type: u32, caps_mode: u32, ime_options: u32) {
+    let cls = input_type & INPUT_CLASS_MASK
+    let variation = input_type & INPUT_VARIATION_MASK
+    let no_suggest = (input_type & INPUT_FLAG_NO_SUGGEST) != 0
+    let secret = variation == 128 || variation == 144 || variation == 224
+    let non_text = cls == INPUT_CLASS_NUMBER || cls == INPUT_CLASS_PHONE || cls == INPUT_CLASS_DATETIME || variation == 16 || variation == 32 || variation == 48 || variation == 64 || variation == 80 || variation == 96
+    k.allow_swipe = cls == INPUT_CLASS_TEXT && !secret
+    k.allows_words = cls == INPUT_CLASS_TEXT && !secret && !no_suggest && !non_text
+    k.allows_learning = k.allows_words && (ime_options & IME_FLAG_NO_PERSONALIZED_LEARNING) == 0
+    k.caps_all = (caps_mode & CAPS_MODE_CAPS) != 0
+    if !k.allows_words {
+        k.candidates.clear()
+        k.candidate_kind = .None
+        k.swipe = .None
+        k.has_autocorrect = false
+        k.kept_typed = .None
+        k.context_fix = .None
+        clear_word_taps(mut k)
+    }
+    if cls == INPUT_CLASS_NUMBER && k.mode == .Letters {
+        k.mode = .NumberPad
+    } else if cls == INPUT_CLASS_TEXT && k.mode == .NumberPad {
+        k.mode = .Letters
+    }
+}
+
+pub fn cased(k: Keyboard, word: str) -> str {
+    match effective_shift(k) {
+        .CapsLock => kb.text.upper(word),
+        .Single => kb.text.cap_first(word),
+        .Off => word.clone(),
+    }
+}
+
+/// Preserve ALL CAPS / Capitalized casing when replacing a word.
+fn preserve_case(word: str, lc: str, best: str) -> str {
+    if word == kb.text.upper(word.clone()) && word != lc {
+        kb.text.upper(best.clone())
+    } else {
+        let first = kb.text.cp_index(word, 0)
+        if first == kb.text.upper_cp(first) && first != kb.text.lower_cp(first) {
+            kb.text.cap_first(best.clone())
+        } else {
+            best.clone()
+        }
+    }
+}

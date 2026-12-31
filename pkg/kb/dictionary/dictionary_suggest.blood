@@ -1,0 +1,289 @@
+namespace kb.dictionary
+
+/// Dynamic programming distance capped at `cap`. The std helper operates on
+/// UTF-8 bytes; this fixed-buffer OSA path matches it for short strings.
+pub fn edit_distance(a: str, b: str, cap: u64) -> u64 {
+    let ab: [u8] = a
+    let bb: [u8] = b
+    edit_distance_bytes(ab, bb, cap)
+}
+
+const EDIT_BYTES_MAX: u64 = 64
+
+priv fn edit_distance_bytes(a: [u8], b: [u8], cap: u64) -> u64 {
+    let n = a.len()
+    let m = b.len()
+    if n > EDIT_BYTES_MAX || m > EDIT_BYTES_MAX {
+        return edit_distance_slow(a, b, cap)
+    }
+    let diff = if n > m { n - m } else { m - n }
+    if diff > cap {
+        return cap + 1
+    }
+    if n == 0 {
+        return if m <= cap { m } else { cap + 1 }
+    }
+    if m == 0 {
+        return if n <= cap { n } else { cap + 1 }
+    }
+    let prev2: [u16; 65] = [0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16]
+    let prev: [u16; 65] = [0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16]
+    let cur: [u16; 65] = [0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16]
+    let j0: u64 = 0
+    while j0 <= m {
+        let jv = j0.to_u16()
+        prev[j0] = jv
+        prev2[j0] = jv
+        j0 += 1
+    }
+    let i: u64 = 1
+    while i <= n {
+        let iu = i.to_u16()
+        cur[0] = iu
+        let mut_min = iu
+        let ai = a[i - 1]
+        let mut_j: u64 = 1
+        while mut_j <= m {
+            let bj = b[mut_j - 1]
+            let cost: u16 = if ai == bj { 0 } else { 1 }
+            let mut_v = prev[mut_j] + 1u16
+            let t2 = cur[mut_j - 1] + 1u16
+            if t2 < mut_v {
+                mut_v = t2
+            }
+            let t3 = prev[mut_j - 1] + cost
+            if t3 < mut_v {
+                mut_v = t3
+            }
+            if i >= 2 && mut_j >= 2 && ai == b[mut_j - 2] && a[i - 2] == bj {
+                let t4 = prev2[mut_j - 2] + 1u16
+                if t4 < mut_v {
+                    mut_v = t4
+                }
+            }
+            cur[mut_j] = mut_v
+            if mut_v < mut_min {
+                mut_min = mut_v
+            }
+            mut_j += 1
+        }
+        if mut_min.to_u64() > cap {
+            return cap + 1
+        }
+        let k: u64 = 0
+        while k <= m {
+            prev2[k] = prev[k]
+            prev[k] = cur[k]
+            k += 1
+        }
+        i += 1
+    }
+    let dist = prev[m].to_u64()
+    if dist <= cap { dist } else { cap + 1 }
+}
+
+priv fn edit_distance_slow(a: [u8], b: [u8], cap: u64) -> u64 {
+    let sa = std.text.from_utf8_slice(a) ?? ""
+    let sb = std.text.from_utf8_slice(b) ?? ""
+    match std.text.damerau_levenshtein(sa, sb, cap) {
+        .Some(v) => v,
+        .None => cap + 1,
+    }
+}
+
+/// Prefix suggestions in dictionary order (frequency order first).
+pub fn Dict.suggest_prefix(d: Dict, prefix: str, max: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    if prefix.is_empty() || max == 0 {
+        return out
+    }
+    let first = d.alpha_index(kb.text.cp_index(prefix, 0))
+    if first < 0 {
+        for e in d.entries {
+            if e.count == 0 && !e.user {
+                continue
+            }
+            if e.text.starts_with(prefix) {
+                out.push(d.display_of(e.text))
+                if out.len() >= max {
+                    break
+                }
+            }
+        }
+        return out
+    }
+    let ids: [u64] = if kb.text.char_count(prefix) == 1 {
+        d.by_first[first.to_u64()].view_of()
+    } else {
+        let second = d.alpha_index(kb.text.cp_index(prefix, 1))
+        if second < 0 {
+            return out
+        }
+        d.by_prefix2[(first.to_u64() * d.n_alpha) + second.to_u64()].view_of()
+    }
+    let i: u64 = 0
+    while i < ids.len() {
+        let e = d.entries[ids[i]]
+        if (e.count != 0 || e.user) && e.text.starts_with(prefix) {
+            out.push(d.display_of(e.text))
+            if out.len() >= max {
+                break
+            }
+        }
+        i += 1
+    }
+    out
+}
+
+pub fn Dict.display_of(d: Dict, lower: str) -> str {
+    match d.spellings.lookup(lower) {
+        .Some(s) => s.clone(),
+        .None => lower.clone(),
+    }
+}
+
+/// Fuzzy suggestions within `max_dist` edits, ordered by distance then frequency.
+/// Length buckets and a two-layer character-count mask narrow candidate ids;
+/// scan_limit and the 400-scan early stop keep the exact frequency-order
+/// semantics of the original scan.
+pub fn Dict.suggest_fuzzy(d: Dict, word: str, max: u64, max_dist: u64, scan_limit: u64) -> Vec<(str, u64)> {
+    let found: Vec<(u64, u64, str)> = []
+    if max == 0 {
+        return []
+    }
+    let radius_cap = max_dist + 1
+    let plen = kb.text.char_count(word)
+    let min_found = if max < 4 { max } else { max * 4 }
+    if d.alphabet != "*" && d.n_alpha < 64 && plen <= 32 && max_dist <= 8 {
+        let clamp = if scan_limit < d.eligible_order.len() { scan_limit } else { d.eligible_order.len() }
+        if clamp == 0 {
+            return []
+        }
+        let cutoff_id = d.eligible_order[clamp - 1]
+        let has_400 = d.eligible_order.len() >= 400
+        let threshold_400 = if has_400 { d.eligible_order[399] } else { 0u32 }
+        let qpres: u64 = 0
+        let qrep: u64 = 0
+        for c in word.chars() {
+            let lc = lower_cp_fast(c)
+            if lc != '-' {
+                let a = alpha_index_lc(d, lc)
+                if a >= 0 && a < 64 {
+                    let bit = 1u64 << a.to_u64()
+                    if (qpres & bit) != 0 { qrep |= bit } else { qpres |= bit }
+                }
+            }
+        }
+        let max_symdiff = max_dist.saturating_mul(2)
+        let lo = if plen > max_dist { plen - max_dist } else { 0 }
+        let mut_hi = plen + max_dist
+        if mut_hi >= d.by_len.len() {
+            mut_hi = d.by_len.len() - 1
+        }
+        let cand_ids: Vec<u32> = []
+        let mut_l = lo
+        while mut_l <= mut_hi {
+            let ids = d.by_len[mut_l].view_of()
+            let i: u64 = 0
+            while i < ids.len() {
+                let id = ids[i]
+                if id <= cutoff_id.to_u64() {
+                    let e = d.entries[id]
+                    if e.count != 0 || e.user {
+                        let diff = std.u64.popcount(qpres ^ e.mask) + std.u64.popcount(qrep ^ e.rep_mask)
+                        if diff <= max_symdiff {
+                            cand_ids.push(id.to_u32())
+                        }
+                    }
+                }
+                i += 1
+            }
+            mut_l += 1
+        }
+        cand_ids.sort()
+        let wbytes: [u8] = word
+        let i2: u64 = 0
+        while i2 < cand_ids.len() {
+            let id = cand_ids[i2].to_u64()
+            let e = d.entries[id]
+            if e.count != 0 || e.user {
+                let ebytes: [u8] = e.text
+                let dist = edit_distance_bytes(wbytes, ebytes, radius_cap)
+                if dist <= max_dist {
+                    found.push((dist, e.count, d.display_of(e.text)))
+                    if found.len() >= min_found && has_400 && id.to_u32() >= threshold_400 {
+                        break
+                    }
+                }
+            }
+            i2 += 1
+        }
+    } else {
+        found = fuzzy_collect_scan(d, word, max, max_dist, scan_limit)
+    }
+    fuzzy_rank_output(mut found, max)
+}
+
+/// Linear fallback over eligible entries, used for wildcard alphabets and
+/// large radii. Keeps the original scan_limit and early-stop semantics.
+fn fuzzy_collect_scan(d: Dict, word: str, max: u64, max_dist: u64, scan_limit: u64) -> Vec<(u64, u64, str)> {
+    let found: Vec<(u64, u64, str)> = []
+    let plen = kb.text.char_count(word)
+    let min_len = plen.saturating_sub(max_dist)
+    let max_len = plen + max_dist
+    let min_found = if max < 4 { max } else { max * 4 }
+    let scanned: u64 = 0
+    for e in d.entries {
+        if e.count == 0 && !e.user {
+            continue
+        }
+        if scanned >= scan_limit {
+            break
+        }
+        scanned += 1
+        if e.len < min_len || e.len > max_len {
+            continue
+        }
+        let dist = edit_distance(word, e.text, max_dist + 1)
+        if dist <= max_dist {
+            found.push((dist, e.count, d.display_of(e.text)))
+            if found.len() >= min_found && scanned >= 400 {
+                break
+            }
+        }
+    }
+    found
+}
+
+fn fuzzy_rank_output(mut found: Vec<(u64, u64, str)>, max: u64) -> Vec<(str, u64)> {
+    found.sort_by { a, b =>
+        if a.0 != b.0 {
+            if a.0 < b.0 { .Less } else { .Greater }
+        } else if a.1 != b.1 {
+            if a.1 > b.1 { .Less } else { .Greater }
+        } else if a.2 < b.2 {
+            .Less
+        } else if a.2 > b.2 {
+            .Greater
+        } else {
+            .Equal
+        }
+    }
+    let out: Vec<(str, u64)> = []
+    for x in found {
+        if out.len() >= max {
+            break
+        }
+        out.push((x.2.clone(), x.0))
+    }
+    out
+}
+
+priv fn fuzzy_brute_scan(d: Dict, word: str, max: u64, max_dist: u64, scan_limit: u64) -> Vec<(str, u64)> {
+    if max == 0 {
+        return []
+    }
+    let found = fuzzy_collect_scan(d, word, max, max_dist, scan_limit)
+    fuzzy_rank_output(mut found, max)
+}
+

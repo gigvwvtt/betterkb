@@ -1,0 +1,236 @@
+namespace kb.nextword
+
+/// Learn adjacent-word pair counts with halving decay (WaveNextLearned).
+pub struct Learned {
+    pub pairs: Map<str, u64>,
+    pub tick: u64,
+}
+
+pub fn new_learned() -> Learned {
+    Learned { pairs: Map.new(), tick: 0 }
+}
+
+pub fn Learned.count(l: Learned, key: str) -> u64 {
+    l.pairs.lookup(key) ?? 0
+}
+
+pub fn Learned.learn(mut l: Learned, w1: str, w2: str) {
+    let key = "${w1} ${w2}"
+    let next = l.count(key) + 1
+    l.pairs.insert(key.clone(), next)
+    l.tick += 1
+    if l.tick >= DECAY_EVERY {
+        let keys = l.pairs.keys()
+        for k in keys {
+            if k.contains(" ") {
+                let v = l.count(k) / 2
+                if v > 0 {
+                    l.pairs.insert(k.clone(), v)
+                } else {
+                    let _old = l.pairs.remove(k.clone())
+                }
+            }
+        }
+        l.tick = 0
+    } else if l.pairs.len() > MAX_PAIRS {
+        let keys = l.pairs.keys()
+        for k in keys {
+            if k.contains(" ") && l.count(k) <= 1 && k != key {
+                let _old = l.pairs.remove(k.clone())
+            }
+        }
+    }
+}
+
+/// Words following `word`, count >= 2, sorted by count desc then key asc.
+pub fn Learned.after(l: Learned, word: str) -> Vec<str> {
+    let prefix = "${word} "
+    let items: Vec<(u64, str)> = []
+    for k in l.pairs.keys_view() {
+        if k.starts_with(prefix) {
+            let cnt = l.count(k)
+            if cnt >= LEARN_SHOWN_FROM {
+                items.push((cnt, k[prefix.len()..].clone()))
+            }
+        }
+    }
+    items.sort_by { a, b =>
+        if a.0 != b.0 {
+            if a.0 > b.0 { .Less } else { .Greater }
+        } else {
+            std.text.cmp(a.1, b.1)
+        }
+    }
+    let out: Vec<str> = []
+    for it in items {
+        out.push(it.1.clone())
+    }
+    out
+}
+
+pub fn Learned.forget(mut l: Learned, word: str) {
+    let lc = kb.text.lower(word)
+    let keys = l.pairs.keys()
+    for k in keys {
+        let sp = k.find(" ") ?? k.len()
+        if sp < k.len() {
+            let a = k[0..sp]
+            let b = k[sp + 1..]
+            if a == lc || b == lc {
+                let _old = l.pairs.remove(k.clone())
+            }
+        }
+    }
+}
+
+/// WaveNextWords state: RNW2 model + learned pairs + ё support.
+pub struct NextWords {
+    pub model: Option<NextModel>
+    pub learned: Learned
+    pub yo_enabled: bool
+    pub last_learned_context: str
+}
+
+pub fn next_words(model: Option<NextModel>) -> NextWords {
+    NextWords {
+        model: model.clone(),
+        learned: new_learned(),
+        yo_enabled: true,
+        last_learned_context: "",
+    }
+}
+
+pub fn NextWords.load(path: str) -> NextWords needs { std.sys.Fs } {
+    next_words(load(path))
+}
+
+pub fn NextWords.learn_text(mut nw: NextWords, ctx: (Option<str>, Option<str>), text: str) {
+    let w1 = match ctx.0 { .Some(v) => v, .None => return }
+    let w2 = match ctx.1 { .Some(v) => v, .None => return }
+    if w1.starts_with("\u{0}") || w2.starts_with("\u{0}") {
+        return
+    }
+    let tail = if kb.text.char_count(text) > 32 {
+        kb.text.char_slice(text, kb.text.char_count(text) - 32, kb.text.char_count(text))
+    } else {
+        text.clone()
+    }
+    if tail == nw.last_learned_context {
+        return
+    }
+    nw.last_learned_context = tail
+    nw.learned.learn(w1, w2)
+}
+
+fn add_learned(nw: NextWords, word: str, mut list: Vec<str>, limit: u64, blocked: Set<str>) {
+    let after = nw.learned.after(word)
+    for next in after {
+        if list.len() >= limit {
+            break
+        }
+        if next == word {
+            continue
+        }
+        if blocked_any(blocked, next) {
+            continue
+        }
+        let dup = false
+        for e in list {
+            if kb.text.lower(e) == kb.text.lower(next) {
+                dup = true
+            }
+        }
+        if !dup {
+            list.push(next.clone())
+        }
+    }
+}
+
+/// WaveNextWords.predict. `learn_now` is true when a word was just finished.
+pub fn NextWords.predict(mut nw: NextWords, text: str, capitalize: bool, learn_now: bool, blocked: Set<str>) -> Option<Vec<str>> {
+    if nw.model is .None {
+        return .None
+    }
+    if text.is_empty() {
+        return .None
+    }
+    let last_cp = kb.text.cp_index(text, kb.text.char_count(text) - 1)
+    if !kb.text.is_ws_cp(last_cp) {
+        return .None
+    }
+    let ctx = context(text)
+    if learn_now {
+        nw.learn_text(ctx, text)
+    }
+    let list: Vec<str> = []
+    let pctx = prediction_context(text)
+    match pctx.1 {
+        .Some(w) => add_learned(nw, w, mut list, SHOWN, blocked),
+        .None => {}
+    }
+    let yo_enabled = nw.yo_enabled
+    let out: Vec<str> = []
+    if nw.model is .Some(model) {
+        for w in model.next(ctx, SHOWN, true, blocked) {
+            if list.len() >= SHOWN {
+                break
+            }
+            let dup = false
+            for e in list {
+                if kb.text.lower(e) == kb.text.lower(w) {
+                    dup = true
+                }
+            }
+            if !dup {
+                list.push(w.clone())
+            }
+        }
+        for w in list {
+            let v = model.with_yo(w, yo_enabled)
+            if capitalize {
+                out.push(kb.text.cap_first(v))
+            } else {
+                out.push(v)
+            }
+        }
+    }
+    if out.is_empty() { .None } else { .Some(out) }
+}
+
+pub fn NextWords.yo_spelling(nw: NextWords, word: str) -> Option<str> {
+    if nw.model is .Some(model) {
+        model.yo_spelling(word)
+    } else {
+        .None
+    }
+}
+
+/// WaveNextWords.contextWords: up to `limit` candidate context words, lowercase.
+pub fn NextWords.context_words(nw: NextWords, text: str, limit: u64, blocked: Set<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    if nw.model is .None {
+        return out
+    }
+    let ctx = context(text)
+    let prev2 = ctx.0
+    let prev1 = ctx.1
+    match prev1 {
+        .Some(w) => add_learned(nw, w, mut out, limit, blocked),
+        .None => {}
+    }
+    if nw.model is .Some(model) {
+        let id1 = match prev1 { .Some(w) => model.id(w), .None => 0 }
+        let id2 = match prev2 { .Some(w) => model.id(w), .None => 0 }
+        if id1 >= 0 {
+            if id2 >= 0 && prev1 is .Some(_) {
+                add_trigram(model, id2, id1, mut out, limit, prev1, blocked)
+            }
+            add_bigram(model, id1, mut out, limit, prev1, blocked)
+        }
+    }
+    for i in 0..out.len() {
+        out[i] = kb.text.lower(out[i])
+    }
+    out
+}
+

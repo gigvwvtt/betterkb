@@ -31,7 +31,7 @@ pub fn layout_json(k: kb.keyboard.Keyboard) -> str {
         w.raw(",\"hint\":")
         w.string(key.hint.clone())
         w.raw(",\"x\":${key.x},\"y\":${key.y},\"w\":${key.width},\"h\":${key.height}")
-        w.raw(",\"kind\":${kind_code(key.kind)}}")
+        w.raw(",\"kind\":${key.kind.code()}}")
         i += 1
     }
     w.raw("]}")
