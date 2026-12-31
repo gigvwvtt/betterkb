@@ -7,10 +7,10 @@ import android.graphics.Shader;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
-import android.util.Log;
 
 import ru.betterkb.mobile.engine.Engine;
 import ru.betterkb.mobile.input.SwipeTrace;
+import ru.betterkb.mobile.logging.DebugLog;
 import ru.betterkb.mobile.panels.PanelMode;
 import ru.betterkb.mobile.theme.ThemeRoles;
 
@@ -20,7 +20,7 @@ import ru.betterkb.mobile.theme.ThemeRoles;
  * except the cached dock path and trace path.
  */
 final class KeyboardRenderer {
-    private static final String TAG = "betterkb.perf";
+    private static final String TAG = DebugLog.PERF_TAG;
 
     private final KeyboardView view;
     private final KeyboardCanvas kit;
@@ -37,7 +37,7 @@ final class KeyboardRenderer {
     private final Path tracePath = new Path();
 
     private static void logPerf(String message) {
-        Log.d(TAG, message);
+        DebugLog.d(TAG, message);
     }
 
     private static long elapsedMs(long startNanos) {
@@ -170,7 +170,7 @@ final class KeyboardRenderer {
         }
         canvas.restore();
         long drawMs = elapsedMs(drawStart);
-        if (drawMs >= 8) logPerf("draw " + viewWidth + "x" + height + " " + drawMs + "ms");
+        if (DebugLog.isEnabled() && drawMs >= 8) logPerf("draw " + viewWidth + "x" + height + " " + drawMs + "ms");
     }
 
     private Path oneHandedDockPath(float width, float height, String side) {

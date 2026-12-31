@@ -6,7 +6,6 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.view.MotionEvent;
-import android.util.Log;
 
 import ru.betterkb.mobile.R;
 import ru.betterkb.mobile.engine.Engine;
@@ -16,6 +15,7 @@ import ru.betterkb.mobile.input.PunctuationCycle;
 import ru.betterkb.mobile.input.SwipeTrace;
 import ru.betterkb.mobile.input.TwoFingerGesture;
 import ru.betterkb.mobile.input.TwoFingerTracker;
+import ru.betterkb.mobile.logging.DebugLog;
 import ru.betterkb.mobile.panels.ClipboardPanel;
 import ru.betterkb.mobile.panels.EmojiPanel;
 import ru.betterkb.mobile.panels.PanelMode;
@@ -80,11 +80,11 @@ final class KeyboardTouchRouter {
         int viewHeight();
     }
 
-    private static final String TAG = "betterkb.perf";
+    private static final String TAG = DebugLog.PERF_TAG;
     private static final String[] TOOLBAR_ACTIONS = {"lang", "emoji", "clipboard", "editor", "launcher", "themes", "settings"};
 
     private static void logPerf(String message) {
-        Log.d(TAG, message);
+        DebugLog.d(TAG, message);
     }
 
     private static long elapsedMs(long startNanos) {
@@ -166,13 +166,13 @@ final class KeyboardTouchRouter {
         candidateLongPressed = true;
         host.hapticLongPressTick();
         if (host.engine().flag("flag_candidate_popover")) {
-            logPerf("candidate popover " + word);
+            if (DebugLog.isEnabled()) logPerf("candidate popover " + word);
             host.feedback();
             host.invalidate();
             host.showCandidatePopover(word);
         } else {
             host.engine().blockWord(word);
-            logPerf("candidate forgotten " + word);
+            if (DebugLog.isEnabled()) logPerf("candidate forgotten " + word);
             host.feedback();
             host.invalidate();
         }
@@ -320,7 +320,7 @@ final class KeyboardTouchRouter {
         if (!host.isReady()) return;
         long t0 = System.nanoTime();
         boolean ok = host.engine().deleteWord();
-        logPerf("sideDelete ok=" + ok + " " + elapsedMs(t0) + "ms");
+        if (DebugLog.isEnabled()) logPerf("sideDelete ok=" + ok + " " + elapsedMs(t0) + "ms");
         if (ok) host.afterChange();
         host.feedback();
     }
@@ -408,7 +408,7 @@ final class KeyboardTouchRouter {
     public boolean onTouchEvent(MotionEvent event) {
         if (!host.isReady()) {
             if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                logPerf("touchIgnored notReady");
+                if (DebugLog.isEnabled()) logPerf("touchIgnored notReady");
             }
             return false;
         }
@@ -469,7 +469,7 @@ final class KeyboardTouchRouter {
         int secondKey = findKey(secondX, secondY);
         long primaryDownTime = event.getDownTime();
         long secondDownTime = event.getEventTime();
-        logPerf("twoFingerStart pointers=" + event.getPointerCount()
+        if (DebugLog.isEnabled()) logPerf("twoFingerStart pointers=" + event.getPointerCount()
                 + " downKey=" + primaryKey + "(" + keyLabel(primaryKey) + ")"
                 + " secondKey=" + secondKey + "(" + keyLabel(secondKey) + ")"
                 + " swiping=" + swiping);
@@ -518,7 +518,7 @@ final class KeyboardTouchRouter {
         float dx = twoFinger.dx();
         float dy = twoFinger.dy();
         long duration = twoFinger.durationMs();
-        logPerf("twoFinger action=" + action + " dx=" + Math.round(dx)
+        if (DebugLog.isEnabled()) logPerf("twoFinger action=" + action + " dx=" + Math.round(dx)
                 + " dy=" + Math.round(dy) + " dur=" + duration
                 + " keys=" + twoFingerPrimaryKey + "(" + keyLabel(twoFingerPrimaryKey) + ")"
                 + "/" + twoFingerSecondKey + "(" + keyLabel(twoFingerSecondKey) + ")");
@@ -531,7 +531,7 @@ final class KeyboardTouchRouter {
                 if (twoFingerSecondKey >= 0 && twoFingerSecondKey != twoFingerPrimaryKey) {
                     applyTapKey(twoFingerSecondKey, twoFingerSecondX, twoFingerSecondY);
                 }
-                logPerf("twoFinger recovered keys=" + twoFingerPrimaryKey
+                if (DebugLog.isEnabled()) logPerf("twoFinger recovered keys=" + twoFingerPrimaryKey
                         + "/" + twoFingerSecondKey);
             }
             return;
@@ -541,7 +541,7 @@ final class KeyboardTouchRouter {
             case TAP: {
                 String mode = TwoFingerGesture.symbolsTarget(host.engine().mode());
                 if (host.engine().setMode(mode)) {
-                    logPerf("twoFinger tap mode=" + mode + " " + elapsedMs(t0) + "ms");
+                    if (DebugLog.isEnabled()) logPerf("twoFinger tap mode=" + mode + " " + elapsedMs(t0) + "ms");
                     host.hapticGestureTick();
                     host.feedback();
                     host.afterChange();
@@ -551,7 +551,7 @@ final class KeyboardTouchRouter {
             case SHIFT: {
                 String shift = host.engine().shiftActive() ? "off" : "single";
                 if (host.engine().setShift(shift)) {
-                    logPerf("twoFinger shift=" + shift + " " + elapsedMs(t0) + "ms");
+                    if (DebugLog.isEnabled()) logPerf("twoFinger shift=" + shift + " " + elapsedMs(t0) + "ms");
                     host.hapticGestureTick();
                     host.feedback();
                     host.afterChange();
@@ -560,14 +560,14 @@ final class KeyboardTouchRouter {
             }
             case CAPS_LOCK:
                 if (host.engine().setShift("caps")) {
-                    logPerf("twoFinger caps=true " + elapsedMs(t0) + "ms");
+                    if (DebugLog.isEnabled()) logPerf("twoFinger caps=true " + elapsedMs(t0) + "ms");
                     host.hapticGestureTick();
                     host.feedback();
                     host.afterChange();
                 }
                 break;
             case HIDE:
-                logPerf("twoFinger hide " + elapsedMs(t0) + "ms");
+                if (DebugLog.isEnabled()) logPerf("twoFinger hide " + elapsedMs(t0) + "ms");
                 host.hapticGestureTick();
                 host.feedback();
                 host.hideKeyboard();
@@ -597,7 +597,7 @@ final class KeyboardTouchRouter {
                 host.stripHeight(), host.xScale(), host.yScale());
         accentCols = holdPanel.cols;
         accentRect.set(holdPanel.left, holdPanel.top, holdPanel.right, holdPanel.bottom);
-        logPerf("hold panel key=" + keyIdx + " options=" + n + " cols=" + accentCols);
+        if (DebugLog.isEnabled()) logPerf("hold panel key=" + keyIdx + " label=" + key.label + " options=" + n + " cols=" + accentCols);
         host.invalidate();
     }
 
@@ -724,7 +724,7 @@ final class KeyboardTouchRouter {
 
     private void scheduleMagicHold() {
         longPressMagic = () -> {
-            logPerf("magic hold tracking=" + tracking
+            if (DebugLog.isEnabled()) logPerf("magic hold tracking=" + tracking
                     + " swiping=" + swiping + " active=" + host.quickActions().active()
                     + " ready=" + host.isReady());
             if (tracking && !swiping && !host.quickActions().active() && host.isReady()
@@ -744,7 +744,7 @@ final class KeyboardTouchRouter {
                 spaceMenuOpened = true;
                 host.hapticLongPressTick();
                 host.feedback();
-                logPerf("space hold menu");
+                if (DebugLog.isEnabled()) logPerf("space hold menu");
                 host.openSettingsMenu();
             }
         };
@@ -868,7 +868,7 @@ final class KeyboardTouchRouter {
             // gesture keeps cycling as before.
             int toggle = host.engine().toggleCandidateWord();
             if (toggle != 0) {
-                logPerf("candFlick delta=" + delta + " toggle=" + toggle
+                if (DebugLog.isEnabled()) logPerf("candFlick delta=" + delta + " toggle=" + toggle
                         + " cand=" + host.engine().candidates().size()
                         + " " + elapsedMs(t0) + "ms");
                 host.afterChange();
@@ -879,7 +879,7 @@ final class KeyboardTouchRouter {
             }
         }
         boolean ok = host.engine().cycle(delta);
-        logPerf("candFlick delta=" + delta + " ok=" + ok
+        if (DebugLog.isEnabled()) logPerf("candFlick delta=" + delta + " ok=" + ok
                 + " cand=" + host.engine().candidates().size()
                 + " " + elapsedMs(t0) + "ms");
         if (ok) {
@@ -980,7 +980,7 @@ final class KeyboardTouchRouter {
     private void applyPunctFlick(int delta) {
         punctFlickHandled = true;
         host.punctuation().cycle(delta);
-        logPerf("punctFlick delta=" + delta + " sign=" + host.punctuation().current());
+        if (DebugLog.isEnabled()) logPerf("punctFlick delta=" + delta + " sign=" + host.punctuation().current());
         host.feedback();
         host.invalidate();
     }
@@ -1104,7 +1104,7 @@ final class KeyboardTouchRouter {
         boolean fire = host.candidateStrip().contextFixContains(x, y);
         resetTouch();
         if (fire && host.engine() != null && host.engine().acceptContextFix()) {
-            logPerf("context fix accepted");
+            if (DebugLog.isEnabled()) logPerf("context fix accepted");
             host.feedback();
             host.afterChange();
         }
@@ -1153,7 +1153,7 @@ final class KeyboardTouchRouter {
         } else if (key != null) {
             host.engine().tap(key.label);
         }
-        logPerf("hold pick key=" + keyIdx + " value=" + (picked != null ? picked : "base")
+        if (DebugLog.isEnabled()) logPerf("hold pick key=" + keyIdx + " value=" + (picked != null ? picked : "base")
                 + " punct=" + punct);
         host.afterChange();
         host.invalidate();
@@ -1178,7 +1178,7 @@ final class KeyboardTouchRouter {
             // typed word (learn/forget/re-learn) on later swipes.
             int toggle = host.engine().toggleCurrentWord();
             if (toggle != 0) {
-                logPerf("flick delta=" + delta + " dur=" + duration
+                if (DebugLog.isEnabled()) logPerf("flick delta=" + delta + " dur=" + duration
                         + " toggle=" + toggle + " cand=" + host.engine().candidates().size()
                         + " " + elapsedMs(t0) + "ms");
                 host.afterChange();
@@ -1190,7 +1190,7 @@ final class KeyboardTouchRouter {
             }
         }
         boolean ok = host.engine().cycle(delta);
-        logPerf("flick delta=" + delta + " dur=" + duration
+        if (DebugLog.isEnabled()) logPerf("flick delta=" + delta + " dur=" + duration
                 + " ok=" + ok + " cand=" + host.engine().candidates().size()
                 + " " + elapsedMs(t0) + "ms");
         if (ok) {
@@ -1231,7 +1231,7 @@ final class KeyboardTouchRouter {
             final int pointCount = xs.length;
             eng.swipeAsync(xs, ys, duration, done -> {
                 long ms = elapsedMs(swipedAt);
-                logPerf("swipe trace=" + pointCount + " dur=" + duration + " done=" + done + " " + ms + "ms");
+                if (DebugLog.isEnabled()) logPerf("swipe trace=" + pointCount + " dur=" + duration + " done=" + done + " " + ms + "ms");
                 if (!host.isReady()) return;
                 if (done) {
                     host.afterChange();
@@ -1282,10 +1282,10 @@ final class KeyboardTouchRouter {
         boolean ok = false;
         if (target != null && host.isReady()) {
             ok = host.engine().slideTap(targetLabel, fromShift);
-            logPerf("slide mod=" + modLabel + " kind=" + modKind + " target=" + targetLabel
+            if (DebugLog.isEnabled()) logPerf("slide mod=" + modLabel + " kind=" + modKind + " target=" + targetLabel
                     + " shift=" + fromShift + " ok=" + ok + " " + elapsedMs(t0) + "ms");
         } else {
-            logPerf("slide mod=" + modLabel + " kind=" + modKind + " target=- cancel");
+            if (DebugLog.isEnabled()) logPerf("slide mod=" + modLabel + " kind=" + modKind + " target=- cancel");
         }
         if (ok) {
             host.afterChange();
@@ -1307,7 +1307,7 @@ final class KeyboardTouchRouter {
         String endLabel = keyLabel(endKey);
         resetTouch();
         if (tapped == null) {
-            logPerf("tapDrop start=" + startKey + "(" + startLabel + ")"
+            if (DebugLog.isEnabled()) logPerf("tapDrop start=" + startKey + "(" + startLabel + ")"
                     + " end=" + endKey + "(" + endLabel + ")"
                     + " dx=" + dxUp + " dy=" + dyUp + " slop=" + tapSlop);
             return;
@@ -1338,7 +1338,7 @@ final class KeyboardTouchRouter {
             String symbol = host.punctuation().takeAndReset();
             long t0 = System.nanoTime();
             boolean ok = host.engine().tap(symbol);
-            logPerf("tap punct=" + symbol + " ok=" + ok
+            if (DebugLog.isEnabled()) logPerf("tap punct=" + symbol + " ok=" + ok
                     + " " + elapsedMs(t0) + "ms");
             if (ok) host.afterChange();
         } else {
@@ -1353,8 +1353,11 @@ final class KeyboardTouchRouter {
                     : host.engine().tap(tapped.label);
             long ms = elapsedMs(t0);
             if (ms >= 3) {
-                logPerf("tap=" + tapped.label + " ok=" + ok + " " + ms
-                        + "ms cand=" + host.engine().candidates().size() + " text=" + host.engine().text().length());
+                if (DebugLog.isEnabled()) logPerf("tap=" + tapped.label + " ok=" + ok + " " + ms
+                        + "ms cand=" + host.engine().candidates().size()
+                        + " text=" + host.engine().text().length()
+                        + " lang=" + host.langCode() + " mode=" + host.engine().mode()
+                        + " dx=" + tapDx + " dy=" + tapDy);
             }
             if (ok) host.afterChange();
         }
@@ -1362,7 +1365,7 @@ final class KeyboardTouchRouter {
 
     private void handleQuickAction(String id) {
         if (id == null) return;
-        logPerf("quickAction=" + id);
+        if (DebugLog.isEnabled()) logPerf("quickAction=" + id);
         host.feedback();
         host.openAction(id);
     }

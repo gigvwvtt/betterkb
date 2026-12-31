@@ -30,6 +30,26 @@ public final class NativeEngine {
         if (handle != 0) nativeTrimMemory(handle);
     }
 
+    public synchronized boolean setLog(String level, long capacity) {
+        return handle != 0 && nativeSetLog(handle, bytes(level == null ? "" : level), capacity) != 0;
+    }
+
+    public synchronized long logPending() {
+        return handle != 0 ? nativeLogPending(handle) : 0L;
+    }
+
+    public synchronized String drainLog() {
+        if (handle == 0) return "";
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < 16; i++) {
+            byte[] chunk = nativeLogDrain(handle);
+            if (chunk == null || chunk.length == 0) break;
+            out.append(string(chunk));
+            if (chunk.length < 65536) break;
+        }
+        return out.toString();
+    }
+
     public synchronized String stateJson() {
         return string(nativeState(handle));
     }
@@ -441,6 +461,12 @@ public final class NativeEngine {
     private static native byte[] nativeTransferExport(long handle, int asJson);
 
     private static native int nativeTransferImport(long handle, byte[] text);
+
+    private static native int nativeSetLog(long handle, byte[] level, long capacity);
+
+    private static native long nativeLogPending(long handle);
+
+    private static native byte[] nativeLogDrain(long handle);
 
     private static native int nativeTapUtf8(long handle, String label);
     private static native int nativeSlideTapUtf8(long handle, String label, int fromShift);

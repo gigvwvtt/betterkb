@@ -74,10 +74,13 @@ enabled, structured events flow through `kb.logging`:
   and `src=engine ev=log.configured`.
 - `src=cli ev=load` in CLI sessions.
 
-The Android UI/touch layer already has rich `betterkb.perf` log strings at
-tap/two-finger/hold/swipe/lifecycle sites; follow-up wiring mirrors them into
-`DebugLog` and drains the Blood ring via `bkb_log_drain` (see the PR report
-for any wiring still pending until the mobile refactor lands).
+The Android UI/touch layer routes its existing `betterkb.perf` strings
+(tap/two-finger/hold/swipe/lifecycle/draw) through `DebugLog` behind
+`DebugLog.isEnabled()` guards, and `Engine` drains the Blood ring via
+`bkb_log_drain` after refresh/tap/swipe into `betterkb.core` events. The
+`DebugLog` facade is initialized from `EngineHolder`/`BetterKbService`, emits
+session markers on IME create/start/finish/destroy, and `NativeEngine` exposes
+`setLog`/`logPending`/`drainLog` backed by the new JNI functions.
 
 Example line:
 

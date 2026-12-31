@@ -72,6 +72,12 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
   `betterkb.perf: candidates bg=..ms refresh=..ms p=.. z=.. c=.. r=.. f=.. [...]`.
 - `Engine.tap` логирует медленные нажатия (`native`/`act` >= 3 мс),
   `Engine.refresh`/`refreshFast` разбор >= 3 мс, `saveState` >= 4 мс.
+  Те же строки и диагностика ядра через `bkb_set_log`/`bkb_log_drain`
+  (`Engine.drainCoreLog`) идут в `DebugLog`; в debug-сборке `LogcatSink`
+  сохраняет тег `betterkb.perf`, а `DebugLogFileSink` пишет в
+  `filesDir/logs/betterkb-perf-YYYY-MM-DD.log` (ротация 2 МиБ × 5).
+  Release: `BuildConfig.DEBUG` == false, `DebugLog` — no-op, файлы не
+  создаются. Подробности в [logging.md](logging.md).
 
 ## Где что менять
 

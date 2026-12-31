@@ -4,7 +4,6 @@ import android.graphics.Color;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Process;
-import android.util.Log;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -18,6 +17,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
+
+import ru.betterkb.mobile.logging.DebugLog;
 
 /** Parsed view of the Blood keyboard engine state and layout. */
 public final class Engine implements AutoCloseable {
@@ -160,6 +161,7 @@ public final class Engine implements AutoCloseable {
         stateFile = new EngineStateFile(new File(dataDir, "state.txt"));
         long t0 = System.nanoTime();
         nativeEngine = new NativeEngine(dataDir, language);
+        if (DebugLog.isEnabled()) nativeEngine.setLog("debug", 1024);
         candidateTask = () -> {
             pendingCandidates = null;
             if (!nativeEngine.isOpen()) return;
@@ -176,8 +178,10 @@ public final class Engine implements AutoCloseable {
                     long r0 = System.nanoTime();
                     refreshFast();
                     long refreshMs = (System.nanoTime() - r0) / 1_000_000L;
-                    Log.d("betterkb.perf", "candidates bg=" + nativeMs + "ms refresh=" + refreshMs + "ms "
-                            + state.perf + " [" + String.join(",", state.candidates) + "]");
+                    if (DebugLog.isEnabled()) {
+                        DebugLog.d(DebugLog.PERF_TAG, "candidates bg=" + nativeMs + "ms refresh=" + refreshMs + "ms "
+                                + state.perf + " [" + String.join(",", state.candidates) + "]");
+                    }
                     notifyCandidatesRefreshed();
                 });
             });
@@ -188,9 +192,11 @@ public final class Engine implements AutoCloseable {
             long t2 = System.nanoTime();
             refresh();
             long t3 = System.nanoTime();
-            Log.d("betterkb.perf", "engine init native=" + ((t1 - t0) / 1_000_000L)
-                    + "ms state=" + ((t2 - t1) / 1_000_000L)
-                    + "ms refresh=" + ((t3 - t2) / 1_000_000L) + "ms");
+            if (DebugLog.isEnabled()) {
+                DebugLog.d(DebugLog.PERF_TAG, "engine init native=" + ((t1 - t0) / 1_000_000L)
+                        + "ms state=" + ((t2 - t1) / 1_000_000L)
+                        + "ms refresh=" + ((t3 - t2) / 1_000_000L) + "ms");
+            }
             candidateExecutor.execute(() -> {
                 if (nativeEngine.isOpen()) nativeEngine.fastStateJson();
             });
@@ -236,7 +242,24 @@ public final class Engine implements AutoCloseable {
             if (state == null || state.isEmpty()) return;
             stateFile.write(state);
             long ms = (System.nanoTime() - t0) / 1_000_000L;
-            if (ms >= 4) Log.d("betterkb.perf", "saveState " + state.length() + " chars " + ms + "ms");
+            if (DebugLog.isEnabled() && ms >= 4) {
+                DebugLog.d(DebugLog.PERF_TAG, "saveState " + state.length() + " chars " + ms + "ms");
+            }
+        }
+    }
+
+    private void drainCoreLog() {
+        if (!DebugLog.isEnabled() || !nativeEngine.isOpen()) return;
+        if (nativeEngine.logPending() == 0L) return;
+        String text = nativeEngine.drainLog();
+        if (text.isEmpty()) return;
+        int start = 0;
+        int n = text.length();
+        while (start < n) {
+            int end = text.indexOf('\n', start);
+            if (end < 0) end = n;
+            if (end > start) DebugLog.d("betterkb.core", text.substring(start, end));
+            start = end + 1;
         }
     }
 
@@ -280,7 +303,10 @@ public final class Engine implements AutoCloseable {
         final int jsonLen = json.length();
         state.applyFull(json, nativeEngine);
         long ms = (System.nanoTime() - t0) / 1_000_000L;
-        if (ms >= 3) Log.d("betterkb.perf", "refresh " + jsonLen + " chars " + ms + "ms");
+        if (DebugLog.isEnabled() && ms >= 3) {
+            DebugLog.d(DebugLog.PERF_TAG, "refresh " + jsonLen + " chars " + ms + "ms");
+        }
+        drainCoreLog();
     }
 
     private static int color(String s, int fallback) {
@@ -377,7 +403,10 @@ public final class Engine implements AutoCloseable {
             return;
         }
         long ms = (System.nanoTime() - t0) / 1_000_000L;
-        if (ms >= 3) Log.d("betterkb.perf", "refreshFast " + jsonLen + " chars " + ms + "ms");
+        if (DebugLog.isEnabled() && ms >= 3) {
+            DebugLog.d(DebugLog.PERF_TAG, "refreshFast " + jsonLen + " chars " + ms + "ms");
+        }
+        drainCoreLog();
     }
 
     public boolean hasContextFix() {
@@ -458,8 +487,8 @@ public final class Engine implements AutoCloseable {
         long t2 = System.nanoTime();
         long nativeMs = (t1 - t0) / 1_000_000L;
         long actMs = (t2 - t1) / 1_000_000L;
-        if (nativeMs + actMs >= 3) {
-            Log.d("betterkb.perf", "engine.slideTap=" + label + " shift=" + fromShift
+        if (DebugLog.isEnabled() && nativeMs + actMs >= 3) {
+            DebugLog.d(DebugLog.PERF_TAG, "engine.slideTap=" + label + " shift=" + fromShift
                     + " native=" + nativeMs + "ms act=" + actMs + "ms");
         }
         return r;
@@ -475,8 +504,8 @@ public final class Engine implements AutoCloseable {
         long t2 = System.nanoTime();
         long nativeMs = (t1 - t0) / 1_000_000L;
         long actMs = (t2 - t1) / 1_000_000L;
-        if (nativeMs + actMs >= 3) {
-            Log.d("betterkb.perf", "engine.tap=" + label + " native=" + nativeMs + "ms act=" + actMs + "ms");
+        if (DebugLog.isEnabled() && nativeMs + actMs >= 3) {
+            DebugLog.d(DebugLog.PERF_TAG, "engine.tap=" + label + " native=" + nativeMs + "ms act=" + actMs + "ms");
         }
         return r;
     }
@@ -513,15 +542,21 @@ public final class Engine implements AutoCloseable {
             long ms = (System.nanoTime() - t0) / 1_000_000L;
             mainHandler.post(() -> {
                 if (seq != inputGen.get()) {
-                    Log.d("betterkb.perf", "swipe match stale " + ms + "ms");
+                    if (DebugLog.isEnabled()) {
+                        DebugLog.d(DebugLog.PERF_TAG, "swipe match stale " + ms + "ms");
+                    }
                     return;
                 }
                 if (ok) {
                     refreshFast();
                     scheduleSave();
+                } else {
+                    drainCoreLog();
                 }
                 if (callback != null) callback.onSwipeResult(ok);
-                Log.d("betterkb.perf", "swipe match ok=" + ok + " " + ms + "ms");
+                if (DebugLog.isEnabled()) {
+                    DebugLog.d(DebugLog.PERF_TAG, "swipe match ok=" + ok + " " + ms + "ms");
+                }
             });
         });
     }

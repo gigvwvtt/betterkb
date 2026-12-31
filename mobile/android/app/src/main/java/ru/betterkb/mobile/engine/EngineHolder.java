@@ -4,10 +4,11 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
-import android.util.Log;
 
 import java.util.ArrayList;
 import java.util.List;
+
+import ru.betterkb.mobile.logging.DebugLog;
 
 /** Process-wide shared Blood engine so IME, activity and settings load data once. */
 public final class EngineHolder {
@@ -23,6 +24,7 @@ public final class EngineHolder {
     private EngineHolder() {}
 
     private static Engine create(Context app) {
+        DebugLog.init(app);
         SharedPreferences prefs = app.getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE);
         long t0 = System.nanoTime();
         Engine created = new Engine(EngineData.ensure(app), prefs.getString("language", "ru"));
@@ -39,7 +41,14 @@ public final class EngineHolder {
             prefs.edit().putBoolean("auto_caps_off_v1", true).commit();
             created.flushState();
         }
-        Log.d("betterkb.perf", "EngineHolder open " + ((System.nanoTime() - t0) / 1_000_000L) + "ms");
+        if (DebugLog.isEnabled()) {
+            DebugLog.d(DebugLog.PERF_TAG, "EngineHolder open " + ((System.nanoTime() - t0) / 1_000_000L) + "ms");
+            DebugLog.session("engine.ready lang=" + created.lang()
+                    + " mode=" + created.mode()
+                    + " theme=" + created.theme().key
+                    + " layout=" + created.layoutKey()
+                    + " flags=" + created.settings());
+        }
         return created;
     }
 
@@ -53,7 +62,7 @@ public final class EngineHolder {
             try {
                 built = create(app);
             } catch (Throwable ex) {
-                Log.e("betterkb", "engine init failed", ex);
+                DebugLog.e("betterkb", "engine init failed", ex);
             }
             List<Listener> ready;
             synchronized (EngineHolder.class) {

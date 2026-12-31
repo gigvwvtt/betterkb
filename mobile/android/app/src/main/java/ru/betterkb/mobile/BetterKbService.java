@@ -15,6 +15,7 @@ import ru.betterkb.mobile.engine.EngineData;
 import ru.betterkb.mobile.engine.EngineHolder;
 import ru.betterkb.mobile.input.ClipboardWatcher;
 import ru.betterkb.mobile.input.ImeTextMirror;
+import ru.betterkb.mobile.logging.DebugLog;
 import ru.betterkb.mobile.ui.ImeWindowChrome;
 import ru.betterkb.mobile.ui.KeyboardView;
 import ru.betterkb.mobile.ui.UiDialogs;
@@ -44,6 +45,8 @@ public class BetterKbService extends InputMethodService {
     public void onCreate() {
         super.onCreate();
         INSTANCE = new WeakReference<>(this);
+        DebugLog.init(this);
+        DebugLog.session("ime.create");
         EngineHolder.prewarm(this);
         windowChrome = new ImeWindowChrome(this);
         keyboardView = new KeyboardView(this);
@@ -184,10 +187,15 @@ public class BetterKbService extends InputMethodService {
         if (ic != null && inputType != 0) {
             try {
                 caps = ic.getCursorCapsMode(inputType);
-            } catch (RuntimeException ignored) {
+            } catch (RuntimeException ex) {
+                DebugLog.w("betterkb.ime", "cursor caps failed", ex);
             }
         }
         int imeOptions = info == null ? 0 : info.imeOptions;
+        if (DebugLog.isEnabled()) {
+            DebugLog.session("ime.start_input type=" + inputType + " caps=" + caps
+                    + " options=" + imeOptions + " restarting=" + restarting);
+        }
         keyboardView.setInput(inputType, caps, imeOptions);
         if (ic != null) {
             String text = textMirror.readFieldText(ic);
@@ -200,6 +208,7 @@ public class BetterKbService extends InputMethodService {
     @Override
     public void onFinishInput() {
         super.onFinishInput();
+        DebugLog.session("ime.finish_input");
         textMirror.finishInput();
         if (keyboardView != null && keyboardView.engine() != null) {
             keyboardView.engine().flushState();
@@ -243,6 +252,7 @@ public class BetterKbService extends InputMethodService {
 
     @Override
     public void onDestroy() {
+        DebugLog.session("ime.destroy");
         if (INSTANCE != null && INSTANCE.get() == this) INSTANCE = null;
         if (clipboardWatcher != null) {
             clipboardWatcher.stop();
