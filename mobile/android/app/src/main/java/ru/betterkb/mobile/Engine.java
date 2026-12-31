@@ -98,6 +98,18 @@ public final class Engine implements AutoCloseable {
         }
     }
 
+    public static final class ClipboardEntry {
+        public final String text;
+        public final long time;
+        public final boolean pinned;
+
+        public ClipboardEntry(String text, long time, boolean pinned) {
+            this.text = text == null ? "" : text;
+            this.time = time;
+            this.pinned = pinned;
+        }
+    }
+
     public static final class LauncherApp {
         public String component = "";
         public String label = "";
@@ -159,6 +171,7 @@ public final class Engine implements AutoCloseable {
     private String perf = "";
     private final List<String> candidates = new ArrayList<>();
     private final List<String> clipboard = new ArrayList<>();
+    private final List<ClipboardEntry> clipboardEntries = new ArrayList<>();
     private final List<String> userWords = new ArrayList<>();
     private final List<String> blockedWords = new ArrayList<>();
     private final List<String> extensions = new ArrayList<>();
@@ -323,9 +336,28 @@ public final class Engine implements AutoCloseable {
                 for (int i = 0; i < arr.length(); i++) candidates.add(arr.optString(i));
             }
             clipboard.clear();
+            clipboardEntries.clear();
             JSONArray cl = o.optJSONArray("clipboard");
             if (cl != null) {
                 for (int i = 0; i < cl.length(); i++) clipboard.add(cl.optString(i));
+            }
+            JSONArray cle = o.optJSONArray("clipboard_entries");
+            if (cle != null) {
+                for (int i = 0; i < cle.length(); i++) {
+                    JSONObject eo = cle.optJSONObject(i);
+                    if (eo == null) continue;
+                    clipboardEntries.add(new ClipboardEntry(
+                            eo.optString("text", ""),
+                            eo.optLong("time", 0L),
+                            eo.optBoolean("pinned", false)));
+                }
+            } else {
+                for (String value : clipboard) {
+                    clipboardEntries.add(new ClipboardEntry(value, 0L, false));
+                }
+            }
+            if (cl == null && cle != null) {
+                for (ClipboardEntry value : clipboardEntries) clipboard.add(value.text);
             }
             userWords.clear();
             JSONArray uw = o.optJSONArray("user_words");
@@ -450,6 +482,7 @@ public final class Engine implements AutoCloseable {
     public boolean phonetic() { return phonetic; }
     public List<String> candidates() { return candidates; }
     public List<String> clipboard() { return clipboard; }
+    public List<ClipboardEntry> clipboardEntries() { return clipboardEntries; }
     public List<String> userWords() { return userWords; }
     public List<String> blockedWords() { return blockedWords; }
     public List<String> extensions() { return extensions; }
@@ -948,6 +981,13 @@ public final class Engine implements AutoCloseable {
 
     public void clipboardClear() {
         if (nativeEngine.clipboardClear()) act();
+    }
+
+    public boolean setClipboardPinned(String value, boolean pinned) {
+        if (value == null) return false;
+        boolean r = nativeEngine.clipboardSetPinned(value, pinned);
+        if (r) act();
+        return r;
     }
 
     public void setClipboardText(String value) {

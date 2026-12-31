@@ -118,6 +118,10 @@
     <string name="clipboard_deleted">Удалено из истории</string>
     <string name="clipboard_paste_system">Вставить из системы</string>
     <string name="clipboard_clear">Очистить</string>
+    <string name="clipboard_pin">Закрепить</string>
+    <string name="clipboard_unpin">Открепить</string>
+    <string name="clipboard_pinned_marker">📌</string>
+    <string name="clipboard_swipe_hint">Свайп влево по записи удаляет её</string>
     <string name="editor_title">Редактор</string>
     <string name="editor_undo">↶ Отменить</string>
     <string name="editor_redo">↷ Повторить</string>
