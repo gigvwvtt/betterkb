@@ -109,10 +109,10 @@ test "heldout corpus is deterministic, disjoint and bounded" {
         assert raw_ru.len() > 0 && raw_en.len() > 0
         let raw_seen: Set<str> = Set.new()
         for t in raw_ru.clone() {
-            assert raw_seen.insert(t)
+            assert raw_seen.insert(t.clone())
         }
         for t in raw_en.clone() {
-            assert raw_seen.insert(t)
+            assert raw_seen.insert(t.clone())
         }
         let targets: Set<str> = Set.new()
         let sub: u64 = 0

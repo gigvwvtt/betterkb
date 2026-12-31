@@ -37,6 +37,10 @@ def main():
         return 0
     if not args.log:
         ap.error("--log is required")
+    import os
+    if os.path.exists("golden_dump.txt"):
+        with open("golden_dump.txt", encoding="utf-8") as gf:
+            print(gf.read())
 
     with open(args.log, encoding="utf-8", errors="replace") as f:
         text = f.read()

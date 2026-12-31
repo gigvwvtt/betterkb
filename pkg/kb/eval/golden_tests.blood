@@ -59,10 +59,11 @@ test "golden bootstrap dump" {
         let c = golden_swipe_text()?
         let d = golden_nextword_text()?
         let e = golden_spatial_gate_text()?
-        std.sys.Stdio.write_out("===GOLDEN golden_autocorrect.txt===\n${a}\n===END===")?
-        std.sys.Stdio.write_out("===GOLDEN golden_candidates.txt===\n${b}\n===END===")?
-        std.sys.Stdio.write_out("===GOLDEN golden_swipe.txt===\n${c}\n===END===")?
-        std.sys.Stdio.write_out("===GOLDEN golden_nextword.txt===\n${d}\n===END===")?
-        std.sys.Stdio.write_out("===GOLDEN golden_spatial_gate.txt===\n${e}\n===END===")?
+        let dump = "===GOLDEN golden_autocorrect.txt===\n${a}\n===END===\n===GOLDEN golden_candidates.txt===\n${b}\n===END===\n===GOLDEN golden_swipe.txt===\n${c}\n===END===\n===GOLDEN golden_nextword.txt===\n${d}\n===END===\n===GOLDEN golden_spatial_gate.txt===\n${e}\n===END===\n"
+        let ok = true
+        std.sys.write_text("golden_dump.txt", dump) catch {
+            std.sys.IoError { .. } => ok = false,
+        }
+        assert ok
     }
 }
