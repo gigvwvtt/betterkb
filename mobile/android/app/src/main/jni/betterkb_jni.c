@@ -43,6 +43,7 @@ extern uint64_t bkb_set_text_deferred(uint64_t handle, const uint8_t *text, size
 extern uint64_t bkb_set_theme(uint64_t handle, const uint8_t *name, size_t name_len);
 extern uint64_t bkb_export_state(uint64_t handle, uint8_t *out, size_t out_len);
 extern uint64_t bkb_import_state(uint64_t handle, const uint8_t *text, size_t text_len);
+extern uint64_t bkb_import_state_at(uint64_t handle, const uint8_t *text, size_t text_len, int64_t now_ms);
 extern uint64_t bkb_themes(uint64_t handle, uint8_t *out, size_t out_len);
 extern uint64_t bkb_undo(uint64_t handle);
 extern uint64_t bkb_redo(uint64_t handle);
@@ -69,6 +70,7 @@ extern uint64_t bkb_remember_clip(uint64_t handle, const uint8_t *text, size_t t
 extern uint64_t bkb_set_clipboard_text(uint64_t handle, const uint8_t *text, size_t text_len);
 extern uint64_t bkb_clipboard_delete(uint64_t handle, const uint8_t *text, size_t text_len);
 extern uint64_t bkb_clipboard_clear(uint64_t handle);
+extern uint64_t bkb_set_clipboard_pin(uint64_t handle, const uint8_t *text, size_t text_len, uint32_t pinned);
 extern uint64_t bkb_emoji_search(uint64_t handle, const uint8_t *query, size_t query_len,
                                  uint64_t limit, uint8_t *out, size_t out_len);
 extern uint64_t bkb_launcher_add(uint64_t handle, const uint8_t *component, size_t component_len,
@@ -346,6 +348,17 @@ JNIEXPORT jint JNICALL JNI_FN(nativeImportState)(JNIEnv *env, jclass cls, jlong 
     return (jint)with_bytes(env, handle, text, bkb_import_state, "bkb_import_state");
 }
 
+JNIEXPORT jint JNICALL JNI_FN(nativeImportStateAt)(JNIEnv *env, jclass cls, jlong handle, jbyteArray text, jlong nowMs) {
+    (void)cls;
+    ensure_thread();
+    size_t len = 0;
+    uint8_t *b = copy_bytes(env, text, &len);
+    uint64_t r = bkb_import_state_at((uint64_t)handle, b, len, (int64_t)nowMs);
+    free(b);
+    check_trap("bkb_import_state_at");
+    return (jint)r;
+}
+
 JNIEXPORT jint JNICALL JNI_FN(nativeUndo)(JNIEnv *env, jclass cls, jlong handle) {
     (void)env; (void)cls; ensure_thread();
     uint64_t r = bkb_undo((uint64_t)handle); check_trap("bkb_undo"); return (jint)r;
@@ -489,6 +502,17 @@ JNIEXPORT jint JNICALL JNI_FN(nativeClipboardDelete)(JNIEnv *env, jclass cls, jl
 JNIEXPORT jint JNICALL JNI_FN(nativeClipboardClear)(JNIEnv *env, jclass cls, jlong handle) {
     (void)env; (void)cls; ensure_thread();
     uint64_t r = bkb_clipboard_clear((uint64_t)handle); check_trap("bkb_clipboard_clear"); return (jint)r;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeClipboardSetPinned)(JNIEnv *env, jclass cls, jlong handle, jbyteArray text, jint pinned) {
+    (void)cls;
+    ensure_thread();
+    size_t len = 0;
+    uint8_t *b = copy_bytes(env, text, &len);
+    uint64_t r = bkb_set_clipboard_pin((uint64_t)handle, b, len, pinned ? 1u : 0u);
+    free(b);
+    check_trap("bkb_set_clipboard_pin");
+    return (jint)r;
 }
 
 JNIEXPORT jint JNICALL JNI_FN(nativeLauncherAdd)(JNIEnv *env, jclass cls, jlong handle, jbyteArray component, jbyteArray label, jint floating) {

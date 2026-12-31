@@ -51,7 +51,11 @@ public final class NativeEngine {
     }
 
     public synchronized boolean importState(String text) {
-        return handle != 0 && nativeImportState(handle, bytes(text)) != 0;
+        return importState(text, System.currentTimeMillis());
+    }
+
+    public synchronized boolean importState(String text, long nowMs) {
+        return handle != 0 && nativeImportStateAt(handle, bytes(text), nowMs) != 0;
     }
 
     public synchronized String themesJson() {
@@ -242,6 +246,10 @@ public final class NativeEngine {
         return nativeClipboardClear(handle) != 0;
     }
 
+    public synchronized boolean clipboardSetPinned(String text, boolean pinned) {
+        return nativeClipboardSetPinned(handle, bytes(text), pinned ? 1 : 0) != 0;
+    }
+
     public synchronized boolean launcherAdd(String component, String label, boolean floating) {
         return nativeLauncherAdd(handle, bytes(component), bytes(label), floating ? 1 : 0) != 0;
     }
@@ -290,6 +298,8 @@ public final class NativeEngine {
     private static native byte[] nativeExportState(long handle);
 
     private static native int nativeImportState(long handle, byte[] text);
+
+    private static native int nativeImportStateAt(long handle, byte[] text, long nowMs);
 
     private static native byte[] nativeThemes(long handle);
 
@@ -383,6 +393,8 @@ public final class NativeEngine {
     private static native int nativeClipboardDelete(long handle, byte[] text);
 
     private static native int nativeClipboardClear(long handle);
+
+    private static native int nativeClipboardSetPinned(long handle, byte[] text, int pinned);
 
     private static native int nativeLauncherAdd(long handle, byte[] component, byte[] label, int floating);
 

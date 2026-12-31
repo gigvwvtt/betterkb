@@ -151,6 +151,19 @@ pub fn state_json(k: kb.keyboard.Keyboard) -> str {
         out.push(json_quote(e.text.clone()))
         ci += 1
     }
+    out.push("],\"clipboard_entries\":[")
+    let cei: u64 = 0
+    for e in k.clipboard.entries {
+        if cei > 0 {
+            out.push(",")
+        }
+        out.push("{\"text\":")
+        out.push(json_quote(e.text))
+        out.push(",\"time\":${e.time},\"pinned\":")
+        out.push(if e.pinned { "true" } else { "false" })
+        out.push("}")
+        cei += 1
+    }
     out.push("],\"system_clipboard\":")
     out.push(json_quote(k.editor.system_clipboard.clone()))
     out.push(",\"sel_start\":${k.editor.sel_start},\"sel_end\":${k.editor.sel_end}")
@@ -344,13 +357,19 @@ pub fn bkb_export_state(h: u64, mut out: [u8]) -> u64 {
 /// Replace the keyboard state from exported text.
 @export("bkb_import_state")
 pub fn bkb_import_state(h: u64, text_raw: [u8]) -> u64 {
+    bkb_import_state_at(h, text_raw, 0)
+}
+
+/// Replace the keyboard state and prune expired clips relative to `now_ms`.
+@export("bkb_import_state_at")
+pub fn bkb_import_state_at(h: u64, text_raw: [u8], now_ms: i64) -> u64 {
     let text = match utf8_arg(text_raw) {
         .Some(v) => v,
         .None => return 0,
     }
     provide { std.sys.Host } {
         std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
-            if kb.persist.apply(mut e.k, text.clone()) {
+            if kb.keyboard.apply_state(mut e.k, text.clone(), now_ms) {
                 let l = e.k.lang
                 kb.keyboard.ensure_next_model(mut e.k, l)
                 1
@@ -1011,6 +1030,21 @@ pub fn bkb_remember_clip(h: u64, text_raw: [u8], time: i64) -> u64 {
     })
 }
 
+@export("bkb_set_clipboard_pin")
+pub fn bkb_set_clipboard_pin(h: u64, text_raw: [u8], pinned: u32) -> u64 {
+    let text = match utf8_arg(text_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        if kb.keyboard.set_clipboard_pin(mut e.k, text.clone(), pinned != 0) {
+            1
+        } else {
+            0
+        }
+    })
+}
+
 @export("bkb_set_clipboard_text")
 pub fn bkb_set_clipboard_text(h: u64, text_raw: [u8]) -> u64 {
     let text = match utf8_arg(text_raw) {
@@ -1308,5 +1342,24 @@ test "engine handle accepts offered context fix through export" {
     assert bkb_set_text(h, "я ни п") == 1u64
     assert bkb_accept_context_fix(h) == 1u64
     assert bkb_accept_context_fix(h) == 0u64
+    bkb_close(h)
+}
+
+test "state json exposes clipboard entries and pin export works" {
+    let h = bkb_open("data", "ru")
+    assert h != 0u64
+    assert bkb_remember_clip(h, "clip a", 100) == 1u64
+    assert bkb_set_clipboard_pin(h, "clip a", 1) == 1u64
+    let buf = [0u8; 65536]
+    let n = bkb_state(h, mut buf)
+    let json = std.text.from_utf8_slice(buf[0..n]) catch {
+        std.Malformed { .. } => {
+            assert false
+            return
+        }
+    }
+    assert json.contains("\"clipboard\":[\"clip a\"]")
+    assert json.contains("\"clipboard_entries\":[{\"text\":\"clip a\",\"time\":100,\"pinned\":true}]")
+    assert bkb_set_clipboard_pin(h, "missing", 1) == 0u64
     bkb_close(h)
 }
