@@ -48,7 +48,7 @@ public class KeyboardGeometryTest {
         }
         float m = KeyboardGeometry.keyboardHeight(STRIP, 480f, VIEW_W, KeyboardSize.factor("M"), 0f);
         float xl = KeyboardGeometry.keyboardHeight(STRIP, 480f, VIEW_W, KeyboardSize.factor("XL"), 0f);
-        assertEquals(1.353f, xl / m, 0.01f);
+        assertEquals(1.353f, (xl - STRIP) / (m - STRIP), 0.01f);
     }
 
     @Test
