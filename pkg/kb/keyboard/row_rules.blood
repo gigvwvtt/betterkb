@@ -1,0 +1,138 @@
+namespace kb.keyboard
+
+// Production adapters for WaveRowLogic candidate-row decisions. The pure
+// rules live in pkg/kb/layout/row_logic; this module maps Keyboard state to
+// rule inputs, keeps aggressive Wave rules gated to explicit boundaries and
+// records decisions under the debug log seam.
+
+pub const ROW_RULES_CLEAN: u64 = 1
+pub const ROW_RULES_LEARNED: u64 = 4
+
+fn enforce_with_rules(mut k: Keyboard, entries: [str], selected: u64, rules: u64, text: Option<str>) -> Option<kb.row_logic.Decision> {
+    match k.lang {
+        .Ru => kb.row_logic.enforce(entries, selected, k.ru_dict, k.user_words, k.blocked,
+            k.ru_next, k.choices, true, rules, text),
+        .En => kb.row_logic.enforce(entries, selected, k.en_dict, k.user_words, k.blocked,
+            k.en_next, k.choices, false, rules, text),
+    }
+}
+
+fn log_row_rule(mut k: Keyboard, rule: str, selected: u64, decision: i64, count: u64, text: str) {
+    if !kb.logging.Log.wants(k.log, .Debug) {
+        return
+    }
+    let n = kb.text.char_count(text.clone())
+    let tail = if n > 24 { kb.text.char_slice(text, n - 24, n) } else { text.clone() }
+    let _ = kb.logging.Log.emit(mut k.log, .Debug, "row_rules", "decision", [
+        kb.logging.text("rule", rule.clone()),
+        kb.logging.uint("selected", selected),
+        kb.logging.int("index", decision),
+        kb.logging.uint("count", count),
+        kb.logging.text("lang", k.lang.code()),
+        kb.logging.text("text", tail),
+    ]);
+}
+
+/// Apply `enforce` to the top of a candidate/swipe row (selected == 0).
+/// In that position enforce only resolves a learned typed choice or a
+/// blocked top; all aggressive selection rules need selected != 0 and stay
+/// off for automatic top selection.
+pub fn enforce_row_top(mut k: Keyboard, move entries: Vec<str>, text: str) -> Vec<str> {
+    let n = entries.len()
+    if n < 2 {
+        return entries
+    }
+    let top_blocked = !k.blocked.set.is_empty() && k.blocked.is_blocked(entries[0].clone())
+    if k.choices.last.len() == 0 && !top_blocked {
+        return entries
+    }
+    let dec = enforce_with_rules(mut k, entries.view_of(), 0, ROW_RULES_LEARNED, .Some(text.clone()))
+    match dec {
+        .Some(d) => {
+            let idx = d.index
+            if idx == 0 || idx >= n {
+                return entries
+            }
+            log_row_rule(mut k, d.rule.clone(), 0, idx.to_i64(), n, text)
+            let out: Vec<str> = [entries[idx].clone()]
+            let i: u64 = 0
+            while i < n {
+                if i != idx {
+                    out.push(entries[i].clone())
+                }
+                i += 1
+            }
+            out
+        }
+        .None => entries,
+    }
+}
+
+/// Apply the cleanup tier of `enforce` to an explicit user selection.
+/// This protects committed suggestions from stale blocked/junk entries and
+/// routes near-tie repair through close_alternative ("junk-alt").
+pub fn enforce_selection(mut k: Keyboard, entries: [str], selected: u64, text: str) -> u64 {
+    if entries.len() < 2 || selected >= entries.len() {
+        return selected
+    }
+    let dec = enforce_with_rules(mut k, entries, selected, ROW_RULES_CLEAN, .Some(text.clone()))
+    match dec {
+        .Some(d) => {
+            let idx = d.index
+            if idx < entries.len() {
+                log_row_rule(mut k, d.rule.clone(), selected, idx.to_i64(), entries.len(), text)
+                idx
+            } else {
+                selected
+            }
+        }
+        .None => selected,
+    }
+}
+
+/// Apply context_choice to a selected candidate when the typed word at
+/// entries[0] is not a dictionary/user word (the only case WaveRowLogic
+/// allows context to override an explicit selection).
+pub fn context_choice_index(mut k: Keyboard, entries: [str], selected: u64, text: str) -> u64 {
+    if selected == 0 || selected >= entries.len() || entries.len() < 3 || text.trim().is_empty() {
+        return selected
+    }
+    let idx = match k.lang {
+        .Ru => if k.ru_next.model.is_none() {
+            -1
+        } else {
+            kb.row_logic.context_choice(entries, selected, text, k.ru_next, k.ru_dict,
+                k.user_words, k.blocked, true)
+        },
+        .En => if k.en_next.model.is_none() {
+            -1
+        } else {
+            kb.row_logic.context_choice(entries, selected, text, k.en_next, k.en_dict,
+                k.user_words, k.blocked, false)
+        },
+    }
+    if idx > 0 && idx.to_u64() < entries.len() {
+        let chosen = idx.to_u64()
+        if chosen != selected {
+            log_row_rule(mut k, "context-choice", selected, idx, entries.len(), text)
+            return chosen
+        }
+    }
+    selected
+}
+
+/// Locate the entry that matches the word before trailing whitespace in
+/// `text`, then keep the exact text spelling (entry_in_text +
+/// with_text_spelling). Returns the synced entries and matched index, or -1
+/// when text does not end with a separated candidate.
+pub fn sync_text_entries(move entries: Vec<str>, text: str) -> (Vec<str>, i64) {
+    if entries.len() == 0 || text.is_empty() {
+        return (entries, -1)
+    }
+    let idx = kb.row_logic.entry_in_text(text, entries.view_of())
+    if idx < 0 {
+        return (entries, -1)
+    }
+    let synced = kb.row_logic.with_text_spelling(entries.view_of(), idx.to_u64(), text)
+    (synced, idx)
+}

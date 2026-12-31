@@ -46,7 +46,7 @@ pkg/kb/
   keyboard/    state, input_policy, loading, candidates, spatial, fuzzy_prefix,
                prediction, context_fix, previous_word, typing, autocorrect,
                autocorrect_policy, autocorrect_costs, autocorrect_guards,
-               autocorrect_phrases, autocorrect_search,
+               autocorrect_phrases, autocorrect_search, row_rules,
                editing, gestures, picker, dictionary_ops, blocked_sync,
                learning, history, clipboard,
                preferences
@@ -106,6 +106,23 @@ Android FFI — экспортами `bkb_set_log`, `bkb_log_pending`, `bkb_log_
   принятый autocorrect.
   `prediction` отвечает за next-word для RU и EN. `context_fix`
   предлагает замену предыдущего слова без немедленной правки текста.
+  `row_rules` — тонкий production-адаптер к `kb.row_logic`: сопоставляет
+  `Keyboard` с входами правил, логирует решения под `Debug` через
+  `src=row_rules ev=decision` (rule/selected/index/count) и держит узкие
+  границы. `enforce` применяется к верху swipe/кандидатной строки
+  (`enforce_row_top`, только learned-choice и blocked-fallback) и к явному
+  выбору пользователя (`enforce_selection`, cleanup-уровень: blocked/junk с
+  `close_alternative` через `junk-alt`); остальные агрессивные правила Wave
+  (`valid`/`split`/буквенные) не включаются на ручном выборе, чтобы не
+  ломать осознанный выбор кандидата. `context_choice` вызывается для
+  OOV-набранного слова в коммите (`autocorrect` неизвестное слово) и при
+  выборе подсказки, когда верх строки не является реальным словом.
+  `entry_in_text` + `with_text_spelling` синхронизируют регистр/написание
+  записи строки с текстом после коммита и при cycle предыдущего слова.
+  Порядок `candidates`/`picker`/`gestures`: blocked-фильтр и exact-first
+  fuzzy остаются после rerank; `enforce_row_top` не может вернуть
+  заблокированное слово; история коммитов и `blocked_sync` не меняют
+  контракт.
 - `typing` обрабатывает нажатия, пунктуацию, пробел и double-space, `autocorrect`
   отвечает за замену текущего слова, а `editing` за backspace/enter, undo/redo,
   trackpad, выделение, курсор и синхронизацию текста из хоста. `autocorrect` —

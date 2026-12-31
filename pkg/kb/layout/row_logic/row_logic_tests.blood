@@ -39,3 +39,32 @@ test "row logic corrections and enforce with small dictionary" {
         .None => assert(false),
     }
 }
+
+test "row logic close alternative, split_fits and enforce split/valid rules" {
+    let d = kb.dictionary.load_text(.Ru, "привет 100000\nпревет 90000\nмир 100000\nдом 5\n")
+    let users: Set<str> = Set.new()
+    let blocked = kb.blocked.new_blocked()
+    let next = kb.nextword.next_words(.None)
+    let choices = kb.swipe_rank.choice_store()
+    let entries = ["привет", "приветт", "превет"]
+    assert kb.row_logic.close_alternative(entries, 1, "привет", d, users, blocked, true) == 2
+    let dec = kb.row_logic.enforce(entries, 1, d, users, blocked, next, choices, true, 1, .None)
+    match dec {
+        .Some(x) => assert x.index == 2 && x.rule == "junk-alt",
+        .None => assert(false),
+    }
+    assert kb.row_logic.split_fits("привет мир", "", d, next)
+    assert !kb.row_logic.split_fits("привет кошка", "", d, next)
+    let split_entries = ["ошибка", "привет кошка"]
+    let split_dec = kb.row_logic.enforce(split_entries, 1, d, users, blocked, next, choices, true, 3, .None)
+    match split_dec {
+        .Some(x) => assert x.index == 0 && x.rule == "split",
+        .None => assert(false),
+    }
+    let valid_entries = ["привет", "превет"]
+    let valid_dec = kb.row_logic.enforce(valid_entries, 1, d, users, blocked, next, choices, true, 2, .None)
+    match valid_dec {
+        .Some(x) => assert x.index == 0 && x.rule == "valid",
+        .None => assert(false),
+    }
+}
