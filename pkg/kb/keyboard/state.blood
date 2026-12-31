@@ -18,6 +18,7 @@ pub const GESTURE_UP: i32 = 9
 pub const FLICK_MILLIS: i64 = 400
 pub const SIDE_FLICK_MILLIS: i64 = 170
 pub const CLIPBOARD_TTL_MS: i64 = 86400000
+pub const FAST_PREDICTION_CANDIDATES: u64 = 6
 pub const MAX_PREDICTION_CANDIDATES: u64 = 20
 
 pub struct SwipeSession {
@@ -87,6 +88,7 @@ pub struct Keyboard {
     pub launcher: kb.launcher.Launcher,
     pub candidates: Vec<str>,
     pub candidate_kind: CandidateKind,
+    pub candidates_expanded: bool,
     pub swipe: Option<SwipeSession>,
     pub has_autocorrect: bool,
     pub autocorrect_start: u64,

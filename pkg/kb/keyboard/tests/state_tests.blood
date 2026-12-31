@@ -105,7 +105,7 @@ test "incognito blocks autocorrect and swipe choice records" {
     }
 }
 
-test "common Russian prefix yields up to 20 unique prediction candidates" {
+test "common Russian prefix expands candidates to 20 on demand" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
@@ -117,9 +117,15 @@ test "common Russian prefix yields up to 20 unique prediction candidates" {
         }
         assert kb.keyboard.text_of(k) == "прив"
         assert k.candidate_kind == .Predictions
+        assert k.candidates.len() >= 1
+        assert k.candidates.len() <= kb.keyboard.FAST_PREDICTION_CANDIDATES
+        assert !k.candidates_expanded
+        assert kb.keyboard.expand_candidates(mut k)
+        assert k.candidates_expanded
+        assert !kb.keyboard.expand_candidates(mut k)
         assert k.candidates.len() > 6
         assert k.candidates.len() >= 15
-        assert k.candidates.len() <= 20
+        assert k.candidates.len() <= kb.keyboard.MAX_PREDICTION_CANDIDATES
         for i in 0..k.candidates.len() {
             assert kb.text.is_letter_cp(kb.text.cp_index(k.candidates[i], 0))
             let ci = kb.text.lower(k.candidates[i].clone())

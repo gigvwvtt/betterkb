@@ -561,6 +561,16 @@ public final class Engine implements AutoCloseable {
         return r;
     }
 
+    /** Lazy expansion of the prediction list to the full 20 on candidate interaction. */
+    public boolean expandCandidates() {
+        bumpInput();
+        flushCandidateRefresh();
+        if (!nativeEngine.isOpen() || !nativeEngine.expandCandidates()) return false;
+        refreshFast();
+        notifyCandidatesRefreshed();
+        return true;
+    }
+
     public boolean cycle(int delta) {
         bumpInput();
         flushCandidateRefresh();
