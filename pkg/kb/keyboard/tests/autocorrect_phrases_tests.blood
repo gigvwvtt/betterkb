@@ -1,0 +1,241 @@
+namespace kb.keyboard
+
+// Edit-class costs, multi-word split guards and quote/apostrophe handling.
+
+fn typed_cost_probe(lc: str) -> TypedWord {
+    TypedWord {
+        lc: lc.clone()
+        len: kb.text.char_count(lc)
+        known: false
+        count: 0
+        rank_score: 0.0
+        log_freq: 0.0
+        user: false
+    }
+}
+
+fn cand_cost_probe(word: str, cost: u64) -> CandidateWord {
+    CandidateWord {
+        word: word.clone()
+        lc: word.clone()
+        len: kb.text.char_count(word)
+        cost: cost
+        count: 10000
+        rank_score: 0.99
+        log_freq: 0.8
+        user: false
+        elongation: false
+    }
+}
+
+fn assert_quote_bounds(text: str, cursor: u64, want_start: u64, want_end: u64) {
+    let b = quote_aware_word_bounds(text, cursor);
+    assert b.0 == want_start && b.1 == want_end
+}
+
+fn phrase_input(typed_lc: str, cand_lc: str, weight: f64, next_required: bool, next_ok: bool, lang: kb.lang.Lang) -> PhraseGuardInput {
+    PhraseGuardInput {
+        typed_lc: typed_lc.clone()
+        cand_lc: cand_lc.clone()
+        language_weight: weight
+        next_word_required: next_required
+        next_word_ok: next_ok
+        lang: lang
+    }
+}
+
+test "edit class costs separate omission insertion substitution transposition and boundaries" {
+    let hyphen = edit_cost_profile("ктото", "кто-то")
+    assert hyphen.hyphen_omissions == 1
+    assert hyphen.total == AUTOCORRECT_COST_HYPHEN_OMISSION
+    let wrong = edit_cost_profile("ктото", "ктохто")
+    assert hyphen.total < wrong.total
+
+    let omission = edit_cost_profile("приет", "привет")
+    assert omission.omissions == 1
+    assert omission.total == AUTOCORRECT_COST_NORMAL_OMISSION
+
+    let insertion = edit_cost_profile("приветт", "привет")
+    assert insertion.insertions == 1
+    assert insertion.total == AUTOCORRECT_COST_INSERTION
+
+    let substitution = edit_cost_profile("сабака", "собака")
+    assert substitution.substitutions == 1
+    assert substitution.total == AUTOCORRECT_COST_SUBSTITUTION
+    let proximity = edit_price("сабака", "собака", SPATIAL_ADJACENT_COST)
+    assert proximity.proximity_matches == 1
+    assert proximity.total == AUTOCORRECT_COST_PROXIMITY
+    assert proximity.total < substitution.total
+
+    let first_err = edit_cost_profile("jitten", "kitten")
+    assert first_err.first_char_errors == 1
+    assert first_err.last_char_errors == 0
+    assert first_err.total == AUTOCORRECT_COST_SUBSTITUTION + AUTOCORRECT_COST_BOUNDARY_SURCHARGE
+
+    let last_err = edit_cost_profile("kittex", "kitten")
+    assert last_err.last_char_errors == 1
+    assert last_err.first_char_errors == 0
+    assert last_err.total == AUTOCORRECT_COST_SUBSTITUTION + AUTOCORRECT_COST_BOUNDARY_SURCHARGE
+
+    let transpose = edit_cost_profile("teh", "the")
+    assert transpose.transpositions == 1
+    assert transpose.first_char_errors == 0
+    assert transpose.last_char_errors == 0
+    assert transpose.total == AUTOCORRECT_COST_TRANSPOSE
+
+    let completion = edit_cost_profile("приве", "привет")
+    assert completion.completions == 1
+    assert completion.total == AUTOCORRECT_COST_COMPLETION_BASE + AUTOCORRECT_COST_COMPLETION_PER_CHAR
+    assert completion.total < omission.total
+
+    let apostrophe = edit_cost_profile("dont", "don't")
+    assert apostrophe.apostrophe_omissions == 1
+    assert apostrophe.total == AUTOCORRECT_COST_APOSTROPHE_FIRST
+    let two_apostrophes = edit_cost_profile("abc", "a'b'c")
+    assert two_apostrophes.apostrophe_omissions == 2
+    assert two_apostrophes.total == AUTOCORRECT_COST_APOSTROPHE_FIRST + AUTOCORRECT_COST_APOSTROPHE_NEXT
+
+    let space_omit = edit_cost_profile("приветмир", "привет мир")
+    assert space_omit.space_omissions == 1
+    assert space_omit.terminal_multiword == 1
+    assert space_omit.total == AUTOCORRECT_COST_SPACE_OMISSION + AUTOCORRECT_COST_TERMINAL_MULTIWORD
+    let space_sub = edit_cost_profile("привет мир", "приветмир")
+    assert space_sub.space_substitutions == 1
+    assert space_sub.terminal_multiword == 0
+    assert space_sub.total == AUTOCORRECT_COST_SPACE_SUBSTITUTION
+
+    let exact = edit_cost_profile("привет", "привет")
+    assert exact.exact
+    assert exact.total == 0
+}
+
+test "exact match boost applies case accent and digraph penalties and zero-frequency rule" {
+    let perfect = exact_match_quality("hello", "hello", "hello", "hello", 100)
+    assert perfect.exact
+    assert perfect.boost > 0.059 && perfect.boost < 0.061
+    let case_q = exact_match_quality("Hello", "hello", "hello", "hello", 100)
+    assert case_q.case_diff
+    assert case_q.boost > 0.0 && case_q.boost < perfect.boost
+    let accent_q = exact_match_quality("cafe", "cafe", "café", "café", 100)
+    assert accent_q.accent_diff
+    assert accent_q.boost < perfect.boost
+    let digraph_q = exact_match_quality("strasse", "strasse", "straße", "straße", 100)
+    assert digraph_q.digraph_diff
+    assert digraph_q.boost < accent_q.boost
+
+    let zero_exact = exact_match_quality("hello", "hello", "hello", "hello", 0)
+    assert zero_exact.exact
+    assert zero_exact.boost > 0.059 && zero_exact.boost < 0.061
+    let zero_accent = exact_match_quality("cafe", "cafe", "café", "café", 0)
+    assert zero_accent.near
+    assert zero_accent.boost == 0.0
+    let zero_case = exact_match_quality("Hello", "hello", "hello", "hello", 0)
+    assert zero_case.boost == 0.0
+}
+
+test "edit class features rerank equal spatial candidates" {
+    let typed = typed_cost_probe("teh")
+    let transposed = cand_cost_probe("the", SPATIAL_TRANSPOSE_COST)
+    let boundary = cand_cost_probe("tea", SPATIAL_TRANSPOSE_COST)
+    assert candidate_confidence(transposed, typed.clone()) > candidate_confidence(boundary, typed)
+}
+
+test "phrase guards enforce length single letters space cap weak language next word and ru splits" {
+    assert phrase_next_word_ok(0, -1, false, true, false)
+    assert phrase_next_word_ok(-1, 0, true, true, false)
+    assert !phrase_next_word_ok(-1, -1, false, true, true)
+    assert phrase_next_word_ok(-1, -1, false, false, true)
+    assert !phrase_next_word_ok(-1, -1, true, false, false)
+
+    assert consecutive_single_letter_words("а я")
+    assert !consecutive_single_letter_words("в дом")
+    assert !consecutive_single_letter_words("кто-то")
+    assert space_edit_count("приветмир", "привет мир") == 1
+    assert space_edit_count("abc", "a b c") == 2
+    assert language_weight_allows_space(1.0)
+    assert !language_weight_allows_space(0.98)
+
+    assert ru_is_preposition("под")
+    assert ru_is_prefix("не")
+    assert ru_split_kind("под", "стол") == .Preposition
+    assert ru_split_kind("не", "знаю") == .Prefix
+    assert ru_split_kind("привет", "мир") == .Rejected
+    assert ru_split_kind("дом", "в") == .Rejected
+
+    assert phrase_guard(phrase_input("подстол", "под стол", 1.0, true, true, .Ru)) == .Acceptable
+    assert phrase_guard(phrase_input("wellknown", "well known", 1.0, true, true, .En)) == .Acceptable
+    assert phrase_guard(phrase_input("вдом", "в дом", 1.0, true, true, .Ru)) == .TooShort
+    assert phrase_guard(phrase_input("аяктото", "а я ктото", 1.0, true, true, .Ru)) == .ConsecutiveSingle
+    assert phrase_guard(phrase_input("аааааа", "аа бб вв", 1.0, true, true, .Ru)) == .SpaceEditCap
+    assert phrase_guard(phrase_input("подстол", "под стол", 0.5, true, true, .Ru)) == .WeakLanguage
+    assert phrase_guard(phrase_input("подстол", "под стол", 1.0, true, false, .Ru)) == .NextWordWeak
+    assert phrase_guard(phrase_input("приветмир", "привет мир", 1.0, true, true, .Ru)) == .RussianSplit
+    assert phrase_guard(phrase_input("aaword", "a word", 1.0, true, true, .En)) == .PhraseShape
+    assert phrase_guard(phrase_input("привет", "привет", 0.5, true, false, .Ru)) == .Acceptable
+}
+
+test "quote bounds and reattachment keep quotes and internal apostrophes" {
+    assert_quote_bounds("\"превет\"", 8, 1, 7)
+    assert_quote_bounds("'превет'", 8, 1, 7)
+    assert_quote_bounds("«превет»", 8, 1, 7)
+    assert_quote_bounds("don't", 5, 0, 5)
+    assert_quote_bounds("\"don't\"", 7, 1, 6)
+    assert_quote_bounds("\"\"", 2, 0, 0)
+
+    let split = split_trailing_quotes("превет\"'")
+    assert split.0 == "превет"
+    assert split.1 == "\"'"
+    assert reattach_trailing_quotes("привет", "'") == "привет'"
+    assert reattach_trailing_quotes("don't", "'") == "don't"
+    assert reattach_trailing_quotes("don't", "''") == "don't'"
+    assert reattach_trailing_quotes("don't", "\"") == "don't\""
+}
+
+test "quoted typos commit with quotes while contractions hyphens urls and quoted words stay" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let ru = kb.keyboard.load("data", st.clone())?
+        kb.keyboard.set_language(mut ru, .Ru)
+        kb.keyboard.set_incognito(mut ru, true)
+        let en = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut en, .En)
+        kb.keyboard.set_incognito(mut en, true)
+
+        let ru_typed = ["\"превет\"", "'превет'", "«превет»", "\"Ктото\""]
+        let ru_expected = ["\"привет\"", "'привет'", "«привет»", "\"Кто-то\""]
+        let ri: u64 = 0
+        while ri < ru_typed.len() {
+            ru.editor.set_text(ru_typed[ri].clone())
+            let changed = kb.keyboard.commit_current_word(mut ru)
+            assert changed
+            assert ru.editor.text == ru_expected[ri]
+            ri += 1
+        }
+        let ru_keep = ["\"привет\"", "\"кряква\"", "«привет»", "кто-то", "что-нибудь", "приветмир", "https://example.com", "тест@mail.ru"]
+        for w in ru_keep {
+            ru.editor.set_text(w.clone())
+            let _ = kb.keyboard.commit_current_word(mut ru)
+            assert ru.editor.text == w
+        }
+        ru.editor.set_text("\"превет\"")
+        let _ = kb.keyboard.tap_key(mut ru, "space")
+        assert ru.editor.text == "\"привет\" "
+
+        en.editor.set_text("\"jrtboard\"")
+        let en_changed = kb.keyboard.commit_current_word(mut en)
+        assert en_changed
+        assert en.editor.text == "\"keyboard\""
+        let en_keep = ["don't", "can't", "it's", "we'll", "well-known", "\"zephyr\"", "\"hello\"", "\"don't\"", "wellknown", "https://example.com", "user@example.com"]
+        for w in en_keep {
+            en.editor.set_text(w.clone())
+            let _ = kb.keyboard.commit_current_word(mut en)
+            assert en.editor.text == w
+        }
+
+        assert phrase_candidate_guard(ru, "приветмир", "привет мир", "") == .PhraseGuarded
+        assert phrase_candidate_guard(ru, "вдом", "в дом", "") == .PhraseGuarded
+        assert phrase_candidate_guard(ru, "привет", "привет", "") == .Acceptable
+        assert phrase_candidate_guard(en, "привет", "привет", "") == .Acceptable
+    }
+}
