@@ -98,6 +98,15 @@ CLI включает его опциями `--log LEVEL` и `--log-file PATH`, A
 (только собственные данные и детерминированные синтетические примеры).
 `pkg/kb/nextword` делит RNW2-модель (`nextword`), контекст/предсказание
 (`nextword_predict`) и learned-пары с `NextWords` (`nextword_learned`).
+`nextword_learned` хранит ограниченный per-language набор пар (до `MAX_PAIRS`),
+grace-слоты для новых продолжений (`GRACE_SLOTS`), commit-clock aging и
+периодическое halving decay с защитой свежих наблюдений (`DECAY_GRACE_TICKS`),
+а также истинные знаменатели контекстов (`denoms`) и общий счётчик наблюдений
+(`total`). `persist` пишет `learned_tick`/`learned_meta`/`learned_denom_*` и
+расширенные строки пар с `seen`/`recent`; старые `learned_ru`/`learned_en`
+без новых полей загружаются и выводят отсутствующие знаменатели из сумм пар.
+Capture/undo/redo в `Learned` восстанавливает пары, знаменатели, `seen`,
+`recent`, `tick`, `clock` и `total` целиком.
 `pkg/kb/layout` отделяет геометрию и метрики (`layout`) от описаний
 раскладок (`layout_builders`), а `pkg/kb/editor` — базовый буфер от
 операций удаления/истории/буфера обмена (`editor_ops`).
