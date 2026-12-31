@@ -154,7 +154,10 @@ class Keyboard:
         self.width = right - left
         self.height = bottom - top
         self.scale_x = self.width / LAYOUT_W
-        self.scale_y = (self.height - self.strip) / (LAYOUT_H - 4.0)
+        # Keys are drawn with yScale == xScale * sizeScale; on devices with a
+        # navigation-bar inset the view height also includes bottomInset, so
+        # deriving yScale from height stretches every key and breaks gestures.
+        self.scale_y = self.scale_x
 
     def try_refresh_geometry(self):
         try:
@@ -562,7 +565,6 @@ def scenario_delete(kb, res, serial):
 
 def scenario_settings(kb, res, serial):
     shell("am start -n " + SETTINGS, serial=serial)
-    time.sleep(1.0)
     size = shell("wm size", serial=serial).stdout.decode("utf-8", "replace")
     m = re.search(r"(\d+)x(\d+)", size)
     sw, sh = (int(m.group(1)), int(m.group(2))) if m else (720, 1280)
@@ -573,7 +575,27 @@ def scenario_settings(kb, res, serial):
               "Двойной пробел продолжает добавлять знаки", "Автопробел после знака",
               "Клавиатура", "Включить клавиатуру", "Выбрать клавиатуру", "Backspace отменяет автокоррекцию",
               "Громкость звука клавиш", "Словарь и экспорт/импорт")
-    for attempt in range(10):
+    # Wait for the async engine load to attach the preference fragment.
+    deadline = time.time() + 8.0
+    while time.time() < deadline:
+        root = ui_dump(serial=serial)
+        texts = set()
+        for n in root.iter("node"):
+            t = n.get("text") or ""
+            if t:
+                all_texts.add(t)
+                texts.add(t)
+            if n.get("class") == "android.widget.EditText":
+                has_input = True
+        if "Клавиатура" in texts or "Проверка ввода" in texts:
+            break
+        time.sleep(0.25)
+    for attempt in range(18):
+        if all(t in all_texts for t in titles):
+            break
+        shell("input swipe %d %d %d %d 300" % (sw // 2, int(sh * 0.68), sw // 2, int(sh * 0.28)),
+              serial=serial)
+        time.sleep(0.35)
         root = ui_dump(serial=serial)
         for n in root.iter("node"):
             t = n.get("text") or ""
@@ -581,22 +603,24 @@ def scenario_settings(kb, res, serial):
                 all_texts.add(t)
             if n.get("class") == "android.widget.EditText":
                 has_input = True
-        if all(t in all_texts for t in titles):
-            break
-        shell("input swipe %d %d %d %d 250" % (sw // 2, int(sh * 0.78), sw // 2, int(sh * 0.30)),
-              serial=serial)
-        time.sleep(0.35)
     joined = "\n".join(sorted(all_texts))
     for title in titles:
         res.check("settings section '" + title + "'", title in joined)
     res.check("settings test input field present", has_input)
-    shell("input keyevent 4", serial=serial)
-    time.sleep(0.4)
-    shell("am start -n " + ACTIVITY + " >/dev/null", serial=serial)
-    time.sleep(0.5)
+    # Close Settings and restore MainActivity cleanly (Back can just dismiss a
+    # soft keyboard or dialog on real devices and leave Settings in front).
+    shell("am force-stop " + PKG, serial=serial)
+    time.sleep(0.3)
+    shell("am start -W -n " + ACTIVITY + " >/dev/null", serial=serial)
+    time.sleep(1.6)
     focus_edit(serial=serial)
-    time.sleep(0.4)
-    kb.try_refresh_geometry()
+    time.sleep(0.5)
+    try:
+        kb.refresh_geometry()
+    except Exception:
+        focus_edit(serial=serial)
+        time.sleep(0.5)
+        kb.try_refresh_geometry()
 
 
 def hold_panel_point(kb, key_name, idx, n):
