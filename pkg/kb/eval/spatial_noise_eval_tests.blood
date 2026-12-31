@@ -58,15 +58,15 @@ test "touch-noise sweep reports preserve and correction rates for RU and EN" {
         kb.keyboard.set_language(mut en, .En)
         kb.keyboard.set_incognito(mut en, true)
         let all = curated_cases()
-        let ru_cases = tap_eval_cases_for(all.clone(), "ru", kb.layout.layout(.Ru))
+        let ru_cases = tap_eval_cases_for(all, "ru", kb.layout.layout(.Ru))
         let en_cases = tap_eval_cases_for(all, "en", kb.layout.layout(.En))
         assert ru_cases.len() > 0 && en_cases.len() > 0
 
         for level in noise_levels() {
-            let on_ru = sweep_run(mut ru, ru_cases.clone(), level.radius, true)
-            let off_ru = sweep_run(mut ru, ru_cases.clone(), level.radius, false)
-            let on_en = sweep_run(mut en, en_cases.clone(), level.radius, true)
-            let off_en = sweep_run(mut en, en_cases.clone(), level.radius, false)
+            let on_ru = sweep_run(mut ru, ru_cases, level.radius, true)
+            let off_ru = sweep_run(mut ru, ru_cases, level.radius, false)
+            let on_en = sweep_run(mut en, en_cases, level.radius, true)
+            let off_en = sweep_run(mut en, en_cases, level.radius, false)
 
             // Gate-off is the no-gate baseline and must keep protecting negatives.
             assert off_ru.false_correction == 0 && off_en.false_correction == 0
