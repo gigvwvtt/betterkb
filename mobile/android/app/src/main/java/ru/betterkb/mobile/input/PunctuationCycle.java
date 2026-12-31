@@ -1,4 +1,4 @@
-package ru.betterkb.mobile;
+package ru.betterkb.mobile.input;
 
 /** Period key flick cycle: flick down/up rotates the punctuation sign. */
 public final class PunctuationCycle {

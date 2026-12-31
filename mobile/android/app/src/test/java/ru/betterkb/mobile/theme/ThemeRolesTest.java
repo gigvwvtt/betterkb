@@ -1,4 +1,4 @@
-package ru.betterkb.mobile;
+package ru.betterkb.mobile.theme;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;

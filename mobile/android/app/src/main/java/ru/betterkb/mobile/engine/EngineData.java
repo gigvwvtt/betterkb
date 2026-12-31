@@ -1,4 +1,4 @@
-package ru.betterkb.mobile;
+package ru.betterkb.mobile.engine;
 
 import android.content.Context;
 

@@ -1,4 +1,4 @@
-package ru.betterkb.mobile;
+package ru.betterkb.mobile.ui;
 
 /** Fleksy keyboard size presets (KeyboardSize + KeyboardDimensions row levels). */
 public final class KeyboardSize {

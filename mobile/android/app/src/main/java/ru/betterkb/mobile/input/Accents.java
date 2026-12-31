@@ -1,4 +1,4 @@
-package ru.betterkb.mobile;
+package ru.betterkb.mobile.input;
 
 import android.content.Context;
 

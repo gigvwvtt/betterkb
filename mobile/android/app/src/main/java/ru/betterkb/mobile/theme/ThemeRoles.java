@@ -1,4 +1,4 @@
-package ru.betterkb.mobile;
+package ru.betterkb.mobile.theme;
 
 import java.util.Locale;
 
@@ -7,8 +7,8 @@ import java.util.Locale;
  * detection, keycap metrics, and color fallbacks independent of Android
  * graphics so they can be tested with plain JUnit.
  */
-final class ThemeRoles {
-    enum Family {
+public final class ThemeRoles {
+    public enum Family {
         GRADIENT,
         IMAGE,
         FLAT,
@@ -19,16 +19,16 @@ final class ThemeRoles {
         PLAYFUL
     }
 
-    static final class Metrics {
-        final float radiusDp;
-        final float insetXDp;
-        final float insetYDp;
-        final float shadowHeightDp;
-        final float hoverRadiusDp;
-        final boolean letterKeycaps;
-        final boolean buttonKeycaps;
-        final boolean gradient;
-        final boolean outline;
+    public static final class Metrics {
+        public final float radiusDp;
+        public final float insetXDp;
+        public final float insetYDp;
+        public final float shadowHeightDp;
+        public final float hoverRadiusDp;
+        public final boolean letterKeycaps;
+        public final boolean buttonKeycaps;
+        public final boolean gradient;
+        public final boolean outline;
 
         Metrics(float radiusDp, float insetXDp, float insetYDp, float shadowHeightDp,
                 float hoverRadiusDp, boolean letterKeycaps, boolean buttonKeycaps,
@@ -47,7 +47,7 @@ final class ThemeRoles {
 
     private ThemeRoles() {}
 
-    static Family family(String style, String extra) {
+    public static Family family(String style, String extra) {
         String s = style == null ? "" : style.trim().toLowerCase(Locale.ROOT);
         String e = extra == null ? "" : extra.trim().toLowerCase(Locale.ROOT);
         if (s.contains("ze classic") || s.contains("ze_classic") || s.contains("zeclassic")) {
@@ -70,11 +70,11 @@ final class ThemeRoles {
         return Family.PLAYFUL;
     }
 
-    static Metrics metrics(String style, String extra, boolean boxedSetting) {
+    public static Metrics metrics(String style, String extra, boolean boxedSetting) {
         return metrics(family(style, extra), boxedSetting);
     }
 
-    static Metrics metrics(Family family, boolean boxedSetting) {
+    public static Metrics metrics(Family family, boolean boxedSetting) {
         float radius = 6f;
         float insetX = 2.5f;
         float insetY = 5f;
@@ -144,46 +144,46 @@ final class ThemeRoles {
                 letterCaps, buttonCaps, gradient, outline);
     }
 
-    static boolean isDarkSurface(int bg1, boolean dark, boolean companionIsDark) {
+    public static boolean isDarkSurface(int bg1, boolean dark, boolean companionIsDark) {
         int alpha = (bg1 >>> 24) & 0xFF;
         if (alpha == 0) return dark || companionIsDark;
         return luminance(bg1) < 0.5;
     }
 
-    static int surfaceColor(int bg1, int bg2, boolean darkSurface) {
+    public static int surfaceColor(int bg1, int bg2, boolean darkSurface) {
         if (opaque(bg1)) return bg1;
         if (opaque(bg2)) return bg2;
         return darkSurface ? 0xFF101418 : 0xFFF5F5F7;
     }
 
-    static boolean shouldDrawGradient(boolean familyGradient, int bg1, int bg2, int bg3) {
+    public static boolean shouldDrawGradient(boolean familyGradient, int bg1, int bg2, int bg3) {
         if (!familyGradient) return false;
         if (!opaque(bg1)) return opaque(bg2) || opaque(bg3);
         return bg2 != bg1 || bg3 != bg1;
     }
 
-    static int gradientStop(int preferred, int fallback, int base) {
+    public static int gradientStop(int preferred, int fallback, int base) {
         if (opaque(preferred)) return preferred;
         if (opaque(fallback)) return fallback;
         return base;
     }
 
-    static int keycapFallback(int surface, int keyFg, boolean darkSurface) {
+    public static int keycapFallback(int surface, int keyFg, boolean darkSurface) {
         int fg = opaque(keyFg) ? keyFg : (darkSurface ? 0xFFFFFFFF : 0xFF111827);
         return blendColor(surface, fg, darkSurface ? 0.12f : 0.10f);
     }
 
-    static int buttonFallback(int surface, int keyFg, boolean darkSurface) {
+    public static int buttonFallback(int surface, int keyFg, boolean darkSurface) {
         int fg = opaque(keyFg) ? keyFg : (darkSurface ? 0xFFFFFFFF : 0xFF111827);
         return blendColor(surface, fg, darkSurface ? 0.08f : 0.07f);
     }
 
-    static int spaceFallback(int surface, int keyFg, boolean darkSurface) {
+    public static int spaceFallback(int surface, int keyFg, boolean darkSurface) {
         int fg = opaque(keyFg) ? keyFg : (darkSurface ? 0xFFFFFFFF : 0xFF111827);
         return blendColor(surface, fg, darkSurface ? 0.14f : 0.12f);
     }
 
-    static int hintColor(int keyFg, int suggestionFg) {
+    public static int hintColor(int keyFg, int suggestionFg) {
         int base = opaque(suggestionFg) ? suggestionFg : keyFg;
         if (!opaque(base)) base = 0xFFFFFFFF;
         int alpha = (base >>> 24) & 0xFF;
@@ -191,17 +191,17 @@ final class ThemeRoles {
         return (hintAlpha << 24) | (base & 0x00FFFFFF);
     }
 
-    static int outlineColor(int keyFg, int hoverFg, int surface, boolean darkSurface) {
+    public static int outlineColor(int keyFg, int hoverFg, int surface, boolean darkSurface) {
         int base = opaque(keyFg) ? keyFg : (opaque(hoverFg) ? hoverFg
                 : (darkSurface ? 0xFFFFFFFF : 0xFF111827));
         return (0x66 << 24) | (base & 0x00FFFFFF);
     }
 
-    static int keyShadowColor(boolean darkSurface) {
+    public static int keyShadowColor(boolean darkSurface) {
         return darkSurface ? 0x66000000 : 0x40000000;
     }
 
-    static int hoverPanelBg(int hoverBg, int buttonBg, int bg1, boolean darkSurface) {
+    public static int hoverPanelBg(int hoverBg, int buttonBg, int bg1, boolean darkSurface) {
         int surface = surfaceColor(bg1, 0, darkSurface);
         if ((hoverBg >>> 24) != 0) return compositeOver(hoverBg, surface);
         if ((buttonBg >>> 24) != 0) return compositeOver(buttonBg, surface);
@@ -209,13 +209,13 @@ final class ThemeRoles {
                 : blendColor(surface, 0xFF111827, 0.12f);
     }
 
-    static int hoverPanelFg(int hoverFg, int keyFg, int panelBg, boolean darkSurface) {
+    public static int hoverPanelFg(int hoverFg, int keyFg, int panelBg, boolean darkSurface) {
         int preferred = opaque(hoverFg) ? hoverFg : keyFg;
         if (!opaque(preferred)) preferred = darkSurface ? 0xFFFFFFFF : 0xFF111827;
         return readable(panelBg, preferred);
     }
 
-    static int hoverSelectedBg(int panelBg, int hoverBg, int hoverFg,
+    public static int hoverSelectedBg(int panelBg, int hoverBg, int hoverFg,
                                int actionBg, int bg1, boolean darkSurface) {
         int surface = surfaceColor(bg1, 0, darkSurface);
         if (opaque(hoverFg) && contrast(hoverFg, panelBg) >= 2.4) {
@@ -229,7 +229,7 @@ final class ThemeRoles {
         return blendColor(panelBg, tint, 0.22f);
     }
 
-    static int hoverSelectedFg(int selectedBg, int hoverBg, int hoverFg,
+    public static int hoverSelectedFg(int selectedBg, int hoverBg, int hoverFg,
                                int actionFg, boolean darkSurface) {
         int preferred = (hoverBg >>> 24) != 0 ? compositeOver(hoverBg, selectedBg)
                 : (opaque(hoverFg) ? hoverFg : actionFg);
@@ -237,15 +237,15 @@ final class ThemeRoles {
         return readable(selectedBg, preferred);
     }
 
-    static int hoverPopupBg(int hoverBg, int buttonBg, int bg1, boolean darkSurface) {
+    public static int hoverPopupBg(int hoverBg, int buttonBg, int bg1, boolean darkSurface) {
         return hoverPanelBg(hoverBg, buttonBg, bg1, darkSurface);
     }
 
-    static int hoverPopupFg(int hoverFg, int keyFg, int popupBg, boolean darkSurface) {
+    public static int hoverPopupFg(int hoverFg, int keyFg, int popupBg, boolean darkSurface) {
         return hoverPanelFg(hoverFg, keyFg, popupBg, darkSurface);
     }
 
-    static int pressedBg(int base, int hoverBg, int actionBg, int surface) {
+    public static int pressedBg(int base, int hoverBg, int actionBg, int surface) {
         int baseSolid = (base >>> 24) != 0 ? compositeOver(base, surface) : surface;
         int target = 0;
         if ((hoverBg >>> 24) != 0) target = compositeOver(hoverBg, surface);
@@ -261,13 +261,13 @@ final class ThemeRoles {
         return blendColor(baseSolid, target, 0.62f);
     }
 
-    static int candidateColor(int preferred, int keyFg, int stripBg, boolean darkSurface) {
+    public static int candidateColor(int preferred, int keyFg, int stripBg, boolean darkSurface) {
         int p = opaque(preferred) ? preferred : keyFg;
         if (!opaque(p)) p = darkSurface ? 0xFFFFFFFF : 0xFF111827;
         return readable(stripBg, p);
     }
 
-    static int readable(int bg, int preferred) {
+    public static int readable(int bg, int preferred) {
         int solidBg = (bg >>> 24) == 0 ? 0xFF000000 : bg;
         double lb = luminance(solidBg);
         if ((preferred >>> 24) == 0) {
@@ -280,15 +280,15 @@ final class ThemeRoles {
         return lb > 0.5 ? 0xFF111827 : 0xFFFFFFFF;
     }
 
-    static int withAlpha(int color, int alpha) {
+    public static int withAlpha(int color, int alpha) {
         return ((alpha & 0xFF) << 24) | (color & 0x00FFFFFF);
     }
 
-    static boolean opaque(int color) {
+    public static boolean opaque(int color) {
         return (color >>> 24) == 0xFF;
     }
 
-    static int compositeOver(int fg, int bg) {
+    public static int compositeOver(int fg, int bg) {
         int fa = (fg >>> 24) & 0xFF;
         if (fa == 0) return bg;
         if (fa == 0xFF) return fg;
@@ -301,7 +301,7 @@ final class ThemeRoles {
         return 0xFF000000 | (r << 16) | (g << 8) | b;
     }
 
-    static int blendColor(int a, int b, float t) {
+    public static int blendColor(int a, int b, float t) {
         float inv = 1f - t;
         int aa = (a >>> 24) & 0xFF;
         int ar = (a >> 16) & 0xFF;
@@ -322,14 +322,14 @@ final class ThemeRoles {
         return (oa << 24) | (or << 16) | (og << 8) | ob;
     }
 
-    static double luminance(int color) {
+    public static double luminance(int color) {
         double r = ((color >> 16) & 0xFF) / 255.0;
         double g = ((color >> 8) & 0xFF) / 255.0;
         double b = (color & 0xFF) / 255.0;
         return 0.2126 * r + 0.7152 * g + 0.0722 * b;
     }
 
-    static double contrast(int a, int b) {
+    public static double contrast(int a, int b) {
         double la = luminance(a);
         double lb = luminance(b);
         return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);

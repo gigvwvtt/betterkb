@@ -2,6 +2,8 @@ package ru.betterkb.mobile;
 
 import android.content.Context;
 
+import ru.betterkb.mobile.engine.Engine;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 

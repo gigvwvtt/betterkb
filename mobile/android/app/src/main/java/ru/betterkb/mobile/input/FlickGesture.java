@@ -1,4 +1,4 @@
-package ru.betterkb.mobile;
+package ru.betterkb.mobile.input;
 
 /** Pure vertical-flick classification shared by keys and the candidate row. */
 public final class FlickGesture {

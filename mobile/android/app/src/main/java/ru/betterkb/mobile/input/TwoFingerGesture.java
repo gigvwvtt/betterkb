@@ -1,4 +1,4 @@
-package ru.betterkb.mobile;
+package ru.betterkb.mobile.input;
 
 /** Pure classification of Fleksy two-finger gestures from centroid movement and duration. */
 public final class TwoFingerGesture {

@@ -1,4 +1,4 @@
-package ru.betterkb.mobile;
+package ru.betterkb.mobile.ui;
 
 import android.app.Activity;
 import android.graphics.Color;

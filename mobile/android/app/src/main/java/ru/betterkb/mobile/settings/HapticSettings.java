@@ -1,4 +1,4 @@
-package ru.betterkb.mobile;
+package ru.betterkb.mobile.settings;
 
 /** Shared haptic duration preference constants and clamping. */
 public final class HapticSettings {

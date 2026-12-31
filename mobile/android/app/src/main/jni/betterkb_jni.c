@@ -119,7 +119,7 @@ static uint8_t *copy_bytes(JNIEnv *env, jbyteArray arr, size_t *out_len) {
     return buf;
 }
 
-#define JNI_FN(name) Java_ru_betterkb_mobile_NativeEngine_##name
+#define JNI_FN(name) Java_ru_betterkb_mobile_engine_NativeEngine_##name
 
 JNIEXPORT jlong JNICALL JNI_FN(nativeOpen)(JNIEnv *env, jclass cls,
                                            jbyteArray data_dir, jbyteArray lang) {

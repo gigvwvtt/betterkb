@@ -38,6 +38,12 @@ import androidx.preference.SeekBarPreference;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
+import ru.betterkb.mobile.engine.Engine;
+import ru.betterkb.mobile.engine.EngineHolder;
+import ru.betterkb.mobile.settings.HapticSettings;
+import ru.betterkb.mobile.settings.QuickActionsPrefs;
+import ru.betterkb.mobile.ui.KeyboardSize;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
