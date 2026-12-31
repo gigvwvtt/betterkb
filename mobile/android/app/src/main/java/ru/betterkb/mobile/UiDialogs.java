@@ -139,12 +139,30 @@ public final class UiDialogs {
             WindowManager.LayoutParams lp = w.getAttributes();
             lp.token = token;
             lp.type = WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG;
+            // A focusable dialog steals focus from the client editor and the IME
+            // window hides; attached dialogs are then hidden with their parent
+            // on some OEM window managers. Keep focus on the client unless the
+            // dialog itself needs text input.
+            if (!containsEditText(w.getDecorView())) {
+                lp.flags |= WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+            }
             w.setAttributes(lp);
         }
         try {
             dialog.show();
         } catch (RuntimeException ignored) {
         }
+    }
+
+    private static boolean containsEditText(View view) {
+        if (view instanceof EditText) return true;
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                if (containsEditText(group.getChildAt(i))) return true;
+            }
+        }
+        return false;
     }
 
     private static void toast(Context c, String msg) {
