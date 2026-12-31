@@ -340,7 +340,7 @@ pub fn Layout.number_pad() -> Layout {
 /// row, and the bottom row is [123] [,] [space] [.] [enter].
 pub fn arrange_ru(l: Layout) -> Layout {
     if l.width > 1100.0 {
-        return l
+        return l.clone()
     }
     let out_id = l.id
     let out_name = l.name.clone()
