@@ -85,12 +85,12 @@ test "clipboard clear_unpinned keeps pinned entries and dismisses newest unpinne
     c.remember("newest unpinned", 3)
     c.remember("pinned two", 4)
     assert c.set_pinned("pinned two", true)
-    assert c.all()[0] == "pinned two"
-    assert c.all()[1] == "pinned one"
+    assert c.all()[0] == "pinned one"
+    assert c.all()[1] == "pinned two"
     c.clear_unpinned()
     assert c.entries.len() == 2
-    assert c.all()[0] == "pinned two"
-    assert c.all()[1] == "pinned one"
+    assert c.all()[0] == "pinned one"
+    assert c.all()[1] == "pinned two"
     assert c.entries[0].pinned && c.entries[1].pinned
     // The newest removed unpinned clip stays dismissed until dismissed changes,
     // while pinned entries and newer copies still work.

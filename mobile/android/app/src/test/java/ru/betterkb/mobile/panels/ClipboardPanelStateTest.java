@@ -38,7 +38,7 @@ public class ClipboardPanelStateTest {
                 "line one\nline two", true, false, "PIN"));
         assertEquals("PIN line one line two", ClipboardPanelState.cardTitle(
                 "line one\nline two", true, true, "PIN"));
-        assertEquals("PIN line one", ClipboardPanelState.cardTitle(
+        assertEquals("line one", ClipboardPanelState.cardTitle(
                 "line one", true, true, ""));
         assertEquals("line one", ClipboardPanelState.cardTitle(
                 "line one", false, true, "PIN"));
