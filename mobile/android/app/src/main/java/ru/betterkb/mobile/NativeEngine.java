@@ -210,12 +210,24 @@ public final class NativeEngine {
         return nativeSetPhonetic(handle, on ? 1 : 0) != 0;
     }
 
+    public synchronized boolean setIncognito(boolean on) {
+        return nativeSetIncognito(handle, on ? 1 : 0) != 0;
+    }
+
     public synchronized boolean addWord(String word) {
         return nativeAddWord(handle, bytes(word)) != 0;
     }
 
     public synchronized boolean removeWord(String word) {
         return nativeRemoveWord(handle, bytes(word)) != 0;
+    }
+
+    public synchronized boolean removeLearnedWord(String word) {
+        return nativeRemoveLearnedWord(handle, bytes(word)) != 0;
+    }
+
+    public synchronized boolean clearLearnedWords() {
+        return nativeClearLearnedWords(handle) != 0;
     }
 
     public synchronized boolean blockWord(String word) {
@@ -368,9 +380,15 @@ public final class NativeEngine {
 
     private static native int nativeSetPhonetic(long handle, int on);
 
+    private static native int nativeSetIncognito(long handle, int on);
+
     private static native int nativeAddWord(long handle, byte[] word);
 
     private static native int nativeRemoveWord(long handle, byte[] word);
+
+    private static native int nativeRemoveLearnedWord(long handle, byte[] word);
+
+    private static native int nativeClearLearnedWords(long handle);
 
     private static native int nativeBlockWord(long handle, byte[] word);
 

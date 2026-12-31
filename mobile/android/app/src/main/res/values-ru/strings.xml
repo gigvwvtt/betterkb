@@ -98,6 +98,11 @@
     <string name="action_launcher">Лаунчер</string>
     <string name="action_themes">Темы</string>
     <string name="action_settings">Настройки</string>
+    <string name="action_incognito_on">Инкогнито: ВКЛ</string>
+    <string name="action_incognito_off">Инкогнито: ВЫКЛ</string>
+    <string name="incognito_indicator">Инкогнито</string>
+    <string name="feedback_incognito_on">Инкогнито включено</string>
+    <string name="feedback_incognito_off">Инкогнито выключено</string>
     <string name="themes_not_loaded">Темы не загружены</string>
     <string name="themes_title">Темы Fleksy (%1$d)</string>
     <string name="theme_search_hint">Поиск темы…</string>
@@ -146,6 +151,12 @@
     <string name="dictionary_file_missing">Файл не найден в %1$s</string>
     <string name="dictionary_imported">Импортировано: %1$d</string>
     <string name="dictionary_files">Файлы: %1$s</string>
+    <string name="learned_words_count">Выученные слова: %1$d</string>
+    <string name="learned_words_button">Выученные слова</string>
+    <string name="learned_words_title">Выученные слова (%1$d)</string>
+    <string name="learned_words_empty">Выученных слов нет</string>
+    <string name="learned_words_delete">Удалить</string>
+    <string name="learned_words_clear_all">Очистить все</string>
 
     <!-- Debug-only e2e screen -->
     <string name="debug_subtitle">Открытая клавиатура Fleksy · движок на Blood</string>

@@ -135,6 +135,7 @@ public class BetterKbService extends InputMethodService {
             final Context appContext = getApplicationContext();
             clipListener = () -> {
                 if (keyboardView == null || !keyboardView.isReady()) return;
+                if (keyboardView.engine().incognito()) return;
                 ExecutorService executor = clipExecutor;
                 if (executor == null || executor.isShutdown()) return;
                 executor.execute(() -> {
@@ -147,7 +148,8 @@ public class BetterKbService extends InputMethodService {
                         final String text = cs.toString();
                         if (text.trim().isEmpty()) return;
                         MAIN.post(() -> {
-                            if (keyboardView != null && keyboardView.isReady()) {
+                            if (keyboardView != null && keyboardView.isReady()
+                                    && !keyboardView.engine().incognito()) {
                                 keyboardView.rememberClip(text);
                             }
                         });
