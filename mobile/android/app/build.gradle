@@ -45,8 +45,10 @@ android {
         applicationId 'ru.betterkb.mobile'
         minSdk 28
         targetSdk 36
-        versionCode (project.findProperty('betterkbVersionCode') ?: '1').toString().toInteger()
-        versionName (project.findProperty('betterkbVersionName') ?: '0.1.0').toString()
+        versionCode project.hasProperty('betterkbVersionCode')
+                ? project.property('betterkbVersionCode').toString().toInteger() : 1
+        versionName project.hasProperty('betterkbVersionName')
+                ? project.property('betterkbVersionName').toString() : '0.1.0'
     }
 
     signingConfigs {
