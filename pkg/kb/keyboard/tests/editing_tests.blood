@@ -363,6 +363,64 @@ test "multiple space punctuation repeats any trailing punctuation sign" {
     }
 }
 
+test "double space selection and setting dependencies match documented behavior" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        for c in "привет".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "привет "
+        k.editor.select_all()
+        assert k.editor.has_selection()
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == " "
+        assert !k.editor.has_selection()
+
+        // Digits also get the period, and multiple-space repeats need both
+        // double-space and multiple-space enabled.
+        let st_multi = kb.settings.defaults()
+        let _ = st_multi.set_bool("autoCapsBox", false)
+        let _ = st_multi.set_bool("smart_space", false)
+        let km = kb.keyboard.load("data", st_multi)?
+        kb.keyboard.set_language(mut km, .Ru)
+        kb.keyboard.insert_text(mut km, "42")
+        let _ = kb.keyboard.tap_key(mut km, "space")
+        assert kb.keyboard.text_of(km) == "42 "
+        let _ = kb.keyboard.tap_key(mut km, "space")
+        assert kb.keyboard.text_of(km) == "42. "
+        km.editor.clear()
+        kb.keyboard.trim_memory(mut km)
+        for c in "привет".chars() {
+            let _ = kb.keyboard.tap_key(mut km, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut km, "!")
+        assert kb.keyboard.text_of(km) == "привет!"
+        let _ = kb.keyboard.tap_key(mut km, "space")
+        assert kb.keyboard.text_of(km) == "привет! "
+        let _ = kb.keyboard.tap_key(mut km, "space")
+        assert kb.keyboard.text_of(km) == "привет!! "
+
+        let st_off = kb.settings.defaults()
+        let _ = st_off.set_bool("autoCapsBox", false)
+        let _ = st_off.set_bool("smart_space", false)
+        let _ = st_off.set_bool("doubleSpaceTapAddsPunctuation", false)
+        let kd = kb.keyboard.load("data", st_off)?
+        kb.keyboard.set_language(mut kd, .Ru)
+        for c in "привет".chars() {
+            let _ = kb.keyboard.tap_key(mut kd, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut kd, "!")
+        assert kb.keyboard.text_of(kd) == "привет!"
+        let _ = kb.keyboard.tap_key(mut kd, "space")
+        let _ = kb.keyboard.tap_key(mut kd, "space")
+        assert kb.keyboard.text_of(kd) == "привет!  "
+    }
+}
+
 test "deferred burst, rapid backspace, paste and undo keep engine invariants" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
