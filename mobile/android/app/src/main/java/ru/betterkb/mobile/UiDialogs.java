@@ -788,7 +788,7 @@ public final class UiDialogs {
                 }
                 input.setText("");
                 updateDictionaryInfo(info, e);
-                kv.invalidate();
+                if (kv != null) kv.invalidate();
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             lp.topMargin = (int) dp(c, 6);
@@ -825,9 +825,10 @@ public final class UiDialogs {
             }
             String content = readFile(src);
             int n = e.transferImport(content);
+            e.flushState();
             toast(c, "Импортировано: " + n);
             updateDictionaryInfo(info, e);
-            kv.syncFromEngine();
+            if (kv != null) kv.syncFromEngine();
         });
         row2.addView(imp, wrapParams(c, 4));
         root.addView(row2);

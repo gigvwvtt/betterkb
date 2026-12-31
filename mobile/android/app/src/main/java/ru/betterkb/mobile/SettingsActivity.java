@@ -354,6 +354,17 @@ public class SettingsActivity extends AppCompatActivity {
             info.setPersistent(false);
             cat.addPreference(info);
 
+            Preference dictionary = new Preference(requireContext());
+            dictionary.setKey("open_dictionary");
+            dictionary.setTitle("Словарь и экспорт/импорт");
+            dictionary.setSummary("Слова пользователя, блокировка, экспорт JSON/TXT");
+            dictionary.setPersistent(false);
+            dictionary.setOnPreferenceClickListener(p -> {
+                UiDialogs.showDictionary(requireContext(), null);
+                return true;
+            });
+            cat.addPreference(dictionary);
+
             addDictionaryAction(cat, "dictionary_add", "Добавить слово", "Добавить",
                     "Добавлено", word -> engine.addWord(word));
             addDictionaryAction(cat, "dictionary_remove", "Удалить слово", "Удалить",
