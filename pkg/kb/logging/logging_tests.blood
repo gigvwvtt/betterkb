@@ -1,0 +1,107 @@
+namespace kb.logging
+
+// Tests for the structured logging microlib: levels, formatting, disabled
+// no-op, bounded delivery, callback sinks and rotating file retention.
+
+test "levels parse and order" {
+    assert parse_level("debug") == .Some(.Debug)
+    assert parse_level("INFO") == .Some(.Info)
+    assert parse_level(" warning ") == .Some(.Warn)
+    assert parse_level("err") == .Some(.Error)
+    assert parse_level("nope") == .None
+    assert Level.Debug.as_str() == "debug"
+    assert Level.Error.severity() > Level.Info.severity()
+}
+
+test "disabled log is a no-op without formatting" {
+    let log = disabled()
+    assert !log.wants(.Error)
+    assert !log.emit(.Error, "engine", "tap", [text("key", "space")])
+    assert log.pending() == 0
+    assert log.drain_text() == ""
+}
+
+test "structured key=value event formatting quotes strings and numbers" {
+    let line = format_event(.Info, "betterkb.core", "autocorrect.decision", [
+        text("typed", "веером"),
+        uint("count", 12),
+        int("delta", -3),
+        flag("accepted", true),
+        text("note", "a \"quoted\"\nline"),
+    ])
+    assert line.starts_with("lvl=info src=betterkb.core ev=autocorrect.decision ")
+    assert line.contains(" typed=\"веером\"")
+    assert line.contains(" count=12")
+    assert line.contains(" delta=-3")
+    assert line.contains(" accepted=true")
+    assert line.contains(" note=\"a \\\"quoted\\\"\\nline\"")
+    assert !line.contains("\n")
+}
+
+test "enabled log filters by level and evicts oldest bounded lines" {
+    let log = configured(.Info, 2)
+    assert log.wants(.Info)
+    assert !log.wants(.Debug)
+    assert !log.emit(.Debug, "x", "hidden", [])
+    assert log.emit(.Info, "x", "first", [])
+    assert log.emit(.Warn, "x", "second", [text("n", "2")])
+    assert log.emit(.Error, "x", "third", [])
+    assert log.pending() == 2
+    assert log.dropped == 1
+    let text_out = log.drain_text()
+    assert !text_out.contains("first")
+    assert text_out.contains("ev=second")
+    assert text_out.contains("ev=third")
+    assert text_out.contains("src=logging ev=dropped count=1")
+    assert log.drain_text() == ""
+}
+
+test "callback sink receives lines and enabled log can still record" {
+    let log = configured(.Debug, 4)
+    let seen = ""
+    let ok = log.emit_with(.Warn, "sink", "fanout", [uint("n", 7)]) { line =>
+        seen.push(line.clone())
+    }
+    assert ok
+    assert seen.contains("lvl=warn src=sink ev=fanout n=7")
+    log.disable()
+    assert !log.emit_with(.Debug, "sink", "off", []) { line => seen.push(line.clone()) }
+    assert seen.lines().len() == 1
+}
+
+test "file sink appends, rotates and retains within caps in memory fs" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/logs")?
+        let sink = file_sink("/logs/app.log", 24, 3)
+        assert FileSink.append(sink, "line-1")
+        assert FileSink.append(sink, "line-2")
+        // 7+7+... newline makes the next write rotate.
+        assert FileSink.append(sink, "line-3")
+        assert FileSink.append(sink, "line-4")
+        assert FileSink.append(sink, "line-5")
+        let current = std.sys.Fs.read_text("/logs/app.log")?
+        assert current.contains("line-5")
+        assert std.sys.Fs.exists("/logs/app.log.1")?
+        assert !std.sys.Fs.exists("/logs/app.log.3")?
+        assert FileSink.append(sink, "line-6")
+        assert FileSink.append(sink, "line-7")
+        assert !std.sys.Fs.exists("/logs/app.log.3")?
+    }
+}
+
+test "file sink tolerates storage failures and missing directories" {
+    provide { std.sys.MemFs } {
+        let sink = file_sink("/missing/dir/app.log", 100, 2)
+        assert !FileSink.append(sink, "lost line")
+        let ok = mut_log_failure()
+        assert !ok
+    }
+}
+
+priv fn mut_log_failure() -> bool needs { std.sys.Fs } {
+    let log = configured(.Debug, 8)
+    let _ = log.emit(.Error, "x", "boom", [])
+    let sink = file_sink("/missing/dir/app.log", 100, 2)
+    let ok = FileSink.emit_log(mut sink, mut log)
+    ok
+}

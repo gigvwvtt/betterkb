@@ -1,0 +1,101 @@
+namespace kb.logging
+
+/// Bounded rotating file sink for CLI/desktop logging. All filesystem failures
+/// are caught and reported as `false`; logging must never break the engine.
+pub struct FileSink {
+    pub path: str,
+    pub max_bytes: u64,
+    pub max_files: u64,
+}
+
+pub fn file_sink(path: str, max_bytes: u64, max_files: u64) -> FileSink {
+    FileSink {
+        path: path.clone(),
+        max_bytes: if max_bytes == 0 { 2 * 1024 * 1024 } else { max_bytes },
+        max_files: if max_files == 0 { 5 } else { max_files },
+    }
+}
+
+priv fn quiet_remove(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.remove(path)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+}
+
+priv fn quiet_rename(from: str, to: str) -> bool needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.rename(from, to)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+}
+
+priv fn quiet_size(path: str) -> u64 needs { std.sys.Fs } {
+    try {
+        let st = std.sys.Fs.stat(path)?
+        st.len
+    } catch {
+        std.sys.IoError { .. } => 0,
+    }
+}
+
+priv fn rotate(sink: FileSink) -> () needs { std.sys.Fs } {
+    let keep = sink.max_files
+    if keep <= 1 {
+        let _ = quiet_remove(sink.path.clone())
+        return
+    }
+    let oldest = "${sink.path}.${keep - 1}"
+    let _ = quiet_remove(oldest)
+    let mut_i = keep - 2
+    while mut_i >= 1 {
+        let from = "${sink.path}.${mut_i}"
+        let to = "${sink.path}.${mut_i + 1}"
+        if quiet_rename(from, to) {
+            // renamed or source missing; either way continue
+        }
+        if mut_i == 1 {
+            break
+        }
+        mut_i -= 1
+    }
+    let _ = quiet_rename(sink.path.clone(), "${sink.path}.1")
+}
+
+/// Append `line` (without requiring a trailing newline). Returns false on any
+/// storage failure. When `max_bytes` would be exceeded, the current file is
+/// rotated and old generations beyond `max_files` are removed.
+pub fn FileSink.append(sink: FileSink, line: str) -> bool needs { std.sys.Fs } {
+    if line.is_empty() {
+        return true
+    }
+    let chunk = "${line}\n"
+    let size = quiet_size(sink.path.clone())
+    if sink.max_bytes > 0 && size > 0 && size + chunk.len() > sink.max_bytes {
+        rotate(sink)
+    }
+    try {
+        let fd = std.sys.Fs.open(sink.path.clone(), std.sys.OpenHow.Append)?
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.Fs.write_all(fd, chunk)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+}
+
+/// Drain a Log into the file sink. Returns false if any write failed.
+pub fn FileSink.emit_log(mut sink: FileSink, mut log: Log) -> bool needs { std.sys.Fs } {
+    let lines = log.drain_lines()
+    let ok = true
+    for line in lines {
+        if !FileSink.append(sink, line.clone()) {
+            ok = false
+        }
+    }
+    ok
+}

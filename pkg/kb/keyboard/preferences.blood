@@ -4,6 +4,13 @@ namespace kb.keyboard
 
 pub fn set_setting(mut k: Keyboard, key: str, value: bool) -> bool {
     let ok = k.settings.set_bool(key.clone(), value)
+    if kb.logging.Log.wants(k.log, .Info) {
+        log_event(mut k, .Info, "state", "setting.change", [
+            kb.logging.text("key", key.clone()),
+            kb.logging.flag("value", value),
+            kb.logging.flag("ok", ok),
+        ])
+    }
     if ok {
         refresh_candidates(mut k)
     }
@@ -24,18 +31,40 @@ pub fn set_theme(mut k: Keyboard, key_or_name: str) -> bool {
         .Some(t) => {
             k.theme_key = t.key.clone()
             k.settings.theme = t.key.clone()
+            if kb.logging.Log.wants(k.log, .Info) {
+                log_event(mut k, .Info, "state", "theme.change", [
+                    kb.logging.text("theme", t.key.clone()),
+                    kb.logging.text("style", t.style.clone()),
+                    kb.logging.flag("dark", t.dark),
+                ])
+            }
             true
         }
-        .None => false,
+        .None => {
+            if kb.logging.Log.wants(k.log, .Warn) {
+                log_event(mut k, .Warn, "state", "theme.unknown", [
+                    kb.logging.text("name", key_or_name.clone()),
+                ])
+            }
+            false
+        }
     }
 }
 
 pub fn toggle_extension(mut k: Keyboard, key: str) -> bool {
-    if k.active_extensions.contains(key) {
+    let active = if k.active_extensions.contains(key) {
         k.active_extensions.remove(key)
+        false
     } else {
         k.active_extensions.add(k.extension_reg, key)
     }
+    if kb.logging.Log.wants(k.log, .Info) {
+        log_event(mut k, .Info, "state", "extension.toggle", [
+            kb.logging.text("key", key.clone()),
+            kb.logging.flag("active", active),
+        ])
+    }
+    active
 }
 pub fn suggest_emoji(k: Keyboard, word: str) -> Option<str> {
     k.emoji_rules.for_word(word)

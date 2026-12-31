@@ -1,0 +1,66 @@
+namespace betterkb_mobile
+
+// C ABI debug log tests: default disabled, level filtering, bounded drain and
+// repeated drain behavior.
+
+test "bkb log is disabled by default and enables on request" {
+    let h = bkb_open("data", "ru")
+    assert h != 0u64
+    let _ = bkb_tap(h, "п")
+    assert bkb_log_pending(h) == 0u64
+    let buf = [0u8; 65536]
+    assert bkb_log_drain(h, mut buf) == 0u64
+    assert bkb_set_log(h, "debug", 64) == 1u64
+    let _ = bkb_tap(h, "р")
+    let _ = bkb_tap(h, "и")
+    assert bkb_log_pending(h) > 0u64
+    let n = bkb_log_drain(h, mut buf)
+    assert n > 0u64
+    let text = std.text.from_utf8_slice(buf[0..n])?
+    assert text.contains("lvl=debug src=typing ev=tap")
+    assert text.contains("label=\"р\"")
+    assert text.contains("label=\"и\"")
+    assert bkb_log_drain(h, mut buf) == 0u64
+    assert bkb_log_pending(h) == 0u64
+    assert bkb_set_log(h, "off", 64) == 1u64
+    let _ = bkb_tap(h, "т")
+    assert bkb_log_pending(h) == 0u64
+    bkb_close(h)
+}
+
+test "bkb log level filters events and rejects unknown levels" {
+    let h = bkb_open("data", "en")
+    assert h != 0u64
+    assert bkb_set_log(h, "bogus", 64) == 0u64
+    assert bkb_set_log(h, "info", 64) == 1u64
+    let _ = bkb_tap(h, "a")
+    let buf = [0u8; 65536]
+    let n0 = bkb_log_drain(h, mut buf)
+    let text0 = std.text.from_utf8_slice(buf[0..n0])?
+    assert !text0.contains("ev=tap")
+    assert text0.contains("ev=log.configured")
+    let _ = bkb_set_mode(h, "numbers")
+    let n = bkb_log_drain(h, mut buf)
+    let text = std.text.from_utf8_slice(buf[0..n])?
+    assert text.contains("lvl=info src=state ev=mode.change")
+    assert text.contains("to=\"numbers\"")
+    bkb_close(h)
+}
+
+test "bkb log drain respects output buffer and keeps remaining events" {
+    let h = bkb_open("data", "ru")
+    assert h != 0u64
+    assert bkb_set_log(h, "debug", 64) == 1u64
+    for c in "привет".chars() {
+        let _ = bkb_tap(h, std.text.from_scalar(c))
+    }
+    let small = [0u8; 160]
+    let n = bkb_log_drain(h, mut small)
+    assert n > 0u64 && n <= 160u64
+    assert bkb_log_pending(h) > 0u64
+    let big = [0u8; 65536]
+    let m = bkb_log_drain(h, mut big)
+    assert m > 0u64
+    assert bkb_log_pending(h) == 0u64
+    bkb_close(h)
+}

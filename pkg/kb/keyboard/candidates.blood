@@ -192,19 +192,65 @@ pub fn expand_candidates(mut k: Keyboard) -> bool {
     true
 }
 
+priv fn join_words(words: [str]) -> str {
+    let out = ""
+    for i in 0..words.len() {
+        if i > 0 {
+            out.push(",")
+        }
+        out.push(words[i])
+    }
+    out
+}
+
+priv fn log_refresh(mut k: Keyboard, gate: str, typed: str, raw: u64, corr: u64, rerank: u64, limit: u64, expanded: bool) {
+    if !kb.logging.Log.wants(k.log, .Debug) {
+        return
+    }
+    let fields = [
+        kb.logging.text("gate", gate.clone()),
+        kb.logging.text("typed", typed.clone()),
+        kb.logging.uint("raw", raw),
+        kb.logging.uint("corr", corr),
+        kb.logging.uint("rerank", rerank),
+        kb.logging.uint("limit", limit),
+        kb.logging.uint("count", k.candidates.len()),
+        kb.logging.flag("expanded", expanded),
+        kb.logging.text("lang", k.lang.code()),
+        kb.logging.text("kind", kind_log_name(k.candidate_kind)),
+        kb.logging.text("cands", join_words(k.candidates.view_of())),
+        kb.logging.text("perf", k.perf.clone()),
+    ]
+    let _ = kb.logging.Log.emit(mut k.log, .Debug, "candidates", "refresh", fields);
+}
+
+priv fn kind_log_name(kind: CandidateKind) -> str {
+    match kind {
+        .None => "none",
+        .Swipe => "swipe",
+        .Predictions => "predictions",
+        .NextWord => "next-word",
+        .Clipboard => "clipboard",
+    }
+}
+
 fn refresh_candidates_limited(mut k: Keyboard, limit: u64, expanded: bool) {
     k.perf = ""
     k.context_fix = .None
     k.candidates_expanded = false
     if k.swipe.is_some() {
+        log_refresh(mut k, "swipe", "", 0, 0, 0, limit, expanded)
         return
     }
     if k.defer_candidates {
+        log_refresh(mut k, "defer", "", 0, 0, 0, limit, expanded)
         return
     }
     k.candidates.clear()
     k.candidate_kind = .None
     if k.editor.has_selection() || !k.allows_words {
+        let gate = if k.editor.has_selection() { "selection" } else { "no_words" }
+        log_refresh(mut k, gate, "", 0, 0, 0, limit, expanded)
         return
     }
     let t0 = std.perf.now_ns()
@@ -215,19 +261,26 @@ fn refresh_candidates_limited(mut k: Keyboard, limit: u64, expanded: bool) {
     if start == end {
         if !tb.is_empty() && ends_with_ws(tb) {
             predict_next_word(mut k)
+            log_refresh(mut k, "next_word", "", 0, 0, 0, limit, expanded)
+        } else {
+            log_refresh(mut k, "empty", "", 0, 0, 0, limit, expanded)
         }
         return
     }
     let word = kb.text.char_slice(k.editor.text, start, end)
     let lc = kb.text.lower(word)
     let raw = prefix_candidates(k, lc, limit)
+    let prefix_count = raw.len()
     let t_prefix = std.perf.now_ns()
     append_fuzzy_candidates(mut k, lc, mut raw, limit)
+    let raw_count = raw.len()
     let t_fuzzy = std.perf.now_ns()
     let list = corrected_candidates(k, word, move raw)
+    let corr_count = list.len()
     let t_corr = std.perf.now_ns()
     let ctx_before = kb.text.char_slice(k.editor.text, 0, start)
     let list = rerank_candidates(k, lc, ctx_before, limit, move list)
+    let rerank_count = list.len()
     let t_rerank = std.perf.now_ns()
     let filtered = filter_blocked(k, move list)
     if filtered.len() > limit {
@@ -239,6 +292,23 @@ fn refresh_candidates_limited(mut k: Keyboard, limit: u64, expanded: bool) {
     check_context_fix(mut k, start, word)
     let t_end = std.perf.now_ns()
     k.perf = "p=${(t_prefix - t0) / 1000} z=${(t_fuzzy - t_prefix) / 1000} c=${(t_corr - t_fuzzy) / 1000} r=${(t_rerank - t_corr) / 1000} f=${(t_end - t_rerank) / 1000}"
+    if kb.logging.Log.wants(k.log, .Debug) {
+        let fields = [
+            kb.logging.text("gate", "normal"),
+            kb.logging.text("typed", lc.clone()),
+            kb.logging.uint("prefix", prefix_count),
+            kb.logging.uint("raw", raw_count),
+            kb.logging.uint("corr", corr_count),
+            kb.logging.uint("rerank", rerank_count),
+            kb.logging.uint("limit", limit),
+            kb.logging.uint("count", k.candidates.len()),
+            kb.logging.flag("expanded", expanded),
+            kb.logging.text("lang", k.lang.code()),
+            kb.logging.text("cands", join_words(k.candidates.view_of())),
+            kb.logging.text("perf", k.perf.clone()),
+        ]
+        let _ = kb.logging.Log.emit(mut k.log, .Debug, "candidates", "refresh", fields);
+    }
 }
 
 

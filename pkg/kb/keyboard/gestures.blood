@@ -46,6 +46,7 @@ pub fn side_flick(mut k: Keyboard, left: bool) {
     k.kept_typed = .None
     let tb = k.editor.text_before_cursor()
     let cursor = k.editor.sel_end
+    let before_len = kb.text.char_count(tb)
     if left {
         let cs = kb.text.to_chars(tb)
         let mut_i = cs.len()
@@ -76,12 +77,41 @@ pub fn side_flick(mut k: Keyboard, left: bool) {
     k.has_autocorrect = false
     clear_word_taps(mut k)
     refresh_candidates(mut k)
+    if kb.logging.Log.wants(k.log, .Debug) {
+        log_event(mut k, .Debug, "gestures", "side_flick", [
+            kb.logging.flag("left", left),
+            kb.logging.uint("before_len", before_len),
+            kb.logging.uint("after_len", kb.text.char_count(k.editor.text)),
+            kb.logging.uint("count", k.candidates.len()),
+            kb.logging.text("cands", join_words(k.candidates.view_of())),
+        ])
+    }
+}
+
+priv fn log_swipe_outcome(mut k: Keyboard, outcome: str, gesture: i32, straight: bool, right: bool, duration_ms: i64, points: u64, first: str) {
+    if !kb.logging.Log.wants(k.log, .Debug) {
+        return
+    }
+    log_event(mut k, .Debug, "gestures", "swipe", [
+        kb.logging.text("outcome", outcome.clone()),
+        kb.logging.int("gesture", gesture.to_i64()),
+        kb.logging.flag("straight", straight),
+        kb.logging.flag("right", right),
+        kb.logging.int("dur", duration_ms),
+        kb.logging.uint("points", points),
+        kb.logging.text("first", first.clone()),
+        kb.logging.uint("count", k.candidates.len()),
+        kb.logging.text("cands", join_words(k.candidates.view_of())),
+        kb.logging.text("lang", k.lang.code()),
+        kb.logging.text("mode", mode_name(k.mode)),
+    ])
 }
 
 /// Swipe typing. Coordinates are in layout units (same as keys). Returns
 /// true when a word or gesture was handled.
 pub fn swipe_points(mut k: Keyboard, xs: [f64], ys: [f64], duration_ms: i64) -> bool {
     if k.mode != .Letters || xs.len() < 2 || xs.len() != ys.len() {
+        log_swipe_outcome(mut k, "invalid", 0, false, false, duration_ms, xs.len(), "")
         return false
     }
     k.context_fix = .None
@@ -102,12 +132,15 @@ pub fn swipe_points(mut k: Keyboard, xs: [f64], ys: [f64], duration_ms: i64) -> 
     if (gesture == GESTURE_LEFT || gesture == GESTURE_RIGHT) && duration_ms <= SIDE_FLICK_MILLIS {
         let left = gesture == GESTURE_LEFT
         if left && !k.settings.swipe_left {
+            log_swipe_outcome(mut k, "gate_swipe_left_off", gesture, straight, right, duration_ms, n, "")
             return false
         }
         if !left && !k.settings.swipe_right_add_space {
+            log_swipe_outcome(mut k, "gate_swipe_right_off", gesture, straight, right, duration_ms, n, "")
             return false
         }
         side_flick(mut k, left)
+        log_swipe_outcome(mut k, "side_flick", gesture, straight, right, duration_ms, n, "")
         return true
     }
     if (gesture == GESTURE_DOWN || gesture == GESTURE_UP) && duration_ms <= FLICK_MILLIS {
@@ -122,6 +155,8 @@ pub fn swipe_points(mut k: Keyboard, xs: [f64], ys: [f64], duration_ms: i64) -> 
         return false
     }
     if !k.allow_swipe || !k.settings.swipe_typing {
+        let reason = if !k.allow_swipe { "gate_allow_swipe" } else { "gate_swipe_typing" }
+        log_swipe_outcome(mut k, reason, gesture, straight, right, duration_ms, n, "")
         return false
     }
     let raw = match k.lang {
@@ -134,8 +169,10 @@ pub fn swipe_points(mut k: Keyboard, xs: [f64], ys: [f64], duration_ms: i64) -> 
         // blocked must not turn into a tap on its first key.
         let tap_like = tr.is_out_and_back(sl) && tr.path_len() <= 3.0 * std.f64.min(sl.width, sl.height)
         if tap_like {
+            log_swipe_outcome(mut k, "tap_like", gesture, straight, right, duration_ms, n, "")
             return tap_at(mut k, xs[0], ys[0])
         }
+        log_swipe_outcome(mut k, "no_candidates", gesture, straight, right, duration_ms, n, "")
         return false
     }
     let tb = k.editor.text_before_cursor()
@@ -149,6 +186,7 @@ pub fn swipe_points(mut k: Keyboard, xs: [f64], ys: [f64], duration_ms: i64) -> 
     }
     let ranked = kb.swipe_rank.rank(k.choices, filtered.view_of(), tb.clone(), k.settings.auto_yo, ctx_words.view_of(), yo)
     if ranked.is_empty() {
+        log_swipe_outcome(mut k, "rank_empty", gesture, straight, right, duration_ms, n, filtered[0])
         return false;
     }
     let cased_ranked: Vec<str> = []
@@ -188,6 +226,7 @@ pub fn swipe_points(mut k: Keyboard, xs: [f64], ys: [f64], duration_ms: i64) -> 
         let msg = "swipe ${first} -> ${k.candidates[0]}"
         k.gesture_log.push(msg)
     }
+    log_swipe_outcome(mut k, "ok", gesture, straight, right, duration_ms, n, first)
     true
 }
 /// Punctuation symbols rotated by vertical flicks on punctuation or on the

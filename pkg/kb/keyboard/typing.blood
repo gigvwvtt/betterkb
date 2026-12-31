@@ -57,6 +57,29 @@ pub fn insert_accent(mut k: Keyboard, text: str) {
 
 /// Handle a key by its label (letter, symbol or special label).
 pub fn tap_key(mut k: Keyboard, label: str) -> bool {
+    let ok = tap_key_impl(mut k, label.clone())
+    if kb.logging.Log.wants(k.log, .Debug) {
+        let bounds = current_word_bounds(k)
+        let word = if bounds.0 < bounds.1 { kb.text.char_slice(k.editor.text, bounds.0, bounds.1) } else { "" }
+        log_event(mut k, .Debug, "typing", "tap", [
+            kb.logging.text("label", label.clone()),
+            kb.logging.float("dx", k.tap_dx),
+            kb.logging.float("dy", k.tap_dy),
+            kb.logging.flag("ok", ok),
+            kb.logging.text("word", word),
+            kb.logging.text("lang", k.lang.code()),
+            kb.logging.text("mode", mode_name(k.mode)),
+            kb.logging.text("shift", shift_name(effective_shift(k))),
+            kb.logging.uint("text_len", kb.text.char_count(k.editor.text)),
+            kb.logging.uint("count", k.candidates.len()),
+            kb.logging.text("cands", join_words(k.candidates.view_of())),
+            kb.logging.text("perf", k.perf.clone()),
+        ])
+    }
+    ok
+}
+
+fn tap_key_impl(mut k: Keyboard, label: str) -> bool {
     if label == "⇧" {
         k.shift = match k.shift {
             .Off => .Single,
@@ -165,6 +188,19 @@ fn tap_punctuation(mut k: Keyboard, label: str) -> bool {
     if prev_start < prev_end {
         remember_previous_word(mut k, pre_cands, prev_start, prev_end)
     }
+    if kb.logging.Log.wants(k.log, .Debug) {
+        log_event(mut k, .Debug, "typing", "commit", [
+            kb.logging.text("trigger", "punct"),
+            kb.logging.text("label", label.clone()),
+            kb.logging.text("typed", word_before.clone()),
+            kb.logging.flag("autocorrect", did),
+            kb.logging.text("from", k.autocorrect_from.clone()),
+            kb.logging.text("to", k.autocorrect_to.clone()),
+            kb.logging.uint("count", k.candidates.len()),
+            kb.logging.text("cands", join_words(k.candidates.view_of())),
+            kb.logging.text("lang", k.lang.code()),
+        ])
+    }
     true
 }
 
@@ -265,6 +301,19 @@ pub fn space(mut k: Keyboard) -> bool {
     refresh_candidates(mut k)
     let end = k.editor.sel_end - 1
     remember_previous_word(mut k, pre_cands, b.0, end)
+    if kb.logging.Log.wants(k.log, .Debug) {
+        log_event(mut k, .Debug, "typing", "commit", [
+            kb.logging.text("trigger", "space"),
+            kb.logging.text("typed", word_before.clone()),
+            kb.logging.flag("autocorrect", did),
+            kb.logging.text("from", k.autocorrect_from.clone()),
+            kb.logging.text("to", k.autocorrect_to.clone()),
+            kb.logging.uint("count", k.candidates.len()),
+            kb.logging.text("cands", join_words(k.candidates.view_of())),
+            kb.logging.text("lang", k.lang.code()),
+            kb.logging.uint("text_len", kb.text.char_count(k.editor.text)),
+        ])
+    }
     true
 }
 /// Insert arbitrary text (emoji panel, clipboard paste, raw input).

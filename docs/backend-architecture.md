@@ -45,7 +45,17 @@ pkg/kb/
                context_fix, previous_word, typing, autocorrect, editing,
                gestures, picker, dictionary_ops, learning, clipboard,
                preferences
+  logging/     logging (levels, fields, bounded Log ring), file_sink
 ```
+
+`pkg/kb/logging` — структурированный debug-лог: уровни `debug/info/warn/error`,
+`key=value` поля, ограниченный кольцевой буфер `Log` и ротируемый `FileSink`.
+Лог выключен по умолчанию; при выключенном логгере горячие пути платят только
+проверку `Log.wants` до форматирования. `Keyboard.log` — явный seam для ядра;
+CLI включает его опциями `--log LEVEL` и `--log-file PATH`, Android FFI —
+экспортами `bkb_set_log`, `bkb_log_pending`, `bkb_log_drain` (существующий
+`perf` в JSON и ABI не меняются). Полное описание формата, ротации и
+извлечения логов — в [logging.md](logging.md).
 
 `pkg/kb/keyboard` делит интеграцию по ответственностям:
 
@@ -90,7 +100,10 @@ pkg/kb/
 - Новый C ABI метод добавляйте в подходящий `app/betterkb-mobile/ffi/*.blood`
   с `@export("bkb_*")`, затем в `betterkb_jni.c`, `NativeEngine.java` и
   `Engine.java`. Сигнатуры и JSON-поля не меняйте без синхронной правки
-  Android-слоя.
+  Android-слоя. Логирующие экспорты и их drain — в `ffi/logging.blood`.
+- Диагностические события ядра пишите через `kb.logging` (`k.log`) только под
+  проверкой `kb.logging.Log.wants(k.log, .Debug)`; не добавляйте логи в
+  `perf`-строку или JSON без необходимости и не трогайте release-путь.
 - JSON-поля и порядок ключей задают `app/betterkb-mobile/json/writer.blood` и
   сериализаторы `state.blood`, `layout.blood`, `themes.blood`. Общий
   `JsonWriter` держит запятые, экранирование и булевы значения в одном месте.
@@ -106,6 +119,7 @@ blood lint
 python3 tools/smoke_cli.py ./build/betterkb
 python3 tools/android_e2e.py --self-test
 python3 tools/bench_engine.py --self-test
+python3 tools/pull_debug_logs.py --self-test
 ```
 
 Сборка CLI и APK описана в [build.md](build.md). Карта Android-слоя в
