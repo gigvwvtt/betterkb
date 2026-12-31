@@ -115,6 +115,8 @@ public class KeyboardView extends View {
     private boolean trackpadActive = false;
     private float trackpadLastX = 0f;
     private Runnable longPressTrackpad;
+    private Runnable longPressMagic;
+    private boolean magicMenuOpened = false;
 
     private boolean soundEnabled = true;
     private boolean vibrateEnabled = true;
@@ -1025,6 +1027,10 @@ public class KeyboardView extends View {
             handler.removeCallbacks(longPressTrackpad);
             longPressTrackpad = null;
         }
+        if (longPressMagic != null) {
+            handler.removeCallbacks(longPressMagic);
+            longPressMagic = null;
+        }
     }
 
     private void cancelSideDeleteRepeat() {
@@ -1117,6 +1123,7 @@ public class KeyboardView extends View {
         trackpadActive = false;
         spaceSwipeSwitch = false;
         spaceMenuOpened = false;
+        magicMenuOpened = false;
         punctFlickHandled = false;
         candidateFlickHandled = false;
         sideDeleteActive = false;
@@ -1131,8 +1138,13 @@ public class KeyboardView extends View {
     }
 
     private void openToolbar(int index) {
-        if (listener == null || index < 0 || index >= TOOLBAR_ACTIONS.length) return;
-        switch (TOOLBAR_ACTIONS[index]) {
+        if (index < 0 || index >= TOOLBAR_ACTIONS.length) return;
+        openAction(TOOLBAR_ACTIONS[index]);
+    }
+
+    void openAction(String action) {
+        if (listener == null || action == null) return;
+        switch (action) {
             case "emoji": listener.onOpenEmoji(); break;
             case "clipboard": listener.onOpenClipboard(); break;
             case "editor": listener.onOpenEditor(); break;
@@ -1204,6 +1216,16 @@ public class KeyboardView extends View {
                     if (k.kind == 6) {
                         scheduleDeleteRepeat();
                     }
+                    if (k.kind == 13) {
+                        longPressMagic = () -> {
+                            if (tracking && !swiping && !magicMenuOpened && isReady()) {
+                                magicMenuOpened = true;
+                                feedback();
+                                UiDialogs.showActions(getContext(), this);
+                            }
+                        };
+                        handler.postDelayed(longPressMagic, 300);
+                    }
                     if (k.kind == 5) {
                         longPressTrackpad = () -> {
                             if (tracking && !swiping && isReady() && !spaceSwipeSwitch && !spaceMenuOpened) {
@@ -1244,7 +1266,7 @@ public class KeyboardView extends View {
                 return true;
             }
             case MotionEvent.ACTION_MOVE: {
-                if (spaceMenuOpened) {
+                if (spaceMenuOpened || magicMenuOpened) {
                     return true;
                 }
                 if (downToolbar >= 0) {
@@ -1389,7 +1411,7 @@ public class KeyboardView extends View {
                     } catch (Exception ignored) {
                     }
                 }
-                if (spaceMenuOpened) {
+                if (spaceMenuOpened || magicMenuOpened) {
                     resetTouch();
                     return true;
                 }

@@ -454,6 +454,37 @@ def scenario_settings(kb, res, serial):
     kb.try_refresh_geometry()
 
 
+def scenario_actions(kb, res, serial):
+    kb.refresh_geometry()
+    x, y = kb.xy(",")
+    shell("input swipe %d %d %d %d 450" % (x, y, x, y), serial=serial)
+    time.sleep(0.6)
+    root = ui_dump(serial=serial)
+    texts = [n.get("text") or "" for n in root.iter("node")]
+    joined = "\n".join(texts)
+    for label in ("Буфер обмена", "Редактор", "Лаунчер", "Темы", "Настройки"):
+        res.check("magic menu entry '" + label + "'", label in joined)
+    target = None
+    for n in root.iter("node"):
+        if (n.get("text") or "") == "Темы":
+            target = n
+            break
+    if target is not None:
+        l, t, r, b = bounds(target)
+        shell("input tap %d %d" % ((l + r) // 2, (t + b) // 2), serial=serial)
+        time.sleep(0.8)
+        root2 = ui_dump(serial=serial)
+        joined2 = "\n".join((n.get("text") or "") for n in root2.iter("node"))
+        res.check("magic menu opens themes dialog", "Темы Fleksy" in joined2)
+        shell("input keyevent 4", serial=serial)
+        time.sleep(0.3)
+    else:
+        res.check("magic menu opens themes dialog", False, "no Темы entry")
+    shell("input keyevent 4", serial=serial)
+    time.sleep(0.3)
+    kb.try_refresh_geometry()
+
+
 def self_test():
     log = (
         "D/betterkb.perf: engine init native=1500ms state=1ms refresh=2ms\n"
@@ -479,7 +510,7 @@ def main():
     ap.add_argument("--serial", default=os.environ.get("ANDROID_SERIAL"))
     ap.add_argument("--apk", help="APK to install before testing")
     ap.add_argument("--scenario", default="all",
-                    choices=["all", "start", "type", "swipe", "delete", "settings"])
+                    choices=["all", "start", "type", "swipe", "delete", "settings", "actions"])
     ap.add_argument("--self-test", action="store_true", help="run offline self-tests and exit")
     ap.add_argument("--out", help="write summary.md, results.json, logcat.txt and screenshot.png here")
     args = ap.parse_args()
@@ -518,6 +549,8 @@ def main():
         scenario_delete(kb, res, serial)
     if args.scenario in ("all", "settings"):
         scenario_settings(kb, res, serial)
+    if args.scenario in ("all", "actions"):
+        scenario_actions(kb, res, serial)
 
     print("\nRESULT %d passed, %d failed" % (res.passed, res.failed))
     if args.out:

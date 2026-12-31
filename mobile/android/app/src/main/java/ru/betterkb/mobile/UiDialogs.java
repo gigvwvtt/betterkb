@@ -147,6 +147,49 @@ public final class UiDialogs {
 
     // ---------------------------------------------------------------- settings
 
+    /** Long-press magic key menu: extension entry points without a permanent toolbar. */
+    public static void showActions(Context c, KeyboardView kv) {
+        Engine e = kv.engine();
+        Engine.Theme t = (e != null && e.isOpen()) ? e.theme() : new Engine.Theme();
+        int bg = bgColor(t), fg = fgColor(t), btn = t.buttonBg, ac = accent(t);
+        Dialog dialog = new Dialog(c);
+        LinearLayout root = new LinearLayout(c);
+        root.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) dp(c, 10);
+        root.setPadding(pad, pad, pad, pad);
+        GradientDrawable bgd = new GradientDrawable();
+        bgd.setColor(bg);
+        bgd.setCornerRadius(dp(c, 16));
+        root.setBackground(bgd);
+        TextView title = new TextView(c);
+        title.setText("Действия");
+        title.setTextColor(fg);
+        title.setTextSize(15f);
+        title.setPadding((int) dp(c, 6), (int) dp(c, 2), (int) dp(c, 6), (int) dp(c, 8));
+        root.addView(title);
+        String[][] items = {
+                {"Буфер обмена", "clipboard"},
+                {"Редактор", "editor"},
+                {"Лаунчер", "launcher"},
+                {"Темы", "themes"},
+                {"Настройки", "settings"},
+        };
+        for (String[] item : items) {
+            TextView row = button(c, item[0], item[1].equals("settings") ? ac : btn,
+                    readable(item[1].equals("settings") ? ac : btn, fg));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = (int) dp(c, 4);
+            row.setOnClickListener(v -> {
+                dialog.dismiss();
+                kv.openAction(item[1]);
+            });
+            root.addView(row, lp);
+        }
+        dialog.setContentView(root);
+        showDialog(dialog, c, kv);
+    }
+
     // ------------------------------------------------------------------ themes
 
     public static void showThemes(Context c, KeyboardView kv) {
