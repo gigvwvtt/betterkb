@@ -4,7 +4,7 @@ namespace kb.swipe_geom
 // applied only when the gesture has measurable high-frequency jitter, so
 // ideal and smoothly curved swipes keep their exact geometry.
 
-const JITTER_THRESHOLD: f64 = 0.006
+const JITTER_THRESHOLD: f64 = 0.014
 
 pub fn trace_jitter(xs: [f64], ys: [f64]) -> f64 {
     let n = xs.len()

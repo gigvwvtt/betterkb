@@ -653,7 +653,12 @@ fn match_candidates(d: kb.dictionary.Dict, l: SwipeLayout, raw_x: [f64], raw_y: 
             .None => {}
         }
     }
-    result
+    let rescued = kb.swipe_rescue.rescue_candidates(d, l, result.view_of(), gx.view_of(), gy.view_of(), measure, straight_left, use_rounded, start_x, start_y, end_x, end_y)
+    if rescued.is_empty() {
+        result
+    } else {
+        kb.swipe_rescue.merge_rescued(move result, rescued, d, l, gx.view_of(), gy.view_of(), measure, straight_left, use_rounded, start_x, start_y, end_x, end_y)
+    }
 }
 
 /// Convenience helper: match and return the top candidate (or None).

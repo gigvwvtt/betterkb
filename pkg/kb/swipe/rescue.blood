@@ -1,0 +1,272 @@
+namespace kb.swipe_rescue
+
+// Bounded fuzzy rescue for geometric swipe decoding. Rescued words are
+// generated from a small number of beam seeds through the dictionary's own
+// indexed fuzzy lookup, scored with the same shape/endpoint/frequency terms as
+// the primary matcher, and appended below the beam. A rescue can only take
+// rank 1 when its shape fit and total score clearly beat the beam candidate.
+
+const RESCUE_TRIGGER_ERROR: f64 = 0.035
+const RESCUE_SHAPE_LIMIT: f64 = 0.42
+const RESCUE_PROMOTE_ERROR: f64 = 0.22
+const RESCUE_PROMOTE_MARGIN: f64 = 0.02
+const RESCUE_SCORE_MARGIN: f64 = 0.03
+const RESCUE_SCAN_LIMIT: u64 = 2048
+const RESCUE_SEED_MAX: u64 = 10
+const RESCUE_MAX: u64 = 8
+const RESCUE_TOTAL_CAP: u64 = 4
+
+pub struct RescueCandidate {
+    pub word: str,
+    pub score: f64,
+    pub shape_error: f64,
+}
+
+pub fn score_word(d: kb.dictionary.Dict, l: kb.swipe.SwipeLayout, word: str, gx: [f64], gy: [f64], measure: f64, straight_left: bool, use_rounded: bool, start_x: f64, start_y: f64, end_x: f64, end_y: f64) -> Option<(f64, f64)> {
+    let wlen = kb.text.char_count(word)
+    if wlen == 0 {
+        return .None
+    }
+    let first = kb.swipe.layout_alpha_index(l, kb.text.cp_index(word, 0))
+    let last = kb.swipe.layout_alpha_index(l, kb.text.cp_index(word, wlen - 1))
+    if first < 0 || last < 0 {
+        return .None
+    }
+    let fu = first.to_u64()
+    let lu = last.to_u64()
+    if !l.present[fu] || !l.present[lu] {
+        return .None
+    }
+    let id = match d.lookup(word) {
+        .Some(v) => v,
+        .None => return .None,
+    }
+    let e = d.entries[id]
+    if e.rare {
+        return .None
+    }
+    let ws = kb.swipe.word_shape(use_rounded)
+    ws.set_word_str(l, word)
+    if ws.points < 2 {
+        return .None
+    }
+    let min_len = measure * 0.56
+    if ws.length < min_len || ws.length > 1.7 * measure {
+        return .None
+    }
+    let limit = if straight_left { 0.27 } else { RESCUE_SHAPE_LIMIT }
+    let err = ws.error_bounded(gx, gy, min_len, 0.0, 0.0, limit)
+    if err > limit {
+        return .None
+    }
+    let dstart = kb.swipe_geom.sqdist(start_x, start_y, l.x[fu], l.y[fu])
+    let dend = kb.swipe_geom.sqdist(end_x, end_y, l.x[lu], l.y[lu])
+    let mut_score = err + e.cost + (dstart + dend) * 0.1
+    if !straight_left {
+        let dev = kb.swipe_geom.maximum_deviation(gx, gy, ws.x, ws.y, ws.points)
+        mut_score += dev * 0.35
+    }
+    .Some((err, mut_score))
+}
+
+priv fn beam_has(beam: [str], word: str) -> bool {
+    for w in beam {
+        if w == word {
+            return true
+        }
+    }
+    false
+}
+
+priv fn list_has(words: [str], word: str) -> bool {
+    for w in words {
+        if w == word {
+            return true
+        }
+    }
+    false
+}
+
+pub fn greedy_seed(l: kb.swipe.SwipeLayout, gx: [f64], gy: [f64]) -> str {
+    let out = ""
+    let last: i64 = -1
+    let n = gx.len()
+    let i: u64 = 0
+    while i < n {
+        let mut_best = 0.20
+        let best: i64 = -1
+        for j in 0..l.n_alpha {
+            if !l.present[j] {
+                continue
+            }
+            let d = kb.swipe_geom.sqdist(gx[i], gy[i], l.x[j], l.y[j])
+            if d < mut_best {
+                mut_best = d
+                best = j.to_i64()
+            }
+        }
+        if best >= 0 && best != last {
+            let bu = best.to_u64()
+            out.push(kb.text.char_slice(l.alphabet, bu, bu + 1))
+            last = best
+        }
+        i += 1
+    }
+    if kb.text.char_count(out) > 24 {
+        kb.text.char_slice(out, 0, 24)
+    } else {
+        out
+    }
+}
+
+fn sort_candidates(mut list: Vec<RescueCandidate>) {
+    list.sort_by { a, b =>
+        if a.score < b.score {
+            .Less
+        } else if a.score > b.score {
+            .Greater
+        } else if a.shape_error < b.shape_error {
+            .Less
+        } else if a.shape_error > b.shape_error {
+            .Greater
+        } else if a.word < b.word {
+            .Less
+        } else if a.word > b.word {
+            .Greater
+        } else {
+            .Equal
+        }
+    }
+}
+
+fn collect_seed(mut out: Vec<RescueCandidate>, mut seen: Set<str>, d: kb.dictionary.Dict, l: kb.swipe.SwipeLayout, beam: [str], seed: str, gx: [f64], gy: [f64], measure: f64, straight_left: bool, use_rounded: bool, start_x: f64, start_y: f64, end_x: f64, end_y: f64) {
+    if seed.is_empty() || out.len() >= RESCUE_MAX {
+        return
+    }
+    let matches = d.suggest_fuzzy(seed, RESCUE_SEED_MAX, 2, RESCUE_SCAN_LIMIT)
+    for pair in matches {
+        if out.len() >= RESCUE_MAX {
+            break
+        }
+        let lw = kb.text.lower(pair.0)
+        if lw == seed || beam_has(beam, lw) || seen.contains(lw) {
+            continue
+        }
+        seen.insert(lw.clone())
+        match score_word(d, l, lw.clone(), gx, gy, measure, straight_left, use_rounded, start_x, start_y, end_x, end_y) {
+            .Some(sc) => {
+                out.push(RescueCandidate { word: lw, score: sc.1, shape_error: sc.0 })
+            }
+            .None => {}
+        }
+    }
+}
+
+pub fn rescue_candidates(d: kb.dictionary.Dict, l: kb.swipe.SwipeLayout, beam: [str], gx: [f64], gy: [f64], measure: f64, straight_left: bool, use_rounded: bool, start_x: f64, start_y: f64, end_x: f64, end_y: f64) -> Vec<RescueCandidate> {
+    let out: Vec<RescueCandidate> = []
+    if beam.len() > 0 {
+        match score_word(d, l, beam[0], gx, gy, measure, straight_left, use_rounded, start_x, start_y, end_x, end_y) {
+            .Some(sc) => {
+                if sc.0 < RESCUE_TRIGGER_ERROR {
+                    return out
+                }
+            }
+            .None => {}
+        }
+    }
+    let seed_lower = if beam.len() > 0 { kb.text.lower(beam[0]) } else { "" }
+    let seen: Set<str> = Set.new()
+    collect_seed(mut out, mut seen, d, l, beam, seed_lower.clone(), gx, gy, measure, straight_left, use_rounded, start_x, start_y, end_x, end_y)
+    let greedy = greedy_seed(l, gx, gy)
+    if !greedy.is_empty() && greedy != seed_lower {
+        collect_seed(mut out, mut seen, d, l, beam, greedy, gx, gy, measure, straight_left, use_rounded, start_x, start_y, end_x, end_y)
+    }
+    sort_candidates(mut out)
+    if out.len() > RESCUE_MAX {
+        out.truncate(RESCUE_MAX)
+    }
+    out
+}
+
+pub fn merge_rescued(move beam: Vec<str>, rescued: Vec<RescueCandidate>, d: kb.dictionary.Dict, l: kb.swipe.SwipeLayout, gx: [f64], gy: [f64], measure: f64, straight_left: bool, use_rounded: bool, start_x: f64, start_y: f64, end_x: f64, end_y: f64) -> Vec<str> {
+    let out: Vec<str> = []
+    if rescued.is_empty() {
+        for b in beam {
+            out.push(b.clone())
+        }
+        return out
+    }
+    let top_err = 1.0e300
+    let top_score = 1.0e300
+    if beam.len() > 0 {
+        match score_word(d, l, beam[0], gx, gy, measure, straight_left, use_rounded, start_x, start_y, end_x, end_y) {
+            .Some(sc) => {
+                top_err = sc.0
+                top_score = sc.1
+            }
+            .None => {}
+        }
+    }
+    let promoted: i64 = -1
+    let ri: u64 = 0
+    while ri < rescued.len() {
+        let re = rescued[ri].shape_error
+        let rs = rescued[ri].score
+        let better = re <= RESCUE_PROMOTE_ERROR
+            && re + RESCUE_PROMOTE_MARGIN < top_err
+            && rs + RESCUE_SCORE_MARGIN < top_score
+        if better {
+            promoted = ri.to_i64()
+            break
+        }
+        ri += 1
+    }
+    if beam.is_empty() {
+        // No beam candidate to append under: only a well-fitting rescue may lead.
+        for r in rescued {
+            if out.len() >= 3 {
+                break
+            }
+            if r.shape_error <= 0.18 && !list_has(out.view_of(), r.word) {
+                out.push(r.word.clone())
+            }
+        }
+        return out
+    }
+    if promoted >= 0 {
+        let pw = rescued[promoted.to_u64()].word.clone()
+        out.push(pw.clone())
+        for b in beam {
+            if out.len() >= RESCUE_TOTAL_CAP {
+                break
+            }
+            if b != pw {
+                out.push(b.clone())
+            }
+        }
+        for r in rescued {
+            if out.len() >= RESCUE_TOTAL_CAP {
+                break
+            }
+            if !list_has(out.view_of(), r.word) {
+                out.push(r.word.clone())
+            }
+        }
+        return out
+    }
+    for b in beam {
+        if out.len() >= RESCUE_TOTAL_CAP {
+            break
+        }
+        out.push(b.clone())
+    }
+    for r in rescued {
+        if out.len() >= RESCUE_TOTAL_CAP {
+            break
+        }
+        if !list_has(out.view_of(), r.word) {
+            out.push(r.word.clone())
+        }
+    }
+    out
+}
