@@ -186,6 +186,7 @@ pub fn cycle_previous_word(mut k: Keyboard, delta: i32) -> bool {
     }
     let old_len = kb.text.char_count(mut_s.current.clone())
     let new_len = kb.text.char_count(mut_chosen.clone())
+    history_invalidate(mut k)
     k.editor.replace_range(mut_s.start, mut_s.word_end, mut_chosen.clone())
     let diff_i = new_len.to_i64() - old_len.to_i64()
     let new_cursor = (cursor.to_i64() + diff_i).to_u64()

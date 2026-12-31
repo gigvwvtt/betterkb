@@ -113,6 +113,7 @@ pub fn accept_context_fix(mut k: Keyboard) -> bool {
         return false
     }
     let cursor = k.editor.sel_end
+    history_invalidate(mut k)
     k.editor.replace_range(fix.start, fix.end, fix.new_word)
     let old_len = kb.text.char_count(fix.old_word)
     let new_len = kb.text.char_count(fix.new_word)

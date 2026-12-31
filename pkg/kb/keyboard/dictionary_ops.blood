@@ -302,6 +302,16 @@ fn autocorrect_undo_context(k: Keyboard) -> bool {
         return false
     }
     let cursor = k.editor.sel_end
+    match current_receipt(k) {
+        .Some(r) => {
+            if r.kind == COMMIT_KIND_AUTOCORRECT
+                    && (cursor == r.sep_end || cursor == r.end)
+                    && !r.separator.contains("\n") {
+                return true
+            }
+        }
+        .None => {}
+    }
     if cursor == k.autocorrect_end {
         return true
     }
@@ -343,16 +353,24 @@ fn toggle_autocorrect_chain(mut k: Keyboard) -> Option<i32> {
     }
     if k.has_autocorrect {
         if autocorrect_undo_context(k) {
+            let to = k.autocorrect_to.clone()
+            if history_revert_autocorrect(mut k, true) {
+                if can_learn(k) {
+                    let _ = kb.swipe_rank.record_revert(mut k.choices, to)
+                }
+                refresh_candidates(mut k)
+                return .Some(TOGGLE_REVERTED)
+            }
             let start = k.autocorrect_start
             let end = k.autocorrect_end
             let from = k.autocorrect_from.clone()
-            let to = k.autocorrect_to.clone()
             let cursor = k.editor.sel_end
             let trailing_space = cursor == end + 1
+            history_invalidate(mut k)
             k.editor.replace_range(start, end, from.clone())
             let new_end = start + kb.text.char_count(from.clone())
             k.editor.set_cursor(if trailing_space { new_end + 1 } else { new_end })
-            if !k.incognito {
+            if can_learn(k) {
                 let _ = kb.swipe_rank.record_revert(mut k.choices, to)
             }
             k.has_autocorrect = false

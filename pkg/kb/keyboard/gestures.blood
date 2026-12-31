@@ -44,6 +44,7 @@ pub fn delete_word(mut k: Keyboard) {
 pub fn side_flick(mut k: Keyboard, left: bool) {
     k.previous_word = .None
     k.kept_typed = .None
+    history_invalidate(mut k)
     let tb = k.editor.text_before_cursor()
     let cursor = k.editor.sel_end
     let before_len = if kb.logging.Log.wants(k.log, .Debug) { kb.text.char_count(tb) } else { 0 }
@@ -205,6 +206,8 @@ pub fn swipe_points(mut k: Keyboard, xs: [f64], ys: [f64], duration_ms: i64) -> 
     let pre_sel = k.editor.sel_end
     k.previous_word = .None
     k.kept_typed = .None
+    history_begin_commit(mut k)
+    history_capture_before_suggestions(mut k)
     k.editor.insert(combined)
     let insert_end = cursor + kb.text.char_count(lead) + kb.text.char_count(first) + kb.text.char_count(trail)
     k.has_autocorrect = false
@@ -222,6 +225,7 @@ pub fn swipe_points(mut k: Keyboard, xs: [f64], ys: [f64], duration_ms: i64) -> 
     })
     k.candidates = cased_ranked
     k.candidate_kind = .Swipe
+    history_finish_swipe(mut k, cursor, insert_end, lead.clone(), first.clone(), trail.clone())
     if k.settings.record_gestures {
         let msg = "swipe ${first} -> ${k.candidates[0]}"
         k.gesture_log.push(msg)
@@ -292,6 +296,7 @@ fn cycle_trailing_punctuation(mut k: Keyboard, delta: i32) -> bool {
     let cursor = k.editor.sel_end
     k.editor.replace_range(span.0, span.0 + 1, label)
     k.editor.set_cursor(cursor)
+    history_invalidate(mut k)
     k.swipe = .None
     k.has_autocorrect = false
     k.kept_typed = .None

@@ -43,7 +43,7 @@ pkg/kb/
   editor/      editor, editor_ops, clipboard
   keyboard/    state, input_policy, loading, candidates, spatial, prediction,
                context_fix, previous_word, typing, autocorrect, editing,
-               gestures, picker, dictionary_ops, learning, clipboard,
+               gestures, picker, dictionary_ops, learning, history, clipboard,
                preferences
   logging/     logging (levels, fields, bounded Log ring), file_sink
 ```
@@ -78,6 +78,13 @@ CLI включает его опциями `--log LEVEL` и `--log-file PATH`, A
   включая конечный автомат swipe-up toggle. `learning` ведёт очередь
   отложенного автозаучивания. `clipboard` и `preferences` изолируют историю
   буфера и настройки/темы/расширения.
+- `history` ведёт epoch и per-commit rollback receipts для autocorrect/swipe
+  коммитов: снимок текста/разделителя и suggestion span, обратимые изменения
+  `ChoiceStore` и `nextword.Learned`, проверку «последний коммит ещё актуален»
+  и undo/redo/revert. `ChoiceStore` и `Learned` дают явные capture/apply
+  undo-redo хуки, чтобы обучение откатывалось точно и только через этот шов.
+  Любая правка текста, ручной выбор кандидата, смена поля/языка/incognito
+  увеличивает epoch и сбрасывает устаревшие receipts.
 
 `pkg/kb/dictionary` разделён по ответственностям: `dictionary` держит типы,
 индексный доступ и пользовательские слова, `word_index` — open-addressed

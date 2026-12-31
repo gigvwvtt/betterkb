@@ -9,6 +9,7 @@ pub fn copy(mut k: Keyboard) -> str {
 pub fn cut(mut k: Keyboard) -> str {
     let s = k.editor.cut()
     if !s.is_empty() {
+        history_invalidate(mut k)
         clear_edit_tracking(mut k)
         cancel_pending_learn(mut k)
         clear_word_taps(mut k)
@@ -20,6 +21,7 @@ pub fn cut(mut k: Keyboard) -> str {
 pub fn paste(mut k: Keyboard) -> bool {
     let ok = k.editor.paste()
     if ok {
+        history_invalidate(mut k)
         clear_edit_tracking(mut k)
         cancel_pending_learn(mut k)
         clear_word_taps(mut k)

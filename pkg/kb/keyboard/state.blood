@@ -98,6 +98,7 @@ pub struct Keyboard {
     pub kept_typed: Option<KeptTyped>,
     pub context_fix: Option<ContextFix>,
     pub previous_word: Option<PreviousWord>,
+    pub history: CommitHistory,
     pub events: Vec<str>,
     pub gesture_log: Vec<str>,
     pub learn_guard: kb.learn_guard.LearnGuard,
@@ -228,6 +229,7 @@ pub fn trim_memory(mut k: Keyboard) {
     k.previous_word = .None
     k.kept_typed = .None
     k.spatial_cache = .None
+    history_clear(mut k)
 }
 
 fn starts_with_letter(s: str) -> bool {
@@ -275,6 +277,7 @@ pub fn set_language(mut k: Keyboard, lang: kb.lang.Lang) {
     k.lang = lang
     k.shift = .Off
     clear_edit_tracking(mut k)
+    history_clear(mut k)
     if old != lang {
         if kb.logging.Log.wants(k.log, .Info) {
             log_event(mut k, .Info, "state", "language.change", [
@@ -344,6 +347,7 @@ pub fn set_incognito(mut k: Keyboard, on: bool) {
     if k.incognito != on {
         k.incognito = on
         k.pending_learn = .None
+        history_clear(mut k)
         if kb.logging.Log.wants(k.log, .Info) {
             log_event(mut k, .Info, "state", "incognito.change", [kb.logging.flag("on", on)])
         }
