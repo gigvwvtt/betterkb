@@ -102,7 +102,9 @@ final class KeyboardTouchRouter {
     private int downCandidate = -1;
     private String downCandidateText = "";
     private boolean candidateLongPressed = false;
+    private boolean candidateFlickHandled = false;
     private Runnable longPressCandidate;
+    private Runnable longPressAccent;
     private final Runnable candidateLongPressTask = () -> {
         longPressCandidate = null;
         if (candidateFlickHandled || !host.isReady()) return;
@@ -156,7 +158,6 @@ final class KeyboardTouchRouter {
     };
     private int pressedAccent = -1;
     private int accentCols = 1;
-    private Runnable longPressAccent;
     private Runnable longPressSpace;
     private Runnable longPressMagic;
     private boolean magicMenuOpened = false;
@@ -169,7 +170,6 @@ final class KeyboardTouchRouter {
     private float twoFingerSecondX;
     private float twoFingerSecondY;
     private boolean punctFlickHandled = false;
-    private boolean candidateFlickHandled = false;
     private boolean sideDeleteActive = false;
     private boolean sideDeleteCandidate = false;
     private float sideDeleteLastX;
