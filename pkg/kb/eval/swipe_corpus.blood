@@ -1,0 +1,266 @@
+namespace kb.eval
+
+// Deterministic swipe evaluation corpus. All traces are synthesised locally
+// from the repo's layouts and curated words or entries from the repo's own
+// frequency dictionaries. No third-party gesture or word fixtures are used.
+
+@derive(Copy, Eq)
+pub enum SwipeCaseKind { Positive, Negative }
+
+@derive(Copy, Eq)
+pub enum SwipeVariant { Ideal, Noisy, Curved }
+
+pub struct SwipeCase {
+    pub id: str,
+    pub lang: str,
+    pub category: str,
+    pub kind: SwipeCaseKind,
+    pub variant: SwipeVariant,
+    pub word: str,
+    pub expected: str,
+    pub xs: Vec<f64>,
+    pub ys: Vec<f64>,
+}
+
+priv fn lcg_next(state: u64) -> u64 {
+    (state * 1103515245 + 12345) % 2147483648
+}
+
+priv fn lcg_unit(state: u64) -> f64 {
+    ((state % 2001).to_f64() / 1000.0) - 1.0
+}
+
+priv fn variant_index(v: SwipeVariant) -> u64 {
+    match v {
+        .Ideal => 0
+        .Noisy => 1
+        .Curved => 2
+    }
+}
+
+pub fn swipe_alphabet(lang: str) -> str {
+    if lang == "en" {
+        kb.text.EN_ALPHABET
+    } else {
+        kb.text.RU_ALPHABET
+    }
+}
+
+priv fn dense_word_polyline(l: kb.swipe.SwipeLayout, alphabet: str, word: str, steps: u64) -> Option<(Vec<f64>, Vec<f64>)> {
+    let kx: Vec<f64> = []
+    let ky: Vec<f64> = []
+    for c in word.chars() {
+        let idx = kb.swipe.alpha_index_of(alphabet, c)
+        if idx < 0 {
+            return .None
+        }
+        let iu = idx.to_u64()
+        if !l.present[iu] {
+            return .None
+        }
+        kx.push(l.x[iu] * l.width)
+        ky.push(l.y[iu] * l.height)
+    }
+    if kx.len() < 2 {
+        return .None
+    }
+    let xs: Vec<f64> = []
+    let ys: Vec<f64> = []
+    let i: u64 = 0
+    while i < kx.len() {
+        if i > 0 {
+            let n = xs.len()
+            let px = xs[n - 1]
+            let py = ys[n - 1]
+            let qx = kx[i]
+            let qy = ky[i]
+            let dx = qx - px
+            let dy = qy - py
+            if dx * dx + dy * dy > 0.0001 {
+                for t in 1..steps {
+                    let f = t.to_f64() / steps.to_f64()
+                    xs.push(px + dx * f)
+                    ys.push(py + dy * f)
+                }
+            }
+        }
+        let n2 = xs.len()
+        if n2 == 0 || xs[n2 - 1] != kx[i] || ys[n2 - 1] != ky[i] {
+            xs.push(kx[i])
+            ys.push(ky[i])
+        }
+        i += 1
+    }
+    if xs.len() < 2 {
+        return .None
+    }
+    .Some((xs, ys))
+}
+
+priv fn apply_noise(mut xs: Vec<f64>, mut ys: Vec<f64>, l: kb.swipe.SwipeLayout, seed: u64) {
+    // Amplitudes are in median-key units so the noise is layout-independent.
+    let amp_x = l.width * 0.15
+    let amp_y = l.height * 0.15
+    let state = if seed == 0 { 17 } else { seed }
+    let i: u64 = 0
+    while i < xs.len() {
+        state = lcg_next(state)
+        let jx = lcg_unit(state) * amp_x
+        state = lcg_next(state)
+        let jy = lcg_unit(state) * amp_y
+        xs[i] = xs[i] + jx
+        ys[i] = ys[i] + jy
+        i += 1
+    }
+}
+
+priv fn apply_curve(mut xs: Vec<f64>, mut ys: Vec<f64>, l: kb.swipe.SwipeLayout, bulge_units: f64) {
+    let n = xs.len()
+    if n < 2 {
+        return
+    }
+    let sx = xs[0]
+    let sy = ys[0]
+    let ex = xs[n - 1]
+    let ey = ys[n - 1]
+    let cdx = ex - sx
+    let cdy = ey - sy
+    let chord = std.f64.hypot(cdx, cdy)
+    let nx = if chord > l.width * 0.35 { -cdy / chord } else { 0.0 }
+    let ny = if chord > l.width * 0.35 { cdx / chord } else { 1.0 }
+    let dist = kb.swipe_geom.cumulative(xs.view_of(), ys.view_of())
+    let total = dist[n - 1]
+    if total <= 0.0 {
+        return
+    }
+    let bulge = bulge_units * (l.width + l.height) * 0.5
+    let i: u64 = 0
+    while i < n {
+        let u = dist[i] / total
+        let off = bulge * 4.0 * u * (1.0 - u)
+        xs[i] = xs[i] + nx * off
+        ys[i] = ys[i] + ny * off
+        i += 1
+    }
+}
+
+pub fn swipe_trace_for(l: kb.swipe.SwipeLayout, alphabet: str, word: str, variant: SwipeVariant, seed: u64) -> Option<(Vec<f64>, Vec<f64>)> {
+    let steps: u64 = if variant is .Noisy { 12 } else { 8 }
+    let pts = dense_word_polyline(l, alphabet, word, steps)
+    match pts {
+        .None => .None,
+        .Some(raw) => {
+            let (xs, ys) = raw
+            match variant {
+                .Ideal => .Some((xs, ys))
+                .Noisy => {
+                    apply_noise(mut xs, mut ys, l, seed)
+                    .Some((xs, ys))
+                }
+                .Curved => {
+                    apply_curve(mut xs, mut ys, l, 0.30)
+                    .Some((xs, ys))
+                }
+            }
+        }
+    }
+}
+
+fn make_case(l: kb.swipe.SwipeLayout, lang: str, category: str, kind: SwipeCaseKind, word: str, expected: str, variant: SwipeVariant, seed: u64) -> Option<SwipeCase> {
+    let alphabet = swipe_alphabet(lang)
+    match swipe_trace_for(l, alphabet, word.clone(), variant, seed) {
+        .Some(tr) => {
+            let label = match variant {
+                .Ideal => "ideal"
+                .Noisy => "noisy"
+                .Curved => "curved"
+            }
+            .Some(SwipeCase {
+                id: "${lang}/${category}/${word}/${label}",
+                lang: lang.clone(),
+                category: category.clone(),
+                kind: kind,
+                variant: variant,
+                word: word.clone(),
+                expected: expected,
+                xs: tr.0,
+                ys: tr.1,
+            })
+        }
+        .None => .None,
+    }
+}
+
+fn add_group(mut out: Vec<SwipeCase>, l: kb.swipe.SwipeLayout, lang: str, category: str, kind: SwipeCaseKind, words: [str], base_seed: u64) {
+    let wi: u64 = 0
+    for w in words {
+        for variant in [SwipeVariant.Ideal, SwipeVariant.Noisy, SwipeVariant.Curved] {
+            let seed = base_seed + wi * 97 + variant_index(variant) * 13 + 1
+            let expected = if kind is .Positive { w.clone() } else { "" }
+            match make_case(l, lang, category.clone(), kind, w.clone(), expected, variant, seed) {
+                .Some(c) => out.push(c),
+                .None => {}
+            }
+        }
+        wi += 1
+    }
+}
+
+pub fn swipe_curated_cases(lang: str, l: kb.swipe.SwipeLayout) -> Vec<SwipeCase> {
+    let out: Vec<SwipeCase> = []
+    if lang == "en" {
+        add_group(mut out, l, lang, "short_en", .Positive, ["cat", "dog", "sun", "book", "word", "look", "work", "night"], 101)
+        add_group(mut out, l, lang, "medium_en", .Positive, ["hello", "world", "people", "today", "water", "house", "mouse", "smile"], 211)
+        add_group(mut out, l, lang, "long_en", .Positive, ["computer", "keyboard", "language", "information"], 307)
+        add_group(mut out, l, lang, "lookalike_en", .Positive, ["cat", "cut", "word", "work", "three", "there", "light", "night", "book", "look"], 401)
+        add_group(mut out, l, lang, "oov_en", .Negative, ["betterkb", "qzxvbnm", "helloqwerty", "blorbatrix", "keyboardish"], 509)
+    } else {
+        add_group(mut out, l, lang, "short_ru", .Positive, ["дом", "кот", "мир", "сон", "сад", "рука", "мама", "папа"], 103)
+        add_group(mut out, l, lang, "medium_ru", .Positive, ["привет", "работа", "слово", "город", "человек", "машина", "время", "деньги"], 223)
+        add_group(mut out, l, lang, "long_ru", .Positive, ["пожалуйста", "университет", "правительство", "информация"], 311)
+        add_group(mut out, l, lang, "lookalike_ru", .Positive, ["рука", "река", "дом", "дым", "кот", "кит", "стол", "стул", "работа", "забота"], 409)
+        add_group(mut out, l, lang, "oov_ru", .Negative, ["зуберкот", "крякозябра", "абырвалг", "приветмир"], 521)
+    }
+    out
+}
+
+priv fn word_is_letters_only(w: str) -> bool {
+    for c in w.chars() {
+        if !kb.text.is_letter_cp(c) {
+            return false
+        }
+    }
+    true
+}
+
+pub fn swipe_dictionary_cases(lang: str, d: kb.dictionary.Dict, l: kb.swipe.SwipeLayout) -> Vec<SwipeCase> {
+    let short: Vec<str> = []
+    let medium: Vec<str> = []
+    let long: Vec<str> = []
+    for e in d.entries {
+        if e.count == 0 || e.rare || e.user {
+            continue
+        }
+        if e.len < 3 || e.len > 14 || !word_is_letters_only(e.text) {
+            continue
+        }
+        if e.len <= 4 && short.len() < 6 {
+            short.push(e.text.clone())
+        } else if e.len >= 5 && e.len <= 8 && medium.len() < 6 {
+            medium.push(e.text.clone())
+        } else if e.len >= 9 && long.len() < 4 {
+            long.push(e.text.clone())
+        }
+        if short.len() >= 6 && medium.len() >= 6 && long.len() >= 4 {
+            break
+        }
+    }
+    let out: Vec<SwipeCase> = []
+    let sc = if lang == "en" { "dict_short_en" } else { "dict_short_ru" }
+    let mc = if lang == "en" { "dict_medium_en" } else { "dict_medium_ru" }
+    let lc = if lang == "en" { "dict_long_en" } else { "dict_long_ru" }
+    add_group(mut out, l, lang, sc, .Positive, short.view_of(), 601)
+    add_group(mut out, l, lang, mc, .Positive, medium.view_of(), 701)
+    add_group(mut out, l, lang, lc, .Positive, long.view_of(), 809)
+    out
+}

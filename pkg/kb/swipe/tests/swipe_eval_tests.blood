@@ -1,0 +1,51 @@
+namespace kb.swipe
+
+// Swipe quality evaluation: deterministic synthetic gestures from the repo's
+// own layouts and dictionaries, scored through production decode and ranking.
+
+fn eval_build_cases(lang: str, d: kb.dictionary.Dict, l: kb.swipe.SwipeLayout) -> Vec<kb.eval.SwipeCase> {
+    let out: Vec<kb.eval.SwipeCase> = []
+    for c in kb.eval.swipe_curated_cases(lang, l) {
+        out.push(c)
+    }
+    for c in kb.eval.swipe_dictionary_cases(lang, d, l) {
+        out.push(c)
+    }
+    out
+}
+
+test "swipe evaluation scorecard baseline" {
+    provide { std.sys.Host } {
+        let ru = kb.dictionary.load_file("data/ru_swipe_frequency.txt", .Ru)?
+        let en = kb.dictionary.load_file("data/en_50k.txt", .En)?
+        let rl = kb.layout.layout(.Ru)
+        let el = kb.layout.layout(.En)
+        let sl_ru = match kb.swipe.layout_from_keys(rl.keys.view_of(), kb.text.RU_ALPHABET) {
+            .Some(v) => v,
+            .None => return,
+        }
+        let sl_en = match kb.swipe.layout_from_keys(el.keys.view_of(), kb.text.EN_ALPHABET) {
+            .Some(v) => v,
+            .None => return,
+        }
+        let ru_runs: Vec<kb.eval.SwipeRun> = []
+        for c in eval_build_cases("ru", ru, sl_ru) {
+            ru_runs.push(kb.eval.swipe_run(ru, sl_ru, c))
+        }
+        let en_runs: Vec<kb.eval.SwipeRun> = []
+        for c in eval_build_cases("en", en, sl_en) {
+            en_runs.push(kb.eval.swipe_run(en, sl_en, c))
+        }
+        let all_runs: Vec<kb.eval.SwipeRun> = []
+        for r in move ru_runs {
+            all_runs.push(r)
+        }
+        for r in move en_runs {
+            all_runs.push(r)
+        }
+        let score = kb.eval.swipe_score_runs(all_runs)
+        let report = kb.eval.swipe_report_text(score)
+        let _ = dbg(report.clone())
+        std.test.assert_eq_str("swipe-scorecard", report, "debug")
+    }
+}
