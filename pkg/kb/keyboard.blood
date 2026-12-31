@@ -17,6 +17,7 @@ pub const GESTURE_DOWN: i32 = 8
 pub const GESTURE_UP: i32 = 9
 pub const FLICK_MILLIS: i64 = 400
 pub const SIDE_FLICK_MILLIS: i64 = 170
+pub const CLIPBOARD_TTL_MS: i64 = 86400000
 
 pub struct SwipeSession {
     pub candidates: Vec<str>,
@@ -100,8 +101,8 @@ pub struct Keyboard {
     pub allow_swipe: bool,
     pub allows_words: bool,
     pub allows_learning: bool,
+    pub incognito: bool,
     pub caps_all: bool,
-    pub caps_words: bool,
     pub phonetic: bool,
     pub variant: str,
     pub defer_candidates: bool,
@@ -215,8 +216,8 @@ priv fn load_impl(data_dir: str, settings: kb.settings.Settings, lazy_models: bo
         allow_swipe: true,
         allows_words: true,
         allows_learning: true,
+        incognito: false,
         caps_all: false,
-        caps_words: false,
         phonetic: false,
         variant: "",
         defer_candidates: false,
@@ -298,22 +299,24 @@ pub fn effective_shift(k: Keyboard) -> kb.settings.ShiftState {
         return .CapsLock
     }
     let tb = k.editor.text_before_cursor()
-    if k.caps_words && k.shift == .Off && k.settings.auto_caps {
-        let n = kb.text.char_count(tb)
-        if n == 0 {
-            return .Single
-        }
-        let last = kb.text.cp_index(tb, n - 1)
-        if kb.text.is_ws_cp(last) || !(kb.text.is_letter_cp(last) || kb.text.is_digit_cp(last)) {
-            return .Single
-        }
-    }
-    if k.shift == .Off && k.settings.auto_caps {
-        if sentence_start(tb) {
-            return .Single
-        }
+    if k.shift == .Off && sentence_start(tb) {
+        return .Single
     }
     k.shift
+}
+
+/// True when the current field and session policy allow recording any learning.
+pub fn can_learn(k: Keyboard) -> bool {
+    k.allows_learning && !k.incognito
+}
+
+/// Toggle session incognito. The flag is transient and never persisted.
+pub fn set_incognito(mut k: Keyboard, on: bool) {
+    if k.incognito != on {
+        k.incognito = on
+        k.pending_learn = .None
+    }
+    refresh_candidates(mut k)
 }
 
 /// WaveRussian.cased with Android InputConnection.getCursorCapsMode support
@@ -328,7 +331,6 @@ pub fn set_input(mut k: Keyboard, input_type: u32, caps_mode: u32, ime_options: 
     k.allows_words = cls == 1 && !secret && !no_suggest && !non_text
     k.allows_learning = k.allows_words && (ime_options & 16777216) == 0
     k.caps_all = (caps_mode & 4096) != 0
-    k.caps_words = (caps_mode & 8192) != 0 && (caps_mode & 16384) == 0 && !k.caps_all
     if !k.allows_words {
         k.candidates.clear()
         k.candidate_kind = .None
@@ -816,7 +818,7 @@ fn predict_next_word(mut k: Keyboard) {
     let list: Vec<str> = []
     match k.lang {
         .Ru => {
-            let maybe = k.ru_next.predict(tb, cap, k.allows_learning, k.blocked.set.clone())
+            let maybe = k.ru_next.predict(tb, cap, can_learn(k), k.blocked.set.clone())
             match maybe {
                 .Some(ws) => {
                     for w in ws {
@@ -835,7 +837,7 @@ fn predict_next_word(mut k: Keyboard) {
             match k.en_model {
                 .Some(m) => {
                     mut_used_model = true
-                    match kb.en_next.predict(m, mut k.en_next.learned, tb, cap, k.allows_learning, k.blocked.set.clone()) {
+                    match kb.en_next.predict(m, mut k.en_next.learned, tb, cap, can_learn(k), k.blocked.set.clone()) {
                         .Some(ws) => {
                             for w in ws {
                                 if k.blocked.is_available(w.clone(), k.user_words) {
@@ -849,7 +851,7 @@ fn predict_next_word(mut k: Keyboard) {
                 .None => {}
             }
             if !mut_used_model {
-                if k.allows_learning {
+                if can_learn(k) {
                     en_learn_context(mut k, tb)
                 }
                 // learned pairs first
@@ -1317,7 +1319,7 @@ pub fn commit_current_word(mut k: Keyboard) -> bool {
         return false;
     }
     k.editor.replace_range(start, end, corrected.clone())
-    if k.allows_learning {
+    if can_learn(k) {
         kb.swipe_rank.record_typed_choice(mut k.choices, context_before, word.clone(), corrected.clone())
     }
     k.has_autocorrect = true
@@ -1329,7 +1331,7 @@ pub fn commit_current_word(mut k: Keyboard) -> bool {
 }
 
 fn maybe_learn_word(mut k: Keyboard, word: str) {
-    if !k.settings.auto_learn || !k.allows_learning {
+    if !k.settings.auto_learn || !can_learn(k) {
         return
     }
     let lc = kb.text.lower(word)
@@ -1518,6 +1520,41 @@ pub fn tap_key(mut k: Keyboard, label: str) -> bool {
     false
 }
 
+/// One-shot value insertion from a slide that starts on a modifier key.
+/// A Shift slide types one uppercase letter and leaves Shift off. A
+/// numbers/symbols slide types the target once and returns to letters.
+pub fn slide_tap(mut k: Keyboard, label: str, from_shift: bool) -> bool {
+    if kb.text.char_count(label) != 1 {
+        return false
+    }
+    let l = layout(k)
+    let key = match l.key_by_label(label.clone()) {
+        .Some(v) => v,
+        .None => return false,
+    }
+    if from_shift {
+        if k.mode != .Letters || !(key.kind is .Letter) {
+            return false
+        }
+        let cp = kb.text.cp_index(label.clone(), 0)
+        if !kb.text.is_letter_cp(cp) {
+            return false
+        }
+        k.shift = .Single
+        let ok = tap_key(mut k, label)
+        k.shift = .Off
+        return ok
+    }
+    if !(key.kind is .Letter || key.kind is .Punctuation || key.kind is .Magic) {
+        return false
+    }
+    let ok = tap_key(mut k, label)
+    if ok {
+        k.mode = .Letters
+    }
+    ok
+}
+
 fn smart_space_punct(label: str) -> bool {
     label == "." || label == "," || label == "!" || label == "?" || label == ";" || label == ":"
 }
@@ -1592,7 +1629,9 @@ pub fn backspace(mut k: Keyboard) -> bool {
             && kb.text.cp_index(k.editor.text_before_cursor(), cursor - 1) == ' '
         if cur == k.autocorrect_to && (at_word || after_space) {
             k.editor.replace_range(k.autocorrect_start, cursor, k.autocorrect_from.clone())
-            let _ = kb.swipe_rank.record_revert(mut k.choices, k.autocorrect_to.clone())
+            if !k.incognito {
+                let _ = kb.swipe_rank.record_revert(mut k.choices, k.autocorrect_to.clone())
+            }
             k.has_autocorrect = false
             refresh_candidates(mut k)
             return true
@@ -1911,7 +1950,7 @@ pub fn choose_candidate(mut k: Keyboard, index: u64) -> bool {
                 mut_ns.index = index
                 mut_ns.insert_end = mut_ns.insert_start + kb.text.char_count(mut_ns.lead) + kb.text.char_count(new_cased) + kb.text.char_count(mut_ns.trail)
                 mut_ns.chosen = new_cased
-                if top != mut_ns.chosen && k.allows_learning {
+                if top != mut_ns.chosen && can_learn(k) {
                     kb.swipe_rank.record_choice(mut k.choices, mut_ns.context_text.clone(), top, mut_ns.chosen.clone())
                 }
                 k.swipe = .Some(mut_ns)
@@ -1945,7 +1984,7 @@ pub fn choose_candidate(mut k: Keyboard, index: u64) -> bool {
         let txt = "${chosen} "
         k.editor.replace_range(start, end, txt)
         clear_word_taps(mut k)
-        if k.allows_learning {
+        if can_learn(k) {
             kb.swipe_rank.record_typed_choice(mut k.choices, ctx_before, old, chosen)
         }
         k.swipe = .None
@@ -2177,7 +2216,9 @@ pub fn revert(mut k: Keyboard) -> bool {
             let n = kb.text.char_count(k.editor.text)
             k.editor.replace_range(0, n, s.pre_text.clone())
             k.editor.set_cursor(s.pre_sel)
-            let _ = kb.swipe_rank.record_revert(mut k.choices, s.chosen)
+            if !k.incognito {
+                let _ = kb.swipe_rank.record_revert(mut k.choices, s.chosen)
+            }
             k.swipe = .None
             k.previous_word = .None
             k.kept_typed = .None
@@ -2193,7 +2234,9 @@ pub fn revert(mut k: Keyboard) -> bool {
         let cur = kb.text.char_slice(k.editor.text, k.autocorrect_start, k.autocorrect_end)
         if cur == k.autocorrect_to {
             k.editor.replace_range(k.autocorrect_start, k.autocorrect_end, k.autocorrect_from.clone())
-            let _ = kb.swipe_rank.record_revert(mut k.choices, k.autocorrect_to.clone())
+            if !k.incognito {
+                let _ = kb.swipe_rank.record_revert(mut k.choices, k.autocorrect_to.clone())
+            }
             k.previous_word = .None
             k.kept_typed = .None
             k.has_autocorrect = false
@@ -2318,7 +2361,14 @@ pub fn set_clipboard_text(mut k: Keyboard, text: str) {
 }
 
 pub fn remember_clipboard(mut k: Keyboard, text: str, time: i64) {
+    if k.settings.flag_clipboard_pro {
+        k.clipboard.prune_expired(time, CLIPBOARD_TTL_MS)
+    }
     k.clipboard.remember(text, time)
+}
+
+pub fn set_clipboard_pin(mut k: Keyboard, text: str, pinned: bool) -> bool {
+    k.clipboard.set_pinned(text, pinned)
 }
 
 pub fn delete_clipboard(mut k: Keyboard, text: str) {
@@ -2329,33 +2379,147 @@ pub fn clear_clipboard(mut k: Keyboard) {
     k.clipboard.clear()
 }
 
+/// Apply persisted state; when the clipboard pro flag is on, expire old unpinned clips.
+pub fn apply_state(mut k: Keyboard, text: str, now_ms: i64) -> bool {
+    let ok = kb.persist.apply(mut k, text)
+    if ok && k.settings.flag_clipboard_pro {
+        k.clipboard.prune_expired(now_ms, CLIPBOARD_TTL_MS)
+    }
+    ok
+}
+
 pub fn remove_user_word(mut k: Keyboard, word: str) -> bool {
     let lc = kb.text.lower(word.clone())
-    let _ = k.user_words.remove(lc.clone())
-    let _ = k.learned_words.remove(lc.clone())
-    match k.lang {
-        .Ru => match k.ru_dict.lookup(lc.clone()) {
-            .Some(id) => {
-                if k.ru_dict.entries[id].user {
-                    k.ru_dict.remove_user_word(id, lc.clone(), .None)
-                    refresh_candidates(mut k)
-                    return true
-                }
+    let removed_user = k.user_words.remove(lc.clone())
+    let removed_learned = k.learned_words.remove(lc.clone())
+    let removed_dict = false
+    match k.ru_dict.lookup(lc.clone()) {
+        .Some(id) => {
+            if k.ru_dict.entries[id].user {
+                k.ru_dict.remove_user_word(id, lc.clone(), .None)
+                removed_dict = true
             }
-            .None => {}
-        },
-        .En => match k.en_dict.lookup(lc.clone()) {
-            .Some(id) => {
-                if k.en_dict.entries[id].user {
-                    k.en_dict.remove_user_word(id, lc.clone(), .None)
-                    refresh_candidates(mut k)
-                    return true
-                }
+        }
+        .None => {}
+    }
+    match k.en_dict.lookup(lc.clone()) {
+        .Some(id) => {
+            if k.en_dict.entries[id].user {
+                k.en_dict.remove_user_word(id, lc.clone(), .None)
+                removed_dict = true
             }
-            .None => {}
-        },
+        }
+        .None => {}
+    }
+    if removed_user || removed_learned || removed_dict {
+        refresh_candidates(mut k)
+        return true
     }
     false
+}
+
+fn remove_automatic_dict_entry(mut d: kb.dictionary.Dict, lc: str) -> bool {
+    match d.lookup(lc.clone()) {
+        .Some(id) => {
+            if d.entries[id].user && d.entries[id].count < kb.dictionary.USER_MANUAL_WEIGHT {
+                d.remove_user_word(id, lc.clone(), .None)
+                true
+            } else {
+                false
+            }
+        }
+        .None => false,
+    }
+}
+
+fn has_manual_dict_entry(k: Keyboard, lc: str) -> bool {
+    match k.ru_dict.lookup(lc.clone()) {
+        .Some(id) => {
+            if k.ru_dict.entries[id].user && k.ru_dict.entries[id].count >= kb.dictionary.USER_MANUAL_WEIGHT {
+                return true
+            }
+        }
+        .None => {}
+    }
+    match k.en_dict.lookup(lc.clone()) {
+        .Some(id) => {
+            if k.en_dict.entries[id].user && k.en_dict.entries[id].count >= kb.dictionary.USER_MANUAL_WEIGHT {
+                return true
+            }
+        }
+        .None => {}
+    }
+    false
+}
+
+fn remove_learned_word_impl(mut k: Keyboard, lc: str) -> bool {
+    let removed = k.learned_words.remove(lc.clone())
+    let ru = remove_automatic_dict_entry(mut k.ru_dict, lc.clone())
+    let en = remove_automatic_dict_entry(mut k.en_dict, lc.clone())
+    if ru || en {
+        removed = true
+        if !has_manual_dict_entry(k, lc.clone()) {
+            let _ = k.user_words.remove(lc.clone())
+        }
+    }
+    removed
+}
+
+/// Remove one auto-learned word without touching manually added user words.
+pub fn remove_learned_word(mut k: Keyboard, word: str) -> bool {
+    let lc = kb.text.lower(word.trim())
+    if lc.is_empty() {
+        return false
+    }
+    let removed = remove_learned_word_impl(mut k, lc)
+    if removed {
+        refresh_candidates(mut k)
+    }
+    removed
+}
+
+/// Clear auto-learned words and their automatic dictionary entries.
+pub fn clear_learned_words(mut k: Keyboard) -> bool {
+    let words: Vec<str> = []
+    for w in k.learned_words.items_view() {
+        words.push(w.clone())
+    }
+    for e in k.ru_dict.entries {
+        if e.user && e.count < kb.dictionary.USER_MANUAL_WEIGHT {
+            let found = false
+            for w in words {
+                if w == e.text {
+                    found = true
+                }
+            }
+            if !found {
+                words.push(e.text.clone())
+            }
+        }
+    }
+    for e in k.en_dict.entries {
+        if e.user && e.count < kb.dictionary.USER_MANUAL_WEIGHT {
+            let found = false
+            for w in words {
+                if w == e.text {
+                    found = true
+                }
+            }
+            if !found {
+                words.push(e.text.clone())
+            }
+        }
+    }
+    let removed = false
+    for w in words {
+        if remove_learned_word_impl(mut k, w) {
+            removed = true
+        }
+    }
+    if removed {
+        refresh_candidates(mut k)
+    }
+    removed
 }
 
 pub fn unblock_word(mut k: Keyboard, word: str) -> bool {
@@ -2578,7 +2742,9 @@ fn toggle_autocorrect_chain(mut k: Keyboard) -> Option<i32> {
             k.editor.replace_range(start, end, from.clone())
             let new_end = start + kb.text.char_count(from.clone())
             k.editor.set_cursor(if trailing_space { new_end + 1 } else { new_end })
-            let _ = kb.swipe_rank.record_revert(mut k.choices, to)
+            if !k.incognito {
+                let _ = kb.swipe_rank.record_revert(mut k.choices, to)
+            }
             k.has_autocorrect = false
             k.previous_word = .None
             k.kept_typed = .Some(KeptTyped { start: start, end: new_end, word: from })
@@ -3128,7 +3294,7 @@ test "backspace, undo and blocked candidates stay safe after previous-word flick
     }
 }
 
-test "autocaps only sentence start unless CAP_MODE_WORDS bit is set" {
+test "autocaps capitalizes only empty input and sentence punctuation" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", true)
@@ -3143,7 +3309,24 @@ test "autocaps only sentence start unless CAP_MODE_WORDS bit is set" {
             let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
         }
         assert kb.keyboard.text_of(k) == "Привет мир"
-        let k2 = kb.keyboard.load("data", st.clone())?
+        let _ = kb.keyboard.tap_key(mut k, ",")
+        for c in "дела".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        assert kb.keyboard.text_of(k) == "Привет мир, дела"
+        let _ = kb.keyboard.tap_key(mut k, ".")
+        for c in "как".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        assert kb.keyboard.text_of(k) == "Привет мир, дела. Как"
+        let _ = kb.keyboard.tap_key(mut k, "?")
+        for c in "да".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        assert kb.keyboard.text_of(k) == "Привет мир, дела. Как? Да"
+
+        // CAP_MODE_WORDS from the field must not capitalize every word.
+        let k2 = kb.keyboard.load("data", st)?
         kb.keyboard.set_language(mut k2, .Ru)
         kb.keyboard.set_input(mut k2, 1, 8192, 0)
         for c in "привет".chars() {
@@ -3153,7 +3336,7 @@ test "autocaps only sentence start unless CAP_MODE_WORDS bit is set" {
         for c in "мир".chars() {
             let _ = kb.keyboard.tap_key(mut k2, std.text.from_scalar(c))
         }
-        assert kb.keyboard.text_of(k2) == "Привет Мир"
+        assert kb.keyboard.text_of(k2) == "Привет мир"
     }
 }
 
@@ -3436,6 +3619,45 @@ test "themes, emoji search, extensions, blocking and clipboard" {
     }
 }
 
+test "clipboard pro flag gates expiry while pin survives" {
+    provide { std.sys.Host } {
+        let now: i64 = 1000000000
+        let old: i64 = now - kb.keyboard.CLIPBOARD_TTL_MS - 5
+
+        // Flag off: old unpinned history is kept as before.
+        let st_off = kb.settings.defaults()
+        let k_off = kb.keyboard.load("data", st_off)?
+        kb.keyboard.remember_clipboard(mut k_off, "old off", old)
+        kb.keyboard.remember_clipboard(mut k_off, "new off", now)
+        assert k_off.clipboard.all().contains("old off")
+
+        // Flag on: remember prunes expired unpinned clips but keeps pinned ones.
+        let st_on = kb.settings.defaults()
+        let _ = st_on.set_bool("flag_clipboard_pro", true)
+        let k_on = kb.keyboard.load("data", st_on)?
+        kb.keyboard.remember_clipboard(mut k_on, "old keep", old)
+        assert kb.keyboard.set_clipboard_pin(mut k_on, "old keep", true)
+        kb.keyboard.remember_clipboard(mut k_on, "old drop", old)
+        kb.keyboard.remember_clipboard(mut k_on, "new clip", now)
+        assert k_on.clipboard.all().contains("old keep")
+        assert !k_on.clipboard.all().contains("old drop")
+        assert k_on.clipboard.all().contains("new clip")
+
+        // State apply path also prunes only under the flag.
+        let state = "betterkb-state\t1\nclip\t${old}\tlegacy old\t0\nclip\t${old}\tpinned old\t1\n"
+        let k_apply_off = kb.keyboard.load("data", kb.settings.defaults())?
+        assert kb.keyboard.apply_state(mut k_apply_off, state, now)
+        assert k_apply_off.clipboard.all().contains("legacy old")
+        let st_apply = kb.settings.defaults()
+        let _ = st_apply.set_bool("flag_clipboard_pro", true)
+        let k_apply_on = kb.keyboard.load("data", st_apply)?
+        assert kb.keyboard.apply_state(mut k_apply_on, state, now)
+        assert !k_apply_on.clipboard.all().contains("legacy old")
+        assert k_apply_on.clipboard.all().contains("pinned old")
+        assert k_apply_on.clipboard.entries[0].pinned
+    }
+}
+
 test "autocorrect toggle, smart space and backspace undo" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
@@ -3632,12 +3854,14 @@ test "multiple space punctuation setting extends repeated double-space periods" 
 test "multiple space punctuation repeats any trailing punctuation sign" {
     provide { std.sys.Host } {
         let signs: Vec<str> = ["!", "?", "…", ",", ";", ":"]
+        let st_signs = kb.settings.defaults()
+        let _ = st_signs.set_bool("autoCapsBox", false)
+        let _ = st_signs.set_bool("smart_space", false)
+        let k = kb.keyboard.load("data", st_signs)?
+        kb.keyboard.set_language(mut k, .Ru)
         for sign in signs {
-            let st = kb.settings.defaults()
-            let _ = st.set_bool("autoCapsBox", false)
-            let _ = st.set_bool("smart_space", false)
-            let k = kb.keyboard.load("data", st)?
-            kb.keyboard.set_language(mut k, .Ru)
+            k.editor.clear()
+            kb.keyboard.trim_memory(mut k)
             for c in "привет".chars() {
                 let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
             }
@@ -3860,6 +4084,43 @@ test "swipe-up dictionary toggle learns, forgets and re-learns" {
         assert !k.blocked.is_blocked(word)
         assert k.user_words.contains_str(word)
         assert k.ru_dict.lookup(word) is .Some(_)
+    }
+}
+
+test "remove_user_word removes learned and user words across languages and reports base words" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let _ = st.set_bool("autocorrect", false)
+        let k = kb.keyboard.load("data", st.clone())?
+        kb.keyboard.set_language(mut k, .En)
+        for c in "zxq".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        for c in "abc".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        kb.keyboard.flush_pending_learn(mut k)
+        let _ = k.learned_words.insert("zxq")
+        assert k.en_dict.lookup("zxq") is .Some(_)
+        // Learned in English, removed while Russian is active.
+        kb.keyboard.set_language(mut k, .Ru)
+        assert kb.keyboard.remove_user_word(mut k, "ZXQ") == true
+        assert !k.learned_words.contains_str("zxq")
+        assert !k.user_words.contains_str("zxq")
+        assert k.en_dict.lookup("zxq") is .None
+        assert kb.keyboard.remove_user_word(mut k, "zxq") == false
+
+        kb.keyboard.add_user_word(mut k, "кызяка")
+        assert k.user_words.contains_str("кызяка")
+        assert kb.keyboard.remove_user_word(mut k, "Кызяка") == true
+        assert !k.user_words.contains_str("кызяка")
+        assert k.ru_dict.lookup("кызяка") is .None
+        // Built-in dictionary words are not user words and stay removable only by blocking.
+        assert kb.keyboard.remove_user_word(mut k, "привет") == false
+        assert k.ru_dict.lookup("привет") is .Some(_)
     }
 }
 
@@ -4110,5 +4371,199 @@ test "swipe-up without autocorrection keeps plain toggle behavior" {
         assert k.user_words.contains_str("кызяка")
         assert kb.keyboard.toggle_current_word(mut k) == kb.keyboard.TOGGLE_FORGOTTEN
         assert k.blocked.is_blocked("кызяка")
+    }
+}
+
+test "slide from shift types uppercase once and leaves shift off" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        assert kb.keyboard.slide_tap(mut k, "п", true)
+        assert kb.keyboard.text_of(k) == "П"
+        assert k.shift == .Off
+        assert kb.keyboard.slide_tap(mut k, "р", true)
+        assert kb.keyboard.text_of(k) == "ПР"
+        assert k.shift == .Off
+        assert !kb.keyboard.slide_tap(mut k, ".", true)
+        assert kb.keyboard.text_of(k) == "ПР"
+        k.shift = .CapsLock
+        assert kb.keyboard.slide_tap(mut k, "и", true)
+        assert kb.keyboard.text_of(k) == "ПРИ"
+        assert k.shift == .Off
+    }
+}
+
+test "slide from shift respects autocaps sentence start" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        assert kb.keyboard.slide_tap(mut k, "д", true)
+        assert kb.keyboard.text_of(k) == "Д"
+        assert k.shift == .Off
+        assert kb.keyboard.slide_tap(mut k, "а", true)
+        assert kb.keyboard.text_of(k) == "ДА"
+        assert k.shift == .Off
+    }
+}
+
+test "slide from numbers or symbols inserts once and returns to letters" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_mode(mut k, .Numbers)
+        assert kb.keyboard.slide_tap(mut k, "5", false)
+        assert kb.keyboard.text_of(k) == "5"
+        assert k.mode == .Letters
+        assert !kb.keyboard.slide_tap(mut k, "ABC", false)
+        kb.keyboard.set_mode(mut k, .Symbols)
+        assert kb.keyboard.slide_tap(mut k, "~", false)
+        assert kb.keyboard.text_of(k) == "5~"
+        assert k.mode == .Letters
+        assert !kb.keyboard.slide_tap(mut k, "~", true)
+        assert kb.keyboard.text_of(k) == "5~"
+    }
+}
+
+
+test "incognito blocks auto-learned words and choice records" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let _ = st.set_bool("autocorrect", false)
+        let k = kb.keyboard.load("data", st.clone())?
+        kb.keyboard.set_language(mut k, .En)
+        kb.keyboard.set_incognito(mut k, true)
+        assert k.incognito
+        assert k.allows_learning
+        assert !kb.keyboard.can_learn(k)
+        for w in ["zxq", "qwf"] {
+            for c in w.chars() {
+                let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+            }
+            let _ = kb.keyboard.tap_key(mut k, "space")
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert k.learned_words.len() == 0
+        assert k.en_dict.lookup("zxq") is .None
+        assert k.en_dict.lookup("qwf") is .None
+        assert k.pending_learn is .None
+
+        // Turning incognito off restores normal learning.
+        let k2 = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k2, .En)
+        for c in "zxq".chars() {
+            let _ = kb.keyboard.tap_key(mut k2, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k2, "space")
+        for c in "qwf".chars() {
+            let _ = kb.keyboard.tap_key(mut k2, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k2, "space")
+        assert k2.learned_words.contains_str("zxq")
+        match k2.en_dict.lookup("zxq") {
+            .Some(id) => assert k2.en_dict.entries[id].user,
+            .None => assert false,
+        }
+    }
+}
+
+test "incognito blocks autocorrect and swipe choice records" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st.clone())?
+        kb.keyboard.set_language(mut k, .En)
+        kb.keyboard.set_incognito(mut k, true)
+        for c in "helllo".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "hello "
+        assert k.choices.counts.len() == 0
+        assert k.choices.last.len() == 0
+        assert k.choices.revert.len() == 0
+        kb.keyboard.revert(mut k)
+        assert k.choices.revert.len() == 0
+
+        // Swipe candidate choice stays unrecorded while incognito is on.
+        let k2 = kb.keyboard.load("data", st.clone())?
+        kb.keyboard.set_language(mut k2, .En)
+        kb.keyboard.set_incognito(mut k2, true)
+        let sl = match kb.keyboard.swipe_layout(k2) { .Some(v) => v, .None => return }
+        let xs: Vec<f64> = []
+        let ys: Vec<f64> = []
+        for c in "hello".chars() {
+            let idx = kb.swipe.alpha_index_of(kb.text.EN_ALPHABET, c)
+            let iu = idx.to_u64()
+            let x = sl.x[iu] * sl.width
+            let y = sl.y[iu] * sl.height
+            if !xs.is_empty() {
+                let px = xs[xs.len() - 1]
+                let py = ys[ys.len() - 1]
+                for t in 1..8 {
+                    let f = t.to_f64() / 8.0
+                    xs.push(px + (x - px) * f)
+                    ys.push(py + (y - py) * f)
+                }
+            }
+            xs.push(x)
+            ys.push(y)
+        }
+        let _ = kb.keyboard.swipe_points(mut k2, xs.view_of(), ys.view_of(), 400)
+        if k2.candidates.len() > 1 {
+            assert kb.keyboard.choose_candidate(mut k2, 1)
+            assert k2.choices.counts.len() == 0
+            assert k2.choices.last.len() == 0
+        }
+
+        // Normal typing still records choices when incognito is off.
+        let k3 = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k3, .En)
+        for c in "helllo".chars() {
+            let _ = kb.keyboard.tap_key(mut k3, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k3, "space")
+        assert kb.keyboard.text_of(k3) == "hello "
+        assert k3.choices.counts.len() > 0
+    }
+}
+
+test "learned words removal preserves manual user words" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let _ = st.set_bool("autocorrect", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .En)
+        kb.keyboard.add_user_word(mut k, "manualword")
+        let _ = k.en_dict.add_user_word("learnedword", kb.dictionary.USER_LEARNED_WEIGHT, .None)
+        let _ = k.learned_words.insert("learnedword")
+        assert k.user_words.contains_str("manualword")
+        assert k.learned_words.contains_str("learnedword")
+
+        assert kb.keyboard.remove_learned_word(mut k, "learnedword")
+        assert !k.learned_words.contains_str("learnedword")
+        assert k.en_dict.lookup("learnedword") is .None
+        assert k.user_words.contains_str("manualword")
+        assert k.en_dict.lookup("manualword") is .Some(_)
+        assert !kb.keyboard.remove_learned_word(mut k, "manualword")
+        assert k.en_dict.lookup("manualword") is .Some(_)
+        assert k.user_words.contains_str("manualword")
+
+        let _ = k.en_dict.add_user_word("autoone", kb.dictionary.USER_LEARNED_WEIGHT, .None)
+        let _ = k.learned_words.insert("autoone")
+        let _ = k.en_dict.add_user_word("autotwo", kb.dictionary.USER_LEARNED_WEIGHT, .None)
+        let _ = k.learned_words.insert("autotwo")
+        assert kb.keyboard.clear_learned_words(mut k)
+        assert k.learned_words.len() == 0
+        assert k.en_dict.lookup("autoone") is .None
+        assert k.en_dict.lookup("autotwo") is .None
+        assert k.en_dict.lookup("manualword") is .Some(_)
+        assert k.user_words.contains_str("manualword")
     }
 }

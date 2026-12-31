@@ -98,6 +98,18 @@ public final class Engine implements AutoCloseable {
         }
     }
 
+    public static final class ClipboardEntry {
+        public final String text;
+        public final long time;
+        public final boolean pinned;
+
+        public ClipboardEntry(String text, long time, boolean pinned) {
+            this.text = text == null ? "" : text;
+            this.time = time;
+            this.pinned = pinned;
+        }
+    }
+
     public static final class LauncherApp {
         public String component = "";
         public String label = "";
@@ -156,10 +168,13 @@ public final class Engine implements AutoCloseable {
     private int selStart = 0, selEnd = 0;
     private boolean allowSwipe = true;
     private boolean phonetic = false;
+    private volatile boolean incognito = false;
     private String perf = "";
     private final List<String> candidates = new ArrayList<>();
     private final List<String> clipboard = new ArrayList<>();
+    private final List<ClipboardEntry> clipboardEntries = new ArrayList<>();
     private final List<String> userWords = new ArrayList<>();
+    private final List<String> learnedWords = new ArrayList<>();
     private final List<String> blockedWords = new ArrayList<>();
     private final List<String> extensions = new ArrayList<>();
     private final List<LauncherApp> launcher = new ArrayList<>();
@@ -315,6 +330,7 @@ public final class Engine implements AutoCloseable {
             selEnd = o.optInt("sel_end", selEnd);
             allowSwipe = o.optBoolean("allow_swipe", true);
             phonetic = o.optBoolean("phonetic", false);
+            incognito = o.optBoolean("incognito", false);
             perf = o.optString("perf", "");
             systemClipboard = o.optString("system_clipboard", "");
             candidates.clear();
@@ -323,14 +339,38 @@ public final class Engine implements AutoCloseable {
                 for (int i = 0; i < arr.length(); i++) candidates.add(arr.optString(i));
             }
             clipboard.clear();
+            clipboardEntries.clear();
             JSONArray cl = o.optJSONArray("clipboard");
             if (cl != null) {
                 for (int i = 0; i < cl.length(); i++) clipboard.add(cl.optString(i));
+            }
+            JSONArray cle = o.optJSONArray("clipboard_entries");
+            if (cle != null) {
+                for (int i = 0; i < cle.length(); i++) {
+                    JSONObject eo = cle.optJSONObject(i);
+                    if (eo == null) continue;
+                    clipboardEntries.add(new ClipboardEntry(
+                            eo.optString("text", ""),
+                            eo.optLong("time", 0L),
+                            eo.optBoolean("pinned", false)));
+                }
+            } else {
+                for (String value : clipboard) {
+                    clipboardEntries.add(new ClipboardEntry(value, 0L, false));
+                }
+            }
+            if (cl == null && cle != null) {
+                for (ClipboardEntry value : clipboardEntries) clipboard.add(value.text);
             }
             userWords.clear();
             JSONArray uw = o.optJSONArray("user_words");
             if (uw != null) {
                 for (int i = 0; i < uw.length(); i++) userWords.add(uw.optString(i));
+            }
+            learnedWords.clear();
+            JSONArray lw = o.optJSONArray("learned_words");
+            if (lw != null) {
+                for (int i = 0; i < lw.length(); i++) learnedWords.add(lw.optString(i));
             }
             blockedWords.clear();
             JSONArray bw = o.optJSONArray("blocked");
@@ -450,11 +490,15 @@ public final class Engine implements AutoCloseable {
     public boolean phonetic() { return phonetic; }
     public List<String> candidates() { return candidates; }
     public List<String> clipboard() { return clipboard; }
+    public List<ClipboardEntry> clipboardEntries() { return clipboardEntries; }
     public List<String> userWords() { return userWords; }
+    public List<String> learnedWords() { return learnedWords; }
     public List<String> blockedWords() { return blockedWords; }
     public List<String> extensions() { return extensions; }
     public List<LauncherApp> launcher() { return launcher; }
     public Map<String, Boolean> settings() { return settings; }
+    public boolean flag(String key) { return Boolean.TRUE.equals(settings.get(key)); }
+    public boolean incognito() { return incognito; }
     public String systemClipboard() { return systemClipboard; }
     public Theme theme() { return theme; }
     public Layout layout() { return layout; }
@@ -646,6 +690,24 @@ public final class Engine implements AutoCloseable {
 
     public boolean tapAt(String label, double dx, double dy) {
         return tapInternal(label, dx, dy);
+    }
+
+    /** One-shot value insertion from a modifier slide gesture. */
+    public boolean slideTap(String label, boolean fromShift) {
+        bumpInput();
+        long t0 = System.nanoTime();
+        boolean r = nativeEngine.slideTap(label, fromShift);
+        long t1 = System.nanoTime();
+        if (r) actFast();
+        if (r) scheduleCandidateRefresh();
+        long t2 = System.nanoTime();
+        long nativeMs = (t1 - t0) / 1_000_000L;
+        long actMs = (t2 - t1) / 1_000_000L;
+        if (nativeMs + actMs >= 3) {
+            Log.d("betterkb.perf", "engine.slideTap=" + label + " shift=" + fromShift
+                    + " native=" + nativeMs + "ms act=" + actMs + "ms");
+        }
+        return r;
     }
 
     private boolean tapInternal(String label, double dx, double dy) {
@@ -910,6 +972,12 @@ public final class Engine implements AutoCloseable {
         return r;
     }
 
+    public boolean setIncognito(boolean on) {
+        boolean r = nativeEngine.setIncognito(on);
+        if (r) refresh();
+        return r;
+    }
+
     public boolean addWord(String word) {
         boolean r = nativeEngine.addWord(word);
         if (r) act();
@@ -918,6 +986,18 @@ public final class Engine implements AutoCloseable {
 
     public boolean removeWord(String word) {
         boolean r = nativeEngine.removeWord(word);
+        if (r) act();
+        return r;
+    }
+
+    public boolean removeLearnedWord(String word) {
+        boolean r = nativeEngine.removeLearnedWord(word);
+        if (r) act();
+        return r;
+    }
+
+    public boolean clearLearnedWords() {
+        boolean r = nativeEngine.clearLearnedWords();
         if (r) act();
         return r;
     }
@@ -947,6 +1027,13 @@ public final class Engine implements AutoCloseable {
 
     public void clipboardClear() {
         if (nativeEngine.clipboardClear()) act();
+    }
+
+    public boolean setClipboardPinned(String value, boolean pinned) {
+        if (value == null) return false;
+        boolean r = nativeEngine.clipboardSetPinned(value, pinned);
+        if (r) act();
+        return r;
     }
 
     public void setClipboardText(String value) {

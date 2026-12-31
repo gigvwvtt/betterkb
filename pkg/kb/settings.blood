@@ -25,6 +25,12 @@ pub struct Settings {
     pub smart_space: bool,
     pub backspace_undo_autocorrection: bool,
     pub offline: bool,
+    pub flag_clipboard_pro: bool,
+    pub flag_candidate_popover: bool,
+    pub flag_one_handed: bool,
+    pub flag_incognito: bool,
+    pub flag_slide_modifiers: bool,
+    pub flag_haptic_ticks: bool,
     pub theme: str,
     pub language: str,
     pub migrated_defaults: bool,
@@ -51,6 +57,12 @@ pub fn defaults() -> Settings {
         smart_space: true,
         backspace_undo_autocorrection: false,
         offline: true,
+        flag_clipboard_pro: false,
+        flag_candidate_popover: false,
+        flag_one_handed: false,
+        flag_incognito: false,
+        flag_slide_modifiers: false,
+        flag_haptic_ticks: false,
         theme: "fresh",
         language: "ru",
         migrated_defaults: true,
@@ -108,6 +120,18 @@ pub fn Settings.on(s: Settings, key: str) -> bool {
         s.backspace_undo_autocorrection
     } else if key == "offline" {
         s.offline
+    } else if key == "flag_clipboard_pro" {
+        s.flag_clipboard_pro
+    } else if key == "flag_candidate_popover" {
+        s.flag_candidate_popover
+    } else if key == "flag_one_handed" {
+        s.flag_one_handed
+    } else if key == "flag_incognito" {
+        s.flag_incognito
+    } else if key == "flag_slide_modifiers" {
+        s.flag_slide_modifiers
+    } else if key == "flag_haptic_ticks" {
+        s.flag_haptic_ticks
     } else {
         false
     }
@@ -153,6 +177,18 @@ pub fn Settings.set_bool(mut s: Settings, key: str, value: bool) -> bool {
         s.backspace_undo_autocorrection = value
     } else if key == "offline" {
         s.offline = value
+    } else if key == "flag_clipboard_pro" {
+        s.flag_clipboard_pro = value
+    } else if key == "flag_candidate_popover" {
+        s.flag_candidate_popover = value
+    } else if key == "flag_one_handed" {
+        s.flag_one_handed = value
+    } else if key == "flag_incognito" {
+        s.flag_incognito = value
+    } else if key == "flag_slide_modifiers" {
+        s.flag_slide_modifiers = value
+    } else if key == "flag_haptic_ticks" {
+        s.flag_haptic_ticks = value
     } else {
         return false
     }
@@ -180,6 +216,24 @@ pub fn bool_keys() -> Vec<str> {
     out.push("autocorrect_after_punctuation")
     out.push("smart_space")
     out.push("backspace_undo_autocorrection")
+    out.push("flag_clipboard_pro")
+    out.push("flag_candidate_popover")
+    out.push("flag_one_handed")
+    out.push("flag_incognito")
+    out.push("flag_slide_modifiers")
+    out.push("flag_haptic_ticks")
+    out
+}
+
+/// Names of all opt-in feature flags, in UI order.
+pub fn flag_keys() -> Vec<str> {
+    let out: Vec<str> = []
+    out.push("flag_clipboard_pro")
+    out.push("flag_candidate_popover")
+    out.push("flag_one_handed")
+    out.push("flag_incognito")
+    out.push("flag_slide_modifiers")
+    out.push("flag_haptic_ticks")
     out
 }
 
@@ -212,6 +266,12 @@ test "defaults match WaveSettings and WaveTypingDefaults" {
         smart_space: true,
         backspace_undo_autocorrection: false,
         offline: true,
+        flag_clipboard_pro: false,
+        flag_candidate_popover: false,
+        flag_one_handed: false,
+        flag_incognito: false,
+        flag_slide_modifiers: false,
+        flag_haptic_ticks: false,
         theme: "fresh",
         language: "ru",
         migrated_defaults: false,
@@ -226,9 +286,13 @@ test "set_bool and on" {
     assert s.set_bool("auto_yo", false)
     assert !s.on("auto_yo")
     assert !s.set_bool("nonexistent", true)
-    assert kb.settings.bool_keys().len() == 18
+    assert kb.settings.bool_keys().len() == 24
+    assert kb.settings.flag_keys().len() == 6
     assert s.on("multipleSpaceTapAddsPunctuation")
     assert s.on("multiple_space_punct")
     assert s.set_bool("multiple_space_punct", false)
     assert !s.on("multipleSpaceTapAddsPunctuation")
+    assert !s.on("flag_clipboard_pro")
+    assert s.set_bool("flag_clipboard_pro", true)
+    assert s.on("flag_clipboard_pro")
 }

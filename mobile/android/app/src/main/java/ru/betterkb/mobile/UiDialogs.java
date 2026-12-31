@@ -18,6 +18,7 @@ import android.text.InputType;
 import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -44,11 +45,14 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /** Settings, theme picker, emoji panel, clipboard/editor bars, launcher and dictionary dialogs. */
@@ -135,12 +139,30 @@ public final class UiDialogs {
             WindowManager.LayoutParams lp = w.getAttributes();
             lp.token = token;
             lp.type = WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG;
+            // A focusable dialog steals focus from the client editor and the IME
+            // window hides; attached dialogs are then hidden with their parent
+            // on some OEM window managers. Keep focus on the client unless the
+            // dialog itself needs text input.
+            if (!containsEditText(w.getDecorView())) {
+                lp.flags |= WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+            }
             w.setAttributes(lp);
         }
         try {
             dialog.show();
         } catch (RuntimeException ignored) {
         }
+    }
+
+    private static boolean containsEditText(View view) {
+        if (view instanceof EditText) return true;
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                if (containsEditText(group.getChildAt(i))) return true;
+            }
+        }
+        return false;
     }
 
     private static void toast(Context c, String msg) {
@@ -169,22 +191,41 @@ public final class UiDialogs {
         title.setTextSize(15f);
         title.setPadding((int) dp(c, 6), (int) dp(c, 2), (int) dp(c, 6), (int) dp(c, 8));
         root.addView(title);
-        String[][] items = {
-                {c.getString(R.string.action_clipboard), "clipboard"},
-                {c.getString(R.string.action_editor), "editor"},
-                {c.getString(R.string.action_launcher), "launcher"},
-                {c.getString(R.string.action_themes), "themes"},
-                {c.getString(R.string.action_settings), "settings"},
-        };
+        List<String[]> items = new ArrayList<>();
+        items.add(new String[]{c.getString(R.string.action_clipboard), "clipboard"});
+        items.add(new String[]{c.getString(R.string.action_editor), "editor"});
+        items.add(new String[]{c.getString(R.string.action_launcher), "launcher"});
+        items.add(new String[]{c.getString(R.string.action_themes), "themes"});
+        if (e != null && e.isOpen() && e.flag("flag_one_handed")) {
+            String current = kv.oneHandedSide();
+            items.add(new String[]{("left".equals(current) ? "✓ " : "")
+                    + c.getString(R.string.action_one_handed_left), "one_handed_left"});
+            items.add(new String[]{("right".equals(current) ? "✓ " : "")
+                    + c.getString(R.string.action_one_handed_right), "one_handed_right"});
+            items.add(new String[]{("off".equals(current) ? "✓ " : "")
+                    + c.getString(R.string.action_one_handed_full), "one_handed_full"});
+        }
+        if (e != null && e.isOpen() && e.flag("flag_incognito")) {
+            items.add(new String[]{c.getString(e.incognito()
+                    ? R.string.action_incognito_on : R.string.action_incognito_off), "incognito"});
+        }
+        items.add(new String[]{c.getString(R.string.action_settings), "settings"});
         for (String[] item : items) {
-            TextView row = button(c, item[0], item[1].equals("settings") ? ac : btn,
-                    readable(item[1].equals("settings") ? ac : btn, fg));
+            final String action = item[1];
+            boolean highlight = action.equals("settings")
+                    || (action.equals("incognito") && e != null && e.incognito());
+            TextView row = button(c, item[0], highlight ? ac : btn,
+                    readable(highlight ? ac : btn, fg));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.topMargin = (int) dp(c, 4);
             row.setOnClickListener(v -> {
                 dialog.dismiss();
-                kv.openAction(item[1]);
+                if ("one_handed_left".equals(action)) kv.setOneHandedSide("left");
+                else if ("one_handed_right".equals(action)) kv.setOneHandedSide("right");
+                else if ("one_handed_full".equals(action)) kv.setOneHandedSide("off");
+                else if ("incognito".equals(action)) kv.toggleIncognito();
+                else kv.openAction(action);
             });
             root.addView(row, lp);
         }
@@ -491,37 +532,127 @@ public final class UiDialogs {
         title.setTextSize(18f);
         root.addView(title);
 
+        boolean pro = e.flag("flag_clipboard_pro");
+        if (pro) {
+            TextView hint = new TextView(c);
+            hint.setText(R.string.clipboard_swipe_hint);
+            hint.setTextColor(fg & 0xAAFFFFFF);
+            hint.setTextSize(11.5f);
+            hint.setPadding(0, (int) dp(c, 2), 0, (int) dp(c, 4));
+            root.addView(hint);
+        }
+
         ScrollView sv = new ScrollView(c);
         LinearLayout list = new LinearLayout(c);
         list.setOrientation(LinearLayout.VERTICAL);
         sv.addView(list);
         root.addView(sv);
 
-        List<String> entries = new ArrayList<>(e.clipboard());
-        if (entries.isEmpty()) {
-            TextView empty = new TextView(c);
-            empty.setText(R.string.clipboard_empty);
-            empty.setTextColor(fg & 0xAAFFFFFF);
-            empty.setPadding(0, (int) dp(c, 8), 0, (int) dp(c, 8));
-            list.addView(empty);
-        }
-        for (String entry : entries) {
-            String single = entry.replace('\n', ' ');
-            if (single.length() > 80) single = single.substring(0, 80) + "…";
-            TextView row = button(c, single, t.buttonBg, readable(t.buttonBg, fg));
-            row.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-            row.setOnClickListener(v -> {
-                kv.insertText(entry);
-                dialog.dismiss();
-            });
-            row.setOnLongClickListener(v -> {
-                e.clipboardDelete(entry);
-                toast(c, c.getString(R.string.clipboard_deleted));
-                dialog.dismiss();
-                showClipboard(c, kv);
-                return true;
-            });
-            list.addView(row, wrapParams(c, 4));
+        if (!pro) {
+            List<String> entries = new ArrayList<>(e.clipboard());
+            if (entries.isEmpty()) {
+                TextView empty = new TextView(c);
+                empty.setText(R.string.clipboard_empty);
+                empty.setTextColor(fg & 0xAAFFFFFF);
+                empty.setPadding(0, (int) dp(c, 8), 0, (int) dp(c, 8));
+                list.addView(empty);
+            }
+            for (String entry : entries) {
+                String single = entry.replace('\n', ' ');
+                if (single.length() > 80) single = single.substring(0, 80) + "…";
+                TextView row = button(c, single, t.buttonBg, readable(t.buttonBg, fg));
+                row.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+                row.setOnClickListener(v -> {
+                    kv.insertText(entry);
+                    dialog.dismiss();
+                });
+                row.setOnLongClickListener(v -> {
+                    e.clipboardDelete(entry);
+                    toast(c, c.getString(R.string.clipboard_deleted));
+                    dialog.dismiss();
+                    showClipboard(c, kv);
+                    return true;
+                });
+                list.addView(row, wrapParams(c, 4));
+            }
+        } else {
+            List<Engine.ClipboardEntry> entries = new ArrayList<>(e.clipboardEntries());
+            if (entries.isEmpty()) {
+                TextView empty = new TextView(c);
+                empty.setText(R.string.clipboard_empty);
+                empty.setTextColor(fg & 0xAAFFFFFF);
+                empty.setPadding(0, (int) dp(c, 8), 0, (int) dp(c, 8));
+                list.addView(empty);
+            }
+            SimpleDateFormat fmt = new SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault());
+            final float swipeThreshold = dp(c, 80);
+            final float tapSlop = dp(c, 10);
+            for (Engine.ClipboardEntry entry : entries) {
+                String single = entry.text.replace('\n', ' ');
+                if (single.length() > 80) single = single.substring(0, 80) + "…";
+                StringBuilder label = new StringBuilder();
+                if (entry.pinned) {
+                    label.append(c.getString(R.string.clipboard_pinned_marker)).append(' ');
+                }
+                label.append(single);
+                label.append("\n").append(fmt.format(new Date(entry.time)));
+                LinearLayout row = new LinearLayout(c);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                TextView body = button(c, label.toString(), t.buttonBg, readable(t.buttonBg, fg));
+                body.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+                final float[] downX = {0f};
+                final float[] downY = {0f};
+                body.setOnTouchListener((v, ev) -> {
+                    switch (ev.getActionMasked()) {
+                        case MotionEvent.ACTION_DOWN:
+                            downX[0] = ev.getRawX();
+                            downY[0] = ev.getRawY();
+                            row.setTranslationX(0f);
+                            return true;
+                        case MotionEvent.ACTION_MOVE:
+                            float dx = ev.getRawX() - downX[0];
+                            if (dx < 0f) row.setTranslationX(dx);
+                            return true;
+                        case MotionEvent.ACTION_UP:
+                            float upDx = ev.getRawX() - downX[0];
+                            float upDy = ev.getRawY() - downY[0];
+                            if (upDx <= -swipeThreshold) {
+                                e.clipboardDelete(entry.text);
+                                toast(c, c.getString(R.string.clipboard_deleted));
+                                dialog.dismiss();
+                                showClipboard(c, kv);
+                            } else if (Math.abs(upDx) < tapSlop && Math.abs(upDy) < tapSlop) {
+                                kv.insertText(entry.text);
+                                dialog.dismiss();
+                            } else {
+                                row.setTranslationX(0f);
+                            }
+                            return true;
+                        case MotionEvent.ACTION_CANCEL:
+                            row.setTranslationX(0f);
+                            return true;
+                    }
+                    return false;
+                });
+                LinearLayout.LayoutParams bodyLp = new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                row.addView(body, bodyLp);
+                int pinBg = entry.pinned ? ac : t.buttonBg;
+                TextView pin = button(c, c.getString(entry.pinned
+                                ? R.string.clipboard_unpin : R.string.clipboard_pin),
+                        pinBg, readable(pinBg, entry.pinned ? 0xFFFFFFFF : fg));
+                pin.setOnClickListener(v -> {
+                    e.setClipboardPinned(entry.text, !entry.pinned);
+                    dialog.dismiss();
+                    showClipboard(c, kv);
+                });
+                LinearLayout.LayoutParams pinLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                pinLp.leftMargin = (int) dp(c, 4);
+                row.addView(pin, pinLp);
+                list.addView(row, wrapParams(c, 4));
+            }
         }
         LinearLayout row = new LinearLayout(c);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -634,7 +765,9 @@ public final class UiDialogs {
                 break;
             }
             case "selectall": e.selectAll(); break;
-            default: e.cursor(action); break;
+            default:
+                if (e.cursor(action)) kv.hapticCursorTick();
+                break;
         }
         kv.syncFromEngine();
     }
@@ -747,6 +880,177 @@ public final class UiDialogs {
         showDialog(b.create(), c, kv);
     }
 
+    // -------------------------------------------------------- candidate popover
+
+    public static void showCandidatePopover(Context c, KeyboardView kv, String pressedWord) {
+        if (c == null || kv == null) return;
+        final Engine e = kv.engine();
+        if (e == null || !e.isOpen()) return;
+        final Engine.Theme t = e.theme();
+        final int bg = bgColor(t), fg = fgColor(t), ac = accent(t);
+        final String selected = pressedWord == null ? "" : pressedWord;
+        final Dialog dialog = new Dialog(c);
+        final LinearLayout root = new LinearLayout(c);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding((int) dp(c, 14), (int) dp(c, 12), (int) dp(c, 14), (int) dp(c, 12));
+        GradientDrawable bgd = new GradientDrawable();
+        bgd.setColor(bg);
+        bgd.setCornerRadius(dp(c, 16));
+        root.setBackground(bgd);
+
+        TextView title = new TextView(c);
+        title.setText(R.string.candidate_popover_title);
+        title.setTextColor(fg);
+        title.setTextSize(18f);
+        root.addView(title);
+
+        final TextView status = new TextView(c);
+        status.setTextColor(fg & 0xCCFFFFFF);
+        status.setTextSize(12.5f);
+        status.setPadding(0, (int) dp(c, 6), 0, (int) dp(c, 4));
+        status.setVisibility(View.GONE);
+        root.addView(status);
+
+        final ScrollView scroll = new ScrollView(c);
+        final LinearLayout list = new LinearLayout(c);
+        list.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(list);
+        root.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, (int) dp(c, 260)));
+
+        final LinearLayout footer = new LinearLayout(c);
+        footer.setOrientation(LinearLayout.HORIZONTAL);
+        final TextView undo = button(c, c.getString(R.string.candidate_popover_undo), ac,
+                readable(ac, 0xFFFFFFFF));
+        undo.setVisibility(View.GONE);
+        footer.addView(undo, wrapParams(c, 8));
+        TextView close = button(c, c.getString(R.string.dialog_close), t.buttonBg,
+                readable(t.buttonBg, fg));
+        close.setOnClickListener(v -> dialog.dismiss());
+        footer.addView(close, wrapParams(c, 8));
+        root.addView(footer);
+
+        final String[] undoKind = {null};
+        final String[] undoWord = {null};
+        final Runnable[] rebuild = new Runnable[1];
+        rebuild[0] = () -> {
+            list.removeAllViews();
+            List<String> words = new ArrayList<>(e.candidates());
+            if (words.isEmpty()) {
+                TextView empty = new TextView(c);
+                empty.setText(R.string.candidate_popover_empty);
+                empty.setTextColor(fg & 0xAAFFFFFF);
+                empty.setTextSize(13f);
+                empty.setPadding(0, (int) dp(c, 8), 0, (int) dp(c, 8));
+                list.addView(empty);
+            }
+            for (String word : words) {
+                if (word == null || word.isEmpty()) continue;
+                LinearLayout row = new LinearLayout(c);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                boolean highlighted = word.equals(selected);
+                int rowBg = highlighted ? ac : t.buttonBg;
+                int rowFg = readable(rowBg, highlighted ? 0xFFFFFFFF : fg);
+                TextView choice = button(c, word, rowBg, rowFg);
+                choice.setTextSize(15f);
+                choice.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+                choice.setOnClickListener(v -> {
+                    if (kv.chooseCandidateText(word)) {
+                        dialog.dismiss();
+                    } else {
+                        setPopoverStatus(status, c.getString(
+                                R.string.candidate_popover_choose_failed, word));
+                        rebuild[0].run();
+                    }
+                });
+                row.addView(choice, new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                TextView remove = button(c, c.getString(R.string.candidate_popover_remove),
+                        t.buttonBg, readable(t.buttonBg, fg));
+                remove.setTextSize(11f);
+                remove.setOnClickListener(v -> {
+                    if (e.removeWord(word)) {
+                        undoKind[0] = "remove";
+                        undoWord[0] = word;
+                        rebuild[0].run();
+                        String msg = c.getString(R.string.candidate_popover_removed, word);
+                        setPopoverStatus(status, msg);
+                        toast(c, msg);
+                    } else {
+                        setPopoverStatus(status, c.getString(
+                                R.string.candidate_popover_not_removable, word));
+                    }
+                    syncKeyboard(kv);
+                });
+                LinearLayout.LayoutParams actionLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                actionLp.leftMargin = (int) dp(c, 4);
+                row.addView(remove, actionLp);
+
+                TextView block = button(c, c.getString(R.string.candidate_popover_block),
+                        t.buttonBg, readable(t.buttonBg, fg));
+                block.setTextSize(11f);
+                block.setOnClickListener(v -> {
+                    if (e.blockWord(word)) {
+                        undoKind[0] = "block";
+                        undoWord[0] = word;
+                        rebuild[0].run();
+                        String msg = c.getString(R.string.candidate_popover_blocked, word);
+                        setPopoverStatus(status, msg);
+                        toast(c, msg);
+                    } else {
+                        setPopoverStatus(status, c.getString(
+                                R.string.candidate_popover_block_failed, word));
+                    }
+                    syncKeyboard(kv);
+                });
+                LinearLayout.LayoutParams blockLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                blockLp.leftMargin = (int) dp(c, 4);
+                row.addView(block, blockLp);
+
+                LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                rowLp.topMargin = (int) dp(c, 4);
+                list.addView(row, rowLp);
+            }
+            boolean hasUndo = undoKind[0] != null && undoWord[0] != null;
+            undo.setVisibility(hasUndo ? View.VISIBLE : View.GONE);
+        };
+
+        undo.setOnClickListener(v -> {
+            String kind = undoKind[0];
+            String word = undoWord[0];
+            if (kind == null || word == null) return;
+            boolean ok = "remove".equals(kind) ? e.addWord(word) : e.unblockWord(word);
+            undoKind[0] = null;
+            undoWord[0] = null;
+            rebuild[0].run();
+            String msg = c.getString(ok ? R.string.candidate_popover_restored
+                    : R.string.candidate_popover_restore_failed, word);
+            setPopoverStatus(status, msg);
+            toast(c, msg);
+            syncKeyboard(kv);
+        });
+
+        rebuild[0].run();
+        dialog.setContentView(root);
+        styleDialog(dialog, t);
+        kv.attachPopover(dialog);
+        showDialog(dialog, c, kv);
+        if (!dialog.isShowing()) kv.attachPopover(null);
+    }
+
+    private static void setPopoverStatus(TextView status, String message) {
+        status.setText(message);
+        status.setVisibility(View.VISIBLE);
+    }
+
+    private static void syncKeyboard(KeyboardView kv) {
+        if (kv != null && kv.isReady()) kv.syncFromEngine();
+    }
+
     // -------------------------------------------------------------- dictionary
 
     public static void showDictionary(Context c, KeyboardView kv) {
@@ -774,6 +1078,27 @@ public final class UiDialogs {
         updateDictionaryInfo(c, info, e);
         info.setPadding(0, (int) dp(c, 6), 0, (int) dp(c, 6));
         root.addView(info);
+
+        final TextView learnedInfo = new TextView(c);
+        final Runnable refreshLearned = () -> {
+            if (e.flag("flag_incognito")) {
+                learnedInfo.setText(c.getString(R.string.learned_words_count, e.learnedWords().size()));
+            }
+        };
+        if (e.flag("flag_incognito")) {
+            learnedInfo.setTextColor(fg & 0xCCFFFFFF);
+            learnedInfo.setTextSize(12.5f);
+            refreshLearned.run();
+            root.addView(learnedInfo);
+            TextView learnedBtn = button(c, c.getString(R.string.learned_words_button),
+                    t.buttonBg, readable(t.buttonBg, fg));
+            learnedBtn.setOnClickListener(v -> showLearnedWords(c, kv, () -> {
+                updateDictionaryInfo(c, info, e);
+                refreshLearned.run();
+                if (kv != null) kv.invalidate();
+            }));
+            root.addView(learnedBtn, wrapParams(c, 6));
+        }
 
         EditText input = new EditText(c);
         input.setHint(R.string.dictionary_input_hint);
@@ -863,6 +1188,95 @@ public final class UiDialogs {
                 readable(t.buttonBg, fg));
         close.setOnClickListener(v -> dialog.dismiss());
         root.addView(close, wrapParams(c, 10));
+        dialog.setContentView(root);
+        styleDialog(dialog, t);
+        showDialog(dialog, c, kv);
+    }
+
+    public static void showLearnedWords(Context c, KeyboardView kv) {
+        showLearnedWords(c, kv, null);
+    }
+
+    private static void showLearnedWords(Context c, KeyboardView kv, Runnable onChanged) {
+        final Engine e = resolveDictionaryEngine(c, kv);
+        if (e == null || !e.isOpen()) return;
+        Engine.Theme t = e.theme();
+        int bg = bgColor(t), fg = fgColor(t), ac = accent(t);
+        Dialog dialog = new Dialog(c);
+        LinearLayout root = new LinearLayout(c);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding((int) dp(c, 14), (int) dp(c, 12), (int) dp(c, 14), (int) dp(c, 12));
+        GradientDrawable bgd = new GradientDrawable();
+        bgd.setColor(bg);
+        bgd.setCornerRadius(dp(c, 16));
+        root.setBackground(bgd);
+
+        TextView title = new TextView(c);
+        title.setTextColor(fg);
+        title.setTextSize(18f);
+        root.addView(title);
+
+        LinearLayout listBox = new LinearLayout(c);
+        listBox.setOrientation(LinearLayout.VERTICAL);
+        ScrollView scroll = new ScrollView(c);
+        scroll.addView(listBox);
+        LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, (int) dp(c, 300));
+        scroll.setLayoutParams(scrollLp);
+        root.addView(scroll);
+
+        final Runnable[] refresh = new Runnable[1];
+        refresh[0] = () -> {
+            List<String> words = new ArrayList<>(e.learnedWords());
+            title.setText(c.getString(R.string.learned_words_title, words.size()));
+            listBox.removeAllViews();
+            if (words.isEmpty()) {
+                TextView empty = new TextView(c);
+                empty.setText(R.string.learned_words_empty);
+                empty.setTextColor(fg & 0xCCFFFFFF);
+                empty.setTextSize(13f);
+                listBox.addView(empty);
+            }
+            for (String w : words) {
+                LinearLayout row = new LinearLayout(c);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                TextView label = new TextView(c);
+                label.setText(w);
+                label.setTextColor(fg);
+                label.setTextSize(14f);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                lp.topMargin = (int) dp(c, 4);
+                row.addView(label, lp);
+                TextView del = button(c, c.getString(R.string.learned_words_delete),
+                        t.buttonBg, readable(t.buttonBg, fg));
+                del.setTextSize(12f);
+                del.setOnClickListener(v -> {
+                    e.removeLearnedWord(w);
+                    if (kv != null) kv.invalidate();
+                    if (onChanged != null) onChanged.run();
+                    refresh[0].run();
+                });
+                row.addView(del, wrapParams(c, 4));
+                listBox.addView(row);
+            }
+        };
+        refresh[0].run();
+
+        TextView clear = button(c, c.getString(R.string.learned_words_clear_all),
+                ac, readable(ac, 0xFFFFFFFF));
+        clear.setOnClickListener(v -> {
+            e.clearLearnedWords();
+            if (kv != null) kv.invalidate();
+            if (onChanged != null) onChanged.run();
+            refresh[0].run();
+        });
+        root.addView(clear, wrapParams(c, 10));
+        TextView close = button(c, c.getString(R.string.dialog_close), t.buttonBg,
+                readable(t.buttonBg, fg));
+        close.setOnClickListener(v -> dialog.dismiss());
+        root.addView(close, wrapParams(c, 4));
+
         dialog.setContentView(root);
         styleDialog(dialog, t);
         showDialog(dialog, c, kv);

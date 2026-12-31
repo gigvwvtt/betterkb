@@ -28,6 +28,10 @@
     <string name="space_label_app">Приложение</string>
     <string name="space_label_off">Выкл</string>
     <string name="boxed_keys_title">Рамки клавиш</string>
+    <string name="one_handed_side_title">Сторона клавиатуры одной рукой</string>
+    <string name="one_handed_full">На всю ширину</string>
+    <string name="one_handed_left">Слева</string>
+    <string name="one_handed_right">Справа</string>
     <string name="keyboard_font_title">Шрифт клавиатуры</string>
     <string name="category_themes">Темы</string>
     <string name="theme_title">Тема клавиатуры</string>
@@ -74,6 +78,8 @@
     <string name="vibrate_title">Вибрация клавиш</string>
     <string name="sound_volume_title">Громкость звука клавиш</string>
     <string name="sound_volume_summary">0–100%</string>
+    <string name="haptic_duration_title">Длительность вибрации</string>
+    <string name="haptic_duration_summary">%1$d мс</string>
 
     <!-- Keyboard accessibility and on-keyboard feedback -->
     <string name="keyboard_content_description">Клавиатура betterkb</string>
@@ -97,7 +103,15 @@
     <string name="action_editor">Редактор</string>
     <string name="action_launcher">Лаунчер</string>
     <string name="action_themes">Темы</string>
+    <string name="action_one_handed_left">Одной рукой: слева</string>
+    <string name="action_one_handed_right">Одной рукой: справа</string>
+    <string name="action_one_handed_full">На всю ширину</string>
     <string name="action_settings">Настройки</string>
+    <string name="action_incognito_on">Инкогнито: ВКЛ</string>
+    <string name="action_incognito_off">Инкогнито: ВЫКЛ</string>
+    <string name="incognito_indicator">Инкогнито</string>
+    <string name="feedback_incognito_on">Инкогнито включено</string>
+    <string name="feedback_incognito_off">Инкогнито выключено</string>
     <string name="themes_not_loaded">Темы не загружены</string>
     <string name="themes_title">Темы Fleksy (%1$d)</string>
     <string name="theme_search_hint">Поиск темы…</string>
@@ -118,6 +132,10 @@
     <string name="clipboard_deleted">Удалено из истории</string>
     <string name="clipboard_paste_system">Вставить из системы</string>
     <string name="clipboard_clear">Очистить</string>
+    <string name="clipboard_pin">Закрепить</string>
+    <string name="clipboard_unpin">Открепить</string>
+    <string name="clipboard_pinned_marker">📌</string>
+    <string name="clipboard_swipe_hint">Свайп влево по записи удаляет её</string>
     <string name="editor_title">Редактор</string>
     <string name="editor_undo">↶ Отменить</string>
     <string name="editor_redo">↷ Повторить</string>
@@ -146,6 +164,26 @@
     <string name="dictionary_file_missing">Файл не найден в %1$s</string>
     <string name="dictionary_imported">Импортировано: %1$d</string>
     <string name="dictionary_files">Файлы: %1$s</string>
+    <string name="learned_words_count">Выученные слова: %1$d</string>
+    <string name="learned_words_button">Выученные слова</string>
+    <string name="learned_words_title">Выученные слова (%1$d)</string>
+    <string name="learned_words_empty">Выученных слов нет</string>
+    <string name="learned_words_delete">Удалить</string>
+    <string name="learned_words_clear_all">Очистить все</string>
+
+    <!-- Candidate long-press popover -->
+    <string name="candidate_popover_title">Кандидаты</string>
+    <string name="candidate_popover_remove">Удалить</string>
+    <string name="candidate_popover_block">Заблокировать</string>
+    <string name="candidate_popover_undo">Отменить</string>
+    <string name="candidate_popover_removed">Удалено: %1$s</string>
+    <string name="candidate_popover_not_removable">%1$s — не пользовательское слово</string>
+    <string name="candidate_popover_blocked">Заблокировано: %1$s</string>
+    <string name="candidate_popover_block_failed">Не удалось заблокировать %1$s</string>
+    <string name="candidate_popover_choose_failed">Не удалось выбрать %1$s</string>
+    <string name="candidate_popover_restored">Возвращено: %1$s</string>
+    <string name="candidate_popover_restore_failed">Не удалось вернуть %1$s</string>
+    <string name="candidate_popover_empty">Нет кандидатов</string>
 
     <!-- Debug-only e2e screen -->
     <string name="debug_subtitle">Открытая клавиатура Fleksy · движок на Blood</string>
@@ -158,4 +196,19 @@
     <string name="debug_theme_label">Тема: %1$s</string>
     <string name="debug_status_enabled">Клавиатура включена — выберите «betterkb» в списке</string>
     <string name="debug_status_disabled">Клавиатура не включена — нажмите «Включить клавиатуру»</string>
+
+    <!-- Feature flags -->
+    <string name="category_flags">Флаги функций</string>
+    <string name="flag_clipboard_pro_title">Буфер: закрепление, срок, метки времени</string>
+    <string name="flag_clipboard_pro_summary">Закреплять записи, срок 24 ч для остальных, метки времени, удаление свайпом влево</string>
+    <string name="flag_candidate_popover_title">Попап кандидатов по долгому нажатию</string>
+    <string name="flag_candidate_popover_summary">Долгое нажатие на подсказку: все кандидаты, удалить/заблокировать и отменить</string>
+    <string name="flag_one_handed_title">Компактная клавиатура одной рукой</string>
+    <string name="flag_one_handed_summary">Уменьшить клавиатуру и прижать влево или вправо из меню действий</string>
+    <string name="flag_incognito_title">Инкогнито и менеджер выученных слов</string>
+    <string name="flag_incognito_summary">Инкогнито на сессию останавливает обучение; список и очистка выученных слов</string>
+    <string name="flag_slide_modifiers_title">Слайд с Shift или ?123 для разового ввода</string>
+    <string name="flag_slide_modifiers_summary">Проведите на букву или символ, чтобы ввести его один раз и вернуться к буквам</string>
+    <string name="flag_haptic_ticks_title">Тактильные тики и длительность</string>
+    <string name="flag_haptic_ticks_summary">Тики на шаг курсора, свайп и долгое нажатие, плюс длительность вибрации</string>
 </resources>

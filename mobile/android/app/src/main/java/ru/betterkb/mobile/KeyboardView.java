@@ -1,5 +1,6 @@
 package ru.betterkb.mobile;
 
+import android.app.Dialog;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Canvas;
@@ -10,9 +11,14 @@ import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.media.AudioManager;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
+import android.provider.Settings;
 import android.util.AttributeSet;
 import android.util.Log;
 import android.view.HapticFeedbackConstants;
@@ -42,6 +48,7 @@ public class KeyboardView extends View {
         default void onThemeChanged(Engine.Theme theme) {}
         default void onSelectionChanged(int start, int end) {}
         default void onHideKeyboard() {}
+        default void onOneHandedChanged() {}
     }
 
     private static final String ICON_SHIFT_OFF = "\ue606";
@@ -62,6 +69,7 @@ public class KeyboardView extends View {
     private static final String[] TOOLBAR_ACTIONS = {"lang", "emoji", "clipboard", "editor", "launcher", "themes", "settings"};
     private static final String[] TOOLBAR_ICONS = {ICON_EMOJI, ICON_CLIPBOARD, ICON_EDITOR, ICON_LAUNCHER, ICON_THEMES, ICON_SETTINGS};
     private static final String TAG = "betterkb.perf";
+    private static final float ONE_HANDED_WIDTH_FRACTION = 0.78f;
 
     private static void logPerf(String message) {
         Log.d(TAG, message);
@@ -114,7 +122,7 @@ public class KeyboardView extends View {
     private boolean cachedDarkSurface;
     private int cachedSurface;
     private Shader cachedGradient;
-    private int cachedGradientW, cachedGradientH;
+    private float cachedGradientW, cachedGradientH;
     private int cachedGradientSurface, cachedGradientStop2, cachedGradientStop3;
     private float cachedGradientTop;
 
@@ -124,10 +132,12 @@ public class KeyboardView extends View {
     private String downCandidateText = "";
     private boolean candidateLongPressed = false;
     private Runnable longPressCandidate;
+    private Dialog activePopover;
     private int pressedToolbar = -1;
     private int downToolbar = -1;
     private boolean tracking = false;
     private boolean swiping = false;
+    private boolean slideModifierCandidate = false;
     private boolean deleteRepeated = false;
     private float downX;
     private float downY;
@@ -156,6 +166,13 @@ public class KeyboardView extends View {
     private boolean soundEnabled = true;
     private boolean vibrateEnabled = true;
     private float soundVolume = 0.6f;
+    private int hapticDurationMs = HapticSettings.DEFAULT_DURATION_MS;
+    private Vibrator vibrator;
+    private long lastHapticPulseAt = 0L;
+    private static final long HAPTIC_THROTTLE_MS = 30L;
+    private static final int HAPTIC_TICK_CURSOR_MS = 8;
+    private static final int HAPTIC_TICK_GESTURE_MS = 12;
+    private static final int HAPTIC_TICK_LONG_MS = 20;
     private boolean boxedKeys = false;
     private int bottomInset = 0;
     private boolean spaceSwipeSwitch = false;
@@ -171,6 +188,7 @@ public class KeyboardView extends View {
     private Runnable sideDeleteHold;
     private final PunctuationCycle punctuation = new PunctuationCycle();
     private String spaceLabelMode = "layout";
+    private String oneHandedSide = "off";
     private String sizeKey = "M";
     private float sizeScale = 1f;
     private boolean hasPendingInput = false;
@@ -216,7 +234,11 @@ public class KeyboardView extends View {
         soundEnabled = prefs.getBoolean("sound", true);
         vibrateEnabled = prefs.getBoolean("vibrate", true);
         soundVolume = Math.max(0, Math.min(100, prefs.getInt("sound_volume", 60))) / 100f;
+        hapticDurationMs = HapticSettings.clampDuration(prefs.getInt(
+                HapticSettings.DURATION_KEY, HapticSettings.DEFAULT_DURATION_MS));
+        initVibrator();
         boxedKeys = prefs.getBoolean("boxed_keys", false);
+        oneHandedSide = normalizeOneHandedSide(prefs.getString("one_handed_side", "off"));
         sizeKey = KeyboardSize.normalize(prefs.getString("keyboard_size", "M"));
         sizeScale = KeyboardSize.factor(sizeKey);
         String savedLabel = prefs.getString("space_label", "layout");
@@ -249,6 +271,35 @@ public class KeyboardView extends View {
                 .edit().putString("keyboard_size", sizeKey).apply();
         requestLayout();
                 invalidate();
+    }
+
+    private static String normalizeOneHandedSide(String side) {
+        return "left".equals(side) || "right".equals(side) ? side : "off";
+    }
+
+    private String effectiveOneHandedSide() {
+        if (!isReady() || engine == null || !engine.flag("flag_one_handed")) return "off";
+        return normalizeOneHandedSide(oneHandedSide);
+    }
+
+    public String oneHandedSide() {
+        return effectiveOneHandedSide();
+    }
+
+    public void setOneHandedSide(String side) {
+        String value = normalizeOneHandedSide(side);
+        oneHandedSide = value;
+        getContext().getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE)
+                .edit().putString("one_handed_side", value).apply();
+        resetTouch();
+        reloadFromState();
+        requestLayout();
+        invalidate();
+        notifyOneHandedChanged();
+    }
+
+    private void notifyOneHandedChanged() {
+        if (listener != null) listener.onOneHandedChanged();
     }
 
     private static Typeface loadFont(Context context, String path, Typeface fallback) {
@@ -304,6 +355,7 @@ public class KeyboardView extends View {
             };
             engine.addOnCandidatesRefreshed(candidatesListener);
             SharedPreferences prefs = getContext().getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE);
+            oneHandedSide = normalizeOneHandedSide(prefs.getString("one_handed_side", "off"));
             sizeKey = KeyboardSize.normalize(prefs.getString("keyboard_size", "M"));
             sizeScale = KeyboardSize.factor(sizeKey);
             String savedLang = prefs.getString("language", "");
@@ -339,6 +391,7 @@ public class KeyboardView extends View {
             lastLayoutKey = engine.layoutKey();
             requestLayout();
             invalidate();
+            notifyOneHandedChanged();
             logPerf("keyboard ready " + engine.layout().keys.size() + " keys");
             if (listener != null) listener.onThemeChanged(engine.theme());
         }
@@ -353,11 +406,15 @@ public class KeyboardView extends View {
         SharedPreferences prefs = getContext().getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE);
         sizeKey = KeyboardSize.normalize(prefs.getString("keyboard_size", "M"));
         sizeScale = KeyboardSize.factor(sizeKey);
+        oneHandedSide = normalizeOneHandedSide(prefs.getString("one_handed_side", "off"));
         String savedLabel = prefs.getString("space_label", "layout");
         spaceLabelMode = ("app".equals(savedLabel) || "off".equals(savedLabel)) ? savedLabel : "layout";
         soundEnabled = prefs.getBoolean("sound", true);
         vibrateEnabled = prefs.getBoolean("vibrate", true);
         soundVolume = Math.max(0, Math.min(100, prefs.getInt("sound_volume", 60))) / 100f;
+        hapticDurationMs = HapticSettings.clampDuration(prefs.getInt(
+                HapticSettings.DURATION_KEY, HapticSettings.DEFAULT_DURATION_MS));
+        initVibrator();
         boxedKeys = prefs.getBoolean("boxed_keys", false);
         String wantedFont = prefs.getString("keyboard_font", "Gilroy-Medium.ttf");
         if (!wantedFont.equals(fontFile)) {
@@ -373,6 +430,7 @@ public class KeyboardView extends View {
         lastLayoutKey = engine.layoutKey();
         requestLayout();
         invalidate();
+        notifyOneHandedChanged();
         if (listener != null) listener.onThemeChanged(engine.theme());
     }
 
@@ -385,11 +443,37 @@ public class KeyboardView extends View {
         cancelAccentTimer();
         cancelSideDeleteRepeat();
         cancelCandidateLongPress();
+        dismissPopover();
         if (engine != null && candidatesListener != null) {
             engine.removeOnCandidatesRefreshed(candidatesListener);
         }
         candidatesListener = null;
         engine = null;
+    }
+
+    public void attachPopover(Dialog dialog) {
+        if (dialog == null) {
+            dismissPopover();
+            return;
+        }
+        if (activePopover != null && activePopover != dialog) activePopover.dismiss();
+        activePopover = dialog;
+        dialog.setOnDismissListener(d -> {
+            if (activePopover == dialog) activePopover = null;
+        });
+    }
+
+    public void dismissPopover() {
+        Dialog dialog = activePopover;
+        activePopover = null;
+        if (dialog != null) dialog.dismiss();
+    }
+
+    public boolean chooseCandidateText(String text) {
+        if (!isReady() || text == null || text.isEmpty()) return false;
+        if (!engine.chooseText(text)) return false;
+        afterChange();
+        return true;
     }
 
     /** External text reset (IME field sync or demo EditText change) without a listener callback. */
@@ -482,13 +566,24 @@ public class KeyboardView extends View {
         invalidate();
     }
 
+    public void toggleIncognito() {
+        if (!isReady()) return;
+        boolean on = !engine.incognito();
+        if (engine.setIncognito(on)) {
+            showFeedback(getContext().getString(on
+                    ? R.string.feedback_incognito_on : R.string.feedback_incognito_off));
+            updateAccessibilitySummary();
+            invalidate();
+        }
+    }
+
     public void insertText(String value) {
         if (!isReady()) return;
         if (engine.insertText(value)) afterChange();
     }
 
     public void rememberClip(String value) {
-        if (isReady()) engine.rememberClip(value);
+        if (isReady() && !engine.incognito()) engine.rememberClip(value);
     }
 
     public void setClipboardText(String value) {
@@ -590,11 +685,77 @@ public class KeyboardView extends View {
         feedbackSound(effect);
     }
 
+    private void initVibrator() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                VibratorManager manager = (VibratorManager) getContext()
+                        .getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+                vibrator = manager != null ? manager.getDefaultVibrator() : null;
+            } else {
+                vibrator = (Vibrator) getContext().getSystemService(Context.VIBRATOR_SERVICE);
+            }
+        } catch (Exception ignored) {
+            vibrator = null;
+        }
+    }
+
+    private boolean hapticTicksOn() {
+        return engine != null && engine.flag("flag_haptic_ticks");
+    }
+
+    private boolean hapticsAllowedBySystem() {
+        if (!vibrateEnabled) return false;
+        try {
+            if (audio != null && audio.getRingerMode() == AudioManager.RINGER_MODE_SILENT) {
+                return false;
+            }
+        } catch (Exception ignored) {
+        }
+        try {
+            if (Settings.System.getInt(getContext().getContentResolver(),
+                    Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) == 0) {
+                return false;
+            }
+        } catch (Exception ignored) {
+        }
+        return true;
+    }
+
+    private void hapticPulse(int durationMs) {
+        if (!hapticsAllowedBySystem()) return;
+        long now = SystemClock.uptimeMillis();
+        if (now - lastHapticPulseAt < HAPTIC_THROTTLE_MS) return;
+        lastHapticPulseAt = now;
+        try {
+            Vibrator v = vibrator;
+            if (v == null || !v.hasVibrator()) return;
+            int ms = Math.max(1, Math.min(HapticSettings.MAX_DURATION_MS, durationMs));
+            v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE));
+        } catch (Exception ignored) {
+        }
+    }
+
+    public void hapticCursorTick() {
+        if (hapticTicksOn()) hapticPulse(HAPTIC_TICK_CURSOR_MS);
+    }
+
+    private void hapticGestureTick() {
+        if (hapticTicksOn()) hapticPulse(HAPTIC_TICK_GESTURE_MS);
+    }
+
+    private void hapticLongPressTick() {
+        if (hapticTicksOn()) hapticPulse(HAPTIC_TICK_LONG_MS);
+    }
+
     private void feedbackSound(int effect) {
         if (vibrateEnabled) {
-            try {
-                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
-            } catch (Exception ignored) {
+            if (hapticTicksOn()) {
+                hapticPulse(hapticDurationMs);
+            } else {
+                try {
+                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                } catch (Exception ignored) {
+                }
             }
         }
         if (soundEnabled && audio != null) {
@@ -605,13 +766,31 @@ public class KeyboardView extends View {
         }
     }
 
+    private float contentWidthFor(float viewWidth) {
+        return "off".equals(effectiveOneHandedSide())
+                ? viewWidth : viewWidth * ONE_HANDED_WIDTH_FRACTION;
+    }
+
+    private float contentLeftFor(float viewWidth) {
+        if (!"right".equals(effectiveOneHandedSide())) return 0f;
+        return viewWidth - viewWidth * ONE_HANDED_WIDTH_FRACTION;
+    }
+
+    private float contentWidth() {
+        return contentWidthFor(getWidth());
+    }
+
+    private float contentLeft() {
+        return contentLeftFor(getWidth());
+    }
+
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         int w = MeasureSpec.getSize(widthMeasureSpec);
         float h;
         if (isReady() && engine.layout().width > 0f) {
             h = KeyboardGeometry.keyboardHeight(
-                    stripH, engine.layout().height, w, sizeScale, bottomInset);
+                    stripH, engine.layout().height, contentWidthFor(w), sizeScale, bottomInset);
         } else {
             h = stripH + 190f * density * sizeScale + bottomInset;
         }
@@ -628,7 +807,7 @@ public class KeyboardView extends View {
     }
 
     private float xScale() {
-        return KeyboardGeometry.xScale(getWidth(), layoutWidth());
+        return KeyboardGeometry.xScale(contentWidth(), layoutWidth());
     }
 
     private float layoutWidth() {
@@ -637,15 +816,15 @@ public class KeyboardView extends View {
     }
 
     private float yScale() {
-        return KeyboardGeometry.yScale(getWidth(), sizeScale);
+        return KeyboardGeometry.yScale(contentWidth(), sizeScale);
     }
 
     private float toLayoutX(float px) {
-        return KeyboardGeometry.toLayoutX(px, getWidth(), layoutWidth());
+        return KeyboardGeometry.toLayoutX(px, contentWidth(), layoutWidth());
     }
 
     private float toLayoutY(float px) {
-        return KeyboardGeometry.toLayoutY(px, stripH, getWidth(), sizeScale);
+        return KeyboardGeometry.toLayoutY(px, stripH, contentWidth(), sizeScale);
     }
 
     private float verticalFlickThreshold(Engine.Key key, float minDp) {
@@ -659,16 +838,24 @@ public class KeyboardView extends View {
 
     @Override
     protected void onDraw(Canvas canvas) {
-        int width = getWidth();
+        int viewWidth = getWidth();
         int height = getHeight();
-        if (width == 0 || height == 0) return;
+        if (viewWidth == 0 || height == 0) return;
         long drawStart = System.nanoTime();
         if (!isReady()) {
             fill.setShader(null);
             fill.setColor(0xFF141E30);
-            canvas.drawRect(0, 0, width, height, fill);
+            canvas.drawRect(0, 0, viewWidth, height, fill);
             return;
         }
+        final float width = contentWidth();
+        if (width <= 0f) return;
+        final float offsetLeft = contentLeft();
+        final String dockSide = effectiveOneHandedSide();
+        final boolean docked = !"off".equals(dockSide);
+        canvas.save();
+        if (offsetLeft != 0f) canvas.translate(offsetLeft, 0f);
+
         Engine.Layout layout = engine.layout();
         Engine.Theme theme = engine.theme();
         ensureThemeCache(theme);
@@ -679,7 +866,13 @@ public class KeyboardView extends View {
         float scaleY = KeyboardGeometry.yScale(width, sizeScale);
         float kbTop = stripH;
 
+        Path dockPath = docked ? oneHandedDockPath(width, height, dockSide) : null;
+
         // Background: theme gradient (bg1 -> bg2 -> bg3) or flat fill.
+        if (dockPath != null) {
+            canvas.save();
+            canvas.clipPath(dockPath);
+        }
         fill.setShader(null);
         fill.setColor(surface);
         canvas.drawRect(0, 0, width, height, fill);
@@ -702,6 +895,7 @@ public class KeyboardView extends View {
             canvas.drawRect(0, kbTop, width, height, fill);
             fill.setShader(null);
         }
+        if (dockPath != null) canvas.restore();
 
         drawToolbarAndCandidates(canvas, width, theme, metrics, surface, darkSurface);
 
@@ -767,13 +961,36 @@ public class KeyboardView extends View {
             canvas.drawPath(path, tracePaint);
         }
         if (pressedKeyIndex >= 0 && pressedKeyIndex < layout.keys.size() && !accentActive) {
-            drawKeyPreview(canvas, layout.keys.get(pressedKeyIndex), layout, theme, scaleX, scaleY, kbTop);
+            drawKeyPreview(canvas, layout.keys.get(pressedKeyIndex), layout, theme,
+                    scaleX, scaleY, kbTop, width);
         }
         if (accentActive && !accentOptions.isEmpty()) {
             drawAccentPopup(canvas, theme);
         }
+        if (dockPath != null) {
+            drawOneHandedDockEdge(canvas, dockPath, theme, surface, darkSurface);
+        }
+        canvas.restore();
         long drawMs = elapsedMs(drawStart);
-        if (drawMs >= 8) logPerf("draw " + width + "x" + height + " " + drawMs + "ms");
+        if (drawMs >= 8) logPerf("draw " + viewWidth + "x" + height + " " + drawMs + "ms");
+    }
+
+    private Path oneHandedDockPath(float width, float height, String side) {
+        float r = 14f * density;
+        float[] radii = "right".equals(side)
+                ? new float[]{r, r, 0f, 0f, 0f, 0f, 0f, 0f}
+                : new float[]{0f, 0f, r, r, 0f, 0f, 0f, 0f};
+        Path path = new Path();
+        path.addRoundRect(new RectF(0f, 0f, width, height), radii, Path.Direction.CW);
+        return path;
+    }
+
+    private void drawOneHandedDockEdge(Canvas canvas, Path dockPath, Engine.Theme theme,
+                                       int surface, boolean darkSurface) {
+        int outline = ThemeRoles.outlineColor(theme.keyFg, theme.hoverFg, surface, darkSurface);
+        strokePaint.setColor(ThemeRoles.withAlpha(outline, 0x80));
+        strokePaint.setStrokeWidth(1f * density);
+        canvas.drawPath(dockPath, strokePaint);
     }
 
     private void ensureThemeCache(Engine.Theme theme) {
@@ -800,7 +1017,8 @@ public class KeyboardView extends View {
     }
 
     private void drawKeyPreview(Canvas canvas, Engine.Key key, Engine.Layout layout,
-                                Engine.Theme theme, float scaleX, float scaleY, float kbTop) {
+                                Engine.Theme theme, float scaleX, float scaleY, float kbTop,
+                                float width) {
         if (key.kind == 5) return;
         ensureThemeCache(theme);
         ThemeRoles.Metrics metrics = cachedMetrics;
@@ -809,7 +1027,7 @@ public class KeyboardView extends View {
         float ky = kbTop + key.y * scaleY;
         float popW = Math.max(42f * density, key.w * scaleX * 0.9f);
         float popH = 74f * density;
-        float left = Math.max(4f * density, Math.min(getWidth() - popW - 4f * density, kx - popW / 2f));
+        float left = Math.max(4f * density, Math.min(width - popW - 4f * density, kx - popW / 2f));
         float top = ky - key.h * scaleY / 2f - popH - 4f * density;
         if (top < kbTop + 2f * density) top = kbTop + 2f * density;
         rect.set(left, top, left + popW, top + popH);
@@ -827,7 +1045,7 @@ public class KeyboardView extends View {
         drawKeyLabel(canvas, key, rect, theme, bg, layout, true, darkSurface);
     }
 
-    private void drawToolbarAndCandidates(Canvas canvas, int width, Engine.Theme theme,
+    private void drawToolbarAndCandidates(Canvas canvas, float width, Engine.Theme theme,
                                           ThemeRoles.Metrics metrics, int surface, boolean darkSurface) {
         toolbarRectCount = 0;
         candidateRectCount = 0;
@@ -888,7 +1106,18 @@ public class KeyboardView extends View {
 
         // Candidate row.
         float cx = 6f * density;
-        float limit = width - 6f * density;
+        float rightLimit = width - 6f * density;
+        float limit = rightLimit;
+        boolean showIncognito = engine.flag("flag_incognito") && engine.incognito();
+        String incognitoLabel = showIncognito
+                ? getContext().getString(R.string.incognito_indicator) : "";
+        float incognitoW = 0f;
+        if (showIncognito) {
+            textPaint.setTypeface(boldFont);
+            textPaint.setTextSize(12f * density);
+            incognitoW = textPaint.measureText(incognitoLabel) + 14f * density;
+            limit = rightLimit - incognitoW - 4f * density;
+        }
         textPaint.setTypeface(keyFont);
         textPaint.setTextAlign(Paint.Align.LEFT);
         textPaint.setTextSize(17f * density);
@@ -951,6 +1180,20 @@ public class KeyboardView extends View {
                 drawCenteredLeft(canvas, fixLabel, r.left + 10f * density, r.centerY(), textPaint);
                 canvas.restore();
             }
+        }
+        if (showIncognito) {
+            float left = rightLimit - incognitoW;
+            RectF ir = new RectF(left, top + 2f * density, rightLimit, bottom - 2f * density);
+            int pill = solidOrFallback(theme.actionBg,
+                    ThemeRoles.keycapFallback(surface, theme.keyFg, darkSurface), surface);
+            fill.setColor(pill);
+            canvas.drawRoundRect(ir, radius, radius, fill);
+            textPaint.setTypeface(boldFont);
+            textPaint.setTextSize(12f * density);
+            textPaint.setTextAlign(Paint.Align.CENTER);
+            textPaint.setColor(readableOn(pill, theme.actionFg, theme));
+            textPaint.setAlpha(255);
+            drawCentered(canvas, incognitoLabel, ir.centerX(), ir.centerY(), textPaint);
         }
         textPaint.setAlpha(255);
     }
@@ -1117,6 +1360,7 @@ public class KeyboardView extends View {
     private void openHoldPanel(int keyIdx, List<String> options) {
         if (!isReady() || keyIdx < 0 || keyIdx >= engine.layout().keys.size()) return;
         if (options == null || options.isEmpty()) return;
+        hapticLongPressTick();
         Engine.Key key = engine.layout().keys.get(keyIdx);
         accentOptions = new ArrayList<>(options);
         accentKeyIndex = keyIdx;
@@ -1132,7 +1376,7 @@ public class KeyboardView extends View {
             float maxCellH = (getHeight() - 8f * density) / rows;
             if (maxCellH > 24f * density && cellH > maxCellH) cellH = maxCellH;
         }
-        float maxCellW = (getWidth() - 8f * density) / cols;
+        float maxCellW = (contentWidth() - 8f * density) / cols;
         if (maxCellW > 28f * density && cellW > maxCellW) cellW = maxCellW;
         float popW = cols * cellW;
         float popH = rows * cellH;
@@ -1145,7 +1389,7 @@ public class KeyboardView extends View {
         float top = keyTop - popH - 4f * density;
         if (top < 2f * density) top = keyBottom + 4f * density;
         if (top + popH > getHeight() - 2f * density) top = Math.max(2f * density, getHeight() - popH - 2f * density);
-        float left = Math.max(4f * density, Math.min(getWidth() - popW - 4f * density, cx - popW / 2f));
+        float left = Math.max(4f * density, Math.min(contentWidth() - popW - 4f * density, cx - popW / 2f));
         if (left < 4f * density) left = 4f * density;
         accentRect.set(left, top, left + popW, top + popH);
         logPerf("hold panel key=" + keyIdx + " options=" + n + " cols=" + cols);
@@ -1233,7 +1477,7 @@ public class KeyboardView extends View {
     }
 
     private int findKey(float px, float py) {
-        if (!isReady() || py < stripH) return -1;
+        if (!isReady() || py < stripH || px < 0f || px > contentWidth()) return -1;
         float lx = toLayoutX(px);
         float ly = toLayoutY(py);
         Engine.Layout layout = engine.layout();
@@ -1247,7 +1491,7 @@ public class KeyboardView extends View {
     }
 
     private int nearestLetterKey(float px, float py) {
-        if (!isReady()) return -1;
+        if (!isReady() || px < 0f || px > contentWidth()) return -1;
         float lx = toLayoutX(px);
         float ly = toLayoutY(py);
         Engine.Layout layout = engine.layout();
@@ -1268,6 +1512,7 @@ public class KeyboardView extends View {
     }
 
     private int candidateAt(float x, float y) {
+        if (x < 0f || x > contentWidth()) return -1;
         for (int i = 0; i < candidateRectCount; i++) {
             if (candidateRects.get(i).contains(x, y)) return i;
         }
@@ -1275,7 +1520,7 @@ public class KeyboardView extends View {
     }
 
     private int toolbarAt(float x, float y) {
-        if (y > toolbarH) return -1;
+        if (y > toolbarH || x < 0f || x > contentWidth()) return -1;
         for (int i = 0; i < toolbarRectCount; i++) {
             if (toolbarRects.get(i).contains(x, y)) return i;
         }
@@ -1294,6 +1539,7 @@ public class KeyboardView extends View {
         deleteRepeated = false;
         deleteRepeat = () -> {
             if (!isReady() || pressedKeyIndex < 0) return;
+            if (!deleteRepeated) hapticLongPressTick();
             deleteRepeated = true;
             if (engine.tap("⌫")) afterChange();
             handler.postDelayed(deleteRepeat, 45);
@@ -1359,6 +1605,7 @@ public class KeyboardView extends View {
             if (!sideDeleteCandidate || sideDeleteActive || !isReady()) return;
             sideDeleteCandidate = false;
             trace.clear();
+            hapticLongPressTick();
             startSideDeleteRepeat();
         };
         handler.postDelayed(sideDeleteHold, 300);
@@ -1396,6 +1643,7 @@ public class KeyboardView extends View {
         downToolbar = -1;
         tracking = false;
         swiping = false;
+        slideModifierCandidate = false;
         deleteRepeated = false;
         trace.clear();
         cancelAccentTimer();
@@ -1443,7 +1691,7 @@ public class KeyboardView extends View {
     @Override
     public boolean onTouchEvent(MotionEvent event) {
         if (!isReady()) return false;
-        float x = event.getX();
+        float x = event.getX() - contentLeft();
         float y = event.getY();
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
@@ -1489,12 +1737,13 @@ public class KeyboardView extends View {
         float sx = 0f;
         float sy = 0f;
         int n = 0;
+        float offset = contentLeft();
         for (int i = 0; i < count; i++) {
-            sx += event.getX(i);
+            sx += event.getX(i) - offset;
             sy += event.getY(i);
             n++;
         }
-        float cx = n > 0 ? sx / n : event.getX();
+        float cx = n > 0 ? sx / n : event.getX() - offset;
         float cy = n > 0 ? sy / n : event.getY();
         if (start) {
             twoFingerStartX = cx;
@@ -1544,6 +1793,7 @@ public class KeyboardView extends View {
                 String mode = TwoFingerGesture.symbolsTarget(engine.mode());
                 if (engine.setMode(mode)) {
                     logPerf("twoFinger tap mode=" + mode + " " + elapsedMs(t0) + "ms");
+                    hapticGestureTick();
                     feedback();
                     afterChange();
                 }
@@ -1553,6 +1803,7 @@ public class KeyboardView extends View {
                 String shift = engine.shiftActive() ? "off" : "single";
                 if (engine.setShift(shift)) {
                     logPerf("twoFinger shift=" + shift + " " + elapsedMs(t0) + "ms");
+                    hapticGestureTick();
                     feedback();
                     afterChange();
                 }
@@ -1561,12 +1812,14 @@ public class KeyboardView extends View {
             case CAPS_LOCK:
                 if (engine.setShift("caps")) {
                     logPerf("twoFinger caps=true " + elapsedMs(t0) + "ms");
+                    hapticGestureTick();
                     feedback();
                     afterChange();
                 }
                 break;
             case HIDE:
                 logPerf("twoFinger hide " + elapsedMs(t0) + "ms");
+                hapticGestureTick();
                 feedback();
                 if (listener != null) listener.onHideKeyboard();
                 break;
@@ -1576,6 +1829,7 @@ public class KeyboardView extends View {
     }
 
     private boolean handleTouchDown(float x, float y) {
+        if (x < 0f || x > contentWidth()) return false;
         downX = x;
         downY = y;
         downTime = SystemClock.uptimeMillis();
@@ -1631,10 +1885,18 @@ public class KeyboardView extends View {
                 int cp = word.codePointAt(0);
                 if (!Character.isLetter(cp)) return;
                 candidateLongPressed = true;
-                engine.blockWord(word);
-                logPerf("candidate forgotten " + word);
-                feedback();
-                invalidate();
+                hapticLongPressTick();
+                if (engine.flag("flag_candidate_popover")) {
+                    logPerf("candidate popover " + word);
+                    feedback();
+                    invalidate();
+                    UiDialogs.showCandidatePopover(getContext(), this, word);
+                } else {
+                    engine.blockWord(word);
+                    logPerf("candidate forgotten " + word);
+                    feedback();
+                    invalidate();
+                }
             };
             handler.postDelayed(longPressCandidate, 400);
         }
@@ -1648,6 +1910,9 @@ public class KeyboardView extends View {
         tracking = downKeyIndex >= 0;
         if (downKeyIndex < 0) return;
         Engine.Key k = engine.layout().keys.get(downKeyIndex);
+        if (isReady() && engine.flag("flag_slide_modifiers") && isSlideModifierKey(k)) {
+            slideModifierCandidate = true;
+        }
         feedbackFor(k);
         announceKey(k);
         if (k.kind == 1) {
@@ -1693,6 +1958,7 @@ public class KeyboardView extends View {
                     + " ready=" + isReady());
             if (tracking && !swiping && !magicMenuOpened && isReady()) {
                 magicMenuOpened = true;
+                hapticLongPressTick();
                 feedback();
                 UiDialogs.showActions(getContext(), this);
             }
@@ -1704,6 +1970,7 @@ public class KeyboardView extends View {
         longPressSpace = () -> {
             if (tracking && !swiping && isReady() && !spaceSwipeSwitch && !spaceMenuOpened) {
                 spaceMenuOpened = true;
+                hapticLongPressTick();
                 feedback();
                 logPerf("space hold menu");
                 showKeyboardMenu();
@@ -1765,7 +2032,9 @@ public class KeyboardView extends View {
             cancelDeleteRepeat();
             changed = true;
         }
-        changed |= updateSideDeleteCandidate(x, y, dx, dy, moveSlop);
+        if (!slideModifierCandidate) {
+            changed |= updateSideDeleteCandidate(x, y, dx, dy, moveSlop);
+        }
         changed |= updateKeyGesture(event, x, y, dx, dy);
         if (changed) invalidate();
         return true;
@@ -1819,6 +2088,7 @@ public class KeyboardView extends View {
                         + " " + elapsedMs(t0) + "ms");
                 afterChange();
                 showFeedback(toggleFeedback(toggle));
+                hapticGestureTick();
                 feedback();
                 return;
             }
@@ -1829,13 +2099,14 @@ public class KeyboardView extends View {
                 + " " + elapsedMs(t0) + "ms");
         if (ok) {
             afterChange();
+            hapticGestureTick();
             feedback();
         }
     }
 
     private boolean updateSideDeleteCandidate(float x, float y, float dx, float dy, float moveSlop) {
         boolean changed = false;
-        float sideDx = Math.max(48f * density, getWidth() * 0.09f);
+        float sideDx = Math.max(48f * density, contentWidth() * 0.09f);
         float sideDy = Math.max(32f * density, touchSlop * 2f);
         if (sideDeleteCandidate) {
             if (Math.abs(dy) > sideDy || dx > -moveSlop) {
@@ -1866,9 +2137,17 @@ public class KeyboardView extends View {
 
     private boolean updateKeyGesture(MotionEvent event, float x, float y, float dx, float dy) {
         if (!swiping || downKeyIndex < 0) return false;
+        if (slideModifierCandidate) {
+            int hit = findSlideTarget(x, y);
+            if (hit != pressedKeyIndex) {
+                pressedKeyIndex = hit;
+                return true;
+            }
+            return false;
+        }
         Engine.Key startKey = engine.layout().keys.get(downKeyIndex);
         if (startKey.kind == 5) {
-            float threshold = Math.max(28f * density, getWidth() * 0.06f);
+            float threshold = Math.max(28f * density, contentWidth() * 0.06f);
             if (!spaceSwipeSwitch && Math.abs(dx) > threshold && Math.abs(dx) > Math.abs(dy)) {
                 spaceSwipeSwitch = true;
                 pressedKeyIndex = -1;
@@ -1890,8 +2169,9 @@ public class KeyboardView extends View {
             boolean changed = false;
             if (event.getPointerCount() <= 1) {
                 int hist = event.getHistorySize();
+                float offset = contentLeft();
                 for (int h = 0; h < hist; h++) {
-                    addTracePoint(toLayoutX(event.getHistoricalX(0, h)),
+                    addTracePoint(toLayoutX(event.getHistoricalX(0, h) - offset),
                             toLayoutY(event.getHistoricalY(0, h)));
                 }
                 addTracePoint(toLayoutX(x), toLayoutY(y));
@@ -1923,7 +2203,7 @@ public class KeyboardView extends View {
     private boolean handleTouchUp(float x, float y) {
         cancelDeleteRepeat();
         cancelAccentTimer();
-        if (SystemClock.uptimeMillis() - downTime > 200 && vibrateEnabled) {
+        if (SystemClock.uptimeMillis() - downTime > 200 && vibrateEnabled && !hapticTicksOn()) {
             try {
                 performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
             } catch (Exception ignored) {
@@ -1944,6 +2224,9 @@ public class KeyboardView extends View {
         }
         if (accentActive) {
             return finishHoldPanelTouch();
+        }
+        if (slideModifierCandidate && swiping) {
+            return finishSlideModifier(x, y);
         }
         if (spaceSwipeSwitch) {
             resetTouch();
@@ -2096,6 +2379,7 @@ public class KeyboardView extends View {
                 + " " + elapsedMs(t0) + "ms");
         if (ok) {
             afterChange();
+            hapticGestureTick();
             feedback();
         }
         resetTouch();
@@ -2137,7 +2421,10 @@ public class KeyboardView extends View {
                 long ms = elapsedMs(swipedAt);
                 logPerf("swipe trace=" + pointCount + " dur=" + duration + " done=" + done + " " + ms + "ms");
                 if (!isReady()) return;
-                if (done) afterChange();
+                if (done) {
+                    afterChange();
+                    hapticGestureTick();
+                }
                 invalidate();
             });
             invalidate();
@@ -2152,13 +2439,79 @@ public class KeyboardView extends View {
         return true;
     }
 
+    private static boolean isSlideModifierKey(Engine.Key key) {
+        if (key == null) return false;
+        if (key.kind == 2 || key.kind == 15) return true;
+        if (key.kind == 17) {
+            return "symbols".equals(key.label) || "ABC".equals(key.label);
+        }
+        return false;
+    }
+
+    private float slideMoveSlop() {
+        return Math.max(touchSlop, 14f * density);
+    }
+
+    private int findSlideTarget(float x, float y) {
+        if (!isReady() || downKeyIndex < 0 || downKeyIndex >= engine.layout().keys.size()) {
+            return -1;
+        }
+        int idx = findKey(x, y);
+        if (idx < 0 || idx == downKeyIndex || idx >= engine.layout().keys.size()) return -1;
+        Engine.Key start = engine.layout().keys.get(downKeyIndex);
+        Engine.Key target = engine.layout().keys.get(idx);
+        if (target.label == null || target.label.isEmpty()) return -1;
+        if (target.label.codePointCount(0, target.label.length()) != 1) return -1;
+        int cp = target.label.codePointAt(0);
+        if (start.kind == 2) {
+            return target.kind == 1 && Character.isLetter(cp) ? idx : -1;
+        }
+        if (target.kind == 1 || target.kind == 13 || target.kind == 14) {
+            if (cp == 0x21E7) return -1;
+            return idx;
+        }
+        return -1;
+    }
+
+    private boolean finishSlideModifier(float x, float y) {
+        int startKey = downKeyIndex;
+        boolean hasStart = startKey >= 0 && startKey < engine.layout().keys.size();
+        Engine.Key modKey = hasStart ? engine.layout().keys.get(startKey) : null;
+        boolean fromShift = modKey != null && modKey.kind == 2;
+        float dx = x - downX;
+        float dy = y - downY;
+        boolean moved = Math.hypot(dx, dy) > slideMoveSlop();
+        int targetIdx = moved ? findSlideTarget(x, y) : -1;
+        Engine.Key target = hasStart && targetIdx >= 0 && targetIdx < engine.layout().keys.size()
+                ? engine.layout().keys.get(targetIdx) : null;
+        String modLabel = modKey != null ? modKey.label : "?";
+        int modKind = modKey != null ? modKey.kind : -1;
+        String targetLabel = target != null ? target.label : "";
+        resetTouch();
+        long t0 = System.nanoTime();
+        boolean ok = false;
+        if (target != null && isReady()) {
+            ok = engine.slideTap(targetLabel, fromShift);
+            logPerf("slide mod=" + modLabel + " kind=" + modKind + " target=" + targetLabel
+                    + " shift=" + fromShift + " ok=" + ok + " " + elapsedMs(t0) + "ms");
+        } else {
+            logPerf("slide mod=" + modLabel + " kind=" + modKind + " target=- cancel");
+        }
+        if (ok) {
+            afterChange();
+            hapticGestureTick();
+        }
+        invalidate();
+        return true;
+    }
+
     private void finishTap(int startKey, float x, float y) {
         int endKey = findKey(x, y);
         boolean fire = endKey == startKey;
         if (!fire && isReady()) {
             Engine.Key k = engine.layout().keys.get(startKey);
             fire = (k.kind == 5 || k.kind == 6 || k.kind == 3 || k.kind == 2)
-                    && y >= stripH && Math.abs(x - downX) < getWidth() * 0.08f;
+                    && y >= stripH && Math.abs(x - downX) < contentWidth() * 0.08f;
         }
         Engine.Key tapped = fire ? engine.layout().keys.get(startKey) : null;
         resetTouch();
@@ -2206,6 +2559,8 @@ public class KeyboardView extends View {
         cancelDeleteRepeat();
         cancelAccentTimer();
         cancelSideDeleteRepeat();
+        cancelCandidateLongPress();
+        dismissPopover();
     }
 }
 

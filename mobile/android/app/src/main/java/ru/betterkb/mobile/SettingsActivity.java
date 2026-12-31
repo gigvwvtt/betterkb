@@ -179,6 +179,7 @@ public class SettingsActivity extends AppCompatActivity {
             buildTyping(screen);
             buildDictionary(screen);
             buildSound(screen);
+            buildFeatureFlags(screen);
 
             applyFilter(pendingFilter);
         }
@@ -288,6 +289,25 @@ public class SettingsActivity extends AppCompatActivity {
                 notifyService();
                 return true;
             });
+
+            if (engine.flag("flag_one_handed")) {
+                String curSide = prefs.getString("one_handed_side", "off");
+                if (!"left".equals(curSide) && !"right".equals(curSide)) curSide = "off";
+                final ListPreference oneHanded = listPreference(cat, "one_handed_side",
+                        context.getString(R.string.one_handed_side_title),
+                        new String[]{context.getString(R.string.one_handed_full),
+                                context.getString(R.string.one_handed_left),
+                                context.getString(R.string.one_handed_right)},
+                        new String[]{"off", "left", "right"}, curSide);
+                oneHanded.setOnPreferenceChangeListener((p, v) -> {
+                    String side = String.valueOf(v);
+                    if (!"left".equals(side) && !"right".equals(side)) side = "off";
+                    prefs.edit().putString("one_handed_side", side).apply();
+                    ((ListPreference) p).setValue(side);
+                    notifyService();
+                    return true;
+                });
+            }
 
             String[] fontNames = {"Gilroy Medium", "Gilroy Bold", "Roboto Medium", "Roboto Regular",
                     "Fira Sans", "Montserrat", "Oswald", "Titillium Web", "Zilla Slab"};
@@ -435,6 +455,39 @@ public class SettingsActivity extends AppCompatActivity {
             parent.addPreference(pref);
         }
 
+        private void buildFeatureFlags(PreferenceScreen screen) {
+            Context context = requireContext();
+            PreferenceCategory cat = category(screen, "category_flags",
+                    context.getString(R.string.category_flags));
+            addFeatureFlag(cat, "flag_clipboard_pro",
+                    R.string.flag_clipboard_pro_title, R.string.flag_clipboard_pro_summary);
+            addFeatureFlag(cat, "flag_candidate_popover",
+                    R.string.flag_candidate_popover_title, R.string.flag_candidate_popover_summary);
+            addFeatureFlag(cat, "flag_one_handed",
+                    R.string.flag_one_handed_title, R.string.flag_one_handed_summary);
+            addFeatureFlag(cat, "flag_incognito",
+                    R.string.flag_incognito_title, R.string.flag_incognito_summary);
+            addFeatureFlag(cat, "flag_slide_modifiers",
+                    R.string.flag_slide_modifiers_title, R.string.flag_slide_modifiers_summary);
+            addFeatureFlag(cat, "flag_haptic_ticks",
+                    R.string.flag_haptic_ticks_title, R.string.flag_haptic_ticks_summary);
+        }
+
+        private void addFeatureFlag(PreferenceGroup parent, String key, int titleRes, int summaryRes) {
+            Context context = requireContext();
+            boolean value = Boolean.TRUE.equals(engine.settings().get(key));
+            CheckBoxPreference cb = checkbox(parent, key, context.getString(titleRes), value);
+            cb.setSummary(summaryRes);
+            cb.setOnPreferenceChangeListener((p, v) -> {
+                boolean on = Boolean.TRUE.equals(v);
+                engine.setSetting(key, on);
+                engine.flushState();
+                notifyService();
+                if ("flag_haptic_ticks".equals(key)) syncHapticDurationPreference();
+                return true;
+            });
+        }
+
         private void buildSound(PreferenceScreen screen) {
             Context context = requireContext();
             PreferenceCategory cat = category(screen, "category_sound",
@@ -471,6 +524,50 @@ public class SettingsActivity extends AppCompatActivity {
                 return true;
             });
             cat.addPreference(volume);
+            if (Boolean.TRUE.equals(engine.settings().get("flag_haptic_ticks"))) {
+                addHapticDurationPreference(cat);
+            }
+        }
+
+        private void addHapticDurationPreference(PreferenceCategory cat) {
+            if (cat.findPreference(HapticSettings.DURATION_KEY) != null) return;
+            Context context = requireContext();
+            final SeekBarPreference duration = new SeekBarPreference(context);
+            duration.setKey(HapticSettings.DURATION_KEY);
+            duration.setTitle(R.string.haptic_duration_title);
+            duration.setPersistent(false);
+            duration.setMin(HapticSettings.MIN_DURATION_MS);
+            duration.setMax(HapticSettings.MAX_DURATION_MS);
+            duration.setSeekBarIncrement(5);
+            int initial = HapticSettings.clampDuration(prefs.getInt(
+                    HapticSettings.DURATION_KEY, HapticSettings.DEFAULT_DURATION_MS));
+            duration.setValue(initial);
+            duration.setSummary(context.getString(R.string.haptic_duration_summary, initial));
+            duration.setOnPreferenceChangeListener((p, v) -> {
+                int value = v instanceof Integer ? (Integer) v : initial;
+                value = HapticSettings.clampDuration(value);
+                prefs.edit().putInt(HapticSettings.DURATION_KEY, value).apply();
+                duration.setSummary(context.getString(R.string.haptic_duration_summary, value));
+                notifyService();
+                return true;
+            });
+            cat.addPreference(duration);
+        }
+
+        private void syncHapticDurationPreference() {
+            PreferenceScreen screen = getPreferenceScreen();
+            if (screen == null) return;
+            Preference sound = screen.findPreference("category_sound");
+            if (!(sound instanceof PreferenceCategory)) return;
+            PreferenceCategory cat = (PreferenceCategory) sound;
+            boolean on = Boolean.TRUE.equals(engine.settings().get("flag_haptic_ticks"));
+            Preference existing = cat.findPreference(HapticSettings.DURATION_KEY);
+            if (on && existing == null) {
+                addHapticDurationPreference(cat);
+                applyFilter(pendingFilter);
+            } else if (!on && existing != null) {
+                cat.removePreference(existing);
+            }
         }
 
         private void addEngineToggle(PreferenceGroup parent, String key, String title) {

@@ -51,7 +51,11 @@ public final class NativeEngine {
     }
 
     public synchronized boolean importState(String text) {
-        return handle != 0 && nativeImportState(handle, bytes(text)) != 0;
+        return importState(text, System.currentTimeMillis());
+    }
+
+    public synchronized boolean importState(String text, long nowMs) {
+        return handle != 0 && nativeImportStateAt(handle, bytes(text), nowMs) != 0;
     }
 
     public synchronized String themesJson() {
@@ -64,6 +68,10 @@ public final class NativeEngine {
 
     public synchronized boolean tap(String label) {
         return nativeTap(handle, bytes(label)) != 0;
+    }
+
+    public synchronized boolean slideTap(String label, boolean fromShift) {
+        return nativeSlideTap(handle, bytes(label), fromShift ? 1 : 0) != 0;
     }
 
     public synchronized boolean tapAt(String label, double dx, double dy) {
@@ -210,12 +218,24 @@ public final class NativeEngine {
         return nativeSetPhonetic(handle, on ? 1 : 0) != 0;
     }
 
+    public synchronized boolean setIncognito(boolean on) {
+        return nativeSetIncognito(handle, on ? 1 : 0) != 0;
+    }
+
     public synchronized boolean addWord(String word) {
         return nativeAddWord(handle, bytes(word)) != 0;
     }
 
     public synchronized boolean removeWord(String word) {
         return nativeRemoveWord(handle, bytes(word)) != 0;
+    }
+
+    public synchronized boolean removeLearnedWord(String word) {
+        return nativeRemoveLearnedWord(handle, bytes(word)) != 0;
+    }
+
+    public synchronized boolean clearLearnedWords() {
+        return nativeClearLearnedWords(handle) != 0;
     }
 
     public synchronized boolean blockWord(String word) {
@@ -240,6 +260,10 @@ public final class NativeEngine {
 
     public synchronized boolean clipboardClear() {
         return nativeClipboardClear(handle) != 0;
+    }
+
+    public synchronized boolean clipboardSetPinned(String text, boolean pinned) {
+        return nativeClipboardSetPinned(handle, bytes(text), pinned ? 1 : 0) != 0;
     }
 
     public synchronized boolean launcherAdd(String component, String label, boolean floating) {
@@ -291,11 +315,15 @@ public final class NativeEngine {
 
     private static native int nativeImportState(long handle, byte[] text);
 
+    private static native int nativeImportStateAt(long handle, byte[] text, long nowMs);
+
     private static native byte[] nativeThemes(long handle);
 
     private static native byte[] nativeEmojiSearch(long handle, byte[] query, long limit);
 
     private static native int nativeTap(long handle, byte[] label);
+
+    private static native int nativeSlideTap(long handle, byte[] label, int fromShift);
 
     private static native int nativeTapAt(long handle, byte[] label, double dx, double dy);
 
@@ -368,9 +396,15 @@ public final class NativeEngine {
 
     private static native int nativeSetPhonetic(long handle, int on);
 
+    private static native int nativeSetIncognito(long handle, int on);
+
     private static native int nativeAddWord(long handle, byte[] word);
 
     private static native int nativeRemoveWord(long handle, byte[] word);
+
+    private static native int nativeRemoveLearnedWord(long handle, byte[] word);
+
+    private static native int nativeClearLearnedWords(long handle);
 
     private static native int nativeBlockWord(long handle, byte[] word);
 
@@ -383,6 +417,8 @@ public final class NativeEngine {
     private static native int nativeClipboardDelete(long handle, byte[] text);
 
     private static native int nativeClipboardClear(long handle);
+
+    private static native int nativeClipboardSetPinned(long handle, byte[] text, int pinned);
 
     private static native int nativeLauncherAdd(long handle, byte[] component, byte[] label, int floating);
 
