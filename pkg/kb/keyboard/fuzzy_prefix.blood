@@ -152,13 +152,13 @@ fn fuzzy_bucket_key_cost(d: kb.dictionary.Dict, g: FuzzyGeometry, qa: u32, qb: u
     let r0_1 = indel
     let r0_2 = indel * 2
     let r1_0 = r0_0 + indel
-    let mut r1_1 = fuzzy_min_u64(r0_1 + indel, r1_0 + indel)
+    let r1_1 = fuzzy_min_u64(r0_1 + indel, r1_0 + indel)
     let s0 = fuzzy_sub_cost(g, d, qa, ca)
     let cand = r0_0 + s0
     if cand < r1_1 {
         r1_1 = cand
     }
-    let mut r1_2 = r0_2 + indel
+    let r1_2 = r0_2 + indel
     let cand1 = r1_1 + indel
     if cand1 < r1_2 {
         r1_2 = cand1
@@ -169,13 +169,13 @@ fn fuzzy_bucket_key_cost(d: kb.dictionary.Dict, g: FuzzyGeometry, qa: u32, qb: u
         r1_2 = cand2
     }
     let r2_0 = r1_0 + indel
-    let mut r2_1 = fuzzy_min_u64(r1_1 + indel, r2_0 + indel)
+    let r2_1 = fuzzy_min_u64(r1_1 + indel, r2_0 + indel)
     let s2 = fuzzy_sub_cost(g, d, qa, cb)
     let cand3 = r1_0 + s2
     if cand3 < r2_1 {
         r2_1 = cand3
     }
-    let mut r2_2 = r1_2 + indel
+    let r2_2 = r1_2 + indel
     let cand4 = r2_1 + indel
     if cand4 < r2_2 {
         r2_2 = cand4
