@@ -278,7 +278,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
                         let want = entries[adjusted].clone()
                         let j: u64 = 0
                         while j < mut_accepted.len() {
-                            if mut_accepted[j].lc == kb.text.lower(want.clone()) {
+                            if mut_accepted[j].lc == kb.text.lower(want) {
                                 mut_chosen = mut_accepted[j].clone()
                                 break
                             }

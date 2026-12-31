@@ -186,7 +186,7 @@ test "swipe enforce promotes learned choice with receipt log and revert" {
         let alt = kb.text.lower(k.candidates[1].clone())
         let i: u64 = 0
         while i < 3 {
-            kb.swipe_rank.record_typed_choice(mut k.choices, "", top.clone(), alt.clone())
+            kb.swipe_rank.record_typed_choice(mut k.choices, "", top, alt)
             i += 1
         }
         kb.keyboard.set_text(mut k, "")
