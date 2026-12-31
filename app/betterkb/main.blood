@@ -74,6 +74,7 @@ pub fn type_text(mut k: kb.keyboard.Keyboard, s: str) {
             let lab = std.text.from_scalar(c)
             let ok = kb.keyboard.tap_key(mut k, lab.clone())
             if !ok {
+                k.previous_word = .None
                 k.editor.insert(lab)
             }
         }
@@ -432,6 +433,7 @@ pub fn repl_command(mut k: kb.keyboard.Keyboard, line: str) -> (str, bool) {
     if cmd == "clear" {
         k.editor.clear()
         k.swipe = .None
+        k.previous_word = .None
         kb.keyboard.refresh_candidates(mut k)
         return (render_status(k), false)
     }
@@ -613,6 +615,7 @@ fn bench_iters(name: str) -> u64 {
 fn bench_reset(mut k: kb.keyboard.Keyboard) {
     k.editor.clear()
     k.swipe = .None
+    k.previous_word = .None
     k.candidates.clear()
     k.candidate_kind = .None
     k.has_autocorrect = false

@@ -718,6 +718,7 @@ pub fn bkb_set_text(h: u64, text_raw: [u8]) -> u64 {
     }
     std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
         e.k.swipe = .None
+        e.k.previous_word = .None
         e.k.has_autocorrect = false
         e.k.candidate_kind = .None
         e.k.candidates.clear()
@@ -753,6 +754,7 @@ pub fn bkb_set_text_deferred(h: u64, text_raw: [u8]) -> u64 {
     }
     std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
         e.k.swipe = .None
+        e.k.previous_word = .None
         e.k.has_autocorrect = false
         e.k.candidate_kind = .None
         e.k.candidates.clear()
