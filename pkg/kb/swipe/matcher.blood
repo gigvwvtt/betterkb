@@ -555,7 +555,6 @@ fn match_candidates(d: kb.dictionary.Dict, l: SwipeLayout, raw_x: [f64], raw_y: 
     let endpoint_limit = if z9 { 1.4 } else { 0.35 }
     let error_limit = if !z9 || straight_left { 0.27 } else { 0.7 }
     let n_alpha = l.n_alpha
-    let end_d2 = kb.swipe_geom.cumulative(fx, fy) // unused placeholder to keep type flow simple
     let end_dists: Vec<f64> = []
     for i in 0..n_alpha {
         end_dists.push(kb.swipe_geom.sqdist(end_x, end_y, l.x[i], l.y[i]))
@@ -627,7 +626,6 @@ fn match_candidates(d: kb.dictionary.Dict, l: SwipeLayout, raw_x: [f64], raw_y: 
             }
         }
     }
-    let _unused = end_d2
     let result = with_rare_words(mut_common, mut_rare, l, fx, fy, dist, measure)
     if word_path && !mut_common.words.is_empty() && !result.is_empty() && mut_common.words[0] == result[0] {
         let top = mut_common.words[0].clone()

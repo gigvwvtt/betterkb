@@ -1,0 +1,376 @@
+namespace kb.layout
+
+priv fn mk(id: i64, label: str, kind: KeyKind, x: f64, y: f64, w: f64, h: f64, kb_id: i64) -> Key {
+    Key {
+        id: id,
+        label: label.clone(),
+        hint: "",
+        x: x,
+        y: y,
+        width: w,
+        height: h,
+        weight: 1.0,
+        kind: kind,
+        transparent: false,
+        keyboard_id: kb_id,
+    }
+}
+
+/// Build a row of evenly-spaced letter keys across `total_w`, starting at `x0`.
+priv fn letter_row(mut out: Vec<Key>, letters: str, y: f64, x0: f64, total_w: f64, h: f64, kb_id: i64) {
+    let n = kb.text.char_count(letters)
+    if n == 0 {
+        return
+    }
+    let w = total_w / (n.to_f64())
+    let i: u64 = 0
+    for c in letters.chars() {
+        let s = std.text.from_scalar(c)
+        let cx = x0 + w * (i.to_f64() + 0.5)
+        let id = out.len().to_i64() + 1
+        out.push(mk(id, s, .Letter, cx, y, w - 2.0, h - 4.0, kb_id))
+        i += 1
+    }
+}
+
+/// Standard bottom function row shared by the letter layouts.
+priv fn add_bottom_controls(mut out: Vec<Key>, first_id: i64, kb_id: i64, ru: bool) {
+    let id = first_id
+    let h = 116.0
+    let y = 420.0
+    if ru {
+        out.push(mk(id, "⇧", .Shift, 50.0, y, 96.0, h - 4.0, kb_id))
+        id += 1
+        out.push(mk(id, "123", .Numbers, 100.0 + 0.07 * 1200.0, y, 0.14 * 1200.0 - 2.0, h - 4.0, kb_id))
+        id += 1
+        out.push(mk(id, ",", .Magic, 240.0 + 0.055 * 1200.0, y, 0.11 * 1200.0 - 2.0, h - 4.0, kb_id))
+        id += 1
+        out.push(mk(id, "space", .Space, 400.0 + 0.195 * 1200.0, y, 0.39 * 1200.0 - 2.0, h - 4.0, kb_id))
+        id += 1
+        out.push(mk(id, ".", .Punctuation, 800.0 + 0.055 * 1200.0, y, 0.11 * 1200.0 - 2.0, h - 4.0, kb_id))
+        id += 1
+        out.push(mk(id, "⏎", .Enter, 932.0 + 0.07 * 1200.0, y, 0.14 * 1200.0 - 2.0, h - 4.0, kb_id))
+        id += 1
+        out.push(mk(id, "⌫", .Delete, 1150.0, y, 96.0, h - 4.0, kb_id))
+    } else {
+        out.push(mk(id, "⇧", .Shift, 55.0, y, 106.0, h - 4.0, kb_id))
+        id += 1
+        out.push(mk(id, "123", .Numbers, 180.0, y, 140.0, h - 4.0, kb_id))
+        id += 1
+        out.push(mk(id, ",", .Punctuation, 310.0, y, 110.0, h - 4.0, kb_id))
+        id += 1
+        out.push(mk(id, "space", .Space, 555.0, y, 370.0, h - 4.0, kb_id))
+        id += 1
+        out.push(mk(id, ".", .Punctuation, 800.0, y, 110.0, h - 4.0, kb_id))
+        id += 1
+        out.push(mk(id, "⏎", .Enter, 920.0, y, 100.0, h - 4.0, kb_id))
+        id += 1
+        out.push(mk(id, "⌫", .Delete, 1035.0, y, 100.0, h - 4.0, kb_id))
+    }
+}
+
+fn en_hint(label: str) -> str {
+    if label == "q" { "1" }
+    else if label == "w" { "2" }
+    else if label == "e" { "3" }
+    else if label == "r" { "4" }
+    else if label == "t" { "5" }
+    else if label == "y" { "6" }
+    else if label == "u" { "7" }
+    else if label == "i" { "8" }
+    else if label == "o" { "9" }
+    else if label == "p" { "0" }
+    else if label == "a" { "@" }
+    else if label == "s" { "#" }
+    else if label == "d" { "¤" }
+    else if label == "f" { "_" }
+    else if label == "g" { "&" }
+    else if label == "j" { "+" }
+    else if label == "k" { "(" }
+    else if label == "l" { ")" }
+    else if label == "z" { "*" }
+    else if label == "x" { "\"" }
+    else if label == "v" { ":" }
+    else if label == "b" { ";" }
+    else if label == "n" { "!" }
+    else if label == "m" { "?" }
+    else { "" }
+}
+
+/// English layout from keyboard-latin.json (QWERTY): rows qwertyuiop /
+/// asdfghjkl / [shift] zxcvbnm [backspace] / [numbers] [magic] [space] . [enter].
+pub fn Layout.en() -> Layout {
+    let keys: Vec<Key> = []
+    let kb_id: i64 = 1
+    let h = 116.0
+    letter_row(mut keys, EN_ROW1, 60.0, 0.0, 1000.0, h, kb_id)
+    letter_row(mut keys, EN_ROW2, 180.0, 0.0, 1000.0, h, kb_id)
+    // third row: shift (110) + 7 letters (780) + backspace (110)
+    keys.push(mk(25, "⇧", .Shift, 55.0, 300.0, 106.0, h - 4.0, kb_id))
+    letter_row(mut keys, EN_ROW3, 300.0, 110.0, 780.0, h, kb_id)
+    keys.push(mk(29, "⌫", .Delete, 945.0, 300.0, 106.0, h - 4.0, kb_id))
+    add_en_bottom_row(mut keys, 30, kb_id, "default")
+    let i: u64 = 0
+    while i < keys.len() {
+        if keys[i].kind is .Letter {
+            let h = en_hint(keys[i].label.clone())
+            keys[i].hint = h
+        }
+        i += 1
+    }
+    Layout { id: .En, name: "English", keys: keys, width: 1000.0, height: 480.0 }
+}
+
+/// spacebar-row-letters: numbers .14, magic .11, space .50, period .11, enter .14.
+priv fn add_en_bottom_row(mut keys: Vec<Key>, first_id: i64, kb_id: i64, variant: str) {
+    let h = 116.0
+    let y = 420.0
+    let id = first_id
+    if variant == "twitter" {
+        keys.push(mk(id, "123", .Numbers, 70.0, y, 138.0, h - 4.0, kb_id))
+        id += 1
+        keys.push(mk(id, ",", .Magic, 195.0, y, 108.0, h - 4.0, kb_id))
+        id += 1
+        keys.push(mk(id, "space", .Space, 500.0, y, 498.0, h - 4.0, kb_id))
+        id += 1
+        keys.push(mk(id, "@", .Punctuation, 804.5, y, 108.0, h - 4.0, kb_id))
+        id += 1
+        keys.push(mk(id, "#", .Punctuation, 930.0, y, 138.0, h - 4.0, kb_id))
+        id += 1
+    } else if variant == "ac-off" {
+        keys.push(mk(id, "123", .Numbers, 70.0, y, 138.0, h - 4.0, kb_id))
+        id += 1
+        keys.push(mk(id, ",", .Magic, 195.0, y, 108.0, h - 4.0, kb_id))
+        id += 1
+        keys.push(mk(id, "space", .Space, 445.0, y, 388.0, h - 4.0, kb_id))
+        id += 1
+        keys.push(mk(id, "@", .Punctuation, 694.5, y, 108.0, h - 4.0, kb_id))
+        id += 1
+        keys.push(mk(id, ".", .Punctuation, 804.5, y, 108.0, h - 4.0, kb_id))
+        id += 1
+        keys.push(mk(id, "⏎", .Enter, 930.0, y, 138.0, h - 4.0, kb_id))
+        id += 1
+    } else {
+        keys.push(mk(id, "123", .Numbers, 70.0, y, 138.0, h - 4.0, kb_id))
+        id += 1
+        keys.push(mk(id, ",", .Magic, 195.0, y, 108.0, h - 4.0, kb_id))
+        id += 1
+        keys.push(mk(id, "space", .Space, 500.0, y, 498.0, h - 4.0, kb_id))
+        id += 1
+        keys.push(mk(id, ".", .Punctuation, 804.5, y, 108.0, h - 4.0, kb_id))
+        id += 1
+        keys.push(mk(id, "⏎", .Enter, 930.0, y, 138.0, h - 4.0, kb_id))
+        id += 1
+    }
+}
+
+/// Original subtype variants letters-twitter / letters-ac-off (spacebar row).
+pub fn Layout.with_variant(l: Layout, variant: str) -> Layout {
+    if l.id != .En {
+        return l.clone()
+    }
+    if variant != "twitter" && variant != "ac-off" {
+        return l.clone()
+    }
+    let keys: Vec<Key> = []
+    for k in l.keys {
+        if k.y < 400.0 {
+            keys.push(k.clone())
+        }
+    }
+    let first = keys.len().to_i64() + 1
+    add_en_bottom_row(mut keys, first, l.keys[0].keyboard_id, variant)
+    Layout { id: l.id, name: l.name.clone(), keys: keys, width: l.width, height: l.height }
+}
+
+pub fn Layout.ru() -> Layout {
+    let keys: Vec<Key> = []
+    let kb_id: i64 = 2
+    let h = 116.0
+    // Fleksy keyboard-ru-RU.json: 11 + 11 + 9 letters, no ъ and no ё.
+    letter_row(mut keys, RU_ROW1, 60.0, 0.0, 1000.0, h, kb_id)
+    letter_row(mut keys, RU_ROW2, 180.0, 0.0, 1000.0, h, kb_id)
+    letter_row(mut keys, RU_ROW3, 300.0, 0.0, 1000.0, h, kb_id)
+    add_bottom_controls(mut keys, 40, kb_id, true)
+    Layout { id: .Ru, name: "Russian", keys: keys, width: 1000.0, height: 480.0 }
+}
+
+/// Build a layout for any registry language: three letter rows split from
+/// `lang.rows`, plus en-style bottom controls (ru-style only for ru-RU).
+pub fn Layout.for_language(lang: kb.languages.Language) -> Layout {
+    let keys: Vec<Key> = []
+    let is_ru = lang.tag == "ru-RU"
+    let kb_id: i64 = if is_ru { 2 } else { 1 }
+    let h = 116.0
+    let rows = kb.languages.Language.layout_rows(lang)
+    let total_w = if is_ru { 1000.0 } else { 1120.0 }
+    let i: u64 = 0
+    for row in rows {
+        let y = 60.0 + i.to_f64() * 120.0
+        letter_row(mut keys, row, y, 0.0, total_w, h, kb_id)
+        i += 1
+    }
+    let base = Layout {
+        id: if is_ru { .Ru } else { .En },
+        name: lang.name.clone(),
+        keys: keys,
+        width: if is_ru { 1000.0 } else { 1120.0 },
+        height: 480.0,
+    }
+    if is_ru {
+        let arranged = arrange_ru(base)
+        arranged.name = lang.name.clone()
+        return arranged
+    }
+    let first_id = base.keys.len().to_i64() + 1
+    let out_keys = base.keys.clone()
+    add_bottom_controls(mut out_keys, first_id, kb_id, false)
+    Layout { id: .En, name: lang.name.clone(), keys: out_keys, width: 1120.0, height: 480.0 }
+}
+
+/// Russian phonetic layout from data/jet/extracted/ru-RU/keyboards/keyboard-ru-RU.json
+/// ("Russian (phonetic)"). Rows are copied verbatim from the APK keyboard pack.
+pub fn Layout.ru_phonetic() -> Layout {
+    let keys: Vec<Key> = []
+    let kb_id: i64 = 2
+    let h = 116.0
+    letter_row(mut keys, RU_PHONETIC_ROW1, 60.0, 0.0, 1000.0, h, kb_id)
+    letter_row(mut keys, RU_PHONETIC_ROW2, 180.0, 0.0, 1000.0, h, kb_id)
+    letter_row(mut keys, RU_PHONETIC_ROW3, 300.0, 0.0, 1000.0, h, kb_id)
+    add_bottom_controls(mut keys, 40, kb_id, true)
+    Layout { id: .RuPhonetic, name: "Russian (phonetic)", keys: keys, width: 1000.0, height: 480.0 }
+}
+
+/// Original Fleksy symbols layout from keyboard-global.json:
+/// `~%={}<>^° / —|\_[]€£¥₹ / [numbers] .,?!'":;· [backspace] /
+/// [letters] [mic] [space] . [enter].
+pub fn Layout.symbols() -> Layout {
+    let keys: Vec<Key> = []
+    let h = 116.0
+    let kb_id: i64 = 3
+    letter_row(mut keys, "`~%={}<>^°", 60.0, 0.0, 1000.0, h, kb_id)
+    letter_row(mut keys, "—|\\_[]€£¥₹", 180.0, 0.0, 1000.0, h, kb_id)
+    // third row: numbers action (90) + 10 punctuation keys (82 each) + backspace (90)
+    keys.push(mk(40, "123", .Numbers, 45.0, 300.0, 86.0, h - 4.0, kb_id))
+    let punct = ".,?!'\":;·"
+    let mut_i: u64 = 0
+    for c in punct.chars() {
+        let s = std.text.from_scalar(c)
+        let cx = 90.0 + 82.0 * (mut_i.to_f64() + 0.5)
+        keys.push(mk(41 + mut_i.to_i64(), s, .Punctuation, cx, 300.0, 80.0, h - 4.0, kb_id))
+        mut_i += 1
+    }
+    keys.push(mk(55, "⌫", .Delete, 955.0, 300.0, 86.0, h - 4.0, kb_id))
+    // spacebar-row-symbols: letters .14, mic .11, space .50, period .11, enter .14
+    keys.push(mk(56, "ABC", .Action, 70.0, 420.0, 138.0, h - 4.0, kb_id))
+    keys.push(mk(57, "mic", .Action, 195.0, 420.0, 108.0, h - 4.0, kb_id))
+    keys.push(mk(58, "space", .Space, 500.0, 420.0, 498.0, h - 4.0, kb_id))
+    keys.push(mk(59, ".", .Punctuation, 804.5, 420.0, 108.0, h - 4.0, kb_id))
+    keys.push(mk(60, "⏎", .Enter, 930.0, 420.0, 138.0, h - 4.0, kb_id))
+    Layout { id: .Symbols, name: "Symbols", keys: keys, width: 1000.0, height: 480.0 }
+}
+
+/// Original Fleksy numbers layout from keyboard-global.json:
+/// 1234567890 / &/:;()-+$ / [symbols] .,?!'"*#@ [backspace] /
+/// [letters] [mic] [space] . [enter].
+pub fn Layout.numbers() -> Layout {
+    let keys: Vec<Key> = []
+    let h = 116.0
+    let kb_id: i64 = 4
+    letter_row(mut keys, "1234567890", 60.0, 0.0, 1000.0, h, kb_id)
+    letter_row(mut keys, "&/:;()-+$", 180.0, 0.0, 1000.0, h, kb_id)
+    keys.push(mk(40, "symbols", .Action, 45.0, 300.0, 86.0, h - 4.0, kb_id))
+    let punct = ".,?!'\"*#@"
+    let mut_i: u64 = 0
+    for c in punct.chars() {
+        let s = std.text.from_scalar(c)
+        let cx = 90.0 + 82.0 * (mut_i.to_f64() + 0.5)
+        keys.push(mk(41 + mut_i.to_i64(), s, .Punctuation, cx, 300.0, 80.0, h - 4.0, kb_id))
+        mut_i += 1
+    }
+    keys.push(mk(55, "⌫", .Delete, 955.0, 300.0, 86.0, h - 4.0, kb_id))
+    keys.push(mk(56, "ABC", .Action, 70.0, 420.0, 138.0, h - 4.0, kb_id))
+    keys.push(mk(57, "mic", .Action, 195.0, 420.0, 108.0, h - 4.0, kb_id))
+    keys.push(mk(58, "space", .Space, 500.0, 420.0, 498.0, h - 4.0, kb_id))
+    keys.push(mk(59, ".", .Punctuation, 804.5, 420.0, 108.0, h - 4.0, kb_id))
+    keys.push(mk(60, "⏎", .Enter, 930.0, 420.0, 138.0, h - 4.0, kb_id))
+    Layout { id: .Numbers, name: "Numbers", keys: keys, width: 1000.0, height: 480.0 }
+}
+
+/// Original Fleksy number-pad layout from keyboard-global.json (4 rows x 5 keys).
+pub fn Layout.number_pad() -> Layout {
+    let keys: Vec<Key> = []
+    let h = 116.0
+    let kb_id: i64 = 5
+    let labels = ["-", "1", "2", "3", "#", "(", "4", "5", "6", ")", "*", "7", "8", "9", "del", "+", ".", "0", ",", "enter"]
+    let mut_i: u64 = 0
+    for r in 0..4 {
+        let y = 60.0 + (r.to_f64()) * 120.0
+        for c in 0..5 {
+            let idx = mut_i
+            let s = labels[idx]
+            let cx = 100.0 * (c.to_f64() + 0.5)
+            let kind: KeyKind = if s == "del" {
+                .Delete
+            } else if s == "enter" {
+                .Enter
+            } else if s == "." || s == "," {
+                .Punctuation
+            } else if s == "0" || s == "1" || s == "2" || s == "3" || s == "4" || s == "5" || s == "6" || s == "7" || s == "8" || s == "9" {
+                .Letter
+            } else {
+                .Punctuation
+            }
+            let label = if s == "del" { "⌫" } else if s == "enter" { "⏎" } else { s }
+            keys.push(mk(70 + idx.to_i64(), label.clone(), kind, cx, y, 96.0, h - 4.0, kb_id))
+            mut_i += 1
+        }
+    }
+    Layout { id: .NumberPad, name: "Number pad", keys: keys, width: 500.0, height: 480.0 }
+}
+
+
+/// Fleksy Russian arrangement: shift and backspace sit on the third letter
+/// row, and the bottom row is [123] [,] [space] [.] [enter].
+pub fn arrange_ru(l: Layout) -> Layout {
+    let keys: Vec<Key> = []
+    let total = 1200.0
+    let h = 116.0
+    let y_bottom = 420.0
+    let shift_w = 96.0
+    let delete_w = 96.0
+    let mid_x0 = shift_w
+    let mid_w = total - shift_w - delete_w
+    let w_num = 0.14 * total
+    let w_magic = 0.11 * total
+    let w_space = 0.50 * total
+    let w_dot = 0.11 * total
+    let w_enter = 0.14 * total
+    for k in l.keys {
+        if k.kind is .Letter {
+            let c = k.clone()
+            if absf(k.y - 300.0) < 1.0 {
+                c.x = mid_x0 + (k.x / 1000.0) * mid_w
+                c.width = (k.width / 1000.0) * mid_w
+            } else {
+                c.x = k.x * total / 1000.0
+                c.width = k.width * total / 1000.0
+            }
+            keys.push(c)
+        }
+    }
+    keys.push(mk(100, "⇧", .Shift, shift_w / 2.0, 300.0, shift_w - 2.0, h - 4.0, 2))
+    keys.push(mk(106, "⌫", .Delete, total - delete_w / 2.0, 300.0, delete_w - 2.0, h - 4.0, 2))
+    let x = 0.0
+    keys.push(mk(101, "123", .Numbers, x + w_num / 2.0, y_bottom, w_num - 2.0, h - 4.0, 2))
+    x += w_num
+    keys.push(mk(102, ",", .Magic, x + w_magic / 2.0, y_bottom, w_magic - 2.0, h - 4.0, 2))
+    x += w_magic
+    keys.push(mk(103, "space", .Space, x + w_space / 2.0, y_bottom, w_space - 2.0, h - 4.0, 2))
+    x += w_space
+    keys.push(mk(104, ".", .Punctuation, x + w_dot / 2.0, y_bottom, w_dot - 2.0, h - 4.0, 2))
+    x += w_dot
+    keys.push(mk(105, "⏎", .Enter, x + w_enter / 2.0, y_bottom, w_enter - 2.0, h - 4.0, 2))
+    Layout { id: .Ru, name: "Russian", keys: keys, width: total, height: 480.0 }
+}
+

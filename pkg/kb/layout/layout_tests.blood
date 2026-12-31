@@ -1,0 +1,163 @@
+namespace kb.layout
+
+test "English layout has 26 unique letters and full QWERTY rows" {
+    let l = kb.layout.Layout.en()
+    assert l.letters().len() == 26
+    let labels = ""
+    for k in l.letters() {
+        labels.push(k.label)
+    }
+    assert labels == "qwertyuiopasdfghjklzxcvbnm"
+    assert l.width == 1000.0
+    assert match l.key_by_label("q") { .Some(k) => k.hint == "1", .None => false }
+    assert l.key_by_label("123").is_some()
+    assert l.key_by_label("space").is_some()
+    let tw = kb.layout.Layout.with_variant(l, "twitter")
+    assert tw.key_by_label("@").is_some() && tw.key_by_label("#").is_some()
+    let ac = kb.layout.Layout.with_variant(l, "ac-off")
+    assert ac.key_by_label("@").is_some() && ac.key_by_label(".").is_some()
+}
+
+test "Russian layout matches Fleksy 31 letters without ъ and ё" {
+    let l = kb.layout.Layout.ru()
+    assert l.letters().len() == 31
+    let labels = ""
+    for k in l.letters() {
+        labels.push(k.label)
+        assert kb.text.in_ru_alphabet(k.label)
+    }
+    assert labels == "йцукенгшщзхфывапролджэячсмитьбю"
+    let codes: Vec<i64> = []
+    for k in l.keys {
+        if k.kind is .Shift || k.kind is .Delete || k.kind is .Enter || k.kind is .Space || k.kind is .Numbers {
+            codes.push(k.kind.code())
+        }
+    }
+    codes.sort()
+    assert codes == [2, 3, 5, 6, 15]
+}
+
+test "nearest key hit testing matches center and in-key lookup" {
+    let l = kb.layout.Layout.en()
+    let q = l.key_by_label("q").unwrap_or(kb.layout.Key { id: 0, label: "?", hint: "", x: 0.0, y: 0.0, width: 1.0, height: 1.0, weight: 0.0, kind: .Action, transparent: false, keyboard_id: 0 })
+    let hit = l.nearest(q.x, q.y)
+    assert match hit { .Some(k) => k.label == "q", .None => false }
+    let miss = l.nearest(10.0, 10.0)
+    assert match miss { .Some(k) => k.label == "q", .None => false }
+}
+
+test "for_language builds rows and includes every alphabet letter" {
+    provide { std.sys.Host } {
+        let ls = kb.languages.load_registry("data")?
+        let de = kb.languages.find_language(ls, "de-DE").unwrap_or(ls[0].clone())
+        let l = kb.layout.Layout.for_language(de)
+        assert l.letters().len() >= 26
+        assert l.letters().len() == kb.text.char_count(de.alphabet)
+        assert l.name == "German (Germany)"
+        for c in de.alphabet.chars() {
+            let s = std.text.from_scalar(c)
+            assert l.key_by_label(s).is_some()
+        }
+        assert l.key_by_label("123").is_some()
+        assert l.key_by_label("space").is_some()
+        let ar = kb.languages.find_language(ls, "ar-AR").unwrap_or(ls[0].clone())
+        let la = kb.layout.Layout.for_language(ar)
+        assert la.letters().len() == 28
+        assert la.name == "Arabic"
+        let ru = kb.languages.find_language(ls, "ru-RU").unwrap_or(ls[0].clone())
+        let lr = kb.layout.Layout.for_language(ru)
+        assert lr.letters().len() == 33
+        assert lr.key_by_label(",").is_some()
+        for key in lr.keys {
+            assert key.x - key.width / 2.0 >= -0.01
+            assert key.x + key.width / 2.0 <= lr.width + 0.01
+        }
+        for key in la.keys {
+            assert key.x - key.width / 2.0 >= -0.01
+            assert key.x + key.width / 2.0 <= la.width + 0.01
+        }
+    }
+}
+
+test "all built layouts keep keys inside declared width" {
+    let lays: Vec<kb.layout.Layout> = [
+        kb.layout.Layout.en(),
+        kb.layout.arrange_ru(kb.layout.Layout.ru()),
+        kb.layout.arrange_ru(kb.layout.Layout.ru_phonetic()),
+        kb.layout.Layout.symbols(),
+        kb.layout.Layout.numbers(),
+        kb.layout.Layout.number_pad(),
+        kb.layout.Layout.with_variant(kb.layout.Layout.en(), "twitter"),
+        kb.layout.Layout.with_variant(kb.layout.Layout.en(), "ac-off"),
+    ]
+    for l in lays {
+        for key in l.keys {
+            assert key.x - key.width / 2.0 >= -0.01
+            assert key.x + key.width / 2.0 <= l.width + 0.01
+        }
+    }
+}
+
+test "number pad spans its declared width and five columns" {
+    let l = kb.layout.layout(.NumberPad)
+    assert l.width == 500.0
+    assert l.height == 480.0
+    assert l.keys.len() == 20
+    let leftmost = 100000.0
+    let rightmost = -100000.0
+    for key in l.keys {
+        assert key.x - key.width / 2.0 >= -0.01
+        assert key.x + key.width / 2.0 <= l.width + 0.01
+        if key.x < leftmost { leftmost = key.x }
+        if key.x > rightmost { rightmost = key.x }
+        assert l.nearest(key.x, key.y) is .Some(_)
+    }
+    assert leftmost == 50.0
+    assert rightmost == 450.0
+    for label in ["-", "1", "2", "3", "#", "(", "4", "5", "6", ")", "*", "7", "8", "9", "⌫", "+", ".", "0", ",", "⏎"] {
+        assert l.key_by_label(label) is .Some(_)
+    }
+}
+
+test "letter_metrics matches built layouts for every letter" {
+    let ids: Vec<kb.layout.LayoutId> = [.En, .Ru, .RuPhonetic]
+    for id in ids {
+        let l = kb.layout.layout(id)
+        for k in l.keys {
+            if k.kind is .Letter {
+                let m = kb.layout.letter_metrics(id, k.label.clone())
+                match m {
+                    .Some(v) => {
+                        assert absf(v.0 - k.x) < 0.000001
+                        assert absf(v.1 - k.y) < 0.000001
+                        assert absf(v.2 - k.width) < 0.000001
+                        assert absf(v.3 - k.height) < 0.000001
+                    }
+                    .None => assert false,
+                }
+            }
+        }
+    }
+    assert kb.layout.letter_metrics(.En, "q") is .Some(_)
+    assert kb.layout.letter_metrics(.En, "ё") is .None
+}
+
+test "arrange_ru matches Fleksy rows and bottom controls" {
+    let l = kb.layout.arrange_ru(kb.layout.Layout.ru())
+    let d = kb.layout.Key { id: 0, label: "?", hint: "", x: 0.0, y: 0.0, width: 1.0, height: 1.0, weight: 0.0, kind: .Action, transparent: false, keyboard_id: 0 }
+    let shift = l.key_by_label("⇧").unwrap_or(d.clone())
+    let num = l.key_by_label("123").unwrap_or(d.clone())
+    let magic = l.key_by_label(",").unwrap_or(d.clone())
+    let space = l.key_by_label("space").unwrap_or(d.clone())
+    let dot = l.key_by_label(".").unwrap_or(d.clone())
+    let enter = l.key_by_label("⏎").unwrap_or(d.clone())
+    let del = l.key_by_label("⌫").unwrap_or(d.clone())
+    assert shift.kind is .Shift && del.kind is .Delete && magic.kind is .Magic
+    assert shift.y < num.y && del.y < num.y
+    assert shift.x < del.x && del.x - del.width / 2.0 > l.width - 120.0
+    assert num.x < magic.x && magic.x < space.x && space.x < dot.x && dot.x < enter.x
+    assert space.width > 500.0
+    assert shift.x - shift.width / 2.0 >= -0.01
+    assert del.x + del.width / 2.0 <= l.width + 0.01
+    assert l.letters().len() == 31
+}

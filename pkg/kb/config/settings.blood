@@ -84,61 +84,98 @@ pub fn migrate_typing_defaults(mut s: Settings) -> Settings {
     s.clone()
 }
 
+/// Map legacy Wave/Fleksy setting aliases to the canonical field key.
+/// Returns an empty string for unknown keys.
+fn canonical_bool_key(key: str) -> str {
+    if key == "autoCapsBox" || key == "auto_caps" {
+        "auto_caps"
+    } else if key == "swipeLeft" || key == "swipe_left" {
+        "swipe_left"
+    } else if key == "swipeRightToAddSpace" || key == "swipe_right_add_space" {
+        "swipe_right_add_space"
+    } else if key == "holdSwipeDelete" || key == "hold_swipe_delete" {
+        "hold_swipe_delete"
+    } else if key == "doubleSpaceTapAddsPunctuation" || key == "double_space_period" {
+        "double_space_period"
+    } else if key == "multipleSpaceTapAddsPunctuation" || key == "multipleSpaceTapAddsPunct" || key == "multiple_space_punct" {
+        "multiple_space_punct"
+    } else if key == "autocorrect" || key == "auto_correct" {
+        "autocorrect"
+    } else if key == "autocorrectPunct_key" || key == "autocorrect_after_punctuation" {
+        "autocorrect_after_punctuation"
+    } else if key == "smartSpace" || key == "smart_space" {
+        "smart_space"
+    } else if key == "backspaceUndoAutoCorrection" || key == "backspace_undo_autocorrection" {
+        "backspace_undo_autocorrection"
+    } else if key == "next_word_predictions" || key == "emoji_suggestions"
+            || key == "clipboard_suggestions" || key == "auto_yo" || key == "typo_guard"
+            || key == "record_gestures" || key == "auto_learn" || key == "swipe_typing"
+            || key == "slide_modifiers" || key == "offline" || key == "flag_clipboard_pro"
+            || key == "flag_candidate_popover" || key == "flag_one_handed" || key == "flag_incognito"
+            || key == "flag_emoji_search_split" || key == "flag_emoji_search_row"
+            || key == "flag_haptic_ticks" {
+        key.clone()
+    } else {
+        ""
+    }
+}
+
 /// WaveSettings.on(context, key) lookup by setting key.
 pub fn Settings.on(s: Settings, key: str) -> bool {
-    if key == "next_word_predictions" {
+    let canonical = canonical_bool_key(key)
+    if canonical == "next_word_predictions" {
         s.next_word_predictions
-    } else if key == "emoji_suggestions" {
+    } else if canonical == "emoji_suggestions" {
         s.emoji_suggestions
-    } else if key == "clipboard_suggestions" {
+    } else if canonical == "clipboard_suggestions" {
         s.clipboard_suggestions
-    } else if key == "auto_yo" {
+    } else if canonical == "auto_yo" {
         s.auto_yo
-    } else if key == "typo_guard" {
+    } else if canonical == "typo_guard" {
         s.typo_guard
-    } else if key == "record_gestures" {
+    } else if canonical == "record_gestures" {
         s.record_gestures
-    } else if key == "autoCapsBox" || key == "auto_caps" {
+    } else if canonical == "auto_caps" {
         s.auto_caps
-    } else if key == "swipeLeft" || key == "swipe_left" {
+    } else if canonical == "swipe_left" {
         s.swipe_left
-    } else if key == "swipeRightToAddSpace" || key == "swipe_right_add_space" {
+    } else if canonical == "swipe_right_add_space" {
         s.swipe_right_add_space
-    } else if key == "holdSwipeDelete" || key == "hold_swipe_delete" {
+    } else if canonical == "hold_swipe_delete" {
         s.hold_swipe_delete
-    } else if key == "auto_learn" {
+    } else if canonical == "auto_learn" {
         s.auto_learn
-    } else if key == "swipe_typing" {
+    } else if canonical == "swipe_typing" {
         s.swipe_typing
-    } else if key == "slide_modifiers" {
+    } else if canonical == "slide_modifiers" {
         s.slide_modifiers
-    } else if key == "doubleSpaceTapAddsPunctuation" || key == "double_space_period" {
+    } else if canonical == "double_space_period" {
         s.double_space_period
-    } else if key == "multipleSpaceTapAddsPunctuation" || key == "multipleSpaceTapAddsPunct" || key == "multiple_space_punct" {
+    } else if canonical == "multiple_space_punct" {
         s.multiple_space_punct
-    } else if key == "autocorrect" || key == "auto_correct" {
+    } else if canonical == "autocorrect" {
         s.autocorrect
-    } else if key == "autocorrectPunct_key" || key == "autocorrect_after_punctuation" {
+    } else if canonical == "autocorrect_after_punctuation" {
         s.autocorrect_after_punctuation
-    } else if key == "smartSpace" || key == "smart_space" {
+    } else if canonical == "smart_space" {
         s.smart_space
-    } else if key == "backspaceUndoAutoCorrection" || key == "backspace_undo_autocorrection" {
+    } else if canonical == "backspace_undo_autocorrection" {
         s.backspace_undo_autocorrection
-    } else if key == "offline" {
+    } else if canonical == "offline" {
         s.offline
-    } else if key == "flag_clipboard_pro" {
+    } else if canonical == "flag_clipboard_pro" {
         s.flag_clipboard_pro
-    } else if key == "flag_candidate_popover" {
+    } else if canonical == "flag_candidate_popover" {
         s.flag_candidate_popover
-    } else if key == "flag_one_handed" {
+    } else if canonical == "flag_one_handed" {
         s.flag_one_handed
-    } else if key == "flag_incognito" {
+    } else if canonical == "flag_incognito" {
         s.flag_incognito
-    } else if key == "flag_emoji_search_split" {
+    } else if canonical == "flag_emoji_search_split" {
         s.flag_emoji_search_split
-    } else if key == "flag_emoji_search_row" {
+    } else if canonical == "flag_emoji_search_row" {
         s.flag_emoji_search_row
-    } else if key == "flag_haptic_ticks" {
+    } else if canonical == "flag_haptic_ticks" {
         s.flag_haptic_ticks
     } else {
         false
@@ -147,59 +184,63 @@ pub fn Settings.on(s: Settings, key: str) -> bool {
 
 /// Set a boolean setting by key; returns false if the key is unknown.
 pub fn Settings.set_bool(mut s: Settings, key: str, value: bool) -> bool {
-    if key == "next_word_predictions" {
+    let canonical = canonical_bool_key(key)
+    if canonical.is_empty() {
+        return false
+    }
+    if canonical == "next_word_predictions" {
         s.next_word_predictions = value
-    } else if key == "emoji_suggestions" {
+    } else if canonical == "emoji_suggestions" {
         s.emoji_suggestions = value
-    } else if key == "clipboard_suggestions" {
+    } else if canonical == "clipboard_suggestions" {
         s.clipboard_suggestions = value
-    } else if key == "auto_yo" {
+    } else if canonical == "auto_yo" {
         s.auto_yo = value
-    } else if key == "typo_guard" {
+    } else if canonical == "typo_guard" {
         s.typo_guard = value
-    } else if key == "record_gestures" {
+    } else if canonical == "record_gestures" {
         s.record_gestures = value
-    } else if key == "autoCapsBox" || key == "auto_caps" {
+    } else if canonical == "auto_caps" {
         s.auto_caps = value
-    } else if key == "swipeLeft" || key == "swipe_left" {
+    } else if canonical == "swipe_left" {
         s.swipe_left = value
-    } else if key == "swipeRightToAddSpace" || key == "swipe_right_add_space" {
+    } else if canonical == "swipe_right_add_space" {
         s.swipe_right_add_space = value
-    } else if key == "holdSwipeDelete" || key == "hold_swipe_delete" {
+    } else if canonical == "hold_swipe_delete" {
         s.hold_swipe_delete = value
-    } else if key == "auto_learn" {
+    } else if canonical == "auto_learn" {
         s.auto_learn = value
-    } else if key == "swipe_typing" {
+    } else if canonical == "swipe_typing" {
         s.swipe_typing = value
-    } else if key == "slide_modifiers" {
+    } else if canonical == "slide_modifiers" {
         s.slide_modifiers = value
-    } else if key == "doubleSpaceTapAddsPunctuation" || key == "double_space_period" {
+    } else if canonical == "double_space_period" {
         s.double_space_period = value
-    } else if key == "multipleSpaceTapAddsPunctuation" || key == "multipleSpaceTapAddsPunct" || key == "multiple_space_punct" {
+    } else if canonical == "multiple_space_punct" {
         s.multiple_space_punct = value
-    } else if key == "autocorrect" || key == "auto_correct" {
+    } else if canonical == "autocorrect" {
         s.autocorrect = value
-    } else if key == "autocorrectPunct_key" || key == "autocorrect_after_punctuation" {
+    } else if canonical == "autocorrect_after_punctuation" {
         s.autocorrect_after_punctuation = value
-    } else if key == "smartSpace" || key == "smart_space" {
+    } else if canonical == "smart_space" {
         s.smart_space = value
-    } else if key == "backspaceUndoAutoCorrection" || key == "backspace_undo_autocorrection" {
+    } else if canonical == "backspace_undo_autocorrection" {
         s.backspace_undo_autocorrection = value
-    } else if key == "offline" {
+    } else if canonical == "offline" {
         s.offline = value
-    } else if key == "flag_clipboard_pro" {
+    } else if canonical == "flag_clipboard_pro" {
         s.flag_clipboard_pro = value
-    } else if key == "flag_candidate_popover" {
+    } else if canonical == "flag_candidate_popover" {
         s.flag_candidate_popover = value
-    } else if key == "flag_one_handed" {
+    } else if canonical == "flag_one_handed" {
         s.flag_one_handed = value
-    } else if key == "flag_incognito" {
+    } else if canonical == "flag_incognito" {
         s.flag_incognito = value
-    } else if key == "flag_emoji_search_split" {
+    } else if canonical == "flag_emoji_search_split" {
         s.flag_emoji_search_split = value
-    } else if key == "flag_emoji_search_row" {
+    } else if canonical == "flag_emoji_search_row" {
         s.flag_emoji_search_row = value
-    } else if key == "flag_haptic_ticks" {
+    } else if canonical == "flag_haptic_ticks" {
         s.flag_haptic_ticks = value
     } else {
         return false
@@ -207,7 +248,6 @@ pub fn Settings.set_bool(mut s: Settings, key: str, value: bool) -> bool {
     true
 }
 
-/// Names of all toggleable settings in UI order (WaveSettings.KEYS + typing).
 pub fn bool_keys() -> Vec<str> {
     let out: Vec<str> = []
     out.push("next_word_predictions")
