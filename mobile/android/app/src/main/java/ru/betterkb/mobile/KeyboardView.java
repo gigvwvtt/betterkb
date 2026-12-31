@@ -2998,9 +2998,9 @@ public class KeyboardView extends View {
             float gridBottom = gridTop + (panelBottom - gridTop) * 0.46f;
             int cols = 6;
             int per = 12;
-            int rows = 2;
+            int gridRows = 2;
             float cellW = (width - 12f * density) / cols;
-            float cellH = (gridBottom - gridTop) / rows;
+            float cellH = (gridBottom - gridTop) / gridRows;
             int start = emojiPage * per;
             int color = readableOn(panelKeyBg(theme, surface, darkSurface), theme.keyFg, theme);
             textPaint.setTypeface(Typeface.DEFAULT);
@@ -3024,7 +3024,7 @@ public class KeyboardView extends View {
             float keysBottom = panelBottom;
             int rowsCount = 4;
             float rowH = (keysBottom - keysTop) / rowsCount;
-            String[] rows = emojiSearchLang == 0
+            String[] letterRows = emojiSearchLang == 0
                     ? new String[]{"йцукенгшщзх", "фывапролджэ", "ячсмитьбю"}
                     : new String[]{"qwertyuiop", "asdfghjkl", "zxcvbnm"};
             int kbBg = panelKeyBg(theme, surface, darkSurface);
@@ -3032,7 +3032,7 @@ public class KeyboardView extends View {
             int kbFg = readableOn(kbBg, theme.keyFg, theme);
             int btnFg = readableOn(btnBg, theme.buttonFg, theme);
             for (int row = 0; row < 3; row++) {
-                String chars = rows[row];
+                String chars = letterRows[row];
                 int n = chars.length();
                 float cw = (width - 4f * density) / n;
                 for (int i = 0; i < n; i++) {

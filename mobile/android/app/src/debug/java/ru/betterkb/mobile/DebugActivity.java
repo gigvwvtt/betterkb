@@ -164,16 +164,6 @@ public class DebugActivity extends Activity {
             }
 
             @Override
-            public void onOpenEmoji() {
-                UiDialogs.showEmoji(DebugActivity.this, keyboardView);
-            }
-
-            @Override
-            public void onOpenClipboard() {
-                UiDialogs.showClipboard(DebugActivity.this, keyboardView);
-            }
-
-            @Override
             public void onOpenEditor() {
                 UiDialogs.showEditor(DebugActivity.this, keyboardView);
             }
