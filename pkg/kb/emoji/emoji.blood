@@ -76,7 +76,7 @@ pub fn load_index(text: str) -> EmojiIndex {
         let tab = line.find("\t") ?? line.len()
         let emoji = line[0..tab].clone()
         let rest: view str = if tab < line.len() { line[tab + 1..] } else { "" }
-        let low = ""
+        let low = std.text.with_capacity(rest.len())
         let kws: Vec<str> = []
         let cur = ""
         for c in rest.chars() {
