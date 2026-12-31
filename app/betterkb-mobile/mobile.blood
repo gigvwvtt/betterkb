@@ -324,7 +324,7 @@ pub fn bkb_open(data_dir: [u8], lang_raw: [u8]) -> u64 {
         }
         let st = kb.settings.defaults()
         st.language = lang_code(parse_lang(lang_s))
-        let k = kb.keyboard.load(dir, st) catch {
+        let k = kb.keyboard.load_lazy(dir, st) catch {
             std.sys.IoError { .. } => return 0,
             std.Malformed { .. } => return 0,
         }
@@ -347,13 +347,17 @@ pub fn bkb_import_state(h: u64, text_raw: [u8]) -> u64 {
         .Some(v) => v,
         .None => return 0,
     }
-    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
-        if kb.persist.apply(mut e.k, text.clone()) {
-            1
-        } else {
-            0
-        }
-    })
+    provide { std.sys.Host } {
+        std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+            if kb.persist.apply(mut e.k, text.clone()) {
+                let l = e.k.lang
+                kb.keyboard.ensure_next_model(mut e.k, l)
+                1
+            } else {
+                0
+            }
+        })
+    }
 }
 
 /// Drop transient engine history/caches under memory pressure.
@@ -550,23 +554,29 @@ pub fn bkb_set_lang(h: u64, lang_raw: [u8]) -> u64 {
         .Some(v) => parse_lang(v),
         .None => return 0,
     }
-    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
-        kb.keyboard.set_language(mut e.k, l)
-        1
-    })
+    provide { std.sys.Host } {
+        std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+            kb.keyboard.ensure_next_model(mut e.k, l)
+            kb.keyboard.set_language(mut e.k, l)
+            1
+        })
+    }
 }
 
 /// Switch between Russian and English.
 @export("bkb_toggle_lang")
 pub fn bkb_toggle_lang(h: u64) -> u64 {
-    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
-        let next: kb.lang.Lang = match e.k.lang {
-            .Ru => .En,
-            .En => .Ru,
-        }
-        kb.keyboard.set_language(mut e.k, next)
-        1
-    })
+    provide { std.sys.Host } {
+        std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+            let next: kb.lang.Lang = match e.k.lang {
+                .Ru => .En,
+                .En => .Ru,
+            }
+            kb.keyboard.ensure_next_model(mut e.k, next)
+            kb.keyboard.set_language(mut e.k, next)
+            1
+        })
+    }
 }
 
 /// Replace the whole editor text (used to sync with the host input connection).

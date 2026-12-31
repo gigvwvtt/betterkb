@@ -19,6 +19,7 @@ import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
+import android.view.accessibility.AccessibilityManager;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -95,6 +96,10 @@ public class KeyboardView extends View {
     private String lastLayoutKey = "";
     private int themeIndex = 0;
     private AudioManager audio;
+    private AccessibilityManager accessibilityManager;
+    private String candidateAnimKey = "";
+    private long candidateAnimStart = 0L;
+    private static final long CANDIDATE_ANIM_MS = 120L;
 
     private int downKeyIndex = -1;
     private int pressedKeyIndex = -1;
@@ -164,6 +169,9 @@ public class KeyboardView extends View {
         strokePaint.setStyle(Paint.Style.STROKE);
         touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
         setFocusable(false);
+        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+        setContentDescription("Клавиатура betterkb");
+        accessibilityManager = (AccessibilityManager) context.getSystemService(Context.ACCESSIBILITY_SERVICE);
         tracePaint.setStyle(Paint.Style.STROKE);
         tracePaint.setStrokeCap(Paint.Cap.ROUND);
         tracePaint.setStrokeJoin(Paint.Join.ROUND);
@@ -259,6 +267,7 @@ public class KeyboardView extends View {
         {
             candidatesListener = () -> {
                 if (!isReady()) return;
+                updateAccessibilitySummary();
                 invalidate();
             };
             engine.addOnCandidatesRefreshed(candidatesListener);
@@ -476,9 +485,52 @@ public class KeyboardView extends View {
             lastText = now;
             if (listener != null) listener.onTextChanged(now);
         }
+        updateAccessibilitySummary();
         invalidate();
         long ms = elapsedMs(t0);
         if (ms >= 4) logPerf("afterChange " + ms + "ms");
+    }
+
+    private void updateAccessibilitySummary() {
+        if (engine == null || !engine.isOpen()) return;
+        StringBuilder sb = new StringBuilder("Клавиатура betterkb");
+        if (engine.hasContextFix()) {
+            sb.append(". Исправление: ").append(engine.contextFixOld())
+                    .append(" на ").append(engine.contextFixNew());
+        }
+        List<String> cs = engine.candidates();
+        if (!cs.isEmpty()) {
+            sb.append(". Подсказки: ");
+            int n = Math.min(3, cs.size());
+            for (int i = 0; i < n; i++) {
+                if (i > 0) sb.append(", ");
+                sb.append(cs.get(i));
+            }
+        }
+        setContentDescription(sb.toString());
+    }
+
+    private boolean touchExplorationEnabled() {
+        return accessibilityManager != null && accessibilityManager.isTouchExplorationEnabled();
+    }
+
+    private void announceKey(Engine.Key key) {
+        if (!touchExplorationEnabled() || key == null) return;
+        if (key.kind == 5) {
+            announceForAccessibility("Пробел");
+        } else if (key.kind == 6) {
+            announceForAccessibility("Удалить");
+        } else if (key.kind == 3) {
+            announceForAccessibility("Ввод");
+        } else if (key.kind == 13) {
+            announceForAccessibility("Эмодзи и действия");
+        } else if (key.kind == 1) {
+            String label = engine != null && engine.shiftActive()
+                    ? key.label.toUpperCase(Locale.forLanguageTag("ru-RU")) : key.label;
+            announceForAccessibility(label);
+        } else if (key.kind == 14) {
+            announceForAccessibility(key.label);
+        }
     }
 
     private void feedback() {
@@ -752,6 +804,21 @@ public class KeyboardView extends View {
         int selectedColor = ThemeRoles.candidateColor(theme.selectedFg, theme.keyFg, surface, darkSurface);
         int suggestionColor = ThemeRoles.candidateColor(theme.suggestionFg, theme.keyFg, surface, darkSurface);
         List<String> candidates = engine.candidates();
+        StringBuilder animBuilder = new StringBuilder();
+        for (String c : candidates) animBuilder.append('\u0001').append(c);
+        if (engine.hasContextFix()) {
+            animBuilder.append('\u0002').append(engine.contextFixOld())
+                    .append('\u0003').append(engine.contextFixNew());
+        }
+        String newAnimKey = animBuilder.toString();
+        long now = SystemClock.uptimeMillis();
+        if (!newAnimKey.equals(candidateAnimKey)) {
+            candidateAnimKey = newAnimKey;
+            candidateAnimStart = now;
+        }
+        float animT = Math.min(1f, (now - candidateAnimStart) / (float) CANDIDATE_ANIM_MS);
+        if (animT < 1f) postInvalidateOnAnimation();
+        int animAlpha = Math.round(0.45f * 255f + 0.55f * 255f * animT);
         for (int i = 0; i < candidates.size() && i < 6; i++) {
             String c = candidates.get(i);
             if (c == null || c.isEmpty()) continue;
@@ -763,6 +830,7 @@ public class KeyboardView extends View {
             RectF r = new RectF(cx, top, cx + cw, bottom);
             candidateRects.add(r);
             textPaint.setColor(i == 0 ? selectedColor : suggestionColor);
+            textPaint.setAlpha(animAlpha);
             canvas.save();
             canvas.clipRect(r.left + 8f * density, r.top, r.right - 8f * density, r.bottom);
             drawCenteredLeft(canvas, c, r.left + 11f * density, r.centerY(), textPaint);
@@ -787,12 +855,14 @@ public class KeyboardView extends View {
                 fill.setColor(pill);
                 canvas.drawRoundRect(r, radius, radius, fill);
                 textPaint.setColor(readableOn(pill, theme.actionFg, theme));
+                textPaint.setAlpha(animAlpha);
                 canvas.save();
                 canvas.clipRect(r.left + 6f * density, r.top, r.right - 6f * density, r.bottom);
                 drawCenteredLeft(canvas, fixLabel, r.left + 10f * density, r.centerY(), textPaint);
                 canvas.restore();
             }
         }
+        textPaint.setAlpha(255);
     }
 
     private boolean extensionsActive(String action) {
@@ -1331,6 +1401,10 @@ public class KeyboardView extends View {
         if (engine.hasContextFix() && contextFixRect.contains(x, y)) {
             contextFixPressed = true;
             feedback();
+            if (touchExplorationEnabled()) {
+                announceForAccessibility("Исправить " + engine.contextFixOld()
+                        + " на " + engine.contextFixNew());
+            }
             invalidate();
             return true;
         }
@@ -1339,7 +1413,10 @@ public class KeyboardView extends View {
         downCandidateText = "";
         if (ci >= 0) {
             List<String> cs = engine.candidates();
-            if (ci < cs.size()) downCandidateText = cs.get(ci);
+            if (ci < cs.size()) {
+                downCandidateText = cs.get(ci);
+                if (touchExplorationEnabled()) announceForAccessibility(downCandidateText);
+            }
             feedback();
             final int key = ci;
             longPressCandidate = () -> {
@@ -1370,6 +1447,7 @@ public class KeyboardView extends View {
         if (downKeyIndex < 0) return;
         Engine.Key k = engine.layout().keys.get(downKeyIndex);
         feedbackFor(k);
+        announceKey(k);
         if (k.kind == 1) {
             addTracePoint(toLayoutX(x), toLayoutY(y));
         }
