@@ -254,6 +254,8 @@ pub fn state_json(k: kb.keyboard.Keyboard) -> str {
     out.push(if t.prefers_no_space_shape { "true" } else { "false" })
     out.push(",\"companion\":")
     out.push(json_quote(t.companion.clone()))
+    out.push(",\"companion_is_dark\":")
+    out.push(if t.companion_is_dark { "true" } else { "false" })
     out.push("}}")
     out
 }
@@ -674,6 +676,8 @@ pub fn bkb_themes(h: u64, mut out: [u8]) -> u64 {
             o.push(if t.prefers_no_space_shape { "true" } else { "false" })
             o.push(",\"companion\":")
             o.push(json_quote(t.companion.clone()))
+            o.push(",\"companion_is_dark\":")
+            o.push(if t.companion_is_dark { "true" } else { "false" })
             o.push("}")
             i += 1
         }
