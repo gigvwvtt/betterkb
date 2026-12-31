@@ -102,6 +102,30 @@ bash mobile/build.sh --all
 | `mobile\build.ps1` / `mobile/build.sh --debug` | `build\betterkb-mobile-debug.apk` | dev-ключ `betterkb-dev.keystore`, `android:debuggable` |
 | `mobile\build.ps1 -Release` / `mobile/build.sh --release` | `build\betterkb-mobile-release.apk` | dev-ключ `betterkb-dev.keystore` (устанавливается напрямую, но не для публикации в магазинах) |
 
+`mobile/build.sh` дополнительно принимает `--abi <abi>`, `--version-name <name>`
+и `--version-code <n>` (и `--list-abis`). С `--abi` APK получает имя с ABI:
+`build/betterkb-mobile-release-arm64-v8a.apk`. Без `--abi` сохраняются старые
+имена. `build.gradle` принимает override-свойства `-PbetterkbVersionName` и
+`-PbetterkbVersionCode`, значения по умолчанию — `0.1.0` / `1`.
+
+### Ручной релизный workflow (GitHub Actions)
+
+Файл `.github/workflows/android-release.yml` лежит в default-ветке `main` (иначе
+ручной `workflow_dispatch` не появляется в UI) и по умолчанию собирает код из
+`dev`. Запуск: Actions → **Android Release** → **Run workflow**.
+
+Входные параметры: `source_ref` (ветка/тег/коммит, по умолчанию `dev`),
+`version_name` (`0.1.0`), `version_code` (`1`), `tag` (необязательный тег
+GitHub Release; пусто — только artifacts) и `prerelease`.
+
+Workflow собирает release-APK для каждого ABI из матрицы (сейчас только
+`arm64-v8a`: Blood поддерживает лишь цель `android-arm64`), проверяет наличие
+`lib/<abi>/libbetterkb_core.so`, `libbetterkb_jni.so` и подпись через
+`apksigner`, выкладывает artifacts `betterkb-release-<abi>`. Если задан `tag`,
+создаётся или обновляется GitHub Release с APK и `SHA256SUMS`. Для подключения
+следующих ABI нужно добавить строку в матрицу workflow и маппинг target/clang
+в `mobile/build.sh`.
+
 Что делает `mobile/build.ps1`:
 
 1. Находит SDK, NDK и задаёт `BLOOD_CC` = NDK `clang.exe`.
