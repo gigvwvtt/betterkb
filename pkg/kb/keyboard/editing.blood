@@ -116,3 +116,31 @@ pub fn cursor_move(mut k: Keyboard, action: str) -> bool {
     k.kept_typed = .None
     true
 }
+
+fn reset_text_buffer(mut k: Keyboard, text: str) {
+    k.swipe = .None
+    k.previous_word = .None
+    k.has_autocorrect = false
+    k.candidate_kind = .None
+    k.candidates.clear()
+    k.editor.clear()
+    if !text.is_empty() {
+        k.editor.insert(text.clone())
+    }
+    k.word_tap_x.clear()
+    k.word_tap_y.clear()
+}
+
+/// Replace the editor buffer from host text sync and refresh candidates.
+pub fn set_text(mut k: Keyboard, text: str) {
+    reset_text_buffer(mut k, text)
+    refresh_candidates(mut k)
+}
+
+/// Same as set_text, with candidate refresh deferred until the sync completes.
+pub fn set_text_deferred(mut k: Keyboard, text: str) {
+    k.defer_candidates = true
+    reset_text_buffer(mut k, text)
+    refresh_candidates(mut k)
+    k.defer_candidates = false
+}
