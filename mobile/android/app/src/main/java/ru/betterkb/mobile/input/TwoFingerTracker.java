@@ -145,6 +145,10 @@ public final class TwoFingerTracker {
         extraPointers = true;
     }
 
+    public boolean isTapLike(float slop) {
+        return detailed && !extraPointers && maxMove0 <= slop && maxMove1 <= slop;
+    }
+
     public float dx() {
         return lastDx;
     }
