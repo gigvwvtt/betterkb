@@ -396,16 +396,36 @@ fn spatial_suggest_dict(d: kb.dictionary.Dict, mat: SpatialMatrix, word: str, ma
     out
 }
 
+fn spatial_suggest_for(k: Keyboard, mat: SpatialMatrix, word: str, max: u64, max_dist: u64, scan_limit: u64) -> Vec<(str, u64)> {
+    match k.lang {
+        .Ru => spatial_suggest_dict(k.ru_dict, mat, word, max, max_dist, scan_limit)
+        .En => spatial_suggest_dict(k.en_dict, mat, word, max, max_dist, scan_limit)
+    }
+}
+
 /// Fuzzy suggestions ranked by layout-weighted edit cost then frequency.
 /// `scan_limit` caps entries scanned per length bucket; 0 scans whole buckets.
-pub fn spatial_suggest(mut k: Keyboard, word: str, max: u64, max_dist: u64, scan_limit: u64) -> Vec<(str, u64)> {
+pub fn spatial_suggest(k: Keyboard, word: str, max: u64, max_dist: u64, scan_limit: u64) -> Vec<(str, u64)> {
+    if spatial_cache_matches(k) {
+        match k.spatial_cache {
+            .Some(c) => return spatial_suggest_for(k, c.matrix, word, max, max_dist, scan_limit),
+            .None => {}
+        }
+    }
+    let l = layout(k)
+    let mat = match k.lang {
+        .Ru => spatial_matrix(k.ru_dict, l),
+        .En => spatial_matrix(k.en_dict, l),
+    }
+    spatial_suggest_for(k, mat, word, max, max_dist, scan_limit)
+}
+
+/// Cached variant used by keyboard candidate, autocorrect and previous-word paths.
+fn spatial_suggest_cached(mut k: Keyboard, word: str, max: u64, max_dist: u64, scan_limit: u64) -> Vec<(str, u64)> {
     ensure_spatial_cache(mut k)
     let mat = match k.spatial_cache {
         .Some(c) => c.matrix,
         .None => return [],
     }
-    match k.lang {
-        .Ru => spatial_suggest_dict(k.ru_dict, mat, word, max, max_dist, scan_limit)
-        .En => spatial_suggest_dict(k.en_dict, mat, word, max, max_dist, scan_limit)
-    }
+    spatial_suggest_for(k, mat, word, max, max_dist, scan_limit)
 }

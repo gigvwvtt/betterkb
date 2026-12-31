@@ -708,7 +708,7 @@ test "spatial cache rebuilds across language, layout and user-word changes" {
         let _ = st.set_bool("autoCapsBox", false)
         let k = kb.keyboard.load("data", st)?
         kb.keyboard.set_language(mut k, .Ru)
-        let ru = kb.keyboard.spatial_suggest(mut k, "веером", 8, 2, SPATIAL_SCAN_LIMIT)
+        let ru = kb.keyboard.spatial_suggest_cached(mut k, "веером", 8, 2, SPATIAL_SCAN_LIMIT)
         let saw_ru = false
         for pair in ru {
             if pair.0 == "вечером" {
@@ -722,7 +722,7 @@ test "spatial cache rebuilds across language, layout and user-word changes" {
         }
 
         kb.keyboard.set_language(mut k, .En)
-        let en = kb.keyboard.spatial_suggest(mut k, "jrtboard", 8, 2, SPATIAL_SCAN_LIMIT)
+        let en = kb.keyboard.spatial_suggest_cached(mut k, "jrtboard", 8, 2, SPATIAL_SCAN_LIMIT)
         let saw_en = false
         for pair in en {
             if pair.0 == "keyboard" {
@@ -737,7 +737,7 @@ test "spatial cache rebuilds across language, layout and user-word changes" {
 
         kb.keyboard.set_language(mut k, .Ru)
         kb.keyboard.set_phonetic(mut k, true)
-        let phon = kb.keyboard.spatial_suggest(mut k, "веером", 8, 2, SPATIAL_SCAN_LIMIT)
+        let phon = kb.keyboard.spatial_suggest_cached(mut k, "веером", 8, 2, SPATIAL_SCAN_LIMIT)
         assert phon.len() > 0
         match k.spatial_cache {
             .Some(c) => assert c.phonetic && c.lang == .Ru
@@ -748,7 +748,7 @@ test "spatial cache rebuilds across language, layout and user-word changes" {
         kb.keyboard.add_user_word(mut k, "вееромй")
         assert k.ru_dict.lookup("вееромй") is .Some(_)
         assert k.ru_dict.entries[k.ru_dict.lookup("вееромй") ?? 0].len == 7
-        let with_user = kb.keyboard.spatial_suggest(mut k, "вееромй", 8, 2, 0)
+        let with_user = kb.keyboard.spatial_suggest_cached(mut k, "вееромй", 8, 2, 0)
         let saw_user = false
         for pair in with_user {
             if pair.0 == "вееромй" {
@@ -757,7 +757,7 @@ test "spatial cache rebuilds across language, layout and user-word changes" {
         }
         assert saw_user
         assert kb.keyboard.remove_user_word(mut k, "вееромй")
-        let without_user = kb.keyboard.spatial_suggest(mut k, "вееромй", 8, 2, 0)
+        let without_user = kb.keyboard.spatial_suggest_cached(mut k, "вееромй", 8, 2, 0)
         let saw_removed = false
         for pair in without_user {
             if pair.0 == "вееромй" {
@@ -765,5 +765,18 @@ test "spatial cache rebuilds across language, layout and user-word changes" {
             }
         }
         assert !saw_removed
+
+        kb.keyboard.set_language(mut k, .En)
+        kb.keyboard.set_variant(mut k, "twitter")
+        let tw = kb.keyboard.spatial_suggest_cached(mut k, "jrtboard", 8, 2, SPATIAL_SCAN_LIMIT)
+        assert tw.len() > 0
+        match k.spatial_cache {
+            .Some(c) => assert c.lang == .En && c.variant == "twitter"
+            .None => assert(false),
+        }
+        kb.keyboard.trim_memory(mut k)
+        assert k.spatial_cache is .None
+        let after_trim = kb.keyboard.spatial_suggest_cached(mut k, "jrtboard", 8, 2, SPATIAL_SCAN_LIMIT)
+        assert after_trim.len() > 0
     }
 }

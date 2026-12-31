@@ -72,7 +72,7 @@ fn build_previous_candidates(k: Keyboard, original: str, pre: Vec<str>) -> Vec<s
     let out: Vec<str> = []
     let lows: Vec<str> = []
     let orig_lc = kb.text.lower(original)
-    if !original.is_empty() && k.blocked.is_available(original.clone(), k.user_words) {
+    if !original.is_empty() && word_allowed(k, original) {
         out.push(original.clone())
         lows.push(orig_lc.clone())
     }
@@ -81,7 +81,7 @@ fn build_previous_candidates(k: Keyboard, original: str, pre: Vec<str>) -> Vec<s
             continue
         }
         let lc = kb.text.lower(c.clone())
-        if lc == orig_lc || !k.blocked.is_available(c.clone(), k.user_words) {
+        if lc == orig_lc || !word_allowed(k, c) {
             continue
         }
         let exists = false
@@ -191,7 +191,7 @@ pub fn cycle_previous_word(mut k: Keyboard, delta: i32) -> bool {
         let raw = mut_s.candidates[mut_idx.to_u64()].clone()
         if starts_with_letter(raw.clone())
                 && kb.text.lower(raw.clone()) != cur_lc
-                && k.blocked.is_available(raw.clone(), k.user_words) {
+                && word_allowed(k, raw) {
             let chosen = previous_word_case(mut_s.original, raw)
             if chosen != mut_s.current {
                 mut_found = true
