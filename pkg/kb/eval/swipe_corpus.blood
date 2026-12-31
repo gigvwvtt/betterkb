@@ -182,7 +182,7 @@ fn make_case(l: kb.swipe.SwipeLayout, lang: str, category: str, kind: SwipeCaseK
                 kind: kind,
                 variant: variant,
                 word: word.clone(),
-                expected: expected,
+                expected: expected.clone(),
                 xs: tr.0,
                 ys: tr.1,
             })

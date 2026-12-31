@@ -5,10 +5,10 @@ namespace kb.swipe
 
 fn eval_build_cases(lang: str, d: kb.dictionary.Dict, l: kb.swipe.SwipeLayout) -> Vec<kb.eval.SwipeCase> {
     let out: Vec<kb.eval.SwipeCase> = []
-    for c in kb.eval.swipe_curated_cases(lang, l) {
+    for c in move kb.eval.swipe_curated_cases(lang, l) {
         out.push(c)
     }
-    for c in kb.eval.swipe_dictionary_cases(lang, d, l) {
+    for c in move kb.eval.swipe_dictionary_cases(lang, d, l) {
         out.push(c)
     }
     out
