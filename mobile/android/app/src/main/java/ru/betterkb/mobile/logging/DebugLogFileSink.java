@@ -62,6 +62,7 @@ public final class DebugLogFileSink implements LogSink {
             }
             String day = LogFormatter.dayFor(nowMs);
             File active = activeFile(day);
+            if (active.isDirectory()) return false;
             long bytes = safe.getBytes(StandardCharsets.UTF_8).length + 1L;
             if (active.length() > 0L && active.length() + bytes > maxFileBytes) {
                 rotate(day);
