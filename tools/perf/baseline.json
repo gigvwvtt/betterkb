@@ -1,0 +1,353 @@
+{
+  "schema": 1,
+  "generated_utc": "2026-12-31T04:45:31+00:00",
+  "meta": {
+    "binary": "build/betterkb",
+    "platform": "Linux-7.3.11-arch1-2-x86_64-with-glibc2.44",
+    "machine": "x86_64",
+    "processor": "unknown",
+    "cpu_count": 8,
+    "python": "3.14.10",
+    "repeats": 7,
+    "warmup": 1,
+    "method": "process=CLI wall clock incl. data load; in_process=per-iteration ns/iters from betterkb bench"
+  },
+  "scenarios": {
+    "startup_version": {
+      "kind": "process",
+      "unit": "ms",
+      "description": "minimal CLI process startup (no data load)",
+      "ms": {
+        "repeats": 7,
+        "median_ms": 0.88043,
+        "p95_ms": 1.96756,
+        "min_ms": 0.74723,
+        "max_ms": 1.96756
+      },
+      "samples_ms": [
+        1.08614,
+        0.79291,
+        0.78915,
+        1.18801,
+        1.96756,
+        0.88043,
+        0.74723
+      ]
+    },
+    "engine_load_next_word": {
+      "kind": "process",
+      "unit": "ms",
+      "description": "CLI startup, keyboard/data load, next-word candidates",
+      "ms": {
+        "repeats": 7,
+        "median_ms": 499.26849,
+        "p95_ms": 502.91475,
+        "min_ms": 489.22553,
+        "max_ms": 502.91475
+      },
+      "samples_ms": [
+        502.91475,
+        498.91046,
+        496.84246,
+        489.22553,
+        502.39609,
+        501.50077,
+        499.26849
+      ]
+    },
+    "cli_autocorrect_veerom": {
+      "kind": "process",
+      "unit": "ms",
+      "description": "CLI startup, data load, autocorrect веером -> вечером",
+      "ms": {
+        "repeats": 7,
+        "median_ms": 500.04829,
+        "p95_ms": 520.90074,
+        "min_ms": 492.0216,
+        "max_ms": 520.90074
+      },
+      "samples_ms": [
+        520.90074,
+        518.64981,
+        492.0216,
+        500.04829,
+        497.19671,
+        497.96892,
+        504.21411
+      ]
+    },
+    "cli_layout_ru": {
+      "kind": "process",
+      "unit": "ms",
+      "description": "CLI startup, keyboard load, RU layout rendering",
+      "ms": {
+        "repeats": 7,
+        "median_ms": 521.64702,
+        "p95_ms": 542.05741,
+        "min_ms": 495.75303,
+        "max_ms": 542.05741
+      },
+      "samples_ms": [
+        537.57513,
+        525.97226,
+        542.05741,
+        521.64702,
+        514.89455,
+        499.26053,
+        495.75303
+      ]
+    },
+    "tap_typing_deferred_candidates": {
+      "kind": "in_process",
+      "unit": "ms",
+      "description": "per-iteration engine time inside betterkb bench (verified)",
+      "ms": {
+        "repeats": 7,
+        "median_ms": 0.08088,
+        "p95_ms": 0.12013,
+        "min_ms": 0.07135,
+        "max_ms": 0.12013
+      },
+      "samples_ms": [
+        0.08712,
+        0.08218,
+        0.07135,
+        0.12013,
+        0.07432,
+        0.08088,
+        0.0794
+      ]
+    },
+    "tap_typing_eager_candidates": {
+      "kind": "in_process",
+      "unit": "ms",
+      "description": "per-iteration engine time inside betterkb bench (verified)",
+      "ms": {
+        "repeats": 7,
+        "median_ms": 0.20704,
+        "p95_ms": 0.21674,
+        "min_ms": 0.19631,
+        "max_ms": 0.21674
+      },
+      "samples_ms": [
+        0.19631,
+        0.19914,
+        0.21674,
+        0.20853,
+        0.21265,
+        0.20704,
+        0.19837
+      ]
+    },
+    "candidate_refresh": {
+      "kind": "in_process",
+      "unit": "ms",
+      "description": "per-iteration engine time inside betterkb bench (verified)",
+      "ms": {
+        "repeats": 7,
+        "median_ms": 0.02728,
+        "p95_ms": 0.03621,
+        "min_ms": 0.02636,
+        "max_ms": 0.03621
+      },
+      "samples_ms": [
+        0.02636,
+        0.02728,
+        0.03621,
+        0.02725,
+        0.02706,
+        0.0274,
+        0.02898
+      ]
+    },
+    "autocorrect_veerom": {
+      "kind": "in_process",
+      "unit": "ms",
+      "description": "per-iteration engine time inside betterkb bench (verified)",
+      "ms": {
+        "repeats": 7,
+        "median_ms": 0.9569,
+        "p95_ms": 1.07776,
+        "min_ms": 0.93376,
+        "max_ms": 1.07776
+      },
+      "samples_ms": [
+        0.95288,
+        0.9569,
+        0.93376,
+        1.07776,
+        0.96641,
+        0.93522,
+        0.9633
+      ]
+    },
+    "swipe_rabota": {
+      "kind": "in_process",
+      "unit": "ms",
+      "description": "per-iteration engine time inside betterkb bench (verified)",
+      "ms": {
+        "repeats": 7,
+        "median_ms": 10.73801,
+        "p95_ms": 11.13681,
+        "min_ms": 10.20847,
+        "max_ms": 11.13681
+      },
+      "samples_ms": [
+        10.73801,
+        10.69699,
+        11.13681,
+        10.77024,
+        11.06086,
+        10.20847,
+        10.40593
+      ]
+    },
+    "swipe_privet": {
+      "kind": "in_process",
+      "unit": "ms",
+      "description": "per-iteration engine time inside betterkb bench (verified)",
+      "ms": {
+        "repeats": 7,
+        "median_ms": 12.142,
+        "p95_ms": 13.77702,
+        "min_ms": 11.80546,
+        "max_ms": 13.77702
+      },
+      "samples_ms": [
+        11.80546,
+        12.12874,
+        12.78396,
+        12.142,
+        12.81105,
+        12.02487,
+        13.77702
+      ]
+    },
+    "swipe_mama": {
+      "kind": "in_process",
+      "unit": "ms",
+      "description": "per-iteration engine time inside betterkb bench (verified)",
+      "ms": {
+        "repeats": 7,
+        "median_ms": 6.2473,
+        "p95_ms": 6.84598,
+        "min_ms": 6.06129,
+        "max_ms": 6.84598
+      },
+      "samples_ms": [
+        6.1101,
+        6.31536,
+        6.70618,
+        6.12346,
+        6.2473,
+        6.06129,
+        6.84598
+      ]
+    },
+    "swipe_papa": {
+      "kind": "in_process",
+      "unit": "ms",
+      "description": "per-iteration engine time inside betterkb bench (verified)",
+      "ms": {
+        "repeats": 7,
+        "median_ms": 6.70441,
+        "p95_ms": 7.19281,
+        "min_ms": 6.31289,
+        "max_ms": 7.19281
+      },
+      "samples_ms": [
+        6.50605,
+        6.31289,
+        7.12526,
+        7.19281,
+        6.70441,
+        7.10475,
+        6.69912
+      ]
+    },
+    "next_word_prediction": {
+      "kind": "in_process",
+      "unit": "ms",
+      "description": "per-iteration engine time inside betterkb bench (verified)",
+      "ms": {
+        "repeats": 7,
+        "median_ms": 3.00876,
+        "p95_ms": 3.74338,
+        "min_ms": 2.90213,
+        "max_ms": 3.74338
+      },
+      "samples_ms": [
+        3.00876,
+        2.98182,
+        3.74338,
+        2.90213,
+        2.99379,
+        3.1559,
+        3.10238
+      ]
+    },
+    "emoji_search": {
+      "kind": "in_process",
+      "unit": "ms",
+      "description": "per-iteration engine time inside betterkb bench (verified)",
+      "ms": {
+        "repeats": 7,
+        "median_ms": 0.35262,
+        "p95_ms": 0.38005,
+        "min_ms": 0.34845,
+        "max_ms": 0.38005
+      },
+      "samples_ms": [
+        0.36381,
+        0.34845,
+        0.38005,
+        0.3507,
+        0.3549,
+        0.34906,
+        0.35262
+      ]
+    },
+    "layout_render": {
+      "kind": "in_process",
+      "unit": "ms",
+      "description": "per-iteration engine time inside betterkb bench (verified)",
+      "ms": {
+        "repeats": 7,
+        "median_ms": 0.00296,
+        "p95_ms": 0.00352,
+        "min_ms": 0.00282,
+        "max_ms": 0.00352
+      },
+      "samples_ms": [
+        0.00282,
+        0.00296,
+        0.00332,
+        0.00352,
+        0.00284,
+        0.00286,
+        0.00331
+      ]
+    },
+    "state_serialize": {
+      "kind": "in_process",
+      "unit": "ms",
+      "description": "per-iteration engine time inside betterkb bench (verified)",
+      "ms": {
+        "repeats": 7,
+        "median_ms": 0.00772,
+        "p95_ms": 0.00967,
+        "min_ms": 0.00769,
+        "max_ms": 0.00967
+      },
+      "samples_ms": [
+        0.00769,
+        0.0077,
+        0.00967,
+        0.00904,
+        0.00769,
+        0.00786,
+        0.00772
+      ]
+    }
+  }
+}
