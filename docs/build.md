@@ -10,7 +10,7 @@ Android-приложения (`betterkb-mobile-*.apk`). Все команды в
 
 | Компонент | Версия / где взять | Зачем |
 |---|---|---|
-| Blood | 0.0.25 в CI (`blood --version`); локально проверялся 0.0.28 | компилятор языка Blood |
+| Blood | 0.0.28, закреплён в CI (`blood --version`) | компилятор языка Blood |
 | Clang + lld-link + MSVC Build Tools | Clang 16+ | сборка desktop-версии на Windows |
 | PowerShell | Windows PowerShell 5.1+ или PowerShell 7 (`pwsh`) | запуск `mobile/build.ps1` |
 | JDK | 17+ (проверено на Temurin 21), задать `JAVA_HOME` | Gradle и компиляция Java-слоя Android |
