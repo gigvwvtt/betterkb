@@ -38,6 +38,7 @@ test "spatial gate threshold and tap distances follow key geometry" {
 
     provide { std.sys.Host } {
         let k = kb.keyboard.load("data", gate_defaults())?
+        kb.keyboard.set_language(mut k, .En)
         let m = kb.layout.letter_metrics(.En, "a")
         assert m is .Some(_)
         match m {
@@ -69,7 +70,7 @@ test "spatial gate blocks noisy taps and keeps log and history semantics" {
         assert !k.has_autocorrect
         let log = k.log.drain_text()
         assert log.contains("src=autocorrect ev=decision")
-        assert log.contains("gate=spatial_gate")
+        assert log.contains("gate=\"spatial_gate\"")
         assert log.contains("accepted=false")
         assert k.choices.counts.len() == 0
         assert k.choices.revert.len() == 0
