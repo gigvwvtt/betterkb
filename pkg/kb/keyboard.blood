@@ -1633,31 +1633,49 @@ pub fn enter(mut k: Keyboard) -> bool {
     true
 }
 
-/// Fleksy double-space punctuation behavior.
+fn repeatable_punct_cp(c: u32) -> bool {
+    c == '.' || c == '!' || c == '?' || c == ',' || c == ';' || c == ':' || c == 8230
+}
+
+/// Replacement text for a double-space gesture at the end of `tb`, or `""`
+/// when the gesture does not apply.
 /// - Requires both `autocorrect` and `double_space_period`.
-/// - A space tap after a space immediately following a letter/digit replaces
-///   that trailing space with `. ` (`word ` + space -> `word. `).
-/// - With `multiple_space_punct` enabled, the same rule also fires when the
-///   character before the trailing space is already `.`, so repeated
-///   double-space keeps appending periods (`word. ` -> `word.. ` -> ...).
-/// - After other punctuation or whitespace the tap inserts a plain space.
-fn try_double_space_punct(mut k: Keyboard) -> bool {
+/// - After a letter/digit followed by a space it produces `. `.
+/// - With `multiple_space_punct` enabled, a trailing space after
+///   `. ! ? … , ; :` repeats that same sign (`word! ` -> `word!! `).
+fn double_space_replacement(k: Keyboard, tb: str) -> str {
     if !k.settings.autocorrect || !k.settings.double_space_period {
-        return false
+        return ""
     }
-    let tb = k.editor.text_before_cursor()
     let n = kb.text.char_count(tb)
     if n < 2 || kb.text.cp_index(tb, n - 1) != ' ' {
-        return false
+        return ""
     }
     let prev = kb.text.cp_index(tb, n - 2)
-    let word_or_digit = kb.text.is_letter_cp(prev) || kb.text.is_digit_cp(prev)
-    let repeated_period = k.settings.multiple_space_punct && prev == '.'
-    if !word_or_digit && !repeated_period {
+    if kb.text.is_letter_cp(prev) || kb.text.is_digit_cp(prev) {
+        return ". "
+    }
+    if k.settings.multiple_space_punct && repeatable_punct_cp(prev) {
+        let sign = std.text.from_scalar(prev)
+        return "${sign} "
+    }
+    ""
+}
+
+/// Fleksy double-space punctuation behavior.
+/// - A space tap after a space immediately following a letter/digit replaces
+///   that trailing space with `. ` (`word ` + space -> `word. `).
+/// - With `multiple_space_punct` enabled, the same rule also repeats a
+///   trailing `. ! ? … , ; :` (`word! ` -> `word!! `).
+/// - After other punctuation or whitespace the tap inserts a plain space.
+fn try_double_space_punct(mut k: Keyboard) -> bool {
+    let tb = k.editor.text_before_cursor()
+    let insert = double_space_replacement(k, tb)
+    if insert.is_empty() {
         return false
     }
     let cursor = k.editor.sel_end
-    k.editor.replace_range(cursor - 1, cursor, ". ")
+    k.editor.replace_range(cursor - 1, cursor, insert)
     k.swipe = .None
     k.previous_word = .None
     k.has_autocorrect = false
@@ -1725,13 +1743,9 @@ pub fn side_flick(mut k: Keyboard, left: bool) {
         }
     } else {
         let n = kb.text.char_count(tb)
-        if k.settings.autocorrect && k.settings.double_space_period && n >= 2 && kb.text.cp_index(tb, n - 1) == ' ' {
-            let prev = kb.text.cp_index(tb, n - 2)
-            let word_or_digit = kb.text.is_letter_cp(prev) || kb.text.is_digit_cp(prev)
-            let repeated_period = k.settings.multiple_space_punct && prev == '.'
-            if word_or_digit || repeated_period {
-                k.editor.replace_range(cursor - 1, cursor, ". ")
-            }
+        let insert = double_space_replacement(k, tb)
+        if !insert.is_empty() {
+            k.editor.replace_range(cursor - 1, cursor, insert)
         } else if tb.is_empty() || !kb.text.is_ws_cp(kb.text.cp_index(tb, n - 1)) {
             k.editor.insert(" ")
         }
