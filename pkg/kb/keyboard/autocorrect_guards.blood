@@ -1,0 +1,73 @@
+namespace kb.keyboard
+
+// Dictionary and text-context guards for autocorrect candidates.
+
+fn is_url_joiner(c: u32) -> bool {
+    c == '.' || c == '@' || c == '/' || c == ':' || c == '\\'
+        || c == '_' || c == '=' || c == '?' || c == '&' || c == '#' || c == '%' || c == '~'
+}
+
+/// True when the token touches URL, email, path or identifier punctuation.
+/// Word bounds exclude those characters, so check characters around the token.
+pub fn touches_url_or_path(k: Keyboard, start: u64, end: u64) -> bool {
+    let text = k.editor.text
+    let n = kb.text.char_count(text)
+    if start > 0 && start <= n {
+        let c = kb.text.cp_index(text, start - 1)
+        if is_url_joiner(c) {
+            return true
+        }
+    }
+    if end < n {
+        let c = kb.text.cp_index(text, end)
+        if is_url_joiner(c) {
+            return true
+        }
+    }
+    false
+}
+
+/// Per-word guard facts computed once per candidate selection instead of
+/// repeating prefix-bucket and split lookups for every candidate.
+@derive(Copy, Eq)
+pub struct CandidateGuardContext {
+    pub completion_count: u64
+    pub has_strong_split: bool
+}
+
+pub fn guard_context(k: Keyboard, typed_lc: str) -> CandidateGuardContext {
+    let tlen = kb.text.char_count(typed_lc)
+    let completion_count = if tlen >= 3 {
+        match k.lang {
+            .Ru => k.ru_dict.prefix_completion_count(typed_lc, AUTOCORRECT_RANK_FLOOR, AUTOCORRECT_COMMON_LOG_FREQ)
+            .En => k.en_dict.prefix_completion_count(typed_lc, AUTOCORRECT_RANK_FLOOR, AUTOCORRECT_COMMON_LOG_FREQ)
+        }
+    } else {
+        0
+    }
+    let has_strong_split = if tlen >= 6 {
+        let split = match k.lang {
+            .Ru => k.ru_dict.split_pair(typed_lc, AUTOCORRECT_COMMON_SPLIT_RANK)
+            .En => k.en_dict.split_pair(typed_lc, AUTOCORRECT_COMMON_SPLIT_RANK)
+        }
+        split is .Some(_)
+    } else {
+        false
+    }
+    CandidateGuardContext { completion_count: completion_count, has_strong_split: has_strong_split }
+}
+
+/// Candidate check using facts precomputed by `guard_context`. A common
+/// completion protects the typed prefix only when it is at least as frequent
+/// as the candidate. Glued particles such as ктото -> кто-то stay allowed
+/// because the candidate contains the hyphen; concatenated words are not
+/// rewritten into one different word without a hyphen.
+pub fn candidate_guard(ctx: CandidateGuardContext, typed_lc: str, cand_lc: str, cand_count: u64) -> KeepReason {
+    if ctx.completion_count > 0 && !cand_lc.starts_with(typed_lc) && cand_count <= ctx.completion_count {
+        return .PrefixProtected
+    }
+    if ctx.has_strong_split && !cand_lc.contains("-") {
+        return .MultiWordProtected
+    }
+    .Acceptable
+}

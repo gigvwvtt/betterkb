@@ -82,6 +82,7 @@ fn prefix_candidates(k: Keyboard, lc: str, limit: u64) -> Vec<str> {
 }
 
 fn append_fuzzy_candidates(mut k: Keyboard, lc: str, mut raw: Vec<str>, limit: u64) {
+    let prefix_count = raw.len()
     if raw.len() >= limit {
         return
     }
@@ -93,6 +94,64 @@ fn append_fuzzy_candidates(mut k: Keyboard, lc: str, mut raw: Vec<str>, limit: u
             push_unique(mut raw, pair.0.clone())
             if raw.len() >= limit {
                 break
+            }
+        }
+    }
+    // Long obvious typos can need a third weighted edit. Only fall back when
+    // there were no prefix completions; buckets are frequency-ordered so the
+    // bounded wide scan stays rank-aware. Candidates pass the same confidence
+    // gate as space commit, and accepted ones lead the row.
+    if prefix_count == 0 && kb.text.char_count(lc) >= AUTOCORRECT_WIDE_MIN_LEN {
+        let typed = typed_word(k, lc)
+        let guard_ctx = guard_context(k, lc)
+        let scored: Vec<(f64, str)> = []
+        for c in autocorrect_tier2(mut k, lc.clone()) {
+            if c.lc == lc || !word_allowed(k, c.word) {
+                continue
+            }
+            let cw = candidate_word(c)
+            if candidate_guard(guard_ctx, lc, cw.lc, cw.count) != .Acceptable {
+                continue
+            }
+            let dec = evaluate_unknown_candidate(typed, cw)
+            if dec.reason == .Acceptable {
+                scored.push((dec.confidence, c.word.clone()))
+            }
+        }
+        scored.sort_by { a, b =>
+            if a.0 > b.0 + 0.0000001 {
+                .Less
+            } else if a.0 + 0.0000001 < b.0 {
+                .Greater
+            } else if a.1 < b.1 {
+                .Less
+            } else if a.1 > b.1 {
+                .Greater
+            } else {
+                .Equal
+            }
+        }
+        if !scored.is_empty() {
+            let merged: Vec<str> = []
+            for pair in scored {
+                push_unique(mut merged, pair.1.clone())
+            }
+            let i: u64 = 0
+            while i < raw.len() {
+                push_unique(mut merged, raw[i].clone())
+                i += 1
+            }
+            raw.clear()
+            if merged.len() > limit {
+                let j: u64 = 0
+                while j < limit {
+                    raw.push(merged[j].clone())
+                    j += 1
+                }
+            } else {
+                for w in merged {
+                    raw.push(w.clone())
+                }
             }
         }
     }

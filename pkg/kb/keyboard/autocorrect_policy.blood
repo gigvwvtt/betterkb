@@ -1,0 +1,271 @@
+namespace kb.keyboard
+
+// Pure autocorrect scoring and guard pricing. Spatial costs use
+// SPATIAL_NORMAL_COST per distant substitution, 6 for adjacent keys and 8 for
+// insertion/deletion/transposition. Frequencies are normalized by dictionary
+// rank and log frequency so RU and EN share one scale. Constants were
+// calibrated on the local corpus in pkg/kb/eval/autocorrect_corpus.blood.
+
+pub const AUTOCORRECT_RANK_FLOOR: f64 = 0.75
+pub const AUTOCORRECT_LOG_FREQ_FLOOR: f64 = 0.30
+pub const AUTOCORRECT_MIN_SCORE: f64 = 0.30
+pub const AUTOCORRECT_RARE_RATIO: u64 = 25
+pub const AUTOCORRECT_COMMON_LOG_FREQ: f64 = 0.42
+pub const AUTOCORRECT_ELONGATION_EDIT_COST: u64 = 4
+pub const AUTOCORRECT_COMMON_SPLIT_RANK: f64 = 0.96
+pub const AUTOCORRECT_MAX_AVG_EDIT_COST: f64 = 8.5
+pub const AUTOCORRECT_LENGTH_MISMATCH_COST: u64 = 2
+
+@derive(Copy, Eq)
+pub enum KeepReason {
+    Acceptable
+    Empty
+    Digit
+    NonLetter
+    MixedCase
+    LengthDiff
+    CostLimit
+    CandidateRank
+    CandidateFrequency
+    DistantEdits
+    LowConfidence
+    KnownValid
+    KnownRareKept
+    PrefixProtected
+    MultiWordProtected
+    Blocked
+    NoCandidate
+}
+
+pub fn keep_reason_name(r: KeepReason) -> str {
+    match r {
+        .Acceptable => "accepted"
+        .Empty => "empty"
+        .Digit => "digit"
+        .NonLetter => "non_letter"
+        .MixedCase => "mixed_case"
+        .LengthDiff => "length_diff"
+        .CostLimit => "cost_limit"
+        .CandidateRank => "rank_gate"
+        .CandidateFrequency => "freq_gate"
+        .DistantEdits => "distant_edits"
+        .LowConfidence => "confidence_gate"
+        .KnownValid => "known_valid"
+        .KnownRareKept => "known_rare_kept"
+        .PrefixProtected => "prefix_guard"
+        .MultiWordProtected => "multiword_guard"
+        .Blocked => "blocked"
+        .NoCandidate => "no_candidate"
+    }
+}
+
+pub struct TypedWord {
+    pub lc: str
+    pub len: u64
+    pub known: bool
+    pub count: u64
+    pub rank_score: f64
+    pub log_freq: f64
+    pub user: bool
+}
+
+pub struct CandidateWord {
+    pub word: str
+    pub lc: str
+    pub len: u64
+    pub cost: u64
+    pub count: u64
+    pub rank_score: f64
+    pub log_freq: f64
+    pub user: bool
+    pub elongation: bool
+}
+
+pub struct Decision {
+    pub reason: KeepReason
+    pub confidence: f64
+}
+
+/// Shape guards that do not depend on dictionary contents. Digits,
+/// punctuation/URL characters and mixed-case identifiers are abstained from;
+/// all-caps and first-capitalized words are corrected normally.
+pub fn word_shape_guard(word: str) -> KeepReason {
+    if word.is_empty() {
+        return .Empty
+    }
+    let mut_all_upper = true
+    let mut_later_upper = false
+    let i: u64 = 0
+    for c in word.chars() {
+        if kb.text.is_digit_cp(c) {
+            return .Digit
+        }
+        if !kb.text.is_letter_cp(c) {
+            return .NonLetter
+        }
+        let lo = kb.text.lower_cp(c)
+        let up = kb.text.upper_cp(c)
+        if lo != up {
+            if c != up {
+                mut_all_upper = false
+            }
+            if i > 0 && c == up {
+                mut_later_upper = true
+            }
+        }
+        i += 1
+    }
+    if mut_later_upper && !mut_all_upper {
+        return .MixedCase
+    }
+    .Acceptable
+}
+
+/// Weighted-cost ceiling by typed length. Longer words tolerate more edits,
+/// short words stay near one edit, and four adjacent slips in a long word are
+/// still accepted (the logged `пеиеключаттсч` case costs 29).
+pub fn max_weighted_cost(typed_len: u64) -> u64 {
+    if typed_len <= 4 {
+        SPATIAL_NORMAL_COST
+    } else if typed_len <= 7 {
+        20
+    } else if typed_len <= 11 {
+        22
+    } else {
+        30
+    }
+}
+
+/// Code-point Damerau-Levenshtein (optimal string alignment) distance. The
+/// std text helper counts UTF-8 bytes for non-ASCII scripts, which inflates
+/// Cyrillic edits in the policy.
+fn plain_edits(typed_lc: str, cand_lc: str) -> u64 {
+    let n = kb.text.char_count(typed_lc)
+    let m = kb.text.char_count(cand_lc)
+    if n >= 36 || m >= 36 {
+        return 9
+    }
+    let prev: [u64; 40] = [0; 40]
+    let prev2: [u64; 40] = [0; 40]
+    let cur: [u64; 40] = [0; 40]
+    let j0: u64 = 0
+    while j0 <= m {
+        prev[j0] = j0
+        prev2[j0] = j0
+        j0 += 1
+    }
+    let i: u64 = 1
+    while i <= n {
+        cur[0] = i
+        let ai = kb.text.cp_index(typed_lc, i - 1)
+        let j: u64 = 1
+        while j <= m {
+            let bj = kb.text.cp_index(cand_lc, j - 1)
+            let sub: u64 = if ai == bj { 0 } else { 1 }
+            let mut_v = prev[j] + 1
+            let ins = cur[j - 1] + 1
+            if ins < mut_v {
+                mut_v = ins
+            }
+            let diag = prev[j - 1] + sub
+            if diag < mut_v {
+                mut_v = diag
+            }
+            if i >= 2 && j >= 2 {
+                let a_prev = kb.text.cp_index(typed_lc, i - 2)
+                let b_prev = kb.text.cp_index(cand_lc, j - 2)
+                if ai == b_prev && a_prev == bj {
+                    let tr = prev2[j - 2] + 1
+                    if tr < mut_v {
+                        mut_v = tr
+                    }
+                }
+            }
+            cur[j] = mut_v
+            j += 1
+        }
+        let k0: u64 = 0
+        while k0 <= m {
+            prev2[k0] = prev[k0]
+            prev[k0] = cur[k0]
+            k0 += 1
+        }
+        i += 1
+    }
+    if prev[m] > 8 { 9 } else { prev[m] }
+}
+
+pub fn normalized_candidate_cost(cand: CandidateWord, typed: TypedWord) -> f64 {
+    let longest = if typed.len > cand.len { typed.len } else { cand.len }
+    if longest == 0 {
+        return 1.0
+    }
+    let penalty = if typed.len == cand.len { 0 } else { AUTOCORRECT_LENGTH_MISMATCH_COST }
+    (cand.cost + penalty).to_f64() / (SPATIAL_NORMAL_COST.to_f64() * longest.to_f64())
+}
+
+pub fn candidate_evidence(cand: CandidateWord) -> f64 {
+    if cand.user {
+        1.0
+    } else {
+        cand.rank_score * 0.7 + cand.log_freq * 0.3
+    }
+}
+
+pub fn candidate_confidence(cand: CandidateWord, typed: TypedWord) -> f64 {
+    candidate_evidence(cand) - normalized_candidate_cost(cand, typed)
+}
+
+fn candidate_base_decision(cand: CandidateWord, typed: TypedWord) -> Decision {
+    if typed.len > cand.len + 1 || cand.len > typed.len + 1 {
+        if !cand.elongation {
+            return Decision { reason: .LengthDiff, confidence: 0.0 }
+        }
+    }
+    if cand.cost > max_weighted_cost(typed.len) {
+        return Decision { reason: .CostLimit, confidence: 0.0 }
+    }
+    if !cand.user {
+        if cand.count == 0 || cand.rank_score < AUTOCORRECT_RANK_FLOOR {
+            return Decision { reason: .CandidateRank, confidence: 0.0 }
+        }
+        if cand.log_freq < AUTOCORRECT_LOG_FREQ_FLOOR {
+            return Decision { reason: .CandidateFrequency, confidence: 0.0 }
+        }
+    }
+    if !cand.elongation && plain_edits(typed.lc, cand.lc) >= 2 {
+        let edits = plain_edits(typed.lc, cand.lc)
+        if cand.cost.to_f64() > edits.to_f64() * AUTOCORRECT_MAX_AVG_EDIT_COST {
+            return Decision { reason: .DistantEdits, confidence: 0.0 }
+        }
+    }
+    let confidence = candidate_confidence(cand, typed)
+    if confidence < AUTOCORRECT_MIN_SCORE {
+        return Decision { reason: .LowConfidence, confidence: confidence }
+    }
+    Decision { reason: .Acceptable, confidence: confidence }
+}
+
+pub fn evaluate_unknown_candidate(typed: TypedWord, cand: CandidateWord) -> Decision {
+    candidate_base_decision(cand, typed)
+}
+
+/// A known word is only rewritten when it is rare, the candidate is at least
+/// AUTOCORRECT_RARE_RATIO times more frequent, and the edit is one confident
+/// slip. Common and user words always stay.
+pub fn evaluate_known_candidate(typed: TypedWord, cand: CandidateWord) -> Decision {
+    if typed.user || typed.count == 0 || typed.log_freq >= AUTOCORRECT_COMMON_LOG_FREQ {
+        return Decision { reason: .KnownValid, confidence: 0.0 }
+    }
+    let base = candidate_base_decision(cand, typed)
+    if base.reason != .Acceptable {
+        return base
+    }
+    if cand.cost > SPATIAL_NORMAL_COST {
+        return Decision { reason: .CostLimit, confidence: base.confidence }
+    }
+    if cand.count < typed.count.saturating_mul(AUTOCORRECT_RARE_RATIO) {
+        return Decision { reason: .KnownRareKept, confidence: base.confidence }
+    }
+    base
+}

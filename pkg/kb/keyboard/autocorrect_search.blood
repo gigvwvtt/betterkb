@@ -1,0 +1,219 @@
+namespace kb.keyboard
+
+// Candidate generation for autocorrect. Tier 1 is the bounded spatial search
+// used before. Tier 2 widens the layout-weighted radius for long words only
+// when tier 1 has no confident candidate. The length buckets are already
+// ordered by dictionary frequency, so scan limits are rank-aware.
+
+pub const AUTOCORRECT_TIER2_SCAN_LIMIT: u64 = 4000
+pub const AUTOCORRECT_WIDE_MIN_LEN: u64 = 9
+const AUTOCORRECT_CANDIDATE_LIMIT: u64 = 12
+
+pub struct CorrectCandidate {
+    pub word: str
+    pub lc: str
+    pub cost: u64
+    pub count: u64
+    pub rank_score: f64
+    pub log_freq: f64
+    pub user: bool
+    pub elongation: bool
+}
+
+pub fn autocorrect_max_dist(len: u64) -> u64 {
+    if len <= 4 { 1 } else { 2 }
+}
+
+pub fn typed_word(k: Keyboard, lc: str) -> TypedWord {
+    let len = kb.text.char_count(lc)
+    match k.lang {
+        .Ru => typed_word_in(k.ru_dict, lc, len)
+        .En => typed_word_in(k.en_dict, lc, len)
+    }
+}
+
+fn typed_word_in(d: kb.dictionary.Dict, lc: str, len: u64) -> TypedWord {
+    match d.lookup(lc.clone()) {
+        .Some(id) => {
+            let e = d.entries[id]
+            TypedWord {
+                lc: lc.clone()
+                len: len
+                known: true
+                count: e.count
+                rank_score: d.entry_rank_score(id)
+                log_freq: d.entry_log_freq(id)
+                user: e.user
+            }
+        }
+        .None => TypedWord {
+            lc: lc.clone()
+            len: len
+            known: false
+            count: 0
+            rank_score: 0.0
+            log_freq: 0.0
+            user: false
+        }
+    }
+}
+
+fn candidate_in_dict(d: kb.dictionary.Dict, word: str, lc: str, cost: u64, elongation: bool) -> Option<CorrectCandidate> {
+    match d.lookup(lc.clone()) {
+        .Some(id) => {
+            let e = d.entries[id]
+            if e.count == 0 && !e.user {
+                return .None
+            }
+            .Some(CorrectCandidate {
+                word: word.clone()
+                lc: lc.clone()
+                cost: cost
+                count: e.count
+                rank_score: d.entry_rank_score(id)
+                log_freq: d.entry_log_freq(id)
+                user: e.user
+                elongation: elongation
+            })
+        }
+        .None => .None
+    }
+}
+
+fn candidate_for(k: Keyboard, word: str, lc: str, cost: u64, elongation: bool) -> Option<CorrectCandidate> {
+    match k.lang {
+        .Ru => candidate_in_dict(k.ru_dict, word, lc, cost, elongation)
+        .En => candidate_in_dict(k.en_dict, word, lc, cost, elongation)
+    }
+}
+
+fn add_candidate(mut out: Vec<CorrectCandidate>, c: CorrectCandidate) {
+    let i: u64 = 0
+    while i < out.len() {
+        if out[i].lc == c.lc {
+            if c.cost < out[i].cost {
+                out[i].cost = c.cost
+                out[i].word = c.word.clone()
+                out[i].count = c.count
+                out[i].rank_score = c.rank_score
+                out[i].log_freq = c.log_freq
+                out[i].user = c.user
+                out[i].elongation = c.elongation
+            }
+            return
+        }
+        i += 1
+    }
+    out.push(c.clone())
+}
+
+fn has_triple_run(s: str) -> bool {
+    let prev: u32 = 0
+    let run: u64 = 0
+    let started = false
+    for ch in s.chars() {
+        let c: u32 = ch
+        if started && c == prev {
+            run += 1
+        } else {
+            prev = c
+            run = 1
+            started = true
+        }
+        if run >= 3 {
+            return true
+        }
+    }
+    false
+}
+
+fn collapse_long_runs(s: str, keep: u64) -> (str, u64) {
+    let out = ""
+    let removed: u64 = 0
+    let cs = kb.text.to_chars(s)
+    let i: u64 = 0
+    while i < cs.len() {
+        let c = cs[i]
+        let mut_j = i + 1
+        while mut_j < cs.len() && cs[mut_j] == c {
+            mut_j += 1
+        }
+        let run = mut_j - i
+        let mut_emit = run
+        if run >= 3 {
+            mut_emit = keep
+            removed += run - keep
+        }
+        let e: u64 = 0
+        while e < mut_emit {
+            std.text.push_scalar(mut out, c)
+            e += 1
+        }
+        i = mut_j
+    }
+    (out, removed)
+}
+
+fn elongation_candidates(mut k: Keyboard, lc: str) -> Vec<CorrectCandidate> {
+    let out: Vec<CorrectCandidate> = []
+    if !has_triple_run(lc.clone()) {
+        return out
+    }
+    let one = collapse_long_runs(lc.clone(), 1)
+    if one.1 > 0 && one.0 != lc {
+        match candidate_for(k, one.0.clone(), one.0.clone(), one.1 * AUTOCORRECT_ELONGATION_EDIT_COST, true) {
+            .Some(c) => add_candidate(mut out, c)
+            .None => {}
+        }
+    }
+    let two = collapse_long_runs(lc.clone(), 2)
+    if two.1 > 0 && two.0 != lc && two.0 != one.0 {
+        match candidate_for(k, two.0.clone(), two.0.clone(), two.1 * AUTOCORRECT_ELONGATION_EDIT_COST, true) {
+            .Some(c) => add_candidate(mut out, c)
+            .None => {}
+        }
+    }
+    out
+}
+
+fn collect_spatial(mut k: Keyboard, lc: str, max_results: u64, max_dist: u64, scan_limit: u64, mut out: Vec<CorrectCandidate>) {
+    for pair in spatial_suggest_cached(mut k, lc.clone(), max_results, max_dist, scan_limit) {
+        let pair_lc = kb.text.lower(pair.0.clone())
+        match candidate_for(k, pair.0, pair_lc, pair.1, false) {
+            .Some(c) => add_candidate(mut out, c)
+            .None => {}
+        }
+    }
+}
+
+pub fn autocorrect_tier1(mut k: Keyboard, lc: str) -> Vec<CorrectCandidate> {
+    let out = elongation_candidates(mut k, lc.clone())
+    let len = kb.text.char_count(lc.clone())
+    collect_spatial(mut k, lc, AUTOCORRECT_CANDIDATE_LIMIT, autocorrect_max_dist(len), SPATIAL_SCAN_LIMIT, mut out)
+    out
+}
+
+pub fn autocorrect_tier2(mut k: Keyboard, lc: str) -> Vec<CorrectCandidate> {
+    let out: Vec<CorrectCandidate> = []
+    let len = kb.text.char_count(lc.clone())
+    if len < AUTOCORRECT_WIDE_MIN_LEN {
+        return out
+    }
+    collect_spatial(mut k, lc, AUTOCORRECT_CANDIDATE_LIMIT, 3, AUTOCORRECT_TIER2_SCAN_LIMIT, mut out)
+    out
+}
+
+pub fn candidate_word(c: CorrectCandidate) -> CandidateWord {
+    let len = kb.text.char_count(c.lc.clone())
+    CandidateWord {
+        word: c.word.clone()
+        lc: c.lc.clone()
+        len: len
+        cost: c.cost
+        count: c.count
+        rank_score: c.rank_score
+        log_freq: c.log_freq
+        user: c.user
+        elongation: c.elongation
+    }
+}

@@ -42,10 +42,13 @@ pkg/kb/
   assets/      jet, fonts, languages
   editor/      editor, editor_ops, clipboard
   keyboard/    state, input_policy, loading, candidates, spatial, prediction,
-               context_fix, previous_word, typing, autocorrect, editing,
-               gestures, picker, dictionary_ops, learning, history, clipboard,
+               context_fix, previous_word, typing, autocorrect,
+               autocorrect_policy, autocorrect_guards, autocorrect_search,
+               editing, gestures, picker, dictionary_ops, learning, history,
+               clipboard,
                preferences
   logging/     logging (levels, fields, bounded Log ring), file_sink
+  eval/        autocorrect_corpus, autocorrect_scorecard (local evaluation)
 ```
 
 `pkg/kb/logging` — структурированный debug-лог: уровни `debug/info/warn/error`,
@@ -89,7 +92,10 @@ CLI включает его опциями `--log LEVEL` и `--log-file PATH`, A
 `pkg/kb/dictionary` разделён по ответственностям: `dictionary` держит типы,
 индексный доступ и пользовательские слова, `word_index` — open-addressed
 индекс, `dictionary_load` — разбор и загрузку частотных файлов,
-`dictionary_suggest` — edit distance, префиксные и fuzzy-подсказки.
+`dictionary_suggest` — edit distance, префиксные и fuzzy-подсказки, rank/log
+нормализация частот и проверки префиксных/составных слов.
+`pkg/kb/eval` содержит локальный корпус и scorecard для autocorrect-качества
+(только собственные данные и детерминированные синтетические примеры).
 `pkg/kb/nextword` делит RNW2-модель (`nextword`), контекст/предсказание
 (`nextword_predict`) и learned-пары с `NextWords` (`nextword_learned`).
 `pkg/kb/layout` отделяет геометрию и метрики (`layout`) от описаний

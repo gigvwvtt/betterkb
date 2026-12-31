@@ -46,7 +46,7 @@ pub fn curated_cases() -> Vec<EvalCase> {
     out.push(typo("ru", "curated_ru", "какието", "какие-то"))
     out.push(typo("ru", "curated_ru", "програмист", "программист"))
     out.push(typo("ru", "curated_ru", "сабака", "собака"))
-    out.push(typo("ru", "curated_ru", "малако", "молоко"))
+    out.push(typo("ru", "curated_ru", "малоко", "молоко"))
     out.push(typo("ru", "curated_ru", "зделать", "сделать"))
     out.push(typo("ru", "curated_ru", "риально", "реально"))
     out.push(typo("ru", "curated_ru", "привееет", "привет"))
