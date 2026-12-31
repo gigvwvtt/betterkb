@@ -41,6 +41,8 @@
     <string name="swipe_right_title">Свайп вправо добавляет пробел/точку</string>
     <string name="hold_swipe_delete_title">Свайп-удержание для удаления</string>
     <string name="record_gestures_title">Записывать жесты свайпа</string>
+    <string name="slide_modifiers_title">Слайд с Shift или ?123 для разового ввода</string>
+    <string name="slide_modifiers_summary">Проведите на букву или символ, чтобы ввести его один раз и вернуться к буквам</string>
     <string name="category_typing">Набор</string>
     <string name="auto_caps_box_title">Заглавные в начале фразы</string>
     <string name="next_word_predictions_title">Предсказание следующего слова</string>
@@ -55,6 +57,8 @@
     <string name="multiple_space_title">Двойной пробел продолжает добавлять знаки</string>
     <string name="smart_space_title">Автопробел после знака</string>
     <string name="backspace_undo_title">Backspace отменяет автокоррекцию</string>
+    <string name="incognito_title">Инкогнито</string>
+    <string name="incognito_summary">Не сохранять новые слова и историю буфера обмена</string>
     <string name="category_dictionary">Словарь</string>
     <string name="dictionary_info_title">Слова пользователя</string>
     <string name="dictionary_info_summary">Слов: %1$d · заблокировано: %2$d</string>
@@ -80,6 +84,12 @@
     <string name="sound_volume_summary">0–100%</string>
     <string name="haptic_duration_title">Длительность вибрации</string>
     <string name="haptic_duration_summary">%1$d мс</string>
+    <string name="category_quick_actions">Быстрые действия</string>
+    <string name="quick_actions_title">Быстрые действия</string>
+    <string name="quick_actions_empty">Нет действий</string>
+    <string name="quick_actions_done">Готово</string>
+    <string name="quick_actions_move_up">Выше</string>
+    <string name="quick_actions_move_down">Ниже</string>
 
     <!-- Keyboard accessibility and on-keyboard feedback -->
     <string name="keyboard_content_description">Клавиатура betterkb</string>
@@ -207,8 +217,10 @@
     <string name="flag_one_handed_summary">Уменьшить клавиатуру и прижать влево или вправо из меню действий</string>
     <string name="flag_incognito_title">Инкогнито и менеджер выученных слов</string>
     <string name="flag_incognito_summary">Инкогнито на сессию останавливает обучение; список и очистка выученных слов</string>
-    <string name="flag_slide_modifiers_title">Слайд с Shift или ?123 для разового ввода</string>
-    <string name="flag_slide_modifiers_summary">Проведите на букву или символ, чтобы ввести его один раз и вернуться к буквам</string>
+    <string name="flag_emoji_search_split_title">Поиск эмодзи: разделённая раскладка</string>
+    <string name="flag_emoji_search_split_summary">Экспериментальный поиск эмодзи с отдельной областью результатов</string>
+    <string name="flag_emoji_search_row_title">Поиск эмодзи: один ряд</string>
+    <string name="flag_emoji_search_row_summary">Показывать результаты поиска эмодзи в одном горизонтальном ряду</string>
     <string name="flag_haptic_ticks_title">Тактильные тики и длительность</string>
     <string name="flag_haptic_ticks_summary">Тики на шаг курсора, свайп и долгое нажатие, плюс длительность вибрации</string>
 </resources>

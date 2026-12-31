@@ -41,6 +41,8 @@
     <string name="swipe_right_title">Swipe right adds a space or period</string>
     <string name="hold_swipe_delete_title">Hold and swipe to delete</string>
     <string name="record_gestures_title">Record swipes</string>
+    <string name="slide_modifiers_title">Slide from Shift or ?123 for one-shot input</string>
+    <string name="slide_modifiers_summary">Slide onto a letter or symbol to type it once and return to letters</string>
     <string name="category_typing">Typing</string>
     <string name="auto_caps_box_title">Capitalize sentence starts</string>
     <string name="next_word_predictions_title">Next-word predictions</string>
@@ -55,6 +57,8 @@
     <string name="multiple_space_title">Double space keeps cycling punctuation</string>
     <string name="smart_space_title">Auto-space after punctuation</string>
     <string name="backspace_undo_title">Backspace undoes autocorrect</string>
+    <string name="incognito_title">Incognito</string>
+    <string name="incognito_summary">Don't save new words or clipboard history</string>
     <string name="category_dictionary">Dictionary</string>
     <string name="dictionary_info_title">User words</string>
     <string name="dictionary_info_summary">Words: %1$d · blocked: %2$d</string>
@@ -80,6 +84,12 @@
     <string name="sound_volume_summary">0–100%</string>
     <string name="haptic_duration_title">Vibration duration</string>
     <string name="haptic_duration_summary">%1$d ms</string>
+    <string name="category_quick_actions">Quick actions</string>
+    <string name="quick_actions_title">Quick actions</string>
+    <string name="quick_actions_empty">No actions</string>
+    <string name="quick_actions_done">Done</string>
+    <string name="quick_actions_move_up">Move up</string>
+    <string name="quick_actions_move_down">Move down</string>
 
     <!-- Keyboard accessibility and on-keyboard feedback -->
     <string name="keyboard_content_description">betterkb keyboard</string>
@@ -207,8 +217,10 @@
     <string name="flag_one_handed_summary">Shrink the keyboard and snap it left or right from magic actions</string>
     <string name="flag_incognito_title">Incognito and learned words manager</string>
     <string name="flag_incognito_summary">Session incognito action pauses learning; learned words list and clear</string>
-    <string name="flag_slide_modifiers_title">Slide from Shift or ?123 for one-shot input</string>
-    <string name="flag_slide_modifiers_summary">Slide onto a letter or symbol to type it once and return to letters</string>
+    <string name="flag_emoji_search_split_title">Emoji search: split layout</string>
+    <string name="flag_emoji_search_split_summary">Experimental emoji search layout with a split result view</string>
+    <string name="flag_emoji_search_row_title">Emoji search: single row</string>
+    <string name="flag_emoji_search_row_summary">Show emoji search results in one horizontal row</string>
     <string name="flag_haptic_ticks_title">Haptic ticks and duration</string>
     <string name="flag_haptic_ticks_summary">Gesture ticks on cursor steps, swipe accept and long-press, plus duration</string>
 </resources>
