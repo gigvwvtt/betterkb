@@ -3,6 +3,7 @@ namespace betterkb_mobile
 /// Stateful native engine handle exposed to Android through the `bkb_*` C ABI.
 pub struct Engine {
     k: kb.keyboard.Keyboard
+    ui_text: str
 }
 
 fn parse_lang(s: str) -> kb.lang.Lang {
@@ -80,7 +81,7 @@ pub fn json_quote(s: str) -> str {
             out.push(hex_digit(b >> 4))
             out.push(hex_digit(b & 15))
         } else {
-            out.push(std.text.from_scalar(c))
+            std.text.push_scalar(mut out, c)
         }
     }
     out.push("\"")
@@ -329,7 +330,7 @@ pub fn bkb_open(data_dir: [u8], lang_raw: [u8]) -> u64 {
             std.Malformed { .. } => return 0,
         }
         kb.keyboard.set_language(mut k, parse_lang(lang_s))
-        std.hot.box_new_shared<Engine>(Engine { k: k })
+        std.hot.box_new_shared<Engine>(Engine { k: k, ui_text: "" })
     }
 }
 
@@ -412,17 +413,117 @@ pub fn fast_state_json(k: kb.keyboard.Keyboard) -> str {
     out
 }
 
+fn common_prefix_bytes(a: str, b: str) -> u64 {
+    let n = if a.len() < b.len() { a.len() } else { b.len() }
+    let i = 0
+    while i < n && a.byte(i) == b.byte(i) {
+        i += 1
+    }
+    while i > 0 && !a.is_char_boundary(i) {
+        i -= 1
+    }
+    i
+}
+
+/// UTF-16 code units in the first `byte_limit` bytes of a UTF-8 string.
+/// The limit must lie on a UTF-8 character boundary.
+fn utf16_len_prefix(s: str, byte_limit: u64) -> u64 {
+    let i = 0
+    let units = 0
+    while i < byte_limit {
+        let b = s.byte(i)
+        if b < 0x80 {
+            i += 1
+            units += 1
+        } else if b < 0xE0 {
+            i += 2
+            units += 1
+        } else if b < 0xF0 {
+            i += 3
+            units += 1
+        } else {
+            i += 4
+            units += 2
+        }
+    }
+    units
+}
+
+/// Fast state JSON with the text sent as a prefix delta against the previous
+/// UI snapshot. Avoids copying/escaping the whole field text on every tap.
+pub fn fast_delta_json(k: kb.keyboard.Keyboard, prev: str, cur: str) -> str {
+    let prefix_bytes = common_prefix_bytes(prev, cur)
+    let prefix16 = utf16_len_prefix(cur, prefix_bytes)
+    let old_len = utf16_len_prefix(prev, prev.len())
+    let suffix = if prefix_bytes == 0 {
+        cur
+    } else if prefix_bytes >= cur.len() {
+        ""
+    } else {
+        cur[prefix_bytes..cur.len()]
+    }
+    let out = "{\"p\":${prefix16},\"old_len\":${old_len},\"s\":"
+    out.push(json_quote(suffix))
+    out.push(",\"lang\":")
+    out.push(json_quote(lang_code(k.lang)))
+    out.push(",\"mode\":")
+    out.push(json_quote(mode_code(k.mode)))
+    out.push(",\"shift\":")
+    out.push(json_quote(shift_code(kb.keyboard.effective_shift(k))))
+    out.push(",\"candidates\":[")
+    let i: u64 = 0
+    for c in k.candidates {
+        if i > 0 {
+            out.push(",")
+        }
+        out.push(json_quote(c.clone()))
+        i += 1
+    }
+    out.push("],\"sel_start\":${k.editor.sel_start},\"sel_end\":${k.editor.sel_end}")
+    out.push(",\"allow_swipe\":")
+    out.push(if k.allow_swipe { "true" } else { "false" })
+    out.push(",\"phonetic\":")
+    out.push(if k.phonetic { "true" } else { "false" })
+    out.push(",\"context_fix\":")
+    out.push(context_fix_json(k))
+    out.push(",\"perf\":")
+    out.push(json_quote(k.perf.clone()))
+    out.push("}")
+    out
+}
+
 /// Copy the current keyboard state JSON into `out`. Returns total length.
 @export("bkb_state")
 pub fn bkb_state(h: u64, mut out: [u8]) -> u64 {
-    let json = std.hot.with_box_mut<Engine, str>(h, |mut e| -> str { state_json(e.k) })
+    let json = std.hot.with_box_mut<Engine, str>(h, |mut e| -> str {
+        let state = state_json(e.k)
+        e.ui_text = kb.keyboard.text_of(e.k)
+        state
+    })
     write_out(json, mut out)
 }
 
 /// Copy the fast dynamic state JSON into `out`. Returns total length.
 @export("bkb_fast_state")
 pub fn bkb_fast_state(h: u64, mut out: [u8]) -> u64 {
-    let json = std.hot.with_box_mut<Engine, str>(h, |mut e| -> str { fast_state_json(e.k) })
+    let json = std.hot.with_box_mut<Engine, str>(h, |mut e| -> str {
+        let state = fast_state_json(e.k)
+        e.ui_text = kb.keyboard.text_of(e.k)
+        state
+    })
+    write_out(json, mut out)
+}
+
+/// Copy the fast state with a text delta against the last emitted snapshot.
+@export("bkb_fast_delta")
+pub fn bkb_fast_delta(h: u64, mut out: [u8]) -> u64 {
+    let json = std.hot.with_box_mut<Engine, str>(h, |mut e| -> str {
+        let prev = e.ui_text.clone()
+        let cur = kb.keyboard.text_of(e.k)
+        let state = fast_delta_json(e.k, prev, cur.clone())
+        e.ui_text = cur
+        state
+    })
     write_out(json, mut out)
 }
 
@@ -1070,6 +1171,41 @@ test "json_quote escapes control and quote characters" {
     assert json_quote("a\"b") == "\"a\\\"b\""
     assert json_quote("line\n") == "\"line\\n\""
     assert json_quote("привет") == "\"привет\""
+}
+
+test "fast delta serializes only the changed suffix with utf16 prefix" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data", kb.settings.defaults())?
+        kb.keyboard.set_language(mut k, .Ru)
+        k.editor.clear()
+        k.editor.insert("привет")
+        let appended = fast_delta_json(k, "прив", "привет")
+        assert appended.contains("\"p\":4")
+        assert appended.contains("\"old_len\":4")
+        assert appended.contains("\"s\":\"ет\"")
+        k.editor.clear()
+        k.editor.insert("приве")
+        let deleted = fast_delta_json(k, "привет", "приве")
+        assert deleted.contains("\"p\":5")
+        assert deleted.contains("\"old_len\":6")
+        assert deleted.contains("\"s\":\"\"")
+        k.editor.clear()
+        k.editor.insert("a😀x")
+        let emoji = fast_delta_json(k, "a😀", "a😀x")
+        assert emoji.contains("\"p\":3")
+        assert emoji.contains("\"old_len\":3")
+        assert emoji.contains("\"s\":\"x\"")
+        let long = ""
+        let n: u64 = 0
+        while n < 1000 {
+            long.push("а")
+            n += 1
+        }
+        let next = "${long}б"
+        let small = fast_delta_json(k, long, next)
+        assert small.len() < 400
+        assert small.contains("\"s\":\"б\"")
+    }
 }
 
 test "engine handle opens, types, switches language and closes" {

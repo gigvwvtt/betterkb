@@ -3,6 +3,7 @@ package ru.betterkb.mobile;
 import android.graphics.Color;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.Process;
 import android.util.Log;
 
 import org.json.JSONArray;
@@ -18,6 +19,7 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -28,6 +30,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class Engine implements AutoCloseable {
     public static final class Key {
         public String label = "";
+        public String labelLower = "";
+        public String labelUpper = "";
         public String hint = "";
         public float x, y, w, h;
         public int kind;
@@ -114,22 +118,27 @@ public final class Engine implements AutoCloseable {
         void onSwipeResult(boolean handled);
     }
 
-    private final ExecutorService candidateExecutor = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "betterkb-candidates");
+    private static final long CANDIDATE_DELAY_MS = 80L;
+    private static final long CANDIDATE_DELAY_FAST_MS = 160L;
+    private static final long FAST_TYPING_GAP_NS = 250_000_000L;
+    private long lastInputNanos = 0L;
+
+    private static Thread workerThread(String name, Runnable r) {
+        Thread t = new Thread(() -> {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND);
+            r.run();
+        }, name);
         t.setDaemon(true);
         return t;
-    });
-    private final ExecutorService swipeExecutor = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "betterkb-swipe");
-        t.setDaemon(true);
-        return t;
-    });
+    }
+
+    private final ExecutorService candidateExecutor = Executors.newSingleThreadExecutor(
+            r -> workerThread("betterkb-candidates", r));
+    private final ExecutorService swipeExecutor = Executors.newSingleThreadExecutor(
+            r -> workerThread("betterkb-swipe", r));
     private volatile Future<?> pendingSwipe;
-    private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "betterkb-io");
-        t.setDaemon(true);
-        return t;
-    });
+    private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor(
+            r -> workerThread("betterkb-io", r));
     private final Runnable saveTask = () -> {
         if (dirty) {
             dirty = false;
@@ -159,6 +168,9 @@ public final class Engine implements AutoCloseable {
     private Theme theme = new Theme();
     private Layout layout = new Layout();
     private String layoutKey = "";
+    private String layoutLang;
+    private String layoutMode;
+    private boolean layoutPhonetic;
     private boolean themesLoaded = false;
     private String systemClipboard = "";
     private String contextFixOld = "";
@@ -180,10 +192,10 @@ public final class Engine implements AutoCloseable {
                     + "ms state=" + ((t2 - t1) / 1_000_000L)
                     + "ms refresh=" + ((t3 - t2) / 1_000_000L) + "ms");
             candidateExecutor.execute(() -> {
-                if (nativeEngine.isOpen()) nativeEngine.stateJson();
+                if (nativeEngine.isOpen()) nativeEngine.fastStateJson();
             });
             swipeExecutor.execute(() -> {
-                if (nativeEngine.isOpen()) nativeEngine.stateJson();
+                if (nativeEngine.isOpen()) nativeEngine.fastStateJson();
             });
         }
     }
@@ -357,8 +369,7 @@ public final class Engine implements AutoCloseable {
                 theme = Theme.fromJson(t);
             }
             parseContextFix(o);
-            String wantKey = lang + ":" + mode + ":" + phonetic;
-            if (!wantKey.equals(layoutKey)) {
+            if (layoutFieldsChanged()) {
                 reloadLayout();
             }
         } catch (JSONException ignored) {
@@ -383,6 +394,8 @@ public final class Engine implements AutoCloseable {
                     if (k == null) continue;
                     Key key = new Key();
                     key.label = k.optString("label", "");
+                    key.labelLower = key.label.toLowerCase(Locale.ROOT);
+                    key.labelUpper = key.label.toUpperCase(Locale.ROOT);
                     key.hint = k.optString("hint", "");
                     key.x = (float) k.optDouble("x", 0.0);
                     key.y = (float) k.optDouble("y", 0.0);
@@ -393,9 +406,17 @@ public final class Engine implements AutoCloseable {
                 }
             }
             layout = l;
+            layoutLang = lang;
+            layoutMode = mode;
+            layoutPhonetic = phonetic;
             layoutKey = lang + ":" + mode + ":" + phonetic;
         } catch (JSONException ignored) {
         }
+    }
+
+    private boolean layoutFieldsChanged() {
+        return layoutLang == null || !layoutLang.equals(lang)
+                || !layoutMode.equals(mode) || layoutPhonetic != phonetic;
     }
 
     private static int color(String s, int fallback) {
@@ -420,7 +441,7 @@ public final class Engine implements AutoCloseable {
     public String text() { return text; }
     public String lang() { return lang; }
     public String mode() { return mode; }
-    public String layoutKey() { return lang + ":" + mode + ":" + phonetic; }
+    public String layoutKey() { return layoutKey; }
     public String shift() { return shift; }
     public boolean shiftActive() { return !"off".equals(shift); }
     public int selStart() { return selStart; }
@@ -472,15 +493,37 @@ public final class Engine implements AutoCloseable {
         refresh();
     }
 
+    /** Applies a native UTF-16 prefix delta; returns null when the base text mismatches. */
+    static String applyTextDelta(String oldText, int prefix, int oldLen, String suffix) {
+        if (oldText == null || suffix == null) return null;
+        if (oldLen < 0 || oldText.length() != oldLen) return null;
+        if (prefix < 0 || prefix > oldLen) return null;
+        if (prefix == oldText.length()) {
+            return suffix.isEmpty() ? oldText : oldText.concat(suffix);
+        }
+        String head = oldText.substring(0, prefix);
+        return suffix.isEmpty() ? head : head.concat(suffix);
+    }
+
     private void refreshFast() {
         if (!nativeEngine.isOpen()) return;
         long t0 = System.nanoTime();
-        String json = nativeEngine.fastStateJson();
+        String json = nativeEngine.fastStateDeltaJson();
         if (json == null || json.isEmpty()) return;
         final int jsonLen = json.length();
         try {
             JSONObject o = new JSONObject(json);
-            text = o.optString("text", text);
+            if (o.has("text")) {
+                text = o.optString("text", text);
+            } else {
+                String next = applyTextDelta(text, o.optInt("p", -1),
+                        o.optInt("old_len", -1), o.optString("s", null));
+                if (next == null) {
+                    refresh();
+                    return;
+                }
+                text = next;
+            }
             lang = o.optString("lang", lang);
             mode = o.optString("mode", mode);
             shift = o.optString("shift", shift);
@@ -495,8 +538,7 @@ public final class Engine implements AutoCloseable {
                 for (int i = 0; i < arr.length(); i++) candidates.add(arr.optString(i));
             }
             parseContextFix(o);
-            String wantKey = lang + ":" + mode + ":" + phonetic;
-            if (!wantKey.equals(layoutKey)) {
+            if (layoutFieldsChanged()) {
                 reloadLayout();
             }
         } catch (JSONException ignored) {
@@ -552,6 +594,10 @@ public final class Engine implements AutoCloseable {
 
     private void scheduleCandidateRefresh() {
         if (pendingCandidates != null) mainHandler.removeCallbacks(pendingCandidates);
+        long now = System.nanoTime();
+        long gap = lastInputNanos == 0L ? 0L : now - lastInputNanos;
+        lastInputNanos = now;
+        long delay = gap < FAST_TYPING_GAP_NS ? CANDIDATE_DELAY_FAST_MS : CANDIDATE_DELAY_MS;
         final int seq = refreshSeq.incrementAndGet();
         candidateDirty = true;
         pendingCandidates = () -> {
@@ -575,7 +621,7 @@ public final class Engine implements AutoCloseable {
                 });
             });
         };
-        mainHandler.postDelayed(pendingCandidates, 70);
+        mainHandler.postDelayed(pendingCandidates, delay);
     }
 
     private void flushCandidateRefresh() {
