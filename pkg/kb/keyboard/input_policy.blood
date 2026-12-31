@@ -79,6 +79,17 @@ pub fn set_input(mut k: Keyboard, input_type: u32, caps_mode: u32, ime_options: 
     } else if cls == INPUT_CLASS_TEXT && k.mode == .NumberPad {
         k.mode = .Letters
     }
+    if kb.logging.Log.wants(k.log, .Info) {
+        log_event(mut k, .Info, "state", "input.change", [
+            kb.logging.uint("input_type", input_type.to_u64()),
+            kb.logging.uint("caps_mode", caps_mode.to_u64()),
+            kb.logging.uint("ime_options", ime_options.to_u64()),
+            kb.logging.flag("allows_words", k.allows_words),
+            kb.logging.flag("allows_learning", k.allows_learning),
+            kb.logging.flag("allow_swipe", k.allow_swipe),
+            kb.logging.flag("secret", secret),
+        ])
+    }
 }
 
 pub fn cased(k: Keyboard, word: str) -> str {

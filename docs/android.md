@@ -194,6 +194,8 @@ Java-слой (mobile/android/app/src/main/java/ru/betterkb/mobile):
   panels/           EmojiPanel, EmojiQuery, EmojiPanelRenderer, ClipboardPanel,
                     QuickActionsPanel, EmojiCatalog, PanelHost, PanelMode,
                     PanelColors, PanelTouchState
+  logging/          DebugLog, DebugLogConfig, LogSink, LogcatSink,
+                    DebugLogFileSink, LogFormatter, LogEvent, LogLevel
   settings/         SettingsScreenBuilder, SettingsFilter, QuickActionsDialog,
                     QuickActionsPrefs, HapticSettings
   theme/            ThemeRoles
@@ -310,6 +312,22 @@ debug APK; обёртка сама запускает `DebugActivity` через
 Логи производительности пишутся с тегом `betterkb.perf`:
 `candidates bg=..ms refresh=..ms ...`, `flick ...`, `swipe trace=...`,
 `twoFinger ...`, `EngineHolder open ..ms`, `engine.tap=... native=..ms act=..ms`.
+
+В debug-сборке structured-логи дополнительно пишутся в приватный файл
+`files/logs/betterkb-perf-YYYY-MM-DD.log` (2 МиБ на файл, ротация до 5 файлов,
+фоновая запись, заголовок сессии и маркеры start/stop). Выключенный логгер
+работает как no-op; release-сборка файлы не создаёт и не платит за форматирование.
+Забрать и слить файлы на компьютер:
+
+```bash
+python3 tools/pull_debug_logs.py --serial <id> --out betterkb-logs
+# один текущий файл без скрипта:
+adb exec-out run-as ru.betterkb.mobile cat files/logs/betterkb-perf-$(date +%F).log
+```
+
+Формат событий, CLI-опции (`--log LEVEL --log-file PATH`) и карта кода в
+[logging.md](logging.md). Старый host-коллектор, читающий logcat
+`betterkb.perf`, остаётся совместимым fallback-каналом.
 
 ## Обновление и удаление
 

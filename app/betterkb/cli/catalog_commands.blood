@@ -2,9 +2,9 @@ namespace betterkb
 
 // CLI emoji, theme, font, language and layout inspection commands.
 
-fn cmd_emoji(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+fn cmd_emoji(args: Vec<str>, mut_i: u64, cfg: kb.logging.Config) -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
         let q = join_from(args.clone(), mut_i + 1)
-        let k = load_keyboard("ru")?
+        let k = load_keyboard("ru", cfg.clone())?
         let s = ""
         for e in kb.keyboard.search_emoji(k, q, 20) {
             s.push(e)
@@ -12,16 +12,18 @@ fn cmd_emoji(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Env, std.sys.Stdi
         }
         s.push("\n")
         out(s)?
+        cli_flush_log(mut k, cfg)
         return 0
 }
 
-fn cmd_emoji_word(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+fn cmd_emoji_word(args: Vec<str>, mut_i: u64, cfg: kb.logging.Config) -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
         let w = join_from(args.clone(), mut_i + 1)
-        let k = load_keyboard("ru")?
+        let k = load_keyboard("ru", cfg.clone())?
         match kb.keyboard.suggest_emoji(k, w.clone()) {
             .Some(e) => out("${w} -> ${e}\n")?,
             .None => out("${w} -> (none)\n")?,
         }
+        cli_flush_log(mut k, cfg)
         return 0
 }
 
@@ -65,19 +67,20 @@ fn cmd_emoji_keywords(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Env, std
         return 0
 }
 
-fn cmd_themes(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
-        let k = load_keyboard("ru")?
+fn cmd_themes(args: Vec<str>, mut_i: u64, cfg: kb.logging.Config) -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+        let k = load_keyboard("ru", cfg.clone())?
         let s = ""
         for t in k.themes.themes {
             s.push("${t.key}\t${t.name}\n")
         }
         out(s)?
+        cli_flush_log(mut k, cfg)
         return 0
 }
 
-fn cmd_theme(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+fn cmd_theme(args: Vec<str>, mut_i: u64, cfg: kb.logging.Config) -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
         let name = join_from(args.clone(), mut_i + 1)
-        let k = load_keyboard("ru")?
+        let k = load_keyboard("ru", cfg.clone())?
         match k.themes.find(name.clone()) {
             .Some(t) => {
                 let s = ""
@@ -91,6 +94,7 @@ fn cmd_theme(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Env, std.sys.Stdi
             }
             .None => out("unknown theme\n")?,
         }
+        cli_flush_log(mut k, cfg)
         return 0
 }
 
@@ -130,7 +134,7 @@ fn cmd_languages(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Env, std.sys.
         return 0
 }
 
-fn cmd_layout(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+fn cmd_layout(args: Vec<str>, mut_i: u64, cfg: kb.logging.Config) -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
         let rest = join_from(args.clone(), mut_i + 1)
         if rest == "ru-phonetic" || rest == "phonetic" {
             out(layout_all_text(kb.layout.Layout.ru_phonetic()))?
@@ -150,8 +154,9 @@ fn cmd_layout(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Env, std.sys.Std
         }
         match kb.lang.parse_code(rest.clone()) {
             .Some(lang) => {
-                let k = load_keyboard(lang.code())?
+                let k = load_keyboard(lang.code(), cfg.clone())?
                 out(layout_text(kb.keyboard.layout(k)))?
+                cli_flush_log(mut k, cfg)
             }
             .None => {
                 let ls = kb.languages.load_registry(data_dir())?

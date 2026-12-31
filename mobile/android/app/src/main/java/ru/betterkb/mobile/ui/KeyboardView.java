@@ -5,7 +5,6 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.util.AttributeSet;
-import android.util.Log;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
@@ -21,6 +20,7 @@ import ru.betterkb.mobile.panels.PanelHost;
 import ru.betterkb.mobile.panels.PanelMode;
 import ru.betterkb.mobile.panels.QuickActionsPanel;
 import ru.betterkb.mobile.input.PunctuationCycle;
+import ru.betterkb.mobile.logging.DebugLog;
 
 import java.util.List;
 
@@ -42,11 +42,11 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
         default void onOneHandedChanged() {}
     }
 
-    private static final String TAG = "betterkb.perf";
+    private static final String TAG = DebugLog.PERF_TAG;
     private static final float ONE_HANDED_WIDTH_FRACTION = 0.78f;
 
     private static void logPerf(String message) {
-        Log.d(TAG, message);
+        DebugLog.d(TAG, message);
     }
 
     private static long elapsedMs(long startNanos) {
@@ -276,7 +276,7 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
             requestLayout();
             invalidate();
             notifyOneHandedChanged();
-            logPerf("keyboard ready " + engine.layout().keys.size() + " keys");
+            if (DebugLog.isEnabled()) logPerf("keyboard ready " + engine.layout().keys.size() + " keys");
             if (listener != null) listener.onThemeChanged(engine.theme());
         }
     }
@@ -612,7 +612,7 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
         updateAccessibilitySummary();
         invalidate();
         long ms = elapsedMs(t0);
-        if (ms >= 4) logPerf("afterChange " + ms + "ms");
+        if (DebugLog.isEnabled() && ms >= 4) logPerf("afterChange " + ms + "ms");
     }
 
     private void updateAccessibilitySummary() {
@@ -755,7 +755,7 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
 
     public void openAction(String action) {
         if (listener == null || action == null) return;
-        logPerf("action=" + action);
+        if (DebugLog.isEnabled()) logPerf("action=" + action);
         switch (action) {
             case "emoji": toggleEmojiPanel(); break;
             case "clipboard": setPanelMode(PanelMode.CLIPBOARD); break;
@@ -781,7 +781,7 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
         if (!isReady() || !engine.flag("flag_one_handed")) return;
         String current = oneHandedSide();
         String target = current.equals(side) ? "off" : side;
-        logPerf("oneHanded side=" + target);
+        if (DebugLog.isEnabled()) logPerf("oneHanded side=" + target);
         setOneHandedSide(target);
         hapticGestureTick();
         feedback();

@@ -85,6 +85,9 @@ extern uint64_t bkb_launcher_remove(uint64_t handle, const uint8_t *component, s
 extern uint64_t bkb_toggle_extension(uint64_t handle, const uint8_t *key, size_t key_len, uint32_t on);
 extern uint64_t bkb_transfer_export(uint64_t handle, uint32_t as_json, uint8_t *out, size_t out_len);
 extern uint64_t bkb_transfer_import(uint64_t handle, const uint8_t *text, size_t text_len);
+extern uint64_t bkb_set_log(uint64_t handle, const uint8_t *level, size_t level_len, uint64_t capacity);
+extern uint64_t bkb_log_pending(uint64_t handle);
+extern uint64_t bkb_log_drain(uint64_t handle, uint8_t *out, size_t out_len);
 
 extern int32_t blood_thread_enter(void);
 extern int32_t blood_last_trap_code(void);
@@ -878,4 +881,48 @@ JNIEXPORT jint JNICALL JNI_FN(nativeSetTextDeferredUtf8)(JNIEnv *env, jclass cls
                                                          jlong handle, jstring text) {
     (void)cls;
     return with_string(env, handle, text, bkb_set_text_deferred, "bkb_set_text_deferred");
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeSetLog)(JNIEnv *env, jclass cls,
+                                            jlong handle, jstring level, jlong capacity) {
+    (void)cls;
+    ensure_thread();
+    if (handle == 0) return 0;
+    uint8_t stack[64];
+    size_t len = 0;
+    uint8_t *to_free = NULL;
+    uint8_t *b = java_string_utf8(env, level, stack, sizeof(stack), &len, &to_free);
+    if (!b) return 0;
+    uint64_t r = bkb_set_log((uint64_t)handle, b, len, (uint64_t)capacity);
+    free(to_free);
+    check_trap("bkb_set_log");
+    return (jint)r;
+}
+
+JNIEXPORT jlong JNICALL JNI_FN(nativeLogPending)(JNIEnv *env, jclass cls, jlong handle) {
+    (void)env;
+    (void)cls;
+    ensure_thread();
+    if (handle == 0) return 0;
+    uint64_t n = bkb_log_pending((uint64_t)handle);
+    check_trap("bkb_log_pending");
+    return (jlong)n;
+}
+
+JNIEXPORT jbyteArray JNICALL JNI_FN(nativeLogDrain)(JNIEnv *env, jclass cls, jlong handle) {
+    (void)cls;
+    ensure_thread();
+    if (handle == 0) return (*env)->NewByteArray(env, 0);
+    const size_t cap = 65536;
+    uint8_t *buf = (uint8_t *)malloc(cap);
+    if (!buf) return (*env)->NewByteArray(env, 0);
+    uint64_t n = bkb_log_drain((uint64_t)handle, buf, cap);
+    if (n > cap) n = cap;
+    jbyteArray out = (*env)->NewByteArray(env, (jsize)n);
+    if (out && n > 0) {
+        (*env)->SetByteArrayRegion(env, out, 0, (jsize)n, (jbyte *)buf);
+    }
+    free(buf);
+    check_trap("bkb_log_drain");
+    return out;
 }

@@ -302,7 +302,7 @@ pub fn repl_command(mut k: kb.keyboard.Keyboard, line: str) -> (str, bool) {
     ("unknown command; try help\n", false)
 }
 
-fn run_repl(mut k: kb.keyboard.Keyboard) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+fn run_repl(mut k: kb.keyboard.Keyboard, cfg: kb.logging.Config) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     out("betterkb interactive keyboard — type 'help'\n")?
     let buf = std.bytes.Bytes.new()
     let pending = ""
@@ -316,6 +316,7 @@ fn run_repl(mut k: kb.keyboard.Keyboard) -> u8 needs { std.sys.Stdio } fails { s
             if !pending.is_empty() {
                 let r = repl_command(mut k, pending.clone())
                 out(r.0)?
+                cli_flush_log(mut k, cfg)
             }
             break
         }
@@ -328,6 +329,7 @@ fn run_repl(mut k: kb.keyboard.Keyboard) -> u8 needs { std.sys.Stdio } fails { s
             pending = pending[nl + 1..].clone()
             let r = repl_command(mut k, line)
             out(r.0)?
+            cli_flush_log(mut k, cfg)
             if r.1 {
                 done = true
                 break

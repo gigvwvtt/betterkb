@@ -1,0 +1,332 @@
+namespace kb.logging
+
+/// Small structured logging core shared by the engine, CLI and Android FFI.
+/// Disabled logs drop every event before formatting, so hot paths only pay a
+/// boolean check. `Log` is single-owner; Engines serialize access through
+/// `std.hot`, while file sinks catch every IO failure.
+@derive(Copy, Eq, Ord)
+pub enum Level { Debug, Info, Warn, Error }
+
+pub fn Level.as_str(level: Level) -> str {
+    match level {
+        .Debug => "debug",
+        .Info => "info",
+        .Warn => "warn",
+        .Error => "error",
+    }
+}
+
+pub fn Level.severity(level: Level) -> u8 {
+    match level {
+        .Debug => 0,
+        .Info => 1,
+        .Warn => 2,
+        .Error => 3,
+    }
+}
+
+pub fn parse_level(s: str) -> Option<Level> {
+    let t = kb.text.lower(s.trim())
+    match t {
+        "debug" | "d" => .Some(.Debug),
+        "info" | "i" => .Some(.Info),
+        "warn" | "warning" | "w" => .Some(.Warn),
+        "error" | "err" | "e" => .Some(.Error),
+        _ => .None,
+    }
+}
+
+pub enum Field {
+    Str { key: str, value: str },
+    Int { key: str, value: i64 },
+    Uint { key: str, value: u64 },
+    Float { key: str, value: f64 },
+    Bool { key: str, value: bool },
+}
+
+pub fn text(key: str, value: str) -> Field { Field.Str { key: key.clone(), value: value.clone() } }
+pub fn int(key: str, value: i64) -> Field { Field.Int { key: key.clone(), value: value } }
+pub fn uint(key: str, value: u64) -> Field { Field.Uint { key: key.clone(), value: value } }
+pub fn float(key: str, value: f64) -> Field { Field.Float { key: key.clone(), value: value } }
+pub fn flag(key: str, value: bool) -> Field { Field.Bool { key: key.clone(), value: value } }
+
+pub struct Config {
+    pub enabled: bool,
+    pub level: Level,
+    pub capacity: u64,
+    pub file_path: str,
+    pub max_file_bytes: u64,
+    pub max_files: u64,
+}
+
+pub fn Config.disabled() -> Config {
+    Config {
+        enabled: false,
+        level: .Info,
+        capacity: 256,
+        file_path: "",
+        max_file_bytes: 2 * 1024 * 1024,
+        max_files: 5,
+    }
+}
+
+pub fn Config.with_level(level: Level) -> Config {
+    let c = Config.disabled()
+    c.enabled = true
+    c.level = level
+    c
+}
+
+pub fn Config.with_file(c: Config, path: str) -> Config {
+    Config {
+        enabled: c.enabled,
+        level: c.level,
+        capacity: c.capacity,
+        file_path: path.clone(),
+        max_file_bytes: c.max_file_bytes,
+        max_files: c.max_files,
+    }
+}
+
+pub fn Config.with_capacity(c: Config, capacity: u64) -> Config {
+    Config {
+        enabled: c.enabled,
+        level: c.level,
+        capacity: if capacity == 0 { 256 } else { capacity },
+        file_path: c.file_path.clone(),
+        max_file_bytes: c.max_file_bytes,
+        max_files: c.max_files,
+    }
+}
+
+pub struct Log {
+    pub enabled: bool,
+    pub min_level: Level,
+    pub capacity: u64,
+    pub dropped: u64,
+    pub total: u64,
+    lines: Vec<str>,
+}
+
+pub fn disabled() -> Log {
+    Log {
+        enabled: false,
+        min_level: .Info,
+        capacity: 256,
+        dropped: 0,
+        total: 0,
+        lines: Vec.new(),
+    }
+}
+
+pub fn configured(level: Level, capacity: u64) -> Log {
+    let l = disabled()
+    l.enabled = true
+    l.min_level = level
+    l.capacity = if capacity == 0 { 256 } else { capacity }
+    l
+}
+
+pub fn Log.wants(l: Log, level: Level) -> bool {
+    l.enabled && level.severity() >= l.min_level.severity()
+}
+
+pub fn Log.enable(mut l: Log, level: Level, capacity: u64) {
+    l.enabled = true
+    l.min_level = level
+    if capacity > 0 {
+        l.capacity = capacity
+    }
+}
+
+pub fn Log.disable(mut l: Log) {
+    l.enabled = false
+    l.lines.clear()
+}
+
+pub fn Log.clear(mut l: Log) {
+    l.lines.clear()
+    l.dropped = 0
+}
+
+fn is_bare(s: str) -> bool {
+    if s.is_empty() {
+        return false
+    }
+    for b in std.bytes.of_str(s) {
+        let ok = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+            || (b >= '0' && b <= '9') || b == '_' || b == '.' || b == '-' || b == ':' || b == '/'
+        if !ok {
+            return false
+        }
+    }
+    true
+}
+
+fn push_escaped(mut out: str, s: str) {
+    out.push("\"")
+    for c in s.chars() {
+        if c == '"' {
+            out.push("\\\"")
+        } else if c == '\\' {
+            out.push("\\\\")
+        } else if c == '\n' {
+            out.push("\\n")
+        } else if c == '\r' {
+            out.push("\\r")
+        } else if c == '\t' {
+            out.push("\\t")
+        } else if c < 0x20 {
+            out.push("?")
+        } else {
+            std.text.push_scalar(mut out, c)
+        }
+    }
+    out.push("\"")
+}
+
+fn push_token(mut out: str, s: str) {
+    if is_bare(s) {
+        out.push(s)
+    } else {
+        push_escaped(mut out, s)
+    }
+}
+
+fn push_str_value(mut out: str, s: str) {
+    push_escaped(mut out, s)
+}
+
+pub fn format_event(level: Level, target: str, event: str, fields: [Field]) -> str {
+    let out = ""
+    out.push("lvl=")
+    out.push(level.as_str())
+    out.push(" src=")
+    push_token(mut out, target)
+    out.push(" ev=")
+    push_token(mut out, event)
+    for f in fields {
+        match f {
+            .Str { key, value } => {
+                out.push(" ")
+                out.push(key)
+                out.push("=")
+                push_str_value(mut out, value)
+            }
+            .Int { key, value } => {
+                out.push(" ")
+                out.push(key)
+                out.push("=${value}")
+            }
+            .Uint { key, value } => {
+                out.push(" ")
+                out.push(key)
+                out.push("=${value}")
+            }
+            .Float { key, value } => {
+                out.push(" ")
+                out.push(key)
+                out.push("=${value}")
+            }
+            .Bool { key, value } => {
+                out.push(" ")
+                out.push(key)
+                out.push(if value { "=true" } else { "=false" })
+            }
+        }
+    }
+    out
+}
+
+fn record(mut l: Log, move line: str) {
+    l.total += 1
+    if l.capacity == 0 {
+        l.capacity = 1
+    }
+    while l.lines.len() >= l.capacity {
+        l.lines.drop_front(1)
+        l.dropped += 1
+    }
+    l.lines.push(line)
+}
+
+pub fn Log.emit(mut l: Log, level: Level, target: str, event: str, fields: [Field]) -> bool {
+    if !l.wants(level) {
+        return false
+    }
+    let line = format_event(level, target, event, fields)
+    record(mut l, line)
+    true
+}
+
+pub fn Log.emit_with(mut l: Log, level: Level, target: str, event: str, fields: [Field], sink: str -> () from { sink }) -> bool {
+    if !l.wants(level) {
+        return false
+    }
+    let line = format_event(level, target, event, fields)
+    l.total += 1
+    sink(line)
+    true
+}
+
+pub fn Log.drain_text(mut l: Log) -> str {
+    let out = ""
+    for line in l.lines {
+        out.push(line.clone())
+        out.push("\n")
+    }
+    if l.dropped > 0 {
+        out.push("lvl=warn src=logging ev=dropped count=${l.dropped}\n")
+    }
+    l.lines.clear()
+    l.dropped = 0
+    out
+}
+
+pub fn Log.drain_lines(mut l: Log) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in l.lines {
+        out.push(line.clone())
+    }
+    if l.dropped > 0 {
+        out.push("lvl=warn src=logging ev=dropped count=${l.dropped}")
+    }
+    l.lines.clear()
+    l.dropped = 0
+    out
+}
+
+pub fn Log.drain_text_max(mut l: Log, max_bytes: u64) -> str {
+    let out = ""
+    let taken: u64 = 0
+    while taken < l.lines.len() {
+        let line = l.lines[taken]
+        let add = line.len() + 1
+        if out.len() + add > max_bytes {
+            break
+        }
+        out.push(line.clone())
+        out.push("\n")
+        taken += 1
+    }
+    if taken > 0 {
+        l.lines.drop_front(taken)
+    }
+    if l.lines.is_empty() && l.dropped > 0 {
+        let marker = "lvl=warn src=logging ev=dropped count=${l.dropped}"
+        if out.len() + marker.len() + 1 <= max_bytes {
+            out.push(marker)
+            out.push("\n")
+            l.dropped = 0
+        }
+    }
+    out
+}
+
+pub fn Log.pending(l: Log) -> u64 {
+    l.lines.len()
+}
+
+pub fn stamp_line(stamp: str, line: str) -> str {
+    "${stamp} ${line}"
+}

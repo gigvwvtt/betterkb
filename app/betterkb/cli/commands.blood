@@ -2,12 +2,12 @@ namespace betterkb
 
 // CLI command dispatch; handlers live beside their subsystem modules.
 
-fn dispatch_command(cmd: str, args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+fn dispatch_command(cmd: str, args: Vec<str>, mut_i: u64, cfg: kb.logging.Config) -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     if cmd == "bench" {
-        return cmd_bench(args, mut_i)?
+        return cmd_bench(args, mut_i, cfg)?
     }
     if cmd == "bench-interaction" {
-        return cmd_bench_interaction(args, mut_i)?
+        return cmd_bench_interaction(args, mut_i, cfg)?
     }
     if cmd == "dict" {
         return cmd_dict(args, mut_i)?
@@ -16,19 +16,19 @@ fn dispatch_command(cmd: str, args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.
         return cmd_suggest(args, mut_i)?
     }
     if cmd == "next" {
-        return cmd_next(args, mut_i)?
+        return cmd_next(args, mut_i, cfg)?
     }
     if cmd == "swipe" {
-        return cmd_swipe(args, mut_i)?
+        return cmd_swipe(args, mut_i, cfg)?
     }
     if cmd == "autocorrect" {
-        return cmd_autocorrect(args, mut_i)?
+        return cmd_autocorrect(args, mut_i, cfg)?
     }
     if cmd == "emoji" {
-        return cmd_emoji(args, mut_i)?
+        return cmd_emoji(args, mut_i, cfg)?
     }
     if cmd == "emoji-word" {
-        return cmd_emoji_word(args, mut_i)?
+        return cmd_emoji_word(args, mut_i, cfg)?
     }
     if cmd == "emoji-ml" {
         return cmd_emoji_ml(args, mut_i)?
@@ -37,10 +37,10 @@ fn dispatch_command(cmd: str, args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.
         return cmd_emoji_keywords(args, mut_i)?
     }
     if cmd == "themes" {
-        return cmd_themes(args, mut_i)?
+        return cmd_themes(args, mut_i, cfg)?
     }
     if cmd == "theme" {
-        return cmd_theme(args, mut_i)?
+        return cmd_theme(args, mut_i, cfg)?
     }
     if cmd == "fonts" {
         return cmd_fonts(args, mut_i)?
@@ -52,7 +52,7 @@ fn dispatch_command(cmd: str, args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.
         return cmd_languages(args, mut_i)?
     }
     if cmd == "layout" {
-        return cmd_layout(args, mut_i)?
+        return cmd_layout(args, mut_i, cfg)?
     }
     out("unknown command: ${cmd}\nTry betterkb help\n")?
     1

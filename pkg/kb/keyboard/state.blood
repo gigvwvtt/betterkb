@@ -110,6 +110,7 @@ pub struct Keyboard {
     pub variant: str,
     pub defer_candidates: bool,
     pub perf: str,
+    pub log: kb.logging.Log,
     pub tap_dx: f64,
     pub tap_dy: f64,
     pub word_tap_x: Vec<f64>,
@@ -237,15 +238,66 @@ fn starts_with_letter(s: str) -> bool {
     cp != 0 && kb.text.is_letter_cp(cp)
 }
 
+pub fn mode_name(mode: LayoutMode) -> str {
+    match mode {
+        .Letters => "letters",
+        .Symbols => "symbols",
+        .Numbers => "numbers",
+        .NumberPad => "numberpad",
+    }
+}
+
+pub fn shift_name(shift: kb.settings.ShiftState) -> str {
+    match shift {
+        .Off => "off",
+        .Single => "single",
+        .CapsLock => "caps",
+    }
+}
+
+pub fn enable_log(mut k: Keyboard, level: kb.logging.Level, capacity: u64) {
+    kb.logging.Log.enable(mut k.log, level, capacity)
+}
+
+pub fn disable_log(mut k: Keyboard) {
+    kb.logging.Log.disable(mut k.log)
+}
+
+pub fn log_event(mut k: Keyboard, level: kb.logging.Level, source: str, event: str, fields: [kb.logging.Field]) {
+    if !kb.logging.Log.wants(k.log, level) {
+        return
+    }
+    let _ = kb.logging.Log.emit(mut k.log, level, source, event, fields);
+}
+
 pub fn set_language(mut k: Keyboard, lang: kb.lang.Lang) {
+    let old = k.lang
     k.lang = lang
     k.shift = .Off
     clear_edit_tracking(mut k)
+    if old != lang {
+        if kb.logging.Log.wants(k.log, .Info) {
+            log_event(mut k, .Info, "state", "language.change", [
+                kb.logging.text("from", old.code()),
+                kb.logging.text("to", lang.code()),
+            ])
+        }
+    }
     refresh_candidates(mut k)
 }
 
 pub fn set_mode(mut k: Keyboard, mode: LayoutMode) {
+    let old = k.mode
     k.mode = mode
+    if old != mode {
+        if kb.logging.Log.wants(k.log, .Info) {
+            log_event(mut k, .Info, "state", "mode.change", [
+                kb.logging.text("from", mode_name(old)),
+                kb.logging.text("to", mode_name(mode)),
+                kb.logging.text("lang", k.lang.code()),
+            ])
+        }
+    }
 }
 
 pub fn set_shift(mut k: Keyboard, shift: kb.settings.ShiftState) {
@@ -253,11 +305,29 @@ pub fn set_shift(mut k: Keyboard, shift: kb.settings.ShiftState) {
 }
 
 pub fn set_phonetic(mut k: Keyboard, on: bool) {
+    let old = k.phonetic
     k.phonetic = on
+    if old != on {
+        if kb.logging.Log.wants(k.log, .Info) {
+            log_event(mut k, .Info, "state", "phonetic.change", [
+                kb.logging.flag("on", on),
+                kb.logging.text("lang", k.lang.code()),
+            ])
+        }
+    }
 }
 
 pub fn set_variant(mut k: Keyboard, variant: str) {
+    let old = k.variant.clone()
     k.variant = variant.clone()
+    if old != variant {
+        if kb.logging.Log.wants(k.log, .Info) {
+            log_event(mut k, .Info, "state", "layout.variant", [
+                kb.logging.text("from", old),
+                kb.logging.text("to", variant.clone()),
+            ])
+        }
+    }
 }
 
 pub fn text_of(k: Keyboard) -> str {
@@ -274,6 +344,9 @@ pub fn set_incognito(mut k: Keyboard, on: bool) {
     if k.incognito != on {
         k.incognito = on
         k.pending_learn = .None
+        if kb.logging.Log.wants(k.log, .Info) {
+            log_event(mut k, .Info, "state", "incognito.change", [kb.logging.flag("on", on)])
+        }
     }
     refresh_candidates(mut k)
 }

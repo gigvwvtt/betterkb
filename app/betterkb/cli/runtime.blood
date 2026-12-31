@@ -73,11 +73,39 @@ fn dict_config(data_dir: str, q: str) -> Option<(str, str, kb.lang.Lang)> needs 
     }
 }
 
-fn load_keyboard(lang_s: str) -> kb.keyboard.Keyboard needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+fn apply_cli_log(mut k: kb.keyboard.Keyboard, cfg: kb.logging.Config) {
+    if cfg.enabled {
+        kb.keyboard.enable_log(mut k, cfg.level, cfg.capacity)
+        if kb.logging.Log.wants(k.log, .Info) {
+            kb.keyboard.log_event(mut k, .Info, "cli", "load", [
+                kb.logging.text("lang", k.lang.code()),
+                kb.logging.text("data", k.data_dir.clone()),
+            ])
+        }
+    }
+}
+
+fn cli_flush_log(mut k: kb.keyboard.Keyboard, cfg: kb.logging.Config) needs { std.sys.Stdio, std.sys.Fs } {
+    if !cfg.enabled || k.log.pending() == 0 && k.log.dropped == 0 {
+        return
+    }
+    if cfg.file_path.is_empty() {
+        let text = kb.logging.Log.drain_text(mut k.log)
+        if !text.is_empty() {
+            std.sys.Stdio.eprintln(text)
+        }
+        return
+    }
+    let sink = kb.logging.file_sink(cfg.file_path.clone(), cfg.max_file_bytes, cfg.max_files)
+    let _ = kb.logging.FileSink.emit_log(mut sink, mut k.log)
+}
+
+fn load_keyboard(lang_s: str, cfg: kb.logging.Config) -> kb.keyboard.Keyboard needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let st = kb.settings.defaults()
     st.language = parse_lang(lang_s).code()
     let k = kb.keyboard.load(data_dir(), st)?
     kb.keyboard.set_language(mut k, parse_lang(lang_s))
+    apply_cli_log(mut k, cfg)
     k
 }
 

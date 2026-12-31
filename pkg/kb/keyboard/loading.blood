@@ -101,6 +101,7 @@ priv fn load_impl(data_dir: str, settings: kb.settings.Settings, lazy_models: bo
         variant: "",
         defer_candidates: false,
         perf: "",
+        log: kb.logging.disabled(),
         tap_dx: 0.0,
         tap_dy: 0.0,
         word_tap_x: [],

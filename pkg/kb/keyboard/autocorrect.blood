@@ -32,16 +32,45 @@ pub fn commit_current_word(mut k: Keyboard) -> bool {
     commit_word(mut k, b.0, b.1, word)
 }
 
+fn log_word_count(k: Keyboard, word: str) -> u64 {
+    match k.lang {
+        .Ru => k.ru_dict.word_count(kb.text.lower(word)),
+        .En => k.en_dict.word_count(kb.text.lower(word)),
+    }
+}
+
+priv fn log_autocorrect(mut k: Keyboard, typed: str, known: bool, typed_count: u64, maxd: u64, cand: str, cand_count: u64, cost: u64, accepted: bool, reason: str) {
+    if !kb.logging.Log.wants(k.log, .Debug) {
+        return
+    }
+    let fields = [
+        kb.logging.text("typed", typed.clone()),
+        kb.logging.flag("known", known),
+        kb.logging.uint("typed_count", typed_count),
+        kb.logging.uint("maxd", maxd),
+        kb.logging.text("cand", cand.clone()),
+        kb.logging.uint("cand_count", cand_count),
+        kb.logging.uint("cost", cost),
+        kb.logging.flag("accepted", accepted),
+        kb.logging.text("gate", reason.clone()),
+        kb.logging.text("lang", k.lang.code()),
+        kb.logging.uint("blocked", k.blocked.set.len()),
+    ]
+    let _ = kb.logging.Log.emit(mut k.log, .Debug, "autocorrect", "decision", fields);
+}
+
 fn commit_word(mut k: Keyboard, start: u64, end: u64, move word: str) -> bool {
     // Only letter words are autocorrected (skip digits/hyphens/apostrophes).
     for c in word.chars() {
         if !kb.text.is_letter_cp(c) {
+            log_autocorrect(mut k, word, false, 0, 0, "", 0, 0, false, "non_letter")
             return false
         }
     }
     let lc = kb.text.lower(word)
     let wlen = kb.text.char_count(lc)
     if wlen == 0 {
+        log_autocorrect(mut k, word, false, 0, 0, "", 0, 0, false, "empty")
         return false
     }
     let known = dict_contains(k, lc.clone())
@@ -53,10 +82,13 @@ fn commit_word(mut k: Keyboard, start: u64, end: u64, move word: str) -> bool {
         }
         // Valid but very rare words can still be typos ("веером" -> "вечером").
         if typed_count == 0 || typed_count >= 500 {
+            let reason = if typed_count == 0 { "known_zero" } else { "known_common" }
+            log_autocorrect(mut k, word, true, typed_count, maxd, "", 0, 0, false, reason)
             return false
         }
         let fuzzy = rank_fuzzy_by_taps(mut k, dict_fuzzy(mut k, lc.clone(), 8, maxd, SPATIAL_SCAN_LIMIT))
         let mut_replacement: Option<str> = .None
+        let repl_count: u64 = 0
         for pair in fuzzy {
             let cand = pair.0.clone()
             let cand_lc = kb.text.lower(cand.clone())
@@ -67,17 +99,23 @@ fn commit_word(mut k: Keyboard, start: u64, end: u64, move word: str) -> bool {
             if cand_count >= 1000 && cand_count >= typed_count * 20
                     && (k.blocked.set.is_empty() || !k.blocked.is_blocked(cand.clone())) {
                 mut_replacement = .Some(cand)
+                repl_count = cand_count
                 break
             }
         }
         let repl = match mut_replacement {
             .Some(v) => v,
-            .None => return false,
+            .None => {
+                log_autocorrect(mut k, word, true, typed_count, maxd, "", 0, 0, false, "no_replacement")
+                return false
+            }
         }
         let corrected = preserve_case(word, lc.clone(), repl)
         if corrected == word {
+            log_autocorrect(mut k, word, true, typed_count, maxd, corrected, repl_count, 0, false, "same")
             return false
         }
+        log_autocorrect(mut k, word, true, typed_count, maxd, corrected, repl_count, 0, true, "known_rare")
         k.editor.replace_range(start, end, corrected.clone())
         k.has_autocorrect = true
         k.autocorrect_start = start
@@ -87,9 +125,14 @@ fn commit_word(mut k: Keyboard, start: u64, end: u64, move word: str) -> bool {
         return true
     }
     if k.settings.typo_guard && wlen <= 1 {
+        log_autocorrect(mut k, word, false, 0, maxd, "", 0, 0, false, "typo_guard")
         return false
     }
     let mut_best: Option<str> = .None
+    let mut_reason = ""
+    let mut_cand = ""
+    let mut_cost: u64 = 0
+    let mut_count: u64 = 0
     let context_before = kb.text.char_slice(k.editor.text, 0, start)
     // WaveRowLogic.enforce(learned-choice): consistently typed replacement
     // wins over fuzzy candidates (WaveSwipeRank.typedChoice).
@@ -97,7 +140,12 @@ fn commit_word(mut k: Keyboard, start: u64, end: u64, move word: str) -> bool {
     match kb.swipe_rank.typed_choice(k.choices, lc.clone(), prev) {
         .Some(chosen) => {
             if k.blocked.set.is_empty() || !k.blocked.is_blocked(chosen.clone()) {
-                mut_best = .Some(chosen)
+                mut_best = .Some(chosen.clone())
+                mut_reason = "typed_choice"
+                mut_cand = chosen.clone()
+                if kb.logging.Log.wants(k.log, .Debug) {
+                    mut_count = log_word_count(k, chosen)
+                }
             }
         }
         .None => {}
@@ -106,16 +154,40 @@ fn commit_word(mut k: Keyboard, start: u64, end: u64, move word: str) -> bool {
         let fuzzy = rank_fuzzy_by_taps(mut k, dict_fuzzy(mut k, lc.clone(), 10, maxd, SPATIAL_SCAN_LIMIT))
         for pair in fuzzy {
             let cand = pair.0.clone()
-            if word_allowed(k, cand)
-                && unknown_correction_confident(k, lc, cand.clone(), pair.1) {
-                mut_best = .Some(cand)
+            if !word_allowed(k, cand) {
+                if kb.logging.Log.wants(k.log, .Debug) {
+                    mut_cand = pair.0.clone()
+                    mut_cost = pair.1
+                    mut_count = log_word_count(k, pair.0.clone())
+                    mut_reason = "blocked"
+                }
+                continue
+            }
+            if unknown_correction_confident(k, lc, cand.clone(), pair.1) {
+                mut_best = .Some(cand.clone())
+                mut_reason = "fuzzy"
+                mut_cand = cand.clone()
+                mut_cost = pair.1
+                if kb.logging.Log.wants(k.log, .Debug) {
+                    mut_count = log_word_count(k, cand)
+                }
                 break
+            }
+            if kb.logging.Log.wants(k.log, .Debug) {
+                mut_cand = pair.0.clone()
+                mut_cost = pair.1
+                mut_count = log_word_count(k, pair.0.clone())
+                mut_reason = if mut_count < 1000 { "count_gate" } else { "confidence_gate" }
             }
         }
     }
     let best = match mut_best {
         .Some(v) => v,
-        .None => return false,
+        .None => {
+            let reason = if mut_reason.is_empty() { "no_candidate" } else { mut_reason.clone() }
+            log_autocorrect(mut k, word, false, 0, maxd, mut_cand, mut_count, mut_cost, false, reason)
+            return false
+        }
     };
     // Preserve ALL CAPS / Capitalized casing.
     let corrected = if word == kb.text.upper(word.clone()) && word != lc {
@@ -129,8 +201,11 @@ fn commit_word(mut k: Keyboard, start: u64, end: u64, move word: str) -> bool {
         }
     };
     if corrected == word {
+        log_autocorrect(mut k, word, false, 0, maxd, corrected, mut_count, mut_cost, false, "same")
         return false;
     }
+    let reason = if mut_reason.is_empty() { "fuzzy" } else { mut_reason.clone() }
+    log_autocorrect(mut k, word, false, 0, maxd, corrected, mut_count, mut_cost, true, reason)
     k.editor.replace_range(start, end, corrected.clone())
     if can_learn(k) {
         kb.swipe_rank.record_typed_choice(mut k.choices, context_before, word.clone(), corrected.clone())

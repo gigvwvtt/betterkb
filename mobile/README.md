@@ -118,6 +118,8 @@ Java-слой (mobile/android/app/src/main/java/ru/betterkb/mobile):
   panels/          EmojiPanel, EmojiQuery, EmojiPanelRenderer, ClipboardPanel,
                    QuickActionsPanel, EmojiCatalog, PanelHost, PanelMode,
                    PanelColors, PanelTouchState
+  logging/         DebugLog, DebugLogConfig, LogSink, LogcatSink,
+                   DebugLogFileSink, LogFormatter, LogEvent, LogLevel
   settings/        SettingsScreenBuilder, SettingsFilter, QuickActionsDialog,
                    QuickActionsPrefs, HapticSettings
   theme/           ThemeRoles
@@ -135,7 +137,8 @@ ABI (`app/betterkb-mobile`) экспортирует `bkb_open`, `bkb_close`, `b
 `bkb_toggle_word`, `bkb_toggle_current_word`, `bkb_toggle_candidate_word`,
 `bkb_revert`, `bkb_accept_context_fix`, `bkb_set_lang`, `bkb_toggle_lang`,
 `bkb_set_text`, `bkb_set_text_deferred`, `bkb_set_shift`, `bkb_set_theme`,
-`bkb_export_state`, `bkb_import_state`, `bkb_trim_memory` и остальные
+`bkb_export_state`, `bkb_import_state`, `bkb_trim_memory`, `bkb_set_log`,
+`bkb_log_pending`, `bkb_log_drain` и остальные
 `bkb_*` для редактора, буфера, словаря, эмодзи, лаунчера и расширений.
 Состояние и раскладка передаются как JSON в буфер; быстрый путь тапа получает
 `bkb_fast_delta` с префиксной дельтой текста от прошлого снимка UI. Handle
@@ -195,13 +198,17 @@ JNI-обёртка собирается с `jni.h` из sysroot NDK (не из J
   закреплённый Blood 0.0.28.
 - `blood check` и `blood lint`; `blood test` в CI разбирает
   `tools/ci/blood_report.py` и падает на нуле тестов или ошибках.
-- Android JUnit: 11 классов, 50 тестов (`./gradlew --no-daemon
-  testDebugUnitTest`): `EngineDeltaTest`, `FlickGestureTest`,
+- Android JUnit (`./gradlew --no-daemon testDebugUnitTest`):
+  `logging/LogFormatterTest`, `logging/DebugLogFileSinkTest`,
+  `logging/DebugLogTest`, `EngineDeltaTest`, `FlickGestureTest`,
   `TwoFingerGestureTest`, `TwoFingerTrackerTest`, `PunctuationCycleTest`,
   `SwipeTraceTest`, `KeyboardGeometryTest`, `KeyboardSizeTest`,
   `ThemeRolesTest`, `HapticSettingsTest`, `QuickActionsPrefsTest`.
 - `python3 tools/android_e2e.py --self-test` проверяет парсинг раскладки,
   геометрии, uiautomator и IME-вывода без устройства.
+- Debug-логи на устройстве (`files/logs/betterkb-perf-YYYY-MM-DD.log`)
+  забираются `python3 tools/pull_debug_logs.py --serial <id> --out betterkb-logs`;
+  формат и ротация в [docs/logging.md](../docs/logging.md).
 - `python3 tools/phone_e2e.py --serial <id> --scenario all` запускает
   `android_e2e.py` на телефоне с бэкапом `betterkb_ui.xml` и `state.txt` и
   восстановлением в `finally`; `--self-test` офлайн. Матрица покрытия:

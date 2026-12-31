@@ -74,6 +74,7 @@ jobs:
           python3 tools/android_e2e.py --self-test
           python3 tools/phone_e2e.py --self-test
           python3 tools/maestro_e2e.py --self-test
+          python3 tools/pull_debug_logs.py --self-test
 
       - name: Build CLI
         run: |
