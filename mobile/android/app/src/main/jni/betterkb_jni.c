@@ -25,6 +25,7 @@ extern uint64_t bkb_slide_tap(uint64_t handle, const uint8_t *label, size_t labe
 extern uint64_t bkb_tap_at(uint64_t handle, const uint8_t *label, size_t label_len, double dx, double dy);
 extern uint64_t bkb_tap_deferred(uint64_t handle, const uint8_t *label, size_t label_len, double dx, double dy);
 extern uint64_t bkb_delete_word(uint64_t handle);
+extern uint64_t bkb_side_flick(uint64_t handle, uint32_t left);
 extern uint64_t bkb_swipe(uint64_t handle, const double *xs, size_t xs_len,
                           const double *ys, size_t ys_len, int64_t duration_ms);
 extern uint64_t bkb_set_defer(uint64_t handle, uint32_t on);
@@ -621,6 +622,15 @@ JNIEXPORT jint JNICALL JNI_FN(nativeDeleteWord)(JNIEnv *env, jclass cls, jlong h
     ensure_thread();
     uint64_t r = bkb_delete_word((uint64_t)handle);
     check_trap("bkb_delete_word");
+    return (jint)r;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeSideFlick)(JNIEnv *env, jclass cls, jlong handle, jint left) {
+    (void)env;
+    (void)cls;
+    ensure_thread();
+    uint64_t r = bkb_side_flick((uint64_t)handle, (uint32_t)(left != 0));
+    check_trap("bkb_side_flick");
     return (jint)r;
 }
 

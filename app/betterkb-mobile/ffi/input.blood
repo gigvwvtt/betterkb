@@ -65,6 +65,15 @@ pub fn bkb_delete_word(h: u64) -> u64 {
     })
 }
 
+/// Side flick: left deletes a word, right inserts a space or ". ".
+@export("bkb_side_flick")
+pub fn bkb_side_flick(h: u64, left: u32) -> u64 {
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        kb.keyboard.side_flick(mut e.k, left != 0)
+        1
+    })
+}
+
 /// Swipe typing with layout-unit coordinates. Returns 1 if handled.
 @export("bkb_swipe")
 pub fn bkb_swipe(h: u64, xs: [f64], ys: [f64], duration_ms: i64) -> u64 {
