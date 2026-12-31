@@ -33,9 +33,9 @@ fn lang_of(code: str) -> kb.lang.Lang {
 }
 
 fn append_autocorrect(mut out: str, mut k: kb.keyboard.Keyboard, c: EvalCase) {
-    kb.keyboard.set_language(mut k, lang_of(c.lang.clone()))
+    kb.keyboard.set_language(mut k, lang_of(c.lang))
     reset_for_sweep(mut k)
-    k.editor.set_text(c.typed.clone())
+    k.editor.set_text(c.typed)
     let did = kb.keyboard.commit_current_word(mut k)
     let actual = if did { k.editor.text.clone() } else { c.typed.clone() }
     out.push("autocorrect\t${c.id}\t${actual}\n")
@@ -168,7 +168,7 @@ fn gate_trace(mut k: kb.keyboard.Keyboard, lang: kb.lang.Lang, word: str, radius
     if n == 0 {
         return ""
     }
-    let end = if n > 0 && kb.text.char_slice(txt.clone(), n - 1, n) == " " { n - 1 } else { n }
+    let end = if n > 0 && kb.text.char_slice(txt, n - 1, n) == " " { n - 1 } else { n }
     kb.text.char_slice(txt, 0, end)
 }
 

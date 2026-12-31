@@ -168,7 +168,7 @@ pub fn swipe_trace_for(l: kb.swipe.SwipeLayout, alphabet: str, word: str, varian
 
 fn make_case(l: kb.swipe.SwipeLayout, lang: str, category: str, kind: SwipeCaseKind, word: str, expected: str, variant: SwipeVariant, seed: u64) -> Option<SwipeCase> {
     let alphabet = swipe_alphabet(lang)
-    match swipe_trace_for(l, alphabet, word.clone(), variant, seed) {
+    match swipe_trace_for(l, alphabet, word, variant, seed) {
         .Some(tr) => {
             let label = match variant {
                 .Ideal => "ideal"

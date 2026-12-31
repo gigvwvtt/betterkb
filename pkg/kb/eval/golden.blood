@@ -44,7 +44,7 @@ pub fn golden_first_diff(expected: str, actual: str) -> str {
 pub fn golden_check(path: str, actual: str, update: bool) -> GoldenResult needs { std.sys.Fs } {
     if update {
         let wrote = true
-        std.sys.write_text(path.clone(), actual.clone()) catch {
+        std.sys.write_text(path, actual) catch {
             std.sys.IoError { .. } => wrote = false,
         }
         let diff = if wrote { "" } else { "write failed" }
@@ -57,7 +57,7 @@ pub fn golden_check(path: str, actual: str, update: bool) -> GoldenResult needs 
             first_diff: diff,
         }
     }
-    let expected = std.sys.Fs.read_text(path.clone()) catch {
+    let expected = std.sys.Fs.read_text(path) catch {
         std.sys.IoError { .. } => return GoldenResult {
             path: path.clone(),
             matched: false,
@@ -76,7 +76,7 @@ pub fn golden_check(path: str, actual: str, update: bool) -> GoldenResult needs 
         },
     }
     let same = expected == actual
-    let diff = if same { "" } else { golden_first_diff(expected.clone(), actual.clone()) }
+    let diff = if same { "" } else { golden_first_diff(expected, actual) }
     GoldenResult {
         path: path.clone(),
         matched: same,

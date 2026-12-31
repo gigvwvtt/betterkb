@@ -140,8 +140,8 @@ pub fn report_text(r: UnifiedReport) -> str {
         protected_kept += row.protected_kept
         let pass_pct = format_pct(rate_tenths(row.passed, row.total))
         let keep_pct = format_pct(rate_tenths(row.protected_kept, row.protected_total))
-        let fam_s = pad_right(row.family.clone(), 20)
-        let lang_s = pad_right(row.lang.clone(), 4)
+        let fam_s = pad_right(row.family, 20)
+        let lang_s = pad_right(row.lang, 4)
         let total_s = pad_right("${row.total}", 6)
         let passed_s = pad_right("${row.passed}", 6)
         let pass_s = pad_right(pass_pct, 7)
@@ -185,7 +185,7 @@ pub fn report_json(r: UnifiedReport) -> str {
         }
         let pass_tenths = rate_tenths(row.passed, row.total)
         let keep_tenths = rate_tenths(row.protected_kept, row.protected_total)
-        out.push("{\"family\":\"${json_escape(row.family.clone())}\",\"lang\":\"${json_escape(row.lang.clone())}\",\"total\":${row.total},\"passed\":${row.passed},\"pass_tenths\":${pass_tenths},\"protected_total\":${row.protected_total},\"protected_kept\":${row.protected_kept},\"keep_tenths\":${keep_tenths},\"note\":\"${json_escape(row.note.clone())}\"}")
+        out.push("{\"family\":\"${json_escape(row.family)}\",\"lang\":\"${json_escape(row.lang)}\",\"total\":${row.total},\"passed\":${row.passed},\"pass_tenths\":${pass_tenths},\"protected_total\":${row.protected_total},\"protected_kept\":${row.protected_kept},\"keep_tenths\":${keep_tenths},\"note\":\"${json_escape(row.note)}\"}")
         i += 1
     }
     out.push("]}\n")

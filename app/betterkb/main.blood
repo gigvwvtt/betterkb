@@ -42,7 +42,7 @@ fn parse_cli_options(args: Vec<str>) -> (u64, kb.logging.Config, bool) {
 
 fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     // data_dir also requires fs; all callers of dispatch provide both
-    let (mut_i, cfg, ok) = parse_cli_options(args.clone())
+    let (mut_i, cfg, ok) = parse_cli_options(args)
     if !ok {
         std.sys.Stdio.eprintln("betterkb: unknown --log level (use debug|info|warn|error|off)")
         return 2
@@ -71,7 +71,7 @@ fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs
         return 0
     }
     if cmd == "repl" {
-        let k = load_keyboard("ru", cfg.clone())?
+        let k = load_keyboard("ru", cfg)?
         return run_repl(mut k, cfg)?
     }
 

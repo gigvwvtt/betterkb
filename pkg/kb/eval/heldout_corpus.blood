@@ -31,7 +31,7 @@ fn ho_case(lang: str, category: str, kind: CaseKind, typed: str, expected: str) 
 
 fn ho_nearest_letter(l: kb.layout.Layout, ch: u32) -> Option<str> {
     let label = std.text.from_scalar(ch)
-    let base = match l.key_by_label(label.clone()) {
+    let base = match l.key_by_label(label) {
         .Some(k) => k
         .None => return .None,
     }
@@ -136,24 +136,24 @@ pub fn heldout_typo_cases(lang_code: str, d: kb.dictionary.Dict, l: kb.layout.La
         let len = kb.text.char_count(target)
         if len >= 4 {
             let npos = (ti * 11 + 3) % len
-            match ho_nearest_letter(l, kb.text.cp_index(target.clone(), npos)) {
+            match ho_nearest_letter(l, kb.text.cp_index(target, npos)) {
                 .Some(nc) => {
-                    let w = ho_replace_at(target.clone(), npos, kb.text.cp_index(nc, 0))
-                    if w != target && d.lookup(w.clone()) is .None {
-                        out.push(ho_case(lang_code, "heldout_neighbor_sub", .Typo, w, target.clone()))
+                    let w = ho_replace_at(target, npos, kb.text.cp_index(nc, 0))
+                    if w != target && d.lookup(w) is .None {
+                        out.push(ho_case(lang_code, "heldout_neighbor_sub", .Typo, w, target))
                     }
                 }
                 .None => {}
             }
             let tpos = (ti * 7 + 1) % (len - 1)
-            let tw = ho_swap_at(target.clone(), tpos)
-            if tw != target && d.lookup(tw.clone()) is .None {
-                out.push(ho_case(lang_code, "heldout_transpose", .Typo, tw, target.clone()))
+            let tw = ho_swap_at(target, tpos)
+            if tw != target && d.lookup(tw) is .None {
+                out.push(ho_case(lang_code, "heldout_transpose", .Typo, tw, target))
             }
             let opos = 1 + ((ti * 5 + 2) % (len - 2))
-            let ow = ho_delete_at(target.clone(), opos)
-            if ow != target && d.lookup(ow.clone()) is .None {
-                out.push(ho_case(lang_code, "heldout_omission", .Typo, ow, target.clone()))
+            let ow = ho_delete_at(target, opos)
+            if ow != target && d.lookup(ow) is .None {
+                out.push(ho_case(lang_code, "heldout_omission", .Typo, ow, target))
             }
         }
         ti += 1
@@ -181,8 +181,8 @@ pub fn heldout_oov_cases(lang_code: str, d: kb.dictionary.Dict, alphabet: str, c
             std.text.push_scalar(mut word, letters[idx])
             k += 1
         }
-        if d.lookup(word.clone()) is .None {
-            out.push(ho_case(lang_code, "heldout_oov", .Negative, word.clone(), word))
+        if d.lookup(word) is .None {
+            out.push(ho_case(lang_code, "heldout_oov", .Negative, word, word))
         }
         attempts += 1
     }

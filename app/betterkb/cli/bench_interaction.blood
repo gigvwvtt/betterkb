@@ -388,7 +388,7 @@ fn bench_interaction_one(mut k: kb.keyboard.Keyboard, name: str, override_iters:
         }
     } else if name == "layout_nearest_ru" {
         let l = kb.layout.layout(.Ru)
-        let g = kb.keyboard.build_proximity_grid(l.clone())
+        let g = kb.keyboard.build_proximity_grid(l)
         let i: u64 = 0
         while i < n {
             let t0 = std.perf.now_ns()
@@ -505,17 +505,17 @@ fn bench_interaction_one(mut k: kb.keyboard.Keyboard, name: str, override_iters:
 }
 
 pub fn cmd_bench_interaction(args: Vec<str>, mut_i: u64, cfg: kb.logging.Config) -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
-    let rest = join_from(args.clone(), mut_i + 1)
+    let rest = join_from(args, mut_i + 1)
     let parts = kb.text.split_ws(rest)
     let override_iters: u64 = if parts.len() >= 1 {
         std.text.parse_u64(parts[0].clone()) catch { std.Malformed { .. } | std.Overflow { .. } => 0 }
     } else {
         0
     }
-    let k = load_keyboard("ru", cfg.clone())?
+    let k = load_keyboard("ru", cfg)?
     for name in interaction_scenarios() {
-        let r = bench_interaction_one(mut k, name.clone(), override_iters)
-        let n = if override_iters > 0 { override_iters } else { interaction_iters(name.clone()) }
+        let r = bench_interaction_one(mut k, name, override_iters)
+        let n = if override_iters > 0 { override_iters } else { interaction_iters(name) }
         out("bench\t${name}\titers=${n}\ttotal_ns=${r.0}\tchecked=${r.1}\n")?
     }
     cli_flush_log(mut k, cfg)

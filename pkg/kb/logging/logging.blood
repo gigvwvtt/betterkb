@@ -304,7 +304,7 @@ pub fn Log.emit_with(mut l: Log, level: Level, target: str, event: str, fields: 
 pub fn Log.drain_text(mut l: Log) -> str {
     let out = ""
     for line in l.lines {
-        out.push(line.clone())
+        out.push(line)
         out.push("\n")
     }
     if l.dropped > 0 {
@@ -337,7 +337,7 @@ pub fn Log.drain_text_max(mut l: Log, max_bytes: u64) -> str {
         if out.len() + add > max_bytes {
             break
         }
-        out.push(line.clone())
+        out.push(line)
         out.push("\n")
         taken += 1
     }

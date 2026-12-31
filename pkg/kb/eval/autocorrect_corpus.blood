@@ -148,7 +148,7 @@ pub fn phrase_cases() -> Vec<EvalCase> {
 
 fn nearest_letter(l: kb.layout.Layout, ch: u32) -> Option<str> {
     let label = std.text.from_scalar(ch)
-    let base = match l.key_by_label(label.clone()) {
+    let base = match l.key_by_label(label) {
         .Some(k) => k
         .None => return .None
     }
@@ -281,36 +281,36 @@ pub fn synthetic_cases(lang_code: str, d: kb.dictionary.Dict, layout: kb.layout.
         let npos = (ti * 7 + 2) % len
         match nearest_letter(layout, kb.text.cp_index(target, npos)) {
             .Some(nc) => {
-                let w = replace_at(target.clone(), npos, kb.text.cp_index(nc, 0))
+                let w = replace_at(target, npos, kb.text.cp_index(nc, 0))
                 if w != target && d.lookup(w) is .None {
-                    out.push(typo(lang_code, "syn_neighbor_sub", w, target.clone()))
+                    out.push(typo(lang_code, "syn_neighbor_sub", w, target))
                 }
             }
             .None => {}
         }
         // adjacent transposition
         let tpos = (ti * 3 + 1) % (len - 1)
-        let tw = swap_at(target.clone(), tpos)
+        let tw = swap_at(target, tpos)
         if tw != target && d.lookup(tw) is .None {
-            out.push(typo(lang_code, "syn_transpose", tw, target.clone()))
+            out.push(typo(lang_code, "syn_transpose", tw, target))
         }
         // inner omission
         let opos = 1 + ((ti * 5) % (len - 2))
-        let ow = delete_at(target.clone(), opos)
+        let ow = delete_at(target, opos)
         if ow != target && d.lookup(ow) is .None {
-            out.push(typo(lang_code, "syn_omission", ow, target.clone()))
+            out.push(typo(lang_code, "syn_omission", ow, target))
         }
         // duplicated letter insertion
         let ipos = (ti * 2 + 1) % len
-        let iw = duplicate_at(target.clone(), ipos)
+        let iw = duplicate_at(target, ipos)
         if iw != target && d.lookup(iw) is .None {
-            out.push(typo(lang_code, "syn_insertion", iw, target.clone()))
+            out.push(typo(lang_code, "syn_insertion", iw, target))
         }
         // elongated letter run
         let epos = (ti * 3 + 1) % len
-        let ew = elongate_at(target.clone(), epos)
+        let ew = elongate_at(target, epos)
         if ew != target && d.lookup(ew) is .None {
-            out.push(typo(lang_code, "syn_elongation", ew, target.clone()))
+            out.push(typo(lang_code, "syn_elongation", ew, target))
         }
         ti += 1
     }

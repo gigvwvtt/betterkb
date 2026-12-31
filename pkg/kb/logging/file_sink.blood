@@ -46,7 +46,7 @@ priv fn quiet_size(path: str) -> u64 needs { std.sys.Fs } {
 priv fn rotate(sink: FileSink) -> () needs { std.sys.Fs } {
     let keep = sink.max_files
     if keep <= 1 {
-        let _ = quiet_remove(sink.path.clone())
+        let _ = quiet_remove(sink.path)
         return
     }
     let oldest = "${sink.path}.${keep - 1}"
@@ -63,7 +63,7 @@ priv fn rotate(sink: FileSink) -> () needs { std.sys.Fs } {
         }
         mut_i -= 1
     }
-    let _ = quiet_rename(sink.path.clone(), "${sink.path}.1")
+    let _ = quiet_rename(sink.path, "${sink.path}.1")
 }
 
 /// Append `line` (without requiring a trailing newline). Returns false on any
@@ -74,12 +74,12 @@ pub fn FileSink.append(sink: FileSink, line: str) -> bool needs { std.sys.Fs } {
         return true
     }
     let chunk = "${line}\n"
-    let size = quiet_size(sink.path.clone())
+    let size = quiet_size(sink.path)
     if sink.max_bytes > 0 && size > 0 && size + chunk.len() > sink.max_bytes {
         rotate(sink)
     }
     try {
-        let fd = std.sys.Fs.open(sink.path.clone(), std.sys.OpenHow.Append)?
+        let fd = std.sys.Fs.open(sink.path, std.sys.OpenHow.Append)?
         defer std.sys.Fs.close_quiet(move fd)
         std.sys.Fs.write_all(fd, chunk)?
         true
@@ -93,7 +93,7 @@ pub fn FileSink.emit_log(mut sink: FileSink, mut log: Log) -> bool needs { std.s
     let lines = log.drain_lines()
     let ok = true
     for line in lines {
-        if !FileSink.append(sink, line.clone()) {
+        if !FileSink.append(sink, line) {
             ok = false
         }
     }

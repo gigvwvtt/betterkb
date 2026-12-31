@@ -5,7 +5,7 @@ namespace betterkb
 fn print_settings(k: kb.keyboard.Keyboard) -> str {
     let out = ""
     for key in kb.settings.bool_keys() {
-        let v = kb.settings.Settings.on(k.settings, key.clone())
+        let v = kb.settings.Settings.on(k.settings, key)
         let state = if v { "on" } else { "off" }
         out.push("${key}: ${state}\n")
     }
@@ -57,7 +57,7 @@ pub fn repl_command(mut k: kb.keyboard.Keyboard, line: str) -> (str, bool) {
         if word.is_empty() {
             return ("usage: swipe WORD\n", false)
         }
-        match ideal_trace(k, word.clone()) {
+        match ideal_trace(k, word) {
             .Some(tr) => {
                 let ok = kb.keyboard.swipe_points(mut k, tr.0.view_of(), tr.1.view_of(), 300)
                 if ok {
@@ -84,7 +84,7 @@ pub fn repl_command(mut k: kb.keyboard.Keyboard, line: str) -> (str, bool) {
         return (render_status(k), false)
     }
     if cmd == "lang" {
-        match kb.lang.parse_code(rest.clone()) {
+        match kb.lang.parse_code(rest) {
             .Some(l) => {
                 kb.keyboard.set_language(mut k, l)
                 return (render_status(k), false)
@@ -109,7 +109,7 @@ pub fn repl_command(mut k: kb.keyboard.Keyboard, line: str) -> (str, bool) {
             let t = kb.keyboard.theme(k)
             return ("theme: ${t.name} (${t.key}) dark=${t.dark}\n".clone(), false)
         }
-        let ok = kb.keyboard.set_theme(mut k, rest.clone())
+        let ok = kb.keyboard.set_theme(mut k, rest)
         if ok {
             return ("theme set: ${k.theme_key}\n".clone(), false)
         }
@@ -188,14 +188,14 @@ pub fn repl_command(mut k: kb.keyboard.Keyboard, line: str) -> (str, bool) {
     if cmd == "copy" {
         let t = k.editor.copy_selection()
         if !t.is_empty() {
-            k.clipboard.remember(t.clone(), 0)
+            k.clipboard.remember(t, 0)
         }
         return ("copied: ${t}\n".clone(), false)
     }
     if cmd == "cut" {
         let t = k.editor.cut()
         if !t.is_empty() {
-            k.clipboard.remember(t.clone(), 0)
+            k.clipboard.remember(t, 0)
         }
         kb.keyboard.refresh_candidates(mut k)
         return ("cut: ${t}\n".clone(), false)
@@ -248,7 +248,7 @@ pub fn repl_command(mut k: kb.keyboard.Keyboard, line: str) -> (str, bool) {
         }
         if rest.starts_with("toggle ") {
             let key = rest[7..].trim()
-            let _ = kb.keyboard.toggle_extension(mut k, key.clone())
+            let _ = kb.keyboard.toggle_extension(mut k, key)
             let on = if k.active_extensions.contains(key) { "on" } else { "off" }
             return ("${key}: ${on}\n".clone(), false)
         }
@@ -287,7 +287,7 @@ pub fn repl_command(mut k: kb.keyboard.Keyboard, line: str) -> (str, bool) {
         }
         if rest.starts_with("remove ") {
             let comp = rest[7..].trim()
-            let ok = k.launcher.remove(comp.clone())
+            let ok = k.launcher.remove(comp)
             return (if ok { "removed\n" } else { "not found\n" }.clone(), false)
         }
         return ("usage: launcher list|add LABEL|COMPONENT|remove COMPONENT\n", false)
@@ -314,7 +314,7 @@ fn run_repl(mut k: kb.keyboard.Keyboard, cfg: kb.logging.Config) -> u8 needs { s
         let n = std.sys.Stdio.read_in(mut buf)?
         if n == 0 {
             if !pending.is_empty() {
-                let r = repl_command(mut k, pending.clone())
+                let r = repl_command(mut k, pending)
                 out(r.0)?
                 cli_flush_log(mut k, cfg)
             }
