@@ -5,6 +5,8 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
 import android.os.Handler;
 import android.os.Looper;
 
@@ -29,6 +31,9 @@ public class BetterKbService extends InputMethodService {
     private static WeakReference<BetterKbService> INSTANCE;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private KeyboardView keyboardView;
+    private Drawable defaultWindowBackground;
+    private boolean windowBackgroundCaptured;
+    private boolean windowBackgroundTransparent;
     private String lastCommitted = "";
     private int lastSelection = -1;
     private int expectedSelection = -1;
@@ -110,6 +115,11 @@ public class BetterKbService extends InputMethodService {
             }
 
             @Override
+            public void onOneHandedChanged() {
+                applyOneHandedWindowBackground();
+            }
+
+            @Override
             public void onHideKeyboard() {
                 InputConnection ic = getCurrentInputConnection();
                 if (ic != null) {
@@ -164,7 +174,29 @@ public class BetterKbService extends InputMethodService {
     @Override
     public View onCreateInputView() {
         updateNavigationBarInset();
+        applyOneHandedWindowBackground();
         return keyboardView;
+    }
+
+    private void applyOneHandedWindowBackground() {
+        if (keyboardView == null) return;
+        boolean active = !"off".equals(keyboardView.oneHandedSide());
+        if (active == windowBackgroundTransparent) return;
+        if (getWindow() == null) return;
+        Window w = getWindow().getWindow();
+        if (w == null) return;
+        if (active) {
+            if (!windowBackgroundCaptured) {
+                View decor = w.getDecorView();
+                defaultWindowBackground = decor == null ? null : decor.getBackground();
+                windowBackgroundCaptured = true;
+            }
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            windowBackgroundTransparent = true;
+        } else {
+            w.setBackgroundDrawable(defaultWindowBackground);
+            windowBackgroundTransparent = false;
+        }
     }
 
     @Override
