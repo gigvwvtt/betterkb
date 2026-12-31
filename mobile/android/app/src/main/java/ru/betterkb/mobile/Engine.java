@@ -455,6 +455,7 @@ public final class Engine implements AutoCloseable {
     public List<String> extensions() { return extensions; }
     public List<LauncherApp> launcher() { return launcher; }
     public Map<String, Boolean> settings() { return settings; }
+    public boolean flag(String key) { return Boolean.TRUE.equals(settings.get(key)); }
     public String systemClipboard() { return systemClipboard; }
     public Theme theme() { return theme; }
     public Layout layout() { return layout; }

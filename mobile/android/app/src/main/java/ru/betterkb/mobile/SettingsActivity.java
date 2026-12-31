@@ -179,6 +179,7 @@ public class SettingsActivity extends AppCompatActivity {
             buildTyping(screen);
             buildDictionary(screen);
             buildSound(screen);
+            buildFeatureFlags(screen);
 
             applyFilter(pendingFilter);
         }
@@ -433,6 +434,38 @@ public class SettingsActivity extends AppCompatActivity {
                 return false;
             });
             parent.addPreference(pref);
+        }
+
+        private void buildFeatureFlags(PreferenceScreen screen) {
+            Context context = requireContext();
+            PreferenceCategory cat = category(screen, "category_flags",
+                    context.getString(R.string.category_flags));
+            addFeatureFlag(cat, "flag_clipboard_pro",
+                    R.string.flag_clipboard_pro_title, R.string.flag_clipboard_pro_summary);
+            addFeatureFlag(cat, "flag_candidate_popover",
+                    R.string.flag_candidate_popover_title, R.string.flag_candidate_popover_summary);
+            addFeatureFlag(cat, "flag_one_handed",
+                    R.string.flag_one_handed_title, R.string.flag_one_handed_summary);
+            addFeatureFlag(cat, "flag_incognito",
+                    R.string.flag_incognito_title, R.string.flag_incognito_summary);
+            addFeatureFlag(cat, "flag_slide_modifiers",
+                    R.string.flag_slide_modifiers_title, R.string.flag_slide_modifiers_summary);
+            addFeatureFlag(cat, "flag_haptic_ticks",
+                    R.string.flag_haptic_ticks_title, R.string.flag_haptic_ticks_summary);
+        }
+
+        private void addFeatureFlag(PreferenceGroup parent, String key, int titleRes, int summaryRes) {
+            Context context = requireContext();
+            boolean value = Boolean.TRUE.equals(engine.settings().get(key));
+            CheckBoxPreference cb = checkbox(parent, key, context.getString(titleRes), value);
+            cb.setSummary(summaryRes);
+            cb.setOnPreferenceChangeListener((p, v) -> {
+                boolean on = Boolean.TRUE.equals(v);
+                engine.setSetting(key, on);
+                engine.flushState();
+                notifyService();
+                return true;
+            });
         }
 
         private void buildSound(PreferenceScreen screen) {

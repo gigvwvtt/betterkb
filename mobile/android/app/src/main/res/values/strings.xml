@@ -158,4 +158,19 @@
     <string name="debug_theme_label">Theme: %1$s</string>
     <string name="debug_status_enabled">Keyboard enabled. Choose \"betterkb\" in the list</string>
     <string name="debug_status_disabled">Keyboard disabled. Tap \"Enable keyboard\"</string>
+
+    <!-- Feature flags -->
+    <string name="category_flags">Feature flags</string>
+    <string name="flag_clipboard_pro_title">Clipboard: pins, expiry, timestamps</string>
+    <string name="flag_clipboard_pro_summary">Pin clips, 24h expiry for unpinned, timestamps, swipe-left delete</string>
+    <string name="flag_candidate_popover_title">Candidate long-press popover</string>
+    <string name="flag_candidate_popover_summary">Long-press a suggestion for all candidates, remove/block and undo</string>
+    <string name="flag_one_handed_title">One-handed compact dock</string>
+    <string name="flag_one_handed_summary">Shrink the keyboard and snap it left or right from magic actions</string>
+    <string name="flag_incognito_title">Incognito and learned words manager</string>
+    <string name="flag_incognito_summary">Session incognito action pauses learning; learned words list and clear</string>
+    <string name="flag_slide_modifiers_title">Slide from Shift or ?123 for one-shot input</string>
+    <string name="flag_slide_modifiers_summary">Slide onto a letter or symbol to type it once and return to letters</string>
+    <string name="flag_haptic_ticks_title">Haptic ticks and duration</string>
+    <string name="flag_haptic_ticks_summary">Gesture ticks on cursor steps, swipe accept and long-press, plus duration</string>
 </resources>
