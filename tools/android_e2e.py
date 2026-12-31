@@ -429,7 +429,9 @@ def scenario_settings(kb, res, serial):
     sw, sh = (int(m.group(1)), int(m.group(2))) if m else (720, 1280)
     all_texts = set()
     has_input = False
-    titles = ("Проверка ввода", "Языки", "Вид", "Темы", "Жесты", "Набор", "Словарь", "Звук")
+    titles = ("Проверка ввода", "Языки", "Вид", "Темы", "Жесты", "Набор", "Словарь", "Звук",
+              "Автокоррекция", "Автокоррекция после знака", "Автопробел после знака",
+              "Backspace отменяет автокоррекцию")
     for attempt in range(10):
         root = ui_dump(serial=serial)
         for n in root.iter("node"):
@@ -527,6 +529,7 @@ def scenario_actions(kb, res, serial):
         root2 = ui_dump(serial=serial)
         joined2 = "\n".join((n.get("text") or "") for n in root2.iter("node"))
         res.check("magic menu opens themes dialog", "Темы Fleksy" in joined2)
+        res.check("themes grid has search field", "Поиск темы" in joined2)
         shell("input keyevent 4", serial=serial)
         time.sleep(0.3)
     else:
