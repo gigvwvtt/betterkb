@@ -24,6 +24,7 @@
 | [reverse-engineering.md](reverse-engineering.md) | Отчёт о реверс-инжиниринге исходного APK |
 | [benchmarks.md](benchmarks.md) | Замеры движка, baseline и гейт регрессий |
 | [testing-report.md](testing-report.md) | Отчёт о функциональном тестировании |
+| [testing-matrix.md](testing-matrix.md) | Матрица покрытия: область, настройка или флаг → Blood/JUnit/e2e/телефон, ручные проверки и пробелы |
 
 ## Коротко: собрать APK
 

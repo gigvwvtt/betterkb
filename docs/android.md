@@ -269,7 +269,17 @@ adb shell dumpsys input_method | Select-String betterkb
 ```bash
 python3 tools/android_e2e.py --self-test
 python3 tools/android_e2e.py --serial <id> --scenario all --out artifacts
+# безопасный прогон с бэкапом shared_prefs/betterkb_ui.xml и
+# files/engine-data/state.txt и восстановлением в finally:
+python3 tools/phone_e2e.py --serial <id> --apk build/betterkb-mobile-debug.apk \
+  --scenario all --out artifacts
 ```
+
+`phone_e2e.py` требует debug APK (`run-as`), хранит бэкапы в
+`/home/nbook/Projects/tmp/phone-backups/<timestamp>/` (меняется `--backup-dir`),
+восстанавливает состояние даже при падении или таймауте и имеет офлайн
+`--self-test`. Карта покрытия по функциям, настройкам и флагам —
+[testing-matrix.md](testing-matrix.md).
 
 Сценарии (`--scenario`): `all`, `start`, `type`, `swipe`, `delete`, `settings`,
 `hold`, `actions`, `launcher`, `ime`. Для сценариев интерфейса нужен debug APK:

@@ -198,6 +198,10 @@ JNI-обёртка собирается с `jni.h` из sysroot NDK (не из J
   `ThemeRolesTest`, `HapticSettingsTest`, `QuickActionsPrefsTest`.
 - `python3 tools/android_e2e.py --self-test` проверяет парсинг раскладки,
   геометрии, uiautomator и IME-вывода без устройства.
+- `python3 tools/phone_e2e.py --serial <id> --scenario all` запускает
+  `android_e2e.py` на телефоне с бэкапом `betterkb_ui.xml` и `state.txt` и
+  восстановлением в `finally`; `--self-test` офлайн. Матрица покрытия:
+  [docs/testing-matrix.md](../docs/testing-matrix.md).
 - Сценарии `tools/android_e2e.py`: `start`, `type`, `swipe`, `delete`,
   `settings`, `hold`, `actions`, `launcher`, `ime` (или `all`). `launcher`
   проверяет, что лаунчер открывает `SettingsActivity`; `ime` включает

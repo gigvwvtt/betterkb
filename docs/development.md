@@ -143,6 +143,7 @@ Python-инструменты (`tools/`):
 | `ci/cli_perf.py` | report-only замер латентности CLI | `python tools/ci/cli_perf.py ./build/betterkb` |
 | `ci/retry.sh` | повтор Gradle/Maven шагов в CI | `bash tools/ci/retry.sh <cmd>` |
 | `android_e2e.py` | e2e Android-клавиатуры через adb и `uiautomator`; сценарии `all`/`start`/`type`/`swipe`/`delete`/`settings`/`hold`/`actions`/`launcher`/`ime`, `--self-test` без устройства | `python tools/android_e2e.py --serial <id> --scenario all --out artifacts` |
+| `phone_e2e.py` | обёртка `android_e2e.py` с бэкапом `betterkb_ui.xml`/`state.txt` и восстановлением в `finally`; `--self-test` офлайн | `python tools/phone_e2e.py --serial <id> --scenario all --out artifacts` |
 
 Форматы данных кратко:
 
