@@ -963,7 +963,7 @@ fn collect_entry_scores(loc: LocaleNgrams, context: [str], mut scores: Map<str, 
                 continue
             }
             let e = entry_or_zero(loc, k)
-            add_score(mut scores, rest, e.count * n)
+            add_score(mut scores, rest.clone(), e.count * n)
         }
         n -= 1
     }
