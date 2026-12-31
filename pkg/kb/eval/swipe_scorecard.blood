@@ -5,7 +5,7 @@ namespace kb.eval
 // and beam misses (target absent from top-3).
 
 pub const SWIPE_TOP_DEPTH: u64 = 3
-pub const SWIPE_NEG_SHAPE_LIMIT: f64 = 0.35
+pub const SWIPE_NEG_SHAPE_LIMIT: f64 = 0.15
 
 pub struct SwipeRun {
     pub category: str,

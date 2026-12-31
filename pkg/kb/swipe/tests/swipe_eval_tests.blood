@@ -3,57 +3,6 @@ namespace kb.swipe
 // Swipe quality evaluation: deterministic synthetic gestures from the repo's
 // own layouts and dictionaries, scored through production decode and ranking.
 
-
-priv fn case_jitter(c: kb.eval.SwipeCase, l: kb.swipe.SwipeLayout) -> f64 {
-    let fx: Vec<f64> = []
-    let fy: Vec<f64> = []
-    for i in 0..c.xs.len() {
-        fx.push(c.xs[i] / l.width)
-        fy.push(c.ys[i] / l.height)
-    }
-    kb.swipe_geom.trace_jitter(fx.view_of(), fy.view_of())
-}
-
-
-priv fn score_components(d: kb.dictionary.Dict, l: kb.swipe.SwipeLayout, c: kb.eval.SwipeCase, word: str) -> (u64, u64, u64, u64, u64) {
-    let fx: Vec<f64> = []
-    let fy: Vec<f64> = []
-    for i in 0..c.xs.len() {
-        fx.push(c.xs[i] / l.width)
-        fy.push(c.ys[i] / l.height)
-    }
-    let jit = kb.swipe_geom.trace_jitter(fx.view_of(), fy.view_of())
-    let cond = kb.swipe_geom.denoise_trace(move fx, move fy)
-    let fx2 = cond.0
-    let fy2 = cond.1
-    let dist = kb.swipe_geom.cumulative(fx2.view_of(), fy2.view_of())
-    let n = fx2.len()
-    let measure = dist[n - 1]
-    let samples = kb.swipe_geom.resample(fx2.view_of(), fy2.view_of(), dist.view_of(), n, measure)
-    let gx = samples.0
-    let gy = samples.1
-    let word_path = kb.swipe_geom.is_word_path(fx2.view_of(), fy2.view_of(), measure)
-    let use_rounded = word_path && measure >= 14.0
-    let ws = kb.swipe.word_shape(use_rounded)
-    ws.set_word_str(l, word)
-    if ws.points < 2 {
-        return (0, 0, 0, 0, 0)
-    }
-    let err = ws.error_bounded(gx.view_of(), gy.view_of(), measure * 0.56, 0.0, 0.0, 1.0e300)
-    let dev = kb.swipe_geom.maximum_deviation(gx.view_of(), gy.view_of(), ws.x, ws.y, ws.points)
-    let cost = match d.lookup(word) { .Some(id) => d.entries[id].cost, .None => 0.0 }
-    let total = err + dev * 0.35 + cost
-    ((jit * 1000.0).to_u64(), (err * 1000.0).to_u64(), (dev * 1000.0).to_u64(), (cost * 1000.0).to_u64(), (total * 1000.0).to_u64())
-}
-
-priv fn pick_word(words: [str], idx: u64) -> str {
-    if idx < words.len() {
-        words[idx].clone()
-    } else {
-        "-"
-    }
-}
-
 fn eval_build_cases(lang: str, d: kb.dictionary.Dict, l: kb.swipe.SwipeLayout) -> Vec<kb.eval.SwipeCase> {
     let out: Vec<kb.eval.SwipeCase> = []
     for c in move kb.eval.swipe_curated_cases(lang, l) {
@@ -65,7 +14,50 @@ fn eval_build_cases(lang: str, d: kb.dictionary.Dict, l: kb.swipe.SwipeLayout) -
     out
 }
 
-test "swipe evaluation scorecard baseline" {
+priv fn eval_case(category: str, variant: kb.eval.SwipeVariant, kind: kb.eval.SwipeCaseKind, expected: str, words: [str], top_error: f64) -> kb.eval.SwipeRun {
+    let list: Vec<str> = []
+    for w in words {
+        list.push(w.clone())
+    }
+    kb.eval.SwipeRun {
+        category: category.clone(),
+        variant: variant,
+        kind: kind,
+        expected: expected.clone(),
+        words: list,
+        top_error: top_error,
+    }
+}
+
+test "swipe scorecard classifies hits, rank misses, beam misses and negatives" {
+    let score = kb.eval.new_swipe_scorecard()
+    score.add(eval_case("c", .Ideal, .Positive, "дом", ["дом", "дым"], 0.0))
+    score.add(eval_case("c", .Ideal, .Positive, "кот", ["кот", "кит"], 0.0))
+    score.add(eval_case("c", .Noisy, .Positive, "мир", ["мимо", "мир", "сир"], 0.0))
+    score.add(eval_case("c", .Curved, .Positive, "слово", ["слов", "стол", "слон"], 0.0))
+    score.add(eval_case("c", .Noisy, .Positive, "река", ["рекс", "рука", "рока"], 0.0))
+    score.add(eval_case("c", .Ideal, .Negative, "", ["дом"], 0.40))
+    score.add(eval_case("c", .Noisy, .Negative, "", ["дом"], 0.05))
+    score.add(eval_case("c", .Curved, .Negative, "", [], 0.0))
+    assert score.total == 8
+    assert score.positives == 5
+    assert score.negatives == 3
+    assert score.top1 == 2
+    assert score.top3 == 3
+    assert score.rank_misses == 1
+    assert score.beam_misses == 2
+    assert score.empty == 0
+    assert score.neg_flagged == 2
+    assert score.ideal_total == 2 && score.ideal_top1 == 2 && score.ideal_top3 == 2
+    assert score.noisy_total == 1 && score.noisy_top1 == 0 && score.noisy_top3 == 1
+    assert score.curved_total == 1 && score.curved_top1 == 0 && score.curved_top3 == 0
+    let text = kb.eval.swipe_report_text(score)
+    assert text.contains("top1=2")
+    assert text.contains("rank_misses=1")
+    assert text.contains("beam_misses=2")
+}
+
+test "swipe corpus is deterministic and covers positives and OOV negatives" {
     provide { std.sys.Host } {
         let ru = kb.dictionary.load_file("data/ru_swipe_frequency.txt", .Ru)?
         let en = kb.dictionary.load_file("data/en_50k.txt", .En)?
@@ -79,98 +71,81 @@ test "swipe evaluation scorecard baseline" {
             .Some(v) => v,
             .None => return,
         }
-        let imin = 1.0e300
-        let imax = 0.0
-        let nmin = 1.0e300
-        let nmax = 0.0
-        let cmin = 1.0e300
-        let cmax = 0.0
-        let ru_runs: Vec<kb.eval.SwipeRun> = []
-        for c in eval_build_cases("ru", ru, sl_ru) {
-            let j = case_jitter(c, sl_ru)
-            match c.variant {
-                .Ideal => {
-                    if j < imin { imin = j }
-                    if j > imax { imax = j }
-                }
-                .Noisy => {
-                    if j < nmin { nmin = j }
-                    if j > nmax { nmax = j }
-                }
-                .Curved => {
-                    if j < cmin { cmin = j }
-                    if j > cmax { cmax = j }
+        let a = eval_build_cases("ru", ru, sl_ru)
+        let b = eval_build_cases("ru", ru, sl_ru)
+        let c = eval_build_cases("en", en, sl_en)
+        assert a.len() > 0
+        assert a.len() == b.len()
+        let same = a.len() == b.len()
+        for i in 0..a.len() {
+            if a[i].id != b[i].id || a[i].xs.len() != b[i].xs.len() {
+                same = false
+            }
+            if a[i].xs.len() == b[i].xs.len() && a[i].xs.len() > 0 {
+                if a[i].xs[0] != b[i].xs[0] || a[i].ys[a[i].ys.len() - 1] != b[i].ys[b[i].ys.len() - 1] {
+                    same = false
                 }
             }
-            ru_runs.push(kb.eval.swipe_run(ru, sl_ru, c))
         }
-        let en_runs: Vec<kb.eval.SwipeRun> = []
-        for c in eval_build_cases("en", en, sl_en) {
-            let j = case_jitter(c, sl_en)
-            match c.variant {
-                .Ideal => {
-                    if j < imin { imin = j }
-                    if j > imax { imax = j }
-                }
-                .Noisy => {
-                    if j < nmin { nmin = j }
-                    if j > nmax { nmax = j }
-                }
-                .Curved => {
-                    if j < cmin { cmin = j }
-                    if j > cmax { cmax = j }
-                }
-            }
-            en_runs.push(kb.eval.swipe_run(en, sl_en, c))
-        }
-        let _ = dbg("JITTER ideal=${(imin*1000.0).to_u64()}..${(imax*1000.0).to_u64()} noisy=${(nmin*1000.0).to_u64()}..${(nmax*1000.0).to_u64()} curved=${(cmin*1000.0).to_u64()}..${(cmax*1000.0).to_u64()}")
-        let all_runs: Vec<kb.eval.SwipeRun> = []
-        for r in move ru_runs {
-            all_runs.push(r)
-        }
-        for r in move en_runs {
-            all_runs.push(r)
-        }
-        let score = kb.eval.swipe_score_runs(all_runs)
-        let report = kb.eval.swipe_report_text(score)
-        for r in all_runs {
-            let vname = match r.variant {
-                .Ideal => "ideal",
-                .Noisy => "noisy",
-                .Curved => "curved",
-            }
-            if r.kind is .Positive {
-                let hit1 = r.words.len() > 0 && r.words[0] == r.expected
-                if !hit1 {
-                    let got = pick_word(r.words.view_of(), 0)
-                    let got2 = pick_word(r.words.view_of(), 1)
-                    let got3 = pick_word(r.words.view_of(), 2)
-                    let _ = dbg("MISS ${r.category} ${vname} exp=${r.expected} got=${got},${got2},${got3}")
-                }
+        assert same
+        let pos = 0
+        let neg = 0
+        for x in a {
+            if x.kind is .Positive {
+                pos += 1
             } else {
-                let got = pick_word(r.words.view_of(), 0)
-                let _ = dbg("NEG ${r.category} ${vname} exp=${r.expected} got=${got} err_milli=${(r.top_error * 1000.0).to_u64()}")
+                neg += 1
             }
         }
-        for c in eval_build_cases("ru", ru, sl_ru) {
-            if c.variant is .Curved && c.word == "кот" {
-                let r = kb.eval.swipe_run(ru, sl_ru, c)
-                let got = pick_word(r.words.view_of(), 0)
-                let ce = score_components(ru, sl_ru, c, c.expected.clone())
-                let cg = score_components(ru, sl_ru, c, got.clone())
-                let _ = dbg("COMP ru кот got=${got} exp(j,e,d,c,t)=${ce.0},${ce.1},${ce.2},${ce.3},${ce.4} got=(${cg.0},${cg.1},${cg.2},${cg.3},${cg.4})")
+        assert pos == 138
+        assert neg == 12
+        let en_pos = 0
+        let en_neg = 0
+        for x in c {
+            if x.kind is .Positive {
+                en_pos += 1
+            } else {
+                en_neg += 1
             }
+        }
+        assert en_pos == 138
+        assert en_neg == 15
+    }
+}
+
+test "swipe evaluation scorecard stays at full positive accuracy" {
+    provide { std.sys.Host } {
+        let ru = kb.dictionary.load_file("data/ru_swipe_frequency.txt", .Ru)?
+        let en = kb.dictionary.load_file("data/en_50k.txt", .En)?
+        let rl = kb.layout.layout(.Ru)
+        let el = kb.layout.layout(.En)
+        let sl_ru = match kb.swipe.layout_from_keys(rl.keys.view_of(), kb.text.RU_ALPHABET) {
+            .Some(v) => v,
+            .None => return,
+        }
+        let sl_en = match kb.swipe.layout_from_keys(el.keys.view_of(), kb.text.EN_ALPHABET) {
+            .Some(v) => v,
+            .None => return,
+        }
+        let runs: Vec<kb.eval.SwipeRun> = []
+        for c in eval_build_cases("ru", ru, sl_ru) {
+            runs.push(kb.eval.swipe_run(ru, sl_ru, c))
         }
         for c in eval_build_cases("en", en, sl_en) {
-            if c.variant is .Curved && (c.word == "word" || c.word == "the") {
-                let r = kb.eval.swipe_run(en, sl_en, c)
-                let got = pick_word(r.words.view_of(), 0)
-                let ce = score_components(en, sl_en, c, c.expected.clone())
-                let cg = score_components(en, sl_en, c, got.clone())
-                let _ = dbg("COMP en ${c.word} got=${got} exp(j,e,d,c,t)=${ce.0},${ce.1},${ce.2},${ce.3},${ce.4} got=(${cg.0},${cg.1},${cg.2},${cg.3},${cg.4})")
-            }
+            runs.push(kb.eval.swipe_run(en, sl_en, c))
         }
-        let _ = dbg(report.clone())
-        std.test.assert_eq_str("swipe-scorecard", report, "debug")
+        let score = kb.eval.swipe_score_runs(runs)
+        assert score.total == 303
+        assert score.positives == 276
+        assert score.negatives == 27
+        assert score.top1 == 276
+        assert score.top3 == 276
+        assert score.rank_misses == 0
+        assert score.beam_misses == 0
+        assert score.empty == 0
+        assert score.ideal_total == 92 && score.ideal_top1 == 92 && score.ideal_top3 == 92
+        assert score.noisy_total == 92 && score.noisy_top1 == 92 && score.noisy_top3 == 92
+        assert score.curved_total == 92 && score.curved_top1 == 92 && score.curved_top3 == 92
+        assert score.neg_flagged == 27
     }
 }
