@@ -35,7 +35,7 @@ test "swipe scorecard classifies hits, rank misses, beam misses and negatives" {
     score.add(eval_case("c", .Ideal, .Positive, "кот", ["кот", "кит"], 0.0))
     score.add(eval_case("c", .Noisy, .Positive, "мир", ["мимо", "мир", "сир"], 0.0))
     score.add(eval_case("c", .Curved, .Positive, "слово", ["слов", "стол", "слон"], 0.0))
-    score.add(eval_case("c", .Noisy, .Positive, "река", ["рекс", "рука", "рока"], 0.0))
+    score.add(eval_case("c", .Curved, .Positive, "река", ["рекс", "рука", "рока"], 0.0))
     score.add(eval_case("c", .Ideal, .Negative, "", ["дом"], 0.40))
     score.add(eval_case("c", .Noisy, .Negative, "", ["дом"], 0.05))
     score.add(eval_case("c", .Curved, .Negative, "", [], 0.0))
