@@ -2331,29 +2331,30 @@ pub fn clear_clipboard(mut k: Keyboard) {
 
 pub fn remove_user_word(mut k: Keyboard, word: str) -> bool {
     let lc = kb.text.lower(word.clone())
-    let _ = k.user_words.remove(lc.clone())
-    let _ = k.learned_words.remove(lc.clone())
-    match k.lang {
-        .Ru => match k.ru_dict.lookup(lc.clone()) {
-            .Some(id) => {
-                if k.ru_dict.entries[id].user {
-                    k.ru_dict.remove_user_word(id, lc.clone(), .None)
-                    refresh_candidates(mut k)
-                    return true
-                }
+    let removed_user = k.user_words.remove(lc.clone())
+    let removed_learned = k.learned_words.remove(lc.clone())
+    let removed_dict = false
+    match k.ru_dict.lookup(lc.clone()) {
+        .Some(id) => {
+            if k.ru_dict.entries[id].user {
+                k.ru_dict.remove_user_word(id, lc.clone(), .None)
+                removed_dict = true
             }
-            .None => {}
-        },
-        .En => match k.en_dict.lookup(lc.clone()) {
-            .Some(id) => {
-                if k.en_dict.entries[id].user {
-                    k.en_dict.remove_user_word(id, lc.clone(), .None)
-                    refresh_candidates(mut k)
-                    return true
-                }
+        }
+        .None => {}
+    }
+    match k.en_dict.lookup(lc.clone()) {
+        .Some(id) => {
+            if k.en_dict.entries[id].user {
+                k.en_dict.remove_user_word(id, lc.clone(), .None)
+                removed_dict = true
             }
-            .None => {}
-        },
+        }
+        .None => {}
+    }
+    if removed_user || removed_learned || removed_dict {
+        refresh_candidates(mut k)
+        return true
     }
     false
 }
@@ -3860,6 +3861,43 @@ test "swipe-up dictionary toggle learns, forgets and re-learns" {
         assert !k.blocked.is_blocked(word)
         assert k.user_words.contains_str(word)
         assert k.ru_dict.lookup(word) is .Some(_)
+    }
+}
+
+test "remove_user_word removes learned and user words across languages and reports base words" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let _ = st.set_bool("autocorrect", false)
+        let k = kb.keyboard.load("data", st.clone())?
+        kb.keyboard.set_language(mut k, .En)
+        for c in "zxq".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        for c in "abc".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        kb.keyboard.flush_pending_learn(mut k)
+        let _ = k.learned_words.insert("zxq")
+        assert k.en_dict.lookup("zxq") is .Some(_)
+        // Learned in English, removed while Russian is active.
+        kb.keyboard.set_language(mut k, .Ru)
+        assert kb.keyboard.remove_user_word(mut k, "ZXQ") == true
+        assert !k.learned_words.contains_str("zxq")
+        assert !k.user_words.contains_str("zxq")
+        assert k.en_dict.lookup("zxq") is .None
+        assert kb.keyboard.remove_user_word(mut k, "zxq") == false
+
+        kb.keyboard.add_user_word(mut k, "кызяка")
+        assert k.user_words.contains_str("кызяка")
+        assert kb.keyboard.remove_user_word(mut k, "Кызяка") == true
+        assert !k.user_words.contains_str("кызяка")
+        assert k.ru_dict.lookup("кызяка") is .None
+        // Built-in dictionary words are not user words and stay removable only by blocking.
+        assert kb.keyboard.remove_user_word(mut k, "привет") == false
+        assert k.ru_dict.lookup("привет") is .Some(_)
     }
 }
 
