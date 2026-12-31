@@ -27,10 +27,7 @@ final class KeyboardRenderer {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private String feedbackText = "";
     private long feedbackUntil = 0L;
-    private final Runnable clearFeedback = () -> {
-        feedbackText = "";
-        view.invalidate();
-    };
+    private final Runnable clearFeedback;
     private Path dockPath;
     private final RectF dockRect = new RectF();
     private final float[] dockRadii = new float[8];
@@ -50,6 +47,10 @@ final class KeyboardRenderer {
     KeyboardRenderer(KeyboardView view) {
         this.view = view;
         this.kit = view.canvas();
+        this.clearFeedback = () -> {
+            feedbackText = "";
+            view.invalidate();
+        };
     }
 
     void showFeedback(String text) {
