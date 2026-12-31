@@ -53,20 +53,6 @@ pub fn effective_shift(k: Keyboard) -> kb.settings.ShiftState {
     k.shift
 }
 
-/// True when the current field and session policy allow recording any learning.
-pub fn can_learn(k: Keyboard) -> bool {
-    k.allows_learning && !k.incognito
-}
-
-/// Toggle session incognito. The flag is transient and never persisted.
-pub fn set_incognito(mut k: Keyboard, on: bool) {
-    if k.incognito != on {
-        k.incognito = on
-        k.pending_learn = .None
-    }
-    refresh_candidates(mut k)
-}
-
 /// WaveRussian.cased with Android InputConnection.getCursorCapsMode support
 /// and password-field swipe protection (WaveRussian.allowsSwipe).
 pub fn set_input(mut k: Keyboard, input_type: u32, caps_mode: u32, ime_options: u32) {
