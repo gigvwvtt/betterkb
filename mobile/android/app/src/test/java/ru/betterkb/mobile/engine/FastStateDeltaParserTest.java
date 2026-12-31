@@ -48,6 +48,21 @@ public class FastStateDeltaParserTest {
     }
 
     @Test
+    public void parsesCandidatesExpandedFlag() {
+        FastStateDeltaParser parser = new FastStateDeltaParser();
+        assertTrue(parser.parse("{\"p\":0,\"old_len\":0,\"s\":\"\",\"candidates\":[\"a\"],"
+                + "\"candidates_expanded\":false}"));
+        assertTrue(parser.hasCandidatesExpanded);
+        assertFalse(parser.candidatesExpanded);
+        assertTrue(parser.parse("{\"candidates\":[\"a\",\"b\"],\"candidates_expanded\":true}"));
+        assertTrue(parser.hasCandidatesExpanded);
+        assertTrue(parser.candidatesExpanded);
+        assertTrue(parser.parse("{\"candidates\":[\"a\"]}"));
+        assertFalse(parser.hasCandidatesExpanded);
+        assertFalse(parser.candidatesExpanded);
+    }
+
+    @Test
     public void parsesContextFixObject() {
         FastStateDeltaParser parser = new FastStateDeltaParser();
         String json = "{\"p\":1,\"old_len\":1,\"s\":\"\",\"context_fix\":"
