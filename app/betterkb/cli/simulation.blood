@@ -1,0 +1,69 @@
+namespace betterkb
+
+// Simulated typing and ideal swipe traces used by the REPL and CLI.
+
+/// Type text through the simulated keyboard (taps, spaces, autocorrect).
+pub fn type_text(mut k: kb.keyboard.Keyboard, s: str) {
+    for c in s.chars() {
+        if c == ' ' {
+            let _ = kb.keyboard.tap_key(mut k, "space")
+        } else if c == '\n' {
+            let _ = kb.keyboard.tap_key(mut k, "⏎")
+        } else if kb.text.is_letter_cp(c) {
+            let upper = kb.text.upper_cp(c)
+            let lower = kb.text.lower_cp(c)
+            if c == upper && upper != lower {
+                if kb.keyboard.effective_shift(k) == .Off {
+                    let _ = kb.keyboard.tap_key(mut k, "⇧")
+                }
+            }
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(lower))
+        } else if kb.text.is_digit_cp(c) {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        } else {
+            let lab = std.text.from_scalar(c)
+            let ok = kb.keyboard.tap_key(mut k, lab.clone())
+            if !ok {
+                k.previous_word = .None
+                k.editor.insert(lab)
+            }
+        }
+    }
+}
+
+/// Build an ideal swipe polyline through the letter keys of `word`.
+pub fn ideal_trace(k: kb.keyboard.Keyboard, word: str) -> Option<(Vec<f64>, Vec<f64>)> {
+    let sl = match kb.keyboard.swipe_layout(k) {
+        .Some(v) => v,
+        .None => return .None,
+    }
+    let alpha = match k.lang {
+        .Ru => kb.text.RU_ALPHABET,
+        .En => kb.text.EN_ALPHABET,
+    }
+    let xs: Vec<f64> = []
+    let ys: Vec<f64> = []
+    for c in word.chars() {
+        let idx = kb.swipe.alpha_index_of(alpha, c)
+        if idx < 0 {
+            return .None
+        }
+        let iu = idx.to_u64()
+        let x = sl.x[iu] * sl.width
+        let y = sl.y[iu] * sl.height
+        if !xs.is_empty() {
+            let n = xs.len()
+            let px = xs[n - 1]
+            let py = ys[n - 1]
+            for t in 1..8 {
+                let f = t.to_f64() / 8.0
+                xs.push(px + (x - px) * f)
+                ys.push(py + (y - py) * f)
+            }
+        }
+        xs.push(x)
+        ys.push(y)
+    }
+    .Some((xs, ys))
+}
+
