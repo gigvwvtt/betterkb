@@ -68,7 +68,7 @@ test "fuzzy prefix budget, short words, caps, duplicates and trace counters" {
     assert all.len() == 4
     for i in 0..all.len() {
         for j in (i + 1)..all.len() {
-            assert kb.text.lower(all[i].0.clone()) != kb.text.lower(all[j].0.clone())
+            assert kb.text.lower(all[i].0) != kb.text.lower(all[j].0)
         }
     }
     let distant = kb.dictionary.load_text(.En, "keyboard 5000\n")
