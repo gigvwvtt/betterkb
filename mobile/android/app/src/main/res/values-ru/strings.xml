@@ -55,6 +55,8 @@
     <string name="autocorrect_after_punctuation_title">Автокоррекция после знака</string>
     <string name="double_space_title">Двойной пробел — точка</string>
     <string name="multiple_space_title">Двойной пробел продолжает добавлять знаки</string>
+    <string name="double_space_summary">Нужна автокоррекция. Второй пробел после слова ставит точку.</string>
+    <string name="multiple_space_summary">После знака препинания дополнительные пробелы повторяют этот знак.</string>
     <string name="smart_space_title">Автопробел после знака</string>
     <string name="backspace_undo_title">Backspace отменяет автокоррекцию</string>
     <string name="incognito_title">Инкогнито</string>

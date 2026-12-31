@@ -271,6 +271,9 @@ fn try_double_space_punct(mut k: Keyboard) -> bool {
     if !k.settings.autocorrect || !k.settings.double_space_period {
         return false
     }
+    if k.editor.has_selection() {
+        return false
+    }
     let cursor = k.editor.sel_end
     if cursor < 2 || kb.text.cp_index(k.editor.text, cursor - 1) != ' ' {
         return false

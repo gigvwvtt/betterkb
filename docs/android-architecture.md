@@ -120,7 +120,7 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
 | Новая логика ввода/предиктов | `pkg/kb/**/*.blood`, при необходимости `app/betterkb-mobile/ffi/*.blood` или `json/*.blood` |
 | Новый JNI-метод | `app/betterkb-mobile/ffi/*.blood` → `betterkb_jni.c` (префикс `Java_ru_betterkb_mobile_engine_NativeEngine_*`) → `engine/NativeEngine.java` → `engine/Engine.java` |
 | Внешний вид клавиш/подсказок | `ui/KeyboardView.java`, `ui/KeyPainter.java`, `ui/KeyboardCanvas.java`, `theme/ThemeRoles.java` |
-| Размеры и геометрия клавиатуры | `ui/KeyboardSize.java`, `ui/KeyboardGeometry.java`, `ui/KeyboardView.java` |
+| Размеры и геометрия клавиатуры | `ui/KeyboardSize.java`, `ui/KeyboardGeometry.java`, `ui/KeyboardView.java`; ширины раскладок нормализованы в `pkg/kb/layout/layout_builders.blood` |
 | Жесты, флики, свайпы | `ui/KeyboardTouchRouter.java`, `input/FlickGesture.java`, `input/TwoFingerGesture.java`, `input/TwoFingerTracker.java`, `pkg/kb/keyboard/gestures.blood` (`swipe_points`, `side_flick`) |
 | Панели эмодзи и буфера | `panels/EmojiPanel.java`, `panels/ClipboardPanel.java`, `panels/QuickActionsPanel.java` |
 | Настройки | `SettingsActivity.java`, `settings/SettingsScreenBuilder.java`, `settings/SettingsFilter.java`, `pkg/kb/config/settings.blood` |
@@ -158,9 +158,11 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
   side-delete, hold-панель), `TapRules`, `KeyHit`, `KeyProximityGrid`
   (сетка 32×16, до 16 клавиш на ячейку), `KeyHitCache` (кэш по раскладке,
   размеру и режиму), `HoldPanelLayout`, `SlideModifier`,
-  `SideDeleteGesture` (чистые правила жестов), `KeyboardFeedback`
+  `SideDeleteGesture` (чистые правила жестов), `KeyFeedback` (чистая
+  классификация звука по типу клавиши), `KeyboardFeedback`
   (звук/вибрация/тики), `KeyboardAccessibility` (сводка и объявления),
-  `KeyboardGeometry`, `KeyboardSize`, `EdgeToEdge`, `ImeWindowChrome`. Диалоги
+  `KeyboardGeometry` (включая чистые `contentWidth`/`contentLeft` для
+  one-handed dock), `KeyboardSize`, `EdgeToEdge`, `ImeWindowChrome`. Диалоги
   разбиты на `UiDialogs` (фасад), `DialogChrome`, `ThemePickerDialog`,
   `EmojiDialog`, `ClipboardDialog`, `EditorDialog`, `LauncherDialog`,
   `CandidatePopoverDialog`, `DictionaryDialogs`, `SystemClipboard`.
@@ -214,8 +216,8 @@ ru/betterkb/mobile/
              QuickActionsPrefs, HapticSettings
   theme/     ThemeRoles
   ui/        KeyboardView, KeyboardRenderer, KeyboardTouchRouter,
-             KeyboardCanvas, KeyPainter, CandidateStrip, KeyboardFeedback,
-             KeyboardAccessibility, KeyboardGeometry, KeyboardSize,
+             KeyboardCanvas, KeyPainter, CandidateStrip, KeyFeedback,
+             KeyboardFeedback, KeyboardAccessibility, KeyboardGeometry, KeyboardSize,
              KeyHit, KeyProximityGrid, KeyHitCache,
              TapRules, HoldPanelLayout, SlideModifier, SideDeleteGesture,
              EdgeToEdge, ImeWindowChrome, UiDialogs, DialogChrome,
@@ -240,8 +242,10 @@ ru/betterkb/mobile/
   `engine/EngineLifecycleTest` (instrumentation),
   `input/FlickGestureTest`, `input/TwoFingerGestureTest`,
   `input/TwoFingerTrackerTest`, `input/PunctuationCycleTest`,
-  `input/SwipeTraceTest`, `ui/KeyboardGeometryTest`, `ui/KeyboardSizeTest`,
-  `theme/ThemeRolesTest`, `settings/HapticSettingsTest`,
+  `input/SwipeTraceTest`, `ui/KeyboardGeometryTest` (EN/RU/Symbols/Numbers/
+  NumberPad widths, portrait/landscape, all size presets, one-handed dock),
+  `ui/KeyboardSizeTest`, `ui/KeyFeedbackTest`, `theme/ThemeRolesTest`,
+  `settings/HapticSettingsTest`, `settings/SettingsFilterTest`,
   `settings/QuickActionsPrefsTest` (`./gradlew --no-daemon testDebugUnitTest`).
 - Устройство/эмулятор: `tools/android_e2e.py --serial <id> --scenario all --out
   artifacts`; `--self-test` проверяет парсинг без устройства. Для UI-сценариев

@@ -44,7 +44,6 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
     }
 
     private static final String TAG = DebugLog.PERF_TAG;
-    private static final float ONE_HANDED_WIDTH_FRACTION = 0.78f;
 
     private static void logPerf(String message) {
         DebugLog.d(TAG, message);
@@ -691,13 +690,14 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
     }
 
     private float contentWidthFor(float viewWidth) {
-        return "off".equals(effectiveOneHandedSide())
-                ? viewWidth : viewWidth * ONE_HANDED_WIDTH_FRACTION;
+        return KeyboardGeometry.contentWidth(viewWidth,
+                !"off".equals(effectiveOneHandedSide()));
     }
 
     private float contentLeftFor(float viewWidth) {
-        if (!"right".equals(effectiveOneHandedSide())) return 0f;
-        return viewWidth - viewWidth * ONE_HANDED_WIDTH_FRACTION;
+        String side = effectiveOneHandedSide();
+        return KeyboardGeometry.contentLeft(viewWidth, !"off".equals(side),
+                "right".equals(side));
     }
 
     public float contentWidth() {

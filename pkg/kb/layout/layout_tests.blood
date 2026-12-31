@@ -68,6 +68,9 @@ test "for_language builds rows and includes every alphabet letter" {
         let lr = kb.layout.Layout.for_language(ru)
         assert lr.letters().len() == 33
         assert lr.key_by_label(",").is_some()
+        assert l.width == 1000.0
+        assert la.width == 1000.0
+        assert lr.width == 1200.0
         for key in lr.keys {
             assert key.x - key.width / 2.0 >= -0.01
             assert key.x + key.width / 2.0 <= lr.width + 0.01
@@ -76,14 +79,28 @@ test "for_language builds rows and includes every alphabet letter" {
             assert key.x - key.width / 2.0 >= -0.01
             assert key.x + key.width / 2.0 <= la.width + 0.01
         }
+        let gls: Vec<kb.layout.Layout> = [l, la]
+        for gl in gls {
+            let gl_w = gl.width
+            let leftmost = 100000.0
+            let rightmost = -100000.0
+            for key in gl.keys {
+                let left = key.x - key.width / 2.0
+                let right = key.x + key.width / 2.0
+                if left < leftmost { leftmost = left }
+                if right > rightmost { rightmost = right }
+            }
+            assert leftmost <= 2.5
+            assert rightmost >= gl_w - 2.5
+        }
     }
 }
 
-test "all built layouts keep keys inside declared width" {
+test "all built layouts keep keys inside declared width and fill it" {
     let lays: Vec<kb.layout.Layout> = [
         kb.layout.Layout.en(),
-        kb.layout.arrange_ru(kb.layout.Layout.ru()),
-        kb.layout.arrange_ru(kb.layout.Layout.ru_phonetic()),
+        kb.layout.Layout.ru(),
+        kb.layout.Layout.ru_phonetic(),
         kb.layout.Layout.symbols(),
         kb.layout.Layout.numbers(),
         kb.layout.Layout.number_pad(),
@@ -91,11 +108,46 @@ test "all built layouts keep keys inside declared width" {
         kb.layout.Layout.with_variant(kb.layout.Layout.en(), "ac-off"),
     ]
     for l in lays {
+        let l_w = l.width
+        let leftmost = 100000.0
+        let rightmost = -100000.0
         for key in l.keys {
-            assert key.x - key.width / 2.0 >= -0.01
-            assert key.x + key.width / 2.0 <= l.width + 0.01
+            let left = key.x - key.width / 2.0
+            let right = key.x + key.width / 2.0
+            assert left >= -0.01
+            assert right <= l_w + 0.01
+            if left < leftmost { leftmost = left }
+            if right > rightmost { rightmost = right }
         }
+        assert leftmost <= 2.5
+        assert rightmost >= l_w - 2.5
     }
+}
+
+test "layout widths are normalized per layout family" {
+    assert kb.layout.Layout.en().width == 1000.0
+    assert kb.layout.Layout.ru().width == 1200.0
+    assert kb.layout.Layout.ru_phonetic().width == 1200.0
+    assert kb.layout.Layout.symbols().width == 1000.0
+    assert kb.layout.Layout.numbers().width == 1000.0
+    assert kb.layout.Layout.number_pad().width == 500.0
+}
+
+test "arrange_ru is idempotent and preserves layout id and name" {
+    let ru = kb.layout.Layout.ru()
+    let again = kb.layout.arrange_ru(kb.layout.Layout.ru())
+    assert ru.id is .Ru
+    assert again.id is .Ru
+    assert again.name == "Russian"
+    assert again.width == 1200.0
+    assert again.keys.len() == ru.keys.len()
+    let ph = kb.layout.Layout.ru_phonetic()
+    let ph2 = kb.layout.arrange_ru(kb.layout.Layout.ru_phonetic())
+    assert ph.id is .RuPhonetic
+    assert ph2.id is .RuPhonetic
+    assert ph2.name == "Russian (phonetic)"
+    assert ph2.width == 1200.0
+    assert ph2.keys.len() == ph.keys.len()
 }
 
 test "number pad spans its declared width and five columns" {

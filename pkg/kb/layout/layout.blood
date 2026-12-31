@@ -131,8 +131,8 @@ pub fn Layout.letters(l: Layout) -> Vec<Key> {
 pub fn layout(id: LayoutId) -> Layout {
     match id {
         .En => Layout.en()
-        .Ru => arrange_ru(Layout.ru())
-        .RuPhonetic => arrange_ru(Layout.ru_phonetic())
+        .Ru => Layout.ru()
+        .RuPhonetic => Layout.ru_phonetic()
         .Symbols => Layout.symbols()
         .Numbers => Layout.numbers()
         .NumberPad => Layout.number_pad()

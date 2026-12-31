@@ -55,6 +55,8 @@
     <string name="autocorrect_after_punctuation_title">Autocorrect after punctuation</string>
     <string name="double_space_title">Double space for a period</string>
     <string name="multiple_space_title">Double space keeps cycling punctuation</string>
+    <string name="double_space_summary">Requires autocorrect. A second space tap after a word inserts a period.</string>
+    <string name="multiple_space_summary">After trailing punctuation, extra space taps repeat the same mark.</string>
     <string name="smart_space_title">Auto-space after punctuation</string>
     <string name="backspace_undo_title">Backspace undoes autocorrect</string>
     <string name="incognito_title">Incognito</string>

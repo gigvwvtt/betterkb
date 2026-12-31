@@ -10,8 +10,20 @@ package ru.betterkb.mobile.ui;
  */
 public final class KeyboardGeometry {
     public static final float BASE_WIDTH = 1000f;
+    public static final float ONE_HANDED_WIDTH_FRACTION = 0.78f;
 
     private KeyboardGeometry() {}
+
+    /** Visible keyboard width after optional one-handed docking at 78% of the view. */
+    public static float contentWidth(float viewWidth, boolean docked) {
+        return docked ? viewWidth * ONE_HANDED_WIDTH_FRACTION : viewWidth;
+    }
+
+    /** Horizontal offset of the visible keyboard inside the view for right docking. */
+    public static float contentLeft(float viewWidth, boolean docked, boolean dockRight) {
+        if (!docked || !dockRight) return 0f;
+        return viewWidth - contentWidth(viewWidth, true);
+    }
 
     public static float xScale(float viewWidth, float layoutWidth) {
         float width = layoutWidth > 0f ? layoutWidth : BASE_WIDTH;

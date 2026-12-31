@@ -33,40 +33,40 @@ priv fn letter_row(mut out: Vec<Key>, letters: str, y: f64, x0: f64, total_w: f6
     }
 }
 
-/// Standard bottom function row shared by the letter layouts.
-priv fn add_bottom_controls(mut out: Vec<Key>, first_id: i64, kb_id: i64, ru: bool) {
-    let id = first_id
+/// Bottom function row for generic (non-RU) letter layouts: full width with
+/// seven proportional slots (shift, numbers, comma, space, period, enter, delete).
+priv fn add_bottom_controls(mut out: Vec<Key>, first_id: i64, kb_id: i64, total_w: f64) {
     let h = 116.0
     let y = 420.0
-    if ru {
-        out.push(mk(id, "⇧", .Shift, 50.0, y, 96.0, h - 4.0, kb_id))
-        id += 1
-        out.push(mk(id, "123", .Numbers, 100.0 + 0.07 * 1200.0, y, 0.14 * 1200.0 - 2.0, h - 4.0, kb_id))
-        id += 1
-        out.push(mk(id, ",", .Magic, 240.0 + 0.055 * 1200.0, y, 0.11 * 1200.0 - 2.0, h - 4.0, kb_id))
-        id += 1
-        out.push(mk(id, "space", .Space, 400.0 + 0.195 * 1200.0, y, 0.39 * 1200.0 - 2.0, h - 4.0, kb_id))
-        id += 1
-        out.push(mk(id, ".", .Punctuation, 800.0 + 0.055 * 1200.0, y, 0.11 * 1200.0 - 2.0, h - 4.0, kb_id))
-        id += 1
-        out.push(mk(id, "⏎", .Enter, 932.0 + 0.07 * 1200.0, y, 0.14 * 1200.0 - 2.0, h - 4.0, kb_id))
-        id += 1
-        out.push(mk(id, "⌫", .Delete, 1150.0, y, 96.0, h - 4.0, kb_id))
-    } else {
-        out.push(mk(id, "⇧", .Shift, 55.0, y, 106.0, h - 4.0, kb_id))
-        id += 1
-        out.push(mk(id, "123", .Numbers, 180.0, y, 140.0, h - 4.0, kb_id))
-        id += 1
-        out.push(mk(id, ",", .Punctuation, 310.0, y, 110.0, h - 4.0, kb_id))
-        id += 1
-        out.push(mk(id, "space", .Space, 555.0, y, 370.0, h - 4.0, kb_id))
-        id += 1
-        out.push(mk(id, ".", .Punctuation, 800.0, y, 110.0, h - 4.0, kb_id))
-        id += 1
-        out.push(mk(id, "⏎", .Enter, 920.0, y, 100.0, h - 4.0, kb_id))
-        id += 1
-        out.push(mk(id, "⌫", .Delete, 1035.0, y, 100.0, h - 4.0, kb_id))
-    }
+    let hh = h - 4.0
+    let id = first_id
+    let w_shift = 0.10 * total_w
+    let w_num = 0.14 * total_w
+    let w_magic = 0.11 * total_w
+    let w_space = 0.34 * total_w
+    let w_dot = 0.11 * total_w
+    let w_enter = 0.10 * total_w
+    let w_del = 0.10 * total_w
+    let x = 0.0
+    out.push(mk(id, "⇧", .Shift, x + w_shift / 2.0, y, w_shift - 2.0, hh, kb_id))
+    x += w_shift
+    id += 1
+    out.push(mk(id, "123", .Numbers, x + w_num / 2.0, y, w_num - 2.0, hh, kb_id))
+    x += w_num
+    id += 1
+    out.push(mk(id, ",", .Magic, x + w_magic / 2.0, y, w_magic - 2.0, hh, kb_id))
+    x += w_magic
+    id += 1
+    out.push(mk(id, "space", .Space, x + w_space / 2.0, y, w_space - 2.0, hh, kb_id))
+    x += w_space
+    id += 1
+    out.push(mk(id, ".", .Punctuation, x + w_dot / 2.0, y, w_dot - 2.0, hh, kb_id))
+    x += w_dot
+    id += 1
+    out.push(mk(id, "⏎", .Enter, x + w_enter / 2.0, y, w_enter - 2.0, hh, kb_id))
+    x += w_enter
+    id += 1
+    out.push(mk(id, "⌫", .Delete, x + w_del / 2.0, y, w_del - 2.0, hh, kb_id))
 }
 
 fn en_hint(label: str) -> str {
@@ -191,8 +191,8 @@ pub fn Layout.ru() -> Layout {
     letter_row(mut keys, RU_ROW1, 60.0, 0.0, 1000.0, h, kb_id)
     letter_row(mut keys, RU_ROW2, 180.0, 0.0, 1000.0, h, kb_id)
     letter_row(mut keys, RU_ROW3, 300.0, 0.0, 1000.0, h, kb_id)
-    add_bottom_controls(mut keys, 40, kb_id, true)
-    Layout { id: .Ru, name: "Russian", keys: keys, width: 1000.0, height: 480.0 }
+    let base = Layout { id: .Ru, name: "Russian", keys: keys, width: 1000.0, height: 480.0 }
+    arrange_ru(base)
 }
 
 /// Build a layout for any registry language: three letter rows split from
@@ -203,7 +203,7 @@ pub fn Layout.for_language(lang: kb.languages.Language) -> Layout {
     let kb_id: i64 = if is_ru { 2 } else { 1 }
     let h = 116.0
     let rows = kb.languages.Language.layout_rows(lang)
-    let total_w = if is_ru { 1000.0 } else { 1120.0 }
+    let total_w = 1000.0
     let i: u64 = 0
     for row in rows {
         let y = 60.0 + i.to_f64() * 120.0
@@ -214,7 +214,7 @@ pub fn Layout.for_language(lang: kb.languages.Language) -> Layout {
         id: if is_ru { .Ru } else { .En },
         name: lang.name.clone(),
         keys: keys,
-        width: if is_ru { 1000.0 } else { 1120.0 },
+        width: total_w,
         height: 480.0,
     }
     if is_ru {
@@ -224,8 +224,8 @@ pub fn Layout.for_language(lang: kb.languages.Language) -> Layout {
     }
     let first_id = base.keys.len().to_i64() + 1
     let out_keys = base.keys.clone()
-    add_bottom_controls(mut out_keys, first_id, kb_id, false)
-    Layout { id: .En, name: lang.name.clone(), keys: out_keys, width: 1120.0, height: 480.0 }
+    add_bottom_controls(mut out_keys, first_id, kb_id, total_w)
+    Layout { id: .En, name: lang.name.clone(), keys: out_keys, width: total_w, height: 480.0 }
 }
 
 /// Russian phonetic layout from data/jet/extracted/ru-RU/keyboards/keyboard-ru-RU.json
@@ -237,8 +237,14 @@ pub fn Layout.ru_phonetic() -> Layout {
     letter_row(mut keys, RU_PHONETIC_ROW1, 60.0, 0.0, 1000.0, h, kb_id)
     letter_row(mut keys, RU_PHONETIC_ROW2, 180.0, 0.0, 1000.0, h, kb_id)
     letter_row(mut keys, RU_PHONETIC_ROW3, 300.0, 0.0, 1000.0, h, kb_id)
-    add_bottom_controls(mut keys, 40, kb_id, true)
-    Layout { id: .RuPhonetic, name: "Russian (phonetic)", keys: keys, width: 1000.0, height: 480.0 }
+    let base = Layout {
+        id: .RuPhonetic,
+        name: "Russian (phonetic)",
+        keys: keys,
+        width: 1000.0,
+        height: 480.0,
+    }
+    arrange_ru(base)
 }
 
 /// Original Fleksy symbols layout from keyboard-global.json:
@@ -333,6 +339,12 @@ pub fn Layout.number_pad() -> Layout {
 /// Fleksy Russian arrangement: shift and backspace sit on the third letter
 /// row, and the bottom row is [123] [,] [space] [.] [enter].
 pub fn arrange_ru(l: Layout) -> Layout {
+    if l.width > 1100.0 {
+        return l.clone()
+    }
+    let out_id = l.id
+    let out_name = l.name.clone()
+    let out_height = l.height
     let keys: Vec<Key> = []
     let total = 1200.0
     let h = 116.0
@@ -371,6 +383,6 @@ pub fn arrange_ru(l: Layout) -> Layout {
     keys.push(mk(104, ".", .Punctuation, x + w_dot / 2.0, y_bottom, w_dot - 2.0, h - 4.0, 2))
     x += w_dot
     keys.push(mk(105, "⏎", .Enter, x + w_enter / 2.0, y_bottom, w_enter - 2.0, h - 4.0, 2))
-    Layout { id: .Ru, name: "Russian", keys: keys, width: total, height: 480.0 }
+    Layout { id: out_id, name: out_name, keys: keys, width: total, height: out_height }
 }
 

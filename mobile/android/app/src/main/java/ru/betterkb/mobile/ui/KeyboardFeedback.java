@@ -18,9 +18,6 @@ import ru.betterkb.mobile.settings.HapticSettings;
 /** Sound, vibration and haptic tick feedback for keyboard interactions. */
 final class KeyboardFeedback {
     private static final long HAPTIC_THROTTLE_MS = 30L;
-    private static final int HAPTIC_TICK_CURSOR_MS = 8;
-    private static final int HAPTIC_TICK_GESTURE_MS = 12;
-    private static final int HAPTIC_TICK_LONG_MS = 20;
 
     private final View view;
     private final Context context;
@@ -120,33 +117,48 @@ final class KeyboardFeedback {
     }
 
     void hapticCursorTick() {
-        if (hapticTicksOn()) hapticPulse(HAPTIC_TICK_CURSOR_MS);
+        if (hapticTicksOn()) {
+            hapticPulse(HapticSettings.tickDuration(
+                    hapticDurationMs, HapticSettings.TICK_CURSOR_NOMINAL_MS));
+        }
     }
 
     void hapticGestureTick() {
-        if (hapticTicksOn()) hapticPulse(HAPTIC_TICK_GESTURE_MS);
+        if (hapticTicksOn()) {
+            hapticPulse(HapticSettings.tickDuration(
+                    hapticDurationMs, HapticSettings.TICK_GESTURE_NOMINAL_MS));
+        }
     }
 
     void hapticLongPressTick() {
-        if (hapticTicksOn()) hapticPulse(HAPTIC_TICK_LONG_MS);
+        if (hapticTicksOn()) {
+            hapticPulse(HapticSettings.tickDuration(
+                    hapticDurationMs, HapticSettings.TICK_LONG_NOMINAL_MS));
+        }
+    }
+
+    private static int effectFor(KeyFeedback.Sound sound) {
+        switch (sound) {
+            case SPACE:
+                return AudioManager.FX_KEYPRESS_SPACEBAR;
+            case DELETE:
+                return AudioManager.FX_KEYPRESS_DELETE;
+            case RETURN:
+                return AudioManager.FX_KEYPRESS_RETURN;
+            case STANDARD:
+                return AudioManager.FX_KEYPRESS_STANDARD;
+            case CLICK:
+            default:
+                return AudioManager.FX_KEY_CLICK;
+        }
     }
 
     void feedback() {
-        feedbackSound(AudioManager.FX_KEY_CLICK);
+        feedbackSound(effectFor(KeyFeedback.Sound.CLICK));
     }
 
     void feedbackFor(Engine.Key key) {
-        int effect = AudioManager.FX_KEY_CLICK;
-        if (key.kind == 5) {
-            effect = AudioManager.FX_KEYPRESS_SPACEBAR;
-        } else if (key.kind == 6) {
-            effect = AudioManager.FX_KEYPRESS_DELETE;
-        } else if (key.kind == 3) {
-            effect = AudioManager.FX_KEYPRESS_RETURN;
-        } else if (key.kind == 1 || key.kind == 2 || key.kind == 14 || key.kind == 15) {
-            effect = AudioManager.FX_KEYPRESS_STANDARD;
-        }
-        feedbackSound(effect);
+        feedbackSound(effectFor(KeyFeedback.soundForKind(key.kind)));
     }
 
     private void feedbackSound(int effect) {
