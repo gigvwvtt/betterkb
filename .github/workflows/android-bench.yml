@@ -1,0 +1,137 @@
+name: Android bench
+
+on:
+  # Manual only: run instrumentation benchmarks on a clean hosted emulator.
+  workflow_dispatch:
+    inputs:
+      bench_class:
+        description: "Instrumentation benchmark test class"
+        type: string
+        default: "ru.betterkb.mobile.bench.EngineBridgeBenchTest"
+      compare_ref:
+        description: "Optional git ref whose debug APK is measured as baseline"
+        type: string
+        default: ""
+
+permissions: {}
+
+jobs:
+  emulator-bench:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Checkout compare ref
+        if: inputs.compare_ref != ''
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.compare_ref }}
+          path: bench-baseline
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install Android SDK packages and NDK
+        run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          SDKMANAGER="$(command -v sdkmanager || find "$SDK/cmdline-tools" -name sdkmanager -type f | sort -V | tail -n 1)"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" --install "platforms;android-36" "build-tools;36.0.0" "platform-tools" "ndk;27.1.12297006"
+          echo "ANDROID_NDK_HOME=$SDK/ndk/27.1.12297006" >> "$GITHUB_ENV"
+
+      - name: Install Clang and unzip
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang unzip
+
+      - name: Setup Blood
+        uses: ./.github/actions/setup-blood
+        with:
+          version: '0.0.25'
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('mobile/android/**/*.gradle', 'mobile/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      - name: Build current debug APK and test APK
+        run: |
+          set -euo pipefail
+          bash tools/ci/retry.sh bash mobile/build.sh --debug
+          (cd mobile/android && bash ../../tools/ci/retry.sh ./gradlew --no-daemon :app:assembleDebugAndroidTest)
+          mkdir -p bench-apks
+          cp build/betterkb-mobile-debug.apk bench-apks/current-app.apk
+          TEST_APK="$(find mobile/android/app/build/outputs/apk/androidTest -name '*.apk' | sort | head -n 1)"
+          test -n "$TEST_APK"
+          cp "$TEST_APK" bench-apks/current-test.apk
+
+      - name: Build baseline debug APK
+        if: inputs.compare_ref != ''
+        run: |
+          set -euo pipefail
+          mkdir -p bench-apks
+          (cd bench-baseline && bash tools/ci/retry.sh bash mobile/build.sh --debug)
+          cp bench-baseline/build/betterkb-mobile-debug.apk bench-apks/baseline-app.apk
+
+      - name: Enable KVM for the Android emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+
+      - name: Run instrumentation benchmarks on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          BENCH_CLASS: ${{ inputs.bench_class }}
+          HAS_BASELINE: ${{ inputs.compare_ref != '' && '1' || '0' }}
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          disable-linux-hw-accel: false
+          emulator-options: -no-snapshot-load -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          # The action splits `script` by newline and runs each line in its own sh -c.
+          script: bash tools/ci/android-bench.sh
+
+      - name: Publish benchmark results
+        if: always()
+        run: |
+          {
+            echo "## Android benchmarks: ${{ inputs.bench_class }}"
+            if [ -n "${{ inputs.compare_ref }}" ]; then
+              echo "Compare ref: \`${{ inputs.compare_ref }}\`"
+            fi
+            for f in bench-artifacts/*-bench.log; do
+              [ -f "$f" ] || continue
+              echo
+              echo "### $f"
+              echo '```'
+              cat "$f"
+              echo '```'
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload benchmark results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: betterkb-android-bench-results
+          path: bench-artifacts/
+          retention-days: 14
+          if-no-files-found: warn
