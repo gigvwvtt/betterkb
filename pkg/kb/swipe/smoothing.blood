@@ -1,0 +1,65 @@
+namespace kb.swipe_geom
+
+// Trace conditioning before shape matching. A light moving average is
+// applied only when the gesture has measurable high-frequency jitter, so
+// ideal and smoothly curved swipes keep their exact geometry. The median of
+// per-point midpoint deviations separates random jitter from sharp corners:
+// corners affect a few samples while jitter affects most of them.
+
+const JITTER_THRESHOLD: f64 = 0.004
+
+pub fn trace_jitter(xs: [f64], ys: [f64]) -> f64 {
+    let n = xs.len()
+    if n < 5 {
+        return 0.0
+    }
+    let vals: Vec<f64> = Vec.with_capacity(n - 2)
+    let i: u64 = 1
+    while i + 1 < n {
+        let mx = (xs[i - 1] + xs[i + 1]) * 0.5
+        let my = (ys[i - 1] + ys[i + 1]) * 0.5
+        vals.push(sqdist(xs[i], ys[i], mx, my))
+        i += 1
+    }
+    if vals.is_empty() {
+        return 0.0
+    }
+    vals.sort()
+    let mid = vals.len() / 2
+    if vals.len() % 2 == 0 {
+        (vals[mid - 1] + vals[mid]) * 0.5
+    } else {
+        vals[mid]
+    }
+}
+
+priv fn smooth_once(xs: [f64], ys: [f64]) -> (Vec<f64>, Vec<f64>) {
+    let n = xs.len()
+    let ox: Vec<f64> = Vec.with_capacity(n)
+    let oy: Vec<f64> = Vec.with_capacity(n)
+    if n == 0 {
+        return (ox, oy)
+    }
+    ox.push(xs[0])
+    oy.push(ys[0])
+    let i: u64 = 1
+    while i + 1 < n {
+        ox.push((xs[i - 1] + xs[i] * 2.0 + xs[i + 1]) * 0.25)
+        oy.push((ys[i - 1] + ys[i] * 2.0 + ys[i + 1]) * 0.25)
+        i += 1
+    }
+    if n >= 2 {
+        ox.push(xs[n - 1])
+        oy.push(ys[n - 1])
+    }
+    (ox, oy)
+}
+
+pub fn denoise_trace(move xs: Vec<f64>, move ys: Vec<f64>) -> (Vec<f64>, Vec<f64>) {
+    if xs.len() < 5 || trace_jitter(xs.view_of(), ys.view_of()) < JITTER_THRESHOLD {
+        return (xs, ys)
+    }
+    let a = smooth_once(xs.view_of(), ys.view_of())
+    let b = smooth_once(a.0.view_of(), a.1.view_of())
+    (b.0, b.1)
+}

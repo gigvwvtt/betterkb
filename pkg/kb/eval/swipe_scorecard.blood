@@ -1,0 +1,191 @@
+namespace kb.eval
+
+// Deterministic swipe scorecard. Runs production decode and ranking over the
+// local corpus and splits misses into rank misses (target in top-3, not top-1)
+// and beam misses (target absent from top-3).
+
+pub const SWIPE_TOP_DEPTH: u64 = 3
+pub const SWIPE_NEG_SHAPE_LIMIT: f64 = 0.15
+
+pub struct SwipeRun {
+    pub category: str,
+    pub variant: SwipeVariant,
+    pub kind: SwipeCaseKind,
+    pub expected: str,
+    pub words: Vec<str>,
+    pub top_error: f64,
+}
+
+pub struct SwipeScorecard {
+    pub total: u64,
+    pub positives: u64,
+    pub negatives: u64,
+    pub top1: u64,
+    pub top3: u64,
+    pub rank_misses: u64,
+    pub beam_misses: u64,
+    pub empty: u64,
+    pub neg_flagged: u64,
+    pub neg_error_sum: f64,
+    pub ideal_total: u64,
+    pub ideal_top1: u64,
+    pub ideal_top3: u64,
+    pub noisy_total: u64,
+    pub noisy_top1: u64,
+    pub noisy_top3: u64,
+    pub curved_total: u64,
+    pub curved_top1: u64,
+    pub curved_top3: u64,
+}
+
+pub fn new_swipe_scorecard() -> SwipeScorecard {
+    SwipeScorecard {
+        total: 0,
+        positives: 0,
+        negatives: 0,
+        top1: 0,
+        top3: 0,
+        rank_misses: 0,
+        beam_misses: 0,
+        empty: 0,
+        neg_flagged: 0,
+        neg_error_sum: 0.0,
+        ideal_total: 0,
+        ideal_top1: 0,
+        ideal_top3: 0,
+        noisy_total: 0,
+        noisy_top1: 0,
+        noisy_top3: 0,
+        curved_total: 0,
+        curved_top1: 0,
+        curved_top3: 0,
+    }
+}
+
+fn swipe_shape_error(l: kb.swipe.SwipeLayout, word: str, xs: [f64], ys: [f64]) -> f64 {
+    let n = xs.len()
+    if n < 2 || word.is_empty() {
+        return 1.0
+    }
+    let fx: Vec<f64> = []
+    let fy: Vec<f64> = []
+    for i in 0..n {
+        fx.push(xs[i] / l.width)
+        fy.push(ys[i] / l.height)
+    }
+    let dist = kb.swipe_geom.cumulative(fx.view_of(), fy.view_of())
+    let measure = dist[n - 1]
+    if measure < 1.65 {
+        return 1.0
+    }
+    let samples = kb.swipe_geom.resample(fx.view_of(), fy.view_of(), dist.view_of(), n, measure)
+    let ws = kb.swipe.word_shape(false)
+    ws.set_word_str(l, word)
+    if ws.points < 2 {
+        return 1.0
+    }
+    ws.error(samples.0.view_of(), samples.1.view_of(), measure * 0.56, 0.0, 0.0)
+}
+
+pub fn swipe_run(d: kb.dictionary.Dict, l: kb.swipe.SwipeLayout, c: SwipeCase) -> SwipeRun {
+    let n = c.xs.len()
+    let right = n >= 2 && c.xs[n - 1] > c.xs[0]
+    let tr = kb.swipe.trace_new()
+    for i in 0..n {
+        tr.add(c.xs[i], c.ys[i], i.to_i64() * 10)
+    }
+    let straight = tr.is_straight_left(l)
+    let raw = kb.swipe.candidates(d, l, c.xs.view_of(), c.ys.view_of(), straight, right)
+    let store = kb.swipe_rank.choice_store()
+    let no_ctx: Vec<str> = []
+    let words = kb.swipe_rank.rank(store, raw.view_of(), "", false, no_ctx.view_of(), .None)
+    let mut_err = 0.0
+    if c.kind is .Negative && !words.is_empty() {
+        mut_err = swipe_shape_error(l, words[0].clone(), c.xs.view_of(), c.ys.view_of())
+    }
+    SwipeRun {
+        category: c.category.clone(),
+        variant: c.variant,
+        kind: c.kind,
+        expected: c.expected.clone(),
+        words: words,
+        top_error: mut_err,
+    }
+}
+
+priv fn in_top_list(words: [str], w: str, depth: u64) -> bool {
+    let n = if words.len() < depth { words.len() } else { depth }
+    let i: u64 = 0
+    while i < n {
+        if words[i] == w {
+            return true
+        }
+        i += 1
+    }
+    false
+}
+
+pub fn SwipeScorecard.add(mut s: SwipeScorecard, r: SwipeRun) {
+    s.total += 1
+    match r.kind {
+        .Positive => {
+            s.positives += 1
+            let hit1 = r.words.len() > 0 && r.words[0] == r.expected
+            let hit3 = in_top_list(r.words.view_of(), r.expected.clone(), SWIPE_TOP_DEPTH)
+            if hit1 {
+                s.top1 += 1
+            } else if hit3 {
+                s.rank_misses += 1
+            } else {
+                s.beam_misses += 1
+                if r.words.is_empty() {
+                    s.empty += 1
+                }
+            }
+            if hit3 {
+                s.top3 += 1
+            }
+            match r.variant {
+                .Ideal => {
+                    s.ideal_total += 1
+                    if hit1 { s.ideal_top1 += 1 }
+                    if hit3 { s.ideal_top3 += 1 }
+                }
+                .Noisy => {
+                    s.noisy_total += 1
+                    if hit1 { s.noisy_top1 += 1 }
+                    if hit3 { s.noisy_top3 += 1 }
+                }
+                .Curved => {
+                    s.curved_total += 1
+                    if hit1 { s.curved_top1 += 1 }
+                    if hit3 { s.curved_top3 += 1 }
+                }
+            }
+        }
+        .Negative => {
+            s.negatives += 1
+            s.neg_error_sum += r.top_error
+            if r.words.is_empty() || r.top_error > SWIPE_NEG_SHAPE_LIMIT {
+                s.neg_flagged += 1
+            }
+        }
+    }
+}
+
+pub fn swipe_score_runs(runs: Vec<SwipeRun>) -> SwipeScorecard {
+    let s = new_swipe_scorecard()
+    for r in runs {
+        s.add(r)
+    }
+    s
+}
+
+pub fn swipe_report_text(s: SwipeScorecard) -> str {
+    let out = ""
+    out.push("swipe total=${s.total} positives=${s.positives} negatives=${s.negatives}\n")
+    out.push("top1=${s.top1} top3=${s.top3} rank_misses=${s.rank_misses} beam_misses=${s.beam_misses} empty=${s.empty}\n")
+    out.push("ideal=${s.ideal_top1}/${s.ideal_top3}/${s.ideal_total} noisy=${s.noisy_top1}/${s.noisy_top3}/${s.noisy_total} curved=${s.curved_top1}/${s.curved_top3}/${s.curved_total}\n")
+    out.push("neg_flagged=${s.neg_flagged}/${s.negatives} neg_error_sum_milli=${(s.neg_error_sum * 1000.0).to_u64()}\n")
+    out
+}

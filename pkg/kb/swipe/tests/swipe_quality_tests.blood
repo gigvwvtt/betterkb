@@ -1,0 +1,243 @@
+namespace kb.swipe
+
+// Regression tests for swipe trace conditioning, curved-shape scoring and
+// bounded fuzzy rescue.
+
+struct SqSamples {
+    pub gx: Vec<f64>,
+    pub gy: Vec<f64>,
+    pub measure: f64,
+    pub start_x: f64,
+    pub start_y: f64,
+    pub end_x: f64,
+    pub end_y: f64,
+    pub use_rounded: bool,
+}
+
+priv fn sq_samples(l: kb.swipe.SwipeLayout, xs: [f64], ys: [f64]) -> SqSamples {
+    let n = xs.len()
+    let fx: Vec<f64> = []
+    let fy: Vec<f64> = []
+    for i in 0..n {
+        fx.push(xs[i] / l.width)
+        fy.push(ys[i] / l.height)
+    }
+    let cond = kb.swipe_geom.denoise_trace(move fx, move fy)
+    let tx = cond.0
+    let ty = cond.1
+    let dist = kb.swipe_geom.cumulative(tx.view_of(), ty.view_of())
+    let measure = dist[n - 1]
+    let samples = kb.swipe_geom.resample(tx.view_of(), ty.view_of(), dist.view_of(), n, measure)
+    let word_path = kb.swipe_geom.is_word_path(tx.view_of(), ty.view_of(), measure)
+    SqSamples {
+        gx: samples.0,
+        gy: samples.1,
+        measure: measure,
+        start_x: tx[0],
+        start_y: ty[0],
+        end_x: tx[n - 1],
+        end_y: ty[n - 1],
+        use_rounded: word_path && measure >= 14.0,
+    }
+}
+
+priv fn sq_decode(d: kb.dictionary.Dict, l: kb.swipe.SwipeLayout, xs: [f64], ys: [f64]) -> Vec<str> {
+    let n = xs.len()
+    let right = n >= 2 && xs[n - 1] > xs[0]
+    let tr = kb.swipe.trace_new()
+    for i in 0..n {
+        tr.add(xs[i], ys[i], i.to_i64() * 10)
+    }
+    let straight = tr.is_straight_left(l)
+    kb.swipe.candidates(d, l, xs, ys, straight, right)
+}
+
+priv fn sq_contains(words: [str], word: str) -> bool {
+    for w in words {
+        if w == word {
+            return true
+        }
+    }
+    false
+}
+
+test "median trace jitter separates noise from corners and smooth curves" {
+    let sharp_x: Vec<f64> = []
+    let sharp_y: Vec<f64> = []
+    for seg in 0..3 {
+        let x0 = if seg % 2 == 0 { 0.0 } else { 1.0 }
+        let y0 = if seg % 2 == 0 { 1.0 } else { 0.0 }
+        let x1 = if seg % 2 == 0 { 1.0 } else { 0.0 }
+        let y1 = if seg % 2 == 0 { 0.0 } else { 1.0 }
+        for k in 0..8 {
+            let t = k.to_f64() / 7.0
+            sharp_x.push(x0 + (x1 - x0) * t)
+            sharp_y.push(y0 + (y1 - y0) * t)
+        }
+    }
+    assert kb.swipe_geom.trace_jitter(sharp_x.view_of(), sharp_y.view_of()) < 0.001
+    let curve_x: Vec<f64> = []
+    let curve_y: Vec<f64> = []
+    for k in 0..24 {
+        let t = k.to_f64() / 23.0
+        curve_x.push(t * 5.0)
+        curve_y.push(t * 4.0 * (1.0 - t) * 0.3)
+    }
+    assert kb.swipe_geom.trace_jitter(curve_x.view_of(), curve_y.view_of()) < 0.004
+    let noisy_x: Vec<f64> = []
+    let noisy_y: Vec<f64> = []
+    for k in 0..24 {
+        let t = k.to_f64() / 23.0
+        let sign = if k % 2 == 0 { 1.0 } else { -1.0 }
+        noisy_x.push(t * 5.0 + sign * 0.15)
+        noisy_y.push(sign * 0.15)
+    }
+    assert kb.swipe_geom.trace_jitter(noisy_x.view_of(), noisy_y.view_of()) > 0.004
+}
+
+test "denoise trace leaves clean curves alone and preserves noisy endpoints" {
+    let clean_x: Vec<f64> = []
+    let clean_y: Vec<f64> = []
+    for k in 0..24 {
+        let t = k.to_f64() / 23.0
+        clean_x.push(t * 5.0)
+        clean_y.push(t * 4.0 * (1.0 - t) * 0.3)
+    }
+    let clean = kb.swipe_geom.denoise_trace(clean_x.clone(), clean_y.clone())
+    assert clean.0.len() == 24
+    assert clean.0[0] == clean_x[0] && clean.1[23] == clean_y[23]
+    assert clean.0[12] == clean_x[12] && clean.1[12] == clean_y[12]
+
+    let noisy_x: Vec<f64> = []
+    let noisy_y: Vec<f64> = []
+    for k in 0..24 {
+        let t = k.to_f64() / 23.0
+        let sign = if k % 2 == 0 { 1.0 } else { -1.0 }
+        noisy_x.push(t * 5.0 + sign * 0.15)
+        noisy_y.push(sign * 0.15)
+    }
+    let before = kb.swipe_geom.trace_jitter(noisy_x.view_of(), noisy_y.view_of())
+    let cleaned = kb.swipe_geom.denoise_trace(noisy_x.clone(), noisy_y.clone())
+    let after = kb.swipe_geom.trace_jitter(cleaned.0.view_of(), cleaned.1.view_of())
+    assert after < before * 0.4
+    assert cleaned.0[0] == noisy_x[0] && cleaned.1[23] == noisy_y[23]
+}
+
+test "denoise recovers noisy gesture that the old matcher ranked below" {
+    provide { std.sys.Host } {
+        let d = kb.dictionary.load_file("data/ru_swipe_frequency.txt", .Ru)?
+        let rl = kb.layout.layout(.Ru)
+        let sl = match kb.swipe.layout_from_keys(rl.keys.view_of(), kb.text.RU_ALPHABET) {
+            .Some(v) => v,
+            .None => return,
+        }
+        let tr = kb.eval.swipe_trace_for(sl, kb.text.RU_ALPHABET, "мир", .Noisy, 311)
+        match tr {
+            .Some(v) => {
+                let res = sq_decode(d, sl, v.0.view_of(), v.1.view_of())
+                assert res.len() > 0
+                assert res[0] == "мир"
+            }
+            .None => assert false,
+        }
+    }
+}
+
+test "curved gestures keep short target over inserted-letter lookalikes" {
+    provide { std.sys.Host } {
+        let ru = kb.dictionary.load_file("data/ru_swipe_frequency.txt", .Ru)?
+        let en = kb.dictionary.load_file("data/en_50k.txt", .En)?
+        let rl = kb.layout.layout(.Ru)
+        let el = kb.layout.layout(.En)
+        let sl_ru = match kb.swipe.layout_from_keys(rl.keys.view_of(), kb.text.RU_ALPHABET) {
+            .Some(v) => v,
+            .None => return,
+        }
+        let sl_en = match kb.swipe.layout_from_keys(el.keys.view_of(), kb.text.EN_ALPHABET) {
+            .Some(v) => v,
+            .None => return,
+        }
+        let ru_tr = kb.eval.swipe_trace_for(sl_ru, kb.text.RU_ALPHABET, "кот", .Curved, 7)
+        match ru_tr {
+            .Some(v) => {
+                let res = sq_decode(ru, sl_ru, v.0.view_of(), v.1.view_of())
+                assert res.len() > 0 && res[0] == "кот"
+            }
+            .None => assert false,
+        }
+        let en_tr = kb.eval.swipe_trace_for(sl_en, kb.text.EN_ALPHABET, "the", .Curved, 7)
+        match en_tr {
+            .Some(v) => {
+                let res = sq_decode(en, sl_en, v.0.view_of(), v.1.view_of())
+                assert res.len() > 0 && res[0] == "the"
+            }
+            .None => assert false,
+        }
+    }
+}
+
+test "bounded fuzzy rescue promotes only with confidence and appends below exact beam" {
+    provide { std.sys.Host } {
+        let d = kb.dictionary.load_file("data/ru_swipe_frequency.txt", .Ru)?
+        let rl = kb.layout.layout(.Ru)
+        let sl = match kb.swipe.layout_from_keys(rl.keys.view_of(), kb.text.RU_ALPHABET) {
+            .Some(v) => v,
+            .None => return,
+        }
+        let tr = match kb.eval.swipe_trace_for(sl, kb.text.RU_ALPHABET, "привет", .Ideal, 3) {
+            .Some(v) => v,
+            .None => return,
+        }
+        let s = sq_samples(sl, tr.0.view_of(), tr.1.view_of())
+        // A non-dictionary beam seed triggers fuzzy generation from the seed.
+        let resc = kb.swipe_rescue.rescue_candidates(d, sl, ["превет"], s.gx.view_of(), s.gy.view_of(), s.measure, false, s.use_rounded, s.start_x, s.start_y, s.end_x, s.end_y)
+        let has_target = false
+        for r in resc {
+            if r.word == "привет" {
+                has_target = true
+            }
+        }
+        assert has_target
+        let beam: Vec<str> = []
+        beam.push("превет")
+        let merged = kb.swipe_rescue.merge_rescued(beam, resc, d, sl, s.gx.view_of(), s.gy.view_of(), s.measure, false, s.use_rounded, s.start_x, s.start_y, s.end_x, s.end_y)
+        assert merged.len() >= 1 && merged.len() <= 4
+        assert merged[0] == "привет"
+
+        // A confident exact beam is never displaced and the rescue is only
+        // appended below it.
+        let exact_resc = kb.swipe_rescue.rescue_candidates(d, sl, ["привет"], s.gx.view_of(), s.gy.view_of(), s.measure, false, s.use_rounded, s.start_x, s.start_y, s.end_x, s.end_y)
+        assert exact_resc.is_empty()
+        let exact_beam: Vec<str> = []
+        exact_beam.push("привет")
+        let strong: Vec<kb.swipe_rescue.RescueCandidate> = []
+        strong.push(kb.swipe_rescue.RescueCandidate { word: "приветик", score: 0.0, shape_error: 0.0 })
+        let merged_exact = kb.swipe_rescue.merge_rescued(exact_beam, strong, d, sl, s.gx.view_of(), s.gy.view_of(), s.measure, false, s.use_rounded, s.start_x, s.start_y, s.end_x, s.end_y)
+        assert merged_exact.len() >= 1 && merged_exact.len() <= 4
+        assert merged_exact[0] == "привет"
+        assert sq_contains(merged_exact.view_of(), "приветик")
+    }
+}
+
+test "geometric fallback decodes a custom alphabet layout without a model" {
+    provide { std.sys.Host } {
+        let ls = kb.languages.load_registry("data")?
+        let de = match kb.languages.find_language(ls, "de-DE") {
+            .Some(v) => v,
+            .None => return,
+        }
+        let dl = kb.layout.Layout.for_language(de)
+        let sl = match kb.swipe.layout_from_keys(dl.keys.view_of(), de.alphabet) {
+            .Some(v) => v,
+            .None => return,
+        }
+        let d = kb.dictionary.load_text_with_alphabet(.En, de.alphabet, "hallo 100\nwelt 80\nkatze 60\n")
+        let tr = match kb.eval.swipe_trace_for(sl, de.alphabet, "hallo", .Noisy, 21) {
+            .Some(v) => v,
+            .None => return,
+        }
+        let res = sq_decode(d, sl, tr.0.view_of(), tr.1.view_of())
+        assert res.len() > 0
+        assert res[0] == "hallo"
+    }
+}

@@ -525,23 +525,26 @@ fn match_candidates(d: kb.dictionary.Dict, l: SwipeLayout, raw_x: [f64], raw_y: 
     if n < 3 || raw_x.len() != raw_y.len() || l.width <= 0.0 || l.height <= 0.0 {
         return []
     }
-    let fx: Vec<f64> = []
-    let fy: Vec<f64> = []
+    let raw_fx: Vec<f64> = []
+    let raw_fy: Vec<f64> = []
     for i in 0..n {
-        fx.push(raw_x[i] / l.width)
-        fy.push(raw_y[i] / l.height)
+        raw_fx.push(raw_x[i] / l.width)
+        raw_fy.push(raw_y[i] / l.height)
     }
-    let dist = kb.swipe_geom.cumulative(fx, fy)
+    let cond = kb.swipe_geom.denoise_trace(move raw_fx, move raw_fy)
+    let fx = cond.0
+    let fy = cond.1
+    let dist = kb.swipe_geom.cumulative(fx.view_of(), fy.view_of())
     let measure = dist[n - 1]
     if measure < 1.65 {
         return []
     }
-    let word_path = kb.swipe_geom.is_word_path(fx, fy, measure)
+    let word_path = kb.swipe_geom.is_word_path(fx.view_of(), fy.view_of(), measure)
     let z9 = straight_left || word_path
-    if !z9 && (!right || !kb.swipe_geom.is_shallow_right_word_path(fx, fy)) {
+    if !z9 && (!right || !kb.swipe_geom.is_shallow_right_word_path(fx.view_of(), fy.view_of())) {
         return []
     }
-    let samples = kb.swipe_geom.resample(fx, fy, dist, n, measure)
+    let samples = kb.swipe_geom.resample(fx.view_of(), fy.view_of(), dist.view_of(), n, measure)
     let gx = samples.0
     let gy = samples.1
     let use_rounded = z9 && !straight_left && measure >= 14.0
@@ -599,39 +602,47 @@ fn match_candidates(d: kb.dictionary.Dict, l: SwipeLayout, raw_x: [f64], raw_y: 
                     continue
                 }
                 let lim = if is_rare { 0.2 } else { error_limit }
-                let err = mut_word_shape.error_bounded(gx, gy, f16, 0.0, 0.0, lim)
-                if err > lim {
+                let err_raw = mut_word_shape.error_bounded(gx, gy, f16, 0.0, 0.0, lim)
+                if err_raw > lim {
                     continue
                 }
-                let mut_score = err + entry.cost + (end_dists[b] + d2a) * 0.1
+                let base_score = err_raw + entry.cost + (end_dists[b] + d2a) * 0.1
                 let ord = (entry.first.to_u64() << 32) | entry.order
                 let target_is_common = !is_rare
                 if target_is_common {
-                    if mut_common.may_improve(mut_score, ord) {
-                        if !straight_left {
-                            let dev = kb.swipe_geom.maximum_deviation(gx, gy, mut_word_shape.x, mut_word_shape.y, mut_word_shape.points)
-                            mut_score += dev * 0.35
+                    if mut_common.may_improve(base_score, ord) {
+                        let err = mut_word_shape.error_bounded_bend(gx, gy, f16, 0.0, 0.0, lim)
+                        let mut_score = err + entry.cost + (end_dists[b] + d2a) * 0.1
+                        if mut_common.may_improve(mut_score, ord) {
+                            if !straight_left {
+                                let dev = kb.swipe_geom.maximum_deviation(gx, gy, mut_word_shape.x, mut_word_shape.y, mut_word_shape.points)
+                                mut_score += dev * 0.35
+                            }
+                            mut_common.add(entry.text.clone(), mut_score, err, ord)
                         }
-                        mut_common.add(entry.text.clone(), mut_score, err, ord)
                     }
                 } else {
-                    if mut_rare.may_improve(mut_score, ord) {
-                        if !straight_left {
-                            let dev = kb.swipe_geom.maximum_deviation(gx, gy, mut_word_shape.x, mut_word_shape.y, mut_word_shape.points)
-                            mut_score += dev * 0.35
+                    if mut_rare.may_improve(base_score, ord) {
+                        let err = mut_word_shape.error_bounded_bend(gx, gy, f16, 0.0, 0.0, lim)
+                        let mut_score = err + entry.cost + (end_dists[b] + d2a) * 0.1
+                        if mut_rare.may_improve(mut_score, ord) {
+                            if !straight_left {
+                                let dev = kb.swipe_geom.maximum_deviation(gx, gy, mut_word_shape.x, mut_word_shape.y, mut_word_shape.points)
+                                mut_score += dev * 0.35
+                            }
+                            mut_rare.add(entry.text.clone(), mut_score, err, ord)
                         }
-                        mut_rare.add(entry.text.clone(), mut_score, err, ord)
                     }
                 }
             }
         }
     }
-    let result = with_rare_words(mut_common, mut_rare, l, fx, fy, dist, measure)
+    let result = with_rare_words(mut_common, mut_rare, l, fx.view_of(), fy.view_of(), dist.view_of(), measure)
     if word_path && !mut_common.words.is_empty() && !result.is_empty() && mut_common.words[0] == result[0] {
         let top = mut_common.words[0].clone()
-        let shifted = find_shifted_close_form(d, top, l, fx, fy, dist, measure, gx, gy, mut mut_word_shape)
+        let shifted = find_shifted_close_form(d, top, l, fx.view_of(), fy.view_of(), dist.view_of(), measure, gx.view_of(), gy.view_of(), mut mut_word_shape)
         if shifted.is_none() && kb.text.char_count(top) < 9 && measure >= 13.0 {
-            shifted = recover_from_closer_endpoints(d, top, l, fx, fy, dist, measure, gx, gy, mut mut_word_shape)
+            shifted = recover_from_closer_endpoints(d, top, l, fx.view_of(), fy.view_of(), dist.view_of(), measure, gx.view_of(), gy.view_of(), mut mut_word_shape)
         }
         match shifted {
             .Some(s) => {
@@ -650,7 +661,22 @@ fn match_candidates(d: kb.dictionary.Dict, l: SwipeLayout, raw_x: [f64], raw_y: 
             .None => {}
         }
     }
-    result
+    let common_top_confident = !result.is_empty()
+        && !mut_common.words.is_empty()
+        && mut_common.words[0] == result[0]
+        && mut_common.shape_errors.len() > 0
+        && mut_common.shape_errors[0] < 0.035
+    let rescued = if common_top_confident {
+        let none: Vec<kb.swipe_rescue.RescueCandidate> = []
+        none
+    } else {
+        kb.swipe_rescue.rescue_candidates(d, l, result.view_of(), gx.view_of(), gy.view_of(), measure, straight_left, use_rounded, start_x, start_y, end_x, end_y)
+    }
+    if rescued.is_empty() {
+        result
+    } else {
+        kb.swipe_rescue.merge_rescued(move result, rescued, d, l, gx.view_of(), gy.view_of(), measure, straight_left, use_rounded, start_x, start_y, end_x, end_y)
+    }
 }
 
 /// Convenience helper: match and return the top candidate (or None).
