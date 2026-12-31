@@ -16,10 +16,10 @@ accessibility and debug-screen controls. The pilot replaces the growing
 3. Connect a device/emulator or set `ANDROID_SERIAL`.
 
 `DebugActivity` has a debug-only deep link, `betterkb-debug://open`, so flows
-open it with `openLink`. Stable IDs added in the debug source set are
-`debug_edit_text` (test field) and `debug_keyboard_view` (the keyboard `Canvas` view).
-All existing debug controls keep their IDs and content descriptions; the state
-summary is `debug_state_summary`.
+open it with `openLink`. The flows use the debug IDs `debug_edit_text` (test
+field), `debug_keyboard_view` (the keyboard `Canvas` view) and
+`debug_state_summary`, plus the control IDs and content descriptions from the
+debug control panel.
 
 ## Run
 
