@@ -113,7 +113,7 @@ word ids 1..40.
   (`FLsa` + u16 jet_major/minor + u32 toc_bytes + u32 payload_bytes; info records
   `[u32 type][u32 len][bytes]` padded with `0xff`; type 1 TOC
   `u32 count`, `count * [u32 size][NUL name]`; type 3 language tag; type 2/4/5
-  hashes; payload slices aligned to 4 bytes). `pkg/kb/jet.blood` parses it and
+  hashes; payload slices aligned to 4 bytes). `pkg/kb/assets/jet.blood` parses it and
   `data/jet/` keeps raw archives plus extracted JSON/keyboard/DAWG files.
 - `context/nwpv3.idx` (en-US, 1,124,678 bytes): unaligned little-endian:
   `u8 version=1`, `u32 word_count=52811`, `u32 reserved`, then `word_count *
@@ -122,7 +122,7 @@ word ids 1..40.
   word list. Keys are byte-sorted; native tries lowercased input then original
   case. Examples: `I -> don't,have,was,think,just`; `the -> same,first,best,
   way,only`; `hello -> to,there,I,my,and`; `. -> I,the,you,and,I'm`.
-  `pkg/kb/en_next.blood` parses it and combines learned pairs + hints + unigram
+  `pkg/kb/nextword/en_next.blood` parses it and combines learned pairs + hints + unigram
   fallback (top of the word list).
 - Emoji ML assets: `emoji_dictionary.cereal` (u8 version=1, u64 1338, entries
   `{u64 emoji_len, emoji, u64 kw_count, kw*}`), `emoji_keywords.cereal`
@@ -132,7 +132,7 @@ word ids 1..40.
   uses `swipe/main_char_dictionary.txt` (184 chars, `_`=0 pad), input shape
   `{1,50,25}` (up to 50 words, last 25 Unicode scalars, unknown=0), fixed 50 GRU
   steps; output class `i` maps to `emoji_dictionary.entries[i].emoji` via
-  `ModelBaseImpl::getEmoji`. `pkg/kb/emoji_ml.blood` implements the full forward
+  `ModelBaseImpl::getEmoji`. `pkg/kb/emoji/ml_net.blood` implements the full forward
   pass in f64 (verified within 0.001 of a numpy reference); `emoji_net.mlmodel`
   is preserved unused.
 - Fonts: `assets/fonts/*` (14 FleksyFont files from `com.syntellia.fleksy.fonts.a`)

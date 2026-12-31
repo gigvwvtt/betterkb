@@ -212,7 +212,7 @@ build and uploads `bench-results.json`, `bench-gate.json`, and `bench-gate.log`.
 ## 2026-12-31: lazy models, accessibility, async settings, volume
 
 - Next-word models now load lazily for the active language (`load_lazy` in
-  `pkg/kb/keyboard.blood`): `bkb_open` parses only the current language model;
+  `pkg/kb/keyboard/loading.blood`): `bkb_open` parses only the current language model;
   `bkb_set_lang` / `bkb_toggle_lang` / `bkb_import_state` call
   `ensure_next_model` so the first switch loads the other model while keeping
   learned pairs intact. Unit test: `lazy load defers inactive next-word model`.

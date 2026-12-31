@@ -1,0 +1,92 @@
+# Архитектура backend
+
+Backend состоит из трёх Blood-пакетов workspace: `pkg/kb` (движок),
+`app/betterkb` (CLI и REPL) и `app/betterkb-mobile` (C ABI для Android).
+Публичные namespace'ы (`kb.*`, `betterkb`, `betterkb_mobile`) остаются
+контрактом для приложений, тестов и JNI. Папки внутри пакетов это модульная
+организация исходников, а не новые пакеты: `blood` обходит вложенные каталоги
+автоматически, а `*_tests.blood` и `tests/` не попадают в собираемые бинарники.
+
+## Точки входа
+
+| Точка входа | Что делает |
+|---|---|
+| `app/betterkb/main.blood` | `main`, разбор `--data`, help/version/features/privacy/repl и вызов `dispatch_command` |
+| `app/betterkb/cli/commands.blood` | `dispatch_command` и обработчики `dict`, `suggest`, `next`, `swipe`, `autocorrect`, `emoji*`, `themes`, `fonts`, `languages`, `layout` |
+| `app/betterkb-mobile/mobile.blood` | `Engine` с `Keyboard` и последним `ui_text` для дельты |
+| `app/betterkb-mobile/ffi/*.blood` | Экспорты `@export("bkb_*")`: lifecycle/state, input, candidates, dictionary, controls |
+| `pkg/kb/keyboard/state.blood` | `Keyboard` и публичные типы `kb.keyboard` |
+| `pkg/kb/keyboard/loading.blood` | Загрузка `Keyboard` с диска, ленивые next-word модели, применение `state.txt` |
+
+Поток desktop: `data/` -> `kb.keyboard.load` -> `Keyboard` -> CLI/REPL/bench.
+Поток Android: `data/` (assets) -> `bkb_open` -> `libbetterkb_core.so` ->
+`bkb_state`/`bkb_fast_delta`/`bkb_fast_state` или команды ввода. JSON строят
+`app/betterkb-mobile/json/*`, C ABI оставляет только разбор аргументов и
+вызовы движка.
+
+## Карта `pkg/kb`
+
+```text
+pkg/kb/
+  package.blood
+  text/        text, lang, accents
+  layout/      layout; row_logic/{text,filters,ranking}
+  dictionary/  dictionary, blocked, learn_guard, transfer
+  nextword/    nextword (RNW2), en_next (nwpv3)
+  swipe/       geometry, gesture, shape, matcher, ranking
+  emoji/       emoji, ml_data, ml_net
+  config/      settings, themes, extensions, persist, launcher, privacy
+  assets/      jet, fonts, languages
+  editor/      editor, clipboard
+  keyboard/    state, loading, candidates, prediction, context_fix,
+               previous_word, typing, gestures, picker, dictionary_ops,
+               learning, clipboard, preferences
+```
+
+`pkg/kb/keyboard` делит интеграцию по ответственностям:
+
+- `state` хранит типы, поля `Keyboard`, раскладку, сдвиг и политику поля.
+- `loading` единственный читает файлы данных и применяет сохранённое состояние.
+- `candidates` строит строку кандидатов: prefix, fuzzy, corrections, split и
+  реранк. `prediction` отвечает за next-word для RU и EN. `context_fix`
+  предлагает замену предыдущего слова без немедленной правки текста.
+- `typing` обрабатывает нажатия, пробел, enter, backspace, autocorrect и
+  редакторные действия. `gestures` отвечает за свайпы, side-flick и цикл
+  пунктуации. `picker` выбирает кандидата по его типу (`CandidateKind`) и
+  циклит строку. `previous_word` хранит альтернативы уже введённого слова.
+- `dictionary_ops` меняет пользовательские, выученные и заблокированные слова,
+  включая конечный автомат swipe-up toggle. `learning` ведёт очередь
+  отложенного автозаучивания. `clipboard` и `preferences` изолируют историю
+  буфера и настройки/темы/расширения.
+
+## Границы и расширение
+
+- Новый код движка кладите в тематическую папку `pkg/kb/*` с существующим
+  namespace (`kb.keyboard`, `kb.swipe` и т.д.), чтобы не менять публичные
+  вызовы из CLI, mobile и тестов.
+- Новый модуль, который нужен только внутри пакета, можно оформить как
+  `priv fn` в том же namespace; приватный метод структуры `priv fn T.f`
+  остаётся в своём файле.
+- Новый C ABI метод добавляйте в подходящий `app/betterkb-mobile/ffi/*.blood`
+  с `@export("bkb_*")`, затем в `betterkb_jni.c`, `NativeEngine.java` и
+  `Engine.java`. Сигнатуры и JSON-поля не меняйте без синхронной правки
+  Android-слоя.
+- JSON-поля и порядок ключей задают `app/betterkb-mobile/json/writer.blood` и
+  сериализаторы `state.blood`, `layout.blood`, `themes.blood`. Общий
+  `JsonWriter` держит запятые, экранирование и булевы значения в одном месте.
+- Тесты кладите рядом с модулем в `*_tests.blood` (или в `tests/` пакета) с тем
+  же namespace. `blood test` сам находит их в подпапках.
+
+## Проверка
+
+```bash
+blood check --offline
+blood test --offline
+blood lint
+python3 tools/smoke_cli.py ./build/betterkb
+python3 tools/android_e2e.py --self-test
+python3 tools/bench_engine.py --self-test
+```
+
+Сборка CLI и APK описана в [build.md](build.md). Карта Android-слоя в
+[android-architecture.md](android-architecture.md).

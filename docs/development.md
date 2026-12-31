@@ -5,9 +5,10 @@
 ```text
 betterkb/
 ├─ workspace.blood            # workspace: pkg/kb, app/betterkb, app/betterkb-mobile
-├─ pkg/kb/                    # переносимое ядро клавиатуры на Blood
-├─ app/betterkb/              # desktop CLI + REPL (main.blood)
-├─ app/betterkb-mobile/       # C ABI движка для Android (mobile.blood)
+├─ pkg/kb/                    # переносимое ядро: text, layout, dictionary, nextword,
+│                             #   swipe, emoji, config, assets, editor, keyboard
+├─ app/betterkb/              # desktop CLI (main.blood) + cli/ + tests/
+├─ app/betterkb-mobile/       # C ABI движка: mobile.blood, ffi/, json/, tests/
 ├─ mobile/
 │  ├─ build.ps1               # сборка APK на Windows (см. docs/build.md)
 │  ├─ build.sh                # сборка APK на Linux/macOS
@@ -25,14 +26,20 @@ betterkb/
 
 ## Архитектура
 
-- **`pkg/kb/*.blood`** — независимое от платформы ядро: текст и раскладки,
-  словари, свайп-геометрия и матчер, ранжирование свайпа, next-word модели
-  (RU RNW2, EN nwpv3), эмодзи и ML-инференс, темы, шрифты, редактор с
-  undo/redo, буфер обмена, настройки, расширения, лаунчер, офлайн-политика,
-  интеграция `kb.keyboard.Keyboard`.
-- **`app/betterkb/main.blood`** — CLI-диспетчер и REPL поверх `kb.keyboard`.
-- **`app/betterkb-mobile/mobile.blood`** — экспортирует C ABI `bkb_*` для
-  Android: состояние и раскладка отдаются JSON-строками в буфер, handle
+Подробная карта модулей и правил расширения лежит в
+[backend-architecture.md](backend-architecture.md). Кратко:
+
+- **`pkg/kb/**/*.blood`** — независимое от платформы ядро в тематических
+  папках: `text`, `layout` (`row_logic`), `dictionary`, `nextword`, `swipe`,
+  `emoji`, `config`, `assets`, `editor`, `keyboard`. Namespace'ы `kb.*`
+  сохраняют публичный контракт; вложенные папки не являются отдельными
+  пакетами Blood.
+- **`app/betterkb/`** — точка входа `main.blood` и модули `cli/`: `runtime`
+  (данные и загрузка), `commands` (команды), `repl`, `bench`, `render`,
+  `simulation`.
+- **`app/betterkb-mobile/`** — `mobile.blood` (`Engine`), `json/` (writer,
+  codec, state/fast/delta, layout, themes) и `ffi/` (экспорты `bkb_*` по
+  группам). Состояние и раскладка отдаются JSON-строками в буфер, handle
   хранится через `std.hot.box_*`.
 - **`mobile/android`** — Java-слой (`NativeEngine` → JNI →
   `libbetterkb_core.so`), IME-сервис `BetterKbService`, отрисовка
@@ -49,16 +56,16 @@ Android: те же данные копируются в `assets/data` задач
 
 ## Автотесты и проверки
 
-Тесты встроены в `.blood`-файлы (`test "..." { ... }`) в `pkg/kb/`,
-`app/betterkb/main.blood` и `app/betterkb-mobile/mobile.blood`; сейчас их 130.
-Android-слой дополнительно покрыт JUnit-тестами (7 классов, 37 тестов):
+Тесты лежат в `*_tests.blood` в папках `pkg/kb/**`, `app/betterkb/tests/` и
+`app/betterkb-mobile/tests/`; сейчас их 147. Android-слой дополнительно покрыт
+JUnit-тестами (7 классов, 37 тестов):
 `EngineDeltaTest`, `FlickGestureTest`, `KeyboardGeometryTest`,
 `KeyboardSizeTest`, `PunctuationCycleTest`, `ThemeRolesTest`,
 `TwoFingerGestureTest`. Сквозные сценарии устройства в
 `tools/android_e2e.py`, бенчмарк движка в `tools/bench_engine.py`.
 
 ```powershell
-blood test      # все тесты workspace (130)
+blood test      # все тесты workspace (147)
 blood check     # проверка типов/семантики
 blood lint      # линтер; advice-подсказки не считаются ошибками
 
@@ -161,10 +168,10 @@ Python-инструменты (`tools/`):
 
 ### Как добавить ABI-функцию движка
 
-1. Добавьте `@export`-функцию `bkb_*` в `app/betterkb-mobile/mobile.blood`.
+1. Добавьте `@export`-функцию `bkb_*` в подходящий `app/betterkb-mobile/ffi/*.blood`.
 2. Объявите её в JNI-мосте `mobile/android/app/src/main/jni/betterkb_jni.c`.
 3. Добавьте обёртку в `NativeEngine.java` и, при необходимости, метод в `Engine.java`.
-4. Покройте тестом в `mobile.blood`, прогоните `blood test`, пересоберите APK.
+4. Покройте тестом в `app/betterkb-mobile/tests/`, прогоните `blood test`, пересоберите APK.
 
 ## Документация и процесс
 

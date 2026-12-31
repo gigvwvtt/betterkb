@@ -51,7 +51,7 @@ adb shell ime set ru.betterkb.mobile/.BetterKbService
 ## Что работает
 
 - Раскладки RU (33 буквы, включая `ё`) и EN QWERTY; порядок RU-раскладки из
-  `arrange_ru` в `pkg/kb/layout.blood`; фонетическая русская раскладка.
+  `arrange_ru` в `pkg/kb/layout/layout.blood`; фонетическая русская раскладка.
 - Набор, авто-заглавные в начале фразы, `⇧`/капс, автокоррекция при пробеле
   и знаке, подсказки текущего слова и эмодзи. Настройка `Свайп-набор слов`
   включает и выключает свайп-ввод.
@@ -99,7 +99,7 @@ adb shell ime set ru.betterkb.mobile/.BetterKbService
 ## Архитектура
 
 ```text
-app/betterkb-mobile/mobile.blood   C ABI движка (@export bkb_*)
+app/betterkb-mobile/ffi/           C ABI движка (@export bkb_*), json/ и mobile.blood
         │  blood build --emit cdylib --target android-arm64
         ▼
 libbetterkb_core.so                движок + kb.*, data читается из filesDir

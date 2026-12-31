@@ -11,6 +11,7 @@
 | [android-architecture.md](android-architecture.md) | Карта Android-слоя: потоки, быстрый путь JNI, экраны, ключевые классы, тесты и CI |
 | [usage.md](usage.md) | Использование CLI и интерактивного REPL: все команды, примеры, каталог данных |
 | [development.md](development.md) | Структура репозитория, архитектура движка, автотесты, работа с данными, Python-инструменты, чек-лист изменений |
+| [backend-architecture.md](backend-architecture.md) | Карта backend-модулей Blood: точки входа, ответственность папок и правила расширения |
 | [troubleshooting.md](troubleshooting.md) | Частые ошибки и способы их решения |
 
 ## Справочные материалы
