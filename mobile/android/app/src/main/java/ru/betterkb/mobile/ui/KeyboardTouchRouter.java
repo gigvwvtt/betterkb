@@ -125,6 +125,12 @@ final class KeyboardTouchRouter {
     private boolean magicMenuOpened = false;
     private boolean spaceSwipeSwitch = false;
     private boolean spaceMenuOpened = false;
+    private int twoFingerPrimaryKey = -1;
+    private int twoFingerSecondKey = -1;
+    private float twoFingerPrimaryX;
+    private float twoFingerPrimaryY;
+    private float twoFingerSecondX;
+    private float twoFingerSecondY;
     private boolean punctFlickHandled = false;
     private boolean candidateFlickHandled = false;
     private boolean sideDeleteActive = false;
@@ -323,6 +329,8 @@ final class KeyboardTouchRouter {
         sideDeleteActive = false;
         sideDeleteCandidate = false;
         sideDeleteCount = 0;
+        twoFingerPrimaryKey = -1;
+        twoFingerSecondKey = -1;
         cancelSideDeleteRepeat();
         cancelSideDeleteHold();
         twoFinger.reset();
@@ -386,18 +394,28 @@ final class KeyboardTouchRouter {
             resetTouch();
             return;
         }
-        logPerf("twoFingerStart pointers=" + event.getPointerCount()
-                + " downKey=" + downKeyIndex + " swiping=" + swiping);
         int otherIndex = actionIndex == 0 ? 1 : 0;
         int primaryId = event.getPointerId(otherIndex);
         int secondId = event.getPointerId(actionIndex);
-        float primaryX = pointerX(event, otherIndex);
-        float primaryY = event.getY(otherIndex);
+        float primaryX = downX;
+        float primaryY = downY;
         float secondX = pointerX(event, actionIndex);
         float secondY = event.getY(actionIndex);
+        int primaryKey = downKeyIndex;
+        int secondKey = findKey(secondX, secondY);
         long primaryDownTime = event.getDownTime();
         long secondDownTime = event.getEventTime();
+        logPerf("twoFingerStart pointers=" + event.getPointerCount()
+                + " downKey=" + primaryKey + "(" + keyLabel(primaryKey) + ")"
+                + " secondKey=" + secondKey + "(" + keyLabel(secondKey) + ")"
+                + " swiping=" + swiping);
         resetTouch();
+        twoFingerPrimaryKey = primaryKey;
+        twoFingerSecondKey = secondKey;
+        twoFingerPrimaryX = primaryX;
+        twoFingerPrimaryY = primaryY;
+        twoFingerSecondX = secondX;
+        twoFingerSecondY = secondY;
         twoFinger.primaryDown(primaryId, primaryX, primaryY, primaryDownTime);
         twoFinger.startTwoFinger(secondId, secondX, secondY, secondDownTime);
     }
@@ -429,15 +447,31 @@ final class KeyboardTouchRouter {
     }
 
     private void finishTwoFinger(long eventTime) {
+        float tapSlop = TwoFingerGesture.tapSlop(host.touchSlop(), host.density());
         TwoFingerGesture.Action action = twoFinger.finish(eventTime,
-                TwoFingerGesture.tapSlop(host.touchSlop(), host.density()),
+                tapSlop,
                 TwoFingerGesture.flickDistance(host.touchSlop(), host.density()));
         float dx = twoFinger.dx();
         float dy = twoFinger.dy();
         long duration = twoFinger.durationMs();
         logPerf("twoFinger action=" + action + " dx=" + Math.round(dx)
-                + " dy=" + Math.round(dy) + " dur=" + duration);
-        if (action == TwoFingerGesture.Action.NONE || !host.isReady()) return;
+                + " dy=" + Math.round(dy) + " dur=" + duration
+                + " keys=" + twoFingerPrimaryKey + "(" + keyLabel(twoFingerPrimaryKey) + ")"
+                + "/" + twoFingerSecondKey + "(" + keyLabel(twoFingerSecondKey) + ")");
+        if (!host.isReady()) return;
+        if (action == TwoFingerGesture.Action.NONE) {
+            if (twoFinger.isTapLike(tapSlop) && duration <= TwoFingerGesture.TAP_MAX_MILLIS) {
+                if (twoFingerPrimaryKey >= 0) {
+                    applyTapKey(twoFingerPrimaryKey, twoFingerPrimaryX, twoFingerPrimaryY);
+                }
+                if (twoFingerSecondKey >= 0 && twoFingerSecondKey != twoFingerPrimaryKey) {
+                    applyTapKey(twoFingerSecondKey, twoFingerSecondX, twoFingerSecondY);
+                }
+                logPerf("twoFinger recovered keys=" + twoFingerPrimaryKey
+                        + "/" + twoFingerSecondKey);
+            }
+            return;
+        }
         long t0 = System.nanoTime();
         switch (action) {
             case TAP: {
@@ -1279,7 +1313,7 @@ final class KeyboardTouchRouter {
         int endKey = findKey(x, y);
         float dxUp = x - downX;
         float dyUp = y - downY;
-        float tapSlop = Math.max(host.touchSlop(), 8f * host.density());
+        float tapSlop = Math.max(host.touchSlop(), 16f * host.density());
         boolean withinSlop = Math.hypot(dxUp, dyUp) <= tapSlop;
         boolean fire = endKey == startKey || withinSlop;
         if (!fire && host.isReady()) {
@@ -1288,12 +1322,33 @@ final class KeyboardTouchRouter {
                     && y >= host.stripHeight() && Math.abs(dxUp) < host.contentWidth() * 0.08f;
         }
         Engine.Key tapped = fire ? host.engine().layout().keys.get(startKey) : null;
+        String startLabel = keyLabel(startKey);
+        String endLabel = keyLabel(endKey);
         resetTouch();
         if (tapped == null) {
-            logPerf("tapDrop start=" + startKey + " end=" + endKey
+            logPerf("tapDrop start=" + startKey + "(" + startLabel + ")"
+                    + " end=" + endKey + "(" + endLabel + ")"
                     + " dx=" + dxUp + " dy=" + dyUp + " slop=" + tapSlop);
             return;
         }
+        applyTap(tapped, x, y);
+    }
+
+    private void applyTapKey(int keyIdx, float x, float y) {
+        if (!host.isReady() || keyIdx < 0 || keyIdx >= host.engine().layout().keys.size()) {
+            return;
+        }
+        applyTap(host.engine().layout().keys.get(keyIdx), x, y);
+    }
+
+    private String keyLabel(int keyIdx) {
+        if (keyIdx < 0 || !host.isReady()) return "";
+        if (keyIdx >= host.engine().layout().keys.size()) return "";
+        String label = host.engine().layout().keys.get(keyIdx).label;
+        return label == null ? "" : label;
+    }
+
+    private void applyTap(Engine.Key tapped, float x, float y) {
         if (tapped.kind == 13) {
             host.feedback();
             host.toggleEmojiPanel();
