@@ -2,7 +2,6 @@ package ru.betterkb.mobile.bench;
 
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
-import android.os.Debug;
 import android.os.SystemClock;
 import android.view.InputDevice;
 import android.view.MotionEvent;
@@ -40,12 +39,12 @@ public class UiPipelineBenchTest {
             "flag_emoji_search_row",
             "flag_haptic_ticks",
     };
-    private static final int DRAW_WARMUP = 10;
-    private static final int DRAW_ITERS = 50;
-    private static final int DRAW_TRIALS = 7;
-    private static final int TOUCH_WARMUP = 30;
-    private static final int TOUCH_ITERS = 150;
-    private static final int TOUCH_TRIALS = 7;
+    private static final int DRAW_WARMUP = 5;
+    private static final int DRAW_ITERS = 100;
+    private static final int DRAW_TRIALS = 5;
+    private static final int TOUCH_WARMUP = 20;
+    private static final int TOUCH_ITERS = 5000;
+    private static final int TOUCH_TRIALS = 5;
     private static final int MOVE_COUNT = 8;
     private static volatile double cpuSink;
 
@@ -113,7 +112,7 @@ public class UiPipelineBenchTest {
     }
 
     private void runCpuCalibration() {
-        measure("cpu_calibration", 5, 200, 7, () -> {
+        measure("cpu_calibration", 5, 1000, 5, () -> {
             double x = 1.0;
             for (int i = 1; i <= 4000; i++) {
                 x += (i & 7) * 0.25 + x * 0.0001;
@@ -313,7 +312,7 @@ public class UiPipelineBenchTest {
 
     private void runSwipeTraceScenario() {
         final SwipeTrace trace = new SwipeTrace();
-        measure("swipe_trace_add_clear", 20, 100, 7, () -> {
+        measure("swipe_trace_add_clear", 20, 50000, 5, () -> {
             trace.clear();
             for (int i = 0; i < 100; i++) {
                 trace.add(i * 3f, i * 2f);
@@ -340,9 +339,16 @@ public class UiPipelineBenchTest {
         for (int i = 0; i < warmup; i++) body.run();
         for (int trial = 0; trial < trials; trial++) {
             long start = System.nanoTime();
+            long cpuStart = SystemClock.currentThreadTimeMillis();
             for (int i = 0; i < iterations; i++) body.run();
             long total = System.nanoTime() - start;
-            if (recording) BenchReport.record(scenarioName, iterations, total);
+            long cpuMs = SystemClock.currentThreadTimeMillis() - cpuStart;
+            if (recording) {
+                BenchReport.record(scenarioName, iterations, total);
+                if (cpuMs > 0) {
+                    BenchReport.record(scenarioName + "_cpu", iterations, cpuMs * 1_000_000L);
+                }
+            }
         }
     }
 
