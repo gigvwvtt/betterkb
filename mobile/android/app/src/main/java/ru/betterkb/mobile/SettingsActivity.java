@@ -311,6 +311,7 @@ public class SettingsActivity extends AppCompatActivity {
             addEngineToggle(cat, "autocorrect_after_punctuation",
                     "Автокоррекция после знака");
             addEngineToggle(cat, "doubleSpaceTapAddsPunctuation", "Двойной пробел — точка");
+            addEngineToggle(cat, "multipleSpaceTapAddsPunctuation", "Двойной пробел продолжает добавлять знаки");
             addEngineToggle(cat, "smart_space", "Автопробел после знака");
             addEngineToggle(cat, "backspace_undo_autocorrection",
                     "Backspace отменяет автокоррекцию");
