@@ -82,7 +82,7 @@ test "autocorrect receipt rolls back choice learning and supports undo redo" {
         assert k.choices.counts.len() == 0
         assert k.choices.last.len() == 0
         assert k.candidates_expanded == before_expanded
-        assert rt_candidates_equal(k.candidates.clone(), before_cands.clone())
+        assert rt_candidates_equal(k.candidates, before_cands)
         assert k.candidate_kind == before_kind
         assert k.history.redo is .Some(_)
         assert kb.keyboard.current_receipt(k) is .None
@@ -132,7 +132,7 @@ test "autocorrect revert rolls back learned pair and redo reapplies it" {
         assert !k.has_autocorrect
         assert k.kept_typed is .None
         assert k.candidate_kind == before_kind
-        assert rt_candidates_equal(k.candidates.clone(), before_cands.clone())
+        assert rt_candidates_equal(k.candidates, before_cands)
 
         // Redo restores the corrected word, separator and learned pair.
         assert kb.keyboard.redo(mut k)
@@ -170,7 +170,7 @@ test "punctuation commit backspace restores typed word and suggestions" {
         assert kb.keyboard.text_of(k) == "веером"
         assert !k.has_autocorrect
         assert k.candidate_kind == before_kind
-        assert rt_candidates_equal(k.candidates.clone(), before_cands.clone())
+        assert rt_candidates_equal(k.candidates, before_cands)
 
         assert kb.keyboard.redo(mut k)
         assert kb.keyboard.text_of(k) == "вечером. "
@@ -292,7 +292,7 @@ test "swipe commit backspace rejection restores pre-text and respects incognito"
         assert k.swipe is .None
         assert !k.has_autocorrect
         assert k.candidate_kind == before_kind
-        assert rt_candidates_equal(k.candidates.clone(), before_cands.clone())
+        assert rt_candidates_equal(k.candidates, before_cands)
         assert k.choices.revert.len() == 1
 
         // Redo restores the swipe and its session; rejecting again stays valid.
