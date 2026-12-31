@@ -33,9 +33,16 @@ public final class SettingsFilter {
     }
 
     public static boolean matches(Preference pref, String q) {
-        return contains(pref.getTitle(), q)
-                || contains(pref.getSummary(), q)
-                || contains(pref.getKey(), q);
+        return matches(pref.getTitle(), pref.getSummary(), pref.getKey(), q);
+    }
+
+    /** Pure label match shared by the preference-tree filter and unit tests. */
+    public static boolean matches(CharSequence title, CharSequence summary,
+                                  CharSequence key, String query) {
+        String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+        return contains(title, q)
+                || contains(summary, q)
+                || contains(key, q);
     }
 
     public static boolean contains(CharSequence text, String q) {

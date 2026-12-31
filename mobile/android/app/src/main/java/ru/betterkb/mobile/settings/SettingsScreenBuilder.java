@@ -290,9 +290,11 @@ public final class SettingsScreenBuilder {
         addEngineToggle(cat, "autocorrect_after_punctuation",
                 context.getString(R.string.autocorrect_after_punctuation_title));
         addEngineToggle(cat, "doubleSpaceTapAddsPunctuation",
-                context.getString(R.string.double_space_title));
+                context.getString(R.string.double_space_title))
+                .setSummary(R.string.double_space_summary);
         addEngineToggle(cat, "multipleSpaceTapAddsPunctuation",
-                context.getString(R.string.multiple_space_title));
+                context.getString(R.string.multiple_space_title))
+                .setSummary(R.string.multiple_space_summary);
         addEngineToggle(cat, "smart_space", context.getString(R.string.smart_space_title));
         addEngineToggle(cat, "backspace_undo_autocorrection",
                 context.getString(R.string.backspace_undo_title));
@@ -517,7 +519,8 @@ public final class SettingsScreenBuilder {
         }
     }
 
-    private void addEngineToggle(PreferenceGroup parent, String key, String title) {
+    private CheckBoxPreference addEngineToggle(PreferenceGroup parent, String key,
+            String title) {
         boolean value = Boolean.TRUE.equals(engine.settings().get(key));
         CheckBoxPreference cb = checkbox(parent, key, title, value);
         cb.setOnPreferenceChangeListener((p, v) -> {
@@ -528,6 +531,7 @@ public final class SettingsScreenBuilder {
             host.notifyService();
             return true;
         });
+        return cb;
     }
 
     private ListPreference listPreference(PreferenceGroup parent, String key, String title,
