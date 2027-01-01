@@ -36,6 +36,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -71,6 +72,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -369,6 +372,7 @@ private fun PocSearchField(
     onClear: () -> Unit,
     onSearch: () -> Unit,
 ) {
+    val clearLabel = stringResource(R.string.compose_poc_search_clear)
     OutlinedTextField(
         value = query,
         onValueChange = onQueryChange,
@@ -382,9 +386,9 @@ private fun PocSearchField(
         keyboardActions = KeyboardActions(onSearch = { onSearch() }),
         trailingIcon = {
             if (query.isNotEmpty()) {
-                TextButton(
+                IconButton(
                     onClick = onClear,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    modifier = Modifier.semantics { contentDescription = clearLabel },
                 ) {
                     Text(
                         text = "×",

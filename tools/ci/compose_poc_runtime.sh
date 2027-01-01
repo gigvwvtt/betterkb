@@ -51,13 +51,10 @@ parse_displayed_ms() {
         return 0
     fi
     raw="${raw#+}"
-    if [[ "$raw" == *s* ]]; then
-        local sec="${raw%%s*}"
-        local rest="${raw#*s}"
-        rest="${rest%ms}"
-        echo $((sec * 1000 + rest))
-    else
-        echo "${raw%ms}"
+    if [[ "$raw" =~ ^([0-9]+)s([0-9]+)ms$ ]]; then
+        echo $((BASH_REMATCH[1] * 1000 + BASH_REMATCH[2]))
+    elif [[ "$raw" =~ ^([0-9]+)ms$ ]]; then
+        echo "${BASH_REMATCH[1]}"
     fi
 }
 
