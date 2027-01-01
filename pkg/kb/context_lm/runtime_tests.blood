@@ -373,8 +373,13 @@ test "q6 runtime suggestions are deterministic bounded and skip vocabulary edge 
     assert by_text[0].word == "c"
     assert ctx.0 is .Some(3u32)
     assert ctx.1 is .Some(4u32)
+    assert rm.word_at_id(3u32) == "a"
+    assert rm.word_at_id(4u32) == "b"
+    assert rm.word_at_id(5u32) == "c"
+    assert rm.word_at_id(6u32) == "d"
     let start = rm.suggest("", 2)
     assert start.len() == 2
+    assert start[0].word_id == 3u32
     assert start[0].word == "a"
     assert rm.suggest("", 0).len() == 0
 

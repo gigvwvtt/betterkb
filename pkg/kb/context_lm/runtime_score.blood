@@ -424,7 +424,7 @@ priv fn rt_find_trigram_row(m: CompactModel, w1: u32, w2: u32) -> Option<Trigram
     while lo < hi {
         let mid = lo + (hi - lo) / 2u64
         let .Some(fk) = rt_trigram_block_first_key(m, mid) else { return .None }
-        if key_lt(fk.0, fk.1, target_w1, target_w2) {
+        if !key_lt(target_w1, target_w2, fk.0, fk.1) {
             lo = mid + 1u64
         } else {
             hi = mid
