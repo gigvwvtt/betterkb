@@ -16,9 +16,14 @@ import androidx.preference.PreferenceGroup;
 import androidx.preference.PreferenceScreen;
 import androidx.preference.SeekBarPreference;
 
+import ru.betterkb.mobile.BetterKbService;
+import ru.betterkb.mobile.BuildConfig;
 import ru.betterkb.mobile.CustomizationActivity;
+import ru.betterkb.mobile.LicenseActivity;
 import ru.betterkb.mobile.R;
+import ru.betterkb.mobile.engine.DataProfile;
 import ru.betterkb.mobile.engine.Engine;
+import ru.betterkb.mobile.engine.EngineHolder;
 import ru.betterkb.mobile.logging.DebugLog;
 import ru.betterkb.mobile.logging.DebugMetrics;
 import ru.betterkb.mobile.ui.KeyboardSize;
@@ -78,6 +83,56 @@ public final class SettingsScreenBuilder {
         buildDictionary(screen);
         buildSound(screen);
         buildQuickActions(screen);
+        buildAbout(screen);
+        if (BuildConfig.DEBUG) buildDebug(screen);
+    }
+
+    private void buildAbout(PreferenceScreen screen) {
+        PreferenceCategory cat = category(screen, "category_about",
+                context.getString(R.string.category_about));
+        Preference licenses = new Preference(context);
+        licenses.setKey("open_licenses");
+        licenses.setTitle(R.string.licenses_title);
+        licenses.setSummary(R.string.licenses_summary);
+        licenses.setPersistent(false);
+        licenses.setLayoutResource(R.layout.pref_nav);
+        licenses.setOnPreferenceClickListener(p -> {
+            context.startActivity(new Intent(context, LicenseActivity.class));
+            return true;
+        });
+        cat.addPreference(licenses);
+    }
+
+    private String profileSummary(DataProfile.Resolution res) {
+        if (res.fallback) {
+            String reason = res.detail.isEmpty() ? res.reason : res.reason + " " + res.detail;
+            return context.getString(R.string.debug_profile_status_fallback,
+                    res.active, res.requested, reason);
+        }
+        return context.getString(R.string.debug_profile_status, res.active, res.source);
+    }
+
+    private void buildDebug(PreferenceScreen screen) {
+        PreferenceCategory cat = category(screen, "category_debug",
+                context.getString(R.string.category_debug));
+        DataProfile.Resolution current = EngineHolder.activeResolution(context);
+        String requested = DataProfile.persistedRequested(context);
+        ListPreference profile = listPreference(cat, "data_profile_debug",
+                context.getString(R.string.debug_profile_title),
+                new String[]{context.getString(R.string.debug_profile_public),
+                        context.getString(R.string.debug_profile_private)},
+                new String[]{DataProfile.PUBLIC, DataProfile.PRIVATE}, requested);
+        profile.setSummary(profileSummary(current));
+        profile.setOnPreferenceChangeListener((p, v) -> {
+            String selected = DataProfile.normalize(String.valueOf(v));
+            if (selected == null) return false;
+            DataProfile.Resolution target = EngineHolder.switchProfile(context, selected);
+            logSettingChange("data_profile", selected);
+            BetterKbService.notifyProfileChanged();
+            host.toast(profileSummary(target));
+            host.reload();
+            return false;
+        });
     }
 
     private void buildKeyboard(PreferenceScreen screen) {

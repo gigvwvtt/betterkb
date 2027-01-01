@@ -2,17 +2,12 @@ package ru.betterkb.mobile.panels;
 
 import android.content.Context;
 
+import ru.betterkb.mobile.engine.DataAssets;
 import ru.betterkb.mobile.engine.Engine;
-import ru.betterkb.mobile.logging.DebugLog;
-import ru.betterkb.mobile.logging.DebugMetrics;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.io.BufferedReader;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -38,7 +33,7 @@ public final class EmojiCatalog {
 
     public static EmojiCatalog load(Context context) {
         EmojiCatalog catalog = new EmojiCatalog();
-        String json = readAsset(context, "data/emojis.json");
+        String json = DataAssets.readText(context, "emojis.json");
         if (!json.isEmpty()) {
             try {
                 JSONObject root = new JSONObject(json);
@@ -56,7 +51,7 @@ public final class EmojiCatalog {
             } catch (Exception ignored) {
             }
         }
-        String rules = readAsset(context, "data/emoji_rules.tsv");
+        String rules = DataAssets.readText(context, "emoji_rules.tsv");
         if (!rules.isEmpty()) {
             for (String line : rules.split("\n")) {
                 String[] parts = line.split("\t");
@@ -66,22 +61,6 @@ public final class EmojiCatalog {
             }
         }
         return catalog;
-    }
-
-    private static String readAsset(Context context, String path) {
-        try (InputStream in = context.getAssets().open(path);
-             BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
-            StringBuilder sb = new StringBuilder();
-            String line;
-            while ((line = reader.readLine()) != null) sb.append(line).append('\n');
-            return sb.toString();
-        } catch (Exception e) {
-            if (DebugLog.isEnabled()) {
-                DebugMetrics.increment("exception.emoji_asset_load");
-                DebugLog.w("betterkb.panel", "ev=exception.emoji_asset_load path=" + path, e);
-            }
-            return "";
-        }
     }
 
     public int categoryCount() {

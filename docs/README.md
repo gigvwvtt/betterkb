@@ -9,6 +9,7 @@
 | [build.md](build.md) | Сборка desktop-версии (CLI/REPL) и Android APK: требования, `mobile/build.ps1`, ручная сборка, release/debug, подпись, проверка и очистка |
 | [android.md](android.md) | Android-приложение: установка APK, включение IME-клавиатуры, использование, жесты, отладка через adb, архитектура и ограничения |
 | [android-architecture.md](android-architecture.md) | Карта Android-слоя: потоки, быстрый путь JNI, экраны, ключевые классы, тесты и CI |
+| [android-public-data.md](android-public-data.md) | Публичные данные в APK, debug-профили public/private, экран лицензий, adb-инструкции и debug-логи |
 | [usage.md](usage.md) | Использование CLI и интерактивного REPL: все команды, примеры, каталог данных |
 | [development.md](development.md) | Структура репозитория, архитектура движка, автотесты, работа с данными, Python-инструменты, чек-лист изменений |
 | [backend-architecture.md](backend-architecture.md) | Карта backend-модулей Blood: точки входа, ответственность папок и правила расширения |

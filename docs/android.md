@@ -126,14 +126,17 @@ adb shell ime reset
   кандидатов. Свайп по пробелу влево или вправо переключает язык; свайп по
   буквам влево удаляет слово, вправо ставит пробел или `. `; удержание свайпа
   влево по буквам повторяет удаление.
-- **Следующее слово**: RNW2 для RU (`ru_next_words.bin`) и `nwpv3.idx` для EN.
-  При старте (`load_lazy`) читаются только словарь и next-word модель активного
-  языка; неактивный словарь, вторая модель и emoji-индекс подгружаются
-  синхронно при переключении/поиске эмодзи. Ошибка загрузки языка возвращает
+- **Следующее слово**: публичные Q6-модели (`q6_ru.bin`, `q6_en.bin`) и
+  частотные словари из публичного пака; при отсутствии опциональных файлов
+  движок безопасно откатывается на изученные пары и n-граммы. При старте
+  (`load_lazy`) читаются только словарь и модель активного языка; неактивный
+  словарь, вторая модель и emoji-индекс подгружаются синхронно при
+  переключении/поиске эмодзи. Ошибка загрузки обязательного словаря возвращает
   ошибку и не меняет активный язык. `trim_memory`/`onTrimMemory` выгружает
   неактивные словарь и модель, emoji-индекс и кэш истории, сохраняя
   пользовательские слова, выученные пары и `state.txt`; всё выгруженное
-  перезагружается по требованию.
+  перезагружается по требованию. Подробности о публичных данных, debug-профилях
+  и лицензиях: [android-public-data.md](android-public-data.md).
 - **Вертикальные флики Fleksy**:
   - быстрый флик вверх/вниз по букве листает кандидатов текущего слова;
   - флик по точке листает знак на клавише (`. , ? ! : ; - — … " ' ( )`) до
@@ -230,6 +233,25 @@ Release-сборка игнорирует сохранённые значени�
 (а также перевода строки); режим `CAP_MODE_WORDS` из поля ввода больше не
 капитализирует каждое слово.
 
+## Debug-профили данных и лицензии
+
+Debug-сборка умеет переключать профиль данных `public` ↔ `private` (локальные
+локальные данные владельца из `Android/data/ru.betterkb.mobile/files/private-data/`):
+кнопки в `DebugActivity`, пункт «Профиль данных (debug)» в настройках, intent
+extra `data_profile`/`private_data_dir` и переменная окружения
+`BETTERKB_DATA_PROFILE`. Переключение сохраняет выбор, аккуратно закрывает и
+перезапускает движок; на экране виден бейдж активного профиля, в логах —
+`ev=profile.resolve`/`ev=profile.switch` с ключами `profile=`, `source=`,
+`fallback=`, `reason=`. При отсутствии или неполноте приватной папки
+показывается откат на public без падения. Release-сборка всегда принудительно
+использует `public` и игнорирует переключатель/override.
+
+Экран «Настройки → О программе → Лицензии и данные» показывает
+публичный пак, Q6/Tatoeba CC BY 2.0 FR с attribution, морфологию, темы,
+шрифты, иконки и полные тексты лицензий (selectable, без WebView). Точные
+adb-команды для Redmi, что проверять в каждом профиле, ключи логов и список
+документов: [android-public-data.md](android-public-data.md).
+
 ## Архитектура
 
 ```text
@@ -279,15 +301,18 @@ C ABI (`app/betterkb-mobile`): `bkb_open`, `bkb_close`, `bkb_state`,
 снимка UI. Состояние движка живёт в handle (`std.hot.box_*`), поток JNI
 регистрируется через `blood_thread_enter()`.
 
-Данные при сборке копирует Gradle-задача `syncEngineAssets` из корневого
-`data/` в `assets/data` (список `engineFiles` в `app/build.gradle`). При первом
-запуске `EngineData` распаковывает 10 базовых файлов в `filesDir/engine-data`:
-`ru_swipe_frequency.txt`, `en_50k.txt`, `ru_next_words.bin`, `en_nwpv3.idx`,
-`emoji_rules.tsv`, `emoji_keywords.tsv`, `themes.tsv`, `chameleon.tsv`,
-`extensions.tsv`, `ru_engine_junk.txt`. Остальные файлы из assets (`accents.tsv`,
-`emojis.json`, `fleksy-emojis.json`, `chameleon.json`, `extensions.json`,
-`fonts/*`) читаются Java-слоем напрямую из assets; эмодзи рисуются системным
-шрифтом (`Typeface.DEFAULT`), отдельного emoji-шрифта в APK нет.
+Данные при сборке копируют Gradle-задачи `syncEngineAssets` и
+`syncLicenseAssets`: только публичный пак из `data/public/` и `data/public/q6/`,
+открытая морфология из `data/open_morphology/`, открытые темы/шрифты и полные
+тексты лицензий в `assets/licenses/`. При первом запуске `EngineData`
+распаковывает публичные файлы (`ru_frequency.txt`, `en_frequency.txt`,
+`q6_ru.bin`, `q6_en.bin`, `emoji_rules.tsv`, `emoji_keywords.tsv`,
+`themes.tsv`, `chameleon.tsv`, `extensions.tsv`, `ru_engine_junk.txt`,
+`languages.tsv`, `lang_packs.txt`, `open_morphology/*`) в
+`filesDir/engine-data`; `emojis.json`, `accents.tsv` и `fonts/*` читаются
+Java-слоем из активного профиля (assets или локальный debug-профиль). Старые
+приватные ассеты в APK не попадают. Эмодзи рисуются системным шрифтом
+(`Typeface.DEFAULT`), отдельного emoji-шрифта в APK нет.
 
 ### Производительность UI
 

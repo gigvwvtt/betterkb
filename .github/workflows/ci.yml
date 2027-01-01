@@ -158,6 +158,83 @@ jobs:
       - name: Build debug and release APKs
         run: bash tools/ci/retry.sh bash mobile/build.sh --all
 
+      - name: Verify APK public assets
+        run: |
+          set -euo pipefail
+          required=$(cat <<'EOF'
+          assets/data/ru_frequency.txt
+          assets/data/en_frequency.txt
+          assets/data/emojis.json
+          assets/data/emoji_keywords.tsv
+          assets/data/emoji_rules.tsv
+          assets/data/accents.tsv
+          assets/data/extensions.tsv
+          assets/data/languages.tsv
+          assets/data/lang_packs.txt
+          assets/data/ru_engine_junk.txt
+          assets/data/themes.tsv
+          assets/data/chameleon.tsv
+          assets/data/q6_ru.bin
+          assets/data/q6_en.bin
+          assets/data/open_morphology/ru_rules.tsv
+          assets/data/open_morphology/ru_lexicon.bin
+          assets/data/open_morphology/en_rules.tsv
+          assets/data/open_morphology/en_lexicon.bin
+          assets/data/open_morphology/en_irregular.tsv
+          assets/data/open_morphology/en_contractions.tsv
+          assets/data/fonts/Manrope-Medium.ttf
+          assets/licenses/Tatoeba-CC-BY-2.0-FR.txt
+          assets/licenses/public/Apache-2.0.txt
+          assets/licenses/public/AOSP-LatinIME-NOTICE.txt
+          assets/licenses/public/Unicode-3.0.txt
+          assets/licenses/public/MIT-emojilib.txt
+          assets/licenses/public/MIT-betterkb.txt
+          assets/licenses/public-pack/manifest.json
+          assets/licenses/public-pack/NOTICE.txt
+          assets/licenses/q6/manifest.json
+          assets/licenses/q6/attribution-ru.txt
+          assets/licenses/q6/attribution-en.txt
+          assets/licenses/open_morphology/manifest.json
+          assets/licenses/open_morphology/README.md
+          assets/licenses/open_morphology/licenses/Hunspell-ru_RU-README.txt
+          assets/licenses/open_morphology/licenses/SCOWL-Copyright.txt
+          EOF
+          )
+          forbidden="assets/data/ru_swipe_frequency.txt assets/data/en_50k.txt assets/data/ru_next_words.bin assets/data/en_nwpv3.idx assets/data/fleksy-emojis.json assets/data/extensions.json assets/data/chameleon.json assets/data/jet/ assets/data/ml/"
+          required_total=$(printf '%s\n' "$required" | grep -c . || true)
+          failed=0
+          for apk in build/betterkb-mobile-debug.apk build/betterkb-mobile-release.apk; do
+            listing=$(mktemp)
+            unzip -Z1 "$apk" > "$listing"
+            asset_count=$(grep -c '^assets/' "$listing" || true)
+            required_ok=0
+            while IFS= read -r path; do
+              if [ -z "$path" ]; then continue; fi
+              if grep -Fxq "$path" "$listing"; then
+                required_ok=$((required_ok + 1))
+              else
+                echo "$apk: MISSING: $path"
+                failed=1
+              fi
+            done <<< "$required"
+            forbidden_count=0
+            for token in $forbidden; do
+              while IFS= read -r hit; do
+                if [ -z "$hit" ]; then continue; fi
+                echo "$apk: FORBIDDEN: $hit"
+                forbidden_count=$((forbidden_count + 1))
+                failed=1
+              done < <(grep -F "$token" "$listing" || true)
+            done
+            echo "$apk: assets=$asset_count required_ok=$required_ok/$required_total forbidden=$forbidden_count"
+            rm -f "$listing"
+          done
+          if [ "$failed" -ne 0 ]; then
+            echo "SUMMARY: apk_public_assets status=FAIL"
+            exit 1
+          fi
+          echo "SUMMARY: apk_public_assets status=PASS"
+
       - name: Run Android unit tests
         working-directory: mobile/android
         run: bash ../../tools/ci/retry.sh ./gradlew --no-daemon testDebugUnitTest

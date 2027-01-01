@@ -41,6 +41,17 @@ public class BetterKbService extends InputMethodService {
         });
     }
 
+    /** Reattaches the IME view after a debug-only data profile reload. */
+    public static void notifyProfileChanged() {
+        final BetterKbService service = INSTANCE == null ? null : INSTANCE.get();
+        if (service == null) return;
+        MAIN.post(() -> {
+            if (service.keyboardView == null) return;
+            service.keyboardView.release();
+            service.keyboardView.start();
+        });
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();

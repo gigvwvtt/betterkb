@@ -230,4 +230,22 @@
     <string name="debug_status_enabled">Keyboard enabled. Choose \"betterkb\" in the list</string>
     <string name="debug_status_disabled">Keyboard disabled. Tap \"Enable keyboard\"</string>
 
+    <string name="category_about">About</string>
+    <string name="licenses_title">Licenses and data</string>
+    <string name="licenses_summary">Bundled public data sources, licenses and attribution</string>
+    <string name="licenses_intro">betterkb ships only open-licensed public data. Tap a document to read the full selectable text.</string>
+    <string name="licenses_back">‹ Back</string>
+    <string name="licenses_asset_missing">License text is missing from the app.</string>
+    <string name="licenses_section_public">Public data pack</string>
+    <string name="licenses_section_q6">Q6 context models (Tatoeba CC BY 2.0 FR)</string>
+    <string name="licenses_section_morphology">Morphology data</string>
+    <string name="licenses_section_themes">Themes</string>
+    <string name="licenses_section_fonts">Fonts</string>
+    <string name="licenses_section_icons">Icons</string>
+    <string name="category_debug">Data profile (debug)</string>
+    <string name="debug_profile_title">Data profile</string>
+    <string name="debug_profile_public">Public</string>
+    <string name="debug_profile_private">Private local data</string>
+    <string name="debug_profile_status">Active: %1$s · source: %2$s</string>
+    <string name="debug_profile_status_fallback">Active: %1$s · requested: %2$s · fallback: %3$s</string>
 </resources>

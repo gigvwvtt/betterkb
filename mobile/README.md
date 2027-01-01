@@ -58,9 +58,9 @@ adb shell ime set ru.betterkb.mobile/.BetterKbService
 - Строка кандидатов: тап заменяет слово, долгое нажатие забывает слово,
   кнопка `РУ`/`EN` слева переключает язык и раскладку. Появление кандидатов
   анимируется коротким fade-in.
-- Следующее слово: RNW2 для RU (`ru_next_words.bin`) и `nwpv3.idx` для EN.
-  Модели грузятся лениво: при старте читается модель активного языка, вторая
-  подгружается при переключении языка.
+- Следующее слово: публичные Q6-модели (`q6_ru.bin`, `q6_en.bin`) и
+  частотные словари из публичного пака; опциональные файлы грузятся лениво, при
+  отсутствии движок безопасно откатывается на изученные пары/n-граммы.
 - Свайп-набор: провести пальцем по буквам слова; кандидаты ранжируются
   движком (`kb.swipe` / `swipe_rank`). Свайп по пробелу влево/вправо
   переключает язык; свайп по буквам влево удаляет слово, вправо ставит
@@ -86,9 +86,14 @@ adb shell ime set ru.betterkb.mobile/.BetterKbService
   Fira Sans/Montserrat/Oswald, стиль иконок «Контурные/Залитые» и размер
   `XXS..XXL`; изменения применяются и сохраняются сразу.
 - Настройки `SettingsActivity`: категории «Клавиатура», «Проверка ввода»,
-  «Языки», «Вид», «Жесты», «Набор», «Словарь», «Звук», «Быстрые действия»;
-  поиск фильтрует пункты. В «Вид» — переход в «Настройку вида», сторона
-  компактной клавиатуры, надпись на пробеле и рамки клавиш.
+  «Языки», «Вид», «Жесты», «Набор», «Словарь», «Звук», «Быстрые действия»,
+  «О программе»; поиск фильтрует пункты. В «Вид» — переход в «Настройку вида»,
+  сторона компактной клавиатуры, надпись на пробеле и рамки клавиш. В
+  «О программе → Лицензии и данные» — публичный пак, Q6/Tatoeba attribution,
+  морфология, темы, шрифты, иконки и полные тексты лицензий. В debug-сборке
+  есть «Профиль данных (debug)» (public ↔ private) и бейдж активного профиля в
+  `DebugActivity`; release всегда использует public. Инструкции и adb-команды:
+  [docs/android-public-data.md](../docs/android-public-data.md).
 - Словарь: диалог «Словарь и экспорт/импорт» показывает пользовательские и
   заблокированные слова, экспортирует `Fleksy-dictionary.json` / `.txt`,
   импортирует файл; из категории «Словарь» доступны добавить, удалить,
@@ -148,15 +153,16 @@ ABI (`app/betterkb-mobile`) экспортирует `bkb_open`, `bkb_close`, `b
 движка живёт через `std.hot.box_*`, поток JNI регистрируется через
 `blood_thread_enter()`.
 
-Данные движка при сборке копируются Gradle-задачей `syncEngineAssets` из
-корневого `data/` в assets APK (список `engineFiles` в `app/build.gradle`):
-10 базовых файлов (`ru_swipe_frequency.txt`, `en_50k.txt`, `ru_next_words.bin`,
-`en_nwpv3.idx`, `emoji_rules.tsv`, `emoji_keywords.tsv`, `themes.tsv`,
-`chameleon.tsv`, `extensions.tsv`, `ru_engine_junk.txt`), а также
-`accents.tsv`, `emojis.json`, `fleksy-emojis.json`, `chameleon.json`,
-`extensions.json` и `fonts/*`. При первом запуске `EngineData` распаковывает
-10 базовых файлов в `filesDir/engine-data`; остальные читаются Java-слоем из
-assets напрямую.
+Данные движка при сборке копируются Gradle-задачами `syncEngineAssets` и
+`syncLicenseAssets`: только публичный пак `data/public/` и `data/public/q6/`
+(`ru_frequency.txt`, `en_frequency.txt`, `emojis.json`, `emoji_keywords.tsv`,
+`emoji_rules.tsv`, `accents.tsv`, `extensions.tsv`, `languages.tsv`,
+`lang_packs.txt`, `ru_engine_junk.txt`, `q6_ru.bin`, `q6_en.bin`), открытая
+морфология `data/open_morphology/`, открытые темы/шрифты (`themes.tsv`,
+`chameleon.tsv`, `fonts/*`) и лицензии в `assets/licenses/`. При первом запуске
+`EngineData` распаковывает публичные файлы в `filesDir/engine-data`;
+`emojis.json`, `accents.tsv` и `fonts/*` читаются Java-слоем из активного
+профиля. Приватные ассеты в APK не попадают.
 
 ## Сборка
 
@@ -205,8 +211,9 @@ JNI-обёртка собирается с `jni.h` из sysroot NDK (не из J
   `logging/LogFormatterTest`, `logging/DebugLogFileSinkTest`,
   `logging/DebugLogTest`, `logging/DebugMetricsTest`,
   `logging/DebugLogExportCopierTest`, `logging/DebugLogQueueTest`,
-  `EngineDeltaTest`, `EngineDataTest`, `EngineStateFileTest`,
-  `FastStateDeltaParserTest`, `FlickGestureTest`,
+  `EngineDeltaTest`, `EngineDataTest`, `DataProfileTest`,
+  `assets/StagedAssetsTest` (public staging, no non-public assets, license catalog),
+  `EngineStateFileTest`, `FastStateDeltaParserTest`, `FlickGestureTest`,
   `TwoFingerGestureTest`, `TwoFingerTrackerTest`, `PunctuationCycleTest`,
   `SwipeTraceTest`, `KeyboardGeometryTest`, `KeyboardSizeTest`,
   `ThemeRolesTest`, `HapticSettingsTest`, `QuickActionsPrefsTest`.

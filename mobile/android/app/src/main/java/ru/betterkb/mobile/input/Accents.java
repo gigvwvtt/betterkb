@@ -3,6 +3,7 @@ package ru.betterkb.mobile.input;
 import android.content.Context;
 
 import java.io.BufferedReader;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -11,6 +12,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+import ru.betterkb.mobile.engine.DataAssets;
 import ru.betterkb.mobile.logging.DebugLog;
 import ru.betterkb.mobile.logging.DebugMetrics;
 
@@ -20,8 +22,8 @@ public final class Accents {
     private final Map<String, Map<String, List<String>>> byLang = new HashMap<>();
 
     private Accents(Context context) {
-        try (BufferedReader r = new BufferedReader(new InputStreamReader(
-                context.getAssets().open("data/accents.tsv"), StandardCharsets.UTF_8))) {
+        try (InputStream in = DataAssets.open(context, "accents.tsv");
+             BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
             String line;
             while ((line = r.readLine()) != null) {
                 if (line.isEmpty() || line.startsWith("#")) continue;

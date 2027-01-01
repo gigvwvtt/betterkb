@@ -98,12 +98,53 @@ priv fn parse_word_token(d: Dict, move raw: str) -> Option<(str, u64, bool, i64,
     .Some((out, n, true, first, second, last, pres, rep))
 }
 
+priv fn separator_index(line: view str) -> u64 {
+    let a = line.find(" ") ?? 0
+    let b = line.find("\t") ?? 0
+    if a == 0 {
+        return b
+    }
+    if b == 0 {
+        return a
+    }
+    if a < b {
+        a
+    } else {
+        b
+    }
+}
+
+priv fn separator_is_tab(line: view str, sep: u64) -> bool {
+    let b: [u8] = line
+    sep < b.len() && b[sep] == 9u8
+}
+
+/// Public pack frequency files store AOSP dictionary weights 0..255 in the
+/// count column. Map the weight onto a skewed synthetic count so log-frequency
+/// gates (rare/common thresholds) keep the same scale as existing count files while
+/// preserving the weight ordering. Space-separated count files pass
+/// through unchanged.
+priv fn public_weight_count(weight: u64) -> u64 {
+    if weight == 0 {
+        return 0
+    }
+    let w = if weight > 255 { 255 } else { weight }
+    let ratio = w.to_f64() / 192.0
+    let shaped = std.f64.exp(std.f64.ln(ratio) * 1.5)
+    let value = std.f64.exp(std.f64.ln(10000001.0) * shaped) - 1.0
+    let rounded = std.f64.round(value)
+    if rounded < 1.0 {
+        return 1
+    }
+    rounded.to_u64()
+}
+
 /// Parse one trimmed line into (word, count, spelling, len, first, second, last, pres, rep).
 priv fn parse_trimmed(d: Dict, s: view str) -> Option<(str, u64, Option<str>, u64, i64, i64, i64, u64, u64)> {
     if s.is_empty() || s.starts_with("#") {
         return .None
     }
-    let space = s.find(" ") ?? 0
+    let space = separator_index(s)
     if space == 0 {
         return .None
     }
@@ -112,8 +153,13 @@ priv fn parse_trimmed(d: Dict, s: view str) -> Option<(str, u64, Option<str>, u6
         return .None
     }
     let cnt_s: view str = s[space + 1..].trim_view()
-    let count = try { std.text.parse_u64(cnt_s)? } catch {
+    let raw_count = try { std.text.parse_u64(cnt_s)? } catch {
         std.Malformed { .. } | std.Overflow { .. } => return .None,
+    }
+    let count = if separator_is_tab(s, space) {
+        public_weight_count(raw_count)
+    } else {
+        raw_count
     }
     match parse_word_token(d, raw.to_owned()) {
         .Some(parsed) => {
@@ -462,15 +508,20 @@ priv fn load_line_fast(mut d: Dict, line: view str, order: u64, script_mode: u64
     if line.is_empty() || line.starts_with("#") {
         return
     }
-    let sp = line.find(" ") ?? 0
+    let sp = separator_index(line)
     if sp == 0 {
         return
     }
     let raw: view str = line[0..sp]
     let cnt_view: view str = line[sp + 1..].trim_view()
-    let count = match parse_u64_view(cnt_view) {
+    let raw_count = match parse_u64_view(cnt_view) {
         .Some(v) => v,
         .None => return,
+    }
+    let count = if separator_is_tab(line, sp) {
+        public_weight_count(raw_count)
+    } else {
+        raw_count
     }
     let cost = cached_cost(mut cost_cache, count)
     if script_mode != 0 {
@@ -631,13 +682,18 @@ pub fn load_text_with_alphabet(lang: kb.lang.Lang, alphabet: str, text: str) -> 
             || firstb == 0xD0u8 || firstb == 0xD1u8
         if letter_like && lastb >= 48u8 && lastb <= 57u8 {
             let sp = start
-            while sp < end && bytes[sp] != 32u8 {
+            while sp < end && bytes[sp] != 32u8 && bytes[sp] != 9u8 {
                 sp += 1
             }
             if sp < end {
-                let cnt_view: view str = text[sp + 1..end]
+                let cnt_view: view str = text[sp + 1..end].trim_view()
                 match parse_u64_view(cnt_view) {
-                    .Some(count) => {
+                    .Some(raw_count) => {
+                        let count = if bytes[sp] == 9u8 {
+                            public_weight_count(raw_count)
+                        } else {
+                            raw_count
+                        }
                         let cost = cached_cost(mut cost_cache, count)
                         let raw: view str = text[start..sp]
                         if script_mode != 0 {

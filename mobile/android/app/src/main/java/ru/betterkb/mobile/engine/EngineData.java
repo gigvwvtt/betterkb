@@ -8,44 +8,56 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 
-/** Copies the bundled betterkb engine data from APK assets to app storage. */
+/** Copies the bundled public betterkb engine data from APK assets to app storage. */
 public final class EngineData {
     static final String MARKER = ".version";
-    static final String[] FILES = {
+    static final String PUBLIC_DIR = "engine-data";
+    static final String[] STALE_FILES = {
             "ru_swipe_frequency.txt",
             "en_50k.txt",
             "ru_next_words.bin",
             "en_nwpv3.idx",
+    };
+    static final String[] FILES = {
+            "ru_frequency.txt",
+            "en_frequency.txt",
             "emoji_rules.tsv",
             "emoji_keywords.tsv",
             "themes.tsv",
             "chameleon.tsv",
             "extensions.tsv",
             "ru_engine_junk.txt",
+            "languages.tsv",
+            "lang_packs.txt",
             "open_morphology/ru_rules.tsv",
             "open_morphology/ru_lexicon.bin",
             "open_morphology/en_rules.tsv",
             "open_morphology/en_lexicon.bin",
             "open_morphology/en_irregular.tsv",
             "open_morphology/en_contractions.tsv",
+            "q6_ru.bin",
+            "q6_en.bin",
     };
 
     private EngineData() {
     }
 
     public static synchronized String ensure(Context context) {
-        File dir = new File(context.getFilesDir(), "engine-data");
+        Context app = context.getApplicationContext();
+        if (app == null) app = context;
+        File dir = new File(app.getFilesDir(), PUBLIC_DIR);
         if (!dir.exists() && !dir.mkdirs()) {
             throw new IllegalStateException("cannot create " + dir);
         }
         long stamp = 0L;
         try {
-            stamp = context.getPackageManager()
-                    .getPackageInfo(context.getPackageName(), 0).lastUpdateTime;
+            stamp = app.getPackageManager()
+                    .getPackageInfo(app.getPackageName(), 0).lastUpdateTime;
         } catch (Exception ignored) {
         }
-        String version = context.getPackageName() + ":" + stamp;
+        String version = app.getPackageName() + ":" + stamp;
         if (dataCurrent(dir, version)) return dir.getAbsolutePath();
+        removeStaleData(dir);
 
         for (String name : FILES) {
             File out = new File(dir, name);
@@ -54,24 +66,16 @@ public final class EngineData {
                 throw new IllegalStateException("cannot create " + parent);
             }
             File tmp = new File(dir, name + ".tmp");
-            try (InputStream in = context.getAssets().open("data/" + name);
+            try (InputStream in = app.getAssets().open("data/" + name);
                  OutputStream os = new FileOutputStream(tmp)) {
-                byte[] buf = new byte[64 * 1024];
-                int n;
-                while ((n = in.read(buf)) > 0) {
-                    os.write(buf, 0, n);
-                }
+                copy(in, os);
             } catch (IOException e) {
                 throw new IllegalStateException("cannot extract engine data: " + name, e);
             }
             if (!tmp.renameTo(out)) {
-                try (InputStream in = context.getAssets().open("data/" + name);
+                try (InputStream in = app.getAssets().open("data/" + name);
                      OutputStream os = new FileOutputStream(out)) {
-                    byte[] buf = new byte[64 * 1024];
-                    int n;
-                    while ((n = in.read(buf)) > 0) {
-                        os.write(buf, 0, n);
-                    }
+                    copy(in, os);
                 } catch (IOException e) {
                     throw new IllegalStateException("cannot extract engine data: " + name, e);
                 }
@@ -85,7 +89,24 @@ public final class EngineData {
         return dir.getAbsolutePath();
     }
 
-    /** True when the marker matches this version and all base files are non-empty. */
+    private static void removeStaleData(File dir) {
+        for (String name : STALE_FILES) {
+            File f = new File(dir, name);
+            if (f.isFile()) {
+                if (!f.delete()) f.deleteOnExit();
+            }
+        }
+    }
+
+    private static void copy(InputStream in, OutputStream out) throws IOException {
+        byte[] buf = new byte[64 * 1024];
+        int n;
+        while ((n = in.read(buf)) > 0) {
+            out.write(buf, 0, n);
+        }
+    }
+
+    /** True when the marker matches this version and all public files are non-empty. */
     static boolean dataCurrent(File dir, String version) {
         File marker = new File(dir, MARKER);
         boolean current = false;

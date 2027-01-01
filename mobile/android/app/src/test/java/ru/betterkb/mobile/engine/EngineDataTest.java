@@ -1,5 +1,6 @@
 package ru.betterkb.mobile.engine;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -10,6 +11,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 
 public class EngineDataTest {
     private static void write(File file, String text) throws IOException {
@@ -54,5 +56,25 @@ public class EngineDataTest {
         } finally {
             deleteTree(dir);
         }
+    }
+
+    @Test
+    public void filesListStagesPublicPackAndNoNonPublicAssets() {
+        String joined = String.join("\n", Arrays.asList(EngineData.FILES));
+        for (String required : new String[]{
+                "ru_frequency.txt", "en_frequency.txt", "emoji_rules.tsv",
+                "emoji_keywords.tsv", "themes.tsv", "chameleon.tsv", "extensions.tsv",
+                "ru_engine_junk.txt", "languages.tsv", "lang_packs.txt",
+                "open_morphology/ru_rules.tsv", "open_morphology/en_lexicon.bin",
+                "q6_ru.bin", "q6_en.bin"}) {
+            assertTrue("missing staged public file " + required, joined.contains(required));
+        }
+        for (String forbidden : new String[]{
+                "ru_swipe_frequency.txt", "en_50k.txt", "ru_next_words.bin",
+                "en_nwpv3.idx", "fleksy-emojis.json", "extensions.json", "chameleon.json",
+                "jet/", "ml/"}) {
+            assertFalse("non-public asset must not be staged: " + forbidden, joined.contains(forbidden));
+        }
+        assertEquals("engine-data", EngineData.PUBLIC_DIR);
     }
 }

@@ -4,43 +4,70 @@ plugins {
 }
 
 def repoRoot = rootProject.projectDir.toPath().resolve('../..').normalize().toFile()
-def engineData = new File(repoRoot, 'data')
+def publicData = new File(repoRoot, 'data/public')
+def q6Data = new File(publicData, 'q6')
+def rootData = new File(repoRoot, 'data')
+def openMorphology = new File(rootData, 'open_morphology')
+def licensesSource = new File(rootData, 'licenses')
 def stagedAssets = file('src/main/assets/data')
-def engineFiles = [
-        'ru_swipe_frequency.txt',
-        'en_50k.txt',
-        'ru_next_words.bin',
-        'en_nwpv3.idx',
-        'emoji_rules.tsv',
-        'emoji_keywords.tsv',
-        'themes.tsv',
-        'chameleon.tsv',
-        'extensions.tsv',
-        'ru_engine_junk.txt',
-        'accents.tsv',
-        'emojis.json',
-        'fleksy-emojis.json',
-        'chameleon.json',
-        'extensions.json',
-        'fonts/*',
-        'open_morphology/ru_rules.tsv',
-        'open_morphology/ru_lexicon.bin',
-        'open_morphology/en_rules.tsv',
-        'open_morphology/en_lexicon.bin',
-        'open_morphology/en_irregular.tsv',
-        'open_morphology/en_contractions.tsv',
-]
+def stagedLicenses = file('src/main/assets/licenses')
 
 tasks.register('syncEngineAssets', Sync) {
-    from(engineData) {
-        include engineFiles
-    }
     into stagedAssets
+    from(publicData) {
+        include 'ru_frequency.txt',
+                'en_frequency.txt',
+                'emojis.json',
+                'emoji_keywords.tsv',
+                'emoji_rules.tsv',
+                'accents.tsv',
+                'extensions.tsv',
+                'languages.tsv',
+                'lang_packs.txt',
+                'ru_engine_junk.txt'
+    }
+    from(q6Data) {
+        include 'q6_ru.bin', 'q6_en.bin'
+    }
+    from(rootData) {
+        include 'themes.tsv', 'chameleon.tsv', 'fonts/*'
+    }
+    from(openMorphology) {
+        into 'open_morphology'
+        include 'ru_rules.tsv',
+                'ru_lexicon.bin',
+                'en_rules.tsv',
+                'en_lexicon.bin',
+                'en_irregular.tsv',
+                'en_contractions.tsv'
+    }
+}
+
+tasks.register('syncLicenseAssets', Sync) {
+    into stagedLicenses
+    from(licensesSource)
+    from(new File(publicData, 'manifest.json')) {
+        into 'public-pack'
+    }
+    from(new File(publicData, 'NOTICE.txt')) {
+        into 'public-pack'
+    }
+    from(q6Data) {
+        into 'q6'
+        include 'manifest.json', 'attribution-ru.txt', 'attribution-en.txt'
+    }
+    from(openMorphology) {
+        into 'open_morphology'
+        include 'manifest.json', 'README.md', 'licenses/*'
+    }
 }
 
 tasks.configureEach { task ->
     if (task.name == 'preBuild' || task.name.startsWith('merge') && task.name.endsWith('Assets')) {
-        task.dependsOn('syncEngineAssets')
+        task.dependsOn('syncEngineAssets', 'syncLicenseAssets')
+    }
+    if (task.name == 'testDebugUnitTest') {
+        task.dependsOn('syncEngineAssets', 'syncLicenseAssets')
     }
 }
 

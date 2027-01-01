@@ -17,8 +17,8 @@ Android/platform/proprietary surface outside the Blood engine.
 | Typo guard | `typo_guard` setting respected (no 1-letter corrections, limits) | partial | simplified heuristic |
 | Morphology guards | RU productive endings/particles/ё/hyphen; EN possessive/contraction/apostrophe/inflection compounds; public lexicon and irregular forms protect valid rare forms | ported (additive) | `pkg/kb/morphology/morphology.blood` keep-only guard + `pkg/kb/keyboard/autocorrect_morphology.blood` bridge; authored rules MIT, public-derived compact tables in `data/open_morphology/` (AOSP/Hunspell `ru_RU`/SCOWL, 292 KB runtime BKMS filters); same-stem doubling/e-drop inflection typos still corrected; no word generation, no Q6/context LM, no split/join rewrite |
 | Current-word suggestions | prefix + layout-weighted fuzzy suggestions, emoji candidate | ported | `refresh_candidates`, `spatial_suggest` |
-| Next-word RU | RNW2 parser, bigrams/trigrams, after-unknown fill, yo spelling, learned pairs + decay, context rules | ported | `pkg/kb/nextword/nextword.blood`, 60001-word real model tested |
-| Next-word EN | learned pairs, nwpv3 hint table, unigram frequency fallback | ported | `pkg/kb/nextword/en_next.blood`; extracted `context/nwpv3.idx` (52811 words, 9434 hint keys) via `pkg/kb/assets/jet.blood`; wired into `Keyboard` |
+| Next-word RU | learned pairs + decay, context rules, optional owner-supplied model, public Q6 context model ranking | ported | `pkg/kb/nextword/nextword.blood`; Android public profile loads `data/public/q6/q6_ru.bin` via `kb.context_lm`; optional owner-supplied model loads only when present in the active profile |
+| Next-word EN | learned pairs, optional owner-supplied hint table, unigram frequency fallback, public Q6 context model ranking | ported | `pkg/kb/nextword/en_next.blood`, `kb.context_lm`; Android public profile loads `data/public/q6/q6_en.bin`; missing optional model falls back safely |
 | Swipe typing RU | `RussianSwipeCompact`: endpoints, word shape, 24-sample distance, rounded/aligned error, rare/common lists, close-form and endpoint recovery, spelling map | ported | `pkg/kb/swipe/matcher.blood`, `pkg/kb/swipe/geometry.blood`; real gazetteer tested |
 | Swipe typing EN | same generalized matcher on QWERTY + `en_50k` | ported | generalized alphabet/layout |
 | Swipe ranking | preference learning, context preference, auto-ё, top 4, typed-choice memory, revert counts | ported | `pkg/kb/swipe/ranking.blood` |
@@ -30,8 +30,8 @@ Android/platform/proprietary surface outside the Blood engine.
 | User dictionary | manual (60000) and learned (8000) user words, spelling preservation | ported | `Dict.add_user_word/remove_user_word`, `add_user_word`, `maybe_learn_word` |
 | Blocked/junk words | canonical case-insensitive block/unblock, junk tokens from `ru_engine_junk.txt`, keep user-added junk, synchronous cache invalidation across candidates/fuzzy/swipe/next-word/learning | ported | `pkg/kb/dictionary/blocked.blood`, `pkg/kb/keyboard/blocked_sync.blood`, `dictionary_ops.blood` |
 | Key feedback | sound categories by key kind, key vibration, volume, release haptic, opt-in gesture ticks scaled by configured duration | ported (Android boundary) | `ui/KeyboardFeedback.java`, pure `ui/KeyFeedback.java`, `settings/HapticSettings.java`; JUnit `KeyFeedbackTest`, `HapticSettingsTest`; audio/vibration device-only |
-| Emoji suggestion | WaveEmoji 56 exact + 150 stem rules | ported | `data/emoji_rules.tsv` extracted from Java |
-| Emoji search | keyword search, ranking | ported | emojilib keywords (1914 emoji) |
+| Emoji suggestion | public exact + stem rules | ported | `data/public/emoji_rules.tsv` bundled as `assets/data/emoji_rules.tsv` |
+| Emoji search | keyword search, ranking | ported | `data/public/emoji_keywords.tsv` (emojilib MIT) and `emojis.json` categories |
 | Emoji categories/skin UI | categories, skin variations, recents | not ported | UI/data layer of Fleksy |
 | Settings | WaveSettings 6 toggles + typing defaults + theme/language/offline | ported (model + Android screen) | `pkg/kb/config/settings.blood`; Android `SettingsActivity` (Material3 + search, RU/EN strings with full key parity, `SettingsFilter` pure label matching) с категориями «Клавиатура», «Проверка ввода», «Языки», «Вид», «Жесты», «Набор», «Словарь», «Звук», «Быстрые действия», асинхронной загрузкой движка и словарём/экспортом/импортом; отдельный экран «Настройка вида» (`CustomizationActivity`) с живым превью клавиатуры, темами, шрифтами, стилем иконок и размером; release не показывает experimental-флаги |
 | Customization screen | live interactive keyboard preview, swipe theme pager, native controls | ported (Android) | `CustomizationActivity` + XML layouts (`activity_customization`, `item_theme_card`, `pref_nav`); opens from Settings «Вид → Настройка вида» (native Preference row with chevron/ripple) and from «Темы» quick action; `RecyclerView`+`PagerSnapHelper` theme cards + swipe on preview, Material `ChipGroup` fonts, `MaterialButtonToggleGroup` icon style (outline/filled), Material `Slider` size; live KeyboardView typing and immediate persistence/fallback (`KeyboardFonts`, `IconStyle`, `CustomizationPager`, `FeaturePolicy` + JUnit) |
@@ -56,6 +56,9 @@ Android/platform/proprietary surface outside the Blood engine.
 
 | Area | Status | Notes |
 |---|---|---|
+| Public data staging and APK assets | ported | Gradle `syncEngineAssets`/`syncLicenseAssets` package `data/public/**`, `data/public/q6/**`, `data/open_morphology/**`, open themes/fonts and `data/licenses/**`; `EngineDataTest`, `StagedAssetsTest`, `EngineLifecycleTest` and CI APK asset check assert required public files and reject non-public data assets |
+| Debug data profiles (`public` ↔ `private` local) | ported (debug only) | `DataProfile` + `EngineHolder` profile switch/badge/logs; debug `DebugActivity` buttons and Settings → Data profile (debug); private local folder outside git/APK; missing/incomplete folder falls back to public; release always public (unit-tested) |
+| Licenses / About screen | ported | Settings → About → Licenses and data (`LicenseActivity`, `LicenseTextActivity`) lists public pack, Q6/Tatoeba attribution, morphology, themes, fonts, icons and full selectable license texts from `assets/licenses/`; `StagedAssetsTest` asserts catalog and asset coverage |
 | Android IME service, input view rendering, candidate bar drawing | ported (app) | `mobile/android`: `BetterKbService` (InputMethodService), `KeyboardView` рисует клавиатуру/кандидатов, обрабатывает тапы, свайпы, вертикальные флики, двухпальцевые жесты, доступность и анимацию; движок — `app/betterkb-mobile` (`libbetterkb_core.so`) через JNI с fast-delta `bkb_fast_delta`; реальный IME-сценарий `ime` в `tools/android_e2e.py` требует arm64-устройство/эмулятор, в TinyDroid он пропускается |
 | Launcher/settings/onboarding activities, Material UI | partial | `SettingsActivity`: точка входа лаунчера и единственный экран release APK, Material3 с поиском, асинхронная загрузка движка, словарь/экспорт/импорт, звук и громкость; `DebugActivity` только в debug для e2e; Material You и системная панель эмодзи не портированы |
 | WebStore theme/extension store, Play Billing, coins/achievements | intentionally not ported | offline build removes cloud/store |
@@ -89,10 +92,13 @@ chain, two-finger shift state, lazy next-word model loading, context fix,
 multiple-space punctuation, revert, themes, emoji, blocking, clipboard),
 CLI/REPL command behavior, and the mobile C ABI (engine handle lifecycle, tap,
 text sync, fast delta, word toggles, language/theme switching).
-Android JUnit covers 32 classes and 137 tests (including `EngineDeltaTest`,
-`FlickGestureTest`, `KeyboardGeometryTest`, `KeyboardSizeTest`,
-`PunctuationCycleTest`, `ThemeRolesTest`, `ClipboardPanelStateTest`,
-`TwoFingerGestureTest`); `tools/android_e2e.py --self-test`
+Android JUnit covers the Java helpers plus `DataProfileTest` (debug public/private,
+missing/incomplete fallback, release forced public) and
+`StagedAssetsTest`/`EngineDataTest` (public staging, no non-public assets, license
+catalog coverage), including `EngineDeltaTest`, `FlickGestureTest`,
+`KeyboardGeometryTest`, `KeyboardSizeTest`, `PunctuationCycleTest`,
+`ThemeRolesTest`, `ClipboardPanelStateTest`, `TwoFingerGestureTest`;
+`tools/android_e2e.py --self-test`
 checks the device harness offline. Device e2e (`--scenario all`) on TinyDroid
 covers the debug-only `DebugActivity` (rendering, taps, candidates, next-word,
 RU/EN, swipe, delete, settings, hold, actions, themes); the `ime` scenario

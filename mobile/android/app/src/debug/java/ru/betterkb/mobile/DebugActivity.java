@@ -23,6 +23,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import ru.betterkb.mobile.engine.DataProfile;
 import ru.betterkb.mobile.engine.Engine;
 import ru.betterkb.mobile.engine.EngineHolder;
 import ru.betterkb.mobile.panels.PanelMode;
@@ -57,6 +58,9 @@ public class DebugActivity extends Activity {
     private KeyboardView keyboardView;
     private EditText editText;
     private TextView statusView;
+    private TextView profileBadge;
+    private TextView profilePublicButton;
+    private TextView profilePrivateButton;
     private TextView themeButton;
     private TextView controlsToggle;
     private TextView stateSummary;
@@ -85,6 +89,7 @@ public class DebugActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        DataProfile.applyDebugIntent(this, getIntent());
         EngineHolder.prewarm(this);
         density = getResources().getDisplayMetrics().density;
         prefs = getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE);
@@ -113,6 +118,17 @@ public class DebugActivity extends Activity {
         subtitle.setTextSize(12.5f);
         subtitle.setIncludeFontPadding(false);
         root.addView(subtitle, lpMatchWrap(dp(4)));
+
+        profileBadge = new TextView(this);
+        profileBadge.setId(R.id.debug_profile_badge);
+        profileBadge.setTextSize(11f);
+        profileBadge.setTypeface(Typeface.DEFAULT_BOLD);
+        profileBadge.setTextColor(0xFFE2E8F0);
+        profileBadge.setPadding(dp(9), dp(4), dp(9), dp(4));
+        profileBadge.setBackground(rounded(0xCC1E293B, dp(12), 0x33FFFFFF));
+        LinearLayout.LayoutParams badgeLp = lpWrapWrap(dp(6));
+        badgeLp.gravity = Gravity.START;
+        root.addView(profileBadge, badgeLp);
 
         statusView = new TextView(this);
         statusView.setTextSize(12f);
@@ -278,12 +294,14 @@ public class DebugActivity extends Activity {
             if (isFinishing() || isDestroyed()) return;
             updateControlState();
             updateStatus();
+            updateProfileBadge();
         });
         String themeName = keyboardView.themeName();
         if (!themeName.isEmpty()) {
             themeButton.setText(getString(R.string.debug_theme_label, themeName));
         }
         updateControlState();
+        updateProfileBadge();
         clipboardManager = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (clipboardManager != null) {
             clipListener = () -> {
@@ -354,6 +372,15 @@ public class DebugActivity extends Activity {
                         R.id.debug_flag_emoji_search_split),
                 flagCheck(R.string.debug_ui_flag_emoji_row, "flag_emoji_search_row",
                         R.id.debug_flag_emoji_search_row));
+
+        content.addView(sectionLabel(R.string.debug_ui_section_profile));
+        LinearLayout profileRow = controlRow(content, R.string.debug_ui_profile);
+        profilePublicButton = smallButton(R.string.debug_ui_profile_public, R.id.debug_profile_public,
+                "Public data profile", () -> switchDataProfile(DataProfile.PUBLIC));
+        profilePrivateButton = smallButton(R.string.debug_ui_profile_private, R.id.debug_profile_private,
+                "Private local data profile", () -> switchDataProfile(DataProfile.PRIVATE));
+        addWeighted(profileRow, profilePublicButton);
+        addWeighted(profileRow, profilePrivateButton);
 
         content.addView(sectionLabel(R.string.debug_ui_section_settings));
 
@@ -464,6 +491,27 @@ public class DebugActivity extends Activity {
                 actionButton(R.string.debug_ui_action_reset,
                         R.id.debug_action_reset, this::resetDebugDefaults),
                 new View(this));
+    }
+
+    private void switchDataProfile(String requested) {
+        EngineHolder.switchProfile(this, requested);
+        BetterKbService.notifyProfileChanged();
+        if (keyboardView != null) keyboardView.release();
+        recreate();
+    }
+
+    private void updateProfileBadge() {
+        if (profileBadge == null) return;
+        DataProfile.Resolution res = EngineHolder.activeResolution(this);
+        String text;
+        if (res.fallback) {
+            String reason = res.detail.isEmpty() ? res.reason : res.reason + " " + res.detail;
+            text = getString(R.string.debug_profile_badge_fallback,
+                    res.active, res.requested, reason);
+        } else {
+            text = getString(R.string.debug_profile_badge, res.active, res.source);
+        }
+        profileBadge.setText(text);
     }
 
     private void toggleControls() {
@@ -842,6 +890,10 @@ public class DebugActivity extends Activity {
             styleActive(sideRightButton, "right".equals(side));
             String size = keyboardView != null ? keyboardView.keyboardSize() : prefs.getString("keyboard_size", "M");
             if (sizeValue != null) sizeValue.setText(size);
+            DataProfile.Resolution profileRes = EngineHolder.activeResolution(this);
+            styleActive(profilePublicButton, DataProfile.PUBLIC.equals(profileRes.active));
+            styleActive(profilePrivateButton, DataProfile.PRIVATE.equals(profileRes.active));
+            updateProfileBadge();
 
             if (stateSummary == null) return;
             if (engine == null) {
