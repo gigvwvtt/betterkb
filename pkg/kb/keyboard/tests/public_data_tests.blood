@@ -39,6 +39,20 @@ test "public q6 models load from the committed q6 directory" {
     }
 }
 
+test "public russian next-word falls back to dictionary without legacy models" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        st.language = "ru"
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load_lazy("data/public", st)?
+        assert k.ru_next.model is .None
+        k.editor.set_text("я ")
+        kb.keyboard.refresh_candidates(mut k)
+        assert k.candidates.len() > 0 && k.candidates.len() <= 3
+        assert k.ru_dict.contains(kb.text.lower(k.candidates[0].clone()))
+    }
+}
+
 test "public russian dictionary knows e-spelled yo words and avoids fuzzy replacement" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
