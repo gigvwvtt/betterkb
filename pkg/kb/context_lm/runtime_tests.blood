@@ -821,7 +821,7 @@ test "q6 compact runtime v1 v2 score and suggestion parity against full decoder"
     assert rt_parity_model(rt_empty_model(), true)
 }
 
-priv fn rt_public_parity(bytes: Vec<u8>, lang: str) -> bool {
+priv fn rt_public_parity(move bytes: Vec<u8>, lang: str) -> bool {
     let full = match decode_bytes(bytes.clone()) {
         .Some(v) => v,
         .None => return false,
@@ -926,9 +926,9 @@ priv fn rt_public_parity(bytes: Vec<u8>, lang: str) -> bool {
 test "public q6 v1 and v2 compact runtime matches full decoder" {
     provide { std.sys.Host } {
         let ru_bytes = std.sys.Fs.read("data/public/q6/q6_ru.bin")?
-        assert rt_public_parity(ru_bytes, "ru")
+        assert rt_public_parity(move ru_bytes, "ru")
         let en_bytes = std.sys.Fs.read("data/public/q6/q6_en.bin")?
-        assert rt_public_parity(en_bytes, "en")
+        assert rt_public_parity(move en_bytes, "en")
     }
 }
 
