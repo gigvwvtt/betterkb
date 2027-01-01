@@ -4,6 +4,12 @@
     <string name="debug_ui_controls_hide">Hide controls</string>
     <string name="debug_ui_controls_cd">Toggle debug controls</string>
     <string name="debug_ui_section_flags">Experiments</string>
+    <string name="debug_ui_section_profile">Data profile (debug)</string>
+    <string name="debug_ui_profile">Profile</string>
+    <string name="debug_ui_profile_public">Public</string>
+    <string name="debug_ui_profile_private">Private</string>
+    <string name="debug_profile_badge">Data profile: %1$s · %2$s</string>
+    <string name="debug_profile_badge_fallback">Data profile: %1$s · %2$s fallback (%3$s)</string>
     <string name="debug_ui_section_settings">Settings</string>
     <string name="debug_ui_section_actions">Scenario actions</string>
     <string name="debug_ui_language">Language</string>
@@ -43,6 +49,9 @@
     <string name="debug_ui_action_reset">Reset defaults</string>
     <string name="debug_ui_loading">Loading state...</string>
 
+    <item name="debug_profile_badge" type="id" />
+    <item name="debug_profile_public" type="id" />
+    <item name="debug_profile_private" type="id" />
     <item name="debug_keyboard_view" type="id" />
     <item name="debug_edit_text" type="id" />
     <item name="debug_controls_toggle" type="id" />

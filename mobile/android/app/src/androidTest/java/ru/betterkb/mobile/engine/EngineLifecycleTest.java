@@ -113,13 +113,35 @@ public class EngineLifecycleTest {
     }
 
     @Test
-    public void missingInactiveModelFailsExplicitlyAndKeepsActiveLanguage() throws IOException {
+    public void publicDataDirContainsStagedPublicPackOnly() {
+        File source = new File(dataDir);
+        for (String name : new String[]{
+                "ru_frequency.txt", "en_frequency.txt", "q6_ru.bin", "q6_en.bin",
+                "open_morphology/ru_rules.tsv", "open_morphology/en_lexicon.bin",
+                "languages.tsv", "lang_packs.txt"}) {
+            File f = new File(source, name);
+            assertTrue("missing staged public file " + name, f.isFile() && f.length() > 0);
+        }
+        for (String legacy : new String[]{
+                "ru_swipe_frequency.txt", "en_50k.txt", "ru_next_words.bin",
+                "en_nwpv3.idx", "fleksy-emojis.json", "extensions.json", "chameleon.json",
+                "jet", "ml"}) {
+            assertFalse("legacy file must not be staged: " + legacy,
+                    new File(source, legacy).exists());
+        }
+    }
+
+    @Test
+    public void missingInactiveDictionaryFailsExplicitlyAndKeepsActiveLanguage() throws IOException {
         File dir = new File(context.getCacheDir(), "bkb-partial-" + System.nanoTime());
         assertTrue(dir.mkdirs());
         File source = new File(dataDir);
         for (String name : EngineData.FILES) {
-            if (name.equals("en_nwpv3.idx")) continue;
-            copyFile(new File(source, name), new File(dir, name));
+            if (name.equals("en_frequency.txt")) continue;
+            File dst = new File(dir, name);
+            File parent = dst.getParentFile();
+            if (parent != null) parent.mkdirs();
+            copyFile(new File(source, name), dst);
         }
         NativeEngine partial = new NativeEngine(dir.getAbsolutePath(), "ru");
         try {

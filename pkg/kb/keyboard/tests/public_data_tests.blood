@@ -1,0 +1,40 @@
+namespace kb.keyboard
+
+// Tests that the committed public data pack loads through the default engine
+// paths with tab-separated frequencies and optional tables absent.
+
+test "public data dir loads tab frequencies and missing optional tables safely" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        st.language = "ru"
+        let k = kb.keyboard.load_lazy("data/public", st)?
+        assert k.ru_dict_loaded && k.ru_dict.contains("привет")
+        assert k.ru_dict.contains("вечером")
+        assert k.ru_dict.entries.len() > 10000
+        assert !k.en_dict_loaded
+        assert k.ru_next_loaded && k.ru_next.model.is_none()
+        assert k.themes.themes.len() == 0
+        assert kb.keyboard.theme(k).key == "fresh"
+        assert k.extension_reg.items.len() == 0
+        assert k.morph.lexicon_len(.Ru) == 0
+
+        assert kb.keyboard.switch_language(mut k, .En)
+        assert k.lang == .En
+        assert k.en_dict_loaded && k.en_dict.contains("hello")
+        assert k.en_next_loaded && k.en_model.is_none()
+
+        let _ = k.settings.set_bool("autoCapsBox", false)
+        k.editor.set_text("веером")
+        let _ = kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "вечером"
+    }
+}
+
+test "public q6 models load from the committed q6 directory" {
+    provide { std.sys.Host } {
+        let ru = kb.context_lm.load_path_checked("data/public/q6/q6_ru.bin", "ru")
+        assert ru.status == .Loaded && ru.model is .Some(_) && ru.bytes > 1000000
+        let en = kb.context_lm.load_path_checked("data/public/q6/q6_en.bin", "en")
+        assert en.status == .Loaded && en.model is .Some(_) && en.bytes > 1000000
+    }
+}

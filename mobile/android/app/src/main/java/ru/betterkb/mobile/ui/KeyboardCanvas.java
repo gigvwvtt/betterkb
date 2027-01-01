@@ -9,6 +9,7 @@ import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 
+import ru.betterkb.mobile.engine.DataAssets;
 import ru.betterkb.mobile.engine.Engine;
 import ru.betterkb.mobile.theme.ThemeRoles;
 
@@ -116,11 +117,8 @@ public final class KeyboardCanvas {
     }
 
     private static Typeface loadFont(Context context, String path, Typeface fallback) {
-        try {
-            return Typeface.createFromAsset(context.getAssets(), path);
-        } catch (Exception e) {
-            return fallback;
-        }
+        String relative = path.startsWith("data/") ? path.substring("data/".length()) : path;
+        return DataAssets.loadTypeface(context, relative, fallback);
     }
 
     public void ensureTheme(Engine.Theme theme, boolean boxedKeys) {

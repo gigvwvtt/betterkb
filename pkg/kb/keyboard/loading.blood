@@ -3,15 +3,16 @@ namespace kb.keyboard
 // Keyboard construction and persisted-state IO. This module owns filesystem reads and writes.
 //
 // Loading contracts:
-// - `load` is eager: both dictionaries, both next-word models, the emoji
-//   keyword index and all auxiliary tables are parsed before returning.
+// - `load` is eager: both dictionaries, optional next-word models, the emoji
+//   keyword index and all auxiliary tables are parsed when present.
 // - `load_lazy` is the Android startup path: only the active language's
-//   dictionary and next-word model are parsed; the inactive language, the
-//   emoji keyword index and transient caches stay unloaded. Call
+//   dictionary and optional next-word model are parsed; the inactive language,
+//   the emoji keyword index and transient caches stay unloaded. Call
 //   `switch_language` (or `ensure_language`) before using another language and
-//   `ensure_emoji_index` before searching emoji. Failed lazy loads return
-//   `false` and keep the previous language active; they never silently run
-//   suggestions against an empty dictionary or model.
+//   `ensure_emoji_index` before searching emoji. Failed lazy dictionary loads
+//   return `false` and keep the previous language active; optional files
+//   (next-word model, rules, themes, extensions, morphology, Q6) fall back
+//   safely when missing.
 // - Optional BKLM v1 context models (`q6_ru.bin`, `q6_en.bin`) load on demand
 //   through `ensure_q6` (also attempted by `ensure_language` for the target
 //   language). `load_lazy` construction keeps them unloaded so missing or
@@ -26,25 +27,46 @@ pub fn load_lazy(data_dir: str, settings: kb.settings.Settings) -> Keyboard need
     load_impl(data_dir, settings, true)?
 }
 
-priv fn read_if(enabled: bool, path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
-    if !enabled {
-        return ""
+priv fn file_exists(path: str) -> bool needs { std.sys.Fs } {
+    std.sys.Fs.exists(path) catch {
+        std.sys.IoError { .. } => false,
     }
-    let text = std.sys.Fs.read_text(path)?
-    text
+}
+
+/// Resolve a data file inside a profile directory: prefer the public name,
+/// fall back to the legacy/owner-supplied name when the public file is absent.
+priv fn pick_data_file(data_dir: str, public_name: str, legacy_name: str) -> str needs { std.sys.Fs } {
+    let public_path = std.path.join(data_dir, public_name)
+    if file_exists(public_path) {
+        return public_path
+    }
+    std.path.join(data_dir, legacy_name)
+}
+
+/// Read an optional table; a missing or malformed file becomes an empty table
+/// so public/partial profiles never fail startup.
+priv fn read_text_optional(path: str) -> str needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.read_text(path)?
+    } catch {
+        std.sys.IoError { .. } => "",
+        std.Malformed { .. } => "",
+    }
 }
 
 priv fn load_impl(data_dir: str, settings: kb.settings.Settings, lazy_load: bool) -> Keyboard needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let lang = kb.lang.parse_code(settings.language) ?? .Ru
     let load_ru_dict = !lazy_load || lang == .Ru
     let load_en_dict = !lazy_load || lang == .En
+    let ru_dict_path = pick_data_file(data_dir, "ru_frequency.txt", "ru_swipe_frequency.txt")
+    let en_dict_path = pick_data_file(data_dir, "en_frequency.txt", "en_50k.txt")
     let ru_dict = if load_ru_dict {
-        kb.dictionary.load_file(std.path.join(data_dir, "ru_swipe_frequency.txt"), .Ru)?
+        kb.dictionary.load_file(ru_dict_path, .Ru)?
     } else {
         kb.dictionary.new(.Ru)
     }
     let en_dict = if load_en_dict {
-        kb.dictionary.load_file(std.path.join(data_dir, "en_50k.txt"), .En)?
+        kb.dictionary.load_file(en_dict_path, .En)?
     } else {
         kb.dictionary.new(.En)
     }
@@ -61,20 +83,24 @@ priv fn load_impl(data_dir: str, settings: kb.settings.Settings, lazy_load: bool
     } else {
         .None
     }
-    let ru_model_loaded = ru_next.model.is_some()
-    let en_model_loaded = en_model.is_some()
-    let rules_text = std.sys.Fs.read_text(std.path.join(data_dir, "emoji_rules.tsv"))?
+    let ru_model_loaded = load_ru_model
+    let en_model_loaded = load_en_model
+    let rules_text = read_text_optional(std.path.join(data_dir, "emoji_rules.tsv"))
     let emoji_rules = kb.emoji.load_rules(rules_text)
     let emoji_index_loaded = !lazy_load
-    let kw_text = read_if(emoji_index_loaded, std.path.join(data_dir, "emoji_keywords.tsv"))?
+    let kw_text = if emoji_index_loaded {
+        read_text_optional(std.path.join(data_dir, "emoji_keywords.tsv"))
+    } else {
+        ""
+    }
     let emoji_index = kb.emoji.load_index(kw_text)
-    let themes_text = std.sys.Fs.read_text(std.path.join(data_dir, "themes.tsv"))?
+    let themes_text = read_text_optional(std.path.join(data_dir, "themes.tsv"))
     let themes = kb.themes.parse_themes(themes_text)
-    let cham_text = std.sys.Fs.read_text(std.path.join(data_dir, "chameleon.tsv"))?
+    let cham_text = read_text_optional(std.path.join(data_dir, "chameleon.tsv"))
     let chameleon = kb.themes.parse_chameleon(cham_text)
-    let ext_text = std.sys.Fs.read_text(std.path.join(data_dir, "extensions.tsv"))?
+    let ext_text = read_text_optional(std.path.join(data_dir, "extensions.tsv"))
     let extension_reg = kb.extensions.parse_registry(ext_text)
-    let junk_text = std.sys.Fs.read_text(std.path.join(data_dir, "ru_engine_junk.txt"))?
+    let junk_text = read_text_optional(std.path.join(data_dir, "ru_engine_junk.txt"))
     let blocked = kb.blocked.new_blocked()
     blocked.set_junk(junk_text)
     let ru_keys = kb.layout.layout(.Ru)
@@ -208,11 +234,11 @@ pub fn ensure_dict(mut k: Keyboard, lang: kb.lang.Lang) -> bool needs { std.sys.
             if k.ru_dict_loaded {
                 return true
             }
-            let path = std.path.join(k.data_dir, "ru_swipe_frequency.txt")
+            let path = pick_data_file(k.data_dir, "ru_frequency.txt", "ru_swipe_frequency.txt")
             let loaded = match load_dict_checked(path, .Ru) {
                 .Some(v) => v,
                 .None => {
-                    log_load_fail(mut k, "ru_swipe_frequency.txt", .Ru)
+                    log_load_fail(mut k, "ru_frequency.txt", .Ru)
                     return false
                 }
             }
@@ -226,11 +252,11 @@ pub fn ensure_dict(mut k: Keyboard, lang: kb.lang.Lang) -> bool needs { std.sys.
             if k.en_dict_loaded {
                 return true
             }
-            let path = std.path.join(k.data_dir, "en_50k.txt")
+            let path = pick_data_file(k.data_dir, "en_frequency.txt", "en_50k.txt")
             let loaded = match load_dict_checked(path, .En) {
                 .Some(v) => v,
                 .None => {
-                    log_load_fail(mut k, "en_50k.txt", .En)
+                    log_load_fail(mut k, "en_frequency.txt", .En)
                     return false
                 }
             }
@@ -249,33 +275,39 @@ priv fn load_next_model(mut k: Keyboard, lang: kb.lang.Lang) -> bool needs { std
             if k.ru_next_loaded {
                 return true
             }
-            match kb.nextword.load(std.path.join(k.data_dir, "ru_next_words.bin")) {
+            let path = std.path.join(k.data_dir, "ru_next_words.bin")
+            k.ru_next_loaded = true
+            if !file_exists(path) {
+                return true
+            }
+            match kb.nextword.load(path) {
                 .Some(model) => {
                     k.ru_next.model = .Some(model)
-                    k.ru_next_loaded = true
-                    true
                 }
                 .None => {
                     log_load_fail(mut k, "ru_next_words.bin", .Ru)
-                    false
                 }
             }
+            true
         }
         .En => {
             if k.en_next_loaded {
                 return true
             }
-            match kb.en_next.load(std.path.join(k.data_dir, "en_nwpv3.idx")) {
+            let path = std.path.join(k.data_dir, "en_nwpv3.idx")
+            k.en_next_loaded = true
+            if !file_exists(path) {
+                return true
+            }
+            match kb.en_next.load(path) {
                 .Some(model) => {
                     k.en_model = .Some(model)
-                    k.en_next_loaded = true
-                    true
                 }
                 .None => {
                     log_load_fail(mut k, "en_nwpv3.idx", .En)
-                    false
                 }
             }
+            true
         }
     }
 }
@@ -288,17 +320,14 @@ pub fn ensure_next_model(mut k: Keyboard, lang: kb.lang.Lang) needs { std.sys.Fs
     let _ = load_next_model(mut k, lang)
 }
 
-/// Load both dictionary and next-word model for a language without changing
-/// the active language. Returns false when either resource is unavailable.
-/// The optional Q6 context model is attempted too, but its absence never
-/// fails the language switch.
+/// Load the dictionary and optional next-word/Q6 models for a language without
+/// changing the active language. Returns false only when the dictionary is
+/// unavailable; missing optional models never fail the language switch.
 pub fn ensure_language(mut k: Keyboard, lang: kb.lang.Lang) -> bool needs { std.sys.Fs } {
     if !ensure_dict(mut k, lang) {
         return false
     }
-    if !load_next_model(mut k, lang) {
-        return false
-    }
+    let _ = load_next_model(mut k, lang)
     let _ = ensure_q6(mut k, lang)
     true
 }

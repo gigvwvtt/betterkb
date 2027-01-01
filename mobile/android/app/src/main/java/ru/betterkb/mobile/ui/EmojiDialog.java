@@ -21,11 +21,9 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import ru.betterkb.mobile.R;
+import ru.betterkb.mobile.engine.DataAssets;
 import ru.betterkb.mobile.engine.Engine;
 
-import java.io.BufferedReader;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -34,17 +32,6 @@ import java.util.Map;
 /** Legacy emoji dialog. The keyboard now uses the in-place emoji panel; kept for API compatibility. */
 final class EmojiDialog {
     private EmojiDialog() {}
-
-    private static String readAsset(Context c, String path) {
-        try (BufferedReader r = new BufferedReader(new InputStreamReader(c.getAssets().open(path), StandardCharsets.UTF_8))) {
-            StringBuilder sb = new StringBuilder();
-            String line;
-            while ((line = r.readLine()) != null) sb.append(line).append('\n');
-            return sb.toString();
-        } catch (Exception e) {
-            return "";
-        }
-    }
 
     public static void showEmoji(Context c, KeyboardView kv) {
         Engine e = kv.engine();
@@ -64,7 +51,7 @@ final class EmojiDialog {
                 c.getString(R.string.emoji_category_flag)
         };
         try {
-            JSONObject o = new JSONObject(readAsset(c, "data/emojis.json"));
+            JSONObject o = new JSONObject(DataAssets.readText(c, "emojis.json"));
             for (String key : catKeys) {
                 List<String> list = new ArrayList<>();
                 JSONArray arr = o.optJSONArray(key);
