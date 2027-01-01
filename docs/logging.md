@@ -74,6 +74,80 @@ Session start writes a header line with timestamp, app version/build, device
 model, API level, system language, UI language, theme, layout size/one-handed
 settings and boxed-keys state; a stop marker is written on shutdown.
 
+## std.Log adapter
+
+`pkg/kb/logging/std_log.blood` adds a lexical `std.Log` layer over the existing
+`Log` facade. New engine code can use `std.Log.debug/info/warn/error`,
+`std.Log.span`/`span_at`/`with_span` and borrowed `std.log.Field` values while
+the adapter forwards into the same bounded ring, key=value formatter and metrics
+catalog. The existing `Log`, `Metrics`, `FileSink`, `Observability`, FFI drain
+exports and Android `DebugLog` path stay unchanged.
+
+Use the adapter at the call boundary:
+
+```blood
+let log = kb.logging.configured(.Debug, 256)
+let sink = kb.logging.StdLogSink.new(move log)
+provide { kb.logging.StdLog(sink) } {
+    std.Log.log(.Debug, "typing", "tap", [.Str("label", "п")])
+    let s = std.Log.span_at(.Info, "svc", .None, "load")
+    s.end_with(.Ok, [])
+}
+let log = kb.logging.StdLogSink.take(move sink)
+```
+
+`StdLogSink` is a shared handle because `std.Log` is `shareable`. It owns one
+`Log` behind a mutex; provide the layer at the operation boundary and restore
+the single-owner value with `StdLogSink.take` after the block. Do not store
+`std.Log`, a `Span`, or a live provider inside `Keyboard` or `std.hot` state.
+The adapter uses no `std.sys.Clock`, `std.sys.Env` or `std.sys.Stdio`
+capability, so the `pkg/kb` capability profile remains `caps: [.Fs]`. Span
+durations use the monotonic `std.perf.now_ns()`.
+
+Mapping from `std.Log` to the existing key=value wire:
+
+| std.Log input | Existing log output |
+|---|---|
+| `level` | `lvl=debug|info|warn|error`; `Trace` folds to `debug` |
+| `target` | `src=<target>` (`src=""` when target is empty) |
+| `msg` (events) | `ev=<msg>` |
+| borrowed `std.log.Field` | the same key and typed value in `Field` form |
+| `span_at`/`with_span` begin | `ev=span.begin` plus `name=<span name>` and begin fields |
+| `span.end`/`end_with` | `ev=span.end` plus `name`, `status=unset|ok|error`, `duration_ns` and end fields |
+| failed `with_span` body | end status `error`, matching `SpanStatus.Error` |
+
+Every emitted event still increments the existing `src.event` counter in
+`Metrics`; span lines increment `src.span.begin` and `src.span.end`. Field
+conversion happens only after the existing `Log.wants` level check, so a
+disabled log returns after a boolean check and performs no formatting or
+heap allocation. `Log` remains the single-owner hot-state value; the adapter
+is additive and old call sites keep their exact wire output.
+
+Tests adopt `std.Log.Sim` directly (`provide { std.Log.Sim }`) and inspect
+captures with `std.sim.Log.records/events/spans/drain/clear/len/set_min_level`.
+Each `provide` creates fresh deterministic state with IDs starting at 1 and
+`ts_ns`/`duration_ns` left at 0, so tests can assert levels, fields, nested
+spans, failure status and isolation without a production drain. Adapter tests
+wrap a configured `Log` with `StdLogSink.new` and assert the same key=value
+lines and metrics snapshot.
+
+To enable debug logs, start the CLI with `--log debug [--log-file PATH]`, or
+on a debug Android build call `bkb_set_log(h, "debug", capacity)` and drain
+with `bkb_log_drain`. Useful greps are `src=typing ev=tap`,
+`src=autocorrect ev=decision`, `ev=span.begin`, `status="error"` and
+`metric name=` in `bkb_metrics_snapshot` output or exported log files. The
+`tools/analyze_debug_logs.py` report accepts the merged key=value lines and
+metrics snapshots unchanged.
+
+Call-site migration is intentionally incremental. `kb.keyboard.log_event_std`
+is the representative seam; existing `log_event` and direct `Log.emit` callers
+are unchanged. Follow-up candidates are state change events in `state.blood`,
+`preferences.blood` and `input_policy.blood`; typing and autocorrect events in
+`typing.blood` and `autocorrect.blood`; candidate refresh in `candidates.blood`;
+gesture events in `gestures.blood`; loader and context-model events in
+`loading.blood` and `prediction.blood`; and CLI/FFI configuration events. Each
+migration keeps the same source, event name and field names.
+
 ## Diagnostics in Blood core
 
 The existing `perf` JSON field keeps its ABI and meaning. When debug logging is
@@ -203,7 +277,10 @@ betterkb --log info --data data autocorrect ru превет
 
 - Blood: `pkg/kb/logging/logging_tests.blood` (levels, disabled no-op,
   formatting, bounded eviction, callback sink, file rotation/retention and
-  storage-failure tolerance), `pkg/kb/logging/metrics_tests.blood` (disabled
+  storage-failure tolerance), `pkg/kb/logging/std_log_tests.blood` (`std.Log.Sim`
+  events/levels/fields/spans/failure status/isolation, adapter key=value and
+  metrics mapping, disabled no-format/no-allocate proof and keyboard parity),
+  `pkg/kb/logging/metrics_tests.blood` (disabled
   metrics, counters/histograms, capacity overflow/dropped accounting, log-event
   metrics), `pkg/kb/logging/observability_tests.blood` (structured sink/level
   config stub), `pkg/kb/keyboard/tests/diagnostics_tests.blood`

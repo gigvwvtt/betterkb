@@ -289,6 +289,21 @@ pub fn log_event(mut k: Keyboard, level: kb.logging.Level, source: str, event: s
     let _ = kb.logging.Log.emit(mut k.log, level, source, event, fields);
 }
 
+/// Representative migration seam for emitting an event through `std.Log` while
+/// restoring the same single-owner `Log` and key=value output. The scoped
+/// adapter is provided only for this call boundary; `std.Log` never lives in
+/// `Keyboard`/hot state. Existing callers keep using `log_event`.
+pub fn log_event_std(mut k: Keyboard, level: std.log.Level, source: str, event: str, fields: [std.log.Field]) {
+    if !kb.logging.Log.wants(k.log, kb.logging.from_std_level(level)) {
+        return
+    }
+    let sink = kb.logging.StdLogSink.new(move k.log)
+    provide { kb.logging.StdLog(sink) } {
+        std.Log.log(level, source, event, fields)
+    }
+    k.log = kb.logging.StdLogSink.take(move sink)
+}
+
 /// Switch the active language and reset per-language transient state.
 /// Filesystem-free; on lazy keyboards load language resources first through
 /// `switch_language` or `ensure_language`.
