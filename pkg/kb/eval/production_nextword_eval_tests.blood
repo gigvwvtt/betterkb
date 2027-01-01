@@ -61,7 +61,7 @@ fn pnw_settings() -> kb.settings.Settings {
 test "production next-word eval measures ranking source mix fallback and oov context" {
     provide { std.sys.Host } {
         let k = kb.keyboard.load("fixtures/mini", pnw_settings())?
-        assert pnw_prepare(k)
+        assert pnw_prepare(mut k)
         kb.keyboard.set_incognito(mut k, true)
         let probes: Vec<Q6Probe> = []
         let e1: Vec<str> = ["world"]
@@ -93,7 +93,7 @@ test "production next-word eval measures ranking source mix fallback and oov con
 test "production personalization replay adapts and rolls back authored evidence" {
     provide { std.sys.Host } {
         let k = kb.keyboard.load("fixtures/mini", pnw_settings())?
-        assert pnw_prepare(k)
+        assert pnw_prepare(mut k)
         let r = kb.eval.evaluate_personalization_replay(mut k)
         assert !r.before_present && !r.before_top1 && r.before_rank == 0
         assert r.after_present && r.after_top1 && r.after_rank == 1

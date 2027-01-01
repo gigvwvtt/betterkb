@@ -463,7 +463,7 @@ fn q6_add_candidate(mut b: RankBuilder, k: Keyboard, raw_word: str, source_mask:
         },
     }
     if existing != 9223372036854775807u64 {
-        let ui = existing.to_u64()
+        let ui = existing
         b.candidates[ui].source_mask = b.candidates[ui].source_mask | source_mask
         if from_legacy {
             b.candidates[ui].from_legacy = true
@@ -802,7 +802,7 @@ fn q6_merge(mut k: Keyboard, model: kb.context_lm.RuntimeModel, lang: str, tb: s
     while ui < d.user_ids.len() && ui < RANK_USER_LIMIT {
         let id = d.user_ids[ui]
         if id < d.entries.len() {
-            let txt = d.entries[id].text.clone()
+            let txt = d.entry_text(id)
             q6_add_candidate(mut b, k, txt, SRC_USER, ORIGIN_USER, true, false, false)
         }
         ui += 1
@@ -810,19 +810,25 @@ fn q6_merge(mut k: Keyboard, model: kb.context_lm.RuntimeModel, lang: str, tb: s
     let fallback_limit = if lang == "en" { RANK_FALLBACK_LIMIT_EN } else { RANK_FALLBACK_LIMIT_RU }
     let taken: u64 = 0
     let scan: u64 = 0
-    for e in d.entries {
+    let fi: u64 = 0
+    while fi < d.entries.len() {
         if taken >= fallback_limit || scan > 4000 {
             break
         }
+        let e = d.entries[fi]
         if e.rare || e.user {
+            fi += 1
             continue
         }
         scan += 1
-        if kb.text.char_count(e.text) < 2 {
+        if e.len.to_u64() < 2 {
+            fi += 1
             continue
         }
-        q6_add_candidate(mut b, k, e.text.clone(), SRC_FALLBACK, ORIGIN_FALLBACK, true, false, true)
+        let text = d.entry_text(fi)
+        q6_add_candidate(mut b, k, text, SRC_FALLBACK, ORIGIN_FALLBACK, true, false, true)
         taken += 1
+        fi += 1
     }
     let union_ids = model.union_ids(ctx_ids.0, ctx_ids.1, kb.context_lm.UNION_ROW_LIMIT)
     for id in union_ids {

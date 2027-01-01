@@ -57,6 +57,13 @@ fn pnw_rate(part: u64, whole: u64) -> f64 {
     part.to_f64() / whole.to_f64()
 }
 
+fn pnw_rate_f64(part: f64, whole: u64) -> f64 {
+    if whole == 0 {
+        return 0.0
+    }
+    part / whole.to_f64()
+}
+
 fn pnw_trace_words(slots: [kb.keyboard.PredictionSlotTrace]) -> Vec<str> {
     let out: Vec<str> = []
     for s in slots {
@@ -146,7 +153,7 @@ pub fn production_nextword_metrics_line(lang: str, mode: str, m: ProductionNextW
     out.push(" top3_rate=${q6_format_fixed(pnw_rate(m.top3, m.total), 4)}")
     out.push(" coverage=${m.coverage}")
     out.push(" coverage_rate=${q6_format_fixed(pnw_rate(m.coverage, m.total), 4)}")
-    out.push(" mrr=${q6_format_fixed(pnw_rate(m.mrr_sum, m.total), 4)}")
+    out.push(" mrr=${q6_format_fixed(pnw_rate_f64(m.mrr_sum, m.total), 4)}")
     out.push(" ctx_unknown=${m.ctx_unknown}")
     out.push(" ctx_unknown_rate=${q6_format_fixed(pnw_rate(m.ctx_unknown, m.total), 4)}")
     out.push(" generic_fallback_top1=${m.generic_fallback_top1}")
@@ -176,6 +183,7 @@ pub struct PersonalizationReplayMetrics {
     pub after_rank: u64,
     pub rollback_top1: bool,
     pub rollback_present: bool,
+    pub rollback_rank: u64,
     pub rollback_cleared: bool,
     pub after_learned_count: u64,
     pub after_ngram_count: u64,
@@ -260,6 +268,7 @@ pub fn evaluate_personalization_replay(mut k: kb.keyboard.Keyboard) -> Personali
         after_rank: after.2,
         rollback_top1: rollback.0,
         rollback_present: rollback.1,
+        rollback_rank: rollback.2,
         rollback_cleared: rollback_cleared,
         after_learned_count: learned_count,
         after_ngram_count: ngram_count,
@@ -277,6 +286,7 @@ pub fn personalization_replay_line(lang: str, r: PersonalizationReplayMetrics) -
     out.push(" after_rank=${r.after_rank}")
     out.push(" rollback_top1=${r.rollback_top1}")
     out.push(" rollback_present=${r.rollback_present}")
+    out.push(" rollback_rank=${r.rollback_rank}")
     out.push(" rollback_cleared=${r.rollback_cleared}")
     out.push(" after_learned_count=${r.after_learned_count}")
     out.push(" after_ngram_count=${r.after_ngram_count}")
