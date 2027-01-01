@@ -566,19 +566,19 @@ pub fn verify_pack(pack_dir: str, repo_root: str) -> VerifyReport needs { std.sy
     let mut_si: u64 = 0
     while mut_si < sources.len() {
         let source = sources[mut_si].clone()
-        let label = match json_str(source.clone(), "id") {
+        let label = match json_str(source, "id") {
             .Some(v) => if v.is_empty() { "#${mut_si}" } else { v },
             .None => "#${mut_si}",
         }
         stats.sources += 1
         let required: [str; 9] = ["id", "name", "url", "revision", "sha256", "license", "license_text", "attribution", "changes"]
         for key in required {
-            match json_str(source.clone(), key) {
+            match json_str(source, key) {
                 .Some(v) => if v.is_empty() { errors.push("source=${label} missing field=${key}") },
                 .None => errors.push("source=${label} missing field=${key}"),
             }
         }
-        match json_str(source.clone(), "id") {
+        match json_str(source, "id") {
             .Some(id) => {
                 if list_contains(source_ids.view_of(), id.clone()) {
                     errors.push("duplicate source id=${id}")
@@ -587,22 +587,22 @@ pub fn verify_pack(pack_dir: str, repo_root: str) -> VerifyReport needs { std.sy
             },
             .None => {},
         }
-        match json_str(source.clone(), "sha256") {
+        match json_str(source, "sha256") {
             .Some(digest) => if !is_sha256_hex(digest.clone()) { errors.push("source=${label} invalid sha256=${digest}") },
             .None => {},
         }
-        match json_str(source.clone(), "license") {
+        match json_str(source, "license") {
             .Some(lic) => check_license_value(mut errors, "source=${label}", lic),
             .None => {},
         }
         for text_key in ["license_text", "notice_text"] {
-            match json_str(source.clone(), text_key) {
+            match json_str(source, text_key) {
                 .Some(rel) => {
                     if !rel.starts_with("data/licenses/") {
                         errors.push("source=${label} ${text_key} must start with data/licenses/ path=${rel}")
                     } else {
                         referenced_license_paths.push(rel.clone())
-                        if !file_exists(std.path.join(repo_root.clone(), rel.clone())) {
+                        if !file_exists(std.path.join(repo_root, rel)) {
                             errors.push("source=${label} missing ${text_key} path=${rel}")
                         }
                     }
@@ -632,7 +632,7 @@ pub fn verify_pack(pack_dir: str, repo_root: str) -> VerifyReport needs { std.sy
     let mut_li: u64 = 0
     while mut_li < licenses.len() {
         let entry = licenses[mut_li].clone()
-        let rel = match json_str(entry.clone(), "path") {
+        let rel = match json_str(entry, "path") {
             .Some(v) => v,
             .None => "",
         }
@@ -645,7 +645,7 @@ pub fn verify_pack(pack_dir: str, repo_root: str) -> VerifyReport needs { std.sy
             errors.push("duplicate license path=${rel}")
         }
         listed_license_paths.push(rel.clone())
-        let path = std.path.join(repo_root.clone(), rel.clone())
+        let path = std.path.join(repo_root, rel)
         if !file_exists(path.clone()) {
             errors.push("missing license path=${rel}")
             mut_li += 1
@@ -662,7 +662,7 @@ pub fn verify_pack(pack_dir: str, repo_root: str) -> VerifyReport needs { std.sy
         let actual_sha = sha256_hex(data.view_of())
         let actual_bytes = data.len()
         stats.licenses += 1
-        match json_str(entry.clone(), "sha256") {
+        match json_str(entry, "sha256") {
             .Some(expected) => {
                 if !is_sha256_hex(expected.clone()) {
                     errors.push("license invalid sha256 path=${rel} value=${expected}")
@@ -675,7 +675,7 @@ pub fn verify_pack(pack_dir: str, repo_root: str) -> VerifyReport needs { std.sy
             },
             .None => errors.push("license invalid sha256 path=${rel}"),
         }
-        match json_u64(entry.clone(), "bytes") {
+        match json_u64(entry, "bytes") {
             .Some(expected) => if actual_bytes != expected {
                 errors.push("license size mismatch path=${rel} expected_bytes=${expected} actual_bytes=${actual_bytes}")
             },
@@ -709,7 +709,7 @@ pub fn verify_pack(pack_dir: str, repo_root: str) -> VerifyReport needs { std.sy
     let mut_fi: u64 = 0
     while mut_fi < files.len() {
         let entry = files[mut_fi].clone()
-        let rel = match json_str(entry.clone(), "path") {
+        let rel = match json_str(entry, "path") {
             .Some(v) => v,
             .None => "",
         }
@@ -727,7 +727,7 @@ pub fn verify_pack(pack_dir: str, repo_root: str) -> VerifyReport needs { std.sy
             errors.push("duplicate file path=${rel}")
         }
         listed_files.push(rel.clone())
-        let path = std.path.join(repo_root.clone(), rel.clone())
+        let path = std.path.join(repo_root, rel)
         if !file_exists(path.clone()) {
             errors.push("manifest file missing path=${rel}")
             mut_fi += 1
@@ -745,7 +745,7 @@ pub fn verify_pack(pack_dir: str, repo_root: str) -> VerifyReport needs { std.sy
         let actual_bytes = data.len()
         stats.files += 1
         stats.hashes += 1
-        match json_str(entry.clone(), "sha256") {
+        match json_str(entry, "sha256") {
             .Some(expected) => {
                 if !is_sha256_hex(expected.clone()) {
                     errors.push("file invalid sha256 path=${rel} value=${expected}")
@@ -755,17 +755,17 @@ pub fn verify_pack(pack_dir: str, repo_root: str) -> VerifyReport needs { std.sy
             },
             .None => errors.push("file invalid sha256 path=${rel}"),
         }
-        match json_u64(entry.clone(), "bytes") {
+        match json_u64(entry, "bytes") {
             .Some(expected) => if actual_bytes != expected {
                 errors.push("file size mismatch path=${rel} expected_bytes=${expected} actual_bytes=${actual_bytes}")
             },
             .None => errors.push("file invalid bytes path=${rel}"),
         }
-        match json_str(entry.clone(), "license") {
+        match json_str(entry, "license") {
             .Some(lic) => check_license_value(mut errors, "file=${rel}", lic),
             .None => errors.push("file=${rel} license missing"),
         }
-        match json_str(entry.clone(), "license_text") {
+        match json_str(entry, "license_text") {
             .Some(lic_text) => {
                 if !list_contains(listed_license_paths.view_of(), lic_text.clone()) {
                     errors.push("file=${rel} license_text not in manifest.licenses path=${lic_text}")
@@ -773,7 +773,7 @@ pub fn verify_pack(pack_dir: str, repo_root: str) -> VerifyReport needs { std.sy
             },
             .None => errors.push("file=${rel} license_text missing"),
         }
-        match json_string_list(entry.clone(), "source_ids") {
+        match json_string_list(entry, "source_ids") {
             .Some(ids) => {
                 if ids.is_empty() {
                     errors.push("file=${rel} source_ids must be a non-empty list")
@@ -787,7 +787,7 @@ pub fn verify_pack(pack_dir: str, repo_root: str) -> VerifyReport needs { std.sy
             .None => errors.push("file=${rel} source_ids must be a non-empty list"),
         }
         for key in ["attribution", "changes", "generator"] {
-            match json_str(entry.clone(), key) {
+            match json_str(entry, key) {
                 .Some(v) => if v.is_empty() { errors.push("file=${rel} missing field=${key}") },
                 .None => errors.push("file=${rel} missing field=${key}"),
             }
@@ -816,19 +816,19 @@ pub fn verify_pack(pack_dir: str, repo_root: str) -> VerifyReport needs { std.sy
                 let ri: u64 = 0
                 while ri < items.len() {
                     let entry = items.get(ri).clone()
-                    let rel = match json_str(entry.clone(), "manifest") {
+                    let rel = match json_str(entry, "manifest") {
                         .Some(v) => v,
                         .None => "",
                     }
                     if rel.is_empty() {
                         errors.push("related manifest path missing")
                     } else {
-                        let path = std.path.join(repo_root.clone(), rel.clone())
+                        let path = std.path.join(repo_root, rel)
                         if !file_exists(path.clone()) {
                             errors.push("missing related manifest path=${rel}")
                         } else {
                             stats.related += 1
-                            match json_str(entry.clone(), "sha256") {
+                            match json_str(entry, "sha256") {
                                 .Some(expected) => {
                                     if !is_sha256_hex(expected.clone()) {
                                         errors.push("related manifest invalid sha256 path=${rel} value=${expected}")
@@ -858,7 +858,7 @@ pub fn verify_pack(pack_dir: str, repo_root: str) -> VerifyReport needs { std.sy
     let mut_pf2: u64 = 0
     while mut_pf2 < pack_files.len() {
         let rel = pack_files[mut_pf2].clone()
-        let full = std.path.join(pack_dir.clone(), rel.clone())
+        let full = std.path.join(pack_dir, rel)
         let rel_repo = "data/public/${rel}"
         let low_rel = kb.text.lower(rel.clone())
         match forbidden_name_token(low_rel) {
@@ -914,7 +914,7 @@ pub fn verify_pack(pack_dir: str, repo_root: str) -> VerifyReport needs { std.sy
                     let listed_q6: Vec<str> = []
                     let mut_entries: u64 = 0
                     for section in ["files", "outputs", "assets", "licenses"] {
-                        match json_get(q6_data.clone(), section) {
+                        match json_get(q6_data, section) {
                             .Some(section_val) => match section_val {
                                 .List { items } => {
                                     let si: u64 = 0
@@ -922,33 +922,33 @@ pub fn verify_pack(pack_dir: str, repo_root: str) -> VerifyReport needs { std.sy
                                         let entry = items.get(si).clone()
                                         let path_value = match entry.clone() {
                                             .Str { value } => value,
-                                            .Object { .. } => match json_str(entry.clone(), "path") {
+                                            .Object { .. } => match json_str(entry, "path") {
                                                 .Some(v) => v,
                                                 .None => "",
                                             },
                                             _ => "",
                                         }
-                                        let sha = match json_str(entry.clone(), "sha256") {
+                                        let sha = match json_str(entry, "sha256") {
                                             .Some(v) => v,
                                             .None => "",
                                         }
-                                        let has_sha = json_str(entry.clone(), "sha256") is .Some(_)
-                                        let size = json_u64(entry.clone(), "bytes")
-                                        let license_value = match json_str(entry.clone(), "license") {
+                                        let has_sha = json_str(entry, "sha256") is .Some(_)
+                                        let size = json_u64(entry, "bytes")
+                                        let license_value = match json_str(entry, "license") {
                                             .Some(v) => v,
                                             .None => "",
                                         }
-                                        let has_license = json_str(entry.clone(), "license") is .Some(_)
+                                        let has_license = json_str(entry, "license") is .Some(_)
                                         mut_entries += 1
                                         if path_value.is_empty() {
                                             errors.push("q6 manifest ${section}[${si}] missing path")
                                         } else {
                                             let full_q6 = if path_value.starts_with("data/") {
-                                                std.path.join(repo_root.clone(), path_value.clone())
+                                                std.path.join(repo_root, path_value)
                                             } else if path_value.starts_with("q6/") {
-                                                std.path.join(pack_dir.clone(), path_value.clone())
+                                                std.path.join(pack_dir, path_value)
                                             } else {
-                                                std.path.join(q6_dir.clone(), path_value.clone())
+                                                std.path.join(q6_dir, path_value)
                                             }
                                             listed_q6.push(full_q6.clone())
                                             if !file_exists(full_q6.clone()) {
@@ -1003,7 +1003,7 @@ pub fn verify_pack(pack_dir: str, repo_root: str) -> VerifyReport needs { std.sy
                             qfi += 1
                             continue
                         }
-                        let full_q6 = std.path.join(q6_dir.clone(), rel.clone())
+                        let full_q6 = std.path.join(q6_dir, rel)
                         if !list_contains(listed_q6.view_of(), full_q6) {
                             errors.push("q6 file not listed in q6 manifest path=data/public/q6/${rel}")
                         }

@@ -36,7 +36,7 @@
   "generator": {
     "path": "pkg/kb/public_pack/generate.blood",
     "version": "1.0.0",
-    "sha256": "82d77cdd0da53032993efa8b0c28c5f2f0ec00e3b31b336bf073d12a08d1e0c7",
+    "sha256": "e1049ec56c9135267309a103f9d91a2bcbe633d1aa341e07b32eebe0cac035a5",
     "language": "blood"
   },
   "sources": [
@@ -104,7 +104,7 @@
       "name": "betterkb authored public pack tables",
       "url": "https://github.com/gigvwvtt/betterkb",
       "revision": "generator-1.0.0",
-      "sha256": "82d77cdd0da53032993efa8b0c28c5f2f0ec00e3b31b336bf073d12a08d1e0c7",
+      "sha256": "e1049ec56c9135267309a103f9d91a2bcbe633d1aa341e07b32eebe0cac035a5",
       "license": "MIT",
       "license_text": "data/licenses/public/MIT-betterkb.txt",
       "attribution": "Copyright (c) 2026 betterkb contributors",

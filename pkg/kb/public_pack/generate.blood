@@ -69,7 +69,7 @@ pub fn input_specs() -> Vec<InputSpec> {
 pub fn check_inputs(sources_dir: str) -> Vec<str> needs { std.sys.Fs } {
     let errors: Vec<str> = []
     for spec in input_specs() {
-        let path = std.path.join(sources_dir.clone(), spec.file.clone())
+        let path = std.path.join(sources_dir, spec.file)
         let data_opt = read_bytes_opt(path.clone())
         match data_opt {
             .Some(data) => {
@@ -749,16 +749,16 @@ pub fn generate(sources_dir: str, repo_root: str) -> GenReport needs { std.sys.F
     ]
     let licenses: Vec<LicenseOut> = []
     for spec in license_specs {
-        let src_path = std.path.join(sources_dir.clone(), spec.0.clone())
+        let (src_file, dest_rel, desc, url) = spec
+        let src_path = std.path.join(sources_dir, src_file)
         let data = std.sys.Fs.read(src_path)?
         let sha = sha256_hex(data.view_of())
-        let dest_rel = spec.1.clone()
-        let dest = std.path.join(repo_root.clone(), dest_rel.clone())
+        let dest = std.path.join(repo_root, dest_rel)
         std.sys.Fs.write(dest.clone(), data)?
         licenses.push(LicenseOut {
             path: dest_rel,
-            description: spec.2.clone(),
-            url: spec.3.clone(),
+            description: desc,
+            url: url,
             sha256: sha,
             bytes: std.sys.Fs.stat(dest)?.len,
         })
@@ -815,30 +815,30 @@ pub fn generate(sources_dir: str, repo_root: str) -> GenReport needs { std.sys.F
     while mut_fi < entries.len() {
         let e = entries[mut_fi].clone()
         let data = if e.path.ends_with("/NOTICE.txt") {
-            notice_text.clone()
+            std.bytes.of_str(notice_text)
         } else if e.path.ends_with("/accents.tsv") {
-            accents.clone()
+            std.bytes.of_str(accents)
         } else if e.path.ends_with("/emoji_keywords.tsv") {
-            keywords.clone()
+            std.bytes.of_str(keywords)
         } else if e.path.ends_with("/emoji_rules.tsv") {
-            rules_text.clone()
+            std.bytes.of_str(rules_text)
         } else if e.path.ends_with("/emojis.json") {
-            emojis.clone()
+            std.bytes.of_str(emojis)
         } else if e.path.ends_with("/en_frequency.txt") {
-            en_freq.clone()
+            std.bytes.of_str(en_freq)
         } else if e.path.ends_with("/extensions.tsv") {
-            extensions_text.clone()
+            std.bytes.of_str(extensions_text)
         } else if e.path.ends_with("/lang_packs.txt") {
-            lang_packs_text.clone()
+            std.bytes.of_str(lang_packs_text)
         } else if e.path.ends_with("/languages.tsv") {
-            languages_text.clone()
+            std.bytes.of_str(languages_text)
         } else if e.path.ends_with("/ru_engine_junk.txt") {
-            junk_text.clone()
+            std.bytes.of_str(junk_text)
         } else {
-            ru_freq.clone()
+            std.bytes.of_str(ru_freq)
         }
-        let dest = std.path.join(repo_root.clone(), e.path.clone())
-        std.sys.Fs.write(dest, std.bytes.of_str(data))?
+        let dest = std.path.join(repo_root, e.path)
+        std.sys.Fs.write(dest, data)?
         mut_total_bytes += e.bytes
         mut_fi += 1
     }
