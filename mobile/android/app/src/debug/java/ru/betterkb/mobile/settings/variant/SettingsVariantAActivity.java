@@ -4000,6 +4000,7 @@ public class SettingsVariantAActivity extends AppCompatActivity {
         }
         logEvent("ev=variant.a.dict.search found=false action=add",
                 "variant.a.dict.search.add");
+        hideKeyboard(input);
         addDictionaryWord(word);
     }
 
@@ -4056,7 +4057,7 @@ public class SettingsVariantAActivity extends AppCompatActivity {
             });
             box.addView(unblock, VariantAUi.lpMatchWrap(this, 12));
         }
-        if (lookup.user || lookup.learned) {
+        if (!lookup.blocked && (lookup.user || lookup.learned)) {
             VariantATactileButton block = VariantAUi.outlineButton(this,
                     getString(R.string.variant_a_dict_block));
             block.setOnClickListener(v -> {
@@ -4064,6 +4065,8 @@ public class SettingsVariantAActivity extends AppCompatActivity {
                 blockDictionaryWord(lookup.word, true);
             });
             box.addView(block, VariantAUi.lpMatchWrap(this, 12));
+        }
+        if (lookup.user || lookup.learned) {
             VariantATactileButton forget = VariantAUi.outlineButton(this,
                     getString(R.string.variant_a_dict_forget));
             forget.setTextColor(VariantAUi.DANGER_DEEP);
