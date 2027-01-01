@@ -27,7 +27,7 @@ test "pack roundtrip preserves lookup, metadata, indexes, yo and user overlay" {
     let bytes = generate_pack_bytes(.Ru, text.clone())?
     assert bytes.len() > 300u64
     assert bytes[0] == PACK_MAGIC_0 && bytes[3] == PACK_MAGIC_3
-    let d = load_pack_bytes(bytes.clone(), .Ru)?
+    let d = load_pack_bytes(move bytes.clone(), .Ru)?
     assert d.is_packed()
     assert d.entries_len() == ref_d.entries_len()
     assert d.freq_mode_name() == "weight_u8_lut"
@@ -115,31 +115,31 @@ test "pack rejects corrupted, truncated and unsupported files" {
 
     let bad_magic = bytes.clone()
     bad_magic[0] = 0u8
-    assert load_pack_bytes_checked(bad_magic, .Ru).status == "bad_magic"
+    assert load_pack_bytes_checked(move bad_magic, .Ru).status == "bad_magic"
 
     let bad_ver = bytes.clone()
     bad_ver[4] = 2u8
-    assert load_pack_bytes_checked(bad_ver, .Ru).status == "unsupported_version"
+    assert load_pack_bytes_checked(move bad_ver, .Ru).status == "unsupported_version"
 
     let bad_hdr = bytes.clone()
     bad_hdr[20] = bad_hdr[20] ^ 1u8
-    assert load_pack_bytes_checked(bad_hdr, .Ru).status == "bad_header_checksum"
+    assert load_pack_bytes_checked(move bad_hdr, .Ru).status == "bad_header_checksum"
 
     let bad_payload = bytes.clone()
     let last = bad_payload.len() - 1u64
     bad_payload[last] = bad_payload[last] ^ 1u8
-    assert load_pack_bytes_checked(bad_payload, .Ru).status == "bad_checksum"
+    assert load_pack_bytes_checked(move bad_payload, .Ru).status == "bad_checksum"
 
     let truncated = bytes.clone()
     truncated.truncate(bytes.len() - 1u64)
-    let status_t = load_pack_bytes_checked(truncated, .Ru).status
+    let status_t = load_pack_bytes_checked(move truncated, .Ru).status
     assert status_t == "bounds" || status_t == "bad_checksum"
 
-    let wrong_lang = load_pack_bytes_checked(bytes.clone(), .En)
+    let wrong_lang = load_pack_bytes_checked(move bytes.clone(), .En)
     assert wrong_lang.status == "unsupported_language"
 
     let short = bytes[0u64..40u64].to_vec()
-    assert load_pack_bytes_checked(short, .Ru).status == "bounds"
+    assert load_pack_bytes_checked(move short, .Ru).status == "bounds"
 }
 
 test "pack load falls back to text when the companion pack is corrupt" {
@@ -188,7 +188,7 @@ test "pack file maps or snapshots through Fs and reports checksum" {
 fn pack_parity_check(lang: kb.lang.Lang, text: str) fails { std.Malformed } {
     let ref_d = load_text(lang, text.clone())
     let bytes = generate_pack_bytes(lang, text)?
-    let d = load_pack_bytes(bytes, lang)?
+    let d = load_pack_bytes(move bytes, lang)?
     assert d.entries_len() == ref_d.entries_len()
     let i: u64 = 0
     while i < ref_d.entries_len() {
@@ -240,7 +240,7 @@ test "public dictionary packs match text loader over every entry" {
 
 test "user frequency override and spelling survive pack load" {
     let bytes = generate_pack_bytes(.Ru, pack_test_text())?
-    let d = load_pack_bytes(bytes, .Ru)?
+    let d = load_pack_bytes(move bytes, .Ru)?
     let id = d.lookup("мир") ?? 999
     d.set_entry_frequency(id, 777u64, 0.25, false)
     assert d.entry_count(id) == 777u64

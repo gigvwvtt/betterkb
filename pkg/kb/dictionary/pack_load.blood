@@ -365,7 +365,7 @@ pub fn load_pack_file_checked(path: str, lang: kb.lang.Lang) -> PackLoad needs {
     pack_load_from_buffer(move bytes, lang)
 }
 
-pub fn load_pack_bytes_checked(bytes: Vec<u8>, lang: kb.lang.Lang) -> PackLoad {
+pub fn load_pack_bytes_checked(move bytes: Vec<u8>, lang: kb.lang.Lang) -> PackLoad {
     pack_load_from_buffer(move bytes, lang)
 }
 
@@ -383,8 +383,8 @@ pub fn load_pack_file(path: str, lang: kb.lang.Lang) -> Dict needs { std.sys.Fs 
     fail std.Malformed { at: 0 }
 }
 
-pub fn load_pack_bytes(bytes: Vec<u8>, lang: kb.lang.Lang) -> Dict fails { std.Malformed } {
-    let out = load_pack_bytes_checked(bytes, lang)
+pub fn load_pack_bytes(move bytes: Vec<u8>, lang: kb.lang.Lang) -> Dict fails { std.Malformed } {
+    let out = load_pack_bytes_checked(move bytes, lang)
     if out.status == "loaded" {
         match out.dict {
             .Some(d) => return d,
