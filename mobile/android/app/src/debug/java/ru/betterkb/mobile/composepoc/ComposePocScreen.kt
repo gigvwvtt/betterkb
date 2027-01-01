@@ -61,7 +61,6 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
@@ -548,7 +547,7 @@ private fun PocPreviewCard(holder: ComposePocStateHolder) {
                             CanvasDrawScope().draw(
                                 density = density,
                                 layoutDirection = layoutDirection,
-                                canvas = Canvas(bitmap),
+                                canvas = androidx.compose.ui.graphics.Canvas(bitmap),
                                 size = Size(width, height),
                             ) {
                                 drawPreviewRender(render)
