@@ -52,9 +52,10 @@ python3 tools/bench_engine.py ./build/betterkb --repeats 7 \
 | `nextword_model_next` | `NextModel.next` для `я ` | 100 |
 | `nextword_load_ru` | загрузка минимальной русской next-word модели из `fixtures/mini/` | 1 |
 | `q6_load_ru`, `q6_load_en` | загрузка публичной Q6 модели из каталога данных (`BETTERKB_DATA`), с отчётом `heap_allocs`, `heap_bytes` и `rss_bytes` | по 1 |
+| `gen_ngrams_slice` | генерация BKLM из ограниченного синтетического корпуса (512 строк, 1024 vocab, caps 4096/4096) с отчётом `allocs`, `heap_bytes` и `rss_bytes` | 1 |
 | `emoji_search` | поиск эмодзи по `heart`, лимит 20 | 100 |
 | `emoji_load_index` | разбор `emoji_keywords.tsv` | 3 |
-| `dictionary_load_ru`, `dictionary_load_en` | загрузка частотных словарей | по 1 |
+| `dictionary_load_ru`, `dictionary_load_en` | загрузка частотных словарей с отчётом `allocs`, `heap_bytes` и `rss_bytes` | по 1 |
 | `dictionary_prefix_ru` | префикс `прив`, лимит 8 | 1000 |
 | `dictionary_fuzzy_candidate` | fuzzy `веером`, радиус 2, лимит сканирования 5000 | 30 |
 | `dictionary_fuzzy_10k`, `dictionary_fuzzy_50k`, `dictionary_fuzzy_full` | fuzzy `пользоватся`, радиус 2, лимит 10k/50k/полный, проверка `пользоваться` | 10 / 5 / 1 |
@@ -129,11 +130,28 @@ Golden fixtures проверяются read-only в `blood test` и CI; обно
   по таблицам прошлых недель.
 
 Харнесс печатает `median`, `p95`, `min`, `max` и хранит сырые повторы в JSON.
-Для сценариев загрузки Q6 (`q6_load_ru`, `q6_load_en`) строки `betterkb bench`
-дополнительно содержат счётчики `allocs`, `heap_bytes` и `rss_bytes`; харнесс
-пишет их медианы в поле `memory` сценария и отдельную таблицу в выводе.
+Для сценариев загрузки Q6 (`q6_load_ru`, `q6_load_en`), словарей
+(`dictionary_load_ru`, `dictionary_load_en`) и генератора (`gen_ngrams_slice`)
+строки `betterkb bench` дополнительно содержат счётчики `allocs`, `heap_bytes`
+и `rss_bytes`; харнесс пишет их медианы в поле `memory` сценария и отдельную
+таблицу в выводе. Для нового сценария `gen_ngrams_slice` старый baseline без
+него не считается ошибкой (`OPTIONAL_BENCH_SCENARIOS`).
+
 Обычный CI запускает только `--self-test`; manual dispatch запускает
 report-only `bench_gate.py` и публикует артефакт `betterkb-bench-gate`.
+
+Постоянный отчёт по памяти активного языка без бенчмарка:
+
+```bash
+BETTERKB_DATA="$PWD/build/data" ./build/betterkb memory ru
+BETTERKB_DATA="$PWD/build/data" ./build/betterkb memory en
+```
+
+Команда поднимает lazy-движок, загружает активный словарь и Q6 (если файл есть
+и флаг включён) и печатает `key=value` байты по компонентам, `model_bytes`,
+`process_rss_bytes`, `process_heap_allocs` и `process_heap_bytes`. Модель
+памяти, аудит представления словарей и план streaming-генератора для NEWSru
+описаны в [memory-architecture.md](memory-architecture.md).
 
 ## CI benchmark workflows
 

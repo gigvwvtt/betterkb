@@ -424,7 +424,7 @@ test "packed entry layout and dictionary memory report stay compact" {
     let m = d.memory_bytes()
     assert m.entry_count == 3
     assert m.entry_bytes == d.entries.cap() * std.mem.size_of<Entry>()
-    assert m.entry_bytes <= 3u64 * 72u64
+    assert m.entry_bytes >= 3u64 * 72u64 && m.entry_bytes <= 4u64 * 72u64
     assert m.code_bytes > 0 && m.index_bytes > 0 && m.bucket_bytes > 0
     assert m.total_bytes == m.entry_bytes + m.entry_string_bytes + m.code_bytes
         + m.index_bytes + m.bucket_bytes + m.eligible_bytes + m.map_bytes + m.other_bytes

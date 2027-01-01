@@ -64,9 +64,11 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
 - **Ленивые ресурсы и память**: `load_lazy` не парсит словарь/модель
   неактивного языка и emoji-индекс; `bkb_set_lang`/`bkb_toggle_lang` синхронно
   вызывают `switch_language` (при ошибке возвращают 0 и оставляют язык
-  прежним), `bkb_emoji_search` догружает emoji-индекс. `bkb_trim_memory`
-  выгружает неактивные словарь/модель, emoji-индекс и кэш тем Java;
-  активный язык, user-слова, выученные пары и `state.txt` сохраняются.
+  прежним; после успешного переключения прежний словарь, next-word и Q6
+  выгружаются сразу), `bkb_emoji_search` догружает emoji-индекс.
+  `bkb_trim_memory` выгружает неактивные словарь/модель, emoji-индекс и кэш тем
+  Java; активный язык, user-слова, выученные пары и `state.txt` сохраняются.
+  Модель памяти и оценки: [memory-architecture.md](memory-architecture.md).
   `BetterKbService.onTrimMemory` дергает trim даже без привязанного view через
   `EngineHolder.peek()`.
 
