@@ -5,7 +5,7 @@ inputs:
   version:
     description: Blood release version
     required: false
-    default: "0.0.28"
+    default: "0.0.30"
 
 runs:
   using: composite
@@ -22,7 +22,7 @@ runs:
         set -euo pipefail
         if [ ! -x "$HOME/.blood/bin/blood" ]; then
           URL="https://raw.githubusercontent.com/anomalyco/blood/v${{ inputs.version }}/tools/install/install.sh"
-          SHA="29e42b571c5a519500dd65a94a285d20ade25f9a953f78c935f139309b526251"
+          SHA="aa370ee4ec5204e7c76273840e27af55ca55a72f8171f29de323aae0ad6a2a6e"
           curl -fsSL "$URL" -o /tmp/install-blood.sh
           echo "$SHA  /tmp/install-blood.sh" | sha256sum -c -
           sh /tmp/install-blood.sh --version "${{ inputs.version }}"

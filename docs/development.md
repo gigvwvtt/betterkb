@@ -76,7 +76,7 @@ python3 tools/android_e2e.py --self-test   # офлайн-проверка e2e-�
 python3 tools/bench_engine.py --self-test  # офлайн-проверка бенчмарка
 ```
 
-Полезно для разработки на Blood (0.0.28, pre-alpha):
+Полезно для разработки на Blood (0.0.30, pre-alpha):
 
 ```powershell
 blood guide                  # справка по CLI/языку

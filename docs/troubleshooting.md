@@ -4,7 +4,7 @@
 
 ### `blood` не найден или не компилирует
 
-- Проверьте: `blood --version` (ожидается 0.0.28) и наличие `blood` в `PATH`.
+- Проверьте: `blood --version` (ожидается 0.0.30) и наличие `blood` в `PATH`.
 - Windows-тулчейн Blood: Clang 16+, `lld-link`, MSVC Build Tools. Проверка:
   `~/.config/opencode/scripts/doctor.ps1`.
 - Для сборки под Android `mobile/build.ps1` сам задаёт `BLOOD_CC` — не
