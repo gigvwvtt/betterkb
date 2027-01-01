@@ -35,10 +35,10 @@ Current limitations:
   public pack.
 - Android builds target `arm64-v8a` because Blood currently provides the
   `android-arm64` target.
-- A few historical files remain under `data/` for local compatibility. They
-  are not staged into Android assets and are not part of the public pack. See
-  [docs/clean-room.md](docs/clean-room.md) for the policy and pending repository
-  history cleanup.
+- The public repository contains only permissively licensed source code and
+  data. The optional debug private profile reads an external local data
+  directory that is never committed, staged into the APK, or required by
+  public CI. See [docs/clean-room.md](docs/clean-room.md).
 
 ## Documentation
 
@@ -95,14 +95,17 @@ cd ../..
 ./build/betterkb eval report
 ```
 
-The CLI resolves its data directory from `BETTERKB_DATA`, then `./data`, then
-`../../data`. A data directory contains the public files at its root:
-`ru_frequency.txt`, `en_frequency.txt`, `emojis.json`, `emoji_keywords.tsv`,
-`emoji_rules.tsv`, `accents.tsv`, `extensions.tsv`, `languages.tsv`,
-`lang_packs.txt`, `ru_engine_junk.txt`, `themes.tsv`, `chameleon.tsv`,
-`fonts/`, `open_morphology/`, `q6_ru.bin` and `q6_en.bin`. The Android Gradle
-staging tasks assemble this layout automatically. The canonical public files
-live in `data/public/`, `data/public/q6/` and `data/open_morphology/`.
+The CLI resolves its data directory from `BETTERKB_DATA`, then a prepared
+`./data` or `../../data` directory with the public files at its root, then the
+repository public-pack fallback `data/public` or `../../data/public`. A prepared
+data directory contains `ru_frequency.txt`, `en_frequency.txt`, `emojis.json`,
+`emoji_keywords.tsv`, `emoji_rules.tsv`, `accents.tsv`, `extensions.tsv`,
+`languages.tsv`, `lang_packs.txt`, `ru_engine_junk.txt`, `themes.tsv`,
+`chameleon.tsv`, `fonts/`, `open_morphology/`, `q6_ru.bin` and `q6_en.bin`.
+CI stages that flat layout from `data/public/`, `data/public/q6/`,
+`data/open_morphology/`, `data/themes.tsv`, `data/chameleon.tsv`,
+`data/fonts/` and `data/licenses/`; the Android Gradle staging tasks assemble
+the same layout for APK assets.
 
 Useful CLI commands:
 
@@ -203,8 +206,9 @@ Evidence files:
 
 Public builds and Android assets contain no material extracted from non-public
 binaries. Public CI builds only the public data layout and rejects non-public
-data assets in the APK. See [docs/clean-room.md](docs/clean-room.md) for the allowlist, source
-rules, pending history cleanup and verification commands.
+data assets in the APK. See [docs/clean-room.md](docs/clean-room.md) for the
+allowlist, source rules and verification commands. Tests use the authored
+synthetic corpus in `fixtures/mini/` and the committed public pack.
 
 ## Checks
 

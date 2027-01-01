@@ -4,7 +4,7 @@
   "generated_by": "tools/gen_morphology_data.py",
   "generated_for": "betterkb",
   "public_sources_only": true,
-  "policy": "Strict permissive public inputs only: AOSP LatinIME (Apache-2.0), LibreOffice Hunspell ru_RU (BSD-like README), SCOWL (MIT-like Copyright). Authored rule tables are MIT. No APK/Fleksy, FrequencyWords, OpenRussian, OpenCorpora, Wiktionary, Wikipedia, Leipzig, wordfreq or other share-alike/non-commercial input.",
+  "policy": "Strict permissive public inputs only: AOSP LatinIME (Apache-2.0), LibreOffice Hunspell ru_RU (BSD-like README), SCOWL (MIT-like Copyright). Authored rule tables are MIT. No APK or non-public assets, share-alike word lists, non-commercial dictionaries or unknown-license inputs.",
   "sources": [
     {
       "id": "aosp_latinime_ru",

@@ -8,7 +8,7 @@ autocorrect	ru/curated_ru/какието	какие-то
 autocorrect	ru/curated_ru/програмист	программист
 autocorrect	ru/curated_ru/сабака	собака
 autocorrect	ru/curated_ru/малоко	молоко
-autocorrect	ru/curated_ru/зделать	делать
+autocorrect	ru/curated_ru/зделать	сделать
 autocorrect	ru/curated_ru/риально	реально
 autocorrect	ru/curated_ru/привееет	привет
 autocorrect	ru/gibberish_ru/фывапролдж	фывапролдж

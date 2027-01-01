@@ -2,17 +2,31 @@ namespace betterkb
 
 // CLI runtime adapters: data directory lookup, stdout and keyboard loading.
 
+priv fn exists(path: str) -> bool needs { std.sys.Fs } {
+    std.sys.Fs.exists(path) catch { std.sys.IoError { .. } => false }
+}
+
 fn data_dir() -> str needs { std.sys.Env, std.sys.Fs } {
     match std.sys.Env.var("BETTERKB_DATA") {
         .Some(p) => return p,
         .None => {}
     }
-    let has_data = std.sys.Fs.exists("data") catch { std.sys.IoError { .. } => false }
-    if has_data {
+    if exists("data/ru_frequency.txt") || exists("data/ru_swipe_frequency.txt") {
         return "data"
     }
-    let has_parent = std.sys.Fs.exists("../../data") catch { std.sys.IoError { .. } => false }
-    if has_parent {
+    if exists("data/public/ru_frequency.txt") {
+        return "data/public"
+    }
+    if exists("../../data/ru_frequency.txt") || exists("../../data/ru_swipe_frequency.txt") {
+        return "../../data"
+    }
+    if exists("../../data/public/ru_frequency.txt") {
+        return "../../data/public"
+    }
+    if exists("data") {
+        return "data"
+    }
+    if exists("../../data") {
         return "../../data"
     }
     "data"
@@ -56,8 +70,8 @@ fn kind_name(k: kb.keyboard.CandidateKind) -> str {
 /// language code/tag/name.
 fn dict_config(data_dir: str, q: str) -> Option<(str, str, kb.lang.Lang)> needs { std.sys.Fs } {
     match kb.lang.parse_code(q) {
-        .Some(.Ru) => return .Some((std.path.join(data_dir, "ru_swipe_frequency.txt"), kb.text.RU_ALPHABET, .Ru)),
-        .Some(.En) => return .Some((std.path.join(data_dir, "en_50k.txt"), kb.text.EN_ALPHABET, .En)),
+        .Some(.Ru) => return .Some((std.path.join(data_dir, "ru_frequency.txt"), kb.text.RU_ALPHABET, .Ru)),
+        .Some(.En) => return .Some((std.path.join(data_dir, "en_frequency.txt"), kb.text.EN_ALPHABET, .En)),
         .None => {}
     }
     let ls = kb.languages.load_registry(data_dir) catch {

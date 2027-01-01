@@ -53,10 +53,10 @@ test "noise offsets are deterministic and keep the requested radius" {
 
 test "touch-noise sweep reports preserve and correction rates for RU and EN" {
     provide { std.sys.Host } {
-        let ru = kb.keyboard.load("data", sweep_defaults())?
+        let ru = kb.keyboard.load("fixtures/mini", sweep_defaults())?
         kb.keyboard.set_language(mut ru, .Ru)
         kb.keyboard.set_incognito(mut ru, true)
-        let en = kb.keyboard.load("data", sweep_defaults())?
+        let en = kb.keyboard.load("fixtures/mini", sweep_defaults())?
         kb.keyboard.set_language(mut en, .En)
         kb.keyboard.set_incognito(mut en, true)
         let all = curated_cases()

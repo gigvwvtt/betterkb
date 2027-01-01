@@ -18,7 +18,7 @@ added this file were the offline self-tests listed at the end.
 | Maestro pilot | `maestro test --config e2e/maestro/config.yaml e2e/maestro`; safe wrapper `python3 tools/maestro_e2e.py --serial <id> [--apk <apk>] [--flow <name>] [--tag <tags>]` | Pilot YAML flows for debug-screen smoke, RU typing/candidates, emoji split/row search, clipboard pro, quick actions/settings and candidate popover. Uses `DebugActivity` only (debug APK); the wrapper starts it via `am start -n` and drives the keyboard canvas and debug-panel scroll with element-relative points/swipes. The wrapper reuses the phone backup/restore helpers, runs Maestro with `ANDROID_SERIAL`, streams output, and has `--self-test` with fake adb. See [e2e/README.md](../e2e/README.md) for setup and Maestro limits (no multi-touch, no hold-before-drag). `.github/workflows/android-e2e.yml` is manual-dispatch only (run before a release), on free `ubuntu-24.04` with the API 35 `google_apis` x86_64 emulator and ARM translation. |
 | Engine/CLI perf | `python3 tools/bench_engine.py --self-test`; `python3 tools/ci/bench_trend.py --self-test`; full run in [benchmarks.md](benchmarks.md) | Benchmark harness, baseline gate and trend comparison (`engine.*`, `interaction.*`, `android.*`, `p/z/c/r/f`, tap metrics); CI runs `--self-test`, manual dispatch runs report-only gate and trend, optional threshold gate with `compare_ref` + `threshold_pct`. |
 | Eval scorecard/goldens | `blood test` (includes `pkg/kb/eval/*_tests.blood`); CLI `betterkb eval report [--json]`, `betterkb eval golden [--update]`, `betterkb eval timing`; CI `smoke_cli.py` runs `eval golden` and `eval report --json` | Unified RU/EN scorecard across autocorrect, swipe, touch-noise gate, candidate prefixes and learned next-word; golden snapshot check/update; in-process cold/warm load timing approximation. See [Evaluation scorecards, golden snapshots and noise sweeps](#evaluation-scorecards-golden-snapshots-and-noise-sweeps). |
-| CI | `.github/workflows/ci.yml` jobs `check`, `android`, `gate`; `.github/actions/setup-blood`, `.github/actions/setup-android`; `.github/workflows/android-e2e.yml` | `blood check/test/lint`, tool self-tests (including `bench_trend.py --self-test`, `gen_morphology_data.py --self-test`, `maestro_e2e.py --self-test`), offline `gen_morphology_data.py --verify` (manifest/output/license hashes), CLI smoke (including eval golden/report) and perf, APK build, APK public-asset assertion, JUnit. Maestro e2e runs only on manual dispatch before a release, on free GitHub-hosted `ubuntu-24.04` with API 35 `google_apis` x86_64 emulator and ARM translation, followed by `connectedDebugAndroidTest`. |
+| CI | `.github/workflows/ci.yml` jobs `check`, `android`, `gate`; `.github/actions/setup-blood`, `.github/actions/setup-android`; `.github/workflows/android-e2e.yml` | `blood check/test/lint`, tool self-tests (including `bench_trend.py --self-test`, `gen_morphology_data.py --self-test`, `maestro_e2e.py --self-test`), offline `gen_morphology_data.py --verify` (manifest/output/license hashes), CLI smoke on `fixtures/mini/` with a separate staged-public-data check, eval golden/report and perf, APK build, APK public-asset assertion, JUnit. Maestro e2e runs only on manual dispatch before a release, on free GitHub-hosted `ubuntu-24.04` with API 35 `google_apis` x86_64 emulator and ARM translation, followed by `connectedDebugAndroidTest`. |
 
 `--scenario all` runs `launcher` + `start` + `type` + `swipe` + `delete` +
 `settings` + `hold` + `actions` + `ime`. `ime` is skipped on devices that cannot
@@ -41,7 +41,7 @@ scenario; **partial** = engine/helper tested but UI/device wiring is manual;
 | RU ЙЦУКЕН / EN QWERTY layouts, symbols/numbers modes, phonetic RU layout | Blood `layout.blood` tests (`ru_phonetic` arrange), `main_tests.blood` multilingual helpers | Visual layout check on phone (existing screenshots in `docs/screenshots/`) | No e2e check for `lang`/`phonetic`/mode switching; planned debug controls to switch language, layout and mode. |
 | Tap typing, auto-capitalization, Shift/Caps, accents | Blood `typing_tests.blood` (`autocaps...`, `accent insertion`, `set_shift...`), `main_tests.blood`; JUnit `KeyboardGeometryTest` hit-test transform | `android_e2e` `type`: types `привет` via adb taps; `hold` picks `?` from punctuation hold panel | Accent long-press, Caps cycle and phonetic typing are not e2e; planned debug tap/hold helpers. |
 | Key hit testing and dead zones | JUnit `KeyHitTest` (row/column gaps, edges, panel filtering, far outside), `KeyProximityGridTest` (grid parity with brute force), `KeyHitCacheTest` (layout/size invalidation); Blood `spatial_gate_tests.blood` (grid parity and cache invalidation); instrumentation `SideSwipeAndDeadZoneTest` (tap in a row gap types nearest key) | Real-thumb gap accuracy manual | Canvas gaps are resolved by nearest-key fallback; no Maestro coordinate check for every key cell. |
-| Autocorrect, `typo_guard`, `auto_yo`, `auto_learn`, backspace undo, punctuation-after-autocorrect | Blood `typing_tests.blood`, `editing_tests.blood` (`auto_correct`, `backspace_undo...`, `autocorrect_after_punctuation...`), `state_tests.blood`, `spatial_gate_tests.blood` (touch-noise gate and proximity grid), `spatial_noise_eval_tests.blood` (RU/EN noise sweep) | `android_e2e` `type`: `веером` + space becomes `вечером` | No e2e toggle matrix for each setting; planned debug toggles + scenario expansion. |
+| Autocorrect, `typo_guard`, `auto_yo`, `auto_learn`, backspace undo, punctuation-after-autocorrect | Blood `typing_tests.blood`, `editing_tests.blood` (`auto_correct`, `backspace_undo...`, `autocorrect_after_punctuation...`), `autocorrect_calibration_tests.blood` (calibrated confidence, rival margin, gates, debug log/metrics), `user_fixed_tests.blood` (session user-fixed spellings across backspace, side-flick, revert, toggle and candidate picks), `state_tests.blood`, `spatial_gate_tests.blood` (touch-noise gate and proximity grid), `spatial_noise_eval_tests.blood` (RU/EN noise sweep) | `android_e2e` `type`: `веером` + space becomes `вечером` | No e2e toggle matrix for each setting; planned debug toggles + scenario expansion. |
 | Morphology/guard protection RU/EN | Blood `pkg/kb/morphology/morphology.blood` (rule/lexicon parsing, malformed/empty pack no-op, BKMS filter, RU/EN possessive/contraction/inflection/particle/hyphen/ё positives, typo negatives, same-stem typo correction allow); `pkg/kb/keyboard/tests/morphology_guard_tests.blood` (loaded pack, custom mini packs, missing-pack fallback, log `gate="morphology_guard"`); `tools/gen_morphology_data.py --self-test` and `--verify` in CI `check` | None (pure engine guard; covered by Blood + CI data verify) | Public pack is pruned/strict-permissive only; no full morphological generator and no Q6/context LM; startup cost tracked via CI latency/bench |
 | Smart space, double-space period, multiple-space punctuation | Blood `typing_tests.blood`, `editing_tests.blood` (`multiple space punctuation...`, `smart_space`), `swipe_tests.blood` | Manual keyboard check | Not in `android_e2e`; planned debug typing scenario with toggles. |
 | Current-word/next-word candidates, emoji suggestions, lazy 20-candidate expansion | Blood `typing_tests.blood`, `state_tests.blood` (`common Russian prefix expands candidates to 20 on demand`), `swipe_tests.blood` (EN next-word), `editing_tests.blood` | `android_e2e` `type`: deferred candidate log + vertical flick changes `прив`; candidate strip visually checked | Emoji candidate UI, lazy expansion popover, 3-slot visual check not e2e; planned debug candidate-strip snapshot/control. |
@@ -57,7 +57,8 @@ scenario; **partial** = engine/helper tested but UI/device wiring is manual;
 
 | Area / user-facing surface | Automated evidence (current) | Device-only / manual | Gaps and planned debug controls |
 |---|---|---|---|
-| Settings shell, search, categories, test input field | `android_e2e` `settings`: scrolls and checks category/test-field titles (`Проверка ввода`, `Языки`, `Вид`, `Настройка вида`, `Жесты`, `Набор`, `Словарь`, `Звук`, plus legacy titles) and finds the EditText; JUnit `SettingsFilterTest` checks customization search matching | Search filtering and actual toggling UI manual | Only title presence is asserted, not preference changes; planned debug settings dump/control hooks. |
+| Settings shell, search, categories, test input field | `android_e2e` `settings`: scrolls and checks category/test-field titles (`Проверка ввода`, `Языки`, `Вид`, `Настройка вида`, `Жесты`, `Набор`, `Тюнинг`, `Словарь`, `Звук`, plus legacy titles) and finds the EditText; JUnit `SettingsFilterTest` checks customization search matching | Search filtering and actual toggling UI manual | Only title presence is asserted, not preference changes; planned debug settings dump/control hooks. |
+| Settings tuning category, presets and reset | Blood `pkg/kb/keyboard/tests/tuning_tests.blood` (catalog/bounds/presets/persistence/tuner), FFI `app/betterkb-mobile/tests/tuning_tests.blood`, JUnit `TuningSettingsTest` (19-key catalog, defaults, Strict/Balanced/Relaxed presets, reset, detectPreset, event lines/metrics, clipboard_suggestions removed from UI/presets/catalog), `TuningBackendTest` (`TuningCatalog`/`TunerStatus` parsing and Engine tuning state), `SettingsFilterTest`; debug log `ev=tuning.preset`/`ev=tuning.reset` with `state.tuning.*` metrics; docs [tuning.md](tuning.md) | Choosing presets/reset and observing toasts/state on device manual | No device e2e for preset changes; settings dump hook planned. |
 | Customization screen (`CustomizationActivity`) | JUnit `CustomizationPagerTest`, `KeyboardFontsTest`, `KeyboardTextSizeTest`, `KeySurfaceStyleTest`, `KeyHintsTest`, `IconStyle`/`KeyboardIcons` checks; `FeaturePolicyTest`; `android_e2e` `actions` opens screen via Themes quick action and checks title/controls | Live typing preview, theme swipe cards, font/icon/key text size/size changes, transparent-keys and key-hints chips and back/Done navigation manual | `CustomizationActivity` embeds real `KeyboardView`; device smoke pending CI/emulator |
 | `language`, `phonetic` | Blood engine language switch and phonetic layout tests; C ABI `engine_tests.blood` switches language | Settings UI toggle manual | No e2e UI switch; planned debug language/phonetic controls. |
 | `keyboard_size` (`XXS..XXL`) | JUnit `KeyboardSizeTest`, `KeyboardGeometryTest`; `android_e2e` self-test covers size-factor geometry and `keyboard_size_factor()` reads prefs | Visual size check on phone | No device visual regression; planned debug size selector. |
@@ -91,6 +92,7 @@ experimental flags through `FeaturePolicy` (`BuildConfig.DEBUG == false`).
 | Feature / legacy key | Release behavior | Debug behavior / toggle | User-facing setting | Tests/docs |
 |---|---|---|---|---|
 | `slide_modifiers` | normal setting, default ON | debug checkbox in DebugActivity | Жесты → Слайд с Shift или ?123 | Blood `toggle_tests`; `docs/android.md` |
+| `clipboard_suggestions` (compatibility key) | retained in persisted settings state, no UI toggle and no runtime consumer | removed from Settings, Tuning catalog and presets | none | JUnit `TuningSettingsTest` asserts it is not exposed; Blood settings key-parity test keeps state compatibility |
 | `flag_clipboard_pro` (legacy key) | always-on stable behavior (pin/expiry/timestamps/swipe clear keeps pinned); persisted flag ignored in Java | no debug toggle; debug settings/panel controls | none (clipboard panel is product UI) | Blood `editing_tests` expiry/pin always-on, `clipboard_tests`, `json_tests`, JUnit `ClipboardPanelStateTest`; e2e `clipboard.yaml` |
 | `flag_candidate_popover` (legacy key) | always-on long-press popover | no debug toggle; debug action `Popover` | none (candidate long-press) | Blood `state_tests` 20-candidate expansion; Java `CandidatePopoverDialog`/`KeyboardTouchRouter`; e2e `candidates_popover.yaml` |
 | `flag_one_handed` (legacy key) | always-on two-finger dock; side selector visible | debug side buttons in DebugActivity | Вид → Сторона клавиатуры одной рукой (`off/left/right`) | JUnit `TwoFingerGestureTest`, instrumentation `TwoFingerMotionTest`; e2e `quick_actions_settings.yaml` |
@@ -134,6 +136,7 @@ experimental flags through `FeaturePolicy` (`BuildConfig.DEBUG == false`).
 | `smart_space` | Набор; on | Blood `typing_tests`/`editing_tests` smart-space toggle; no UI e2e. |
 | `backspace_undo_autocorrection` | Набор; off | Blood `editing_tests` backspace undo; no UI e2e. |
 | `incognito` | Набор; off | Blood `state_tests`/`engine_tests`; debug checkbox + toast manual. |
+| `clipboard_suggestions` | compatibility key only; no UI location | Blood settings state/default tests; JUnit `TuningSettingsTest` asserts no UI toggle/preset/catalog entry. |
 | Dictionary actions (`open_dictionary`, `dictionary_add/remove/block/unblock`) | Словарь | Blood dictionary/blocking/removal tests; e2e `settings` checks category title only. |
 | `sound`, `vibrate`, `sound_volume` | Звук; true/true/60 | Java `KeyboardFeedback` prefs; device-only audio/vibration, gap. |
 | `flag_haptic_ticks` (normal UI key `haptic_ticks`) | Звук → Тактильные тики; off | JUnit `HapticSettingsTest`; device haptic feel manual. |
@@ -142,12 +145,13 @@ experimental flags through `FeaturePolicy` (`BuildConfig.DEBUG == false`).
 
 ## Evaluation scorecards, golden snapshots and noise sweeps
 
-The `pkg/kb/eval` modules own the local evaluation data and reporting. All
-fixtures are authored in this repo or synthesised from the repo's own
-public frequency dictionaries, Q6 models and layouts (`data/public/ru_frequency.txt`,
-`data/public/en_frequency.txt`, `data/public/q6/q6_ru.bin`,
-`data/public/q6/q6_en.bin`, RU/EN layouts). No third-party typo corpora,
-wordlists, gesture traces or GPL fixtures are copied.
+The `pkg/kb/eval` modules own the local evaluation data and reporting. Test
+fixtures are authored in this repo or synthesised from the repo's own synthetic
+corpus (`fixtures/mini/`) and public frequency dictionaries/layouts
+(`data/public/ru_frequency.txt`, `data/public/en_frequency.txt`, RU/EN
+layouts). Dev/golden/noise/spatial modules load `fixtures/mini/`; the rank-band
+held-out split and swipe replay tests load `data/public/`. No third-party typo
+corpora, wordlists, gesture traces or GPL fixtures are copied.
 
 | Module | Responsibility |
 |---|---|
@@ -158,7 +162,7 @@ wordlists, gesture traces or GPL fixtures are copied.
 | `nextword_eval.blood` | Learned next-word ranking scorecard over authored RU/EN pairs. |
 | `unified_scorecard.blood` | One-page text table and `betterkb.eval.unified.v1` JSON with per-language/per-family pass and protection rates. |
 | `timing.blood` | In-process `kb.keyboard.load`/`load_lazy` cold-first/warm-median samples, clearly labelled as load approximations, not IME-window or device numbers. |
-| `golden.blood`, `golden_snapshots.blood` | Snapshot builders for autocorrect, candidate rows, swipe top-3, next-word and spatial gate outputs, plus check/update plumbing. |
+| `golden.blood`, `golden_snapshots.blood` | Snapshot builders for autocorrect, candidate rows, swipe top-3, next-word and spatial gate outputs over `fixtures/mini/`, plus check/update plumbing. |
 
 Fixtures live in `pkg/kb/eval/fixtures/`:
 
@@ -172,6 +176,12 @@ Fixtures live in `pkg/kb/eval/fixtures/`:
   (`id`, `lang`, `word`, `variant`, `seed`, `expected`); tests regenerate the
   same synthetic traces through `swipe_trace_for` and replay production decode
   and ranking.
+
+The synthetic fixture corpus lives in `fixtures/mini/` (see
+`fixtures/mini/README.md` and `fixtures/mini/manifest.json`). It is authored
+MIT data with controlled counts, tiny model/archive binaries, emoji and table
+fixtures; tests refer to it by relative path and CI never requires the optional
+private profile directory.
 
 Commands (from the repository root):
 

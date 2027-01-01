@@ -9,8 +9,8 @@
   "files": [
     {
       "path": "README.md",
-      "bytes": 2403,
-      "sha256": "740dbf12e54cbea4a2c0eaea2abea62de4c8e6175a88e7ae967a89a2cf933f12"
+      "bytes": 2287,
+      "sha256": "be68defbf94098e3684dac649ee0ca4f6e99e187674d06faaa722d40e19b5d06"
     },
     {
       "path": "accents.tsv",
@@ -149,8 +149,8 @@
     },
     {
       "path": "ru_frequency.txt",
-      "bytes": 4823,
-      "sha256": "5808956a43eca392187d1d8323e26885b59e51bb6faef4b63c62ad8fc386c9bc"
+      "bytes": 4993,
+      "sha256": "3e60c718c88ec963a7f8667dcf5744f1900fae68d16bd2fc4f3062459bd581d1"
     },
     {
       "path": "ru_next_words.bin",

@@ -233,7 +233,7 @@ test "fixture theme catalog is complete, original-path-free and licensed" {
         let d = ts.default_theme()
         assert d.key == "fresh" && d.name == "Fresh" && d.catalog_key == "fresh"
         assert ts.find("Midnight") is .None
-        assert ts.find("FleksyPlain01") is .None
+        assert ts.find("LegacyPlain01") is .None
         let cham_text = std.sys.Fs.read_text("fixtures/mini/chameleon.tsv")?
         let cham = kb.themes.parse_chameleon(cham_text)
         assert cham.len() == 3

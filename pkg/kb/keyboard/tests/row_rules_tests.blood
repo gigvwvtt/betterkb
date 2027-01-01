@@ -1,6 +1,6 @@
 namespace kb.keyboard
 
-// Integration tests for Wave row_logic rules wired through keyboard/row_rules:
+// Integration tests for candidate row_logic rules wired through keyboard/row_rules:
 // enforce (learned-choice, junk-alt, deleted), context_choice, entry_in_text /
 // with_text_spelling, plus swipe/history/logging/blocked interplay.
 

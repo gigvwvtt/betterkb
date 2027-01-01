@@ -50,7 +50,7 @@ python3 tools/bench_engine.py ./build/betterkb --repeats 7 \
 | `next_word_prediction` | обновление next-word кандидатов после `я ` | 30 |
 | `nextword_predict_ru` | `NextWords.predict` для `я ` | 30 |
 | `nextword_model_next` | `NextModel.next` для `я ` | 100 |
-| `nextword_load_ru` | загрузка опциональной русской next-word модели из локального каталога данных, если она есть | 1 |
+| `nextword_load_ru` | загрузка минимальной русской next-word модели из `fixtures/mini/` | 1 |
 | `emoji_search` | поиск эмодзи по `heart`, лимит 20 | 100 |
 | `emoji_load_index` | разбор `emoji_keywords.tsv` | 3 |
 | `dictionary_load_ru`, `dictionary_load_en` | загрузка частотных словарей | по 1 |

@@ -1,6 +1,6 @@
 namespace kb.text
 
-/// Russian alphabet in the order used by Fleksy's Russian swipe engine:
+/// Russian alphabet order used by the Russian swipe engine:
 /// 33 letters, with `ё` at index 6 (after `е`).
 pub const RU_ALPHABET: str = "абвгдеёжзийклмнопрстуфхцчшщъыьэюя"
 
@@ -604,7 +604,7 @@ pub fn is_whitespace(s: str) -> bool {
     true
 }
 
-/// "Separator" test from WaveHistory: whitespace, punctuation, emoji, etc.
+/// Separator detection: whitespace, punctuation, emoji, etc.
 pub fn is_separator_cp(c: u32) -> bool {
     if is_ws_cp(c) {
         return true

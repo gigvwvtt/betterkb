@@ -42,7 +42,7 @@ fn append_autocorrect(mut out: str, mut k: kb.keyboard.Keyboard, c: EvalCase) {
 }
 
 pub fn golden_autocorrect_text() -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
-    let k = kb.keyboard.load("data", sweep_settings())?
+    let k = kb.keyboard.load("fixtures/mini", sweep_settings())?
     kb.keyboard.set_incognito(mut k, true)
     let out = "# golden: autocorrect (production commit_current_word over local corpus)\n"
     for c in curated_cases() {
@@ -70,7 +70,7 @@ fn append_candidate_probe(mut out: str, mut k: kb.keyboard.Keyboard, lang: kb.la
 }
 
 pub fn golden_candidates_text() -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
-    let k = kb.keyboard.load("data", sweep_settings())?
+    let k = kb.keyboard.load("fixtures/mini", sweep_settings())?
     kb.keyboard.set_incognito(mut k, true)
     let out = "# golden: candidate rows (fast and expanded) over fixed prefixes\n"
     append_candidate_probe(mut out, mut k, .Ru, "прив")
@@ -95,8 +95,8 @@ fn append_swipe_group(mut out: str, lang: str, category: str, d: kb.dictionary.D
 }
 
 pub fn golden_swipe_text() -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
-    let ru = kb.dictionary.load_file("data/ru_swipe_frequency.txt", .Ru)?
-    let en = kb.dictionary.load_file("data/en_50k.txt", .En)?
+    let ru = kb.dictionary.load_file("fixtures/mini/ru_frequency.txt", .Ru)?
+    let en = kb.dictionary.load_file("fixtures/mini/en_frequency.txt", .En)?
     let rl = kb.layout.layout(.Ru)
     let el = kb.layout.layout(.En)
     let sl_ru = match kb.swipe.layout_from_keys(rl.keys.view_of(), kb.text.RU_ALPHABET) {
@@ -128,7 +128,7 @@ pub fn golden_nextword_text() -> str needs { std.sys.Fs } fails { std.sys.IoErro
     let after_my_s = join_words(after_my.view_of(), "|")
     out.push("nextword\tlearned_after_ya\t${after_ya_s}\n")
     out.push("nextword\tlearned_after_my\t${after_my_s}\n")
-    let nw = kb.nextword.NextWords.load("data/ru_next_words.bin")
+    let nw = kb.nextword.NextWords.load("fixtures/mini/ru_next_words.bin")
     let empty: Set<str> = Set.new()
     match nw.predict("я ", false, false, empty) {
         .Some(ws) => {
@@ -137,7 +137,7 @@ pub fn golden_nextword_text() -> str needs { std.sys.Fs } fails { std.sys.IoErro
         }
         .None => out.push("nextword\tmodel_ru_after_ya\t<none>\n")
     }
-    let k = kb.keyboard.load("data", sweep_settings())?
+    let k = kb.keyboard.load("fixtures/mini", sweep_settings())?
     kb.keyboard.set_incognito(mut k, true)
     kb.keyboard.set_language(mut k, .Ru)
     k.editor.set_text("я ")
@@ -173,7 +173,7 @@ fn gate_trace(mut k: kb.keyboard.Keyboard, lang: kb.lang.Lang, word: str, radius
 }
 
 pub fn golden_spatial_gate_text() -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
-    let k = kb.keyboard.load("data", sweep_settings())?
+    let k = kb.keyboard.load("fixtures/mini", sweep_settings())?
     kb.keyboard.set_incognito(mut k, true)
     let out = "# golden: spatial gate touch-noise sweep\n"
     for level in noise_levels() {

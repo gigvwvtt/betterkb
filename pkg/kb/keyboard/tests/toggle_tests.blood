@@ -440,7 +440,7 @@ test "space in letters mode keeps mode autocorrect and double-space" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         for c in "веером".chars() {
             let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
@@ -457,7 +457,7 @@ test "space in letters mode keeps mode autocorrect and double-space" {
         assert kb.keyboard.text_of(k) == "вечером привет. "
         assert k.mode == .Letters
 
-        let k2 = kb.keyboard.load("data", st)?
+        let k2 = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k2, .En)
         for c in "helllo".chars() {
             let _ = kb.keyboard.tap_key(mut k2, std.text.from_scalar(c))
@@ -473,7 +473,7 @@ test "space in letters mode keeps mode autocorrect and double-space" {
         assert kb.keyboard.text_of(k2) == "hello world. "
         assert k2.mode == .Letters
 
-        let k3 = kb.keyboard.load("data", st)?
+        let k3 = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k3, .Ru)
         kb.keyboard.set_mode(mut k3, .NumberPad)
         let _ = kb.keyboard.tap_key(mut k3, "space")

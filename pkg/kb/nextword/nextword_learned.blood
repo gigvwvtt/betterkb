@@ -35,7 +35,7 @@ pub struct LearnedUndo {
 }
 
 /// Bounded adjacent-word counts with commit-clock aging, grace slots for new
-/// continuations and true per-context denominators (WaveNextLearned).
+/// continuations and true per-context denominators.
 pub struct Learned {
     pub pairs: Map<str, u64>,
     pub tick: u64,
@@ -623,7 +623,7 @@ pub fn Learned.forget(mut l: Learned, word: str) {
     }
 }
 
-/// WaveNextWords state: RNW2 model + learned pairs + ё support.
+/// Next-word state: optional binary model + learned pairs + ё support.
 pub struct NextWords {
     pub model: Option<NextModel>
     pub learned: Learned
@@ -686,7 +686,7 @@ fn add_learned(nw: NextWords, word: str, mut list: Vec<str>, limit: u64, blocked
     }
 }
 
-/// WaveNextWords.predict. `learn_now` is true when a word was just finished.
+/// Predict continuations. `learn_now` is true when a word was just finished.
 pub fn NextWords.predict(mut nw: NextWords, text: str, capitalize: bool, learn_now: bool, blocked: Set<str>) -> Option<Vec<str>> {
     if nw.model is .None {
         return .None
@@ -745,7 +745,7 @@ pub fn NextWords.yo_spelling(nw: NextWords, word: str) -> Option<str> {
     }
 }
 
-/// WaveNextWords.contextWords: up to `limit` candidate context words, lowercase.
+/// Up to `limit` candidate context words, lowercase.
 pub fn NextWords.context_words(nw: NextWords, text: str, limit: u64, blocked: Set<str>) -> Vec<str> {
     let out: Vec<str> = []
     if nw.model is .None {

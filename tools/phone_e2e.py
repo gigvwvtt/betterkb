@@ -22,7 +22,7 @@ import tempfile
 import time
 
 PKG = "ru.betterkb.mobile"
-DEFAULT_BACKUP_DIR = "/home/nbook/Projects/tmp/phone-backups"
+DEFAULT_BACKUP_DIR = os.path.join(tempfile.gettempdir(), "betterkb-phone-backups")
 STATE_FILES = (
     "shared_prefs/betterkb_ui.xml",
     "files/engine-data/state.txt",

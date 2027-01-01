@@ -68,7 +68,7 @@ test "ffi tuning catalog status set preset reset persist" {
 }
 
 test "ffi tuner is disabled by default privacy gated and reset" {
-    let h = bkb_open("data", "en")
+    let h = bkb_open("fixtures/mini", "en")
     assert h != 0u64
     assert bkb_set_setting(h, "autoCapsBox", 0) == 1u64
     let tbuf = [0u8; 4096]

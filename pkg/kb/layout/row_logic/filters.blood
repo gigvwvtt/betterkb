@@ -12,7 +12,7 @@ fn user_word(user_words: Set<str>, w: str) -> bool {
     user_words.contains_str(kb.text.cap_first(lower(w)))
 }
 
-/// inDictionary + dictionaryWord (е→ё variants) from WaveRowLogic.Lexicon.
+/// Dictionary membership and word lookup (е→ё variants).
 pub fn dictionary_word(dict: kb.dictionary.Dict, word: str) -> bool {
     if dict.contains(word) {
         return true

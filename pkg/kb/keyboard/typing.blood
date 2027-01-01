@@ -112,7 +112,7 @@ fn tap_key_impl(mut k: Keyboard, label: str) -> bool {
         return enter(mut k)
     }
     if label == "," && k.mode == .Letters && k.lang == .Ru {
-        // Russian magic key in the Wave arrangement acts as comma.
+        // Russian magic key acts as comma.
         return tap_punctuation(mut k, ",")
     }
     if kb.text.char_count(label) == 1 {
@@ -294,7 +294,7 @@ fn double_space_replacement(k: Keyboard, tb: str) -> str {
     double_space_suffix_replacement(k, prev)
 }
 
-/// Fleksy double-space punctuation behavior.
+/// Double-space punctuation behavior.
 /// - A space tap after a space immediately following a letter/digit replaces
 ///   that trailing space with `. ` (`word ` + space -> `word. `).
 /// - With `multiple_space_punct` enabled, the same rule also repeats a
@@ -328,7 +328,7 @@ fn try_double_space_punct(mut k: Keyboard) -> bool {
 
 pub fn space(mut k: Keyboard) -> bool {
     k.kept_typed = .None
-    // Fleksy returns from the symbol/number panels to letters after space.
+    // The symbol/number panels return to letters after space.
     // NumberPad stays active because it belongs to a numeric input field.
     let return_to_letters = k.mode == .Symbols || k.mode == .Numbers
     if try_double_space_punct(mut k) {

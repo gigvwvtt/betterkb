@@ -1,6 +1,6 @@
 namespace kb.learn_guard
 
-/// Port of WaveLearnGuard.java: typo protection for automatically learned
+/// Typo protection for automatically learned
 /// Russian words. A word that is not in the dictionary but has a common
 /// neighbour must be seen 3 times before it is accepted; otherwise it is
 /// treated as a likely typo and not added to the user dictionary.
@@ -39,7 +39,7 @@ pub fn is_russian_letters(word: str) -> bool {
 }
 
 /// Returns true when a newly typed unknown word may be learned. Mirrors
-/// WaveLearnGuard.onLearnedChanged: with typo_guard on, Russian words of
+/// On learned change: with typo_guard on, Russian words of
 /// length >= 3 that exist in no dictionary but have a common neighbour are
 /// counted and suppressed for the first KEEP_AFTER - 1 occurrences.
 pub fn allow_learn(mut g: LearnGuard, word: str, dict: kb.dictionary.Dict, blocked: kb.blocked.Blocked, typo_guard: bool, russian: bool) -> bool {
@@ -68,7 +68,7 @@ pub fn allow_learn(mut g: LearnGuard, word: str, dict: kb.dictionary.Dict, block
     n >= KEEP_AFTER
 }
 
-/// Words that WaveLearnGuard.sweep would forget: learned entries that are
+/// Words that sweep would forget: learned entries that are
 /// not in the dictionary, have a common neighbour and were seen < 3 times.
 pub fn sweep_candidates(g: LearnGuard, learned: [str], dict: kb.dictionary.Dict, user_words: Set<str>) -> Vec<str> {
     let out: Vec<str> = []

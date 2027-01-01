@@ -71,15 +71,21 @@ python3 tools/gen_morphology_data.py --verify
 ```
 
 Каталог данных для desktop CLI задаётся переменной `BETTERKB_DATA`, затем
-поиском `data` или `../../data`. Файлы должны лежать в корне этого каталога:
-`ru_frequency.txt`, `en_frequency.txt`, `emojis.json`, `emoji_keywords.tsv`,
-`emoji_rules.tsv`, `accents.tsv`, `extensions.tsv`, `languages.tsv`,
-`lang_packs.txt`, `ru_engine_junk.txt`, `themes.tsv`, `chameleon.tsv`,
-`fonts/`, `open_morphology/`, `q6_ru.bin`, `q6_en.bin`. Android staging
-собирает эту раскладку автоматически. Для локального desktop-запуска можно
-собрать такой каталог из `data/public`, `data/public/q6`, `data/open_morphology`
-и открытых тем/шрифтов либо указать `BETTERKB_DATA` на подготовленный
-каталог.
+подготовленным каталогом `data` или `../../data`, затем fallback на
+`data/public` или `../../data/public`. Подготовленный каталог содержит файлы в
+корне: `ru_frequency.txt`, `en_frequency.txt`, `emojis.json`,
+`emoji_keywords.tsv`, `emoji_rules.tsv`, `accents.tsv`, `extensions.tsv`,
+`languages.tsv`, `lang_packs.txt`, `ru_engine_junk.txt`, `themes.tsv`,
+`chameleon.tsv`, `fonts/`, `open_morphology/`, `q6_ru.bin`, `q6_en.bin`.
+Android staging и CI package собирают эту раскладку из `data/public`,
+`data/public/q6`, `data/open_morphology`, `data/themes.tsv`,
+`data/chameleon.tsv`, `data/fonts` и `data/licenses`. Для локального запуска
+соберите её в `build/data` и укажите `BETTERKB_DATA` на этот каталог.
+
+Тесты используют синтетический корпус `fixtures/mini/` (см.
+`fixtures/mini/README.md` и `fixtures/mini/manifest.json`) и публичный пак
+`data/public/` для полноразмерных проверок; приватные данные не коммитятся и
+не требуются в CI.
 
 ## Автотесты и проверки
 
@@ -215,7 +221,7 @@ pinned Tatoeba экспорта. Порядок действий, конфигу
 - Рабочая ветка разработки: `dev`. Pull request'ы открываются в `dev`.
 - `.github/workflows/ci.yml` запускается на PR в `dev`, push в `dev` и
   `workflow_dispatch` при изменениях в `pkg/**`, `app/**`, `data/**`,
-  `mobile/**`, `tools/**`, `docs/**`, `e2e/**`, `workspace.blood`,
+  `fixtures/**`, `mobile/**`, `tools/**`, `docs/**`, `e2e/**`, `workspace.blood`,
   `.github/workflows/*.yml` или `.github/actions/**`.
 - Jobs: `check` выполняет `blood check/test/lint`, JNI signature parity,
   self-test инструментов, `gen_morphology_data.py --verify`, сборку CLI,

@@ -1,7 +1,6 @@
 namespace kb.settings
 
-/// Port of WaveSettings.java keys/defaults plus Fleksy typing preferences
-/// restored by WaveTypingDefaults.migrate and the offline-build switch.
+/// Keyboard setting keys/defaults, typing preferences and the offline-build switch.
 @derive(Copy, Eq)
 pub enum ShiftState { Off, Single, CapsLock }
 
@@ -75,7 +74,7 @@ pub fn defaults() -> Settings {
     }
 }
 
-/// WaveTypingDefaults.migrate: restore autoCapsBox, swipeLeft, holdSwipeDelete.
+/// Restore autoCapsBox, swipeLeft and holdSwipeDelete defaults.
 pub fn migrate_typing_defaults(mut s: Settings) -> Settings {
     if !s.migrated_defaults {
         s.auto_caps = true
@@ -86,7 +85,7 @@ pub fn migrate_typing_defaults(mut s: Settings) -> Settings {
     s.clone()
 }
 
-/// Map legacy Wave/Fleksy setting aliases to the canonical field key.
+/// Map legacy setting aliases to the canonical field key.
 /// Returns an empty string for unknown keys.
 fn canonical_bool_key(key: str) -> str {
     if key == "autoCapsBox" || key == "auto_caps" {
@@ -124,7 +123,7 @@ fn canonical_bool_key(key: str) -> str {
     }
 }
 
-/// WaveSettings.on(context, key) lookup by setting key.
+/// Lookup by setting key.
 pub fn Settings.on(s: Settings, key: str) -> bool {
     let canonical = canonical_bool_key(key)
     if canonical == "next_word_predictions" {
@@ -307,7 +306,7 @@ pub fn flag_keys() -> Vec<str> {
     out
 }
 
-test "defaults match WaveSettings and WaveTypingDefaults" {
+test "defaults match settings catalog" {
     let s = kb.settings.defaults()
     assert s.next_word_predictions && s.emoji_suggestions && s.clipboard_suggestions
     assert s.context_model

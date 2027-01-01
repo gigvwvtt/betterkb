@@ -7,7 +7,7 @@ from phone_e2e import (Adb, AdbError, FakeAdb, PKG, backup_files,
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 E2E_DIR = os.path.join(ROOT, "e2e", "maestro")
 CONFIG = os.path.join(E2E_DIR, "config.yaml")
-DEFAULT_BACKUP_DIR = "/home/nbook/Projects/tmp/maestro-backups"
+DEFAULT_BACKUP_DIR = os.path.join(tempfile.gettempdir(), "betterkb-maestro-backups")
 
 
 def selected_targets(args):

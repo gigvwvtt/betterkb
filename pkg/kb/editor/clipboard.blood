@@ -1,9 +1,9 @@
 namespace kb.editor
 
-// Clipboard history ring (WaveClipboard port): dedupe, pinning, expiry and clearing.
+// Clipboard history ring: dedupe, pinning, expiry and clearing.
 
 // ---------------------------------------------------------------------------
-// Clipboard history (WaveClipboard)
+// Clipboard history
 
 pub const CLIP_TTL_MS: i64 = 86400000
 

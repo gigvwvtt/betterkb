@@ -175,8 +175,8 @@ test "StdLog adapter records failed span status and nested span parent context" 
 test "keyboard log_event_std matches legacy log_event output" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
-        let k_old = kb.keyboard.load("data", st)?
-        let k_new = kb.keyboard.load("data", st)?
+        let k_old = kb.keyboard.load("fixtures/mini", st)?
+        let k_new = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.enable_log(mut k_old, .Debug, 32)
         kb.keyboard.enable_log(mut k_new, .Debug, 32)
         kb.keyboard.log_event(mut k_old, .Info, "state", "language.change", [

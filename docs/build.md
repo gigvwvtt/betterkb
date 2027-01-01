@@ -69,8 +69,9 @@ cd ../..
 CLI ищет каталог данных в таком порядке:
 
 1. переменная окружения `BETTERKB_DATA`;
-2. каталог `data` в текущей рабочей папке;
-3. каталог `../../data`.
+2. подготовленный каталог `data` в текущей рабочей папке;
+3. fallback на `data/public`;
+4. каталог `../../data` или `../../data/public`.
 
 В корне каталога данных должны лежать файлы в публичных именах:
 `ru_frequency.txt`, `en_frequency.txt`, `emojis.json`, `emoji_keywords.tsv`,
@@ -78,8 +79,11 @@ CLI ищет каталог данных в таком порядке:
 `lang_packs.txt`, `ru_engine_junk.txt`, `themes.tsv`, `chameleon.tsv`,
 `fonts/`, `open_morphology/`, `q6_ru.bin`, `q6_en.bin`. Канонические файлы
 пакета лежат в `data/public/`, `data/public/q6/` и `data/open_morphology/`.
-Android staging собирает плоскую раскладку автоматически; для desktop можно
-подготовить каталог из этих файлов и указать его в `BETTERKB_DATA`.
+Android staging и CI package собирают плоскую раскладку автоматически; для
+desktop можно подготовить каталог из этих файлов, например:
+`build/data` = `data/public/.` + `data/public/q6/.` + `data/open_morphology` +
+`data/themes.tsv` + `data/chameleon.tsv` + `data/fonts` + `data/licenses`, и
+указать его в `BETTERKB_DATA`.
 
 Проверка публичного пакета и оценок:
 

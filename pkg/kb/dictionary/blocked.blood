@@ -1,7 +1,7 @@
 namespace kb.blocked
 
-/// Port of WaveBlockedWords.java: user-blocked words and the built-in list of
-/// junk tokens that Fleksy's Russian engine emits but users cannot normally
+/// User-blocked words and the built-in list of
+/// junk tokens that the Russian engine emits but users cannot normally
 /// select. Junk tokens stay visible when the user explicitly added the word.
 pub struct Blocked {
     pub set: Set<str>,

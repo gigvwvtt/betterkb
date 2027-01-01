@@ -2,7 +2,7 @@ namespace kb.nextword
 
 /// Context extraction from a text prefix (two Russian words before the cursor).
 /// Returns (prev2, prev1); each is None at a sentence boundary, or Some("\0")
-/// when a non-Russian token is found (matching WaveNextModel.context).
+/// when a non-Russian token is found.
 pub fn context(text: str) -> (Option<str>, Option<str>) {
     let cs = kb.text.to_chars(text)
     let p2: Option<str> = .None
@@ -71,7 +71,7 @@ priv fn slice_chars(cs: [u32], start: u64, end: u64) -> str {
 }
 
 /// Extract the last two Russian words after the last sentence break.
-/// Port of WaveNextModel.predictionContext.
+/// Prediction context helper.
 pub fn prediction_context(text: str) -> (Option<str>, Option<str>) {
     let cs = kb.text.to_chars(text)
     let n = cs.len()

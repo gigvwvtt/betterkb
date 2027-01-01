@@ -1,6 +1,6 @@
 namespace kb.jet
 
-// Parser for Fleksy's FLsa `.jet` resource archives.
+// Parser for legacy binary resource archive fixtures.
 //
 // Layout (all integers little-endian):
 //   offset 0:  "FLsa"

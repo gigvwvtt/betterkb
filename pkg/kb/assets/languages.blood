@@ -1,7 +1,7 @@
 namespace kb.languages
 
-/// One language pack entry from data/languages.tsv (all 49 Fleksy codes from
-/// data/lang_packs.txt, including the two original ru-RU/en-US packs).
+/// One language registry entry from languages.tsv (49 tags in the same order
+/// as lang_packs.txt).
 pub struct Language {
     pub tag: str
     pub code: str
@@ -82,7 +82,7 @@ pub fn Language.wildcard_alphabet(l: Language) -> bool {
 }
 
 test "parses synthetic registry rows and finds by tag/code/name" {
-    let text = "# header\nde-DE\tde\tGerman (Germany)\tqwertz\tqwe/rtz/yui\t0\tdicts/de.txt\tfrequencywords\nar-AR\tar\tArabic\t*\tابت/ثج/حخ\t1\tdicts/ar.txt\tfrequencywords\nbad line\n"
+    let text = "# header\nde-DE\tde\tGerman (Germany)\tqwertz\tqwe/rtz/yui\t0\tdicts/de.txt\tpublic\nar-AR\tar\tArabic\t*\tابت/ثج/حخ\t1\tdicts/ar.txt\tpublic\nbad line\n"
     let ls = kb.languages.parse_languages(text)
     assert ls.len() == 2
     assert ls[0].tag == "de-DE" && ls[0].code == "de" && !ls[0].rtl
@@ -96,8 +96,8 @@ test "parses synthetic registry rows and finds by tag/code/name" {
 
 test "registry covers every lang_packs tag in order and all dicts exist" {
     provide { std.sys.Host } {
-        let ls = kb.languages.load_registry("data")?
-        let packs_text = std.sys.Fs.read_text("data/lang_packs.txt")?
+        let ls = kb.languages.load_registry("fixtures/mini")?
+        let packs_text = std.sys.Fs.read_text("fixtures/mini/lang_packs.txt")?
         let packs = kb.text.split_ws(packs_text)
         assert ls.len() == packs.len()
         assert ls.len() == 49
@@ -142,13 +142,17 @@ test "registry covers every lang_packs tag in order and all dicts exist" {
             } else {
                 assert !l.is_rtl()
             }
-            let path = std.path.join("data", l.dict)
-            let exists = std.sys.Fs.exists(path) catch { std.sys.IoError { .. } => false }
-            assert exists
-            if !seen.contains(l.dict) {
-                let txt = std.sys.Fs.read_text(path)?
-                assert txt.len() > 0
-                let _ = seen.insert(l.dict.clone())
+            if l.dict == "-" {
+                assert l.source == "public"
+            } else {
+                let path = std.path.join("fixtures/mini", l.dict)
+                let exists = std.sys.Fs.exists(path) catch { std.sys.IoError { .. } => false }
+                assert exists
+                if !seen.contains(l.dict) {
+                    let txt = std.sys.Fs.read_text(path)?
+                    assert txt.len() > 0
+                    let _ = seen.insert(l.dict.clone())
+                }
             }
         }
         let de = kb.languages.find_language(ls, "de-DE").unwrap_or(ls[0].clone())
@@ -159,52 +163,46 @@ test "registry covers every lang_packs tag in order and all dicts exist" {
         assert uk.code == "uk"
         assert uk.alphabet == "йцукенгшщзхїфівапролджєячсмитьбюґ"
         let ru = kb.languages.find_language(ls, "ru-RU").unwrap_or(ls[0].clone())
-        assert ru.dict == "ru_swipe_frequency.txt" && ru.source == "apk_jet"
+        assert ru.dict == "ru_frequency.txt" && ru.source == "public"
         let en = kb.languages.find_language(ls, "en-US").unwrap_or(ls[0].clone())
-        assert en.dict == "en_50k.txt" && en.source == "apk_jet"
+        assert en.dict == "en_frequency.txt" && en.source == "public"
     }
 }
 
 test "all registry dictionaries load with their registry alphabets" {
     provide { std.sys.Host } {
-        let ls = kb.languages.load_registry("data")?
+        let ls = kb.languages.load_registry("fixtures/mini")?
         let seen: Set<str> = Set.new()
         let loaded: u64 = 0
         for l in ls {
-            if seen.contains(l.dict) {
+            if l.dict == "-" || seen.contains(l.dict) {
                 continue
             }
             let _ = seen.insert(l.dict.clone())
-            let d = kb.dictionary.load_file_with_alphabet(std.path.join("data", l.dict), kb.lang.Lang.En, l.alphabet)?
-            assert d.entries.len() > 100
+            let lang = if l.code == "ru" { kb.lang.Lang.Ru } else { kb.lang.Lang.En }
+            let d = kb.dictionary.load_file_with_alphabet(std.path.join("fixtures/mini", l.dict), lang, l.alphabet)?
+            assert d.entries.len() > 0
             loaded += 1
         }
-        assert loaded == 40
+        assert loaded == 3
     }
 }
 
-test "generic dictionary loader parses de, uk, ja and ar lists" {
+test "generic dictionary loader parses fixture de and wildcard alphabets" {
     provide { std.sys.Host } {
-        let ls = kb.languages.load_registry("data")?
+        let ls = kb.languages.load_registry("fixtures/mini")?
         let de = kb.languages.find_language(ls, "de-DE").unwrap_or(ls[0].clone())
-        let dd = kb.dictionary.load_file_with_alphabet(std.path.join("data", de.dict), kb.lang.Lang.En, de.alphabet)?
-        assert dd.entries.len() > 1000
+        let dd = kb.dictionary.load_file_with_alphabet(std.path.join("fixtures/mini", de.dict), kb.lang.Lang.En, de.alphabet)?
+        assert dd.entries.len() == 5
         assert dd.contains("der") && dd.contains("und") && dd.contains("ich")
         assert dd.entries[0].first >= 0 && dd.entries[0].last >= 0
 
-        let uk = kb.languages.find_language(ls, "uk-UA").unwrap_or(ls[0].clone())
-        let du = kb.dictionary.load_file_with_alphabet(std.path.join("data", uk.dict), kb.lang.Lang.Ru, uk.alphabet)?
-        assert du.entries.len() > 1000
-        assert du.contains("не") && du.contains("і") && du.contains("що") && du.contains("привіт")
-
-        let ja = kb.languages.find_language(ls, "ja-JP").unwrap_or(ls[0].clone())
-        let dj = kb.dictionary.load_file_with_alphabet(std.path.join("data", ja.dict), kb.lang.Lang.En, ja.alphabet)?
-        assert dj.entries.len() > 100
-        assert dj.contains("何") && dj.contains("あ")
-
         let ar = kb.languages.find_language(ls, "ar-AR").unwrap_or(ls[0].clone())
-        let da = kb.dictionary.load_file_with_alphabet(std.path.join("data", ar.dict), kb.lang.Lang.En, ar.alphabet)?
-        assert da.entries.len() > 100
-        assert da.contains("في") && da.contains("من")
+        let da = kb.dictionary.load_text_with_alphabet(kb.lang.Lang.En, ar.alphabet, "في 100\nمن 90\nبيت 80\n")
+        assert da.entries.len() == 3
+        assert da.contains("في") && da.contains("من") && da.contains("بيت")
+        let ja = kb.languages.find_language(ls, "ja-JP").unwrap_or(ls[0].clone())
+        let dj = kb.dictionary.load_text_with_alphabet(kb.lang.Lang.En, ja.alphabet, "何 100\nあ 90\n")
+        assert dj.entries.len() == 2 && dj.contains("何") && dj.contains("あ")
     }
 }

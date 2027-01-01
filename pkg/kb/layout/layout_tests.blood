@@ -18,7 +18,7 @@ test "English layout has 26 unique letters and full QWERTY rows" {
     assert ac.key_by_label("@").is_some() && ac.key_by_label(".").is_some()
 }
 
-test "Russian layout matches Fleksy 31 letters without ъ and ё" {
+test "Russian layout matches 31 letters without ъ and ё" {
     let l = kb.layout.Layout.ru()
     assert l.letters().len() == 31
     let labels = ""
@@ -71,7 +71,7 @@ test "Russian layouts author unique hints for every letter" {
 
 test "for_language ru-RU applies Russian hints" {
     provide { std.sys.Host } {
-        let ls = kb.languages.load_registry("data")?
+        let ls = kb.languages.load_registry("fixtures/mini")?
         let ru = kb.languages.find_language(ls, "ru-RU").unwrap_or(ls[0].clone())
         let l = kb.layout.Layout.for_language(ru)
         let d = kb.layout.Key { id: 0, label: "?", hint: "", x: 0.0, y: 0.0, width: 1.0, height: 1.0, weight: 0.0, kind: .Action, transparent: false, keyboard_id: 0 }
@@ -95,7 +95,7 @@ test "nearest key hit testing matches center and in-key lookup" {
 
 test "for_language builds rows and includes every alphabet letter" {
     provide { std.sys.Host } {
-        let ls = kb.languages.load_registry("data")?
+        let ls = kb.languages.load_registry("fixtures/mini")?
         let de = kb.languages.find_language(ls, "de-DE").unwrap_or(ls[0].clone())
         let l = kb.layout.Layout.for_language(de)
         assert l.letters().len() >= 26
@@ -267,7 +267,7 @@ test "letter_metrics matches built layouts for every letter" {
     assert kb.layout.letter_metrics(.En, "ё") is .None
 }
 
-test "arrange_ru matches Fleksy rows and bottom controls" {
+test "arrange_ru matches Russian rows and bottom controls" {
     let l = kb.layout.arrange_ru(kb.layout.Layout.ru())
     let d = kb.layout.Key { id: 0, label: "?", hint: "", x: 0.0, y: 0.0, width: 1.0, height: 1.0, weight: 0.0, kind: .Action, transparent: false, keyboard_id: 0 }
     let shift = l.key_by_label("⇧").unwrap_or(d.clone())

@@ -1,6 +1,6 @@
 namespace kb.launcher
 
-/// Port of WaveLauncher.java's app shortcut panel (the launcher extension key).
+/// App shortcut panel (the launcher extension key).
 /// Up to six installed apps can be pinned; tapping a shortcut requests that
 /// component to be opened (on a desktop port the UI decides how to launch it).
 pub const MAX_APPS: u64 = 6

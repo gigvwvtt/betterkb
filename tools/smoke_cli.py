@@ -37,12 +37,14 @@ def main():
     r = run(binary, "dict", "ru", "привет")
     check("dict ru привет", "count:" in r.stdout, r.stdout.splitlines()[0] if r.stdout else "")
     r = run(binary, "suggest", "ru", "прив")
-    check("suggest ru прив", "привет" in r.stdout)
+    lines = [line for line in r.stdout.splitlines() if line.strip()]
+    check("suggest ru прив", bool(lines) and all(line.startswith("прив") for line in lines),
+          r.stdout.strip().replace("\n", "; "))
     r = run(binary, "autocorrect", "ru", "превет")
     check("autocorrect ru превет", "привет" in r.stdout, r.stdout.strip().replace("\n", "; "))
     r = run(binary, "autocorrect", "ru", "веером")
     check("autocorrect ru веером", "вечером" in r.stdout, r.stdout.strip().replace("\n", "; "))
-    for word in ("привет", "мама", "папа", "работа", "ад"):
+    for word in ("привет", "мама", "папа", "работа", "кот"):
         r = run(binary, "swipe", "ru", word)
         check("swipe ru " + word, word in r.stdout.lower(), r.stdout.strip().replace("\n", "; "))
     r = run(binary, "emoji", "heart")

@@ -53,8 +53,8 @@ pub fn effective_shift(k: Keyboard) -> kb.settings.ShiftState {
     k.shift
 }
 
-/// WaveRussian.cased with Android InputConnection.getCursorCapsMode support
-/// and password-field swipe protection (WaveRussian.allowsSwipe).
+/// Case mode with Android InputConnection.getCursorCapsMode support
+/// and password-field swipe protection.
 pub fn set_input(mut k: Keyboard, input_type: u32, caps_mode: u32, ime_options: u32) {
     let cls = input_type & INPUT_CLASS_MASK
     let variation = input_type & INPUT_VARIATION_MASK

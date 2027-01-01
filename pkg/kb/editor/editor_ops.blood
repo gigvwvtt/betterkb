@@ -85,7 +85,7 @@ pub fn Editor.delete_range(mut e: Editor, start: u64, end: u64) -> bool {
     true
 }
 
-/// Port of WaveTrackPad.toggle: select the word around the cursor, or clear
+/// Selection toggle: select the word around the cursor, or clear
 /// the selection if there is one. Used by trackpad mode (long-press space).
 pub fn Editor.trackpad_toggle(mut e: Editor) {
     if e.has_selection() {
@@ -142,7 +142,7 @@ pub fn Editor.trackpad_toggle(mut e: Editor) {
     e.sel_end = mut_end
 }
 
-/// Port of WaveTrackPad.move: extend/shrink the selection one character per step.
+/// Extend/shrink the selection one character per step.
 pub fn Editor.trackpad_move(mut e: Editor, delta: i64) -> bool {
     if !e.has_selection() {
         return false
@@ -232,7 +232,7 @@ pub fn Editor.paste(mut e: Editor) -> bool {
     true
 }
 
-/// Port of WaveEdit.lastWordLength from the end of `text`.
+/// Length of the last word at the end of `text`.
 pub fn last_word_length(text: str) -> u64 {
     let len = kb.text.char_count(text)
     let mut_i = len

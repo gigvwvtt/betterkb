@@ -160,7 +160,7 @@ pub fn ends_with_entry(text: str, entry: str) -> bool {
 }
 
 /// (start, end_of_word, first_nonword_before_trailing_space) — matches
-/// WaveRowLogic.previousWordBounds.
+/// Previous-word bounds.
 pub fn previous_word_bounds(text: str) -> Option<(u64, u64, u64)> {
     let n = kb.text.char_count(text)
     let mut_len = n

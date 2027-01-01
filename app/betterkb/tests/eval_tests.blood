@@ -1,11 +1,11 @@
 namespace betterkb
 
 // CLI eval command helper test: the unified report runs production families
-// over the real data directory and formats text/JSON.
+// over the synthetic fixture corpus and formats text/JSON.
 
 test "eval report aggregates production families and formats output" {
     provide { std.sys.Host } {
-        let report = eval_report()?
+        let report = eval_report("fixtures/mini")?
         assert report.rows.len() >= 14
         assert report.valid()
         let text = kb.eval.report_text(report)

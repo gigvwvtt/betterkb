@@ -93,10 +93,10 @@ test "user-fixed word survives backspace edit with undo disabled and enabled" {
 
 test "user-fixed stretched daaa survives backspace edit undo disabled and enabled" {
     provide { std.sys.Host } {
-        // Local data profile corrects the stretched form to its known rare
+        // The synthetic fixture corrects the stretched form to its common
         // neighbour; the user-fixed flow is identical across profiles.
         let st_off = uf_settings(false)
-        let k_off = kb.keyboard.load("data", st_off)?
+        let k_off = kb.keyboard.load("fixtures/mini", st_off)?
         kb.keyboard.set_language(mut k_off, .Ru)
         kb.keyboard.set_incognito(mut k_off, true)
         uf_type_word(mut k_off, "дааа")
@@ -113,7 +113,7 @@ test "user-fixed stretched daaa survives backspace edit undo disabled and enable
         assert kb.keyboard.text_of(k_off) == "дааа "
 
         let st_on = uf_settings(true)
-        let k_on = kb.keyboard.load("data", st_on)?
+        let k_on = kb.keyboard.load("fixtures/mini", st_on)?
         kb.keyboard.set_language(mut k_on, .Ru)
         kb.keyboard.set_incognito(mut k_on, true)
         uf_type_word(mut k_on, "дааа")
@@ -164,7 +164,7 @@ test "side-flick delete and retype keeps the user spelling" {
 test "user-fixed fuzzy spelling wins over unknown-word correction" {
     provide { std.sys.Host } {
         let st = uf_settings(false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         kb.keyboard.set_incognito(mut k, true)
         uf_type_word(mut k, "превет")
@@ -188,7 +188,7 @@ test "user-fixed fuzzy spelling wins over unknown-word correction" {
 test "swipe-up toggle revert and revert protect the restored spelling" {
     provide { std.sys.Host } {
         let st = uf_settings(false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         kb.keyboard.set_incognito(mut k, true)
         uf_type_word(mut k, "веером")
@@ -202,7 +202,7 @@ test "swipe-up toggle revert and revert protect the restored spelling" {
         assert !did
         assert k.editor.text == "веером"
 
-        let k2 = kb.keyboard.load("data", st)?
+        let k2 = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k2, .Ru)
         uf_type_word(mut k2, "веером")
         uf_tap_space(mut k2)
@@ -219,7 +219,7 @@ test "swipe-up toggle revert and revert protect the restored spelling" {
 test "candidate pick protects chosen spelling and unrelated typos still correct" {
     provide { std.sys.Host } {
         let st = uf_settings(false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         kb.keyboard.set_incognito(mut k, true)
         k.editor.set_text("веер")
@@ -249,7 +249,7 @@ test "candidate pick protects chosen spelling and unrelated typos still correct"
 test "user-fixed store is sanitized bounded and cleared on privacy/trim reset" {
     provide { std.sys.Host } {
         let st = uf_settings(false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         assert normalize_user_fixed_word("  Типо ") == .Some("типо")
         assert normalize_user_fixed_word("слово123") is .None

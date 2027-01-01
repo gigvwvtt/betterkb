@@ -162,11 +162,22 @@ enabled, structured events flow through `kb.logging`:
   `count_gate`, `confidence_gate`, `blocked`, `same`, ...) and accepted flag.
 - `src=typing ev=tap` / `ev=commit` — key label, touch offsets, word, language/
   mode/shift, commit trigger (`space`/`punct`), autocorrect from/to, candidates.
+- `src=autocorrect ev=calibration` — typed word, known flag, bucket
+  (`short`/`medium`/`long`/`extra_long`), candidate, edit/spatial/class costs,
+  evidence/confidence and floors, rival margin/floor, accepted flag and
+  `gate` reason; metric `autocorrect.calibration` counts the decision path.
+- `src=autocorrect ev=user_fixed` — typed spelling, candidate, and the
+  `user_kept`/`user_fixed` gate when a session user-fixed spelling suppresses
+  a later rewrite; the corresponding `src=autocorrect ev=decision` keeps
+  `gate="user_kept"` with `typed="..."`.
 - `src=gestures ev=swipe` / `side_flick` — outcome/gate, gesture, duration,
   point count, first candidate, candidate list, language/mode.
 - `src=state ev=language.change|mode.change|setting.change|theme.change|
-  phonetic.change|layout.variant|incognito.change|input.change|extension.toggle`
-  and `src=engine ev=log.configured`.
+  phonetic.change|layout.variant|incognito.change|input.change|extension.toggle|tuning.preset|tuning.reset`
+  and `src=engine ev=log.configured`. Tuning events carry `id=`, `unknown=`,
+  `applied=`, `failed=` and `failed_keys=` plus metrics `state.tuning.preset`,
+  `state.tuning.preset.<id>`, `state.tuning.reset`, `state.tuning.failed` and
+  `state.tuning.change`.
 - `src=cli ev=load` in CLI sessions.
 
 The Android UI/touch layer routes its existing `betterkb.perf` strings
@@ -401,7 +412,8 @@ betterkb --log info --data data autocorrect ru превет
   salt/IV, tamper/truncation rejection, host `tools/LogDecrypt.java` cross-test),
   `logging/DebugLogArchiveBuilderTest` (redacted/encrypted archives, naming,
   stale cleanup, error results), `logging/DebugLogSharePolicyTest` (confirm/
-  cancel checkbox transitions and combined warning).
+  cancel checkbox transitions and combined warning), `settings/TuningSettingsTest`
+  (preset/reset catalog, clipboard_suggestions exclusion, event lines/metrics).
 - Tool: `python3 tools/pull_debug_logs.py --self-test` and
   `python3 tools/analyze_debug_logs.py --self-test`; `tools/LogDecrypt.java`
   is exercised from `DebugLogCryptoTest` in CI.

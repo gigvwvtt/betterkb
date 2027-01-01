@@ -213,7 +213,7 @@ test "calibration engine corrects logged and representative ru en typos" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_incognito(mut k, true)
         kb.keyboard.set_language(mut k, .Ru)
         cal_assert_correct(mut k, "пеиеключаттсч", "переключиться")
@@ -243,7 +243,7 @@ test "calibration engine keeps rare oov gibberish and known words" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_incognito(mut k, true)
         kb.keyboard.set_language(mut k, .Ru)
         let ru_keep = ["кряква", "зяблик", "пескарь", "приветмир", "переключ", "фывапролдж", "хэболл", "привет", "дом", "ну", "я", "и", "лан", "клава", "ухй", "хуй", "переехална"]
@@ -251,7 +251,9 @@ test "calibration engine keeps rare oov gibberish and known words" {
             cal_assert_keep(mut k, w)
         }
         // The compound input stays typed rather than becoming one wrong word;
-        // the split remains an offer in the candidate row.
+        // the split remains an offer in the candidate row when no next-word
+        // model is attached (the public profile fallback path).
+        k.ru_next.model = .None
         k.editor.set_text("переехална")
         kb.keyboard.refresh_candidates(mut k)
         let split_offered = false
@@ -278,7 +280,7 @@ test "calibration debug log carries bounded features and metrics" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         kb.keyboard.set_incognito(mut k, true)
         k.editor.set_text("веером")

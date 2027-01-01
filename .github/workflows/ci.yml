@@ -7,6 +7,7 @@ on:
       - 'pkg/**'
       - 'app/**'
       - 'data/**'
+      - 'fixtures/**'
       - 'mobile/**'
       - 'tools/**'
       - 'docs/**'
@@ -20,6 +21,7 @@ on:
       - 'pkg/**'
       - 'app/**'
       - 'data/**'
+      - 'fixtures/**'
       - 'mobile/**'
       - 'tools/**'
       - 'docs/**'
@@ -97,10 +99,35 @@ jobs:
       - name: Verify public data pack
         run: ./build/betterkb check-public-assets --verify
 
+      - name: Stage public CLI data
+        run: |
+          set -euo pipefail
+          rm -rf build/data
+          mkdir -p build/data
+          cp -a data/public/. build/data/
+          cp -a data/public/q6/. build/data/
+          cp -a data/open_morphology build/data/open_morphology
+          cp -a data/themes.tsv data/chameleon.tsv build/data/
+          cp -a data/fonts build/data/fonts
+          cp -a data/licenses build/data/licenses
+
+      - name: Smoke test staged public CLI data
+        env:
+          BETTERKB_DATA: ${{ github.workspace }}/build/data
+        run: |
+          set -euo pipefail
+          ./build/betterkb dict ru привет | grep -q "word: привет"
+          ./build/betterkb autocorrect ru веером | grep -q "output: вечером"
+          ./build/betterkb emoji heart | grep -q .
+
       - name: Smoke test CLI
+        env:
+          BETTERKB_DATA: ${{ github.workspace }}/fixtures/mini
         run: python3 tools/smoke_cli.py ./build/betterkb
 
       - name: CLI latency probe (report-only)
+        env:
+          BETTERKB_DATA: ${{ github.workspace }}/build/data
         run: python3 tools/ci/cli_perf.py ./build/betterkb --runs 3 --summary "$GITHUB_STEP_SUMMARY" --json cli-perf.json
 
       - name: Engine benchmark gate (report-only, manual dispatch)
@@ -126,9 +153,10 @@ jobs:
 
       - name: Package CLI
         run: |
+          set -euo pipefail
           mkdir -p dist/betterkb
           cp build/betterkb dist/betterkb/
-          cp -r data dist/betterkb/
+          cp -a build/data dist/betterkb/data
           tar -C dist -czf build/betterkb-linux-x64.tar.gz betterkb
 
       - name: Upload CLI artifact

@@ -1,8 +1,8 @@
 namespace kb.keyboard
 
-// Production adapters for WaveRowLogic candidate-row decisions. The pure
+// Production adapters for candidate-row decisions. The pure
 // rules live in pkg/kb/layout/row_logic; this module maps Keyboard state to
-// rule inputs, keeps aggressive Wave rules gated to explicit boundaries and
+// rule inputs, keeps aggressive rules gated to explicit boundaries and
 // records decisions under the debug log seam.
 
 pub const ROW_RULES_CLEAN: u64 = 1
@@ -91,7 +91,7 @@ pub fn enforce_selection(mut k: Keyboard, entries: [str], selected: u64, text: s
 }
 
 /// Apply context_choice to a selected candidate when the typed word at
-/// entries[0] is not a dictionary/user word (the only case WaveRowLogic
+/// entries[0] is not a dictionary/user word (the only case row logic
 /// allows context to override an explicit selection).
 pub fn context_choice_index(mut k: Keyboard, entries: [str], selected: u64, text: str) -> u64 {
     if selected == 0 || selected >= entries.len() || entries.len() < 3 || text.trim().is_empty() {

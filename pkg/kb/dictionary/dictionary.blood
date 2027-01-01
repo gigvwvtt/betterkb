@@ -296,7 +296,7 @@ priv fn insert_char(s: str, at: u64, c: u32) -> str {
 }
 
 /// Add a user word (manual weight 60000 or learned 8000). Mirrors
-/// RussianSwipeCompact.addUserWord + WaveRussianUserWords weights.
+/// Manual and learned user-word weights.
 pub fn Dict.add_user_word(mut d: Dict, word: str, weight: u64, spelling: Option<str>) -> u64 {
     let existing = word_index_find(d.index, d.entries, word)
     if existing >= 0 {

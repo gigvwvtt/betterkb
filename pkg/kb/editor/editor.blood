@@ -3,9 +3,8 @@ namespace kb.editor
 // Text buffer, undo coalescing, cursor/selection and core editing operations.
 
 
-/// Text editor with undo/redo (port of WaveHistory coalescing rules),
-/// clipboard history (port of WaveClipboard), and word-deletion helpers
-/// (WaveEdit / WaveRussian.sideFlick).
+/// Text editor with undo/redo coalescing rules, clipboard history and
+/// word-deletion helpers.
 pub const MAX_UNDO_STEPS: u64 = 100
 pub const MAX_HISTORY_TEXT: u64 = 20000
 pub const MAX_CLIPBOARD: u64 = 10

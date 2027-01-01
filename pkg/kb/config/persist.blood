@@ -1,6 +1,6 @@
 namespace kb.persist
 
-/// Text persistence for the keyboard state that Fleksy/Wave stores in
+/// Text persistence for keyboard state stored in
 /// SharedPreferences and private files: settings, user/learned words, blocked
 /// words, clipboard history, swipe-choice counts, learned next-word pairs,
 /// active extensions, launcher shortcuts and the learn guard counters.

@@ -25,7 +25,7 @@ fn pick_small_cases(all: Vec<EvalCase>, lang: str, l: kb.layout.Layout) -> Vec<E
 
 test "autocorrect noise sweep is deterministic and gate monotone" {
     provide { std.sys.Host } {
-        let ru = kb.keyboard.load("data", sweep_settings())?
+        let ru = kb.keyboard.load("fixtures/mini", sweep_settings())?
         kb.keyboard.set_language(mut ru, .Ru)
         kb.keyboard.set_incognito(mut ru, true)
         let small = pick_small_cases(curated_cases(), "ru", kb.layout.layout(.Ru))
@@ -57,10 +57,10 @@ test "autocorrect noise sweep is deterministic and gate monotone" {
 
 test "candidate noise sweep keeps target prefixes present for RU and EN" {
     provide { std.sys.Host } {
-        let ru = kb.keyboard.load("data", sweep_settings())?
+        let ru = kb.keyboard.load("fixtures/mini", sweep_settings())?
         kb.keyboard.set_language(mut ru, .Ru)
         kb.keyboard.set_incognito(mut ru, true)
-        let en = kb.keyboard.load("data", sweep_settings())?
+        let en = kb.keyboard.load("fixtures/mini", sweep_settings())?
         kb.keyboard.set_language(mut en, .En)
         kb.keyboard.set_incognito(mut en, true)
         let ru_probes = candidate_probes("ru")
