@@ -166,6 +166,10 @@ enabled, structured events flow through `kb.logging`:
   `вы-` prefix and change the word to its antonym. `morph_known_keep` marks a
   protected known word kept instead of rewriting it to another form of the
   same stem; metric `autocorrect.morph_known_keep` counts those suppressions.
+  `all_caps_abbrev` marks a short all-caps acronym kept by the shape guard
+  (metric `autocorrect.guard.all_caps_abbrev`); `proper_like_oov` marks a
+  short OOV token whose only candidate is one non-adjacent vowel substitution
+  away, kept as proper-name-like (metric `autocorrect.guard.proper_like_oov`).
 - `src=typing ev=tap` / `ev=commit` — key label, touch offsets, word, language/
   mode/shift, commit trigger (`space`/`punct`), autocorrect from/to, candidates.
 - `src=autocorrect ev=calibration` — typed word, known flag, bucket
