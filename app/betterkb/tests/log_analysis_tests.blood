@@ -40,7 +40,8 @@ test "analyze-logs CLI writes text and JSON reports from a file" {
         let payload = std.sys.Fs.read_text("/logs/out.json")?
         assert payload.contains("\"schema\":\"betterkb.logs.analysis.v1\"")
         assert payload.contains("\"autocorrect\":")
-        assert !payload.contains("\"perf\":")
+        assert payload.contains("\"overview\":")
+        assert !payload.contains("\"timings\":")
         assert payload.contains("\"top\":3")
     }
 }

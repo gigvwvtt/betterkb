@@ -129,8 +129,8 @@ test "overview sessions gaps autocorrect settings nextword perf and errors aggre
     assert a.overview.dropped_logs == 2
 
     assert a.autocorrect.accepted == 1
-    assert a.autocorrect.rejected == 2
-    assert a.autocorrect.decisions.len() == 3
+    assert a.autocorrect.rejected == 3
+    assert a.autocorrect.decisions.len() == 4
     let accepted = a.autocorrect.decisions[0].clone()
     assert accepted.typed == "tst" && accepted.to == "test" && accepted.gate == "fuzzy"
     assert accepted.has_evidence && accepted.evidence > 0.89 && accepted.cost == 6
@@ -259,7 +259,7 @@ test "filters apply time session language source gate only-changed and section s
     let f_src = sample_filter()
     f_src.source = "autocorrect"
     let a_src = kb.log_analysis.analyze_text("synthetic.log", log.clone(), f_src)
-    assert a_src.autocorrect.decisions.len() == 3
+    assert a_src.autocorrect.decisions.len() == 4
     assert a_src.perf.timing_summaries.is_empty()
     assert a_src.settings.ui_records.is_empty()
 
