@@ -203,16 +203,16 @@ pub struct TunerApplyResult {
 
 fn shift_floors_for_tuner(floors: CalibrationFloors, delta: f64, lo: f64, hi: f64) -> (CalibrationFloors, bool) {
     let out_ru: [f64; 4] = [
-        clamp_f64(quantize_f64(floors.ru[0] + delta), lo, hi),
-        clamp_f64(quantize_f64(floors.ru[1] + delta), lo, hi),
-        clamp_f64(quantize_f64(floors.ru[2] + delta), lo, hi),
-        clamp_f64(quantize_f64(floors.ru[3] + delta), lo, hi),
+        tuning_clamp_f64(quantize_f64(floors.ru[0] + delta), lo, hi),
+        tuning_clamp_f64(quantize_f64(floors.ru[1] + delta), lo, hi),
+        tuning_clamp_f64(quantize_f64(floors.ru[2] + delta), lo, hi),
+        tuning_clamp_f64(quantize_f64(floors.ru[3] + delta), lo, hi),
     ]
     let out_en: [f64; 4] = [
-        clamp_f64(quantize_f64(floors.en[0] + delta), lo, hi),
-        clamp_f64(quantize_f64(floors.en[1] + delta), lo, hi),
-        clamp_f64(quantize_f64(floors.en[2] + delta), lo, hi),
-        clamp_f64(quantize_f64(floors.en[3] + delta), lo, hi),
+        tuning_clamp_f64(quantize_f64(floors.en[0] + delta), lo, hi),
+        tuning_clamp_f64(quantize_f64(floors.en[1] + delta), lo, hi),
+        tuning_clamp_f64(quantize_f64(floors.en[2] + delta), lo, hi),
+        tuning_clamp_f64(quantize_f64(floors.en[3] + delta), lo, hi),
     ]
     let clamped = abs_f64(out_ru[0] - (floors.ru[0] + delta)) > 0.0000001
         || abs_f64(out_ru[1] - (floors.ru[1] + delta)) > 0.0000001

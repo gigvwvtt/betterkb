@@ -44,7 +44,7 @@ pub fn default_tuning_config() -> TuningConfig {
     }
 }
 
-fn clamp_f64(v: f64, lo: f64, hi: f64) -> f64 {
+fn tuning_clamp_f64(v: f64, lo: f64, hi: f64) -> f64 {
     if v < lo {
         lo
     } else if v > hi {
@@ -591,9 +591,9 @@ pub fn set_calibration_parameter(cfg: CalibrationConfig, key: str, value: f64) -
         value
     }
     let normalized = if kind == .Int {
-        clamp_f64(std.f64.round(raw_value), bounds.0, bounds.1)
+        tuning_clamp_f64(std.f64.round(raw_value), bounds.0, bounds.1)
     } else {
-        clamp_f64(quantize_f64(raw_value), bounds.0, bounds.1)
+        tuning_clamp_f64(quantize_f64(raw_value), bounds.0, bounds.1)
     }
     let quantized = non_finite || value < bounds.0 || value > bounds.1
         || abs_f64(normalized - value) > 0.0000001
@@ -612,7 +612,7 @@ pub fn set_calibration_parameter(cfg: CalibrationConfig, key: str, value: f64) -
 }
 
 fn shift_floor_value(v: f64, delta: f64, lo: f64, hi: f64) -> f64 {
-    clamp_f64(quantize_f64(v + delta), lo, hi)
+    tuning_clamp_f64(quantize_f64(v + delta), lo, hi)
 }
 
 fn shift_floor_array(a: [f64; 4], delta: f64, lo: f64, hi: f64) -> [f64; 4] {
