@@ -119,7 +119,7 @@ public final class VariantBShareSheet {
                 VariantBUIKit.LINE, 1f, 16f, context));
         passphrase.setPadding(VariantBUIKit.dp(context, 16f), VariantBUIKit.dp(context, 14f),
                 VariantBUIKit.dp(context, 16f), VariantBUIKit.dp(context, 14f));
-        passphrase.setMinHeight(VariantBUIKit.dp(context, 52f));
+        passphrase.setMinimumHeight(VariantBUIKit.dp(context, 52f));
         LinearLayout.LayoutParams passLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         passLp.topMargin = VariantBUIKit.dp(context, 10f);

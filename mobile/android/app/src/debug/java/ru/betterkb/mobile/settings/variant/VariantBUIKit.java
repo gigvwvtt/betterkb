@@ -213,9 +213,9 @@ public final class VariantBUIKit {
         button.setCornerRadius(dp(context, 19f));
         button.setInsetTop(0);
         button.setInsetBottom(0);
-        button.setMinHeight(dp(context, 48f));
         button.setMinimumHeight(dp(context, 48f));
-        button.setMinWidth(0);
+        button.setMinimumHeight(dp(context, 48f));
+        button.setMinimumWidth(0);
         button.setMinimumWidth(0);
         button.setPadding(dp(context, 16f), dp(context, 11f), dp(context, 16f), dp(context, 11f));
         button.setRippleColor(ColorStateList.valueOf(withAlpha(fg == WHITE ? INK : fg, 0x33)));
@@ -355,7 +355,7 @@ public final class VariantBUIKit {
                 option.setGravity(Gravity.CENTER);
                 option.setSingleLine(true);
                 option.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                option.setMinHeight(dp(context, 42f));
+                option.setMinimumHeight(dp(context, 42f));
                 option.setClickable(true);
                 option.setFocusable(true);
                 option.setContentDescription(labels[i]);

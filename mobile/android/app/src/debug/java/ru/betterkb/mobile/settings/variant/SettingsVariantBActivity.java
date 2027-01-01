@@ -572,7 +572,7 @@ public class SettingsVariantBActivity extends AppCompatActivity {
         search.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
         search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         search.setPadding(dp(10f), dp(12f), dp(4f), dp(12f));
-        search.setMinHeight(dp(48f));
+        search.setMinimumHeight(dp(48f));
         search.setContentDescription(getString(R.string.variant_b_search_hint));
         search.setText(homeSearchQuery);
         if (homeSearchQuery != null && !homeSearchQuery.isEmpty()) {
@@ -661,7 +661,7 @@ public class SettingsVariantBActivity extends AppCompatActivity {
         testField.setMaxLines(4);
         testField.setGravity(Gravity.TOP | Gravity.START);
         testField.setPadding(dp(16f), dp(13f), dp(16f), dp(13f));
-        testField.setMinHeight(dp(58f));
+        testField.setMinimumHeight(dp(58f));
         testField.setContentDescription(getString(R.string.variant_b_home_check_hint));
         testField.setText(homeTestText);
         testField.setSelection(testField.getText().length());
@@ -1253,7 +1253,7 @@ public class SettingsVariantBActivity extends AppCompatActivity {
                 VariantBUIKit.INK, VariantBUIKit.CARD, 0);
         modeButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         modeButton.setPadding(dp(12f), dp(10f), dp(12f), dp(10f));
-        modeButton.setMinHeight(dp(44f));
+        modeButton.setMinimumHeight(dp(44f));
         modeButton.setMinimumHeight(dp(44f));
         modeButton.setOnClickListener(v -> {
             tuningAdvanced = !tuningAdvanced;
@@ -1815,7 +1815,7 @@ public class SettingsVariantBActivity extends AppCompatActivity {
 
         TextView evidenceNote = VariantBUIKit.body(this, getString(
                 R.string.variant_b_evidence_note,
-                "en".equals(lang) ? "English" : "Русский") + " · " + bucket, 11f, 0xFF9C9286);
+                "en".equals(lang) ? "English" : "Русский", bucket), 11f, 0xFF9C9286);
         LinearLayout.LayoutParams evNoteLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         evNoteLp.topMargin = dp(6f);
@@ -2467,7 +2467,7 @@ public class SettingsVariantBActivity extends AppCompatActivity {
                 VariantBUIKit.CARD, 0);
         previewButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
         previewButton.setPadding(dp(13f), dp(10f), dp(13f), dp(10f));
-        previewButton.setMinHeight(dp(44f));
+        previewButton.setMinimumHeight(dp(44f));
         previewButton.setMinimumHeight(dp(44f));
         previewButton.setOnClickListener(v -> navigate(Screen.PREVIEW, null));
         LinearLayout page = standardPage(R.string.variant_b_screen_appearance_title,
@@ -2483,7 +2483,7 @@ public class SettingsVariantBActivity extends AppCompatActivity {
         appearanceText.setSingleLine(true);
         appearanceText.setEllipsize(android.text.TextUtils.TruncateAt.END);
         appearanceText.setGravity(Gravity.CENTER_VERTICAL);
-        appearanceText.setMinHeight(dp(38f));
+        appearanceText.setMinimumHeight(dp(38f));
         appearanceText.setPadding(dp(6f), 0, dp(6f), 0);
         liveCol.addView(appearanceText, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -2890,8 +2890,8 @@ public class SettingsVariantBActivity extends AppCompatActivity {
                 getString(R.string.variant_b_preview_configure), 14f,
                 VariantBUIKit.CORAL, VariantBUIKit.bold(this));
         configure.setGravity(Gravity.CENTER);
-        configure.setMinHeight(dp(48f));
-        configure.setMinWidth(dp(48f));
+        configure.setMinimumHeight(dp(48f));
+        configure.setMinimumWidth(dp(48f));
         configure.setPadding(dp(10f), dp(12f), dp(6f), dp(12f));
         configure.setClickable(true);
         configure.setFocusable(true);
@@ -3520,7 +3520,7 @@ public class SettingsVariantBActivity extends AppCompatActivity {
         input.setSingleLine(true);
         input.setImeOptions(EditorInfo.IME_ACTION_DONE);
         input.setPadding(dp(14f), dp(13f), dp(14f), dp(13f));
-        input.setMinHeight(dp(52f));
+        input.setMinimumHeight(dp(52f));
         input.setText(dictInputText);
         input.setSelection(input.getText().length());
         input.addTextChangedListener(new TextWatcher() {
@@ -3696,7 +3696,7 @@ public class SettingsVariantBActivity extends AppCompatActivity {
             TextView actionView = VariantBUIKit.text(this, getString(actionRes), 12.5f,
                     VariantBUIKit.TEAL, VariantBUIKit.bold(this));
             actionView.setGravity(Gravity.CENTER);
-            actionView.setMinHeight(dp(48f));
+            actionView.setMinimumHeight(dp(48f));
             actionView.setPadding(dp(12f), dp(8f), dp(12f), dp(8f));
             actionView.setClickable(true);
             actionView.setFocusable(true);

@@ -141,7 +141,7 @@
     <string name="variant_b_evidence_dictionary">Словарь</string>
     <string name="variant_b_evidence_frequency">Частота</string>
     <string name="variant_b_evidence_context">Контекст</string>
-    <string name="variant_b_evidence_note">Пороги из реальной калибровки · язык %1$s · корзина medium</string>
+    <string name="variant_b_evidence_note">Пороги из реальной калибровки · язык %1$s · корзина %2$s</string>
     <string name="variant_b_example_candidates_title">Я хочу…</string>
     <string name="variant_b_example_candidate_coffee">кофе</string>
     <string name="variant_b_example_candidate_tea">чаю</string>
