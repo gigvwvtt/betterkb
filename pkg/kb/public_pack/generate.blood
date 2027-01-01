@@ -844,10 +844,18 @@ pub fn generate(sources_dir: str, repo_root: str) -> GenReport needs { std.sys.F
 
     entries.sort_by { a, b => std.text.cmp(a.path, b.path) }
 
+    std.sys.Fs.write(std.path.join(repo_root.clone(), "data/public/ru_frequency.bkdict"), ru_pack)?
+    std.sys.Fs.write(std.path.join(repo_root.clone(), "data/public/en_frequency.bkdict"), en_pack)?
+
     let mut_total_bytes: u64 = 0
     let mut_fi: u64 = 0
     while mut_fi < entries.len() {
         let e = entries[mut_fi].clone()
+        if e.path.ends_with(".bkdict") {
+            mut_total_bytes += e.bytes
+            mut_fi += 1
+            continue
+        }
         let data = if e.path.ends_with("/NOTICE.txt") {
             std.bytes.of_str(notice_text)
         } else if e.path.ends_with("/accents.tsv") {
@@ -860,10 +868,6 @@ pub fn generate(sources_dir: str, repo_root: str) -> GenReport needs { std.sys.F
             std.bytes.of_str(emojis)
         } else if e.path.ends_with("/en_frequency.txt") {
             std.bytes.of_str(en_freq)
-        } else if e.path.ends_with("/en_frequency.bkdict") {
-            en_pack.clone()
-        } else if e.path.ends_with("/ru_frequency.bkdict") {
-            ru_pack.clone()
         } else if e.path.ends_with("/extensions.tsv") {
             std.bytes.of_str(extensions_text)
         } else if e.path.ends_with("/lang_packs.txt") {

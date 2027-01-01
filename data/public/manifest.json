@@ -36,7 +36,7 @@
   "generator": {
     "path": "pkg/kb/public_pack/generate.blood",
     "version": "1.0.0",
-    "sha256": "b23035e1dbce5c8a00f093550f46a6fe85ddf8a3faa5b7bb2ddea10a7faa44ad",
+    "sha256": "a7f4ba7f37b8d25ce132acca360d9715aac5ccfd0ca74c474ba8c597fe5b75bc",
     "language": "blood"
   },
   "sources": [
