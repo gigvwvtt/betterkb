@@ -170,7 +170,7 @@ fn pack_check_off_bounds(d: Dict, sec: u64, buckets: u64) -> bool {
     if pack_section_len(d, sec + 1u64) % 4u64 != 0u64 {
         return false
     }
-    let offs: [u8] = pack_section_bytes(d, sec)
+    let offs: [u8] = d.pack_section_bytes(sec)
     if offs.len != off_len {
         return false
     }
