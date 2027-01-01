@@ -15,7 +15,7 @@ on:
       baseline_ref:
         description: "Baseline git ref for Java/XML comparison"
         type: string
-        default: "17aaf8073a920e626e6d1d4c0b709c567cbe81d1"
+        default: "7834fd5aaafe30749fa3980989fd0af5c1af1e16"
 
 permissions: {}
 
@@ -35,7 +35,7 @@ jobs:
       - name: Checkout baseline
         uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.baseline_ref || '17aaf8073a920e626e6d1d4c0b709c567cbe81d1' }}
+          ref: ${{ inputs.baseline_ref || '7834fd5aaafe30749fa3980989fd0af5c1af1e16' }}
           path: baseline
 
       - name: Setup Android
@@ -46,7 +46,7 @@ jobs:
 
       - name: Collect APK size, build time and code metrics
         env:
-          BASELINE_REF: ${{ inputs.baseline_ref || '17aaf8073a920e626e6d1d4c0b709c567cbe81d1' }}
+          BASELINE_REF: ${{ inputs.baseline_ref || '7834fd5aaafe30749fa3980989fd0af5c1af1e16' }}
         run: bash tools/ci/compose_poc_metrics.sh baseline . metrics-out
 
       - name: Publish metrics summary
@@ -85,7 +85,7 @@ jobs:
       - name: Checkout baseline
         uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.baseline_ref || '17aaf8073a920e626e6d1d4c0b709c567cbe81d1' }}
+          ref: ${{ inputs.baseline_ref || '7834fd5aaafe30749fa3980989fd0af5c1af1e16' }}
           path: baseline
 
       - name: Setup Android
