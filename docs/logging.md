@@ -159,7 +159,9 @@ enabled, structured events flow through `kb.logging`:
   rerank/candidate counts, candidate list, perf components.
 - `src=autocorrect ev=decision` — typed word, known flag, typed/candidate
   counts, max distance, candidate, cost, gate reason (`known_common`,
-  `count_gate`, `confidence_gate`, `blocked`, `same`, ...) and accepted flag.
+  `count_gate`, `confidence_gate`, `blocked`, `same`, `prefix_drop_guard`, ...)
+  and accepted flag. `prefix_drop_guard` marks a RU candidate that would drop
+  the `вы-` prefix and change the word to its antonym.
 - `src=typing ev=tap` / `ev=commit` — key label, touch offsets, word, language/
   mode/shift, commit trigger (`space`/`punct`), autocorrect from/to, candidates.
 - `src=autocorrect ev=calibration` — typed word, known flag, bucket
