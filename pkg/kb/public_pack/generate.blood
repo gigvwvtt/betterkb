@@ -119,13 +119,22 @@ fn is_en_word(word: str) -> bool {
     true
 }
 
+fn find_index(s: str, needle: str) -> Option<u64> {
+    let out: Option<u64> = try {
+        .Some(s.find(needle)?)
+    } catch {
+        std.NotFound { .. } => .None,
+    }
+    out
+}
+
 fn parse_aosp_line(line: str) -> Option<(str, u64, str)> {
     let t = line.trim()
     if !t.starts_with("word=") {
         return .None
     }
     let rest = t[5..].clone()
-    let c1 = match rest.find(",") {
+    let c1 = match find_index(rest.clone(), ",") {
         .Some(v) => v,
         .None => return .None,
     }
@@ -135,7 +144,7 @@ fn parse_aosp_line(line: str) -> Option<(str, u64, str)> {
         return .None
     }
     let after_f = after[2..].clone()
-    let c2 = match after_f.find(",") {
+    let c2 = match find_index(after_f.clone(), ",") {
         .Some(v) => v,
         .None => return .None,
     }
@@ -145,7 +154,10 @@ fn parse_aosp_line(line: str) -> Option<(str, u64, str)> {
         return .None
     }
     let flags_rest = flags_part[6..].clone()
-    let c3 = flags_rest.find(",") ?? flags_rest.len()
+    let c3 = match find_index(flags_rest.clone(), ",") {
+        .Some(v) => v,
+        .None => flags_rest.len(),
+    }
     let flags = flags_rest[0..c3].clone()
     let f: u64 = std.text.parse_u64(f_text) catch {
         std.Malformed { .. } | std.Overflow { .. } => return .None,
@@ -250,22 +262,20 @@ pub fn render_accents_from_text(text: str) -> (str, u64) {
             q -= 1
             stack.push(parts[q])
         }
-        while true {
-            match stack.pop() {
-                .Some(cur) => {
-                    match decomp.lookup(cur) {
-                        .Some(sub) => {
-                            let sj = sub.len()
-                            let r: u64 = sj
-                            while r > 0 {
-                                r -= 1
-                                stack.push(sub[r])
-                            }
-                        },
-                        .None => expanded.push(cur),
+        while stack.len() > 0 {
+            let sp = stack.len() - 1
+            let cur = stack[sp]
+            stack.truncate(sp)
+            match decomp.lookup(cur) {
+                .Some(sub) => {
+                    let sj = sub.len()
+                    let r: u64 = sj
+                    while r > 0 {
+                        r -= 1
+                        stack.push(sub[r])
                     }
                 },
-                .None => break,
+                .None => expanded.push(cur),
             }
         }
         if expanded.len() >= 2 {
@@ -349,11 +359,11 @@ pub fn parse_emoji_test_text(text: str) -> Vec<EmojiEntry> {
         if line.starts_with("#") {
             continue
         }
-        let semi = match line.find(";") {
+        let semi = match find_index(line.clone(), ";") {
             .Some(v) => v,
             .None => continue,
         }
-        let hash = match line.find("#") {
+        let hash = match find_index(line.clone(), "#") {
             .Some(v) => v,
             .None => continue,
         }
@@ -473,7 +483,7 @@ pub fn render_emoji_keywords_from_text(json_text: str, emoji_entries: Vec<EmojiE
                                     for piece in pieces {
                                         if !seen.contains(piece.clone()) {
                                             let _ = seen.insert(piece.clone())
-                                            tokens.push(piece)
+                                            tokens.push(piece.clone())
                                         }
                                     }
                                 },
@@ -707,13 +717,13 @@ fn make_gen_file(
         sha256: sha256_hex(raw.view_of()),
         bytes: data.len(),
         rows: rows,
-        format: format,
-        license: license,
-        license_text: license_text,
-        notice_text: notice_text,
+        format: format.clone(),
+        license: license.clone(),
+        license_text: license_text.clone(),
+        notice_text: notice_text.clone(),
         source_ids: source_ids.to_vec(),
-        attribution: attribution,
-        changes: changes,
+        attribution: attribution.clone(),
+        changes: changes.clone(),
     }
 }
 
@@ -1047,7 +1057,7 @@ pub fn generate(sources_dir: str, repo_root: str) -> GenReport needs { std.sys.F
         files: entries,
         license_count: licenses.len(),
         source_count: sources.len(),
-        manifest_bytes: manifest.len().to_u64(),
+        manifest_bytes: manifest.len(),
         manifest_sha256: manifest_sha,
         output_bytes: mut_total_bytes,
     }

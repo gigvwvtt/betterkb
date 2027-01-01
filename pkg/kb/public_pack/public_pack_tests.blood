@@ -112,7 +112,7 @@ test "public pack sha256 and license allowlist" {
 
 test "public pack json helpers parse manifest fields" {
     let maybe = parse_json("{\"a\":\"x\",\"b\":42,\"c\":true,\"d\":[\"m\",\"n\"],\"e\":{\"f\":\"g\"}}")
-    assert maybe is .Some(_)
+    assert maybe.is_some()
     match maybe {
         .Some(v) => {
             match json_str(v.clone(), "a") {
@@ -231,6 +231,7 @@ test "public pack q6 is optional and checked when present" {
 }
 
 test "public pack deterministic renderers and input checks" {
+    provide { std.sys.MemFs } {
     let aosp = "dictionary=main:ru\n word=Кошка,f=120,flags=,originalFreq=120\n word=кошка,f=150,flags=,originalFreq=150\n word=сок,f=200,flags=shortcut,originalFreq=200\n word=дом,f=40,flags=not_a_word,originalFreq=40\n word=тест,f=10,flags=abbreviation,originalFreq=10\n word=ёж,f=30,flags=,originalFreq=30\n"
     let freq1 = render_frequency_from_text(aosp.clone(), "ru")
     let freq2 = render_frequency_from_text(aosp, "ru")
@@ -268,18 +269,12 @@ test "public pack deterministic renderers and input checks" {
     assert input_errors.len() == 10
     assert has_error(input_errors.view_of(), "missing input path=")
     assert has_error(input_errors.view_of(), "expected_sha256=")
+    }
 }
 
 test "public pack checked-in manifest verifies from repo root" {
     provide { std.sys.Host } {
         let report = verify_pack("data/public", ".")
-        if report.errors.len() > 0 {
-            let ei: u64 = 0
-            while ei < report.errors.len() {
-                std.sys.Stdio.eprintln("[FAIL] ${report.errors[ei]}")
-                ei += 1
-            }
-        }
         assert report.errors.len() == 0
         assert report.stats.files == 11
         assert report.stats.licenses == 5
