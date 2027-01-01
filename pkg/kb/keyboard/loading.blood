@@ -43,14 +43,21 @@ priv fn pick_data_file(data_dir: str, public_name: str, legacy_name: str) -> str
     std.path.join(data_dir, legacy_name)
 }
 
+priv fn read_optional(path: str) -> Option<str> needs { std.sys.Fs } {
+    try {
+        .Some(std.sys.Fs.read_text(path)?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+        std.Malformed { .. } => .None,
+    }
+}
+
 /// Read an optional table; a missing or malformed file becomes an empty table
 /// so public/partial profiles never fail startup.
 priv fn read_text_optional(path: str) -> str needs { std.sys.Fs } {
-    try {
-        std.sys.Fs.read_text(path)?
-    } catch {
-        std.sys.IoError { .. } => "",
-        std.Malformed { .. } => "",
+    match read_optional(path) {
+        .Some(v) => v,
+        .None => "",
     }
 }
 
