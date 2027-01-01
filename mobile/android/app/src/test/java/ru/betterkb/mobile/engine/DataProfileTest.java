@@ -149,6 +149,20 @@ public class DataProfileTest {
     }
 
     @Test
+    public void publicStagingPolicySkipsPrivateAndUsesPublicForReleaseAndFallback() throws IOException {
+        File valid = privateDir(true, true);
+        DataProfile.Resolution release = DataProfile.resolve(false, "private", "private",
+                "private", "intent", valid);
+        assertTrue(EngineData.stagesPublicFiles(release));
+        DataProfile.Resolution privateActive = DataProfile.resolve(true, "private", null,
+                null, null, valid);
+        assertFalse(EngineData.stagesPublicFiles(privateActive));
+        DataProfile.Resolution fallback = privateActive.fallbackPublic(
+                DataProfile.REASON_ENGINE_OPEN_FAILED, "dir=private");
+        assertTrue(EngineData.stagesPublicFiles(fallback));
+    }
+
+    @Test
     public void engineOpenFallbackKeepsRequestedProfileAndSource() throws IOException {
         File valid = privateDir(true, true);
         DataProfile.Resolution initial = DataProfile.resolve(true, "private", null, null, null, valid);
