@@ -9,6 +9,7 @@ fn gen_ngrams_usage() -> str {
     s.push("Build a deterministic BKLM v1 context language model from UTF-8 text,\n")
     s.push("one sentence per line. No network access.\n\n")
     s.push("Options:\n")
+    s.push("  --format-version N          BKLM format version 1 or 2 (default 1)\n")
     s.push("  --vocab-size N              vocabulary cap (default ${kb.context_lm.DEFAULT_VOCAB_SIZE})\n")
     s.push("  --top-k-bigram N            bigram continuations per context (default ${kb.context_lm.DEFAULT_TOP_K_BIGRAM})\n")
     s.push("  --top-k-trigram N           trigram continuations per context (default ${kb.context_lm.DEFAULT_TOP_K_TRIGRAM})\n")
@@ -49,6 +50,7 @@ pub fn cmd_gen_ngrams(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Stdio, s
     let input = ""
     let output = ""
     let lang = ""
+    let format_version: u64 = 1
     let vocab_size = kb.context_lm.DEFAULT_VOCAB_SIZE
     let top_k_bigram = kb.context_lm.DEFAULT_TOP_K_BIGRAM
     let top_k_trigram = kb.context_lm.DEFAULT_TOP_K_TRIGRAM
@@ -82,6 +84,9 @@ pub fn cmd_gen_ngrams(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Stdio, s
             i += 2
         } else if flag == "--lang" {
             lang = kb.text.lower(args[i + 1].clone())
+            i += 2
+        } else if flag == "--format-version" {
+            format_version = match gen_parse_u64_flag(args, i, flag.clone()) { .Some(v) => v, .None => { return 2 } }
             i += 2
         } else if flag == "--vocab-size" {
             vocab_size = match gen_parse_u64_flag(args, i, flag.clone()) { .Some(v) => v, .None => { return 2 } }
@@ -144,6 +149,7 @@ pub fn cmd_gen_ngrams(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Stdio, s
     }
     let cfg = kb.context_lm.GenerateConfig {
         lang: lang.clone(),
+        format_version: format_version,
         vocab_size: vocab_size,
         top_k_bigram: top_k_bigram,
         top_k_trigram: top_k_trigram,
@@ -183,6 +189,7 @@ pub fn cmd_gen_ngrams(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Stdio, s
     report.push("output: ${output}\n")
     report.push("bytes: ${summary.output_bytes}\n")
     report.push("lang: ${lang}\n")
+    report.push("format_version: ${format_version}\n")
     report.push("vocab_count: ${summary.vocab_count}\n")
     report.push("sentences_total: ${summary.sentences_total}\n")
     report.push("sentences_train: ${summary.sentences_train}\n")

@@ -52,6 +52,52 @@ fn tiny_model() -> BkLmModel {
     }
 }
 
+fn tiny_model_v2() -> BkLmModel {
+    let meta: Vec<MetaEntry> = []
+    meta.push(MetaEntry { key: "format", value: "BKLM2" })
+    meta.push(MetaEntry { key: "lang", value: "en" })
+    meta.push(MetaEntry { key: "quantization", value: QUANTIZATION_V2 })
+    let words: Vec<str> = ["<s>", "</s>", "<unk>", "a", "b", "c"]
+    let unigrams: Vec<UnigramEntry> = [
+        UnigramEntry { cost_q16: 65535u16, backoff_q8: 255u8, flags: 0u8 },
+        UnigramEntry { cost_q16: 0u16, backoff_q8: 255u8, flags: 0u8 },
+        UnigramEntry { cost_q16: 2048u16, backoff_q8: 255u8, flags: 0u8 },
+        UnigramEntry { cost_q16: 1000u16, backoff_q8: 128u8, flags: TOKEN_FLAG_CAPITALIZED },
+        UnigramEntry { cost_q16: 4096u16, backoff_q8: 255u8, flags: TOKEN_FLAG_YO },
+        UnigramEntry { cost_q16: 8192u16, backoff_q8: 255u8, flags: TOKEN_FLAG_CAPITALIZED | TOKEN_FLAG_YO },
+    ]
+    let e0: Vec<Cont> = [Cont { word: 3u32, cost_q16: 1024u16 }]
+    let e3: Vec<Cont> = [
+        Cont { word: 4u32, cost_q16: 512u16 },
+        Cont { word: 5u32, cost_q16: 2048u16 },
+    ]
+    let e4: Vec<Cont> = [Cont { word: 5u32, cost_q16: 256u16 }]
+    let bigram_rows: Vec<BigramRow> = [
+        BigramRow { context: 0u32, entries: e0 },
+        BigramRow { context: 3u32, entries: e3 },
+        BigramRow { context: 4u32, entries: e4 },
+    ]
+    let t0: Vec<Cont> = [Cont { word: 5u32, cost_q16: 512u16 }]
+    let t1: Vec<Cont> = [
+        Cont { word: 3u32, cost_q16: 256u16 },
+        Cont { word: 4u32, cost_q16: 1024u16 },
+    ]
+    let t2: Vec<Cont> = [Cont { word: 4u32, cost_q16: 2048u16 }]
+    let trigram_rows: Vec<TrigramRow> = [
+        TrigramRow { context: (3u64 << 32) | 4u64, backoff_q8: 200u8, entries: t0 },
+        TrigramRow { context: (3u64 << 32) | 5u64, backoff_q8: 180u8, entries: t1 },
+        TrigramRow { context: (4u64 << 32) | 3u64, backoff_q8: 160u8, entries: t2 },
+    ]
+    BkLmModel {
+        flags: FLAGS_V1,
+        meta: meta,
+        words: words,
+        unigrams: unigrams,
+        bigram_rows: bigram_rows,
+        trigram_rows: trigram_rows,
+    }
+}
+
 test "tokenizer lowercases and keeps only internal apostrophes and hyphens" {
     let segs = tokenize_line("Привет, МИР! Don’t stop—now, foo_bar a--b 'test' -x- 42.")
     assert segs.len() == 2
@@ -162,6 +208,70 @@ test "bkml binary roundtrips and is canonical" {
     assert trigram_probability(decoded, "a", "b", "a") > 0.0
     let again = encode_bytes(decoded)
     assert std.bytes.eq(bytes.view_of(), again.view_of())
+}
+
+test "bkml v2 roundtrips packed sections and keeps deterministic bytes" {
+    let model = tiny_model_v2()
+    let bytes = encode_bytes_v2(model)
+    let raw: [u8] = bytes.view_of()
+    assert std.bytes.load_u16_le(raw, 4) == FORMAT_VERSION_V2
+    let decoded = match decode_bytes(bytes.clone()) {
+        .Some(m) => m,
+        .None => { assert false; return }
+    }
+    assert meta_value(decoded, "format") is .Some("BKLM2")
+    assert meta_value(decoded, "lang") is .Some("en")
+    assert meta_value(decoded, "quantization") is .Some(QUANTIZATION_V2)
+    assert decoded.words.len() == 6
+    assert decoded.words[3] == "a" && decoded.words[5] == "c"
+    assert decoded.unigrams.len() == 6
+    assert decoded.unigrams[0].cost_q16 == 65535u16
+    assert decoded.unigrams[1].cost_q16 == 0u16
+    assert decoded.unigrams[2].cost_q16 == 2048u16
+    assert decoded.unigrams[3].cost_q16 == 1024u16
+    assert decoded.unigrams[3].backoff_q8 == 128u8
+    assert decoded.unigrams[3].flags == TOKEN_FLAG_CAPITALIZED
+    assert decoded.unigrams[4].cost_q16 == 4096u16
+    assert decoded.unigrams[4].flags == TOKEN_FLAG_YO
+    assert decoded.unigrams[5].cost_q16 == 8192u16
+    assert decoded.unigrams[5].flags == (TOKEN_FLAG_CAPITALIZED | TOKEN_FLAG_YO)
+    assert decoded.bigram_rows.len() == 3
+    assert decoded.bigram_rows[0].context == 0u32
+    assert decoded.bigram_rows[1].context == 3u32
+    assert decoded.bigram_rows[1].entries.len() == 2
+    assert decoded.bigram_rows[1].entries[0].word == 4u32
+    assert decoded.bigram_rows[1].entries[0].cost_q16 == 512u16
+    assert decoded.bigram_rows[1].entries[1].word == 5u32
+    assert decoded.bigram_rows[1].entries[1].cost_q16 == 2048u16
+    assert decoded.bigram_rows[2].context == 4u32
+    assert decoded.trigram_rows.len() == 3
+    assert decoded.trigram_rows[0].context == ((3u64 << 32) | 4u64)
+    assert decoded.trigram_rows[0].backoff_q8 == 200u8
+    assert decoded.trigram_rows[0].entries[0].cost_q16 == 512u16
+    assert decoded.trigram_rows[1].context == ((3u64 << 32) | 5u64)
+    assert decoded.trigram_rows[1].backoff_q8 == 180u8
+    assert decoded.trigram_rows[1].entries.len() == 2
+    assert decoded.trigram_rows[1].entries[1].cost_q16 == 1024u16
+    assert decoded.trigram_rows[2].context == ((4u64 << 32) | 3u64)
+    assert decoded.trigram_rows[2].backoff_q8 == 160u8
+    assert decoded.trigram_rows[2].entries[0].cost_q16 == 2048u16
+    let again = encode_bytes_v2(decoded)
+    assert std.bytes.eq(bytes.view_of(), again.view_of())
+
+    let loaded = load_bytes_checked(bytes.clone(), "en")
+    assert loaded.status == .Loaded && loaded.model is .Some(_)
+    let wrong_lang = load_bytes_checked(bytes.clone(), "ru")
+    assert wrong_lang.status == .Unsupported
+
+    let bad_version = bytes.clone()
+    bad_version[4] = 3u8
+    assert decode_bytes(bad_version) is .None
+    let bad_checksum = bytes.clone()
+    let last = bad_checksum.len() - 1
+    bad_checksum[last] = bad_checksum[last] ^ 1u8
+    assert decode_bytes(bad_checksum) is .None
+    let truncated = bytes.slice(0, bytes.len() - 1)
+    assert decode_bytes(truncated) is .None
 }
 
 test "malformed truncated checksum directory and ordering cases are rejected" {
@@ -455,6 +565,47 @@ test "generator prunes top-k and vocabulary and backoff falls back" {
         let b_bytes = std.sys.Fs.read("/det-b.bin")?
         assert std.bytes.eq(a_bytes.view_of(), b_bytes.view_of())
         assert std.bytes.eq(a_bytes.view_of(), data.view_of())
+    }
+}
+
+test "generator writes v2 models when requested" {
+    provide { std.sys.MemFs } {
+        let corpus = "a b c\na b d\na b c\nb c a\n"
+        std.sys.write_text("/in.txt", corpus)?
+        let cfg = test_config("en")
+        cfg.format_version = 2u64
+        cfg.vocab_size = 10u64
+        cfg.top_k_bigram = 2u64
+        cfg.top_k_trigram = 2u64
+        let summary = generate_file("/in.txt", "/v2.bin", cfg)?
+        assert summary.vocab_count == 4
+        let data = std.sys.Fs.read("/v2.bin")?
+        let raw: [u8] = data.view_of()
+        assert std.bytes.load_u16_le(raw, 4) == FORMAT_VERSION_V2
+        let model = match decode_bytes(data.clone()) {
+            .Some(m) => m,
+            .None => { assert false; return }
+        }
+        assert meta_value(model, "format") is .Some("BKLM2")
+        assert meta_value(model, "quantization") is .Some(QUANTIZATION_V2)
+        assert bigram_probability(model, "a", "b") > 0.0
+        assert trigram_probability(model, "a", "b", "c") > 0.0
+        let again = encode_bytes_v2(model)
+        assert std.bytes.eq(data.view_of(), again.view_of())
+
+        let empty_cfg = test_config("ru")
+        empty_cfg.format_version = 2u64
+        std.sys.write_text("/empty.txt", "")?
+        let _ = generate_file("/empty.txt", "/empty-v2.bin", empty_cfg)?
+        let empty_data = std.sys.Fs.read("/empty-v2.bin")?
+        let empty_model = match decode_bytes(empty_data) {
+            .Some(m) => m,
+            .None => { assert false; return }
+        }
+        assert empty_model.words.len() == SPECIAL_COUNT
+        assert empty_model.unigrams[0].cost_q16 == 65535u16
+        assert empty_model.bigram_rows.len() == 0
+        assert empty_model.trigram_rows.len() == 0
     }
 }
 

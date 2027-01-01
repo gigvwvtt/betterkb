@@ -29,6 +29,7 @@ pub const REQUIRED_META_KEYS: [str; 36] = [
 
 pub struct GenerateConfig {
     pub lang: str,
+    pub format_version: u64,
     pub vocab_size: u64,
     pub top_k_bigram: u64,
     pub top_k_trigram: u64,
@@ -68,6 +69,7 @@ pub struct GenerateSummary {
 pub fn default_config(lang: str) -> GenerateConfig {
     GenerateConfig {
         lang: lang.clone(),
+        format_version: 1u64,
         vocab_size: DEFAULT_VOCAB_SIZE,
         top_k_bigram: DEFAULT_TOP_K_BIGRAM,
         top_k_trigram: DEFAULT_TOP_K_TRIGRAM,
@@ -116,6 +118,9 @@ fn valid_meta_key(key: str) -> bool {
 pub fn validate_config(cfg: GenerateConfig) -> Option<str> {
     if cfg.lang != "ru" && cfg.lang != "en" {
         return .Some("--lang must be ru or en")
+    }
+    if cfg.format_version != 1u64 && cfg.format_version != 2u64 {
+        return .Some("--format-version must be 1 or 2")
     }
     if cfg.vocab_size == 0 || cfg.vocab_size > MAX_VOCAB {
         return .Some("--vocab-size must be 1..1000000")
@@ -758,11 +763,13 @@ pub fn generate_file(input_path: str, out_path: str, cfg: GenerateConfig) -> Gen
         .None => "",
     }
     let meta: Vec<MetaEntry> = []
-    meta_push(mut meta, "format", "BKLM1")
+    let format_name = if cfg.format_version == 2u64 { "BKLM2" } else { "BKLM1" }
+    let quantization_name = if cfg.format_version == 2u64 { QUANTIZATION_V2 } else { QUANTIZATION_V1 }
+    meta_push(mut meta, "format", format_name)
     meta_push(mut meta, "lang", cfg.lang.clone())
     meta_push(mut meta, "tokenizer", "bklm-tokenize-v1")
     meta_push(mut meta, "normalizer", "lowercase-internal-connectors-fold-e-ru")
-    meta_push(mut meta, "quantization", "cost_q16_log2_q10_backoff_q8")
+    meta_push(mut meta, "quantization", quantization_name)
     meta_push(mut meta, "bos_token", BOS_TOKEN)
     meta_push(mut meta, "eos_token", EOS_TOKEN)
     meta_push(mut meta, "unk_token", UNK_TOKEN)
@@ -808,7 +815,7 @@ pub fn generate_file(input_path: str, out_path: str, cfg: GenerateConfig) -> Gen
         bigram_rows: bigram_res.0,
         trigram_rows: trigram_res.0,
     }
-    let bytes = encode_bytes(model)
+    let bytes = if cfg.format_version == 2u64 { encode_bytes_v2(model) } else { encode_bytes(model) }
     if cfg.max_bytes > 0 && bytes.len() > cfg.max_bytes {
         fail std.Malformed { at: bytes.len() }
     }

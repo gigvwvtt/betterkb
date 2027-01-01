@@ -169,7 +169,7 @@ pub fn wrap_model(move m: BkLmModel, lang: str) -> Option<RuntimeModel> {
         return .None
     }
     match meta_value(m, "format") {
-        .Some(v) => if v != "BKLM1" { return .None },
+        .Some(v) => if v != "BKLM1" && v != "BKLM2" { return .None },
         .None => return .None,
     }
     match meta_value(m, "lang") {
@@ -189,8 +189,9 @@ pub fn wrap_model(move m: BkLmModel, lang: str) -> Option<RuntimeModel> {
     if !optional_meta_ok(m, "flags_policy", "case+yo-v1") {
         return .None
     }
-    if !optional_meta_ok(m, "quantization", "cost_q16_log2_q10_backoff_q8") {
-        return .None
+    match meta_value(m, "quantization") {
+        .Some(v) => if v != QUANTIZATION_V1 && v != QUANTIZATION_V2 { return .None },
+        .None => {}
     }
     if !optional_meta_ok(m, "context_policy", "bos-eos-unk-v1") {
         return .None
@@ -219,7 +220,7 @@ pub fn load_bytes_checked(data: Vec<u8>, lang: str) -> LoadOutcome {
         return LoadOutcome { status: .Malformed, model: .None, bytes: n }
     }
     let version = std.bytes.load_u16_le(bytes, 4)
-    if version != FORMAT_VERSION {
+    if version != FORMAT_VERSION && version != FORMAT_VERSION_V2 {
         return LoadOutcome { status: .Unsupported, model: .None, bytes: n }
     }
     let flags = std.bytes.load_u16_le(bytes, 6)
@@ -238,7 +239,7 @@ pub fn load_bytes_checked(data: Vec<u8>, lang: str) -> LoadOutcome {
     if crc32(payload) != checksum {
         return LoadOutcome { status: .ChecksumMismatch, model: .None, bytes: n }
     }
-    let decoded = match decode_after_crc(bytes, payload, flags) {
+    let decoded = match decode_after_crc(bytes, payload, flags, version) {
         .Some(m) => m,
         .None => return LoadOutcome { status: .Malformed, model: .None, bytes: n },
     }
