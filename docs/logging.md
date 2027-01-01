@@ -58,7 +58,7 @@ Blood core (pkg/kb/logging)
   (thread-safe bounded counters/histograms), `DebugLogExportCopier` (pure-Java
   export copy) and `DebugLogExport` (debug-only external-files export),
   `DebugLogRedactor`, `DebugLogCrypto`, `DebugLogArchiveBuilder`,
-  `DebugLogSharePolicy` and `DebugLogShare` (debug-only Telegram/share flow).
+  `DebugLogSharePolicy` and `DebugLogShare` (debug-only external share flow).
   The only build gate is `BuildConfig.DEBUG` in `DebugLog`/`DebugMetrics` and
   the share flow; adding a future sink or opt-in level does not touch call
   sites. Debug builds fan out to logcat and the private file sink; release
@@ -258,10 +258,10 @@ metrics) and, when an engine is open, `core-metrics.txt` (Blood metrics).
 `DebugLogExportCopier` replaces only its managed files on each export so the
 export directory stays bounded.
 
-### Share logs to Telegram (debug only)
+### Share logs (debug only)
 
-In a debug build open Settings, find the debug category and tap
-`Отправить логи в Telegram` / `Share logs to Telegram`. The dialog has two
+In a debug build open Settings, open the Developer section and tap
+`Отправить логи` / `Send logs`. The dialog has two
 checkboxes, both on by default:
 
 - `Скрыть набранный текст` / `Hide typed text` replaces user words,
@@ -282,10 +282,10 @@ restores the checkbox to ON. The transitions live in pure-Java
 On confirm the app flushes the log queue, builds a zip under app cache
 (`cache/log-share/betterkb-logs-YYYYMMDD-HHmmss.zip` or `.zip.enc`), deletes
 older share files, and opens the Android share chooser titled
-`Отправить логи в Telegram` / `Send logs to Telegram` with a `FileProvider`
-read grant. The chooser lists Telegram when it is installed; the MIME type is
-`application/zip` for a plain zip and `application/octet-stream` for an
-encrypted file. Errors show a toast and are logged as `ev=share` /
+`Отправить логи` / `Send logs` with a `FileProvider`
+read grant. The chooser lists installed apps that accept the MIME type;
+`application/zip` is used for a plain zip and `application/octet-stream` for
+an encrypted file. Errors show a toast and are logged as `ev=share` /
 `ev=share.launch` with `result=error reason=...` plus `share.*` metrics. The
 passphrase is never logged or stored. A debug-only `FileProvider` in
 `src/debug/AndroidManifest.xml` exposes only `cache/log-share/`; release builds

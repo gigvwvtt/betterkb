@@ -4,9 +4,11 @@
 
 - **IME-клавиатура** `ru.betterkb.mobile/.BetterKbService` для любого поля
   ввода (RU/EN, раскладки, жесты, кандидаты, next-word, свайп-набор, темы).
-- **Настройки** `SettingsActivity`: Material3-экран с поиском, единственный
-  экран release APK и точка входа лаунчера. Движок грузится асинхронно, на
-  время загрузки показывается заглушка.
+- **Настройки** `SettingsActivity`: нативный Material3-экран Final с тремя
+  карточками на главной («Как выглядит», «Как печатает», «Звук и вибрация»),
+  поиском, живым превью, тюнингом, словарём, быстрыми действиями,
+  локализованными лицензиями и переключением темы. Единственный экран release
+  APK и точка входа лаунчера; движок грузится асинхронно.
 - **Отладка** `DebugActivity`: debug-only экран с inline `KeyboardView` для
   `tools/android_e2e.py`. В release APK его нет.
 
@@ -85,29 +87,27 @@ adb shell ime set ru.betterkb.mobile/.BetterKbService
   горизонтальным свайпом по карточкам/превью, открытые шрифты Manrope/Roboto/
   Fira Sans/Montserrat/Oswald, стиль иконок «Контурные/Залитые» и размер
   `XXS..XXL`; изменения применяются и сохраняются сразу.
-- Настройки `SettingsActivity`: категории «Клавиатура», «Проверка ввода»,
-  «Языки», «Вид», «Жесты», «Набор», «Тюнинг», «Словарь», «Звук», «Быстрые
-  действия», «О программе»; поиск фильтрует пункты. «Тюнинг» содержит пресеты
-  «Строгий/Сбалансированный/Расслабленный» и сброс настроек жестов, набора и
-  подсказок через `Engine.applyTuningPreset`/`Engine.resetTuning` (типизированный
-  бэкенд `TuningCatalog`, каталог, границы и локальный тюнер описаны в
-  [docs/tuning.md](../docs/tuning.md); тема, раскладка, словарь и профиль данных
-  не затрагиваются). Ключ `clipboard_suggestions` оставлен для совместимости
-  состояния, но переключателя в UI и потребителя в движке нет. В «Вид» — переход в «Настройку вида»,
-  сторона компактной клавиатуры, надпись на пробеле и рамки клавиш. В
-  «О программе → Лицензии и данные» — публичный пак, Q6/Tatoeba attribution,
-  морфология, темы, шрифты, иконки и полные тексты лицензий. В debug-сборке
-  есть «Профиль данных (debug)» (public ↔ private) и бейдж активного профиля в
-  `DebugActivity`; release всегда использует public. Инструкции и adb-команды:
-  [docs/android-public-data.md](../docs/android-public-data.md).
-- Словарь: диалог «Словарь и экспорт/импорт» показывает пользовательские и
-  заблокированные слова, экспортирует словарь в JSON и TXT, импортирует файл;
-  из категории «Словарь» доступны добавить, удалить, заблокировать и
-  разблокировать слово.
-- Звук и тактильная отдача: включение звука и вибрации, громкость 0–100%.
-- Debug-сборка: отправка логов в Telegram с редактированием набранного текста
-  и опциональным шифрованием паролем; отключение защиты требует явного
-  подтверждения (см. [docs/logging.md](../docs/logging.md)).
+- Настройки `SettingsActivity`: главная с поиском и тремя карточками
+  «Как выглядит», «Как печатает», «Звук и вибрация»; ниже — язык и раскладка,
+  словарь, жесты, быстрые действия, справка и «О приложении». Внутри —
+  «Настройка вида» с живым превью, пресеты «Строгий/Сбалансированный/Расслабленный»
+  и сброс через `Engine.applyTuningPreset`/`Engine.resetTuning`
+  ([docs/tuning.md](../docs/tuning.md)), тюнер, словарь, звук и тест
+  AudioTrack/вибрации, а также «Лицензии и данные» с публичным паком,
+  Q6/Tatoeba attribution, морфологией, темами, шрифтами, иконками и полными
+  текстами лицензий. Ключ `clipboard_suggestions` оставлен для совместимости
+  состояния, но переключателя в UI и потребителя в движке нет.
+- Debug-функции настроек: профиль данных `public ↔ private` и отправка
+  диагностических логов с редактированием текста и опциональным шифрованием
+  паролем доступны только при `BuildConfig.DEBUG` (см.
+  [docs/logging.md](../docs/logging.md) и
+  [docs/android-public-data.md](../docs/android-public-data.md)); release
+  всегда использует public и не показывает developer-раздел.
+- Словарь: производительный список с поиском и вкладками «Мои / Блок / Выуч.»,
+  добавление, удаление, блокировка и разблокировка, «Забыть всё» и
+  экспорт/импорт JSON/TXT.
+- Звук и тактильная отдача: включение звука и вибрации, громкость 0–100%,
+  проверка через AudioTrack/ToneGenerator и VibratorManager.
 - Доступность: `KeyboardView` публикует сводку клавиатуры и объявляет клавиши,
   кандидатов и предложение исправления при touch exploration.
 - Движок и UI работают в одном APK: Java-слой рисует клавиатуру, настройки и
@@ -125,7 +125,8 @@ libbetterkb_jni.so                 JNI-мост (mobile/android/.../jni/betterkb
         ▲
 Java-слой (mobile/android/app/src/main/java/ru/betterkb/mobile):
   BetterKbService  InputMethodService; делегирует ImeTextMirror, ClipboardWatcher, ImeWindowChrome
-  SettingsActivity Material3-настройки (SettingsScreenBuilder, SettingsFilter)
+  SettingsActivity Material3-настройки Final; точка входа launcher и IME
+  settings/variant/ VariantFinal* помощники темы, словаря, быстрых действий
   DebugActivity    debug-only экран для e2e (src/debug, в release отсутствует)
   engine/          Engine, EngineState, EngineStateFile, EngineDelta, NativeEngine,
                    EngineData, EngineHolder (ленивый старт и trim в фоне)
@@ -137,8 +138,9 @@ Java-слой (mobile/android/app/src/main/java/ru/betterkb/mobile):
   logging/         DebugLog, DebugLogConfig, LogSink, LogcatSink,
                    DebugLogFileSink, LogFormatter, LogEvent, LogLevel,
                    DebugMetrics, DebugLogExportCopier, DebugLogExport
-  settings/        SettingsScreenBuilder, SettingsFilter, QuickActionsDialog,
-                   QuickActionsPrefs, HapticSettings
+  settings/        QuickActionsDialog, QuickActionsPrefs, HapticSettings,
+                   LicenseCatalog, TuningSettings; legacy SettingsScreenBuilder
+                   и SettingsFilter сохранены для старых unit-тестов
   theme/           ThemeRoles
   ui/              KeyboardView, KeyboardRenderer, KeyboardTouchRouter,
                    KeyboardCanvas, KeyPainter, CandidateStrip, KeyboardFeedback,
@@ -245,7 +247,7 @@ JNI-обёртка собирается с `jni.h` из sysroot NDK (не из J
   `settings`, `hold`, `actions`, `launcher`, `ime` (или `all`). `launcher`
   проверяет, что лаунчер открывает `SettingsActivity`; `ime` включает
   `BetterKbService` на реальном arm64-устройстве или эмуляторе, открывает
-  поле «Проверка ввода» в настройках и печатает `привет`.
+  поле проверки ввода на главной настроек и печатает `привет`.
 - `python3 tools/bench_engine.py --self-test` и
   `python3 tools/ci/bench_gate.py --self-test` проверяют бенчмарк-обвязку;
   подробности в [docs/benchmarks.md](../docs/benchmarks.md).

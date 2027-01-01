@@ -50,6 +50,14 @@ public final class VariantFinalQuickModel {
         return out;
     }
 
+    /** Converts a gap index in the original row list to a final move target. */
+    public static int destinationForGap(int from, int gap, int size) {
+        if (size <= 0) return 0;
+        int dest = gap;
+        if (from >= 0 && dest > from) dest--;
+        return Math.max(0, Math.min(size - 1, dest));
+    }
+
     private static boolean contains(String[] all, String value) {
         if (all == null || value == null) return false;
         for (String item : all) if (value.equals(item)) return true;

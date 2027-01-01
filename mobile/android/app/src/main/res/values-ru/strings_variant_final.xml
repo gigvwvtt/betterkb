@@ -368,10 +368,13 @@
 
     <!-- Quick actions -->
     <string name="variant_final_quick_title">Быстрые действия</string>
-    <string name="variant_final_quick_note">Перетаскивайте за ручку слева, чтобы изменить порядок кнопок над клавиатурой, или потяните вниз, чтобы скрыть.</string>
+    <string name="variant_final_quick_note">Эти кнопки показываются в строке быстрых действий клавиатуры над клавишами. Перетаскивайте за ручку, чтобы изменить порядок, или потяните вниз, чтобы скрыть.</string>
+    <string name="variant_final_quick_placement_title">Над клавиатурой</string>
+    <string name="variant_final_quick_placement_sub">Включённые действия показываются в панели клавиатуры над клавишами и открываются с волшебной клавиши.</string>
     <string name="variant_final_quick_count">Активных: %1$d из %2$d</string>
     <string name="variant_final_quick_hide">Скрыть</string>
     <string name="variant_final_quick_restore">Вернуть</string>
+    <string name="variant_final_quick_active_empty">Активных действий нет. Верните действия из скрытых ниже.</string>
     <string name="variant_final_quick_hidden_section">Скрытые</string>
     <string name="variant_final_quick_hidden_empty">Скрытых действий нет.</string>
     <string name="variant_final_quick_drag_cd">Перетащить «%1$s»</string>
@@ -571,7 +574,7 @@
     <string name="variant_final_dict_exists_learned">Слово уже выучено: %1$s</string>
     <string name="variant_final_share_open_failed">Не удалось открыть отправку логов</string>
     <string name="variant_final_mini_keyboard_lang">RU</string>
-    <string name="variant_final_launcher_label">betterkb Final</string>
+    <string name="variant_final_launcher_label">betterkb</string>
     <string name="variant_final_quick_drop_hide">Отпустите здесь, чтобы скрыть</string>
     <string name="variant_final_sound_test_sound_failed">ошибка</string>
     <string name="variant_final_sound_test_sound_muted">%1$d%% · громкость медиа 0</string>
