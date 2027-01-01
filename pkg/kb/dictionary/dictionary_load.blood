@@ -182,7 +182,6 @@ priv fn append_entry_ready(mut d: Dict, move word: str, count: u64, cost: f64, o
     while d.by_len.len() <= len {
         d.by_len.push(Vec.new())
     }
-    d.by_len[len].push(id)
     if first >= 0 && last >= 0 {
         let bi = (first.to_u64() * d.n_alpha) + last.to_u64()
         d.buckets[bi].push(id)
@@ -195,6 +194,7 @@ priv fn append_entry_ready(mut d: Dict, move word: str, count: u64, cost: f64, o
         }
     }
     if count != 0 || user {
+        d.by_len[len].push(id)
         d.eligible_order.push(id.to_u32())
     }
     id

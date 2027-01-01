@@ -277,22 +277,26 @@ fn WordShape.sample_rounded(mut w: WordShape, limit: f64) -> bool {
     true
 }
 
+@inline
 fn sample_error(xs: [f64], ys: [f64], dist: [f64], n: u64, total: f64, gx: [f64], gy: [f64], off_x: f64, off_y: f64, max_err: f64) -> f64 {
     let sum = 0.0
     let cutoff = max_err * 24.0
     if n < 2 {
         for k in 0..24 {
-            sum += kb.swipe_geom.sqdist(gx[k] - off_x, gy[k] - off_y, 0.0, 0.0)
+            let dx = gx[k] - off_x
+            let dy = gy[k] - off_y
+            sum += dx * dx + dy * dy
             if sum > cutoff {
                 return max_err + 1.0
             }
         }
         return sum / 24.0
     }
+    let last = n - 1
     let i8: u64 = 1
     for k in 0..24 {
         let target = (k.to_f64() * total) / 23.0
-        while i8 < n - 1 && dist[i8] <= target {
+        while i8 < last && dist[i8] <= target {
             i8 += 1
         }
         let d1 = dist[i8]
@@ -306,7 +310,9 @@ fn sample_error(xs: [f64], ys: [f64], dist: [f64], n: u64, total: f64, gx: [f64]
         let y1 = ys[i8]
         let sx = x0 + (x1 - x0) * frac
         let sy = y0 + (y1 - y0) * frac
-        sum += kb.swipe_geom.sqdist(gx[k] - off_x, gy[k] - off_y, sx, sy)
+        let dx = gx[k] - off_x - sx
+        let dy = gy[k] - off_y - sy
+        sum += dx * dx + dy * dy
         if sum > cutoff {
             return max_err + 1.0
         }
@@ -314,24 +320,28 @@ fn sample_error(xs: [f64], ys: [f64], dist: [f64], n: u64, total: f64, gx: [f64]
     sum / 24.0
 }
 
+@inline
 fn sample_error_bend(xs: [f64], ys: [f64], dist: [f64], n: u64, total: f64, gx: [f64], gy: [f64], off_x: f64, off_y: f64, max_err: f64) -> f64 {
     let sum = 0.0
     let cutoff = max_err * 24.0
     if n < 2 {
         for k in 0..24 {
-            sum += kb.swipe_geom.sqdist(gx[k] - off_x, gy[k] - off_y, 0.0, 0.0)
+            let dx = gx[k] - off_x
+            let dy = gy[k] - off_y
+            sum += dx * dx + dy * dy
             if sum > cutoff {
                 return max_err + 1.0
             }
         }
         return sum / 24.0
     }
+    let last = n - 1
     let cxx = 0.0
     let cyy = 0.0
     let i8: u64 = 1
     for k in 0..24 {
         let target = (k.to_f64() * total) / 23.0
-        while i8 < n - 1 && dist[i8] <= target {
+        while i8 < last && dist[i8] <= target {
             i8 += 1
         }
         let d1 = dist[i8]
