@@ -4,6 +4,13 @@ on:
   # Manual only: fetches pinned public inputs and regenerates data/public,
   # data/licenses/public and the derived BKD1 dictionary packs.
   workflow_dispatch:
+  push:
+    branches: [perf/dict-binary-pack]
+    paths:
+      - '.github/workflows/public-data.yml'
+      - 'pkg/kb/public_pack/generate.blood'
+      - 'pkg/kb/dictionary/pack_*.blood'
+
 
 permissions: {}
 
