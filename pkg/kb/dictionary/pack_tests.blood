@@ -185,7 +185,7 @@ test "pack file maps or snapshots through Fs and reports checksum" {
     }
 }
 
-fn pack_parity_check(lang: kb.lang.Lang, text: str) needs { std.sys.Fs } fails { std.Malformed } {
+fn pack_parity_check(lang: kb.lang.Lang, text: str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let ref_d = load_text(lang, text)
     let d = match lang {
         .Ru => load_file("data/public/ru_frequency.txt", .Ru)?,
