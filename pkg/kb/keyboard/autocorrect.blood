@@ -131,9 +131,9 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
     } else {
         .None
     }
-    let mut final_best = best
-    let mut final_reason = last_reason
-    let mut margin_rejected = false
+    let final_best = best
+    let final_reason = last_reason
+    let margin_rejected = false
     if final_best is .Some(_) && runner is .Some(_) {
         let top_elong = match final_best {
             .Some(top) => top.elongation,
@@ -158,7 +158,7 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
         match top_for_log {
             .Some(top) => {
                 let has_runner = runner_for_log is .Some(_)
-                let mut runner_word = ""
+                let runner_word = ""
                 match runner_for_log {
                     .Some(r) => {
                         runner_word = r.word.clone()
