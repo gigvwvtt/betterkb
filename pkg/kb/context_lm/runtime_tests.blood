@@ -136,6 +136,22 @@ test "q6 runtime loader classifies missing malformed checksum and unsupported fi
     }
 }
 
+test "q6 runtime decoder diagnostic stages" {
+    let bytes = encode_bytes(rt_tiny_model())
+    let raw: [u8] = bytes.view_of()
+    let vocab_off = std.bytes.load_u32_le(raw, 36).to_u64()
+    let vocab_len = std.bytes.load_u32_le(raw, 40).to_u64()
+    let vstart = HEADER_LEN + vocab_off
+    let vend = vstart + vocab_len
+    let vp = decode_runtime_vocab(raw, vstart, vend)
+    assert vp is .Some(_)
+    let version = std.bytes.load_u16_le(raw, 4)
+    let flags = std.bytes.load_u16_le(raw, 6)
+    let payload = raw[HEADER_LEN..]
+    let decoded = decode_runtime_after_crc(raw, payload, flags, version)
+    assert decoded is .Some(_)
+}
+
 test "q6 runtime context extraction folds Russian yo and resets at sentence ends" {
     let c1 = extract_context("en", "Hello, world ")
     assert c1.0 is .Some("hello")

@@ -160,7 +160,7 @@ priv fn bytes_common_prefix_len(a: [u8], b: [u8]) -> u64 {
 }
 
 
-priv fn decode_runtime_vocab(bytes: [u8], start: u64, sec_end: u64) -> Option<(CompactVocab, u64)> {
+priv fn decode_runtime_vocab(bytes: [u8], start: u64, sec_end: u64) -> Option<CompactVocab> {
     let pos = start
         let .Some(vc_pair) = read_varint(bytes, pos) else { return .None }
         let real_count = vc_pair.0
@@ -283,9 +283,9 @@ priv fn decode_runtime_vocab(bytes: [u8], start: u64, sec_end: u64) -> Option<(C
     if pos != sec_end {
         return .None
     }
-    .Some((CompactVocab {
+    .Some(CompactVocab {
         real_count: real_count,
         word_data: wd.to_vec(),
         restarts: restarts,
-    }, total_ids))
+    })
 }

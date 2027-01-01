@@ -147,9 +147,8 @@ priv fn decode_runtime_after_crc(bytes: [u8], payload: [u8], flags: u16, version
         return .None
     }
 
-    let .Some(vocab_pair) = decode_runtime_vocab(bytes, pos, sec_ends[1]) else { return .None }
-    let vocab = vocab_pair.0
-    let total_ids = vocab_pair.1
+    let .Some(vocab) = decode_runtime_vocab(bytes, pos, sec_ends[1]) else { return .None }
+    let total_ids = vocab.real_count + SPECIAL_COUNT
     let ids_wide = total_ids > MAX_NARROW_TOTAL_IDS
     pos = sec_ends[1]
 
