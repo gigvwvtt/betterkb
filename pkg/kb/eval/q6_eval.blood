@@ -142,7 +142,7 @@ fn q6_target_bits(rm: kb.context_lm.RuntimeModel, lang: str, prefix: str, expect
 fn q6_expected_known(rm: kb.context_lm.RuntimeModel, lang: str, expected: [str]) -> bool {
     for exp in expected {
         let key = kb.context_lm.canonical_key(kb.text.lower(exp), lang)
-        if kb.context_lm.word_id(rm.model, key) is .Some(_) {
+        if rm.word_id(key) is .Some(_) {
             return true
         }
     }
@@ -157,7 +157,7 @@ fn score_q6_corpus_line(mut m: Q6EvalMetrics, rm: kb.context_lm.RuntimeModel, la
         for tok in seg {
             let key = kb.context_lm.canonical_key(tok.text.clone(), lang)
             keys.push(key.clone())
-            ids.push(kb.context_lm.word_id(rm.model, key))
+            ids.push(rm.word_id(key.clone()))
         }
         let ti: u64 = 0
         while ti < keys.len() {

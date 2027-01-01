@@ -191,6 +191,10 @@ test "q6 runtime lazy loading logs debug lifecycle and keeps release silent" {
         assert load_log.contains("words=6")
         assert load_log.contains("gate=\"load\"")
         assert load_log.contains("flag=true")
+        assert load_log.contains("retained_bytes=")
+        assert load_log.contains("id_width=16")
+        assert load_log.contains("cost_width=16")
+        assert load_log.contains("vocab_restarts=")
         // Cached load does not repeat the load event.
         assert kb.keyboard.ensure_q6(mut k, .En)
         assert k.log.drain_text() == ""

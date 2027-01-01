@@ -1,0 +1,297 @@
+namespace kb.context_lm
+
+// ---------------------------------------------------------------------------
+// Compact vocabulary decode (front-coded bytes + restart offsets)
+
+priv fn compact_restart_word_range(v: CompactVocab, block: u64) -> Option<(u64, u64)> {
+    if block >= v.restarts.len() {
+        return .None
+    }
+    let wd: [u8] = v.word_data.view_of()
+    let pos = v.restarts[block].to_u64()
+    let .Some(sp) = read_varint(wd, pos) else { return .None }
+    if sp.0 != 0u64 {
+        return .None
+    }
+    let .Some(slp) = read_varint(wd, sp.1) else { return .None }
+    let suffix_len = slp.0
+    if suffix_len == 0u64 || suffix_len > MAX_WORD_BYTES || slp.1 > wd.len() {
+        return .None
+    }
+    if suffix_len > wd.len() - slp.1 {
+        return .None
+    }
+    .Some((slp.1, suffix_len))
+}
+
+priv fn compact_word_at(v: CompactVocab, id: u32) -> str {
+    if id == BOS_ID {
+        return BOS_TOKEN.clone()
+    }
+    if id == EOS_ID {
+        return EOS_TOKEN.clone()
+    }
+    if id == UNK_ID {
+        return UNK_TOKEN.clone()
+    }
+    let id64 = id.to_u64()
+    if id64 < SPECIAL_COUNT || v.real_count == 0 {
+        return ""
+    }
+    let ri = id64 - SPECIAL_COUNT
+    if ri >= v.real_count {
+        return ""
+    }
+    let block = ri / RESTART_INTERVAL
+    if block >= v.restarts.len() {
+        return ""
+    }
+    let wd: [u8] = v.word_data.view_of()
+    let start_w = block * RESTART_INTERVAL
+    let buf: [u8; 256] = [0u8; 256]
+    let length: u64 = 0u64
+    let wpos = v.restarts[block].to_u64()
+    let j = start_w
+    while j <= ri {
+        let .Some(sp) = read_varint(wd, wpos) else { return "" }
+        let shared = sp.0
+        wpos = sp.1
+        let .Some(slp) = read_varint(wd, wpos) else { return "" }
+        let suffix_len = slp.0
+        wpos = slp.1
+        if shared > length || shared + suffix_len > MAX_WORD_BYTES || wpos > wd.len() || suffix_len > wd.len() - wpos {
+            return ""
+        }
+        let k: u64 = 0
+        while k < suffix_len {
+            buf[shared + k] = wd[wpos + k]
+            k += 1
+        }
+        wpos += suffix_len
+        length = shared + suffix_len
+        j += 1
+    }
+    let out = std.text.from_utf8_slice(buf[0..length]) catch {
+        std.Malformed { .. } => return "",
+    }
+    out
+}
+
+priv fn compact_word_id(v: CompactVocab, word: str) -> Option<u32> {
+    if word == BOS_TOKEN {
+        return .Some(BOS_ID)
+    }
+    if word == EOS_TOKEN {
+        return .Some(EOS_ID)
+    }
+    if word == UNK_TOKEN {
+        return .Some(UNK_ID)
+    }
+    if v.real_count == 0 || v.restarts.is_empty() {
+        return .None
+    }
+    let target: [u8] = word
+    let wd: [u8] = v.word_data.view_of()
+    let rc = v.restarts.len()
+    let lo: u64 = 0
+    let hi = rc
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        let .Some(rng) = compact_restart_word_range(v, mid) else { return .None }
+        let cmp = std.bytes.cmp(wd[rng.0..rng.0 + rng.1], target)
+        match cmp {
+            .Less => { lo = mid + 1 }
+            .Greater => { hi = mid }
+            .Equal => { return .Some((SPECIAL_COUNT + mid * RESTART_INTERVAL).to_u32()) }
+        }
+    }
+    if lo == 0 {
+        return .None
+    }
+    let block = lo - 1
+    let start_w = block * RESTART_INTERVAL
+    let end_w = if start_w + RESTART_INTERVAL < v.real_count {
+        start_w + RESTART_INTERVAL
+    } else {
+        v.real_count
+    }
+    let buf: [u8; 256] = [0u8; 256]
+    let length: u64 = 0u64
+    let wpos = v.restarts[block].to_u64()
+    let j = start_w
+    while j < end_w {
+        let .Some(sp) = read_varint(wd, wpos) else { return .None }
+        let shared = sp.0
+        wpos = sp.1
+        let .Some(slp) = read_varint(wd, wpos) else { return .None }
+        let suffix_len = slp.0
+        wpos = slp.1
+        if shared > length || shared + suffix_len > MAX_WORD_BYTES || wpos > wd.len() || suffix_len > wd.len() - wpos {
+            return .None
+        }
+        let k: u64 = 0
+        while k < suffix_len {
+            buf[shared + k] = wd[wpos + k]
+            k += 1
+        }
+        wpos += suffix_len
+        length = shared + suffix_len
+        let cmp = std.bytes.cmp(buf[0..length], target)
+        match cmp {
+            .Less => {}
+            .Greater => { return .None }
+            .Equal => { return .Some((SPECIAL_COUNT + j).to_u32()) }
+        }
+        j += 1
+    }
+    .None
+}
+
+// ---------------------------------------------------------------------------
+// Compact file decoder
+
+priv fn bytes_common_prefix_len(a: [u8], b: [u8]) -> u64 {
+    let n = if a.len() < b.len() { a.len() } else { b.len() }
+    let i: u64 = 0
+    while i < n && a[i] == b[i] {
+        i += 1
+    }
+    i
+}
+
+
+priv fn decode_runtime_vocab(bytes: [u8], start: u64, sec_end: u64) -> Option<(CompactVocab, u64)> {
+    let pos = start
+        let .Some(vc_pair) = read_varint(bytes, pos) else { return .None }
+        let real_count = vc_pair.0
+        pos = vc_pair.1
+        if real_count > MAX_VOCAB {
+            return .None
+        }
+        let total_ids = real_count + SPECIAL_COUNT
+        if total_ids > MAX_TOTAL_IDS {
+            return .None
+        }
+        let .Some(ri_pair) = read_varint(bytes, pos) else { return .None }
+        let restart_interval = ri_pair.0
+        pos = ri_pair.1
+        if restart_interval != RESTART_INTERVAL {
+            return .None
+        }
+        let .Some(rc_pair) = read_varint(bytes, pos) else { return .None }
+        let restart_count = rc_pair.0
+        pos = rc_pair.1
+        let expected_restarts = if real_count == 0 {
+            0u64
+        } else {
+            (real_count + RESTART_INTERVAL - 1u64) / RESTART_INTERVAL
+        }
+        if restart_count != expected_restarts {
+            return .None
+        }
+        let .Some(wd_pair) = read_varint(bytes, pos) else { return .None }
+        let word_data_len = wd_pair.0
+        pos = wd_pair.1
+        if pos > bytes.len() || word_data_len > bytes.len() - pos {
+            return .None
+        }
+        let restarts: Vec<u32> = Vec.with_capacity(restart_count)
+        let ri: u64 = 0
+        let prev_off: u64 = 0
+        while ri < restart_count {
+            let .Some(op) = read_varint(bytes, pos) else { return .None }
+            let off = op.0
+            pos = op.1
+            if off >= word_data_len {
+                return .None
+            }
+            if ri == 0 && off != 0 {
+                return .None
+            }
+            if ri > 0 && off <= prev_off {
+                return .None
+            }
+            restarts.push(off.to_u32())
+            prev_off = off
+            ri += 1
+        }
+        if pos > bytes.len() || word_data_len > bytes.len() - pos {
+            return .None
+        }
+        let wd = bytes[pos..pos + word_data_len]
+        pos += word_data_len
+        let buf: [u8; 256] = [0u8; 256]
+        let prev_len: u64 = 0
+        let wpos: u64 = 0
+        let wi: u64 = 0
+        while wi < real_count {
+            if wi % RESTART_INTERVAL == 0 {
+                let expected = restarts[wi / RESTART_INTERVAL].to_u64()
+                if expected != wpos {
+                    return .None
+                }
+            }
+            let .Some(sp_pair) = read_varint(wd, wpos) else { return .None }
+            let shared = sp_pair.0
+            wpos = sp_pair.1
+            if wi % RESTART_INTERVAL == 0 && shared != 0 {
+                return .None
+            }
+            if shared > prev_len {
+                return .None
+            }
+            let .Some(sl_pair) = read_varint(wd, wpos) else { return .None }
+            let suffix_len = sl_pair.0
+            wpos = sl_pair.1
+            if suffix_len == 0 || suffix_len > MAX_WORD_BYTES {
+                return .None
+            }
+            if suffix_len > wd.len() - wpos {
+                return .None
+            }
+            let total_len = shared + suffix_len
+            if total_len > MAX_WORD_BYTES {
+                return .None
+            }
+            let k: u64 = 0
+            while k < suffix_len {
+                buf[shared + k] = wd[wpos + k]
+                k += 1
+            }
+            wpos += suffix_len
+            let valid = try {
+                std.bytes.validate_utf8(buf[0..total_len])
+                true
+            } catch {
+                std.Malformed { .. } => false,
+            }
+            if !valid {
+                return .None
+            }
+            if wi % RESTART_INTERVAL != 0 {
+                if shared != bytes_common_prefix_len(buf[0..prev_len], buf[0..total_len]) {
+                    return .None
+                }
+            }
+            if wi > 0 {
+                match std.bytes.cmp(buf[0..prev_len], buf[0..total_len]) {
+                    .Less => {}
+                    .Equal => return .None,
+                    .Greater => return .None,
+                }
+            }
+            prev_len = total_len
+            wi += 1
+        }
+        if wpos != wd.len() {
+            return .None
+        }
+    if pos != sec_end {
+        return .None
+    }
+    .Some((CompactVocab {
+        real_count: real_count,
+        word_data: wd.to_vec(),
+        restarts: restarts,
+    }, total_ids))
+}

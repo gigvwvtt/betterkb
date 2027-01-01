@@ -279,9 +279,9 @@ fn eval_q6_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, std.sy
         }
     }
     let bytes = outcome.bytes
-    let words = rm.model.words.len()
-    let bigram_rows = rm.model.bigram_rows.len()
-    let trigram_rows = rm.model.trigram_rows.len()
+    let words = rm.words_len()
+    let bigram_rows = rm.bigram_rows_len()
+    let trigram_rows = rm.trigram_rows_len()
     if !corpus.is_empty() {
         let text = std.sys.Fs.read_text(corpus.clone()) catch {
             std.sys.IoError { .. } => {

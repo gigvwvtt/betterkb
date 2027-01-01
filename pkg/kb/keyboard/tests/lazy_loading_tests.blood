@@ -139,6 +139,10 @@ test "successful language switch releases inactive dictionary model and q6 immed
         assert q6.status == .Loaded
         k.q6_ru = q6.model
         k.q6_ru_checked = true
+        let q6_mem = k.memory_report()
+        assert q6_mem.q6_ru_loaded && q6_mem.q6_bytes > 0u64
+        assert q6_mem.q6_bytes == q6_mem.q6_ru.total_bytes
+        assert q6_mem.q6_ru.vocabulary_bytes > 0u64
         k.ru_next.learned.learn("я", "привет")
         let learned_before = k.ru_next.learned.count("я привет")
         assert learned_before >= 1
@@ -148,6 +152,9 @@ test "successful language switch releases inactive dictionary model and q6 immed
         assert k.lang == .En && k.en_dict_loaded
         assert !k.ru_dict_loaded && !k.ru_next_loaded && k.ru_next.model.is_none()
         assert k.q6_ru is .None && !k.q6_ru_checked
+        let after_mem = k.memory_report()
+        assert !after_mem.q6_ru_loaded && after_mem.q6_bytes == 0u64
+        assert after_mem.q6_ru.total_bytes == 0u64
         match k.ru_dict.lookup("кызяка") {
             .Some(id) => assert k.ru_dict.entries[id].user,
             .None => assert false,
