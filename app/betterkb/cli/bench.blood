@@ -459,7 +459,7 @@ fn bench_one(mut k: kb.keyboard.Keyboard, name: str, override_iters: u64) -> (u6
             let a0 = std.perf.heap_allocs()
             let b0 = std.perf.heap_bytes()
             let t0 = std.perf.now_ns()
-            let summary = kb.context_lm.generate_file(in_path.clone(), out_path.clone(), cfg) catch {
+            let summary = kb.context_lm.generate_file(in_path, out_path, cfg) catch {
                 std.sys.IoError { .. } => return (total, ok, allocs_delta, heap_bytes_delta, rss_after),
                 std.Malformed { .. } => return (total, ok, allocs_delta, heap_bytes_delta, rss_after),
             }
