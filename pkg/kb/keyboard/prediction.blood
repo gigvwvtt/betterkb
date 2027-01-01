@@ -302,12 +302,19 @@ fn q6_origin_name(slot: Q6Slot) -> str {
     }
 }
 
+fn q6_prev1_matches(prev1: Option<str>, key: str) -> bool {
+    match prev1 {
+        .Some(p) => p == key,
+        .None => false,
+    }
+}
+
 fn q6_user_backed(k: Keyboard, prev1: Option<str>, word: str, ngram_evidence: [str]) -> bool {
     let lc = kb.text.lower(word)
-    if k.user_words.contains_str(lc.clone()) || k.user_words.contains_str(word.clone()) {
+    if k.user_words.contains_str(lc) || k.user_words.contains_str(word) {
         return true
     }
-    if k.learned_words.contains_str(lc.clone()) || k.learned_words.contains_str(word.clone()) {
+    if k.learned_words.contains_str(lc) || k.learned_words.contains_str(word) {
         return true
     }
     match prev1 {
@@ -410,18 +417,19 @@ fn q6_log_merge(mut k: Keyboard, lang: str, ctx_len: u64, ctx_unknown: u64, bos_
 fn q6_merge(mut k: Keyboard, model: kb.context_lm.RuntimeModel, lang: str, tb: str, cap: bool, move legacy: Vec<str>) -> Vec<str> {
     let t0 = std.perf.now_ns()
     let ctx = kb.context_lm.extract_context(lang, tb)
-    let ctx_ids = model.context_ids_for(ctx.0.clone(), ctx.1.clone())
+    let ctx_len: u64 = if ctx.1 is .Some(_) {
+        if ctx.0 is .Some(_) { 2u64 } else { 1u64 }
+    } else {
+        0u64
+    }
+    let ctx_ids = model.context_ids_for(ctx.0, ctx.1)
+    let prev1: Option<str> = ctx.1
     let mut_ctx_unknown: u64 = 0
     if q6_ctx_unknown(ctx_ids.0) {
         mut_ctx_unknown += 1
     }
     if q6_ctx_unknown(ctx_ids.1) {
         mut_ctx_unknown += 1
-    }
-    let ctx_len: u64 = if ctx.1 is .Some(_) {
-        if ctx.0 is .Some(_) { 2u64 } else { 1u64 }
-    } else {
-        0u64
     }
     let bos_prev2 = ctx_ids.1 is .Some(_) && ctx_ids.0 is .None
     let ngram_evidence: Vec<str> = []
@@ -436,13 +444,13 @@ fn q6_merge(mut k: Keyboard, model: kb.context_lm.RuntimeModel, lang: str, tb: s
     let i: u64 = 0
     while i < legacy.len() {
         let w = legacy[i].clone()
-        let key = q6_key(lang, w.clone())
-        if !q6_seen_has(seen.view_of(), key.clone()) {
+        let key = q6_key(lang, w)
+        if !q6_seen_has(seen.view_of(), key) {
             seen.push(key)
         }
-        let cid = kb.context_lm.canonical_candidate_id(model.model, lang, w.clone())
+        let cid = kb.context_lm.canonical_candidate_id(model.model, lang, w)
         let score = kb.context_lm.score_ids(model.model, ctx_ids.0, ctx_ids.1, cid)
-        let is_user = q6_user_backed(k, ctx.1.clone(), w.clone(), ngram_evidence.view_of())
+        let is_user = q6_user_backed(k, prev1, w, ngram_evidence.view_of())
         slots.push(Q6Slot { word: w, score: score, order: i, user: is_user, origin: 0 })
         i += 1
     }
@@ -455,30 +463,26 @@ fn q6_merge(mut k: Keyboard, model: kb.context_lm.RuntimeModel, lang: str, tb: s
             break
         }
         let w = sug.word.clone()
-        let key = q6_key(lang, w.clone())
-        let skip_prev = match ctx.1.clone() {
-            .Some(p) => p == key,
-            .None => false,
-        }
-        if skip_prev {
+        let key = q6_key(lang, w)
+        if q6_prev1_matches(prev1, key) {
             continue
         }
-        if !k.blocked.is_available(w.clone(), k.user_words) {
+        if !k.blocked.is_available(w, k.user_words) {
             mut_blocked += 1
             continue
         }
-        if q6_seen_has(seen.view_of(), key.clone()) {
+        if q6_seen_has(seen.view_of(), key) {
             continue
         }
-        let display = if cap { kb.text.cap_first(w.clone()) } else { w.clone() }
-        let dkey = q6_key(lang, display.clone())
-        if q6_seen_has(seen.view_of(), dkey.clone()) {
+        let display = if cap { kb.text.cap_first(w) } else { w.clone() }
+        let dkey = q6_key(lang, display)
+        if q6_seen_has(seen.view_of(), dkey) {
             continue
         }
         seen.push(dkey)
-        let cid = kb.context_lm.canonical_candidate_id(model.model, lang, display.clone())
+        let cid = kb.context_lm.canonical_candidate_id(model.model, lang, display)
         let score = kb.context_lm.score_ids(model.model, ctx_ids.0, ctx_ids.1, cid)
-        let is_user = q6_user_backed(k, ctx.1.clone(), display.clone(), ngram_evidence.view_of())
+        let is_user = q6_user_backed(k, prev1, display, ngram_evidence.view_of())
         slots.push(Q6Slot {
             word: display,
             score: score,
