@@ -26,26 +26,20 @@ PERF_TAG = "betterkb.perf"
 
 RU_ROWS = ["йцукенгшщзх", "фывапролджэ", "ячсмитьбю"]
 HINT_PREFIXES = ("Попробуйте набрать", "Try typing")
-SETTINGS_READY = ("Клавиатура", "Проверка ввода", "Keyboard", "Input test")
+SETTINGS_READY = ("Клавиатура готова", "Keyboard ready", "Поиск настроек",
+                  "Search settings", "Как выглядит", "Theme")
 SETTINGS_TITLES = (
-    ("Проверка ввода", "Input test"),
-    ("Языки", "Languages"),
-    ("Вид", "Appearance"),
-    ("Настройка вида", "Customization"),
-    ("Жесты", "Gestures"),
-    ("Набор", "Typing"),
+    ("Как выглядит", "Theme"),
+    ("Как печатает", "Typing"),
+    ("Звук и вибрация", "Sound"),
+    ("Язык и раскладка", "Language and layout"),
     ("Словарь", "Dictionary"),
-    ("Звук", "Sound"),
-    ("Автокоррекция", "Autocorrect"),
-    ("Автокоррекция после знака", "Autocorrect after punctuation"),
-    ("Двойной пробел продолжает добавлять знаки", "Double space keeps cycling punctuation"),
-    ("Автопробел после знака", "Auto-space after punctuation"),
-    ("Клавиатура", "Keyboard"),
-    ("Включить клавиатуру", "Enable keyboard"),
-    ("Выбрать клавиатуру", "Choose keyboard"),
-    ("Backspace отменяет автокоррекцию", "Backspace undoes autocorrect"),
-    ("Громкость звука клавиш", "Key sound volume"),
-    ("Словарь и экспорт/импорт", "Dictionary and import/export"),
+    ("Жесты", "Gestures"),
+    ("Быстрые действия", "Quick actions"),
+    ("Помощь", "Help"),
+    ("Справка", "Help"),
+    ("О приложении", "About"),
+    ("О приложении и лицензии", "About and licenses"),
 )
 MENU_LABELS = (
     ("Буфер обмена", "Clipboard"),
@@ -740,7 +734,7 @@ def scenario_settings(kb, res, serial):
     sw, sh = (int(m.group(1)), int(m.group(2))) if m else (720, 1280)
     all_texts = set()
     has_input = False
-    # Wait for the async engine load to attach the preference fragment.
+    # Wait for the async engine load to attach the Final settings screen.
     deadline = time.time() + 8.0
     while time.time() < deadline:
         root = ui_dump(serial=serial)

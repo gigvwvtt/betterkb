@@ -135,10 +135,12 @@ adb install -r build/betterkb-mobile-release.apk
 ```
 
 The release APK contains the system IME service
-`ru.betterkb.mobile/.BetterKbService` and the settings screen
-`SettingsActivity`. Debug builds add `DebugActivity` for device scenarios and
-a debug-only data profile switch. See [docs/android.md](docs/android.md) and
-[mobile/README.md](mobile/README.md).
+`ru.betterkb.mobile/.BetterKbService` and the main `SettingsActivity` with the
+three-card Final settings UI (theme, typing, sound, dictionary, quick actions
+and localized licenses). It is the only launcher entry, labelled `betterkb`.
+Debug builds add `DebugActivity` for device scenarios plus the debug-only
+Developer section with the data profile switch and log sharing. See
+[docs/android.md](docs/android.md) and [mobile/README.md](mobile/README.md).
 
 ## Package map
 

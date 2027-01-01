@@ -45,4 +45,14 @@ public class VariantFinalQuickModelTest {
         assertEquals(Arrays.asList("a", "b", "c"), VariantFinalQuickModel.move(active, 0, 99));
         assertEquals(active, VariantFinalQuickModel.move(active, -1, 0));
     }
+
+    @Test
+    public void destinationForGapMatchesUpwardAndDownwardDrags() {
+        assertEquals(1, VariantFinalQuickModel.destinationForGap(0, 2, 5));
+        assertEquals(4, VariantFinalQuickModel.destinationForGap(0, 5, 5));
+        assertEquals(0, VariantFinalQuickModel.destinationForGap(3, 0, 5));
+        assertEquals(2, VariantFinalQuickModel.destinationForGap(2, 3, 5));
+        assertEquals(0, VariantFinalQuickModel.destinationForGap(0, 0, 0));
+        assertEquals(4, VariantFinalQuickModel.destinationForGap(4, 99, 5));
+    }
 }

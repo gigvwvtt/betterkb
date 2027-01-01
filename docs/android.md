@@ -9,12 +9,13 @@
 - **IME-сервис** `ru.betterkb.mobile/.BetterKbService`: системная клавиатура
   для любого поля ввода (подтипы RU/EN, переключение языка, кандидаты,
   автокоррекция, свайп-набор, next-word, жесты, темы).
-- **Настройки** `SettingsActivity`: Material3-экран с поиском и категориями
-  «Клавиатура», «Проверка ввода», «Языки», «Вид», «Жесты», «Набор»,
-  «Тюнинг», «Словарь», «Звук», «Быстрые действия». Единственный экран release APK и точка входа лаунчера.
-  В «Вид» находится обычный пункт «Настройка вида» с шевроном, открывающий
-  отдельный экран `CustomizationActivity`. Движок загружается асинхронно, до
-  готовности показывается заглушка.
+- **Настройки** `SettingsActivity`: единственный экран release APK и точка
+  входа лаунчера. Нативный Material3-экран Final в трёх карточках («Как
+  выглядит», «Как печатает», «Звук и вибрация»), с поиском, темами, живым
+  превью `XXS..XXL`, тюнингом, словарём, быстрыми действиями и
+  локализованными лицензиями. Движок загружается асинхронно, до готовности
+  показывается заглушка. Developer-раздел с профилем данных и отправкой логов
+  доступен только при `BuildConfig.DEBUG`; release-сборка его не показывает.
 - **Настройка вида** `CustomizationActivity`: отдельный нативный экран с
   `MaterialToolbar` (Назад/Готово), живым интерактивным превью настоящей
   клавиатуры (`KeyboardView`, по нему можно печатать), горизонтальной лентой
@@ -30,8 +31,8 @@
 
 Debug-сборка пишет структурированный лог в `filesDir/logs/` и дублирует его в
 logcat (`betterkb.perf`), release-сборка молчит и не создаёт файлов. В
-debug-настройках есть отправка логов в Telegram с редактированием текста и
-опциональным шифрованием паролем (см. [logging.md](logging.md)). Если
+debug-настройках есть отправка логов во внешнее приложение с редактированием
+текста и опциональным шифрованием паролем (см. [logging.md](logging.md)). Если
 `run-as` недоступен (часть эмуляторов), debug-сборка умеет экспортировать
 логи и метрики в `Android/data/ru.betterkb.mobile/files/debug-logs`:
 
@@ -277,7 +278,8 @@ libbetterkb_jni.so                  JNI-мост (mobile/android/.../jni/betterk
         ▲
 Java-слой (mobile/android/app/src/main/java/ru/betterkb/mobile):
   BetterKbService   InputMethodService, синхронизация с InputConnection
-  SettingsActivity  Material3-настройки с поиском (точка входа launcher)
+  SettingsActivity  Material3-настройки Final (точка входа launcher и IME)
+  settings/variant/ VariantFinal* тема, словарь, быстрые действия, лицензии
   DebugActivity     debug-only экран для e2e (src/debug, не в release)
   engine/           Engine, EngineState, EngineStateFile, EngineDelta, NativeEngine,
                     EngineData, EngineHolder
@@ -290,8 +292,9 @@ Java-слой (mobile/android/app/src/main/java/ru/betterkb/mobile):
   logging/          DebugLog, DebugLogConfig, LogSink, LogcatSink,
                     DebugLogFileSink, LogFormatter, LogEvent, LogLevel,
                     DebugMetrics, DebugLogExportCopier, DebugLogExport
-  settings/         SettingsScreenBuilder, SettingsFilter, QuickActionsDialog,
-                    QuickActionsPrefs, HapticSettings
+  settings/         QuickActionsDialog, QuickActionsPrefs, HapticSettings,
+                    LicenseCatalog, TuningSettings; legacy SettingsScreenBuilder
+                    и SettingsFilter сохранены для старых unit-тестов
   theme/            ThemeRoles
   ui/               KeyboardView, KeyboardRenderer, KeyboardTouchRouter,
                     KeyboardCanvas, KeyPainter, CandidateStrip, KeyboardFeedback,

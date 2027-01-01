@@ -48,4 +48,18 @@ public class VariantFinalDictionaryTest {
         assertFalse(VariantFinalDictionary.containsIgnoreCase(null, "x"));
         assertFalse(VariantFinalDictionary.containsIgnoreCase(source, "  "));
     }
+
+    @Test
+    public void cachedLowercaseIndexFiltersIntoReusableList() {
+        List<String> source = Arrays.asList("Привет", "девочка", "поле");
+        List<String> lower = new java.util.ArrayList<>();
+        VariantFinalDictionary.fillLower(source, lower);
+        List<String> out = new java.util.ArrayList<>(Arrays.asList("stale"));
+        VariantFinalDictionary.filterInto(source, lower, "ПР", out);
+        assertEquals(Collections.singletonList("Привет"), out);
+        VariantFinalDictionary.filterInto(source, lower, "", out);
+        assertEquals(source, out);
+        VariantFinalDictionary.filterInto(source, lower, "нет", out);
+        assertTrue(out.isEmpty());
+    }
 }

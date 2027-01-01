@@ -20,7 +20,7 @@
         <activity
             android:name=".SettingsActivity"
             android:exported="true"
-            android:theme="@style/SettingsTheme"
+            android:theme="@style/variant_final_theme"
             android:windowSoftInputMode="stateAlwaysHidden|adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

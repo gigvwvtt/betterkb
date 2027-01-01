@@ -127,7 +127,7 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
 | Размеры и геометрия клавиатуры | `ui/KeyboardSize.java`, `ui/KeyboardGeometry.java`, `ui/KeyboardView.java`; ширины раскладок нормализованы в `pkg/kb/layout/layout_builders.blood` |
 | Жесты, флики, свайпы | `ui/KeyboardTouchRouter.java`, `input/FlickGesture.java`, `input/TwoFingerGesture.java`, `input/TwoFingerTracker.java`, `pkg/kb/keyboard/gestures.blood` (`swipe_points`, `side_flick`) |
 | Панели эмодзи и буфера | `panels/EmojiPanel.java`, `panels/ClipboardPanel.java`, `panels/ClipboardPanelState.java`, `panels/QuickActionsPanel.java` |
-| Настройки | `SettingsActivity.java`, `settings/SettingsScreenBuilder.java`, `settings/SettingsFilter.java`, `pkg/kb/config/settings.blood` |
+| Настройки | `SettingsActivity.java`, `settings/variant/VariantFinal*.java`, `settings/TuningSettings.java`, `pkg/kb/config/settings.blood` |
 | Словарь и экспорт/импорт | `ui/DictionaryDialogs.java`, `ui/UiDialogs.java`, `engine/Engine.java`, `pkg/kb/dictionary/transfer.blood` |
 | IME-окно и системные бары | `BetterKbService.java`, `input/ImeTextMirror.java`, `input/ClipboardWatcher.java`, `ui/ImeWindowChrome.java`, `ui/EdgeToEdge.java` |
 | Упаковка и сборка | `mobile/build.sh`, `mobile/build.ps1`, `mobile/android/app/build.gradle` |
@@ -142,11 +142,12 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
   `ImeTextMirror` (суффиксная синхронизация `InputConnection` и выборки),
   `ClipboardWatcher` (фоновое чтение буфера) и `ImeWindowChrome` (системные
   бары, inset навигации, прозрачный фон one-handed).
-- **`SettingsActivity.java`** — Material3-экран с поиском и асинхронной
-  загрузкой движка (без блокирующего `EngineHolder.get` даже для
-  восстановленного fragment: экран собирается в `bindEngine` после
-  готовности движка); дерево настроек собирает `SettingsScreenBuilder`,
-  фильтрует `SettingsFilter`, диалог быстрых действий — `QuickActionsDialog`.
+- **`SettingsActivity.java`** — основной экран настроек Final: три карточки
+  на главной, поиск, живое превью, темы, тюнинг, словарь, быстрые действия,
+  звук/вибрация, локализованные лицензии и асинхронная загрузка движка.
+  Developer-раздел с профилем данных и отправкой логов включается только при
+  `BuildConfig.DEBUG`. Помощники лежат в `settings/variant/VariantFinal*`;
+  старые `SettingsScreenBuilder`/`SettingsFilter` сохранены для прежних тестов.
 - **`CustomizationActivity.java`** — экран настройки вида с живым превью,
   темами, шрифтами, размером, иконками и прозрачностью клавиш.
 - **`LicenseActivity.java`**, **`LicenseTextActivity.java`** — экран списка
@@ -195,8 +196,10 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
   `PunctuationCycle`, `Accents`, `HoldOptions`, `SwipeTrace`,
   `ImeTextMirror`, `ClipboardWatcher`.
 - **`theme/`** — `ThemeRoles` (семейства стилей, метрики, цвета, контраст).
-- **`settings/`** — `SettingsScreenBuilder`, `SettingsFilter`,
-  `QuickActionsDialog`, `QuickActionsPrefs`, `HapticSettings`.
+- **`settings/`** — `QuickActionsDialog`, `QuickActionsPrefs`, `HapticSettings`,
+  `LicenseCatalog`, `TuningSettings`, а также `variant/VariantFinal*` (тема,
+  словарь, быстрые действия, лицензии); legacy `SettingsScreenBuilder` и
+  `SettingsFilter` оставлены для старых unit-тестов.
 - **`logging/`** — `DebugLog` (debug-only facade, bounded queue, background
   `betterkb-log` thread), `DebugLogConfig`, `LogSink`, `LogcatSink`,
   `DebugLogFileSink` (`filesDir/logs/betterkb-perf-YYYY-MM-DD.log`, 2 MiB × 5
@@ -226,8 +229,9 @@ ru/betterkb/mobile/
   logging/   DebugLog, DebugLogConfig, LogSink, LogcatSink,
              DebugLogFileSink, LogFormatter, LogEvent, LogLevel,
              DebugMetrics, DebugLogExportCopier, DebugLogExport
-  settings/  SettingsScreenBuilder, SettingsFilter, QuickActionsDialog,
-             QuickActionsPrefs, HapticSettings
+  settings/  QuickActionsDialog, QuickActionsPrefs, HapticSettings,
+             LicenseCatalog, TuningSettings, variant/VariantFinal*;
+             legacy SettingsScreenBuilder, SettingsFilter
   theme/     ThemeRoles
   ui/        KeyboardView, KeyboardRenderer, KeyboardTouchRouter,
              KeyboardCanvas, KeyPainter, KeySurfaceStyle, KeyLabelLayout,

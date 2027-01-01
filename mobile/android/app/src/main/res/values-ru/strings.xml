@@ -291,7 +291,7 @@
     <string name="debug_profile_private">Локальные данные</string>
     <string name="debug_profile_status">Активен: %1$s · источник: %2$s</string>
     <string name="debug_profile_status_fallback">Активен: %1$s · запрошен: %2$s · откат: %3$s</string>
-    <string name="debug_share_title">Отправить логи в Telegram</string>
+    <string name="debug_share_title">Отправить логи</string>
     <string name="debug_share_summary">Экспорт debug-логов со скрытым набранным текстом и опциональным шифрованием паролем</string>
     <string name="debug_share_dialog_title">Отправка debug-логов</string>
     <string name="debug_share_redact">Скрыть набранный текст</string>
@@ -302,13 +302,13 @@
     <string name="debug_share_passphrase_missing">Введите пароль для шифрования логов</string>
     <string name="debug_share_send">Подготовить и отправить</string>
     <string name="debug_share_preparing">Готовлю логи…</string>
-    <string name="debug_share_chooser_title">Отправить логи в Telegram</string>
+    <string name="debug_share_chooser_title">Отправить логи</string>
     <string name="debug_share_failed">Не удалось подготовить логи: %1$s</string>
     <string name="debug_share_launch_failed">Не удалось открыть меню отправки: %1$s</string>
     <string name="debug_share_warning_title">ТЫ УВЕРЕН?</string>
-    <string name="debug_share_warning_unencrypted">Логи уйдут в Telegram БЕЗ ШИФРОВАНИЯ. Любой участник чата сможет их прочитать.</string>
+    <string name="debug_share_warning_unencrypted">Логи уйдут во внешнее приложение БЕЗ ШИФРОВАНИЯ. Любой, кто получит файл, сможет их прочитать.</string>
     <string name="debug_share_warning_unredacted">В логах останутся набранные слова и кандидаты. Любой, кто получит файл, увидит, что ты писал.</string>
-    <string name="debug_share_warning_both">Логи уйдут в Telegram БЕЗ ШИФРОВАНИЯ и в них останутся набранные слова и кандидаты. Любой сможет прочитать, что ты писал.</string>
+    <string name="debug_share_warning_both">Логи уйдут во внешнее приложение БЕЗ ШИФРОВАНИЯ и будут содержать набранные слова и кандидаты. Любой сможет прочитать, что ты писал.</string>
     <string name="debug_share_warning_confirm_unencrypted">Да, отправить без шифрования</string>
     <string name="debug_share_warning_confirm_unredacted">Да, отправить без скрытия текста</string>
     <string name="debug_share_warning_confirm_both">Да, отправить без защиты</string>

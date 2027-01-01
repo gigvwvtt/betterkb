@@ -43,16 +43,39 @@ public final class VariantFinalDictionary {
 
     public static List<String> filter(List<String> source, String query) {
         List<String> out = new ArrayList<>();
-        if (source == null) return out;
+        filterInto(source, null, query, out);
+        return out;
+    }
+
+    /** Reuses an output list to avoid per-keystroke allocations while filtering. */
+    public static void filterInto(List<String> source, List<String> lowerSource, String query,
+            List<String> out) {
+        if (out == null) return;
+        out.clear();
+        if (source == null || source.isEmpty()) return;
         String needle = normalize(query).toLowerCase(Locale.ROOT);
         if (needle.isEmpty()) {
             out.addAll(source);
-            return out;
+            return;
         }
+        boolean useLower = lowerSource != null && lowerSource.size() == source.size();
+        for (int i = 0; i < source.size(); i++) {
+            String item = source.get(i);
+            if (item == null) continue;
+            String haystack = useLower ? lowerSource.get(i) : null;
+            if (haystack == null) haystack = item.toLowerCase(Locale.ROOT);
+            if (haystack.contains(needle)) out.add(item);
+        }
+    }
+
+    /** Precomputes lowercase keys once per tab page for fast repeated filtering. */
+    public static void fillLower(List<String> source, List<String> out) {
+        if (out == null) return;
+        out.clear();
+        if (source == null) return;
         for (String item : source) {
-            if (item != null && item.toLowerCase(Locale.ROOT).contains(needle)) out.add(item);
+            out.add(item == null ? "" : item.toLowerCase(Locale.ROOT));
         }
-        return out;
     }
 
     public static int tabForResult(AddResult result) {
