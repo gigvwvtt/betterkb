@@ -97,7 +97,8 @@ directly into compact arrays instead of materializing `Vec<str>` words and
 - trigram contexts: sorted unique `w1` ids, `w1_offsets` ranges and per-row
   `w2` ids replace `Vec<u64>` packed keys; row offsets remain `u32` and
   backoffs `u8`;
-- metadata and top 16 unigram ids stay as before.
+- metadata and top 16 unigram ids stay as before; a tiny bounded cache holds
+  the decoded words for those 16 ids (counted in `top_unigram_bytes`).
 
 The loader still reads the file once and verifies the full payload CRC before
 decoding; the source bytes are dropped after the compact arrays are built.

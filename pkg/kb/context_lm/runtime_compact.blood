@@ -126,7 +126,13 @@ pub fn RuntimeModel.memory_bytes(m: RuntimeModel) -> ContextModelMemory {
     for e in m.model.meta {
         metadata += model_str_heap_bytes(e.key) + model_str_heap_bytes(e.value)
     }
-    let top = m.top_unigrams.cap() * std.mem.size_of<u32>()
+    let mut_top = m.top_unigrams.cap() * std.mem.size_of<u32>()
+    let cache_base = m.word_cache.cap() * std.mem.size_of<CachedWord>()
+    let cache_heap = 0u64
+    for c in m.word_cache {
+        cache_heap += model_str_heap_bytes(c.word)
+    }
+    let top = mut_top + cache_base + cache_heap
     let total = vocabulary + unigrams + bigrams + trigrams + metadata + top
     ContextModelMemory {
         source_bytes: m.bytes,

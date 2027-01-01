@@ -99,8 +99,11 @@ types and memory accounting), `runtime_vocab.blood` (front-coded vocabulary),
   is allocated at load. Word to id lookup binary-searches restart words and
   decodes at most 15 entries inside the selected block into a fixed 256-byte
   stack buffer. Id to word decodes on demand through the same block and only
-  materializes the string returned for a suggestion. The committed files are
-  validated for strict UTF-8 ordering, canonical shared prefixes and exact
+  materializes the string returned for a suggestion. A small bounded cache
+  holds the decoded words for the top 16 unigram ids, so repeated suggestion
+  and context lookups for common words avoid block decode; all other words
+  decode on demand and never expand the full vocabulary. The committed files
+  are validated for strict UTF-8 ordering, canonical shared prefixes and exact
   section consumption before they become compact vocabulary.
 - Id width: when total ids including the three special tokens are at most
   65,535, compact ids use `Vec<u16>`; larger private or experimental models use

@@ -103,6 +103,34 @@ pub fn canonical_candidate_id(m: CompactModel, lang: str, word: str) -> Option<u
     }
 }
 
+priv fn cached_word_string(m: RuntimeModel, id: u32) -> str {
+    for c in m.word_cache {
+        if c.id == id {
+            return c.word.clone()
+        }
+    }
+    compact_word_at(m.model.vocab, id)
+}
+
+priv fn cached_word_id(m: RuntimeModel, key: str) -> Option<u32> {
+    for c in m.word_cache {
+        if c.word == key {
+            return .Some(c.id)
+        }
+    }
+    compact_word_id(m.model.vocab, key)
+}
+
+priv fn context_word_id_cached(m: RuntimeModel, lang: str, word: str) -> u32 {
+    match canonical_candidate(lang, word) {
+        .Some(key) => match cached_word_id(m, key) {
+            .Some(id) => id,
+            .None => UNK_ID,
+        },
+        .None => UNK_ID,
+    }
+}
+
 priv fn valid_id(m: CompactModel, id: u32) -> bool {
     let i = id.to_u64()
     i < m.total_ids && i < compact_unigrams_len(m.unigrams)
@@ -347,19 +375,45 @@ pub fn score_candidate(m: CompactModel, lang: str, prev2: Option<str>, prev1: Op
 }
 
 pub fn RuntimeModel.score_candidate(m: RuntimeModel, prev2: Option<str>, prev1: Option<str>, candidate: str) -> ScoreComponents {
-    score_candidate(m.model, m.lang, prev2, prev1, candidate)
+    let ctx = m.context_ids_for(prev2, prev1)
+    let cid = m.canonical_candidate_id(m.lang, candidate)
+    score_ids(m.model, ctx.0, ctx.1, cid)
 }
 
 pub fn RuntimeModel.context_ids(m: RuntimeModel, text: str) -> (Option<u32>, Option<u32>) {
-    context_ids(m.model, m.lang, text)
+    let ctx = extract_context(m.lang, text)
+    let p2: Option<u32> = match ctx.0 {
+        .Some(w) => .Some(context_word_id_cached(m, m.lang, w)),
+        .None => .None,
+    }
+    let p1: Option<u32> = match ctx.1 {
+        .Some(w) => .Some(context_word_id_cached(m, m.lang, w)),
+        .None => .None,
+    }
+    (p2, p1)
 }
 
 pub fn RuntimeModel.context_ids_for(m: RuntimeModel, prev2: Option<str>, prev1: Option<str>) -> (Option<u32>, Option<u32>) {
-    context_ids_for(m.model, m.lang, prev2, prev1)
+    let p2: Option<u32> = match prev2 {
+        .Some(w) => .Some(context_word_id_cached(m, m.lang, w)),
+        .None => .None,
+    }
+    let p1: Option<u32> = match prev1 {
+        .Some(w) => .Some(context_word_id_cached(m, m.lang, w)),
+        .None => .None,
+    }
+    (p2, p1)
+}
+
+pub fn RuntimeModel.canonical_candidate_id(m: RuntimeModel, lang: str, word: str) -> Option<u32> {
+    match canonical_candidate(lang, word) {
+        .Some(key) => cached_word_id(m, key),
+        .None => .None,
+    }
 }
 
 pub fn RuntimeModel.word_id(m: RuntimeModel, word: str) -> Option<u32> {
-    compact_word_id(m.model.vocab, word)
+    cached_word_id(m, word)
 }
 
 pub fn RuntimeModel.words_len(m: RuntimeModel) -> u64 {
@@ -464,7 +518,7 @@ pub fn RuntimeModel.suggest_ids(m: RuntimeModel, prev2: Option<u32>, prev1: Opti
         let score = score_ids(m.model, prev2, prev1, .Some(id))
         items.push(Suggestion {
             word_id: id,
-            word: compact_word_at(m.model.vocab, id),
+            word: cached_word_string(m, id),
             probability: score.probability,
             cost_q16: score.cost_q16,
             source: score.source,
@@ -493,6 +547,6 @@ pub fn RuntimeModel.suggest_ids(m: RuntimeModel, prev2: Option<u32>, prev1: Opti
 }
 
 pub fn RuntimeModel.suggest(m: RuntimeModel, text: str, limit: u64) -> Vec<Suggestion> {
-    let ctx = context_ids(m.model, m.lang, text)
+    let ctx = m.context_ids(text)
     m.suggest_ids(ctx.0, ctx.1, limit)
 }

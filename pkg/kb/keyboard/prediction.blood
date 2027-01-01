@@ -473,7 +473,7 @@ fn q6_merge(mut k: Keyboard, model: kb.context_lm.RuntimeModel, lang: str, tb: s
         if !q6_seen_has(seen.view_of(), key) {
             seen.push(key)
         }
-        let cid = kb.context_lm.canonical_candidate_id(model.model, lang, w)
+        let cid = model.canonical_candidate_id(lang, w)
         let score = kb.context_lm.score_ids(model.model, ctx_ids.0, ctx_ids.1, cid)
         let is_user = q6_user_backed(k, prev1, w, ngram_evidence.view_of())
         slots.push(Q6Slot { word: w, score: score, order: i, user: is_user, origin: 0, display_rule: "legacy" })
@@ -512,7 +512,7 @@ fn q6_merge(mut k: Keyboard, model: kb.context_lm.RuntimeModel, lang: str, tb: s
             continue
         }
         seen.push(dkey)
-        let cid = kb.context_lm.canonical_candidate_id(model.model, lang, display)
+        let cid = model.canonical_candidate_id(lang, display)
         let score = kb.context_lm.score_ids(model.model, ctx_ids.0, ctx_ids.1, cid)
         let is_user = q6_user_backed(k, prev1, w, ngram_evidence.view_of())
             || q6_user_backed(k, prev1, display.clone(), ngram_evidence.view_of())

@@ -30,11 +30,18 @@ pub fn status_name(status: LoadStatus) -> str {
     }
 }
 
+/// Small bounded decoded-word cache for the top unigram ids.
+pub struct CachedWord {
+    pub id: u32,
+    pub word: str,
+}
+
 /// Compact loaded context model ready for runtime scoring and suggestions.
 pub struct RuntimeModel {
     pub model: CompactModel,
     pub lang: str,
     pub top_unigrams: Vec<u32>,
+    pub word_cache: Vec<CachedWord>,
     pub bytes: u64,
 }
 
@@ -219,10 +226,18 @@ priv fn wrap_compact(move m: CompactModel, lang: str) -> Option<RuntimeModel> {
         return .None
     }
     let top = compute_top_unigrams(m, TOP_UNIGRAM_LIMIT)
+    let cache: Vec<CachedWord> = Vec.with_capacity(top.len())
+    let ci: u64 = 0
+    while ci < top.len() {
+        let id = top[ci]
+        cache.push(CachedWord { id: id, word: compact_word_at(m.vocab, id) })
+        ci += 1
+    }
     .Some(RuntimeModel {
         model: m,
         lang: lang.clone(),
         top_unigrams: top,
+        word_cache: cache,
         bytes: 0,
     })
 }
