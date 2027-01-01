@@ -136,7 +136,7 @@ public class VariantATuningTest {
                 "strict", "balanced"));
         assertEquals(VariantATuning.PROFILE_CUSTOM, VariantATuning.combinedProfile(
                 "custom", "custom"));
-        assertEquals(VariantATuning.PROFILE_BALANCED, VariantATuning.combinedProfile(
+        assertEquals(VariantATuning.PROFILE_CUSTOM, VariantATuning.combinedProfile(
                 "", "balanced"));
         assertEquals(VariantATuning.PROFILE_CUSTOM, VariantATuning.combinedProfile(
                 null, "relaxed"));

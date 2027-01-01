@@ -172,7 +172,6 @@ final class VariantATuning {
         String cal = calibrationPreset == null ? "" : calibrationPreset.trim();
         String bool = booleanPreset == null ? "" : booleanPreset.trim();
         if (cal.equals(bool) && isPresetId(cal)) return cal;
-        if (cal.isEmpty() && isPresetId(bool)) return bool;
         return PROFILE_CUSTOM;
     }
 
