@@ -51,6 +51,48 @@ test "public q6 display eval restores unambiguous yo and keeps minimal pairs fol
     }
 }
 
+test "public q6 models decode into flat CSR tables with bounded allocations" {
+    provide { std.sys.Host } {
+        let ru_allocs_before = std.perf.heap_allocs()
+        let ru_out = kb.context_lm.load_path_checked("data/public/q6/q6_ru.bin", "ru")
+        let ru_allocs_after = std.perf.heap_allocs()
+        assert ru_out.status == .Loaded
+        let ru = match ru_out.model {
+            .Some(v) => v,
+            .None => { assert false; return }
+        }
+        assert ru_allocs_after - ru_allocs_before < 200000
+        let rb = ru.model.bigram_rows
+        let rt = ru.model.trigram_rows
+        assert rb.offsets.len() == rb.len() + 1
+        assert rb.offsets[rb.len()] == rb.words.len().to_u32()
+        assert rb.words.len() == rb.costs.len()
+        assert rt.offsets.len() == rt.len() + 1
+        assert rt.offsets[rt.len()] == rt.words.len().to_u32()
+        assert rt.words.len() == rt.costs.len()
+        assert rt.backoffs.len() == rt.len()
+
+        let en_allocs_before = std.perf.heap_allocs()
+        let en_out = kb.context_lm.load_path_checked("data/public/q6/q6_en.bin", "en")
+        let en_allocs_after = std.perf.heap_allocs()
+        assert en_out.status == .Loaded
+        let en = match en_out.model {
+            .Some(v) => v,
+            .None => { assert false; return }
+        }
+        assert en_allocs_after - en_allocs_before < 200000
+        let eb = en.model.bigram_rows
+        let et = en.model.trigram_rows
+        assert eb.offsets.len() == eb.len() + 1
+        assert eb.offsets[eb.len()] == eb.words.len().to_u32()
+        assert eb.words.len() == eb.costs.len()
+        assert et.offsets.len() == et.len() + 1
+        assert et.offsets[et.len()] == et.words.len().to_u32()
+        assert et.words.len() == et.costs.len()
+        assert et.backoffs.len() == et.len()
+    }
+}
+
 test "public russian next-word falls back to dictionary without legacy models" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()

@@ -24,21 +24,19 @@ fn q6_tiny_en_model() -> kb.context_lm.BkLmModel {
     unigrams.push(kb.context_lm.UnigramEntry { cost_q16: 3072u16, backoff_q8: 255u8, flags: 0u8 })
     unigrams.push(kb.context_lm.UnigramEntry { cost_q16: 2048u16, backoff_q8: 128u8, flags: 0u8 })
     unigrams.push(kb.context_lm.UnigramEntry { cost_q16: 1024u16, backoff_q8: 255u8, flags: 0u8 })
-    let entries: Vec<kb.context_lm.Cont> = [
-        kb.context_lm.Cont { word: 3u32, cost_q16: 2048u16 },
-        kb.context_lm.Cont { word: 5u32, cost_q16: 256u16 },
-    ]
-    let bigram_rows: Vec<kb.context_lm.BigramRow> = [
-        kb.context_lm.BigramRow { context: 4u32, entries: entries },
-    ]
-    let trigram_rows: Vec<kb.context_lm.TrigramRow> = []
+    let bigram_rows = kb.context_lm.BigramRows {
+        contexts: [4u32],
+        offsets: [0u32, 2u32],
+        words: [3u32, 5u32],
+        costs: [2048u16, 256u16],
+    }
     kb.context_lm.BkLmModel {
         flags: kb.context_lm.FLAGS_V1,
         meta: meta,
         words: words,
         unigrams: unigrams,
         bigram_rows: bigram_rows,
-        trigram_rows: trigram_rows,
+        trigram_rows: kb.context_lm.new_trigram_rows(),
     }
 }
 

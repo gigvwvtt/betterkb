@@ -67,15 +67,23 @@ pub struct UnigramEntry {
     pub flags: u8,
 }
 
-pub struct BigramRow {
-    pub context: u32,
-    pub entries: Vec<Cont>,
+/// Compressed sparse row storage for bigram continuations. `offsets` has one
+/// entry per row plus a final end offset; `words`/`costs` hold the flattened
+/// continuation entries in row order.
+pub struct BigramRows {
+    pub contexts: Vec<u32>,
+    pub offsets: Vec<u32>,
+    pub words: Vec<u32>,
+    pub costs: Vec<u16>,
 }
 
-pub struct TrigramRow {
-    pub context: u64,
-    pub backoff_q8: u8,
-    pub entries: Vec<Cont>,
+/// Compressed sparse row storage for trigram continuations.
+pub struct TrigramRows {
+    pub contexts: Vec<u64>,
+    pub backoffs: Vec<u8>,
+    pub offsets: Vec<u32>,
+    pub words: Vec<u32>,
+    pub costs: Vec<u16>,
 }
 
 pub struct BkLmModel {
@@ -83,8 +91,56 @@ pub struct BkLmModel {
     pub meta: Vec<MetaEntry>,
     pub words: Vec<str>,
     pub unigrams: Vec<UnigramEntry>,
-    pub bigram_rows: Vec<BigramRow>,
-    pub trigram_rows: Vec<TrigramRow>,
+    pub bigram_rows: BigramRows,
+    pub trigram_rows: TrigramRows,
+}
+
+pub fn new_bigram_rows() -> BigramRows {
+    BigramRows { contexts: [], offsets: [0u32], words: [], costs: [] }
+}
+
+pub fn new_trigram_rows() -> TrigramRows {
+    TrigramRows { contexts: [], backoffs: [], offsets: [0u32], words: [], costs: [] }
+}
+
+pub fn BigramRows.len(rows: BigramRows) -> u64 {
+    rows.contexts.len()
+}
+
+pub fn BigramRows.row_len(rows: BigramRows, row: u64) -> u64 {
+    rows.offsets[row + 1u64].to_u64() - rows.offsets[row].to_u64()
+}
+
+pub fn BigramRows.find_entry(rows: BigramRows, row: u64, word: u32) -> i64 {
+    let i = rows.offsets[row].to_u64()
+    let end = rows.offsets[row + 1u64].to_u64()
+    while i < end {
+        if rows.words[i] == word {
+            return i.to_i64()
+        }
+        i += 1
+    }
+    -1
+}
+
+pub fn TrigramRows.len(rows: TrigramRows) -> u64 {
+    rows.contexts.len()
+}
+
+pub fn TrigramRows.row_len(rows: TrigramRows, row: u64) -> u64 {
+    rows.offsets[row + 1u64].to_u64() - rows.offsets[row].to_u64()
+}
+
+pub fn TrigramRows.find_entry(rows: TrigramRows, row: u64, word: u32) -> i64 {
+    let i = rows.offsets[row].to_u64()
+    let end = rows.offsets[row + 1u64].to_u64()
+    while i < end {
+        if rows.words[i] == word {
+            return i.to_i64()
+        }
+        i += 1
+    }
+    -1
 }
 
 const CRC_NIBBLE: [u32; 16] = [
@@ -385,11 +441,12 @@ fn encode_unigram_section(m: BkLmModel) -> std.bytes.Bytes {
 
 fn encode_bigram_section(m: BkLmModel) -> std.bytes.Bytes {
     let s = std.bytes.Bytes.new()
-    push_varint(mut s, m.bigram_rows.len())
+    let row_count = m.bigram_rows.len()
+    push_varint(mut s, row_count)
     let bi: u64 = 0
     let prev_ctx: u64 = 0
-    while bi < m.bigram_rows.len() {
-        let ctx = m.bigram_rows[bi].context.to_u64()
+    while bi < row_count {
+        let ctx = m.bigram_rows.contexts[bi].to_u64()
         let delta = if bi == 0 {
             ctx
         } else if ctx > prev_ctx {
@@ -398,11 +455,15 @@ fn encode_bigram_section(m: BkLmModel) -> std.bytes.Bytes {
             0
         }
         push_varint(mut s, delta)
-        push_varint(mut s, m.bigram_rows[bi].entries.len())
+        let start = m.bigram_rows.offsets[bi].to_u64()
+        let end = m.bigram_rows.offsets[bi + 1u64].to_u64()
+        let count = end - start
+        push_varint(mut s, count)
         let ei: u64 = 0
         let prev_word: u64 = 0
-        while ei < m.bigram_rows[bi].entries.len() {
-            let word = m.bigram_rows[bi].entries[ei].word.to_u64()
+        while ei < count {
+            let at = start + ei
+            let word = m.bigram_rows.words[at].to_u64()
             let wdelta = if ei == 0 {
                 word
             } else if word > prev_word {
@@ -411,7 +472,7 @@ fn encode_bigram_section(m: BkLmModel) -> std.bytes.Bytes {
                 0
             }
             push_varint(mut s, wdelta)
-            push_varint(mut s, m.bigram_rows[bi].entries[ei].cost_q16.to_u64())
+            push_varint(mut s, m.bigram_rows.costs[at].to_u64())
             prev_word = word
             ei += 1
         }
@@ -423,11 +484,12 @@ fn encode_bigram_section(m: BkLmModel) -> std.bytes.Bytes {
 
 fn encode_trigram_section(m: BkLmModel) -> std.bytes.Bytes {
     let s = std.bytes.Bytes.new()
-    push_varint(mut s, m.trigram_rows.len())
+    let row_count = m.trigram_rows.len()
+    push_varint(mut s, row_count)
     let ti: u64 = 0
     let prev_ctx: u64 = 0
-    while ti < m.trigram_rows.len() {
-        let ctx = m.trigram_rows[ti].context
+    while ti < row_count {
+        let ctx = m.trigram_rows.contexts[ti]
         let delta = if ti == 0 {
             ctx
         } else if ctx > prev_ctx {
@@ -436,12 +498,16 @@ fn encode_trigram_section(m: BkLmModel) -> std.bytes.Bytes {
             0
         }
         push_varint(mut s, delta)
-        s.push_byte(m.trigram_rows[ti].backoff_q8)
-        push_varint(mut s, m.trigram_rows[ti].entries.len())
+        s.push_byte(m.trigram_rows.backoffs[ti])
+        let start = m.trigram_rows.offsets[ti].to_u64()
+        let end = m.trigram_rows.offsets[ti + 1u64].to_u64()
+        let count = end - start
+        push_varint(mut s, count)
         let ei: u64 = 0
         let prev_word: u64 = 0
-        while ei < m.trigram_rows[ti].entries.len() {
-            let word = m.trigram_rows[ti].entries[ei].word.to_u64()
+        while ei < count {
+            let at = start + ei
+            let word = m.trigram_rows.words[at].to_u64()
             let wdelta = if ei == 0 {
                 word
             } else if word > prev_word {
@@ -450,7 +516,7 @@ fn encode_trigram_section(m: BkLmModel) -> std.bytes.Bytes {
                 0
             }
             push_varint(mut s, wdelta)
-            push_varint(mut s, m.trigram_rows[ti].entries[ei].cost_q16.to_u64())
+            push_varint(mut s, m.trigram_rows.costs[at].to_u64())
             prev_word = word
             ei += 1
         }
@@ -550,7 +616,7 @@ fn encode_bigram_section_v2(m: BkLmModel) -> std.bytes.Bytes {
     let max_len: u64 = 1
     let bi: u64 = 0
     while bi < row_count {
-        let n = m.bigram_rows[bi].entries.len()
+        let n = m.bigram_rows.row_len(bi)
         if n > max_len { max_len = n }
         bi += 1
     }
@@ -561,7 +627,7 @@ fn encode_bigram_section_v2(m: BkLmModel) -> std.bytes.Bytes {
     let bitmap: Vec<u8> = Vec.filled(bitmap_len, 0u8)
     bi = 0
     while bi < row_count {
-        let ctx = m.bigram_rows[bi].context.to_u64()
+        let ctx = m.bigram_rows.contexts[bi].to_u64()
         if ctx < total_ids {
             let idx = ctx / 8u64
             let mask = 1u64 << (ctx % 8u64)
@@ -575,7 +641,7 @@ fn encode_bigram_section_v2(m: BkLmModel) -> std.bytes.Bytes {
     let nbits: u64 = 0
     bi = 0
     while bi < row_count {
-        let n = m.bigram_rows[bi].entries.len()
+        let n = m.bigram_rows.row_len(bi)
         let v = if n > 0u64 { n - 1u64 } else { 0u64 }
         let pair = bit_append(mut counts, acc, nbits, v, count_bits.to_u64())
         acc = pair.0
@@ -586,10 +652,14 @@ fn encode_bigram_section_v2(m: BkLmModel) -> std.bytes.Bytes {
     s.push_bytes(counts.view_of())
     bi = 0
     while bi < row_count {
+        let start = m.bigram_rows.offsets[bi].to_u64()
+        let end = m.bigram_rows.offsets[bi + 1u64].to_u64()
+        let count = end - start
         let ei: u64 = 0
         let prev_word: u64 = 0
-        while ei < m.bigram_rows[bi].entries.len() {
-            let word = m.bigram_rows[bi].entries[ei].word.to_u64()
+        while ei < count {
+            let at = start + ei
+            let word = m.bigram_rows.words[at].to_u64()
             let wdelta = if ei == 0 {
                 word
             } else if word > prev_word {
@@ -598,7 +668,7 @@ fn encode_bigram_section_v2(m: BkLmModel) -> std.bytes.Bytes {
                 0
             }
             push_varint(mut s, wdelta)
-            s.push_byte(encode_row_cost(m.bigram_rows[bi].entries[ei].cost_q16))
+            s.push_byte(encode_row_cost(m.bigram_rows.costs[at]))
             prev_word = word
             ei += 1
         }
@@ -614,7 +684,7 @@ fn encode_trigram_section_v2(m: BkLmModel) -> std.bytes.Bytes {
     let max_len: u64 = 1
     let ti: u64 = 0
     while ti < row_count {
-        let n = m.trigram_rows[ti].entries.len()
+        let n = m.trigram_rows.row_len(ti)
         if n > max_len { max_len = n }
         ti += 1
     }
@@ -629,7 +699,7 @@ fn encode_trigram_section_v2(m: BkLmModel) -> std.bytes.Bytes {
     let prev_w2: u64 = 0
     ti = 0
     while ti < row_count {
-        let ctx = m.trigram_rows[ti].context
+        let ctx = m.trigram_rows.contexts[ti]
         let w1 = ctx >> 32u64
         let w2 = ctx & 0xFFFFFFFFu64
         if ti == 0 {
@@ -644,10 +714,14 @@ fn encode_trigram_section_v2(m: BkLmModel) -> std.bytes.Bytes {
             push_varint(mut rowdata, d1)
             push_varint(mut rowdata, w2)
         }
+        let start = m.trigram_rows.offsets[ti].to_u64()
+        let end = m.trigram_rows.offsets[ti + 1u64].to_u64()
+        let count = end - start
         let ei: u64 = 0
         let prev_word: u64 = 0
-        while ei < m.trigram_rows[ti].entries.len() {
-            let word = m.trigram_rows[ti].entries[ei].word.to_u64()
+        while ei < count {
+            let at = start + ei
+            let word = m.trigram_rows.words[at].to_u64()
             let wdelta = if ei == 0 {
                 word
             } else if word > prev_word {
@@ -656,12 +730,12 @@ fn encode_trigram_section_v2(m: BkLmModel) -> std.bytes.Bytes {
                 0
             }
             push_varint(mut rowdata, wdelta)
-            rowdata.push_byte(encode_row_cost(m.trigram_rows[ti].entries[ei].cost_q16))
+            rowdata.push_byte(encode_row_cost(m.trigram_rows.costs[at]))
             prev_word = word
             ei += 1
         }
-        backoffs.push_byte(m.trigram_rows[ti].backoff_q8)
-        let n = m.trigram_rows[ti].entries.len()
+        backoffs.push_byte(m.trigram_rows.backoffs[ti])
+        let n = count
         let v = if n > 0u64 { n - 1u64 } else { 0u64 }
         let pair = bit_append(mut counts, acc, nbits, v, count_bits.to_u64())
         acc = pair.0
@@ -736,8 +810,7 @@ pub fn encode_bytes_v2(m: BkLmModel) -> Vec<u8> {
     out.into_vec()
 }
 
-fn decode_entries(bytes: [u8], start: u64, count: u64, total_ids: u64) -> Option<(Vec<Cont>, u64)> {
-    let entries: Vec<Cont> = Vec.with_capacity(count)
+fn decode_entries_into(bytes: [u8], start: u64, count: u64, total_ids: u64, mut words: Vec<u32>, mut costs: Vec<u16>) -> Option<u64> {
     let prev_word: u64 = 0
     let ci: u64 = 0
     let pos = start
@@ -765,11 +838,53 @@ fn decode_entries(bytes: [u8], start: u64, count: u64, total_ids: u64) -> Option
         if cost > MAX_COST_Q16 {
             return .None
         }
-        entries.push(Cont { word: word.to_u32(), cost_q16: cost.to_u16() })
+        words.push(word.to_u32())
+        costs.push(cost.to_u16())
         prev_word = word
         ci += 1
     }
-    .Some((entries, pos))
+    .Some(pos)
+}
+
+fn decode_v2_entries_into(bytes: [u8], start: u64, limit: u64, count: u64, total_ids: u64, mut words: Vec<u32>, mut costs: Vec<u16>) -> Option<u64> {
+    let prev_word: u64 = 0
+    let ci: u64 = 0
+    let pos = start
+    while ci < count {
+        if pos >= limit {
+            return .None
+        }
+        let .Some(wp) = read_varint(bytes, pos) else { return .None }
+        let wdelta = wp.0
+        pos = wp.1
+        if pos > limit {
+            return .None
+        }
+        let word = if ci == 0 {
+            wdelta
+        } else {
+            if wdelta == 0 || wdelta > MAX_TOTAL_IDS {
+                return .None
+            }
+            prev_word + wdelta
+        }
+        if word >= total_ids {
+            return .None
+        }
+        if ci > 0 && word <= prev_word {
+            return .None
+        }
+        if pos >= limit {
+            return .None
+        }
+        let cost_b = bytes[pos]
+        pos += 1u64
+        words.push(word.to_u32())
+        costs.push(decode_row_cost(cost_b))
+        prev_word = word
+        ci += 1
+    }
+    .Some(pos)
 }
 
 fn decode_after_crc(bytes: [u8], payload: [u8], flags: u16, version: u16) -> Option<BkLmModel> {
@@ -1012,7 +1127,11 @@ fn decode_after_crc(bytes: [u8], payload: [u8], flags: u16, version: u16) -> Opt
     if bigram_count > MAX_ROWS || bigram_count > total_ids {
         return .None
     }
-    let bigram_rows: Vec<BigramRow> = Vec.with_capacity(bigram_count)
+    let b_contexts: Vec<u32> = Vec.with_capacity(bigram_count)
+    let b_offsets: Vec<u32> = Vec.with_capacity(bigram_count + 1u64)
+    b_offsets.push(0u32)
+    let b_words: Vec<u32> = []
+    let b_costs: Vec<u16> = []
     let bi: u64 = 0
     let prev_bctx: u64 = 0
     while bi < bigram_count {
@@ -1039,9 +1158,10 @@ fn decode_after_crc(bytes: [u8], payload: [u8], flags: u16, version: u16) -> Opt
         if n == 0 || n > MAX_ROW_CONTINUATIONS {
             return .None
         }
-        let .Some(er) = decode_entries(bytes, pos, n, total_ids) else { return .None }
-        bigram_rows.push(BigramRow { context: ctx.to_u32(), entries: er.0 })
-        pos = er.1
+        let .Some(next_pos) = decode_entries_into(bytes, pos, n, total_ids, mut b_words, mut b_costs) else { return .None }
+        b_contexts.push(ctx.to_u32())
+        b_offsets.push(b_words.len().to_u32())
+        pos = next_pos
         prev_bctx = ctx
         bi += 1
     }
@@ -1056,7 +1176,12 @@ fn decode_after_crc(bytes: [u8], payload: [u8], flags: u16, version: u16) -> Opt
         return .None
     }
     let max_key = (MAX_TOTAL_IDS << 32) | MAX_TOTAL_IDS
-    let trigram_rows: Vec<TrigramRow> = Vec.with_capacity(trigram_count)
+    let t_contexts: Vec<u64> = Vec.with_capacity(trigram_count)
+    let t_backoffs: Vec<u8> = Vec.with_capacity(trigram_count)
+    let t_offsets: Vec<u32> = Vec.with_capacity(trigram_count + 1u64)
+    t_offsets.push(0u32)
+    let t_words: Vec<u32> = []
+    let t_costs: Vec<u16> = []
     let ti: u64 = 0
     let prev_tctx: u64 = 0
     while ti < trigram_count {
@@ -1093,9 +1218,11 @@ fn decode_after_crc(bytes: [u8], payload: [u8], flags: u16, version: u16) -> Opt
         if n == 0 || n > MAX_ROW_CONTINUATIONS {
             return .None
         }
-        let .Some(er) = decode_entries(bytes, pos, n, total_ids) else { return .None }
-        trigram_rows.push(TrigramRow { context: ctx, backoff_q8: bo, entries: er.0 })
-        pos = er.1
+        let .Some(next_pos) = decode_entries_into(bytes, pos, n, total_ids, mut t_words, mut t_costs) else { return .None }
+        t_contexts.push(ctx)
+        t_backoffs.push(bo)
+        t_offsets.push(t_words.len().to_u32())
+        pos = next_pos
         prev_tctx = ctx
         ti += 1
     }
@@ -1107,8 +1234,19 @@ fn decode_after_crc(bytes: [u8], payload: [u8], flags: u16, version: u16) -> Opt
         meta: meta,
         words: words,
         unigrams: unigrams,
-        bigram_rows: bigram_rows,
-        trigram_rows: trigram_rows,
+        bigram_rows: BigramRows {
+            contexts: b_contexts,
+            offsets: b_offsets,
+            words: b_words,
+            costs: b_costs,
+        },
+        trigram_rows: TrigramRows {
+            contexts: t_contexts,
+            backoffs: t_backoffs,
+            offsets: t_offsets,
+            words: t_words,
+            costs: t_costs,
+        },
     })
     }
 
@@ -1190,7 +1328,11 @@ fn decode_after_crc(bytes: [u8], payload: [u8], flags: u16, version: u16) -> Opt
     if !valid_bit_padding(bytes, bcounts_start, bigram_end, bcount_bits_total) {
         return .None
     }
-    let bigram_rows2: Vec<BigramRow> = Vec.with_capacity(bigram_count)
+    let b_contexts2: Vec<u32> = Vec.with_capacity(bigram_count)
+    let b_offsets2: Vec<u32> = Vec.with_capacity(bigram_count + 1u64)
+    b_offsets2.push(0u32)
+    let b_words2: Vec<u32> = []
+    let b_costs2: Vec<u16> = []
     let seen: u64 = 0u64
     let ctx: u64 = 0u64
     while ctx < total_ids {
@@ -1202,46 +1344,10 @@ fn decode_after_crc(bytes: [u8], payload: [u8], flags: u16, version: u16) -> Opt
             if n > MAX_ROW_CONTINUATIONS {
                 return .None
             }
-            let entries: Vec<Cont> = Vec.with_capacity(n)
-            let prev_word: u64 = 0u64
-            let ci: u64 = 0u64
-            while ci < n {
-                if pos >= bigram_end {
-                    return .None
-                }
-                let .Some(wp) = read_varint(bytes, pos) else { return .None }
-                let wdelta = wp.0
-                pos = wp.1
-                if pos > bigram_end {
-                    return .None
-                }
-                let word = if ci == 0 {
-                    wdelta
-                } else {
-                    if wdelta == 0 || wdelta > MAX_TOTAL_IDS {
-                        return .None
-                    }
-                    prev_word + wdelta
-                }
-                if word >= total_ids {
-                    return .None
-                }
-                if ci > 0 && word <= prev_word {
-                    return .None
-                }
-                if pos >= bigram_end {
-                    return .None
-                }
-                let cost_b = bytes[pos]
-                pos += 1u64
-                entries.push(Cont {
-                    word: word.to_u32(),
-                    cost_q16: decode_row_cost(cost_b),
-                })
-                prev_word = word
-                ci += 1
-            }
-            bigram_rows2.push(BigramRow { context: ctx.to_u32(), entries: entries })
+            let .Some(next_pos) = decode_v2_entries_into(bytes, pos, bigram_end, n, total_ids, mut b_words2, mut b_costs2) else { return .None }
+            pos = next_pos
+            b_contexts2.push(ctx.to_u32())
+            b_offsets2.push(b_words2.len().to_u32())
             seen += 1
         }
         ctx += 1
@@ -1281,7 +1387,12 @@ fn decode_after_crc(bytes: [u8], payload: [u8], flags: u16, version: u16) -> Opt
     if !valid_bit_padding(bytes, tcounts_start, trigram_end, tcount_bits_total) {
         return .None
     }
-    let trigram_rows2: Vec<TrigramRow> = Vec.with_capacity(trigram_count)
+    let t_contexts2: Vec<u64> = Vec.with_capacity(trigram_count)
+    let t_backoffs2: Vec<u8> = Vec.with_capacity(trigram_count)
+    let t_offsets2: Vec<u32> = Vec.with_capacity(trigram_count + 1u64)
+    t_offsets2.push(0u32)
+    let t_words2: Vec<u32> = []
+    let t_costs2: Vec<u16> = []
     let ti: u64 = 0u64
     let prev_key: u64 = 0u64
     let prev_w1: u64 = 0u64
@@ -1346,50 +1457,11 @@ fn decode_after_crc(bytes: [u8], payload: [u8], flags: u16, version: u16) -> Opt
         if n > MAX_ROW_CONTINUATIONS {
             return .None
         }
-        let entries: Vec<Cont> = Vec.with_capacity(n)
-        let prev_word: u64 = 0u64
-        let ci: u64 = 0u64
-        while ci < n {
-            if pos >= trigram_end {
-                return .None
-            }
-            let .Some(wp) = read_varint(bytes, pos) else { return .None }
-            let wdelta = wp.0
-            pos = wp.1
-            if pos > trigram_end {
-                return .None
-            }
-            let word = if ci == 0 {
-                wdelta
-            } else {
-                if wdelta == 0 || wdelta > MAX_TOTAL_IDS {
-                    return .None
-                }
-                prev_word + wdelta
-            }
-            if word >= total_ids {
-                return .None
-            }
-            if ci > 0 && word <= prev_word {
-                return .None
-            }
-            if pos >= trigram_end {
-                return .None
-            }
-            let cost_b = bytes[pos]
-            pos += 1u64
-            entries.push(Cont {
-                word: word.to_u32(),
-                cost_q16: decode_row_cost(cost_b),
-            })
-            prev_word = word
-            ci += 1
-        }
-        trigram_rows2.push(TrigramRow {
-            context: key,
-            backoff_q8: bytes[bo_start + ti],
-            entries: entries,
-        })
+        let .Some(next_pos) = decode_v2_entries_into(bytes, pos, trigram_end, n, total_ids, mut t_words2, mut t_costs2) else { return .None }
+        pos = next_pos
+        t_contexts2.push(key)
+        t_backoffs2.push(bytes[bo_start + ti])
+        t_offsets2.push(t_words2.len().to_u32())
         prev_key = key
         prev_w1 = w1
         prev_w2 = w2
@@ -1403,8 +1475,19 @@ fn decode_after_crc(bytes: [u8], payload: [u8], flags: u16, version: u16) -> Opt
         meta: meta,
         words: words,
         unigrams: unigrams2,
-        bigram_rows: bigram_rows2,
-        trigram_rows: trigram_rows2,
+        bigram_rows: BigramRows {
+            contexts: b_contexts2,
+            offsets: b_offsets2,
+            words: b_words2,
+            costs: b_costs2,
+        },
+        trigram_rows: TrigramRows {
+            contexts: t_contexts2,
+            backoffs: t_backoffs2,
+            offsets: t_offsets2,
+            words: t_words2,
+            costs: t_costs2,
+        },
     })
 }
 
@@ -1501,7 +1584,7 @@ fn find_bigram_row(m: BkLmModel, ctx: u32) -> i64 {
     let target = ctx.to_u64()
     while lo < hi {
         let mid = lo + (hi - lo) / 2
-        let c = m.bigram_rows[mid].context.to_u64()
+        let c = m.bigram_rows.contexts[mid].to_u64()
         if c < target {
             lo = mid + 1
         } else if c > target {
@@ -1518,7 +1601,7 @@ fn find_trigram_row(m: BkLmModel, key: u64) -> i64 {
     let hi = m.trigram_rows.len()
     while lo < hi {
         let mid = lo + (hi - lo) / 2
-        let c = m.trigram_rows[mid].context
+        let c = m.trigram_rows.contexts[mid]
         if c < key {
             lo = mid + 1
         } else if c > key {
@@ -1526,17 +1609,6 @@ fn find_trigram_row(m: BkLmModel, key: u64) -> i64 {
         } else {
             return mid.to_i64()
         }
-    }
-    -1
-}
-
-fn find_cont(entries: [Cont], word: u32) -> i64 {
-    let i: u64 = 0
-    while i < entries.len() {
-        if entries[i].word == word {
-            return i.to_i64()
-        }
-        i += 1
     }
     -1
 }
@@ -1554,9 +1626,9 @@ pub fn bigram_probability(m: BkLmModel, first: str, second: str) -> f64 {
     let row = find_bigram_row(m, a)
     if row >= 0 {
         let ri = row.to_u64()
-        let ci = find_cont(m.bigram_rows[ri].entries.view_of(), b)
+        let ci = m.bigram_rows.find_entry(ri, b)
         if ci >= 0 {
-            return cost_to_probability(m.bigram_rows[ri].entries[ci.to_u64()].cost_q16)
+            return cost_to_probability(m.bigram_rows.costs[ci.to_u64()])
         }
     }
     let bo = m.unigrams[a.to_u64()].backoff_q8.to_f64() / 255.0
@@ -1571,11 +1643,11 @@ pub fn trigram_probability(m: BkLmModel, first: str, second: str, third: str) ->
     let row = find_trigram_row(m, key)
     if row >= 0 {
         let ri = row.to_u64()
-        let ci = find_cont(m.trigram_rows[ri].entries.view_of(), c)
+        let ci = m.trigram_rows.find_entry(ri, c)
         if ci >= 0 {
-            return cost_to_probability(m.trigram_rows[ri].entries[ci.to_u64()].cost_q16)
+            return cost_to_probability(m.trigram_rows.costs[ci.to_u64()])
         }
-        let bo = m.trigram_rows[ri].backoff_q8.to_f64() / 255.0
+        let bo = m.trigram_rows.backoffs[ri].to_f64() / 255.0
         return bo * bigram_probability(m, second, third)
     }
     bigram_probability(m, second, third)
