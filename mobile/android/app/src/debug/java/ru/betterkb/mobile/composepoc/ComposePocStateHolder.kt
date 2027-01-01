@@ -226,7 +226,7 @@ internal class ComposePocStateHolder(
         return null
     }
 
-    fun setLanguage(code: String) {
+    fun selectLanguage(code: String) {
         val e = engine ?: return
         if (code == e.lang()) return
         val ok = e.setLanguage(code)

@@ -230,7 +230,7 @@ private fun PocBody(
         { row: PocRow, checked: Boolean -> showMessage(holder.setSwitch(row, checked)) }
     }
     val onLanguage = remember(holder) {
-        { code: String -> holder.setLanguage(code) }
+        { code: String -> holder.selectLanguage(code) }
     }
     val onPreset = remember(holder, showMessage) {
         { id: String -> showMessage(holder.applyPreset(id)) }
