@@ -13,7 +13,7 @@ pub struct PackLoad {
 
 fn pack_missing(status: str, bytes: u64, mapped: bool) -> PackLoad {
     PackLoad {
-        status: status,
+        status: status.clone(),
         dict: .None,
         bytes: bytes,
         mapped: mapped,
@@ -27,7 +27,7 @@ fn pack_missing(status: str, bytes: u64, mapped: bool) -> PackLoad {
 fn pack_fail(mut d: Dict, reason: str, mapped: bool, bytes: u64, words: u64, blocks: u64, version: u64) -> PackLoad {
     d.pack_cleanup()
     PackLoad {
-        status: reason,
+        status: reason.clone(),
         dict: .None,
         bytes: bytes,
         mapped: mapped,
@@ -154,7 +154,7 @@ fn pack_check_off_bounds(d: Dict, sec: u64, buckets: u64) -> bool {
 
 fn pack_load_from_buffer(move buf: Vec<u8>, lang: kb.lang.Lang) -> PackLoad {
     let mapped = false
-    let file_len = buf.len().to_u64()
+    let file_len = buf.len()
     let dct = new_with_alphabet(lang, lang.alphabet())
     dct.packed = true
     dct.pack_buffer = buf

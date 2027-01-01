@@ -248,7 +248,7 @@ pub fn generate_pack_bytes(lang: kb.lang.Lang, text: str) -> Vec<u8> fails { std
         fail pack_write_bad()
     }
 
-    let header_len = PACK_HEADER_FIXED + PACK_SECTION_COUNT * PACK_SECTION_DIR_BYTES + alphabet_bytes.len.to_u64()
+    let header_len = PACK_HEADER_FIXED + PACK_SECTION_COUNT * PACK_SECTION_DIR_BYTES + alphabet_bytes.len
     let mut_total: u64 = header_len
     let si: u64 = 0
     while si < sections.len() {
@@ -322,8 +322,7 @@ pub fn generate_pack_bytes(lang: kb.lang.Lang, text: str) -> Vec<u8> fails { std
 pub fn write_pack_file(path: str, lang: kb.lang.Lang, text: str) -> PackWriteSummary needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let bytes = generate_pack_bytes(lang, text)?
     let path_out = path.clone()
-    let len = bytes.len().to_u64()
-    let _ = bytes.view_of()
+    let len = bytes.len()
     std.sys.Fs.write(path_out.clone(), bytes)?
     PackWriteSummary { path: path_out, bytes: len }
 }

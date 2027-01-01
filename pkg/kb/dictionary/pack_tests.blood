@@ -80,7 +80,7 @@ test "pack roundtrip preserves lookup, metadata, indexes, yo and user overlay" {
         assert f1[k].0 == f2[k].0 && f1[k].1 == f2[k].1
     }
     assert d.buckets_len(0u64) >= 0u64
-    assert d.memory_bytes().packed && d.memory_bytes().pack_bytes == bytes.len().to_u64()
+    assert d.memory_bytes().packed && d.memory_bytes().pack_bytes == bytes.len()
     assert d.memory_bytes().mapped_bytes == 0u64
     assert d.memory_bytes().total_bytes < 200000u64
 
@@ -170,7 +170,7 @@ test "pack file maps or snapshots through Fs and reports checksum" {
         assert checked.version == 1u64
         assert checked.words == 12u64
         assert checked.blocks == 1u64
-        assert checked.bytes == bytes.len().to_u64()
+        assert checked.bytes == bytes.len()
         match checked.dict {
             .Some(d) => {
                 assert d.is_packed()
