@@ -51,7 +51,7 @@ test "public q6 display eval restores unambiguous yo and keeps minimal pairs fol
     }
 }
 
-test "public q6 models decode into flat CSR tables with bounded allocations" {
+test "public q6 models retain source image with compact indexes and bounded allocations" {
     provide { std.sys.Host } {
         let ru_allocs_before = std.perf.heap_allocs()
         let ru_out = kb.context_lm.load_path_checked("data/public/q6/q6_ru.bin", "ru")
@@ -65,19 +65,23 @@ test "public q6 models decode into flat CSR tables with bounded allocations" {
         let rb = ru.model.bigram_rows
         let rt = ru.model.trigram_rows
         assert rb.offsets.len() == ru.bigram_rows_len() + 1
-        assert rb.offsets[ru.bigram_rows_len()] == ru.bigram_entries_len().to_u32()
-        assert ru.bigram_entries_len() == ru.model.bigram_rows.costs.u8s.len()
-        assert rt.offsets.len() == ru.trigram_rows_len() + 1
-        assert rt.offsets[ru.trigram_rows_len()] == ru.trigram_entries_len().to_u32()
-        assert ru.trigram_entries_len() == ru.model.trigram_rows.costs.u8s.len()
-        assert rt.backoffs.len() == ru.trigram_rows_len()
+        assert rb.entry_count == ru.bigram_entries_len()
+        assert rb.offsets[0] < rb.offsets[ru.bigram_rows_len()]
+        assert rt.row_count == ru.trigram_rows_len()
+        assert rt.entry_count == ru.trigram_entries_len()
+        assert rt.block_offs.len() > 0u64 && rt.block_offs.len() < rt.row_count
+        assert rt.block_prev_w1.narrow.len() == rt.block_offs.len()
+        assert rt.block_prev_w2.narrow.len() == rt.block_offs.len()
         assert ru.id_width_bytes() == 16u64
         assert ru.cost_width_bytes() == 8u64
         assert ru.vocab_restarts() > 0u64
         let rmem = ru.memory_bytes()
-        assert rmem.total_bytes > 0u64 && rmem.total_bytes < 11000000u64
-        assert rmem.vocabulary_bytes < 600000u64
-        assert rmem.unigram_bytes < 300000u64
+        assert rmem.total_bytes > 0u64 && rmem.total_bytes < 7000000u64
+        assert rmem.source_bytes > 6000000u64 && rmem.source_bytes < 6100000u64
+        assert rmem.vocabulary_bytes < 30000u64
+        assert rmem.unigram_bytes < 1000u64
+        assert rmem.bigram_bytes < 400000u64
+        assert rmem.trigram_bytes < 600000u64
 
         let en_allocs_before = std.perf.heap_allocs()
         let en_out = kb.context_lm.load_path_checked("data/public/q6/q6_en.bin", "en")
@@ -91,19 +95,23 @@ test "public q6 models decode into flat CSR tables with bounded allocations" {
         let eb = en.model.bigram_rows
         let et = en.model.trigram_rows
         assert eb.offsets.len() == en.bigram_rows_len() + 1
-        assert eb.offsets[en.bigram_rows_len()] == en.bigram_entries_len().to_u32()
-        assert en.bigram_entries_len() == en.model.bigram_rows.costs.u16s.len()
-        assert et.offsets.len() == en.trigram_rows_len() + 1
-        assert et.offsets[en.trigram_rows_len()] == en.trigram_entries_len().to_u32()
-        assert en.trigram_entries_len() == en.model.trigram_rows.costs.u16s.len()
-        assert et.backoffs.len() == en.trigram_rows_len()
+        assert eb.entry_count == en.bigram_entries_len()
+        assert eb.offsets[0] < eb.offsets[en.bigram_rows_len()]
+        assert et.row_count == en.trigram_rows_len()
+        assert et.entry_count == en.trigram_entries_len()
+        assert et.block_offs.len() > 0u64 && et.block_offs.len() < et.row_count
+        assert et.block_prev_w1.narrow.len() == et.block_offs.len()
+        assert et.block_prev_w2.narrow.len() == et.block_offs.len()
         assert en.id_width_bytes() == 16u64
         assert en.cost_width_bytes() == 16u64
         assert en.vocab_restarts() > 0u64
         let emem = en.memory_bytes()
-        assert emem.total_bytes > 0u64 && emem.total_bytes < 7000000u64
-        assert emem.vocabulary_bytes < 400000u64
-        assert emem.unigram_bytes < 400000u64
+        assert emem.total_bytes > 0u64 && emem.total_bytes < 5500000u64
+        assert emem.source_bytes > 4400000u64 && emem.source_bytes < 4500000u64
+        assert emem.vocabulary_bytes < 30000u64
+        assert emem.unigram_bytes < 300000u64
+        assert emem.bigram_bytes < 500000u64
+        assert emem.trigram_bytes < 500000u64
     }
 }
 

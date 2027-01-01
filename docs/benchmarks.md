@@ -134,11 +134,18 @@ Golden fixtures проверяются read-only в `blood test` и CI; обно
 (`dictionary_load_ru`, `dictionary_load_en`) и генератора (`gen_ngrams_slice`)
 строки `betterkb bench` дополнительно содержат счётчики `allocs`, `heap_bytes`
 и `rss_bytes`; харнесс пишет их медианы в поле `memory` сценария и отдельную
-таблицу в выводе. Для нового сценария `gen_ngrams_slice` старый baseline без
+таблицу в выводе. Строки Q6 также печатают поля удержанной памяти модели
+`q6_total_bytes`, `q6_source_bytes`, `q6_vocab_bytes`, `q6_unigram_bytes`,
+`q6_bigram_bytes`, `q6_trigram_bytes`, `q6_metadata_bytes` и `q6_top_bytes`. Для нового сценария `gen_ngrams_slice` старый baseline без
 него не считается ошибкой (`OPTIONAL_BENCH_SCENARIOS`).
 
 Обычный CI запускает только `--self-test`; manual dispatch запускает
 report-only `bench_gate.py` и публикует артефакт `betterkb-bench-gate`.
+In-process сценарии `betterkb bench` запускаются с фиксированным
+`GLIBC_TUNABLES=glibc.malloc.mmap_threshold=131072` (для current и baseline
+одинаково): это отключает динамическое изменение порога mmap, чтобы
+освобождённые крупные аллокации одного сценария не оставляли прогретые
+страницы кучи, ускоряя или замедляя загрузку словаря в следующем сценарии.
 
 Постоянный отчёт по памяти активного языка без бенчмарка:
 

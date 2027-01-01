@@ -83,39 +83,63 @@ Q6 checked flag. Failed switches still leave the previous language untouched.
 `trim_memory` keeps its existing active-language behavior and also releases the
 emoji index.
 
-### Compact Q6 runtime storage
+### Source-image Q6 runtime storage
 
-BKLM v1/v2 files and their hashes stay unchanged. The runtime now decodes them
-directly into compact arrays instead of materializing `Vec<str>` words and
-`u32`/`u64`/`u16` CSR tables:
+BKLM v1/v2 files and their hashes stay unchanged. The runtime validates each
+section in place and retains the file image as one `Vec<u8>`; compact indexes
+locate vocabulary, unigram, bigram and trigram data inside it. The source
+bytes are not copied into expanded `Vec<str>` words or `u32`/`u64`/`u16` CSR
+tables.
 
-- vocabulary: front-coded `word_data: Vec<u8>` plus `restarts: Vec<u32>`;
-  words decode on demand through restart blocks into a fixed stack buffer;
+- source image: `CompactModel.source` holds the validated header, directory and
+  all sections. `RuntimeModel` remains cloneable because it owns this buffer;
+  `source_bytes` reports its capacity and counts in `total_bytes`.
+- vocabulary: `CompactVocab { data_off, data_len, restarts: Vec<u32> }` points
+  into the front-coded source range; words decode on demand through restart
+  blocks into a fixed stack buffer.
+- unigrams: v2 reads the 2-byte cost/backoff entries and packed 2-bit flags
+  directly from the source image; v1 keeps compact `u16` cost, `u8` backoff and
+  `u8` flag arrays because its cost is a varint.
+- bigram rows: sorted width-aware contexts and one `u32` source offset per row
+  plus the section end; entries are parsed on demand from the source image.
+  v1 row offsets point at the row header (context delta and count are skipped
+  when entering a row); v2 entries are contiguous because contexts live in the
+  bitmap and counts in the packed stream. Row entry arrays are not copied.
+- trigram rows: row/entry counts, a source offset checkpoint every 16 rows and
+  the previous `w1`/`w2` context per checkpoint for delta/tag decoding.
+  Lookups binary-search checkpoint first keys and scan at most one 16-row block
+  in the source image; v2 counts and backoffs are read from source ranges and
+  entries are parsed on demand. Row arrays are not copied.
 - ids: `u16` when total ids including specials fit in 65,535, `u32` fallback
-  for larger private models; only the active vector is allocated;
-- costs: v2 keeps raw `u8` unigram and row cost codes converted exactly on
-  read; v1 keeps q16 `u16` costs;
-- trigram contexts: sorted unique `w1` ids, `w1_offsets` ranges and per-row
-  `w2` ids replace `Vec<u64>` packed keys; row offsets remain `u32` and
-  backoffs `u8`;
+  for larger private models; only the active context/checkpoint vectors are
+  allocated.
 - metadata and top 64 unigram ids stay bounded; a small cache holds the
   decoded words for those 64 ids (counted in `top_unigram_bytes`, a few KB
   estimate).
 
 The loader still reads the file once and verifies the full payload CRC before
-decoding; the source bytes are dropped after the compact arrays are built.
-Load is per language per session and `q6_load_ru`/`q6_load_en` measure the cost.
-Estimates from the committed counts and exact reserves:
+validating sections; validation builds only indexes and then attaches the
+source image. The payload CRC uses `std.hash.crc32`. Load is per language per
+session and `q6_load_ru`/`q6_load_en` measure the cost plus `q6_*_bytes`
+retained breakdown. CI bench run `53190058931` measured:
 
-| Component | RU compact (v2) | EN compact (v1) |
+| Component | RU retained (v2) | EN retained (v1) |
 |---|---:|---:|
-| Vocabulary bytes and restarts | 0.35 MB | 0.27 MB |
-| Unigram costs, backoffs, flags | 0.15 MB | 0.20 MB |
-| Bigram contexts, offsets, words, costs | 1.42 MB | 1.11 MB |
-| Trigram w1/w2 index, backoffs, offsets, words, costs | 6.75 MB | 4.34 MB |
-| Metadata and top ids | under 0.01 MB | under 0.01 MB |
-| Total retained | about 8.7 MB | about 5.9 MB |
-| Previous expanded CSR estimate | about 17.9 MB | about 9.8 MB |
+| Source image capacity | 6,047,209 B | 4,459,792 B |
+| Vocabulary restarts | 12,500 B | 12,500 B |
+| Unigram arrays (v1 only) | 0 B | 200,012 B |
+| Bigram contexts and offsets | 300,016 B | 276,472 B |
+| Trigram checkpoints and counts | 255,664 B | 135,504 B |
+| Metadata | 3,250 B | 3,229 B |
+| Top ids and decoded-word cache | 2,304 B | 2,304 B |
+| Total retained | 6,620,943 B (6.62 MB) | 5,089,813 B (5.09 MB) |
+| Previous compact-array total | about 8.7 MB | about 5.9 MB |
+| Expanded CSR total | about 17.9 MB | about 9.8 MB |
+
+The source image capacity is one byte above the file length because `Fs.read`
+grows its buffer with `read_to_end`; the committed file sizes are 6,047,208 B
+and 4,459,791 B. Index metadata is 574 KB for RU and 630 KB for EN; the rest
+is the validated file image.
 
 ### Capacity-model estimate (after PR #114)
 
@@ -241,9 +265,10 @@ this runtime-only PR.
   bytes, code bytes, packed/derived masks, word index, flat CSR bucket
   offsets/ids plus user overlays, eligible order, exception maps, frequency
   tables and other vectors;
-- Q6 front-coded vocabulary bytes and restarts, compact unigram arrays,
-  width-aware bigram/trigram ids, row offsets, backoffs, compact cost arrays,
-  metadata and top-unigram capacities plus string heap bytes;
+- Q6 retained source image capacity (`source_bytes`), vocabulary restarts,
+  v1 compact unigram arrays (v2 costs/flags live in the source image),
+  width-aware bigram contexts and row offsets, trigram block checkpoints and
+  counts, metadata and top-unigram capacities plus string heap bytes;
 - process RSS and cumulative heap allocation counters.
 
 `betterkb memory [ru|en]` loads the lazy active-language engine, attempts the
@@ -258,13 +283,14 @@ Debug logs add stable bounded events without release output:
 |---|---|
 | `src=dictionary ev=dict.load` | `lang`, `gate=load`, `result=loaded`, `freq_mode=weight_u8_lut|raw_counts`, `code_mode=u8|u16|none`, entries, entry/word/code/mask/index/bucket/eligible/map/freq/other/total bytes, `allocs_delta`, `heap_bytes_delta`, `elapsed_us` |
 | `src=loading ev=resource.load_failed` | `resource`, `lang`, `reason=io|malformed` |
-| `src=context_lm ev=q6.load` | existing fields plus `retained_bytes`, component bytes, `id_width`, `cost_width`, `vocab_restarts` |
+| `src=context_lm ev=q6.load` | existing fields plus `retained_bytes`, `source_bytes`, component bytes, `id_width`, `cost_width`, `vocab_restarts` |
 | `src=memory ev=language.unload` | `gate=switch|trim`, `lang`, loaded flags, `dict_bytes`, `q6_bytes` |
 | `src=memory ev=memory.trim` | `gate=trim`, `emoji_released` when the index was loaded |
 | `src=memory ev=engine.memory` | `gate=cli`, active language, loaded flags, model bytes, RSS and heap counters |
 
-Metric keys: `dictionary.retained_bytes`, `dictionary.load_ns` and existing
-`context_lm.model_bytes`, `context_lm.load_ns`.
+Metric keys: `dictionary.retained_bytes`, `dictionary.load_ns`,
+`context_lm.model_bytes`, `context_lm.retained_bytes`,
+`context_lm.source_bytes` and `context_lm.load_ns`.
 
 ## Compact storage and generation plan for NEWSru scale
 
@@ -378,6 +404,55 @@ churn for RU/EN Q6 loads. Timing trend reported `ok` for all existing rows;
 the bounded generator baseline for future streaming-generator before/after
 comparisons. These are CI runner measurements; the Android device comparison
 remains a separate check with an installed debug APK.
+
+### Source-image Q6 runtime bench evidence
+
+Manual `bench.yml` run `53192515998` (`suite=engine`, `repeats=7`, `warmup=1`,
+`compare_ref=dev`) on commit `1a5e6cc` measured the source-image runtime
+against the same-run `dev` baseline (`b4f8d28`, previous compact-array
+runtime).
+
+| Scenario | Metric | Source-image current | `dev` baseline | Delta |
+|---|---|---:|---:|---:|
+| `q6_load_ru` | median load ms | 28.04 | 65.72 | -57.3% |
+| `q6_load_ru` | heap allocs/iter | 21 | 31 | -32.3% |
+| `q6_load_ru` | heap bytes/iter | 6,624,213 | 14,719,374 | -8,095,161 (-55.0%) |
+| `q6_load_ru` | RSS after load | 48,959,488 | 53,735,424 | -4,775,936 (-8.9%) |
+| `q6_load_ru` | retained model bytes | 6,620,943 | about 8,672,166 | -2.05 MB (-23.6%) |
+| `q6_load_en` | median load ms | 16.60 | 53.27 | -68.8% |
+| `q6_load_en` | heap allocs/iter | 24 | 31 | -22.6% |
+| `q6_load_en` | heap bytes/iter | 5,093,128 | 10,379,548 | -5,286,420 (-50.9%) |
+| `q6_load_en` | RSS after load | 47,394,816 | 50,814,976 | -3,420,160 (-6.7%) |
+| `q6_load_en` | retained model bytes | 5,089,813 | about 5,919,757 | -0.83 MB (-14.0%) |
+| `dictionary_load_ru` | median load ms | 9.08 | 9.71 | -6.5% |
+| `dictionary_load_ru` | heap allocs / heap bytes | 846 / 16,118,022 | 846 / 16,118,022 | identical |
+| `dictionary_load_ru` | RSS after load | 59,138,048 | 61,882,368 | -2,744,320 (-4.4%) |
+| `dictionary_load_en` | median load ms | 4.48 | 5.02 | -10.6% |
+| `dictionary_load_en` | heap allocs / heap bytes | 32 / 8,915,822 | 32 / 8,915,822 | identical |
+
+The source-image current `q6_*_bytes` fields match the retained table above:
+`q6_total_bytes` is 6,620,943 / 5,089,813, `q6_source_bytes` is 6,047,209 /
+4,459,792, and the remaining index bytes are 574 KB / 630 KB. The previous
+compact-array retained figures are the earlier bench heap bytes minus the file
+buffer. The source-image `heap_bytes/iter` is now essentially the retained
+model plus a small transient allocation, because the read buffer is the model
+itself and is not copied into separately allocated arrays. The trend report
+marked every row `ok`.
+
+The harness pins `GLIBC_TUNABLES=glibc.malloc.mmap_threshold=131072` for both
+current and baseline `betterkb bench` subprocesses. In-process scenarios share
+one process, and before this pin an earlier Q6 load scenario left freed heap
+pages that a later `dictionary_load_ru` pack read reused: the old compact-array
+runtime freed about 14.7 MB / 10.4 MB during the Q6 scenarios, while the
+source-image runtime freed only 6.6 MB / 5.1 MB, so the old baseline avoided
+faulting fresh pages for the 15.7 MB dictionary pack. That made
+`dictionary_load_ru` 7.2 ms vs 2.5 ms with identical dictionary allocations and
+heap bytes (846 allocs / 16,118,022 B). The pinned threshold disables dynamic
+mmap-threshold growth and removes that cross-scenario allocator coupling; with
+the fair comparison both implementations pay the same fresh-page cost and
+dictionary load timing is -6.5% / -10.6%. This is an allocator-state artifact,
+not a dictionary code or Q6 scoring change. Device `dumpsys` and `q6.load`
+`retained_bytes` verification remain the parent Android check.
 
 ### Compact Q6 runtime bench evidence
 

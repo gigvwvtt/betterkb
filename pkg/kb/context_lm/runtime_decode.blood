@@ -1,42 +1,6 @@
 namespace kb.context_lm
 
-priv fn decode_v1_entries_compact(bytes: [u8], start: u64, count: u64, total_ids: u64, mut words: CompactIds, mut costs: CompactCosts) -> Option<u64> {
-    let prev_word: u64 = 0
-    let ci: u64 = 0
-    let pos = start
-    while ci < count {
-        let .Some(wp) = read_varint(bytes, pos) else { return .None }
-        let wdelta = wp.0
-        pos = wp.1
-        let word = if ci == 0 {
-            wdelta
-        } else {
-            if wdelta == 0 || wdelta > MAX_TOTAL_IDS {
-                return .None
-            }
-            prev_word + wdelta
-        }
-        if word >= total_ids {
-            return .None
-        }
-        if ci > 0 && word <= prev_word {
-            return .None
-        }
-        let .Some(cp) = read_varint(bytes, pos) else { return .None }
-        let cost = cp.0
-        pos = cp.1
-        if cost > MAX_COST_Q16 {
-            return .None
-        }
-        compact_ids_push(mut words, word.to_u32())
-        compact_costs_push_q16(mut costs, cost.to_u16())
-        prev_word = word
-        ci += 1
-    }
-    .Some(pos)
-}
-
-priv fn decode_v2_entries_compact(bytes: [u8], start: u64, limit: u64, count: u64, total_ids: u64, mut words: CompactIds, mut costs: CompactCosts) -> Option<u64> {
+priv fn validate_v1_entries(bytes: [u8], start: u64, count: u64, total_ids: u64, limit: u64) -> Option<u64> {
     let prev_word: u64 = 0
     let ci: u64 = 0
     let pos = start
@@ -67,17 +31,58 @@ priv fn decode_v2_entries_compact(bytes: [u8], start: u64, limit: u64, count: u6
         if pos >= limit {
             return .None
         }
-        let cost_b = bytes[pos]
-        pos += 1u64
-        compact_ids_push(mut words, word.to_u32())
-        compact_costs_push_u8(mut costs, cost_b)
+        let .Some(cp) = read_varint(bytes, pos) else { return .None }
+        let cost = cp.0
+        pos = cp.1
+        if pos > limit || cost > MAX_COST_Q16 {
+            return .None
+        }
         prev_word = word
         ci += 1
     }
     .Some(pos)
 }
 
-priv fn decode_runtime_after_crc(bytes: [u8], payload: [u8], flags: u16, version: u16) -> Option<CompactModel> {
+priv fn validate_v2_entries(bytes: [u8], start: u64, limit: u64, count: u64, total_ids: u64) -> Option<u64> {
+    let prev_word: u64 = 0
+    let ci: u64 = 0
+    let pos = start
+    while ci < count {
+        if pos >= limit {
+            return .None
+        }
+        let .Some(wp) = read_varint(bytes, pos) else { return .None }
+        let wdelta = wp.0
+        pos = wp.1
+        if pos > limit {
+            return .None
+        }
+        let word = if ci == 0 {
+            wdelta
+        } else {
+            if wdelta == 0 || wdelta > MAX_TOTAL_IDS {
+                return .None
+            }
+            prev_word + wdelta
+        }
+        if word >= total_ids {
+            return .None
+        }
+        if ci > 0 && word <= prev_word {
+            return .None
+        }
+        if pos >= limit {
+            return .None
+        }
+        pos += 1u64
+        prev_word = word
+        ci += 1
+    }
+    .Some(pos)
+}
+
+priv fn decode_runtime_sections(bytes: [u8], flags: u16, version: u16) -> Option<CompactModel> {
+    let payload = bytes[HEADER_LEN..bytes.len()]
     let dir_count = std.bytes.load_u32_le(payload, 0).to_u64()
     if dir_count != SECTION_COUNT {
         return .None
@@ -159,13 +164,9 @@ priv fn decode_runtime_after_crc(bytes: [u8], payload: [u8], flags: u16, version
         if unigram_count != total_ids {
             return .None
         }
-        let unigrams = CompactUnigrams {
-            byte_cost: false,
-            cost_u8: [],
-            cost_q16: Vec.with_capacity(unigram_count),
-            backoffs: Vec.with_capacity(unigram_count),
-            flags: Vec.with_capacity(unigram_count),
-        }
+        let cost_q16: Vec<u16> = Vec.with_capacity(unigram_count)
+        let backoffs: Vec<u8> = Vec.with_capacity(unigram_count)
+        let uflags: Vec<u8> = Vec.with_capacity(unigram_count)
         let ui: u64 = 0
         while ui < unigram_count {
             let .Some(cp) = read_varint(bytes, pos) else { return .None }
@@ -187,13 +188,23 @@ priv fn decode_runtime_after_crc(bytes: [u8], payload: [u8], flags: u16, version
             if ui < SPECIAL_COUNT && entry_flags != 0u8 {
                 return .None
             }
-            unigrams.cost_q16.push(cost.to_u16())
-            unigrams.backoffs.push(bo)
-            unigrams.flags.push(entry_flags)
+            cost_q16.push(cost.to_u16())
+            backoffs.push(bo)
+            uflags.push(entry_flags)
             ui += 1
         }
         if pos != sec_ends[2] {
             return .None
+        }
+        let unigrams = CompactUnigrams {
+            byte_cost: false,
+            total_ids: total_ids,
+            cost_base: 0u64,
+            flags_base: 0u64,
+            flags_limit: 0u64,
+            cost_q16: cost_q16,
+            backoffs: backoffs,
+            flags: uflags,
         }
 
         let .Some(br_pair) = read_varint(bytes, pos) else { return .None }
@@ -202,15 +213,13 @@ priv fn decode_runtime_after_crc(bytes: [u8], payload: [u8], flags: u16, version
         if bigram_count > MAX_ROWS || bigram_count > total_ids {
             return .None
         }
-        let .Some(big_entry_total) = v1_row_total(bytes, pos, bigram_count, false, sec_ends[3]) else { return .None }
         let b_contexts = new_compact_ids(ids_wide, bigram_count)
         let b_offsets: Vec<u32> = Vec.with_capacity(bigram_count + 1u64)
-        b_offsets.push(0u32)
-        let b_words = new_compact_ids(ids_wide, big_entry_total)
-        let b_costs = new_compact_costs(false, big_entry_total)
+        let mut_big_entries: u64 = 0u64
         let bi: u64 = 0
         let prev_bctx: u64 = 0
         while bi < bigram_count {
+            b_offsets.push(pos.to_u32())
             let .Some(cp) = read_varint(bytes, pos) else { return .None }
             let delta = cp.0
             pos = cp.1
@@ -234,15 +243,22 @@ priv fn decode_runtime_after_crc(bytes: [u8], payload: [u8], flags: u16, version
             if n == 0 || n > MAX_ROW_CONTINUATIONS {
                 return .None
             }
-            let .Some(next_pos) = decode_v1_entries_compact(bytes, pos, n, total_ids, mut b_words, mut b_costs) else { return .None }
             compact_ids_push(mut b_contexts, ctx.to_u32())
-            b_offsets.push(compact_ids_len(b_words).to_u32())
+            let .Some(next_pos) = validate_v1_entries(bytes, pos, n, total_ids, sec_ends[3]) else { return .None }
             pos = next_pos
+            mut_big_entries += n
             prev_bctx = ctx
             bi += 1
         }
         if pos != sec_ends[3] {
             return .None
+        }
+        b_offsets.push(sec_ends[3].to_u32())
+        let bigram_rows = CompactBigramRows {
+            contexts: b_contexts,
+            offsets: b_offsets,
+            v1_headers: true,
+            entry_count: mut_big_entries,
         }
 
         let .Some(tr_pair) = read_varint(bytes, pos) else { return .None }
@@ -252,21 +268,26 @@ priv fn decode_runtime_after_crc(bytes: [u8], payload: [u8], flags: u16, version
             return .None
         }
         let max_key = (MAX_TOTAL_IDS << 32) | MAX_TOTAL_IDS
-        let .Some(tri_entry_total) = v1_row_total(bytes, pos, trigram_count, true, sec_ends[4]) else { return .None }
-        let t_w1_cap = if total_ids < trigram_count { total_ids } else { trigram_count }
-        let t_w1 = new_compact_ids(ids_wide, t_w1_cap)
-        let t_w1_offsets: Vec<u32> = Vec.with_capacity(t_w1_cap + 1u64)
-        t_w1_offsets.push(0u32)
-        let t_w2 = new_compact_ids(ids_wide, trigram_count)
-        let t_backoffs: Vec<u8> = Vec.with_capacity(trigram_count)
-        let t_offsets: Vec<u32> = Vec.with_capacity(trigram_count + 1u64)
-        t_offsets.push(0u32)
-        let t_words = new_compact_ids(ids_wide, tri_entry_total)
-        let t_costs = new_compact_costs(false, tri_entry_total)
+        let blocks = if trigram_count == 0 {
+            0u64
+        } else {
+            (trigram_count + TRIGRAM_BLOCK_ROWS - 1u64) / TRIGRAM_BLOCK_ROWS
+        }
+        let t_block_offs: Vec<u32> = Vec.with_capacity(blocks)
+        let t_block_prev_w1 = new_compact_ids(ids_wide, blocks)
+        let t_block_prev_w2 = new_compact_ids(ids_wide, blocks)
+        let mut_tri_entries: u64 = 0u64
         let ti: u64 = 0
         let prev_tctx: u64 = 0
         let prev_w1: u64 = 0
+        let prev_w2: u64 = 0
         while ti < trigram_count {
+            let row_start = pos
+            if ti % TRIGRAM_BLOCK_ROWS == 0 {
+                t_block_offs.push(row_start.to_u32())
+                compact_ids_push(mut t_block_prev_w1, prev_w1.to_u32())
+                compact_ids_push(mut t_block_prev_w2, prev_w2.to_u32())
+            }
             let .Some(cp) = read_varint(bytes, pos) else { return .None }
             let delta = cp.0
             pos = cp.1
@@ -292,55 +313,43 @@ priv fn decode_runtime_after_crc(bytes: [u8], payload: [u8], flags: u16, version
             if pos >= bytes.len() {
                 return .None
             }
-            let bo = bytes[pos]
-            pos += 1
+            pos += 1u64
             let .Some(np) = read_varint(bytes, pos) else { return .None }
             let n = np.0
             pos = np.1
             if n == 0 || n > MAX_ROW_CONTINUATIONS {
                 return .None
             }
-            if ti == 0 {
-                compact_ids_push(mut t_w1, w1.to_u32())
-            } else if w1 != prev_w1 {
-                t_w1_offsets.push(ti.to_u32())
-                compact_ids_push(mut t_w1, w1.to_u32())
-            }
-            compact_ids_push(mut t_w2, w2.to_u32())
-            let .Some(next_pos) = decode_v1_entries_compact(bytes, pos, n, total_ids, mut t_words, mut t_costs) else { return .None }
-            t_backoffs.push(bo)
-            t_offsets.push(compact_ids_len(t_words).to_u32())
+            let .Some(next_pos) = validate_v1_entries(bytes, pos, n, total_ids, sec_ends[4]) else { return .None }
             pos = next_pos
+            mut_tri_entries += n
             prev_tctx = ctx
             prev_w1 = w1
+            prev_w2 = w2
             ti += 1
         }
         if pos != sec_ends[4] || pos != bytes.len() {
             return .None
         }
-        if trigram_count > 0 {
-            t_w1_offsets.push(trigram_count.to_u32())
+        let trigram_rows = CompactTrigramRows {
+            row_count: trigram_count,
+            entry_count: mut_tri_entries,
+            block_offs: t_block_offs,
+            block_prev_w1: t_block_prev_w1,
+            block_prev_w2: t_block_prev_w2,
+            bo_base: 0u64,
+            counts_start: 0u64,
+            counts_end: 0u64,
+            count_bits: 0u64,
         }
         return .Some(CompactModel {
+            source: [],
             flags: flags,
             meta: meta,
             vocab: vocab,
             unigrams: unigrams,
-            bigram_rows: CompactBigramRows {
-                contexts: b_contexts,
-                offsets: b_offsets,
-                words: b_words,
-                costs: b_costs,
-            },
-            trigram_rows: CompactTrigramRows {
-                w1: t_w1,
-                w1_offsets: t_w1_offsets,
-                w2: t_w2,
-                backoffs: t_backoffs,
-                offsets: t_offsets,
-                words: t_words,
-                costs: t_costs,
-            },
+            bigram_rows: bigram_rows,
+            trigram_rows: trigram_rows,
             total_ids: total_ids,
             ids_wide: ids_wide,
             byte_costs: false,
@@ -358,6 +367,7 @@ priv fn decode_runtime_after_crc(bytes: [u8], payload: [u8], flags: u16, version
     if pos > unigram_end {
         return .None
     }
+    let unigram_cost_base = pos
     let flags_bits = unigram_count * 2u64
     let flags_len = (flags_bits + 7u64) / 8u64
     if unigram_end - pos != unigram_count * 2u64 + flags_len {
@@ -367,18 +377,9 @@ priv fn decode_runtime_after_crc(bytes: [u8], payload: [u8], flags: u16, version
     if !valid_bit_padding(bytes, flags_start, unigram_end, flags_bits) {
         return .None
     }
-    let unigrams2 = CompactUnigrams {
-        byte_cost: true,
-        cost_u8: Vec.with_capacity(unigram_count),
-        cost_q16: [],
-        backoffs: Vec.with_capacity(unigram_count),
-        flags: Vec.with_capacity(unigram_count),
-    }
     let ui: u64 = 0
     while ui < unigram_count {
-        let cost_b = bytes[pos]
-        let bo = bytes[pos + 1u64]
-        pos += 2u64
+        let at = unigram_cost_base + ui * 2u64
         let .Some(fl) = read_bits(bytes, flags_start, unigram_end, ui * 2u64, 2u64) else { return .None }
         if fl > 3u64 {
             return .None
@@ -386,10 +387,20 @@ priv fn decode_runtime_after_crc(bytes: [u8], payload: [u8], flags: u16, version
         if ui < SPECIAL_COUNT && fl != 0u64 {
             return .None
         }
-        unigrams2.cost_u8.push(cost_b)
-        unigrams2.backoffs.push(bo)
-        unigrams2.flags.push(fl.to_u8())
+        if at + 1u64 >= unigram_end {
+            return .None
+        }
         ui += 1
+    }
+    let unigrams = CompactUnigrams {
+        byte_cost: true,
+        total_ids: total_ids,
+        cost_base: unigram_cost_base,
+        flags_base: flags_start,
+        flags_limit: unigram_end,
+        cost_q16: [],
+        backoffs: [],
+        flags: [],
     }
     pos = unigram_end
 
@@ -428,36 +439,40 @@ priv fn decode_runtime_after_crc(bytes: [u8], payload: [u8], flags: u16, version
     if !valid_bit_padding(bytes, bcounts_start, bigram_end, bcount_bits_total) {
         return .None
     }
-    let .Some(big_entry_total2) = sum_packed_counts(bytes, bcounts_start, bcounts_end, bigram_count, br_bits) else { return .None }
-    if pos > bigram_end || big_entry_total2 > (bigram_end - pos) / 2u64 {
+    let .Some(big_entry_total) = sum_packed_counts(bytes, bcounts_start, bcounts_end, bigram_count, br_bits) else { return .None }
+    if pos > bigram_end || big_entry_total > (bigram_end - pos) / 2u64 {
         return .None
     }
     let b_contexts2 = new_compact_ids(ids_wide, bigram_count)
     let b_offsets2: Vec<u32> = Vec.with_capacity(bigram_count + 1u64)
-    b_offsets2.push(0u32)
-    let b_words2 = new_compact_ids(ids_wide, big_entry_total2)
-    let b_costs2 = new_compact_costs(true, big_entry_total2)
-    let seen: u64 = 0u64
-    let ctx: u64 = 0u64
-    while ctx < total_ids {
-        let bv = bytes[bitmap_start + ctx / 8u64].to_u64()
-        let isset = ((bv >> (ctx % 8u64)) & 1u64) == 1u64
+    let b_seen: u64 = 0u64
+    let b_ctx: u64 = 0u64
+    while b_ctx < total_ids {
+        let bv = bytes[bitmap_start + b_ctx / 8u64].to_u64()
+        let isset = ((bv >> (b_ctx % 8u64)) & 1u64) == 1u64
         if isset {
-            let .Some(cb) = read_bits(bytes, bcounts_start, bcounts_end, seen * br_bits, br_bits) else { return .None }
+            let .Some(cb) = read_bits(bytes, bcounts_start, bcounts_end, b_seen * br_bits, br_bits) else { return .None }
             let n = cb + 1u64
             if n > MAX_ROW_CONTINUATIONS {
                 return .None
             }
-            let .Some(next_pos) = decode_v2_entries_compact(bytes, pos, bigram_end, n, total_ids, mut b_words2, mut b_costs2) else { return .None }
+            compact_ids_push(mut b_contexts2, b_ctx.to_u32())
+            b_offsets2.push(pos.to_u32())
+            let .Some(next_pos) = validate_v2_entries(bytes, pos, bigram_end, n, total_ids) else { return .None }
             pos = next_pos
-            compact_ids_push(mut b_contexts2, ctx.to_u32())
-            b_offsets2.push(compact_ids_len(b_words2).to_u32())
-            seen += 1
+            b_seen += 1
         }
-        ctx += 1
+        b_ctx += 1
     }
-    if seen != bigram_count || pos != bigram_end {
+    if b_seen != bigram_count || pos != bigram_end {
         return .None
+    }
+    b_offsets2.push(bigram_end.to_u32())
+    let bigram_rows = CompactBigramRows {
+        contexts: b_contexts2,
+        offsets: b_offsets2,
+        v1_headers: false,
+        entry_count: big_entry_total,
     }
 
     let .Some(tr_pair) = read_varint(bytes, pos) else { return .None }
@@ -491,20 +506,18 @@ priv fn decode_runtime_after_crc(bytes: [u8], payload: [u8], flags: u16, version
     if !valid_bit_padding(bytes, tcounts_start, trigram_end, tcount_bits_total) {
         return .None
     }
-    let .Some(tri_entry_total2) = sum_packed_counts(bytes, tcounts_start, tcounts_end, trigram_count, tr_bits) else { return .None }
-    if pos > trigram_end || tri_entry_total2 > (trigram_end - pos) / 2u64 {
+    let .Some(tri_entry_total) = sum_packed_counts(bytes, tcounts_start, tcounts_end, trigram_count, tr_bits) else { return .None }
+    if pos > trigram_end || tri_entry_total > (trigram_end - pos) / 2u64 {
         return .None
     }
-    let t_w1_cap2 = if total_ids < trigram_count { total_ids } else { trigram_count }
-    let t_w1_2 = new_compact_ids(ids_wide, t_w1_cap2)
-    let t_w1_offsets2: Vec<u32> = Vec.with_capacity(t_w1_cap2 + 1u64)
-    t_w1_offsets2.push(0u32)
-    let t_w2_2 = new_compact_ids(ids_wide, trigram_count)
-    let t_backoffs2: Vec<u8> = Vec.with_capacity(trigram_count)
-    let t_offsets2: Vec<u32> = Vec.with_capacity(trigram_count + 1u64)
-    t_offsets2.push(0u32)
-    let t_words2 = new_compact_ids(ids_wide, tri_entry_total2)
-    let t_costs2 = new_compact_costs(true, tri_entry_total2)
+    let blocks = if trigram_count == 0 {
+        0u64
+    } else {
+        (trigram_count + TRIGRAM_BLOCK_ROWS - 1u64) / TRIGRAM_BLOCK_ROWS
+    }
+    let t_block_offs2: Vec<u32> = Vec.with_capacity(blocks)
+    let t_block_prev_w1_2 = new_compact_ids(ids_wide, blocks)
+    let t_block_prev_w2_2 = new_compact_ids(ids_wide, blocks)
     let ti: u64 = 0u64
     let prev_key: u64 = 0u64
     let prev_w1: u64 = 0u64
@@ -512,6 +525,12 @@ priv fn decode_runtime_after_crc(bytes: [u8], payload: [u8], flags: u16, version
     while ti < trigram_count {
         if pos >= trigram_end {
             return .None
+        }
+        let row_start = pos
+        if ti % TRIGRAM_BLOCK_ROWS == 0 {
+            t_block_offs2.push(row_start.to_u32())
+            compact_ids_push(mut t_block_prev_w1_2, prev_w1.to_u32())
+            compact_ids_push(mut t_block_prev_w2_2, prev_w2.to_u32())
         }
         let w1: u64 = 0u64
         let w2: u64 = 0u64
@@ -572,17 +591,8 @@ priv fn decode_runtime_after_crc(bytes: [u8], payload: [u8], flags: u16, version
         if n > MAX_ROW_CONTINUATIONS {
             return .None
         }
-        if ti == 0 {
-            compact_ids_push(mut t_w1_2, w1.to_u32())
-        } else if w1 != prev_w1 {
-            t_w1_offsets2.push(ti.to_u32())
-            compact_ids_push(mut t_w1_2, w1.to_u32())
-        }
-        compact_ids_push(mut t_w2_2, w2.to_u32())
-        let .Some(next_pos) = decode_v2_entries_compact(bytes, pos, trigram_end, n, total_ids, mut t_words2, mut t_costs2) else { return .None }
+        let .Some(next_pos) = validate_v2_entries(bytes, pos, trigram_end, n, total_ids) else { return .None }
         pos = next_pos
-        t_backoffs2.push(bytes[bo_start + ti])
-        t_offsets2.push(compact_ids_len(t_words2).to_u32())
         prev_key = key
         prev_w1 = w1
         prev_w2 = w2
@@ -591,31 +601,39 @@ priv fn decode_runtime_after_crc(bytes: [u8], payload: [u8], flags: u16, version
     if pos != trigram_end || pos != bytes.len() {
         return .None
     }
-    if trigram_count > 0 {
-        t_w1_offsets2.push(trigram_count.to_u32())
+    let trigram_rows2 = CompactTrigramRows {
+        row_count: trigram_count,
+        entry_count: tri_entry_total,
+        block_offs: t_block_offs2,
+        block_prev_w1: t_block_prev_w1_2,
+        block_prev_w2: t_block_prev_w2_2,
+        bo_base: bo_start,
+        counts_start: tcounts_start,
+        counts_end: tcounts_end,
+        count_bits: tr_bits,
     }
     .Some(CompactModel {
+        source: [],
         flags: flags,
         meta: meta,
         vocab: vocab,
-        unigrams: unigrams2,
-        bigram_rows: CompactBigramRows {
-            contexts: b_contexts2,
-            offsets: b_offsets2,
-            words: b_words2,
-            costs: b_costs2,
-        },
-        trigram_rows: CompactTrigramRows {
-            w1: t_w1_2,
-            w1_offsets: t_w1_offsets2,
-            w2: t_w2_2,
-            backoffs: t_backoffs2,
-            offsets: t_offsets2,
-            words: t_words2,
-            costs: t_costs2,
-        },
+        unigrams: unigrams,
+        bigram_rows: bigram_rows,
+        trigram_rows: trigram_rows2,
         total_ids: total_ids,
         ids_wide: ids_wide,
         byte_costs: true,
     })
+}
+
+priv fn decode_runtime_after_crc(move data: Vec<u8>, flags: u16, version: u16) -> Option<CompactModel> {
+    let decoded = decode_runtime_sections(data.view_of(), flags, version)
+    match decoded {
+        .Some(m) => {
+            let out = m
+            out.source = data
+            .Some(out)
+        }
+        .None => .None,
+    }
 }

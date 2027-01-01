@@ -63,7 +63,7 @@ pub fn canonical_candidate(lang: str, word: str) -> Option<str> {
 
 priv fn context_word_id(m: CompactModel, lang: str, word: str) -> u32 {
     match canonical_candidate(lang, word) {
-        .Some(key) => match compact_word_id(m.vocab, key) {
+        .Some(key) => match compact_word_id(m, key) {
             .Some(id) => id,
             .None => UNK_ID,
         },
@@ -98,7 +98,7 @@ pub fn context_ids_for(m: CompactModel, lang: str, prev2: Option<str>, prev1: Op
 
 pub fn canonical_candidate_id(m: CompactModel, lang: str, word: str) -> Option<u32> {
     match canonical_candidate(lang, word) {
-        .Some(key) => compact_word_id(m.vocab, key),
+        .Some(key) => compact_word_id(m, key),
         .None => .None,
     }
 }
@@ -109,7 +109,7 @@ priv fn cached_word_string(m: RuntimeModel, id: u32) -> str {
             return c.word.clone()
         }
     }
-    compact_word_at(m.model.vocab, id)
+    compact_word_at(m.model, id)
 }
 
 priv fn cached_word_id(m: RuntimeModel, key: str) -> Option<u32> {
@@ -118,7 +118,7 @@ priv fn cached_word_id(m: RuntimeModel, key: str) -> Option<u32> {
             return .Some(c.id)
         }
     }
-    compact_word_id(m.model.vocab, key)
+    compact_word_id(m.model, key)
 }
 
 priv fn context_word_id_cached(m: RuntimeModel, lang: str, word: str) -> u32 {
@@ -166,91 +166,397 @@ priv fn rt_find_bigram_row(m: CompactBigramRows, ctx: u32) -> i64 {
     -1
 }
 
-priv fn rt_bigram_find_entry(m: CompactBigramRows, row: u64, word: u32) -> i64 {
-    if row + 1u64 >= m.offsets.len() {
-        return -1
+priv fn rt_bigram_range(m: CompactModel, row: u64) -> Option<(u64, u64)> {
+    let br = m.bigram_rows
+    if row + 1u64 >= br.offsets.len() {
+        return .None
     }
-    let start = m.offsets[row].to_u64()
-    let end = m.offsets[row + 1u64].to_u64()
-    if start > end || end > compact_ids_len(m.words) {
-        return -1
+    let mut_start = br.offsets[row].to_u64()
+    let end = br.offsets[row + 1u64].to_u64()
+    if br.v1_headers {
+        let bytes: [u8] = m.source.view_of()
+        let .Some(cp) = read_varint(bytes, mut_start) else { return .None }
+        let .Some(np) = read_varint(bytes, cp.1) else { return .None }
+        mut_start = np.1
     }
-    let i = start
-    while i < end {
-        if compact_ids_get(m.words, i) == word {
-            return i.to_i64()
-        }
-        i += 1
+    if mut_start > end || end > m.source.len() {
+        return .None
     }
-    -1
+    .Some((mut_start, end))
 }
 
-priv fn rt_find_trigram_row(m: CompactTrigramRows, w1: u32, w2: u32) -> i64 {
-    let w1n = compact_ids_len(m.w1)
-    if w1n == 0 || m.w1_offsets.len() != w1n + 1u64 {
-        return -1
+priv fn rt_bigram_find_cost(m: CompactModel, row: u64, word: u32) -> Option<u16> {
+    let .Some(rng) = rt_bigram_range(m, row) else { return .None }
+    let start = rng.0
+    let end = rng.1
+    let bytes: [u8] = m.source.view_of()
+    let prev_word: u64 = 0u64
+    let pos = start
+    let ci: u64 = 0u64
+    let target = word.to_u64()
+    while pos < end {
+        let .Some(wp) = read_varint(bytes, pos) else { return .None }
+        let wdelta = wp.0
+        pos = wp.1
+        let w = if ci == 0 {
+            wdelta
+        } else {
+            if wdelta == 0 || wdelta > MAX_TOTAL_IDS {
+                return .None
+            }
+            prev_word + wdelta
+        }
+        if pos >= end {
+            return .None
+        }
+        let cost_q16: u16 = if m.byte_costs {
+            let c = decode_row_cost(bytes[pos])
+            pos += 1u64
+            c
+        } else {
+            let .Some(cp) = read_varint(bytes, pos) else { return .None }
+            let c = cp.0
+            pos = cp.1
+            if c > MAX_COST_Q16 {
+                return .None
+            }
+            c.to_u16()
+        }
+        if pos > end {
+            return .None
+        }
+        if w == target {
+            return .Some(cost_q16)
+        }
+        prev_word = w
+        ci += 1
     }
-    let lo: u64 = 0
-    let hi = w1n
-    let target = w1.to_u64()
-    let group: u64 = 0u64
-    let found_w1 = false
+    .None
+}
+
+priv fn rt_bigram_add_ids(m: CompactModel, row: u64, mut ids: Vec<u32>, cap: u64) -> u64 {
+    let .Some(rng) = rt_bigram_range(m, row) else { return 0u64 }
+    let start = rng.0
+    let end = rng.1
+    let bytes: [u8] = m.source.view_of()
+    let prev_word: u64 = 0u64
+    let pos = start
+    let ci: u64 = 0u64
+    let added: u64 = 0u64
+    while pos < end {
+        let .Some(wp) = read_varint(bytes, pos) else { return added }
+        let wdelta = wp.0
+        pos = wp.1
+        let w = if ci == 0 {
+            wdelta
+        } else {
+            if wdelta == 0 || wdelta > MAX_TOTAL_IDS {
+                return added
+            }
+            prev_word + wdelta
+        }
+        if pos >= end {
+            return added
+        }
+        if m.byte_costs {
+            pos += 1u64
+        } else {
+            let .Some(cp) = read_varint(bytes, pos) else { return added }
+            pos = cp.1
+        }
+        if pos > end {
+            return added
+        }
+        let wid = w.to_u32()
+        if wid >= SPECIAL_COUNT.to_u32() && valid_id(m, wid) {
+            let before = ids.len()
+            push_id_once(mut ids, wid)
+            if ids.len() != before {
+                added += 1u64
+                if cap > 0u64 && added >= cap {
+                    break
+                }
+            }
+        }
+        prev_word = w
+        ci += 1
+    }
+    added
+}
+
+@derive(Copy)
+priv struct TrigramHit {
+    row: u64,
+    entry_off: u64,
+    count: u64,
+    backoff: u8,
+}
+
+priv fn rt_decode_trigram_context(m: CompactModel, pos: u64, row_index: u64, prev_w1: u64, prev_w2: u64) -> Option<(u64, u64, u64)> {
+    let bytes: [u8] = m.source.view_of()
+    if row_index == 0u64 {
+        if m.byte_costs {
+            let .Some(p1) = read_varint(bytes, pos) else { return .None }
+            let .Some(p2) = read_varint(bytes, p1.1) else { return .None }
+            return .Some((p1.0, p2.0, p2.1))
+        }
+        let .Some(cp) = read_varint(bytes, pos) else { return .None }
+        let key = cp.0
+        return .Some((key >> 32u64, key & 0xFFFFFFFFu64, cp.1))
+    }
+    if m.byte_costs {
+        let .Some(tp) = read_varint(bytes, pos) else { return .None }
+        let tag = tp.0
+        let p = tp.1
+        if tag == 0u64 {
+            let .Some(dp) = read_varint(bytes, p) else { return .None }
+            let d1 = dp.0
+            if d1 == 0u64 || d1 > MAX_TOTAL_IDS || prev_w1 > MAX_TOTAL_IDS - d1 {
+                return .None
+            }
+            let .Some(ap) = read_varint(bytes, dp.1) else { return .None }
+            return .Some((prev_w1 + d1, ap.0, ap.1))
+        }
+        if tag > MAX_TOTAL_IDS || prev_w2 > MAX_TOTAL_IDS - tag {
+            return .None
+        }
+        return .Some((prev_w1, prev_w2 + tag, p))
+    }
+    let .Some(cp) = read_varint(bytes, pos) else { return .None }
+    let delta = cp.0
+    if delta == 0u64 || delta > ((MAX_TOTAL_IDS << 32u64) | MAX_TOTAL_IDS) {
+        return .None
+    }
+    let prev_key = (prev_w1 << 32u64) | prev_w2
+    let max_key = (MAX_TOTAL_IDS << 32u64) | MAX_TOTAL_IDS
+    if prev_key > max_key - delta {
+        return .None
+    }
+    let key = prev_key + delta
+    .Some((key >> 32u64, key & 0xFFFFFFFFu64, cp.1))
+}
+
+priv fn rt_skip_entries(m: CompactModel, start: u64, count: u64) -> Option<u64> {
+    let bytes: [u8] = m.source.view_of()
+    let pos = start
+    let ci: u64 = 0u64
+    while ci < count {
+        let .Some(wp) = read_varint(bytes, pos) else { return .None }
+        pos = wp.1
+        if m.byte_costs {
+            if pos >= bytes.len() {
+                return .None
+            }
+            pos += 1u64
+        } else {
+            let .Some(cp) = read_varint(bytes, pos) else { return .None }
+            pos = cp.1
+        }
+        ci += 1
+    }
+    .Some(pos)
+}
+
+priv fn rt_trigram_row_at(m: CompactModel, row_index: u64, row_off: u64, prev_w1: u64, prev_w2: u64) -> Option<(TrigramHit, u64, u64, u64)> {
+    let .Some(ctxp) = rt_decode_trigram_context(m, row_off, row_index, prev_w1, prev_w2) else { return .None }
+    let w1 = ctxp.0
+    let w2 = ctxp.1
+    let pos = ctxp.2
+    if w1 >= m.total_ids || w2 >= m.total_ids {
+        return .None
+    }
+    let bytes: [u8] = m.source.view_of()
+    let rows = m.trigram_rows
+    if m.byte_costs {
+        if rows.count_bits == 0u64 || row_index >= rows.row_count {
+            return .None
+        }
+        let .Some(cb) = read_bits(bytes, rows.counts_start, rows.counts_end, row_index * rows.count_bits, rows.count_bits) else { return .None }
+        let n = cb + 1u64
+        if n > MAX_ROW_CONTINUATIONS {
+            return .None
+        }
+        let bo_at = rows.bo_base + row_index
+        if bo_at >= bytes.len() {
+            return .None
+        }
+        let .Some(next) = rt_skip_entries(m, pos, n) else { return .None }
+        let hit = TrigramHit { row: row_index, entry_off: pos, count: n, backoff: bytes[bo_at] }
+        return .Some((hit, next, w1, w2))
+    }
+    if pos >= bytes.len() {
+        return .None
+    }
+    let bo = bytes[pos]
+    let .Some(np) = read_varint(bytes, pos + 1u64) else { return .None }
+    let n = np.0
+    if n == 0u64 || n > MAX_ROW_CONTINUATIONS {
+        return .None
+    }
+    let .Some(next) = rt_skip_entries(m, np.1, n) else { return .None }
+    let hit = TrigramHit { row: row_index, entry_off: np.1, count: n, backoff: bo }
+    .Some((hit, next, w1, w2))
+}
+
+priv fn key_lt(a1: u64, a2: u64, b1: u64, b2: u64) -> bool {
+    if a1 != b1 { a1 < b1 } else { a2 < b2 }
+}
+
+priv fn rt_trigram_block_first_key(m: CompactModel, block: u64) -> Option<(u64, u64)> {
+    let rows = m.trigram_rows
+    if block >= rows.block_offs.len() || block >= compact_ids_len(rows.block_prev_w1) || block >= compact_ids_len(rows.block_prev_w2) {
+        return .None
+    }
+    let prev_w1 = compact_ids_get(rows.block_prev_w1, block).to_u64()
+    let prev_w2 = compact_ids_get(rows.block_prev_w2, block).to_u64()
+    let row_index = block * TRIGRAM_BLOCK_ROWS
+    let .Some(ctxp) = rt_decode_trigram_context(m, rows.block_offs[block].to_u64(), row_index, prev_w1, prev_w2) else { return .None }
+    .Some((ctxp.0, ctxp.1))
+}
+
+priv fn rt_find_trigram_row(m: CompactModel, w1: u32, w2: u32) -> Option<TrigramHit> {
+    let rows = m.trigram_rows
+    let blocks = rows.block_offs.len()
+    if blocks == 0u64 || rows.row_count == 0u64 {
+        return .None
+    }
+    if compact_ids_len(rows.block_prev_w1) != blocks || compact_ids_len(rows.block_prev_w2) != blocks {
+        return .None
+    }
+    let target_w1 = w1.to_u64()
+    let target_w2 = w2.to_u64()
+    let lo: u64 = 0u64
+    let hi = blocks
     while lo < hi {
-        let mid = lo + (hi - lo) / 2
-        let c = compact_ids_get(m.w1, mid).to_u64()
-        if c < target {
-            lo = mid + 1
-        } else if c > target {
+        let mid = lo + (hi - lo) / 2u64
+        let .Some(fk) = rt_trigram_block_first_key(m, mid) else { return .None }
+        if !key_lt(target_w1, target_w2, fk.0, fk.1) {
+            lo = mid + 1u64
+        } else {
             hi = mid
-        } else {
-            group = mid
-            found_w1 = true
-            break
         }
     }
-    if !found_w1 {
-        return -1
+    if lo == 0u64 {
+        return .None
     }
-    let start = m.w1_offsets[group].to_u64()
-    let end = m.w1_offsets[group + 1u64].to_u64()
-    let row_n = compact_ids_len(m.w2)
-    if start > end || end > row_n {
-        return -1
+    let block = lo - 1u64
+    let start_row = block * TRIGRAM_BLOCK_ROWS
+    let end_row = if start_row + TRIGRAM_BLOCK_ROWS < rows.row_count {
+        start_row + TRIGRAM_BLOCK_ROWS
+    } else {
+        rows.row_count
     }
-    let l: u64 = start
-    let h: u64 = end
-    let target2 = w2.to_u64()
-    while l < h {
-        let mid = l + (h - l) / 2
-        let c = compact_ids_get(m.w2, mid).to_u64()
-        if c < target2 {
-            l = mid + 1
-        } else if c > target2 {
-            h = mid
-        } else {
-            return mid.to_i64()
+    let prev_w1_init = compact_ids_get(rows.block_prev_w1, block).to_u64()
+    let prev_w2_init = compact_ids_get(rows.block_prev_w2, block).to_u64()
+    let r = start_row
+    let off = rows.block_offs[block].to_u64()
+    let prev_w1 = prev_w1_init
+    let prev_w2 = prev_w2_init
+    while r < end_row {
+        let .Some(res) = rt_trigram_row_at(m, r, off, prev_w1, prev_w2) else { return .None }
+        let hit = res.0
+        let next = res.1
+        let w1c = res.2
+        let w2c = res.3
+        if w1c == target_w1 && w2c == target_w2 {
+            return .Some(hit)
         }
+        if !key_lt(w1c, w2c, target_w1, target_w2) {
+            return .None
+        }
+        off = next
+        prev_w1 = w1c
+        prev_w2 = w2c
+        r += 1u64
     }
-    -1
+    .None
 }
 
-priv fn rt_trigram_find_entry(m: CompactTrigramRows, row: u64, word: u32) -> i64 {
-    if row + 1u64 >= m.offsets.len() {
-        return -1
-    }
-    let start = m.offsets[row].to_u64()
-    let end = m.offsets[row + 1u64].to_u64()
-    if start > end || end > compact_ids_len(m.words) {
-        return -1
-    }
-    let i = start
-    while i < end {
-        if compact_ids_get(m.words, i) == word {
-            return i.to_i64()
+priv fn rt_trigram_find_cost(m: CompactModel, hit: TrigramHit, word: u32) -> Option<u16> {
+    let bytes: [u8] = m.source.view_of()
+    let prev_word: u64 = 0u64
+    let pos = hit.entry_off
+    let ci: u64 = 0u64
+    let target = word.to_u64()
+    while ci < hit.count {
+        let .Some(wp) = read_varint(bytes, pos) else { return .None }
+        let wdelta = wp.0
+        pos = wp.1
+        let w = if ci == 0u64 {
+            wdelta
+        } else {
+            if wdelta == 0 || wdelta > MAX_TOTAL_IDS {
+                return .None
+            }
+            prev_word + wdelta
         }
-        i += 1
+        if pos >= bytes.len() {
+            return .None
+        }
+        let cost_q16: u16 = if m.byte_costs {
+            let c = decode_row_cost(bytes[pos])
+            pos += 1u64
+            c
+        } else {
+            let .Some(cp) = read_varint(bytes, pos) else { return .None }
+            let c = cp.0
+            pos = cp.1
+            if c > MAX_COST_Q16 {
+                return .None
+            }
+            c.to_u16()
+        }
+        if w == target {
+            return .Some(cost_q16)
+        }
+        prev_word = w
+        ci += 1u64
     }
-    -1
+    .None
+}
+
+priv fn rt_trigram_add_ids(m: CompactModel, hit: TrigramHit, mut ids: Vec<u32>, cap: u64) -> u64 {
+    let bytes: [u8] = m.source.view_of()
+    let prev_word: u64 = 0u64
+    let pos = hit.entry_off
+    let ci: u64 = 0u64
+    let added: u64 = 0u64
+    while ci < hit.count {
+        let .Some(wp) = read_varint(bytes, pos) else { return added }
+        let wdelta = wp.0
+        pos = wp.1
+        let w = if ci == 0u64 {
+            wdelta
+        } else {
+            if wdelta == 0 || wdelta > MAX_TOTAL_IDS {
+                return added
+            }
+            prev_word + wdelta
+        }
+        if pos >= bytes.len() {
+            return added
+        }
+        if m.byte_costs {
+            pos += 1u64
+        } else {
+            let .Some(cp) = read_varint(bytes, pos) else { return added }
+            pos = cp.1
+        }
+        let wid = w.to_u32()
+        if wid >= SPECIAL_COUNT.to_u32() && valid_id(m, wid) {
+            let before = ids.len()
+            push_id_once(mut ids, wid)
+            if ids.len() != before {
+                added += 1u64
+                if cap > 0u64 && added >= cap {
+                    break
+                }
+            }
+        }
+        prev_word = w
+        ci += 1u64
+    }
+    added
 }
 
 pub fn score_ids(m: CompactModel, prev2: Option<u32>, prev1: Option<u32>, candidate: Option<u32>) -> ScoreComponents {
@@ -267,12 +573,12 @@ pub fn score_ids(m: CompactModel, prev2: Option<u32>, prev1: Option<u32>, candid
         UNK_ID
     }
     let p1: f64 = if known {
-        cost_to_probability(compact_unigram_cost_q16(m.unigrams, cand_id.to_u64()))
+        cost_to_probability(compact_unigram_cost_q16(m, cand_id.to_u64()))
     } else {
         0.0
     }
     let cand_flags: u8 = if known {
-        m.unigrams.flags[cand_id.to_u64()]
+        compact_unigram_flags(m, cand_id.to_u64())
     } else {
         0u8
     }
@@ -282,7 +588,7 @@ pub fn score_ids(m: CompactModel, prev2: Option<u32>, prev1: Option<u32>, candid
         .None => if valid_id(m, BOS_ID) { BOS_ID } else { 0u32 },
     }
     let bo1 = if valid_id(m, ctx1) {
-        m.unigrams.backoffs[ctx1.to_u64()]
+        compact_unigram_backoff(m, ctx1.to_u64())
     } else {
         255u8
     }
@@ -294,12 +600,14 @@ pub fn score_ids(m: CompactModel, prev2: Option<u32>, prev1: Option<u32>, candid
     let mut_bigram_layer = if p1 > 0.0 { LAYER_UNIGRAM } else { LAYER_NONE }
     if mut_bigram_row && known {
         let ri = brow.to_u64()
-        let ci = rt_bigram_find_entry(m.bigram_rows, ri, cand_id)
-        if ci >= 0 {
-            mut_bigram_direct = true
-            mut_bigram_backoff = 255u8
-            mut_p2 = cost_to_probability(compact_row_cost_q16(m.bigram_rows.costs, ci.to_u64()))
-            mut_bigram_layer = LAYER_BIGRAM
+        match rt_bigram_find_cost(m, ri, cand_id) {
+            .Some(cost) => {
+                mut_bigram_direct = true
+                mut_bigram_backoff = 255u8
+                mut_p2 = cost_to_probability(cost)
+                mut_bigram_layer = LAYER_BIGRAM
+            }
+            .None => {}
         }
     }
     if !mut_bigram_direct {
@@ -319,25 +627,29 @@ pub fn score_ids(m: CompactModel, prev2: Option<u32>, prev1: Option<u32>, candid
             .None => if valid_id(m, BOS_ID) { BOS_ID } else { 0u32 },
         }
         let b = ctx1
-        let trow = rt_find_trigram_row(m.trigram_rows, a, b)
-        mut_trigram_row = trow >= 0
-        if mut_trigram_row && known {
-            let ri = trow.to_u64()
-            let ci = rt_trigram_find_entry(m.trigram_rows, ri, cand_id)
-            if ci >= 0 {
-                mut_trigram_direct = true
-                mut_trigram_backoff = 255u8
-                mut_p3 = cost_to_probability(compact_row_cost_q16(m.trigram_rows.costs, ci.to_u64()))
-            } else {
-                let bo2 = m.trigram_rows.backoffs[ri]
-                mut_trigram_backoff = bo2
-                mut_p3 = mut_p2 * (bo2.to_f64() / 255.0)
+        match rt_find_trigram_row(m, a, b) {
+            .Some(hit) => {
+                mut_trigram_row = true
+                if known {
+                    match rt_trigram_find_cost(m, hit, cand_id) {
+                        .Some(cost) => {
+                            mut_trigram_direct = true
+                            mut_trigram_backoff = 255u8
+                            mut_p3 = cost_to_probability(cost)
+                        }
+                        .None => {
+                            let bo2 = hit.backoff
+                            mut_trigram_backoff = bo2
+                            mut_p3 = mut_p2 * (bo2.to_f64() / 255.0)
+                        }
+                    }
+                } else {
+                    let bo2 = hit.backoff
+                    mut_trigram_backoff = bo2
+                    mut_p3 = mut_p2 * (bo2.to_f64() / 255.0)
+                }
             }
-        } else if mut_trigram_row {
-            let ri = trow.to_u64()
-            let bo2 = m.trigram_rows.backoffs[ri]
-            mut_trigram_backoff = bo2
-            mut_p3 = mut_p2 * (bo2.to_f64() / 255.0)
+            .None => {}
         }
     }
 
@@ -435,24 +747,11 @@ pub fn RuntimeModel.union_ids(m: RuntimeModel, prev2: Option<u32>, prev1: Option
             .None => if valid_id(m.model, BOS_ID) { BOS_ID } else { 0u32 },
         }
         let b = match prev1 { .Some(v) => context_id_or_unk(m.model, v), .None => BOS_ID }
-        let trow = rt_find_trigram_row(m.model.trigram_rows, a, b)
-        if trow >= 0 {
-            let ri = trow.to_u64()
-            let start = m.model.trigram_rows.offsets[ri].to_u64()
-            let end = m.model.trigram_rows.offsets[ri + 1u64].to_u64()
-            let ei = start
-            let taken: u64 = 0
-            while ei < end && taken < cap {
-                let word = compact_ids_get(m.model.trigram_rows.words, ei)
-                if word >= SPECIAL_COUNT.to_u32() && valid_id(m.model, word) {
-                    let before = ids.len()
-                    push_id_once(mut ids, word)
-                    if ids.len() != before {
-                        taken += 1
-                    }
-                }
-                ei += 1
+        match rt_find_trigram_row(m.model, a, b) {
+            .Some(hit) => {
+                let _ = rt_trigram_add_ids(m.model, hit, mut ids, cap)
             }
+            .None => {}
         }
     }
     let bctx = match prev1 {
@@ -461,22 +760,7 @@ pub fn RuntimeModel.union_ids(m: RuntimeModel, prev2: Option<u32>, prev1: Option
     }
     let brow = rt_find_bigram_row(m.model.bigram_rows, bctx)
     if brow >= 0 {
-        let ri = brow.to_u64()
-        let start = m.model.bigram_rows.offsets[ri].to_u64()
-        let end = m.model.bigram_rows.offsets[ri + 1u64].to_u64()
-        let ei = start
-        let taken: u64 = 0
-        while ei < end && taken < cap {
-            let word = compact_ids_get(m.model.bigram_rows.words, ei)
-            if word >= SPECIAL_COUNT.to_u32() && valid_id(m.model, word) {
-                let before = ids.len()
-                push_id_once(mut ids, word)
-                if ids.len() != before {
-                    taken += 1
-                }
-            }
-            ei += 1
-        }
+        let _ = rt_bigram_add_ids(m.model, brow.to_u64(), mut ids, cap)
     }
     for id in m.top_unigrams {
         if id >= SPECIAL_COUNT.to_u32() && valid_id(m.model, id) {
@@ -495,15 +779,15 @@ pub fn RuntimeModel.bigram_rows_len(m: RuntimeModel) -> u64 {
 }
 
 pub fn RuntimeModel.bigram_entries_len(m: RuntimeModel) -> u64 {
-    compact_ids_len(m.model.bigram_rows.words)
+    m.model.bigram_rows.entry_count
 }
 
 pub fn RuntimeModel.trigram_rows_len(m: RuntimeModel) -> u64 {
-    compact_ids_len(m.model.trigram_rows.w2)
+    m.model.trigram_rows.row_count
 }
 
 pub fn RuntimeModel.trigram_entries_len(m: RuntimeModel) -> u64 {
-    compact_ids_len(m.model.trigram_rows.words)
+    m.model.trigram_rows.entry_count
 }
 
 pub fn RuntimeModel.id_width_bytes(m: RuntimeModel) -> u64 {
@@ -545,19 +829,11 @@ pub fn RuntimeModel.suggest_ids(m: RuntimeModel, prev2: Option<u32>, prev1: Opti
             .None => if valid_id(m.model, BOS_ID) { BOS_ID } else { 0u32 },
         }
         let b = match prev1 { .Some(v) => context_id_or_unk(m.model, v), .None => BOS_ID }
-        let trow = rt_find_trigram_row(m.model.trigram_rows, a, b)
-        if trow >= 0 {
-            let ri = trow.to_u64()
-            let start = m.model.trigram_rows.offsets[ri].to_u64()
-            let end = m.model.trigram_rows.offsets[ri + 1u64].to_u64()
-            let ei = start
-            while ei < end {
-                let word = compact_ids_get(m.model.trigram_rows.words, ei)
-                if word >= SPECIAL_COUNT.to_u32() && valid_id(m.model, word) {
-                    push_id_once(mut ids, word)
-                }
-                ei += 1
+        match rt_find_trigram_row(m.model, a, b) {
+            .Some(hit) => {
+                let _ = rt_trigram_add_ids(m.model, hit, mut ids, 0u64)
             }
+            .None => {}
         }
     }
     let bctx = match prev1 {
@@ -566,17 +842,7 @@ pub fn RuntimeModel.suggest_ids(m: RuntimeModel, prev2: Option<u32>, prev1: Opti
     }
     let brow = rt_find_bigram_row(m.model.bigram_rows, bctx)
     if brow >= 0 {
-        let ri = brow.to_u64()
-        let start = m.model.bigram_rows.offsets[ri].to_u64()
-        let end = m.model.bigram_rows.offsets[ri + 1u64].to_u64()
-        let ei = start
-        while ei < end {
-            let word = compact_ids_get(m.model.bigram_rows.words, ei)
-            if word >= SPECIAL_COUNT.to_u32() && valid_id(m.model, word) {
-                push_id_once(mut ids, word)
-            }
-            ei += 1
-        }
+        let _ = rt_bigram_add_ids(m.model, brow.to_u64(), mut ids, 0u64)
     }
     for id in m.top_unigrams {
         if id >= SPECIAL_COUNT.to_u32() && valid_id(m.model, id) {

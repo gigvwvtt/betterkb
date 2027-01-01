@@ -591,12 +591,19 @@ pub fn ensure_q6(mut k: Keyboard, lang: kb.lang.Lang) -> bool needs { std.sys.Fs
     }
     let loaded = status == .Loaded
     let counts = q6_counts(k, lang)
+    let want_debug = kb.logging.Log.wants(k.log, .Debug)
+    let mem = if loaded && (want_debug || k.log.metrics.enabled) {
+        q6_memory_for(k, lang)
+    } else {
+        kb.context_lm.empty_model_memory()
+    }
     kb.logging.Log.metrics_observe(mut k.log, "context_lm.load_ns", elapsed)
     if loaded {
         kb.logging.Log.metrics_observe(mut k.log, "context_lm.model_bytes", bytes)
+        kb.logging.Log.metrics_observe(mut k.log, "context_lm.retained_bytes", mem.total_bytes)
+        kb.logging.Log.metrics_observe(mut k.log, "context_lm.source_bytes", mem.source_bytes)
     }
-    if kb.logging.Log.wants(k.log, .Debug) {
-        let mem = q6_memory_for(k, lang)
+    if want_debug {
         let retained = if loaded { mem.total_bytes } else { 0u64 }
         log_event(mut k, .Debug, "context_lm", "q6.load", [
             kb.logging.text("lang", lang_s.clone()),
@@ -606,6 +613,7 @@ pub fn ensure_q6(mut k: Keyboard, lang: kb.lang.Lang) -> bool needs { std.sys.Fs
             kb.logging.text("result", kb.context_lm.status_name(status)),
             kb.logging.uint("bytes", bytes),
             kb.logging.uint("retained_bytes", retained),
+            kb.logging.uint("source_bytes", mem.source_bytes),
             kb.logging.uint("vocab_bytes", mem.vocabulary_bytes),
             kb.logging.uint("unigram_bytes", mem.unigram_bytes),
             kb.logging.uint("bigram_bytes", mem.bigram_bytes),
@@ -649,6 +657,7 @@ pub fn log_context_model_state(mut k: Keyboard, lang: kb.lang.Lang) {
         "deferred"
     }
     let counts = q6_counts(k, lang)
+    let mem = q6_memory_for(k, lang)
     log_event(mut k, .Debug, "context_lm", "q6.state", [
         kb.logging.text("lang", lang_s),
         kb.logging.text("path", path),
@@ -656,6 +665,8 @@ pub fn log_context_model_state(mut k: Keyboard, lang: kb.lang.Lang) {
         kb.logging.text("gate", "state"),
         kb.logging.text("result", result),
         kb.logging.uint("bytes", counts.0),
+        kb.logging.uint("retained_bytes", mem.total_bytes),
+        kb.logging.uint("source_bytes", mem.source_bytes),
         kb.logging.uint("words", counts.1),
         kb.logging.uint("bigram_rows", counts.2),
         kb.logging.uint("trigram_rows", counts.3),

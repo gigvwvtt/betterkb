@@ -149,7 +149,26 @@ def validated_bench_rows(text):
     return rows
 
 
-def run_cli(binary, args, stdout_check=None, timeout=180):
+def bench_suite_env():
+    """Environment for the shared-process `betterkb bench` suite.
+
+    In-process scenarios run one after another in the same process. Pinning
+    glibc's mmap threshold disables dynamic threshold growth so a freed large
+    allocation from an earlier scenario (for example a Q6 load) cannot leave
+    already-faulted free heap pages that make a later dictionary load look
+    faster or slower. Both current and compare-ref binaries get the same env.
+    """
+    env = dict(os.environ)
+    tunable = "glibc.malloc.mmap_threshold=131072"
+    existing = env.get("GLIBC_TUNABLES", "")
+    parts = [part for part in existing.split(":") if part]
+    if tunable not in parts:
+        parts.append(tunable)
+    env["GLIBC_TUNABLES"] = ":".join(parts)
+    return env
+
+
+def run_cli(binary, args, stdout_check=None, timeout=180, env=None):
     t0 = time.perf_counter()
     proc = subprocess.run(
         [binary, *args],
@@ -157,6 +176,7 @@ def run_cli(binary, args, stdout_check=None, timeout=180):
         capture_output=True,
         text=True,
         timeout=timeout,
+        env=env,
     )
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
     if proc.returncode != 0:
@@ -179,8 +199,10 @@ def measure(binary, repeats, warmup):
     def check_process(scenario):
         return run_cli(binary, scenario["args"], scenario["verify"])
 
+    suite_env = bench_suite_env()
+
     def run_bench_suite():
-        _, text = run_cli(binary, ["bench"])
+        _, text = run_cli(binary, ["bench"], env=suite_env)
         return validated_bench_rows(text)
 
     # Warm page cache / CPU before measured repetitions.
@@ -331,6 +353,9 @@ def self_test():
     assert parsed["candidate_refresh"]["total_ns"] == 400000
     assert parsed["tap_typing_deferred_candidates"]["checked"] == 10
 
+    suite_env = bench_suite_env()
+    assert "glibc.malloc.mmap_threshold=131072" in suite_env["GLIBC_TUNABLES"].split(":")
+
     baseline = {
         "scenarios": {
             "a": {"ms": {"median_ms": 10.0, "p95_ms": 12.0}},
@@ -413,6 +438,7 @@ def main():
             "repeats": args.repeats,
             "warmup": args.warmup,
             "method": "process=CLI wall clock incl. data load; in_process=per-iteration ns/iters from betterkb bench",
+            "in_process_env": "glibc.malloc.mmap_threshold=131072",
         },
         "scenarios": scenarios,
     }

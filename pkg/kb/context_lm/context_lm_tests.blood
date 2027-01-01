@@ -329,23 +329,23 @@ test "malformed CSR row sections with valid checksum are rejected" {
     let v1 = encode_bytes(tiny_model())
     let bad_v1_bigram = corrupt_section_byte(v1.clone(), 3u64, 0u64, 0xFFu8)
     assert decode_bytes(bad_v1_bigram.clone()) is .None
-    assert load_bytes_checked(bad_v1_bigram, "en").status == .Malformed
+    assert load_bytes_checked(move bad_v1_bigram, "en").status == .Malformed
     let bad_v1_trigram = corrupt_section_byte(v1.clone(), 4u64, 0u64, 0xFFu8)
     assert decode_bytes(bad_v1_trigram.clone()) is .None
-    assert load_bytes_checked(bad_v1_trigram, "en").status == .Malformed
+    assert load_bytes_checked(move bad_v1_trigram, "en").status == .Malformed
 
     let v2 = encode_bytes_v2(tiny_model_v2())
     let bad_v2_bigram = corrupt_section_byte(v2.clone(), 3u64, 0u64, 0xFFu8)
     assert decode_bytes(bad_v2_bigram.clone()) is .None
-    assert load_bytes_checked(bad_v2_bigram, "en").status == .Malformed
+    assert load_bytes_checked(move bad_v2_bigram, "en").status == .Malformed
     let bad_v2_trigram = corrupt_section_byte(v2.clone(), 4u64, 0u64, 0xFFu8)
     assert decode_bytes(bad_v2_trigram.clone()) is .None
-    assert load_bytes_checked(bad_v2_trigram, "en").status == .Malformed
+    assert load_bytes_checked(move bad_v2_trigram, "en").status == .Malformed
 
     let empty = encode_bytes(empty_rows_model())
     let bad_empty = corrupt_section_byte(empty, 3u64, 0u64, 0xFFu8)
     assert decode_bytes(bad_empty.clone()) is .None
-    assert load_bytes_checked(bad_empty, "en").status == .Malformed
+    assert load_bytes_checked(move bad_empty, "en").status == .Malformed
 }
 
 test "malformed truncated checksum directory and ordering cases are rejected" {

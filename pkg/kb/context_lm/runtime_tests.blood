@@ -100,28 +100,28 @@ test "q6 runtime loader classifies missing malformed checksum and unsupported fi
         assert wrong_lang.model is .None
 
         let empty: Vec<u8> = []
-        assert load_bytes_checked(empty, "en").status == .Malformed
+        assert load_bytes_checked(move empty, "en").status == .Malformed
         let short = bytes.slice(0, HEADER_LEN - 1)
-        assert load_bytes_checked(short, "en").status == .Malformed
+        assert load_bytes_checked(move short, "en").status == .Malformed
         let truncated = bytes.slice(0, bytes.len() - 1)
-        assert load_bytes_checked(truncated, "en").status == .Malformed
+        assert load_bytes_checked(move truncated, "en").status == .Malformed
 
         let bad_magic = bytes.clone()
         bad_magic[0] = 0u8
-        assert load_bytes_checked(bad_magic, "en").status == .Malformed
+        assert load_bytes_checked(move bad_magic, "en").status == .Malformed
 
         let bad_version = bytes.clone()
         bad_version[4] = 9u8
-        assert load_bytes_checked(bad_version, "en").status == .Unsupported
+        assert load_bytes_checked(move bad_version, "en").status == .Unsupported
 
         let bad_flags = bytes.clone()
         bad_flags[6] = 2u8
-        assert load_bytes_checked(bad_flags, "en").status == .Unsupported
+        assert load_bytes_checked(move bad_flags, "en").status == .Unsupported
 
         let bad_crc = bytes.clone()
         let last = bad_crc.len() - 1
         bad_crc[last] = bad_crc[last] ^ 1u8
-        assert load_bytes_checked(bad_crc, "en").status == .ChecksumMismatch
+        assert load_bytes_checked(move bad_crc, "en").status == .ChecksumMismatch
 
         // Overwriting the fixed file name exercises the path loader too.
         std.sys.write_text("/root/q6_en.bin", "junk")?
@@ -270,7 +270,7 @@ test "q6 runtime CSR flat arrays roundtrip v1 v2 and empty models" {
     assert d1.trigram_rows.words.len() == 2
     assert d1.trigram_rows.costs.len() == 2
     assert std.bytes.eq(v1_bytes.view_of(), encode_bytes(d1).view_of())
-    let out1 = load_bytes_checked(v1_bytes, "en")
+    let out1 = load_bytes_checked(move v1_bytes, "en")
     assert out1.status == .Loaded && out1.model is .Some(_)
 
     let v2_bytes = encode_bytes_v2(rt_tiny_model())
@@ -286,7 +286,7 @@ test "q6 runtime CSR flat arrays roundtrip v1 v2 and empty models" {
     assert d2.trigram_rows.costs[0] == 128u16
     assert d2.trigram_rows.costs[1] == 256u16
     assert std.bytes.eq(v2_bytes.view_of(), encode_bytes_v2(d2).view_of())
-    let out2 = load_bytes_checked(v2_bytes, "en")
+    let out2 = load_bytes_checked(move v2_bytes, "en")
     assert out2.status == .Loaded && out2.model is .Some(_)
 
     let empty_bytes = encode_bytes(rt_empty_model())
@@ -302,7 +302,7 @@ test "q6 runtime CSR flat arrays roundtrip v1 v2 and empty models" {
     assert empty.trigram_rows.offsets.len() == 1
     assert empty.trigram_rows.offsets[0] == 0u32
     assert empty.trigram_rows.backoffs.len() == 0
-    let empty_out = load_bytes_checked(empty_bytes, "en")
+    let empty_out = load_bytes_checked(move empty_bytes, "en")
     assert empty_out.status == .Loaded
     let erm = match empty_out.model {
         .Some(v) => v,
@@ -373,8 +373,13 @@ test "q6 runtime suggestions are deterministic bounded and skip vocabulary edge 
     assert by_text[0].word == "c"
     assert ctx.0 is .Some(3u32)
     assert ctx.1 is .Some(4u32)
+    assert rm.word_at_id(3u32) == "a"
+    assert rm.word_at_id(4u32) == "b"
+    assert rm.word_at_id(5u32) == "c"
+    assert rm.word_at_id(6u32) == "d"
     let start = rm.suggest("", 2)
     assert start.len() == 2
+    assert start[0].word_id == 3u32
     assert start[0].word == "a"
     assert rm.suggest("", 0).len() == 0
 
@@ -393,7 +398,7 @@ test "q6 runtime generated ru model shares canonical yo ids and scores" {
         let cfg = rt_config("ru")
         let _ = generate_file("/in.txt", "/q6_ru.bin", cfg)?
         let bytes = std.sys.Fs.read("/q6_ru.bin")?
-        let outcome = load_bytes_checked(bytes, "ru")
+        let outcome = load_bytes_checked(move bytes, "ru")
         assert outcome.status == .Loaded
         let rm = match outcome.model {
             .Some(v) => v,
@@ -413,9 +418,9 @@ test "q6 runtime generated ru model shares canonical yo ids and scores" {
     }
 }
 
-test "q6 runtime memory report covers decoded CSR arrays" {
+test "q6 runtime memory report covers retained source image and compact indexes" {
     let data = encode_bytes(rt_tiny_model())
-    let outcome = load_bytes_checked(data, "en")
+    let outcome = load_bytes_checked(move data, "en")
     let rm = match outcome.model {
         .Some(v) => v,
         .None => { assert false; return }
@@ -428,8 +433,8 @@ test "q6 runtime memory report covers decoded CSR arrays" {
     assert m.trigram_bytes > 0
     assert m.metadata_bytes > 0
     assert m.top_unigram_bytes > 0
-    assert m.total_bytes == m.vocabulary_bytes + m.unigram_bytes + m.bigram_bytes
-        + m.trigram_bytes + m.metadata_bytes + m.top_unigram_bytes
+    assert m.total_bytes == m.source_bytes + m.vocabulary_bytes + m.unigram_bytes
+        + m.bigram_bytes + m.trigram_bytes + m.metadata_bytes + m.top_unigram_bytes
 }
 
 test "generator rss guard classifies limits before passes" {
@@ -762,7 +767,7 @@ priv fn rt_parity_model(m: BkLmModel, use_v2: bool) -> bool {
         .Some(v) => v,
         .None => return false,
     }
-    let outcome = load_bytes_checked(bytes, "en")
+    let outcome = load_bytes_checked(move bytes, "en")
     if outcome.status != .Loaded {
         return false
     }
@@ -780,11 +785,11 @@ priv fn rt_parity_model(m: BkLmModel, use_v2: bool) -> bool {
     let wi: u64 = 0
     while wi < full.words.len() {
         let w = full.words[wi].clone()
-        match compact_word_id(rm.model.vocab, w) {
+        match compact_word_id(rm.model, w) {
             .Some(id) => if id.to_u64() != wi { return false },
             .None => return false,
         }
-        if compact_word_at(rm.model.vocab, wi.to_u32()) != full.words[wi] {
+        if compact_word_at(rm.model, wi.to_u32()) != full.words[wi] {
             return false
         }
         wi += 1
@@ -821,12 +826,12 @@ test "q6 compact runtime v1 v2 score and suggestion parity against full decoder"
     assert rt_parity_model(rt_empty_model(), true)
 }
 
-priv fn rt_public_parity(bytes: Vec<u8>, lang: str) -> bool {
+priv fn rt_public_parity(move bytes: Vec<u8>, lang: str) -> bool {
     let full = match decode_bytes(bytes.clone()) {
         .Some(v) => v,
         .None => return false,
     }
-    let outcome = load_bytes_checked(bytes, lang)
+    let outcome = load_bytes_checked(move bytes, lang)
     if outcome.status != .Loaded {
         return false
     }
@@ -851,11 +856,11 @@ priv fn rt_public_parity(bytes: Vec<u8>, lang: str) -> bool {
             continue
         }
         let w = full.words[id].clone()
-        match compact_word_id(rm.model.vocab, w) {
+        match compact_word_id(rm.model, w) {
             .Some(found) => if found.to_u64() != id { return false },
             .None => return false,
         }
-        if compact_word_at(rm.model.vocab, id.to_u32()) != full.words[id] {
+        if compact_word_at(rm.model, id.to_u32()) != full.words[id] {
             return false
         }
     }
@@ -926,9 +931,9 @@ priv fn rt_public_parity(bytes: Vec<u8>, lang: str) -> bool {
 test "public q6 v1 and v2 compact runtime matches full decoder" {
     provide { std.sys.Host } {
         let ru_bytes = std.sys.Fs.read("data/public/q6/q6_ru.bin")?
-        assert rt_public_parity(ru_bytes, "ru")
+        assert rt_public_parity(move ru_bytes, "ru")
         let en_bytes = std.sys.Fs.read("data/public/q6/q6_en.bin")?
-        assert rt_public_parity(en_bytes, "en")
+        assert rt_public_parity(move en_bytes, "en")
     }
 }
 
@@ -940,23 +945,23 @@ test "q6 compact loader rejects resealed structural corruption and trailing byte
     bad_dir[16] = 4u8
     let view1: [u8] = bad_dir.view_of()
     bad_dir.put_u32_le(12u64, crc32(view1[HEADER_LEN..]))
-    assert load_bytes_checked(bad_dir, "en").status == .Malformed
+    assert load_bytes_checked(move bad_dir, "en").status == .Malformed
 
     let bad_sec = v1.clone()
     bad_sec[20] = 9u8
     let view2: [u8] = bad_sec.view_of()
     bad_sec.put_u32_le(12u64, crc32(view2[HEADER_LEN..]))
-    assert load_bytes_checked(bad_sec, "en").status == .Malformed
+    assert load_bytes_checked(move bad_sec, "en").status == .Malformed
 
     let bad_len = v1.clone()
     bad_len[28] = 0u8
     let view3: [u8] = bad_len.view_of()
     bad_len.put_u32_le(12u64, crc32(view3[HEADER_LEN..]))
-    assert load_bytes_checked(bad_len, "en").status == .Malformed
+    assert load_bytes_checked(move bad_len, "en").status == .Malformed
 
     let bad_header_len = v1.clone()
     bad_header_len.put_u32_le(8u64, (v1.len() - 15u64).to_u32())
-    assert load_bytes_checked(bad_header_len, "en").status == .Malformed
+    assert load_bytes_checked(move bad_header_len, "en").status == .Malformed
 
     let trailing = v1.clone()
     trailing.push(0u8)
@@ -964,20 +969,20 @@ test "q6 compact loader rejects resealed structural corruption and trailing byte
     trailing.put_u32_le(8u64, new_len - 16u32)
     let view4: [u8] = trailing.view_of()
     trailing.put_u32_le(12u64, crc32(view4[HEADER_LEN..]))
-    assert load_bytes_checked(trailing, "en").status == .Malformed
+    assert load_bytes_checked(move trailing, "en").status == .Malformed
 
     let v1_as_v2 = v1.clone()
     v1_as_v2[4] = 2u8
-    assert load_bytes_checked(v1_as_v2, "en").status == .Malformed
+    assert load_bytes_checked(move v1_as_v2, "en").status == .Malformed
     let v2_as_v1 = v2.clone()
     v2_as_v1[4] = 1u8
-    assert load_bytes_checked(v2_as_v1, "en").status == .Malformed
+    assert load_bytes_checked(move v2_as_v1, "en").status == .Malformed
 
     let bad_v2 = v2.clone()
     bad_v2[16] = 4u8
     let view5: [u8] = bad_v2.view_of()
     bad_v2.put_u32_le(12u64, crc32(view5[HEADER_LEN..]))
-    assert load_bytes_checked(bad_v2, "en").status == .Malformed
+    assert load_bytes_checked(move bad_v2, "en").status == .Malformed
 
     // Every truncation length must be classified without panicking.
     let cut: u64 = 0
@@ -996,7 +1001,7 @@ test "q6 compact loader rejects resealed structural corruption and trailing byte
     // An out-of-range private-style vocab count is rejected before allocation.
     let bad_version = v1.clone()
     bad_version[4] = 9u8
-    assert load_bytes_checked(bad_version, "en").status == .Unsupported
+    assert load_bytes_checked(move bad_version, "en").status == .Unsupported
 }
 
 priv fn rt_base26_word(x: u64) -> str {
@@ -1035,7 +1040,7 @@ test "q6 compact runtime falls back to u32 ids above 65535 total ids" {
         trigram_rows: new_trigram_rows(),
     }
     let bytes = encode_bytes_v2(wide)
-    let outcome = load_bytes_checked(bytes, "en")
+    let outcome = load_bytes_checked(move bytes, "en")
     assert outcome.status == .Loaded
     let rm = match outcome.model {
         .Some(v) => v,
@@ -1050,11 +1055,11 @@ test "q6 compact runtime falls back to u32 ids above 65535 total ids" {
     assert rm.model.unigrams.byte_cost
     let first = rt_base26_word(0u64)
     let last = rt_base26_word(real_count - 1u64)
-    assert compact_word_id(rm.model.vocab, first) is .Some(3u32)
-    assert compact_word_id(rm.model.vocab, last) is .Some(65535u32)
-    assert compact_word_id(rm.model.vocab, "missing") is .None
-    assert compact_word_at(rm.model.vocab, 3u32) == rt_base26_word(0u64)
-    assert compact_word_at(rm.model.vocab, 65535u32) == rt_base26_word(real_count - 1u64)
+    assert compact_word_id(rm.model, first) is .Some(3u32)
+    assert compact_word_id(rm.model, last) is .Some(65535u32)
+    assert compact_word_id(rm.model, "missing") is .None
+    assert compact_word_at(rm.model, 3u32) == rt_base26_word(0u64)
+    assert compact_word_at(rm.model, 65535u32) == rt_base26_word(real_count - 1u64)
     let score = score_ids(rm.model, .None, .None, .Some(3u32))
     assert score.candidate_known && score.probability > 0.0
 }

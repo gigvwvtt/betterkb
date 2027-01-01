@@ -79,6 +79,15 @@ fn bench_dict_memory(name: str) -> kb.dictionary.DictMemory needs { std.sys.Env,
     }
 }
 
+fn bench_q6_memory_suffix(m: kb.context_lm.ContextModelMemory) -> str {
+    let s = ""
+    s.push("\tq6_total_bytes=${m.total_bytes}\tq6_source_bytes=${m.source_bytes}")
+    s.push("\tq6_vocab_bytes=${m.vocabulary_bytes}\tq6_unigram_bytes=${m.unigram_bytes}")
+    s.push("\tq6_bigram_bytes=${m.bigram_bytes}\tq6_trigram_bytes=${m.trigram_bytes}")
+    s.push("\tq6_metadata_bytes=${m.metadata_bytes}\tq6_top_bytes=${m.top_unigram_bytes}")
+    s
+}
+
 fn bench_dict_memory_suffix(m: kb.dictionary.DictMemory) -> str {
     let s = ""
     s.push("\tdict_entries=${m.entry_count}\tdict_total_bytes=${m.total_bytes}")
@@ -103,15 +112,17 @@ fn bench_gen_slice_text() -> str {
 }
 
 /// Run one timing scenario in-process. Returns (total_ns, verified_iters,
-/// heap_allocs, heap_bytes, rss_bytes) where the last three are measured only
-/// by the Q6 load scenarios.
-fn bench_one(mut k: kb.keyboard.Keyboard, name: str, override_iters: u64) -> (u64, u64, u64, u64, u64) needs { std.sys.Env, std.sys.Fs } {
+/// heap_allocs, heap_bytes, rss_bytes, q6_memory) where the memory fields are
+/// measured only by load scenarios. `q6_memory` comes from the model loaded
+/// inside the timed scenario so reporting does not reload Q6 afterwards.
+fn bench_one(mut k: kb.keyboard.Keyboard, name: str, override_iters: u64) -> (u64, u64, u64, u64, u64, kb.context_lm.ContextModelMemory) needs { std.sys.Env, std.sys.Fs } {
     let n = if override_iters > 0 { override_iters } else { bench_iters(name) }
     let total: u64 = 0u64
     let ok: u64 = 0u64
     let allocs_delta: u64 = 0u64
     let heap_bytes_delta: u64 = 0u64
     let rss_after: u64 = 0u64
+    let q6_memory = kb.context_lm.empty_model_memory()
     if name == "tap_typing_deferred_candidates" {
         let i: u64 = 0
         while i < n {
@@ -463,6 +474,12 @@ fn bench_one(mut k: kb.keyboard.Keyboard, name: str, override_iters: u64) -> (u6
             if outcome.status == .Loaded && outcome.model is .Some(_) {
                 ok += 1
             }
+            match outcome.model {
+                .Some(m) => {
+                    q6_memory = m.memory_bytes()
+                }
+                .None => {}
+            }
             i += 1
         }
     } else if name == "gen_ngrams_slice" {
@@ -474,7 +491,7 @@ fn bench_one(mut k: kb.keyboard.Keyboard, name: str, override_iters: u64) -> (u6
         let out_path = std.path.join(dir, "betterkb-bench-gen-slice.bin")
         let corpus = bench_gen_slice_text()
         std.sys.Fs.write(in_path.clone(), std.bytes.of_str(corpus)) catch {
-            std.sys.IoError { .. } => return (total, ok, allocs_delta, heap_bytes_delta, rss_after),
+            std.sys.IoError { .. } => return (total, ok, allocs_delta, heap_bytes_delta, rss_after, q6_memory),
         }
         let cfg = kb.context_lm.default_config("ru")
         cfg.vocab_size = 1024u64
@@ -489,8 +506,8 @@ fn bench_one(mut k: kb.keyboard.Keyboard, name: str, override_iters: u64) -> (u6
             let b0 = std.perf.heap_bytes()
             let t0 = std.perf.now_ns()
             let summary = kb.context_lm.generate_file(in_path, out_path, cfg) catch {
-                std.sys.IoError { .. } => return (total, ok, allocs_delta, heap_bytes_delta, rss_after),
-                std.Malformed { .. } => return (total, ok, allocs_delta, heap_bytes_delta, rss_after),
+                std.sys.IoError { .. } => return (total, ok, allocs_delta, heap_bytes_delta, rss_after, q6_memory),
+                std.Malformed { .. } => return (total, ok, allocs_delta, heap_bytes_delta, rss_after, q6_memory),
             }
             let t1 = std.perf.now_ns()
             let rss = match std.perf.rss_bytes() {
@@ -513,8 +530,8 @@ fn bench_one(mut k: kb.keyboard.Keyboard, name: str, override_iters: u64) -> (u6
         let _ = remove_quiet(out_path)
     } else if name == "emoji_load_index" {
         let kw = std.sys.Fs.read_text(std.path.join(data_dir(), "emoji_keywords.tsv")) catch {
-            std.sys.IoError { .. } => return (total, ok, allocs_delta, heap_bytes_delta, rss_after),
-            std.Malformed { .. } => return (total, ok, allocs_delta, heap_bytes_delta, rss_after),
+            std.sys.IoError { .. } => return (total, ok, allocs_delta, heap_bytes_delta, rss_after, q6_memory),
+            std.Malformed { .. } => return (total, ok, allocs_delta, heap_bytes_delta, rss_after, q6_memory),
         }
         let i: u64 = 0
         while i < n {
@@ -552,7 +569,7 @@ fn bench_one(mut k: kb.keyboard.Keyboard, name: str, override_iters: u64) -> (u6
             i += 1
         }
     }
-    (total, ok, allocs_delta, heap_bytes_delta, rss_after)
+    (total, ok, allocs_delta, heap_bytes_delta, rss_after, q6_memory)
 }
 
 
@@ -601,6 +618,8 @@ pub fn cmd_bench(args: Vec<str>, mut_i: u64, cfg: kb.logging.Config) -> u8 needs
             if r.2 > 0 || r.3 > 0 || r.4 > 0 {
                 let suffix = if name == "dictionary_load_ru" || name == "dictionary_load_en" {
                     bench_dict_memory_suffix(bench_dict_memory(name))
+                } else if name == "q6_load_ru" || name == "q6_load_en" {
+                    bench_q6_memory_suffix(r.5)
                 } else {
                     ""
                 }
