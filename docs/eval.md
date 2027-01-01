@@ -1,0 +1,110 @@
+# Evaluation, benchmarks and CI workflows
+
+betterkb keeps deterministic evaluation fixtures in the repository and runs
+measurements in GitHub Actions. This page describes what the evaluation
+modules cover, how to run them, and which CI workflow owns each result.
+
+## Deterministic evaluation
+
+The modules in `pkg/kb/eval/` build their inputs from the repository's own
+public dictionaries and layouts or from authored test cases. No third-party
+typo corpus, gesture corpus or evaluation word list is copied into the
+repository.
+
+| Module | Responsibility |
+|---|---|
+| `autocorrect_corpus.blood`, `autocorrect_scorecard.blood` | Curated, reported and synthetic RU/EN typing slips, protected negative inputs and outcome rates. Phrase, quote, apostrophe and multiword families are separate from the base set. |
+| `morphology_cases.blood` | Authored RU/EN morphology protection cases kept separate from the base corpus. |
+| `heldout_corpus.blood` | Dictionary rank-band held-out targets, deterministic synthetic mutations and OOV negatives. Also reads the held-out swipe replay manifest `pkg/kb/eval/fixtures/replay_traces.tsv`. |
+| `swipe_corpus.blood`, `swipe_scorecard.blood` | Synthesized swipe traces from the layouts and dictionary words, with top-1, top-3, rank-miss and beam-miss counts. |
+| `spatial_noise_eval.blood`, `noise_sweep.blood` | Deterministic touch noise at 0, 0.13, 0.22, 0.31 and 0.60 key spacing. Measures autocorrect accuracy, protected-input preservation, false corrections and candidate prefix presence. |
+| `nextword_eval.blood` | Learned next-word ranking over authored RU/EN pairs. |
+| `unified_scorecard.blood` | Shared rows, text report and `betterkb.eval.unified.v1` JSON. Rates come from the same helpers for both renderers. |
+| `timing.blood` | In-process `kb.keyboard.load` and `load_lazy` samples. The first full load is the cold sample and later loads are warm-cache medians. These are load approximations, not keyboard-show or device timings. |
+| `golden.blood`, `golden_snapshots.blood` | Builders for autocorrect, candidates, swipe, next-word and spatial-gate snapshots, plus read-only check and explicit update helpers. |
+
+Fixtures live in `pkg/kb/eval/fixtures/`:
+
+- `golden_autocorrect.txt`
+- `golden_candidates.txt`
+- `golden_swipe.txt`
+- `golden_nextword.txt`
+- `golden_spatial_gate.txt`
+- `replay_traces.tsv`
+
+The golden check never writes in normal test or CI runs. Refresh snapshots
+only from a built CLI with an intentional command and review the diff:
+
+```bash
+./build/betterkb eval report
+./build/betterkb eval report --json
+./build/betterkb eval golden
+./build/betterkb eval golden --update
+./build/betterkb eval timing
+```
+
+`eval report` loads the active data directory and prints RU/EN rows for
+autocorrect, swipe, spatial-gate noise levels, candidate prefixes and learned
+next-word ranking. `eval report --json` prints the same rows as JSON.
+
+## Benchmarks
+
+Benchmark scripts use only the Python standard library and need a built CLI,
+or a built core cdylib for bridge measurements.
+
+| Script | What it measures |
+|---|---|
+| `tools/bench_engine.py` | CLI process startup and load scenarios, plus in-process `betterkb bench` operations: typing, candidate refresh, autocorrect, swipe, next-word, emoji, dictionary and state serialization. |
+| `tools/bench_interaction.py` | Interaction and boundary scenarios, including FFI and JSON paths. |
+| `tools/ci/bench_gate.py` | Compares a run against a baseline JSON and can fail on a threshold regression. |
+| `tools/ci/bench_trend.py` | Compares current and baseline results from `bench.yml` or `android-bench.yml`, writes JSON and a Markdown summary, and supports an optional threshold gate. |
+| `tools/ci/cli_perf.py` | Report-only CLI latency probe used by the `check` job. |
+
+All scripts have offline `--self-test` modes. Real measurements run on clean
+GitHub-hosted runners, not on a developer machine. Historical measurement
+notes were recorded with earlier data packs and compiler versions; use a fresh
+workflow run as the current measurement for a change.
+
+## GitHub Actions workflows
+
+| Workflow | Trigger | What it runs |
+|---|---|---|
+| `.github/workflows/ci.yml` | Pull request to `dev`, push to `dev`, manual | Jobs `check`, `android` and `gate`. `check` runs Blood check, tests, lint, JNI signature parity, tool self-tests, morphology verification, CLI build, public asset verification, CLI smoke tests, report-only CLI latency and an optional report-only benchmark gate on manual dispatch. `android` builds debug and release APKs, checks public APK assets, runs Android unit tests and compiles instrumentation tests. `gate` requires both jobs to succeed. |
+| `.github/workflows/bench.yml` | Manual | Builds current and optional `compare_ref` CLI and cdylib on `ubuntu-24.04`, runs engine and interaction suites, publishes summary and trend artifacts. Optional `threshold_pct` with `compare_ref` turns on the trend gate. |
+| `.github/workflows/android-bench.yml` | Manual | Builds debug APKs, runs instrumentation benchmarks on an API 35 x86_64 emulator with ARM translation, and compares optional `compare_ref` results. |
+| `.github/workflows/android-e2e.yml` | Manual | Runs Maestro flows on an API 35 x86_64 emulator with ARM translation using the debug APK and `DebugActivity`. |
+| `.github/workflows/android-release.yml` | Manual | Builds a release APK for the ABI matrix, verifies native libraries and signature, uploads workflow artifacts and optionally publishes a GitHub Release with `SHA256SUMS`. |
+| `.github/workflows/q6-data.yml` | Manual | Downloads pinned Tatoeba RU/EN exports, prepares sentences, generates BKLM v1 models and manifest, and uploads data and evaluation artifacts. It never runs on push or pull request. |
+
+The `check` job verifies the committed public data pack with
+`./build/betterkb check-public-assets --verify`. It also runs `eval golden` and
+`eval report --json` through `tools/smoke_cli.py`. CI never downloads
+third-party corpus data for normal PR checks.
+
+## Evidence, logs and metrics
+
+- Blood summary: `blood test` output is parsed by `tools/ci/blood_report.py`,
+  which fails on zero tests or failures and uploads the summary JSON in the
+  check job.
+- Public data guard: `check-public-assets --verify` prints `[FAIL]` lines and a
+  final `SUMMARY: check_public_assets ...` line.
+- APK asset check: the `android` job prints required and forbidden asset lines
+  and ends with `SUMMARY: apk_public_assets status=PASS` or `FAIL`.
+- Context model diagnostics: debug logs use `src=context_lm` with events
+  `q6.load`, `q6.state`, `q6.gate`, `q6.score` and `q6.candidate`. Metrics are
+  `context_lm.load_ns`, `context_lm.model_bytes` and `context_lm.score_ns`.
+  See [context-lm-runtime.md](context-lm-runtime.md).
+- xUnit, benchmark and trend artifacts are uploaded by their workflows with
+  bounded retention. Pull a failing job summary first and then the artifact;
+  logs are bounded per run.
+
+## Current status and pending measurements
+
+- The repository does not publish a committed numeric table measured from the
+  current public data pack. CI validates wiring, golden snapshots and
+  report-only probes; real numbers come from workflow summaries and artifacts.
+- Comparison between the public profile and local owner-supplied data is
+  manual. It uses the debug-only profile switch on a device; public CI never
+  has owner data. See `docs/android-public-data.md` for the manual procedure.
+- The Q6 evaluation artifact from the model generation run is kept in Actions
+  for later held-out evaluation. No held-out Q6 score is published yet.

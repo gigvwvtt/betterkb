@@ -3,7 +3,7 @@
 The runtime layer loads BKLM v1 files as an optional Q6 context model for
 next-word suggestions. It never replaces the existing next-word models or
 dictionaries. When a model is absent, malformed, checksum-bad, unsupported or
-disabled by the `context_model` setting, the legacy prediction path runs
+disabled by the `context_model` setting, the non-Q6 prediction path runs
 unchanged.
 
 The binary format and tokenizer contract are documented in
@@ -19,8 +19,10 @@ The runtime looks for two flat files in the active data directory:
 | `<data_dir>/q6_ru.bin` | Russian (`ru`) | `format=BKLM1`, `lang=ru` |
 | `<data_dir>/q6_en.bin` | English (`en`) | `format=BKLM1`, `lang=en` |
 
-Both files are optional and can be installed without rebuilding the engine.
-Language-specific loaders reject a file when its magic or section structure is
+The committed RU/EN files live in `data/public/q6/`; Android staging copies
+them into the active data directory under the runtime names `q6_ru.bin` and
+`q6_en.bin`. Both files are optional at runtime and can be installed without
+rebuilding the engine. Language-specific loaders reject a file when its magic or section structure is
 invalid, the CRC-32 does not match, the format version or flags are unsupported,
 or the metadata language/policy fields do not match the target language. These
 checks return a status and never panic.
@@ -150,24 +152,24 @@ zero probability.
 
 ## Next-word integration
 
-`predict_next_word` calls `apply_context_model` after the legacy Russian or
+`predict_next_word` calls `apply_context_model` after the existing Russian or
 English next-word candidates are produced. When Q6 is disabled or no model is
-loaded, the legacy list is returned untouched. When a model is active:
+loaded, the existing list is returned untouched. When a model is active:
 
-1. Legacy candidates are scored for the current context.
+1. Existing candidates are scored for the current context.
 2. Model continuations come from the current trigram row, the current bigram
    row and the top unigrams, deduplicated and bounded to `SHOWN` results.
 3. Candidates backed by user words, learned words, learned pairs or user
-   n-gram history are placed first in legacy order.
-4. Remaining candidates sort by Q6 probability with deterministic legacy order
-   as the tiebreaker.
+   n-gram history are placed first in existing order.
+4. Remaining candidates sort by Q6 probability with deterministic existing
+   order as the tiebreaker.
 5. Blocked and junk words are filtered with the existing blocked-word policy
    before a model suggestion enters the row. Incognito still blocks learning
    and history writes; Q6 scoring is read-only and stores no personal text.
 6. The result is capped to `kb.nextword.SHOWN` base candidates before the
    existing emoji insertion step.
 
-The legacy parsers and the legacy no-model path stay in place. Manual QA with a
+The existing parsers and the no-model path stay in place. Manual QA with a
 Q6 file present should verify user learned words and blocked words still win.
 
 ## Diagnostics and metrics
@@ -202,7 +204,9 @@ Event counts are also recorded automatically as `context_lm.q6.load`,
 ## Memory and latency budgets
 
 - The format hard cap is 64 MiB per file. The documented target for a full
-  language pack is 2 to 6 MB before external compression.
+  language pack is 2 to 6 MB before external compression. The committed RU
+  and EN models are 6,290,345 and 3,958,323 bytes; see
+  [q6-public-data.md](q6-public-data.md) for hashes and counts.
 - In-memory storage is the decoded vocabulary, unigram table, bigram rows and
   trigram rows plus one `Vec<u32>` of at most 16 top-unigram ids. The model is
   held only for languages loaded through `ensure_q6`; `trim_memory` releases

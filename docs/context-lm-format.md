@@ -4,8 +4,9 @@ BKLM v1 is the compact binary format written by the host CLI command
 `betterkb gen-ngrams`. It stores a pruned unigram/bigram/trigram word model
 for Russian or English with deterministic ordering, explicit section offsets,
 checksum validation, canonical vocabulary keys, surface flags, and explicit
-backoff. The generator is a host-only Blood tool. Android runtime loading and
-scoring integration are out of scope for this change.
+backoff. The generator is a host-only Blood tool. The runtime loader and
+scorer live in `pkg/kb/context_lm/runtime.blood` and are documented in
+[context-lm-runtime.md](context-lm-runtime.md).
 
 ## Source and CLI contract
 
@@ -53,7 +54,7 @@ and do not contribute to sentence counts or held-out output. Non-blank lines
 are counted as sentences even if they contain no word tokens.
 
 The normalization contract is implemented in `pkg/kb/context_lm/tokenize.blood`
-and is shared by the generator and future loader/scorer:
+and is shared by the generator and the runtime loader and scorer:
 
 1. `tokenize_line_tokens(line)` scans the line and returns sentence segments of
    `Token { text, flags }`.
@@ -405,16 +406,20 @@ Scoring rules implied by the stored data:
   `(w1,w2)` contains `w3`; otherwise `row.backoff_q8 / 255 * P2(w3|w2)`.
   When the trigram row is absent, `P3(w3|w1,w2) = P2(w3|w2)`.
 
-## Non-goals and deferred integration
+## Runtime integration and non-goals
 
-User/learned history remains a separate runtime layer; BKLM files store only
-the packaged model. The future runtime scorer will expose probability/cost
-components for each layer so dictionary, swipe, user-history, and blocked-word
-policy can interpolate explicitly instead of relying on rank constants. That
-scorer, runtime loading, Android integration, and typed runtime diagnostics
-are deferred to a later change. The current decoder rejects malformed files
-and returns no model; consumers check metadata values such as `format` and
-`lang` before use.
+User and learned history remains a separate runtime layer; BKLM files store
+only the packaged model. The runtime scorer exposes probability and cost
+components for every layer so next-word ranking can combine Q6 scores with
+dictionary, user-history and blocked-word policy. Runtime loading, status
+classification, the `context_model` flag, ranking integration and diagnostics
+are described in [context-lm-runtime.md](context-lm-runtime.md).
+
+The current committed RU/EN models, their sizes and SHA-256 hashes are listed
+in [q6-public-data.md](q6-public-data.md).
+The decoder rejects malformed files and returns no model; consumers check
+metadata values such as `format` and `lang` before use. BKLM v1 does not
+persist learned updates and does not define 4-grams.
 
 ### Empty model behavior
 

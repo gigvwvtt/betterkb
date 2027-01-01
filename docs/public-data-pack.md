@@ -1,9 +1,11 @@
 # Public data pack
 
 `data/public/` is the clean-room, strict-permissive data pack for betterkb.
-It does not modify the existing files under `data/`, does not contain Q6
-models, and does not duplicate the open morphology pack. The Q6 pack is owned
-and verified separately under `data/public/q6/`.
+The top-level manifest does not include Q6 models or duplicate the open
+morphology pack. Q6 lives under `data/public/q6/` and is verified separately;
+morphology lives under `data/open_morphology/` and is linked from the manifest
+as a related pack. Android staging copies the public pack, Q6 and morphology
+into the app assets.
 
 The generator, manifest builder and asset guard are Blood-native in
 `pkg/kb/public_pack/`. Thin shell is used only to fetch and decompress pinned
@@ -67,7 +69,7 @@ no share-alike dictionaries.
 
 Source downloads happen manually outside the repository. Thin shell only
 fetches and decompresses pinned inputs into a cache directory, for example
-`/home/nbook/Projects/tmp/public-src`; all parsing, filtering, sorting,
+`/tmp/betterkb-public-src`; all parsing, filtering, sorting,
 rendering, hashing and manifest writing runs in Blood.
 
 | Cache filename | Fetch command |
@@ -101,7 +103,7 @@ MIT-betterkb.txt           cde7fddaa97a1ed0396e99407199a7a43bd65c872e0f09ee479c0
 Run the Blood generator from the repository root:
 
 ```bash
-betterkb gen-public-pack --sources-dir /home/nbook/Projects/tmp/public-src
+betterkb gen-public-pack --sources-dir /tmp/betterkb-public-src
 ```
 
 The command checks every input hash before writing anything. A missing or
@@ -129,47 +131,51 @@ betterkb check-public-assets --verify
 
 It checks the manifest schema, source pins and license allowlist, every listed
 file and license text hash and size, every unlisted file under `data/public/`,
-and forbidden legacy names and hashes. It scans `data/public/` recursively. If
-`data/public/q6/` exists, the guard checks its manifest and files; an absent
-`q6/` directory is allowed on branches that do not carry it. Failures print
-one `[FAIL]` line per problem, capped at 80 lines, then a final summary:
+and forbidden non-public names, hashes and content tokens. It scans
+`data/public/` recursively. If `data/public/q6/` exists, the guard checks its
+manifest and files; an absent `q6/` directory is allowed on branches that do
+not carry it. Failures print one `[FAIL]` line per problem, capped at 80
+lines, then a final summary:
 
 ```text
-SUMMARY: check_public_assets status=PASS files=11 hashes=... licenses=5 sources=6 related=1 q6=absent q6_files=0 failures=0
+SUMMARY: check_public_assets status=PASS files=11 hashes=... licenses=5 sources=6 related=1 q6=present q6_files=5 failures=0
 ```
 
-Useful grep tokens are `[FAIL]`, `SUMMARY:` and `forbidden legacy`.
+Useful grep tokens are `[FAIL]` and `SUMMARY:`.
 
 `blood test` runs the Blood tests for manifest parsing, SHA-256 and sizes,
 allowlist and license rejection, forbidden names/hashes/content, optional q6
 validation, deterministic renderers and failure cases. CI runs those Blood
 tests in the normal test step and runs `./build/betterkb
 check-public-assets --verify` in the `check` job after building the CLI.
-Blood checks and tests stay unchanged. Do not run local test, lint or build
-commands from the owner machine; use CI.
+Blood checks and tests stay unchanged. All verification and measurements run in GitHub Actions CI. Use the CI
+workflow logs and artifacts as evidence instead of local runs.
 
-## Remaining work
+## Staging, coverage and pending work
 
-- Android and runtime staging are separate PRs. They will copy or package the
-  public files, replace legacy data paths and update tests that currently
-  assert legacy filenames or counts.
+- Android Gradle tasks `syncEngineAssets` and `syncLicenseAssets` stage the
+  public pack, Q6 models, open morphology runtime files, open themes and fonts,
+  and all license texts. CI checks the APK asset list and fails on missing
+  public files or forbidden non-public files.
 - Only RU and EN have frequency files in this pack. The 47 other language
-  entries in `languages.tsv` carry `-` in the dictionary column until their
-  public frequency sources are added under the same allowlist.
+  entries in `languages.tsv` carry `-` in the dictionary column until public
+  frequency sources are added under the same allowlist.
 - `emoji_rules.tsv` is an authored Russian rule set, not a full replacement
   for every historical rule. `emoji_keywords.tsv` covers the emojilib entries
   pinned above.
-- Legacy cleanup happens after runtime staging and verification. This PR does
-  not delete or edit any existing file under `data/`.
-- Q6 model data stays out of this pack and out of this manifest. The guard
-  validates `data/public/q6/manifest.json` when that directory is present.
+- Additional historical files remain under `data/` for local compatibility.
+  They are not staged into Android assets and not part of the public pack
+  manifest. Repository history cleanup is tracked separately.
+- Q6 model data stays out of this manifest. It lives in `data/public/q6/` and
+  the guard validates `data/public/q6/manifest.json` when that directory is
+  present.
 
 ## Tatoeba attribution
 
-The context-LM corpus is not part of `data/public/`. If Q6 artifacts later use
-the prepared Tatoeba RU/EN corpus, keep the Tatoeba attribution and
-per-sentence author mapping required by CC BY 2.0 FR. Credit Tatoeba with a
-link to <https://tatoeba.org>, name CC BY 2.0 FR, state the modifications
-(language filtering and malformed-row skipping) and ship the license text at
-`data/licenses/Tatoeba-CC-BY-2.0-FR.txt`. The pipeline and pin details live in
-`docs/context-lm-data.md`.
+The Q6 context models in `data/public/q6/` are built from the pinned Tatoeba
+RU/EN exports under CC BY 2.0 FR. Keep the Tatoeba credit, license link,
+modification notes and author lists in `data/public/q6/attribution-ru.txt` and
+`attribution-en.txt` when redistributing those models. The full license text
+is at `data/licenses/Tatoeba-CC-BY-2.0-FR.txt`. Pipeline, pin and attribution
+details live in [q6-public-data.md](q6-public-data.md) and
+[context-lm-data.md](context-lm-data.md).

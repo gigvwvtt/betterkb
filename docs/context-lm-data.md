@@ -9,7 +9,9 @@ All heavy work (TSV parsing, language filtering, validation, sentence
 extraction, attribution and metadata writing) runs in Blood under
 `pkg/kb/corpus_prep/`. Shell is limited to network fetch, compressed-artifact
 size/SHA-256 verification, and `bzip2 -dc` piping into the Blood CLI. There are
-no Python preprocessing scripts.
+no Python preprocessing scripts. The generated RU/EN models and attribution
+files are committed under `data/public/q6/`; their sizes, hashes and counts are
+in [q6-public-data.md](q6-public-data.md).
 
 ## Source and license findings
 
