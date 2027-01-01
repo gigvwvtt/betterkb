@@ -29,14 +29,14 @@ fn push_opt_timing(mut out: Vec<TimingPoint>, name: str, value: Option<u64>) {
 fn obs1(name: str, t1: str, v1: Option<u64>) -> LegacyObservation {
     let timings: Vec<TimingPoint> = []
     push_opt_timing(mut timings, t1, v1)
-    LegacyObservation { event: name, timings: timings }
+    LegacyObservation { event: name.clone(), timings: timings }
 }
 
 fn obs2(name: str, t1: str, v1: Option<u64>, t2: str, v2: Option<u64>) -> LegacyObservation {
     let timings: Vec<TimingPoint> = []
     push_opt_timing(mut timings, t1, v1)
     push_opt_timing(mut timings, t2, v2)
-    LegacyObservation { event: name, timings: timings }
+    LegacyObservation { event: name.clone(), timings: timings }
 }
 
 fn obs3(name: str, t1: str, v1: Option<u64>, t2: str, v2: Option<u64>, t3: str, v3: Option<u64>) -> LegacyObservation {
@@ -44,7 +44,7 @@ fn obs3(name: str, t1: str, v1: Option<u64>, t2: str, v2: Option<u64>, t3: str, 
     push_opt_timing(mut timings, t1, v1)
     push_opt_timing(mut timings, t2, v2)
     push_opt_timing(mut timings, t3, v3)
-    LegacyObservation { event: name, timings: timings }
+    LegacyObservation { event: name.clone(), timings: timings }
 }
 
 fn is_digits(s: str) -> bool {

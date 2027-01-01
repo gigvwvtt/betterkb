@@ -122,7 +122,7 @@ fn make_line(kind: EventKind, raw: RawLine, source: str, event: str, fields: Map
         source: source.clone(),
         event: event.clone(),
         message: raw.message.clone(),
-        fields: fields,
+        fields: fields.clone(),
         freeform: freeform,
         file: file.clone(),
         line: line_no,

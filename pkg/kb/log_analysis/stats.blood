@@ -252,8 +252,8 @@ pub fn observe_timing(mut buckets: Vec<TimingBucket>, name: str, unit: str, valu
     let samples: Vec<TimingSample> = []
     samples.push(sample.clone())
     buckets.push(TimingBucket {
-        name: name,
-        unit: unit,
+        name: name.clone(),
+        unit: unit.clone(),
         values: values,
         samples: samples,
     })

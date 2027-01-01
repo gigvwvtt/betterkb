@@ -62,7 +62,7 @@ fn record_group(mut e: ErrorsState, line: NormalizedLine, level: str, signature:
         if e.error_groups[i].signature == signature {
             e.error_groups[i].count += 1
             if !line.timestamp.is_empty() {
-                e.error_groups[i].last_ts = line.timestamp
+                e.error_groups[i].last_ts = line.timestamp.clone()
             }
             if level == "error" {
                 e.error_groups[i].level = "error"

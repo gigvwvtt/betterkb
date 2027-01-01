@@ -89,7 +89,7 @@ pub fn new_session(index: u64, label: str, start_ts: str) -> SessionRecord {
     SessionRecord {
         index: index,
         label: label.clone(),
-        start_ts: start_ts,
+        start_ts: start_ts.clone(),
         end_ts: "",
         stopped: false,
         version: "",
