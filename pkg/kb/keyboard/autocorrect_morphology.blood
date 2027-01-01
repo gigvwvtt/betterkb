@@ -23,3 +23,39 @@ pub fn morphology_allows_correction(k: Keyboard, typed_lc: str, cand_lc: str, g:
         .En => kb.morphology.correction_allowed_with(k.morph, .En, typed_lc, cand_lc, g, k.en_dict, options)
     }
 }
+
+fn known_stem_len_ok(s: str) -> bool {
+    kb.text.char_count(s) >= 3
+}
+
+/// Known-word paradigm keep: a protected known form may still be corrected to
+/// a different word, but never to another form of the same stem/lemma just
+/// because it is more frequent. Different-stem recall such as a rare known
+/// typo remains available.
+pub fn known_morph_keep(k: Keyboard, typed_guard: kb.morphology.Guard, cand_lc: str) -> bool {
+    if !typed_guard.protected {
+        return false
+    }
+    let cand_guard = morphology_guard(k, cand_lc)
+    if !cand_guard.protected {
+        return false
+    }
+    let tstem = typed_guard.stem.clone()
+    let cstem = cand_guard.stem.clone()
+    if tstem.is_empty() || cstem.is_empty() {
+        return false
+    }
+    if tstem == cstem {
+        return true
+    }
+    if typed_guard.reason == .Inflection {
+        return known_stem_len_ok(tstem) && known_stem_len_ok(cstem) && cstem.starts_with(tstem)
+    }
+    if cand_guard.reason == .Inflection {
+        return known_stem_len_ok(tstem) && known_stem_len_ok(cstem) && tstem.starts_with(cstem)
+    }
+    if known_stem_len_ok(tstem) && known_stem_len_ok(cstem) {
+        return cstem.starts_with(tstem) || tstem.starts_with(cstem)
+    }
+    false
+}

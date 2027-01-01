@@ -55,9 +55,9 @@ test "logged autocorrect regression corpus fixes targets and keeps valid words" 
             ci += 1
         }
         let score = kb.eval.score_cases(cases, actuals)
-        assert score.total == 14
+        assert score.total == 16
         assert score.corrected == 7
-        assert score.negative_kept == 7
+        assert score.negative_kept == 9
         assert score.kept == 0
         assert score.rewritten_valid == 0
         assert score.false_correction == 0

@@ -51,6 +51,7 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
     let prefix_blocked = false
     let accepted: Vec<CandidateWord> = []
     let guard_ctx = guard_context(k, typed_lc, typed.known)
+    let typed_morph = morphology_guard(k, typed_lc)
     let cfg = k.tuning.calibration.clone()
     for raw in candidates {
         let raw_word = if log_on { raw.word.clone() } else { "" }
@@ -88,6 +89,15 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
         let phrase = phrase_candidate_guard(k, typed_lc, cand.lc, context_before)
         if phrase != .Acceptable {
             last_reason = phrase
+            if log_on {
+                last_word = raw_word.clone()
+                last_count = cand.count
+                last_cost = cand.cost
+            }
+            continue
+        }
+        if known && known_morph_keep(k, typed_morph, cand.lc) {
+            last_reason = .KnownMorphKept
             if log_on {
                 last_word = raw_word.clone()
                 last_count = cand.count
@@ -418,7 +428,11 @@ fn commit_known_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str, 
             apply_correction(mut k, start, end, word, lc, best.word, false, "")
         }
         .None => {
-            log_autocorrect(mut k, word, true, typed.count, maxd, picked.last_word, picked.last_count, picked.last_cost, false, keep_reason_name(picked.last_reason))
+            let reason = keep_reason_name(picked.last_reason)
+            if picked.last_reason == .KnownMorphKept && kb.logging.Log.wants(k.log, .Debug) {
+                kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.morph_known_keep")
+            }
+            log_autocorrect(mut k, word, true, typed.count, maxd, picked.last_word, picked.last_count, picked.last_cost, false, reason)
             false
         }
     }

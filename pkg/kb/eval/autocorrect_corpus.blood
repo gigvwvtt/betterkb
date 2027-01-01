@@ -59,6 +59,10 @@ pub fn logged_autocorrect_cases() -> Vec<EvalCase> {
     out.push(neg("ru", "logged_keep_ru", "клава"))
     out.push(neg("ru", "logged_keep_ru", "сука"))
     out.push(neg("ru", "logged_keep_ru", "лан"))
+    // Valid known inflected forms that must not be rewritten to another form
+    // of the same paradigm by frequency.
+    out.push(neg("ru", "logged_keep_ru", "предположим"))
+    out.push(neg("ru", "logged_keep_ru", "ТЕЛЕФОНЕ"))
     out
 }
 

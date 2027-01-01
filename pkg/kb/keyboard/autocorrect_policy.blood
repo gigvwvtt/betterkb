@@ -38,6 +38,7 @@ pub enum KeepReason {
     KnownRareKept
     KnownWeakKept
     KnownShortKept
+    KnownMorphKept
     PrefixProtected
     PrefixDropped
     MultiWordProtected
@@ -66,6 +67,7 @@ pub fn keep_reason_name(r: KeepReason) -> str {
         .KnownRareKept => "known_rare_kept"
         .KnownWeakKept => "known_weak_kept"
         .KnownShortKept => "known_short_kept"
+        .KnownMorphKept => "morph_known_keep"
         .PrefixProtected => "prefix_guard"
         .PrefixDropped => "prefix_drop_guard"
         .MultiWordProtected => "multiword_guard"
