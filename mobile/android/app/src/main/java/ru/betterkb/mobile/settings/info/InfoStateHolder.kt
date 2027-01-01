@@ -31,13 +31,13 @@ class AssetLicenseAssetSource(
 }
 
 class EngineInfoFactsSource(
-    private val versionName: String,
-    private val engineLang: () -> String,
-    private val themeCount: () -> Int
+    private val version: String,
+    private val langProvider: () -> String,
+    private val themeCountProvider: () -> Int
 ) : InfoFactsSource {
-    override fun versionName(): String = versionName
-    override fun engineLang(): String = engineLang()
-    override fun themeCount(): Int = themeCount()
+    override fun versionName(): String = version
+    override fun engineLang(): String = langProvider()
+    override fun themeCount(): Int = themeCountProvider()
 }
 
 /** Owns help/about facts and async-agnostic license text loading. */

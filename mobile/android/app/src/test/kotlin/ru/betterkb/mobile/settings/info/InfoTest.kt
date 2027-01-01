@@ -43,6 +43,18 @@ class InfoTest {
     }
 
     @Test
+    fun engineInfoFactsInvokesProvidersWithoutRecursion() {
+        val facts = EngineInfoFactsSource(
+            version = "1.2.3",
+            langProvider = { "en" },
+            themeCountProvider = { 15 }
+        )
+        assertEquals("1.2.3", facts.versionName())
+        assertEquals("en", facts.engineLang())
+        assertEquals(15, facts.themeCount())
+    }
+
+    @Test
     fun stateHolderLoadsLicenseWithFakeSources() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val assets = object : LicenseAssetSource {
