@@ -513,7 +513,9 @@ fn stem_known(p: Pack, lang: kb.lang.Lang, stem: str, cls: str, d: kb.dictionary
             if p.en_lex.contains_str(stem) || p.en_filter.contains(stem) || p.en_irregular.contains_str(stem) {
                 return true
             }
-            d.contains(stem)
+            // Avoid 2-3 letter dictionary abbreviations/strays (for example
+            // `thi`) turning a normal typo into a protected suffix form.
+            kb.text.char_count(stem) >= 4 && d.contains(stem)
         }
     }
 }
@@ -612,11 +614,38 @@ fn guard_hyphen(p: Pack, lang: kb.lang.Lang, word: str, d: kb.dictionary.Dict) -
     }
 }
 
+fn plain_lex_known(p: Pack, lang: kb.lang.Lang, word: str, d: kb.dictionary.Dict) -> bool {
+    match lang {
+        .Ru => p.ru_lex.contains_str(word) || p.ru_filter.contains(word) || d.contains(word),
+        .En => p.en_lex.contains_str(word) || p.en_filter.contains(word) || d.contains(word),
+    }
+}
+
+fn elongation_of_known(p: Pack, lang: kb.lang.Lang, word: str, d: kb.dictionary.Dict) -> bool {
+    let n = kb.text.char_count(word)
+    if n < 5 {
+        return false
+    }
+    let last = kb.text.cp_index(word, n - 1)
+    if kb.text.cp_index(word, n - 2) != last {
+        return false
+    }
+    let run_start = n - 1
+    while run_start > 1 && kb.text.cp_index(word, run_start - 1) == last {
+        run_start -= 1
+    }
+    let collapsed = kb.text.char_slice(word, 0, run_start + 1)
+    plain_lex_known(p, lang, collapsed, d)
+}
+
 fn guard_ru(p: Pack, word: str, d: kb.dictionary.Dict) -> Guard {
     if word.contains("-") {
         return guard_hyphen(p, .Ru, word, d)
     }
     if !valid_plain_word(word, .Ru) {
+        return blank_guard()
+    }
+    if elongation_of_known(p, .Ru, word, d) {
         return blank_guard()
     }
     if p.ru_lex.contains_str(word) || p.ru_filter.contains(word) {
@@ -653,6 +682,9 @@ fn guard_en(p: Pack, raw: str, d: kb.dictionary.Dict) -> Guard {
         return blank_guard()
     }
     if !valid_plain_word(word, .En) {
+        return blank_guard()
+    }
+    if elongation_of_known(p, .En, word, d) {
         return blank_guard()
     }
     if p.en_irregular.contains_str(word) {
@@ -743,7 +775,7 @@ test "compact filter parser validates header size ordering and hashes" {
 
 test "english possessive contraction and inflection guards" {
     let rules_text = "possessive\t's\t2\t4\tnone\tnoun\npossessive\ts'\t2\t4\tnone\tnoun\ncontraction\tn't\t1\t4\tnone\tverb\ncontraction\t're\t1\t4\tnone\tverb\ncontraction\t've\t1\t4\tnone\tverb\ncontraction\t'll\t1\t4\tnone\tverb\ncontraction\t'd\t1\t3\tnone\tverb\ncontraction\t'm\t1\t3\tnone\tverb\ninflection\ties\t2\t5\ties_to_y\tnoun\ninflection\ted\t2\t4\tnone\tverb\ninflection\ted\t2\t4\tadd_e\tverb\ninflection\ted\t2\t4\tundouble\tverb\ninflection\ting\t2\t5\tnone\tverb\ninflection\ting\t2\t5\tadd_e\tverb\ninflection\ting\t2\t5\tundouble\tverb\ninflection\tves\t2\t5\tadd_f\tnoun\ninflection\tves\t2\t5\tadd_fe\tnoun\ninflection\ts\t3\t4\tnone\tnoun\n"
-    let p = parse_pack("", "", rules_text, "run\nmake\ncity\ndog\nhappy\nsimple\nlove\nwalk\nwolf\nknife\nsit\nchild\nit\nthey\nwe\ncan\n", "children\n", "can't\nwon't\nit's\ndogs'\n")
+    let p = parse_pack("", "", rules_text, "run\nmake\ncity\ndog\nhappy\nsimple\nlove\nwalk\nwolf\nknife\nsit\nchild\nit\nthey\nwe\ncan\n", "children\n", "can't\nwon't\nit's\n")
     let g1 = guard_word_public(p, .En, "dogs'")
     assert g1.protected && g1.reason == .Possessive
     let g2 = guard_word_public(p, .En, "can't")
@@ -769,6 +801,10 @@ test "english possessive contraction and inflection guards" {
     assert !guard_word_public(p, .En, "dogs''").protected
     assert !guard_word_public(p, .En, "helllo").protected
     assert !guard_word_public(p, .En, "teh").protected
+    // elongation of a known word stays a typo, not a protected form
+    let pe = parse_pack("", "", rules_text, "run\nlike\n", "", "")
+    assert !guard_word_public(pe, .En, "likee").protected
+    assert guard_word_public(pe, .En, "running").protected
     // Same-stem inflection typo can still be corrected.
     let typo = guard_word_public(p, .En, "occured")
     assert !typo.protected

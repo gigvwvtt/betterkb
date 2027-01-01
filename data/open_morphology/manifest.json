@@ -107,14 +107,14 @@
     },
     {
       "path": "en_lexicon.tsv",
-      "sha256": "d4f7c2d773c07ecd855dedfdd78440f42707129c1ad2cd0575e2281ab67b3033",
-      "bytes": 265459,
-      "rows": 31772,
+      "sha256": "82615bb231ed89887de857a1352346cb2cbdb743d6c2a6e25d54ab2a88ef1027",
+      "bytes": 272533,
+      "rows": 31758,
       "license": "MIT (authored selection) with Apache-2.0/SCOWL or BSD-like source notices"
     },
     {
       "path": "en_rules.tsv",
-      "sha256": "f5813d69831aa6a946fb863a31ae46c27a8cdffeb1df4b9d43567218381fdda6",
+      "sha256": "c334cb53e1b6d3a5dadd10fdd9997c767ec7122e93b699a148c2800dec3cf923",
       "bytes": 1201,
       "rows": 31,
       "license": "MIT"
@@ -136,9 +136,9 @@
     {
       "path": "en_lexicon.bin",
       "format": "BKMS v1: magic BKMS, version u8=1, 3 reserved bytes, count u32 LE, sorted FNV-1a 32-bit hashes u32 LE",
-      "sha256": "abd47c1ac6a278f03ee4de7c5d53f5cda13698c7c792b4b4ce11e4cb8056424c",
-      "bytes": 127100,
-      "rows": 31772,
+      "sha256": "e62a6b49dd3ca1029d84d8206a4191d2857437ea1a990f73b3ef733d12bb8a52",
+      "bytes": 127044,
+      "rows": 31758,
       "license": "MIT (compilation from public-derived word table; upstream notices retained)"
     },
     {
@@ -160,12 +160,12 @@
     },
     "en": {
       "source_words": 162189,
-      "candidates": 235004,
-      "lexicon": 31772,
+      "candidates": 162189,
+      "lexicon": 31758,
       "contractions": 1470,
       "irregular": 166
     },
-    "total_output_bytes": 1341314
+    "total_output_bytes": 1348332
   },
   "commands": [
     "fetch pinned inputs into a cache directory (see source URLs and sha256)",

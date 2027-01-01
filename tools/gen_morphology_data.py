@@ -269,9 +269,9 @@ EN_SUFFIXES = [
     ("contraction", "'m", 1, 3, "none", "verb"),
     ("inflection", "ies", 2, 5, "ies_to_y", "noun"),
     ("inflection", "ied", 2, 5, "ies_to_y", "verb"),
-    ("inflection", "ier", 2, 5, "ies_to_y", "adj"),
-    ("inflection", "iest", 2, 6, "ies_to_y", "adj"),
-    ("inflection", "ily", 2, 5, "ies_to_y", "adv"),
+    ("inflection", "ier", 3, 6, "ies_to_y", "adj"),
+    ("inflection", "iest", 3, 7, "ies_to_y", "adj"),
+    ("inflection", "ily", 3, 6, "ies_to_y", "adv"),
     ("inflection", "ing", 2, 5, "none", "verb"),
     ("inflection", "ing", 2, 5, "add_e", "verb"),
     ("inflection", "ing", 2, 5, "undouble", "verb"),
@@ -548,7 +548,7 @@ def build_en_tables(sources_dir: Path) -> tuple[list[tuple], list[str], list[tup
         if weight > cands.get(word, 0):
             cands[word] = weight
         for stem in derive_stems(word, rules):
-            if stem and " " not in stem and weight > cands.get(stem, 0):
+            if stem and stem in weights and weight > cands.get(stem, 0):
                 cands[stem] = weight
     # Exact contractions/irregular apostrophe forms that are not just a
     # regular possessive of a known word (can't, won't, o'clock, etc.).

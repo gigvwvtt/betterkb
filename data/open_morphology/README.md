@@ -12,16 +12,16 @@ legacy `data/` dictionaries/models.
 | `ru_rules.tsv` | 3.5 KB | Authored RU suffix/ending rule table (MIT) |
 | `en_rules.tsv` | 1.2 KB | Authored EN suffix/possessive/contraction rules (MIT) |
 | `ru_lexicon.tsv` | 756 KB | Readable derived RU word/stem table (audit/provenance) |
-| `en_lexicon.tsv` | 265 KB | Readable derived EN word/stem table (audit/provenance) |
+| `en_lexicon.tsv` | 266 KB | Readable derived EN word/stem table (audit/provenance) |
 | `ru_lexicon.bin` | 172 KB | Runtime BKMS v1 sorted 32-bit hash filter for RU lex/table |
-| `en_lexicon.bin` | 127 KB | Runtime BKMS v1 sorted 32-bit hash filter for EN lex/table |
+| `en_lexicon.bin` | 124 KB | Runtime BKMS v1 sorted 32-bit hash filter for EN lex/table |
 | `en_irregular.tsv` | 2.8 KB | Authored irregular EN forms checked against public words |
 | `en_contractions.tsv` | 13 KB | Public apostrophe contractions/irregular possessives |
 | `manifest.json` | 8.6 KB | Pinned source URLs/revisions/SHA-256, license fields, changes, output hashes/sizes |
 | `licenses/` | 26 KB | Full Apache-2.0, AOSP NOTICE, Hunspell ru_RU README, SCOWL Copyright |
 
 Runtime code loads only the rules, irregular/contraction tables and the two
-`.bin` filters (about 320 KB total on disk, 299 KB of hashes in memory). The
+`.bin` filters (about 320 KB total on disk, 292 KB of hashes in memory). The
 printable lexicon TSVs exist for review and offline regeneration; Android
 assets copy only the runtime files.
 
