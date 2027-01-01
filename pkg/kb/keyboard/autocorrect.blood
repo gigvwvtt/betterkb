@@ -90,22 +90,18 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
         match best {
             .Some(prev) => {
                 if better_correction(cand, dec.confidence, prev, best_conf) {
-                    runner = .Some(prev)
+                    runner = .Some(prev.clone())
                     runner_conf = best_conf
                     best = .Some(cand)
                     best_conf = dec.confidence
                 } else {
-                    match runner {
-                        .Some(prev2) => {
-                            if better_correction(cand, dec.confidence, prev2, runner_conf) {
-                                runner = .Some(cand)
-                                runner_conf = dec.confidence
-                            }
-                        }
-                        .None => {
-                            runner = .Some(cand)
-                            runner_conf = dec.confidence
-                        }
+                    let replace_runner = match runner {
+                        .Some(prev2) => better_correction(cand, dec.confidence, prev2, runner_conf),
+                        .None => true,
+                    }
+                    if replace_runner {
+                        runner = .Some(cand)
+                        runner_conf = dec.confidence
                     }
                 }
             }
@@ -141,13 +137,22 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
         }
         let md = evaluate_rival_margin(cfg, k.lang, typed.len, typed.known, top_elong, best_conf, runner_conf)
         if !md.ok {
-            match final_best {
-                .Some(top) => {
-                    last_word = top.word.clone()
-                    last_count = top.count
-                    last_cost = top.cost
-                }
-                .None => {}
+            let top_word = match final_best {
+                .Some(top) => top.word.clone(),
+                .None => "",
+            }
+            let top_count = match final_best {
+                .Some(top) => top.count,
+                .None => 0,
+            }
+            let top_cost = match final_best {
+                .Some(top) => top.cost,
+                .None => 0,
+            }
+            if !top_word.is_empty() {
+                last_word = top_word
+                last_count = top_count
+                last_cost = top_cost
             }
             final_best = .None
             final_reason = .RivalMargin
