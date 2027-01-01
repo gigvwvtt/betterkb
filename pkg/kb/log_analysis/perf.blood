@@ -1,0 +1,172 @@
+namespace kb.log_analysis
+
+// Timing/metrics accumulator. All timings keep explicit units: legacy lines
+// are milliseconds (`_ms`), Q6 spans are microseconds (`_us`), structured
+// span.end durations are nanoseconds (`_ns`).
+
+pub struct PerfState {
+    pub metrics: Vec<MetricAgg>,
+    pub timing_buckets: Vec<TimingBucket>,
+    pub timing_summaries: Vec<TimingSummary>,
+}
+
+pub fn new_perf() -> PerfState {
+    PerfState {
+        metrics: [],
+        timing_buckets: [],
+        timing_summaries: [],
+    }
+}
+
+pub fn perf_observe_metric(mut s: PerfState, line: NormalizedLine) {
+    merge_metric(mut s.metrics, parse_fields(line.message))
+}
+
+pub fn perf_observe_legacy(mut s: PerfState, obs: LegacyObservation, line: NormalizedLine) {
+    for point in obs.timings {
+        let sample = TimingSample {
+            timestamp: line.timestamp.clone(),
+            file: line.file.clone(),
+            line: line.line,
+            value: point.value,
+        }
+        observe_timing(mut s.timing_buckets, point.name, point.unit, point.value, sample)
+    }
+}
+
+pub fn perf_observe_q6(mut s: PerfState, line: NormalizedLine) {
+    let value = fu64(line.fields, "elapsed_us")
+    if value == 0 && fstr(line.fields, "elapsed_us").is_empty() {
+        return
+    }
+    let name = match line.event.clone() {
+        "q6.load" => "q6_load_us",
+        "q6.score" => "q6_score_us",
+        _ => "q6_other_us",
+    }
+    let sample = TimingSample {
+        timestamp: line.timestamp.clone(),
+        file: line.file.clone(),
+        line: line.line,
+        value: value,
+    }
+    observe_timing(mut s.timing_buckets, name, "us", value, sample)
+}
+
+pub fn perf_observe_structured(mut s: PerfState, line: NormalizedLine) {
+    match line.event.clone() {
+        "span.end" => {
+            let span_name = fstr(line.fields, "name")
+            let value = fu64(line.fields, "duration_ns")
+            if span_name.is_empty() {
+                return
+            }
+            let sample = TimingSample {
+                timestamp: line.timestamp.clone(),
+                file: line.file.clone(),
+                line: line.line,
+                value: value,
+            }
+            observe_timing(mut s.timing_buckets, "span_${span_name}_ns", "ns", value, sample)
+        }
+        _ => {},
+    }
+}
+
+pub fn perf_finalize(mut s: PerfState) {
+    s.timing_summaries = finalize_timings(s.timing_buckets.clone())
+}
+
+pub fn metric_drop_total(metrics: Vec<MetricAgg>) -> u64 {
+    let total: u64 = 0
+    for m in metrics {
+        match m.name {
+            "logging.dropped" | "logging.queue_dropped" | "metrics.dropped" | "logging.file_write_fail" => {
+                total += m.count
+            }
+            _ => {},
+        }
+    }
+    total
+}
+
+pub fn perf_text(s: PerfState, limit: u64) -> str {
+    let out = ""
+    out.push("  timings (units explicit; median nearest-rank, outliers > p95):\n")
+    if s.timing_summaries.is_empty() {
+        out.push("    none\n")
+    }
+    let timings = s.timing_summaries.clone()
+    for t in timings {
+        out.push("    ${pad(t.name, 26)} count=${t.count} min=${t.min} median=${t.median} p95=${t.p95} max=${t.max} mean=${t.mean} unit=${t.unit} outliers=${t.outliers}\n")
+        let si: u64 = 0
+        while si < t.samples.len() && si < limit && si < 3 {
+            let sample = t.samples[si].clone()
+            out.push("      slow ${sample.timestamp} ${sample.file}:${sample.line} ${sample.value}${t.unit}\n")
+            si += 1
+        }
+    }
+    out.push("  metrics:\n")
+    if s.metrics.is_empty() {
+        out.push("    none\n")
+    }
+    let sorted = sorted_metrics(s.metrics.clone())
+    let mi: u64 = 0
+    while mi < sorted.len() && mi < limit {
+        let m = sorted[mi].clone()
+        let avg = if m.count > 0 { m.sum / m.count } else { 0 }
+        out.push("    ${pad(m.name, 30)} count=${m.count} min=${m.min} max=${m.max} sum=${m.sum} avg=${avg}\n")
+        mi += 1
+    }
+    out
+}
+
+pub fn perf_json(mut w: std.json.Writer, s: PerfState, limit: u64) {
+    w.key("perf")
+    w.begin_object()
+    w.key("timings")
+    w.begin_array()
+    for t in s.timing_summaries.clone() {
+        w.begin_object()
+        w.field_str("name", t.name)
+        w.field_str("unit", t.unit)
+        w.field_u64("count", t.count)
+        w.field_u64("min", t.min)
+        w.field_u64("median", t.median)
+        w.field_u64("p95", t.p95)
+        w.field_u64("max", t.max)
+        w.field_u64("mean", t.mean)
+        w.field_u64("outliers", t.outliers)
+        w.key("slowest")
+        w.begin_array()
+        let si: u64 = 0
+        while si < t.samples.len() && si < limit {
+            let sample = t.samples[si].clone()
+            w.begin_object()
+            w.field_str("timestamp", sample.timestamp)
+            w.field_str("file", sample.file)
+            w.field_u64("line", sample.line)
+            w.field_u64("value", sample.value)
+            w.field_str("unit", t.unit)
+            w.end_object()
+            si += 1
+        }
+        w.end_array()
+        w.end_object()
+    }
+    w.end_array()
+    w.key("metrics")
+    w.begin_array()
+    for m in sorted_metrics(s.metrics.clone()) {
+        w.begin_object()
+        w.field_str("name", m.name)
+        w.field_u64("count", m.count)
+        w.field_u64("min", m.min)
+        w.field_u64("max", m.max)
+        w.field_u64("sum", m.sum)
+        w.field_u64("avg", if m.count > 0 { m.sum / m.count } else { 0 })
+        w.end_object()
+    }
+    w.end_array()
+    w.end_object()
+}

@@ -1,0 +1,79 @@
+namespace kb.log_analysis
+
+// Deterministic machine-readable report (schema betterkb.logs.analysis.v1).
+// File/line order is input order, map keys are sorted, and list fields are
+// bounded by --top.
+
+fn write_inputs(mut w: std.json.Writer, a: Analysis, limit: u64) {
+    w.key("inputs")
+    w.begin_object()
+    json_str_array(mut w, "files", a.overview.input_files.clone())
+    w.field_u64("file_count", a.overview.input_files.len())
+    w.field_u64("lines_scanned", a.overview.lines_scanned)
+    w.field_u64("blank_lines", a.overview.blank_lines)
+    w.field_u64("malformed_lines", a.overview.malformed_lines)
+    w.field_u64("lines_valid", a.overview.lines_valid)
+    w.field_u64("lines_matched", a.overview.lines_matched)
+    w.field_u64("suppressed_unchanged", a.overview.suppressed_unchanged)
+    w.key("malformed_samples")
+    w.begin_array()
+    let i: u64 = 0
+    while i < a.overview.malformed_samples.len() && i < limit {
+        let m = a.overview.malformed_samples[i].clone()
+        w.begin_object()
+        w.field_str("file", m.file)
+        w.field_u64("line", m.line)
+        w.field_str("example", m.example)
+        w.end_object()
+        i += 1
+    }
+    w.end_array()
+    w.end_object()
+}
+
+fn write_filters(mut w: std.json.Writer, a: Analysis, sections: Vec<str>, limit: u64) {
+    w.key("filters")
+    w.begin_object()
+    w.field_str("since", a.filter.since)
+    w.field_str("until", a.filter.until)
+    w.field_str("lang", a.filter.lang)
+    w.field_str("source", a.filter.source)
+    w.field_str("gate", a.filter.gate)
+    w.field_bool("has_session", a.filter.has_session)
+    w.field_u64("session", a.filter.session)
+    w.field_bool("only_changed", a.filter.only_changed)
+    json_str_array(mut w, "sections", sections)
+    w.field_u64("top", limit)
+    w.end_object()
+}
+
+pub fn report_json(a: Analysis, sections: Vec<str>, top: u64) -> str {
+    let limit = if top == 0 { 1 } else { top }
+    let w: std.json.Writer = std.json.Writer.with_capacity(65536)
+    w.begin_object()
+    w.field_str("schema", SCHEMA)
+    write_filters(mut w, a.clone(), sections.clone(), limit)
+    write_inputs(mut w, a.clone(), limit)
+    let i: u64 = 0
+    while i < SECTION_NAMES.len() {
+        let sec = SECTION_NAMES[i].clone()
+        if want_section(sections, sec.clone()) {
+            match sec {
+                "overview" => {
+                    w.key("overview")
+                    overview_json(mut w, a, limit)
+                }
+                "autocorrect" => autocorrect_json(mut w, a.autocorrect, limit),
+                "settings" => settings_json(mut w, a.settings, limit),
+                "nextword" => nextword_json(mut w, a.nextword, limit),
+                "perf" => perf_json(mut w, a.perf, limit),
+                "errors" => errors_json(mut w, a.errors, limit),
+                _ => {},
+            }
+        }
+        i += 1
+    }
+    w.end_object()
+    w.newline()
+    w.finish()
+}

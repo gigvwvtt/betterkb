@@ -1,0 +1,168 @@
+namespace kb.log_analysis
+
+// Normalize a syntax-only RawLine into a typed NormalizedLine. Event-kind
+// dispatch is table-driven by `source/event` string matches; section modules
+// observe the typed kind rather than re-parsing tags or conditions.
+
+@derive(Copy, Eq)
+pub enum EventKind {
+    Blank,
+    Malformed,
+    Metric,
+    SessionStart,
+    SessionStop,
+    EngineReady,
+    SessionOther,
+    AutoDecision,
+    AutoCalibration,
+    UserFixed,
+    TypingCommit,
+    CandidateRefresh,
+    Q6Load,
+    Q6Score,
+    StateChange,
+    UiEvent,
+    Legacy,
+    StructuredOther,
+}
+
+pub struct NormalizedLine {
+    pub kind: EventKind,
+    pub timestamp: str,
+    pub level_char: str,
+    pub level: str,
+    pub tag: str,
+    pub source: str,
+    pub event: str,
+    pub message: str,
+    pub fields: Map<str, str>,
+    pub freeform: bool,
+    pub file: str,
+    pub line: u64,
+}
+
+fn level_from_char(ch: str) -> str {
+    match ch {
+        "I" => "info",
+        "W" => "warn",
+        "E" | "F" => "error",
+        _ => "debug",
+    }
+}
+
+fn resolve_level(level_char: str, fields: Map<str, str>) -> str {
+    let raw = kb.text.lower(fstr(fields, "lvl"))
+    match raw {
+        "warn" | "warning" => "warn",
+        "error" | "err" | "fatal" => "error",
+        "info" => "info",
+        "debug" | "trace" => "debug",
+        _ => level_from_char(level_char),
+    }
+}
+
+fn tag_suffix(tag: str) -> str {
+    if tag.starts_with("betterkb.") {
+        return tag[9..].clone()
+    }
+    tag.clone()
+}
+
+pub fn is_ui_source(source: str) -> bool {
+    match source {
+        "core" | "perf" | "session" | "autocorrect" | "typing" | "candidates"
+        | "context_lm" | "gestures" | "engine" | "logging" | "metrics" => false,
+        _ => true,
+    }
+}
+
+fn is_session_tag(tag: str) -> bool {
+    tag == "betterkb.session" || tag.ends_with(".session")
+}
+
+fn resolved_kind(source: str, event: str) -> EventKind {
+    let key = "${source}/${event}"
+    match key {
+        "autocorrect/decision" => .AutoDecision,
+        "autocorrect/calibration" => .AutoCalibration,
+        "autocorrect/user_fixed" => .UserFixed,
+        "typing/commit" => .TypingCommit,
+        "candidates/refresh" => .CandidateRefresh,
+        "context_lm/q6.load" => .Q6Load,
+        "context_lm/q6.score" => .Q6Score,
+        "state/theme.change" | "state/language.change" | "state/setting.change"
+        | "state/input.change" | "state/mode.change" | "state/layout.size.change"
+        | "state/key_text_size.change" | "state/boxed_keys.reload" => .StateChange,
+        _ => match source {
+            "state" => .StateChange,
+            _ => match is_ui_source(source) {
+                true => .UiEvent,
+                false => .StructuredOther,
+            },
+        },
+    }
+}
+
+fn kind_from_session_event(event: str) -> EventKind {
+    match event {
+        "session.start" => .SessionStart,
+        "session.stop" => .SessionStop,
+        "engine.ready" => .EngineReady,
+        _ => .SessionOther,
+    }
+}
+
+fn make_line(kind: EventKind, raw: RawLine, source: str, event: str, fields: Map<str, str>, freeform: bool, file: str, line_no: u64) -> NormalizedLine {
+    NormalizedLine {
+        kind: kind,
+        timestamp: raw.timestamp.clone(),
+        level_char: raw.level_char.clone(),
+        level: resolve_level(raw.level_char.clone(), fields),
+        tag: raw.tag.clone(),
+        source: source.clone(),
+        event: event.clone(),
+        message: raw.message.clone(),
+        fields: fields.clone(),
+        freeform: freeform,
+        file: file.clone(),
+        line: line_no,
+    }
+}
+
+fn normalize_parsed(raw: RawLine, file: str, line_no: u64) -> NormalizedLine {
+    let fields = parse_fields(raw.message.clone())
+    let trimmed = raw.message.trim()
+    if trimmed.starts_with("metric name=") {
+        return make_line(.Metric, raw, "metrics", "metric", fields, false, file, line_no)
+    }
+    let src = fstr(fields, "src")
+    let ev = fstr(fields, "ev")
+    let lvl = fstr(fields, "lvl")
+    let structured = !src.is_empty() && !ev.is_empty()
+        && (!lvl.is_empty() || raw.message.starts_with("lvl="))
+    if structured {
+        let kind = resolved_kind(src.clone(), ev.clone())
+        return make_line(kind, raw, src, ev, fields, false, file, line_no)
+    }
+    let token = first_word(raw.message.clone())
+    if is_session_tag(raw.tag.clone()) && (token == "session.start" || token == "session.stop"
+        || token == "engine.ready" || token.starts_with("ime.")) {
+        let kind = kind_from_session_event(token.clone())
+        return make_line(kind, raw, "session", token, fields, false, file, line_no)
+    }
+    if !ev.is_empty() {
+        let source = tag_suffix(raw.tag.clone())
+        let kind = resolved_kind(source.clone(), ev.clone())
+        return make_line(kind, raw, source, ev, fields, false, file, line_no)
+    }
+    let source = tag_suffix(raw.tag.clone())
+    make_line(.Legacy, raw, source, "", fields, true, file, line_no)
+}
+
+pub fn normalize_line(raw: RawLine, file: str, line_no: u64) -> NormalizedLine {
+    match raw.kind {
+        .Blank => make_line(.Blank, raw, "", "", Map.new(), false, file, line_no),
+        .Malformed => make_line(.Malformed, raw, "", "", Map.new(), false, file, line_no),
+        .Parsed => normalize_parsed(raw, file, line_no),
+    }
+}

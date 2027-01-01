@@ -3,6 +3,9 @@ namespace betterkb
 // CLI command dispatch; handlers live beside their subsystem modules.
 
 fn dispatch_command(cmd: str, args: Vec<str>, mut_i: u64, cfg: kb.logging.Config) -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    if cmd == "analyze-logs" {
+        return cmd_analyze_logs(args, mut_i)?
+    }
     if cmd == "bench" {
         return cmd_bench(args, mut_i, cfg)?
     }

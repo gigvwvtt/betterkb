@@ -1,0 +1,340 @@
+namespace kb.log_analysis
+
+// Synthetic clean-room tests for the Blood log analyzer. No owner logs are
+// committed; every line below is authored test data.
+
+fn sample_filter() -> Filter {
+    default_filter()
+}
+
+fn no_sections() -> Vec<str> {
+    let v: Vec<str> = []
+    v
+}
+
+fn sections_of(name: str) -> Vec<str> {
+    let v: Vec<str> = []
+    v.push(name.clone())
+    v
+}
+
+fn sample_log() -> str {
+    let s = ""
+    s.push("2027-01-01 10:00:00.000 I/betterkb.session: session.start timestamp=1000 version=\"0.1.0\" build=7 model=\"Synthetic\" api=35 lang=\"en-US\" ui_lang=\"ru\" theme=\"fresh\" layout=\"XXL\" boxed_keys=false\n")
+    s.push("2027-01-01 10:00:00.100 D/betterkb.core: lvl=debug src=autocorrect ev=calibration lang=\"ru\" typed=\"tst\" known=false len=3 bucket=\"short\" cand=\"test\" edit_cost=6 spatial_cost=0.2 class_cost=0.3 evidence=0.9 evidence_floor=0.55 confidence=0.8 confidence_floor=0.3 runner=\"\" has_runner=false margin=0.1 margin_floor=0.05 accepted=true\n")
+    s.push("2027-01-01 10:00:00.200 D/betterkb.core: lvl=debug src=autocorrect ev=decision lang=\"ru\" typed=\"tst\" known=false typed_count=0 maxd=1 cand=\"test\" cand_count=12 cost=6 accepted=true gate=\"fuzzy\" blocked=0\n")
+    s.push("2027-01-01 10:00:00.300 D/betterkb.core: lvl=debug src=autocorrect ev=decision lang=\"ru\" typed=\"tstt\" known=false typed_count=0 maxd=2 cand=\"\" cand_count=0 cost=0 accepted=false gate=\"no_candidate\" blocked=0\n")
+    s.push("2027-01-01 10:00:00.350 D/betterkb.core: lvl=debug src=autocorrect ev=decision lang=\"ru\" typed=\"keep\" known=true typed_count=5 maxd=1 cand=\"\" cand_count=0 cost=0 accepted=false gate=\"known_user\" blocked=1\n")
+    s.push("2027-01-01 10:00:00.400 D/betterkb.core: lvl=debug src=autocorrect ev=user_fixed lang=\"ru\" word=\"tst\" count=1\n")
+    s.push("2027-01-01 10:00:00.500 D/betterkb.core: lvl=debug src=typing ev=commit trigger=\"space\" typed=\"tst\" autocorrect=true from=\"tst\" to=\"test\" count=6 cands=\"test,testing\" lang=\"ru\" text_len=4\n")
+    s.push("2027-01-01 10:00:00.600 D/betterkb.core: lvl=debug src=candidates ev=refresh gate=\"normal\" typed=\"ts\" kind=\"predictions\" count=2 lang=\"ru\" cands=\"test,testing\"\n")
+    s.push("2027-01-01 10:00:00.700 D/betterkb.core: lvl=debug src=candidates ev=refresh gate=\"next_word\" typed=\"\" kind=\"next-word\" count=2 lang=\"ru\" cands=\"one,two\"\n")
+    s.push("2027-01-01 10:00:00.800 D/betterkb.core: lvl=debug src=candidates ev=refresh gate=\"next_word\" typed=\"\" kind=\"next-word\" count=2 lang=\"ru\" cands=\"one,two\"\n")
+    s.push("2027-01-01 10:00:00.900 D/betterkb.core: lvl=debug src=candidates ev=refresh gate=\"next_word\" typed=\"\" kind=\"next-word\" count=2 lang=\"ru\" cands=\"one,one\"\n")
+    s.push("2027-01-01 10:00:01.000 D/betterkb.core: lvl=debug src=context_lm ev=q6.load lang=\"ru\" flag=true gate=\"load\" result=\"loaded\" elapsed_us=1500\n")
+    s.push("2027-01-01 10:00:01.100 D/betterkb.core: lvl=debug src=context_lm ev=q6.score gate=\"merge\" lang=\"ru\" elapsed_us=250\n")
+    s.push("2027-01-01 10:00:01.200 D/betterkb.core: lvl=info src=state ev=theme.change theme=\"fresh\" from=\"fresh\" to=\"dark\" dark=true\n")
+    s.push("2027-01-01 10:00:01.250 I/betterkb.state: ev=language.change from=ru to=en\n")
+    s.push("2027-01-01 10:00:01.300 I/betterkb.state: ev=setting.change key=hints value=true\n")
+    s.push("2027-01-01 10:00:01.400 I/betterkb.final: ev=variant.final.quick.preview.open action=settings\n")
+    s.push("2027-01-01 10:00:01.500 I/betterkb.final: ev=variant.final.share.warning kind=unencrypted result=cancel\n")
+    s.push("2027-01-01 10:00:01.600 I/betterkb.final: ev=variant.final.dictionary.swipe from=0 to=1 dir=1\n")
+    s.push("2027-01-01 10:00:01.700 I/betterkb.final: ev=variant.final.about.licenses.open\n")
+    s.push("2027-01-01 10:00:01.800 D/betterkb.perf: refresh 100 chars 42ms\n")
+    s.push("2027-01-01 10:00:01.900 D/betterkb.perf: refresh 100 chars 12ms\n")
+    s.push("2027-01-01 10:00:02.000 D/betterkb.perf: draw 100x200 8ms\n")
+    s.push("2027-01-01 10:00:02.100 D/betterkb.perf: engine.tap=space native=2ms act=1ms\n")
+    s.push("2027-01-01 10:00:02.200 D/betterkb.perf: metric name=typing.tap count=4 min=1 max=2 sum=6 avg=1\n")
+    s.push("2027-01-01 10:00:02.250 E/AndroidRuntime: FATAL EXCEPTION: main\n")
+    s.push("2027-01-01 10:00:02.300 D/betterkb.core: lvl=warn src=logging ev=dropped count=2\n")
+    s.push("not a log line at all\n")
+    s.push("2027-01-01 10:05:30.000 D/betterkb.perf: refresh 100 chars 20ms\n")
+    s.push("2027-01-01 10:06:00.000 I/betterkb.session: session.stop\n")
+    s.push("2027-01-01 10:06:10.000 I/betterkb.session: session.start timestamp=2000 version=\"0.1.0\" build=7 model=\"Synthetic\" api=35 lang=\"en-US\" ui_lang=\"en\" theme=\"dark\" layout=\"XXL\" boxed_keys=false\n")
+    s.push("2027-01-01 10:06:11.000 D/betterkb.core: lvl=debug src=autocorrect ev=decision lang=\"en\" typed=\"wrd\" known=false typed_count=0 maxd=1 cand=\"word\" cand_count=20 cost=6 accepted=false gate=\"fuzzy\" blocked=0\n")
+    s.push("2027-01-01 10:06:12.000 I/betterkb.final: ev=variant.final.quick.drag.start action=launcher\n")
+    s
+}
+
+test "parser handles quoted values escapes missing fields and malformed lines" {
+    let f = kb.log_analysis.parse_fields("a=\"hello world\" b=42 c= q=\"x \\\"y\\\" \\n\" bare")
+    assert kb.log_analysis.fstr(f, "a") == "hello world"
+    assert kb.log_analysis.fstr(f, "b") == "42"
+    assert kb.log_analysis.fstr(f, "c").is_empty()
+    assert kb.log_analysis.fstr(f, "q") == "x \"y\" \n"
+    assert kb.log_analysis.fstr(f, "missing").is_empty()
+
+    let h = kb.log_analysis.parse_header("2027-01-01 10:00:00.123 D/betterkb.core: lvl=debug src=x ev=y")
+    assert h.kind is .Parsed
+    assert h.timestamp == "2027-01-01 10:00:00.123"
+    assert h.level_char == "D"
+    assert h.tag == "betterkb.core"
+    assert h.message == "lvl=debug src=x ev=y"
+
+    let bare = kb.log_analysis.parse_header("I/betterkb.state: ev=language.change from=ru to=en")
+    assert bare.kind is .Parsed
+    assert bare.timestamp.is_empty() && bare.tag == "betterkb.state"
+
+    let metric = kb.log_analysis.parse_header("metric name=typing.tap count=4 min=1 max=2 sum=6")
+    assert metric.kind is .Parsed && metric.tag == "metrics"
+
+    let blank = kb.log_analysis.parse_header("   ")
+    assert blank.kind is .Blank
+
+    let bad = kb.log_analysis.parse_header("totally mangled input")
+    assert bad.kind is .Malformed
+    assert bad.message.contains("mangled")
+}
+
+test "normalizer maps structured session state ui and legacy lines to typed kinds" {
+    let session = kb.log_analysis.normalize_line(kb.log_analysis.parse_header("2027-01-01 10:00:00.000 I/betterkb.session: session.start timestamp=1 version=\"0.1.0\""), "f.log", 1)
+    assert session.kind is .SessionStart
+    assert session.source == "session" && session.event == "session.start"
+    assert session.file == "f.log" && session.line == 1
+
+    let decision = kb.log_analysis.normalize_line(kb.log_analysis.parse_header("2027-01-01 10:00:00.100 D/betterkb.core: lvl=debug src=autocorrect ev=decision typed=\"a\" accepted=true"), "f.log", 2)
+    assert decision.kind is .AutoDecision
+    assert decision.source == "autocorrect" && decision.event == "decision"
+    assert kb.log_analysis.fstr(decision.fields, "typed") == "a"
+
+    let state = kb.log_analysis.normalize_line(kb.log_analysis.parse_header("2027-01-01 10:00:00.200 I/betterkb.state: ev=theme.change from=a to=b"), "f.log", 3)
+    assert state.kind is .StateChange && state.source == "state"
+
+    let ui = kb.log_analysis.normalize_line(kb.log_analysis.parse_header("2027-01-01 10:00:00.300 I/betterkb.final: ev=variant.final.share.warning kind=unencrypted result=show"), "f.log", 4)
+    assert ui.kind is .UiEvent && ui.source == "final"
+
+    let legacy = kb.log_analysis.normalize_line(kb.log_analysis.parse_header("2027-01-01 10:00:00.400 D/betterkb.perf: refresh 10 chars 5ms"), "f.log", 5)
+    assert legacy.kind is .Legacy && legacy.freeform
+    let obs = kb.log_analysis.classify_legacy(legacy.message)
+    assert obs.event == "refresh"
+    assert obs.timings.len() == 1 && obs.timings[0].name == "refresh_ms" && obs.timings[0].value == 5
+}
+
+test "overview sessions gaps autocorrect settings nextword perf and errors aggregate" {
+    let a = kb.log_analysis.analyze_text("synthetic.log", sample_log(), sample_filter())
+    assert a.overview.lines_valid > 25
+    assert a.overview.malformed_lines == 1
+    assert a.overview.sessions.len() == 2
+    assert a.overview.explicit_session_starts == 2
+    assert a.overview.sessions[0].version == "0.1.0"
+    assert a.overview.sessions[0].build == "7"
+    assert a.overview.sessions[0].theme == "fresh"
+    assert a.overview.sessions[1].ui_lang == "en"
+    assert a.overview.first_ts == "2027-01-01 10:00:00.000"
+    assert a.overview.gap_count == 1
+    assert a.overview.max_gap_ms >= 300000
+    assert a.overview.candidate_refreshes == 4
+    assert (a.overview.build_counts.lookup("0.1.0/7") ?? 0) == 2
+    assert (a.overview.gate_counts.lookup("no_candidate") ?? 0) == 1
+    assert a.overview.dropped_logs == 2
+
+    assert a.autocorrect.accepted == 1
+    assert a.autocorrect.rejected == 3
+    assert a.autocorrect.decisions.len() == 4
+    let accepted = a.autocorrect.decisions[0].clone()
+    assert accepted.typed == "tst" && accepted.to == "test" && accepted.gate == "fuzzy"
+    assert accepted.has_evidence && accepted.evidence > 0.89 && accepted.cost == 6
+    assert accepted.has_confidence && accepted.confidence > 0.79
+    assert a.autocorrect.known_user_count == 1
+    assert a.autocorrect.known_user_records.len() == 1
+    assert a.autocorrect.known_user_records[0].blocked
+    assert a.autocorrect.calibration_count == 1
+    assert a.autocorrect.calibration_accepted_count == 1
+    assert a.autocorrect.user_fixed_events == 1
+    assert a.autocorrect.user_fixed[0].word == "tst" && a.autocorrect.user_fixed[0].max_count == 1
+    assert a.autocorrect.commit_count == 1 && a.autocorrect.commit_autocorrect_count == 1
+    assert a.autocorrect.commit_records[0].to == "test"
+    let aggs = kb.log_analysis.rejected_gate_aggs(a.autocorrect.clone())
+    assert aggs.len() >= 2
+    assert aggs[0].examples.len() >= 1
+
+    assert (a.settings.state_event_counts.lookup("theme.change") ?? 0) == 1
+    assert (a.settings.theme_transitions.lookup("fresh->dark") ?? 0) == 1
+    assert (a.settings.language_transitions.lookup("ru->en") ?? 0) == 1
+    assert (a.settings.setting_changes.lookup("hints=true") ?? 0) == 1
+    assert (a.settings.quick_preview_actions.lookup("settings") ?? 0) == 1
+    assert (a.settings.share_warning_results.lookup("unencrypted/cancel") ?? 0) == 1
+    assert (a.settings.dictionary_swipes.lookup("0->1") ?? 0) == 1
+    assert (a.settings.ui_event_counts.lookup("variant.final.about.licenses.open") ?? 0) == 1
+    assert a.settings.ui_records.len() >= 5
+
+    assert a.nextword.nextword_refreshes == 3
+    assert a.nextword.nextword_duplicate_sets == 1
+    assert (a.nextword.nextword_sets.lookup("one,two") ?? 0) == 2
+    assert (a.nextword.nextword_sets.lookup("one,one") ?? 0) == 1
+    assert a.nextword.q6_load_count == 1 && (a.nextword.q6_load_results.lookup("loaded") ?? 0) == 1
+    assert a.nextword.q6_score_count == 1 && (a.nextword.q6_score_gates.lookup("merge") ?? 0) == 1
+
+    let refresh = kb.log_analysis.find_timing(a.perf.timing_summaries.clone(), "refresh_ms")
+    assert refresh.count == 3 && refresh.min == 12 && refresh.median == 20 && refresh.max == 42
+    assert refresh.mean == 24 && refresh.unit == "ms" && refresh.outliers == 1
+    assert refresh.samples[0].value == 42 && refresh.samples[0].file == "synthetic.log"
+    let q6 = kb.log_analysis.find_timing(a.perf.timing_summaries.clone(), "q6_load_us")
+    assert q6.unit == "us" && q6.max == 1500
+    assert a.perf.metrics.len() == 1 && a.perf.metrics[0].name == "typing.tap"
+    assert a.perf.metrics[0].count == 4 && a.perf.metrics[0].sum == 6
+
+    assert a.errors.fatal_crashes == 1
+    assert a.errors.error_count == 1
+    assert a.errors.warning_count == 1
+    assert a.errors.error_groups.len() >= 1
+    let codes = ""
+    for an in a.anomalies {
+        codes.push(an.code)
+        codes.push(",")
+    }
+    assert codes.contains("dropped_logs")
+    assert codes.contains("crash")
+    assert codes.contains("malformed_lines")
+}
+
+test "reports contain bounded human sections and deterministic schema json" {
+    let a = kb.log_analysis.analyze_text("synthetic.log", sample_log(), sample_filter())
+    let text = kb.log_analysis.report_text(a.clone(), no_sections(), 8)
+    assert text.contains("[summary]")
+    assert text.contains("[autocorrect]")
+    assert text.contains("[settings]")
+    assert text.contains("[next-word]")
+    assert text.contains("[perf]")
+    assert text.contains("[errors]")
+    assert text.contains("tst -> test")
+    assert text.contains("no_candidate")
+    assert text.contains("refresh_ms")
+    assert text.contains("42ms") || text.contains("42 ms") || text.contains("max=42")
+    assert text.contains("FATAL EXCEPTION") || text.contains("AndroidRuntime")
+
+    let json = kb.log_analysis.report_json(a.clone(), no_sections(), 8)
+    assert json == kb.log_analysis.report_json(a.clone(), no_sections(), 8)
+    let doc = std.json.Doc.parse(json)?
+    let root = doc.root()
+    let schema = match root.get("schema") { .Some(v) => v, .None => { assert false; return } }
+    assert schema.as_str() == .Some(kb.log_analysis.SCHEMA)
+    assert json.contains("\"overview\":{")
+    assert json.contains("\"autocorrect\":{")
+    assert json.contains("\"settings\":{")
+    assert json.contains("\"nextword\":{")
+    assert json.contains("\"perf\":{")
+    assert json.contains("\"errors\":{")
+    assert json.contains("\"typed\":\"tst\"")
+    assert json.contains("\"to\":\"test\"")
+    assert json.contains("\"gate\":\"no_candidate\"")
+    assert json.contains("\"file\":\"synthetic.log\"")
+    assert json.contains("\"unit\":\"us\"")
+    assert json.contains("\"name\":\"q6_load_us\"")
+    assert json.contains("\"share_warnings\":{\"unencrypted/cancel\":1}")
+    assert json.contains("\"build\":\"7\"")
+    assert json.ends_with("}\n")
+
+    let only_auto = kb.log_analysis.report_text(a.clone(), sections_of("autocorrect"), 2)
+    assert only_auto.contains("[autocorrect]") && !only_auto.contains("[perf]")
+    let auto_json = kb.log_analysis.report_json(a.clone(), sections_of("autocorrect"), 1)
+    assert auto_json.contains("\"autocorrect\":") && !auto_json.contains("\"perf\":")
+    assert auto_json.contains("\"top\":1")
+}
+
+test "filters apply time session language source gate only-changed and section selection" {
+    let log = sample_log()
+    let f_since = sample_filter()
+    f_since.since = "2027-01-01 10:00:01.000"
+    f_since.until = "2027-01-01 10:00:01.999"
+    let a_time = kb.log_analysis.analyze_text("synthetic.log", log.clone(), f_since)
+    assert a_time.overview.first_ts >= "2027-01-01 10:00:01.000"
+    assert a_time.overview.last_ts <= "2027-01-01 10:00:01.999"
+    assert a_time.overview.lines_matched > 0 && a_time.overview.lines_matched < a_time.overview.lines_valid
+
+    let f_sess = sample_filter()
+    f_sess.has_session = true
+    f_sess.session = 2
+    let a_sess = kb.log_analysis.analyze_text("synthetic.log", log.clone(), f_sess)
+    assert a_sess.overview.sessions.len() == 2
+    assert a_sess.autocorrect.decisions.len() == 1
+    assert a_sess.autocorrect.decisions[0].lang == "en"
+
+    let f_lang = sample_filter()
+    f_lang.lang = "en"
+    let a_lang = kb.log_analysis.analyze_text("synthetic.log", log.clone(), f_lang)
+    assert a_lang.autocorrect.decisions.len() == 1
+    assert a_lang.autocorrect.decisions[0].lang == "en"
+
+    let f_src = sample_filter()
+    f_src.source = "autocorrect"
+    let a_src = kb.log_analysis.analyze_text("synthetic.log", log.clone(), f_src)
+    assert a_src.autocorrect.decisions.len() == 4
+    assert a_src.perf.timing_summaries.is_empty()
+    assert a_src.settings.ui_records.is_empty()
+
+    let f_gate = sample_filter()
+    f_gate.gate = "no_candidate"
+    let a_gate = kb.log_analysis.analyze_text("synthetic.log", log.clone(), f_gate)
+    assert a_gate.autocorrect.decisions.len() >= 1
+    for d in a_gate.autocorrect.decisions {
+        assert d.gate == "no_candidate" || d.gate == ""
+    }
+
+    let f_only = sample_filter()
+    f_only.only_changed = true
+    let a_only = kb.log_analysis.analyze_text("synthetic.log", log.clone(), f_only)
+    assert a_only.overview.suppressed_unchanged >= 1
+    assert a_only.nextword.nextword_refreshes == 2
+
+    let empty = kb.log_analysis.analyze_text("empty.log", "", sample_filter())
+    assert empty.overview.lines_scanned == 0 && empty.overview.sessions.is_empty()
+    assert empty.anomalies.is_empty()
+    assert kb.log_analysis.report_json(empty, no_sections(), 8).contains("\"schema\":\"betterkb.logs.analysis.v1\"")
+}
+
+test "multi-file rotation keeps session grouping and detects timestamp regression" {
+    let p1 = "2027-01-01 10:00:00.000 I/betterkb.session: session.start timestamp=1 version=\"0.1.0\" build=1 lang=\"en-US\" ui_lang=\"ru\"\n2027-01-01 10:00:01.000 D/betterkb.perf: draw 1x1 3ms\n"
+    let p2 = "2027-01-01 10:00:02.000 D/betterkb.perf: draw 1x1 4ms\n"
+    let inputs: Vec<kb.log_analysis.LogInput> = []
+    inputs.push(kb.log_analysis.LogInput { label: "day.log.1", text: p1.clone() })
+    inputs.push(kb.log_analysis.LogInput { label: "day.log", text: p2 })
+    let a = kb.log_analysis.analyze_texts(inputs, sample_filter())
+    assert a.overview.input_files.len() == 2
+    assert a.overview.sessions.len() == 1
+    assert a.overview.timestamp_regression_count == 0
+    let doc = kb.log_analysis.report_json(a.clone(), sections_of("overview"), 8)
+    assert doc.contains("\"boundaries\":1")
+
+    let p3 = "2027-01-01 09:59:59.000 D/betterkb.perf: draw 1x1 2ms\n"
+    let regress: Vec<kb.log_analysis.LogInput> = []
+    regress.push(kb.log_analysis.LogInput { label: "a.log", text: p1 })
+    regress.push(kb.log_analysis.LogInput { label: "b.log", text: p3 })
+    let b = kb.log_analysis.analyze_texts(regress, sample_filter())
+    assert b.overview.timestamp_regression_count == 1
+    assert b.overview.regressions[0].file == "b.log"
+    assert b.overview.regressions[0].line == 1
+}
+
+test "repeated errors produce anomaly and error groups keep first file line" {
+    let log = "2027-01-01 10:00:00.000 I/betterkb.session: session.start timestamp=1 version=\"0.1.0\" build=1 lang=\"en-US\" ui_lang=\"ru\"\n"
+    let s = log
+    s.push("2027-01-01 10:00:01.000 W/TestTag: repeated failure code 42\n")
+    s.push("2027-01-01 10:00:02.000 W/TestTag: repeated failure code 43\n")
+    s.push("2027-01-01 10:00:03.000 W/TestTag: repeated failure code 44\n")
+    let a = kb.log_analysis.analyze_text("err.log", s, sample_filter())
+    assert a.errors.warning_count == 3
+    assert a.errors.error_groups.len() == 1
+    assert a.errors.error_groups[0].count == 3
+    assert a.errors.error_groups[0].file == "err.log"
+    assert a.errors.error_groups[0].line == 2
+    let anomalies = ""
+    for an in a.anomalies {
+        anomalies.push(an.code)
+        anomalies.push(",")
+    }
+    assert anomalies.contains("repeated_errors")
+}
+
+test "legacy rule table extracts timings and variants" {
+    let o1 = kb.log_analysis.classify_legacy("engine init native=432ms state=55ms refresh=20ms")
+    assert o1.event == "init" && o1.timings.len() == 3 && o1.timings[0].name == "engine_init_native_ms"
+    let o2 = kb.log_analysis.classify_legacy("twoFinger action=TAP dx=0 dy=0 dur=120 keys=1/2")
+    assert o2.event == "gesture.two_finger.action.tap" && o2.timings[0].value == 120
+    let o3 = kb.log_analysis.classify_legacy("swipe trace=4 dur=300 done=false 12ms")
+    assert o3.event == "gesture.swipe.miss"
+    let o4 = kb.log_analysis.classify_legacy("hold pick key=1 value=! punct=true")
+    assert o4.event == "gesture.hold_pick.punct"
+    let o5 = kb.log_analysis.classify_legacy("unknown legacy text")
+    assert o5.event == "other"
+}

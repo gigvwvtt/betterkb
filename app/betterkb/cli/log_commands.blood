@@ -1,0 +1,296 @@
+namespace betterkb
+
+// `betterkb analyze-logs` CLI: input expansion (file or export directory),
+// filters, section selection, human/JSON output and explicit exit codes.
+
+fn analyze_logs_usage() -> str {
+    let s = ""
+    s.push("usage: betterkb analyze-logs [OPTIONS] FILE_OR_DIR...\n\n")
+    s.push("Analyze merged/exported betterkb debug logs locally (never commit logs).\n")
+    s.push("Directories use betterkb-perf-merged.log or sorted *.log plus metrics.txt.\n\n")
+    s.push("Filters:\n")
+    s.push("  --since TS / --until TS      inclusive timestamp bound (YYYY-MM-DD[ HH:MM[:SS[.mmm]]])\n")
+    s.push("  --session N                  1-based session index\n")
+    s.push("  --lang CODE                  lines whose lang= field matches\n")
+    s.push("  --source NAME                line source (autocorrect, settings, perf, ...)\n")
+    s.push("  --gate NAME                  lines carrying gate=NAME\n")
+    s.push("  --only-changed               suppress identical repeated events per source/event\n")
+    s.push("  --section NAME               repeatable/comma: overview,autocorrect,settings,nextword,perf,errors\n")
+    s.push("  --top N                      max rows/examples/slowest samples (default 8)\n\n")
+    s.push("Output:\n")
+    s.push("  --json                       print deterministic JSON (schema ${kb.log_analysis.SCHEMA}) to stdout\n")
+    s.push("  --json FILE.json             write JSON to FILE.json (also --json=FILE, --json-out FILE)\n")
+    s.push("  --report-out FILE            write text report to FILE (stdout still gets report unless --json)\n")
+    s.push("  --input PATH                 add an input path (same as positional)\n")
+    s.push("  --help                       show this help\n\n")
+    s.push("Exit codes: 0 ok, 1 unreadable/malformed-only input or write failure, 2 usage/missing input.\n")
+    s
+}
+
+fn list_has(names: Vec<str>, needle: str) -> bool {
+    for name in names {
+        if name == needle {
+            return true
+        }
+    }
+    false
+}
+
+fn read_log_file(path: str, mut inputs: Vec<kb.log_analysis.LogInput>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("analyze-logs: cannot read input: ${path}")
+            return 2
+        }
+        std.Malformed { .. } => {
+            std.sys.Stdio.eprintln("analyze-logs: input is not valid UTF-8: ${path}")
+            return 1
+        }
+    }
+    inputs.push(kb.log_analysis.LogInput { label: path.clone(), text: text })
+    0
+}
+
+fn load_log_inputs(path: str, mut inputs: Vec<kb.log_analysis.LogInput>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let entries = std.sys.Fs.list(path) catch {
+        std.sys.IoError { .. } => return read_log_file(path, mut inputs)
+    }
+    let names: Vec<str> = []
+    for e in entries {
+        names.push(e.name.clone())
+    }
+    let selected: Vec<str> = []
+    if list_has(names.clone(), "betterkb-perf-merged.log") {
+        selected.push("betterkb-perf-merged.log")
+    } else {
+        for name in names.clone() {
+            if name.ends_with(".log") {
+                selected.push(name.clone())
+            }
+        }
+        if list_has(names.clone(), "metrics.txt") {
+            selected.push("metrics.txt")
+        }
+        if list_has(names.clone(), "core-metrics.txt") {
+            selected.push("core-metrics.txt")
+        }
+    }
+    if selected.is_empty() {
+        std.sys.Stdio.eprintln("analyze-logs: no log files found in directory: ${path}")
+        return 2
+    }
+    selected.sort()
+    for name in selected {
+        let full = std.path.join(path, name)
+        let rc = read_log_file(full, mut inputs)
+        if rc != 0 {
+            return rc
+        }
+    }
+    0
+}
+
+fn add_sections(mut sections: Vec<str>, raw: str) -> bool {
+    for part in raw.split(",") {
+        let canonical = kb.log_analysis.canonical_section(part)
+        if canonical.is_empty() {
+            return false
+        }
+        sections.push(canonical)
+    }
+    true
+}
+
+fn write_text_file(path: str, text: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    std.sys.Fs.write(path.clone(), std.bytes.of_str(text)) catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("analyze-logs: cannot write output: ${path}")
+            return 1
+        }
+    }
+    0
+}
+
+pub fn cmd_analyze_logs(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+    let filter = kb.log_analysis.default_filter()
+    let paths: Vec<str> = []
+    let sections: Vec<str> = []
+    let top: u64 = 8
+    let json_stdout = false
+    let json_out = ""
+    let report_out = ""
+    let i = mut_i + 1
+    while i < args.len() {
+        let arg = args[i].clone()
+        match arg.clone() {
+            "--help" | "-h" => {
+                out(analyze_logs_usage())?
+                return 0
+            }
+            "--input" => {
+                if i + 1 >= args.len() {
+                    std.sys.Stdio.eprintln("analyze-logs: missing value for --input")
+                    return 2
+                }
+                paths.push(args[i + 1].clone())
+                i += 2
+            }
+            "--section" | "--sections" => {
+                if i + 1 >= args.len() {
+                    std.sys.Stdio.eprintln("analyze-logs: missing value for ${arg}")
+                    return 2
+                }
+                if !add_sections(mut sections, args[i + 1].clone()) {
+                    std.sys.Stdio.eprintln("analyze-logs: unknown section: ${args[i + 1]}")
+                    return 2
+                }
+                i += 2
+            }
+            "--since" | "--until" => {
+                if i + 1 >= args.len() {
+                    std.sys.Stdio.eprintln("analyze-logs: missing value for ${arg}")
+                    return 2
+                }
+                let normalized = kb.log_analysis.normalize_ts_bound(args[i + 1].clone(), arg == "--until")
+                match normalized {
+                    .Some(ts) => {
+                        if arg == "--since" {
+                            filter.since = ts
+                        } else {
+                            filter.until = ts
+                        }
+                    }
+                    .None => {
+                        std.sys.Stdio.eprintln("analyze-logs: invalid timestamp for ${arg}: ${args[i + 1]}")
+                        return 2
+                    },
+                }
+                i += 2
+            }
+            "--session" => {
+                if i + 1 >= args.len() {
+                    std.sys.Stdio.eprintln("analyze-logs: missing value for --session")
+                    return 2
+                }
+                let parsed = kb.log_analysis.parse_u64_or(args[i + 1].clone(), 0)
+                if parsed == 0 {
+                    std.sys.Stdio.eprintln("analyze-logs: --session expects a positive integer")
+                    return 2
+                }
+                filter.has_session = true
+                filter.session = parsed
+                i += 2
+            }
+            "--lang" | "--source" | "--gate" => {
+                if i + 1 >= args.len() {
+                    std.sys.Stdio.eprintln("analyze-logs: missing value for ${arg}")
+                    return 2
+                }
+                let value = args[i + 1].clone()
+                if arg == "--lang" {
+                    filter.lang = value
+                } else if arg == "--source" {
+                    filter.source = value
+                } else {
+                    filter.gate = value
+                }
+                i += 2
+            }
+            "--top" => {
+                if i + 1 >= args.len() {
+                    std.sys.Stdio.eprintln("analyze-logs: missing value for --top")
+                    return 2
+                }
+                let parsed = kb.log_analysis.parse_u64_or(args[i + 1].clone(), 0)
+                if parsed == 0 {
+                    std.sys.Stdio.eprintln("analyze-logs: --top expects a positive integer")
+                    return 2
+                }
+                top = parsed
+                i += 2
+            }
+            "--only-changed" => {
+                filter.only_changed = true
+                i += 1
+            }
+            "--json" => {
+                let next = if i + 1 < args.len() { args[i + 1].clone() } else { "" }
+                if next == "-" {
+                    json_stdout = true
+                    i += 2
+                } else if !next.is_empty() && !next.starts_with("-") && next.ends_with(".json") {
+                    json_out = next
+                    i += 2
+                } else {
+                    json_stdout = true
+                    i += 1
+                }
+            }
+            "--json-out" => {
+                if i + 1 >= args.len() {
+                    std.sys.Stdio.eprintln("analyze-logs: missing value for --json-out")
+                    return 2
+                }
+                json_out = args[i + 1].clone()
+                i += 2
+            }
+            "--report-out" => {
+                if i + 1 >= args.len() {
+                    std.sys.Stdio.eprintln("analyze-logs: missing value for --report-out")
+                    return 2
+                }
+                report_out = args[i + 1].clone()
+                i += 2
+            }
+            _ => {
+                if arg.starts_with("--json=") {
+                    json_out = arg[7..].clone()
+                    i += 1
+                } else if arg.starts_with("--") {
+                    std.sys.Stdio.eprintln("analyze-logs: unknown option: ${arg}")
+                    out(analyze_logs_usage())?
+                    return 2
+                } else {
+                    paths.push(arg)
+                    i += 1
+                }
+            },
+        }
+    }
+    if paths.is_empty() {
+        out(analyze_logs_usage())?
+        return 2
+    }
+    let inputs: Vec<kb.log_analysis.LogInput> = []
+    for path in paths {
+        let rc = load_log_inputs(path, mut inputs)
+        if rc != 0 {
+            return rc
+        }
+    }
+    let analysis = kb.log_analysis.analyze_texts(inputs, filter)
+    let report = kb.log_analysis.report_text(analysis.clone(), sections.clone(), top)
+    if !report_out.is_empty() {
+        let rc = write_text_file(report_out, report.clone())
+        if rc != 0 {
+            return rc
+        }
+    }
+    if !json_out.is_empty() {
+        let payload = kb.log_analysis.report_json(analysis.clone(), sections.clone(), top)
+        let rc = write_text_file(json_out, payload)
+        if rc != 0 {
+            return rc
+        }
+    }
+    if json_stdout {
+        out(kb.log_analysis.report_json(analysis.clone(), sections, top))?
+    } else {
+        out(report)?
+    }
+    if analysis.overview.lines_valid == 0 && analysis.overview.malformed_lines > 0 {
+        std.sys.Stdio.eprintln("analyze-logs: no valid log lines (malformed=${analysis.overview.malformed_lines})")
+        return 1
+    }
+    0
+}

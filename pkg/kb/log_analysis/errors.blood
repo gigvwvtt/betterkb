@@ -1,0 +1,255 @@
+namespace kb.log_analysis
+
+// Warning/error/crash aggregation and anomaly derivation.
+
+pub struct Severity {
+    pub warn: bool,
+    pub error: bool,
+    pub fatal: bool,
+}
+
+pub struct ErrorRecord {
+    pub signature: str,
+    pub level: str,
+    pub count: u64,
+    pub first_ts: str,
+    pub last_ts: str,
+    pub file: str,
+    pub line: u64,
+    pub example: str,
+}
+
+pub struct ErrorsState {
+    pub warning_count: u64,
+    pub error_count: u64,
+    pub fatal_crashes: u64,
+    pub error_groups: Vec<ErrorRecord>,
+}
+
+pub fn new_errors() -> ErrorsState {
+    ErrorsState {
+        warning_count: 0,
+        error_count: 0,
+        fatal_crashes: 0,
+        error_groups: [],
+    }
+}
+
+pub fn line_severity(line: NormalizedLine) -> Severity {
+    let fatal_msg = line.message.contains("FATAL EXCEPTION")
+    let fatal = line.level_char == "F" || fatal_msg
+    let warn = line.level == "warn"
+    let error = line.level == "error" || fatal
+    Severity { warn: warn, error: error, fatal: fatal }
+}
+
+fn structured_signature(line: NormalizedLine) -> str {
+    let base = "${line.source}.${line.event}"
+    let gate = fstr(line.fields, "gate")
+    let result = fstr(line.fields, "result")
+    if !gate.is_empty() {
+        return "${base} gate=${gate}"
+    }
+    if !result.is_empty() {
+        return "${base} result=${result}"
+    }
+    base
+}
+
+fn record_group(mut e: ErrorsState, line: NormalizedLine, level: str, signature: str, example: str) {
+    let i: u64 = 0
+    while i < e.error_groups.len() {
+        if e.error_groups[i].signature == signature {
+            e.error_groups[i].count += 1
+            if !line.timestamp.is_empty() {
+                e.error_groups[i].last_ts = line.timestamp.clone()
+            }
+            if level == "error" {
+                e.error_groups[i].level = "error"
+            }
+            return
+        }
+        i += 1
+    }
+    e.error_groups.push(ErrorRecord {
+        signature: signature.clone(),
+        level: level.clone(),
+        count: 1,
+        first_ts: line.timestamp.clone(),
+        last_ts: line.timestamp.clone(),
+        file: line.file.clone(),
+        line: line.line,
+        example: truncate_chars(example, MAX_EXAMPLE_CHARS),
+    })
+}
+
+pub fn observe_errors(mut e: ErrorsState, line: NormalizedLine, sev: Severity) {
+    if !sev.warn && !sev.error {
+        return
+    }
+    if sev.fatal {
+        e.fatal_crashes += 1
+    }
+    if sev.warn {
+        e.warning_count += 1
+    }
+    if sev.error {
+        e.error_count += 1
+    }
+    let level = if sev.error { "error" } else { "warn" }
+    let sig = if !line.freeform && !line.source.is_empty() && !line.event.is_empty() {
+        structured_signature(line.clone())
+    } else {
+        error_signature(line.message.clone())
+    }
+    let example = if line.freeform { line.message.clone() } else { sig.clone() }
+    record_group(mut e, line, level, sig, example)
+}
+
+fn dropped_anomaly(dropped_total: u64, ring: u64) -> Option<AnomalyRecord> {
+    if dropped_total == 0 {
+        return .None
+    }
+    let metric = dropped_total - ring
+    .Some(AnomalyRecord {
+        code: "dropped_logs",
+        severity: "warn",
+        detail: "dropped=${dropped_total} (log_ring=${ring} metric=${metric})",
+    })
+}
+
+fn crash_anomaly(fatal_crashes: u64) -> Option<AnomalyRecord> {
+    if fatal_crashes >= 2 {
+        return .Some(AnomalyRecord {
+            code: "repeated_crash",
+            severity: "error",
+            detail: "fatal_crashes=${fatal_crashes}",
+        })
+    }
+    if fatal_crashes == 1 {
+        return .Some(AnomalyRecord {
+            code: "crash",
+            severity: "error",
+            detail: "fatal_crashes=1",
+        })
+    }
+    .None
+}
+
+fn worst_repeated(e: ErrorsState) -> Option<(u64, str)> {
+    let worst_count: u64 = 0
+    let worst_sig = ""
+    let i: u64 = 0
+    while i < e.error_groups.len() {
+        let g = e.error_groups[i].clone()
+        if g.count >= 3 && (g.count > worst_count || (g.count == worst_count && g.signature < worst_sig)) {
+            worst_count = g.count
+            worst_sig = g.signature
+        }
+        i += 1
+    }
+    if worst_count >= 3 {
+        return .Some((worst_count, worst_sig))
+    }
+    .None
+}
+
+pub fn build_anomalies(e: ErrorsState, dropped_total: u64, dropped_ring: u64, explicit_sessions: u64, lines_valid: u64, event_total: u64, malformed_lines: u64, regressions: u64) -> Vec<AnomalyRecord> {
+    let out: Vec<AnomalyRecord> = []
+    match dropped_anomaly(dropped_total, dropped_ring) {
+        .Some(a) => out.push(a),
+        .None => {},
+    }
+    match crash_anomaly(e.fatal_crashes) {
+        .Some(a) => out.push(a),
+        .None => {},
+    }
+    match worst_repeated(e.clone()) {
+        .Some(pair) => out.push(AnomalyRecord {
+            code: "repeated_errors",
+            severity: "warn",
+            detail: "count=${pair.0} signature=${pair.1}",
+        }),
+        .None => {},
+    }
+    if explicit_sessions == 0 && (lines_valid > 0 || event_total > 0) {
+        out.push(AnomalyRecord {
+            code: "missing_sessions",
+            severity: "warn",
+            detail: "events=${event_total} but no session.start header",
+        })
+    }
+    if malformed_lines > 0 {
+        out.push(AnomalyRecord {
+            code: "malformed_lines",
+            severity: "warn",
+            detail: "malformed=${malformed_lines}",
+        })
+    }
+    if regressions > 0 {
+        out.push(AnomalyRecord {
+            code: "timestamp_regressions",
+            severity: "warn",
+            detail: "regressions=${regressions} (rotated/out-of-order input)",
+        })
+    }
+    out
+}
+
+fn sorted_errors(records: Vec<ErrorRecord>) -> Vec<ErrorRecord> {
+    let out = records.clone()
+    out.sort_by { a, b =>
+        if a.count != b.count {
+            if a.count > b.count { .Less } else { .Greater }
+        } else {
+            std.text.cmp(a.signature, b.signature)
+        }
+    }
+    out
+}
+
+pub fn errors_text(e: ErrorsState, limit: u64) -> str {
+    let out = ""
+    out.push("  warnings=${e.warning_count} errors=${e.error_count} fatal_crashes=${e.fatal_crashes} groups=${e.error_groups.len()}\n")
+    let groups = sorted_errors(e.error_groups.clone())
+    if groups.is_empty() {
+        out.push("    none\n")
+        return out
+    }
+    let i: u64 = 0
+    while i < groups.len() && i < limit {
+        let g = groups[i].clone()
+        out.push("    x${g.count} [${g.level}] ${g.signature} first=${g.first_ts} ${g.file}:${g.line}\n")
+        i += 1
+    }
+    out
+}
+
+pub fn errors_json(mut w: std.json.Writer, e: ErrorsState, limit: u64) {
+    w.key("errors")
+    w.begin_object()
+    w.field_u64("warnings", e.warning_count)
+    w.field_u64("errors", e.error_count)
+    w.field_u64("fatal_crashes", e.fatal_crashes)
+    w.field_u64("groups", e.error_groups.len())
+    w.key("groups_list")
+    w.begin_array()
+    let groups = sorted_errors(e.error_groups.clone())
+    let i: u64 = 0
+    while i < groups.len() && i < limit {
+        let g = groups[i].clone()
+        w.begin_object()
+        w.field_str("signature", g.signature)
+        w.field_str("level", g.level)
+        w.field_u64("count", g.count)
+        w.field_str("first_ts", g.first_ts)
+        w.field_str("last_ts", g.last_ts)
+        w.field_str("file", g.file)
+        w.field_u64("line", g.line)
+        w.field_str("example", g.example)
+        w.end_object()
+        i += 1
+    }
+    w.end_array()
+    w.end_object()
+}

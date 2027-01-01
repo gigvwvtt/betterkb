@@ -1,0 +1,206 @@
+namespace kb.log_analysis
+
+// Settings/UI accumulator for betterkb.state and final/variant/profile/share
+// flow events: transitions, toggles, quick actions, dictionary swipes, share
+// warnings, previews and license/profile records.
+
+pub struct UiEventRecord {
+    pub timestamp: str,
+    pub file: str,
+    pub line: u64,
+    pub source: str,
+    pub event: str,
+    pub fields: Map<str, str>,
+}
+
+pub struct SettingsState {
+    pub state_event_counts: Map<str, u64>,
+    pub theme_transitions: Map<str, u64>,
+    pub language_transitions: Map<str, u64>,
+    pub setting_changes: Map<str, u64>,
+    pub ui_event_counts: Map<str, u64>,
+    pub share_warning_results: Map<str, u64>,
+    pub quick_preview_actions: Map<str, u64>,
+    pub dictionary_swipes: Map<str, u64>,
+    pub state_records: Vec<UiEventRecord>,
+    pub ui_records: Vec<UiEventRecord>,
+}
+
+pub fn new_settings() -> SettingsState {
+    SettingsState {
+        state_event_counts: Map.new(),
+        theme_transitions: Map.new(),
+        language_transitions: Map.new(),
+        setting_changes: Map.new(),
+        ui_event_counts: Map.new(),
+        share_warning_results: Map.new(),
+        quick_preview_actions: Map.new(),
+        dictionary_swipes: Map.new(),
+        state_records: [],
+        ui_records: [],
+    }
+}
+
+fn make_ui_record(line: NormalizedLine) -> UiEventRecord {
+    UiEventRecord {
+        timestamp: line.timestamp.clone(),
+        file: line.file.clone(),
+        line: line.line,
+        source: line.source.clone(),
+        event: line.event.clone(),
+        fields: line.fields.clone(),
+    }
+}
+
+pub fn settings_state_observe(mut s: SettingsState, line: NormalizedLine) {
+    bump_count(mut s.state_event_counts, line.event.clone())
+    s.state_records.push(make_ui_record(line.clone()))
+    let fields = line.fields
+    match line.event.clone() {
+        "theme.change" => {
+            let from = fstr(fields, "from")
+            let to = fstr(fields, "to")
+            bump_count(mut s.theme_transitions, "${from}->${to}")
+        }
+        "language.change" => {
+            let from = fstr(fields, "from")
+            let to = fstr(fields, "to")
+            bump_count(mut s.language_transitions, "${from}->${to}")
+        }
+        "setting.change" => {
+            let key = fstr(fields, "key")
+            let value = fstr(fields, "value")
+            bump_count(mut s.setting_changes, "${key}=${value}")
+        }
+        _ => {},
+    }
+}
+
+fn event_tail2(event: str) -> str {
+    let parts = event.split(".")
+    let n = parts.len()
+    if n >= 2 {
+        return "${parts[n - 2]}.${parts[n - 1]}"
+    }
+    event.clone()
+}
+
+pub fn settings_ui_observe(mut s: SettingsState, line: NormalizedLine) {
+    let key = if line.event.starts_with("variant.") {
+        line.event.clone()
+    } else {
+        "${line.source}.${line.event}"
+    }
+    bump_count(mut s.ui_event_counts, key)
+    let fields = line.fields
+    match event_tail2(line.event.clone()) {
+        "share.warning" => {
+            let kind = fstr(fields, "kind")
+            let result = fstr(fields, "result")
+            bump_count(mut s.share_warning_results, "${kind}/${result}")
+        }
+        "preview.open" => {
+            bump_count(mut s.quick_preview_actions, fstr(fields, "action"))
+        }
+        "dictionary.swipe" => {
+            let from = fstr(fields, "from")
+            let to = fstr(fields, "to")
+            bump_count(mut s.dictionary_swipes, "${from}->${to}")
+        }
+        _ => {},
+    }
+    s.ui_records.push(make_ui_record(line))
+}
+
+pub fn settings_text(s: SettingsState, limit: u64) -> str {
+    let out = ""
+    out.push("  state events: ${format_count_map(s.state_event_counts, limit)}\n")
+    out.push("  theme changes: ${format_count_map(s.theme_transitions, limit)}\n")
+    out.push("  language changes: ${format_count_map(s.language_transitions, limit)}\n")
+    out.push("  setting changes: ${format_count_map(s.setting_changes, limit)}\n")
+    out.push("  ui events: ${format_count_map(s.ui_event_counts, limit)}\n")
+    out.push("  quick preview actions: ${format_count_map(s.quick_preview_actions, limit)}\n")
+    out.push("  share warnings: ${format_count_map(s.share_warning_results, limit)}\n")
+    out.push("  dictionary swipes: ${format_count_map(s.dictionary_swipes, limit)}\n")
+    out.push("  state event records (top ${limit}):\n")
+    append_ui_records(mut out, s.state_records.clone(), limit)
+    out.push("  ui event records (top ${limit}):\n")
+    append_ui_records(mut out, s.ui_records.clone(), limit)
+    out
+}
+
+fn format_fields(fields: Map<str, str>, limit: u64) -> str {
+    let keys = fields.keys()
+    keys.sort()
+    let out = ""
+    let i: u64 = 0
+    while i < keys.len() && i < limit {
+        if i > 0 {
+            out.push(" ")
+        }
+        let k = keys[i].clone()
+        out.push("${k}=${fields.lookup(k) ?? ""}")
+        i += 1
+    }
+    if keys.len() > limit {
+        out.push(" ...")
+    }
+    out
+}
+
+fn append_ui_records(mut out: str, records: Vec<UiEventRecord>, limit: u64) {
+    if records.is_empty() {
+        out.push("    none\n")
+        return
+    }
+    let i: u64 = 0
+    while i < records.len() && i < limit {
+        let r = records[i].clone()
+        out.push("    ${r.timestamp} ${r.file}:${r.line} ${r.source}.${r.event} ${format_fields(r.fields, 5)}\n")
+        i += 1
+    }
+    if records.len() > limit {
+        out.push("    ... ${records.len() - limit} more\n")
+    }
+}
+
+fn write_ui_record(mut w: std.json.Writer, r: UiEventRecord) {
+    w.begin_object()
+    w.field_str("timestamp", r.timestamp)
+    w.field_str("file", r.file)
+    w.field_u64("line", r.line)
+    w.field_str("source", r.source)
+    w.field_str("event", r.event)
+    json_str_map(mut w, "fields", r.fields)
+    w.end_object()
+}
+
+pub fn settings_json(mut w: std.json.Writer, s: SettingsState, limit: u64) {
+    w.key("settings")
+    w.begin_object()
+    json_count_map(mut w, "state_events", s.state_event_counts)
+    json_count_map(mut w, "theme_transitions", s.theme_transitions)
+    json_count_map(mut w, "language_transitions", s.language_transitions)
+    json_count_map(mut w, "setting_changes", s.setting_changes)
+    json_count_map(mut w, "ui_events", s.ui_event_counts)
+    json_count_map(mut w, "share_warnings", s.share_warning_results)
+    json_count_map(mut w, "quick_preview_actions", s.quick_preview_actions)
+    json_count_map(mut w, "dictionary_swipes", s.dictionary_swipes)
+    w.key("state_records")
+    w.begin_array()
+    let si: u64 = 0
+    while si < s.state_records.len() && si < limit {
+        write_ui_record(mut w, s.state_records[si].clone())
+        si += 1
+    }
+    w.end_array()
+    w.key("ui_records")
+    w.begin_array()
+    let ui: u64 = 0
+    while ui < s.ui_records.len() && ui < limit {
+        write_ui_record(mut w, s.ui_records[ui].clone())
+        ui += 1
+    }
+    w.end_array()
+    w.end_object()
+}

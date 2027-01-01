@@ -1,0 +1,628 @@
+namespace kb.log_analysis
+
+// Autocorrect accumulator: decisions, accepted corrections with calibration
+// evidence, rejected gate aggregates, calibration records, user-fixed words
+// and commit corrections.
+
+pub struct CorrectionRecord {
+    pub timestamp: str,
+    pub file: str,
+    pub line: u64,
+    pub lang: str,
+    pub typed: str,
+    pub cand: str,
+    pub to: str,
+    pub gate: str,
+    pub accepted: bool,
+    pub blocked: bool,
+    pub known: bool,
+    pub typed_count: u64,
+    pub maxd: u64,
+    pub cand_count: u64,
+    pub cost: u64,
+    pub has_evidence: bool,
+    pub evidence: f64,
+    pub has_confidence: bool,
+    pub confidence: f64,
+    pub has_margin: bool,
+    pub margin: f64,
+    pub cands: str,
+    pub source_event: str,
+}
+
+pub struct CalibrationRecord {
+    pub timestamp: str,
+    pub file: str,
+    pub line: u64,
+    pub lang: str,
+    pub typed: str,
+    pub cand: str,
+    pub bucket: str,
+    pub known: bool,
+    pub evidence: f64,
+    pub evidence_floor: f64,
+    pub confidence: f64,
+    pub confidence_floor: f64,
+    pub runner: str,
+    pub has_runner: bool,
+    pub margin: f64,
+    pub margin_floor: f64,
+    pub accepted: bool,
+    pub has_accepted: bool,
+    pub edit_cost: u64,
+    pub spatial_cost: f64,
+    pub class_cost: f64,
+}
+
+pub struct CommitRecord {
+    pub timestamp: str,
+    pub file: str,
+    pub line: u64,
+    pub lang: str,
+    pub typed: str,
+    pub from: str,
+    pub to: str,
+    pub trigger: str,
+    pub count: u64,
+    pub text_len: u64,
+    pub cands: str,
+}
+
+pub struct UserFixedRecord {
+    pub word: str,
+    pub lang: str,
+    pub events: u64,
+    pub max_count: u64,
+    pub last_timestamp: str,
+    pub file: str,
+    pub line: u64,
+}
+
+pub struct AutocorrectState {
+    pub decisions: Vec<CorrectionRecord>,
+    pub accepted: u64,
+    pub rejected: u64,
+    pub calibration_records: Vec<CalibrationRecord>,
+    pub calibration_count: u64,
+    pub calibration_accepted_count: u64,
+    pub commit_records: Vec<CommitRecord>,
+    pub commit_count: u64,
+    pub commit_autocorrect_count: u64,
+    pub user_fixed: Vec<UserFixedRecord>,
+    pub user_fixed_events: u64,
+    pub known_user_records: Vec<CorrectionRecord>,
+    pub known_user_count: u64,
+}
+
+pub fn new_autocorrect() -> AutocorrectState {
+    AutocorrectState {
+        decisions: [],
+        accepted: 0,
+        rejected: 0,
+        calibration_records: [],
+        calibration_count: 0,
+        calibration_accepted_count: 0,
+        commit_records: [],
+        commit_count: 0,
+        commit_autocorrect_count: 0,
+        user_fixed: [],
+        user_fixed_events: 0,
+        known_user_records: [],
+        known_user_count: 0,
+    }
+}
+
+fn latest_calibration(s: AutocorrectState, lang: str, typed: str, cand: str) -> Option<CalibrationRecord> {
+    let i = s.calibration_records.len()
+    while i > 0 {
+        i -= 1
+        let r = s.calibration_records[i].clone()
+        if r.lang == lang && r.typed == typed && r.cand == cand {
+            return .Some(r)
+        }
+    }
+    .None
+}
+
+pub fn observe_decision(mut s: AutocorrectState, line: NormalizedLine) {
+    let fields = line.fields
+    let cand = fstr(fields, "cand")
+    let rec = CorrectionRecord {
+        timestamp: line.timestamp.clone(),
+        file: line.file.clone(),
+        line: line.line,
+        lang: fstr(fields, "lang"),
+        typed: fstr(fields, "typed"),
+        cand: cand.clone(),
+        to: cand,
+        gate: fstr(fields, "gate"),
+        accepted: fbool(fields, "accepted"),
+        blocked: fu64(fields, "blocked") > 0,
+        known: fbool(fields, "known"),
+        typed_count: fu64(fields, "typed_count"),
+        maxd: fu64(fields, "maxd"),
+        cand_count: fu64(fields, "cand_count"),
+        cost: fu64(fields, "cost"),
+        has_evidence: false,
+        evidence: 0.0,
+        has_confidence: false,
+        confidence: 0.0,
+        has_margin: false,
+        margin: 0.0,
+        cands: fstr(fields, "cands"),
+        source_event: "autocorrect.decision",
+    }
+    match latest_calibration(s, rec.lang.clone(), rec.typed.clone(), rec.cand.clone()) {
+        .Some(cal) => {
+            rec.has_evidence = true
+            rec.evidence = cal.evidence
+            rec.has_confidence = true
+            rec.confidence = cal.confidence
+            rec.has_margin = true
+            rec.margin = cal.margin
+        }
+        .None => {},
+    }
+    if rec.accepted {
+        s.accepted += 1
+    } else {
+        s.rejected += 1
+    }
+    if rec.gate == "known_user" {
+        s.known_user_count += 1
+        s.known_user_records.push(rec.clone())
+    }
+    s.decisions.push(rec)
+}
+
+fn field_present(fields: Map<str, str>, key: str) -> bool {
+    match fields.lookup(key) {
+        .Some(_) => true,
+        .None => false,
+    }
+}
+
+pub fn observe_calibration(mut s: AutocorrectState, line: NormalizedLine) {
+    let fields = line.fields
+    let has_accepted = field_present(fields, "accepted")
+    let accepted = fbool(fields, "accepted")
+    let rec = CalibrationRecord {
+        timestamp: line.timestamp.clone(),
+        file: line.file.clone(),
+        line: line.line,
+        lang: fstr(fields, "lang"),
+        typed: fstr(fields, "typed"),
+        cand: fstr(fields, "cand"),
+        bucket: fstr(fields, "bucket"),
+        known: fbool(fields, "known"),
+        evidence: ff64(fields, "evidence"),
+        evidence_floor: ff64(fields, "evidence_floor"),
+        confidence: ff64(fields, "confidence"),
+        confidence_floor: ff64(fields, "confidence_floor"),
+        runner: fstr(fields, "runner"),
+        has_runner: fbool(fields, "has_runner"),
+        margin: ff64(fields, "margin"),
+        margin_floor: ff64(fields, "margin_floor"),
+        accepted: accepted,
+        has_accepted: has_accepted,
+        edit_cost: fu64(fields, "edit_cost"),
+        spatial_cost: ff64(fields, "spatial_cost"),
+        class_cost: ff64(fields, "class_cost"),
+    }
+    if has_accepted && accepted {
+        s.calibration_accepted_count += 1
+    }
+    s.calibration_count += 1
+    s.calibration_records.push(rec)
+}
+
+pub fn observe_commit(mut s: AutocorrectState, line: NormalizedLine) {
+    let fields = line.fields
+    let autocorrect = fbool(fields, "autocorrect")
+    s.commit_count += 1
+    if !autocorrect {
+        return
+    }
+    s.commit_autocorrect_count += 1
+    s.commit_records.push(CommitRecord {
+        timestamp: line.timestamp.clone(),
+        file: line.file.clone(),
+        line: line.line,
+        lang: fstr(fields, "lang"),
+        typed: fstr(fields, "typed"),
+        from: fstr(fields, "from"),
+        to: fstr(fields, "to"),
+        trigger: fstr(fields, "trigger"),
+        count: fu64(fields, "count"),
+        text_len: fu64(fields, "text_len"),
+        cands: fstr(fields, "cands"),
+    })
+}
+
+pub fn observe_user_fixed(mut s: AutocorrectState, line: NormalizedLine) {
+    let fields = line.fields
+    let word = fstr(fields, "word")
+    let lang = fstr(fields, "lang")
+    let count = fu64(fields, "count")
+    s.user_fixed_events += 1
+    let found: i64 = -1
+    let i: u64 = 0
+    while i < s.user_fixed.len() {
+        if s.user_fixed[i].word == word && s.user_fixed[i].lang == lang {
+            found = i.to_i64()
+            break
+        }
+        i += 1
+    }
+    if found >= 0 {
+        let ui = found.to_u64()
+        s.user_fixed[ui].events += 1
+        if count > s.user_fixed[ui].max_count {
+            s.user_fixed[ui].max_count = count
+        }
+        s.user_fixed[ui].last_timestamp = line.timestamp.clone()
+        s.user_fixed[ui].file = line.file.clone()
+        s.user_fixed[ui].line = line.line
+        return
+    }
+    s.user_fixed.push(UserFixedRecord {
+        word: word,
+        lang: lang,
+        events: 1,
+        max_count: count,
+        last_timestamp: line.timestamp.clone(),
+        file: line.file.clone(),
+        line: line.line,
+    })
+}
+
+pub struct GateAgg {
+    pub gate: str,
+    pub count: u64,
+    pub examples: Vec<CorrectionRecord>,
+}
+
+pub fn rejected_gate_aggs(s: AutocorrectState) -> Vec<GateAgg> {
+    let out: Vec<GateAgg> = []
+    let i: u64 = 0
+    while i < s.decisions.len() {
+        let r = s.decisions[i].clone()
+        if !r.accepted {
+            let found: i64 = -1
+            let j: u64 = 0
+            while j < out.len() {
+                if out[j].gate == r.gate {
+                    found = j.to_i64()
+                    break
+                }
+                j += 1
+            }
+            if found >= 0 {
+                let uj = found.to_u64()
+                out[uj].count += 1
+                if out[uj].examples.len() < MAX_GATE_EXAMPLES {
+                    out[uj].examples.push(r)
+                }
+            } else {
+                let examples: Vec<CorrectionRecord> = []
+                examples.push(r.clone())
+                out.push(GateAgg {
+                    gate: r.gate,
+                    count: 1,
+                    examples: examples,
+                })
+            }
+        }
+        i += 1
+    }
+    out.sort_by { a, b =>
+        if a.count != b.count {
+            if a.count > b.count { .Less } else { .Greater }
+        } else {
+            std.text.cmp(a.gate, b.gate)
+        }
+    }
+    out
+}
+
+fn sorted_user_fixed(records: Vec<UserFixedRecord>) -> Vec<UserFixedRecord> {
+    let out = records.clone()
+    out.sort_by { a, b =>
+        if a.events != b.events {
+            if a.events > b.events { .Less } else { .Greater }
+        } else if a.word != b.word {
+            std.text.cmp(a.word, b.word)
+        } else {
+            std.text.cmp(a.lang, b.lang)
+        }
+    }
+    out
+}
+
+fn calibration_floats(s: AutocorrectState) -> (FloatSummary, FloatSummary, FloatSummary) {
+    let ev: Vec<f64> = []
+    let conf: Vec<f64> = []
+    let margin: Vec<f64> = []
+    let i: u64 = 0
+    while i < s.calibration_records.len() {
+        let c = s.calibration_records[i].clone()
+        ev.push(c.evidence)
+        conf.push(c.confidence)
+        if c.margin > 0.0 {
+            margin.push(c.margin)
+        }
+        i += 1
+    }
+    (float_summary(ev), float_summary(conf), float_summary(margin))
+}
+
+pub fn autocorrect_text(a: AutocorrectState, limit: u64) -> str {
+    let out = ""
+    out.push("  decisions: total=${a.decisions.len()} accepted=${a.accepted} rejected=${a.rejected} user_fixed_events=${a.user_fixed_events} known_user=${a.known_user_count}\n")
+    out.push("  accepted corrections (top ${limit}):\n")
+    let shown: u64 = 0
+    let i: u64 = 0
+    while i < a.decisions.len() && shown < limit {
+        let r = a.decisions[i].clone()
+        if r.accepted {
+            out.push("    ${r.timestamp} ${r.file}:${r.line} [${r.lang}] ${r.typed} -> ${r.to} cost=${r.cost} gate=${r.gate}")
+            if r.has_evidence {
+                out.push(" evidence=${fnum(r.evidence)}")
+            }
+            if r.has_confidence {
+                out.push(" confidence=${fnum(r.confidence)}")
+            }
+            out.push("\n")
+            shown += 1
+        }
+        i += 1
+    }
+    if shown == 0 {
+        out.push("    none\n")
+    }
+    out.push("  rejected/kept by gate (top ${limit}):\n")
+    let aggs = rejected_gate_aggs(a.clone())
+    if aggs.is_empty() {
+        out.push("    none\n")
+    }
+    let gi: u64 = 0
+    while gi < aggs.len() && gi < limit {
+        let g = aggs[gi].clone()
+        out.push("    ${pad(g.gate, 20)} ${g.count}")
+        if !g.examples.is_empty() {
+            let ex = g.examples[0].clone()
+            out.push("  e.g. ${ex.typed} -> ${ex.cand} @${ex.file}:${ex.line}")
+        }
+        out.push("\n")
+        gi += 1
+    }
+    let sums = calibration_floats(a.clone())
+    out.push("  calibration: events=${a.calibration_count} accepted=${a.calibration_accepted_count}")
+    if sums.0.count > 0 {
+        out.push(" evidence_avg=${fnum(sums.0.avg)} [${fnum(sums.0.min)}..${fnum(sums.0.max)}]")
+    }
+    if sums.1.count > 0 {
+        out.push(" confidence_avg=${fnum(sums.1.avg)} [${fnum(sums.1.min)}..${fnum(sums.1.max)}]")
+    }
+    if sums.2.count > 0 {
+        out.push(" margin_avg=${fnum(sums.2.avg)}")
+    }
+    out.push("\n")
+    out.push("  calibration decisions (top ${limit}):\n")
+    let shown_c: u64 = 0
+    i = 0
+    while i < a.calibration_records.len() && shown_c < limit {
+        let c = a.calibration_records[i].clone()
+        out.push("    ${c.timestamp} ${c.file}:${c.line} [${c.lang}] ${c.typed} -> ${c.cand} accepted=${c.accepted} evidence=${fnum(c.evidence)}/${fnum(c.evidence_floor)} confidence=${fnum(c.confidence)}/${fnum(c.confidence_floor)} margin=${fnum(c.margin)} bucket=${c.bucket} runner=${c.runner}\n")
+        shown_c += 1
+        i += 1
+    }
+    if shown_c == 0 {
+        out.push("    none\n")
+    }
+    out.push("  user_fixed (top ${limit}):\n")
+    let users = sorted_user_fixed(a.user_fixed.clone())
+    if users.is_empty() {
+        out.push("    none\n")
+    }
+    let ui: u64 = 0
+    while ui < users.len() && ui < limit {
+        let u = users[ui].clone()
+        out.push("    ${u.word} [${u.lang}] events=${u.events} max_count=${u.max_count} at ${u.last_timestamp} ${u.file}:${u.line}\n")
+        ui += 1
+    }
+    out.push("  known_user: count=${a.known_user_count}\n")
+    let ki: u64 = 0
+    while ki < a.known_user_records.len() && ki < limit {
+        let k = a.known_user_records[ki].clone()
+        out.push("    ${k.timestamp} ${k.file}:${k.line} [${k.lang}] ${k.typed} -> ${k.cand} gate=${k.gate}\n")
+        ki += 1
+    }
+    out.push("  commits: total=${a.commit_count} autocorrected=${a.commit_autocorrect_count}\n")
+    let ci: u64 = 0
+    while ci < a.commit_records.len() && ci < limit {
+        let c = a.commit_records[ci].clone()
+        out.push("    ${c.timestamp} ${c.file}:${c.line} [${c.lang}] ${c.typed} from=${c.from} to=${c.to} trigger=${c.trigger} cands=${c.cands}\n")
+        ci += 1
+    }
+    out
+}
+
+fn write_correction(mut w: std.json.Writer, r: CorrectionRecord) {
+    w.begin_object()
+    w.field_str("timestamp", r.timestamp)
+    w.field_str("file", r.file)
+    w.field_u64("line", r.line)
+    w.field_str("lang", r.lang)
+    w.field_str("typed", r.typed)
+    w.field_str("to", r.to)
+    w.field_str("cand", r.cand)
+    w.field_str("gate", r.gate)
+    w.field_bool("accepted", r.accepted)
+    w.field_bool("blocked", r.blocked)
+    w.field_bool("known", r.known)
+    w.field_u64("typed_count", r.typed_count)
+    w.field_u64("maxd", r.maxd)
+    w.field_u64("cand_count", r.cand_count)
+    w.field_u64("cost", r.cost)
+    w.field_bool("has_evidence", r.has_evidence)
+    w.field_f64("evidence", r.evidence)
+    w.field_bool("has_confidence", r.has_confidence)
+    w.field_f64("confidence", r.confidence)
+    w.field_bool("has_margin", r.has_margin)
+    w.field_f64("margin", r.margin)
+    w.field_str("cands", r.cands)
+    w.field_str("source_event", r.source_event)
+    w.end_object()
+}
+
+fn write_calibration(mut w: std.json.Writer, c: CalibrationRecord) {
+    w.begin_object()
+    w.field_str("timestamp", c.timestamp)
+    w.field_str("file", c.file)
+    w.field_u64("line", c.line)
+    w.field_str("lang", c.lang)
+    w.field_str("typed", c.typed)
+    w.field_str("cand", c.cand)
+    w.field_str("bucket", c.bucket)
+    w.field_bool("known", c.known)
+    w.field_f64("evidence", c.evidence)
+    w.field_f64("evidence_floor", c.evidence_floor)
+    w.field_f64("confidence", c.confidence)
+    w.field_f64("confidence_floor", c.confidence_floor)
+    w.field_f64("margin", c.margin)
+    w.field_f64("margin_floor", c.margin_floor)
+    w.field_str("runner", c.runner)
+    w.field_bool("has_runner", c.has_runner)
+    w.field_bool("has_accepted", c.has_accepted)
+    w.field_bool("accepted", c.accepted)
+    w.field_u64("edit_cost", c.edit_cost)
+    w.field_f64("spatial_cost", c.spatial_cost)
+    w.field_f64("class_cost", c.class_cost)
+    w.end_object()
+}
+
+fn write_commit(mut w: std.json.Writer, c: CommitRecord) {
+    w.begin_object()
+    w.field_str("timestamp", c.timestamp)
+    w.field_str("file", c.file)
+    w.field_u64("line", c.line)
+    w.field_str("lang", c.lang)
+    w.field_str("typed", c.typed)
+    w.field_str("from", c.from)
+    w.field_str("to", c.to)
+    w.field_str("trigger", c.trigger)
+    w.field_u64("count", c.count)
+    w.field_u64("text_len", c.text_len)
+    w.field_str("cands", c.cands)
+    w.end_object()
+}
+
+fn write_float_summary(mut w: std.json.Writer, key: str, s: FloatSummary) {
+    w.key(key)
+    w.begin_object()
+    w.field_u64("count", s.count)
+    w.field_f64("min", s.min)
+    w.field_f64("max", s.max)
+    w.field_f64("avg", s.avg)
+    w.end_object()
+}
+
+pub fn autocorrect_json(mut w: std.json.Writer, s: AutocorrectState, limit: u64) {
+    w.key("autocorrect")
+    w.begin_object()
+    w.field_u64("decisions_total", s.decisions.len())
+    w.field_u64("accepted", s.accepted)
+    w.field_u64("rejected", s.rejected)
+    w.field_u64("known_user", s.known_user_count)
+    w.field_u64("user_fixed_events", s.user_fixed_events)
+    w.key("corrections")
+    w.begin_array()
+    let shown: u64 = 0
+    let i: u64 = 0
+    while i < s.decisions.len() && shown < limit {
+        let r = s.decisions[i].clone()
+        if r.accepted {
+            write_correction(mut w, r)
+            shown += 1
+        }
+        i += 1
+    }
+    w.end_array()
+    w.key("rejected_gates")
+    w.begin_array()
+    let aggs = rejected_gate_aggs(s.clone())
+    let gi: u64 = 0
+    while gi < aggs.len() && gi < limit {
+        let g = aggs[gi].clone()
+        w.begin_object()
+        w.field_str("gate", g.gate)
+        w.field_u64("count", g.count)
+        w.key("examples")
+        w.begin_array()
+        for ex in g.examples {
+            write_correction(mut w, ex)
+        }
+        w.end_array()
+        w.end_object()
+        gi += 1
+    }
+    w.end_array()
+    w.key("calibration")
+    w.begin_object()
+    w.field_u64("events", s.calibration_count)
+    w.field_u64("accepted", s.calibration_accepted_count)
+    let sums = calibration_floats(s.clone())
+    write_float_summary(mut w, "evidence", sums.0)
+    write_float_summary(mut w, "confidence", sums.1)
+    write_float_summary(mut w, "margin", sums.2)
+    w.key("decisions")
+    w.begin_array()
+    let ci: u64 = 0
+    while ci < s.calibration_records.len() && ci < limit {
+        write_calibration(mut w, s.calibration_records[ci].clone())
+        ci += 1
+    }
+    w.end_array()
+    w.end_object()
+    w.key("user_fixed")
+    w.begin_array()
+    let users = sorted_user_fixed(s.user_fixed.clone())
+    let ui: u64 = 0
+    while ui < users.len() && ui < limit {
+        let u = users[ui].clone()
+        w.begin_object()
+        w.field_str("word", u.word)
+        w.field_str("lang", u.lang)
+        w.field_u64("events", u.events)
+        w.field_u64("max_count", u.max_count)
+        w.field_str("last_timestamp", u.last_timestamp)
+        w.field_str("file", u.file)
+        w.field_u64("line", u.line)
+        w.end_object()
+        ui += 1
+    }
+    w.end_array()
+    w.key("known_user_records")
+    w.begin_array()
+    let ki: u64 = 0
+    while ki < s.known_user_records.len() && ki < limit {
+        write_correction(mut w, s.known_user_records[ki].clone())
+        ki += 1
+    }
+    w.end_array()
+    w.key("commits")
+    w.begin_object()
+    w.field_u64("total", s.commit_count)
+    w.field_u64("autocorrected", s.commit_autocorrect_count)
+    w.key("corrections")
+    w.begin_array()
+    let cmi: u64 = 0
+    while cmi < s.commit_records.len() && cmi < limit {
+        write_commit(mut w, s.commit_records[cmi].clone())
+        cmi += 1
+    }
+    w.end_array()
+    w.end_object()
+    w.end_object()
+}

@@ -237,8 +237,9 @@ JNI-обёртка собирается с `jni.h` из sysroot NDK (не из J
 - Debug-логи на устройстве (`files/logs/betterkb-perf-YYYY-MM-DD.log`)
   забираются `python3 tools/pull_debug_logs.py --serial <id> --out betterkb-logs`;
   без `run-as` помогает debug-broadcast экспорт в external files dir, разбор —
-  `python3 tools/analyze_debug_logs.py --self-test` и `--input`; формат,
-  ротация, метрики и экспорт в [docs/logging.md](../docs/logging.md).
+  Blood-команда `./build/betterkb analyze-logs <file|dir>` (human/JSON,
+  фильтры и секции); формат, ротация, метрики и экспорт в
+  [docs/logging.md](../docs/logging.md).
 - `python3 tools/phone_e2e.py --serial <id> --scenario all` запускает
   `android_e2e.py` на телефоне с бэкапом `betterkb_ui.xml` и `state.txt` и
   восстановлением в `finally`; `--self-test` офлайн. Матрица покрытия:

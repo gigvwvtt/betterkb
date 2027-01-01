@@ -1,0 +1,423 @@
+namespace kb.log_analysis
+
+// Syntax-only parsing: logcat header/timestamp, field tokenizer and timestamp
+// helpers. Event classification is deliberately kept in normalize.blood.
+
+@derive(Copy, Eq)
+pub enum RawKind { Blank, Malformed, Parsed }
+
+pub struct RawLine {
+    pub kind: RawKind,
+    pub timestamp: str,
+    pub level_char: str,
+    pub tag: str,
+    pub message: str,
+}
+
+fn raw_blank() -> RawLine {
+    RawLine { kind: .Blank, timestamp: "", level_char: "", tag: "", message: "" }
+}
+
+fn raw_malformed(line: str) -> RawLine {
+    RawLine {
+        kind: .Malformed,
+        timestamp: "",
+        level_char: "",
+        tag: "",
+        message: truncate_chars(line, MAX_EXAMPLE_CHARS),
+    }
+}
+
+pub fn truncate_chars(s: str, max_chars: u64) -> str {
+    if kb.text.char_count(s) <= max_chars {
+        return s.clone()
+    }
+    kb.text.char_slice(s, 0, max_chars)
+}
+
+fn is_digit_byte(b: u8) -> bool {
+    b >= 48u8 && b <= 57u8
+}
+
+fn is_field_ws(b: u8) -> bool {
+    b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8
+}
+
+fn is_level_char(b: u8) -> bool {
+    b == 68u8 || b == 73u8 || b == 87u8 || b == 69u8 || b == 70u8 || b == 86u8 || b == 65u8
+}
+
+fn byte_at(s: str, i: u64) -> u8 {
+    if i < s.len() {
+        return s.byte(i)
+    }
+    0u8
+}
+
+pub fn parse_fields(text: str) -> Map<str, str> {
+    let out: Map<str, str> = Map.new()
+    let n = text.len()
+    let i: u64 = 0
+    while i < n {
+        while i < n && is_field_ws(text.byte(i)) {
+            i += 1
+        }
+        if i >= n {
+            break
+        }
+        let key_start = i
+        while i < n && !is_field_ws(text.byte(i)) && text.byte(i) != 61u8 {
+            i += 1
+        }
+        if i >= n || text.byte(i) != 61u8 {
+            continue
+        }
+        let key = text[key_start..i].clone()
+        i += 1
+        if i >= n {
+            if !key.is_empty() {
+                out.insert(key, "")
+            }
+            break
+        }
+        if text.byte(i) == 34u8 {
+            i += 1
+            let value = ""
+            let seg = i
+            let closed = false
+            while i < n && !closed {
+                let b = text.byte(i)
+                match b {
+                    34u8 => {
+                        if i > seg {
+                            value.push(text[seg..i].clone())
+                        }
+                        i += 1
+                        closed = true
+                    }
+                    92u8 => {
+                        if i > seg {
+                            value.push(text[seg..i].clone())
+                        }
+                        if i + 1 < n {
+                            let nb = text.byte(i + 1)
+                            match nb {
+                                110u8 => value.push("\n"),
+                                114u8 => value.push("\r"),
+                                116u8 => value.push("\t"),
+                                34u8 => value.push("\""),
+                                92u8 => value.push("\\"),
+                                _ => value.push(std.text.from_scalar(nb.to_u32())),
+                            }
+                            i += 2
+                        } else {
+                            i += 1
+                        }
+                        seg = i
+                    }
+                    _ => i += 1,
+                }
+            }
+            if !closed && i > seg {
+                value.push(text[seg..i].clone())
+            }
+            if !key.is_empty() {
+                out.insert(key, value)
+            }
+        } else {
+            let val_start = i
+            while i < n && !is_field_ws(text.byte(i)) {
+                i += 1
+            }
+            if !key.is_empty() {
+                out.insert(key, text[val_start..i].clone())
+            }
+        }
+    }
+    out
+}
+
+fn all_digits(s: str, start: u64, count: u64) -> bool {
+    let i: u64 = 0
+    while i < count {
+        if !is_digit_byte(byte_at(s, start + i)) {
+            return false
+        }
+        i += 1
+    }
+    true
+}
+
+fn date_prefix_ok(s: str, length: u64) -> bool {
+    let enough = s.len() >= length
+    let date = all_digits(s.clone(), 0, 4)
+        && byte_at(s.clone(), 4) == 45u8
+        && all_digits(s.clone(), 5, 2)
+        && byte_at(s.clone(), 7) == 45u8
+        && all_digits(s.clone(), 8, 2)
+        && byte_at(s.clone(), 10) == 32u8
+    date && enough
+}
+
+fn time_prefix_ok(s: str, length: u64) -> bool {
+    let minute_ok = s.len() >= length
+        && date_prefix_ok(s.clone(), 16)
+        && all_digits(s.clone(), 11, 2)
+        && byte_at(s.clone(), 13) == 58u8
+        && all_digits(s.clone(), 14, 2)
+    minute_ok
+}
+
+fn second_prefix_ok(s: str, length: u64) -> bool {
+    let seconds_ok = s.len() >= length
+        && time_prefix_ok(s.clone(), 19)
+        && byte_at(s.clone(), 16) == 58u8
+        && all_digits(s.clone(), 17, 2)
+    seconds_ok
+}
+
+fn millis_prefix_ok(s: str, length: u64) -> bool {
+    s.len() >= 23
+        && second_prefix_ok(s.clone(), 23)
+        && byte_at(s.clone(), 19) == 46u8
+        && all_digits(s.clone(), 20, 3)
+        && s.len() >= length
+}
+
+fn shape_ok(s: str, length: u64) -> bool {
+    if length == 10 {
+        return date_prefix_ok(s, 10)
+    }
+    if length == 16 {
+        return time_prefix_ok(s.clone(), 16)
+    }
+    if length == 19 {
+        return second_prefix_ok(s.clone(), 19)
+    }
+    if length == 23 {
+        return millis_prefix_ok(s, 23)
+    }
+    false
+}
+
+pub fn normalize_ts_bound(raw: str, is_until: bool) -> Option<str> {
+    let trimmed = raw.trim().clone()
+    if trimmed.is_empty() {
+        return .None
+    }
+    let s = if trimmed.len() > 10 && byte_at(trimmed.clone(), 10) == 84u8 {
+        let t = trimmed[0..10].clone()
+        t.push(" ")
+        t.push(trimmed[11..].clone())
+        t
+    } else {
+        trimmed.clone()
+    }
+    if !shape_ok(s.clone(), s.len()) {
+        return .None
+    }
+    if s.len() == 10 {
+        let suffix = if is_until { " 23:59:59.999" } else { " 00:00:00.000" }
+        return .Some("${s}${suffix}")
+    }
+    if s.len() == 16 {
+        let suffix = if is_until { ":59.999" } else { ":00.000" }
+        return .Some("${s}${suffix}")
+    }
+    if s.len() == 19 {
+        let suffix = if is_until { ".999" } else { ".000" }
+        return .Some("${s}${suffix}")
+    }
+    if s.len() == 23 {
+        return .Some(s)
+    }
+    .None
+}
+
+fn digits_u64(s: str, start: u64, count: u64) -> u64 {
+    let v: u64 = 0
+    let i: u64 = 0
+    while i < count {
+        let b = byte_at(s, start + i)
+        if is_digit_byte(b) {
+            v = v * 10 + (b - 48u8).to_u64()
+        }
+        i += 1
+    }
+    v
+}
+
+fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let y2 = if m <= 2 { y - 1 } else { y }
+    let era = y2 / 400
+    let yoe = y2 - era * 400
+    let mp = if m > 2 { m - 3 } else { m + 9 }
+    let doy = (153 * mp + 2) / 5 + d - 1
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    era * 146097 + doe - 719468
+}
+
+pub fn ts_millis(ts: str) -> i64 {
+    if ts.len() < 19 {
+        return -1
+    }
+    let y = digits_u64(ts.clone(), 0, 4).to_i64()
+    let mo = digits_u64(ts.clone(), 5, 2).to_i64()
+    let d = digits_u64(ts.clone(), 8, 2).to_i64()
+    let h = digits_u64(ts.clone(), 11, 2).to_i64()
+    let mi = digits_u64(ts.clone(), 14, 2).to_i64()
+    let se = digits_u64(ts.clone(), 17, 2).to_i64()
+    let ms = if ts.len() >= 23 { digits_u64(ts, 20, 3).to_i64() } else { 0 }
+    let days = days_from_civil(y, mo, d)
+    ((days * 86400 + h * 3600 + mi * 60 + se) * 1000) + ms
+}
+
+fn parse_timestamp_prefix(line: str) -> Option<(str, u64)> {
+    if !second_prefix_ok(line.clone(), 19) {
+        return .None
+    }
+    let out = line[0..10].clone()
+    out.push(" ")
+    out.push(line[11..19].clone())
+    out.push(".")
+    let mut_i: u64 = 19
+    if line.len() > 19 && line.byte(19) == 46u8 {
+        mut_i = 20
+        let start_digits = mut_i
+        while mut_i < line.len() && is_digit_byte(line.byte(mut_i)) {
+            mut_i += 1
+        }
+        if mut_i == start_digits {
+            return .None
+        }
+        let count = mut_i - start_digits
+        out.push(std.text.from_scalar(line.byte(start_digits).to_u32()))
+        if count >= 2 {
+            out.push(std.text.from_scalar(line.byte(start_digits + 1).to_u32()))
+        } else {
+            out.push("0")
+        }
+        if count >= 3 {
+            out.push(std.text.from_scalar(line.byte(start_digits + 2).to_u32()))
+        } else {
+            out.push("0")
+        }
+        while mut_i < line.len() && is_digit_byte(line.byte(mut_i)) {
+            mut_i += 1
+        }
+    } else {
+        out.push("000")
+    }
+    .Some((out, mut_i))
+}
+
+fn first_token(message: str) -> str {
+    let i = message.find(" ") ?? message.len()
+    if i >= message.len() {
+        return message.clone()
+    }
+    message[0..i].clone()
+}
+
+/// Parse a raw line into a logcat header shell. Accepts timestamped lines,
+/// optional no-timestamp `D/tag: msg` lines, and unprefixed metric snapshot
+/// lines. Everything else is reported as malformed.
+pub fn parse_header(raw_line: str) -> RawLine {
+    let line = raw_line.trim().clone()
+    if line.is_empty() {
+        return raw_blank()
+    }
+    if line.starts_with("metric name=") {
+        return RawLine {
+            kind: .Parsed,
+            timestamp: "",
+            level_char: "",
+            tag: "metrics",
+            message: line,
+        }
+    }
+    let mut_i: u64 = 0
+    let ts = ""
+    match parse_timestamp_prefix(line.clone()) {
+        .Some(pair) => {
+            ts = pair.0
+            mut_i = pair.1
+        }
+        .None => {
+            let bare = line.len() >= 3 && is_level_char(line.byte(0)) && line.byte(1) == 47u8
+            if !bare {
+                return raw_malformed(line)
+            }
+        },
+    }
+    while mut_i < line.len() && is_field_ws(line.byte(mut_i)) {
+        mut_i += 1
+    }
+    let prefix_ok = mut_i + 2 < line.len() && is_level_char(line.byte(mut_i)) && line.byte(mut_i + 1) == 47u8
+    if !prefix_ok {
+        return raw_malformed(line)
+    }
+    let level_char = std.text.from_scalar(line.byte(mut_i).to_u32())
+    let tag_start = mut_i + 2
+    let mut_colon = tag_start
+    while mut_colon < line.len() && line.byte(mut_colon) != 58u8 {
+        mut_colon += 1
+    }
+    if mut_colon >= line.len() || mut_colon == tag_start {
+        return raw_malformed(line)
+    }
+    let tag = line[tag_start..mut_colon].clone()
+    let msg_start_raw = mut_colon + 1
+    let msg_start = if byte_at(line.clone(), msg_start_raw) == 32u8 {
+        msg_start_raw + 1
+    } else {
+        msg_start_raw
+    }
+    let message = line[msg_start..line.len()].clone()
+    RawLine {
+        kind: .Parsed,
+        timestamp: ts,
+        level_char: level_char,
+        tag: tag,
+        message: message,
+    }
+}
+
+fn normalize_signature_chars(s: str) -> str {
+    let out = ""
+    let last_space = false
+    let last_hash = false
+    for c in s.chars() {
+        let is_space = c == 32u32 || c == 9u32 || c == 10u32 || c == 13u32
+        let is_digit = c >= 48u32 && c <= 57u32
+        if is_space {
+            if !out.is_empty() && !last_space {
+                out.push(" ")
+                last_space = true
+            }
+            last_hash = false
+        } else if is_digit {
+            if !last_hash {
+                out.push("#")
+                last_hash = true
+            }
+            last_space = false
+        } else {
+            std.text.push_scalar(mut out, c)
+            last_space = false
+            last_hash = false
+        }
+        if kb.text.char_count(out) >= MAX_ERROR_SIGNATURE_CHARS {
+            break
+        }
+    }
+    out.trim().clone()
+}
+
+pub fn error_signature(message: str) -> str {
+    normalize_signature_chars(truncate_chars(message, 240))
+}
+
+pub fn first_word(message: str) -> str {
+    first_token(message)
+}
