@@ -137,12 +137,23 @@ pub fn remember_user_fixed_from_autocorrect(mut k: Keyboard) -> bool {
     if kb.text.char_slice(k.editor.text, k.autocorrect_start, k.autocorrect_end) != k.autocorrect_to {
         return false
     }
+    // A commit separator is one space/newline normally, or punctuation plus
+    // an optional smart space. The receipt span records the exact separator.
+    let mut_limit = if k.autocorrect_end < text_len { k.autocorrect_end + 1 } else { text_len }
+    match current_receipt(k) {
+        .Some(r) => {
+            if r.kind == COMMIT_KIND_AUTOCORRECT && r.sep_end > mut_limit && r.sep_end <= text_len {
+                mut_limit = r.sep_end
+            }
+        }
+        .None => {}
+    }
     let mut_touch = false
     if k.editor.has_selection() {
-        mut_touch = k.editor.sel_start <= k.autocorrect_end && k.editor.sel_end >= k.autocorrect_start
+        mut_touch = k.editor.sel_start <= mut_limit && k.editor.sel_end >= k.autocorrect_start
     } else {
         let cursor = k.editor.sel_end
-        mut_touch = cursor >= k.autocorrect_start && cursor <= k.autocorrect_end + 1
+        mut_touch = cursor >= k.autocorrect_start && cursor <= mut_limit
     }
     if !mut_touch {
         return false

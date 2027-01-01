@@ -137,6 +137,13 @@ third-party corpus data for normal PR checks.
   and log-frequency floors, so `сдклай` never resolves to that intended spelling
   and stays kept when no competing candidate passes; the floors are not
   weakened. See `pkg/kb/keyboard/tests/autocorrect_known_limits_tests.blood`.
+- Known Russian paradigm forms stay locked by `morph_known_keep` and the
+  logged regression corpus: `предположим` and `ТЕЛЕФОНЕ` stay instead of
+  becoming `предположил` or `телефон`, while positive typo pairs keep
+  correcting. The case lives in
+  `pkg/kb/keyboard/tests/autocorrect_known_morph_tests.blood` and the golden
+  fixtures stay unchanged because the guard only rejects same-stem form
+  rewrites.
 - The Q6 held-out evaluation runs in `q6-data.yml` after each generation and
   writes `ru/eval-report.txt` and `en/eval-report.txt` into the `q6-eval-data`
   artifact and job summary. The numbers are not committed as a static table;

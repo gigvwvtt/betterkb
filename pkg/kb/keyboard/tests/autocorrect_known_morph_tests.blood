@@ -1,0 +1,82 @@
+namespace kb.keyboard
+
+// Regression coverage for known-word paradigm protection: valid known
+// inflected forms stay while unrelated typo recall remains available.
+
+fn known_morph_settings() -> kb.settings.Settings {
+    let st = kb.settings.defaults()
+    let _ = st.set_bool("autoCapsBox", false)
+    st
+}
+
+fn known_morph_assert_keep(mut k: Keyboard, word: str) {
+    k.editor.set_text(word)
+    let did = kb.keyboard.commit_current_word(mut k)
+    assert !did
+    assert k.editor.text == word
+}
+
+fn known_morph_assert_correct(mut k: Keyboard, typed: str, expected: str) {
+    k.editor.set_text(typed)
+    let did = kb.keyboard.commit_current_word(mut k)
+    assert did
+    assert k.editor.text == expected
+}
+
+test "known paradigm forms stay with debug gate and metric" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data/public", known_morph_settings())?
+        k.morph = kb.morphology.load_pack("data/open_morphology")
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        kb.keyboard.enable_log(mut k, .Debug, 4096)
+
+        known_morph_assert_keep(mut k, "предположим")
+        known_morph_assert_keep(mut k, "ТЕЛЕФОНЕ")
+
+        let log = k.log.drain_text()
+        assert log.contains("typed=\"предположим\"")
+        assert log.contains("typed=\"ТЕЛЕФОНЕ\"")
+        assert log.contains("accepted=false")
+        assert log.contains("gate=\"morph_known_keep\"")
+        assert k.log.metrics_snapshot().contains("metric name=autocorrect.morph_known_keep count=2")
+    }
+}
+
+test "positive typo recall remains after known morphology guard" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data/public", known_morph_settings())?
+        k.morph = kb.morphology.load_pack("data/open_morphology")
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+
+        known_morph_assert_correct(mut k, "вооще", "вообще")
+        known_morph_assert_correct(mut k, "слоыарь", "словарь")
+        known_morph_assert_correct(mut k, "можнр", "можно")
+        known_morph_assert_correct(mut k, "сдклать", "сделать")
+        known_morph_assert_correct(mut k, "изза", "из-за")
+        known_morph_assert_correct(mut k, "ПРИЛОЖКНИИ", "ПРИЛОЖЕНИИ")
+        known_morph_assert_correct(mut k, "ПОЛТЗОВАТЕЛЬ", "ПОЛЬЗОВАТЕЛЬ")
+        known_morph_assert_correct(mut k, "ПРОИСХОЛМОО", "ПРОИСХОДИЛО")
+        known_morph_assert_correct(mut k, "веером", "вечером")
+
+        kb.keyboard.set_language(mut k, .En)
+        known_morph_assert_correct(mut k, "worss", "words")
+    }
+}
+
+test "known morphology guard stays hard across feature profiles" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data/public", known_morph_settings())?
+        k.morph = kb.morphology.load_pack("data/open_morphology")
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+
+        for profile in ["legacy", "safe", "balanced"] {
+            assert apply_autocorrect_profile(mut k, profile)
+            known_morph_assert_keep(mut k, "предположим")
+            known_morph_assert_keep(mut k, "ТЕЛЕФОНЕ")
+            known_morph_assert_correct(mut k, "можнр", "можно")
+        }
+    }
+}

@@ -163,7 +163,9 @@ enabled, structured events flow through `kb.logging`:
   and accepted flag, `feature_profile` (`legacy`/`safe`/`balanced`/`custom`)
   and `features` (`deep_scan=1,known_weak_kept=1,verb_guard=1,ru_yo_fold=1`
   by default). `prefix_drop_guard` marks a RU candidate that would drop the
-  `вы-` prefix and change the word to its antonym.
+  `вы-` prefix and change the word to its antonym. `morph_known_keep` marks a
+  protected known word kept instead of rewriting it to another form of the
+  same stem; metric `autocorrect.morph_known_keep` counts those suppressions.
 - `src=typing ev=tap` / `ev=commit` — key label, touch offsets, word, language/
   mode/shift, commit trigger (`space`/`punct`), autocorrect from/to, candidates.
 - `src=autocorrect ev=calibration` — typed word, known flag, bucket
@@ -174,7 +176,9 @@ enabled, structured events flow through `kb.logging`:
 - `src=autocorrect ev=user_fixed` — typed spelling, candidate, and the
   `user_kept`/`user_fixed` gate when a session user-fixed spelling suppresses
   a later rewrite; the corresponding `src=autocorrect ev=decision` keeps
-  `gate="user_kept"` with `typed="..."`.
+  `gate="user_kept"` with `typed="..."`. The store records the restored
+  spelling on backspace, side-flick, undo/revert and retype after space,
+  punctuation and punctuation-plus-smart-space commits.
 - `src=autocorrect ev=deep_search` — multi-edit commit path that retries the
   tier-1 candidate search with `scan_limit=12000`: typed word, shallow
   candidate/edits, deep candidate, accepted/changed flags, `feature="deep_scan"`,

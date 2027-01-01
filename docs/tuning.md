@@ -54,6 +54,7 @@ blocked, prefix) в параметры не входят и тюнингом н�
 
 Жёсткие защиты не входят в этот конфиг и не отключаются: форма/регистр/цифры,
 URL/пути, spatial gate, потолок стоимости, rank/frequency floor, known-valid,
+защита известных морфологических форм той же парадигмы (`morph_known_keep`),
 prefix, multiword, морфологическая безопасность (кроме самого правила
 `verb_guard`), user-fixed, blocked, incognito и политика поля продолжают
 работать при любом профиле.
@@ -157,8 +158,9 @@ margin на 0.005, при ≤ 10% опускаются на столько же,
 авто-метрики `src.event`). Автокоррекция логирует `feature_gate`,
 `feature="deep_scan"`/`feature="known_weak_kept"`/`feature="verb_guard"` и
 снимок `feature_profile`/`features` в decision/calibration; метрики
-`autocorrect.feature.<id>.enabled|disabled`. В release лог и метрики
-остаются выключенными.
+`autocorrect.feature.<id>.enabled|disabled`. Подавление известной формы той же
+парадигмы пишет `gate="morph_known_keep"` в `ev=decision` и считает
+`autocorrect.morph_known_keep`. В release лог и метрики остаются выключенными.
 
 ## Отложенное: clipboard_suggestions
 
@@ -179,6 +181,12 @@ margin на 0.005, при ≤ 10% опускаются на столько же,
   флагов/профилей, поведение on/off каждого из четырёх флагов, профили,
   персистентность/сброс/старые состояния, debug-события и метрики,
   независимость жёстких guard-ов от всех флагов.
+- `pkg/kb/keyboard/tests/autocorrect_known_morph_tests.blood`: защита
+  известных словоформ `предположим`/`ТЕЛЕФОНЕ` (включая регистр),
+  `gate="morph_known_keep"` и метрика, сохранение положительного recall
+  (`вооще`, `слоыарь`, `можнр`, `сдклать`, `изза`, `ПРИЛОЖКНИИ`,
+  `ПОЛТЗОВАТЕЛЬ`, `ПРОИСХОЛМОО`, `worss`, `веером`) и независимость guard-а
+  от профилей `legacy`/`safe`/`balanced`.
 - `app/betterkb-mobile/tests/tuning_tests.blood`: FFI каталог, статус,
   clamp/set, фичи/профили, пресеты/сброс, экспорт/импорт состояния, тюнер
   по умолчанию, incognito/парольное поле.
