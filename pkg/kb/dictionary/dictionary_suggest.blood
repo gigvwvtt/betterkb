@@ -231,18 +231,22 @@ pub fn Dict.split_pair(d: Dict, word: str, min_rank: f64) -> Option<(str, str)> 
     }
     let pos: u64 = 2
     while pos <= n - 2 {
-        let a = kb.text.char_slice(word, 0, pos)
-        let b = kb.text.char_slice(word, pos, n)
-        match d.lookup(a) {
-            .Some(ia) => match d.lookup(b) {
-                .Some(ib) => {
-                    if d.entry_rank_score(ia) >= min_rank && d.entry_rank_score(ib) >= min_rank {
-                        return .Some((a, b))
+        let second_len = n - pos
+        let shape_ok = (pos >= 3 && second_len >= 3) || (pos >= 6 && second_len >= 2)
+        if shape_ok {
+            let a = kb.text.char_slice(word, 0, pos)
+            let b = kb.text.char_slice(word, pos, n)
+            match d.lookup(a) {
+                .Some(ia) => match d.lookup(b) {
+                    .Some(ib) => {
+                        if d.entry_rank_score(ia) >= min_rank && d.entry_rank_score(ib) >= min_rank {
+                            return .Some((a, b))
+                        }
                     }
+                    .None => {}
                 }
                 .None => {}
             }
-            .None => {}
         }
         pos += 1
     }

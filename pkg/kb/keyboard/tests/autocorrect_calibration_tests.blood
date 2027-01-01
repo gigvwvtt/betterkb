@@ -290,7 +290,7 @@ test "calibration debug log carries bounded features and metrics" {
         let log = k.log.drain_text()
         assert log.contains("src=autocorrect ev=calibration")
         assert log.contains("lang=\"ru\"")
-        assert log.contains("known=false")
+        assert log.contains("known=true")
         assert log.contains("bucket=\"medium\"")
         assert log.contains("cand=\"вечером\"")
         assert log.contains("edit_cost=")
