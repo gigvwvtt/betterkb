@@ -135,10 +135,12 @@ Gradle wrapper скачивает `gradle-8.14.3-bin.zip` с `services.gradle.or
 
 Проверьте, что файл входит в `syncEngineAssets` или `syncLicenseAssets` в
 `mobile/android/app/build.gradle`. Если файл должен распаковываться в
-`filesDir/engine-data`, добавьте его в `EngineData.FILES`. Очистите
-сборочные каталоги и пересоберите APK по [build.md](build.md). CI job
-`android` проверяет список assets в debug и release APK и упадёт, если
-обязательный публичный файл отсутствует или присутствует непубличный.
+`filesDir/engine-data`, добавьте его в нужную группу `engineDataGroups`
+(манифест генерируется задачей `generateEngineDataManifest`) и в
+`EngineData.FILES`. Очистите сборочные каталоги и пересоберите APK по
+[build.md](build.md). CI job `android` проверяет список assets в debug и
+release APK и упадёт, если обязательный публичный файл (включая
+`assets/data/engine_manifest.tsv`) отсутствует или присутствует непубличный.
 
 ## Установка и запуск APK
 
@@ -205,7 +207,10 @@ adb logcat AndroidRuntime:E *:S
 assets (пересоберите APK), несовместимая версия Android (нужен API 28+).
 Настройки загружают движок асинхронно; если упал `EngineHolder` или не
 хватает файла в `EngineData.FILES`, проверьте, что staging положил все
-публичные файлы в APK.
+публичные файлы и `assets/data/engine_manifest.tsv` в APK, а в debug-логах
+`betterkb.data` есть `ev=data.stage_failed` с `reason=`. Повреждённый
+`filesDir/engine-data/.staged` восстанавливается автоматически; при
+необходимости удалите каталог `files/engine-data`.
 
 ### Debug-логи и метрики
 

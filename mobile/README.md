@@ -177,11 +177,18 @@ ABI (`app/betterkb-mobile`) экспортирует `bkb_open`, `bkb_close`, `b
 `emoji_rules.tsv`, `accents.tsv`, `extensions.tsv`, `languages.tsv`,
 `lang_packs.txt`, `ru_engine_junk.txt`, `q6_ru.bin`, `q6_en.bin`), открытая
 морфология `data/open_morphology/`, открытые темы/шрифты (`themes.tsv`,
-`chameleon.tsv`, `fonts/*`) и лицензии в `assets/licenses/`. При первом запуске
-`EngineData` распаковывает публичные файлы в `filesDir/engine-data`;
-`emojis.json`, `accents.tsv` и `fonts/*` читаются Java-слоем из активного
-профиля. Внешний локальный каталог данных debug-профиля `private` в APK не
-попадает.
+`chameleon.tsv`, `fonts/*`) и лицензии в `assets/licenses/`.
+`generateEngineDataManifest` создаёт `assets/data/engine_manifest.tsv` с
+группами, размерами и SHA-256. `EngineData` при старте распаковывает в
+`filesDir/engine-data` только `core`, `morphology`, словарь активного языка и
+Q6 при включённой `context_model`; `emoji_keywords.tsv` догружается при
+первом поиске эмодзи, а недостающие словарь/Q6 копируются перед сменой языка
+или включением `context_model`. Маркер `.staged` хранит per-file хеши, поэтому
+обновление APK перезаписывает только изменённые файлы и не удаляет остальные;
+запись атомарная через временный файл. `emojis.json`, `accents.tsv` и
+`fonts/*` читаются Java-слоем из активного профиля. Внешний локальный каталог
+данных debug-профиля `private` в APK не попадает и публичную распаковку не
+вызывает.
 
 ## Сборка
 
@@ -230,8 +237,11 @@ JNI-обёртка собирается с `jni.h` из sysroot NDK (не из J
   `logging/LogFormatterTest`, `logging/DebugLogFileSinkTest`,
   `logging/DebugLogTest`, `logging/DebugMetricsTest`,
   `logging/DebugLogExportCopierTest`, `logging/DebugLogQueueTest`,
-  `EngineDeltaTest`, `EngineDataTest`, `DataProfileTest`,
-  `assets/StagedAssetsTest` (public staging, no non-public assets, license catalog),
+  `EngineDeltaTest`, `EngineDataTest`, `EngineDataStagingTest` (manifest
+  groups, active language only, Q6 on context toggle/language switch, lazy
+  emoji, incremental update/per-file skip, corrupt/partial recovery, debug
+  fields/metrics), `DataProfileTest`, `assets/StagedAssetsTest` (public
+  staging, no non-public assets, generated engine manifest, license catalog),
   `EngineStateFileTest`, `FastStateDeltaParserTest`, `FlickGestureTest`,
   `TwoFingerGestureTest`, `TwoFingerTrackerTest`, `PunctuationCycleTest`,
   `SwipeTraceTest`, `KeyboardGeometryTest`, `KeyboardSizeTest`,

@@ -4,13 +4,13 @@
 
 ```text
 data/public + data/public/q6 + data/open_morphology + open themes/fonts
-        │  Gradle syncEngineAssets / syncLicenseAssets
+        │  Gradle syncEngineAssets / syncLicenseAssets / generateEngineDataManifest
         ▼
-assets/data + assets/licenses
+assets/data + assets/data/engine_manifest.tsv + assets/licenses
         │
         ▼
-EngineData.ensure() ──► filesDir/engine-data   (фоновый поток betterkb-init)
-        │
+EngineData.ensureForStartup/ensureForLanguage/ensureForEmoji ──► filesDir/engine-data
+        │                                                   (фоновый поток betterkb-init)
         ▼
 EngineHolder (betterkb-init thread, prewarm/whenReady)
         │
@@ -30,17 +30,33 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
 
 - **main (UI)**: отрисовка `KeyboardView`, обработка касаний, разбор состояния
   в `Engine`, экран настроек `SettingsActivity`.
-- **`betterkb-init`**: `EngineHolder.prewarm()` распаковывает публичные
-  данные (`EngineData.ensure()`), создаёт `Engine` и грузит движок через
-  `bkb_open`/`load_lazy` (только словарь активного языка; Q6, морфология и
-  остальные данные догружаются по требованию);
-  `SettingsActivity` и IME не ждут загрузку и не вызывают `EngineData.ensure`
-  на main, а получают движок через `whenReady()` (на время загрузки
-  показывается заглушка). Восстановленный fragment настроек не блокирует
-  `EngineHolder.get`, а догружает экран после `bindEngine`. Метрики
+- **`betterkb-init`**: `EngineHolder.prewarm()` читает подсказки из
+  `state.txt` (`language`, `context_model`), затем
+  `EngineData.ensureForStartup()` распаковывает только нужные группы
+  публичных данных (core, morphology, словарь активного языка и Q6 только при
+  включённой `context_model`), создаёт `Engine` и грузит движок через
+  `bkb_open`/`load_lazy`. Приватный debug-профиль не распаковывает публичные
+  данные. `SettingsActivity` и IME не ждут загрузку и не вызывают
+  `EngineData` на main, а получают движок через `whenReady()` (на время
+  загрузки показывается заглушка). Восстановленный fragment настроек не
+  блокирует `EngineHolder.get`, а догружает экран после `bindEngine`. Метрики
   `engine.cold_data_ms`/`engine.cold_open_ms`, строка
   `EngineHolder open ..ms data=..ms`. Миграция авто-капса по умолчанию
   (`autoCapsBox=false`) сохраняется синхронно.
+- **Ленивая распаковка данных**: `generateEngineDataManifest` пишет
+  `assets/data/engine_manifest.tsv` с группами `core`, `morphology`,
+  `dict_ru`, `dict_en`, `q6_ru`, `q6_en`, `emoji`, размерами и SHA-256.
+  Установленный `filesDir/engine-data/.staged` хранит версию и маркеры
+  файлов; при обновлении совпадающие файлы не перезаписываются, отсутствующие
+  или изменённые копируются через временный файл и атомарный rename с
+  проверкой размера и SHA-256, legacy-имена удаляются, повреждённый маркер
+  восстанавливается сверкой хешей. `Engine.setLanguage`/`toggleLanguage`
+  заранее догружают словарь целевого языка и Q6 при включённой
+  `context_model`; включение `context_model` догружает Q6 и пересоздаёт
+  нативный handle с переносом состояния, чтобы модель загрузилась без
+  перезапуска; `Engine.emojiSearch` догружает `emoji_keywords.tsv` при первом
+  поиске. События `ev=data.stage`/`ev=data.stage_failed` и метрики
+  `data.stage.*` описаны в [android-public-data.md](android-public-data.md).
 - **`betterkb-candidates`**: фоновый пересчёт кандидатов через
   `bkb_refresh_candidates`; `SuggestionRefreshGate` (`refreshSeq`) отбрасывает
   устаревшие результаты, `candidateDirty` не даёт пересчитывать дважды,
@@ -164,7 +180,8 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
 - **`engine/`** — `Engine` (команды и фоновые воркеры), `EngineState`
   (разбор JSON состояния и раскладки), `EngineStateFile` (чтение и атомарная
   запись `state.txt`), `EngineDelta` (чистая текстовая дельта), `NativeEngine`
-  (JNI, `synchronized`), `EngineData` (распаковка данных), `EngineHolder`
+  (JNI, `synchronized`), `EngineData`/`EngineDataManifest` (ленивая
+  распаковка данных по группам манифеста), `EngineHolder`
   (процессный singleton, `prewarm`/`whenReady`).
 - **`ui/`** — `KeyboardView` (жизненный цикл view и делегирование),
   `KeyboardRenderer` (отрисовка сцены, фон, dock, trace, панель feedback),
@@ -228,7 +245,7 @@ ru/betterkb/mobile/
   BetterKbService.java
   SettingsActivity.java (тонкий Activity-хост)
   engine/    Engine, EngineState, EngineStateFile, EngineDelta, NativeEngine,
-             EngineData, EngineHolder
+             EngineData, EngineDataManifest, EngineHolder
   input/     FlickGesture, TwoFingerGesture, TwoFingerTracker, PunctuationCycle,
              Accents, HoldOptions, SwipeTrace, ImeTextMirror, ClipboardWatcher
   panels/    PanelHost, PanelMode, PanelColors, PanelTouchState,
@@ -265,9 +282,9 @@ ru/betterkb/mobile/
   предикты, автокоррекцию, свайпы, emoji, раскладки, eval golden/report и
   логирование.
 - Android JUnit: `./gradlew --no-daemon testDebugUnitTest` покрывает
-  `logging/`, `engine/` (`EngineDelta`, `EngineData`, `DataProfile`,
-  `EngineStateFile`, `FastStateDeltaParser`, `SuggestionRefreshGate`,
-  `CandidateRefreshPolicy`), `assets/StagedAssetsTest`,
+  `logging/`, `engine/` (`EngineDelta`, `EngineData`, `EngineDataStagingTest`,
+  `DataProfile`, `EngineStateFile`, `FastStateDeltaParser`,
+  `SuggestionRefreshGate`, `CandidateRefreshPolicy`), `assets/StagedAssetsTest`,
   `customization/CustomizationPagerTest`, `input/` (жесты, свайп, след,
   punctuation, `HoldOptionsTest`), `ui/` (геометрия, размеры, шрифты,
   text size, hit testing, proximity grid, feedback, side delete, slide

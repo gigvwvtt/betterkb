@@ -98,9 +98,10 @@ output hashes, sizes and license copies. CI runs it in the `check` job.
 
 Android Gradle tasks `syncEngineAssets` and `syncLicenseAssets` stage only the
 public pack, Q6 models, morphology runtime files, open themes and fonts, and
-license texts. The CI `android` job builds debug and release APKs and checks
-the APK asset list: required public and license files must be present and
-non-public data assets must be absent.
+license texts; `generateEngineDataManifest` writes a generated manifest from
+those staged files. The CI `android` job builds debug and release APKs and
+checks the APK asset list: required public and license files (including the
+engine manifest) must be present and non-public data assets must be absent.
 
 ## Rules for new data
 
