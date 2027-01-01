@@ -504,7 +504,7 @@ jobs:
             build/q6/en/meta.json
 
   ru_experiments:
-    if: inputs.experiment == 'ru-stage-a' || inputs.experiment == 'ru-v2'
+    if: inputs.experiment == 'ru-stage-a' || inputs.experiment == 'ru-v2' || inputs.experiment == 'ru-v2-tune'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -595,7 +595,7 @@ jobs:
               "vocab60_b6t4 1 60000 6 4 1200000 1600000"
               "vocab40_b10t4 1 40000 10 4 1200000 1600000"
             )
-          else
+          elif [ "$EXPERIMENT" = "ru-v2" ]; then
             variants=(
               "v1_base 1 50000 6 4 1200000 1600000"
               "v2_base 2 50000 6 4 1200000 1600000"
@@ -604,6 +604,16 @@ jobs:
               "v2_bigram10_trigram6 2 50000 10 6 1200000 1600000"
               "v2_vocab60_b10t4 2 60000 10 4 1200000 1600000"
               "v2_vocab40_b10t4 2 40000 10 4 1200000 1600000"
+            )
+          else
+            variants=(
+              "v2_b10t6 2 50000 10 6 1200000 1600000"
+              "v2_b12t6 2 50000 12 6 1200000 1600000"
+              "v2_b10t8 2 50000 10 8 1200000 1600000"
+              "v2_b12t8 2 50000 12 8 1200000 1600000"
+              "v2_b10t10 2 50000 10 10 1200000 1600000"
+              "v2_vocab55_b10t6 2 55000 10 6 1200000 1600000"
+              "v2_vocab60_b10t6 2 60000 10 6 1200000 1600000"
             )
           fi
 
