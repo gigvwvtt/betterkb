@@ -30,9 +30,11 @@ run_bench() {
 
 adb install -r bench-apks/current-app.apk >/dev/null
 adb install -r bench-apks/current-test.apk >/dev/null
+adb shell pm clear ru.betterkb.mobile >/dev/null 2>&1 || true
 run_bench current
 
 if [[ "${HAS_BASELINE:-0}" == "1" ]]; then
   adb install -r bench-apks/baseline-app.apk >/dev/null
+  adb shell pm clear ru.betterkb.mobile >/dev/null 2>&1 || true
   run_bench baseline
 fi

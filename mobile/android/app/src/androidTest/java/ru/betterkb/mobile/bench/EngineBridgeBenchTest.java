@@ -49,6 +49,7 @@ public class EngineBridgeBenchTest {
             created.setShift("off");
             created.setText("");
             created.refresh();
+            created.flushState();
             holder[0] = created;
         });
         engine = holder[0];
@@ -212,7 +213,7 @@ public class EngineBridgeBenchTest {
     @Test
     public void nativeStateJson() {
         assertTrue(nativeEngine.setText("привет мир"));
-        for (int i = 0; i < 20; i++) {
+        for (int i = 0; i < 100; i++) {
             String snapshot = nativeEngine.stateJson();
             assertTrue(snapshot.contains("\"text\":\"привет мир\""));
         }
