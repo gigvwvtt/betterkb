@@ -376,7 +376,12 @@ fn bench_one(mut k: kb.keyboard.Keyboard, name: str, override_iters: u64) -> (u6
     } else if name == "q6_load_ru" || name == "q6_load_en" {
         let lang = if name == "q6_load_ru" { "ru" } else { "en" }
         let file = if name == "q6_load_ru" { "q6_ru.bin" } else { "q6_en.bin" }
-        let path = std.path.join(data_dir(), file)
+        let primary = std.path.join(data_dir(), file)
+        let fallback = std.path.join(std.path.join(data_dir(), "q6"), file)
+        let primary_exists = std.sys.Fs.exists(primary) catch {
+            std.sys.IoError { .. } => false,
+        }
+        let path = if primary_exists { primary } else { fallback }
         let i: u64 = 0
         while i < n {
             let a0 = std.perf.heap_allocs()
