@@ -12,7 +12,7 @@ icons can be rebuilt and verified from pinned public sources.
   next-word prediction, learned n-grams, swipe typing, morphology guards,
   dictionary and user words, editor, clipboard, emoji search, themes,
   extensions, launcher, logging and evaluation fixtures.
-- BKLM v1 context language models for Russian and English in `data/public/q6/`,
+- BKLM v1/v2 context language models for Russian and English in `data/public/q6/`,
   built from pinned Tatoeba exports and scored by the runtime in
   `pkg/kb/context_lm/`.
 - A strict-permissive public data pack in `data/public/` with frequency
@@ -56,7 +56,7 @@ Current limitations:
 - [docs/q6-public-data.md](docs/q6-public-data.md): committed Q6 models, sizes,
   hashes, source pin and attribution.
 - [docs/context-lm-format.md](docs/context-lm-format.md): tokenization,
-  held-out split, pruning, quantization, backoff and BKLM v1 binary layout.
+  held-out/validation splits, pruning, quantization, backoff and BKLM v1/v2 binary layout.
 - [docs/context-lm-runtime.md](docs/context-lm-runtime.md): loading,
   scoring, ranking integration, `context_model` flag and diagnostics.
 - [docs/context-lm-data.md](docs/context-lm-data.md): manual Tatoeba corpus
@@ -148,7 +148,7 @@ a debug-only data profile switch. See [docs/android.md](docs/android.md) and
 | `pkg/kb/layout/` | Key geometry, layout types, EN/RU layouts, symbols, numbers and phonetic layout; `row_logic/` holds text, filter and ranking rules. |
 | `pkg/kb/dictionary/` | Dictionary types, open-addressed word index, frequency file loader, prefix and fuzzy suggestions, blocked and junk words, learn guard and JSON export/import. |
 | `pkg/kb/nextword/` | Learned next-word pairs and per-locale user n-grams with decay, undo capture and pending writes. Optional model adapters attach when a profile supplies them. |
-| `pkg/kb/context_lm/` | BKLM v1 tokenizer, generator, encoder/decoder and runtime scorer for RU/EN context models. |
+| `pkg/kb/context_lm/` | BKLM v1/v2 tokenizer, generator, encoder/decoder and runtime scorer for RU/EN context models. |
 | `pkg/kb/swipe/` | Swipe geometry, shape matching, smoothing, branch rescue and ranking. |
 | `pkg/kb/morphology/` | RU/EN keep-only suffix, hyphen, `ё`, possessive and contraction guards; BKMS v1 hash-filter parser and public lexicon loader. |
 | `pkg/kb/emoji/` | Public emoji catalog, keyword index and Russian word rules. |
@@ -164,7 +164,7 @@ a debug-only data profile switch. See [docs/android.md](docs/android.md) and
 | `app/betterkb-mobile/` | `Engine` wrapper, JSON serializers built with `std.json.Writer`, and `@export("bkb_*")` C ABI groups. |
 | `mobile/` | Android Gradle app, Java IME and UI layer, JNI bridge `betterkb_jni.c`, build scripts and public asset staging. |
 | `data/public/` | Strict-permissive public data pack and manifest. |
-| `data/public/q6/` | Committed BKLM v1 RU/EN context models, manifest and attribution files. |
+| `data/public/q6/` | Committed BKLM RU (v2) / EN (v1) context models, manifest and attribution files. |
 | `data/open_morphology/` | Open morphology runtime tables, provenance manifest and licenses. |
 | `data/themes.tsv`, `data/chameleon.tsv`, `data/fonts/`, `data/licenses/` | Open themes, palettes, fonts, icons and full license texts. |
 | `tools/` | Public data generators, e2e helpers, log analysis, benchmark and CI scripts. |

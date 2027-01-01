@@ -206,7 +206,7 @@ Event counts are also recorded automatically as `context_lm.q6.load`,
 
 - The format hard cap is 64 MiB per file. The documented target for a full
   language pack is 2 to 6 MB before external compression. The committed RU
-  and EN models are 6,290,345 and 3,958,323 bytes; see
+  (BKLM v2) and EN (BKLM v1) models are 6,047,208 and 4,459,791 bytes; see
   [q6-public-data.md](q6-public-data.md) for hashes and counts.
 - In-memory storage is the decoded vocabulary, unigram table, bigram rows and
   trigram rows plus one `Vec<u32>` of at most 16 top-unigram ids. The model is
