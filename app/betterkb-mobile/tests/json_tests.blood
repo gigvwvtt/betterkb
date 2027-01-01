@@ -174,9 +174,30 @@ test "layout json golden field order and numeric formatting" {
         assert json.starts_with("{\"id\":\"en\",\"width\":1000.0,\"height\":480.0,\"keys\":[{\"label\":\"q\",\"hint\":\"1\",\"x\":50.0,\"y\":60.0,\"w\":98.0,\"h\":112.0,\"kind\":1},")
         let doc = std.json.Doc.parse(json)?
         let root = doc.root()
-        assert root.get("id")?.as_str() == .Some("en")
-        assert root.get("width")?.as_f64() == .Some(1000.0)
-        assert root.get("keys")?.is_array()
+        let id_node = match root.get("id") {
+            .Some(v) => v,
+            .None => {
+                assert false
+                return
+            },
+        }
+        let width_node = match root.get("width") {
+            .Some(v) => v,
+            .None => {
+                assert false
+                return
+            },
+        }
+        let keys_node = match root.get("keys") {
+            .Some(v) => v,
+            .None => {
+                assert false
+                return
+            },
+        }
+        assert id_node.as_str() == .Some("en")
+        assert width_node.as_f64() == .Some(1000.0)
+        assert keys_node.is_array()
     }
 }
 
@@ -202,17 +223,40 @@ test "state and fast delta json escape text and roundtrip through std.json" {
         let json = state_json(k)
         let doc = std.json.Doc.parse(json)?
         let root = doc.root()
-        assert root.get("text")?.as_str() == .Some(text.clone())
+        let text_node = match root.get("text") {
+            .Some(v) => v,
+            .None => {
+                assert false
+                return
+            },
+        }
+        assert text_node.as_str() == .Some(text.clone())
         assert json.contains("\"text\":\"a\\\"b\\\\c\\n\\t\\r\\u0001😀\"")
         let fast = fast_state_json(k)
         let fdoc = std.json.Doc.parse(fast)?
-        assert fdoc.root().get("text")?.as_str() == .Some(text)
+        let froot = fdoc.root()
+        let fast_text = match froot.get("text") {
+            .Some(v) => v,
+            .None => {
+                assert false
+                return
+            },
+        }
+        assert fast_text.as_str() == .Some(text)
 
         let cur = "a\"b\n"
         k.editor.set_text(cur.clone())
         let delta = fast_delta_json(k, "a", cur)
         assert delta.starts_with("{\"p\":1,\"old_len\":1,\"s\":\"\\\"b\\n\",\"lang\":\"")
         let ddoc = std.json.Doc.parse(delta)?
-        assert ddoc.root().get("s")?.as_str() == .Some("\"b\n")
+        let droot = ddoc.root()
+        let suffix_node = match droot.get("s") {
+            .Some(v) => v,
+            .None => {
+                assert false
+                return
+            },
+        }
+        assert suffix_node.as_str() == .Some("\"b\n")
     }
 }

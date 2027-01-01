@@ -50,7 +50,13 @@ test "dictionary transfer import decodes unicode escapes and escapes on export" 
         let it = manual.elems()
         let words: Vec<str> = []
         while it.next(manual) is .Some(elem) {
-            words.push(elem.as_str() ?? "")
+            match elem.as_str() {
+                .Some(s) => words.push(s),
+                .None => {
+                    assert false
+                    return
+                },
+            }
         }
         assert words.len() == 2
         assert words[0] == "a\"b\\c"

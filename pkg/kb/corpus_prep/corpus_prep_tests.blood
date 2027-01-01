@@ -310,8 +310,22 @@ test "metadata json escapes strings and keeps schema key order" {
         assert keys[16] == "expected_sentences" && keys[17] == "sentences_match_expected"
         assert keys[18] == "input_lines" && keys[19] == "sentences" && keys[20] == "unique_authors"
         assert keys[21] == "first_sentence_id" && keys[22] == "last_sentence_id" && keys[23] == "skipped"
-        assert root.get("source_snapshot")?.as_str() == .Some(snapshot.clone())
-        assert root.get("source_page")?.as_str() == .Some("https://example.invalid/\"page\"")
+        let snapshot_node = match root.get("source_snapshot") {
+            .Some(v) => v,
+            .None => {
+                assert false
+                return
+            },
+        }
+        let page_node = match root.get("source_page") {
+            .Some(v) => v,
+            .None => {
+                assert false
+                return
+            },
+        }
+        assert snapshot_node.as_str() == .Some(snapshot.clone())
+        assert page_node.as_str() == .Some("https://example.invalid/\"page\"")
         assert meta.contains("\"source_snapshot\": \"snap\\\"line\\n\\u0001😀\"")
         let skipped = match root.get("skipped") {
             .Some(v) => v,
@@ -320,7 +334,21 @@ test "metadata json escapes strings and keeps schema key order" {
                 return
             },
         }
-        assert skipped.get("other_lang")?.as_u64() == .Some(0)
-        assert skipped.get("blank_lines")?.as_u64() == .Some(0)
+        let other_lang = match skipped.get("other_lang") {
+            .Some(v) => v,
+            .None => {
+                assert false
+                return
+            },
+        }
+        let blank_lines = match skipped.get("blank_lines") {
+            .Some(v) => v,
+            .None => {
+                assert false
+                return
+            },
+        }
+        assert other_lang.as_u64() == .Some(0)
+        assert blank_lines.as_u64() == .Some(0)
     }
 }

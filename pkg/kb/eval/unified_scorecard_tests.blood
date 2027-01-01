@@ -153,7 +153,14 @@ test "unified scorecard json golden escapes strings and keeps field order" {
             return
         },
     }
-    assert first.get("family")?.as_str() == .Some(family.clone())
+    let family_node = match first.get("family") {
+        .Some(v) => v,
+        .None => {
+            assert false
+            return
+        },
+    }
+    assert family_node.as_str() == .Some(family.clone())
     assert json.contains("\"family\":\"fa\\\"m\\\\ily\\n\\u0001😀\"")
     assert json.contains("\"note\":\"tab\\t\"")
     assert json.ends_with("]}\n")
