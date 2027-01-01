@@ -10,6 +10,7 @@ import android.view.MotionEvent;
 import ru.betterkb.mobile.R;
 import ru.betterkb.mobile.engine.Engine;
 import ru.betterkb.mobile.input.Accents;
+import ru.betterkb.mobile.input.EnterKeyAction;
 import ru.betterkb.mobile.input.FlickGesture;
 import ru.betterkb.mobile.input.PunctuationCycle;
 import ru.betterkb.mobile.input.SwipeTrace;
@@ -64,6 +65,8 @@ final class KeyboardTouchRouter {
         void hapticLongPressTick();
         void hapticGestureTick();
         void afterChange();
+        EnterKeyAction.Decision enterDecision();
+        void dispatchEnter(EnterKeyAction.Decision decision);
         void showFeedback(String text);
         void invalidate();
         void announce(String text);
@@ -1372,8 +1375,36 @@ final class KeyboardTouchRouter {
         return label == null ? "" : label;
     }
 
+    private void applyEnter() {
+        if (!host.isReady()) return;
+        long t0 = System.nanoTime();
+        EnterKeyAction.Decision decision = host.enterDecision();
+        if (decision == null) decision = EnterKeyAction.noEditorInfo();
+        Engine eng = host.engine();
+        boolean ok = decision.kind == EnterKeyAction.Kind.NEWLINE
+                ? eng.enterNewline()
+                : eng.enterAction();
+        long ms = elapsedMs(t0);
+        if (DebugLog.isEnabled()) {
+            String kind = decision.kind == EnterKeyAction.Kind.NEWLINE ? "newline"
+                    : decision.kind == EnterKeyAction.Kind.EDITOR_ACTION
+                    ? "editor_action" : "key_event";
+            DebugMetrics.increment("tap.enter." + kind);
+            DebugMetrics.observe("tap.enter_ms", ms);
+            if (ms >= 3) {
+                logPerf("tap enter kind=" + kind + " reason=" + decision.reason
+                        + " ok=" + ok + " " + ms + "ms text=" + eng.text().length()
+                        + " lang=" + host.langCode() + " mode=" + eng.mode());
+            }
+        }
+        if (ok) host.afterChange();
+        host.dispatchEnter(decision);
+    }
+
     private void applyTap(Engine.Key tapped, float x, float y) {
-        if (tapped.kind == 13) {
+        if (tapped.kind == 3 || "⏎".equals(tapped.label)) {
+            applyEnter();
+        } else if (tapped.kind == 13) {
             if (DebugLog.isEnabled()) DebugMetrics.increment("tap.emoji_toggle");
             host.feedback();
             host.toggleEmojiPanel();

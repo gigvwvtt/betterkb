@@ -13,6 +13,9 @@ import android.view.inputmethod.InputMethodSubtype;
 import ru.betterkb.mobile.engine.Engine;
 import ru.betterkb.mobile.engine.EngineHolder;
 import ru.betterkb.mobile.input.ClipboardWatcher;
+import ru.betterkb.mobile.input.EditorInfoSnapshot;
+import ru.betterkb.mobile.input.EnterKeyAction;
+import ru.betterkb.mobile.input.EnterKeyDispatcher;
 import ru.betterkb.mobile.input.ImeTextMirror;
 import ru.betterkb.mobile.logging.DebugLog;
 import ru.betterkb.mobile.logging.DebugMetrics;
@@ -30,6 +33,7 @@ public class BetterKbService extends InputMethodService {
     private ImeWindowChrome windowChrome;
     private ClipboardWatcher clipboardWatcher;
     private final ImeTextMirror textMirror = new ImeTextMirror();
+    private EditorInfoSnapshot inputSnapshot;
 
     public static void notifySettingsChanged() {
         final BetterKbService service = INSTANCE == null ? null : INSTANCE.get();
@@ -99,6 +103,11 @@ public class BetterKbService extends InputMethodService {
             }
 
             @Override
+            public void onEnterAction(EnterKeyAction.Decision decision) {
+                dispatchEnter(decision);
+            }
+
+            @Override
             public void onOneHandedChanged() {
                 applyOneHandedWindowBackground();
             }
@@ -165,12 +174,14 @@ public class BetterKbService extends InputMethodService {
     @Override
     public void onStartInput(EditorInfo attribute, boolean restarting) {
         super.onStartInput(attribute, restarting);
+        updateEditorInfo(attribute, "onStartInput", restarting);
         textMirror.resetForNewInput();
     }
 
     @Override
     public void onStartInputView(EditorInfo info, boolean restarting) {
         super.onStartInputView(info, restarting);
+        updateEditorInfo(info, "onStartInputView", restarting);
         if (keyboardView == null) return;
         if (keyboardView.isReady()) updateNavigationBarInset();
         String savedLang = keyboardView.rememberedLanguage();
@@ -221,9 +232,78 @@ public class BetterKbService extends InputMethodService {
     public void onFinishInput() {
         super.onFinishInput();
         DebugLog.session("ime.finish_input");
+        updateEditorInfo(null, "onFinishInput", false);
         textMirror.finishInput();
         if (keyboardView != null && keyboardView.engine() != null) {
             keyboardView.engine().flushState();
+        }
+    }
+
+    private void updateEditorInfo(EditorInfo info, String phase, boolean restarting) {
+        EditorInfoSnapshot snapshot = info == null ? null : new EditorInfoSnapshot(
+                info.inputType,
+                info.imeOptions,
+                info.actionId,
+                info.actionLabel == null ? "" : info.actionLabel.toString(),
+                info.packageName);
+        inputSnapshot = snapshot;
+        if (keyboardView != null) keyboardView.setEditorInfoSnapshot(snapshot);
+        if (DebugLog.isEnabled()) {
+            DebugLog.session("ime.editor_info phase=" + phase
+                    + " input_type=" + (snapshot == null ? 0 : snapshot.inputType)
+                    + " ime_options=" + (snapshot == null ? 0 : snapshot.imeOptions)
+                    + " action_id=" + (snapshot == null ? 0 : snapshot.actionId)
+                    + " has_action_label=" + (snapshot != null && snapshot.hasActionLabel())
+                    + " multiline=" + (snapshot != null && snapshot.multiline())
+                    + " no_enter_action=" + (snapshot != null && snapshot.noEnterAction())
+                    + " package=" + (snapshot == null || snapshot.packageName.isEmpty()
+                    ? "none" : snapshot.packageName)
+                    + " restarting=" + restarting);
+        }
+    }
+
+    private void dispatchEnter(EnterKeyAction.Decision decision) {
+        EnterKeyAction.Decision actual = decision == null
+                ? EnterKeyAction.noEditorInfo() : decision;
+        EnterKeyDispatcher.Result result =
+                EnterKeyDispatcher.dispatch(getCurrentInputConnection(), actual);
+        if (DebugLog.isEnabled()) logEnter(actual, result);
+    }
+
+    private void logEnter(EnterKeyAction.Decision decision, EnterKeyDispatcher.Result result) {
+        EditorInfoSnapshot snapshot = inputSnapshot;
+        String line = "enter.action=" + enterKindName(decision.kind)
+                + " reason=" + decision.reason
+                + " outcome=" + result.outcome()
+                + " input_type=" + (snapshot == null ? 0 : snapshot.inputType)
+                + " ime_options=" + (snapshot == null ? 0 : snapshot.imeOptions)
+                + " action_id=" + decision.actionId
+                + " field_action_id=" + (snapshot == null ? 0 : snapshot.actionId)
+                + " multiline=" + (snapshot != null && snapshot.multiline())
+                + " no_enter_action=" + (snapshot != null && snapshot.noEnterAction())
+                + " has_action_label=" + (snapshot != null && snapshot.hasActionLabel())
+                + " fallback=" + result.fallback
+                + " key_down=" + result.keyEventDownSent
+                + " key_up=" + result.keyEventUpSent
+                + (result.exception == null ? "" : " exception=" + result.exception)
+                + " package=" + (snapshot == null || snapshot.packageName.isEmpty()
+                ? "none" : snapshot.packageName);
+        DebugLog.i("betterkb.enter", line);
+        DebugMetrics.increment("enter.action." + enterKindName(decision.kind));
+        if (result.fallback) DebugMetrics.increment("enter.fallback");
+        if (result.exception != null) DebugMetrics.increment("enter.exception");
+    }
+
+    private static String enterKindName(EnterKeyAction.Kind kind) {
+        switch (kind) {
+            case NEWLINE:
+                return "newline";
+            case EDITOR_ACTION:
+                return "editor_action";
+            case KEY_EVENT:
+                return "key_event";
+            default:
+                return "unknown";
         }
     }
 
