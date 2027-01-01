@@ -1,0 +1,9 @@
+# Authored clean-room junk tokens for the public Russian pack (MIT).
+# One token per line; engine removes them from dictionary candidates at start.
+ффф
+ыыы
+ъъъ
+ььь
+щщщ
+эээ
+ююю

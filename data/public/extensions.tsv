@@ -1,0 +1,6 @@
+extension_key_numbers	Numbers row	Show a number row above the letters	numbers	#2A9D8F	1	1	0	0
+extension_key_hotkeys	Hotkeys	Quick actions for clipboard and editing	hotkeys	#E9C46A	1	1	0	1
+extension_key_shortcuts	Shortcuts	Open app shortcuts while typing	shortcuts	#4FA3C7	0	1	0	1
+extension_key_editor	Editor	Cursor movement and selection controls	editor	#7FB069	1	1	0	0
+extension_key_launcher	Launcher	Launch apps without leaving the keyboard	launcher	#8E7CC3	1	1	0	0
+extension_key_highlights	Highlights	Optional extra styling controls	highlights	#D96C6C	0	1	0	0
