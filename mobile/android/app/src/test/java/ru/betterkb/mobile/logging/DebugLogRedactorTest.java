@@ -102,7 +102,7 @@ public class DebugLogRedactorTest {
         String letter = redactor.redactLine("lvl=debug src=typing ev=tap label=\"ф\" count=1");
         String digit = redactor.redactLine("lvl=debug src=typing ev=tap label=\"7\" count=1");
         assertFalse(letter.contains("ф"));
-        assertFalse(digit.contains("7"));
+        assertFalse(digit.contains("label=\"7\""));
         assertTrue(letter.matches(".*label=\"u1_[0-9a-f]{10}\".*"));
         assertTrue(digit.matches(".*label=\"u1_[0-9a-f]{10}\".*"));
     }
