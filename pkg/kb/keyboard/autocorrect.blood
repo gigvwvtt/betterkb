@@ -96,6 +96,18 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
             }
             continue
         }
+        if !known {
+            let proper = proper_like_oov_guard(typed_lc, cand.lc, cand.cost)
+            if proper != .Acceptable {
+                last_reason = proper
+                if log_on {
+                    last_word = raw_word.clone()
+                    last_count = cand.count
+                    last_cost = cand.cost
+                }
+                continue
+            }
+        }
         if known && known_morph_keep(k, typed_morph, cand.lc) {
             last_reason = .KnownMorphKept
             if log_on {
@@ -264,6 +276,11 @@ priv fn log_autocorrect(mut k: Keyboard, typed: str, known: bool, typed_count: u
         kb.logging.text("features", autocorrect_features_summary(k.tuning.features)),
     ]
     let _ = kb.logging.Log.emit(mut k.log, .Debug, "autocorrect", "decision", fields);
+    match reason {
+        "all_caps_abbrev" => kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.guard.all_caps_abbrev")
+        "proper_like_oov" => kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.guard.proper_like_oov")
+        _ => {}
+    }
 }
 
 fn log_feature_gate(mut k: Keyboard, feature: str, enabled: bool, gate: str) {

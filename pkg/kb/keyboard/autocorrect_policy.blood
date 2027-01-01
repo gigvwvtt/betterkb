@@ -18,6 +18,14 @@ pub const AUTOCORRECT_LENGTH_MISMATCH_COST: u64 = 2
 // Short known words (ну, я, и, ...) are valid vocabulary even when their
 // profile frequency is low; calibration never rewrites them.
 pub const AUTOCORRECT_KNOWN_SHORT_KEEP_LEN: u64 = 3
+// Short all-caps tokens (ЛЗУ, ОЗУ, ГОСТ) are acronyms, not typos. Longer
+// all-caps words keep normal typo recall (ПРИЛОЖКНИИ -> ПРИЛОЖЕНИИ).
+pub const AUTOCORRECT_ALL_CAPS_SHORT_MAX_LEN: u64 = 4
+// A short OOV token whose only candidate differs by one non-adjacent vowel
+// substitution is ambiguous with a proper name or surname (лярда -> лорда).
+// Same-key slips stay allowed because they are plausible touch noise.
+pub const AUTOCORRECT_PROPER_LIKE_MIN_LEN: u64 = 4
+pub const AUTOCORRECT_PROPER_LIKE_MAX_LEN: u64 = 5
 
 @derive(Copy, Eq)
 pub enum KeepReason {
@@ -26,6 +34,8 @@ pub enum KeepReason {
     Digit
     NonLetter
     MixedCase
+    AllCapsAbbrev
+    ProperLikeOov
     LengthDiff
     CostLimit
     CandidateRank
@@ -55,6 +65,8 @@ pub fn keep_reason_name(r: KeepReason) -> str {
         .Digit => "digit"
         .NonLetter => "non_letter"
         .MixedCase => "mixed_case"
+        .AllCapsAbbrev => "all_caps_abbrev"
+        .ProperLikeOov => "proper_like_oov"
         .LengthDiff => "length_diff"
         .CostLimit => "cost_limit"
         .CandidateRank => "rank_gate"
@@ -106,13 +118,15 @@ pub struct Decision {
 }
 
 /// Shape guards that do not depend on dictionary contents. Digits,
-/// punctuation/URL characters and mixed-case identifiers are abstained from;
-/// all-caps and first-capitalized words are corrected normally.
+/// punctuation/URL characters, mixed-case identifiers and short all-caps
+/// acronyms are abstained from; first-capitalized words and longer all-caps
+/// words are corrected normally.
 pub fn word_shape_guard(word: str) -> KeepReason {
     if word.is_empty() {
         return .Empty
     }
     let mut_all_upper = true
+    let mut_has_cased = false
     let mut_later_upper = false
     let i: u64 = 0
     for c in word.chars() {
@@ -125,6 +139,7 @@ pub fn word_shape_guard(word: str) -> KeepReason {
         let lo = kb.text.lower_cp(c)
         let up = kb.text.upper_cp(c)
         if lo != up {
+            mut_has_cased = true
             if c != up {
                 mut_all_upper = false
             }
@@ -137,7 +152,50 @@ pub fn word_shape_guard(word: str) -> KeepReason {
     if mut_later_upper && !mut_all_upper {
         return .MixedCase
     }
+    if mut_has_cased && mut_all_upper && i <= AUTOCORRECT_ALL_CAPS_SHORT_MAX_LEN {
+        return .AllCapsAbbrev
+    }
     .Acceptable
+}
+
+fn is_autocorrect_vowel(c: u32) -> bool {
+    let lc = kb.text.lower_cp(c)
+    lc == 'a' || lc == 'e' || lc == 'i' || lc == 'o' || lc == 'u' || lc == 'y'
+        || lc == 'а' || lc == 'е' || lc == 'ё' || lc == 'и' || lc == 'о'
+        || lc == 'у' || lc == 'ы' || lc == 'э' || lc == 'ю' || lc == 'я'
+}
+
+/// Proper-name-like OOV guard: a short unknown token whose only accepted
+/// candidate differs at one position where both letters are vowels, and the
+/// substitution is not an adjacent-key touch slip (cost < SPATIAL_NORMAL_COST).
+/// Long words and ordinary lowercase typos keep normal recall; an explicit
+/// candidate pick or user-fixed spelling bypasses automatic correction.
+pub fn proper_like_oov_guard(typed_lc: str, cand_lc: str, edit_cost: u64) -> KeepReason {
+    let n = kb.text.char_count(typed_lc)
+    if n < AUTOCORRECT_PROPER_LIKE_MIN_LEN || n > AUTOCORRECT_PROPER_LIKE_MAX_LEN {
+        return .Acceptable
+    }
+    if kb.text.char_count(cand_lc) != n || edit_cost < SPATIAL_NORMAL_COST {
+        return .Acceptable
+    }
+    let mut_diff: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        let a = kb.text.cp_index(typed_lc, i)
+        let b = kb.text.cp_index(cand_lc, i)
+        if a != b {
+            mut_diff += 1
+            if mut_diff > 1 || !is_autocorrect_vowel(a) || !is_autocorrect_vowel(b) {
+                return .Acceptable
+            }
+        }
+        i += 1
+    }
+    if mut_diff == 1 {
+        .ProperLikeOov
+    } else {
+        .Acceptable
+    }
 }
 
 /// Weighted-cost ceiling by typed length. Longer words tolerate more edits,
