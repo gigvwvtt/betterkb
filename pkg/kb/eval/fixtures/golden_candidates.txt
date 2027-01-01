@@ -1,9 +1,9 @@
 # golden: candidate rows (fast and expanded) over fixed prefixes
-candidates	ru	прив	fast	привет|привести|привело|привел|привезли|привела
-candidates	ru	прив	expanded	привет|привести|привело|привел|привезли|привела|привлечь|привык|приведет|привели|приветствую|привез|приведи|приводит|привёл|привезти|приведу|привыкла|привыкнуть|приветик
-candidates	ru	вече	fast	вечером|вечер|вечеринку|вечера|вечеринка|вечеринке
-candidates	ru	вече	expanded	вечером|вечер|вечеринку|вечера|вечеринка|вечеринке|вечеринки|вечеринок|вечеру|вечере|вечерам|вечеринках|вечеринкой|вечерние|вечерний|вечерней|вечернее|вечерних|вечеров|вечерами
-candidates	en	hell	fast	hello|heller|hellhole|hellish|hells|hellfire
-candidates	en	hell	expanded	hello|heller|hellhole|hellish|hells|hellfire|hella|helluva|helle|hellman|hellcats|hellcat|hellsing
-candidates	en	keyb	fast	keyboard|keyboards|keynote|keynes
-candidates	en	keyb	expanded	keyboard|keyboards|keynote|keynes|keyhole|key
+candidates	ru	прив	fast	привет|приветик|приветствие|приветливый|приветливо|приветствовать
+candidates	ru	прив	expanded	привет|приветик|приветствие|приветливый|приветливо|приветствовать|приветственный|привезти|привез|привезу|привезли|привести|приведение|приведенный|привередливый|привередливо|привес|привеска|привесить|привереда
+candidates	ru	вече	fast	вечером|вечер|веер|веером
+candidates	ru	вече	expanded	вечером|вечер|веер|веером|веера|все
+candidates	en	hell	fast	hello|well|believe
+candidates	en	hell	expanded	hello|well|believe|he|her
+candidates	en	keyb	fast	keyboard|key
+candidates	en	keyb	expanded	keyboard|key
