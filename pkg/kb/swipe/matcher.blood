@@ -600,18 +600,7 @@ fn match_candidates(d: kb.dictionary.Dict, l: SwipeLayout, raw_x: [f64], raw_y: 
                         continue
                     }
                 }
-                mut_word_shape.set_word_id(d, l, id)
-                if mut_word_shape.points < min_points {
-                    continue
-                }
-                let wlen = mut_word_shape.length
-                if wlen < 0.2 {
-                    continue
-                }
-                if wlen < f16 {
-                    continue
-                }
-                if wlen > max_len {
+                if !mut_word_shape.set_word_id_filtered(d, l, id, min_points, f16, max_len) {
                     continue
                 }
                 let lim = if is_rare { 0.2 } else { error_limit }

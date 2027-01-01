@@ -16,6 +16,21 @@ test "swipe layout built from Russian and English key lists" {
     assert sen.is_some()
 }
 
+test "filtered word shape matches plain shape bounds" {
+    let d = kb.dictionary.load_text(.Ru, "мама 10\nкласс 9\nкот 8\n")
+    let rl = kb.layout.layout(.Ru)
+    let sl = match kb.swipe.layout_from_keys(rl.keys.view_of(), kb.text.RU_ALPHABET) { .Some(v) => v, .None => return }
+    let plain = kb.swipe.word_shape(false)
+    plain.set_word_id(d, sl, 0)
+    assert plain.points == 4
+    let filtered = kb.swipe.word_shape(false)
+    assert filtered.set_word_id_filtered(d, sl, 0, 2, 0.1, 100.0)
+    assert filtered.points == plain.points
+    assert filtered.length == plain.length
+    assert !filtered.set_word_id_filtered(d, sl, 0, 2, 0.1, plain.length - 0.001)
+    assert !filtered.set_word_id_filtered(d, sl, 0, 2, plain.length + 0.001, 100.0)
+}
+
 test "trace classifies direction and side flicks" {
     let rl = kb.layout.layout(.Ru)
     let lru = match kb.swipe.layout_from_keys(rl.keys.view_of(), kb.text.RU_ALPHABET) { .Some(v) => v, .None => return }
