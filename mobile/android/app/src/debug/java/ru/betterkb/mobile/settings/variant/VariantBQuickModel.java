@@ -22,8 +22,9 @@ public final class VariantBQuickModel {
     public static List<String> hidden(List<String> active, String[] all) {
         List<String> out = new ArrayList<>();
         if (all == null) return out;
+        List<String> current = active == null ? new ArrayList<>() : active;
         for (String action : all) {
-            if (!contains(active, action)) out.add(action);
+            if (!current.contains(action)) out.add(action);
         }
         return out;
     }

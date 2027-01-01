@@ -528,7 +528,7 @@ public final class VariantBUIKit {
                 if (suppress || !isChecked) return;
                 int idx = indexOf(checkedId);
                 if (idx < 0) return;
-                selected = idx;
+                Segment.this.selected = idx;
                 if (this.pick != null) this.pick.onPick(idx);
             });
         }

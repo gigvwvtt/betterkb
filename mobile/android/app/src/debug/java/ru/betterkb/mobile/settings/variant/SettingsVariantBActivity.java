@@ -779,7 +779,7 @@ public class SettingsVariantBActivity extends AppCompatActivity {
         this.toolbar = bar;
         ui.addToolbarAction(bar, R.drawable.variant_b_ic_help,
                 getString(R.string.variant_b_help_short),
-                () -> navigate(Screen.HELP, null));
+                v -> navigate(Screen.HELP, null));
         page.addView(bar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -950,43 +950,43 @@ public class SettingsVariantBActivity extends AppCompatActivity {
         list.setPadding(0, dp(4f), 0, dp(4f));
         addHomeRow(list, R.string.variant_b_task_typing_title,
                 R.string.variant_b_task_typing_sub, typingSummary(), true,
-                () -> navigate(Screen.TUNING, null));
+                v -> navigate(Screen.TUNING, null));
         ui.addDivider(list, 16f);
         addHomeRow(list, R.string.variant_b_task_appearance_title,
                 R.string.variant_b_task_appearance_sub, appearanceSummary(), true,
-                () -> navigate(Screen.APPEARANCE, null));
+                v -> navigate(Screen.APPEARANCE, null));
         ui.addDivider(list, 16f);
         addHomeRow(list, R.string.variant_b_task_sound_title,
                 R.string.variant_b_task_sound_sub, soundSummary(), true,
-                () -> navigate(Screen.SOUND, null));
+                v -> navigate(Screen.SOUND, null));
         ui.addDivider(list, 16f);
         addHomeRow(list, R.string.variant_b_task_language_title,
                 R.string.variant_b_task_language_sub, languageSummary(), true,
-                () -> navigate(Screen.LANGUAGE, null));
+                v -> navigate(Screen.LANGUAGE, null));
         ui.addDivider(list, 16f);
         addHomeRow(list, R.string.variant_b_task_gestures_title,
                 R.string.variant_b_task_gestures_sub,
                 getString(flag("swipe_typing") ? R.string.variant_b_pill_on
                         : R.string.variant_b_pill_off), true,
-                () -> navigate(Screen.GESTURES, null));
+                v -> navigate(Screen.GESTURES, null));
         ui.addDivider(list, 16f);
         addHomeRow(list, R.string.variant_b_task_dictionary_title,
                 R.string.variant_b_task_dictionary_sub, wordsCount(engine.userWords().size()),
-                true, () -> navigate(Screen.DICTIONARY, null));
+                true, v -> navigate(Screen.DICTIONARY, null));
         ui.addDivider(list, 16f);
         addHomeRow(list, R.string.variant_b_task_quick_title,
                 R.string.variant_b_task_quick_sub,
                 getString(R.string.variant_b_pill_actions,
                         QuickActionsPrefs.load(this).size(), QuickActionsPrefs.ACTIONS.length),
-                true, () -> navigate(Screen.QUICK, null));
+                true, v -> navigate(Screen.QUICK, null));
         ui.addDivider(list, 16f);
         addHomeRow(list, R.string.variant_b_task_help_title,
                 R.string.variant_b_task_help_sub, null, true,
-                () -> navigate(Screen.HELP, null));
+                v -> navigate(Screen.HELP, null));
         ui.addDivider(list, 16f);
         addHomeRow(list, R.string.variant_b_task_about_title,
                 R.string.variant_b_task_about_sub, null, true,
-                () -> navigate(Screen.ABOUT, null));
+                v -> navigate(Screen.ABOUT, null));
         settingsCard.addView(list, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         addCard(parent, settingsCard, 0f);
@@ -2406,7 +2406,7 @@ public class SettingsVariantBActivity extends AppCompatActivity {
                 null, true, v -> goBack());
         ui.addToolbarAction(toolbar, R.drawable.variant_b_ic_fullscreen,
                 getString(R.string.variant_b_open_preview),
-                () -> navigate(Screen.PREVIEW, null));
+                v -> navigate(Screen.PREVIEW, null));
         page.addView(toolbar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -4222,15 +4222,15 @@ public class SettingsVariantBActivity extends AppCompatActivity {
         list.setPadding(0, dp(4f), 0, dp(4f));
         addHomeRow(list, R.string.variant_b_help_link_typing,
                 R.string.variant_b_task_typing_sub, null, true,
-                () -> navigate(Screen.TUNING, null));
+                v -> navigate(Screen.TUNING, null));
         ui.addDivider(list, 16f);
         addHomeRow(list, R.string.variant_b_help_link_appearance,
                 R.string.variant_b_task_appearance_sub, null, true,
-                () -> navigate(Screen.APPEARANCE, null));
+                v -> navigate(Screen.APPEARANCE, null));
         ui.addDivider(list, 16f);
         addHomeRow(list, R.string.variant_b_help_link_about,
                 R.string.variant_b_task_about_sub, null, true,
-                () -> navigate(Screen.ABOUT, null));
+                v -> navigate(Screen.ABOUT, null));
         links.addView(list, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         addCard(content, links, 0f);
