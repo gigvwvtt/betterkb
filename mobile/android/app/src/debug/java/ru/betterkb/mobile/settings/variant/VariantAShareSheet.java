@@ -10,6 +10,7 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.Editable;
@@ -96,6 +97,23 @@ final class VariantAShareSheet {
 
     static void show(Activity activity, Engine engine) {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        try {
+            showInternal(activity, engine);
+        } catch (RuntimeException ex) {
+            logEvent("ev=variant.a.share.open result=error reason="
+                    + ex.getClass().getSimpleName(), "variant.a.share.open.error");
+            Context app = activity.getApplicationContext() != null
+                    ? activity.getApplicationContext() : activity;
+            Toast.makeText(app, R.string.variant_a_share_sheet_failed,
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private static void showInternal(Activity activity, Engine engine) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        if (engine != null && engine.isOpen()) {
+            VariantAUi.applyTheme(activity, engine.theme());
+        }
         final Context app = activity.getApplicationContext() != null
                 ? activity.getApplicationContext() : activity;
         final LogStats stats = logStats(activity);
@@ -114,7 +132,7 @@ final class VariantAShareSheet {
                 ViewGroup.LayoutParams.MATCH_PARENT, sheetHeight));
 
         View handle = new View(activity);
-        handle.setBackground(VariantAUi.rounded(activity, 0xFFD0C7B6, 2f));
+        handle.setBackground(VariantAUi.rounded(activity, VariantAUi.LINE_STRONG, 2f));
         LinearLayout.LayoutParams handleLp = new LinearLayout.LayoutParams(
                 VariantAUi.dp(activity, 40), VariantAUi.dp(activity, 4));
         handleLp.gravity = Gravity.CENTER_HORIZONTAL;
@@ -161,7 +179,7 @@ final class VariantAShareSheet {
         fileCard.setBackground(VariantAUi.roundedStroke(activity, VariantAUi.PAPER2,
                 VariantAUi.LINE, 1f, 16f));
         FrameLayout fileIconBox = new FrameLayout(activity);
-        fileIconBox.setBackground(VariantAUi.rounded(activity, VariantAUi.INK, 12f));
+        fileIconBox.setBackground(VariantAUi.rounded(activity, VariantAUi.STRONG, 12f));
         View fileIcon = VariantAUi.icon(activity, R.drawable.variant_a_ic_archive,
                 VariantAUi.CREAM, 20);
         FrameLayout.LayoutParams fileIconLp = new FrameLayout.LayoutParams(
@@ -306,29 +324,18 @@ final class VariantAShareSheet {
         encryptCard.addView(encryptDesc, encDescLp);
 
         LinearLayout passBlock = VariantAUi.vertical(activity);
-        LinearLayout passField = VariantAUi.horizontal(activity);
-        passField.setGravity(Gravity.CENTER_VERTICAL);
-        passField.setMinimumHeight(VariantAUi.dp(activity, 52));
-        final EditText pass = new EditText(activity);
-        pass.setHint(R.string.variant_a_share_pass_hint);
-        pass.setHintTextColor(VariantAUi.MUTED);
-        pass.setTextColor(VariantAUi.INK);
-        pass.setTextSize(15f);
-        pass.setSingleLine(true);
-        pass.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        pass.setBackground(null);
-        pass.setPadding(VariantAUi.dp(activity, 12), VariantAUi.dp(activity, 10),
-                VariantAUi.dp(activity, 8), VariantAUi.dp(activity, 10));
-        pass.setLayoutParams(new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        passField.addView(pass);
-        TextView passState = VariantAUi.text(activity,
-                activity.getString(R.string.variant_a_share_pass_ready), 11.5f,
-                VariantAUi.TEAL, VariantAUi.WEIGHT_BOLD);
-        passState.setPadding(VariantAUi.dp(activity, 6), 0, VariantAUi.dp(activity, 12), 0);
-        passField.addView(passState);
+        VariantAUi.InputBox passBox = VariantAUi.input(activity,
+                activity.getString(R.string.variant_a_share_pass_hint),
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD,
+                android.view.inputmethod.EditorInfo.IME_ACTION_DONE,
+                VariantAUi.TEAL, R.drawable.variant_a_ic_lock, true);
+        passBox.box.setEndIconMode(com.google.android.material.textfield.TextInputLayout
+                .END_ICON_PASSWORD_TOGGLE);
+        passBox.box.setEndIconTintList(ColorStateList.valueOf(VariantAUi.MUTED));
         LinearLayout.LayoutParams passFieldLp = VariantAUi.lpMatchWrap(activity, 10);
-        passBlock.addView(passField, passFieldLp);
+        passBlock.addView(passBox.box, passFieldLp);
+        final EditText pass = passBox.edit;
+        pass.setContentDescription(activity.getString(R.string.variant_a_share_pass_hint));
         TextView passHelp = VariantAUi.text(activity,
                 activity.getString(R.string.variant_a_share_pass_note), 11.5f,
                 VariantAUi.MUTED, VariantAUi.WEIGHT_REGULAR);
@@ -414,7 +421,7 @@ final class VariantAShareSheet {
                         encrypt ? VariantAUi.TEAL : VariantAUi.DANGER));
 
                 previewBox.setBackground(VariantAUi.rounded(activity,
-                        redact ? VariantAUi.INK : 0xFF7F1D1D, 12f));
+                        redact ? VariantAUi.STRONG : 0xFF7F1D1D, 12f));
                 previewText.setText(activity.getString(redact
                         ? R.string.variant_a_share_redact_preview_on
                         : R.string.variant_a_share_redact_preview_off));
@@ -429,9 +436,7 @@ final class VariantAShareSheet {
                 boolean needPass = encrypt && !hasPass;
                 passBlock.setVisibility(encrypt ? View.VISIBLE : View.GONE);
                 pass.setEnabled(encrypt);
-                passState.setVisibility(hasPass ? View.VISIBLE : View.GONE);
-                passField.setBackground(VariantAUi.roundedStroke(activity, VariantAUi.PAPER3,
-                        hasPass ? 0x880E7A6A : VariantAUi.LINE_STRONG, 1.5f, 14f));
+                passBox.setStrokeColor(needPass ? VariantAUi.DANGER : VariantAUi.LINE_STRONG);
                 if (needPass) {
                     passHelp.setText(R.string.variant_a_share_pass_error);
                     passHelp.setTextColor(VariantAUi.DANGER_DEEP);
@@ -461,7 +466,7 @@ final class VariantAShareSheet {
                 summaryBox.setBackground(VariantAUi.rounded(activity,
                         danger ? VariantAUi.DANGER_SOFT : VariantAUi.OK_SOFT, 14f));
                 summaryText.setText(activity.getString(summaryRes));
-                summaryText.setTextColor(danger ? 0xFF871C15 : 0xFF145F3F);
+                summaryText.setTextColor(danger ? VariantAUi.DANGER_DEEP : VariantAUi.OK_DEEP);
                 summaryIcon.setImageResource(danger
                         ? R.drawable.variant_a_ic_warning : R.drawable.variant_a_ic_shield);
                 summaryIcon.setImageTintList(ColorStateList.valueOf(
@@ -527,16 +532,20 @@ final class VariantAShareSheet {
             final String coreMetrics = engine == null ? "" : engine.metricsSnapshot();
             new Thread(() -> {
                 DebugLogShare.Result result = null;
+                String failure = "prepare_failed";
                 try {
                     result = DebugLogShare.prepare(app, coreMetrics, doRedact,
                             doEncrypt, chars);
+                } catch (Throwable ex) {
+                    failure = ex.getClass().getSimpleName();
                 } finally {
                     if (chars != null) Arrays.fill(chars, '\0');
                 }
                 final DebugLogShare.Result prepared = result;
+                final String failedReason = failure;
                 new Handler(Looper.getMainLooper()).post(() -> {
                     if (prepared == null || !prepared.ok) {
-                        String reason = prepared == null ? "prepare_failed" : prepared.error;
+                        String reason = prepared == null ? failedReason : prepared.error;
                         logEvent("ev=variant.a.share.prepare redacted=" + doRedact
                                 + " encrypted=" + doEncrypt + " result=error reason=" + reason,
                                 "variant.a.share.prepare.error");
@@ -552,7 +561,7 @@ final class VariantAShareSheet {
                     Toast.makeText(app, R.string.variant_a_share_ready_toast,
                             Toast.LENGTH_SHORT).show();
                     DebugLogShare.LaunchResult launched =
-                            DebugLogShare.launch(activity, prepared);
+                            DebugLogShare.launch(app, prepared);
                     if (!launched.ok) {
                         logEvent("ev=variant.a.share.launch result=error reason="
                                 + launched.error, "variant.a.share.launch.error");
@@ -574,16 +583,33 @@ final class VariantAShareSheet {
             Window window = dialog.getWindow();
             if (window != null) {
                 window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+                window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
+                        Color.TRANSPARENT));
             }
             BottomSheetBehavior<FrameLayout> behavior = dialog.getBehavior();
-            behavior.setSkipCollapsed(true);
-            behavior.setState(BottomSheetBehavior.STATE_EXPANDED);
+            if (behavior != null) {
+                behavior.setSkipCollapsed(true);
+                behavior.setState(BottomSheetBehavior.STATE_EXPANDED);
+            }
         });
         dialog.show();
     }
 
     private static void showWarning(Activity activity, DebugLogSharePolicy.Warning warning,
                                     Runnable onConfirm, Runnable onCancel) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        try {
+            showWarningInternal(activity, warning, onConfirm, onCancel);
+        } catch (RuntimeException ex) {
+            logWarning(warning, "error");
+            Toast.makeText(activity.getApplicationContext(),
+                    R.string.variant_a_share_warning_failed, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private static void showWarningInternal(Activity activity,
+                                            DebugLogSharePolicy.Warning warning,
+                                            Runnable onConfirm, Runnable onCancel) {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
         int bodyRes;
         int confirmRes;
@@ -746,6 +772,35 @@ final class VariantAShareSheet {
                     VariantAUi.WARN_RED));
             window.setStatusBarColor(VariantAUi.WARN_RED);
             window.setNavigationBarColor(VariantAUi.WARN_INK);
+        }
+        warningDialog.setOnDismissListener(d -> restoreSystemBars(activity));
+    }
+
+    private static void restoreSystemBars(Activity activity) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        Window window = activity.getWindow();
+        if (window == null) return;
+        window.setStatusBarColor(Color.TRANSPARENT);
+        window.setNavigationBarColor(Color.TRANSPARENT);
+        int lightFlags = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            android.view.WindowInsetsController controller = window.getInsetsController();
+            if (controller != null) {
+                controller.setSystemBarsAppearance(VariantAUi.DARK ? 0 : lightFlags, lightFlags);
+            }
+        } else {
+            int flags = window.getDecorView().getSystemUiVisibility();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                flags = VariantAUi.DARK ? (flags & ~android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR)
+                        : (flags | android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                flags = VariantAUi.DARK
+                        ? (flags & ~android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR)
+                        : (flags | android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+            }
+            window.getDecorView().setSystemUiVisibility(flags);
         }
     }
 
