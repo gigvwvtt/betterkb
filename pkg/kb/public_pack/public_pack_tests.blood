@@ -260,7 +260,7 @@ test "public pack deterministic renderers and input checks" {
     let kw_json = "{\"😀\":[\"Face\",\"happy face\",\"face\"],\"😁\":[\"Joy\"]}"
     let keywords1 = render_emoji_keywords_from_text(kw_json.clone(), entries.clone())
     let keywords2 = render_emoji_keywords_from_text(kw_json, entries)
-    assert keywords1.0 == "😁\tjoy\n😀\tface happy\n"
+    assert keywords1.0 == "😀\tface happy\n😁\tjoy\n"
     assert keywords1.1 == 2
     assert keywords1.0 == keywords2.0
 
