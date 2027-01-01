@@ -116,6 +116,14 @@ public final class NativeEngine {
         return nativeTapDeferredUtf8(handle, label, dx, dy) != 0;
     }
 
+    public synchronized boolean enterNewline() {
+        return nativeEnterNewline(handle) != 0;
+    }
+
+    public synchronized boolean enterAction() {
+        return nativeEnterAction(handle) != 0;
+    }
+
     public synchronized boolean deleteWord() {
         return nativeDeleteWord(handle) != 0;
     }
@@ -374,6 +382,10 @@ public final class NativeEngine {
     private static native int nativeTapAt(long handle, byte[] label, double dx, double dy);
 
     private static native int nativeTapDeferred(long handle, byte[] label, double dx, double dy);
+
+    private static native int nativeEnterNewline(long handle);
+
+    private static native int nativeEnterAction(long handle);
 
     private static native int nativeDeleteWord(long handle);
 

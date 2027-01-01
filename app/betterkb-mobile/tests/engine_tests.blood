@@ -22,6 +22,54 @@ test "engine handle opens, types, switches language and closes" {
 }
 
 
+test "ffi enter action commits without newline and enter newline inserts it" {
+    let h = bkb_open("data", "en")
+    assert h != 0u64
+    assert bkb_set_setting(h, "autoCapsBox", 0) == 1u64
+    assert bkb_set_setting(h, "emoji_suggestions", 0) == 1u64
+    assert bkb_set_setting(h, "autocorrect", 1) == 1u64
+    for c in "helllo".chars() {
+        let _ = bkb_tap(h, std.text.from_scalar(c))
+    }
+    assert bkb_enter_action(h) == 1u64
+    let b1 = [0u8; 65536]
+    let n1 = bkb_state(h, mut b1)
+    let state1 = std.text.from_utf8_slice(b1[0..n1]) catch {
+        std.Malformed { .. } => {
+            assert false
+            return
+        }
+    }
+    assert state1.contains("\"text\":\"hello\"")
+    assert !state1.contains("\"text\":\"hello\\n\"")
+    assert state1.contains("\"candidates\":[]")
+
+    assert bkb_set_text(h, "helllo") == 1u64
+    assert bkb_enter_newline(h) == 1u64
+    let b2 = [0u8; 65536]
+    let n2 = bkb_state(h, mut b2)
+    let state2 = std.text.from_utf8_slice(b2[0..n2]) catch {
+        std.Malformed { .. } => {
+            assert false
+            return
+        }
+    }
+    assert state2.contains("\"text\":\"hello\\n\"")
+
+    assert bkb_set_text(h, "helllo") == 1u64
+    assert bkb_tap(h, "⏎") == 1u64
+    let b3 = [0u8; 65536]
+    let n3 = bkb_state(h, mut b3)
+    let state3 = std.text.from_utf8_slice(b3[0..n3]) catch {
+        std.Malformed { .. } => {
+            assert false
+            return
+        }
+    }
+    assert state3.contains("\"text\":\"hello\\n\"")
+    bkb_close(h)
+}
+
 test "engine handle accepts offered context fix through export" {
     let h = bkb_open("data", "ru")
     assert h != 0u64

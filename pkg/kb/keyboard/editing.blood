@@ -27,7 +27,7 @@ pub fn backspace(mut k: Keyboard) -> bool {
     true
 }
 
-pub fn enter(mut k: Keyboard) -> bool {
+fn prepare_enter(mut k: Keyboard) -> bool {
     let b = current_word_bounds(k)
     let word_before = if b.0 < b.1 { kb.text.char_slice(k.editor.text, b.0, b.1) } else { "" }
     let attempt = k.allows_words && k.settings.autocorrect && !k.editor.has_selection() && b.0 < b.1
@@ -52,14 +52,40 @@ pub fn enter(mut k: Keyboard) -> bool {
         flush_pending_learn(mut k)
     }
     clear_word_taps(mut k)
-    k.editor.insert("\n")
+    did
+}
+
+fn finish_enter(mut k: Keyboard, did: bool) {
     clear_edit_tracking(mut k)
+    if k.shift == .Single {
+        k.shift = .Off
+    }
     k.candidates.clear()
     k.candidate_kind = .None
     if did {
         history_finish_autocorrect(mut k)
     }
+}
+
+/// Commit the current word on Enter and insert a newline separator.
+pub fn enter_newline(mut k: Keyboard) -> bool {
+    let did = prepare_enter(mut k)
+    k.editor.insert("\n")
+    finish_enter(mut k, did)
     true
+}
+
+/// Commit the current word on Enter for an IME action or key event without
+/// inserting a newline; the host input connection performs the action.
+pub fn enter_action(mut k: Keyboard) -> bool {
+    let did = prepare_enter(mut k)
+    finish_enter(mut k, did)
+    true
+}
+
+/// Default Enter key behavior used by layout tapping keeps the newline path.
+pub fn enter(mut k: Keyboard) -> bool {
+    enter_newline(mut k)
 }
 
 pub fn undo(mut k: Keyboard) -> bool {
