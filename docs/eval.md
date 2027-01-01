@@ -119,7 +119,8 @@ third-party corpus data for normal PR checks.
   and ends with `SUMMARY: apk_public_assets status=PASS` or `FAIL`.
 - Context model diagnostics: debug logs use `src=context_lm` with events
   `q6.load`, `q6.state`, `q6.gate`, `q6.score` and `q6.candidate`. Metrics are
-  `context_lm.load_ns`, `context_lm.model_bytes`, `context_lm.score_ns` and the
+  `context_lm.load_ns`, `context_lm.model_bytes`, `context_lm.retained_bytes`,
+  `context_lm.source_bytes`, `context_lm.score_ns` and the
   bounded `context_lm.pred.*` production counters for source mix, fallback,
   odd-low-frequency, OOV context, user evidence and user demotion.
   See [context-lm-runtime.md](context-lm-runtime.md).

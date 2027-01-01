@@ -573,7 +573,10 @@ models may carry only a subset, so consumers that need semantic metadata (for
 example `format` or `lang`) should read it via metadata lookup and reject
 unexpected values.
 
-The runtime decodes bigram and trigram rows into flat CSR tables (`contexts`,
-`offsets`, `words`, `costs`, plus trigram `backoffs`) without changing the
-encoded file. Encoding iterates those same flat arrays, so round-tripped
-bytes stay identical.
+The reference decoder expands bigram and trigram rows into flat CSR tables
+(`contexts`, `offsets`, `words`, `costs`, plus trigram `backoffs`) without
+changing the encoded file. The production runtime validates the same sections
+and retains the encoded image with compact source-range indexes, decoding
+vocabulary and row entries on demand instead of expanding those tables. Both
+paths share the same validation rules, and encoding iterates the flat arrays,
+so round-tripped bytes stay identical.

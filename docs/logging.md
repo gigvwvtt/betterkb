@@ -217,10 +217,13 @@ enabled, structured events flow through `kb.logging`:
   bad_header_checksum|bad_checksum|malformed|unsupported_language|
   unsupported_alphabet`) and the text fallback `result`.
 - `src=context_lm ev=q6.load` (debug) — existing load fields plus
-  `retained_bytes`, `vocab_bytes`, `unigram_bytes`, `bigram_bytes`,
-  `trigram_bytes`, `id_width`, `cost_width` and `vocab_restarts` for the
-  compact model. `q6.state` repeats `id_width`, `cost_width` and
-  `vocab_restarts`. `q6.score` (debug) carries `ctx_unknown`, `prev1_known`,
+  `retained_bytes`, `source_bytes`, `vocab_bytes`, `unigram_bytes`,
+  `bigram_bytes`, `trigram_bytes`, `id_width`, `cost_width` and
+  `vocab_restarts` for the source-image model. `q6.state` repeats
+  `retained_bytes`, `source_bytes`, `id_width`, `cost_width` and
+  `vocab_restarts`. Metrics `context_lm.retained_bytes` and
+  `context_lm.source_bytes` record the loaded model's retained total and
+  source-image capacity. `q6.score` (debug) carries `ctx_unknown`, `prev1_known`,
   `considered`, `rejected_blocked`, `rejected_repeat`, `rejected_duplicate`,
   source counts, top source mask/layer/final score/user evidence, fallback and
   reason. `q6.candidate` (debug, up to three lines) carries `source_mask`,
