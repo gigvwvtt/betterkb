@@ -87,6 +87,10 @@ test "q6 runtime loader classifies missing malformed checksum and unsupported fi
         let _ = generate_file("/in.txt", "/root/q6_en.bin", cfg)?
         let bytes = std.sys.Fs.read("/root/q6_en.bin")?
         let good = load_model_checked("/root", "en")
+        assert good.status != .Absent
+        assert good.status != .ChecksumMismatch
+        assert good.status != .Unsupported
+        assert good.status != .Malformed
         assert good.status == .Loaded
         assert good.model is .Some(_)
         assert good.bytes == bytes.len()
