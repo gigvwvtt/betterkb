@@ -1,0 +1,220 @@
+# Context LM runtime
+
+The runtime layer loads BKLM v1 files as an optional Q6 context model for
+next-word suggestions. It never replaces the existing next-word models or
+dictionaries. When a model is absent, malformed, checksum-bad, unsupported or
+disabled by the `context_model` setting, the legacy prediction path runs
+unchanged.
+
+The binary format and tokenizer contract are documented in
+[context-lm-format.md](context-lm-format.md). Corpus preparation is documented
+in [context-lm-data.md](context-lm-data.md).
+
+## File locations
+
+The runtime looks for two flat files in the active data directory:
+
+| File | Language | Metadata requirement |
+|---|---|---|
+| `<data_dir>/q6_ru.bin` | Russian (`ru`) | `format=BKLM1`, `lang=ru` |
+| `<data_dir>/q6_en.bin` | English (`en`) | `format=BKLM1`, `lang=en` |
+
+Both files are optional and can be installed without rebuilding the engine.
+Language-specific loaders reject a file when its magic or section structure is
+invalid, the CRC-32 does not match, the format version or flags are unsupported,
+or the metadata language/policy fields do not match the target language. These
+checks return a status and never panic.
+
+## Loading lifecycle
+
+Loading is on demand:
+
+- `kb.keyboard.load_lazy` constructs the startup keyboard without reading Q6
+  files.
+- `kb.keyboard.ensure_q6(k, lang)` reads one language file and caches either
+  the loaded model or the unavailable state for the session.
+- `kb.keyboard.ensure_language` and `kb.keyboard.switch_language` attempt
+  `ensure_q6` for the target language after the dictionary and next-word model
+  load. A missing or bad Q6 file does not fail the language switch.
+- `kb.keyboard.load` matches its eager contract and attempts both languages.
+- `kb.keyboard.trim_memory` releases the inactive language Q6 model and clears
+  its checked flag so it can reload later. The active language stays loaded.
+- `kb.keyboard.ensure_q6` returns `false` without reading files when the
+  `context_model` setting is off.
+
+Statuses returned by the loader:
+
+| Status | Meaning |
+|---|---|
+| `loaded` | Valid model for the requested language |
+| `absent` | File does not exist |
+| `malformed` | Bad magic, truncated payload, invalid structure or unreadable file |
+| `checksum` | Header CRC-32 does not match the payload |
+| `unsupported` | Version, flags, metadata language or policy mismatch |
+| `disabled` | `context_model` setting is off; no file read |
+
+## Feature flag and state
+
+`context_model` is a boolean setting in `kb.settings`. It defaults to `true`.
+The key accepts `context_model` and the `contextModel` alias.
+
+- `kb.settings.Settings.on` reads it.
+- `kb.settings.Settings.set_bool` writes it.
+- The persisted engine state stores it as `setting<TAB>context_model<TAB>1|0`.
+- The mobile state JSON exposes it through `BOOL_KEYS`.
+- Older saved states without this line load with the default value `true`.
+
+Turning the flag off skips Q6 loading and candidate merging. Existing models
+already in memory are ignored while the flag is off and become active again
+when it is turned on.
+
+## Runtime API
+
+The runtime module is `pkg/kb/context_lm/runtime.blood` (namespace
+`kb.context_lm`).
+
+| Symbol | Purpose |
+|---|---|
+| `model_file_name(lang)` / `model_path(data_dir, lang)` | Resolve `q6_ru.bin` or `q6_en.bin` |
+| `load_bytes_checked(data, lang)` | Classify and decode bytes without filesystem access |
+| `load_path_checked(path, lang)` | Classify a file path |
+| `load_model_checked(data_dir, lang)` / `load_model(data_dir, lang)` | Load from `<data_dir>` with status or `Option` |
+| `wrap_model(model, lang)` | Validate metadata and wrap a decoded `BkLmModel` |
+| `extract_context(lang, text)` | Return canonical `(prev2, prev1)` words for a text prefix |
+| `canonical_candidate(lang, word)` | Canonical single-word key using the shared tokenizer |
+| `canonical_candidate_id(model, lang, word)` | Vocabulary id for a canonical candidate |
+| `context_ids(model, lang, text)` / `context_ids_for(...)` | Map context words to ids, folding OOV to `UNK_ID` |
+| `score_ids(...)` / `score_candidate(...)` | Return `ScoreComponents` for a candidate |
+| `RuntimeModel.suggest_ids(prev2, prev1, limit)` | Ranked model continuations with score components |
+| `RuntimeModel.suggest(text, limit)` | Ranked model continuations after context extraction |
+
+`RuntimeModel` holds the decoded `BkLmModel`, its language code, its byte size
+and a small top-unigram id list used as the unigram backoff source.
+
+## Context and canonicalization
+
+Runtime context extraction uses `tokenize_line_tokens` and `canonical_key`
+from `pkg/kb/context_lm/tokenize.blood`, the same contract as the generator.
+
+- Tokens are lowercase Unicode words. English keeps `ё`; Russian folds `ё` to
+  `е`, so `ёлка` and `елка` address one vocabulary id.
+- Internal `'`, U+2019 and `-` connectors follow the shared tokenizer rules.
+- `.`, `!`, `?` and `…` reset context. Other punctuation separates words
+  within the same context.
+- Candidate words use the same canonical key path. A candidate with multiple
+  tokens or no word token is treated as out of vocabulary for Q6 scoring.
+- Context words missing from the model vocabulary map to `UNK_ID`, matching
+  the generator's context policy. A missing `prev1` uses the `BOS_ID` bigram
+  context. A missing `prev2` uses only the bigram layer.
+- Special ids `BOS`, `EOS` and `UNK` are always valid in the model and are
+  never suggested as candidate words.
+
+## Scoring and backoff
+
+For a candidate `w` and context `(prev2, prev1)`:
+
+```text
+P1(w)     = 2^(-unigram[w].cost_q16 / 1024)
+P2(w|p1)  = stored bigram cost for (p1, w)
+            if present, otherwise (backoff_q8[p1] / 255) * P1(w)
+P3(w|p2,p1) = stored trigram cost for ((p2,p1), w)
+              if present,
+              otherwise (trigram_row.backoff_q8 / 255) * P2(w|p1)
+              when the trigram row exists,
+              otherwise P2(w|p1)
+```
+
+When `prev1` is absent the bigram context is `BOS_ID`. When `prev2` is absent
+or `prev1` is absent, the effective probability is the bigram layer. An OOV
+candidate returns probability `0.0`, cost `65535` and source `oov`. Missing
+rows, unknown context ids and out-of-range internal ids fall back safely to the
+next lower layer or zero probability.
+
+`ScoreComponents` exposes every layer and gate:
+
+| Field | Meaning |
+|---|---|
+| `probability` | Effective selected probability |
+| `cost_q16` | `clip(round(-log2(probability) * 1024), 0, 65535)` |
+| `p_unigram`, `p_bigram`, `p_trigram` | Per-layer probabilities, including backed-off values |
+| `source` | `trigram`, `bigram`, `unigram` or `oov` |
+| `candidate_id`, `candidate_known`, `candidate_flags` | Vocabulary id, known flag and surface flags |
+| `trigram_row`, `trigram_direct` | Trigram row presence and direct-continuation hit |
+| `bigram_row`, `bigram_direct` | Bigram row presence and direct-continuation hit |
+| `trigram_backoff_q8`, `bigram_backoff_q8` | Quantized backoff weight actually applied (`255` means `1.0`) |
+
+## Next-word integration
+
+`predict_next_word` calls `apply_context_model` after the legacy Russian or
+English next-word candidates are produced. When Q6 is disabled or no model is
+loaded, the legacy list is returned untouched. When a model is active:
+
+1. Legacy candidates are scored for the current context.
+2. Model continuations come from the current trigram row, the current bigram
+   row and the top unigrams, deduplicated and bounded to `SHOWN` results.
+3. Candidates backed by user words, learned words, learned pairs or user
+   n-gram history are placed first in legacy order.
+4. Remaining candidates sort by Q6 probability with deterministic legacy order
+   as the tiebreaker.
+5. Blocked and junk words are filtered with the existing blocked-word policy
+   before a model suggestion enters the row. Incognito still blocks learning
+   and history writes; Q6 scoring is read-only and stores no personal text.
+6. The result is capped to `kb.nextword.SHOWN` base candidates before the
+   existing emoji insertion step.
+
+The legacy parsers and the legacy no-model path stay in place. Manual QA with a
+Q6 file present should verify user learned words and blocked words still win.
+
+## Diagnostics and metrics
+
+All Q6 logs use `kb.logging.Log` and are gated by `Log.wants(.Debug)`. Release
+and info-level logs stay silent for Q6 events. Events use source `context_lm`:
+
+| Event | Fields | When |
+|---|---|---|
+| `q6.load` | `lang`, `path`, `flag`, `gate`, `result`, `bytes`, `words`, `bigram_rows`, `trigram_rows`, `elapsed_us` | `ensure_q6` load attempt, flag-off skip or result |
+| `q6.state` | `lang`, `path`, `flag`, `gate`, `result`, `bytes`, `words`, `bigram_rows`, `trigram_rows` | CLI startup snapshot after logging is configured |
+| `q6.gate` | `gate`, `flag`, `lang`, `incognito` | Next-word prediction skipped because the flag is off or the model is absent |
+| `q6.score` | `gate`, `flag`, `lang`, `context_words`, `context_unknown`, `legacy`, `added`, `blocked`, `kept`, `elapsed_us`, `top_source`, `top_origin`, `top_cost`, `top_prob`, `incognito` | One summary per Q6-merged next-word refresh |
+| `q6.candidate` | `rank`, `origin`, `source`, `known`, `p1`, `p2`, `p3`, `prob`, `cost`, `bo_bi_q8`, `bo_tri_q8`, `tri_row`, `tri_direct`, `bi_row`, `bi_direct` | Up to `SHOWN` selected candidates per refresh |
+
+Logs never include the typed context or candidate text for Q6 events. Bounded
+fields keep per-refresh output to at most one summary line and three candidate
+lines. Enable debug logs with the existing CLI flags, for example:
+
+```text
+betterkb --log debug --log-file /tmp/betterkb.log next ru "я "
+```
+
+Search for `src=context_lm ev=q6.load`, `ev=q6.gate`, `ev=q6.score` and
+`ev=q6.candidate`. Metrics recorded through the shared logging seam are
+`context_lm.load_ns`, `context_lm.model_bytes` and `context_lm.score_ns`.
+Event counts are also recorded automatically as `context_lm.q6.load`,
+`context_lm.q6.score` and related metric names when metrics are enabled.
+
+## Memory and latency budgets
+
+- The format hard cap is 64 MiB per file. The documented target for a full
+  language pack is 2 to 6 MB before external compression.
+- In-memory storage is the decoded vocabulary, unigram table, bigram rows and
+  trigram rows plus one `Vec<u32>` of at most 16 top-unigram ids. The model is
+  held only for languages loaded through `ensure_q6`; `trim_memory` releases
+  the inactive language.
+- No file I/O runs on the per-key or per-candidate hot path. Scoring does one
+  context tokenization per refresh, one binary search per layer and a bounded
+  scan of the top-K row entries (rows are capped at 64 continuations by the
+  format generator). The model suggestion gather is capped to twice `SHOWN`
+  candidates plus the top-unigram list.
+- With no Q6 files, `load_lazy` does no Q6 I/O; the only added hot-path work is
+  the disabled-check and a null option test. With files present, loading cost
+  and merge cost are measured through the existing CI benchmark workflows
+  (`bench.yml`) and the `context_lm.load_ns` and `context_lm.score_ns` metrics.
+  Numbers reported for a change come from CI runs, not local measurements.
+
+## Deferred work
+
+The current layer is additive and static. It does not persist learned model
+updates, does not mix user-history probabilities into the BKLM probability
+formula, and does not ship 4-grams. Ranking uses explicit hard precedence for
+user and blocked rules plus the Q6 probability ordering for the remaining
+candidates.

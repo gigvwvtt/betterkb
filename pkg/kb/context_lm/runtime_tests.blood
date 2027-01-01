@@ -1,0 +1,268 @@
+namespace kb.context_lm
+
+// Synthetic-only runtime tests for BKLM v1 loading, canonicalization, scoring
+// components, explicit backoff and safe malformed input handling.
+
+fn rt_config(lang: str) -> GenerateConfig {
+    let cfg = default_config(lang)
+    cfg.vocab_size = 16
+    cfg.top_k_bigram = 4
+    cfg.top_k_trigram = 4
+    cfg.max_vocab_candidates = 0
+    cfg.max_bigram_entries = 0
+    cfg.max_trigram_entries = 0
+    cfg
+}
+
+fn rt_tiny_model() -> BkLmModel {
+    let meta: Vec<MetaEntry> = []
+    meta.push(MetaEntry { key: "format", value: "BKLM1" })
+    meta.push(MetaEntry { key: "lang", value: "en" })
+    let words: Vec<str> = ["<s>", "</s>", "<unk>", "a", "b", "c", "d"]
+    let unigrams: Vec<UnigramEntry> = []
+    unigrams.push(UnigramEntry { cost_q16: 1024u16, backoff_q8: 255u8, flags: 0u8 })
+    unigrams.push(UnigramEntry { cost_q16: 1024u16, backoff_q8: 255u8, flags: 0u8 })
+    unigrams.push(UnigramEntry { cost_q16: 2048u16, backoff_q8: 255u8, flags: 0u8 })
+    unigrams.push(UnigramEntry { cost_q16: 1024u16, backoff_q8: 128u8, flags: 0u8 })
+    unigrams.push(UnigramEntry {
+        cost_q16: 2048u16,
+        backoff_q8: 255u8,
+        flags: TOKEN_FLAG_CAPITALIZED | TOKEN_FLAG_YO,
+    })
+    unigrams.push(UnigramEntry { cost_q16: 3072u16, backoff_q8: 255u8, flags: 0u8 })
+    unigrams.push(UnigramEntry { cost_q16: 4096u16, backoff_q8: 255u8, flags: 0u8 })
+    let bos_entries: Vec<Cont> = [Cont { word: 3u32, cost_q16: 1024u16 }]
+    let a_entries: Vec<Cont> = [
+        Cont { word: 4u32, cost_q16: 512u16 },
+        Cont { word: 5u32, cost_q16: 2048u16 },
+    ]
+    let b_entries: Vec<Cont> = [Cont { word: 5u32, cost_q16: 1024u16 }]
+    let bigram_rows: Vec<BigramRow> = [
+        BigramRow { context: 0u32, entries: bos_entries },
+        BigramRow { context: 3u32, entries: a_entries },
+        BigramRow { context: 4u32, entries: b_entries },
+    ]
+    let tri_entries: Vec<Cont> = [Cont { word: 5u32, cost_q16: 256u16 }]
+    let trigram_rows: Vec<TrigramRow> = [
+        TrigramRow {
+            context: (3u64 << 32) | 4u64,
+            backoff_q8: 200u8,
+            entries: tri_entries,
+        },
+    ]
+    BkLmModel {
+        flags: FLAGS_V1,
+        meta: meta,
+        words: words,
+        unigrams: unigrams,
+        bigram_rows: bigram_rows,
+        trigram_rows: trigram_rows,
+    }
+}
+
+test "q6 runtime loader classifies missing malformed checksum and unsupported files" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/root")?
+        std.sys.write_text("/in.txt", "hello world\nhello friend\nworld friend\n")?
+        let cfg = rt_config("en")
+        let _ = generate_file("/in.txt", "/root/q6_en.bin", cfg)?
+        let bytes = std.sys.Fs.read("/root/q6_en.bin")?
+        let good = load_model_checked("/root", "en")
+        assert good.status == .Loaded
+        assert good.model is .Some(_)
+        assert good.bytes == bytes.len()
+
+        let missing = load_model_checked("/missing", "en")
+        assert missing.status == .Absent
+        assert missing.model is .None
+
+        let wrong_lang = load_bytes_checked(bytes.clone(), "ru")
+        assert wrong_lang.status == .Unsupported
+        assert wrong_lang.model is .None
+
+        let empty: Vec<u8> = []
+        assert load_bytes_checked(empty, "en").status == .Malformed
+        let short = bytes.slice(0, HEADER_LEN - 1)
+        assert load_bytes_checked(short, "en").status == .Malformed
+        let truncated = bytes.slice(0, bytes.len() - 1)
+        assert load_bytes_checked(truncated, "en").status == .Malformed
+
+        let bad_magic = bytes.clone()
+        bad_magic[0] = 0u8
+        assert load_bytes_checked(bad_magic, "en").status == .Malformed
+
+        let bad_version = bytes.clone()
+        bad_version[4] = 2u8
+        assert load_bytes_checked(bad_version, "en").status == .Unsupported
+
+        let bad_flags = bytes.clone()
+        bad_flags[6] = 2u8
+        assert load_bytes_checked(bad_flags, "en").status == .Unsupported
+
+        let bad_crc = bytes.clone()
+        let last = bad_crc.len() - 1
+        bad_crc[last] = bad_crc[last] ^ 1u8
+        assert load_bytes_checked(bad_crc, "en").status == .ChecksumMismatch
+
+        // Overwriting the fixed file name exercises the path loader too.
+        std.sys.write_text("/root/q6_en.bin", "junk")?
+        let malformed_file = load_model_checked("/root", "en")
+        assert malformed_file.status == .Malformed
+        assert malformed_file.model is .None
+        assert load_model("/root", "en") is .None
+    }
+}
+
+test "q6 runtime context extraction folds Russian yo and resets at sentence ends" {
+    let c1 = extract_context("en", "Hello, world ")
+    assert c1.0 is .Some("hello")
+    assert c1.1 is .Some("world")
+    let c2 = extract_context("en", "One. Two three ")
+    assert c2.0 is .Some("two")
+    assert c2.1 is .Some("three")
+    let c3 = extract_context("en", "One! ")
+    assert c3.0 is .None && c3.1 is .None
+    let c4 = extract_context("ru", "Ёлка зелёная ")
+    assert c4.0 is .Some("елка")
+    assert c4.1 is .Some("зеленая")
+    let c5 = extract_context("ru", "Привет… ")
+    assert c5.0 is .None && c5.1 is .None
+    let c6 = extract_context("en", "I don't know ")
+    assert c6.0 is .Some("don't")
+    assert c6.1 is .Some("know")
+
+    assert canonical_candidate("ru", "Ёлка") is .Some("елка")
+    assert canonical_candidate("en", "Hello") is .Some("hello")
+    assert canonical_candidate("en", "two words") is .None
+    assert canonical_candidate("en", "") is .None
+}
+
+test "q6 runtime scoring exposes components and explicit trigram bigram unigram backoff" {
+    let m = rt_tiny_model()
+    let unigram_ctx = score_candidate(m, "en", .None, .None, "c")
+    assert unigram_ctx.candidate_known
+    assert unigram_ctx.source == LAYER_UNIGRAM
+    assert unigram_ctx.bigram_row
+    assert !unigram_ctx.bigram_direct
+    assert unigram_ctx.bigram_backoff_q8 == 255u8
+    assert unigram_ctx.probability > 0.124 && unigram_ctx.probability < 0.126
+
+    let bigram_direct = score_candidate(m, "en", .None, .Some("a"), "b")
+    assert bigram_direct.source == LAYER_BIGRAM
+    assert bigram_direct.bigram_direct
+    assert bigram_direct.bigram_backoff_q8 == 255u8
+    assert bigram_direct.probability > 0.706 && bigram_direct.probability < 0.708
+    assert bigram_direct.cost_q16 == 512u16
+    assert bigram_direct.p_bigram > 0.706
+
+    let bigram_backoff = score_candidate(m, "en", .None, .Some("a"), "a")
+    assert bigram_backoff.source == LAYER_UNIGRAM
+    assert !bigram_backoff.bigram_direct
+    assert bigram_backoff.bigram_row
+    assert bigram_backoff.bigram_backoff_q8 == 128u8
+    assert bigram_backoff.probability > 0.25 && bigram_backoff.probability < 0.252
+
+    let trigram_direct = score_candidate(m, "en", .Some("a"), .Some("b"), "c")
+    assert trigram_direct.source == LAYER_TRIGRAM
+    assert trigram_direct.trigram_direct
+    assert trigram_direct.trigram_row
+    assert trigram_direct.trigram_backoff_q8 == 255u8
+    assert trigram_direct.probability > 0.84 && trigram_direct.probability < 0.842
+    assert trigram_direct.cost_q16 == 256u16
+    assert trigram_direct.p_trigram > 0.84
+
+    let trigram_backoff = score_candidate(m, "en", .Some("a"), .Some("b"), "a")
+    assert trigram_backoff.trigram_row
+    assert !trigram_backoff.trigram_direct
+    assert trigram_backoff.trigram_backoff_q8 == 200u8
+    assert trigram_backoff.source == LAYER_UNIGRAM
+    assert trigram_backoff.probability > 0.391 && trigram_backoff.probability < 0.393
+
+    let no_tri = score_candidate(m, "en", .Some("c"), .Some("b"), "a")
+    let bi_only = score_candidate(m, "en", .None, .Some("b"), "a")
+    assert !no_tri.trigram_row
+    assert no_tri.trigram_backoff_q8 == 255u8
+    assert no_tri.probability == bi_only.probability
+
+    let flags = score_candidate(m, "en", .Some("a"), .Some("b"), "b")
+    assert flags.candidate_flags == (TOKEN_FLAG_CAPITALIZED | TOKEN_FLAG_YO)
+
+    let oov = score_candidate(m, "en", .Some("a"), .Some("b"), "zzz")
+    assert !oov.candidate_known
+    assert oov.source == LAYER_NONE
+    assert oov.probability == 0.0
+    assert oov.cost_q16 == 65535u16
+
+    let unknown_ctx = score_candidate(m, "en", .Some("nope"), .Some("also"), "missing")
+    assert unknown_ctx.source == LAYER_NONE
+    assert unknown_ctx.cost_q16 == 65535u16
+
+    let bad_ids = score_ids(m, .Some(999u32), .Some(999u32), .Some(999u32))
+    assert bad_ids.source == LAYER_NONE
+    assert bad_ids.cost_q16 == 65535u16
+
+    let again = score_candidate(m, "en", .Some("a"), .Some("b"), "c")
+    assert again.probability == trigram_direct.probability
+    assert again.cost_q16 == trigram_direct.cost_q16
+}
+
+test "q6 runtime suggestions are deterministic bounded and skip vocabulary edge cases" {
+    let m = rt_tiny_model()
+    let rm = match wrap_model(m, "en") {
+        .Some(v) => v,
+        .None => { assert false; return }
+    }
+    let sugs = rm.suggest_ids(.Some(3u32), .Some(4u32), 3)
+    assert sugs.len() == 3
+    assert sugs[0].word_id == 5u32
+    assert sugs[0].word == "c"
+    assert sugs[0].source == LAYER_TRIGRAM
+    let sugs2 = rm.suggest_ids(.Some(3u32), .Some(4u32), 3)
+    for i in 0..sugs.len() {
+        assert sugs[i].word_id == sugs2[i].word_id
+        assert sugs[i].cost_q16 == sugs2[i].cost_q16
+    }
+    let ctx = rm.context_ids("hello a b ")
+    let by_text = rm.suggest("hello a b ", 2)
+    assert by_text.len() == 2
+    assert by_text[0].word == "c"
+    assert ctx.0 is .Some(3u32)
+    assert ctx.1 is .Some(4u32)
+    let start = rm.suggest("", 2)
+    assert start.len() == 2
+    assert start[0].word == "a"
+    assert rm.suggest("", 0).len() == 0
+
+    // Metadata validation rejects wrong metadata without touching the model.
+    let bad_lang = wrap_model(rt_tiny_model(), "ru")
+    assert bad_lang is .None
+    let bad_meta = rt_tiny_model()
+    bad_meta.meta.push(MetaEntry { key: "tokenizer", value: "other" })
+    assert wrap_model(bad_meta, "en") is .None
+}
+
+test "q6 runtime generated ru model shares canonical yo ids and scores" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text("/in.txt", "Ёлка елка\nЁлка зелёная\nелка дом\n")?
+        let cfg = rt_config("ru")
+        let _ = generate_file("/in.txt", "/q6_ru.bin", cfg)?
+        let bytes = std.sys.Fs.read("/q6_ru.bin")?
+        let outcome = load_bytes_checked(bytes, "ru")
+        assert outcome.status == .Loaded
+        let rm = match outcome.model {
+            .Some(v) => v,
+            .None => { assert false; return }
+        }
+        assert meta_value(rm.model, "lang") is .Some("ru")
+        let id_yo = canonical_candidate_id(rm.model, "ru", "Ёлка")
+        let id_e = canonical_candidate_id(rm.model, "ru", "елка")
+        assert id_yo is .Some(_)
+        assert id_e is .Some(_)
+        let ctx_ids = rm.context_ids("Ёлка ")
+        assert ctx_ids.1 is .Some(_)
+        let s1 = score_candidate(rm.model, "ru", .Some("ёлка"), .None, "зелёная")
+        let s2 = score_candidate(rm.model, "ru", .Some("елка"), .None, "зеленая")
+        assert s1.probability == s2.probability
+        assert s1.candidate_known && s2.candidate_known
+    }
+}
