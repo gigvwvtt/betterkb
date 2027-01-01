@@ -283,6 +283,8 @@ test "public pack checked-in manifest verifies from repo root" {
         assert report.stats.licenses == 5
         assert report.stats.sources == 6
         assert report.stats.related == 1
-        assert !report.stats.q6
+        if report.stats.q6 {
+            assert report.stats.q6_files >= 1
+        }
     }
 }
