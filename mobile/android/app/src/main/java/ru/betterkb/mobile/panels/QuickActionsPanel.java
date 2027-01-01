@@ -10,18 +10,13 @@ import ru.betterkb.mobile.engine.Engine;
 import ru.betterkb.mobile.settings.QuickActionsPrefs;
 import ru.betterkb.mobile.theme.ThemeRoles;
 import ru.betterkb.mobile.ui.KeyboardCanvas;
+import ru.betterkb.mobile.ui.KeyboardIcons;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /** Hold-and-slide quick action bar shown above the keyboard while the magic key is held. */
 public final class QuickActionsPanel {
-    private static final String ICON_CLIPBOARD = "\ue630";
-    private static final String ICON_EDITOR = "\ue632";
-    private static final String ICON_LAUNCHER = "\ue63a";
-    private static final String ICON_SETTINGS = "\ue621";
-    private static final String ICON_THEMES = "\ue90d";
-
     private final PanelHost host;
     private final List<String> ids = new ArrayList<>();
     private final List<RectF> rects = new ArrayList<>();
@@ -120,11 +115,7 @@ public final class QuickActionsPanel {
                     bg, isSelected ? theme.actionFg : theme.buttonFg, theme);
             float cx = r.centerX();
             float iconCy = r.top + r.height() * 0.38f;
-            kit.textPaint.setTypeface(kit.iconFont);
-            kit.textPaint.setTextSize(22f * kit.density);
-            kit.textPaint.setTextAlign(Paint.Align.CENTER);
-            kit.textPaint.setColor(fg);
-            kit.drawCentered(canvas, icon(id), cx, iconCy, kit.textPaint);
+            kit.drawIcon(canvas, icon(id), cx, iconCy, 22f * kit.density, fg);
             kit.textPaint.setTypeface(kit.keyFont);
             kit.textPaint.setTextSize(9.5f * kit.density);
             kit.textPaint.setColor(fg);
@@ -134,14 +125,14 @@ public final class QuickActionsPanel {
         kit.textPaint.setAlpha(255);
     }
 
-    private static String icon(String id) {
+    private static KeyboardIcons icon(String id) {
         switch (id) {
-            case "clipboard": return ICON_CLIPBOARD;
-            case "editor": return ICON_EDITOR;
-            case "launcher": return ICON_LAUNCHER;
-            case "themes": return ICON_THEMES;
-            case "settings": return ICON_SETTINGS;
-            default: return "";
+            case "clipboard": return KeyboardIcons.CLIPBOARD;
+            case "editor": return KeyboardIcons.EDITOR;
+            case "launcher": return KeyboardIcons.LAUNCHER;
+            case "themes": return KeyboardIcons.THEMES;
+            case "settings": return KeyboardIcons.SETTINGS;
+            default: return null;
         }
     }
 

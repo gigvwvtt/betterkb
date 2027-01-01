@@ -1,11 +1,13 @@
 package ru.betterkb.mobile.ui;
 
 import android.content.Context;
+import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 
 import ru.betterkb.mobile.engine.Engine;
 import ru.betterkb.mobile.theme.ThemeRoles;
@@ -27,7 +29,9 @@ public final class KeyboardCanvas {
     private final Paint.FontMetrics fontMetrics = new Paint.FontMetrics();
     public Typeface keyFont;
     public Typeface boldFont;
-    public Typeface iconFont;
+    private final Context context;
+    private final Drawable[] iconCache = new Drawable[KeyboardIcons.values().length * 2];
+    private boolean iconFilled;
     private String currentFontFile;
 
     private Engine.Theme cachedTheme;
@@ -45,25 +49,57 @@ public final class KeyboardCanvas {
     private float cachedGradientTop;
 
     public KeyboardCanvas(Context context) {
+        this.context = context;
         density = context.getResources().getDisplayMetrics().density;
         strokePaint.setStyle(Paint.Style.STROKE);
         tracePaint.setStyle(Paint.Style.STROKE);
         tracePaint.setStrokeCap(Paint.Cap.ROUND);
         tracePaint.setStrokeJoin(Paint.Join.ROUND);
         tracePaint.setStrokeWidth(4f * density);
-        iconFont = loadFont(context, "data/fonts/flicon.ttf", Typeface.DEFAULT);
-        boldFont = loadFont(context, "data/fonts/Gilroy-Bold.otf", Typeface.DEFAULT_BOLD);
+        boldFont = loadFont(context, "data/fonts/Manrope-Bold.ttf", Typeface.DEFAULT_BOLD);
+        reloadIconStyle(context);
         reloadFont(context);
     }
 
     public void reloadFont(Context context) {
-        String wanted = context.getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE)
-                .getString("keyboard_font", "Gilroy-Medium.ttf");
+        String raw = context.getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE)
+                .getString(KeyboardFonts.PREFS_KEY, KeyboardFonts.DEFAULT_FILE);
+        String wanted = KeyboardFonts.normalize(raw);
         if (keyFont == null || !wanted.equals(currentFontFile)) {
             currentFontFile = wanted;
             keyFont = loadFont(context, "data/fonts/" + wanted,
                     Typeface.create("sans-serif-medium", Typeface.NORMAL));
         }
+    }
+
+    public void reloadIconStyle(Context context) {
+        String raw = context.getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE)
+                .getString(IconStyle.PREFS_KEY, IconStyle.OUTLINE);
+        iconFilled = IconStyle.isFilled(raw);
+    }
+
+    public boolean iconFilled() {
+        return iconFilled;
+    }
+
+    /** Draws a tinted Material vector icon centered at (cx, cy). */
+    public void drawIcon(Canvas canvas, KeyboardIcons icon, float cx, float cy,
+                         float size, int color) {
+        if (icon == null || size <= 0f) return;
+        int slot = icon.ordinal() * 2 + (iconFilled ? 1 : 0);
+        Drawable d = iconCache[slot];
+        if (d == null) {
+            Drawable loaded = context.getDrawable(icon.res(iconFilled));
+            if (loaded == null) return;
+            d = loaded.mutate();
+            iconCache[slot] = d;
+        }
+        int half = Math.round(size / 2f);
+        int left = Math.round(cx) - half;
+        int top = Math.round(cy) - half;
+        d.setBounds(left, top, left + Math.round(size), top + Math.round(size));
+        d.setTint(color);
+        d.draw(canvas);
     }
 
     private static Typeface loadFont(Context context, String path, Typeface fallback) {

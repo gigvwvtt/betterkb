@@ -15,6 +15,10 @@ public class SettingsFilterTest {
         assertTrue(SettingsFilter.matches(title, summary, key, "препинания"));
         assertTrue(SettingsFilter.matches(title, summary, key, "multiplespace"));
         assertTrue(SettingsFilter.matches("Key sound volume", "0–100%", "sound_volume", "  VOLUME "));
+        assertTrue(SettingsFilter.matches("Customization", "Theme, font, icons and keyboard size with live preview",
+                "open_customization", "custom"));
+        assertTrue(SettingsFilter.matches("Настройка вида", "Тема, шрифт, значки и размер клавиатуры с живым превью",
+                "open_customization", "настройка"));
         assertFalse(SettingsFilter.matches(title, summary, key, "autocorrect"));
     }
 

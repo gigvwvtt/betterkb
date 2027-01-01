@@ -13,16 +13,6 @@ import java.util.List;
 
 /** Draws key caps, labels, hover preview and the accent hold panel. */
 final class KeyPainter {
-    private static final String ICON_SHIFT_OFF = "\ue606";
-    private static final String ICON_SHIFT_ON = "\ue605";
-    private static final String ICON_ENTER = "\ue607";
-    private static final String ICON_BACKSPACE = "\ue609";
-    private static final String ICON_NUMBERS = "\ue60a";
-    private static final String ICON_EMOJI = "\ue60b";
-    private static final String ICON_LETTERS = "\ue602";
-    private static final String ICON_SYMBOLS = "\ue601";
-    private static final String ICON_MIC = "\ue61d";
-
     private final KeyboardCanvas kit;
     private final RectF accentCell = new RectF();
 
@@ -345,6 +335,9 @@ final class KeyPainter {
         float density = kit.density;
         float size = 22f * density;
         Typeface tf = kit.keyFont;
+        KeyboardIcons icon = null;
+        float iconSize = 24f * density;
+        shown = "";
         switch (key.kind) {
             case 1: // Letter
                 shown = shift ? key.labelUpper : key.labelLower;
@@ -352,14 +345,12 @@ final class KeyPainter {
                 tf = kit.keyFont;
                 break;
             case 2: // Shift
-                shown = shift ? ICON_SHIFT_ON : ICON_SHIFT_OFF;
-                size = 22f * density;
-                tf = kit.iconFont;
+                icon = shift ? KeyboardIcons.SHIFT_ON : KeyboardIcons.SHIFT_OFF;
+                iconSize = Math.min(24f * density, r.height() * 0.62f);
                 break;
             case 3: // Enter
-                shown = ICON_ENTER;
-                size = 22f * density;
-                tf = kit.iconFont;
+                icon = KeyboardIcons.ENTER;
+                iconSize = Math.min(24f * density, r.height() * 0.62f);
                 break;
             case 5: // Space
                 if ("off".equals(spaceLabelMode)) {
@@ -373,19 +364,16 @@ final class KeyPainter {
                 tf = kit.boldFont;
                 break;
             case 6: // Delete
-                shown = ICON_BACKSPACE;
-                size = 22f * density;
-                tf = kit.iconFont;
+                icon = KeyboardIcons.BACKSPACE;
+                iconSize = Math.min(24f * density, r.height() * 0.62f);
                 break;
             case 15: // Numbers
-                shown = ICON_NUMBERS;
-                size = 20f * density;
-                tf = kit.iconFont;
+                icon = KeyboardIcons.NUMBERS;
+                iconSize = Math.min(24f * density, r.height() * 0.62f);
                 break;
             case 13: // Magic / emoji key
-                shown = ICON_EMOJI;
-                size = 22f * density;
-                tf = kit.iconFont;
+                icon = KeyboardIcons.EMOJI;
+                iconSize = Math.min(24f * density, r.height() * 0.62f);
                 break;
             case 14: // Punctuation (period cycles through signs on flick)
                 shown = punctuation.isPeriodKey(label) ? punctuation.current() : label;
@@ -394,22 +382,17 @@ final class KeyPainter {
                 break;
             case 17: // Action
                 if ("ABC".equals(label)) {
-                    shown = ICON_LETTERS;
-                    tf = kit.iconFont;
-                    size = 20f * density;
+                    icon = KeyboardIcons.LETTERS;
                 } else if ("symbols".equals(label)) {
-                    shown = ICON_SYMBOLS;
-                    tf = kit.iconFont;
-                    size = 20f * density;
+                    icon = KeyboardIcons.SYMBOLS;
                 } else if ("mic".equals(label)) {
-                    shown = ICON_MIC;
-                    tf = kit.iconFont;
-                    size = 20f * density;
+                    icon = KeyboardIcons.MIC;
                 } else {
                     shown = label;
                     tf = kit.boldFont;
                     size = 16f * density;
                 }
+                if (icon != null) iconSize = Math.min(24f * density, r.height() * 0.62f);
                 break;
             default:
                 shown = label;
@@ -417,11 +400,15 @@ final class KeyPainter {
                 tf = kit.keyFont;
                 break;
         }
-        kit.textPaint.setTypeface(tf);
-        kit.textPaint.setTextSize(size);
-        kit.textPaint.setTextAlign(Paint.Align.CENTER);
-        kit.textPaint.setColor(fg);
-        kit.drawCentered(canvas, shown, r.centerX(), r.centerY(), kit.textPaint);
+        if (icon != null) {
+            kit.drawIcon(canvas, icon, r.centerX(), r.centerY(), iconSize, fg);
+        } else {
+            kit.textPaint.setTypeface(tf);
+            kit.textPaint.setTextSize(size);
+            kit.textPaint.setTextAlign(Paint.Align.CENTER);
+            kit.textPaint.setColor(fg);
+            kit.drawCentered(canvas, shown, r.centerX(), r.centerY(), kit.textPaint);
+        }
         if (key.kind == 1 && key.hint != null && !key.hint.isEmpty()) {
             kit.textPaint.setTypeface(kit.keyFont);
             kit.textPaint.setTextSize(11f * density);

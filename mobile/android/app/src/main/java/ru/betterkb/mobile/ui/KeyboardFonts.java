@@ -1,0 +1,79 @@
+package ru.betterkb.mobile.ui;
+
+/** Open-licensed keyboard fonts with Latin and Cyrillic coverage. */
+public final class KeyboardFonts {
+    public static final String PREFS_KEY = "keyboard_font";
+    public static final String DEFAULT_FILE = "Manrope-Medium.ttf";
+
+    public static final class Entry {
+        public final String key;
+        public final String name;
+        public final String file;
+        public final boolean selectable;
+
+        Entry(String key, String name, String file, boolean selectable) {
+            this.key = key;
+            this.name = name;
+            this.file = file;
+            this.selectable = selectable;
+        }
+    }
+
+    private static final Entry[] ALL = {
+            new Entry("MANROPE_MEDIUM", "Manrope Medium", "Manrope-Medium.ttf", true),
+            new Entry("MANROPE_SEMIBOLD", "Manrope SemiBold", "Manrope-SemiBold.ttf", true),
+            new Entry("MANROPE_BOLD", "Manrope Bold", "Manrope-Bold.ttf", true),
+            new Entry("ROBOTO_LIGHT", "Roboto Light", "Roboto-Light.ttf", true),
+            new Entry("ROBOTO_REGULAR", "Roboto Regular", "Roboto-Regular.ttf", true),
+            new Entry("ROBOTO_MEDIUM", "Roboto Medium", "Roboto-Medium.ttf", true),
+            new Entry("ROBOTO_BOLD", "Roboto Bold", "Roboto-Bold.ttf", true),
+            new Entry("FIRA_SANS", "Fira Sans", "FiraSans-Regular.ttf", true),
+            new Entry("MONTSERRAT", "Montserrat", "Montserrat-Regular.ttf", true),
+            new Entry("OSWALD", "Oswald", "Oswald-Regular.ttf", true),
+            new Entry("TITILLIUM", "Titillium Web", "TitilliumWeb-Regular.ttf", false),
+            new Entry("ZILLA_SLAB", "Zilla Slab", "ZillaSlab-Medium.ttf", false),
+    };
+
+    private KeyboardFonts() {}
+
+    public static Entry[] all() {
+        return ALL.clone();
+    }
+
+    public static Entry[] selectable() {
+        int count = 0;
+        for (Entry e : ALL) if (e.selectable) count++;
+        Entry[] out = new Entry[count];
+        int i = 0;
+        for (Entry e : ALL) if (e.selectable) out[i++] = e;
+        return out;
+    }
+
+    public static String defaultFile() {
+        return DEFAULT_FILE;
+    }
+
+    public static String normalize(String file) {
+        if (file != null) {
+            for (Entry e : ALL) {
+                if (e.selectable && (e.file.equals(file) || e.name.equals(file) || e.key.equals(file))) {
+                    return e.file;
+                }
+            }
+        }
+        return DEFAULT_FILE;
+    }
+
+    public static Entry findSelectable(String file) {
+        String normalized = normalize(file);
+        for (Entry e : ALL) {
+            if (e.selectable && e.file.equals(normalized)) return e;
+        }
+        return null;
+    }
+
+    public static String displayName(String file) {
+        Entry e = findSelectable(file);
+        return e != null ? e.name : "Manrope Medium";
+    }
+}
