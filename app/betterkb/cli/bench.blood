@@ -79,6 +79,30 @@ fn bench_dict_memory(name: str) -> kb.dictionary.DictMemory needs { std.sys.Env,
     }
 }
 
+fn bench_q6_memory(name: str) -> kb.context_lm.ContextModelMemory needs { std.sys.Env, std.sys.Fs } {
+    let lang = if name == "q6_load_ru" { "ru" } else { "en" }
+    let file = if name == "q6_load_ru" { "q6_ru.bin" } else { "q6_en.bin" }
+    let primary = std.path.join(data_dir(), file)
+    let fallback = std.path.join(std.path.join(data_dir(), "q6"), file)
+    let primary_exists = std.sys.Fs.exists(primary) catch {
+        std.sys.IoError { .. } => false,
+    }
+    let path = if primary_exists { primary } else { fallback }
+    match kb.context_lm.load_path_checked(path, lang).model {
+        .Some(m) => m.memory_bytes(),
+        .None => kb.context_lm.empty_model_memory(),
+    }
+}
+
+fn bench_q6_memory_suffix(m: kb.context_lm.ContextModelMemory) -> str {
+    let s = ""
+    s.push("\tq6_total_bytes=${m.total_bytes}\tq6_source_bytes=${m.source_bytes}")
+    s.push("\tq6_vocab_bytes=${m.vocabulary_bytes}\tq6_unigram_bytes=${m.unigram_bytes}")
+    s.push("\tq6_bigram_bytes=${m.bigram_bytes}\tq6_trigram_bytes=${m.trigram_bytes}")
+    s.push("\tq6_metadata_bytes=${m.metadata_bytes}\tq6_top_bytes=${m.top_unigram_bytes}")
+    s
+}
+
 fn bench_dict_memory_suffix(m: kb.dictionary.DictMemory) -> str {
     let s = ""
     s.push("\tdict_entries=${m.entry_count}\tdict_total_bytes=${m.total_bytes}")
@@ -601,6 +625,8 @@ pub fn cmd_bench(args: Vec<str>, mut_i: u64, cfg: kb.logging.Config) -> u8 needs
             if r.2 > 0 || r.3 > 0 || r.4 > 0 {
                 let suffix = if name == "dictionary_load_ru" || name == "dictionary_load_en" {
                     bench_dict_memory_suffix(bench_dict_memory(name))
+                } else if name == "q6_load_ru" || name == "q6_load_en" {
+                    bench_q6_memory_suffix(bench_q6_memory(name))
                 } else {
                     ""
                 }

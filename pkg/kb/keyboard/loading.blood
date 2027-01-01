@@ -606,6 +606,7 @@ pub fn ensure_q6(mut k: Keyboard, lang: kb.lang.Lang) -> bool needs { std.sys.Fs
             kb.logging.text("result", kb.context_lm.status_name(status)),
             kb.logging.uint("bytes", bytes),
             kb.logging.uint("retained_bytes", retained),
+            kb.logging.uint("source_bytes", mem.source_bytes),
             kb.logging.uint("vocab_bytes", mem.vocabulary_bytes),
             kb.logging.uint("unigram_bytes", mem.unigram_bytes),
             kb.logging.uint("bigram_bytes", mem.bigram_bytes),
@@ -649,6 +650,7 @@ pub fn log_context_model_state(mut k: Keyboard, lang: kb.lang.Lang) {
         "deferred"
     }
     let counts = q6_counts(k, lang)
+    let mem = q6_memory_for(k, lang)
     log_event(mut k, .Debug, "context_lm", "q6.state", [
         kb.logging.text("lang", lang_s),
         kb.logging.text("path", path),
@@ -656,6 +658,8 @@ pub fn log_context_model_state(mut k: Keyboard, lang: kb.lang.Lang) {
         kb.logging.text("gate", "state"),
         kb.logging.text("result", result),
         kb.logging.uint("bytes", counts.0),
+        kb.logging.uint("retained_bytes", mem.total_bytes),
+        kb.logging.uint("source_bytes", mem.source_bytes),
         kb.logging.uint("words", counts.1),
         kb.logging.uint("bigram_rows", counts.2),
         kb.logging.uint("trigram_rows", counts.3),

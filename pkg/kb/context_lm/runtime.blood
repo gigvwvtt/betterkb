@@ -4,8 +4,8 @@ namespace kb.context_lm
 // Files are looked up as `<data_dir>/q6_ru.bin` and `<data_dir>/q6_en.bin`.
 // Missing, malformed, checksum-bad or unsupported files return a structured
 // status and no model; callers keep the legacy prediction path unchanged.
-// The validated file is decoded into width-aware compact arrays instead of
-// owned words and expanded u32/u64/u16 tables.
+// The validated file image is retained as one source buffer and scored in
+// place through compact indexes instead of decoded word/cost arrays.
 
 pub const MODEL_FILE_RU: str = "q6_ru.bin"
 pub const MODEL_FILE_EN: str = "q6_en.bin"
@@ -150,12 +150,12 @@ priv fn compute_top_unigrams(m: CompactModel, limit: u64) -> Vec<u32> {
     let id: u64 = SPECIAL_COUNT
     while id < total && id < MAX_VOCAB + SPECIAL_COUNT {
         let uid = id.to_u32()
-        let cu = compact_unigram_cost_q16(m.unigrams, id)
+        let cu = compact_unigram_cost_q16(m, id)
         let better = if out.len() < limit {
             true
         } else {
             let last_id = out[out.len() - 1]
-            let cl = compact_unigram_cost_q16(m.unigrams, last_id.to_u64())
+            let cl = compact_unigram_cost_q16(m, last_id.to_u64())
             if cu != cl { cu < cl } else { uid < last_id }
         }
         if better {
@@ -169,8 +169,8 @@ priv fn compute_top_unigrams(m: CompactModel, limit: u64) -> Vec<u32> {
             while j > 0 {
                 let a = out[j - 1]
                 let b = out[j]
-                let ca = compact_unigram_cost_q16(m.unigrams, a.to_u64())
-                let cb = compact_unigram_cost_q16(m.unigrams, b.to_u64())
+                let ca = compact_unigram_cost_q16(m, a.to_u64())
+                let cb = compact_unigram_cost_q16(m, b.to_u64())
                 let swap = if ca != cb { cb < ca } else { b < a }
                 if !swap {
                     break
@@ -192,10 +192,27 @@ priv fn wrap_compact(move m: CompactModel, lang: str) -> Option<RuntimeModel> {
     if m.total_ids < SPECIAL_COUNT || compact_unigrams_len(m.unigrams) != m.total_ids {
         return .None
     }
-    if m.unigrams.backoffs.len() != m.total_ids || m.unigrams.flags.len() != m.total_ids {
+    if m.unigrams.byte_cost {
+        if m.unigrams.cost_base + m.total_ids * 2u64 > m.source.len() {
+            return .None
+        }
+        if m.unigrams.flags_base > m.unigrams.flags_limit || m.unigrams.flags_limit > m.source.len() {
+            return .None
+        }
+    } else if m.unigrams.backoffs.len() != m.total_ids || m.unigrams.flags.len() != m.total_ids {
         return .None
     }
     if m.vocab.real_count + SPECIAL_COUNT != m.total_ids {
+        return .None
+    }
+    if m.vocab.data_off > m.source.len() || m.vocab.data_len > m.source.len() - m.vocab.data_off {
+        return .None
+    }
+    if m.bigram_rows.offsets.len() != compact_ids_len(m.bigram_rows.contexts) + 1u64 {
+        return .None
+    }
+    if m.trigram_rows.block_offs.len() != compact_ids_len(m.trigram_rows.block_prev_w1)
+        || m.trigram_rows.block_offs.len() != compact_ids_len(m.trigram_rows.block_prev_w2) {
         return .None
     }
     match compact_meta_value(m, "format") {
@@ -231,7 +248,7 @@ priv fn wrap_compact(move m: CompactModel, lang: str) -> Option<RuntimeModel> {
     let ci: u64 = 0
     while ci < top.len() {
         let id = top[ci]
-        cache.push(CachedWord { id: id, word: compact_word_at(m.vocab, id) })
+        cache.push(CachedWord { id: id, word: compact_word_at(m, id) })
         ci += 1
     }
     .Some(RuntimeModel {
@@ -260,8 +277,8 @@ pub fn wrap_model(move m: BkLmModel, lang: str) -> Option<RuntimeModel> {
 
 /// Inspect raw bytes and return a structured load status. Never panics on
 /// truncated or malformed input. The payload CRC is verified before any
-/// section is decoded; only compact arrays, not expanded rows/strings, are
-/// retained.
+/// section is validated; validation builds only compact indexes and retains
+/// the source image for zero-copy scoring.
 pub fn load_bytes_checked(data: Vec<u8>, lang: str) -> LoadOutcome {
     let n = data.len()
     if !valid_lang(lang) {
@@ -270,31 +287,36 @@ pub fn load_bytes_checked(data: Vec<u8>, lang: str) -> LoadOutcome {
     if n < HEADER_LEN {
         return LoadOutcome { status: .Malformed, model: .None, bytes: n }
     }
-    let bytes: [u8] = data.view_of()
-    if !(bytes[0] == MAGIC_0 && bytes[1] == MAGIC_1 && bytes[2] == MAGIC_2 && bytes[3] == MAGIC_3) {
-        return LoadOutcome { status: .Malformed, model: .None, bytes: n }
+    let header = {
+        let bytes: [u8] = data.view_of()
+        if !(bytes[0] == MAGIC_0 && bytes[1] == MAGIC_1 && bytes[2] == MAGIC_2 && bytes[3] == MAGIC_3) {
+            return LoadOutcome { status: .Malformed, model: .None, bytes: n }
+        }
+        let version = std.bytes.load_u16_le(bytes, 4)
+        if version != FORMAT_VERSION && version != FORMAT_VERSION_V2 {
+            return LoadOutcome { status: .Unsupported, model: .None, bytes: n }
+        }
+        let flags = std.bytes.load_u16_le(bytes, 6)
+        if flags != FLAGS_V1 {
+            return LoadOutcome { status: .Unsupported, model: .None, bytes: n }
+        }
+        let payload_len = std.bytes.load_u32_le(bytes, 8).to_u64()
+        if payload_len != n - HEADER_LEN {
+            return LoadOutcome { status: .Malformed, model: .None, bytes: n }
+        }
+        if payload_len > MAX_MODEL_BYTES || payload_len < SECTION_DIR_BYTES {
+            return LoadOutcome { status: .Malformed, model: .None, bytes: n }
+        }
+        let checksum = std.bytes.load_u32_le(bytes, 12)
+        let payload = bytes[HEADER_LEN..n]
+        if crc32(payload) != checksum {
+            return LoadOutcome { status: .ChecksumMismatch, model: .None, bytes: n }
+        }
+        (flags, version)
     }
-    let version = std.bytes.load_u16_le(bytes, 4)
-    if version != FORMAT_VERSION && version != FORMAT_VERSION_V2 {
-        return LoadOutcome { status: .Unsupported, model: .None, bytes: n }
-    }
-    let flags = std.bytes.load_u16_le(bytes, 6)
-    if flags != FLAGS_V1 {
-        return LoadOutcome { status: .Unsupported, model: .None, bytes: n }
-    }
-    let payload_len = std.bytes.load_u32_le(bytes, 8).to_u64()
-    if payload_len != n - HEADER_LEN {
-        return LoadOutcome { status: .Malformed, model: .None, bytes: n }
-    }
-    if payload_len > MAX_MODEL_BYTES || payload_len < SECTION_DIR_BYTES {
-        return LoadOutcome { status: .Malformed, model: .None, bytes: n }
-    }
-    let checksum = std.bytes.load_u32_le(bytes, 12)
-    let payload = bytes[HEADER_LEN..n]
-    if crc32(payload) != checksum {
-        return LoadOutcome { status: .ChecksumMismatch, model: .None, bytes: n }
-    }
-    let decoded = match decode_runtime_after_crc(bytes, payload, flags, version) {
+    let flags = header.0
+    let version = header.1
+    let decoded = match decode_runtime_after_crc(move data, flags, version) {
         .Some(m) => m,
         .None => return LoadOutcome { status: .Malformed, model: .None, bytes: n },
     }

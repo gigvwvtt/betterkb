@@ -413,7 +413,7 @@ test "q6 runtime generated ru model shares canonical yo ids and scores" {
     }
 }
 
-test "q6 runtime memory report covers decoded CSR arrays" {
+test "q6 runtime memory report covers retained source image and compact indexes" {
     let data = encode_bytes(rt_tiny_model())
     let outcome = load_bytes_checked(data, "en")
     let rm = match outcome.model {
@@ -428,8 +428,8 @@ test "q6 runtime memory report covers decoded CSR arrays" {
     assert m.trigram_bytes > 0
     assert m.metadata_bytes > 0
     assert m.top_unigram_bytes > 0
-    assert m.total_bytes == m.vocabulary_bytes + m.unigram_bytes + m.bigram_bytes
-        + m.trigram_bytes + m.metadata_bytes + m.top_unigram_bytes
+    assert m.total_bytes == m.source_bytes + m.vocabulary_bytes + m.unigram_bytes
+        + m.bigram_bytes + m.trigram_bytes + m.metadata_bytes + m.top_unigram_bytes
 }
 
 test "generator rss guard classifies limits before passes" {
@@ -780,11 +780,11 @@ priv fn rt_parity_model(m: BkLmModel, use_v2: bool) -> bool {
     let wi: u64 = 0
     while wi < full.words.len() {
         let w = full.words[wi].clone()
-        match compact_word_id(rm.model.vocab, w) {
+        match compact_word_id(rm.model, w) {
             .Some(id) => if id.to_u64() != wi { return false },
             .None => return false,
         }
-        if compact_word_at(rm.model.vocab, wi.to_u32()) != full.words[wi] {
+        if compact_word_at(rm.model, wi.to_u32()) != full.words[wi] {
             return false
         }
         wi += 1
@@ -851,11 +851,11 @@ priv fn rt_public_parity(bytes: Vec<u8>, lang: str) -> bool {
             continue
         }
         let w = full.words[id].clone()
-        match compact_word_id(rm.model.vocab, w) {
+        match compact_word_id(rm.model, w) {
             .Some(found) => if found.to_u64() != id { return false },
             .None => return false,
         }
-        if compact_word_at(rm.model.vocab, id.to_u32()) != full.words[id] {
+        if compact_word_at(rm.model, id.to_u32()) != full.words[id] {
             return false
         }
     }
@@ -1050,11 +1050,11 @@ test "q6 compact runtime falls back to u32 ids above 65535 total ids" {
     assert rm.model.unigrams.byte_cost
     let first = rt_base26_word(0u64)
     let last = rt_base26_word(real_count - 1u64)
-    assert compact_word_id(rm.model.vocab, first) is .Some(3u32)
-    assert compact_word_id(rm.model.vocab, last) is .Some(65535u32)
-    assert compact_word_id(rm.model.vocab, "missing") is .None
-    assert compact_word_at(rm.model.vocab, 3u32) == rt_base26_word(0u64)
-    assert compact_word_at(rm.model.vocab, 65535u32) == rt_base26_word(real_count - 1u64)
+    assert compact_word_id(rm.model, first) is .Some(3u32)
+    assert compact_word_id(rm.model, last) is .Some(65535u32)
+    assert compact_word_id(rm.model, "missing") is .None
+    assert compact_word_at(rm.model, 3u32) == rt_base26_word(0u64)
+    assert compact_word_at(rm.model, 65535u32) == rt_base26_word(real_count - 1u64)
     let score = score_ids(rm.model, .None, .None, .Some(3u32))
     assert score.candidate_known && score.probability > 0.0
 }

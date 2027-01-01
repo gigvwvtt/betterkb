@@ -9,48 +9,58 @@ pub struct CompactIds {
     pub wide_ids: Vec<u32>,
 }
 
-/// Row/unigram costs keep BKLM v2 `u8` codes and BKLM v1 q16 values in
-/// separate vectors instead of expanding v2 costs to u16.
-pub struct CompactCosts {
-    pub byte_cost: bool,
-    pub u8s: Vec<u8>,
-    pub u16s: Vec<u16>,
-}
-
+/// Validated unigram access metadata. v2 reads the fixed-width 2-byte
+/// cost/backoff and packed flag bytes directly from the retained source image.
+/// v1 keeps the compact decoded cost/backoff/flag arrays because its cost is a
+/// variable-length varint.
 pub struct CompactUnigrams {
     pub byte_cost: bool,
-    pub cost_u8: Vec<u8>,
+    pub total_ids: u64,
+    pub cost_base: u64,
+    pub flags_base: u64,
+    pub flags_limit: u64,
     pub cost_q16: Vec<u16>,
     pub backoffs: Vec<u8>,
     pub flags: Vec<u8>,
 }
 
+/// Front-coded vocabulary described by byte offsets into the source image and
+/// the retained restart offset table.
 pub struct CompactVocab {
     pub real_count: u64,
-    pub word_data: Vec<u8>,
+    pub data_off: u64,
+    pub data_len: u64,
     pub restarts: Vec<u32>,
 }
 
+/// Bigram row index. Contexts are retained for binary search; `offsets` are
+/// source-image byte offsets (one per row plus the section end) so row entries
+/// are scanned in place from the source image without copying them out.
 pub struct CompactBigramRows {
     pub contexts: CompactIds,
     pub offsets: Vec<u32>,
-    pub words: CompactIds,
-    pub costs: CompactCosts,
+    pub entry_count: u64,
 }
 
-/// Trigram contexts use a two-level index: sorted unique `w1` ids with a
-/// `w1_offsets` range into the per-row `w2` array instead of a `Vec<u64>`.
+/// Trigram row index. Every `TRIGRAM_BLOCK_ROWS` rows the index keeps the
+/// source offset of the row and the previous context key needed to decode the
+/// delta/tag-encoded context stream. Lookups binary-search the checkpoints and
+/// scan at most one block of rows in the source image; entry arrays are never
+/// copied out.
 pub struct CompactTrigramRows {
-    pub w1: CompactIds,
-    pub w1_offsets: Vec<u32>,
-    pub w2: CompactIds,
-    pub backoffs: Vec<u8>,
-    pub offsets: Vec<u32>,
-    pub words: CompactIds,
-    pub costs: CompactCosts,
+    pub row_count: u64,
+    pub entry_count: u64,
+    pub block_offs: Vec<u32>,
+    pub block_prev_w1: CompactIds,
+    pub block_prev_w2: CompactIds,
+    pub bo_base: u64,
+    pub counts_start: u64,
+    pub counts_end: u64,
+    pub count_bits: u64,
 }
 
 pub struct CompactModel {
+    pub source: Vec<u8>,
     pub flags: u16,
     pub meta: Vec<MetaEntry>,
     pub vocab: CompactVocab,
@@ -61,6 +71,8 @@ pub struct CompactModel {
     pub ids_wide: bool,
     pub byte_costs: bool,
 }
+
+pub const TRIGRAM_BLOCK_ROWS: u64 = 16
 
 pub struct ContextModelMemory {
     pub source_bytes: u64,
@@ -95,33 +107,21 @@ priv fn compact_ids_bytes(ids: CompactIds) -> u64 {
         + ids.wide_ids.cap() * std.mem.size_of<u32>()
 }
 
-priv fn compact_costs_bytes(c: CompactCosts) -> u64 {
-    c.u8s.cap() * std.mem.size_of<u8>()
-        + c.u16s.cap() * std.mem.size_of<u16>()
-}
-
 pub fn RuntimeModel.memory_bytes(m: RuntimeModel) -> ContextModelMemory {
+    let source = m.model.source.cap() * std.mem.size_of<u8>()
     let v = m.model.vocab
-    let vocabulary = v.word_data.cap() * std.mem.size_of<u8>()
-        + v.restarts.cap() * std.mem.size_of<u32>()
+    let vocabulary = v.restarts.cap() * std.mem.size_of<u32>()
     let u = m.model.unigrams
-    let unigrams = u.cost_u8.cap() * std.mem.size_of<u8>()
-        + u.cost_q16.cap() * std.mem.size_of<u16>()
+    let unigrams = u.cost_q16.cap() * std.mem.size_of<u16>()
         + u.backoffs.cap() * std.mem.size_of<u8>()
         + u.flags.cap() * std.mem.size_of<u8>()
     let br = m.model.bigram_rows
     let bigrams = compact_ids_bytes(br.contexts)
         + br.offsets.cap() * std.mem.size_of<u32>()
-        + compact_ids_bytes(br.words)
-        + compact_costs_bytes(br.costs)
     let tr = m.model.trigram_rows
-    let trigrams = compact_ids_bytes(tr.w1)
-        + tr.w1_offsets.cap() * std.mem.size_of<u32>()
-        + compact_ids_bytes(tr.w2)
-        + tr.backoffs.cap() * std.mem.size_of<u8>()
-        + tr.offsets.cap() * std.mem.size_of<u32>()
-        + compact_ids_bytes(tr.words)
-        + compact_costs_bytes(tr.costs)
+    let trigrams = tr.block_offs.cap() * std.mem.size_of<u32>()
+        + compact_ids_bytes(tr.block_prev_w1)
+        + compact_ids_bytes(tr.block_prev_w2)
     let metadata = m.model.meta.cap() * std.mem.size_of<MetaEntry>()
     for e in m.model.meta {
         metadata += model_str_heap_bytes(e.key) + model_str_heap_bytes(e.value)
@@ -133,9 +133,9 @@ pub fn RuntimeModel.memory_bytes(m: RuntimeModel) -> ContextModelMemory {
         cache_heap += model_str_heap_bytes(c.word)
     }
     let top = mut_top + cache_base + cache_heap
-    let total = vocabulary + unigrams + bigrams + trigrams + metadata + top
+    let total = source + vocabulary + unigrams + bigrams + trigrams + metadata + top
     ContextModelMemory {
-        source_bytes: m.bytes,
+        source_bytes: source,
         vocabulary_bytes: vocabulary,
         unigram_bytes: unigrams,
         bigram_bytes: bigrams,
@@ -173,43 +173,54 @@ priv fn compact_ids_get(ids: CompactIds, i: u64) -> u32 {
     if ids.wide { ids.wide_ids[i] } else { ids.narrow[i].to_u32() }
 }
 
-priv fn new_compact_costs(byte_cost: bool, cap: u64) -> CompactCosts {
-    if byte_cost {
-        CompactCosts { byte_cost: true, u8s: Vec.with_capacity(cap), u16s: [] }
-    } else {
-        CompactCosts { byte_cost: false, u8s: [], u16s: Vec.with_capacity(cap) }
-    }
-}
-
-priv fn compact_costs_push_u8(mut costs: CompactCosts, v: u8) {
-    if costs.byte_cost {
-        costs.u8s.push(v)
-    }
-}
-
-priv fn compact_costs_push_q16(mut costs: CompactCosts, v: u16) {
-    if !costs.byte_cost {
-        costs.u16s.push(v)
-    }
-}
-
-priv fn compact_row_cost_q16(costs: CompactCosts, i: u64) -> u16 {
-    if costs.byte_cost {
-        decode_row_cost(costs.u8s[i])
-    } else {
-        costs.u16s[i]
-    }
-}
-
 priv fn compact_unigrams_len(u: CompactUnigrams) -> u64 {
-    if u.byte_cost { u.cost_u8.len() } else { u.cost_q16.len() }
+    if u.byte_cost { u.total_ids } else { u.cost_q16.len() }
 }
 
-priv fn compact_unigram_cost_q16(u: CompactUnigrams, i: u64) -> u16 {
+priv fn compact_unigram_cost_q16(m: CompactModel, i: u64) -> u16 {
+    let u = m.unigrams
     if u.byte_cost {
-        decode_unigram_cost(u.cost_u8[i])
-    } else {
+        let bytes: [u8] = m.source.view_of()
+        let at = u.cost_base + i * 2u64
+        if at >= bytes.len() {
+            return 65535u16
+        }
+        decode_unigram_cost(bytes[at])
+    } else if i < u.cost_q16.len() {
         u.cost_q16[i]
+    } else {
+        65535u16
+    }
+}
+
+priv fn compact_unigram_backoff(m: CompactModel, i: u64) -> u8 {
+    let u = m.unigrams
+    if u.byte_cost {
+        let bytes: [u8] = m.source.view_of()
+        let at = u.cost_base + i * 2u64 + 1u64
+        if at >= bytes.len() {
+            return 255u8
+        }
+        bytes[at]
+    } else if i < u.backoffs.len() {
+        u.backoffs[i]
+    } else {
+        255u8
+    }
+}
+
+priv fn compact_unigram_flags(m: CompactModel, i: u64) -> u8 {
+    let u = m.unigrams
+    if u.byte_cost {
+        let bytes: [u8] = m.source.view_of()
+        match read_bits(bytes, u.flags_base, u.flags_limit, i * 2u64, 2u64) {
+            .Some(v) => v.to_u8(),
+            .None => 0u8,
+        }
+    } else if i < u.flags.len() {
+        u.flags[i]
+    } else {
+        0u8
     }
 }
 

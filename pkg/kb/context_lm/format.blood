@@ -143,24 +143,8 @@ pub fn TrigramRows.find_entry(rows: TrigramRows, row: u64, word: u32) -> i64 {
     -1
 }
 
-const CRC_NIBBLE: [u32; 16] = [
-    0x00000000u32, 0x1DB71064u32, 0x3B6E20C8u32, 0x26D930ACu32,
-    0x76DC4190u32, 0x6B6B51F4u32, 0x4DB26158u32, 0x5005713Cu32,
-    0xEDB88320u32, 0xF00F9344u32, 0xD6D6A3E8u32, 0xCB61B38Cu32,
-    0x9B64C2B0u32, 0x86D3D2D4u32, 0xA00AE278u32, 0xBDBDF21Cu32,
-]
-
 pub fn crc32(bytes: [u8]) -> u32 {
-    let crc: u32 = 0xFFFFFFFFu32
-    let i: u64 = 0
-    while i < bytes.len() {
-        let cur = crc ^ bytes[i].to_u32()
-        let lo = (cur >> 4) ^ CRC_NIBBLE[(cur & 0xFu32).to_u64()]
-        let hi = (lo >> 4) ^ CRC_NIBBLE[(lo & 0xFu32).to_u64()]
-        crc = hi
-        i += 1
-    }
-    crc ^ 0xFFFFFFFFu32
+    std.hash.crc32(bytes)
 }
 
 fn push_varint(mut out: std.bytes.Bytes, value: u64) {
