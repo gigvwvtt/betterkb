@@ -1,4 +1,4 @@
-package ru.betterkb.mobile.settings.variant;
+package ru.betterkb.mobile.settings.compose;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -19,7 +19,7 @@ import java.util.regex.Pattern;
 
 import javax.xml.parsers.DocumentBuilderFactory;
 
-public class VariantFinalStringsParityTest {
+public class SettingsStringsParityTest {
     private static final Pattern FORMAT = Pattern.compile("%(\\d+)\\$[sdfl]");
 
     @Test
@@ -54,6 +54,20 @@ public class VariantFinalStringsParityTest {
         assertEquals("Как печатает", russian.get("variant_final_home_tile_typing_title"));
         assertEquals("Sound", english.get("variant_final_home_tile_sound_title"));
         assertEquals("Звук и вибрация", russian.get("variant_final_home_tile_sound_title"));
+    }
+
+    @Test
+    public void licenseMappingsResolveToExistingResources() throws Exception {
+        Map<String, String> english = load("values/strings_variant_final.xml");
+        for (String key : LicenseContent.INSTANCE.getTitleKeys().values()) {
+            assertTrue("missing license title resource " + key, english.containsKey(key));
+        }
+        for (String key : LicenseContent.INSTANCE.getDetailKeys().values()) {
+            assertTrue("missing license detail resource " + key, english.containsKey(key));
+        }
+        for (String id : new String[]{"public", "q6", "morphology", "themes", "fonts", "icons"}) {
+            assertTrue(english.containsKey(LicenseContent.INSTANCE.sectionKey(id)));
+        }
     }
 
     @Test

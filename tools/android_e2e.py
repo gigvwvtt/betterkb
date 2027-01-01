@@ -854,9 +854,9 @@ def scenario_actions(kb, res, serial):
         time.sleep(0.8)
         root2 = ui_dump(serial=serial)
         joined2 = "\n".join((n.get("text") or "") for n in root2.iter("node"))
-        res.check("magic menu opens customization screen",
-                  any(v in joined2 for v in ("Настройка вида", "Customization")))
-        res.check("customization screen shows live controls",
+        res.check("magic menu opens appearance screen",
+                  any(v in joined2 for v in ("Вид", "Appearance")))
+        res.check("appearance screen shows live controls",
                   any(v in joined2 for v in ("Тема", "Theme")))
         shell("input keyevent 4", serial=serial)
         time.sleep(0.3)

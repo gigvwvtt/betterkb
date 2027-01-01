@@ -28,22 +28,6 @@
             </intent-filter>
         </activity>
 
-        <activity
-            android:name=".CustomizationActivity"
-            android:exported="false"
-            android:theme="@style/SettingsTheme"
-            android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
-
-        <activity
-            android:name=".LicenseActivity"
-            android:exported="false"
-            android:theme="@style/SettingsTheme" />
-
-        <activity
-            android:name=".LicenseTextActivity"
-            android:exported="false"
-            android:theme="@style/SettingsTheme" />
-
         <service
             android:name=".BetterKbService"
             android:exported="true"

@@ -411,11 +411,18 @@ object SearchModel {
         val screen: SettingsScreen,
         val anchor: String? = null
     ) {
-        constructor(title: String, subtitle: String, keywords: String,
-                    screen: SettingsScreen, anchor: String? = null) : this(
-            title, subtitle,
-            "$title $subtitle $keywords".lowercase(Locale.ROOT), screen, anchor
-        )
+        companion object {
+            fun create(
+                title: String,
+                subtitle: String,
+                keywords: String,
+                screen: SettingsScreen,
+                anchor: String? = null
+            ): Entry = Entry(
+                title, subtitle,
+                "$title $subtitle $keywords".lowercase(Locale.ROOT), screen, anchor
+            )
+        }
     }
 
     fun matches(haystack: String?, query: String?): Boolean {
