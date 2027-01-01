@@ -10,9 +10,9 @@ test "dictionary load emits compact storage and allocation debug fields" {
         let log = k.log.drain_text()
         assert log.contains("src=dictionary")
         assert log.contains("ev=dict.load")
-        assert log.contains("lang=en")
+        assert log.contains("lang=\"en\"")
         assert log.contains("freq_mode=")
-        assert log.contains("code_mode=u8")
+        assert log.contains("code_mode=\"u8\"")
         assert log.contains("entry_bytes=")
         assert log.contains("word_bytes=")
         assert log.contains("bucket_bytes=")
@@ -33,7 +33,7 @@ test "dictionary load fallback logs stable failure reason" {
         assert !kb.keyboard.switch_language(mut k, .En)
         let log = k.log.drain_text()
         assert log.contains("ev=resource.load_failed")
-        assert log.contains("resource=en_frequency.txt")
-        assert log.contains("reason=io")
+        assert log.contains("resource=\"en_frequency.txt\"")
+        assert log.contains("reason=\"io\"")
     }
 }

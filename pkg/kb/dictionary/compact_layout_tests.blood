@@ -24,22 +24,23 @@ test "flat CSR grids keep load order and dynamic user extras" {
     let base_id = d.lookup("кот") ?? 999
     let e0 = d.entries[base_id]
     let bi = (e0.first.to_u64() * d.n_alpha) + e0.last.to_u64()
-    assert d.buckets_len(bi) == 1
+    assert d.buckets_len(bi) == 2
     assert d.buckets_at(bi, 0) == base_id.to_u32()
+    assert d.buckets_at(bi, 1) == 1u32
     let p = d.suggest_prefix("ко", 10)
     assert p.len() >= 3
     assert p[0] == "кот"
     assert d.by_len_len(3) == 3
     assert d.by_len_at(3, 0) == 0u32
     let id = d.add_user_word("корт", USER_MANUAL_WEIGHT, .None)
-    assert d.buckets_len(bi) == 2
-    assert d.buckets_at(bi, 1) == id.to_u32()
+    assert d.buckets_len(bi) == 3
+    assert d.buckets_at(bi, 2) == id.to_u32()
     let p2 = d.suggest_prefix("ко", 10)
     assert p2[p2.len() - 1] == "корт"
     assert d.by_len_len(4) == 1
     assert d.by_len_at(4, 0) == id.to_u32()
     d.remove_user_word(id, "корт", .None)
-    assert d.buckets_len(bi) == 1
+    assert d.buckets_len(bi) == 2
     let p3 = d.suggest_prefix("ко", 10)
     for w in p3 {
         assert w != "корт"
