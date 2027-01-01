@@ -33,6 +33,48 @@ pub fn bkb_set_log(h: u64, level_raw: [u8], capacity: u64) -> u64 {
                     kb.logging.uint("capacity", e.k.log.capacity),
                 ])
             }
+            if !e.open_reported && kb.logging.Log.wants(e.k.log, .Debug) {
+                e.open_reported = true
+                let total_us = e.open_total_us
+                let load_us = e.open_timing.total_us
+                let dict_us = e.open_timing.dict_us
+                let next_us = e.open_timing.next_us
+                let config_us = e.open_timing.config_us
+                let layout_us = e.open_timing.layout_us
+                let morph_us = e.open_timing.morph_us
+                let q6_us = e.open_timing.q6_us
+                let switch_us = e.open_timing.switch_us
+                let dict_gate = e.open_timing.dict_gate.clone()
+                let pack_status = e.open_timing.pack_status.clone()
+                let dict_pack_bytes = e.open_timing.dict_pack_bytes
+                let dict_words = e.open_timing.dict_words
+                kb.keyboard.log_event(mut e.k, .Debug, "engine", "init.open", [
+                    kb.logging.text("lang", e.k.lang.code()),
+                    kb.logging.text("gate", "open"),
+                    kb.logging.uint("total_us", total_us),
+                    kb.logging.uint("load_us", load_us),
+                    kb.logging.uint("dict_us", dict_us),
+                    kb.logging.uint("next_us", next_us),
+                    kb.logging.uint("config_us", config_us),
+                    kb.logging.uint("layout_us", layout_us),
+                    kb.logging.uint("morph_us", morph_us),
+                    kb.logging.uint("q6_us", q6_us),
+                    kb.logging.uint("switch_us", switch_us),
+                    kb.logging.text("dict_gate", dict_gate),
+                    kb.logging.text("pack_status", pack_status),
+                    kb.logging.uint("dict_pack_bytes", dict_pack_bytes),
+                    kb.logging.uint("dict_words", dict_words),
+                    kb.logging.flag("q6_deferred", true),
+                ])
+                kb.logging.Log.metrics_observe(mut e.k.log, "engine.open.total_us", total_us)
+                kb.logging.Log.metrics_observe(mut e.k.log, "engine.open.load_us", load_us)
+                kb.logging.Log.metrics_observe(mut e.k.log, "engine.open.dict_us", dict_us)
+                kb.logging.Log.metrics_observe(mut e.k.log, "engine.open.next_us", next_us)
+                kb.logging.Log.metrics_observe(mut e.k.log, "engine.open.config_us", config_us)
+                kb.logging.Log.metrics_observe(mut e.k.log, "engine.open.layout_us", layout_us)
+                kb.logging.Log.metrics_observe(mut e.k.log, "engine.open.morph_us", morph_us)
+                kb.logging.Log.metrics_observe(mut e.k.log, "engine.open.switch_us", switch_us)
+            }
             1
         })
     }

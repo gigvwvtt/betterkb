@@ -419,6 +419,30 @@ test "q6 runtime fused ranking lets context override stale learned pairs and kee
     }
 }
 
+test "ensure_language_lazy skips q6 until explicit ensure_language" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text(std.path.join("/", "en_50k.txt"), "hello 10\nworld 5\n")?
+        std.sys.write_text(std.path.join("/", "emoji_rules.tsv"), "")?
+        std.sys.write_text(std.path.join("/", "themes.tsv"), "")?
+        std.sys.write_text(std.path.join("/", "chameleon.tsv"), "")?
+        std.sys.write_text(std.path.join("/", "extensions.tsv"), "")?
+        std.sys.write_text(std.path.join("/", "ru_engine_junk.txt"), "")?
+        let st = q6_settings()
+        st.language = "en"
+        std.sys.Fs.write(std.path.join("/", "q6_en.bin"), q6_tiny_en_bytes())?
+        let k = kb.keyboard.load_lazy("/", st)?
+        assert k.q6_en is .None && !k.q6_en_checked
+        assert kb.keyboard.ensure_language_lazy(mut k, .En)
+        assert k.q6_en is .None && !k.q6_en_checked
+        kb.keyboard.enable_log(mut k, .Debug, 128)
+        assert kb.keyboard.ensure_language(mut k, .En)
+        assert k.q6_en is .Some(_) && k.q6_en_checked
+        let log = k.log.drain_text()
+        assert log.contains("src=context_lm ev=q6.load")
+        assert log.contains("result=\"loaded\"")
+    }
+}
+
 test "q6 runtime unknown context neutralizes oov rows while raw scoring parity stays intact" {
     provide { std.sys.Host } {
         let st = q6_settings()

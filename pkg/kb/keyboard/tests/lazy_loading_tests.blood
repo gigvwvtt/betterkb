@@ -176,3 +176,24 @@ test "successful language switch releases inactive dictionary model and q6 immed
         assert k.ru_next.learned.count("я привет") == learned_before
     }
 }
+
+test "load_lazy_timed reports startup phases and lazy language ensure skips q6" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        st.language = "ru"
+        let loaded = kb.keyboard.load_lazy_timed("fixtures/mini", st)?
+        let k = loaded.0
+        let t = loaded.1
+        assert k.ru_dict_loaded && !k.en_dict_loaded
+        assert k.q6_ru is .None && !k.q6_ru_checked
+        assert t.total_us >= t.dict_us
+        assert t.q6_us == 0u64
+        assert t.switch_us == 0u64
+        assert t.dict_gate == "text"
+        assert t.pack_status == "missing"
+        assert t.dict_pack_bytes == 0u64
+        assert t.dict_words > 0u64
+        assert kb.keyboard.ensure_language_lazy(mut k, .Ru)
+        assert k.q6_ru is .None && !k.q6_ru_checked
+    }
+}

@@ -89,3 +89,52 @@ test "bkb log drain respects output buffer and keeps remaining events" {
     assert bkb_log_pending(h) == 0u64
     bkb_close(h)
 }
+
+test "bkb open logs bounded init timing once at debug with metrics" {
+    let h = bkb_open("fixtures/mini", "ru")
+    assert h != 0u64
+    assert bkb_set_log(h, "debug", 64) == 1u64
+    let buf = [0u8; 65536]
+    let n = bkb_log_drain(h, mut buf)
+    assert n > 0u64
+    let text = std.text.from_utf8_slice(buf[0..n])?
+    assert text.contains("src=engine ev=init.open")
+    assert text.contains("lang=\"ru\"")
+    assert text.contains("gate=\"open\"")
+    assert text.contains("total_us=")
+    assert text.contains("load_us=")
+    assert text.contains("dict_us=")
+    assert text.contains("next_us=")
+    assert text.contains("config_us=")
+    assert text.contains("layout_us=")
+    assert text.contains("morph_us=")
+    assert text.contains("q6_us=0")
+    assert text.contains("switch_us=")
+    assert text.contains("dict_gate=\"text\"")
+    assert text.contains("pack_status=\"missing\"")
+    assert text.contains("dict_pack_bytes=0")
+    assert text.contains("dict_words=")
+    assert !text.contains("dict_words=0 ")
+    assert text.contains("q6_deferred=true")
+
+    let snap = [0u8; 65536]
+    let m = bkb_metrics_snapshot(h, mut snap)
+    assert m > 0u64
+    let metrics = std.text.from_utf8_slice(snap[0..m])?
+    assert metrics.contains("metric name=engine.open.total_us")
+    assert metrics.contains("metric name=engine.open.load_us")
+    assert metrics.contains("metric name=engine.open.dict_us")
+    assert metrics.contains("metric name=engine.open.next_us")
+    assert metrics.contains("metric name=engine.open.config_us")
+    assert metrics.contains("metric name=engine.open.layout_us")
+    assert metrics.contains("metric name=engine.open.morph_us")
+    assert metrics.contains("metric name=engine.open.switch_us")
+
+    assert bkb_set_log(h, "off", 64) == 1u64
+    assert bkb_set_log(h, "debug", 64) == 1u64
+    let n2 = bkb_log_drain(h, mut buf)
+    let text2 = std.text.from_utf8_slice(buf[0..n2])?
+    assert text2.contains("ev=log.configured")
+    assert !text2.contains("ev=init.open")
+    bkb_close(h)
+}

@@ -9,4 +9,7 @@ namespace betterkb_mobile
 pub struct Engine {
     k: kb.keyboard.Keyboard
     ui_text: str
+    open_timing: kb.keyboard.LoadTimings
+    open_total_us: u64
+    open_reported: bool
 }
