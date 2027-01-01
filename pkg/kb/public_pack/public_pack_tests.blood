@@ -279,7 +279,7 @@ test "public pack checked-in manifest verifies from repo root" {
             assert report.errors[0] == "diagnostic: expected no errors"
         }
         assert report.errors.len() == 0
-        assert report.stats.files == 11
+        assert report.stats.files == 13
         assert report.stats.licenses == 5
         assert report.stats.sources == 6
         assert report.stats.related == 1

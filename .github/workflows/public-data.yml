@@ -1,0 +1,67 @@
+name: Public data pack
+
+on:
+  # Manual only: fetches pinned public inputs and regenerates data/public,
+  # data/licenses/public and the derived BKD1 dictionary packs.
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: public-data-pack
+  cancel-in-progress: true
+
+jobs:
+  generate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Clang
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang
+
+      - name: Setup Blood
+        uses: ./.github/actions/setup-blood
+
+      - name: Fetch pinned public inputs
+        run: |
+          set -euo pipefail
+          mkdir -p build/public-src
+          cd build/public-src
+          curl -fsSL 'https://android.googlesource.com/platform/packages/inputmethods/LatinIME/+/127336e9f29d69607eab55982324b210279ae8c5/dictionaries/ru_wordlist.combined.gz?format=TEXT' | base64 -d | gzip -dc > ru_wordlist.combined.txt
+          curl -fsSL 'https://android.googlesource.com/platform/packages/inputmethods/LatinIME/+/127336e9f29d69607eab55982324b210279ae8c5/dictionaries/en_US_wordlist.combined.gz?format=TEXT' | base64 -d | gzip -dc > en_US_wordlist.combined.txt
+          curl -fsSL https://www.unicode.org/Public/18.0.0/ucd/UnicodeData.txt -o UnicodeData.txt
+          curl -fsSL https://www.unicode.org/Public/18.0.0/emoji/emoji-test.txt -o emoji-test.txt
+          curl -fsSL https://raw.githubusercontent.com/muan/emojilib/b4da69426d5dc6e8c8c02c09b163ff3e7160b316/dist/emoji-en-US.json -o emoji-en-US.json
+          curl -fsSL https://www.apache.org/licenses/LICENSE-2.0.txt -o Apache-2.0.txt
+          curl -fsSL 'https://android.googlesource.com/platform/packages/inputmethods/LatinIME/+/127336e9f29d69607eab55982324b210279ae8c5/NOTICE?format=TEXT' | base64 -d > AOSP-NOTICE.txt
+          curl -fsSL https://www.unicode.org/license.txt -o Unicode-3.0.txt
+          curl -fsSL https://raw.githubusercontent.com/muan/emojilib/b4da69426d5dc6e8c8c02c09b163ff3e7160b316/LICENSE -o MIT-emojilib.txt
+          cp ../../LICENSE MIT-betterkb.txt
+          sha256sum ru_wordlist.combined.txt en_US_wordlist.combined.txt UnicodeData.txt emoji-test.txt emoji-en-US.json Apache-2.0.txt AOSP-NOTICE.txt Unicode-3.0.txt MIT-emojilib.txt MIT-betterkb.txt
+
+      - name: Build CLI
+        run: |
+          mkdir -p build
+          cd app/betterkb
+          blood build -o ../../build/betterkb
+
+      - name: Generate public data pack
+        run: |
+          set -euo pipefail
+          ./build/betterkb gen-public-pack --sources-dir build/public-src --repo-root .
+          ./build/betterkb check-public-assets --verify
+
+      - name: Upload generated public data
+        uses: actions/upload-artifact@v7
+        with:
+          name: public-data
+          path: |
+            data/public
+            data/licenses/public
+          if-no-files-found: error
