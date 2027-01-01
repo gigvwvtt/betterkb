@@ -82,17 +82,33 @@
   "generator": {
     "cli": "betterkb gen-ngrams",
     "config": {
-      "vocab_size": 50000,
-      "top_k_bigram": 6,
-      "top_k_trigram": 4,
+      "ru": {
+        "vocab_size": 50000,
+        "top_k_bigram": 6,
+        "top_k_trigram": 4
+      },
+      "en": {
+        "vocab_size": 50000,
+        "top_k_bigram": 10,
+        "top_k_trigram": 8
+      },
       "holdout_mod": 20,
       "holdout_salt": "betterkb-q6-v1",
+      "max_bigram_entries": 1200000,
+      "max_trigram_entries": 1600000,
       "max_bytes": 6291456
     },
     "auto_caps": {
-      "max_vocab_candidates": 400000,
-      "max_bigram_entries": 1200000,
-      "max_trigram_entries": 1600000
+      "ru": {
+        "max_vocab_candidates": 400000,
+        "max_bigram_entries": 1200000,
+        "max_trigram_entries": 1600000
+      },
+      "en": {
+        "max_vocab_candidates": 400000,
+        "max_bigram_entries": 1200000,
+        "max_trigram_entries": 1600000
+      }
     },
     "holdout": {
       "mod": 20,
@@ -102,18 +118,18 @@
       "per_sentence_attribution_artifact": "q6-eval-data (attribution-ru.tsv, attribution-en.tsv); not committed"
     },
     "tool_versions": {
-      "blood": "blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a)",
+      "blood": "blood 0.0.30 (#b47e811c, store vintage #0a10e4f8)",
       "betterkb": "betterkb 0.1.0",
-      "betterkb_commit": "e559a24e0eaefe26f777c7bfb39976e479d6dbfa",
-      "workflow_ref": "refs/heads/ci/q6-data-run",
-      "workflow_run_id": "53107754741",
+      "betterkb_commit": "2d1c516e7af749996be0c82903b45943693f71da",
+      "workflow_ref": "refs/heads/feat/public-model-quality",
+      "workflow_run_id": "53127456026",
       "workflow_run_attempt": "1"
     },
     "pipeline_commands": [
       "tools/fetch_tatoeba.sh --lang ru --out build/q6/ru/sentences.txt --attribution build/q6/ru/attribution.tsv --meta build/q6/ru/meta.json --betterkb ./build/betterkb",
       "tools/fetch_tatoeba.sh --lang en --out build/q6/en/sentences.txt --attribution build/q6/en/attribution.tsv --meta build/q6/en/meta.json --betterkb ./build/betterkb",
-      "./build/betterkb gen-ngrams --input build/q6/ru/sentences.txt --lang ru --out build/q6/ru/q6_ru.bin --vocab-size 50000 --top-k-bigram 6 --top-k-trigram 4 --holdout-mod 20 --holdout-salt betterkb-q6-v1 --holdout-out build/q6/ru/heldout-ru.txt --max-bytes 6291456 --meta corpus=Tatoeba --meta source_snapshot=2026-12-26 --meta source_lock_sha256=158ae95750e4477ac629949a40b41430adbaa0537f27acedb4fbf2b3017cab53 --meta source_license=CC-BY-2.0-FR --meta attribution_url=https://tatoeba.org",
-      "./build/betterkb gen-ngrams --input build/q6/en/sentences.txt --lang en --out build/q6/en/q6_en.bin --vocab-size 50000 --top-k-bigram 6 --top-k-trigram 4 --holdout-mod 20 --holdout-salt betterkb-q6-v1 --holdout-out build/q6/en/heldout-en.txt --max-bytes 6291456 --meta corpus=Tatoeba --meta source_snapshot=2026-12-26 --meta source_lock_sha256=158ae95750e4477ac629949a40b41430adbaa0537f27acedb4fbf2b3017cab53 --meta source_license=CC-BY-2.0-FR --meta attribution_url=https://tatoeba.org"
+      "./build/betterkb gen-ngrams --input build/q6/ru/sentences.txt --lang ru --out build/q6/ru/q6_ru.bin --vocab-size 50000 --top-k-bigram 6 --top-k-trigram 4 --holdout-mod 20 --holdout-salt betterkb-q6-v1 --holdout-out build/q6/ru/heldout-ru.txt --max-bigram-entries 1200000 --max-trigram-entries 1600000 --max-bytes 6291456 --meta corpus=Tatoeba --meta source_snapshot=2026-12-26 --meta source_lock_sha256=158ae95750e4477ac629949a40b41430adbaa0537f27acedb4fbf2b3017cab53 --meta source_license=CC-BY-2.0-FR --meta attribution_url=https://tatoeba.org",
+      "./build/betterkb gen-ngrams --input build/q6/en/sentences.txt --lang en --out build/q6/en/q6_en.bin --vocab-size 50000 --top-k-bigram 10 --top-k-trigram 8 --holdout-mod 20 --holdout-salt betterkb-q6-v1 --holdout-out build/q6/en/heldout-en.txt --max-bigram-entries 1200000 --max-trigram-entries 1600000 --max-bytes 6291456 --meta corpus=Tatoeba --meta source_snapshot=2026-12-26 --meta source_lock_sha256=158ae95750e4477ac629949a40b41430adbaa0537f27acedb4fbf2b3017cab53 --meta source_license=CC-BY-2.0-FR --meta attribution_url=https://tatoeba.org"
     ]
   },
   "outputs": {
@@ -150,8 +166,8 @@
       "file": "q6_en.bin",
       "runtime_file": "q6_en.bin",
       "runtime_note": "Copy data/public/q6/q6_en.bin to <data_dir>/q6_en.bin.",
-      "bytes": 3958323,
-      "sha256": "830b67633125907e4b24c4396f63aea7ecad36cfdcd2b5bf8f18a12f8a0f97c9",
+      "bytes": 4459791,
+      "sha256": "09585beae4228a2a88a32d35ad19558fd1f2a20e73f52eee14d973bfcd430051",
       "attribution_file": "attribution-en.txt",
       "attribution_bytes": 63873,
       "attribution_sha256": "adb0476be39c8f37713092bcbb154c450b2b78d6fdf9b25f87d80a9a80c1a6ba",
@@ -160,7 +176,7 @@
       "model_report": {
         "input": "build/q6/en/sentences.txt",
         "output": "build/q6/en/q6_en.bin",
-        "bytes": 3958323,
+        "bytes": 4459791,
         "lang": "en",
         "vocab_count": 50000,
         "sentences_total": 2044152,
@@ -170,9 +186,9 @@
         "tokens_train": 14990539,
         "tokens_vocab": 14939485,
         "bigram_rows": 46078,
-        "bigram_entries": 161153,
+        "bigram_entries": 208782,
         "trigram_rows": 271004,
-        "trigram_entries": 450014
+        "trigram_entries": 534537
       }
     }
   },
@@ -194,7 +210,9 @@
       "ru/attribution.tsv",
       "en/attribution.tsv",
       "ru/meta.json",
-      "en/meta.json"
+      "en/meta.json",
+      "ru/eval-report.txt",
+      "en/eval-report.txt"
     ]
   }
 }
