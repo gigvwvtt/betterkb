@@ -1,0 +1,290 @@
+namespace kb.public_pack
+
+// Blood tests for the public pack manifest verifier, allowlist, forbidden
+// checks, deterministic renderers and optional q6 manifest validation.
+
+fn put_text(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write(path, std.bytes.of_str(text))?
+}
+
+fn has_error(errors: [str], needle: str) -> bool {
+    for item in errors {
+        if item.contains(needle) {
+            return true
+        }
+    }
+    false
+}
+
+fn fixture_manifest(gen_sha: str, lic_sha: str, lic_len: u64, foo_sha: str, foo_len: u64, source_license: str) -> str {
+    let zeros = std.text.repeat("0", 64)
+    let m = ""
+    m.push("{\n")
+    m.push("  \"pack\": \"fixture-public\",\n")
+    m.push("  \"version\": 1,\n")
+    m.push("  \"path_base\": \"repo_root\",\n")
+    m.push("  \"public_sources_only\": true,\n")
+    m.push("  \"policy\": \"strict permissive fixture\",\n")
+    m.push("  \"license_policy\": {\"allowed_licenses\": [\"MIT\"]},\n")
+    m.push("  \"generator\": {\"path\": \"tools/gen.blood\", \"version\": \"1.0.0\", \"sha256\": \"${gen_sha}\"},\n")
+    m.push("  \"sources\": [{\n")
+    m.push("    \"id\": \"authored\",\n")
+    m.push("    \"name\": \"fixture\",\n")
+    m.push("    \"url\": \"https://example.invalid/source\",\n")
+    m.push("    \"revision\": \"1\",\n")
+    m.push("    \"sha256\": \"${zeros}\",\n")
+    m.push("    \"license\": \"${source_license}\",\n")
+    m.push("    \"license_text\": \"data/licenses/public/MIT.txt\",\n")
+    m.push("    \"attribution\": \"fixture\",\n")
+    m.push("    \"changes\": \"none\"\n")
+    m.push("  }],\n")
+    m.push("  \"licenses\": [{\n")
+    m.push("    \"path\": \"data/licenses/public/MIT.txt\",\n")
+    m.push("    \"description\": \"fixture license\",\n")
+    m.push("    \"url\": \"https://example.invalid/license\",\n")
+    m.push("    \"sha256\": \"${lic_sha}\",\n")
+    m.push("    \"bytes\": ${lic_len}\n")
+    m.push("  }],\n")
+    m.push("  \"files\": [{\n")
+    m.push("    \"path\": \"data/public/foo.txt\",\n")
+    m.push("    \"sha256\": \"${foo_sha}\",\n")
+    m.push("    \"bytes\": ${foo_len},\n")
+    m.push("    \"format\": \"text\",\n")
+    m.push("    \"license\": \"MIT\",\n")
+    m.push("    \"license_text\": \"data/licenses/public/MIT.txt\",\n")
+    m.push("    \"source_ids\": [\"authored\"],\n")
+    m.push("    \"attribution\": \"fixture\",\n")
+    m.push("    \"changes\": \"none\",\n")
+    m.push("    \"generator\": \"tools/gen.blood@1.0.0\"\n")
+    m.push("  }],\n")
+    m.push("  \"related\": []\n")
+    m.push("}\n")
+    m
+}
+
+fn setup_repo(root: str, source_license: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("${root}/tools")?
+    std.sys.Fs.make_dir_all("${root}/data/public")?
+    std.sys.Fs.make_dir_all("${root}/data/licenses/public")?
+    let gen = "generator fixture\n"
+    let lic = "MIT fixture license text\n"
+    let foo = "fixture public data\n"
+    put_text("${root}/tools/gen.blood", gen.clone())?
+    put_text("${root}/data/licenses/public/MIT.txt", lic.clone())?
+    put_text("${root}/data/public/foo.txt", foo.clone())?
+    let manifest = fixture_manifest(
+        sha256_text(gen),
+        sha256_text(lic.clone()),
+        lic.len(),
+        sha256_text(foo.clone()),
+        foo.len(),
+        source_license,
+    )
+    put_text("${root}/data/public/manifest.json", manifest)?
+}
+
+test "public pack sha256 and license allowlist" {
+    assert sha256_text("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    assert sha256_text("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    assert is_sha256_hex(sha256_text("abc"))
+    assert !is_sha256_hex("abc")
+    assert is_allowed_license("MIT")
+    assert is_allowed_license("Unicode-3.0")
+    assert is_allowed_license("Apache-2.0")
+    assert !is_allowed_license("CC-BY-SA-4.0")
+    assert license_problem("MIT") is .None
+    assert license_problem("CC-BY-SA-4.0") is .Some(_)
+    let problem = match license_problem("CC-BY-SA-4.0") {
+        .Some(v) => v,
+        .None => "",
+    }
+    assert problem.contains("not in allowlist")
+    assert problem.contains("rejected_marker=-sa")
+    assert license_problem("MPL-2.0") is .Some(_)
+    assert license_problem("GPL-3.0") is .Some(_)
+    assert license_problem("CC-BY-NC-4.0") is .Some(_)
+    assert license_problem("unknown") is .Some(_)
+    assert forbidden_name_token("fleksy-emojis.json") is .Some(_)
+    assert forbidden_content_token("contains fleksy data") is .Some(_)
+    assert is_forbidden_hash("d3212b2a0e4a555cd6b8017c9a7181fd4f10ffd170517724fe724f49241c85fc")
+    assert !is_forbidden_hash("0000000000000000000000000000000000000000000000000000000000000000")
+}
+
+test "public pack json helpers parse manifest fields" {
+    let maybe = parse_json("{\"a\":\"x\",\"b\":42,\"c\":true,\"d\":[\"m\",\"n\"],\"e\":{\"f\":\"g\"}}")
+    assert maybe is .Some(_)
+    match maybe {
+        .Some(v) => {
+            match json_str(v.clone(), "a") {
+                .Some(s) => assert s == "x",
+                .None => assert false,
+            }
+            match json_u64(v.clone(), "b") {
+                .Some(n) => assert n == 42,
+                .None => assert false,
+            }
+            match json_bool(v.clone(), "c") {
+                .Some(flag) => assert flag,
+                .None => assert false,
+            }
+            match json_string_list(v.clone(), "d") {
+                .Some(items) => assert items.len() == 2 && items[0] == "m",
+                .None => assert false,
+            }
+            match json_get(v.clone(), "e") {
+                .Some(obj) => match json_str(obj, "f") {
+                    .Some(s) => assert s == "g",
+                    .None => assert false,
+                },
+                .None => assert false,
+            }
+        },
+        .None => assert false,
+    }
+    assert parse_json("{bad") is .None
+}
+
+test "public pack verify accepts fixture and rejects failures" {
+    provide { std.sys.MemFs } {
+        setup_repo("/valid", "MIT")?
+        let valid = verify_pack("/valid/data/public", "/valid")
+        assert valid.errors.len() == 0
+        assert valid.stats.files == 1
+        assert valid.stats.licenses == 1
+        assert valid.stats.sources == 1
+        assert !valid.stats.q6
+
+        setup_repo("/badhash", "MIT")?
+        put_text("/badhash/data/public/foo.txt", "changed\n")?
+        let bad_hash = verify_pack("/badhash/data/public", "/badhash")
+        assert has_error(bad_hash.errors.view_of(), "hash mismatch")
+        assert has_error(bad_hash.errors.view_of(), "size mismatch")
+
+        setup_repo("/missing_license", "MIT")?
+        std.sys.Fs.remove("/missing_license/data/licenses/public/MIT.txt")?
+        let missing_license = verify_pack("/missing_license/data/public", "/missing_license")
+        assert has_error(missing_license.errors.view_of(), "missing license")
+
+        setup_repo("/bad_license", "CC-BY-SA-4.0")?
+        let bad_license = verify_pack("/bad_license/data/public", "/bad_license")
+        assert has_error(bad_license.errors.view_of(), "not in allowlist")
+
+        setup_repo("/unlisted", "MIT")?
+        put_text("/unlisted/data/public/extra.txt", "extra\n")?
+        let unlisted = verify_pack("/unlisted/data/public", "/unlisted")
+        assert has_error(unlisted.errors.view_of(), "file not listed in manifest")
+
+        setup_repo("/bad_name", "MIT")?
+        put_text("/bad_name/data/public/fleksy-emojis.json", "{}\n")?
+        let bad_name = verify_pack("/bad_name/data/public", "/bad_name")
+        assert has_error(bad_name.errors.view_of(), "forbidden legacy name")
+
+        setup_repo("/bad_content", "MIT")?
+        put_text("/bad_content/data/public/foo.txt", "contains fleksy text\n")?
+        let bad_content = verify_pack("/bad_content/data/public", "/bad_content")
+        assert has_error(bad_content.errors.view_of(), "forbidden legacy token")
+
+        setup_repo("/bad_gen", "MIT")?
+        put_text("/bad_gen/tools/gen.blood", "changed generator\n")?
+        let bad_gen = verify_pack("/bad_gen/data/public", "/bad_gen")
+        assert has_error(bad_gen.errors.view_of(), "generator hash mismatch")
+
+        setup_repo("/missing_manifest", "MIT")?
+        std.sys.Fs.remove("/missing_manifest/data/public/manifest.json")?
+        let missing_manifest = verify_pack("/missing_manifest/data/public", "/missing_manifest")
+        assert has_error(missing_manifest.errors.view_of(), "missing manifest")
+    }
+}
+
+test "public pack q6 is optional and checked when present" {
+    provide { std.sys.MemFs } {
+        setup_repo("/q6_none", "MIT")?
+        let none = verify_pack("/q6_none/data/public", "/q6_none")
+        assert none.errors.len() == 0
+        assert !none.stats.q6
+
+        setup_repo("/q6_good", "MIT")?
+        std.sys.Fs.make_dir_all("/q6_good/data/public/q6")?
+        put_text("/q6_good/data/public/q6/model.bin", "q6 bytes\n")?
+        let model_sha = sha256_text("q6 bytes\n")
+        let q6_manifest = "{\n  \"files\": [{\"path\": \"model.bin\", \"sha256\": \"${model_sha}\", \"bytes\": 9, \"license\": \"MIT\"}]\n}\n"
+        put_text("/q6_good/data/public/q6/manifest.json", q6_manifest.clone())?
+        let good = verify_pack("/q6_good/data/public", "/q6_good")
+        assert good.errors.len() == 0
+        assert good.stats.q6
+        assert good.stats.q6_files == 2
+
+        setup_repo("/q6_missing", "MIT")?
+        std.sys.Fs.make_dir_all("/q6_missing/data/public/q6")?
+        put_text("/q6_missing/data/public/q6/model.bin", "x\n")?
+        let missing = verify_pack("/q6_missing/data/public", "/q6_missing")
+        assert has_error(missing.errors.view_of(), "q6 pack present without manifest")
+
+        setup_repo("/q6_unlisted", "MIT")?
+        std.sys.Fs.make_dir_all("/q6_unlisted/data/public/q6")?
+        put_text("/q6_unlisted/data/public/q6/model.bin", "q6 bytes\n")?
+        put_text("/q6_unlisted/data/public/q6/extra.bin", "extra\n")?
+        put_text("/q6_unlisted/data/public/q6/manifest.json", q6_manifest)?
+        let unlisted = verify_pack("/q6_unlisted/data/public", "/q6_unlisted")
+        assert has_error(unlisted.errors.view_of(), "q6 file not listed")
+    }
+}
+
+test "public pack deterministic renderers and input checks" {
+    let aosp = "dictionary=main:ru\n word=Кошка,f=120,flags=,originalFreq=120\n word=кошка,f=150,flags=,originalFreq=150\n word=сок,f=200,flags=shortcut,originalFreq=200\n word=дом,f=40,flags=not_a_word,originalFreq=40\n word=тест,f=10,flags=abbreviation,originalFreq=10\n word=ёж,f=30,flags=,originalFreq=30\n"
+    let freq1 = render_frequency_from_text(aosp.clone(), "ru")
+    let freq2 = render_frequency_from_text(aosp, "ru")
+    assert freq1.0 == "кошка\t150\nёж\t30\n"
+    assert freq1.1 == 2 && freq1.2 == 30 && freq1.3 == 150
+    assert freq1.0 == freq2.0
+
+    let ucd = "0041;LATIN CAPITAL LETTER A;Lu;0;L;;;;;N;;;;0061;\n00C0;LATIN CAPITAL LETTER A WITH GRAVE;Lu;0;L;0041 0300;;;;N;;;;00E0;\n0300;COMBINING GRAVE ACCENT;Mn;230;NSM;;;;;N;;;;;\nFB00;LATIN SMALL LIGATURE FF;Ll;0;L;<compat> 0066 0066;;;;N;;;;;\n"
+    let acc1 = render_accents_from_text(ucd.clone())
+    let acc2 = render_accents_from_text(ucd)
+    assert acc1.0.contains("en\tA\tÀ\n")
+    assert acc1.0.contains("ru\tЕ\tЁ\n")
+    assert acc1.1 == 3
+    assert acc1.0 == acc2.0
+
+    let emoji_test = "# group: Smileys & Emotion\n1F600 ; fully-qualified # 😀 E1.0 grinning face\n1F601 ; minimally-qualified # 😁 E1.0 beaming face\n# group: Flags\n1F1FA 1F1F8 ; fully-qualified # 🇺🇸 E2.0 flag: United States\n"
+    let entries = parse_emoji_test_text(emoji_test)
+    let emojis1 = render_emojis_from_entries(entries.clone())
+    let emojis2 = render_emojis_from_entries(entries.clone())
+    assert entries.len() == 2
+    assert emojis1.0.contains("\"face\": [\n    \"😀\"\n  ]")
+    assert emojis1.0.contains("\"flag\": [\n    \"🇺🇸\"\n  ]")
+    assert emojis1.1 == 2
+    assert emojis1.0 == emojis2.0
+
+    let kw_json = "{\"😀\":[\"Face\",\"happy face\",\"face\"],\"😁\":[\"Joy\"]}"
+    let keywords1 = render_emoji_keywords_from_text(kw_json.clone(), entries.clone())
+    let keywords2 = render_emoji_keywords_from_text(kw_json, entries)
+    assert keywords1.0 == "😁\tjoy\n😀\tface happy\n"
+    assert keywords1.1 == 2
+    assert keywords1.0 == keywords2.0
+
+    assert input_specs().len() == 10
+    let input_errors = check_inputs("/missing_sources")
+    assert input_errors.len() == 10
+    assert has_error(input_errors.view_of(), "missing input path=")
+    assert has_error(input_errors.view_of(), "expected_sha256=")
+}
+
+test "public pack checked-in manifest verifies from repo root" {
+    provide { std.sys.Host } {
+        let report = verify_pack("data/public", ".")
+        if report.errors.len() > 0 {
+            let ei: u64 = 0
+            while ei < report.errors.len() {
+                std.sys.Stdio.eprintln("[FAIL] ${report.errors[ei]}")
+                ei += 1
+            }
+        }
+        assert report.errors.len() == 0
+        assert report.stats.files == 11
+        assert report.stats.licenses == 5
+        assert report.stats.sources == 6
+        assert report.stats.related == 1
+        assert !report.stats.q6
+    }
+}

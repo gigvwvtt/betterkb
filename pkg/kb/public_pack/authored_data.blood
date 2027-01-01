@@ -1,0 +1,375 @@
+namespace kb.public_pack
+
+/// Authored clean-room tables for the public data pack (MIT).
+
+pub const AUTHORED_EMOJI_RULES_TSV: str = r#exact	авто	🚗
+exact	автобус	🚌
+exact	акула	🦈
+exact	бабочка	🦋
+exact	банан	🍌
+exact	баскетбол	🏀
+exact	бег	🏃
+exact	больница	🏥
+exact	вау	😮
+exact	велосипед	🚲
+exact	ветер	💨
+exact	вечер	🌆
+exact	видео	🎥
+exact	вода	💧
+exact	волк	🐺
+exact	волна	🌊
+exact	вопрос	❓
+exact	врач	🩺
+exact	время	⏰
+exact	голод	🍽️
+exact	город	🏙️
+exact	гроза	⛈️
+exact	грустно	😢
+exact	да	✅
+exact	день	📅
+exact	деньги	💰
+exact	дерево	🌳
+exact	дождь	🌧️
+exact	дом	🏠
+exact	дома	🏠
+exact	дорога	🛣️
+exact	думаю	🤔
+exact	дым	💨
+exact	еда	🍽️
+exact	жара	🔥
+exact	завтрак	🍳
+exact	заяц	🐰
+exact	звезды	✨
+exact	здравствуй	👋
+exact	зима	❄️
+exact	злой	😠
+exact	злюсь	😠
+exact	игра	🎮
+exact	идея	💡
+exact	извини	🙇
+exact	интернет	🌐
+exact	камера	📷
+exact	кино	🎬
+exact	книга	📚
+exact	компьютер	💻
+exact	корабль	🚢
+exact	корова	🐮
+exact	кот	🐱
+exact	котенок	🐱
+exact	котик	🐱
+exact	кофе	☕
+exact	кошка	🐱
+exact	лев	🦁
+exact	лекарство	💊
+exact	лес	🌲
+exact	лето	☀️
+exact	лиса	🦊
+exact	лист	🍃
+exact	лол	😂
+exact	лошадь	🐴
+exact	луна	🌙
+exact	люблю	❤️
+exact	любовь	❤️
+exact	машина	🚗
+exact	медведь	🐻
+exact	месяц	📅
+exact	минута	⏱️
+exact	мир	🌍
+exact	может	🤔
+exact	море	🌊
+exact	музыка	🎵
+exact	мышь	🐭
+exact	мясо	🍖
+exact	напиток	🥤
+exact	неделя	📅
+exact	нет	❌
+exact	ночь	🌙
+exact	обед	🍲
+exact	обнимаю	🤗
+exact	огонь	🔥
+exact	ок	👌
+exact	окей	👌
+exact	ответ	💬
+exact	отлично	🌟
+exact	офис	🏢
+exact	паук	🕷️
+exact	пес	🐶
+exact	песня	🎵
+exact	писать	✍️
+exact	письмо	✉️
+exact	пицца	🍕
+exact	пламя	🔥
+exact	плачу	😭
+exact	плохо	👎
+exact	победа	🏆
+exact	погода	🌤️
+exact	подарок	🎁
+exact	поезд	🚆
+exact	пожалуйста	🙏
+exact	поздравляю	🎉
+exact	пока	👋
+exact	покупка	🛒
+exact	поцелуй	😘
+exact	праздник	🎉
+exact	привет	👋
+exact	прости	🙇
+exact	птица	🐦
+exact	путешествие	🧳
+exact	пчела	🐝
+exact	пёс	🐶
+exact	работа	💼
+exact	рад	😊
+exact	рада	😊
+exact	роза	🌹
+exact	ромашка	🌼
+exact	рыба	🐟
+exact	с днем рождения	🎂
+exact	самолет	✈️
+exact	свинья	🐷
+exact	секрет	🤫
+exact	сердит	😠
+exact	сердце	❤️
+exact	сила	💪
+exact	скучаю	🥺
+exact	слезы	😢
+exact	смех	😂
+exact	смешно	😂
+exact	снег	❄️
+exact	собака	🐶
+exact	солнце	☀️
+exact	сон	😴
+exact	спасибо	🙏
+exact	сплю	😴
+exact	спорт	🏅
+exact	страна	🌍
+exact	супер	🎉
+exact	суши	🍣
+exact	сыр	🧀
+exact	танцы	💃
+exact	телефон	📱
+exact	теннис	🎾
+exact	тигр	🐯
+exact	торт	🎂
+exact	ужин	🍲
+exact	улыбаюсь	😊
+exact	улыбка	😊
+exact	университет	🎓
+exact	ура	🎉
+exact	успех	🏆
+exact	устал	😴
+exact	устала	😴
+exact	утро	🌅
+exact	фото	📷
+exact	футбол	⚽
+exact	хаха	😄
+exact	хлеб	🍞
+exact	хм	🤔
+exact	холод	🥶
+exact	хорошо	👍
+exact	цветок	🌸
+exact	чай	🍵
+exact	час	⏰
+exact	читать	📖
+exact	школа	🏫
+exact	шок	😱
+exact	щенок	🐶
+exact	яблоко	🍎
+exact	ягода	🍓
+stem	самолет	✈️
+stem	вопрос	❓
+stem	праздн	🎉
+stem	секрет	🤫
+stem	футбол	⚽
+stem	больн	🏥
+stem	груст	😢
+stem	денег	💰
+stem	деньг	💰
+stem	злост	😠
+stem	машин	🚗
+stem	музык	🎵
+stem	побед	🏆
+stem	погод	🌤️
+stem	подар	🎁
+stem	поезд	🚆
+stem	путеш	🧳
+stem	работ	💼
+stem	радос	😊
+stem	собак	🐶
+stem	солнц	☀️
+stem	спать	😴
+stem	спорт	🏅
+stem	успех	🏆
+stem	устал	😴
+stem	яблок	🍎
+stem	врач	🩺
+stem	дожд	🌧️
+stem	идей	💡
+stem	кино	🎬
+stem	книг	📚
+stem	кофе	☕
+stem	кошк	🐱
+stem	огон	🔥
+stem	пицц	🍕
+stem	смеш	😂
+stem	снег	❄️
+stem	торт	🎂
+stem	цвет	🌸
+stem	дом	🏠
+stem	игр	🎮
+stem	кот	🐱
+stem	лун	🌙
+stem	люб	❤️
+stem	мор	🌊
+stem	роз	🌹
+stem	сил	💪
+stem	сон	😴
+stem	фот	📷
+stem	чай	🍵
+stem	шок	😱
+stem	щен	🐶
+stem	ед	🍽️
+stem	уч	📚
+"#
+
+pub const AUTHORED_EXTENSIONS_TSV: str = r#extension_key_numbers	Numbers row	Show a number row above the letters	numbers	#2A9D8F	1	1	0	0
+extension_key_hotkeys	Hotkeys	Quick actions for clipboard and editing	hotkeys	#E9C46A	1	1	0	1
+extension_key_shortcuts	Shortcuts	Open app shortcuts while typing	shortcuts	#4FA3C7	0	1	0	1
+extension_key_editor	Editor	Cursor movement and selection controls	editor	#7FB069	1	1	0	0
+extension_key_launcher	Launcher	Launch apps without leaving the keyboard	launcher	#8E7CC3	1	1	0	0
+extension_key_highlights	Highlights	Optional extra styling controls	highlights	#D96C6C	0	1	0	0
+"#
+
+pub const AUTHORED_JUNK_TXT: str = r## Authored clean-room junk tokens for the public Russian pack (MIT).
+# One token per line; engine removes them from dictionary candidates at start.
+ффф
+ыыы
+ъъъ
+ььь
+щщщ
+эээ
+ююю
+"#
+
+pub const AUTHORED_LANGUAGES_TSV: str = r## betterkb public language registry (authored, MIT).
+# Columns: tag<TAB>code<TAB>name<TAB>alphabet<TAB>rows<TAB>rtl<TAB>dict<TAB>source
+# dict '-' means no public frequency list is bundled yet.
+en-US	en	English (United States)	qwertyuiopasdfghjklzxcvbnm	qwertyuiop/asdfghjkl/zxcvbnm	0	en_frequency.txt	public
+ru-RU	ru	Russian	йцукенгшщзхъфывапролджэячсмитьбюё	йцукенгшщзхъ/фывапролджэ/ячсмитьбюё	0	ru_frequency.txt	public
+ar-AR	ar	Arabic	*	ابتثجحخدذر/زسشصضطظعغف/قكلمنهوي	1	-	public
+bg-BG	bg	Bulgarian	йцукенгшщзхъфивапролджбмстчьюя	йцукенгшщзхъ/фивапролдж/бмстчьюя	0	-	public
+ca-ES	ca	Catalan	qwertyuiopàèéíòóúüasdfghjklçïzxcvbnm	qwertyuiopàèéíòóúü/asdfghjklçï/zxcvbnm	0	-	public
+cs-CZ	cs	Czech	qwertzuiopúasdfghjklůyxcvbnmáčďéěíňóřšťýž	qwertzuiopú/asdfghjklů/yxcvbnmáčďéěíňóřšťýž	0	-	public
+da-DK	da	Danish	qwertyuiopåasdfghjklæøzxcvbnm	qwertyuiopå/asdfghjklæø/zxcvbnm	0	-	public
+de-DE	de	German (Germany)	qwertzuiopüasdfghjklöäyxcvbnmß	qwertzuiopü/asdfghjklöä/yxcvbnmß	0	-	public
+el-GR	el	Greek	ςερτυθιοπάέασδφγηξκλήίόύζχψωβνμώϊΐϋ	ςερτυθιοπάέ/ασδφγηξκλήίόύ/ζχψωβνμώϊΐϋ	0	-	public
+en-AU	en	English (Australia)	qwertyuiopasdfghjklzxcvbnm	qwertyuiop/asdfghjkl/zxcvbnm	0	en_frequency.txt	public
+en-CA	en	English (Canada)	qwertyuiopasdfghjklzxcvbnm	qwertyuiop/asdfghjkl/zxcvbnm	0	en_frequency.txt	public
+en-IN	en	English (India)	qwertyuiopasdfghjklzxcvbnm	qwertyuiop/asdfghjkl/zxcvbnm	0	en_frequency.txt	public
+en-UK	en	English (United Kingdom)	qwertyuiopasdfghjklzxcvbnm	qwertyuiop/asdfghjkl/zxcvbnm	0	en_frequency.txt	public
+es-ES	es	Spanish (Spain)	qwertyuiopáéíóúasdfghjklñzxcvbnmü	qwertyuiopáéíóú/asdfghjklñ/zxcvbnmü	0	-	public
+es-LA	es	Spanish (Latin America)	qwertyuiopáéíóúasdfghjklñzxcvbnmü	qwertyuiopáéíóú/asdfghjklñ/zxcvbnmü	0	-	public
+es-US	es	Spanish (United States)	qwertyuiopáéíóúasdfghjklñzxcvbnmü	qwertyuiopáéíóú/asdfghjklñ/zxcvbnmü	0	-	public
+es-MX	es	Spanish (Mexico)	qwertyuiopáéíóúasdfghjklñzxcvbnmü	qwertyuiopáéíóú/asdfghjklñ/zxcvbnmü	0	-	public
+et-EE	et	Estonian	qwertyuiopõasdfghjklöäzxcvbnmüšž	qwertyuiopõ/asdfghjklöä/zxcvbnmüšž	0	-	public
+eu-ES	eu	Basque	qwertyuiopasdfghjklñzxcvbnm	qwertyuiop/asdfghjklñ/zxcvbnm	0	-	public
+fi-FI	fi	Finnish	qwertyuiopåasdfghjklöäzxcvbnm	qwertyuiopå/asdfghjklöä/zxcvbnm	0	-	public
+fr-CA	fr	French (Canada)	azertyuiopàâæçéèêëqsdfghjklmùûüÿîïôœwxcvbn	azertyuiopàâæçéèêë/qsdfghjklmùûüÿîïôœ/wxcvbn	0	-	public
+fr-FR	fr	French (France)	azertyuiopàâæçéèêëqsdfghjklmùûüÿîïôœwxcvbn	azertyuiopàâæçéèêë/qsdfghjklmùûüÿîïôœ/wxcvbn	0	-	public
+gl-ES	gl	Galician	qwertyuiopáéíóúasdfghjklñzxcvbnmü	qwertyuiopáéíóú/asdfghjklñ/zxcvbnmü	0	-	public
+he-IL	he	Hebrew	*	קראטוןםפ/שדגכעיחלךף/זסהנמצתץ	1	-	public
+hr-HR	hr	Croatian	qwertzuiopšđasdfghjklčćyxcvbnmž	qwertzuiopšđ/asdfghjklčć/yxcvbnmž	0	-	public
+hu-HU	hu	Hungarian	qwertzuiopőúasdfghjkléáűyxcvbnmüóöí	qwertzuiopőú/asdfghjkléáű/yxcvbnmüóöí	0	-	public
+id-ID	id	Indonesian	qwertyuiopasdfghjklzxcvbnm	qwertyuiop/asdfghjkl/zxcvbnm	0	-	public
+it-IT	it	Italian	qwertyuiopàèéìíòùasdfghjklzxcvbnm	qwertyuiopàèéìíòù/asdfghjkl/zxcvbnm	0	-	public
+ja-JP	ja	Japanese	*	qwertyuiop/asdfghjkl/zxcvbnm	0	-	public
+ko-KR	ko	Korean	*	qwertyuiop/asdfghjkl/zxcvbnm	0	-	public
+lt-LT	lt	Lithuanian	qwertyuiopąčęėįasdfghjklšųūžzxcvbnm	qwertyuiopąčęėį/asdfghjklšųūž/zxcvbnm	0	-	public
+lv-LV	lv	Latvian	qwertyuiopāčēģīasdfghjklķļņšūžzxcvbnm	qwertyuiopāčēģī/asdfghjklķļņšūž/zxcvbnm	0	-	public
+mk-MK	mk	Macedonian	љњертѕуиопшасдфгхјклчѓжзќцџвбнм	љњертѕуиопш/асдфгхјклчѓ/жзќцџвбнм	0	-	public
+ms-MY	ms	Malay	qwertyuiopasdfghjklzxcvbnm	qwertyuiop/asdfghjkl/zxcvbnm	0	-	public
+nb-NO	nb	Norwegian Bokmal	qwertyuiopåasdfghjkløæzxcvbnm	qwertyuiopå/asdfghjkløæ/zxcvbnm	0	-	public
+nl-NL	nl	Dutch	qwertyuiopéasdfghjklëzxcvbnmïè	qwertyuiopé/asdfghjklë/zxcvbnmïè	0	-	public
+pl-PL	pl	Polish	qwertyuiopasdfghjklzxcvbnmłąęćńóśźż	qwertyuiop/asdfghjkl/zxcvbnmłąęćńóśźż	0	-	public
+pt-BR	pt	Portuguese (Brazil)	qwertyuiopáâãàçéêasdfghjklíóôõúüzxcvbnm	qwertyuiopáâãàçéê/asdfghjklíóôõúü/zxcvbnm	0	-	public
+pt-PT	pt	Portuguese (Portugal)	qwertyuiopáâãàçéêasdfghjklíóôõúüzxcvbnm	qwertyuiopáâãàçéê/asdfghjklíóôõúü/zxcvbnm	0	-	public
+ro-RO	ro	Romanian	qwertyuiopăâîasdfghjklșțşţzxcvbnm	qwertyuiopăâî/asdfghjklșțşţ/zxcvbnm	0	-	public
+sk-SK	sk	Slovak	qwertzuiopúáčasdfghjklôéíyxcvbnmäďĺľňóŕšťýž	qwertzuiopúáč/asdfghjklôéí/yxcvbnmäďĺľňóŕšťýž	0	-	public
+sl-SI	sl	Slovenian	qwertzuiopasdfghjklčšžyxcvbnm	qwertzuiop/asdfghjklčšž/yxcvbnm	0	-	public
+sq-AL	sq	Albanian	qwertyuiopasdfghjklçzxcvbnmë	qwertyuiop/asdfghjklç/zxcvbnmë	0	-	public
+sr-RS	sr	Serbian	qwertzuiopšđasdfghjklčćyxcvbnmž	qwertzuiopšđ/asdfghjklčć/yxcvbnmž	0	-	public
+sv-SE	sv	Swedish	qwertyuiopåasdfghjklöäzxcvbnm	qwertyuiopå/asdfghjklöä/zxcvbnm	0	-	public
+tl-PH	tl	Tagalog	qwertyuiopasdfghjklñzxcvbnm	qwertyuiop/asdfghjklñ/zxcvbnm	0	-	public
+tr-TR	tr	Turkish	qwertyuıopğüasdfghjklşizxcvbnmöçâ	qwertyuıopğü/asdfghjklşi/zxcvbnmöçâ	0	-	public
+uk-UA	uk	Ukrainian	йцукенгшщзхїфівапролджєячсмитьбюґ	йцукенгшщзхї/фівапролджє/ячсмитьбюґ	0	-	public
+vi-VN	vi	Vietnamese	*	qwertyuiop/asdfghjkl/zxcvbnm	0	-	public
+"#
+
+pub const AUTHORED_LANG_PACKS_TXT: str = r#en-US
+ru-RU
+ar-AR
+bg-BG
+ca-ES
+cs-CZ
+da-DK
+de-DE
+el-GR
+en-AU
+en-CA
+en-IN
+en-UK
+es-ES
+es-LA
+es-US
+es-MX
+et-EE
+eu-ES
+fi-FI
+fr-CA
+fr-FR
+gl-ES
+he-IL
+hr-HR
+hu-HU
+id-ID
+it-IT
+ja-JP
+ko-KR
+lt-LT
+lv-LV
+mk-MK
+ms-MY
+nb-NO
+nl-NL
+pl-PL
+pt-BR
+pt-PT
+ro-RO
+sk-SK
+sl-SI
+sq-AL
+sr-RS
+sv-SE
+tl-PH
+tr-TR
+uk-UA
+vi-VN
+"#
+
+pub const AUTHORED_NOTICE_TXT: str = r#betterkb public data pack notices
+
+This pack contains strict-permissive data only. Provenance, source
+hashes, file hashes and license mappings are in manifest.json and
+data/licenses/public/.
+
+Sources and licenses:
+- AOSP LatinIME Russian and English (US) wordlists, Apache-2.0,
+  with AOSP NOTICE.
+- Unicode Character Database 18.0.0 and Emoji 18.0 emoji-test.txt,
+  Unicode-3.0.
+- muan/emojilib emoji-en-US.json, MIT, commit
+  b4da69426d5dc6e8c8c02c09b163ff3e7160b316.
+- betterkb authored tables and compilation, MIT.
+
+No proprietary, share-alike, non-commercial or no-derivatives data is
+included. See docs/public-data-pack.md for regeneration and attribution.
+"#

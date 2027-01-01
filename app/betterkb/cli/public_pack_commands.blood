@@ -1,0 +1,152 @@
+namespace betterkb
+
+// Host CLI for the strict-permissive public data pack.
+// Check: betterkb check-public-assets --verify [--pack DIR] [--repo-root DIR]
+// Build: betterkb gen-public-pack --sources-dir DIR [--repo-root DIR]
+
+fn check_public_assets_usage() -> str {
+    let s = ""
+    s.push("usage: betterkb check-public-assets --verify [--pack DIR] [--repo-root DIR]\n")
+    s.push("\n")
+    s.push("Validates data/public/manifest.json, file and license hashes/sizes,\n")
+    s.push("the license allowlist, forbidden legacy names/hashes, and the optional\n")
+    s.push("data/public/q6/manifest.json when that directory is present.\n")
+    s
+}
+
+fn gen_public_pack_usage() -> str {
+    let s = ""
+    s.push("usage: betterkb gen-public-pack --sources-dir DIR [--repo-root DIR]\n")
+    s.push("\n")
+    s.push("Builds data/public and data/licenses/public from pinned plain inputs in DIR.\n")
+    s.push("Fetch and decompress the pinned sources with thin shell first; see\n")
+    s.push("docs/public-data-pack.md for the file list and SHA-256 pins.\n")
+    s
+}
+
+pub fn cmd_check_public_assets(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+    let i = mut_i + 1
+    let verify = false
+    let pack = "data/public"
+    let repo_root = "."
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "--help" || a == "-h" {
+            out(check_public_assets_usage())?
+            return 0
+        } else if a == "--verify" {
+            verify = true
+            i += 1
+        } else if a == "--pack" {
+            if i + 1 >= args.len() {
+                std.sys.Stdio.eprintln("check-public-assets: --pack expects a directory")
+                return 2
+            }
+            pack = args[i + 1].clone()
+            i += 2
+        } else if a == "--repo-root" {
+            if i + 1 >= args.len() {
+                std.sys.Stdio.eprintln("check-public-assets: --repo-root expects a directory")
+                return 2
+            }
+            repo_root = args[i + 1].clone()
+            i += 2
+        } else {
+            std.sys.Stdio.eprintln("check-public-assets: unknown option: ${a}")
+            out(check_public_assets_usage())?
+            return 2
+        }
+    }
+    if !verify {
+        out(check_public_assets_usage())?
+        return 2
+    }
+    out("[check] pack=${pack} repo_root=${repo_root}\n")?
+    let report = kb.public_pack.verify_pack(pack.clone(), repo_root.clone())
+    let failures = report.errors.len()
+    kb.public_pack.print_report(report)?
+    if failures == 0 {
+        0
+    } else {
+        1
+    }
+}
+
+pub fn cmd_gen_public_pack(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+    let i = mut_i + 1
+    let sources_dir = ""
+    let repo_root = "."
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "--help" || a == "-h" {
+            out(gen_public_pack_usage())?
+            return 0
+        } else if a == "--sources-dir" {
+            if i + 1 >= args.len() {
+                std.sys.Stdio.eprintln("gen-public-pack: --sources-dir expects a directory")
+                return 2
+            }
+            sources_dir = args[i + 1].clone()
+            i += 2
+        } else if a == "--repo-root" {
+            if i + 1 >= args.len() {
+                std.sys.Stdio.eprintln("gen-public-pack: --repo-root expects a directory")
+                return 2
+            }
+            repo_root = args[i + 1].clone()
+            i += 2
+        } else {
+            std.sys.Stdio.eprintln("gen-public-pack: unknown option: ${a}")
+            out(gen_public_pack_usage())?
+            return 2
+        }
+    }
+    if sources_dir.is_empty() {
+        out(gen_public_pack_usage())?
+        return 2
+    }
+    let input_errors = kb.public_pack.check_inputs(sources_dir.clone())
+    if input_errors.len() > 0 {
+        for err in input_errors {
+            std.sys.Stdio.eprintln("[FAIL] ${err}")
+        }
+        std.sys.Stdio.eprintln("SUMMARY: gen_public_pack status=FAIL failures=${input_errors.len()}")
+        return 1
+    }
+    for spec in kb.public_pack.input_specs() {
+        out("[input] ok path=${spec.file} sha256=${spec.sha256}\n")?
+    }
+    let generated: Option<kb.public_pack.GenReport> = try {
+        .Some(kb.public_pack.generate(sources_dir.clone(), repo_root.clone())?)
+    } catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("gen-public-pack: I/O error sources_dir=${sources_dir} repo_root=${repo_root}")
+            .None
+        },
+        std.Malformed { .. } => {
+            std.sys.Stdio.eprintln("gen-public-pack: malformed input sources_dir=${sources_dir} repo_root=${repo_root}")
+            .None
+        },
+    }
+    let report = match generated {
+        .Some(r) => r,
+        .None => return 1,
+    }
+    let file_count = report.files.len()
+    let output_bytes = report.output_bytes
+    let license_count = report.license_count
+    let source_count = report.source_count
+    let manifest_bytes = report.manifest_bytes
+    let manifest_sha = report.manifest_sha256.clone()
+    for f in report.files {
+        let rows_text = match f.rows {
+            .Some(r) => "${r}",
+            .None => "-",
+        }
+        out("[output] path=${f.path} bytes=${f.bytes} rows=${rows_text} sha256=${f.sha256}\n")?
+    }
+    let manifest_path = std.path.join(repo_root.clone(), "data/public/manifest.json")
+    out("[manifest] path=${manifest_path} bytes=${manifest_bytes} sha256=${manifest_sha} files=${file_count} licenses=${license_count} sources=${source_count}\n")?
+    out("SUMMARY: gen_public_pack status=OK files=${file_count} bytes=${output_bytes} licenses=${license_count} sources=${source_count}\n")?
+    0
+}

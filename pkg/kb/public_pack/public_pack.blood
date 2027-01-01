@@ -1,0 +1,1038 @@
+namespace kb.public_pack
+
+/// Strict-permissive public data pack validation and provenance logic.
+/// JSON parsing uses std.json; hashing uses std.crypto.Sha256.
+
+pub const PACK_NAME: str = "betterkb-public-data"
+pub const PACK_VERSION: u64 = 1
+pub const GENERATOR_PATH: str = "pkg/kb/public_pack/generate.blood"
+pub const GENERATOR_VERSION: str = "1.0.0"
+pub const MAX_FAILURE_LINES: u64 = 80
+pub const MAX_CONTENT_SCAN_BYTES: u64 = 8 * 1024 * 1024
+
+pub const ALLOWED_LICENSES: [str; 11] = [
+    "MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC",
+    "Unicode-3.0", "CC0-1.0", "CC-BY-2.0-FR", "CC-BY-3.0", "CC-BY-4.0",
+    "OFL-1.1",
+]
+
+const FORBIDDEN_LICENSE_MARKERS: [str; 11] = [
+    "-sa", "sharealike", "mpl", "gpl", "agpl", "lgpl",
+    "-nc", "-nd", "noncommercial", "noderivatives", "proprietary",
+]
+
+const FORBIDDEN_NAME_TOKENS: [str; 15] = [
+    "fleksy", "waveemoji", "waveblockedwords", "ru_next_words",
+    "fleksy-emojis", "en_nwpv3", "ru_swipe_frequency", "en_50k",
+    "emoji_dictionary.cereal", "emoji_keywords.cereal", "emoji_net.pt",
+    "emoji_net.mlmodel", "main_char_dictionary", ".apk", ".jet",
+]
+
+const FORBIDDEN_CONTENT_TOKENS: [str; 10] = [
+    "fleksy", "waveemoji", "waveblockedwords", "ru_next_words",
+    "fleksy-emojis", "en_nwpv3", "ru_swipe_frequency",
+    "emoji_dictionary.cereal", "emoji_keywords.cereal", "emoji_net",
+]
+
+const TEXT_SUFFIXES: [str; 9] = [
+    ".txt", ".tsv", ".json", ".md", ".csv", ".yml", ".yaml", ".toml", ".xml",
+]
+
+pub fn is_allowed_license(license: str) -> bool {
+    for item in ALLOWED_LICENSES {
+        if item == license {
+            return true
+        }
+    }
+    false
+}
+
+pub fn license_problem(license: str) -> Option<str> {
+    if license.is_empty() {
+        return .Some("license missing")
+    }
+    if is_allowed_license(license) {
+        return .None
+    }
+    let low = kb.text.lower(license.clone())
+    for marker in FORBIDDEN_LICENSE_MARKERS {
+        if low.contains(marker) {
+            return .Some("license=${license} reason=not in allowlist rejected_marker=${marker}")
+        }
+    }
+    .Some("license=${license} reason=not in allowlist")
+}
+
+pub fn is_sha256_hex(s: str) -> bool {
+    if s.len() != 64 {
+        return false
+    }
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        let ok = (b >= 48u8 && b <= 57u8) || (b >= 65u8 && b <= 70u8) || (b >= 97u8 && b <= 102u8)
+        if !ok {
+            return false
+        }
+        i += 1
+    }
+    true
+}
+
+pub fn sha256_hex(data: [u8]) -> str {
+    let h = std.crypto.Sha256.new()
+    std.crypto.Sha256.update(mut h, data)
+    std.enc.hex_32(std.crypto.Sha256.finish(mut h))
+}
+
+pub fn sha256_text(text: str) -> str {
+    let raw = std.bytes.of_str(text)
+    sha256_hex(raw.view_of())
+}
+
+pub fn sha256_file(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let data = std.sys.Fs.read(path)?
+    sha256_hex(data.view_of())
+}
+
+pub fn read_bytes_opt(path: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    let out: Option<Vec<u8>> = try {
+        .Some(std.sys.Fs.read(path)?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+    out
+}
+
+pub fn read_text_opt(path: str) -> Option<str> needs { std.sys.Fs } {
+    let out: Option<str> = try {
+        .Some(std.sys.Fs.read_text(path)?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+        std.Malformed { .. } => .None,
+    }
+    out
+}
+
+fn stat_len_opt(path: str) -> Option<u64> needs { std.sys.Fs } {
+    let out: Option<u64> = try {
+        let st = std.sys.Fs.stat(path)?
+        .Some(st.len)
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+    out
+}
+
+pub fn sha256_file_opt(path: str) -> Option<str> needs { std.sys.Fs } {
+    match read_bytes_opt(path) {
+        .Some(data) => .Some(sha256_hex(data.view_of())),
+        .None => .None,
+    }
+}
+
+pub fn file_exists(path: str) -> bool needs { std.sys.Fs } {
+    std.sys.Fs.exists(path) catch {
+        std.sys.IoError { .. } => false,
+    }
+}
+
+fn has_suffix_any(rel_lower: str, suffixes: [str; 9]) -> bool {
+    for suffix in suffixes {
+        if rel_lower.ends_with(suffix) {
+            return true
+        }
+    }
+    false
+}
+
+pub fn forbidden_name_token(rel_lower: str) -> Option<str> {
+    for token in FORBIDDEN_NAME_TOKENS {
+        if rel_lower.contains(token) {
+            return .Some(token)
+        }
+    }
+    .None
+}
+
+pub fn forbidden_content_token(text_lower: str) -> Option<str> {
+    for token in FORBIDDEN_CONTENT_TOKENS {
+        if text_lower.contains(token) {
+            return .Some(token)
+        }
+    }
+    .None
+}
+
+pub fn is_forbidden_hash(digest: str) -> bool {
+    let hashes: [str] = [
+        "0069e931eb1ca0aaf638ea806b0d9d5810d787c51ada944da564a2fb213af41d",
+        "00d9dc7a50726e99ab4d5bb50ce8087ce709a1416afad65a9dec0821c03ba442",
+        "017c0be9aaa6d0359737e1fa762ad304c0e0107927faff5a6c1f415c7f5244ed",
+        "02df050f7613770f502b6db7730a609877f8c54cc284263b41244a7deabf9212",
+        "04e061bf47ecc3b4872fddff3029e8d41b27db16e3d4b6a59b404cfd13091e91",
+        "077cdab15161232a9ba7124d2ddd7a9425145750788e9a966c156cc66274f525",
+        "07f706f4f6c751b3291ab36f4430cbd01319fde97061c7160769ce5563f7d3d7",
+        "099bd0c27b514d54284360ad9ce2b4ef7b6903b22e848b67ab10f6aa2adb4baa",
+        "0cfd8a2a2eaa77eac3e5a8a77bf2816894e180ebca403c5f38f4bb6da6465818",
+        "0d63bf76b6e69bb638100ea69fc164b6a31201e5b21bf2428b6fa6dd7e8a6da5",
+        "10eddbcd086ff26a814a140e1d5b20a1ba0ee8b0870be1a9a09268ba7aeaa094",
+        "1516fdc3e8bfacb31e49a786cdcb34e50222cf34979a689c4039a9b948d6945e",
+        "15d6c6897cf0954a214ddccb7db577fa983a36cc086aad5b531f6bdfed816b92",
+        "189cc1458ad1364bc49e46f5e41dc33165e2dd6d66f3df3be2f224934c413190",
+        "1fb0576ef07cf5a543789d394cde1168573fc9e7adf427fd143249fd5547458d",
+        "22ed7023c0d49d1a79a1ff81ccaec8aeca224cb75f49b43bfb8f89b162f93ad0",
+        "24a826d083790c21c7e78d046ed8393ed1b783e39ef0ec5a953cd721f0069e61",
+        "264639732f5adf80fac1e4a9ef3f0eb58e58b5aead07850087662dedeba11b12",
+        "2ebc4d484b1dc41ac1fe01c5eaf19408d60d5f5865c2ac5c8856e2816f93a92a",
+        "2ecffc27b404ee9e364cdb41a51c0a280daaaf28b050fd0a5141376ce05c9721",
+        "3140bdce43ae1cd40b2dfa2ec1291f4917f477ff7d0573e4b77c6f1bc1d3ffad",
+        "3203125d194f4b9f478fa1b6864d0f2870ccfe5adb2c28c2f015bedef38eaf29",
+        "3399833d1401c7abb0c93dc384d4b7f9a6f927c38100e5dc6acbb03702b9ab13",
+        "35bcb57b10b838544ef5cef81cc4a8079bd0e91b65011d5b08ea8adfbcc00960",
+        "36569d0f387a8d59e52e67fa8c3491086dd45e607dc44c12f0357749c8154f48",
+        "3f5b112e4324136c2ba82d3151038607e3dd1dfa0911c226929d7544cc11adf3",
+        "480192844e7fdfe9591bbf0b9cfbb96ed5751cfbba7024fd45d8cb7508e07d5c",
+        "484d10f0683e9e9f588de978f70cd3ad17cb3522bc0ca6efc4491c83429d323c",
+        "502ee33a6e140ad6ef10ef8b762a8e5cf01f33316f318800795725f4cfd539d9",
+        "50bf8d30d1ed4f5cedceb3e40e74d793ec6bec0f16d9f3dd0a2c9e313402e10f",
+        "5351ff405b1126ef555791dd4d9798a48e3e9a501a9fc481a9da957752cfb458",
+        "566d0614a54f3c243bca4097c9bb824d46275abff31582157e73c166b7089500",
+        "56a4a033857476a2c053cf812443178b79135d6fb02840313d9ea432a5282a51",
+        "581dd106a134ff9f2706e23cde9fe95cd24d96ead6357cd3bd3bba9e166a764e",
+        "583aba114df59d6e6bb98c3b7d9328ca34e409cbe90d4bc29e89b10a8dbc5e66",
+        "5a6d41243584b9c594b35191e9b5851ff8f9d3571e4ca71efde557a7af8f56b2",
+        "62019d62cfc42105234ef1d98a191b04eccfea3ec9a6eab1d3f9c7e7541b5f11",
+        "6801e5cbc04bf9ce9e95d9e01abf4e94fa2e360aade0a7f59e6439ee63601bad",
+        "6a83e4deb5e38d873b1ccfb4be4fb25903878c07c8522af708027ac8b540c6b1",
+        "6c0f539cafd6a7c315688f4230e2198ce92e88bb3d2eaf87bdc194f75936f313",
+        "70dd9d382f5b28dfe04dd4fd030dca98c377a44f273ed32925630efaa2d2a741",
+        "719243fc48c199a400d000ca6c372ffe56b9e752916afe6bd81495e253dd7f5c",
+        "725f57e0bd122f46d8e358c3542a4e1d126e468075c5e4d6644fd0d21c47bbc3",
+        "7bcf89a2c42ae74458f127adaed5ca4ded8483a71605ead5ad9e74f0750bfb76",
+        "7e166371fccd7dde2cde10ed8b6a6e01176f5e5d88bdc75354dccffa063afb58",
+        "7ec8f6de52c38f36a04add5d1613b116aed576e10c5e3b40d0001e8572de978c",
+        "83defa364a79c87e6f4e18f6589a4b4a5e1fe5722d5afe9792cd9ee3aec509f8",
+        "85febe3efafed0d6e3b99287a1268815a938ff9fba3b940c6e9605b393a0f760",
+        "881686fe66a168b79f6a9ee2f6cbbf944cfb12bfb7040913ef535cb29bd86ec9",
+        "8bc1d43dd54ea0c4432b1f6ae497759a332e984224819cf8a4f2337681c803b4",
+        "8d00401b6728c8d6feeaa5455583c1a33408dd020aae4aa55609b25004d1d99d",
+        "907ec96a0226c086f87ce9264e6556a36b016a58940fd6f4e95038b307013df0",
+        "908558d74db18b486239a557ff7a692178b7ac8555cab04ac3ea8326e6129675",
+        "95137645f34e9c1c33eeca2de81cf04a949ee4fe5c00021cfbc4ede412aafe5f",
+        "97cad9fbaeed511f13b64187c322b764fd12233855b67f84a32ebe22550ccab8",
+        "989f967d5040d6cc3b69c16b14d7f4266e8e5192ccef46192f85e9b64bb86aab",
+        "9f6e854b729e0d5a963b0f282ba72aa6aef2dfae647b7eea9bc8c5f5c532fd30",
+        "a76fb387afea36eaa56804fcd80d23aca2160f56eaa2cb6aa9a7e81e060fadfa",
+        "aadc72a76ca45db39099034966fc81097289f450253f609778ea94c18ac04760",
+        "ad31d18520dda6f0d02233bddbd5b56fd61f910c0f53944e7881ad2dc26ec1ac",
+        "af4d7d1fc980ee7f988a5114dd34478dd5c7abd1e66a45c25a5da330f06faba5",
+        "af55514eca385fcad82d92b25912fff9584948c2ca26fe8d3dd271dd14837382",
+        "af799f736a9b8b163bc577ae263e5298d3d689b9b1d472f24a4f611207b8bb5b",
+        "b0faf13173216e0006ba548d57a621ae1df0fb3e888738df1b9ec09d210903c9",
+        "b765780a1277c3b1e326205c972b1ea1631732ec54ab489d13d21618ceab4fec",
+        "b89e7484258508a768db6059a1de1a6229a9fa66a25b6f97804429afbb878d1d",
+        "bb63dd5be1b338a80ec6898a16191117af88168d4c2fc8eee4cbf750d72e738d",
+        "bb96cdcb56d28342c1e909db6b2525448b7767136b7e86a2ccc649a1be66fc19",
+        "bbe98b4b92902b392bdefa2e555a108fdb42a5dd79d261674be5ab666229e19f",
+        "bc8312665e14ad1d5e77b467a374345a936dcab4a50669d600edcc48dff88c25",
+        "c84eaf5e324fe5deb0aa491935bff5e9338b6cd687f6f7aacc56988594a39859",
+        "c9cc991deb5d27f267830a19f2301eb164d9e61ec08669c1a1a291c5620ff40a",
+        "cf8bd958045a88f7427ad78bed040bc8d2b989d1223dfae13f7ab9da7f05cfaf",
+        "d2934a5844e93b09bd53dfd9695dd37e22d2ba0da068a0e19a5249a362350338",
+        "d2d3be47a7e7aca50b22e715350789d100e7555c1375c29d00956bc163a3fbce",
+        "d3212b2a0e4a555cd6b8017c9a7181fd4f10ffd170517724fe724f49241c85fc",
+        "d5808d8ec04603b765c09c06a03f0273ccf36bb35a3902287e56b7e7d872ca92",
+        "d9e50546fd7e8b6fe6542a2b33c51d1331092b2a3916ec09f80d97856068705b",
+        "d9ffbb8e9bfa673f2218e166b7d809f9577ef702bb9a1ac26a1c9fc386467259",
+        "dcff3ad4316192f4dc4ff7d26e637c6ff314ef1ca0f3f720c5649018a71056c0",
+        "df5feb5345ceb674c842d8cc8e73af62d8a0a1aa709f57ac3bf392c1e943bf58",
+        "e35252aa3dc2e84e9d7211586fee9aede2a426d3230c8b131881d985f16ff836",
+        "e45b26ed6635cfb10d090b8ff5ae75288247040ae36671f1f352860f16575179",
+        "e7c1ca9db565e85b0c802946028687e7afa81e1f6d0a6c7815f46626bbe5dfe7",
+        "e7ea653ddec2d2a74d0dcbff099c009cc7469ec323a50c89a2915ce44ca4c0b4",
+        "e953d15442ceb0a2eefd2910ca1e01e1bbf5cb261dc8ac905c918c8ae3edfe31",
+        "ede602b6d0569606692e91bdf8fd5fe66cf281547d21640d92b2ed2ef73c4270",
+        "f2eea0da9735b7040efbfa813f5f875ec931de5a0ec70a6f28213ea60a87bb38",
+        "f43edb46a08e1538413ea2383ef01ed93cdab191a2c57d2489d9590985858cf7",
+        "f4cce0f8567e877e108e8bdd18c74e9b23bff2d5f418ac04306ae003b025baf2",
+        "f73ef6ca84f4e24f7c86f92b5cde053a1c5d669e5ec754cac55fabe1e981c740",
+        "f81f7c570b6433764da99aa30f4dfb08d81c5926301377b709af23a13b1f9596",
+        "f97704382f97273ff59488b1885e7ac90d20f81fd92e5fbad3e3ce43633f495c",
+        "fb94a5eba8c3da570dc6a25ce47cf605b125053f4905810a82845fc7cb514b40",
+        "fc7f435a6db9cba9ad8cbbb4c57d14479f6398705cf30035640819b033872f0d",
+        "fcadc46034b36032aaff98f1361b751bdc66df8fc407b4bdff3e0f26d9b9f2a9",
+    ]
+    for item in hashes {
+        if item == digest {
+            return true
+        }
+    }
+    false
+}
+
+pub fn parse_json(text: str) -> Option<std.json.Value> {
+    let raw = std.bytes.of_str(text.clone())
+    let parsed: Option<std.json.Value> = try {
+        .Some(std.json.decode_bytes<std.json.Value>(raw.view_of())?)
+    } catch {
+        std.json.Bad { .. } => .None,
+    }
+    parsed
+}
+
+pub fn json_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = keys.len()
+            if values.len() < n {
+                return .None
+            }
+            let i = n
+            while i > 0 {
+                i -= 1
+                let k = keys.get(i).clone()
+                if k == key {
+                    return .Some(values.get(i).clone())
+                }
+            }
+            .None
+        },
+        _ => .None,
+    }
+}
+
+pub fn json_str(v: std.json.Value, key: str) -> Option<str> {
+    match json_get(v, key) {
+        .Some(found) => match found {
+            .Str { value } => .Some(value),
+            _ => .None,
+        },
+        .None => .None,
+    }
+}
+
+pub fn json_u64(v: std.json.Value, key: str) -> Option<u64> {
+    match json_get(v, key) {
+        .Some(found) => match found {
+            .Number { value } => {
+                let n: u64 = std.text.parse_u64(value.text.clone()) catch {
+                    std.Malformed { .. } | std.Overflow { .. } => return .None,
+                }
+                .Some(n)
+            },
+            _ => .None,
+        },
+        .None => .None,
+    }
+}
+
+pub fn json_bool(v: std.json.Value, key: str) -> Option<bool> {
+    match json_get(v, key) {
+        .Some(found) => match found {
+            .Bool { value } => .Some(value),
+            _ => .None,
+        },
+        .None => .None,
+    }
+}
+
+pub fn json_array(v: std.json.Value, key: str) -> Option<Vec<std.json.Value>> {
+    match json_get(v, key) {
+        .Some(found) => match found {
+            .List { items } => {
+                let out: Vec<std.json.Value> = []
+                let i: u64 = 0
+                while i < items.len() {
+                    out.push(items.get(i).clone())
+                    i += 1
+                }
+                .Some(out)
+            },
+            _ => .None,
+        },
+        .None => .None,
+    }
+}
+
+pub fn json_string_list(v: std.json.Value, key: str) -> Option<Vec<str>> {
+    match json_get(v, key) {
+        .Some(found) => match found {
+            .List { items } => {
+                let out: Vec<str> = []
+                let i: u64 = 0
+                while i < items.len() {
+                    match items.get(i).clone() {
+                        .Str { value } => out.push(value),
+                        _ => return .None,
+                    }
+                    i += 1
+                }
+                .Some(out)
+            },
+            _ => .None,
+        },
+        .None => .None,
+    }
+}
+
+pub struct VerifyStats {
+    pub files: u64
+    pub hashes: u64
+    pub licenses: u64
+    pub sources: u64
+    pub related: u64
+    pub q6: bool
+    pub q6_files: u64
+}
+
+pub struct VerifyReport {
+    pub errors: Vec<str>
+    pub stats: VerifyStats
+}
+
+fn empty_stats() -> VerifyStats {
+    VerifyStats {
+        files: 0,
+        hashes: 0,
+        licenses: 0,
+        sources: 0,
+        related: 0,
+        q6: false,
+        q6_files: 0,
+    }
+}
+
+fn list_contains(items: [str], needle: str) -> bool {
+    for item in items {
+        if item == needle {
+            return true
+        }
+    }
+    false
+}
+
+fn walk_files(dir: str, rel_prefix: str, mut out: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let entries = std.sys.Fs.list(dir)?
+    for entry in entries {
+        let name = entry.name.clone()
+        let rel = if rel_prefix.is_empty() { name.clone() } else { "${rel_prefix}/${name}" }
+        let full = std.path.join(dir, name)
+        match entry.kind {
+            .Dir => walk_files(full, rel, mut out)?,
+            _ => out.push(rel),
+        }
+    }
+}
+
+fn sorted_walk(dir: str, mut errors: Vec<str>) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    try {
+        walk_files(dir, "", mut out)?
+    } catch {
+        std.sys.IoError { .. } => errors.push("cannot list directory path=${dir}"),
+    }
+    out.sort()
+    out
+}
+
+fn check_license_value(mut errors: Vec<str>, label: str, license: str) -> () {
+    match license_problem(license) {
+        .Some(problem) => errors.push("${label} ${problem}"),
+        .None => {},
+    }
+}
+
+pub fn verify_pack(pack_dir: str, repo_root: str) -> VerifyReport needs { std.sys.Fs } {
+    let errors: Vec<str> = []
+    let stats = empty_stats()
+    let manifest_path = std.path.join(pack_dir.clone(), "manifest.json")
+    if !file_exists(manifest_path.clone()) {
+        errors.push("missing manifest path=${manifest_path}")
+        return VerifyReport { errors: errors, stats: stats }
+    }
+    let manifest_text = match read_text_opt(manifest_path.clone()) {
+        .Some(t) => t,
+        .None => {
+            errors.push("cannot read manifest path=${manifest_path}")
+            return VerifyReport { errors: errors, stats: stats }
+        },
+    }
+    let manifest = match parse_json(manifest_text) {
+        .Some(v) => v,
+        .None => {
+            errors.push("invalid manifest JSON path=${manifest_path}")
+            return VerifyReport { errors: errors, stats: stats }
+        },
+    }
+    match manifest.clone() {
+        .Object { .. } => {},
+        _ => {
+            errors.push("manifest must be a JSON object path=${manifest_path}")
+            return VerifyReport { errors: errors, stats: stats }
+        },
+    }
+
+    let pack_name = match json_str(manifest.clone(), "pack") {
+        .Some(v) => v,
+        .None => "",
+    }
+    if pack_name.is_empty() || json_u64(manifest.clone(), "version") is .None {
+        errors.push("manifest missing pack or version field")
+    }
+    match json_str(manifest.clone(), "path_base") {
+        .Some(v) => if v != "repo_root" { errors.push("manifest path_base must be repo_root") },
+        .None => errors.push("manifest path_base must be repo_root"),
+    }
+    match json_bool(manifest.clone(), "public_sources_only") {
+        .Some(v) => if !v { errors.push("manifest public_sources_only must be true") },
+        .None => errors.push("manifest public_sources_only must be true"),
+    }
+    match json_str(manifest.clone(), "policy") {
+        .Some(p) => if p.is_empty() { errors.push("manifest policy must be non-empty") },
+        .None => errors.push("manifest field missing field=policy"),
+    }
+
+    match json_get(manifest.clone(), "license_policy") {
+        .Some(policy) => match json_string_list(policy, "allowed_licenses") {
+            .Some(items) => {
+                for item in items {
+                    match license_problem(item.clone()) {
+                        .Some(problem) => errors.push("manifest allowlist ${problem}"),
+                        .None => {},
+                    }
+                }
+            },
+            .None => errors.push("manifest license_policy.allowed_licenses must be a list"),
+        },
+        .None => {},
+    }
+
+    match json_get(manifest.clone(), "generator") {
+        .Some(generator) => {
+            let gen_rel = match json_str(generator.clone(), "path") {
+                .Some(v) => v,
+                .None => "",
+            }
+            if gen_rel.is_empty() {
+                errors.push("generator path invalid")
+            } else {
+                let gen_path = std.path.join(repo_root.clone(), gen_rel.clone())
+                if !file_exists(gen_path.clone()) {
+                    errors.push("missing generator path=${gen_rel}")
+                } else {
+                    match json_str(generator.clone(), "sha256") {
+                        .Some(expected) => {
+                            if !is_sha256_hex(expected.clone()) {
+                                errors.push("generator sha256 invalid path=${gen_rel} value=${expected}")
+                            } else {
+                                let actual = match sha256_file_opt(gen_path.clone()) {
+                                    .Some(v) => v,
+                                    .None => "",
+                                }
+                                stats.hashes += 1
+                                if actual.is_empty() {
+                                    errors.push("cannot read generator path=${gen_rel}")
+                                } else if actual != expected {
+                                    errors.push("generator hash mismatch path=${gen_rel} expected_sha256=${expected} actual_sha256=${actual}")
+                                }
+                            }
+                        },
+                        .None => errors.push("generator sha256 missing path=${gen_rel}"),
+                    }
+                }
+            }
+            match json_str(generator, "version") {
+                .Some(v) => if v.is_empty() { errors.push("generator version missing") },
+                .None => errors.push("generator version missing"),
+            }
+        },
+        .None => errors.push("manifest generator must be an object"),
+    }
+
+    let sources = match json_array(manifest.clone(), "sources") {
+        .Some(v) => v,
+        .None => {
+            errors.push("manifest sources must be a non-empty list")
+            let empty: Vec<std.json.Value> = []
+            empty
+        },
+    }
+    if sources.is_empty() {
+        errors.push("manifest sources must be a non-empty list")
+    }
+    let source_ids: Vec<str> = []
+    let referenced_license_paths: Vec<str> = []
+    let mut_si: u64 = 0
+    while mut_si < sources.len() {
+        let source = sources[mut_si].clone()
+        let label = match json_str(source.clone(), "id") {
+            .Some(v) => if v.is_empty() { "#${mut_si}" } else { v },
+            .None => "#${mut_si}",
+        }
+        stats.sources += 1
+        let required: [str; 9] = ["id", "name", "url", "revision", "sha256", "license", "license_text", "attribution", "changes"]
+        for key in required {
+            match json_str(source.clone(), key) {
+                .Some(v) => if v.is_empty() { errors.push("source=${label} missing field=${key}") },
+                .None => errors.push("source=${label} missing field=${key}"),
+            }
+        }
+        match json_str(source.clone(), "id") {
+            .Some(id) => {
+                if list_contains(source_ids.view_of(), id.clone()) {
+                    errors.push("duplicate source id=${id}")
+                }
+                source_ids.push(id)
+            },
+            .None => {},
+        }
+        match json_str(source.clone(), "sha256") {
+            .Some(digest) => if !is_sha256_hex(digest.clone()) { errors.push("source=${label} invalid sha256=${digest}") },
+            .None => {},
+        }
+        match json_str(source.clone(), "license") {
+            .Some(lic) => check_license_value(mut errors, "source=${label}", lic),
+            .None => {},
+        }
+        for text_key in ["license_text", "notice_text"] {
+            match json_str(source.clone(), text_key) {
+                .Some(rel) => {
+                    if !rel.starts_with("data/licenses/") {
+                        errors.push("source=${label} ${text_key} must start with data/licenses/ path=${rel}")
+                    } else {
+                        referenced_license_paths.push(rel.clone())
+                        if !file_exists(std.path.join(repo_root.clone(), rel.clone())) {
+                            errors.push("source=${label} missing ${text_key} path=${rel}")
+                        }
+                    }
+                },
+                .None => {
+                    if text_key == "license_text" {
+                        errors.push("source=${label} missing license_text")
+                    }
+                },
+            }
+        }
+        mut_si += 1
+    }
+
+    let licenses = match json_array(manifest.clone(), "licenses") {
+        .Some(v) => v,
+        .None => {
+            errors.push("manifest licenses must be a non-empty list")
+            let empty: Vec<std.json.Value> = []
+            empty
+        },
+    }
+    if licenses.is_empty() {
+        errors.push("manifest licenses must be a non-empty list")
+    }
+    let listed_license_paths: Vec<str> = []
+    let mut_li: u64 = 0
+    while mut_li < licenses.len() {
+        let entry = licenses[mut_li].clone()
+        let rel = match json_str(entry.clone(), "path") {
+            .Some(v) => v,
+            .None => "",
+        }
+        if !rel.starts_with("data/licenses/") {
+            errors.push("license path must start with data/licenses/ path=${rel}")
+            mut_li += 1
+            continue
+        }
+        if list_contains(listed_license_paths.view_of(), rel.clone()) {
+            errors.push("duplicate license path=${rel}")
+        }
+        listed_license_paths.push(rel.clone())
+        let path = std.path.join(repo_root.clone(), rel.clone())
+        if !file_exists(path.clone()) {
+            errors.push("missing license path=${rel}")
+            mut_li += 1
+            continue
+        }
+        let data = match read_bytes_opt(path.clone()) {
+            .Some(v) => v,
+            .None => {
+                errors.push("cannot read license path=${rel}")
+                mut_li += 1
+                continue
+            },
+        }
+        let actual_sha = sha256_hex(data.view_of())
+        let actual_bytes = data.len()
+        stats.licenses += 1
+        match json_str(entry.clone(), "sha256") {
+            .Some(expected) => {
+                if !is_sha256_hex(expected.clone()) {
+                    errors.push("license invalid sha256 path=${rel} value=${expected}")
+                } else {
+                    stats.hashes += 1
+                    if actual_sha != expected {
+                        errors.push("license hash mismatch path=${rel} expected_sha256=${expected} actual_sha256=${actual_sha}")
+                    }
+                }
+            },
+            .None => errors.push("license invalid sha256 path=${rel}"),
+        }
+        match json_u64(entry.clone(), "bytes") {
+            .Some(expected) => if actual_bytes != expected {
+                errors.push("license size mismatch path=${rel} expected_bytes=${expected} actual_bytes=${actual_bytes}")
+            },
+            .None => errors.push("license invalid bytes path=${rel}"),
+        }
+        match json_str(entry, "license") {
+            .Some(lic) => check_license_value(mut errors, "license entry path=${rel}", lic),
+            .None => {},
+        }
+        mut_li += 1
+    }
+
+    for rel in referenced_license_paths {
+        if !list_contains(listed_license_paths.view_of(), rel.clone()) {
+            errors.push("license text not listed in manifest.licenses path=${rel}")
+        }
+    }
+
+    let files = match json_array(manifest.clone(), "files") {
+        .Some(v) => v,
+        .None => {
+            errors.push("manifest files must be a non-empty list")
+            let empty: Vec<std.json.Value> = []
+            empty
+        },
+    }
+    if files.is_empty() {
+        errors.push("manifest files must be a non-empty list")
+    }
+    let listed_files: Vec<str> = []
+    let mut_fi: u64 = 0
+    while mut_fi < files.len() {
+        let entry = files[mut_fi].clone()
+        let rel = match json_str(entry.clone(), "path") {
+            .Some(v) => v,
+            .None => "",
+        }
+        if !rel.starts_with("data/public/") {
+            errors.push("file path must start with data/public/ path=${rel}")
+            mut_fi += 1
+            continue
+        }
+        if rel == "data/public/manifest.json" || rel.starts_with("data/public/q6/") {
+            errors.push("main manifest must not list q6 or itself path=${rel}")
+            mut_fi += 1
+            continue
+        }
+        if list_contains(listed_files.view_of(), rel.clone()) {
+            errors.push("duplicate file path=${rel}")
+        }
+        listed_files.push(rel.clone())
+        let path = std.path.join(repo_root.clone(), rel.clone())
+        if !file_exists(path.clone()) {
+            errors.push("manifest file missing path=${rel}")
+            mut_fi += 1
+            continue
+        }
+        let data = match read_bytes_opt(path.clone()) {
+            .Some(v) => v,
+            .None => {
+                errors.push("cannot read file path=${rel}")
+                mut_fi += 1
+                continue
+            },
+        }
+        let actual_sha = sha256_hex(data.view_of())
+        let actual_bytes = data.len()
+        stats.files += 1
+        stats.hashes += 1
+        match json_str(entry.clone(), "sha256") {
+            .Some(expected) => {
+                if !is_sha256_hex(expected.clone()) {
+                    errors.push("file invalid sha256 path=${rel} value=${expected}")
+                } else if actual_sha != expected {
+                    errors.push("file hash mismatch path=${rel} expected_sha256=${expected} actual_sha256=${actual_sha}")
+                }
+            },
+            .None => errors.push("file invalid sha256 path=${rel}"),
+        }
+        match json_u64(entry.clone(), "bytes") {
+            .Some(expected) => if actual_bytes != expected {
+                errors.push("file size mismatch path=${rel} expected_bytes=${expected} actual_bytes=${actual_bytes}")
+            },
+            .None => errors.push("file invalid bytes path=${rel}"),
+        }
+        match json_str(entry.clone(), "license") {
+            .Some(lic) => check_license_value(mut errors, "file=${rel}", lic),
+            .None => errors.push("file=${rel} license missing"),
+        }
+        match json_str(entry.clone(), "license_text") {
+            .Some(lic_text) => {
+                if !list_contains(listed_license_paths.view_of(), lic_text.clone()) {
+                    errors.push("file=${rel} license_text not in manifest.licenses path=${lic_text}")
+                }
+            },
+            .None => errors.push("file=${rel} license_text missing"),
+        }
+        match json_string_list(entry.clone(), "source_ids") {
+            .Some(ids) => {
+                if ids.is_empty() {
+                    errors.push("file=${rel} source_ids must be a non-empty list")
+                }
+                for sid in ids {
+                    if !list_contains(source_ids.view_of(), sid.clone()) {
+                        errors.push("file=${rel} unknown source_id=${sid}")
+                    }
+                }
+            },
+            .None => errors.push("file=${rel} source_ids must be a non-empty list"),
+        }
+        for key in ["attribution", "changes", "generator"] {
+            match json_str(entry.clone(), key) {
+                .Some(v) => if v.is_empty() { errors.push("file=${rel} missing field=${key}") },
+                .None => errors.push("file=${rel} missing field=${key}"),
+            }
+        }
+        mut_fi += 1
+    }
+
+    let pack_files = sorted_walk(pack_dir.clone(), mut errors)
+    let mut_pf: u64 = 0
+    while mut_pf < pack_files.len() {
+        let rel = pack_files[mut_pf].clone()
+        if rel == "manifest.json" || rel.starts_with("q6/") {
+            mut_pf += 1
+            continue
+        }
+        let manifest_rel = "data/public/${rel}"
+        if !list_contains(listed_files.view_of(), manifest_rel.clone()) {
+            errors.push("file not listed in manifest path=${manifest_rel}")
+        }
+        mut_pf += 1
+    }
+
+    match json_get(manifest.clone(), "related") {
+        .Some(related_val) => match related_val {
+            .List { items } => {
+                let ri: u64 = 0
+                while ri < items.len() {
+                    let entry = items.get(ri).clone()
+                    let rel = match json_str(entry.clone(), "manifest") {
+                        .Some(v) => v,
+                        .None => "",
+                    }
+                    if rel.is_empty() {
+                        errors.push("related manifest path missing")
+                    } else {
+                        let path = std.path.join(repo_root.clone(), rel.clone())
+                        if !file_exists(path.clone()) {
+                            errors.push("missing related manifest path=${rel}")
+                        } else {
+                            stats.related += 1
+                            match json_str(entry.clone(), "sha256") {
+                                .Some(expected) => {
+                                    if !is_sha256_hex(expected.clone()) {
+                                        errors.push("related manifest invalid sha256 path=${rel} value=${expected}")
+                                    } else {
+                                        let actual = match sha256_file_opt(path.clone()) {
+                                            .Some(v) => v,
+                                            .None => "",
+                                        }
+                                        stats.hashes += 1
+                                        if actual != expected {
+                                            errors.push("related manifest hash mismatch path=${rel} expected_sha256=${expected} actual_sha256=${actual}")
+                                        }
+                                    }
+                                },
+                                .None => errors.push("related manifest invalid sha256 path=${rel}"),
+                            }
+                        }
+                    }
+                    ri += 1
+                }
+            },
+            _ => errors.push("manifest related must be a list"),
+        },
+        .None => {},
+    }
+
+    let mut_pf2: u64 = 0
+    while mut_pf2 < pack_files.len() {
+        let rel = pack_files[mut_pf2].clone()
+        let full = std.path.join(pack_dir.clone(), rel.clone())
+        let rel_repo = "data/public/${rel}"
+        let low_rel = kb.text.lower(rel.clone())
+        match forbidden_name_token(low_rel) {
+            .Some(token) => errors.push("forbidden legacy name path=${rel_repo} token=${token}"),
+            .None => {},
+        }
+        match read_bytes_opt(full.clone()) {
+            .Some(data) => {
+                let digest = sha256_hex(data.view_of())
+                stats.hashes += 1
+                if is_forbidden_hash(digest.clone()) {
+                    errors.push("forbidden legacy hash path=${rel_repo} sha256=${digest}")
+                }
+                let suffix_low = kb.text.lower(rel.clone())
+                if data.len() <= MAX_CONTENT_SCAN_BYTES && has_suffix_any(suffix_low, TEXT_SUFFIXES) {
+                    match read_text_opt(full.clone()) {
+                        .Some(text) => {
+                            match forbidden_content_token(kb.text.lower(text)) {
+                                .Some(token) => errors.push("forbidden legacy token path=${rel_repo} token=${token}"),
+                                .None => {},
+                            }
+                        },
+                        .None => {},
+                    }
+                }
+            },
+            .None => errors.push("cannot read pack file path=${rel_repo}"),
+        }
+        mut_pf2 += 1
+    }
+
+    let q6_dir = std.path.join(pack_dir.clone(), "q6")
+    if file_exists(q6_dir.clone()) {
+        stats.q6 = true
+        let q6_manifest = std.path.join(q6_dir.clone(), "manifest.json")
+        let q6_files = sorted_walk(q6_dir.clone(), mut errors)
+        stats.q6_files = q6_files.len()
+        if !file_exists(q6_manifest.clone()) {
+            errors.push("q6 pack present without manifest path=data/public/q6/manifest.json")
+        } else {
+            let q6_text = match read_text_opt(q6_manifest.clone()) {
+                .Some(t) => t,
+                .None => "",
+            }
+            let q6_value = parse_json(q6_text)
+            match q6_value {
+                .None => errors.push("invalid q6 manifest JSON path=data/public/q6/manifest.json"),
+                .Some(q6_data) => {
+                    match q6_data.clone() {
+                        .Object { .. } => {},
+                        _ => errors.push("q6 manifest must be a JSON object"),
+                    }
+                    let listed_q6: Vec<str> = []
+                    let mut_entries: u64 = 0
+                    for section in ["files", "outputs", "assets", "licenses"] {
+                        match json_get(q6_data.clone(), section) {
+                            .Some(section_val) => match section_val {
+                                .List { items } => {
+                                    let si: u64 = 0
+                                    while si < items.len() {
+                                        let entry = items.get(si).clone()
+                                        let path_value = match entry.clone() {
+                                            .Str { value } => value,
+                                            .Object { .. } => match json_str(entry.clone(), "path") {
+                                                .Some(v) => v,
+                                                .None => "",
+                                            },
+                                            _ => "",
+                                        }
+                                        let sha = match json_str(entry.clone(), "sha256") {
+                                            .Some(v) => v,
+                                            .None => "",
+                                        }
+                                        let has_sha = json_str(entry.clone(), "sha256") is .Some(_)
+                                        let size = json_u64(entry.clone(), "bytes")
+                                        let license_value = match json_str(entry.clone(), "license") {
+                                            .Some(v) => v,
+                                            .None => "",
+                                        }
+                                        let has_license = json_str(entry.clone(), "license") is .Some(_)
+                                        mut_entries += 1
+                                        if path_value.is_empty() {
+                                            errors.push("q6 manifest ${section}[${si}] missing path")
+                                        } else {
+                                            let full_q6 = if path_value.starts_with("data/") {
+                                                std.path.join(repo_root.clone(), path_value.clone())
+                                            } else if path_value.starts_with("q6/") {
+                                                std.path.join(pack_dir.clone(), path_value.clone())
+                                            } else {
+                                                std.path.join(q6_dir.clone(), path_value.clone())
+                                            }
+                                            listed_q6.push(full_q6.clone())
+                                            if !file_exists(full_q6.clone()) {
+                                                errors.push("q6 manifest file missing path=${path_value}")
+                                            } else {
+                                                if has_sha {
+                                                    if !is_sha256_hex(sha.clone()) {
+                                                        errors.push("q6 manifest invalid sha256 path=${path_value} value=${sha}")
+                                                    } else {
+                                                        let actual = match sha256_file_opt(full_q6.clone()) {
+                                                            .Some(v) => v,
+                                                            .None => "",
+                                                        }
+                                                        stats.hashes += 1
+                                                        if actual != sha {
+                                                            errors.push("q6 file hash mismatch path=${path_value} expected_sha256=${sha} actual_sha256=${actual}")
+                                                        }
+                                                    }
+                                                }
+                                                match size {
+                                                    .Some(expected) => {
+                                                        let actual_len = match stat_len_opt(full_q6.clone()) {
+                                                            .Some(v) => v,
+                                                            .None => 0,
+                                                        }
+                                                        if actual_len != expected {
+                                                            errors.push("q6 file size mismatch path=${path_value} expected_bytes=${expected} actual_bytes=${actual_len}")
+                                                        }
+                                                    },
+                                                    .None => {},
+                                                }
+                                                if has_license {
+                                                    check_license_value(mut errors, "q6 file=${path_value}", license_value)
+                                                }
+                                            }
+                                        }
+                                        si += 1
+                                    }
+                                },
+                                _ => errors.push("q6 manifest field ${section} must be a list"),
+                            },
+                            .None => {},
+                        }
+                    }
+                    if mut_entries == 0 {
+                        errors.push("q6 manifest has no files/outputs/assets/licenses entries")
+                    }
+                    let qfi: u64 = 0
+                    while qfi < q6_files.len() {
+                        let rel = q6_files[qfi].clone()
+                        if rel == "manifest.json" {
+                            qfi += 1
+                            continue
+                        }
+                        let full_q6 = std.path.join(q6_dir.clone(), rel.clone())
+                        if !list_contains(listed_q6.view_of(), full_q6) {
+                            errors.push("q6 file not listed in q6 manifest path=data/public/q6/${rel}")
+                        }
+                        qfi += 1
+                    }
+                },
+            }
+        }
+    }
+    errors.sort()
+    VerifyReport { errors: errors, stats: stats }
+}
+
+pub fn print_report(report: VerifyReport) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let errors = report.errors
+    let stats = report.stats
+    let n = errors.len()
+    let limit = if n < MAX_FAILURE_LINES { n } else { MAX_FAILURE_LINES }
+    let i: u64 = 0
+    while i < limit {
+        std.sys.Stdio.eprintln("[FAIL] ${errors[i]}")
+        i += 1
+    }
+    if n > MAX_FAILURE_LINES {
+        std.sys.Stdio.eprintln("[FAIL] ... omitted ${n - MAX_FAILURE_LINES} more failures")
+    }
+    let status = if n == 0 { "PASS" } else { "FAIL" }
+    let q6_text = if stats.q6 { "present" } else { "absent" }
+    std.sys.Stdio.write_out(
+        "SUMMARY: check_public_assets status=${status} files=${stats.files} hashes=${stats.hashes} licenses=${stats.licenses} sources=${stats.sources} related=${stats.related} q6=${q6_text} q6_files=${stats.q6_files} failures=${n}\n"
+    )?
+}

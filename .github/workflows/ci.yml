@@ -84,20 +84,18 @@ jobs:
           python3 tools/pull_debug_logs.py --self-test
           python3 tools/analyze_debug_logs.py --self-test
           python3 tools/gen_morphology_data.py --self-test
-          python3 tools/gen_public_pack.py --self-test
-          python3 tools/check_public_assets.py --self-test
 
       - name: Verify open morphology data manifest
         run: python3 tools/gen_morphology_data.py --verify
-
-      - name: Verify public data pack
-        run: python3 tools/check_public_assets.py --verify
 
       - name: Build CLI
         run: |
           mkdir -p build
           cd app/betterkb
           blood build -o ../../build/betterkb
+
+      - name: Verify public data pack
+        run: ./build/betterkb check-public-assets --verify
 
       - name: Smoke test CLI
         run: python3 tools/smoke_cli.py ./build/betterkb
