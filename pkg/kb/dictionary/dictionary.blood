@@ -63,24 +63,21 @@ pub fn new(lang: kb.lang.Lang) -> Dict {
 /// lowercase string, or "*" to accept any Unicode-letter token (ja/ko/ar/he/vi).
 pub fn new_with_alphabet(lang: kb.lang.Lang, alphabet: str) -> Dict {
     let n = kb.text.char_count(alphabet)
-    let buckets: Vec<Vec<u64>> = []
     let total = n * n
+    let buckets: Vec<Vec<u64>> = Vec.with_capacity(total)
     for _ in 0..total {
         buckets.push(Vec.new())
     }
-    let by_first: Vec<Vec<u64>> = []
+    let by_first: Vec<Vec<u64>> = Vec.with_capacity(n)
     for _ in 0..n {
         by_first.push(Vec.new())
     }
-    let by_prefix2: Vec<Vec<u64>> = []
+    let by_prefix2: Vec<Vec<u64>> = Vec.with_capacity(total)
     for _ in 0..total {
         by_prefix2.push(Vec.new())
     }
     let alpha_map: Map<u32, u32> = Map.new()
-    let alpha_table: Vec<i64> = []
-    for _ in 0..ALPHA_TABLE_LEN {
-        alpha_table.push(-1)
-    }
+    let alpha_table: Vec<i64> = Vec.filled(ALPHA_TABLE_LEN, -1)
     let ai: u64 = 0
     while ai < n {
         let a = kb.text.lower_cp(kb.text.cp_index(alphabet, ai))

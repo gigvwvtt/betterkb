@@ -616,6 +616,48 @@ pub fn load_text_with_alphabet(lang: kb.lang.Lang, alphabet: str, text: str) -> 
         if at < len {
             at += 1
         }
+        if start == end {
+            order += 1
+            continue
+        }
+        let firstb = bytes[start]
+        if firstb == 35u8 {
+            order += 1
+            continue
+        }
+        let lastb = bytes[end - 1]
+        let letter_like = (firstb >= 97u8 && firstb <= 122u8)
+            || (firstb >= 65u8 && firstb <= 90u8)
+            || firstb == 0xD0u8 || firstb == 0xD1u8
+        if letter_like && lastb >= 48u8 && lastb <= 57u8 {
+            let sp = start
+            while sp < end && bytes[sp] != 32u8 {
+                sp += 1
+            }
+            if sp < end {
+                let cnt_view: view str = text[sp + 1..end]
+                match parse_u64_view(cnt_view) {
+                    .Some(count) => {
+                        let cost = cached_cost(mut cost_cache, count)
+                        let raw: view str = text[start..sp]
+                        if script_mode != 0 {
+                            let handled = try_script_line(mut mut_d, raw, count, cost, order, script_mode)
+                            if handled >= 0 {
+                                order += 1
+                                continue
+                            }
+                        }
+                        load_line_fast(mut mut_d, text[start..end], order, script_mode, mut cost_cache)
+                        order += 1
+                        continue
+                    }
+                    .None => {}
+                }
+            }
+            load_line_fast(mut mut_d, text[start..end], order, script_mode, mut cost_cache)
+            order += 1
+            continue
+        }
         let line = text[start..end].trim_view()
         load_line_fast(mut mut_d, line, order, script_mode, mut cost_cache)
         order += 1
