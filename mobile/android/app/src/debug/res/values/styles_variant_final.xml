@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="variant_final_theme" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">#F2552C</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">#FFE4DA</item>
+        <item name="colorOnPrimaryContainer">#3A150A</item>
+        <item name="colorSecondary">#1C1917</item>
+        <item name="colorOnSecondary">#FFFFFF</item>
+        <item name="colorSecondaryContainer">#EDE5D8</item>
+        <item name="colorOnSecondaryContainer">#1C1917</item>
+        <item name="colorTertiary">#0F766E</item>
+        <item name="colorOnTertiary">#FFFFFF</item>
+        <item name="colorSurface">#FFFCF6</item>
+        <item name="colorOnSurface">#1C1917</item>
+        <item name="colorSurfaceVariant">#F4EFE6</item>
+        <item name="colorOnSurfaceVariant">#6D635A</item>
+        <item name="colorOutline">#C9BFB1</item>
+        <item name="colorOutlineVariant">#E3D9CB</item>
+        <item name="colorSurfaceContainerLowest">#FFFFFF</item>
+        <item name="colorSurfaceContainerLow">#FFFCF6</item>
+        <item name="colorSurfaceContainer">#FAF5EC</item>
+        <item name="colorSurfaceContainerHigh">#F1E9DC</item>
+        <item name="colorSurfaceContainerHighest">#E8DFD1</item>
+        <item name="colorControlActivated">#F2552C</item>
+        <item name="colorControlNormal">#7A7167</item>
+        <item name="android:colorBackground">#F4EFE6</item>
+        <item name="android:colorBackgroundFloating">#FFFCF6</item>
+        <item name="android:textColorPrimary">#1C1917</item>
+        <item name="android:textColorSecondary">#6D635A</item>
+        <item name="android:textColorHint">#A79C8F</item>
+        <item name="android:windowBackground">#F4EFE6</item>
+        <item name="android:statusBarColor">#F4EFE6</item>
+        <item name="android:navigationBarColor">#F4EFE6</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+    <style name="variant_final_theme_dark" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">#FF8A65</item>
+        <item name="colorOnPrimary">#2A1208</item>
+        <item name="colorPrimaryContainer">#5A2A18</item>
+        <item name="colorOnPrimaryContainer">#FFD8CA</item>
+        <item name="colorSurface">#16181C</item>
+        <item name="colorOnSurface">#E9E4DC</item>
+        <item name="colorSurfaceVariant">#24272C</item>
+        <item name="colorOnSurfaceVariant">#B9B2A8</item>
+        <item name="colorOutline">#4A4640</item>
+        <item name="android:colorBackground">#121418</item>
+        <item name="android:colorBackgroundFloating">#1D2025</item>
+        <item name="android:textColorPrimary">#E9E4DC</item>
+        <item name="android:textColorSecondary">#B9B2A8</item>
+        <item name="android:windowBackground">#121418</item>
+        <item name="android:statusBarColor">#121418</item>
+        <item name="android:navigationBarColor">#121418</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+    <style name="variant_final_toolbar_title">
+        <item name="android:textSize">20sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+    <style name="variant_final_toolbar_subtitle">
+        <item name="android:textSize">12.5sp</item>
+        <item name="android:fontFamily">sans-serif</item>
+    </style>
+</resources>
