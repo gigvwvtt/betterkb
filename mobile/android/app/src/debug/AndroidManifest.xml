@@ -2,6 +2,19 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <application>
+        <!-- Debug-only Settings redesign variant A ("DeepSeek+"). Launcher icon
+             labeled "betterkb A" is debug-only; release builds do not include it. -->
+        <activity
+            android:name="ru.betterkb.mobile.settings.variant.SettingsVariantAActivity"
+            android:exported="true"
+            android:label="@string/variant_a_launcher_label"
+            android:theme="@style/VariantATheme"
+            android:windowSoftInputMode="stateHidden|adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
         <!-- Debug-only test playground used by tools/android_e2e.py. It has no
              launcher entry; release builds do not include it. -->
         <activity
