@@ -139,6 +139,7 @@ priv fn load_line_fast(mut d: Dict, line: view str, order: u64, script_mode: u64
         .None => return,
     }
     let is_tab = separator_is_tab(line, sp)
+    switch_to_raw_if_mixed(mut d, is_tab)
     let count = if is_tab {
         public_weight_count(raw_count)
     } else {

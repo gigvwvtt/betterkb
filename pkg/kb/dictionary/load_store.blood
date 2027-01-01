@@ -36,17 +36,12 @@ priv fn init_weight_lut(mut d: Dict) {
     d.weight_costs = costs
 }
 
-/// One pass over the input text estimates vector capacities and decides
-/// whether every counted line uses the public tab-weight format. Mixed or
-/// space-separated raw-count files fall back to raw count/cost arrays.
-priv fn scan_input(text: str) -> (bool, u64, u64) {
+/// Detect the public tab-weight format from the first countable line. Mixed
+/// files switch to raw counts dynamically if a later line is space-separated.
+priv fn detect_weight_mode(text: str) -> bool {
     let b: [u8] = text
     let len = b.len()
     let at: u64 = 0
-    let lines: u64 = 0
-    let word_bytes: u64 = 0
-    let saw_tab = false
-    let saw_space = false
     while at < len {
         let start = at
         while at < len && b[at] != 10u8 {
@@ -56,7 +51,6 @@ priv fn scan_input(text: str) -> (bool, u64, u64) {
         if at < len {
             at += 1
         }
-        lines += 1
         if start == end {
             continue
         }
@@ -64,10 +58,7 @@ priv fn scan_input(text: str) -> (bool, u64, u64) {
         while s < end && (b[s] == 32u8 || b[s] == 9u8 || b[s] == 13u8) {
             s += 1
         }
-        if s >= end {
-            continue
-        }
-        if b[s] == 35u8 {
+        if s >= end || b[s] == 35u8 {
             continue
         }
         let sp = s
@@ -77,16 +68,18 @@ priv fn scan_input(text: str) -> (bool, u64, u64) {
         if sp >= end {
             continue
         }
-        if b[sp] == 9u8 {
-            saw_tab = true
-        } else {
-            saw_space = true
-        }
-        word_bytes += sp - s
+        return b[sp] == 9u8
     }
-    (saw_tab && !saw_space, lines, word_bytes)
+    false
 }
 
+@inline
+priv fn switch_to_raw_if_mixed(mut d: Dict, is_tab: bool) {
+    if d.weight_mode && !is_tab {
+        d.base_count = d.entries.len()
+        materialize_raw_freq(mut d)
+    }
+}
 
 priv fn append_entry_ready(mut d: Dict, word: str, text_off: u64, text_len: u64, count: u64, cost: f64, weight: u8, order: u64, user: bool, spelling: Option<str>, len: u64, first: i64, second: i64, last: i64, pres: u64, rep: u64, code_off: u64, mut_h: u64, points: u64, bulk_index: bool) -> u64 {
     let id = d.entries.len()

@@ -69,10 +69,15 @@ pub fn load_text_with_alphabet(lang: kb.lang.Lang, alphabet: str, text: str) -> 
         build_yo_aliases(mut mut_d)
         return mut_d
     }
-    let scan = scan_input(text)
-    let weight_mode = scan.0
-    let estimate = scan.1
-    let word_bytes = scan.2
+    let weight_mode = detect_weight_mode(text)
+    let estimate = text.count("\n") + 1
+    let word_bytes = if mut_d.lang == .En || mut_d.alphabet == kb.text.EN_ALPHABET {
+        (text.len() * 2u64) / 3u64
+    } else if mut_d.lang == .Ru || mut_d.alphabet == kb.text.RU_ALPHABET {
+        (text.len() * 5u64) / 6u64
+    } else {
+        text.len()
+    }
     mut_d.weight_mode = weight_mode
     if weight_mode {
         init_weight_lut(mut mut_d)
@@ -138,6 +143,7 @@ pub fn load_text_with_alphabet(lang: kb.lang.Lang, alphabet: str, text: str) -> 
                 match parse_u64_view(cnt_view) {
                     .Some(raw_count) => {
                         let is_tab = bytes[sp] == 9u8
+                        switch_to_raw_if_mixed(mut mut_d, is_tab)
                         let count = if is_tab {
                             public_weight_count(raw_count)
                         } else {
