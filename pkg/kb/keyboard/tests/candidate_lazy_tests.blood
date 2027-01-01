@@ -68,8 +68,8 @@ fn klz_swipe_ru(mut k: Keyboard, word: str) -> bool {
 
 test "lazy fast row caps at six and expansion matches deterministic full order" {
     provide { std.sys.Host } {
-        let k1 = kb.keyboard.load("data", klz_defaults())?
-        let k2 = kb.keyboard.load("data", klz_defaults())?
+        let k1 = kb.keyboard.load("fixtures/mini", klz_defaults())?
+        let k2 = kb.keyboard.load("fixtures/mini", klz_defaults())?
         kb.keyboard.set_language(mut k1, .Ru)
         kb.keyboard.set_language(mut k2, .Ru)
         klz_type(mut k1, "прив")
@@ -109,7 +109,7 @@ test "lazy fast row caps at six and expansion matches deterministic full order" 
 
 test "lazy expansion rejects deferred swipe selection no-words and empty states" {
     provide { std.sys.Host } {
-        let k = kb.keyboard.load("data", klz_defaults())?
+        let k = kb.keyboard.load("fixtures/mini", klz_defaults())?
         kb.keyboard.set_language(mut k, .Ru)
         klz_type(mut k, "прив")
         k.defer_candidates = true
@@ -118,14 +118,14 @@ test "lazy expansion rejects deferred swipe selection no-words and empty states"
         k.defer_candidates = false
         assert kb.keyboard.expand_candidates(mut k)
 
-        let k2 = kb.keyboard.load("data", klz_defaults())?
+        let k2 = kb.keyboard.load("fixtures/mini", klz_defaults())?
         kb.keyboard.set_language(mut k2, .Ru)
         klz_type(mut k2, "прив")
         kb.keyboard.select_all(mut k2)
         assert !kb.keyboard.expand_candidates(mut k2)
         assert !k2.candidates_expanded
 
-        let k3 = kb.keyboard.load("data", klz_defaults())?
+        let k3 = kb.keyboard.load("fixtures/mini", klz_defaults())?
         kb.keyboard.set_language(mut k3, .Ru)
         klz_type(mut k3, "прив")
         kb.keyboard.set_input(mut k3, 0, 0, 0)
@@ -133,12 +133,12 @@ test "lazy expansion rejects deferred swipe selection no-words and empty states"
         assert !kb.keyboard.expand_candidates(mut k3)
         assert !k3.candidates_expanded
 
-        let k4 = kb.keyboard.load("data", klz_defaults())?
+        let k4 = kb.keyboard.load("fixtures/mini", klz_defaults())?
         kb.keyboard.set_language(mut k4, .Ru)
         assert !kb.keyboard.expand_candidates(mut k4)
         assert !k4.candidates_expanded
 
-        let k5 = kb.keyboard.load("data", klz_defaults())?
+        let k5 = kb.keyboard.load("fixtures/mini", klz_defaults())?
         kb.keyboard.set_language(mut k5, .Ru)
         assert klz_swipe_ru(mut k5, "мама")
         assert k5.candidate_kind == .Swipe
@@ -149,7 +149,7 @@ test "lazy expansion rejects deferred swipe selection no-words and empty states"
 
 test "expanded cycle and choose reach candidates past the fast row" {
     provide { std.sys.Host } {
-        let k = kb.keyboard.load("data", klz_defaults())?
+        let k = kb.keyboard.load("fixtures/mini", klz_defaults())?
         kb.keyboard.set_language(mut k, .Ru)
         klz_type(mut k, "прив")
         let fast_len = k.candidates.len()
@@ -169,7 +169,7 @@ test "expanded cycle and choose reach candidates past the fast row" {
         assert kb.keyboard.text_of(k) == top
         assert mut_seen
 
-        let k2 = kb.keyboard.load("data", klz_defaults())?
+        let k2 = kb.keyboard.load("fixtures/mini", klz_defaults())?
         kb.keyboard.set_language(mut k2, .Ru)
         klz_type(mut k2, "прив")
         assert kb.keyboard.expand_candidates(mut k2)
@@ -182,7 +182,7 @@ test "expanded cycle and choose reach candidates past the fast row" {
 
 test "fuzzy exact-first slots survive expansion and expansion preserves autocorrect lead" {
     provide { std.sys.Host } {
-        let k = kb.keyboard.load("data", klz_defaults())?
+        let k = kb.keyboard.load("fixtures/mini", klz_defaults())?
         kb.keyboard.set_language(mut k, .Ru)
         kb.keyboard.insert_text(mut k, "веер")
         assert k.candidates[0] == "веером"
@@ -206,7 +206,7 @@ test "fuzzy exact-first slots survive expansion and expansion preserves autocorr
         }
         assert mut_tail
 
-        let long = kb.keyboard.load("data", klz_defaults())?
+        let long = kb.keyboard.load("fixtures/mini", klz_defaults())?
         kb.keyboard.set_language(mut long, .Ru)
         kb.keyboard.insert_text(mut long, "пеиеключаттсч")
         assert long.candidates.len() > 0
@@ -217,7 +217,7 @@ test "fuzzy exact-first slots survive expansion and expansion preserves autocorr
         assert kb.keyboard.text_of(long) == "переключиться "
         assert kb.keyboard.current_receipt(long) is .Some(_)
 
-        let hist = kb.keyboard.load("data", klz_defaults())?
+        let hist = kb.keyboard.load("fixtures/mini", klz_defaults())?
         kb.keyboard.set_language(mut hist, .Ru)
         kb.keyboard.insert_text(mut hist, "веером")
         assert kb.keyboard.expand_candidates(mut hist)
@@ -234,7 +234,7 @@ test "fuzzy exact-first slots survive expansion and expansion preserves autocorr
 
 test "blocked invalidation resets expansion and expansion never resurrects blocked word" {
     provide { std.sys.Host } {
-        let k = kb.keyboard.load("data", klz_defaults())?
+        let k = kb.keyboard.load("fixtures/mini", klz_defaults())?
         kb.keyboard.set_language(mut k, .Ru)
         kb.keyboard.insert_text(mut k, "веером")
         assert klz_has(k.candidates, "вечером")
@@ -256,7 +256,7 @@ test "blocked invalidation resets expansion and expansion never resurrects block
 
 test "lazy candidate logging exposes limit and expanded fields" {
     provide { std.sys.Host } {
-        let k = kb.keyboard.load("data", klz_defaults())?
+        let k = kb.keyboard.load("fixtures/mini", klz_defaults())?
         kb.keyboard.set_language(mut k, .Ru)
         kb.keyboard.enable_log(mut k, .Debug, 512)
         kb.keyboard.insert_text(mut k, "прив")

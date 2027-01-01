@@ -76,7 +76,7 @@ test "fuzzy prefix budget, short words, caps, duplicates and trace counters" {
     assert none.len() == 0
 
     provide { std.sys.Host } {
-        let ru = kb.dictionary.load_file("data/ru_swipe_frequency.txt", .Ru)?
+        let ru = kb.dictionary.load_file("fixtures/mini/ru_frequency.txt", .Ru)?
         let rl = kb.layout.layout(.Ru)
         let trace = kb.keyboard.fuzzy_prefix_suggest_traced(ru, rl, "полтщоватьсч", 8)
         assert trace.budget == kb.keyboard.fuzzy_prefix_budget(12)
@@ -85,7 +85,7 @@ test "fuzzy prefix budget, short words, caps, duplicates and trace counters" {
         assert trace.accepted > 0
         assert trace.candidates.len() <= 8
         assert fz_has_word(trace.candidates, "пользоваться")
-        let k = kb.keyboard.load_lazy("data", kb.settings.defaults())?
+        let k = kb.keyboard.load_lazy("fixtures/mini", kb.settings.defaults())?
         let via_keyboard = kb.keyboard.keyboard_fuzzy_prefix_suggest(mut k, "веером", 8)
         assert via_keyboard.len() > 0
         assert fz_has_word(via_keyboard, "вечером")

@@ -47,7 +47,7 @@ fn ffilz_text(state: str) -> str {
 }
 
 test "ffi lazy candidates cap fast refresh and expand on demand" {
-    let h = bkb_open("data", "ru")
+    let h = bkb_open("fixtures/mini", "ru")
     assert h != 0u64
     assert bkb_set_setting(h, "autoCapsBox", 0) == 1u64
     assert bkb_set_setting(h, "emoji_suggestions", 0) == 1u64
@@ -113,7 +113,7 @@ test "ffi lazy candidates cap fast refresh and expand on demand" {
 }
 
 test "ffi lazy expansion rejects deferred selection empty and next-word states" {
-    let h = bkb_open("data", "ru")
+    let h = bkb_open("fixtures/mini", "ru")
     assert h != 0u64
     assert bkb_set_setting(h, "autoCapsBox", 0) == 1u64
     assert bkb_set_setting(h, "emoji_suggestions", 0) == 1u64
@@ -153,7 +153,7 @@ test "ffi lazy expansion rejects deferred selection empty and next-word states" 
 }
 
 test "ffi expanded cycle and choose stay consistent past fast row" {
-    let h = bkb_open("data", "ru")
+    let h = bkb_open("fixtures/mini", "ru")
     assert h != 0u64
     assert bkb_set_setting(h, "autoCapsBox", 0) == 1u64
     assert bkb_set_setting(h, "emoji_suggestions", 0) == 1u64
@@ -209,7 +209,7 @@ test "ffi expanded cycle and choose stay consistent past fast row" {
 }
 
 test "ffi blocked invalidation restores expanded candidate list" {
-    let h = bkb_open("data", "ru")
+    let h = bkb_open("fixtures/mini", "ru")
     assert h != 0u64
     assert bkb_set_setting(h, "autoCapsBox", 0) == 1u64
     assert bkb_set_setting(h, "emoji_suggestions", 0) == 1u64

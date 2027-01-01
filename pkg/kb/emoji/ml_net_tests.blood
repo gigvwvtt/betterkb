@@ -1,168 +1,130 @@
 namespace kb.emoji_ml
 
-// Tests for EmojiNet weights and prediction against the Python reference.
+// Tests for synthetic EmojiNet fixture weights, vocabulary and prediction.
+// Fixture dimensions and values are authored in fixtures/mini/ml.
 
 test "emoji prediction weights and vocabulary load with expected values" {
     provide { std.sys.Host } {
-        let weights = kb.emoji_ml.load_weights("data/ml/emoji_net_weights.bin")
+        let weights = kb.emoji_ml.load_weights("fixtures/mini/ml/emoji_net_weights.bin")
         assert weights is .Some(_)
         let .Some(w) = weights else {
             assert false
             return
         }
-        assert w.vocab_size == 184
-        assert w.embed_dim == 10
-        assert w.seq_len == 50
-        assert w.max_chars == 25
-        assert w.fc1_out == 20
-        assert w.hidden == 64
-        assert w.classes == 200
-        assert w.embeddings.len() == 1840
-        assert w.fc1_w.len() == 500
-        assert w.fc1_b.len() == 20
-        assert w.gru_wih.len() == 38400
-        assert w.gru_whh.len() == 12288
-        assert w.gru_bih.len() == 192
-        assert w.gru_bhh.len() == 192
-        assert w.fc_out_w.len() == 12800
-        assert w.fc_out_b.len() == 200
-        assert kb.emoji_ml.close(w.embeddings[0], 0.05052145943045616)
-        assert kb.emoji_ml.close(w.embeddings[1], 0.010910660028457642)
-        assert kb.emoji_ml.close(w.embeddings[3], -0.05447397753596306)
-        assert kb.emoji_ml.close(w.embeddings[33 * 10], 0.41272982954978943)
-        assert kb.emoji_ml.close(w.fc1_w[0], -0.42517805099487305)
-        assert kb.emoji_ml.close(w.fc1_w[3], 0.6853699684143066)
-        assert kb.emoji_ml.close(w.fc1_b[0], -1.6102224588394165)
-        assert kb.emoji_ml.close(w.gru_wih[0], 0.10305830836296082)
-        assert kb.emoji_ml.close(w.gru_wih[3], 0.042740125209093094)
-        assert kb.emoji_ml.close(w.gru_whh[0], 0.2860875725746155)
-        assert kb.emoji_ml.close(w.gru_bih[0], 0.010527348145842552)
-        assert kb.emoji_ml.close(w.gru_bhh[0], 0.2067735642194748)
-        assert kb.emoji_ml.close(w.fc_out_w[0], -0.2894970774650574)
-        assert kb.emoji_ml.close(w.fc_out_b[0], 0.7137840390205383)
-        assert kb.emoji_ml.close(w.fc_out_b[1], 1.61771559715271)
+        assert w.vocab_size == 8
+        assert w.embed_dim == 2
+        assert w.seq_len == 2
+        assert w.max_chars == 3
+        assert w.fc1_out == 2
+        assert w.hidden == 2
+        assert w.classes == 3
+        assert w.embeddings.len() == 16
+        assert w.fc1_w.len() == 6
+        assert w.fc1_b.len() == 2
+        assert w.gru_wih.len() == 24
+        assert w.gru_whh.len() == 12
+        assert w.gru_bih.len() == 6
+        assert w.gru_bhh.len() == 6
+        assert w.fc_out_w.len() == 6
+        assert w.fc_out_b.len() == 3
+        assert kb.emoji_ml.close(w.embeddings[0], 0.5)
+        assert kb.emoji_ml.close(w.embeddings[1], -0.25)
+        assert kb.emoji_ml.close(w.embeddings[3], 1.25)
+        assert kb.emoji_ml.close(w.fc1_b[0], -1.0)
+        assert kb.emoji_ml.close(w.fc1_b[1], 0.25)
+        assert kb.emoji_ml.close(w.gru_bih[0], 0.75)
+        assert kb.emoji_ml.close(w.gru_bhh[0], -0.5)
+        assert kb.emoji_ml.close(w.fc_out_b[0], 0.0)
+        assert kb.emoji_ml.close(w.fc_out_b[1], 1.0)
+        assert kb.emoji_ml.close(w.fc_out_b[2], 2.0)
         let sum: f64 = 0.0
-        for i in 0..100 {
+        for i in 0..10 {
             sum += w.embeddings[i]
         }
-        assert kb.emoji_ml.close(sum, 15.667901074863039)
+        assert kb.emoji_ml.close(sum, 1.5)
 
-        let .Some(vocab) = kb.emoji_ml.load_vocab("data/ml/main_char_dictionary.txt") else {
+        let .Some(vocab) = kb.emoji_ml.load_vocab("fixtures/mini/ml/main_char_dictionary.txt") else {
             assert false
             return
         }
-        assert vocab.chars.len() == 184
+        assert vocab.chars.len() == 8
         assert vocab.by_str.lookup("_") is .Some(0)
-        assert vocab.by_str.lookup("a") is .Some(29)
-        assert vocab.by_str.lookup("A") is .Some(3)
-        assert vocab.by_str.lookup("é") is .Some(94)
-        assert vocab.by_cp.lookup(97) is .Some(29)
+        assert vocab.by_str.lookup("a") is .Some(1)
+        assert vocab.by_str.lookup("é") is .Some(4)
+        assert vocab.by_str.lookup("f") is .Some(7)
+        assert vocab.by_cp.lookup(97) is .Some(1)
     }
 }
 
-test "emoji prediction matches Python reference on sample contexts" {
+test "emoji prediction matches deterministic fixture log probabilities" {
     provide { std.sys.Host } {
-        let .Some(m) = kb.emoji_ml.load_model("data/ml/emoji_net_weights.bin", "data/ml/main_char_dictionary.txt", "data/ml/emoji_dictionary.cereal") else {
+        let .Some(m) = kb.emoji_ml.load_model("fixtures/mini/ml/emoji_net_weights.bin", "fixtures/mini/ml/main_char_dictionary.txt", "fixtures/mini/ml/emoji_dictionary.cereal") else {
             assert false
             return
         }
-        assert m.labels.len() == 200
-        assert m.labels[0] == "😂" && m.labels[1] == "😭" && m.labels[6] == "🙏"
-        assert m.labels[193] == "🎈" && m.labels[188] == "💐"
+        assert m.labels.len() == 3
+        assert m.labels[0] == "😂" && m.labels[1] == "😭" && m.labels[2] == "❤️"
 
         let r1 = m.predict(["birthday"], 3)
         assert r1.len() == 3
-        assert r1[0].0 == "🎈"
-        assert kb.emoji_ml.close(r1[0].1, -1.019463)
-        assert r1[1].0 == "🎂"
-        assert kb.emoji_ml.close(r1[1].1, -1.374595)
-        assert r1[2].0 == "🎉"
-        assert kb.emoji_ml.close(r1[2].1, -2.500475)
+        assert r1[0].0 == "❤️"
+        assert kb.emoji_ml.close(r1[0].1, -0.407606)
+        assert r1[1].0 == "😭"
+        assert kb.emoji_ml.close(r1[1].1, -1.407606)
+        assert r1[2].0 == "😂"
+        assert kb.emoji_ml.close(r1[2].1, -2.407606)
 
-        let r2 = m.predict(["good", "morning"], 3)
-        assert r2[0].0 == "🌞"
-        assert kb.emoji_ml.close(r2[0].1, -1.670150)
-        assert r2[1].0 == "☕"
-        assert kb.emoji_ml.close(r2[1].1, -1.933339)
-        assert r2[2].0 == "☀"
-        assert kb.emoji_ml.close(r2[2].1, -2.252376)
-
-        let r3 = m.predict(["thank", "you"], 3)
-        assert r3[0].0 == "💞"
-        assert kb.emoji_ml.close(r3[0].1, -3.319464)
-        assert r3[1].0 == "💕"
-        assert r3[2].0 == "🙏"
-
-        let r4 = m.predict(["haha"], 2)
-        assert r4[0].0 == "😆"
-        assert kb.emoji_ml.close(r4[0].1, -3.285651)
-        assert r4[1].0 == "😄"
-
-        let r5 = m.predict(["sad"], 2)
-        assert r5[0].0 == "😔"
-        assert kb.emoji_ml.close(r5[0].1, -2.724)
-        assert r5[1].0 == "😞"
-
-        let r6 = m.predict(["i", "love", "you"], 2)
-        assert r6[0].0 == "💞"
-        assert r6[1].0 == "💕"
-        assert kb.emoji_ml.close(r6[1].1, -3.387112)
+        let empty = m.predict([], 2)
+        assert empty.len() == 2
+        assert empty[0].0 == "❤️" && empty[1].0 == "😭"
+        let only_one = m.predict(["hello"], 1)
+        assert only_one.len() == 1 && only_one[0].0 == "❤️"
+        let too_many = m.predict(["hello"], 10)
+        assert too_many.len() == 3
     }
 }
 
 test "emoji prediction tokenization handles truncation, padding and unknown chars" {
     provide { std.sys.Host } {
-        let .Some(m) = kb.emoji_ml.load_model("data/ml/emoji_net_weights.bin", "data/ml/main_char_dictionary.txt", "data/ml/emoji_dictionary.cereal") else {
+        let .Some(m) = kb.emoji_ml.load_model("fixtures/mini/ml/emoji_net_weights.bin", "fixtures/mini/ml/main_char_dictionary.txt", "fixtures/mini/ml/emoji_dictionary.cereal") else {
             assert false
             return
         }
         let ids = m.encode(["café"])
-        assert ids[0] == 31 && ids[1] == 29 && ids[2] == 34 && ids[3] == 94
-        assert ids[4] == 0
+        assert ids.len() == 6
+        assert ids[0] == 1 && ids[1] == 7 && ids[2] == 4 && ids[3] == 0 && ids[4] == 0 && ids[5] == 0
         let unk = m.encode(["a!?"])
-        assert unk[0] == 29 && unk[1] == 0 && unk[2] == 0
-        let long_ids = m.encode(["abcdefghijklmnopqrstuvwxyz"])
-        assert long_ids[0] == 30 && long_ids[24] == 54
+        assert unk[0] == 1 && unk[1] == 0 && unk[2] == 0 && unk[3] == 0
         let many: Vec<str> = []
-        for _ in 0..60 {
-            many.push("birthday")
-        }
+        many.push("hello")
+        many.push("ab")
+        many.push("b")
         let grid = m.encode(many)
-        assert grid.len() == 1250
-        assert grid[49 * 25] == 30
-        assert grid[49 * 25 + 7] == 53
-
-        let empty = m.predict([], 1)
-        assert empty.len() == 1
-        assert empty[0].0 == "😟"
-        assert kb.emoji_ml.close(empty[0].1, -3.5013)
-        let long_a = m.predict(["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"], 1)
-        assert long_a[0].0 == "🚨"
-        assert kb.emoji_ml.close(long_a[0].1, -4.214283)
-        let cafe = m.predict(["café"], 1)
-        assert cafe[0].0 == "😔"
-        assert kb.emoji_ml.close(cafe[0].1, -3.602412)
-        let cafe2 = m.predict(["cafe"], 1)
-        assert cafe2[0].0 == "🤓"
-        assert kb.emoji_ml.close(cafe2[0].1, -4.251382)
-        let tail = m.predict(["birthday", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"], 1)
-        assert tail[0].0 == "🎂"
-        assert kb.emoji_ml.close(tail[0].1, -1.484678)
+        assert grid.len() == 6
+        assert grid[0] == 1 && grid[1] == 2 && grid[2] == 0
+        assert grid[3] == 2 && grid[4] == 0 && grid[5] == 0
     }
 }
 
 test "model weight binary rejects bad magic, version and length" {
-    let bad: Vec<u8> = []
-    for i in 0..8 {
-        bad.push(i.to_u8())
+    provide { std.sys.Host } {
+        let bad: Vec<u8> = []
+        for i in 0..8 {
+            bad.push(i.to_u8())
+        }
+        assert kb.emoji_ml.parse_weights(bad) is .None
+        let header: Vec<u8> = []
+        header.push(66)
+        header.push(75)
+        header.push(69)
+        header.push(77)
+        assert header.len() == 4
+        assert kb.emoji_ml.parse_weights(header) is .None
+        let data = std.sys.Fs.read("fixtures/mini/ml/emoji_net_weights.bin")?
+        let bad_version = data.clone()
+        bad_version[4] = 2u8
+        assert kb.emoji_ml.parse_weights(bad_version) is .None
+        let truncated = data.slice(0, data.len() - 1)
+        assert kb.emoji_ml.parse_weights(truncated) is .None
     }
-    assert kb.emoji_ml.parse_weights(bad) is .None
-    let header: Vec<u8> = []
-    header.push(66)
-    header.push(75)
-    header.push(69)
-    header.push(77)
-    assert header.len() == 4
-    assert kb.emoji_ml.parse_weights(header) is .None
 }
-

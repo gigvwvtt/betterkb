@@ -17,7 +17,7 @@ test "fuzzy prefix candidate source runs only on weak exact completions" {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
         let _ = st.set_bool("emoji_suggestions", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         kb.keyboard.insert_text(mut k, "прив")
         assert k.candidates.len() >= kb.keyboard.FUZZY_PREFIX_WEAK_EXACT
@@ -32,7 +32,7 @@ test "weak exact completions stay ahead of fuzzy prefix suggestions" {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
         let _ = st.set_bool("emoji_suggestions", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         kb.keyboard.insert_text(mut k, "веер")
         assert k.candidates[0] == "веером"
@@ -51,7 +51,7 @@ test "layout-aware neighbor typo completes in the candidate row" {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
         let _ = st.set_bool("emoji_suggestions", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .En)
         kb.keyboard.insert_text(mut k, "jrtboard")
         assert fzc_has_word(k.candidates, "keyboard")
@@ -65,7 +65,7 @@ test "fuzzy prefix respects blocked words and guards accepted autocorrect" {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
         let _ = st.set_bool("emoji_suggestions", false)
-        let ru = kb.keyboard.load("data", st)?
+        let ru = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut ru, .Ru)
         kb.keyboard.insert_text(mut ru, "веером")
         assert fzc_has_word(ru.candidates, "вечером")
@@ -75,7 +75,7 @@ test "fuzzy prefix respects blocked words and guards accepted autocorrect" {
         assert kb.keyboard.unblock_word(mut ru, "вечером")
         assert fzc_has_word(ru.candidates, "вечером")
 
-        let long = kb.keyboard.load("data", st)?
+        let long = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut long, .Ru)
         kb.keyboard.insert_text(mut long, "пеиеключаттсч")
         assert long.candidates.len() > 0
@@ -90,7 +90,7 @@ test "fuzzy prefix candidate refresh keeps logs and rollback history" {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
         let _ = st.set_bool("emoji_suggestions", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         kb.keyboard.enable_log(mut k, .Debug, 256)
         kb.keyboard.insert_text(mut k, "веером")

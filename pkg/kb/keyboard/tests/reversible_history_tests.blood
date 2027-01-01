@@ -56,7 +56,7 @@ fn rt_candidates_equal(a: Vec<str>, b: Vec<str>) -> bool {
 test "autocorrect receipt rolls back choice learning and supports undo redo" {
     provide { std.sys.Host } {
         let st = rt_defaults()
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .En)
         rt_type(mut k, "helllo")
         assert kb.keyboard.text_of(k) == "helllo"
@@ -110,7 +110,7 @@ test "autocorrect receipt rolls back choice learning and supports undo redo" {
 test "autocorrect revert rolls back learned pair and redo reapplies it" {
     provide { std.sys.Host } {
         let st = rt_defaults()
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         rt_type(mut k, "я")
         let _ = kb.keyboard.tap_key(mut k, "space")
@@ -146,7 +146,7 @@ test "punctuation commit backspace restores typed word and suggestions" {
     provide { std.sys.Host } {
         let st = rt_defaults()
         let _ = st.set_bool("autocorrect_after_punctuation", true)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         rt_type(mut k, "веером")
         assert kb.keyboard.text_of(k) == "веером"
@@ -181,7 +181,7 @@ test "punctuation commit backspace restores typed word and suggestions" {
 test "valid known word keeps no receipt and normal backspace still deletes" {
     provide { std.sys.Host } {
         let st = rt_defaults()
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         rt_type(mut k, "привет")
         assert kb.keyboard.current_receipt(k) is .None
@@ -239,7 +239,7 @@ test "manual prediction pick invalidates receipt and is not silently reverted" {
     provide { std.sys.Host } {
         let st = rt_defaults()
         let _ = st.set_bool("emoji_suggestions", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         rt_type(mut k, "прив")
         assert k.candidates.len() > 0
@@ -270,7 +270,7 @@ test "manual prediction pick invalidates receipt and is not silently reverted" {
 test "swipe commit backspace rejection restores pre-text and respects incognito" {
     provide { std.sys.Host } {
         let st = rt_defaults()
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         rt_type(mut k, "дом")
         let _ = kb.keyboard.tap_key(mut k, "space")
@@ -304,7 +304,7 @@ test "swipe commit backspace rejection restores pre-text and respects incognito"
         assert k.choices.revert.len() == 1
 
         // Incognito rejection restores text but records no revert feedback.
-        let k2 = kb.keyboard.load("data", st)?
+        let k2 = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k2, .Ru)
         kb.keyboard.set_incognito(mut k2, true)
         assert rt_swipe_ru(mut k2, "мама")
@@ -322,7 +322,7 @@ test "swipe commit backspace rejection restores pre-text and respects incognito"
 test "incognito autocorrect receipt reverts text without touching learning" {
     provide { std.sys.Host } {
         let st = rt_defaults()
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .En)
         kb.keyboard.set_incognito(mut k, true)
         rt_type(mut k, "helllo")
@@ -346,7 +346,7 @@ test "incognito autocorrect receipt reverts text without touching learning" {
 test "later edits, punctuation and space after commit invalidate stale receipts" {
     provide { std.sys.Host } {
         let st = rt_defaults()
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .En)
         rt_type(mut k, "helllo")
         let _ = kb.keyboard.tap_key(mut k, "space")
@@ -366,7 +366,7 @@ test "later edits, punctuation and space after commit invalidate stale receipts"
         assert !k.has_autocorrect
 
         // Double-space after a commit is a new edit, not part of the receipt.
-        let k2 = kb.keyboard.load("data", st)?
+        let k2 = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k2, .En)
         rt_type(mut k2, "helllo")
         let _ = kb.keyboard.tap_key(mut k2, "space")
@@ -384,7 +384,7 @@ test "later edits, punctuation and space after commit invalidate stale receipts"
 test "repeated autocorrect commits roll back only the latest commit" {
     provide { std.sys.Host } {
         let st = rt_defaults()
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         rt_type(mut k, "веером")
         let _ = kb.keyboard.tap_key(mut k, "space")
@@ -412,7 +412,7 @@ test "repeated autocorrect commits roll back only the latest commit" {
 test "previous word deferred learning survives autocorrect rollback" {
     provide { std.sys.Host } {
         let st = rt_defaults()
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .En)
         rt_type(mut k, "zxq")
         let _ = kb.keyboard.tap_key(mut k, "space")
@@ -434,7 +434,7 @@ test "previous word deferred learning survives autocorrect rollback" {
 test "rolled back learned state persists consistently across restart" {
     provide { std.sys.Host } {
         let st = rt_defaults()
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         rt_type(mut k, "я")
         let _ = kb.keyboard.tap_key(mut k, "space")
@@ -451,7 +451,7 @@ test "rolled back learned state persists consistently across restart" {
         let state = kb.persist.serialize(k)
         assert !state.contains("я вечером")
 
-        let k2 = kb.keyboard.load("data", st)?
+        let k2 = kb.keyboard.load("fixtures/mini", st)?
         assert kb.persist.apply(mut k2, state)
         assert k2.ru_next.learned.count("я вечером") == 0
         assert k2.choices.counts.len() == 0
@@ -462,7 +462,7 @@ test "rolled back learned state persists consistently across restart" {
 test "candidate bar top word matches space autocorrect commit" {
     provide { std.sys.Host } {
         let st = rt_defaults()
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         rt_type(mut k, "веером")
         assert k.candidates.len() > 0
@@ -471,7 +471,7 @@ test "candidate bar top word matches space autocorrect commit" {
         let _ = kb.keyboard.tap_key(mut k, "space")
         assert kb.keyboard.text_of(k) == "${top_ru} "
 
-        let k2 = kb.keyboard.load("data", st)?
+        let k2 = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k2, .En)
         rt_type(mut k2, "helllo")
         assert k2.candidates.len() > 0

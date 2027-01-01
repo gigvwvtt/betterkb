@@ -195,10 +195,10 @@ test "quoted typos commit with quotes while contractions hyphens urls and quoted
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let ru = kb.keyboard.load("data", st)?
+        let ru = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut ru, .Ru)
         kb.keyboard.set_incognito(mut ru, true)
-        let en = kb.keyboard.load("data", st)?
+        let en = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut en, .En)
         kb.keyboard.set_incognito(mut en, true)
 

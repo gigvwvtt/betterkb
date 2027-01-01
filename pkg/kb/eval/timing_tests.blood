@@ -27,7 +27,7 @@ test "timing summary computes min median max deterministically" {
 
 test "in-process load timing reports cold warm and lazy samples" {
     provide { std.sys.Host } {
-        let t = measure_load_timing("data", 1)?
+        let t = measure_load_timing("fixtures/mini", 1)?
         assert t.cold_samples.len() == 1
         assert t.warm.count == 1 && t.warm_samples.len() == 1
         assert t.lazy.count == 1 && t.lazy_samples.len() == 1

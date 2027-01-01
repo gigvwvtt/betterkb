@@ -125,7 +125,7 @@ test "denoise trace leaves clean curves alone and preserves noisy endpoints" {
 
 test "denoise recovers noisy gesture that the old matcher ranked below" {
     provide { std.sys.Host } {
-        let d = kb.dictionary.load_file("data/ru_swipe_frequency.txt", .Ru)?
+        let d = kb.dictionary.load_file("fixtures/mini/ru_frequency.txt", .Ru)?
         let rl = kb.layout.layout(.Ru)
         let sl = match kb.swipe.layout_from_keys(rl.keys.view_of(), kb.text.RU_ALPHABET) {
             .Some(v) => v,
@@ -145,8 +145,8 @@ test "denoise recovers noisy gesture that the old matcher ranked below" {
 
 test "curved gestures keep short target over inserted-letter lookalikes" {
     provide { std.sys.Host } {
-        let ru = kb.dictionary.load_file("data/ru_swipe_frequency.txt", .Ru)?
-        let en = kb.dictionary.load_file("data/en_50k.txt", .En)?
+        let ru = kb.dictionary.load_file("fixtures/mini/ru_frequency.txt", .Ru)?
+        let en = kb.dictionary.load_file("fixtures/mini/en_frequency.txt", .En)?
         let rl = kb.layout.layout(.Ru)
         let el = kb.layout.layout(.En)
         let sl_ru = match kb.swipe.layout_from_keys(rl.keys.view_of(), kb.text.RU_ALPHABET) {
@@ -178,7 +178,7 @@ test "curved gestures keep short target over inserted-letter lookalikes" {
 
 test "bounded fuzzy rescue promotes only with confidence and appends below exact beam" {
     provide { std.sys.Host } {
-        let d = kb.dictionary.load_file("data/ru_swipe_frequency.txt", .Ru)?
+        let d = kb.dictionary.load_file("fixtures/mini/ru_frequency.txt", .Ru)?
         let rl = kb.layout.layout(.Ru)
         let sl = match kb.swipe.layout_from_keys(rl.keys.view_of(), kb.text.RU_ALPHABET) {
             .Some(v) => v,
@@ -221,7 +221,7 @@ test "bounded fuzzy rescue promotes only with confidence and appends below exact
 
 test "geometric fallback decodes a custom alphabet layout without a model" {
     provide { std.sys.Host } {
-        let ls = kb.languages.load_registry("data")?
+        let ls = kb.languages.load_registry("fixtures/mini")?
         let de = match kb.languages.find_language(ls, "de-DE") {
             .Some(v) => v,
             .None => return,

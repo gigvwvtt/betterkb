@@ -6,7 +6,7 @@ test "type_text types Russian and English with autocorrect" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         st.language = "ru"
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         betterkb.type_text(mut k, "превет ")
         assert kb.keyboard.text_of(k) == "Привет "
@@ -22,21 +22,21 @@ test "multilingual helpers, fonts and emoji model are wired" {
         let feats = betterkb.features_text()
         assert feats.contains("49 language")
         assert feats.contains("emoji_net")
-        let cfg = match betterkb.dict_config("data", "de-DE") {
+        let cfg = match betterkb.dict_config("fixtures/mini", "de-DE") {
             .Some(c) => c,
             .None => { assert(false); return }
         }
-        assert cfg.0 == "data/dicts/de.txt"
+        assert cfg.0 == "fixtures/mini/dicts/de.txt"
         assert kb.text.char_count(cfg.1) > 26
-        let ls = kb.languages.load_registry("data")?
+        let ls = kb.languages.load_registry("fixtures/mini")?
         assert ls.len() == 49
         let de = match kb.languages.find_language(ls, "de") { .Some(l) => l, .None => { assert(false); return } }
         let lt = betterkb.layout_text(kb.layout.Layout.for_language(de))
         assert lt.contains("row: q w e r t z")
         assert kb.fonts.all().len() == 12
-        let ed = kb.emoji_ml.load_dictionary("data/ml/emoji_dictionary.cereal")
+        let ed = kb.emoji_ml.load_dictionary("fixtures/mini/ml/emoji_dictionary.cereal")
         assert ed.is_some()
-        let em = kb.emoji_ml.load_keywords("data/ml/emoji_keywords.cereal")
+        let em = kb.emoji_ml.load_keywords("fixtures/mini/ml/emoji_keywords.cereal")
         assert em.is_some()
     }
 }
@@ -45,7 +45,7 @@ test "ideal trace and repl commands" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         st.language = "ru"
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         let r1 = betterkb.repl_command(mut k, "type привет")
         assert kb.keyboard.text_of(k) == "Привет"

@@ -3,7 +3,7 @@ namespace betterkb_mobile
 // Tests for Android FFI lazy resource reload on language switch and trim.
 
 test "bkb lazy engine reloads emoji and language resources after trim" {
-    let h = bkb_open("data", "ru")
+    let h = bkb_open("fixtures/mini", "ru")
     assert h != 0u64
     let buf = [0u8; 65536]
     assert bkb_emoji_search(h, "heart", 20, mut buf) > 4u64
@@ -32,7 +32,7 @@ test "bkb lazy engine reloads emoji and language resources after trim" {
 }
 
 test "bkb import state verifies active lazy language resources" {
-    let h = bkb_open("data", "ru")
+    let h = bkb_open("fixtures/mini", "ru")
     assert h != 0u64
     assert bkb_import_state(h, "betterkb-state\t1\nstring\tlanguage\ten\nsetting\tautoCapsBox\t0\nuser_word\thello\n") == 1u64
     let buf = [0u8; 65536]

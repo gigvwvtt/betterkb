@@ -1,0 +1,166 @@
+{
+  "pack": "betterkb-mini-fixtures",
+  "version": 1,
+  "generated_for": "betterkb tests",
+  "synthetic": true,
+  "license": "MIT",
+  "license_text": "../../LICENSE",
+  "provenance": "Authored synthetic fixture data for betterkb tests; no private, scraped, share-alike or third-party source data. Language registry metadata is copied from project-authored data/public/languages.tsv (MIT).",
+  "files": [
+    {
+      "path": "README.md",
+      "bytes": 2403,
+      "sha256": "740dbf12e54cbea4a2c0eaea2abea62de4c8e6175a88e7ae967a89a2cf933f12"
+    },
+    {
+      "path": "accents.tsv",
+      "bytes": 96,
+      "sha256": "f2170c8089fd86d0eefd70ec549cded3ef98d2500e5c4aa3ffaecd2c3d9d3b75"
+    },
+    {
+      "path": "chameleon.tsv",
+      "bytes": 133,
+      "sha256": "c401cb998a5a2a514910ca5241d7a1203d8f986056582162db6890f72148b6ce"
+    },
+    {
+      "path": "dicts/de.txt",
+      "bytes": 92,
+      "sha256": "bec4760cb871a6ac39c35fe392c5921c05a6d98ccef40d52946d5db6b4669bb6"
+    },
+    {
+      "path": "emoji_keywords.tsv",
+      "bytes": 106,
+      "sha256": "2258c70634592487dcc970693a0486df4cf0cdfce347883ca3f0614d31883416"
+    },
+    {
+      "path": "emoji_rules.tsv",
+      "bytes": 163,
+      "sha256": "d2be5206a091dc6ceceb83a84798af3faeb9c883b572203c5c39bf79fd88d943"
+    },
+    {
+      "path": "emojis.json",
+      "bytes": 114,
+      "sha256": "51c28ce67e97299a413af4d3dfd3dcd1ac2af5ebab19c865cd224fd64ffa8237"
+    },
+    {
+      "path": "en_frequency.txt",
+      "bytes": 2011,
+      "sha256": "c4645dce60a8ea3b5e0992b66afd5a4b8492a86220c7456988bfed5ad949b5bf"
+    },
+    {
+      "path": "en_nwpv3.idx",
+      "bytes": 817,
+      "sha256": "78a08e1ad3142a65a16e0283f53b88a9122c39b9e815e7b68c0c52c872227e84"
+    },
+    {
+      "path": "extensions.tsv",
+      "bytes": 423,
+      "sha256": "5266fb85f782f247662c48dfa43f51f1b7032758db45c236eabf73ee2a8ed6fd"
+    },
+    {
+      "path": "jet/resourceArchive-fixture.jet",
+      "bytes": 133,
+      "sha256": "1a056820cd31e41f5db8f140307f189bbed3b36213855aadbb9be4ed876525c1"
+    },
+    {
+      "path": "lang_packs.txt",
+      "bytes": 294,
+      "sha256": "654b5c29f1a8bb1cb0ca8c894f5e25ce8639e17b72590b54928b8c79e19d4028"
+    },
+    {
+      "path": "languages.tsv",
+      "bytes": 5860,
+      "sha256": "5eb25b5868ad6c3cc567f28d1a27bad9d6defc7437275c47f35ff8a637cd0e81"
+    },
+    {
+      "path": "ml/emoji_dictionary.cereal",
+      "bytes": 223,
+      "sha256": "c8a80e28c9f5c14ce111ed3ee5cbfe5af2cd294cf8f70923737a155f525a15c2"
+    },
+    {
+      "path": "ml/emoji_keywords.cereal",
+      "bytes": 328,
+      "sha256": "14bb9e9c12e855215fd61278d043d45cc84e3059b506f6f3884f41c3da80077b"
+    },
+    {
+      "path": "ml/emoji_net_weights.bin",
+      "bytes": 360,
+      "sha256": "12549bc7fcd81c782adb45cb225b2c488a3c5456df2022d4e6bbe5ce39cbc85a"
+    },
+    {
+      "path": "ml/main_char_dictionary.txt",
+      "bytes": 33,
+      "sha256": "f219437476cbce27bfc5f8bf677ce822ebf14df61f31d0852072a257acc7726b"
+    },
+    {
+      "path": "open_morphology/en_contractions.tsv",
+      "bytes": 17,
+      "sha256": "05207cebfe807b61e3bce70a7925a2403ebf020437af2d03db6c65d9b5ee43e0"
+    },
+    {
+      "path": "open_morphology/en_irregular.tsv",
+      "bytes": 16,
+      "sha256": "8d6fb31c3197b6b817abc3b2abe8367da640df926b2386be850afc61d3bb7712"
+    },
+    {
+      "path": "open_morphology/en_lexicon.bin",
+      "bytes": 76,
+      "sha256": "c7f0184e6b7fc6ed4e626d39adc564a2f4a614b97378d9c3eb07b92912357aa7"
+    },
+    {
+      "path": "open_morphology/en_lexicon.tsv",
+      "bytes": 83,
+      "sha256": "b1ed9b85e04be036ff2027f24762ec166180e0a793bafd18c769372ea7a5a51a"
+    },
+    {
+      "path": "open_morphology/en_rules.tsv",
+      "bytes": 598,
+      "sha256": "555a9f0b3f2e5034340603a3b793cab97e470be6f7f82bef7c2b699addc46065"
+    },
+    {
+      "path": "open_morphology/ru_lexicon.bin",
+      "bytes": 44,
+      "sha256": "73df965cad86521ba7195494e1909dbd7b9e903975f8e040dfbdc910e1a6c7f9"
+    },
+    {
+      "path": "open_morphology/ru_lexicon.tsv",
+      "bytes": 83,
+      "sha256": "aa783ae59f872512e79318c3e981d745e8b3af415228e1dd4ec521a7de81bc6f"
+    },
+    {
+      "path": "open_morphology/ru_rules.tsv",
+      "bytes": 216,
+      "sha256": "8af56d4764bde3416000cf7a816102b995f2b5a5b361c07a7f23644488f68fc1"
+    },
+    {
+      "path": "q6/q6_en.bin",
+      "bytes": 161,
+      "sha256": "0b9f159193f000c3b6a69e6e9b90bcbce4d38d1d0bdb5901312a663feb7f412b"
+    },
+    {
+      "path": "q6/q6_ru.bin",
+      "bytes": 169,
+      "sha256": "e3c6bfebbd4c87c61c75015f3670d3a28b4b2e12b454156b3dd1b14d966e1351"
+    },
+    {
+      "path": "ru_engine_junk.txt",
+      "bytes": 84,
+      "sha256": "ddd9d1ccb53355bd0f247db3a3e1c65ad4a67a7def2cb857d6c45bc9160ccbdd"
+    },
+    {
+      "path": "ru_frequency.txt",
+      "bytes": 2121,
+      "sha256": "eb33cf02aa6d5e3e1cab835e0cc185739f829f3b337957d1deae23ccba9ab09e"
+    },
+    {
+      "path": "ru_next_words.bin",
+      "bytes": 300,
+      "sha256": "89e326327e805f309faaec0c70338557eb4125f8b1b500dac379603274a9b49b"
+    },
+    {
+      "path": "themes.tsv",
+      "bytes": 767,
+      "sha256": "68a5ea0eaf749d23c6e0cf95793156bc735ac9a6b89ca4dd371ef5a1760d2849"
+    }
+  ]
+}

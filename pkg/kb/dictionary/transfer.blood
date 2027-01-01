@@ -234,7 +234,7 @@ test "dictionary export/import roundtrip" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         st.language = "ru"
-        let k = kb.keyboard.load("data", st) catch {
+        let k = kb.keyboard.load("fixtures/mini", st) catch {
             std.sys.IoError { .. } => return,
             std.Malformed { .. } => return,
         }
@@ -246,13 +246,13 @@ test "dictionary export/import roundtrip" {
         assert txt.contains("беттеркб")
         let st2 = kb.settings.defaults()
         st2.language = "ru"
-        let k2 = kb.keyboard.load("data", st2) catch {
+        let k2 = kb.keyboard.load("fixtures/mini", st2) catch {
             std.sys.IoError { .. } => return,
             std.Malformed { .. } => return,
         }
         assert kb.transfer.import_text(mut k2, js) == 1
         assert k2.user_words.contains_str("беттеркб")
-        let k3 = kb.keyboard.load("data", st2) catch {
+        let k3 = kb.keyboard.load("fixtures/mini", st2) catch {
             std.sys.IoError { .. } => return,
             std.Malformed { .. } => return,
         }

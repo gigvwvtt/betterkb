@@ -11,7 +11,7 @@ pub fn new_rules() -> EmojiRules {
     EmojiRules { exact: Map.new(), stems: [] }
 }
 
-/// Parse data/emoji_rules.tsv: lines "exact\tword\temoji" or "stem\tprefix\temoji".
+/// Parse fixtures/mini/emoji_rules.tsv: lines "exact\tword\temoji" or "stem\tprefix\temoji".
 pub fn load_rules(text: str) -> EmojiRules {
     let r = new_rules()
     for line in text.lines() {
@@ -106,7 +106,7 @@ priv fn split_emoji_keywords(s: str) -> Vec<str> {
     kws
 }
 
-/// Parse data/emoji_keywords.tsv: lines "emoji\tkeyword keyword ...".
+/// Parse fixtures/mini/emoji_keywords.tsv: lines "emoji\tkeyword keyword ...".
 pub fn load_index(text: str) -> EmojiIndex {
     let es: Vec<EmojiEntry> = Vec.with_capacity(text.count("\n") + 1)
     for line in text.lines_views() {
@@ -262,17 +262,20 @@ test "emoji keyword loader handles mixed case and non-ASCII tokens" {
     assert non.search("сердце", 2).len() == 1
 }
 
-test "package emoji data loads from repository" {
+test "fixture emoji data loads through package parsers" {
     provide { std.sys.Host } {
-        let rule_text = std.sys.Fs.read_text("data/emoji_rules.tsv")?
+        let rule_text = std.sys.Fs.read_text("fixtures/mini/emoji_rules.tsv")?
         let rules = kb.emoji.load_rules(rule_text)
-        assert rules.exact.len() == 56
-        assert rules.stems.len() == 150
+        assert rules.exact.len() == 3
+        assert rules.stems.len() == 2
         assert rules.for_word("привет") is .Some("👋")
-        let kw_text = std.sys.Fs.read_text("data/emoji_keywords.tsv")?
+        assert rules.for_word("кот") is .Some("🐱")
+        assert rules.for_word("приветствие") is .Some("👋")
+        let kw_text = std.sys.Fs.read_text("fixtures/mini/emoji_keywords.tsv")?
         let ix = kb.emoji.load_index(kw_text)
-        assert ix.entries.len() > 1800
+        assert ix.entries.len() == 5
         let r = ix.search("heart", 5)
         assert r.len() >= 1
+        assert r[0] == "❤️"
     }
 }

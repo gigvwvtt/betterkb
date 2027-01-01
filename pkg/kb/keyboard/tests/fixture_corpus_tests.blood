@@ -1,0 +1,55 @@
+namespace kb.keyboard
+
+// Validation of the committed synthetic fixture corpus used by tests.
+// The fixture is authored under fixtures/mini (MIT) and must stay small and
+// independent of legacy/proprietary data files.
+
+test "synthetic fixture dictionaries are tiny and exclude negative cases" {
+    provide { std.sys.Host } {
+        let ru = kb.dictionary.load_file("fixtures/mini/ru_frequency.txt", .Ru)?
+        assert ru.entries.len() >= 100 && ru.entries.len() <= 200
+        assert ru.contains("привет") && ru.contains("вечером")
+        assert ru.contains("пользоваться") && ru.contains("переключиться")
+        assert !ru.contains("превет") && !ru.contains("сабака")
+        assert !ru.contains("крякозябра") && !ru.contains("зуберкот")
+        let priv_count: u64 = 0
+        for word in ["привет", "приветик", "приветствие", "приветливый",
+                     "приветливо", "приветствовать", "приветственный",
+                     "привезти", "привез", "привезу", "привезли", "привести",
+                     "приведение", "приведенный", "привередливый",
+                     "привередливо", "привес", "привеска", "привесить",
+                     "привереда", "привередничать"] {
+            if ru.contains(word) {
+                priv_count += 1
+            }
+        }
+        assert priv_count >= 20
+
+        let en = kb.dictionary.load_file("fixtures/mini/en_frequency.txt", .En)?
+        assert en.entries.len() >= 100 && en.entries.len() <= 200
+        assert en.contains("hello") && en.contains("keyboard")
+        assert en.contains("world") && en.contains("friend")
+        assert !en.contains("qpqboard") && !en.contains("zephyr")
+        assert !en.contains("serendipity") && !en.contains("quixotic")
+    }
+}
+
+test "synthetic fixture models and provenance manifest load" {
+    provide { std.sys.Host } {
+        let en = kb.context_lm.load_path_checked("fixtures/mini/q6/q6_en.bin", "en")
+        assert en.status == .Loaded && en.model is .Some(_)
+        assert en.bytes > 0 && en.bytes < 4096
+        let ru = kb.context_lm.load_path_checked("fixtures/mini/q6/q6_ru.bin", "ru")
+        assert ru.status == .Loaded && ru.model is .Some(_)
+        let wrong = kb.context_lm.load_path_checked("fixtures/mini/q6/q6_ru.bin", "en")
+        assert wrong.status == .Unsupported
+
+        let manifest = std.sys.Fs.read_text("fixtures/mini/manifest.json")?
+        assert manifest.contains("\"synthetic\": true")
+        assert manifest.contains("\"license\": \"MIT\"")
+        assert manifest.contains("\"pack\": \"betterkb-mini-fixtures\"")
+        let readme = std.sys.Fs.read_text("fixtures/mini/README.md")?
+        assert readme.contains("MIT")
+        assert readme.contains("synthetic")
+    }
+}

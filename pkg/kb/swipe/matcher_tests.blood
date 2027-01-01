@@ -53,7 +53,7 @@ test "trace classifies direction and side flicks" {
 
 test "recovers an ideal gesture for привет from the Russian dictionary" {
     provide { std.sys.Host } {
-        let d = kb.dictionary.load_file("data/ru_swipe_frequency.txt", .Ru)?
+        let d = kb.dictionary.load_file("fixtures/mini/ru_frequency.txt", .Ru)?
         let lru = kb.layout.layout(.Ru)
         let sl = match kb.swipe.layout_from_keys(lru.keys.view_of(), kb.text.RU_ALPHABET) { .Some(v) => v, .None => return }
         // Build an ideal polyline through the normalized key centers of "привет"
@@ -98,7 +98,7 @@ test "recovers an ideal gesture for привет from the Russian dictionary" {
 
 test "recovers an ideal gesture for hello from the English dictionary" {
     provide { std.sys.Host } {
-        let d = kb.dictionary.load_file("data/en_50k.txt", .En)?
+        let d = kb.dictionary.load_file("fixtures/mini/en_frequency.txt", .En)?
         let el = kb.layout.layout(.En)
         let sl = match kb.swipe.layout_from_keys(el.keys.view_of(), kb.text.EN_ALPHABET) { .Some(v) => v, .None => return }
         let xs: Vec<f64> = []

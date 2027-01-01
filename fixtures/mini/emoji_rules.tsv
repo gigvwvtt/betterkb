@@ -1,0 +1,6 @@
+# betterkb synthetic fixture emoji rules (authored, MIT)
+exact	привет	👋
+exact	кот	🐱
+exact	сердце	❤️
+stem	прив	👋
+stem	люб	❤️

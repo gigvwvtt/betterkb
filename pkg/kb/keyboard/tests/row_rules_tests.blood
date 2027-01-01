@@ -21,7 +21,7 @@ fn rr_defaults() -> kb.settings.Settings {
 
 test "row rules enforce promotes learned choice and skips blocked top" {
     provide { std.sys.Host } {
-        let k = kb.keyboard.load("data", rr_defaults())?
+        let k = kb.keyboard.load("fixtures/mini", rr_defaults())?
         kb.keyboard.set_language(mut k, .Ru)
         kb.keyboard.enable_log(mut k, .Debug, 128)
         let plain_entries = rr_vec(["мама", "папа", "рама"])
@@ -40,7 +40,7 @@ test "row rules enforce promotes learned choice and skips blocked top" {
         assert log.contains("src=row_rules ev=decision")
         assert log.contains("rule=\"learned-choice\"")
 
-        let k2 = kb.keyboard.load("data", rr_defaults())?
+        let k2 = kb.keyboard.load("fixtures/mini", rr_defaults())?
         kb.keyboard.set_language(mut k2, .Ru)
         kb.keyboard.block_word(mut k2, "мама")
         let fallback_entries = rr_vec(["мама", "папа"])
@@ -52,7 +52,7 @@ test "row rules enforce promotes learned choice and skips blocked top" {
 
 test "row rules enforce selection repairs junk with close alternative and blocked" {
     provide { std.sys.Host } {
-        let k = kb.keyboard.load("data", rr_defaults())?
+        let k = kb.keyboard.load("fixtures/mini", rr_defaults())?
         kb.keyboard.set_language(mut k, .Ru)
         kb.keyboard.add_user_word(mut k, "превет")
         let entries = rr_vec(["привет", "приветт", "превет"])
@@ -89,7 +89,7 @@ test "row rules sync text spelling and locate separated entry" {
 
 test "row rules context choice follows next model and protects real top" {
     provide { std.sys.Host } {
-        let k = kb.keyboard.load("data", rr_defaults())?
+        let k = kb.keyboard.load("fixtures/mini", rr_defaults())?
         kb.keyboard.set_language(mut k, .Ru)
         assert kb.row_logic.context_score("не", "я ", k.ru_next) > 4
         let entries = rr_vec(["фывапролдж", "фывапролдж2", "не"])
@@ -101,7 +101,7 @@ test "row rules context choice follows next model and protects real top" {
         let protected = kb.keyboard.context_choice_index(mut k, real_top.view_of(), 1, "я ")
         assert protected == 1
 
-        let k2 = kb.keyboard.load("data", rr_defaults())?
+        let k2 = kb.keyboard.load("fixtures/mini", rr_defaults())?
         kb.keyboard.set_language(mut k2, .Ru)
         kb.keyboard.enable_log(mut k2, .Debug, 128)
         kb.keyboard.insert_text(mut k2, "я фывапролдж")
@@ -112,7 +112,7 @@ test "row rules context choice follows next model and protects real top" {
         let log = k2.log.drain_text()
         assert log.contains("rule=\"context-choice\"")
 
-        let k3 = kb.keyboard.load("data", rr_defaults())?
+        let k3 = kb.keyboard.load("fixtures/mini", rr_defaults())?
         kb.keyboard.set_language(mut k3, .Ru)
         kb.keyboard.insert_text(mut k3, "я дом")
         k3.candidates = rr_vec(["фывапролдж", "не"])
@@ -125,7 +125,7 @@ test "row rules context choice follows next model and protects real top" {
 test "previous word candidate row keeps text spelling after cycle" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         for c in "дом".chars() {
             let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
@@ -154,7 +154,7 @@ test "previous word candidate row keeps text spelling after cycle" {
 
 test "swipe enforce promotes learned choice with receipt log and revert" {
     provide { std.sys.Host } {
-        let k = kb.keyboard.load("data", rr_defaults())?
+        let k = kb.keyboard.load("fixtures/mini", rr_defaults())?
         kb.keyboard.set_language(mut k, .Ru)
         kb.keyboard.enable_log(mut k, .Debug, 256)
         let sl = match kb.keyboard.swipe_layout(k) {

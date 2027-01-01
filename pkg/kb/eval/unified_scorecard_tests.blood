@@ -59,10 +59,10 @@ fn run_mini_autocorrect(mut k: kb.keyboard.Keyboard, cases: Vec<EvalCase>) -> Sc
 
 test "unified scorecard aggregates live autocorrect swipe noise and nextword rows" {
     provide { std.sys.Host } {
-        let ru_k = kb.keyboard.load("data", sweep_settings())?
+        let ru_k = kb.keyboard.load("fixtures/mini", sweep_settings())?
         kb.keyboard.set_language(mut ru_k, .Ru)
         kb.keyboard.set_incognito(mut ru_k, true)
-        let en_k = kb.keyboard.load("data", sweep_settings())?
+        let en_k = kb.keyboard.load("fixtures/mini", sweep_settings())?
         kb.keyboard.set_language(mut en_k, .En)
         kb.keyboard.set_incognito(mut en_k, true)
 

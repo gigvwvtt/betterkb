@@ -63,7 +63,7 @@ test "fast edit distance matches std damerau-Levenshtein" {
 
 test "indexed fuzzy matches full scan at the requested radius" {
     provide { std.sys.Host } {
-        let d = kb.dictionary.load_file("data/ru_swipe_frequency.txt", .Ru)?
+        let d = kb.dictionary.load_file("fixtures/mini/ru_frequency.txt", .Ru)?
         let queries: [str; 5] = ["пользоватся", "веером", "привет", "прив", "чтото"]
         let radii: [u64; 2] = [1u64, 2u64]
         for q in queries {
@@ -111,7 +111,7 @@ test "fuzzy index tracks user words and duplicate lines keep first index id" {
 
 test "indexed fuzzy preserves scan limit, early stop and ordering" {
     provide { std.sys.Host } {
-        let d = kb.dictionary.load_file("data/ru_swipe_frequency.txt", .Ru)?
+        let d = kb.dictionary.load_file("fixtures/mini/ru_frequency.txt", .Ru)?
         let pairs: [str; 6] = ["веером", "както", "пользоватся", "привет", "чтото", "превет"]
         for q in pairs {
             for r in [1u64, 2u64] {
@@ -228,10 +228,10 @@ test "fuzzy suggestions prefer frequent words on equal distance" {
     assert f[1].0 == "help"
 }
 
-test "loads repository Russian frequency file" {
+test "loads fixture Russian frequency file" {
     provide { std.sys.Host } {
-        let d = kb.dictionary.load_file("data/ru_swipe_frequency.txt", .Ru)?
-        assert d.entries.len() > 200000
+        let d = kb.dictionary.load_file("fixtures/mini/ru_frequency.txt", .Ru)?
+        assert d.entries.len() >= 100 && d.entries.len() <= 200
         assert d.lookup("привет") is .Some(_)
         assert d.is_common("привет")
     }

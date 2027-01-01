@@ -183,7 +183,7 @@ pub fn ActiveExtensions.contains(a: ActiveExtensions, key: str) -> bool {
 
 test "registry and slot limits" {
     provide { std.sys.Host } {
-        let text = std.sys.Fs.read_text("data/extensions.tsv")?
+        let text = std.sys.Fs.read_text("fixtures/mini/extensions.tsv")?
         let r = kb.extensions.parse_registry(text)
         assert r.items.len() == 6
         assert r.find("extension_key_launcher").is_some()

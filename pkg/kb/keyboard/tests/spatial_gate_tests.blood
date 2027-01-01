@@ -39,7 +39,7 @@ test "spatial gate threshold and tap distances follow key geometry" {
     assert !spatial_gate_allows_distance(0.36)
 
     provide { std.sys.Host } {
-        let k = kb.keyboard.load("data", gate_defaults())?
+        let k = kb.keyboard.load("fixtures/mini", gate_defaults())?
         kb.keyboard.set_language(mut k, .En)
         let m = kb.layout.letter_metrics(.En, "a")
         assert m is .Some(_)
@@ -60,7 +60,7 @@ test "spatial gate threshold and tap distances follow key geometry" {
 
 test "spatial gate blocks noisy taps and keeps log and history semantics" {
     provide { std.sys.Host } {
-        let k = kb.keyboard.load("data", gate_defaults())?
+        let k = kb.keyboard.load("fixtures/mini", gate_defaults())?
         kb.keyboard.set_language(mut k, .En)
         kb.keyboard.set_incognito(mut k, true)
         kb.keyboard.enable_log(mut k, .Debug, 256)
@@ -105,7 +105,7 @@ test "spatial gate blocks noisy taps and keeps log and history semantics" {
 
 test "real Redmi tap scatter still autocorrects typos" {
     provide { std.sys.Host } {
-        let k = kb.keyboard.load("data", gate_defaults())?
+        let k = kb.keyboard.load("fixtures/mini", gate_defaults())?
         kb.keyboard.set_language(mut k, .Ru)
         kb.keyboard.set_incognito(mut k, true)
 
@@ -175,7 +175,7 @@ test "proximity grid matches brute-force nearest across layouts" {
 
 test "proximity cache rebuilds on language mode phonetic variant size and trim" {
     provide { std.sys.Host } {
-        let k = kb.keyboard.load("data", gate_defaults())?
+        let k = kb.keyboard.load("fixtures/mini", gate_defaults())?
         kb.keyboard.set_language(mut k, .Ru)
         let _ = cached_proximity_nearest(mut k, 500.0, 300.0)
         match k.proximity_cache {
@@ -222,7 +222,7 @@ test "proximity cache rebuilds on language mode phonetic variant size and trim" 
 
 test "tap_at resolves keys through the cached proximity grid" {
     provide { std.sys.Host } {
-        let k = kb.keyboard.load("data", gate_defaults())?
+        let k = kb.keyboard.load("fixtures/mini", gate_defaults())?
         kb.keyboard.set_language(mut k, .En)
         let l = kb.layout.Layout.en()
         let q = l.key_by_label("q")

@@ -475,7 +475,7 @@ test "state serialize and apply roundtrip" {
         let st = kb.settings.defaults()
         st.theme = "Fresh"
         st.language = "ru"
-        let k = kb.keyboard.load("data", st) catch {
+        let k = kb.keyboard.load("fixtures/mini", st) catch {
             std.sys.IoError { .. } => return,
             std.Malformed { .. } => return,
         }
@@ -489,7 +489,7 @@ test "state serialize and apply roundtrip" {
         let st2 = kb.settings.defaults()
         st2.theme = "Fresh"
         st2.language = "ru"
-        let k2 = kb.keyboard.load("data", st2) catch {
+        let k2 = kb.keyboard.load("fixtures/mini", st2) catch {
             std.sys.IoError { .. } => return,
             std.Malformed { .. } => return,
         }
@@ -506,7 +506,7 @@ test "state serialize and apply roundtrip" {
 
 test "clip persistence roundtrips pinned state and reads legacy lines" {
     provide { std.sys.Host } {
-        let k = kb.keyboard.load("data", kb.settings.defaults()) catch {
+        let k = kb.keyboard.load("fixtures/mini", kb.settings.defaults()) catch {
             std.sys.IoError { .. } => return,
             std.Malformed { .. } => return,
         }
@@ -516,7 +516,7 @@ test "clip persistence roundtrips pinned state and reads legacy lines" {
         let text = kb.persist.serialize(k)
         assert text.contains("clip\t13\tpinned clip\t1")
         assert text.contains("clip\t12\tplain clip\t0")
-        let k2 = kb.keyboard.load("data", kb.settings.defaults()) catch {
+        let k2 = kb.keyboard.load("fixtures/mini", kb.settings.defaults()) catch {
             std.sys.IoError { .. } => return,
             std.Malformed { .. } => return,
         }
@@ -527,7 +527,7 @@ test "clip persistence roundtrips pinned state and reads legacy lines" {
         assert k2.clipboard.entries[1].text == "plain clip"
         assert !k2.clipboard.entries[1].pinned
 
-        let k3 = kb.keyboard.load("data", kb.settings.defaults()) catch {
+        let k3 = kb.keyboard.load("fixtures/mini", kb.settings.defaults()) catch {
             std.sys.IoError { .. } => return,
             std.Malformed { .. } => return,
         }
@@ -541,7 +541,7 @@ test "clip persistence roundtrips pinned state and reads legacy lines" {
 
 test "escaped clipboard text roundtrips tabs newlines and backslashes" {
     provide { std.sys.Host } {
-        let k = kb.keyboard.load("data", kb.settings.defaults()) catch {
+        let k = kb.keyboard.load("fixtures/mini", kb.settings.defaults()) catch {
             std.sys.IoError { .. } => return,
             std.Malformed { .. } => return,
         }
@@ -549,7 +549,7 @@ test "escaped clipboard text roundtrips tabs newlines and backslashes" {
         k.clipboard.remember(raw, 21)
         let text = kb.persist.serialize(k)
         assert text.contains("clip\t21\ta\\\\b\\tc\\nd\t0")
-        let k2 = kb.keyboard.load("data", kb.settings.defaults()) catch {
+        let k2 = kb.keyboard.load("fixtures/mini", kb.settings.defaults()) catch {
             std.sys.IoError { .. } => return,
             std.Malformed { .. } => return,
         }
@@ -562,13 +562,13 @@ test "escaped clipboard text roundtrips tabs newlines and backslashes" {
 test "incognito session flag is not persisted" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
-        let k = kb.keyboard.load("data", st) catch {
+        let k = kb.keyboard.load("fixtures/mini", st) catch {
             std.sys.IoError { .. } => return,
             std.Malformed { .. } => return,
         }
         kb.keyboard.set_incognito(mut k, true)
         let text = kb.persist.serialize(k)
-        let k2 = kb.keyboard.load("data", st) catch {
+        let k2 = kb.keyboard.load("fixtures/mini", st) catch {
             std.sys.IoError { .. } => return,
             std.Malformed { .. } => return,
         }
@@ -580,7 +580,7 @@ test "incognito session flag is not persisted" {
 test "context_model setting persists and legacy state keeps default on" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
-        let k = kb.keyboard.load("data", st) catch {
+        let k = kb.keyboard.load("fixtures/mini", st) catch {
             std.sys.IoError { .. } => return,
             std.Malformed { .. } => return,
         }
@@ -588,14 +588,14 @@ test "context_model setting persists and legacy state keeps default on" {
         assert k.settings.set_bool("context_model", false)
         let text = kb.persist.serialize(k)
         assert text.contains("setting\tcontext_model\t0")
-        let k2 = kb.keyboard.load("data", st) catch {
+        let k2 = kb.keyboard.load("fixtures/mini", st) catch {
             std.sys.IoError { .. } => return,
             std.Malformed { .. } => return,
         }
         assert kb.persist.apply(mut k2, text)
         assert !k2.settings.context_model
         let legacy = "betterkb-state\t1\nsetting\tautocorrect\t0\n"
-        let k3 = kb.keyboard.load("data", st) catch {
+        let k3 = kb.keyboard.load("fixtures/mini", st) catch {
             std.sys.IoError { .. } => return,
             std.Malformed { .. } => return,
         }

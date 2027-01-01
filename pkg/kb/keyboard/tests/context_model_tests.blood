@@ -63,7 +63,7 @@ test "q6 runtime absent and flag off keep legacy next-word candidates" {
     provide { std.sys.Host } {
         let st = q6_settings()
         st.language = "en"
-        let k_legacy = kb.keyboard.load("data", st)?
+        let k_legacy = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k_legacy, .En)
         k_legacy.editor.set_text("hello ")
         kb.keyboard.refresh_candidates(mut k_legacy)
@@ -71,7 +71,7 @@ test "q6 runtime absent and flag off keep legacy next-word candidates" {
         let legacy = k_legacy.candidates.clone()
         assert legacy.len() > 0
 
-        let k_same = kb.keyboard.load("data", st)?
+        let k_same = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k_same, .En)
         k_same.q6_en = q6_tiny_en_runtime()
         assert k_same.q6_en is .Some(_)
@@ -105,7 +105,7 @@ test "q6 runtime user learned wins and blocked model words stay hidden" {
     provide { std.sys.Host } {
         let st = q6_settings()
         st.language = "en"
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .En)
         k.q6_en = q6_tiny_en_runtime()
         assert k.q6_en is .Some(_)
@@ -132,7 +132,7 @@ test "q6 runtime ngram history evidence stays ahead of model additions" {
     provide { std.sys.Host } {
         let st = q6_settings()
         st.language = "en"
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .En)
         k.q6_en = q6_tiny_en_runtime()
         assert k.q6_en is .Some(_)
@@ -151,7 +151,7 @@ test "q6 runtime incognito scores statically without recording learning" {
     provide { std.sys.Host } {
         let st = q6_settings()
         st.language = "en"
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .En)
         k.q6_en = q6_tiny_en_runtime()
         assert k.q6_en is .Some(_)
@@ -257,7 +257,7 @@ test "q6 runtime debug logs scoring components and release stays silent" {
     provide { std.sys.Host } {
         let st = q6_settings()
         st.language = "en"
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .En)
         k.q6_en = q6_tiny_en_runtime()
         assert k.q6_en is .Some(_)
@@ -282,7 +282,7 @@ test "q6 runtime debug logs scoring components and release stays silent" {
         assert log_text.contains("origin=")
 
         // Flag off gate is debug only.
-        let k_off = kb.keyboard.load("data", st)?
+        let k_off = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k_off, .En)
         let _ = k_off.settings.set_bool("context_model", false)
         kb.keyboard.enable_log(mut k_off, .Debug, 64)
@@ -296,7 +296,7 @@ test "q6 runtime debug logs scoring components and release stays silent" {
         // Absent model gate is debug only.
         let st_on = q6_settings()
         st_on.language = "en"
-        let k_absent = kb.keyboard.load("data", st_on)?
+        let k_absent = kb.keyboard.load("fixtures/mini", st_on)?
         kb.keyboard.set_language(mut k_absent, .En)
         kb.keyboard.enable_log(mut k_absent, .Debug, 64)
         k_absent.editor.set_text("hello ")
@@ -307,7 +307,7 @@ test "q6 runtime debug logs scoring components and release stays silent" {
         assert absent_log.contains("flag=true")
 
         // Disabled log produces no lines or pending entries.
-        let k_quiet = kb.keyboard.load("data", st)?
+        let k_quiet = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k_quiet, .En)
         k_quiet.q6_en = q6_tiny_en_runtime()
         k_quiet.q6_en_checked = true

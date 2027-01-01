@@ -7,7 +7,7 @@ test "incognito blocks auto-learned words and choice records" {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
         let _ = st.set_bool("autocorrect", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .En)
         kb.keyboard.set_incognito(mut k, true)
         assert k.incognito
@@ -26,7 +26,7 @@ test "incognito blocks auto-learned words and choice records" {
         assert k.pending_learn is .None
 
         // Turning incognito off restores normal learning.
-        let k2 = kb.keyboard.load("data", st)?
+        let k2 = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k2, .En)
         for c in "zxq".chars() {
             let _ = kb.keyboard.tap_key(mut k2, std.text.from_scalar(c))
@@ -48,7 +48,7 @@ test "incognito blocks autocorrect and swipe choice records" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .En)
         kb.keyboard.set_incognito(mut k, true)
         for c in "helllo".chars() {
@@ -63,7 +63,7 @@ test "incognito blocks autocorrect and swipe choice records" {
         assert k.choices.revert.len() == 0
 
         // Swipe candidate choice stays unrecorded while incognito is on.
-        let k2 = kb.keyboard.load("data", st)?
+        let k2 = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k2, .En)
         kb.keyboard.set_incognito(mut k2, true)
         let sl = match kb.keyboard.swipe_layout(k2) { .Some(v) => v, .None => return }
@@ -94,7 +94,7 @@ test "incognito blocks autocorrect and swipe choice records" {
         }
 
         // Normal typing still records choices when incognito is off.
-        let k3 = kb.keyboard.load("data", st)?
+        let k3 = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k3, .En)
         for c in "helllo".chars() {
             let _ = kb.keyboard.tap_key(mut k3, std.text.from_scalar(c))
@@ -119,7 +119,7 @@ test "word bounds and sentence start scan utf8 safely" {
 
 test "numeric input activates full-width number pad layout" {
     provide { std.sys.Host } {
-        let k = kb.keyboard.load("data", kb.settings.defaults())?
+        let k = kb.keyboard.load("fixtures/mini", kb.settings.defaults())?
         kb.keyboard.set_language(mut k, .Ru)
         kb.keyboard.set_input(mut k, 2, 0, 0)
         assert k.mode == .NumberPad
@@ -136,7 +136,7 @@ test "common Russian prefix expands candidates to 20 on demand" {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
         let _ = st.set_bool("emoji_suggestions", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         for c in "прив".chars() {
             let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
@@ -167,7 +167,7 @@ test "learned words removal preserves manual user words" {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
         let _ = st.set_bool("autocorrect", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .En)
         kb.keyboard.add_user_word(mut k, "manualword")
         let _ = k.en_dict.add_user_word("learnedword", kb.dictionary.USER_LEARNED_WEIGHT, .None)

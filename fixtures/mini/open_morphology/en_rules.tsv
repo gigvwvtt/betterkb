@@ -1,0 +1,19 @@
+# betterkb synthetic fixture morphology rules (authored, MIT)
+possessive	's	2	4	none	noun
+possessive	s'	2	4	none	noun
+contraction	n't	1	4	none	verb
+contraction	're	1	4	none	verb
+contraction	've	1	4	none	verb
+contraction	'll	1	4	none	verb
+contraction	'd	1	3	none	verb
+contraction	'm	1	3	none	verb
+inflection	ing	2	5	none	verb
+inflection	ing	2	5	add_e	verb
+inflection	ing	2	5	undouble	verb
+inflection	ed	2	4	none	verb
+inflection	ed	2	4	add_e	verb
+inflection	ed	2	4	undouble	verb
+inflection	s	3	4	none	noun
+inflection	ies	2	5	ies_to_y	noun
+inflection	ves	2	5	add_f	noun
+inflection	ves	2	5	add_fe	noun

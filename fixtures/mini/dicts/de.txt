@@ -1,0 +1,6 @@
+# synthetic German fixture dictionary (authored, MIT)
+der 100
+und 90
+ich 80
+nicht 70
+das 60

@@ -55,7 +55,7 @@ fn bl_swipe_ru(mut k: Keyboard, word: str) -> bool {
 
 test "block and unblock are canonical immediate and idempotent" {
     provide { std.sys.Host } {
-        let k = load("data", bl_settings())?
+        let k = load("fixtures/mini", bl_settings())?
         set_language(mut k, .Ru)
         insert_text(mut k, "веером")
         assert bl_has(k.candidates, "вечером")
@@ -74,7 +74,7 @@ test "block and unblock are canonical immediate and idempotent" {
 
 test "blocking filters fuzzy prefix source and allows alternatives" {
     provide { std.sys.Host } {
-        let k = load("data", bl_settings())?
+        let k = load("fixtures/mini", bl_settings())?
         set_language(mut k, .En)
         insert_text(mut k, "jrtboard")
         assert bl_has(k.candidates, "keyboard")
@@ -87,7 +87,7 @@ test "blocking filters fuzzy prefix source and allows alternatives" {
 
 test "deferred refresh and cached rows never expose a blocked word" {
     provide { std.sys.Host } {
-        let k = load("data", bl_settings())?
+        let k = load("fixtures/mini", bl_settings())?
         set_language(mut k, .Ru)
         insert_text(mut k, "веером")
         assert bl_has(k.candidates, "вечером")
@@ -113,7 +113,7 @@ test "deferred refresh and cached rows never expose a blocked word" {
 
 test "blocked swipe candidate is removed from active picker variants" {
     provide { std.sys.Host } {
-        let k = load("data", bl_settings())?
+        let k = load("fixtures/mini", bl_settings())?
         set_language(mut k, .Ru)
         assert bl_swipe_ru(mut k, "мама")
         assert k.candidates.len() >= 1
@@ -134,7 +134,7 @@ test "blocked swipe candidate is removed from active picker variants" {
         }
 
         // A fresh swipe after unblock restores normal ranking.
-        let k2 = load("data", bl_settings())?
+        let k2 = load("fixtures/mini", bl_settings())?
         set_language(mut k2, .Ru)
         block_word(mut k2, "мама")
         assert bl_swipe_ru(mut k2, "мама")
@@ -148,14 +148,14 @@ test "blocked swipe candidate is removed from active picker variants" {
 
 test "blocked words are excluded from autocorrect and learning guard" {
     provide { std.sys.Host } {
-        let k = load("data", bl_settings())?
+        let k = load("fixtures/mini", bl_settings())?
         set_language(mut k, .Ru)
         insert_text(mut k, "веером")
         block_word(mut k, "вечером")
         let _ = tap_key(mut k, "space")
         assert text_of(k) == "веером "
 
-        let en = load("data", bl_settings())?
+        let en = load("fixtures/mini", bl_settings())?
         set_language(mut en, .En)
         en.settings.autocorrect = false
         block_word(mut en, "zxq")
@@ -182,7 +182,7 @@ test "blocked words are excluded from autocorrect and learning guard" {
 
 test "blocking purges user and learned words from both dictionaries and next-word learning" {
     provide { std.sys.Host } {
-        let k = load("data", bl_settings())?
+        let k = load("fixtures/mini", bl_settings())?
         set_language(mut k, .Ru)
         add_user_word(mut k, "фывапро")
         let _ = k.en_dict.add_user_word("фывапро", kb.dictionary.USER_MANUAL_WEIGHT, .None)
@@ -215,7 +215,7 @@ test "blocking purges user and learned words from both dictionaries and next-wor
 
 test "blocked persistence is canonical deterministic and refreshes stale rows" {
     provide { std.sys.Host } {
-        let k = load("data", bl_settings())?
+        let k = load("fixtures/mini", bl_settings())?
         block_word(mut k, "Яблоко")
         block_word(mut k, "слово")
         block_word(mut k, "СЛОВО")
@@ -229,8 +229,8 @@ test "blocked persistence is canonical deterministic and refreshes stale rows" {
 
         let state_a = "betterkb-state\t1\nblocked\t ВЕЧЕРОМ \nblocked\tвечером\nblocked\tЁлка\n"
         let state_b = "betterkb-state\t1\nblocked\tёлка\nblocked\tвечером\n"
-        let ka = load("data", bl_settings())?
-        let kb_ = load("data", bl_settings())?
+        let ka = load("fixtures/mini", bl_settings())?
+        let kb_ = load("fixtures/mini", bl_settings())?
         insert_text(mut ka, "веером")
         assert bl_has(ka.candidates, "вечером")
         assert kb.persist.apply(mut ka, state_a)
@@ -247,7 +247,7 @@ test "blocked persistence is canonical deterministic and refreshes stale rows" {
 
 test "blocking preserves rollback receipts and toggle events" {
     provide { std.sys.Host } {
-        let k = load("data", bl_settings())?
+        let k = load("fixtures/mini", bl_settings())?
         set_language(mut k, .Ru)
         insert_text(mut k, "веером")
         let _ = tap_key(mut k, "space")
@@ -258,7 +258,7 @@ test "blocking preserves rollback receipts and toggle events" {
         assert revert(mut k)
         assert text_of(k) == "веером "
 
-        let t = load("data", bl_settings())?
+        let t = load("fixtures/mini", bl_settings())?
         set_language(mut t, .Ru)
         assert toggle_user_word(mut t, "кызяка") == TOGGLE_LEARNED
         assert toggle_user_word(mut t, "кызяка") == TOGGLE_FORGOTTEN
