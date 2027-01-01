@@ -73,6 +73,7 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
     private Listener listener;
     private String lastText = "";
     private String lastLayoutKey = "";
+    private String lastThemeKey = "";
     private int themeIndex = 0;
     private static final long EMOJI_SEARCH_DEBOUNCE_MS = 0L;
 
@@ -283,15 +284,14 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
                 engine.setText(pendingText);
                 hasPendingText = false;
             }
-            engine.refresh();
             loadQuickActions();
-            emojiPanel.warmCatalog();
             lastText = engine.text();
             lastLayoutKey = engine.layoutKey();
             requestLayout();
             invalidate();
             notifyOneHandedChanged();
             if (DebugLog.isEnabled()) logPerf("keyboard ready " + engine.layout().keys.size() + " keys");
+            lastThemeKey = engine.theme().key;
             if (listener != null) listener.onThemeChanged(engine.theme());
         }
     }
@@ -443,21 +443,28 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
         kit.reloadFont(getContext());
         kit.reloadIconStyle(getContext());
         String savedTheme = prefs.getString("theme", "");
-        if (!savedTheme.isEmpty() && !engine.setTheme(savedTheme)) {
-            engine.setTheme("fresh");
-            rememberTheme();
+        if (!savedTheme.isEmpty() && !savedTheme.equals(engine.theme().key)) {
+            if (!engine.setTheme(savedTheme)) {
+                engine.setTheme("fresh");
+                rememberTheme();
+            }
         }
         String savedLang = prefs.getString("language", "");
-        if (!savedLang.isEmpty()) engine.setLanguage(savedLang);
+        if (!savedLang.isEmpty() && !savedLang.equals(engine.lang())) {
+            engine.setLanguage(savedLang);
+        }
         loadQuickActions();
-        emojiPanel.warmCatalog();
         emojiPanel.onReloadFromState();
         lastText = engine.text();
         lastLayoutKey = engine.layoutKey();
         requestLayout();
         invalidate();
         notifyOneHandedChanged();
-        if (listener != null) listener.onThemeChanged(engine.theme());
+        String themeKey = engine.theme().key;
+        if (!themeKey.equals(lastThemeKey)) {
+            lastThemeKey = themeKey;
+            if (listener != null) listener.onThemeChanged(engine.theme());
+        }
     }
 
     public Engine engine() {
@@ -575,6 +582,7 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
             DebugLog.i("betterkb.state", "ev=theme.change from=" + current + " to=" + engine.theme().key);
         }
         invalidate();
+        lastThemeKey = engine.theme().key;
         if (listener != null) listener.onThemeChanged(engine.theme());
         return engine.theme().name;
     }
@@ -589,6 +597,7 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
                 DebugMetrics.increment("state.theme.change");
                 DebugLog.i("betterkb.state", "ev=theme.change from=" + old + " to=" + engine.theme().key);
             }
+            lastThemeKey = engine.theme().key;
             if (listener != null) listener.onThemeChanged(engine.theme());
             invalidate();
         }

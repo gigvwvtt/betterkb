@@ -79,8 +79,11 @@ final class KeyboardRenderer {
         final float offsetLeft = view.contentLeft();
         final String dockSide = view.oneHandedSide();
         final boolean docked = !"off".equals(dockSide);
-        canvas.save();
-        if (offsetLeft != 0f) canvas.translate(offsetLeft, 0f);
+        final boolean translated = offsetLeft != 0f;
+        if (translated) {
+            canvas.save();
+            canvas.translate(offsetLeft, 0f);
+        }
 
         Engine engine = view.engine();
         Engine.Layout layout = engine.layout();
@@ -102,7 +105,6 @@ final class KeyboardRenderer {
             canvas.save();
             canvas.clipPath(dockPath);
         }
-        kit.fill.setShader(null);
         kit.fill.setColor(surface);
         canvas.drawRect(0, 0, width, height, kit.fill);
         Shader gradient = kit.backgroundGradient(theme, width, height, kbTop, surface);
@@ -169,7 +171,7 @@ final class KeyboardRenderer {
         if (dockPath != null) {
             drawOneHandedDockEdge(canvas, dockPath, theme, surface, darkSurface);
         }
-        canvas.restore();
+        if (translated) canvas.restore();
         long drawMs = elapsedMs(drawStart);
         if (DebugLog.isEnabled()) {
             DebugMetrics.increment("ui.draw.frames");

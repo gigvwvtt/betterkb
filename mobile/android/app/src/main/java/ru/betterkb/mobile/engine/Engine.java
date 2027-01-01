@@ -126,9 +126,6 @@ public final class Engine implements AutoCloseable {
         void onSwipeResult(boolean handled);
     }
 
-    private static final long CANDIDATE_DELAY_MS = 80L;
-    private static final long CANDIDATE_DELAY_FAST_MS = 160L;
-    private static final long FAST_TYPING_GAP_NS = 250_000_000L;
     private long lastInputNanos = 0L;
 
     private static Thread workerThread(String name, Runnable r) {
@@ -218,9 +215,7 @@ public final class Engine implements AutoCloseable {
 
     private void loadStateFile() {
         String saved = stateFile.read();
-        if (saved != null && nativeEngine.importState(saved)) {
-            refresh();
-        }
+        if (saved != null) nativeEngine.importState(saved);
     }
 
     private void scheduleSave() {
@@ -480,12 +475,12 @@ public final class Engine implements AutoCloseable {
         }
     }
 
-    private void scheduleCandidateRefresh() {
+    private void scheduleCandidateRefresh(boolean commit) {
         if (pendingCandidates != null) mainHandler.removeCallbacks(pendingCandidates);
         long now = System.nanoTime();
         long gap = lastInputNanos == 0L ? 0L : now - lastInputNanos;
         lastInputNanos = now;
-        long delay = gap < FAST_TYPING_GAP_NS ? CANDIDATE_DELAY_FAST_MS : CANDIDATE_DELAY_MS;
+        long delay = CandidateRefreshPolicy.delayMs(gap, commit);
         refreshGate.advance();
         candidateDirty = true;
         pendingCandidates = candidateTask;
@@ -533,7 +528,7 @@ public final class Engine implements AutoCloseable {
         boolean r = nativeEngine.slideTap(label, fromShift);
         long t1 = System.nanoTime();
         if (r) actFast();
-        if (r) scheduleCandidateRefresh();
+        if (r) scheduleCandidateRefresh(CandidateRefreshPolicy.isCommitLabel(label));
         long t2 = System.nanoTime();
         long nativeMs = (t1 - t0) / 1_000_000L;
         long actMs = (t2 - t1) / 1_000_000L;
@@ -550,7 +545,7 @@ public final class Engine implements AutoCloseable {
         boolean r = nativeEngine.tapDeferred(label, dx, dy);
         long t1 = System.nanoTime();
         if (r) actFast();
-        if (r) scheduleCandidateRefresh();
+        if (r) scheduleCandidateRefresh(CandidateRefreshPolicy.isCommitLabel(label));
         long t2 = System.nanoTime();
         long nativeMs = (t1 - t0) / 1_000_000L;
         long actMs = (t2 - t1) / 1_000_000L;
@@ -558,6 +553,24 @@ public final class Engine implements AutoCloseable {
             DebugLog.d(DebugLog.PERF_TAG, "engine.tap=" + label + " native=" + nativeMs + "ms act=" + actMs + "ms");
         }
         return r;
+    }
+
+    /** Applies persisted UI preferences in one native batch and a single refresh. */
+    boolean applyStartupPreferences(String theme, String language, boolean disableAutoCaps) {
+        if (!nativeEngine.isOpen()) return false;
+        boolean changed = false;
+        if (theme != null && !theme.isEmpty() && !theme.equals(state.theme.key)) {
+            changed |= nativeEngine.setTheme(theme);
+        }
+        if (language != null && !language.isEmpty() && !language.equals(state.lang)) {
+            bumpInput();
+            changed |= nativeEngine.setLanguage(language);
+        }
+        if (disableAutoCaps && !Boolean.FALSE.equals(state.settings.get("autoCapsBox"))) {
+            changed |= nativeEngine.setSetting("autoCapsBox", false);
+        }
+        if (changed) act();
+        return changed;
     }
 
     public boolean swipe(double[] xs, double[] ys, long durationMs) {
@@ -707,7 +720,7 @@ public final class Engine implements AutoCloseable {
         boolean r = nativeEngine.setTextDeferred(value == null ? "" : value);
         if (r) {
             actFastNoSave();
-            scheduleCandidateRefresh();
+            scheduleCandidateRefresh(false);
         }
         return r;
     }

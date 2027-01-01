@@ -66,12 +66,14 @@ final class CandidateStrip {
 
     void drawFeedback(Canvas canvas, KeyboardCanvas kit, float width, String feedbackText,
                       Engine.Theme theme, int surface, boolean darkSurface, float centerY) {
+        float size = 15f * kit.density;
         kit.textPaint.setTypeface(kit.keyFont);
-        kit.textPaint.setTextSize(15f * kit.density);
+        kit.textPaint.setTextSize(size);
         kit.textPaint.setTextAlign(android.graphics.Paint.Align.CENTER);
         kit.textPaint.setColor(ThemeRoles.candidateColor(
                 theme.selectedFg, theme.keyFg, surface, darkSurface));
-        kit.drawCentered(canvas, feedbackText, width / 2f, centerY, kit.textPaint);
+        float offset = kit.centerOffset(kit.keyFont, size);
+        kit.drawCentered(canvas, feedbackText, width / 2f, centerY, kit.textPaint, offset);
     }
 
     void draw(Canvas canvas, KeyboardCanvas kit, float width, Engine engine,
@@ -101,6 +103,10 @@ final class CandidateStrip {
             candidateAnimStart = now;
         }
         float animT = Math.min(1f, (now - candidateAnimStart) / (float) CANDIDATE_ANIM_MS);
+        if (candidates.isEmpty() && !hasFix) {
+            kit.textPaint.setAlpha(255);
+            return;
+        }
         if (animT < 1f) view.postInvalidateOnAnimation();
         int animAlpha = Math.round(0.45f * 255f + 0.55f * 255f * animT);
         if (colorTheme != theme || colorSurface != surface || colorDark != darkSurface) {
@@ -128,21 +134,26 @@ final class CandidateStrip {
             RectF r = candidateRects[slot];
             candidateTexts[slot] = text;
             r.set(leftX, top, leftX + slotW, bottom);
-            kit.textPaint.setTypeface(i == 1 ? kit.boldFont : kit.keyFont);
-            kit.textPaint.setTextSize(17f * density);
+            android.graphics.Typeface typeface = i == 1 ? kit.boldFont : kit.keyFont;
+            float textSize = 17f * density;
+            kit.textPaint.setTypeface(typeface);
+            kit.textPaint.setTextSize(textSize);
             kit.textPaint.setTextAlign(android.graphics.Paint.Align.CENTER);
             kit.textPaint.setColor(i == 1 ? selectedColor : suggestionColor);
             kit.textPaint.setAlpha(animAlpha);
             canvas.save();
             canvas.clipRect(r.left + 4f * density, r.top, r.right - 4f * density, r.bottom);
-            kit.drawCentered(canvas, text, r.centerX(), r.centerY(), kit.textPaint);
+            kit.drawCentered(canvas, text, r.centerX(), r.centerY(), kit.textPaint,
+                    kit.centerOffset(typeface, textSize));
             canvas.restore();
         }
         if (hasFix) {
             String fixLabel = animFixLabel;
+            float fixSize = 14f * density;
             kit.textPaint.setTypeface(kit.keyFont);
-            kit.textPaint.setTextSize(14f * density);
+            kit.textPaint.setTextSize(fixSize);
             kit.textPaint.setTextAlign(android.graphics.Paint.Align.LEFT);
+            float fixOffset = kit.centerOffset(kit.keyFont, fixSize);
             float tw = kit.textPaint.measureText(fixLabel);
             float cw = Math.min(tw + 20f * density, 180f * density);
             RectF r = contextFixRect;
@@ -155,7 +166,8 @@ final class CandidateStrip {
             kit.textPaint.setAlpha(animAlpha);
             canvas.save();
             canvas.clipRect(r.left + 6f * density, r.top, r.right - 6f * density, r.bottom);
-            kit.drawCenteredLeft(canvas, fixLabel, r.left + 10f * density, r.centerY(), kit.textPaint);
+            kit.drawCenteredLeft(canvas, fixLabel, r.left + 10f * density, r.centerY(),
+                    kit.textPaint, fixOffset);
             canvas.restore();
         }
         kit.textPaint.setAlpha(255);

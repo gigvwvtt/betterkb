@@ -76,7 +76,10 @@ final class EngineState {
             readSettings(o);
             JSONObject t = o.optJSONObject("theme");
             if (t != null) {
-                theme = Engine.Theme.fromJson(t);
+                String themeKey = t.optString("key", "");
+                if (themeKey.isEmpty() || theme == null || !themeKey.equals(theme.key)) {
+                    theme = Engine.Theme.fromJson(t);
+                }
             }
             parseContextFix(o);
             if (layoutFieldsChanged()) {

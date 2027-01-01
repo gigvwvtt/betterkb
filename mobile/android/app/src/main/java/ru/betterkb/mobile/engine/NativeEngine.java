@@ -9,13 +9,13 @@ public final class NativeEngine {
         System.loadLibrary("betterkb_jni");
     }
 
-    private long handle;
+    private volatile long handle;
 
     public NativeEngine(String dataDir, String language) {
         handle = nativeOpen(bytes(dataDir), bytes(language));
     }
 
-    public synchronized boolean isOpen() {
+    public boolean isOpen() {
         return handle != 0;
     }
 
