@@ -12,23 +12,12 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -38,76 +27,56 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.core.view.WindowCompat
+import kotlinx.coroutines.flow.collect
 import ru.betterkb.mobile.logging.DebugLogShare
-import ru.betterkb.mobile.settings.compose.AboutScreen
-import ru.betterkb.mobile.settings.compose.AppButtonStyle
-import ru.betterkb.mobile.settings.compose.AppearanceScreen
-import ru.betterkb.mobile.settings.compose.AppText
-import ru.betterkb.mobile.settings.compose.ChecklistCard
-import ru.betterkb.mobile.settings.compose.ConfirmDialog
-import ru.betterkb.mobile.settings.compose.DeveloperScreen
-import ru.betterkb.mobile.settings.compose.DictionaryScreen
-import ru.betterkb.mobile.settings.compose.EngineStatus
-import ru.betterkb.mobile.settings.compose.GesturesScreen
-import ru.betterkb.mobile.settings.compose.HelpScreen
-import ru.betterkb.mobile.settings.compose.HomeScreen
-import ru.betterkb.mobile.settings.compose.LanguageScreen
-import ru.betterkb.mobile.settings.compose.LicenseTextScreen
-import ru.betterkb.mobile.settings.compose.LicensesScreen
-import ru.betterkb.mobile.settings.compose.LoadingScreen
-import ru.betterkb.mobile.settings.compose.LocalPalette
-import ru.betterkb.mobile.settings.compose.PrecisionScreen
-import ru.betterkb.mobile.settings.compose.PreviewScreen
-import ru.betterkb.mobile.settings.compose.ProfileSwitchOverlay
-import ru.betterkb.mobile.settings.compose.QuickScreen
-import ru.betterkb.mobile.settings.compose.ReadinessModel
-import ru.betterkb.mobile.settings.compose.SettingsButton
-import ru.betterkb.mobile.settings.compose.SettingsEffect
-import ru.betterkb.mobile.settings.compose.SettingsIntent
-import ru.betterkb.mobile.settings.compose.SettingsScreen
-import ru.betterkb.mobile.settings.compose.SettingsTheme
-import ru.betterkb.mobile.settings.compose.SettingsTopBar
-import ru.betterkb.mobile.settings.compose.SettingsUiState
-import ru.betterkb.mobile.settings.compose.SettingsViewModel
-import ru.betterkb.mobile.settings.compose.ShareSheet
-import ru.betterkb.mobile.settings.compose.ShareWarningDialog
-import ru.betterkb.mobile.settings.compose.SoundScreen
-import ru.betterkb.mobile.settings.compose.TextScreen
+import ru.betterkb.mobile.settings.core.EngineStatus
+import ru.betterkb.mobile.settings.core.NavigationState
+import ru.betterkb.mobile.settings.core.SettingsScreen
+import ru.betterkb.mobile.settings.core.UiEffect
+import ru.betterkb.mobile.settings.core.ui.LoadingScreen
+import ru.betterkb.mobile.settings.core.ui.ProfileSwitchOverlay
+import ru.betterkb.mobile.settings.core.ui.SettingsTheme
+import ru.betterkb.mobile.settings.shell.AboutRoute
+import ru.betterkb.mobile.settings.shell.AppearanceRoute
+import ru.betterkb.mobile.settings.shell.DeveloperRoute
+import ru.betterkb.mobile.settings.shell.DictionaryRoute
+import ru.betterkb.mobile.settings.shell.EngineFailureRoute
+import ru.betterkb.mobile.settings.shell.GesturesRoute
+import ru.betterkb.mobile.settings.shell.HelpRoute
+import ru.betterkb.mobile.settings.shell.HomeRoute
+import ru.betterkb.mobile.settings.shell.LanguageRoute
+import ru.betterkb.mobile.settings.shell.LicenseTextRoute
+import ru.betterkb.mobile.settings.shell.LicensesRoute
+import ru.betterkb.mobile.settings.shell.PrecisionRoute
+import ru.betterkb.mobile.settings.shell.PreviewRoute
+import ru.betterkb.mobile.settings.shell.QuickRoute
+import ru.betterkb.mobile.settings.shell.SettingsShellViewModel
+import ru.betterkb.mobile.settings.shell.SoundRoute
+import ru.betterkb.mobile.settings.shell.TypingRoute
 import ru.betterkb.mobile.ui.UiDialogs
 
-/** Single Compose settings screen backed by the engine and SharedPreferences. */
+/** Single Compose settings entry backed by feature state holders. */
 class SettingsActivity : ComponentActivity() {
-    private val viewModel: SettingsViewModel by lazy {
-        ViewModelProvider(this).get(SettingsViewModel::class.java)
+    private val viewModel: SettingsShellViewModel by lazy {
+        ViewModelProvider(this)[SettingsShellViewModel::class.java]
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         intent?.getStringExtra(EXTRA_SCREEN)?.let { key ->
-            SettingsScreen.fromKey(key)?.let { screen ->
-                viewModel.onIntent(SettingsIntent.Navigate(screen))
-            }
+            SettingsScreen.fromKey(key)?.let { screen -> viewModel.navigate(screen) }
         }
         setContent {
-            val state by viewModel.state.collectAsState()
-            SettingsTheme(state.palette) {
-                ActivityContent(state, viewModel)
-            }
+            SettingsApp(viewModel)
         }
     }
 
@@ -118,16 +87,30 @@ class SettingsActivity : ComponentActivity() {
 }
 
 @Composable
-private fun ActivityContent(state: SettingsUiState, viewModel: SettingsViewModel) {
+private fun SettingsApp(viewModel: SettingsShellViewModel) {
+    val palette by viewModel.container.appearance.palette.collectAsState()
+    SettingsTheme(palette) {
+        ActivityContent(viewModel)
+    }
+}
+
+@Composable
+private fun ActivityContent(viewModel: SettingsShellViewModel) {
+    val container = viewModel.container
     val context = LocalContext.current
     val activity = context as? Activity
     val view = LocalView.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val nav by container.navigation.state.collectAsState()
+    val engineStatus by container.engineCoordinator.status.collectAsState()
+    val profileSwitching by container.developer.profileSwitching.collectAsState()
+    val palette = ru.betterkb.mobile.settings.core.ui.LocalPalette.current
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                viewModel.onIntent(SettingsIntent.RefreshSystemState)
+                container.home.onAction(
+                    ru.betterkb.mobile.settings.home.HomeAction.RefreshIme)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -135,159 +118,109 @@ private fun ActivityContent(state: SettingsUiState, viewModel: SettingsViewModel
     }
 
     LaunchedEffect(Unit) {
-        viewModel.effects.collect { effect ->
-            when (effect) {
-                SettingsEffect.Finish -> activity?.finish()
-                is SettingsEffect.Toast ->
-                    Toast.makeText(context, effect.text, Toast.LENGTH_SHORT).show()
-                is SettingsEffect.LaunchShare -> {
-                    val target = activity
-                    if (target == null) {
-                        Toast.makeText(context,
-                            context.getString(R.string.variant_final_share_launch_failed, "no_activity"),
-                            Toast.LENGTH_LONG).show()
-                    } else {
-                        val launch = DebugLogShare.launch(target, effect.result)
-                        if (!launch.ok) {
-                            Toast.makeText(context,
-                                context.getString(R.string.variant_final_share_launch_failed,
-                                    launch.error),
-                                Toast.LENGTH_LONG).show()
-                        }
-                    }
-                }
-                SettingsEffect.OpenImeSettings -> {
-                    try {
-                        context.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
-                    } catch (ex: Exception) {
-                        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE)
-                            as? InputMethodManager
-                        imm?.showInputMethodPicker()
-                    }
-                }
-                SettingsEffect.ShowImePicker -> {
-                    val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE)
-                        as? InputMethodManager
-                    imm?.showInputMethodPicker()
-                }
-                SettingsEffect.OpenDictionaryTransfer -> {
-                    UiDialogs.showDictionary(context, null)
-                }
-            }
+        container.effects.effects.collect { effect ->
+            handleEffect(context, activity, effect)
         }
     }
 
     SideEffect {
         val window = activity?.window ?: return@SideEffect
         val controller = WindowCompat.getInsetsController(window, view)
-        controller.isAppearanceLightStatusBars = !state.palette.dark
-        controller.isAppearanceLightNavigationBars = !state.palette.dark
+        controller.isAppearanceLightStatusBars = !palette.dark
+        controller.isAppearanceLightNavigationBars = !palette.dark
     }
 
     Box(
         Modifier.fillMaxSize()
-            .background(Color(state.palette.bg))
+            .background(Color(palette.bg))
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .imePadding()
     ) {
-        BackHandler(enabled = true) { viewModel.onIntent(SettingsIntent.Back) }
+        BackHandler(enabled = true) { viewModel.back() }
         when {
-            state.engineStatus == EngineStatus.LOADING -> LoadingScreen(state.palette)
-            state.engineStatus == EngineStatus.FAILED ->
-                EngineFailureScreen(state, viewModel::onIntent)
-            else -> ScreenHost(state, viewModel::onIntent)
+            engineStatus == EngineStatus.LOADING -> LoadingScreen(palette)
+            engineStatus == EngineStatus.FAILED -> EngineFailureRoute(viewModel)
+            else -> SettingsScreenHost(viewModel, nav)
         }
-        if (state.profileSwitching) ProfileSwitchOverlay(state.palette)
-        ConfirmDialog(state.confirm, viewModel::onIntent)
-        if (state.share.visible) ShareSheet(state, viewModel::onIntent)
-        if (state.share.warning != null) ShareWarningDialog(state, viewModel::onIntent)
+        if (profileSwitching) ProfileSwitchOverlay(palette)
+    }
+}
+
+private suspend fun handleEffect(
+    context: Context,
+    activity: Activity?,
+    effect: UiEffect
+) {
+    when (effect) {
+        UiEffect.Finish -> activity?.finish()
+        is UiEffect.Toast -> Toast.makeText(context, effect.text, Toast.LENGTH_SHORT).show()
+        is UiEffect.LaunchShare -> {
+            if (activity == null) {
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.variant_final_share_launch_failed, "no_activity"),
+                    Toast.LENGTH_LONG
+                ).show()
+            } else {
+                val launch = DebugLogShare.launch(activity, effect.result)
+                if (!launch.ok) {
+                    Toast.makeText(
+                        context,
+                        context.getString(
+                            R.string.variant_final_share_launch_failed, launch.error),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+        UiEffect.OpenImeSettings -> {
+            try {
+                context.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+            } catch (ex: Exception) {
+                val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE)
+                    as? InputMethodManager
+                imm?.showInputMethodPicker()
+            }
+        }
+        UiEffect.ShowImePicker -> {
+            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE)
+                as? InputMethodManager
+            imm?.showInputMethodPicker()
+        }
+        UiEffect.OpenDictionaryTransfer -> {
+            UiDialogs.showDictionary(context, null)
+        }
     }
 }
 
 @Composable
-private fun ScreenHost(state: SettingsUiState, onIntent: (SettingsIntent) -> Unit) {
+private fun SettingsScreenHost(
+    viewModel: SettingsShellViewModel,
+    nav: NavigationState
+) {
     val holder = rememberSaveableStateHolder()
-    val screen = state.currentScreen
+    val screen = nav.currentScreen
     val scopeKey = if (screen == SettingsScreen.LICENSE_TEXT)
-        "${screen.key}:${state.licenseAsset}" else screen.key
+        "${screen.key}:${nav.licenseAsset}" else screen.key
     holder.SaveableStateProvider(scopeKey) {
         when (screen) {
-            SettingsScreen.HOME -> HomeScreen(state, onIntent)
-            SettingsScreen.APPEARANCE -> AppearanceScreen(state, onIntent)
-            SettingsScreen.PREVIEW -> PreviewScreen(state, onIntent)
-            SettingsScreen.TEXT -> TextScreen(state, onIntent)
-            SettingsScreen.PRECISION -> PrecisionScreen(state, onIntent)
-            SettingsScreen.SOUND -> SoundScreen(state, onIntent)
-            SettingsScreen.LANGUAGE -> LanguageScreen(state, onIntent)
-            SettingsScreen.GESTURES -> GesturesScreen(state, onIntent)
-            SettingsScreen.DICTIONARY -> DictionaryScreen(state, onIntent)
-            SettingsScreen.QUICK -> QuickScreen(state, onIntent)
-            SettingsScreen.HELP -> HelpScreen(state, onIntent)
-            SettingsScreen.ABOUT -> AboutScreen(state, onIntent)
-            SettingsScreen.LICENSES -> LicensesScreen(state, onIntent)
-            SettingsScreen.LICENSE_TEXT -> LicenseTextScreen(state, onIntent)
+            SettingsScreen.HOME -> HomeRoute(viewModel, engineFailed = false)
+            SettingsScreen.APPEARANCE -> AppearanceRoute(viewModel)
+            SettingsScreen.PREVIEW -> PreviewRoute(viewModel)
+            SettingsScreen.TEXT -> TypingRoute(viewModel)
+            SettingsScreen.PRECISION -> PrecisionRoute(viewModel)
+            SettingsScreen.SOUND -> SoundRoute(viewModel)
+            SettingsScreen.LANGUAGE -> LanguageRoute(viewModel)
+            SettingsScreen.GESTURES -> GesturesRoute(viewModel)
+            SettingsScreen.DICTIONARY -> DictionaryRoute(viewModel)
+            SettingsScreen.QUICK -> QuickRoute(viewModel)
+            SettingsScreen.HELP -> HelpRoute(viewModel)
+            SettingsScreen.ABOUT -> AboutRoute(viewModel)
+            SettingsScreen.LICENSES -> LicensesRoute(viewModel)
+            SettingsScreen.LICENSE_TEXT -> LicenseTextRoute(viewModel)
             SettingsScreen.DEVELOPER ->
-                if (state.debug) DeveloperScreen(state, onIntent)
-                else HomeScreen(state, onIntent)
-        }
-    }
-}
-
-@Composable
-private fun EngineFailureScreen(state: SettingsUiState, onIntent: (SettingsIntent) -> Unit) {
-    val p = LocalPalette.current
-    val testFocus = remember { FocusRequester() }
-    val readiness = state.home.readiness(engineFailed = true)
-    Column(Modifier.fillMaxSize().background(Color(p.bg))) {
-        SettingsTopBar(
-            title = stringResource(R.string.variant_final_home_title),
-            showBack = false
-        )
-        Column(
-            Modifier.fillMaxSize().weight(1f).verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 28.dp)
-        ) {
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                    .background(Color(p.warnSoft))
-                    .border(1.dp, Color(p.line), RoundedCornerShape(12.dp))
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-            ) {
-                AppText("!", color = Color(p.warn), size = 13.sp,
-                    weight = FontWeight.Bold, modifier = Modifier.width(18.dp))
-                Spacer(Modifier.width(6.dp))
-                AppText(
-                    stringResource(R.string.variant_final_warn_engine_failed),
-                    color = Color(p.warn), size = 13.sp,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            Spacer(Modifier.height(4.dp))
-            AppText(
-                stringResource(R.string.variant_final_warn_engine_detail),
-                color = Color(p.muted), size = 12.5.sp, lineHeight = 16.sp,
-                modifier = Modifier.padding(top = 8.dp)
-            )
-            SettingsButton(
-                text = stringResource(R.string.variant_final_engine_retry),
-                style = AppButtonStyle.PRIMARY,
-                minHeight = 46.dp,
-                modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-                onClick = { onIntent(SettingsIntent.EngineRetry) }
-            )
-            Spacer(Modifier.height(6.dp))
-            ChecklistCard(
-                hasText = state.home.hasText,
-                enabled = state.home.enabled,
-                selected = state.home.imeSelected,
-                allDone = readiness.allStepsDone,
-                testText = state.home.testText,
-                testFocus = testFocus,
-                onIntent = onIntent,
-                onFocusTest = { testFocus.requestFocus() },
-                onTestChanged = { onIntent(SettingsIntent.HomeTestChanged(it)) }
-            )
+                if (viewModel.container.debug) DeveloperRoute(viewModel)
+                else HomeRoute(viewModel, engineFailed = false)
         }
     }
 }

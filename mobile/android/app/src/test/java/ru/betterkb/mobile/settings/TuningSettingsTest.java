@@ -8,7 +8,7 @@ import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
-import ru.betterkb.mobile.settings.compose.SettingsContent;
+import ru.betterkb.mobile.settings.tuning.TuningContent;
 
 import java.io.File;
 import java.io.IOException;
@@ -86,7 +86,7 @@ public class TuningSettingsTest {
     }
 
     private static Set<String> parseUiEngineToggles() {
-        return new HashSet<>(SettingsContent.INSTANCE.getTuningToggleKeys());
+        return new HashSet<>(TuningContent.INSTANCE.getTuningToggleKeys());
     }
 
     @Test
