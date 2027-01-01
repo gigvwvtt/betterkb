@@ -4985,12 +4985,12 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
             if (action == MotionEvent.ACTION_UP) {
                 int idx = e.findPointerIndex(pointerId);
                 float dx = idx >= 0 ? e.getX(idx) - downX : e.getX() - downX;
-                if (getParent() != null) getParent().allowInterceptTouchEvent(true);
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
                 finishDictDrag(dx);
                 return true;
             }
             if (action == MotionEvent.ACTION_CANCEL) {
-                if (getParent() != null) getParent().allowInterceptTouchEvent(true);
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
                 cancelDictDrag();
                 return true;
             }
