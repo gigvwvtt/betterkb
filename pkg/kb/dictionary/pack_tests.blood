@@ -186,9 +186,12 @@ test "pack file maps or snapshots through Fs and reports checksum" {
 }
 
 fn pack_parity_check(lang: kb.lang.Lang, text: str) fails { std.Malformed } {
-    let ref_d = load_text(lang, text.clone())
-    let bytes = generate_pack_bytes(lang, text)?
-    let d = load_pack_bytes(move bytes, lang)?
+    let ref_d = load_text(lang, text)
+    let d = match lang {
+        .Ru => load_file("data/public/ru_frequency.txt", .Ru)?,
+        .En => load_file("data/public/en_frequency.txt", .En)?,
+    }
+    assert d.is_packed()
     assert d.entries_len() == ref_d.entries_len()
     let i: u64 = 0
     while i < ref_d.entries_len() {

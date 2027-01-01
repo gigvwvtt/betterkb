@@ -10,7 +10,8 @@ font and morphology files:
 
 | APK assets | Source | Purpose |
 |---|---|---|
-| `assets/data/ru_frequency.txt`, `en_frequency.txt` | `data/public/` | Tab-separated frequency dictionaries (AOSP LatinIME, Apache-2.0) |
+| `assets/data/ru_frequency.txt`, `en_frequency.txt` | `data/public/` | Tab-separated frequency dictionaries (AOSP LatinIME, Apache-2.0); authoring and fallback source |
+| `assets/data/ru_frequency.bkdict`, `en_frequency.bkdict` | `data/public/` | Immutable BKD1 dictionary packs generated from the frequency text; loaded read-only with text fallback |
 | `assets/data/emojis.json`, `emoji_keywords.tsv`, `emoji_rules.tsv` | `data/public/` | Emoji catalog, keywords and authored Russian rules |
 | `assets/data/accents.tsv`, `extensions.tsv`, `languages.tsv`, `lang_packs.txt`, `ru_engine_junk.txt` | `data/public/` | Accent table, extension registry, language registry and junk tokens |
 | `assets/data/q6_ru.bin`, `q6_en.bin` | `data/public/q6/` | Q6 context models (Tatoeba CC BY 2.0 FR) |
@@ -33,7 +34,7 @@ copy non-public assets.
 |---|---|---|
 | `core` | `emoji_rules.tsv`, `themes.tsv`, `chameleon.tsv`, `extensions.tsv`, `ru_engine_junk.txt`, `languages.tsv`, `lang_packs.txt` | Startup |
 | `morphology` | `open_morphology/*` | Startup |
-| `dict_ru` / `dict_en` | `ru_frequency.txt` / `en_frequency.txt` | Startup for active language; before switching language |
+| `dict_ru` / `dict_en` | `ru_frequency.txt`, `ru_frequency.bkdict` / `en_frequency.txt`, `en_frequency.bkdict` | Startup for active language; before switching language |
 | `q6_ru` / `q6_en` | `q6_ru.bin` / `q6_en.bin` | Only when `context_model` is enabled for active/target language |
 | `emoji` | `emoji_keywords.tsv` | First emoji search |
 
@@ -71,7 +72,10 @@ order:
    no-op guard pack when absent.
 
 Frequency files may use space-separated `word count` or tab-separated
-`word<TAB>weight` lines.
+`word<TAB>weight` lines. The loader requests the sibling `*.bkdict` pack for a
+public frequency file first; a missing, corrupt, truncated or incompatible pack
+falls back to the text file and logs `ev=dict.pack.fallback` at debug level.
+The pack layout and loader contract are in `docs/dictionary-pack-format.md`.
 
 Public CI builds the debug and release APKs and checks the built APK asset list.
 The check fails if a required public/license asset is missing or if a known

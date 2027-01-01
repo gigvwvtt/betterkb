@@ -4,10 +4,6 @@ on:
   # Manual: regenerates the BKD1 dictionary packs from the checked-in public
   # frequency text and uploads them for review/commit.
   workflow_dispatch:
-  push:
-    branches: [perf/dict-binary-pack]
-    paths:
-      - '.github/workflows/dict-pack.yml'
 
 permissions: {}
 

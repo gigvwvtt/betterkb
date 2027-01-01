@@ -204,9 +204,17 @@ enabled, structured events flow through `kb.logging`:
 - `src=dictionary ev=dict.load` (debug) — `lang`, `gate=load`, result,
   `freq_mode=weight_u8_lut|raw_counts`, `code_mode=u8|u16|none`, entries,
   entry/word/code/mask/index/bucket/eligible/map/freq/other/total bytes,
-  `allocs_delta`, `heap_bytes_delta` and `elapsed_us` after a lazy dictionary
-  load; metrics `dictionary.retained_bytes` and `dictionary.load_ns`.
+  `packed`, `pack_bytes`, `mapped_bytes`, `allocs_delta`, `heap_bytes_delta`
+  and `elapsed_us` after a lazy dictionary load; metrics
+  `dictionary.retained_bytes` and `dictionary.load_ns`.
   Failure logs `src=loading ev=resource.load_failed` with `reason=io|malformed`.
+- `src=dictionary ev=dict.pack.load` (debug) — loaded a sibling BKD1 pack:
+  `lang`, `path`, `gate=pack`, `result=loaded`, `version`, `words`, `blocks`,
+  `bytes`, `mapped`, `checksum_ok` and `elapsed_us`. A rejected/missing pack
+  logs `src=dictionary ev=dict.pack.fallback` with `reason` from the pack loader
+  (`missing|io|bounds|bad_magic|unsupported_version|unsupported_flags|
+  bad_header_checksum|bad_checksum|malformed|unsupported_language|
+  unsupported_alphabet`) and the text fallback `result`.
 - `src=context_lm ev=q6.load` (debug) — existing load fields plus
   `retained_bytes`, `vocab_bytes`, `unigram_bytes`, `bigram_bytes`,
   `trigram_bytes`, `id_width`, `cost_width` and `vocab_restarts` for the
@@ -229,7 +237,11 @@ enabled, structured events flow through `kb.logging`:
 - `src=memory ev=memory.trim` (debug) — `gate=trim`, `emoji_released=true` when
   the emoji keyword index was loaded and cleared.
 - `src=memory ev=engine.memory` (debug) — `gate=cli`, active language, loaded
-  flags, dictionary/Q6/model bytes, RSS and heap counters.
+  flags, `dict_bytes`, `dict_mapped_bytes`, `q6_bytes`, `model_bytes`, RSS and
+  heap counters. `dict_bytes` is heap-retained dictionary storage (including the
+  flat pack buffer when not mapped); `dict_mapped_bytes` is the file-backed
+  mapping total, currently 0 while the flat loader snapshots packs into the
+  owned buffer.
 - `src=cli ev=load` in CLI sessions.
 
 The Android UI/touch layer routes its existing `betterkb.perf` strings

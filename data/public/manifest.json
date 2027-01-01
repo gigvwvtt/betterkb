@@ -36,7 +36,7 @@
   "generator": {
     "path": "pkg/kb/public_pack/generate.blood",
     "version": "1.0.0",
-    "sha256": "b1812cae194537ff36b4773a368a9eaa69af82e25f71552f2a634103dd5c581b",
+    "sha256": "b23035e1dbce5c8a00f093550f46a6fe85ddf8a3faa5b7bb2ddea10a7faa44ad",
     "language": "blood"
   },
   "sources": [
@@ -225,6 +225,23 @@
       "rows": 3963
     },
     {
+      "path": "data/public/en_frequency.bkdict",
+      "sha256": "042b58f447d82454ac03314394a5797a0d95160f6aca83ec74dce7d7ccc49a26",
+      "bytes": 8918142,
+      "format": "BKD1 immutable dictionary pack encoded from en_frequency.txt; deterministic little-endian layout with header and payload CRC-32C",
+      "license": "Apache-2.0",
+      "license_text": "data/licenses/public/Apache-2.0.txt",
+      "source_ids": [
+        "aosp_latinime_en",
+        "authored_betterkb"
+      ],
+      "attribution": "AOSP LatinIME English (US) combined wordlist, Apache-2.0; encoded by betterkb",
+      "changes": "base64/gzip decoded, parsed word/f/flags fields, dropped abbreviation, shortcut and not-a-word flags, lowercased, filtered to lowercase Latin letters, apostrophe and hyphen, kept maximum f per word, sorted by descending f then word; f is the AOSP dictionary weight (0..255), not a raw corpus count; encoded deterministically as BKD1 dictionary pack preserving entry ids and all index grids",
+      "generator": "pkg/kb/public_pack/generate.blood@1.0.0",
+      "rows": 154733,
+      "notice_text": "data/licenses/public/AOSP-LatinIME-NOTICE.txt"
+    },
+    {
       "path": "data/public/en_frequency.txt",
       "sha256": "8d690e5d7b1eb7a007e2e7fdf48fd0049aef25738d417fe5f53140d8265ed067",
       "bytes": 1947873,
@@ -301,6 +318,23 @@
       "rows": 7
     },
     {
+      "path": "data/public/ru_frequency.bkdict",
+      "sha256": "db65d330271ce326f1d96bfb588257622cb3f9eb6a4238eee195c997d9def0ad",
+      "bytes": 14876601,
+      "format": "BKD1 immutable dictionary pack encoded from ru_frequency.txt; deterministic little-endian layout with header and payload CRC-32C",
+      "license": "Apache-2.0",
+      "license_text": "data/licenses/public/Apache-2.0.txt",
+      "source_ids": [
+        "aosp_latinime_ru",
+        "authored_betterkb"
+      ],
+      "attribution": "AOSP LatinIME Russian combined wordlist, Apache-2.0; encoded by betterkb",
+      "changes": "base64/gzip decoded, parsed word/f/flags fields, dropped abbreviation, shortcut and not-a-word flags, lowercased, filtered to Russian letters and hyphen, kept maximum f per word, sorted by descending f then word; f is the AOSP dictionary weight (0..255), not a raw corpus count; encoded deterministically as BKD1 dictionary pack preserving entry ids and all index grids",
+      "generator": "pkg/kb/public_pack/generate.blood@1.0.0",
+      "rows": 219518,
+      "notice_text": "data/licenses/public/AOSP-LatinIME-NOTICE.txt"
+    },
+    {
       "path": "data/public/ru_frequency.txt",
       "sha256": "2b6789cee308502061635c0dc3692821e1755f953912a9b97b617d56db18138e",
       "bytes": 4828069,
@@ -343,8 +377,8 @@
     "extensions_rows": 6,
     "junk_rows": 7,
     "languages": 49,
-    "output_files": 11,
-    "output_bytes": 7002699,
+    "output_files": 13,
+    "output_bytes": 30797442,
     "license_files": 5,
     "license_bytes": 26261
   },
