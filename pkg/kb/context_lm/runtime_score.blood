@@ -171,12 +171,18 @@ priv fn rt_bigram_range(m: CompactModel, row: u64) -> Option<(u64, u64)> {
     if row + 1u64 >= br.offsets.len() {
         return .None
     }
-    let start = br.offsets[row].to_u64()
+    let mut_start = br.offsets[row].to_u64()
     let end = br.offsets[row + 1u64].to_u64()
-    if start > end || end > m.source.len() {
+    if br.v1_headers {
+        let bytes: [u8] = m.source.view_of()
+        let .Some(cp) = read_varint(bytes, mut_start) else { return .None }
+        let .Some(np) = read_varint(bytes, cp.1) else { return .None }
+        mut_start = np.1
+    }
+    if mut_start > end || end > m.source.len() {
         return .None
     }
-    .Some((start, end))
+    .Some((mut_start, end))
 }
 
 priv fn rt_bigram_find_cost(m: CompactModel, row: u64, word: u32) -> Option<u16> {

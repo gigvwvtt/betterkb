@@ -219,6 +219,7 @@ priv fn decode_runtime_sections(bytes: [u8], flags: u16, version: u16) -> Option
         let bi: u64 = 0
         let prev_bctx: u64 = 0
         while bi < bigram_count {
+            b_offsets.push(pos.to_u32())
             let .Some(cp) = read_varint(bytes, pos) else { return .None }
             let delta = cp.0
             pos = cp.1
@@ -243,7 +244,6 @@ priv fn decode_runtime_sections(bytes: [u8], flags: u16, version: u16) -> Option
                 return .None
             }
             compact_ids_push(mut b_contexts, ctx.to_u32())
-            b_offsets.push(pos.to_u32())
             let .Some(next_pos) = validate_v1_entries(bytes, pos, n, total_ids, sec_ends[3]) else { return .None }
             pos = next_pos
             mut_big_entries += n
@@ -257,6 +257,7 @@ priv fn decode_runtime_sections(bytes: [u8], flags: u16, version: u16) -> Option
         let bigram_rows = CompactBigramRows {
             contexts: b_contexts,
             offsets: b_offsets,
+            v1_headers: true,
             entry_count: mut_big_entries,
         }
 
@@ -470,6 +471,7 @@ priv fn decode_runtime_sections(bytes: [u8], flags: u16, version: u16) -> Option
     let bigram_rows = CompactBigramRows {
         contexts: b_contexts2,
         offsets: b_offsets2,
+        v1_headers: false,
         entry_count: big_entry_total,
     }
 

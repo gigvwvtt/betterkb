@@ -39,6 +39,7 @@ pub struct CompactVocab {
 pub struct CompactBigramRows {
     pub contexts: CompactIds,
     pub offsets: Vec<u32>,
+    pub v1_headers: bool,
     pub entry_count: u64,
 }
 
