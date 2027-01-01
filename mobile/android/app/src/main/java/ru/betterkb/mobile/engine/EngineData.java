@@ -225,9 +225,8 @@ public final class EngineData {
     private static String ensureRequest(Context app, Source source, EngineDataManifest manifest,
                                         Set<String> groups, String trigger, long startedNs) {
         File dir = publicDir(app);
-        StageResult result = stageInternal(dir, source, manifest, groups, version(app),
+        stageInternal(dir, source, manifest, groups, version(app),
                 trigger, PROFILE_PUBLIC, startedNs);
-        logStageResult(result);
         return dir.getAbsolutePath();
     }
 
@@ -386,9 +385,11 @@ public final class EngineData {
         long elapsedMs = Math.max(0L, (System.nanoTime() - startedNs) / 1_000_000L);
         String result = copied > 0 ? "copied" : "up_to_date";
         String groupList = String.join(",", requestedGroups);
-        return new StageResult(trigger, profile, groupList, selected.size(), copied, skipped,
-                copiedBytes, skippedBytes, staleRemoved, elapsedMs, result,
+        StageResult stageResult = new StageResult(trigger, profile, groupList, selected.size(),
+                copied, skipped, copiedBytes, skippedBytes, staleRemoved, elapsedMs, result,
                 stateRecovered || adopted > 0, markerWriteFailed);
+        logStageResult(stageResult);
+        return stageResult;
     }
 
     private static void copyVerified(File dir, Source source, EngineDataManifest.Entry entry,
