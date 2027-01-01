@@ -4,9 +4,23 @@ import java.nio.charset.StandardCharsets;
 
 /** Direct JNI binding to the Blood engine (libbetterkb_core.so). */
 public final class NativeEngine {
+    private static final long LOAD_NS;
+
     static {
+        long t0 = System.nanoTime();
         System.loadLibrary("betterkb_core");
         System.loadLibrary("betterkb_jni");
+        LOAD_NS = System.nanoTime() - t0;
+    }
+
+    /** Triggers class initialization and native library loading. */
+    public static void prepare() {
+        // Static initializer above loads betterkb_core and betterkb_jni.
+    }
+
+    /** Time spent in the static System.loadLibrary initializer. */
+    public static long loadMs() {
+        return LOAD_NS / 1_000_000L;
     }
 
     private volatile long handle;
@@ -28,6 +42,10 @@ public final class NativeEngine {
 
     public synchronized void trimMemory() {
         if (handle != 0) nativeTrimMemory(handle);
+    }
+
+    public synchronized boolean ensureQ6() {
+        return handle != 0 && nativeEnsureQ6(handle) != 0;
     }
 
     public synchronized boolean setLog(String level, long capacity) {
@@ -403,6 +421,8 @@ public final class NativeEngine {
     }
 
     private static native long nativeOpen(byte[] dataDir, byte[] lang);
+
+    private static native int nativeEnsureQ6(long handle);
 
     private static native void nativeClose(long handle);
     private static native void nativeTrimMemory(long handle);

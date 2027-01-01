@@ -7,24 +7,51 @@ namespace kb.keyboard
 //   keyword index and all auxiliary tables are parsed when present.
 // - `load_lazy` is the Android startup path: only the active language's
 //   dictionary and optional next-word model are parsed; the inactive language,
-//   the emoji keyword index and transient caches stay unloaded. Call
-//   `switch_language` (or `ensure_language`) before using another language and
-//   `ensure_emoji_index` before searching emoji. Failed lazy dictionary loads
-//   return `false` and keep the previous language active; optional files
-//   (next-word model, rules, themes, extensions, morphology, Q6) fall back
-//   safely when missing.
+//   the emoji keyword index, Q6 context models and transient caches stay
+//   unloaded. Call `switch_language` (or `ensure_language`) before using another
+//   language, `ensure_language_lazy` when only the active dictionary/model are
+//   needed, and `ensure_emoji_index` before searching emoji. Failed lazy
+//   dictionary loads return `false` and keep the previous language active;
+//   optional files (next-word model, rules, themes, extensions, morphology,
+//   Q6) fall back safely when missing.
 // - Optional BKLM v1 context models (`q6_ru.bin`, `q6_en.bin`) load on demand
 //   through `ensure_q6` (also attempted by `ensure_language` for the target
-//   language). `load_lazy` construction keeps them unloaded so missing or
-//   malformed files never gate startup. `load` matches the eager contract and
+//   language). `load_lazy` and `load_lazy_timed` keep them unloaded so missing
+//   or malformed files never gate startup; startup callers schedule
+//   `ensure_q6` after the handle is open. `load` matches the eager contract and
 //   attempts both languages; failure is non-fatal and leaves `None`.
+// - `load_lazy_timed` returns the startup phase timings used by the Android
+//   debug startup event; the default path returns only the Keyboard.
+
+/// Phase timings captured by `load_lazy_timed` for debug startup telemetry.
+pub struct LoadTimings {
+    pub total_us: u64
+    pub dict_us: u64
+    pub next_us: u64
+    pub config_us: u64
+    pub layout_us: u64
+    pub morph_us: u64
+    pub q6_us: u64
+    pub switch_us: u64
+    pub dict_gate: str
+    pub pack_status: str
+    pub dict_pack_bytes: u64
+    pub dict_words: u64
+}
 
 pub fn load(data_dir: str, settings: kb.settings.Settings) -> Keyboard needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
-    load_impl(data_dir, settings, false)?
+    let loaded = load_impl_timed(data_dir, settings, false)?
+    loaded.0
 }
 
 pub fn load_lazy(data_dir: str, settings: kb.settings.Settings) -> Keyboard needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
-    load_impl(data_dir, settings, true)?
+    let loaded = load_impl_timed(data_dir, settings, true)?
+    loaded.0
+}
+
+pub fn load_lazy_timed(data_dir: str, settings: kb.settings.Settings) -> (Keyboard, LoadTimings) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let loaded = load_impl_timed(data_dir, settings, true)?
+    loaded
 }
 
 priv fn file_exists(path: str) -> bool needs { std.sys.Fs } {
@@ -61,22 +88,78 @@ priv fn read_text_optional(path: str) -> str needs { std.sys.Fs } {
     }
 }
 
-priv fn load_impl(data_dir: str, settings: kb.settings.Settings, lazy_load: bool) -> Keyboard needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+priv struct StartupDict {
+    dict: kb.dictionary.Dict
+    gate: str
+    status: str
+    bytes: u64
+}
+
+priv fn dict_gate_name(pack_status: str) -> str {
+    if pack_status == "loaded" {
+        "pack"
+    } else if pack_status == "missing" {
+        "text"
+    } else {
+        "text_fallback"
+    }
+}
+
+priv fn load_dict_for_startup(path: str, lang: kb.lang.Lang) -> StartupDict needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let outcome = load_dict_checked(path, lang)
+    let status = outcome.pack_status.clone()
+    let gate = dict_gate_name(status.clone())
+    let bytes = outcome.pack_bytes
+    let dict = match outcome.dict {
+        .Some(v) => v,
+        .None => kb.dictionary.load_file(path, lang)?,
+    }
+    StartupDict {
+        dict: dict,
+        gate: gate,
+        status: status,
+        bytes: bytes,
+    }
+}
+
+priv fn load_impl_timed(data_dir: str, settings: kb.settings.Settings, lazy_load: bool) -> (Keyboard, LoadTimings) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let t_start = std.perf.now_ns()
     let lang = kb.lang.parse_code(settings.language) ?? .Ru
     let load_ru_dict = !lazy_load || lang == .Ru
     let load_en_dict = !lazy_load || lang == .En
     let ru_dict_path = pick_data_file(data_dir, "ru_frequency.txt", "ru_swipe_frequency.txt")
     let en_dict_path = pick_data_file(data_dir, "en_frequency.txt", "en_50k.txt")
+    let dict_gate = "missing"
+    let pack_status = "missing"
+    let dict_pack_bytes = 0u64
+    let dict_words = 0u64
     let ru_dict = if load_ru_dict {
-        kb.dictionary.load_file(ru_dict_path, .Ru)?
+        let sd = load_dict_for_startup(ru_dict_path, .Ru)?
+        let w = sd.dict.entries_len()
+        if lang == .Ru {
+            dict_gate = sd.gate.clone()
+            pack_status = sd.status.clone()
+            dict_pack_bytes = sd.bytes
+            dict_words = w
+        }
+        sd.dict
     } else {
         kb.dictionary.new(.Ru)
     }
     let en_dict = if load_en_dict {
-        kb.dictionary.load_file(en_dict_path, .En)?
+        let sd = load_dict_for_startup(en_dict_path, .En)?
+        let w = sd.dict.entries_len()
+        if lang == .En {
+            dict_gate = sd.gate.clone()
+            pack_status = sd.status.clone()
+            dict_pack_bytes = sd.bytes
+            dict_words = w
+        }
+        sd.dict
     } else {
         kb.dictionary.new(.En)
     }
+    let t_dict = std.perf.now_ns()
     let load_ru_model = !lazy_load || lang == .Ru
     let load_en_model = !lazy_load || lang == .En
     let ru_next = if load_ru_model {
@@ -92,6 +175,7 @@ priv fn load_impl(data_dir: str, settings: kb.settings.Settings, lazy_load: bool
     }
     let ru_model_loaded = load_ru_model
     let en_model_loaded = load_en_model
+    let t_next = std.perf.now_ns()
     let rules_text = read_text_optional(std.path.join(data_dir, "emoji_rules.tsv"))
     let emoji_rules = kb.emoji.load_rules(rules_text)
     let emoji_index_loaded = !lazy_load
@@ -110,6 +194,7 @@ priv fn load_impl(data_dir: str, settings: kb.settings.Settings, lazy_load: bool
     let junk_text = read_text_optional(std.path.join(data_dir, "ru_engine_junk.txt"))
     let blocked = kb.blocked.new_blocked()
     blocked.set_junk(junk_text)
+    let t_config = std.perf.now_ns()
     let ru_keys = kb.layout.layout(.Ru)
     let en_keys = kb.layout.layout(.En)
     let ru_swipe = kb.swipe.layout_from_keys(ru_keys.keys.view_of(), kb.text.RU_ALPHABET)
@@ -119,7 +204,9 @@ priv fn load_impl(data_dir: str, settings: kb.settings.Settings, lazy_load: bool
     let _ = active_extensions.add(extension_reg, "extension_key_numbers")
     let _ = active_extensions.add(extension_reg, "extension_key_editor")
     let _ = active_extensions.add(extension_reg, "extension_key_launcher")
+    let t_layout = std.perf.now_ns()
     let morph = kb.morphology.load_pack(std.path.join(data_dir, "open_morphology"))
+    let t_morph = std.perf.now_ns()
     let k = Keyboard {
         settings: settings.clone(),
         tuning: kb.keyboard.default_tuning_config(),
@@ -197,11 +284,27 @@ priv fn load_impl(data_dir: str, settings: kb.settings.Settings, lazy_load: bool
         en_dict_loaded: load_en_dict,
         emoji_index_loaded: emoji_index_loaded,
     }
+    let q6_start = std.perf.now_ns()
     if !lazy_load {
         let _ = ensure_q6(mut k, .Ru)
         let _ = ensure_q6(mut k, .En)
     }
-    k
+    let t_end = std.perf.now_ns()
+    let timings = LoadTimings {
+        total_us: (t_end - t_start) / 1000u64,
+        dict_us: (t_dict - t_start) / 1000u64,
+        next_us: (t_next - t_dict) / 1000u64,
+        config_us: (t_config - t_next) / 1000u64,
+        layout_us: (t_layout - t_config) / 1000u64,
+        morph_us: (t_morph - t_layout) / 1000u64,
+        q6_us: if lazy_load { 0u64 } else { (t_end - q6_start) / 1000u64 },
+        switch_us: 0u64,
+        dict_gate: dict_gate,
+        pack_status: pack_status,
+        dict_pack_bytes: dict_pack_bytes,
+        dict_words: dict_words,
+    }
+    (k, timings)
 }
 
 priv fn log_load_fail(mut k: Keyboard, resource: str, lang: kb.lang.Lang, reason: str) {
@@ -433,14 +536,25 @@ pub fn ensure_next_model(mut k: Keyboard, lang: kb.lang.Lang) needs { std.sys.Fs
     let _ = load_next_model(mut k, lang)
 }
 
-/// Load the dictionary and optional next-word/Q6 models for a language without
-/// changing the active language. Returns false only when the dictionary is
-/// unavailable; missing optional models never fail the language switch.
-pub fn ensure_language(mut k: Keyboard, lang: kb.lang.Lang) -> bool needs { std.sys.Fs } {
+/// Load the dictionary and optional next-word model for a language without
+/// changing the active language or loading Q6. Returns false only when the
+/// dictionary is unavailable. Used by startup state import so Q6 can load on a
+/// background worker after the handle is open.
+pub fn ensure_language_lazy(mut k: Keyboard, lang: kb.lang.Lang) -> bool needs { std.sys.Fs } {
     if !ensure_dict(mut k, lang) {
         return false
     }
     let _ = load_next_model(mut k, lang)
+    true
+}
+
+/// Load the dictionary and optional next-word/Q6 models for a language without
+/// changing the active language. Returns false only when the dictionary is
+/// unavailable; missing optional models never fail the language switch.
+pub fn ensure_language(mut k: Keyboard, lang: kb.lang.Lang) -> bool needs { std.sys.Fs } {
+    if !ensure_language_lazy(mut k, lang) {
+        return false
+    }
     let _ = ensure_q6(mut k, lang)
     true
 }

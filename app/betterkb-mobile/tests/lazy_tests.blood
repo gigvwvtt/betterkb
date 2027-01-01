@@ -42,3 +42,11 @@ test "bkb import state verifies active lazy language resources" {
     assert bkb_tap(h, "h") == 1u64
     bkb_close(h)
 }
+
+test "bkb ensure q6 reports absent model without breaking the handle" {
+    let h = bkb_open("fixtures/mini", "ru")
+    assert h != 0u64
+    assert bkb_ensure_q6(h) == 0u64
+    assert bkb_tap(h, "п") == 1u64
+    bkb_close(h)
+}

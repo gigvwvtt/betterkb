@@ -35,17 +35,24 @@ copy non-public assets.
 | `core` | `emoji_rules.tsv`, `themes.tsv`, `chameleon.tsv`, `extensions.tsv`, `ru_engine_junk.txt`, `languages.tsv`, `lang_packs.txt` | Startup |
 | `morphology` | `open_morphology/*` | Startup |
 | `dict_ru` / `dict_en` | `ru_frequency.txt`, `ru_frequency.bkdict` / `en_frequency.txt`, `en_frequency.bkdict` | Startup for active language; before switching language |
-| `q6_ru` / `q6_en` | `q6_ru.bin` / `q6_en.bin` | Only when `context_model` is enabled for active/target language |
+| `q6_ru` / `q6_en` | `q6_ru.bin` / `q6_en.bin` | Background `startup_q6` warmup after open when `context_model` is enabled; before switching language; after enabling `context_model` |
 | `emoji` | `emoji_keywords.tsv` | First emoji search |
 
 `EngineHolder` reads the persisted language and `context_model` from the top
-of `state.txt` before native open. `Engine.setLanguage`/`toggleLanguage` stage
-the target dictionary and optional Q6 file before calling the native switch.
-Enabling `context_model` stages Q6 and reopens the native handle with the
-exported state so the model loads without an app restart. `Engine.emojiSearch`
-stages the emoji keyword index before calling `bkb_emoji_search`.
-`EngineData.ensure(Context)` remains a full-pack compatibility entry point
-used by instrumentation tests.
+of `state.txt` before native open. `EngineData.ensureForStartup` stages only
+`core`, `morphology` and the active dictionary (plus the persisted state
+language dictionary when it differs). Q6 stays off the open critical path:
+`bkb_open` uses `load_lazy_timed` without parsing Q6, and `Engine` queues a
+background warmup after startup preferences that stages the active Q6 group
+(`trigger=startup_q6`) and calls `bkb_ensure_q6`. Missing or malformed Q6 files
+remain non-fatal and leave the non-Q6 prediction path active.
+`Engine.setLanguage`/`toggleLanguage` still stage the target dictionary and
+optional Q6 file before calling the native switch. Enabling `context_model`
+stages Q6 and reopens the native handle with the exported state; the reopened
+handle loads Q6 synchronously before activation so the toggle is applied
+immediately. `Engine.emojiSearch` stages the emoji keyword index before
+calling `bkb_emoji_search`. `EngineData.ensure(Context)` remains a full-pack
+compatibility entry point used by instrumentation tests.
 
 Each staged file is written to `<file>.tmp`, verified against the manifest
 size and SHA-256, and atomically renamed. The installed `.staged` marker
@@ -197,19 +204,24 @@ Stable keys:
 
 - `ev=profile.resolve profile=<public|private> requested=<...> source=<release_forced|intent|env|pref|default> fallback=<true|false> reason=<ok|debug_only|private_dir_missing|private_incomplete|invalid_requested|engine_open_failed>`
 - `ev=profile.switch requested=<...> profile=<...> source=... fallback=... reason=...`
-- `ev=data.stage trigger=<startup|language|context_model|emoji|full> profile=public groups=<comma-separated> requested=<n> copied=<n> skipped=<n> copied_bytes=<n> skipped_bytes=<n> stale_removed=<n> state=<ok|recovered> marker=<ok|write_failed> elapsed_ms=<n> result=<copied|up_to_date>`
+- `ev=data.stage trigger=<startup|startup_q6|language|context_model|emoji|full> profile=public groups=<comma-separated> requested=<n> copied=<n> skipped=<n> copied_bytes=<n> skipped_bytes=<n> stale_removed=<n> state=<ok|recovered> marker=<ok|write_failed> manifest_ms=<n> state_ms=<n> copy_ms=<n> marker_ms=<n> elapsed_ms=<n> result=<copied|up_to_date>`
 - `ev=data.stage_failed trigger=<...> profile=<...> [file=<public asset path>] reason=<manifest_missing|manifest_invalid|group_missing|dir_create_failed|source_missing|copy_failed|size_mismatch|hash_mismatch|rename_failed> elapsed_ms=<n>`
 - Debug metrics: `data.profile.public`, `data.profile.private`,
   `data.profile.fallback`, `data.profile.switch`, `data.stage_ms`,
-  `data.stage.requested`, `data.stage.copied`, `data.stage.skipped`,
-  `data.stage.bytes_copied`, `data.stage.bytes_skipped`,
-  `data.stage.result.copied`, `data.stage.result.up_to_date`,
-  `data.stage.state_recovered`, `data.stage.marker_write_failed`,
-  `data.stage.failure`, `data.stage.fail.<reason>`, `data.stage.blocked`,
+  `data.stage.manifest_ms`, `data.stage.state_ms`, `data.stage.copy_ms`,
+  `data.stage.marker_ms`, `data.stage.requested`, `data.stage.copied`,
+  `data.stage.skipped`, `data.stage.bytes_copied`,
+  `data.stage.bytes_skipped`, `data.stage.result.copied`,
+  `data.stage.result.up_to_date`, `data.stage.state_recovered`,
+  `data.stage.marker_write_failed`, `data.stage.failure`,
+  `data.stage.fail.<reason>`, `data.stage.blocked`,
   `engine.reopen.context_model`, `engine.reopen.failed`,
   `engine.reopen_ms`.
 - `betterkb.perf` logs `engine.reopen reason=context_model active=<ru|en>
-  ms=<n>` when enabling `context_model` reloads the native handle.
+  ms=<n>` when enabling `context_model` reloads the native handle,
+  `engine init native=..ms state=..ms refresh=..ms lib=..ms lib_wait=..ms`,
+  `engine q6 load active=<ru|en> ms=<n> result=<loaded|unavailable>`, and
+  `engine trim active=<ru|en> ms=<n>`.
   Logs contain only public asset names, group names, counts, sizes and
   reasons; no raw user text or secrets.
 

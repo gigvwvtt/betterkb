@@ -83,6 +83,25 @@ Q6 checked flag. Failed switches still leave the previous language untouched.
 `trim_memory` keeps its existing active-language behavior and also releases the
 emoji index.
 
+### Startup staging, Q6 deferral and allocator trim
+
+- Android startup stages only `core`, `morphology` and the active dictionary
+  before `bkb_open`; active-language Q6 staging (`trigger=startup_q6`) and
+  model parsing run on a background warmup after the handle opens and startup
+  preferences apply. State import uses `ensure_language_lazy` (dictionary and
+  next-word only). Language switches and enabling `context_model` still load
+  Q6 synchronously so their behavior is unchanged.
+- JNI `nativeTrimMemory` and `nativeClose` call `mallopt(M_PURGE, 0)` on
+  Android (glibc fallback `malloc_trim(0)`) after `bkb_trim_memory` /
+  `bkb_close`, returning freed allocator pages to the OS. Active-language
+  retention, user words, learned pairs and `state.txt` are unchanged.
+- Debug diagnostics: `ev=data.stage` includes `manifest_ms`, `state_ms`,
+  `copy_ms` and `marker_ms`; `EngineHolder open` includes
+  `profile_ms`/`hints_ms`/`stage_ms`/`engine_ms`; engine init splits
+  `engine.init_library_ms`/`engine.init_library_wait_ms` and
+  `engine.init_q6_ms`; trim emits `engine trim active=<lang> ms=<n>` with
+  `engine.trim_ms`. All are debug-only and bounded.
+
 ### Source-image Q6 runtime storage
 
 BKLM v1/v2 files and their hashes stay unchanged. The runtime validates each

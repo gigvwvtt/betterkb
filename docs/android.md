@@ -132,15 +132,18 @@ adb shell ime reset
 - **Следующее слово**: публичные Q6-модели (`q6_ru.bin`, `q6_en.bin`) и
   частотные словари из публичного пака; при отсутствии опциональных файлов
   движок безопасно откатывается на изученные пары и n-граммы. При старте
-  (`load_lazy`) читаются только словарь и модель активного языка; неактивный
+  (`load_lazy_timed`) читаются только словарь и next-word модель активного
+  языка; Q6 не читается до открытия handle, а догружается фоновой задачей
+  `startup_q6` после открытия и применения стартовых настроек. Неактивный
   словарь, вторая модель и emoji-индекс подгружаются синхронно при
   переключении/поиске эмодзи. Успешное переключение сразу выгружает словарь,
   next-word и Q6 прежнего языка, сохраняя пользовательские слова и выученные
   пары. Ошибка загрузки обязательного словаря возвращает ошибку и не меняет
   активный язык. `trim_memory`/`onTrimMemory` выгружает неактивные словарь и
-  модель, emoji-индекс и кэш истории, сохраняя пользовательские слова,
-  выученные пары и `state.txt`; всё выгруженное перезагружается по требованию.
-  Подробности о публичных данных, debug-профилях и лицензиях:
+  модель, emoji-индекс и кэш истории и возвращает освобождённые native-страницы
+  ОС (`mallopt(M_PURGE, 0)`), сохраняя пользовательские слова, выученные пары и
+  `state.txt`; всё выгруженное перезагружается по требованию. Подробности о
+  публичных данных, debug-профилях и лицензиях:
   [android-public-data.md](android-public-data.md), модель памяти и оценки:
   [memory-architecture.md](memory-architecture.md).
 - **Вертикальные флики**:
@@ -321,8 +324,9 @@ C ABI (`app/betterkb-mobile`): `bkb_open`, `bkb_close`, `bkb_state`,
 `bkb_toggle_word`, `bkb_toggle_current_word`, `bkb_toggle_candidate_word`,
 `bkb_revert`, `bkb_accept_context_fix`, `bkb_set_lang`, `bkb_toggle_lang`,
 `bkb_set_text`, `bkb_set_text_deferred`, `bkb_set_shift`, `bkb_set_theme`,
-`bkb_export_state`, `bkb_import_state`, `bkb_trim_memory`, а также функции
-редактора, буфера, словаря, эмодзи, лаунчера и расширений. Состояние и
+`bkb_export_state`, `bkb_import_state`, `bkb_trim_memory`, `bkb_ensure_q6`, а
+также функции редактора, буфера, словаря, эмодзи, лаунчера и расширений.
+Состояние и
 раскладка передаются как JSON в буфер; быстрый путь тапа получает
 `bkb_fast_delta`, который присылает текст префиксной дельтой от прошлого
 снимка UI. Состояние движка живёт в handle (`std.hot.box_*`), поток JNI
@@ -335,11 +339,15 @@ C ABI (`app/betterkb-mobile`): `bkb_open`, `bkb_close`, `bkb_state`,
 дописывает `assets/data/engine_manifest.tsv` с группами `core`, `morphology`,
 `dict_ru`, `dict_en`, `q6_ru`, `q6_en`, `emoji`, размерами и SHA-256
 файлов. При запуске `EngineHolder` читает `state.txt` и вызывает
-`EngineData.ensureForStartup()`: копируются `core`, `morphology`, словарь
-активного языка и `q6_<lang>.bin` только при включённой `context_model`.
+`EngineData.ensureForStartup()`: копируются только `core`, `morphology` и
+словарь активного языка (и сохранённого языка состояния, если он отличается).
+`q6_<lang>.bin` при включённой `context_model` копируется фоновой задачей
+`startup_q6` после открытия handle и применения стартовых настроек, затем
+вызывается `bkb_ensure_q6`; отсутствие или повреждение Q6 не ломает старт.
 `emoji_keywords.tsv` догружается при первом поиске эмодзи, а `q6_<lang>.bin`
 для другого языка или после включения `context_model` копируется перед
-сменой языка/пересозданием нативного handle. Установленный маркер
+сменой языка/пересозданием нативного handle (при включении флага handle
+пересоздаётся с синхронной загрузкой Q6). Установленный маркер
 `filesDir/engine-data/.staged` хранит версию и per-file размеры/SHA-256:
 обновление APK перезаписывает только отсутствующие или изменённые файлы,
 сохраняет остальные и удаляет legacy-имена; запись идёт через временный файл
@@ -369,12 +377,22 @@ Java-слоем из активного профиля (assets или внешн
   выполняется асинхронно, сохранение состояния уходит в `betterkb-io`.
 - `BetterKbService` и `SettingsActivity` не блокируют main на стартовой
   распаковке данных и открытии движка: `EngineData.ensureForStartup()`/`bkb_open`
-  (ленивый) идут в `betterkb-init`, UI получает движок через `whenReady`;
-  смена языка, включение `context_model` и первый поиск эмодзи догружают
-  только нужные группы перед соответствующим нативным вызовом; `onTrimMemory` при
+  (ленивый, без Q6) идут в `betterkb-init`, UI получает движок через
+  `whenReady`. Пока идёт разрешение профиля и распаковка, отдельный поток
+  предзагружает native-библиотеку (`NativeEngine.prepare()`); Q6 активного
+  языка копируется и загружается фоновой задачей `startup_q6` с
+  generation-защитой от устаревшего языка. Смена языка, включение
+  `context_model` и первый поиск эмодзи догружают только нужные группы перед
+  соответствующим нативным вызовом; `onTrimMemory` при
   `TRIM_MEMORY_COMPLETE` пишет состояние через `flushStateAsync()`. Cold open
-  измеряется метриками `engine.cold_open_ms`/`engine.cold_data_ms` и
-  instrumentation-сценарием `engine_cold_open_ru` в `EngineBridgeBenchTest`.
+  измеряется метриками `engine.cold_open_ms`, `engine.cold_data_ms`,
+  `engine.cold_profile_ms`, `engine.cold_hints_ms`, `engine.cold_stage_ms`,
+  `engine.cold_engine_ms`, `engine.init_library_ms`,
+  `engine.init_library_wait_ms`, `engine.init_q6_ms`, `engine.init_q6.loaded`/
+  `unavailable`, `engine.trim_ms` и instrumentation-сценарием
+  `engine_cold_open_ru` в `EngineBridgeBenchTest`; подробности полей логов и
+  событий в [logging.md](logging.md) и
+  [android-public-data.md](android-public-data.md).
 
 ## Отладка
 
@@ -440,7 +458,10 @@ debug APK; обёртка сама запускает `DebugActivity` через
 
 Логи производительности пишутся с тегом `betterkb.perf`:
 `candidates bg=..ms refresh=..ms ...`, `flick ...`, `swipe trace=...`,
-`twoFinger ...`, `EngineHolder open ..ms data=..ms`, `engine.tap=... native=..ms act=..ms`.
+`twoFinger ...`, `EngineHolder open ..ms data=..ms profile=.. profile_ms=.. hints_ms=.. stage_ms=.. engine_ms=..`,
+`engine init native=..ms state=..ms refresh=..ms lib=..ms lib_wait=..ms`,
+`engine q6 load active=.. ms=.. result=..`, `engine trim active=.. ms=..`,
+`engine.tap=... native=..ms act=..ms`.
 
 В debug-сборке structured-логи дополнительно пишутся в приватный файл
 `files/logs/betterkb-perf-YYYY-MM-DD.log` (2 МиБ на файл, ротация до 5 файлов,

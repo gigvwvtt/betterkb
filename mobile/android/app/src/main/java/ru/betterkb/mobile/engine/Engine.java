@@ -19,6 +19,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 import ru.betterkb.mobile.BuildConfig;
 import ru.betterkb.mobile.logging.DebugLog;
@@ -136,6 +137,7 @@ public final class Engine implements AutoCloseable {
     private Runnable pendingCandidates;
     private final SuggestionRefreshGate refreshGate = new SuggestionRefreshGate();
     private final AtomicInteger inputGen = new AtomicInteger();
+    private final AtomicLong warmupGen = new AtomicLong();
     public interface SwipeCallback {
         void onSwipeResult(boolean handled);
     }
@@ -178,6 +180,9 @@ public final class Engine implements AutoCloseable {
         Context app = context == null ? null : context.getApplicationContext();
         this.appContext = app != null ? app : context;
         stateFile = new EngineStateFile(new File(dataDir, "state.txt"));
+        long tLib0 = System.nanoTime();
+        NativeEngine.prepare();
+        long tLib1 = System.nanoTime();
         long t0 = System.nanoTime();
         nativeEngine = new NativeEngine(dataDir, language);
         if (DebugLog.isEnabled()) nativeEngine.setLog("debug", 1024);
@@ -217,16 +222,22 @@ public final class Engine implements AutoCloseable {
             refresh();
             long t3 = System.nanoTime();
             if (DebugLog.isEnabled()) {
+                long libMs = NativeEngine.loadMs();
+                long libWaitMs = (tLib1 - tLib0) / 1_000_000L;
                 long nativeMs = (t1 - t0) / 1_000_000L;
                 long stateMs = (t2 - t1) / 1_000_000L;
                 long refreshMs = (t3 - t2) / 1_000_000L;
+                DebugMetrics.observe("engine.init_library_ms", libMs);
+                DebugMetrics.observe("engine.init_library_wait_ms", libWaitMs);
                 DebugMetrics.observe("engine.init_native_ms", nativeMs);
                 DebugMetrics.observe("engine.init_state_ms", stateMs);
                 DebugMetrics.observe("engine.init_refresh_ms", refreshMs);
-                DebugMetrics.observe("engine.init_total_ms", nativeMs + stateMs + refreshMs);
+                DebugMetrics.observe("engine.init_total_ms",
+                        libMs + nativeMs + stateMs + refreshMs);
                 DebugLog.d(DebugLog.PERF_TAG, "engine init native=" + nativeMs
                         + "ms state=" + stateMs
-                        + "ms refresh=" + refreshMs + "ms");
+                        + "ms refresh=" + refreshMs + "ms lib=" + libMs
+                        + "ms lib_wait=" + libWaitMs + "ms");
             }
             candidateExecutor.execute(() -> {
                 if (nativeEngine.isOpen()) nativeEngine.fastStateJson();
@@ -234,7 +245,49 @@ public final class Engine implements AutoCloseable {
             swipeExecutor.execute(() -> {
                 if (nativeEngine.isOpen()) nativeEngine.fastStateJson();
             });
+            if (appContext == null) {
+                scheduleContextModelWarmup(state.lang == null || state.lang.isEmpty()
+                        ? language : state.lang);
+            }
         }
+    }
+
+    void startContextModelWarmup(String language) {
+        scheduleContextModelWarmup(language);
+    }
+
+    private boolean stagesPublicData() {
+        if (appContext == null || dataDir == null) return false;
+        return dataDir.equals(EngineData.publicDir(appContext).getAbsolutePath());
+    }
+
+    private void scheduleContextModelWarmup(String language) {
+        if (!contextModelEnabled()) return;
+        final long gen = warmupGen.incrementAndGet();
+        final String active = EngineData.runtimeLanguage(language);
+        workerThread("betterkb-q6", () -> {
+            if (gen != warmupGen.get() || !nativeEngine.isOpen()) return;
+            long t0 = System.nanoTime();
+            if (stagesPublicData()) {
+                try {
+                    EngineData.ensureForStartupQ6(appContext, active);
+                } catch (RuntimeException ex) {
+                    logDataBlocked("startup_q6");
+                    drainCoreLog();
+                    return;
+                }
+            }
+            if (gen != warmupGen.get() || !nativeEngine.isOpen()) return;
+            boolean ok = nativeEngine.ensureQ6();
+            long ms = (System.nanoTime() - t0) / 1_000_000L;
+            if (DebugLog.isEnabled()) {
+                DebugMetrics.observe("engine.init_q6_ms", ms);
+                DebugMetrics.increment(ok ? "engine.init_q6.loaded" : "engine.init_q6.unavailable");
+                DebugLog.d(DebugLog.PERF_TAG, "engine q6 load active=" + active
+                        + " ms=" + ms + " result=" + (ok ? "loaded" : "unavailable"));
+            }
+            drainCoreLog();
+        }).start();
     }
 
     private void loadStateFile() {
@@ -327,9 +380,16 @@ public final class Engine implements AutoCloseable {
      */
     public synchronized void trimMemory() {
         if (!nativeEngine.isOpen()) return;
+        long t0 = System.nanoTime();
         nativeEngine.trimMemory();
         state.clearThemes();
-        if (DebugLog.isEnabled()) DebugMetrics.increment("engine.trim_memory");
+        if (DebugLog.isEnabled()) {
+            long ms = (System.nanoTime() - t0) / 1_000_000L;
+            DebugMetrics.increment("engine.trim_memory");
+            DebugMetrics.observe("engine.trim_ms", ms);
+            DebugLog.d(DebugLog.PERF_TAG, "engine trim active="
+                    + (state.lang == null ? "" : state.lang) + " ms=" + ms);
+        }
     }
 
     public void reloadState() {
@@ -340,6 +400,7 @@ public final class Engine implements AutoCloseable {
 
     public void close() {
         refreshGate.advance();
+        warmupGen.incrementAndGet();
         if (pendingCandidates != null) {
             mainHandler.removeCallbacks(pendingCandidates);
             pendingCandidates = null;
@@ -628,7 +689,9 @@ public final class Engine implements AutoCloseable {
         if (language != null && !language.isEmpty() && !language.equals(state.lang)) {
             if (ensureLanguageData(language, contextModelEnabled())) {
                 bumpInput();
-                changed |= nativeEngine.setLanguage(language);
+                boolean switched = nativeEngine.setLanguage(language);
+                changed |= switched;
+                if (switched) warmupGen.incrementAndGet();
             }
         }
         if (disableAutoCaps && !Boolean.FALSE.equals(state.settings.get("autoCapsBox"))) {
@@ -800,7 +863,10 @@ public final class Engine implements AutoCloseable {
         if (!ensureLanguageData(code, contextModelEnabled())) return false;
         bumpInput();
         boolean r = nativeEngine.setLanguage(code);
-        if (r) act();
+        if (r) {
+            warmupGen.incrementAndGet();
+            act();
+        }
         return r;
     }
 
@@ -810,7 +876,10 @@ public final class Engine implements AutoCloseable {
         if (!ensureLanguageData(target, contextModelEnabled())) return false;
         bumpInput();
         boolean r = nativeEngine.toggleLanguage();
-        if (r) act();
+        if (r) {
+            warmupGen.incrementAndGet();
+            act();
+        }
         return r;
     }
 
@@ -1027,6 +1096,7 @@ public final class Engine implements AutoCloseable {
                 }
                 return false;
             }
+            fresh.ensureQ6();
             refreshGate.advance();
             NativeEngine old = nativeEngine;
             nativeEngine = fresh;

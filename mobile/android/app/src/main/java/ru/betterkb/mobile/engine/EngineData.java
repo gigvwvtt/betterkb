@@ -54,6 +54,7 @@ public final class EngineData {
     static final String TRIGGER_STARTUP = "startup";
     static final String TRIGGER_LANGUAGE = "language";
     static final String TRIGGER_CONTEXT_MODEL = "context_model";
+    static final String TRIGGER_STARTUP_Q6 = "startup_q6";
     static final String TRIGGER_EMOJI = "emoji";
     private static final String PROFILE_PUBLIC = "public";
 
@@ -110,6 +111,10 @@ public final class EngineData {
         final long copiedBytes;
         final long skippedBytes;
         final int staleRemoved;
+        final long manifestMs;
+        final long stateMs;
+        final long copyMs;
+        final long markerMs;
         final long elapsedMs;
         final String result;
         final boolean stateRecovered;
@@ -117,7 +122,8 @@ public final class EngineData {
 
         StageResult(String trigger, String profile, String groups, int requested,
                     int copied, int skipped, long copiedBytes, long skippedBytes,
-                    int staleRemoved, long elapsedMs, String result,
+                    int staleRemoved, long manifestMs, long stateMs, long copyMs,
+                    long markerMs, long elapsedMs, String result,
                     boolean stateRecovered, boolean markerWriteFailed) {
             this.trigger = trigger;
             this.profile = profile;
@@ -128,6 +134,10 @@ public final class EngineData {
             this.copiedBytes = copiedBytes;
             this.skippedBytes = skippedBytes;
             this.staleRemoved = staleRemoved;
+            this.manifestMs = manifestMs;
+            this.stateMs = stateMs;
+            this.copyMs = copyMs;
+            this.markerMs = markerMs;
             this.elapsedMs = elapsedMs;
             this.result = result;
             this.stateRecovered = stateRecovered;
@@ -176,13 +186,16 @@ public final class EngineData {
         long started = System.nanoTime();
         AssetSource source = new AssetSource(app.getAssets());
         EngineDataManifest manifest = readManifest(source, TRIGGER_FULL, PROFILE_PUBLIC, started);
-        return ensureRequest(app, source, manifest, manifest.groups(), TRIGGER_FULL, started);
+        long manifestMs = (System.nanoTime() - started) / 1_000_000L;
+        return ensureRequest(app, source, manifest, manifest.groups(), TRIGGER_FULL, started,
+                manifestMs);
     }
 
     /**
-     * Startup staging: shared tables, morphology, the primary language
-     * dictionary (plus the persisted state language when it differs) and the
-     * active language Q6 model only when the context model is enabled.
+     * Startup staging: shared tables, morphology and the primary language
+     * dictionary (plus the persisted state language when it differs). Q6 stays
+     * deferred to the background warmup task so the critical path never copies
+     * or parses context models before the handle is open.
      */
     public static synchronized String ensureForStartup(Context context, String language,
                                                       boolean contextModel) {
@@ -191,9 +204,9 @@ public final class EngineData {
 
     static synchronized String ensureForStartup(Context context, String primaryLanguage,
                                                String stateLanguage, boolean contextModel) {
-        Set<String> groups = startupGroups(primaryLanguage, contextModel);
+        Set<String> groups = startupBaseGroups(primaryLanguage);
         String stateLang = hintLanguage(stateLanguage);
-        if (stateLang != null) groups.addAll(startupGroups(stateLang, contextModel));
+        if (stateLang != null) groups.addAll(startupBaseGroups(stateLang));
         return ensureGroups(context, TRIGGER_STARTUP, groups);
     }
 
@@ -209,6 +222,13 @@ public final class EngineData {
         return ensureGroups(context, TRIGGER_CONTEXT_MODEL, startupGroups(language, true));
     }
 
+    /** Stages only the active language Q6 model for the post-open warmup task. */
+    public static synchronized String ensureForStartupQ6(Context context, String language) {
+        Set<String> groups = new LinkedHashSet<>();
+        groups.add(startupQ6Group(language));
+        return ensureGroups(context, TRIGGER_STARTUP_Q6, groups);
+    }
+
     /** Stages the emoji keyword index on first emoji search. */
     public static synchronized String ensureForEmoji(Context context) {
         Set<String> groups = new LinkedHashSet<>();
@@ -221,14 +241,16 @@ public final class EngineData {
         long started = System.nanoTime();
         AssetSource source = new AssetSource(app.getAssets());
         EngineDataManifest manifest = readManifest(source, trigger, PROFILE_PUBLIC, started);
-        return ensureRequest(app, source, manifest, groups, trigger, started);
+        long manifestMs = (System.nanoTime() - started) / 1_000_000L;
+        return ensureRequest(app, source, manifest, groups, trigger, started, manifestMs);
     }
 
     private static String ensureRequest(Context app, Source source, EngineDataManifest manifest,
-                                        Set<String> groups, String trigger, long startedNs) {
+                                        Set<String> groups, String trigger, long startedNs,
+                                        long manifestMs) {
         File dir = publicDir(app);
         stageInternal(dir, source, manifest, groups, version(app),
-                trigger, PROFILE_PUBLIC, startedNs);
+                trigger, PROFILE_PUBLIC, startedNs, manifestMs);
         return dir.getAbsolutePath();
     }
 
@@ -240,18 +262,22 @@ public final class EngineData {
         return resolution != null && !resolution.isPrivate();
     }
 
-    static Set<String> startupGroups(String language, boolean contextModel) {
+    static Set<String> startupBaseGroups(String language) {
         String lang = runtimeLanguage(language);
         Set<String> groups = new LinkedHashSet<>();
         groups.add(GROUP_CORE);
         groups.add(GROUP_MORPHOLOGY);
-        if ("en".equals(lang)) {
-            groups.add(GROUP_DICT_EN);
-            if (contextModel) groups.add(GROUP_Q6_EN);
-        } else {
-            groups.add(GROUP_DICT_RU);
-            if (contextModel) groups.add(GROUP_Q6_RU);
-        }
+        groups.add("en".equals(lang) ? GROUP_DICT_EN : GROUP_DICT_RU);
+        return groups;
+    }
+
+    static String startupQ6Group(String language) {
+        return "en".equals(runtimeLanguage(language)) ? GROUP_Q6_EN : GROUP_Q6_RU;
+    }
+
+    static Set<String> startupGroups(String language, boolean contextModel) {
+        Set<String> groups = startupBaseGroups(language);
+        if (contextModel) groups.add(startupQ6Group(language));
         return groups;
     }
 
@@ -303,6 +329,13 @@ public final class EngineData {
     static StageResult stageInternal(File dir, Source source, EngineDataManifest manifest,
                                      Set<String> groups, String version, String trigger,
                                      String profile, long startedNs) {
+        return stageInternal(dir, source, manifest, groups, version, trigger, profile,
+                startedNs, 0L);
+    }
+
+    static StageResult stageInternal(File dir, Source source, EngineDataManifest manifest,
+                                     Set<String> groups, String version, String trigger,
+                                     String profile, long startedNs, long manifestMs) {
         Set<String> requestedGroups = new TreeSet<>(groups == null ? Collections.<String>emptySet() : groups);
         if (requestedGroups.isEmpty()) {
             throw fail(trigger, profile, "", "group_missing", null, startedNs);
@@ -316,8 +349,10 @@ public final class EngineData {
             throw fail(trigger, profile, PUBLIC_DIR, "dir_create_failed", null, startedNs);
         }
 
+        long stateStart = System.nanoTime();
         int staleRemoved = removeStaleData(dir);
         InstalledState state = readInstalledState(dir);
+        long stateMs = Math.max(0L, (System.nanoTime() - stateStart) / 1_000_000L);
         boolean stateRecovered = state.exists && !state.valid;
         if (stateRecovered && DebugLog.isEnabled()) {
             DebugLog.w("betterkb.data", "ev=data.state_recovered reason=corrupt file=" + STATE_MARKER);
@@ -337,6 +372,7 @@ public final class EngineData {
         long copiedBytes = 0L;
         long skippedBytes = 0L;
         byte[] buffer = new byte[64 * 1024];
+        long copyStart = System.nanoTime();
         for (EngineDataManifest.Entry entry : selected) {
             File out = new File(dir, entry.path);
             File tmp = new File(dir, entry.path + ".tmp");
@@ -364,7 +400,9 @@ public final class EngineData {
             copied++;
             copiedBytes += entry.bytes;
         }
+        long copyMs = Math.max(0L, (System.nanoTime() - copyStart) / 1_000_000L);
 
+        long markerStart = System.nanoTime();
         boolean stateDirty = !state.exists || !state.valid || !version.equals(state.version)
                 || copied > 0 || adopted > 0;
         boolean markerWriteFailed = false;
@@ -379,6 +417,7 @@ public final class EngineData {
                 markerWriteFailed = true;
             }
         }
+        long markerMs = Math.max(0L, (System.nanoTime() - markerStart) / 1_000_000L);
         if (markerWriteFailed && DebugLog.isEnabled()) {
             DebugLog.w("betterkb.data", "ev=data.marker_write_failed trigger=" + trigger
                     + " file=" + STATE_MARKER);
@@ -388,8 +427,9 @@ public final class EngineData {
         String result = copied > 0 ? "copied" : "up_to_date";
         String groupList = String.join(",", requestedGroups);
         StageResult stageResult = new StageResult(trigger, profile, groupList, selected.size(),
-                copied, skipped, copiedBytes, skippedBytes, staleRemoved, elapsedMs, result,
-                stateRecovered || adopted > 0, markerWriteFailed);
+                copied, skipped, copiedBytes, skippedBytes, staleRemoved, manifestMs, stateMs,
+                copyMs, markerMs, elapsedMs, result, stateRecovered || adopted > 0,
+                markerWriteFailed);
         logStageResult(stageResult);
         return stageResult;
     }
@@ -618,6 +658,10 @@ public final class EngineData {
                 + " stale_removed=" + result.staleRemoved
                 + " state=" + (result.stateRecovered ? "recovered" : "ok")
                 + " marker=" + (result.markerWriteFailed ? "write_failed" : "ok")
+                + " manifest_ms=" + result.manifestMs
+                + " state_ms=" + result.stateMs
+                + " copy_ms=" + result.copyMs
+                + " marker_ms=" + result.markerMs
                 + " elapsed_ms=" + result.elapsedMs
                 + " result=" + result.result;
     }
@@ -638,6 +682,10 @@ public final class EngineData {
     private static void logStageResult(StageResult result) {
         if (DebugMetrics.isEnabled()) {
             DebugMetrics.observe("data.stage_ms", result.elapsedMs);
+            DebugMetrics.observe("data.stage.manifest_ms", result.manifestMs);
+            DebugMetrics.observe("data.stage.state_ms", result.stateMs);
+            DebugMetrics.observe("data.stage.copy_ms", result.copyMs);
+            DebugMetrics.observe("data.stage.marker_ms", result.markerMs);
             DebugMetrics.observe("data.stage.requested", result.requested);
             DebugMetrics.observe("data.stage.copied", result.copied);
             DebugMetrics.observe("data.stage.skipped", result.skipped);

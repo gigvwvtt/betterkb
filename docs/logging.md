@@ -201,6 +201,14 @@ enabled, structured events flow through `kb.logging`:
   `applied=`, `failed=` and `failed_keys=` plus metrics `state.tuning.preset`,
   `state.tuning.preset.<id>`, `state.tuning.reset`, `state.tuning.failed` and
   `state.tuning.change`.
+- `src=engine ev=init.open` (debug, once per handle when debug logging is first
+  enabled) — `lang`, `gate=open`, `total_us`, `load_us`, `dict_us`, `next_us`,
+  `config_us`, `layout_us`, `morph_us`, `q6_us`, `switch_us`,
+  `dict_gate=pack|text|text_fallback`, `pack_status`, `dict_pack_bytes`,
+  `dict_words`, `q6_deferred=true`; metrics
+  `engine.open.total_us`, `engine.open.load_us`, `engine.open.dict_us`,
+  `engine.open.next_us`, `engine.open.config_us`, `engine.open.layout_us`,
+  `engine.open.morph_us`, `engine.open.switch_us`.
 - `src=dictionary ev=dict.load` (debug) — `lang`, `gate=load`, result,
   `freq_mode=weight_u8_lut|raw_counts`, `code_mode=u8|u16|none`, entries,
   entry/word/code/mask/index/bucket/eligible/map/freq/other/total bytes,
@@ -270,12 +278,19 @@ events without changing existing e2e log strings:
   setting changes (`betterkb.state` `ev=setting.change`/`language.change`/
   `theme.change`/`layout.size.change`/`one_handed.change`);
 - engine/storage/exceptions: cold-open/init/save timing histograms
-  (`engine.cold_open_ms`, `engine.init_*_ms`, `engine.save_ms`), lazy data
-  staging events `betterkb.data` `ev=data.stage`/`ev=data.stage_failed`
-  (`trigger`, `profile`, `groups`, `requested`, `copied`, `skipped`,
-  `copied_bytes`, `skipped_bytes`, `stale_removed`, `state`, `marker`,
-  `elapsed_ms`, `result`, `reason`, public asset `file`) with metrics
-  `data.stage.*`, state write/read failures, queue drop/sink failure
+  (`engine.cold_open_ms`, `engine.cold_profile_ms`, `engine.cold_hints_ms`,
+  `engine.cold_stage_ms`, `engine.cold_engine_ms`, `engine.cold_data_ms`,
+  `engine.init_library_ms`, `engine.init_library_wait_ms`,
+  `engine.init_native_ms`, `engine.init_state_ms`, `engine.init_refresh_ms`,
+  `engine.init_total_ms`, background `engine.init_q6_ms`,
+  `engine.init_q6.loaded`/`engine.init_q6.unavailable`,
+  `engine.preload.failed`, `engine.trim_memory`, `engine.trim_ms`,
+  `engine.save_ms`), lazy data staging events `betterkb.data`
+  `ev=data.stage`/`ev=data.stage_failed` (`trigger`, `profile`, `groups`,
+  `requested`, `copied`, `skipped`, `copied_bytes`, `skipped_bytes`,
+  `stale_removed`, `state`, `marker`, `manifest_ms`, `state_ms`, `copy_ms`,
+  `marker_ms`, `elapsed_ms`, `result`, `reason`, public asset `file`) with
+  metrics `data.stage.*`, state write/read failures, queue drop/sink failure
   counters, and caught clipboard/asset/selection/haptic/IME/settings
   exceptions with metric counters;
 - tuning backend (`src=tuning`, debug only): `ev=set`, `ev=preset`,
@@ -578,8 +593,10 @@ betterkb --log info --data data autocorrect ru превет
   `pkg/kb/log_analysis/log_analysis_tests.blood` and
   `app/betterkb/tests/log_analysis_tests.blood` (Blood log parser/analyzer and
   `analyze-logs` CLI, synthetic logs only),
-  `app/betterkb-mobile/tests/logging_tests.blood` (FFI enable/filter/drain and
-  metrics snapshot/clear).
+  `app/betterkb-mobile/tests/logging_tests.blood` (FFI enable/filter/drain,
+  `ev=init.open` timing fields/metrics and snapshot/clear),
+  `app/betterkb-mobile/tests/lazy_tests.blood` (`bkb_ensure_q6` absent-model
+  fallback).
 - Android JUnit: `EngineDataStagingTest` (stable `data.stage` log/metric
   fields and failure reasons), `logging/LogFormatterTest`, `logging/DebugLogFileSinkTest`
   (append across sessions/days, size rotation, day retention, disabled config,

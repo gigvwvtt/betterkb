@@ -20,7 +20,7 @@ Backend состоит из трёх Blood-пакетов workspace: `pkg/kb` (�
 | `app/betterkb-mobile/ffi/*.blood` | Экспорты `@export("bkb_*")`: lifecycle, input, candidates, dictionary, controls, io, logging. |
 | `pkg/kb/keyboard/state.blood` | `Keyboard` и публичные типы `kb.keyboard`. |
 | `pkg/kb/keyboard/input_policy.blood` | Политика `InputType`, auto-caps, начало предложения и сдвиг регистра. |
-| `pkg/kb/keyboard/loading.blood` | Загрузка `Keyboard` с диска (`load`, `load_lazy`), ленивые ресурсы, `trim_memory`, выгрузка прежнего языка после успешного `switch_language`, применение `state.txt` и `ensure_q6`. |
+| `pkg/kb/keyboard/loading.blood` | Загрузка `Keyboard` с диска (`load`, `load_lazy`, `load_lazy_timed`), ленивые ресурсы (`ensure_language_lazy`, `ensure_q6`), `trim_memory`, выгрузка прежнего языка после успешного `switch_language`, применение `state.txt`. |
 | `pkg/kb/keyboard/memory.blood` | `Keyboard.memory_report`, форматирование отчёта и debug-событие `engine.memory` для CLI `memory`, переключений и trim. |
 
 Поток desktop-версии:
@@ -44,7 +44,8 @@ data/public + data/public/q6 + data/open_morphology + open assets
   -> Gradle syncEngineAssets / syncLicenseAssets / generateEngineDataManifest
   -> assets/data, assets/data/engine_manifest.tsv и assets/licenses
   -> EngineData (ленивые группы по манифесту) -> filesDir/engine-data
-  -> bkb_open (load_lazy) -> libbetterkb_core.so
+  -> bkb_open (load_lazy_timed, Q6 без загрузки) -> libbetterkb_core.so
+  -> фоновая задача startup_q6: ensureForStartupQ6 + bkb_ensure_q6
   -> bkb_state / bkb_fast_delta / bkb_fast_state или команды ввода
 ```
 
@@ -155,10 +156,11 @@ shared-хэндлом на время операции; `std.Log` не хран�
   `input_policy` изолирует `InputType`, caps-политику и регистр замен.
 - `loading` читает данные и применяет сохранённое состояние. `load` синхронно
   грузит словари обоих языков, опциональные модели и вспомогательные таблицы;
-  `load_lazy` стартует Android и парсит только активный язык, оставляя
-  неактивный словарь, emoji-индекс и Q6 до востребования. `ensure_dict`,
-  `ensure_next_model`, `ensure_q6`, `ensure_emoji_index`,
-  `ensure_language` и `switch_language` догружают ресурсы. При ошибке загрузки
+  `load_lazy`/`load_lazy_timed` стартуют Android и парсят только активный
+  язык, оставляя неактивный словарь, emoji-индекс и Q6 до востребования.
+  `ensure_dict`, `ensure_next_model`, `ensure_language_lazy`, `ensure_q6`,
+  `ensure_emoji_index`, `ensure_language` и `switch_language` догружают
+  ресурсы. При ошибке загрузки
   словаря возвращается `false`, прежний язык остаётся активным, а в debug-лог
   пишется `resource.load_failed`. `trim_memory` выгружает неактивные ресурсы,
   сохраняя пользовательские слова, выученные пары и настройки.

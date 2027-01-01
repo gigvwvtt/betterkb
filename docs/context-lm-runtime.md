@@ -44,10 +44,13 @@ resulting load time, heap churn and retained breakdown.
 
 Loading is on demand:
 
-- `kb.keyboard.load_lazy` constructs the startup keyboard without reading Q6
-  files.
+- `kb.keyboard.load_lazy` and `load_lazy_timed` construct the startup keyboard
+  without reading Q6 files.
 - `kb.keyboard.ensure_q6(k, lang)` reads one language file and caches either
   the loaded model or the unavailable state for the session.
+- `kb.keyboard.ensure_language_lazy` loads only the target dictionary and
+  next-word model; state import on Android uses it so opening a persisted
+  handle does not parse Q6 on the UI path.
 - `kb.keyboard.ensure_language` and `kb.keyboard.switch_language` attempt
   `ensure_q6` for the target language after the dictionary and next-word model
   load. A missing or bad Q6 file does not fail the language switch.
@@ -60,6 +63,16 @@ Loading is on demand:
   its checked flag so it can reload later. The active language stays loaded.
 - `kb.keyboard.ensure_q6` returns `false` without reading files when the
   `context_model` setting is off.
+
+On Android, `bkb_open` uses `load_lazy_timed` and skips the same-language
+switch, so Q6 is neither staged nor parsed before the handle opens. `Engine`
+queues a background warmup after startup preferences that stages the active
+language Q6 group (`trigger=startup_q6`) and calls `bkb_ensure_q6`; the
+generation guard drops stale warmups when the language changes. Language
+switches still load Q6 synchronously through `switch_language`, and enabling
+`context_model` stages Q6 and reopens the handle with a synchronous
+`ensureQ6` so the toggle takes effect immediately. Missing or malformed Q6
+files remain non-fatal on both paths.
 
 Statuses returned by the loader:
 

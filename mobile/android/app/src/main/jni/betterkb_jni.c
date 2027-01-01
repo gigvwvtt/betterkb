@@ -7,6 +7,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if defined(__ANDROID__) || defined(__GLIBC__)
+#include <malloc.h>
+#endif
+#ifndef M_PURGE
+#define M_PURGE (-101)
+#endif
+
 #include <android/log.h>
 
 #define LOG_TAG "betterkb-jni"
@@ -14,8 +21,18 @@
 
 extern uint64_t bkb_open(const uint8_t *data_dir, size_t data_dir_len,
                          const uint8_t *lang, size_t lang_len);
+extern uint64_t bkb_ensure_q6(uint64_t handle);
 extern void bkb_close(uint64_t handle);
 extern uint64_t bkb_trim_memory(uint64_t handle);
+
+/* Return freed native heap pages to the OS after teardown paths. */
+static void trim_native_heap(void) {
+#if defined(__ANDROID__)
+    (void)mallopt(M_PURGE, 0);
+#elif defined(__GLIBC__)
+    (void)malloc_trim(0);
+#endif
+}
 extern uint64_t bkb_state(uint64_t handle, uint8_t *out, size_t out_len);
 extern uint64_t bkb_fast_state(uint64_t handle, uint8_t *out, size_t out_len);
 extern uint64_t bkb_fast_delta(uint64_t handle, uint8_t *out, size_t out_len);
@@ -208,11 +225,24 @@ JNIEXPORT jlong JNICALL JNI_FN(nativeOpen)(JNIEnv *env, jclass cls,
     return (jlong)h;
 }
 
+JNIEXPORT jint JNICALL JNI_FN(nativeEnsureQ6)(JNIEnv *env, jclass cls, jlong handle) {
+    (void)env;
+    (void)cls;
+    ensure_thread();
+    if (handle == 0) return 0;
+    uint64_t ok = bkb_ensure_q6((uint64_t)handle);
+    check_trap("bkb_ensure_q6");
+    return ok != 0 ? 1 : 0;
+}
+
 JNIEXPORT void JNICALL JNI_FN(nativeClose)(JNIEnv *env, jclass cls, jlong handle) {
     (void)env;
     (void)cls;
     ensure_thread();
-    if (handle != 0) bkb_close((uint64_t)handle);
+    if (handle != 0) {
+        bkb_close((uint64_t)handle);
+        trim_native_heap();
+    }
     check_trap("bkb_close");
 }
 
@@ -220,7 +250,10 @@ JNIEXPORT void JNICALL JNI_FN(nativeTrimMemory)(JNIEnv *env, jclass cls, jlong h
     (void)env;
     (void)cls;
     ensure_thread();
-    if (handle != 0) bkb_trim_memory((uint64_t)handle);
+    if (handle != 0) {
+        bkb_trim_memory((uint64_t)handle);
+        trim_native_heap();
+    }
     check_trap("bkb_trim_memory");
 }
 

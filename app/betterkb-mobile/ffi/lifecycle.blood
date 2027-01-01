@@ -2,10 +2,12 @@ namespace betterkb_mobile
 
 // C ABI lifecycle and state snapshot exports (open, close, state, layout, themes, transfer).
 
-/// Open a keyboard from a data directory. Returns 0 on failure.
+/// Open a keyboard from a data directory. Returns 0 on failure. Q6 stays
+/// unloaded until the caller invokes `bkb_ensure_q6` on its background worker.
 @export("bkb_open")
 pub fn bkb_open(data_dir: [u8], lang_raw: [u8]) -> u64 {
     provide { std.sys.Host } {
+        let open_start = std.perf.now_ns()
         let dir = match utf8_arg(data_dir) {
             .Some(v) => v,
             .None => return 0,
@@ -14,16 +16,49 @@ pub fn bkb_open(data_dir: [u8], lang_raw: [u8]) -> u64 {
             .Some(v) => v,
             .None => "ru",
         }
+        let target = parse_lang(lang_s)
         let st = kb.settings.defaults()
-        st.language = lang_code(parse_lang(lang_s))
-        let k = kb.keyboard.load_lazy(dir, st) catch {
+        st.language = lang_code(target)
+        let loaded = kb.keyboard.load_lazy_timed(dir, st) catch {
             std.sys.IoError { .. } => return 0,
             std.Malformed { .. } => return 0,
         }
-        if !kb.keyboard.switch_language(mut k, parse_lang(lang_s)) {
-            return 0
+        let mut_k = loaded.0
+        let mut_timing = loaded.1
+        let switch_start = std.perf.now_ns()
+        if mut_k.lang != target {
+            if !kb.keyboard.switch_language(mut mut_k, target) {
+                return 0
+            }
         }
-        std.hot.box_new_shared<Engine>(Engine { k: k, ui_text: "" })
+        mut_timing.switch_us = (std.perf.now_ns() - switch_start) / 1000u64
+        let total_us = (std.perf.now_ns() - open_start) / 1000u64
+        std.hot.box_new_shared<Engine>(Engine {
+            k: mut_k,
+            ui_text: "",
+            open_timing: mut_timing,
+            open_total_us: total_us,
+            open_reported: false,
+        })
+    }
+}
+
+/// Load the active language's optional Q6 context model on demand. Returns 1
+/// when the model is loaded, 0 when disabled, missing, malformed or unsupported.
+@export("bkb_ensure_q6")
+pub fn bkb_ensure_q6(h: u64) -> u64 {
+    if h == 0 {
+        return 0
+    }
+    provide { std.sys.Host } {
+        std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+            let lang = e.k.lang
+            if kb.keyboard.ensure_q6(mut e.k, lang) {
+                1
+            } else {
+                0
+            }
+        })
     }
 }
 
@@ -54,7 +89,7 @@ pub fn bkb_import_state_at(h: u64, text_raw: [u8], now_ms: i64) -> u64 {
         std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
             if kb.keyboard.apply_state(mut e.k, text.clone(), now_ms) {
                 let l = e.k.lang
-                if kb.keyboard.ensure_language(mut e.k, l) {
+                if kb.keyboard.ensure_language_lazy(mut e.k, l) {
                     kb.keyboard.refresh_candidates(mut e.k)
                     1
                 } else {
