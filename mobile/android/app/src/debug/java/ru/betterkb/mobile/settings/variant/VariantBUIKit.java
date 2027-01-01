@@ -37,7 +37,7 @@ public final class VariantBUIKit {
     public static final int LINE = 0xFFE3D9CB;
     public static final int LINE_STRONG = 0xFFD2C6B5;
     public static final int CORAL = 0xFFF2552C;
-    public static final int CORAL_DARK = 0xFFD9431C;
+    public static final int CORAL_DARK = 0xFFC23A12;
     public static final int CORAL_SOFT = 0xFFFFE4DA;
     public static final int TEAL = 0xFF0F766E;
     public static final int TEAL_SOFT = 0xFFDDEEE9;
@@ -209,13 +209,12 @@ public final class VariantBUIKit {
         button.setTextColor(fg);
         button.setAllCaps(false);
         button.setGravity(Gravity.CENTER);
-        button.setBackgroundTintList(ColorStateList.valueOf(bg));
+        int fill = bg == CORAL ? CORAL_DARK : bg;
+        button.setBackgroundTintList(ColorStateList.valueOf(fill));
         button.setCornerRadius(dp(context, 19f));
         button.setInsetTop(0);
         button.setInsetBottom(0);
         button.setMinimumHeight(dp(context, 48f));
-        button.setMinimumHeight(dp(context, 48f));
-        button.setMinimumWidth(0);
         button.setMinimumWidth(0);
         button.setPadding(dp(context, 16f), dp(context, 11f), dp(context, 16f), dp(context, 11f));
         button.setRippleColor(ColorStateList.valueOf(withAlpha(fg == WHITE ? INK : fg, 0x33)));
@@ -346,8 +345,8 @@ public final class VariantBUIKit {
             setOrientation(HORIZONTAL);
             setGravity(Gravity.CENTER_VERTICAL);
             setBackground(rounded(0xFFECE4D7, 999f, context));
-            setPadding(dp(context, 4f), dp(context, 4f), dp(context, 4f), dp(context, 4f));
-            setMinimumHeight(dp(context, 50f));
+            setPadding(dp(context, 2f), dp(context, 2f), dp(context, 2f), dp(context, 2f));
+            setMinimumHeight(dp(context, 52f));
             options = new TextView[labels.length];
             for (int i = 0; i < labels.length; i++) {
                 final int index = i;
@@ -355,11 +354,11 @@ public final class VariantBUIKit {
                 option.setGravity(Gravity.CENTER);
                 option.setSingleLine(true);
                 option.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                option.setMinimumHeight(dp(context, 42f));
+                option.setMinimumHeight(dp(context, 48f));
                 option.setClickable(true);
                 option.setFocusable(true);
                 option.setContentDescription(labels[i]);
-                LayoutParams lp = new LayoutParams(0, dp(context, 42f), 1f);
+                LayoutParams lp = new LayoutParams(0, dp(context, 48f), 1f);
                 if (i > 0) lp.leftMargin = dp(context, 2f);
                 if (i < labels.length - 1) lp.rightMargin = dp(context, 2f);
                 option.setLayoutParams(lp);

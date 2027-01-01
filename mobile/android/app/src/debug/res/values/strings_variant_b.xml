@@ -13,7 +13,7 @@
     <string name="variant_b_search_empty_title">Ничего не нашлось</string>
     <string name="variant_b_search_empty_body">Попробуй «вибрация», «ё», «тема» или «словарь».</string>
     <string name="variant_b_search_results">НАШЛОСЬ</string>
-    <string name="variant_b_search_alias_typing">автозамена подсказки профиль тюнинг пороги уверенность предложения исправление</string>
+    <string name="variant_b_search_alias_typing">автозамена подсказки профиль тюнинг пороги уверенность предложения исправление пресет строгий расслабленный сбалансированный</string>
     <string name="variant_b_search_alias_appearance">тема цвет шрифт размер клавиатура вид превью прозрачные клавиши</string>
     <string name="variant_b_search_alias_sound">звук вибрация громкость тики отклик щелчок</string>
     <string name="variant_b_search_alias_language">язык раскладка русский английский фонетика одна рука пробел</string>
@@ -194,6 +194,7 @@
     <string name="variant_b_param_label_length_medium">Максимальная длина medium</string>
     <string name="variant_b_param_label_length_long">Максимальная длина long</string>
     <string name="variant_b_param_label_elongation_margin_relief">Скидка маржи для растянутых слов</string>
+    <string name="variant_b_param_what">Что это меняет:</string>
     <string name="variant_b_param_modified">изменено</string>
     <string name="variant_b_param_changed_count">изменено: %1$d</string>
     <string name="variant_b_param_group_lengths">Длины слов</string>

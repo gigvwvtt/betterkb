@@ -106,7 +106,7 @@ public final class VariantBMiniKeyboard extends View {
             paint.setColor(actionFg);
             canvas.drawText("↵", padX + usableW - (usableW - gap * 3) * 0.125f, baseline, paint);
             paint.setColor(keyFg);
-            paint.drawText("RU", padX + usableW * 0.5f,
+            canvas.drawText("RU", padX + usableW * 0.5f,
                     padTop + 3 * (rowH + rowGap) + rowH * 0.68f, paint);
         }
     }

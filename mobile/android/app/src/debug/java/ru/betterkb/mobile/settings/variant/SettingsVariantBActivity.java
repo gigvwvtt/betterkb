@@ -16,7 +16,9 @@ import android.os.VibratorManager;
 import android.provider.Settings;
 import android.text.Editable;
 import android.text.SpannableString;
+import android.text.Spanned;
 import android.text.TextWatcher;
+import android.text.style.ForegroundColorSpan;
 import android.text.style.StrikethroughSpan;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -32,6 +34,7 @@ import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -682,6 +685,12 @@ public class SettingsVariantBActivity extends AppCompatActivity {
                 updateTestState.run();
             }
         });
+        testField.setOnFocusChangeListener((v, hasFocus) -> {
+            if (hasFocus) {
+                scroll.postDelayed(() -> scroll.smoothScrollTo(0,
+                        Math.max(0, offsetInContent(hero) - dp(8f))), 260L);
+            }
+        });
         TextView heroNote = VariantBUIKit.body(this,
                 getString(R.string.variant_b_home_keyboard_note), 12f, VariantBUIKit.INK_MUTED);
         LinearLayout.LayoutParams noteLp = new LinearLayout.LayoutParams(
@@ -957,7 +966,7 @@ public class SettingsVariantBActivity extends AppCompatActivity {
             row.addView(texts);
             ImageView chev = VariantBUIKit.icon(this, R.drawable.variant_b_ic_chevron,
                     VariantBUIKit.TEXT_FAINT, 20);
-            row.addView(chev, new ImageView.LayoutParams(dp(20f), dp(20f)));
+            row.addView(chev, new LinearLayout.LayoutParams(dp(20f), dp(20f)));
             card.addView(row, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             addCard(container, card, 8f);
@@ -967,10 +976,14 @@ public class SettingsVariantBActivity extends AppCompatActivity {
     private void openSearchEntry(SearchEntry entry) {
         hideKeyboard(null);
         if (entry.screen == Screen.TUNING && entry.anchor != null) {
-            if (entry.anchor.contains("context_model") || entry.anchor.contains("auto_yo")
-                    || entry.anchor.contains("incognito")
+            if (entry.anchor.equals("toggle:context_model")
+                    || entry.anchor.equals("toggle:auto_yo")
+                    || entry.anchor.equals("toggle:incognito")
+                    || entry.anchor.equals("screen:tuning_advanced")
                     || entry.anchor.startsWith("param") || entry.anchor.equals("tuner")) {
                 tuningAdvanced = true;
+            } else if (entry.anchor.startsWith("toggle:")) {
+                tuningAdvanced = false;
             }
         }
         navigate(entry.screen, entry.anchor);
@@ -1254,7 +1267,6 @@ public class SettingsVariantBActivity extends AppCompatActivity {
         modeButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         modeButton.setPadding(dp(12f), dp(10f), dp(12f), dp(10f));
         modeButton.setMinimumHeight(dp(44f));
-        modeButton.setMinimumHeight(dp(44f));
         modeButton.setOnClickListener(v -> {
             tuningAdvanced = !tuningAdvanced;
             trace("mode", "advanced=" + tuningAdvanced);
@@ -1407,7 +1419,7 @@ public class SettingsVariantBActivity extends AppCompatActivity {
         if (selected) {
             TextView chosen = VariantBUIKit.text(this, "● " +
                     getString(R.string.variant_b_preset_selected), 12f,
-                    VariantBUIKit.CORAL, VariantBUIKit.bold(this));
+                    VariantBUIKit.CORAL_DARK, VariantBUIKit.bold(this));
             titleRow.addView(chosen);
         }
         col.addView(titleRow);
@@ -1966,6 +1978,14 @@ public class SettingsVariantBActivity extends AppCompatActivity {
         seekLp.topMargin = dp(2f);
         col.addView(seek, seekLp);
 
+        TextView what = buildWhatChanges(param);
+        if (what != null) {
+            LinearLayout.LayoutParams whatLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            whatLp.topMargin = dp(4f);
+            col.addView(what, whatLp);
+        }
+
         final java.util.concurrent.atomic.AtomicReference<Double> pending =
                 new java.util.concurrent.atomic.AtomicReference<>(current);
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -2189,14 +2209,12 @@ public class SettingsVariantBActivity extends AppCompatActivity {
         meta.setLineSpacing(0f, 1.25f);
         content.addView(meta);
 
-        String desc = groupDescriptionText(param);
-        if (desc != null && !desc.isEmpty()) {
-            TextView descView = VariantBUIKit.body(this, desc, 12.5f, VariantBUIKit.TEXT_MUTED);
-            descView.setLineSpacing(0f, 1.18f);
-            LinearLayout.LayoutParams descLp = new LinearLayout.LayoutParams(
+        TextView what = buildWhatChanges(param);
+        if (what != null) {
+            LinearLayout.LayoutParams whatLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            descLp.topMargin = dp(8f);
-            content.addView(descView, descLp);
+            whatLp.topMargin = dp(8f);
+            content.addView(what, whatLp);
         }
 
         final boolean[] changed = {false};
@@ -2304,6 +2322,20 @@ public class SettingsVariantBActivity extends AppCompatActivity {
     private String groupDescriptionText(TuningParam param) {
         int res = groupDescriptionFor(param);
         return res == 0 ? "" : getString(res);
+    }
+
+    private TextView buildWhatChanges(TuningParam param) {
+        String desc = groupDescriptionText(param);
+        if (desc == null || desc.isEmpty()) return null;
+        String prefix = getString(R.string.variant_b_param_what);
+        SpannableString text = new SpannableString(prefix + " " + desc);
+        text.setSpan(new ForegroundColorSpan(VariantBUIKit.CORAL_DARK), 0, prefix.length(),
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        TextView view = VariantBUIKit.body(this, text, 12f, VariantBUIKit.INK);
+        view.setLineSpacing(0f, 1.16f);
+        view.setPadding(dp(11f), dp(9f), dp(11f), dp(9f));
+        view.setBackground(VariantBUIKit.rounded(VariantBUIKit.CARD_SOFT, 12f, this));
+        return view;
     }
 
     private void addTunerCard(LinearLayout parent) {
@@ -2467,7 +2499,6 @@ public class SettingsVariantBActivity extends AppCompatActivity {
                 VariantBUIKit.CARD, 0);
         previewButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
         previewButton.setPadding(dp(13f), dp(10f), dp(13f), dp(10f));
-        previewButton.setMinimumHeight(dp(44f));
         previewButton.setMinimumHeight(dp(44f));
         previewButton.setOnClickListener(v -> navigate(Screen.PREVIEW, null));
         LinearLayout page = standardPage(R.string.variant_b_screen_appearance_title,
@@ -2840,7 +2871,7 @@ public class SettingsVariantBActivity extends AppCompatActivity {
         if (selected) {
             TextView now = VariantBUIKit.text(this, "● " +
                     getString(R.string.variant_b_theme_selected), 10.5f,
-                    VariantBUIKit.CORAL, VariantBUIKit.bold(this));
+                    VariantBUIKit.CORAL_DARK, VariantBUIKit.bold(this));
             LinearLayout.LayoutParams nowLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             nowLp.topMargin = dp(6f);
@@ -3389,7 +3420,7 @@ public class SettingsVariantBActivity extends AppCompatActivity {
         LinearLayout row = VariantBUIKit.row(this);
         row.setPadding(dp(14f), dp(14f), dp(14f), dp(14f));
         TextView badge = VariantBUIKit.heading(this, "en".equals(code) ? "EN" : "RU",
-                16f, selected ? VariantBUIKit.CORAL : VariantBUIKit.TEXT_MUTED);
+                16f, selected ? VariantBUIKit.CORAL_DARK : VariantBUIKit.TEXT_MUTED);
         badge.setGravity(Gravity.CENTER);
         badge.setBackground(VariantBUIKit.rounded(
                 selected ? VariantBUIKit.CARD : VariantBUIKit.PAPER_DEEP, 14f, this));
@@ -3532,6 +3563,16 @@ public class SettingsVariantBActivity extends AppCompatActivity {
         });
         inputCol.addView(input, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        input.setOnFocusChangeListener((v, hasFocus) -> {
+            if (hasFocus && scrollView != null) {
+                scrollView.postDelayed(() -> {
+                    if (scrollView != null) {
+                        scrollView.smoothScrollTo(0,
+                                Math.max(0, offsetInContent(inputCard) - dp(8f)));
+                    }
+                }, 260L);
+            }
+        });
         LinearLayout buttons = VariantBUIKit.row(this);
         LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
