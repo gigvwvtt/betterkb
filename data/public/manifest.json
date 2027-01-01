@@ -226,8 +226,8 @@
     },
     {
       "path": "data/public/en_frequency.bkdict",
-      "sha256": "2cc8446059e93d6886cf15f1353a66059ba85078aa029df9e35c2f020ceae94c",
-      "bytes": 9037731,
+      "sha256": "08c7190abc67f9ce38aaa003ba13a9843937077b4cb4a1ad50a460d4e00f2032",
+      "bytes": 8897157,
       "format": "BKD1 immutable dictionary pack encoded from en_frequency.txt; deterministic little-endian layout with header and payload CRC-32C",
       "license": "Apache-2.0",
       "license_text": "data/licenses/public/Apache-2.0.txt",
@@ -319,8 +319,8 @@
     },
     {
       "path": "data/public/ru_frequency.bkdict",
-      "sha256": "1ea0fbf3280405edebb10493025751464cca5fb95bd29560007afe1b9dbdfcd5",
-      "bytes": 15254077,
+      "sha256": "7ec65b3d754da75b56af5f21d847dcd828ffa6d4ab961bc6e06c23213794782f",
+      "bytes": 15707773,
       "format": "BKD1 immutable dictionary pack encoded from ru_frequency.txt; deterministic little-endian layout with header and payload CRC-32C",
       "license": "Apache-2.0",
       "license_text": "data/licenses/public/Apache-2.0.txt",
@@ -378,7 +378,7 @@
     "junk_rows": 7,
     "languages": 49,
     "output_files": 13,
-    "output_bytes": 31294507,
+    "output_bytes": 31607629,
     "license_files": 5,
     "license_bytes": 26261
   },
