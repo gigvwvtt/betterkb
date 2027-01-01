@@ -283,7 +283,8 @@ pub fn render_accents_from_text(text: str) -> (str, u64) {
                 }
                 if all_marks {
                     match buckets.lookup(base_cp) {
-                        .Some(mut values) => {
+                        .Some(existing) => {
+                            let values = existing
                             values.push(cp)
                             buckets.insert(base_cp, values)
                         },
