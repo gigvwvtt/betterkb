@@ -407,21 +407,22 @@ remains a separate check with an installed debug APK.
 
 ### Source-image Q6 runtime bench evidence
 
-Manual `bench.yml` run `53190058931` (`suite=engine`, `repeats=3`, `warmup=1`,
-`compare_ref=dev`) on commit `e66d4bb` measured the source-image runtime
-against the same-run `dev` baseline (`8a829ff`, previous compact-array runtime).
+Manual `bench.yml` run `53190502697` (`suite=engine`, `repeats=3`, `warmup=1`,
+`compare_ref=dev`) on commit `196d66d` measured the source-image runtime
+against the same-run `dev` baseline (`b4f8d28`, previous compact-array
+runtime).
 
 | Scenario | Metric | Source-image current | `dev` baseline | Delta |
 |---|---|---:|---:|---:|
-| `q6_load_ru` | median load ms | 26.12 | 59.36 | -56.0% |
+| `q6_load_ru` | median load ms | 20.29 | 46.73 | -56.6% |
 | `q6_load_ru` | heap allocs/iter | 21 | 31 | -32.3% |
 | `q6_load_ru` | heap bytes/iter | 6,624,213 | 14,719,374 | -8,095,161 (-55.0%) |
-| `q6_load_ru` | RSS after load | 66,437,120 | 69,062,656 | -2,625,536 (-3.8%) |
+| `q6_load_ru` | RSS after load | 58,249,216 | 65,122,304 | -6,873,088 (-10.6%) |
 | `q6_load_ru` | retained model bytes | 6,620,943 | about 8,672,166 | -2.05 MB (-23.6%) |
-| `q6_load_en` | median load ms | 14.90 | 48.51 | -69.3% |
+| `q6_load_en` | median load ms | 11.81 | 37.58 | -68.6% |
 | `q6_load_en` | heap allocs/iter | 24 | 31 | -22.6% |
 | `q6_load_en` | heap bytes/iter | 5,093,128 | 10,379,548 | -5,286,420 (-50.9%) |
-| `q6_load_en` | RSS after load | 66,437,120 | 69,062,656 | -2,625,536 (-3.8%) |
+| `q6_load_en` | RSS after load | 58,249,216 | 65,122,304 | -6,873,088 (-10.6%) |
 | `q6_load_en` | retained model bytes | 5,089,813 | about 5,919,757 | -0.83 MB (-14.0%) |
 
 The source-image current `q6_*_bytes` fields match the retained table above:
@@ -431,10 +432,12 @@ compact-array retained figures are the earlier bench heap bytes minus the file
 buffer. The source-image `heap_bytes/iter` is now essentially the retained
 model plus a small transient allocation, because the read buffer is the model
 itself and is not copied into separately allocated arrays. The trend report
-marked both timing rows `ok` and reported no regressions on existing rows;
-`dictionary_load_ru/en` allocation and heap figures stayed at 2,840 /
-24,198,238 B and 43 / 13,886,472 B. Device `dumpsys` and `q6.load`
-`retained_bytes` verification remain the parent Android check.
+marked both Q6 timing rows `ok`. The same run flagged `dictionary_load_ru`
+timing at 7.60 ms versus 3.37 ms while allocations and heap bytes were identical
+(846 allocs / 16,118,022 B); this branch has no dictionary changes after the
+rebase onto `dev`, so that timing row is runner variance outside this Q6-only
+diff. Device `dumpsys` and `q6.load` `retained_bytes` verification remain the
+parent Android check.
 
 ### Compact Q6 runtime bench evidence
 

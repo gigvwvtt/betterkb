@@ -394,9 +394,9 @@ Event counts are also recorded automatically as `context_lm.q6.load`,
   The `q6_load_ru` and `q6_load_en` bench scenarios also report heap
   allocation counts, heap bytes, RSS after load and `q6_*_bytes` retained
   fields. Source-image runtime numbers come from CI `bench.yml` run
-  `53190058931` on commit `e66d4bb`, not local measurements: 21/24 allocations
-  per load, 26.1/14.9 ms median load time (versus 59.4/48.5 ms on the same-run
-  `dev` baseline), 66.4 MB RSS after load versus 69.1 MB on `dev`, and retained
+  `53190502697` on commit `196d66d`, not local measurements: 21/24 allocations
+  per load, 20.3/11.8 ms median load time (versus 46.7/37.6 ms on the same-run
+  `dev` baseline), 58.2 MB RSS after load versus 65.1 MB on `dev`, and retained
   model bytes 6,620,943 RU / 5,089,813 EN. Score/suggestion parity is asserted
   against the full decoder for synthetic v1/v2 models and the committed RU/EN
   models, including allocation-free raw scoring (`@budget(max_heap_allocs: 0)`)
