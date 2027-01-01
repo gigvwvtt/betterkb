@@ -270,62 +270,41 @@ pub fn parse(data: Vec<u8>) -> Option<NextModel> {
     }
     let bigram_from: Vec<u32> = Vec.filled(n, 0u32)
     let bigram_to: Vec<u32> = Vec.filled(n, 0u32)
+    let bigram_next: Vec<u16> = []
+    bigram_next.reserve(data.len() / 8)
     let bcount = be32(bytes, pos).to_u64()
     pos += 4
-    let scan = pos
-    let mut_total_big: u64 = 0
-    let bi_i: u64 = 0
-    while bi_i < bcount {
-        let cnt = bytes[scan + 2].to_u64()
-        mut_total_big += cnt
-        scan += 3 + cnt * 2
-        bi_i += 1
-    }
-    let tcount = be32(bytes, scan).to_u64()
-    scan += 4
-    let mut_total_tri: u64 = 0
-    let ti_i: u64 = 0
-    while ti_i < tcount {
-        let cnt = bytes[scan + 4].to_u64()
-        mut_total_tri += cnt
-        scan += 5 + cnt * 2
-        ti_i += 1
-    }
-    let bigram_next: Vec<u16> = Vec.filled(mut_total_big, 0u16)
-    let mut_bi: u64 = 0
-    let b_i: u64 = 0
-    while b_i < bcount {
+    for _ in 0..bcount {
         let src = be16(data, pos).to_u64()
         let cnt = bytes[pos + 2].to_u64()
         pos += 3
-        bigram_from[src] = mut_bi.to_u32()
+        bigram_from[src] = bigram_next.len().to_u32()
         for _ in 0..cnt {
-            bigram_next[mut_bi] = be16(bytes, pos)
-            mut_bi += 1
+            bigram_next.push(be16(bytes, pos))
             pos += 2
         }
-        bigram_to[src] = mut_bi.to_u32()
-        b_i += 1
+        bigram_to[src] = bigram_next.len().to_u32()
     }
-    let tri_keys: Vec<u32> = Vec.filled(tcount, 0u32)
-    let tri_start: Vec<u32> = Vec.filled(tcount + 1, 0u32)
-    let tri_next: Vec<u16> = Vec.filled(mut_total_tri, 0u16)
-    let mut_ti: u64 = 0
-    let t_i: u64 = 0
-    while t_i < tcount {
+    let tcount = be32(bytes, pos).to_u64()
+    pos += 4
+    let tri_keys: Vec<u32> = []
+    let tri_start: Vec<u32> = []
+    let tri_next: Vec<u16> = []
+    tri_keys.reserve(tcount)
+    tri_start.reserve(tcount + 1)
+    tri_next.reserve(data.len() / 4)
+    for _ in 0..tcount {
         let key = be32(bytes, pos)
         let cnt = bytes[pos + 4].to_u64()
         pos += 5
-        tri_keys[t_i] = key
-        tri_start[t_i] = mut_ti.to_u32()
+        tri_keys.push(key)
+        tri_start.push(tri_next.len().to_u32())
         for _ in 0..cnt {
-            tri_next[mut_ti] = be16(bytes, pos)
-            mut_ti += 1
+            tri_next.push(be16(bytes, pos))
             pos += 2
         }
-        t_i += 1
     }
-    tri_start[tcount] = mut_ti.to_u32()
+    tri_start.push(tri_next.len().to_u32())
     let yo_count = be32(bytes, pos).to_u64()
     pos += 4
     let yo: Map<str, str> = Map.new()
