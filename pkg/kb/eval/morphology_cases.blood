@@ -1,0 +1,53 @@
+namespace kb.eval
+
+// Authored morphology protection cases for the autocorrect guard. Kept
+// separate from curated_cases/phrase_cases so existing golden snapshots and
+// scorecard totals stay stable. All strings are authored locally; no external
+// corpus text is used.
+
+fn morph_neg(lang: str, category: str, typed: str) -> EvalCase {
+    EvalCase {
+        id: "${lang}/${category}/${typed}"
+        lang: lang.clone()
+        category: category.clone()
+        kind: .Negative
+        typed: typed.clone()
+        expected: typed.clone()
+    }
+}
+
+fn morph_typo(lang: str, category: str, typed: str, expected: str) -> EvalCase {
+    EvalCase {
+        id: "${lang}/${category}/${typed}"
+        lang: lang.clone()
+        category: category.clone()
+        kind: .Typo
+        typed: typed.clone()
+        expected: expected.clone()
+    }
+}
+
+pub fn morphology_cases() -> Vec<EvalCase> {
+    let out: Vec<EvalCase> = []
+    // Protected valid/rare forms and punctuation shapes.
+    out.push(morph_neg("ru", "morph_ru", "кто-то"))
+    out.push(morph_neg("ru", "morph_ru", "когда-нибудь"))
+    out.push(morph_neg("ru", "morph_ru", "всё-таки"))
+    out.push(morph_neg("ru", "morph_ru", "кряквой"))
+    out.push(morph_neg("ru", "morph_ru", "ещё"))
+    out.push(morph_neg("ru", "morph_ru", "пример-текст"))
+    out.push(morph_neg("en", "morph_en", "running"))
+    out.push(morph_neg("en", "morph_en", "children's"))
+    out.push(morph_neg("en", "morph_en", "well-known"))
+    out.push(morph_neg("en", "morph_en", "wolves"))
+    out.push(morph_neg("en", "morph_en", "dogs'"))
+    out.push(morph_neg("en", "morph_en", "can't"))
+    // Normal typo corrections must remain available.
+    out.push(morph_typo("ru", "morph_typo_ru", "превет", "привет"))
+    out.push(morph_typo("ru", "morph_typo_ru", "сабака", "собака"))
+    out.push(morph_typo("ru", "morph_typo_ru", "веером", "вечером"))
+    out.push(morph_typo("en", "morph_typo_en", "helllo", "hello"))
+    out.push(morph_typo("en", "morph_typo_en", "occured", "occurred"))
+    out.push(morph_typo("en", "morph_typo_en", "runing", "running"))
+    out
+}
