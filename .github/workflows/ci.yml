@@ -94,6 +94,9 @@ jobs:
           cd app/betterkb
           blood build -o ../../build/betterkb
 
+      - name: Verify public data pack
+        run: ./build/betterkb check-public-assets --verify
+
       - name: Smoke test CLI
         run: python3 tools/smoke_cli.py ./build/betterkb
 

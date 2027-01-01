@@ -1,0 +1,17 @@
+betterkb public data pack notices
+
+This pack contains strict-permissive data only. Provenance, source
+hashes, file hashes and license mappings are in manifest.json and
+data/licenses/public/.
+
+Sources and licenses:
+- AOSP LatinIME Russian and English (US) wordlists, Apache-2.0,
+  with AOSP NOTICE.
+- Unicode Character Database 18.0.0 and Emoji 18.0 emoji-test.txt,
+  Unicode-3.0.
+- muan/emojilib emoji-en-US.json, MIT, commit
+  b4da69426d5dc6e8c8c02c09b163ff3e7160b316.
+- betterkb authored tables and compilation, MIT.
+
+No proprietary, share-alike, non-commercial or no-derivatives data is
+included. See docs/public-data-pack.md for regeneration and attribution.

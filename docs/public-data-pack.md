@@ -1,0 +1,175 @@
+# Public data pack
+
+`data/public/` is the clean-room, strict-permissive data pack for betterkb.
+It does not modify the existing files under `data/`, does not contain Q6
+models, and does not duplicate the open morphology pack. The Q6 pack is owned
+and verified separately under `data/public/q6/`.
+
+The generator, manifest builder and asset guard are Blood-native in
+`pkg/kb/public_pack/`. Thin shell is used only to fetch and decompress pinned
+upstream files into a cache outside the repository.
+
+## Contents
+
+All paths below are relative to the repository root. `manifest.json` records
+the exact SHA-256, byte size, row count where applicable, source ids, license,
+attribution and generation command for every file in the table.
+
+| Path | Rows | Format and purpose |
+|---|---:|---|
+| `data/public/ru_frequency.txt` | 219518 | TSV `word<TAB>f`, sorted by descending `f` then word. Russian frequency candidates from the AOSP LatinIME wordlist. |
+| `data/public/en_frequency.txt` | 154733 | TSV `word<TAB>f` with the same sorting. English (US) frequency candidates from the AOSP LatinIME wordlist. |
+| `data/public/accents.tsv` | 52 | TSV `lang<TAB>base<TAB>alt...` with `#` comments. Latin alternatives come from UnicodeData 18.0.0; `ru` entries `е/ё` and `Е/Ё` are authored. |
+| `data/public/emojis.json` | 3963 emoji | JSON object with the eight catalog keys `face`, `flower`, `cake`, `car`, `ball`, `crown`, `triangle`, `flag`; each value is a list of fully-qualified emoji in Unicode emoji-test order. |
+| `data/public/emoji_keywords.tsv` | 1914 | TSV `emoji<TAB>keyword keyword ...` from muan/emojilib. Keywords are lowercased and whitespace-split into search tokens. |
+| `data/public/emoji_rules.tsv` | 227 | TSV `exact|stem<TAB>word-or-prefix<TAB>emoji`. Authored Russian word and prefix suggestion rules. |
+| `data/public/extensions.tsv` | 6 | TSV extension registry with key, title, description, kind, color, bar flag, slot cost, settings flag and multiples flag. |
+| `data/public/ru_engine_junk.txt` | 7 | Text list of authored Russian junk tokens with `#` comments. |
+| `data/public/languages.tsv` | 49 | TSV language registry: tag, code, name, alphabet, three rows, RTL flag, dictionary path, source. `-` marks a language whose frequency list is not bundled yet. |
+| `data/public/lang_packs.txt` | 49 | One BCP47 language tag per line, in the same order as `languages.tsv`. |
+| `data/public/NOTICE.txt` | - | Human-readable attribution summary for the pack. |
+| `data/public/manifest.json` | - | Machine-readable provenance, file hashes, source pins, license allowlist and policy. |
+
+The frequency value `f` is the AOSP dictionary weight in the range `0..255`.
+It is not a raw corpus count and must not be presented as one. The generator
+keeps the maximum `f` per lowercase word, drops entries flagged as
+abbreviations, shortcuts or not-a-word, and filters words to the script
+allowed for each language. Ties sort by word.
+
+The morphology lexicon and rules stay in `data/open_morphology/`. Its manifest
+is referenced from `data/public/manifest.json` under `related` so the two
+packs share provenance without copying files.
+
+## Sources and licenses
+
+Every source is pinned by URL and revision and by the SHA-256 of its input
+file. AOSP wordlists are stored compressed upstream; the manifest records the
+compressed artifact hash and the decompressed text hash. The manifest allowlist
+is MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Unicode-3.0, CC0-1.0,
+CC-BY-2.0-FR, CC-BY-3.0, CC-BY-4.0 and OFL-1.1. The guard rejects share-alike,
+MPL, GPL family, non-commercial, no-derivatives, proprietary and unknown
+licenses.
+
+| Source id | Input | Revision pin | License | Local license text |
+|---|---|---|---|---|
+| `aosp_latinime_ru` | AOSP LatinIME `ru_wordlist.combined.gz` | `127336e9f29d69607eab55982324b210279ae8c5` | Apache-2.0 | `data/licenses/public/Apache-2.0.txt`, `data/licenses/public/AOSP-LatinIME-NOTICE.txt` |
+| `aosp_latinime_en` | AOSP LatinIME `en_US_wordlist.combined.gz` | `127336e9f29d69607eab55982324b210279ae8c5` | Apache-2.0 | `data/licenses/public/Apache-2.0.txt`, `data/licenses/public/AOSP-LatinIME-NOTICE.txt` |
+| `unicode_ucd_18` | UnicodeData 18.0.0 | `unicode-18.0.0` | Unicode-3.0 | `data/licenses/public/Unicode-3.0.txt` |
+| `unicode_emoji_test_18` | Unicode emoji-test 18.0 | `unicode-18.0.0` | Unicode-3.0 | `data/licenses/public/Unicode-3.0.txt` |
+| `emojilib` | `dist/emoji-en-US.json` | `b4da69426d5dc6e8c8c02c09b163ff3e7160b316` | MIT | `data/licenses/public/MIT-emojilib.txt` |
+| `authored_betterkb` | `pkg/kb/public_pack/authored_data.blood` | `generator-1.0.0` | MIT | `data/licenses/public/MIT-betterkb.txt` |
+
+Exact input hashes are in `pkg/kb/public_pack/generate.blood` and repeated in
+manifest sources. The pack contains no raw corpora, no proprietary assets and
+no share-alike dictionaries.
+
+## Regenerate
+
+Source downloads happen manually outside the repository. Thin shell only
+fetches and decompresses pinned inputs into a cache directory, for example
+`/home/nbook/Projects/tmp/public-src`; all parsing, filtering, sorting,
+rendering, hashing and manifest writing runs in Blood.
+
+| Cache filename | Fetch command |
+|---|---|
+| `ru_wordlist.combined.txt` | `curl -fsSL 'https://android.googlesource.com/platform/packages/inputmethods/LatinIME/+/127336e9f29d69607eab55982324b210279ae8c5/dictionaries/ru_wordlist.combined.gz?format=TEXT' \| base64 -d \| gzip -dc > ru_wordlist.combined.txt` |
+| `en_US_wordlist.combined.txt` | same LatinIME path with `en_US_wordlist.combined.gz?format=TEXT` |
+| `UnicodeData.txt` | `curl -fsSL https://www.unicode.org/Public/18.0.0/ucd/UnicodeData.txt -o UnicodeData.txt` |
+| `emoji-test.txt` | `curl -fsSL https://www.unicode.org/Public/18.0.0/emoji/emoji-test.txt -o emoji-test.txt` |
+| `emoji-en-US.json` | `curl -fsSL https://raw.githubusercontent.com/muan/emojilib/b4da69426d5dc6e8c8c02c09b163ff3e7160b316/dist/emoji-en-US.json -o emoji-en-US.json` |
+| `Apache-2.0.txt` | `curl -fsSL https://www.apache.org/licenses/LICENSE-2.0.txt -o Apache-2.0.txt` |
+| `AOSP-NOTICE.txt` | `curl -fsSL 'https://android.googlesource.com/platform/packages/inputmethods/LatinIME/+/127336e9f29d69607eab55982324b210279ae8c5/NOTICE?format=TEXT' \| base64 -d > AOSP-NOTICE.txt` |
+| `Unicode-3.0.txt` | `curl -fsSL https://www.unicode.org/license.txt -o Unicode-3.0.txt` |
+| `MIT-emojilib.txt` | `curl -fsSL https://raw.githubusercontent.com/muan/emojilib/b4da69426d5dc6e8c8c02c09b163ff3e7160b316/LICENSE -o MIT-emojilib.txt` |
+| `MIT-betterkb.txt` | copy repository root `LICENSE` |
+
+Expected hashes for those cache files:
+
+```text
+ru_wordlist.combined.txt   f6c8b98629e1e6a03a63b5b51bbbd73007eb1ed639e733f7f60a4b7315cbe103
+en_US_wordlist.combined.txt b039d9f26aa3e9e999f045158271728e6664f0123fc65a4d9a3725c4040c746c
+UnicodeData.txt            0736451de439ae7baf1425136617da495e09ee5afbe6e394374db7009ea08950
+emoji-test.txt             8f3735cda1f92a779d78af67cf86066bb1f07143dc22f2ac29394d9bc57ab21a
+emoji-en-US.json           7974e9162e1505aa1b02d07a04e4eefa5c51864d6c32e477121c635201e2eca2
+Apache-2.0.txt             cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+AOSP-NOTICE.txt            d04394c729fc9fda050d5733d8ee11663fb54fe54d94532de968cf85c1cc42fb
+Unicode-3.0.txt            03a3b92269da0ea598414e4bd3a1684731ab824ee00c25069f1229c8df07210d
+MIT-emojilib.txt           da00c2955742e85d06f80a34f5142f96a6167df2d8762b2dc5a998c9f919a715
+MIT-betterkb.txt           cde7fddaa97a1ed0396e99407199a7a43bd65c872e0f09ee479c0a53d5a83106
+```
+
+Run the Blood generator from the repository root:
+
+```bash
+betterkb gen-public-pack --sources-dir /home/nbook/Projects/tmp/public-src
+```
+
+The command checks every input hash before writing anything. A missing or
+wrong input fails with `[FAIL]` lines that show the path, expected hash and
+actual hash, then `SUMMARY: gen_public_pack status=FAIL failures=...`. On
+success it prints one `[input] ok` line per pinned file, one `[output]` line
+per written file with path, bytes, rows and SHA-256, one `[manifest]` line and:
+
+```text
+SUMMARY: gen_public_pack status=OK files=11 bytes=7002699 licenses=5 sources=6
+```
+
+The renderers, hash helpers and manifest writer are deterministic. Running
+the generator again with the same cache produces identical bytes. Regeneration
+is manual because it needs pinned upstream downloads; CI never downloads
+sources.
+
+## Verify
+
+The guard is pure Blood and runs offline:
+
+```bash
+betterkb check-public-assets --verify
+```
+
+It checks the manifest schema, source pins and license allowlist, every listed
+file and license text hash and size, every unlisted file under `data/public/`,
+and forbidden legacy names and hashes. It scans `data/public/` recursively. If
+`data/public/q6/` exists, the guard checks its manifest and files; an absent
+`q6/` directory is allowed on branches that do not carry it. Failures print
+one `[FAIL]` line per problem, capped at 80 lines, then a final summary:
+
+```text
+SUMMARY: check_public_assets status=PASS files=11 hashes=... licenses=5 sources=6 related=1 q6=absent q6_files=0 failures=0
+```
+
+Useful grep tokens are `[FAIL]`, `SUMMARY:` and `forbidden legacy`.
+
+`blood test` runs the Blood tests for manifest parsing, SHA-256 and sizes,
+allowlist and license rejection, forbidden names/hashes/content, optional q6
+validation, deterministic renderers and failure cases. CI runs those Blood
+tests in the normal test step and runs `./build/betterkb
+check-public-assets --verify` in the `check` job after building the CLI.
+Blood checks and tests stay unchanged. Do not run local test, lint or build
+commands from the owner machine; use CI.
+
+## Remaining work
+
+- Android and runtime staging are separate PRs. They will copy or package the
+  public files, replace legacy data paths and update tests that currently
+  assert legacy filenames or counts.
+- Only RU and EN have frequency files in this pack. The 47 other language
+  entries in `languages.tsv` carry `-` in the dictionary column until their
+  public frequency sources are added under the same allowlist.
+- `emoji_rules.tsv` is an authored Russian rule set, not a full replacement
+  for every historical rule. `emoji_keywords.tsv` covers the emojilib entries
+  pinned above.
+- Legacy cleanup happens after runtime staging and verification. This PR does
+  not delete or edit any existing file under `data/`.
+- Q6 model data stays out of this pack and out of this manifest. The guard
+  validates `data/public/q6/manifest.json` when that directory is present.
+
+## Tatoeba attribution
+
+The context-LM corpus is not part of `data/public/`. If Q6 artifacts later use
+the prepared Tatoeba RU/EN corpus, keep the Tatoeba attribution and
+per-sentence author mapping required by CC BY 2.0 FR. Credit Tatoeba with a
+link to <https://tatoeba.org>, name CC BY 2.0 FR, state the modifications
+(language filtering and malformed-row skipping) and ship the license text at
+`data/licenses/Tatoeba-CC-BY-2.0-FR.txt`. The pipeline and pin details live in
+`docs/context-lm-data.md`.
