@@ -42,7 +42,7 @@ fn gen_parse_u64_flag(args: Vec<str>, i: u64, flag: str) -> Option<u64> needs { 
     }
 }
 
-pub fn cmd_gen_ngrams(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.sys.Malformed } {
+pub fn cmd_gen_ngrams(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let input = ""
     let output = ""
     let lang = ""
