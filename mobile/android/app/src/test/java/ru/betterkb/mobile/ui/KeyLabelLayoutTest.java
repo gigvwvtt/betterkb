@@ -2,6 +2,7 @@ package ru.betterkb.mobile.ui;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
@@ -11,29 +12,143 @@ public class KeyLabelLayoutTest {
     private static final float VIEW_WIDTH = 1080f;
 
     @Test
-    public void baselineOffsetCentersInkBoundsForAllGlyphClasses() {
-        float[][] glyphs = {
-                {-30f, 0f},   // uppercase / cap height: A, RU А
-                {-22f, 0f},   // lowercase x-height: a, RU а
-                {-22f, 8f},   // descender: g, p, q, y, RU р, у, д, ц, щ
-                {-34f, 0f},   // tall ascender: б, й
-                {-30f, 8f},   // tall + descender: д, щ
-                {-4f, 0f},    // period/dot punctuation
-                {-26f, 6f},   // symbol @ ~ %
-                {-14f, 14f},  // tall symbol / digit fallback
-        };
-        float centerY = 50f;
-        for (float[] bounds : glyphs) {
-            float offset = KeyLabelLayout.centeredBaselineOffset(bounds[0], bounds[1]);
-            float baseline = centerY + offset;
-            float inkCenter = baseline + (bounds[0] + bounds[1]) / 2f;
-            assertEquals("ink center for bounds " + bounds[0] + "," + bounds[1],
-                    centerY, inkCenter, 0.0001f);
+    public void verticalClassUsesSharedReferencesForLettersAndDigits() {
+        String[] lower = {"a", "b", "g", "p", "q", "y", "x",
+                "й", "ц", "у", "к", "е", "н", "г", "ш", "щ", "з", "х",
+                "ф", "ы", "в", "а", "п", "р", "о", "л", "д", "ж", "э",
+                "я", "ч", "с", "м", "и", "т", "ь", "б", "ю", "ё"};
+        for (String label : lower) {
+            assertEquals(label, KeyLabelLayout.VerticalClass.LOWERCASE_LETTER,
+                    KeyLabelLayout.verticalClass(label));
+            assertEquals("x", KeyLabelLayout.referenceGlyph(
+                    KeyLabelLayout.verticalClass(label)));
         }
-        float capBaseline = 50f + KeyLabelLayout.centeredBaselineOffset(-30f, 0f);
-        float descenderBaseline = 50f + KeyLabelLayout.centeredBaselineOffset(-22f, 8f);
-        assertTrue("descender baseline shifts up relative to cap",
-                descenderBaseline < capBaseline);
+        String[] upper = {"A", "G", "Й", "Ц", "У", "Б", "Щ", "Д", "Ё", "Ж"};
+        for (String label : upper) {
+            assertEquals(label, KeyLabelLayout.VerticalClass.UPPERCASE_LETTER,
+                    KeyLabelLayout.verticalClass(label));
+            assertEquals("H", KeyLabelLayout.referenceGlyph(
+                    KeyLabelLayout.verticalClass(label)));
+        }
+        for (int d = 0; d <= 9; d++) {
+            String label = String.valueOf(d);
+            assertEquals(label, KeyLabelLayout.VerticalClass.DIGIT,
+                    KeyLabelLayout.verticalClass(label));
+            assertEquals("0", KeyLabelLayout.referenceGlyph(
+                    KeyLabelLayout.verticalClass(label)));
+        }
+        String[] ink = {".", ",", "!", "?", "-", "…", ")", "(", "@", "₽",
+                "~", "°", "RU", "EN", "betterkb", "?123", "", null};
+        for (String label : ink) {
+            assertEquals(String.valueOf(label), KeyLabelLayout.VerticalClass.INK_CENTERED,
+                    KeyLabelLayout.verticalClass(label));
+            assertNull(KeyLabelLayout.referenceGlyph(
+                    KeyLabelLayout.verticalClass(label)));
+        }
+    }
+
+    @Test
+    public void lowercaseLettersShareOneBaselineRegardlessOfInkExtent() {
+        float xTop = -20f;
+        float xBottom = 0f;
+        float expected = KeyLabelLayout.centeredBaselineOffset(xTop, xBottom);
+        assertEquals(10f, expected, 0.0001f);
+        Object[][] glyphs = {
+                {"a", -20f, 0f},
+                {"g", -20f, 7f},
+                {"b", -31f, 0f},
+                {"p", -20f, 7f},
+                {"y", -20f, 8f},
+                {"р", -20f, 7f},
+                {"у", -20f, 7f},
+                {"д", -20f, 8f},
+                {"ц", -20f, 7f},
+                {"щ", -20f, 8f},
+                {"б", -32f, 0f},
+                {"й", -31f, 0f},
+                {"ё", -20f, 0f},
+        };
+        for (Object[] glyph : glyphs) {
+            String label = (String) glyph[0];
+            float inkTop = (Float) glyph[1];
+            float inkBottom = (Float) glyph[2];
+            float offset = KeyLabelLayout.baselineOffset(
+                    label, xTop, xBottom, inkTop, inkBottom);
+            assertEquals("shared lowercase baseline for " + label,
+                    expected, offset, 0.0001f);
+        }
+    }
+
+    @Test
+    public void uppercaseAndDigitsShareClassBaselines() {
+        float capTop = -28f;
+        float capBottom = 0f;
+        float expectedUpper = KeyLabelLayout.centeredBaselineOffset(capTop, capBottom);
+        Object[][] upper = {
+                {"A", -28f, 0f},
+                {"G", -28f, 0f},
+                {"Й", -30f, 0f},
+                {"Б", -31f, 0f},
+                {"Щ", -28f, 8f},
+                {"Д", -28f, 8f},
+                {"Ё", -30f, 0f},
+        };
+        for (Object[] glyph : upper) {
+            String label = (String) glyph[0];
+            float offset = KeyLabelLayout.baselineOffset(
+                    label, capTop, capBottom, (Float) glyph[1], (Float) glyph[2]);
+            assertEquals("shared uppercase baseline for " + label,
+                    expectedUpper, offset, 0.0001f);
+        }
+        float digitTop = -22f;
+        float digitBottom = 0f;
+        float expectedDigit = KeyLabelLayout.centeredBaselineOffset(digitTop, digitBottom);
+        for (int d = 0; d <= 9; d++) {
+            float offset = KeyLabelLayout.baselineOffset(
+                    String.valueOf(d), digitTop, digitBottom, -21f, 1f);
+            assertEquals("shared digit baseline for " + d,
+                    expectedDigit, offset, 0.0001f);
+        }
+    }
+
+    @Test
+    public void punctuationSymbolsAndMultiCharUseTheirOwnInkBoundingBox() {
+        float refTop = -28f;
+        float refBottom = 0f;
+        float[][] inkGlyphs = {
+                {-4f, 0f},    // period, comma
+                {-24f, 0f},   // exclamation/question
+                {-3f, 1f},    // hyphen
+                {-6f, 2f},    // ellipsis
+                {-22f, 2f},   // closing parenthesis
+                {-22f, 4f},   // symbols @ ~ %
+                {-12f, 12f},  // multi-char/tall fallback
+        };
+        String[] labels = {".", ",", "!", "?", "-", "…", ")", "(", "@", "₽",
+                "~", "°", "RU", "EN", "betterkb", "?123", "", null};
+        for (int i = 0; i < labels.length; i++) {
+            String label = labels[i];
+            float[] bounds = inkGlyphs[i % inkGlyphs.length];
+            float expected = KeyLabelLayout.centeredBaselineOffset(bounds[0], bounds[1]);
+            assertEquals(String.valueOf(label), expected,
+                    KeyLabelLayout.baselineOffset(
+                            label, refTop, refBottom, bounds[0], bounds[1]),
+                    0.0001f);
+        }
+    }
+
+    @Test
+    public void descenderBodyStaysCenteredAndDescenderExtendsBelowBaseline() {
+        float centerY = 50f;
+        float xTop = -20f;
+        float xBottom = 0f;
+        float baseline = centerY + KeyLabelLayout.baselineOffset(
+                "g", xTop, xBottom, -20f, 8f);
+        assertEquals(60f, baseline, 0.0001f);
+        assertEquals(centerY, baseline + (xTop + xBottom) / 2f, 0.0001f);
+        float inkBottom = baseline + 8f;
+        assertTrue("descender extends below baseline", inkBottom > baseline);
+        assertTrue("descender stays below x-height body", inkBottom > centerY + 10f);
     }
 
     @Test

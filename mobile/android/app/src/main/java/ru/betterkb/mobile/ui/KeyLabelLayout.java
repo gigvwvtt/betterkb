@@ -12,11 +12,64 @@ public final class KeyLabelLayout {
     public static final float HINT_PADDING_DP = 4f;
     public static final float HINT_GAP_DP = 2f;
 
+    /**
+     * Vertical typographic class used to choose a shared baseline reference.
+     * Letters align to a reference glyph instead of their own ink bounds so
+     * ascenders and descenders in the same row keep one baseline.
+     */
+    public enum VerticalClass {
+        LOWERCASE_LETTER,
+        UPPERCASE_LETTER,
+        DIGIT,
+        INK_CENTERED
+    }
+
     private KeyLabelLayout() {}
 
-    /** Baseline shift that centers glyph ink bounds vertically at the rect center. */
+    /** Baseline shift that centers a shared reference box vertically at the rect center. */
     public static float centeredBaselineOffset(float glyphTop, float glyphBottom) {
         return -(glyphTop + glyphBottom) / 2f;
+    }
+
+    /** Classifies a single glyph; multi-char labels and symbols stay ink-centered. */
+    public static VerticalClass verticalClass(String text) {
+        if (text == null || text.isEmpty()) return VerticalClass.INK_CENTERED;
+        if (text.codePointCount(0, text.length()) != 1) return VerticalClass.INK_CENTERED;
+        int cp = text.codePointAt(0);
+        if (Character.isDigit(cp)) return VerticalClass.DIGIT;
+        if (Character.isLetter(cp)) {
+            if (Character.isUpperCase(cp)) return VerticalClass.UPPERCASE_LETTER;
+            if (Character.isLowerCase(cp)) return VerticalClass.LOWERCASE_LETTER;
+        }
+        return VerticalClass.INK_CENTERED;
+    }
+
+    /** Reference glyph measuring the shared baseline box; null means ink centering. */
+    public static String referenceGlyph(VerticalClass verticalClass) {
+        if (verticalClass == null) return null;
+        switch (verticalClass) {
+            case LOWERCASE_LETTER:
+                return "x";
+            case UPPERCASE_LETTER:
+                return "H";
+            case DIGIT:
+                return "0";
+            default:
+                return null;
+        }
+    }
+
+    /**
+     * Shared baseline shift: reference bounds are used for letters/digits,
+     * while punctuation, symbols and multi-char strings center their own ink.
+     */
+    public static float baselineOffset(String text, float referenceTop,
+                                       float referenceBottom, float inkTop,
+                                       float inkBottom) {
+        if (verticalClass(text) == VerticalClass.INK_CENTERED) {
+            return centeredBaselineOffset(inkTop, inkBottom);
+        }
+        return centeredBaselineOffset(referenceTop, referenceBottom);
     }
 
     /** Text origin shift that centers glyph ink bounds horizontally at the rect center. */
