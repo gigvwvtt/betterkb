@@ -113,8 +113,8 @@ priv fn append_entry_ready(mut d: Dict, word: str, text_off: u64, text_len: u64,
     })
     if d.mask_mode {
         let hi = ((pres >> 32u64) & 1u64) | (((rep >> 32u64) & 1u64) << 1u64)
-        d.mask_lo.push(pres.to_u32())
-        d.mask_rep_lo.push(rep.to_u32())
+        let packed = pres.to_u32().to_u64() | (rep.to_u32().to_u64() << 32u64)
+        d.mask_pack.push(packed)
         d.mask_hi.push(hi.to_u8())
     }
     if d.weight_mode {

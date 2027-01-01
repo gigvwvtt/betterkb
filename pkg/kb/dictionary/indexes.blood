@@ -134,6 +134,86 @@ pub fn Dict.by_len_at(d: Dict, bucket: u64, index: u64) -> u32 {
 }
 
 @inline
+pub fn Dict.by_len_base_ids(d: Dict, bucket: u64) -> [u32] {
+    if bucket + 1 >= d.by_len_off.len() {
+        let empty: [u32] = []
+        return empty
+    }
+    let lo = d.by_len_off[bucket].to_u64()
+    let hi = d.by_len_off[bucket + 1].to_u64()
+    let ids: [u32] = d.by_len_ids.view_of()
+    ids[lo..hi]
+}
+
+@inline
+pub fn Dict.by_len_extra_ids(d: Dict, bucket: u64) -> Vec<u32> {
+    match d.user_by_len.lookup(bucket.to_u32()) {
+        .Some(v) => v.clone(),
+        .None => [],
+    }
+}
+
+@inline
+pub fn Dict.prefix2_base_ids(d: Dict, bucket: u64) -> [u32] {
+    if bucket + 1 >= d.by_prefix2_off.len() {
+        let empty: [u32] = []
+        return empty
+    }
+    let lo = d.by_prefix2_off[bucket].to_u64()
+    let hi = d.by_prefix2_off[bucket + 1].to_u64()
+    let ids: [u32] = d.by_prefix2_ids.view_of()
+    ids[lo..hi]
+}
+
+@inline
+pub fn Dict.prefix2_extra_ids(d: Dict, bucket: u64) -> Vec<u32> {
+    match d.user_by_prefix2.lookup(bucket.to_u32()) {
+        .Some(v) => v.clone(),
+        .None => [],
+    }
+}
+
+@inline
+pub fn Dict.by_first_base_ids(d: Dict, bucket: u64) -> [u32] {
+    if bucket + 1 >= d.by_first_off.len() {
+        let empty: [u32] = []
+        return empty
+    }
+    let lo = d.by_first_off[bucket].to_u64()
+    let hi = d.by_first_off[bucket + 1].to_u64()
+    let ids: [u32] = d.by_first_ids.view_of()
+    ids[lo..hi]
+}
+
+@inline
+pub fn Dict.by_first_extra_ids(d: Dict, bucket: u64) -> Vec<u32> {
+    match d.user_by_first.lookup(bucket.to_u32()) {
+        .Some(v) => v.clone(),
+        .None => [],
+    }
+}
+
+@inline
+pub fn Dict.buckets_base_ids(d: Dict, bucket: u64) -> [u32] {
+    if bucket + 1 >= d.buckets_off.len() {
+        let empty: [u32] = []
+        return empty
+    }
+    let lo = d.buckets_off[bucket].to_u64()
+    let hi = d.buckets_off[bucket + 1].to_u64()
+    let ids: [u32] = d.buckets_ids.view_of()
+    ids[lo..hi]
+}
+
+@inline
+pub fn Dict.buckets_extra_ids(d: Dict, bucket: u64) -> Vec<u32> {
+    match d.user_buckets.lookup(bucket.to_u32()) {
+        .Some(v) => v.clone(),
+        .None => [],
+    }
+}
+
+@inline
 priv fn second_from_entry(d: Dict, id: u64) -> i64 {
     let e = d.entries[id]
     if e.len < 2 {

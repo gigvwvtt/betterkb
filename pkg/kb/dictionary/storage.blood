@@ -153,8 +153,9 @@ pub fn Dict.entry_masks(d: Dict, id: u64) -> (u64, u64) {
     }
     if d.mask_mode {
         let hi = d.mask_hi[id].to_u64()
-        let pres = d.mask_lo[id].to_u64() | ((hi & 1u64) << 32u64)
-        let rep = d.mask_rep_lo[id].to_u64() | (((hi >> 1u64) & 1u64) << 32u64)
+        let packed = d.mask_pack[id]
+        let pres = (packed & 0xFFFFFFFFu64) | ((hi & 1u64) << 32u64)
+        let rep = (packed >> 32u64) | (((hi >> 1u64) & 1u64) << 32u64)
         return (pres, rep)
     }
     let e = d.entries[id]

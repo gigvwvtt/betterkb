@@ -85,8 +85,7 @@ pub fn load_text_with_alphabet(lang: kb.lang.Lang, alphabet: str, text: str) -> 
         mut_d.wide_codes.reserve(estimate * 9u64)
     }
     if mut_d.mask_mode {
-        mut_d.mask_lo.reserve(estimate)
-        mut_d.mask_rep_lo.reserve(estimate)
+        mut_d.mask_pack.reserve(estimate)
         mut_d.mask_hi.reserve(estimate)
     }
     mut_d.eligible_order.reserve(estimate)
