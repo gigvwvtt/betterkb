@@ -480,8 +480,8 @@ fn bench_one(mut k: kb.keyboard.Keyboard, name: str, override_iters: u64) -> (u6
             }
             i += 1
         }
-        std.sys.Fs.remove(in_path) catch { std.sys.IoError { .. } => {} }
-        std.sys.Fs.remove(out_path) catch { std.sys.IoError { .. } => {} }
+        let _ = remove_quiet(in_path)
+        let _ = remove_quiet(out_path)
     } else if name == "emoji_load_index" {
         let kw = std.sys.Fs.read_text(std.path.join(data_dir(), "emoji_keywords.tsv")) catch {
             std.sys.IoError { .. } => return (total, ok, allocs_delta, heap_bytes_delta, rss_after),
