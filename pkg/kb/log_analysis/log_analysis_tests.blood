@@ -32,7 +32,7 @@ fn sample_log() -> str {
     s.push("2027-01-01 10:00:00.800 D/betterkb.core: lvl=debug src=candidates ev=refresh gate=\"next_word\" typed=\"\" kind=\"next-word\" count=2 lang=\"ru\" cands=\"one,two\"\n")
     s.push("2027-01-01 10:00:00.900 D/betterkb.core: lvl=debug src=candidates ev=refresh gate=\"next_word\" typed=\"\" kind=\"next-word\" count=2 lang=\"ru\" cands=\"one,one\"\n")
     s.push("2027-01-01 10:00:01.000 D/betterkb.core: lvl=debug src=context_lm ev=q6.load lang=\"ru\" flag=true gate=\"load\" result=\"loaded\" elapsed_us=1500\n")
-    s.push("2027-01-01 10:00:01.100 D/betterkb.core: lvl=debug src=context_lm ev=q6.score gate=\"merge\" lang=\"ru\" elapsed_us=250\n")
+    s.push("2027-01-01 10:00:01.100 D/betterkb.core: lvl=debug src=context_lm ev=q6.score gate=\"merge\" lang=\"ru\" elapsed_us=250 ctx_unknown=true prev1_known=true fallback=true top_origin=\"user\" top_lm_layer=\"bigram\" reason=\"user_evidence\"\n")
     s.push("2027-01-01 10:00:01.200 D/betterkb.core: lvl=info src=state ev=theme.change theme=\"fresh\" from=\"fresh\" to=\"dark\" dark=true\n")
     s.push("2027-01-01 10:00:01.250 I/betterkb.state: ev=language.change from=ru to=en\n")
     s.push("2027-01-01 10:00:01.300 I/betterkb.state: ev=setting.change key=hints value=true\n")
@@ -164,6 +164,10 @@ test "overview sessions gaps autocorrect settings nextword perf and errors aggre
     assert (a.nextword.nextword_sets.lookup("one,one") ?? 0) == 1
     assert a.nextword.q6_load_count == 1 && (a.nextword.q6_load_results.lookup("loaded") ?? 0) == 1
     assert a.nextword.q6_score_count == 1 && (a.nextword.q6_score_gates.lookup("merge") ?? 0) == 1
+    assert a.nextword.q6_ctx_unknown == 1 && a.nextword.q6_prev1_known == 1
+    assert a.nextword.q6_fallback_top == 1 && a.nextword.q6_user_top == 1
+    assert (a.nextword.q6_top_layers.lookup("bigram") ?? 0) == 1
+    assert (a.nextword.q6_reasons.lookup("user_evidence") ?? 0) == 1
 
     let refresh = kb.log_analysis.find_timing(a.perf.timing_summaries.clone(), "refresh_ms")
     assert refresh.count == 3 && refresh.min == 12 && refresh.median == 20 && refresh.max == 42

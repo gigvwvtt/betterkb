@@ -1,0 +1,280 @@
+namespace kb.keyboard
+
+// Fused ranking for production next-word prediction over the existing Q6
+// models. Raw RuntimeModel scoring stays unchanged; this layer turns source
+// membership, bounded personal evidence and dictionary prior into one score.
+
+pub const SRC_LEGACY: u64 = 1
+pub const SRC_TRIGRAM: u64 = 2
+pub const SRC_BIGRAM: u64 = 4
+pub const SRC_UNIGRAM: u64 = 8
+pub const SRC_LEARNED: u64 = 16
+pub const SRC_NGRAM: u64 = 32
+pub const SRC_USER: u64 = 64
+pub const SRC_FALLBACK: u64 = 128
+
+pub const ORIGIN_LEGACY: u8 = 0
+pub const ORIGIN_MODEL: u8 = 1
+pub const ORIGIN_USER: u8 = 2
+pub const ORIGIN_FALLBACK: u8 = 3
+
+pub const RANK_TRACE_LIMIT: u64 = 10
+pub const RANK_USER_COUNT_CAP: u64 = 8
+pub const RANK_LEARNED_LIMIT: u64 = 8
+pub const RANK_NGRAM_LIMIT: u64 = 8
+pub const RANK_USER_LIMIT: u64 = 4
+pub const RANK_FALLBACK_LIMIT_RU: u64 = 8
+pub const RANK_FALLBACK_LIMIT_EN: u64 = 16
+
+pub const RANK_LM_WEIGHT: f64 = 1.0
+pub const RANK_UNI_WEIGHT: f64 = 0.30
+pub const RANK_DICT_WEIGHT: f64 = 0.35
+pub const RANK_USER_COUNT_WEIGHT: f64 = 0.90
+pub const RANK_USER_PAIR_WEIGHT: f64 = 0.80
+pub const RANK_RECENCY_WEIGHT: f64 = 0.40
+pub const RANK_USER_WORD_BONUS: f64 = 2.50
+pub const RANK_LEARNED_WORD_BONUS: f64 = 0.70
+pub const RANK_NGRAM_BONUS: f64 = 3.50
+pub const RANK_LEGACY_PENALTY: f64 = 0.05
+pub const RANK_FALLBACK_PENALTY: f64 = 0.10
+pub const RANK_OOV_LM_LOG: f64 = -4.0
+pub const RANK_LM_LOG_FLOOR: f64 = -9.0
+
+pub struct RankEvidence {
+    pub dict_prior: f64,
+    pub user_count: u64,
+    pub pair_prob: f64,
+    pub recency: f64,
+    pub user_word: bool,
+    pub learned_word: bool,
+    pub ngram_hit: bool,
+    pub legacy: bool,
+    pub fallback: bool,
+}
+
+pub struct RankScore {
+    pub total: f64,
+    pub lm_log: f64,
+    pub lm_term: f64,
+    pub uni_term: f64,
+    pub dict_term: f64,
+    pub user_term: f64,
+    pub recency_term: f64,
+    pub penalty_term: f64,
+}
+
+pub struct PredictionSlotTrace {
+    pub word: str,
+    pub canonical: str,
+    pub order: u64,
+    pub source_mask: u64,
+    pub origin: u8,
+    pub lm_layer: u8,
+    pub final_score: f64,
+    pub lm_log: f64,
+    pub lm_term: f64,
+    pub uni_term: f64,
+    pub dict_term: f64,
+    pub user_term: f64,
+    pub recency_term: f64,
+    pub penalty_term: f64,
+    pub p_uni: f64,
+    pub p_bi: f64,
+    pub p_tri: f64,
+    pub lm_prob: f64,
+    pub dict_prior: f64,
+    pub user_count: u64,
+    pub pair_prob: f64,
+    pub recency: f64,
+    pub display_rule: str,
+    pub reason: str,
+    pub user_evidence: bool,
+    pub generic_fallback: bool,
+    pub odd_low_frequency: bool,
+}
+
+pub struct PredictionTrace {
+    pub active: bool,
+    pub ctx_unknown: bool,
+    pub prev1_known: bool,
+    pub bos_prev2: bool,
+    pub considered: u64,
+    pub displayed: u64,
+    pub blocked: u64,
+    pub duplicates: u64,
+    pub repeats: u64,
+    pub model_candidates: u64,
+    pub user_candidates: u64,
+    pub fallback_candidates: u64,
+    pub legacy_candidates: u64,
+    pub top_source_mask: u64,
+    pub top_lm_layer: u8,
+    pub top_final_score: f64,
+    pub top_user_count: u64,
+    pub top_recency: f64,
+    pub top_generic_fallback: bool,
+    pub top_odd_low_frequency: bool,
+    pub top_user_evidence: bool,
+    pub top_reason: str,
+    pub slots: Vec<PredictionSlotTrace>,
+}
+
+pub fn empty_prediction_trace() -> PredictionTrace {
+    PredictionTrace {
+        active: false,
+        ctx_unknown: false,
+        prev1_known: false,
+        bos_prev2: false,
+        considered: 0,
+        displayed: 0,
+        blocked: 0,
+        duplicates: 0,
+        repeats: 0,
+        model_candidates: 0,
+        user_candidates: 0,
+        fallback_candidates: 0,
+        legacy_candidates: 0,
+        top_source_mask: 0,
+        top_lm_layer: 0,
+        top_final_score: 0.0,
+        top_user_count: 0,
+        top_recency: 0.0,
+        top_generic_fallback: false,
+        top_odd_low_frequency: false,
+        top_user_evidence: false,
+        top_reason: "",
+        slots: [],
+    }
+}
+
+pub fn reset_prediction_trace(mut t: PredictionTrace) {
+    t.active = false
+    t.ctx_unknown = false
+    t.prev1_known = false
+    t.bos_prev2 = false
+    t.considered = 0
+    t.displayed = 0
+    t.blocked = 0
+    t.duplicates = 0
+    t.repeats = 0
+    t.model_candidates = 0
+    t.user_candidates = 0
+    t.fallback_candidates = 0
+    t.legacy_candidates = 0
+    t.top_source_mask = 0
+    t.top_lm_layer = 0
+    t.top_final_score = 0.0
+    t.top_user_count = 0
+    t.top_recency = 0.0
+    t.top_generic_fallback = false
+    t.top_odd_low_frequency = false
+    t.top_user_evidence = false
+    t.top_reason = ""
+    t.slots.clear()
+}
+
+pub fn source_mask_has(mask: u64, bit: u64) -> bool {
+    (mask & bit) != 0
+}
+
+pub fn origin_name(origin: u8) -> str {
+    if origin == ORIGIN_MODEL {
+        "model"
+    } else if origin == ORIGIN_USER {
+        "user"
+    } else if origin == ORIGIN_FALLBACK {
+        "fallback"
+    } else {
+        "legacy"
+    }
+}
+
+pub fn rank_source_category(slot: PredictionSlotTrace) -> str {
+    let mask = slot.source_mask
+    if source_mask_has(mask, SRC_USER) || source_mask_has(mask, SRC_LEARNED) || source_mask_has(mask, SRC_NGRAM) {
+        return "user"
+    }
+    if slot.lm_layer == kb.context_lm.LAYER_TRIGRAM {
+        return "trigram"
+    }
+    if slot.lm_layer == kb.context_lm.LAYER_BIGRAM {
+        return "bigram"
+    }
+    if source_mask_has(mask, SRC_FALLBACK) {
+        return "fallback"
+    }
+    if source_mask_has(mask, SRC_LEGACY) {
+        return "legacy"
+    }
+    if slot.lm_layer == kb.context_lm.LAYER_UNIGRAM {
+        return "unigram"
+    }
+    "other"
+}
+
+pub fn rank_odd_low_frequency(lm_layer: u8, lm_prob: f64, p_uni: f64, dict_prior: f64) -> bool {
+    let direct = lm_layer == kb.context_lm.LAYER_TRIGRAM || lm_layer == kb.context_lm.LAYER_BIGRAM
+    if direct {
+        return lm_prob >= 0.9 && p_uni < 0.001
+    }
+    p_uni < 0.0005 || (p_uni <= 0.0 && dict_prior < 0.25)
+}
+
+fn rank_ln(prob: f64, floor: f64) -> f64 {
+    if prob <= 0.0 {
+        return floor
+    }
+    let v = std.f64.ln(prob)
+    if v < floor { floor } else { v }
+}
+
+fn rank_clamp01(v: f64) -> f64 {
+    if v < 0.0 {
+        0.0
+    } else if v > 1.0 {
+        1.0
+    } else {
+        v
+    }
+}
+
+pub fn rank_fuse(lm_prob: f64, p_uni: f64, known: bool, ev: RankEvidence) -> RankScore {
+    let lm_log = if lm_prob > 0.0 {
+        rank_ln(lm_prob, RANK_LM_LOG_FLOOR)
+    } else if known {
+        RANK_LM_LOG_FLOOR
+    } else {
+        RANK_OOV_LM_LOG
+    }
+    let lm_term = RANK_LM_WEIGHT * lm_log
+    let uni_log = if p_uni > 0.0 { rank_ln(p_uni, RANK_LM_LOG_FLOOR) } else { 0.0 }
+    let uni_term = RANK_UNI_WEIGHT * uni_log
+    let dict_term = RANK_DICT_WEIGHT * rank_clamp01(ev.dict_prior)
+    let capped = if ev.user_count > RANK_USER_COUNT_CAP { RANK_USER_COUNT_CAP } else { ev.user_count }
+    let count_term = RANK_USER_COUNT_WEIGHT * std.f64.ln(1.0 + capped.to_f64())
+    let pair_term = RANK_USER_PAIR_WEIGHT * rank_clamp01(ev.pair_prob)
+    let recency = rank_clamp01(ev.recency)
+    let recency_term = RANK_RECENCY_WEIGHT * recency
+    let word_bonus = if ev.user_word {
+        RANK_USER_WORD_BONUS
+    } else if ev.learned_word {
+        RANK_LEARNED_WORD_BONUS
+    } else {
+        0.0
+    }
+    let ngram_bonus = if ev.ngram_hit { RANK_NGRAM_BONUS } else { 0.0 }
+    let user_term = count_term + pair_term + recency_term + word_bonus + ngram_bonus
+    let penalty = (if ev.legacy { RANK_LEGACY_PENALTY } else { 0.0 })
+        + (if ev.fallback { RANK_FALLBACK_PENALTY } else { 0.0 })
+    let penalty_term = 0.0 - penalty
+    RankScore {
+        total: lm_term + uni_term + dict_term + user_term + penalty_term,
+        lm_log: lm_log,
+        lm_term: lm_term,
+        uni_term: uni_term,
+        dict_term: dict_term,
+        user_term: user_term,
+        recency_term: recency_term,
+        penalty_term: penalty_term,
+    }
+}

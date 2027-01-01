@@ -1,0 +1,108 @@
+namespace kb.eval
+
+// Deterministic tests for the production next-word pipeline eval and authored
+// personalization replay.
+
+fn pnw_model() -> kb.context_lm.BkLmModel {
+    let meta: Vec<kb.context_lm.MetaEntry> = []
+    meta.push(kb.context_lm.MetaEntry { key: "format", value: "BKLM1" })
+    meta.push(kb.context_lm.MetaEntry { key: "lang", value: "en" })
+    let words: Vec<str> = ["<s>", "</s>", "<unk>", "friend", "hello", "stale", "world"]
+    let unigrams: Vec<kb.context_lm.UnigramEntry> = [
+        kb.context_lm.UnigramEntry { cost_q16: 1024u16, backoff_q8: 255u8, flags: 0u8 },
+        kb.context_lm.UnigramEntry { cost_q16: 1024u16, backoff_q8: 255u8, flags: 0u8 },
+        kb.context_lm.UnigramEntry { cost_q16: 2048u16, backoff_q8: 255u8, flags: 0u8 },
+        kb.context_lm.UnigramEntry { cost_q16: 2048u16, backoff_q8: 255u8, flags: 0u8 },
+        kb.context_lm.UnigramEntry { cost_q16: 1024u16, backoff_q8: 255u8, flags: 0u8 },
+        kb.context_lm.UnigramEntry { cost_q16: 3072u16, backoff_q8: 255u8, flags: 0u8 },
+        kb.context_lm.UnigramEntry { cost_q16: 1024u16, backoff_q8: 255u8, flags: 0u8 },
+    ]
+    let bigram_rows = kb.context_lm.BigramRows {
+        contexts: [4u32],
+        offsets: [0u32, 2u32],
+        words: [3u32, 6u32],
+        costs: [2048u16, 128u16],
+    }
+    kb.context_lm.BkLmModel {
+        flags: kb.context_lm.FLAGS_V1,
+        meta: meta,
+        words: words,
+        unigrams: unigrams,
+        bigram_rows: bigram_rows,
+        trigram_rows: kb.context_lm.new_trigram_rows(),
+    }
+}
+
+fn pnw_prepare(mut k: kb.keyboard.Keyboard) -> bool {
+    let out = kb.context_lm.load_bytes_checked(kb.context_lm.encode_bytes(pnw_model()), "en")
+    if out.status != .Loaded {
+        return false
+    }
+    let rm = match out.model {
+        .Some(v) => v,
+        .None => return false,
+    }
+    kb.keyboard.set_language(mut k, .En)
+    k.q6_en = .Some(rm)
+    k.q6_en_checked = true
+    k.en_model = .None
+    true
+}
+
+fn pnw_settings() -> kb.settings.Settings {
+    let st = kb.settings.defaults()
+    let _ = st.set_bool("autoCapsBox", false)
+    let _ = st.set_bool("autocorrect", false)
+    let _ = st.set_bool("emoji_suggestions", false)
+    st.language = "en"
+    st
+}
+
+test "production next-word eval measures ranking source mix fallback and oov context" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", pnw_settings())?
+        assert pnw_prepare(k)
+        kb.keyboard.set_incognito(mut k, true)
+        let probes: Vec<Q6Probe> = []
+        let e1: Vec<str> = ["world"]
+        probes.push(Q6Probe { prefix: "hello ", expected: e1 })
+        let e2: Vec<str> = ["hello", "world"]
+        probes.push(Q6Probe { prefix: "zzz ", expected: e2 })
+        let m = kb.eval.evaluate_production_nextword(mut k, probes)
+        assert m.total == 2 && m.non_empty == 2
+        assert m.top1 == 2 && m.top3 == 2 && m.coverage == 2
+        assert m.mrr_sum == 2.0
+        assert m.ctx_unknown == 1
+        assert m.generic_fallback_top1 == 1
+        assert m.odd_low_top1 == 0
+        assert m.user_top1 == 0
+        assert m.display_candidates > 0
+        assert m.source_bigram > 0 && m.source_unigram > 0
+        assert m.source_trigram == 0 && m.source_user == 0
+        let line = kb.eval.production_nextword_metrics_line("en", "probes_pipeline", m)
+        assert line.contains("prod_nextword_eval lang=en mode=probes_pipeline")
+        assert line.contains("top1_rate=1.0000")
+        assert line.contains("ctx_unknown_rate=0.5000")
+        assert line.contains("generic_fallback_rate=0.5000")
+        assert line.contains("source_bigram=")
+        assert !line.contains("ctx_unknown=true")
+        assert kb.keyboard.text_of(k) == "zzz "
+    }
+}
+
+test "production personalization replay adapts and rolls back authored evidence" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", pnw_settings())?
+        assert pnw_prepare(k)
+        let r = kb.eval.evaluate_personalization_replay(mut k)
+        assert !r.before_present && !r.before_top1 && r.before_rank == 0
+        assert r.after_present && r.after_top1 && r.after_rank == 1
+        assert r.rollback_cleared && !r.rollback_present && !r.rollback_top1 && r.rollback_rank == 0
+        assert r.after_learned_count == 2
+        assert r.after_ngram_count == 2
+        let line = kb.eval.personalization_replay_line("en", r)
+        assert line.contains("prod_personalization_eval lang=en")
+        assert line.contains("after_top1=true")
+        assert line.contains("rollback_cleared=true")
+    }
+}

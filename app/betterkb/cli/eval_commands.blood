@@ -196,6 +196,55 @@ fn q6_keyboard_probe_metrics(lang: str, data_dir: str, rm: kb.context_lm.Runtime
     .Some(metrics)
 }
 
+fn q6_keyboard_production_metrics(lang: str, data_dir: str, rm: kb.context_lm.RuntimeModel, probes: Vec<kb.eval.Q6Probe>) -> Option<kb.eval.ProductionNextWordMetrics> needs { std.sys.Fs } {
+    let st = kb.settings.defaults()
+    st.language = lang.clone()
+    let k = kb.keyboard.load_lazy(data_dir, st) catch {
+        std.sys.IoError { .. } => return .None,
+        std.Malformed { .. } => return .None,
+    }
+    let lang_enum = if lang == "ru" { kb.lang.Lang.Ru } else { kb.lang.Lang.En }
+    if !kb.keyboard.ensure_language(mut k, lang_enum) {
+        return .None
+    }
+    kb.keyboard.set_incognito(mut k, true)
+    match lang_enum {
+        .Ru => {
+            k.q6_ru = .Some(rm)
+            k.q6_ru_checked = true
+        }
+        .En => {
+            k.q6_en = .Some(rm)
+            k.q6_en_checked = true
+        }
+    }
+    .Some(kb.eval.evaluate_production_nextword(mut k, probes))
+}
+
+fn q6_keyboard_personalization(lang: str, data_dir: str, rm: kb.context_lm.RuntimeModel) -> Option<kb.eval.PersonalizationReplayMetrics> needs { std.sys.Fs } {
+    let st = kb.settings.defaults()
+    st.language = lang.clone()
+    let k = kb.keyboard.load_lazy(data_dir, st) catch {
+        std.sys.IoError { .. } => return .None,
+        std.Malformed { .. } => return .None,
+    }
+    let lang_enum = if lang == "ru" { kb.lang.Lang.Ru } else { kb.lang.Lang.En }
+    if !kb.keyboard.ensure_language(mut k, lang_enum) {
+        return .None
+    }
+    match lang_enum {
+        .Ru => {
+            k.q6_ru = .Some(rm)
+            k.q6_ru_checked = true
+        }
+        .En => {
+            k.q6_en = .Some(rm)
+            k.q6_en_checked = true
+        }
+    }
+    .Some(kb.eval.evaluate_personalization_replay(mut k))
+}
+
 fn eval_q6_probe_output(lang: str, mode: str, model_path: str, bytes: u64, words: u64, bigram_rows: u64, trigram_rows: u64, metrics: kb.eval.Q6EvalMetrics, limit: u64, load_ms: f64, eval_ms: f64) needs { std.sys.Stdio } fails { std.sys.IoError } {
     let line = kb.eval.q6_metrics_line(lang.clone(), mode, model_path, bytes, words, bigram_rows, trigram_rows, 0, 0, metrics, limit, 0, load_ms, eval_ms)
     out(line)?
@@ -316,10 +365,24 @@ fn eval_q6_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, std.sy
                 out(line)?
             }
         }
-        match q6_keyboard_probe_metrics(lang.clone(), data_dir.clone(), rm, true, probes, kb_limit) {
+        match q6_keyboard_probe_metrics(lang.clone(), data_dir.clone(), rm, true, probes.clone(), kb_limit) {
             .Some(on) => eval_q6_probe_output(lang.clone(), "probes_keyboard_on", model_path.clone(), bytes, words, bigram_rows, trigram_rows, on, kb_limit, load_ms, 0.0)?,
             .None => {
                 let line = "q6_eval lang=${lang} mode=probes_keyboard_on model=${model_path} status=unavailable\n"
+                out(line)?
+            }
+        }
+        match q6_keyboard_production_metrics(lang.clone(), data_dir.clone(), rm, probes.clone()) {
+            .Some(pm) => out(kb.eval.production_nextword_metrics_line(lang.clone(), "probes_pipeline", pm))?,
+            .None => {
+                let line = "prod_nextword_eval lang=${lang} mode=probes_pipeline status=unavailable\n"
+                out(line)?
+            }
+        }
+        match q6_keyboard_personalization(lang.clone(), data_dir.clone(), rm) {
+            .Some(pr) => out(kb.eval.personalization_replay_line(lang.clone(), pr))?,
+            .None => {
+                let line = "prod_personalization_eval lang=${lang} status=unavailable\n"
                 out(line)?
             }
         }

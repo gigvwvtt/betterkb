@@ -154,6 +154,7 @@ priv fn load_impl(data_dir: str, settings: kb.settings.Settings, lazy_load: bool
         candidates: [],
         candidate_kind: .None,
         candidates_expanded: false,
+        prediction_trace: kb.keyboard.empty_prediction_trace(),
         swipe: .None,
         has_autocorrect: false,
         autocorrect_start: 0,

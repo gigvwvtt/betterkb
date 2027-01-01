@@ -94,6 +94,7 @@ pub struct Keyboard {
     pub candidates: Vec<str>,
     pub candidate_kind: CandidateKind,
     pub candidates_expanded: bool,
+    pub prediction_trace: PredictionTrace,
     pub swipe: Option<SwipeSession>,
     pub has_autocorrect: bool,
     pub autocorrect_start: u64,

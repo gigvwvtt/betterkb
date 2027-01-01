@@ -305,38 +305,39 @@ fn insert_next_emoji(k: Keyboard, tb: str, move list: Vec<str>) -> Vec<str> {
     out
 }
 
-struct Q6Slot {
+struct PubCandidate {
     word: str,
-    score: kb.context_lm.ScoreComponents,
+    canonical: str,
+    source_mask: u64,
     order: u64,
-    user: bool,
     origin: u8,
     display_rule: str,
+    from_fallback: bool,
+    from_legacy: bool,
+}
+
+struct RankedSlot {
+    trace: PredictionSlotTrace,
+    score: kb.context_lm.ScoreComponents,
+}
+
+struct RankBuilder {
+    candidates: Vec<PubCandidate>,
+    canonical_index: Map<str, u64>,
+    surface_index: Map<str, u64>,
+    blocked: u64,
+    duplicates: u64,
+    repeats: u64,
+    next_order: u64,
+    lang: str,
+    cap: bool,
+    prev1: Option<str>,
 }
 
 fn q6_key(lang: str, word: str) -> str {
     match kb.context_lm.canonical_candidate(lang, word) {
         .Some(v) => v,
         .None => kb.text.lower(word),
-    }
-}
-
-fn q6_seen_has(seen: [str], key: str) -> bool {
-    for k in seen {
-        if k == key {
-            return true
-        }
-    }
-    false
-}
-
-fn q6_origin_name(slot: Q6Slot) -> str {
-    if slot.user {
-        "user"
-    } else if slot.origin == 1 {
-        "model"
-    } else {
-        "legacy"
     }
 }
 
@@ -347,33 +348,191 @@ fn q6_prev1_matches(prev1: Option<str>, key: str) -> bool {
     }
 }
 
-fn q6_user_backed(k: Keyboard, prev1: Option<str>, word: str, ngram_evidence: [str]) -> bool {
-    let lc = kb.text.lower(word)
-    if k.user_words.contains_str(lc) || k.user_words.contains_str(word) {
-        return true
-    }
-    if k.learned_words.contains_str(lc) || k.learned_words.contains_str(word) {
-        return true
-    }
-    match prev1 {
-        .Some(p) => {
-            let pair = "${p} ${lc}"
-            let count = match k.lang {
-                .Ru => k.ru_next.learned.count(pair),
-                .En => k.en_next.learned.count(pair),
-            }
-            if count > 0 {
-                return true
-            }
-        }
-        .None => {}
-    }
-    for s in ngram_evidence {
-        if s == lc {
+fn q6_contains_word(list: [str], lower: str, canonical: str) -> bool {
+    for s in list {
+        if s == lower || s == canonical {
             return true
         }
     }
     false
+}
+
+fn q6_dict_prior(d: kb.dictionary.Dict, key: str) -> f64 {
+    match d.lookup(key) {
+        .Some(id) => d.entry_log_freq(id),
+        .None => 0.0,
+    }
+}
+
+fn q6_dict_prior_for(k: Keyboard, key: str) -> f64 {
+    match k.lang {
+        .Ru => q6_dict_prior(k.ru_dict, key),
+        .En => q6_dict_prior(k.en_dict, key),
+    }
+}
+
+fn q6_pair_count(k: Keyboard, prev1: Option<str>, key: str, lower: str) -> u64 {
+    match prev1 {
+        .Some(p) => {
+            let ka = "${p} ${key}"
+            let kb_key = "${p} ${lower}"
+            let c1 = match k.lang {
+                .Ru => k.ru_next.learned.count(ka),
+                .En => k.en_next.learned.count(ka),
+            }
+            let c2 = match k.lang {
+                .Ru => k.ru_next.learned.count(kb_key),
+                .En => k.en_next.learned.count(kb_key),
+            }
+            if c1 > c2 { c1 } else { c2 }
+        }
+        .None => 0,
+    }
+}
+
+fn q6_pair_prob(k: Keyboard, prev1: Option<str>, key: str, lower: str) -> f64 {
+    match prev1 {
+        .Some(p) => {
+            let p1 = match k.lang {
+                .Ru => k.ru_next.learned.probability(p.clone(), key),
+                .En => k.en_next.learned.probability(p.clone(), key),
+            }
+            let p2 = match k.lang {
+                .Ru => k.ru_next.learned.probability(p.clone(), lower),
+                .En => k.en_next.learned.probability(p.clone(), lower),
+            }
+            if p1 > p2 { p1 } else { p2 }
+        }
+        .None => 0.0,
+    }
+}
+
+fn q6_pair_recency(k: Keyboard, prev1: Option<str>, key: str, lower: str) -> f64 {
+    match prev1 {
+        .Some(p) => {
+            let r1 = match k.lang {
+                .Ru => k.ru_next.learned.pair_recency(p.clone(), key),
+                .En => k.en_next.learned.pair_recency(p.clone(), key),
+            }
+            let r2 = match k.lang {
+                .Ru => k.ru_next.learned.pair_recency(p.clone(), lower),
+                .En => k.en_next.learned.pair_recency(p.clone(), lower),
+            }
+            if r1 > r2 { r1 } else { r2 }
+        }
+        .None => 0.0,
+    }
+}
+
+fn q6_add_candidate(mut b: RankBuilder, k: Keyboard, raw_word: str, source_mask: u64, origin: u8, restore: bool, from_legacy: bool, from_fallback: bool) {
+    let raw = raw_word.trim()
+    if raw.is_empty() {
+        return
+    }
+    let key = q6_key(b.lang, raw.clone())
+    if key.is_empty() {
+        return
+    }
+    if q6_prev1_matches(b.prev1, key) {
+        b.repeats += 1
+        return
+    }
+    let decision = if b.lang == "ru" {
+        kb.dictionary.restore_yo_display(k.ru_dict, raw.clone())
+    } else {
+        kb.dictionary.restore_yo_display(k.en_dict, raw.clone())
+    }
+    let shown = if restore { decision.word.clone() } else { raw.clone() }
+    let rule = if restore { decision.rule.clone() } else { "legacy" }
+    if shown.is_empty() {
+        return
+    }
+    let display = if b.cap { kb.text.cap_first(shown.clone()) } else { shown.clone() }
+    if !k.blocked.is_available(raw.clone(), k.user_words)
+            || !k.blocked.is_available(shown.clone(), k.user_words)
+            || !k.blocked.is_available(display.clone(), k.user_words) {
+        b.blocked += 1
+        return
+    }
+    let surface = kb.text.lower(display.clone())
+    let existing = match b.canonical_index.lookup(key.clone()) {
+        .Some(idx) => idx,
+        .None => match b.surface_index.lookup(surface.clone()) {
+            .Some(idx) => idx,
+            .None => 9223372036854775807u64,
+        },
+    }
+    if existing != 9223372036854775807u64 {
+        let ui = existing.to_u64()
+        b.candidates[ui].source_mask = b.candidates[ui].source_mask | source_mask
+        if from_legacy {
+            b.candidates[ui].from_legacy = true
+        }
+        if from_fallback {
+            b.candidates[ui].from_fallback = true
+        }
+        b.duplicates += 1
+        return
+    }
+    let idx = b.candidates.len()
+    b.candidates.push(PubCandidate {
+        word: display.clone(),
+        canonical: key.clone(),
+        source_mask: source_mask,
+        order: b.next_order,
+        origin: origin,
+        display_rule: rule,
+        from_fallback: from_fallback,
+        from_legacy: from_legacy,
+    })
+    b.next_order += 1
+    let _ = b.canonical_index.insert(key, idx);
+    let _ = b.surface_index.insert(surface, idx);
+}
+
+fn q6_effective_lm(score: kb.context_lm.ScoreComponents, prev1_present: bool, prev1_oov: bool, prev2_present: bool, prev2_oov: bool) -> (f64, u8) {
+    if prev1_oov {
+        let layer = if score.p_unigram > 0.0 { kb.context_lm.LAYER_UNIGRAM } else { kb.context_lm.LAYER_NONE }
+        return (score.p_unigram, layer)
+    }
+    if prev1_present && prev2_present && prev2_oov {
+        let layer = if score.bigram_direct {
+            kb.context_lm.LAYER_BIGRAM
+        } else if score.p_unigram > 0.0 {
+            kb.context_lm.LAYER_UNIGRAM
+        } else {
+            kb.context_lm.LAYER_NONE
+        }
+        return (score.p_bigram, layer)
+    }
+    (score.probability, score.source)
+}
+
+fn q6_slot_reason(mask: u64, lm_layer: u8, user_evidence: bool) -> str {
+    if user_evidence {
+        return "user_evidence"
+    }
+    if lm_layer == kb.context_lm.LAYER_TRIGRAM {
+        return "model_trigram"
+    }
+    if lm_layer == kb.context_lm.LAYER_BIGRAM {
+        return "model_bigram"
+    }
+    if source_mask_has(mask, SRC_FALLBACK) {
+        return "fallback_dictionary"
+    }
+    if source_mask_has(mask, SRC_LEGACY) {
+        return "fallback_legacy"
+    }
+    if lm_layer == kb.context_lm.LAYER_UNIGRAM {
+        return "fallback_unigram"
+    }
+    "fallback_oov"
+}
+
+fn q6_slot_fallback(mask: u64, lm_layer: u8, user_evidence: bool) -> bool {
+    let direct = lm_layer == kb.context_lm.LAYER_TRIGRAM || lm_layer == kb.context_lm.LAYER_BIGRAM
+    !direct && !user_evidence && (source_mask_has(mask, SRC_FALLBACK) || source_mask_has(mask, SRC_LEGACY) || lm_layer == kb.context_lm.LAYER_UNIGRAM || lm_layer == kb.context_lm.LAYER_NONE)
 }
 
 fn q6_log_gate(mut k: Keyboard, gate: str, flag_on: bool) {
@@ -395,46 +554,96 @@ fn q6_ctx_unknown(id: Option<u32>) -> bool {
     }
 }
 
-fn q6_log_merge(mut k: Keyboard, lang: str, ctx_len: u64, ctx_unknown: u64, bos_prev2: bool, legacy_len: u64, added: u64, blocked: u64, kept: [Q6Slot], elapsed_ns: u64) {
+fn q6_log_merge(mut k: Keyboard, lang: str, ctx_len: u64, ctx_unknown_ids: u64, legacy_len: u64, added: u64, slots: [RankedSlot], elapsed_ns: u64) {
     if !kb.logging.Log.wants(k.log, .Debug) {
         return
     }
+    let tr_ctx_unknown = k.prediction_trace.ctx_unknown
+    let tr_prev1_known = k.prediction_trace.prev1_known
+    let tr_bos_prev2 = k.prediction_trace.bos_prev2
+    let tr_blocked = k.prediction_trace.blocked
+    let tr_repeats = k.prediction_trace.repeats
+    let tr_duplicates = k.prediction_trace.duplicates
+    let tr_considered = k.prediction_trace.considered
+    let tr_displayed = k.prediction_trace.displayed
+    let tr_model_candidates = k.prediction_trace.model_candidates
+    let tr_user_candidates = k.prediction_trace.user_candidates
+    let tr_fallback_candidates = k.prediction_trace.fallback_candidates
+    let tr_legacy_candidates = k.prediction_trace.legacy_candidates
     let top_layer = "none"
     let top_origin = "none"
     let top_cost: u64 = 65535u64
     let top_prob: f64 = 0.0
-    if kept.len() > 0 {
-        top_layer = kb.context_lm.layer_name(kept[0].score.source)
-        top_origin = q6_origin_name(kept[0])
-        top_cost = kept[0].score.cost_q16.to_u64()
-        top_prob = kept[0].score.probability
+    let top_source_mask: u64 = 0u64
+    let top_lm_layer = "none"
+    let top_final: f64 = 0.0
+    let top_user: u64 = 0u64
+    let top_recency: f64 = 0.0
+    let top_reason = "none"
+    let top_fallback = false
+    if slots.len() > 0 {
+        let t = slots[0].trace
+        top_layer = kb.context_lm.layer_name(slots[0].score.source)
+        top_origin = origin_name(t.origin)
+        top_cost = slots[0].score.cost_q16.to_u64()
+        top_prob = slots[0].score.probability
+        top_source_mask = t.source_mask
+        top_lm_layer = kb.context_lm.layer_name(t.lm_layer)
+        top_final = t.final_score
+        top_user = t.user_count
+        top_recency = t.recency
+        top_reason = t.reason.clone()
+        top_fallback = t.generic_fallback
     }
     log_event(mut k, .Debug, "context_lm", "q6.score", [
         kb.logging.text("gate", "merge"),
         kb.logging.flag("flag", true),
         kb.logging.text("lang", lang),
         kb.logging.uint("context_words", ctx_len),
-        kb.logging.uint("context_unknown", ctx_unknown),
-        kb.logging.flag("bos_prev2", bos_prev2),
+        kb.logging.uint("context_unknown", ctx_unknown_ids),
+        kb.logging.flag("ctx_unknown", tr_ctx_unknown),
+        kb.logging.flag("prev1_known", tr_prev1_known),
+        kb.logging.flag("bos_prev2", tr_bos_prev2),
         kb.logging.uint("legacy", legacy_len),
         kb.logging.uint("added", added),
-        kb.logging.uint("blocked", blocked),
-        kb.logging.uint("kept", kept.len()),
+        kb.logging.uint("blocked", tr_blocked),
+        kb.logging.uint("rejected_blocked", tr_blocked),
+        kb.logging.uint("rejected_repeat", tr_repeats),
+        kb.logging.uint("rejected_duplicate", tr_duplicates),
+        kb.logging.uint("considered", tr_considered),
+        kb.logging.uint("kept", tr_displayed),
+        kb.logging.uint("model_candidates", tr_model_candidates),
+        kb.logging.uint("user_candidates", tr_user_candidates),
+        kb.logging.uint("fallback_candidates", tr_fallback_candidates),
+        kb.logging.uint("legacy_candidates", tr_legacy_candidates),
         kb.logging.uint("elapsed_us", elapsed_ns / 1000),
         kb.logging.text("top_source", top_layer),
+        kb.logging.text("top_lm_layer", top_lm_layer),
         kb.logging.text("top_origin", top_origin),
+        kb.logging.uint("top_source_mask", top_source_mask),
         kb.logging.uint("top_cost", top_cost),
         kb.logging.float("top_prob", top_prob),
+        kb.logging.float("final_score", top_final),
+        kb.logging.uint("user_count", top_user),
+        kb.logging.float("recency", top_recency),
+        kb.logging.flag("fallback", top_fallback),
+        kb.logging.text("reason", top_reason),
         kb.logging.flag("incognito", k.incognito),
     ])
     let r: u64 = 0
-    while r < kept.len() && r < kb.nextword.SHOWN {
-        let s = kept[r]
+    while r < slots.len() && r < kb.nextword.SHOWN {
+        let s = slots[r]
+        let t = s.trace
+        let gate_value = if t.generic_fallback { "fallback" } else { "selected" }
         log_event(mut k, .Debug, "context_lm", "q6.candidate", [
             kb.logging.uint("rank", r),
-            kb.logging.text("origin", q6_origin_name(s)),
+            kb.logging.text("origin", origin_name(t.origin)),
             kb.logging.text("source", kb.context_lm.layer_name(s.score.source)),
-            kb.logging.flag("bos_prev2", bos_prev2),
+            kb.logging.text("lm_layer", kb.context_lm.layer_name(t.lm_layer)),
+            kb.logging.uint("source_mask", t.source_mask),
+            kb.logging.flag("bos_prev2", tr_bos_prev2),
+            kb.logging.flag("ctx_unknown", tr_ctx_unknown),
+            kb.logging.flag("prev1_known", tr_prev1_known),
             kb.logging.flag("known", s.score.candidate_known),
             kb.logging.float("p1", s.score.p_unigram),
             kb.logging.float("p2", s.score.p_bigram),
@@ -447,9 +656,74 @@ fn q6_log_merge(mut k: Keyboard, lang: str, ctx_len: u64, ctx_unknown: u64, bos_
             kb.logging.flag("tri_direct", s.score.trigram_direct),
             kb.logging.flag("bi_row", s.score.bigram_row),
             kb.logging.flag("bi_direct", s.score.bigram_direct),
-            kb.logging.text("display_rule", s.display_rule.clone()),
+            kb.logging.text("display_rule", t.display_rule.clone()),
+            kb.logging.float("final_score", t.final_score),
+            kb.logging.float("lm_log", t.lm_log),
+            kb.logging.float("lm_term", t.lm_term),
+            kb.logging.float("uni_term", t.uni_term),
+            kb.logging.float("dict_term", t.dict_term),
+            kb.logging.float("user_term", t.user_term),
+            kb.logging.float("recency_term", t.recency_term),
+            kb.logging.float("penalty_term", t.penalty_term),
+            kb.logging.float("dict_prior", t.dict_prior),
+            kb.logging.uint("user_count", t.user_count),
+            kb.logging.float("pair_prob", t.pair_prob),
+            kb.logging.float("recency", t.recency),
+            kb.logging.flag("user_evidence", t.user_evidence),
+            kb.logging.flag("fallback", t.generic_fallback),
+            kb.logging.flag("odd_low_frequency", t.odd_low_frequency),
+            kb.logging.text("reason", t.reason.clone()),
+            kb.logging.text("gate", gate_value),
         ])
         r += 1
+    }
+}
+
+fn q6_observe_metric(mut k: Keyboard, name: str, value: u64) {
+    if !k.log.metrics.enabled {
+        return
+    }
+    kb.logging.Log.metrics_observe(mut k.log, name, value)
+}
+
+fn q6_emit_metrics(mut k: Keyboard, slots: [RankedSlot]) {
+    if !k.log.metrics.enabled {
+        return
+    }
+    let considered = k.prediction_trace.considered
+    let user_candidates = k.prediction_trace.user_candidates
+    let ctx_unknown = k.prediction_trace.ctx_unknown
+    let prev1_known = k.prediction_trace.prev1_known
+    let top_generic_fallback = k.prediction_trace.top_generic_fallback
+    let top_odd_low_frequency = k.prediction_trace.top_odd_low_frequency
+    let top_user_evidence = k.prediction_trace.top_user_evidence
+    q6_observe_metric(mut k, "context_lm.pred.refresh", 1)
+    q6_observe_metric(mut k, "context_lm.pred.considered", considered)
+    q6_observe_metric(mut k, "context_lm.pred.user_candidates", user_candidates)
+    if ctx_unknown {
+        q6_observe_metric(mut k, "context_lm.pred.ctx_unknown", 1)
+    }
+    if prev1_known {
+        q6_observe_metric(mut k, "context_lm.pred.prev1_known", 1)
+    }
+    if top_generic_fallback {
+        q6_observe_metric(mut k, "context_lm.pred.fallback_top", 1)
+    }
+    if top_odd_low_frequency {
+        q6_observe_metric(mut k, "context_lm.pred.odd_low_top", 1)
+    }
+    if top_user_evidence {
+        q6_observe_metric(mut k, "context_lm.pred.user_top", 1)
+    }
+    if user_candidates > 0 && !top_user_evidence {
+        q6_observe_metric(mut k, "context_lm.pred.user_demoted", 1)
+    }
+    let n = if slots.len() < kb.nextword.SHOWN { slots.len() } else { kb.nextword.SHOWN }
+    let i: u64 = 0
+    while i < n {
+        let cat = rank_source_category(slots[i].trace)
+        q6_observe_metric(mut k, "context_lm.pred.source.${cat}", 1)
+        i += 1
     }
 }
 
@@ -463,6 +737,13 @@ fn q6_merge(mut k: Keyboard, model: kb.context_lm.RuntimeModel, lang: str, tb: s
     }
     let ctx_ids = model.context_ids_for(ctx.0, ctx.1)
     let prev1: Option<str> = ctx.1
+    let prev1_present = ctx.1 is .Some(_)
+    let prev1_oov = q6_ctx_unknown(ctx_ids.1)
+    let prev2_present = ctx.0 is .Some(_)
+    let prev2_oov = q6_ctx_unknown(ctx_ids.0)
+    let any_ctx_unknown = prev1_oov || prev2_oov
+    let prev1_known = prev1_present && !prev1_oov
+    let bos_prev2 = ctx_ids.1 is .Some(_) && ctx_ids.0 is .None
     let mut_ctx_unknown: u64 = 0
     if q6_ctx_unknown(ctx_ids.0) {
         mut_ctx_unknown += 1
@@ -470,128 +751,261 @@ fn q6_merge(mut k: Keyboard, model: kb.context_lm.RuntimeModel, lang: str, tb: s
     if q6_ctx_unknown(ctx_ids.1) {
         mut_ctx_unknown += 1
     }
-    let bos_prev2 = ctx_ids.1 is .Some(_) && ctx_ids.0 is .None
     let ngram_evidence: Vec<str> = []
     let ctx_tokens = kb.nextword.recent_tokens(tb, kb.nextword.NGRAM_MAX_ORDER - 1)
     if ctx_tokens.len() > 0 && (k.ngrams.locales.len() > 0 || k.ngram_pending.items.len() > 0) {
-        for s in kb.nextword.suggest_with_pending(k.ngrams, k.ngram_pending, k.lang.code(), ctx_tokens.view_of(), kb.nextword.SHOWN) {
+        for s in kb.nextword.suggest_with_pending(k.ngrams, k.ngram_pending, k.lang.code(), ctx_tokens.view_of(), RANK_NGRAM_LIMIT) {
             ngram_evidence.push(kb.text.lower(s))
         }
     }
-    let slots: Vec<Q6Slot> = []
-    let seen: Vec<str> = []
-    let i: u64 = 0
-    while i < legacy.len() {
-        let w = legacy[i].clone()
-        let key = q6_key(lang, w)
-        if !q6_seen_has(seen.view_of(), key) {
-            seen.push(key)
-        }
-        let cid = model.canonical_candidate_id(lang, w)
-        let score = kb.context_lm.score_ids(model.model, ctx_ids.0, ctx_ids.1, cid)
-        let is_user = q6_user_backed(k, prev1, w, ngram_evidence.view_of())
-        slots.push(Q6Slot { word: w, score: score, order: i, user: is_user, origin: 0, display_rule: "legacy" })
-        i += 1
+    let b = RankBuilder {
+        candidates: [],
+        canonical_index: Map.new(),
+        surface_index: Map.new(),
+        blocked: 0,
+        duplicates: 0,
+        repeats: 0,
+        next_order: 0,
+        lang: lang.clone(),
+        cap: cap,
+        prev1: prev1.clone(),
     }
-    let q6_fetch = kb.nextword.SHOWN * 2
-    let sugs = model.suggest_ids(ctx_ids.0, ctx_ids.1, q6_fetch)
-    let mut_added: u64 = 0
-    let mut_blocked: u64 = 0
-    for sug in sugs {
-        if mut_added >= q6_fetch {
+    let li: u64 = 0
+    while li < legacy.len() {
+        q6_add_candidate(mut b, k, legacy[li].clone(), SRC_LEGACY, ORIGIN_LEGACY, false, true, false)
+        li += 1
+    }
+    match prev1.clone() {
+        .Some(p) => {
+            let after = match k.lang {
+                .Ru => k.ru_next.learned.after(p),
+                .En => k.en_next.learned.after(p),
+            }
+            let ai: u64 = 0
+            while ai < after.len() && ai < RANK_LEARNED_LIMIT {
+                q6_add_candidate(mut b, k, after[ai].clone(), SRC_LEARNED, ORIGIN_USER, true, false, false)
+                ai += 1
+            }
+        }
+        .None => {}
+    }
+    let ei: u64 = 0
+    while ei < ngram_evidence.len() {
+        q6_add_candidate(mut b, k, ngram_evidence[ei].clone(), SRC_NGRAM, ORIGIN_USER, true, false, false)
+        ei += 1
+    }
+    let d = match k.lang {
+        .Ru => k.ru_dict,
+        .En => k.en_dict,
+    }
+    let ui: u64 = 0
+    while ui < d.user_ids.len() && ui < RANK_USER_LIMIT {
+        let id = d.user_ids[ui]
+        if id < d.entries.len() {
+            let txt = d.entries[id].text.clone()
+            q6_add_candidate(mut b, k, txt, SRC_USER, ORIGIN_USER, true, false, false)
+        }
+        ui += 1
+    }
+    let fallback_limit = if lang == "en" { RANK_FALLBACK_LIMIT_EN } else { RANK_FALLBACK_LIMIT_RU }
+    let taken: u64 = 0
+    let scan: u64 = 0
+    for e in d.entries {
+        if taken >= fallback_limit || scan > 4000 {
             break
         }
-        let w = sug.word.clone()
-        let key = q6_key(lang, w)
-        if q6_prev1_matches(prev1, key) {
+        if e.rare || e.user {
             continue
         }
-        let decision = if lang == "ru" {
-            kb.dictionary.restore_yo_display(k.ru_dict, w.clone())
-        } else {
-            kb.dictionary.restore_yo_display(k.en_dict, w.clone())
-        }
-        let shown = decision.word.clone()
-        if !k.blocked.is_available(w.clone(), k.user_words)
-                || !k.blocked.is_available(shown.clone(), k.user_words) {
-            mut_blocked += 1
+        scan += 1
+        if kb.text.char_count(e.text) < 2 {
             continue
         }
-        if q6_seen_has(seen.view_of(), key) {
-            continue
+        q6_add_candidate(mut b, k, e.text.clone(), SRC_FALLBACK, ORIGIN_FALLBACK, true, false, true)
+        taken += 1
+    }
+    let union_ids = model.union_ids(ctx_ids.0, ctx_ids.1, kb.context_lm.UNION_ROW_LIMIT)
+    for id in union_ids {
+        let w = model.word_at_id(id)
+        if !w.is_empty() {
+            q6_add_candidate(mut b, k, w, 0, ORIGIN_MODEL, true, false, false)
         }
-        let display = if cap { kb.text.cap_first(shown) } else { shown }
-        let dkey = q6_key(lang, display)
-        if q6_seen_has(seen.view_of(), dkey) {
-            continue
+    }
+    let count_blocked = b.blocked
+    let count_duplicates = b.duplicates
+    let count_repeats = b.repeats
+    let mut_added: u64 = 0
+    let ai: u64 = 0
+    while ai < b.candidates.len() {
+        if b.candidates[ai].origin == ORIGIN_MODEL {
+            mut_added += 1
         }
-        seen.push(dkey)
-        let cid = model.canonical_candidate_id(lang, display)
+        ai += 1
+    }
+    let candidate_count = b.candidates.len()
+    let candidates = b.candidates
+    let slots: Vec<RankedSlot> = []
+    for cand in candidates {
+        let cid = model.canonical_candidate_id(lang, cand.word)
         let score = kb.context_lm.score_ids(model.model, ctx_ids.0, ctx_ids.1, cid)
-        let is_user = q6_user_backed(k, prev1, w, ngram_evidence.view_of())
-            || q6_user_backed(k, prev1, display.clone(), ngram_evidence.view_of())
-        slots.push(Q6Slot {
-            word: display,
-            score: score,
-            order: legacy.len() + mut_added,
-            user: is_user,
-            origin: 1,
-            display_rule: decision.rule.clone(),
-        })
-        mut_added += 1
-    }
-    let users: Vec<Q6Slot> = []
-    let others: Vec<Q6Slot> = []
-    for slot in slots {
-        if slot.user {
-            users.push(slot.clone())
-        } else {
-            others.push(slot.clone())
+        let effective = q6_effective_lm(score, prev1_present, prev1_oov, prev2_present, prev2_oov)
+        let lm_prob = effective.0
+        let lm_layer = effective.1
+        let lower = kb.text.lower(cand.word)
+        let pair_count = q6_pair_count(k, prev1.clone(), cand.canonical, lower)
+        let pair_prob = q6_pair_prob(k, prev1.clone(), cand.canonical, lower)
+        let pair_recency = q6_pair_recency(k, prev1.clone(), cand.canonical, lower)
+        let ngram_hit = q6_contains_word(ngram_evidence.view_of(), lower, cand.canonical)
+        let user_word = k.user_words.contains_str(lower) || k.user_words.contains_str(cand.canonical)
+        let learned_word = k.learned_words.contains_str(lower) || k.learned_words.contains_str(cand.canonical)
+        let dict_prior = q6_dict_prior_for(k, cand.canonical.clone())
+        let pair_capped = if pair_count > RANK_USER_COUNT_CAP { RANK_USER_COUNT_CAP } else { pair_count }
+        let mut_user_count = pair_capped
+            + (if user_word { 2u64 } else { 0u64 })
+            + (if learned_word { 1u64 } else { 0u64 })
+            + (if ngram_hit { 3u64 } else { 0u64 })
+        if mut_user_count > RANK_USER_COUNT_CAP {
+            mut_user_count = RANK_USER_COUNT_CAP
         }
+        let ngram_recency = if ngram_hit { 1.0 } else { 0.0 }
+        let recency = if pair_recency > ngram_recency { pair_recency } else { ngram_recency }
+        let ev = RankEvidence {
+            dict_prior: dict_prior,
+            user_count: mut_user_count,
+            pair_prob: pair_prob,
+            recency: recency,
+            user_word: user_word,
+            learned_word: learned_word,
+            ngram_hit: ngram_hit,
+            legacy: cand.from_legacy,
+            fallback: cand.from_fallback,
+        }
+        let rs = rank_fuse(lm_prob, score.p_unigram, score.candidate_known, ev)
+        let mut_mask = cand.source_mask
+        if score.candidate_known {
+            mut_mask = mut_mask | SRC_UNIGRAM
+        }
+        if score.trigram_direct {
+            mut_mask = mut_mask | SRC_TRIGRAM
+        }
+        if score.bigram_direct {
+            mut_mask = mut_mask | SRC_BIGRAM
+        }
+        if cand.from_fallback {
+            mut_mask = mut_mask | SRC_FALLBACK
+        }
+        if cand.from_legacy {
+            mut_mask = mut_mask | SRC_LEGACY
+        }
+        let user_evidence = user_word || learned_word || pair_count > 0 || ngram_hit
+        let generic_fallback = q6_slot_fallback(mut_mask, lm_layer, user_evidence)
+        let reason = q6_slot_reason(mut_mask, lm_layer, user_evidence)
+        let odd = rank_odd_low_frequency(lm_layer, lm_prob, score.p_unigram, dict_prior)
+        let trace = PredictionSlotTrace {
+            word: cand.word.clone(),
+            canonical: cand.canonical.clone(),
+            order: cand.order,
+            source_mask: mut_mask,
+            origin: cand.origin,
+            lm_layer: lm_layer,
+            final_score: rs.total,
+            lm_log: rs.lm_log,
+            lm_term: rs.lm_term,
+            uni_term: rs.uni_term,
+            dict_term: rs.dict_term,
+            user_term: rs.user_term,
+            recency_term: rs.recency_term,
+            penalty_term: rs.penalty_term,
+            p_uni: score.p_unigram,
+            p_bi: score.p_bigram,
+            p_tri: score.p_trigram,
+            lm_prob: lm_prob,
+            dict_prior: dict_prior,
+            user_count: mut_user_count,
+            pair_prob: pair_prob,
+            recency: recency,
+            display_rule: cand.display_rule.clone(),
+            reason: reason,
+            user_evidence: user_evidence,
+            generic_fallback: generic_fallback,
+            odd_low_frequency: odd,
+        }
+        slots.push(RankedSlot { trace: trace, score: score })
     }
-    users.sort_by { a, b =>
-        if a.order < b.order {
+    slots.sort_by { a, b =>
+        let sa = a.trace.final_score
+        let sb = b.trace.final_score
+        if sa > sb {
             .Less
-        } else if a.order > b.order {
+        } else if sa < sb {
+            .Greater
+        } else if a.trace.order < b.trace.order {
+            .Less
+        } else if a.trace.order > b.trace.order {
+            .Greater
+        } else if a.trace.canonical < b.trace.canonical {
+            .Less
+        } else if a.trace.canonical > b.trace.canonical {
             .Greater
         } else {
             .Equal
         }
     }
-    others.sort_by { a, b =>
-        if a.score.probability > b.score.probability {
-            .Less
-        } else if a.score.probability < b.score.probability {
-            .Greater
-        } else if a.order < b.order {
-            .Less
-        } else if a.order > b.order {
-            .Greater
-        } else {
-            .Equal
-        }
-    }
+    reset_prediction_trace(mut k.prediction_trace)
+    k.prediction_trace.active = true
+    k.prediction_trace.ctx_unknown = any_ctx_unknown
+    k.prediction_trace.prev1_known = prev1_known
+    k.prediction_trace.bos_prev2 = bos_prev2
+    k.prediction_trace.considered = candidate_count
+    k.prediction_trace.blocked = count_blocked
+    k.prediction_trace.duplicates = count_duplicates
+    k.prediction_trace.repeats = count_repeats
     let limit = kb.nextword.SHOWN
-    let kept: Vec<Q6Slot> = []
-    let u: u64 = 0
-    while u < users.len() && kept.len() < limit {
-        kept.push(users[u].clone())
-        u += 1
+    let displayed = if slots.len() < limit { slots.len() } else { limit }
+    k.prediction_trace.displayed = displayed
+    let mi: u64 = 0
+    while mi < slots.len() {
+        let mask = slots[mi].trace.source_mask
+        if source_mask_has(mask, SRC_TRIGRAM) || source_mask_has(mask, SRC_BIGRAM) || source_mask_has(mask, SRC_UNIGRAM) {
+            k.prediction_trace.model_candidates += 1
+        }
+        if slots[mi].trace.user_evidence {
+            k.prediction_trace.user_candidates += 1
+        }
+        if source_mask_has(mask, SRC_FALLBACK) {
+            k.prediction_trace.fallback_candidates += 1
+        }
+        if source_mask_has(mask, SRC_LEGACY) {
+            k.prediction_trace.legacy_candidates += 1
+        }
+        mi += 1
     }
-    let j: u64 = 0
-    while j < others.len() && kept.len() < limit {
-        kept.push(others[j].clone())
-        j += 1
+    if slots.len() > 0 {
+        k.prediction_trace.top_source_mask = slots[0].trace.source_mask
+        k.prediction_trace.top_lm_layer = slots[0].trace.lm_layer
+        k.prediction_trace.top_final_score = slots[0].trace.final_score
+        k.prediction_trace.top_user_count = slots[0].trace.user_count
+        k.prediction_trace.top_recency = slots[0].trace.recency
+        k.prediction_trace.top_generic_fallback = slots[0].trace.generic_fallback
+        k.prediction_trace.top_odd_low_frequency = slots[0].trace.odd_low_frequency
+        k.prediction_trace.top_user_evidence = slots[0].trace.user_evidence
+        k.prediction_trace.top_reason = slots[0].trace.reason.clone()
+    }
+    let ti: u64 = 0
+    while ti < slots.len() && ti < RANK_TRACE_LIMIT {
+        k.prediction_trace.slots.push(slots[ti].trace.clone())
+        ti += 1
     }
     let out: Vec<str> = []
     let oi: u64 = 0
-    while oi < kept.len() {
-        out.push(kept[oi].word.clone())
+    while oi < slots.len() && oi < limit {
+        out.push(slots[oi].trace.word.clone())
         oi += 1
     }
     let t1 = std.perf.now_ns()
     kb.logging.Log.metrics_observe(mut k.log, "context_lm.score_ns", t1 - t0)
-    q6_log_merge(mut k, lang, ctx_len, mut_ctx_unknown, bos_prev2, legacy.len(), mut_added, mut_blocked, kept.view_of(), t1 - t0)
+    q6_emit_metrics(mut k, slots.view_of())
+    q6_log_merge(mut k, lang, ctx_len, mut_ctx_unknown, legacy.len(), mut_added, slots.view_of(), t1 - t0)
     out
 }
 
@@ -621,6 +1035,7 @@ fn apply_context_model(mut k: Keyboard, tb: str, cap: bool, move legacy: Vec<str
 fn predict_next_word(mut k: Keyboard) {
     k.candidates.clear()
     k.candidate_kind = .None
+    reset_prediction_trace(mut k.prediction_trace)
     if !k.settings.next_word_predictions || !k.allows_words {
         return
     }

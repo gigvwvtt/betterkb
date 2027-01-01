@@ -1,0 +1,63 @@
+namespace kb.keyboard
+
+// Unit tests for fused production next-word ranking: bounded personal
+// evidence, context dominance over stale pairs and explicit user words.
+
+fn pr_evidence(user_count: u64, user_word: bool, learned_word: bool, ngram_hit: bool, dict_prior: f64) -> RankEvidence {
+    RankEvidence {
+        dict_prior: dict_prior,
+        user_count: user_count,
+        pair_prob: if user_count > 0 { 1.0 } else { 0.0 },
+        recency: if user_count > 0 { 1.0 } else { 0.0 },
+        user_word: user_word,
+        learned_word: learned_word,
+        ngram_hit: ngram_hit,
+        legacy: false,
+        fallback: false,
+    }
+}
+
+test "fused ranking caps user count evidence" {
+    let a = rank_fuse(0.0, 0.0, false, pr_evidence(8, false, false, false, 0.2))
+    let b = rank_fuse(0.0, 0.0, false, pr_evidence(100, false, false, false, 0.2))
+    assert a.total == b.total
+    let c = rank_fuse(0.0, 0.0, false, pr_evidence(4, false, false, false, 0.2))
+    assert a.total > c.total
+}
+
+test "fused ranking lets strong context beat stale learned pairs" {
+    let direct = rank_fuse(0.9, 0.01, true, pr_evidence(0, false, false, false, 0.1))
+    let stale = rank_fuse(0.001, 0.0005, true, pr_evidence(2, false, false, false, 0.1))
+    assert direct.total > stale.total
+    let stale_legacy = rank_fuse(0.001, 0.0005, true, RankEvidence {
+        dict_prior: 0.1,
+        user_count: 2,
+        pair_prob: 1.0,
+        recency: 1.0,
+        user_word: false,
+        learned_word: false,
+        ngram_hit: false,
+        legacy: true,
+        fallback: true,
+    })
+    assert direct.total > stale_legacy.total
+}
+
+test "fused ranking keeps explicit personal words above stale pairs and fallback" {
+    let personal = rank_fuse(0.0, 0.0, false, pr_evidence(4, true, false, false, 1.0))
+    let stale = rank_fuse(0.0, 0.0, false, pr_evidence(2, false, false, false, 0.0))
+    let fallback = rank_fuse(0.0, 0.0, false, RankEvidence {
+        dict_prior: 0.9,
+        user_count: 0,
+        pair_prob: 0.0,
+        recency: 0.0,
+        user_word: false,
+        learned_word: false,
+        ngram_hit: false,
+        legacy: false,
+        fallback: true,
+    })
+    assert personal.total > stale.total
+    assert personal.total > fallback.total
+    assert stale.total > fallback.total
+}

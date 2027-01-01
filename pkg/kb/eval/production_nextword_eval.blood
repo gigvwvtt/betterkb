@@ -1,0 +1,285 @@
+namespace kb.eval
+
+// Production next-word pipeline evaluation: runs authored probes through the
+// public keyboard refresh path (legacy candidates, Q6 union, fused ranking,
+// display restoration and filtering) and reports ranking, source mix,
+// fallback, OOV-context and odd-low-frequency rates. Authored personalization
+// replay sequences measure adaptation and rollback without private data.
+
+pub struct ProductionNextWordMetrics {
+    pub total: u64,
+    pub top1: u64,
+    pub top3: u64,
+    pub coverage: u64,
+    pub mrr_sum: f64,
+    pub non_empty: u64,
+    pub ctx_unknown: u64,
+    pub generic_fallback_top1: u64,
+    pub odd_low_top1: u64,
+    pub user_top1: u64,
+    pub source_trigram: u64,
+    pub source_bigram: u64,
+    pub source_unigram: u64,
+    pub source_user: u64,
+    pub source_legacy: u64,
+    pub source_fallback: u64,
+    pub source_other: u64,
+    pub display_candidates: u64,
+}
+
+pub fn new_production_nextword_metrics() -> ProductionNextWordMetrics {
+    ProductionNextWordMetrics {
+        total: 0,
+        top1: 0,
+        top3: 0,
+        coverage: 0,
+        mrr_sum: 0.0,
+        non_empty: 0,
+        ctx_unknown: 0,
+        generic_fallback_top1: 0,
+        odd_low_top1: 0,
+        user_top1: 0,
+        source_trigram: 0,
+        source_bigram: 0,
+        source_unigram: 0,
+        source_user: 0,
+        source_legacy: 0,
+        source_fallback: 0,
+        source_other: 0,
+        display_candidates: 0,
+    }
+}
+
+fn pnw_rate(part: u64, whole: u64) -> f64 {
+    if whole == 0 {
+        return 0.0
+    }
+    part.to_f64() / whole.to_f64()
+}
+
+fn pnw_trace_words(slots: [kb.keyboard.PredictionSlotTrace]) -> Vec<str> {
+    let out: Vec<str> = []
+    for s in slots {
+        out.push(s.word.clone())
+    }
+    out
+}
+
+fn pnw_display_source(mut m: ProductionNextWordMetrics, cat: str) {
+    m.display_candidates += 1
+    if cat == "trigram" {
+        m.source_trigram += 1
+    } else if cat == "bigram" {
+        m.source_bigram += 1
+    } else if cat == "unigram" {
+        m.source_unigram += 1
+    } else if cat == "user" {
+        m.source_user += 1
+    } else if cat == "legacy" {
+        m.source_legacy += 1
+    } else if cat == "fallback" {
+        m.source_fallback += 1
+    } else {
+        m.source_other += 1
+    }
+}
+
+pub fn evaluate_production_nextword(mut k: kb.keyboard.Keyboard, probes: Vec<Q6Probe>) -> ProductionNextWordMetrics {
+    let m = new_production_nextword_metrics()
+    for p in probes {
+        k.editor.set_text(p.prefix.clone())
+        kb.keyboard.refresh_candidates(mut k)
+        let cand = k.candidates.clone()
+        let trace = k.prediction_trace
+        let rank_display = q6_probe_rank(cand.view_of(), p.expected.view_of())
+        m.total += 1
+        if cand.len() > 0 {
+            m.non_empty += 1
+        }
+        if rank_display == 1 {
+            m.top1 += 1
+        }
+        if rank_display >= 1 && rank_display <= 3 {
+            m.top3 += 1
+        }
+        let tran_words = pnw_trace_words(trace.slots.view_of())
+        let rank_trace = q6_probe_rank(tran_words.view_of(), p.expected.view_of())
+        if rank_trace >= 1 {
+            m.coverage += 1
+            m.mrr_sum += 1.0 / rank_trace.to_f64()
+        }
+        if trace.active && trace.ctx_unknown {
+            m.ctx_unknown += 1
+        }
+        if trace.active && trace.displayed > 0 {
+            if trace.top_generic_fallback {
+                m.generic_fallback_top1 += 1
+            }
+            if trace.top_odd_low_frequency {
+                m.odd_low_top1 += 1
+            }
+            if trace.top_user_evidence {
+                m.user_top1 += 1
+            }
+            let n = if trace.slots.len() < 3 { trace.slots.len() } else { 3 }
+            let i: u64 = 0
+            while i < n {
+                let cat = kb.keyboard.rank_source_category(trace.slots[i].clone())
+                pnw_display_source(mut m, cat)
+                i += 1
+            }
+        }
+    }
+    m
+}
+
+pub fn production_nextword_metrics_line(lang: str, mode: str, m: ProductionNextWordMetrics) -> str {
+    let out = "prod_nextword_eval"
+    out.push(" lang=${lang}")
+    out.push(" mode=${mode}")
+    out.push(" total=${m.total}")
+    out.push(" non_empty=${m.non_empty}")
+    out.push(" non_empty_rate=${q6_format_fixed(pnw_rate(m.non_empty, m.total), 4)}")
+    out.push(" top1=${m.top1}")
+    out.push(" top1_rate=${q6_format_fixed(pnw_rate(m.top1, m.total), 4)}")
+    out.push(" top3=${m.top3}")
+    out.push(" top3_rate=${q6_format_fixed(pnw_rate(m.top3, m.total), 4)}")
+    out.push(" coverage=${m.coverage}")
+    out.push(" coverage_rate=${q6_format_fixed(pnw_rate(m.coverage, m.total), 4)}")
+    out.push(" mrr=${q6_format_fixed(pnw_rate(m.mrr_sum, m.total), 4)}")
+    out.push(" ctx_unknown=${m.ctx_unknown}")
+    out.push(" ctx_unknown_rate=${q6_format_fixed(pnw_rate(m.ctx_unknown, m.total), 4)}")
+    out.push(" generic_fallback_top1=${m.generic_fallback_top1}")
+    out.push(" generic_fallback_rate=${q6_format_fixed(pnw_rate(m.generic_fallback_top1, m.total), 4)}")
+    out.push(" odd_low_top1=${m.odd_low_top1}")
+    out.push(" odd_low_rate=${q6_format_fixed(pnw_rate(m.odd_low_top1, m.total), 4)}")
+    out.push(" user_top1=${m.user_top1}")
+    out.push(" user_top_rate=${q6_format_fixed(pnw_rate(m.user_top1, m.total), 4)}")
+    out.push(" source_trigram=${m.source_trigram}")
+    out.push(" source_bigram=${m.source_bigram}")
+    out.push(" source_unigram=${m.source_unigram}")
+    out.push(" source_user=${m.source_user}")
+    out.push(" source_legacy=${m.source_legacy}")
+    out.push(" source_fallback=${m.source_fallback}")
+    out.push(" source_other=${m.source_other}")
+    out.push(" display_candidates=${m.display_candidates}")
+    out.push("\n")
+    out
+}
+
+pub struct PersonalizationReplayMetrics {
+    pub before_top1: bool,
+    pub before_present: bool,
+    pub before_rank: u64,
+    pub after_top1: bool,
+    pub after_present: bool,
+    pub after_rank: u64,
+    pub rollback_top1: bool,
+    pub rollback_present: bool,
+    pub rollback_cleared: bool,
+    pub after_learned_count: u64,
+    pub after_ngram_count: u64,
+}
+
+fn pnw_context_prev(lang: str) -> str {
+    if lang == "ru" {
+        "я"
+    } else {
+        "i"
+    }
+}
+
+pub fn personalization_context(lang: str) -> str {
+    if lang == "ru" {
+        "я "
+    } else {
+        "i "
+    }
+}
+
+pub fn personalization_target(lang: str) -> str {
+    if lang == "ru" {
+        "моеслово"
+    } else {
+        "userfriend"
+    }
+}
+
+fn pnw_probe_rank_one(mut k: kb.keyboard.Keyboard, prefix: str, expected: str) -> (bool, bool, u64) {
+    k.editor.set_text(prefix)
+    kb.keyboard.refresh_candidates(mut k)
+    let cand = k.candidates.clone()
+    let acc: Vec<str> = []
+    acc.push(expected.clone())
+    let rank = q6_probe_rank(cand.view_of(), acc.view_of())
+    (rank == 1, rank > 0, rank)
+}
+
+pub fn evaluate_personalization_replay(mut k: kb.keyboard.Keyboard) -> PersonalizationReplayMetrics {
+    let lang = k.lang.code()
+    let ctx = personalization_context(lang.clone())
+    let target = personalization_target(lang.clone())
+    let prev = pnw_context_prev(lang.clone())
+    let before = pnw_probe_rank_one(mut k, ctx.clone(), target.clone())
+    let locale = k.lang.code()
+    let prev_tokens: Vec<str> = []
+    prev_tokens.push(prev.clone())
+    kb.nextword.observe_locale(mut k.ngrams, locale.clone(), prev_tokens.view_of(), target.clone())
+    kb.nextword.observe_locale(mut k.ngrams, locale.clone(), prev_tokens.view_of(), target.clone())
+    match k.lang {
+        .Ru => {
+            k.ru_next.learned.learn(prev.clone(), target.clone())
+            k.ru_next.learned.learn(prev.clone(), target.clone())
+        }
+        .En => {
+            k.en_next.learned.learn(prev.clone(), target.clone())
+            k.en_next.learned.learn(prev.clone(), target.clone())
+        }
+    }
+    kb.keyboard.add_user_word(mut k, target.clone())
+    let after = pnw_probe_rank_one(mut k, ctx.clone(), target.clone())
+    let learned_count = match k.lang {
+        .Ru => k.ru_next.learned.count("${prev} ${target}"),
+        .En => k.en_next.learned.count("${prev} ${target}"),
+    }
+    let ngram_count = kb.nextword.ngram_count_phrase(k.ngrams, locale.clone(), "${prev} ${target}")
+    let _ = kb.keyboard.remove_user_word(mut k, target.clone())
+    match k.lang {
+        .Ru => kb.nextword.Learned.forget(mut k.ru_next.learned, target.clone()),
+        .En => kb.nextword.Learned.forget(mut k.en_next.learned, target.clone()),
+    }
+    kb.nextword.forget_word(mut k.ngrams, locale, target.clone())
+    let rollback = pnw_probe_rank_one(mut k, ctx, target)
+    let rollback_cleared = !rollback.1 && rollback.2 == 0 && !rollback.0
+    PersonalizationReplayMetrics {
+        before_top1: before.0,
+        before_present: before.1,
+        before_rank: before.2,
+        after_top1: after.0,
+        after_present: after.1,
+        after_rank: after.2,
+        rollback_top1: rollback.0,
+        rollback_present: rollback.1,
+        rollback_cleared: rollback_cleared,
+        after_learned_count: learned_count,
+        after_ngram_count: ngram_count,
+    }
+}
+
+pub fn personalization_replay_line(lang: str, r: PersonalizationReplayMetrics) -> str {
+    let out = "prod_personalization_eval"
+    out.push(" lang=${lang}")
+    out.push(" before_top1=${r.before_top1}")
+    out.push(" before_present=${r.before_present}")
+    out.push(" before_rank=${r.before_rank}")
+    out.push(" after_top1=${r.after_top1}")
+    out.push(" after_present=${r.after_present}")
+    out.push(" after_rank=${r.after_rank}")
+    out.push(" rollback_top1=${r.rollback_top1}")
+    out.push(" rollback_present=${r.rollback_present}")
+    out.push(" rollback_cleared=${r.rollback_cleared}")
+    out.push(" after_learned_count=${r.after_learned_count}")
+    out.push(" after_ngram_count=${r.after_ngram_count}")
+    out.push("\n")
+    out
+}
