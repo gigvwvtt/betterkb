@@ -53,7 +53,9 @@ blocked, prefix) в параметры не входят и тюнингом н�
 | `ru_yo_fold` | узкое свёртывание е/ё в spatial-поиске для кандидатов той же длины с одной соседней опечаткой | вкл |
 
 Жёсткие защиты не входят в этот конфиг и не отключаются: форма/регистр/цифры,
-URL/пути, spatial gate, потолок стоимости, rank/frequency floor, known-valid,
+короткие аббревиатуры капсом (`all_caps_abbrev`) и proper-like OOV с одной
+далёкой заменой гласной (`proper_like_oov`), URL/пути, spatial gate, потолок
+стоимости, rank/frequency floor, known-valid,
 защита известных морфологических форм той же парадигмы (`morph_known_keep`),
 prefix, multiword, морфологическая безопасность (кроме самого правила
 `verb_guard`), user-fixed, blocked, incognito и политика поля продолжают
@@ -160,7 +162,10 @@ margin на 0.005, при ≤ 10% опускаются на столько же,
 снимок `feature_profile`/`features` в decision/calibration; метрики
 `autocorrect.feature.<id>.enabled|disabled`. Подавление известной формы той же
 парадигмы пишет `gate="morph_known_keep"` в `ev=decision` и считает
-`autocorrect.morph_known_keep`. В release лог и метрики остаются выключенными.
+`autocorrect.morph_known_keep`. Защита коротких аббревиатур и proper-like OOV
+пишет `gate="all_caps_abbrev"` / `gate="proper_like_oov"` и считает
+`autocorrect.guard.all_caps_abbrev` / `autocorrect.guard.proper_like_oov`.
+В release лог и метрики остаются выключенными.
 
 ## Отложенное: clipboard_suggestions
 

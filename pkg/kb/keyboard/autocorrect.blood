@@ -162,6 +162,21 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
     }
     let final_best = best
     let margin_rejected = false
+    let proper_rejected = false
+    if !known && final_best is .Some(_) {
+        match final_best {
+            .Some(top) => {
+                if proper_like_oov_guard(typed_lc, top.lc, top.cost) == .ProperLikeOov {
+                    last_word = top.word.clone()
+                    last_count = top.count
+                    last_cost = top.cost
+                    final_best = .None
+                    proper_rejected = true
+                }
+            }
+            .None => {}
+        }
+    }
     let prox_separated = if prefer_proximity && final_best is .Some(_) && runner is .Some(_) {
         let best_cost = match final_best {
             .Some(top) => top.cost,
@@ -203,7 +218,9 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
             margin_rejected = true
         }
     }
-    let final_reason: KeepReason = if margin_rejected {
+    let final_reason: KeepReason = if proper_rejected {
+        KeepReason.ProperLikeOov
+    } else if margin_rejected {
         KeepReason.RivalMargin
     } else if final_best is .None && prefix_blocked {
         KeepReason.PrefixDropped
@@ -221,7 +238,13 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
                     }
                     .None => {}
                 }
-                let cal_reason: KeepReason = if margin_rejected { .RivalMargin } else { .Acceptable }
+                let cal_reason: KeepReason = if proper_rejected {
+                    .ProperLikeOov
+                } else if margin_rejected {
+                    .RivalMargin
+                } else {
+                    .Acceptable
+                }
                 log_calibration_decision(mut k, typed, top, runner_word, runner_conf, has_runner, final_best is .Some(_), cal_reason)
             }
             .None => {}
@@ -264,6 +287,11 @@ priv fn log_autocorrect(mut k: Keyboard, typed: str, known: bool, typed_count: u
         kb.logging.text("features", autocorrect_features_summary(k.tuning.features)),
     ]
     let _ = kb.logging.Log.emit(mut k.log, .Debug, "autocorrect", "decision", fields);
+    match reason {
+        "all_caps_abbrev" => kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.guard.all_caps_abbrev")
+        "proper_like_oov" => kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.guard.proper_like_oov")
+        _ => {}
+    }
 }
 
 fn log_feature_gate(mut k: Keyboard, feature: str, enabled: bool, gate: str) {

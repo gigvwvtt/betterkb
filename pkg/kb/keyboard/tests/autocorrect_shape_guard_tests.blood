@@ -1,0 +1,117 @@
+namespace kb.keyboard
+
+// Regression coverage for the caps and proper-like OOV shape guards:
+// short all-caps abbreviations and short one-vowel OOV substitutions stay,
+// while ordinary lowercase typos and longer all-caps typos still correct.
+
+fn shape_guard_settings() -> kb.settings.Settings {
+    let st = kb.settings.defaults()
+    let _ = st.set_bool("autoCapsBox", false)
+    st
+}
+
+test "shape guard protects short all-caps abbreviations and keeps long caps recall" {
+    assert word_shape_guard("ЛЗУ") == .AllCapsAbbrev
+    assert word_shape_guard("ОЗУ") == .AllCapsAbbrev
+    assert word_shape_guard("ГОСТ") == .AllCapsAbbrev
+    assert keep_reason_name(.AllCapsAbbrev) == "all_caps_abbrev"
+    assert word_shape_guard("HELLO") == .Acceptable
+    assert word_shape_guard("КТОТО") == .Acceptable
+    assert word_shape_guard("ПРИЛОЖКНИИ") == .Acceptable
+    assert word_shape_guard("Hello") == .Acceptable
+    assert word_shape_guard("iPhone") == .MixedCase
+    assert keep_reason_name(.MixedCase) == "mixed_case"
+}
+
+test "proper-like oov guard rejects only short non-adjacent vowel substitutions" {
+    assert proper_like_oov_guard("лярда", "лорда", SPATIAL_NORMAL_COST) == .ProperLikeOov
+    assert keep_reason_name(.ProperLikeOov) == "proper_like_oov"
+    // Adjacent-key slips remain plausible touch typos.
+    assert proper_like_oov_guard("веера", "веура", SPATIAL_ADJACENT_COST) == .Acceptable
+    assert proper_like_oov_guard("лярда", "лорда", SPATIAL_ADJACENT_COST) == .Acceptable
+    // Ordinary lowercase typos (longer words, consonant edits, length edits).
+    assert proper_like_oov_guard("превет", "привет", SPATIAL_NORMAL_COST) == .Acceptable
+    assert proper_like_oov_guard("сабака", "собака", SPATIAL_NORMAL_COST) == .Acceptable
+    assert proper_like_oov_guard("дажк", "даже", SPATIAL_NORMAL_COST) == .Acceptable
+    assert proper_like_oov_guard("лярда", "ряда", SPATIAL_NORMAL_COST) == .Acceptable
+}
+
+test "owner shape examples stay kept with debug log and metrics" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data/public", shape_guard_settings())?
+        k.morph = kb.morphology.load_pack("data/open_morphology")
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        kb.keyboard.enable_log(mut k, .Debug, 4096)
+
+        let kept = ["ЛЗУ", "ОЗУ", "лярда"]
+        for word in kept {
+            k.editor.set_text(word)
+            let changed = kb.keyboard.commit_current_word(mut k)
+            assert !changed
+            assert k.editor.text == word
+        }
+        let log = k.log.drain_text()
+        assert log.contains("src=autocorrect ev=decision")
+        assert log.contains("typed=\"ЛЗУ\"")
+        assert log.contains("typed=\"ОЗУ\"")
+        assert log.contains("accepted=false")
+        assert log.contains("gate=\"all_caps_abbrev\"")
+        assert log.contains("typed=\"лярда\"")
+        assert log.contains("cand=\"лорда\"")
+        assert log.contains("gate=\"proper_like_oov\"")
+        let metrics = k.log.metrics_snapshot()
+        assert metrics.contains("metric name=autocorrect.guard.all_caps_abbrev count=2")
+        assert metrics.contains("metric name=autocorrect.guard.proper_like_oov count=1")
+    }
+}
+
+test "shape guard keeps lowercase typo recall and longer all-caps corrections" {
+    provide { std.sys.Host } {
+        let mini = kb.keyboard.load("fixtures/mini", shape_guard_settings())?
+        kb.keyboard.set_language(mut mini, .Ru)
+        kb.keyboard.set_incognito(mut mini, true)
+        let mini_pairs: Vec<(str, str)> = []
+        mini_pairs.push(("превет", "привет"))
+        mini_pairs.push(("веером", "вечером"))
+        for pair in mini_pairs {
+            mini.editor.set_text(pair.0)
+            let changed = kb.keyboard.commit_current_word(mut mini)
+            assert changed
+            assert mini.editor.text == pair.1
+        }
+
+        let k = kb.keyboard.load("data/public", shape_guard_settings())?
+        k.morph = kb.morphology.load_pack("data/open_morphology")
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        let pairs: Vec<(str, str)> = []
+        pairs.push(("удивлкние", "удивление"))
+        pairs.push(("дажк", "даже"))
+        pairs.push(("ПОЛТЗОВАТЕЛЬ", "ПОЛЬЗОВАТЕЛЬ"))
+        for pair in pairs {
+            k.editor.set_text(pair.0)
+            let changed = kb.keyboard.commit_current_word(mut k)
+            assert changed
+            assert k.editor.text == pair.1
+        }
+    }
+}
+
+test "shape and proper-like guards stay silent when debug logging is off" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data/public", shape_guard_settings())?
+        k.morph = kb.morphology.load_pack("data/open_morphology")
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+
+        for word in ["ЛЗУ", "лярда"] {
+            k.editor.set_text(word)
+            let changed = kb.keyboard.commit_current_word(mut k)
+            assert !changed
+            assert k.editor.text == word
+        }
+        assert k.log.pending() == 0
+        assert k.log.metrics_snapshot().is_empty()
+    }
+}

@@ -89,6 +89,9 @@ test "shape guard and confidence thresholds price candidates" {
     assert word_shape_guard("GitHub") == .MixedCase
     assert word_shape_guard("пРивет") == .MixedCase
     assert word_shape_guard("HELLO") == .Acceptable
+    assert word_shape_guard("КТОТО") == .Acceptable
+    assert word_shape_guard("ЛЗУ") == .AllCapsAbbrev
+    assert word_shape_guard("ОЗУ") == .AllCapsAbbrev
     assert word_shape_guard("Hello") == .Acceptable
     assert word_shape_guard("hello123") == .Digit
     assert word_shape_guard("example.com") == .NonLetter
