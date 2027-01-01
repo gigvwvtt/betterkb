@@ -13,8 +13,10 @@ pub const INVALID_ID: u64 = 0xFFFFFFFFFFFFFFFFu64
 pub const LINE_BUFFER_CAP: u64 = 64 * 1024
 pub const MAX_LINE_BYTES: u64 = 1024 * 1024
 
-pub const REQUIRED_META_KEYS: [str; 26] = [
+pub const REQUIRED_META_KEYS: [str; 32] = [
     "format", "lang", "tokenizer", "normalizer", "quantization",
+    "bos_token", "eos_token", "unk_token", "context_policy",
+    "yo_policy", "flags_policy",
     "vocab_limit", "vocab_count", "top_k_bigram", "top_k_trigram",
     "heldout_mod", "heldout_salt", "heldout_path",
     "sentences_total", "sentences_train", "sentences_heldout",
@@ -216,6 +218,7 @@ fn LineStream.next(mut s: LineStream, fd: std.os.Fd) -> Option<str> needs { std.
             s.eof = true
         }
     }
+    .None
 }
 
 struct Pass1 {
@@ -224,16 +227,24 @@ struct Pass1 {
     sentences_train: u64,
     sentences_heldout: u64,
     tokens_train: u64,
+    segments_train: u64,
     candidate_cap: u64,
 }
+
+// Candidate values pack count in bits 8+ and surface flags in the low byte.
+const CAND_SHIFT: u64 = 8
+const CAND_UNIT: u64 = 1u64 << CAND_SHIFT
+const CAND_FLAG_MASK: u64 = 0xFFu64
 
 fn prune_candidates(mut t: Pass1) {
     let cap = t.candidate_cap
     let target = if cap / 2u64 > 0u64 { cap / 2u64 } else { 1u64 }
     let items = t.candidates.entries()
     items.sort_by { a, b =>
-        if a.1 != b.1 {
-            if a.1 > b.1 { .Less } else { .Greater }
+        let ac = a.1 >> CAND_SHIFT
+        let bc = b.1 >> CAND_SHIFT
+        if ac != bc {
+            if ac > bc { .Less } else { .Greater }
         } else {
             std.text.cmp(a.0, b.0)
         }
@@ -247,9 +258,12 @@ fn prune_candidates(mut t: Pass1) {
     }
 }
 
-fn pass1_note(mut t: Pass1, word: str) {
+fn pass1_note(mut t: Pass1, word: str, flags: u8) {
     let old = t.candidates.lookup_str(word) ?? 0
-    t.candidates.insert(word.clone(), old + 1)
+    let old_count = old >> CAND_SHIFT
+    let old_flags = old & CAND_FLAG_MASK
+    let packed = ((old_count + 1u64) << CAND_SHIFT) | (old_flags | flags.to_u64())
+    t.candidates.insert(word.clone(), packed)
     if t.candidates.len() > t.candidate_cap {
         prune_candidates(mut t)
     }
@@ -263,7 +277,7 @@ fn write_heldout_file(input_path: str, out_path: str, holdout_mod: u64, salt: st
     let stream = new_line_stream()
     let written: u64 = 0
     while true {
-        let line = match stream.next(fd_in) {
+        let line = match stream.next(fd_in)? {
             .Some(v) => v,
             .None => { break }
         }
@@ -285,7 +299,7 @@ fn run_pass1(input_path: str, mut t: Pass1, cfg: GenerateConfig) needs { std.sys
     defer std.sys.Fs.close_quiet(move fd)
     let stream = new_line_stream()
     while true {
-        let line = match stream.next(fd) {
+        let line = match stream.next(fd)? {
             .Some(v) => v,
             .None => { break }
         }
@@ -299,11 +313,13 @@ fn run_pass1(input_path: str, mut t: Pass1, cfg: GenerateConfig) needs { std.sys
             continue
         }
         t.sentences_train += 1
-        let segments = tokenize_line(line)
+        let segments = tokenize_line_tokens(line)
         for seg in segments {
-            for word in seg {
+            t.segments_train += 1
+            for tok in seg {
+                let key = canonical_key(tok.text.clone(), cfg.lang)
                 t.tokens_train += 1
-                pass1_note(mut t, word)
+                pass1_note(mut t, key, tok.flags)
             }
         }
     }
@@ -312,14 +328,17 @@ fn run_pass1(input_path: str, mut t: Pass1, cfg: GenerateConfig) needs { std.sys
 struct VocabSelection {
     words: Vec<str>,
     counts: Vec<u64>,
+    flags: Vec<u8>,
     ids: Map<str, u64>,
 }
 
 fn select_vocab(t: Pass1, limit: u64) -> VocabSelection {
     let items = t.candidates.entries()
     items.sort_by { a, b =>
-        if a.1 != b.1 {
-            if a.1 > b.1 { .Less } else { .Greater }
+        let ac = a.1 >> CAND_SHIFT
+        let bc = b.1 >> CAND_SHIFT
+        if ac != bc {
+            if ac > bc { .Less } else { .Greater }
         } else {
             std.text.cmp(a.0, b.0)
         }
@@ -334,17 +353,21 @@ fn select_vocab(t: Pass1, limit: u64) -> VocabSelection {
     top.sort_by { a, b => std.text.cmp(a.0, b.0) }
     let words: Vec<str> = Vec.with_capacity(take)
     let counts: Vec<u64> = Vec.with_capacity(take)
+    let flags: Vec<u8> = Vec.with_capacity(take)
     let ids: Map<str, u64> = Map.with_capacity(take)
     let j: u64 = 0
     while j < top.len() {
         let w = top[j].0.clone()
-        let c = top[j].1
-        ids.insert(w.clone(), j)
+        let packed = top[j].1
+        let c = packed >> CAND_SHIFT
+        let fl = (packed & CAND_FLAG_MASK).to_u8()
+        ids.insert(w.clone(), SPECIAL_COUNT + j)
         words.push(w)
         counts.push(c)
+        flags.push(fl)
         j += 1
     }
-    VocabSelection { words: words, counts: counts, ids: ids }
+    VocabSelection { words: words, counts: counts, flags: flags, ids: ids }
 }
 
 struct Pass2 {
@@ -399,7 +422,7 @@ fn run_pass2(input_path: str, mut p: Pass2, cfg: GenerateConfig) needs { std.sys
     defer std.sys.Fs.close_quiet(move fd)
     let stream = new_line_stream()
     while true {
-        let line = match stream.next(fd) {
+        let line = match stream.next(fd)? {
             .Some(v) => v,
             .None => { break }
         }
@@ -410,29 +433,31 @@ fn run_pass2(input_path: str, mut p: Pass2, cfg: GenerateConfig) needs { std.sys
         if is_heldout_hash(h, cfg.holdout_mod) {
             continue
         }
-        let segments = tokenize_line(line)
+        let segments = tokenize_line_tokens(line)
         for seg in segments {
             let prev2: u64 = INVALID_ID
-            let prev1: u64 = INVALID_ID
-            for word in seg {
-                match p.ids.lookup_str(word) {
-                    .Some(id) => {
-                        if prev1 != INVALID_ID {
-                            let bkey = (prev1 << ID_BITS) | id
-                            bump_bigram(mut p, bkey)
-                            if prev2 != INVALID_ID {
-                                let tkey = (prev2 << (ID_BITS * 2u64)) | (prev1 << ID_BITS) | id
-                                bump_trigram(mut p, tkey)
-                            }
-                        }
-                        prev2 = prev1
-                        prev1 = id
-                    }
-                    .None => {
-                        prev2 = INVALID_ID
-                        prev1 = INVALID_ID
-                    }
+            let prev1: u64 = BOS_ID.to_u64()
+            for tok in seg {
+                let key = canonical_key(tok.text.clone(), cfg.lang)
+                let id = match p.ids.lookup_str(key) {
+                    .Some(v) => v,
+                    .None => UNK_ID.to_u64(),
                 }
+                let bkey = (prev1 << ID_BITS) | id
+                bump_bigram(mut p, bkey)
+                if prev2 != INVALID_ID {
+                    let tkey = (prev2 << (ID_BITS * 2u64)) | (prev1 << ID_BITS) | id
+                    bump_trigram(mut p, tkey)
+                }
+                prev2 = prev1
+                prev1 = id
+            }
+            let eos = EOS_ID.to_u64()
+            let bkey = (prev1 << ID_BITS) | eos
+            bump_bigram(mut p, bkey)
+            if prev2 != INVALID_ID {
+                let tkey = (prev2 << (ID_BITS * 2u64)) | (prev1 << ID_BITS) | eos
+                bump_trigram(mut p, tkey)
             }
         }
     }
@@ -580,7 +605,7 @@ pub fn generate_file(input_path: str, out_path: str, cfg: GenerateConfig) -> Gen
     let heldout_written: u64 = 0
     match cfg.holdout_out {
         .Some(hp) => {
-            heldout_written = write_heldout_file(input_path, hp, cfg.holdout_mod, cfg.holdout_salt)
+            heldout_written = write_heldout_file(input_path, hp, cfg.holdout_mod, cfg.holdout_salt)?
         }
         .None => {}
     }
@@ -593,12 +618,14 @@ pub fn generate_file(input_path: str, out_path: str, cfg: GenerateConfig) -> Gen
         tokens_train: 0,
         candidate_cap: candidate_cap,
     }
-    run_pass1(input_path, mut p1, cfg)
+    run_pass1(input_path, mut p1, cfg)?
 
     let selected = select_vocab(p1, cfg.vocab_size)
     let vocab_count = selected.words.len()
+    let total_ids = vocab_count + SPECIAL_COUNT
     let selected_words = std.mem.take(mut selected.words)
     let selected_counts = std.mem.take(mut selected.counts)
+    let selected_flags = std.mem.take(mut selected.flags)
     let selected_ids = std.mem.take(mut selected.ids)
     let p2 = Pass2 {
         ids: selected_ids,
@@ -607,9 +634,9 @@ pub fn generate_file(input_path: str, out_path: str, cfg: GenerateConfig) -> Gen
         bigram_cap: bigram_cap,
         trigram_cap: trigram_cap,
     }
-    run_pass2(input_path, mut p2, cfg)
+    run_pass2(input_path, mut p2, cfg)?
 
-    let bo: Vec<u8> = Vec.filled(vocab_count, 255u8)
+    let bo: Vec<u8> = Vec.filled(total_ids, 255u8)
     let bigram_res = make_bigram_rows(p2, cfg, mut bo)
     let trigram_res = make_trigram_rows(p2, cfg)
     let bigram_rows_count = bigram_res.0.len()
@@ -623,14 +650,32 @@ pub fn generate_file(input_path: str, out_path: str, cfg: GenerateConfig) -> Gen
         total_vocab += selected_counts[vi]
         vi += 1
     }
-    let unigrams: Vec<UnigramEntry> = Vec.with_capacity(vocab_count)
+    let total_unigram: u64 = p1.tokens_train + p1.segments_train * 2u64
+    let unk_count = if p1.tokens_train > total_vocab { p1.tokens_train - total_vocab } else { 0u64 }
+    let unigrams: Vec<UnigramEntry> = Vec.with_capacity(total_ids)
     let ui: u64 = 0
-    while ui < vocab_count {
+    while ui < total_ids {
+        let c = if ui < SPECIAL_COUNT {
+            if ui < UNK_ID.to_u64() { p1.segments_train } else { unk_count }
+        } else {
+            selected_counts[ui - SPECIAL_COUNT]
+        }
+        let fl = if ui < SPECIAL_COUNT { 0u8 } else { selected_flags[ui - SPECIAL_COUNT] }
         unigrams.push(UnigramEntry {
-            cost_q16: quantize_cost(selected_counts[ui], total_vocab),
+            cost_q16: quantize_cost(c, total_unigram),
             backoff_q8: bo[ui],
+            flags: fl,
         })
         ui += 1
+    }
+    let all_words: Vec<str> = Vec.with_capacity(total_ids)
+    all_words.push(BOS_TOKEN.clone())
+    all_words.push(EOS_TOKEN.clone())
+    all_words.push(UNK_TOKEN.clone())
+    let wi: u64 = 0
+    while wi < selected_words.len() {
+        all_words.push(selected_words[wi].clone())
+        wi += 1
     }
 
     let heldout_path = match cfg.holdout_out {
@@ -641,8 +686,15 @@ pub fn generate_file(input_path: str, out_path: str, cfg: GenerateConfig) -> Gen
     meta_push(mut meta, "format", "BKLM1")
     meta_push(mut meta, "lang", cfg.lang.clone())
     meta_push(mut meta, "tokenizer", "bklm-tokenize-v1")
-    meta_push(mut meta, "normalizer", "lowercase-internal-connectors")
+    meta_push(mut meta, "normalizer", "lowercase-internal-connectors-fold-e-ru")
     meta_push(mut meta, "quantization", "cost_q16_log2_q10_backoff_q8")
+    meta_push(mut meta, "bos_token", BOS_TOKEN)
+    meta_push(mut meta, "eos_token", EOS_TOKEN)
+    meta_push(mut meta, "unk_token", UNK_TOKEN)
+    meta_push(mut meta, "context_policy", "bos-eos-unk-v1")
+    let yo_policy = if cfg.lang == "ru" { "fold-e" } else { "keep" }
+    meta_push(mut meta, "yo_policy", yo_policy)
+    meta_push(mut meta, "flags_policy", "case+yo-v1")
     meta_push(mut meta, "vocab_limit", "${cfg.vocab_size}")
     meta_push(mut meta, "vocab_count", "${vocab_count}")
     meta_push(mut meta, "top_k_bigram", "${cfg.top_k_bigram}")
@@ -672,7 +724,7 @@ pub fn generate_file(input_path: str, out_path: str, cfg: GenerateConfig) -> Gen
     let model = BkLmModel {
         flags: FLAGS_V1,
         meta: meta,
-        words: selected_words,
+        words: all_words,
         unigrams: unigrams,
         bigram_rows: bigram_res.0,
         trigram_rows: trigram_res.0,

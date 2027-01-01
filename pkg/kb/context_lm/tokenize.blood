@@ -1,11 +1,17 @@
 namespace kb.context_lm
 
 // Tokenization/normalization and deterministic sentence hashing for BKLM v1.
-// Follows kb.text / kb.nextword conventions: Unicode lowercase, word chars are
-// letters and digits, and apostrophes/hyphens are kept only internally.
+// The normalization contract is shared by the generator and future loader:
+// tokenize_line_tokens -> canonical_key(token.text, lang), carrying token
+// flags (capitalization and RU yo surface) into vocabulary metadata.
 
 pub const HASH_INIT: u64 = 14695981039346656037
 pub const HASH_PRIME: u64 = 1099511628211
+
+pub struct Token {
+    pub text: str,
+    pub flags: u8,
+}
 
 fn hash_step(h: u64, b: u8) -> u64 {
     (h ^ b.to_u64()).wrapping_mul(HASH_PRIME)
@@ -35,6 +41,24 @@ pub fn is_heldout_hash(h: u64, holdout_mod: u64) -> bool {
     holdout_mod > 0 && h % holdout_mod == 0
 }
 
+/// Canonical vocabulary key: Unicode lowercase, and for Russian folds
+/// `ё`/`Ё` to `е` so both spellings share one vocabulary id. The original
+/// surface form is recorded via TOKEN_FLAG_YO in Token.flags / UnigramEntry.
+pub fn canonical_key(word: str, lang: str) -> str {
+    let fold_yo = lang == "ru"
+    let out = ""
+    for raw in word.chars() {
+        let c: u32 = raw
+        let lc = kb.text.lower_cp(c)
+        if fold_yo && lc == 1105u32 {
+            std.text.push_scalar(mut out, 1077u32)
+        } else {
+            std.text.push_scalar(mut out, lc)
+        }
+    }
+    out
+}
+
 fn is_word_char(c: u32) -> bool {
     kb.text.is_letter_cp(c) || kb.text.is_digit_cp(c)
 }
@@ -47,13 +71,15 @@ fn is_sentence_end(c: u32) -> bool {
     c == 46u32 || c == 33u32 || c == 63u32 || c == 8230u32
 }
 
-/// Tokenize one input line into sentence segments. Lowercases Unicode letters,
-/// keeps digits and internal apostrophe/hyphen connectors, splits tokens at
-/// other punctuation/whitespace, and starts a new segment after . ! ? … .
-pub fn tokenize_line(line: str) -> Vec<Vec<str>> {
-    let segments: Vec<Vec<str>> = []
-    let current: Vec<str> = []
+/// Tokenize one line into sentence segments of lowercase surface tokens with
+/// case/yo flags. Word chars are Unicode letters and digits; connectors
+/// `'`, U+2019 and `-` are kept only between word chars. `. ! ? …` end a
+/// sentence segment and reset n-gram context.
+pub fn tokenize_line_tokens(line: str) -> Vec<Vec<Token>> {
+    let segments: Vec<Vec<Token>> = []
+    let current: Vec<Token> = []
     let cur = ""
+    let cur_flags: u8 = 0
     let pending: u32 = 0
     for raw in line.chars() {
         let c: u32 = raw
@@ -63,13 +89,20 @@ pub fn tokenize_line(line: str) -> Vec<Vec<str>> {
                 std.text.push_scalar(mut cur, pending)
                 pending = 0u32
             }
+            if lc != c {
+                cur_flags = cur_flags | TOKEN_FLAG_CAPITALIZED
+            }
+            if lc == 1105u32 {
+                cur_flags = cur_flags | TOKEN_FLAG_YO
+            }
             std.text.push_scalar(mut cur, lc)
         } else if is_connector(c) && !cur.is_empty() && pending == 0u32 {
             pending = c
         } else if is_sentence_end(c) {
             if !cur.is_empty() {
-                current.push(cur.clone())
+                current.push(Token { text: cur.clone(), flags: cur_flags })
                 cur = ""
+                cur_flags = 0u8
             }
             pending = 0u32
             if !current.is_empty() {
@@ -78,17 +111,31 @@ pub fn tokenize_line(line: str) -> Vec<Vec<str>> {
             }
         } else {
             if !cur.is_empty() {
-                current.push(cur.clone())
+                current.push(Token { text: cur.clone(), flags: cur_flags })
                 cur = ""
+                cur_flags = 0u8
             }
             pending = 0u32
         }
     }
     if !cur.is_empty() {
-        current.push(cur.clone())
+        current.push(Token { text: cur.clone(), flags: cur_flags })
     }
     if !current.is_empty() {
         segments.push(current)
+    }
+    segments
+}
+
+/// Surface-token view: lowercase tokens without language folding.
+pub fn tokenize_line(line: str) -> Vec<Vec<str>> {
+    let segments: Vec<Vec<str>> = []
+    for seg in tokenize_line_tokens(line) {
+        let out: Vec<str> = Vec.with_capacity(seg.len())
+        for tok in seg {
+            out.push(tok.text.clone())
+        }
+        segments.push(out)
     }
     segments
 }
@@ -98,7 +145,7 @@ pub fn tokenize_words(line: str) -> Vec<str> {
     let out: Vec<str> = []
     for seg in tokenize_line(line) {
         for word in seg {
-            out.push(word)
+            out.push(word.clone())
         }
     }
     out

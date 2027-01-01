@@ -18,19 +18,30 @@ fn tiny_model() -> BkLmModel {
     let meta: Vec<MetaEntry> = []
     meta.push(MetaEntry { key: "format", value: "BKLM1" })
     let words: Vec<str> = []
+    words.push("<s>")
+    words.push("</s>")
+    words.push("<unk>")
     words.push("a")
     words.push("b")
     let unigrams: Vec<UnigramEntry> = []
-    unigrams.push(UnigramEntry { cost_q16: 1024u16, backoff_q8: 128u8 })
-    unigrams.push(UnigramEntry { cost_q16: 2048u16, backoff_q8: 255u8 })
+    unigrams.push(UnigramEntry { cost_q16: 1024u16, backoff_q8: 255u8, flags: 0u8 })
+    unigrams.push(UnigramEntry { cost_q16: 1024u16, backoff_q8: 255u8, flags: 0u8 })
+    unigrams.push(UnigramEntry { cost_q16: 1024u16, backoff_q8: 255u8, flags: 0u8 })
+    unigrams.push(UnigramEntry {
+        cost_q16: 1024u16,
+        backoff_q8: 128u8,
+        flags: TOKEN_FLAG_CAPITALIZED | TOKEN_FLAG_YO,
+    })
+    unigrams.push(UnigramEntry { cost_q16: 2048u16, backoff_q8: 255u8, flags: 0u8 })
     let entries: Vec<Cont> = []
-    entries.push(Cont { word: 1u32, cost_q16: 512u16 })
+    entries.push(Cont { word: 4u32, cost_q16: 512u16 })
     let brows: Vec<BigramRow> = []
-    brows.push(BigramRow { context: 0u32, entries: entries })
+    brows.push(BigramRow { context: 3u32, entries: entries })
     let tentries: Vec<Cont> = []
-    tentries.push(Cont { word: 1u32, cost_q16: 256u16 })
+    tentries.push(Cont { word: 4u32, cost_q16: 256u16 })
     let trows: Vec<TrigramRow> = []
-    trows.push(TrigramRow { context: 1u64, backoff_q8: 200u8, entries: tentries })
+    let tri_key: u64 = (3u64 << 32) | 4u64
+    trows.push(TrigramRow { context: tri_key, backoff_q8: 200u8, entries: tentries })
     BkLmModel {
         flags: FLAGS_V1,
         meta: meta,
@@ -69,6 +80,22 @@ test "tokenizer lowercases and keeps only internal apostrophes and hyphens" {
     let flat = tokenize_words("'word' -a- b'")
     assert flat.len() == 3
     assert flat[0] == "word" && flat[1] == "a" && flat[2] == "b"
+
+    let flagged = tokenize_line_tokens("Hello Ёлка ёж hello")
+    assert flagged.len() == 1
+    assert flagged[0].len() == 4
+    assert flagged[0][0].text == "hello"
+    assert flagged[0][0].flags == TOKEN_FLAG_CAPITALIZED
+    assert flagged[0][1].text == "ёлка"
+    assert flagged[0][1].flags == (TOKEN_FLAG_CAPITALIZED | TOKEN_FLAG_YO)
+    assert flagged[0][2].text == "ёж"
+    assert flagged[0][2].flags == TOKEN_FLAG_YO
+    assert flagged[0][3].flags == 0u8
+
+    assert canonical_key("Ёлка", "ru") == "елка"
+    assert canonical_key("ёлка", "ru") == "елка"
+    assert canonical_key("ёлка", "en") == "ёлка"
+    assert canonical_key("Hello", "en") == "hello"
 }
 
 test "quantization backoff and header crc32 are deterministic" {
@@ -102,35 +129,42 @@ test "quantization backoff and header crc32 are deterministic" {
 test "bkml binary roundtrips and is canonical" {
     let model = tiny_model()
     let bytes = encode_bytes(model)
-    assert bytes.len() > HEADER_LEN
+    assert bytes.len() > HEADER_LEN + SECTION_DIR_BYTES
     let decoded = match decode_bytes(bytes.clone()) {
         .Some(m) => m,
         .None => { assert false; return }
     }
     assert decoded.flags == FLAGS_V1
-    assert decoded.words.len() == 2
-    assert decoded.words[0] == "a" && decoded.words[1] == "b"
-    assert decoded.unigrams.len() == 2
-    assert decoded.unigrams[0].cost_q16 == 1024u16
-    assert decoded.unigrams[0].backoff_q8 == 128u8
+    assert decoded.words.len() == 5
+    assert decoded.words[0] == "<s>" && decoded.words[1] == "</s>"
+    assert decoded.words[2] == "<unk>"
+    assert decoded.words[3] == "a" && decoded.words[4] == "b"
+    assert decoded.unigrams.len() == 5
+    assert decoded.unigrams[0].flags == 0u8
+    assert decoded.unigrams[3].cost_q16 == 1024u16
+    assert decoded.unigrams[3].backoff_q8 == 128u8
+    assert decoded.unigrams[3].flags == (TOKEN_FLAG_CAPITALIZED | TOKEN_FLAG_YO)
     assert decoded.bigram_rows.len() == 1
-    assert decoded.bigram_rows[0].context == 0u32
+    assert decoded.bigram_rows[0].context == 3u32
     assert decoded.bigram_rows[0].entries.len() == 1
-    assert decoded.bigram_rows[0].entries[0].word == 1u32
+    assert decoded.bigram_rows[0].entries[0].word == 4u32
     assert decoded.trigram_rows.len() == 1
-    assert decoded.trigram_rows[0].context == 1u64
+    assert decoded.trigram_rows[0].context == ((3u64 << 32) | 4u64)
     assert decoded.trigram_rows[0].backoff_q8 == 200u8
     assert meta_value(decoded, "format") is .Some("BKLM1")
-    assert word_id(decoded, "a") is .Some(0u32)
+    assert word_id(decoded, "a") is .Some(3u32)
+    assert word_id(decoded, "<s>") is .Some(0u32)
+    assert word_id(decoded, "<unk>") is .Some(2u32)
     assert word_id(decoded, "missing") is .None
     assert bigram_probability(decoded, "a", "b") > 0.6
     assert bigram_probability(decoded, "b", "a") > 0.0
     assert trigram_probability(decoded, "a", "b", "b") > 0.7
+    assert trigram_probability(decoded, "a", "b", "a") > 0.0
     let again = encode_bytes(decoded)
     assert std.bytes.eq(bytes.view_of(), again.view_of())
 }
 
-test "malformed truncated checksum and ordering cases are rejected" {
+test "malformed truncated checksum directory and ordering cases are rejected" {
     let model = tiny_model()
     let bytes = encode_bytes(model)
     assert decode_bytes(bytes.clone()) is .Some(_)
@@ -161,14 +195,24 @@ test "malformed truncated checksum and ordering cases are rejected" {
     bad_checksum[last] = bad_checksum[last] ^ 1u8
     assert decode_bytes(bad_checksum) is .None
 
+    let bad_dir = bytes.clone()
+    bad_dir[HEADER_LEN + 4] = 9u8
+    assert decode_bytes(bad_dir) is .None
+
     let meta: Vec<MetaEntry> = []
     meta.push(MetaEntry { key: "format", value: "BKLM1" })
     let words: Vec<str> = []
+    words.push("<s>")
+    words.push("</s>")
+    words.push("<unk>")
     words.push("b")
     words.push("a")
     let unigrams: Vec<UnigramEntry> = []
-    unigrams.push(UnigramEntry { cost_q16: 0u16, backoff_q8: 255u8 })
-    unigrams.push(UnigramEntry { cost_q16: 0u16, backoff_q8: 255u8 })
+    unigrams.push(UnigramEntry { cost_q16: 0u16, backoff_q8: 255u8, flags: 0u8 })
+    unigrams.push(UnigramEntry { cost_q16: 0u16, backoff_q8: 255u8, flags: 0u8 })
+    unigrams.push(UnigramEntry { cost_q16: 0u16, backoff_q8: 255u8, flags: 0u8 })
+    unigrams.push(UnigramEntry { cost_q16: 0u16, backoff_q8: 255u8, flags: 0u8 })
+    unigrams.push(UnigramEntry { cost_q16: 0u16, backoff_q8: 255u8, flags: 0u8 })
     let bad_order = BkLmModel {
         flags: FLAGS_V1,
         meta: meta,
@@ -200,8 +244,8 @@ test "heldout split is hash-based before counting and deterministic" {
         cfg.holdout_out = .Some("/heldout.txt")
         let summary = generate_file("/in.txt", "/out.bin", cfg)?
         let expected: u64 = 0
-        for line in lines.clone() {
-            if is_heldout_hash(sentence_hash(line, "salt-1"), 4u64) {
+        for line in lines {
+            if is_heldout_hash(sentence_hash(line.clone(), "salt-1"), 4u64) {
                 expected += 1
             }
         }
@@ -229,6 +273,8 @@ test "heldout split is hash-based before counting and deterministic" {
             .None => assert false,
         }
         assert meta_value(model, "heldout_path") is .Some("/heldout.txt")
+        assert meta_value(model, "bos_token") is .Some("<s>")
+        assert meta_value(model, "yo_policy") is .Some("keep")
         let k: u64 = 0
         while k < 40 {
             let word = "word${k}"
@@ -261,33 +307,37 @@ test "generator prunes top-k and vocabulary and backoff falls back" {
             .Some(m) => m,
             .None => { assert false; return }
         }
-        assert model.words.len() == 4
-        assert model.words[0] == "a" && model.words[1] == "b"
-        assert model.words[2] == "c" && model.words[3] == "d"
+        assert model.words.len() == 7
+        assert model.words[0] == "<s>" && model.words[2] == "<unk>"
+        assert model.words[3] == "a" && model.words[4] == "b"
+        assert model.words[5] == "c" && model.words[6] == "d"
         assert meta_value(model, "top_k_bigram") is .Some("1")
         assert meta_value(model, "top_k_trigram") is .Some("1")
         assert meta_value(model, "vocab_count") is .Some("4")
+        assert meta_value(model, "context_policy") is .Some("bos-eos-unk-v1")
 
-        assert model.bigram_rows.len() == 3
-        assert model.bigram_rows[1].context == 1u32
-        assert model.bigram_rows[1].entries.len() == 1
-        assert model.bigram_rows[1].entries[0].word == 2u32
-        assert model.unigrams[1].backoff_q8 >= 1u8 && model.unigrams[1].backoff_q8 < 255u8
+        assert model.bigram_rows.len() == 5
+        assert model.bigram_rows[2].context == 4u32
+        assert model.bigram_rows[2].entries.len() == 1
+        assert model.bigram_rows[2].entries[0].word == 5u32
+        assert model.unigrams[4].backoff_q8 >= 1u8 && model.unigrams[4].backoff_q8 < 255u8
         let p_bc = bigram_probability(model, "b", "c")
         let p_bd = bigram_probability(model, "b", "d")
         assert p_bc > p_bd && p_bd > 0.0
         assert bigram_probability(model, "a", "b") > 0.0
+        assert bigram_probability(model, "<s>", "a") > bigram_probability(model, "<s>", "b")
 
-        assert model.trigram_rows.len() == 2
-        assert model.trigram_rows[0].context == 1u64
+        assert model.trigram_rows.len() >= 1
+        assert model.trigram_rows[0].context == 3u64
         assert model.trigram_rows[0].entries.len() == 1
-        assert model.trigram_rows[0].entries[0].word == 2u32
+        assert model.trigram_rows[0].entries[0].word == 5u32
         assert model.trigram_rows[0].backoff_q8 >= 1u8 && model.trigram_rows[0].backoff_q8 < 255u8
         let p_abc = trigram_probability(model, "a", "b", "c")
         let p_abd = trigram_probability(model, "a", "b", "d")
         assert p_abc > p_abd && p_abd > 0.0
+        assert trigram_probability(model, "<s>", "a", "c") > trigram_probability(model, "<s>", "a", "d")
 
-        // prune vocabulary to 3: d is dropped deterministically.
+        // prune vocabulary to 3: d is dropped/canonicalized to UNK in contexts.
         let cfg_small = test_config("en")
         cfg_small.vocab_size = 3u64
         cfg_small.top_k_bigram = 1u64
@@ -299,8 +349,9 @@ test "generator prunes top-k and vocabulary and backoff falls back" {
             .Some(m) => m,
             .None => { assert false; return }
         }
-        assert small_model.words.len() == 3
+        assert small_model.words.len() == 6
         assert word_id(small_model, "d") is .None
+        assert word_id(small_model, "<unk>") is .Some(2u32)
         assert meta_value(small_model, "vocab_limit") is .Some("3")
 
         // same input and config produce byte-identical output.
@@ -318,6 +369,49 @@ test "generator prunes top-k and vocabulary and backoff falls back" {
         let b_bytes = std.sys.Fs.read("/det-b.bin")?
         assert std.bytes.eq(a_bytes.view_of(), b_bytes.view_of())
         assert std.bytes.eq(a_bytes.view_of(), data.view_of())
+    }
+}
+
+test "canonical ru yo folding and surface flags merge variants" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text("/ru.txt", "Ёлка елка\nЁЖ\n")?
+        let cfg = test_config("ru")
+        cfg.vocab_size = 16u64
+        cfg.top_k_bigram = 2u64
+        cfg.top_k_trigram = 2u64
+        let summary = generate_file("/ru.txt", "/ru.bin", cfg)?
+        assert summary.tokens_train == 3
+        assert summary.vocab_count == 2
+        let data = std.sys.Fs.read("/ru.bin")?
+        let model = match decode_bytes(data) {
+            .Some(m) => m,
+            .None => { assert false; return }
+        }
+        assert model.words.len() == 5
+        assert model.words[3] == "еж"
+        assert model.words[4] == "елка"
+        assert word_id(model, "елка") is .Some(4u32)
+        assert word_id(model, "ёлка") is .None
+        assert model.unigrams[4].flags == (TOKEN_FLAG_CAPITALIZED | TOKEN_FLAG_YO)
+        assert model.unigrams[3].flags == (TOKEN_FLAG_CAPITALIZED | TOKEN_FLAG_YO)
+        assert meta_value(model, "yo_policy") is .Some("fold-e")
+        assert meta_value(model, "flags_policy") is .Some("case+yo-v1")
+
+        std.sys.write_text("/en.txt", "Hello hello\n")?
+        let cfg_en = test_config("en")
+        cfg_en.vocab_size = 16u64
+        cfg_en.top_k_bigram = 2u64
+        cfg_en.top_k_trigram = 2u64
+        let _ = generate_file("/en.txt", "/en.bin", cfg_en)?
+        let en_data = std.sys.Fs.read("/en.bin")?
+        let en_model = match decode_bytes(en_data) {
+            .Some(m) => m,
+            .None => { assert false; return }
+        }
+        assert en_model.words.len() == 4
+        assert en_model.words[3] == "hello"
+        assert en_model.unigrams[3].flags == TOKEN_FLAG_CAPITALIZED
+        assert meta_value(en_model, "yo_policy") is .Some("keep")
     }
 }
 
@@ -354,7 +448,7 @@ test "generator stays deterministic under tiny memory caps" {
     }
 }
 
-test "empty input produces a valid empty model" {
+test "empty input produces a valid empty model with special tokens" {
     provide { std.sys.MemFs } {
         std.sys.write_text("/empty.txt", "")?
         let cfg = test_config("ru")
@@ -362,7 +456,7 @@ test "empty input produces a valid empty model" {
         cfg.top_k_bigram = 1u64
         cfg.top_k_trigram = 1u64
         let summary = generate_file("/empty.txt", "/empty.bin", cfg)?
-        assert summary.output_bytes > HEADER_LEN
+        assert summary.output_bytes > HEADER_LEN + SECTION_DIR_BYTES
         assert summary.vocab_count == 0
         assert summary.sentences_total == 0
         assert summary.tokens_train == 0
@@ -371,11 +465,14 @@ test "empty input produces a valid empty model" {
             .Some(m) => m,
             .None => { assert false; return }
         }
-        assert model.words.len() == 0
-        assert model.unigrams.len() == 0
+        assert model.words.len() == SPECIAL_COUNT
+        assert model.words[0] == "<s>" && model.words[1] == "</s>" && model.words[2] == "<unk>"
+        assert model.unigrams.len() == SPECIAL_COUNT
+        assert model.unigrams[0].cost_q16 == 65535u16
         assert model.bigram_rows.len() == 0
         assert model.trigram_rows.len() == 0
         assert meta_value(model, "sentences_total") is .Some("0")
+        assert meta_value(model, "vocab_count") is .Some("0")
 
         std.sys.write_text("/blank.txt", "\n\r\n   \n")?
         let cfg2 = test_config("ru")

@@ -210,9 +210,12 @@ test "gen-ngrams CLI builds a model and rejects bad flags" {
             .Some(m) => m,
             .None => { assert false; return }
         }
-        assert model.words.len() == 3
+        assert model.words.len() == 6
+        assert kb.context_lm.word_id(model, "hello") is .Some(3u32)
+        assert kb.context_lm.word_id(model, "<s>") is .Some(0u32)
         assert kb.context_lm.meta_value(model, "source") is .Some("unit-test")
         assert kb.context_lm.meta_value(model, "lang") is .Some("en")
+        assert kb.context_lm.meta_value(model, "bos_token") is .Some("<s>")
 
         let bad_args: Vec<str> = []
         bad_args.push("gen-ngrams")

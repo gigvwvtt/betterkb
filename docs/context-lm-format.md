@@ -2,7 +2,8 @@
 
 BKLM v1 is the compact binary format written by the host CLI command
 `betterkb gen-ngrams`. It stores a pruned unigram/bigram/trigram word model
-for Russian or English with deterministic ordering, checksum validation, and
+for Russian or English with deterministic ordering, explicit section offsets,
+checksum validation, canonical vocabulary keys, surface flags, and explicit
 backoff. The generator is a host-only Blood tool. Android runtime loading and
 scoring integration are out of scope for this change.
 
@@ -20,7 +21,7 @@ network access and reads the input in bounded chunks. Options:
 | `--input FILE` | required | UTF-8 text, one sentence per line |
 | `--lang ru\|en` | required | language tag stored in metadata |
 | `--out FILE` | required | output BKLM v1 binary |
-| `--vocab-size N` | 50000 | maximum retained vocabulary size |
+| `--vocab-size N` | 50000 | maximum retained real vocabulary size |
 | `--top-k-bigram N` | 6 | maximum bigram continuations per context |
 | `--top-k-trigram N` | 4 | maximum trigram continuations per context |
 | `--holdout-mod N` | 0 | stable hash split modulus, `0` disables held-out |
@@ -41,14 +42,27 @@ Auto caps are deterministic from the requested values:
 The generator returns a nonzero exit code with a message on stdout/stderr for
 missing or unknown flags, invalid flag values, unreadable input, invalid UTF-8,
 or an input line over 1048576 bytes. Empty or whitespace-only input is valid
-and produces a well-formed model with zero vocabulary and zero n-gram rows.
+and produces a well-formed model with zero real vocabulary words and zero
+n-gram rows. Special token entries are still present in an empty model.
 
-## Tokenization and normalization
+## Tokenization, canonical keys, and shared normalization
 
 Each input line is one sentence. Lines are split on LF; one trailing CR before
 LF or at ASCII EOF is removed. Blank lines (`trim().is_empty()`) are ignored
 and do not contribute to sentence counts or held-out output. Non-blank lines
 are counted as sentences even if they contain no word tokens.
+
+The normalization contract is implemented in `pkg/kb/context_lm/tokenize.blood`
+and is shared by the generator and future loader/scorer:
+
+1. `tokenize_line_tokens(line)` scans the line and returns sentence segments of
+   `Token { text, flags }`.
+2. `canonical_key(token.text, lang)` produces the vocabulary key: Unicode
+   lowercase, and for `ru` folds `ё` (U+0451) to `е` (U+0435).
+3. `token.flags` records surface evidence before canonical folding and is ORed
+   across all occurrences of a vocabulary key.
+
+Tokenizer rules:
 
 - Lowercase via `kb.text.lower_cp` (Russian and English letters, including
   `Ё`/`ё`).
@@ -62,9 +76,46 @@ are counted as sentences even if they contain no word tokens.
 - Every other character ends the current token. `.`, `!`, `?`, and `…`
   (U+2026) also start a new sentence segment, resetting bigram/trigram context.
   Other punctuation separates tokens without resetting context within a line.
-- Tokens are stored as their normalized lowercase strings. There is no capital
-  restoration table and no `<unk>` token. In the counting pass, an out-of-
-  vocabulary token resets the bigram/trigram context.
+- Tokens are emitted as lowercase surface strings preserving `ё`. The
+  generator stores canonical keys; a Russian `ёлка` and `елка` therefore share
+  one id `елка` with `TOKEN_FLAG_YO` set. Case variants such as `Hello` and
+  `hello` share one id `hello` with `TOKEN_FLAG_CAPITALIZED` set.
+
+Token flag bits:
+
+| Bit | Constant | Meaning |
+|---|---|---|
+| 0 | `TOKEN_FLAG_CAPITALIZED` | source token contained an uppercase letter |
+| 1 | `TOKEN_FLAG_YO` | source token contained lowercase or uppercase `ё` |
+| 2..7 | reserved | must be zero in files and flags |
+
+The `yo_policy` metadata value is `fold-e` for Russian and `keep` for English.
+For English, `canonical_key` does not fold `ё`; for Russian it always folds,
+so mixed spelling variants cannot create duplicate vocabulary ids.
+
+## Special tokens and context extraction
+
+Three explicit special tokens always occupy fixed vocabulary ids:
+
+| Id | Token | Metadata key | Role |
+|---:|---|---|---|
+| 0 | `<s>` | `bos_token` | bos |
+| 1 | `</s>` | `eos_token` | eos |
+| 2 | `<unk>` | `unk_token` | unk |
+
+Real vocabulary words start at id `3` and are sorted ascending by canonical key
+byte order. There is no empty-string sentinel. `BkLmModel.words` contains the
+three special tokens followed by the sorted real words; `vocab_count` in
+metadata counts only real words.
+
+For every non-empty train sentence segment, the generator builds the token id
+sequence `[BOS, token ids..., EOS]`. An out-of-vocabulary token maps to `UNK`
+instead of breaking context. Unigrams count BOS and EOS once per segment, real
+words from retained vocabulary counts, and UNK for train tokens whose canonical
+key was not retained. Bigrams are all consecutive pairs in
+`[BOS, ids..., EOS]`; trigrams are all consecutive triples. This makes
+start-of-sentence, end-of-sentence, and unknown-token behavior explicit and
+testable.
 
 ## Deterministic held-out split
 
@@ -94,15 +145,17 @@ The generator makes two streaming passes over the input (plus an optional
 held-out copy pass). Memory is bounded by the table caps; the model never
 accumulates an unbounded map of all n-grams.
 
-1. Pass 1 counts unigram candidates in `Map<str,u64>`. When the map exceeds
+1. Pass 1 counts canonical unigram candidates and ORs surface flags in
+   `Map<str,u64>` (packed count and flag bits). When the map exceeds
    `max_vocab_candidates`, it is cleared and rebuilt with the top
    `floor(cap / 2)` entries ordered by count descending, then word byte order
    ascending.
 2. Final vocabulary selection sorts candidates by count descending, then word
    byte order ascending, takes the first `vocab_size`, and then re-sorts the
-   retained words by byte order ascending. Vocabulary ids are `0..V-1` in that
-   sorted order. Words above 1000000 are rejected for id packing.
-3. Pass 2 maps vocabulary tokens to 20-bit ids. Counts use flat 64-bit keys:
+   retained words by byte order ascending. Real ids are `3..V+2` in that order.
+   Real vocabulary above 1000000 words is rejected.
+3. Pass 2 maps canonical tokens to 20-bit-safe ids; special ids `0..2` and real
+   ids fit in 20 bits (`MAX_VOCAB + 3 <= 2^20`). Counts use flat 64-bit keys:
    - bigram: `(w1 << 20) | w2`
    - trigram: `(w1 << 40) | (w2 << 20) | w3`
 
@@ -111,10 +164,10 @@ accumulates an unbounded map of all n-grams.
    descending, then unsigned key ascending. Pruning is deterministic because
    both sort keys are total orders.
 4. For every bigram or trigram context, entries are ordered by count
-   descending, then continuation word id ascending (which is word byte
-   order). The first `top_k_*` entries form the row. The row probability
-   denominator is the sum of all counted continuations in that context,
-   including entries dropped by top-K pruning.
+   descending, then continuation word id ascending (canonical byte order). The
+   first `top_k_*` entries form the row. The row probability denominator is
+   the sum of all counted continuations in that context, including entries
+   dropped by top-K pruning.
 5. Row continuations and vocabulary arrays are emitted in id/context order.
    The same input, flags, salt, and code version always produce identical
    bytes.
@@ -122,14 +175,14 @@ accumulates an unbounded map of all n-grams.
 ## Size budgets
 
 The target for a language pack is 2 to 6 MB before any external compression.
-With 50000 vocabulary, top-K bigram 6, and top-K trigram 4, a typical model is
-roughly:
+With 50000 real vocabulary words, top-K bigram 6, and top-K trigram 4, a
+typical model is roughly:
 
 | Section | Typical size |
 |---|---|
-| Header and metadata | under 1 KB |
+| Header, section directory and metadata | under 2 KB |
 | Front-coded vocabulary (50k words) | 250 to 450 KB |
-| Unigram costs and backoff | about 150 KB |
+| Unigram costs, backoff and flags | about 200 KB |
 | Bigram rows and entries | 1.0 to 2.0 MB |
 | Trigram rows and entries | 1.5 to 3.5 MB |
 | Total | 3 to 6 MB |
@@ -156,17 +209,37 @@ is rejected). A decoder rejects any malformed or non-canonical varint.
 | 6 | 2 | `u16` flags = `1` (`HAS_META`; all other bits reserved) |
 | 8 | 4 | `u32` payload length in bytes |
 | 12 | 4 | `u32` CRC-32 of the payload |
-| 16 | payload_len | payload sections below |
+| 16 | payload_len | payload with section directory and sections |
 
 CRC-32 is CRC-32/ISO-HDLC (reflected polynomial `0xEDB88320`, initial value
 `0xFFFFFFFF`, final xor `0xFFFFFFFF`). The check vector for ASCII `123456789`
 is `0xCBF43926`. The payload length must equal `file_len - 16` and must not
 exceed 64 MiB. The checksum covers bytes `16..16 + payload_len` only.
 
-The payload is the concatenation of five sections, with no padding and no
-trailing bytes.
+### Payload section directory
 
-### 1. Metadata table
+The payload starts with a fixed little-endian directory:
+
+```text
+u32 section_count                         (must be 5)
+repeat section_count (12 bytes each):
+  u16 section_id                          (1..5, ascending exactly once)
+  u16 reserved                            (must be 0)
+  u32 offset                              (relative to payload start)
+  u32 length                              (non-zero)
+```
+
+Section ids and order are fixed: `1` metadata, `2` vocabulary, `3` unigrams,
+`4` bigrams, `5` trigrams. Offsets must start at 64 (the directory size) and
+be contiguous with no gaps; the final section must end exactly at
+`payload_len`, so trailing bytes are rejected. Future bounded additions (for
+example optional 4-grams) require a new format version or an explicitly
+documented optional section id; v1 accepts exactly these five sections.
+
+Each section is a byte slice inside the payload and its parser must consume its
+declared length exactly.
+
+### 1. Metadata table (section id 1)
 
 ```text
 varint entry_count              (0..256)
@@ -184,24 +257,27 @@ letters, digits, `.`, `_`, or `-`, must not duplicate another key, and must not
 use a reserved key.
 
 The generator writes these reserved keys, with unsigned integers in decimal:
-
 `format` (`BKLM1`), `lang` (`ru` or `en`), `tokenizer` (`bklm-tokenize-v1`),
-`normalizer` (`lowercase-internal-connectors`), `quantization`
-(`cost_q16_log2_q10_backoff_q8`), `vocab_limit`, `vocab_count`,
-`top_k_bigram`, `top_k_trigram`, `heldout_mod`, `heldout_salt`,
-`heldout_path` (empty when absent), `sentences_total`, `sentences_train`,
-`sentences_heldout`, `tokens_train`, `tokens_vocab`,
+`normalizer` (`lowercase-internal-connectors-fold-e-ru`), `quantization`
+(`cost_q16_log2_q10_backoff_q8`), `bos_token` (`<s>`), `eos_token` (`</s>`),
+`unk_token` (`<unk>`), `context_policy` (`bos-eos-unk-v1`), `yo_policy`
+(`fold-e` for `ru`, `keep` otherwise), `flags_policy` (`case+yo-v1`),
+`vocab_limit`, `vocab_count` (real words only), `top_k_bigram`,
+`top_k_trigram`, `heldout_mod`, `heldout_salt`, `heldout_path` (empty when
+absent), `sentences_total`, `sentences_train`, `sentences_heldout`,
+`tokens_train`, `tokens_vocab` (sum of retained real word counts),
 `bigram_rows`, `bigram_entries`, `trigram_rows`, `trigram_entries`,
 `max_vocab_candidates`, `max_bigram_entries`, `max_trigram_entries`,
 `max_bytes`, and `prune_policy` (`deterministic-half-v1`).
 
-`tokens_train` counts every token in training lines. `tokens_vocab` is the sum
-of unigram counts for retained vocabulary words.
+### 2. Front-coded vocabulary (section id 2)
 
-### 2. Front-coded vocabulary
+This section stores only real vocabulary words. Special token ids 0, 1, 2 are
+implicit and prepended by the decoder; real word at front-coded index `i` has
+id `3 + i`.
 
 ```text
-varint vocab_count              (0..1000000)
+varint vocab_count              (0..1000000 real words)
 varint restart_interval         (must be 16)
 varint restart_count            (must be ceil(vocab_count / 16), 0 if empty)
 varint word_data_len
@@ -210,8 +286,8 @@ word_data_len bytes of word entries
 ```
 
 Restart offsets are strict ascending; the first is 0 and each offset is less
-than `word_data_len`. Words are sorted strictly ascending by UTF-8 byte order
-(which equals code point order).
+than `word_data_len`. Real words are sorted strictly ascending by canonical
+key UTF-8 byte order (which equals code point order).
 
 Word entries are decoded sequentially from offset 0 to `word_data_len`. Each
 entry is:
@@ -224,32 +300,41 @@ suffix_len bytes suffix
 
 The reconstructed word is `previous_word[0..shared_prefix_bytes]` concatenated
 with `suffix_bytes`. The result must be valid UTF-8, non-empty, at most 256
-bytes, and strictly greater than the previous word. Entry index 0 and every
-entry at a restart interval boundary must have `shared_prefix_bytes == 0`.
+bytes, and strictly greater than the previous real word. Entry index 0 and
+every entry at a restart interval boundary must have `shared_prefix_bytes == 0`.
 For every other entry, `shared_prefix_bytes` must equal the longest common
 byte prefix length of the previous word and the reconstructed word. Because
 prefix sharing is by bytes, a suffix may begin in the middle of a UTF-8 code
 point; only the reconstructed word must be valid UTF-8. The entries must
 consume `word_data_len` exactly.
 
-### 3. Unigram table
+### 3. Unigram table (section id 3)
 
 ```text
-varint unigram_count            (must equal vocab_count)
+varint unigram_count            (must equal vocab_count + 3)
 repeat unigram_count:
   varint cost_q16               (0..65535)
   u8     backoff_q8             (1..255; 255 means 1.0)
+  u8     flags                  (bits 0..1 only; 0 for special ids)
 ```
 
-Entries align with vocabulary ids. `cost_q16` is the quantized negative log2
-probability with scale 1024: `probability = 2^(-cost_q16 / 1024)`.
-`backoff_q8` is the backoff weight for the word as a bigram context,
-`weight = backoff_q8 / 255`. A word with no bigram row uses 255.
+Entries align with total vocabulary ids: entries `0..2` are BOS, EOS, UNK
+(with zero flags), then real words sorted by canonical key. `cost_q16` is the
+quantized negative log2 probability with scale 1024:
+`probability = 2^(-cost_q16 / 1024)`. `backoff_q8` is the backoff weight for
+the word as a bigram context, `weight = backoff_q8 / 255`. A word with no
+bigram row uses 255. `flags` carries ORed `TOKEN_FLAG_CAPITALIZED` and
+`TOKEN_FLAG_YO` surface bits for real words; reserved bits 2..7 must be zero.
 
-### 4. Bigram table
+The unigram denominator is `tokens_train + 2 * segments_train`, covering real
+tokens, UNK, and one BOS and EOS per non-empty sentence segment. The unigram
+accounting is therefore explicit: retained real word counts plus UNK count
+equals `tokens_train`, plus BOS and EOS counts.
+
+### 4. Bigram table (section id 4)
 
 ```text
-varint row_count                (<= vocab_count and <= 1000000)
+varint row_count                (<= vocab_count + 3 and <= 1000000)
 repeat row_count:
   varint context_delta
   varint continuation_count     (1..256)
@@ -258,18 +343,18 @@ repeat row_count:
     varint cost_q16             (0..65535)
 ```
 
-Rows are sorted by context word id ascending. The first row stores its context
-id as an absolute value; later rows store a positive delta from the previous
-context id. `context_delta` must be non-zero for rows after the first, and the
-context id must be less than `vocab_count`.
+Rows are sorted by context id ascending. Context ids include special ids and
+real ids, and must be less than `vocab_count + 3`. The first row stores its
+context id as an absolute value; later rows store a positive delta from the
+previous context id. `context_delta` must be non-zero for rows after the first.
 
 Within a row, continuations are sorted by word id ascending. The first
 continuation stores its word id as an absolute value; later continuations
-store a positive delta. Word ids must be less than `vocab_count`. `cost_q16` is
-computed from the retained continuation count over the full pre-top-K context
-total.
+store a positive delta. Word ids must be less than total ids (`vocab_count + 3`).
+`cost_q16` is computed from the retained continuation count over the full
+pre-top-K context total.
 
-### 5. Trigram table
+### 5. Trigram table (section id 5)
 
 ```text
 varint row_count                (<= 1000000)
@@ -283,12 +368,12 @@ repeat row_count:
 ```
 
 A trigram context key is `(w1 << 32) | w2` using 32-bit halves, with both ids
-less than `vocab_count`. Rows are sorted by this packed key ascending. The
-first row stores the absolute key; later rows store a positive delta from the
-previous key, with overflow rejected. Continuations use the same absolute
-first word id, positive later deltas, ascending word ids, and cost encoding as
-the bigram table. `backoff_q8` is the row backoff weight for backing off to
-the bigram table.
+including special ids less than `vocab_count + 3`. Rows are sorted by this
+packed key ascending. The first row stores the absolute key; later rows store
+a positive delta from the previous key, with overflow rejected. Continuations
+use the same absolute first word id, positive later deltas, ascending word
+ids, and cost encoding as the bigram table. `backoff_q8` is the row backoff
+weight for backing off to the bigram table.
 
 ### Quantization and backoff
 
@@ -320,41 +405,56 @@ Scoring rules implied by the stored data:
   `(w1,w2)` contains `w3`; otherwise `row.backoff_q8 / 255 * P2(w3|w2)`.
   When the trigram row is absent, `P3(w3|w1,w2) = P2(w3|w2)`.
 
+## Non-goals and deferred integration
+
+User/learned history remains a separate runtime layer; BKLM files store only
+the packaged model. The future runtime scorer will expose probability/cost
+components for each layer so dictionary, swipe, user-history, and blocked-word
+policy can interpolate explicitly instead of relying on rank constants. That
+scorer, runtime loading, Android integration, and typed runtime diagnostics
+are deferred to a later change. The current decoder rejects malformed files
+and returns no model; consumers check metadata values such as `format` and
+`lang` before use.
+
+### Empty model behavior
+
+An empty corpus produces a valid model with `vocab_count = 0`, three special
+unigram entries (`<s>`, `</s>`, `<unk>`) at cost 65535 with backoff 255, and
+zero bigram/trigram rows. This keeps the format total and self-describing.
+
 ## Rejection rules
 
 A decoder must reject a file (return no model and never index out of bounds)
 when any of these hold:
 
 - File length is below the 16-byte header, magic/version/flags mismatch, the
-  header payload length does not equal `file_len - 16`, payload exceeds 64 MiB,
-  or the CRC-32 does not match.
+  header payload length does not equal `file_len - 16`, payload exceeds 64 MiB
+  or is smaller than the section directory, or the CRC-32 does not match.
 - Any varint is truncated, overflows 64 bits, or is non-canonical.
+- Section directory count is not 5, ids/reserved/offsets/lengths are not the
+  exact contiguous layout described above, or the final offset does not equal
+  `payload_len`.
 - Metadata count exceeds 256, key/value lengths exceed their limits, bytes are
   not UTF-8, keys are duplicated, or keys are not strictly ascending.
 - Vocabulary count exceeds 1000000, restart interval is not 16, restart count
   or offsets are inconsistent, word data is truncated or has trailing bytes,
   shared prefixes are non-canonical or too long, a suffix is empty, a
-  reconstructed word is invalid UTF-8 or over 256 bytes, or words are not
+  reconstructed word is invalid UTF-8 or over 256 bytes, or real words are not
   strictly ascending.
-- Unigram count differs from vocabulary count, a cost exceeds 65535, or a
-  cost/backoff byte is missing.
-- Bigram row count exceeds vocabulary count or 1000000, context deltas are
-  zero for later rows or out of range, row ordering is not strict ascending,
+- Unigram count differs from `vocab_count + 3`, a cost exceeds 65535, a
+  cost/backoff/flags byte is missing, reserved flag bits are set, or a special
+  id has non-zero flags.
+- Bigram row count exceeds total ids or 1000000, context deltas are zero for
+  later rows or out of range, row ordering is not strict ascending,
   continuation count is zero or above 256, continuation word ids are
   non-increasing or out of range, or cost exceeds 65535.
 - Trigram row count exceeds 1000000, context keys overflow, are not strictly
-  ascending, or contain a word id outside the vocabulary, backoff byte is
-  missing, or continuations fail the same checks as bigrams.
-- Any payload bytes remain after the trigram table.
+  ascending, or contain a word id outside total ids, backoff byte is missing,
+  or continuations fail the same checks as bigrams.
+- Any payload bytes remain after the trigram table or outside section bounds.
 
-The reference decoder checks structural invariants and the checksum. Required
-metadata keys are written by the generator; small test models may carry only a
-subset, so consumers that need semantic metadata (for example `format` or
-`lang`) should read it via metadata lookup and reject unexpected values.
-
-## Deferred work
-
-Runtime loading, scoring, user-history updates, and server integration are
-intended for a later change. The current module exposes byte encode/decode,
-validation, metadata lookup, vocabulary lookup, and unigram/bigram/trigram
-probability helpers for tests and future integration.
+The reference decoder checks structural invariants, section boundaries, and
+the checksum. Required metadata keys are written by the generator; small test
+models may carry only a subset, so consumers that need semantic metadata (for
+example `format` or `lang`) should read it via metadata lookup and reject
+unexpected values.
