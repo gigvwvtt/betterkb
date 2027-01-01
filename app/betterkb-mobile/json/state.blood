@@ -3,52 +3,69 @@ namespace betterkb_mobile
 // Keyboard state snapshots: full state, fast dynamic state, prefix delta and
 // the offer-only context fix payload.
 
-fn write_mode_fields(mut w: JsonWriter, k: kb.keyboard.Keyboard) {
-    w.raw(",\"lang\":")
-    w.string(lang_code(k.lang))
-    w.raw(",\"mode\":")
-    w.string(mode_code(k.mode))
-    w.raw(",\"shift\":")
-    w.string(shift_code(kb.keyboard.effective_shift(k)))
+fn write_mode_fields(mut w: std.json.Writer, k: kb.keyboard.Keyboard) {
+    w.field_str("lang", lang_code(k.lang))
+    w.field_str("mode", mode_code(k.mode))
+    w.field_str("shift", shift_code(kb.keyboard.effective_shift(k)))
 }
 
-fn write_candidates(mut w: JsonWriter, k: kb.keyboard.Keyboard) {
-    w.raw(",\"candidates\":[")
-    let i: u64 = 0
+fn write_candidates(mut w: std.json.Writer, k: kb.keyboard.Keyboard) {
+    w.key("candidates")
+    w.begin_array()
     for c in k.candidates {
-        w.comma_if(i)
-        w.string(c)
-        i += 1
+        w.str(c)
     }
-    w.raw("],\"candidates_expanded\":")
-    w.boolean(k.candidates_expanded)
+    w.end_array()
+    w.field_bool("candidates_expanded", k.candidates_expanded)
 }
 
-fn write_dynamic_tail(mut w: JsonWriter, k: kb.keyboard.Keyboard) {
+fn write_context_fix_fields(mut w: std.json.Writer, k: kb.keyboard.Keyboard) {
+    match k.context_fix {
+        .Some(f) => {
+            w.begin_object()
+            w.field_str("old", f.old_word)
+            w.field_str("new", f.new_word)
+            w.field_u64("start", f.start)
+            w.field_u64("end", f.end)
+            w.end_object()
+        }
+        .None => w.null(),
+    }
+}
+
+fn write_context_fix(mut w: std.json.Writer, k: kb.keyboard.Keyboard) {
+    match k.context_fix {
+        .Some(_) => {
+            let raw = context_fix_json(k)
+            try {
+                w.raw(raw)?
+            } catch {
+                std.json.Bad { .. } => w.null(),
+            }
+        }
+        .None => w.null(),
+    }
+}
+
+fn write_dynamic_tail(mut w: std.json.Writer, k: kb.keyboard.Keyboard) {
     write_mode_fields(mut w, k)
     write_candidates(mut w, k)
-    w.raw(",\"sel_start\":${k.editor.sel_start},\"sel_end\":${k.editor.sel_end}")
-    w.raw(",\"allow_swipe\":")
-    w.boolean(k.allow_swipe)
-    w.raw(",\"phonetic\":")
-    w.boolean(k.phonetic)
-    w.raw(",\"context_fix\":")
-    w.raw(context_fix_json(k))
-    w.raw(",\"perf\":")
-    w.string(k.perf)
+    w.field_u64("sel_start", k.editor.sel_start)
+    w.field_u64("sel_end", k.editor.sel_end)
+    w.field_bool("allow_swipe", k.allow_swipe)
+    w.field_bool("phonetic", k.phonetic)
+    w.key("context_fix")
+    write_context_fix(mut w, k)
+    w.field_str("perf", k.perf)
 }
 
 /// JSON for the offer-only context fix, or null when none is offered.
 pub fn context_fix_json(k: kb.keyboard.Keyboard) -> str {
     match k.context_fix {
-        .Some(f) => {
-            let w = new_json_writer_capacity(128)
-            w.raw("{\"old\":")
-            w.string(f.old_word)
-            w.raw(",\"new\":")
-            w.string(f.new_word)
-            w.raw(",\"start\":${f.start},\"end\":${f.end}}")
-            w.take()
+        .Some(_) => {
+            let w: std.json.Writer = std.json.Writer.with_capacity(128)
+            write_context_fix_fields(mut w, k)
+            w.finish()
         }
         .None => "null",
     }
@@ -56,108 +73,91 @@ pub fn context_fix_json(k: kb.keyboard.Keyboard) -> str {
 
 /// Build the JSON snapshot of the keyboard state.
 pub fn state_json(k: kb.keyboard.Keyboard) -> str {
-    let w = new_json_writer_capacity(2048)
-    w.raw("{\"text\":")
-    w.string(kb.keyboard.text_of(k))
+    let w: std.json.Writer = std.json.Writer.with_capacity(2048)
+    w.begin_object()
+    w.field_str("text", kb.keyboard.text_of(k))
     write_mode_fields(mut w, k)
     write_candidates(mut w, k)
-    w.raw(",\"clipboard\":[")
-    let ci: u64 = 0
+    w.key("clipboard")
+    w.begin_array()
     for e in k.clipboard.entries {
-        w.comma_if(ci)
-        w.string(e.text)
-        ci += 1
+        w.str(e.text)
     }
-    w.raw("],\"clipboard_entries\":[")
-    let cei: u64 = 0
+    w.end_array()
+    w.key("clipboard_entries")
+    w.begin_array()
     for e in k.clipboard.entries {
-        w.comma_if(cei)
-        w.raw("{\"text\":")
-        w.string(e.text)
-        w.raw(",\"time\":${e.time},\"pinned\":")
-        w.boolean(e.pinned)
-        w.raw("}")
-        cei += 1
+        w.begin_object()
+        w.field_str("text", e.text)
+        w.field_i64("time", e.time)
+        w.field_bool("pinned", e.pinned)
+        w.end_object()
     }
-    w.raw("],\"system_clipboard\":")
-    w.string(k.editor.system_clipboard)
-    w.raw(",\"sel_start\":${k.editor.sel_start},\"sel_end\":${k.editor.sel_end}")
-    w.raw(",\"user_words\":[")
-    let ui: u64 = 0
+    w.end_array()
+    w.field_str("system_clipboard", k.editor.system_clipboard)
+    w.field_u64("sel_start", k.editor.sel_start)
+    w.field_u64("sel_end", k.editor.sel_end)
+    w.key("user_words")
+    w.begin_array()
     for word in k.user_words.items_view() {
-        w.comma_if(ui)
-        w.string(word)
-        ui += 1
+        w.str(word)
     }
-    w.raw("],\"learned_words\":[")
-    let lwi: u64 = 0
+    w.end_array()
+    w.key("learned_words")
+    w.begin_array()
     for word in k.learned_words.items_view() {
-        w.comma_if(lwi)
-        w.string(word)
-        lwi += 1
+        w.str(word)
     }
-    w.raw("],\"blocked\":[")
-    let bi2: u64 = 0
+    w.end_array()
+    w.key("blocked")
+    w.begin_array()
     for word in k.blocked.words_sorted() {
-        w.comma_if(bi2)
-        w.string(word)
-        bi2 += 1
+        w.str(word)
     }
-    w.raw("],\"settings\":{")
-    let bi: u64 = 0
+    w.end_array()
+    w.key("settings")
+    w.begin_object()
     for key in kb.settings.BOOL_KEYS {
-        w.comma_if(bi)
-        w.string(key)
-        w.raw(":")
-        w.boolean(k.settings.on(key))
-        bi += 1
+        w.field_bool(key, k.settings.on(key))
     }
-    w.raw("},\"extensions\":[")
-    let ei: u64 = 0
+    w.end_object()
+    w.key("extensions")
+    w.begin_array()
     for key in k.active_extensions.keys {
-        w.comma_if(ei)
-        w.string(key)
-        ei += 1
+        w.str(key)
     }
-    w.raw("],\"launcher\":[")
-    let li: u64 = 0
+    w.end_array()
+    w.key("launcher")
+    w.begin_array()
     for a in k.launcher.apps {
-        w.comma_if(li)
-        w.raw("{\"component\":")
-        w.string(a.component)
-        w.raw(",\"label\":")
-        w.string(a.label)
-        w.raw(",\"floating\":")
-        w.boolean(a.floating)
-        w.raw("}")
-        li += 1
+        w.begin_object()
+        w.field_str("component", a.component)
+        w.field_str("label", a.label)
+        w.field_bool("floating", a.floating)
+        w.end_object()
     }
-    w.raw("],\"autocorrect\":")
-    w.boolean(k.has_autocorrect)
-    w.raw(",\"context_fix\":")
-    w.raw(context_fix_json(k))
-    w.raw(",\"perf\":")
-    w.string(k.perf)
-    w.raw(",\"allow_swipe\":")
-    w.boolean(k.allow_swipe)
-    w.raw(",\"incognito\":")
-    w.boolean(k.incognito)
-    w.raw(",\"phonetic\":")
-    w.boolean(k.phonetic)
-    w.raw(",\"theme\":")
+    w.end_array()
+    w.field_bool("autocorrect", k.has_autocorrect)
+    w.key("context_fix")
+    write_context_fix(mut w, k)
+    w.field_str("perf", k.perf)
+    w.field_bool("allow_swipe", k.allow_swipe)
+    w.field_bool("incognito", k.incognito)
+    w.field_bool("phonetic", k.phonetic)
+    w.key("theme")
     write_theme_json(mut w, kb.keyboard.theme(k))
-    w.raw("}")
-    w.take()
+    w.end_object()
+    w.finish()
 }
 
 /// Dynamic part of the state used on the fast typing path.
 pub fn fast_state_json(k: kb.keyboard.Keyboard) -> str {
-    let w = new_json_writer_capacity(512)
-    w.raw("{\"text\":")
-    w.string(kb.keyboard.text_of(k))
+    let w: std.json.Writer = std.json.Writer.with_capacity(512)
+    w.begin_object()
+    w.field_str("text", kb.keyboard.text_of(k))
     write_dynamic_tail(mut w, k)
-    w.raw("}")
-    w.take()
+    w.end_object()
+    w.finish()
 }
 
 fn common_prefix_bytes(a: str, b: str) -> u64 {
@@ -172,43 +172,15 @@ fn common_prefix_bytes(a: str, b: str) -> u64 {
     i
 }
 
-/// UTF-16 code units in the first `byte_limit` bytes of a UTF-8 string.
-/// The limit must lie on a UTF-8 character boundary.
-fn utf16_len_prefix(s: str, byte_limit: u64) -> u64 {
-    let i = 0
-    let units = 0
-    while i < byte_limit {
-        let b = s.byte(i)
-        if b < 0x80 {
-            i += 1
-            units += 1
-        } else if b < 0xE0 {
-            i += 2
-            units += 1
-        } else if b < 0xF0 {
-            i += 3
-            units += 1
-        } else {
-            i += 4
-            units += 2
-        }
-    }
-    units
-}
-
 /// Fast state JSON with the text sent as a prefix delta against the previous
 /// UI snapshot. Avoids copying/escaping the whole field text on every tap.
 pub fn fast_delta_json(k: kb.keyboard.Keyboard, prev: str, cur: str) -> str {
     let prefix_bytes = common_prefix_bytes(prev, cur)
-    let prefix16: u64 = 0
-    let old_len: u64 = 0
-    if prefix_bytes == prev.len() {
-        let p16 = utf16_len_prefix(prev, prev.len())
-        prefix16 = p16
-        old_len = p16
+    let old_len = std.text.utf16_count(prev)
+    let prefix16 = if prefix_bytes == prev.len() {
+        old_len
     } else {
-        prefix16 = utf16_len_prefix(cur, prefix_bytes)
-        old_len = utf16_len_prefix(prev, prev.len())
+        std.text.utf16_count(cur[0..prefix_bytes])
     }
     let suffix = if prefix_bytes == 0 {
         cur
@@ -217,10 +189,12 @@ pub fn fast_delta_json(k: kb.keyboard.Keyboard, prev: str, cur: str) -> str {
     } else {
         cur[prefix_bytes..cur.len()]
     }
-    let w = new_json_writer_capacity(512)
-    w.raw("{\"p\":${prefix16},\"old_len\":${old_len},\"s\":")
-    w.string(suffix)
+    let w: std.json.Writer = std.json.Writer.with_capacity(512)
+    w.begin_object()
+    w.field_u64("p", prefix16)
+    w.field_u64("old_len", old_len)
+    w.field_str("s", suffix)
     write_dynamic_tail(mut w, k)
-    w.raw("}")
-    w.take()
+    w.end_object()
+    w.finish()
 }
