@@ -22,6 +22,12 @@ public final class EngineData {
             "chameleon.tsv",
             "extensions.tsv",
             "ru_engine_junk.txt",
+            "open_morphology/ru_rules.tsv",
+            "open_morphology/ru_lexicon.bin",
+            "open_morphology/en_rules.tsv",
+            "open_morphology/en_lexicon.bin",
+            "open_morphology/en_irregular.tsv",
+            "open_morphology/en_contractions.tsv",
     };
 
     private EngineData() {
@@ -43,6 +49,10 @@ public final class EngineData {
 
         for (String name : FILES) {
             File out = new File(dir, name);
+            File parent = out.getParentFile();
+            if (parent != null && !parent.exists() && !parent.mkdirs()) {
+                throw new IllegalStateException("cannot create " + parent);
+            }
             File tmp = new File(dir, name + ".tmp");
             try (InputStream in = context.getAssets().open("data/" + name);
                  OutputStream os = new FileOutputStream(tmp)) {
