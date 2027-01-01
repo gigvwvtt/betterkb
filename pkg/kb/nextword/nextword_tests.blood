@@ -1,11 +1,11 @@
 namespace kb.nextword
 
-test "loads real Russian next-word model and predicts after я" {
+test "loads fixture Russian next-word model and predicts after я" {
     provide { std.sys.Host } {
-        let maybe = kb.nextword.load("data/ru_next_words.bin")
+        let maybe = kb.nextword.load("fixtures/mini/ru_next_words.bin")
         assert maybe.is_some()
         let model = match maybe { .Some(m) => m, .None => return }
-        assert model.words.len() == 60001
+        assert model.words.len() == 19
         assert model.words[1] == "я"
         assert model.id("я") == 1
         assert model.id("не") == 2

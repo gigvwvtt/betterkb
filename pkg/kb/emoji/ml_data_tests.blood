@@ -2,14 +2,14 @@ namespace kb.emoji_ml
 
 // Tests for cereal dictionaries, keyword search and vocabulary parsing.
 
-test "emoji_dictionary.cereal parses exact counts and first entries" {
+test "emoji_dictionary.cereal parses fixture entries" {
     provide { std.sys.Host } {
-        let data = std.sys.Fs.read("data/ml/emoji_dictionary.cereal")?
+        let data = std.sys.Fs.read("fixtures/mini/ml/emoji_dictionary.cereal")?
         let .Some(d) = kb.emoji_ml.parse_dictionary(data) else {
             assert false
             return
         }
-        assert d.entries.len() == 1338
+        assert d.entries.len() == 4
         assert d.entries[0].emoji == "😂"
         assert d.entries[0].keywords.len() == 4
         assert d.entries[0].keywords[0] == "laugh"
@@ -17,71 +17,64 @@ test "emoji_dictionary.cereal parses exact counts and first entries" {
         assert d.entries[0].keywords[2] == "face"
         assert d.entries[0].keywords[3] == "tear"
         assert d.entries[1].emoji == "😭"
-        assert d.entries[1].keywords.len() == 5
+        assert d.entries[1].keywords.len() == 3
         assert d.entries[1].keywords[0] == "sob"
-        assert d.entries[1].keywords[4] == "tear"
-        assert d.entries[2].emoji == "🥺"
-        assert d.entries[2].keywords.len() == 0
-        assert d.entries[3].emoji == "❤"
-        assert d.entries[3].keywords.len() == 0
-        assert d.entries[4].emoji == "🤣"
-        assert d.entries[4].keywords.len() == 4
-        assert d.entries[4].keywords[0] == "laugh"
-        assert d.entries[4].keywords[1] == "rolling"
-        assert d.entries[4].keywords[2] == "floor"
-        assert d.entries[4].keywords[3] == "face"
+        assert d.entries[1].keywords[2] == "tear"
+        assert d.entries[2].emoji == "❤️"
+        assert d.entries[2].keywords.len() == 2
+        assert d.entries[3].emoji == "😺"
+        assert d.entries[3].keywords.len() == 2
         assert d.by_index(0) is .Some("😂")
-        assert d.by_index(1338) is .None
+        assert d.by_index(4) is .None
     }
 }
 
 test "emoji_keywords.cereal parses categories and flattens keywords" {
     provide { std.sys.Host } {
-        let data = std.sys.Fs.read("data/ml/emoji_keywords.cereal")?
+        let data = std.sys.Fs.read("fixtures/mini/ml/emoji_keywords.cereal")?
         let .Some(d) = kb.emoji_ml.parse_keywords(data) else {
             assert false
             return
         }
-        assert d.entries.len() == 1649
+        assert d.entries.len() == 3
         assert d.entries[0].emoji == "*️⃣"
         assert d.entries[0].keywords.len() == 3
         assert d.entries[0].keywords[0] == "keycap"
         assert d.entries[0].keywords[1] == "star"
         assert d.entries[0].keywords[2] == "asterisk"
         assert d.entries[1].emoji == "0️⃣"
-        assert d.entries[1].keywords.len() == 4
+        assert d.entries[1].keywords.len() == 3
         assert d.entries[1].keywords[0] == "keycap"
         assert d.entries[1].keywords[1] == "digit"
-        assert d.entries[1].keywords[2] == "0"
-        assert d.entries[1].keywords[3] == "zero"
-        assert d.entries[100].emoji == "⚖️"
-        assert d.entries[100].keywords.len() == 2
-        assert d.entries[100].keywords[0] == "justice"
-        assert d.entries[100].keywords[1] == "scales"
-        assert d.entries[1648].emoji == "🫔"
-        assert d.entries[1648].keywords[0] == "tamal"
+        assert d.entries[1].keywords[2] == "zero"
+        assert d.entries[2].emoji == "❤️"
+        assert d.entries[2].keywords.len() == 3
+        assert d.entries[2].keywords[0] == "heart"
+        assert d.entries[2].keywords[1] == "love"
+        assert d.entries[2].keywords[2] == "red"
         let total: u64 = 0
         for e in d.entries {
             total += e.keywords.len()
         }
-        assert total == 6497
+        assert total == 9
     }
 }
 
 test "emoji dict keyword lookup and search" {
     provide { std.sys.Host } {
-        let data = std.sys.Fs.read("data/ml/emoji_dictionary.cereal")?
+        let data = std.sys.Fs.read("fixtures/mini/ml/emoji_dictionary.cereal")?
         let .Some(d) = kb.emoji_ml.parse_dictionary(data) else {
             assert false
             return
         }
-        let birthday = d.lookup_keyword("Birthday")
-        assert birthday.len() == 1 && birthday[0] == "🎂"
+        let birthday = d.lookup_keyword("Heart")
+        assert birthday.len() == 1 && birthday[0] == "❤️"
         let laugh = d.lookup_keyword("laugh")
-        assert laugh.len() == 3
-        assert laugh[0] == "😂" && laugh[1] == "🤣" && laugh[2] == "😆"
-        let sad = d.lookup_keyword("sad")
-        assert sad.len() == 3 && sad[0] == "😭"
+        assert laugh.len() == 1 && laugh[0] == "😂"
+        let face = d.lookup_keyword("face")
+        assert face.len() == 2 && face[0] == "😂" && face[1] == "😭"
+        let sad = d.lookup_keyword("sob")
+        assert sad.len() == 1 && sad[0] == "😭"
         assert d.lookup_keyword("pizza").len() == 0
         assert d.lookup_keyword("   ").len() == 0
         let res = d.search("laugh face", 2)

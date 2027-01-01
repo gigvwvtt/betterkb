@@ -4,7 +4,7 @@ namespace betterkb_mobile
 // repeated drain behavior.
 
 test "bkb log is disabled by default and enables on request" {
-    let h = bkb_open("data", "ru")
+    let h = bkb_open("fixtures/mini", "ru")
     assert h != 0u64
     let _ = bkb_tap(h, "п")
     assert bkb_log_pending(h) == 0u64
@@ -29,7 +29,7 @@ test "bkb log is disabled by default and enables on request" {
 }
 
 test "bkb log level filters events and rejects unknown levels" {
-    let h = bkb_open("data", "en")
+    let h = bkb_open("fixtures/mini", "en")
     assert h != 0u64
     assert bkb_set_log(h, "bogus", 64) == 0u64
     assert bkb_set_log(h, "info", 64) == 1u64
@@ -48,7 +48,7 @@ test "bkb log level filters events and rejects unknown levels" {
 }
 
 test "bkb metrics track events and support clear and snapshot" {
-    let h = bkb_open("data", "ru")
+    let h = bkb_open("fixtures/mini", "ru")
     assert h != 0u64
     let snap = [0u8; 65536]
     assert bkb_metrics_snapshot(h, mut snap) == 0u64
@@ -73,7 +73,7 @@ test "bkb metrics track events and support clear and snapshot" {
 }
 
 test "bkb log drain respects output buffer and keeps remaining events" {
-    let h = bkb_open("data", "ru")
+    let h = bkb_open("fixtures/mini", "ru")
     assert h != 0u64
     assert bkb_set_log(h, "debug", 64) == 1u64
     for c in "привет".chars() {

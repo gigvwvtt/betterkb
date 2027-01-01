@@ -59,8 +59,8 @@ test "swipe scorecard classifies hits, rank misses, beam misses and negatives" {
 
 test "swipe corpus is deterministic and covers positives and OOV negatives" {
     provide { std.sys.Host } {
-        let ru = kb.dictionary.load_file("data/ru_swipe_frequency.txt", .Ru)?
-        let en = kb.dictionary.load_file("data/en_50k.txt", .En)?
+        let ru = kb.dictionary.load_file("fixtures/mini/ru_frequency.txt", .Ru)?
+        let en = kb.dictionary.load_file("fixtures/mini/en_frequency.txt", .En)?
         let rl = kb.layout.layout(.Ru)
         let el = kb.layout.layout(.En)
         let sl_ru = match kb.swipe.layout_from_keys(rl.keys.view_of(), kb.text.RU_ALPHABET) {
@@ -115,8 +115,8 @@ test "swipe corpus is deterministic and covers positives and OOV negatives" {
 
 test "swipe evaluation scorecard stays at full positive accuracy" {
     provide { std.sys.Host } {
-        let ru = kb.dictionary.load_file("data/ru_swipe_frequency.txt", .Ru)?
-        let en = kb.dictionary.load_file("data/en_50k.txt", .En)?
+        let ru = kb.dictionary.load_file("fixtures/mini/ru_frequency.txt", .Ru)?
+        let en = kb.dictionary.load_file("fixtures/mini/en_frequency.txt", .En)?
         let rl = kb.layout.layout(.Ru)
         let el = kb.layout.layout(.En)
         let sl_ru = match kb.swipe.layout_from_keys(rl.keys.view_of(), kb.text.RU_ALPHABET) {

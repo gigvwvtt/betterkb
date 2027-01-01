@@ -3,7 +3,7 @@ namespace betterkb_mobile
 // Tests for the native engine handle lifecycle and mutations.
 
 test "engine handle opens, types, switches language and closes" {
-    let h = bkb_open("data", "ru")
+    let h = bkb_open("fixtures/mini", "ru")
     assert h != 0u64
     assert bkb_tap(h, "п") == 1u64
     assert bkb_tap(h, "р") == 1u64
@@ -17,7 +17,7 @@ test "engine handle opens, types, switches language and closes" {
     assert bkb_set_shift(h, "caps") == 1u64
     assert bkb_set_shift(h, "off") == 1u64
     bkb_close(h)
-    let bad = bkb_open("data/does-not-exist", "ru")
+    let bad = bkb_open("fixtures/mini/does-not-exist", "ru")
     assert bad == 0u64
 }
 
@@ -71,7 +71,7 @@ test "ffi enter action commits without newline and enter newline inserts it" {
 }
 
 test "engine handle accepts offered context fix through export" {
-    let h = bkb_open("data", "ru")
+    let h = bkb_open("fixtures/mini", "ru")
     assert h != 0u64
     assert bkb_accept_context_fix(h) == 0u64
     assert bkb_set_text(h, "я ни п") == 1u64
@@ -82,7 +82,7 @@ test "engine handle accepts offered context fix through export" {
 
 
 test "engine handle toggles incognito and removes learned words" {
-    let h = bkb_open("data", "en")
+    let h = bkb_open("fixtures/mini", "en")
     assert h != 0u64
     assert bkb_set_incognito(h, 1) == 1u64
     assert bkb_set_incognito(h, 0) == 1u64

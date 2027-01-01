@@ -1,7 +1,7 @@
 namespace kb.keyboard
 
 // Integration tests for morphology protection in the autocorrect path.
-// Rule/lexicon data comes from data/open_morphology; custom packs keep the
+// Rule/lexicon data comes from fixtures/mini/open_morphology; custom packs keep the
 // unit assertions independent of the proprietary dictionaries.
 
 fn morph_settings() -> kb.settings.Settings {
@@ -22,24 +22,24 @@ fn mini_ru_pack() -> kb.morphology.Pack {
 
 test "loaded morphology pack has public tables and absent dir is a no-op" {
     provide { std.sys.Host } {
-        let missing = kb.morphology.load_pack("data/does-not-exist-open-morphology")
+        let missing = kb.morphology.load_pack("fixtures/mini/does-not-exist-open-morphology")
         assert !missing.has_rules(.Ru) && !missing.has_rules(.En)
         assert missing.lexicon_len(.Ru) == 0 && missing.lexicon_len(.En) == 0
         let g = kb.morphology.guard_word_public(missing, .En, "running")
         assert !g.protected
 
-        let p = kb.morphology.load_pack("data/open_morphology")
+        let p = kb.morphology.load_pack("fixtures/mini/open_morphology")
         assert p.has_rules(.Ru) && p.has_rules(.En)
-        assert p.lexicon_len(.Ru) > 1000 && p.lexicon_len(.En) > 1000
-        assert p.rule_errors == 0
-        let k = kb.keyboard.load("data", morph_settings())?
+        assert p.lexicon_len(.Ru) >= 8 && p.lexicon_len(.En) >= 20
+        assert p.rule_errors == 0 && p.lex_errors == 0
+        let k = kb.keyboard.load("fixtures/mini", morph_settings())?
         assert k.morph.has_rules(.Ru) && k.morph.has_rules(.En)
     }
 }
 
 test "english productive forms are kept while same-stem typo still corrects" {
     provide { std.sys.Host } {
-        let k = kb.keyboard.load("data", morph_settings())?
+        let k = kb.keyboard.load("fixtures/mini", morph_settings())?
         k.morph = mini_en_pack()
         kb.keyboard.set_language(mut k, .En)
         kb.keyboard.set_incognito(mut k, true)
@@ -83,7 +83,7 @@ test "english productive forms are kept while same-stem typo still corrects" {
 
 test "russian productive endings and yo forms are protected, typos still correct" {
     provide { std.sys.Host } {
-        let k = kb.keyboard.load("data", morph_settings())?
+        let k = kb.keyboard.load("fixtures/mini", morph_settings())?
         k.morph = mini_ru_pack()
         kb.keyboard.set_language(mut k, .Ru)
         kb.keyboard.set_incognito(mut k, true)
@@ -110,7 +110,7 @@ test "russian productive endings and yo forms are protected, typos still correct
 
 test "morphology eval cases keep negatives and correct normal typos" {
     provide { std.sys.Host } {
-        let k = kb.keyboard.load("data", morph_settings())?
+        let k = kb.keyboard.load("fixtures/mini", morph_settings())?
         kb.keyboard.set_incognito(mut k, true)
         let cases = kb.eval.morphology_cases()
         let actuals: Vec<str> = []
@@ -124,6 +124,12 @@ test "morphology eval cases keep negatives and correct normal typos" {
             let _ = kb.keyboard.commit_current_word(mut k)
             actuals.push(k.editor.text.clone())
         }
+        for i in 0..cases.len() {
+            let c = cases[i]
+            if c.kind is .Typo {
+                assert actuals[i] == c.expected
+            }
+        }
         let score = kb.eval.score_cases(cases, actuals)
         assert score.total == 18
         assert score.false_correction == 0
@@ -135,7 +141,7 @@ test "morphology eval cases keep negatives and correct normal typos" {
 
 test "empty morphology pack preserves existing autocorrect behavior" {
     provide { std.sys.Host } {
-        let k = kb.keyboard.load("data", morph_settings())?
+        let k = kb.keyboard.load("fixtures/mini", morph_settings())?
         k.morph = kb.morphology.empty_pack()
         kb.keyboard.set_language(mut k, .En)
         kb.keyboard.set_incognito(mut k, true)

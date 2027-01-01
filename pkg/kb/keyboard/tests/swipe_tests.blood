@@ -4,7 +4,7 @@ namespace kb.keyboard
 
 test "English typing, autocorrect, next-word hints and swipe" {
     provide { std.sys.Host } {
-        let k = kb.keyboard.load("data", kb.settings.defaults())?
+        let k = kb.keyboard.load("fixtures/mini", kb.settings.defaults())?
         kb.keyboard.set_language(mut k, .En)
         for c in "helllo".chars() {
             let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
@@ -46,7 +46,7 @@ test "English typing, autocorrect, next-word hints and swipe" {
 
 test "Russian swipe inserts word, cycling and revert work" {
     provide { std.sys.Host } {
-        let k = kb.keyboard.load("data", kb.settings.defaults())?
+        let k = kb.keyboard.load("fixtures/mini", kb.settings.defaults())?
         kb.keyboard.set_language(mut k, .Ru)
         let sl = match kb.keyboard.swipe_layout(k) { .Some(v) => v, .None => return }
         let xs: Vec<f64> = []
@@ -86,7 +86,7 @@ test "swipe-left delete obeys setting and double space can be disabled" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         for c in "привет".chars() {
             let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
@@ -116,7 +116,7 @@ test "swipe-left delete obeys setting and double space can be disabled" {
 
 test "swipe accepts straight-line words like мама" {
     provide { std.sys.Host } {
-        let k = kb.keyboard.load("data", kb.settings.defaults())?
+        let k = kb.keyboard.load("fixtures/mini", kb.settings.defaults())?
         kb.keyboard.set_language(mut k, .Ru)
         let sl = match kb.keyboard.swipe_layout(k) { .Some(v) => v, .None => return }
         let xs: Vec<f64> = []

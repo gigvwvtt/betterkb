@@ -6,7 +6,7 @@ test "lazy load defers inactive next-word model" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         st.language = "ru"
-        let k = kb.keyboard.load_lazy("data", st)?
+        let k = kb.keyboard.load_lazy("fixtures/mini", st)?
         assert k.ru_next_loaded && !k.en_next_loaded
         assert k.ru_next.model.is_some() && k.en_model.is_none()
         kb.keyboard.ensure_next_model(mut k, .En)
@@ -14,7 +14,7 @@ test "lazy load defers inactive next-word model" {
 
         let st2 = kb.settings.defaults()
         st2.language = "en"
-        let k2 = kb.keyboard.load_lazy("data", st2)?
+        let k2 = kb.keyboard.load_lazy("fixtures/mini", st2)?
         assert k2.en_next_loaded && !k2.ru_next_loaded
         assert k2.ru_next.model.is_none() && k2.en_model.is_some()
         kb.keyboard.ensure_next_model(mut k2, .Ru)
@@ -27,7 +27,7 @@ test "swipe-up dictionary toggle learns, forgets and re-learns" {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
         let _ = st.set_bool("autocorrect", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         let word = "кызяка"
         assert !k.ru_dict.contains(word)
@@ -59,7 +59,7 @@ test "swipe-up dictionary toggle learns, forgets and re-learns" {
         assert kb.keyboard.text_of(k) == word
         // State survives persistence roundtrip.
         let state1 = kb.persist.serialize(k)
-        let k2 = kb.keyboard.load("data", st)?
+        let k2 = kb.keyboard.load("fixtures/mini", st)?
         assert kb.persist.apply(mut k2, state1)
         assert k2.user_words.contains_str(word)
         assert k2.ru_dict.lookup(word) is .Some(_)
@@ -80,7 +80,7 @@ test "swipe-up dictionary toggle learns, forgets and re-learns" {
         let _ = kb.keyboard.tap_key(mut k, "а")
         assert kb.keyboard.text_of(k) == word
         let state2 = kb.persist.serialize(k)
-        let k3 = kb.keyboard.load("data", st)?
+        let k3 = kb.keyboard.load("fixtures/mini", st)?
         assert kb.persist.apply(mut k3, state2)
         assert k3.blocked.is_blocked(word)
         assert !k3.user_words.contains_str(word)
@@ -97,7 +97,7 @@ test "remove_user_word removes learned and user words across languages and repor
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
         let _ = st.set_bool("autocorrect", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .En)
         for c in "zxq".chars() {
             let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
@@ -134,7 +134,7 @@ test "swipe-up toggle preserves base words and toggles blocked base words" {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
         let _ = st.set_bool("autocorrect", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         for c in "привет".chars() {
             let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
@@ -164,7 +164,7 @@ test "swipe-up toggle preserves learned capitalization spelling" {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
         let _ = st.set_bool("autocorrect", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         k.editor.insert("привет Кызяка")
         assert kb.keyboard.toggle_current_word(mut k) == kb.keyboard.TOGGLE_LEARNED
@@ -180,7 +180,7 @@ test "swipe-up toggle preserves learned capitalization spelling" {
         }
         assert cased
 
-        let k2 = kb.keyboard.load("data", st)?
+        let k2 = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k2, .Ru)
         k2.editor.insert("Кызяка")
         assert kb.keyboard.toggle_current_word(mut k2) == kb.keyboard.TOGGLE_LEARNED
@@ -195,7 +195,7 @@ test "candidate swipe up toggles only without competing suggestions" {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
         let _ = st.set_bool("autocorrect", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         for c in "прив".chars() {
             let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
@@ -205,7 +205,7 @@ test "candidate swipe up toggles only without competing suggestions" {
         assert kb.keyboard.toggle_candidate_word(mut k) == kb.keyboard.TOGGLE_NONE
         assert kb.keyboard.cycle_candidate(mut k, -1)
 
-        let k2 = kb.keyboard.load("data", st)?
+        let k2 = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k2, .Ru)
         for c in "кызяка".chars() {
             let _ = kb.keyboard.tap_key(mut k2, std.text.from_scalar(c))
@@ -227,7 +227,7 @@ test "swipe-up after autocorrect reverts then toggles kept typed word" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         for c in "веером".chars() {
             let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
@@ -252,7 +252,7 @@ test "swipe-up after autocorrect reverts then toggles kept typed word" {
         }
         // Learned state survives persistence and surfaces as a suggestion.
         let state = kb.persist.serialize(k)
-        let ks = kb.keyboard.load("data", st)?
+        let ks = kb.keyboard.load("fixtures/mini", st)?
         assert kb.persist.apply(mut ks, state)
         assert ks.user_words.contains_str("веером")
         kb.keyboard.set_language(mut ks, .Ru)
@@ -271,7 +271,7 @@ test "swipe-up after autocorrect reverts then toggles kept typed word" {
         assert !k.user_words.contains_str("веером")
         assert k.blocked.is_blocked("веером")
         let state2 = kb.persist.serialize(k)
-        let kf = kb.keyboard.load("data", st)?
+        let kf = kb.keyboard.load("fixtures/mini", st)?
         assert kb.persist.apply(mut kf, state2)
         assert kf.blocked.is_blocked("веером")
         assert !kf.user_words.contains_str("веером")
@@ -282,7 +282,7 @@ test "swipe-up reverts autocorrect before trailing space" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         for c in "веером".chars() {
             let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
@@ -304,7 +304,7 @@ test "candidate-strip swipe-up uses autocorrect revert chain" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         for c in "веером".chars() {
             let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
@@ -324,7 +324,7 @@ test "swipe-up revert state clears on typing backspace and new word" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         for c in "веером".chars() {
             let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
@@ -337,7 +337,7 @@ test "swipe-up revert state clears on typing backspace and new word" {
         assert kb.keyboard.text_of(k) == "веером а"
         assert kb.keyboard.toggle_current_word(mut k) == kb.keyboard.TOGGLE_ALREADY
 
-        let k2 = kb.keyboard.load("data", st)?
+        let k2 = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k2, .Ru)
         for c in "веером".chars() {
             let _ = kb.keyboard.tap_key(mut k2, std.text.from_scalar(c))
@@ -349,7 +349,7 @@ test "swipe-up revert state clears on typing backspace and new word" {
         assert kb.keyboard.text_of(k2) == "веером"
         assert kb.keyboard.toggle_current_word(mut k2) == kb.keyboard.TOGGLE_ALREADY
 
-        let k3 = kb.keyboard.load("data", st)?
+        let k3 = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k3, .Ru)
         for c in "веером".chars() {
             let _ = kb.keyboard.tap_key(mut k3, std.text.from_scalar(c))
@@ -367,7 +367,7 @@ test "swipe-up without autocorrection keeps plain toggle behavior" {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
         let _ = st.set_bool("autocorrect", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         for c in "кызяка".chars() {
             let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
@@ -383,7 +383,7 @@ test "slide from shift types uppercase once and leaves shift off" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         assert kb.keyboard.slide_tap(mut k, "п", true)
         assert kb.keyboard.text_of(k) == "П"
@@ -403,7 +403,7 @@ test "slide from shift types uppercase once and leaves shift off" {
 test "slide from shift respects autocaps sentence start" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         assert kb.keyboard.slide_tap(mut k, "д", true)
         assert kb.keyboard.text_of(k) == "Д"
@@ -418,7 +418,7 @@ test "space on symbols or numbers returns to letters" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         kb.keyboard.set_mode(mut k, .Symbols)
         assert kb.keyboard.tap_key(mut k, "~")
@@ -486,7 +486,7 @@ test "slide from numbers or symbols inserts once and returns to letters" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         kb.keyboard.set_mode(mut k, .Numbers)
         assert kb.keyboard.slide_tap(mut k, "5", false)

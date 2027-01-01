@@ -11,7 +11,7 @@ fn bkb_candidate_segment(state: str) -> str {
 }
 
 test "engine handle blocks and unblocks canonical words immediately" {
-    let h = bkb_open("data", "ru")
+    let h = bkb_open("fixtures/mini", "ru")
     assert h != 0u64
     assert bkb_set_setting(h, "autoCapsBox", 0) == 1u64
     assert bkb_set_setting(h, "emoji_suggestions", 0) == 1u64
@@ -64,7 +64,7 @@ test "engine handle blocks and unblocks canonical words immediately" {
 }
 
 test "engine handle deferred refresh never publishes a blocked word" {
-    let h = bkb_open("data", "ru")
+    let h = bkb_open("fixtures/mini", "ru")
     assert h != 0u64
     assert bkb_set_setting(h, "autoCapsBox", 0) == 1u64
     assert bkb_set_setting(h, "emoji_suggestions", 0) == 1u64
@@ -114,7 +114,7 @@ test "engine handle deferred refresh never publishes a blocked word" {
 }
 
 test "engine handle state and export sort canonical blocked words" {
-    let h = bkb_open("data", "ru")
+    let h = bkb_open("fixtures/mini", "ru")
     assert h != 0u64
     assert bkb_block_word(h, "Слово") == 1u64
     assert bkb_block_word(h, "ВЕЧЕРОМ") == 1u64

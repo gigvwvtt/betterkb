@@ -5,7 +5,7 @@ namespace kb.keyboard
 test "Russian typing, emoji suggestion, next-word prediction and autocorrect" {
     provide { std.sys.Host } {
         let settings = kb.settings.defaults()
-        let k = kb.keyboard.load("data", settings)?
+        let k = kb.keyboard.load("fixtures/mini", settings)?
         kb.keyboard.set_language(mut k, .Ru)
         for c in "привет".chars() {
             let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
@@ -39,7 +39,7 @@ test "candidate cycle skips emoji and changes an exact typed word" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         for c in "привет".chars() {
             let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
@@ -59,7 +59,7 @@ test "vertical swipe_points cycles candidate within flick duration" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         for c in "прив".chars() {
             let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
@@ -79,7 +79,7 @@ test "vertical flick cycles punctuation after double-space period" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         for c in "привет".chars() {
             let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
@@ -105,7 +105,7 @@ test "vertical flick cycles punctuation after smart-space punctuation" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         for c in "привет".chars() {
             let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
@@ -118,7 +118,7 @@ test "vertical flick cycles punctuation after smart-space punctuation" {
         assert kb.keyboard.text_of(k) == "привет. "
 
         // Without smart space the punctuation sits directly at the cursor.
-        let k2 = kb.keyboard.load("data", st)?
+        let k2 = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k2, .Ru)
         k2.settings.smart_space = false
         for c in "привет".chars() {
@@ -138,7 +138,7 @@ test "punctuation cycle yields to active word candidates and ignores missing pun
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         for c in "прив".chars() {
             let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
@@ -151,7 +151,7 @@ test "punctuation cycle yields to active word candidates and ignores missing pun
         assert kb.keyboard.cycle_candidate(mut k, -1)
         assert kb.keyboard.text_of(k) == top
 
-        let k2 = kb.keyboard.load("data", st)?
+        let k2 = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k2, .Ru)
         k2.settings.next_word_predictions = false
         let _ = kb.keyboard.tap_key(mut k2, "space")
@@ -165,7 +165,7 @@ test "vertical flick after space cycles previous autocorrected word and wraps" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         for c in "превет".chars() {
             let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
@@ -203,7 +203,7 @@ test "vertical flick after space cycles exact word preserving punctuation and ca
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", true)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         for c in "превет".chars() {
             let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
@@ -221,7 +221,7 @@ test "vertical flick after space cycles exact word preserving punctuation and ca
         assert kb.keyboard.text_of(k) == original
 
         // Exact word after space.
-        let k2 = kb.keyboard.load("data", st)?
+        let k2 = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k2, .Ru)
         for c in "дом".chars() {
             let _ = kb.keyboard.tap_key(mut k2, std.text.from_scalar(c))
@@ -235,7 +235,7 @@ test "vertical flick after space cycles exact word preserving punctuation and ca
         assert exact_changed.ends_with(" ")
 
         // Punctuation after the committed word cycles itself on flick.
-        let k3 = kb.keyboard.load("data", st)?
+        let k3 = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k3, .Ru)
         for c in "привет".chars() {
             let _ = kb.keyboard.tap_key(mut k3, std.text.from_scalar(c))
@@ -251,7 +251,7 @@ test "deferred candidate row still supports previous-word flick after space" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         k.defer_candidates = true
         for c in "превет".chars() {
@@ -273,7 +273,7 @@ test "typing a new letter returns flick to the current word" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         for c in "превет".chars() {
             let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
@@ -298,7 +298,7 @@ test "backspace, undo and blocked candidates stay safe after previous-word flick
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         for c in "превет".chars() {
             let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
@@ -315,7 +315,7 @@ test "backspace, undo and blocked candidates stay safe after previous-word flick
         assert kb.keyboard.text_of(k) == "привет"
 
         // Blocking the next alternative removes it from the previous-word cycle.
-        let k2 = kb.keyboard.load("data", st)?
+        let k2 = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k2, .Ru)
         for c in "дом".chars() {
             let _ = kb.keyboard.tap_key(mut k2, std.text.from_scalar(c))
@@ -336,7 +336,7 @@ test "backspace, undo and blocked candidates stay safe after previous-word flick
         assert after_block.ends_with(" ")
 
         // A custom word is kept as a selectable alternative.
-        let k3 = kb.keyboard.load("data", st)?
+        let k3 = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k3, .Ru)
         kb.keyboard.add_user_word(mut k3, "прив")
         for c in "прив".chars() {
@@ -354,7 +354,7 @@ test "autocaps capitalizes only empty input and sentence punctuation" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", true)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         kb.keyboard.set_input(mut k, 1, 16384, 0)
         for c in "привет".chars() {
@@ -382,7 +382,7 @@ test "autocaps capitalizes only empty input and sentence punctuation" {
         assert kb.keyboard.text_of(k) == "Привет мир, дела. Как? Да"
 
         // CAP_MODE_WORDS from the field must not capitalize every word.
-        let k2 = kb.keyboard.load("data", st)?
+        let k2 = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k2, .Ru)
         kb.keyboard.set_input(mut k2, 1, 8192, 0)
         for c in "привет".chars() {
@@ -398,7 +398,7 @@ test "autocaps capitalizes only empty input and sentence punctuation" {
 
 test "tap offsets are tracked for current word and cleared at boundary" {
     provide { std.sys.Host } {
-        let k = kb.keyboard.load("data", kb.settings.defaults())?
+        let k = kb.keyboard.load("fixtures/mini", kb.settings.defaults())?
         kb.keyboard.set_language(mut k, .Ru)
         assert kb.keyboard.tap_key_at(mut k, "п", 0.4, -0.2)
         assert k.word_tap_x.len() == 1
@@ -409,7 +409,7 @@ test "tap offsets are tracked for current word and cleared at boundary" {
 
 test "field policy disables suggestions and learning" {
     provide { std.sys.Host } {
-        let k = kb.keyboard.load("data", kb.settings.defaults())?
+        let k = kb.keyboard.load("fixtures/mini", kb.settings.defaults())?
         kb.keyboard.set_input(mut k, 1, 0, 16777216)
         assert k.allows_words
         assert !k.allows_learning
@@ -427,7 +427,7 @@ test "accent insertion follows shift and clears one-shot shift" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         k.shift = .Single
         kb.keyboard.insert_accent(mut k, "ё")
@@ -440,7 +440,7 @@ test "set_shift switches between single caps lock and off" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_shift(mut k, .Single)
         assert k.shift == .Single
         kb.keyboard.set_shift(mut k, .CapsLock)
@@ -454,7 +454,7 @@ test "learning is deferred until next word boundary and cancelled by backspace" 
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .En)
         for c in "zxq".chars() {
             let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
@@ -476,11 +476,12 @@ test "missing-space split suggestion appears for joined words" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         for c in "приветмир".chars() {
             let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
         }
+        let _ = kb.keyboard.expand_candidates(mut k);
         let found = false
         for c in k.candidates {
             if c == "привет мир" {
@@ -495,7 +496,7 @@ test "rare valid word autocorrects to a frequent neighbour" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         for c in "веером".chars() {
             let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
@@ -509,7 +510,7 @@ test "Russian glued particles offer and commit hyphenated forms" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         let typed = ["какието", "ктото", "чтото", "както", "гдето", "какойто", "когданибудь", "ктонибудь", "коекто", "всетаки"]
         let expected = ["какие-то", "кто-то", "что-то", "как-то", "где-то", "какой-то", "когда-нибудь", "кто-нибудь", "кое-кто", "все-таки"]
@@ -547,7 +548,7 @@ test "hyphen particle autocorrect preserves case and works after punctuation" {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
         let _ = st.set_bool("autocorrect_after_punctuation", true)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         kb.keyboard.insert_text(mut k, "Ктото")
         let _ = kb.keyboard.tap_key(mut k, "space")
@@ -569,7 +570,7 @@ test "hyphen autocorrect leaves ordinary words and typed hyphens alone; English 
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         for w in ["зато", "это"] {
             k.editor.set_text("")
@@ -606,7 +607,7 @@ test "adjacent-key Russian typo suggests and autocorrects пользоватьс
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         // Text-driven input has no tap coordinates and must still be corrected.
         kb.keyboard.insert_text(mut k, "полтщоватьсч")
@@ -648,7 +649,7 @@ test "adjacent-key English typo suggests and autocorrects keyboard" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .En)
         kb.keyboard.insert_text(mut k, "jrtboard")
         let offered = false
@@ -667,7 +668,7 @@ test "distant-key typos do not get spatial suggestions or rewrites" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         kb.keyboard.insert_text(mut k, "полйфоватьсх")
         for c in k.candidates {
@@ -691,7 +692,7 @@ test "gibberish is not rewritten by low-confidence fuzzy matches" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         for w in ["фывапролдж", "йцукенгшщз", "хэболл"] {
             k.editor.set_text("")
@@ -706,7 +707,7 @@ test "spatial cache rebuilds across language, layout and user-word changes" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         let ru = kb.keyboard.spatial_suggest_cached(mut k, "веером", 8, 2, SPATIAL_SCAN_LIMIT)
         let saw_ru = false

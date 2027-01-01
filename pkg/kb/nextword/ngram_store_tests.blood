@@ -108,7 +108,7 @@ test "ngram store persistence roundtrips and legacy state still loads" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         st.language = "en"
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.nextword.observe_locale(mut k.ngrams, "en", ["hello"], "world")
         kb.nextword.observe_locale(mut k.ngrams, "en", ["hello"], "world")
         kb.nextword.observe_locale(mut k.ngrams, "ru", ["я"], "хочу")
@@ -119,7 +119,7 @@ test "ngram store persistence roundtrips and legacy state still loads" {
         assert state.contains("ngram_meta\tru")
         assert state.contains("ngram\ten\t2")
 
-        let k2 = kb.keyboard.load("data", st)?
+        let k2 = kb.keyboard.load("fixtures/mini", st)?
         assert kb.persist.apply(mut k2, state)
         assert kb.nextword.ngram_count_phrase(k2.ngrams, "en", "hello world") == 2
         assert kb.nextword.ngram_count_phrase(k2.ngrams, "ru", "я хочу") == 3
@@ -131,7 +131,7 @@ test "ngram store persistence roundtrips and legacy state still loads" {
 
         // A legacy state file without ngram lines loads with an empty store.
         let legacy = "betterkb-state\t1\nlearned_tick\ten\t7\nlearned_en\thello world\t2\n"
-        let k3 = kb.keyboard.load("data", st)?
+        let k3 = kb.keyboard.load("fixtures/mini", st)?
         assert kb.persist.apply(mut k3, legacy)
         let l3 = kb.nextword.store_locale(k3.ngrams, "en")
         assert l3.entries.len() == 0 && l3.total == 0
@@ -144,7 +144,7 @@ test "ngram store persistence roundtrips and legacy state still loads" {
             lines.push("ngram\ten\t1\t${n}\t${n}\tw${n}\n")
             n += 1
         }
-        let k4 = kb.keyboard.load("data", st)?
+        let k4 = kb.keyboard.load("fixtures/mini", st)?
         assert kb.persist.apply(mut k4, lines)
         assert kb.nextword.store_locale(k4.ngrams, "en").entries.len() <= kb.nextword.NGRAM_MAX_LOCALE
     }

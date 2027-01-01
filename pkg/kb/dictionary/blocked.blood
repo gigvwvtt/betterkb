@@ -202,7 +202,7 @@ test "block, unblock and junk filtering" {
 
 test "loads junk list from repository data" {
     provide { std.sys.Host } {
-        let text = std.sys.Fs.read_text("data/ru_engine_junk.txt")?
+        let text = std.sys.Fs.read_text("fixtures/mini/ru_engine_junk.txt")?
         let b = kb.blocked.new_blocked()
         b.set_junk(text)
         assert b.junk.len() == 5

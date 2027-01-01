@@ -408,16 +408,16 @@ test "english context extraction resets at sentence punctuation" {
     assert c7.0 is .None && c7.1 is .None
 }
 
-test "parses real English nwpv3 model and predicts" {
+test "parses fixture English nwpv3 model and predicts" {
     provide { std.sys.Host } {
-        let maybe = kb.en_next.load("data/en_nwpv3.idx")
+        let maybe = kb.en_next.load("fixtures/mini/en_nwpv3.idx")
         assert maybe.is_some()
         let model = match maybe {
             .Some(m) => m,
             .None => return,
         }
-        assert model.word_count() == 52811
-        assert model.hint_count() == 9434
+        assert model.word_count() == 50
+        assert model.hint_count() == 7
         assert model.reserved == 0
         assert std.text.join(model.unigrams(10), ",") == "and,in,to,of,the,for,is,on,that,a"
 

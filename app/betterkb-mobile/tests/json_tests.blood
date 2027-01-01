@@ -15,7 +15,7 @@ test "json_quote escapes control and quote characters" {
 
 test "fast delta serializes only the changed suffix with utf16 prefix" {
     provide { std.sys.Host } {
-        let k = kb.keyboard.load("data", kb.settings.defaults())?
+        let k = kb.keyboard.load("fixtures/mini", kb.settings.defaults())?
         kb.keyboard.set_language(mut k, .Ru)
         k.editor.clear()
         k.editor.insert("привет")
@@ -53,7 +53,7 @@ test "context fix json includes old/new range and null when absent" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         assert context_fix_json(k) == "null"
         let full_before = state_json(k)
@@ -75,7 +75,7 @@ test "context fix json includes old/new range and null when absent" {
 
 
 test "state json exposes clipboard entries and pin export works" {
-    let h = bkb_open("data", "ru")
+    let h = bkb_open("fixtures/mini", "ru")
     assert h != 0u64
     assert bkb_remember_clip(h, "clip a", 100) == 1u64
     assert bkb_set_clipboard_pin(h, "clip a", 1) == 1u64
@@ -122,7 +122,7 @@ test "incognito state json and learned words listing" {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
         let _ = st.set_bool("autocorrect", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .En)
         let before = state_json(k)
         assert before.contains("\"incognito\":false")
@@ -155,7 +155,7 @@ test "incognito state json and learned words listing" {
 
 test "themes_json serializes every theme through the shared writer" {
     provide { std.sys.Host } {
-        let k = kb.keyboard.load("data", kb.settings.defaults())?
+        let k = kb.keyboard.load("fixtures/mini", kb.settings.defaults())?
         let json = themes_json(k)
         assert json.starts_with("[{\"key\":\"fresh\"")
         assert json.ends_with("}]")
@@ -168,7 +168,7 @@ test "themes_json serializes every theme through the shared writer" {
 
 test "layout json golden field order and numeric formatting" {
     provide { std.sys.Host } {
-        let k = kb.keyboard.load("data", kb.settings.defaults())?
+        let k = kb.keyboard.load("fixtures/mini", kb.settings.defaults())?
         kb.keyboard.set_language(mut k, .En)
         let json = layout_json(k)
         assert json.starts_with("{\"id\":\"en\",\"width\":1000.0,\"height\":480.0,\"keys\":[{\"label\":\"q\",\"hint\":\"1\",\"x\":50.0,\"y\":60.0,\"w\":98.0,\"h\":112.0,\"kind\":1},")
@@ -203,7 +203,7 @@ test "layout json golden field order and numeric formatting" {
 
 test "theme json golden starts with fresh theme in wire order" {
     provide { std.sys.Host } {
-        let k = kb.keyboard.load("data", kb.settings.defaults())?
+        let k = kb.keyboard.load("fixtures/mini", kb.settings.defaults())?
         let json = themes_json(k)
         assert json.starts_with("[{\"key\":\"fresh\",\"name\":\"Fresh\",\"dark\":false,\"bg1\":\"#fff8fafc\",\"bg2\":\"#fff8fafc\",\"bg3\":\"#fff8fafc\",\"key_bg\":\"#ffe3efef\",\"key_fg\":\"#ff1f2937\",\"button_bg\":\"#ffd7e9e8\",\"button_fg\":\"#ff1f2937\",\"action_bg\":\"#ff0f766e\",\"action_fg\":\"#ffffffff\",\"space_bg\":\"#ffd7e9e8\",\"space_fg\":\"#ff1f2937\",\"suggestion_fg\":\"#ff4b5563\",\"selected_fg\":\"#ff0f766e\",\"swipe\":\"#ff14b8a6\",\"hover_bg\":\"#ffd7e9e8\",\"hover_fg\":\"#ff1f2937\",\"style\":\"solid\",\"extra\":\"\",\"color\":\"light\",\"background_image\":\"\",\"preview\":\"\",\"prefers_no_space_shape\":false,\"companion\":\"\",\"companion_is_dark\":false}")
         assert json.ends_with("}]")
@@ -214,7 +214,7 @@ test "state and fast delta json escape text and roundtrip through std.json" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .En)
         let text = "a\"b\\c\n\t\r"
         text.push(std.text.from_scalar(1u32))

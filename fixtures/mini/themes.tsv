@@ -1,0 +1,5 @@
+# betterkb minimal synthetic theme fixture (authored, MIT)
+# Columns follow the 30-column theme TSV schema.
+fresh	Fresh	0		#fff8fafc	#fff8fafc	#fff8fafc	#ffe3efef	#ff1f2937	#ffd7e9e8	#ff1f2937	#ff0f766e	#ffffffff	#ffd7e9e8	#ff1f2937	#ff4b5563	#ff0f766e	#ff14b8a6	#ffd7e9e8	#ff1f2937	solid		light			0	0	fresh	original	fresh
+graphite	Graphite	1		#ff111827	#ff111827	#ff111827	#ff202b3d	#ffe5edf8	#ff2c3a50	#ffe5edf8	#ff60a5fa	#ff111827	#ff2c3a50	#ffe5edf8	#ff9fb0c7	#ff60a5fa	#ff38bdf8	#ff2c3a50	#ffe5edf8	solid		dark			0	1	graphite	original	graphite
+amoled	AMOLED	1		#ff000000	#ff000000	#ff000000	#ff16161c	#fff5f7fa	#ff22222a	#fff5f7fa	#ff22d3ee	#ff000000	#ff22222a	#fff5f7fa	#ffa8b0bd	#ff22d3ee	#ffa78bfa	#ff22222a	#fff5f7fa	solid		dark			0	1	amoled	original	amoled

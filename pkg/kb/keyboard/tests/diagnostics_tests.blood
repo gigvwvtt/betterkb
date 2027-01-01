@@ -7,7 +7,7 @@ test "disabled keyboard log drops diagnostics without changing typing" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         for c in "веером".chars() {
             let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
@@ -24,7 +24,7 @@ test "enabled keyboard log records autocorrect decisions and gates" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         kb.keyboard.enable_log(mut k, .Debug, 128)
         for c in "веером".chars() {
@@ -42,7 +42,7 @@ test "enabled keyboard log records autocorrect decisions and gates" {
         assert text.contains("trigger=\"space\"")
         assert text.contains("src=candidates ev=refresh")
         // A heavily mangled unknown word records a rejected decision gate.
-        let k2 = kb.keyboard.load("data", st)?
+        let k2 = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.enable_log(mut k2, .Debug, 128)
         for c in "зуберкот".chars() {
             let _ = kb.keyboard.tap_key(mut k2, std.text.from_scalar(c))
@@ -92,7 +92,7 @@ test "symbols space return and smart punctuation decisions are logged" {
 test "state transitions log language mode setting and theme changes" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.enable_log(mut k, .Debug, 64)
         kb.keyboard.set_language(mut k, .En)
         kb.keyboard.set_mode(mut k, .Numbers)

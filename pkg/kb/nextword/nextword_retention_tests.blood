@@ -73,7 +73,7 @@ test "retention state roundtrips through persistence and loads legacy state" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         st.language = "ru"
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         k.ru_next.learned.learn("я", "хочу")
         k.ru_next.learned.learn("я", "хочу")
         k.ru_next.learned.learn("я", "хочу")
@@ -81,7 +81,7 @@ test "retention state roundtrips through persistence and loads legacy state" {
         let state = kb.persist.serialize(k)
         assert state.contains("learned_meta\tru\t4\t4")
         assert state.contains("learned_denom_ru\tя\t4")
-        let k2 = kb.keyboard.load("data", st)?
+        let k2 = kb.keyboard.load("fixtures/mini", st)?
         assert kb.persist.apply(mut k2, state)
         assert k2.ru_next.learned.count("я хочу") == 3
         assert k2.ru_next.learned.count("я знаю") == 1
@@ -101,7 +101,7 @@ test "retention state roundtrips through persistence and loads legacy state" {
         assert k2.ru_next.learned.probability("я", "хочу") < 0.76
 
         let legacy = "betterkb-state\t1\nlearned_tick\tru\t7\nlearned_ru\tя хочу\t2\nlearned_ru\tя знаю\t1\n"
-        let k3 = kb.keyboard.load("data", st)?
+        let k3 = kb.keyboard.load("fixtures/mini", st)?
         assert kb.persist.apply(mut k3, legacy)
         assert k3.ru_next.learned.count("я хочу") == 2
         assert k3.ru_next.learned.count("я знаю") == 1

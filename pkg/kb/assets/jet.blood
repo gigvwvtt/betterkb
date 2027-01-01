@@ -213,66 +213,51 @@ pub fn load(path: str) -> Option<(Archive, Vec<u8>)> needs { std.sys.Fs } {
     .Some((a, data))
 }
 
-test "parses real English and Russian jet archives" {
+test "parses synthetic jet fixture archive" {
     provide { std.sys.Host } {
-        let en_bytes = std.sys.Fs.read("data/jet/resourceArchive-en-US.jet")?
-        let en = match kb.jet.parse(en_bytes) {
+        let data = std.sys.Fs.read("fixtures/mini/jet/resourceArchive-fixture.jet")?
+        let archive = match kb.jet.parse(data) {
             .Some(a) => a,
             .None => {
                 assert(false)
                 return
             }
         }
-        assert en.major == 5100 && en.minor == 0
-        assert en.language == "en-US"
-        assert en.entries.len() == 17
-        assert en.payload_offset == 0x2e0
-        assert en.payload_len == 3285012
-        assert en.has("context/nwpv3.idx")
-        assert en.size("context/nwpv3.idx") is .Some(1124678)
-        assert en.names()[0] == "context/file1.idx"
+        assert archive.major == 1 && archive.minor == 0
+        assert archive.language == "fixture-XX"
+        assert archive.entries.len() == 2
+        assert archive.payload_offset == 100
+        assert archive.payload_len == 33
+        assert archive.has("engine/settings.json")
+        assert archive.has("context/nwpv3.fixture")
+        assert archive.size("engine/settings.json") is .Some(18)
+        assert archive.size("context/nwpv3.fixture") is .Some(13)
+        assert archive.names()[0] == "engine/settings.json"
+        assert archive.names()[1] == "context/nwpv3.fixture"
 
-        let settings = en.extract(en_bytes, "engine/settings.json")
+        let settings = archive.extract(data, "engine/settings.json")
         assert settings is .Some(_)
         match settings {
             .Some(bytes) => {
-                assert bytes.len() == 1291
+                assert bytes.len() == 18
                 assert bytes[0] == 123
+                let text = std.text.from_utf8_slice(bytes.view_of())?
+                assert text == "{\"name\":\"fixture\"}"
             }
             .None => {}
         }
-        let nwp = en.extract(en_bytes, "context/nwpv3.idx")
+        let nwp = archive.extract(data, "context/nwpv3.fixture")
         match nwp {
             .Some(bytes) => {
-                assert bytes.len() == 1124678
+                assert bytes.len() == 13
                 assert bytes[0] == 1
-                assert bytes[1] == 75 && bytes[2] == 206
+                let text = std.text.from_utf8_slice(bytes.view_of())?
+                assert text == "\u{1}fixture-next"
             }
-            .None => assert(false)
-        }
-        assert en.extract(en_bytes, "no/such/file") is .None
-
-        let ru_bytes = std.sys.Fs.read("data/jet/resourceArchive-ru-RU.jet")?
-        let ru = match kb.jet.parse(ru_bytes) {
-            .Some(a) => a,
-            .None => {
-                assert(false)
-                return
-            }
-        }
-        assert ru.major == 4 && ru.minor == 55
-        assert ru.language == "ru-RU"
-        assert ru.entries.len() == 11
-        assert ru.payload_offset == 0x234
-        assert ru.payload_len == 9264264
-        assert ru.has("wordlists/wordlist-master-ASCII.dawg")
-        assert ru.size("wordlists/wordlist-master-ASCII.dawg") is .Some(2795528)
-        let ru_settings = ru.extract(ru_bytes, "engine/settings.json")
-        match ru_settings {
-            .Some(bytes) => assert bytes.len() == 1295,
             .None => assert(false),
         }
-        assert kb.jet.extract(en_bytes, "engine/settings.json") is .Some(_)
-        assert kb.jet.extract(en_bytes, "missing") is .None
+        assert archive.extract(data, "no/such/file") is .None
+        assert kb.jet.extract(data, "engine/settings.json") is .Some(_)
+        assert kb.jet.extract(data, "missing") is .None
     }
 }

@@ -7,7 +7,7 @@ test "lazy load keeps inactive language lazy and switches synchronously" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         st.language = "ru"
-        let k = kb.keyboard.load_lazy("data", st)?
+        let k = kb.keyboard.load_lazy("fixtures/mini", st)?
         assert k.ru_dict_loaded && !k.en_dict_loaded
         assert k.ru_dict.contains("привет")
         assert k.en_dict.entries.len() == 0
@@ -36,7 +36,7 @@ test "lazy load keeps inactive language lazy and switches synchronously" {
         assert kb.keyboard.text_of(k) == "переключиться "
 
         // Eager load still parses everything up front.
-        let full = kb.keyboard.load("data", st)?
+        let full = kb.keyboard.load("fixtures/mini", st)?
         assert full.ru_dict_loaded && full.en_dict_loaded && full.emoji_index_loaded
         assert full.ru_next_loaded && full.en_next_loaded
     }
@@ -46,7 +46,7 @@ test "lazy emoji index loads on demand and reloads after trim" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         st.language = "ru"
-        let k = kb.keyboard.load_lazy("data", st)?
+        let k = kb.keyboard.load_lazy("fixtures/mini", st)?
         assert !k.emoji_index_loaded
         assert kb.keyboard.search_emoji(k, "heart", 3).len() == 0
         assert kb.keyboard.ensure_emoji_index(mut k)
@@ -62,7 +62,7 @@ test "lazy emoji index loads on demand and reloads after trim" {
 
 test "trim_memory releases inactive language and model but keeps user data" {
     provide { std.sys.Host } {
-        let k = kb.keyboard.load("data", kb.settings.defaults())?
+        let k = kb.keyboard.load("fixtures/mini", kb.settings.defaults())?
         assert k.ru_dict_loaded && k.en_dict_loaded
         assert k.ru_next_loaded && k.en_next_loaded
         assert k.emoji_index_loaded
@@ -111,8 +111,8 @@ test "failed lazy language switch keeps previous language active" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         st.language = "ru"
-        let k = kb.keyboard.load_lazy("data", st)?
-        k.data_dir = "data/does-not-exist"
+        let k = kb.keyboard.load_lazy("fixtures/mini", st)?
+        k.data_dir = "fixtures/mini/does-not-exist"
         assert !kb.keyboard.switch_language(mut k, .En)
         assert k.lang == .Ru
         assert !k.en_dict_loaded && !k.en_next_loaded
@@ -122,7 +122,7 @@ test "failed lazy language switch keeps previous language active" {
         let _ = kb.keyboard.tap_key(mut k, "п")
         assert kb.keyboard.text_of(k) == "п"
 
-        k.data_dir = "data"
+        k.data_dir = "fixtures/mini"
         assert kb.keyboard.switch_language(mut k, .En)
         assert k.lang == .En && k.en_dict.contains("hello") && k.en_next_loaded
     }
