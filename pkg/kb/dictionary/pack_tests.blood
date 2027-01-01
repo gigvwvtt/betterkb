@@ -171,15 +171,17 @@ test "pack file maps or snapshots through Fs and reports checksum" {
         assert checked.words == 12u64
         assert checked.blocks == 1u64
         assert checked.bytes == bytes.len()
-        match checked.dict {
-            .Some(d) => {
-                assert d.is_packed()
-                assert d.contains("привет")
-                assert d.memory_bytes().pack_bytes == checked.bytes
-                d.pack_cleanup()
-            }
-            .None => assert(false),
+        let loaded = match checked.dict {
+            .Some(v) => v,
+            .None => {
+                assert(false)
+                new(.Ru)
+            },
         }
+        assert loaded.is_packed()
+        assert loaded.contains("привет")
+        assert loaded.memory_bytes().pack_bytes == checked.bytes
+        loaded.pack_cleanup()
     }
 }
 

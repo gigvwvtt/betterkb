@@ -175,7 +175,7 @@ fn pack_load_from_buffer(move buf: Vec<u8>, lang: kb.lang.Lang) -> PackLoad {
         return pack_fail(mut dct, "unsupported_version", mapped, file_len, 0u64, 0u64, version)
     }
     let flags = std.bytes.load_u16_le(small, PACK_HDR_FLAGS)
-    if (flags & !PACK_FLAGS_SUPPORTED) != 0u16 || (flags & PACK_FLAG_WEIGHT_U8) == 0u16 {
+    if (flags | PACK_FLAGS_SUPPORTED) != PACK_FLAGS_SUPPORTED || (flags & PACK_FLAG_WEIGHT_U8) == 0u16 {
         return pack_fail(mut dct, "unsupported_flags", mapped, file_len, 0u64, 0u64, version)
     }
     let header_len = std.bytes.load_u32_le(small, PACK_HDR_HEADER_LEN).to_u64()
