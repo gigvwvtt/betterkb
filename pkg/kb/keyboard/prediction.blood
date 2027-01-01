@@ -858,9 +858,9 @@ fn q6_merge(mut k: Keyboard, model: kb.context_lm.RuntimeModel, lang: str, tb: s
         let lm_prob = effective.0
         let lm_layer = effective.1
         let lower = kb.text.lower(cand.word)
-        let pair_count = q6_pair_count(k, prev1.clone(), cand.canonical, lower)
-        let pair_prob = q6_pair_prob(k, prev1.clone(), cand.canonical, lower)
-        let pair_recency = q6_pair_recency(k, prev1.clone(), cand.canonical, lower)
+        let pair_count = q6_pair_count(k, prev1, cand.canonical, lower)
+        let pair_prob = q6_pair_prob(k, prev1, cand.canonical, lower)
+        let pair_recency = q6_pair_recency(k, prev1, cand.canonical, lower)
         let ngram_hit = q6_contains_word(ngram_evidence.view_of(), lower, cand.canonical)
         let user_word = k.user_words.contains_str(lower) || k.user_words.contains_str(cand.canonical)
         let learned_word = k.learned_words.contains_str(lower) || k.learned_words.contains_str(cand.canonical)
