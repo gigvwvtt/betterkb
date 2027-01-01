@@ -190,6 +190,21 @@ public class EngineDataStagingTest {
     }
 
     @Test
+    public void startupBaseGroupsDeferQ6ToBackgroundWarmup() {
+        assertEquals(new LinkedHashSet<>(Arrays.asList(
+                EngineData.GROUP_CORE, EngineData.GROUP_MORPHOLOGY,
+                EngineData.GROUP_DICT_RU)), EngineData.startupBaseGroups("ru"));
+        assertEquals(new LinkedHashSet<>(Arrays.asList(
+                EngineData.GROUP_CORE, EngineData.GROUP_MORPHOLOGY,
+                EngineData.GROUP_DICT_EN)), EngineData.startupBaseGroups("en-US"));
+        assertEquals(EngineData.GROUP_Q6_RU, EngineData.startupQ6Group("ru"));
+        assertEquals(EngineData.GROUP_Q6_EN, EngineData.startupQ6Group("en"));
+        assertEquals(EngineData.GROUP_Q6_RU, EngineData.startupQ6Group("unknown"));
+        assertFalse(EngineData.startupBaseGroups("ru").contains(EngineData.GROUP_Q6_RU));
+        assertTrue(EngineData.startupGroups("ru", true).contains(EngineData.GROUP_Q6_RU));
+    }
+
+    @Test
     public void startupCopiesCoreMorphologyActiveDictionaryAndSkipsDisabledQ6() throws IOException {
         File dir = tempDir();
         Map<String, byte[]> files = freshFiles();
@@ -427,6 +442,10 @@ public class EngineDataStagingTest {
         assertTrue(event.contains("copied_bytes=" + bytesFor(files,
                 EngineData.GROUP_CORE, EngineData.GROUP_MORPHOLOGY, EngineData.GROUP_DICT_RU)));
         assertTrue(event.contains("skipped_bytes=0 stale_removed=0 state=ok marker=ok"));
+        assertTrue(event.contains(" manifest_ms="));
+        assertTrue(event.contains(" state_ms="));
+        assertTrue(event.contains(" copy_ms="));
+        assertTrue(event.contains(" marker_ms="));
         assertTrue(event.contains("elapsed_ms="));
         assertTrue(event.endsWith("result=copied"));
         assertFalse(event.contains("\n"));
@@ -444,5 +463,8 @@ public class EngineDataStagingTest {
         assertEquals(1L, DebugMetrics.count("data.stage.result.copied"));
         assertEquals(15L, DebugMetrics.sum("data.stage.copied"));
         assertEquals(15L, DebugMetrics.sum("data.stage.requested"));
+        assertEquals(1L, DebugMetrics.count("data.stage.copy_ms"));
+        assertEquals(1L, DebugMetrics.count("data.stage.marker_ms"));
+        assertEquals(1L, DebugMetrics.count("data.stage.state_ms"));
     }
 }

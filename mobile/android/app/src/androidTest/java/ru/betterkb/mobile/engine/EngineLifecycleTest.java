@@ -113,6 +113,23 @@ public class EngineLifecycleTest {
     }
 
     @Test
+    public void openDefersQ6UntilExplicitEnsure() {
+        NativeEngine lazy = new NativeEngine(dataDir, "ru");
+        try {
+            assertTrue(lazy.isOpen());
+            assertTrue(lazy.setLog("debug", 256));
+            String before = lazy.drainLog();
+            assertFalse("open must not load Q6", before.contains("ev=q6.load"));
+            assertTrue(lazy.ensureQ6());
+            String after = lazy.drainLog();
+            assertTrue("explicit ensure loads Q6", after.contains("ev=q6.load"));
+            assertTrue("Q6 load is cached", lazy.ensureQ6());
+        } finally {
+            lazy.close();
+        }
+    }
+
+    @Test
     public void publicDataDirContainsStagedPublicPackOnly() {
         File source = new File(dataDir);
         for (String name : new String[]{

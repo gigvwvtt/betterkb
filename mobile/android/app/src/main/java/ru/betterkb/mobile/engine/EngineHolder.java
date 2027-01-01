@@ -8,6 +8,7 @@ import android.os.Looper;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import ru.betterkb.mobile.BuildConfig;
 import ru.betterkb.mobile.logging.DebugLog;
@@ -26,8 +27,27 @@ public final class EngineHolder {
     private static boolean loading;
     private static long generation = 0L;
     private static volatile DataProfile.Resolution resolution;
+    private static final AtomicBoolean nativePrepStarted = new AtomicBoolean();
 
     private EngineHolder() {}
+
+    /** Starts native library loading on its own thread while data resolves. */
+    private static void prewarmNativeLibrary() {
+        if (!nativePrepStarted.compareAndSet(false, true)) return;
+        Thread prep = new Thread(() -> {
+            try {
+                NativeEngine.prepare();
+            } catch (Throwable ex) {
+                if (DebugLog.isEnabled()) {
+                    DebugMetrics.increment("engine.preload.failed");
+                    DebugLog.w("betterkb.engine", "ev=engine.preload_failed reason="
+                            + ex.getClass().getSimpleName());
+                }
+            }
+        }, "betterkb-native-load");
+        prep.setDaemon(true);
+        prep.start();
+    }
 
     private static void logProfile(DataProfile.Resolution res, String event) {
         if (!DebugLog.isEnabled()) return;
@@ -51,12 +71,17 @@ public final class EngineHolder {
 
     private static Engine create(Context app) {
         DebugLog.init(app);
+        prewarmNativeLibrary();
         SharedPreferences prefs = app.getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE);
         long t0 = System.nanoTime();
         DataProfile.Resolution res = DataProfile.resolve(app, prefs);
+        long tProfile = System.nanoTime();
         String lang = prefs.getString("language", "ru");
         Engine created = null;
         long tData = System.nanoTime();
+        long hintsNs = 0L;
+        long stageNs = 0L;
+        long engineNs = 0L;
         if (res.isPrivate()) {
             long tPrivate = System.nanoTime();
             try {
@@ -86,13 +111,22 @@ public final class EngineHolder {
             }
         }
         if (created == null && EngineData.stagesPublicFiles(res)) {
+            long tHints0 = System.nanoTime();
             File dataDirFile = new File(app.getFilesDir(), EngineData.PUBLIC_DIR);
             EngineStateFile.DataHints hints =
                     new EngineStateFile(new File(dataDirFile, "state.txt")).readDataHints();
+            long tHints1 = System.nanoTime();
             boolean contextModel = hints.contextModel == null || hints.contextModel;
+            long tStage0 = System.nanoTime();
             String dataDir = EngineData.ensureForStartup(app, lang, hints.language, contextModel);
-            tData = System.nanoTime();
+            long tStage1 = System.nanoTime();
+            tData = tStage1;
+            long tEngine0 = System.nanoTime();
             created = new Engine(dataDir, lang, app);
+            long tEngine1 = System.nanoTime();
+            hintsNs = tHints1 - tHints0;
+            stageNs = tStage1 - tStage0;
+            engineNs = tEngine1 - tEngine0;
         }
         resolution = res;
         logProfile(res, "resolve");
@@ -113,16 +147,33 @@ public final class EngineHolder {
         if (DebugLog.isEnabled()) {
             long openMs = (System.nanoTime() - t0) / 1_000_000L;
             long dataMs = (tData - t0) / 1_000_000L;
+            long profileMs = (tProfile - t0) / 1_000_000L;
+            long hintsMs = hintsNs / 1_000_000L;
+            long stageMs = stageNs / 1_000_000L;
+            long engineMs = engineNs / 1_000_000L;
+            DebugMetrics.observe("engine.cold_profile_ms", profileMs);
+            DebugMetrics.observe("engine.cold_hints_ms", hintsMs);
+            DebugMetrics.observe("engine.cold_stage_ms", stageMs);
+            DebugMetrics.observe("engine.cold_engine_ms", engineMs);
             DebugMetrics.observe("engine.cold_data_ms", dataMs);
             DebugMetrics.observe("engine.cold_open_ms", openMs);
             DebugLog.d(DebugLog.PERF_TAG, "EngineHolder open " + openMs + "ms data=" + dataMs + "ms"
-                    + " profile=" + res.active);
+                    + " profile=" + res.active
+                    + " profile_ms=" + profileMs
+                    + " hints_ms=" + hintsMs
+                    + " stage_ms=" + stageMs
+                    + " engine_ms=" + engineMs);
             DebugLog.session("engine.ready lang=" + created.lang()
                     + " mode=" + created.mode()
                     + " theme=" + created.theme().key
                     + " layout=" + created.layoutKey()
                     + " profile=" + res.active
                     + " flags=" + created.settings());
+        }
+        if (EngineData.stagesPublicFiles(res)) {
+            String activeLang = created.lang();
+            created.startContextModelWarmup(activeLang == null || activeLang.isEmpty()
+                    ? lang : activeLang);
         }
         return created;
     }
