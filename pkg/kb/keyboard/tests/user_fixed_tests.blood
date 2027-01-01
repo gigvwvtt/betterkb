@@ -162,6 +162,69 @@ test "side-flick delete and retype keeps the user spelling" {
     }
 }
 
+test "user-fixed word survives punctuation commit and retype" {
+    provide { std.sys.Host } {
+        let st = uf_settings(false)
+        let _ = st.set_bool("autocorrect_after_punctuation", true)
+        let k = kb.keyboard.load("fixtures/mini", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        uf_type_word(mut k, "превет")
+        let _ = kb.keyboard.tap_key(mut k, ".")
+        assert kb.keyboard.text_of(k) == "привет. "
+        assert k.has_autocorrect
+        uf_tap_backspace(mut k)
+        assert is_user_fixed(k, "превет")
+        kb.keyboard.side_flick(mut k, true)
+        assert kb.keyboard.text_of(k) == "привет"
+        kb.keyboard.side_flick(mut k, true)
+        assert kb.keyboard.text_of(k) == ""
+        uf_type_word(mut k, "превет")
+        let _ = kb.keyboard.tap_key(mut k, ".")
+        assert kb.keyboard.text_of(k) == "превет. "
+    }
+}
+
+test "reverted known and fuzzy spellings stay fixed after immediate retype" {
+    provide { std.sys.Host } {
+        let st = uf_settings(false)
+        let k = kb.keyboard.load("fixtures/mini", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        kb.keyboard.enable_log(mut k, .Debug, 4096)
+
+        uf_type_word(mut k, "веером")
+        uf_tap_space(mut k)
+        assert kb.keyboard.text_of(k) == "вечером "
+        assert kb.keyboard.toggle_current_word(mut k) == TOGGLE_REVERTED
+        assert kb.keyboard.text_of(k) == "веером "
+        assert is_user_fixed(k, "веером")
+        kb.keyboard.side_flick(mut k, true)
+        assert kb.keyboard.text_of(k) == ""
+        uf_type_word(mut k, "веером")
+        uf_tap_space(mut k)
+        assert kb.keyboard.text_of(k) == "веером "
+
+        kb.keyboard.set_text(mut k, "")
+        uf_type_word(mut k, "превет")
+        uf_tap_space(mut k)
+        assert kb.keyboard.text_of(k) == "привет "
+        assert kb.keyboard.toggle_current_word(mut k) == TOGGLE_REVERTED
+        assert kb.keyboard.text_of(k) == "превет "
+        assert is_user_fixed(k, "превет")
+        kb.keyboard.side_flick(mut k, true)
+        assert kb.keyboard.text_of(k) == ""
+        uf_type_word(mut k, "превет")
+        uf_tap_space(mut k)
+        assert kb.keyboard.text_of(k) == "превет "
+
+        let log = k.log.drain_text()
+        assert log.contains("typed=\"веером\"")
+        assert log.contains("typed=\"превет\"")
+        assert log.contains("gate=\"user_kept\"")
+    }
+}
+
 test "user-fixed fuzzy spelling wins over unknown-word correction" {
     provide { std.sys.Host } {
         let st = uf_settings(false)
