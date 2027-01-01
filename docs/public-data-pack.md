@@ -63,6 +63,24 @@ The morphology lexicon and rules stay in `data/open_morphology/`. Its manifest
 is referenced from `data/public/manifest.json` under `related` so the two
 packs share provenance without copying files.
 
+## Russian `е`/`ё` lookup normalization
+
+The public Russian frequency list stores the forms present in the pinned AOSP
+source, so some words exist only with `ё` (`зашёл`, `ещё`, `трёх`). The
+dictionary loader builds a deterministic alias map from those entries to their
+`е`-folded lookup key. Exact keys win, so `все` and `всё` stay distinct entries;
+an alias is skipped when an exact `е` entry already exists. Aliases never add
+entries, candidates, prefix buckets or frequencies to the dictionary.
+
+Russian `lookup`, `contains`, `word_count` and `is_common` use the exact key
+first, then the `ё` alias map, then a folded query fallback. Russian prefix
+matching compares `е` and `ё` as equivalent, so typing `заше`, `еще` or `трех`
+still finds the stored `зашёл`, `ещё` or `трёх`. This keeps e-spelled input
+known to autocorrect and next-word code without changing autocorrect policy,
+calibration thresholds or `user_fixed` decisions. `auto_yo` is unchanged: it
+still uses the optional RNW2 yo spelling map when a local model supplies one;
+the public profile does not rewrite the typed spelling in the buffer.
+
 ## Sources and licenses
 
 Every source is pinned by URL and revision and by the SHA-256 of its input
