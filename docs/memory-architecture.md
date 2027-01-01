@@ -407,28 +407,28 @@ Android check.
 
 ### Compact dictionary bench evidence
 
-Manual `bench.yml` run `53175108065` (`suite=engine`, `repeats=7`, `warmup=1`,
-`compare_ref=dev`) on commit `a7afbfc` measured the compact dictionary against
-the same-run `dev` baseline (`5387474`):
+Manual `bench.yml` run `53175913345` (`suite=engine`, `repeats=7`, `warmup=1`,
+`compare_ref=dev`) on commit `29e36bb` measured the compact dictionary against
+the same-run `dev` baseline (`0f527a1`):
 
 | Scenario | Metric | Compact current | `dev` baseline | Delta |
 |---|---|---:|---:|---:|
-| `dictionary_load_ru` | median load ms | 49.94 | 58.69 | -14.9% |
+| `dictionary_load_ru` | median load ms | 48.56 | 55.56 | -12.6% |
 | `dictionary_load_ru` | heap allocs/iter | 2,837 | 134,034 | -97.9% |
 | `dictionary_load_ru` | heap bytes/iter | 24,197,958 | 45,029,096 | -20,831,138 (-46.3%) |
-| `dictionary_load_ru` | RSS after load | 75,243,520 | 102,178,816 | -26,935,296 (-26.4%) |
-| `dictionary_load_en` | median load ms | 22.18 | 21.80 | +1.8% |
+| `dictionary_load_ru` | RSS after load | 75,202,560 | 102,178,816 | -26,976,256 (-26.4%) |
+| `dictionary_load_en` | median load ms | 20.35 | 20.25 | +0.5% |
 | `dictionary_load_en` | heap allocs/iter | 40 | 5,547 | -99.3% |
 | `dictionary_load_en` | heap bytes/iter | 13,886,192 | 24,547,622 | -10,661,430 (-43.4%) |
-| `dictionary_load_en` | RSS after load | 75,243,520 | 102,285,312 | -27,041,792 (-26.4%) |
+| `dictionary_load_en` | RSS after load | 75,202,560 | 102,285,312 | -27,082,752 (-26.5%) |
 
-A second run `53174813466` (`repeats=7`) on `7e43ce0` showed RU 37.27 vs
-43.86 ms and EN 16.29 vs 16.24 ms, so RU load is consistently faster and EN
-load stays at parity within runner noise. Fuzzy full scan improved to 0.889 ms
-from 1.133 ms (-21.5%), while the smallest fuzzy candidate query measured
-0.087 ms vs 0.058 ms because it now unpacks packed masks; prefix queries stayed
-in the 0.006-0.007 ms range. Device `dumpsys meminfo` remains an Android check
-outside this CI-only run.
+Earlier runs `53175108065` and `53174813466` showed RU load also faster
+(-14.9% and -15.0%) and EN load at parity (+1.8% and +0.3%), so RU load is
+consistently faster and EN load stays within runner noise. In the final run
+fuzzy candidate/10k/50k were +2.2% / -0.6% / -24.7% and prefix was -8.8%;
+full fuzzy scan ranged from -21.5% to +13.9% across runs, consistent with
+runner variance on a ~1 ms query. Device `dumpsys meminfo` remains an Android
+check outside this CI-only run.
 
 ## Verification gates
 
