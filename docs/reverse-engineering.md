@@ -135,13 +135,16 @@ word ids 1..40.
   `ModelBaseImpl::getEmoji`. `pkg/kb/emoji/ml_net.blood` implements the full forward
   pass in f64 (verified within 0.001 of a numpy reference); `emoji_net.mlmodel`
   is preserved unused.
-- Fonts: `assets/fonts/*` (14 FleksyFont files from `com.syntellia.fleksy.fonts.a`)
-  plus `Roboto-Bold.ttf`, `flicon.ttf`, `NotoColorEmojiCompat.ttf` — 17 files
-  copied to `data/fonts/` with SFNT magic/size checks.
-- Themes: `assets/themes.json` has 115 themes, `assets/fleksy-plain-themes.json`
-  has 51 (166 total); flattened to `data/themes.tsv` with extra metadata and
-  full JSON catalogs preserved in `data/theme_catalog/`. `chameleon.json` has 37
-  app colors (40 after merging the three existing open entries).
+- Fonts: APK `assets/fonts/*` had 14 FleksyFont files plus `Roboto-Bold.ttf`,
+  `flicon.ttf`, `NotoColorEmojiCompat.ttf` — 17 files in the historical
+  inventory. Current `data/fonts/` bundles 12 open-licensed fonts (Manrope
+  default) with SFNT magic/size checks and license texts in `data/licenses/fonts/`;
+  see `data/fonts/NOTICE.md`.
+- Themes: historical APK `assets/themes.json` had 115 themes and
+  `assets/fleksy-plain-themes.json` had 51 (166 total), with 40 chameleon
+  colors after merging open entries. The current tree replaces them with 15
+  generated open/original themes (`tools/gen_themes.py`) and an authored
+  8-entry chameleon table; licenses live in `data/licenses/themes/`.
 - Languages: `data/lang_packs.txt` actually lists 49 codes (not 48) — ar-AR,
   bg-BG, ca-ES, cs-CZ, da-DK, de-DE, el-GR, five en-* variants, five es-*
   variants, et-EE, eu-ES, fi-FI, two fr-*, gl-ES, he-IL, hr-HR, hu-HU, id-ID,

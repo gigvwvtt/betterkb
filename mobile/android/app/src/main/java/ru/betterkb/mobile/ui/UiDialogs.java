@@ -1,7 +1,11 @@
 package ru.betterkb.mobile.ui;
 
+import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
+import android.content.Intent;
+
+import ru.betterkb.mobile.CustomizationActivity;
 
 
 /** Stable entry point for keyboard dialogs, delegating to focused dialog classes. */
@@ -13,7 +17,9 @@ public final class UiDialogs {
     }
 
     public static void showThemes(Context c, KeyboardView kv) {
-        ThemePickerDialog.showThemes(c, kv);
+        Intent intent = new Intent(c, CustomizationActivity.class);
+        if (!(c instanceof Activity)) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        c.startActivity(intent);
     }
 
     public static void showEmoji(Context c, KeyboardView kv) {

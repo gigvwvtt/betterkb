@@ -33,7 +33,7 @@ test "multilingual helpers, fonts and emoji model are wired" {
         let de = match kb.languages.find_language(ls, "de") { .Some(l) => l, .None => { assert(false); return } }
         let lt = betterkb.layout_text(kb.layout.Layout.for_language(de))
         assert lt.contains("row: q w e r t z")
-        assert kb.fonts.all().len() == 17
+        assert kb.fonts.all().len() == 12
         let ed = kb.emoji_ml.load_dictionary("data/ml/emoji_dictionary.cereal")
         assert ed.is_some()
         let em = kb.emoji_ml.load_keywords("data/ml/emoji_keywords.cereal")
@@ -57,8 +57,8 @@ test "ideal trace and repl commands" {
         let _ = betterkb.repl_command(mut k, "type прив")
         let _ = betterkb.repl_command(mut k, "choose 0")
         assert kb.keyboard.text_of(k) == "Привет "
-        let r4 = betterkb.repl_command(mut k, "theme Midnight")
-        assert r4.0.contains("midnight")
+        let r4 = betterkb.repl_command(mut k, "theme graphite")
+        assert r4.0.contains("graphite")
         let r5 = betterkb.repl_command(mut k, "quit")
         assert r5.1
         let _ = (r1, r2, r3)

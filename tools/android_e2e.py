@@ -31,7 +31,7 @@ SETTINGS_TITLES = (
     ("Проверка ввода", "Input test"),
     ("Языки", "Languages"),
     ("Вид", "Appearance"),
-    ("Темы", "Themes"),
+    ("Настройка вида", "Customization"),
     ("Жесты", "Gestures"),
     ("Набор", "Typing"),
     ("Словарь", "Dictionary"),
@@ -860,10 +860,10 @@ def scenario_actions(kb, res, serial):
         time.sleep(0.8)
         root2 = ui_dump(serial=serial)
         joined2 = "\n".join((n.get("text") or "") for n in root2.iter("node"))
-        res.check("magic menu opens themes dialog",
-                  any(v in joined2 for v in ("Темы Fleksy (", "Fleksy themes (")))
-        res.check("themes grid has search field",
-                  any(v in joined2 for v in ("Поиск темы", "Search themes")))
+        res.check("magic menu opens customization screen",
+                  any(v in joined2 for v in ("Настройка вида", "Customization")))
+        res.check("customization screen shows live controls",
+                  any(v in joined2 for v in ("Тема", "Theme")))
         shell("input keyevent 4", serial=serial)
         time.sleep(0.3)
     else:

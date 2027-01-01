@@ -168,10 +168,11 @@ Python-инструменты (`tools/`):
 - `data/en_nwpv3.idx` — английская next-word модель из `context/nwpv3.idx`.
 - `data/languages.tsv` — реестр 49 кодов: тег, алфавит, раскладка, RTL,
   привязка к словарю.
-- `data/themes.tsv`, `data/chameleon.tsv`, `data/extensions.tsv`,
+- `data/themes.tsv` (генерируется `tools/gen_themes.py`), `data/chameleon.tsv`, `data/extensions.tsv`,
   `data/emoji_rules.tsv`, `data/emoji_keywords.tsv` — TSV-таблицы.
 - `data/ml/` — cereal-словари и f32-веса `emoji_net_weights.bin`.
-- `data/fonts/` — 17 шрифтов APK.
+- `data/fonts/` — 12 открытых шрифтов (Manrope по умолчанию, лицензии в `data/licenses/fonts/`).
+- `data/licenses/` — полные тексты лицензий шрифтов, тем и иконок.
 
 ### Как добавить данные в APK
 

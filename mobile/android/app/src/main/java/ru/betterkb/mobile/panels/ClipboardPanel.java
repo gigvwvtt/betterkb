@@ -76,7 +76,7 @@ public final class ClipboardPanel {
         float margin = 6f * density;
         float top = host.stripHeight() + 4f * density;
         float bottom = host.bottomRowTop() - 4f * density;
-        boolean pro = engine.flag("flag_clipboard_pro");
+        boolean pro = true;
         float headerH = 28f * density;
         int accent = PanelColors.accentBg(theme, surface, darkSurface);
         int btnBg = PanelColors.buttonBg(theme, surface, darkSurface);
@@ -231,7 +231,7 @@ public final class ClipboardPanel {
                     break;
                 }
             }
-            boolean pro = engine().flag("flag_clipboard_pro");
+            boolean pro = true;
             touch.kind = ClipboardPanelState.touchKind(true, pro,
                     pasteRect.contains(x, y), clearRect.contains(x, y), onCard, onPin);
             if (onCard) touch.index = cardIndex;
@@ -265,7 +265,7 @@ public final class ClipboardPanel {
         Engine engine = engine();
         if (host.panelMode() == PanelMode.CLIPBOARD) {
             List<Engine.ClipboardEntry> entries = engine.clipboardEntries();
-            boolean pro = engine.flag("flag_clipboard_pro");
+            boolean pro = true;
             if (kind == ClipboardPanelState.PASTE && !moved) {
                 pasteSystemClipboard();
             } else if (kind == ClipboardPanelState.CLEAR && !moved) {

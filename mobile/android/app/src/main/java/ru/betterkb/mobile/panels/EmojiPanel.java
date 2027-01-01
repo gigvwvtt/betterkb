@@ -2,7 +2,9 @@ package ru.betterkb.mobile.panels;
 
 import android.graphics.Canvas;
 
+import ru.betterkb.mobile.BuildConfig;
 import ru.betterkb.mobile.engine.Engine;
+import ru.betterkb.mobile.settings.FeaturePolicy;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -37,12 +39,17 @@ public final class EmojiPanel {
         if (catalog == null) catalog = EmojiCatalog.load(host.context());
     }
 
+    private String searchMode() {
+        return ready() ? FeaturePolicy.emojiSearchMode(engine().settings(), BuildConfig.DEBUG)
+                : FeaturePolicy.EMOJI_SEARCH_OFF;
+    }
+
     private boolean splitEnabled() {
-        return ready() && engine().flag("flag_emoji_search_split");
+        return FeaturePolicy.EMOJI_SEARCH_SPLIT.equals(searchMode());
     }
 
     private boolean rowEnabled() {
-        return ready() && engine().flag("flag_emoji_search_row") && !splitEnabled();
+        return FeaturePolicy.EMOJI_SEARCH_ROW.equals(searchMode());
     }
 
     boolean splitSearchActive() {

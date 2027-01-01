@@ -33,8 +33,18 @@
     <string name="one_handed_left">Left</string>
     <string name="one_handed_right">Right</string>
     <string name="keyboard_font_title">Keyboard font</string>
-    <string name="category_themes">Themes</string>
-    <string name="theme_title">Keyboard theme</string>
+    <string name="customization_title">Customization</string>
+    <string name="customization_summary">Theme, font, icons and keyboard size with live preview</string>
+    <string name="customization_done">Done</string>
+    <string name="customization_back">Back</string>
+    <string name="customization_preview_hint">Tap the keyboard to test typing…</string>
+    <string name="customization_theme_title">Theme</string>
+    <string name="customization_theme_counter">%1$d / %2$d</string>
+    <string name="customization_swipe_hint">Swipe the theme cards or preview to switch themes</string>
+    <string name="customization_icon_style_title">Icon style</string>
+    <string name="customization_icon_outline">Outline</string>
+    <string name="customization_icon_filled">Filled</string>
+    <string name="customization_selected">selected</string>
     <string name="category_gestures">Gestures</string>
     <string name="swipe_typing_title">Swipe typing</string>
     <string name="swipe_left_title">Swipe left deletes a word</string>
@@ -84,6 +94,8 @@
     <string name="vibrate_title">Key vibration</string>
     <string name="sound_volume_title">Key sound volume</string>
     <string name="sound_volume_summary">0–100%</string>
+    <string name="haptic_ticks_title">Haptic ticks</string>
+    <string name="haptic_ticks_summary">Short ticks on gestures, cursor steps and long press, plus duration</string>
     <string name="haptic_duration_title">Vibration duration</string>
     <string name="haptic_duration_summary">%1$d ms</string>
     <string name="category_quick_actions">Quick actions</string>
@@ -125,7 +137,7 @@
     <string name="feedback_incognito_on">Incognito on</string>
     <string name="feedback_incognito_off">Incognito off</string>
     <string name="themes_not_loaded">Themes not loaded</string>
-    <string name="themes_title">Fleksy themes (%1$d)</string>
+    <string name="themes_title">Themes (%1$d)</string>
     <string name="theme_search_hint">Search themes…</string>
     <string name="theme_applied">Theme: %1$s</string>
     <string name="emoji_category_face">Faces</string>
@@ -201,7 +213,7 @@
     <string name="candidate_popover_empty">No candidates</string>
 
     <!-- Debug-only e2e screen -->
-    <string name="debug_subtitle">Open Fleksy keyboard · Blood-powered engine</string>
+    <string name="debug_subtitle">betterkb keyboard · Blood-powered engine</string>
     <string name="debug_enable_keyboard">Enable keyboard</string>
     <string name="debug_pick_keyboard">Choose</string>
     <string name="debug_settings">Settings</string>
@@ -212,20 +224,4 @@
     <string name="debug_status_enabled">Keyboard enabled. Choose \"betterkb\" in the list</string>
     <string name="debug_status_disabled">Keyboard disabled. Tap \"Enable keyboard\"</string>
 
-    <!-- Feature flags -->
-    <string name="category_flags">Feature flags</string>
-    <string name="flag_clipboard_pro_title">Clipboard: pins, expiry, timestamps</string>
-    <string name="flag_clipboard_pro_summary">Pin clips (kept on clear and expiry), 24h expiry for unpinned, timestamps, swipe-left delete</string>
-    <string name="flag_candidate_popover_title">Candidate long-press popover</string>
-    <string name="flag_candidate_popover_summary">Long-press a suggestion for all candidates, remove/block and undo</string>
-    <string name="flag_one_handed_title">One-handed compact dock</string>
-    <string name="flag_one_handed_summary">Shrink the keyboard and snap it left or right from magic actions</string>
-    <string name="flag_incognito_title">Incognito and learned words manager</string>
-    <string name="flag_incognito_summary">Session incognito action pauses learning; learned words list and clear</string>
-    <string name="flag_emoji_search_split_title">Emoji search: split layout</string>
-    <string name="flag_emoji_search_split_summary">Experimental emoji search layout with a split result view</string>
-    <string name="flag_emoji_search_row_title">Emoji search: single row</string>
-    <string name="flag_emoji_search_row_summary">Show emoji search results in one horizontal row</string>
-    <string name="flag_haptic_ticks_title">Haptic ticks and duration</string>
-    <string name="flag_haptic_ticks_summary">Gesture ticks on cursor steps, swipe accept and long-press, plus duration</string>
 </resources>

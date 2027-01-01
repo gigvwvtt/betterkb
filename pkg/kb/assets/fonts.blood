@@ -1,37 +1,36 @@
 namespace kb.fonts
 
-/// Keyboard font registry extracted from Fleksy 11.2.1-3672-RU
-/// (`assets/fonts/*` plus `assets/NotoColorEmojiCompat.ttf`). Mirrors the
-/// `com.syntellia.fleksy.fonts.a` (FleksyFont) enum: key, display name, asset
-/// file and exact byte size from the APK.
+/// Bundled open-licensed keyboard fonts. Every file carries its license text in
+/// `data/licenses/fonts/` and provenance in `data/fonts/NOTICE.md`.
+/// `selectable` is true only for fonts with Latin and Cyrillic coverage needed
+/// by the RU/EN keyboard (Manrope, Roboto, Fira Sans, Montserrat, Oswald).
 pub struct Font {
     pub key: str,
     pub name: str,
     pub file: str,
     pub bytes: u64,
+    pub selectable: bool,
 }
 
-/// All bundled fonts: the 14 FleksyFont entries followed by 3 extras
-/// (Roboto-Bold, flicon, NotoColorEmojiCompat).
+pub fn default_file() -> str {
+    "Manrope-Medium.ttf"
+}
+
+/// All bundled fonts, default Manrope Medium first.
 pub fn all() -> Vec<Font> {
     [
-        Font { key: "SETTINGS", name: "Settings", file: "fliconsettings.ttf", bytes: 8768 },
-        Font { key: "GILROY_BOLD", name: "Gilroy-Bold", file: "Gilroy-Bold.otf", bytes: 55376 },
-        Font { key: "GILROY_SEMIBOLD", name: "Gilroy-Semibold", file: "Gilroy-SemiBold.otf", bytes: 55212 },
-        Font { key: "GILROY_MEDIUM", name: "Gilroy-Medium", file: "Gilroy-Medium.ttf", bytes: 119396 },
-        Font { key: "ROBOTO_LIGHT", name: "Roboto-Light", file: "Roboto-Light.ttf", bytes: 162420 },
-        Font { key: "ROBOTO_REGULAR", name: "Roboto-Regular", file: "Roboto-Regular.ttf", bytes: 171272 },
-        Font { key: "ROBOTO_MEDIUM", name: "Roboto-Medium", file: "Roboto-Medium.ttf", bytes: 171656 },
-        Font { key: "FIRA_SANS", name: "FiraSans", file: "FiraSans-Regular.ttf", bytes: 440560 },
-        Font { key: "HELVETICA_NEUE", name: "HelveticaNeue", file: "HelveticaNeue.ttf", bytes: 630836 },
-        Font { key: "MONTSERRAT", name: "Montserrat", file: "Montserrat-Regular.ttf", bytes: 245708 },
-        Font { key: "OSWALD", name: "Oswald", file: "Oswald-Regular.ttf", bytes: 91400 },
-        Font { key: "TITILLIUM", name: "Titillium", file: "TitilliumWeb-Regular.ttf", bytes: 57392 },
-        Font { key: "ZILLA_SLAB", name: "ZillaSlab", file: "ZillaSlab-Medium.ttf", bytes: 242968 },
-        Font { key: "BADGES", name: "Badges", file: "flbadges.ttf", bytes: 17884 },
-        Font { key: "ROBOTO_BOLD", name: "Roboto-Bold", file: "Roboto-Bold.ttf", bytes: 170348 },
-        Font { key: "FLICON", name: "Flicon", file: "flicon.ttf", bytes: 67808 },
-        Font { key: "NOTO_COLOR_EMOJI", name: "NotoColorEmoji", file: "NotoColorEmojiCompat.ttf", bytes: 10236828 },
+        Font { key: "MANROPE_MEDIUM", name: "Manrope Medium", file: "Manrope-Medium.ttf", bytes: 144696, selectable: true },
+        Font { key: "MANROPE_SEMIBOLD", name: "Manrope SemiBold", file: "Manrope-SemiBold.ttf", bytes: 145104, selectable: true },
+        Font { key: "MANROPE_BOLD", name: "Manrope Bold", file: "Manrope-Bold.ttf", bytes: 146104, selectable: true },
+        Font { key: "ROBOTO_LIGHT", name: "Roboto Light", file: "Roboto-Light.ttf", bytes: 162420, selectable: true },
+        Font { key: "ROBOTO_REGULAR", name: "Roboto Regular", file: "Roboto-Regular.ttf", bytes: 171272, selectable: true },
+        Font { key: "ROBOTO_MEDIUM", name: "Roboto Medium", file: "Roboto-Medium.ttf", bytes: 171656, selectable: true },
+        Font { key: "ROBOTO_BOLD", name: "Roboto Bold", file: "Roboto-Bold.ttf", bytes: 170348, selectable: true },
+        Font { key: "FIRA_SANS", name: "Fira Sans", file: "FiraSans-Regular.ttf", bytes: 440560, selectable: true },
+        Font { key: "MONTSERRAT", name: "Montserrat", file: "Montserrat-Regular.ttf", bytes: 245708, selectable: true },
+        Font { key: "OSWALD", name: "Oswald", file: "Oswald-Regular.ttf", bytes: 91400, selectable: true },
+        Font { key: "TITILLIUM", name: "Titillium Web", file: "TitilliumWeb-Regular.ttf", bytes: 57392, selectable: false },
+        Font { key: "ZILLA_SLAB", name: "Zilla Slab", file: "ZillaSlab-Medium.ttf", bytes: 242968, selectable: false },
     ]
 }
 
@@ -56,6 +55,27 @@ pub fn find_by_key(key: str) -> Option<Font> {
 pub fn find_by_file(file: str) -> Option<Font> {
     for f in all() {
         if f.file == file {
+            return .Some(f.clone())
+        }
+    }
+    .None
+}
+
+pub fn selectable() -> Vec<Font> {
+    let out: Vec<Font> = []
+    for f in all() {
+        if f.selectable {
+            out.push(f.clone())
+        }
+    }
+    out
+}
+
+/// Resolve a persisted preference to a selectable font, falling back to the
+/// default Manrope Medium for removed or unknown values.
+pub fn find_selectable(file_or_name: str) -> Option<Font> {
+    for f in all() {
+        if f.selectable && (f.file == file_or_name || f.name == file_or_name || f.key == file_or_name) {
             return .Some(f.clone())
         }
     }
@@ -87,10 +107,12 @@ pub fn has_sfnt_magic(data: Vec<u8>) -> bool {
     false
 }
 
-test "font registry matches APK files, sizes and SFNT magic" {
+test "font registry matches open files, sizes and SFNT magic" {
     provide { std.sys.Host } {
         let fonts = kb.fonts.all()
-        assert fonts.len() == 17
+        assert fonts.len() == 12
+        assert kb.fonts.default_file() == "Manrope-Medium.ttf"
+        assert kb.fonts.selectable().len() == 10
         let seen: Set<str> = Set.new()
         for f in fonts {
             assert !f.key.is_empty() && !f.name.is_empty() && !f.file.is_empty()
@@ -102,17 +124,24 @@ test "font registry matches APK files, sizes and SFNT magic" {
             assert data.len() > 0
             assert kb.fonts.has_sfnt_magic(data)
         }
-        let settings = match kb.fonts.find_by_name("Settings") { .Some(x) => x, .None => { assert(false); return } }
-        assert kb.fonts.asset_path("data", settings) == "data/fonts/fliconsettings.ttf"
-        assert settings.key == "SETTINGS" && settings.file == "fliconsettings.ttf" && settings.bytes == 8768
-        let fira = match kb.fonts.find_by_name("FiraSans") { .Some(x) => x, .None => { assert(false); return } }
+        let manrope = match kb.fonts.find_by_name("Manrope Medium") { .Some(x) => x, .None => { assert(false); return } }
+        assert manrope.key == "MANROPE_MEDIUM" && manrope.file == "Manrope-Medium.ttf" && manrope.selectable
+        assert manrope.bytes == 144696
+        let fira = match kb.fonts.find_by_name("Fira Sans") { .Some(x) => x, .None => { assert(false); return } }
         assert fira.key == "FIRA_SANS" && fira.file == "FiraSans-Regular.ttf" && fira.bytes == 440560
-        let gilroy = match kb.fonts.find_by_name("Gilroy-Semibold") { .Some(x) => x, .None => { assert(false); return } }
-        assert gilroy.key == "GILROY_SEMIBOLD" && gilroy.file == "Gilroy-SemiBold.otf"
+        let gilroy = kb.fonts.find_by_name("Gilroy-Medium")
+        assert gilroy is .None
+        assert kb.fonts.find_by_file("Gilroy-Medium.ttf") is .None
         assert kb.fonts.find_by_name("NoSuchFont") is .None
-        let noto = match kb.fonts.find_by_key("NOTO_COLOR_EMOJI") { .Some(x) => x, .None => { assert(false); return } }
-        assert noto.file == "NotoColorEmojiCompat.ttf" && noto.bytes == 10236828
+        let zilla = match kb.fonts.find_by_key("ZILLA_SLAB") { .Some(x) => x, .None => { assert(false); return } }
+        assert !zilla.selectable
         let roboto_bold = match kb.fonts.find_by_file("Roboto-Bold.ttf") { .Some(x) => x, .None => { assert(false); return } }
-        assert roboto_bold.key == "ROBOTO_BOLD" && roboto_bold.name == "Roboto-Bold"
+        assert roboto_bold.key == "ROBOTO_BOLD" && roboto_bold.name == "Roboto Bold" && roboto_bold.selectable
+        assert kb.fonts.find_selectable("Gilroy-Medium.ttf") is .None
+        let default_font = match kb.fonts.find_selectable(kb.fonts.default_file()) { .Some(x) => x, .None => { assert(false); return } }
+        assert default_font.file == "Manrope-Medium.ttf"
+        let resolved = match kb.fonts.find_selectable("Roboto-Medium.ttf") { .Some(x) => x, .None => { assert(false); return } }
+        assert resolved.file == "Roboto-Medium.ttf"
+        assert kb.fonts.find_selectable("ZillaSlab-Medium.ttf") is .None
     }
 }

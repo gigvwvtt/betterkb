@@ -46,7 +46,7 @@ final class ClipboardDialog {
         title.setTextSize(18f);
         root.addView(title);
 
-        boolean pro = e.flag("flag_clipboard_pro");
+        boolean pro = true;
         if (pro) {
             TextView hint = new TextView(c);
             hint.setText(R.string.clipboard_swipe_hint);
@@ -184,8 +184,7 @@ final class ClipboardDialog {
         TextView clear = button(c, c.getString(R.string.clipboard_clear), buttonBg(t),
                 buttonFg(t));
         clear.setOnClickListener(v -> {
-            if (e.flag("flag_clipboard_pro")) e.clipboardClearUnpinned();
-            else e.clipboardClear();
+            e.clipboardClearUnpinned();
             dialog.dismiss();
         });
         row.addView(clear, wrapParams(c, 8));

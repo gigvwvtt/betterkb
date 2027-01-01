@@ -64,10 +64,10 @@ itself, so `openLink` support is not required.
 |---|---|---|
 | `smoke.yaml` | `smoke`, `pilot` | Open debug screen, wait for engine summary, assert debug field/keyboard/controls. |
 | `typing_candidates.yaml` | `typing`, `candidates`, `pilot` | Tap `прив` on the RU canvas keyboard, tap the center candidate, flick the candidate strip, verify `debug_edit_text`, clear and reset defaults. |
-| `emoji_panels.yaml` | `emoji`, `panels`, `pilot` | Insert from category grid, split search and row search under `flag_emoji_search_split` / `flag_emoji_search_row`, verify panel state, screenshots, restore flags. |
-| `clipboard.yaml` | `clipboard`, `panels`, `pilot` | Seed clips, pin and insert a clip with `flag_clipboard_pro`, swipe-delete a card, assert clip counts, clear clips and restore. |
-| `quick_actions_settings.yaml` | `quick-actions`, `settings`, `pilot` | Toggle one-handed and incognito flags, language, size, side, slide modifiers and incognito setting; assert summary changes; open/close quick actions overlay; reset defaults. |
-| `candidates_popover.yaml` | `candidates`, `popover`, `pilot` | Type via `inputText`, enable `flag_candidate_popover`, open the debug popover control, choose a candidate, assert field text, restore. |
+| `emoji_panels.yaml` | `emoji`, `panels`, `pilot` | Insert from category grid, compare split and row search debug experiments (`flag_emoji_search_split` / `flag_emoji_search_row`, debug builds only), verify panel state, screenshots, restore flags. |
+| `clipboard.yaml` | `clipboard`, `panels`, `pilot` | Seed clips, pin and insert a clip (stable always-on behavior), swipe-delete a card, assert clip counts, clear clips and restore. |
+| `quick_actions_settings.yaml` | `quick-actions`, `settings`, `pilot` | Change language, size, stable one-handed side, slide modifiers and incognito setting; assert summary changes; open/close quick actions overlay; reset defaults. |
+| `candidates_popover.yaml` | `candidates`, `popover`, `pilot` | Type via `inputText`, open the debug popover control (stable always-on popover), choose a candidate, assert field text, restore. |
 
 Each flow starts from `Reset defaults` and ends with a reset (plus field/clip
 cleanup) so the flows do not depend on each other. The wrapper additionally

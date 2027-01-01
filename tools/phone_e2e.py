@@ -362,7 +362,7 @@ def self_test():
     assert device_state(FakeAdb()) == "device"
 
     with tempfile.TemporaryDirectory() as tmp:
-        prefs = b'<?xml version="1.0" encoding="utf-8"?><map><string name="theme">Midnight</string></map>\n'
+        prefs = b'<?xml version="1.0" encoding="utf-8"?><map><string name="theme">fresh</string></map>\n'
         state = b"setting auto_correct=true\n"
         adb = FakeAdb({
             "shared_prefs/betterkb_ui.xml": prefs,

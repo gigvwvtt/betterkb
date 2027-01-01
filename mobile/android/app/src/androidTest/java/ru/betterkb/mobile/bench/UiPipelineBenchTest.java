@@ -31,13 +31,8 @@ import ru.betterkb.mobile.ui.KeyboardView;
 @RunWith(AndroidJUnit4.class)
 public class UiPipelineBenchTest {
     private static final String[] FLAGS = {
-            "flag_clipboard_pro",
-            "flag_candidate_popover",
-            "flag_one_handed",
-            "flag_incognito",
             "flag_emoji_search_split",
             "flag_emoji_search_row",
-            "flag_haptic_ticks",
     };
     private static final int DRAW_WARMUP = 5;
     private static final int DRAW_ITERS = 100;
@@ -252,8 +247,6 @@ public class UiPipelineBenchTest {
 
     private void runOneHandedDrawScenario() {
         onMain(() -> {
-            Engine engine = view.engine();
-            engine.setSetting("flag_one_handed", true);
             view.setOneHandedSide("left");
             view.syncFromEngine();
             Bitmap bitmap = Bitmap.createBitmap(view.getWidth(), view.getHeight(), Bitmap.Config.ARGB_8888);
@@ -262,7 +255,6 @@ public class UiPipelineBenchTest {
                     () -> view.draw(canvas));
             bitmap.recycle();
             view.setOneHandedSide("off");
-            engine.setSetting("flag_one_handed", false);
             view.syncFromEngine();
         });
     }

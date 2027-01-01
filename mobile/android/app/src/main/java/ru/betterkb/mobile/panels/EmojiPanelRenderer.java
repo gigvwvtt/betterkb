@@ -9,6 +9,7 @@ import ru.betterkb.mobile.R;
 import ru.betterkb.mobile.engine.Engine;
 import ru.betterkb.mobile.theme.ThemeRoles;
 import ru.betterkb.mobile.ui.KeyboardCanvas;
+import ru.betterkb.mobile.ui.KeyboardIcons;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -286,11 +287,16 @@ final class EmojiPanelRenderer {
             boolean last = i == 2;
             kit.fill.setColor(last ? btnBg : kbBg);
             canvas.drawRoundRect(r, 6f * kit.density, 6f * kit.density, kit.fill);
-            kit.textPaint.setTypeface(last ? kit.iconFont : kit.keyFont);
-            kit.textPaint.setTextSize(last ? 18f * kit.density : 13f * kit.density);
-            kit.textPaint.setTextAlign(Paint.Align.CENTER);
-            kit.textPaint.setColor(last ? btnFg : kbFg);
-            kit.drawCentered(canvas, label, r.centerX(), r.centerY(), kit.textPaint);
+            if (last) {
+                kit.drawIcon(canvas, KeyboardIcons.BACKSPACE, r.centerX(), r.centerY(),
+                        20f * kit.density, btnFg);
+            } else {
+                kit.textPaint.setTypeface(kit.keyFont);
+                kit.textPaint.setTextSize(13f * kit.density);
+                kit.textPaint.setTextAlign(Paint.Align.CENTER);
+                kit.textPaint.setColor(kbFg);
+                kit.drawCentered(canvas, label, r.centerX(), r.centerY(), kit.textPaint);
+            }
             x += w;
         }
         kit.textPaint.setAlpha(255);

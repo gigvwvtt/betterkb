@@ -88,7 +88,6 @@ class TwoFingerMotionTest {
         harness.withView { view ->
             view.setOneHandedSide("off")
         }
-        harness.setFlag("flag_one_handed", true)
         harness.waitUntil("one-handed flag active with side off") {
             harness.oneHandedSide() == "off"
         }

@@ -18,16 +18,6 @@ tags:
     id: debug_edit_text
     text: "прив"
 
-- runFlow: subflows/scroll_to_top.yaml
-- tapOn:
-    id: debug_flag_candidate_popover
-- assertVisible:
-    id: debug_flag_candidate_popover
-    checked: true
-- assertVisible:
-    id: debug_state_summary
-    text: "(?s).*flags: candidate_popover.*"
-
 - runFlow:
     file: subflows/tap_action.yaml
     env:

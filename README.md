@@ -4,13 +4,13 @@
 > набор, автокоррекция, предсказания слов и следующего слова, свайп-набор (полный
 > порт `RussianSwipeCompact`), ранжирование кандидатов, редактор с undo/redo,
 > буфер обмена, эмодзи, темы, расширения, лаунчер, офлайн-политика, а также
-> проприетарные ассеты из APK: 17 шрифтов, 166 тем (115 + 51), FLsa-архивы `.jet`
+> открытые шрифты (Manrope и др.), 15 открытых/оригинальных тем, FLsa-архивы `.jet`
 > (оказались не зашифрованы), английская next-word модель `nwpv3.idx`, веса и
 > инференс эмодзи-нейросети (`emoji_net.pt`), словари `.cereal` и все 49 кодов
 > языков из `lang_packs.txt` с открытыми частотными словарями FrequencyWords.
 > Android-приложение работает на этом движке через JNI: IME-сервис
 > `BetterKbService`, настройки Material3 `SettingsActivity`, жесты Fleksy,
-> темы, словарь с экспортом/импортом. **Не перенесены** Material You
+> темы с отдельным экраном настройки вида и живым превью, словарь с экспортом/импортом. **Не перенесены** Material You
 > (динамические цвета ОС), Play Billing, Firebase/аналитика, облачный магазин,
 > обход нативных DAWG-словарей и нейросетевой свайп; проприетарные `.jet`-паки
 > для остальных 47 языков не входили в APK (грузились из облака) и заменены
@@ -53,8 +53,8 @@ blood run -- layout ru
 blood run -- layout de-DE        # раскладка любого из 49 языков
 blood run -- dict de der         # открытый словарь FrequencyWords
 blood run -- languages           # все 49 кодов языков
-blood run -- fonts               # 17 шрифтов из APK
-blood run -- theme TValentine    # любая из 166 тем APK
+blood run -- fonts               # открытые шрифты (Manrope по умолчанию)
+blood run -- theme "Catppuccin Mocha"  # любая из 15 открытых тем
 blood run -- emoji-ml birthday   # инференс emoji_net (TorchScript веса)
 blood run -- emoji-keywords justice
 blood run -- emoji heart
@@ -75,8 +75,9 @@ blood build -o ..\..\build\betterkb.exe
 `SettingsActivity` в качестве единственного экрана и точки входа лаунчера.
 Debug-вариант дополнительно содержит `DebugActivity` для `tools/android_e2e.py`.
 Возможности: раскладки RU/EN, набор, автокоррекция, строка кандидатов,
-next-word с ленивой загрузкой моделей, свайп-набор, темы сеткой с поиском
-(166 тем), вертикальные флики Fleksy, свайп-вверх по словарю, двухпальцевые
+next-word с ленивой загрузкой моделей, свайп-набор, экран «Настройка вида»
+с живым превью клавиатуры (15 тем, открытые шрифты, контурные/залитые иконки,
+размер), вертикальные флики Fleksy, свайп-вверх по словарю, двухпальцевые
 жесты, настройки Material3 с поиском, словарь с экспортом/импортом, звук и
 громкость, accessibility-сводка. Логика ввода в Blood-движке
 `libbetterkb_core.so` через JNI; Java-слой отвечает за отрисовку, настройки и
@@ -134,8 +135,8 @@ text: Привет. |
 | `pkg/kb/swipe/` | `geometry.blood`: ресемплинг, deviation и aligned distance. `gesture.blood`: `SwipeLayout` и `Trace`. `shape.blood`: форма слова и ошибка жеста. `matcher.blood`: кандидаты, эндпойнт-бакеты и recovery. `ranking.blood`: `WaveSwipeRank`, выбор и revert |
 | `pkg/kb/nextword/` | `nextword.blood`: RNW2 (`ru_next_words.bin`) и `NextModel`; `nextword_predict.blood`: контекст и предсказание; `nextword_learned.blood`: learned-пары и `NextWords`. `en_next.blood`: английская модель `context/nwpv3.idx` |
 | `pkg/kb/emoji/` | `emoji.blood`: `WaveEmoji` и поиск по ключевым словам. `ml_data.blood`: `.cereal`-словари и vocab. `ml_net.blood`: веса `emoji_net` и инференс GRU/Linear |
-| `pkg/kb/config/` | `settings.blood`, `themes.blood`, `extensions.blood`, `persist.blood`, `launcher.blood`, `privacy.blood`: ключи и дефолты настроек, 166 тем и chameleon-цвета, расширения, формат `state.txt`, лаунчер, офлайн-политика |
-| `pkg/kb/assets/` | `jet.blood`: парсер FLsa `.jet`-архивов. `fonts.blood`: 17 шрифтов APK. `languages.blood`: 49 кодов языков, алфавиты, RTL и словари |
+| `pkg/kb/config/` | `settings.blood`, `themes.blood`, `extensions.blood`, `persist.blood`, `launcher.blood`, `privacy.blood`: ключи и дефолты настроек, 15 открытых тем и chameleon-цвета, расширения, формат `state.txt`, лаунчер, офлайн-политика |
+| `pkg/kb/assets/` | `jet.blood`: парсер FLsa `.jet`-архивов. `fonts.blood`: 12 открытых шрифтов. `languages.blood`: 49 кодов языков, алфавиты, RTL и словари |
 | `pkg/kb/editor/` | `editor.blood`: буфер, вставка/удаление, курсор и выделение; `editor_ops.blood`: undo/redo с коалесценцией `WaveHistory`, word-delete, trackpad, range replace и буфер; `clipboard.blood`: история буфера `WaveClipboard` (10 записей, pin, expiry) |
 | `pkg/kb/keyboard/` | Интеграция `Keyboard`: `state.blood` (типы, поля, раскладка), `input_policy.blood` (InputType, caps/shift/регистр), `loading.blood` (FS и `state`), `candidates.blood` и `prediction.blood` (строка кандидатов и next-word), `context_fix.blood`, `previous_word.blood`, `typing.blood` (тапы, пробел, double-space), `autocorrect.blood` (замена слова), `editing.blood` (backspace/enter, undo/redo, курсор, синхронизация текста), `gestures.blood` (свайп и флики), `picker.blood` (выбор и цикл кандидатов), `dictionary_ops.blood` (словарь и блокировки), `learning.blood`, `clipboard.blood`, `preferences.blood`. Тесты в `tests/` |
 | `app/betterkb/` | `main.blood`: точка входа CLI. `cli/runtime.blood`: `BETTERKB_DATA`, загрузка клавиатуры, словари. `cli/commands.blood`: диспетчер; `cli/dict_commands.blood` и `cli/catalog_commands.blood`: обработчики команд. `cli/repl.blood`: REPL. `cli/bench.blood` и `cli/bench_interaction.blood`: сценарии и команда `bench`. `cli/render.blood`: текст статуса, help и раскладок. `cli/simulation.blood`: `type_text` и `ideal_trace`. Тесты в `tests/` |
@@ -160,10 +161,13 @@ text: Привет. |
 - `data/ml/` — `emoji_dictionary.cereal`, `emoji_keywords.cereal`,
   `emoji_net.pt`, `emoji_net.mlmodel`, `main_char_dictionary.txt` из en-US `.jet`,
   а также извлечённые f32-веса `emoji_net_weights.bin`.
-- `data/fonts/` — 17 шрифтов из APK (`assets/fonts/*` + `NotoColorEmojiCompat.ttf`),
-  происхождение и лицензионный статус — в `data/fonts/NOTICE.md`.
-- `data/themes.tsv` (166 тем), `data/theme_catalog/themes.json` и
-  `fleksy-plain-themes.json`, `data/chameleon.tsv` (40 приложений) — из APK.
+- `data/fonts/` — 12 открытых шрифтов (Manrope по умолчанию, Roboto, Fira Sans,
+  Montserrat, Oswald, Titillium Web, Zilla Slab); происхождение, лицензии и
+  SHA-256 — в `data/fonts/NOTICE.md` и `data/licenses/fonts/`.
+- `data/themes.tsv` (15 открытых/оригинальных тем, генератор `tools/gen_themes.py`),
+  `data/chameleon.tsv` / `data/chameleon.json` (авторская таблица) — лицензии в
+  `data/licenses/themes/`; иконки клавиатуры — Material Icons (Apache-2.0,
+  `data/licenses/icons/`, генератор `tools/gen_icons.py`).
 - `data/languages.tsv` + `data/dicts/` — реестр 49 кодов из APK и 38 открытых
   словарей [hermitdave/FrequencyWords](https://github.com/hermitdave/FrequencyWords)
   (CC BY-SA 4.0, см. `data/dicts/NOTICE.md`); для en-* используется `data/en_50k.txt`,

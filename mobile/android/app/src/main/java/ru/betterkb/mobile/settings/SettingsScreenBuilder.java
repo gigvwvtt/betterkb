@@ -16,6 +16,7 @@ import androidx.preference.PreferenceGroup;
 import androidx.preference.PreferenceScreen;
 import androidx.preference.SeekBarPreference;
 
+import ru.betterkb.mobile.CustomizationActivity;
 import ru.betterkb.mobile.R;
 import ru.betterkb.mobile.engine.Engine;
 import ru.betterkb.mobile.logging.DebugLog;
@@ -71,13 +72,11 @@ public final class SettingsScreenBuilder {
 
         buildLanguage(screen);
         buildLook(screen);
-        buildThemes(screen);
         buildGestures(screen);
         buildTyping(screen);
         buildDictionary(screen);
         buildSound(screen);
         buildQuickActions(screen);
-        buildFeatureFlags(screen);
     }
 
     private void buildKeyboard(PreferenceScreen screen) {
@@ -152,15 +151,32 @@ public final class SettingsScreenBuilder {
     private void buildLook(PreferenceScreen screen) {
         PreferenceCategory cat = category(screen, "category_look",
                 context.getString(R.string.category_look));
-        final ListPreference size = listPreference(cat, "keyboard_size",
-                context.getString(R.string.keyboard_size_title),
-                KeyboardSize.KEYS, KeyboardSize.KEYS,
-                KeyboardSize.normalize(prefs.getString("keyboard_size", "M")));
-        size.setOnPreferenceChangeListener((p, v) -> {
-            String key = String.valueOf(v);
-            prefs.edit().putString("keyboard_size", key).apply();
-            ((ListPreference) p).setValue(key);
-            logSettingChange("keyboard_size", key);
+        Preference customization = new Preference(context);
+        customization.setKey("open_customization");
+        customization.setTitle(R.string.customization_title);
+        customization.setSummary(R.string.customization_summary);
+        customization.setPersistent(false);
+        customization.setLayoutResource(R.layout.pref_nav);
+        customization.setOnPreferenceClickListener(p -> {
+            context.startActivity(new Intent(context, CustomizationActivity.class));
+            return true;
+        });
+        cat.addPreference(customization);
+
+        String curSide = prefs.getString("one_handed_side", "off");
+        if (!"left".equals(curSide) && !"right".equals(curSide)) curSide = "off";
+        final ListPreference oneHanded = listPreference(cat, "one_handed_side",
+                context.getString(R.string.one_handed_side_title),
+                new String[]{context.getString(R.string.one_handed_full),
+                        context.getString(R.string.one_handed_left),
+                        context.getString(R.string.one_handed_right)},
+                new String[]{"off", "left", "right"}, curSide);
+        oneHanded.setOnPreferenceChangeListener((p, v) -> {
+            String side = String.valueOf(v);
+            if (!"left".equals(side) && !"right".equals(side)) side = "off";
+            prefs.edit().putString("one_handed_side", side).apply();
+            ((ListPreference) p).setValue(side);
+            logSettingChange("one_handed_side", side);
             host.notifyService();
             return true;
         });
@@ -189,68 +205,6 @@ public final class SettingsScreenBuilder {
             prefs.edit().putBoolean("boxed_keys", Boolean.TRUE.equals(v)).apply();
             logSettingChange("boxed_keys", Boolean.TRUE.equals(v));
             host.notifyService();
-            return true;
-        });
-
-        if (engine.flag("flag_one_handed")) {
-            String curSide = prefs.getString("one_handed_side", "off");
-            if (!"left".equals(curSide) && !"right".equals(curSide)) curSide = "off";
-            final ListPreference oneHanded = listPreference(cat, "one_handed_side",
-                    context.getString(R.string.one_handed_side_title),
-                    new String[]{context.getString(R.string.one_handed_full),
-                            context.getString(R.string.one_handed_left),
-                            context.getString(R.string.one_handed_right)},
-                    new String[]{"off", "left", "right"}, curSide);
-            oneHanded.setOnPreferenceChangeListener((p, v) -> {
-                String side = String.valueOf(v);
-                if (!"left".equals(side) && !"right".equals(side)) side = "off";
-                prefs.edit().putString("one_handed_side", side).apply();
-                ((ListPreference) p).setValue(side);
-                logSettingChange("one_handed_side", side);
-                host.notifyService();
-                return true;
-            });
-        }
-
-        String[] fontNames = {"Gilroy Medium", "Gilroy Bold", "Roboto Medium", "Roboto Regular",
-                "Fira Sans", "Montserrat", "Oswald", "Titillium Web", "Zilla Slab"};
-        String[] fontValues = {"Gilroy-Medium.ttf", "Gilroy-Bold.otf", "Roboto-Medium.ttf",
-                "Roboto-Regular.ttf", "FiraSans-Regular.ttf", "Montserrat-Regular.ttf",
-                "Oswald-Regular.ttf", "TitilliumWeb-Regular.ttf", "ZillaSlab-Medium.ttf"};
-        final ListPreference font = listPreference(cat, "keyboard_font",
-                context.getString(R.string.keyboard_font_title), fontNames, fontValues,
-                prefs.getString("keyboard_font", "Gilroy-Medium.ttf"));
-        font.setOnPreferenceChangeListener((p, v) -> {
-            String file = String.valueOf(v);
-            prefs.edit().putString("keyboard_font", file).apply();
-            ((ListPreference) p).setValue(file);
-            logSettingChange("keyboard_font", file);
-            host.notifyService();
-            return true;
-        });
-    }
-
-    private void buildThemes(PreferenceScreen screen) {
-        PreferenceCategory cat = category(screen, "category_themes",
-                context.getString(R.string.category_themes));
-        List<Engine.Theme> list = engine.themes();
-        String[] names = new String[list.size()];
-        String[] values = new String[list.size()];
-        for (int i = 0; i < list.size(); i++) {
-            names[i] = list.get(i).name;
-            values[i] = list.get(i).key;
-        }
-        final ListPreference themes = listPreference(cat, "theme",
-                context.getString(R.string.theme_title), names, values, engine.theme().key);
-        themes.setOnPreferenceChangeListener((p, v) -> {
-            String key = String.valueOf(v);
-            if (engine.setTheme(key)) {
-                prefs.edit().putString("theme", key).apply();
-                engine.flushState();
-                ((ListPreference) p).setValue(key);
-                logSettingChange("theme", key);
-                host.notifyService();
-            }
             return true;
         });
     }
@@ -298,22 +252,20 @@ public final class SettingsScreenBuilder {
         addEngineToggle(cat, "smart_space", context.getString(R.string.smart_space_title));
         addEngineToggle(cat, "backspace_undo_autocorrection",
                 context.getString(R.string.backspace_undo_title));
-        if (engine.flag("flag_incognito")) {
-            CheckBoxPreference incognito = checkbox(cat, "incognito",
-                    context.getString(R.string.incognito_title), engine.incognito());
-            incognito.setSummary(R.string.incognito_summary);
-            incognito.setOnPreferenceChangeListener((p, v) -> {
-                boolean on = Boolean.TRUE.equals(v);
-                engine.setIncognito(on);
-                engine.flushState();
-                logSettingChange("incognito", on);
-                host.notifyService();
-                host.toast(context.getString(on
-                        ? R.string.feedback_incognito_on
-                        : R.string.feedback_incognito_off));
-                return true;
-            });
-        }
+        CheckBoxPreference incognito = checkbox(cat, "incognito",
+                context.getString(R.string.incognito_title), engine.incognito());
+        incognito.setSummary(R.string.incognito_summary);
+        incognito.setOnPreferenceChangeListener((p, v) -> {
+            boolean on = Boolean.TRUE.equals(v);
+            engine.setIncognito(on);
+            engine.flushState();
+            logSettingChange("incognito", on);
+            host.notifyService();
+            host.toast(context.getString(on
+                    ? R.string.feedback_incognito_on
+                    : R.string.feedback_incognito_off));
+            return true;
+        });
     }
 
     private void buildDictionary(PreferenceScreen screen) {
@@ -399,42 +351,6 @@ public final class SettingsScreenBuilder {
         cat.addPreference(config);
     }
 
-    private void buildFeatureFlags(PreferenceScreen screen) {
-        PreferenceCategory cat = category(screen, "category_flags",
-                context.getString(R.string.category_flags));
-        addFeatureFlag(cat, "flag_clipboard_pro",
-                R.string.flag_clipboard_pro_title, R.string.flag_clipboard_pro_summary);
-        addFeatureFlag(cat, "flag_candidate_popover",
-                R.string.flag_candidate_popover_title, R.string.flag_candidate_popover_summary);
-        addFeatureFlag(cat, "flag_one_handed",
-                R.string.flag_one_handed_title, R.string.flag_one_handed_summary);
-        addFeatureFlag(cat, "flag_incognito",
-                R.string.flag_incognito_title, R.string.flag_incognito_summary);
-        addFeatureFlag(cat, "flag_emoji_search_split",
-                R.string.flag_emoji_search_split_title,
-                R.string.flag_emoji_search_split_summary);
-        addFeatureFlag(cat, "flag_emoji_search_row",
-                R.string.flag_emoji_search_row_title,
-                R.string.flag_emoji_search_row_summary);
-        addFeatureFlag(cat, "flag_haptic_ticks",
-                R.string.flag_haptic_ticks_title, R.string.flag_haptic_ticks_summary);
-    }
-
-    private void addFeatureFlag(PreferenceGroup parent, String key, int titleRes, int summaryRes) {
-        boolean value = Boolean.TRUE.equals(engine.settings().get(key));
-        CheckBoxPreference cb = checkbox(parent, key, context.getString(titleRes), value);
-        cb.setSummary(summaryRes);
-        cb.setOnPreferenceChangeListener((p, v) -> {
-            boolean on = Boolean.TRUE.equals(v);
-            engine.setSetting(key, on);
-            engine.flushState();
-            logSettingChange(key, on);
-            host.notifyService();
-            if ("flag_haptic_ticks".equals(key)) syncHapticDurationPreference();
-            return true;
-        });
-    }
-
     private void buildSound(PreferenceScreen screen) {
         PreferenceCategory cat = category(screen, "category_sound",
                 context.getString(R.string.category_sound));
@@ -474,7 +390,20 @@ public final class SettingsScreenBuilder {
             return true;
         });
         cat.addPreference(volume);
-        if (Boolean.TRUE.equals(engine.settings().get("flag_haptic_ticks"))) {
+        boolean hapticOn = Boolean.TRUE.equals(engine.settings().get("flag_haptic_ticks"));
+        CheckBoxPreference hapticTicks = checkbox(cat, "haptic_ticks",
+                context.getString(R.string.haptic_ticks_title), hapticOn);
+        hapticTicks.setSummary(R.string.haptic_ticks_summary);
+        hapticTicks.setOnPreferenceChangeListener((p, v) -> {
+            boolean on = Boolean.TRUE.equals(v);
+            engine.setSetting("flag_haptic_ticks", on);
+            engine.flushState();
+            logSettingChange("haptic_ticks", on);
+            host.notifyService();
+            syncHapticDurationPreference();
+            return true;
+        });
+        if (hapticOn) {
             addHapticDurationPreference(cat);
         }
     }

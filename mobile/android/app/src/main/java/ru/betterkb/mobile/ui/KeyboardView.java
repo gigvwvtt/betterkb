@@ -169,7 +169,6 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
 
     private String effectiveOneHandedSide() {
         if ("off".equals(oneHandedSide)) return "off";
-        if (!isReady() || engine == null || !engine.flag("flag_one_handed")) return "off";
         return normalizeOneHandedSide(oneHandedSide);
     }
 
@@ -266,14 +265,11 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
             String saved = prefs.getString("theme", "");
             String currentTheme = engine.theme().key;
             if (saved.isEmpty()) {
-                if (!"AMOLED".equals(currentTheme)) {
-                    if (!engine.setTheme("AMOLED") && !engine.setTheme("Midnight")) {
-                        engine.setTheme("Fresh");
-                    }
-                }
+                engine.setTheme("fresh");
                 rememberTheme();
             } else if (!saved.equals(currentTheme) && !engine.setTheme(saved)) {
-                engine.setTheme("Midnight");
+                engine.setTheme("fresh");
+                rememberTheme();
             }
             if (hasPendingInput) {
                 engine.setInput(pendingInputType, pendingCapsMode, pendingImeOptions);
@@ -427,6 +423,13 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
         if (listener != null) listener.onHideKeyboard();
     }
 
+    /** Re-reads persisted font and icon style preferences without recreating the view. */
+    public void reloadAppearance() {
+        kit.reloadFont(getContext());
+        kit.reloadIconStyle(getContext());
+        invalidate();
+    }
+
     public void reloadFromState() {
         if (!isReady()) return;
         SharedPreferences prefs = getContext().getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE);
@@ -438,8 +441,12 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
         feedback.reload(getContext());
         boxedKeys = prefs.getBoolean("boxed_keys", false);
         kit.reloadFont(getContext());
+        kit.reloadIconStyle(getContext());
         String savedTheme = prefs.getString("theme", "");
-        if (!savedTheme.isEmpty()) engine.setTheme(savedTheme);
+        if (!savedTheme.isEmpty() && !engine.setTheme(savedTheme)) {
+            engine.setTheme("fresh");
+            rememberTheme();
+        }
         String savedLang = prefs.getString("language", "");
         if (!savedLang.isEmpty()) engine.setLanguage(savedLang);
         loadQuickActions();
@@ -824,7 +831,7 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
     // ---------------------------------------------------------- one-handed swipe
 
     public void applyOneHandedSwipe(String side) {
-        if (!isReady() || !engine.flag("flag_one_handed")) return;
+        if (!isReady()) return;
         String current = oneHandedSide();
         String target = current.equals(side) ? "off" : side;
         if (DebugLog.isEnabled()) {

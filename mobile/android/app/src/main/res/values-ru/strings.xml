@@ -33,8 +33,18 @@
     <string name="one_handed_left">Слева</string>
     <string name="one_handed_right">Справа</string>
     <string name="keyboard_font_title">Шрифт клавиатуры</string>
-    <string name="category_themes">Темы</string>
-    <string name="theme_title">Тема клавиатуры</string>
+    <string name="customization_title">Настройка вида</string>
+    <string name="customization_summary">Тема, шрифт, значки и размер клавиатуры с живым превью</string>
+    <string name="customization_done">Готово</string>
+    <string name="customization_back">Назад</string>
+    <string name="customization_preview_hint">Нажмите на клавиши, чтобы проверить ввод…</string>
+    <string name="customization_theme_title">Тема</string>
+    <string name="customization_theme_counter">%1$d / %2$d</string>
+    <string name="customization_swipe_hint">Свайпайте по карточкам тем или превью, чтобы менять тему</string>
+    <string name="customization_icon_style_title">Стиль значков</string>
+    <string name="customization_icon_outline">Контурные</string>
+    <string name="customization_icon_filled">Залитые</string>
+    <string name="customization_selected">выбрано</string>
     <string name="category_gestures">Жесты</string>
     <string name="swipe_typing_title">Свайп-набор слов</string>
     <string name="swipe_left_title">Свайп влево удаляет слово</string>
@@ -84,6 +94,8 @@
     <string name="vibrate_title">Вибрация клавиш</string>
     <string name="sound_volume_title">Громкость звука клавиш</string>
     <string name="sound_volume_summary">0–100%</string>
+    <string name="haptic_ticks_title">Тактильные тики</string>
+    <string name="haptic_ticks_summary">Короткие тики на жесты, шаг курсора и долгое нажатие, плюс длительность</string>
     <string name="haptic_duration_title">Длительность вибрации</string>
     <string name="haptic_duration_summary">%1$d мс</string>
     <string name="category_quick_actions">Быстрые действия</string>
@@ -125,7 +137,7 @@
     <string name="feedback_incognito_on">Инкогнито включено</string>
     <string name="feedback_incognito_off">Инкогнито выключено</string>
     <string name="themes_not_loaded">Темы не загружены</string>
-    <string name="themes_title">Темы Fleksy (%1$d)</string>
+    <string name="themes_title">Темы (%1$d)</string>
     <string name="theme_search_hint">Поиск темы…</string>
     <string name="theme_applied">Тема: %1$s</string>
     <string name="emoji_category_face">Лица</string>
@@ -201,7 +213,7 @@
     <string name="candidate_popover_empty">Нет кандидатов</string>
 
     <!-- Debug-only e2e screen -->
-    <string name="debug_subtitle">Открытая клавиатура Fleksy · движок на Blood</string>
+    <string name="debug_subtitle">Клавиатура betterkb · движок на Blood</string>
     <string name="debug_enable_keyboard">Включить клавиатуру</string>
     <string name="debug_pick_keyboard">Выбрать</string>
     <string name="debug_settings">Настройки</string>
@@ -212,20 +224,4 @@
     <string name="debug_status_enabled">Клавиатура включена — выберите «betterkb» в списке</string>
     <string name="debug_status_disabled">Клавиатура не включена — нажмите «Включить клавиатуру»</string>
 
-    <!-- Feature flags -->
-    <string name="category_flags">Флаги функций</string>
-    <string name="flag_clipboard_pro_title">Буфер: закрепление, срок, метки времени</string>
-    <string name="flag_clipboard_pro_summary">Закреплять записи (сохраняются при очистке и истечении срока), срок 24 ч для остальных, метки времени, удаление свайпом влево</string>
-    <string name="flag_candidate_popover_title">Попап кандидатов по долгому нажатию</string>
-    <string name="flag_candidate_popover_summary">Долгое нажатие на подсказку: все кандидаты, удалить/заблокировать и отменить</string>
-    <string name="flag_one_handed_title">Компактная клавиатура одной рукой</string>
-    <string name="flag_one_handed_summary">Уменьшить клавиатуру и прижать влево или вправо из меню действий</string>
-    <string name="flag_incognito_title">Инкогнито и менеджер выученных слов</string>
-    <string name="flag_incognito_summary">Инкогнито на сессию останавливает обучение; список и очистка выученных слов</string>
-    <string name="flag_emoji_search_split_title">Поиск эмодзи: разделённая раскладка</string>
-    <string name="flag_emoji_search_split_summary">Экспериментальный поиск эмодзи с отдельной областью результатов</string>
-    <string name="flag_emoji_search_row_title">Поиск эмодзи: один ряд</string>
-    <string name="flag_emoji_search_row_summary">Показывать результаты поиска эмодзи в одном горизонтальном ряду</string>
-    <string name="flag_haptic_ticks_title">Тактильные тики и длительность</string>
-    <string name="flag_haptic_ticks_summary">Тики на шаг курсора, свайп и долгое нажатие, плюс длительность вибрации</string>
 </resources>
