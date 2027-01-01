@@ -591,12 +591,14 @@ pub fn ensure_q6(mut k: Keyboard, lang: kb.lang.Lang) -> bool needs { std.sys.Fs
     }
     let loaded = status == .Loaded
     let counts = q6_counts(k, lang)
+    let mem = q6_memory_for(k, lang)
     kb.logging.Log.metrics_observe(mut k.log, "context_lm.load_ns", elapsed)
     if loaded {
         kb.logging.Log.metrics_observe(mut k.log, "context_lm.model_bytes", bytes)
+        kb.logging.Log.metrics_observe(mut k.log, "context_lm.retained_bytes", mem.total_bytes)
+        kb.logging.Log.metrics_observe(mut k.log, "context_lm.source_bytes", mem.source_bytes)
     }
     if kb.logging.Log.wants(k.log, .Debug) {
-        let mem = q6_memory_for(k, lang)
         let retained = if loaded { mem.total_bytes } else { 0u64 }
         log_event(mut k, .Debug, "context_lm", "q6.load", [
             kb.logging.text("lang", lang_s.clone()),
