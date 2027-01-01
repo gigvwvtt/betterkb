@@ -228,13 +228,24 @@ fn bench_one(mut k: kb.keyboard.Keyboard, name: str, override_iters: u64) -> (u6
     } else if name == "dictionary_load_ru" {
         let i: u64 = 0
         while i < n {
+            let a0 = std.perf.heap_allocs()
+            let b0 = std.perf.heap_bytes()
             let t0 = std.perf.now_ns()
             let d = kb.dictionary.load_file(std.path.join(data_dir(), "ru_frequency.txt"), .Ru) catch {
                 std.sys.IoError { .. } => kb.dictionary.new(.Ru),
                 std.Malformed { .. } => kb.dictionary.new(.Ru),
             }
             let t1 = std.perf.now_ns()
+            let rss = match std.perf.rss_bytes() {
+                .Some(v) => v,
+                .None => 0u64,
+            }
+            let a1 = std.perf.heap_allocs()
+            let b1 = std.perf.heap_bytes()
             total += t1 - t0
+            allocs_delta += a1 - a0
+            heap_bytes_delta += b1 - b0
+            rss_after = rss
             if d.entries.len() > 200000 && d.contains("привет") && d.contains("пользоваться") {
                 ok += 1
             }
@@ -243,13 +254,24 @@ fn bench_one(mut k: kb.keyboard.Keyboard, name: str, override_iters: u64) -> (u6
     } else if name == "dictionary_load_en" {
         let i: u64 = 0
         while i < n {
+            let a0 = std.perf.heap_allocs()
+            let b0 = std.perf.heap_bytes()
             let t0 = std.perf.now_ns()
             let d = kb.dictionary.load_file(std.path.join(data_dir(), "en_frequency.txt"), .En) catch {
                 std.sys.IoError { .. } => kb.dictionary.new(.En),
                 std.Malformed { .. } => kb.dictionary.new(.En),
             }
             let t1 = std.perf.now_ns()
+            let rss = match std.perf.rss_bytes() {
+                .Some(v) => v,
+                .None => 0u64,
+            }
+            let a1 = std.perf.heap_allocs()
+            let b1 = std.perf.heap_bytes()
             total += t1 - t0
+            allocs_delta += a1 - a0
+            heap_bytes_delta += b1 - b0
+            rss_after = rss
             if d.entries.len() > 40000 && d.contains("hello") {
                 ok += 1
             }

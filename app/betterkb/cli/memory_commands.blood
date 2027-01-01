@@ -35,7 +35,7 @@ pub fn cmd_memory(args: Vec<str>, mut_i: u64, cfg: kb.logging.Config) -> u8 need
     let _ = kb.keyboard.ensure_q6(mut k, lang)
     apply_cli_log(mut k, cfg)
     kb.keyboard.log_memory_report(mut k, "cli")
-    out(kb.keyboard.format_memory_report(kb.keyboard.memory_report(k)))?
+    out(kb.keyboard.format_memory_report(k.memory_report()))?
     cli_flush_log(mut k, cfg)
     0
 }
