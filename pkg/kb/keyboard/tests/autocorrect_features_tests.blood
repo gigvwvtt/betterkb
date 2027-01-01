@@ -1,0 +1,256 @@
+namespace kb.keyboard
+
+// Tests for experimental autocorrect feature switches, profiles, persistence,
+// debug observability and hard-guard independence.
+
+fn feature_test_settings() -> kb.settings.Settings {
+    let st = kb.settings.defaults()
+    let _ = st.set_bool("autoCapsBox", false)
+    st
+}
+
+fn feature_result_contains(words: Vec<(str, u64)>, target: str) -> Option<u64> {
+    for pair in words {
+        if pair.0 == target {
+            return .Some(pair.1)
+        }
+    }
+    .None
+}
+
+test "autocorrect feature ids profiles and defaults are stable" {
+    assert AUTOCORRECT_FEATURE_COUNT == 4
+    let ids = autocorrect_feature_ids()
+    assert ids.len() == 4
+    assert ids[0] == "deep_scan"
+    assert ids[1] == "known_weak_kept"
+    assert ids[2] == "verb_guard"
+    assert ids[3] == "ru_yo_fold"
+    let profiles = autocorrect_profile_ids()
+    assert profiles.len() == 3
+    assert profiles[0] == "legacy"
+    assert profiles[1] == "safe"
+    assert profiles[2] == "balanced"
+    assert autocorrect_feature_id_at(4) == ""
+    assert autocorrect_profile_id_at(3) == ""
+
+    let def = default_autocorrect_features()
+    assert def.deep_scan && def.known_weak_kept && def.verb_guard && def.ru_yo_fold
+    assert detect_autocorrect_profile(def) == "balanced"
+    assert autocorrect_features_summary(def) == "deep_scan=1,known_weak_kept=1,verb_guard=1,ru_yo_fold=1"
+    assert parse_autocorrect_feature("nope") is .None
+    assert set_autocorrect_feature_value(def, "nope", false) is .None
+    let toggled = set_autocorrect_feature_value(def, "deep_scan", false) ?? def
+    assert !toggled.deep_scan && toggled.known_weak_kept && toggled.verb_guard && toggled.ru_yo_fold
+    assert detect_autocorrect_profile(toggled) == "custom"
+
+    let legacy = autocorrect_profile_features("legacy") ?? def
+    assert !legacy.deep_scan && !legacy.known_weak_kept && !legacy.verb_guard && !legacy.ru_yo_fold
+    let safe = autocorrect_profile_features("safe") ?? def
+    assert !safe.deep_scan && safe.known_weak_kept && safe.verb_guard && !safe.ru_yo_fold
+    assert detect_autocorrect_profile(legacy) == "legacy"
+    assert detect_autocorrect_profile(safe) == "safe"
+    assert autocorrect_profile_features("balanced") is .Some(_)
+    assert autocorrect_profile_features("nope") is .None
+}
+
+test "known weak protection follows the feature switch" {
+    let typed = TypedWord {
+        lc: "hello"
+        len: 5
+        known: true
+        count: 100
+        rank_score: 0.9
+        log_freq: 0.25
+        user: false
+    }
+    let cand = CandidateWord {
+        word: "hallo"
+        lc: "hallo"
+        len: 5
+        cost: 6
+        count: 100000
+        rank_score: 0.99
+        log_freq: 0.8
+        user: false
+        elongation: false
+    }
+    let cfg = default_calibration_config()
+    let on = evaluate_known_candidate_with_features(typed, cand, .En, cfg, default_autocorrect_features())
+    assert on.reason == .KnownWeakKept
+    let off_features = set_autocorrect_feature_value(
+            default_autocorrect_features(), "known_weak_kept", false) ?? default_autocorrect_features()
+    let off = evaluate_known_candidate_with_features(typed, cand, .En, cfg, off_features)
+    assert off.reason == .Acceptable
+}
+
+test "deep scan flag toggles multi-edit recall and logs feature state" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data/public", feature_test_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        kb.keyboard.enable_log(mut k, .Debug, 512)
+        k.editor.set_text("можегь")
+        assert kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "можешь"
+        let on_log = k.log.drain_text()
+        assert on_log.contains("src=autocorrect ev=deep_search")
+        assert on_log.contains("feature=\"deep_scan\"")
+        assert on_log.contains("enabled=true")
+        assert on_log.contains("gate=\"multi_edit_deep_scan\"")
+        assert k.log.metrics_snapshot().contains("metric name=autocorrect.feature.deep_scan.enabled")
+
+        let k2 = kb.keyboard.load("data/public", feature_test_settings())?
+        kb.keyboard.set_language(mut k2, .Ru)
+        kb.keyboard.set_incognito(mut k2, true)
+        assert set_autocorrect_feature(mut k2, "deep_scan", false)
+        kb.keyboard.enable_log(mut k2, .Debug, 512)
+        k2.editor.set_text("можегь")
+        let _ = kb.keyboard.commit_current_word(mut k2)
+        assert k2.editor.text != "можешь"
+        let off_log = k2.log.drain_text()
+        assert off_log.contains("src=autocorrect ev=deep_search")
+        assert off_log.contains("feature=\"deep_scan\"")
+        assert off_log.contains("enabled=false")
+        assert off_log.contains("gate=\"feature_disabled\"")
+        assert k2.log.metrics_snapshot().contains("metric name=autocorrect.feature.deep_scan.disabled")
+    }
+}
+
+test "verb guard flag toggles the imperative rule without weakening morphology safety" {
+    provide { std.sys.Host } {
+        let rules = "inflection\tи\t3\t5\tnone\tverb_guard\ninflection\tться\t3\t6\tnone\tverb\n"
+        let pack = kb.morphology.parse_pack(rules, "кто\n", "", "", "", "")
+        let d = kb.dictionary.load_file("fixtures/mini/ru_frequency.txt", .Ru)?
+        let on = kb.morphology.guard_word_with(
+                pack, .Ru, "говори", d, kb.morphology.GuardOptions { verb_guard: true })
+        assert on.protected && on.reason == .Inflection && on.feature == "verb_guard"
+        let off = kb.morphology.guard_word_with(
+                pack, .Ru, "говори", d, kb.morphology.GuardOptions { verb_guard: false })
+        assert !off.protected
+        let hyphen_on = kb.morphology.guard_word_with(
+                pack, .Ru, "кто-то", d, kb.morphology.GuardOptions { verb_guard: false })
+        assert hyphen_on.protected && hyphen_on.reason == .Particle
+
+        let k = kb.keyboard.load("fixtures/mini", feature_test_settings())?
+        k.morph = pack
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        assert kb.keyboard.morphology_guard(k, "говори").protected
+        assert set_autocorrect_feature(mut k, "verb_guard", false)
+        assert !kb.keyboard.morphology_guard(k, "говори").protected
+        assert kb.keyboard.morphology_guard(k, "кто-то").protected
+        // An unrelated protected form still blocks rewriting after the switch.
+        k.editor.set_text("кто-то")
+        let _ = kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "кто-то"
+    }
+}
+
+test "ru yo spatial fold follows the feature switch" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", feature_test_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        let on = kb.keyboard.spatial_suggest_cached(mut k, "ежик", 8, 1, SPATIAL_SCAN_LIMIT)
+        let on_cost = feature_result_contains(on, "ёжик") ?? 999
+        assert on_cost <= SPATIAL_ADJACENT_COST
+        assert set_autocorrect_feature(mut k, "ru_yo_fold", false)
+        let off = kb.keyboard.spatial_suggest_cached(mut k, "ежик", 8, 1, SPATIAL_SCAN_LIMIT)
+        let off_cost = feature_result_contains(off, "ёжик") ?? 999
+        assert off_cost > SPATIAL_ADJACENT_COST
+        assert off_cost > on_cost
+    }
+}
+
+test "autocorrect feature profiles persist and reset with tuning" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", feature_test_settings())?
+        assert detect_autocorrect_profile(k.tuning.features) == "balanced"
+        assert !kb.persist.serialize(k).contains("feature\t")
+        assert apply_autocorrect_profile(mut k, "safe")
+        assert detect_autocorrect_profile(k.tuning.features) == "safe"
+        assert !k.tuning.features.deep_scan && k.tuning.features.known_weak_kept
+        assert k.tuning.features.verb_guard && !k.tuning.features.ru_yo_fold
+        let state = kb.persist.serialize(k)
+        assert state.contains("feature\tdeep_scan\t0\n")
+        assert state.contains("feature\tru_yo_fold\t0\n")
+        assert !state.contains("feature\tknown_weak_kept")
+        assert !state.contains("feature\tverb_guard")
+
+        let k2 = kb.keyboard.load("fixtures/mini", feature_test_settings())?
+        assert kb.persist.apply(mut k2, state)
+        assert detect_autocorrect_profile(k2.tuning.features) == "safe"
+        assert !k2.tuning.features.deep_scan && !k2.tuning.features.ru_yo_fold
+        assert set_autocorrect_feature(mut k2, "deep_scan", true)
+        assert detect_autocorrect_profile(k2.tuning.features) == "custom"
+        assert apply_autocorrect_profile(mut k2, "legacy")
+        let legacy_state = kb.persist.serialize(k2)
+        assert legacy_state.contains("feature\tdeep_scan\t0\n")
+        assert legacy_state.contains("feature\tknown_weak_kept\t0\n")
+        assert legacy_state.contains("feature\tverb_guard\t0\n")
+        assert legacy_state.contains("feature\tru_yo_fold\t0\n")
+        assert !apply_autocorrect_profile(mut k2, "nope")
+        reset_tuning_backend(mut k2)
+        assert detect_autocorrect_profile(k2.tuning.features) == "balanced"
+        assert k2.tuning.features.deep_scan && k2.tuning.features.known_weak_kept
+        assert k2.tuning.features.verb_guard && k2.tuning.features.ru_yo_fold
+        assert !kb.persist.serialize(k2).contains("feature\t")
+        assert kb.persist.apply(mut k2, "betterkb-state\t1\nfeature\tnope\t0\nfeature\tdeep_scan\tmaybe\n")
+        assert detect_autocorrect_profile(k2.tuning.features) == "balanced"
+    }
+}
+
+test "autocorrect feature switches log bounded debug events and metrics" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", feature_test_settings())?
+        kb.keyboard.enable_log(mut k, .Debug, 512)
+        assert set_autocorrect_feature(mut k, "deep_scan", false)
+        assert !set_autocorrect_feature(mut k, "nope", false)
+        assert apply_autocorrect_profile(mut k, "safe")
+        assert !apply_autocorrect_profile(mut k, "nope")
+        let log = k.log.drain_text()
+        assert log.contains("src=tuning ev=feature feature=\"deep_scan\"")
+        assert log.contains("enabled=false")
+        assert log.contains("gate=\"config\"")
+        assert log.contains("reason=\"unknown_feature\"")
+        assert log.contains("src=tuning ev=feature_profile id=\"safe\"")
+        assert log.contains("id=\"nope\"")
+        assert log.contains("known=false")
+        let metrics = k.log.metrics_snapshot()
+        assert metrics.contains("metric name=tuning.feature.set")
+        assert metrics.contains("metric name=tuning.feature.unknown")
+        assert metrics.contains("metric name=tuning.feature_profile")
+        assert metrics.contains("metric name=tuning.feature_profile.unknown")
+
+        let silent = kb.keyboard.load("fixtures/mini", feature_test_settings())?
+        assert set_autocorrect_feature(mut silent, "deep_scan", false)
+        assert silent.log.pending() == 0
+        assert silent.log.metrics_snapshot().is_empty()
+    }
+}
+
+test "hard safety guards stay enforced with all experimental features off" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", feature_test_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        assert apply_autocorrect_profile(mut k, "legacy")
+        for word in ["пРивет", "слово123", "сайт.ру", "тест@mail.ru", "пример-текст",
+                     "кто-то", "всё-таки", "фывапролдж", "привет"] {
+            k.editor.set_text(word)
+            let _ = kb.keyboard.commit_current_word(mut k)
+            assert k.editor.text == word
+        }
+        // Shape, URL/path and spatial guard decisions stay independent too.
+        assert word_shape_guard("пРивет") == .MixedCase
+        assert word_shape_guard("слово123") == .Digit
+        assert word_shape_guard("пример-текст") == .NonLetter
+        assert !kb.keyboard.spatial_gate_allows_distance(0.36)
+        assert kb.keyboard.touches_url_or_path(k, 0, 0) == false
+        // Ordinary one-slip correction still runs with every experimental flag off.
+        k.editor.set_text("превет")
+        let _ = kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "привет"
+    }
+}

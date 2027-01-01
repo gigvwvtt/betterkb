@@ -1,0 +1,216 @@
+namespace kb.keyboard
+
+// Experimental autocorrect mechanics as stable named feature switches.
+// Hard safety guards live outside this module: word shape, case, digits,
+// URL/path, spatial gate, cost/rank/frequency floors, known-valid, prefix,
+// multiword, morphology safety, user-fixed, blocked, incognito and field
+// policy always run and are not represented here.
+
+pub const AUTOCORRECT_FEATURE_COUNT: u64 = 4
+pub const AUTOCORRECT_PROFILE_COUNT: u64 = 3
+
+pub const AUTOCORRECT_PROFILE_LEGACY: str = "legacy"
+pub const AUTOCORRECT_PROFILE_SAFE: str = "safe"
+pub const AUTOCORRECT_PROFILE_BALANCED: str = "balanced"
+pub const AUTOCORRECT_PROFILE_CUSTOM: str = "custom"
+
+@derive(Copy, Eq)
+pub enum AutocorrectFeature {
+    DeepScan
+    KnownWeakKept
+    VerbGuard
+    RuYoFold
+}
+
+@derive(Copy, Eq)
+pub struct AutocorrectFeatures {
+    pub deep_scan: bool
+    pub known_weak_kept: bool
+    pub verb_guard: bool
+    pub ru_yo_fold: bool
+}
+
+/// Defaults preserve current dev (post PR #107) behavior: all four
+/// experimental mechanics are on. Hard safety guards are independent.
+pub fn default_autocorrect_features() -> AutocorrectFeatures {
+    AutocorrectFeatures {
+        deep_scan: true
+        known_weak_kept: true
+        verb_guard: true
+        ru_yo_fold: true
+    }
+}
+
+pub fn autocorrect_feature_id(feature: AutocorrectFeature) -> str {
+    match feature {
+        .DeepScan => "deep_scan"
+        .KnownWeakKept => "known_weak_kept"
+        .VerbGuard => "verb_guard"
+        .RuYoFold => "ru_yo_fold"
+    }
+}
+
+pub fn parse_autocorrect_feature(id: str) -> Option<AutocorrectFeature> {
+    if id == "deep_scan" {
+        .Some(.DeepScan)
+    } else if id == "known_weak_kept" {
+        .Some(.KnownWeakKept)
+    } else if id == "verb_guard" {
+        .Some(.VerbGuard)
+    } else if id == "ru_yo_fold" {
+        .Some(.RuYoFold)
+    } else {
+        .None
+    }
+}
+
+pub fn autocorrect_feature_id_at(i: u64) -> str {
+    if i == 0 {
+        "deep_scan"
+    } else if i == 1 {
+        "known_weak_kept"
+    } else if i == 2 {
+        "verb_guard"
+    } else if i == 3 {
+        "ru_yo_fold"
+    } else {
+        ""
+    }
+}
+
+pub fn autocorrect_feature_label(feature: AutocorrectFeature) -> str {
+    match feature {
+        .DeepScan => "Deep multi-edit scan"
+        .KnownWeakKept => "Keep weak known words"
+        .VerbGuard => "Imperative -и guard"
+        .RuYoFold => "Russian е/ё spatial fold"
+    }
+}
+
+pub fn autocorrect_feature_description(feature: AutocorrectFeature) -> str {
+    match feature {
+        .DeepScan => "Run the deeper bounded tier-1 candidate scan when the shallow candidate needs two or more plain edits."
+        .KnownWeakKept => "Keep a known word below the weak frequency floor instead of rewriting it to a much more frequent candidate."
+        .VerbGuard => "Enable the guard-only Russian imperative -и rule that protects short verb imperatives."
+        .RuYoFold => "Discount Russian е/ё for same-length candidates already one adjacent slip away."
+    }
+}
+
+pub fn autocorrect_feature_enabled(features: AutocorrectFeatures, feature: AutocorrectFeature) -> bool {
+    match feature {
+        .DeepScan => features.deep_scan
+        .KnownWeakKept => features.known_weak_kept
+        .VerbGuard => features.verb_guard
+        .RuYoFold => features.ru_yo_fold
+    }
+}
+
+pub fn get_autocorrect_feature(features: AutocorrectFeatures, id: str) -> Option<bool> {
+    match parse_autocorrect_feature(id) {
+        .Some(feature) => .Some(autocorrect_feature_enabled(features, feature))
+        .None => .None
+    }
+}
+
+pub fn set_autocorrect_feature_value(features: AutocorrectFeatures, id: str, enabled: bool) -> Option<AutocorrectFeatures> {
+    let feature = match parse_autocorrect_feature(id) {
+        .Some(f) => f
+        .None => return .None
+    }
+    .Some(AutocorrectFeatures {
+        deep_scan: if feature == .DeepScan { enabled } else { features.deep_scan }
+        known_weak_kept: if feature == .KnownWeakKept { enabled } else { features.known_weak_kept }
+        verb_guard: if feature == .VerbGuard { enabled } else { features.verb_guard }
+        ru_yo_fold: if feature == .RuYoFold { enabled } else { features.ru_yo_fold }
+    })
+}
+
+pub fn autocorrect_features_equal(a: AutocorrectFeatures, b: AutocorrectFeatures) -> bool {
+    a.deep_scan == b.deep_scan
+        && a.known_weak_kept == b.known_weak_kept
+        && a.verb_guard == b.verb_guard
+        && a.ru_yo_fold == b.ru_yo_fold
+}
+
+pub fn autocorrect_feature_ids() -> Vec<str> {
+    let out: Vec<str> = Vec.with_capacity(AUTOCORRECT_FEATURE_COUNT)
+    let i: u64 = 0
+    while i < AUTOCORRECT_FEATURE_COUNT {
+        out.push(autocorrect_feature_id_at(i))
+        i += 1
+    }
+    out
+}
+
+pub fn autocorrect_profile_id_at(i: u64) -> str {
+    if i == 0 {
+        AUTOCORRECT_PROFILE_LEGACY
+    } else if i == 1 {
+        AUTOCORRECT_PROFILE_SAFE
+    } else if i == 2 {
+        AUTOCORRECT_PROFILE_BALANCED
+    } else {
+        ""
+    }
+}
+
+pub fn autocorrect_profile_ids() -> Vec<str> {
+    let out: Vec<str> = Vec.with_capacity(AUTOCORRECT_PROFILE_COUNT)
+    let i: u64 = 0
+    while i < AUTOCORRECT_PROFILE_COUNT {
+        out.push(autocorrect_profile_id_at(i))
+        i += 1
+    }
+    out
+}
+
+/// Profile bundles:
+/// - legacy: all four experimental mechanics off (pre-PR #107 behavior).
+/// - safe: keep the two guard-like protections, turn off recall expansion.
+/// - balanced: current dev default, all four mechanics on.
+pub fn autocorrect_profile_features(id: str) -> Option<AutocorrectFeatures> {
+    if id == AUTOCORRECT_PROFILE_LEGACY {
+        .Some(AutocorrectFeatures {
+            deep_scan: false
+            known_weak_kept: false
+            verb_guard: false
+            ru_yo_fold: false
+        })
+    } else if id == AUTOCORRECT_PROFILE_SAFE {
+        .Some(AutocorrectFeatures {
+            deep_scan: false
+            known_weak_kept: true
+            verb_guard: true
+            ru_yo_fold: false
+        })
+    } else if id == AUTOCORRECT_PROFILE_BALANCED {
+        .Some(default_autocorrect_features())
+    } else {
+        .None
+    }
+}
+
+pub fn detect_autocorrect_profile(features: AutocorrectFeatures) -> str {
+    let i: u64 = 0
+    while i < AUTOCORRECT_PROFILE_COUNT {
+        let id = autocorrect_profile_id_at(i)
+        match autocorrect_profile_features(id) {
+            .Some(preset) => {
+                if autocorrect_features_equal(features, preset) {
+                    return id
+                }
+            }
+            .None => {}
+        }
+        i += 1
+    }
+    AUTOCORRECT_PROFILE_CUSTOM
+}
+
+fn feature_bit(on: bool) -> str {
+    if on { "1" } else { "0" }
+}
+
+pub fn autocorrect_features_summary(features: AutocorrectFeatures) -> str {
+    "deep_scan=${feature_bit(features.deep_scan)},known_weak_kept=${feature_bit(features.known_weak_kept)},verb_guard=${feature_bit(features.verb_guard)},ru_yo_fold=${feature_bit(features.ru_yo_fold)}"
+}

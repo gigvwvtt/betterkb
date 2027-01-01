@@ -96,7 +96,7 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
             continue
         }
         let dec = if known {
-            evaluate_known_candidate_with(typed, cand, k.lang, cfg)
+            evaluate_known_candidate_with_features(typed, cand, k.lang, cfg, k.tuning.features)
         } else {
             evaluate_unknown_candidate_with(typed, cand, k.lang, cfg)
         }
@@ -250,14 +250,48 @@ priv fn log_autocorrect(mut k: Keyboard, typed: str, known: bool, typed_count: u
         kb.logging.text("gate", reason),
         kb.logging.text("lang", k.lang.code()),
         kb.logging.uint("blocked", k.blocked.set.len()),
+        kb.logging.text("feature_profile", detect_autocorrect_profile(k.tuning.features)),
+        kb.logging.text("features", autocorrect_features_summary(k.tuning.features)),
     ]
     let _ = kb.logging.Log.emit(mut k.log, .Debug, "autocorrect", "decision", fields);
 }
 
-fn log_deep_search(mut k: Keyboard, typed: str, shallow_word: str, shallow_edits: u64, cand: str, accepted: bool) {
+fn log_feature_gate(mut k: Keyboard, feature: str, enabled: bool, gate: str) {
     if !kb.logging.Log.wants(k.log, .Debug) {
         return
     }
+    let fields = [
+        kb.logging.text("feature", feature),
+        kb.logging.flag("enabled", enabled),
+        kb.logging.text("gate", gate),
+        kb.logging.text("lang", k.lang.code()),
+        kb.logging.text("profile", detect_autocorrect_profile(k.tuning.features)),
+    ]
+    let _ = kb.logging.Log.emit(mut k.log, .Debug, "autocorrect", "feature_gate", fields);
+    if enabled {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.feature.${feature}.enabled")
+    } else {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.feature.${feature}.disabled")
+    }
+}
+
+fn log_morph_feature(mut k: Keyboard, morph: kb.morphology.Guard) {
+    if morph.feature.is_empty() {
+        return
+    }
+    let enabled = match parse_autocorrect_feature(morph.feature.clone()) {
+        .Some(f) => autocorrect_feature_enabled(k.tuning.features, f)
+        .None => false
+    }
+    log_feature_gate(mut k, morph.feature, enabled, "morphology_guard")
+}
+
+fn log_deep_search(mut k: Keyboard, typed: str, shallow_word: str, shallow_edits: u64, cand: str, accepted: bool, enabled: bool) {
+    if !kb.logging.Log.wants(k.log, .Debug) {
+        return
+    }
+    let scan_limit = if enabled { AUTOCORRECT_DEEP_SCAN_LIMIT } else { 0 }
+    let gate = if enabled { "multi_edit_deep_scan" } else { "feature_disabled" }
     let fields = [
         kb.logging.text("lang", k.lang.code()),
         kb.logging.text("typed", typed),
@@ -266,10 +300,17 @@ fn log_deep_search(mut k: Keyboard, typed: str, shallow_word: str, shallow_edits
         kb.logging.text("cand", cand),
         kb.logging.flag("accepted", accepted),
         kb.logging.flag("changed", cand != shallow_word),
-        kb.logging.uint("scan_limit", AUTOCORRECT_DEEP_SCAN_LIMIT),
-        kb.logging.text("gate", "multi_edit_deep_scan"),
+        kb.logging.uint("scan_limit", scan_limit),
+        kb.logging.text("gate", gate),
+        kb.logging.text("feature", "deep_scan"),
+        kb.logging.flag("enabled", enabled),
     ]
     let _ = kb.logging.Log.emit(mut k.log, .Debug, "autocorrect", "deep_search", fields);
+    if enabled {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.feature.deep_scan.enabled")
+    } else {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.feature.deep_scan.disabled")
+    }
 }
 
 fn log_calibration_decision(mut k: Keyboard, typed: TypedWord, top: CandidateWord, runner_word: str, runner_conf: f64, has_runner: bool, accepted: bool, reason: KeepReason) {
@@ -302,6 +343,8 @@ fn log_calibration_decision(mut k: Keyboard, typed: TypedWord, top: CandidateWor
         kb.logging.float("margin_floor", m_floor),
         kb.logging.flag("accepted", accepted),
         kb.logging.text("gate", keep_reason_name(reason)),
+        kb.logging.text("feature_profile", detect_autocorrect_profile(k.tuning.features)),
+        kb.logging.text("features", autocorrect_features_summary(k.tuning.features)),
     ]
     let _ = kb.logging.Log.emit(mut k.log, .Debug, "autocorrect", "calibration", fields);
 }
@@ -361,6 +404,11 @@ fn commit_known_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str, 
         log_autocorrect(mut k, word, true, typed.count, maxd, "", 0, 0, false, reason)
         return false
     }
+    if typed.log_freq < AUTOCORRECT_LOG_FREQ_FLOOR {
+        let weak_enabled = autocorrect_feature_enabled(k.tuning.features, .KnownWeakKept)
+        let gate = if weak_enabled { "known_weak_kept" } else { "feature_disabled" }
+        log_feature_gate(mut k, "known_weak_kept", weak_enabled, gate)
+    }
     let candidates = autocorrect_known_candidates(mut k, lc, 8)
     let log_on = kb.logging.Log.wants(k.log, .Debug)
     let picked = pick_correction(mut k, typed, lc, candidates, true, log_on, context_before, .Confidence)
@@ -402,6 +450,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
     }
     let morph = morphology_guard(k, lc)
     if morph.protected && morph.reason != .Inflection {
+        log_morph_feature(mut k, morph)
         log_autocorrect(mut k, word, false, 0, maxd1, "", 0, 0, false, "morphology_guard")
         return false
     }
@@ -424,22 +473,27 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
         .None => 0,
     }
     if shallow_edits >= 2 {
-        let deep = autocorrect_tier1_deep(mut k, lc)
-        let pd = pick_correction(mut k, typed, lc, deep, false, log_on, context_before, .Proximity)
-        let deep_accepted = pd.best is .Some(_)
-        if deep_accepted {
-            mut_best = pd.best
-            mut_reason = pd.last_reason
-            mut_word = pd.last_word
-            mut_count = pd.last_count
-            mut_cost = pd.last_cost
-            mut_accepted = pd.accepted
+        let deep_enabled = autocorrect_feature_enabled(k.tuning.features, .DeepScan)
+        if deep_enabled {
+            let deep = autocorrect_tier1_deep(mut k, lc)
+            let pd = pick_correction(mut k, typed, lc, deep, false, log_on, context_before, .Proximity)
+            let deep_accepted = pd.best is .Some(_)
+            if deep_accepted {
+                mut_best = pd.best
+                mut_reason = pd.last_reason
+                mut_word = pd.last_word
+                mut_count = pd.last_count
+                mut_cost = pd.last_cost
+                mut_accepted = pd.accepted
+            }
+            let deep_word = match mut_best {
+                .Some(b) => b.word.clone(),
+                .None => "",
+            }
+            log_deep_search(mut k, word, shallow_word, shallow_edits, deep_word, deep_accepted, true)
+        } else {
+            log_deep_search(mut k, word, shallow_word, shallow_edits, "", false, false)
         }
-        let deep_word = match mut_best {
-            .Some(b) => b.word.clone(),
-            .None => "",
-        }
-        log_deep_search(mut k, word, shallow_word, shallow_edits, deep_word, deep_accepted)
     }
     if mut_best is .None && wlen >= AUTOCORRECT_WIDE_MIN_LEN {
         let tier2 = autocorrect_tier2(mut k, lc)
@@ -455,6 +509,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
     match mut_best {
         .Some(best) => {
             if morph.protected && !morphology_allows_correction(k, lc, best.lc, morph) {
+                log_morph_feature(mut k, morph)
                 log_autocorrect(mut k, word, false, 0, mut_maxd, best.word, best.count, best.cost, false, "morphology_guard")
                 return false
             }
@@ -498,6 +553,9 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
             apply_correction(mut k, start, end, word, lc, mut_chosen.word, true, context_before)
         }
         .None => {
+            if morph.protected {
+                log_morph_feature(mut k, morph)
+            }
             let reason = if morph.protected { "morphology_guard" } else { keep_reason_name(mut_reason) }
             log_autocorrect(mut k, word, false, 0, mut_maxd, mut_word, mut_count, mut_cost, false, reason)
             false
@@ -512,6 +570,7 @@ fn commit_word(mut k: Keyboard, start: u64, end: u64, move word: str) -> bool {
         if shape == .NonLetter {
             let morph = morphology_guard(k, lc)
             if morph.protected {
+                log_morph_feature(mut k, morph)
                 log_autocorrect(mut k, word, false, 0, 0, "", 0, 0, false, kb.morphology.reason_name(morph.reason))
                 return false
             }

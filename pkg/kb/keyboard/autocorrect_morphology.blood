@@ -4,16 +4,22 @@ namespace kb.keyboard
 // All rule/data logic lives in pkg/kb/morphology; this seam only selects the
 // active dictionary and language for typed-word guard lookups.
 
+fn morphology_options(k: Keyboard) -> kb.morphology.GuardOptions {
+    kb.morphology.GuardOptions { verb_guard: k.tuning.features.verb_guard }
+}
+
 pub fn morphology_guard(k: Keyboard, lc: str) -> kb.morphology.Guard {
+    let options = morphology_options(k)
     match k.lang {
-        .Ru => kb.morphology.guard_word(k.morph, .Ru, lc, k.ru_dict)
-        .En => kb.morphology.guard_word(k.morph, .En, lc, k.en_dict)
+        .Ru => kb.morphology.guard_word_with(k.morph, .Ru, lc, k.ru_dict, options)
+        .En => kb.morphology.guard_word_with(k.morph, .En, lc, k.en_dict, options)
     }
 }
 
 pub fn morphology_allows_correction(k: Keyboard, typed_lc: str, cand_lc: str, g: kb.morphology.Guard) -> bool {
+    let options = morphology_options(k)
     match k.lang {
-        .Ru => kb.morphology.correction_allowed(k.morph, .Ru, typed_lc, cand_lc, g, k.ru_dict)
-        .En => kb.morphology.correction_allowed(k.morph, .En, typed_lc, cand_lc, g, k.en_dict)
+        .Ru => kb.morphology.correction_allowed_with(k.morph, .Ru, typed_lc, cand_lc, g, k.ru_dict, options)
+        .En => kb.morphology.correction_allowed_with(k.morph, .En, typed_lc, cand_lc, g, k.en_dict, options)
     }
 }

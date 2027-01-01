@@ -341,7 +341,7 @@ pub fn evaluate_unknown_candidate(typed: TypedWord, cand: CandidateWord) -> Deci
 /// A known word is only rewritten when it is rare, the candidate is at least
 /// AUTOCORRECT_RARE_RATIO times more frequent, and the edit is one confident
 /// slip. Common and user words always stay.
-pub fn evaluate_known_candidate_with(typed: TypedWord, cand: CandidateWord, lang: kb.lang.Lang, cfg: CalibrationConfig) -> Decision {
+pub fn evaluate_known_candidate_with_features(typed: TypedWord, cand: CandidateWord, lang: kb.lang.Lang, cfg: CalibrationConfig, features: AutocorrectFeatures) -> Decision {
     if typed.user || typed.count == 0 || typed.log_freq >= AUTOCORRECT_COMMON_LOG_FREQ {
         return Decision { reason: .KnownValid, confidence: 0.0 }
     }
@@ -356,13 +356,18 @@ pub fn evaluate_known_candidate_with(typed: TypedWord, cand: CandidateWord, lang
             || (cand.cost == SPATIAL_NORMAL_COST && typed.len < 7) {
         return Decision { reason: .CostLimit, confidence: base.confidence }
     }
-    if typed.log_freq < AUTOCORRECT_LOG_FREQ_FLOOR {
+    if autocorrect_feature_enabled(features, .KnownWeakKept)
+            && typed.log_freq < AUTOCORRECT_LOG_FREQ_FLOOR {
         return Decision { reason: .KnownWeakKept, confidence: base.confidence }
     }
     if cand.count < typed.count.saturating_mul(AUTOCORRECT_RARE_RATIO) {
         return Decision { reason: .KnownRareKept, confidence: base.confidence }
     }
     base
+}
+
+pub fn evaluate_known_candidate_with(typed: TypedWord, cand: CandidateWord, lang: kb.lang.Lang, cfg: CalibrationConfig) -> Decision {
+    evaluate_known_candidate_with_features(typed, cand, lang, cfg, default_autocorrect_features())
 }
 
 pub fn evaluate_known_candidate_for(typed: TypedWord, cand: CandidateWord, lang: kb.lang.Lang) -> Decision {

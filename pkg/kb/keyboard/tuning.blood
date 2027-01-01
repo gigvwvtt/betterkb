@@ -34,12 +34,14 @@ pub fn tuning_kind_name(kind: TuningParamKind) -> str {
 /// its state. Defaults keep existing autocorrect decisions unchanged.
 pub struct TuningConfig {
     pub calibration: CalibrationConfig
+    pub features: AutocorrectFeatures
     pub tuner: TunerState
 }
 
 pub fn default_tuning_config() -> TuningConfig {
     TuningConfig {
         calibration: default_calibration_config()
+        features: default_autocorrect_features()
         tuner: new_tuner()
     }
 }
@@ -65,6 +67,7 @@ fn quantize_f64(v: f64) -> f64 {
 pub fn sanitize_tuning_config(cfg: TuningConfig) -> TuningConfig {
     TuningConfig {
         calibration: sanitize_calibration_config(cfg.calibration.clone())
+        features: cfg.features
         tuner: sanitize_tuner_state(cfg.tuner)
     }
 }
@@ -554,6 +557,7 @@ pub fn calibration_configs_equal(a: CalibrationConfig, b: CalibrationConfig) -> 
 
 pub fn tuning_configs_equal(a: TuningConfig, b: TuningConfig) -> bool {
     calibration_configs_equal(a.calibration, b.calibration)
+        && autocorrect_features_equal(a.features, b.features)
 }
 
 /// Result of setting one typed parameter after safe clamping.
@@ -720,6 +724,38 @@ pub fn tuning_catalog_json() -> str {
         i += 1
     }
     w.end_array()
+    w.key("features")
+    w.begin_array()
+    let fi: u64 = 0
+    while fi < AUTOCORRECT_FEATURE_COUNT {
+        let id = autocorrect_feature_id_at(fi)
+        let feature = match parse_autocorrect_feature(id) {
+            .Some(v) => v
+            .None => .DeepScan
+        }
+        let enabled = match get_autocorrect_feature(default_autocorrect_features(), id) {
+            .Some(v) => v
+            .None => false
+        }
+        w.begin_object()
+        w.field_str("key", id)
+        w.field_str("kind", "bool")
+        w.field_str("group", "autocorrect_features")
+        w.field_bool("default", enabled)
+        w.field_str("label", autocorrect_feature_label(feature))
+        w.field_str("description", autocorrect_feature_description(feature))
+        w.end_object()
+        fi += 1
+    }
+    w.end_array()
+    w.key("feature_profiles")
+    w.begin_array()
+    let pi: u64 = 0
+    while pi < AUTOCORRECT_PROFILE_COUNT {
+        w.str(autocorrect_profile_id_at(pi))
+        pi += 1
+    }
+    w.end_array()
     w.end_object()
     w.finish()
 }
@@ -757,6 +793,71 @@ pub fn set_tuning_value(mut k: Keyboard, key: str, value: f64) -> bool {
     true
 }
 
+/// Switch one experimental autocorrect feature at runtime. Unknown feature
+/// ids are rejected and logged without changing the config.
+pub fn set_autocorrect_feature(mut k: Keyboard, id: str, enabled: bool) -> bool {
+    let next = match set_autocorrect_feature_value(k.tuning.features, id, enabled) {
+        .Some(v) => v
+        .None => {
+            if kb.logging.Log.wants(k.log, .Debug) {
+                log_event(mut k, .Debug, "tuning", "feature", [
+                    kb.logging.text("feature", id),
+                    kb.logging.flag("enabled", enabled),
+                    kb.logging.flag("ok", false),
+                    kb.logging.text("reason", "unknown_feature"),
+                ])
+            }
+            kb.logging.Metrics.increment(mut k.log.metrics, "tuning.feature.unknown")
+            return false
+        }
+    }
+    let changed = !autocorrect_features_equal(k.tuning.features, next)
+    k.tuning.features = next
+    if kb.logging.Log.wants(k.log, .Debug) {
+        log_event(mut k, .Debug, "tuning", "feature", [
+            kb.logging.text("feature", id),
+            kb.logging.flag("enabled", enabled),
+            kb.logging.flag("ok", true),
+            kb.logging.flag("changed", changed),
+            kb.logging.text("profile", detect_autocorrect_profile(k.tuning.features)),
+            kb.logging.text("gate", "config"),
+        ])
+    }
+    kb.logging.Metrics.increment(mut k.log.metrics, "tuning.feature.set")
+    refresh_candidates(mut k)
+    true
+}
+
+/// Apply one named autocorrect feature profile. Unknown ids are rejected.
+pub fn apply_autocorrect_profile(mut k: Keyboard, id: str) -> bool {
+    let next = match autocorrect_profile_features(id) {
+        .Some(v) => v
+        .None => {
+            if kb.logging.Log.wants(k.log, .Debug) {
+                log_event(mut k, .Debug, "tuning", "feature_profile", [
+                    kb.logging.text("id", id),
+                    kb.logging.flag("known", false),
+                ])
+            }
+            kb.logging.Metrics.increment(mut k.log.metrics, "tuning.feature_profile.unknown")
+            return false
+        }
+    }
+    k.tuning.features = next
+    if kb.logging.Log.wants(k.log, .Debug) {
+        log_event(mut k, .Debug, "tuning", "feature_profile", [
+            kb.logging.text("id", id),
+            kb.logging.flag("known", true),
+            kb.logging.text("profile", detect_autocorrect_profile(k.tuning.features)),
+            kb.logging.text("features", autocorrect_features_summary(k.tuning.features)),
+            kb.logging.text("gate", "config"),
+        ])
+    }
+    kb.logging.Metrics.increment(mut k.log.metrics, "tuning.feature_profile")
+    refresh_candidates(mut k)
+    true
+}
+
 /// Apply a numeric calibration preset by id. Unknown ids are rejected.
 pub fn apply_tuning_preset(mut k: Keyboard, id: str) -> bool {
     let cfg = match calibration_preset_config(id) {
@@ -783,7 +884,7 @@ pub fn apply_tuning_preset(mut k: Keyboard, id: str) -> bool {
     true
 }
 
-/// Reset numeric tuning to safe defaults and clear the tuner (disabled).
+/// Reset calibration, autocorrect features and the tuner to safe defaults.
 pub fn reset_tuning_backend(mut k: Keyboard) {
     k.tuning = default_tuning_config()
     if kb.logging.Log.wants(k.log, .Debug) {
@@ -810,8 +911,9 @@ fn tuning_param_value_format(kind: TuningParamKind, value: f64) -> str {
     }
 }
 
-/// Deterministic persistence lines for non-default tuning parameters and
-/// non-default aggregate tuner state. Default state writes no lines.
+/// Deterministic persistence lines for non-default tuning parameters,
+/// autocorrect feature switches and non-default aggregate tuner state.
+/// Default state writes no lines.
 pub fn tuning_persistence_lines(k: Keyboard) -> str {
     let out = ""
     let def = default_calibration_config()
@@ -829,6 +931,25 @@ pub fn tuning_persistence_lines(k: Keyboard) -> str {
             out.push("\n")
         }
         i += 1
+    }
+    let feature_defaults = default_autocorrect_features()
+    let fi: u64 = 0
+    while fi < AUTOCORRECT_FEATURE_COUNT {
+        let id = autocorrect_feature_id_at(fi)
+        let enabled = match get_autocorrect_feature(k.tuning.features, id) {
+            .Some(v) => v
+            .None => false
+        }
+        let default_enabled = match get_autocorrect_feature(feature_defaults, id) {
+            .Some(v) => v
+            .None => false
+        }
+        if enabled != default_enabled {
+            out.push("feature\t")
+            out.push(id)
+            out.push(if enabled { "\t1\n" } else { "\t0\n" })
+        }
+        fi += 1
     }
     let t = k.tuning.tuner
     if t.enabled || tuner_has_window(t) || t.total_signals > 0 || t.decay_steps > 0 || t.applies > 0 || t.last_delta_milli != 0 {
@@ -861,7 +982,7 @@ fn parse_f64_or(raw: str, fallback: f64) -> f64 {
     std.num.parse_f64(raw) ?? fallback
 }
 
-/// Apply one persisted `tuning`/`tuner` line silently; bounds are enforced.
+/// Apply one persisted `tuning`/`feature`/`tuner` line silently; bounds are enforced.
 pub fn apply_persisted_tuning_line(mut k: Keyboard, fields: [str]) -> bool {
     if fields.len() == 0 {
         return false
@@ -879,6 +1000,18 @@ pub fn apply_persisted_tuning_line(mut k: Keyboard, fields: [str]) -> bool {
             return false
         }
         k.tuning.calibration = outcome.calibration
+        return true
+    }
+    if fields[0] == "feature" && fields.len() >= 3 {
+        let raw = fields[2]
+        if raw != "0" && raw != "1" {
+            return false
+        }
+        let next = match set_autocorrect_feature_value(k.tuning.features, fields[1], raw == "1") {
+            .Some(v) => v
+            .None => return false
+        }
+        k.tuning.features = next
         return true
     }
     if fields[0] == "tuner" && fields.len() >= 12 {
