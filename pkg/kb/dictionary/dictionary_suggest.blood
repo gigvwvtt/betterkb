@@ -313,7 +313,7 @@ pub fn Dict.suggest_fuzzy(d: Dict, word: str, max: u64, max_dist: u64, scan_limi
             let base_ids = d.by_len_base_ids(mut_l)
             let extra_ids = d.by_len_extra_ids(mut_l)
             let total_ids = base_ids.len() + extra_ids.len()
-            let mut i: u64 = 0
+            let i: u64 = 0
             while i < total_ids {
                 let id = if i < base_ids.len() { base_ids[i] } else { extra_ids[i - base_ids.len()] }
                 if id.to_u64() <= cutoff_id.to_u64() {
