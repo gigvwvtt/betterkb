@@ -193,10 +193,10 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
             margin_rejected = true
         }
     }
-    let final_reason = if margin_rejected {
-        .RivalMargin
+    let final_reason: KeepReason = if margin_rejected {
+        KeepReason.RivalMargin
     } else if final_best is .None && prefix_blocked {
-        .PrefixDropped
+        KeepReason.PrefixDropped
     } else {
         last_reason
     }
