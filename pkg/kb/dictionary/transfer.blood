@@ -1,32 +1,11 @@
 namespace kb.transfer
 
-/// Port of DictionaryFileTransfer / WaveDictionaryTransfer: export and import
-/// the user dictionary as the `fleksy-dictionary` JSON format or as a plain
-/// UTF-8 word list. Manual words use USER_MANUAL_WEIGHT, learned words use
-/// USER_LEARNED_WEIGHT.
+/// Export and import the user dictionary as the versioned dictionary JSON
+/// format or as a plain UTF-8 word list. Manual words use USER_MANUAL_WEIGHT,
+/// learned words use USER_LEARNED_WEIGHT.
 pub const FORMAT: str = "fleksy-dictionary"
 pub const VERSION: u64 = 1
 pub const MAX_CHARS: u64 = 4194304
-
-fn json_escape(s: str) -> str {
-    let out = ""
-    for c in s.chars() {
-        if c == '"' {
-            out.push("\\\"")
-        } else if c == '\\' {
-            out.push("\\\\")
-        } else if c == '\n' {
-            out.push("\\n")
-        } else if c == '\r' {
-            out.push("\\r")
-        } else if c == '\t' {
-            out.push("\\t")
-        } else {
-            out.push(std.text.from_scalar(c))
-        }
-    }
-    out
-}
 
 fn collect(k: kb.keyboard.Keyboard) -> (Vec<str>, Vec<str>) {
     let manual: Vec<str> = []
@@ -70,27 +49,30 @@ fn collect(k: kb.keyboard.Keyboard) -> (Vec<str>, Vec<str>) {
 
 pub fn export_json(k: kb.keyboard.Keyboard) -> str {
     let pair = collect(k)
-    let out = "{\n  \"format\": \"${FORMAT}\",\n  \"version\": ${VERSION},\n  \"manual\": ["
-    for i in 0..pair.0.len() {
-        if i > 0 {
-            out.push(",")
-        }
-        out.push("\n    \"${json_escape(pair.0[i])}\"")
+    let w: std.json.Writer = std.json.Writer.with_capacity(256)
+    w.begin_object()
+    w.field_str("format", FORMAT)
+    w.field_u64("version", VERSION)
+    w.key("manual")
+    w.begin_array()
+    for word in pair.0 {
+        w.str(word)
     }
-    if pair.0.len() > 0 {
-        out.push("\n  ")
+    w.end_array()
+    w.key("automatic")
+    w.begin_array()
+    for word in pair.1 {
+        w.str(word)
     }
-    out.push("],\n  \"automatic\": [")
-    for i in 0..pair.1.len() {
-        if i > 0 {
-            out.push(",")
-        }
-        out.push("\n    \"${json_escape(pair.1[i])}\"")
+    w.end_array()
+    w.end_object()
+    let compact = w.finish()
+    let out = try {
+        std.json.format_pretty(compact.clone())?
+    } catch {
+        std.json.Bad { .. } => compact.clone(),
     }
-    if pair.1.len() > 0 {
-        out.push("\n  ")
-    }
-    out.push("]\n}\n")
+    out.push("\n")
     out
 }
 
@@ -112,50 +94,67 @@ pub fn export_text(k: kb.keyboard.Keyboard) -> str {
     out
 }
 
-fn parse_json_array(text: str, key: str, mut out: Vec<str>) {
-    let pat = "\"${key}\""
-    let idx = text.find(pat) ?? return
-    let rest = text[idx + pat.len()..]
-    let open = rest.find("[") ?? return
-    let after = rest[open + 1..]
-    let close = after.find("]") ?? return
-    let body = after[0..close]
-    let i: u64 = 0
-    let n = kb.text.char_count(body)
-    let cur = ""
-    let in_str = false
-    let esc = false
-    while i < n {
-        let c = kb.text.cp_index(body, i)
-        if in_str {
-            if esc {
-                if c == 'n' {
-                    cur.push("\n")
-                } else if c == 'r' {
-                    cur.push("\r")
-                } else if c == 't' {
-                    cur.push("\t")
-                } else {
-                    cur.push(std.text.from_scalar(c))
-                }
-                esc = false
-            } else if c == '\\' {
-                esc = true
-            } else if c == '"' {
-                let s = cur.clone()
+priv fn collect_string_array(
+    root: std.json.DocNode,
+    key: str,
+    mut out: Vec<str>,
+) -> bool {
+    let node = match root.get(key) {
+        .Some(v) => v,
+        .None => return true,
+    }
+    if !node.is_array() {
+        return false
+    }
+    let it = node.elems()
+    while it.next(node) is .Some(elem) {
+        match elem.as_str() {
+            .Some(s) => {
                 if !s.is_empty() {
                     out.push(s)
                 }
-                cur.clear()
-                in_str = false
-            } else {
-                cur.push(std.text.from_scalar(c))
             }
-        } else if c == '"' {
-            in_str = true
+            .None => return false,
         }
-        i += 1
     }
+    true
+}
+
+priv fn parse_json_dictionary(trimmed: str, mut manual: Vec<str>, mut automatic: Vec<str>) -> bool {
+    let doc: std.json.Doc = std.json.Doc.parse(trimmed) catch {
+        std.json.Bad { .. } => return false,
+    }
+    let root = doc.root()
+    if !root.is_object() {
+        return false
+    }
+    let format_ok = match root.get("format") {
+        .Some(v) => match v.as_str() {
+            .Some(s) => s == FORMAT,
+            .None => false,
+        },
+        .None => false,
+    }
+    if !format_ok {
+        return false
+    }
+    let version_ok = match root.get("version") {
+        .Some(v) => match v.as_u64() {
+            .Some(n) => n == VERSION,
+            .None => false,
+        },
+        .None => false,
+    }
+    if !version_ok {
+        return false
+    }
+    if !collect_string_array(root, "manual", mut manual) {
+        return false
+    }
+    if !collect_string_array(root, "automatic", mut automatic) {
+        return false
+    }
+    true
 }
 
 pub fn import_text(mut k: kb.keyboard.Keyboard, text: str) -> u64 {
@@ -166,11 +165,9 @@ pub fn import_text(mut k: kb.keyboard.Keyboard, text: str) -> u64 {
     let manual: Vec<str> = []
     let automatic: Vec<str> = []
     if trimmed.starts_with("{") {
-        if !trimmed.contains("\"${FORMAT}\"") || !trimmed.contains("\"version\"") {
+        if !parse_json_dictionary(trimmed, mut manual, mut automatic) {
             return 0
         }
-        parse_json_array(trimmed, "manual", mut manual)
-        parse_json_array(trimmed, "automatic", mut automatic)
     } else {
         for line in text.lines() {
             let s = line.trim()

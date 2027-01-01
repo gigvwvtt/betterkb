@@ -125,3 +125,37 @@ test "unified scorecard aggregates live autocorrect swipe noise and nextword row
         assert json.contains("\"family\":\"nextword\"")
     }
 }
+
+test "unified scorecard json golden escapes strings and keeps field order" {
+    let r = new_report()
+    r.add(report_row("ru", "unit_a", 10, 9, 4, 4, "note"))
+    assert report_json(r) == "{\"schema\":\"betterkb.eval.unified.v1\",\"rows\":[{\"family\":\"unit_a\",\"lang\":\"ru\",\"total\":10,\"passed\":9,\"pass_tenths\":900,\"protected_total\":4,\"protected_kept\":4,\"keep_tenths\":1000,\"note\":\"note\"}]}\n"
+
+    let escaped = new_report()
+    let family = "fa\"m\\ily\n"
+    family.push(std.text.from_scalar(1u32))
+    family.push("😀")
+    escaped.add(report_row("en", family.clone(), 2, 1, 2, 2, "tab\t"))
+    let json = report_json(escaped)
+    let doc = std.json.Doc.parse(json)?
+    let root = doc.root()
+    let rows = match root.get("rows") {
+        .Some(v) => v,
+        .None => {
+            assert false
+            return
+        },
+    }
+    let first = match rows.at(0) {
+        .Some(v) => v,
+        .None => {
+            assert false
+            return
+        },
+    }
+    assert first.get("family")?.as_str() == .Some(family.clone())
+    assert json.contains("\"family\":\"fa\\\"m\\\\ily\\n\\u0001😀\"")
+    assert json.contains("\"note\":\"tab\\t\"")
+    assert json.ends_with("]}\n")
+    assert report_json(new_report()) == "{\"schema\":\"betterkb.eval.unified.v1\",\"rows\":[]}\n"
+}

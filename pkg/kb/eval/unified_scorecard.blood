@@ -155,39 +155,32 @@ pub fn report_text(r: UnifiedReport) -> str {
     out
 }
 
-fn json_escape(s: str) -> str {
-    let out = ""
-    for c in s.chars() {
-        if c == 34 {
-            out.push("\\\"")
-        } else if c == 92 {
-            out.push("\\\\")
-        } else if c == 10 {
-            out.push("\\n")
-        } else if c == 13 {
-            out.push("\\r")
-        } else if c == 9 {
-            out.push("\\t")
-        } else {
-            std.text.push_scalar(mut out, c)
-        }
-    }
-    out
-}
-
 pub fn report_json(r: UnifiedReport) -> str {
-    let out = "{\"schema\":\"betterkb.eval.unified.v1\",\"rows\":["
+    let w: std.json.Writer = std.json.Writer.with_capacity(r.rows.len() * 128 + 64)
+    w.begin_object()
+    w.field_str("schema", "betterkb.eval.unified.v1")
+    w.key("rows")
+    w.begin_array()
     let i: u64 = 0
     while i < r.rows.len() {
         let row = r.rows[i]
-        if i > 0 {
-            out.push(",")
-        }
         let pass_tenths = rate_tenths(row.passed, row.total)
         let keep_tenths = rate_tenths(row.protected_kept, row.protected_total)
-        out.push("{\"family\":\"${json_escape(row.family)}\",\"lang\":\"${json_escape(row.lang)}\",\"total\":${row.total},\"passed\":${row.passed},\"pass_tenths\":${pass_tenths},\"protected_total\":${row.protected_total},\"protected_kept\":${row.protected_kept},\"keep_tenths\":${keep_tenths},\"note\":\"${json_escape(row.note)}\"}")
+        w.begin_object()
+        w.field_str("family", row.family)
+        w.field_str("lang", row.lang)
+        w.field_u64("total", row.total)
+        w.field_u64("passed", row.passed)
+        w.field_u64("pass_tenths", pass_tenths)
+        w.field_u64("protected_total", row.protected_total)
+        w.field_u64("protected_kept", row.protected_kept)
+        w.field_u64("keep_tenths", keep_tenths)
+        w.field_str("note", row.note)
+        w.end_object()
         i += 1
     }
-    out.push("]}\n")
-    out
+    w.end_array()
+    w.end_object()
+    w.newline()
+    w.finish()
 }

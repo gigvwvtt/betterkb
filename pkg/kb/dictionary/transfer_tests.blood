@@ -1,0 +1,107 @@
+namespace kb.transfer
+
+fn load_transfer_ru() -> Option<kb.keyboard.Keyboard> needs { std.sys.Host } {
+    let st = kb.settings.defaults()
+    st.language = "ru"
+    let k = kb.keyboard.load("data", st) catch {
+        std.sys.IoError { .. } => return .None,
+        std.Malformed { .. } => return .None,
+    }
+    .Some(k)
+}
+
+test "dictionary transfer export keeps pretty format and key order" {
+    provide { std.sys.Host } {
+        let k = match load_transfer_ru() {
+            .Some(v) => v,
+            .None => return,
+        }
+        assert kb.transfer.export_json(k) == "{\n  \"format\": \"fleksy-dictionary\",\n  \"version\": 1,\n  \"manual\": [],\n  \"automatic\": []\n}\n"
+        kb.keyboard.add_user_word(mut k, "БЕТТЕРКБ")
+        assert kb.transfer.export_json(k) == "{\n  \"format\": \"fleksy-dictionary\",\n  \"version\": 1,\n  \"manual\": [\n    \"беттеркб\"\n  ],\n  \"automatic\": []\n}\n"
+    }
+}
+
+test "dictionary transfer import decodes unicode escapes and escapes on export" {
+    provide { std.sys.Host } {
+        let k = match load_transfer_ru() {
+            .Some(v) => v,
+            .None => return,
+        }
+        let doc = "{\"format\":\"fleksy-dictionary\",\"version\":1,\"manual\":[\"\\u043f\\u0440\\u0438\\u0432\\u0435\\u0442\",\"a\\\"b\\\\c\"],\"automatic\":[\"\\u0441\\u043b\\u043e\\u0432\\u043e\"]}"
+        assert kb.transfer.import_text(mut k, doc) == 3
+        assert k.user_words.contains_str("привет")
+        assert k.user_words.contains_str("a\"b\\c")
+        assert k.learned_words.contains_str("слово")
+        assert k.ru_dict.word_count("привет") == kb.dictionary.USER_MANUAL_WEIGHT
+        assert k.ru_dict.word_count("слово") == kb.dictionary.USER_LEARNED_WEIGHT
+
+        let exported = kb.transfer.export_json(k)
+        let parsed = std.json.Doc.parse(exported)?
+        let root = parsed.root()
+        assert root.is_object()
+        let manual = match root.get("manual") {
+            .Some(v) => v,
+            .None => {
+                assert false
+                return
+            },
+        }
+        let it = manual.elems()
+        let words: Vec<str> = []
+        while it.next(manual) is .Some(elem) {
+            words.push(elem.as_str() ?? "")
+        }
+        assert words.len() == 2
+        assert words[0] == "a\"b\\c"
+        assert words[1] == "привет"
+        assert exported.contains("\"a\\\"b\\\\c\"")
+        assert !exported.contains("\"\\u")
+    }
+}
+
+test "dictionary transfer rejects malformed and mismatched json without mutating" {
+    provide { std.sys.Host } {
+        let k = match load_transfer_ru() {
+            .Some(v) => v,
+            .None => return,
+        }
+        let bad: [str; 8] = [
+            "{\"format\":\"fleksy-dictionary\",\"version\":1,\"manual\":[\"ок\"],",
+            "{\"format\":\"fleksy-dictionary\",\"version\":1,\"manual\":\"ок\"}",
+            "{\"format\":\"fleksy-dictionary\",\"version\":1,\"manual\":[\"ок\",2]}",
+            "{\"format\":\"other\",\"version\":1,\"manual\":[\"ок\"]}",
+            "{\"format\":\"fleksy-dictionary\",\"version\":2,\"manual\":[\"ок\"]}",
+            "{\"format\":\"fleksy-dictionary\",\"version\":\"1\",\"manual\":[\"ок\"]}",
+            "{\"format\":\"fleksy-dictionary\",\"version\":1,\"manual\":[\"ок\"],\"automatic\":{}}",
+            "{\"format\":\"fleksy-dictionary\"}",
+        ]
+        for input in bad {
+            assert kb.transfer.import_text(mut k, input) == 0
+        }
+        assert k.user_words.len() == 0
+        assert k.learned_words.len() == 0
+        assert kb.transfer.import_text(mut k, "{\"format\":\"fleksy-dictionary\",\"version\":1,\"manual\":[],\"automatic\":[]}") == 0
+        assert k.user_words.len() == 0
+    }
+}
+
+test "dictionary transfer import roundtrips escaped export" {
+    provide { std.sys.Host } {
+        let k = match load_transfer_ru() {
+            .Some(v) => v,
+            .None => return,
+        }
+        kb.keyboard.add_user_word(mut k, "беттеркб")
+        let _ = k.ru_dict.add_user_word("автослово", kb.dictionary.USER_LEARNED_WEIGHT, .None)
+        let exported = kb.transfer.export_json(k)
+        let k2 = match load_transfer_ru() {
+            .Some(v) => v,
+            .None => return,
+        }
+        assert kb.transfer.import_text(mut k2, exported) == 2
+        assert k2.user_words.contains_str("беттеркб")
+        assert k2.learned_words.contains_str("автослово")
+        assert k2.ru_dict.word_count("автослово") == kb.dictionary.USER_LEARNED_WEIGHT
+    }
+}
