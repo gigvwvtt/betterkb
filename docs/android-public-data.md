@@ -26,8 +26,8 @@ The Blood engine resolves data files inside the active data directory in this
 order:
 
 1. Public frequency names (`ru_frequency.txt`, `en_frequency.txt`), falling
-   back to the owner-supplied alternative frequency names when the public
-   files are absent.
+   back to compatible local frequency file names when the public files are
+   absent.
 2. Optional next-word models, emoji keyword index, emoji rules, themes,
    chameleon table, extension registry and junk list load only when present;
    a missing optional file becomes an empty table or a safe fallback.
@@ -52,17 +52,17 @@ the public profile.
 | Profile | Source | Use |
 |---|---|---|
 | `public` (default) | Bundled public assets extracted to app storage | Normal keyboard behavior, public CI, release |
-| `private` | Owner-supplied local data directory outside the app and git | Local comparison of private and public data in a debug build |
+| `private` | External local data directory outside the app and git | Local comparison of private and public data in a debug build |
 
 Requirements for the private profile directory:
 
 - The directory must exist and contain at least one non-empty Russian
   frequency file and one non-empty English frequency file, using either the
-  public or owner-supplied alternative naming scheme.
-- Copy the owner's existing local data directory as-is. Optional files
-  (next-word models, emoji tables, themes, morphology, fonts) load when
-  present. If the directory is missing or incomplete, the app shows the
-  fallback status and reloads the public profile instead of crashing.
+  public or compatible local naming scheme.
+- Copy an existing local data directory as-is. Optional files (next-word
+  models, emoji tables, themes, morphology, fonts) load when present. If the
+  directory is missing or incomplete, the app shows the fallback status and
+  reloads the public profile instead of crashing.
 - Private data is never bundled in the APK and never required by public CI.
 
 ### Switching in the debug UI
@@ -89,12 +89,12 @@ Default private directory:
 `/sdcard/Android/data/ru.betterkb.mobile/files/private-data/`
 (`context.getExternalFilesDir(null)/private-data/`).
 
-### Owner instructions: push private data and compare on the Redmi
+### Push a local data directory and compare on a device
 
 1. Install the debug APK from the CI artifact `betterkb-mobile-apk`
    (`build/betterkb-mobile-debug.apk`).
-2. Push the owner's local data directory (the folder itself, contents
-   at its root) to the private profile directory:
+2. Push the local data directory (the folder itself, contents at its root)
+   to the private profile directory:
 
 ```bash
 adb shell mkdir -p /sdcard/Android/data/ru.betterkb.mobile/files/private-data
@@ -132,15 +132,15 @@ adb shell am start -n ru.betterkb.mobile/.DebugActivity --es data_profile public
 5. Return to `Public` before finishing, or reinstall/clear app data to reset
    the persisted preference.
 
-### QA matrix for the Redmi
+### QA matrix for a debug device
 
 | Aspect | Public profile | Private local profile | Check |
 |---|---|---|---|
-| RU/EN next-word prediction | Public frequency dictionaries + bundled Q6 models | Owner-supplied local data; optional next-word models, Q6 if present | Type a phrase and a space, compare suggestions; toggle `context_model` on/off |
-| Autocorrect and swipe | Public frequency dictionaries + morphology pack | Owner-supplied frequency dictionaries + morphology pack if present | Type `веером` + space, swipe `работа`/`привет`, RU and EN |
-| Morphology protection | Public `open_morphology` tables | Owner-supplied tables if present, no-op if absent | RU productive endings/ё/hyphen, EN possessives/contractions |
-| Themes/fonts/icons | Open themes/fonts staged from repo | Owner-supplied `themes.tsv`/fonts if present, otherwise public assets | Switch themes in Customization, reload profile, check no crash |
-| Emoji | Public catalog/keywords/rules | Owner-supplied tables if present, else empty safe fallback | Open emoji panel, search by English keyword and Russian rule |
+| RU/EN next-word prediction | Public frequency dictionaries + bundled Q6 models | Local data; optional next-word models, Q6 if present | Type a phrase and a space, compare suggestions; toggle `context_model` on/off |
+| Autocorrect and swipe | Public frequency dictionaries + morphology pack | Local frequency dictionaries + morphology pack if present | Type `веером` + space, swipe `работа`/`привет`, RU and EN |
+| Morphology protection | Public `open_morphology` tables | Local tables if present, no-op if absent | RU productive endings/ё/hyphen, EN possessives/contractions |
+| Themes/fonts/icons | Open themes/fonts staged from repo | Local `themes.tsv`/fonts if present, otherwise public assets | Switch themes in Customization, reload profile, check no crash |
+| Emoji | Public catalog/keywords/rules | Local tables if present, else empty safe fallback | Open emoji panel, search by English keyword and Russian rule |
 | Profile badge/status | `public` badge | Active `private` or visible public fallback with reason/detail | Toggle both; remove/rename private folder and confirm fallback |
 | Release guarantee | Always public | Ignored (no UI/override) | Install release APK, confirm no profile controls and normal public behavior |
 

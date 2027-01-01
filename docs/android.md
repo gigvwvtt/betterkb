@@ -137,7 +137,7 @@ adb shell ime reset
   пользовательские слова, выученные пары и `state.txt`; всё выгруженное
   перезагружается по требованию. Подробности о публичных данных, debug-профилях
   и лицензиях: [android-public-data.md](android-public-data.md).
-- **Вертикальные флики Fleksy**:
+- **Вертикальные флики**:
   - быстрый флик вверх/вниз по букве листает кандидатов текущего слова;
   - флик по точке листает знак на клавише (`. , ? ! : ; - — … " ' ( )`) до
     тапа; после двойного пробела или smart-space флик по букве или строке
@@ -235,12 +235,13 @@ Release-сборка игнорирует сохранённые значени�
 
 ## Debug-профили данных и лицензии
 
-Debug-сборка умеет переключать профиль данных `public` ↔ `private` (локальные
-локальные данные владельца из `Android/data/ru.betterkb.mobile/files/private-data/`):
+Debug-сборка умеет переключать профиль данных `public` ↔ `private`, где
+`private` это внешний локальный каталог данных вне приложения и репозитория
+(по умолчанию `Android/data/ru.betterkb.mobile/files/private-data/`):
 кнопки в `DebugActivity`, пункт «Профиль данных (debug)» в настройках, intent
 extra `data_profile`/`private_data_dir` и переменная окружения
 `BETTERKB_DATA_PROFILE`. Переключение сохраняет выбор, аккуратно закрывает и
-перезапускает движок; на экране виден бейдж активного профиля, в логах —
+перезапускает движок; на экране виден бейдж активного профиля, в логах
 `ev=profile.resolve`/`ev=profile.switch` с ключами `profile=`, `source=`,
 `fallback=`, `reason=`. При отсутствии или неполноте приватной папки
 показывается откат на public без падения. Release-сборка всегда принудительно
@@ -249,8 +250,9 @@ extra `data_profile`/`private_data_dir` и переменная окружени
 Экран «Настройки → О программе → Лицензии и данные» показывает
 публичный пак, Q6/Tatoeba CC BY 2.0 FR с attribution, морфологию, темы,
 шрифты, иконки и полные тексты лицензий (selectable, без WebView). Точные
-adb-команды для Redmi, что проверять в каждом профиле, ключи логов и список
-документов: [android-public-data.md](android-public-data.md).
+adb-команды для копирования внешнего каталога, что проверять в каждом
+профиле, ключи логов и список документов:
+[android-public-data.md](android-public-data.md).
 
 ## Архитектура
 
@@ -311,9 +313,9 @@ C ABI (`app/betterkb-mobile`): `bkb_open`, `bkb_close`, `bkb_state`,
 `themes.tsv`, `chameleon.tsv`, `extensions.tsv`, `ru_engine_junk.txt`,
 `languages.tsv`, `lang_packs.txt`, `open_morphology/*`) в
 `filesDir/engine-data`; `emojis.json`, `accents.tsv` и `fonts/*` читаются
-Java-слоем из активного профиля (assets или локальный debug-профиль). Старые
-приватные ассеты в APK не попадают. Эмодзи рисуются системным шрифтом
-(`Typeface.DEFAULT`), отдельного emoji-шрифта в APK нет.
+Java-слоем из активного профиля (assets или внешний локальный debug-профиль).
+Внешний локальный каталог данных в APK не попадает. Эмодзи рисуются системным
+шрифтом (`Typeface.DEFAULT`), отдельного emoji-шрифта в APK нет.
 
 ### Производительность UI
 
@@ -374,10 +376,9 @@ python3 tools/phone_e2e.py --serial <id> --apk build/betterkb-mobile-debug.apk \
 ```
 
 `phone_e2e.py` требует debug APK (`run-as`), хранит бэкапы в
-`/home/nbook/Projects/tmp/phone-backups/<timestamp>/` (меняется `--backup-dir`),
-восстанавливает состояние даже при падении или таймауте и имеет офлайн
-`--self-test`. Карта покрытия по функциям, настройкам и флагам —
-[testing-matrix.md](testing-matrix.md).
+`<backup-dir>/<timestamp>/` (каталог задаётся `--backup-dir`), восстанавливает
+состояние даже при падении или таймауте и имеет офлайн `--self-test`. Карта
+покрытия по функциям, настройкам и флагам — [testing-matrix.md](testing-matrix.md).
 
 Пилот Maestro для UI-сценариев лежит в [e2e/README.md](../e2e/README.md)
 (`e2e/maestro/*.yaml`, запуск `maestro test --config e2e/maestro/config.yaml
