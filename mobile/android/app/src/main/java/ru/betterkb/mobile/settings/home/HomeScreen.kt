@@ -62,10 +62,11 @@ fun HomeScreen(
     val onTestChanged = remember(onAction) { { t: String -> onAction(HomeAction.TestChanged(t)) } }
     val onEnableClick = remember(onAction) { { onAction(HomeAction.OpenImeSettings) } }
     val onPickClick = remember(onAction) { { onAction(HomeAction.ShowImePicker) } }
-    val onFocusTest = remember(normalScroll, testFocus, scope) {
+    val onFocusTest: () -> Unit = remember(normalScroll, testFocus, scope) {
         {
             scope.launch { normalScroll.animateScrollTo(0) }
             testFocus.requestFocus()
+            Unit
         }
     }
     val onSearchSubmit = remember(results, onNavigate, focusManager) {

@@ -28,7 +28,8 @@ class QuickStateHolder(
             is QuickAction.Hide -> hide(action.action)
             is QuickAction.Restore -> restore(action.action)
             is QuickAction.DragStarted -> dragStarted(action.action)
-            is QuickAction.Drop -> drop(action)
+            is QuickAction.Drop -> drop(
+                action.action, action.fromIndex, action.targetIndex, action.overDrop, action.commit)
             is QuickAction.PreviewOpen -> previewOpen(action.action)
             QuickAction.PreviewClose -> _state.value = QuickReducer.closePreview(_state.value)
         }

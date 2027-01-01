@@ -28,8 +28,10 @@ class AndroidProfileGateway(
     private val app: Application,
     private val session: EngineSession
 ) : ProfileGateway {
-    override fun activeResolution(): ProfileResolution? =
-        convert(EngineHolder.activeResolution(app))
+    override fun activeResolution(): ProfileResolution? {
+        val resolution = EngineHolder.activeResolution(app) ?: return null
+        return convert(resolution)
+    }
 
     override fun persistedRequested(): String? = DataProfile.persistedRequested(app)
 
@@ -42,8 +44,7 @@ class AndroidProfileGateway(
 
     override fun userWordCount(): Int = session.engine()?.userWords()?.size ?: 0
 
-    private fun convert(res: DataProfile.Resolution?): ProfileResolution? {
-        if (res == null) return null
+    private fun convert(res: DataProfile.Resolution): ProfileResolution {
         return ProfileResolution(
             active = res.active ?: DataProfile.PUBLIC,
             requested = res.requested ?: DataProfile.PUBLIC,
