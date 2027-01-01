@@ -160,7 +160,8 @@ test "tuning keyboard set preset reset persistence and debug metrics" {
         }
         assert calibration_configs_equal(k.tuning.calibration, default_calibration_config())
         assert set_tuning_value(mut k, "calibration.confidence_oov.ru.short", 0.40)
-        assert get_tuning_param(k.tuning, "calibration.confidence_oov.ru.short") ?? 0.0 == 0.40
+        let got: f64 = get_tuning_param(k.tuning, "calibration.confidence_oov.ru.short") ?? 0.0
+        assert got == 0.40
         assert !set_tuning_value(mut k, "nope", 1.0)
         let state = kb.persist.serialize(k)
         assert state.contains("tuning\tcalibration.confidence_oov.ru.short\t0.400")
@@ -170,7 +171,8 @@ test "tuning keyboard set preset reset persistence and debug metrics" {
             std.Malformed { .. } => return,
         }
         assert kb.persist.apply(mut k2, state)
-        assert get_tuning_param(k2.tuning, "calibration.confidence_oov.ru.short") ?? 0.0 == 0.40
+        let got2: f64 = get_tuning_param(k2.tuning, "calibration.confidence_oov.ru.short") ?? 0.0
+        assert got2 == 0.40
 
         let kdefault = kb.keyboard.load("fixtures/mini", kb.settings.defaults()) catch {
             std.sys.IoError { .. } => return,

@@ -650,9 +650,9 @@ fn calibration_with_floor_shift(cfg: CalibrationConfig, delta: f64) -> Calibrati
 
 pub fn calibration_preset_ids() -> Vec<str> {
     let out: Vec<str> = []
-    out.push(TUNING_PRESET_STRICT)
-    out.push(TUNING_PRESET_BALANCED)
-    out.push(TUNING_PRESET_RELAXED)
+    out.push(TUNING_PRESET_STRICT.clone())
+    out.push(TUNING_PRESET_BALANCED.clone())
+    out.push(TUNING_PRESET_RELAXED.clone())
     out
 }
 
