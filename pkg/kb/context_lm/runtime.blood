@@ -9,7 +9,8 @@ namespace kb.context_lm
 
 pub const MODEL_FILE_RU: str = "q6_ru.bin"
 pub const MODEL_FILE_EN: str = "q6_en.bin"
-pub const TOP_UNIGRAM_LIMIT: u64 = 16
+pub const TOP_UNIGRAM_LIMIT: u64 = 64
+pub const UNION_ROW_LIMIT: u64 = 64
 pub const MAX_NARROW_TOTAL_IDS: u64 = 65535
 
 pub const LAYER_NONE: u8 = 0

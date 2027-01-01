@@ -211,7 +211,18 @@ enabled, structured events flow through `kb.logging`:
   `retained_bytes`, `vocab_bytes`, `unigram_bytes`, `bigram_bytes`,
   `trigram_bytes`, `id_width`, `cost_width` and `vocab_restarts` for the
   compact model. `q6.state` repeats `id_width`, `cost_width` and
-  `vocab_restarts`.
+  `vocab_restarts`. `q6.score` (debug) carries `ctx_unknown`, `prev1_known`,
+  `considered`, `rejected_blocked`, `rejected_repeat`, `rejected_duplicate`,
+  source counts, top source mask/layer/final score/user evidence, fallback and
+  reason. `q6.candidate` (debug, up to three lines) carries `source_mask`,
+  `lm_layer`, score components (`lm_term`, `uni_term`, `dict_term`,
+  `user_term`, `recency_term`, `penalty_term`, `final_score`), `dict_prior`,
+  `user_count`, `pair_prob`, `recency`, `user_evidence`, `fallback`,
+  `odd_low_frequency`, `reason` and candidate `gate`. Logs never include the
+  typed context or candidate text. Bounded metrics are
+  `context_lm.pred.{refresh,considered,ctx_unknown,prev1_known,fallback_top,
+  odd_low_top,user_top,user_demoted,user_candidates}` and
+  `context_lm.pred.source.<category>`.
 - `src=memory ev=language.unload` (debug) — `gate=switch|trim`, released
   language, `dict_loaded`, `dict_bytes`, `next_loaded`, `q6_loaded`,
   `q6_bytes`, `result=unloaded`.
@@ -494,7 +505,8 @@ drill-down into the raw log.
   (`{timestamp,file,line,source,event,fields}`).
 - `nextword`: `refreshes`, `empty_sets`, `duplicate_entry_sets`,
   `distinct_sets`, `distinct_words`, `top_sets` (`{cands,count}`), `top_words`
-  (`{word,count}`), `q6` (`{score_count,score_gates,load_count,load_results}`).
+  (`{word,count}`), `q6` (`{score_count,score_gates,load_count,load_results,
+  ctx_unknown,prev1_known,fallback_top,user_top,top_layers,reasons}`).
 - `perf`: `timings` sorted by name, each `{name,unit,count,min,median,p95,
   max,mean,outliers,slowest:[{timestamp,file,line,value,unit}]}`; `unit` is
   explicit (`ms` for legacy timings, `us` for `q6_*_us`, `ns` for

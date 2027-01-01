@@ -319,3 +319,138 @@ test "q6 runtime debug logs scoring components and release stays silent" {
         assert k_quiet.log.drain_text() == ""
     }
 }
+
+fn q6_context_override_model() -> Option<kb.context_lm.RuntimeModel> {
+    let meta: Vec<kb.context_lm.MetaEntry> = []
+    meta.push(kb.context_lm.MetaEntry { key: "format", value: "BKLM1" })
+    meta.push(kb.context_lm.MetaEntry { key: "lang", value: "en" })
+    let words: Vec<str> = ["<s>", "</s>", "<unk>", "friend", "hello", "stale", "world"]
+    let unigrams: Vec<kb.context_lm.UnigramEntry> = [
+        kb.context_lm.UnigramEntry { cost_q16: 1024u16, backoff_q8: 255u8, flags: 0u8 },
+        kb.context_lm.UnigramEntry { cost_q16: 1024u16, backoff_q8: 255u8, flags: 0u8 },
+        kb.context_lm.UnigramEntry { cost_q16: 2048u16, backoff_q8: 255u8, flags: 0u8 },
+        kb.context_lm.UnigramEntry { cost_q16: 2048u16, backoff_q8: 255u8, flags: 0u8 },
+        kb.context_lm.UnigramEntry { cost_q16: 1024u16, backoff_q8: 255u8, flags: 0u8 },
+        kb.context_lm.UnigramEntry { cost_q16: 3072u16, backoff_q8: 255u8, flags: 0u8 },
+        kb.context_lm.UnigramEntry { cost_q16: 1024u16, backoff_q8: 255u8, flags: 0u8 },
+    ]
+    let bigram_rows = kb.context_lm.BigramRows {
+        contexts: [4u32],
+        offsets: [0u32, 2u32],
+        words: [3u32, 6u32],
+        costs: [2048u16, 128u16],
+    }
+    let model = kb.context_lm.BkLmModel {
+        flags: kb.context_lm.FLAGS_V1,
+        meta: meta,
+        words: words,
+        unigrams: unigrams,
+        bigram_rows: bigram_rows,
+        trigram_rows: kb.context_lm.new_trigram_rows(),
+    }
+    kb.context_lm.wrap_model(model, "en")
+}
+
+fn q6_unknown_context_model() -> Option<kb.context_lm.RuntimeModel> {
+    let meta: Vec<kb.context_lm.MetaEntry> = []
+    meta.push(kb.context_lm.MetaEntry { key: "format", value: "BKLM1" })
+    meta.push(kb.context_lm.MetaEntry { key: "lang", value: "en" })
+    let words: Vec<str> = ["<s>", "</s>", "<unk>", "good", "odd", "prev"]
+    let unigrams: Vec<kb.context_lm.UnigramEntry> = [
+        kb.context_lm.UnigramEntry { cost_q16: 1024u16, backoff_q8: 255u8, flags: 0u8 },
+        kb.context_lm.UnigramEntry { cost_q16: 1024u16, backoff_q8: 255u8, flags: 0u8 },
+        kb.context_lm.UnigramEntry { cost_q16: 2048u16, backoff_q8: 255u8, flags: 0u8 },
+        kb.context_lm.UnigramEntry { cost_q16: 1024u16, backoff_q8: 255u8, flags: 0u8 },
+        kb.context_lm.UnigramEntry { cost_q16: 3072u16, backoff_q8: 255u8, flags: 0u8 },
+        kb.context_lm.UnigramEntry { cost_q16: 2048u16, backoff_q8: 64u8, flags: 0u8 },
+    ]
+    let bigram_rows = kb.context_lm.BigramRows {
+        contexts: [2u32, 5u32],
+        offsets: [0u32, 1u32, 2u32],
+        words: [4u32, 3u32],
+        costs: [0u16, 256u16],
+    }
+    let trigram_rows = kb.context_lm.TrigramRows {
+        contexts: [(2u64 << 32) | 5u64],
+        backoffs: [255u8],
+        offsets: [0u32, 1u32],
+        words: [4u32],
+        costs: [0u16],
+    }
+    let model = kb.context_lm.BkLmModel {
+        flags: kb.context_lm.FLAGS_V1,
+        meta: meta,
+        words: words,
+        unigrams: unigrams,
+        bigram_rows: bigram_rows,
+        trigram_rows: trigram_rows,
+    }
+    kb.context_lm.wrap_model(model, "en")
+}
+
+test "q6 runtime fused ranking lets context override stale learned pairs and keeps wider ranked trace" {
+    provide { std.sys.Host } {
+        let st = q6_settings()
+        st.language = "en"
+        let k = kb.keyboard.load("fixtures/mini", st)?
+        kb.keyboard.set_language(mut k, .En)
+        k.q6_en = q6_context_override_model()
+        assert k.q6_en is .Some(_)
+        k.q6_en_checked = true
+        k.en_model = .None
+        k.en_next.learned.learn("hello", "stale")
+        k.en_next.learned.learn("hello", "stale")
+        k.editor.set_text("hello ")
+        kb.keyboard.refresh_candidates(mut k)
+        assert k.candidates.len() > 0 && k.candidates.len() <= kb.nextword.SHOWN
+        assert kb.text.lower(k.candidates[0].clone()) == "world"
+        let tr = k.prediction_trace
+        assert tr.active
+        assert tr.considered >= 4
+        assert tr.slots.len() >= 4
+        assert tr.slots.len() <= RANK_TRACE_LIMIT
+        assert source_mask_has(tr.slots[0].source_mask, SRC_BIGRAM)
+        assert tr.slots[0].final_score >= tr.slots[1].final_score
+    }
+}
+
+test "q6 runtime unknown context neutralizes oov rows while raw scoring parity stays intact" {
+    provide { std.sys.Host } {
+        let st = q6_settings()
+        st.language = "en"
+        let k = kb.keyboard.load("fixtures/mini", st)?
+        kb.keyboard.set_language(mut k, .En)
+        let rm = match q6_unknown_context_model() {
+            .Some(v) => v,
+            .None => { assert false; return }
+        }
+        k.q6_en = .Some(rm.clone())
+        k.q6_en_checked = true
+        k.en_model = .None
+        let raw_odd = kb.context_lm.score_ids(rm.model, .None, .Some(2u32), .Some(4u32))
+        let raw_good = kb.context_lm.score_ids(rm.model, .None, .Some(2u32), .Some(3u32))
+        assert raw_odd.probability > raw_good.probability
+        assert raw_odd.bigram_direct
+        kb.keyboard.enable_log(mut k, .Debug, 1024)
+        k.editor.set_text("zzz ")
+        kb.keyboard.refresh_candidates(mut k)
+        assert k.candidates.len() > 0
+        assert kb.text.lower(k.candidates[0].clone()) == "good"
+        let log1 = k.log.drain_text()
+        assert log1.contains("src=context_lm ev=q6.score")
+        assert log1.contains("ctx_unknown=true")
+        assert log1.contains("prev1_known=false")
+        let raw_tri_odd = kb.context_lm.score_ids(rm.model, .Some(2u32), .Some(5u32), .Some(4u32))
+        let raw_tri_good = kb.context_lm.score_ids(rm.model, .Some(2u32), .Some(5u32), .Some(3u32))
+        assert raw_tri_odd.probability > raw_tri_good.probability
+        assert raw_tri_odd.trigram_direct
+        k.editor.set_text("zzz prev ")
+        kb.keyboard.refresh_candidates(mut k)
+        assert k.candidates.len() > 0
+        assert kb.text.lower(k.candidates[0].clone()) == "good"
+        let log2 = k.log.drain_text()
+        assert log2.contains("ctx_unknown=true")
+        assert log2.contains("prev1_known=true")
+        assert log2.contains("lm_layer=\"bigram\"")
+    }
+}

@@ -21,6 +21,7 @@ evaluation word list is copied into the repository.
 | `swipe_corpus.blood`, `swipe_scorecard.blood` | Synthesized swipe traces from the layouts and dictionary words, with top-1, top-3, rank-miss and beam-miss counts. |
 | `spatial_noise_eval.blood`, `noise_sweep.blood` | Deterministic touch noise at 0, 0.13, 0.22, 0.31 and 0.60 key spacing. Measures autocorrect accuracy, protected-input preservation, false corrections and candidate prefix presence. |
 | `nextword_eval.blood` | Learned next-word ranking over authored RU/EN pairs. |
+| `production_nextword_eval.blood` | Production next-word pipeline evaluation through `kb.keyboard.refresh_candidates` (legacy candidates, Q6 union, fused ranking, display restoration): top-1/top-3 accuracy, wider coverage, MRR, non-empty rate, OOV-context rate, generic fallback rate, odd-low-frequency top-1 rate, user-top rate, source mix, and authored personalization replay before/after adaptation and rollback. Output uses stable `prod_nextword_eval` and `prod_personalization_eval key=value` lines. |
 | `q6_eval.blood` | Q6 context-model next-word evaluation over authored probes or a held-out corpus: top-1, top-5, coverage, MRR, in-vocabulary rate and next-token perplexity. Output uses stable `q6_eval key=value` lines. |
 | `q6_display_eval.blood` | Authored synthetic display-side Russian `е`/`ё` restoration cases for Q6 surface output: restored (`еще` -> `ещё`), ambiguous minimal pairs (`все`/`всё`, `берет`/`берёт`, `все-таки`/`всё-таки`) and negative exact/already-`ё`/missing cases. Output uses stable `q6_display_eval key=value` counts; canonical Q6 metrics stay unchanged. |
 | `unified_scorecard.blood` | Shared rows, text report and `betterkb.eval.unified.v1` JSON. Rates come from the same helpers for both renderers. |
@@ -63,12 +64,15 @@ next-word ranking. `eval report --json` prints the same rows as JSON.
 `eval q6` loads one BKLM v1 or v2 model and prints stable `q6_eval key=value` lines.
 Without `--corpus`, it evaluates the authored RU/EN probes through the model
 and through the production keyboard next-word row with the context model off
-and on. With `--corpus`, it evaluates a UTF-8 file of one sentence per line
-(for example a held-out Tatoeba artifact from `q6-data.yml`) using deterministic
-line sampling (`--sample-mod`), ranking limit and token cap. The CI `check` job
-runs the probe evaluation on the committed public Q6 models and writes the
-results to the job summary and `q6-eval.log`; `q6-data.yml` runs the held-out
-corpus evaluation after generating new models.
+and on, then prints `prod_nextword_eval` pipeline metrics (top-1/top-3,
+coverage/MRR, OOV context, generic fallback, odd-low-frequency, source mix)
+and a `prod_personalization_eval` authored adaptation/rollback replay. With
+`--corpus`, it evaluates a UTF-8 file of one sentence per line (for example a
+held-out Tatoeba artifact from `q6-data.yml`) using deterministic line
+sampling (`--sample-mod`), ranking limit and token cap. The CI `check` job runs
+the probe evaluation on the committed public Q6 models and writes the results
+to the job summary and `q6-eval.log`; `q6-data.yml` runs the held-out corpus
+evaluation after generating new models.
 
 ## Benchmarks
 
@@ -115,7 +119,9 @@ third-party corpus data for normal PR checks.
   and ends with `SUMMARY: apk_public_assets status=PASS` or `FAIL`.
 - Context model diagnostics: debug logs use `src=context_lm` with events
   `q6.load`, `q6.state`, `q6.gate`, `q6.score` and `q6.candidate`. Metrics are
-  `context_lm.load_ns`, `context_lm.model_bytes` and `context_lm.score_ns`.
+  `context_lm.load_ns`, `context_lm.model_bytes`, `context_lm.score_ns` and the
+  bounded `context_lm.pred.*` production counters for source mix, fallback,
+  odd-low-frequency, OOV context, user evidence and user demotion.
   See [context-lm-runtime.md](context-lm-runtime.md).
 - xUnit, benchmark and trend artifacts are uploaded by their workflows with
   bounded retention. Pull a failing job summary first and then the artifact;

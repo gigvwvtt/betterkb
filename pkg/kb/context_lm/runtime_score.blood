@@ -416,6 +416,76 @@ pub fn RuntimeModel.word_id(m: RuntimeModel, word: str) -> Option<u32> {
     cached_word_id(m, word)
 }
 
+/// Decode one vocabulary id through the bounded top-word cache or on demand.
+pub fn RuntimeModel.word_at_id(m: RuntimeModel, id: u32) -> str {
+    cached_word_string(m, id)
+}
+
+/// Build the bounded production candidate union of word ids from the current
+/// trigram row, bigram row and retained top unigrams. No strings are decoded
+/// here; callers score and rank the unique ids on the production side. Each
+/// row contributes at most `row_limit` ids so a dense experimental model cannot
+/// grow the union without bound.
+pub fn RuntimeModel.union_ids(m: RuntimeModel, prev2: Option<u32>, prev1: Option<u32>, row_limit: u64) -> Vec<u32> {
+    let cap = if row_limit == 0 { 1 } else { row_limit }
+    let ids: Vec<u32> = []
+    if prev1 is .Some(_) {
+        let a = match prev2 {
+            .Some(v) => context_id_or_unk(m.model, v),
+            .None => if valid_id(m.model, BOS_ID) { BOS_ID } else { 0u32 },
+        }
+        let b = match prev1 { .Some(v) => context_id_or_unk(m.model, v), .None => BOS_ID }
+        let trow = rt_find_trigram_row(m.model.trigram_rows, a, b)
+        if trow >= 0 {
+            let ri = trow.to_u64()
+            let start = m.model.trigram_rows.offsets[ri].to_u64()
+            let end = m.model.trigram_rows.offsets[ri + 1u64].to_u64()
+            let ei = start
+            let taken: u64 = 0
+            while ei < end && taken < cap {
+                let word = compact_ids_get(m.model.trigram_rows.words, ei)
+                if word >= SPECIAL_COUNT.to_u32() && valid_id(m.model, word) {
+                    let before = ids.len()
+                    push_id_once(mut ids, word)
+                    if ids.len() != before {
+                        taken += 1
+                    }
+                }
+                ei += 1
+            }
+        }
+    }
+    let bctx = match prev1 {
+        .Some(id) => context_id_or_unk(m.model, id),
+        .None => if valid_id(m.model, BOS_ID) { BOS_ID } else { 0u32 },
+    }
+    let brow = rt_find_bigram_row(m.model.bigram_rows, bctx)
+    if brow >= 0 {
+        let ri = brow.to_u64()
+        let start = m.model.bigram_rows.offsets[ri].to_u64()
+        let end = m.model.bigram_rows.offsets[ri + 1u64].to_u64()
+        let ei = start
+        let taken: u64 = 0
+        while ei < end && taken < cap {
+            let word = compact_ids_get(m.model.bigram_rows.words, ei)
+            if word >= SPECIAL_COUNT.to_u32() && valid_id(m.model, word) {
+                let before = ids.len()
+                push_id_once(mut ids, word)
+                if ids.len() != before {
+                    taken += 1
+                }
+            }
+            ei += 1
+        }
+    }
+    for id in m.top_unigrams {
+        if id >= SPECIAL_COUNT.to_u32() && valid_id(m.model, id) {
+            push_id_once(mut ids, id)
+        }
+    }
+    ids
+}
+
 pub fn RuntimeModel.words_len(m: RuntimeModel) -> u64 {
     m.model.total_ids
 }

@@ -96,6 +96,21 @@ pub fn Learned.probability(l: Learned, w1: str, w2: str) -> f64 {
     p
 }
 
+/// Recency in [0, 1] for one learned pair, decaying from the commit clock.
+pub fn Learned.pair_recency(l: Learned, w1: str, w2: str) -> f64 {
+    let key = "${w1} ${w2}"
+    match l.seen.lookup(key) {
+        .Some(seen) => {
+            if l.clock <= seen {
+                return 1.0
+            }
+            let age = (l.clock - seen).to_f64()
+            1.0 / (1.0 + age / AGING_HALF_WINDOW.to_f64())
+        }
+        .None => 0.0,
+    }
+}
+
 fn derived_denominator(l: Learned, word: str) -> u64 {
     let prefix = "${word} "
     let sum: u64 = 0
