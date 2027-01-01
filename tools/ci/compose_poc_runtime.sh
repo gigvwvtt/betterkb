@@ -418,10 +418,14 @@ if prior_dirs:
     after_fling = gfx_stats(out / "gfxinfo-fling-current.txt") or {}
     after_toggle = gfx_stats(out / "gfxinfo-toggle-current.txt") or {}
     after_cold, _, after_warm, _ = mean_launch(out, "current")
+    skipped_priors = []
     for prior_dir in prior_dirs:
         run_id = prior_dir.name.removeprefix("prior-runtime-")
         before_scroll = gfx_stats(prior_dir / "gfxinfo-current.txt") or {}
         before_toggle = gfx_stats(prior_dir / "gfxinfo-toggle-current.txt") or {}
+        if not before_scroll.get("frames"):
+            skipped_priors.append(run_id)
+            continue
         before_cold, _, before_warm, _ = mean_launch(prior_dir, "current")
 
         def delta(before, after, suffix=""):
@@ -470,6 +474,11 @@ if prior_dirs:
             lines.append(
                 f"| {run_id} | {metric} | {fmt(before)} | {fmt(after)} | {d} |"
             )
+    if skipped_priors:
+        lines += [
+            "",
+            f"Skipped prior runs without valid frame samples: {', '.join(skipped_priors)} (artifact had 0 frames / zero warm samples).",
+        ]
 else:
     lines += ["", "No prior runtime artifacts were available for before/after comparison."]
 

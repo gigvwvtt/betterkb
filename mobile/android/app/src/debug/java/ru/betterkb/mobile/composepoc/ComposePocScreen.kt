@@ -61,14 +61,17 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -474,11 +477,11 @@ private fun PocPreviewCard(holder: ComposePocStateHolder) {
     val boxed = holder.flag(PocKeys.BOXED_KEYS)
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp)
-            .graphicsLayer { }
             .background(Color(colors.surface), PocPreviewShape)
             .border(1.dp, Color(colors.outline).copy(alpha = 0.55f), PocPreviewShape)
             .padding(12.dp),
@@ -526,16 +529,30 @@ private fun PocPreviewCard(holder: ComposePocStateHolder) {
                     modifier = Modifier
                         .fillMaxSize()
                         .drawWithCache {
+                            val width = size.width.coerceAtLeast(1f)
+                            val height = size.height.coerceAtLeast(1f)
+                            val bitmap = ImageBitmap(
+                                width = width.toInt().coerceAtLeast(1),
+                                height = height.toInt().coerceAtLeast(1),
+                            )
                             val render = buildPreviewRender(
                                 preview = preview,
                                 transparent = transparent,
                                 boxed = boxed,
                                 textMeasurer = textMeasurer,
                                 density = density,
-                                width = size.width,
-                                height = size.height,
+                                width = width,
+                                height = height,
                             )
-                            onDrawBehind { drawPreviewRender(render) }
+                            CanvasDrawScope().draw(
+                                density = density,
+                                layoutDirection = layoutDirection,
+                                canvas = Canvas(bitmap),
+                                size = Size(width, height),
+                            ) {
+                                drawPreviewRender(render)
+                            }
+                            onDrawBehind { drawImage(bitmap) }
                         },
                 )
             }
