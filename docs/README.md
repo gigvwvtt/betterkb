@@ -13,6 +13,7 @@ betterkb и данные с разрешительными лицензиями.
 | [development.md](development.md) | Структура репозитория, тесты, инструменты, работа с публичными данными и CI |
 | [backend-architecture.md](backend-architecture.md) | Карта Blood-пакетов, поток данных, логирование, точки расширения и проверки |
 | [android-architecture.md](android-architecture.md) | Карта Android-слоя: потоки, быстрый путь JNI, классы Java, тесты и CI |
+| [settings-frontend-architecture.md](settings-frontend-architecture.md) | Архитектура настроек: хост, feature-контроллеры, порты, оптимизации, observability и QA-чеклист |
 | [troubleshooting.md](troubleshooting.md) | Частые ошибки сборки, данных и Android |
 | [usage.md](usage.md) | CLI и REPL: команды, примеры, каталог данных |
 | [logging.md](logging.md) | Debug-логи, метрики, экспорт с устройства и анализатор |
