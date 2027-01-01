@@ -24,9 +24,8 @@ files; each file keeps its upstream license.
   open-licensed assets for the CLI/registry but have no Cyrillic glyphs and are
   not user-selectable in the RU/EN keyboard.
 - The default keyboard font is `Manrope-Medium.ttf`; `Manrope-Bold.ttf` is used
-  for bold labels. Removed legacy values (`Gilroy-*`, `HelveticaNeue.ttf`,
-  `flicon.ttf`, `fliconsettings.ttf`, `flbadges.ttf`) and unknown values fall
-  back to `Manrope-Medium.ttf` in `KeyboardFonts.normalize` and
+  for bold labels. Removed legacy values and unknown values fall back to
+  `Manrope-Medium.ttf` in `KeyboardFonts.normalize` and
   `KeyboardCanvas.reloadFont`.
 - `NotoColorEmojiCompat.ttf` is not bundled: Android draws emoji with the system
   emoji font.

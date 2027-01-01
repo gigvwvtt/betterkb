@@ -17,6 +17,7 @@ betterkb и данные с разрешительными лицензиями.
 | [usage.md](usage.md) | CLI и REPL: команды, примеры, каталог данных |
 | [logging.md](logging.md) | Debug-логи, метрики, экспорт с устройства и анализатор |
 | [blood-update.md](blood-update.md) | Закрепление Blood 0.0.30 и статус миграции на stdlib |
+| [superpowers/specs/2026-12-30-betterkb-design.md](superpowers/specs/2026-12-30-betterkb-design.md) | Заметка об открытой архитектуре и решениях по публичным данным |
 
 ## Публичные данные, модели и лицензии
 
@@ -38,14 +39,10 @@ betterkb и данные с разрешительными лицензиями.
 | [android.md](android.md) | Установка приложения, включение IME, жесты и отладка через adb |
 | [android-public-data.md](android-public-data.md) | Публичные данные в APK, debug-профили и экран лицензий |
 | [android-instrumentation.md](android-instrumentation.md) | Инструментальные тесты жестов на устройстве или эмуляторе |
-| [benchmarks.md](benchmarks.md) | Исторические заметки о замерах движка и baseline-гейт |
+| [benchmarks.md](benchmarks.md) | Бенчмарки движка и взаимодействий, baseline, тренды и CI workflow |
 | [testing-matrix.md](testing-matrix.md) | Матрица покрытия и ручных проверок |
-| [testing-report.md](testing-report.md) | Исторические отчёты о тестировании |
-| [feature-matrix.md](feature-matrix.md) | Матрица возможностей движка |
-
-Документы из раздела «Дополнительно» могут содержать исторические названия
-и отчёты, которые обновляются отдельным PR в рамках перехода на публичную
-политику.
+| [testing-report.md](testing-report.md) | Обзор проверок, CI и результатов тестирования |
+| [feature-matrix.md](feature-matrix.md) | Матрица возможностей движка и Android-слоя |
 
 ## Быстрая сборка и проверка
 

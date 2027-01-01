@@ -2,8 +2,8 @@
 
 Clean-room, strict-permissive data for `pkg/kb/morphology`. The pack only
 protects valid-looking RU/EN forms from autocorrect; it does not generate
-words, does not contain Q6/context LM data, and does not replace or modify the
-legacy `data/` dictionaries/models.
+words, does not contain Q6/context LM data, and does not modify other data
+files under `data/`.
 
 ## Contents
 
@@ -37,10 +37,10 @@ Only these pinned public inputs are read by `tools/gen_morphology_data.py`:
 - SCOWL 2020.12.07 `final/english-words.60`, MIT-like Copyright (copied).
 - Authored rule/irregular lists in `tools/gen_morphology_data.py`, MIT.
 
-No Fleksy/APK files, GPL works, FrequencyWords, OpenRussian, OpenCorpora,
-Wiktionary, Wikipedia, Leipzig, wordfreq or other share-alike/non-commercial
-sources are used. Exact URLs, SHA-256 hashes, change statements and output
-hashes are in `manifest.json`.
+The generator reads only the pinned public inputs listed above. It does not
+read app or non-public assets, share-alike wordlists or non-commercial
+dictionaries. Exact URLs, SHA-256 hashes, change statements and output hashes
+are in `manifest.json`.
 
 ## Regeneration and CI checks
 
