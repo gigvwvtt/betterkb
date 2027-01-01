@@ -102,6 +102,273 @@ sys.exit(1)
 PY
 }
 
+refresh_dump() {
+    adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1 || return 1
+    adb shell cat /sdcard/window_dump.xml > "$OUT_DIR/window-dump.xml" 2>/dev/null || return 1
+}
+
+check_dump() {
+    local needle="$1"
+    python3 - "$OUT_DIR/window-dump.xml" "$needle" <<'PY'
+import sys, xml.etree.ElementTree as ET
+path, needle = sys.argv[1], sys.argv[2]
+try:
+    root = ET.parse(path).getroot()
+except Exception:
+    sys.exit(1)
+for node in root.iter("node"):
+    for key in ("text", "content-desc"):
+        if needle.casefold() in node.attrib.get(key, "").casefold():
+            sys.exit(0)
+sys.exit(1)
+PY
+}
+
+tap_text() {
+    local coords
+    coords="$(find_text_center "$1" || true)"
+    if [ -z "$coords" ]; then
+        return 1
+    fi
+    adb shell input tap $coords
+}
+
+find_switch_right_of() {
+    local label="$1"
+    refresh_dump || return 1
+    python3 - "$OUT_DIR/window-dump.xml" "$label" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+path, label = sys.argv[1], sys.argv[2]
+root = ET.parse(path).getroot()
+def box(node):
+    m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.attrib.get("bounds", ""))
+    return tuple(map(int, m.groups())) if m else None
+label_box = None
+for node in root.iter("node"):
+    if label.casefold() in node.attrib.get("text", "").casefold():
+        label_box = box(node)
+        if label_box:
+            break
+if not label_box:
+    sys.exit(1)
+lx, ly, rx, ry = label_box
+cy = (ly + ry) // 2
+best = None
+for node in root.iter("node"):
+    if node.attrib.get("checkable") != "true":
+        continue
+    b = box(node)
+    if not b:
+        continue
+    x1, y1, x2, y2 = b
+    ny = (y1 + y2) // 2
+    nx = (x1 + x2) // 2
+    if nx > rx and abs(ny - cy) < 160:
+        dist = abs(ny - cy) * 4 + abs(nx - rx)
+        if best is None or dist < best[0]:
+            best = (dist, (nx, ny))
+if best:
+    print(best[1][0], best[1][1])
+    sys.exit(0)
+sys.exit(1)
+PY
+}
+
+find_slider_center() {
+    local label="$1"
+    refresh_dump || return 1
+    python3 - "$OUT_DIR/window-dump.xml" "$label" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+path, label = sys.argv[1], sys.argv[2]
+root = ET.parse(path).getroot()
+def box(node):
+    m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.attrib.get("bounds", ""))
+    return tuple(map(int, m.groups())) if m else None
+label_box = None
+for node in root.iter("node"):
+    if label.casefold() in node.attrib.get("text", "").casefold():
+        label_box = box(node)
+        if label_box:
+            break
+if not label_box:
+    sys.exit(1)
+lx, ly, rx, ry = label_box
+candidates = []
+for node in root.iter("node"):
+    if "SeekBar" not in node.attrib.get("class", ""):
+        continue
+    b = box(node)
+    if not b:
+        continue
+    x1, y1, x2, y2 = b
+    if y1 >= ly - 40:
+        candidates.append(((y1 + y2) // 2, (x1 + x2) // 2))
+if candidates:
+    top, cx = min(candidates)
+    print(cx, top)
+    sys.exit(0)
+# Fallback when the emulator reports the Compose slider as a generic View:
+# the slider sits below the title and summary of the row.
+print(max(lx, 0) + 400, min(ry + 130, 2350))
+PY
+}
+
+hide_keyboard_if_shown() {
+    if adb shell dumpsys input_method 2>/dev/null | tr -d '\r' | grep -q 'mInputShown=true'; then
+        adb shell input keyevent 4 >/dev/null 2>&1 || true
+        sleep 1
+    fi
+}
+
+smoke_compose() {
+    adb shell cmd locale set-app-locales "$PKG" --user 0 --locales ru-RU >/dev/null 2>&1 || true
+    adb shell am force-stop "$PKG" || true
+    sleep 1
+    adb logcat -c >/dev/null 2>&1 || true
+    adb shell am start -W -n "$CURR_ACTIVITY" > "$OUT_DIR/smoke-start.txt" 2>&1
+    sleep 5
+    refresh_dump || { echo "[compose-poc] smoke fail=window_dump"; return 1; }
+    check_dump "Поиск настроек" || { echo "[compose-poc] smoke fail=search_field"; return 1; }
+
+    tap_text "Graphite" || { echo "[compose-poc] smoke fail=theme_tap"; return 1; }
+    sleep 2
+    refresh_dump || true
+    check_dump "Graphite" || { echo "[compose-poc] smoke fail=theme_card_missing"; return 1; }
+    if check_dump "Тема: Graphite"; then
+        echo "[compose-poc] smoke snackbar=seen"
+    else
+        echo "[compose-poc] smoke snackbar=not_captured"
+    fi
+    adb logcat -d -s betterkb.compose:I 2>/dev/null | tr -d '\r' | grep -q 'ev=compose.poc.theme key=graphite' \
+        || { echo "[compose-poc] smoke fail=theme_event"; return 1; }
+    adb exec-out screencap -p > "$OUT_DIR/smoke-theme.png" 2>/dev/null || true
+    echo "[compose-poc] smoke theme=ok"
+
+    tap_text "Все темы" || { echo "[compose-poc] smoke fail=theme_sheet_open_tap"; return 1; }
+    sleep 2
+    refresh_dump || true
+    check_dump "Выбор темы" || { echo "[compose-poc] smoke fail=theme_sheet_open"; return 1; }
+    adb shell input keyevent 4 >/dev/null 2>&1 || true
+    sleep 1
+    refresh_dump || true
+    if check_dump "Выбор темы"; then
+        echo "[compose-poc] smoke fail=theme_sheet_back"
+        return 1
+    fi
+    adb logcat -d -s betterkb.compose:I 2>/dev/null | tr -d '\r' | grep -q 'ev=compose.poc.sheet open=false' \
+        || { echo "[compose-poc] smoke fail=theme_sheet_event"; return 1; }
+    echo "[compose-poc] smoke sheet=ok back=ok"
+
+    local switch_coords=""
+    for _ in 1 2 3 4 5 6; do
+        switch_coords="$(find_switch_right_of "Свайп-набор слов" || true)"
+        if [ -n "$switch_coords" ]; then
+            break
+        fi
+        adb shell input swipe "$swipe_x" "$scroll_wait_y1" "$swipe_x" "$scroll_wait_y2" 240
+        sleep 0.4
+    done
+    if [ -z "$switch_coords" ]; then
+        echo "[compose-poc] smoke fail=switch_row"
+        return 1
+    fi
+    adb shell input tap $switch_coords
+    sleep 1
+    adb shell input tap $switch_coords
+    sleep 1
+    local switch_events
+    switch_events="$(adb logcat -d -s betterkb.compose:I 2>/dev/null | tr -d '\r' | grep -c 'ev=compose.poc.setting key=swipe_typing' || true)"
+    if [ "$switch_events" -lt 2 ]; then
+        echo "[compose-poc] smoke fail=switch_events count=$switch_events"
+        return 1
+    fi
+    echo "[compose-poc] smoke switch=ok events=$switch_events"
+
+    # Return to the top before opening the search field.
+    adb shell am force-stop "$PKG" || true
+    sleep 1
+    adb shell am start -W -n "$CURR_ACTIVITY" > "$OUT_DIR/smoke-restart.txt" 2>&1
+    sleep 5
+    refresh_dump || true
+    tap_text "Поиск настроек" || { echo "[compose-poc] smoke fail=search_tap"; return 1; }
+    sleep 1
+    adb shell input text swipe
+    sleep 3
+    refresh_dump || true
+    check_dump "Свайп-набор" || { echo "[compose-poc] smoke fail=search_results"; return 1; }
+    if check_dump "Темы"; then
+        echo "[compose-poc] smoke fail=search_filter"
+        return 1
+    fi
+    tap_text "Очистить поиск" || { echo "[compose-poc] smoke fail=search_clear_button"; return 1; }
+    sleep 2
+    refresh_dump || true
+    check_dump "Темы" || { echo "[compose-poc] smoke fail=search_clear"; return 1; }
+    adb logcat -d -s betterkb.compose:I 2>/dev/null | tr -d '\r' | grep -q 'ev=compose.poc.search len=5' \
+        || { echo "[compose-poc] smoke fail=search_event"; return 1; }
+    hide_keyboard_if_shown
+    echo "[compose-poc] smoke search=ok clear=ok"
+
+    local slider_found=0
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+        refresh_dump || true
+        if check_dump "Размер клавиатуры"; then
+            slider_found=1
+            break
+        fi
+        adb shell input swipe "$swipe_x" "$scroll_wait_y1" "$swipe_x" "$scroll_wait_y2" 220
+        sleep 0.4
+    done
+    if [ "$slider_found" -ne 1 ]; then
+        echo "[compose-poc] smoke fail=slider_row"
+        return 1
+    fi
+    local slider_coords slider_x slider_y
+    slider_coords="$(find_slider_center "Размер клавиатуры" || true)"
+    if [ -z "$slider_coords" ]; then
+        echo "[compose-poc] smoke fail=slider_control"
+        return 1
+    fi
+    slider_x="$(echo "$slider_coords" | awk '{print $1}')"
+    slider_y="$(echo "$slider_coords" | awk '{print $2}')"
+    adb shell input swipe $((slider_x - 180)) "$slider_y" $((slider_x + 180)) "$slider_y" 300
+    sleep 1
+    adb logcat -d -s betterkb.compose:I 2>/dev/null | tr -d '\r' | grep -q 'ev=compose.poc.slider key=keyboard_size' \
+        || { echo "[compose-poc] smoke fail=slider_event"; return 1; }
+    echo "[compose-poc] smoke slider=ok coords=($slider_x,$slider_y)"
+
+    local reset_found=0
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        refresh_dump || true
+        if check_dump "Сбросить настройки тюнинга"; then
+            reset_found=1
+            break
+        fi
+        adb shell input swipe "$swipe_x" "$scroll_wait_y1" "$swipe_x" "$scroll_wait_y2" 220
+        sleep 0.4
+    done
+    if [ "$reset_found" -ne 1 ]; then
+        echo "[compose-poc] smoke fail=reset_row"
+        return 1
+    fi
+    tap_text "Сбросить настройки тюнинга" || { echo "[compose-poc] smoke fail=reset_tap"; return 1; }
+    sleep 1
+    refresh_dump || true
+    check_dump "Сбросить настройки тюнинга?" || { echo "[compose-poc] smoke fail=reset_dialog"; return 1; }
+    adb shell input keyevent 4 >/dev/null 2>&1 || true
+    sleep 1
+    refresh_dump || true
+    if check_dump "Сбросить настройки тюнинга?"; then
+        echo "[compose-poc] smoke fail=reset_dialog_back"
+        return 1
+    fi
+    echo "[compose-poc] smoke dialog=ok back=ok"
+
+    adb exec-out screencap -p > "$OUT_DIR/smoke-final.png" 2>/dev/null || true
+    echo "[compose-poc] smoke status=ok theme=ok sheet=ok switch=ok search=ok clear=ok slider=ok dialog=ok"
+    return 0
+}
+
 measure_branch() {
     local label="$1"
     local apk="$2"
@@ -251,6 +518,7 @@ measure_branch() {
 
 measure_branch baseline "$BASE_APK" "$BASE_ACTIVITY"
 measure_branch current "$CURR_APK" "$CURR_ACTIVITY"
+smoke_compose
 
 python3 - "$OUT_DIR" "$PRIOR_ROOT" <<'PY'
 import glob
@@ -504,6 +772,7 @@ lines += [
     "- `dumpsys gfxinfo` runs on the emulator with SwiftShader software GPU; compare baseline vs current deltas and before/after deltas rather than absolute device FPS.",
     "- The five-swipe scroll and toggle file names match earlier runs so prior artifacts compare directly; the repeated fling pass lengthens the sample (12 flings) and adds missed-vsync/slow-UI/draw counters.",
     "- Toggle taps use `uiautomator dump` to locate the localized `Swipe typing` row on both screens; if the node is missing the script records `skipped: row_not_found`.",
+    "- A Russian-locale smoke pass runs after measurements on the current APK: theme card + snackbar/event, All themes sheet + back, custom switch toggle, search filter + clear, keyboard-size slider drag, reset dialog + back. It logs `[compose-poc] smoke ...` and writes `smoke-theme.png`/`smoke-final.png`; failures abort the runtime job.",
     "- Theme-switch interaction frames are not automated in this hook; measure them on a device or extend the instrumentation benchmark.",
     "- Screenshots `screenshot-baseline*.png` and `screenshot-current*.png` are captured before/after scrolling; `*-ru*.png` use the app locale `ru-RU` for readability review.",
 ]
