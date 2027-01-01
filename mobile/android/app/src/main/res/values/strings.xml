@@ -293,4 +293,25 @@
     <string name="debug_profile_private">Private local data</string>
     <string name="debug_profile_status">Active: %1$s · source: %2$s</string>
     <string name="debug_profile_status_fallback">Active: %1$s · requested: %2$s · fallback: %3$s</string>
+    <string name="debug_share_title">Share logs to Telegram</string>
+    <string name="debug_share_summary">Export debug logs with typed text hidden and optional password encryption</string>
+    <string name="debug_share_dialog_title">Share debug logs</string>
+    <string name="debug_share_redact">Hide typed text</string>
+    <string name="debug_share_redact_note">Typed words, candidates and letter taps become non-reversible tokens. Event structure is kept.</string>
+    <string name="debug_share_encrypt">Encrypt with password</string>
+    <string name="debug_share_encrypt_note">Ask the developer for the password. Without it the file cannot be decrypted.</string>
+    <string name="debug_share_passphrase_hint">Password from the developer</string>
+    <string name="debug_share_passphrase_missing">Enter the password to encrypt logs</string>
+    <string name="debug_share_send">Prepare and share</string>
+    <string name="debug_share_preparing">Preparing logs…</string>
+    <string name="debug_share_chooser_title">Send logs to Telegram</string>
+    <string name="debug_share_failed">Could not prepare logs: %1$s</string>
+    <string name="debug_share_launch_failed">Could not open the share sheet: %1$s</string>
+    <string name="debug_share_warning_title">ARE YOU SURE?</string>
+    <string name="debug_share_warning_unencrypted">Logs will be sent to Telegram UNENCRYPTED. Anyone in the chat can read the file.</string>
+    <string name="debug_share_warning_unredacted">The logs include typed words and candidates. Anyone who gets the file can read what was typed.</string>
+    <string name="debug_share_warning_both">Logs will be sent to Telegram UNENCRYPTED and include typed words and candidates. Anyone can read what was typed.</string>
+    <string name="debug_share_warning_confirm_unencrypted">Yes, send unencrypted</string>
+    <string name="debug_share_warning_confirm_unredacted">Yes, send without hiding text</string>
+    <string name="debug_share_warning_confirm_both">Yes, send with no protection</string>
 </resources>
