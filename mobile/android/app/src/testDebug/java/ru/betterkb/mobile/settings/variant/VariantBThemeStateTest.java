@@ -36,6 +36,6 @@ public class VariantBThemeStateTest {
     public void systemSelectionMatchesSystemEntryNotResolvedEntry() {
         assertTrue(VariantBThemeState.matches("system", "system", true));
         assertFalse(VariantBThemeState.matches("system", "fresh", false));
-        assertEquals("graphite", VariantBThemeState.selectedKey("system", "graphite"));
+        assertEquals("system", VariantBThemeState.selectedKey("system", "graphite"));
     }
 }
