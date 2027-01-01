@@ -851,7 +851,7 @@ priv fn rt_public_parity(bytes: Vec<u8>, lang: str) -> bool {
             continue
         }
         let w = full.words[id].clone()
-        match compact_word_id(rm.model.vocab, w.clone()) {
+        match compact_word_id(rm.model.vocab, w) {
             .Some(found) => if found.to_u64() != id { return false },
             .None => return false,
         }
