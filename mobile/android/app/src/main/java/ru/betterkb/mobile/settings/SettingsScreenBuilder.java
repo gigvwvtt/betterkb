@@ -620,7 +620,7 @@ public final class SettingsScreenBuilder {
             host.toast(context.getString(R.string.tuning_apply_failed,
                     String.join(", ", result.failed)));
         } else {
-            host.toast(R.string.tuning_reset_done);
+            host.toast(context.getString(R.string.tuning_reset_done));
         }
         host.reload();
     }
