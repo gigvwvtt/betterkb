@@ -297,21 +297,20 @@ remains a separate check with an installed debug APK.
 
 ### Compact Q6 runtime bench evidence
 
-Manual `bench.yml` run `53170958550` (`suite=engine`, `repeats=3`, `warmup=1`,
-`compare_ref=dev`) on commit `dceebea` measured the compact runtime against the
-same-run `dev` baseline (`6a87b8b`). Runtime code is unchanged after that commit
-except a test-only needless-clone fix.
+Manual `bench.yml` run `53171910413` (`suite=engine`, `repeats=3`, `warmup=1`,
+`compare_ref=dev`) on commit `9c67e59` measured the compact runtime against the
+same-run `dev` baseline (`6a87b8b`).
 
 | Scenario | Metric | Compact current | `dev` baseline | Delta |
 |---|---|---:|---:|---:|
-| `q6_load_ru` | median load ms | 45.10 | 50.17 | -10.1% |
-| `q6_load_ru` | heap allocs/iter | 30 | 58,972 | -99.95% |
-| `q6_load_ru` | heap bytes/iter | 14,717,126 | 25,550,351 | -10,833,225 (-42.4%) |
-| `q6_load_ru` | RSS after load | 82,706,432 | 103,063,552 | -20,357,120 (-19.8%) |
-| `q6_load_en` | median load ms | 33.83 | 37.21 | -9.1% |
-| `q6_load_en` | heap allocs/iter | 30 | 50,052 | -99.94% |
-| `q6_load_en` | heap bytes/iter | 10,377,300 | 16,768,170 | -6,390,870 (-38.1%) |
-| `q6_load_en` | RSS after load | 82,706,432 | 103,063,552 | -20,357,120 (-19.8%) |
+| `q6_load_ru` | median load ms | 64.61 | 71.52 | -9.7% |
+| `q6_load_ru` | heap allocs/iter | 31 | 58,972 | -99.95% |
+| `q6_load_ru` | heap bytes/iter | 14,717,646 | 25,550,351 | -10,832,705 (-42.4%) |
+| `q6_load_ru` | RSS after load | 82,702,336 | 102,961,152 | -20,258,816 (-19.7%) |
+| `q6_load_en` | median load ms | 48.40 | 53.91 | -10.2% |
+| `q6_load_en` | heap allocs/iter | 31 | 50,052 | -99.94% |
+| `q6_load_en` | heap bytes/iter | 10,377,820 | 16,768,170 | -6,390,350 (-38.1%) |
+| `q6_load_en` | RSS after load | 82,702,336 | 102,961,152 | -20,258,816 (-19.7%) |
 
 The heap-bytes figure includes the temporary source file buffer (6,047,208 B
 RU, 4,459,791 B EN) plus compact decode output. Subtracting the file buffer
