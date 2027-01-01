@@ -39,28 +39,78 @@ blocked, prefix) в параметры не входят и тюнингом н�
 умолчанию (`strict`/`balanced`/`relaxed` определяются по текущей
 калибровке; изменённая вручную конфигурация — `custom`).
 
+## Экспериментальные механики автокоррекции
+
+Четыре экспериментальные механики вынесены в именованные переключатели
+`pkg/kb/keyboard/autocorrect_features.blood` (`AutocorrectFeatures`,
+`AutocorrectFeature`):
+
+| Флаг | Что переключает | По умолчанию |
+|---|---|---|
+| `deep_scan` | повторный tier-1 скан (`AUTOCORRECT_DEEP_SCAN_LIMIT`) на commit, когда поверхностный кандидат требует ≥2 обычных правок | вкл |
+| `known_weak_kept` | защита известного слова ниже `AUTOCORRECT_LOG_FREQ_FLOOR` (gate `known_weak_kept`) | вкл |
+| `verb_guard` | guard-only русское правило `verb_guard` для императивов на `-и` | вкл |
+| `ru_yo_fold` | узкое свёртывание е/ё в spatial-поиске для кандидатов той же длины с одной соседней опечаткой | вкл |
+
+Жёсткие защиты не входят в этот конфиг и не отключаются: форма/регистр/цифры,
+URL/пути, spatial gate, потолок стоимости, rank/frequency floor, known-valid,
+prefix, multiword, морфологическая безопасность (кроме самого правила
+`verb_guard`), user-fixed, blocked, incognito и политика поля продолжают
+работать при любом профиле.
+
+Профили (`autocorrect_profile_features`):
+
+| Профиль | `deep_scan` | `known_weak_kept` | `verb_guard` | `ru_yo_fold` | Назначение |
+|---|---|---|---|---|---|
+| `legacy` | выкл | выкл | выкл | выкл | поведение до PR #107 (без экспериментальных механик) |
+| `safe` | выкл | вкл | вкл | выкл | оставить guard-механики, выключить расширенный recall |
+| `balanced` | вкл | вкл | вкл | вкл | поведение текущего dev, значение по умолчанию |
+
+Комбинация вне профилей определяется как `custom`. Профили не меняют
+числовую калибровку и булевы настройки `TuningSettings`; их можно применять
+независимо от `strict`/`balanced`/`relaxed`. Сброс `reset_tuning_backend`
+возвращает и калибровку, и флаги (`balanced`), и тюнер. `sanitize_tuning_config`
+сохраняет валидные булевы флаги; неизвестные id отклоняются.
+
+Персистентность (`kb.persist`): только отличия от умолчания пишутся как
+`feature\t<id>\t<0|1>`; старые состояния без строк `feature` загружаются с
+`balanced`. Неизвестные id и некорректные значения игнорируются.
+
 ## API
 
 Blood (`kb.keyboard`): `tuning_catalog_json()`, `get_tuning_param()`,
 `set_calibration_parameter()` (возвращает `known/clamped/applied`),
 `set_tuning_value()`, `apply_tuning_preset()`, `reset_tuning_backend()`,
 `detect_calibration_preset()`, `sanitize_tuning_config()`, а также
-`observe_tuner_signal()`, `set_tuner_enabled()`, `apply_tuner_config()`,
-`apply_tuner()`, `reset_tuner()`.
+`set_autocorrect_feature()`, `apply_autocorrect_profile()`,
+`autocorrect_feature_ids()`, `autocorrect_profile_ids()`,
+`detect_autocorrect_profile()`, `get_autocorrect_feature()`,
+`set_autocorrect_feature_value()`, `observe_tuner_signal()`,
+`set_tuner_enabled()`, `apply_tuner_config()`, `apply_tuner()`, `reset_tuner()`.
+Каталог `tuning_catalog_json()` дополнительно содержит `features`
+(`key`, `kind=bool`, `group`, `default`, `label`, `description`) и
+`feature_profiles`.
 
 C ABI (`app/betterkb-mobile/ffi/tuning.blood`): `bkb_tuning_catalog`,
 `bkb_tuning_status`, `bkb_tuner_status`, `bkb_set_tuning`,
+`bkb_set_autocorrect_feature`, `bkb_apply_autocorrect_profile`,
 `bkb_apply_tuning_preset`, `bkb_reset_tuning`, `bkb_set_tuner_enabled`,
 `bkb_tuner_apply`, `bkb_tuner_reset`.
 
 Android (`Engine`): `tuningCatalog()` → `List<TuningParam>`,
 `tuningParam(key)`, `tuningValues()`, `tuningValue(key)`,
 `tuningPreset()`, `tunerStatus()` → `TunerStatus`, `setTuningValue(key,
-value)`, `applyTuningPreset(id)`, `resetTuning()`,
+value)`, `setAutocorrectFeature(key, on)`, `applyAutocorrectProfile(id)`,
+`autocorrectFeatureEnabled(key)`, `autocorrectFeatureProfile()`,
+`applyTuningPreset(id)`, `resetTuning()`,
 `applyCalibrationPreset(id)`, `resetCalibrationTuning()`,
 `setTunerEnabled(bool)`, `applyTuner()`, `resetTuner()`. Полный снимок
-состояния содержит объект `tuning` (`preset`, `values`, `tuner`);
-`bkb_tuning_status`/`bkb_tuner_status` дают те же данные отдельно.
+состояния содержит объект `tuning` (`preset`, `feature_profile`, `features`,
+`values`, `tuner`); `bkb_tuning_status`/`bkb_tuner_status` дают те же данные
+отдельно. В debug-сборке Developer-раздел настроек показывает профиль и
+четыре переключателя; release-сборка не показывает их и принудительно
+использует `balanced` (`FeaturePolicy.allowAutocorrectExperiments(false)`),
+игнорируя импортированные переопределения.
 
 Персистентность идёт через `state.txt` (`kb.persist`): строки
 `tuning\t<key>\t<value>` пишутся только для отличий от умолчания, тюнер —
@@ -95,13 +145,20 @@ margin на 0.005, при ≤ 10% опускаются на столько же,
 
 События пишутся только в debug-лог через `src=tuning`: `ev=set`
 (`key`, `ok`, `clamped`, `applied`, `reason`), `ev=preset` (`id`, `known`),
-`ev=reset`, `ev=tuner.enable`, `ev=tuner.signal`, `ev=tuner.reject`
+`ev=feature` (`feature`, `enabled`, `ok`, `changed`, `profile`, `gate`,
+`reason`), `ev=feature_profile` (`id`, `known`, `profile`, `features`,
+`gate`), `ev=reset`, `ev=tuner.enable`, `ev=tuner.signal`, `ev=tuner.reject`
 (`reason=privacy`), `ev=tuner.apply` (`outcome`, `delta_milli`, `sample`,
 `clamped`), `ev=tuner.reset`. Текстов пользователя в полях нет. Метрики:
 `tuning.set`, `tuning.set.clamped`, `tuning.set.unknown`, `tuning.preset`,
-`tuning.preset.unknown`, `tuning.tuner.accept`, `tuning.tuner.reject`,
-`tuning.tuner.clamp` (плюс авто-метрики `src.event`). В release лог и
-метрики остаются выключенными.
+`tuning.preset.unknown`, `tuning.feature.set`, `tuning.feature.unknown`,
+`tuning.feature_profile`, `tuning.feature_profile.unknown`,
+`tuning.tuner.accept`, `tuning.tuner.reject`, `tuning.tuner.clamp` (плюс
+авто-метрики `src.event`). Автокоррекция логирует `feature_gate`,
+`feature="deep_scan"`/`feature="known_weak_kept"`/`feature="verb_guard"` и
+снимок `feature_profile`/`features` в decision/calibration; метрики
+`autocorrect.feature.<id>.enabled|disabled`. В release лог и метрики
+остаются выключенными.
 
 ## Отложенное: clipboard_suggestions
 
@@ -113,13 +170,20 @@ margin на 0.005, при ≤ 10% опускаются на столько же,
 
 ## Тесты
 
-- `pkg/kb/keyboard/tests/tuning_tests.blood`: метаданные/границы каталога,
-  пресеты/санитайз, персистентность, set/reset, debug-события и метрики,
+- `pkg/kb/keyboard/tests/tuning_tests.blood`: метаданные/границы каталога
+  (включая `features`/`feature_profiles`), пресеты/санитайз,
+  персистентность, set/reset, debug-события и метрики,
   приватность/incognito/`allows_learning`, окно/затухание/сброс тюнера,
   применение с границами и неизменностью guard-настроек.
+- `pkg/kb/keyboard/tests/autocorrect_features_tests.blood`: стабильные id
+  флагов/профилей, поведение on/off каждого из четырёх флагов, профили,
+  персистентность/сброс/старые состояния, debug-события и метрики,
+  независимость жёстких guard-ов от всех флагов.
 - `app/betterkb-mobile/tests/tuning_tests.blood`: FFI каталог, статус,
-  clamp/set, пресеты/сброс, экспорт/импорт состояния, тюнер по умолчанию,
-  incognito/парольное поле.
+  clamp/set, фичи/профили, пресеты/сброс, экспорт/импорт состояния, тюнер
+  по умолчанию, incognito/парольное поле.
 - Android JUnit: `settings/TuningSettingsTest` (каталог без clipboard,
   пресеты/сброс, приватные флаги не затрагиваются),
-  `engine/TuningBackendTest` (парсинг каталога/статуса/снимка состояния).
+  `settings/AutocorrectFeatureSettingsTest` (id флагов/профилей совпадают с
+  Blood, release-гейт), `engine/TuningBackendTest`
+  (парсинг каталога/статуса/снимка состояния и `tuning.features`).

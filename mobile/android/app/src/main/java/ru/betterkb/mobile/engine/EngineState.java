@@ -39,7 +39,9 @@ final class EngineState {
     final List<Engine.LauncherApp> launcher = new ArrayList<>();
     final Map<String, Boolean> settings = new LinkedHashMap<>();
     final Map<String, Double> tuningValues = new LinkedHashMap<>();
+    final Map<String, Boolean> tuningFeatures = new LinkedHashMap<>();
     String tuningPreset = "";
+    String autocorrectFeatureProfile = "";
     TunerStatus tuner = TunerStatus.defaults();
     final List<Engine.Theme> themes = new ArrayList<>();
     Engine.Theme theme = new Engine.Theme();
@@ -250,11 +252,23 @@ final class EngineState {
 
     private void readTuning(JSONObject o) {
         tuningValues.clear();
+        tuningFeatures.clear();
         tuningPreset = "";
+        autocorrectFeatureProfile = "";
         tuner = TunerStatus.defaults();
         JSONObject tuning = o.optJSONObject("tuning");
         if (tuning == null) return;
         tuningPreset = tuning.optString("preset", "");
+        autocorrectFeatureProfile = tuning.optString("feature_profile", "");
+        JSONObject features = tuning.optJSONObject("features");
+        if (features != null) {
+            Iterator<String> keys = features.keys();
+            while (keys.hasNext()) {
+                String key = keys.next();
+                if (key == null || key.isEmpty()) continue;
+                tuningFeatures.put(key, features.optBoolean(key, false));
+            }
+        }
         JSONObject values = tuning.optJSONObject("values");
         if (values != null) {
             Iterator<String> keys = values.keys();

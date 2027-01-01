@@ -160,23 +160,35 @@ enabled, structured events flow through `kb.logging`:
 - `src=autocorrect ev=decision` — typed word, known flag, typed/candidate
   counts, max distance, candidate, cost, gate reason (`known_common`,
   `count_gate`, `confidence_gate`, `blocked`, `same`, `prefix_drop_guard`, ...)
-  and accepted flag. `prefix_drop_guard` marks a RU candidate that would drop
-  the `вы-` prefix and change the word to its antonym.
+  and accepted flag, `feature_profile` (`legacy`/`safe`/`balanced`/`custom`)
+  and `features` (`deep_scan=1,known_weak_kept=1,verb_guard=1,ru_yo_fold=1`
+  by default). `prefix_drop_guard` marks a RU candidate that would drop the
+  `вы-` prefix and change the word to its antonym.
 - `src=typing ev=tap` / `ev=commit` — key label, touch offsets, word, language/
   mode/shift, commit trigger (`space`/`punct`), autocorrect from/to, candidates.
 - `src=autocorrect ev=calibration` — typed word, known flag, bucket
   (`short`/`medium`/`long`/`extra_long`), candidate, edit/spatial/class costs,
-  evidence/confidence and floors, rival margin/floor, accepted flag and
-  `gate` reason; metric `autocorrect.calibration` counts the decision path.
+  evidence/confidence and floors, rival margin/floor, accepted flag,
+  `gate` reason, `feature_profile` and `features`; metric
+  `autocorrect.calibration` counts the decision path.
 - `src=autocorrect ev=user_fixed` — typed spelling, candidate, and the
   `user_kept`/`user_fixed` gate when a session user-fixed spelling suppresses
   a later rewrite; the corresponding `src=autocorrect ev=decision` keeps
   `gate="user_kept"` with `typed="..."`.
 - `src=autocorrect ev=deep_search` — multi-edit commit path that retries the
   tier-1 candidate search with `scan_limit=12000`: typed word, shallow
-  candidate/edits, deep candidate, accepted/changed flags and
-  `gate="multi_edit_deep_scan"`; metric `autocorrect.deep_search` counts the
-  pass. Only emitted at debug level.
+  candidate/edits, deep candidate, accepted/changed flags, `feature="deep_scan"`,
+  `enabled=true` and `gate="multi_edit_deep_scan"`. When the `deep_scan` flag
+  is off during a debug run the same event is emitted with `enabled=false`,
+  `scan_limit=0` and `gate="feature_disabled"`; metrics
+  `autocorrect.deep_search` and `autocorrect.feature.deep_scan.enabled|disabled`
+  count the path. Only emitted at debug level.
+- `src=autocorrect ev=feature_gate` — debug feature decision for a gated
+  mechanic: `feature` (`deep_scan`/`known_weak_kept`/`verb_guard`),
+  `enabled`, `gate` (`known_weak_kept`, `morphology_guard`,
+  `feature_disabled`), `lang` and `profile`; metrics
+  `autocorrect.feature_gate` and `autocorrect.feature.<id>.enabled|disabled`.
+  These events and metrics are silent when logging is off and in release.
 - `src=gestures ev=swipe` / `side_flick` — outcome/gate, gesture, duration,
   point count, first candidate, candidate list, language/mode.
 - `src=state ev=language.change|mode.change|setting.change|theme.change|
@@ -214,12 +226,14 @@ events without changing existing e2e log strings:
   clipboard/asset/selection/haptic/IME/settings exceptions with metric
   counters;
 - tuning backend (`src=tuning`, debug only): `ev=set`, `ev=preset`,
-  `ev=reset`, `ev=tuner.enable`, `ev=tuner.signal`, `ev=tuner.reject`,
-  `ev=tuner.apply`, `ev=tuner.reset` with numeric/aggregate fields only
-  (no typed words or clipboard text); metrics `tuning.set`,
-  `tuning.set.clamped`, `tuning.set.unknown`, `tuning.preset`,
-  `tuning.preset.unknown`, `tuning.tuner.accept`, `tuning.tuner.reject`,
-  `tuning.tuner.clamp`. Details: [tuning.md](tuning.md).
+  `ev=feature`, `ev=feature_profile`, `ev=reset`, `ev=tuner.enable`,
+  `ev=tuner.signal`, `ev=tuner.reject`, `ev=tuner.apply`, `ev=tuner.reset`
+  with numeric/config fields only (no typed words or clipboard text);
+  metrics `tuning.set`, `tuning.set.clamped`, `tuning.set.unknown`,
+  `tuning.preset`, `tuning.preset.unknown`, `tuning.feature.set`,
+  `tuning.feature.unknown`, `tuning.feature_profile`,
+  `tuning.feature_profile.unknown`, `tuning.tuner.accept`,
+  `tuning.tuner.reject`, `tuning.tuner.clamp`. Details: [tuning.md](tuning.md).
 - metrics snapshots use the shared line format
   `metric name=<name> count=<n> min=<n> max=<n> sum=<n> avg=<n>` and include
   `metrics.dropped` when the metric-name cap is exceeded.
@@ -227,7 +241,7 @@ events without changing existing e2e log strings:
 Example line:
 
 ```text
-lvl=debug src=autocorrect ev=decision typed="веером" known=true typed_count=1 maxd=2 cand="вечером" cand_count=1024 cost=0 accepted=true gate="known_rare" lang=ru blocked=0
+lvl=debug src=autocorrect ev=decision typed="веером" known=true typed_count=1 maxd=2 cand="вечером" cand_count=1024 cost=0 accepted=true gate="known_rare" lang=ru blocked=0 feature_profile="balanced" features="deep_scan=1,known_weak_kept=1,verb_guard=1,ru_yo_fold=1"
 ```
 
 ## Retrieval

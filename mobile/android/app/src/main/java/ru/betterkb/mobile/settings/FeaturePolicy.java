@@ -18,6 +18,14 @@ public final class FeaturePolicy {
     private FeaturePolicy() {}
 
     /**
+     * Engine-level autocorrect feature overrides are debug-only. Release
+     * keeps the default balanced mechanics and ignores imported overrides.
+     */
+    public static boolean allowAutocorrectExperiments(boolean debug) {
+        return debug;
+    }
+
+    /**
      * Returns the emoji search mode for the current build.
      * Release ignores persisted flags and always uses the selected winner;
      * debug lets developers compare the split and row experiments.

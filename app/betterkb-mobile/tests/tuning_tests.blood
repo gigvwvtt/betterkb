@@ -21,8 +21,25 @@ test "ffi tuning catalog status set preset reset persist" {
     assert sn > 0u64
     let st = std.text.from_utf8_slice(stbuf[0..sn])?
     assert st.contains("\"preset\":\"balanced\"")
+    assert st.contains("\"feature_profile\":\"balanced\"")
+    assert st.contains("\"features\":{\"deep_scan\":true,\"known_weak_kept\":true,\"verb_guard\":true,\"ru_yo_fold\":true}")
     assert st.contains("\"calibration.short_max_len\":4")
     assert st.contains("\"enabled\":false")
+
+    assert bkb_set_autocorrect_feature(h, "deep_scan", 0) == 1u64
+    assert bkb_set_autocorrect_feature(h, "nope", 0) == 0u64
+    let sfn = bkb_tuning_status(h, mut stbuf)
+    let sf = std.text.from_utf8_slice(stbuf[0..sfn])?
+    assert sf.contains("\"feature_profile\":\"custom\"")
+    assert sf.contains("\"deep_scan\":false")
+    assert bkb_apply_autocorrect_profile(h, "safe") == 1u64
+    let spn = bkb_tuning_status(h, mut stbuf)
+    let spf = std.text.from_utf8_slice(stbuf[0..spn])?
+    assert spf.contains("\"feature_profile\":\"safe\"")
+    assert spf.contains("\"deep_scan\":false")
+    assert spf.contains("\"ru_yo_fold\":false")
+    assert spf.contains("\"known_weak_kept\":true")
+    assert bkb_apply_autocorrect_profile(h, "nope") == 0u64
 
     assert bkb_set_tuning(h, "calibration.confidence_oov.ru.short", 9.0) == 1u64
     assert bkb_set_tuning(h, "calibration.short_max_len", 5.0) == 1u64
@@ -49,20 +66,26 @@ test "ffi tuning catalog status set preset reset persist" {
     let sn4 = bkb_tuning_status(h, mut stbuf)
     let st4 = std.text.from_utf8_slice(stbuf[0..sn4])?
     assert st4.contains("\"preset\":\"balanced\"")
+    assert st4.contains("\"feature_profile\":\"balanced\"")
+    assert st4.contains("\"deep_scan\":true")
     assert st4.contains("\"enabled\":false")
 
     assert bkb_set_tuning(h, "calibration.short_max_len", 5.0) == 1u64
+    assert bkb_set_autocorrect_feature(h, "deep_scan", 0) == 1u64
     let expbuf = [0u8; 65536]
     let en = bkb_export_state(h, mut expbuf)
     assert en > 0u64
     let exported = std.text.from_utf8_slice(expbuf[0..en])?
     assert exported.contains("tuning\tcalibration.short_max_len\t5")
+    assert exported.contains("feature\tdeep_scan\t0")
     let h2 = bkb_open("fixtures/mini", "ru")
     assert h2 != 0u64
     assert bkb_import_state(h2, exported) == 1u64
     let sn5 = bkb_tuning_status(h2, mut stbuf)
     let st5 = std.text.from_utf8_slice(stbuf[0..sn5])?
     assert st5.contains("\"calibration.short_max_len\":5")
+    assert st5.contains("\"feature_profile\":\"custom\"")
+    assert st5.contains("\"deep_scan\":false")
     bkb_close(h)
     bkb_close(h2)
 }

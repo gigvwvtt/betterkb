@@ -98,6 +98,8 @@ extern uint64_t bkb_tuning_catalog(uint64_t handle, uint8_t *out, size_t out_len
 extern uint64_t bkb_tuning_status(uint64_t handle, uint8_t *out, size_t out_len);
 extern uint64_t bkb_tuner_status(uint64_t handle, uint8_t *out, size_t out_len);
 extern uint64_t bkb_set_tuning(uint64_t handle, const uint8_t *key, size_t key_len, double value);
+extern uint64_t bkb_set_autocorrect_feature(uint64_t handle, const uint8_t *key, size_t key_len, uint32_t on);
+extern uint64_t bkb_apply_autocorrect_profile(uint64_t handle, const uint8_t *id, size_t id_len);
 extern uint64_t bkb_apply_tuning_preset(uint64_t handle, const uint8_t *id, size_t id_len);
 extern uint64_t bkb_reset_tuning(uint64_t handle);
 extern uint64_t bkb_set_tuner_enabled(uint64_t handle, uint32_t on);
@@ -1038,6 +1040,21 @@ JNIEXPORT jint JNICALL JNI_FN(nativeApplyTuningPreset)(JNIEnv *env, jclass cls,
     (void)cls;
     return (jint)with_bytes(env, handle, preset, bkb_apply_tuning_preset,
                             "bkb_apply_tuning_preset");
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeSetAutocorrectFeature)(JNIEnv *env, jclass cls,
+                                                            jlong handle, jbyteArray key,
+                                                            jint on) {
+    (void)cls;
+    return with_bytes_u32(env, handle, key, on, bkb_set_autocorrect_feature,
+                          "bkb_set_autocorrect_feature");
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeApplyAutocorrectProfile)(JNIEnv *env, jclass cls,
+                                                             jlong handle, jbyteArray id) {
+    (void)cls;
+    return (jint)with_bytes(env, handle, id, bkb_apply_autocorrect_profile,
+                            "bkb_apply_autocorrect_profile");
 }
 
 JNIEXPORT jint JNICALL JNI_FN(nativeResetTuning)(JNIEnv *env, jclass cls, jlong handle) {

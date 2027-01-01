@@ -63,11 +63,19 @@ test "tuning catalog exposes bounded typed parameters and metadata" {
     assert catalog.contains("\"label\":\"Short bucket max length\"")
     assert catalog.contains("\"key\":\"calibration.confidence_oov.ru.short\"")
     assert catalog.contains("\"unit\":\"ratio\"")
+    assert catalog.contains("\"features\":[")
+    assert catalog.contains("\"key\":\"deep_scan\",\"kind\":\"bool\"")
+    assert catalog.contains("\"key\":\"known_weak_kept\",\"kind\":\"bool\"")
+    assert catalog.contains("\"key\":\"verb_guard\",\"kind\":\"bool\"")
+    assert catalog.contains("\"key\":\"ru_yo_fold\",\"kind\":\"bool\"")
+    assert catalog.contains("\"feature_profiles\":[\"legacy\",\"safe\",\"balanced\"]")
 }
 
 test "tuning defaults presets and sanitize stay in safe bounds" {
     let def = default_tuning_config()
     assert calibration_configs_equal(def.calibration, default_calibration_config())
+    assert autocorrect_features_equal(def.features, default_autocorrect_features())
+    assert detect_autocorrect_profile(def.features) == "balanced"
     assert calibration_config_in_bounds(def.calibration)
     assert !def.tuner.enabled
     assert detect_calibration_preset(def.calibration) == "balanced"
@@ -133,6 +141,7 @@ test "tuning defaults presets and sanitize stay in safe bounds" {
             user_confidence_relief: -1.0
             elongation_margin_relief: 9.0
         }
+        features: default_autocorrect_features()
         tuner: new_tuner()
     }
     let fixed = sanitize_tuning_config(bad)

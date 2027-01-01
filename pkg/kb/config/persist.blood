@@ -252,6 +252,8 @@ pub fn apply(mut k: kb.keyboard.Keyboard, text: str) -> bool {
             }
         } else if kind == "tuning" && p.len() >= 3 {
             let _ = kb.keyboard.apply_persisted_tuning_line(mut k, p.view_of())
+        } else if kind == "feature" && p.len() >= 3 {
+            let _ = kb.keyboard.apply_persisted_tuning_line(mut k, p.view_of())
         } else if kind == "tuner" && p.len() >= 12 {
             let _ = kb.keyboard.apply_persisted_tuning_line(mut k, p.view_of())
         } else if kind == "ru_user" && p.len() >= 4 {

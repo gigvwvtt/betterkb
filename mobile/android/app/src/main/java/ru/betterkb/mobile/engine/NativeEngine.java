@@ -86,6 +86,14 @@ public final class NativeEngine {
         return handle != 0 && nativeSetTuning(handle, bytes(key), value) != 0;
     }
 
+    public synchronized boolean setAutocorrectFeature(String key, boolean on) {
+        return handle != 0 && nativeSetAutocorrectFeature(handle, bytes(key), on ? 1 : 0) != 0;
+    }
+
+    public synchronized boolean applyAutocorrectProfile(String id) {
+        return handle != 0 && nativeApplyAutocorrectProfile(handle, bytes(id)) != 0;
+    }
+
     public synchronized boolean applyTuningPreset(String id) {
         return handle != 0 && nativeApplyTuningPreset(handle, bytes(id)) != 0;
     }
@@ -555,6 +563,10 @@ public final class NativeEngine {
     private static native byte[] nativeTunerStatus(long handle);
 
     private static native int nativeSetTuning(long handle, byte[] key, double value);
+
+    private static native int nativeSetAutocorrectFeature(long handle, byte[] key, int on);
+
+    private static native int nativeApplyAutocorrectProfile(long handle, byte[] id);
 
     private static native int nativeApplyTuningPreset(long handle, byte[] id);
 

@@ -40,9 +40,26 @@ fn write_tuning_values(mut w: std.json.Writer, k: kb.keyboard.Keyboard) {
     w.end_object()
 }
 
+fn write_autocorrect_features(mut w: std.json.Writer, k: kb.keyboard.Keyboard) {
+    w.begin_object()
+    let i: u64 = 0
+    while i < kb.keyboard.AUTOCORRECT_FEATURE_COUNT {
+        let key = kb.keyboard.autocorrect_feature_id_at(i)
+        match kb.keyboard.get_autocorrect_feature(k.tuning.features, key) {
+            .Some(v) => w.field_bool(key, v)
+            .None => {}
+        }
+        i += 1
+    }
+    w.end_object()
+}
+
 fn write_tuning_object_fields(mut w: std.json.Writer, k: kb.keyboard.Keyboard) {
     let preset = kb.keyboard.detect_calibration_preset(k.tuning.calibration)
     w.field_str("preset", preset)
+    w.field_str("feature_profile", kb.keyboard.detect_autocorrect_profile(k.tuning.features))
+    w.key("features")
+    write_autocorrect_features(mut w, k)
     w.key("values")
     write_tuning_values(mut w, k)
     w.key("tuner")

@@ -260,7 +260,7 @@ fn cached_spatial_layout(mut k: Keyboard) -> kb.layout.Layout {
     }
 }
 
-fn spatial_suggest_dict(d: kb.dictionary.Dict, mat: SpatialMatrix, word: str, max: u64, max_dist: u64, scan_limit: u64) -> Vec<(str, u64)> {
+fn spatial_suggest_dict(d: kb.dictionary.Dict, mat: SpatialMatrix, word: str, max: u64, max_dist: u64, scan_limit: u64, ru_yo_fold: bool) -> Vec<(str, u64)> {
     let out: Vec<(str, u64)> = []
     if max == 0 || max_dist == 0 || word.is_empty() {
         return out
@@ -369,7 +369,7 @@ fn spatial_suggest_dict(d: kb.dictionary.Dict, mat: SpatialMatrix, word: str, ma
                     // Discount it only for same-length candidates that are
                     // already one adjacent slip away; this keeps the change
                     // narrow instead of making every ё word cheaper.
-                    if mut_dist > SPATIAL_ADJACENT_COST && mut_dist <= max_cost && d.lang == .Ru && qlen == clen {
+                    if ru_yo_fold && mut_dist > SPATIAL_ADJACENT_COST && mut_dist <= max_cost && d.lang == .Ru && qlen == clen {
                         let e_idx = d.alpha_index(1077)
                         let yo_idx = d.alpha_index(1105)
                         if e_idx >= 0 && yo_idx >= 0 {
@@ -432,9 +432,10 @@ fn spatial_suggest_dict(d: kb.dictionary.Dict, mat: SpatialMatrix, word: str, ma
 }
 
 fn spatial_suggest_for(k: Keyboard, mat: SpatialMatrix, word: str, max: u64, max_dist: u64, scan_limit: u64) -> Vec<(str, u64)> {
+    let ru_yo_fold = autocorrect_feature_enabled(k.tuning.features, .RuYoFold)
     match k.lang {
-        .Ru => spatial_suggest_dict(k.ru_dict, mat, word, max, max_dist, scan_limit)
-        .En => spatial_suggest_dict(k.en_dict, mat, word, max, max_dist, scan_limit)
+        .Ru => spatial_suggest_dict(k.ru_dict, mat, word, max, max_dist, scan_limit, ru_yo_fold)
+        .En => spatial_suggest_dict(k.en_dict, mat, word, max, max_dist, scan_limit, ru_yo_fold)
     }
 }
 

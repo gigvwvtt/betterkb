@@ -79,6 +79,18 @@ pub struct Guard {
     pub reason: Reason
     pub stem: str
     pub suffix: str
+    pub feature: str
+}
+
+/// Optional experimental rule switches. Hard morphology safety guards keep
+/// running regardless; only the named guard-only rule class can be gated.
+@derive(Copy, Eq)
+pub struct GuardOptions {
+    pub verb_guard: bool
+}
+
+pub fn default_guard_options() -> GuardOptions {
+    GuardOptions { verb_guard: true }
 }
 
 pub fn empty_pack() -> Pack {
@@ -188,11 +200,15 @@ pub fn Pack.lexicon_len(p: Pack, lang: kb.lang.Lang) -> u64 {
 }
 
 fn blank_guard() -> Guard {
-    Guard { protected: false, reason: .None, stem: "", suffix: "" }
+    Guard { protected: false, reason: .None, stem: "", suffix: "", feature: "" }
 }
 
 fn protected_guard(r: Reason, stem: str, suffix: str) -> Guard {
-    Guard { protected: true, reason: r, stem: stem.clone(), suffix: suffix.clone() }
+    Guard { protected: true, reason: r, stem: stem.clone(), suffix: suffix.clone(), feature: "" }
+}
+
+fn protected_feature_guard(r: Reason, stem: str, suffix: str, feature: str) -> Guard {
+    Guard { protected: true, reason: r, stem: stem.clone(), suffix: suffix.clone(), feature: feature.clone() }
 }
 
 fn parse_reason(s: str) -> Option<Reason> {
@@ -509,7 +525,7 @@ fn ru_base_known(d: kb.dictionary.Dict, stem: str, cls: str) -> bool {
         || d.contains("${stem}ий") || d.contains("${stem}и")
 }
 
-fn stem_known(p: Pack, lang: kb.lang.Lang, stem: str, cls: str, d: kb.dictionary.Dict) -> bool {
+fn stem_known(p: Pack, lang: kb.lang.Lang, stem: str, cls: str, d: kb.dictionary.Dict, options: GuardOptions) -> bool {
     let n = kb.text.char_count(stem)
     if n == 0 || n > 64 {
         return false
@@ -517,6 +533,9 @@ fn stem_known(p: Pack, lang: kb.lang.Lang, stem: str, cls: str, d: kb.dictionary
     match lang {
         .Ru => {
             if cls == "verb_guard" {
+                if !options.verb_guard {
+                    return false
+                }
                 return ru_base_known(d, stem, "verb")
             }
             if p.ru_lex.contains_str(stem) || p.ru_filter.contains(stem) {
@@ -538,7 +557,7 @@ fn stem_known(p: Pack, lang: kb.lang.Lang, stem: str, cls: str, d: kb.dictionary
     }
 }
 
-fn match_rules_in(rules: [Rule], p: Pack, lang: kb.lang.Lang, word: str, d: kb.dictionary.Dict) -> Guard {
+fn match_rules_in(rules: [Rule], p: Pack, lang: kb.lang.Lang, word: str, d: kb.dictionary.Dict, options: GuardOptions) -> Guard {
     let n = kb.text.char_count(word)
     for r in rules {
         if n < r.min_len {
@@ -560,17 +579,20 @@ fn match_rules_in(rules: [Rule], p: Pack, lang: kb.lang.Lang, word: str, d: kb.d
         if stem.is_empty() || kb.text.char_count(stem) < r.min_stem {
             continue
         }
-        if stem_known(p, lang, stem, r.class, d) {
+        if stem_known(p, lang, stem, r.class, d, options) {
+            if r.class == "verb_guard" {
+                return protected_feature_guard(r.reason, stem, r.suffix, r.class.clone())
+            }
             return protected_guard(r.reason, stem, r.suffix)
         }
     }
     blank_guard()
 }
 
-fn match_rules(p: Pack, lang: kb.lang.Lang, word: str, d: kb.dictionary.Dict) -> Guard {
+fn match_rules(p: Pack, lang: kb.lang.Lang, word: str, d: kb.dictionary.Dict, options: GuardOptions) -> Guard {
     match lang {
-        .Ru => match_rules_in(p.ru_rules.view_of(), p, .Ru, word, d)
-        .En => match_rules_in(p.en_rules.view_of(), p, .En, word, d)
+        .Ru => match_rules_in(p.ru_rules.view_of(), p, .Ru, word, d, options)
+        .En => match_rules_in(p.en_rules.view_of(), p, .En, word, d, options)
     }
 }
 
@@ -656,7 +678,7 @@ fn elongation_of_known(p: Pack, lang: kb.lang.Lang, word: str, d: kb.dictionary.
     plain_lex_known(p, lang, collapsed, d)
 }
 
-fn guard_ru(p: Pack, word: str, d: kb.dictionary.Dict) -> Guard {
+fn guard_ru(p: Pack, word: str, d: kb.dictionary.Dict, options: GuardOptions) -> Guard {
     if word.contains("-") {
         return guard_hyphen(p, .Ru, word, d)
     }
@@ -678,10 +700,10 @@ fn guard_ru(p: Pack, word: str, d: kb.dictionary.Dict) -> Guard {
             return protected_guard(.YoForm, e_form, "")
         }
     }
-    match_rules(p, .Ru, word, d)
+    match_rules(p, .Ru, word, d, options)
 }
 
-fn guard_en(p: Pack, raw: str, d: kb.dictionary.Dict) -> Guard {
+fn guard_en(p: Pack, raw: str, d: kb.dictionary.Dict, options: GuardOptions) -> Guard {
     let word = normalize_apostrophe(raw)
     if word.contains("-") {
         return guard_hyphen(p, .En, word, d)
@@ -693,7 +715,7 @@ fn guard_en(p: Pack, raw: str, d: kb.dictionary.Dict) -> Guard {
         if p.en_contractions.contains_str(word) {
             return protected_guard(.Contraction, word, "")
         }
-        let g = match_rules(p, .En, word, d)
+        let g = match_rules(p, .En, word, d, options)
         if g.protected {
             return g
         }
@@ -711,18 +733,23 @@ fn guard_en(p: Pack, raw: str, d: kb.dictionary.Dict) -> Guard {
     if p.en_lex.contains_str(word) || p.en_filter.contains(word) {
         return protected_guard(.Lexicon, word, "")
     }
-    match_rules(p, .En, word, d)
+    match_rules(p, .En, word, d, options)
 }
 
 /// Lowercase `word` is expected. Returns whether the form is morphologically
 /// protected and, for productive inflections, the canonical stem and suffix.
+/// Default options match the built-in guard behavior (verb_guard on).
 pub fn guard_word(p: Pack, lang: kb.lang.Lang, word: str, d: kb.dictionary.Dict) -> Guard {
+    guard_word_with(p, lang, word, d, default_guard_options())
+}
+
+pub fn guard_word_with(p: Pack, lang: kb.lang.Lang, word: str, d: kb.dictionary.Dict, options: GuardOptions) -> Guard {
     if word.is_empty() {
         return blank_guard()
     }
     match lang {
-        .Ru => guard_ru(p, word, d),
-        .En => guard_en(p, word, d),
+        .Ru => guard_ru(p, word, d, options),
+        .En => guard_en(p, word, d, options),
     }
 }
 
@@ -736,13 +763,17 @@ pub fn guard_word_public(p: Pack, lang: kb.lang.Lang, word: str) -> Guard {
 /// same stem with the same suffix (occured -> occurred, makeing -> making,
 /// runing -> running). All other protected forms stay untouched.
 pub fn correction_allowed(p: Pack, lang: kb.lang.Lang, typed_lc: str, cand_lc: str, g: Guard, d: kb.dictionary.Dict) -> bool {
+    correction_allowed_with(p, lang, typed_lc, cand_lc, g, d, default_guard_options())
+}
+
+pub fn correction_allowed_with(p: Pack, lang: kb.lang.Lang, typed_lc: str, cand_lc: str, g: Guard, d: kb.dictionary.Dict, options: GuardOptions) -> bool {
     if !g.protected {
         return true
     }
     if g.reason != .Inflection {
         return false
     }
-    let c = match_rules(p, lang, cand_lc, d)
+    let c = match_rules(p, lang, cand_lc, d, options)
     if !c.protected || c.reason != .Inflection {
         return false
     }

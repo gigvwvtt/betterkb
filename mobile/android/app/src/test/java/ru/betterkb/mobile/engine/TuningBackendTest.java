@@ -153,6 +153,29 @@ public class TuningBackendTest {
     }
 
     @Test
+    public void engineStateParsesAutocorrectFeaturesAndLegacyDefaults() throws Exception {
+        String json = "{\"tuning\":{\"preset\":\"balanced\","
+                + "\"feature_profile\":\"safe\","
+                + "\"features\":{\"deep_scan\":false,\"known_weak_kept\":true,"
+                + "\"verb_guard\":true,\"ru_yo_fold\":false},"
+                + "\"values\":{},\"tuner\":{}}}";
+        EngineState state = new EngineState();
+        skipLayoutLoad(state);
+        state.applyFull(json, null);
+        assertEquals("safe", state.autocorrectFeatureProfile);
+        assertEquals(Boolean.FALSE, state.tuningFeatures.get("deep_scan"));
+        assertEquals(Boolean.TRUE, state.tuningFeatures.get("known_weak_kept"));
+        assertEquals(Boolean.TRUE, state.tuningFeatures.get("verb_guard"));
+        assertEquals(Boolean.FALSE, state.tuningFeatures.get("ru_yo_fold"));
+
+        EngineState legacy = new EngineState();
+        skipLayoutLoad(legacy);
+        legacy.applyFull("{\"tuning\":{\"preset\":\"balanced\",\"values\":{},\"tuner\":{}}}", null);
+        assertEquals("", legacy.autocorrectFeatureProfile);
+        assertTrue(legacy.tuningFeatures.isEmpty());
+    }
+
+    @Test
     public void privacyFlagsAndDeferredClipboardStayOutsideTuningPresets() {
         for (String key : TuningSettings.KEYS) {
             String lower = key.toLowerCase();
