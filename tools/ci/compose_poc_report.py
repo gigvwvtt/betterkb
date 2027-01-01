@@ -144,15 +144,22 @@ def parse_dependency_tree(path: Path) -> set[tuple[str, str, str]]:
         return set()
     coords: set[tuple[str, str, str]] = set()
     entry = re.compile(r"(?:---|\+---|\\---)\s+([A-Za-z0-9_.\-]+:[A-Za-z0-9_.\-]+:[A-Za-z0-9_.\-+]+)")
-    resolved = re.compile(r"->\s*([A-Za-z0-9_.\-]+:[A-Za-z0-9_.\-]+:[A-Za-z0-9_.\-+]+)")
+    resolved = re.compile(r"->\s+([A-Za-z0-9_.\-:]+)")
     for line in path.read_text(errors="replace").splitlines():
+        if "(c)" in line:
+            continue
         match = entry.search(line)
         if not match:
             continue
         token = match.group(1)
         arrow = resolved.search(line)
         if arrow:
-            token = arrow.group(1)
+            target = arrow.group(1)
+            if target.count(":") == 2:
+                token = target
+            elif target.count(":") == 0:
+                base = token.split(":")
+                token = f"{base[0]}:{base[1]}:{target}"
         parts = token.split(":")
         if len(parts) == 3:
             coords.add((parts[0], parts[1], parts[2]))

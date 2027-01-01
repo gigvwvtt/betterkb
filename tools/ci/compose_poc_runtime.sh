@@ -161,6 +161,7 @@ measure_branch() {
     sleep 1
     adb shell am start -W -n "$activity" > "$OUT_DIR/scroll-start-$label.txt" 2>&1
     sleep 6
+    adb logcat -d > "$OUT_DIR/logcat-settled-$label.txt" 2>/dev/null || true
     adb exec-out screencap -p > "$OUT_DIR/screenshot-$label.png" 2>/dev/null || true
     adb shell dumpsys meminfo "$PKG" > "$OUT_DIR/meminfo-$label.txt" 2>&1 || true
     adb shell dumpsys gfxinfo "$PKG" reset >/dev/null 2>&1 || true
@@ -327,10 +328,12 @@ lines += [
     "",
     "```",
 ]
-logcat = out / "logcat-current.txt"
+logcat = out / "logcat-settled-current.txt"
+if not logcat.is_file():
+    logcat = out / "logcat-current.txt"
 if logcat.is_file():
     events = [line for line in logcat.read_text(errors="replace").splitlines() if "compose.poc" in line]
-    lines.extend(events[:40])
+    lines.extend(events[-40:])
 else:
     lines.append("logcat not available")
 lines += [

@@ -149,13 +149,13 @@ internal class ComposePocStateHolder(
                 e.flushState()
                 logSetting(row.key, on)
                 BetterKbService.notifySettingsChanged()
-                refreshSnapshot(applyRequestedTheme = false)
+                applySwitchState(row, on)
             }
             PocRowKind.PREF -> {
                 prefs.edit().putBoolean(row.key, on).apply()
                 logSetting(row.key, on)
                 BetterKbService.notifySettingsChanged()
-                refreshSnapshot(applyRequestedTheme = false)
+                applySwitchState(row, on)
             }
             PocRowKind.INCOGNITO -> {
                 val ok = e.setIncognito(on)
@@ -163,7 +163,7 @@ internal class ComposePocStateHolder(
                 e.flushState()
                 logSetting(row.key, on)
                 BetterKbService.notifySettingsChanged()
-                refreshSnapshot(applyRequestedTheme = false)
+                applySwitchState(row, on)
                 return appContext.getString(
                     if (on) R.string.feedback_incognito_on else R.string.feedback_incognito_off,
                 )
@@ -174,7 +174,7 @@ internal class ComposePocStateHolder(
                 e.flushState()
                 logSetting(row.key, on)
                 BetterKbService.notifySettingsChanged()
-                refreshSnapshot(applyRequestedTheme = false)
+                applySwitchState(row, on)
             }
             else -> return null
         }
@@ -419,6 +419,35 @@ internal class ComposePocStateHolder(
             )
         }
         return options
+    }
+
+    private fun applySwitchState(row: PocRow, on: Boolean) {
+        val calibrationPreset = engine?.tuningPreset()
+        _state.update { current ->
+            val settings = if (row.kind == PocRowKind.ENGINE) {
+                current.settings + (row.key to on)
+            } else {
+                current.settings
+            }
+            val flags = if (row.kind == PocRowKind.PREF) {
+                current.prefsFlags + (row.key to on)
+            } else {
+                current.prefsFlags
+            }
+            val boolPreset = TuningSettings.detectPreset(settings)
+            val preset = if (boolPreset != null && boolPreset == calibrationPreset) {
+                boolPreset
+            } else {
+                null
+            }
+            current.copy(
+                settings = settings,
+                prefsFlags = flags,
+                incognito = if (row.kind == PocRowKind.INCOGNITO) on else current.incognito,
+                phonetic = if (row.kind == PocRowKind.PHONETIC) on else current.phonetic,
+                preset = preset,
+            )
+        }
     }
 
     private fun settingFailed(row: PocRow): String {
