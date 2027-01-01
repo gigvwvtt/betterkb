@@ -361,8 +361,6 @@ public final class SettingsScreenBuilder {
                 context.getString(R.string.context_model_title));
         addEngineToggle(cat, "emoji_suggestions",
                 context.getString(R.string.emoji_suggestions_title));
-        addEngineToggle(cat, "clipboard_suggestions",
-                context.getString(R.string.clipboard_suggestions_title));
         addEngineToggle(cat, "auto_yo", context.getString(R.string.auto_yo_title));
         addEngineToggle(cat, "typo_guard", context.getString(R.string.typo_guard_title));
         addEngineToggle(cat, "auto_learn", context.getString(R.string.auto_learn_title));
@@ -575,7 +573,10 @@ public final class SettingsScreenBuilder {
     private void buildTuning(PreferenceScreen screen) {
         PreferenceCategory cat = category(screen, "category_tuning",
                 context.getString(R.string.category_tuning));
-        String currentPreset = TuningSettings.detectPreset(engine.settings());
+        String boolPreset = TuningSettings.detectPreset(engine.settings());
+        String calibrationPreset = engine.tuningPreset();
+        String currentPreset = boolPreset != null && boolPreset.equals(calibrationPreset)
+                ? boolPreset : null;
         ListPreference preset = listPreference(cat, "tuning_preset",
                 context.getString(R.string.tuning_preset_title),
                 new String[]{context.getString(R.string.tuning_preset_strict),
@@ -588,7 +589,7 @@ public final class SettingsScreenBuilder {
         preset.setSummary(presetSummary(currentPreset));
         preset.setOnPreferenceChangeListener((p, v) -> {
             String id = String.valueOf(v);
-            TuningSettings.ApplyResult result = TuningSettings.applyPreset(id, engine::setSetting);
+            TuningSettings.ApplyResult result = engine.applyTuningPreset(id);
             engine.flushState();
             logTuningApply(id, result);
             host.notifyService();
@@ -623,7 +624,7 @@ public final class SettingsScreenBuilder {
     }
 
     private void resetTuning() {
-        TuningSettings.ApplyResult result = TuningSettings.reset(engine::setSetting);
+        TuningSettings.ApplyResult result = engine.resetTuning();
         engine.flushState();
         logTuningApply(null, result);
         host.notifyService();
@@ -738,7 +739,6 @@ public final class SettingsScreenBuilder {
             case "next_word_predictions": return R.string.next_word_predictions_summary;
             case "context_model": return R.string.context_model_summary;
             case "emoji_suggestions": return R.string.emoji_suggestions_summary;
-            case "clipboard_suggestions": return R.string.clipboard_suggestions_summary;
             case "auto_yo": return R.string.auto_yo_summary;
             case "typo_guard": return R.string.typo_guard_summary;
             case "auto_learn": return R.string.auto_learn_summary;

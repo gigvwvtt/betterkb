@@ -11,6 +11,7 @@ import org.json.JSONObject;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
@@ -20,6 +21,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import ru.betterkb.mobile.logging.DebugLog;
 import ru.betterkb.mobile.logging.DebugMetrics;
+import ru.betterkb.mobile.settings.TunerStatus;
+import ru.betterkb.mobile.settings.TuningCatalog;
+import ru.betterkb.mobile.settings.TuningParam;
+import ru.betterkb.mobile.settings.TuningSettings;
 
 /** Parsed view of the Blood keyboard engine state and layout. */
 public final class Engine implements AutoCloseable {
@@ -115,6 +120,7 @@ public final class Engine implements AutoCloseable {
 
     private final NativeEngine nativeEngine;
     private final EngineState state = new EngineState();
+    private TuningCatalog tuningCatalogCache;
     private final EngineStateFile stateFile;
     private final Object saveLock = new Object();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -388,6 +394,32 @@ public final class Engine implements AutoCloseable {
     public Map<String, Boolean> settings() { return state.settings; }
     public boolean flag(String key) { return Boolean.TRUE.equals(state.settings.get(key)); }
     public boolean incognito() { return state.incognito; }
+    public Map<String, Double> tuningValues() { return state.tuningValues; }
+    public String tuningPreset() { return state.tuningPreset; }
+    public TunerStatus tunerStatus() { return state.tuner; }
+
+    /** Typed numeric tuning parameters with labels, units, defaults and bounds. */
+    public synchronized List<TuningParam> tuningCatalog() {
+        if (tuningCatalogCache == null && nativeEngine.isOpen()) {
+            tuningCatalogCache = TuningCatalog.parse(nativeEngine.tuningCatalog());
+        }
+        if (tuningCatalogCache == null) return Collections.emptyList();
+        return tuningCatalogCache.parameters();
+    }
+
+    public synchronized TuningParam tuningParam(String key) {
+        tuningCatalog();
+        return tuningCatalogCache == null ? null : tuningCatalogCache.param(key);
+    }
+
+    /** Current value for a tuning key, falling back to its catalog default. */
+    public Double tuningValue(String key) {
+        if (key == null) return null;
+        Double current = state.tuningValues.get(key);
+        if (current != null) return current;
+        TuningParam param = tuningParam(key);
+        return param == null ? null : param.defaultValue;
+    }
     public String systemClipboard() { return state.systemClipboard; }
     public Theme theme() { return state.theme; }
     public Layout layout() { return state.layout; }
@@ -875,6 +907,66 @@ public final class Engine implements AutoCloseable {
 
     public boolean setSetting(String key, boolean on) {
         boolean r = nativeEngine.setSetting(key, on);
+        if (r) act();
+        return r;
+    }
+
+    /** Apply one typed numeric tuning parameter; native side clamps and sanitizes. */
+    public boolean setTuningValue(String key, double value) {
+        boolean r = nativeEngine.setTuningValue(key, value);
+        if (r) act();
+        return r;
+    }
+
+    /** Apply only the numeric calibration part of a preset id. */
+    public boolean applyCalibrationPreset(String id) {
+        boolean r = nativeEngine.applyTuningPreset(id);
+        if (r) refresh();
+        return r;
+    }
+
+    /** Apply boolean and numeric parts of a tuning preset. */
+    public TuningSettings.ApplyResult applyTuningPreset(String id) {
+        TuningSettings.ApplyResult result = TuningSettings.applyPreset(id, this::setSetting);
+        if (result.unknown) return result;
+        if (nativeEngine.applyTuningPreset(id)) {
+            refresh();
+            return result;
+        }
+        return result.withFailed("calibration");
+    }
+
+    /** Reset boolean settings, numeric calibration and tuner to defaults. */
+    public TuningSettings.ApplyResult resetTuning() {
+        TuningSettings.ApplyResult result = TuningSettings.reset(this::setSetting);
+        if (nativeEngine.resetTuning()) {
+            refresh();
+            return result;
+        }
+        return result.withFailed("tuning");
+    }
+
+    /** Reset numeric calibration and tuner defaults without touching booleans. */
+    public boolean resetCalibrationTuning() {
+        boolean r = nativeEngine.resetTuning();
+        if (r) refresh();
+        return r;
+    }
+
+    public boolean setTunerEnabled(boolean on) {
+        boolean r = nativeEngine.setTunerEnabled(on);
+        if (r) act();
+        return r;
+    }
+
+    public boolean applyTuner() {
+        boolean r = nativeEngine.tunerApply();
+        if (r) act();
+        return r;
+    }
+
+    public boolean resetTuner() {
+        boolean r = nativeEngine.resetTuner();
         if (r) act();
         return r;
     }

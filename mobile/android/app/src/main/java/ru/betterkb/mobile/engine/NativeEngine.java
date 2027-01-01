@@ -64,6 +64,48 @@ public final class NativeEngine {
         return text == null ? "" : text;
     }
 
+    public synchronized String tuningCatalog() {
+        if (handle == 0) return "";
+        String text = string(nativeTuningCatalog(handle));
+        return text == null ? "" : text;
+    }
+
+    public synchronized String tuningStatus() {
+        if (handle == 0) return "";
+        String text = string(nativeTuningStatus(handle));
+        return text == null ? "" : text;
+    }
+
+    public synchronized String tunerStatus() {
+        if (handle == 0) return "";
+        String text = string(nativeTunerStatus(handle));
+        return text == null ? "" : text;
+    }
+
+    public synchronized boolean setTuningValue(String key, double value) {
+        return handle != 0 && nativeSetTuning(handle, bytes(key), value) != 0;
+    }
+
+    public synchronized boolean applyTuningPreset(String id) {
+        return handle != 0 && nativeApplyTuningPreset(handle, bytes(id)) != 0;
+    }
+
+    public synchronized boolean resetTuning() {
+        return handle != 0 && nativeResetTuning(handle) != 0;
+    }
+
+    public synchronized boolean setTunerEnabled(boolean on) {
+        return handle != 0 && nativeSetTunerEnabled(handle, on ? 1 : 0) != 0;
+    }
+
+    public synchronized boolean tunerApply() {
+        return handle != 0 && nativeTunerApply(handle) != 0;
+    }
+
+    public synchronized boolean resetTuner() {
+        return handle != 0 && nativeResetTuner(handle) != 0;
+    }
+
     public synchronized String stateJson() {
         return string(nativeState(handle));
     }
@@ -505,6 +547,24 @@ public final class NativeEngine {
     private static native int nativeMetricsClear(long handle);
 
     private static native byte[] nativeMetricsSnapshot(long handle);
+
+    private static native byte[] nativeTuningCatalog(long handle);
+
+    private static native byte[] nativeTuningStatus(long handle);
+
+    private static native byte[] nativeTunerStatus(long handle);
+
+    private static native int nativeSetTuning(long handle, byte[] key, double value);
+
+    private static native int nativeApplyTuningPreset(long handle, byte[] id);
+
+    private static native int nativeResetTuning(long handle);
+
+    private static native int nativeSetTunerEnabled(long handle, int on);
+
+    private static native int nativeTunerApply(long handle);
+
+    private static native int nativeResetTuner(long handle);
 
     private static native int nativeTapUtf8(long handle, String label);
     private static native int nativeSlideTapUtf8(long handle, String label, int fromShift);

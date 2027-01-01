@@ -100,7 +100,7 @@ public class TuningSettingsTest {
         String blood = read(new File(repoRoot(), "pkg/kb/config/settings.blood"));
         Set<String> boolKeys = parseBoolKeys(blood);
         Map<String, Boolean> bloodDefaults = parseBloodDefaults(blood);
-        assertEquals(20, TuningSettings.KEYS.size());
+        assertEquals(19, TuningSettings.KEYS.size());
         assertEquals(new HashSet<>(TuningSettings.KEYS).size(), TuningSettings.KEYS.size());
         for (String key : TuningSettings.KEYS) {
             assertTrue("catalog key missing from settings.blood: " + key,
@@ -118,7 +118,9 @@ public class TuningSettingsTest {
             }
         }
         assertTrue(TuningSettings.isTuningKey("context_model"));
-        assertTrue(TuningSettings.isTuningKey("clipboard_suggestions"));
+        assertFalse(TuningSettings.isTuningKey("clipboard_suggestions"));
+        assertTrue("legacy Blood bool key stays for state compatibility",
+                boolKeys.contains("clipboard_suggestions"));
         assertFalse(TuningSettings.isTuningKey("flag_haptic_ticks"));
         assertFalse(TuningSettings.isTuningKey("theme"));
     }
@@ -128,7 +130,9 @@ public class TuningSettingsTest {
         Set<String> exposed = parseUiEngineToggles();
         assertFalse("no addEngineToggle controls found", exposed.isEmpty());
         assertTrue(exposed.contains("context_model"));
-        assertTrue(exposed.contains("clipboard_suggestions"));
+        assertFalse("deferred clipboard_suggestions toggle must stay hidden",
+                exposed.contains("clipboard_suggestions"));
+        assertTrue(exposed.contains("auto_learn"));
         assertEquals(new HashSet<>(TuningSettings.KEYS), exposed);
         String blood = read(new File(repoRoot(), "pkg/kb/config/settings.blood"));
         Set<String> boolKeys = parseBoolKeys(blood);
@@ -188,7 +192,8 @@ public class TuningSettingsTest {
         assertEquals(Boolean.TRUE, strict.get("autoCapsBox"));
         assertEquals(Boolean.FALSE, strict.get("auto_learn"));
         assertEquals(Boolean.FALSE, strict.get("emoji_suggestions"));
-        assertEquals(Boolean.FALSE, strict.get("clipboard_suggestions"));
+        assertFalse(strict.containsKey("clipboard_suggestions"));
+        assertFalse(TuningSettings.PRESET_KEYS.contains("clipboard_suggestions"));
         assertEquals(Boolean.TRUE, strict.get("flag_haptic_ticks"));
         assertEquals(Boolean.TRUE, strict.get("record_gestures"));
 
@@ -223,6 +228,7 @@ public class TuningSettingsTest {
         }
         engine.put("flag_haptic_ticks", true);
         engine.put("flag_emoji_search_row", true);
+        engine.put("flag_incognito", true);
         engine.put("future_setting", true);
 
         Map<String, Object> prefs = new LinkedHashMap<>();
@@ -247,6 +253,7 @@ public class TuningSettingsTest {
         }
         assertEquals(Boolean.TRUE, engine.get("flag_haptic_ticks"));
         assertEquals(Boolean.TRUE, engine.get("flag_emoji_search_row"));
+        assertEquals(Boolean.TRUE, engine.get("flag_incognito"));
         assertEquals(Boolean.TRUE, engine.get("future_setting"));
         assertEquals(before, prefs);
         for (String key : TuningSettings.KEYS) {
@@ -278,7 +285,7 @@ public class TuningSettingsTest {
                 TuningSettings.PRESET_BALANCED, failed);
         assertTrue(presetLine, presetLine.startsWith("ev=tuning.preset id=balanced"));
         assertTrue(presetLine, presetLine.contains("unknown=false"));
-        assertTrue(presetLine, presetLine.contains("applied=11"));
+        assertTrue(presetLine, presetLine.contains("applied=10"));
         assertTrue(presetLine, presetLine.contains("failed=2"));
         assertTrue(presetLine, presetLine.contains(
                 "failed_keys=smart_space,emoji_suggestions"));
@@ -292,7 +299,7 @@ public class TuningSettingsTest {
         assertEquals("swipe_typing", thrown.failed.get(0));
         String resetLine = TuningSettings.resetEventLine(thrown);
         assertTrue(resetLine, resetLine.startsWith("ev=tuning.reset"));
-        assertTrue(resetLine, resetLine.contains("applied=19"));
+        assertTrue(resetLine, resetLine.contains("applied=18"));
         assertTrue(resetLine, resetLine.contains("failed=1"));
         assertTrue(resetLine, resetLine.contains("failed_keys=swipe_typing"));
 
@@ -312,11 +319,11 @@ public class TuningSettingsTest {
 
         TuningSettings.ApplyResult ok = TuningSettings.applyPreset(
                 TuningSettings.PRESET_BALANCED, (key, value) -> true);
-        assertEquals("ev=tuning.preset id=balanced unknown=false applied=13 failed=0"
+        assertEquals("ev=tuning.preset id=balanced unknown=false applied=12 failed=0"
                 + " failed_keys=-", TuningSettings.presetEventLine(
                 TuningSettings.PRESET_BALANCED, ok));
         TuningSettings.ApplyResult resetOk = TuningSettings.reset((key, value) -> true);
-        assertEquals("ev=tuning.reset applied=20 failed=0 failed_keys=-",
+        assertEquals("ev=tuning.reset applied=19 failed=0 failed_keys=-",
                 TuningSettings.resetEventLine(resetOk));
         assertEquals("state.tuning.preset", TuningSettings.METRIC_PRESET);
         assertEquals("state.tuning.reset", TuningSettings.METRIC_RESET);
@@ -343,5 +350,19 @@ public class TuningSettingsTest {
         assertNull(TuningSettings.detectPreset(custom));
         assertEquals(TuningSettings.PRESET_BALANCED,
                 TuningSettings.detectPreset(Collections.emptyMap()));
+    }
+
+    @Test
+    public void withFailedReportsCalibrationFailureWithoutMutatingOriginal() {
+        TuningSettings.ApplyResult ok = TuningSettings.applyPreset(
+                TuningSettings.PRESET_BALANCED, (key, value) -> true);
+        assertTrue(ok.ok());
+        TuningSettings.ApplyResult failed = ok.withFailed("calibration");
+        assertFalse(failed.ok());
+        assertEquals(TuningSettings.PRESET_KEYS.size(), failed.applied.size());
+        assertEquals(Collections.singletonList("calibration"), failed.failed);
+        assertTrue(ok.ok());
+        assertEquals(0, ok.failed.size());
+        assertEquals(1, failed.withFailed("calibration").failed.size());
     }
 }
