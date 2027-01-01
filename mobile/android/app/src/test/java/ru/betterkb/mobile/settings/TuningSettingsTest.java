@@ -8,6 +8,8 @@ import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
+import ru.betterkb.mobile.settings.compose.SettingsContent;
+
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -83,16 +85,8 @@ public class TuningSettingsTest {
         }
     }
 
-    private static Set<String> parseUiEngineToggles() throws IOException {
-        File builder = new File(repoRoot(),
-                "mobile/android/app/src/main/java/ru/betterkb/mobile/settings/"
-                        + "SettingsScreenBuilder.java");
-        String text = read(builder);
-        Set<String> keys = new HashSet<>();
-        Matcher m = Pattern.compile("addEngineToggle\\(cat,\\s*\"([^\"]+)\"")
-                .matcher(text);
-        while (m.find()) keys.add(m.group(1));
-        return keys;
+    private static Set<String> parseUiEngineToggles() {
+        return new HashSet<>(SettingsContent.INSTANCE.getTuningToggleKeys());
     }
 
     @Test
