@@ -107,6 +107,10 @@ final class VariantCTuningScreen {
         return activity.getString(res);
     }
 
+    private String getString(int res, Object... args) {
+        return activity.getString(res, args);
+    }
+
     private void buildExampleCard(LinearLayout content) {
         MaterialCardView card = ui.card(VariantCPalette.INK_CARD, 22f);
         LinearLayout box = ui.column();

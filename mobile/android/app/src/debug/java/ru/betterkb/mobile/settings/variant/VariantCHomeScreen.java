@@ -210,6 +210,10 @@ final class VariantCHomeScreen {
         return activity.getString(res);
     }
 
+    private String getString(int res, Object... args) {
+        return activity.getString(res, args);
+    }
+
     private void buildNormalContent() {
         normalBox.addView(buildStatusCard(), new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));

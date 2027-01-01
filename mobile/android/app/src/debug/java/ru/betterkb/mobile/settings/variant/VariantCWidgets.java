@@ -98,7 +98,7 @@ public final class VariantCWidgets {
         return view;
     }
 
-    public MaterialCardView card(int bg, int radiusDp) {
+    public MaterialCardView card(int bg, float radiusDp) {
         MaterialCardView card = new MaterialCardView(context);
         card.setCardBackgroundColor(bg);
         card.setRadius(dp(radiusDp));
@@ -110,7 +110,7 @@ public final class VariantCWidgets {
         return card;
     }
 
-    public MaterialCardView outlinedCard(int bg, int stroke, int radiusDp) {
+    public MaterialCardView outlinedCard(int bg, int stroke, float radiusDp) {
         MaterialCardView card = card(bg, radiusDp);
         card.setStrokeColor(stroke);
         card.setStrokeWidth(dp(1f));
@@ -148,7 +148,7 @@ public final class VariantCWidgets {
         return b;
     }
 
-    public ImageView icon(int res, int tint, int sizeDp) {
+    public ImageView icon(int res, int tint, float sizeDp) {
         ImageView view = new ImageView(context);
         view.setImageResource(res);
         view.setImageTintList(VariantCPalette.color(tint));

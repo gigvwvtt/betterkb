@@ -136,7 +136,7 @@ final class VariantCFormatting {
         if ("calibration.elongation_margin_relief".equals(key)) {
             return c.getString(R.string.variant_c_param_elongation_margin_relief);
         }
-        String tableRes = tableTitleRes(param.subgroup);
+        int tableRes = tableTitleRes(param.subgroup);
         if (tableRes != 0) {
             String lang = langLabel(c, param.lang);
             String bucket = bucketLabel(c, param.bucket);

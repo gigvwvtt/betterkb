@@ -201,6 +201,10 @@ final class VariantCAppearanceScreen {
         return activity.getString(res);
     }
 
+    private String getString(int res, Object... args) {
+        return activity.getString(res, args);
+    }
+
     private String themeChipText() {
         String pref = prefs.getString("theme", "");
         if (ThemeResolver.isSystem(pref)) return getString(R.string.variant_c_theme_system);
