@@ -143,13 +143,19 @@ def parse_dependency_tree(path: Path) -> set[tuple[str, str, str]]:
     if not path.is_file():
         return set()
     coords: set[tuple[str, str, str]] = set()
-    pattern = re.compile(
-        r"(?:---|\+---|\\---)\s+([A-Za-z0-9_.\-]+):([A-Za-z0-9_.\-]+):([A-Za-z0-9_.\-+]+)"
-    )
+    entry = re.compile(r"(?:---|\+---|\\---)\s+([A-Za-z0-9_.\-]+:[A-Za-z0-9_.\-]+:[A-Za-z0-9_.\-+]+)")
+    resolved = re.compile(r"->\s*([A-Za-z0-9_.\-]+:[A-Za-z0-9_.\-]+:[A-Za-z0-9_.\-+]+)")
     for line in path.read_text(errors="replace").splitlines():
-        match = pattern.search(line)
-        if match:
-            coords.add((match.group(1), match.group(2), match.group(3)))
+        match = entry.search(line)
+        if not match:
+            continue
+        token = match.group(1)
+        arrow = resolved.search(line)
+        if arrow:
+            token = arrow.group(1)
+        parts = token.split(":")
+        if len(parts) == 3:
+            coords.add((parts[0], parts[1], parts[2]))
     return coords
 
 

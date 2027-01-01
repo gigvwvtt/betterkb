@@ -33,7 +33,13 @@ scroll_wait_y2=$((screen_h * 42 / 100))
 echo "[compose-poc] emulator screen=${screen_w}x${screen_h} swipe=(${swipe_x},${swipe_y1})->(${swipe_x},${swipe_y2})"
 
 parse_total_time() {
-    tr -d '\r' <"$1" | awk '$1 == "TotalTime:" {print $2; exit}'
+    tr -d '\r' <"$1" | awk '
+        $1 == "TotalTime:" { total = $2 }
+        $1 == "WaitTime:" { wait = $2 }
+        END {
+            if (total != "") print total
+            else if (wait != "") print wait
+        }'
 }
 
 parse_displayed_ms() {
@@ -136,7 +142,8 @@ measure_branch() {
         if [ "$trial" -eq 1 ]; then
             cp "$OUT_DIR/cold-logcat-$label-$trial.txt" "$OUT_DIR/logcat-$label.txt"
         fi
-        adb shell input keyevent 3 >/dev/null 2>&1 || true
+        # Warm launch: BACK finishes the Activity while the app process stays warm.
+        adb shell input keyevent 4 >/dev/null 2>&1 || true
         sleep 1
         adb logcat -c >/dev/null 2>&1 || true
         adb shell am start -W -n "$activity" > "$OUT_DIR/warm-start-$label-$trial.txt" 2>&1
@@ -333,7 +340,7 @@ lines += [
     "```",
     "",
     "Notes:",
-    "- Launch/TTFF uses `am start -W` TotalTime plus `ActivityTaskManager: Displayed` from logcat (`+Nms` after launch), averaged over measured trials after one warmup cold launch. Cold = `am force-stop` before start; warm = HOME then start with the process alive.",
+    "- Launch/TTFF uses `am start -W` TotalTime plus `ActivityTaskManager: Displayed` from logcat (`+Nms` after launch), averaged over measured trials after one warmup cold launch. Cold = `am force-stop` before start; warm = BACK finishes the Activity and `am start -W` recreates it with the process alive.",
     "- Scroll/toggle metrics come from `dumpsys gfxinfo`; the emulator uses SwiftShader software GPU, so compare baseline vs current deltas rather than absolute device numbers.",
     "- Toggle taps use `uiautomator dump` to locate the localized `Swipe typing` row on both screens; if the node is missing the script records `skipped: row_not_found`.",
     "- Theme-switch interaction frames are not automated in this hook; measure them on a device or extend the instrumentation benchmark.",
