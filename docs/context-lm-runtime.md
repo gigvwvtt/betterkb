@@ -123,7 +123,7 @@ types and memory accounting), `runtime_vocab.blood` (front-coded vocabulary),
 capacities. `q6.load` and `q6.state` report `retained_bytes`, component bytes
 (`vocab_bytes`, `unigram_bytes`, `bigram_bytes`, `trigram_bytes`),
 `id_width`, `cost_width` and `vocab_restarts`. A loaded v2 RU model retains
-roughly 8.7 MB and the v1 EN model roughly 5 MB, down from the expanded CSR
+roughly 8.7 MB and the v1 EN model roughly 5.9 MB, down from the expanded CSR
 models that retained about 17.9 MB and 9.8 MB.
 
 ## Runtime API

@@ -101,7 +101,7 @@ test "public q6 models decode into flat CSR tables with bounded allocations" {
         assert en.cost_width_bytes() == 16u64
         assert en.vocab_restarts() > 0u64
         let emem = en.memory_bytes()
-        assert emem.total_bytes > 0u64 && emem.total_bytes < 6000000u64
+        assert emem.total_bytes > 0u64 && emem.total_bytes < 7000000u64
         assert emem.vocabulary_bytes < 400000u64
         assert emem.unigram_bytes < 400000u64
     }

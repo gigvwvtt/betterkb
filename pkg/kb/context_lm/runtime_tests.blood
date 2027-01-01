@@ -308,8 +308,8 @@ test "q6 runtime CSR flat arrays roundtrip v1 v2 and empty models" {
         .Some(v) => v,
         .None => { assert false; return }
     }
-    assert score_candidate(erm.model, "en", .None, .Some("<s>"), "<unk>").probability > 0.0
-    assert score_candidate(erm.model, "en", .Some("<s>"), .Some("<s>"), "<unk>").probability > 0.0
+    assert score_ids(erm.model, .None, .Some(0u32), .Some(2u32)).probability > 0.0
+    assert score_ids(erm.model, .Some(0u32), .Some(0u32), .Some(2u32)).probability > 0.0
     assert erm.suggest("", 3).len() == 0
 
     let no_alloc_loaded = load_bytes_checked(encode_bytes(rt_tiny_model()), "en")
