@@ -218,6 +218,32 @@ test "number pad spans its declared width and five columns" {
     }
 }
 
+test "number pad columns fill the full scaled view width" {
+    let l = kb.layout.layout(.NumberPad)
+    let view_w = 1000.0
+    let scale = view_w / l.width
+    let leftmost = 100000.0
+    let rightmost = -100000.0
+    let row0: Vec<f64> = []
+    for key in l.keys {
+        let scaled_left = (key.x - key.width / 2.0) * scale
+        let scaled_right = (key.x + key.width / 2.0) * scale
+        if scaled_left < leftmost { leftmost = scaled_left }
+        if scaled_right > rightmost { rightmost = scaled_right }
+        if key.y == 60.0 {
+            row0.push(key.x * scale)
+        }
+    }
+    assert leftmost <= view_w * 0.01
+    assert rightmost >= view_w * 0.99
+    assert row0.len() == 5
+    assert row0[0] == 100.0
+    assert row0[1] == 300.0
+    assert row0[2] == 500.0
+    assert row0[3] == 700.0
+    assert row0[4] == 900.0
+}
+
 test "letter_metrics matches built layouts for every letter" {
     let ids: Vec<kb.layout.LayoutId> = [.En, .Ru, .RuPhonetic]
     for id in ids {

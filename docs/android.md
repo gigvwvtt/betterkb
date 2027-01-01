@@ -160,7 +160,7 @@ adb shell ime reset
   пробел сначала заменяет выделение, а не срабатывает как двойной. Smart-space
   ставит пробел после знака; пробел в режимах символов/цифр возвращает буквы.
 - **Удаление**: `⌫`, долгое нажатие повторяет удаление.
-- **Режимы**: `123`/символы/`ABC`, знаки препинания, Enter (вставка `\n`).
+- **Режимы**: `123`/символы/`ABC`, знаки препинания, Enter (в многострочных полях `\n`, в остальных — действие поля или key event; см. [enter-key-actions.md](enter-key-actions.md)).
   Долгое нажатие буквы открывает панель акцентов, долгое нажатие точки
   открывает панель знаков препинания.
 - **Темы, шрифты, значки и размер**: «Вид → Настройка вида» или быстрое
@@ -290,7 +290,8 @@ Java-слой (mobile/android/app/src/main/java/ru/betterkb/mobile):
 
 C ABI (`app/betterkb-mobile`): `bkb_open`, `bkb_close`, `bkb_state`,
 `bkb_fast_state`, `bkb_fast_delta`, `bkb_layout`, `bkb_tap`, `bkb_tap_at`,
-`bkb_tap_deferred`, `bkb_swipe`, `bkb_choose`, `bkb_choose_text`, `bkb_cycle`,
+`bkb_tap_deferred`, `bkb_enter_newline`, `bkb_enter_action`, `bkb_swipe`,
+`bkb_choose`, `bkb_choose_text`, `bkb_cycle`,
 `bkb_toggle_word`, `bkb_toggle_current_word`, `bkb_toggle_candidate_word`,
 `bkb_revert`, `bkb_accept_context_fix`, `bkb_set_lang`, `bkb_toggle_lang`,
 `bkb_set_text`, `bkb_set_text_deferred`, `bkb_set_shift`, `bkb_set_theme`,

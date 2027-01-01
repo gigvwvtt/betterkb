@@ -136,8 +136,36 @@ fn tap_key_impl(mut k: Keyboard, label: str) -> bool {
     false
 }
 
-fn smart_space_punct(label: str) -> bool {
-    label == "." || label == "," || label == "!" || label == "?" || label == ";" || label == ":"
+/// Attach-left signs join the preceding word when smart space is enabled.
+/// Closing punctuation and marks like %, … and » attach left; dashes,
+/// opening brackets and ambiguous ASCII quotes keep their leading space.
+fn smart_space_attaches_left(label: str) -> bool {
+    if kb.text.char_count(label) != 1 {
+        return false
+    }
+    let c = kb.text.cp_index(label, 0)
+    c == '.' || c == ',' || c == '!' || c == '?' || c == ';' || c == ':'
+        || c == '…' || c == ')' || c == ']' || c == '}' || c == '»' || c == '›'
+        || c == '”' || c == '’' || c == '‰' || c == '%'
+}
+
+fn collapsible_space_cp(c: u32) -> bool {
+    c == ' ' || c == '\t' || c == 160
+}
+
+/// Character index where the run of collapsible spaces before `cursor` starts.
+/// Newlines and carriage returns are never removed.
+fn trailing_space_start(text: str, cursor: u64) -> u64 {
+    let mut_start = cursor
+    while mut_start > 0 {
+        let c = kb.text.cp_index(text, mut_start - 1)
+        if collapsible_space_cp(c) {
+            mut_start -= 1
+        } else {
+            break
+        }
+    }
+    mut_start
 }
 
 fn tap_punctuation(mut k: Keyboard, label: str) -> bool {
@@ -176,11 +204,14 @@ fn tap_punctuation(mut k: Keyboard, label: str) -> bool {
         flush_pending_learn(mut k)
     }
     clear_word_taps(mut k)
-    let smart = k.settings.smart_space && smart_space_punct(label)
-    if smart {
+    let smart = k.settings.smart_space && smart_space_attaches_left(label)
+    let mut_removed: u64 = 0
+    if smart && !k.editor.has_selection() {
         let cursor = k.editor.sel_end
-        if cursor > 0 && kb.text.is_ws_cp(kb.text.cp_index(k.editor.text, cursor - 1)) {
-            let _ = k.editor.delete_range(cursor - 1, cursor)
+        let start = trailing_space_start(k.editor.text, cursor)
+        if start < cursor {
+            let _ = k.editor.delete_range(start, cursor)
+            mut_removed = cursor - start
         }
     }
     k.editor.insert(label)
@@ -213,6 +244,8 @@ fn tap_punctuation(mut k: Keyboard, label: str) -> bool {
             kb.logging.flag("autocorrect", did),
             kb.logging.text("from", k.autocorrect_from),
             kb.logging.text("to", k.autocorrect_to),
+            kb.logging.flag("smart_space", smart),
+            kb.logging.uint("removed_spaces", mut_removed),
             kb.logging.uint("count", k.candidates.len()),
             kb.logging.text("cands", join_words(k.candidates.view_of())),
             kb.logging.text("lang", k.lang.code()),
@@ -295,10 +328,12 @@ fn try_double_space_punct(mut k: Keyboard) -> bool {
 
 pub fn space(mut k: Keyboard) -> bool {
     k.kept_typed = .None
+    // Fleksy returns from the symbol/number panels to letters after space.
+    // NumberPad stays active because it belongs to a numeric input field.
     let return_to_letters = k.mode == .Symbols || k.mode == .Numbers
     if try_double_space_punct(mut k) {
         if return_to_letters {
-            k.mode = .Letters
+            set_mode(mut k, .Letters)
         }
         return true
     }
@@ -333,7 +368,7 @@ pub fn space(mut k: Keyboard) -> bool {
     clear_word_taps(mut k)
     k.editor.insert(" ")
     if return_to_letters {
-        k.mode = .Letters
+        set_mode(mut k, .Letters)
     }
     k.swipe = .None
     k.has_autocorrect = did
@@ -350,6 +385,8 @@ pub fn space(mut k: Keyboard) -> bool {
             kb.logging.flag("autocorrect", did),
             kb.logging.text("from", k.autocorrect_from),
             kb.logging.text("to", k.autocorrect_to),
+            kb.logging.flag("returned", return_to_letters),
+            kb.logging.text("mode", mode_name(k.mode)),
             kb.logging.uint("count", k.candidates.len()),
             kb.logging.text("cands", join_words(k.candidates.view_of())),
             kb.logging.text("lang", k.lang.code()),

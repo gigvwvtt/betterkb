@@ -128,6 +128,12 @@ test "numeric input activates full-width number pad layout" {
         assert l.width == 500.0
         kb.keyboard.set_input(mut k, 1, 0, 0)
         assert k.mode == .Letters
+        kb.keyboard.set_mode(mut k, .Symbols)
+        kb.keyboard.set_input(mut k, 2, 0, 0)
+        assert k.mode == .NumberPad
+        assert kb.keyboard.layout(k).id is .NumberPad
+        kb.keyboard.set_input(mut k, 1, 0, 0)
+        assert k.mode == .Letters
     }
 }
 

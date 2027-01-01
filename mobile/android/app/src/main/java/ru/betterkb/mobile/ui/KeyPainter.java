@@ -18,6 +18,7 @@ final class KeyPainter {
     private final RectF accentCell = new RectF();
     private final Rect labelBounds = new Rect();
     private final Rect hintBounds = new Rect();
+    private final Rect referenceBounds = new Rect();
     private boolean paintStyleValid = false;
     private Typeface paintTypeface;
     private float paintTextSize = -1f;
@@ -406,11 +407,27 @@ final class KeyPainter {
                         + KeyLabelLayout.centeredOriginOffset(
                         labelBounds.left, labelBounds.right);
                 float baselineY = cell.centerY()
-                        + KeyLabelLayout.centeredBaselineOffset(
-                        labelBounds.top, labelBounds.bottom);
+                        + stableBaselineOffset(option, labelBounds);
                 canvas.drawText(option, originX, baselineY, kit.textPaint);
             }
         }
+    }
+
+    private float stableBaselineOffset(String text, Rect inkBounds) {
+        String reference = KeyLabelLayout.referenceGlyph(
+                KeyLabelLayout.verticalClass(text));
+        float referenceTop = inkBounds.top;
+        float referenceBottom = inkBounds.bottom;
+        if (reference != null) {
+            kit.textPaint.getTextBounds(reference, 0, reference.length(),
+                    referenceBounds);
+            if (referenceBounds.bottom > referenceBounds.top) {
+                referenceTop = referenceBounds.top;
+                referenceBottom = referenceBounds.bottom;
+            }
+        }
+        return KeyLabelLayout.baselineOffset(text, referenceTop, referenceBottom,
+                inkBounds.top, inkBounds.bottom);
     }
 
     private void drawLabel(Canvas canvas, Engine engine, Engine.Key key, RectF r,
@@ -511,8 +528,7 @@ final class KeyPainter {
                         + KeyLabelLayout.centeredOriginOffset(
                         labelBounds.left, labelBounds.right);
                 float baselineY = r.centerY()
-                        + KeyLabelLayout.centeredBaselineOffset(
-                        labelBounds.top, labelBounds.bottom);
+                        + stableBaselineOffset(shown, labelBounds);
                 canvas.drawText(shown, originX, baselineY, kit.textPaint);
                 labelLeft = originX + labelBounds.left;
                 labelTop = baselineY + labelBounds.top;

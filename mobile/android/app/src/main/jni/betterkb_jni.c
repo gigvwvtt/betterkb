@@ -24,6 +24,8 @@ extern uint64_t bkb_tap(uint64_t handle, const uint8_t *label, size_t label_len)
 extern uint64_t bkb_slide_tap(uint64_t handle, const uint8_t *label, size_t label_len, uint32_t from_shift);
 extern uint64_t bkb_tap_at(uint64_t handle, const uint8_t *label, size_t label_len, double dx, double dy);
 extern uint64_t bkb_tap_deferred(uint64_t handle, const uint8_t *label, size_t label_len, double dx, double dy);
+extern uint64_t bkb_enter_newline(uint64_t handle);
+extern uint64_t bkb_enter_action(uint64_t handle);
 extern uint64_t bkb_delete_word(uint64_t handle);
 extern uint64_t bkb_side_flick(uint64_t handle, uint32_t left);
 extern uint64_t bkb_swipe(uint64_t handle, const double *xs, size_t xs_len,
@@ -676,6 +678,24 @@ JNIEXPORT jint JNICALL JNI_FN(nativeTapDeferred)(JNIEnv *env, jclass cls,
     uint64_t r = bkb_tap_deferred((uint64_t)handle, buf, len, (double)dx, (double)dy);
     free(buf);
     check_trap("bkb_tap_deferred");
+    return (jint)r;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeEnterNewline)(JNIEnv *env, jclass cls, jlong handle) {
+    (void)env;
+    (void)cls;
+    ensure_thread();
+    uint64_t r = bkb_enter_newline((uint64_t)handle);
+    check_trap("bkb_enter_newline");
+    return (jint)r;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeEnterAction)(JNIEnv *env, jclass cls, jlong handle) {
+    (void)env;
+    (void)cls;
+    ensure_thread();
+    uint64_t r = bkb_enter_action((uint64_t)handle);
+    check_trap("bkb_enter_action");
     return (jint)r;
 }
 

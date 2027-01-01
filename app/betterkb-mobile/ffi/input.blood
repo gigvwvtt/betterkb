@@ -56,6 +56,25 @@ pub fn bkb_tap_deferred(h: u64, label_raw: [u8], dx: f64, dy: f64) -> u64 {
     })
 }
 
+/// Commit the current word on Enter and insert a newline.
+@export("bkb_enter_newline")
+pub fn bkb_enter_newline(h: u64) -> u64 {
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        let ok = kb.keyboard.enter_newline(mut e.k)
+        if ok { 1 } else { 0 }
+    })
+}
+
+/// Commit the current word on Enter without inserting a newline, so the host
+/// can perform the field's editor action or send an Enter key event.
+@export("bkb_enter_action")
+pub fn bkb_enter_action(h: u64) -> u64 {
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        let ok = kb.keyboard.enter_action(mut e.k)
+        if ok { 1 } else { 0 }
+    })
+}
+
 /// Delete the previous word for the hold-swipe gesture, ignoring swipe settings.
 @export("bkb_delete_word")
 pub fn bkb_delete_word(h: u64) -> u64 {

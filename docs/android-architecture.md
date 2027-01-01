@@ -3,7 +3,10 @@
 ## Поток данных
 
 ```text
-data/ + assets/data
+data/public + data/public/q6 + data/open_morphology + open themes/fonts
+        │  Gradle syncEngineAssets / syncLicenseAssets
+        ▼
+assets/data + assets/licenses
         │
         ▼
 EngineData.ensure() ──► filesDir/engine-data   (фоновый поток betterkb-init)
@@ -27,9 +30,10 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
 
 - **main (UI)**: отрисовка `KeyboardView`, обработка касаний, разбор состояния
   в `Engine`, экран настроек `SettingsActivity`.
-- **`betterkb-init`**: `EngineHolder.prewarm()` распаковывает данные
-  (`EngineData.ensure()`), создаёт `Engine` и грузит движок через
-  `bkb_open`/`load_lazy` (только словарь и модель активного языка);
+- **`betterkb-init`**: `EngineHolder.prewarm()` распаковывает публичные
+  данные (`EngineData.ensure()`), создаёт `Engine` и грузит движок через
+  `bkb_open`/`load_lazy` (только словарь активного языка; Q6, морфология и
+  остальные данные догружаются по требованию);
   `SettingsActivity` и IME не ждут загрузку и не вызывают `EngineData.ensure`
   на main, а получают движок через `whenReady()` (на время загрузки
   показывается заглушка). Восстановленный fragment настроек не блокирует
@@ -143,6 +147,10 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
   восстановленного fragment: экран собирается в `bindEngine` после
   готовности движка); дерево настроек собирает `SettingsScreenBuilder`,
   фильтрует `SettingsFilter`, диалог быстрых действий — `QuickActionsDialog`.
+- **`CustomizationActivity.java`** — экран настройки вида с живым превью,
+  темами, шрифтами, размером, иконками и прозрачностью клавиш.
+- **`LicenseActivity.java`**, **`LicenseTextActivity.java`** — экран списка
+  лицензий и просмотр полного текста документа.
 - **`DebugActivity.java`** (`src/debug`) — отладочная площадка с inline
   `KeyboardView` для `tools/android_e2e.py`; в release APK не входит.
 - **`engine/`** — `Engine` (команды и фоновые воркеры), `EngineState`
@@ -153,11 +161,13 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
 - **`ui/`** — `KeyboardView` (жизненный цикл view и делегирование),
   `KeyboardRenderer` (отрисовка сцены, фон, dock, trace, панель feedback),
   `KeyboardCanvas` (кисти, шрифты, кэш темы и градиента), `KeyPainter`
-  (клавиши, превью, панель акцентов), `CandidateStrip` (3 слота, context-fix,
-  анимация), `KeyboardTouchRouter` (тапы, свайпы, флики, two-finger,
-  side-delete, hold-панель), `TapRules`, `KeyHit`, `KeyProximityGrid`
-  (сетка 32×16, до 16 клавиш на ячейку), `KeyHitCache` (кэш по раскладке,
-  размеру и режиму), `HoldPanelLayout`, `SlideModifier`,
+  (клавиши, превью, панель акцентов), `KeySurfaceStyle` (стиль поверхности
+  клавиши), `KeyLabelLayout` (оптическое центрирование подписей),
+  `KeyHints` (подписи подсказок на клавишах), `CandidateStrip` (3 слота,
+  context-fix, анимация), `KeyboardTouchRouter` (тапы, свайпы, флики,
+  two-finger, side-delete, hold-панель), `TapRules`, `KeyHit`,
+  `KeyProximityGrid` (сетка 32×16, до 16 клавиш на ячейку), `KeyHitCache`
+  (кэш по раскладке, размеру и режиму), `HoldPanelLayout`, `SlideModifier`,
   `SideDeleteGesture` (чистые правила жестов), `KeyFeedback` (чистая
   классификация звука по типу клавиши), `KeyboardFeedback`
   (звук/вибрация/тики), `KeyboardAccessibility` (сводка и объявления),
@@ -182,8 +192,8 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
   заголовков карточек, hit-классификация и подсчёт закреплённых), `QuickActionsPanel`
   (hold-and-slide меню), `EmojiCatalog`.
 - **`input/`** — `FlickGesture`, `TwoFingerGesture`, `TwoFingerTracker`,
-  `PunctuationCycle`, `Accents`, `SwipeTrace`, `ImeTextMirror`,
-  `ClipboardWatcher`.
+  `PunctuationCycle`, `Accents`, `HoldOptions`, `SwipeTrace`,
+  `ImeTextMirror`, `ClipboardWatcher`.
 - **`theme/`** — `ThemeRoles` (семейства стилей, метрики, цвета, контраст).
 - **`settings/`** — `SettingsScreenBuilder`, `SettingsFilter`,
   `QuickActionsDialog`, `QuickActionsPrefs`, `HapticSettings`.
@@ -203,10 +213,13 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
 ru/betterkb/mobile/
   BetterKbService.java
   SettingsActivity.java
+  CustomizationActivity.java
+  LicenseActivity.java
+  LicenseTextActivity.java
   engine/    Engine, EngineState, EngineStateFile, EngineDelta, NativeEngine,
              EngineData, EngineHolder
   input/     FlickGesture, TwoFingerGesture, TwoFingerTracker, PunctuationCycle,
-             Accents, SwipeTrace, ImeTextMirror, ClipboardWatcher
+             Accents, HoldOptions, SwipeTrace, ImeTextMirror, ClipboardWatcher
   panels/    PanelHost, PanelMode, PanelColors, PanelTouchState,
              EmojiPanel, EmojiQuery, EmojiPanelRenderer, ClipboardPanel,
              ClipboardPanelState, QuickActionsPanel, EmojiCatalog
@@ -217,8 +230,9 @@ ru/betterkb/mobile/
              QuickActionsPrefs, HapticSettings
   theme/     ThemeRoles
   ui/        KeyboardView, KeyboardRenderer, KeyboardTouchRouter,
-             KeyboardCanvas, KeyPainter, CandidateStrip, KeyFeedback,
-             KeyboardFeedback, KeyboardAccessibility, KeyboardGeometry, KeyboardSize,
+             KeyboardCanvas, KeyPainter, KeySurfaceStyle, KeyLabelLayout,
+             KeyHints, CandidateStrip, KeyFeedback, KeyboardFeedback,
+             KeyboardAccessibility, KeyboardGeometry, KeyboardSize,
              KeyHit, KeyProximityGrid, KeyHitCache,
              TapRules, HoldPanelLayout, SlideModifier, SideDeleteGesture,
              EdgeToEdge, ImeWindowChrome, UiDialogs, DialogChrome,
@@ -230,28 +244,32 @@ ru/betterkb/mobile/
 
 ## Тесты и проверка
 
-- Blood: `blood check`, `blood test`, `blood lint`; 147 тестов в workspace.
-  В CI `blood test` пишется в лог, `tools/ci/blood_report.py` строит summary и
-  валит zero-test/failed.
-- Host CLI: `tools/smoke_cli.py ./build/betterkb` проверяет словарь, предикты,
-  автокоррекцию, свайпы, emoji, раскладки и ошибки.
-- Android JUnit: `logging/LogFormatterTest`, `logging/DebugLogFileSinkTest`,
-  `logging/DebugLogTest`, `logging/DebugMetricsTest`,
-  `logging/DebugLogExportCopierTest`, `logging/DebugLogQueueTest`,
-  `engine/EngineDeltaTest`, `engine/EngineDataTest`,
-  `engine/EngineStateFileTest`, `engine/FastStateDeltaParserTest`,
-  `engine/EngineLifecycleTest` (instrumentation),
-  `input/FlickGestureTest`, `input/TwoFingerGestureTest`,
-  `input/TwoFingerTrackerTest`, `input/PunctuationCycleTest`,
-  `input/SwipeTraceTest`, `ui/KeyboardGeometryTest` (EN/RU/Symbols/Numbers/
-  NumberPad widths, portrait/landscape, all size presets, one-handed dock),
-  `ui/KeyboardSizeTest`, `ui/KeyFeedbackTest`, `panels/ClipboardPanelStateTest`,
-  `theme/ThemeRolesTest`, `settings/HapticSettingsTest`,
-  `settings/SettingsFilterTest`, `settings/QuickActionsPrefsTest`
-  (`./gradlew --no-daemon testDebugUnitTest`).
+- Blood: `blood check`, `blood test`, `blood lint`. В CI `blood test` пишется
+  в лог, `tools/ci/blood_report.py` строит summary и падает на нуле тестов или
+  ошибках. Тесты ядра и C ABI лежат в `*_tests.blood` и `tests/`.
+- Host CLI: `tools/smoke_cli.py ./build/betterkb` проверяет словарь,
+  предикты, автокоррекцию, свайпы, emoji, раскладки, eval golden/report и
+  логирование.
+- Android JUnit: `./gradlew --no-daemon testDebugUnitTest` покрывает
+  `logging/`, `engine/` (`EngineDelta`, `EngineData`, `DataProfile`,
+  `EngineStateFile`, `FastStateDeltaParser`, `SuggestionRefreshGate`,
+  `CandidateRefreshPolicy`), `assets/StagedAssetsTest`,
+  `customization/CustomizationPagerTest`, `input/` (жесты, свайп, след,
+  punctuation, `HoldOptionsTest`), `ui/` (геометрия, размеры, шрифты,
+  text size, hit testing, proximity grid, feedback, side delete, slide
+  modifiers, `KeyHintsTest`, `KeyLabelLayoutTest`, `KeySurfaceStyleTest`),
+  `panels/`,
+  `theme/`, `settings/` и `FeaturePolicyTest`.
+- Инструментальные тесты: `mobile/android/app/src/androidTest/` содержит
+  `EngineLifecycleTest`, жесты two-finger, side swipe/dead zone,
+  `MagicQuickActionsTest` и benchmark-классы. CI компилирует их задачей
+  `:app:assembleDebugAndroidTest`.
 - Устройство/эмулятор: `tools/android_e2e.py --serial <id> --scenario all --out
   artifacts`; `--self-test` проверяет парсинг без устройства. Для UI-сценариев
   нужен debug APK с `DebugActivity`.
 - CI: `.github/workflows/ci.yml` (jobs `check`, `android`, `gate`; `android`
-  собирает debug/release APK и гоняет JUnit). `.github/workflows/android-e2e.yml`
-  запускает ручные e2e-сценарии на self-hosted arm64-раннере.
+  собирает debug и release APK, проверяет публичные и license assets и
+  запускает JUnit). `.github/workflows/android-e2e.yml` запускает ручные
+  Maestro-сценарии на `ubuntu-24.04` с API 35 x86_64 эмулятором и
+  ARM-трансляцией; `.github/workflows/android-bench.yml` запускает
+  instrumentation-бенчмарки на таком же эмуляторе.

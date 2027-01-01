@@ -5,203 +5,251 @@
 ```text
 betterkb/
 ├─ workspace.blood            # workspace: pkg/kb, app/betterkb, app/betterkb-mobile
-├─ pkg/kb/                    # переносимое ядро: text, layout, dictionary, nextword,
-│                             #   swipe, emoji, config, assets, editor, keyboard
+├─ pkg/kb/                    # переносимое ядро на Blood
 ├─ app/betterkb/              # desktop CLI (main.blood) + cli/ + tests/
 ├─ app/betterkb-mobile/       # C ABI движка: mobile.blood, ffi/, json/, tests/
 ├─ mobile/
-│  ├─ build.ps1               # сборка APK на Windows (см. docs/build.md)
+│  ├─ build.ps1               # сборка APK на Windows
 │  ├─ build.sh                # сборка APK на Linux/macOS
 │  ├─ README.md               # описание Android-приложения
 │  └─ android/                # Gradle-проект, Java-слой, JNI-мост (jni/betterkb_jni.c)
-├─ data/                      # словари, модели, темы, шрифты, .jet-архивы
-├─ tools/                     # Python-скрипты извлечения данных, e2e, бенчмарки, CI
-├─ docs/                      # документация (этот каталог)
+├─ data/
+│  ├─ public/                 # публичный пак: manifest, частоты, таблицы, лицензии
+│  ├─ public/q6/              # модели BKLM v1 RU/EN, manifest и атрибуция
+│  ├─ open_morphology/        # морфология: правила, BKMS-фильтры, manifest, лицензии
+│  ├─ fonts/, licenses/, themes.tsv, chameleon.tsv
+├─ tools/                     # публичные генераторы, e2e, бенчмарки, CI-скрипты
+├─ docs/                      # документация
 ├─ build/                     # артефакты сборки (в .gitignore)
-└─ Fleksy-11.2.1-3672-RU.apk  # исходный APK (референс, в .gitignore)
+└─ e2e/                       # Maestro flows и вспомогательные файлы
 ```
 
-Полный список пакетов и их назначение — в таблице «Что внутри» корневого
-[README.md](../README.md).
+Полный список пакетов и их назначение есть в [backend-architecture.md](backend-architecture.md)
+и в таблице «Package map» корневого [README.md](../README.md).
 
 ## Архитектура
 
-Подробная карта модулей и правил расширения лежит в
-[backend-architecture.md](backend-architecture.md). Кратко:
+- `pkg/kb/**/*.blood` содержит платформенно-независимое ядро в тематических
+  папках. Namespace'ы `kb.*` сохраняют публичный контракт; вложенные папки не
+  являются отдельными пакетами Blood.
+- `app/betterkb/` содержит точку входа `main.blood`, диспетчер `cli/commands.blood`,
+  команды данных и оценки, REPL, симуляцию и сборку BKLM моделей.
+- `app/betterkb-mobile/` содержит `mobile.blood` (`Engine`), JSON-сериализаторы
+  на `std.json.Writer` и экспорты `bkb_*` в `ffi/`. Handle движка живёт через
+  `std.hot.box_*`, JNI-поток регистрируется через `blood_thread_enter()`.
+- `mobile/android` содержит Java-слой: `NativeEngine` → JNI →
+  `libbetterkb_core.so`, IME-сервис `BetterKbService`, отрисовку
+  `KeyboardView`, настройки `SettingsActivity`, debug-only `DebugActivity`,
+  распаковку данных `EngineData` и чистые классы жестов и геометрии.
+  Подробная карта модулей в [android-architecture.md](android-architecture.md).
 
-- **`pkg/kb/**/*.blood`** — независимое от платформы ядро в тематических
-  папках: `text`, `layout` (`row_logic`), `dictionary`, `nextword`, `swipe`,
-  `emoji`, `config`, `assets`, `editor`, `keyboard`. Namespace'ы `kb.*`
-  сохраняют публичный контракт; вложенные папки не являются отдельными
-  пакетами Blood.
-- **`app/betterkb/`** — точка входа `main.blood` и модули `cli/`: `runtime`
-  (данные и загрузка), `commands` (команды), `repl`, `bench`, `render`,
-  `simulation`.
-- **`app/betterkb-mobile/`** — `mobile.blood` (`Engine`), `json/` (writer,
-  codec, state/fast/delta, layout, themes) и `ffi/` (экспорты `bkb_*` по
-  группам). Состояние и раскладка отдаются JSON-строками в буфер, handle
-  хранится через `std.hot.box_*`.
-- **`mobile/android`** — Java-слой (`NativeEngine` → JNI →
-  `libbetterkb_core.so`), IME-сервис `BetterKbService`, отрисовка
-  `KeyboardView`, Material3-настройки `SettingsActivity` с поиском
-  (единственный экран release APK и точка входа лаунчера), debug-only
-  `DebugActivity` для e2e, диалоги `UiDialogs`, распаковка данных
-  `EngineData`, чистые классы `FlickGesture`, `TwoFingerGesture`,
-  `KeyboardGeometry`, `KeyboardSize`, `PunctuationCycle`, `ThemeRoles`.
+Поток desktop-версии: каталог данных → `kb.keyboard.load` → `Keyboard`
+(редактор, словарь, свайп, next-word, Q6, темы) → CLI/REPL/eval/bench.
+Android: Gradle-задачи `syncEngineAssets` и `syncLicenseAssets` копируют
+только публичный пак, Q6, открытую морфологию, открытые темы, шрифты и
+лицензии в `assets/`, затем `EngineData` распаковывает файлы в
+`filesDir/engine-data`. JNI вызывает C ABI движка.
 
-Поток данных desktop-версии: `data/` → загрузчик `kb.keyboard.load` →
-`Keyboard` (редактор, словарь, свайп, next-word, темы) → CLI/REPL.
-Android: те же данные копируются в `assets/data` задачей `syncEngineAssets`
-и распаковываются в `filesDir/engine-data`; JNI вызывает C ABI движка.
+## Публичные данные и лицензии
+
+Публичный пак `data/public/` генерируется Blood-модулем
+`pkg/kb/public_pack/` и проверяется командой:
+
+```bash
+./build/betterkb check-public-assets --verify
+```
+
+Пак содержит только источники из allowlist (MIT, Apache-2.0, BSD, ISC,
+Unicode-3.0, CC0, CC-BY 2.0 FR/3.0/4.0 и OFL). Модели Q6 лежат отдельно в
+`data/public/q6/` и происходят из Tatoeba под CC BY 2.0 FR. Морфология лежит
+в `data/open_morphology/`. Политика, источники, изменения и атрибуция описаны
+в [public-data-pack.md](public-data-pack.md), [q6-public-data.md](q6-public-data.md)
+и [clean-room.md](clean-room.md). Проверка морфологии:
+
+```bash
+python3 tools/gen_morphology_data.py --verify
+```
+
+Каталог данных для desktop CLI задаётся переменной `BETTERKB_DATA`, затем
+поиском `data` или `../../data`. Файлы должны лежать в корне этого каталога:
+`ru_frequency.txt`, `en_frequency.txt`, `emojis.json`, `emoji_keywords.tsv`,
+`emoji_rules.tsv`, `accents.tsv`, `extensions.tsv`, `languages.tsv`,
+`lang_packs.txt`, `ru_engine_junk.txt`, `themes.tsv`, `chameleon.tsv`,
+`fonts/`, `open_morphology/`, `q6_ru.bin`, `q6_en.bin`. Android staging
+собирает эту раскладку автоматически. Для локального desktop-запуска можно
+собрать такой каталог из `data/public`, `data/public/q6`, `data/open_morphology`
+и открытых тем/шрифтов либо указать `BETTERKB_DATA` на подготовленный
+каталог.
 
 ## Автотесты и проверки
 
-Тесты лежат в `*_tests.blood` в папках `pkg/kb/**`, `app/betterkb/tests/` и
-`app/betterkb-mobile/tests/`; сейчас их 147. Android-слой дополнительно покрыт
-JUnit-тестами (7 классов, 37 тестов):
-`EngineDeltaTest`, `FlickGestureTest`, `KeyboardGeometryTest`,
-`KeyboardSizeTest`, `PunctuationCycleTest`, `ThemeRolesTest`,
-`TwoFingerGestureTest`. Сквозные сценарии устройства в
-`tools/android_e2e.py`, бенчмарк движка в `tools/bench_engine.py`.
+Blood-тесты лежат в `*_tests.blood` в `pkg/kb/**`, `app/betterkb/tests/` и
+`app/betterkb-mobile/tests/`. Они покрывают движок, раскладки, словари,
+свайп, next-word, Q6, морфологию, эмодзи, логирование, редактор, буфер,
+настройки, персистентность, публичный пак, corpus prep, eval, CLI/REPL и
+C ABI. Точное число тестов CI печатает в summary шага Blood.
 
-```powershell
-blood test      # все тесты workspace (147)
-blood check     # проверка типов/семантики
+```bash
+blood test      # все тесты workspace
+blood check     # проверка типов и семантики
 blood lint      # линтер; advice-подсказки не считаются ошибками
-
-cd mobile/android
-./gradlew --no-daemon testDebugUnitTest   # Android JUnit
-cd ../..
-python3 tools/android_e2e.py --self-test   # офлайн-проверка e2e-обвязки
-python3 tools/bench_engine.py --self-test  # офлайн-проверка бенчмарка
 ```
 
-Полезно для разработки на Blood (0.0.30, pre-alpha):
+Android JUnit-тесты:
 
-```powershell
-blood guide                  # справка по CLI/языку
-blood show --docs <символ>   # документация стандартной функции
-blood map --sig <пакет>      # сигнатуры пакета
+```bash
+cd mobile/android
+./gradlew --no-daemon testDebugUnitTest
+cd ../..
+```
+
+JUnit покрывает чистые классы жестов, геометрию, темы, настройки,
+`EngineDelta`, `DataProfileTest`, `StagedAssetsTest`, `EngineDataTest`,
+логирование и разбор состояния. Инструментальные тесты собираются задачей
+`:app:assembleDebugAndroidTest`. Сквозные сценарии устройства и эмулятора
+описаны в [android.md](android.md) и [testing-matrix.md](testing-matrix.md).
+
+Оффлайн self-test инструментов:
+
+```bash
+python3 tools/android_e2e.py --self-test
+python3 tools/phone_e2e.py --self-test
+python3 tools/maestro_e2e.py --self-test
+python3 tools/bench_engine.py --self-test
+python3 tools/bench_interaction.py --self-test
+python3 tools/ci/bench_trend.py --self-test
+python3 tools/ci/bench_gate.py --self-test
+python3 tools/gen_morphology_data.py --self-test
+python3 tools/pull_debug_logs.py --self-test
+python3 tools/analyze_debug_logs.py --self-test
+```
+
+Полезные команды Blood 0.0.30:
+
+```bash
+blood guide
+blood show --docs <символ>
+blood map --sig <пакет>
 ```
 
 Чек-лист перед завершением изменений:
 
-```powershell
-blood test
+```bash
 blood check
+blood test
 blood lint
 ```
 
-Если менялся код Android-движка/ABI или данные, дополнительно пересоберите
-APK по [build.md](build.md), прогоните Android JUnit (`./gradlew --no-daemon
-testDebugUnitTest` из `mobile/android`) и проверьте по [android.md](android.md).
+Если менялся код Android-движка, ABI или публичные данные, дополнительно
+соберите APK по [build.md](build.md), прогоните JUnit и проверьте
+`check-public-assets --verify` и APK assets.
 
-## CI и ветки
+## Инструменты
 
-- Рабочая ветка — `dev`. Pull request'ы и push идут только в неё.
-- `.github/workflows/ci.yml` запускается на PR в `dev`, push в `dev` и
-  `workflow_dispatch` при изменениях в `pkg/**`, `app/**`, `data/**`,
-  `mobile/**`, `tools/**`, `docs/**`, `e2e/**`, `workspace.blood`,
-  `.github/workflows/*.yml` или `.github/actions/**`. Jobs:
-  `check` (Blood check/test/lint, разбор `blood_report.py`, self-test
-  инструментов, включая `ci/bench_trend.py --self-test`, сборка CLI,
-  `smoke_cli.py` с `eval golden` и `eval report --json`, report-only
-  `cli_perf.py`, на `workflow_dispatch` report-only `bench_gate.py`),
-  `android` (NDK/SDK, `mobile/build.sh --all`, `testDebugUnitTest`, загрузка
-  APK и отчётов тестов) и `gate` (проверяет, что `check` и `android` прошли).
-- Общая настройка Android (`actions/setup-java@v5`, SDK/NDK, Clang, Gradle
-  cache на `actions/cache@v6`) вынесена в
-  `.github/actions/setup-android/action.yml`; установка Blood и кеш тулчейна
-  (`actions/cache@v6`) живут в `.github/actions/setup-blood/action.yml`.
-- Новый push или мердж в ту же ветку отменяет предыдущий запуск через
-  `concurrency` (`cancel-in-progress`).
-- PR мержится только зелёным и сразу удаляет свою ветку:
-  `gh pr merge <N> --merge --delete-branch`.
-- `.github/workflows/android-e2e.yml` запускается вручную с выбором
-  Maestro flow (`all`, `smoke`, `typing_candidates`, `emoji_panels`,
-  `clipboard`, `quick_actions_settings`, `candidates_popover`) на
-  `ubuntu-24.04` с API 35 x86_64-эмулятором и ARM-трансляцией, и гоняет
-  `tools/maestro_e2e.py`. APK содержит только `arm64-v8a`, поэтому нужен
-  эмулятор с трансляцией.
-- Ручные `bench.yml` и `android-bench.yml` дополнительно запускают
-  `tools/ci/bench_trend.py` по current/baseline артефактам и пишут
-  `trend.json` и таблицу в summary; подробности и опциональный гейт порога
-  описаны в [benchmarks.md](benchmarks.md).
-- Артефакты хранятся 14 дней: `betterkb-linux-x64`,
-  `betterkb-mobile-apk` (`betterkb-mobile-debug.apk`,
-  `betterkb-mobile-release.apk`), `betterkb-android-test-reports`,
-  `betterkb-bench-gate`, `betterkb-bench-results`,
-  `betterkb-android-bench-results`, а также артефакты e2e-прогона
-  `betterkb-android-e2e`.
-
-## Работа с данными
-
-Данные в `data/` — извлечённые из референсного APK и открытых источников
-ассеты. Лицензии и происхождение описаны в корневом [README.md](../README.md)
-и файлах `*_notice.txt`, `data/fonts/NOTICE.md`, `data/dicts/NOTICE.md`.
-
-Python-инструменты (`tools/`):
+`tools/` содержит публичные генераторы, проверки и CI-скрипты:
 
 | Скрипт | Что делает | Запуск |
 |---|---|---|
-| `extract_jet.py` | разбирает FLsa-архивы `resourceArchive-*.jet` из APK, извлекает файлы в `data/jet/extracted/` | `python tools/extract_jet.py [--apk PATH] [--root PATH]` |
-| `extract_emoji_ml.py` | достаёт `emoji_*.cereal`, `emoji_net.pt/.mlmodel`, `main_char_dictionary.txt` из `en-US.jet` и конвертирует веса в `data/ml/emoji_net_weights.bin` | `python tools/extract_emoji_ml.py [--apk PATH] [--out DIR]` |
-| `fetch_language_dicts.py` | скачивает открытые частотные словари FrequencyWords в `data/dicts/` | `python tools/fetch_language_dicts.py [--force]` |
-| `smoke_cli.py` | дымовые проверки CLI: словарь, подсказки, автокоррекция, свайп, эмодзи, раскладки, ошибки, `eval golden` и `eval report --json` | `python tools/smoke_cli.py ./build/betterkb` |
-| `.github/workflows/bench.yml` | ручной CI-прогон замеров на чистом `ubuntu-24.04`, опционально с `compare_ref` для A/B | `gh workflow run bench.yml --ref <branch> -f compare_ref=dev` |
-| `.github/workflows/android-bench.yml` | ручной instrumentation-замер Java/Kotlin слоя на эмуляторе в CI, опционально с `compare_ref` | `gh workflow run android-bench.yml --ref <branch> -f bench_class=ru.betterkb.mobile.bench.EngineBridgeBenchTest -f compare_ref=dev` |
-| `bench_engine.py` | замеры CLI и in-process сценариев движка, сравнение с baseline | `python tools/bench_engine.py ./build/betterkb --repeats 7` |
-| `bench_interaction.py` | отдельные замеры keystroke/editor/text/layout/emoji/state и FFI/JSON границы (Python stdlib, `--self-test`) | `python tools/bench_interaction.py ./build/betterkb --ffi-lib ./build/libbetterkb_core.so --repeats 7` |
-| `ci/bench_gate.py` | обёртка гейта регрессий вокруг `bench_engine.py`, JSON/markdown отчёты | `python tools/ci/bench_gate.py --self-test` |
-| `ci/bench_trend.py` | сравнивает артефакты `bench.yml`/`android-bench.yml` и debug/perf-логи (`engine.*`, `interaction.*`, `android.*`, `p/z/c/r/f` и `tap` метрики), пишет markdown/JSON, опциональный `--gate` | `python tools/ci/bench_trend.py --self-test` |
-| `ci/blood_report.py` | парсит вывод `blood test`, падает на нуле/ошибках | `python tools/ci/blood_report.py --log blood-test.log` |
-| `ci/cli_perf.py` | report-only замер латентности CLI | `python tools/ci/cli_perf.py ./build/betterkb` |
-| `ci/retry.sh` | повтор Gradle/Maven шагов в CI | `bash tools/ci/retry.sh <cmd>` |
-| `android_e2e.py` | e2e Android-клавиатуры через adb и `uiautomator`; сценарии `all`/`start`/`type`/`swipe`/`delete`/`settings`/`hold`/`actions`/`launcher`/`ime`, `--self-test` без устройства | `python tools/android_e2e.py --serial <id> --scenario all --out artifacts` |
-| `phone_e2e.py` | обёртка `android_e2e.py` с бэкапом `betterkb_ui.xml`/`state.txt` и восстановлением в `finally`; `--self-test` офлайн | `python tools/phone_e2e.py --serial <id> --scenario all --out artifacts` |
+| `gen_morphology_data.py` | Генерирует или проверяет `data/open_morphology/` из pinned AOSP LatinIME, Hunspell ru_RU и SCOWL | `python3 tools/gen_morphology_data.py --verify` |
+| `fetch_tatoeba.sh` | Скачивает pinned Tatoeba экспорт, проверяет размер и SHA-256 и запускает `prepare-corpus` | `tools/fetch_tatoeba.sh --lang ru --out ...` |
+| `gen_themes.py` | Генерирует открытые темы и chameleon-таблицу | `python3 tools/gen_themes.py` |
+| `gen_icons.py` | Конвертирует SVG Material Icons в Android vector drawables | `python3 tools/gen_icons.py` |
+| `smoke_cli.py` | Дымовые проверки CLI: словари, подсказки, автокоррекция, свайп, эмодзи, раскладки, ошибки, `eval golden`, `eval report --json`, логирование | `python3 tools/smoke_cli.py ./build/betterkb` |
+| `bench_engine.py` | Замеры CLI и in-process сценариев движка, сравнение с baseline | `python3 tools/bench_engine.py ./build/betterkb --repeats 7` |
+| `bench_interaction.py` | Замеры взаимодействий и границ FFI/JSON | `python3 tools/bench_interaction.py ./build/betterkb --ffi-lib ./build/libbetterkb_core.so --repeats 7` |
+| `ci/bench_gate.py` | Гейт регрессий вокруг `bench_engine.py` | `python3 tools/ci/bench_gate.py --self-test` |
+| `ci/bench_trend.py` | Сравнение артефактов `bench.yml` и `android-bench.yml`, отчёт JSON/Markdown и опциональный `--gate` | `python3 tools/ci/bench_trend.py --self-test` |
+| `ci/blood_report.py` | Разбор вывода `blood test`, падение на нуле тестов или ошибках | `python3 tools/ci/blood_report.py --log blood-test.log` |
+| `ci/cli_perf.py` | Report-only замер латентности CLI | `python3 tools/ci/cli_perf.py ./build/betterkb` |
+| `ci/jni_signature_check.py` | Проверка соответствия JNI сигнатур Java и C | `python3 tools/ci/jni_signature_check.py` |
+| `ci/retry.sh` | Повтор Gradle/Maven шагов в CI | `bash tools/ci/retry.sh <cmd>` |
+| `android_e2e.py` | E2E сценарии через adb и `uiautomator`, `--self-test` без устройства | `python3 tools/android_e2e.py --serial <id> --scenario all --out artifacts` |
+| `phone_e2e.py` | Обёртка с бэкапом и восстановлением `betterkb_ui.xml` и `state.txt` | `python3 tools/phone_e2e.py --serial <id> --scenario all` |
+| `maestro_e2e.py` | Обёртка Maestro flows для debug APK | `python3 tools/maestro_e2e.py --serial <id> --flow smoke` |
+| `pull_debug_logs.py` | Выгрузка и слияние debug-логов с устройства | `python3 tools/pull_debug_logs.py --serial <id> --out betterkb-logs` |
+| `analyze_debug_logs.py` | Отчёт по merged логам и метрикам, поиск аномалий | `python3 tools/analyze_debug_logs.py --input betterkb-logs/betterkb-perf-merged.log` |
 
-Форматы данных кратко:
+## Работа с публичными данными
 
-- `data/ru_swipe_frequency.txt`, `data/en_50k.txt`, `data/dicts/<lang>.txt` —
-  частотные списки `слово count` (далее может идти spell-форма/флаги).
-- `data/ru_next_words.bin` — бинарная таблица RNW2 (русская next-word модель).
-- `data/en_nwpv3.idx` — английская next-word модель из `context/nwpv3.idx`.
-- `data/languages.tsv` — реестр 49 кодов: тег, алфавит, раскладка, RTL,
-  привязка к словарю.
-- `data/themes.tsv` (генерируется `tools/gen_themes.py`), `data/chameleon.tsv`, `data/extensions.tsv`,
-  `data/emoji_rules.tsv`, `data/emoji_keywords.tsv` — TSV-таблицы.
-- `data/ml/` — cereal-словари и f32-веса `emoji_net_weights.bin`.
-- `data/fonts/` — 12 открытых шрифтов (Manrope по умолчанию, лицензии в `data/licenses/fonts/`).
-- `data/licenses/` — полные тексты лицензий шрифтов, тем и иконок.
+### Как пересобрать `data/public/`
+
+1. Скачайте pinned источники в кэш вне репозитория по таблице в
+   [public-data-pack.md](public-data-pack.md) и проверьте их SHA-256.
+2. Запустите `./build/betterkb gen-public-pack --sources-dir <cache>`.
+3. Проверьте diff `data/public/`, `data/licenses/public/` и манифеста.
+   Генератор детерминирован: одинаковый кэш даёт одинаковые байты.
+4. Запустите `./build/betterkb check-public-assets --verify` и тесты Blood в
+   CI.
+
+### Как обновить модели Q6
+
+Модели генерируются только вручную через `.github/workflows/q6-data.yml` из
+pinned Tatoeba экспорта. Порядок действий, конфигурация и копирование
+артефактов в `data/public/q6/` описаны в [q6-public-data.md](q6-public-data.md).
+Не коммитьте сырые корпуса, подготовленные предложения, held-out файлы или
+полные карты атрибуции.
 
 ### Как добавить данные в APK
 
-1. Положите файл в `data/`.
-2. Если движок должен читать его в Android-приложении, добавьте имя в
-   `engineFiles` в `mobile/android/app/build.gradle`.
-3. Если файл должен распаковываться в `filesDir/engine-data`, добавьте его в
-   массив `FILES` в `mobile/android/app/src/main/java/ru/betterkb/mobile/EngineData.java`.
-4. Пересоберите APK (см. [build.md](build.md)) и обновите документацию.
+1. Добавьте файл в публичный источник подходящего пакета (`data/public/`,
+   `data/public/q6/` или `data/open_morphology/`) и обновите manifest.
+2. Если файл нужен Android-приложению, добавьте его в `syncEngineAssets` или
+   `syncLicenseAssets` в `mobile/android/app/build.gradle`.
+3. Если движок должен распаковывать файл в `filesDir/engine-data`, добавьте
+   его в `FILES` в `EngineData.java`.
+4. Обновите проверки в CI и документацию. Пересоберите APK по
+   [build.md](build.md).
 
 ### Как добавить ABI-функцию движка
 
-1. Добавьте `@export`-функцию `bkb_*` в подходящий `app/betterkb-mobile/ffi/*.blood`.
-2. Объявите её в JNI-мосте `mobile/android/app/src/main/jni/betterkb_jni.c`.
-3. Добавьте обёртку в `NativeEngine.java` и, при необходимости, метод в `Engine.java`.
-4. Покройте тестом в `app/betterkb-mobile/tests/`, прогоните `blood test`, пересоберите APK.
+1. Добавьте `@export("bkb_*")` функцию в подходящий
+   `app/betterkb-mobile/ffi/*.blood`.
+2. Объявите её в `mobile/android/app/src/main/jni/betterkb_jni.c`.
+3. Добавьте обёртку в `NativeEngine.java` и при необходимости метод в
+   `Engine.java`.
+4. Покройте тестом в `app/betterkb-mobile/tests/`, проверьте JNI parity и
+   пересоберите APK.
+
+## CI и ветки
+
+- Рабочая ветка разработки: `dev`. Pull request'ы открываются в `dev`.
+- `.github/workflows/ci.yml` запускается на PR в `dev`, push в `dev` и
+  `workflow_dispatch` при изменениях в `pkg/**`, `app/**`, `data/**`,
+  `mobile/**`, `tools/**`, `docs/**`, `e2e/**`, `workspace.blood`,
+  `.github/workflows/*.yml` или `.github/actions/**`.
+- Jobs: `check` выполняет `blood check/test/lint`, JNI signature parity,
+  self-test инструментов, `gen_morphology_data.py --verify`, сборку CLI,
+  `check-public-assets --verify`, `smoke_cli.py`, report-only `cli_perf.py` и
+  на manual dispatch report-only benchmark gate. `android` собирает debug и
+  release APK, проверяет публичные и обязательные license assets, запускает
+  JUnit и компилирует instrumentation tests. `gate` проверяет, что `check` и
+  `android` прошли.
+- Общая настройка Android вынесена в `.github/actions/setup-android/action.yml`;
+  установка Blood и кэш тулчейна в `.github/actions/setup-blood/action.yml`.
+- Concurrency отменяет предыдущий запуск в той же ветке.
+- Ручные workflow: `bench.yml`, `android-bench.yml`, `android-e2e.yml`,
+  `android-release.yml`, `q6-data.yml`. Их входные параметры и артефакты
+  описаны в [eval.md](eval.md), [build.md](build.md) и
+  [q6-public-data.md](q6-public-data.md).
+- Артефакты CI хранятся ограниченное время: `betterkb-linux-x64`,
+  `betterkb-mobile-apk`, `betterkb-android-test-reports`,
+  `betterkb-bench-gate`, `betterkb-bench-results`,
+  `betterkb-android-bench-results`, `betterkb-maestro-e2e`,
+  `betterkb-release-<abi>`, `q6-data`, `q6-eval-data`.
 
 ## Документация и процесс
 
-- Обзор проекта и быстрый старт — [README.md](../README.md).
-- Сборка и окружение — [build.md](build.md).
-- Android-устройство и IME — [android.md](android.md), карта Android-слоя —
+- Обзор проекта и быстрый старт: [README.md](../README.md).
+- Сборка и окружение: [build.md](build.md).
+- Карта backend: [backend-architecture.md](backend-architecture.md).
+- Android: [android.md](android.md) и
   [android-architecture.md](android-architecture.md).
-- Команды CLI/REPL — [usage.md](usage.md).
-- Ошибки и решения — [troubleshooting.md](troubleshooting.md).
-- Бенчмарки — [benchmarks.md](benchmarks.md).
-- Статус функций — [feature-matrix.md](feature-matrix.md), результаты
-  тестирования — [testing-report.md](testing-report.md), реверс-инжиниринг —
-  [reverse-engineering.md](reverse-engineering.md).
+- Публичные данные и модели: [public-data-pack.md](public-data-pack.md),
+  [q6-public-data.md](q6-public-data.md), [context-lm-format.md](context-lm-format.md),
+  [context-lm-runtime.md](context-lm-runtime.md).
+- Лицензии и clean-room политика: [clean-room.md](clean-room.md).
+- Оценка, бенчмарки и workflow: [eval.md](eval.md).
+- Ошибки и решения: [troubleshooting.md](troubleshooting.md).
 
-При изменении поведения или команд обновляйте соответствующее руководство и
-корневой README.
+При изменении поведения, команд или публичных данных обновляйте
+соответствующее руководство, индекс [README.md](README.md) и корневой README.
