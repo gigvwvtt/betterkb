@@ -195,6 +195,13 @@ events without changing existing e2e log strings:
   write/read failures, queue drop/sink failure counters, and caught
   clipboard/asset/selection/haptic/IME/settings exceptions with metric
   counters;
+- tuning backend (`src=tuning`, debug only): `ev=set`, `ev=preset`,
+  `ev=reset`, `ev=tuner.enable`, `ev=tuner.signal`, `ev=tuner.reject`,
+  `ev=tuner.apply`, `ev=tuner.reset` with numeric/aggregate fields only
+  (no typed words or clipboard text); metrics `tuning.set`,
+  `tuning.set.clamped`, `tuning.set.unknown`, `tuning.preset`,
+  `tuning.preset.unknown`, `tuning.tuner.accept`, `tuning.tuner.reject`,
+  `tuning.tuner.clamp`. Details: [tuning.md](tuning.md).
 - metrics snapshots use the shared line format
   `metric name=<name> count=<n> min=<n> max=<n> sum=<n> avg=<n>` and include
   `metrics.dropped` when the metric-name cap is exceeded.
