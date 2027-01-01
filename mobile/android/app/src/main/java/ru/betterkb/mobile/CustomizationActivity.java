@@ -8,6 +8,9 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
+import android.text.Spannable;
+import android.text.SpannableString;
+import android.text.style.ForegroundColorSpan;
 import android.view.LayoutInflater;
 import android.view.MenuItem;
 import android.view.MotionEvent;
@@ -398,6 +401,16 @@ public class CustomizationActivity extends AppCompatActivity {
             toolbar.setNavigationIconTint(keyFg);
             Drawable overflow = toolbar.getOverflowIcon();
             if (overflow != null) overflow.setTint(keyFg);
+            MenuItem done = toolbar.getMenu().findItem(R.id.action_done);
+            if (done != null) {
+                CharSequence current = done.getTitle();
+                if (current != null) {
+                    SpannableString span = new SpannableString(current.toString());
+                    span.setSpan(new ForegroundColorSpan(keyFg), 0, span.length(),
+                            Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    done.setTitle(span);
+                }
+            }
         }
         setTextColor(themeLabel, secondary);
         setTextColor(themeCounter, secondary);
