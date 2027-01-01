@@ -237,7 +237,7 @@ fn encode_vocab_section(m: BkLmModel) -> std.bytes.Bytes {
             restarts.push(word_data.len())
         }
         let word = m.words[SPECIAL_COUNT + wi].clone()
-        let shared: u64 = if wi == 0 {
+        let shared: u64 = if wi == 0 || wi % RESTART_INTERVAL == 0 {
             0
         } else {
             common_prefix_len(m.words[SPECIAL_COUNT + wi - 1], word)
