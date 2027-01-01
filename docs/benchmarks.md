@@ -141,6 +141,11 @@ Golden fixtures проверяются read-only в `blood test` и CI; обно
 
 Обычный CI запускает только `--self-test`; manual dispatch запускает
 report-only `bench_gate.py` и публикует артефакт `betterkb-bench-gate`.
+In-process сценарии `betterkb bench` запускаются с фиксированным
+`GLIBC_TUNABLES=glibc.malloc.mmap_threshold=131072` (для current и baseline
+одинаково): это отключает динамическое изменение порога mmap, чтобы
+освобождённые крупные аллокации одного сценария не оставляли прогретые
+страницы кучи, ускоряя или замедляя загрузку словаря в следующем сценарии.
 
 Постоянный отчёт по памяти активного языка без бенчмарка:
 
