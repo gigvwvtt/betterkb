@@ -48,6 +48,7 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
     let last_word = ""
     let last_count: u64 = 0
     let last_cost: u64 = 0
+    let prefix_blocked = false
     let accepted: Vec<CandidateWord> = []
     let guard_ctx = guard_context(k, typed_lc, typed.known)
     let cfg = k.tuning.calibration.clone()
@@ -66,6 +67,17 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
         let guard = candidate_guard(guard_ctx, typed_lc, cand.lc, cand.count)
         if guard != .Acceptable {
             last_reason = guard
+            if log_on {
+                last_word = raw_word.clone()
+                last_count = cand.count
+                last_cost = cand.cost
+            }
+            continue
+        }
+        let prefix = prefix_loss_guard(k.lang, typed_lc, cand.lc)
+        if prefix != .Acceptable {
+            prefix_blocked = true
+            last_reason = prefix
             if log_on {
                 last_word = raw_word.clone()
                 last_count = cand.count
@@ -139,7 +151,6 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
         .None
     }
     let final_best = best
-    let final_reason = last_reason
     let margin_rejected = false
     let prox_separated = if prefer_proximity && final_best is .Some(_) && runner is .Some(_) {
         let best_cost = match final_best {
@@ -179,9 +190,15 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
                 last_cost = top_cost
             }
             final_best = .None
-            final_reason = .RivalMargin
             margin_rejected = true
         }
+    }
+    let final_reason = if margin_rejected {
+        .RivalMargin
+    } else if final_best is .None && prefix_blocked {
+        .PrefixDropped
+    } else {
+        last_reason
     }
     if log_on {
         match top_for_log {

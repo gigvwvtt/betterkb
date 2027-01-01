@@ -1,0 +1,128 @@
+namespace kb.keyboard
+
+// Regression coverage for two known autocorrect limits:
+// - the logged `выключабтся -> включаются` false correction must never pick
+//   the antonym when the `вы-` prefix is lost;
+// - `сдклай -> сделай` stays kept because the candidate fails the existing
+//   rank/log-frequency floors, which must not be weakened.
+
+fn known_limits_settings() -> kb.settings.Settings {
+    let st = kb.settings.defaults()
+    let _ = st.set_bool("autoCapsBox", false)
+    st
+}
+
+test "ru vy prefix guard rejects antonym candidates" {
+    assert prefix_loss_guard(.Ru, "выключабтся", "включаются") == .PrefixDropped
+    assert keep_reason_name(.PrefixDropped) == "prefix_drop_guard"
+    assert prefix_loss_guard(.Ru, "выключабтся", "выключаются") == .Acceptable
+    assert prefix_loss_guard(.Ru, "выключабтся", "заключаются") == .Acceptable
+    assert prefix_loss_guard(.Ru, "выход", "вход") == .PrefixDropped
+    assert prefix_loss_guard(.Ru, "превет", "привет") == .Acceptable
+    assert prefix_loss_guard(.Ru, "щнаешь", "знаешь") == .Acceptable
+    assert prefix_loss_guard(.Ru, "включабтся", "включаются") == .Acceptable
+    assert prefix_loss_guard(.En, "выключабтся", "включаются") == .Acceptable
+}
+
+test "logged vy prefix false correction never becomes antonym" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data/public", known_limits_settings())?
+        k.morph = kb.morphology.load_pack("data/open_morphology")
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        kb.keyboard.enable_log(mut k, .Debug, 1024)
+
+        k.editor.set_text("выключабтся")
+        let changed = kb.keyboard.commit_current_word(mut k)
+        let out = k.editor.text.clone()
+        assert out != "включаются"
+        if changed {
+            assert out == "выключаются"
+        } else {
+            assert out == "выключабтся"
+            let log = k.log.drain_text()
+            assert log.contains("src=autocorrect ev=decision")
+            assert log.contains("typed=\"выключабтся\"")
+            assert log.contains("accepted=false")
+            assert log.contains("gate=\"prefix_drop_guard\"")
+        }
+
+        // Other valid `вы-` words stay untouched and a same-prefix typo still
+        // corrects normally.
+        let valid = ["выход", "высоко", "выглядит", "вызывать"]
+        for w in valid {
+            k.editor.set_text(w)
+            let did = kb.keyboard.commit_current_word(mut k)
+            assert !did
+            assert k.editor.text == w
+        }
+        k.editor.set_text("выхдо")
+        let fixed = kb.keyboard.commit_current_word(mut k)
+        assert fixed
+        assert k.editor.text == "выход"
+    }
+}
+
+test "known limitation sdk stays kept by existing frequency floors" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data/public", known_limits_settings())?
+        k.morph = kb.morphology.load_pack("data/open_morphology")
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+
+        assert AUTOCORRECT_RANK_FLOOR >= 0.75
+        assert AUTOCORRECT_LOG_FREQ_FLOOR >= 0.30
+        assert k.ru_dict.contains("сделай")
+        match k.ru_dict.lookup("сделай") {
+            .Some(id) => {
+                assert k.ru_dict.entry_rank_score(id) < AUTOCORRECT_RANK_FLOOR
+                assert k.ru_dict.entry_log_freq(id) < AUTOCORRECT_LOG_FREQ_FLOOR
+            }
+            .None => assert false,
+        }
+
+        kb.keyboard.enable_log(mut k, .Debug, 1024)
+        k.editor.set_text("сдклай")
+        let changed = kb.keyboard.commit_current_word(mut k)
+        assert !changed
+        assert k.editor.text == "сдклай"
+        let log = k.log.drain_text()
+        assert log.contains("src=autocorrect ev=decision")
+        assert log.contains("typed=\"сдклай\"")
+        assert log.contains("accepted=false")
+
+        let typed = TypedWord {
+            lc: "сдклай"
+            len: 6
+            known: false
+            count: 0
+            rank_score: 0.0
+            log_freq: 0.0
+            user: false
+        }
+        let low_rank = CandidateWord {
+            word: "сделай"
+            lc: "сделай"
+            len: 6
+            cost: 8
+            count: 10000
+            rank_score: 0.5
+            log_freq: 0.8
+            user: false
+            elongation: false
+        }
+        assert evaluate_unknown_candidate(typed, low_rank).reason == .CandidateRank
+        let low_freq = CandidateWord {
+            word: "сделай"
+            lc: "сделай"
+            len: 6
+            cost: 8
+            count: 100
+            rank_score: 0.9
+            log_freq: 0.2
+            user: false
+            elongation: false
+        }
+        assert evaluate_unknown_candidate(typed, low_freq).reason == .CandidateFrequency
+    }
+}

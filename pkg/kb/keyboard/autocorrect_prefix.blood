@@ -1,0 +1,23 @@
+namespace kb.keyboard
+
+// Narrow Russian prefix preservation guard. Dropping the `ы` in `вы-` turns a
+// verb into an antonym or an unrelated verb (выключать/включать,
+// выходить/входить). Only a RU typed word starting with `вы` and a candidate
+// that keeps the leading `в` but not `вы` is rejected; other typos and both
+// languages keep their existing paths.
+
+pub fn prefix_loss_guard(lang: kb.lang.Lang, typed_lc: str, cand_lc: str) -> KeepReason {
+    if lang != .Ru {
+        return .Acceptable
+    }
+    if !typed_lc.starts_with("вы") {
+        return .Acceptable
+    }
+    if !cand_lc.starts_with("в") {
+        return .Acceptable
+    }
+    if cand_lc.starts_with("вы") {
+        return .Acceptable
+    }
+    .PrefixDropped
+}

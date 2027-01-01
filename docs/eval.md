@@ -122,6 +122,12 @@ third-party corpus data for normal PR checks.
   manual. It uses the debug-only profile switch on a device; public CI never
   bundles local data. See `docs/android-public-data.md` for the manual
   procedure.
+- Known autocorrect limits are locked by Blood regression tests. `выключабтся`
+  stays typed instead of becoming the antonym `включаются`: the public pack
+  lacks `выключаются`, and the narrow RU `вы-` prefix guard rejects a candidate
+  that keeps `в` but drops `ы`. `сдклай -> сделай` stays kept because `сделай`
+  is below the existing candidate rank and log-frequency floors; the floors are
+  not weakened. See `pkg/kb/keyboard/tests/autocorrect_known_limits_tests.blood`.
 - The Q6 held-out evaluation runs in `q6-data.yml` after each generation and
   writes `ru/eval-report.txt` and `en/eval-report.txt` into the `q6-eval-data`
   artifact and job summary. The numbers are not committed as a static table;

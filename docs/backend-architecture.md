@@ -70,7 +70,8 @@ pkg/kb/
   keyboard/    state, input_policy, loading, candidates, spatial, fuzzy_prefix,
                prediction, context_fix, previous_word, typing, autocorrect,
                autocorrect_policy, autocorrect_costs, autocorrect_guards,
-               autocorrect_morphology, autocorrect_phrases, autocorrect_search,
+               autocorrect_prefix, autocorrect_morphology, autocorrect_phrases,
+               autocorrect_search,
                row_rules, editing, gestures, picker, dictionary_ops,
                blocked_sync, learning, history, clipboard, preferences
   emoji/       emoji
@@ -158,8 +159,10 @@ shared-хэндлом на время операции; `std.Log` не хран�
 - `typing` обрабатывает нажатия, пунктуацию, пробел и double-space.
   `autocorrect` оркестрирует замену: `autocorrect_costs` считает стоимость
   правок, `autocorrect_phrases` проверяет многословные ограничения,
-  `autocorrect_guards` связывает проверки с моделью, `autocorrect_policy`
-  применяет порог уверенности, `autocorrect_search` генерирует кандидатов.
+  `autocorrect_guards` связывает проверки с моделью, `autocorrect_prefix`
+  сохраняет русский префикс `вы-` (не даёт заменить слово антонимом),
+  `autocorrect_policy` применяет порог уверенности, `autocorrect_search`
+  генерирует кандидатов.
   `autocorrect_morphology` подключает keep-only защиту морфологии на
   unknown-пути, поэтому допустимые редкие формы не переписываются, а обычные
   опечатки по-прежнему исправляются.
