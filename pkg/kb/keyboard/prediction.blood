@@ -807,6 +807,13 @@ fn q6_merge(mut k: Keyboard, model: kb.context_lm.RuntimeModel, lang: str, tb: s
         }
         ui += 1
     }
+    let union_ids = model.union_ids(ctx_ids.0, ctx_ids.1, kb.context_lm.UNION_ROW_LIMIT)
+    for id in union_ids {
+        let w = model.word_at_id(id)
+        if !w.is_empty() {
+            q6_add_candidate(mut b, k, w, 0, ORIGIN_MODEL, true, false, false)
+        }
+    }
     let fallback_limit = if lang == "en" { RANK_FALLBACK_LIMIT_EN } else { RANK_FALLBACK_LIMIT_RU }
     let taken: u64 = 0
     let scan: u64 = 0
@@ -829,13 +836,6 @@ fn q6_merge(mut k: Keyboard, model: kb.context_lm.RuntimeModel, lang: str, tb: s
         q6_add_candidate(mut b, k, text, SRC_FALLBACK, ORIGIN_FALLBACK, true, false, true)
         taken += 1
         fi += 1
-    }
-    let union_ids = model.union_ids(ctx_ids.0, ctx_ids.1, kb.context_lm.UNION_ROW_LIMIT)
-    for id in union_ids {
-        let w = model.word_at_id(id)
-        if !w.is_empty() {
-            q6_add_candidate(mut b, k, w, 0, ORIGIN_MODEL, true, false, false)
-        }
     }
     let count_blocked = b.blocked
     let count_duplicates = b.duplicates

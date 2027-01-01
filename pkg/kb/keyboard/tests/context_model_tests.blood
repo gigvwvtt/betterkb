@@ -360,18 +360,18 @@ fn q6_unknown_context_model() -> Option<kb.context_lm.RuntimeModel> {
         kb.context_lm.UnigramEntry { cost_q16: 1024u16, backoff_q8: 255u8, flags: 0u8 },
         kb.context_lm.UnigramEntry { cost_q16: 1024u16, backoff_q8: 255u8, flags: 0u8 },
         kb.context_lm.UnigramEntry { cost_q16: 2048u16, backoff_q8: 255u8, flags: 0u8 },
-        kb.context_lm.UnigramEntry { cost_q16: 1024u16, backoff_q8: 64u8, flags: 0u8 },
+        kb.context_lm.UnigramEntry { cost_q16: 1024u16, backoff_q8: 255u8, flags: 0u8 },
         kb.context_lm.UnigramEntry { cost_q16: 3072u16, backoff_q8: 255u8, flags: 0u8 },
-        kb.context_lm.UnigramEntry { cost_q16: 2048u16, backoff_q8: 255u8, flags: 0u8 },
+        kb.context_lm.UnigramEntry { cost_q16: 2048u16, backoff_q8: 64u8, flags: 0u8 },
     ]
     let bigram_rows = kb.context_lm.BigramRows {
-        contexts: [2u32, 3u32],
+        contexts: [2u32, 5u32],
         offsets: [0u32, 1u32, 2u32],
         words: [4u32, 3u32],
         costs: [0u16, 256u16],
     }
     let trigram_rows = kb.context_lm.TrigramRows {
-        contexts: [(2u64 << 32) | 3u64],
+        contexts: [(2u64 << 32) | 5u64],
         backoffs: [255u8],
         offsets: [0u32, 1u32],
         words: [4u32],
@@ -440,11 +440,11 @@ test "q6 runtime unknown context neutralizes oov rows while raw scoring parity s
         assert log1.contains("src=context_lm ev=q6.score")
         assert log1.contains("ctx_unknown=true")
         assert log1.contains("prev1_known=false")
-        let raw_tri_odd = kb.context_lm.score_ids(rm.model, .Some(2u32), .Some(3u32), .Some(4u32))
-        let raw_tri_good = kb.context_lm.score_ids(rm.model, .Some(2u32), .Some(3u32), .Some(3u32))
+        let raw_tri_odd = kb.context_lm.score_ids(rm.model, .Some(2u32), .Some(5u32), .Some(4u32))
+        let raw_tri_good = kb.context_lm.score_ids(rm.model, .Some(2u32), .Some(5u32), .Some(3u32))
         assert raw_tri_odd.probability > raw_tri_good.probability
         assert raw_tri_odd.trigram_direct
-        k.editor.set_text("zzz good ")
+        k.editor.set_text("zzz prev ")
         kb.keyboard.refresh_candidates(mut k)
         assert k.candidates.len() > 0
         assert kb.text.lower(k.candidates[0].clone()) == "good"
