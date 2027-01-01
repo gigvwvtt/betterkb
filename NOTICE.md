@@ -33,3 +33,10 @@ Pinned export sources and attribution requirements are documented in
 `docs/context-lm-data.md` and `pkg/kb/corpus_prep/tatoeba.lock`; any prepared
 sentence file or derivative must keep Tatoeba and per-sentence author
 attribution under CC BY 2.0 FR (`data/licenses/Tatoeba-CC-BY-2.0-FR.txt`).
+
+`data/public/q6/q6_ru.bin`, `q6_en.bin`, `manifest.json`,
+`attribution-ru.txt` and `attribution-en.txt` are derived from the pinned
+Tatoeba RU/EN detailed exports via `prepare-corpus` and `gen-ngrams`; they stay
+under CC BY 2.0 FR with Tatoeba credit, license link, modification notes and
+the contributor lists in `data/public/q6/attribution-*.txt` (see
+`docs/q6-public-data.md`).
