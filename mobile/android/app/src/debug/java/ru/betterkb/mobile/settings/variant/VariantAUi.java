@@ -615,7 +615,7 @@ final class VariantAUi {
         s.setTrackInactiveTintList(ColorStateList.valueOf(0xFFE0D8C8));
         s.setHaloTintList(ColorStateList.valueOf(withAlpha(accent, 0x33)));
         s.setTickVisible(false);
-        s.setMinHeight(dp(c, 48));
+        s.setMinimumHeight(dp(c, 48));
         s.setContentDescription("");
         return s;
     }

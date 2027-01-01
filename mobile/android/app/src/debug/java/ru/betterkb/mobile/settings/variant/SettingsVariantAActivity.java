@@ -1984,9 +1984,9 @@ public class SettingsVariantAActivity extends AppCompatActivity {
         LinearLayout root = VariantAUi.vertical(this);
         int stop2 = ThemeRoles.gradientStop(theme.bg2, surface, surface);
         int stop3 = ThemeRoles.gradientStop(theme.bg3, stop2, stop2);
-        boolean gradient = ThemeRoles.shouldDrawGradient(
-                ThemeRoles.family(theme.style, theme.extra).gradient, theme.bg1,
-                theme.bg2, theme.bg3);
+        boolean gradient = ThemeRoles.metrics(
+                ThemeRoles.family(theme.style, theme.extra), false).gradient
+                && ThemeRoles.shouldDrawGradient(true, theme.bg1, theme.bg2, theme.bg3);
         if (gradient) {
             root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                     new int[]{surface, stop2, stop3}));

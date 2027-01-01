@@ -28,6 +28,7 @@ import android.view.WindowManager;
 import android.widget.CompoundButton;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -209,7 +210,7 @@ final class VariantAShareSheet {
         redactHead.setGravity(Gravity.CENTER_VERTICAL);
         FrameLayout redactIconBox = new FrameLayout(activity);
         redactIconBox.setBackground(VariantAUi.rounded(activity, VariantAUi.TEAL_SOFT, 12f));
-        View redactIcon = VariantAUi.icon(activity, R.drawable.variant_a_ic_eyeoff,
+        ImageView redactIcon = VariantAUi.icon(activity, R.drawable.variant_a_ic_eyeoff,
                 VariantAUi.TEAL, 20);
         FrameLayout.LayoutParams riLp = new FrameLayout.LayoutParams(
                 VariantAUi.dp(activity, 20), VariantAUi.dp(activity, 20));
@@ -270,7 +271,7 @@ final class VariantAShareSheet {
         encryptHead.setGravity(Gravity.CENTER_VERTICAL);
         FrameLayout encryptIconBox = new FrameLayout(activity);
         encryptIconBox.setBackground(VariantAUi.rounded(activity, VariantAUi.TEAL_SOFT, 12f));
-        View encryptIcon = VariantAUi.icon(activity, R.drawable.variant_a_ic_lock,
+        ImageView encryptIcon = VariantAUi.icon(activity, R.drawable.variant_a_ic_lock,
                 VariantAUi.TEAL, 20);
         FrameLayout.LayoutParams eiLp = new FrameLayout.LayoutParams(
                 VariantAUi.dp(activity, 20), VariantAUi.dp(activity, 20));
@@ -341,7 +342,7 @@ final class VariantAShareSheet {
         summaryBox.setGravity(Gravity.TOP);
         summaryBox.setPadding(VariantAUi.dp(activity, 11), VariantAUi.dp(activity, 10),
                 VariantAUi.dp(activity, 11), VariantAUi.dp(activity, 10));
-        View summaryIcon = VariantAUi.icon(activity, R.drawable.variant_a_ic_shield,
+        ImageView summaryIcon = VariantAUi.icon(activity, R.drawable.variant_a_ic_shield,
                 VariantAUi.OK, 17);
         LinearLayout.LayoutParams sumIconLp = new LinearLayout.LayoutParams(
                 VariantAUi.dp(activity, 17), VariantAUi.dp(activity, 17));
