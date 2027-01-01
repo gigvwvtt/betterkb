@@ -23,7 +23,7 @@ public class EnterKeyDispatcherTest {
         FakeInputConnection ic = new FakeInputConnection();
         Decision d = decision(EnterKeyAction.TYPE_CLASS_TEXT,
                 EnterKeyAction.IME_FLAG_NO_ENTER_ACTION | EnterKeyAction.IME_ACTION_SEND);
-        Result result = EnterKeyDispatcher.dispatch(ic, d, action -> null);
+        Result result = EnterKeyDispatcher.dispatch(ic, d, keyAction -> null);
         assertEquals(EnterKeyAction.Kind.NEWLINE, result.kind);
         assertEquals("newline", result.outcome());
         assertFalse(result.editorActionAttempted);
@@ -36,7 +36,7 @@ public class EnterKeyDispatcherTest {
         FakeInputConnection ic = new FakeInputConnection();
         Decision send = decision(EnterKeyAction.TYPE_CLASS_TEXT,
                 EnterKeyAction.IME_ACTION_SEND);
-        Result result = EnterKeyDispatcher.dispatch(ic, send, action -> null);
+        Result result = EnterKeyDispatcher.dispatch(ic, send, keyAction -> null);
         assertEquals("editor_action", result.outcome());
         assertTrue(result.editorActionAccepted);
         assertFalse(result.keyEventAttempted);
@@ -46,7 +46,7 @@ public class EnterKeyDispatcherTest {
         FakeInputConnection customIc = new FakeInputConnection();
         Decision custom = EnterKeyAction.decide(EnterKeyAction.TYPE_CLASS_TEXT,
                 EnterKeyAction.IME_ACTION_UNSPECIFIED, 42, true);
-        Result customResult = EnterKeyDispatcher.dispatch(customIc, custom, action -> null);
+        Result customResult = EnterKeyDispatcher.dispatch(customIc, custom, keyAction -> null);
         assertEquals("editor_action", customResult.outcome());
         assertEquals(Collections.singletonList(42), customIc.editorActions);
         assertTrue(customIc.keyEvents.isEmpty());
@@ -58,7 +58,7 @@ public class EnterKeyDispatcherTest {
         ic.actionResult = false;
         Decision d = decision(EnterKeyAction.TYPE_CLASS_TEXT,
                 EnterKeyAction.IME_ACTION_SEARCH);
-        Result result = EnterKeyDispatcher.dispatch(ic, d, action -> null);
+        Result result = EnterKeyDispatcher.dispatch(ic, d, keyAction -> null);
         assertEquals(EnterKeyAction.Kind.EDITOR_ACTION, result.kind);
         assertEquals("editor_action_fallback_key", result.outcome());
         assertTrue(result.editorActionAttempted);
@@ -79,7 +79,7 @@ public class EnterKeyDispatcherTest {
         ic.throwAction = true;
         Decision d = decision(EnterKeyAction.TYPE_CLASS_TEXT,
                 EnterKeyAction.IME_ACTION_DONE);
-        Result result = EnterKeyDispatcher.dispatch(ic, d, action -> null);
+        Result result = EnterKeyDispatcher.dispatch(ic, d, keyAction -> null);
         assertEquals("editor_action_fallback_key", result.outcome());
         assertEquals("IllegalStateException", result.exception);
         assertTrue(result.fallback);
@@ -91,7 +91,7 @@ public class EnterKeyDispatcherTest {
         FakeInputConnection ic = new FakeInputConnection();
         Decision d = decision(EnterKeyAction.TYPE_CLASS_TEXT,
                 EnterKeyAction.IME_ACTION_UNSPECIFIED);
-        Result result = EnterKeyDispatcher.dispatch(ic, d, action -> null);
+        Result result = EnterKeyDispatcher.dispatch(ic, d, keyAction -> null);
         assertEquals(EnterKeyAction.Kind.KEY_EVENT, result.kind);
         assertEquals("key_event", result.outcome());
         assertFalse(result.editorActionAttempted);
@@ -110,7 +110,7 @@ public class EnterKeyDispatcherTest {
         ic.keyResult = false;
         Decision d = decision(EnterKeyAction.TYPE_CLASS_TEXT,
                 EnterKeyAction.IME_ACTION_NONE);
-        Result result = EnterKeyDispatcher.dispatch(ic, d, action -> null);
+        Result result = EnterKeyDispatcher.dispatch(ic, d, keyAction -> null);
         assertEquals("key_event_failed", result.outcome());
         assertFalse(result.keyEventDownSent);
         assertFalse(result.keyEventUpSent);
@@ -119,12 +119,12 @@ public class EnterKeyDispatcherTest {
     @Test
     public void nullInputConnectionIsSafeForEveryDecision() {
         Result newline = EnterKeyDispatcher.dispatch(null,
-                EnterKeyAction.noEditorInfo(), action -> null);
+                EnterKeyAction.noEditorInfo(), keyAction -> null);
         assertEquals("newline", newline.outcome());
 
         Result action = EnterKeyDispatcher.dispatch(null,
                 decision(EnterKeyAction.TYPE_CLASS_TEXT, EnterKeyAction.IME_ACTION_SEND),
-                action -> null);
+                keyAction -> null);
         assertEquals("no_connection", action.outcome());
         assertFalse(action.editorActionAttempted);
         assertFalse(action.fallback);
@@ -132,7 +132,7 @@ public class EnterKeyDispatcherTest {
 
         Result key = EnterKeyDispatcher.dispatch(null,
                 decision(EnterKeyAction.TYPE_CLASS_TEXT,
-                        EnterKeyAction.IME_ACTION_UNSPECIFIED), action -> null);
+                        EnterKeyAction.IME_ACTION_UNSPECIFIED), keyAction -> null);
         assertEquals("no_connection", key.outcome());
         assertFalse(key.keyEventAttempted);
     }
