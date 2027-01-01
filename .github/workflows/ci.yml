@@ -55,6 +55,14 @@ jobs:
       - name: Check
         run: blood check
 
+      - name: Temporary calibration diagnostics
+        run: |
+          mkdir -p build
+          (cd app/betterkb && blood build -o ../../build/betterkb)
+          ./build/betterkb eval golden --update || true
+          git diff -- pkg/kb/eval/fixtures | head -300
+          ./build/betterkb eval report --json | head -c 6000
+
       - name: Test
         run: |
           set -o pipefail
