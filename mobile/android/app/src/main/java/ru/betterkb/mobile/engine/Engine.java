@@ -577,6 +577,36 @@ public final class Engine implements AutoCloseable {
         return changed;
     }
 
+    /** Commit the current word on Enter and insert a newline. */
+    public boolean enterNewline() {
+        return enterInternal(true);
+    }
+
+    /** Commit the current word on Enter without inserting a newline. */
+    public boolean enterAction() {
+        return enterInternal(false);
+    }
+
+    private boolean enterInternal(boolean newline) {
+        bumpInput();
+        long t0 = System.nanoTime();
+        boolean r = newline ? nativeEngine.enterNewline() : nativeEngine.enterAction();
+        long t1 = System.nanoTime();
+        if (r) actFast();
+        if (r) scheduleCandidateRefresh(true);
+        long t2 = System.nanoTime();
+        if (DebugLog.isEnabled()) {
+            long nativeMs = (t1 - t0) / 1_000_000L;
+            long actMs = (t2 - t1) / 1_000_000L;
+            if (nativeMs + actMs >= 3) {
+                DebugLog.d(DebugLog.PERF_TAG, "engine.enter"
+                        + (newline ? "Newline" : "Action")
+                        + " ok=" + r + " native=" + nativeMs + "ms act=" + actMs + "ms");
+            }
+        }
+        return r;
+    }
+
     public boolean swipe(double[] xs, double[] ys, long durationMs) {
         bumpInput();
         boolean r = nativeEngine.swipe(xs, ys, durationMs);

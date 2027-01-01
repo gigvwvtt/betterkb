@@ -492,6 +492,103 @@ test "double space selection and setting dependencies match documented behavior"
     }
 }
 
+test "enter newline commits word clears tracking and inserts newline" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let _ = st.set_bool("emoji_suggestions", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .En)
+        for c in "helllo".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        assert kb.keyboard.text_of(k) == "helllo"
+        assert k.candidates.len() > 0
+        k.shift = .Single
+        assert kb.keyboard.enter_newline(mut k)
+        assert kb.keyboard.text_of(k) == "hello\n"
+        assert !k.has_autocorrect
+        assert k.shift == .Off
+        assert k.candidates.len() == 0
+        assert k.candidate_kind == .None
+        assert k.word_tap_x.len() == 0
+        assert k.word_tap_y.len() == 0
+        assert k.previous_word is .None
+        assert k.kept_typed is .None
+
+        let k2 = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k2, .En)
+        for c in "helllo".chars() {
+            let _ = kb.keyboard.tap_key(mut k2, std.text.from_scalar(c))
+        }
+        assert kb.keyboard.tap_key(mut k2, "⏎")
+        assert kb.keyboard.text_of(k2) == "hello\n"
+    }
+}
+
+test "enter action commits word without newline and clears tracking" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let _ = st.set_bool("emoji_suggestions", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .En)
+        for c in "helllo".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        assert kb.keyboard.text_of(k) == "helllo"
+        assert k.candidates.len() > 0
+        k.shift = .Single
+        assert kb.keyboard.enter_action(mut k)
+        assert kb.keyboard.text_of(k) == "hello"
+        assert !k.has_autocorrect
+        assert k.shift == .Off
+        assert k.candidates.len() == 0
+        assert k.candidate_kind == .None
+        assert k.word_tap_x.len() == 0
+        assert k.word_tap_y.len() == 0
+        assert k.previous_word is .None
+        assert k.kept_typed is .None
+        assert k.history.latest is .Some(_)
+        assert kb.keyboard.undo(mut k)
+        assert kb.keyboard.text_of(k) == "helllo"
+
+        let empty = kb.keyboard.load("data", st)?
+        assert kb.keyboard.enter_action(mut empty)
+        assert kb.keyboard.text_of(empty) == ""
+    }
+}
+
+test "enter action and newline both stage learning for unknown words" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let _ = st.set_bool("autocorrect", false)
+        let _ = st.set_bool("emoji_suggestions", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .En)
+        for c in "zxq".chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+        }
+        assert kb.keyboard.enter_action(mut k)
+        assert kb.keyboard.text_of(k) == "zxq"
+        assert k.pending_learn is .Some(_)
+        kb.keyboard.flush_pending_learn(mut k)
+        assert k.learned_words.contains_str("zxq")
+
+        let k2 = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k2, .En)
+        for c in "qwf".chars() {
+            let _ = kb.keyboard.tap_key(mut k2, std.text.from_scalar(c))
+        }
+        assert kb.keyboard.enter_newline(mut k2)
+        assert kb.keyboard.text_of(k2) == "qwf\n"
+        assert k2.pending_learn is .Some(_)
+        kb.keyboard.flush_pending_learn(mut k2)
+        assert k2.learned_words.contains_str("qwf")
+    }
+}
+
 test "deferred burst, rapid backspace, paste and undo keep engine invariants" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()

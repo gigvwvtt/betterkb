@@ -14,6 +14,8 @@ import android.view.ViewConfiguration;
 import ru.betterkb.mobile.R;
 import ru.betterkb.mobile.engine.Engine;
 import ru.betterkb.mobile.engine.EngineHolder;
+import ru.betterkb.mobile.input.EditorInfoSnapshot;
+import ru.betterkb.mobile.input.EnterKeyAction;
 import ru.betterkb.mobile.input.FlickGesture;
 import ru.betterkb.mobile.panels.ClipboardPanel;
 import ru.betterkb.mobile.panels.EmojiPanel;
@@ -41,6 +43,7 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
         default void onOpenThemes() {}
         default void onThemeChanged(Engine.Theme theme) {}
         default void onSelectionChanged(int start, int end) {}
+        default void onEnterAction(EnterKeyAction.Decision decision) {}
         default void onHideKeyboard() {}
         default void onOneHandedChanged() {}
     }
@@ -98,6 +101,7 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
     private boolean hasPendingText = false;
     private String pendingText = "";
     private String pendingLanguage = "";
+    private EditorInfoSnapshot editorInfoSnapshot;
     private Runnable candidatesListener;
 
     public KeyboardView(Context context) {
@@ -818,6 +822,22 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
         }
         engine.setInput(inputType, capsMode, imeOptions);
         syncFromEngine();
+    }
+
+    public void setEditorInfoSnapshot(EditorInfoSnapshot snapshot) {
+        editorInfoSnapshot = snapshot;
+    }
+
+    @Override
+    public EnterKeyAction.Decision enterDecision() {
+        EditorInfoSnapshot snapshot = editorInfoSnapshot;
+        return snapshot == null
+                ? EnterKeyAction.noEditorInfo() : snapshot.decision();
+    }
+
+    @Override
+    public void dispatchEnter(EnterKeyAction.Decision decision) {
+        if (listener != null) listener.onEnterAction(decision);
     }
 
     public void afterChange() {
