@@ -76,7 +76,7 @@ test "q6 grid parsing expands deterministically and rejects bad specs" {
     assert parse_q6_grid_spec("unknown=1") is .None
     assert parse_q6_grid_spec("vocab=1,x") is .None
     assert parse_q6_grid_spec("vocab=") is .None
-    let too_many = "format=1,2\nvocab=1,2,3,4,5,6,7,8\nbigram=1,2,3,4,5,6,7,8\ntrigram=1,2\ncap_bigram=1\ncap_trigram=1\n"
+    let too_many = "format=1,2\nvocab=1,2,3,4,5,6,7,8\nbigram=1,2,3,4,5,6,7,8,9\ntrigram=1,2\ncap_bigram=1\ncap_trigram=1\n"
     let grid_big = match parse_q6_grid_spec(too_many) {
         .Some(v) => v,
         .None => { assert false; return }
