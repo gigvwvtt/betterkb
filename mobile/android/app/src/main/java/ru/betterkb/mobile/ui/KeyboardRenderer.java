@@ -136,7 +136,8 @@ final class KeyboardRenderer {
                 router.pressedKeyIndex(), router.accentKeyIndex(), router.accentActive(),
                 panelMode == PanelMode.EMOJI && !view.quickActions().active(),
                 keysTop, scaleX, scaleY, radiusPx, insetX, insetY, keyShadow,
-                view.punctuation(), view.spaceLabelMode(), view.keyTextSize());
+                view.punctuation(), view.spaceLabelMode(), view.keyTextSize(),
+                view.transparentKeys(), view.keyHintsEnabled());
 
         SwipeTrace trace = router.swipeTrace();
         if (router.isSwiping() && trace.size() > 1) {
@@ -158,7 +159,8 @@ final class KeyboardRenderer {
         if (pressedKey >= 0 && pressedKey < layout.keys.size() && !router.accentActive()) {
             view.keyPainter().drawPreview(canvas, engine, layout.keys.get(pressedKey), theme,
                     scaleX, scaleY, keysTop, width, view.boxedKeys(),
-                    view.punctuation(), view.spaceLabelMode(), view.keyTextSize());
+                    view.punctuation(), view.spaceLabelMode(), view.keyTextSize(),
+                    view.keyHintsEnabled());
         }
         if (router.accentActive() && !router.accentOptions().isEmpty()) {
             view.keyPainter().drawAccentPopup(canvas, theme, router.accentRect(),

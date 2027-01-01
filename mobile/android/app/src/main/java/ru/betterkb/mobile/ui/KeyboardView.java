@@ -82,6 +82,8 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
     private Dialog activePopover;
 
     private boolean boxedKeys = false;
+    private boolean transparentKeys = false;
+    private boolean keyHintsEnabled = KeyHints.DEFAULT;
     private String keyTextSize = KeyboardTextSize.ADAPTIVE;
     private int bottomInset = 0;
     private final PunctuationCycle punctuation = new PunctuationCycle();
@@ -120,6 +122,9 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
         setContentDescription(context.getString(R.string.keyboard_content_description));
         SharedPreferences prefs = context.getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE);
         boxedKeys = prefs.getBoolean("boxed_keys", false);
+        transparentKeys = prefs.getBoolean(KeySurfaceStyle.PREFS_KEY, false);
+        keyHintsEnabled = KeyHints.normalize(prefs.getBoolean(
+                KeyHints.PREFS_KEY, KeyHints.DEFAULT));
         keyTextSize = KeyboardTextSize.normalize(prefs.getString(
                 KeyboardTextSize.PREFS_KEY, KeyboardTextSize.DEFAULT));
         oneHandedSide = normalizeOneHandedSide(prefs.getString("one_handed_side", "off"));
@@ -167,6 +172,43 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
         }
         requestLayout();
                 invalidate();
+    }
+
+    public boolean transparentKeys() {
+        return transparentKeys;
+    }
+
+    public void setTransparentKeys(boolean enabled) {
+        boolean old = transparentKeys;
+        transparentKeys = enabled;
+        getContext().getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE)
+                .edit().putBoolean(KeySurfaceStyle.PREFS_KEY, enabled).apply();
+        if (enabled == old) return;
+        if (DebugLog.isEnabled()) {
+            DebugMetrics.increment("state.transparent_keys.change");
+            DebugLog.i("betterkb.state", "ev=transparent_keys.change transparent_keys="
+                    + enabled + " from=" + old);
+        }
+        invalidate();
+    }
+
+    public boolean keyHintsEnabled() {
+        return keyHintsEnabled;
+    }
+
+    public void setKeyHintsEnabled(boolean enabled) {
+        boolean normalized = KeyHints.normalize(enabled);
+        boolean old = keyHintsEnabled;
+        keyHintsEnabled = normalized;
+        getContext().getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE)
+                .edit().putBoolean(KeyHints.PREFS_KEY, normalized).apply();
+        if (normalized == old) return;
+        if (DebugLog.isEnabled()) {
+            DebugMetrics.increment("state.key_hints.change");
+            DebugLog.i("betterkb.state", "ev=key_hints.change key_hints="
+                    + normalized + " from=" + old);
+        }
+        invalidate();
     }
 
     public String keyTextSize() {
@@ -284,6 +326,9 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
             sizeKey = KeyboardSize.normalize(prefs.getString("keyboard_size", "M"));
             sizeScale = KeyboardSize.factor(sizeKey);
             boxedKeys = prefs.getBoolean("boxed_keys", false);
+            transparentKeys = prefs.getBoolean(KeySurfaceStyle.PREFS_KEY, false);
+            keyHintsEnabled = KeyHints.normalize(prefs.getBoolean(
+                    KeyHints.PREFS_KEY, KeyHints.DEFAULT));
             keyTextSize = KeyboardTextSize.normalize(prefs.getString(
                     KeyboardTextSize.PREFS_KEY, KeyboardTextSize.DEFAULT));
             String savedLang = prefs.getString("language", "");
@@ -470,13 +515,28 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
         spaceLabelMode = ("app".equals(savedLabel) || "off".equals(savedLabel)) ? savedLabel : "layout";
         feedback.reload(getContext());
         boolean oldBoxed = boxedKeys;
+        boolean oldTransparent = transparentKeys;
+        boolean oldKeyHints = keyHintsEnabled;
         String oldKeyTextSize = keyTextSize;
         boxedKeys = prefs.getBoolean("boxed_keys", false);
+        transparentKeys = prefs.getBoolean(KeySurfaceStyle.PREFS_KEY, false);
+        keyHintsEnabled = KeyHints.normalize(prefs.getBoolean(
+                KeyHints.PREFS_KEY, KeyHints.DEFAULT));
         keyTextSize = KeyboardTextSize.normalize(prefs.getString(
                 KeyboardTextSize.PREFS_KEY, KeyboardTextSize.DEFAULT));
         if (DebugLog.isEnabled() && boxedKeys != oldBoxed) {
             DebugMetrics.increment("state.boxed_keys.reload");
             DebugLog.i("betterkb.state", "ev=boxed_keys.reload boxed_keys=" + boxedKeys);
+        }
+        if (DebugLog.isEnabled() && transparentKeys != oldTransparent) {
+            DebugMetrics.increment("state.transparent_keys.reload");
+            DebugLog.i("betterkb.state", "ev=transparent_keys.reload transparent_keys="
+                    + transparentKeys + " from=" + oldTransparent);
+        }
+        if (DebugLog.isEnabled() && keyHintsEnabled != oldKeyHints) {
+            DebugMetrics.increment("state.key_hints.reload");
+            DebugLog.i("betterkb.state", "ev=key_hints.reload key_hints="
+                    + keyHintsEnabled + " from=" + oldKeyHints);
         }
         if (DebugLog.isEnabled() && !keyTextSize.equals(oldKeyTextSize)) {
             DebugMetrics.increment("state.key_text_size.reload");

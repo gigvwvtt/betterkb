@@ -53,6 +53,15 @@ public final class Accents {
         return instance;
     }
 
+    public boolean hasOptions(String lang, String base, String hint) {
+        if (hint != null && !hint.isEmpty()) return true;
+        return hasAlternatives(lang, base);
+    }
+
+    public List<String> options(String lang, String base, String hint) {
+        return HoldOptions.merge(hint, alternatives(lang, base));
+    }
+
     public boolean hasAlternatives(String lang, String base) {
         if (base == null || base.length() != 1) return false;
         Map<String, List<String>> langMap = byLang.get(lang);

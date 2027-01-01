@@ -37,6 +37,53 @@ test "Russian layout matches Fleksy 31 letters without ъ and ё" {
     assert codes == [2, 3, 5, 6, 15]
 }
 
+test "Russian layouts author unique hints for every letter" {
+    let ru = kb.layout.Layout.ru()
+    let hints: Vec<str> = []
+    for k in ru.letters() {
+        assert !k.hint.is_empty()
+        for h in hints {
+            assert h != k.hint
+        }
+        hints.push(k.hint.clone())
+    }
+    assert hints.len() == 31
+    assert match ru.key_by_label("й") { .Some(k) => k.hint == "1", .None => false }
+    assert match ru.key_by_label("ц") { .Some(k) => k.hint == "2", .None => false }
+    assert match ru.key_by_label("х") { .Some(k) => k.hint == "-", .None => false }
+    assert match ru.key_by_label("ф") { .Some(k) => k.hint == "@", .None => false }
+    assert match ru.key_by_label("э") { .Some(k) => k.hint == ";", .None => false }
+    assert match ru.key_by_label("я") { .Some(k) => k.hint == "*", .None => false }
+    assert match ru.key_by_label("ю") { .Some(k) => k.hint == ".", .None => false }
+    let ph = kb.layout.Layout.ru_phonetic()
+    let ph_hints: Vec<str> = []
+    for k in ph.letters() {
+        assert !k.hint.is_empty()
+        for h in ph_hints {
+            assert h != k.hint
+        }
+        ph_hints.push(k.hint.clone())
+    }
+    assert ph_hints.len() == ph.letters().len()
+    assert match ph.key_by_label("я") { .Some(k) => k.hint == "*", .None => false }
+    assert match ph.key_by_label("ф") { .Some(k) => k.hint == "@", .None => false }
+}
+
+test "for_language ru-RU applies Russian hints" {
+    provide { std.sys.Host } {
+        let ls = kb.languages.load_registry("data")?
+        let ru = kb.languages.find_language(ls, "ru-RU").unwrap_or(ls[0].clone())
+        let l = kb.layout.Layout.for_language(ru)
+        let d = kb.layout.Key { id: 0, label: "?", hint: "", x: 0.0, y: 0.0, width: 1.0, height: 1.0, weight: 0.0, kind: .Action, transparent: false, keyboard_id: 0 }
+        for k in l.letters() {
+            assert !k.hint.is_empty()
+        }
+        assert l.key_by_label("й").unwrap_or(d.clone()).hint == "1"
+        assert l.key_by_label("ф").unwrap_or(d.clone()).hint == "@"
+        assert l.key_by_label("ё").unwrap_or(d.clone()).hint == "°"
+    }
+}
+
 test "nearest key hit testing matches center and in-key lookup" {
     let l = kb.layout.Layout.en()
     let q = l.key_by_label("q").unwrap_or(kb.layout.Key { id: 0, label: "?", hint: "", x: 0.0, y: 0.0, width: 1.0, height: 1.0, weight: 0.0, kind: .Action, transparent: false, keyboard_id: 0 })
