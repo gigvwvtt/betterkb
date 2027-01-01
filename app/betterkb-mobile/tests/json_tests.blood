@@ -6,6 +6,11 @@ test "json_quote escapes control and quote characters" {
     assert json_quote("a\"b") == "\"a\\\"b\""
     assert json_quote("line\n") == "\"line\\n\""
     assert json_quote("привет") == "\"привет\""
+    assert json_quote("back\\slash") == "\"back\\\\slash\""
+    assert json_quote("tab\tcr\r") == "\"tab\\tcr\\r\""
+    assert json_quote(std.text.from_scalar(1u32)) == "\"\\u0001\""
+    assert json_quote(std.text.from_scalar(8u32)) == "\"\\b\""
+    assert json_quote("😀") == "\"😀\""
 }
 
 test "fast delta serializes only the changed suffix with utf16 prefix" {
@@ -56,6 +61,7 @@ test "context fix json includes old/new range and null when absent" {
         assert full_before.contains("\"context_fix\":null")
         kb.keyboard.insert_text(mut k, "я ни п")
         let json = context_fix_json(k)
+        assert json == "{\"old\":\"ни\",\"new\":\"не\",\"start\":2,\"end\":4}"
         assert json.contains("\"old\":\"ни\"")
         assert json.contains("\"new\":\"не\"")
         assert json.contains("\"start\":2")
@@ -159,3 +165,54 @@ test "themes_json serializes every theme through the shared writer" {
 }
 
 
+
+test "layout json golden field order and numeric formatting" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data", kb.settings.defaults())?
+        kb.keyboard.set_language(mut k, .En)
+        let json = layout_json(k)
+        assert json.starts_with("{\"id\":\"en\",\"width\":1000.0,\"height\":480.0,\"keys\":[{\"label\":\"q\",\"hint\":\"1\",\"x\":50.0,\"y\":60.0,\"w\":98.0,\"h\":112.0,\"kind\":1},")
+        let doc = std.json.Doc.parse(json)?
+        let root = doc.root()
+        assert root.get("id")?.as_str() == .Some("en")
+        assert root.get("width")?.as_f64() == .Some(1000.0)
+        assert root.get("keys")?.is_array()
+    }
+}
+
+test "theme json golden starts with fresh theme in wire order" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data", kb.settings.defaults())?
+        let json = themes_json(k)
+        assert json.starts_with("[{\"key\":\"fresh\",\"name\":\"Fresh\",\"dark\":false,\"bg1\":\"#fff8fafc\",\"bg2\":\"#fff8fafc\",\"bg3\":\"#fff8fafc\",\"key_bg\":\"#ffe3efef\",\"key_fg\":\"#ff1f2937\",\"button_bg\":\"#ffd7e9e8\",\"button_fg\":\"#ff1f2937\",\"action_bg\":\"#ff0f766e\",\"action_fg\":\"#ffffffff\",\"space_bg\":\"#ffd7e9e8\",\"space_fg\":\"#ff1f2937\",\"suggestion_fg\":\"#ff4b5563\",\"selected_fg\":\"#ff0f766e\",\"swipe\":\"#ff14b8a6\",\"hover_bg\":\"#ffd7e9e8\",\"hover_fg\":\"#ff1f2937\",\"style\":\"solid\",\"extra\":\"\",\"color\":\"light\",\"background_image\":\"\",\"preview\":\"\",\"prefers_no_space_shape\":false,\"companion\":\"\",\"companion_is_dark\":false}")
+        assert json.ends_with("}]")
+    }
+}
+
+test "state and fast delta json escape text and roundtrip through std.json" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .En)
+        let text = "a\"b\\c\n\t\r"
+        text.push(std.text.from_scalar(1u32))
+        text.push("😀")
+        k.editor.set_text(text.clone())
+        let json = state_json(k)
+        let doc = std.json.Doc.parse(json)?
+        let root = doc.root()
+        assert root.get("text")?.as_str() == .Some(text.clone())
+        assert json.contains("\"text\":\"a\\\"b\\\\c\\n\\t\\r\\u0001😀\"")
+        let fast = fast_state_json(k)
+        let fdoc = std.json.Doc.parse(fast)?
+        assert fdoc.root().get("text")?.as_str() == .Some(text)
+
+        let cur = "a\"b\n"
+        k.editor.set_text(cur.clone())
+        let delta = fast_delta_json(k, "a", cur)
+        assert delta.starts_with("{\"p\":1,\"old_len\":1,\"s\":\"\\\"b\\n\",\"lang\":\"")
+        let ddoc = std.json.Doc.parse(delta)?
+        assert ddoc.root().get("s")?.as_str() == .Some("\"b\n")
+    }
+}

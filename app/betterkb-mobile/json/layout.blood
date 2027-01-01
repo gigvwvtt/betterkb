@@ -17,23 +17,25 @@ fn layout_id_name(id: kb.layout.LayoutId) -> str {
 /// Build the JSON description of the visible layout.
 pub fn layout_json(k: kb.keyboard.Keyboard) -> str {
     let l = kb.keyboard.layout(k)
-    let w = new_json_writer_capacity(l.keys.len() * 96 + 64)
-    w.raw("{\"id\":")
-    w.string(layout_id_name(l.id))
-    w.raw(",\"width\":${l.width}")
-    w.raw(",\"height\":${l.height}")
-    w.raw(",\"keys\":[")
-    let i: u64 = 0
+    let w: std.json.Writer = std.json.Writer.with_capacity(l.keys.len() * 96 + 64)
+    w.begin_object()
+    w.field_str("id", layout_id_name(l.id))
+    w.field_f64("width", l.width)
+    w.field_f64("height", l.height)
+    w.key("keys")
+    w.begin_array()
     for key in l.keys {
-        w.comma_if(i)
-        w.raw("{\"label\":")
-        w.string(key.label)
-        w.raw(",\"hint\":")
-        w.string(key.hint)
-        w.raw(",\"x\":${key.x},\"y\":${key.y},\"w\":${key.width},\"h\":${key.height}")
-        w.raw(",\"kind\":${key.kind.code()}}")
-        i += 1
+        w.begin_object()
+        w.field_str("label", key.label)
+        w.field_str("hint", key.hint)
+        w.field_f64("x", key.x)
+        w.field_f64("y", key.y)
+        w.field_f64("w", key.width)
+        w.field_f64("h", key.height)
+        w.field_i64("kind", key.kind.code())
+        w.end_object()
     }
-    w.raw("]}")
-    w.take()
+    w.end_array()
+    w.end_object()
+    w.finish()
 }
