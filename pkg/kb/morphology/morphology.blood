@@ -314,32 +314,47 @@ pub fn parse_pack(ru_rules_text: str, ru_lex_text: str, en_rules_text: str, en_l
     }
 }
 
-fn read_optional(path: str) -> str needs { std.sys.Fs } {
+fn read_optional(path: str) -> Option<str> needs { std.sys.Fs } {
     try {
-        std.sys.Fs.read_text(path)?
+        .Some(std.sys.Fs.read_text(path)?)
     } catch {
-        std.sys.IoError { .. } => "",
-        std.Malformed { .. } => "",
+        std.sys.IoError { .. } => .None,
+        std.Malformed { .. } => .None,
     }
 }
 
-fn read_optional_bytes(path: str) -> Vec<u8> needs { std.sys.Fs } {
-    let data = std.sys.Fs.read(path) catch {
-        std.sys.IoError { .. } => return Vec.new(),
+fn read_optional_bytes(path: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    try {
+        .Some(std.sys.Fs.read(path)?)
+    } catch {
+        std.sys.IoError { .. } => .None,
     }
-    data
+}
+
+fn read_text_or_empty(path: str) -> str needs { std.sys.Fs } {
+    match read_optional(path) {
+        .Some(v) => v,
+        .None => "",
+    }
+}
+
+fn read_bytes_or_empty(path: str) -> Vec<u8> needs { std.sys.Fs } {
+    match read_optional_bytes(path) {
+        .Some(v) => v,
+        .None => Vec.new(),
+    }
 }
 
 /// Load the optional morphology pack from its directory (normally
 /// data/open_morphology). Any missing or unreadable table becomes empty text,
 /// so an absent pack produces an empty no-op Pack instead of failing load.
 pub fn load_pack(dir: str) -> Pack needs { std.sys.Fs } {
-    let ru_rules_text = read_optional(std.path.join(dir, RULES_RU_FILE))
-    let en_rules_text = read_optional(std.path.join(dir, RULES_EN_FILE))
-    let en_irregular_text = read_optional(std.path.join(dir, IRREGULAR_EN_FILE))
-    let en_contractions_text = read_optional(std.path.join(dir, CONTRACTIONS_EN_FILE))
-    let ru_filter = parse_filter(read_optional_bytes(std.path.join(dir, FILTER_RU_FILE)))
-    let en_filter = parse_filter(read_optional_bytes(std.path.join(dir, FILTER_EN_FILE)))
+    let ru_rules_text = read_text_or_empty(std.path.join(dir, RULES_RU_FILE))
+    let en_rules_text = read_text_or_empty(std.path.join(dir, RULES_EN_FILE))
+    let en_irregular_text = read_text_or_empty(std.path.join(dir, IRREGULAR_EN_FILE))
+    let en_contractions_text = read_text_or_empty(std.path.join(dir, CONTRACTIONS_EN_FILE))
+    let ru_filter = parse_filter(read_bytes_or_empty(std.path.join(dir, FILTER_RU_FILE)))
+    let en_filter = parse_filter(read_bytes_or_empty(std.path.join(dir, FILTER_EN_FILE)))
     let base = parse_pack(ru_rules_text, "", en_rules_text, "", en_irregular_text, en_contractions_text)
     Pack {
         ru_rules: base.ru_rules
@@ -543,7 +558,7 @@ fn match_rules_in(rules: [Rule], p: Pack, lang: kb.lang.Lang, word: str, d: kb.d
             continue
         }
         if stem_known(p, lang, stem, r.class, d) {
-            return protected_guard(r.reason, stem, r.suffix.clone())
+            return protected_guard(r.reason, stem, r.suffix)
         }
     }
     blank_guard()
