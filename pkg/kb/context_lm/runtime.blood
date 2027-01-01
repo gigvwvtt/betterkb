@@ -264,7 +264,7 @@ priv fn wrap_compact(move m: CompactModel, lang: str) -> Option<RuntimeModel> {
 /// scoring. The compact runtime path is used by the file loaders.
 pub fn wrap_model(move m: BkLmModel, lang: str) -> Option<RuntimeModel> {
     let data = encode_bytes(m)
-    let outcome = load_bytes_checked(data, lang)
+    let outcome = load_bytes_checked(move data, lang)
     match outcome.model {
         .Some(rm) => {
             let out = rm
@@ -279,7 +279,7 @@ pub fn wrap_model(move m: BkLmModel, lang: str) -> Option<RuntimeModel> {
 /// truncated or malformed input. The payload CRC is verified before any
 /// section is validated; validation builds only compact indexes and retains
 /// the source image for zero-copy scoring.
-pub fn load_bytes_checked(data: Vec<u8>, lang: str) -> LoadOutcome {
+pub fn load_bytes_checked(move data: Vec<u8>, lang: str) -> LoadOutcome {
     let n = data.len()
     if !valid_lang(lang) {
         return LoadOutcome { status: .Unsupported, model: .None, bytes: n }
@@ -341,7 +341,7 @@ pub fn load_path_checked(path: str, lang: str) -> LoadOutcome needs { std.sys.Fs
     let data = std.sys.Fs.read(path) catch {
         std.sys.IoError { .. } => return LoadOutcome { status: .Malformed, model: .None, bytes: 0 },
     }
-    load_bytes_checked(data, lang)
+    load_bytes_checked(move data, lang)
 }
 
 pub fn load_model_checked(data_dir: str, lang: str) -> LoadOutcome needs { std.sys.Fs } {
