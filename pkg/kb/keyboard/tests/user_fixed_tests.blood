@@ -11,15 +11,6 @@ fn uf_settings(undo: bool) -> kb.settings.Settings {
     st
 }
 
-fn uf_public_ru(undo: bool) -> kb.keyboard.Keyboard needs { std.sys.Host } fails { std.sys.IoError, std.Malformed } {
-    let st = uf_settings(undo)
-    st.language = "ru"
-    let k = kb.keyboard.load_lazy("data/public", st)?
-    kb.keyboard.set_language(mut k, .Ru)
-    kb.keyboard.set_incognito(mut k, true)
-    k
-}
-
 fn uf_boost_ru(mut k: Keyboard, word: str, count: u64) {
     match k.ru_dict.lookup(word) {
         .Some(id) => {
@@ -56,7 +47,11 @@ fn uf_prime_daaa(mut k: Keyboard) {
 
 test "user-fixed word survives backspace edit with undo disabled and enabled" {
     provide { std.sys.Host } {
-        let k_off = uf_public_ru(false)?
+        let st_off = uf_settings(false)
+        st_off.language = "ru"
+        let k_off = kb.keyboard.load_lazy("data/public", st_off)?
+        kb.keyboard.set_language(mut k_off, .Ru)
+        kb.keyboard.set_incognito(mut k_off, true)
         uf_prime_tipo(mut k_off)
         uf_type_word(mut k_off, "типо")
         uf_tap_space(mut k_off)
@@ -76,7 +71,11 @@ test "user-fixed word survives backspace edit with undo disabled and enabled" {
         assert log_off.contains("gate=\"user_kept\"")
         assert log_off.contains("typed=\"типо\"")
 
-        let k_on = uf_public_ru(true)?
+        let st_on = uf_settings(true)
+        st_on.language = "ru"
+        let k_on = kb.keyboard.load_lazy("data/public", st_on)?
+        kb.keyboard.set_language(mut k_on, .Ru)
+        kb.keyboard.set_incognito(mut k_on, true)
         uf_prime_tipo(mut k_on)
         uf_type_word(mut k_on, "типо")
         uf_tap_space(mut k_on)
@@ -96,7 +95,11 @@ test "user-fixed word survives backspace edit with undo disabled and enabled" {
 
 test "user-fixed stretched daaa survives backspace edit undo disabled and enabled" {
     provide { std.sys.Host } {
-        let k_off = uf_public_ru(false)?
+        let st_off = uf_settings(false)
+        st_off.language = "ru"
+        let k_off = kb.keyboard.load_lazy("data/public", st_off)?
+        kb.keyboard.set_language(mut k_off, .Ru)
+        kb.keyboard.set_incognito(mut k_off, true)
         uf_prime_daaa(mut k_off)
         uf_type_word(mut k_off, "дааа")
         uf_tap_space(mut k_off)
@@ -113,7 +116,11 @@ test "user-fixed stretched daaa survives backspace edit undo disabled and enable
         uf_tap_space(mut k_off)
         assert kb.keyboard.text_of(k_off) == "дааа "
 
-        let k_on = uf_public_ru(true)?
+        let st_on = uf_settings(true)
+        st_on.language = "ru"
+        let k_on = kb.keyboard.load_lazy("data/public", st_on)?
+        kb.keyboard.set_language(mut k_on, .Ru)
+        kb.keyboard.set_incognito(mut k_on, true)
         uf_prime_daaa(mut k_on)
         uf_type_word(mut k_on, "дааа")
         uf_tap_space(mut k_on)
@@ -127,7 +134,11 @@ test "user-fixed stretched daaa survives backspace edit undo disabled and enable
 
 test "side-flick delete and retype keeps the user spelling" {
     provide { std.sys.Host } {
-        let k = uf_public_ru(false)?
+        let st = uf_settings(false)
+        st.language = "ru"
+        let k = kb.keyboard.load_lazy("data/public", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
         uf_prime_tipo(mut k)
         uf_type_word(mut k, "типо")
         uf_tap_space(mut k)
@@ -174,7 +185,11 @@ test "swipe-up toggle revert and revert protect the restored spelling" {
 
 test "candidate pick protects chosen spelling and unrelated typos still correct" {
     provide { std.sys.Host } {
-        let k = uf_public_ru(false)?
+        let st = uf_settings(false)
+        st.language = "ru"
+        let k = kb.keyboard.load_lazy("data/public", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
         uf_prime_tipo(mut k)
         k.editor.set_text("тип")
         kb.keyboard.refresh_candidates(mut k)
