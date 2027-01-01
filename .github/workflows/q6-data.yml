@@ -349,15 +349,16 @@ jobs:
               },
               artifacts: {
                 "q6-data": [
-                  "q6_ru.bin", "q6_en.bin", "manifest.json",
-                  "attribution-ru.txt", "attribution-en.txt",
-                  "meta-ru.json", "meta-en.json",
-                  "gen-report-ru.txt", "gen-report-en.txt"
+                  "manifest.json",
+                  "ru/q6_ru.bin", "en/q6_en.bin",
+                  "ru/attribution-ru.txt", "en/attribution-en.txt",
+                  "ru/meta.json", "en/meta.json",
+                  "ru/gen-report.txt", "en/gen-report.txt"
                 ],
                 "q6-eval-data": [
-                  "heldout-ru.txt", "heldout-en.txt",
-                  "attribution-ru.tsv", "attribution-en.tsv",
-                  "meta-ru.json", "meta-en.json"
+                  "ru/heldout-ru.txt", "en/heldout-en.txt",
+                  "ru/attribution.tsv", "en/attribution.tsv",
+                  "ru/meta.json", "en/meta.json"
                 ]
               }
             }' > build/q6/manifest.json

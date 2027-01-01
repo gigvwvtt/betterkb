@@ -140,7 +140,9 @@ Never commit a model over 6 MiB per language.
 
 ## Manual workflow instructions
 
-Trigger only from a ref that contains the final pipeline code:
+GitHub registers the workflow for dispatch only after
+`.github/workflows/q6-data.yml` exists on the default branch `main`. After
+that, trigger it from a ref that contains the final pipeline code:
 
 ```bash
 gh workflow run q6-data.yml --ref dev
