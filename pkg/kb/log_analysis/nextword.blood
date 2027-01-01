@@ -1,0 +1,131 @@
+namespace kb.log_analysis
+
+// Next-word diagnostics: candidate suggestion-set aggregates, repeated/odd
+// sets, and Q6 context-model load/score counters.
+
+pub struct NextwordState {
+    pub nextword_refreshes: u64,
+    pub nextword_empty_sets: u64,
+    pub nextword_duplicate_sets: u64,
+    pub nextword_sets: Map<str, u64>,
+    pub nextword_words: Map<str, u64>,
+    pub q6_score_count: u64,
+    pub q6_load_count: u64,
+    pub q6_load_results: Map<str, u64>,
+    pub q6_score_gates: Map<str, u64>,
+}
+
+pub fn new_nextword() -> NextwordState {
+    NextwordState {
+        nextword_refreshes: 0,
+        nextword_empty_sets: 0,
+        nextword_duplicate_sets: 0,
+        nextword_sets: Map.new(),
+        nextword_words: Map.new(),
+        q6_score_count: 0,
+        q6_load_count: 0,
+        q6_load_results: Map.new(),
+        q6_score_gates: Map.new(),
+    }
+}
+
+pub fn nextword_observe_refresh(mut s: NextwordState, line: NormalizedLine) {
+    let gate = fstr(line.fields, "gate")
+    let kind = fstr(line.fields, "kind")
+    let is_next = gate == "next_word" || kind == "next-word"
+    if !is_next {
+        return
+    }
+    s.nextword_refreshes += 1
+    let cands = fstr(line.fields, "cands")
+    if cands.is_empty() {
+        s.nextword_empty_sets += 1
+        return
+    }
+    bump_count(mut s.nextword_sets, cands.clone())
+    let seen: Set<str> = Set.new()
+    let dupe = false
+    for word in cands.split(",") {
+        if word.is_empty() {
+            continue
+        }
+        if seen.contains(word.clone()) {
+            dupe = true
+        } else {
+            let _ = seen.insert(word.clone())
+        }
+        bump_count(mut s.nextword_words, word.clone())
+    }
+    if dupe {
+        s.nextword_duplicate_sets += 1
+    }
+}
+
+pub fn nextword_observe_q6_load(mut s: NextwordState, line: NormalizedLine) {
+    s.q6_load_count += 1
+    bump_count(mut s.q6_load_results, fstr(line.fields, "result"))
+}
+
+pub fn nextword_observe_q6_score(mut s: NextwordState, line: NormalizedLine) {
+    s.q6_score_count += 1
+    bump_count(mut s.q6_score_gates, fstr(line.fields, "gate"))
+}
+
+pub fn nextword_text(s: NextwordState, limit: u64) -> str {
+    let out = ""
+    out.push("  refreshes=${s.nextword_refreshes} empty_sets=${s.nextword_empty_sets} duplicate_entry_sets=${s.nextword_duplicate_sets} distinct_sets=${s.nextword_sets.keys().len()} distinct_words=${s.nextword_words.keys().len()}\n")
+    out.push("  top repeated suggestion sets (top ${limit}):\n")
+    let sets = top_counts(s.nextword_sets, limit)
+    if sets.is_empty() {
+        out.push("    none\n")
+    }
+    for item in sets {
+        out.push("    x${item.count} ${item.name}\n")
+    }
+    out.push("  top suggested words (top ${limit}):\n")
+    let words = top_counts(s.nextword_words, limit)
+    if words.is_empty() {
+        out.push("    none\n")
+    }
+    for item in words {
+        out.push("    ${pad(item.name, 28)} ${item.count}\n")
+    }
+    out.push("  q6: score_count=${s.q6_score_count} gates=${format_count_map(s.q6_score_gates, limit)} load_count=${s.q6_load_count} load_results=${format_count_map(s.q6_load_results, limit)}\n")
+    out
+}
+
+pub fn nextword_json(mut w: std.json.Writer, s: NextwordState, limit: u64) {
+    w.key("nextword")
+    w.begin_object()
+    w.field_u64("refreshes", s.nextword_refreshes)
+    w.field_u64("empty_sets", s.nextword_empty_sets)
+    w.field_u64("duplicate_entry_sets", s.nextword_duplicate_sets)
+    w.field_u64("distinct_sets", s.nextword_sets.keys().len())
+    w.field_u64("distinct_words", s.nextword_words.keys().len())
+    w.key("top_sets")
+    w.begin_array()
+    for item in top_counts(s.nextword_sets, limit) {
+        w.begin_object()
+        w.field_str("cands", item.name)
+        w.field_u64("count", item.count)
+        w.end_object()
+    }
+    w.end_array()
+    w.key("top_words")
+    w.begin_array()
+    for item in top_counts(s.nextword_words, limit) {
+        w.begin_object()
+        w.field_str("word", item.name)
+        w.field_u64("count", item.count)
+        w.end_object()
+    }
+    w.end_array()
+    w.key("q6")
+    w.begin_object()
+    w.field_u64("score_count", s.q6_score_count)
+    json_count_map(mut w, "score_gates", s.q6_score_gates)
+    w.field_u64("load_count", s.q6_load_count)
+    json_count_map(mut w, "load_results", s.q6_load_results)
+    w.end_object()
+    w.end_object()
+}

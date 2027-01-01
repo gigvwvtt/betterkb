@@ -138,8 +138,8 @@ on a debug Android build call `bkb_set_log(h, "debug", capacity)` and drain
 with `bkb_log_drain`. Useful greps are `src=typing ev=tap`,
 `src=autocorrect ev=decision`, `ev=span.begin`, `status="error"` and
 `metric name=` in `bkb_metrics_snapshot` output or exported log files. The
-`tools/analyze_debug_logs.py` report accepts the merged key=value lines and
-metrics snapshots unchanged.
+`betterkb analyze-logs` accepts the merged key=value lines and metrics
+snapshots unchanged (see [Analysis report](#analysis-report)).
 
 Call-site migration is intentionally incremental. `kb.keyboard.log_event_std`
 is the representative seam; existing `log_event` and direct `Log.emit` callers
@@ -351,17 +351,108 @@ last file before sharing again if needed.
 
 ### Analysis report
 
+`betterkb analyze-logs` is the Blood log analyzer (`pkg/kb/log_analysis`,
+CLI `app/betterkb/cli/log_commands.blood`). It reads one or more merged log
+files or a debug export directory (`betterkb-perf-merged.log`, or sorted
+`*.log` plus `metrics.txt`/`core-metrics.txt`) and produces a compact human
+report and deterministic JSON. Run it locally; never commit exported logs,
+raw user text or generated reports to the repository.
+
 ```bash
-python3 tools/analyze_debug_logs.py --input betterkb-logs/betterkb-perf-merged.log
-# or analyze a debug export directory (logs + metrics.txt + core-metrics.txt):
-python3 tools/analyze_debug_logs.py --input betterkb-logs-export \
-  --report-out report.txt --json-out report.json
+# Default human report: overview, autocorrect, settings/UI, next-word, perf, errors
+./build/betterkb analyze-logs betterkb-logs/betterkb-perf-merged.log
+
+# Debug export directory, only the autocorrect and perf sections, 12 rows/sample max
+./build/betterkb analyze-logs --section autocorrect,perf --top 12 betterkb-logs-export
+
+# Time/session/language/gate filters and changed-events only
+./build/betterkb analyze-logs --since "2027-01-01 10:00" --until "2027-01-01 11:00" \
+  --session 2 --lang ru --gate no_candidate betterkb-logs-export
+./build/betterkb analyze-logs --only-changed --section settings betterkb-logs/betterkb-perf-merged.log
+
+# Machine JSON to stdout, or to a file together with a text report copy
+./build/betterkb analyze-logs --json - betterkb-logs-export
+./build/betterkb analyze-logs --json report.json --report-out report.txt betterkb-logs-export
 ```
 
-The analyzer summarizes sessions, event counts, autocorrect gate reasons,
-timings, metrics and errors, flags anomalies (`dropped_logs`, `repeated_crash`,
-`repeated_errors`, `missing_sessions`) and prints a one-page text report or
-machine JSON. `python3 tools/analyze_debug_logs.py --self-test` runs offline.
+Filters: `--since TS`/`--until TS` (inclusive, `YYYY-MM-DD[ HH:MM[:SS[.mmm]]]`),
+`--session N` (1-based after session grouping; rotated files keep the current
+session until `session.start`), `--lang CODE` (lines carrying `lang=`),
+`--source NAME` (structured `src` or tag source), `--gate NAME` (lines carrying
+`gate=`), `--only-changed` (suppresses consecutive identical fields for the
+same `source/event`), `--section NAME` (repeatable/comma:
+`overview|summary`, `autocorrect`, `settings`, `nextword|next-word`, `perf`,
+`errors`, or `all`), `--top N` (default 8; bounds rows, examples, slowest
+samples and list records). Inputs are positional or `--input PATH` and can be
+repeated. Exit codes: `0` ok, `1` unreadable/non-UTF-8 input, write failure or
+input with only malformed lines, `2` usage/missing input. Errors go to stderr;
+the tool never silently succeeds on a missing path.
+
+The report keeps raw refresh spam collapsed: candidate refreshes are counted
+by gate/kind, next-word sets and words are aggregated, settings/UI events are
+counted with bounded records, and timings are summarized. The default report is
+one terminal page; each section can be selected independently.
+
+JSON uses `"schema":"betterkb.logs.analysis.v1"` and deterministic field order:
+top-level `schema`, `filters`, `inputs`, and only the selected sections
+`overview`, `autocorrect`, `settings`, `nextword`, `perf`, `errors`. All count
+maps are objects with lexicographically sorted keys; list records are in
+input order or sorted by count/name as documented below and bounded by
+`--top`. Every retained record includes `file` and 1-based `line` for
+drill-down into the raw log.
+
+- `filters`: `since`, `until`, `lang`, `source`, `gate`, `has_session`,
+  `session`, `only_changed`, `sections`, `top`.
+- `inputs`: `files`, `file_count`, `lines_scanned`, `blank_lines`,
+  `malformed_lines`, `lines_valid`, `lines_matched`, `suppressed_unchanged`,
+  `malformed_samples` (`{file,line,example}`).
+- `overview`: `time` (`{first,last,gap_threshold_ms}` where gaps are >=120000
+  ms), `levels` (`{debug,info,warn,error}`), `counts` (`events`, `sessions`,
+  `warnings`, `errors`, `fatal_crashes`, `dropped_logs`, `anomalies`),
+  `sessions` (`{index,label,start,end,stopped,version,build,model,api,lang,
+  ui_lang,theme,layout,boxed_keys,engine_lang,engine_theme,engine_layout,
+  events,warnings,errors}`), count maps `builds`, `themes`, `languages`,
+  `ui_langs`, `models`, `sources`, `events`, `gates`, `candidate_refresh`
+  (`{total,gates,kinds}`), `gaps` (`{count,max_gap_ms,top:[{from,to,gap_ms}]}`),
+  `rotations` (`{files,boundaries,timestamp_regressions,regression_samples}`),
+  and `anomalies` (`{code,severity,detail}`; codes include `dropped_logs`,
+  `crash`, `repeated_crash`, `repeated_errors`, `missing_sessions`,
+  `malformed_lines`, `timestamp_regressions`).
+- `autocorrect`: `decisions_total`, `accepted`, `rejected`, `known_user`,
+  `user_fixed_events`; `corrections` (accepted decisions with `timestamp`,
+  `file`, `line`, `lang`, `typed`, `to`, `cand`, `gate`, `accepted`, `blocked`,
+  `known`, `typed_count`, `maxd`, `cand_count`, `cost`, `has_evidence`,
+  `evidence`, `has_confidence`, `confidence`, `has_margin`, `margin`, `cands`,
+  `source_event`); `rejected_gates` (`{gate,count,examples}` where examples
+  keep up to 2 rejected records); `calibration` (`events`, `accepted`,
+  `evidence`/`confidence`/`margin` float summaries `{count,min,max,avg}`,
+  `decisions` records); `user_fixed` (`{word,lang,events,max_count,
+  last_timestamp,file,line}`); `known_user_records`; `commits` (`total`,
+  `autocorrected`, `corrections` with `typed/from/to/trigger/cands`).
+- `settings`: count maps `state_events`, `theme_transitions` (`from->to`),
+  `language_transitions`, `setting_changes` (`key=value`), `ui_events`,
+  `share_warnings` (`kind/result`), `quick_preview_actions`,
+  `dictionary_swipes` (`from->to`), plus `state_records`/`ui_records`
+  (`{timestamp,file,line,source,event,fields}`).
+- `nextword`: `refreshes`, `empty_sets`, `duplicate_entry_sets`,
+  `distinct_sets`, `distinct_words`, `top_sets` (`{cands,count}`), `top_words`
+  (`{word,count}`), `q6` (`{score_count,score_gates,load_count,load_results}`).
+- `perf`: `timings` sorted by name, each `{name,unit,count,min,median,p95,
+  max,mean,outliers,slowest:[{timestamp,file,line,value,unit}]}`; `unit` is
+  explicit (`ms` for legacy timings, `us` for `q6_*_us`, `ns` for
+  `span_*_ns`). Median is nearest-rank/average for even counts; outliers count
+  values strictly above p95. `metrics` sorted by name (`{name,count,min,max,
+  sum,avg}`).
+- `errors`: `warnings`, `errors`, `fatal_crashes`, `groups`, `groups_list`
+  sorted by count desc then signature (`{signature,level,count,first_ts,
+  last_ts,file,line,example}`).
+
+All analyzer fixtures/tests use synthetic authored logs only:
+`pkg/kb/log_analysis/log_analysis_tests.blood` (parser/fields/escapes,
+normalization, sessions/rotations/gaps, each report section, filters, JSON
+determinism, empty input) and `app/betterkb/tests/log_analysis_tests.blood`
+(CLI files/JSON/export directory/error exits). CI runs them through the normal
+`blood test` job; there is no Python analyzer self-test.
 
 ## CLI
 
@@ -398,6 +489,9 @@ betterkb --log info --data data autocorrect ru превет
   config stub), `pkg/kb/keyboard/tests/diagnostics_tests.blood`
   (autocorrect/state diagnostics, disabled path),
   `app/betterkb/tests/logging_tests.blood` (CLI options/file output),
+  `pkg/kb/log_analysis/log_analysis_tests.blood` and
+  `app/betterkb/tests/log_analysis_tests.blood` (Blood log parser/analyzer and
+  `analyze-logs` CLI, synthetic logs only),
   `app/betterkb-mobile/tests/logging_tests.blood` (FFI enable/filter/drain and
   metrics snapshot/clear).
 - Android JUnit: `logging/LogFormatterTest`, `logging/DebugLogFileSinkTest`
@@ -414,6 +508,6 @@ betterkb --log info --data data autocorrect ru превет
   stale cleanup, error results), `logging/DebugLogSharePolicyTest` (confirm/
   cancel checkbox transitions and combined warning), `settings/TuningSettingsTest`
   (preset/reset catalog, clipboard_suggestions exclusion, event lines/metrics).
-- Tool: `python3 tools/pull_debug_logs.py --self-test` and
-  `python3 tools/analyze_debug_logs.py --self-test`; `tools/LogDecrypt.java`
-  is exercised from `DebugLogCryptoTest` in CI.
+- Tool: `python3 tools/pull_debug_logs.py --self-test`; `tools/LogDecrypt.java`
+  is exercised from `DebugLogCryptoTest` in CI. The log analyzer is Blood code
+  tested by `blood test` and has no Python counterpart.

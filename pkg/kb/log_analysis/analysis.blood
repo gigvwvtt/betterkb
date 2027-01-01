@@ -1,0 +1,204 @@
+namespace kb.log_analysis
+
+// Analysis orchestration: parse header -> normalize event -> filter -> observe
+// per-section accumulators. The dispatcher matches on the typed EventKind, so
+// adding a new structured event only adds an EventKind row, an observe call
+// and (if needed) a section module.
+
+pub struct Analysis {
+    pub filter: Filter,
+    pub overview: OverviewState,
+    pub autocorrect: AutocorrectState,
+    pub settings: SettingsState,
+    pub nextword: NextwordState,
+    pub perf: PerfState,
+    pub errors: ErrorsState,
+    pub anomalies: Vec<AnomalyRecord>,
+    pub last_event_sigs: Map<str, str>,
+}
+
+pub fn new_analysis(filter: Filter) -> Analysis {
+    Analysis {
+        filter: filter,
+        overview: new_overview(),
+        autocorrect: new_autocorrect(),
+        settings: new_settings(),
+        nextword: new_nextword(),
+        perf: new_perf(),
+        errors: new_errors(),
+        anomalies: [],
+        last_event_sigs: Map.new(),
+    }
+}
+
+pub fn analyze_texts(inputs: Vec<LogInput>, filter: Filter) -> Analysis {
+    let a = new_analysis(filter)
+    for input in inputs {
+        add_file(mut a, input.label, input.text)
+    }
+    finalize(mut a)
+    a
+}
+
+pub fn analyze_text(label: str, text: str, filter: Filter) -> Analysis {
+    let inputs: Vec<LogInput> = []
+    inputs.push(LogInput { label: label, text: text })
+    analyze_texts(inputs, filter)
+}
+
+fn line_matches_filter(filter: Filter, line: NormalizedLine, current_session: u64) -> bool {
+    if !filter.since.is_empty() && (line.timestamp.is_empty() || line.timestamp < filter.since) {
+        return false
+    }
+    if !filter.until.is_empty() && (line.timestamp.is_empty() || line.timestamp > filter.until) {
+        return false
+    }
+    if !filter.lang.is_empty() {
+        match line.fields.lookup("lang") {
+            .Some(v) => {
+                if v != filter.lang {
+                    return false
+                }
+            }
+            .None => {},
+        }
+    }
+    if !filter.source.is_empty() && line.source != filter.source {
+        return false
+    }
+    if !filter.gate.is_empty() {
+        match line.fields.lookup("gate") {
+            .Some(v) => {
+                if v != filter.gate {
+                    return false
+                }
+            }
+            .None => {},
+        }
+    }
+    if filter.has_session && current_session != filter.session {
+        return false
+    }
+    true
+}
+
+fn event_signature(fields: Map<str, str>) -> str {
+    let keys = fields.keys()
+    keys.sort()
+    let out = ""
+    for key in keys {
+        out.push(key.clone())
+        out.push("=")
+        out.push(fields.lookup(key) ?? "")
+        out.push("\n")
+    }
+    out
+}
+
+fn only_changed_keep(mut a: Analysis, line: NormalizedLine) -> bool {
+    match line.kind {
+        .SessionStart | .SessionStop | .EngineReady | .Metric | .Blank | .Malformed => return true,
+        _ => {},
+    }
+    let sig = event_signature(line.fields)
+    let key = "${line.source}|${line.event}"
+    match a.last_event_sigs.lookup(key.clone()) {
+        .Some(prev) => {
+            if prev == sig {
+                return false
+            }
+        }
+        .None => {},
+    }
+    a.last_event_sigs.insert(key, sig)
+    true
+}
+
+fn dispatch_event(mut a: Analysis, line: NormalizedLine, obs: LegacyObservation) {
+    match line.kind {
+        .Metric => perf_observe_metric(mut a.perf, line),
+        .AutoDecision => observe_decision(mut a.autocorrect, line),
+        .AutoCalibration => observe_calibration(mut a.autocorrect, line),
+        .UserFixed => observe_user_fixed(mut a.autocorrect, line),
+        .TypingCommit => observe_commit(mut a.autocorrect, line),
+        .CandidateRefresh => {
+            overview_observe_candidate_refresh(mut a.overview, line.clone())
+            nextword_observe_refresh(mut a.nextword, line)
+        }
+        .Q6Load => {
+            nextword_observe_q6_load(mut a.nextword, line.clone())
+            perf_observe_q6(mut a.perf, line)
+        }
+        .Q6Score => {
+            nextword_observe_q6_score(mut a.nextword, line.clone())
+            perf_observe_q6(mut a.perf, line)
+        }
+        .StateChange => settings_state_observe(mut a.settings, line),
+        .UiEvent => settings_ui_observe(mut a.settings, line),
+        .Legacy => perf_observe_legacy(mut a.perf, obs, line),
+        .StructuredOther => perf_observe_structured(mut a.perf, line),
+        _ => {},
+    }
+}
+
+fn add_line(mut a: Analysis, line: NormalizedLine) {
+    match line.kind {
+        .Blank => {
+            overview_note_blank(mut a.overview)
+            return
+        }
+        .Malformed => {
+            overview_note_malformed(mut a.overview, line)
+            return
+        }
+        _ => {},
+    }
+    overview_note_valid(mut a.overview)
+    overview_update_session(mut a.overview, line.clone())
+    if !line_matches_filter(a.filter.clone(), line.clone(), a.overview.current_session) {
+        return
+    }
+    if a.filter.only_changed && !only_changed_keep(mut a, line.clone()) {
+        a.overview.suppressed_unchanged += 1
+        return
+    }
+    let obs = match line.kind {
+        .Legacy => classify_legacy(line.message.clone()),
+        _ => LegacyObservation { event: line.event.clone(), timings: [] },
+    }
+    overview_note_matched(mut a.overview, line.clone())
+    overview_observe_line(mut a.overview, line.clone(), obs.event.clone())
+    let sev = line_severity(line.clone())
+    overview_session_status(mut a.overview, sev.warn, sev.error)
+    observe_errors(mut a.errors, line.clone(), sev)
+    dispatch_event(mut a, line, obs)
+}
+
+pub fn add_file(mut a: Analysis, label: str, text: str) {
+    overview_add_file(mut a.overview, label.clone())
+    let lines = text.lines()
+    let i: u64 = 0
+    while i < lines.len() {
+        let raw = parse_header(lines[i].clone())
+        let line = normalize_line(raw, label.clone(), i + 1)
+        add_line(mut a, line)
+        i += 1
+    }
+}
+
+pub fn finalize(mut a: Analysis) {
+    perf_finalize(mut a.perf)
+    let metric_drops = metric_drop_total(a.perf.metrics.clone())
+    let dropped_total = a.overview.dropped_logs + metric_drops
+    let events = total_count(a.overview.event_counts)
+    a.anomalies = build_anomalies(
+        a.errors.clone(),
+        dropped_total,
+        a.overview.dropped_logs,
+        a.overview.explicit_session_starts,
+        a.overview.lines_valid,
+        events,
+        a.overview.malformed_lines,
+        a.overview.timestamp_regression_count,
+    )
+}

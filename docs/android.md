@@ -39,7 +39,7 @@ debug-настройках есть отправка логов во внешн�
 ```bash
 adb shell am broadcast -a ru.betterkb.mobile.action.EXPORT_DEBUG_LOGS -p ru.betterkb.mobile
 adb pull /sdcard/Android/data/ru.betterkb.mobile/files/debug-logs betterkb-logs-export
-python3 tools/analyze_debug_logs.py --input betterkb-logs-export
+./build/betterkb analyze-logs betterkb-logs-export
 ```
 
 Приёмник экспорта есть только в debug-манифесте (`src/debug`). Полный формат

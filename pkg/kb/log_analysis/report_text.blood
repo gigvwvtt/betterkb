@@ -1,0 +1,43 @@
+namespace kb.log_analysis
+
+// Human report: compact header plus the selected section renderers. Section
+// selection uses the shared SECTION_NAMES registry, so adding a section needs
+// one module renderer and one match arm here.
+
+pub fn report_text(a: Analysis, sections: Vec<str>, top: u64) -> str {
+    let limit = if top == 0 { 1 } else { top }
+    let o = a.overview.clone()
+    let out = "betterkb log analysis\n"
+    out.push("inputs: ${o.input_files.len()} file(s)")
+    let fi: u64 = 0
+    while fi < o.input_files.len() {
+        out.push(" ${o.input_files[fi]}")
+        fi += 1
+    }
+    out.push("\n")
+    if o.first_ts.is_empty() {
+        out.push("time: (none)\n")
+    } else {
+        out.push("time: ${o.first_ts} .. ${o.last_ts}\n")
+    }
+    out.push("lines: scanned=${o.lines_scanned} valid=${o.lines_valid} matched=${o.lines_matched} malformed=${o.malformed_lines} blank=${o.blank_lines} suppressed=${o.suppressed_unchanged}\n")
+    out.push("sessions=${o.sessions.len()} builds=${o.build_counts.keys().len()} themes=${o.theme_counts.keys().len()} languages=${o.language_counts.keys().len()} anomalies=${a.anomalies.len()}\n")
+    let i: u64 = 0
+    while i < SECTION_NAMES.len() {
+        let sec = SECTION_NAMES[i].clone()
+        if want_section(sections.clone(), sec.clone()) {
+            out.push("\n[${section_title(sec.clone())}]\n")
+            match sec {
+                "overview" => out.push(overview_text(a.clone(), limit)),
+                "autocorrect" => out.push(autocorrect_text(a.autocorrect.clone(), limit)),
+                "settings" => out.push(settings_text(a.settings.clone(), limit)),
+                "nextword" => out.push(nextword_text(a.nextword.clone(), limit)),
+                "perf" => out.push(perf_text(a.perf.clone(), limit)),
+                "errors" => out.push(errors_text(a.errors.clone(), limit)),
+                _ => {},
+            }
+        }
+        i += 1
+    }
+    out
+}

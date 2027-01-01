@@ -1,0 +1,267 @@
+namespace kb.log_analysis
+
+// Pure extraction for legacy freeform perf/gesture lines. The first token
+// (before `=`) selects a match arm; helpers extract timings without touching
+// analyzer state.
+
+pub struct TimingPoint {
+    pub name: str,
+    pub unit: str,
+    pub value: u64,
+}
+
+pub struct LegacyObservation {
+    pub event: str,
+    pub timings: Vec<TimingPoint>,
+}
+
+fn obs0(name: str) -> LegacyObservation {
+    LegacyObservation { event: name, timings: [] }
+}
+
+fn push_opt_timing(mut out: Vec<TimingPoint>, name: str, value: Option<u64>) {
+    match value {
+        .Some(v) => out.push(TimingPoint { name: name, unit: "ms", value: v }),
+        .None => {},
+    }
+}
+
+fn obs1(name: str, t1: str, v1: Option<u64>) -> LegacyObservation {
+    let timings: Vec<TimingPoint> = []
+    push_opt_timing(mut timings, t1, v1)
+    LegacyObservation { event: name, timings: timings }
+}
+
+fn obs2(name: str, t1: str, v1: Option<u64>, t2: str, v2: Option<u64>) -> LegacyObservation {
+    let timings: Vec<TimingPoint> = []
+    push_opt_timing(mut timings, t1, v1)
+    push_opt_timing(mut timings, t2, v2)
+    LegacyObservation { event: name, timings: timings }
+}
+
+fn obs3(name: str, t1: str, v1: Option<u64>, t2: str, v2: Option<u64>, t3: str, v3: Option<u64>) -> LegacyObservation {
+    let timings: Vec<TimingPoint> = []
+    push_opt_timing(mut timings, t1, v1)
+    push_opt_timing(mut timings, t2, v2)
+    push_opt_timing(mut timings, t3, v3)
+    LegacyObservation { event: name, timings: timings }
+}
+
+fn is_digits(s: str) -> bool {
+    if s.is_empty() {
+        return false
+    }
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        if b < 48u8 || b > 57u8 {
+            return false
+        }
+        i += 1
+    }
+    true
+}
+
+fn parse_ms_token(token: str) -> Option<u64> {
+    if !token.ends_with("ms") || token.len() <= 2 {
+        return .None
+    }
+    let raw = token[0..token.len() - 2].clone()
+    if !is_digits(raw.clone()) {
+        return .None
+    }
+    .Some(parse_u64_or(raw, 0))
+}
+
+fn parse_number_token(token: str) -> Option<u64> {
+    let raw = if token.ends_with("ms") && token.len() > 2 {
+        token[0..token.len() - 2].clone()
+    } else {
+        token.clone()
+    }
+    if !is_digits(raw.clone()) {
+        return .None
+    }
+    .Some(parse_u64_or(raw, 0))
+}
+
+fn ms_at(tokens: Vec<str>, idx: u64) -> Option<u64> {
+    if idx >= tokens.len() {
+        return .None
+    }
+    parse_ms_token(tokens[idx].clone())
+}
+
+fn first_ms(tokens: Vec<str>) -> Option<u64> {
+    let i: u64 = 0
+    while i < tokens.len() {
+        match parse_ms_token(tokens[i].clone()) {
+            .Some(v) => return .Some(v),
+            .None => i += 1,
+        }
+    }
+    .None
+}
+
+fn prefix_value(tokens: Vec<str>, prefix: str) -> Option<u64> {
+    let i: u64 = 0
+    while i < tokens.len() {
+        let token = tokens[i].clone()
+        if token.starts_with(prefix.clone()) {
+            return parse_number_token(token[prefix.len()..].clone())
+        }
+        i += 1
+    }
+    .None
+}
+
+fn prefix_text(tokens: Vec<str>, prefix: str) -> str {
+    let i: u64 = 0
+    while i < tokens.len() {
+        let token = tokens[i].clone()
+        if token.starts_with(prefix.clone()) {
+            return token[prefix.len()..].clone()
+        }
+        i += 1
+    }
+    ""
+}
+
+fn token_head(t0: str) -> str {
+    match t0.find("=") {
+        .Some(i) => t0[0..i].clone(),
+        .None => t0,
+    }
+}
+
+fn token_or_empty(tokens: Vec<str>, idx: u64) -> str {
+    if idx < tokens.len() {
+        return tokens[idx].clone()
+    }
+    ""
+}
+
+fn ok_swipe_variant(tokens: Vec<str>, key: str, ok: str, miss: str) -> str {
+    let v = prefix_text(tokens, key)
+    if v == "true" {
+        return ok
+    }
+    miss
+}
+
+fn classify_two_finger(tokens: Vec<str>) -> LegacyObservation {
+    let second = token_or_empty(tokens.clone(), 1)
+    if second.starts_with("action=") {
+        let action = kb.text.lower(second[7..].clone())
+        return obs1("gesture.two_finger.action.${action}", "two_finger_duration_ms", prefix_value(tokens, "dur="))
+    }
+    match second {
+        "recovered" => obs0("gesture.two_finger.recovered"),
+        "tap" | "shift" | "caps" | "hide" => obs1("gesture.two_finger.cmd.${second}", "two_finger_cmd_ms", first_ms(tokens)),
+        _ => obs0("other"),
+    }
+}
+
+fn classify_swipe(tokens: Vec<str>) -> LegacyObservation {
+    let second = token_or_empty(tokens.clone(), 1)
+    match second {
+        "match" => obs1(
+            ok_swipe_variant(tokens.clone(), "ok=", "gesture.swipe.match.ok", "gesture.swipe.match.miss"),
+            "swipe_match_ms",
+            first_ms(tokens),
+        ),
+        _ => {
+            if !second.starts_with("trace=") {
+                return obs0("other")
+            }
+            let event = ok_swipe_variant(tokens.clone(), "done=", "gesture.swipe.ok", "gesture.swipe.miss")
+            obs2(event, "swipe_ms", first_ms(tokens.clone()), "swipe_duration_ms", prefix_value(tokens, "dur="))
+        },
+    }
+}
+
+fn classify_hold(tokens: Vec<str>) -> LegacyObservation {
+    let second = token_or_empty(tokens.clone(), 1)
+    match second {
+        "panel" => obs0("gesture.hold_panel"),
+        "pick" => {
+            let punct = prefix_text(tokens, "punct=")
+            match punct {
+                "true" => obs0("gesture.hold_pick.punct"),
+                _ => obs0("gesture.hold_pick.accent"),
+            }
+        },
+        _ => obs0("other"),
+    }
+}
+
+fn classify_candidates(tokens: Vec<str>) -> LegacyObservation {
+    let second = token_or_empty(tokens.clone(), 1)
+    if second.starts_with("bg=") {
+        return obs2("legacy_refresh", "candidates_bg_ms", prefix_value(tokens.clone(), "bg="), "candidates_refresh_ms", prefix_value(tokens, "refresh="))
+    }
+    match second {
+        "expand" => obs1("expand", "candidates_expand_ms", ms_at(tokens, 2)),
+        _ => obs0("other"),
+    }
+}
+
+/// Classify one legacy message into an event name and zero or more timings.
+pub fn classify_legacy(message: str) -> LegacyObservation {
+    let tokens = kb.text.split_ws(message.clone())
+    if tokens.is_empty() {
+        return obs0("other")
+    }
+    let t0 = tokens[0].clone()
+    let head = token_head(t0.clone())
+    match head {
+        "refresh" => obs1("refresh", "refresh_ms", ms_at(tokens, 3)),
+        "refreshFast" => obs1("refresh_fast", "refresh_fast_ms", ms_at(tokens, 3)),
+        "saveState" => obs1("save_state", "save_state_ms", ms_at(tokens, 3)),
+        "draw" => obs1("draw", "draw_ms", ms_at(tokens, 2)),
+        "afterChange" => obs1("after_change", "after_change_ms", ms_at(tokens, 1)),
+        "engine" => obs3(
+            "init",
+            "engine_init_native_ms",
+            prefix_value(tokens.clone(), "native="),
+            "engine_init_state_ms",
+            prefix_value(tokens.clone(), "state="),
+            "engine_init_refresh_ms",
+            prefix_value(tokens, "refresh="),
+        ),
+        "EngineHolder" => obs1("cold_open", "engine_cold_open_ms", ms_at(tokens, 2)),
+        "engine.tap" | "engine.slideTap" => obs2(
+            "tap",
+            "engine_tap_native_ms",
+            prefix_value(tokens.clone(), "native="),
+            "engine_tap_act_ms",
+            prefix_value(tokens, "act="),
+        ),
+        "candidates" => classify_candidates(tokens),
+        "tap" => obs1("tap", "tap_ms", first_ms(tokens)),
+        "sideDelete" => obs1("side_delete", "side_delete_ms", first_ms(tokens)),
+        "twoFinger" => classify_two_finger(tokens),
+        "twoFingerStart" => obs0("gesture.two_finger.start"),
+        "swipe" => classify_swipe(tokens),
+        "flick" => obs2("gesture.flick", "flick_ms", first_ms(tokens.clone()), "flick_duration_ms", prefix_value(tokens, "dur=")),
+        "hold" => classify_hold(tokens),
+        "magic" => obs0("panel.quick_actions.open"),
+        "space" => obs0("panel.space_menu.open"),
+        "candFlick" => obs0("gesture.candidate_flick"),
+        "punctFlick" => obs0("symbol.punct_flick"),
+        "slide" => obs0("gesture.slide"),
+        "tapDrop" => obs0("tap.drop"),
+        "oneHanded" => obs0("ui.one_handed"),
+        "keyboard" => obs0("ui.keyboard_ready"),
+        "quickAction" => obs0("action.quick"),
+        "action" => obs0("ui.action"),
+        "candidate" => match token_or_empty(tokens, 1).clone() {
+            "popover" => obs0("candidate.popover"),
+            "forgotten" => obs0("candidate.forgotten"),
+            _ => obs0("other"),
+        },
+        "context" => obs0("context_fix.accepted"),
+        "touchIgnored" => obs0("touch.ignored_not_ready"),
+        _ => obs0("other"),
+    }
+}

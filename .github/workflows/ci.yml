@@ -84,7 +84,6 @@ jobs:
           python3 tools/phone_e2e.py --self-test
           python3 tools/maestro_e2e.py --self-test
           python3 tools/pull_debug_logs.py --self-test
-          python3 tools/analyze_debug_logs.py --self-test
           python3 tools/gen_morphology_data.py --self-test
 
       - name: Verify open morphology data manifest

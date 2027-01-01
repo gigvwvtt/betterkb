@@ -1,0 +1,100 @@
+namespace betterkb
+
+// CLI tests for the Blood debug-log analyzer using synthetic logs and MemFs.
+
+fn cli_log() -> str {
+    let s = ""
+    s.push("2027-01-01 10:00:00.000 I/betterkb.session: session.start timestamp=1 version=\"0.1.0\" build=1 model=\"Synthetic\" api=35 lang=\"en-US\" ui_lang=\"ru\" theme=\"fresh\" layout=\"XXL\" boxed_keys=false\n")
+    s.push("2027-01-01 10:00:00.100 D/betterkb.core: lvl=debug src=autocorrect ev=calibration lang=\"ru\" typed=\"tst\" cand=\"test\" evidence=0.9 confidence=0.8 margin=0.1 accepted=true\n")
+    s.push("2027-01-01 10:00:00.200 D/betterkb.core: lvl=debug src=autocorrect ev=decision lang=\"ru\" typed=\"tst\" known=false typed_count=0 maxd=1 cand=\"test\" cand_count=12 cost=6 accepted=true gate=\"fuzzy\" blocked=0\n")
+    s.push("2027-01-01 10:00:00.300 D/betterkb.perf: refresh 100 chars 40ms\n")
+    s.push("2027-01-01 10:00:00.400 D/betterkb.perf: draw 100x200 8ms\n")
+    s
+}
+
+test "analyze-logs CLI writes text and JSON reports from a file" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all("/logs")?
+        std.sys.Fs.write("/logs/merged.log", std.bytes.of_str(cli_log()))?
+        let args: Vec<str> = []
+        args.push("analyze-logs")
+        args.push("--input")
+        args.push("/logs/merged.log")
+        args.push("--section")
+        args.push("autocorrect,overview")
+        args.push("--json")
+        args.push("/logs/out.json")
+        args.push("--report-out")
+        args.push("/logs/out.txt")
+        args.push("--top")
+        args.push("3")
+        let rc = cmd_analyze_logs(args, 0)?
+        assert rc == 0
+        let stdout = std.sys.Stdio.Capture.stdout_text()?
+        assert stdout.contains("[autocorrect]")
+        assert stdout.contains("[summary]")
+        assert !stdout.contains("[perf]")
+        assert stdout.contains("tst -> test")
+        let report = std.sys.Fs.read_text("/logs/out.txt")?
+        assert report.contains("[autocorrect]")
+        let payload = std.sys.Fs.read_text("/logs/out.json")?
+        assert payload.contains("\"schema\":\"betterkb.logs.analysis.v1\"")
+        assert payload.contains("\"autocorrect\":")
+        assert !payload.contains("\"perf\":")
+        assert payload.contains("\"top\":3")
+    }
+}
+
+test "analyze-logs CLI prints JSON stdout and scans export directories" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all("/export-logs")?
+        std.sys.Fs.write("/export-logs/2027.log", std.bytes.of_str(cli_log()))?
+        std.sys.Fs.write("/export-logs/metrics.txt", std.bytes.of_str("metric name=typing.tap count=4 min=1 max=2 sum=6 avg=1\n"))?
+        let args: Vec<str> = []
+        args.push("analyze-logs")
+        args.push("--json")
+        args.push("-")
+        args.push("--top")
+        args.push("5")
+        args.push("/export-logs")
+        let rc = cmd_analyze_logs(args, 0)?
+        assert rc == 0
+        let payload = std.sys.Stdio.Capture.stdout_text()?
+        assert payload.contains("\"schema\":\"betterkb.logs.analysis.v1\"")
+        assert payload.contains("\"files\":[\"/export-logs/2027.log\",\"/export-logs/metrics.txt\"]")
+        assert payload.contains("\"name\":\"typing.tap\"")
+    }
+}
+
+test "analyze-logs CLI reports errors with nonzero exits" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        let missing: Vec<str> = []
+        missing.push("analyze-logs")
+        missing.push("/missing.log")
+        assert cmd_analyze_logs(missing, 0)? == 2
+        let err = std.sys.Stdio.Capture.stderr_text()?
+        assert err.contains("cannot read input")
+
+        std.sys.Fs.write("/bad.log", std.bytes.of_str("not a log line\n"))?
+        let bad: Vec<str> = []
+        bad.push("analyze-logs")
+        bad.push("/bad.log")
+        assert cmd_analyze_logs(bad, 0)? == 1
+        let err2 = std.sys.Stdio.Capture.stderr_text()?
+        assert err2.contains("no valid log lines")
+
+        let bad_sec: Vec<str> = []
+        bad_sec.push("analyze-logs")
+        bad_sec.push("--section")
+        bad_sec.push("nope")
+        bad_sec.push("/bad.log")
+        assert cmd_analyze_logs(bad_sec, 0)? == 2
+
+        let bad_ts: Vec<str> = []
+        bad_ts.push("analyze-logs")
+        bad_ts.push("--since")
+        bad_ts.push("yesterday")
+        bad_ts.push("/bad.log")
+        assert cmd_analyze_logs(bad_ts, 0)? == 2
+    }
+}

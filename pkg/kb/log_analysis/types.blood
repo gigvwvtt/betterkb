@@ -1,0 +1,94 @@
+namespace kb.log_analysis
+
+// Shared analyzer configuration and small public records. Parser syntax lives
+// in parse.blood, normalized event kinds in normalize.blood, generic
+// aggregation primitives in stats.blood, and one accumulator/renderer module
+// per report section.
+
+pub const SCHEMA: str = "betterkb.logs.analysis.v1"
+pub const GAP_THRESHOLD_MS: u64 = 120000
+pub const MAX_EXAMPLE_CHARS: u64 = 160
+pub const MAX_ERROR_SIGNATURE_CHARS: u64 = 120
+pub const MAX_SLOWEST_SAMPLES: u64 = 24
+pub const MAX_GAP_SAMPLES: u64 = 256
+pub const MAX_REGRESSION_SAMPLES: u64 = 64
+pub const MAX_MALFORMED_SAMPLES: u64 = 8
+pub const MAX_GATE_EXAMPLES: u64 = 2
+
+pub struct Filter {
+    pub since: str,
+    pub until: str,
+    pub lang: str,
+    pub source: str,
+    pub gate: str,
+    pub has_session: bool,
+    pub session: u64,
+    pub only_changed: bool,
+}
+
+pub fn default_filter() -> Filter {
+    Filter {
+        since: "",
+        until: "",
+        lang: "",
+        source: "",
+        gate: "",
+        has_session: false,
+        session: 0,
+        only_changed: false,
+    }
+}
+
+pub struct LogInput {
+    pub label: str,
+    pub text: str,
+}
+
+pub struct AnomalyRecord {
+    pub code: str,
+    pub severity: str,
+    pub detail: str,
+}
+
+pub const SECTION_NAMES: [str; 6] = [
+    "overview",
+    "autocorrect",
+    "settings",
+    "nextword",
+    "perf",
+    "errors",
+]
+
+pub fn section_title(name: str) -> str {
+    match name {
+        "overview" => "summary",
+        "nextword" => "next-word",
+        _ => name,
+    }
+}
+
+pub fn canonical_section(name: str) -> str {
+    let low = kb.text.lower(name.trim().clone())
+    match low {
+        "summary" | "overview" => "overview",
+        "autocorrect" => "autocorrect",
+        "settings" | "ui" => "settings",
+        "next-word" | "nextword" | "next_word" => "nextword",
+        "perf" | "performance" => "perf",
+        "errors" | "error" => "errors",
+        "all" => "all",
+        _ => "",
+    }
+}
+
+pub fn want_section(sections: Vec<str>, name: str) -> bool {
+    if sections.is_empty() {
+        return true
+    }
+    for s in sections {
+        if s == "all" || s == name {
+            return true
+        }
+    }
+    false
+}

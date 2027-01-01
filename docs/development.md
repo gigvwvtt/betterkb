@@ -127,8 +127,10 @@ python3 tools/ci/bench_trend.py --self-test
 python3 tools/ci/bench_gate.py --self-test
 python3 tools/gen_morphology_data.py --self-test
 python3 tools/pull_debug_logs.py --self-test
-python3 tools/analyze_debug_logs.py --self-test
 ```
+
+Анализ debug-логов реализован на Blood (`./build/betterkb analyze-logs`),
+поэтому отдельного Python self-test у него нет; его тесты идут в `blood test`.
 
 Полезные команды Blood 0.0.30:
 
@@ -173,7 +175,7 @@ blood lint
 | `phone_e2e.py` | Обёртка с бэкапом и восстановлением `betterkb_ui.xml` и `state.txt` | `python3 tools/phone_e2e.py --serial <id> --scenario all` |
 | `maestro_e2e.py` | Обёртка Maestro flows для debug APK | `python3 tools/maestro_e2e.py --serial <id> --flow smoke` |
 | `pull_debug_logs.py` | Выгрузка и слияние debug-логов с устройства | `python3 tools/pull_debug_logs.py --serial <id> --out betterkb-logs` |
-| `analyze_debug_logs.py` | Отчёт по merged логам и метрикам, поиск аномалий | `python3 tools/analyze_debug_logs.py --input betterkb-logs/betterkb-perf-merged.log` |
+| `analyze-logs` (Blood CLI) | Отчёт по merged логам и метрикам, фильтры и JSON для агентов | `./build/betterkb analyze-logs betterkb-logs/betterkb-perf-merged.log` |
 
 ## Работа с публичными данными
 

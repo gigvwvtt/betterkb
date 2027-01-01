@@ -1,0 +1,589 @@
+namespace kb.log_analysis
+
+// Overview/summary accumulator: sessions, time range, level/source/event/gate
+// counters, metadata cardinality, gaps/rotations and candidate-refresh rollup.
+
+pub struct SessionRecord {
+    pub index: u64,
+    pub label: str,
+    pub start_ts: str,
+    pub end_ts: str,
+    pub stopped: bool,
+    pub version: str,
+    pub build: str,
+    pub model: str,
+    pub api: str,
+    pub lang: str,
+    pub ui_lang: str,
+    pub theme: str,
+    pub layout: str,
+    pub boxed_keys: str,
+    pub engine_lang: str,
+    pub engine_theme: str,
+    pub engine_layout: str,
+    pub events: u64,
+    pub warnings: u64,
+    pub errors: u64,
+}
+
+pub struct MalformedRecord {
+    pub file: str,
+    pub line: u64,
+    pub example: str,
+}
+
+pub struct GapRecord {
+    pub from: str,
+    pub to: str,
+    pub gap_ms: u64,
+}
+
+pub struct RegressionRecord {
+    pub prev_ts: str,
+    pub ts: str,
+    pub file: str,
+    pub line: u64,
+}
+
+pub struct OverviewState {
+    pub input_files: Vec<str>,
+    pub lines_scanned: u64,
+    pub blank_lines: u64,
+    pub malformed_lines: u64,
+    pub lines_valid: u64,
+    pub lines_matched: u64,
+    pub suppressed_unchanged: u64,
+    pub malformed_samples: Vec<MalformedRecord>,
+    pub first_ts: str,
+    pub last_ts: str,
+    pub levels: Map<str, u64>,
+    pub level_debug: u64,
+    pub level_info: u64,
+    pub level_warn: u64,
+    pub level_error: u64,
+    pub source_counts: Map<str, u64>,
+    pub event_counts: Map<str, u64>,
+    pub gate_counts: Map<str, u64>,
+    pub dropped_logs: u64,
+    pub sessions: Vec<SessionRecord>,
+    pub current_session: u64,
+    pub explicit_session_starts: u64,
+    pub build_counts: Map<str, u64>,
+    pub theme_counts: Map<str, u64>,
+    pub language_counts: Map<str, u64>,
+    pub ui_lang_counts: Map<str, u64>,
+    pub model_counts: Map<str, u64>,
+    pub last_ts_ms: i64,
+    pub have_last_ts: bool,
+    pub gap_count: u64,
+    pub max_gap_ms: u64,
+    pub gaps: Vec<GapRecord>,
+    pub timestamp_regression_count: u64,
+    pub regressions: Vec<RegressionRecord>,
+    pub candidate_refreshes: u64,
+    pub candidate_gate_counts: Map<str, u64>,
+    pub candidate_kind_counts: Map<str, u64>,
+}
+
+pub fn new_session(index: u64, label: str, start_ts: str) -> SessionRecord {
+    SessionRecord {
+        index: index,
+        label: label,
+        start_ts: start_ts,
+        end_ts: "",
+        stopped: false,
+        version: "",
+        build: "",
+        model: "",
+        api: "",
+        lang: "",
+        ui_lang: "",
+        theme: "",
+        layout: "",
+        boxed_keys: "",
+        engine_lang: "",
+        engine_theme: "",
+        engine_layout: "",
+        events: 0,
+        warnings: 0,
+        errors: 0,
+    }
+}
+
+pub fn new_overview() -> OverviewState {
+    OverviewState {
+        input_files: [],
+        lines_scanned: 0,
+        blank_lines: 0,
+        malformed_lines: 0,
+        lines_valid: 0,
+        lines_matched: 0,
+        suppressed_unchanged: 0,
+        malformed_samples: [],
+        first_ts: "",
+        last_ts: "",
+        levels: Map.new(),
+        level_debug: 0,
+        level_info: 0,
+        level_warn: 0,
+        level_error: 0,
+        source_counts: Map.new(),
+        event_counts: Map.new(),
+        gate_counts: Map.new(),
+        dropped_logs: 0,
+        sessions: [],
+        current_session: 0,
+        explicit_session_starts: 0,
+        build_counts: Map.new(),
+        theme_counts: Map.new(),
+        language_counts: Map.new(),
+        ui_lang_counts: Map.new(),
+        model_counts: Map.new(),
+        last_ts_ms: 0,
+        have_last_ts: false,
+        gap_count: 0,
+        max_gap_ms: 0,
+        gaps: [],
+        timestamp_regression_count: 0,
+        regressions: [],
+        candidate_refreshes: 0,
+        candidate_gate_counts: Map.new(),
+        candidate_kind_counts: Map.new(),
+    }
+}
+
+pub fn overview_add_file(mut o: OverviewState, label: str) {
+    o.input_files.push(label)
+}
+
+pub fn overview_note_blank(mut o: OverviewState) {
+    o.lines_scanned += 1
+    o.blank_lines += 1
+}
+
+pub fn overview_note_malformed(mut o: OverviewState, line: NormalizedLine) {
+    o.lines_scanned += 1
+    o.malformed_lines += 1
+    if o.malformed_samples.len() < MAX_MALFORMED_SAMPLES {
+        o.malformed_samples.push(MalformedRecord {
+            file: line.file,
+            line: line.line,
+            example: line.message,
+        })
+    }
+}
+
+pub fn overview_note_valid(mut o: OverviewState) {
+    o.lines_scanned += 1
+    o.lines_valid += 1
+}
+
+fn start_session(mut o: OverviewState, line: NormalizedLine) {
+    o.explicit_session_starts += 1
+    let label_ts = match line.fields.lookup("timestamp") {
+        .Some(v) => v,
+        .None => line.timestamp.clone(),
+    }
+    let label = if label_ts.is_empty() {
+        "session.start".clone()
+    } else {
+        "session.start@${label_ts}"
+    }
+    let s = new_session(o.sessions.len() + 1, label, line.timestamp.clone())
+    s.end_ts = line.timestamp.clone()
+    s.version = fstr(line.fields, "version")
+    s.build = fstr(line.fields, "build")
+    s.model = fstr(line.fields, "model")
+    s.api = fstr(line.fields, "api")
+    s.lang = fstr(line.fields, "lang")
+    s.ui_lang = fstr(line.fields, "ui_lang")
+    s.theme = fstr(line.fields, "theme")
+    s.layout = fstr(line.fields, "layout")
+    s.boxed_keys = fstr(line.fields, "boxed_keys")
+    o.sessions.push(s)
+    o.current_session = o.sessions.len()
+}
+
+fn touch_session_end(mut o: OverviewState, idx: u64, ts: str) {
+    if ts.is_empty() {
+        return
+    }
+    if o.sessions[idx].start_ts.is_empty() {
+        o.sessions[idx].start_ts = ts.clone()
+    }
+    if o.sessions[idx].end_ts.is_empty() || ts > o.sessions[idx].end_ts {
+        o.sessions[idx].end_ts = ts
+    }
+}
+
+pub fn overview_update_session(mut o: OverviewState, line: NormalizedLine) {
+    if line.kind == .SessionStart {
+        start_session(mut o, line)
+        return
+    }
+    if o.current_session == 0 {
+        let s = new_session(o.sessions.len() + 1, "implicit", line.timestamp.clone())
+        s.end_ts = line.timestamp.clone()
+        o.sessions.push(s)
+        o.current_session = o.sessions.len()
+    }
+    let idx = o.current_session - 1
+    touch_session_end(mut o, idx, line.timestamp.clone())
+    match line.kind {
+        .SessionStop => o.sessions[idx].stopped = true,
+        .EngineReady => {
+            o.sessions[idx].engine_lang = fstr(line.fields, "lang")
+            o.sessions[idx].engine_theme = fstr(line.fields, "theme")
+            o.sessions[idx].engine_layout = fstr(line.fields, "layout")
+        }
+        _ => {},
+    }
+}
+
+pub fn overview_observe_candidate_refresh(mut o: OverviewState, line: NormalizedLine) {
+    o.candidate_refreshes += 1
+    bump_count(mut o.candidate_gate_counts, fstr(line.fields, "gate"))
+    bump_count(mut o.candidate_kind_counts, fstr(line.fields, "kind"))
+}
+
+fn push_pad(mut out: str, value: i64, width: u64) {
+    let text = "${value}"
+    let pad = if kb.text.char_count(text.clone()) < width { width - kb.text.char_count(text.clone()) } else { 0 }
+    let i: u64 = 0
+    while i < pad {
+        out.push("0")
+        i += 1
+    }
+    out.push(text)
+}
+
+pub fn format_ms_ts(ms: i64) -> str {
+    let secs = if ms >= 0 { ms / 1000 } else { 0 }
+    let millis = if ms >= 0 { ms % 1000 } else { 0 }
+    let days = secs / 86400
+    let rem = secs % 86400
+    let hour = rem / 3600
+    let minute = (rem % 3600) / 60
+    let second = rem % 60
+    let z = days + 719468
+    let era = z / 146097
+    let doe = z - era * 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let y = yoe + era * 400
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let d = doy - (153 * mp + 2) / 5 + 1
+    let m = if mp < 10 { mp + 3 } else { mp - 9 }
+    let year = if m <= 2 { y + 1 } else { y }
+    let out = ""
+    push_pad(mut out, year, 4)
+    out.push("-")
+    push_pad(mut out, m, 2)
+    out.push("-")
+    push_pad(mut out, d, 2)
+    out.push(" ")
+    push_pad(mut out, hour, 2)
+    out.push(":")
+    push_pad(mut out, minute, 2)
+    out.push(":")
+    push_pad(mut out, second, 2)
+    out.push(".")
+    push_pad(mut out, millis, 3)
+    out
+}
+
+fn note_time(mut o: OverviewState, line: NormalizedLine) {
+    if line.timestamp.is_empty() {
+        return
+    }
+    if o.first_ts.is_empty() {
+        o.first_ts = line.timestamp.clone()
+    }
+    if o.last_ts.is_empty() || line.timestamp > o.last_ts {
+        o.last_ts = line.timestamp.clone()
+    }
+    let tms = ts_millis(line.timestamp.clone())
+    if tms < 0 {
+        return
+    }
+    if o.have_last_ts {
+        let delta = tms - o.last_ts_ms
+        if delta < 0 {
+            o.timestamp_regression_count += 1
+            if o.regressions.len() < MAX_REGRESSION_SAMPLES {
+                o.regressions.push(RegressionRecord {
+                    prev_ts: format_ms_ts(o.last_ts_ms),
+                    ts: line.timestamp,
+                    file: line.file,
+                    line: line.line,
+                })
+            }
+        } else if delta >= GAP_THRESHOLD_MS.to_i64() {
+            let gap_ms = delta.to_u64()
+            o.gap_count += 1
+            if gap_ms > o.max_gap_ms {
+                o.max_gap_ms = gap_ms
+            }
+            if o.gaps.len() < MAX_GAP_SAMPLES {
+                o.gaps.push(GapRecord {
+                    from: format_ms_ts(o.last_ts_ms),
+                    to: line.timestamp,
+                    gap_ms: gap_ms,
+                })
+            }
+        }
+    }
+    o.last_ts_ms = tms
+    o.have_last_ts = true
+}
+
+pub fn overview_note_matched(mut o: OverviewState, line: NormalizedLine) {
+    o.lines_matched += 1
+    note_time(mut o, line)
+}
+
+pub fn overview_session_status(mut o: OverviewState, warn: bool, error: bool) {
+    if o.current_session == 0 {
+        return
+    }
+    let idx = o.current_session - 1
+    if warn {
+        o.sessions[idx].warnings += 1
+    }
+    if error {
+        o.sessions[idx].errors += 1
+    }
+}
+
+pub fn overview_observe_line(mut o: OverviewState, line: NormalizedLine, event: str) {
+    if o.current_session == 0 {
+        return
+    }
+    let idx = o.current_session - 1
+    o.sessions[idx].events += 1
+    bump_count(mut o.source_counts, line.source.clone())
+    bump_count(mut o.event_counts, "${line.source}.${event}")
+    bump_count(mut o.gate_counts, fstr(line.fields, "gate"))
+    match line.level.clone() {
+        "debug" => {
+            o.level_debug += 1
+            bump_count(mut o.levels, "debug")
+        }
+        "info" => {
+            o.level_info += 1
+            bump_count(mut o.levels, "info")
+        }
+        "warn" => {
+            o.level_warn += 1
+            bump_count(mut o.levels, "warn")
+        }
+        "error" => {
+            o.level_error += 1
+            bump_count(mut o.levels, "error")
+        }
+        _ => {},
+    }
+    bump_count(mut o.language_counts, fstr(line.fields, "lang"))
+    bump_count(mut o.ui_lang_counts, fstr(line.fields, "ui_lang"))
+    bump_count(mut o.theme_counts, fstr(line.fields, "theme"))
+    let version = fstr(line.fields, "version")
+    let build = fstr(line.fields, "build")
+    if !version.is_empty() {
+        let label = if build.is_empty() { version } else { "${version}/${build}" }
+        bump_count(mut o.build_counts, label)
+    }
+    bump_count(mut o.model_counts, fstr(line.fields, "model"))
+    match event {
+        "dropped" => {
+            let count = fu64(line.fields, "count")
+            o.dropped_logs += if count > 0 { count } else { 1 }
+        }
+        _ => {},
+    }
+}
+
+pub fn overview_text(a: Analysis, limit: u64) -> str {
+    let o = a.overview.clone()
+    let out = ""
+    out.push("  levels: debug=${o.level_debug} info=${o.level_info} warn=${o.level_warn} error=${o.level_error}\n")
+    out.push("  counts: events=${total_count(o.event_counts)} sessions=${o.sessions.len()} warnings=${a.errors.warning_count} errors=${a.errors.error_count} fatal_crashes=${a.errors.fatal_crashes} dropped_logs=${o.dropped_logs} gaps=${o.gap_count} regressions=${o.timestamp_regression_count}\n")
+    out.push("  builds: ${format_count_map(o.build_counts, limit)}\n")
+    out.push("  themes: ${format_count_map(o.theme_counts, limit)}\n")
+    out.push("  languages: ${format_count_map(o.language_counts, limit)}\n")
+    out.push("  ui_langs: ${format_count_map(o.ui_lang_counts, limit)}\n")
+    out.push("  models: ${format_count_map(o.model_counts, limit)}\n")
+    out.push("  sources: ${format_count_map(o.source_counts, limit)}\n")
+    out.push("  gates: ${format_count_map(o.gate_counts, limit)}\n")
+    out.push("  candidate_refresh: total=${o.candidate_refreshes} gates=${format_count_map(o.candidate_gate_counts, limit)} kinds=${format_count_map(o.candidate_kind_counts, limit)}\n")
+    out.push("  events (top ${limit}):\n")
+    for item in top_counts(o.event_counts, limit) {
+        out.push("    ${pad(item.name, 34)} ${item.count}\n")
+    }
+    out.push("  sessions:\n")
+    let si: u64 = 0
+    while si < o.sessions.len() {
+        let s = o.sessions[si].clone()
+        out.push("    #${s.index} ${s.label} start=${s.start_ts} end=${s.end_ts} stopped=${s.stopped} version=${s.version} build=${s.build} lang=${s.lang}/${s.ui_lang} theme=${s.theme} layout=${s.layout} model=${s.model} events=${s.events} warn=${s.warnings} err=${s.errors}\n")
+        si += 1
+    }
+    out.push("  gaps: count=${o.gap_count} max_ms=${o.max_gap_ms}\n")
+    let sorted_gaps = o.gaps.clone()
+    sorted_gaps.sort_by { g1, g2 =>
+        if g1.gap_ms != g2.gap_ms {
+            if g1.gap_ms > g2.gap_ms { .Less } else { .Greater }
+        } else {
+            std.text.cmp(g1.from, g2.from)
+        }
+    }
+    let gi: u64 = 0
+    while gi < sorted_gaps.len() && gi < limit {
+        let g = sorted_gaps[gi].clone()
+        out.push("    gap ${g.gap_ms}ms ${g.from} -> ${g.to}\n")
+        gi += 1
+    }
+    out.push("  rotations: files=${o.input_files.len()} timestamp_regressions=${o.timestamp_regression_count}\n")
+    let ri: u64 = 0
+    while ri < o.regressions.len() && ri < limit {
+        let r = o.regressions[ri].clone()
+        out.push("    regression ${r.prev_ts} -> ${r.ts} at ${r.file}:${r.line}\n")
+        ri += 1
+    }
+    out.push("  anomalies (${a.anomalies.len()}):\n")
+    if a.anomalies.is_empty() {
+        out.push("    none\n")
+    }
+    for an in a.anomalies {
+        out.push("    - [${an.severity}] ${an.code}: ${an.detail}\n")
+    }
+    out
+}
+
+fn write_sessions_json(mut w: std.json.Writer, sessions: Vec<SessionRecord>) {
+    w.key("sessions")
+    w.begin_array()
+    for s in sessions {
+        w.begin_object()
+        w.field_u64("index", s.index)
+        w.field_str("label", s.label)
+        w.field_str("start", s.start_ts)
+        w.field_str("end", s.end_ts)
+        w.field_bool("stopped", s.stopped)
+        w.field_str("version", s.version)
+        w.field_str("build", s.build)
+        w.field_str("model", s.model)
+        w.field_str("api", s.api)
+        w.field_str("lang", s.lang)
+        w.field_str("ui_lang", s.ui_lang)
+        w.field_str("theme", s.theme)
+        w.field_str("layout", s.layout)
+        w.field_str("boxed_keys", s.boxed_keys)
+        w.field_str("engine_lang", s.engine_lang)
+        w.field_str("engine_theme", s.engine_theme)
+        w.field_str("engine_layout", s.engine_layout)
+        w.field_u64("events", s.events)
+        w.field_u64("warnings", s.warnings)
+        w.field_u64("errors", s.errors)
+        w.end_object()
+    }
+    w.end_array()
+}
+
+pub fn overview_json(mut w: std.json.Writer, a: Analysis, limit: u64) {
+    let o = a.overview.clone()
+    w.begin_object()
+    w.key("time")
+    w.begin_object()
+    w.field_str("first", o.first_ts)
+    w.field_str("last", o.last_ts)
+    w.field_u64("gap_threshold_ms", GAP_THRESHOLD_MS)
+    w.end_object()
+    w.key("levels")
+    w.begin_object()
+    w.field_u64("debug", o.level_debug)
+    w.field_u64("info", o.level_info)
+    w.field_u64("warn", o.level_warn)
+    w.field_u64("error", o.level_error)
+    w.end_object()
+    w.key("counts")
+    w.begin_object()
+    w.field_u64("events", total_count(o.event_counts))
+    w.field_u64("sessions", o.sessions.len())
+    w.field_u64("warnings", a.errors.warning_count)
+    w.field_u64("errors", a.errors.error_count)
+    w.field_u64("fatal_crashes", a.errors.fatal_crashes)
+    w.field_u64("dropped_logs", o.dropped_logs)
+    w.field_u64("anomalies", a.anomalies.len())
+    w.end_object()
+    write_sessions_json(mut w, o.sessions.clone())
+    json_count_map(mut w, "builds", o.build_counts)
+    json_count_map(mut w, "themes", o.theme_counts)
+    json_count_map(mut w, "languages", o.language_counts)
+    json_count_map(mut w, "ui_langs", o.ui_lang_counts)
+    json_count_map(mut w, "models", o.model_counts)
+    json_count_map(mut w, "sources", o.source_counts)
+    json_count_map(mut w, "events", o.event_counts)
+    json_count_map(mut w, "gates", o.gate_counts)
+    w.key("candidate_refresh")
+    w.begin_object()
+    w.field_u64("total", o.candidate_refreshes)
+    json_count_map(mut w, "gates", o.candidate_gate_counts)
+    json_count_map(mut w, "kinds", o.candidate_kind_counts)
+    w.end_object()
+    w.key("gaps")
+    w.begin_object()
+    w.field_u64("count", o.gap_count)
+    w.field_u64("max_gap_ms", o.max_gap_ms)
+    let sorted_gaps = o.gaps.clone()
+    sorted_gaps.sort_by { g1, g2 =>
+        if g1.gap_ms != g2.gap_ms {
+            if g1.gap_ms > g2.gap_ms { .Less } else { .Greater }
+        } else {
+            std.text.cmp(g1.from, g2.from)
+        }
+    }
+    w.key("top")
+    w.begin_array()
+    let gi: u64 = 0
+    while gi < sorted_gaps.len() && gi < limit {
+        let g = sorted_gaps[gi].clone()
+        w.begin_object()
+        w.field_str("from", g.from)
+        w.field_str("to", g.to)
+        w.field_u64("gap_ms", g.gap_ms)
+        w.end_object()
+        gi += 1
+    }
+    w.end_array()
+    w.end_object()
+    w.key("rotations")
+    w.begin_object()
+    w.field_u64("files", o.input_files.len())
+    w.field_u64("boundaries", if o.input_files.len() > 1 { o.input_files.len() - 1 } else { 0 })
+    w.field_u64("timestamp_regressions", o.timestamp_regression_count)
+    w.key("regression_samples")
+    w.begin_array()
+    let ri: u64 = 0
+    while ri < o.regressions.len() && ri < limit {
+        let r = o.regressions[ri].clone()
+        w.begin_object()
+        w.field_str("prev_ts", r.prev_ts)
+        w.field_str("ts", r.ts)
+        w.field_str("file", r.file)
+        w.field_u64("line", r.line)
+        w.end_object()
+        ri += 1
+    }
+    w.end_array()
+    w.end_object()
+    w.key("anomalies")
+    w.begin_array()
+    for an in a.anomalies {
+        w.begin_object()
+        w.field_str("code", an.code)
+        w.field_str("severity", an.severity)
+        w.field_str("detail", an.detail)
+        w.end_object()
+    }
+    w.end_array()
+    w.end_object()
+}
