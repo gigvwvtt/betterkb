@@ -2,6 +2,33 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <application>
+        <!-- Debug-only Settings redesign variant A ("DeepSeek+"). Launcher icon
+             labeled "betterkb A" is debug-only; release builds do not include it. -->
+        <activity
+            android:name="ru.betterkb.mobile.settings.variant.SettingsVariantAActivity"
+            android:exported="true"
+            android:label="@string/variant_a_launcher_label"
+            android:theme="@style/VariantATheme"
+            android:windowSoftInputMode="stateHidden|adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <!-- Debug-only Settings redesign variant C ("Hybrid external-user
+             compact") with its own launcher entry. Release builds do not
+             include this activity, its resources or code. -->
+        <activity
+            android:name="ru.betterkb.mobile.settings.variant.SettingsVariantCActivity"
+            android:exported="true"
+            android:label="@string/variant_c_launcher_label"
+            android:theme="@style/variant_c_theme"
+            android:windowSoftInputMode="adjustResize|stateHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
         <!-- Debug-only test playground used by tools/android_e2e.py. It has no
              launcher entry; release builds do not include it. -->
         <activity
@@ -13,6 +40,18 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="betterkb-debug" />
+            </intent-filter>
+        </activity>
+        <!-- Variant B "Muse+" settings redesign: debug-only launcher entry. -->
+        <activity
+            android:name="ru.betterkb.mobile.settings.variant.SettingsVariantBActivity"
+            android:exported="true"
+            android:label="betterkb B"
+            android:theme="@style/variant_b_theme"
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
         <!-- Debug-only FileProvider for sharing a prepared log archive. -->

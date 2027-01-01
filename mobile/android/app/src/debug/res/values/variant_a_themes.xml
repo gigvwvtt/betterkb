@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="VariantATheme" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">#171712</item>
+        <item name="colorOnPrimary">#FFF8EC</item>
+        <item name="colorPrimaryContainer">#E9E1D2</item>
+        <item name="colorOnPrimaryContainer">#171712</item>
+        <item name="colorSecondary">#0E7A6A</item>
+        <item name="colorOnSecondary">#FFF8EC</item>
+        <item name="colorSecondaryContainer">#DCEDE7</item>
+        <item name="colorOnSecondaryContainer">#0B4B41</item>
+        <item name="colorTertiary">#D94C20</item>
+        <item name="colorOnTertiary">#FFF8EC</item>
+        <item name="colorSurface">#F2EDE2</item>
+        <item name="colorOnSurface">#171712</item>
+        <item name="colorSurfaceVariant">#FAF6EC</item>
+        <item name="colorOnSurfaceVariant">#6D685B</item>
+        <item name="colorOutline">#8C8678</item>
+        <item name="colorOutlineVariant">#D8D0C0</item>
+        <item name="colorSurfaceContainerLowest">#FFFDF7</item>
+        <item name="colorSurfaceContainerLow">#FAF6EC</item>
+        <item name="colorSurfaceContainer">#F6F1E6</item>
+        <item name="colorSurfaceContainerHigh">#FAF6EC</item>
+        <item name="colorSurfaceContainerHighest">#FFFDF7</item>
+        <item name="colorSurfaceInverse">#171712</item>
+        <item name="colorOnSurfaceInverse">#FFF8EC</item>
+        <item name="colorControlActivated">#0E7A6A</item>
+        <item name="colorControlNormal">#6D685B</item>
+        <item name="colorAccent">#0E7A6A</item>
+        <item name="android:colorBackground">#F2EDE2</item>
+        <item name="android:colorBackgroundFloating">#FAF6EC</item>
+        <item name="android:textColorPrimary">#171712</item>
+        <item name="android:textColorSecondary">#6D685B</item>
+        <item name="android:textColorHint">#6D685B</item>
+        <item name="android:windowBackground">#F2EDE2</item>
+        <item name="android:statusBarColor">#F2EDE2</item>
+        <item name="android:navigationBarColor">#F2EDE2</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+</resources>
