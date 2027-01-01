@@ -571,8 +571,10 @@ private fun buildPreviewRender(
     height: Float,
 ): PreviewRender {
     val colors = preview.colors
-    val layoutW = preview.layoutWidth.takeIf { it > 0f } ?: 1000f
-    val layoutH = preview.layoutHeight.takeIf { it > 0f } ?: 480f
+    val maxKeyX = preview.keys.maxOfOrNull { it.x + it.w } ?: 0f
+    val maxKeyY = preview.keys.maxOfOrNull { it.y + it.h } ?: 0f
+    val layoutW = maxOf(preview.layoutWidth.takeIf { it > 0f } ?: 1000f, maxKeyX)
+    val layoutH = maxOf(preview.layoutHeight.takeIf { it > 0f } ?: 480f, maxKeyY)
     val scale = minOf(width / layoutW, height / layoutH)
     val offsetX = (width - layoutW * scale) / 2f
     val offsetY = (height - layoutH * scale) / 2f
