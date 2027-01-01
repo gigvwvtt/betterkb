@@ -731,7 +731,7 @@ pub fn tuning_catalog_json() -> str {
         let id = autocorrect_feature_id_at(fi)
         let feature = match parse_autocorrect_feature(id) {
             .Some(v) => v
-            .None => .DeepScan
+            .None => AutocorrectFeature.DeepScan
         }
         let enabled = match get_autocorrect_feature(default_autocorrect_features(), id) {
             .Some(v) => v
