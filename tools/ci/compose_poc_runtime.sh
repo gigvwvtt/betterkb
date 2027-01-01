@@ -221,6 +221,8 @@ hide_keyboard_if_shown() {
 }
 
 smoke_compose() {
+    local scroll_y1=$((screen_h * 52 / 100))
+    local scroll_y2=$((screen_h * 22 / 100))
     adb shell cmd locale set-app-locales "$PKG" --user 0 --locales ru-RU >/dev/null 2>&1 || true
     adb shell am force-stop "$PKG" || true
     sleep 1
@@ -265,7 +267,7 @@ smoke_compose() {
         if [ -n "$switch_coords" ]; then
             break
         fi
-        adb shell input swipe "$swipe_x" "$scroll_wait_y1" "$swipe_x" "$scroll_wait_y2" 240
+        adb shell input swipe "$swipe_x" "$scroll_y1" "$swipe_x" "$scroll_y2" 240
         sleep 0.4
     done
     if [ -z "$switch_coords" ]; then
@@ -296,16 +298,22 @@ smoke_compose() {
     sleep 3
     refresh_dump || true
     check_dump "Свайп-набор" || { echo "[compose-poc] smoke fail=search_results"; return 1; }
-    if check_dump "Темы"; then
+    if check_dump "Профиль тюнинга"; then
         echo "[compose-poc] smoke fail=search_filter"
         return 1
     fi
     tap_text "Очистить поиск" || { echo "[compose-poc] smoke fail=search_clear_button"; return 1; }
     sleep 2
     refresh_dump || true
-    check_dump "Темы" || { echo "[compose-poc] smoke fail=search_clear"; return 1; }
+    check_dump "Поиск настроек" || { echo "[compose-poc] smoke fail=search_clear_placeholder"; return 1; }
+    if check_dump "swipe"; then
+        echo "[compose-poc] smoke fail=search_clear_text"
+        return 1
+    fi
     adb logcat -d -s betterkb.compose:I 2>/dev/null | tr -d '\r' | grep -q 'ev=compose.poc.search len=5' \
         || { echo "[compose-poc] smoke fail=search_event"; return 1; }
+    adb logcat -d -s betterkb.compose:I 2>/dev/null | tr -d '\r' | grep -q 'ev=compose.poc.search len=0 matches=27' \
+        || { echo "[compose-poc] smoke fail=search_clear_event"; return 1; }
     hide_keyboard_if_shown
     echo "[compose-poc] smoke search=ok clear=ok"
 
@@ -316,7 +324,7 @@ smoke_compose() {
             slider_found=1
             break
         fi
-        adb shell input swipe "$swipe_x" "$scroll_wait_y1" "$swipe_x" "$scroll_wait_y2" 220
+        adb shell input swipe "$swipe_x" "$scroll_y1" "$swipe_x" "$scroll_y2" 220
         sleep 0.4
     done
     if [ "$slider_found" -ne 1 ]; then
@@ -344,7 +352,7 @@ smoke_compose() {
             reset_found=1
             break
         fi
-        adb shell input swipe "$swipe_x" "$scroll_wait_y1" "$swipe_x" "$scroll_wait_y2" 220
+        adb shell input swipe "$swipe_x" "$scroll_y1" "$swipe_x" "$scroll_y2" 220
         sleep 0.4
     done
     if [ "$reset_found" -ne 1 ]; then
