@@ -377,6 +377,18 @@ def print_table(scenarios, names=None):
 
 
 def self_test():
+    prev_data = os.environ.get("BETTERKB_DATA")
+    try:
+        os.environ["BETTERKB_DATA"] = "bench-data"
+        assert resolve_data_dir() == os.path.abspath("bench-data")
+        os.environ.pop("BETTERKB_DATA", None)
+        assert os.path.isdir(resolve_data_dir())
+    finally:
+        if prev_data is None:
+            os.environ.pop("BETTERKB_DATA", None)
+        else:
+            os.environ["BETTERKB_DATA"] = prev_data
+
     stats = summarize([0.010, 0.010, 0.011, 0.012, 0.012, 0.012, 0.013])
     assert stats["median_us"] == 12.0, stats
     assert stats["min_us"] == 10.0 and stats["max_us"] == 13.0, stats
