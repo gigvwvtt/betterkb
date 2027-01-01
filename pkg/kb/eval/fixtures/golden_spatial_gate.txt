@@ -11,7 +11,11 @@ spatial	ru	веером	0.22	on	вечером
 spatial	ru	веером	0.22	off	вечером
 spatial	en	helllo	0.22	on	hello
 spatial	en	helllo	0.22	off	hello
-spatial	ru	веером	0.31	on	веером
+spatial	ru	веером	0.31	on	вечером
 spatial	ru	веером	0.31	off	вечером
-spatial	en	helllo	0.31	on	helllo
+spatial	en	helllo	0.31	on	hello
 spatial	en	helllo	0.31	off	hello
+spatial	ru	веером	0.60	on	веером
+spatial	ru	веером	0.60	off	вечером
+spatial	en	helllo	0.60	on	helllo
+spatial	en	helllo	0.60	off	hello

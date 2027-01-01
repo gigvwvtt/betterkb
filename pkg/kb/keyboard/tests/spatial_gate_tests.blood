@@ -32,9 +32,11 @@ test "spatial gate threshold and tap distances follow key geometry" {
     assert spatial_gate_allows_distance(-1.0)
     assert spatial_gate_allows_distance(0.0)
     assert spatial_gate_allows_distance(0.0484)
-    assert spatial_gate_allows_distance(0.0899)
-    assert !spatial_gate_allows_distance(0.09)
-    assert !spatial_gate_allows_distance(0.0961)
+    assert spatial_gate_allows_distance(0.0961)
+    assert spatial_gate_allows_distance(0.292)
+    assert spatial_gate_allows_distance(0.3499)
+    assert !spatial_gate_allows_distance(0.35)
+    assert !spatial_gate_allows_distance(0.36)
 
     provide { std.sys.Host } {
         let k = kb.keyboard.load("data", gate_defaults())?
@@ -63,8 +65,8 @@ test "spatial gate blocks noisy taps and keeps log and history semantics" {
         kb.keyboard.set_incognito(mut k, true)
         kb.keyboard.enable_log(mut k, .Debug, 256)
 
-        // Normalized squared distance 0.35^2 = 0.1225 exceeds 0.09.
-        gate_type_offsets(mut k, "helllo", 0.35, 0.0)
+        // Normalized squared distance 0.60^2 = 0.36 exceeds 0.35.
+        gate_type_offsets(mut k, "helllo", 0.60, 0.0)
         let _ = kb.keyboard.tap_key(mut k, "space")
         assert kb.keyboard.text_of(k) == "helllo "
         assert !k.has_autocorrect
@@ -75,17 +77,19 @@ test "spatial gate blocks noisy taps and keeps log and history semantics" {
         assert k.choices.counts.len() == 0
         assert k.choices.revert.len() == 0
 
-        // Noise 0.22 stays below the threshold: 0.0484 < 0.09.
+        // Noise 0.31 stays below the threshold: 0.0961 < 0.35.
         k.editor.set_text("")
-        gate_type_offsets(mut k, "helllo", 0.22, 0.0)
+        gate_type_offsets(mut k, "helllo", 0.31, 0.0)
         let _ = kb.keyboard.tap_key(mut k, "space")
         assert kb.keyboard.text_of(k) == "hello "
         assert k.has_autocorrect
 
         // Turning the gate off restores the noisy-tap correction.
         k.editor.set_text("")
+        k.word_tap_x.clear()
+        k.word_tap_y.clear()
         k.spatial_gate_enabled = false
-        gate_type_offsets(mut k, "helllo", 0.35, 0.0)
+        gate_type_offsets(mut k, "helllo", 0.60, 0.0)
         let _ = kb.keyboard.tap_key(mut k, "space")
         assert kb.keyboard.text_of(k) == "hello "
         assert k.has_autocorrect
@@ -96,6 +100,36 @@ test "spatial gate blocks noisy taps and keeps log and history semantics" {
         kb.keyboard.insert_text(mut k, "helllo")
         let _ = kb.keyboard.tap_key(mut k, "space")
         assert kb.keyboard.text_of(k) == "hello "
+    }
+}
+
+test "real Redmi tap scatter still autocorrects typos" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data", gate_defaults())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+
+        // Offsets captured from Redmi 23124RA7EO log, word "чтт" -> "что".
+        let _ = kb.keyboard.tap_key_at(mut k, "ч", 0.052027828991413116, 0.18628446757793427)
+        let _ = kb.keyboard.tap_key_at(mut k, "т", 0.024119608104228973, -0.21695926785469055)
+        let _ = kb.keyboard.tap_key_at(mut k, "т", -0.1154203936457634, -0.4547604024410248)
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "что "
+
+        // Same device, word "делвешь" -> "делаешь".
+        k.editor.set_text("")
+        k.word_tap_x.clear()
+        k.word_tap_y.clear()
+        k.previous_word = .None
+        let _ = kb.keyboard.tap_key_at(mut k, "д", -0.3181089162826538, 0.1182338148355484)
+        let _ = kb.keyboard.tap_key_at(mut k, "е", 0.06568130850791931, 0.4010894000530243)
+        let _ = kb.keyboard.tap_key_at(mut k, "л", 0.08733805269002914, 0.16178975999355316)
+        let _ = kb.keyboard.tap_key_at(mut k, "в", 0.4717206656932831, 0.1860264390707016)
+        let _ = kb.keyboard.tap_key_at(mut k, "е", -0.4348561763763428, 0.26409897208213806)
+        let _ = kb.keyboard.tap_key_at(mut k, "ш", -0.40018102526664734, 0.12113714218139648)
+        let _ = kb.keyboard.tap_key_at(mut k, "ь", -0.21947605907917023, -0.29528945684432983)
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "делаешь "
     }
 }
 

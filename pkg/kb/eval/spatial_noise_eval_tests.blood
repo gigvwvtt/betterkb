@@ -1,8 +1,9 @@
 namespace kb.eval
 
 // Deterministic touch-noise sweep over the curated RU/EN corpus. Noise radius
-// is in key spacing units; the spatial gate threshold is 0.09 normalized
-// squared key distance, so 0.22^2 stays allowed and 0.31^2 is rejected.
+// is in key spacing units; the spatial gate threshold is 0.35 normalized
+// squared key distance, so 0.31^2 = 0.0961 stays allowed and 0.60^2 = 0.36 is
+// rejected.
 
 fn sweep_defaults() -> kb.settings.Settings {
     let st = kb.settings.defaults()
@@ -36,11 +37,12 @@ fn sweep_run(mut k: kb.keyboard.Keyboard, cases: Vec<EvalCase>, radius: f64, gat
 
 test "noise offsets are deterministic and keep the requested radius" {
     let levels = noise_levels()
-    assert levels.len() == 4
+    assert levels.len() == 5
     assert levels[0].radius == 0.0
     assert levels[1].radius == 0.13
     assert levels[2].radius == 0.22
     assert levels[3].radius == 0.31
+    assert levels[4].radius == 0.60
     let zero = noise_offset(0.0, 3)
     assert zero.0 == 0.0 && zero.1 == 0.0
     let a = noise_offset(0.22, 0)
@@ -73,7 +75,7 @@ test "touch-noise sweep reports preserve and correction rates for RU and EN" {
             assert off_ru.preserve_rate() == 1.0 && off_en.preserve_rate() == 1.0
             assert off_ru.accurate_rate() >= 0.9 && off_en.accurate_rate() >= 0.9
 
-            if level.radius <= 0.22 {
+            if level.radius <= 0.31 {
                 assert on_ru.corrected == off_ru.corrected
                 assert on_en.corrected == off_en.corrected
                 assert on_ru.kept == off_ru.kept
@@ -82,7 +84,7 @@ test "touch-noise sweep reports preserve and correction rates for RU and EN" {
                 assert on_ru.accurate_rate() >= 0.9 && on_en.accurate_rate() >= 0.9
                 assert on_ru.preserve_rate() == 1.0 && on_en.preserve_rate() == 1.0
             } else {
-                // 0.31^2 = 0.0961 exceeds the 0.09 gate: all edits stay blocked.
+                // 0.60^2 = 0.36 exceeds the 0.35 gate: all edits stay blocked.
                 assert on_ru.corrected == 0 && on_en.corrected == 0
                 assert on_ru.kept == on_ru.positives()
                 assert on_en.kept == on_en.positives()

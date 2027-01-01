@@ -17,6 +17,7 @@ pub fn noise_levels() -> Vec<NoiseLevel> {
         NoiseLevel { label: "0.13", radius: 0.13 },
         NoiseLevel { label: "0.22", radius: 0.22 },
         NoiseLevel { label: "0.31", radius: 0.31 },
+        NoiseLevel { label: "0.60", radius: 0.60 },
     ]
 }
 

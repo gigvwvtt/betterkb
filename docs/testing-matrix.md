@@ -134,7 +134,7 @@ typo corpora, wordlists, gesture traces or GPL fixtures are copied.
 | `autocorrect_corpus.blood`, `autocorrect_scorecard.blood` | Dev RU/EN corpus (curated, logged and synthetic slips, phrase/quote families) and outcome scorecard. |
 | `heldout_corpus.blood` | Held-out RU/EN split from a higher dictionary rank band with separate mutation strides and generated OOV negatives; also parses `pkg/kb/eval/fixtures/replay_traces.tsv`. |
 | `swipe_corpus.blood`, `swipe_scorecard.blood` | Synthetic swipe traces and top-1/top-3/rank/beam scoring over both languages. |
-| `spatial_noise_eval.blood`, `noise_sweep.blood` | Deterministic touch-noise levels (0/0.13/0.22/0.31 key spacing), autocorrect gate cells (gate on/off) and candidate-prefix presence probes over production `tap_key_at`/`refresh_candidates`. |
+| `spatial_noise_eval.blood`, `noise_sweep.blood` | Deterministic touch-noise levels (0/0.13/0.22/0.31/0.60 key spacing), autocorrect gate cells (gate on/off) and candidate-prefix presence probes over production `tap_key_at`/`refresh_candidates`. |
 | `nextword_eval.blood` | Learned next-word ranking scorecard over authored RU/EN pairs. |
 | `unified_scorecard.blood` | One-page text table and `betterkb.eval.unified.v1` JSON with per-language/per-family pass and protection rates. |
 | `timing.blood` | In-process `kb.keyboard.load`/`load_lazy` cold-first/warm-median samples, clearly labelled as load approximations, not IME-window or device numbers. |
@@ -169,9 +169,9 @@ Regression checks in Blood:
 - `heldout_corpus_tests.blood` asserts held-out determinism, target/OOV
   disjointness from the dev corpus, replay trace determinism through
   production swipe, and autocorrect accurate/preserve floors.
-- `noise_sweep_tests.blood` asserts gate monotonicity (unchanged below the
-  threshold, blocked at 0.31), deterministic cells and candidate presence at
-  every level for RU and EN.
+- `noise_sweep_tests.blood` asserts gate behavior against the 0.35 threshold
+  (agrees with gate-off through 0.31 and blocks at 0.60), deterministic cells
+  and candidate presence at every level for RU and EN.
 - `golden_tests.blood` asserts check-vs-update behavior on an in-memory
   filesystem and checks all five golden fixtures against production builders.
 - `unified_scorecard_tests.blood` checks rate/text/JSON formatting and builds a

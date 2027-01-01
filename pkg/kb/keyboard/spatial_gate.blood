@@ -7,11 +7,12 @@ namespace kb.keyboard
 // instead of applying an edit. Text-driven input, paste, swipe and other
 // paths without per-letter tap coordinates bypass the gate.
 //
-// Threshold 0.09 sits in the gap between the 0.22 and 0.31 key-spacing noise
-// levels in the local touch-noise sweep (0.22^2 = 0.0484, 0.31^2 = 0.0961).
-// A non-positive threshold disables the gate.
+// Threshold 0.35 is calibrated against real Redmi thumb taps (typical word
+// averages 0.10-0.17, worst noisy word 0.29, normalized squared key distance)
+// plus the deterministic touch-noise sweep where 0.31^2 = 0.0961 stays allowed
+// and 0.60^2 = 0.36 is rejected. A non-positive threshold disables the gate.
 
-pub const SPATIAL_GATE_MAX_AVG_DIST2: f64 = 0.09
+pub const SPATIAL_GATE_MAX_AVG_DIST2: f64 = 0.35
 
 pub fn spatial_gate_layout_id(k: Keyboard) -> kb.layout.LayoutId {
     match k.lang {

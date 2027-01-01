@@ -73,7 +73,7 @@ The CLI exposes it as:
 ```
 
 The report aggregates autocorrect (dev corpus), swipe (curated + dictionary
-traces), spatial gate sweeps at 0.13/0.22/0.31 key spacing, candidate-prefix
+traces), spatial gate sweeps at 0.13/0.22/0.31/0.60 key spacing, candidate-prefix
 presence across those noise levels, and learned next-word top-1/top-3 per
 language. Rows carry pass and protection rates so over-correction on protected
 inputs is visible next to correction accuracy.
