@@ -234,7 +234,9 @@ public class DebugActivity extends Activity {
             @Override
             public void onThemeChanged(Engine.Theme theme) {
                 if (themeButton != null && theme != null) {
-                    themeButton.setText(getString(R.string.debug_theme_label, theme.name));
+                    String label = keyboardView != null ? keyboardView.themeName() : "";
+                    if (label == null || label.isEmpty()) label = theme.name;
+                    themeButton.setText(getString(R.string.debug_theme_label, label));
                 }
                 updateControlState();
             }
