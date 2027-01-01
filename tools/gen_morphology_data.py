@@ -407,7 +407,7 @@ def parse_aosp_words(gz_path: Path, lang: str) -> dict[str, int]:
                 continue
             word = m.group(1).lower()
             flags = m.group(3)
-            if "shortcut" in flags or "not_a_word" in flags:
+            if "shortcut" in flags or "not_a_word" in flags or "abbreviation" in flags:
                 continue
             if not letter_re.fullmatch(word):
                 continue

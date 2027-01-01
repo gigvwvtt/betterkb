@@ -1,17 +1,14 @@
 # English apostrophe contractions and irregular possessives extracted
 # from pinned AOSP LatinIME and SCOWL public word lists.
 # columns: form
-ab's
 abagail's
 abakan's
 abbe's
 abuja's
-acc's
 accessor's
 adaline's
 adsorbate's
 aegeus's
-afl's
 ag's
 agassiz's
 agger's
@@ -20,7 +17,6 @@ agneta's
 agonism's
 ain't
 akita's
-al's
 albi's
 alina's
 alix's
@@ -28,7 +24,6 @@ alloway's
 almira's
 alphonsus's
 altdorfer's
-ama's
 ambrosi's
 amelie's
 amitie's
@@ -41,15 +36,12 @@ ania's
 anica's
 ankylosaur's
 annalee's
-ansa's
 antiquer's
 antrim's
-ap's
 aper's
 appel's
 appellee's
 applebee's
-apus's
 arapahoe's
 arbil's
 ard's
@@ -58,7 +50,6 @@ aren't
 argus's
 arline's
 arri's
-ars's
 asa's
 aspasia's
 assur's
@@ -67,7 +58,6 @@ aste's
 asur's
 athanasius's
 athene's
-au's
 auberon's
 auguste's
 aurin's
@@ -75,8 +65,6 @@ austenite's
 aviva's
 avrom's
 ayuntamiento's
-b'nai
-ba's
 backscratching's
 bacula's
 baha'i
@@ -84,7 +72,6 @@ bai's
 bailee's
 baily's
 bainite's
-banc's
 banksia's
 baptiste's
 barbe's
@@ -122,7 +109,6 @@ biermer's
 bimah's
 bish's
 biz's
-bk's
 bloomery's
 bo's
 bobrow's
@@ -142,9 +128,7 @@ bouch's
 bourbaki's
 bourguiba's
 bourke's
-bp's
 br'er
-br's
 bracknell's
 brae's
 brahmani's
@@ -172,7 +156,6 @@ burgrave's
 bushmen's
 bushveld's
 buttrick's
-ca's
 caduceus's
 calender's
 caloocan's
@@ -196,10 +179,8 @@ catharina's
 caul's
 cawdrey's
 cay's
-cb's
 cebu's
 celie's
-cfl's
 chancey's
 chanda's
 charlottenburg's
@@ -222,7 +203,6 @@ clemence's
 clemmy's
 clevie's
 cloe's
-cn's
 colleger's
 collin's
 colly's
@@ -234,7 +214,6 @@ consol's
 constancia's
 constantina's
 constantino's
-cont'd
 conveyancer's
 coocoo's
 corene's
@@ -253,13 +232,10 @@ cottier's
 could've
 couldn't
 covenantor's
-cp's
-cr's
 creatine's
 crim's
 crippen's
 crombec's
-cu's
 cul's
 curet's
 curtana's
@@ -286,7 +262,6 @@ damara's
 damiano's
 damion's
 danette's
-dar's
 daria's
 darin's
 dayle's
@@ -352,7 +327,6 @@ e-zine's
 eaglestone's
 eamon's
 earthshaker's
-eb's
 ebb's
 ecole's
 editors'
@@ -369,8 +343,8 @@ en's
 entr'acte
 entr'actes
 eos's
-epa's
 escolar's
+esma's
 esmark's
 essentialist's
 estafette's
@@ -386,14 +360,11 @@ eyer's
 fabe's
 fabry's
 facio's
-fah's
 faller's
 fanni's
 faqir's
 faur's
 faustine's
-fc's
-fda's
 fe's
 feist's
 ferd's
@@ -403,7 +374,6 @@ fernande's
 fernandel's
 ferne's
 ferreira's
-fia's
 fibration's
 fid's
 finlay's
@@ -427,7 +397,6 @@ frigga's
 frow's
 frug's
 frustule's
-ga's
 gaberlunzie's
 gaelan's
 gager's
@@ -546,7 +515,6 @@ how'd
 how'll
 how're
 how've
-howe'er
 howe's
 howey's
 hoylake's
@@ -558,7 +526,6 @@ i'd
 i'll
 i'm
 i've
-ia's
 ian's
 ibo's
 ida's
@@ -573,9 +540,7 @@ ilona's
 ilyssa's
 imagen's
 informatica's
-int'l
 iolanthe's
-ir's
 isa's
 iseult's
 isidro's
@@ -597,6 +562,7 @@ jae's
 janina's
 jap's
 jazmin's
+jedediah's
 jeeper's
 jeffery's
 jeni's
@@ -630,7 +596,7 @@ kathmandu's
 katusha's
 kent's
 ker's
-kex's
+kev's
 kheda's
 kibe's
 kidnaper's
@@ -645,7 +611,6 @@ klie's
 klitschko's
 klumpke's
 knauer's
-ko'd
 koch's
 koinonia's
 koo's
@@ -656,11 +621,9 @@ korsakoff's
 koso's
 kovrov's
 kowalewski's
-kra's
 kreisky's
 kriemhild's
 kristoffer's
-krna's
 kronos's
 kuenning's
 kupffer's
@@ -747,19 +710,15 @@ margarethe's
 mariam's
 marissa's
 marryat's
-mas's
 materialman's
 matthus's
 maun's
 mavin's
 maye's
 mayn't
-mbta's
-mc's
 mcfly's
 mcguinn's
 mcguinty's
-mci's
 megara's
 mei's
 meissen's
@@ -776,6 +735,7 @@ metic's
 metria's
 metrolink's
 mi's
+mic's
 middlesbrough's
 might've
 mightn't
@@ -784,8 +744,6 @@ mischa's
 mishna's
 mitre's
 mizen's
-mla's
-mlb's
 mo's
 moe's
 moly's
@@ -812,6 +770,8 @@ myst's
 nadiya's
 nakamura's
 nan's
+nasa's
+nat's
 natron's
 natterer's
 naturopathy's
@@ -830,7 +790,6 @@ nico's
 nidor's
 niello's
 nim's
-nipa's
 nisse's
 niton's
 nkomo's
@@ -851,9 +810,7 @@ noter's
 noth's
 noumenon's
 numbat's
-nwa's
 nye's
-nyu's
 o'banion
 o'banions
 o'bannon
@@ -1021,8 +978,6 @@ parian's
 passepartout's
 patin's
 patrizio's
-pb's
-pbs's
 pei's
 penderecki's
 pentheus's
@@ -1046,9 +1001,7 @@ piscary's
 pise's
 plage's
 planchet's
-plc's
 plier's
-plo's
 plumbum's
 pluton's
 po's
@@ -1082,6 +1035,7 @@ qat's
 qibla's
 quarrier's
 que's
+quinlan's
 quinquereme's
 qur'an
 qur'anic
@@ -1106,23 +1060,21 @@ raphaela's
 rath's
 rawsthorne's
 rayna's
-rca's
 rea's
 readers'
 readjuster's
 rebbe's
 rebeck's
-rec'd
 reges's
 regula's
 reiner's
 relator's
-res's
 reyna's
 reynold's
 rhiannon's
 rhyolite's
 riannon's
+riccardo's
 rictus's
 rime's
 rimer's
@@ -1163,7 +1115,6 @@ sambur's
 samekh's
 samlet's
 sana'a
-sanaa's
 sangaree's
 sanmicheli's
 sapphira's
@@ -1173,12 +1124,11 @@ saud's
 saveloy's
 sawer's
 sazerac's
+scag's
 scandic's
 scaup's
 schottky's
 schwinger's
-sdp's
-sec'y
 seeress's
 segal's
 segre's
@@ -1218,6 +1168,7 @@ sice's
 sid's
 sider's
 sigfried's
+siggraph's
 silane's
 siller's
 sindbad's
@@ -1227,7 +1178,6 @@ slabber's
 slavonia's
 slavonic's
 smew's
-snk's
 sodalite's
 sogdiana's
 soldan's
@@ -1240,7 +1190,6 @@ sone's
 sou'wester
 sou'westers
 souchong's
-sp's
 spahi's
 sparger's
 sparling's
@@ -1269,7 +1218,6 @@ sunna's
 supe's
 sur's
 surreptitiousness's
-suse's
 swallet's
 swarf's
 sweeting's
@@ -1319,13 +1267,11 @@ thorin's
 thorium's
 throstle's
 thurstan's
-ti's
 tiercel's
 tigon's
 tike's
 tinamou's
 tiro's
-tiv's
 tokamak's
 toke's
 tom-tom's
@@ -1342,7 +1288,6 @@ trinian's
 trocar's
 troubador's
 trueman's
-tsr's
 tun's
 tweezer's
 twi's
@@ -1350,25 +1295,21 @@ two-seater's
 twombly's
 ty's
 tye's
+tyg's
 tzar's
 tzarism's
-uc's
 ufa's
-ufc's
-ugli's
 ula's
 ulrica's
+una's
 upolu's
 ur's
 urd's
 uri's
 urim's
 ursuline's
-ut's
-uta's
 utamaro's
 ute's
-va's
 valaria's
 valdemar's
 valetta's
@@ -1399,12 +1340,8 @@ vivie's
 vol's
 volsung's
 von's
-vw's
-wa's
-wabc's
 wad's
 wagga's
-wal's
 waldenburg's
 wallsend's
 walther's
@@ -1435,7 +1372,6 @@ what'm
 what're
 wheeziness's
 where'd
-where'er
 where'll
 where're
 who'd

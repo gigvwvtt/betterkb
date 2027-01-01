@@ -11,9 +11,9 @@ legacy `data/` dictionaries/models.
 |---|---:|---|
 | `ru_rules.tsv` | 3.5 KB | Authored RU suffix/ending rule table (MIT) |
 | `en_rules.tsv` | 1.2 KB | Authored EN suffix/possessive/contraction rules (MIT) |
-| `ru_lexicon.tsv` | 756 KB | Readable derived RU word/stem table (audit/provenance) |
-| `en_lexicon.tsv` | 266 KB | Readable derived EN word/stem table (audit/provenance) |
-| `ru_lexicon.bin` | 172 KB | Runtime BKMS v1 sorted 32-bit hash filter for RU lex/table |
+| `ru_lexicon.tsv` | 738 KB | Readable derived RU word/stem table (audit/provenance) |
+| `en_lexicon.tsv` | 270 KB | Readable derived EN word/stem table (audit/provenance) |
+| `ru_lexicon.bin` | 168 KB | Runtime BKMS v1 sorted 32-bit hash filter for RU lex/table |
 | `en_lexicon.bin` | 124 KB | Runtime BKMS v1 sorted 32-bit hash filter for EN lex/table |
 | `en_irregular.tsv` | 2.8 KB | Authored irregular EN forms checked against public words |
 | `en_contractions.tsv` | 13 KB | Public apostrophe contractions/irregular possessives |
