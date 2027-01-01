@@ -93,7 +93,7 @@ public class TuningBackendTest {
     }
 
     @Test
-    public void tunerStatusParsesCountersAndEnforcesPrivacyPolicy() {
+    public void tunerStatusParsesCountersAndEnforcesPrivacyPolicy() throws Exception {
         String json = "{\"enabled\":true,\"accepted_corrections\":7,"
                 + "\"manual_picks\":2,\"undos\":1,\"reverts\":1,"
                 + "\"backspaces_after_commit\":3,\"window_signals\":14,"
