@@ -9,7 +9,7 @@ data/public + data/public/q6 + data/open_morphology + open themes/fonts
 assets/data + assets/data/engine_manifest.tsv + assets/licenses
         │
         ▼
-EngineData.ensureForStartup/ensureForLanguage/ensureForEmoji ──► filesDir/engine-data
+EngineData.ensureForStartup/ensureForStartupQ6/ensureForLanguage/ensureForEmoji ──► filesDir/engine-data
         │                                                   (фоновый поток betterkb-init)
         ▼
 EngineHolder (betterkb-init thread, prewarm/whenReady)
@@ -30,18 +30,24 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
 
 - **main (UI)**: отрисовка `KeyboardView`, обработка касаний, разбор состояния
   в `Engine`, экран настроек `SettingsActivity`.
-- **`betterkb-init`**: `EngineHolder.prewarm()` читает подсказки из
+- **`betterkb-init`**: `EngineHolder.prewarm()` запускает предзагрузку
+  native-библиотеки (`NativeEngine.prepare()`), читает подсказки из
   `state.txt` (`language`, `context_model`), затем
-  `EngineData.ensureForStartup()` распаковывает только нужные группы
-  публичных данных (core, morphology, словарь активного языка и Q6 только при
-  включённой `context_model`), создаёт `Engine` и грузит движок через
-  `bkb_open`/`load_lazy`. Приватный debug-профиль не распаковывает публичные
-  данные. `SettingsActivity` и IME не ждут загрузку и не вызывают
-  `EngineData` на main, а получают движок через `whenReady()` (на время
-  загрузки показывается заглушка). Восстановленный fragment настроек не
+  `EngineData.ensureForStartup()` распаковывает только базовые группы
+  публичных данных (core, morphology, словарь активного языка и сохранённого
+  языка состояния), создаёт `Engine` и грузит движок через
+  `bkb_open`/`load_lazy_timed` без Q6. После стартовых настроек `Engine`
+  ставит фоновую задачу `startup_q6`: она копирует Q6 активного языка
+  (`EngineData.ensureForStartupQ6`) и вызывает `bkb_ensure_q6`; генерация
+  сбрасывает устаревшую задачу при смене языка. Приватный debug-профиль не
+  распаковывает публичные данные. `SettingsActivity` и IME не ждут загрузку и
+  не вызывают `EngineData` на main, а получают движок через `whenReady()` (на
+  время загрузки показывается заглушка). Восстановленный fragment настроек не
   блокирует `EngineHolder.get`, а догружает экран после `bindEngine`. Метрики
-  `engine.cold_data_ms`/`engine.cold_open_ms`, строка
-  `EngineHolder open ..ms data=..ms`. Миграция авто-капса по умолчанию
+  `engine.cold_data_ms`/`engine.cold_open_ms`/`engine.cold_profile_ms`/
+  `engine.cold_hints_ms`/`engine.cold_stage_ms`/`engine.cold_engine_ms`,
+  строка `EngineHolder open ..ms data=..ms profile=.. profile_ms=.. hints_ms=..
+  stage_ms=.. engine_ms=..`. Миграция авто-капса по умолчанию
   (`autoCapsBox=false`) сохраняется синхронно.
 - **Ленивая распаковка данных**: `generateEngineDataManifest` пишет
   `assets/data/engine_manifest.tsv` с группами `core`, `morphology`,
@@ -50,13 +56,17 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
   файлов; при обновлении совпадающие файлы не перезаписываются, отсутствующие
   или изменённые копируются через временный файл и атомарный rename с
   проверкой размера и SHA-256, legacy-имена удаляются, повреждённый маркер
-  восстанавливается сверкой хешей. `Engine.setLanguage`/`toggleLanguage`
+  восстанавливается сверкой хешей. При старте Q6 не входит в базовую
+  распаковку: фоновая задача `startup_q6` копирует и загружает модель
+  активного языка после открытия handle. `Engine.setLanguage`/`toggleLanguage`
   заранее догружают словарь целевого языка и Q6 при включённой
   `context_model`; включение `context_model` догружает Q6 и пересоздаёт
-  нативный handle с переносом состояния, чтобы модель загрузилась без
-  перезапуска; `Engine.emojiSearch` догружает `emoji_keywords.tsv` при первом
-  поиске. События `ev=data.stage`/`ev=data.stage_failed` и метрики
-  `data.stage.*` описаны в [android-public-data.md](android-public-data.md).
+  нативный handle с переносом состояния и синхронной загрузкой Q6, чтобы
+  модель работала без перезапуска; `Engine.emojiSearch` догружает
+  `emoji_keywords.tsv` при первом поиске. События
+  `ev=data.stage`/`ev=data.stage_failed` (поля `manifest_ms`, `state_ms`,
+  `copy_ms`, `marker_ms`) и метрики `data.stage.*` описаны в
+  [android-public-data.md](android-public-data.md).
 - **`betterkb-candidates`**: фоновый пересчёт кандидатов через
   `bkb_refresh_candidates`; `SuggestionRefreshGate` (`refreshSeq`) отбрасывает
   устаревшие результаты, `candidateDirty` не даёт пересчитывать дважды,
@@ -77,14 +87,17 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
   чтобы не блокировать main.
 - **`NativeEngine`**: все JNI-вызовы `synchronized` на инстансе; Blood-движок
   создаётся через `std.hot.box_new_shared` и может вызываться с разных потоков.
-- **Ленивые ресурсы и память**: `load_lazy` не парсит словарь/модель
-  неактивного языка и emoji-индекс; `bkb_set_lang`/`bkb_toggle_lang` синхронно
-  вызывают `switch_language` (при ошибке возвращают 0 и оставляют язык
-  прежним; после успешного переключения прежний словарь, next-word и Q6
+- **Ленивые ресурсы и память**: `load_lazy`/`load_lazy_timed` не парсит
+  словарь/модель неактивного языка, Q6 и emoji-индекс; `bkb_ensure_q6`
+  загружает Q6 активного языка по требованию, `bkb_set_lang`/`bkb_toggle_lang`
+  синхронно вызывают `switch_language` (при ошибке возвращают 0 и оставляют
+  язык прежним; после успешного переключения прежний словарь, next-word и Q6
   выгружаются сразу), `bkb_emoji_search` догружает emoji-индекс.
   `bkb_trim_memory` выгружает неактивные словарь/модель, emoji-индекс и кэш тем
-  Java; активный язык, user-слова, выученные пары и `state.txt` сохраняются.
-  Модель памяти и оценки: [memory-architecture.md](memory-architecture.md).
+  Java и возвращает освобождённые native-страницы ОС через
+  `mallopt(M_PURGE, 0)`; то же делается при `bkb_close`. Активный язык,
+  user-слова, выученные пары и `state.txt` сохраняются. Модель памяти и оценки:
+  [memory-architecture.md](memory-architecture.md).
   `BetterKbService.onTrimMemory` дергает trim даже без привязанного view через
   `EngineHolder.peek()`.
 
@@ -128,7 +141,13 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
   (`Engine.drainCoreLog`) идут в `DebugLog`; в debug-сборке `LogcatSink`
   сохраняет тег `betterkb.perf`, а `DebugLogFileSink` пишет в
   `filesDir/logs/betterkb-perf-YYYY-MM-DD.log` (ротация 2 МиБ × 5).
-  `DebugMetrics` копит ограниченные счётчики/гистограммы, а debug-only
+  `DebugMetrics` копит ограниченные счётчики/гистограммы; стартовая
+  телеметрия включает `engine init native=..ms state=..ms refresh=..ms
+  lib=..ms lib_wait=..ms`, фоновый `engine q6 load active=.. ms=.. result=..`,
+  `engine trim active=.. ms=..` и core-событие `src=engine ev=init.open` с
+  фазами `load_lazy_timed` (`load_us`, `dict_us`, `next_us`, `config_us`,
+  `layout_us`, `morph_us`, `q6_us`, `switch_us`, `dict_gate`, `pack_status`,
+  `dict_pack_bytes`, `dict_words`, `q6_deferred=true`). debug-only
   `DebugLogExport`/`DebugLogExportReceiver` копирует логи и метрики в
   external files dir для `adb pull` без `run-as`.
   Release: `BuildConfig.DEBUG` == false, `DebugLog`/`DebugMetrics` — no-op,
