@@ -431,8 +431,8 @@ test "packed entry layout and dictionary memory report stay compact" {
     assert m.word_bytes > 0 && m.code_bytes > 0 && m.index_bytes > 0
     assert m.bucket_bytes > 0 && m.freq_bytes > 0
     assert m.total_bytes == m.entry_bytes + m.word_bytes + m.code_bytes
-        + m.index_bytes + m.bucket_bytes + m.eligible_bytes + m.map_bytes
-        + m.freq_bytes + m.other_bytes
+        + m.mask_bytes + m.index_bytes + m.bucket_bytes + m.eligible_bytes
+        + m.map_bytes + m.freq_bytes + m.other_bytes
     assert d.buckets_len(7 * 26 + 14) == 1
     assert d.buckets_at(7 * 26 + 14, 0) == 0u32
     assert d.freq_mode_name() == "raw_counts"

@@ -657,6 +657,7 @@ priv fn log_dict_loaded(mut k: Keyboard, lang: kb.lang.Lang, t0: u64, a0: u64, b
         kb.logging.uint("entry_bytes", m.entry_bytes),
         kb.logging.uint("word_bytes", m.word_bytes),
         kb.logging.uint("code_bytes", m.code_bytes),
+        kb.logging.uint("mask_bytes", m.mask_bytes),
         kb.logging.uint("index_bytes", m.index_bytes),
         kb.logging.uint("bucket_bytes", m.bucket_bytes),
         kb.logging.uint("eligible_bytes", m.eligible_bytes),

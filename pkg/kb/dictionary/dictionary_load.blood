@@ -84,6 +84,11 @@ pub fn load_text_with_alphabet(lang: kb.lang.Lang, alphabet: str, text: str) -> 
     } else if mut_d.code_mode == CODE_MODE_U16 {
         mut_d.wide_codes.reserve(estimate * 9u64)
     }
+    if mut_d.mask_mode {
+        mut_d.mask_lo.reserve(estimate)
+        mut_d.mask_rep_lo.reserve(estimate)
+        mut_d.mask_hi.reserve(estimate)
+    }
     mut_d.eligible_order.reserve(estimate)
     if !weight_mode {
         mut_d.raw_counts.reserve(estimate)
@@ -148,8 +153,13 @@ pub fn load_text_with_alphabet(lang: kb.lang.Lang, alphabet: str, text: str) -> 
                                 order += 1
                                 continue
                             }
+                            // The script attempt already failed for this line;
+                            // skip repeating it in the generic fallback.
+                            load_line_fast(mut mut_d, text[start..end], order, 0u64, mut cost_cache)
+                            order += 1
+                            continue
                         }
-                        load_line_fast(mut mut_d, text[start..end], order, script_mode, mut cost_cache)
+                        load_line_fast(mut mut_d, text[start..end], order, 0u64, mut cost_cache)
                         order += 1
                         continue
                     }

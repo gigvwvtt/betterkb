@@ -6,8 +6,20 @@ priv fn try_script_line(mut d: Dict, raw: view str, count: u64, cost: f64, weigh
     if rn == 0 || rn > 64 {
         return -1
     }
+    if script_mode == 2 {
+        let j: u64 = 0
+        while j < rn {
+            let bj = b[j]
+            if bj < 97u8 || bj > 122u8 {
+                if bj == 45u8 { return 0 }
+                return -1
+            }
+            j += 1
+        }
+    }
     let code_off = d.codes_len()
     let push_codes = d.code_mode != CODE_MODE_NONE
+    let code_u8 = d.code_mode == CODE_MODE_U8
     let n: u64 = 0
     let prev_hyphen = false
     let letters: u64 = 0
@@ -24,11 +36,6 @@ priv fn try_script_line(mut d: Dict, raw: view str, count: u64, cost: f64, weigh
     while mut_i < rn {
         let b0 = b[mut_i]
         let idx: i64 = if script_mode == 2 {
-            if b0 < 97u8 || b0 > 122u8 {
-                d.truncate_codes(code_off)
-                if b0 == 45u8 { return 0 }
-                return -1
-            }
             mut_h = word_hash_step(mut_h, b0)
             mut_i += 1
             (b0 - 97u8).to_i64()
@@ -39,8 +46,10 @@ priv fn try_script_line(mut d: Dict, raw: view str, count: u64, cost: f64, weigh
                     return 0
                 }
                 mut_h = word_hash_step(mut_h, b0)
-                if push_codes {
-                    d.push_code(-1)
+                if code_u8 {
+                    d.codes.push(255u8)
+                } else if push_codes {
+                    d.wide_codes.push(65535u16)
                 }
                 has_hyphen = true
                 prev_hyphen = true
@@ -78,8 +87,10 @@ priv fn try_script_line(mut d: Dict, raw: view str, count: u64, cost: f64, weigh
             }
         }
         if idx >= 0 {
-            if push_codes {
-                d.push_code(idx)
+            if code_u8 {
+                d.codes.push(idx.to_u8())
+            } else if push_codes {
+                d.wide_codes.push(idx.to_u16())
             }
             let bit = 1u64 << idx.to_u64()
             if (pres & bit) != 0 {

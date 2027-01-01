@@ -88,7 +88,7 @@ priv fn scan_input(text: str) -> (bool, u64, u64) {
 }
 
 
-priv fn append_entry_ready(mut d: Dict, word: str, text_off: u64, text_len: u64, count: u64, cost: f64, weight: u8, order: u64, user: bool, spelling: Option<str>, len: u64, first: i64, second: i64, last: i64, _pres: u64, _rep: u64, code_off: u64, mut_h: u64, points: u64, bulk_index: bool) -> u64 {
+priv fn append_entry_ready(mut d: Dict, word: str, text_off: u64, text_len: u64, count: u64, cost: f64, weight: u8, order: u64, user: bool, spelling: Option<str>, len: u64, first: i64, second: i64, last: i64, pres: u64, rep: u64, code_off: u64, mut_h: u64, points: u64, bulk_index: bool) -> u64 {
     let id = d.entries.len()
     let rare = count == 0
     match spelling {
@@ -111,6 +111,12 @@ priv fn append_entry_ready(mut d: Dict, word: str, text_off: u64, text_len: u64,
         rare: rare,
         user: user,
     })
+    if d.mask_mode {
+        let hi = ((pres >> 32u64) & 1u64) | (((rep >> 32u64) & 1u64) << 1u64)
+        d.mask_lo.push(pres.to_u32())
+        d.mask_rep_lo.push(rep.to_u32())
+        d.mask_hi.push(hi.to_u8())
+    }
     if d.weight_mode {
         if user {
             d.raw_counts.push(count)

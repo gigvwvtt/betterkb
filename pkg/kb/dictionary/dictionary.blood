@@ -61,6 +61,10 @@ pub struct Dict {
     alpha_table: Vec<i64>
     eligible_order: Vec<u32>
     code_mode: u8
+    mask_mode: bool
+    mask_lo: Vec<u32>
+    mask_rep_lo: Vec<u32>
+    mask_hi: Vec<u8>
     weight_mode: bool
     base_count: u64
     weight_counts: Vec<u64>
@@ -138,6 +142,10 @@ pub fn new_with_alphabet(lang: kb.lang.Lang, alphabet: str) -> Dict {
         alpha_table: alpha_table,
         eligible_order: [],
         code_mode: code_mode,
+        mask_mode: alphabet != "*" && n <= 33,
+        mask_lo: [],
+        mask_rep_lo: [],
+        mask_hi: [],
         weight_mode: false,
         base_count: 0,
         weight_counts: [],

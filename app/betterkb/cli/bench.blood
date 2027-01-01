@@ -83,7 +83,7 @@ fn bench_dict_memory_suffix(m: kb.dictionary.DictMemory) -> str {
     let s = ""
     s.push("\tdict_entries=${m.entry_count}\tdict_total_bytes=${m.total_bytes}")
     s.push("\tdict_entry_bytes=${m.entry_bytes}\tdict_word_bytes=${m.word_bytes}")
-    s.push("\tdict_code_bytes=${m.code_bytes}\tdict_index_bytes=${m.index_bytes}")
+    s.push("\tdict_code_bytes=${m.code_bytes}\tdict_mask_bytes=${m.mask_bytes}\tdict_index_bytes=${m.index_bytes}")
     s.push("\tdict_bucket_bytes=${m.bucket_bytes}\tdict_eligible_bytes=${m.eligible_bytes}")
     s.push("\tdict_map_bytes=${m.map_bytes}\tdict_freq_bytes=${m.freq_bytes}")
     s.push("\tdict_other_bytes=${m.other_bytes}")

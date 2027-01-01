@@ -13,8 +13,8 @@ test "lexicon arena and compact entries preserve texts and memory accounting" {
     assert m.word_bytes >= 3u64
     assert m.entry_bytes == d.entries.cap() * std.mem.size_of<Entry>()
     assert m.total_bytes == m.entry_bytes + m.word_bytes + m.code_bytes
-        + m.index_bytes + m.bucket_bytes + m.eligible_bytes + m.map_bytes
-        + m.freq_bytes + m.other_bytes
+        + m.mask_bytes + m.index_bytes + m.bucket_bytes + m.eligible_bytes
+        + m.map_bytes + m.freq_bytes + m.other_bytes
     assert d.freq_mode_name() == "weight_u8_lut"
     assert d.spelling_of("плохо") is .Some("ПЛОХО")
 }
