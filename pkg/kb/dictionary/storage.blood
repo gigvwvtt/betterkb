@@ -5,6 +5,7 @@ pub fn Dict.code_sentinel(d: Dict) -> u64 {
     if d.code_mode == CODE_MODE_U8 { 255u64 } else { 65535u64 }
 }
 
+@inline
 pub fn Dict.codes_len(d: Dict) -> u64 {
     if d.code_mode == CODE_MODE_U8 {
         d.codes.len()
@@ -15,6 +16,7 @@ pub fn Dict.codes_len(d: Dict) -> u64 {
     }
 }
 
+@inline
 pub fn Dict.code_at(d: Dict, idx: u64) -> u64 {
     if d.code_mode == CODE_MODE_U8 {
         d.codes[idx].to_u64()
@@ -25,6 +27,7 @@ pub fn Dict.code_at(d: Dict, idx: u64) -> u64 {
     }
 }
 
+@inline
 pub fn Dict.push_code(mut d: Dict, idx: i64) {
     if d.code_mode == CODE_MODE_U8 {
         if idx < 0 { d.codes.push(255u8) } else { d.codes.push(idx.to_u8()) }
@@ -33,6 +36,7 @@ pub fn Dict.push_code(mut d: Dict, idx: i64) {
     }
 }
 
+@inline
 pub fn Dict.truncate_codes(mut d: Dict, len: u64) {
     if d.code_mode == CODE_MODE_U8 {
         d.codes.truncate(len)
@@ -54,6 +58,7 @@ pub fn Dict.entry_text(d: Dict, id: u64) -> str {
     std.text.from_utf8_slice(b) ?? ""
 }
 
+@inline
 pub fn Dict.entry_count(d: Dict, id: u64) -> u64 {
     if d.weight_mode {
         if id < d.base_count {
@@ -65,6 +70,7 @@ pub fn Dict.entry_count(d: Dict, id: u64) -> u64 {
     d.raw_counts[id]
 }
 
+@inline
 pub fn Dict.entry_cost(d: Dict, id: u64) -> f64 {
     if d.weight_mode {
         if id < d.base_count {
@@ -148,12 +154,26 @@ pub fn Dict.entry_masks(d: Dict, id: u64) -> (u64, u64) {
     let e = d.entries[id]
     let mut_pres: u64 = 0
     let mut_rep: u64 = 0
-    if d.code_mode != CODE_MODE_NONE {
-        let off = e.code_off.to_u64()
-        let n = e.len.to_u64()
+    let off = e.code_off.to_u64()
+    let n = e.len.to_u64()
+    if d.code_mode == CODE_MODE_U8 {
+        let codes: [u8] = d.codes.view_of()
         let i: u64 = 0
         while i < n {
-            let a = d.code_at(off + i)
+            let a = codes[off + i].to_u64()
+            if a < 64 {
+                let bit = 1u64 << a
+                if (mut_pres & bit) != 0 { mut_rep |= bit } else { mut_pres |= bit }
+            }
+            i += 1
+        }
+        return (mut_pres, mut_rep)
+    }
+    if d.code_mode == CODE_MODE_U16 {
+        let codes: [u16] = d.wide_codes.view_of()
+        let i: u64 = 0
+        while i < n {
+            let a = codes[off + i].to_u64()
             if a < 64 {
                 let bit = 1u64 << a
                 if (mut_pres & bit) != 0 { mut_rep |= bit } else { mut_pres |= bit }
