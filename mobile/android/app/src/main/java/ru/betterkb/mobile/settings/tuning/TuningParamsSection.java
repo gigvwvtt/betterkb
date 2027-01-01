@@ -401,14 +401,6 @@ public final class TuningParamsSection extends SettingsSection {
         addCard(content, card, 10f);
     }
 
-            if (applyTuningValue(param.key, param.defaultValue)) {
-                double actual = tuningValueOr(param.key, param.defaultValue);
-                slider.setValue(progressFor(param, actual));
-                valuePill.setText(formatParamValue(param, actual));
-                reset.setVisibility(TuningMath.differs(actual, param.defaultValue,
-                        param.step) ? View.VISIBLE : View.GONE);
-            }
-
     void addParamGroup(LinearLayout parent, String subgroup, int titleRes,
             List<TuningParam> catalog) {
         List<TuningParam> params = new ArrayList<>();

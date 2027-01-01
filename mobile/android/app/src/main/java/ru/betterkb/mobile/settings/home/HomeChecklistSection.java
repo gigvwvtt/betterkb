@@ -227,13 +227,34 @@ public final class HomeChecklistSection extends SettingsSection {
 
     }
 
-        homeStep3Badge = addFinalStep(col, 3, getString(R.string.variant_final_step_check),
-                getString(R.string.variant_final_step_check_sub), homeHasText,
-                v -> {
-                    if (homeTestField != null) {
-                        homeTestField.requestFocus();
-                        showKeyboard(homeTestField);
-                    }
+    private TextView addFinalStep(LinearLayout parent, int number, String title, String sub,
+            boolean done, View.OnClickListener click, TextView[] subOut) {
+        LinearLayout row = ui.row();
+        row.setMinimumHeight(dp(56f));
+        row.setPadding(0, dp(6f), 0, dp(6f));
+        row.setBackground(ui.rowRipple());
+        row.setClickable(true);
+        row.setFocusable(true);
+        TextView badge = ui.text(done ? "✓" : String.valueOf(number), 13f,
+                palette.onAccent, ui.bold());
+        badge.setGravity(Gravity.CENTER);
+        styleStepBadge(badge, number, done);
+        row.addView(badge, new LinearLayout.LayoutParams(dp(28f), dp(28f)));
+        LinearLayout texts = ui.column();
+        LinearLayout.LayoutParams textLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        textLp.leftMargin = dp(10f);
+        row.addView(texts, textLp);
+        texts.addView(ui.heading(title, 14.5f, palette.ink));
+        TextView subView = ui.body(sub, 12f, palette.muted);
+        texts.addView(subView);
+        if (subOut != null && subOut.length > 0) subOut[0] = subView;
+        row.addView(iconView(R.drawable.variant_final_ic_chevron, 18, palette.muted));
+        row.setOnClickListener(click);
+        row.setContentDescription(title + ", " + sub);
+        parent.addView(row);
+        return badge;
+    }
 
     private void styleStepBadge(TextView badge, int number, boolean done) {
         if (badge == null) return;
