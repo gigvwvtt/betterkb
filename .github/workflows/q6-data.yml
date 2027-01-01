@@ -12,11 +12,11 @@ on:
       ru_top_k_bigram:
         description: "Russian bigram continuations per context"
         type: string
-        default: "6"
+        default: "14"
       ru_top_k_trigram:
         description: "Russian trigram continuations per context"
         type: string
-        default: "4"
+        default: "14"
       en_vocab_size:
         description: "English BKLM real vocabulary cap"
         type: string
