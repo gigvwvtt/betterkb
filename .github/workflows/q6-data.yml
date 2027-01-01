@@ -510,6 +510,7 @@ jobs:
     permissions:
       contents: read
     env:
+      EXPERIMENT: ${{ inputs.experiment }}
       SAMPLE_MOD: ${{ inputs.experiment_sample_mod }}
       LIMIT: ${{ inputs.experiment_limit }}
     steps:

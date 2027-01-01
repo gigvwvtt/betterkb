@@ -784,13 +784,20 @@ pub fn generate_file(input_path: str, out_path: str, cfg: GenerateConfig) -> Gen
     meta_push(mut meta, "heldout_mod", "${cfg.holdout_mod}")
     meta_push(mut meta, "heldout_salt", cfg.holdout_salt.clone())
     meta_push(mut meta, "heldout_path", heldout_path)
-    meta_push(mut meta, "validation_mod", "${cfg.valid_mod}")
-    meta_push(mut meta, "validation_salt", cfg.valid_salt.clone())
-    meta_push(mut meta, "validation_path", validation_path)
+    let emit_validation_meta = cfg.valid_mod > 0u64
+    match cfg.valid_out {
+        .Some(_) => { emit_validation_meta = true }
+        .None => {}
+    }
+    if emit_validation_meta {
+        meta_push(mut meta, "validation_mod", "${cfg.valid_mod}")
+        meta_push(mut meta, "validation_salt", cfg.valid_salt.clone())
+        meta_push(mut meta, "validation_path", validation_path)
+        meta_push(mut meta, "sentences_validation", "${p1.sentences_validation}")
+    }
     meta_push(mut meta, "sentences_total", "${p1.sentences_total}")
     meta_push(mut meta, "sentences_train", "${p1.sentences_train}")
     meta_push(mut meta, "sentences_heldout", "${p1.sentences_heldout}")
-    meta_push(mut meta, "sentences_validation", "${p1.sentences_validation}")
     meta_push(mut meta, "tokens_train", "${p1.tokens_train}")
     meta_push(mut meta, "tokens_vocab", "${total_vocab}")
     meta_push(mut meta, "bigram_rows", "${bigram_rows_count}")
