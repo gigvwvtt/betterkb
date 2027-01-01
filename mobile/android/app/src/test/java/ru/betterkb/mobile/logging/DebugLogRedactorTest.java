@@ -19,6 +19,13 @@ public class DebugLogRedactorTest {
         return m.group();
     }
 
+    private static String tokenFor(String line, String key) {
+        Matcher m = Pattern.compile(Pattern.quote(key + "=\"") + "(u\\d+_[0-9a-f]{10})\"")
+                .matcher(line);
+        assertTrue("expected " + key + " token in: " + line, m.find());
+        return m.group(1);
+    }
+
     private static boolean hasRaw(String line, String raw) {
         return line.contains(raw);
     }
@@ -71,16 +78,16 @@ public class DebugLogRedactorTest {
         assertTrue(outRules.contains("count=3"));
         assertTrue(outSwipe.contains("outcome=\"ok\""));
 
-        String wordToken = firstToken(outTap);
-        String commitFrom = firstToken(outCommit);
-        assertNotEquals("label token differs from word token", firstToken(outTap.substring(0, outTap.indexOf("word="))), wordToken);
-        assertTrue("same typed word across tap/commit/decision correlates",
-                outCommit.contains("from=\"" + commitFrom + "\""));
-        assertTrue(outDecision.contains("typed=\"" + commitFrom + "\""));
-        assertTrue("candidate correlates with word",
-                outDecision.contains("cand=\"" + wordToken + "\""));
+        String labelToken = tokenFor(outTap, "label");
+        String wordToken = tokenFor(outTap, "word");
+        String typedToken = tokenFor(outCommit, "typed");
+        assertNotEquals("label token differs from word token", labelToken, wordToken);
+        assertEquals(typedToken, tokenFor(outCommit, "from"));
+        assertEquals("same typed word across tap/commit/decision correlates",
+                typedToken, tokenFor(outDecision, "typed"));
+        assertEquals("candidate correlates with word", wordToken, tokenFor(outDecision, "cand"));
         assertTrue(outTap.contains("cands=\"" + wordToken + ","));
-        assertTrue(outSwipe.contains("first=\"" + wordToken + "\""));
+        assertEquals(wordToken, tokenFor(outSwipe, "first"));
     }
 
     @Test
@@ -189,7 +196,7 @@ public class DebugLogRedactorTest {
         Matcher matcher = TOKEN.matcher(first);
         int tokenCount = 0;
         while (matcher.find()) tokenCount++;
-        assertEquals(1, tokenCount);
+        assertEquals(2, tokenCount);
         String multi = new DebugLogRedactor().redact(line + "\n" + line);
         assertTrue(multi.contains("\n"));
         String[] parts = multi.split("\n");

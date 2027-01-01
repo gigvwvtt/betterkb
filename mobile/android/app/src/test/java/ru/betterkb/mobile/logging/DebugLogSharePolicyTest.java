@@ -33,7 +33,7 @@ public class DebugLogSharePolicyTest {
         DebugLogSharePolicy.State confirmed = DebugLogSharePolicy.confirm(transition.proposed);
         assertFalse(confirmed.encrypt);
         assertTrue(confirmed.redact);
-        assertEquals(DebugLogSharePolicy.Warning.NONE,
+        assertEquals(DebugLogSharePolicy.Warning.UNENCRYPTED,
                 DebugLogSharePolicy.warningFor(confirmed.redact, confirmed.encrypt));
     }
 
