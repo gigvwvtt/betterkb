@@ -1,0 +1,406 @@
+name: Q6 public data
+
+on:
+  # Manual only: this workflow downloads pinned Tatoeba exports and builds the
+  # public Q6 BKLM models. It must not run on push or pull_request.
+  workflow_dispatch:
+    inputs:
+      vocab_size:
+        description: "BKLM real vocabulary cap"
+        type: string
+        default: "50000"
+      top_k_bigram:
+        description: "Bigram continuations per context"
+        type: string
+        default: "6"
+      top_k_trigram:
+        description: "Trigram continuations per context"
+        type: string
+        default: "4"
+      max_bytes:
+        description: "Hard per-model byte guard (0 disables)"
+        type: string
+        default: "6291456"
+
+permissions: {}
+
+concurrency:
+  group: q6-public-data
+  cancel-in-progress: true
+
+jobs:
+  generate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      VOCAB_SIZE: ${{ inputs.vocab_size }}
+      TOP_K_BIGRAM: ${{ inputs.top_k_bigram }}
+      TOP_K_TRIGRAM: ${{ inputs.top_k_trigram }}
+      HOLDOUT_MOD: "20"
+      HOLDOUT_SALT: betterkb-q6-v1
+      MAX_BYTES: ${{ inputs.max_bytes }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Validate inputs
+        run: |
+          set -euo pipefail
+          for pair in \
+            "vocab_size=$VOCAB_SIZE" \
+            "top_k_bigram=$TOP_K_BIGRAM" \
+            "top_k_trigram=$TOP_K_TRIGRAM" \
+            "max_bytes=$MAX_BYTES"; do
+            name=${pair%%=*}
+            value=${pair#*=}
+            case "$value" in
+              ''|*[!0-9]*) echo "invalid $name: $value" >&2; exit 2 ;;
+            esac
+          done
+
+      - name: Install Clang
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang
+
+      - name: Setup Blood
+        uses: ./.github/actions/setup-blood
+
+      - name: Build CLI
+        run: |
+          set -euo pipefail
+          mkdir -p build/q6
+          (cd app/betterkb && blood build -o ../../build/betterkb)
+          ./build/betterkb version | tr -d '\n' > build/q6/betterkb-version.txt
+          blood --version | head -n 1 | tr -d '\n' > build/q6/blood-version.txt
+          cat build/q6/betterkb-version.txt
+          echo
+          cat build/q6/blood-version.txt
+          echo
+
+      - name: Log generation settings
+        run: |
+          set -euo pipefail
+          snapshot=$(awk -F '\t' '$1 == "snapshot" { print $2; exit }' pkg/kb/corpus_prep/tatoeba.lock)
+          lock_sha=$(sha256sum pkg/kb/corpus_prep/tatoeba.lock | awk '{ print $1 }')
+          echo "source= Tatoeba snapshot=${snapshot} lock_sha256=${lock_sha}"
+          echo "config= vocab_size=${VOCAB_SIZE} top_k_bigram=${TOP_K_BIGRAM} top_k_trigram=${TOP_K_TRIGRAM} holdout_mod=${HOLDOUT_MOD} holdout_salt=${HOLDOUT_SALT} max_bytes=${MAX_BYTES}"
+          echo "license= CC-BY-2.0-FR attribution=data/licenses/Tatoeba-CC-BY-2.0-FR.txt"
+
+      - name: Fetch and prepare pinned Tatoeba RU/EN
+        run: |
+          set -euo pipefail
+          mkdir -p build/q6/ru build/q6/en
+          tools/fetch_tatoeba.sh --lang ru \
+            --out build/q6/ru/sentences.txt \
+            --attribution build/q6/ru/attribution.tsv \
+            --meta build/q6/ru/meta.json \
+            --betterkb ./build/betterkb
+          tools/fetch_tatoeba.sh --lang en \
+            --out build/q6/en/sentences.txt \
+            --attribution build/q6/en/attribution.tsv \
+            --meta build/q6/en/meta.json \
+            --betterkb ./build/betterkb
+          for lang in ru en; do
+            echo "prepared ${lang}:"
+            jq -c '{lang, source_snapshot, source_compressed_bytes, source_compressed_sha256, input_sha256, sentences, unique_authors, first_sentence_id, last_sentence_id, skipped}' "build/q6/${lang}/meta.json"
+          done
+
+      - name: Build unique contributor attribution lists
+        run: |
+          set -euo pipefail
+          snapshot=$(awk -F '\t' '$1 == "snapshot" { print $2; exit }' pkg/kb/corpus_prep/tatoeba.lock)
+          for lang in ru en; do
+            if [ "$lang" = "ru" ]; then label="Russian"; else label="English"; fi
+            awk -F '\t' '$2 != "\\N" { print $2 }' "build/q6/${lang}/attribution.tsv" \
+              | LC_ALL=C sort -u > "build/q6/${lang}/usernames.txt"
+            contributors=$(wc -l < "build/q6/${lang}/usernames.txt" | tr -d ' ')
+            unknown=$(awk -F '\t' '$2 == "\\N" { n++ } END { print n + 0 }' "build/q6/${lang}/attribution.tsv")
+            {
+              printf '# Tatoeba sentence authors for the betterkb Q6 %s model (CC BY 2.0 FR)\n' "$label"
+              printf '# Source: https://tatoeba.org (snapshot %s); license: https://creativecommons.org/licenses/by/2.0/fr/\n' "$snapshot"
+              printf '# Sorted unique usernames (UTF-8 byte order), one per line; # lines are notices. Per-sentence mapping stays in the workflow artifact.\n'
+              cat "build/q6/${lang}/usernames.txt"
+            } > "build/q6/${lang}/attribution-${lang}.txt"
+            printf '%s\n' "$contributors" > "build/q6/${lang}/contributors.txt"
+            printf '%s\n' "$unknown" > "build/q6/${lang}/unknown-author-sentences.txt"
+            echo "${lang}: contributors=${contributors} unknown_author_sentences=${unknown}"
+          done
+
+      - name: Generate BKLM models
+        run: |
+          set -euo pipefail
+          snapshot=$(awk -F '\t' '$1 == "snapshot" { print $2; exit }' pkg/kb/corpus_prep/tatoeba.lock)
+          lock_sha=$(sha256sum pkg/kb/corpus_prep/tatoeba.lock | awk '{ print $1 }')
+          for lang in ru en; do
+            ./build/betterkb gen-ngrams \
+              --input "build/q6/${lang}/sentences.txt" \
+              --lang "$lang" \
+              --out "build/q6/${lang}/q6_${lang}.bin" \
+              --vocab-size "$VOCAB_SIZE" \
+              --top-k-bigram "$TOP_K_BIGRAM" \
+              --top-k-trigram "$TOP_K_TRIGRAM" \
+              --holdout-mod "$HOLDOUT_MOD" \
+              --holdout-salt "$HOLDOUT_SALT" \
+              --holdout-out "build/q6/${lang}/heldout-${lang}.txt" \
+              --max-bytes "$MAX_BYTES" \
+              --meta "corpus=Tatoeba" \
+              --meta "source_snapshot=${snapshot}" \
+              --meta "source_lock_sha256=${lock_sha}" \
+              --meta "source_license=CC-BY-2.0-FR" \
+              --meta "attribution_url=https://tatoeba.org" \
+              | tee "build/q6/${lang}/gen-report.txt"
+            bytes=$(wc -c < "build/q6/${lang}/q6_${lang}.bin" | tr -d ' ')
+            if [ "$MAX_BYTES" -gt 0 ] && [ "$bytes" -gt "$MAX_BYTES" ]; then
+              echo "q6 ${lang} model is ${bytes} bytes, over the ${MAX_BYTES} byte guard" >&2
+              exit 1
+            fi
+            jq -R -s '
+              split("\n")
+              | map(select(test(": ")) | split(": "))
+              | map({ key: .[0], value: (.[1:] | join(": ")) })
+              | from_entries
+              | with_entries(.value |= (tonumber? // .))
+            ' "build/q6/${lang}/gen-report.txt" > "build/q6/${lang}/gen-report.json"
+            sha=$(sha256sum "build/q6/${lang}/q6_${lang}.bin" | awk '{ print $1 }')
+            echo "generated ${lang}: file=build/q6/${lang}/q6_${lang}.bin bytes=${bytes} sha256=${sha}"
+            jq -c '{vocab_count, sentences_total, sentences_train, sentences_heldout, bigram_rows, bigram_entries, trigram_rows, trigram_entries}' "build/q6/${lang}/gen-report.json"
+          done
+
+      - name: Build manifest
+        run: |
+          set -euo pipefail
+          lock=pkg/kb/corpus_prep/tatoeba.lock
+          lock_get() { awk -F '\t' -v k="$1" '$1 == k { print $2; exit }' "$lock"; }
+          snapshot=$(lock_get snapshot)
+          export_schedule=$(lock_get export_schedule)
+          lock_sha=$(sha256sum "$lock" | awk '{ print $1 }')
+
+          ru_bin_bytes=$(wc -c < build/q6/ru/q6_ru.bin | tr -d ' ')
+          en_bin_bytes=$(wc -c < build/q6/en/q6_en.bin | tr -d ' ')
+          ru_bin_sha=$(sha256sum build/q6/ru/q6_ru.bin | awk '{ print $1 }')
+          en_bin_sha=$(sha256sum build/q6/en/q6_en.bin | awk '{ print $1 }')
+          ru_attr_bytes=$(wc -c < build/q6/ru/attribution-ru.txt | tr -d ' ')
+          en_attr_bytes=$(wc -c < build/q6/en/attribution-en.txt | tr -d ' ')
+          ru_attr_sha=$(sha256sum build/q6/ru/attribution-ru.txt | awk '{ print $1 }')
+          en_attr_sha=$(sha256sum build/q6/en/attribution-en.txt | awk '{ print $1 }')
+          ru_contributors=$(cat build/q6/ru/contributors.txt)
+          en_contributors=$(cat build/q6/en/contributors.txt)
+          ru_unknown=$(cat build/q6/ru/unknown-author-sentences.txt)
+          en_unknown=$(cat build/q6/en/unknown-author-sentences.txt)
+          blood_version=$(cat build/q6/blood-version.txt)
+          betterkb_version=$(cat build/q6/betterkb-version.txt)
+
+          jq -n \
+            --arg snapshot "$snapshot" \
+            --arg export_schedule "$export_schedule" \
+            --arg lock_sha "$lock_sha" \
+            --arg vocab_size "$VOCAB_SIZE" \
+            --arg top_k_bigram "$TOP_K_BIGRAM" \
+            --arg top_k_trigram "$TOP_K_TRIGRAM" \
+            --arg holdout_mod "$HOLDOUT_MOD" \
+            --arg holdout_salt "$HOLDOUT_SALT" \
+            --arg max_bytes "$MAX_BYTES" \
+            --arg ru_bin_bytes "$ru_bin_bytes" \
+            --arg en_bin_bytes "$en_bin_bytes" \
+            --arg ru_bin_sha "$ru_bin_sha" \
+            --arg en_bin_sha "$en_bin_sha" \
+            --arg ru_attr_bytes "$ru_attr_bytes" \
+            --arg en_attr_bytes "$en_attr_bytes" \
+            --arg ru_attr_sha "$ru_attr_sha" \
+            --arg en_attr_sha "$en_attr_sha" \
+            --arg ru_contributors "$ru_contributors" \
+            --arg en_contributors "$en_contributors" \
+            --arg ru_unknown "$ru_unknown" \
+            --arg en_unknown "$en_unknown" \
+            --arg blood_version "$blood_version" \
+            --arg betterkb_version "$betterkb_version" \
+            --arg github_sha "${GITHUB_SHA:-local}" \
+            --arg run_id "${GITHUB_RUN_ID:-local}" \
+            --arg run_attempt "${GITHUB_RUN_ATTEMPT:-1}" \
+            --arg github_ref "${GITHUB_REF:-local}" \
+            --slurpfile meta_ru build/q6/ru/meta.json \
+            --slurpfile meta_en build/q6/en/meta.json \
+            --slurpfile gen_ru build/q6/ru/gen-report.json \
+            --slurpfile gen_en build/q6/en/gen-report.json \
+            '$ARGS.named as $a | {
+              pack: "betterkb-q6-public-data",
+              version: 1,
+              format: "BKLM v1",
+              generated_by: ".github/workflows/q6-data.yml",
+              generated_for: "betterkb",
+              public_sources_only: true,
+              policy: "Derived only from the pinned public Tatoeba RU/EN detailed sentence exports recorded in pkg/kb/corpus_prep/tatoeba.lock. No other inputs are read.",
+              license: {
+                id: "CC-BY-2.0-FR",
+                name: "Creative Commons Attribution 2.0 France",
+                url: "https://creativecommons.org/licenses/by/2.0/fr/",
+                license_text: "data/licenses/Tatoeba-CC-BY-2.0-FR.txt",
+                credit: "Tatoeba contributors, https://tatoeba.org",
+                source_page: "https://tatoeba.org/en/downloads",
+                attribution_files: ["attribution-ru.txt", "attribution-en.txt"],
+                attribution_policy: "Each attribution-<lang>.txt file starts with three # notice lines, then lists the sorted unique Tatoeba sentence-author usernames for that language in UTF-8 byte order. The \\N placeholder for unknown or deleted owners is excluded and counted in outputs.<lang>.unknown_author_sentences. The full per-sentence sentence_id<TAB>username mapping stays in the workflow artifact q6-eval-data and is not committed.",
+                changes: "prepare-corpus filtered to target-language rows with valid ascending IDs, non-empty authors, and non-empty control-free text; sentence text is otherwise verbatim. gen-ngrams tokenized sentences (Unicode lowercase, RU yo-to-e folding), counted unigrams/bigrams/trigrams, applied deterministic pruning and top-K truncation, held out every 20th line by salted hash, and encoded a pruned BKLM v1 model. No raw corpus text or held-out sentences are committed."
+              },
+              source: {
+                corpus: "Tatoeba",
+                snapshot: $snapshot,
+                export_schedule: $export_schedule,
+                lock_file: "pkg/kb/corpus_prep/tatoeba.lock",
+                lock_sha256: $lock_sha,
+                languages: {
+                  ru: {
+                    tatoeba_lang: $meta_ru[0].tatoeba_lang,
+                    url: $meta_ru[0].source_url,
+                    last_modified: $meta_ru[0].source_last_modified,
+                    compressed_bytes: $meta_ru[0].source_compressed_bytes,
+                    compressed_sha256: $meta_ru[0].source_compressed_sha256,
+                    decompressed_bytes: $meta_ru[0].source_decompressed_bytes,
+                    decompressed_sha256: $meta_ru[0].input_sha256,
+                    expected_sentences: $meta_ru[0].expected_sentences,
+                    prepared_sentences: $meta_ru[0].sentences,
+                    unique_authors: $meta_ru[0].unique_authors,
+                    first_sentence_id: $meta_ru[0].first_sentence_id,
+                    last_sentence_id: $meta_ru[0].last_sentence_id,
+                    skipped: $meta_ru[0].skipped
+                  },
+                  en: {
+                    tatoeba_lang: $meta_en[0].tatoeba_lang,
+                    url: $meta_en[0].source_url,
+                    last_modified: $meta_en[0].source_last_modified,
+                    compressed_bytes: $meta_en[0].source_compressed_bytes,
+                    compressed_sha256: $meta_en[0].source_compressed_sha256,
+                    decompressed_bytes: $meta_en[0].source_decompressed_bytes,
+                    decompressed_sha256: $meta_en[0].input_sha256,
+                    expected_sentences: $meta_en[0].expected_sentences,
+                    prepared_sentences: $meta_en[0].sentences,
+                    unique_authors: $meta_en[0].unique_authors,
+                    first_sentence_id: $meta_en[0].first_sentence_id,
+                    last_sentence_id: $meta_en[0].last_sentence_id,
+                    skipped: $meta_en[0].skipped
+                  }
+                }
+              },
+              generator: {
+                cli: "betterkb gen-ngrams",
+                config: {
+                  vocab_size: ($a.vocab_size | tonumber),
+                  top_k_bigram: ($a.top_k_bigram | tonumber),
+                  top_k_trigram: ($a.top_k_trigram | tonumber),
+                  holdout_mod: ($a.holdout_mod | tonumber),
+                  holdout_salt: $a.holdout_salt,
+                  max_bytes: ($a.max_bytes | tonumber)
+                },
+                auto_caps: {
+                  max_vocab_candidates: ([100000, (($a.vocab_size | tonumber) * 8)] | max),
+                  max_bigram_entries: ([250000, (($a.vocab_size | tonumber) * ($a.top_k_bigram | tonumber) * 4)] | max),
+                  max_trigram_entries: ([500000, (($a.vocab_size | tonumber) * ($a.top_k_trigram | tonumber) * 8)] | max)
+                },
+                holdout: {
+                  mod: ($a.holdout_mod | tonumber),
+                  salt: $a.holdout_salt,
+                  split_policy: "Salted FNV-1a + mix64 per raw line as specified in docs/context-lm-format.md; lines with hash % mod == 0 are held out.",
+                  heldout_lines_artifact: "q6-eval-data (heldout-ru.txt, heldout-en.txt); not committed",
+                  per_sentence_attribution_artifact: "q6-eval-data (attribution-ru.tsv, attribution-en.tsv); not committed"
+                },
+                tool_versions: {
+                  blood: $a.blood_version,
+                  betterkb: $a.betterkb_version,
+                  betterkb_commit: $a.github_sha,
+                  workflow_ref: $a.github_ref,
+                  workflow_run_id: $a.run_id,
+                  workflow_run_attempt: $a.run_attempt
+                },
+                pipeline_commands: [
+                  "tools/fetch_tatoeba.sh --lang ru --out build/q6/ru/sentences.txt --attribution build/q6/ru/attribution.tsv --meta build/q6/ru/meta.json --betterkb ./build/betterkb",
+                  "tools/fetch_tatoeba.sh --lang en --out build/q6/en/sentences.txt --attribution build/q6/en/attribution.tsv --meta build/q6/en/meta.json --betterkb ./build/betterkb",
+                  "./build/betterkb gen-ngrams --input build/q6/ru/sentences.txt --lang ru --out build/q6/ru/q6_ru.bin --vocab-size \($a.vocab_size) --top-k-bigram \($a.top_k_bigram) --top-k-trigram \($a.top_k_trigram) --holdout-mod \($a.holdout_mod) --holdout-salt \($a.holdout_salt) --holdout-out build/q6/ru/heldout-ru.txt --max-bytes \($a.max_bytes) --meta corpus=Tatoeba --meta source_snapshot=\($snapshot) --meta source_lock_sha256=\($lock_sha) --meta source_license=CC-BY-2.0-FR --meta attribution_url=https://tatoeba.org",
+                  "./build/betterkb gen-ngrams --input build/q6/en/sentences.txt --lang en --out build/q6/en/q6_en.bin --vocab-size \($a.vocab_size) --top-k-bigram \($a.top_k_bigram) --top-k-trigram \($a.top_k_trigram) --holdout-mod \($a.holdout_mod) --holdout-salt \($a.holdout_salt) --holdout-out build/q6/en/heldout-en.txt --max-bytes \($a.max_bytes) --meta corpus=Tatoeba --meta source_snapshot=\($snapshot) --meta source_lock_sha256=\($lock_sha) --meta source_license=CC-BY-2.0-FR --meta attribution_url=https://tatoeba.org"
+                ]
+              },
+              outputs: {
+                ru: {
+                  file: "q6_ru.bin",
+                  runtime_file: "q6_ru.bin",
+                  runtime_note: "Copy data/public/q6/q6_ru.bin to <data_dir>/q6_ru.bin.",
+                  bytes: ($a.ru_bin_bytes | tonumber),
+                  sha256: $a.ru_bin_sha,
+                  attribution_file: "attribution-ru.txt",
+                  attribution_bytes: ($a.ru_attr_bytes | tonumber),
+                  attribution_sha256: $a.ru_attr_sha,
+                  contributors: ($a.ru_contributors | tonumber),
+                  unknown_author_sentences: ($a.ru_unknown | tonumber),
+                  model_report: $gen_ru[0]
+                },
+                en: {
+                  file: "q6_en.bin",
+                  runtime_file: "q6_en.bin",
+                  runtime_note: "Copy data/public/q6/q6_en.bin to <data_dir>/q6_en.bin.",
+                  bytes: ($a.en_bin_bytes | tonumber),
+                  sha256: $a.en_bin_sha,
+                  attribution_file: "attribution-en.txt",
+                  attribution_bytes: ($a.en_attr_bytes | tonumber),
+                  attribution_sha256: $a.en_attr_sha,
+                  contributors: ($a.en_contributors | tonumber),
+                  unknown_author_sentences: ($a.en_unknown | tonumber),
+                  model_report: $gen_en[0]
+                }
+              },
+              artifacts: {
+                "q6-data": [
+                  "q6_ru.bin", "q6_en.bin", "manifest.json",
+                  "attribution-ru.txt", "attribution-en.txt",
+                  "meta-ru.json", "meta-en.json",
+                  "gen-report-ru.txt", "gen-report-en.txt"
+                ],
+                "q6-eval-data": [
+                  "heldout-ru.txt", "heldout-en.txt",
+                  "attribution-ru.tsv", "attribution-en.tsv",
+                  "meta-ru.json", "meta-en.json"
+                ]
+              }
+            }' > build/q6/manifest.json
+
+          jq -c '{pack, version, source: {snapshot: .source.snapshot, lock_sha256: .source.lock_sha256}, generator: {config: .generator.config, tool_versions: .generator.tool_versions}, outputs: {ru: {bytes: .outputs.ru.bytes, sha256: .outputs.ru.sha256, attribution_file: .outputs.ru.attribution_file, contributors: .outputs.ru.contributors, heldout: .outputs.ru.model_report.sentences_heldout, vocab: .outputs.ru.model_report.vocab_count}, en: {bytes: .outputs.en.bytes, sha256: .outputs.en.sha256, attribution_file: .outputs.en.attribution_file, contributors: .outputs.en.contributors, heldout: .outputs.en.model_report.sentences_heldout, vocab: .outputs.en.model_report.vocab_count}}}' build/q6/manifest.json
+          echo "artifact q6-data files:"
+          ls -l build/q6/manifest.json build/q6/ru/q6_ru.bin build/q6/en/q6_en.bin build/q6/ru/attribution-ru.txt build/q6/en/attribution-en.txt
+          {
+            echo "## Q6 public data"
+            echo
+            echo "| Model | Bytes | SHA-256 |"
+            echo "|---|---:|---|"
+            echo "| \`q6_ru.bin\` | ${ru_bin_bytes} | \`${ru_bin_sha}\` |"
+            echo "| \`q6_en.bin\` | ${en_bin_bytes} | \`${en_bin_sha}\` |"
+            echo
+            echo "Contributors: RU ${ru_contributors}, EN ${en_contributors}."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload models and metadata artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: q6-data
+          if-no-files-found: error
+          path: |
+            build/q6/manifest.json
+            build/q6/ru/q6_ru.bin
+            build/q6/en/q6_en.bin
+            build/q6/ru/attribution-ru.txt
+            build/q6/en/attribution-en.txt
+            build/q6/ru/meta.json
+            build/q6/en/meta.json
+            build/q6/ru/gen-report.txt
+            build/q6/en/gen-report.txt
+
+      - name: Upload held-out and per-sentence attribution artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: q6-eval-data
+          if-no-files-found: error
+          path: |
+            build/q6/ru/heldout-ru.txt
+            build/q6/en/heldout-en.txt
+            build/q6/ru/attribution.tsv
+            build/q6/en/attribution.tsv
+            build/q6/ru/meta.json
+            build/q6/en/meta.json
