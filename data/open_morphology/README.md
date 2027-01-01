@@ -1,0 +1,69 @@
+# Open morphology pack
+
+Clean-room, strict-permissive data for `pkg/kb/morphology`. The pack only
+protects valid-looking RU/EN forms from autocorrect; it does not generate
+words, does not contain Q6/context LM data, and does not replace or modify the
+legacy `data/` dictionaries/models.
+
+## Contents
+
+| File | Size | Purpose |
+|---|---:|---|
+| `ru_rules.tsv` | 3.5 KB | Authored RU suffix/ending rule table (MIT) |
+| `en_rules.tsv` | 1.2 KB | Authored EN suffix/possessive/contraction rules (MIT) |
+| `ru_lexicon.tsv` | 738 KB | Readable derived RU word/stem table (audit/provenance) |
+| `en_lexicon.tsv` | 270 KB | Readable derived EN word/stem table (audit/provenance) |
+| `ru_lexicon.bin` | 168 KB | Runtime BKMS v1 sorted 32-bit hash filter for RU lex/table |
+| `en_lexicon.bin` | 124 KB | Runtime BKMS v1 sorted 32-bit hash filter for EN lex/table |
+| `en_irregular.tsv` | 2.8 KB | Authored irregular EN forms checked against public words |
+| `en_contractions.tsv` | 13 KB | Public apostrophe contractions/irregular possessives |
+| `manifest.json` | 8.6 KB | Pinned source URLs/revisions/SHA-256, license fields, changes, output hashes/sizes |
+| `licenses/` | 26 KB | Full Apache-2.0, AOSP NOTICE, Hunspell ru_RU README, SCOWL Copyright |
+
+Runtime code loads only the rules, irregular/contraction tables and the two
+`.bin` filters (about 320 KB total on disk, 292 KB of hashes in memory). The
+printable lexicon TSVs exist for review and offline regeneration; Android
+assets copy only the runtime files.
+
+## Inputs and licenses
+
+Only these pinned public inputs are read by `tools/gen_morphology_data.py`:
+
+- AOSP LatinIME `ru_wordlist.combined.gz` and `en_US_wordlist.combined.gz`,
+  commit `127336e9f29d69607eab55982324b210279ae8c5`, Apache-2.0 (full text and
+  NOTICE under `licenses/`).
+- LibreOffice dictionaries Hunspell `ru_RU.dic` and `README_ru_RU.txt`, commit
+  `79195b017e6d70151337856c59e7d13d311d6630`, BSD-like terms (README copied).
+- SCOWL 2020.12.07 `final/english-words.60`, MIT-like Copyright (copied).
+- Authored rule/irregular lists in `tools/gen_morphology_data.py`, MIT.
+
+No Fleksy/APK files, GPL works, FrequencyWords, OpenRussian, OpenCorpora,
+Wiktionary, Wikipedia, Leipzig, wordfreq or other share-alike/non-commercial
+sources are used. Exact URLs, SHA-256 hashes, change statements and output
+hashes are in `manifest.json`.
+
+## Regeneration and CI checks
+
+Fetch the pinned inputs into a cache outside the repo, extract SCOWL
+`final/english-words.60` plus the four license files, then run:
+
+```bash
+python3 tools/gen_morphology_data.py --sources-dir <cache> --out data/open_morphology
+python3 tools/gen_morphology_data.py --verify
+python3 tools/gen_morphology_data.py --self-test
+```
+
+`--verify` is offline and checks manifest output/license hashes and sizes; CI
+runs it with the tool self-tests. Default tests do not use the network.
+
+## Limitations
+
+RU rules cover a conservative closed ending set plus particles, hyphen
+compounds, `ё/е` and public stem evidence (with optional runtime dictionary
+base-form hints). EN rules cover possessive/contraction/apostrophe endings and
+regular inflection with doubling/e-drop/y/f reconstruction; irregular forms
+come from the filtered authored/public table. The tables are pruned from public
+sources rather than a full morphological dictionary, and the guard is
+keep-only (no new word generation, no aggressive suffix stripping, no
+split/join rewrite). Same-stem inflection corrections such as
+`occured -> occurred` and `runing -> running` remain allowed.

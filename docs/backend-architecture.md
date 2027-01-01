@@ -40,13 +40,16 @@ pkg/kb/
   swipe/       geometry, gesture, shape, smoothing, matcher, rescue,
                ranking
   emoji/       emoji, ml_data, ml_net
+  morphology/  morphology (RU/EN keep-only suffix/hyphen/yo/possessive
+               guards, rule parser, BKMS compact public lexicon filters)
   config/      settings, themes, extensions, persist, launcher, privacy
   assets/      jet, fonts, languages
   editor/      editor, editor_ops, clipboard
   keyboard/    state, input_policy, loading, candidates, spatial, fuzzy_prefix,
                prediction, context_fix, previous_word, typing, autocorrect,
                autocorrect_policy, autocorrect_costs, autocorrect_guards,
-               autocorrect_phrases, autocorrect_search, row_rules,
+               autocorrect_morphology, autocorrect_phrases, autocorrect_search,
+               row_rules,
                editing, gestures, picker, dictionary_ops, blocked_sync,
                learning, history, clipboard,
                preferences
@@ -144,7 +147,17 @@ Android FFI — экспортами `bkb_set_log`, `bkb_log_pending`, `bkb_log_
   reattach хвостовых кавычек без дублирования внутреннего апострофа;
   `autocorrect_guards` связывает эти проверки с клавиатурой и next-word
   моделью, `autocorrect_policy` применяет стоимость правок и confidence гейт,
-  `autocorrect_search` остаётся генерацией кандидатов. `current_word_bounds`
+  `autocorrect_search` остаётся генерацией кандидатов.
+  `pkg/kb/morphology` — чистый keep-only модуль без побочных эффектов:
+  `morphology.blood` держит авторские RU/EN правила (окончания, суффиксы,
+  притяжательные/сокращения, дефис/частицы, `ё`), парсер таблиц и компактных
+  BKMS v1 hash-фильтров, а также no-op при отсутствии/порче данных.
+  `autocorrect_morphology` — тонкий мост, выбирающий активный словарь и язык;
+  `autocorrect` применяет защиту только на unknown-пути (и для non-letter
+  форм), сохраняя прежние исправления; одно-стемовые опечатки вроде
+  `occured -> occurred`/`runing -> running` разрешены, обычные опечатки не
+  блокируются. Данные лежат отдельно в `data/open_morphology/` (manifest +
+  лицензии, strict-permissive источники), старые `data/` не трогаются. `current_word_bounds`
   использует quote-aware границы, поэтому кавычки остаются вне заменяемого
   слова. `gestures`
   отвечает за свайпы, side-flick и цикл пунктуации. `picker` выбирает кандидата

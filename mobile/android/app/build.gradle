@@ -23,6 +23,12 @@ def engineFiles = [
         'chameleon.json',
         'extensions.json',
         'fonts/*',
+        'open_morphology/ru_rules.tsv',
+        'open_morphology/ru_lexicon.bin',
+        'open_morphology/en_rules.tsv',
+        'open_morphology/en_lexicon.bin',
+        'open_morphology/en_irregular.tsv',
+        'open_morphology/en_contractions.tsv',
 ]
 
 tasks.register('syncEngineAssets', Sync) {

@@ -1,0 +1,177 @@
+{
+  "pack": "betterkb-open-morphology",
+  "version": 1,
+  "generated_by": "tools/gen_morphology_data.py",
+  "generated_for": "betterkb",
+  "public_sources_only": true,
+  "policy": "Strict permissive public inputs only: AOSP LatinIME (Apache-2.0), LibreOffice Hunspell ru_RU (BSD-like README), SCOWL (MIT-like Copyright). Authored rule tables are MIT. No APK/Fleksy, FrequencyWords, OpenRussian, OpenCorpora, Wiktionary, Wikipedia, Leipzig, wordfreq or other share-alike/non-commercial input.",
+  "sources": [
+    {
+      "id": "aosp_latinime_ru",
+      "name": "AOSP LatinIME Russian combined wordlist",
+      "file": "ru_wordlist.combined.gz",
+      "url": "https://android.googlesource.com/platform/packages/inputmethods/LatinIME/+/127336e9f29d69607eab55982324b210279ae8c5/dictionaries/ru_wordlist.combined.gz?format=TEXT",
+      "revision": "127336e9f29d69607eab55982324b210279ae8c5",
+      "sha256": "8ef73a234018d23f5ca9ccc6cb65adecfd5667e87a8b6c6f1ed13ab86abad16e",
+      "license": "Apache-2.0",
+      "license_url": "https://www.apache.org/licenses/LICENSE-2.0",
+      "notice": "licenses/Apache-2.0.txt",
+      "aosp_notice": "licenses/AOSP-NOTICE.txt",
+      "changes": "base64/gzip decoded, parsed word/f/flags fields, filtered to Russian letters/hyphen, lowercased, used as frequency-ranked source words and derived stems; no raw entries are copied"
+    },
+    {
+      "id": "aosp_latinime_en",
+      "name": "AOSP LatinIME English (US) combined wordlist",
+      "file": "en_US_wordlist.combined.gz",
+      "url": "https://android.googlesource.com/platform/packages/inputmethods/LatinIME/+/127336e9f29d69607eab55982324b210279ae8c5/dictionaries/en_US_wordlist.combined.gz?format=TEXT",
+      "revision": "127336e9f29d69607eab55982324b210279ae8c5",
+      "sha256": "0f78dd455b532be169a23f233227b811fabced4b5bd7fc9c40cc05839793bcbd",
+      "license": "Apache-2.0",
+      "license_url": "https://www.apache.org/licenses/LICENSE-2.0",
+      "notice": "licenses/Apache-2.0.txt",
+      "aosp_notice": "licenses/AOSP-NOTICE.txt",
+      "changes": "base64/gzip decoded, parsed word/f/flags fields, filtered to lowercase Latin letters/apostrophe/hyphen, used as frequency-ranked source words, derived stems and contractions; no raw entries are copied"
+    },
+    {
+      "id": "hunspell_ru_ru",
+      "name": "LibreOffice dictionaries Hunspell ru_RU",
+      "file": "ru_RU.dic",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/ru_RU/ru_RU.dic",
+      "license_file_url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/ru_RU/README_ru_RU.txt",
+      "revision": "79195b017e6d70151337856c59e7d13d311d6630",
+      "sha256": "f6047416a0204adbecf3a451b874ec8a97ee37e2cbc714466ef04d8dbcc0d6fc",
+      "license": "BSD-like (README_ru_RU.txt)",
+      "license_url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/ru_RU/README_ru_RU.txt",
+      "notice": "licenses/Hunspell-ru_RU-README.txt",
+      "changes": "parsed .dic headwords and dropped affix flags; lowercased and filtered to Russian letters/hyphen; combined with AOSP words to derive a compact stem/word table; no affix-expanded forms are copied"
+    },
+    {
+      "id": "scowl_en_us_60",
+      "name": "SCOWL 2020.12.07 English words size 60",
+      "file": "scowl-2020.12.07/final/english-words.60",
+      "archive_url": "https://downloads.sourceforge.net/wordlist/scowl-2020.12.07.tar.gz",
+      "archive_sha256": "5587667caa20c4891390c2d42dbb4d5c4c3f41bee77af1457ece3ba23fb859cc",
+      "url": "https://downloads.sourceforge.net/wordlist/scowl-2020.12.07.tar.gz -> scowl-2020.12.07/final/english-words.60",
+      "revision": "scowl-2020.12.07",
+      "sha256": "8922ac79ea926ae876d68f178fcb1107bbdf1b90996086f63ffc3e97da55427f",
+      "license": "MIT-like (SCOWL Copyright)",
+      "license_url": "https://downloads.sourceforge.net/wordlist/scowl-2020.12.07.tar.gz",
+      "notice": "licenses/SCOWL-Copyright.txt",
+      "changes": "decoded Latin-1 word list, filtered to lowercase ASCII letters/apostrophe/hyphen, used as low-weight stem and contraction evidence; no raw list is copied"
+    }
+  ],
+  "licenses": [
+    {
+      "path": "licenses/Apache-2.0.txt",
+      "description": "Apache-2.0 license text",
+      "url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "bytes": 11358
+    },
+    {
+      "path": "licenses/AOSP-NOTICE.txt",
+      "description": "AOSP LatinIME NOTICE",
+      "url": "https://android.googlesource.com/platform/packages/inputmethods/LatinIME/+/127336e9f29d69607eab55982324b210279ae8c5/NOTICE",
+      "sha256": "d04394c729fc9fda050d5733d8ee11663fb54fe54d94532de968cf85c1cc42fb",
+      "bytes": 10752
+    },
+    {
+      "path": "licenses/Hunspell-ru_RU-README.txt",
+      "description": "LibreOffice ru_RU README/license",
+      "url": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/ru_RU/README_ru_RU.txt",
+      "sha256": "262af2f6ad70a61e5ee1332ff44fa8ee50edca819cf33207d8ad6ba6a0c9be52",
+      "bytes": 1886
+    },
+    {
+      "path": "licenses/SCOWL-Copyright.txt",
+      "description": "SCOWL full Copyright notice",
+      "url": "https://downloads.sourceforge.net/wordlist/scowl-2020.12.07.tar.gz -> Copyright",
+      "sha256": "283326a422e29c510e2ba6805518c418ce3c35ed1fadc3eec83d2da4f6c5a055",
+      "bytes": 11758
+    }
+  ],
+  "outputs": [
+    {
+      "path": "en_contractions.tsv",
+      "sha256": "66607e243669bdbfce7fd07262156e95784a664fe460e949ca00923513dc9cbb",
+      "bytes": 12899,
+      "rows": 1413,
+      "license": "MIT (authored selection) with Apache-2.0/SCOWL or BSD-like source notices"
+    },
+    {
+      "path": "en_irregular.tsv",
+      "sha256": "d8d95b274b036d7a62d38f47c4e3598be26b8765afe8d4e3e2ee72e5282c96e2",
+      "bytes": 2848,
+      "rows": 166,
+      "license": "MIT (authored selection) with Apache-2.0/SCOWL or BSD-like source notices"
+    },
+    {
+      "path": "en_lexicon.tsv",
+      "sha256": "e4a8b72b54ca70b2fa3c2509324df4e9bce3ac3ede43c23f557997c5f227f975",
+      "bytes": 276341,
+      "rows": 31754,
+      "license": "MIT (authored selection) with Apache-2.0/SCOWL or BSD-like source notices"
+    },
+    {
+      "path": "en_rules.tsv",
+      "sha256": "c334cb53e1b6d3a5dadd10fdd9997c767ec7122e93b699a148c2800dec3cf923",
+      "bytes": 1201,
+      "rows": 31,
+      "license": "MIT"
+    },
+    {
+      "path": "ru_lexicon.tsv",
+      "sha256": "65f5dd1be08bfffbf93f6bc13cf71a3f34915d609402e53491a588d40829346c",
+      "bytes": 756069,
+      "rows": 42890,
+      "license": "MIT (authored selection) with Apache-2.0/SCOWL or BSD-like source notices"
+    },
+    {
+      "path": "ru_rules.tsv",
+      "sha256": "fb4afdc258643ed630e688caffbe6fab1b327d98e012107240abe6d50f95f4cc",
+      "bytes": 3542,
+      "rows": 104,
+      "license": "MIT"
+    },
+    {
+      "path": "en_lexicon.bin",
+      "format": "BKMS v1: magic BKMS, version u8=1, 3 reserved bytes, count u32 LE, sorted FNV-1a 32-bit hashes u32 LE",
+      "sha256": "f1608c069a461eae65270fcb8aba276963b97d820499f9688f04258b9dca4ead",
+      "bytes": 127028,
+      "rows": 31754,
+      "license": "MIT (compilation from public-derived word table; upstream notices retained)"
+    },
+    {
+      "path": "ru_lexicon.bin",
+      "format": "BKMS v1: magic BKMS, version u8=1, 3 reserved bytes, count u32 LE, sorted FNV-1a 32-bit hashes u32 LE",
+      "sha256": "c4069806eadc4b0299e77cd5f2f1157244ab455b23af4ebc7c57fb759457bc69",
+      "bytes": 171572,
+      "rows": 42890,
+      "license": "MIT (compilation from public-derived word table; upstream notices retained)"
+    }
+  ],
+  "stats": {
+    "ru": {
+      "source_words": 331621,
+      "candidates": 526983,
+      "lexicon": 42890,
+      "hyphen_source": 1201,
+      "yo_source": 11262
+    },
+    "en": {
+      "source_words": 159289,
+      "candidates": 159289,
+      "lexicon": 31754,
+      "contractions": 1413,
+      "irregular": 166
+    },
+    "total_output_bytes": 1351500
+  },
+  "commands": [
+    "fetch pinned inputs into a cache directory (see source URLs and sha256)",
+    "extract scowl-2020.12.07.tar.gz final/english-words.60 and Copyright",
+    "extract AOSP gzip payloads from the base64 ?format=TEXT downloads",
+    "copy Apache-2.0.txt, AOSP-NOTICE.txt, Hunspell README and SCOWL Copyright",
+    "python3 tools/gen_morphology_data.py --sources-dir <cache> --out data/open_morphology"
+  ]
+}

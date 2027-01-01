@@ -135,6 +135,7 @@ text: Привет. |
 | `pkg/kb/swipe/` | `geometry.blood`: ресемплинг, deviation и aligned distance. `gesture.blood`: `SwipeLayout` и `Trace`. `shape.blood`: форма слова и ошибка жеста. `matcher.blood`: кандидаты, эндпойнт-бакеты и recovery. `ranking.blood`: `WaveSwipeRank`, выбор и revert |
 | `pkg/kb/nextword/` | `nextword.blood`: RNW2 (`ru_next_words.bin`) и `NextModel`; `nextword_predict.blood`: контекст и предсказание; `nextword_learned.blood`: learned-пары и `NextWords`. `en_next.blood`: английская модель `context/nwpv3.idx` |
 | `pkg/kb/emoji/` | `emoji.blood`: `WaveEmoji` и поиск по ключевым словам. `ml_data.blood`: `.cereal`-словари и vocab. `ml_net.blood`: веса `emoji_net` и инференс GRU/Linear |
+| `pkg/kb/morphology/` | `morphology.blood`: чистая RU/EN защита морфологии (суффиксы/окончания, притяжательные/сокращения, дефис/`ё`, публичный лексикон), парсер правил и компактных BKMS-фильтров, no-op при отсутствии данных |
 | `pkg/kb/config/` | `settings.blood`, `themes.blood`, `extensions.blood`, `persist.blood`, `launcher.blood`, `privacy.blood`: ключи и дефолты настроек, 15 открытых тем и chameleon-цвета, расширения, формат `state.txt`, лаунчер, офлайн-политика |
 | `pkg/kb/assets/` | `jet.blood`: парсер FLsa `.jet`-архивов. `fonts.blood`: 12 открытых шрифтов. `languages.blood`: 49 кодов языков, алфавиты, RTL и словари |
 | `pkg/kb/editor/` | `editor.blood`: буфер, вставка/удаление, курсор и выделение; `editor_ops.blood`: undo/redo с коалесценцией `WaveHistory`, word-delete, trackpad, range replace и буфер; `clipboard.blood`: история буфера `WaveClipboard` (10 записей, pin, expiry) |
@@ -177,6 +178,12 @@ text: Привет. |
   (`data/emoji_keywords_notice.txt`).
 - `data/extensions.tsv` — метаданные расширений; `data/ru_engine_junk.txt`,
   `data/lang_packs.txt` — из APK.
+- `data/open_morphology/` — отдельный strict-permissive пак для морфологии
+  (AOSP LatinIME Apache-2.0, Hunspell `ru_RU` BSD-like README, SCOWL MIT-like
+  Copyright; авторские правила MIT), генератор
+  `tools/gen_morphology_data.py`, провенанс и лицензии в
+  `data/open_morphology/manifest.json` и `licenses/`; старые словари/модели
+  не заменяются.
 
 ## Реверс-инжиниринг
 

@@ -1,0 +1,19 @@
+namespace kb.keyboard
+
+// Thin bridge between the keyboard state and the pure kb.morphology guard.
+// All rule/data logic lives in pkg/kb/morphology; this seam only selects the
+// active dictionary and language for typed-word guard lookups.
+
+pub fn morphology_guard(k: Keyboard, lc: str) -> kb.morphology.Guard {
+    match k.lang {
+        .Ru => kb.morphology.guard_word(k.morph, .Ru, lc, k.ru_dict)
+        .En => kb.morphology.guard_word(k.morph, .En, lc, k.en_dict)
+    }
+}
+
+pub fn morphology_allows_correction(k: Keyboard, typed_lc: str, cand_lc: str, g: kb.morphology.Guard) -> bool {
+    match k.lang {
+        .Ru => kb.morphology.correction_allowed(k.morph, .Ru, typed_lc, cand_lc, g, k.ru_dict)
+        .En => kb.morphology.correction_allowed(k.morph, .En, typed_lc, cand_lc, g, k.en_dict)
+    }
+}

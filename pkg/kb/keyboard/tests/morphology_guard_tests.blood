@@ -1,0 +1,153 @@
+namespace kb.keyboard
+
+// Integration tests for morphology protection in the autocorrect path.
+// Rule/lexicon data comes from data/open_morphology; custom packs keep the
+// unit assertions independent of the proprietary dictionaries.
+
+fn morph_settings() -> kb.settings.Settings {
+    let st = kb.settings.defaults()
+    let _ = st.set_bool("autoCapsBox", false)
+    st
+}
+
+fn mini_en_pack() -> kb.morphology.Pack {
+    let rules = "possessive\t's\t2\t4\tnone\tnoun\npossessive\ts'\t2\t4\tnone\tnoun\ncontraction\tn't\t1\t4\tnone\tverb\ncontraction\t're\t1\t4\tnone\tverb\ncontraction\t've\t1\t4\tnone\tverb\ncontraction\t'll\t1\t4\tnone\tverb\ninflection\ting\t2\t5\tnone\tverb\ninflection\ting\t2\t5\tadd_e\tverb\ninflection\ting\t2\t5\tundouble\tverb\ninflection\ted\t2\t4\tnone\tverb\ninflection\ted\t2\t4\tadd_e\tverb\ninflection\ted\t2\t4\tundouble\tverb\ninflection\ts\t3\t4\tnone\tnoun\n"
+    kb.morphology.parse_pack("", "", rules, "run\nmake\noccur\nwalk\ndog\nblorp\n", "children\n", "can't\n")
+}
+
+fn mini_ru_pack() -> kb.morphology.Pack {
+    let rules = "inflection\tой\t3\t5\tnone\tnoun\ninflection\tа\t4\t6\tnone\tnoun\ninflection\tться\t3\t6\tnone\tverb\n"
+    kb.morphology.parse_pack(rules, "крякв\nкто\nзюбр\n", "", "cat\n", "", "")
+}
+
+test "loaded morphology pack has public tables and absent dir is a no-op" {
+    provide { std.sys.Host } {
+        let missing = kb.morphology.load_pack("data/does-not-exist-open-morphology")
+        assert !missing.has_rules(.Ru) && !missing.has_rules(.En)
+        assert missing.lexicon_len(.Ru) == 0 && missing.lexicon_len(.En) == 0
+        let g = kb.morphology.guard_word_public(missing, .En, "running")
+        assert !g.protected
+
+        let p = kb.morphology.load_pack("data/open_morphology")
+        assert p.has_rules(.Ru) && p.has_rules(.En)
+        assert p.lexicon_len(.Ru) > 1000 && p.lexicon_len(.En) > 1000
+        assert p.rule_errors == 0
+        let k = kb.keyboard.load("data", morph_settings())?
+        assert k.morph.has_rules(.Ru) && k.morph.has_rules(.En)
+    }
+}
+
+test "english productive forms are kept while same-stem typo still corrects" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data", morph_settings())?
+        k.morph = mini_en_pack()
+        kb.keyboard.set_language(mut k, .En)
+        kb.keyboard.set_incognito(mut k, true)
+
+        // Public stem evidence protects productive suffixes.
+        k.editor.set_text("walking")
+        let _ = kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "walking"
+        k.editor.set_text("dogs")
+        let _ = kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "dogs"
+        // Possessive/contraction/hyphen forms stay intact.
+        k.editor.set_text("children's")
+        let _ = kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "children's"
+        k.editor.set_text("can't")
+        let _ = kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "can't"
+        k.editor.set_text("well-known")
+        let _ = kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "well-known"
+
+        // Guard logs the morphology reason on unknown protected input.
+        k.editor.set_text("blorping")
+        kb.keyboard.enable_log(mut k, .Debug, 128)
+        let _ = kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "blorping"
+        let log = k.log.drain_text()
+        assert log.contains("gate=\"morphology_guard\"")
+
+        // A doubling typo with the same stem/suffix is still corrected.
+        k.editor.set_text("occured")
+        let _ = kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "occurred"
+        // Ordinary typos are not blocked by morphology.
+        k.editor.set_text("helllo")
+        let _ = kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "hello"
+    }
+}
+
+test "russian productive endings and yo forms are protected, typos still correct" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data", morph_settings())?
+        k.morph = mini_ru_pack()
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+
+        k.editor.set_text("зюброй")
+        let _ = kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "зюброй"
+        k.editor.set_text("кто-то")
+        let _ = kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "кто-то"
+
+        // The same typical typos as before are still corrected.
+        k.editor.set_text("веером")
+        let _ = kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "вечером"
+        k.editor.set_text("превет")
+        let _ = kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "привет"
+        k.editor.set_text("сабака")
+        let _ = kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "собака"
+    }
+}
+
+test "morphology eval cases keep negatives and correct normal typos" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data", morph_settings())?
+        kb.keyboard.set_incognito(mut k, true)
+        let cases = kb.eval.morphology_cases()
+        let actuals: Vec<str> = []
+        for c in cases {
+            if c.lang == "en" {
+                kb.keyboard.set_language(mut k, .En)
+            } else {
+                kb.keyboard.set_language(mut k, .Ru)
+            }
+            k.editor.set_text(c.typed)
+            let _ = kb.keyboard.commit_current_word(mut k)
+            actuals.push(k.editor.text.clone())
+        }
+        let score = kb.eval.score_cases(cases, actuals)
+        assert score.total == 18
+        assert score.false_correction == 0
+        assert score.negative_kept == 12
+        assert score.corrected == 6
+        assert score.rewritten_valid == 0
+    }
+}
+
+test "empty morphology pack preserves existing autocorrect behavior" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data", morph_settings())?
+        k.morph = kb.morphology.empty_pack()
+        kb.keyboard.set_language(mut k, .En)
+        kb.keyboard.set_incognito(mut k, true)
+        k.editor.set_text("helllo")
+        let _ = kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "hello"
+        k.editor.set_text("occured")
+        let _ = kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "occurred"
+        kb.keyboard.set_language(mut k, .Ru)
+        k.editor.set_text("веером")
+        let _ = kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "вечером"
+    }
+}

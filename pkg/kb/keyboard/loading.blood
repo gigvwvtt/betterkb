@@ -81,6 +81,7 @@ priv fn load_impl(data_dir: str, settings: kb.settings.Settings, lazy_load: bool
     let _ = active_extensions.add(extension_reg, "extension_key_numbers")
     let _ = active_extensions.add(extension_reg, "extension_key_editor")
     let _ = active_extensions.add(extension_reg, "extension_key_launcher")
+    let morph = kb.morphology.load_pack(std.path.join(data_dir, "open_morphology"))
     let k = Keyboard {
         settings: settings.clone(),
         lang: lang,
@@ -144,6 +145,7 @@ priv fn load_impl(data_dir: str, settings: kb.settings.Settings, lazy_load: bool
         ngrams: kb.nextword.ngram_store(),
         ngram_pending: kb.nextword.pending_ngram_writes(),
         data_dir: data_dir.clone(),
+        morph: morph,
         ru_next_loaded: ru_model_loaded,
         en_next_loaded: en_model_loaded,
         ru_dict_loaded: load_ru_dict,

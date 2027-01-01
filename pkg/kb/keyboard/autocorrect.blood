@@ -228,6 +228,11 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
         log_autocorrect(mut k, word, false, 0, maxd1, best, count, 0, true, "typed_choice")
         return apply_correction(mut k, start, end, word, lc, best, true, context_before)
     }
+    let morph = morphology_guard(k, lc)
+    if morph.protected && morph.reason != .Inflection {
+        log_autocorrect(mut k, word, false, 0, maxd1, "", 0, 0, false, "morphology_guard")
+        return false
+    }
     let typed = typed_word(k, lc)
     let tier1 = autocorrect_tier1(mut k, lc)
     let p1 = pick_correction(k, typed, lc, tier1, false, log_on, context_before)
@@ -251,6 +256,10 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
     }
     match mut_best {
         .Some(best) => {
+            if morph.protected && !morphology_allows_correction(k, lc, best.lc, morph) {
+                log_autocorrect(mut k, word, false, 0, mut_maxd, best.word, best.count, best.cost, false, "morphology_guard")
+                return false
+            }
             let mut_chosen = best.clone()
             let has_ctx_model = false
             match k.lang {
@@ -261,7 +270,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
                     has_ctx_model = true
                 }
             }
-            if has_ctx_model && !context_before.trim().is_empty() && mut_accepted.len() >= 2 {
+            if has_ctx_model && !morph.protected && !context_before.trim().is_empty() && mut_accepted.len() >= 2 {
                 let entries: Vec<str> = [lc.clone()]
                 let mut_selected: u64 = 0
                 let i: u64 = 0
@@ -291,19 +300,27 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
             apply_correction(mut k, start, end, word, lc, mut_chosen.word, true, context_before)
         }
         .None => {
-            log_autocorrect(mut k, word, false, 0, mut_maxd, mut_word, mut_count, mut_cost, false, keep_reason_name(mut_reason))
+            let reason = if morph.protected { "morphology_guard" } else { keep_reason_name(mut_reason) }
+            log_autocorrect(mut k, word, false, 0, mut_maxd, mut_word, mut_count, mut_cost, false, reason)
             false
         }
     }
 }
 
 fn commit_word(mut k: Keyboard, start: u64, end: u64, move word: str) -> bool {
+    let lc = kb.text.lower(word)
     let shape = word_shape_guard(word)
     if shape != .Acceptable {
+        if shape == .NonLetter {
+            let morph = morphology_guard(k, lc)
+            if morph.protected {
+                log_autocorrect(mut k, word, false, 0, 0, "", 0, 0, false, kb.morphology.reason_name(morph.reason))
+                return false
+            }
+        }
         log_autocorrect(mut k, word, false, 0, 0, "", 0, 0, false, keep_reason_name(shape))
         return false
     }
-    let lc = kb.text.lower(word)
     let wlen = kb.text.char_count(lc)
     if wlen == 0 {
         log_autocorrect(mut k, word, false, 0, 0, "", 0, 0, false, "empty")
