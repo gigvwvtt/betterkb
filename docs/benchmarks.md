@@ -351,6 +351,24 @@ runner'е.
 
 `dict_total_bytes` уменьшился на 16.5% для RU и 25.3% для EN. Пакетный буфер пока является owned heap-буфером (`packed=true`, `mapped=false`, `mapped_bytes=0`): отдельные `dict_pack_bytes` и `dict_mapped_bytes` показывают это без смешивания с будущим file-backed mapping. Полные сценарии и пороги остаются в артефакте Actions.
 
+### BKD1 startup load in-place CRC (2027-01-02)
+
+Замер `Bench` run [53201217616](https://github.com/gigvwvtt/betterkb/actions/runs/53201217616) на ветке `perf/dict-pack-load` с `suite=engine`, `repeats=7`, `warmup=1`, `compare_ref=dev` в одном job. Загрузчик читает payload CRC и YO/CSR-секции напрямую из owned pack-буфера без промежуточной копии через 4 KiB stack chunk; debug-событие `ev=dict.pack.load` дополнительно пишет `read_us`, `validate_us` и `crc_us` для разделения фаз на устройстве.
+
+| Сценарий | dev median | ветка median | delta |
+|---|---:|---:|---:|
+| `engine.dictionary_load_ru` | 7.660 ms | 6.809 ms | -11.1% |
+| `engine.dictionary_load_en` | 4.003 ms | 3.627 ms | -9.4% |
+
+| Метрика | RU dev | RU ветка | EN dev | EN ветка |
+|---|---:|---:|---:|---:|
+| `dict_total_bytes` | 15,957,590 | 15,957,590 | 8,912,663 | 8,912,663 |
+| `dict_pack_bytes` | 15,707,773 | 15,707,773 | 8,897,157 | 8,897,157 |
+| process `heap_bytes` | 16,118,022 | 15,978,470 | 8,915,822 | 8,915,822 |
+| `heap_allocs` | 846 | 821 | 32 | 32 |
+
+`dict_total_bytes`, `dict_pack_bytes` и `dict_mapped_bytes=0` не изменились. RU `heap_allocs` уменьшился на 25 за счёт предварительного резерва YO-таблицы, `heap_bytes` на 139,552 B. `trend.json` отметил только `engine.dictionary_fuzzy_full` (+55.8%, 0.43 → 0.67 ms) как шум короткого fuzzy-запроса: код поиска не менялся, gate в workflow не включён.
+
 ## Исторические заметки
 
 Ранее в этом файле хранились таблицы замеров с конкретных машин и запусков
