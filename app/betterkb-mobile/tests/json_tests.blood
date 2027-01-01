@@ -219,7 +219,7 @@ test "state and fast delta json escape text and roundtrip through std.json" {
         let text = "a\"b\\c\n\t\r"
         text.push(std.text.from_scalar(1u32))
         text.push("😀")
-        k.editor.set_text(text.clone())
+        k.editor.set_text(text)
         let json = state_json(k)
         let doc = std.json.Doc.parse(json)?
         let root = doc.root()
@@ -245,7 +245,7 @@ test "state and fast delta json escape text and roundtrip through std.json" {
         assert fast_text.as_str() == .Some(text)
 
         let cur = "a\"b\n"
-        k.editor.set_text(cur.clone())
+        k.editor.set_text(cur)
         let delta = fast_delta_json(k, "a", cur)
         assert delta.starts_with("{\"p\":1,\"old_len\":1,\"s\":\"\\\"b\\n\",\"lang\":\"")
         let ddoc = std.json.Doc.parse(delta)?

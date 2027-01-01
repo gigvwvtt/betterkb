@@ -19,7 +19,7 @@ fn write_candidates(mut w: std.json.Writer, k: kb.keyboard.Keyboard) {
     w.field_bool("candidates_expanded", k.candidates_expanded)
 }
 
-fn write_context_fix(mut w: std.json.Writer, k: kb.keyboard.Keyboard) {
+fn write_context_fix_fields(mut w: std.json.Writer, k: kb.keyboard.Keyboard) {
     match k.context_fix {
         .Some(f) => {
             w.begin_object()
@@ -28,6 +28,20 @@ fn write_context_fix(mut w: std.json.Writer, k: kb.keyboard.Keyboard) {
             w.field_u64("start", f.start)
             w.field_u64("end", f.end)
             w.end_object()
+        }
+        .None => w.null(),
+    }
+}
+
+fn write_context_fix(mut w: std.json.Writer, k: kb.keyboard.Keyboard) {
+    match k.context_fix {
+        .Some(_) => {
+            let raw = context_fix_json(k)
+            try {
+                w.raw(raw)?
+            } catch {
+                std.json.Bad { .. } => w.null(),
+            }
         }
         .None => w.null(),
     }
@@ -47,9 +61,14 @@ fn write_dynamic_tail(mut w: std.json.Writer, k: kb.keyboard.Keyboard) {
 
 /// JSON for the offer-only context fix, or null when none is offered.
 pub fn context_fix_json(k: kb.keyboard.Keyboard) -> str {
-    let w: std.json.Writer = std.json.Writer.with_capacity(128)
-    write_context_fix(mut w, k)
-    w.finish()
+    match k.context_fix {
+        .Some(_) => {
+            let w: std.json.Writer = std.json.Writer.with_capacity(128)
+            write_context_fix_fields(mut w, k)
+            w.finish()
+        }
+        .None => "null",
+    }
 }
 
 /// Build the JSON snapshot of the keyboard state.

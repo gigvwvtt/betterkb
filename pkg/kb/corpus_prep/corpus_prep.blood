@@ -328,8 +328,8 @@ priv fn build_meta(opts: Options, stats: Stats, input_sha256: str, sha_ok: bool,
         .Some(count_ok)
     }
     let doc = MetaDoc {
-        format: "betterkb-tatoeba-meta-v1".clone(),
-        corpus: "Tatoeba".clone(),
+        format: "betterkb-tatoeba-meta-v1",
+        corpus: "Tatoeba",
         source_page: page,
         source_license: license,
         attribution_notice: ATTRIBUTION_NOTICE.clone(),

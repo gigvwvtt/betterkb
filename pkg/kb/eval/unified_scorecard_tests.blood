@@ -135,7 +135,7 @@ test "unified scorecard json golden escapes strings and keeps field order" {
     let family = "fa\"m\\ily\n"
     family.push(std.text.from_scalar(1u32))
     family.push("😀")
-    escaped.add(report_row("en", family.clone(), 2, 1, 2, 2, "tab\t"))
+    escaped.add(report_row("en", family, 2, 1, 2, 2, "tab\t"))
     let json = report_json(escaped)
     let doc = std.json.Doc.parse(json)?
     let root = doc.root()

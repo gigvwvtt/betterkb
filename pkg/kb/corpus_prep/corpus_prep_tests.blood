@@ -289,7 +289,7 @@ test "metadata json escapes strings and keeps schema key order" {
         snapshot.push(std.text.from_scalar(1u32))
         snapshot.push("😀")
         opts.source_snapshot = snapshot.clone()
-        opts.source_page = "https://example.invalid/\"page\"".clone()
+        opts.source_page = "https://example.invalid/\"page\""
         let _ = kb.corpus_prep.prepare(opts)?
         let meta = std.sys.Fs.read_text("/meta.json")?
         let doc = std.json.Doc.parse(meta)?
