@@ -143,101 +143,6 @@ public final class LanguageController extends SettingsFeature {
 
     private LanguageAdapter languageAdapter;
 
-    private static final class LanguageOption {
-        final String code;
-        final String title;
-        final String subtitle;
-
-        LanguageOption(String code, String title, String subtitle) {
-            this.code = code;
-            this.title = title;
-            this.subtitle = subtitle;
-        }
-    }
-
-    private final class LanguageAdapter extends RecyclerView.Adapter<LanguageHolder> {
-        @NonNull
-        @Override
-        public LanguageHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-            LinearLayout wrapper = ui.column();
-            wrapper.setLayoutParams(new RecyclerView.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            LinearLayout row = ui.row();
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setMinimumHeight(dp(68f));
-            row.setPadding(dp(16f), dp(12f), dp(10f), dp(12f));
-            row.setBackground(ui.rowRipple());
-            row.setClickable(true);
-            row.setFocusable(true);
-            LinearLayout texts = ui.column();
-            texts.setLayoutParams(new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            TextView title = ui.heading("", 15.5f, palette.ink);
-            TextView sub = ui.body("", 12f, palette.muted);
-            LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            subLp.topMargin = dp(2f);
-            texts.addView(title);
-            texts.addView(sub, subLp);
-            row.addView(texts);
-            FrameLayout radioBox = new FrameLayout(ctx);
-            MaterialRadioButton radio = new MaterialRadioButton(ctx);
-            radio.setClickable(false);
-            radio.setFocusable(false);
-            radio.setGravity(Gravity.CENTER);
-            radio.setButtonTintList(new ColorStateList(
-                    new int[][]{{android.R.attr.state_checked}, {}},
-                    new int[]{palette.accent, palette.lineStrong}));
-            radio.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            radioBox.addView(radio, new FrameLayout.LayoutParams(dp(48f), dp(48f), Gravity.CENTER));
-            row.addView(radioBox, new LinearLayout.LayoutParams(dp(48f), dp(48f)));
-            wrapper.addView(row, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            View divider = ui.divider();
-            LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(1f));
-            divLp.leftMargin = dp(16f);
-            wrapper.addView(divider, divLp);
-            return new LanguageHolder(wrapper, row, title, sub, radio, divider);
-        }
-
-        @Override
-        public void onBindViewHolder(@NonNull LanguageHolder holder, int position) {
-            final LanguageOption option = languageOptions.get(position);
-            holder.title.setText(option.title);
-            holder.sub.setText(option.subtitle);
-            String current = engine.lang() == null ? "ru" : engine.lang().toLowerCase(Locale.ROOT);
-            holder.radio.setChecked(option.code.equals(current));
-            holder.row.setContentDescription(option.title + ", " + option.subtitle);
-            holder.row.setOnClickListener(v -> selectLanguage(option.code));
-            holder.divider.setVisibility(position < languageOptions.size() - 1
-                    ? View.VISIBLE : View.GONE);
-        }
-
-        @Override
-        public int getItemCount() {
-            return languageOptions.size();
-        }
-    }
-
-    private static final class LanguageHolder extends RecyclerView.ViewHolder {
-        final LinearLayout row;
-        final TextView title;
-        final TextView sub;
-        final MaterialRadioButton radio;
-        final View divider;
-
-        LanguageHolder(LinearLayout wrapper, LinearLayout row, TextView title, TextView sub,
-                MaterialRadioButton radio, View divider) {
-            super(wrapper);
-            this.row = row;
-            this.title = title;
-            this.sub = sub;
-            this.radio = radio;
-            this.divider = divider;
-        }
-    }
-
     private void ensureLanguageOptions() {
         languageOptions.clear();
         addLanguageOption("ru", getString(R.string.variant_final_lang_ru),
@@ -273,7 +178,7 @@ public final class LanguageController extends SettingsFeature {
         languageRecycler = new RecyclerView(ctx);
         languageRecycler.setLayoutManager(new LinearLayoutManager(ctx));
         languageRecycler.setNestedScrollingEnabled(false);
-        languageAdapter = new LanguageAdapter();
+        languageAdapter = new LanguageAdapter(languageOptions, ui, palette, engine, this::selectLanguage);
         languageRecycler.setAdapter(languageAdapter);
         langCard.addView(languageRecycler, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));

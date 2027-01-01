@@ -280,10 +280,10 @@ public final class QuickActionsController extends SettingsFeature {
             FrameLayout chip = new FrameLayout(ctx);
             chip.setBackground(ui.roundedStroke(active ? palette.accentSoft : palette.card,
                     active ? palette.accent : palette.line, 1f, 6f));
-            ImageView icon = iconView(quickIconRes(action), 11,
+            ImageView icon = iconView(QuickActionsPresentation.iconRes(action), 11,
                     active ? palette.accentText : palette.faint);
             chip.addView(icon, new FrameLayout.LayoutParams(dp(11f), dp(11f), Gravity.CENTER));
-            chip.setContentDescription(getString(quickLabelRes(action)));
+            chip.setContentDescription(getString(QuickActionsPresentation.labelRes(action)));
             LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(
                     0, dp(20f), 1f);
             if (i > 0) chipLp.leftMargin = dp(3f);
@@ -335,8 +335,8 @@ public final class QuickActionsController extends SettingsFeature {
         LinearLayout texts = ui.column();
         texts.setLayoutParams(new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        final TextView title = ui.heading(getString(quickLabelRes(action)), 15f, palette.ink);
-        final TextView sub = ui.body(getString(quickSubRes(action)), 12f, palette.muted);
+        final TextView title = ui.heading(getString(QuickActionsPresentation.labelRes(action)), 15f, palette.ink);
+        final TextView sub = ui.body(getString(QuickActionsPresentation.subRes(action)), 12f, palette.muted);
         texts.addView(title);
         texts.addView(sub);
         row.addView(texts);
@@ -625,8 +625,8 @@ public final class QuickActionsController extends SettingsFeature {
             LinearLayout texts = ui.column();
             texts.setLayoutParams(new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            texts.addView(ui.heading(getString(quickLabelRes(action)), 14.5f, palette.ink));
-            texts.addView(ui.body(getString(quickSubRes(action)), 12f, palette.muted));
+            texts.addView(ui.heading(getString(QuickActionsPresentation.labelRes(action)), 14.5f, palette.ink));
+            texts.addView(ui.body(getString(QuickActionsPresentation.subRes(action)), 12f, palette.muted));
             row.addView(texts);
             MaterialButton restore = ui.button(getString(R.string.variant_final_quick_restore),
                     SettingsUiKit.BUTTON_TONAL);
@@ -634,7 +634,7 @@ public final class QuickActionsController extends SettingsFeature {
             restore.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
             restore.setPadding(dp(10f), dp(8f), dp(10f), dp(8f));
             restore.setContentDescription(getString(R.string.variant_final_quick_restore_cd,
-                    getString(quickLabelRes(action))));
+                    getString(QuickActionsPresentation.labelRes(action))));
             restore.setOnClickListener(v -> {
                 List<String> restored = QuickActionsModel.restore(quickActive, action,
                         QuickActionsPrefs.ACTIONS);
@@ -657,39 +657,6 @@ public final class QuickActionsController extends SettingsFeature {
                 .setDuration(ANIM_FAST_MS).start();
     }
 
-    private int quickLabelRes(String action) {
-        switch (action) {
-            case "clipboard": return R.string.variant_final_quick_clipboard;
-            case "editor": return R.string.variant_final_quick_editor;
-            case "launcher": return R.string.variant_final_quick_launcher;
-            case "themes": return R.string.variant_final_quick_themes;
-            case "settings":
-            default: return R.string.variant_final_quick_settings;
-        }
-    }
-
-    private int quickSubRes(String action) {
-        switch (action) {
-            case "clipboard": return R.string.variant_final_quick_clipboard_sub;
-            case "editor": return R.string.variant_final_quick_editor_sub;
-            case "launcher": return R.string.variant_final_quick_launcher_sub;
-            case "themes": return R.string.variant_final_quick_themes_sub;
-            case "settings":
-            default: return R.string.variant_final_quick_settings_sub;
-        }
-    }
-
-    private int quickIconRes(String action) {
-        switch (action) {
-            case "clipboard": return R.drawable.variant_final_ic_clipboard;
-            case "editor": return R.drawable.variant_final_ic_editor;
-            case "launcher": return R.drawable.variant_final_ic_launcher;
-            case "themes": return R.drawable.variant_final_ic_themes;
-            case "settings":
-            default: return R.drawable.variant_final_ic_settings;
-        }
-    }
-
     private void openQuickPreview(String action) {
         if (engine == null || !engine.isOpen()) return;
         if (isFinishing() || isDestroyed()) return;
@@ -702,84 +669,9 @@ public final class QuickActionsController extends SettingsFeature {
         }
         BottomSheetDialog dialog = null;
         try {
-            dialog = new BottomSheetDialog(ctx);
-            SettingsUiKit kit = ui;
-            SettingsPalette p = palette;
-            LinearLayout sheet = kit.column();
-            sheet.setPadding(kit.dp(20f), kit.dp(8f), kit.dp(20f), kit.dp(24f));
-            GradientDrawable bg = new GradientDrawable();
-            bg.setColor(p.card);
-            float corner = kit.dp(28f);
-            bg.setCornerRadii(new float[]{corner, corner, corner, corner, 0f, 0f, 0f, 0f});
-            sheet.setBackground(bg);
-            View handle = new View(ctx);
-            LinearLayout.LayoutParams handleLp = new LinearLayout.LayoutParams(
-                    kit.dp(38f), kit.dp(5f));
-            handleLp.gravity = Gravity.CENTER_HORIZONTAL;
-            handleLp.bottomMargin = kit.dp(14f);
-            handle.setLayoutParams(handleLp);
-            handle.setBackground(kit.rounded(p.lineStrong, 999f));
-            sheet.addView(handle);
-
-            LinearLayout head = kit.row();
-            FrameLayout iconBox = new FrameLayout(ctx);
-            iconBox.setBackground(kit.rounded(p.accentSoft, 14f));
-            ImageView icon = iconView(quickIconRes(action), 24, p.accentText);
-            iconBox.addView(icon, new FrameLayout.LayoutParams(kit.dp(24f), kit.dp(24f),
-                    Gravity.CENTER));
-            LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(
-                    kit.dp(46f), kit.dp(46f));
-            iconLp.rightMargin = kit.dp(12f);
-            head.addView(iconBox, iconLp);
-            LinearLayout headTexts = kit.column();
-            headTexts.setLayoutParams(new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            headTexts.addView(kit.heading(getString(quickLabelRes(action)), 20f, p.ink));
-            headTexts.addView(kit.body(getString(quickSubRes(action)), 13f, p.muted));
-            head.addView(headTexts);
-            sheet.addView(head);
-
-            TextView note = kit.label(getString(R.string.variant_final_quick_preview_note),
-                    10.5f, p.muted);
-            LinearLayout.LayoutParams noteLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            noteLp.topMargin = kit.dp(12f);
-            noteLp.bottomMargin = kit.dp(8f);
-            sheet.addView(note, noteLp);
-
-            MaterialCardView panel = kit.card(p.cardSoft, p.line, 18f);
-            LinearLayout panelContent = kit.column();
-            panelContent.setPadding(kit.dp(14f), kit.dp(12f), kit.dp(14f), kit.dp(12f));
-            panelContent.addView(kit.label(getString(
-                    R.string.variant_final_quick_preview_panel_title), 10.5f, p.muted));
-            buildQuickPreviewPanel(panelContent, action, kit, p);
-            panel.addView(panelContent, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            LinearLayout.LayoutParams panelLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            panelLp.bottomMargin = kit.dp(16f);
-            sheet.addView(panel, panelLp);
-
-            MaterialButton close = kit.button(
-                    getString(R.string.variant_final_quick_preview_close),
-                    SettingsUiKit.BUTTON_PRIMARY);
-            close.setMinimumHeight(kit.dp(46f));
+            dialog = QuickPreviewSheet.create(ctx, ui, palette, engine, themeChoices(),
+                    this::displayThemeName, action);
             final BottomSheetDialog shown = dialog;
-            close.setOnClickListener(v -> shown.dismiss());
-            sheet.addView(close, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, kit.dp(46f)));
-
-            ScrollView scroll = new ScrollView(ctx);
-            scroll.setFillViewport(true);
-            scroll.setClipToPadding(false);
-            scroll.addView(sheet);
-            shown.setContentView(scroll);
-            shown.setOnShowListener(d -> {
-                View sheetView = shown.findViewById(
-                        com.google.android.material.R.id.design_bottom_sheet);
-                if (sheetView != null) sheetView.setBackgroundColor(Color.TRANSPARENT);
-                SettingsUiKit.styleBottomSheetWindow(shown, p);
-            });
             shown.setOnDismissListener(d -> {
                 if (activeSheet == shown) activeSheet = null;
                 trace("quick.preview.close", "action=" + action);
@@ -799,182 +691,6 @@ public final class QuickActionsController extends SettingsFeature {
             toast(getString(R.string.variant_final_quick_preview_error));
         }
     }
-
-    private void buildQuickPreviewPanel(LinearLayout panel, String action,
-            SettingsUiKit kit, SettingsPalette p) {
-        switch (action) {
-            case "clipboard": {
-                List<Engine.ClipboardEntry> entries = engine.clipboardEntries();
-                TextView count = kit.body(getString(
-                        R.string.variant_final_quick_preview_clipboard_count,
-                        entries == null ? 0 : entries.size()), 12f, p.muted);
-                LinearLayout.LayoutParams countLp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                countLp.topMargin = kit.dp(6f);
-                panel.addView(count, countLp);
-                if (entries == null || entries.isEmpty()) {
-                    TextView empty = kit.body(getString(
-                            R.string.variant_final_quick_preview_clipboard_empty), 12.5f, p.ink);
-                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                    lp.topMargin = kit.dp(8f);
-                    panel.addView(empty, lp);
-                } else {
-                    int shown = Math.min(3, entries.size());
-                    for (int i = 0; i < shown; i++) {
-                        String text = entries.get(i) == null ? "" : entries.get(i).text;
-                        text = text.replace('\n', ' ').trim();
-                        if (text.length() > 48) text = text.substring(0, 47) + "…";
-                        if (text.isEmpty()) text = "…";
-                        TextView row = kit.body(text, 12f, p.ink);
-                        row.setSingleLine(true);
-                        row.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                        row.setPadding(kit.dp(10f), kit.dp(8f), kit.dp(10f), kit.dp(8f));
-                        row.setBackground(kit.roundedStroke(p.card, p.line, 1f, 10f));
-                        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.WRAP_CONTENT);
-                        lp.topMargin = kit.dp(6f);
-                        panel.addView(row, lp);
-                    }
-                }
-                break;
-            }
-            case "editor": {
-                TextView sample = kit.body(getString(
-                        R.string.variant_final_quick_preview_editor_sample), 13f, p.ink);
-                sample.setLineSpacing(0f, 1.18f);
-                sample.setPadding(kit.dp(12f), kit.dp(10f), kit.dp(12f), kit.dp(10f));
-                sample.setBackground(kit.roundedStroke(p.card, p.line, 1f, 12f));
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                lp.topMargin = kit.dp(8f);
-                panel.addView(sample, lp);
-                break;
-            }
-            case "launcher": {
-                LinearLayout tiles = kit.row();
-                String[] labels = {"Aa", "B", "C", "D"};
-                int[] seeds = {p.teal, p.amber, p.accent, p.warn};
-                for (int i = 0; i < labels.length; i++) {
-                    int fill = ThemeRoles.blendColor(p.card, seeds[i], p.dark ? 0.24f : 0.14f);
-                    TextView tile = kit.heading(labels[i], 14f,
-                            SettingsPalette.readableColor(fill, seeds[i], p.ink, 4.5));
-                    tile.setGravity(Gravity.CENTER);
-                    tile.setBackground(kit.roundedStroke(fill, p.line, 1f, 14f));
-                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                            0, kit.dp(46f), 1f);
-                    if (i > 0) lp.leftMargin = kit.dp(8f);
-                    tiles.addView(tile, lp);
-                }
-                LinearLayout.LayoutParams tilesLp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                tilesLp.topMargin = kit.dp(8f);
-                panel.addView(tiles, tilesLp);
-                TextView note = kit.body(getString(
-                        R.string.variant_final_quick_preview_launcher_note), 11.5f, p.muted);
-                LinearLayout.LayoutParams noteLp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                noteLp.topMargin = kit.dp(8f);
-                panel.addView(note, noteLp);
-                break;
-            }
-            case "themes": {
-                LinearLayout row = kit.row();
-                List<Engine.Theme> choices = themeChoices();
-                Engine.Theme current = engine.theme();
-                Engine.Theme second = null;
-                for (Engine.Theme t : choices) {
-                    if (t == null) continue;
-                    if (current != null && t.key != null && t.key.equals(current.key)) continue;
-                    second = t;
-                    break;
-                }
-                addThemePreviewMini(row, current, kit, p);
-                if (second != null) addThemePreviewMini(row, second, kit, p);
-                LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                rowLp.topMargin = kit.dp(8f);
-                panel.addView(row, rowLp);
-                TextView note = kit.body(getString(
-                        R.string.variant_final_quick_preview_themes_note), 11.5f, p.muted);
-                LinearLayout.LayoutParams noteLp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                noteLp.topMargin = kit.dp(8f);
-                panel.addView(note, noteLp);
-                break;
-            }
-            case "settings":
-            default: {
-                addQuickSettingsPreviewRow(panel, R.drawable.variant_final_ic_themes,
-                        getString(R.string.variant_final_home_tile_look_title), kit, p, true);
-                addQuickSettingsPreviewRow(panel, R.drawable.variant_final_ic_editor,
-                        getString(R.string.variant_final_home_tile_typing_title), kit, p, true);
-                addQuickSettingsPreviewRow(panel, R.drawable.variant_final_ic_settings,
-                        getString(R.string.variant_final_home_tile_sound_title), kit, p, false);
-                TextView note = kit.body(getString(
-                        R.string.variant_final_quick_preview_settings_note), 11.5f, p.muted);
-                LinearLayout.LayoutParams noteLp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                noteLp.topMargin = kit.dp(8f);
-                panel.addView(note, noteLp);
-                break;
-            }
-        }
-    }
-
-    private void addThemePreviewMini(LinearLayout parent, Engine.Theme theme,
-            SettingsUiKit kit, SettingsPalette p) {
-        if (theme == null) return;
-        LinearLayout col = kit.column();
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        if (parent.getChildCount() > 0) lp.leftMargin = kit.dp(8f);
-        col.setLayoutParams(lp);
-        MiniKeyboardPreview mini = new MiniKeyboardPreview(ctx, theme, false);
-        col.addView(mini, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, kit.dp(76f)));
-        TextView name = kit.body(displayThemeName(theme), 11f, p.muted);
-        name.setSingleLine(true);
-        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams nameLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        nameLp.topMargin = kit.dp(4f);
-        col.addView(name, nameLp);
-        parent.addView(col);
-    }
-
-    private void addQuickSettingsPreviewRow(LinearLayout parent, int iconRes, String title,
-            SettingsUiKit kit, SettingsPalette p, boolean divider) {
-        LinearLayout row = kit.row();
-        row.setMinimumHeight(kit.dp(42f));
-        FrameLayout iconBox = new FrameLayout(ctx);
-        int fill = ThemeRoles.blendColor(p.card, p.teal, p.dark ? 0.20f : 0.12f);
-        iconBox.setBackground(kit.rounded(fill, 10f));
-        ImageView icon = iconView(iconRes, 18, SettingsPalette.readableColor(fill,
-                p.teal, p.ink, 4.5));
-        iconBox.addView(icon, new FrameLayout.LayoutParams(kit.dp(18f), kit.dp(18f),
-                Gravity.CENTER));
-        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(
-                kit.dp(34f), kit.dp(34f));
-        iconLp.rightMargin = kit.dp(10f);
-        row.addView(iconBox, iconLp);
-        row.addView(kit.body(title, 13f, p.ink), new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rowLp.topMargin = kit.dp(6f);
-        parent.addView(row, rowLp);
-        if (divider) {
-            View line = new View(ctx);
-            line.setBackgroundColor(p.line);
-            LinearLayout.LayoutParams lineLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, kit.dp(1f));
-            lineLp.topMargin = kit.dp(6f);
-            parent.addView(line, lineLp);
-        }
-    }
-
     @Override
     public void onRenderCleanup() {
         cleanupQuickDrag();

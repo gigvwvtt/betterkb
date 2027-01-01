@@ -37,6 +37,7 @@ import java.util.Map;
 import ru.betterkb.mobile.engine.Engine;
 import ru.betterkb.mobile.engine.EngineHolder;
 import ru.betterkb.mobile.settings.appearance.AppearanceController;
+import ru.betterkb.mobile.settings.appearance.PreviewController;
 import ru.betterkb.mobile.settings.core.AndroidAudioGateway;
 import ru.betterkb.mobile.settings.core.AndroidImeGateway;
 import ru.betterkb.mobile.settings.core.AndroidLogShareGateway;
@@ -99,6 +100,7 @@ public class SettingsActivity extends AppCompatActivity implements SettingsHost 
     private HomeController home;
     private TuningController tuning;
     private AppearanceController appearance;
+    private PreviewController preview;
     private SoundController sound;
     private LanguageController language;
     private GesturesController gestures;
@@ -178,6 +180,7 @@ public class SettingsActivity extends AppCompatActivity implements SettingsHost 
         home = new HomeController(this, deps, palette, ui);
         tuning = new TuningController(this, deps, palette, ui);
         appearance = new AppearanceController(this, deps, palette, ui);
+        preview = new PreviewController(this, deps, palette, ui);
         sound = new SoundController(this, deps, palette, ui);
         language = new LanguageController(this, deps, palette, ui);
         gestures = new GesturesController(this, deps, palette, ui);
@@ -190,6 +193,7 @@ public class SettingsActivity extends AppCompatActivity implements SettingsHost 
         features.add(home);
         features.add(tuning);
         features.add(appearance);
+        features.add(preview);
         features.add(sound);
         features.add(language);
         features.add(gestures);
@@ -671,6 +675,7 @@ public class SettingsActivity extends AppCompatActivity implements SettingsHost 
     @Override
     public void releaseKeyboard() {
         appearance.releasePreviewKeyboard();
+        preview.releasePreviewKeyboard();
     }
 
     @Override

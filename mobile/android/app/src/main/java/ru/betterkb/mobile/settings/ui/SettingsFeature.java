@@ -75,7 +75,8 @@ public abstract class SettingsFeature {
     protected final ThemeController theme;
     protected final FrameLayout root;
     protected final Handler mainHandler = new Handler(Looper.getMainLooper());
-    protected final Map<View, ValueAnimator> viewAnimators = new HashMap<>();
+    private final VisibilityAnimator visibilityAnimator;
+    private final SettingsComponents components;
     protected SettingsPalette palette;
     protected SettingsUiKit ui;
     protected MaterialToolbar toolbar;
@@ -98,6 +99,8 @@ public abstract class SettingsFeature {
         this.root = host.root();
         this.palette = palette;
         this.ui = ui;
+        this.visibilityAnimator = new VisibilityAnimator(this);
+        this.components = new SettingsComponents(this);
     }
 
     public abstract Screen[] screens();
@@ -358,235 +361,63 @@ public abstract class SettingsFeature {
         ime.hideKeyboard(view);
     }
 
+    protected void onEngineSwitchChanged(String key, boolean on, boolean refreshTuner) {
+    }
+
+
     protected LinearLayout newPage() {
-        LinearLayout page = ui.column();
-        page.setBackgroundColor(palette.bg);
-        page.setLayoutParams(new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        return page;
+        return components.newPage();
     }
 
     protected LinearLayout standardPage(int titleRes, int subtitleRes) {
-        LinearLayout page = newPage();
-        MaterialToolbar bar = ui.toolbar(getString(titleRes),
-                subtitleRes == 0 ? null : getString(subtitleRes), true, v -> goBack());
-        this.toolbar = bar;
-        page.addView(bar, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(64f)));
-        NestedScrollView scroll = new NestedScrollView(ctx);
-        scroll.setFillViewport(true);
-        scroll.setBackgroundColor(palette.bg);
-        scroll.setClipToPadding(false);
-        LinearLayout inner = ui.column();
-        inner.setPadding(dp(16f), dp(4f), dp(16f), dp(28f));
-        scroll.addView(inner, new NestedScrollView.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        page.addView(scroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        this.scrollView = scroll;
-        this.content = inner;
-        return page;
-    }
-
-    protected String combinedPresetId() {
-        String boolPreset = TuningSettings.detectPreset(engine.settings());
-        String calibrationPreset = engine.tuningPreset();
-        if (boolPreset != null && boolPreset.equals(calibrationPreset)) return boolPreset;
-        return null;
-    }
-
-    protected String presetName(String id) {
-        if (TuningSettings.PRESET_STRICT.equals(id)) return getString(R.string.variant_final_preset_strict);
-        if (TuningSettings.PRESET_RELAXED.equals(id)) return getString(R.string.variant_final_preset_relaxed);
-        return getString(R.string.variant_final_preset_balanced);
-    }
-
-    protected CharSequence highlight(String text, String query, int baseColor, int accentColor) {
-        if (text == null) return "";
-        int[] range = SearchMatcher.range(text, query);
-        if (range == null) return text;
-        android.text.SpannableString span = new android.text.SpannableString(text);
-        span.setSpan(new android.text.style.ForegroundColorSpan(accentColor), range[0], range[1],
-                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        span.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD),
-                range[0], range[1], android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        return span;
+        return components.standardPage(titleRes, subtitleRes);
     }
 
     protected void addSection(LinearLayout parent, String title) {
-        TextView label = ui.label(title, 12.5f, palette.muted);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(20f);
-        lp.bottomMargin = dp(8f);
-        parent.addView(label, lp);
+        components.addSection(parent, title);
     }
 
     protected void addCard(LinearLayout parent, View card, float topMarginDp) {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(topMarginDp);
-        parent.addView(card, lp);
+        components.addCard(parent, card, topMarginDp);
     }
 
     protected ImageView iconView(int res, int sizeDp, int tint) {
-        ImageView image = new ImageView(ctx);
-        image.setImageResource(res);
-        image.setImageTintList(android.content.res.ColorStateList.valueOf(tint));
-        image.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        image.setLayoutParams(new LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)));
-        image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        return image;
+        return components.iconView(res, sizeDp, tint);
     }
 
     protected FrameLayout circleIcon(int iconRes, int sizeDp, int bg, int tint) {
-        FrameLayout frame = new FrameLayout(ctx);
-        frame.setBackground(ui.rounded(bg, sizeDp / 2f));
-        ImageView icon = new ImageView(ctx);
-        icon.setImageResource(iconRes);
-        icon.setImageTintList(android.content.res.ColorStateList.valueOf(tint));
-        icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        int iconSize = Math.round(sizeDp * 0.52f);
-        FrameLayout.LayoutParams iconLp = new FrameLayout.LayoutParams(
-                dp(iconSize), dp(iconSize), android.view.Gravity.CENTER);
-        frame.addView(icon, iconLp);
-        return frame;
+        return components.circleIcon(iconRes, sizeDp, bg, tint);
     }
 
     protected void addHomeRow(LinearLayout parent, int titleRes, int subRes, String summary,
             boolean chevron, View.OnClickListener listener) {
-        LinearLayout row = ui.row();
-        row.setMinimumHeight(dp(64f));
-        row.setPadding(dp(16f), dp(10f), dp(12f), dp(10f));
-        row.setBackground(ui.rowRipple());
-        row.setClickable(true);
-        row.setFocusable(true);
-        LinearLayout texts = ui.column();
-        texts.setLayoutParams(new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        texts.addView(ui.heading(getString(titleRes), 15f, palette.ink));
-        texts.addView(ui.body(getString(subRes), 12.5f, palette.muted));
-        row.addView(texts);
-        if (summary != null && !summary.isEmpty()) {
-            TextView value = ui.body(summary, 12.5f, palette.muted);
-            value.setSingleLine(true);
-            value.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            value.setMaxWidth(dp(120f));
-            LinearLayout.LayoutParams valueLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            valueLp.leftMargin = dp(8f);
-            row.addView(value, valueLp);
-        }
-        if (chevron) {
-            ImageView chev = iconView(R.drawable.variant_final_ic_chevron, 20, palette.muted);
-            LinearLayout.LayoutParams chevLp = new LinearLayout.LayoutParams(dp(20f), dp(20f));
-            chevLp.leftMargin = dp(4f);
-            row.addView(chev, chevLp);
-        }
-        row.setContentDescription(getString(titleRes) + ", " + getString(subRes));
-        row.setOnClickListener(listener);
-        parent.addView(row);
+        components.addHomeRow(parent, titleRes, subRes, summary, chevron, listener);
     }
 
-    protected void onEngineSwitchChanged(String key, boolean on, boolean refreshTuner) {
+    protected String combinedPresetId() {
+        return components.combinedPresetId();
+    }
+
+    protected String presetName(String id) {
+        return components.presetName(id);
+    }
+
+    protected CharSequence highlight(String text, String query, int baseColor, int accentColor) {
+        return components.highlight(text, query, baseColor, accentColor);
     }
 
     protected void addEngineSwitch(LinearLayout parent, String key, int titleRes, int subRes,
             boolean refreshExample, boolean refreshTuner, boolean anchorIt) {
-        boolean checked = "incognito".equals(key) ? engine.incognito() : flag(key);
-        LinearLayout row = ui.switchRow(getString(titleRes), getString(subRes), checked, on -> {
-            boolean ok = "incognito".equals(key) ? engine.setIncognito(on)
-                    : engine.setSetting(key, on);
-            if (!ok) {
-                trace("toggle.failed", "key=" + key);
-                toast(getString(R.string.variant_final_toggle_failed, getString(titleRes)));
-                return false;
-            }
-            engine.flushState();
-            logSetting(key, String.valueOf(on));
-            notifyService();
-            if ("incognito".equals(key)) {
-                toast(getString(on ? R.string.variant_final_incognito_on
-                        : R.string.variant_final_incognito_off));
-            }
-            onEngineSwitchChanged(key, on, refreshTuner);
-            return true;
-        });
-        if (anchorIt) anchor("toggle:" + key, row);
-        parent.addView(row);
+        components.addEngineSwitch(parent, key, titleRes, subRes, refreshExample, refreshTuner,
+                anchorIt);
     }
 
     protected void animateViewVisibility(final View view, final boolean show,
             boolean animate, long duration) {
-        if (view == null) return;
-        ValueAnimator previous = viewAnimators.remove(view);
-        if (previous != null) previous.cancel();
-        if (!animate) {
-            ViewGroup.LayoutParams lp = view.getLayoutParams();
-            if (lp != null) {
-                lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
-                view.setLayoutParams(lp);
-            }
-            view.setAlpha(show ? 1f : 0f);
-            view.setTranslationY(0f);
-            view.setVisibility(show ? View.VISIBLE : View.GONE);
-            return;
-        }
-        View parentView = view.getParent() instanceof View
-                ? (View) view.getParent() : null;
-        int width = parentView != null && parentView.getWidth() > 0
-                ? parentView.getWidth() : root.getWidth();
-        if (width <= 0) width = getResources().getDisplayMetrics().widthPixels - dp(32f);
-        view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-        final int targetHeight = Math.max(view.getMeasuredHeight(), dp(1f));
-        final int startHeight;
-        if (show) {
-            startHeight = 0;
-            ViewGroup.LayoutParams lp = view.getLayoutParams();
-            lp.height = 0;
-            view.setLayoutParams(lp);
-            view.setVisibility(View.VISIBLE);
-            view.setAlpha(0f);
-        } else {
-            startHeight = view.getHeight() > 0 ? view.getHeight() : targetHeight;
-        }
-        final ValueAnimator animator = ValueAnimator.ofInt(startHeight,
-                show ? targetHeight : 0);
-        viewAnimators.put(view, animator);
-        animator.setDuration(duration);
-        animator.setInterpolator(new DecelerateInterpolator());
-        animator.addUpdateListener(a -> {
-            if (viewAnimators.get(view) != animator) return;
-            int h = (Integer) a.getAnimatedValue();
-            ViewGroup.LayoutParams lp = view.getLayoutParams();
-            lp.height = h;
-            view.setLayoutParams(lp);
-            float fraction = targetHeight <= 0 ? 1f : h / (float) targetHeight;
-            view.setAlpha(show ? Math.max(0.15f, fraction) : Math.max(0f, fraction));
-            float shift = (1f - fraction) * dp(8f);
-            view.setTranslationY(show ? shift : -shift);
-        });
-        animator.addListener(new AnimatorListenerAdapter() {
-            @Override public void onAnimationEnd(Animator animation) {
-                if (viewAnimators.get(view) != animator) return;
-                viewAnimators.remove(view);
-                ViewGroup.LayoutParams lp = view.getLayoutParams();
-                lp.height = show ? ViewGroup.LayoutParams.WRAP_CONTENT : 0;
-                view.setLayoutParams(lp);
-                view.setVisibility(show ? View.VISIBLE : View.GONE);
-                view.setAlpha(show ? 1f : 0f);
-                if (show) view.setTranslationY(0f);
-            }
-        });
-        animator.start();
+        visibilityAnimator.animate(view, show, animate, duration);
     }
 
     protected void cancelViewAnimators() {
-        if (viewAnimators.isEmpty()) return;
-        for (ValueAnimator animator : new ArrayList<>(viewAnimators.values())) {
-            if (animator != null) animator.cancel();
-        }
-        viewAnimators.clear();
+        visibilityAnimator.cancelAll();
     }
 }

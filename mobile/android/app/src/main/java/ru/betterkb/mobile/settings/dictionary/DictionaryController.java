@@ -192,186 +192,6 @@ public final class DictionaryController extends SettingsFeature {
         }
     };
 
-    private final class DictSwipeLayout extends FrameLayout {
-        private float downX;
-        private float downY;
-        private boolean tracking;
-        private int pointerId = -1;
-
-        DictSwipeLayout(Context context) {
-            super(context);
-        }
-
-        @Override
-        public boolean onInterceptTouchEvent(MotionEvent e) {
-            int action = e.getActionMasked();
-            if (action == MotionEvent.ACTION_DOWN) {
-                downX = e.getX();
-                downY = e.getY();
-                tracking = true;
-                pointerId = e.getPointerId(0);
-                return false;
-            }
-            if (action == MotionEvent.ACTION_MOVE && tracking) {
-                int idx = e.findPointerIndex(pointerId);
-                if (idx < 0) return false;
-                float dx = e.getX(idx) - downX;
-                float dy = e.getY(idx) - downY;
-                if (Math.abs(dx) > dp(8f) && Math.abs(dx) > Math.abs(dy) * 1.2f) {
-                    tracking = false;
-                    beginDictDrag();
-                    if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
-                    updateDictDrag(dx);
-                    return true;
-                }
-                if (Math.abs(dy) > dp(8f) && Math.abs(dy) > Math.abs(dx) * 1.2f) tracking = false;
-                return false;
-            }
-            if (action == MotionEvent.ACTION_CANCEL) tracking = false;
-            return false;
-        }
-
-        @Override
-        public boolean onTouchEvent(MotionEvent e) {
-            if (!dictDragging) return false;
-            int action = e.getActionMasked();
-            if (action == MotionEvent.ACTION_MOVE) {
-                int idx = e.findPointerIndex(pointerId);
-                if (idx >= 0) updateDictDrag(e.getX(idx) - downX);
-                return true;
-            }
-            if (action == MotionEvent.ACTION_UP) {
-                int idx = e.findPointerIndex(pointerId);
-                float dx = idx >= 0 ? e.getX(idx) - downX : e.getX() - downX;
-                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
-                finishDictDrag(dx);
-                return true;
-            }
-            if (action == MotionEvent.ACTION_CANCEL) {
-                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
-                cancelDictDrag();
-                return true;
-            }
-            return true;
-        }
-    }
-
-    private final class DictionaryAdapter extends RecyclerView.Adapter<DictHolder> {
-        private final String subBlocked = getString(R.string.variant_final_dict_row_blocked);
-        private final String subLearned = getString(R.string.variant_final_dict_row_learned);
-        private final String subOwn = getString(R.string.variant_final_dict_row_own);
-        private final String blockLabel = getString(R.string.variant_final_dict_action_block);
-        private final String unblockLabel = getString(R.string.variant_final_dict_action_unblock);
-        private final String forgetLabel = getString(R.string.variant_final_dict_action_forget);
-        private String query = "";
-
-        void setQuery(String value) {
-            query = value == null ? "" : value;
-        }
-
-        @NonNull
-        @Override
-        public DictHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-            LinearLayout wrapper = ui.column();
-            wrapper.setLayoutParams(new RecyclerView.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(65f)));
-            LinearLayout row = ui.row();
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(12f), dp(6f), dp(8f), dp(6f));
-            row.setBackground(ui.rowRipple());
-            LinearLayout texts = ui.column();
-            texts.setLayoutParams(new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            TextView title = ui.heading("", 14.5f, palette.ink);
-            title.setSingleLine(true);
-            title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            TextView sub = ui.body("", 11.5f, palette.muted);
-            sub.setSingleLine(true);
-            sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            subLp.topMargin = dp(1f);
-            texts.addView(title);
-            texts.addView(sub, subLp);
-            row.addView(texts);
-            TextView block = dictAction(blockLabel, palette.ink);
-            row.addView(block);
-            TextView forget = dictAction(forgetLabel, palette.warn);
-            row.addView(forget);
-            wrapper.addView(row, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(64f)));
-            View divider = ui.divider();
-            LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(1f));
-            divLp.leftMargin = dp(12f);
-            wrapper.addView(divider, divLp);
-            DictHolder holder = new DictHolder(wrapper, row, title, sub, block, forget, divider);
-            block.setOnClickListener(v -> {
-                String word = holder.word;
-                if (word == null || word.isEmpty()) return;
-                if (dictTab == 1) unblockDictionaryWord(word);
-                else blockDictionaryWord(word);
-            });
-            forget.setOnClickListener(v -> {
-                String word = holder.word;
-                if (word == null || word.isEmpty()) return;
-                forgetDictionaryWord(word);
-            });
-            return holder;
-        }
-
-        @Override
-        public void onBindViewHolder(@NonNull DictHolder holder, int position) {
-            final String word = dictItems.get(position);
-            holder.word = word;
-            holder.title.setText(query.isEmpty() ? word
-                    : highlight(word, query, palette.ink, palette.accentText));
-            String subText = dictTab == 1 ? subBlocked : (dictTab == 2 ? subLearned : subOwn);
-            holder.sub.setText(subText);
-            if (dictTab == 1) {
-                holder.block.setVisibility(View.VISIBLE);
-                holder.block.setText(unblockLabel);
-                holder.block.setContentDescription(unblockLabel + " " + word);
-                holder.forget.setVisibility(View.GONE);
-            } else {
-                holder.block.setVisibility(View.VISIBLE);
-                holder.block.setText(blockLabel);
-                holder.block.setContentDescription(blockLabel + " " + word);
-                holder.forget.setVisibility(View.VISIBLE);
-                holder.forget.setContentDescription(forgetLabel + " " + word);
-            }
-            holder.divider.setVisibility(position < getItemCount() - 1
-                    ? View.VISIBLE : View.GONE);
-            holder.row.setContentDescription(word + ", " + subText);
-        }
-
-        @Override
-        public int getItemCount() {
-            return dictItems.size();
-        }
-    }
-
-    private static final class DictHolder extends RecyclerView.ViewHolder {
-        final LinearLayout row;
-        final TextView title;
-        final TextView sub;
-        final TextView block;
-        final TextView forget;
-        final View divider;
-        String word = "";
-
-        DictHolder(LinearLayout wrapper, LinearLayout row, TextView title, TextView sub,
-                TextView block, TextView forget, View divider) {
-            super(wrapper);
-            this.row = row;
-            this.title = title;
-            this.sub = sub;
-            this.block = block;
-            this.forget = forget;
-            this.divider = divider;
-        }
-    }
-
     private LinearLayout buildDictionary() {
         LinearLayout page = newPage();
         MaterialToolbar bar = ui.toolbar(getString(R.string.variant_final_dictionary_title),
@@ -486,7 +306,12 @@ public final class DictionaryController extends SettingsFeature {
         headLp.bottomMargin = dp(4f);
         body.addView(dictHeaderView, headLp);
 
-        dictSwipeHost = new DictSwipeLayout(ctx);
+        dictSwipeHost = new DictSwipeLayout(ctx, new DictSwipeLayout.Listener() {
+            @Override public void onDragStart() { beginDictDrag(); }
+            @Override public void onDrag(float dx) { updateDictDrag(dx); }
+            @Override public void onDragEnd(float dx) { finishDictDrag(dx); }
+            @Override public void onDragCancel() { cancelDictDrag(); }
+        });
         dictSwipeHost.setBackground(ui.roundedStroke(palette.card, palette.line, 1f, 18f));
         dictSwipeHost.setClipToOutline(true);
         dictSwipeHost.setOutlineProvider(android.view.ViewOutlineProvider.BACKGROUND);
@@ -499,7 +324,17 @@ public final class DictionaryController extends SettingsFeature {
         dictRecycler.setItemViewCacheSize(16);
         dictRecycler.setClipToPadding(false);
         dictRecycler.setPadding(0, dp(2f), 0, dp(2f));
-        dictAdapter = new DictionaryAdapter();
+        dictAdapter = new DictionaryAdapter(ui, palette, new DictionaryAdapter.Host() {
+            @Override public List<String> visibleItems() { return dictItems; }
+            @Override public int tab() { return dictTab; }
+            @Override public CharSequence highlight(String word, String query, int baseColor,
+                    int accentColor) {
+                return highlightWord(word, query, baseColor, accentColor);
+            }
+            @Override public void onBlock(String word) { blockDictionaryWord(word); }
+            @Override public void onUnblock(String word) { unblockDictionaryWord(word); }
+            @Override public void onForget(String word) { forgetDictionaryWord(word); }
+        });
         dictRecycler.setAdapter(dictAdapter);
         dictContentHost.addView(dictRecycler, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -928,26 +763,12 @@ public final class DictionaryController extends SettingsFeature {
                 });
     }
 
-    private boolean containsWord(List<String> words, String word) {
-        return DictionaryModel.containsIgnoreCase(words, word);
+    CharSequence highlightWord(String word, String query, int baseColor, int accentColor) {
+        return super.highlight(word, query, baseColor, accentColor);
     }
 
-    private TextView dictAction(String label, int color) {
-        TextView action = ui.text(label, 11.5f, color, ui.semibold());
-        action.setGravity(Gravity.CENTER);
-        action.setSingleLine(true);
-        action.setMinHeight(dp(40f));
-        action.setMinWidth(dp(52f));
-        action.setPadding(dp(8f), dp(6f), dp(8f), dp(6f));
-        action.setBackground(ui.ripple(ui.roundedStroke(palette.cardSoft, palette.line,
-                1f, 10f), palette.withAlpha(palette.ink, 0x16)));
-        action.setClickable(true);
-        action.setFocusable(true);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(40f));
-        lp.leftMargin = dp(4f);
-        action.setLayoutParams(lp);
-        return action;
+    private boolean containsWord(List<String> words, String word) {
+        return DictionaryModel.containsIgnoreCase(words, word);
     }
 
     public void saveScrollPosition() {

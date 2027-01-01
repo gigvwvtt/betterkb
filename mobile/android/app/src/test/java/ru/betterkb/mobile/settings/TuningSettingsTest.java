@@ -148,7 +148,7 @@ public class TuningSettingsTest {
         assertEquals(new HashSet<>(TuningSettings.KEYS), exposedCatalog);
         String blood = read(new File(repoRoot(), "pkg/kb/config/settings.blood"));
         Set<String> boolKeys = parseBoolKeys(blood);
-        for (String key : exposed) {
+        for (String key : exposedCatalog) {
             assertTrue("UI toggle not in settings.blood: " + key, boolKeys.contains(key));
         }
     }
