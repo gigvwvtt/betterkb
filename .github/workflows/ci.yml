@@ -109,9 +109,18 @@ jobs:
           cp -a data/fonts build/data/fonts
           cp -a data/licenses build/data/licenses
 
-      - name: Smoke test CLI
+      - name: Smoke test staged public CLI data
         env:
           BETTERKB_DATA: ${{ github.workspace }}/build/data
+        run: |
+          set -euo pipefail
+          ./build/betterkb dict ru привет | grep -q "word: привет"
+          ./build/betterkb autocorrect ru веером | grep -q "output: вечером"
+          ./build/betterkb emoji heart | grep -q .
+
+      - name: Smoke test CLI
+        env:
+          BETTERKB_DATA: ${{ github.workspace }}/fixtures/mini
         run: python3 tools/smoke_cli.py ./build/betterkb
 
       - name: CLI latency probe (report-only)
