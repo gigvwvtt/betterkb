@@ -54,6 +54,18 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Variant Final hybrid settings: debug-only launcher entry. -->
+        <activity
+            android:name="ru.betterkb.mobile.settings.variant.SettingsVariantFinalActivity"
+            android:exported="true"
+            android:label="@string/variant_final_launcher_label"
+            android:theme="@style/variant_final_theme"
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
         <!-- Debug-only FileProvider for sharing a prepared log archive. -->
         <provider
             android:name="androidx.core.content.FileProvider"
