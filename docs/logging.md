@@ -201,7 +201,10 @@ enabled, structured events flow through `kb.logging`:
   code/index/bucket/total bytes and `elapsed_us` after a lazy dictionary load;
   metric `dictionary.retained_bytes`.
 - `src=context_lm ev=q6.load` (debug) — existing load fields plus
-  `retained_bytes` for the decoded CSR model.
+  `retained_bytes`, `vocab_bytes`, `unigram_bytes`, `bigram_bytes`,
+  `trigram_bytes`, `id_width`, `cost_width` and `vocab_restarts` for the
+  compact model. `q6.state` repeats `id_width`, `cost_width` and
+  `vocab_restarts`.
 - `src=memory ev=language.unload` (debug) — `gate=switch|trim`, released
   language, `dict_loaded`, `dict_bytes`, `next_loaded`, `q6_loaded`,
   `q6_bytes`, `result=unloaded`.

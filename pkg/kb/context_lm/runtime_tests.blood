@@ -901,7 +901,7 @@ priv fn rt_public_parity(bytes: Vec<u8>, lang: str) -> bool {
         if ri >= bi_n {
             continue
         }
-        let ctx = full.bigram_rows.contexts[ri].to_u32()
+        let ctx = full.bigram_rows.contexts[ri]
         let start = full.bigram_rows.offsets[ri].to_u64()
         let end = full.bigram_rows.offsets[ri + 1u64].to_u64()
         if start < end {
