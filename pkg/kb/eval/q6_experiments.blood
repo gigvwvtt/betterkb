@@ -62,7 +62,7 @@ fn one_u64(v: u64) -> Vec<u64> {
 
 fn make_variant(name: str, fmt: u64, vocab: u64, bg: u64, tg: u64, cap_bg: u64, cap_tg: u64) -> Q6ExperimentVariant {
     Q6ExperimentVariant {
-        name: name,
+        name: name.clone(),
         format_version: fmt,
         vocab_size: vocab,
         top_k_bigram: bg,
@@ -259,16 +259,16 @@ fn make_generate_config(fmt: u64, vocab: u64, bg: u64, tg: u64, cap_bg: u64, cap
     g.top_k_bigram = bg
     g.top_k_trigram = tg
     g.holdout_mod = Q6_EXPERIMENT_HOLDOUT_MOD
-    g.holdout_salt = Q6_EXPERIMENT_HOLDOUT_SALT
-    g.holdout_out = holdout_out
+    g.holdout_salt = Q6_EXPERIMENT_HOLDOUT_SALT.clone()
+    g.holdout_out = holdout_out.clone()
     g.valid_mod = Q6_EXPERIMENT_VALID_MOD
-    g.valid_salt = Q6_EXPERIMENT_VALID_SALT
-    g.valid_out = valid_out
+    g.valid_salt = Q6_EXPERIMENT_VALID_SALT.clone()
+    g.valid_out = valid_out.clone()
     g.max_vocab_candidates = 0
     g.max_bigram_entries = cap_bg
     g.max_trigram_entries = cap_tg
     g.max_bytes = 0
-    g.user_meta = meta
+    g.user_meta = meta.clone()
     g
 }
 
