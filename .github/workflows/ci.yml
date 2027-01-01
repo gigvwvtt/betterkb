@@ -67,6 +67,10 @@ jobs:
             echo "=== en $w ==="
             ./build/betterkb --log debug autocorrect en "$w" 2>&1 | grep -E "output:|changed:|ev=calibration|ev=decision" || true
           done
+          for w in дааа типо ну; do
+            echo "=== public $w ==="
+            ./build/betterkb --data data/public --log debug autocorrect ru "$w" 2>&1 | grep -E "output:|changed:|ev=calibration|ev=decision" || true
+          done
           ./build/betterkb eval report --json | head -c 3000
 
       - name: Test

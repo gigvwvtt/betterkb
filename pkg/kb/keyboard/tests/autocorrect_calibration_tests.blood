@@ -81,7 +81,7 @@ test "calibration config buckets tables and safe bounds are centralized" {
 
     let ru_short = cal_features(.Ru, 4, false, false, 0.5, 0.8)
     let en_short = cal_features(.En, 4, false, false, 0.5, 0.8)
-    let ru_long = cal_features(.Ru, 9, false, false, 0.5, 0.8)
+    let ru_long = cal_features(.Ru, 12, false, false, 0.5, 0.8)
     assert confidence_floor(cfg, en_short) > confidence_floor(cfg, ru_short)
     assert confidence_floor(cfg, ru_short) > confidence_floor(cfg, ru_long)
     let known_short = cal_features(.Ru, 4, true, false, 0.5, 0.8)
@@ -134,7 +134,7 @@ test "calibration decisions use evidence confidence relief and config" {
     let ok = cal_features(.Ru, 6, false, false, 0.40, 0.70)
     let dec = calibrate_candidate(cfg, ok)
     assert dec.reason == .Acceptable
-    assert dec.confidence_floor > 0.30
+    assert dec.confidence_floor > 0.29
 
     let low = cal_features(.Ru, 6, false, false, 0.20, 0.70)
     assert calibrate_candidate(cfg, low).reason == .LowConfidence

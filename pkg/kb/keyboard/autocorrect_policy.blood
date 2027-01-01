@@ -342,7 +342,8 @@ pub fn evaluate_known_candidate_with(typed: TypedWord, cand: CandidateWord, lang
     if base.reason != .Acceptable {
         return base
     }
-    if cand.cost > SPATIAL_NORMAL_COST {
+    if cand.cost > SPATIAL_NORMAL_COST
+            || (cand.cost == SPATIAL_NORMAL_COST && typed.len < 7) {
         return Decision { reason: .CostLimit, confidence: base.confidence }
     }
     if cand.count < typed.count.saturating_mul(AUTOCORRECT_RARE_RATIO) {
