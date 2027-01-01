@@ -138,6 +138,17 @@ public final class SettingsScreenBuilder {
             host.reload();
             return false;
         });
+
+        Preference share = new Preference(context);
+        share.setKey("share_debug_logs");
+        share.setTitle(R.string.debug_share_title);
+        share.setSummary(R.string.debug_share_summary);
+        share.setPersistent(false);
+        share.setOnPreferenceClickListener(p -> {
+            DebugLogShareDialog.show(context, engine);
+            return true;
+        });
+        cat.addPreference(share);
     }
 
     private void buildKeyboard(PreferenceScreen screen) {

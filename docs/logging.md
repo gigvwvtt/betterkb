@@ -56,11 +56,13 @@ Blood core (pkg/kb/logging)
   5 files, queue capacity), `LogSink` interface, `LogcatSink`,
   `DebugLogFileSink`, `LogFormatter`, `LogEvent`, `LogLevel`, `DebugMetrics`
   (thread-safe bounded counters/histograms), `DebugLogExportCopier` (pure-Java
-  export copy) and `DebugLogExport` (debug-only external-files export).
-  The only build gate is `BuildConfig.DEBUG` in `DebugLog`/`DebugMetrics`;
-  adding a future sink or opt-in level does not touch call sites. Debug builds
-  fan out to logcat and the private file sink; release builds return
-  immediately.
+  export copy) and `DebugLogExport` (debug-only external-files export),
+  `DebugLogRedactor`, `DebugLogCrypto`, `DebugLogArchiveBuilder`,
+  `DebugLogSharePolicy` and `DebugLogShare` (debug-only Telegram/share flow).
+  The only build gate is `BuildConfig.DEBUG` in `DebugLog`/`DebugMetrics` and
+  the share flow; adding a future sink or opt-in level does not touch call
+  sites. Debug builds fan out to logcat and the private file sink; release
+  builds return immediately.
 
 The file sink is append-only and daily:
 `filesDir/logs/betterkb-perf-YYYY-MM-DD.log`, with size rotation to
@@ -238,6 +240,97 @@ metrics) and, when an engine is open, `core-metrics.txt` (Blood metrics).
 `DebugLogExportCopier` replaces only its managed files on each export so the
 export directory stays bounded.
 
+### Share logs to Telegram (debug only)
+
+In a debug build open Settings, find the debug category and tap
+`Отправить логи в Telegram` / `Share logs to Telegram`. The dialog has two
+checkboxes, both on by default:
+
+- `Скрыть набранный текст` / `Hide typed text` replaces user words,
+  candidates and letter taps with non-reversible per-export tokens.
+- `Зашифровать паролем` / `Encrypt with password` encrypts the archive with
+  AES-256-GCM using a key derived from the passphrase with
+  PBKDF2-HMAC-SHA256. Ask the owner for the passphrase.
+
+Turning either checkbox off opens a large red `ТЫ УВЕРЕН?` / `ARE YOU SURE?`
+warning dialog. Disabling encryption explains that the file will be sent
+unencrypted and readable by anyone in the chat. Disabling text redaction
+explains that typed words and candidates will remain in the logs. If both are
+off the warning lists both risks. The checkbox stays disabled only after the
+explicit confirm button is tapped; Cancel, Back or dismissing the dialog
+restores the checkbox to ON. The transitions live in pure-Java
+`DebugLogSharePolicy` and are unit tested.
+
+On confirm the app flushes the log queue, builds a zip under app cache
+(`cache/log-share/betterkb-logs-YYYYMMDD-HHmmss.zip` or `.zip.enc`), deletes
+older share files, and opens the Android share chooser titled
+`Отправить логи в Telegram` / `Send logs to Telegram` with a `FileProvider`
+read grant. The chooser lists Telegram when it is installed; the MIME type is
+`application/zip` for a plain zip and `application/octet-stream` for an
+encrypted file. Errors show a toast and are logged as `ev=share` /
+`ev=share.launch` with `result=error reason=...` plus `share.*` metrics. The
+passphrase is never logged or stored. A debug-only `FileProvider` in
+`src/debug/AndroidManifest.xml` exposes only `cache/log-share/`; release builds
+have no button, provider, receiver or share files.
+
+#### Redaction policy
+
+Redaction applies to exported logs without changing event names, gates,
+reasons, flags, counts, timings, language, mode or metrics lines. It covers
+the audited user-text fields and plain perf lines:
+
+- Blood structured fields: `word`, `typed`, `cand`, `cands`, `first`, `text`
+  (row rule tail), `label` when the value is a letter/digit (control labels
+  `space`, `⌫`, `⏎`, `⇧`, `123`, `symbols`, `ABC` and punctuation stay), and
+  `from`/`to` on commit/autocorrect events. State transitions keep their
+  `from`/`to` values (`ru`/`en`, themes, modes).
+- Plain Android perf lines: `engine.tap=`, `engine.slideTap=`, `tap=`,
+  `label=`, `target=`, `mod=`, `value=` on hold-pick, `tapDrop` key labels,
+  `candidate popover <word>` and the bracketed candidate list in
+  `candidates bg=...`.
+- `cands` and bracketed candidate lists are split by comma and each item is
+  tokenized, so candidate order and count stay visible.
+- Tokens are `u<length>_<10 hex chars>` from HMAC-SHA256 with a random
+  32-byte key created for one export. Equal raw words map to the same token
+  inside that export (`typed`/`from`/`word`/`cand`/`cands` correlate), and a
+  fresh key per export prevents cross-export matching or dictionary lookup.
+- Metrics files contain only static metric names and numbers, so they are
+  copied unchanged. Session headers keep device/version/locale settings but no
+  typed text. User dictionary files and private state exports are not
+  included. Stack traces are not rewritten, so avoid sharing a log whose
+  exception message itself contains user text.
+
+#### Encryption format and owner decryption
+
+Encrypted archives use a versioned binary header followed by AES-256-GCM
+ciphertext and a 16-byte tag. All lengths are fixed for version 1 and all
+integers are big-endian:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 8 | magic `BKBLOG1\n` |
+| 8 | 1 | version `1` |
+| 9 | 4 | PBKDF2-HMAC-SHA256 iterations (`200000` in app) |
+| 13 | 16 | random salt |
+| 29 | 12 | random IV |
+| 41 | rest | AES-256-GCM ciphertext with 16-byte tag |
+
+The 41-byte header is authenticated as AAD. Each export uses fresh random
+salt and IV. Decrypt ownership-side with the single-file Java tool:
+
+```bash
+java tools/LogDecrypt.java betterkb-logs-20270101-120000.zip.enc '<passphrase>' betterkb-logs.zip
+unzip -l betterkb-logs.zip
+```
+
+The tool exits with code 0 on success, 2 for usage, 3 for a wrong passphrase
+or tampered header/ciphertext, and 4 for file I/O errors. It only prints the
+decrypted byte count and output path, never the passphrase or plaintext.
+Plaintext zip bytes are never written to disk when encryption is enabled;
+unencrypted mode writes only the sanitized zip (or raw zip if redaction was
+confirmed off). Share files are deleted before the next share, so pull the
+last file before sharing again if needed.
+
 ### Analysis report
 
 ```bash
@@ -266,7 +359,8 @@ betterkb --log info --data data autocorrect ru превет
 
 - Debug logs may contain typed words, candidates and editor context by owner
   decision; they stay in app-private storage and are only read via `run-as`
-  on a debuggable build.
+  on a debuggable build. The share flow defaults to redacting that text and
+  encrypting the archive; disabling either requires the loud confirmation.
 - Release builds have no file sink, no logcat forwarding and no formatting/IO
   overhead from `DebugLog`; the debug flag remains off and telemetry stays off.
 - Any future non-debug sink must be explicitly enabled through
@@ -294,6 +388,13 @@ betterkb --log info --data data autocorrect ru превет
   `logging/DebugMetricsTest` (disabled no-op, counters/histograms, bounded
   capacity), `logging/DebugLogExportCopierTest` (export copy/stale cleanup/
   failure tolerance), `logging/DebugLogQueueTest` (queue/sink flush, full-queue
-  drop metric, shutdown).
+  drop metric, shutdown), `logging/DebugLogRedactorTest` (sensitive fields,
+  control labels, plain perf lines, correlation, metrics/state untouched),
+  `logging/DebugLogCryptoTest` (AES-GCM roundtrip, wrong passphrase, unique
+  salt/IV, tamper/truncation rejection, host `tools/LogDecrypt.java` cross-test),
+  `logging/DebugLogArchiveBuilderTest` (redacted/encrypted archives, naming,
+  stale cleanup, error results), `logging/DebugLogSharePolicyTest` (confirm/
+  cancel checkbox transitions and combined warning).
 - Tool: `python3 tools/pull_debug_logs.py --self-test` and
-  `python3 tools/analyze_debug_logs.py --self-test`.
+  `python3 tools/analyze_debug_logs.py --self-test`; `tools/LogDecrypt.java`
+  is exercised from `DebugLogCryptoTest` in CI.
