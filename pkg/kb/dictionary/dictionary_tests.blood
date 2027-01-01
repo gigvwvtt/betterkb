@@ -191,6 +191,7 @@ test "entry points count unique consecutive swipe keys" {
     assert d.entries[0].points == 4
     assert d.entries[1].points == 4
     assert d.entries[2].points == 0
+    assert d.entries[0].mask_count == std.u64.popcount(d.entries[0].mask)
     let mixed = kb.dictionary.load_text(.Ru, "кот 100\nпёс 0\n")
     assert mixed.by_len[3].len() == 1
     assert mixed.by_len[3][0] == 0

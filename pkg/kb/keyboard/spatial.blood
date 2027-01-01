@@ -289,6 +289,7 @@ fn spatial_suggest_dict(d: kb.dictionary.Dict, mat: SpatialMatrix, word: str, ma
     }
     let min_len = if qlen > max_dist { qlen - max_dist } else { 1 }
     let max_len = qlen + max_dist
+    let qmask_count = std.u64.popcount(qmask)
     let found: Vec<(u64, u64, u64, str)> = []
     let cbuf = [0u64; 36]
     let ccnt = [0u64; 36]
@@ -307,8 +308,9 @@ fn spatial_suggest_dict(d: kb.dictionary.Dict, mat: SpatialMatrix, word: str, ma
                     continue
                 }
                 let em = e.mask
-                let qonly = (qmask & ~em).popcount()
-                let conly = (em & ~qmask).popcount()
+                let common = std.u64.popcount(qmask & em)
+                let qonly = qmask_count - common
+                let conly = e.mask_count - common
                 if qonly > max_edits || conly > max_edits {
                     continue
                 }

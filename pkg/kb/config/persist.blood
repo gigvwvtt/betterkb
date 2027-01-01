@@ -73,8 +73,7 @@ fn push_line(mut out: str, line: str) {
 pub fn serialize(k: kb.keyboard.Keyboard) -> str {
     let out = "betterkb-state\t1\n"
     // settings
-    let bools = kb.settings.bool_keys()
-    for key in bools {
+    for key in kb.settings.BOOL_KEYS {
         let on = k.settings.on(key)
         let v = if on { "1" } else { "0" }
         push_line(mut out, "setting\t${esc(key)}\t${v}")

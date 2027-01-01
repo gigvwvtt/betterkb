@@ -171,6 +171,7 @@ priv fn append_entry_ready(mut d: Dict, move word: str, count: u64, cost: f64, o
         user: user,
         mask: pres,
         rep_mask: rep,
+        mask_count: std.u64.popcount(pres),
         code_off: code_off,
         points: points,
     })

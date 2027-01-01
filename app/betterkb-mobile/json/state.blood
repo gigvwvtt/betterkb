@@ -105,7 +105,7 @@ pub fn state_json(k: kb.keyboard.Keyboard) -> str {
     }
     w.raw("],\"settings\":{")
     let bi: u64 = 0
-    for key in kb.settings.bool_keys() {
+    for key in kb.settings.BOOL_KEYS {
         w.comma_if(bi)
         w.string(key)
         w.raw(":")
