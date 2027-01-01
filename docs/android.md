@@ -16,14 +16,14 @@
   локализованными лицензиями. Движок загружается асинхронно, до готовности
   показывается заглушка. Developer-раздел с профилем данных и отправкой логов
   доступен только при `BuildConfig.DEBUG`; release-сборка его не показывает.
-- **Настройка вида** `CustomizationActivity`: отдельный нативный экран с
-  `MaterialToolbar` (Назад/Готово), живым интерактивным превью настоящей
-  клавиатуры (`KeyboardView`, по нему можно печатать), горизонтальной лентой
-  тем (`RecyclerView` + `PagerSnapHelper`, свайп по карточкам и по полю превью),
-  `ChipGroup` открытых шрифтов, `MaterialButtonToggleGroup` стиля значков
-  (контурные/залитые) и `Slider` размера `XXS..XXL`. Изменения применяются и
-  сохраняются сразу, без перезапуска; старые удалённые значения темы/шрифта
-  безопасно откатываются к `fresh`/`Manrope-Medium.ttf`.
+- **Настройка вида**: маршрут `APPEARANCE` внутри `SettingsActivity` (тонкий
+  хост) открывает живое интерактивное превью `KeyboardView`, темы, открытые
+  шрифты, стиль значков, размер `XXS..XXL`, текстовый размер и параметры
+  клавиш. Быстрое действие «Темы» открывает маршрут напрямую, назад возвращает
+  к клавиатуре. Изменения применяются и сохраняются сразу, без перезапуска;
+  старые удалённые значения темы/шрифта безопасно откатываются к
+  `fresh`/`Manrope-Medium.ttf`. Legacy `CustomizationActivity` и старые
+  XML-экраны удалены.
 - **Отладка** `DebugActivity`: собирается только в debug-варианте
   (`src/debug`) для `tools/android_e2e.py`; в release его нет.
 
@@ -170,7 +170,8 @@ adb shell ime reset
   Долгое нажатие буквы открывает панель акцентов, долгое нажатие точки
   открывает панель знаков препинания.
 - **Темы, шрифты, значки и размер**: «Вид → Настройка вида» или быстрое
-  действие «Темы» открывает `CustomizationActivity` с живым превью. В каталоге
+  действие «Темы» открывает маршрут `APPEARANCE` в `SettingsActivity` с живым
+  превью (назад из быстрого действия возвращает к клавиатуре). В каталоге
   15 открытых/оригинальных тем (Catppuccin ×4, Nord, Dracula, Gruvbox ×2,
   Solarized ×2, Rosé Pine ×3, Fresh и Graphite) с генератором
   `tools/gen_themes.py`, лицензиями в `data/licenses/themes/` и авторской
@@ -222,9 +223,11 @@ adb shell ime reset
 Пользовательских «Флагов функций» в настройках больше нет. Стабильные
 возможности стали обычными настройками или поведением по умолчанию:
 
-- **Настройка вида** (`CustomizationActivity`): тема, шрифт, стиль значков,
-  размер, живое интерактивное превью; ссылка из «Вид → Настройка вида» и из
-  быстрого действия «Темы».
+- **Настройка вида** (`SettingsActivity`, маршрут `APPEARANCE`): тема, шрифт,
+  стиль значков, размер, текстовый размер, подсказки/прозрачность/boxed,
+  живое интерактивное превью и полноэкранный предпросмотр; ссылка из
+  «Вид → Настройка вида» и из быстрого действия «Темы». Архитектура,
+  паттерны, оптимизации и observability: [settings-frontend-architecture.md](settings-frontend-architecture.md).
 - **Инкогнито** — чекбокс в «Набор»; менеджер выученных слов в словаре.
 - **Тактильные тики** — чекбокс в «Звук» (по умолчанию выкл.) + длительность.
 - **Сторона компактной клавиатуры** — список в «Вид»; двухпальцевый свайп
@@ -281,8 +284,9 @@ libbetterkb_jni.so                  JNI-мост (mobile/android/.../jni/betterk
         ▲
 Java-слой (mobile/android/app/src/main/java/ru/betterkb/mobile):
   BetterKbService   InputMethodService, синхронизация с InputConnection
-  SettingsActivity  Material3-настройки Final (точка входа launcher и IME)
-  settings/variant/ VariantFinal* тема, словарь, быстрые действия, лицензии
+  SettingsActivity  тонкий хост Material3-настроек Final (launcher и IME)
+  settings/        core/theme/ui/home/tuning/appearance/sound/language/gestures/
+                   dictionary/quick/info/developer: feature-модули настроек
   DebugActivity     debug-only экран для e2e (src/debug, не в release)
   engine/           Engine, EngineState, EngineStateFile, EngineDelta, NativeEngine,
                     EngineData, EngineHolder
@@ -295,9 +299,12 @@ Java-слой (mobile/android/app/src/main/java/ru/betterkb/mobile):
   logging/          DebugLog, DebugLogConfig, LogSink, LogcatSink,
                     DebugLogFileSink, LogFormatter, LogEvent, LogLevel,
                     DebugMetrics, DebugLogExportCopier, DebugLogExport
-  settings/         QuickActionsDialog, QuickActionsPrefs, HapticSettings,
-                    LicenseCatalog, TuningSettings; legacy SettingsScreenBuilder
-                    и SettingsFilter сохранены для старых unit-тестов
+  settings/         QuickActionsPrefs, HapticSettings, LicenseCatalog,
+                    TuningSettings, TuningCatalog, AutocorrectFeatureSettings,
+                    FeaturePolicy; feature-пакеты core/theme/ui/home/tuning/
+                    appearance/sound/language/gestures/dictionary/quick/info/
+                    developer. Legacy CustomizationActivity/SettingsScreenBuilder/
+                    SettingsFilter/QuickActionsDialog/DebugLogShareDialog удалены
   theme/            ThemeRoles
   ui/               KeyboardView, KeyboardRenderer, KeyboardTouchRouter,
                     KeyboardCanvas, KeyPainter, CandidateStrip, KeyboardFeedback,

@@ -543,7 +543,33 @@ betterkb --log info --data data autocorrect ru превет
   `logging/DebugLogArchiveBuilderTest` (redacted/encrypted archives, naming,
   stale cleanup, error results), `logging/DebugLogSharePolicyTest` (confirm/
   cancel checkbox transitions and combined warning), `settings/TuningSettingsTest`
-  (preset/reset catalog, clipboard_suggestions exclusion, event lines/metrics).
+  (preset/reset catalog, clipboard_suggestions exclusion, event lines/metrics),
+  settings frontend observability tests `settings/core/SettingsTelemetryTest`
+  (stable `ev=variant.final.*` formatter, timed `duration_ms` and `.ms`
+  metric, bounded newline-safe fields, silent disabled/release-gated sink),
+  `SettingsNavigatorTest`, `SettingsSearchIndexTest`, `ThemePaletteCacheTest`,
+  `DictionaryModelTest`, `QuickActionsModelTest` and model tests.
+
+### Settings frontend observability (`betterkb.final`)
+
+Android settings emits debug-only structured events through
+`settings/core/SettingsTelemetry` (tag `betterkb.final`, line
+`ev=variant.final.<event> ...`, metric `variant.final.<event>`; timed events
+also observe `variant.final.<event>.ms`). The facade writes only through the
+existing `DebugLog`/`DebugMetrics` gates; when `DebugLog.isEnabled()` is false
+(release or logging disabled) it performs no formatting, logging or metrics.
+Fields are key=value only, newline-sanitized and bounded to 280 characters;
+typed input, dictionary words, clipboard content and passwords are never
+logged. Grep `ev=variant.final.` (or `variant.final.` in metrics snapshots)
+for navigation/render reasons, palette cache hits/misses, theme sync/change,
+home search/readiness/collapse/test-input transitions, tuning presets/editor/
+tuner, appearance keys/font/size/preview, sound/vibration test results,
+language/phonetic/one-handed, dictionary tab/filter/add/block/unblock/forget/
+swipe/refresh, quick drag/reorder/preview, license open/read and debug-only
+profile/autocorrect/share flows. `betterkb analyze-logs --section settings`
+classifies these lines as UI events/counts and keeps the existing
+`theme.change`, `language.change`, `setting.change`, `share.warning`,
+`dictionary.swipe` and `quick.preview.open` aggregations.
 - Tool: `python3 tools/pull_debug_logs.py --self-test`; `tools/LogDecrypt.java`
   is exercised from `DebugLogCryptoTest` in CI. The log analyzer is Blood code
   tested by `blood test` and has no Python counterpart.

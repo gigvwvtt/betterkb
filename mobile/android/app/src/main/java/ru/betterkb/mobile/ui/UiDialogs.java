@@ -5,7 +5,8 @@ import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
 
-import ru.betterkb.mobile.CustomizationActivity;
+import ru.betterkb.mobile.SettingsActivity;
+import ru.betterkb.mobile.settings.core.Screen;
 
 
 /** Stable entry point for keyboard dialogs, delegating to focused dialog classes. */
@@ -17,7 +18,8 @@ public final class UiDialogs {
     }
 
     public static void showThemes(Context c, KeyboardView kv) {
-        Intent intent = new Intent(c, CustomizationActivity.class);
+        Intent intent = new Intent(c, SettingsActivity.class);
+        intent.putExtra(SettingsActivity.EXTRA_SCREEN, Screen.APPEARANCE.name());
         if (!(c instanceof Activity)) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         c.startActivity(intent);
     }

@@ -1,5 +1,7 @@
 package ru.betterkb.mobile.settings;
 
+import ru.betterkb.mobile.settings.tuning.TuningToggleGroups;
+
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -84,14 +86,22 @@ public class TuningSettingsTest {
     }
 
     private static Set<String> parseUiEngineToggles() throws IOException {
-        File builder = new File(repoRoot(),
-                "mobile/android/app/src/main/java/ru/betterkb/mobile/settings/"
-                        + "SettingsScreenBuilder.java");
-        String text = read(builder);
         Set<String> keys = new HashSet<>();
-        Matcher m = Pattern.compile("addEngineToggle\\(cat,\\s*\"([^\"]+)\"")
-                .matcher(text);
-        while (m.find()) keys.add(m.group(1));
+        keys.addAll(Arrays.asList(TuningToggleGroups.CORRECTIONS));
+        keys.addAll(Arrays.asList(TuningToggleGroups.SPACES));
+        keys.addAll(Arrays.asList(TuningToggleGroups.HINTS));
+        keys.addAll(Arrays.asList(TuningToggleGroups.PRIVACY));
+        keys.addAll(Arrays.asList(TuningToggleGroups.PRECISION));
+        keys.addAll(Arrays.asList(TuningToggleGroups.GESTURES));
+        for (String relative : new String[]{
+                "settings/tuning/TuningTextSection.java",
+                "settings/tuning/TuningParamsSection.java",
+                "settings/gestures/GesturesController.java"}) {
+            String text = read(new File(repoRoot(),
+                    "mobile/android/app/src/main/java/ru/betterkb/mobile/" + relative));
+            assertTrue(relative + " must consume TuningToggleGroups",
+                    text.contains("TuningToggleGroups."));
+        }
         return keys;
     }
 
@@ -133,10 +143,13 @@ public class TuningSettingsTest {
         assertFalse("deferred clipboard_suggestions toggle must stay hidden",
                 exposed.contains("clipboard_suggestions"));
         assertTrue(exposed.contains("auto_learn"));
-        assertEquals(new HashSet<>(TuningSettings.KEYS), exposed);
+        assertTrue(exposed.contains("incognito"));
+        Set<String> exposedCatalog = new HashSet<>(exposed);
+        exposedCatalog.remove("incognito");
+        assertEquals(new HashSet<>(TuningSettings.KEYS), exposedCatalog);
         String blood = read(new File(repoRoot(), "pkg/kb/config/settings.blood"));
         Set<String> boolKeys = parseBoolKeys(blood);
-        for (String key : exposed) {
+        for (String key : exposedCatalog) {
             assertTrue("UI toggle not in settings.blood: " + key, boolKeys.contains(key));
         }
     }
