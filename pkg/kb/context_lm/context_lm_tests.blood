@@ -1,0 +1,411 @@
+namespace kb.context_lm
+
+// Synthetic-only tests for BKLM v1 format, tokenizer, held-out split,
+// bounded generator, quantization, backoff and malformed binary rejection.
+
+fn test_config(lang: str) -> GenerateConfig {
+    let cfg = default_config(lang)
+    cfg.vocab_size = 16
+    cfg.top_k_bigram = 4
+    cfg.top_k_trigram = 4
+    cfg.max_vocab_candidates = 0
+    cfg.max_bigram_entries = 0
+    cfg.max_trigram_entries = 0
+    cfg
+}
+
+fn tiny_model() -> BkLmModel {
+    let meta: Vec<MetaEntry> = []
+    meta.push(MetaEntry { key: "format", value: "BKLM1" })
+    let words: Vec<str> = []
+    words.push("a")
+    words.push("b")
+    let unigrams: Vec<UnigramEntry> = []
+    unigrams.push(UnigramEntry { cost_q16: 1024u16, backoff_q8: 128u8 })
+    unigrams.push(UnigramEntry { cost_q16: 2048u16, backoff_q8: 255u8 })
+    let entries: Vec<Cont> = []
+    entries.push(Cont { word: 1u32, cost_q16: 512u16 })
+    let brows: Vec<BigramRow> = []
+    brows.push(BigramRow { context: 0u32, entries: entries })
+    let tentries: Vec<Cont> = []
+    tentries.push(Cont { word: 1u32, cost_q16: 256u16 })
+    let trows: Vec<TrigramRow> = []
+    trows.push(TrigramRow { context: 1u64, backoff_q8: 200u8, entries: tentries })
+    BkLmModel {
+        flags: FLAGS_V1,
+        meta: meta,
+        words: words,
+        unigrams: unigrams,
+        bigram_rows: brows,
+        trigram_rows: trows,
+    }
+}
+
+test "tokenizer lowercases and keeps only internal apostrophes and hyphens" {
+    let segs = tokenize_line("Привет, МИР! Don’t stop—now, foo_bar a--b 'test' -x- 42.")
+    assert segs.len() == 2
+    assert segs[0].len() == 2
+    assert segs[0][0] == "привет"
+    assert segs[0][1] == "мир"
+    let second = segs[1]
+    assert second.len() == 10
+    assert second[0] == "don’t"
+    assert second[1] == "stop"
+    assert second[2] == "now"
+    assert second[3] == "foo"
+    assert second[4] == "bar"
+    assert second[5] == "a"
+    assert second[6] == "b"
+    assert second[7] == "test"
+    assert second[8] == "x"
+    assert second[9] == "42"
+
+    let hyphen = tokenize_line("Ёлка-ёж; 123")
+    assert hyphen.len() == 1
+    assert hyphen[0].len() == 2
+    assert hyphen[0][0] == "ёлка-ёж"
+    assert hyphen[0][1] == "123"
+
+    let flat = tokenize_words("'word' -a- b'")
+    assert flat.len() == 3
+    assert flat[0] == "word" && flat[1] == "a" && flat[2] == "b"
+}
+
+test "quantization backoff and header crc32 are deterministic" {
+    let crc_s = "123456789"
+    let crc_bytes: [u8] = crc_s
+    assert crc32(crc_bytes) == 0xCBF43926u32
+    let empty_s = ""
+    let empty: [u8] = empty_s
+    assert crc32(empty) == 0u32
+
+    assert quantize_cost(0u64, 10u64) == 65535u16
+    assert quantize_cost(10u64, 10u64) == 0u16
+    assert quantize_cost(10u64, 0u64) == 65535u16
+    assert quantize_cost(5u64, 10u64) == 1024u16
+    let c13 = quantize_cost(1u64, 3u64)
+    let c12 = quantize_cost(1u64, 2u64)
+    assert c13 > c12 && c12 == 1024u16
+    let p_half = cost_to_probability(1024u16)
+    assert p_half > 0.49 && p_half < 0.51
+    assert cost_to_probability(0u16) > 0.999999
+
+    assert backoff_q8(0u64, 0u64) == 255u8
+    let bo_all = backoff_q8(10u64, 10u64)
+    assert bo_all >= 1u8 && bo_all <= 255u8
+    let bo_some = backoff_q8(10u64, 4u64)
+    let bo_most = backoff_q8(10u64, 8u64)
+    let bo_none = backoff_q8(10u64, 0u64)
+    assert bo_none > bo_some && bo_some > bo_most && bo_most >= 1u8
+}
+
+test "bkml binary roundtrips and is canonical" {
+    let model = tiny_model()
+    let bytes = encode_bytes(model)
+    assert bytes.len() > HEADER_LEN
+    let decoded = match decode_bytes(bytes.clone()) {
+        .Some(m) => m,
+        .None => { assert false; return }
+    }
+    assert decoded.flags == FLAGS_V1
+    assert decoded.words.len() == 2
+    assert decoded.words[0] == "a" && decoded.words[1] == "b"
+    assert decoded.unigrams.len() == 2
+    assert decoded.unigrams[0].cost_q16 == 1024u16
+    assert decoded.unigrams[0].backoff_q8 == 128u8
+    assert decoded.bigram_rows.len() == 1
+    assert decoded.bigram_rows[0].context == 0u32
+    assert decoded.bigram_rows[0].entries.len() == 1
+    assert decoded.bigram_rows[0].entries[0].word == 1u32
+    assert decoded.trigram_rows.len() == 1
+    assert decoded.trigram_rows[0].context == 1u64
+    assert decoded.trigram_rows[0].backoff_q8 == 200u8
+    assert meta_value(decoded, "format") is .Some("BKLM1")
+    assert word_id(decoded, "a") is .Some(0u32)
+    assert word_id(decoded, "missing") is .None
+    assert bigram_probability(decoded, "a", "b") > 0.6
+    assert bigram_probability(decoded, "b", "a") > 0.0
+    assert trigram_probability(decoded, "a", "b", "b") > 0.7
+    let again = encode_bytes(decoded)
+    assert std.bytes.eq(bytes.view_of(), again.view_of())
+}
+
+test "malformed truncated checksum and ordering cases are rejected" {
+    let model = tiny_model()
+    let bytes = encode_bytes(model)
+    assert decode_bytes(bytes.clone()) is .Some(_)
+
+    let short = bytes.slice(0, HEADER_LEN - 1)
+    assert decode_bytes(short) is .None
+    let truncated = bytes.slice(0, bytes.len() - 1)
+    assert decode_bytes(truncated) is .None
+
+    let bad_magic = bytes.clone()
+    bad_magic[0] = 0u8
+    assert decode_bytes(bad_magic) is .None
+
+    let bad_version = bytes.clone()
+    bad_version[4] = 2u8
+    assert decode_bytes(bad_version) is .None
+
+    let bad_flags = bytes.clone()
+    bad_flags[6] = 2u8
+    assert decode_bytes(bad_flags) is .None
+
+    let bad_len = bytes.clone()
+    bad_len[8] = bad_len[8] ^ 1u8
+    assert decode_bytes(bad_len) is .None
+
+    let bad_checksum = bytes.clone()
+    let last = bad_checksum.len() - 1
+    bad_checksum[last] = bad_checksum[last] ^ 1u8
+    assert decode_bytes(bad_checksum) is .None
+
+    let meta: Vec<MetaEntry> = []
+    meta.push(MetaEntry { key: "format", value: "BKLM1" })
+    let words: Vec<str> = []
+    words.push("b")
+    words.push("a")
+    let unigrams: Vec<UnigramEntry> = []
+    unigrams.push(UnigramEntry { cost_q16: 0u16, backoff_q8: 255u8 })
+    unigrams.push(UnigramEntry { cost_q16: 0u16, backoff_q8: 255u8 })
+    let bad_order = BkLmModel {
+        flags: FLAGS_V1,
+        meta: meta,
+        words: words,
+        unigrams: unigrams,
+        bigram_rows: [],
+        trigram_rows: [],
+    }
+    assert decode_bytes(encode_bytes(bad_order)) is .None
+}
+
+test "heldout split is hash-based before counting and deterministic" {
+    provide { std.sys.MemFs } {
+        let lines: Vec<str> = []
+        let corpus = ""
+        let i: u64 = 0
+        while i < 40 {
+            let line = "word${i} alpha beta"
+            lines.push(line.clone())
+            corpus.push(line)
+            corpus.push("\n")
+            i += 1
+        }
+        std.sys.write_text("/in.txt", corpus)?
+        let cfg = test_config("en")
+        cfg.vocab_size = 100u64
+        cfg.holdout_mod = 4u64
+        cfg.holdout_salt = "salt-1"
+        cfg.holdout_out = .Some("/heldout.txt")
+        let summary = generate_file("/in.txt", "/out.bin", cfg)?
+        let expected: u64 = 0
+        for line in lines.clone() {
+            if is_heldout_hash(sentence_hash(line, "salt-1"), 4u64) {
+                expected += 1
+            }
+        }
+        assert expected > 0 && expected < 40
+        assert summary.sentences_total == 40
+        assert summary.sentences_heldout == expected
+        assert summary.sentences_train == 40 - expected
+        assert summary.tokens_train == (40 - expected) * 3
+        assert summary.heldout_written == expected
+
+        let held_text = std.sys.Fs.read_text("/heldout.txt")?
+        let held_lines = held_text.lines()
+        assert held_lines.len() == expected
+        for line in held_lines {
+            assert is_heldout_hash(sentence_hash(line.clone(), "salt-1"), 4u64)
+        }
+        let data = std.sys.Fs.read("/out.bin")?
+        let model = match decode_bytes(data) {
+            .Some(m) => m,
+            .None => { assert false; return }
+        }
+        assert meta_value(model, "heldout_mod") is .Some("4")
+        match meta_value(model, "sentences_heldout") {
+            .Some(v) => assert v == "${expected}",
+            .None => assert false,
+        }
+        assert meta_value(model, "heldout_path") is .Some("/heldout.txt")
+        let k: u64 = 0
+        while k < 40 {
+            let word = "word${k}"
+            let line = "word${k} alpha beta"
+            let held = is_heldout_hash(sentence_hash(line, "salt-1"), 4u64)
+            if held {
+                assert word_id(model, word) is .None
+            } else {
+                assert word_id(model, word) is .Some(_)
+            }
+            k += 1
+        }
+    }
+}
+
+test "generator prunes top-k and vocabulary and backoff falls back" {
+    provide { std.sys.MemFs } {
+        let corpus = "a b c\na b d\na b c\na b c\na b d\nb c a\n"
+        std.sys.write_text("/in.txt", corpus)?
+        let cfg = test_config("en")
+        cfg.vocab_size = 4u64
+        cfg.top_k_bigram = 1u64
+        cfg.top_k_trigram = 1u64
+        let summary = generate_file("/in.txt", "/out.bin", cfg)?
+        assert summary.vocab_count == 4
+        assert summary.tokens_train == 18
+        assert summary.tokens_vocab == 18
+        let data = std.sys.Fs.read("/out.bin")?
+        let model = match decode_bytes(data.clone()) {
+            .Some(m) => m,
+            .None => { assert false; return }
+        }
+        assert model.words.len() == 4
+        assert model.words[0] == "a" && model.words[1] == "b"
+        assert model.words[2] == "c" && model.words[3] == "d"
+        assert meta_value(model, "top_k_bigram") is .Some("1")
+        assert meta_value(model, "top_k_trigram") is .Some("1")
+        assert meta_value(model, "vocab_count") is .Some("4")
+
+        assert model.bigram_rows.len() == 3
+        assert model.bigram_rows[1].context == 1u32
+        assert model.bigram_rows[1].entries.len() == 1
+        assert model.bigram_rows[1].entries[0].word == 2u32
+        assert model.unigrams[1].backoff_q8 >= 1u8 && model.unigrams[1].backoff_q8 < 255u8
+        let p_bc = bigram_probability(model, "b", "c")
+        let p_bd = bigram_probability(model, "b", "d")
+        assert p_bc > p_bd && p_bd > 0.0
+        assert bigram_probability(model, "a", "b") > 0.0
+
+        assert model.trigram_rows.len() == 2
+        assert model.trigram_rows[0].context == 1u64
+        assert model.trigram_rows[0].entries.len() == 1
+        assert model.trigram_rows[0].entries[0].word == 2u32
+        assert model.trigram_rows[0].backoff_q8 >= 1u8 && model.trigram_rows[0].backoff_q8 < 255u8
+        let p_abc = trigram_probability(model, "a", "b", "c")
+        let p_abd = trigram_probability(model, "a", "b", "d")
+        assert p_abc > p_abd && p_abd > 0.0
+
+        // prune vocabulary to 3: d is dropped deterministically.
+        let cfg_small = test_config("en")
+        cfg_small.vocab_size = 3u64
+        cfg_small.top_k_bigram = 1u64
+        cfg_small.top_k_trigram = 1u64
+        let summary_small = generate_file("/in.txt", "/small.bin", cfg_small)?
+        assert summary_small.vocab_count == 3
+        let small_data = std.sys.Fs.read("/small.bin")?
+        let small_model = match decode_bytes(small_data) {
+            .Some(m) => m,
+            .None => { assert false; return }
+        }
+        assert small_model.words.len() == 3
+        assert word_id(small_model, "d") is .None
+        assert meta_value(small_model, "vocab_limit") is .Some("3")
+
+        // same input and config produce byte-identical output.
+        let cfg_a = test_config("en")
+        cfg_a.vocab_size = 4u64
+        cfg_a.top_k_bigram = 1u64
+        cfg_a.top_k_trigram = 1u64
+        let _ = generate_file("/in.txt", "/det-a.bin", cfg_a)?
+        let cfg_b = test_config("en")
+        cfg_b.vocab_size = 4u64
+        cfg_b.top_k_bigram = 1u64
+        cfg_b.top_k_trigram = 1u64
+        let _ = generate_file("/in.txt", "/det-b.bin", cfg_b)?
+        let a_bytes = std.sys.Fs.read("/det-a.bin")?
+        let b_bytes = std.sys.Fs.read("/det-b.bin")?
+        assert std.bytes.eq(a_bytes.view_of(), b_bytes.view_of())
+        assert std.bytes.eq(a_bytes.view_of(), data.view_of())
+    }
+}
+
+test "generator stays deterministic under tiny memory caps" {
+    provide { std.sys.MemFs } {
+        let corpus = "one two three\none two four\none five three\ntwo three six\nfive six one\n"
+        std.sys.write_text("/in.txt", corpus)?
+        let cfg_a = test_config("en")
+        cfg_a.vocab_size = 10u64
+        cfg_a.top_k_bigram = 2u64
+        cfg_a.top_k_trigram = 2u64
+        cfg_a.max_vocab_candidates = 2u64
+        cfg_a.max_bigram_entries = 2u64
+        cfg_a.max_trigram_entries = 2u64
+        let sa = generate_file("/in.txt", "/cap-a.bin", cfg_a)?
+        assert sa.vocab_count <= 10
+        assert sa.bigram_rows <= 2
+        assert sa.trigram_rows <= 2
+        assert sa.vocab_candidate_cap == 2
+        assert sa.bigram_cap == 2
+        assert sa.trigram_cap == 2
+        let cfg_b = test_config("en")
+        cfg_b.vocab_size = 10u64
+        cfg_b.top_k_bigram = 2u64
+        cfg_b.top_k_trigram = 2u64
+        cfg_b.max_vocab_candidates = 2u64
+        cfg_b.max_bigram_entries = 2u64
+        cfg_b.max_trigram_entries = 2u64
+        let _ = generate_file("/in.txt", "/cap-b.bin", cfg_b)?
+        let a_bytes = std.sys.Fs.read("/cap-a.bin")?
+        let b_bytes = std.sys.Fs.read("/cap-b.bin")?
+        assert std.bytes.eq(a_bytes.view_of(), b_bytes.view_of())
+        assert decode_bytes(a_bytes) is .Some(_)
+    }
+}
+
+test "empty input produces a valid empty model" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text("/empty.txt", "")?
+        let cfg = test_config("ru")
+        cfg.vocab_size = 4u64
+        cfg.top_k_bigram = 1u64
+        cfg.top_k_trigram = 1u64
+        let summary = generate_file("/empty.txt", "/empty.bin", cfg)?
+        assert summary.output_bytes > HEADER_LEN
+        assert summary.vocab_count == 0
+        assert summary.sentences_total == 0
+        assert summary.tokens_train == 0
+        let data = std.sys.Fs.read("/empty.bin")?
+        let model = match decode_bytes(data) {
+            .Some(m) => m,
+            .None => { assert false; return }
+        }
+        assert model.words.len() == 0
+        assert model.unigrams.len() == 0
+        assert model.bigram_rows.len() == 0
+        assert model.trigram_rows.len() == 0
+        assert meta_value(model, "sentences_total") is .Some("0")
+
+        std.sys.write_text("/blank.txt", "\n\r\n   \n")?
+        let cfg2 = test_config("ru")
+        cfg2.vocab_size = 4u64
+        cfg2.top_k_bigram = 1u64
+        cfg2.top_k_trigram = 1u64
+        let summary2 = generate_file("/blank.txt", "/blank.bin", cfg2)?
+        assert summary2.sentences_total == 0
+        assert decode_bytes(std.sys.Fs.read("/blank.bin")?) is .Some(_)
+    }
+}
+
+test "config validation rejects bad options before work" {
+    let bad_lang = test_config("de")
+    assert validate_config(bad_lang) is .Some(_)
+    let bad_vocab = test_config("ru")
+    bad_vocab.vocab_size = 0u64
+    assert validate_config(bad_vocab) is .Some(_)
+    let bad_k = test_config("en")
+    bad_k.top_k_bigram = 0u64
+    assert validate_config(bad_k) is .Some(_)
+    let bad_heldout = test_config("en")
+    bad_heldout.holdout_out = .Some("/h.txt")
+    assert validate_config(bad_heldout) is .Some(_)
+    let bad_meta = test_config("en")
+    bad_meta.user_meta.push(("Bad Key", "v"))
+    assert validate_config(bad_meta) is .Some(_)
+    let reserved = test_config("en")
+    reserved.user_meta.push(("lang", "en"))
+    assert validate_config(reserved) is .Some(_)
+    let ok = test_config("en")
+    assert validate_config(ok) is .None
+}

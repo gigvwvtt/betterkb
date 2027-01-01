@@ -1,0 +1,236 @@
+namespace betterkb
+
+// Host CLI for building BKLM v1 context language models from plain text.
+// Input contract: UTF-8 text, one sentence per line. No network access.
+
+fn gen_ngrams_usage() -> str {
+    let s = ""
+    s.push("usage: betterkb gen-ngrams --input FILE --lang ru|en --out FILE [options]\n\n")
+    s.push("Build a deterministic BKLM v1 context language model from UTF-8 text,\n")
+    s.push("one sentence per line. No network access.\n\n")
+    s.push("Options:\n")
+    s.push("  --vocab-size N              vocabulary cap (default ${kb.context_lm.DEFAULT_VOCAB_SIZE})\n")
+    s.push("  --top-k-bigram N            bigram continuations per context (default ${kb.context_lm.DEFAULT_TOP_K_BIGRAM})\n")
+    s.push("  --top-k-trigram N           trigram continuations per context (default ${kb.context_lm.DEFAULT_TOP_K_TRIGRAM})\n")
+    s.push("  --holdout-mod N             stable hash held-out split modulus (0 = off)\n")
+    s.push("  --holdout-salt TEXT         salt included in the sentence hash\n")
+    s.push("  --holdout-out FILE          write held-out source lines to FILE\n")
+    s.push("  --max-vocab-candidates N    bounded unigram candidate cap (0 = auto)\n")
+    s.push("  --max-bigram-entries N      bounded bigram entry cap (0 = auto)\n")
+    s.push("  --max-trigram-entries N     bounded trigram entry cap (0 = auto)\n")
+    s.push("  --max-bytes N               fail if encoded model exceeds N bytes (0 = off)\n")
+    s.push("  --meta KEY=VALUE            add custom metadata (repeatable)\n")
+    s.push("  --help                      show this help\n")
+    s
+}
+
+fn gen_parse_u64(s: str) -> Option<u64> {
+    let v = std.text.parse_u64(s) catch {
+        std.Malformed { .. } | std.Overflow { .. } => return .None,
+    }
+    .Some(v)
+}
+
+fn gen_parse_u64_flag(args: Vec<str>, i: u64, flag: str) -> Option<u64> needs { std.sys.Stdio } {
+    let raw = args[i + 1].clone()
+    match gen_parse_u64(raw) {
+        .Some(v) => .Some(v),
+        .None => {
+            std.sys.Stdio.eprintln("gen-ngrams: ${flag} expects a non-negative integer")
+            .None
+        }
+    }
+}
+
+pub fn cmd_gen_ngrams(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.sys.Malformed } {
+    let input = ""
+    let output = ""
+    let lang = ""
+    let vocab_size = kb.context_lm.DEFAULT_VOCAB_SIZE
+    let top_k_bigram = kb.context_lm.DEFAULT_TOP_K_BIGRAM
+    let top_k_trigram = kb.context_lm.DEFAULT_TOP_K_TRIGRAM
+    let holdout_mod: u64 = 0
+    let holdout_salt = ""
+    let holdout_out = ""
+    let max_vocab_candidates: u64 = 0
+    let max_bigram_entries: u64 = 0
+    let max_trigram_entries: u64 = 0
+    let max_bytes: u64 = 0
+    let user_meta: Vec<(str, str)> = []
+    let i = mut_i + 1
+    while i < args.len() {
+        let flag = args[i].clone()
+        if flag == "--help" || flag == "-h" {
+            out(gen_ngrams_usage())?
+            return 0
+        }
+        if i + 1 >= args.len() {
+            std.sys.Stdio.eprintln("gen-ngrams: missing value for ${flag}")
+            return 2
+        }
+        if flag == "--input" {
+            input = args[i + 1].clone()
+            i += 2
+        } else if flag == "--out" {
+            output = args[i + 1].clone()
+            i += 2
+        } else if flag == "--lang" {
+            lang = kb.text.lower(args[i + 1].clone())
+            i += 2
+        } else if flag == "--vocab-size" {
+            vocab_size = match gen_parse_u64_flag(args, i, flag.clone()) { .Some(v) => v, .None => { return 2 } }
+            i += 2
+        } else if flag == "--top-k-bigram" {
+            top_k_bigram = match gen_parse_u64_flag(args, i, flag.clone()) { .Some(v) => v, .None => { return 2 } }
+            i += 2
+        } else if flag == "--top-k-trigram" {
+            top_k_trigram = match gen_parse_u64_flag(args, i, flag.clone()) { .Some(v) => v, .None => { return 2 } }
+            i += 2
+        } else if flag == "--holdout-mod" {
+            holdout_mod = match gen_parse_u64_flag(args, i, flag.clone()) { .Some(v) => v, .None => { return 2 } }
+            i += 2
+        } else if flag == "--holdout-salt" {
+            holdout_salt = args[i + 1].clone()
+            i += 2
+        } else if flag == "--holdout-out" {
+            holdout_out = args[i + 1].clone()
+            i += 2
+        } else if flag == "--max-vocab-candidates" {
+            max_vocab_candidates = match gen_parse_u64_flag(args, i, flag.clone()) { .Some(v) => v, .None => { return 2 } }
+            i += 2
+        } else if flag == "--max-bigram-entries" {
+            max_bigram_entries = match gen_parse_u64_flag(args, i, flag.clone()) { .Some(v) => v, .None => { return 2 } }
+            i += 2
+        } else if flag == "--max-trigram-entries" {
+            max_trigram_entries = match gen_parse_u64_flag(args, i, flag.clone()) { .Some(v) => v, .None => { return 2 } }
+            i += 2
+        } else if flag == "--max-bytes" {
+            max_bytes = match gen_parse_u64_flag(args, i, flag.clone()) { .Some(v) => v, .None => { return 2 } }
+            i += 2
+        } else if flag == "--meta" {
+            let kv = args[i + 1].clone()
+            let eq = kv.find("=") ?? std.u64.MAX
+            if eq == std.u64.MAX {
+                std.sys.Stdio.eprintln("gen-ngrams: --meta expects KEY=VALUE")
+                return 2
+            }
+            let key = kb.text.lower(kv[0..eq].clone())
+            let value = kv[eq + 1..].clone()
+            user_meta.push((key, value))
+            i += 2
+        } else {
+            std.sys.Stdio.eprintln("gen-ngrams: unknown option: ${flag}")
+            return 2
+        }
+    }
+    if input.is_empty() || output.is_empty() || lang.is_empty() {
+        std.sys.Stdio.eprintln("gen-ngrams: --input, --lang and --out are required")
+        return 2
+    }
+    let cfg = kb.context_lm.GenerateConfig {
+        lang: lang,
+        vocab_size: vocab_size,
+        top_k_bigram: top_k_bigram,
+        top_k_trigram: top_k_trigram,
+        holdout_mod: holdout_mod,
+        holdout_salt: holdout_salt,
+        holdout_out: if holdout_out.is_empty() { .None } else { .Some(holdout_out) },
+        max_vocab_candidates: max_vocab_candidates,
+        max_bigram_entries: max_bigram_entries,
+        max_trigram_entries: max_trigram_entries,
+        max_bytes: max_bytes,
+        user_meta: user_meta,
+    }
+    match kb.context_lm.validate_config(cfg) {
+        .Some(msg) => {
+            std.sys.Stdio.eprintln("gen-ngrams: ${msg}")
+            return 2
+        }
+        .None => {}
+    }
+    let summary = try {
+        kb.context_lm.generate_file(input.clone(), output.clone(), cfg)?
+    } catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("gen-ngrams: I/O error while reading input or writing output")
+            return 1
+        }
+        std.Malformed { .. } => {
+            std.sys.Stdio.eprintln("gen-ngrams: malformed input or size limit exceeded (UTF-8 lines up to 1048576 bytes; check --max-bytes)")
+            return 1
+        }
+    }
+    let report = ""
+    report.push("input: ${input}\n")
+    report.push("output: ${output}\n")
+    report.push("bytes: ${summary.output_bytes}\n")
+    report.push("lang: ${lang}\n")
+    report.push("vocab_count: ${summary.vocab_count}\n")
+    report.push("sentences_total: ${summary.sentences_total}\n")
+    report.push("sentences_train: ${summary.sentences_train}\n")
+    report.push("sentences_heldout: ${summary.sentences_heldout}\n")
+    report.push("heldout_written: ${summary.heldout_written}\n")
+    report.push("tokens_train: ${summary.tokens_train}\n")
+    report.push("tokens_vocab: ${summary.tokens_vocab}\n")
+    report.push("bigram_rows: ${summary.bigram_rows}\n")
+    report.push("bigram_entries: ${summary.bigram_entries}\n")
+    report.push("trigram_rows: ${summary.trigram_rows}\n")
+    report.push("trigram_entries: ${summary.trigram_entries}\n")
+    out(report)?
+    0
+}
+
+test "gen-ngrams CLI builds a model and rejects bad flags" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.write_text("/in.txt", "Hello world.\nHello again.\nWorld again.\n")?
+        let args: Vec<str> = []
+        args.push("gen-ngrams")
+        args.push("--input")
+        args.push("/in.txt")
+        args.push("--lang")
+        args.push("en")
+        args.push("--out")
+        args.push("/model.bin")
+        args.push("--vocab-size")
+        args.push("10")
+        args.push("--top-k-bigram")
+        args.push("2")
+        args.push("--top-k-trigram")
+        args.push("1")
+        args.push("--meta")
+        args.push("source=unit-test")
+        let rc = cmd_gen_ngrams(args, 0)?
+        assert rc == 0
+        let report = std.sys.Stdio.Capture.stdout_text()?
+        assert report.contains("vocab_count: 3")
+        assert report.contains("sentences_train: 3")
+        assert report.contains("bytes: ")
+        let data = std.sys.Fs.read("/model.bin")?
+        let model = match kb.context_lm.decode_bytes(data) {
+            .Some(m) => m,
+            .None => { assert false; return }
+        }
+        assert model.words.len() == 3
+        assert kb.context_lm.meta_value(model, "source") is .Some("unit-test")
+        assert kb.context_lm.meta_value(model, "lang") is .Some("en")
+
+        let bad_args: Vec<str> = []
+        bad_args.push("gen-ngrams")
+        bad_args.push("--input")
+        bad_args.push("/in.txt")
+        bad_args.push("--lang")
+        bad_args.push("de")
+        bad_args.push("--out")
+        bad_args.push("/bad.bin")
+        let rc2 = cmd_gen_ngrams(bad_args, 0)?
+        assert rc2 != 0
+        let err = std.sys.Stdio.Capture.stderr_text()?
+        assert err.contains("lang")
+
+        let unknown: Vec<str> = []
+        unknown.push("gen-ngrams")
+        unknown.push("--nope")
+        let rc3 = cmd_gen_ngrams(unknown, 0)?
+        assert rc3 != 0
+    }
+}

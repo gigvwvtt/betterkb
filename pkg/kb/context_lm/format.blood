@@ -1,0 +1,804 @@
+namespace kb.context_lm
+
+// BKLM v1 context language model format: deterministic compact binary with
+// metadata, front-coded vocabulary, unigram scores/backoff, and pruned
+// bigram/trigram continuation tables. See docs/context-lm-format.md.
+
+pub const FORMAT_VERSION: u16 = 1
+pub const FLAG_HAS_META: u16 = 1
+pub const FLAGS_V1: u16 = FLAG_HAS_META
+pub const HEADER_LEN: u64 = 16
+pub const RESTART_INTERVAL: u64 = 16
+pub const MAX_VOCAB: u64 = 1000000
+pub const MAX_TOP_K: u64 = 64
+pub const MAX_ROW_CONTINUATIONS: u64 = 256
+pub const MAX_ROWS: u64 = 1000000
+pub const MAX_META_ENTRIES: u64 = 256
+pub const MAX_META_KEY_BYTES: u64 = 64
+pub const MAX_META_VALUE_BYTES: u64 = 4096
+pub const MAX_WORD_BYTES: u64 = 256
+pub const MAX_MODEL_BYTES: u64 = 64 * 1024 * 1024
+pub const COST_SCALE: u64 = 1024
+pub const MAX_COST_Q16: u64 = 65535
+
+pub const MAGIC_0: u8 = 66
+pub const MAGIC_1: u8 = 75
+pub const MAGIC_2: u8 = 76
+pub const MAGIC_3: u8 = 77
+
+pub struct MetaEntry {
+    pub key: str,
+    pub value: str,
+}
+
+pub struct Cont {
+    pub word: u32,
+    pub cost_q16: u16,
+}
+
+pub struct UnigramEntry {
+    pub cost_q16: u16,
+    pub backoff_q8: u8,
+}
+
+pub struct BigramRow {
+    pub context: u32,
+    pub entries: Vec<Cont>,
+}
+
+pub struct TrigramRow {
+    pub context: u64,
+    pub backoff_q8: u8,
+    pub entries: Vec<Cont>,
+}
+
+pub struct BkLmModel {
+    pub flags: u16,
+    pub meta: Vec<MetaEntry>,
+    pub words: Vec<str>,
+    pub unigrams: Vec<UnigramEntry>,
+    pub bigram_rows: Vec<BigramRow>,
+    pub trigram_rows: Vec<TrigramRow>,
+}
+
+const CRC_NIBBLE: [u32; 16] = [
+    0x00000000u32, 0x1DB71064u32, 0x3B6E20C8u32, 0x26D930ACu32,
+    0x76DC4190u32, 0x6B6B51F4u32, 0x4DB26158u32, 0x5005713Cu32,
+    0xEDB88320u32, 0xF00F9344u32, 0xD6D6A3E8u32, 0xCB61B38Cu32,
+    0x9B64C2B0u32, 0x86D3D2D4u32, 0xA00AE278u32, 0xBDBDF21Cu32,
+]
+
+pub fn crc32(bytes: [u8]) -> u32 {
+    let crc: u32 = 0xFFFFFFFFu32
+    let i: u64 = 0
+    while i < bytes.len() {
+        let cur = crc ^ bytes[i].to_u32()
+        let lo = (cur >> 4) ^ CRC_NIBBLE[(cur & 0xFu32).to_u64()]
+        let hi = (lo >> 4) ^ CRC_NIBBLE[(lo & 0xFu32).to_u64()]
+        crc = hi
+        i += 1
+    }
+    crc ^ 0xFFFFFFFFu32
+}
+
+fn push_varint(mut out: std.bytes.Bytes, value: u64) {
+    let v = value
+    while v >= 128u64 {
+        out.push_byte(((v & 0x7Fu64).to_u8()) | 0x80u8)
+        v = v >> 7
+    }
+    out.push_byte(v.to_u8())
+}
+
+fn read_varint(bytes: [u8], start: u64) -> Option<(u64, u64)> {
+    if start > bytes.len() {
+        return .None
+    }
+    let value: u64 = 0
+    let shift: u64 = 0
+    let pos = start
+    let count: u64 = 0
+    while pos < bytes.len() && count < 10 {
+        let b = bytes[pos]
+        let low = (b & 0x7Fu8).to_u64()
+        if shift == 63 && low > 1u64 {
+            return .None
+        }
+        if count == 9 && b >= 0x80u8 {
+            return .None
+        }
+        value = value | (low << shift)
+        pos += 1
+        if b < 0x80u8 {
+            if count > 0 && low == 0u64 {
+                return .None
+            }
+            return .Some((value, pos))
+        }
+        shift += 7u64
+        count += 1
+    }
+    .None
+}
+
+fn utf8_at(bytes: [u8], start: u64, len: u64) -> Option<str> {
+    if start > bytes.len() || len > bytes.len() - start {
+        return .None
+    }
+    let s = std.text.from_utf8_slice(bytes[start..start + len]) catch {
+        std.Malformed { .. } => return .None,
+    }
+    .Some(s)
+}
+
+fn utf8_all(bytes: [u8]) -> Option<str> {
+    utf8_at(bytes, 0, bytes.len())
+}
+
+fn common_prefix_len(a: str, b: str) -> u64 {
+    let ab: [u8] = a
+    let bb: [u8] = b
+    let n = if ab.len() < bb.len() { ab.len() } else { bb.len() }
+    let i: u64 = 0
+    while i < n && ab[i] == bb[i] {
+        i += 1
+    }
+    i
+}
+
+/// Quantize a probability `count / total` to a 16-bit log2 cost, Q10:
+/// `round(-log2(count / total) * 1024)`, clipped to 0..65535.
+pub fn quantize_cost(count: u64, total: u64) -> u16 {
+    if count == 0 || total == 0 {
+        return 65535u16
+    }
+    if count >= total {
+        return 0u16
+    }
+    let p = count.to_f64() / total.to_f64()
+    let raw = (0.0 - std.f64.log2(p)) * COST_SCALE.to_f64()
+    let rounded = std.f64.round(raw)
+    if rounded <= 0.0 {
+        return 0u16
+    }
+    if rounded >= MAX_COST_Q16.to_f64() {
+        return 65535u16
+    }
+    rounded.to_u16()
+}
+
+pub fn cost_to_probability(cost_q16: u16) -> f64 {
+    std.f64.exp2((0.0 - cost_q16.to_f64()) / COST_SCALE.to_f64())
+}
+
+/// Quantize the backoff weight for a context: leftover mass with additive
+/// smoothing, mapped to Q8 1..255 (255 = 1.0). An empty context backs off at 1.0.
+pub fn backoff_q8(total: u64, kept: u64) -> u8 {
+    if total == 0 {
+        return 255u8
+    }
+    let seen = if kept > total { total } else { kept }
+    let left = total - seen
+    let num = left + 1u64
+    let den = total + 2u64
+    let q = (num * 255u64 + den / 2u64) / den
+    if q == 0u64 {
+        return 1u8
+    }
+    if q >= 255u64 {
+        return 255u8
+    }
+    q.to_u8()
+}
+
+pub fn encode_bytes(m: BkLmModel) -> Vec<u8> {
+    let payload = std.bytes.Bytes.new()
+
+    push_varint(mut payload, m.meta.len().to_u64())
+    let mi: u64 = 0
+    while mi < m.meta.len() {
+        push_varint(mut payload, m.meta[mi].key.len().to_u64())
+        payload.push_str(m.meta[mi].key.clone())
+        push_varint(mut payload, m.meta[mi].value.len().to_u64())
+        payload.push_str(m.meta[mi].value.clone())
+        mi += 1
+    }
+
+    let word_data = std.bytes.Bytes.new()
+    let restarts: Vec<u64> = []
+    let wi: u64 = 0
+    while wi < m.words.len() {
+        if wi % RESTART_INTERVAL == 0 {
+            restarts.push(word_data.len())
+        }
+        let word = m.words[wi].clone()
+        let shared: u64 = if wi == 0 {
+            0
+        } else {
+            common_prefix_len(m.words[wi - 1], word)
+        }
+        let wb: [u8] = word
+        push_varint(mut word_data, shared)
+        push_varint(mut word_data, wb.len() - shared)
+        word_data.push_bytes(wb[shared..wb.len()])
+        wi += 1
+    }
+    push_varint(mut payload, m.words.len().to_u64())
+    push_varint(mut payload, RESTART_INTERVAL)
+    push_varint(mut payload, restarts.len().to_u64())
+    push_varint(mut payload, word_data.len())
+    let ri: u64 = 0
+    while ri < restarts.len() {
+        push_varint(mut payload, restarts[ri])
+        ri += 1
+    }
+    payload.push_bytes(word_data.view_of())
+
+    push_varint(mut payload, m.unigrams.len().to_u64())
+    let ui: u64 = 0
+    while ui < m.unigrams.len() {
+        push_varint(mut payload, m.unigrams[ui].cost_q16.to_u64())
+        payload.push_byte(m.unigrams[ui].backoff_q8)
+        ui += 1
+    }
+
+    push_varint(mut payload, m.bigram_rows.len().to_u64())
+    let bi: u64 = 0
+    let prev_ctx: u64 = 0
+    while bi < m.bigram_rows.len() {
+        let ctx = m.bigram_rows[bi].context.to_u64()
+        let delta = if bi == 0 {
+            ctx
+        } else if ctx > prev_ctx {
+            ctx - prev_ctx
+        } else {
+            0
+        }
+        push_varint(mut payload, delta)
+        push_varint(mut payload, m.bigram_rows[bi].entries.len().to_u64())
+        let ei: u64 = 0
+        let prev_word: u64 = 0
+        while ei < m.bigram_rows[bi].entries.len() {
+            let word = m.bigram_rows[bi].entries[ei].word.to_u64()
+            let wdelta = if ei == 0 {
+                word
+            } else if word > prev_word {
+                word - prev_word
+            } else {
+                0
+            }
+            push_varint(mut payload, wdelta)
+            push_varint(mut payload, m.bigram_rows[bi].entries[ei].cost_q16.to_u64())
+            prev_word = word
+            ei += 1
+        }
+        prev_ctx = ctx
+        bi += 1
+    }
+
+    push_varint(mut payload, m.trigram_rows.len().to_u64())
+    let ti: u64 = 0
+    let prev_tctx: u64 = 0
+    while ti < m.trigram_rows.len() {
+        let ctx = m.trigram_rows[ti].context
+        let delta = if ti == 0 {
+            ctx
+        } else if ctx > prev_tctx {
+            ctx - prev_tctx
+        } else {
+            0
+        }
+        push_varint(mut payload, delta)
+        payload.push_byte(m.trigram_rows[ti].backoff_q8)
+        push_varint(mut payload, m.trigram_rows[ti].entries.len().to_u64())
+        let ei: u64 = 0
+        let prev_word: u64 = 0
+        while ei < m.trigram_rows[ti].entries.len() {
+            let word = m.trigram_rows[ti].entries[ei].word.to_u64()
+            let wdelta = if ei == 0 {
+                word
+            } else if word > prev_word {
+                word - prev_word
+            } else {
+                0
+            }
+            push_varint(mut payload, wdelta)
+            push_varint(mut payload, m.trigram_rows[ti].entries[ei].cost_q16.to_u64())
+            prev_word = word
+            ei += 1
+        }
+        prev_tctx = ctx
+        ti += 1
+    }
+
+    let payload_bytes = payload.into_vec()
+    let payload_view: [u8] = payload_bytes.view_of()
+    let payload_len = payload_bytes.len()
+    let checksum = crc32(payload_view)
+    let out = std.bytes.Bytes.with_capacity(HEADER_LEN + payload_len)
+    out.push_byte(MAGIC_0)
+    out.push_byte(MAGIC_1)
+    out.push_byte(MAGIC_2)
+    out.push_byte(MAGIC_3)
+    out.push_u16_le(FORMAT_VERSION)
+    out.push_u16_le(m.flags)
+    out.push_u32_le(payload_len.to_u32())
+    out.push_u32_le(checksum)
+    out.push_bytes(payload_view)
+    out.into_vec()
+}
+
+fn decode_entries(bytes: [u8], start: u64, count: u64, vocab_count: u64) -> Option<(Vec<Cont>, u64)> {
+    let entries: Vec<Cont> = Vec.with_capacity(count)
+    let prev_word: u64 = 0
+    let ci: u64 = 0
+    let pos = start
+    while ci < count {
+        let .Some(wp) = read_varint(bytes, pos) else { return .None }
+        let wdelta = wp.0
+        pos = wp.1
+        let word = if ci == 0 {
+            wdelta
+        } else {
+            if wdelta == 0 || wdelta > MAX_VOCAB {
+                return .None
+            }
+            prev_word + wdelta
+        }
+        if word >= vocab_count {
+            return .None
+        }
+        if ci > 0 && word <= prev_word {
+            return .None
+        }
+        let .Some(cp) = read_varint(bytes, pos) else { return .None }
+        let cost = cp.0
+        pos = cp.1
+        if cost > MAX_COST_Q16 {
+            return .None
+        }
+        entries.push(Cont { word: word.to_u32(), cost_q16: cost.to_u16() })
+        prev_word = word
+        ci += 1
+    }
+    .Some((entries, pos))
+}
+
+pub fn decode_bytes(data: Vec<u8>) -> Option<BkLmModel> {
+    let bytes: [u8] = data.view_of()
+    if bytes.len() < HEADER_LEN {
+        return .None
+    }
+    if !(bytes[0] == MAGIC_0 && bytes[1] == MAGIC_1 && bytes[2] == MAGIC_2 && bytes[3] == MAGIC_3) {
+        return .None
+    }
+    let version = std.bytes.load_u16_le(bytes, 4)
+    if version != FORMAT_VERSION {
+        return .None
+    }
+    let flags = std.bytes.load_u16_le(bytes, 6)
+    if flags != FLAGS_V1 {
+        return .None
+    }
+    let payload_len = std.bytes.load_u32_le(bytes, 8).to_u64()
+    let checksum = std.bytes.load_u32_le(bytes, 12)
+    if payload_len != bytes.len() - HEADER_LEN {
+        return .None
+    }
+    if payload_len > MAX_MODEL_BYTES {
+        return .None
+    }
+    let payload = bytes[HEADER_LEN..bytes.len()]
+    if crc32(payload) != checksum {
+        return .None
+    }
+    let pos: u64 = HEADER_LEN
+
+    let .Some(mc_pair) = read_varint(bytes, pos) else { return .None }
+    let meta_count = mc_pair.0
+    pos = mc_pair.1
+    if meta_count > MAX_META_ENTRIES {
+        return .None
+    }
+    let meta: Vec<MetaEntry> = []
+    let prev_key = ""
+    let mi: u64 = 0
+    while mi < meta_count {
+        let .Some(kl_pair) = read_varint(bytes, pos) else { return .None }
+        let klen = kl_pair.0
+        pos = kl_pair.1
+        if klen == 0 || klen > MAX_META_KEY_BYTES {
+            return .None
+        }
+        let .Some(key) = utf8_at(bytes, pos, klen) else { return .None }
+        pos += klen
+        let .Some(vl_pair) = read_varint(bytes, pos) else { return .None }
+        let vlen = vl_pair.0
+        pos = vl_pair.1
+        if vlen > MAX_META_VALUE_BYTES {
+            return .None
+        }
+        let .Some(value) = utf8_at(bytes, pos, vlen) else { return .None }
+        pos += vlen
+        if mi > 0 {
+            match std.text.cmp(prev_key, key) {
+                .Less => {}
+                .Equal => return .None
+                .Greater => return .None
+            }
+        }
+        prev_key = key.clone()
+        meta.push(MetaEntry { key: key, value: value })
+        mi += 1
+    }
+
+    let .Some(vc_pair) = read_varint(bytes, pos) else { return .None }
+    let vocab_count = vc_pair.0
+    pos = vc_pair.1
+    if vocab_count > MAX_VOCAB {
+        return .None
+    }
+    let .Some(ri_pair) = read_varint(bytes, pos) else { return .None }
+    let restart_interval = ri_pair.0
+    pos = ri_pair.1
+    if restart_interval != RESTART_INTERVAL {
+        return .None
+    }
+    let .Some(rc_pair) = read_varint(bytes, pos) else { return .None }
+    let restart_count = rc_pair.0
+    pos = rc_pair.1
+    let expected_restarts = if vocab_count == 0 {
+        0u64
+    } else {
+        (vocab_count + RESTART_INTERVAL - 1u64) / RESTART_INTERVAL
+    }
+    if restart_count != expected_restarts {
+        return .None
+    }
+    let .Some(wd_pair) = read_varint(bytes, pos) else { return .None }
+    let word_data_len = wd_pair.0
+    pos = wd_pair.1
+    if word_data_len > bytes.len() - pos {
+        return .None
+    }
+    let restarts: Vec<u64> = Vec.with_capacity(restart_count)
+    let ri: u64 = 0
+    let prev_off: u64 = 0
+    while ri < restart_count {
+        let .Some(op) = read_varint(bytes, pos) else { return .None }
+        let off = op.0
+        pos = op.1
+        if off >= word_data_len {
+            return .None
+        }
+        if ri == 0 && off != 0 {
+            return .None
+        }
+        if ri > 0 && off <= prev_off {
+            return .None
+        }
+        restarts.push(off)
+        prev_off = off
+        ri += 1
+    }
+    if word_data_len > bytes.len() - pos {
+        return .None
+    }
+    let wd = bytes[pos..pos + word_data_len]
+    pos += word_data_len
+    let words: Vec<str> = Vec.with_capacity(vocab_count)
+    let prev_word = ""
+    let wpos: u64 = 0
+    let wi: u64 = 0
+    while wi < vocab_count {
+        if wi % RESTART_INTERVAL == 0 {
+            let expected = restarts[wi / RESTART_INTERVAL]
+            if expected != wpos {
+                return .None
+            }
+        }
+        let .Some(sp_pair) = read_varint(wd, wpos) else { return .None }
+        let shared = sp_pair.0
+        wpos = sp_pair.1
+        if wi % RESTART_INTERVAL == 0 && shared != 0 {
+            return .None
+        }
+        if shared > prev_word.len() {
+            return .None
+        }
+        let .Some(sl_pair) = read_varint(wd, wpos) else { return .None }
+        let suffix_len = sl_pair.0
+        wpos = sl_pair.1
+        if suffix_len == 0 || suffix_len > MAX_WORD_BYTES {
+            return .None
+        }
+        if suffix_len > wd.len() - wpos {
+            return .None
+        }
+        let joined = std.bytes.Bytes.with_capacity(shared + suffix_len)
+        if shared > 0 {
+            let prev_bytes: [u8] = prev_word
+            joined.push_bytes(prev_bytes[0..shared])
+        }
+        joined.push_bytes(wd[wpos..wpos + suffix_len])
+        wpos += suffix_len
+        let .Some(word) = utf8_all(joined.view_of()) else { return .None }
+        if word.is_empty() || word.len() > MAX_WORD_BYTES {
+            return .None
+        }
+        if wi % RESTART_INTERVAL != 0 {
+            if shared != common_prefix_len(prev_word, word) {
+                return .None
+            }
+        }
+        if wi > 0 {
+            match std.text.cmp(prev_word, word) {
+                .Less => {}
+                .Equal => return .None
+                .Greater => return .None
+            }
+        }
+        prev_word = word.clone()
+        words.push(word)
+        wi += 1
+    }
+    if wpos != wd.len() {
+        return .None
+    }
+
+    let .Some(uc_pair) = read_varint(bytes, pos) else { return .None }
+    let unigram_count = uc_pair.0
+    pos = uc_pair.1
+    if unigram_count != vocab_count {
+        return .None
+    }
+    let unigrams: Vec<UnigramEntry> = Vec.with_capacity(unigram_count)
+    let ui: u64 = 0
+    while ui < unigram_count {
+        let .Some(cp) = read_varint(bytes, pos) else { return .None }
+        let cost = cp.0
+        pos = cp.1
+        if cost > MAX_COST_Q16 || pos >= bytes.len() {
+            return .None
+        }
+        let bo = bytes[pos]
+        pos += 1
+        unigrams.push(UnigramEntry { cost_q16: cost.to_u16(), backoff_q8: bo })
+        ui += 1
+    }
+
+    let .Some(br_pair) = read_varint(bytes, pos) else { return .None }
+    let bigram_count = br_pair.0
+    pos = br_pair.1
+    if bigram_count > MAX_ROWS || bigram_count > vocab_count {
+        return .None
+    }
+    let bigram_rows: Vec<BigramRow> = Vec.with_capacity(bigram_count)
+    let bi: u64 = 0
+    let prev_bctx: u64 = 0
+    while bi < bigram_count {
+        let .Some(cp) = read_varint(bytes, pos) else { return .None }
+        let delta = cp.0
+        pos = cp.1
+        if delta > MAX_VOCAB {
+            return .None
+        }
+        let ctx = if bi == 0 {
+            delta
+        } else {
+            if delta == 0 {
+                return .None
+            }
+            prev_bctx + delta
+        }
+        if ctx >= vocab_count || (bi > 0 && ctx <= prev_bctx) {
+            return .None
+        }
+        let .Some(np) = read_varint(bytes, pos) else { return .None }
+        let n = np.0
+        pos = np.1
+        if n == 0 || n > MAX_ROW_CONTINUATIONS {
+            return .None
+        }
+        let .Some(er) = decode_entries(bytes, pos, n, vocab_count) else { return .None }
+        bigram_rows.push(BigramRow { context: ctx.to_u32(), entries: er.0 })
+        pos = er.1
+        prev_bctx = ctx
+        bi += 1
+    }
+
+    let .Some(tr_pair) = read_varint(bytes, pos) else { return .None }
+    let trigram_count = tr_pair.0
+    pos = tr_pair.1
+    if trigram_count > MAX_ROWS {
+        return .None
+    }
+    let trigram_rows: Vec<TrigramRow> = Vec.with_capacity(trigram_count)
+    let ti: u64 = 0
+    let prev_tctx: u64 = 0
+    while ti < trigram_count {
+        let .Some(cp) = read_varint(bytes, pos) else { return .None }
+        let delta = cp.0
+        pos = cp.1
+        let max_key = (MAX_VOCAB << 32) | MAX_VOCAB
+        if delta > max_key {
+            return .None
+        }
+        let ctx = if ti == 0 {
+            delta
+        } else {
+            if delta == 0 || prev_tctx > max_key - delta {
+                return .None
+            }
+            prev_tctx + delta
+        }
+        let w1 = ctx >> 32
+        let w2 = ctx & 0xFFFFFFFFu64
+        if w1 >= vocab_count || w2 >= vocab_count {
+            return .None
+        }
+        if ti > 0 && ctx <= prev_tctx {
+            return .None
+        }
+        if pos >= bytes.len() {
+            return .None
+        }
+        let bo = bytes[pos]
+        pos += 1
+        let .Some(np) = read_varint(bytes, pos) else { return .None }
+        let n = np.0
+        pos = np.1
+        if n == 0 || n > MAX_ROW_CONTINUATIONS {
+            return .None
+        }
+        let .Some(er) = decode_entries(bytes, pos, n, vocab_count) else { return .None }
+        trigram_rows.push(TrigramRow { context: ctx, backoff_q8: bo, entries: er.0 })
+        pos = er.1
+        prev_tctx = ctx
+        ti += 1
+    }
+    if pos != bytes.len() {
+        return .None
+    }
+    .Some(BkLmModel {
+        flags: flags,
+        meta: meta,
+        words: words,
+        unigrams: unigrams,
+        bigram_rows: bigram_rows,
+        trigram_rows: trigram_rows,
+    })
+}
+
+pub fn load(path: str) -> Option<BkLmModel> needs { std.sys.Fs } {
+    let data = std.sys.Fs.read(path) catch {
+        std.sys.IoError { .. } => return .None,
+    }
+    decode_bytes(data)
+}
+
+pub fn save(path: str, m: BkLmModel) -> bool needs { std.sys.Fs } {
+    let data = encode_bytes(m)
+    try {
+        std.sys.Fs.write(path, data)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+}
+
+pub fn meta_value(m: BkLmModel, key: str) -> Option<str> {
+    let lo: u64 = 0
+    let hi = m.meta.len()
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        let k = m.meta[mid].key.clone()
+        match std.text.cmp(k, key) {
+            .Less => { lo = mid + 1 }
+            .Greater => { hi = mid }
+            .Equal => { return .Some(m.meta[mid].value.clone()) }
+        }
+    }
+    .None
+}
+
+pub fn word_id(m: BkLmModel, word: str) -> Option<u32> {
+    let lo: u64 = 0
+    let hi = m.words.len()
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        let w = m.words[mid].clone()
+        match std.text.cmp(w, word) {
+            .Less => { lo = mid + 1 }
+            .Greater => { hi = mid }
+            .Equal => { return .Some(mid.to_u32()) }
+        }
+    }
+    .None
+}
+
+fn find_bigram_row(m: BkLmModel, ctx: u32) -> i64 {
+    let lo: u64 = 0
+    let hi = m.bigram_rows.len()
+    let target = ctx.to_u64()
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        let c = m.bigram_rows[mid].context.to_u64()
+        if c < target {
+            lo = mid + 1
+        } else if c > target {
+            hi = mid
+        } else {
+            return mid.to_i64()
+        }
+    }
+    -1
+}
+
+fn find_trigram_row(m: BkLmModel, key: u64) -> i64 {
+    let lo: u64 = 0
+    let hi = m.trigram_rows.len()
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        let c = m.trigram_rows[mid].context
+        if c < key {
+            lo = mid + 1
+        } else if c > key {
+            hi = mid
+        } else {
+            return mid.to_i64()
+        }
+    }
+    -1
+}
+
+fn find_cont(entries: [Cont], word: u32) -> i64 {
+    let i: u64 = 0
+    while i < entries.len() {
+        if entries[i].word == word {
+            return i.to_i64()
+        }
+        i += 1
+    }
+    -1
+}
+
+pub fn unigram_probability(m: BkLmModel, word: str) -> f64 {
+    match word_id(m, word) {
+        .Some(id) => cost_to_probability(m.unigrams[id.to_u64()].cost_q16),
+        .None => 0.0,
+    }
+}
+
+pub fn bigram_probability(m: BkLmModel, first: str, second: str) -> f64 {
+    let .Some(a) = word_id(m, first) else { return 0.0 }
+    let .Some(b) = word_id(m, second) else { return 0.0 }
+    let row = find_bigram_row(m, a)
+    if row >= 0 {
+        let ri = row.to_u64()
+        let ci = find_cont(m.bigram_rows[ri].entries.view_of(), b)
+        if ci >= 0 {
+            return cost_to_probability(m.bigram_rows[ri].entries[ci.to_u64()].cost_q16)
+        }
+    }
+    let bo = m.unigrams[a.to_u64()].backoff_q8.to_f64() / 255.0
+    bo * cost_to_probability(m.unigrams[b.to_u64()].cost_q16)
+}
+
+pub fn trigram_probability(m: BkLmModel, first: str, second: str, third: str) -> f64 {
+    let .Some(a) = word_id(m, first) else { return 0.0 }
+    let .Some(b) = word_id(m, second) else { return 0.0 }
+    let .Some(c) = word_id(m, third) else { return 0.0 }
+    let key = (a.to_u64() << 32) | b.to_u64()
+    let row = find_trigram_row(m, key)
+    if row >= 0 {
+        let ri = row.to_u64()
+        let ci = find_cont(m.trigram_rows[ri].entries.view_of(), c)
+        if ci >= 0 {
+            return cost_to_probability(m.trigram_rows[ri].entries[ci.to_u64()].cost_q16)
+        }
+        let bo = m.trigram_rows[ri].backoff_q8.to_f64() / 255.0
+        return bo * bigram_probability(m, second, third)
+    }
+    bigram_probability(m, second, third)
+}

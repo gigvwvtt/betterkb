@@ -1,0 +1,105 @@
+namespace kb.context_lm
+
+// Tokenization/normalization and deterministic sentence hashing for BKLM v1.
+// Follows kb.text / kb.nextword conventions: Unicode lowercase, word chars are
+// letters and digits, and apostrophes/hyphens are kept only internally.
+
+pub const HASH_INIT: u64 = 14695981039346656037
+pub const HASH_PRIME: u64 = 1099511628211
+
+fn hash_step(h: u64, b: u8) -> u64 {
+    (h ^ b.to_u64()).wrapping_mul(HASH_PRIME)
+}
+
+/// Stable sentence hash: FNV-1a 64 over salt bytes, 0x1f, then raw line bytes,
+/// finalized with std.hash.mix64. Deterministic across runs and platforms.
+pub fn sentence_hash(line: str, salt: str) -> u64 {
+    let mut_h = HASH_INIT
+    let sb: [u8] = salt
+    let i: u64 = 0
+    while i < sb.len() {
+        mut_h = hash_step(mut_h, sb[i])
+        i += 1
+    }
+    mut_h = hash_step(mut_h, 0x1Fu8)
+    let lb: [u8] = line
+    let j: u64 = 0
+    while j < lb.len() {
+        mut_h = hash_step(mut_h, lb[j])
+        j += 1
+    }
+    std.hash.mix64(mut_h)
+}
+
+pub fn is_heldout_hash(h: u64, holdout_mod: u64) -> bool {
+    holdout_mod > 0 && h % holdout_mod == 0
+}
+
+fn is_word_char(c: u32) -> bool {
+    kb.text.is_letter_cp(c) || kb.text.is_digit_cp(c)
+}
+
+fn is_connector(c: u32) -> bool {
+    c == 39u32 || c == 8217u32 || c == 45u32
+}
+
+fn is_sentence_end(c: u32) -> bool {
+    c == 46u32 || c == 33u32 || c == 63u32 || c == 8230u32
+}
+
+/// Tokenize one input line into sentence segments. Lowercases Unicode letters,
+/// keeps digits and internal apostrophe/hyphen connectors, splits tokens at
+/// other punctuation/whitespace, and starts a new segment after . ! ? … .
+pub fn tokenize_line(line: str) -> Vec<Vec<str>> {
+    let segments: Vec<Vec<str>> = []
+    let current: Vec<str> = []
+    let cur = ""
+    let pending: u32 = 0
+    for raw in line.chars() {
+        let c: u32 = raw
+        let lc = kb.text.lower_cp(c)
+        if is_word_char(lc) {
+            if !cur.is_empty() && pending != 0u32 {
+                std.text.push_scalar(mut cur, pending)
+                pending = 0u32
+            }
+            std.text.push_scalar(mut cur, lc)
+        } else if is_connector(c) && !cur.is_empty() && pending == 0u32 {
+            pending = c
+        } else if is_sentence_end(c) {
+            if !cur.is_empty() {
+                current.push(cur.clone())
+                cur = ""
+            }
+            pending = 0u32
+            if !current.is_empty() {
+                segments.push(current.clone())
+                current = []
+            }
+        } else {
+            if !cur.is_empty() {
+                current.push(cur.clone())
+                cur = ""
+            }
+            pending = 0u32
+        }
+    }
+    if !cur.is_empty() {
+        current.push(cur.clone())
+    }
+    if !current.is_empty() {
+        segments.push(current)
+    }
+    segments
+}
+
+/// Flatten all word tokens of a line, dropping sentence boundary markers.
+pub fn tokenize_words(line: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for seg in tokenize_line(line) {
+        for word in seg {
+            out.push(word)
+        }
+    }
+    out
+}
