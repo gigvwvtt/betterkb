@@ -45,8 +45,8 @@ pub fn perf_observe_q6(mut s: PerfState, line: NormalizedLine) {
         _ => "q6_other_us",
     }
     let sample = TimingSample {
-        timestamp: line.timestamp,
-        file: line.file,
+        timestamp: line.timestamp.clone(),
+        file: line.file.clone(),
         line: line.line,
         value: value,
     }
@@ -62,8 +62,8 @@ pub fn perf_observe_structured(mut s: PerfState, line: NormalizedLine) {
                 return
             }
             let sample = TimingSample {
-                timestamp: line.timestamp,
-                file: line.file,
+                timestamp: line.timestamp.clone(),
+                file: line.file.clone(),
                 line: line.line,
                 value: value,
             }
