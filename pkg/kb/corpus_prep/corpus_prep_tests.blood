@@ -1,0 +1,282 @@
+namespace kb.corpus_prep_tests
+
+// Synthetic Tatoeba-like fixtures for the corpus preparation pipeline. No
+// real Tatoeba corpus is used or committed.
+
+fn sample_tsv() -> str {
+    let bell = std.text.from_scalar(7u32)
+    let s = ""
+    s.push("10\trus\tПривет, мир!\talice\t2020-01-01 00:00:00\t2020-01-02 00:00:00\n")
+    s.push("11\teng\tHello, world!\tbob\t2020-01-01 00:00:00\t2020-01-02 00:00:00\n")
+    s.push("\n")
+    s.push("12\trus\t  Вторая строка с ё.  \t\\N\t\\N\t\\N\n")
+    s.push("13\trus\tMissing author\tcarol\t2020-01-01\n")
+    s.push("14\trus\tBad")
+    s.push(bell)
+    s.push("text\tdave\t2020-01-01 00:00:00\t2020-01-02 00:00:00\n")
+    s.push("15\trus\t   \terin\t2020-01-01 00:00:00\t2020-01-02 00:00:00\n")
+    s.push("16\trus\tText\t\t2020-01-01 00:00:00\t2020-01-02 00:00:00\n")
+    s.push("x\trus\tBad id\terin\t2020-01-01 00:00:00\t2020-01-02 00:00:00\n")
+    s.push("9\trus\tOut of order\terin\t2020-01-01 00:00:00\t2020-01-02 00:00:00\n")
+    s.push("12\trus\tDuplicate\terin\t2020-01-01 00:00:00\t2020-01-02 00:00:00\n")
+    s.push("17\trus\tТретья строка.\talice\t2020-01-01 00:00:00\t2020-01-02 00:00:00\n")
+    s
+}
+
+const SAMPLE_SHA256: str = "174f721b2be7cee2f1c51c4dde8b2b0f1fe22bf21dc57732ca2b93488e824efe"
+
+fn base_opts(lang: kb.lang.Lang, in_path: str, out_path: str, attr_path: str, meta_path: str) -> kb.corpus_prep.Options {
+    kb.corpus_prep.Options {
+        lang: lang,
+        in_path: in_path,
+        out_path: out_path,
+        attribution_path: attr_path,
+        meta_path: meta_path,
+        expect_sha256: "",
+        expect_count: 0,
+        has_expect_count: false,
+        source_snapshot: "",
+        source_url: "",
+        source_last_modified: "",
+        source_compressed_bytes: 0,
+        source_compressed_sha256: "",
+        source_decompressed_bytes: 0,
+        source_license: "",
+        source_page: "",
+    }
+}
+
+test "prepares target language, validates rows and writes attribution and metadata" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.feed_text(sample_tsv())
+        let opts = base_opts(.Ru, "-", "/out.txt", "/attr.tsv", "/meta.json")
+        let summary = kb.corpus_prep.prepare(opts)?
+        assert summary.input_sha256 == SAMPLE_SHA256
+        assert summary.sha256_ok && summary.count_ok
+        assert summary.stats.input_lines == 12
+        assert summary.stats.blank_lines == 1
+        assert summary.stats.skipped_other_lang == 1
+        assert summary.stats.rows_malformed == 1
+        assert summary.stats.skipped_control == 1
+        assert summary.stats.skipped_empty_text == 1
+        assert summary.stats.skipped_bad_author == 1
+        assert summary.stats.skipped_bad_id == 1
+        assert summary.stats.skipped_unsorted == 2
+        assert summary.stats.sentences == 3
+        assert summary.stats.unique_authors == 2
+        assert summary.stats.first_sentence_id == 10
+        assert summary.stats.last_sentence_id == 17
+        assert summary.stats.has_sentence_ids
+
+        let sentences = std.sys.Fs.read_text("/out.txt")?
+        assert sentences == "Привет, мир!\nВторая строка с ё.\nТретья строка.\n"
+        let attr = std.sys.Fs.read_text("/attr.tsv")?
+        assert attr == "10\talice\n12\t\\N\n17\talice\n"
+        let meta = std.sys.Fs.read_text("/meta.json")?
+        assert meta.contains("\"format\": \"betterkb-tatoeba-meta-v1\"")
+        assert meta.contains("\"lang\": \"ru\"")
+        assert meta.contains("\"tatoeba_lang\": \"rus\"")
+        assert meta.contains("\"input_sha256\": \"${SAMPLE_SHA256}\"")
+        assert meta.contains("\"sentences\": 3")
+        assert meta.contains("\"unique_authors\": 2")
+        assert meta.contains("\"malformed_rows\": 1")
+        assert meta.contains("\"control_text\": 1")
+        assert meta.contains("\"first_sentence_id\": 10")
+        assert meta.contains("\"last_sentence_id\": 17")
+    }
+}
+
+test "file and stdin modes are identical and deterministic" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.write("/in.tsv", std.bytes.of_str(sample_tsv()))?
+        let file_summary = kb.corpus_prep.prepare(base_opts(.Ru, "/in.tsv", "/file.txt", "/file.attr", "/file.meta"))?
+        let file_out = std.sys.Fs.read_text("/file.txt")?
+        let file_attr = std.sys.Fs.read_text("/file.attr")?
+        let file_meta = std.sys.Fs.read_text("/file.meta")?
+
+        std.sys.Stdio.Capture.feed_text(sample_tsv())
+        let stdin_summary = kb.corpus_prep.prepare(base_opts(.Ru, "-", "/stdin.txt", "/stdin.attr", "/stdin.meta"))?
+        assert file_summary.input_sha256 == stdin_summary.input_sha256
+        assert file_summary.stats.sentences == stdin_summary.stats.sentences
+        assert file_out == std.sys.Fs.read_text("/stdin.txt")?
+        assert file_attr == std.sys.Fs.read_text("/stdin.attr")?
+        assert file_meta == std.sys.Fs.read_text("/stdin.meta")?
+    }
+}
+
+test "english target filters Russian rows and keeps strict ID order" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        let tsv = "1\trus\tПривет\talice\t\\N\t\\N\n2\teng\tHello\tbob\t\\N\t\\N\n3\teng\t  World  \tbob\t\\N\t\\N\n4\teng\tLast\tcarol\t\\N\t\\N\n"
+        std.sys.Stdio.Capture.feed_text(tsv)
+        let summary = kb.corpus_prep.prepare(base_opts(.En, "-", "/out.txt", "/attr.tsv", ""))?
+        assert summary.stats.sentences == 3
+        assert summary.stats.skipped_other_lang == 1
+        assert summary.stats.first_sentence_id == 2
+        assert summary.stats.last_sentence_id == 4
+        assert std.sys.Fs.read_text("/out.txt")? == "Hello\nWorld\nLast\n"
+        assert std.sys.Fs.read_text("/attr.tsv")? == "2\tbob\n3\tbob\n4\tcarol\n"
+    }
+}
+
+test "empty input produces empty outputs and empty-stream hash" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.feed_text("")
+        let summary = kb.corpus_prep.prepare(base_opts(.Ru, "-", "/out.txt", "/attr.tsv", "/meta.json"))?
+        assert summary.input_sha256 == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        assert summary.stats.input_lines == 0
+        assert summary.stats.sentences == 0
+        assert !summary.stats.has_sentence_ids
+        assert std.sys.Fs.read_text("/out.txt")? == ""
+        assert std.sys.Fs.read_text("/attr.tsv")? == ""
+        let meta = std.sys.Fs.read_text("/meta.json")?
+        assert meta.contains("\"sentences\": 0")
+        assert meta.contains("\"first_sentence_id\": null")
+        assert meta.contains("\"sha256_verified\": null")
+    }
+}
+
+test "invalid utf8 lines are skipped with bounded line handling" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        let b = std.bytes.Bytes.new()
+        b.push_str("1\trus\tGood\talice\t\\N\t\\N\n2\trus\t")
+        b.push_byte(255)
+        b.push_str("\tbad\tbob\t\\N\t\\N\n")
+        std.sys.Fs.write("/bad.tsv", std.bytes.Bytes.into_vec(move b))?
+        let summary = kb.corpus_prep.prepare(base_opts(.Ru, "/bad.tsv", "/out.txt", "/attr.tsv", ""))?
+        assert summary.stats.sentences == 1
+        assert summary.stats.skipped_bad_utf8 == 1
+        assert std.sys.Fs.read_text("/out.txt")? == "Good\n"
+        assert std.sys.Fs.read_text("/attr.tsv")? == "1\talice\n"
+    }
+}
+
+test "crlf rows normalize to the same canonical stream" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        let tsv = "1\trus\tHello\talice\t\\N\t\\N\r\n2\trus\tWorld\tbob\t\\N\t\\N\r\n"
+        std.sys.Stdio.Capture.feed_text(tsv)
+        let summary = kb.corpus_prep.prepare(base_opts(.Ru, "-", "/out.txt", "", "/meta.json"))?
+        assert summary.stats.sentences == 2
+        assert std.sys.Fs.read_text("/out.txt")? == "Hello\nWorld\n"
+        let meta = std.sys.Fs.read_text("/meta.json")?
+        assert meta.contains("\"sentences\": 2")
+    }
+}
+
+test "expect sha and count are verified by summary flags" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.feed_text(sample_tsv())
+        let good = base_opts(.Ru, "-", "/ok.txt", "/ok.attr", "/ok.meta")
+        good.expect_sha256 = SAMPLE_SHA256
+        good.expect_count = 3
+        good.has_expect_count = true
+        let ok = kb.corpus_prep.prepare(good)?
+        assert ok.sha256_ok && ok.count_ok
+
+        std.sys.Stdio.Capture.feed_text(sample_tsv())
+        let bad_sha = base_opts(.Ru, "-", "/badsha.txt", "", "/badsha.meta")
+        bad_sha.expect_sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+        let sha_result = kb.corpus_prep.prepare(bad_sha)?
+        assert !sha_result.sha256_ok && sha_result.count_ok
+        let sha_meta = std.sys.Fs.read_text("/badsha.meta")?
+        assert sha_meta.contains("\"sha256_verified\": false")
+
+        std.sys.Stdio.Capture.feed_text(sample_tsv())
+        let bad_count = base_opts(.Ru, "-", "/badcount.txt", "", "/badcount.meta")
+        bad_count.expect_count = 2
+        bad_count.has_expect_count = true
+        let count_result = kb.corpus_prep.prepare(bad_count)?
+        assert count_result.sha256_ok && !count_result.count_ok
+        let count_meta = std.sys.Fs.read_text("/badcount.meta")?
+        assert count_meta.contains("\"sentences_match_expected\": false")
+    }
+}
+
+test "metadata carries lock provenance fields when supplied" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.feed_text("1\trus\tПривет\talice\t\\N\t\\N\n")
+        let opts = base_opts(.Ru, "-", "/out.txt", "/attr.tsv", "/meta.json")
+        opts.expect_sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        opts.source_snapshot = "2026-12-26"
+        opts.source_url = "https://downloads.tatoeba.org/exports/per_language/rus/rus_sentences_detailed.tsv.bz2"
+        opts.source_last_modified = "Sat, 26 Dec 2026 06:36:55 GMT"
+        opts.source_compressed_bytes = 23911649
+        opts.source_compressed_sha256 = "cfdecc586e863919f49cbcb641e7a34a8b7943fe5403767130be37a58464deca"
+        opts.source_decompressed_bytes = 152366338
+        opts.source_license = "CC-BY-2.0-FR"
+        opts.source_page = "https://tatoeba.org/en/downloads"
+        let _ = kb.corpus_prep.prepare(opts)?
+        let meta = std.sys.Fs.read_text("/meta.json")?
+        assert meta.contains("\"source_snapshot\": \"2026-12-26\"")
+        assert meta.contains("\"source_compressed_bytes\": 23911649")
+        assert meta.contains("\"source_decompressed_bytes\": 152366338")
+        assert meta.contains("\"source_license\": \"CC-BY-2.0-FR\"")
+        assert meta.contains("\"attribution_notice\":")
+    }
+}
+
+test "lock parser validates keys and sha format" {
+    let a64 = std.text.repeat("a", 64)
+    let b64 = std.text.repeat("b", 64)
+    let text = "snapshot\t2026-12-26\nlicense\tCC-BY-2.0-FR\nsource_page\thttps://tatoeba.org/en/downloads\nru.url\thttps://example.invalid/ru.bz2\nru.tatoeba_lang\trus\nru.last_modified\tSat, 26 Dec 2026 06:36:55 GMT\nru.compressed_bytes\t10\nru.compressed_sha256\t${a64}\nru.decompressed_bytes\t20\nru.decompressed_sha256\t${b64}\nru.sentences\t3\n"
+    let ru = match kb.corpus_prep.parse_lock(text, .Ru) {
+        .Some(v) => v,
+        .None => {
+            assert false
+            return
+        },
+    }
+    assert ru.snapshot == "2026-12-26"
+    assert ru.license == "CC-BY-2.0-FR"
+    assert ru.url == "https://example.invalid/ru.bz2"
+    assert ru.compressed_bytes == 10 && ru.decompressed_bytes == 20 && ru.sentences == 3
+    assert kb.corpus_prep.parse_lock(text, .En) is .None
+    let bad_hash = "snapshot\t2026-12-26\nlicense\tCC-BY-2.0-FR\nsource_page\thttps://tatoeba.org/en/downloads\nru.url\thttps://example.invalid/ru.bz2\nru.tatoeba_lang\trus\nru.last_modified\tx\nru.compressed_bytes\t10\nru.compressed_sha256\tzz\nru.decompressed_bytes\t20\nru.decompressed_sha256\t${b64}\nru.sentences\t3\n"
+    assert kb.corpus_prep.parse_lock(bad_hash, .Ru) is .None
+}
+
+test "committed Tatoeba lock pins both languages" {
+    provide { std.sys.Host } {
+        let text = std.sys.Fs.read_text("pkg/kb/corpus_prep/tatoeba.lock")?
+        let ru = match kb.corpus_prep.parse_lock(text, .Ru) {
+            .Some(v) => v,
+            .None => {
+                assert false
+                return
+            },
+        }
+        assert ru.snapshot == "2026-12-26"
+        assert ru.url == "https://downloads.tatoeba.org/exports/per_language/rus/rus_sentences_detailed.tsv.bz2"
+        assert ru.compressed_sha256 == "cfdecc586e863919f49cbcb641e7a34a8b7943fe5403767130be37a58464deca"
+        assert ru.decompressed_sha256 == "4e5f97ac0b0914d3237ece89a03c7b6dcab06a8c2f9c8d9c6e11558fa54b175b"
+        assert ru.sentences == 1248197
+        let en = match kb.corpus_prep.parse_lock(text, .En) {
+            .Some(v) => v,
+            .None => {
+                assert false
+                return
+            },
+        }
+        assert en.snapshot == "2026-12-26"
+        assert en.url == "https://downloads.tatoeba.org/exports/per_language/eng/eng_sentences_detailed.tsv.bz2"
+        assert en.compressed_sha256 == "5f86db739866d0b2950a3fe91bf8d1070843f5c1f9eaf8378eeb84c8877782f4"
+        assert en.decompressed_sha256 == "70420f5662fe17684ee0b13f913fd8c917a80504a281e8112e5cbfb3d5603a34"
+        assert en.sentences == 2044152
+    }
+}
+
+test "line over the configured bound fails with TooLong" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        let line = "1\trus\t"
+        line.push(std.text.repeat("a", kb.corpus_prep.MAX_LINE_BYTES + 1))
+        line.push("\talice\t\\N\t\\N\n")
+        std.sys.Stdio.Capture.feed_text(line)
+        let failed = try {
+            let _ = kb.corpus_prep.prepare(base_opts(.Ru, "-", "/out.txt", "", ""))?
+            false
+        } catch {
+            std.io.TooLong { .. } => true,
+            std.sys.IoError { .. } => false,
+        }
+        assert failed
+    }
+}
