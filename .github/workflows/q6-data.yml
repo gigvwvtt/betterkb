@@ -568,19 +568,24 @@ jobs:
             local split="$3"
             local corpus="$4"
             local log="build/q6/eval/${variant}-${split}.log"
-            ./build/betterkb eval q6 --lang ru \
+            if ./build/betterkb eval q6 --lang ru \
               --model "$model" \
               --corpus "$corpus" \
               --sample-mod "$SAMPLE_MOD" \
-              --limit "$LIMIT" | tee "$log"
-            grep '^q6_eval ' "$log" | sed "s/^/variant=${variant} split=${split} /" >> "$summary"
+              --limit "$LIMIT" > "$log" 2>&1; then
+              cat "$log"
+              grep '^q6_eval ' "$log" | sed "s/^/variant=${variant} split=${split} /" >> "$summary"
+            else
+              cat "$log"
+              echo "variant=${variant} split=${split} eval_failed=1" | tee -a "$summary"
+            fi
           }
 
           # Matrix lines: name vocab top_bigram top_trigram cap_bigram cap_trigram
           variants=(
             "split_base 50000 6 4 1200000 1600000"
-            "caps_2m4m 50000 6 4 2400000 4000000"
-            "caps_3m6m 50000 6 4 3000000 6000000"
+            "cap_bigram_2m 50000 6 4 2400000 1600000"
+            "cap_trigram_1m 50000 6 4 1200000 1000000"
             "bigram10 50000 10 4 1200000 1600000"
             "bigram10_trigram2 50000 10 2 1200000 1600000"
             "vocab40_b8t4 40000 8 4 1200000 1600000"

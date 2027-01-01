@@ -355,7 +355,10 @@ test "validation split is hash-based disjoint from heldout and deterministic" {
         assert meta_value(model, "validation_mod") is .Some("3")
         assert meta_value(model, "validation_salt") is .Some("valid-salt")
         assert meta_value(model, "validation_path") is .Some("/valid.txt")
-        assert meta_value(model, "sentences_validation") is .Some("${expected_valid}")
+        match meta_value(model, "sentences_validation") {
+            .Some(v) => assert v == "${expected_valid}",
+            .None => assert false,
+        }
         let k: u64 = 0
         while k < 60 {
             let line = "tok${k} alpha beta"
