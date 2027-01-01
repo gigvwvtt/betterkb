@@ -98,10 +98,11 @@ pub fn WordShape.set_word_id(mut w: WordShape, d: kb.dictionary.Dict, l: SwipeLa
     if d.alphabet == l.alphabet && d.n_alpha < 65535 {
         let off = e.code_off.to_u64()
         let end = off + e.len.to_u64()
+        let sentinel = d.code_sentinel()
         let mut_ci = off
         while mut_ci < end {
-            let code = d.codes[mut_ci]
-            if code == 65535u16 {
+            let code = d.code_at(mut_ci)
+            if code == sentinel {
                 bad = true
                 break
             }
@@ -135,7 +136,8 @@ pub fn WordShape.set_word_id(mut w: WordShape, d: kb.dictionary.Dict, l: SwipeLa
             mut_ci += 1
         }
     } else {
-        for c in e.text.chars() {
+        let text = d.entry_text(id)
+        for c in text.chars() {
             let idx = kb.dictionary.Dict.alpha_index(d, c)
             if idx < 0 || !l.present[idx.to_u64()] {
                 bad = true
@@ -195,10 +197,11 @@ pub fn WordShape.set_word_id_filtered(mut w: WordShape, d: kb.dictionary.Dict, l
     if d.alphabet == l.alphabet && d.n_alpha < 65535 {
         let off = e.code_off.to_u64()
         let end = off + e.len.to_u64()
+        let sentinel = d.code_sentinel()
         let mut_ci = off
         while mut_ci < end {
-            let code = d.codes[mut_ci]
-            if code == 65535u16 {
+            let code = d.code_at(mut_ci)
+            if code == sentinel {
                 bad = true
                 break
             }
@@ -232,7 +235,8 @@ pub fn WordShape.set_word_id_filtered(mut w: WordShape, d: kb.dictionary.Dict, l
             mut_ci += 1
         }
     } else {
-        for c in e.text.chars() {
+        let text = d.entry_text(id)
+        for c in text.chars() {
             let idx = kb.dictionary.Dict.alpha_index(d, c)
             if idx < 0 || !l.present[idx.to_u64()] {
                 bad = true

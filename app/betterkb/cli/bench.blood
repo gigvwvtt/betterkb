@@ -63,6 +63,33 @@ fn bench_has_word(pairs: [(str, u64)], word: str) -> bool {
     false
 }
 
+fn bench_dict_memory(name: str) -> kb.dictionary.DictMemory needs { std.sys.Env, std.sys.Fs } {
+    if name == "dictionary_load_ru" {
+        let d = kb.dictionary.load_file(std.path.join(data_dir(), "ru_frequency.txt"), .Ru) catch {
+            std.sys.IoError { .. } => kb.dictionary.new(.Ru),
+            std.Malformed { .. } => kb.dictionary.new(.Ru),
+        }
+        d.memory_bytes()
+    } else {
+        let d = kb.dictionary.load_file(std.path.join(data_dir(), "en_frequency.txt"), .En) catch {
+            std.sys.IoError { .. } => kb.dictionary.new(.En),
+            std.Malformed { .. } => kb.dictionary.new(.En),
+        }
+        d.memory_bytes()
+    }
+}
+
+fn bench_dict_memory_suffix(m: kb.dictionary.DictMemory) -> str {
+    let s = ""
+    s.push("\tdict_entries=${m.entry_count}\tdict_total_bytes=${m.total_bytes}")
+    s.push("\tdict_entry_bytes=${m.entry_bytes}\tdict_word_bytes=${m.word_bytes}")
+    s.push("\tdict_code_bytes=${m.code_bytes}\tdict_mask_bytes=${m.mask_bytes}\tdict_index_bytes=${m.index_bytes}")
+    s.push("\tdict_bucket_bytes=${m.bucket_bytes}\tdict_eligible_bytes=${m.eligible_bytes}")
+    s.push("\tdict_map_bytes=${m.map_bytes}\tdict_freq_bytes=${m.freq_bytes}")
+    s.push("\tdict_other_bytes=${m.other_bytes}")
+    s
+}
+
 fn bench_gen_slice_text() -> str {
     let out = ""
     let i: u64 = 0
@@ -570,7 +597,12 @@ pub fn cmd_bench(args: Vec<str>, mut_i: u64, cfg: kb.logging.Config) -> u8 needs
             let r = bench_one(mut k, name, override_iters)
             let n = if override_iters > 0 { override_iters } else { bench_iters(name) }
             if r.2 > 0 || r.3 > 0 || r.4 > 0 {
-                out("bench\t${name}\titers=${n}\ttotal_ns=${r.0}\tchecked=${r.1}\tallocs=${r.2}\theap_bytes=${r.3}\trss_bytes=${r.4}\n")?
+                let suffix = if name == "dictionary_load_ru" || name == "dictionary_load_en" {
+                    bench_dict_memory_suffix(bench_dict_memory(name))
+                } else {
+                    ""
+                }
+                out("bench\t${name}\titers=${n}\ttotal_ns=${r.0}\tchecked=${r.1}\tallocs=${r.2}\theap_bytes=${r.3}\trss_bytes=${r.4}${suffix}\n")?
             } else {
                 out("bench\t${name}\titers=${n}\ttotal_ns=${r.0}\tchecked=${r.1}\n")?
             }

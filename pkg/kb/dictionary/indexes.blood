@@ -1,0 +1,372 @@
+namespace kb.dictionary
+
+@inline
+priv fn extra_push(mut m: Map<u32, Vec<u32>>, key: u64, id: u64) {
+    let k = key.to_u32()
+    let v: Vec<u32> = match m.lookup(k) {
+        .Some(old) => old,
+        .None => Vec.new(),
+    }
+    v.push(id.to_u32())
+    m.insert(k, v)
+}
+
+priv fn extra_remove(mut m: Map<u32, Vec<u32>>, key: u64, id: u64) {
+    let k = key.to_u32()
+    match m.lookup(k) {
+        .Some(old) => {
+            let v: Vec<u32> = []
+            for x in old {
+                if x.to_u64() != id {
+                    v.push(x)
+                }
+            }
+            if v.is_empty() {
+                let _ = m.remove(k)
+            } else {
+                m.insert(k, v)
+            }
+        }
+        .None => {}
+    }
+}
+
+@inline
+priv fn base_bucket_len(off: Vec<u32>, bucket: u64) -> u64 {
+    if bucket + 1 >= off.len() {
+        return 0u64
+    }
+    off[bucket + 1].to_u64() - off[bucket].to_u64()
+}
+
+@inline
+priv fn extra_bucket_len(m: Map<u32, Vec<u32>>, bucket: u64) -> u64 {
+    match m.lookup(bucket.to_u32()) {
+        .Some(v) => v.len(),
+        .None => 0u64,
+    }
+}
+
+@inline
+priv fn base_bucket_at(off: Vec<u32>, ids: Vec<u32>, bucket: u64, index: u64) -> u32 {
+    if bucket + 1 >= off.len() {
+        return 0u32
+    }
+    let lo = off[bucket].to_u64()
+    let n = off[bucket + 1].to_u64() - lo
+    if index < n {
+        ids[lo + index]
+    } else {
+        0u32
+    }
+}
+
+@inline
+priv fn extra_bucket_at(m: Map<u32, Vec<u32>>, bucket: u64, index: u64) -> u32 {
+    match m.lookup(bucket.to_u32()) {
+        .Some(v) => if index < v.len() { v[index] } else { 0u32 },
+        .None => 0u32,
+    }
+}
+
+@inline
+pub fn Dict.buckets_len(d: Dict, bucket: u64) -> u64 {
+    base_bucket_len(d.buckets_off, bucket) + extra_bucket_len(d.user_buckets, bucket)
+}
+
+@inline
+pub fn Dict.buckets_at(d: Dict, bucket: u64, index: u64) -> u32 {
+    let n = base_bucket_len(d.buckets_off, bucket)
+    if index < n {
+        base_bucket_at(d.buckets_off, d.buckets_ids, bucket, index)
+    } else {
+        extra_bucket_at(d.user_buckets, bucket, index - n)
+    }
+}
+
+@inline
+pub fn Dict.by_first_len(d: Dict, bucket: u64) -> u64 {
+    base_bucket_len(d.by_first_off, bucket) + extra_bucket_len(d.user_by_first, bucket)
+}
+
+@inline
+pub fn Dict.by_first_at(d: Dict, bucket: u64, index: u64) -> u32 {
+    let n = base_bucket_len(d.by_first_off, bucket)
+    if index < n {
+        base_bucket_at(d.by_first_off, d.by_first_ids, bucket, index)
+    } else {
+        extra_bucket_at(d.user_by_first, bucket, index - n)
+    }
+}
+
+@inline
+pub fn Dict.prefix2_len(d: Dict, bucket: u64) -> u64 {
+    base_bucket_len(d.by_prefix2_off, bucket) + extra_bucket_len(d.user_by_prefix2, bucket)
+}
+
+@inline
+pub fn Dict.prefix2_at(d: Dict, bucket: u64, index: u64) -> u32 {
+    let n = base_bucket_len(d.by_prefix2_off, bucket)
+    if index < n {
+        base_bucket_at(d.by_prefix2_off, d.by_prefix2_ids, bucket, index)
+    } else {
+        extra_bucket_at(d.user_by_prefix2, bucket, index - n)
+    }
+}
+
+pub fn Dict.by_len_count(d: Dict) -> u64 {
+    d.by_len_buckets
+}
+
+@inline
+pub fn Dict.by_len_len(d: Dict, bucket: u64) -> u64 {
+    base_bucket_len(d.by_len_off, bucket) + extra_bucket_len(d.user_by_len, bucket)
+}
+
+@inline
+pub fn Dict.by_len_at(d: Dict, bucket: u64, index: u64) -> u32 {
+    let n = base_bucket_len(d.by_len_off, bucket)
+    if index < n {
+        base_bucket_at(d.by_len_off, d.by_len_ids, bucket, index)
+    } else {
+        extra_bucket_at(d.user_by_len, bucket, index - n)
+    }
+}
+
+@inline
+pub fn Dict.by_len_base_ids(d: Dict, bucket: u64) -> [u32] {
+    let ids: [u32] = d.by_len_ids.view_of()
+    if bucket + 1 >= d.by_len_off.len() {
+        return ids[0..0]
+    }
+    let lo = d.by_len_off[bucket].to_u64()
+    let hi = d.by_len_off[bucket + 1].to_u64()
+    ids[lo..hi]
+}
+
+@inline
+pub fn Dict.by_len_extra_ids(d: Dict, bucket: u64) -> Vec<u32> {
+    match d.user_by_len.lookup(bucket.to_u32()) {
+        .Some(v) => v.clone(),
+        .None => [],
+    }
+}
+
+@inline
+pub fn Dict.prefix2_base_ids(d: Dict, bucket: u64) -> [u32] {
+    let ids: [u32] = d.by_prefix2_ids.view_of()
+    if bucket + 1 >= d.by_prefix2_off.len() {
+        return ids[0..0]
+    }
+    let lo = d.by_prefix2_off[bucket].to_u64()
+    let hi = d.by_prefix2_off[bucket + 1].to_u64()
+    ids[lo..hi]
+}
+
+
+@inline
+pub fn Dict.has_prefix2_extra_ids(d: Dict) -> bool {
+    d.user_by_prefix2.len() != 0
+}
+
+@inline
+pub fn Dict.has_by_len_extra_ids(d: Dict) -> bool {
+    d.user_by_len.len() != 0
+}
+
+@inline
+pub fn Dict.has_bucket_extra_ids(d: Dict) -> bool {
+    d.user_buckets.len() != 0
+}
+
+@inline
+pub fn Dict.prefix2_extra_ids(d: Dict, bucket: u64) -> Vec<u32> {
+    match d.user_by_prefix2.lookup(bucket.to_u32()) {
+        .Some(v) => v.clone(),
+        .None => [],
+    }
+}
+
+@inline
+pub fn Dict.by_first_base_ids(d: Dict, bucket: u64) -> [u32] {
+    let ids: [u32] = d.by_first_ids.view_of()
+    if bucket + 1 >= d.by_first_off.len() {
+        return ids[0..0]
+    }
+    let lo = d.by_first_off[bucket].to_u64()
+    let hi = d.by_first_off[bucket + 1].to_u64()
+    ids[lo..hi]
+}
+
+@inline
+pub fn Dict.by_first_extra_ids(d: Dict, bucket: u64) -> Vec<u32> {
+    match d.user_by_first.lookup(bucket.to_u32()) {
+        .Some(v) => v.clone(),
+        .None => [],
+    }
+}
+
+@inline
+pub fn Dict.buckets_base_ids(d: Dict, bucket: u64) -> [u32] {
+    let ids: [u32] = d.buckets_ids.view_of()
+    if bucket + 1 >= d.buckets_off.len() {
+        return ids[0..0]
+    }
+    let lo = d.buckets_off[bucket].to_u64()
+    let hi = d.buckets_off[bucket + 1].to_u64()
+    ids[lo..hi]
+}
+
+@inline
+pub fn Dict.buckets_extra_ids(d: Dict, bucket: u64) -> Vec<u32> {
+    match d.user_buckets.lookup(bucket.to_u32()) {
+        .Some(v) => v.clone(),
+        .None => [],
+    }
+}
+
+@inline
+priv fn second_from_entry(d: Dict, id: u64) -> i64 {
+    let e = d.entries[id]
+    if e.len < 2 {
+        return -1
+    }
+    if d.code_mode == CODE_MODE_U8 {
+        let codes: [u8] = d.codes.view_of()
+        let c = codes[e.code_off.to_u64() + 1].to_u64()
+        if c < d.n_alpha {
+            return c.to_i64()
+        }
+        return -1
+    }
+    if d.code_mode == CODE_MODE_U16 {
+        let codes: [u16] = d.wide_codes.view_of()
+        let c = codes[e.code_off.to_u64() + 1].to_u64()
+        if c < d.n_alpha {
+            return c.to_i64()
+        }
+        return -1
+    }
+    let s = d.entry_text(id)
+    let cp = kb.text.cp_index(s, 1)
+    d.alpha_index(cp)
+}
+
+priv fn offsets_from_counts(counts: Vec<u32>) -> Vec<u32> {
+    let off: Vec<u32> = Vec.with_capacity(counts.len() + 1)
+    let sum: u32 = 0u32
+    for c in counts {
+        off.push(sum)
+        sum += c
+    }
+    off.push(sum)
+    off
+}
+
+priv fn reset_cursors(mut counts: Vec<u32>, off: Vec<u32>, len: u64) {
+    let i: u64 = 0
+    while i < len {
+        counts[i] = off[i]
+        i += 1
+    }
+}
+
+priv fn build_indexes(mut d: Dict) {
+    let count = d.entries.len()
+    if count == 0 {
+        return
+    }
+    let n = d.n_alpha
+    let n2 = n * n
+    let max_len: u64 = 0
+    let i: u64 = 0
+    while i < count {
+        let l = d.entries[i].len.to_u64()
+        if l > max_len {
+            max_len = l
+        }
+        i += 1
+    }
+    let len_buckets = max_len + 1
+    let b_counts: Vec<u32> = Vec.filled(n2, 0u32)
+    let f_counts: Vec<u32> = Vec.filled(n, 0u32)
+    let p_counts: Vec<u32> = Vec.filled(n2, 0u32)
+    let l_counts: Vec<u32> = Vec.filled(len_buckets, 0u32)
+    let i2: u64 = 0
+    while i2 < count {
+        let e = d.entries[i2]
+        if e.first >= 0 {
+            let f = e.first.to_u64()
+            f_counts[f] = f_counts[f] + 1u32
+            if e.last >= 0 {
+                let bi = (f * n) + e.last.to_u64()
+                b_counts[bi] = b_counts[bi] + 1u32
+            }
+            if e.len >= 2 {
+                let second = second_from_entry(d, i2)
+                if second >= 0 {
+                    let bi = (f * n) + second.to_u64()
+                    p_counts[bi] = p_counts[bi] + 1u32
+                }
+            }
+        }
+        if !e.rare || e.user {
+            let li = e.len.to_u64()
+            l_counts[li] = l_counts[li] + 1u32
+        }
+        i2 += 1
+    }
+    let b_off = offsets_from_counts(b_counts)
+    let f_off = offsets_from_counts(f_counts)
+    let p_off = offsets_from_counts(p_counts)
+    let l_off = offsets_from_counts(l_counts)
+    let b_ids: Vec<u32> = Vec.filled(b_off[b_off.len() - 1].to_u64(), 0u32)
+    let f_ids: Vec<u32> = Vec.filled(f_off[f_off.len() - 1].to_u64(), 0u32)
+    let p_ids: Vec<u32> = Vec.filled(p_off[p_off.len() - 1].to_u64(), 0u32)
+    let l_ids: Vec<u32> = Vec.filled(l_off[l_off.len() - 1].to_u64(), 0u32)
+    reset_cursors(mut b_counts, b_off, n2)
+    reset_cursors(mut f_counts, f_off, n)
+    reset_cursors(mut p_counts, p_off, n2)
+    reset_cursors(mut l_counts, l_off, len_buckets)
+    let id: u64 = 0
+    while id < count {
+        let e = d.entries[id]
+        if e.first >= 0 {
+            let f = e.first.to_u64()
+            let fp = f_counts[f].to_u64()
+            f_ids[fp] = id.to_u32()
+            f_counts[f] = f_counts[f] + 1u32
+            if e.last >= 0 {
+                let bi = (f * n) + e.last.to_u64()
+                let bp = b_counts[bi].to_u64()
+                b_ids[bp] = id.to_u32()
+                b_counts[bi] = b_counts[bi] + 1u32
+            }
+            if e.len >= 2 {
+                let second = second_from_entry(d, id)
+                if second >= 0 {
+                    let bi = (f * n) + second.to_u64()
+                    let pp = p_counts[bi].to_u64()
+                    p_ids[pp] = id.to_u32()
+                    p_counts[bi] = p_counts[bi] + 1u32
+                }
+            }
+        }
+        if !e.rare || e.user {
+            let li = e.len.to_u64()
+            let lp = l_counts[li].to_u64()
+            l_ids[lp] = id.to_u32()
+            l_counts[li] = l_counts[li] + 1u32
+        }
+        id += 1
+    }
+    d.buckets_off = b_off
+    d.buckets_ids = b_ids
+    d.by_first_off = f_off
+    d.by_first_ids = f_ids
+    d.by_prefix2_off = p_off
+    d.by_prefix2_ids = p_ids
+    d.by_len_off = l_off
+    d.by_len_ids = l_ids
+    d.by_len_buckets = len_buckets
+}

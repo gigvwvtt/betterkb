@@ -310,9 +310,14 @@ fn find_aligned_shifted_word(d: kb.dictionary.Dict, word: str, bucket: u64, l: S
     let mut_second: Option<str> = .None
     let mut_second_err = 1.0e300
     let wlen = kb.text.char_count(word)
-    for id in d.buckets[bucket] {
-        let entry = d.entries[id.to_u64()]
-        let clen = kb.text.char_count(entry.text)
+    let total_ids = d.buckets_len(bucket)
+    let mut_id_index: u64 = 0
+    while mut_id_index < total_ids {
+        let id = d.buckets_at(bucket, mut_id_index)
+        mut_id_index += 1
+        let id64 = id.to_u64()
+        let entry = d.entries[id64]
+        let clen = entry.len.to_u64()
         if short {
             if clen < 9 || clen < wlen + 3 {
                 continue
@@ -322,12 +327,13 @@ fn find_aligned_shifted_word(d: kb.dictionary.Dict, word: str, bucket: u64, l: S
                 continue
             }
         }
-        let prefix = kb.swipe_geom.shared_prefix(word, entry.text)
-        let suffix = kb.swipe_geom.shared_suffix(word, entry.text, prefix)
-        if short && (prefix < 3 || !kb.swipe_geom.has_shared_ends(word, entry.text, prefix, suffix)) {
+        let text = d.entry_text(id64)
+        let prefix = kb.swipe_geom.shared_prefix(word, text)
+        let suffix = kb.swipe_geom.shared_suffix(word, text, prefix)
+        if short && (prefix < 3 || !kb.swipe_geom.has_shared_ends(word, text, prefix, suffix)) {
             continue
         }
-        ws.set_word_id(d, l, id.to_u64())
+        ws.set_word_id(d, l, id64)
         if ws.length < min_len || ws.length > 1.7 * measure {
             continue
         }
@@ -338,16 +344,16 @@ fn find_aligned_shifted_word(d: kb.dictionary.Dict, word: str, bucket: u64, l: S
         if aligned > limit_err || aligned + margin >= base_aligned {
             continue
         }
-        if !has_distinct_key_evidence(l, fx, fy, dist, measure, entry.text, word, prefix, suffix, off_x, off_y, 0.15) {
+        if !has_distinct_key_evidence(l, fx, fy, dist, measure, text, word, prefix, suffix, off_x, off_y, 0.15) {
             continue
         }
         if aligned < mut_best_err {
             mut_second = mut_best
             mut_second_err = mut_best_err
-            mut_best = .Some(entry.text.clone())
+            mut_best = .Some(text.clone())
             mut_best_err = aligned
         } else if aligned < mut_second_err {
-            mut_second = .Some(entry.text.clone())
+            mut_second = .Some(text.clone())
             mut_second_err = aligned
         }
     }
@@ -406,25 +412,31 @@ fn find_shifted_close_form(d: kb.dictionary.Dict, word: str, l: SwipeLayout, fx:
         let mut_best: Option<str> = .None
         let mut_best_err = 1.0e300
         let wlen = kb.text.char_count(word)
-        for id in d.buckets[bucket] {
-            let entry = d.entries[id.to_u64()]
+        let total_ids = d.buckets_len(bucket)
+        let mut_id_index: u64 = 0
+        while mut_id_index < total_ids {
+            let id = d.buckets_at(bucket, mut_id_index)
+            mut_id_index += 1
+            let id64 = id.to_u64()
+            let entry = d.entries[id64]
             if !entry.rare {
                 continue
             }
-            let clen = kb.text.char_count(entry.text)
+            let clen = entry.len.to_u64()
             let ldiff = if clen > wlen { clen - wlen } else { wlen - clen }
             if ldiff > 2 {
                 continue
             }
-            let prefix = kb.swipe_geom.shared_prefix(word, entry.text)
+            let text = d.entry_text(id64)
+            let prefix = kb.swipe_geom.shared_prefix(word, text)
             if prefix < 3 {
                 continue
             }
-            let suffix = kb.swipe_geom.shared_suffix(word, entry.text, prefix)
-            if !kb.swipe_geom.has_shared_ends(word, entry.text, prefix, suffix) {
+            let suffix = kb.swipe_geom.shared_suffix(word, text, prefix)
+            if !kb.swipe_geom.has_shared_ends(word, text, prefix, suffix) {
                 continue
             }
-            ws.set_word_id(d, l, id.to_u64())
+            ws.set_word_id(d, l, id64)
             if ws.length < min_len || ws.length > 1.7 * measure {
                 continue
             }
@@ -433,8 +445,8 @@ fn find_shifted_close_form(d: kb.dictionary.Dict, word: str, l: SwipeLayout, fx:
                 continue
             }
             if err < mut_best_err {
-                if has_close_form_evidence(l, fx, fy, dist, measure, entry.text, word, prefix, suffix, err, base_err, off_x, off_y, 0.12) {
-                    mut_best = .Some(entry.text.clone())
+                if has_close_form_evidence(l, fx, fy, dist, measure, text, word, prefix, suffix, err, base_err, off_x, off_y, 0.12) {
+                    mut_best = .Some(text.clone())
                     mut_best_err = err
                 }
             }
@@ -467,7 +479,7 @@ fn recover_from_closer_endpoints(d: kb.dictionary.Dict, word: str, l: SwipeLayou
     let e1u = e1.to_u64()
     let e2u = e2.to_u64()
     let bucket = e1u * l.n_alpha + e2u
-    if d.buckets[bucket].is_empty() {
+    if d.buckets_len(bucket) == 0 {
         return .None
     }
     let wc = kb.text.to_chars(word)
@@ -580,11 +592,15 @@ fn match_candidates(d: kb.dictionary.Dict, l: SwipeLayout, raw_x: [f64], raw_y: 
         }
         for b in start_candidates {
             let bi = a * n_alpha + b
-            if d.buckets[bi].is_empty() {
+            let total_ids = d.buckets_len(bi)
+            if total_ids == 0 {
                 continue
             }
             let z11 = word_path && d2a <= 0.3 && end_dists[b] <= 0.3
-            for id in d.buckets[bi] {
+            let mut_id_index: u64 = 0
+            while mut_id_index < total_ids {
+                let id = d.buckets_at(bi, mut_id_index)
+                mut_id_index += 1
                 let id64 = id.to_u64()
                 let entry = d.entries[id64]
                 let is_rare = entry.rare
@@ -609,31 +625,33 @@ fn match_candidates(d: kb.dictionary.Dict, l: SwipeLayout, raw_x: [f64], raw_y: 
                 if err_raw > lim {
                     continue
                 }
-                let base_score = err_raw + entry.cost + (end_dists[b] + d2a) * 0.1
+                let base_score = err_raw + d.entry_cost(id64) + (end_dists[b] + d2a) * 0.1
                 let ord = (entry.first.to_u64() << 32) | entry.order.to_u64()
                 let target_is_common = !is_rare
                 if target_is_common {
                     if mut_common.may_improve(base_score, ord) {
                         let err = mut_word_shape.error_bounded_bend(gx, gy, f16, 0.0, 0.0, lim)
-                        let mut_score = err + entry.cost + (end_dists[b] + d2a) * 0.1
+                        let mut_score = err + d.entry_cost(id64) + (end_dists[b] + d2a) * 0.1
                         if mut_common.may_improve(mut_score, ord) {
                             if !straight_left {
                                 let dev = kb.swipe_geom.maximum_deviation(gx, gy, mut_word_shape.x, mut_word_shape.y, mut_word_shape.points)
                                 mut_score += dev * 0.35
                             }
-                            mut_common.add(entry.text, mut_score, err, ord)
+                            let text = d.entry_text(id64)
+                            mut_common.add(text, mut_score, err, ord)
                         }
                     }
                 } else {
                     if mut_rare.may_improve(base_score, ord) {
                         let err = mut_word_shape.error_bounded_bend(gx, gy, f16, 0.0, 0.0, lim)
-                        let mut_score = err + entry.cost + (end_dists[b] + d2a) * 0.1
+                        let mut_score = err + d.entry_cost(id64) + (end_dists[b] + d2a) * 0.1
                         if mut_rare.may_improve(mut_score, ord) {
                             if !straight_left {
                                 let dev = kb.swipe_geom.maximum_deviation(gx, gy, mut_word_shape.x, mut_word_shape.y, mut_word_shape.points)
                                 mut_score += dev * 0.35
                             }
-                            mut_rare.add(entry.text, mut_score, err, ord)
+                            let text = d.entry_text(id64)
+                            mut_rare.add(text, mut_score, err, ord)
                         }
                     }
                 }

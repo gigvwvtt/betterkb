@@ -26,11 +26,11 @@ fn dict_contains(k: Keyboard, word: str) -> bool {
 fn dict_word_cost(k: Keyboard, word: str) -> Option<f64> {
     match k.lang {
         .Ru => match k.ru_dict.lookup(word) {
-            .Some(id) => .Some(k.ru_dict.entries[id].cost),
+            .Some(id) => .Some(k.ru_dict.entry_cost(id)),
             .None => .None,
         },
         .En => match k.en_dict.lookup(word) {
-            .Some(id) => .Some(k.en_dict.entries[id].cost),
+            .Some(id) => .Some(k.en_dict.entry_cost(id)),
             .None => .None,
         },
     }

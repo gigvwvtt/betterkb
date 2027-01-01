@@ -12,27 +12,33 @@ fn collect(k: kb.keyboard.Keyboard) -> (Vec<str>, Vec<str>) {
     let automatic: Vec<str> = []
     match k.lang {
         .Ru => {
-            for e in k.ru_dict.entries {
-                if !e.user {
-                    continue
+            let i: u64 = 0
+            while i < k.ru_dict.entries.len() {
+                let e = k.ru_dict.entries[i]
+                if e.user {
+                    let text = k.ru_dict.entry_text(i)
+                    if k.ru_dict.entry_count(i) >= kb.dictionary.USER_MANUAL_WEIGHT {
+                        manual.push(text)
+                    } else {
+                        automatic.push(text)
+                    }
                 }
-                if e.count >= kb.dictionary.USER_MANUAL_WEIGHT {
-                    manual.push(e.text.clone())
-                } else {
-                    automatic.push(e.text.clone())
-                }
+                i += 1
             }
         }
         .En => {
-            for e in k.en_dict.entries {
-                if !e.user {
-                    continue
+            let i: u64 = 0
+            while i < k.en_dict.entries.len() {
+                let e = k.en_dict.entries[i]
+                if e.user {
+                    let text = k.en_dict.entry_text(i)
+                    if k.en_dict.entry_count(i) >= kb.dictionary.USER_MANUAL_WEIGHT {
+                        manual.push(text)
+                    } else {
+                        automatic.push(text)
+                    }
                 }
-                if e.count >= kb.dictionary.USER_MANUAL_WEIGHT {
-                    manual.push(e.text.clone())
-                } else {
-                    automatic.push(e.text.clone())
-                }
+                i += 1
             }
         }
     }

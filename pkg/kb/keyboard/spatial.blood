@@ -294,23 +294,31 @@ fn spatial_suggest_dict(d: kb.dictionary.Dict, mat: SpatialMatrix, word: str, ma
     let cbuf = [0u64; 36]
     let ccnt = [0u64; 36]
     let use_codes = d.alphabet != "*" && d.n_alpha < 65535
+    let sentinel = d.code_sentinel()
     let len = min_len
     while len <= max_len {
-        if len < d.by_len.len() {
+        if len < d.by_len_count() {
             let scanned: u64 = 0
-            for id in d.by_len[len] {
+            let base_ids = d.by_len_base_ids(len)
+            let extra_ids = d.by_len_extra_ids(len)
+            let total_ids = base_ids.len() + extra_ids.len()
+            let mut_id_index: u64 = 0
+            while mut_id_index < total_ids {
                 if scan_limit > 0 && scanned >= scan_limit {
                     break
                 }
+                let id = if mut_id_index < base_ids.len() { base_ids[mut_id_index] } else { extra_ids[mut_id_index - base_ids.len()] }
+                mut_id_index += 1
                 scanned += 1
-                let e = d.entries[id.to_u64()]
-                if e.count == 0 && !e.user {
+                let id64 = id.to_u64()
+                let e = d.entries[id64]
+                if e.rare && !e.user {
                     continue
                 }
-                let em = e.mask
+                let em = d.entry_mask(id64)
                 let common = std.u64.popcount(qmask & em)
                 let qonly = qmask_count - common
-                let conly = e.mask_count.to_u64() - common
+                let conly = std.u64.popcount(em) - common
                 if qonly > max_edits || conly > max_edits {
                     continue
                 }
@@ -325,8 +333,8 @@ fn spatial_suggest_dict(d: kb.dictionary.Dict, mat: SpatialMatrix, word: str, ma
                 if use_codes {
                     let base = e.code_off.to_u64()
                     while ci < clen {
-                        let raw = d.codes[base + ci].to_u64()
-                        let idx = if raw == 65535 { mat.special } else { raw }
+                        let raw = d.code_at(base + ci)
+                        let idx = if raw == sentinel { mat.special } else { raw }
                         cbuf[ci] = idx
                         let before = ccnt[idx]
                         if before < qcnt[idx] {
@@ -342,7 +350,8 @@ fn spatial_suggest_dict(d: kb.dictionary.Dict, mat: SpatialMatrix, word: str, ma
                         }
                     }
                 } else {
-                    for ch in e.text.chars() {
+                    let text = d.entry_text(id64)
+                    for ch in text.chars() {
                         if ci >= SPATIAL_MAX_CHARS {
                             break
                         }
@@ -394,8 +403,9 @@ fn spatial_suggest_dict(d: kb.dictionary.Dict, mat: SpatialMatrix, word: str, ma
                         }
                     }
                     if mut_dist <= max_cost {
-                        let prior = (e.cost * 24.0).round().to_u64()
-                        found.push((mut_dist + prior, mut_dist, e.count, d.display_of(e.text)))
+                        let count = d.entry_count(id64)
+                        let prior = (d.entry_cost(id64) * 24.0).round().to_u64()
+                        found.push((mut_dist + prior, mut_dist, count, d.display_of_id(id64)))
                     }
                 }
                 let ri: u64 = 0

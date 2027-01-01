@@ -1,9 +1,10 @@
 # Keyboard memory model and corpus generator budget
 
 This document records the retained-memory model for dictionaries and Q6 context
-models, the reductions implemented on the `perf/memory-audit` branch, and the
-compact-storage and streaming-generator plan for larger corpora such as a
-34-45M token NEWSru slice or a 246-347M token full corpus.
+models, the reductions implemented on `perf/memory-audit` and
+`perf/dict-compact-layout`, and the remaining storage and streaming-generator
+plan for larger corpora such as a 34-45M token NEWSru slice or a 246-347M token
+full corpus.
 
 ## Measured starting point
 
@@ -46,7 +47,7 @@ are 1,337,552 B (8.6 B average, 1.34 MB). The old parsed RU dictionary was about
 14x the raw word payload; EN was about 27x. This is a representation and
 generation/store-format problem, not primarily a tokenizer or UI problem.
 
-## Reductions implemented now
+## Reductions implemented on `perf/memory-audit` (PR #114)
 
 These changes preserve eval metrics, golden snapshots, autocorrect/swipe/spatial
 results and public data hashes.
@@ -115,12 +116,11 @@ Estimates from the committed counts and exact reserves:
 | Total retained | about 8.7 MB | about 5.9 MB |
 | Previous expanded CSR estimate | about 17.9 MB | about 9.8 MB |
 
-### Capacity-model estimate
+### Capacity-model estimate (after PR #114)
 
 Using `data/public` counts, 72-byte entries, `u32` bucket ids without equal
 bucket reserve, the 262,144-slot index and Q6 exact reserves gives this
-estimate. Actual values are printed by `betterkb memory` and recorded by the
-manual CI benchmark workflow.
+estimate for the previous PR:
 
 | Component | RU estimated | EN estimated |
 |---|---:|---:|
@@ -134,18 +134,112 @@ manual CI benchmark workflow.
 | Total dictionary | 29.44 MB | 20.41 MB |
 | Old total dictionary | about 55-56 MB | about 36 MB |
 
-With the RU Q6 model after exact reservation, active RU dictionary plus Q6 is
-about 46 MB instead of about 73.5 MB. This predicts roughly 25-28 MB lower
-Native Heap PSS and roughly 103-106 MB total PSS on the same device profile.
-The device `dumpsys` check still needs an installed debug APK; CI numbers come
-from the benchmark workflow and tests.
+## Compact dictionary layout on `perf/dict-compact-layout`
+
+The runtime dictionary now keeps the same public API and result order while
+changing how base entries, words, alphabet codes, frequencies and index grids
+are retained. No Android assets, Gradle tasks, `EngineData` paths, settings UI
+or text-file data format changed; the device path still loads the existing
+frequency text files.
+
+### Compact storage and load path
+
+- **Shared lexicon arena.** `Dict.text_bytes` stores each lowercase word once;
+  `Entry` keeps `text_off: u32` and `text_len: u8` instead of an owned `str`.
+  Lookup compares arena slices directly and only copies a word when a candidate
+  result or user-facing command needs an owned string.
+- **20-byte packed entries.** `Entry` is three `u32` fields (`text_off`,
+  `code_off`, `order`) plus small scalars (`first`, `last`, `len`, `points`,
+  `weight`, `text_len`, `rare`, `user`). `cost`, `count`, presence masks,
+  repeat masks and mask popcount are no longer stored per entry.
+- **Frequency compacting.** Tab-separated public files store a `u8` weight per
+  word and use a 256-entry count/cost lookup table built from the same
+  `public_weight_count` and `cost_for` formulas, preserving exact counts and
+  costs. Space-separated or mixed files fall back to raw count/cost side arrays.
+  User entries appended to a weight-LUT dictionary keep their own tiny raw
+  arrays; frequency mutation/override calls materialize raw arrays only when
+  needed.
+- **Narrow alphabet codes.** Normal alphabets up to 254 letters store codes in
+  `Vec<u8>` with sentinel 255. Larger custom alphabets use `Vec<u16>` with
+  sentinel 65535, and `*` wildcard dictionaries keep no code array. The 49
+  language loader and wildcard behavior are unchanged.
+- **Flat CSR grids.** `buckets`, `by_first`, `by_prefix2` and `by_len` are
+  four `(offsets, ids)` CSR pairs built once after load from entry fields, in
+  load order. Mutable user entries live in small `Map<u32, Vec<u32>>` overlays
+  combined by the `*_len`/`*_at` accessors, so base grids are never rebuilt.
+  `by_len` keeps its eligible-only semantics; `eligible_order` still drives the
+  bounded fuzzy scan cutoff.
+- **Single `ё` map.** Folded `ё` lookup aliases and display forms share one
+  `yo_forms` map; the duplicate `yo_aliases` map is gone. The loader scans only
+  entries containing `ё` before folding, avoiding per-word string allocation for
+  the other ~214k Russian entries.
+- **Packed masks and derivation fallback.** Alphabets up to 33 letters store
+  presence/repeat masks as one packed 64-bit pair plus one flag byte per entry
+  (9 bytes; `mask_bytes` in reports); larger custom alphabets and wildcard `*`
+  dictionaries derive masks from codes/text on demand. `entry_mask` and
+  `entry_masks` unpack the pair; `entry_mask_count` is a popcount over the
+  presence mask.
+- **Fewer load allocations.** The fast RU/EN script loader appends words, codes
+  and packed masks directly into pre-sized vectors and builds CSR grids in
+  integer passes instead of thousands of per-bucket vectors. Weight mode is
+  detected from the first countable line and the word arena reserve is bounded
+  from the input length; mixed files switch to raw counts when a later line is
+  space-separated.
+
+### Module layout
+
+The dictionary code stays split by responsibility under
+`pkg/kb/dictionary/`:
+
+| Module | Responsibility |
+|---|---|
+| `dictionary.blood` | Public types, cost constants, construction, lookup/yo/user operations |
+| `storage.blood` | Arena accessors, frequency lookup/override, code accessors, derived masks |
+| `indexes.blood` | Flat CSR grid access, user overlays, CSR builder |
+| `memory.blood` | `DictMemory` component estimates |
+| `word_index.blood` | Open-addressed exact hash index |
+| `parse.blood` | Frequency line parsing and public-weight formulas |
+| `load_store.blood` | Input scan, weight LUT, entry append and user-grid hooks |
+| `load_lines.blood` | Fast RU/EN script lines and generic single-line loader |
+| `dictionary_load.blood` | `load_text`/`load_file` orchestration and `ё` table build |
+| `dictionary_suggest.blood` | Prefix/fuzzy suggestions and ranking helpers |
+| `edit_distance.blood` | Bounded Damerau/OSA edit distance |
+| `yo_display.blood`, `blocked.blood`, `learn_guard.blood`, `transfer.blood` | Display restoration, blocking, guards, user export/import |
+
+### Capacity-model estimate (compact layout)
+
+Using the loaded public entries (RU 219,518; EN 125,933 valid alphabet
+entries from the 154,733 public rows, unchanged from the text loader), 20-byte
+entries, shared word bytes, `u8` codes, packed 9-byte masks, flat CSR grids and
+the 262,144-slot index gives this retained breakdown from CI bench run
+`53175108065` on commit `a7afbfc` (and the same fields from `betterkb memory`):
+
+| Component | RU retained | EN retained |
+|---|---:|---:|
+| Entries | 4.39 MB | 3.09 MB |
+| Shared lexicon arena (capacity) | 4.02 MB | 1.30 MB |
+| Code bytes | 1.98 MB | 1.39 MB |
+| Packed masks | 1.98 MB | 1.39 MB |
+| Word index | 2.10 MB | 2.10 MB |
+| Flat CSR buckets | 3.52 MB | 2.02 MB |
+| Eligible order | 0.88 MB | 0.62 MB |
+| Maps, frequency and other | 0.25 MB | 0.02 MB |
+| Total dictionary | 19.11 MB | 11.93 MB |
+| Previous PR #114 total | 29.44 MB | 20.41 MB |
+
+The active text-load path still retains the pre-existing public Q6 model and
+~2 MB exact hash index. A versioned binary dictionary pack and Android asset
+switch remain the next storage stage; they were deliberately excluded from
+this runtime-only PR.
 
 ## Retained-memory report and logs
 
 `kb.keyboard.Keyboard.memory_report` returns `KeyboardMemory`. It counts:
 
-- dictionary vector capacities by field, string heap bytes above the 23-byte
-  inline limit, map slots plus live rows, and the word index;
+- dictionary vector capacities by field: packed entries, shared lexicon word
+  bytes, code bytes, packed/derived masks, word index, flat CSR bucket
+  offsets/ids plus user overlays, eligible order, exception maps, frequency
+  tables and other vectors;
 - Q6 front-coded vocabulary bytes and restarts, compact unigram arrays,
   width-aware bigram/trigram ids, row offsets, backoffs, compact cost arrays,
   metadata and top-unigram capacities plus string heap bytes;
@@ -161,14 +255,15 @@ Debug logs add stable bounded events without release output:
 
 | Event | Fields |
 |---|---|
-| `src=dictionary ev=dict.load` | `lang`, `gate=load`, entry/string/code/index/bucket/total bytes, elapsed us |
+| `src=dictionary ev=dict.load` | `lang`, `gate=load`, `result=loaded`, `freq_mode=weight_u8_lut|raw_counts`, `code_mode=u8|u16|none`, entries, entry/word/code/mask/index/bucket/eligible/map/freq/other/total bytes, `allocs_delta`, `heap_bytes_delta`, `elapsed_us` |
+| `src=loading ev=resource.load_failed` | `resource`, `lang`, `reason=io|malformed` |
 | `src=context_lm ev=q6.load` | existing fields plus `retained_bytes`, component bytes, `id_width`, `cost_width`, `vocab_restarts` |
 | `src=memory ev=language.unload` | `gate=switch|trim`, `lang`, loaded flags, `dict_bytes`, `q6_bytes` |
 | `src=memory ev=memory.trim` | `gate=trim`, `emoji_released` when the index was loaded |
 | `src=memory ev=engine.memory` | `gate=cli`, active language, loaded flags, model bytes, RSS and heap counters |
 
-Metric keys: `dictionary.retained_bytes` and existing `context_lm.model_bytes`,
-`context_lm.load_ns`.
+Metric keys: `dictionary.retained_bytes`, `dictionary.load_ns` and existing
+`context_lm.model_bytes`, `context_lm.load_ns`.
 
 ## Compact storage and generation plan for NEWSru scale
 
@@ -178,31 +273,19 @@ a 246-347M token full corpus.
 
 ### Runtime storage plan
 
-1. Replace per-entry `str` owners with one shared byte arena per dictionary.
-   Entries store `text_off: u32` and `text_len: u8`; display spellings use an
-   optional offset or a small side table of surface keys instead of a general
-   `Map<str, str>`. Add a loader/generator test that emits identical sorted
-   words and lookup results from the arena format.
-2. Store alphabet codes as `u8` when `n_alpha <= 254`. RU codes cost 3.95 MB and
-   EN 2.79 MB at `u16`; this halves them to about 2.0 MB and 1.4 MB.
-3. Replace nested bucket `Vec`s with flat CSR pair arrays (`offsets` and `ids`)
-   for `buckets`, `by_first`, `by_prefix2` and `by_len`, built once from entries
-   or loaded from a generated pack. This removes per-bucket headers and growth
-   slack and makes the format mmap or paged-read friendly.
-4. Keep the compact entry arrays as structure-of-arrays or a 48-56 byte packed
-   record. Estimated retained dictionary with arena, `u8` codes and CSR buckets
-   is roughly 20-22 MB RU and 13-15 MB EN before any file-backed mmap policy.
-5. Generate cache-friendly dictionary bytes directly from the public pack
-   generator, with a format version and checksum, instead of reparsing text
-   tables on every device. Keep text loading as the authoring path and test
-   both paths against identical lookups and suggestions.
-6. For Q6, keep the existing BKLM binary sections and consider loading immutable
-   CSR sections directly from the file mapping or arena offsets in a later
-   format version. Until then, exact reserves avoid geometric slack.
-
-These are format changes, so they need their own PR with golden/compatibility
-fixtures, public pack hash policy updates, and Android asset migration. They are
-not safe to combine blindly with the current runtime reductions.
+1. **Implemented:** shared byte arena, 20-byte entries, `u8`/`u16` code
+   fallback, flat CSR grids with user overlays, shared `ё` table, and compact
+   frequency LUT/raw fallback. The text loader and public data hashes are
+   unchanged.
+2. **Next stage:** generate cache-friendly dictionary bytes directly from the
+   public pack generator, with a format version and checksum, and switch Android
+   assets/`EngineData` to staged packs with text fallback. Add parity tests over
+   the arena/CSR layout and update public manifest/hash verification in that PR.
+3. **Later:** consider a minimal perfect hash or trie/FST lookup and removing
+   the separate `eligible_order`/mask computation if CI benches show a win. For
+   Q6, keep the existing BKLM binary sections and consider loading immutable CSR
+   sections directly from the file mapping in a later format version; exact
+   reserves avoid geometric slack meanwhile.
 
 ### Corpus generator memory audit
 
@@ -321,6 +404,31 @@ report-only trend handling, and `dictionary_load_ru/en` allocation and heap
 figures stayed at 134,034 / 45,029,096 B and 5,547 / 24,547,622 B. Device
 `dumpsys` and `q6.load` `retained_bytes` verification remain the parent
 Android check.
+
+### Compact dictionary bench evidence
+
+Manual `bench.yml` run `53175913345` (`suite=engine`, `repeats=7`, `warmup=1`,
+`compare_ref=dev`) on commit `29e36bb` measured the compact dictionary against
+the same-run `dev` baseline (`0f527a1`):
+
+| Scenario | Metric | Compact current | `dev` baseline | Delta |
+|---|---|---:|---:|---:|
+| `dictionary_load_ru` | median load ms | 48.56 | 55.56 | -12.6% |
+| `dictionary_load_ru` | heap allocs/iter | 2,837 | 134,034 | -97.9% |
+| `dictionary_load_ru` | heap bytes/iter | 24,197,958 | 45,029,096 | -20,831,138 (-46.3%) |
+| `dictionary_load_ru` | RSS after load | 75,202,560 | 102,178,816 | -26,976,256 (-26.4%) |
+| `dictionary_load_en` | median load ms | 20.35 | 20.25 | +0.5% |
+| `dictionary_load_en` | heap allocs/iter | 40 | 5,547 | -99.3% |
+| `dictionary_load_en` | heap bytes/iter | 13,886,192 | 24,547,622 | -10,661,430 (-43.4%) |
+| `dictionary_load_en` | RSS after load | 75,202,560 | 102,285,312 | -27,082,752 (-26.5%) |
+
+Earlier runs `53175108065` and `53174813466` showed RU load also faster
+(-14.9% and -15.0%) and EN load at parity (+1.8% and +0.3%), so RU load is
+consistently faster and EN load stays within runner noise. In the final run
+fuzzy candidate/10k/50k were +2.2% / -0.6% / -24.7% and prefix was -8.8%;
+full fuzzy scan ranged from -21.5% to +13.9% across runs, consistent with
+runner variance on a ~1 ms query. Device `dumpsys meminfo` remains an Android
+check outside this CI-only run.
 
 ## Verification gates
 

@@ -1,0 +1,223 @@
+namespace kb.dictionary
+
+struct LoadCostCache {
+    count: u64
+    cost: f64
+    valid: bool
+}
+
+priv fn cached_cost(mut c: LoadCostCache, count: u64) -> f64 {
+    if c.valid && c.count == count {
+        return c.cost
+    }
+    let cost = cost_for(count)
+    c.count = count
+    c.cost = cost
+    c.valid = true
+    cost
+}
+
+@inline
+priv fn clamp_weight(raw_count: u64) -> u8 {
+    if raw_count > 255u64 { 255u8 } else { raw_count.to_u8() }
+}
+
+priv fn init_weight_lut(mut d: Dict) {
+    let counts: Vec<u64> = Vec.with_capacity(256)
+    let costs: Vec<f64> = Vec.with_capacity(256)
+    let w: u64 = 0
+    while w <= 255 {
+        let c = public_weight_count(w)
+        counts.push(c)
+        costs.push(cost_for(c))
+        w += 1
+    }
+    d.weight_counts = counts
+    d.weight_costs = costs
+}
+
+/// Detect the public tab-weight format from the first countable line. Mixed
+/// files switch to raw counts dynamically if a later line is space-separated.
+priv fn detect_weight_mode(text: str) -> bool {
+    let b: [u8] = text
+    let len = b.len()
+    let at: u64 = 0
+    while at < len {
+        let start = at
+        while at < len && b[at] != 10u8 {
+            at += 1
+        }
+        let end = at
+        if at < len {
+            at += 1
+        }
+        if start == end {
+            continue
+        }
+        let s = start
+        while s < end && (b[s] == 32u8 || b[s] == 9u8 || b[s] == 13u8) {
+            s += 1
+        }
+        if s >= end || b[s] == 35u8 {
+            continue
+        }
+        let sp = s
+        while sp < end && b[sp] != 32u8 && b[sp] != 9u8 {
+            sp += 1
+        }
+        if sp >= end {
+            continue
+        }
+        return b[sp] == 9u8
+    }
+    false
+}
+
+@inline
+priv fn switch_to_raw_if_mixed(mut d: Dict, is_tab: bool) {
+    if d.weight_mode && !is_tab {
+        d.base_count = d.entries.len()
+        materialize_raw_freq(mut d)
+    }
+}
+
+priv fn append_entry_ready(mut d: Dict, word: str, text_off: u64, text_len: u64, count: u64, cost: f64, weight: u8, order: u64, user: bool, spelling: Option<str>, len: u64, first: i64, second: i64, last: i64, pres: u64, rep: u64, code_off: u64, mut_h: u64, points: u64, bulk_index: bool) -> u64 {
+    let id = d.entries.len()
+    let rare = count == 0
+    match spelling {
+        .Some(sp) => if sp != word {
+            // Map.insert replaces like Java's HashMap.put.
+            d.spellings.insert_str_view(word, sp.clone())
+        },
+        .None => {}
+    }
+    d.entries.push(Entry {
+        text_off: text_off.to_u32(),
+        code_off: code_off.to_u32(),
+        order: order.to_u32(),
+        first: first.to_i8(),
+        last: last.to_i8(),
+        len: len.to_u8(),
+        points: points.to_u8(),
+        weight: weight,
+        text_len: text_len.to_u8(),
+        rare: rare,
+        user: user,
+    })
+    if d.mask_mode {
+        let hi = ((pres >> 32u64) & 1u64) | (((rep >> 32u64) & 1u64) << 1u64)
+        let packed = pres.to_u32().to_u64() | (rep.to_u32().to_u64() << 32u64)
+        d.mask_pack.push(packed)
+        d.mask_hi.push(hi.to_u8())
+    }
+    if d.weight_mode {
+        if user {
+            d.raw_counts.push(count)
+            d.raw_costs.push(cost)
+        }
+    } else {
+        d.raw_counts.push(count)
+        d.raw_costs.push(cost)
+    }
+    if bulk_index {
+        index_put_load(mut d, id, mut_h)
+    } else {
+        let _ = index_put_id_hashed(mut d, id, mut_h, false)
+    }
+    if count != 0 || user {
+        d.eligible_order.push(id.to_u32())
+    }
+    if user {
+        if first >= 0 && last >= 0 {
+            let key = (first.to_u64() * d.n_alpha) + last.to_u64()
+            extra_push(mut d.user_buckets, key, id)
+        }
+        if first >= 0 {
+            extra_push(mut d.user_by_first, first.to_u64(), id)
+            if len >= 2 && second >= 0 {
+                let key = (first.to_u64() * d.n_alpha) + second.to_u64()
+                extra_push(mut d.user_by_prefix2, key, id)
+            }
+        }
+        if len + 1 > d.by_len_buckets {
+            d.by_len_buckets = len + 1
+        }
+        extra_push(mut d.user_by_len, len, id)
+    }
+    id
+}
+
+priv fn word_points(d: Dict, word: str) -> u64 {
+    if d.alphabet == "*" || d.n_alpha >= 65535 {
+        return 0
+    }
+    let points: u64 = 0
+    let last_idx: i64 = -1
+    for c in word.chars() {
+        let idx = alpha_index_lc(d, c)
+        if idx < 0 {
+            return 0
+        }
+        if idx != last_idx {
+            points += 1
+            last_idx = idx
+        }
+    }
+    points
+}
+
+priv fn append_prepared(mut d: Dict, word: str, count: u64, order: u64, user: bool, spelling: Option<str>, len: u64, first: i64, second: i64, last: i64, pres: u64, rep: u64) -> u64 {
+    let code_off = d.codes_len()
+    if d.code_mode != CODE_MODE_NONE {
+        for c in word.chars() {
+            let idx = d.alpha_index(c)
+            if idx >= 0 {
+                d.push_code(idx)
+            } else {
+                d.push_code(-1)
+            }
+        }
+    }
+    let points = word_points(d, word)
+    let mut_h = word_hash_bytes(word)
+    let cost = cost_for(count)
+    let text_off = d.text_bytes.len()
+    let text_len = word.len()
+    d.text_bytes.push_bytes(word)
+    append_entry_ready(mut d, word, text_off, text_len, count, cost, 0u8, order, user, spelling, len, first, second, last, pres, rep, code_off, mut_h, points, false)
+}
+
+priv fn append_word(mut d: Dict, move word: str, count: u64, order: u64, user: bool, spelling: Option<str>) -> u64 {
+    let len: u64 = 0
+    let first_cp: u32 = 0
+    let second_cp: u32 = 0
+    let last_cp: u32 = 0
+    let pres: u64 = 0
+    let rep: u64 = 0
+    for c in word.chars() {
+        let cp: u32 = c
+        if len == 0 {
+            first_cp = cp
+        } else if len == 1 {
+            second_cp = cp
+        }
+        last_cp = cp
+        if cp != '-' {
+            let a = d.alpha_index(cp)
+            if a >= 0 && a < 64 {
+                let bit = 1u64 << a.to_u64()
+                if (pres & bit) != 0 {
+                    rep |= bit
+                } else {
+                    pres |= bit
+                }
+            }
+        }
+        len += 1
+    }
+    let first = d.alpha_index(first_cp)
+    let second = if len >= 2 { d.alpha_index(second_cp) } else { -1 }
+    let last = d.alpha_index(last_cp)
+    append_prepared(mut d, word, count, order, user, spelling, len, first, second, last, pres, rep)
+}
+

@@ -1,0 +1,105 @@
+namespace kb.dictionary
+
+/// Retained backing-store estimate for one loaded dictionary. Sizes come from
+/// vector capacities. Words are shared arena bytes instead of per-entry string
+/// heap allocations; bucket grids are flat CSR offsets plus ids with tiny
+/// user-only overlays. The estimate excludes the small inline `Dict` header.
+pub struct DictMemory {
+    pub entry_count: u64,
+    pub entry_bytes: u64,
+    pub word_bytes: u64,
+    pub code_bytes: u64,
+    pub mask_bytes: u64,
+    pub index_bytes: u64,
+    pub bucket_bytes: u64,
+    pub eligible_bytes: u64,
+    pub map_bytes: u64,
+    pub freq_bytes: u64,
+    pub other_bytes: u64,
+    pub total_bytes: u64,
+}
+
+fn extra_map_bytes(m: Map<u32, Vec<u32>>) -> u64 {
+    m.capacity() * 5u64
+        + m.len() * (std.mem.size_of<u32>() + std.mem.size_of<Vec<u32>>() + 4u64)
+}
+
+fn str_heap_bytes(s: str) -> u64 {
+    if s.len() > 23u64 { s.len() } else { 0u64 }
+}
+
+fn map_str_str_bytes(m: Map<str, str>) -> u64 {
+    let slots = m.capacity()
+    let entries = m.len()
+    let total = slots * 5u64 + entries * (std.mem.size_of<str>() * 2u64 + 4u64)
+    for k in m.keys_view() {
+        total += str_heap_bytes(k)
+    }
+    for v in m.values_view() {
+        total += str_heap_bytes(v)
+    }
+    total
+}
+
+fn map_str_u64_bytes(m: Map<str, u64>) -> u64 {
+    let slots = m.capacity()
+    let entries = m.len()
+    let total = slots * 5u64 + entries * (std.mem.size_of<str>() + std.mem.size_of<u64>() + 4u64)
+    for k in m.keys_view() {
+        total += str_heap_bytes(k)
+    }
+    total
+}
+
+fn map_u32_u32_bytes(m: Map<u32, u32>) -> u64 {
+    m.capacity() * 5u64 + m.len() * (std.mem.size_of<u32>() * 2u64 + 4u64)
+}
+
+fn csr_bytes(off: Vec<u32>, ids: Vec<u32>) -> u64 {
+    off.cap() * std.mem.size_of<u32>() + ids.cap() * std.mem.size_of<u32>()
+}
+
+/// Retained backing bytes of one dictionary for debug/bench memory reports.
+pub fn Dict.memory_bytes(d: Dict) -> DictMemory {
+    let entry_count = d.entries.len()
+    let entry_bytes = d.entries.cap() * std.mem.size_of<Entry>()
+    let word_bytes = d.text_bytes.cap() * std.mem.size_of<u8>()
+    let code_bytes = d.codes.cap() * std.mem.size_of<u8>()
+        + d.wide_codes.cap() * std.mem.size_of<u16>()
+    let mask_bytes = d.mask_pack.cap() * std.mem.size_of<u64>()
+        + d.mask_hi.cap() * std.mem.size_of<u8>()
+    let index_bytes = WordIndex.memory_bytes(d.index)
+    let bucket_bytes = csr_bytes(d.buckets_off, d.buckets_ids)
+        + csr_bytes(d.by_first_off, d.by_first_ids)
+        + csr_bytes(d.by_prefix2_off, d.by_prefix2_ids)
+        + csr_bytes(d.by_len_off, d.by_len_ids)
+        + extra_map_bytes(d.user_buckets) + extra_map_bytes(d.user_by_first)
+        + extra_map_bytes(d.user_by_prefix2) + extra_map_bytes(d.user_by_len)
+    let eligible_bytes = d.eligible_order.cap() * std.mem.size_of<u32>()
+    let map_bytes = map_str_str_bytes(d.spellings)
+        + map_str_u64_bytes(d.yo_forms) + map_str_u64_bytes(d.user_base)
+        + map_u32_u32_bytes(d.alpha_map)
+    let freq_bytes = d.weight_counts.cap() * std.mem.size_of<u64>()
+        + d.weight_costs.cap() * std.mem.size_of<f64>()
+        + d.raw_counts.cap() * std.mem.size_of<u64>()
+        + d.raw_costs.cap() * std.mem.size_of<f64>()
+    let other_bytes = d.user_ids.cap() * std.mem.size_of<u64>()
+        + d.alpha_table.cap() * std.mem.size_of<i64>()
+        + str_heap_bytes(d.alphabet)
+    let total_bytes = entry_bytes + word_bytes + code_bytes + mask_bytes + index_bytes
+        + bucket_bytes + eligible_bytes + map_bytes + freq_bytes + other_bytes
+    DictMemory {
+        entry_count: entry_count,
+        entry_bytes: entry_bytes,
+        word_bytes: word_bytes,
+        code_bytes: code_bytes,
+        mask_bytes: mask_bytes,
+        index_bytes: index_bytes,
+        bucket_bytes: bucket_bytes,
+        eligible_bytes: eligible_bytes,
+        map_bytes: map_bytes,
+        freq_bytes: freq_bytes,
+        other_bytes: other_bytes,
+        total_bytes: total_bytes,
+    }
+}

@@ -7,70 +7,75 @@ pub const FREQUENCY_SCALE: f64 = 400000.0
 pub const USER_MANUAL_WEIGHT: u64 = 60000
 pub const USER_LEARNED_WEIGHT: u64 = 8000
 
-/// One dictionary entry, packed to 72 bytes (was 128): 24 B inline `str`,
-/// three 64-bit values (`cost`, `mask`, `rep_mask`), `count`, 32-bit `order`
-/// and `code_off`, then small scalar fields in one contiguous group. Public
-/// alphabets have at most 33 letters, so `first`/`last` fit `i8`; word length,
-/// distinct swipe points and popcount fit `u8`.
+/// Compact dictionary entry stored in a flat vector. Word bytes live once in
+/// the shared `Dict.text_bytes` arena (`text_off`/`text_len`), alphabet codes
+/// live in `u8` (or `u16` fallback) arrays, and frequency is a `u8` public
+/// weight for the normal tab-separated loader or a raw-count side array for
+/// arbitrary corpora. Masks and popcount are derived from codes on demand.
+/// Layout is 20 bytes on 64-bit targets: three u32 fields and eight bytes of
+/// small scalars/flags.
 pub struct Entry {
-    pub text: str
-    pub cost: f64
-    pub mask: u64
-    pub rep_mask: u64
-    pub count: u64
-    pub order: u32
+    pub text_off: u32
     pub code_off: u32
+    pub order: u32
     pub first: i8
     pub last: i8
     pub len: u8
     pub points: u8
-    pub mask_count: u8
+    pub weight: u8
+    pub text_len: u8
     pub rare: bool
     pub user: bool
 }
 
-/// Retained backing-store estimate for one loaded dictionary. Sizes come from
-/// vector capacities and entry layout; heap-backed strings count their UTF-8
-/// bytes when they exceed the 23-byte inline limit. Map tables count slots
-/// plus live entry rows, which can undercount rounded row capacity. The
-/// estimate excludes the small inline `Dict` header and the `Entry` headers
-/// are included in `entry_bytes` through vector capacity.
-pub struct DictMemory {
-    pub entry_count: u64,
-    pub entry_bytes: u64,
-    pub entry_string_bytes: u64,
-    pub code_bytes: u64,
-    pub index_bytes: u64,
-    pub bucket_bytes: u64,
-    pub eligible_bytes: u64,
-    pub map_bytes: u64,
-    pub other_bytes: u64,
-    pub total_bytes: u64,
-}
-
-/// Frequency dictionary plus endpoint buckets used by the swipe matcher.
+/// Frequency dictionary plus flat CSR endpoint/prefix/length indexes used by
+/// suggestions, fuzzy search and the swipe matcher. Base entries are immutable
+/// after load; mutable user entries append to small overlay maps.
 pub struct Dict {
     pub lang: kb.lang.Lang
     pub alphabet: str
     pub n_alpha: u64
     pub entries: Vec<Entry>
-    pub buckets: Vec<Vec<u32>>
-    pub by_first: Vec<Vec<u32>>
-    pub by_prefix2: Vec<Vec<u32>>
-    pub by_len: Vec<Vec<u32>>
+    text_bytes: Vec<u8>
+    codes: Vec<u8>
+    wide_codes: Vec<u16>
+    buckets_off: Vec<u32>
+    buckets_ids: Vec<u32>
+    by_first_off: Vec<u32>
+    by_first_ids: Vec<u32>
+    by_prefix2_off: Vec<u32>
+    by_prefix2_ids: Vec<u32>
+    by_len_off: Vec<u32>
+    by_len_ids: Vec<u32>
+    user_buckets: Map<u32, Vec<u32>>
+    user_by_first: Map<u32, Vec<u32>>
+    user_by_prefix2: Map<u32, Vec<u32>>
+    user_by_len: Map<u32, Vec<u32>>
+    by_len_buckets: u64
     pub spellings: Map<str, str>
     pub index: WordIndex
-    yo_aliases: Map<str, u64>
     yo_forms: Map<str, u64>
     pub user_ids: Vec<u64>
     pub user_base: Map<str, u64>
     pub alpha_map: Map<u32, u32>
     alpha_table: Vec<i64>
-    pub codes: Vec<u16>
     eligible_order: Vec<u32>
+    code_mode: u8
+    mask_mode: bool
+    mask_pack: Vec<u64>
+    mask_hi: Vec<u8>
+    weight_mode: bool
+    base_count: u64
+    weight_counts: Vec<u64>
+    weight_costs: Vec<f64>
+    raw_counts: Vec<u64>
+    raw_costs: Vec<f64>
 }
 
 const ALPHA_TABLE_LEN: u64 = 1280
+pub const CODE_MODE_NONE: u8 = 0
+pub const CODE_MODE_U8: u8 = 1
+pub const CODE_MODE_U16: u8 = 2
 
 pub fn cost_for(count: u64) -> f64 {
     if count == 0 {
@@ -88,19 +93,6 @@ pub fn new(lang: kb.lang.Lang) -> Dict {
 /// lowercase string, or "*" to accept any Unicode-letter token (ja/ko/ar/he/vi).
 pub fn new_with_alphabet(lang: kb.lang.Lang, alphabet: str) -> Dict {
     let n = kb.text.char_count(alphabet)
-    let total = n * n
-    let buckets: Vec<Vec<u32>> = Vec.with_capacity(total)
-    for _ in 0..total {
-        buckets.push(Vec.new())
-    }
-    let by_first: Vec<Vec<u32>> = Vec.with_capacity(n)
-    for _ in 0..n {
-        by_first.push(Vec.new())
-    }
-    let by_prefix2: Vec<Vec<u32>> = Vec.with_capacity(total)
-    for _ in 0..total {
-        by_prefix2.push(Vec.new())
-    }
     let alpha_map: Map<u32, u32> = Map.new()
     let alpha_table: Vec<i64> = Vec.filled(ALPHA_TABLE_LEN, -1)
     let ai: u64 = 0
@@ -112,25 +104,52 @@ pub fn new_with_alphabet(lang: kb.lang.Lang, alphabet: str) -> Dict {
         }
         ai += 1
     }
+    let code_mode = if alphabet == "*" || n >= 65535 {
+        CODE_MODE_NONE
+    } else if n <= 254 {
+        CODE_MODE_U8
+    } else {
+        CODE_MODE_U16
+    }
     Dict {
         lang: lang,
         alphabet: alphabet.clone(),
         n_alpha: n,
         entries: [],
-        buckets: buckets,
-        by_first: by_first,
-        by_prefix2: by_prefix2,
-        by_len: [],
+        text_bytes: [],
+        codes: [],
+        wide_codes: [],
+        buckets_off: [],
+        buckets_ids: [],
+        by_first_off: [],
+        by_first_ids: [],
+        by_prefix2_off: [],
+        by_prefix2_ids: [],
+        by_len_off: [],
+        by_len_ids: [],
+        user_buckets: Map.new(),
+        user_by_first: Map.new(),
+        user_by_prefix2: Map.new(),
+        user_by_len: Map.new(),
+        by_len_buckets: 0,
         spellings: Map.new(),
         index: WordIndex { slots: [], count: 0, filled: 0 },
-        yo_aliases: Map.new(),
         yo_forms: Map.new(),
         user_ids: [],
         user_base: Map.new(),
         alpha_map: alpha_map,
         alpha_table: alpha_table,
-        codes: [],
         eligible_order: [],
+        code_mode: code_mode,
+        mask_mode: alphabet != "*" && n <= 33,
+        mask_pack: [],
+        mask_hi: [],
+        weight_mode: false,
+        base_count: 0,
+        weight_counts: [],
+        weight_costs: [],
+        raw_counts: [],
+        raw_costs: [],
     }
 }
 
@@ -198,7 +217,6 @@ pub fn Dict.is_word_chars(d: Dict, word: str) -> bool {
     !mut_prev_hyphen && letters > 0
 }
 
-
 pub fn Dict.spelling_of(d: Dict, lower: str) -> Option<str> {
     match d.spellings.lookup(lower) {
         .Some(s) => .Some(s.clone()),
@@ -230,10 +248,10 @@ fn fold_yo_e(s: str) -> str {
 }
 
 fn alias_target(d: Dict, key: str) -> i64 {
-    match d.yo_aliases.lookup(key) {
+    match d.yo_forms.lookup(key) {
         .Some(id) => {
             let i = id
-            if i < d.entries.len() && (d.entries[i].count > 0 || d.entries[i].user) {
+            if i < d.entries.len() && (d.entry_count(i) > 0 || d.entries[i].user) {
                 i.to_i64()
             } else {
                 -1
@@ -243,12 +261,8 @@ fn alias_target(d: Dict, key: str) -> i64 {
     }
 }
 
-/// Russian dictionary membership folds `ё` and `е` through a deterministic
-/// alias table built from the loaded entries. Exact keys win, then alias keys
-/// from `ё` entries, then folded queries so e-spelled input is known without
-/// duplicating entries or candidates.
 fn lookup_id(d: Dict, word: str) -> i64 {
-    let exact = word_index_find(d.index, d.entries, word)
+    let exact = word_index_find(d.index, d, word)
     if exact >= 0 {
         return exact
     }
@@ -261,7 +275,7 @@ fn lookup_id(d: Dict, word: str) -> i64 {
     }
     let folded = fold_yo_e(word)
     if folded != word {
-        let folded_exact = word_index_find(d.index, d.entries, folded.clone())
+        let folded_exact = word_index_find(d.index, d, folded.clone())
         if folded_exact >= 0 {
             return folded_exact
         }
@@ -277,7 +291,7 @@ pub fn Dict.lookup(d: Dict, word: str) -> Option<u64> {
 
 pub fn Dict.word_count(d: Dict, word: str) -> u64 {
     let id = lookup_id(d, word)
-    if id >= 0 { d.entries[id.to_u64()].count } else { 0 }
+    if id >= 0 { d.entry_count(id.to_u64()) } else { 0 }
 }
 
 pub fn Dict.contains(d: Dict, word: str) -> bool {
@@ -389,16 +403,14 @@ priv fn insert_char(s: str, at: u64, c: u32) -> str {
 /// Add a user word (manual weight 60000 or learned 8000). Mirrors
 /// Manual and learned user-word weights.
 pub fn Dict.add_user_word(mut d: Dict, word: str, weight: u64, spelling: Option<str>) -> u64 {
-    let existing = word_index_find(d.index, d.entries, word)
+    let existing = word_index_find(d.index, d, word)
     if existing >= 0 {
         let eid = existing.to_u64()
         {
             if d.entries[eid].user {
-                let cur = d.entries[eid].count
+                let cur = d.entry_count(eid)
                 if weight > cur {
-                    d.entries[eid].count = weight
-                    d.entries[eid].cost = cost_for(weight)
-                    d.entries[eid].rare = false
+                    d.set_entry_frequency(eid, weight, cost_for(weight), false)
                 }
                 return eid
             }
@@ -424,18 +436,10 @@ pub fn Dict.remove_user_word(mut d: Dict, id: u64, word: str, spelling: Option<s
     let e = d.entries[id].clone()
     if e.first >= 0 && e.last >= 0 {
         let bi = (e.first.to_u64() * d.n_alpha) + e.last.to_u64()
-        let nb: Vec<u32> = []
-        for w in d.buckets[bi] {
-            if w.to_u64() != id {
-                nb.push(w)
-            }
-        }
-        d.buckets[bi] = nb
+        extra_remove(mut d.user_buckets, bi, id)
     }
     d.entries[id].user = false
-    d.entries[id].count = 0
-    d.entries[id].rare = true
-    d.entries[id].cost = RARE_FREQUENCY_COST
+    d.set_entry_frequency(id, 0, RARE_FREQUENCY_COST, true)
     let keep: Vec<u64> = []
     for uid in d.user_ids {
         if uid != id {
@@ -450,7 +454,7 @@ pub fn Dict.remove_user_word(mut d: Dict, id: u64, word: str, spelling: Option<s
         }
     }
     d.eligible_order = keep_eligible
-    let idx = word_index_find(d.index, d.entries, word)
+    let idx = word_index_find(d.index, d, word)
     if idx >= 0 && idx.to_u64() == id {
         let _ = index_remove_key(mut d, word)
         if d.user_base.lookup(word) is .Some(base) {
@@ -464,79 +468,5 @@ pub fn Dict.remove_user_word(mut d: Dict, id: u64, word: str, spelling: Option<s
         let _old = d.spellings.remove(word)
     }
     let _ = spelling
-}
-
-fn grid_memory(grid: Vec<Vec<u32>>) -> u64 {
-    let total = grid.cap() * std.mem.size_of<Vec<u32>>()
-    for bucket in grid {
-        total += bucket.cap() * std.mem.size_of<u32>()
-    }
-    total
-}
-
-fn str_heap_bytes(s: str) -> u64 {
-    if s.len() > 23u64 { s.len() } else { 0u64 }
-}
-
-fn map_str_str_bytes(m: Map<str, str>) -> u64 {
-    let slots = m.capacity()
-    let entries = m.len()
-    let total = slots * 5u64 + entries * (std.mem.size_of<str>() * 2u64 + 4u64)
-    for k in m.keys_view() {
-        total += str_heap_bytes(k)
-    }
-    for v in m.values_view() {
-        total += str_heap_bytes(v)
-    }
-    total
-}
-
-fn map_str_u64_bytes(m: Map<str, u64>) -> u64 {
-    let slots = m.capacity()
-    let entries = m.len()
-    let total = slots * 5u64 + entries * (std.mem.size_of<str>() + std.mem.size_of<u64>() + 4u64)
-    for k in m.keys_view() {
-        total += str_heap_bytes(k)
-    }
-    total
-}
-
-fn map_u32_u32_bytes(m: Map<u32, u32>) -> u64 {
-    m.capacity() * 5u64 + m.len() * (std.mem.size_of<u32>() * 2u64 + 4u64)
-}
-
-/// Retained backing bytes of one dictionary for debug/bench memory reports.
-pub fn Dict.memory_bytes(d: Dict) -> DictMemory {
-    let entry_count = d.entries.len()
-    let entry_bytes = d.entries.cap() * std.mem.size_of<Entry>()
-    let entry_string_bytes = 0u64
-    for e in d.entries {
-        entry_string_bytes += str_heap_bytes(e.text)
-    }
-    let code_bytes = d.codes.cap() * std.mem.size_of<u16>()
-    let index_bytes = WordIndex.memory_bytes(d.index)
-    let bucket_bytes = grid_memory(d.buckets) + grid_memory(d.by_first)
-        + grid_memory(d.by_prefix2) + grid_memory(d.by_len)
-    let eligible_bytes = d.eligible_order.cap() * std.mem.size_of<u32>()
-    let map_bytes = map_str_str_bytes(d.spellings) + map_str_u64_bytes(d.yo_aliases)
-        + map_str_u64_bytes(d.yo_forms) + map_str_u64_bytes(d.user_base)
-        + map_u32_u32_bytes(d.alpha_map)
-    let other_bytes = d.user_ids.cap() * std.mem.size_of<u64>()
-        + d.alpha_table.cap() * std.mem.size_of<i64>()
-        + str_heap_bytes(d.alphabet)
-    let total_bytes = entry_bytes + entry_string_bytes + code_bytes + index_bytes
-        + bucket_bytes + eligible_bytes + map_bytes + other_bytes
-    DictMemory {
-        entry_count: entry_count,
-        entry_bytes: entry_bytes,
-        entry_string_bytes: entry_string_bytes,
-        code_bytes: code_bytes,
-        index_bytes: index_bytes,
-        bucket_bytes: bucket_bytes,
-        eligible_bytes: eligible_bytes,
-        map_bytes: map_bytes,
-        other_bytes: other_bytes,
-        total_bytes: total_bytes,
-    }
 }
 

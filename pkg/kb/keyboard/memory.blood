@@ -66,12 +66,14 @@ pub fn Keyboard.memory_report(k: Keyboard) -> KeyboardMemory {
 fn push_dict_memory(mut out: str, prefix: str, m: kb.dictionary.DictMemory) {
     out.push("${prefix}_entries=${m.entry_count}\n")
     out.push("${prefix}_entry_bytes=${m.entry_bytes}\n")
-    out.push("${prefix}_string_bytes=${m.entry_string_bytes}\n")
+    out.push("${prefix}_word_bytes=${m.word_bytes}\n")
     out.push("${prefix}_code_bytes=${m.code_bytes}\n")
+    out.push("${prefix}_mask_bytes=${m.mask_bytes}\n")
     out.push("${prefix}_index_bytes=${m.index_bytes}\n")
     out.push("${prefix}_bucket_bytes=${m.bucket_bytes}\n")
     out.push("${prefix}_eligible_bytes=${m.eligible_bytes}\n")
     out.push("${prefix}_map_bytes=${m.map_bytes}\n")
+    out.push("${prefix}_freq_bytes=${m.freq_bytes}\n")
     out.push("${prefix}_other_bytes=${m.other_bytes}\n")
     out.push("${prefix}_total_bytes=${m.total_bytes}\n")
 }

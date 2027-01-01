@@ -197,9 +197,12 @@ enabled, structured events flow through `kb.logging`:
   `applied=`, `failed=` and `failed_keys=` plus metrics `state.tuning.preset`,
   `state.tuning.preset.<id>`, `state.tuning.reset`, `state.tuning.failed` and
   `state.tuning.change`.
-- `src=dictionary ev=dict.load` (debug) — `lang`, `gate=load`, entry/string/
-  code/index/bucket/total bytes and `elapsed_us` after a lazy dictionary load;
-  metric `dictionary.retained_bytes`.
+- `src=dictionary ev=dict.load` (debug) — `lang`, `gate=load`, result,
+  `freq_mode=weight_u8_lut|raw_counts`, `code_mode=u8|u16|none`, entries,
+  entry/word/code/mask/index/bucket/eligible/map/freq/other/total bytes,
+  `allocs_delta`, `heap_bytes_delta` and `elapsed_us` after a lazy dictionary
+  load; metrics `dictionary.retained_bytes` and `dictionary.load_ns`.
+  Failure logs `src=loading ev=resource.load_failed` with `reason=io|malformed`.
 - `src=context_lm ev=q6.load` (debug) — existing load fields plus
   `retained_bytes`, `vocab_bytes`, `unigram_bytes`, `bigram_bytes`,
   `trigram_bytes`, `id_width`, `cost_width` and `vocab_restarts` for the

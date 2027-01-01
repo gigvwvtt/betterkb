@@ -21,9 +21,10 @@ fn cmd_dict(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Env, std.sys.Stdio
         let found = d.lookup(word)
         match found {
             .Some(id) => {
-                let e = d.entries[id].clone()
+                let e = d.entries[id]
+                let text = d.entry_text(id)
                 let sp = match d.spelling_of(word) { .Some(s) => s, .None => "-" }
-                out("word: ${e.text}\ncount: ${e.count}\ncost: ${e.cost}\nrare: ${e.rare}\nspelling: ${sp}\nindex: ${id}\n")?
+                out("word: ${text}\ncount: ${d.entry_count(id)}\ncost: ${d.entry_cost(id)}\nrare: ${e.rare}\nspelling: ${sp}\nindex: ${id}\n")?
             }
             .None => out("not found: ${word}\n")?,
         }
@@ -74,16 +75,20 @@ fn cmd_next(args: Vec<str>, mut_i: u64, cfg: kb.logging.Config) -> u8 needs { st
             let d = kb.dictionary.load_file_with_alphabet(dcfg.0, dcfg.2, dcfg.1)?
             let s = ""
             let count: u64 = 0
-            for e in d.entries {
+            let i: u64 = 0
+            while i < d.entries.len() {
                 if count >= 3 {
                     break
                 }
-                if e.rare || e.user || kb.text.char_count(e.text) < 2 {
+                let e = d.entries[i]
+                if e.rare || e.user || e.len.to_u64() < 2 {
+                    i += 1
                     continue
                 }
-                s.push(e.text)
+                s.push(d.entry_text(i))
                 s.push("\n")
                 count += 1
+                i += 1
             }
             if s.is_empty() {
                 s.push("(no predictions)\n")

@@ -35,7 +35,7 @@ pub fn remove_user_word(mut k: Keyboard, word: str) -> bool {
 fn remove_automatic_dict_entry(mut d: kb.dictionary.Dict, lc: str) -> bool {
     match d.lookup(lc) {
         .Some(id) => {
-            if d.entries[id].user && d.entries[id].count < kb.dictionary.USER_MANUAL_WEIGHT {
+            if d.entries[id].user && d.entry_count(id) < kb.dictionary.USER_MANUAL_WEIGHT {
                 d.remove_user_word(id, lc, .None)
                 true
             } else {
@@ -49,7 +49,7 @@ fn remove_automatic_dict_entry(mut d: kb.dictionary.Dict, lc: str) -> bool {
 fn has_manual_dict_entry(k: Keyboard, lc: str) -> bool {
     match k.ru_dict.lookup(lc) {
         .Some(id) => {
-            if k.ru_dict.entries[id].user && k.ru_dict.entries[id].count >= kb.dictionary.USER_MANUAL_WEIGHT {
+            if k.ru_dict.entries[id].user && k.ru_dict.entry_count(id) >= kb.dictionary.USER_MANUAL_WEIGHT {
                 return true
             }
         }
@@ -57,7 +57,7 @@ fn has_manual_dict_entry(k: Keyboard, lc: str) -> bool {
     }
     match k.en_dict.lookup(lc) {
         .Some(id) => {
-            if k.en_dict.entries[id].user && k.en_dict.entries[id].count >= kb.dictionary.USER_MANUAL_WEIGHT {
+            if k.en_dict.entries[id].user && k.en_dict.entry_count(id) >= kb.dictionary.USER_MANUAL_WEIGHT {
                 return true
             }
         }
@@ -98,31 +98,39 @@ pub fn clear_learned_words(mut k: Keyboard) -> bool {
     for w in k.learned_words.items_view() {
         words.push(w.clone())
     }
-    for e in k.ru_dict.entries {
-        if e.user && e.count < kb.dictionary.USER_MANUAL_WEIGHT {
+    let ri: u64 = 0
+    while ri < k.ru_dict.entries.len() {
+        let e = k.ru_dict.entries[ri]
+        if e.user && k.ru_dict.entry_count(ri) < kb.dictionary.USER_MANUAL_WEIGHT {
+            let text = k.ru_dict.entry_text(ri)
             let found = false
             for w in words {
-                if w == e.text {
+                if w == text {
                     found = true
                 }
             }
             if !found {
-                words.push(e.text.clone())
+                words.push(text)
             }
         }
+        ri += 1
     }
-    for e in k.en_dict.entries {
-        if e.user && e.count < kb.dictionary.USER_MANUAL_WEIGHT {
+    let ei: u64 = 0
+    while ei < k.en_dict.entries.len() {
+        let e = k.en_dict.entries[ei]
+        if e.user && k.en_dict.entry_count(ei) < kb.dictionary.USER_MANUAL_WEIGHT {
+            let text = k.en_dict.entry_text(ei)
             let found = false
             for w in words {
-                if w == e.text {
+                if w == text {
                     found = true
                 }
             }
             if !found {
-                words.push(e.text.clone())
+                words.push(text)
             }
         }
+        ei += 1
     }
     let removed = false
     for w in words {

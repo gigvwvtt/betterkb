@@ -59,8 +59,9 @@ pkg/kb/
   package.blood
   text/        text, lang, accents
   layout/      layout, layout_builders; row_logic/{text,filters,ranking}
-  dictionary/  dictionary, word_index, dictionary_load, dictionary_suggest,
-               blocked, learn_guard, transfer
+  dictionary/  dictionary, storage, indexes, memory, word_index, parse,
+               load_store, load_lines, dictionary_load, dictionary_suggest,
+               edit_distance, blocked, learn_guard, transfer, yo_display
   nextword/    nextword, nextword_predict, nextword_learned, ngram_store,
                en_next
   context_lm/  tokenize, format, generate, runtime
@@ -193,11 +194,19 @@ shared-хэндлом на время операции; `std.Log` не хран�
   отложенного автозаучивания. `clipboard` и `preferences` изолируют историю
   буфера и настройки, темы и расширения.
 
-`pkg/kb/dictionary` разделён на типы и индексный доступ (`dictionary`),
-open-addressed индекс (`word_index`), загрузку частотных файлов
-(`dictionary_load`), edit distance, префиксные и fuzzy-подсказки
-(`dictionary_suggest`), блокировку (`blocked`), порог обучения
-(`learn_guard`) и JSON export/import на `std.json` (`transfer`).
+`pkg/kb/dictionary` разделён на типы и операции (`dictionary`), компактное
+хранение арены слов, кодов, частот и масок (`storage`), плоские CSR-индексы с
+пользовательским оверлеем (`indexes`), отчёт о памяти (`memory`),
+open-addressed индекс (`word_index`), парсер строк и публичную формулу веса
+(`parse`), накопление записей и LUT весов (`load_store`), быстрые строковые
+загрузчики (`load_lines`), оркестрацию загрузки и таблицу `ё`
+(`dictionary_load`), edit distance (`edit_distance`), префиксные и
+fuzzy-подсказки (`dictionary_suggest`), блокировку (`blocked`), порог обучения
+(`learn_guard`), `ё`-отображение (`yo_display`) и JSON export/import на
+`std.json` (`transfer`). Словарь хранит слова в общей байтовой арене, коды
+букв в `u8` (или `u16` для больших алфавитов), веса публичных файлов через
+LUT, а индексные гриды как плоские CSR-пары; поведение и golden-выводы
+сохранены.
 
 `pkg/kb/morphology` не имеет побочных эффектов: авторские правила RU/EN,
 парсер таблиц, компактные BKMS v1 hash-фильтры и no-op при отсутствии или
