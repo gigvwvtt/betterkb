@@ -191,6 +191,11 @@ public final class AndroidAudioGateway implements AudioGateway {
             toneCleanup = null;
         }
         AudioTrack track = activeBeep;
+        boolean hadTrack = track != null;
+        boolean hadTone = activeTone != null;
+        if (hadTrack || hadTone) {
+            telemetry.event("sound.release", "track=" + hadTrack + " tone=" + hadTone);
+        }
         activeBeep = null;
         if (track != null) {
             try {

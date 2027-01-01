@@ -212,7 +212,10 @@ public final class LogShareSheet {
         buttonsLp.topMargin = ui.dp(18f);
         MaterialButton cancel = ui.button(context.getString(R.string.variant_final_share_cancel),
                 SettingsUiKit.BUTTON_OUTLINED);
-        cancel.setOnClickListener(v -> dialog.dismiss());
+        cancel.setOnClickListener(v -> {
+            trace("share.cancel", "");
+            dialog.dismiss();
+        });
         LinearLayout.LayoutParams cancelLp = new LinearLayout.LayoutParams(0, ui.dp(50f), 0.85f);
         cancelLp.rightMargin = ui.dp(10f);
         buttons.addView(cancel, cancelLp);
@@ -225,6 +228,7 @@ public final class LogShareSheet {
             final String password = passphrase == null || passphrase.getText() == null
                     ? "" : passphrase.getText().toString();
             if (doEncrypt && password.trim().isEmpty()) {
+                trace("share.missing_pass", "encrypt=true");
                 Toast.makeText(activity.getApplicationContext(),
                         R.string.variant_final_share_missing_pass, Toast.LENGTH_LONG).show();
                 return;
@@ -237,6 +241,7 @@ public final class LogShareSheet {
             Toast.makeText(activity.getApplicationContext(),
                     R.string.variant_final_share_preparing, Toast.LENGTH_SHORT).show();
             trace("share.send", "redact=" + doRedact + " encrypt=" + doEncrypt);
+            final long prepareStarted = System.nanoTime();
             final Context appContext = activity.getApplicationContext() != null
                     ? activity.getApplicationContext() : activity;
             String metrics = "";
@@ -259,6 +264,8 @@ public final class LogShareSheet {
                     }
                     final DebugLogShare.Result prepared = result;
                     new Handler(Looper.getMainLooper()).post(() -> {
+                        telemetry.timed("share.prepare", "ok=" + (prepared != null && prepared.ok)
+                                + " encrypt=" + doEncrypt, prepareStarted);
                         if (prepared == null || !prepared.ok) {
                             String reason = prepared == null ? "prepare_failed" : prepared.error;
                             trace("share.error", "reason=" + reason);

@@ -454,7 +454,10 @@ public final class DictionaryController extends SettingsFeature {
                 if (dictTabsGuard > 0) return;
                 int pos = tab.getPosition();
                 int dir = pos > dictTab ? 1 : (pos < dictTab ? -1 : 0);
+                int from = dictTab;
                 dictTab = pos;
+                trace("dictionary.tab", "tab=" + pos + " from=" + from
+                        + " direction=" + dir + " source=tab_bar");
                 animateDictContent(dir);
                 refreshDictionaryAdapter(true);
             }
@@ -710,6 +713,7 @@ public final class DictionaryController extends SettingsFeature {
                 ? dictSearchEdit.getText().toString() : dictQuery;
         String word = DictionaryModel.normalize(raw);
         if (word.isEmpty()) {
+            trace("dictionary.add_result", "result=empty reason=empty_input");
             toast(getString(R.string.variant_final_dict_empty_input));
             return;
         }
@@ -717,6 +721,7 @@ public final class DictionaryController extends SettingsFeature {
                 word, engine.userWords(), engine.blockedWords(), engine.learnedWords());
         if (result == DictionaryModel.AddResult.NEW_WORD) {
             if (!engine.addWord(word)) {
+                trace("dictionary.add_failed", "reason=engine_rejected");
                 toast(getString(R.string.variant_final_dict_add_failed, word));
                 return;
             }
@@ -733,6 +738,7 @@ public final class DictionaryController extends SettingsFeature {
             return;
         }
         int targetTab = DictionaryModel.tabForResult(result);
+        trace("dictionary.add_result", "result=" + result.name() + " tab=" + targetTab);
         dictQuery = word;
         if (dictSearchEdit != null) {
             dictSearchEdit.setText(word);
@@ -752,7 +758,10 @@ public final class DictionaryController extends SettingsFeature {
     private void selectDictTab(int index) {
         int target = Math.max(0, Math.min(2, index));
         int dir = target > dictTab ? 1 : (target < dictTab ? -1 : 0);
+        int from = dictTab;
         dictTab = target;
+        trace("dictionary.tab", "tab=" + target + " from=" + from
+                + " direction=" + dir + " source=action");
         if (dictTabs != null) {
             dictTabsGuard++;
             TabLayout.Tab tab = dictTabs.getTabAt(dictTab);
@@ -765,7 +774,10 @@ public final class DictionaryController extends SettingsFeature {
     }
 
     private void selectDictTabInternal(int index, int direction) {
+        int from = dictTab;
         dictTab = Math.max(0, Math.min(2, index));
+        trace("dictionary.tab", "tab=" + dictTab + " from=" + from
+                + " direction=" + direction + " source=internal");
         if (dictTabs != null) {
             dictTabsGuard++;
             TabLayout.Tab tab = dictTabs.getTabAt(dictTab);
@@ -779,6 +791,7 @@ public final class DictionaryController extends SettingsFeature {
 
     private void refreshDictionaryAdapter(boolean scrollTop) {
         if (dictAdapter == null || engine == null) return;
+        long started = telemetry.startNanos();
         List<String> source;
         int headerRes;
         int emptyRes;
@@ -802,16 +815,23 @@ public final class DictionaryController extends SettingsFeature {
         }
         String query = DictionaryModel.normalize(dictQuery);
         List<String> lower = null;
+        boolean lowerCached = false;
         if (!query.isEmpty()) {
             if (dictLowerDirty || dictLowerTab != dictTab || dictLowerSize != source.size()) {
                 DictionaryModel.fillLower(source, dictLower);
                 dictLowerTab = dictTab;
                 dictLowerSize = source.size();
                 dictLowerDirty = false;
+            } else {
+                lowerCached = true;
             }
             lower = dictLower;
         }
         DictionaryModel.filterInto(source, lower, query, dictItems);
+        telemetry.timed("dictionary.filter", "tab=" + dictTab
+                + " query_len=" + query.length() + " shown=" + dictItems.size()
+                + " total=" + source.size() + " lower_cached=" + lowerCached
+                + " scroll_top=" + scrollTop, started);
         dictSizeSignature = dictSourceSignature();
         dictAdapter.setQuery(query);
         dictAdapter.notifyDataSetChanged();
@@ -844,6 +864,7 @@ public final class DictionaryController extends SettingsFeature {
 
     private void blockDictionaryWord(String word) {
         if (!engine.blockWord(word)) {
+            trace("dictionary.block_failed", "reason=engine_rejected");
             toast(getString(R.string.variant_final_dict_add_failed, word));
             return;
         }
@@ -860,6 +881,7 @@ public final class DictionaryController extends SettingsFeature {
 
     private void unblockDictionaryWord(String word) {
         if (!engine.unblockWord(word)) {
+            trace("dictionary.unblock_failed", "reason=engine_rejected");
             toast(getString(R.string.variant_final_dict_add_failed, word));
             return;
         }
@@ -875,6 +897,7 @@ public final class DictionaryController extends SettingsFeature {
     private void forgetDictionaryWord(String word) {
         boolean ok = dictTab == 2 ? engine.removeLearnedWord(word) : engine.removeWord(word);
         if (!ok) {
+            trace("dictionary.forget_failed", "tab=" + dictTab + " reason=engine_rejected");
             toast(getString(R.string.variant_final_dict_add_failed, word));
             return;
         }
@@ -899,6 +922,8 @@ public final class DictionaryController extends SettingsFeature {
                         toast(getString(R.string.variant_final_dict_forget_all_done));
                         refreshDictionaryTabs();
                         refreshDictionaryAdapter(true);
+                    } else {
+                        trace("dictionary.forget_all", "ok=false reason=engine_rejected");
                     }
                 });
     }
@@ -939,6 +964,7 @@ public final class DictionaryController extends SettingsFeature {
         if (!engine.isOpen() || currentScreen() != Screen.DICTIONARY || dictAdapter == null) return;
         String signature = dictSourceSignature();
         if (!signature.equals(dictSizeSignature)) {
+            trace("dictionary.focus_refresh", "signature=" + signature);
             refreshDictionaryTabs();
             refreshDictionaryAdapter(false);
         }

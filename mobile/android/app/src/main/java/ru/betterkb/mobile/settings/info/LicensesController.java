@@ -209,7 +209,11 @@ public final class LicensesController extends SettingsFeature {
         MaterialCardView card = ui.card();
         LinearLayout col = ui.column();
         col.setPadding(dp(16f), dp(14f), dp(16f), dp(16f));
-        TextView body = ui.body(readLicenseAsset(licenseAsset), 13f, palette.ink);
+        long started = telemetry.startNanos();
+        String licenseBody = readLicenseAsset(licenseAsset);
+        telemetry.timed("license.read", "asset=" + (licenseAsset == null ? "-" : licenseAsset)
+                + " chars=" + licenseBody.length(), started);
+        TextView body = ui.body(licenseBody, 13f, palette.ink);
         body.setLineSpacing(0f, 1.18f);
         body.setTextIsSelectable(true);
         Linkify.addLinks(body, Linkify.WEB_URLS);

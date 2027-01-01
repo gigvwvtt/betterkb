@@ -661,8 +661,9 @@ public final class AppearanceController extends SettingsFeature {
     private void onThemePicked(String themeKey, boolean system) {
         saveAppearanceThemeScroll();
         if (!selectTheme(themeKey, system)) return;
+        trace("appearance.theme_pick", "theme=" + themeKey + " system=" + system);
         saveScroll();
-        render();
+        render("appearance.theme");
     }
 
     private void applyFont(String file) {
@@ -672,7 +673,7 @@ public final class AppearanceController extends SettingsFeature {
         notifyService();
         trace("key.font", "file=" + normalized);
         saveScroll();
-        render();
+        render("appearance.font");
     }
 
     private String sizeCaption(int index) {
@@ -804,17 +805,20 @@ public final class AppearanceController extends SettingsFeature {
                 break;
             }
         }
-        Engine.Theme target = themes.get(((idx + delta) % themes.size()
-                + themes.size()) % themes.size());
+        int nextIdx = ((idx + delta) % themes.size() + themes.size()) % themes.size();
+        Engine.Theme target = themes.get(nextIdx);
+        trace("preview.theme_step", "delta=" + delta + " index=" + nextIdx
+                + " total=" + themes.size() + " theme=" + target.key);
         if (selectTheme(target.key, ThemeResolver.isSystem(target.key))) {
             saveScroll();
-            render();
+            render("preview.theme");
         }
     }
 
-    private void releaseKeyboard() {
+    public void releasePreviewKeyboard() {
         cancelAppearanceHeightAnimator();
         if (keyboardView != null) {
+            trace("keyboard.release", "");
             keyboardView.release();
             keyboardView = null;
         }
@@ -864,6 +868,7 @@ public final class AppearanceController extends SettingsFeature {
         appearanceKeyboardFrameHeight = start;
         final ValueAnimator animator = ValueAnimator.ofInt(start, target);
         appearanceHeightAnimator = animator;
+        trace("appearance.preview_height", "from=" + start + " to=" + target);
         animator.setDuration(ANIM_CARD_MS);
         animator.setInterpolator(new DecelerateInterpolator());
         animator.addUpdateListener(a -> {
@@ -904,7 +909,7 @@ public final class AppearanceController extends SettingsFeature {
 
     @Override
     public void onRenderCleanup() {
-        releaseKeyboard();
+        releasePreviewKeyboard();
         cancelAppearanceHeightAnimator();
         super.onRenderCleanup();
         appearanceBubbleView = null;
@@ -915,7 +920,7 @@ public final class AppearanceController extends SettingsFeature {
 
     @Override
     public void onDestroy() {
-        releaseKeyboard();
+        releasePreviewKeyboard();
         cancelAppearanceHeightAnimator();
         super.onDestroy();
     }

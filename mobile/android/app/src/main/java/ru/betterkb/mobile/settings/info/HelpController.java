@@ -182,6 +182,7 @@ public final class HelpController extends SettingsFeature {
             card.setOnClickListener(v -> {
                 boolean nowOpen = !Boolean.TRUE.equals(helpOpen.get(key));
                 helpOpen.put(key, nowOpen);
+                trace("help.toggle", "key=" + key + " open=" + nowOpen);
                 chev.animate().rotation(nowOpen ? 90f : 0f)
                         .setDuration(ANIM_FAST_MS).start();
                 animateViewVisibility(answer, nowOpen, true, ANIM_EXPAND_MS);

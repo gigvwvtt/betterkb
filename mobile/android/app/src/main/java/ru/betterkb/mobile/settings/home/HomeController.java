@@ -183,6 +183,8 @@ public final class HomeController extends SettingsFeature {
 
     private Runnable homeCollapseRunnable;
 
+    private String homeLastReadinessKey = "";
+
     private LinearLayout buildHome() {
         LinearLayout page = newPage();
         MaterialToolbar bar = ui.toolbar(getString(R.string.variant_final_home_title), null,
@@ -366,9 +368,14 @@ public final class HomeController extends SettingsFeature {
                 @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
                 @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
                 @Override public void afterTextChanged(Editable s) {
+                    boolean hadText = homeHasText;
                     homeTestText = s == null ? "" : s.toString();
                     homeHasText = !homeTestText.trim().isEmpty();
                     if (homeHasText) homeTested = true;
+                    if (hadText != homeHasText) {
+                        trace("home.test_input", "chars=" + homeTestText.length()
+                                + " has_text=" + homeHasText);
+                    }
                     styleStepBadge(homeStep3Badge, 3, homeHasText);
                     if (homeStep3Sub != null) {
                         homeStep3Sub.setText(getString(homeHasText
@@ -497,6 +504,14 @@ public final class HomeController extends SettingsFeature {
     private void updateHomeWarning(HomeReadiness.State state, boolean animate) {
         if (homeWarningLine == null || homeWarningText == null) return;
         HomeReadiness.Warning warning = HomeReadiness.warning(state);
+        String key = state.keyboardEnabled + "/" + state.keyboardSelected + "/"
+                + state.testTyped + "/" + warning.name();
+        if (!key.equals(homeLastReadinessKey)) {
+            homeLastReadinessKey = key;
+            trace("home.readiness", "enabled=" + state.keyboardEnabled
+                    + " selected=" + state.keyboardSelected + " typed=" + state.testTyped
+                    + " warning=" + warning.name());
+        }
         boolean show = warning != HomeReadiness.Warning.NONE;
         if (show) {
             int textRes = warning == HomeReadiness.Warning.KEYBOARD_DISABLED
@@ -987,6 +1002,8 @@ public final class HomeController extends SettingsFeature {
     private void populateHomeResults(LinearLayout container, String query) {
         container.removeAllViews();
         List<SearchEntry> results = findSearchResults(query);
+        trace("home.search", "query_len=" + (query == null ? 0 : query.trim().length())
+                + " results=" + results.size() + " shown=" + Math.min(results.size(), 24));
         TextView header = ui.heading(getString(R.string.variant_final_search_found, results.size()),
                 14f, palette.ink);
         LinearLayout.LayoutParams headerLp = new LinearLayout.LayoutParams(
@@ -1041,26 +1058,17 @@ public final class HomeController extends SettingsFeature {
         addCard(container, card, 0f);
     }
 
-    private CharSequence highlight(String text, String query, int baseColor, int accentColor) {
-        if (text == null) return "";
-        int[] range = SearchMatcher.range(text, query);
-        if (range == null) return text;
-        SpannableString span = new SpannableString(text);
-        span.setSpan(new ForegroundColorSpan(accentColor), range[0], range[1],
-                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        span.setSpan(new StyleSpan(Typeface.BOLD), range[0], range[1],
-                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        return span;
-    }
-
     private void openSearchEntry(SearchEntry entry) {
+        trace("home.search.open", "screen=" + (entry.screen == null ? "-" : entry.screen.name())
+                + " anchor=" + (entry.anchor == null ? "-" : entry.anchor));
         hideKeyboard(null);
         navigate(entry.screen, entry.anchor, true);
     }
 
     private void refreshHomeReadinessLater() {
         if (root == null) return;
-        root.postDelayed(() -> refreshHomeReadinessFromSystem(true), 450L);
+        mainHandler.removeCallbacks(refreshRunnable);
+        mainHandler.postDelayed(refreshRunnable, 450L);
     }
 
     private void refreshHomeReadinessFromSystem(boolean animate) {
@@ -1203,6 +1211,8 @@ public final class HomeController extends SettingsFeature {
 
     private SettingsSearchIndex searchIndex;
 
+    private final Runnable refreshRunnable = () -> refreshHomeReadinessFromSystem(true);
+
     @Override
     public void onStart() {
         ime.startObserving(() -> refreshHomeReadinessFromSystem(true));
@@ -1217,6 +1227,7 @@ public final class HomeController extends SettingsFeature {
     @Override
     public void onRenderCleanup() {
         cancelHomeCollapse();
+        mainHandler.removeCallbacks(refreshRunnable);
         super.onRenderCleanup();
         homeNormalContainer = null;
         homeResultsContainer = null;
@@ -1233,6 +1244,7 @@ public final class HomeController extends SettingsFeature {
         homeChecklistCollapsed = false;
         homeChecklistAnimating = false;
         homeWarningShown = false;
+        homeLastReadinessKey = "";
     }
 
     @Override

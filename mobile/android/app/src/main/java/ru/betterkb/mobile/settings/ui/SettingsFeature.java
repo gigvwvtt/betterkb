@@ -42,9 +42,11 @@ import ru.betterkb.mobile.settings.core.PrefsGateway;
 import ru.betterkb.mobile.settings.core.Screen;
 import ru.betterkb.mobile.settings.core.SettingsDependencies;
 import ru.betterkb.mobile.settings.core.SettingsHost;
+import ru.betterkb.mobile.settings.TuningSettings;
 import ru.betterkb.mobile.settings.core.SettingsTelemetry;
 import ru.betterkb.mobile.settings.theme.SettingsPalette;
 import ru.betterkb.mobile.settings.theme.ThemeController;
+import ru.betterkb.mobile.settings.home.SearchMatcher;
 
 /** Base contract and shared UI helpers for a focused settings page controller. */
 public abstract class SettingsFeature {
@@ -384,6 +386,31 @@ public abstract class SettingsFeature {
         this.scrollView = scroll;
         this.content = inner;
         return page;
+    }
+
+    protected String combinedPresetId() {
+        String boolPreset = TuningSettings.detectPreset(engine.settings());
+        String calibrationPreset = engine.tuningPreset();
+        if (boolPreset != null && boolPreset.equals(calibrationPreset)) return boolPreset;
+        return null;
+    }
+
+    protected String presetName(String id) {
+        if (TuningSettings.PRESET_STRICT.equals(id)) return getString(R.string.variant_final_preset_strict);
+        if (TuningSettings.PRESET_RELAXED.equals(id)) return getString(R.string.variant_final_preset_relaxed);
+        return getString(R.string.variant_final_preset_balanced);
+    }
+
+    protected CharSequence highlight(String text, String query, int baseColor, int accentColor) {
+        if (text == null) return "";
+        int[] range = SearchMatcher.range(text, query);
+        if (range == null) return text;
+        android.text.SpannableString span = new android.text.SpannableString(text);
+        span.setSpan(new android.text.style.ForegroundColorSpan(accentColor), range[0], range[1],
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        span.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD),
+                range[0], range[1], android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return span;
     }
 
     protected void addSection(LinearLayout parent, String title) {

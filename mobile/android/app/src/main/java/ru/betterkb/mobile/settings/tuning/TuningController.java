@@ -148,19 +148,6 @@ public final class TuningController extends SettingsFeature {
         TextView badge;
     }
 
-    private String combinedPresetId() {
-        String boolPreset = TuningSettings.detectPreset(engine.settings());
-        String calibrationPreset = engine.tuningPreset();
-        if (boolPreset != null && boolPreset.equals(calibrationPreset)) return boolPreset;
-        return null;
-    }
-
-    private String presetName(String id) {
-        if (TuningSettings.PRESET_STRICT.equals(id)) return getString(R.string.variant_final_preset_strict);
-        if (TuningSettings.PRESET_RELAXED.equals(id)) return getString(R.string.variant_final_preset_relaxed);
-        return getString(R.string.variant_final_preset_balanced);
-    }
-
     private int presetDescRes(String id) {
         if (TuningSettings.PRESET_STRICT.equals(id)) return R.string.variant_final_preset_strict_desc;
         if (TuningSettings.PRESET_RELAXED.equals(id)) return R.string.variant_final_preset_relaxed_desc;
@@ -207,8 +194,7 @@ public final class TuningController extends SettingsFeature {
         content.addView(presetCustomNote);
 
         addTextToggleGroup(R.string.variant_final_text_group_corrections,
-                new String[]{"auto_correct", "autocorrect_after_punctuation", "typo_guard",
-                        "backspace_undo_autocorrection"},
+                TuningToggleGroups.CORRECTIONS,
                 new int[]{R.string.variant_final_toggle_auto_correct,
                         R.string.variant_final_toggle_autocorrect_after_punctuation,
                         R.string.variant_final_toggle_typo_guard,
@@ -218,8 +204,7 @@ public final class TuningController extends SettingsFeature {
                         R.string.variant_final_toggle_typo_guard_sub,
                         R.string.variant_final_toggle_backspace_undo_autocorrection_sub});
         addTextToggleGroup(R.string.variant_final_text_group_spaces,
-                new String[]{"smart_space", "doubleSpaceTapAddsPunctuation",
-                        "multipleSpaceTapAddsPunctuation", "autoCapsBox"},
+                TuningToggleGroups.SPACES,
                 new int[]{R.string.variant_final_toggle_smart_space,
                         R.string.variant_final_toggle_doubleSpaceTapAddsPunctuation,
                         R.string.variant_final_toggle_multipleSpaceTapAddsPunctuation,
@@ -229,8 +214,7 @@ public final class TuningController extends SettingsFeature {
                         R.string.variant_final_toggle_multipleSpaceTapAddsPunctuation_sub,
                         R.string.variant_final_toggle_autoCapsBox_sub});
         addTextToggleGroup(R.string.variant_final_text_group_hints,
-                new String[]{"next_word_predictions", "context_model", "emoji_suggestions",
-                        "auto_learn", "auto_yo"},
+                TuningToggleGroups.HINTS,
                 new int[]{R.string.variant_final_toggle_next_word_predictions,
                         R.string.variant_final_toggle_context_model,
                         R.string.variant_final_toggle_emoji_suggestions,
@@ -242,7 +226,7 @@ public final class TuningController extends SettingsFeature {
                         R.string.variant_final_toggle_auto_learn_sub,
                         R.string.variant_final_toggle_auto_yo_sub});
         addTextToggleGroup(R.string.variant_final_text_group_privacy,
-                new String[]{"incognito"},
+                TuningToggleGroups.PRIVACY,
                 new int[]{R.string.variant_final_toggle_incognito},
                 new int[]{R.string.variant_final_toggle_incognito_sub});
 
@@ -352,9 +336,10 @@ public final class TuningController extends SettingsFeature {
     }
 
     private void applyPreset(String id) {
+        long started = telemetry.startNanos();
         TuningSettings.ApplyResult result = engine.applyTuningPreset(id);
         engine.flushState();
-        logTuningApply(id, result);
+        logTuningApply(id, result, started);
         notifyService();
         if (result.unknown) {
             toast(getString(R.string.variant_final_preset_unknown, id));
@@ -365,7 +350,7 @@ public final class TuningController extends SettingsFeature {
             toast(getString(R.string.variant_final_preset_applied, presetName(id)));
         }
         saveScroll();
-        render();
+        render("tuning.preset");
     }
 
     private LinearLayout buildPrecision() {
@@ -429,7 +414,7 @@ public final class TuningController extends SettingsFeature {
         MaterialCardView rare = ui.card();
         LinearLayout rareList = ui.column();
         rareList.setPadding(0, dp(4f), 0, dp(4f));
-        addEngineSwitch(rareList, "record_gestures",
+        addEngineSwitch(rareList, TuningToggleGroups.PRECISION[0],
                 R.string.variant_final_dev_record_gestures,
                 R.string.variant_final_dev_record_gestures_sub, false, false, true);
         rare.addView(rareList, new FrameLayout.LayoutParams(
@@ -466,9 +451,10 @@ public final class TuningController extends SettingsFeature {
     }
 
     private void resetTuningBackend() {
+        long started = telemetry.startNanos();
         TuningSettings.ApplyResult result = engine.resetTuning();
         engine.flushState();
-        logTuningApply(null, result);
+        logTuningApply(null, result, started);
         notifyService();
         if (!result.failed.isEmpty()) {
             toast(getString(R.string.variant_final_reset_failed,
@@ -477,14 +463,15 @@ public final class TuningController extends SettingsFeature {
             toast(getString(R.string.variant_final_reset_done));
         }
         saveScroll();
-        render();
+        render("tuning.reset");
     }
 
-    private void logTuningApply(String presetId, TuningSettings.ApplyResult result) {
+    private void logTuningApply(String presetId, TuningSettings.ApplyResult result,
+            long started) {
         String fields = "ok=" + result.ok() + " unknown=" + result.unknown
                 + " applied=" + result.applied.size() + " failed=" + result.failed.size()
                 + (presetId != null ? " id=" + presetId : "");
-        trace(presetId != null ? "tuning.preset" : "tuning.reset", fields);
+        telemetry.timed(presetId != null ? "tuning.preset" : "tuning.reset", fields, started);
     }
 
     private int countModifiedParams(List<TuningParam> catalog) {
@@ -846,6 +833,7 @@ public final class TuningController extends SettingsFeature {
 
     private void showParamEditor(TuningParam param) {
         double initial = tuningValueOr(param.key, param.defaultValue);
+        trace("tuning.editor.open", "key=" + param.key);
         BottomSheetDialog dialog = new BottomSheetDialog(ctx);
         activeSheet = dialog;
         LinearLayout content = ui.column();
@@ -961,9 +949,10 @@ public final class TuningController extends SettingsFeature {
         });
         dialog.setOnDismissListener(d -> {
             if (activeSheet == dialog) activeSheet = null;
+            trace("tuning.editor.close", "key=" + param.key + " changed=" + changed[0]);
             if (changed[0]) {
                 saveScroll();
-                render();
+                render("tuning.param");
             }
         });
         dialog.show();

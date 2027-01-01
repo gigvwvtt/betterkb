@@ -141,6 +141,8 @@ public final class DeveloperController extends SettingsFeature {
 
     private String lastProfileSwitchSummary;
 
+    private long profileSwitchStartNanos;
+
     private LinearLayout buildDeveloper() {
         LinearLayout page = standardPage(R.string.variant_final_dev_title_long, 0);
         LinearLayout intro = ui.column();
@@ -427,6 +429,7 @@ public final class DeveloperController extends SettingsFeature {
         DataProfile.Resolution current = EngineHolder.activeResolution(ctx);
         String persisted = DataProfile.persistedRequested(ctx);
         if (requested.equals(current.active) && requested.equals(persisted)) {
+            trace("profile.same", "requested=" + requested);
             toast(getString(R.string.variant_final_dev_profile_same));
             return;
         }
@@ -437,6 +440,7 @@ public final class DeveloperController extends SettingsFeature {
         lastProfileSwitchResolution = null;
         lastProfileSwitchRequested = requested;
         showProfileSwitchOverlay(requested);
+        profileSwitchStartNanos = telemetry.startNanos();
         DataProfile.Resolution target;
         try {
             target = EngineHolder.switchProfile(ctx, requested);
@@ -462,9 +466,9 @@ public final class DeveloperController extends SettingsFeature {
                 syncStoredTheme();
                 lastProfileSwitchResolution = target;
                 lastProfileSwitchSummary = profileSwitchSummary(target, e);
-                trace("profile.ready", "requested=" + requested + " active=" + target.active
-                        + " fallback=" + target.fallback + " words="
-                        + e.userWords().size());
+                telemetry.timed("profile.ready", "requested=" + requested
+                        + " active=" + target.active + " fallback=" + target.fallback
+                        + " words=" + e.userWords().size(), profileSwitchStartNanos);
                 render();
             } else {
                 clearEngine();
@@ -472,8 +476,9 @@ public final class DeveloperController extends SettingsFeature {
                 resetNavigationToHome();
                 lastProfileSwitchSummary = null;
                 lastProfileSwitchResolution = null;
-                trace("profile.failed", "requested=" + requested + " active=" + target.active
-                        + " reason=engine_load");
+                telemetry.timed("profile.failed", "requested=" + requested
+                        + " active=" + target.active + " reason=engine_load",
+                        profileSwitchStartNanos);
                 toast(getString(R.string.variant_final_profile_switch_failed,
                         profileLabel(requested)));
                 render();

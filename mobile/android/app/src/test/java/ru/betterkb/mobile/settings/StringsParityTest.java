@@ -1,4 +1,4 @@
-package ru.betterkb.mobile.settings.variant;
+package ru.betterkb.mobile.settings;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -19,7 +19,7 @@ import java.util.regex.Pattern;
 
 import javax.xml.parsers.DocumentBuilderFactory;
 
-public class VariantFinalStringsParityTest {
+public class StringsParityTest {
     private static final Pattern FORMAT = Pattern.compile("%(\\d+)\\$[sdfl]");
 
     @Test

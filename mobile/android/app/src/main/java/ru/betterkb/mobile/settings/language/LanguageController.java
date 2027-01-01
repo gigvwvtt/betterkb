@@ -357,6 +357,7 @@ public final class LanguageController extends SettingsFeature {
     private void selectLanguage(String code) {
         String previous = engine.lang();
         if (!engine.setLanguage(code)) {
+            trace("language.select_failed", "code=" + code + " reason=engine_rejected");
             toast(getString(R.string.variant_final_lang_change_failed, code));
             return;
         }

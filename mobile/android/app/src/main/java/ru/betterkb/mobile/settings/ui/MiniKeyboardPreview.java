@@ -14,11 +14,28 @@ import ru.betterkb.mobile.theme.ThemeRoles;
 
 /** Small unlabeled keycap illustration used on theme cards and the home preview. */
 public final class MiniKeyboardPreview extends View {
+    private static final float[] ROW3_WEIGHTS = {1.25f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1.25f};
+    private static final float[] ROW4_WEIGHTS = {1.25f, 1f, 4.2f, 1.25f};
+
     private Engine.Theme theme;
+    private final Engine.Theme fallbackTheme = new Engine.Theme();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
     private final float density;
     private final boolean showLabels;
+    private final int[] row3Colors = new int[9];
+    private final int[] row4Colors = new int[4];
+    private int surface;
+    private int keyBg;
+    private int keyFg;
+    private int buttonBg;
+    private int spaceBg;
+    private int actionBg;
+    private int actionFg;
+    private String colorSignature = "";
+    private Shader gradientShader;
+    private int shaderWidth;
+    private int shaderHeight;
 
     public MiniKeyboardPreview(Context context, Engine.Theme theme, boolean showLabels) {
         super(context);
@@ -30,7 +47,38 @@ public final class MiniKeyboardPreview extends View {
 
     public void setTheme(Engine.Theme next) {
         this.theme = next;
+        colorSignature = "";
+        gradientShader = null;
         invalidate();
+    }
+
+    private void ensureColors(Engine.Theme t) {
+        String signature = t.dark + ":" + t.companionIsDark + ":" + t.bg1 + ":" + t.bg2 + ":"
+                + t.keyBg + ":" + t.keyFg + ":" + t.buttonBg + ":" + t.spaceBg + ":"
+                + t.actionBg + ":" + t.actionFg;
+        if (signature.equals(colorSignature)) return;
+        colorSignature = signature;
+        gradientShader = null;
+        boolean dark = ThemeRoles.isDarkSurface(t.bg1, t.dark, t.companionIsDark);
+        surface = ThemeRoles.surfaceColor(t.bg1, t.bg2, dark);
+        keyFg = ThemeRoles.readable(surface, t.keyFg, ThemeRoles.contrastInk(surface));
+        keyBg = ThemeRoles.resolvedFill(t.keyBg, surface,
+                ThemeRoles.keycapFallback(surface, t.keyFg, dark));
+        buttonBg = ThemeRoles.resolvedFill(t.buttonBg, surface,
+                ThemeRoles.buttonFallback(surface, t.keyFg, dark));
+        spaceBg = ThemeRoles.resolvedFill(t.spaceBg, surface,
+                ThemeRoles.spaceFallback(surface, t.keyFg, dark));
+        actionBg = ThemeRoles.resolvedFill(t.actionBg, surface,
+                ThemeRoles.keycapFallback(surface, t.keyFg, dark));
+        actionFg = ThemeRoles.readable(actionBg, t.actionFg,
+                ThemeRoles.contrastInk(actionBg));
+        row3Colors[0] = buttonBg;
+        row3Colors[8] = buttonBg;
+        for (int i = 1; i < 8; i++) row3Colors[i] = keyBg;
+        row4Colors[0] = buttonBg;
+        row4Colors[1] = buttonBg;
+        row4Colors[2] = spaceBg;
+        row4Colors[3] = actionBg;
     }
 
     @Override
@@ -38,29 +86,21 @@ public final class MiniKeyboardPreview extends View {
         int width = getWidth();
         int height = getHeight();
         if (width <= 0 || height <= 0) return;
-        Engine.Theme t = theme == null ? new Engine.Theme() : theme;
-        boolean dark = ThemeRoles.isDarkSurface(t.bg1, t.dark, t.companionIsDark);
-        int surface = ThemeRoles.surfaceColor(t.bg1, t.bg2, dark);
-        int keyFg = ThemeRoles.readable(surface, t.keyFg, ThemeRoles.contrastInk(surface));
-        int keyBg = ThemeRoles.resolvedFill(t.keyBg, surface,
-                ThemeRoles.keycapFallback(surface, t.keyFg, dark));
-        int buttonBg = ThemeRoles.resolvedFill(t.buttonBg, surface,
-                ThemeRoles.buttonFallback(surface, t.keyFg, dark));
-        int spaceBg = ThemeRoles.resolvedFill(t.spaceBg, surface,
-                ThemeRoles.spaceFallback(surface, t.keyFg, dark));
-        int actionBg = ThemeRoles.resolvedFill(t.actionBg, surface,
-                ThemeRoles.keycapFallback(surface, t.keyFg, dark));
-        int actionFg = ThemeRoles.readable(actionBg, t.actionFg,
-                ThemeRoles.contrastInk(actionBg));
-
+        Engine.Theme t = theme == null ? fallbackTheme : theme;
+        ensureColors(t);
         float radius = 16f * density;
         paint.setShader(null);
         paint.setColor(surface);
         rect.set(0, 0, width, height);
         canvas.drawRoundRect(rect, radius, radius, paint);
         if (t.bg2 != t.bg1 && t.bg2 != 0) {
-            paint.setShader(new LinearGradient(0, 0, width, height, t.bg1, t.bg2,
-                    Shader.TileMode.CLAMP));
+            if (gradientShader == null || shaderWidth != width || shaderHeight != height) {
+                gradientShader = new LinearGradient(0, 0, width, height, t.bg1, t.bg2,
+                        Shader.TileMode.CLAMP);
+                shaderWidth = width;
+                shaderHeight = height;
+            }
+            paint.setShader(gradientShader);
             canvas.drawRoundRect(rect, radius, radius, paint);
             paint.setShader(null);
         }
@@ -76,12 +116,6 @@ public final class MiniKeyboardPreview extends View {
         float usableW = width - padX * 2f;
         float keyRadius = Math.min(5f * density, rowH * 0.28f);
 
-        int[] row1 = {10};
-        int[] row2 = {9};
-        int[] row3 = {1, 7, 1};
-        int[] row4 = {1, 1, 4, 1};
-        float[] row4Weights = {1.25f, 1f, 4.2f, 1.25f};
-
         for (int row = 0; row < rows; row++) {
             float top = padTop + row * (rowH + rowGap);
             if (row == 0) {
@@ -91,12 +125,10 @@ public final class MiniKeyboardPreview extends View {
                         rowH, gap, keyRadius, 9, keyBg);
             } else if (row == 2) {
                 drawWeighted(canvas, padX, top, usableW, rowH, gap, keyRadius,
-                        new float[]{1.25f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1.25f},
-                        new int[]{buttonBg, keyBg, keyBg, keyBg, keyBg, keyBg, keyBg, keyBg, buttonBg});
+                        ROW3_WEIGHTS, row3Colors);
             } else {
                 drawWeighted(canvas, padX, top, usableW, rowH, gap, keyRadius,
-                        row4Weights,
-                        new int[]{buttonBg, buttonBg, spaceBg, actionBg});
+                        ROW4_WEIGHTS, row4Colors);
             }
         }
         if (showLabels) {

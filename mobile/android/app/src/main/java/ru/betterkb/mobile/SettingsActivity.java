@@ -64,6 +64,7 @@ import ru.betterkb.mobile.settings.sound.SoundController;
 import ru.betterkb.mobile.settings.theme.SettingsPalette;
 import ru.betterkb.mobile.settings.theme.ThemeController;
 import ru.betterkb.mobile.settings.tuning.TuningController;
+import ru.betterkb.mobile.ui.EdgeToEdge;
 import ru.betterkb.mobile.settings.ui.SettingsFeature;
 import ru.betterkb.mobile.settings.ui.SettingsUiKit;
 
@@ -669,7 +670,7 @@ public class SettingsActivity extends AppCompatActivity implements SettingsHost 
 
     @Override
     public void releaseKeyboard() {
-        appearance.releaseKeyboard();
+        appearance.releasePreviewKeyboard();
     }
 
     @Override

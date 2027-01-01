@@ -153,6 +153,8 @@ public final class QuickActionsController extends SettingsFeature {
 
     private boolean quickDropHover;
 
+    private final int[] quickDragTmp = new int[2];
+
     private final List<String> quickActive = new ArrayList<>();
 
     private final List<String> quickHidden = new ArrayList<>();
@@ -448,9 +450,8 @@ public final class QuickActionsController extends SettingsFeature {
             int gap = count;
             for (int i = 0; i < quickActiveContainer.getChildCount() && i < count; i++) {
                 View child = quickActiveContainer.getChildAt(i);
-                int[] loc = new int[2];
-                child.getLocationOnScreen(loc);
-                if (rawY < loc[1] + child.getHeight() / 2f) {
+                child.getLocationOnScreen(quickDragTmp);
+                if (rawY < quickDragTmp[1] + child.getHeight() / 2f) {
                     gap = i;
                     break;
                 }
@@ -470,6 +471,9 @@ public final class QuickActionsController extends SettingsFeature {
         int from = quickDragFromIndex;
         int target = quickDragTargetIndex;
         boolean over = commit && isOverQuickDropZone(rawY);
+        trace("quick.drag.end", "action=" + (action == null ? "-" : action)
+                + " from=" + from + " target=" + target + " commit=" + commit
+                + " over_drop=" + over);
         cleanupQuickDrag();
         if (!commit || action == null) return;
         if (over) {
@@ -778,6 +782,7 @@ public final class QuickActionsController extends SettingsFeature {
             });
             shown.setOnDismissListener(d -> {
                 if (activeSheet == shown) activeSheet = null;
+                trace("quick.preview.close", "action=" + action);
             });
             activeSheet = shown;
             shown.show();

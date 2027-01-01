@@ -1,42 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="SettingsTheme" parent="Theme.Material3.Dark.NoActionBar">
-        <item name="colorPrimary">#60A5FA</item>
-        <item name="colorOnPrimary">#111827</item>
-        <item name="colorPrimaryContainer">#2C3A50</item>
-        <item name="colorOnPrimaryContainer">#E5EDF8</item>
-        <item name="colorSecondary">#60A5FA</item>
-        <item name="colorOnSecondary">#111827</item>
-        <item name="colorSecondaryContainer">#202B3D</item>
-        <item name="colorOnSecondaryContainer">#E5EDF8</item>
-        <item name="colorTertiary">#60A5FA</item>
-        <item name="colorOnTertiary">#111827</item>
-        <item name="colorSurface">#111827</item>
-        <item name="colorOnSurface">#E5EDF8</item>
-        <item name="colorSurfaceVariant">#202B3D</item>
-        <item name="colorOnSurfaceVariant">#9FB0C7</item>
-        <item name="colorOutline">#9FB0C7</item>
-        <item name="colorOutlineVariant">#2C3A50</item>
-        <item name="colorSurfaceContainerLowest">#111827</item>
-        <item name="colorSurfaceContainerLow">#111827</item>
-        <item name="colorSurfaceContainer">#172033</item>
-        <item name="colorSurfaceContainerHigh">#202B3D</item>
-        <item name="colorSurfaceContainerHighest">#2C3A50</item>
-        <item name="colorControlActivated">#60A5FA</item>
-        <item name="colorControlNormal">#9FB0C7</item>
-        <item name="colorAccent">#60A5FA</item>
-        <item name="android:colorBackground">#111827</item>
-        <item name="android:colorBackgroundFloating">#172033</item>
-        <item name="android:textColorPrimary">#E5EDF8</item>
-        <item name="android:textColorSecondary">#9FB0C7</item>
-        <item name="android:textColorHint">#9FB0C7</item>
-        <item name="android:windowBackground">#111827</item>
-        <item name="android:statusBarColor">#111827</item>
-        <item name="android:navigationBarColor">#111827</item>
-        <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowLightNavigationBar">false</item>
-    </style>
-
     <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">#0B1220</item>
         <item name="android:colorAccent">#60A5FA</item>

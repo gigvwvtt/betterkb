@@ -164,8 +164,7 @@ public final class GesturesController extends SettingsFeature {
         MaterialCardView group = ui.card();
         LinearLayout list = ui.column();
         list.setPadding(0, dp(4f), 0, dp(4f));
-        String[] keys = {"swipe_typing", "swipeLeft", "swipeRightToAddSpace",
-                "holdSwipeDelete", "slide_modifiers"};
+        String[] keys = TuningToggleGroups.GESTURES;
         int[] titles = {R.string.variant_final_gesture_swipe_typing,
                 R.string.variant_final_gesture_swipe_left,
                 R.string.variant_final_gesture_swipe_right,
