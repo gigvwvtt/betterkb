@@ -98,19 +98,19 @@ priv fn parse_word_token(d: Dict, move raw: str) -> Option<(str, u64, bool, i64,
     .Some((out, n, true, first, second, last, pres, rep))
 }
 
-priv fn separator_index(line: view str) -> Option<u64> {
-    let a: Option<u64> = line.find(" ")
-    let b: Option<u64> = line.find("\t")
-    match a {
-        .Some(av) => match b {
-            .Some(bv) => if av < bv {
-                .Some(av)
-            } else {
-                .Some(bv)
-            },
-            .None => .Some(av),
-        },
-        .None => b,
+priv fn separator_index(line: view str) -> u64 {
+    let a = line.find(" ") ?? 0
+    let b = line.find("\t") ?? 0
+    if a == 0 {
+        return b
+    }
+    if b == 0 {
+        return a
+    }
+    if a < b {
+        a
+    } else {
+        b
     }
 }
 
@@ -119,10 +119,7 @@ priv fn parse_trimmed(d: Dict, s: view str) -> Option<(str, u64, Option<str>, u6
     if s.is_empty() || s.starts_with("#") {
         return .None
     }
-    let space = match separator_index(s) {
-        .Some(v) => v,
-        .None => return .None,
-    }
+    let space = separator_index(s)
     if space == 0 {
         return .None
     }
@@ -481,10 +478,7 @@ priv fn load_line_fast(mut d: Dict, line: view str, order: u64, script_mode: u64
     if line.is_empty() || line.starts_with("#") {
         return
     }
-    let sp = match separator_index(line) {
-        .Some(v) => v,
-        .None => return,
-    }
+    let sp = separator_index(line)
     if sp == 0 {
         return
     }
