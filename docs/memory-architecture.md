@@ -236,6 +236,31 @@ with 1,024 vocab and 4,096 bigram/trigram caps, reporting `allocs`,
 the scenario as optional for older baseline binaries and publishes it in the
 manual `bench.yml` memory table.
 
+## CI bench evidence
+
+Manual `bench.yml` run 53165712624 (`suite=engine`, `repeats=3`, `warmup=1`,
+`compare_ref=dev`) on commit `673da8d` measured, on the same GitHub runner:
+
+| Scenario | Metric | Current | Baseline `dev` |
+|---|---|---:|---:|
+| `q6_load_ru` | heap allocs/iter | 58,972 | 59,040 |
+| `q6_load_ru` | heap bytes/iter | 25,550,351 | 36,439,729 |
+| `q6_load_ru` | RSS after | 103,030,784 | 137,388,032 |
+| `q6_load_en` | heap allocs/iter | 50,052 | 50,118 |
+| `q6_load_en` | heap bytes/iter | 16,768,170 | 28,037,488 |
+| `dictionary_load_ru` | heap allocs / heap bytes / RSS | 134,034 / 45,029,096 / 114,311,168 | memory fields absent in baseline |
+| `dictionary_load_en` | heap allocs / heap bytes / RSS | 5,547 / 24,547,622 / 114,315,264 | memory fields absent in baseline |
+| `gen_ngrams_slice` | median ms / allocs / heap bytes / RSS | 17.42 / 8,113 / 2,375,224 / 103,096,320 | scenario absent (optional) |
+
+The `q6_load` rows show 34,357,248 B (about 32.8 MiB) lower process RSS after
+the same harness loads the engine, and 10.9 MB / 11.3 MB less cumulative heap
+churn for RU/EN Q6 loads. Timing trend reported `ok` for all existing rows;
+`dictionary_load_ru` median fell from 61.52 ms to 52.20 ms and
+`dictionary_load_en` from 20.83 ms to 19.94 ms. `gen_ngrams_slice` establishes
+the bounded generator baseline for future streaming-generator before/after
+comparisons. These are CI runner measurements; the Android device comparison
+remains a separate check with an installed debug APK.
+
 ## Verification gates
 
 - `blood check`, `blood test`, and `blood lint` run in GitHub Actions CI.
