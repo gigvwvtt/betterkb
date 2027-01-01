@@ -200,7 +200,7 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
     private final Runnable dictFilterRunnable = new Runnable() {
         @Override public void run() {
             dictFilterPending = false;
-            if (dictAdapter != null) refreshDictionaryAdapter();
+            if (dictAdapter != null) refreshDictionaryAdapter(true);
         }
     };
 
@@ -1364,7 +1364,7 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
             view.setVisibility(show ? View.VISIBLE : View.GONE);
             return;
         }
-        ViewGroup parentView = view.getParent() instanceof View
+        View parentView = view.getParent() instanceof View
                 ? (View) view.getParent() : null;
         int width = parentView != null && parentView.getWidth() > 0
                 ? parentView.getWidth() : root.getWidth();
@@ -1523,7 +1523,6 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
         parent.addView(lookTile, lookLp);
 
         LinearLayout tileRow = ui.row();
-        tileRow.setAlignmentMode(LinearLayout.ALIGN_BOUNDS);
         LinearLayout.LayoutParams tileRowLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tileRowLp.topMargin = dp(10f);
