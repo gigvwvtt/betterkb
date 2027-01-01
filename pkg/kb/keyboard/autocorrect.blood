@@ -165,7 +165,7 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
                     }
                     .None => {}
                 }
-                let cal_reason = if margin_rejected { .RivalMargin } else { .Acceptable }
+                let cal_reason: KeepReason = if margin_rejected { .RivalMargin } else { .Acceptable }
                 log_calibration_decision(mut k, typed, top, runner_word, runner_conf, has_runner, final_best is .Some(_), cal_reason)
             }
             .None => {}
