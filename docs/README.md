@@ -1,42 +1,67 @@
 # Документация betterkb
 
-Полный набор инструкций по сборке, установке, использованию и разработке проекта.
+Полный набор инструкций по сборке, использованию, данным, моделям и
+разработке проекта. Публичная документация описывает только открытое ядро
+betterkb и данные с разрешительными лицензиями.
 
-## Руководства
-
-| Документ | О чём |
-|---|---|
-| [build.md](build.md) | Сборка desktop-версии (CLI/REPL) и Android APK: требования, `mobile/build.ps1`, ручная сборка, release/debug, подпись, проверка и очистка |
-| [android.md](android.md) | Android-приложение: установка APK, включение IME-клавиатуры, использование, жесты, отладка через adb, архитектура и ограничения |
-| [android-architecture.md](android-architecture.md) | Карта Android-слоя: потоки, быстрый путь JNI, экраны, ключевые классы, тесты и CI |
-| [android-public-data.md](android-public-data.md) | Публичные данные в APK, debug-профили public/private, экран лицензий, adb-инструкции и debug-логи |
-| [usage.md](usage.md) | Использование CLI и интерактивного REPL: все команды, примеры, каталог данных |
-| [development.md](development.md) | Структура репозитория, архитектура движка, автотесты, работа с данными, Python-инструменты, чек-лист изменений |
-| [backend-architecture.md](backend-architecture.md) | Карта backend-модулей Blood: точки входа, ответственность папок и правила расширения |
-| [troubleshooting.md](troubleshooting.md) | Частые ошибки и способы их решения |
-| [blood-update.md](blood-update.md) | Обновление тулчейна Blood 0.0.30, матрица совместимости и аудит дублирования со stdlib |
-
-## Справочные материалы
+## Обзор и разработка
 
 | Документ | О чём |
 |---|---|
-| [../README.md](../README.md) | Обзор проекта, быстрый старт, состав пакетов, лицензии данных |
+| [../README.md](../README.md) | Обзор проекта, быстрый старт, карта пакетов и лицензии |
+| [build.md](build.md) | Сборка desktop-версии и Android APK: требования, staging публичных данных, debug/release, подпись, проверка, очистка |
+| [development.md](development.md) | Структура репозитория, тесты, инструменты, работа с публичными данными и CI |
+| [backend-architecture.md](backend-architecture.md) | Карта Blood-пакетов, поток данных, логирование, точки расширения и проверки |
+| [android-architecture.md](android-architecture.md) | Карта Android-слоя: потоки, быстрый путь JNI, классы Java, тесты и CI |
+| [troubleshooting.md](troubleshooting.md) | Частые ошибки сборки, данных и Android |
+| [usage.md](usage.md) | CLI и REPL: команды, примеры, каталог данных |
+| [logging.md](logging.md) | Debug-логи, метрики, экспорт с устройства и анализатор |
+| [blood-update.md](blood-update.md) | Закрепление Blood 0.0.30 и статус миграции на stdlib |
+
+## Публичные данные, модели и лицензии
+
+| Документ | О чём |
+|---|---|
+| [public-data-pack.md](public-data-pack.md) | Состав `data/public/`, источники, лицензии, генерация и проверка |
+| [q6-public-data.md](q6-public-data.md) | Закоммиченные модели Q6: размеры, SHA-256, источник, лицензия и атрибуция |
+| [context-lm-format.md](context-lm-format.md) | Токенизация, train/held-out split, подсчёт, прунинг, квантизация, backoff и формат BKLM v1 |
+| [context-lm-runtime.md](context-lm-runtime.md) | Загрузка моделей, скоринг, интеграция с next-word, флаг `context_model` и диагностика |
+| [context-lm-data.md](context-lm-data.md) | Ручной пайплайн подготовки корпуса Tatoeba и обязательства атрибуции |
+| [clean-room.md](clean-room.md) | Политика чистых лицензий, allowlist, атрибуция, проверки и правила добавления данных |
+| [eval.md](eval.md) | Детерминированные eval-наборы, golden-снимки, бенчмарки и GitHub Actions |
+
+## Дополнительно
+
+| Документ | О чём |
+|---|---|
 | [../mobile/README.md](../mobile/README.md) | Android-приложение: возможности, архитектура, сборка и проверка |
-| [feature-matrix.md](feature-matrix.md) | Матрица перенесённых функций Fleksy Wave RU и пробелов |
-| [reverse-engineering.md](reverse-engineering.md) | Отчёт о реверс-инжиниринге исходного APK |
-| [benchmarks.md](benchmarks.md) | Замеры движка, baseline и гейт регрессий |
-| [testing-report.md](testing-report.md) | Отчёт о функциональном тестировании |
-| [testing-matrix.md](testing-matrix.md) | Матрица покрытия: область, настройка или флаг → Blood/JUnit/e2e/телефон, ручные проверки и пробелы |
+| [android.md](android.md) | Установка приложения, включение IME, жесты и отладка через adb |
+| [android-public-data.md](android-public-data.md) | Публичные данные в APK, debug-профили и экран лицензий |
+| [android-instrumentation.md](android-instrumentation.md) | Инструментальные тесты жестов на устройстве или эмуляторе |
+| [benchmarks.md](benchmarks.md) | Исторические заметки о замерах движка и baseline-гейт |
+| [testing-matrix.md](testing-matrix.md) | Матрица покрытия и ручных проверок |
+| [testing-report.md](testing-report.md) | Исторические отчёты о тестировании |
+| [feature-matrix.md](feature-matrix.md) | Матрица возможностей движка |
 
-## Коротко: собрать APK
+Документы из раздела «Дополнительно» могут содержать исторические названия
+и отчёты, которые обновляются отдельным PR в рамках перехода на публичную
+политику.
 
-```powershell
-# из корня репозитория (D:\repos\personal\betterkb)
-pwsh -File mobile\build.ps1            # debug  -> build\betterkb-mobile-debug.apk
-pwsh -File mobile\build.ps1 -Release   # release -> build\betterkb-mobile-release.apk
-adb install -r build\betterkb-mobile-release.apk
+## Быстрая сборка и проверка
+
+```bash
+blood check
+blood test
+blood lint
+
+cd app/betterkb
+blood build -o ../../build/betterkb
+cd ../..
+
+./build/betterkb check-public-assets --verify
+./build/betterkb eval golden
 ```
 
-Подробности по требованиям и окружению в [build.md](build.md), по установке
-и включению клавиатуры в [android.md](android.md). APK сейчас собирается только
-для `arm64-v8a`: Blood поддерживает цель `android-arm64`.
+Подробности по зависимостям и окружению в [build.md](build.md) и
+[development.md](development.md). Правила публичных данных и лицензий в
+[clean-room.md](clean-room.md). Список workflow и метрик в [eval.md](eval.md).
