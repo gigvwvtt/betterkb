@@ -69,10 +69,12 @@ priv fn extra_bucket_at(m: Map<u32, Vec<u32>>, bucket: u64, index: u64) -> u32 {
     }
 }
 
+@inline
 pub fn Dict.buckets_len(d: Dict, bucket: u64) -> u64 {
     base_bucket_len(d.buckets_off, bucket) + extra_bucket_len(d.user_buckets, bucket)
 }
 
+@inline
 pub fn Dict.buckets_at(d: Dict, bucket: u64, index: u64) -> u32 {
     let n = base_bucket_len(d.buckets_off, bucket)
     if index < n {
@@ -82,10 +84,12 @@ pub fn Dict.buckets_at(d: Dict, bucket: u64, index: u64) -> u32 {
     }
 }
 
+@inline
 pub fn Dict.by_first_len(d: Dict, bucket: u64) -> u64 {
     base_bucket_len(d.by_first_off, bucket) + extra_bucket_len(d.user_by_first, bucket)
 }
 
+@inline
 pub fn Dict.by_first_at(d: Dict, bucket: u64, index: u64) -> u32 {
     let n = base_bucket_len(d.by_first_off, bucket)
     if index < n {
@@ -95,10 +99,12 @@ pub fn Dict.by_first_at(d: Dict, bucket: u64, index: u64) -> u32 {
     }
 }
 
+@inline
 pub fn Dict.prefix2_len(d: Dict, bucket: u64) -> u64 {
     base_bucket_len(d.by_prefix2_off, bucket) + extra_bucket_len(d.user_by_prefix2, bucket)
 }
 
+@inline
 pub fn Dict.prefix2_at(d: Dict, bucket: u64, index: u64) -> u32 {
     let n = base_bucket_len(d.by_prefix2_off, bucket)
     if index < n {
@@ -112,10 +118,12 @@ pub fn Dict.by_len_count(d: Dict) -> u64 {
     d.by_len_buckets
 }
 
+@inline
 pub fn Dict.by_len_len(d: Dict, bucket: u64) -> u64 {
     base_bucket_len(d.by_len_off, bucket) + extra_bucket_len(d.user_by_len, bucket)
 }
 
+@inline
 pub fn Dict.by_len_at(d: Dict, bucket: u64, index: u64) -> u32 {
     let n = base_bucket_len(d.by_len_off, bucket)
     if index < n {
