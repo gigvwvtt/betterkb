@@ -126,6 +126,18 @@ def validated_rows(text):
     return rows
 
 
+def resolve_data_dir():
+    env = os.environ.get("BETTERKB_DATA")
+    if env:
+        return os.path.abspath(env)
+    for rel in ("data", os.path.join("data", "public"), os.path.join("fixtures", "mini")):
+        candidate = os.path.join(REPO_ROOT, rel)
+        if (os.path.isfile(os.path.join(candidate, "ru_frequency.txt"))
+                or os.path.isfile(os.path.join(candidate, "ru_swipe_frequency.txt"))):
+            return candidate
+    return os.path.join(REPO_ROOT, "data")
+
+
 def run_suite(binary, timeout=300):
     t0 = time.perf_counter()
     proc = subprocess.run(
@@ -145,8 +157,9 @@ def run_suite(binary, timeout=300):
 
 
 def measure(binary, repeats, warmup):
-    if not os.path.isdir(os.path.join(REPO_ROOT, "data")):
-        raise RuntimeError("data directory not found under %s" % REPO_ROOT)
+    data_dir = resolve_data_dir()
+    if not os.path.isdir(data_dir):
+        raise RuntimeError("data directory not found: %s" % data_dir)
     if not os.path.exists(binary):
         raise RuntimeError("binary not found: %s" % binary)
     for _ in range(max(0, warmup)):
@@ -202,14 +215,15 @@ def load_ffi(lib_path):
 
 def measure_ffi(lib_path, repeats, warmup):
     lib = load_ffi(lib_path)
-    data = os.path.join(REPO_ROOT, "data").encode("utf-8")
+    data_dir = resolve_data_dir()
+    data = data_dir.encode("utf-8")
     h = lib.bkb_open(data, len(data), b"ru", 2)
     if h == 0:
-        raise RuntimeError("bkb_open failed")
+        raise RuntimeError("bkb_open failed for data_dir=%s" % data_dir)
     h2 = lib.bkb_open(data, len(data), b"ru", 2)
     if h2 == 0:
         lib.bkb_close(h)
-        raise RuntimeError("bkb_open failed for second handle")
+        raise RuntimeError("bkb_open failed for second handle at data_dir=%s" % data_dir)
     cap = 65536
     buf = (ctypes.c_uint8 * cap)()
     buf_p = ctypes.cast(buf, ctypes.POINTER(ctypes.c_uint8))
