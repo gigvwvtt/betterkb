@@ -131,7 +131,7 @@ pub fn bkb_layout(h: u64, mut out: [u8]) -> u64 {
     write_out(json, mut out)
 }
 
-/// JSON array of all 166 themes (key, name, colors, style, companion).
+/// JSON array of all bundled open themes (key, name, colors, style, companion).
 @export("bkb_themes")
 pub fn bkb_themes(h: u64, mut out: [u8]) -> u64 {
     let json = std.hot.with_box_mut<Engine, str>(h, |mut e| -> str { themes_json(e.k) })

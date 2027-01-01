@@ -11,7 +11,7 @@ test "engine handle opens, types, switches language and closes" {
     assert bkb_set_text(h, "hello") == 1u64
     assert bkb_toggle_lang(h) == 1u64
     assert bkb_tap(h, " ") == 1u64
-    assert bkb_set_theme(h, "Midnight") == 1u64
+    assert bkb_set_theme(h, "Graphite") == 1u64
     assert bkb_set_theme(h, "no-such-theme") == 0u64
     assert bkb_set_shift(h, "single") == 1u64
     assert bkb_set_shift(h, "caps") == 1u64

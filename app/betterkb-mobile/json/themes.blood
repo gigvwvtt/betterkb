@@ -60,7 +60,7 @@ fn write_theme_json(mut w: JsonWriter, t: kb.themes.Theme) {
     w.raw("}")
 }
 
-/// JSON array of all 166 themes (key, name, colors, style, companion).
+/// JSON array of all bundled open themes (key, name, colors, style, companion).
 pub fn themes_json(k: kb.keyboard.Keyboard) -> str {
     let w = new_json_writer()
     w.raw("[")

@@ -63,7 +63,7 @@ test "state transitions log language mode setting and theme changes" {
         kb.keyboard.set_language(mut k, .En)
         kb.keyboard.set_mode(mut k, .Numbers)
         let _ = kb.keyboard.set_setting(mut k, "autocorrect", false)
-        let _ = kb.keyboard.set_theme(mut k, "Midnight")
+        let _ = kb.keyboard.set_theme(mut k, "Graphite")
         let text = k.log.drain_text()
         assert text.contains("src=state ev=language.change")
         assert text.contains("from=\"ru\"")
@@ -75,6 +75,6 @@ test "state transitions log language mode setting and theme changes" {
         assert text.contains("key=\"autocorrect\"")
         assert text.contains("value=false")
         assert text.contains("src=state ev=theme.change")
-        assert text.contains("theme=\"midnight\"")
+        assert text.contains("theme=\"graphite\"")
     }
 }
