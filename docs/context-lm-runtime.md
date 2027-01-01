@@ -1,6 +1,6 @@
 # Context LM runtime
 
-The runtime layer loads BKLM v1 files as an optional Q6 context model for
+The runtime layer loads BKLM v1 or v2 files as an optional Q6 context model for
 next-word suggestions. It never replaces the existing next-word models or
 dictionaries. When a model is absent, malformed, checksum-bad, unsupported or
 disabled by the `context_model` setting, the non-Q6 prediction path runs
@@ -16,16 +16,17 @@ The runtime looks for two flat files in the active data directory:
 
 | File | Language | Metadata requirement |
 |---|---|---|
-| `<data_dir>/q6_ru.bin` | Russian (`ru`) | `format=BKLM1`, `lang=ru` |
-| `<data_dir>/q6_en.bin` | English (`en`) | `format=BKLM1`, `lang=en` |
+| `<data_dir>/q6_ru.bin` | Russian (`ru`) | `format=BKLM1` or `BKLM2`, `lang=ru` |
+| `<data_dir>/q6_en.bin` | English (`en`) | `format=BKLM1` or `BKLM2`, `lang=en` |
 
 The committed RU/EN files live in `data/public/q6/`; Android staging copies
 them into the active data directory under the runtime names `q6_ru.bin` and
 `q6_en.bin`. Both files are optional at runtime and can be installed without
 rebuilding the engine. Language-specific loaders reject a file when its magic or section structure is
 invalid, the CRC-32 does not match, the format version or flags are unsupported,
-or the metadata language/policy fields do not match the target language. These
-checks return a status and never panic.
+or the metadata language/policy fields do not match the target language. Versions
+1 and 2 are accepted; their quantization metadata strings are validated per
+format version. These checks return a status and never panic.
 
 ## Loading lifecycle
 
