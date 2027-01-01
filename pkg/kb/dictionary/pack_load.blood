@@ -169,7 +169,7 @@ fn pack_check_off_bounds(d: Dict, sec: u64, buckets: u64) -> bool {
 fn pack_load_from_backing(move backing: std.MmapTableBacking, lang: kb.lang.Lang) -> PackLoad {
     let mapped = pack_backing_is_mapped(backing)
     let file_len = pack_backing_len(backing)
-    let mut dct = new_with_alphabet(lang, lang.alphabet())
+    let dct = new_with_alphabet(lang, lang.alphabet())
     dct.packed = true
     dct.pack_backing = .Some(backing)
     dct.pack_mapped = mapped
