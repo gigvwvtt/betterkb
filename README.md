@@ -56,7 +56,8 @@ Current limitations:
 - [docs/q6-public-data.md](docs/q6-public-data.md): committed Q6 models, sizes,
   hashes, source pin and attribution.
 - [docs/context-lm-format.md](docs/context-lm-format.md): tokenization,
-  held-out/validation splits, pruning, quantization, backoff and BKLM v1/v2 binary layout.
+  held-out/validation splits, pruning, quantization, backoff, BKLM v1/v2 binary layout and the
+  `betterkb q6-experiments` Blood experiment runner/grid expander for deterministic matrix evaluation.
 - [docs/context-lm-runtime.md](docs/context-lm-runtime.md): loading,
   scoring, ranking integration, `context_model` flag and diagnostics.
 - [docs/context-lm-data.md](docs/context-lm-data.md): manual Tatoeba corpus

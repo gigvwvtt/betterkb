@@ -1,0 +1,253 @@
+namespace betterkb
+
+// Host CLI for reusable Q6 experiment matrices and grid specs. All variant
+// expansion, generation, evaluation and summary formatting lives in Blood.
+
+fn q6_experiments_usage() -> str {
+    let s = ""
+    s.push("usage: betterkb q6-experiments (--mode MODE | --grid FILE) --input FILE --out-dir DIR [options]\n\n")
+    s.push("Run deterministic Q6 model experiments with a separate validation split\n")
+    s.push("and held-out evaluation. Writes <out-dir>/summary.txt and <out-dir>/summary.md.\n\n")
+    s.push("Preset modes: ru-stage-a, ru-v2, ru-v2-tune, ru-v2-tune2\n")
+    s.push("Grid file keys: name, format, vocab, bigram, trigram, cap_bigram, cap_trigram\n")
+    s.push("  (values are comma-separated u64 lists; axes form a Cartesian grid).\n\n")
+    s.push("Options:\n")
+    s.push("  --mode MODE                built-in experiment preset\n")
+    s.push("  --grid FILE                declarative key=value grid spec\n")
+    s.push("  --input FILE               prepared one-sentence-per-line corpus\n")
+    s.push("  --out-dir DIR              output directory for models and summaries\n")
+    s.push("  --sample-mod N             eval every Nth non-blank line (default ${kb.eval.Q6_EXPERIMENT_DEFAULT_SAMPLE_MOD})\n")
+    s.push("  --limit N                  eval suggestion limit (default ${kb.eval.Q6_EXPERIMENT_DEFAULT_LIMIT})\n")
+    s.push("  --baseline-model FILE      evaluate an existing model on held-out as committed_v1\n")
+    s.push("  --meta KEY=VALUE           extra generator metadata (repeatable)\n")
+    s.push("  --help                     show this help\n")
+    s
+}
+
+fn q6_exp_parse_u64_flag(args: Vec<str>, i: u64, flag: str) -> Option<u64> needs { std.sys.Stdio } {
+    let raw = args[i + 1].clone()
+    let v = std.text.parse_u64(raw) catch {
+        std.Malformed { .. } | std.Overflow { .. } => {
+            std.sys.Stdio.eprintln("q6-experiments: ${flag} expects a non-negative integer")
+            return .None
+        }
+    }
+    .Some(v)
+}
+
+pub fn cmd_q6_experiments(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let mode = ""
+    let grid_file = ""
+    let input = ""
+    let out_dir = ""
+    let baseline_model = ""
+    let sample_mod = kb.eval.Q6_EXPERIMENT_DEFAULT_SAMPLE_MOD
+    let limit = kb.eval.Q6_EXPERIMENT_DEFAULT_LIMIT
+    let user_meta: Vec<(str, str)> = []
+    let i = mut_i + 1
+    while i < args.len() {
+        let flag = args[i].clone()
+        if flag == "--help" || flag == "-h" {
+            out(q6_experiments_usage())?
+            return 0
+        }
+        if i + 1 >= args.len() {
+            std.sys.Stdio.eprintln("q6-experiments: missing value for ${flag}")
+            return 2
+        }
+        if flag == "--mode" {
+            mode = args[i + 1].clone()
+            i += 2
+        } else if flag == "--grid" {
+            grid_file = args[i + 1].clone()
+            i += 2
+        } else if flag == "--input" {
+            input = args[i + 1].clone()
+            i += 2
+        } else if flag == "--out-dir" {
+            out_dir = args[i + 1].clone()
+            i += 2
+        } else if flag == "--baseline-model" {
+            baseline_model = args[i + 1].clone()
+            i += 2
+        } else if flag == "--sample-mod" {
+            sample_mod = match q6_exp_parse_u64_flag(args, i, flag.clone()) { .Some(v) => v, .None => { return 2 } }
+            i += 2
+        } else if flag == "--limit" {
+            limit = match q6_exp_parse_u64_flag(args, i, flag.clone()) { .Some(v) => v, .None => { return 2 } }
+            i += 2
+        } else if flag == "--meta" {
+            let kv = args[i + 1].clone()
+            let eq = kv.find("=") ?? std.u64.MAX
+            if eq == std.u64.MAX {
+                std.sys.Stdio.eprintln("q6-experiments: --meta expects KEY=VALUE")
+                return 2
+            }
+            let key = kb.text.lower(kv[0..eq].clone())
+            let value = kv[eq + 1..].clone()
+            user_meta.push((key, value))
+            i += 2
+        } else {
+            std.sys.Stdio.eprintln("q6-experiments: unknown option: ${flag}")
+            return 2
+        }
+    }
+    if mode.is_empty() && grid_file.is_empty() {
+        std.sys.Stdio.eprintln("q6-experiments: --mode or --grid is required")
+        return 2
+    }
+    if !mode.is_empty() && !grid_file.is_empty() {
+        std.sys.Stdio.eprintln("q6-experiments: use either --mode or --grid")
+        return 2
+    }
+    if input.is_empty() || out_dir.is_empty() {
+        std.sys.Stdio.eprintln("q6-experiments: --input and --out-dir are required")
+        return 2
+    }
+
+    let spec: kb.eval.Q6ExperimentSpec = kb.eval.Q6ExperimentSpec { name: "", variants: [] }
+    if !grid_file.is_empty() {
+        let text = std.sys.Fs.read_text(grid_file.clone()) catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("q6-experiments: cannot read grid file: ${grid_file}")
+                return 1
+            }
+            std.Malformed { .. } => {
+                std.sys.Stdio.eprintln("q6-experiments: malformed grid file: ${grid_file}")
+                return 1
+            }
+        }
+        let parsed = match kb.eval.parse_q6_grid_spec(text) {
+            .Some(v) => v,
+            .None => {
+                std.sys.Stdio.eprintln("q6-experiments: invalid grid spec: ${grid_file}")
+                return 2
+            }
+        }
+        spec = match kb.eval.expand_q6_grid_spec(parsed) {
+            .Some(v) => v,
+            .None => {
+                std.sys.Stdio.eprintln("q6-experiments: grid is empty or exceeds ${kb.eval.Q6_EXPERIMENT_MAX_VARIANTS} variants")
+                return 2
+            }
+        }
+    } else {
+        spec = match kb.eval.q6_preset_spec(mode.clone()) {
+            .Some(v) => v,
+            .None => {
+                std.sys.Stdio.eprintln("q6-experiments: unknown mode: ${mode}")
+                return 2
+            }
+        }
+    }
+
+    let cfg = kb.eval.Q6ExperimentConfig {
+        experiment_name: spec.name.clone(),
+        input_path: input.clone(),
+        out_dir: out_dir.clone(),
+        sample_mod: sample_mod,
+        limit: limit,
+        baseline_model: baseline_model.clone(),
+        user_meta: user_meta.clone(),
+    }
+    match kb.eval.validate_q6_experiment(cfg, spec) {
+        .Some(msg) => {
+            std.sys.Stdio.eprintln("q6-experiments: ${msg}")
+            return 2
+        }
+        .None => {}
+    }
+    let outcome = try {
+        kb.eval.run_q6_experiments(cfg, spec)?
+    } catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("q6-experiments: I/O error during experiment run")
+            return 1
+        }
+        std.Malformed { .. } => {
+            std.sys.Stdio.eprintln("q6-experiments: malformed input or model load failed")
+            return 1
+        }
+    }
+    let summary_path = std.path.join(out_dir.clone(), "summary.txt")
+    let md_path = std.path.join(out_dir.clone(), "summary.md")
+    std.sys.write_text(summary_path.clone(), outcome.summary.clone()) catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("q6-experiments: cannot write summary: ${summary_path}")
+            return 1
+        }
+    }
+    std.sys.write_text(md_path.clone(), outcome.markdown.clone()) catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("q6-experiments: cannot write markdown summary: ${md_path}")
+            return 1
+        }
+    }
+    out(outcome.summary)?
+    0
+}
+
+test "q6-experiments CLI runs a preset and emits bounded summaries" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        let corpus = ""
+        let i: u64 = 0
+        while i < 30 {
+            corpus.push("word${i} alpha beta\n")
+            i += 1
+        }
+        std.sys.write_text("/in.txt", corpus)?
+        let args: Vec<str> = [
+            "q6-experiments",
+            "--mode", "ru-stage-a",
+            "--input", "/in.txt",
+            "--out-dir", "/exp",
+            "--sample-mod", "1",
+            "--limit", "3",
+        ]
+        let rc = cmd_q6_experiments(args, 0)?
+        assert rc == 0
+        let stdout = std.sys.Stdio.Capture.stdout_text()?
+        assert stdout.contains("q6_experiments experiment=ru-stage-a variants=8")
+        assert stdout.contains("variant=split_base split=meta")
+        assert stdout.contains("split=validation q6_eval")
+        assert stdout.contains("split=heldout q6_eval")
+        assert stdout.contains("q6_experiments_complete experiment=ru-stage-a variants=8")
+        let summary = std.sys.Fs.read_text("/exp/summary.txt")?
+        assert summary == stdout
+        let md = std.sys.Fs.read_text("/exp/summary.md")?
+        assert md.contains("## Q6 experiments") && md.contains("ru-stage-a")
+
+        let help_args: Vec<str> = ["q6-experiments", "--help"]
+        assert cmd_q6_experiments(help_args, 0)? == 0
+        let bad_args: Vec<str> = ["q6-experiments", "--mode", "nope"]
+        assert cmd_q6_experiments(bad_args, 0)? == 2
+        let missing: Vec<str> = ["q6-experiments", "--mode", "ru-stage-a", "--input", "/in.txt"]
+        assert cmd_q6_experiments(missing, 0)? == 2
+    }
+}
+
+test "q6-experiments CLI expands a custom grid file" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        let corpus = ""
+        let i: u64 = 0
+        while i < 24 {
+            corpus.push("grid${i} alpha beta\n")
+            i += 1
+        }
+        std.sys.write_text("/grid.txt", corpus)?
+        std.sys.write_text("/spec.txt", "name=mini\nformat=1,2\nvocab=100\nbigram=2\ntrigram=1\ncap_bigram=1000\ncap_trigram=1000\n")?
+        let args: Vec<str> = [
+            "q6-experiments",
+            "--grid", "/spec.txt",
+            "--input", "/grid.txt",
+            "--out-dir", "/gridexp",
+            "--sample-mod", "1",
+            "--limit", "2",
+        ]
+        assert cmd_q6_experiments(args, 0)? == 0
+        let summary = std.sys.Fs.read_text("/gridexp/summary.txt")?
+        assert summary.contains("q6_experiments experiment=mini variants=2")
+        assert summary.contains("variant=mini_f1_v100_b2_t1_cb1000_ct1000 split=meta")
+        assert summary.contains("variant=mini_f2_v100_b2_t1_cb1000_ct1000 split=heldout q6_eval")
+    }
+}

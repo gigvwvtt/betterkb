@@ -130,11 +130,11 @@ Workflow defaults, recorded in `manifest.json` under `generator.config.ru`,
 
 The dispatch inputs are `ru_vocab_size`, `ru_top_k_bigram`,
 `ru_top_k_trigram`, `en_vocab_size`, `en_top_k_bigram`, `en_top_k_trigram`,
-`ru_format_version`, `en_format_version`, `max_bigram_entries`,
-`max_trigram_entries`, `max_bytes` and the experiment inputs. The explicit
-entry caps keep the row budget stable while continuation widths grow, so both
-models stay under the per-model byte guard (`generator.auto_caps` records the
-effective caps per language).
+`max_bigram_entries`, `max_trigram_entries` and `max_bytes`. Format versions
+are fixed workflow defaults (`RU_FORMAT_VERSION=2`, `EN_FORMAT_VERSION=1`) and
+recorded in `manifest.json`. The explicit entry caps keep the row budget stable
+while continuation widths grow, so both models stay under the per-model byte
+guard (`generator.auto_caps` records the effective caps per language).
 
 The workflow builds the CLI with `(cd app/betterkb && blood build -o
 ../../build/betterkb)`, then runs from the repository root:
@@ -230,37 +230,57 @@ Then update the hash/size summary in this document from
 `data/public/q6/manifest.json`, commit only `data/public/q6/*` and this
 document, and leave the eval artifact in Actions for later model evaluation.
 
-## CI-only experiments and validation split
+## Validation split and experiment tooling
 
-`q6-data.yml` accepts `experiment` (`none` by default), `experiment_sample_mod`
-and `experiment_limit`. With `experiment=none` it runs the public release job.
-With `experiment=ru-stage-a`, `ru-v2`, `ru-v2-tune` or `ru-v2-tune2` the
-release job is skipped and `ru_experiments` builds the CLI, prepares pinned
-Tatoeba RU, and runs a model matrix. Experiment generation passes
-`--valid-mod 20 --valid-salt betterkb-q6-v1-valid` so validation and held-out
-lines are both excluded from training; validation and held-out splits are
-disjoint and held-out takes precedence. Each variant is measured with
-`betterkb eval q6 --sample-mod <experiment_sample_mod> --limit
-<experiment_limit>` on both corpora; the summary and per-variant logs are
-uploaded as `q6-experiment-summary`. No experiment model or raw corpus is
-committed. Validation selects the configuration; the final public model is
-retrained on all non-held-out lines and evaluated once on held-out.
+The generator CLI supports an optional deterministic validation split
+(`--valid-mod`, `--valid-salt`, `--valid-out`). Validation and held-out splits
+are checked independently per line with salted hashes; held-out takes
+precedence, both are excluded from vocabulary and n-gram counting, and the
+validation metadata keys are emitted only when validation is configured. The
+final public release path still trains on all non-held-out lines.
 
-The committed previous v1 model was trained before the validation split
-existed, so evaluating it on validation lines leaks training text; validation
-rows from that model are ignored. Held-out comparison remains clean.
+`betterkb q6-experiments` (Blood host command, `pkg/kb/eval/q6_experiments.blood`)
+runs declarative experiment matrices without shell loops or YAML matrices. It
+accepts either a built-in preset (`--mode`) or a key=value grid file
+(`--grid FILE`), generates each variant with the validation/held-out split,
+evaluates validation and held-out with `eval q6` metrics, and writes
+`<out-dir>/summary.txt` plus `<out-dir>/summary.md`. Summary lines contain
+`variant=<name> split=meta ... bytes under_guard sha256 ...` and
+`variant=<name> split=<validation|heldout> q6_eval ...` plus a final
+`q6_experiments_complete ... summary_sha256 ...` line. Only summary files are
+uploaded as artifacts; raw corpora and models are not committed.
 
-Observed Stage A/v2 findings from runs `53147414961`, `53148117149` and
-`53148482637` / `53148829178` (same validation and held-out sets, `sample-mod
-10`, `limit 10`): raising only the bigram cap from 1.2M to 2.4M changed the model
-by under 50 bytes and left metrics identical; lowering the trigram cap to 1M
-saved about 0.6 MB but reduced top-1/top-5/coverage; raising caps to 2.4M/4M
-produced an 11.3 MB model with over 1M trigram rows, exceeding both the 6 MiB
-guard and the v1 row limit; vocabulary 60k exceeded the guard and worsened
-perplexity; a wider bigram list increased coverage and lowered perplexity.
-Packing v2 kept metrics flat on the split baseline while reducing its size from
-5,836,725 to 4,649,420 bytes. The selected RU v2 config uses top-k 14/14 and
-4-bit-free 8-bit backoff; 4-bit log backoff was not needed to fit the guard.
+Preset modes reproduce the recorded tuning matrices: `ru-stage-a`, `ru-v2`,
+`ru-v2-tune`, `ru-v2-tune2`. A custom grid file uses comma-separated u64 axes
+(`name` is a string; all other keys are lists, up to 256 variants per grid):
+
+```text
+name=my-grid
+format=2
+vocab=40000,50000,60000
+bigram=10,12
+trigram=6
+cap_bigram=1200000
+cap_trigram=1600000
+```
+
+Example invocation:
+
+```bash
+betterkb q6-experiments --grid my-grid.txt \
+  --input build/q6/ru/sentences.txt --out-dir build/q6/exp \
+  --sample-mod 10 --limit 10 --baseline-model data/public/q6/q6_ru.bin \
+  --meta corpus=Tatoeba --meta source_license=CC-BY-2.0-FR
+```
+
+The manual `q6-data.yml` experiment dispatch input (`experiment=<preset>`) is
+a thin job that fetches the pinned RU corpus, invokes `betterkb q6-experiments`
+with `--mode`, appends `summary.md` to the job summary, and uploads the summary
+artifact. New presets are added as declarative specs in
+`pkg/kb/eval/q6_experiments.blood`; new one-off matrices only need a grid file,
+with no workflow YAML changes. The generator is deterministic and bounded:
+variant order is fixed, each generated model records its SHA-256 and size guard
+status, and the command prints only structured summary lines.
 
 ## Refresh when the Tatoeba lock changes
 

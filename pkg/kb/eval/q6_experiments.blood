@@ -1,0 +1,421 @@
+namespace kb.eval
+
+// Reusable Q6 experiment runner: declarative variant specs and grid expansion
+// feed a deterministic generate/evaluate loop with structured summary output.
+
+pub const Q6_EXPERIMENT_MAX_BYTES: u64 = 6291456
+pub const Q6_EXPERIMENT_MAX_VARIANTS: u64 = 256
+pub const Q6_EXPERIMENT_DEFAULT_SAMPLE_MOD: u64 = 10
+pub const Q6_EXPERIMENT_DEFAULT_LIMIT: u64 = 10
+pub const Q6_EXPERIMENT_HOLDOUT_MOD: u64 = 20
+pub const Q6_EXPERIMENT_HOLDOUT_SALT: str = "betterkb-q6-v1"
+pub const Q6_EXPERIMENT_VALID_MOD: u64 = 20
+pub const Q6_EXPERIMENT_VALID_SALT: str = "betterkb-q6-v1-valid"
+
+pub struct Q6ExperimentVariant {
+    pub name: str,
+    pub format_version: u64,
+    pub vocab_size: u64,
+    pub top_k_bigram: u64,
+    pub top_k_trigram: u64,
+    pub max_bigram_entries: u64,
+    pub max_trigram_entries: u64,
+}
+
+pub struct Q6ExperimentSpec {
+    pub name: str,
+    pub variants: Vec<Q6ExperimentVariant>,
+}
+
+pub struct Q6GridSpec {
+    pub name: str,
+    pub format_versions: Vec<u64>,
+    pub vocab_sizes: Vec<u64>,
+    pub top_k_bigrams: Vec<u64>,
+    pub top_k_trigrams: Vec<u64>,
+    pub max_bigram_entries: Vec<u64>,
+    pub max_trigram_entries: Vec<u64>,
+}
+
+pub struct Q6ExperimentConfig {
+    pub experiment_name: str,
+    pub input_path: str,
+    pub out_dir: str,
+    pub sample_mod: u64,
+    pub limit: u64,
+    pub baseline_model: str,
+    pub user_meta: Vec<(str, str)>,
+}
+
+pub struct Q6ExperimentOutcome {
+    pub summary: str,
+    pub markdown: str,
+    pub variants_run: u64,
+    pub under_guard: u64,
+}
+
+fn one_u64(v: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    out.push(v)
+    out
+}
+
+fn make_variant(name: str, fmt: u64, vocab: u64, bg: u64, tg: u64, cap_bg: u64, cap_tg: u64) -> Q6ExperimentVariant {
+    Q6ExperimentVariant {
+        name: name,
+        format_version: fmt,
+        vocab_size: vocab,
+        top_k_bigram: bg,
+        top_k_trigram: tg,
+        max_bigram_entries: cap_bg,
+        max_trigram_entries: cap_tg,
+    }
+}
+
+/// Built-in presets used for the recorded Stage A and v2 tuning runs. The
+/// runner itself accepts any Q6ExperimentSpec, including expanded grids.
+pub fn q6_preset_spec(mode: str) -> Option<Q6ExperimentSpec> {
+    let variants: Vec<Q6ExperimentVariant> = []
+    if mode == "ru-stage-a" {
+        variants.push(make_variant("split_base", 1u64, 50000u64, 6u64, 4u64, 1200000u64, 1600000u64))
+        variants.push(make_variant("cap_bigram_2m", 1u64, 50000u64, 6u64, 4u64, 2400000u64, 1600000u64))
+        variants.push(make_variant("cap_trigram_1m", 1u64, 50000u64, 6u64, 4u64, 1200000u64, 1000000u64))
+        variants.push(make_variant("bigram10", 1u64, 50000u64, 10u64, 4u64, 1200000u64, 1600000u64))
+        variants.push(make_variant("bigram10_trigram2", 1u64, 50000u64, 10u64, 2u64, 1200000u64, 1600000u64))
+        variants.push(make_variant("vocab40_b8t4", 1u64, 40000u64, 8u64, 4u64, 1200000u64, 1600000u64))
+        variants.push(make_variant("vocab60_b6t4", 1u64, 60000u64, 6u64, 4u64, 1200000u64, 1600000u64))
+        variants.push(make_variant("vocab40_b10t4", 1u64, 40000u64, 10u64, 4u64, 1200000u64, 1600000u64))
+        return .Some(Q6ExperimentSpec { name: mode.clone(), variants: variants })
+    }
+    if mode == "ru-v2" {
+        variants.push(make_variant("v1_base", 1u64, 50000u64, 6u64, 4u64, 1200000u64, 1600000u64))
+        variants.push(make_variant("v2_base", 2u64, 50000u64, 6u64, 4u64, 1200000u64, 1600000u64))
+        variants.push(make_variant("v2_bigram10", 2u64, 50000u64, 10u64, 4u64, 1200000u64, 1600000u64))
+        variants.push(make_variant("v2_bigram12", 2u64, 50000u64, 12u64, 4u64, 1200000u64, 1600000u64))
+        variants.push(make_variant("v2_bigram10_trigram6", 2u64, 50000u64, 10u64, 6u64, 1200000u64, 1600000u64))
+        variants.push(make_variant("v2_vocab60_b10t4", 2u64, 60000u64, 10u64, 4u64, 1200000u64, 1600000u64))
+        variants.push(make_variant("v2_vocab40_b10t4", 2u64, 40000u64, 10u64, 4u64, 1200000u64, 1600000u64))
+        return .Some(Q6ExperimentSpec { name: mode.clone(), variants: variants })
+    }
+    if mode == "ru-v2-tune" {
+        variants.push(make_variant("v2_b10t6", 2u64, 50000u64, 10u64, 6u64, 1200000u64, 1600000u64))
+        variants.push(make_variant("v2_b12t6", 2u64, 50000u64, 12u64, 6u64, 1200000u64, 1600000u64))
+        variants.push(make_variant("v2_b10t8", 2u64, 50000u64, 10u64, 8u64, 1200000u64, 1600000u64))
+        variants.push(make_variant("v2_b12t8", 2u64, 50000u64, 12u64, 8u64, 1200000u64, 1600000u64))
+        variants.push(make_variant("v2_b10t10", 2u64, 50000u64, 10u64, 10u64, 1200000u64, 1600000u64))
+        variants.push(make_variant("v2_vocab55_b10t6", 2u64, 55000u64, 10u64, 6u64, 1200000u64, 1600000u64))
+        variants.push(make_variant("v2_vocab60_b10t6", 2u64, 60000u64, 10u64, 6u64, 1200000u64, 1600000u64))
+        return .Some(Q6ExperimentSpec { name: mode.clone(), variants: variants })
+    }
+    if mode == "ru-v2-tune2" {
+        variants.push(make_variant("v2_b12t10", 2u64, 50000u64, 12u64, 10u64, 1200000u64, 1600000u64))
+        variants.push(make_variant("v2_b10t12", 2u64, 50000u64, 10u64, 12u64, 1200000u64, 1600000u64))
+        variants.push(make_variant("v2_b12t12", 2u64, 50000u64, 12u64, 12u64, 1200000u64, 1600000u64))
+        variants.push(make_variant("v2_b14t14", 2u64, 50000u64, 14u64, 14u64, 1200000u64, 1600000u64))
+        variants.push(make_variant("v2_b10t16", 2u64, 50000u64, 10u64, 16u64, 1200000u64, 1600000u64))
+        return .Some(Q6ExperimentSpec { name: mode.clone(), variants: variants })
+    }
+    .None
+}
+
+pub fn default_q6_grid_spec() -> Q6GridSpec {
+    Q6GridSpec {
+        name: "grid",
+        format_versions: one_u64(2u64),
+        vocab_sizes: one_u64(50000u64),
+        top_k_bigrams: one_u64(10u64),
+        top_k_trigrams: one_u64(10u64),
+        max_bigram_entries: one_u64(1200000u64),
+        max_trigram_entries: one_u64(1600000u64),
+    }
+}
+
+fn parse_u64_list(raw: str) -> Option<Vec<u64>> {
+    let out: Vec<u64> = []
+    let parts = raw.split(",")
+    let i: u64 = 0
+    while i < parts.len() {
+        let s = parts[i].trim()
+        if s.is_empty() {
+            return .None
+        }
+        let v = std.text.parse_u64(s) catch {
+            std.Malformed { .. } | std.Overflow { .. } => return .None,
+        }
+        out.push(v)
+        i += 1
+    }
+    if out.is_empty() { return .None }
+    .Some(out)
+}
+
+/// Parse a small key=value grid file. Axes use comma-separated u64 values:
+/// name, format, vocab, bigram, trigram, cap_bigram, cap_trigram.
+pub fn parse_q6_grid_spec(text: str) -> Option<Q6GridSpec> {
+    let spec = default_q6_grid_spec()
+    for line in text.lines() {
+        let t = line.trim()
+        if t.is_empty() || t.starts_with("#") {
+            continue
+        }
+        let eq = t.find("=") ?? std.u64.MAX
+        if eq == std.u64.MAX {
+            return .None
+        }
+        let key = t[0..eq].trim()
+        let value = t[eq + 1..].trim()
+        if key == "name" {
+            if value.is_empty() { return .None }
+            spec.name = value.clone()
+        } else if key == "format" {
+            match parse_u64_list(value.clone()) {
+                .Some(v) => spec.format_versions = v,
+                .None => return .None,
+            }
+        } else if key == "vocab" {
+            match parse_u64_list(value.clone()) {
+                .Some(v) => spec.vocab_sizes = v,
+                .None => return .None,
+            }
+        } else if key == "bigram" {
+            match parse_u64_list(value.clone()) {
+                .Some(v) => spec.top_k_bigrams = v,
+                .None => return .None,
+            }
+        } else if key == "trigram" {
+            match parse_u64_list(value.clone()) {
+                .Some(v) => spec.top_k_trigrams = v,
+                .None => return .None,
+            }
+        } else if key == "cap_bigram" {
+            match parse_u64_list(value.clone()) {
+                .Some(v) => spec.max_bigram_entries = v,
+                .None => return .None,
+            }
+        } else if key == "cap_trigram" {
+            match parse_u64_list(value.clone()) {
+                .Some(v) => spec.max_trigram_entries = v,
+                .None => return .None,
+            }
+        } else {
+            return .None
+        }
+    }
+    .Some(spec)
+}
+
+pub fn expand_q6_grid_spec(grid: Q6GridSpec) -> Option<Q6ExperimentSpec> {
+    if grid.format_versions.len() == 0 || grid.vocab_sizes.len() == 0
+        || grid.top_k_bigrams.len() == 0 || grid.top_k_trigrams.len() == 0
+        || grid.max_bigram_entries.len() == 0 || grid.max_trigram_entries.len() == 0 {
+        return .None
+    }
+    let total = grid.format_versions.len() * grid.vocab_sizes.len()
+        * grid.top_k_bigrams.len() * grid.top_k_trigrams.len()
+        * grid.max_bigram_entries.len() * grid.max_trigram_entries.len()
+    if total == 0 || total > Q6_EXPERIMENT_MAX_VARIANTS {
+        return .None
+    }
+    let variants: Vec<Q6ExperimentVariant> = Vec.with_capacity(total)
+    let fi: u64 = 0
+    while fi < grid.format_versions.len() {
+        let fmt = grid.format_versions[fi]
+        let vi: u64 = 0
+        while vi < grid.vocab_sizes.len() {
+            let vocab = grid.vocab_sizes[vi]
+            let bi: u64 = 0
+            while bi < grid.top_k_bigrams.len() {
+                let bg = grid.top_k_bigrams[bi]
+                let ti: u64 = 0
+                while ti < grid.top_k_trigrams.len() {
+                    let tg = grid.top_k_trigrams[ti]
+                    let cbi: u64 = 0
+                    while cbi < grid.max_bigram_entries.len() {
+                        let cap_bg = grid.max_bigram_entries[cbi]
+                        let cti: u64 = 0
+                        while cti < grid.max_trigram_entries.len() {
+                            let cap_tg = grid.max_trigram_entries[cti]
+                            let name = "${grid.name}_f${fmt}_v${vocab}_b${bg}_t${tg}_cb${cap_bg}_ct${cap_tg}"
+                            variants.push(make_variant(name, fmt, vocab, bg, tg, cap_bg, cap_tg))
+                            cti += 1
+                        }
+                        cbi += 1
+                    }
+                    ti += 1
+                }
+                bi += 1
+            }
+            vi += 1
+        }
+        fi += 1
+    }
+    .Some(Q6ExperimentSpec { name: grid.name, variants: variants })
+}
+
+fn make_generate_config(fmt: u64, vocab: u64, bg: u64, tg: u64, cap_bg: u64, cap_tg: u64, valid_out: Option<str>, holdout_out: Option<str>, meta: Vec<(str, str)>) -> kb.context_lm.GenerateConfig {
+    let g = kb.context_lm.default_config("ru")
+    g.format_version = fmt
+    g.vocab_size = vocab
+    g.top_k_bigram = bg
+    g.top_k_trigram = tg
+    g.holdout_mod = Q6_EXPERIMENT_HOLDOUT_MOD
+    g.holdout_salt = Q6_EXPERIMENT_HOLDOUT_SALT
+    g.holdout_out = holdout_out
+    g.valid_mod = Q6_EXPERIMENT_VALID_MOD
+    g.valid_salt = Q6_EXPERIMENT_VALID_SALT
+    g.valid_out = valid_out
+    g.max_vocab_candidates = 0
+    g.max_bigram_entries = cap_bg
+    g.max_trigram_entries = cap_tg
+    g.max_bytes = 0
+    g.user_meta = meta
+    g
+}
+
+pub fn validate_q6_experiment(cfg: Q6ExperimentConfig, spec: Q6ExperimentSpec) -> Option<str> {
+    if cfg.input_path.is_empty() {
+        return .Some("--input is required")
+    }
+    if cfg.out_dir.is_empty() {
+        return .Some("--out-dir is required")
+    }
+    if cfg.sample_mod == 0 || cfg.limit == 0 {
+        return .Some("--sample-mod and --limit must be >= 1")
+    }
+    if spec.variants.len() == 0 {
+        return .Some("experiment has no variants")
+    }
+    let i: u64 = 0
+    while i < spec.variants.len() {
+        let g = make_generate_config(
+            spec.variants[i].format_version,
+            spec.variants[i].vocab_size,
+            spec.variants[i].top_k_bigram,
+            spec.variants[i].top_k_trigram,
+            spec.variants[i].max_bigram_entries,
+            spec.variants[i].max_trigram_entries,
+            .None,
+            .None,
+            cfg.user_meta.clone(),
+        )
+        match kb.context_lm.validate_config(g) {
+            .Some(msg) => return .Some("variant ${spec.variants[i].name}: ${msg}"),
+            .None => {}
+        }
+        i += 1
+    }
+    .None
+}
+
+pub fn q6_experiment_meta_line(name: str, fmt: u64, vocab: u64, bg: u64, tg: u64, cap_bg: u64, cap_tg: u64, bytes: u64, sha256: str, s: kb.context_lm.GenerateSummary) -> str {
+    let under_guard: u64 = if bytes <= Q6_EXPERIMENT_MAX_BYTES { 1u64 } else { 0u64 }
+    let line = "variant=${name} split=meta bytes=${bytes} under_guard=${under_guard} sha256=${sha256} format_version=${fmt} vocab=${vocab} top_bigram=${bg} top_trigram=${tg} cap_bigram=${cap_bg} cap_trigram=${cap_tg}"
+    line.push(" vocab_count=${s.vocab_count}")
+    line.push(" sentences_train=${s.sentences_train}")
+    line.push(" sentences_heldout=${s.sentences_heldout}")
+    line.push(" sentences_validation=${s.sentences_validation}")
+    line.push(" tokens_train=${s.tokens_train}")
+    line.push(" bigram_rows=${s.bigram_rows}")
+    line.push(" bigram_entries=${s.bigram_entries}")
+    line.push(" trigram_rows=${s.trigram_rows}")
+    line.push(" trigram_entries=${s.trigram_entries}\n")
+    line
+}
+
+fn q6_experiment_eval_line(variant_name: str, split: str, model_path: str, lang: str, corpus_text: str, sample_mod: u64, limit: u64) -> Option<str> needs { std.sys.Fs } {
+    let t0 = std.perf.now_ns()
+    let outcome = kb.context_lm.load_path_checked(model_path.clone(), lang.clone())
+    let t1 = std.perf.now_ns()
+    let load_ms = (t1 - t0).to_f64() / 1000000.0
+    if outcome.status != .Loaded {
+        return .None
+    }
+    let rm = match outcome.model {
+        .Some(v) => v,
+        .None => return .None,
+    }
+    let bytes = outcome.bytes
+    let words = rm.model.words.len()
+    let bigram_rows = rm.model.bigram_rows.len()
+    let trigram_rows = rm.model.trigram_rows.len()
+    let e0 = std.perf.now_ns()
+    let result = kb.eval.evaluate_q6_corpus(rm, lang.clone(), corpus_text, sample_mod, limit, 0)
+    let e1 = std.perf.now_ns()
+    let eval_ms = (e1 - e0).to_f64() / 1000000.0
+    let line = kb.eval.q6_metrics_line(
+        lang.clone(), "corpus", model_path,
+        bytes, words, bigram_rows, trigram_rows,
+        result.lines_scanned, result.lines_evaluated, result.metrics,
+        limit, sample_mod, load_ms, eval_ms,
+    )
+    .Some("variant=${variant_name} split=${split} ${line}")
+}
+
+pub fn run_q6_experiments(cfg: Q6ExperimentConfig, spec: Q6ExperimentSpec) -> Q6ExperimentOutcome needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Fs.make_dir_all(cfg.out_dir.clone())?
+    let valid_path = std.path.join(cfg.out_dir.clone(), "valid.txt")
+    let heldout_path = std.path.join(cfg.out_dir.clone(), "heldout.txt")
+    let summary = "q6_experiments experiment=${spec.name} variants=${spec.variants.len()} sample_mod=${cfg.sample_mod} limit=${cfg.limit}\n"
+    let valid_text = ""
+    let heldout_text = ""
+    let have_texts = false
+    let under_guard: u64 = 0
+
+    let i: u64 = 0
+    while i < spec.variants.len() {
+        let name = spec.variants[i].name.clone()
+        let fmt = spec.variants[i].format_version
+        let vocab = spec.variants[i].vocab_size
+        let bg = spec.variants[i].top_k_bigram
+        let tg = spec.variants[i].top_k_trigram
+        let cap_bg = spec.variants[i].max_bigram_entries
+        let cap_tg = spec.variants[i].max_trigram_entries
+        let model_path = std.path.join(cfg.out_dir.clone(), "${name}.bin")
+        let holdout_out: Option<str> = if i == 0 { .Some(heldout_path.clone()) } else { .None }
+        let valid_out: Option<str> = if i == 0 { .Some(valid_path.clone()) } else { .None }
+        let g = make_generate_config(fmt, vocab, bg, tg, cap_bg, cap_tg, valid_out, holdout_out, cfg.user_meta.clone())
+        let gen = kb.context_lm.generate_file(cfg.input_path.clone(), model_path.clone(), g)?
+        let sha = kb.public_pack.sha256_file(model_path.clone())?
+        let bytes = gen.output_bytes
+        if bytes <= Q6_EXPERIMENT_MAX_BYTES {
+            under_guard += 1
+        }
+        summary.push(q6_experiment_meta_line(name.clone(), fmt, vocab, bg, tg, cap_bg, cap_tg, bytes, sha, gen))
+
+        if !have_texts {
+            valid_text = std.sys.Fs.read_text(valid_path.clone())?
+            heldout_text = std.sys.Fs.read_text(heldout_path.clone())?
+            have_texts = true
+        }
+
+        if i == 0 && !cfg.baseline_model.is_empty() {
+            let base_line = match q6_experiment_eval_line("committed_v1", "heldout", cfg.baseline_model.clone(), "ru", heldout_text.clone(), cfg.sample_mod, cfg.limit) {
+                .Some(v) => v,
+                .None => { fail std.Malformed { at: 0 } }
+            }
+            summary.push(base_line)
+        }
+
+        let vline = match q6_experiment_eval_line(name.clone(), "validation", model_path.clone(), "ru", valid_text.clone(), cfg.sample_mod, cfg.limit) {
+            .Some(v) => v,
+            .None => { fail std.Malformed { at: 0 } }
+        }
+        summary.push(vline)
+        let hline = match q6_experiment_eval_line(name.clone(), "heldout", model_path.clone(), "ru", heldout_text.clone(), cfg.sample_mod, cfg.limit) {
+            .Some(v) => v,
+            .None => { fail std.Malformed { at: 0 } }
+        }
+        summary.push(hline)
+        i += 1
+    }
+
+    let body_sha = kb.public_pack.sha256_text(summary.clone())
+    summary.push("q6_experiments_complete experiment=${spec.name} variants=${spec.variants.len()} under_guard=${under_guard} summary_sha256=${body_sha}\n")
+    let markdown = "## Q6 experiments\n\nMode `${spec.name}`, ${spec.variants.len()} variants, sample-mod ${cfg.sample_mod}, limit ${cfg.limit}.\n\n```\n${summary}```\n"
+    Q6ExperimentOutcome {
+        summary: summary,
+        markdown: markdown,
+        variants_run: spec.variants.len(),
+        under_guard: under_guard,
+    }
+}

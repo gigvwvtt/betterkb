@@ -41,16 +41,8 @@ on:
         description: "Hard per-model byte guard (0 disables)"
         type: string
         default: "6291456"
-      ru_format_version:
-        description: "Russian BKLM format version (1 or 2)"
-        type: string
-        default: "2"
-      en_format_version:
-        description: "English BKLM format version (1 or 2)"
-        type: string
-        default: "1"
       experiment:
-        description: "Experiment mode: none or ru-stage-a"
+        description: "Experiment mode: none or a q6-experiments preset"
         type: string
         default: "none"
       experiment_sample_mod:
@@ -87,8 +79,8 @@ jobs:
       MAX_BIGRAM_ENTRIES: ${{ inputs.max_bigram_entries }}
       MAX_TRIGRAM_ENTRIES: ${{ inputs.max_trigram_entries }}
       MAX_BYTES: ${{ inputs.max_bytes }}
-      RU_FORMAT_VERSION: ${{ inputs.ru_format_version }}
-      EN_FORMAT_VERSION: ${{ inputs.en_format_version }}
+      RU_FORMAT_VERSION: "2"
+      EN_FORMAT_VERSION: "1"
     steps:
       - uses: actions/checkout@v7
 
@@ -104,17 +96,13 @@ jobs:
             "en_top_k_trigram=$EN_TOP_K_TRIGRAM" \
             "max_bigram_entries=$MAX_BIGRAM_ENTRIES" \
             "max_trigram_entries=$MAX_TRIGRAM_ENTRIES" \
-            "max_bytes=$MAX_BYTES" \
-            "ru_format_version=$RU_FORMAT_VERSION" \
-            "en_format_version=$EN_FORMAT_VERSION"; do
+            "max_bytes=$MAX_BYTES"; do
             name=${pair%%=*}
             value=${pair#*=}
             case "$value" in
               ''|*[!0-9]*) echo "invalid $name: $value" >&2; exit 2 ;;
             esac
           done
-          case "$RU_FORMAT_VERSION" in 1|2) ;; *) echo "invalid ru_format_version: $RU_FORMAT_VERSION" >&2; exit 2 ;; esac
-          case "$EN_FORMAT_VERSION" in 1|2) ;; *) echo "invalid en_format_version: $EN_FORMAT_VERSION" >&2; exit 2 ;; esac
 
       - name: Install Clang
         run: |
@@ -525,7 +513,7 @@ jobs:
             build/q6/en/meta.json
 
   ru_experiments:
-    if: inputs.experiment == 'ru-stage-a' || inputs.experiment == 'ru-v2' || inputs.experiment == 'ru-v2-tune' || inputs.experiment == 'ru-v2-tune2'
+    if: inputs.experiment != 'none'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -536,21 +524,6 @@ jobs:
       LIMIT: ${{ inputs.experiment_limit }}
     steps:
       - uses: actions/checkout@v7
-
-      - name: Validate experiment inputs
-        run: |
-          set -euo pipefail
-          for pair in "experiment_sample_mod=$SAMPLE_MOD" "experiment_limit=$LIMIT"; do
-            name=${pair%%=*}
-            value=${pair#*=}
-            case "$value" in
-              ''|*[!0-9]*) echo "invalid $name: $value" >&2; exit 2 ;;
-            esac
-            if [ "$value" -lt 1 ]; then
-              echo "invalid $name: $value" >&2
-              exit 2
-            fi
-          done
 
       - name: Install Clang
         run: |
@@ -563,7 +536,7 @@ jobs:
       - name: Build CLI
         run: |
           set -euo pipefail
-          mkdir -p build/q6/ru build/q6/eval
+          mkdir -p build/q6/ru
           (cd app/betterkb && blood build -o ../../build/betterkb)
 
       - name: Fetch and prepare pinned Tatoeba RU
@@ -574,138 +547,30 @@ jobs:
             --attribution build/q6/ru/attribution.tsv \
             --meta build/q6/ru/meta.json \
             --betterkb ./build/betterkb
-          jq -c '{lang, source_snapshot, input_sha256, sentences, unique_authors}' build/q6/ru/meta.json
 
-      - name: Run RU Stage A matrix
+      - name: Run Q6 experiments
         run: |
           set -euo pipefail
-          snapshot=$(awk -F '\t' '$1 == "snapshot" { print $2; exit }' pkg/kb/corpus_prep/tatoeba.lock)
-          lock_sha=$(sha256sum pkg/kb/corpus_prep/tatoeba.lock | awk '{ print $1 }')
-          summary=build/q6/eval/summary.txt
-          : > "$summary"
+          ./build/betterkb q6-experiments \
+            --mode "$EXPERIMENT" \
+            --input build/q6/ru/sentences.txt \
+            --out-dir build/q6/exp \
+            --sample-mod "$SAMPLE_MOD" \
+            --limit "$LIMIT" \
+            --baseline-model data/public/q6/q6_ru.bin \
+            --meta corpus=Tatoeba \
+            --meta source_license=CC-BY-2.0-FR \
+            --meta attribution_url=https://tatoeba.org
 
-          run_eval() {
-            local variant="$1"
-            local model="$2"
-            local split="$3"
-            local corpus="$4"
-            local log="build/q6/eval/${variant}-${split}.log"
-            if ./build/betterkb eval q6 --lang ru \
-              --model "$model" \
-              --corpus "$corpus" \
-              --sample-mod "$SAMPLE_MOD" \
-              --limit "$LIMIT" > "$log" 2>&1; then
-              cat "$log"
-              grep '^q6_eval ' "$log" | sed "s/^/variant=${variant} split=${split} /" >> "$summary"
-            else
-              cat "$log"
-              echo "variant=${variant} split=${split} eval_failed=1" | tee -a "$summary"
-            fi
-          }
-
-          # Matrix lines: name format_version vocab top_bigram top_trigram cap_bigram cap_trigram
-          variants=()
-          if [ "$EXPERIMENT" = "ru-stage-a" ]; then
-            variants=(
-              "split_base 1 50000 6 4 1200000 1600000"
-              "cap_bigram_2m 1 50000 6 4 2400000 1600000"
-              "cap_trigram_1m 1 50000 6 4 1200000 1000000"
-              "bigram10 1 50000 10 4 1200000 1600000"
-              "bigram10_trigram2 1 50000 10 2 1200000 1600000"
-              "vocab40_b8t4 1 40000 8 4 1200000 1600000"
-              "vocab60_b6t4 1 60000 6 4 1200000 1600000"
-              "vocab40_b10t4 1 40000 10 4 1200000 1600000"
-            )
-          elif [ "$EXPERIMENT" = "ru-v2" ]; then
-            variants=(
-              "v1_base 1 50000 6 4 1200000 1600000"
-              "v2_base 2 50000 6 4 1200000 1600000"
-              "v2_bigram10 2 50000 10 4 1200000 1600000"
-              "v2_bigram12 2 50000 12 4 1200000 1600000"
-              "v2_bigram10_trigram6 2 50000 10 6 1200000 1600000"
-              "v2_vocab60_b10t4 2 60000 10 4 1200000 1600000"
-              "v2_vocab40_b10t4 2 40000 10 4 1200000 1600000"
-            )
-          elif [ "$EXPERIMENT" = "ru-v2-tune" ]; then
-            variants=(
-              "v2_b10t6 2 50000 10 6 1200000 1600000"
-              "v2_b12t6 2 50000 12 6 1200000 1600000"
-              "v2_b10t8 2 50000 10 8 1200000 1600000"
-              "v2_b12t8 2 50000 12 8 1200000 1600000"
-              "v2_b10t10 2 50000 10 10 1200000 1600000"
-              "v2_vocab55_b10t6 2 55000 10 6 1200000 1600000"
-              "v2_vocab60_b10t6 2 60000 10 6 1200000 1600000"
-            )
-          else
-            variants=(
-              "v2_b12t10 2 50000 12 10 1200000 1600000"
-              "v2_b10t12 2 50000 10 12 1200000 1600000"
-              "v2_b12t12 2 50000 12 12 1200000 1600000"
-              "v2_b14t14 2 50000 14 14 1200000 1600000"
-              "v2_b10t16 2 50000 10 16 1200000 1600000"
-            )
-          fi
-
-          first=1
-          for spec in "${variants[@]}"; do
-            read -r name fmt v b t bc tc <<< "$spec"
-            mkdir -p "build/q6/exp/${name}"
-            out_args=()
-            if [ "$first" -eq 1 ]; then
-              out_args+=(--holdout-out build/q6/eval/heldout.txt --valid-out build/q6/eval/valid.txt)
-            fi
-            ./build/betterkb gen-ngrams \
-              --input build/q6/ru/sentences.txt \
-              --lang ru \
-              --out "build/q6/exp/${name}/q6.bin" \
-              --format-version "$fmt" \
-              --vocab-size "$v" \
-              --top-k-bigram "$b" \
-              --top-k-trigram "$t" \
-              --holdout-mod 20 \
-              --holdout-salt betterkb-q6-v1 \
-              "${out_args[@]}" \
-              --valid-mod 20 \
-              --valid-salt betterkb-q6-v1-valid \
-              --max-bigram-entries "$bc" \
-              --max-trigram-entries "$tc" \
-              --max-bytes 0 \
-              --meta corpus=Tatoeba \
-              --meta source_snapshot="$snapshot" \
-              --meta source_lock_sha256="$lock_sha" \
-              --meta source_license=CC-BY-2.0-FR \
-              --meta attribution_url=https://tatoeba.org \
-              | tee "build/q6/exp/${name}/gen-report.txt"
-
-            bytes=$(wc -c < "build/q6/exp/${name}/q6.bin" | tr -d ' ')
-            under_guard=0
-            if [ "$bytes" -le 6291456 ]; then under_guard=1; fi
-            gen_fields=$(awk -F ': ' '/^(vocab_count|sentences_train|sentences_heldout|sentences_validation|tokens_train|bigram_rows|bigram_entries|trigram_rows|trigram_entries): /{printf "%s=%s ", $1, $2}' "build/q6/exp/${name}/gen-report.txt")
-            line="variant=${name} split=meta bytes=${bytes} under_guard=${under_guard} format_version=${fmt} vocab=${v} top_bigram=${b} top_trigram=${t} cap_bigram=${bc} cap_trigram=${tc} ${gen_fields}"
-            echo "$line" | tee -a "$summary"
-
-            if [ "$first" -eq 1 ]; then
-              run_eval "committed_v1" "data/public/q6/q6_ru.bin" "heldout" "build/q6/eval/heldout.txt"
-              first=0
-            fi
-            run_eval "$name" "build/q6/exp/${name}/q6.bin" "validation" "build/q6/eval/valid.txt"
-            run_eval "$name" "build/q6/exp/${name}/q6.bin" "heldout" "build/q6/eval/heldout.txt"
-          done
-
-          {
-            echo "## Q6 RU Stage A experiments"
-            echo '```'
-            cat "$summary"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish experiment summary
+        run: cat build/q6/exp/summary.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload experiment summary
         uses: actions/upload-artifact@v7
         with:
           name: q6-experiment-summary
           path: |
-            build/q6/eval/summary.txt
-            build/q6/eval/*.log
-            build/q6/exp/*/gen-report.txt
+            build/q6/exp/summary.txt
+            build/q6/exp/summary.md
           retention-days: 14
           if-no-files-found: error
