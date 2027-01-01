@@ -407,23 +407,28 @@ remains a separate check with an installed debug APK.
 
 ### Source-image Q6 runtime bench evidence
 
-Manual `bench.yml` run `53190502697` (`suite=engine`, `repeats=3`, `warmup=1`,
-`compare_ref=dev`) on commit `196d66d` measured the source-image runtime
+Manual `bench.yml` run `53192515998` (`suite=engine`, `repeats=7`, `warmup=1`,
+`compare_ref=dev`) on commit `1a5e6cc` measured the source-image runtime
 against the same-run `dev` baseline (`b4f8d28`, previous compact-array
 runtime).
 
 | Scenario | Metric | Source-image current | `dev` baseline | Delta |
 |---|---|---:|---:|---:|
-| `q6_load_ru` | median load ms | 20.29 | 46.73 | -56.6% |
+| `q6_load_ru` | median load ms | 28.04 | 65.72 | -57.3% |
 | `q6_load_ru` | heap allocs/iter | 21 | 31 | -32.3% |
 | `q6_load_ru` | heap bytes/iter | 6,624,213 | 14,719,374 | -8,095,161 (-55.0%) |
-| `q6_load_ru` | RSS after load | 58,249,216 | 65,122,304 | -6,873,088 (-10.6%) |
+| `q6_load_ru` | RSS after load | 48,959,488 | 53,735,424 | -4,775,936 (-8.9%) |
 | `q6_load_ru` | retained model bytes | 6,620,943 | about 8,672,166 | -2.05 MB (-23.6%) |
-| `q6_load_en` | median load ms | 11.81 | 37.58 | -68.6% |
+| `q6_load_en` | median load ms | 16.60 | 53.27 | -68.8% |
 | `q6_load_en` | heap allocs/iter | 24 | 31 | -22.6% |
 | `q6_load_en` | heap bytes/iter | 5,093,128 | 10,379,548 | -5,286,420 (-50.9%) |
-| `q6_load_en` | RSS after load | 58,249,216 | 65,122,304 | -6,873,088 (-10.6%) |
+| `q6_load_en` | RSS after load | 47,394,816 | 50,814,976 | -3,420,160 (-6.7%) |
 | `q6_load_en` | retained model bytes | 5,089,813 | about 5,919,757 | -0.83 MB (-14.0%) |
+| `dictionary_load_ru` | median load ms | 9.08 | 9.71 | -6.5% |
+| `dictionary_load_ru` | heap allocs / heap bytes | 846 / 16,118,022 | 846 / 16,118,022 | identical |
+| `dictionary_load_ru` | RSS after load | 59,138,048 | 61,882,368 | -2,744,320 (-4.4%) |
+| `dictionary_load_en` | median load ms | 4.48 | 5.02 | -10.6% |
+| `dictionary_load_en` | heap allocs / heap bytes | 32 / 8,915,822 | 32 / 8,915,822 | identical |
 
 The source-image current `q6_*_bytes` fields match the retained table above:
 `q6_total_bytes` is 6,620,943 / 5,089,813, `q6_source_bytes` is 6,047,209 /
@@ -432,12 +437,22 @@ compact-array retained figures are the earlier bench heap bytes minus the file
 buffer. The source-image `heap_bytes/iter` is now essentially the retained
 model plus a small transient allocation, because the read buffer is the model
 itself and is not copied into separately allocated arrays. The trend report
-marked both Q6 timing rows `ok`. The same run flagged `dictionary_load_ru`
-timing at 7.60 ms versus 3.37 ms while allocations and heap bytes were identical
-(846 allocs / 16,118,022 B); this branch has no dictionary changes after the
-rebase onto `dev`, so that timing row is runner variance outside this Q6-only
-diff. Device `dumpsys` and `q6.load` `retained_bytes` verification remain the
-parent Android check.
+marked every row `ok`.
+
+The harness pins `GLIBC_TUNABLES=glibc.malloc.mmap_threshold=131072` for both
+current and baseline `betterkb bench` subprocesses. In-process scenarios share
+one process, and before this pin an earlier Q6 load scenario left freed heap
+pages that a later `dictionary_load_ru` pack read reused: the old compact-array
+runtime freed about 14.7 MB / 10.4 MB during the Q6 scenarios, while the
+source-image runtime freed only 6.6 MB / 5.1 MB, so the old baseline avoided
+faulting fresh pages for the 15.7 MB dictionary pack. That made
+`dictionary_load_ru` 7.2 ms vs 2.5 ms with identical dictionary allocations and
+heap bytes (846 allocs / 16,118,022 B). The pinned threshold disables dynamic
+mmap-threshold growth and removes that cross-scenario allocator coupling; with
+the fair comparison both implementations pay the same fresh-page cost and
+dictionary load timing is -6.5% / -10.6%. This is an allocator-state artifact,
+not a dictionary code or Q6 scoring change. Device `dumpsys` and `q6.load`
+`retained_bytes` verification remain the parent Android check.
 
 ### Compact Q6 runtime bench evidence
 

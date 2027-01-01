@@ -394,13 +394,18 @@ Event counts are also recorded automatically as `context_lm.q6.load`,
   The `q6_load_ru` and `q6_load_en` bench scenarios also report heap
   allocation counts, heap bytes, RSS after load and `q6_*_bytes` retained
   fields. Source-image runtime numbers come from CI `bench.yml` run
-  `53190502697` on commit `196d66d`, not local measurements: 21/24 allocations
-  per load, 20.3/11.8 ms median load time (versus 46.7/37.6 ms on the same-run
-  `dev` baseline), 58.2 MB RSS after load versus 65.1 MB on `dev`, and retained
-  model bytes 6,620,943 RU / 5,089,813 EN. Score/suggestion parity is asserted
-  against the full decoder for synthetic v1/v2 models and the committed RU/EN
-  models, including allocation-free raw scoring (`@budget(max_heap_allocs: 0)`)
-  and source-backed memory budgets.
+  `53192515998` on commit `1a5e6cc`, not local measurements: 21/24 allocations
+  per load, 28.0/16.6 ms median load time (versus 65.7/53.3 ms on the same-run
+  `dev` baseline), 49.0 MB RSS after RU load versus 53.7 MB on `dev`, and
+  retained model bytes 6,620,943 RU / 5,089,813 EN. The benchmark harness pins
+  the glibc mmap threshold for both binaries so earlier scenarios do not leave
+  freed heap pages for later dictionary loads; with that fair comparison
+  `dictionary_load_ru` is 9.08 ms versus 9.71 ms (-6.5%) and
+  `dictionary_load_en` 4.48 ms versus 5.02 ms (-10.6%) with identical allocs and
+  heap bytes. Score/suggestion parity is asserted against the full decoder for
+  synthetic v1/v2 models and the committed RU/EN models, including
+  allocation-free raw scoring (`@budget(max_heap_allocs: 0)`) and source-backed
+  memory budgets.
 
 ## Deferred work
 
