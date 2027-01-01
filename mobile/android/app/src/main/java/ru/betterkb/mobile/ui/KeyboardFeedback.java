@@ -48,7 +48,7 @@ final class KeyboardFeedback {
         soundVolume = Math.max(0, Math.min(100, prefs.getInt("sound_volume", 60))) / 100f;
         hapticDurationMs = HapticSettings.clampDuration(prefs.getInt(
                 HapticSettings.DURATION_KEY, HapticSettings.DEFAULT_DURATION_MS));
-        initVibrator();
+        if (vibrator == null) initVibrator();
     }
 
     void setFeedback(Context context, boolean sound, boolean vibrate) {
