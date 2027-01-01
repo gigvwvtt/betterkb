@@ -108,6 +108,92 @@ test "autocorrect toggle, smart space and backspace undo" {
     }
 }
 
+test "smart space attaches closing punctuation and collapses spaces" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        let signs: Vec<str> = ["…", ")", "]", "}", "»", "”", "’", "%"]
+        for sign in signs {
+            k.editor.clear()
+            kb.keyboard.trim_memory(mut k)
+            kb.keyboard.insert_text(mut k, "слово ")
+            let _ = kb.keyboard.tap_key(mut k, sign)
+            assert kb.keyboard.text_of(k) == "слово${sign} "
+        }
+
+        // Word plus typed space before sentence punctuation also attaches.
+        k.editor.clear()
+        kb.keyboard.trim_memory(mut k)
+        kb.keyboard.insert_text(mut k, "слово ")
+        let _ = kb.keyboard.tap_key(mut k, ".")
+        assert kb.keyboard.text_of(k) == "слово. "
+
+        // Multiple spaces before the sign collapse to one attached sign.
+        k.editor.clear()
+        kb.keyboard.trim_memory(mut k)
+        kb.keyboard.insert_text(mut k, "слово   ")
+        let _ = kb.keyboard.tap_key(mut k, "…")
+        assert kb.keyboard.text_of(k) == "слово… "
+
+        // A newline before the sign is never removed.
+        k.editor.clear()
+        kb.keyboard.trim_memory(mut k)
+        kb.keyboard.insert_text(mut k, "слово \n ")
+        let _ = kb.keyboard.tap_key(mut k, ")")
+        assert kb.keyboard.text_of(k) == "слово \n) "
+    }
+}
+
+test "smart space keeps spacing before dashes brackets quotes and symbols" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        let signs: Vec<str> = ["-", "–", "—", "(", "[", "{", "«", "“", "\"", "'", "@", "#", "$", "+", "=", "/", "\\"]
+        for sign in signs {
+            k.editor.clear()
+            kb.keyboard.trim_memory(mut k)
+            kb.keyboard.insert_text(mut k, "слово ")
+            let _ = kb.keyboard.tap_key(mut k, sign)
+            assert kb.keyboard.text_of(k) == "слово ${sign}"
+        }
+
+        // Owner example: a dash after a space and before the next word keeps its spaces.
+        let k2 = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k2, .Ru)
+        kb.keyboard.insert_text(mut k2, "это")
+        let _ = kb.keyboard.tap_key(mut k2, "space")
+        let _ = kb.keyboard.tap_key(mut k2, "-")
+        assert kb.keyboard.text_of(k2) == "это -"
+        let _ = kb.keyboard.tap_key(mut k2, "space")
+        for c in "хуйня".chars() {
+            let _ = kb.keyboard.tap_key(mut k2, std.text.from_scalar(c))
+        }
+        assert kb.keyboard.text_of(k2) == "это - хуйня"
+    }
+}
+
+test "smart space off keeps punctuation spacing unchanged" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let _ = st.set_bool("smart_space", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        let signs: Vec<str> = [".", "…", ")", "»", "%"]
+        for sign in signs {
+            k.editor.clear()
+            kb.keyboard.trim_memory(mut k)
+            kb.keyboard.insert_text(mut k, "слово ")
+            let _ = kb.keyboard.tap_key(mut k, sign)
+            assert kb.keyboard.text_of(k) == "слово ${sign}"
+        }
+    }
+}
+
 test "autocorrect after punctuation setting gates punctuation commit" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
