@@ -144,6 +144,7 @@ pub fn state_json(k: kb.keyboard.Keyboard) -> str {
     w.field_bool("allow_swipe", k.allow_swipe)
     w.field_bool("incognito", k.incognito)
     w.field_bool("phonetic", k.phonetic)
+    write_tuning_json(mut w, k)
     w.key("theme")
     write_theme_json(mut w, kb.keyboard.theme(k))
     w.end_object()

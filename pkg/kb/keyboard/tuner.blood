@@ -1,0 +1,443 @@
+namespace kb.keyboard
+
+// Bounded, local-only adaptive tuner scaffold.
+//
+// Signals are aggregate counters only: accepted correction, manual pick,
+// undo, revert, backspace after commit. No typed words, candidate text,
+// clipboard content or other raw user input is stored, logged or sent
+// anywhere. The tuner is disabled by default and is a no-op unless explicitly
+// enabled through the backend API. It respects the keyboard privacy policy:
+// signals are ignored in incognito and when the input field disallows
+// learning (allows_learning / IME_NO_PERSONALIZED_LEARNING); switching privacy
+// off clears the bounded window. The tuner only shifts calibration thresholds
+// inside safe bounds and never edits hard guards or boolean safety settings.
+
+pub const TUNER_MAX_COUNTER: u64 = 65535
+pub const TUNER_MAX_TOTAL: u64 = 1000000
+pub const TUNER_WINDOW_MAX: u64 = 256
+pub const TUNER_MIN_SAMPLE: u64 = 24
+pub const TUNER_STEP_MILLI: i64 = 10
+pub const TUNER_TIGHTEN_THRESHOLD: u64 = 300
+pub const TUNER_RELAX_THRESHOLD: u64 = 100
+
+@derive(Copy, Eq)
+pub enum TunerSignal {
+    AcceptedCorrection
+    ManualPick
+    Undo
+    Revert
+    BackspaceAfterCommit
+}
+
+pub fn tuner_signal_name(signal: TunerSignal) -> str {
+    match signal {
+        .AcceptedCorrection => "accepted_correction"
+        .ManualPick => "manual_pick"
+        .Undo => "undo"
+        .Revert => "revert"
+        .BackspaceAfterCommit => "backspace_after_commit"
+    }
+}
+
+@derive(Copy, Eq)
+pub enum TunerOutcome {
+    Disabled
+    InsufficientEvidence
+    NoChange
+    Applied
+}
+
+pub fn tuner_outcome_name(outcome: TunerOutcome) -> str {
+    match outcome {
+        .Disabled => "disabled"
+        .InsufficientEvidence => "insufficient_evidence"
+        .NoChange => "no_change"
+        .Applied => "applied"
+    }
+}
+
+@derive(Copy, Eq)
+pub struct TunerState {
+    pub enabled: bool
+    pub accepted_corrections: u64
+    pub manual_picks: u64
+    pub undos: u64
+    pub reverts: u64
+    pub backspaces_after_commit: u64
+    pub window_signals: u64
+    pub total_signals: u64
+    pub decay_steps: u64
+    pub applies: u64
+    pub last_delta_milli: i64
+}
+
+pub fn new_tuner() -> TunerState {
+    TunerState {
+        enabled: false
+        accepted_corrections: 0
+        manual_picks: 0
+        undos: 0
+        reverts: 0
+        backspaces_after_commit: 0
+        window_signals: 0
+        total_signals: 0
+        decay_steps: 0
+        applies: 0
+        last_delta_milli: 0
+    }
+}
+
+fn saturating_inc(v: u64, limit: u64) -> u64 {
+    if v >= limit { limit } else { v + 1 }
+}
+
+fn clamp_counter(v: u64) -> u64 {
+    if v > TUNER_MAX_COUNTER { TUNER_MAX_COUNTER } else { v }
+}
+
+fn clamp_total(v: u64) -> u64 {
+    if v > TUNER_MAX_TOTAL { TUNER_MAX_TOTAL } else { v }
+}
+
+pub fn sanitize_tuner_state(t: TunerState) -> TunerState {
+    let window = if t.window_signals > TUNER_WINDOW_MAX { TUNER_WINDOW_MAX } else { t.window_signals }
+    let decay = if t.decay_steps > TUNER_MAX_TOTAL { TUNER_MAX_TOTAL } else { t.decay_steps }
+    let applies = if t.applies > TUNER_MAX_TOTAL { TUNER_MAX_TOTAL } else { t.applies }
+    let delta = if t.last_delta_milli > TUNER_STEP_MILLI {
+        TUNER_STEP_MILLI
+    } else if t.last_delta_milli < (0 - TUNER_STEP_MILLI) {
+        0 - TUNER_STEP_MILLI
+    } else {
+        t.last_delta_milli
+    }
+    TunerState {
+        enabled: t.enabled
+        accepted_corrections: clamp_counter(t.accepted_corrections)
+        manual_picks: clamp_counter(t.manual_picks)
+        undos: clamp_counter(t.undos)
+        reverts: clamp_counter(t.reverts)
+        backspaces_after_commit: clamp_counter(t.backspaces_after_commit)
+        window_signals: window
+        total_signals: clamp_total(t.total_signals)
+        decay_steps: decay
+        applies: applies
+        last_delta_milli: delta
+    }
+}
+
+pub fn tuner_has_window(t: TunerState) -> bool {
+    t.accepted_corrections > 0 || t.manual_picks > 0 || t.undos > 0
+        || t.reverts > 0 || t.backspaces_after_commit > 0 || t.window_signals > 0
+}
+
+pub fn TunerState.clear_window(mut t: TunerState) {
+    t.accepted_corrections = 0
+    t.manual_picks = 0
+    t.undos = 0
+    t.reverts = 0
+    t.backspaces_after_commit = 0
+    t.window_signals = 0
+}
+
+fn decay_window(mut t: TunerState) {
+    t.accepted_corrections /= 2
+    t.manual_picks /= 2
+    t.undos /= 2
+    t.reverts /= 2
+    t.backspaces_after_commit /= 2
+    t.window_signals /= 2
+    t.decay_steps = saturating_inc(t.decay_steps, TUNER_MAX_TOTAL)
+}
+
+/// Record one aggregate signal. Disabled tuners do nothing. The sliding
+/// window halves counters once it reaches TUNER_WINDOW_MAX events; counters
+/// saturate at bounded limits.
+pub fn TunerState.record(mut t: TunerState, signal: TunerSignal) -> bool {
+    if !t.enabled {
+        return false
+    }
+    if t.window_signals >= TUNER_WINDOW_MAX {
+        decay_window(mut t)
+    }
+    match signal {
+        .AcceptedCorrection => {
+            t.accepted_corrections = saturating_inc(t.accepted_corrections, TUNER_MAX_COUNTER)
+        }
+        .ManualPick => {
+            t.manual_picks = saturating_inc(t.manual_picks, TUNER_MAX_COUNTER)
+        }
+        .Undo => {
+            t.undos = saturating_inc(t.undos, TUNER_MAX_COUNTER)
+        }
+        .Revert => {
+            t.reverts = saturating_inc(t.reverts, TUNER_MAX_COUNTER)
+        }
+        .BackspaceAfterCommit => {
+            t.backspaces_after_commit = saturating_inc(t.backspaces_after_commit, TUNER_MAX_COUNTER)
+        }
+    }
+    t.window_signals = saturating_inc(t.window_signals, TUNER_WINDOW_MAX)
+    t.total_signals = saturating_inc(t.total_signals, TUNER_MAX_TOTAL)
+    true
+}
+
+pub fn TunerState.positive_signals(t: TunerState) -> u64 {
+    t.accepted_corrections + t.manual_picks
+}
+
+pub fn TunerState.negative_signals(t: TunerState) -> u64 {
+    t.undos + t.reverts + t.backspaces_after_commit
+}
+
+pub fn TunerState.sample_size(t: TunerState) -> u64 {
+    t.positive_signals() + t.negative_signals()
+}
+
+pub struct TunerApplyResult {
+    pub outcome: TunerOutcome
+    pub delta_milli: i64
+    pub sample: u64
+    pub clamped: bool
+    pub calibration: CalibrationConfig
+}
+
+fn shift_floors_for_tuner(floors: CalibrationFloors, delta: f64, lo: f64, hi: f64) -> (CalibrationFloors, bool) {
+    let out_ru: [f64; 4] = [
+        clamp_f64(quantize_f64(floors.ru[0] + delta), lo, hi),
+        clamp_f64(quantize_f64(floors.ru[1] + delta), lo, hi),
+        clamp_f64(quantize_f64(floors.ru[2] + delta), lo, hi),
+        clamp_f64(quantize_f64(floors.ru[3] + delta), lo, hi),
+    ]
+    let out_en: [f64; 4] = [
+        clamp_f64(quantize_f64(floors.en[0] + delta), lo, hi),
+        clamp_f64(quantize_f64(floors.en[1] + delta), lo, hi),
+        clamp_f64(quantize_f64(floors.en[2] + delta), lo, hi),
+        clamp_f64(quantize_f64(floors.en[3] + delta), lo, hi),
+    ]
+    let clamped = abs_f64(out_ru[0] - (floors.ru[0] + delta)) > 0.0000001
+        || abs_f64(out_ru[1] - (floors.ru[1] + delta)) > 0.0000001
+        || abs_f64(out_ru[2] - (floors.ru[2] + delta)) > 0.0000001
+        || abs_f64(out_ru[3] - (floors.ru[3] + delta)) > 0.0000001
+        || abs_f64(out_en[0] - (floors.en[0] + delta)) > 0.0000001
+        || abs_f64(out_en[1] - (floors.en[1] + delta)) > 0.0000001
+        || abs_f64(out_en[2] - (floors.en[2] + delta)) > 0.0000001
+        || abs_f64(out_en[3] - (floors.en[3] + delta)) > 0.0000001
+    (CalibrationFloors { ru: out_ru, en: out_en }, clamped)
+}
+
+fn tuner_shift_calibration(cfg: CalibrationConfig, delta: f64) -> (CalibrationConfig, bool) {
+    let conf_oov = shift_floors_for_tuner(cfg.confidence_oov, delta, CALIBRATION_CONFIDENCE_MIN, CALIBRATION_CONFIDENCE_MAX)
+    let conf_known = shift_floors_for_tuner(cfg.confidence_known, delta, CALIBRATION_CONFIDENCE_MIN, CALIBRATION_CONFIDENCE_MAX)
+    let ev_oov = shift_floors_for_tuner(cfg.evidence_oov, delta, CALIBRATION_EVIDENCE_MIN, CALIBRATION_EVIDENCE_MAX)
+    let ev_known = shift_floors_for_tuner(cfg.evidence_known, delta, CALIBRATION_EVIDENCE_MIN, CALIBRATION_EVIDENCE_MAX)
+    let margin_delta = delta * 0.5
+    let margin_oov = shift_floors_for_tuner(cfg.margin_oov, margin_delta, CALIBRATION_MARGIN_MIN, CALIBRATION_MARGIN_MAX)
+    let margin_known = shift_floors_for_tuner(cfg.margin_known, margin_delta, CALIBRATION_MARGIN_MIN, CALIBRATION_MARGIN_MAX)
+    let clamped = conf_oov.1 || conf_known.1 || ev_oov.1 || ev_known.1 || margin_oov.1 || margin_known.1
+    let next = CalibrationConfig {
+        short_max_len: cfg.short_max_len
+        medium_max_len: cfg.medium_max_len
+        long_max_len: cfg.long_max_len
+        confidence_oov: conf_oov.0
+        confidence_known: conf_known.0
+        evidence_oov: ev_oov.0
+        evidence_known: ev_known.0
+        margin_oov: margin_oov.0
+        margin_known: margin_known.0
+        elongation_confidence_relief: cfg.elongation_confidence_relief
+        user_confidence_relief: cfg.user_confidence_relief
+        elongation_margin_relief: cfg.elongation_margin_relief
+    }
+    (sanitize_calibration_config(next), clamped)
+}
+
+/// Pure tuner proposal: requires enabled tuner and a minimum bounded sample.
+/// High rejection ratio raises floors one bounded step; low ratio relaxes one
+/// step; otherwise no change. Result is always sanitized inside safe bounds.
+pub fn apply_tuner_config(cfg: CalibrationConfig, t: TunerState) -> TunerApplyResult {
+    let base = cfg.clone()
+    let sample = t.sample_size()
+    if !t.enabled {
+        return TunerApplyResult {
+            outcome: .Disabled
+            delta_milli: 0
+            sample: sample
+            clamped: false
+            calibration: base
+        }
+    }
+    if sample < TUNER_MIN_SAMPLE {
+        return TunerApplyResult {
+            outcome: .InsufficientEvidence
+            delta_milli: 0
+            sample: sample
+            clamped: false
+            calibration: base
+        }
+    }
+    let negative = t.negative_signals()
+    let permille = (negative * 1000) / sample
+    if permille < TUNER_RELAX_THRESHOLD {
+        let delta = (0 - TUNER_STEP_MILLI).to_f64() / 1000.0
+        let shifted = tuner_shift_calibration(base, delta)
+        if calibration_configs_equal(shifted.0, base) {
+            return TunerApplyResult {
+                outcome: .NoChange
+                delta_milli: 0
+                sample: sample
+                clamped: shifted.1
+                calibration: shifted.0
+            }
+        }
+        return TunerApplyResult {
+            outcome: .Applied
+            delta_milli: 0 - TUNER_STEP_MILLI
+            sample: sample
+            clamped: shifted.1
+            calibration: shifted.0
+        }
+    }
+    if permille >= TUNER_TIGHTEN_THRESHOLD {
+        let delta = TUNER_STEP_MILLI.to_f64() / 1000.0
+        let shifted = tuner_shift_calibration(base, delta)
+        if calibration_configs_equal(shifted.0, base) {
+            return TunerApplyResult {
+                outcome: .NoChange
+                delta_milli: 0
+                sample: sample
+                clamped: shifted.1
+                calibration: shifted.0
+            }
+        }
+        return TunerApplyResult {
+            outcome: .Applied
+            delta_milli: TUNER_STEP_MILLI
+            sample: sample
+            clamped: shifted.1
+            calibration: shifted.0
+        }
+    }
+    TunerApplyResult {
+        outcome: .NoChange
+        delta_milli: 0
+        sample: sample
+        clamped: false
+        calibration: base
+    }
+}
+
+pub fn tuner_allowed(k: Keyboard) -> bool {
+    k.tuning.tuner.enabled && can_learn(k)
+}
+
+/// Record a privacy-safe aggregate signal. Disabled is a complete no-op with
+/// no log/metric; enabled but privacy-blocked increments reject counters.
+pub fn observe_tuner_signal(mut k: Keyboard, signal: TunerSignal) -> bool {
+    if !k.tuning.tuner.enabled {
+        return false
+    }
+    if !can_learn(k) {
+        kb.logging.Metrics.increment(mut k.log.metrics, "tuning.tuner.reject")
+        if kb.logging.Log.wants(k.log, .Debug) {
+            log_event(mut k, .Debug, "tuning", "tuner.reject", [
+                kb.logging.text("reason", "privacy"),
+                kb.logging.text("signal", tuner_signal_name(signal)),
+            ])
+        }
+        return false
+    }
+    let ok = k.tuning.tuner.record(signal)
+    if !ok {
+        return false
+    }
+    kb.logging.Metrics.increment(mut k.log.metrics, "tuning.tuner.accept")
+    if kb.logging.Log.wants(k.log, .Debug) {
+        log_event(mut k, .Debug, "tuning", "tuner.signal", [
+            kb.logging.text("signal", tuner_signal_name(signal)),
+            kb.logging.uint("accepted", k.tuning.tuner.accepted_corrections),
+            kb.logging.uint("manual", k.tuning.tuner.manual_picks),
+            kb.logging.uint("undos", k.tuning.tuner.undos),
+            kb.logging.uint("reverts", k.tuning.tuner.reverts),
+            kb.logging.uint("backspaces", k.tuning.tuner.backspaces_after_commit),
+            kb.logging.uint("window", k.tuning.tuner.window_signals),
+            kb.logging.uint("total", k.tuning.tuner.total_signals),
+            kb.logging.uint("decay", k.tuning.tuner.decay_steps),
+        ])
+    }
+    true
+}
+
+pub fn set_tuner_enabled(mut k: Keyboard, on: bool) {
+    if k.tuning.tuner.enabled == on {
+        return
+    }
+    k.tuning.tuner.enabled = on
+    if kb.logging.Log.wants(k.log, .Debug) {
+        log_event(mut k, .Debug, "tuning", "tuner.enable", [kb.logging.flag("on", on)])
+    }
+}
+
+/// Reset tuner state to the disabled, empty-window default.
+pub fn reset_tuner(mut k: Keyboard) {
+    k.tuning.tuner = new_tuner()
+    if kb.logging.Log.wants(k.log, .Debug) {
+        log_event(mut k, .Debug, "tuning", "tuner.reset", [])
+    }
+}
+
+/// Explicitly apply the bounded tuner proposal. Never touches guard settings;
+/// requires the tuner to be enabled and ignores incognito/blocked fields.
+pub fn apply_tuner(mut k: Keyboard) -> TunerOutcome {
+    if !can_learn(k) && k.tuning.tuner.enabled {
+        kb.logging.Metrics.increment(mut k.log.metrics, "tuning.tuner.reject")
+        if kb.logging.Log.wants(k.log, .Debug) {
+            log_event(mut k, .Debug, "tuning", "tuner.apply", [
+                kb.logging.text("outcome", "privacy_blocked"),
+                kb.logging.uint("sample", k.tuning.tuner.sample_size()),
+            ])
+        }
+        return .InsufficientEvidence
+    }
+    let result = apply_tuner_config(k.tuning.calibration.clone(), k.tuning.tuner)
+    let outcome = result.outcome
+    let delta = result.delta_milli
+    let sample = result.sample
+    let clamped = result.clamped
+    if outcome == .Applied {
+        k.tuning.calibration = result.calibration
+        let kept_total = k.tuning.tuner.total_signals
+        let kept_decay = k.tuning.tuner.decay_steps
+        let kept_enabled = k.tuning.tuner.enabled
+        let kept_applies = k.tuning.tuner.applies
+        k.tuning.tuner.clear_window()
+        k.tuning.tuner.enabled = kept_enabled
+        k.tuning.tuner.total_signals = kept_total
+        k.tuning.tuner.decay_steps = kept_decay
+        k.tuning.tuner.applies = saturating_inc(kept_applies, TUNER_MAX_TOTAL)
+        k.tuning.tuner.last_delta_milli = delta
+        kb.logging.Metrics.increment(mut k.log.metrics, "tuning.tuner.accept")
+        if clamped {
+            kb.logging.Metrics.increment(mut k.log.metrics, "tuning.tuner.clamp")
+        }
+        refresh_candidates(mut k)
+    } else {
+        kb.logging.Metrics.increment(mut k.log.metrics, "tuning.tuner.reject")
+    }
+    if kb.logging.Log.wants(k.log, .Debug) {
+        log_event(mut k, .Debug, "tuning", "tuner.apply", [
+            kb.logging.text("outcome", tuner_outcome_name(outcome)),
+            kb.logging.int("delta_milli", delta),
+            kb.logging.uint("sample", sample),
+            kb.logging.flag("clamped", clamped),
+        ])
+    }
+    outcome
+}
+
+/// Privacy hook: clear aggregate window when incognito or a non-learning
+/// field starts; persistent tuning parameters stay untouched.
+pub fn clear_tuner_window(mut k: Keyboard) {
+    if tuner_has_window(k.tuning.tuner) {
+        k.tuning.tuner.clear_window()
+    }
+}

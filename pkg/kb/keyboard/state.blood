@@ -62,6 +62,7 @@ pub struct PreviousWord {
 
 pub struct Keyboard {
     pub settings: kb.settings.Settings,
+    pub tuning: kb.keyboard.TuningConfig,
     pub lang: kb.lang.Lang,
     pub mode: LayoutMode,
     pub shift: kb.settings.ShiftState,
@@ -386,6 +387,9 @@ pub fn set_incognito(mut k: Keyboard, on: bool) {
         k.pending_learn = .None
         clear_user_fixed(mut k)
         history_clear(mut k)
+        if on {
+            kb.keyboard.clear_tuner_window(mut k)
+        }
         if kb.logging.Log.wants(k.log, .Info) {
             log_event(mut k, .Info, "state", "incognito.change", [kb.logging.flag("on", on)])
         }

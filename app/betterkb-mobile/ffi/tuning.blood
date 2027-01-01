@@ -1,0 +1,130 @@
+namespace betterkb_mobile
+
+// C ABI typed tuning backend: metadata catalog, current values/status,
+// bounded set/preset/reset and opt-in local adaptive tuner controls.
+
+/// Static catalog of numeric tuning parameters with labels, descriptions,
+/// units, defaults and safe bounds. JSON is returned into `out`.
+@export("bkb_tuning_catalog")
+pub fn bkb_tuning_catalog(h: u64, mut out: [u8]) -> u64 {
+    if h == 0 {
+        return 0
+    }
+    let json = kb.keyboard.tuning_catalog_json()
+    write_out(json, mut out)
+}
+
+/// Current tuning values, detected calibration preset and tuner status.
+@export("bkb_tuning_status")
+pub fn bkb_tuning_status(h: u64, mut out: [u8]) -> u64 {
+    if h == 0 {
+        return 0
+    }
+    let json = std.hot.with_box_mut<Engine, str>(h, |mut e| -> str { tuning_status_json(e.k) })
+    write_out(json, mut out)
+}
+
+/// Tuner aggregate counters only (no user text).
+@export("bkb_tuner_status")
+pub fn bkb_tuner_status(h: u64, mut out: [u8]) -> u64 {
+    if h == 0 {
+        return 0
+    }
+    let json = std.hot.with_box_mut<Engine, str>(h, |mut e| -> str { tuner_status_json(e.k) })
+    write_out(json, mut out)
+}
+
+/// Set one numeric tuning parameter by stable key. Values are clamped and
+/// sanitized inside safe bounds. Returns 1 when the key is known.
+@export("bkb_set_tuning")
+pub fn bkb_set_tuning(h: u64, key_raw: [u8], value: f64) -> u64 {
+    let key = match utf8_arg(key_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    if h == 0 {
+        return 0
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        if kb.keyboard.set_tuning_value(mut e.k, key.clone(), value) {
+            1
+        } else {
+            0
+        }
+    })
+}
+
+/// Apply one calibration preset (strict/balanced/relaxed). Returns 1 when
+/// the preset id is known. Boolean preset keys are applied through settings.
+@export("bkb_apply_tuning_preset")
+pub fn bkb_apply_tuning_preset(h: u64, id_raw: [u8]) -> u64 {
+    let id = match utf8_arg(id_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    if h == 0 {
+        return 0
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        if kb.keyboard.apply_tuning_preset(mut e.k, id.clone()) {
+            1
+        } else {
+            0
+        }
+    })
+}
+
+/// Reset numeric calibration parameters to defaults and reset tuner state
+/// (disabled, zero counters). Boolean settings reset separately.
+@export("bkb_reset_tuning")
+pub fn bkb_reset_tuning(h: u64) -> u64 {
+    if h == 0 {
+        return 0
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        kb.keyboard.reset_tuning_backend(mut e.k)
+        1
+    })
+}
+
+/// Enable or disable aggregate tuner signal collection. Disabled by default.
+@export("bkb_set_tuner_enabled")
+pub fn bkb_set_tuner_enabled(h: u64, on: u32) -> u64 {
+    if h == 0 {
+        return 0
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        kb.keyboard.set_tuner_enabled(mut e.k, on != 0)
+        1
+    })
+}
+
+/// Explicitly apply the bounded tuner proposal. Returns 1 only when a
+/// calibration shift was applied; 0 for disabled/insufficient evidence/no
+/// change. Never changes hard guards or boolean safety settings.
+@export("bkb_tuner_apply")
+pub fn bkb_tuner_apply(h: u64) -> u64 {
+    if h == 0 {
+        return 0
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        let outcome = kb.keyboard.apply_tuner(mut e.k)
+        if outcome == .Applied {
+            1
+        } else {
+            0
+        }
+    })
+}
+
+/// Reset tuner to disabled and clear bounded counters.
+@export("bkb_tuner_reset")
+pub fn bkb_tuner_reset(h: u64) -> u64 {
+    if h == 0 {
+        return 0
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        kb.keyboard.reset_tuner(mut e.k)
+        1
+    })
+}

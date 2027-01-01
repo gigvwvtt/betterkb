@@ -154,7 +154,7 @@ fn append_fuzzy_candidates(mut k: Keyboard, lc: str, mut raw: Vec<str>, limit: u
     if prefix_count == 0 && kb.text.char_count(lc) >= AUTOCORRECT_WIDE_MIN_LEN {
         let typed = typed_word(k, lc)
         let guard_ctx = guard_context(k, lc, typed.known)
-        let cal_cfg = default_calibration_config()
+        let cal_cfg = k.tuning.calibration.clone()
         let scored: Vec<(f64, str)> = []
         for c in autocorrect_tier2(mut k, lc) {
             if c.lc == lc || !word_allowed(k, c.word) {

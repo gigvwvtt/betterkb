@@ -1,0 +1,75 @@
+namespace betterkb_mobile
+
+// JSON payloads for the typed tuning backend, current values and aggregate
+// tuner status. Contains no raw user text: only numeric parameters and
+// bounded aggregate counters.
+
+fn write_tuner_object(mut w: std.json.Writer, t: kb.keyboard.TunerState) {
+    w.begin_object()
+    w.field_bool("enabled", t.enabled)
+    w.field_u64("accepted_corrections", t.accepted_corrections)
+    w.field_u64("manual_picks", t.manual_picks)
+    w.field_u64("undos", t.undos)
+    w.field_u64("reverts", t.reverts)
+    w.field_u64("backspaces_after_commit", t.backspaces_after_commit)
+    w.field_u64("window_signals", t.window_signals)
+    w.field_u64("total_signals", t.total_signals)
+    w.field_u64("decay_steps", t.decay_steps)
+    w.field_u64("applies", t.applies)
+    w.field_i64("last_delta_milli", t.last_delta_milli)
+    w.end_object()
+}
+
+fn write_tuning_values(mut w: std.json.Writer, k: kb.keyboard.Keyboard) {
+    w.begin_object()
+    let i: u64 = 0
+    while i < kb.keyboard.TUNING_PARAM_COUNT {
+        let key = kb.keyboard.tuning_param_key_at(i)
+        match kb.keyboard.get_tuning_param(k.tuning, key) {
+            .Some(v) => {
+                if kb.keyboard.tuning_param_kind_at(i) == .Int {
+                    w.field_u64(key, v.to_u64())
+                } else {
+                    w.field_f64(key, v)
+                }
+            }
+            .None => {}
+        }
+        i += 1
+    }
+    w.end_object()
+}
+
+fn write_tuning_object_fields(mut w: std.json.Writer, k: kb.keyboard.Keyboard) {
+    let preset = kb.keyboard.detect_calibration_preset(k.tuning.calibration)
+    w.field_str("preset", preset)
+    w.key("values")
+    write_tuning_values(mut w, k)
+    w.key("tuner")
+    write_tuner_object(mut w, k.tuning.tuner)
+}
+
+/// Embed the `tuning` object in the full keyboard state snapshot.
+pub fn write_tuning_json(mut w: std.json.Writer, k: kb.keyboard.Keyboard) {
+    w.key("tuning")
+    w.begin_object()
+    write_tuning_object_fields(mut w, k)
+    w.end_object()
+}
+
+/// Explicit get/status API: current calibration values, detected preset and
+/// tuner counters as one JSON object.
+pub fn tuning_status_json(k: kb.keyboard.Keyboard) -> str {
+    let w: std.json.Writer = std.json.Writer.with_capacity(4096)
+    w.begin_object()
+    write_tuning_object_fields(mut w, k)
+    w.end_object()
+    w.finish()
+}
+
+/// Tuner status only (bounded counters, no user text).
+pub fn tuner_status_json(k: kb.keyboard.Keyboard) -> str {
+    let w: std.json.Writer = std.json.Writer.with_capacity(512)
+    write_tuner_object(mut w, k.tuning.tuner)
+    w.finish()
+}
