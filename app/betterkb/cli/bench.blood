@@ -619,6 +619,39 @@ pub fn cmd_bench(args: Vec<str>, mut_i: u64, cfg: kb.logging.Config) -> u8 needs
             out("DIAG mask_ns=${(t5 - t4) / iters} sum=${sum3}\n")?
             out("DIAG entry_text_ns=${(t7 - t6) / iters} sum=${sum4}\n")?
             out("DIAG fuzzy_ns=${(t9 - t8) / 200u64} sum=${sum5}\n")?
+            let ta = std.perf.now_ns()
+            let isum: u64 = 0u64
+            let bi: u64 = 0u64
+            let bn = d.by_len_len(6u64)
+            let bi_end = if bn > 20000u64 { 20000u64 } else { bn }
+            while bi < bi_end {
+                isum += d.by_len_at(6u64, bi).to_u64()
+                bi += 1u64
+            }
+            let tb = std.perf.now_ns()
+            out("DIAG by_len_at_ns=${(tb - ta) / bi_end} count=${bn} sum=${isum}\n")?
+            let tc = std.perf.now_ns()
+            let msum: u64 = 0u64
+            let mi: u64 = 0u64
+            while mi < iters {
+                let mm = d.entry_masks(id)
+                msum += mm.0 & 1u64
+                mi += 1u64
+            }
+            let td = std.perf.now_ns()
+            out("DIAG entry_masks_ns=${(td - tc) / iters} sum=${msum}\n")?
+            let tq = std.perf.now_ns()
+            let r1 = d.suggest_fuzzy("веером", 6, 2, 1)
+            let tq1 = std.perf.now_ns()
+            let r2 = d.suggest_fuzzy("веером", 6, 2, 10)
+            let tq2 = std.perf.now_ns()
+            let r3 = d.suggest_fuzzy("веером", 6, 2, 100)
+            let tq3 = std.perf.now_ns()
+            let r4 = d.suggest_fuzzy("веером", 6, 2, 1000)
+            let tq4 = std.perf.now_ns()
+            let r5 = d.suggest_fuzzy("веером", 6, 2, 5000)
+            let tq5 = std.perf.now_ns()
+            out("DIAG fuzzy_limit_ns s1=${tq1-tq} l1=${r1.len()} s10=${tq2-tq1} l10=${r2.len()} s100=${tq3-tq2} l100=${r3.len()} s1000=${tq4-tq3} l1000=${r4.len()} s5000=${tq5-tq4} l5000=${r5.len()}\n")?
             return 0
         }
         for name in [
