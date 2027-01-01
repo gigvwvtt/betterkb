@@ -112,16 +112,19 @@ public class MemoryBenchTest {
             long nativeSize = Debug.getNativeHeapSize();
             long nativeFree = Debug.getNativeHeapFreeSize();
 
-            assertTrue("totalPss > 0", info.totalPss > 0);
+            int totalPss = info.getTotalPss();
+            int totalPrivateDirty = info.getTotalPrivateDirty();
+            int totalSharedDirty = info.getTotalSharedDirty();
+            assertTrue("totalPss > 0", totalPss > 0);
             assertTrue("native heap alloc > 0", nativeAlloc > 0);
             assertTrue("native heap size > 0", nativeSize > 0);
 
-            BenchReport.recordMemory(phase + "_total_pss", info.totalPss, "kB");
+            BenchReport.recordMemory(phase + "_total_pss", totalPss, "kB");
             recordPositive(phase + "_native_pss", info.nativePss, "kB");
             recordPositive(phase + "_dalvik_pss", info.dalvikPss, "kB");
             recordPositive(phase + "_other_pss", info.otherPss, "kB");
-            recordPositive(phase + "_total_private_dirty", info.totalPrivateDirty, "kB");
-            recordPositive(phase + "_total_shared_dirty", info.totalSharedDirty, "kB");
+            recordPositive(phase + "_total_private_dirty", totalPrivateDirty, "kB");
+            recordPositive(phase + "_total_shared_dirty", totalSharedDirty, "kB");
             recordPositive(phase + "_native_heap_alloc", nativeAlloc, "bytes");
             recordPositive(phase + "_native_heap_size", nativeSize, "bytes");
             recordPositive(phase + "_native_heap_free", nativeFree, "bytes");
