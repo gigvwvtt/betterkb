@@ -16,47 +16,63 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import androidx.appcompat.widget.AppCompatButton;
 import androidx.appcompat.widget.AppCompatImageButton;
 import androidx.appcompat.widget.AppCompatImageView;
 
+import com.google.android.material.button.MaterialButton;
 import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.slider.Slider;
+import com.google.android.material.textfield.TextInputEditText;
+import com.google.android.material.textfield.TextInputLayout;
+
+import ru.betterkb.mobile.engine.Engine;
+import ru.betterkb.mobile.theme.ThemeRoles;
 
 /** Small native view kit for the debug-only variant A settings surface. */
 final class VariantAUi {
-    static final int PAPER = 0xFFF2EDE2;
-    static final int PAPER2 = 0xFFFAF6EC;
-    static final int PAPER3 = 0xFFFFFDF7;
-    static final int INK = 0xFF171712;
-    static final int INK2 = 0xFF3D3A31;
-    static final int MUTED = 0xFF6D685B;
-    static final int LINE = 0x21171712;
-    static final int LINE_STRONG = 0x47171712;
+    static boolean DARK = false;
+    static int PAPER = 0xFFF2EDE2;
+    static int PAPER2 = 0xFFFAF6EC;
+    static int PAPER3 = 0xFFFFFDF7;
+    static int INK = 0xFF171712;
+    static int INK2 = 0xFF3D3A31;
+    static int MUTED = 0xFF6D685B;
+    static int LINE = 0x21171712;
+    static int LINE_STRONG = 0x47171712;
+    static int STRONG = 0xFF171712;
+    static int CREAM = 0xFFFFF8EC;
 
-    static final int TEAL = 0xFF0E7A6A;
-    static final int TEAL_SOFT = 0xFFDCEDE7;
-    static final int TEAL_DEEP = 0xFF0B5F53;
-    static final int ORANGE = 0xFFD94C20;
-    static final int ORANGE_DEEP = 0xFFB63B15;
-    static final int ORANGE_SOFT = 0xFFFBE2D6;
-    static final int BLUE = 0xFF2C56C9;
-    static final int BLUE_SOFT = 0xFFE3E8FA;
-    static final int PINK = 0xFFAF3A66;
-    static final int PINK_SOFT = 0xFFF6DFE8;
-    static final int OLIVE = 0xFF657818;
-    static final int OLIVE_SOFT = 0xFFE9EDD5;
-    static final int BROWN = 0xFF8A5523;
-    static final int BROWN_SOFT = 0xFFF1E2D2;
-    static final int DANGER = 0xFFCF2E24;
-    static final int DANGER_DEEP = 0xFFA51F18;
-    static final int DANGER_SOFT = 0xFFFBE0DC;
-    static final int OK = 0xFF1B7A52;
-    static final int OK_SOFT = 0xFFDAEEE4;
-    static final int CREAM = 0xFFFFF8EC;
-    static final int SHADOW_INK = 0xFF8F8776;
-    static final int SHADOW_PAPER = 0x55000000;
-    static final int SEGMENT_BG = 0xFFE4DDCF;
+    static int TEAL = 0xFF118575;
+    static int TEAL_SOFT = 0xFFDCEDE7;
+    static int TEAL_DEEP = 0xFF0B5F53;
+    static int ORANGE = 0xFFD25422;
+    static int ORANGE_DEEP = 0xFFB63B15;
+    static int ORANGE_SOFT = 0xFFFBE2D6;
+    static int BLUE = 0xFF3A63D6;
+    static int BLUE_SOFT = 0xFFE3E8FA;
+    static int BLUE_DEEP = 0xFF2346A5;
+    static int PINK = 0xFFC14577;
+    static int PINK_SOFT = 0xFFF6DFE8;
+    static int PINK_DEEP = 0xFF7A2148;
+    static int OLIVE = 0xFF728727;
+    static int OLIVE_SOFT = 0xFFE9EDD5;
+    static int OLIVE_DEEP = 0xFF4F5E18;
+    static int BROWN = 0xFF98602B;
+    static int BROWN_SOFT = 0xFFF1E2D2;
+    static int BROWN_DEEP = 0xFF6A3E16;
+    static int DANGER = 0xFFD2352B;
+    static int DANGER_DEEP = 0xFFA51F18;
+    static int DANGER_SOFT = 0xFFFBE0DC;
+    static int OK = 0xFF1F8559;
+    static int OK_DEEP = 0xFF145F3F;
+    static int OK_SOFT = 0xFFDAEEE4;
+    static int SHADOW_INK = 0xFF8F8776;
+    static int SHADOW_SOFT = 0x22000000;
+    static int SHADOW_STRONG = 0x55000000;
+    static int SHADOW_PAPER = 0x55000000;
+    static int SEGMENT_BG = 0xFFE4DDCF;
+    static int TRACK_OFF = 0xFFE0D8C8;
+    static final int INK_FIXED_DARK = 0xFF171712;
     static final int WARN_RED = 0xFFD52B1E;
     static final int WARN_INK = 0xFF151410;
     static final int WARN_YELLOW = 0xFFFFCE3A;
@@ -71,6 +87,54 @@ final class VariantAUi {
     private static Typeface bold;
 
     private VariantAUi() {
+    }
+
+    static void applyTheme(Context c, Engine.Theme theme) {
+        if (theme == null) theme = new Engine.Theme();
+        VariantATheme.Palette p = VariantATheme.from(theme.bg1, theme.bg2, theme.dark,
+                theme.companionIsDark, theme.keyFg, theme.suggestionFg, theme.actionBg,
+                theme.actionFg, theme.keyBg, theme.buttonBg, theme.spaceBg, theme.hoverFg);
+        DARK = p.dark;
+        PAPER = p.paper;
+        PAPER2 = p.paper2;
+        PAPER3 = p.paper3;
+        INK = p.ink;
+        INK2 = p.ink2;
+        MUTED = p.muted;
+        LINE = p.line;
+        LINE_STRONG = p.lineStrong;
+        STRONG = p.strong;
+        CREAM = p.cream;
+        SHADOW_INK = p.shadowInk;
+        SHADOW_SOFT = p.shadowSoft;
+        SHADOW_STRONG = p.shadowStrong;
+        SHADOW_PAPER = p.shadowStrong;
+        SEGMENT_BG = p.segmentBg;
+        TRACK_OFF = p.trackOff;
+        TEAL = p.teal;
+        TEAL_SOFT = p.tealSoft;
+        TEAL_DEEP = p.tealDeep;
+        ORANGE = p.orange;
+        ORANGE_SOFT = p.orangeSoft;
+        ORANGE_DEEP = p.orangeDeep;
+        BLUE = p.blue;
+        BLUE_SOFT = p.blueSoft;
+        BLUE_DEEP = p.blueDeep;
+        PINK = p.pink;
+        PINK_SOFT = p.pinkSoft;
+        PINK_DEEP = p.pinkDeep;
+        OLIVE = p.olive;
+        OLIVE_SOFT = p.oliveSoft;
+        OLIVE_DEEP = p.oliveDeep;
+        BROWN = p.brown;
+        BROWN_SOFT = p.brownSoft;
+        BROWN_DEEP = p.brownDeep;
+        DANGER = p.danger;
+        DANGER_SOFT = p.dangerSoft;
+        DANGER_DEEP = p.dangerDeep;
+        OK = p.ok;
+        OK_SOFT = p.okSoft;
+        OK_DEEP = p.okDeep;
     }
 
     static float dpF(Context c, float value) {
@@ -134,6 +198,7 @@ final class VariantAUi {
         tv.setPadding(dp(c, 6), dp(c, 3), dp(c, 6), dp(c, 3));
         tv.setBackground(rounded(c, bg, 7f));
         tv.setGravity(Gravity.CENTER);
+        tv.setTextColor(ThemeRoles.readable(bg, fg, ThemeRoles.contrastInk(bg)));
         return tv;
     }
 
@@ -174,15 +239,24 @@ final class VariantAUi {
         return g;
     }
 
+    static int sanitizeRipple(int color) {
+        if (!DARK || color == 0) return color;
+        int alpha = (color >>> 24) & 0xFF;
+        double lum = (0.2126 * Color.red(color) + 0.7152 * Color.green(color)
+                + 0.0722 * Color.blue(color)) / 255.0;
+        if (lum < 0.45) return withAlpha(0xFFFFFFFF, Math.max(alpha, 0x1A));
+        return color;
+    }
+
     static Drawable ripple(Context c, int fill, int strokeColor, float strokeDp,
                            float radiusDp, int rippleColor) {
-        return new RippleDrawable(ColorStateList.valueOf(rippleColor),
+        return new RippleDrawable(ColorStateList.valueOf(sanitizeRipple(rippleColor)),
                 roundedStroke(c, fill, strokeColor, strokeDp, radiusDp), null);
     }
 
     static Drawable ovalRipple(Context c, int fill, int strokeColor, float strokeDp,
                                int rippleColor) {
-        return new RippleDrawable(ColorStateList.valueOf(rippleColor),
+        return new RippleDrawable(ColorStateList.valueOf(sanitizeRipple(rippleColor)),
                 ovalFill(c, fill, strokeColor, strokeDp), null);
     }
 
@@ -190,7 +264,8 @@ final class VariantAUi {
                                float radiusDp, int strokeColor, float strokeDp) {
         GradientDrawable face = roundedStroke(c, fill, strokeColor, strokeDp, radiusDp);
         if (!withShadow) return face;
-        GradientDrawable shadowDrawable = rounded(c, shadow, radiusDp);
+        int effectiveShadow = DARK ? 0x66000000 : shadow;
+        GradientDrawable shadowDrawable = rounded(c, effectiveShadow, radiusDp);
         LayerDrawable layers = new LayerDrawable(new Drawable[]{shadowDrawable, face});
         int shift = Math.max(1, dp(c, 3f));
         layers.setLayerInset(0, 0, shift, 0, 0);
@@ -200,8 +275,17 @@ final class VariantAUi {
 
     static Drawable shadowCardBackground(Context c, int fill, int shadow, float radiusDp,
                                          float shadowDp, int strokeColor, float strokeDp) {
-        GradientDrawable face = roundedStroke(c, fill, strokeColor, strokeDp, radiusDp);
-        GradientDrawable shadowDrawable = rounded(c, shadow, radiusDp);
+        int effectiveShadow = DARK ? 0x66000000 : shadow;
+        int effectiveStroke = strokeColor;
+        if (DARK && strokeColor != 0 && strokeDp > 0f
+                && Color.alpha(strokeColor) == 0xFF) {
+            double lum = (0.2126 * Color.red(strokeColor)
+                    + 0.7152 * Color.green(strokeColor)
+                    + 0.0722 * Color.blue(strokeColor)) / 255.0;
+            if (lum > 0.45 && strokeColor != INK) effectiveStroke = LINE;
+        }
+        GradientDrawable face = roundedStroke(c, fill, effectiveStroke, strokeDp, radiusDp);
+        GradientDrawable shadowDrawable = rounded(c, effectiveShadow, radiusDp);
         LayerDrawable layers = new LayerDrawable(new Drawable[]{shadowDrawable, face});
         int shift = Math.max(1, dp(c, shadowDp));
         layers.setLayerInset(0, 0, shift, 0, 0);
@@ -318,7 +402,7 @@ final class VariantAUi {
         b.setImageResource(res);
         b.setImageTintList(ColorStateList.valueOf(tint));
         b.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        b.setBackground(ovalRipple(c, PAPER2, LINE_STRONG, 1.5f, 0x26171712));
+        b.setBackground(ovalRipple(c, PAPER2, LINE_STRONG, 1.5f, withAlpha(INK, 0x26)));
         b.setPadding(dp(c, 12), dp(c, 12), dp(c, 12), dp(c, 12));
         b.setContentDescription(cd);
         b.setOnClickListener(click);
@@ -332,10 +416,14 @@ final class VariantAUi {
                 {android.R.attr.state_enabled},
                 {}
         };
+        int thumbOn = ThemeRoles.readable(activeColor, CREAM,
+                ThemeRoles.contrastInk(activeColor));
+        int thumbOff = ThemeRoles.readable(TRACK_OFF, PAPER3,
+                ThemeRoles.contrastInk(TRACK_OFF));
         sw.setTrackTintList(new ColorStateList(states,
-                new int[]{activeColor, 0xFFDAD2C2, 0x88DAD2C2}));
+                new int[]{activeColor, TRACK_OFF, withAlpha(TRACK_OFF, 0x88)}));
         sw.setThumbTintList(new ColorStateList(states,
-                new int[]{CREAM, CREAM, 0x99FFF8EC}));
+                new int[]{thumbOn, thumbOff, withAlpha(thumbOff, 0x99)}));
         sw.setShowText(false);
         sw.setMinWidth(0);
         sw.setMinimumWidth(0);
@@ -420,7 +508,7 @@ final class VariantAUi {
         row.setPadding(dp(c, 4), dp(c, 8), dp(c, 4), dp(c, 8));
         row.setClickable(true);
         row.setFocusable(true);
-        row.setBackground(ripple(c, Color.TRANSPARENT, 0, 0f, 14f, 0x0F171712));
+        row.setBackground(ripple(c, Color.TRANSPARENT, 0, 0f, 14f, withAlpha(INK, 0x14)));
 
         LinearLayout copy = vertical(c);
         copy.setLayoutParams(new LinearLayout.LayoutParams(0,
@@ -459,7 +547,7 @@ final class VariantAUi {
             void onChange(int index);
         }
 
-        private final AppCompatButton[] buttons;
+        private final MaterialButton[] buttons;
         private final int accent;
         private int selected;
         private OnChange listener;
@@ -472,11 +560,11 @@ final class VariantAUi {
             setOrientation(HORIZONTAL);
             setGravity(Gravity.CENTER_VERTICAL);
             setPadding(dp(c, 3), dp(c, 3), dp(c, 3), dp(c, 3));
-            setBackground(roundedStroke(c, SEGMENT_BG, 0x1C171712, 1f, 14f));
-            buttons = new AppCompatButton[labels.length];
+            setBackground(roundedStroke(c, SEGMENT_BG, withAlpha(INK, 0x22), 1f, 14f));
+            buttons = new MaterialButton[labels.length];
             for (int i = 0; i < labels.length; i++) {
                 final int index = i;
-                AppCompatButton b = new AppCompatButton(c);
+                MaterialButton b = new MaterialButton(c);
                 b.setAllCaps(false);
                 b.setIncludeFontPadding(false);
                 b.setGravity(Gravity.CENTER);
@@ -516,13 +604,15 @@ final class VariantAUi {
         private void render() {
             Context c = getContext();
             for (int i = 0; i < buttons.length; i++) {
-                AppCompatButton b = buttons[i];
+                MaterialButton b = buttons[i];
                 boolean on = i == selected;
-                b.setBackground(on
-                        ? new RippleDrawable(ColorStateList.valueOf(0x33FFF8EC),
-                                rounded(c, INK, 11f), null)
-                        : new RippleDrawable(ColorStateList.valueOf(0x1F171712),
-                                rounded(c, Color.TRANSPARENT, 11f), null));
+                b.setBackgroundTintList(ColorStateList.valueOf(
+                        on ? STRONG : Color.TRANSPARENT));
+                b.setRippleColor(ColorStateList.valueOf(on
+                        ? ThemeRoles.withAlpha(CREAM, 0x33)
+                        : sanitizeRipple(withAlpha(INK, 0x1F))));
+                b.setStrokeWidth(0);
+                b.setCornerRadius(dp(c, 11f));
                 b.setTextColor(on ? CREAM : INK2);
                 b.setTypeface(typeface(c, on ? WEIGHT_BOLD : WEIGHT_MEDIUM));
                 b.setSelected(on);
@@ -534,28 +624,28 @@ final class VariantAUi {
     static VariantATactileButton inkButton(Context c, String label) {
         VariantATactileButton b = new VariantATactileButton(c);
         b.setText(label);
-        b.applyStyle(INK, CREAM, SHADOW_INK, true, 0, 0f, 14f);
+        b.applyStyle(STRONG, CREAM, SHADOW_INK, true, 0, 0f, 14f);
         return b;
     }
 
     static VariantATactileButton inkSmallButton(Context c, String label) {
         VariantATactileButton b = new VariantATactileButton(c);
         b.setText(label);
-        b.applySmallStyle(INK, CREAM, SHADOW_INK, true, 0, 0f, 12f);
+        b.applySmallStyle(STRONG, CREAM, SHADOW_INK, true, 0, 0f, 12f);
         return b;
     }
 
     static VariantATactileButton paperButton(Context c, String label) {
         VariantATactileButton b = new VariantATactileButton(c);
         b.setText(label);
-        b.applySmallStyle(CREAM, INK, 0x73000000, true, 0, 0f, 12f);
+        b.applySmallStyle(PAPER3, INK, SHADOW_INK, true, LINE, 1f, 12f);
         return b;
     }
 
     static VariantATactileButton paperFullButton(Context c, String label) {
         VariantATactileButton b = new VariantATactileButton(c);
         b.setText(label);
-        b.applyStyle(CREAM, INK, 0x73000000, true, 0, 0f, 14f);
+        b.applyStyle(0xFFFFF8EC, INK_FIXED_DARK, 0x73000000, true, 0, 0f, 14f);
         return b;
     }
 
@@ -569,7 +659,8 @@ final class VariantAUi {
     static VariantATactileButton dangerButton(Context c, String label) {
         VariantATactileButton b = new VariantATactileButton(c);
         b.setText(label);
-        b.applyStyle(DANGER, Color.WHITE, DANGER_DEEP, true, 0, 0f, 14f);
+        b.applyStyle(DANGER, ThemeRoles.readable(DANGER, Color.WHITE,
+                ThemeRoles.contrastInk(DANGER)), DANGER_DEEP, true, 0, 0f, 14f);
         return b;
     }
 
@@ -585,6 +676,55 @@ final class VariantAUi {
         b.setText(label);
         b.applySmallStyle(0x12FFF8EC, CREAM, 0, false, 0x4DFFF8EC, 1.2f, 12f);
         return b;
+    }
+
+    static final class InputBox {
+        final TextInputLayout box;
+        final TextInputEditText edit;
+
+        InputBox(TextInputLayout box, TextInputEditText edit) {
+            this.box = box;
+            this.edit = edit;
+        }
+
+        void setStrokeColor(int color) {
+            int focused = DARK ? TEAL : TEAL;
+            box.setBoxStrokeColorStateList(new ColorStateList(
+                    new int[][]{{android.R.attr.state_focused}, {}}, new int[]{focused, color}));
+        }
+    }
+
+    static InputBox input(Context c, String hint, int inputType, int imeOptions,
+                          int accent, int startIconRes, boolean singleLine) {
+        TextInputLayout box = new TextInputLayout(c);
+        box.setBoxBackgroundMode(TextInputLayout.BOX_BACKGROUND_OUTLINE);
+        box.setBoxBackgroundColor(PAPER3);
+        box.setBoxCornerRadii(dpF(c, 14f), dpF(c, 14f), dpF(c, 14f), dpF(c, 14f));
+        box.setBoxStrokeWidth(dp(c, 1f));
+        box.setBoxStrokeWidthFocused(dp(c, 2f));
+        box.setBoxStrokeColorStateList(new ColorStateList(
+                new int[][]{{android.R.attr.state_focused}, {}}, new int[]{accent, LINE_STRONG}));
+        box.setHintTextColor(ColorStateList.valueOf(MUTED));
+        box.setHint(hint);
+        box.setPadding(0, 0, 0, 0);
+        if (startIconRes != 0) {
+            box.setStartIconDrawable(startIconRes);
+            box.setStartIconTintList(ColorStateList.valueOf(MUTED));
+            box.setStartIconVisible(true);
+        }
+        TextInputEditText edit = new TextInputEditText(c);
+        edit.setTextSize(15f);
+        edit.setTextColor(INK);
+        edit.setHintTextColor(MUTED);
+        edit.setBackground(null);
+        edit.setInputType(inputType);
+        edit.setImeOptions(imeOptions);
+        edit.setSingleLine(singleLine);
+        edit.setSelectAllOnFocus(false);
+        edit.setPadding(dp(c, 4), dp(c, 10), dp(c, 4), dp(c, 10));
+        box.addView(edit, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return new InputBox(box, edit);
     }
 
     static View horizontalLine(Context c, int marginTopDp) {
@@ -612,7 +752,7 @@ final class VariantAUi {
         s.setValue(snapped);
         s.setThumbTintList(ColorStateList.valueOf(accent));
         s.setTrackActiveTintList(ColorStateList.valueOf(accent));
-        s.setTrackInactiveTintList(ColorStateList.valueOf(0xFFE0D8C8));
+        s.setTrackInactiveTintList(ColorStateList.valueOf(TRACK_OFF));
         s.setHaloTintList(ColorStateList.valueOf(withAlpha(accent, 0x33)));
         s.setTickVisible(false);
         s.setMinimumHeight(dp(c, 48));

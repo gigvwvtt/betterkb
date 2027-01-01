@@ -34,6 +34,7 @@ final class VariantAMiniKeyboardView extends View {
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         text.setTypeface(VariantAUi.typeface(context, VariantAUi.WEIGHT_BOLD));
         text.setTextAlign(Paint.Align.CENTER);
+        text.setSubpixelText(true);
         stroke.setStyle(Paint.Style.STROKE);
     }
 
@@ -146,8 +147,8 @@ final class VariantAMiniKeyboardView extends View {
             float cy = pad + k.y * sy;
             float kw = k.w * sx;
             float kh = k.h * sy;
-            float insetX = Math.max(0.4f, kw * 0.055f);
-            float insetY = Math.max(0.4f, kh * 0.055f);
+            float insetX = Math.min(VariantAUi.dpF(getContext(), 2.2f), kw * 0.11f);
+            float insetY = Math.min(VariantAUi.dpF(getContext(), 2.4f), kh * 0.13f);
             rect.set(cx - kw / 2f + insetX, cy - kh / 2f + insetY,
                     cx + kw / 2f - insetX, cy + kh / 2f - insetY);
             if (rect.width() <= 1f || rect.height() <= 1f) continue;
@@ -184,7 +185,8 @@ final class VariantAMiniKeyboardView extends View {
             if (text.getTextSize() < 2f) continue;
             text.getFontMetrics(metrics);
             float baseline = rect.centerY() - (metrics.ascent + metrics.descent) / 2f;
-            canvas.drawText(label, rect.centerX(), baseline, text);
+            canvas.drawText(label, Math.round(rect.centerX() * 2f) / 2f,
+                    Math.round(baseline * 2f) / 2f, text);
         }
     }
 
