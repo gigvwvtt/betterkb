@@ -1,0 +1,31 @@
+# Tatoeba export lock for betterkb context-LM corpus preprocessing.
+# Pinned snapshot: Tatoeba weekly exports generated Saturday 2026-12-26 06:30 UTC.
+# Target files are the official per-language "Detailed Sentences" TSV exports
+# (UTF-8, 6 tab-separated columns, LF line endings, sentence IDs ascending).
+# Tatoeba overwrites these URLs every Saturday 06:30 UTC; refresh this file
+# manually as documented in docs/context-lm-data.md.
+# Format: key<TAB>value; comments start with '#'.
+format_version	1
+corpus	Tatoeba
+snapshot	2026-12-26
+export_schedule	weekly Saturday 06:30 UTC (rolling overwrite)
+license	CC-BY-2.0-FR
+source_page	https://tatoeba.org/en/downloads
+
+ru.url	https://downloads.tatoeba.org/exports/per_language/rus/rus_sentences_detailed.tsv.bz2
+ru.tatoeba_lang	rus
+ru.last_modified	Sat, 26 Dec 2026 06:36:55 GMT
+ru.compressed_bytes	23911649
+ru.compressed_sha256	cfdecc586e863919f49cbcb641e7a34a8b7943fe5403767130be37a58464deca
+ru.decompressed_bytes	152366338
+ru.decompressed_sha256	4e5f97ac0b0914d3237ece89a03c7b6dcab06a8c2f9c8d9c6e11558fa54b175b
+ru.sentences	1248197
+
+en.url	https://downloads.tatoeba.org/exports/per_language/eng/eng_sentences_detailed.tsv.bz2
+en.tatoeba_lang	eng
+en.last_modified	Sat, 26 Dec 2026 06:36:55 GMT
+en.compressed_bytes	35065217
+en.compressed_sha256	5f86db739866d0b2950a3fe91bf8d1070843f5c1f9eaf8378eeb84c8877782f4
+en.decompressed_bytes	199360143
+en.decompressed_sha256	70420f5662fe17684ee0b13f913fd8c917a80504a281e8112e5cbfb3d5603a34
+en.sentences	2044152

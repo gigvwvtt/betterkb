@@ -27,3 +27,9 @@ chameleon colors and keyboard icons are open-licensed or authored for betterkb
 with full license texts under `data/licenses/`. The MIT license applies to the
 Blood source code and to files marked MIT only. Play Billing/Firebase/cloud-store
 resources are not included.
+
+The context-LM Tatoeba RU/EN corpus is fetched manually and never committed.
+Pinned export sources and attribution requirements are documented in
+`docs/context-lm-data.md` and `pkg/kb/corpus_prep/tatoeba.lock`; any prepared
+sentence file or derivative must keep Tatoeba and per-sentence author
+attribution under CC BY 2.0 FR (`data/licenses/Tatoeba-CC-BY-2.0-FR.txt`).

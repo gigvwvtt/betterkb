@@ -1,0 +1,299 @@
+namespace betterkb
+
+// Tatoeba detailed TSV preparation command. Parsing/filtering/validation and
+// output writing live in kb.corpus_prep; this file only parses CLI args,
+// loads the pinned lock entry, and reports/fails on verification mismatch.
+
+fn prepare_corpus_usage() -> str {
+    let s = ""
+    s.push("usage: betterkb prepare-corpus --lang ru|en --in <decompressed.tsv|-> --out <sentences.txt>\n")
+    s.push("       [--attribution <file>] [--meta <json>] [--lock <tatoeba.lock>]\n")
+    s.push("       [--expect-sha256 <hex>] [--expect-count <n>]\n")
+    s.push("\n")
+    s.push("Streams Tatoeba detailed TSV (6 columns: id, lang, text, username, date_added,\n")
+    s.push("date_modified), keeps target-language rows with strictly increasing IDs, preserves\n")
+    s.push("sentence text exactly, rejects empty/control/malformed rows, and writes one sentence\n")
+    s.push("per line. --attribution writes sentence_id<TAB>username for each accepted sentence.\n")
+    s.push("--lock verifies decompressed_sha256 and sentences count from the pinned lock.\n")
+    s.push("--expect-sha256 is the SHA-256 of each input row joined with LF (canonical TSV).\n")
+    s
+}
+
+fn remove_quiet(path: str) -> bool needs { std.sys.Fs } {
+    if path.is_empty() {
+        return true
+    }
+    let ok = true
+    std.sys.Fs.remove(path) catch {
+        std.sys.IoError { .. } => ok = false,
+    }
+    ok
+}
+
+pub fn cmd_prepare_corpus(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let i = mut_i + 1
+    let lang = kb.lang.Lang.Ru
+    let have_lang = false
+    let in_path = ""
+    let out_path = ""
+    let attr_path = ""
+    let meta_path = ""
+    let lock_path = ""
+    let expect_sha = ""
+    let expect_count: u64 = 0
+    let has_expect_count = false
+
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "--help" || a == "-h" {
+            out(prepare_corpus_usage())?
+            return 0
+        } else if a == "--lang" {
+            if i + 1 >= args.len() {
+                out(prepare_corpus_usage())?
+                return 1
+            }
+            let v = args[i + 1].clone()
+            if v == "ru" {
+                lang = .Ru
+                have_lang = true
+            } else if v == "en" {
+                lang = .En
+                have_lang = true
+            } else {
+                std.sys.Stdio.eprintln("prepare-corpus: --lang must be ru or en")
+                return 1
+            }
+            i += 2
+        } else if a == "--in" {
+            if i + 1 >= args.len() {
+                out(prepare_corpus_usage())?
+                return 1
+            }
+            in_path = args[i + 1].clone()
+            i += 2
+        } else if a == "--out" {
+            if i + 1 >= args.len() {
+                out(prepare_corpus_usage())?
+                return 1
+            }
+            out_path = args[i + 1].clone()
+            i += 2
+        } else if a == "--attribution" {
+            if i + 1 >= args.len() {
+                out(prepare_corpus_usage())?
+                return 1
+            }
+            attr_path = args[i + 1].clone()
+            i += 2
+        } else if a == "--meta" {
+            if i + 1 >= args.len() {
+                out(prepare_corpus_usage())?
+                return 1
+            }
+            meta_path = args[i + 1].clone()
+            i += 2
+        } else if a == "--lock" {
+            if i + 1 >= args.len() {
+                out(prepare_corpus_usage())?
+                return 1
+            }
+            lock_path = args[i + 1].clone()
+            i += 2
+        } else if a == "--expect-sha256" {
+            if i + 1 >= args.len() {
+                out(prepare_corpus_usage())?
+                return 1
+            }
+            let v = args[i + 1].clone()
+            if !kb.corpus_prep.is_sha256_hex(v) {
+                std.sys.Stdio.eprintln("prepare-corpus: --expect-sha256 must be 64 hex characters")
+                return 1
+            }
+            expect_sha = std.text.ascii_lower_str(v)
+            i += 2
+        } else if a == "--expect-count" {
+            if i + 1 >= args.len() {
+                out(prepare_corpus_usage())?
+                return 1
+            }
+            let raw = args[i + 1].clone()
+            let parsed: Option<u64> = try {
+                .Some(std.text.parse_u64(raw)?)
+            } catch {
+                std.Malformed { .. } => .None,
+                std.Overflow { .. } => .None,
+            }
+            match parsed {
+                .Some(n) => {
+                    expect_count = n
+                    has_expect_count = true
+                },
+                .None => {
+                    std.sys.Stdio.eprintln("prepare-corpus: --expect-count must be a non-negative integer")
+                    return 1
+                },
+            }
+            i += 2
+        } else {
+            std.sys.Stdio.eprintln("prepare-corpus: unknown option: ${a}")
+            out(prepare_corpus_usage())?
+            return 1
+        }
+    }
+
+    if !have_lang || in_path.is_empty() || out_path.is_empty() {
+        out(prepare_corpus_usage())?
+        return 1
+    }
+
+    let source_snapshot = ""
+    let source_url = ""
+    let source_last_modified = ""
+    let source_compressed_sha256 = ""
+    let source_license = ""
+    let source_page = ""
+    let source_compressed_bytes: u64 = 0
+    let source_decompressed_bytes: u64 = 0
+
+    if !lock_path.is_empty() {
+        let lock_text: str = std.sys.Fs.read_text(lock_path) catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("prepare-corpus: cannot read lock file: ${lock_path}")
+                return 1
+            },
+            std.Malformed { .. } => {
+                std.sys.Stdio.eprintln("prepare-corpus: lock file is not valid UTF-8: ${lock_path}")
+                return 1
+            },
+        }
+        let entry = match kb.corpus_prep.parse_lock(lock_text, lang) {
+            .Some(e) => e,
+            .None => {
+                std.sys.Stdio.eprintln("prepare-corpus: invalid lock file or missing language entry: ${lock_path}")
+                return 1
+            },
+        }
+        if !expect_sha.is_empty() && expect_sha != entry.decompressed_sha256 {
+            std.sys.Stdio.eprintln("prepare-corpus: --expect-sha256 conflicts with lock decompressed_sha256")
+            return 1
+        }
+        if has_expect_count && expect_count != entry.sentences {
+            std.sys.Stdio.eprintln("prepare-corpus: --expect-count conflicts with lock sentences")
+            return 1
+        }
+        expect_sha = entry.decompressed_sha256.clone()
+        expect_count = entry.sentences
+        has_expect_count = true
+        source_snapshot = entry.snapshot.clone()
+        source_url = entry.url.clone()
+        source_last_modified = entry.last_modified.clone()
+        source_compressed_sha256 = entry.compressed_sha256.clone()
+        source_license = entry.license.clone()
+        source_page = entry.source_page.clone()
+        source_compressed_bytes = entry.compressed_bytes
+        source_decompressed_bytes = entry.decompressed_bytes
+    }
+
+    let opts = kb.corpus_prep.Options {
+        lang: lang,
+        in_path: in_path.clone(),
+        out_path: out_path.clone(),
+        attribution_path: attr_path.clone(),
+        meta_path: meta_path.clone(),
+        expect_sha256: expect_sha.clone(),
+        expect_count: expect_count,
+        has_expect_count: has_expect_count,
+        source_snapshot: source_snapshot.clone(),
+        source_url: source_url.clone(),
+        source_last_modified: source_last_modified.clone(),
+        source_compressed_bytes: source_compressed_bytes,
+        source_compressed_sha256: source_compressed_sha256.clone(),
+        source_decompressed_bytes: source_decompressed_bytes,
+        source_license: source_license.clone(),
+        source_page: source_page.clone(),
+    }
+
+    let summary: kb.corpus_prep.Summary = try {
+        kb.corpus_prep.prepare(opts)?
+    } catch {
+        std.io.TooLong { .. } => {
+            std.sys.Stdio.eprintln("prepare-corpus: input line exceeds the 1 MiB line limit")
+            return 1
+        },
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("prepare-corpus: I/O error while preparing corpus")
+            return 1
+        },
+    }
+
+    if !summary.sha256_ok || !summary.count_ok {
+        if !summary.sha256_ok {
+            std.sys.Stdio.eprintln("prepare-corpus: input SHA-256 mismatch: expected ${expect_sha}, got ${summary.input_sha256}")
+        }
+        if !summary.count_ok {
+            std.sys.Stdio.eprintln("prepare-corpus: sentence count mismatch: expected ${expect_count}, got ${summary.stats.sentences}")
+        }
+        let _ = remove_quiet(out_path)
+        let _ = remove_quiet(attr_path)
+        let _ = remove_quiet(meta_path)
+        return 1
+    }
+
+    out("prepared ${kb.corpus_prep.lang_code(lang)}: sentences=${summary.stats.sentences} authors=${summary.stats.unique_authors} sha256=${summary.input_sha256}\n")?
+    return 0
+}
+
+test "prepare-corpus CLI writes outputs and rejects lock mismatch" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Env.Test } {
+        let hash = "b02ef1a65560346fb4628550527c46d37170b6ef5f58f7ed89e70d9f5752ce6b"
+        let fake = std.text.repeat("a", 64)
+        let lock_text = "snapshot\t2026-12-26\nlicense\tCC-BY-2.0-FR\nsource_page\thttps://tatoeba.org/en/downloads\nru.url\thttps://example.invalid/ru.bz2\nru.tatoeba_lang\trus\nru.last_modified\tSat, 26 Dec 2026 06:36:55 GMT\nru.compressed_bytes\t10\nru.compressed_sha256\t${fake}\nru.decompressed_bytes\t20\nru.decompressed_sha256\t${hash}\nru.sentences\t1\n"
+        std.sys.Fs.write("/lock", std.bytes.of_str(lock_text))?
+        let args: Vec<str> = []
+        args.push("prepare-corpus")
+        args.push("--lang")
+        args.push("ru")
+        args.push("--in")
+        args.push("-")
+        args.push("--out")
+        args.push("/out.txt")
+        args.push("--attribution")
+        args.push("/attr.tsv")
+        args.push("--meta")
+        args.push("/meta.json")
+        args.push("--lock")
+        args.push("/lock")
+        std.sys.Stdio.Capture.feed_text("1\trus\tПривет\talice\t\\N\t\\N\n")
+        assert cmd_prepare_corpus(args, 0)? == 0
+        assert std.sys.Fs.read_text("/out.txt")? == "Привет\n"
+        assert std.sys.Fs.read_text("/attr.tsv")? == "1\talice\n"
+        let meta = std.sys.Fs.read_text("/meta.json")?
+        assert meta.contains("\"sha256_verified\": true")
+        assert meta.contains("\"source_snapshot\": \"2026-12-26\"")
+
+        let bad_lock = "snapshot\t2026-12-26\nlicense\tCC-BY-2.0-FR\nsource_page\thttps://tatoeba.org/en/downloads\nru.url\thttps://example.invalid/ru.bz2\nru.tatoeba_lang\trus\nru.last_modified\tSat, 26 Dec 2026 06:36:55 GMT\nru.compressed_bytes\t10\nru.compressed_sha256\t${fake}\nru.decompressed_bytes\t20\nru.decompressed_sha256\t${fake}\nru.sentences\t1\n"
+        std.sys.Fs.write("/lock", std.bytes.of_str(bad_lock))?
+        let bad_args: Vec<str> = []
+        bad_args.push("prepare-corpus")
+        bad_args.push("--lang")
+        bad_args.push("ru")
+        bad_args.push("--in")
+        bad_args.push("-")
+        bad_args.push("--out")
+        bad_args.push("/out.txt")
+        bad_args.push("--meta")
+        bad_args.push("/meta.json")
+        bad_args.push("--lock")
+        bad_args.push("/lock")
+        std.sys.Stdio.Capture.feed_text("1\trus\tПривет\talice\t\\N\t\\N\n")
+        assert cmd_prepare_corpus(bad_args, 0)? == 1
+        let out_exists = std.sys.Fs.exists("/out.txt") catch {
+            std.sys.IoError { .. } => false,
+        }
+        let meta_exists = std.sys.Fs.exists("/meta.json") catch {
+            std.sys.IoError { .. } => false,
+        }
+        assert !out_exists && !meta_exists
+    }
+}
