@@ -93,9 +93,9 @@
   "outputs": [
     {
       "path": "en_contractions.tsv",
-      "sha256": "efeaaf8f20389d86a1c065286916a4f55b322d2d98e9662feb4981515546d872",
-      "bytes": 13211,
-      "rows": 1470,
+      "sha256": "a0358d53b99f7da065d9a7a222aa4f93267e8164d526523f44795c33d76a809f",
+      "bytes": 13249,
+      "rows": 1477,
       "license": "MIT (authored selection) with Apache-2.0/SCOWL or BSD-like source notices"
     },
     {
@@ -121,14 +121,14 @@
     },
     {
       "path": "ru_lexicon.tsv",
-      "sha256": "af8bdad7d6d6d2bf2df77a0ca33aaf88a88ab0e2d508bffef4abe4a618f0ce38",
-      "bytes": 756141,
+      "sha256": "bd4c83e2341d5ec296b518b30b8812c019c4863a02d22c2ea777110f89401873",
+      "bytes": 756597,
       "rows": 42950,
       "license": "MIT (authored selection) with Apache-2.0/SCOWL or BSD-like source notices"
     },
     {
       "path": "ru_rules.tsv",
-      "sha256": "dd24b803e58b38241ad2765812c83f6799a55ed6d79151d62ac3884510cc9475",
+      "sha256": "fb4afdc258643ed630e688caffbe6fab1b327d98e012107240abe6d50f95f4cc",
       "bytes": 3542,
       "rows": 104,
       "license": "MIT"
@@ -144,7 +144,7 @@
     {
       "path": "ru_lexicon.bin",
       "format": "BKMS v1: magic BKMS, version u8=1, 3 reserved bytes, count u32 LE, sorted FNV-1a 32-bit hashes u32 LE",
-      "sha256": "d69060801cb1edeb1541fbbba258a0af6e386d57bbc34ce191a8288a187499a1",
+      "sha256": "d618ec7eb3a07b15befa3a888eb11d2114995ae5584d7466de8ed56117d7dceb",
       "bytes": 171812,
       "rows": 42950,
       "license": "MIT (compilation from public-derived word table; upstream notices retained)"
@@ -153,19 +153,19 @@
   "stats": {
     "ru": {
       "source_words": 332446,
-      "candidates": 527905,
+      "candidates": 527782,
       "lexicon": 42950,
       "hyphen_source": 1261,
       "yo_source": 11262
     },
     "en": {
-      "source_words": 162189,
-      "candidates": 162189,
+      "source_words": 162178,
+      "candidates": 162178,
       "lexicon": 31758,
-      "contractions": 1470,
+      "contractions": 1477,
       "irregular": 166
     },
-    "total_output_bytes": 1348332
+    "total_output_bytes": 1348826
   },
   "commands": [
     "fetch pinned inputs into a cache directory (see source URLs and sha256)",
