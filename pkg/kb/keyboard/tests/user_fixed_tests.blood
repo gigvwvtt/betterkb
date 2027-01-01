@@ -93,10 +93,10 @@ test "user-fixed word survives backspace edit with undo disabled and enabled" {
 
 test "user-fixed stretched daaa survives backspace edit undo disabled and enabled" {
     provide { std.sys.Host } {
-        // The public profile corrects the stretched form to its common
+        // The synthetic fixture corrects the stretched form to its common
         // neighbour; the user-fixed flow is identical across profiles.
         let st_off = uf_settings(false)
-        let k_off = kb.keyboard.load("data/public", st_off)?
+        let k_off = kb.keyboard.load("fixtures/mini", st_off)?
         kb.keyboard.set_language(mut k_off, .Ru)
         kb.keyboard.set_incognito(mut k_off, true)
         uf_type_word(mut k_off, "дааа")
@@ -113,7 +113,7 @@ test "user-fixed stretched daaa survives backspace edit undo disabled and enable
         assert kb.keyboard.text_of(k_off) == "дааа "
 
         let st_on = uf_settings(true)
-        let k_on = kb.keyboard.load("data/public", st_on)?
+        let k_on = kb.keyboard.load("fixtures/mini", st_on)?
         kb.keyboard.set_language(mut k_on, .Ru)
         kb.keyboard.set_incognito(mut k_on, true)
         uf_type_word(mut k_on, "дааа")

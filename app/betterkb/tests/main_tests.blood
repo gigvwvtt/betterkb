@@ -20,8 +20,8 @@ test "type_text types Russian and English with autocorrect" {
 test "multilingual helpers, fonts and emoji model are wired" {
     provide { std.sys.Host } {
         let feats = betterkb.features_text()
-        assert feats.contains("49 language")
-        assert feats.contains("emoji_net")
+        assert feats.contains("49-language")
+        assert feats.contains("optional local emoji model")
         let cfg = match betterkb.dict_config("fixtures/mini", "de-DE") {
             .Some(c) => c,
             .None => { assert(false); return }
