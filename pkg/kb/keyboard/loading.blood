@@ -160,6 +160,7 @@ priv fn load_impl(data_dir: str, settings: kb.settings.Settings, lazy_load: bool
         autocorrect_from: "",
         autocorrect_to: "",
         kept_typed: .None,
+        user_fixed: kb.keyboard.new_user_fixed(),
         context_fix: .None,
         previous_word: .None,
         history: kb.keyboard.new_history(),

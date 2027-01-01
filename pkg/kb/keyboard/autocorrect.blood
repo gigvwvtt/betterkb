@@ -439,6 +439,11 @@ fn commit_word(mut k: Keyboard, start: u64, end: u64, move word: str) -> bool {
         log_autocorrect(mut k, word, false, 0, 0, "", 0, 0, false, "empty")
         return false
     }
+    let known = dict_contains(k, lc)
+    if is_user_fixed(k, lc) {
+        log_autocorrect(mut k, word, known, log_word_count(k, lc), autocorrect_max_dist(wlen), "", 0, 0, false, "user_kept")
+        return false
+    }
     if k.settings.typo_guard && wlen <= 1 {
         log_autocorrect(mut k, word, false, 0, autocorrect_max_dist(wlen), "", 0, 0, false, "typo_guard")
         return false
@@ -452,7 +457,6 @@ fn commit_word(mut k: Keyboard, start: u64, end: u64, move word: str) -> bool {
         return false
     }
     let context_before = kb.text.char_slice(k.editor.text, 0, start)
-    let known = dict_contains(k, lc)
     if known {
         return commit_known_word(mut k, start, end, word, lc, wlen, context_before)
     }

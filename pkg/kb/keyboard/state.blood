@@ -100,6 +100,7 @@ pub struct Keyboard {
     pub autocorrect_from: str,
     pub autocorrect_to: str,
     pub kept_typed: Option<KeptTyped>,
+    pub user_fixed: UserFixedWords,
     pub context_fix: Option<ContextFix>,
     pub previous_word: Option<PreviousWord>,
     pub history: CommitHistory,
@@ -243,6 +244,7 @@ pub fn trim_memory(mut k: Keyboard) {
     k.context_fix = .None
     k.previous_word = .None
     k.kept_typed = .None
+    clear_user_fixed(mut k)
     k.spatial_cache = .None
     k.proximity_cache = .None
     history_clear(mut k)
@@ -382,6 +384,7 @@ pub fn set_incognito(mut k: Keyboard, on: bool) {
     if k.incognito != on {
         k.incognito = on
         k.pending_learn = .None
+        clear_user_fixed(mut k)
         history_clear(mut k)
         if kb.logging.Log.wants(k.log, .Info) {
             log_event(mut k, .Info, "state", "incognito.change", [kb.logging.flag("on", on)])

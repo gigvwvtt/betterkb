@@ -139,7 +139,7 @@ test "calibration decisions use evidence confidence relief and config" {
     let low = cal_features(.Ru, 6, false, false, 0.20, 0.70)
     assert calibrate_candidate(cfg, low).reason == .LowConfidence
 
-    let weak = cal_features(.Ru, 6, false, false, 0.50, 0.55)
+    let weak = cal_features(.Ru, 6, false, false, 0.50, 0.50)
     assert calibrate_candidate(cfg, weak).reason == .WeakEvidence
 
     let elong = cal_features(.Ru, 6, false, true, 0.30, 0.70)
@@ -155,17 +155,17 @@ test "calibration rival margin abstains on thin and tied candidates" {
     let clear = evaluate_rival_margin(cfg, .Ru, 6, false, false, 0.80, 0.70)
     assert clear.ok
     assert clear.gap > 0.09
-    let thin = evaluate_rival_margin(cfg, .Ru, 6, false, false, 0.80, 0.78)
+    let thin = evaluate_rival_margin(cfg, .Ru, 6, false, false, 0.80, 0.7995)
     assert !thin.ok
     let tied = evaluate_rival_margin(cfg, .Ru, 6, false, false, 0.80, 0.80)
     assert !tied.ok
     let longer = evaluate_rival_margin(cfg, .Ru, 12, false, false, 0.80, 0.78)
     assert longer.ok
-    let known = evaluate_rival_margin(cfg, .Ru, 12, true, false, 0.80, 0.78)
+    let known = evaluate_rival_margin(cfg, .Ru, 12, true, false, 0.80, 0.799)
     assert !known.ok
-    let elong = evaluate_rival_margin(cfg, .Ru, 12, false, true, 0.80, 0.782)
+    let elong = evaluate_rival_margin(cfg, .Ru, 12, false, true, 0.80, 0.799)
     assert elong.ok
-    let en = evaluate_rival_margin(cfg, .En, 6, false, false, 0.80, 0.77)
+    let en = evaluate_rival_margin(cfg, .En, 6, false, false, 0.80, 0.7995)
     assert !en.ok
     assert keep_reason_name(.RivalMargin) == "rival_margin"
     assert keep_reason_name(.WeakEvidence) == "evidence_gate"
@@ -185,7 +185,7 @@ test "calibration pure features separate case accent digraph and language" {
     assert q_digraph.boost < q_plain.boost
 
     let ru = cal_features(.Ru, 6, false, false, 0.40, 0.70)
-    let en = cal_features(.En, 6, false, false, 0.30, 0.70)
+    let en = cal_features(.En, 6, false, false, 0.29, 0.70)
     assert calibrate_candidate(default_calibration_config(), ru).reason == .Acceptable
     assert calibrate_candidate(default_calibration_config(), en).reason == .LowConfidence
     assert evaluate_unknown_candidate_for(cal_typed_probe("веером"), cal_cand_probe("вечером", 10), .Ru).reason == .Acceptable

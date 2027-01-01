@@ -42,6 +42,7 @@ pub fn delete_word(mut k: Keyboard) {
 }
 
 pub fn side_flick(mut k: Keyboard, left: bool) {
+    let _ = remember_user_fixed_from_autocorrect(mut k)
     k.previous_word = .None
     k.kept_typed = .None
     history_invalidate(mut k)

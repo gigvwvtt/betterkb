@@ -1,0 +1,236 @@
+namespace kb.keyboard
+
+// Regression tests for session-scoped user-fixed spellings: once a user
+// manually reverses an autocorrection, the same spelling is kept on later
+// commits across backspace, side-flick, toggle, revert and candidate picks.
+
+fn uf_settings(undo: bool) -> kb.settings.Settings {
+    let st = kb.settings.defaults()
+    let _ = st.set_bool("autoCapsBox", false)
+    let _ = st.set_bool("backspace_undo_autocorrection", undo)
+    st
+}
+
+fn uf_public_ru(undo: bool) -> kb.keyboard.Keyboard needs { std.sys.Host } fails { std.sys.IoError, std.Malformed } {
+    let st = uf_settings(undo)
+    st.language = "ru"
+    let k = kb.keyboard.load_lazy("data/public", st)?
+    kb.keyboard.set_language(mut k, .Ru)
+    kb.keyboard.set_incognito(mut k, true)
+    k
+}
+
+fn uf_boost_ru(mut k: Keyboard, word: str, count: u64) {
+    match k.ru_dict.lookup(word) {
+        .Some(id) => {
+            k.ru_dict.entries[id].count = count
+        }
+        .None => {}
+    }
+}
+
+fn uf_type_word(mut k: Keyboard, word: str) {
+    for c in word.chars() {
+        let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+    }
+}
+
+fn uf_tap_space(mut k: Keyboard) {
+    let _ = kb.keyboard.tap_key(mut k, "space")
+}
+
+fn uf_tap_backspace(mut k: Keyboard) {
+    let _ = kb.keyboard.tap_key(mut k, "⌫")
+}
+
+fn uf_prime_tipo(mut k: Keyboard) {
+    // Public/log profile where типо is a rare known entry and типов clears
+    // the known-rare ratio; the exact spelling values are test-local only.
+    uf_boost_ru(mut k, "типо", 6)
+    uf_boost_ru(mut k, "типов", 10857)
+}
+
+fn uf_prime_daaa(mut k: Keyboard) {
+    uf_boost_ru(mut k, "дала", 10857)
+}
+
+test "user-fixed word survives backspace edit with undo disabled and enabled" {
+    provide { std.sys.Host } {
+        let k_off = uf_public_ru(false)?
+        uf_prime_tipo(mut k_off)
+        uf_type_word(mut k_off, "типо")
+        uf_tap_space(mut k_off)
+        assert kb.keyboard.text_of(k_off) == "типов "
+        assert k_off.has_autocorrect
+        kb.keyboard.enable_log(mut k_off, .Debug, 256)
+        uf_tap_backspace(mut k_off)
+        uf_tap_backspace(mut k_off)
+        assert kb.keyboard.text_of(k_off) == "типо"
+        assert !k_off.has_autocorrect
+        uf_tap_space(mut k_off)
+        assert kb.keyboard.text_of(k_off) == "типо "
+        assert !k_off.has_autocorrect
+        let log_off = k_off.log.drain_text()
+        assert log_off.contains("src=autocorrect ev=user_fixed")
+        assert log_off.contains("src=autocorrect ev=decision")
+        assert log_off.contains("gate=\"user_kept\"")
+        assert log_off.contains("typed=\"типо\"")
+
+        let k_on = uf_public_ru(true)?
+        uf_prime_tipo(mut k_on)
+        uf_type_word(mut k_on, "типо")
+        uf_tap_space(mut k_on)
+        assert kb.keyboard.text_of(k_on) == "типов "
+        uf_tap_backspace(mut k_on)
+        assert kb.keyboard.text_of(k_on) == "типо"
+        // Redo still restores the committed correction (existing semantics).
+        assert kb.keyboard.redo(mut k_on)
+        assert kb.keyboard.text_of(k_on) == "типов "
+        // Undo/backspace again fixes the spelling for the next commit.
+        uf_tap_backspace(mut k_on)
+        assert kb.keyboard.text_of(k_on) == "типо"
+        uf_tap_space(mut k_on)
+        assert kb.keyboard.text_of(k_on) == "типо "
+    }
+}
+
+test "user-fixed stretched daaa survives backspace edit undo disabled and enabled" {
+    provide { std.sys.Host } {
+        let k_off = uf_public_ru(false)?
+        uf_prime_daaa(mut k_off)
+        uf_type_word(mut k_off, "дааа")
+        uf_tap_space(mut k_off)
+        assert kb.keyboard.text_of(k_off) == "дала "
+        assert k_off.has_autocorrect
+        // Delete the corrected word completely, retype the user spelling.
+        uf_tap_backspace(mut k_off)
+        uf_tap_backspace(mut k_off)
+        uf_tap_backspace(mut k_off)
+        uf_tap_backspace(mut k_off)
+        uf_tap_backspace(mut k_off)
+        assert kb.keyboard.text_of(k_off) == ""
+        uf_type_word(mut k_off, "дааа")
+        uf_tap_space(mut k_off)
+        assert kb.keyboard.text_of(k_off) == "дааа "
+
+        let k_on = uf_public_ru(true)?
+        uf_prime_daaa(mut k_on)
+        uf_type_word(mut k_on, "дааа")
+        uf_tap_space(mut k_on)
+        assert kb.keyboard.text_of(k_on) == "дала "
+        uf_tap_backspace(mut k_on)
+        assert kb.keyboard.text_of(k_on) == "дааа"
+        uf_tap_space(mut k_on)
+        assert kb.keyboard.text_of(k_on) == "дааа "
+    }
+}
+
+test "side-flick delete and retype keeps the user spelling" {
+    provide { std.sys.Host } {
+        let k = uf_public_ru(false)?
+        uf_prime_tipo(mut k)
+        uf_type_word(mut k, "типо")
+        uf_tap_space(mut k)
+        assert kb.keyboard.text_of(k) == "типов "
+        kb.keyboard.side_flick(mut k, true)
+        assert kb.keyboard.text_of(k) == ""
+        assert is_user_fixed(k, "типо")
+        uf_type_word(mut k, "типо")
+        uf_tap_space(mut k)
+        assert kb.keyboard.text_of(k) == "типо "
+    }
+}
+
+test "swipe-up toggle revert and revert protect the restored spelling" {
+    provide { std.sys.Host } {
+        let st = uf_settings(false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        uf_type_word(mut k, "веером")
+        uf_tap_space(mut k)
+        assert kb.keyboard.text_of(k) == "вечером "
+        assert kb.keyboard.toggle_current_word(mut k) == kb.keyboard.TOGGLE_REVERTED
+        assert kb.keyboard.text_of(k) == "веером "
+        assert is_user_fixed(k, "веером")
+        k.editor.set_text("веером")
+        let did = kb.keyboard.commit_current_word(mut k)
+        assert !did
+        assert k.editor.text == "веером"
+
+        let k2 = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k2, .Ru)
+        uf_type_word(mut k2, "веером")
+        uf_tap_space(mut k2)
+        assert kb.keyboard.text_of(k2) == "вечером "
+        assert kb.keyboard.revert(mut k2)
+        assert is_user_fixed(k2, "веером")
+        k2.editor.set_text("веером")
+        let did2 = kb.keyboard.commit_current_word(mut k2)
+        assert !did2
+        assert k2.editor.text == "веером"
+    }
+}
+
+test "candidate pick protects chosen spelling and unrelated typos still correct" {
+    provide { std.sys.Host } {
+        let k = uf_public_ru(false)?
+        uf_prime_tipo(mut k)
+        k.editor.set_text("тип")
+        kb.keyboard.refresh_candidates(mut k)
+        let has_tipo = false
+        for c in k.candidates {
+            if c == "типо" {
+                has_tipo = true
+            }
+        }
+        assert has_tipo
+        assert kb.keyboard.choose_candidate_text(mut k, "типо")
+        assert is_user_fixed(k, "типо")
+        k.editor.set_text("типо")
+        let did = kb.keyboard.commit_current_word(mut k)
+        assert !did
+        assert k.editor.text == "типо"
+
+        // Unrelated autocorrections still work in the same session.
+        k.editor.set_text("превет")
+        let did2 = kb.keyboard.commit_current_word(mut k)
+        assert did2
+        assert k.editor.text == "привет"
+    }
+}
+
+test "user-fixed store is sanitized bounded and cleared on privacy/trim reset" {
+    provide { std.sys.Host } {
+        let st = uf_settings(false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        assert normalize_user_fixed_word("  Типо ") == .Some("типо")
+        assert normalize_user_fixed_word("слово123") is .None
+        assert normalize_user_fixed_word("") is .None
+        assert normalize_user_fixed_word("два слова") is .None
+        assert !remember_user_fixed(mut k, "слово123")
+        assert !is_user_fixed(k, "слово123")
+
+        let letters = "абвгдеёжзийклмнопрстуфхцчшщъыьэюя"
+        let last_word = ""
+        let i: u64 = 0
+        while i < 40 {
+            let a = std.text.from_scalar(kb.text.cp_index(letters, i % 33))
+            let b = std.text.from_scalar(kb.text.cp_index(letters, (i / 33) + 1))
+            last_word = "${a}${b}"
+            assert remember_user_fixed(mut k, last_word.clone())
+            i += 1
+        }
+        assert k.user_fixed.ru.len() == USER_FIXED_MAX_PER_LANG
+        assert !is_user_fixed(k, "аб")
+        assert is_user_fixed(k, last_word)
+
+        kb.keyboard.set_incognito(mut k, true)
+        assert k.user_fixed.ru.len() == 0
+        assert !is_user_fixed(k, last_word)
+        assert remember_user_fixed(mut k, "типо")
+        kb.keyboard.trim_memory(mut k)
+        assert k.user_fixed.ru.len() == 0
+    }
+}

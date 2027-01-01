@@ -123,18 +123,18 @@ pub struct MarginDecision {
 }
 
 pub fn default_calibration_config() -> CalibrationConfig {
-    let conf_oov_ru: [f64; 4] = [0.32, 0.31, 0.30, 0.30]
-    let conf_oov_en: [f64; 4] = [0.34, 0.32, 0.30, 0.30]
-    let conf_known_ru: [f64; 4] = [0.45, 0.40, 0.36, 0.34]
-    let conf_known_en: [f64; 4] = [0.47, 0.42, 0.38, 0.36]
-    let ev_oov_ru: [f64; 4] = [0.70, 0.62, 0.55, 0.50]
-    let ev_oov_en: [f64; 4] = [0.74, 0.64, 0.57, 0.52]
-    let ev_known_ru: [f64; 4] = [0.75, 0.68, 0.60, 0.55]
-    let ev_known_en: [f64; 4] = [0.78, 0.70, 0.62, 0.57]
-    let margin_oov_ru: [f64; 4] = [0.05, 0.04, 0.025, 0.015]
-    let margin_oov_en: [f64; 4] = [0.06, 0.045, 0.03, 0.02]
-    let margin_known_ru: [f64; 4] = [0.10, 0.08, 0.06, 0.045]
-    let margin_known_en: [f64; 4] = [0.11, 0.085, 0.065, 0.05]
+    let conf_oov_ru: [f64; 4] = [0.30, 0.30, 0.30, 0.29]
+    let conf_oov_en: [f64; 4] = [0.31, 0.30, 0.30, 0.29]
+    let conf_known_ru: [f64; 4] = [0.45, 0.42, 0.38, 0.36]
+    let conf_known_en: [f64; 4] = [0.46, 0.43, 0.39, 0.37]
+    let ev_oov_ru: [f64; 4] = [0.60, 0.55, 0.50, 0.45]
+    let ev_oov_en: [f64; 4] = [0.62, 0.57, 0.52, 0.47]
+    let ev_known_ru: [f64; 4] = [0.65, 0.60, 0.55, 0.50]
+    let ev_known_en: [f64; 4] = [0.67, 0.62, 0.57, 0.52]
+    let margin_oov_ru: [f64; 4] = [0.05, 0.001, 0.001, 0.001]
+    let margin_oov_en: [f64; 4] = [0.05, 0.001, 0.001, 0.001]
+    let margin_known_ru: [f64; 4] = [0.08, 0.01, 0.005, 0.002]
+    let margin_known_en: [f64; 4] = [0.08, 0.01, 0.005, 0.002]
     CalibrationConfig {
         short_max_len: 4
         medium_max_len: 7
@@ -179,11 +179,19 @@ pub fn confidence_floor(cfg: CalibrationConfig, f: CalibrationFeatures) -> f64 {
         floor_at(cfg.confidence_oov, f.lang, calibration_bucket(cfg, f.typed_len))
     }
     let mut_floor = base
-    if f.elongation && mut_floor > cfg.elongation_confidence_relief {
-        mut_floor -= cfg.elongation_confidence_relief
+    if f.elongation {
+        if mut_floor > cfg.elongation_confidence_relief {
+            mut_floor -= cfg.elongation_confidence_relief
+        } else {
+            mut_floor = 0.0
+        }
     }
-    if f.candidate_user && mut_floor > cfg.user_confidence_relief {
-        mut_floor -= cfg.user_confidence_relief
+    if f.candidate_user {
+        if mut_floor > cfg.user_confidence_relief {
+            mut_floor -= cfg.user_confidence_relief
+        } else {
+            mut_floor = 0.0
+        }
     }
     mut_floor
 }
@@ -204,8 +212,12 @@ pub fn margin_floor(cfg: CalibrationConfig, lang: kb.lang.Lang, typed_len: u64, 
         floor_at(cfg.margin_oov, lang, bucket)
     }
     let mut_floor = base
-    if elongation && mut_floor > cfg.elongation_margin_relief {
-        mut_floor -= cfg.elongation_margin_relief
+    if elongation {
+        if mut_floor > cfg.elongation_margin_relief {
+            mut_floor -= cfg.elongation_margin_relief
+        } else {
+            mut_floor = 0.0
+        }
     }
     mut_floor
 }

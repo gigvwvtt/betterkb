@@ -404,6 +404,7 @@ fn toggle_autocorrect_chain(mut k: Keyboard) -> Option<i32> {
             let start = k.autocorrect_start
             let end = k.autocorrect_end
             let from = k.autocorrect_from.clone()
+            let _ = remember_user_fixed(mut k, from.clone())
             let cursor = k.editor.sel_end
             let trailing_space = cursor == end + 1
             history_invalidate(mut k)

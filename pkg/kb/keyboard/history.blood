@@ -383,6 +383,7 @@ pub fn history_backspace_undo(mut k: Keyboard) -> bool {
         return false
     }
     let keep_sep = cursor == r.end && r.sep_end > r.end
+    let _ = remember_user_fixed(mut k, r.typed.clone())
     apply_learned_undo(mut k, r)
     if can_learn(k) {
         let _ = kb.swipe_rank.record_revert(mut k.choices, r.committed)
@@ -405,6 +406,9 @@ pub fn history_undo_commit(mut k: Keyboard) -> bool {
     let r = match current_receipt(k) {
         .Some(v) => v,
         .None => return false,
+    }
+    if r.kind == COMMIT_KIND_AUTOCORRECT {
+        let _ = remember_user_fixed(mut k, r.typed.clone())
     }
     apply_learned_undo(mut k, r)
     if r.kind == COMMIT_KIND_SWIPE {
@@ -448,6 +452,7 @@ pub fn history_revert_autocorrect(mut k: Keyboard, set_kept_typed: bool) -> bool
     }
     let old_cursor = k.editor.sel_end
     let sep_len = r.sep_end - r.end
+    let _ = remember_user_fixed(mut k, r.typed.clone())
     apply_learned_undo(mut k, r)
     k.editor.replace_range(r.start, r.end, r.typed)
     let new_end = r.start + kb.text.char_count(r.typed)
