@@ -565,62 +565,6 @@ pub fn cmd_bench(args: Vec<str>, mut_i: u64, cfg: kb.logging.Config) -> u8 needs
             0
         }
         let k = load_keyboard("ru", cfg)?
-        if parts.len() >= 2 && parts[1] == "diag" {
-            let d = k.ru_dict
-            let id = d.lookup("вечером") ?? 0u64
-            let iters: u64 = 20000u64
-            let t0 = std.perf.now_ns()
-            let sum1: u64 = 0u64
-            let i1: u64 = 0u64
-            while i1 < iters {
-                let b = d.entry_bytes(id)
-                sum1 += b.len
-                i1 += 1u64
-            }
-            let t1 = std.perf.now_ns()
-            let sum2: u64 = 0u64
-            let i2: u64 = 0u64
-            let t2 = std.perf.now_ns()
-            while i2 < iters {
-                let e = d.entry(id)
-                sum2 += e.len.to_u64()
-                i2 += 1u64
-            }
-            let t3 = std.perf.now_ns()
-            let sum3: u64 = 0u64
-            let i3: u64 = 0u64
-            let t4 = std.perf.now_ns()
-            while i3 < iters {
-                let m = d.entry_mask(id)
-                sum3 += m & 1u64
-                i3 += 1u64
-            }
-            let t5 = std.perf.now_ns()
-            let sum4: u64 = 0u64
-            let i4: u64 = 0u64
-            let t6 = std.perf.now_ns()
-            while i4 < iters {
-                let s = d.entry_text(id)
-                sum4 += s.len()
-                i4 += 1u64
-            }
-            let t7 = std.perf.now_ns()
-            let t8 = std.perf.now_ns()
-            let i5: u64 = 0u64
-            let sum5: u64 = 0u64
-            while i5 < 200u64 {
-                let r = d.suggest_fuzzy("веером", 6, 2, 5000)
-                sum5 += r.len()
-                i5 += 1u64
-            }
-            let t9 = std.perf.now_ns()
-            out("DIAG entry_bytes_ns=${(t1 - t0) / iters} sum=${sum1}\n")?
-            out("DIAG entry_ns=${(t3 - t2) / iters} sum=${sum2}\n")?
-            out("DIAG mask_ns=${(t5 - t4) / iters} sum=${sum3}\n")?
-            out("DIAG entry_text_ns=${(t7 - t6) / iters} sum=${sum4}\n")?
-            out("DIAG fuzzy_ns=${(t9 - t8) / 200u64} sum=${sum5}\n")?
-            return 0
-        }
         for name in [
             "tap_typing_deferred_candidates",
             "tap_typing_eager_candidates",

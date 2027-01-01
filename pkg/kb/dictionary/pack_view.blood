@@ -244,6 +244,18 @@ pub fn Dict.pack_max_word(d: Dict) -> u64 {
     if d.packed { d.pack_max_word } else { 0u64 }
 }
 
+pub fn Dict.pack_meta_record_bytes(d: Dict) -> u64 {
+    pack_meta_rec_bytes(d)
+}
+
+pub fn Dict.pack_meta_order_is_id(d: Dict) -> bool {
+    d.pack_order_is_id
+}
+
+pub fn Dict.pack_has_rare_override(d: Dict) -> bool {
+    d.rare_override.len() != 0u64
+}
+
 fn pack_entry_base(d: Dict, id: u64) -> Entry {
     let b: [u8] = d.pack_buffer.view_of()
     let rec = pack_meta_rec_bytes(d)

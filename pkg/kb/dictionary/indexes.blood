@@ -262,6 +262,11 @@ pub fn Dict.has_prefix2_extra_ids(d: Dict) -> bool {
 }
 
 @inline
+pub fn Dict.has_by_first_extra_ids(d: Dict) -> bool {
+    d.user_by_first.len() != 0
+}
+
+@inline
 pub fn Dict.has_by_len_extra_ids(d: Dict) -> bool {
     d.user_by_len.len() != 0
 }

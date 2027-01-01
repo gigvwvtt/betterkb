@@ -91,6 +91,55 @@ pub fn Dict.suggest_prefix(d: Dict, prefix: str, max: u64) -> Vec<str> {
         }
         (first.to_u64() * d.n_alpha) + second.to_u64()
     }
+    if d.packed && !d.has_prefix2_extra_ids() && !d.has_by_first_extra_ids() {
+        let off_sec = if use_first { PK_BY_FIRST_OFF } else { PK_PREFIX2_OFF }
+        let ids_sec = if use_first { PK_BY_FIRST_IDS } else { PK_PREFIX2_IDS }
+        let boff: [u8] = d.pack_section_bytes(off_sec)
+        let bids: [u8] = d.pack_section_bytes(ids_sec)
+        if (bucket + 2u64) * 4u64 <= boff.len() {
+            let lo_idx = std.bytes.load_u32_le(boff, bucket * 4u64).to_u64()
+            let hi_idx = std.bytes.load_u32_le(boff, (bucket + 1u64) * 4u64).to_u64()
+            if hi_idx > lo_idx {
+                let word_off_sec: [u8] = d.pack_section_bytes(PK_WORD_OFF)
+                let words_sec: [u8] = d.pack_section_bytes(PK_WORDS)
+                let meta_sec: [u8] = d.pack_section_bytes(PK_META)
+                let meta_rec = d.pack_meta_record_bytes()
+                let meta_weight_rel = if d.pack_meta_order_is_id() { 4u64 } else { 8u64 }
+                let has_rare_override = d.pack_has_rare_override()
+                let n = hi_idx - lo_idx
+                let mut_i: u64 = 0
+                while mut_i < n {
+                    let id = std.bytes.load_u32_le(bids, (lo_idx + mut_i) * 4u64)
+                    let id64 = id.to_u64()
+                    let mut_rare = false
+                    if has_rare_override {
+                        mut_rare = d.entry_rare_only(id64)
+                    } else {
+                        let meta = std.bytes.load_u32_le(meta_sec, id64 * meta_rec + meta_weight_rel)
+                        mut_rare = ((meta >> 24u32) & 0xFFu32) == 0u32
+                    }
+                    if !mut_rare {
+                        let woff = id64 * 4u64
+                        if woff + 8u64 <= word_off_sec.len() {
+                            let ws = std.bytes.load_u32_le(word_off_sec, woff).to_u64()
+                            let we = std.bytes.load_u32_le(word_off_sec, woff + 4u64).to_u64()
+                            if we >= ws && we <= words_sec.len() {
+                                let wb = words_sec[ws..we]
+                                if prefix_matches(d, wb, pb) {
+                                    out.push(d.display_of_id(id64))
+                                    if out.len() >= max {
+                                        return out
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    mut_i += 1
+                }
+            }
+        }
+        return out
+    }
     if use_first {
         let n = d.by_first_len(bucket)
         let i: u64 = 0
@@ -301,17 +350,22 @@ pub fn Dict.suggest_fuzzy(d: Dict, word: str, max: u64, max_dist: u64, scan_limi
         let cand_ids: Vec<u32> = []
         let is_packed = d.is_packed()
         let use_packed = d.mask_mode && !is_packed
+        let packed_direct = is_packed && !d.has_by_len_extra_ids()
         let pack_arr: [u64] = d.mask_pack.view_of()
         let hi_arr: [u8] = d.mask_hi.view_of()
         let packed_len_off: [u8] = d.pack_section_bytes(PK_BY_LEN_OFF)
         let packed_len_ids: [u8] = d.pack_section_bytes(PK_BY_LEN_IDS)
         let packed_mask_pack: [u8] = d.pack_section_bytes(PK_MASK_PACK)
         let packed_mask_hi: [u8] = d.pack_section_bytes(PK_MASK_HI)
+        let packed_meta: [u8] = d.pack_section_bytes(PK_META)
+        let meta_rec = d.pack_meta_record_bytes()
+        let meta_weight_rel = if d.pack_meta_order_is_id() { 4u64 } else { 8u64 }
+        let has_rare_override = d.pack_has_rare_override()
         let mut_l = lo
         while mut_l <= mut_hi {
             let mut_bucket_off: u64 = 0u64
             let mut_bucket_n: u64 = 0u64
-            if is_packed {
+            if packed_direct {
                 let boff = mut_l * 4u64
                 if boff + 8u64 <= packed_len_off.len() {
                     let start = std.bytes.load_u32_le(packed_len_off, boff).to_u64()
@@ -326,7 +380,7 @@ pub fn Dict.suggest_fuzzy(d: Dict, word: str, max: u64, max_dist: u64, scan_limi
             }
             let bi: u64 = 0
             while bi < mut_bucket_n {
-                let id = if is_packed {
+                let id = if packed_direct {
                     std.bytes.load_u32_le(packed_len_ids, (mut_bucket_off + bi) * 4u64)
                 } else {
                     d.by_len_at(mut_l, bi)
@@ -335,9 +389,20 @@ pub fn Dict.suggest_fuzzy(d: Dict, word: str, max: u64, max_dist: u64, scan_limi
                     break
                 }
                 let id64 = id.to_u64()
-                let e = d.entry(id64)
-                if !e.rare || e.user {
-                    let diff: u64 = if is_packed {
+                let mut_skip = false
+                if packed_direct {
+                    if has_rare_override {
+                        mut_skip = d.entry(id64).rare
+                    } else {
+                        let meta = std.bytes.load_u32_le(packed_meta, id64 * meta_rec + meta_weight_rel)
+                        mut_skip = ((meta >> 24u32) & 0xFFu32) == 0u32
+                    }
+                } else {
+                    let e = d.entry(id64)
+                    mut_skip = e.rare && !e.user
+                }
+                if !mut_skip {
+                    let diff: u64 = if packed_direct {
                         let hi = packed_mask_hi[id64].to_u64()
                         let packed = std.bytes.load_u64_le(packed_mask_pack, id64 * 8u64)
                         let pres = (packed & 0xFFFFFFFFu64) | ((hi & 1u64) << 32u64)
