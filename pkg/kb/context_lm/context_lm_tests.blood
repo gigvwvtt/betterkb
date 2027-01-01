@@ -221,7 +221,10 @@ test "bkml v2 roundtrips packed sections and keeps deterministic bytes" {
     }
     assert meta_value(decoded, "format") is .Some("BKLM2")
     assert meta_value(decoded, "lang") is .Some("en")
-    assert meta_value(decoded, "quantization") is .Some(QUANTIZATION_V2)
+    match meta_value(decoded, "quantization") {
+        .Some(v) => assert v == QUANTIZATION_V2,
+        .None => assert false,
+    }
     assert decoded.words.len() == 6
     assert decoded.words[3] == "a" && decoded.words[5] == "c"
     assert decoded.unigrams.len() == 6
@@ -587,7 +590,10 @@ test "generator writes v2 models when requested" {
             .None => { assert false; return }
         }
         assert meta_value(model, "format") is .Some("BKLM2")
-        assert meta_value(model, "quantization") is .Some(QUANTIZATION_V2)
+        match meta_value(model, "quantization") {
+            .Some(v) => assert v == QUANTIZATION_V2,
+            .None => assert false,
+        }
         assert bigram_probability(model, "a", "b") > 0.0
         assert trigram_probability(model, "a", "b", "c") > 0.0
         let again = encode_bytes_v2(model)

@@ -504,7 +504,7 @@ jobs:
             build/q6/en/meta.json
 
   ru_experiments:
-    if: inputs.experiment == 'ru-stage-a'
+    if: inputs.experiment == 'ru-stage-a' || inputs.experiment == 'ru-v2'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -581,21 +581,34 @@ jobs:
             fi
           }
 
-          # Matrix lines: name vocab top_bigram top_trigram cap_bigram cap_trigram
-          variants=(
-            "split_base 50000 6 4 1200000 1600000"
-            "cap_bigram_2m 50000 6 4 2400000 1600000"
-            "cap_trigram_1m 50000 6 4 1200000 1000000"
-            "bigram10 50000 10 4 1200000 1600000"
-            "bigram10_trigram2 50000 10 2 1200000 1600000"
-            "vocab40_b8t4 40000 8 4 1200000 1600000"
-            "vocab60_b6t4 60000 6 4 1200000 1600000"
-            "vocab40_b10t4 40000 10 4 1200000 1600000"
-          )
+          # Matrix lines: name format_version vocab top_bigram top_trigram cap_bigram cap_trigram
+          variants=()
+          if [ "$EXPERIMENT" = "ru-stage-a" ]; then
+            variants=(
+              "split_base 1 50000 6 4 1200000 1600000"
+              "cap_bigram_2m 1 50000 6 4 2400000 1600000"
+              "cap_trigram_1m 1 50000 6 4 1200000 1000000"
+              "bigram10 1 50000 10 4 1200000 1600000"
+              "bigram10_trigram2 1 50000 10 2 1200000 1600000"
+              "vocab40_b8t4 1 40000 8 4 1200000 1600000"
+              "vocab60_b6t4 1 60000 6 4 1200000 1600000"
+              "vocab40_b10t4 1 40000 10 4 1200000 1600000"
+            )
+          else
+            variants=(
+              "v1_base 1 50000 6 4 1200000 1600000"
+              "v2_base 2 50000 6 4 1200000 1600000"
+              "v2_bigram10 2 50000 10 4 1200000 1600000"
+              "v2_bigram12 2 50000 12 4 1200000 1600000"
+              "v2_bigram10_trigram6 2 50000 10 6 1200000 1600000"
+              "v2_vocab60_b10t4 2 60000 10 4 1200000 1600000"
+              "v2_vocab40_b10t4 2 40000 10 4 1200000 1600000"
+            )
+          fi
 
           first=1
           for spec in "${variants[@]}"; do
-            read -r name v b t bc tc <<< "$spec"
+            read -r name fmt v b t bc tc <<< "$spec"
             mkdir -p "build/q6/exp/${name}"
             out_args=()
             if [ "$first" -eq 1 ]; then
@@ -605,6 +618,7 @@ jobs:
               --input build/q6/ru/sentences.txt \
               --lang ru \
               --out "build/q6/exp/${name}/q6.bin" \
+              --format-version "$fmt" \
               --vocab-size "$v" \
               --top-k-bigram "$b" \
               --top-k-trigram "$t" \
@@ -627,11 +641,10 @@ jobs:
             under_guard=0
             if [ "$bytes" -le 6291456 ]; then under_guard=1; fi
             gen_fields=$(awk -F ': ' '/^(vocab_count|sentences_train|sentences_heldout|sentences_validation|tokens_train|bigram_rows|bigram_entries|trigram_rows|trigram_entries): /{printf "%s=%s ", $1, $2}' "build/q6/exp/${name}/gen-report.txt")
-            line="variant=${name} split=meta bytes=${bytes} under_guard=${under_guard} vocab=${v} top_bigram=${b} top_trigram=${t} cap_bigram=${bc} cap_trigram=${tc} ${gen_fields}"
+            line="variant=${name} split=meta bytes=${bytes} under_guard=${under_guard} format_version=${fmt} vocab=${v} top_bigram=${b} top_trigram=${t} cap_bigram=${bc} cap_trigram=${tc} ${gen_fields}"
             echo "$line" | tee -a "$summary"
 
             if [ "$first" -eq 1 ]; then
-              run_eval "committed_v1" "data/public/q6/q6_ru.bin" "validation" "build/q6/eval/valid.txt"
               run_eval "committed_v1" "data/public/q6/q6_ru.bin" "heldout" "build/q6/eval/heldout.txt"
               first=0
             fi
