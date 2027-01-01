@@ -21,7 +21,7 @@ fn cmd_dict(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Env, std.sys.Stdio
         let found = d.lookup(word)
         match found {
             .Some(id) => {
-                let e = d.entries[id]
+                let e = d.entry(id)
                 let text = d.entry_text(id)
                 let sp = match d.spelling_of(word) { .Some(s) => s, .None => "-" }
                 out("word: ${text}\ncount: ${d.entry_count(id)}\ncost: ${d.entry_cost(id)}\nrare: ${e.rare}\nspelling: ${sp}\nindex: ${id}\n")?
@@ -76,11 +76,11 @@ fn cmd_next(args: Vec<str>, mut_i: u64, cfg: kb.logging.Config) -> u8 needs { st
             let s = ""
             let count: u64 = 0
             let i: u64 = 0
-            while i < d.entries.len() {
+            while i < d.entries_len() {
                 if count >= 3 {
                     break
                 }
-                let e = d.entries[i]
+                let e = d.entry(i)
                 if e.rare || e.user || e.len.to_u64() < 2 {
                     i += 1
                     continue

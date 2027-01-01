@@ -238,8 +238,8 @@ pub fn swipe_dictionary_cases(lang: str, d: kb.dictionary.Dict, l: kb.swipe.Swip
     let medium: Vec<str> = []
     let long: Vec<str> = []
     let i: u64 = 0
-    while i < d.entries.len() {
-        let e = d.entries[i]
+    while i < d.entries_len() {
+        let e = d.entry(i)
         if d.entry_count(i) == 0 || e.rare || e.user {
             i += 1
             continue

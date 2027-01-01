@@ -70,45 +70,114 @@ priv fn extra_bucket_at(m: Map<u32, Vec<u32>>, bucket: u64, index: u64) -> u32 {
 }
 
 @inline
+pub fn Dict.buckets_base_len(d: Dict, bucket: u64) -> u64 {
+    if d.packed {
+        if bucket >= d.n_alpha * d.n_alpha {
+            return 0u64
+        }
+        let lo = d.pack_spatial_off(bucket).to_u64()
+        let hi = d.pack_spatial_off(bucket + 1u64).to_u64()
+        if hi <= lo { 0u64 } else { hi - lo }
+    } else {
+        base_bucket_len(d.buckets_off, bucket)
+    }
+}
+
+@inline
+pub fn Dict.buckets_base_at(d: Dict, bucket: u64, index: u64) -> u32 {
+    if d.packed {
+        let lo = d.pack_spatial_off(bucket).to_u64()
+        return d.pack_spatial_id_at(lo + index)
+    }
+    base_bucket_at(d.buckets_off, d.buckets_ids, bucket, index)
+}
+
+@inline
 pub fn Dict.buckets_len(d: Dict, bucket: u64) -> u64 {
-    base_bucket_len(d.buckets_off, bucket) + extra_bucket_len(d.user_buckets, bucket)
+    d.buckets_base_len(bucket) + extra_bucket_len(d.user_buckets, bucket)
 }
 
 @inline
 pub fn Dict.buckets_at(d: Dict, bucket: u64, index: u64) -> u32 {
-    let n = base_bucket_len(d.buckets_off, bucket)
+    let n = d.buckets_base_len(bucket)
     if index < n {
-        base_bucket_at(d.buckets_off, d.buckets_ids, bucket, index)
+        d.buckets_base_at(bucket, index)
     } else {
         extra_bucket_at(d.user_buckets, bucket, index - n)
     }
 }
 
 @inline
+pub fn Dict.by_first_base_len(d: Dict, bucket: u64) -> u64 {
+    if d.packed {
+        if bucket >= d.n_alpha {
+            return 0u64
+        }
+        let lo = d.pack_by_first_off(bucket).to_u64()
+        let hi = d.pack_by_first_off(bucket + 1u64).to_u64()
+        if hi <= lo { 0u64 } else { hi - lo }
+    } else {
+        base_bucket_len(d.by_first_off, bucket)
+    }
+}
+
+@inline
+pub fn Dict.by_first_base_at(d: Dict, bucket: u64, index: u64) -> u32 {
+    if d.packed {
+        let lo = d.pack_by_first_off(bucket).to_u64()
+        return d.pack_by_first_id_at(lo + index)
+    }
+    base_bucket_at(d.by_first_off, d.by_first_ids, bucket, index)
+}
+
+@inline
 pub fn Dict.by_first_len(d: Dict, bucket: u64) -> u64 {
-    base_bucket_len(d.by_first_off, bucket) + extra_bucket_len(d.user_by_first, bucket)
+    d.by_first_base_len(bucket) + extra_bucket_len(d.user_by_first, bucket)
 }
 
 @inline
 pub fn Dict.by_first_at(d: Dict, bucket: u64, index: u64) -> u32 {
-    let n = base_bucket_len(d.by_first_off, bucket)
+    let n = d.by_first_base_len(bucket)
     if index < n {
-        base_bucket_at(d.by_first_off, d.by_first_ids, bucket, index)
+        d.by_first_base_at(bucket, index)
     } else {
         extra_bucket_at(d.user_by_first, bucket, index - n)
     }
 }
 
 @inline
+pub fn Dict.prefix2_base_len(d: Dict, bucket: u64) -> u64 {
+    if d.packed {
+        if bucket >= d.n_alpha * d.n_alpha {
+            return 0u64
+        }
+        let lo = d.pack_prefix2_off(bucket).to_u64()
+        let hi = d.pack_prefix2_off(bucket + 1u64).to_u64()
+        if hi <= lo { 0u64 } else { hi - lo }
+    } else {
+        base_bucket_len(d.by_prefix2_off, bucket)
+    }
+}
+
+@inline
+pub fn Dict.prefix2_base_at(d: Dict, bucket: u64, index: u64) -> u32 {
+    if d.packed {
+        let lo = d.pack_prefix2_off(bucket).to_u64()
+        return d.pack_prefix2_id_at(lo + index)
+    }
+    base_bucket_at(d.by_prefix2_off, d.by_prefix2_ids, bucket, index)
+}
+
+@inline
 pub fn Dict.prefix2_len(d: Dict, bucket: u64) -> u64 {
-    base_bucket_len(d.by_prefix2_off, bucket) + extra_bucket_len(d.user_by_prefix2, bucket)
+    d.prefix2_base_len(bucket) + extra_bucket_len(d.user_by_prefix2, bucket)
 }
 
 @inline
 pub fn Dict.prefix2_at(d: Dict, bucket: u64, index: u64) -> u32 {
-    let n = base_bucket_len(d.by_prefix2_off, bucket)
+    let n = d.prefix2_base_len(bucket)
     if index < n {
-        base_bucket_at(d.by_prefix2_off, d.by_prefix2_ids, bucket, index)
+        d.prefix2_base_at(bucket, index)
     } else {
         extra_bucket_at(d.user_by_prefix2, bucket, index - n)
     }
@@ -119,15 +188,38 @@ pub fn Dict.by_len_count(d: Dict) -> u64 {
 }
 
 @inline
+pub fn Dict.by_len_base_len(d: Dict, bucket: u64) -> u64 {
+    if d.packed {
+        if bucket >= d.by_len_buckets {
+            return 0u64
+        }
+        let lo = d.pack_by_len_off(bucket).to_u64()
+        let hi = d.pack_by_len_off(bucket + 1u64).to_u64()
+        if hi <= lo { 0u64 } else { hi - lo }
+    } else {
+        base_bucket_len(d.by_len_off, bucket)
+    }
+}
+
+@inline
+pub fn Dict.by_len_base_at(d: Dict, bucket: u64, index: u64) -> u32 {
+    if d.packed {
+        let lo = d.pack_by_len_off(bucket).to_u64()
+        return d.pack_by_len_id_at(lo + index)
+    }
+    base_bucket_at(d.by_len_off, d.by_len_ids, bucket, index)
+}
+
+@inline
 pub fn Dict.by_len_len(d: Dict, bucket: u64) -> u64 {
-    base_bucket_len(d.by_len_off, bucket) + extra_bucket_len(d.user_by_len, bucket)
+    d.by_len_base_len(bucket) + extra_bucket_len(d.user_by_len, bucket)
 }
 
 @inline
 pub fn Dict.by_len_at(d: Dict, bucket: u64, index: u64) -> u32 {
-    let n = base_bucket_len(d.by_len_off, bucket)
+    let n = d.by_len_base_len(bucket)
     if index < n {
-        base_bucket_at(d.by_len_off, d.by_len_ids, bucket, index)
+        d.by_len_base_at(bucket, index)
     } else {
         extra_bucket_at(d.user_by_len, bucket, index - n)
     }
@@ -227,21 +319,12 @@ pub fn Dict.buckets_extra_ids(d: Dict, bucket: u64) -> Vec<u32> {
 
 @inline
 priv fn second_from_entry(d: Dict, id: u64) -> i64 {
-    let e = d.entries[id]
+    let e = d.entry(id)
     if e.len < 2 {
         return -1
     }
-    if d.code_mode == CODE_MODE_U8 {
-        let codes: [u8] = d.codes.view_of()
-        let c = codes[e.code_off.to_u64() + 1].to_u64()
-        if c < d.n_alpha {
-            return c.to_i64()
-        }
-        return -1
-    }
-    if d.code_mode == CODE_MODE_U16 {
-        let codes: [u16] = d.wide_codes.view_of()
-        let c = codes[e.code_off.to_u64() + 1].to_u64()
+    if d.code_mode == CODE_MODE_U8 || d.code_mode == CODE_MODE_U16 {
+        let c = d.code_at(e.code_off.to_u64() + 1u64)
         if c < d.n_alpha {
             return c.to_i64()
         }
@@ -281,7 +364,7 @@ priv fn build_indexes(mut d: Dict) {
     let max_len: u64 = 0
     let i: u64 = 0
     while i < count {
-        let l = d.entries[i].len.to_u64()
+        let l = d.entry(i).len.to_u64()
         if l > max_len {
             max_len = l
         }

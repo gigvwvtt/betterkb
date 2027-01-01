@@ -299,19 +299,17 @@ fn spatial_suggest_dict(d: kb.dictionary.Dict, mat: SpatialMatrix, word: str, ma
     while len <= max_len {
         if len < d.by_len_count() {
             let scanned: u64 = 0
-            let base_ids = d.by_len_base_ids(len)
-            let extra_ids = d.by_len_extra_ids(len)
-            let total_ids = base_ids.len() + extra_ids.len()
+            let total_ids = d.by_len_len(len)
             let mut_id_index: u64 = 0
             while mut_id_index < total_ids {
                 if scan_limit > 0 && scanned >= scan_limit {
                     break
                 }
-                let id = if mut_id_index < base_ids.len() { base_ids[mut_id_index] } else { extra_ids[mut_id_index - base_ids.len()] }
+                let id = d.by_len_at(len, mut_id_index)
                 mut_id_index += 1
                 scanned += 1
                 let id64 = id.to_u64()
-                let e = d.entries[id64]
+                let e = d.entry(id64)
                 if e.rare && !e.user {
                     continue
                 }

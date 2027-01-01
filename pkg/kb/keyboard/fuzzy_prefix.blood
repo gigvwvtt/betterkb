@@ -251,12 +251,8 @@ priv fn fuzzy_prefix_suggest_matrix(d: kb.dictionary.Dict, mat: SpatialMatrix, w
         let bi: u64 = 0
         while bi < n {
             let bucket_index = ai * n + bi
-            let base_ids = d.prefix2_base_ids(bucket_index)
-            let first_id: i64 = if base_ids.len() > 0 {
-                base_ids[0].to_i64()
-            } else if has_extra {
-                let extra_ids = d.prefix2_extra_ids(bucket_index)
-                if extra_ids.len() > 0 { extra_ids[0].to_i64() } else { -1 }
+            let first_id: i64 = if d.prefix2_len(bucket_index) > 0 {
+                d.prefix2_at(bucket_index, 0).to_i64()
             } else {
                 -1
             }
@@ -288,18 +284,16 @@ priv fn fuzzy_prefix_suggest_matrix(d: kb.dictionary.Dict, mat: SpatialMatrix, w
         let bai = b.2
         let bbi = b.3
         let bucket_index = bai * n + bbi
-        let base_ids = d.prefix2_base_ids(bucket_index)
-        let extra_ids = d.prefix2_extra_ids(bucket_index)
-        let bucket_n = base_ids.len() + extra_ids.len()
+        let bucket_n = d.prefix2_len(bucket_index)
         let is_exact = exact_ai >= 0 && exact_bi >= 0 && bai.to_i64() == exact_ai && bbi.to_i64() == exact_bi
         let bucket_cap = if is_exact { FUZZY_PREFIX_EXACT_BUCKET_CAP } else { FUZZY_PREFIX_VARIANT_BUCKET_CAP }
         let bucket_scan: u64 = 0
         while bucket_scan < bucket_cap && bucket_scan < bucket_n && trace.scanned < FUZZY_PREFIX_SCAN_CAP {
-            let id = if bucket_scan < base_ids.len() { base_ids[bucket_scan] } else { extra_ids[bucket_scan - base_ids.len()] }
+            let id = d.prefix2_at(bucket_index, bucket_scan)
             bucket_scan += 1
             trace.scanned += 1
             let id64 = id.to_u64()
-            let e = d.entries[id64]
+            let e = d.entry(id64)
             if e.rare && !e.user {
                 trace.pruned += 1
                 continue

@@ -1,0 +1,497 @@
+namespace kb.dictionary
+
+// Low-level read access over the mapped or in-memory immutable dictionary pack
+// backing plus per-entry decode helpers. The packed Dict keeps only small user
+// overlays in heap vectors; base entry metadata, words, codes, masks and CSR
+// grids stay in the backing.
+
+fn pack_backing_u64(b: std.MmapTableBacking, off: u64, width: u64) -> u64 {
+    match b {
+        .Mapped { rv } => rv.read_le(off, width),
+        .Mem { bytes } => {
+            let s: [u8] = bytes.view_of()
+            if width == 0u64 || width > 8u64 || off > s.len || width > s.len - off {
+                return 0u64
+            }
+            if width == 1u64 {
+                return s[off].to_u64()
+            }
+            if width == 2u64 {
+                return std.bytes.load_u16_le(s, off).to_u64()
+            }
+            if width == 4u64 {
+                return std.bytes.load_u32_le(s, off).to_u64()
+            }
+            if width == 8u64 {
+                return std.bytes.load_u64_le(s, off)
+            }
+            let v: u64 = 0u64
+            let i: u64 = 0u64
+            while i < width {
+                v = v | (s[off + i].to_u64() << (i * 8u64))
+                i += 1u64
+            }
+            v
+        },
+    }
+}
+
+fn pack_backing_copy(d: Dict, off: u64, mut dst: [u8]) -> bool {
+    match d.pack_backing {
+        .Some(b) => match b {
+            .Mapped { rv } => rv.read_into(off, mut dst),
+            .Mem { bytes } => {
+                let s: [u8] = bytes.view_of()
+                if off > s.len || dst.len > s.len - off {
+                    return false
+                }
+                let i: u64 = 0u64
+                while i < dst.len {
+                    dst[i] = s[off + i]
+                    i += 1u64
+                }
+                true
+            },
+        },
+        .None => false,
+    }
+}
+
+@inline
+pub fn Dict.is_packed(d: Dict) -> bool {
+    d.packed
+}
+
+@inline
+pub fn Dict.pack_file_bytes(d: Dict) -> u64 {
+    if d.packed { d.pack_bytes } else { 0u64 }
+}
+
+@inline
+pub fn Dict.pack_mapped_bytes(d: Dict) -> u64 {
+    if d.packed && d.pack_mapped { d.pack_bytes } else { 0u64 }
+}
+
+@inline
+pub fn Dict.pack_is_mapped(d: Dict) -> bool {
+    d.packed && d.pack_mapped
+}
+
+@inline
+pub fn Dict.pack_slots(d: Dict) -> u64 {
+    d.pack_slots.to_u64()
+}
+
+fn pack_section_off(d: Dict, idx: u64) -> u64 {
+    if idx < d.pack_off.len() { d.pack_off[idx].to_u64() } else { 0u64 }
+}
+
+fn pack_section_len(d: Dict, idx: u64) -> u64 {
+    if idx < d.pack_lens.len() { d.pack_lens[idx].to_u64() } else { 0u64 }
+}
+
+fn pack_u8_at(d: Dict, off: u64) -> u8 {
+    match d.pack_backing {
+        .Some(b) => pack_backing_u64(b, off, 1u64).to_u8(),
+        .None => 0u8,
+    }
+}
+
+fn pack_u16_at(d: Dict, off: u64) -> u16 {
+    match d.pack_backing {
+        .Some(b) => pack_backing_u64(b, off, 2u64).to_u16(),
+        .None => 0u16,
+    }
+}
+
+fn pack_u32_at(d: Dict, off: u64) -> u32 {
+    match d.pack_backing {
+        .Some(b) => pack_backing_u64(b, off, 4u64).to_u32(),
+        .None => 0u32,
+    }
+}
+
+fn pack_u64_at(d: Dict, off: u64) -> u64 {
+    match d.pack_backing {
+        .Some(b) => pack_backing_u64(b, off, 8u64),
+        .None => 0u64,
+    }
+}
+
+fn pack_sec_u8(d: Dict, sec: u64, rel: u64) -> u8 {
+    pack_u8_at(d, pack_section_off(d, sec) + rel)
+}
+
+fn pack_sec_u16(d: Dict, sec: u64, rel: u64) -> u16 {
+    pack_u16_at(d, pack_section_off(d, sec) + rel)
+}
+
+fn pack_sec_u32(d: Dict, sec: u64, rel: u64) -> u32 {
+    pack_u32_at(d, pack_section_off(d, sec) + rel)
+}
+
+fn pack_sec_u64(d: Dict, sec: u64, rel: u64) -> u64 {
+    pack_u64_at(d, pack_section_off(d, sec) + rel)
+}
+
+pub fn Dict.pack_base_order(d: Dict, id: u64) -> u32 {
+    pack_sec_u32(d, PK_META, id * PACK_META_RECORD_BYTES)
+}
+
+pub fn Dict.pack_base_code_off(d: Dict, id: u64) -> u32 {
+    pack_sec_u32(d, PK_META, id * PACK_META_RECORD_BYTES + 4u64)
+}
+
+pub fn Dict.pack_base_meta(d: Dict, id: u64) -> u32 {
+    pack_sec_u32(d, PK_META, id * PACK_META_RECORD_BYTES + 8u64)
+}
+
+pub fn Dict.pack_base_weight(d: Dict, id: u64) -> u8 {
+    ((pack_sec_u32(d, PK_META, id * PACK_META_RECORD_BYTES + 8u64) >> 24u32) & 0xFFu32).to_u8()
+}
+
+pub fn Dict.pack_base_len(d: Dict, id: u64) -> u8 {
+    (pack_sec_u32(d, PK_META, id * PACK_META_RECORD_BYTES + 8u64) & 0xFFu32).to_u8()
+}
+
+pub fn Dict.pack_base_points(d: Dict, id: u64) -> u8 {
+    ((pack_sec_u32(d, PK_META, id * PACK_META_RECORD_BYTES + 8u64) >> 8u32) & 0xFFu32).to_u8()
+}
+
+pub fn Dict.pack_base_text_len(d: Dict, id: u64) -> u8 {
+    ((pack_sec_u32(d, PK_META, id * PACK_META_RECORD_BYTES + 8u64) >> 16u32) & 0xFFu32).to_u8()
+}
+
+pub fn Dict.pack_base_code(d: Dict, idx: u64) -> u8 {
+    pack_sec_u8(d, PK_CODES, idx)
+}
+
+pub fn Dict.pack_base_mask_pack(d: Dict, id: u64) -> u64 {
+    pack_sec_u64(d, PK_MASK_PACK, id * 8u64)
+}
+
+pub fn Dict.pack_base_mask_hi(d: Dict, id: u64) -> u8 {
+    pack_sec_u8(d, PK_MASK_HI, id)
+}
+
+pub fn Dict.pack_base_word_ref(d: Dict, id: u64) -> u32 {
+    pack_sec_u32(d, PK_WORD_REF, id * 4u64)
+}
+
+pub fn Dict.pack_hash_tag(d: Dict, slot: u64) -> u16 {
+    pack_sec_u16(d, PK_HASH_TAG, slot * 2u64)
+}
+
+pub fn Dict.pack_hash_id(d: Dict, slot: u64) -> u32 {
+    pack_sec_u32(d, PK_HASH_ID, slot * 4u64)
+}
+
+pub fn Dict.pack_prefix2_off(d: Dict, bucket: u64) -> u32 {
+    pack_sec_u32(d, PK_PREFIX2_OFF, bucket * 4u64)
+}
+
+pub fn Dict.pack_prefix2_id_at(d: Dict, idx: u64) -> u32 {
+    pack_sec_u32(d, PK_PREFIX2_IDS, idx * 4u64)
+}
+
+pub fn Dict.pack_spatial_off(d: Dict, bucket: u64) -> u32 {
+    pack_sec_u32(d, PK_SPATIAL_OFF, bucket * 4u64)
+}
+
+pub fn Dict.pack_spatial_id_at(d: Dict, idx: u64) -> u32 {
+    pack_sec_u32(d, PK_SPATIAL_IDS, idx * 4u64)
+}
+
+pub fn Dict.pack_by_first_off(d: Dict, bucket: u64) -> u32 {
+    pack_sec_u32(d, PK_BY_FIRST_OFF, bucket * 4u64)
+}
+
+pub fn Dict.pack_by_first_id_at(d: Dict, idx: u64) -> u32 {
+    pack_sec_u32(d, PK_BY_FIRST_IDS, idx * 4u64)
+}
+
+pub fn Dict.pack_by_len_off(d: Dict, bucket: u64) -> u32 {
+    pack_sec_u32(d, PK_BY_LEN_OFF, bucket * 4u64)
+}
+
+pub fn Dict.pack_by_len_id_at(d: Dict, idx: u64) -> u32 {
+    pack_sec_u32(d, PK_BY_LEN_IDS, idx * 4u64)
+}
+
+pub fn Dict.pack_codes_len(d: Dict) -> u64 {
+    if d.packed { pack_section_len(d, PK_CODES) } else { 0u64 }
+}
+
+pub fn Dict.pack_eligible_len(d: Dict) -> u64 {
+    if d.packed { pack_section_len(d, PK_ELIGIBLE) / 4u64 } else { 0u64 }
+}
+
+pub fn Dict.pack_eligible_at(d: Dict, idx: u64) -> u32 {
+    pack_sec_u32(d, PK_ELIGIBLE, idx * 4u64)
+}
+
+pub fn Dict.pack_max_count(d: Dict) -> u64 {
+    if d.packed { d.pack_max_count } else { 0u64 }
+}
+
+pub fn Dict.pack_max_word(d: Dict) -> u64 {
+    if d.packed { d.pack_max_word } else { 0u64 }
+}
+
+fn pack_entry_base(d: Dict, id: u64) -> Entry {
+    let order = d.pack_base_order(id)
+    let code_off = d.pack_base_code_off(id)
+    let meta = d.pack_base_meta(id)
+    let len = (meta & 0xFFu32).to_u8()
+    let points = ((meta >> 8u32) & 0xFFu32).to_u8()
+    let weight = ((meta >> 24u32) & 0xFFu32).to_u8()
+    let text_len = ((meta >> 16u32) & 0xFFu32).to_u8()
+    let mut_first: i64 = -1
+    let mut_last: i64 = -1
+    let code_len = d.pack_codes_len()
+    if len.to_u64() > 0u64 && code_off.to_u64() + len.to_u64() <= code_len {
+        let f = d.pack_base_code(code_off.to_u64()).to_u64()
+        if f < d.n_alpha { mut_first = f.to_i64() }
+        let l = d.pack_base_code(code_off.to_u64() + len.to_u64() - 1u64).to_u64()
+        if l < d.n_alpha { mut_last = l.to_i64() }
+    }
+    let mut_rare = weight == 0u8
+    if d.rare_override.len() != 0u64 {
+        match d.rare_override.lookup(id) {
+            .Some(v) => { mut_rare = v }
+            .None => {}
+        }
+    }
+    Entry {
+        text_off: 0u32,
+        code_off: code_off,
+        order: order,
+        first: mut_first.to_i8(),
+        last: mut_last.to_i8(),
+        len: len,
+        points: points,
+        weight: weight,
+        text_len: text_len,
+        rare: mut_rare,
+        user: false,
+    }
+}
+
+fn copy_entry_value(e: Entry) -> Entry {
+    Entry {
+        text_off: e.text_off,
+        code_off: e.code_off,
+        order: e.order,
+        first: e.first,
+        last: e.last,
+        len: e.len,
+        points: e.points,
+        weight: e.weight,
+        text_len: e.text_len,
+        rare: e.rare,
+        user: e.user,
+    }
+}
+
+fn empty_entry() -> Entry {
+    Entry {
+        text_off: 0u32,
+        code_off: 0u32,
+        order: 0u32,
+        first: -1i8,
+        last: -1i8,
+        len: 0u8,
+        points: 0u8,
+        weight: 0u8,
+        text_len: 0u8,
+        rare: true,
+        user: false,
+    }
+}
+
+pub fn Dict.entries_len(d: Dict) -> u64 {
+    if d.packed { d.base_count + d.entries.len() } else { d.entries.len() }
+}
+
+pub fn Dict.entry(d: Dict, id: u64) -> Entry {
+    if id >= d.entries_len() {
+        return empty_entry()
+    }
+    if d.packed {
+        if id < d.base_count {
+            return pack_entry_base(d, id)
+        }
+        let e = d.entries[id - d.base_count]
+        return copy_entry_value(e)
+    }
+    let e = d.entries[id]
+    copy_entry_value(e)
+}
+
+pub fn Dict.entry_user(d: Dict, id: u64) -> bool {
+    if !d.packed {
+        return d.entries[id].user
+    }
+    if id < d.base_count {
+        return false
+    }
+    d.entries[id - d.base_count].user
+}
+
+pub fn Dict.entry_rare_only(d: Dict, id: u64) -> bool {
+    if d.packed && id < d.base_count {
+        if d.rare_override.len() != 0u64 {
+            match d.rare_override.lookup(id) {
+                .Some(v) => return v,
+                .None => {}
+            }
+        }
+        return d.pack_base_weight(id) == 0u8
+    }
+    if d.packed {
+        return d.entries[id - d.base_count].rare
+    }
+    d.entries[id].rare
+}
+
+pub fn Dict.entry_weight_of(d: Dict, id: u64) -> u8 {
+    if d.packed && id < d.base_count {
+        return d.pack_base_weight(id)
+    }
+    if d.packed {
+        return d.entries[id - d.base_count].weight
+    }
+    d.entries[id].weight
+}
+
+pub fn Dict.entry_order_of(d: Dict, id: u64) -> u32 {
+    if d.packed && id < d.base_count {
+        return d.pack_base_order(id)
+    }
+    if d.packed {
+        return d.entries[id - d.base_count].order
+    }
+    d.entries[id].order
+}
+
+/// Decode base entry `id`'s word into `out`, returning its byte length or -1
+/// when the pack offsets or record shape are invalid.
+fn pack_decode_word(d: Dict, id: u64, mut out: [u8]) -> i64 {
+    if !d.packed || id >= d.base_count {
+        return -1
+    }
+    let lex = d.pack_base_word_ref(id).to_u64()
+    if lex >= d.base_count {
+        return -1
+    }
+    let block = lex / PACK_BLOCK_SIZE
+    let within = lex % PACK_BLOCK_SIZE
+    let block_off_bytes = pack_section_len(d, PK_BLOCK_OFF)
+    if (block + 2u64) * 4u64 > block_off_bytes {
+        return -1
+    }
+    let start = pack_sec_u32(d, PK_BLOCK_OFF, block * 4u64).to_u64()
+    let end = pack_sec_u32(d, PK_BLOCK_OFF, block * 4u64 + 4u64).to_u64()
+    let words_len = pack_section_len(d, PK_WORDS)
+    if end < start || end > words_len {
+        return -1
+    }
+    let blen = end - start
+    if blen > PACK_MAX_BLOCK_BYTES {
+        return -1
+    }
+    let block_buf: [u8; 2144] = [0u8; 2144]
+    let words_off = pack_section_off(d, PK_WORDS) + start
+    if !pack_backing_copy(d, words_off, mut block_buf[0u64..blen]) {
+        return -1
+    }
+    let pos = 0u64
+    let length = 0u64
+    let limit = out.len
+    let j_start = block * PACK_BLOCK_SIZE
+    let j_end = j_start + within
+    let j = j_start
+    while j <= j_end {
+        if pos + 2u64 > blen {
+            return -1
+        }
+        let prefix = block_buf[pos].to_u64()
+        let suffix = block_buf[pos + 1u64].to_u64()
+        pos += 2u64
+        if prefix > length || prefix + suffix > limit || pos + suffix > blen {
+            return -1
+        }
+        let k: u64 = 0u64
+        while k < suffix {
+            out[prefix + k] = block_buf[pos + k]
+            k += 1u64
+        }
+        pos += suffix
+        length = prefix + suffix
+        j += 1u64
+    }
+    if length == 0u64 {
+        return -1
+    }
+    length.to_i64()
+}
+
+pub fn Dict.pack_entry_word_text(d: Dict, id: u64) -> str {
+    let buf: [u8; 256] = [0u8; 256]
+    let n = pack_decode_word(d, id, mut buf[0u64..256u64])
+    if n <= 0 {
+        return ""
+    }
+    let len = n.to_u64()
+    std.text.from_utf8_slice(buf[0u64..len]) catch {
+        std.Malformed { .. } => "",
+    }
+}
+
+pub fn Dict.pack_entry_equals_key(d: Dict, id: u64, key: str) -> bool {
+    let keyb: [u8] = key
+    let buf: [u8; 256] = [0u8; 256]
+    let n = pack_decode_word(d, id, mut buf[0u64..256u64])
+    if n <= 0 {
+        return false
+    }
+    let len = n.to_u64()
+    std.bytes.eq(buf[0u64..len], keyb)
+}
+
+/// Hash bytes of any entry (base pack or heap entry) without keeping views.
+pub fn Dict.entry_hash64(d: Dict, id: u64) -> u64 {
+    if d.packed && id < d.base_count {
+        let buf: [u8; 256] = [0u8; 256]
+        let n = pack_decode_word(d, id, mut buf[0u64..256u64])
+        if n <= 0 {
+            return 0u64
+        }
+        let len = n.to_u64()
+        word_hash_bytes(buf[0u64..len])
+    } else {
+        word_hash_bytes(d.entry_bytes(id))
+    }
+}
+
+pub fn Dict.pack_decode_word_into(d: Dict, id: u64, mut out: [u8]) -> i64 {
+    pack_decode_word(d, id, mut out)
+}
+
+pub fn Dict.pack_cleanup(mut d: Dict) {
+    let old: Option<std.MmapTableBacking> = std.mem.take(mut d.pack_backing)
+    match old {
+        .Some(b) => match b {
+            .Mapped { rv } => {
+                let _: bool = try {
+                    std.rt.ReadView.close(rv)
+                    true
+                } catch {
+                    std.os.Errno { .. } => false,
+                }
+            },
+            .Mem { .. } => {},
+        },
+        .None => {},
+    }
+}

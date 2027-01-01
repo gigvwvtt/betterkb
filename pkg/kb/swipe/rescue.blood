@@ -41,7 +41,7 @@ pub fn score_word(d: kb.dictionary.Dict, l: kb.swipe.SwipeLayout, word: str, gx:
         .Some(v) => v,
         .None => return .None,
     }
-    let e = d.entries[id]
+    let e = d.entry(id)
     if e.rare {
         return .None
     }

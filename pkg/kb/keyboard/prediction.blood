@@ -158,11 +158,11 @@ fn ru_next_candidates(mut k: Keyboard, tb: str, cap: bool) -> Vec<str> {
         let prev = en_prev_word(tb)
         let scan: u64 = 0
         let i: u64 = 0
-        while i < k.ru_dict.entries.len() {
+        while i < k.ru_dict.entries_len() {
             if list.len() >= kb.nextword.SHOWN || scan > 4000 {
                 break
             }
-            let e = k.ru_dict.entries[i]
+            let e = k.ru_dict.entry(i)
             if e.rare || e.user {
                 i += 1
                 continue
@@ -247,11 +247,11 @@ fn en_next_candidates(mut k: Keyboard, tb: str, cap: bool) -> Vec<str> {
         // unigram frequency fallback from the top of the frequency dictionary
         let mut_scan: u64 = 0
         let i: u64 = 0
-        while i < k.en_dict.entries.len() {
+        while i < k.en_dict.entries_len() {
             if list.len() >= 3 || mut_scan > 4000 {
                 break
             }
-            let e = k.en_dict.entries[i]
+            let e = k.en_dict.entry(i)
             if e.rare || e.user {
                 i += 1
                 continue

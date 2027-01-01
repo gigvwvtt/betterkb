@@ -49,6 +49,30 @@ priv fn prefix_matches(d: Dict, word: [u8], prefix: [u8]) -> bool {
     }
 }
 
+fn prefix_matches_entry(d: Dict, id: u64, pb: [u8]) -> bool {
+    if d.packed && id < d.base_count {
+        let buf: [u8; 256] = [0u8; 256]
+        let n = d.pack_decode_word_into(id, mut buf[0u64..256u64])
+        if n <= 0 {
+            return false
+        }
+        return prefix_matches(d, buf[0u64..n.to_u64()], pb)
+    }
+    prefix_matches(d, d.entry_bytes(id), pb)
+}
+
+fn edit_distance_entry(d: Dict, id: u64, wbytes: [u8], cap: u64) -> u64 {
+    if d.packed && id < d.base_count {
+        let buf: [u8; 256] = [0u8; 256]
+        let n = d.pack_decode_word_into(id, mut buf[0u64..256u64])
+        if n <= 0 {
+            return cap + 1u64
+        }
+        return edit_distance_bytes(wbytes, buf[0u64..n.to_u64()], cap)
+    }
+    edit_distance_bytes(wbytes, d.entry_bytes(id), cap)
+}
+
 /// Prefix suggestions in dictionary order (frequency order first).
 pub fn Dict.suggest_prefix(d: Dict, prefix: str, max: u64) -> Vec<str> {
     let out: Vec<str> = []
@@ -59,10 +83,10 @@ pub fn Dict.suggest_prefix(d: Dict, prefix: str, max: u64) -> Vec<str> {
     let first = d.alpha_index(kb.text.cp_index(prefix, 0))
     if first < 0 {
         let i: u64 = 0
-        while i < d.entries.len() {
-            let e = d.entries[i]
+        while i < d.entries_len() {
+            let e = d.entry(i)
             if d.entry_count(i) != 0 || e.user {
-                if prefix_matches(d, d.entry_bytes(i), pb) {
+                if prefix_matches_entry(d, i, pb) {
                     out.push(d.display_of(d.entry_text(i)))
                     if out.len() >= max {
                         break
@@ -84,50 +108,32 @@ pub fn Dict.suggest_prefix(d: Dict, prefix: str, max: u64) -> Vec<str> {
         (first.to_u64() * d.n_alpha) + second.to_u64()
     }
     if use_first {
-        let ids = d.by_first_base_ids(bucket)
-        for id in ids {
-            let id64 = id.to_u64()
-            let e = d.entries[id64]
-            if (!e.rare || e.user) && prefix_matches(d, d.entry_bytes(id64), pb) {
+        let n = d.by_first_len(bucket)
+        let i: u64 = 0
+        while i < n {
+            let id64 = d.by_first_at(bucket, i).to_u64()
+            let e = d.entry(id64)
+            if (!e.rare || e.user) && prefix_matches_entry(d, id64, pb) {
                 out.push(d.display_of_id(id64))
                 if out.len() >= max {
                     return out
                 }
             }
-        }
-        let extra = d.by_first_extra_ids(bucket)
-        for id in extra {
-            let id64 = id.to_u64()
-            let e = d.entries[id64]
-            if (!e.rare || e.user) && prefix_matches(d, d.entry_bytes(id64), pb) {
-                out.push(d.display_of_id(id64))
-                if out.len() >= max {
-                    return out
-                }
-            }
+            i += 1
         }
     } else {
-        let ids = d.prefix2_base_ids(bucket)
-        for id in ids {
-            let id64 = id.to_u64()
-            let e = d.entries[id64]
-            if (!e.rare || e.user) && prefix_matches(d, d.entry_bytes(id64), pb) {
+        let n = d.prefix2_len(bucket)
+        let i: u64 = 0
+        while i < n {
+            let id64 = d.prefix2_at(bucket, i).to_u64()
+            let e = d.entry(id64)
+            if (!e.rare || e.user) && prefix_matches_entry(d, id64, pb) {
                 out.push(d.display_of_id(id64))
                 if out.len() >= max {
                     return out
                 }
             }
-        }
-        let extra = d.prefix2_extra_ids(bucket)
-        for id in extra {
-            let id64 = id.to_u64()
-            let e = d.entries[id64]
-            if (!e.rare || e.user) && prefix_matches(d, d.entry_bytes(id64), pb) {
-                out.push(d.display_of_id(id64))
-                if out.len() >= max {
-                    return out
-                }
-            }
+            i += 1
         }
     }
     out
@@ -171,28 +177,31 @@ pub fn log_freq_score(count: u64, max_count: u64) -> f64 {
 }
 
 pub fn Dict.max_count(d: Dict) -> u64 {
-    if d.entries.is_empty() {
+    if d.entries_len() == 0u64 {
         return 0
+    }
+    if d.packed && d.base_count > 0u64 {
+        return d.pack_max_count()
     }
     d.entry_count(0)
 }
 
 pub fn Dict.entry_rank_score(d: Dict, id: u64) -> f64 {
-    if id >= d.entries.len() {
+    if id >= d.entries_len() {
         return 0.0
     }
-    let e = d.entries[id]
+    let e = d.entry(id)
     if e.user {
         return 1.0
     }
-    rank_score(e.order.to_u64(), d.entries.len())
+    rank_score(e.order.to_u64(), d.entries_len())
 }
 
 pub fn Dict.entry_log_freq(d: Dict, id: u64) -> f64 {
-    if id >= d.entries.len() {
+    if id >= d.entries_len() {
         return 0.0
     }
-    let e = d.entries[id]
+    let e = d.entry(id)
     if e.user {
         return 1.0
     }
@@ -305,18 +314,18 @@ pub fn Dict.suggest_fuzzy(d: Dict, word: str, max: u64, max_dist: u64, scan_limi
             mut_hi = by_len_n - 1
         }
         let cand_ids: Vec<u32> = []
-        let use_packed = d.mask_mode
+        let use_packed = d.mask_mode && !d.is_packed()
         let pack_arr: [u64] = d.mask_pack.view_of()
         let hi_arr: [u8] = d.mask_hi.view_of()
         let mut_l = lo
         while mut_l <= mut_hi {
-            let base_ids = d.by_len_base_ids(mut_l)
-            let i: u64 = 0
-            while i < base_ids.len() {
-                let id = base_ids[i]
+            let bucket_n = d.by_len_len(mut_l)
+            let bi: u64 = 0
+            while bi < bucket_n {
+                let id = d.by_len_at(mut_l, bi)
                 if id <= cutoff_id {
                     let id64 = id.to_u64()
-                    let e = d.entries[id64]
+                    let e = d.entry(id64)
                     if !e.rare || e.user {
                         let diff: u64 = if use_packed {
                             let hi = hi_arr[id64].to_u64()
@@ -333,32 +342,7 @@ pub fn Dict.suggest_fuzzy(d: Dict, word: str, max: u64, max_dist: u64, scan_limi
                         }
                     }
                 }
-                i += 1
-            }
-            let extra_ids = d.by_len_extra_ids(mut_l)
-            let ei: u64 = 0
-            while ei < extra_ids.len() {
-                let id = extra_ids[ei]
-                if id <= cutoff_id {
-                    let id64 = id.to_u64()
-                    let e = d.entries[id64]
-                    if !e.rare || e.user {
-                        let diff: u64 = if use_packed {
-                            let hi = hi_arr[id64].to_u64()
-                            let packed = pack_arr[id64]
-                            let pres = (packed & 0xFFFFFFFFu64) | ((hi & 1u64) << 32u64)
-                            let rep = (packed >> 32u64) | (((hi >> 1u64) & 1u64) << 32u64)
-                            std.u64.popcount(qpres ^ pres) + std.u64.popcount(qrep ^ rep)
-                        } else {
-                            let masks = d.entry_masks(id64)
-                            std.u64.popcount(qpres ^ masks.0) + std.u64.popcount(qrep ^ masks.1)
-                        }
-                        if diff <= max_symdiff {
-                            cand_ids.push(id)
-                        }
-                    }
-                }
-                ei += 1
+                bi += 1
             }
             mut_l += 1
         }
@@ -367,10 +351,9 @@ pub fn Dict.suggest_fuzzy(d: Dict, word: str, max: u64, max_dist: u64, scan_limi
         let i2: u64 = 0
         while i2 < cand_ids.len() {
             let id = cand_ids[i2].to_u64()
-            let e = d.entries[id]
+            let e = d.entry(id)
             if !e.rare || e.user {
-                let ebytes = d.entry_bytes(id)
-                let dist = edit_distance_bytes(wbytes, ebytes, radius_cap)
+                let dist = edit_distance_entry(d, id, wbytes, radius_cap)
                 if dist <= max_dist {
                     let count = d.entry_count(id)
                     found.push((dist, count, d.display_of_id(id)))
@@ -398,8 +381,8 @@ fn fuzzy_collect_scan(d: Dict, word: str, max: u64, max_dist: u64, scan_limit: u
     let scanned: u64 = 0
     let wbytes: [u8] = word
     let i: u64 = 0
-    while i < d.entries.len() {
-        let e = d.entries[i]
+    while i < d.entries_len() {
+        let e = d.entry(i)
         let count = d.entry_count(i)
         if count == 0 && !e.user {
             i += 1
@@ -413,7 +396,7 @@ fn fuzzy_collect_scan(d: Dict, word: str, max: u64, max_dist: u64, scan_limit: u
             i += 1
             continue
         }
-        let dist = edit_distance_bytes(wbytes, d.entry_bytes(i), max_dist + 1)
+        let dist = edit_distance_entry(d, i, wbytes, max_dist + 1)
         if dist <= max_dist {
             found.push((dist, count, d.display_of_id(i)))
             if found.len() >= min_found && scanned >= 400 {

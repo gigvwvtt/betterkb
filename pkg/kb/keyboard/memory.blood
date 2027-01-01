@@ -18,6 +18,7 @@ pub struct KeyboardMemory {
     pub q6_ru: kb.context_lm.ContextModelMemory,
     pub q6_en: kb.context_lm.ContextModelMemory,
     pub dict_bytes: u64,
+    pub dict_mapped_bytes: u64,
     pub q6_bytes: u64,
     pub model_bytes: u64,
     pub rss_bytes: u64,
@@ -37,6 +38,7 @@ pub fn Keyboard.memory_report(k: Keyboard) -> KeyboardMemory {
         .None => kb.context_lm.empty_model_memory(),
     }
     let dict_bytes = ru_dict.total_bytes + en_dict.total_bytes
+    let dict_mapped_bytes = ru_dict.mapped_bytes + en_dict.mapped_bytes
     let q6_bytes = q6_ru.total_bytes + q6_en.total_bytes
     let rss_bytes = match std.perf.rss_bytes() {
         .Some(v) => v,
@@ -55,6 +57,7 @@ pub fn Keyboard.memory_report(k: Keyboard) -> KeyboardMemory {
         q6_ru: q6_ru,
         q6_en: q6_en,
         dict_bytes: dict_bytes,
+        dict_mapped_bytes: dict_mapped_bytes,
         q6_bytes: q6_bytes,
         model_bytes: dict_bytes + q6_bytes,
         rss_bytes: rss_bytes,
@@ -76,6 +79,9 @@ fn push_dict_memory(mut out: str, prefix: str, m: kb.dictionary.DictMemory) {
     out.push("${prefix}_freq_bytes=${m.freq_bytes}\n")
     out.push("${prefix}_other_bytes=${m.other_bytes}\n")
     out.push("${prefix}_total_bytes=${m.total_bytes}\n")
+    out.push("${prefix}_packed=${m.packed}\n")
+    out.push("${prefix}_pack_bytes=${m.pack_bytes}\n")
+    out.push("${prefix}_mapped_bytes=${m.mapped_bytes}\n")
 }
 
 fn push_q6_memory(mut out: str, prefix: str, loaded: bool, checked: bool, m: kb.context_lm.ContextModelMemory) {
@@ -102,6 +108,7 @@ pub fn format_memory_report(m: KeyboardMemory) -> str {
     push_q6_memory(mut out, "q6_ru", m.q6_ru_loaded, m.q6_ru_checked, m.q6_ru)
     push_q6_memory(mut out, "q6_en", m.q6_en_loaded, m.q6_en_checked, m.q6_en)
     out.push("dict_bytes=${m.dict_bytes}\n")
+    out.push("dict_mapped_bytes=${m.dict_mapped_bytes}\n")
     out.push("q6_bytes=${m.q6_bytes}\n")
     out.push("model_bytes=${m.model_bytes}\n")
     out.push("process_rss_bytes=${m.rss_bytes}\n")
@@ -125,6 +132,7 @@ pub fn log_memory_report(mut k: Keyboard, gate: str) {
         kb.logging.flag("q6_ru_loaded", m.q6_ru_loaded),
         kb.logging.flag("q6_en_loaded", m.q6_en_loaded),
         kb.logging.uint("dict_bytes", m.dict_bytes),
+        kb.logging.uint("dict_mapped_bytes", m.dict_mapped_bytes),
         kb.logging.uint("q6_bytes", m.q6_bytes),
         kb.logging.uint("model_bytes", m.model_bytes),
         kb.logging.uint("rss_bytes", m.rss_bytes),

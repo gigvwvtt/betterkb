@@ -7,6 +7,15 @@ pub fn Dict.code_sentinel(d: Dict) -> u64 {
 
 @inline
 pub fn Dict.codes_len(d: Dict) -> u64 {
+    if d.packed {
+        if d.code_mode == CODE_MODE_U8 {
+            return d.pack_codes_len() + d.codes.len()
+        }
+        if d.code_mode == CODE_MODE_U16 {
+            return d.wide_codes.len()
+        }
+        return 0u64
+    }
     if d.code_mode == CODE_MODE_U8 {
         d.codes.len()
     } else if d.code_mode == CODE_MODE_U16 {
@@ -19,9 +28,26 @@ pub fn Dict.codes_len(d: Dict) -> u64 {
 @inline
 pub fn Dict.code_at(d: Dict, idx: u64) -> u64 {
     if d.code_mode == CODE_MODE_U8 {
-        d.codes[idx].to_u64()
+        if d.packed {
+            let base_len = d.pack_codes_len()
+            if idx < base_len {
+                return d.pack_base_code(idx).to_u64()
+            }
+            let ui = idx - base_len
+            if ui < d.codes.len() {
+                return d.codes[ui].to_u64()
+            }
+            return 255u64
+        }
+        if idx < d.codes.len() {
+            return d.codes[idx].to_u64()
+        }
+        return 255u64
     } else if d.code_mode == CODE_MODE_U16 {
-        d.wide_codes[idx].to_u64()
+        if idx < d.wide_codes.len() {
+            return d.wide_codes[idx].to_u64()
+        }
+        return 65535u64
     } else {
         65535u64
     }
@@ -39,6 +65,15 @@ pub fn Dict.push_code(mut d: Dict, idx: i64) {
 @inline
 pub fn Dict.truncate_codes(mut d: Dict, len: u64) {
     if d.code_mode == CODE_MODE_U8 {
+        if d.packed {
+            let base_len = d.codes_len() - d.codes.len()
+            if len <= base_len {
+                d.codes.clear()
+            } else {
+                d.codes.truncate(len - base_len)
+            }
+            return
+        }
         d.codes.truncate(len)
     } else if d.code_mode == CODE_MODE_U16 {
         d.wide_codes.truncate(len)
@@ -46,6 +81,20 @@ pub fn Dict.truncate_codes(mut d: Dict, len: u64) {
 }
 
 pub fn Dict.entry_bytes(d: Dict, id: u64) -> [u8] {
+    if d.packed && id < d.base_count {
+        let b: [u8] = d.text_bytes.view_of()
+        return b[0u64..0u64]
+    }
+    if d.packed {
+        let e = d.entries[id - d.base_count]
+        let off = e.text_off.to_u64()
+        let n = e.text_len.to_u64()
+        let b: [u8] = d.text_bytes.view_of()
+        if off > b.len || n > b.len - off {
+            return b[0u64..0u64]
+        }
+        return b[off..off + n]
+    }
     let e = d.entries[id]
     let off = e.text_off.to_u64()
     let n = e.text_len.to_u64()
@@ -54,6 +103,9 @@ pub fn Dict.entry_bytes(d: Dict, id: u64) -> [u8] {
 }
 
 pub fn Dict.entry_text(d: Dict, id: u64) -> str {
+    if d.packed && id < d.base_count {
+        return d.pack_entry_word_text(id)
+    }
     let b = d.entry_bytes(id)
     std.text.from_utf8_slice(b) ?? ""
 }
@@ -62,7 +114,7 @@ pub fn Dict.entry_text(d: Dict, id: u64) -> str {
 pub fn Dict.entry_count(d: Dict, id: u64) -> u64 {
     if d.weight_mode {
         if id < d.base_count {
-            let w = d.entries[id].weight.to_u64()
+            let w = d.entry_weight_of(id).to_u64()
             return d.weight_counts[w]
         }
         return d.raw_counts[id - d.base_count]
@@ -74,7 +126,7 @@ pub fn Dict.entry_count(d: Dict, id: u64) -> u64 {
 pub fn Dict.entry_cost(d: Dict, id: u64) -> f64 {
     if d.weight_mode {
         if id < d.base_count {
-            let w = d.entries[id].weight.to_u64()
+            let w = d.entry_weight_of(id).to_u64()
             return d.weight_costs[w]
         }
         return d.raw_costs[id - d.base_count]
@@ -103,12 +155,13 @@ priv fn materialize_raw_freq(mut d: Dict) {
     if !d.weight_mode {
         return
     }
-    let counts: Vec<u64> = Vec.with_capacity(d.entries.len())
-    let costs: Vec<f64> = Vec.with_capacity(d.entries.len())
+    let total = d.entries_len()
+    let counts: Vec<u64> = Vec.with_capacity(total)
+    let costs: Vec<f64> = Vec.with_capacity(total)
     let i: u64 = 0
-    while i < d.entries.len() {
+    while i < total {
         if i < d.base_count {
-            let w = d.entries[i].weight.to_u64()
+            let w = d.entry_weight_of(i).to_u64()
             counts.push(d.weight_counts[w])
             costs.push(d.weight_costs[w])
         } else {
@@ -123,11 +176,13 @@ priv fn materialize_raw_freq(mut d: Dict) {
     d.weight_counts = []
     d.weight_costs = []
     d.weight_mode = false
-    d.base_count = d.entries.len()
+    if !d.packed {
+        d.base_count = d.entries.len()
+    }
 }
 
 pub fn Dict.set_entry_frequency(mut d: Dict, id: u64, count: u64, cost: f64, rare: bool) {
-    if id >= d.entries.len() {
+    if id >= d.entries_len() {
         return
     }
     if d.weight_mode && id < d.base_count {
@@ -143,13 +198,54 @@ pub fn Dict.set_entry_frequency(mut d: Dict, id: u64, count: u64, cost: f64, rar
         d.raw_counts[id] = count
         d.raw_costs[id] = cost
     }
-    d.entries[id].rare = rare
+    if d.packed {
+        if id < d.base_count {
+            d.rare_override.insert(id, rare)
+        } else {
+            d.entries[id - d.base_count].rare = rare
+        }
+    } else {
+        d.entries[id].rare = rare
+    }
 }
 
 @inline
 pub fn Dict.entry_masks(d: Dict, id: u64) -> (u64, u64) {
     if d.alphabet == "*" {
         return (0u64, 0u64)
+    }
+    if d.packed && id < d.base_count {
+        let hi = d.pack_base_mask_hi(id).to_u64()
+        let packed = d.pack_base_mask_pack(id)
+        let pres = (packed & 0xFFFFFFFFu64) | ((hi & 1u64) << 32u64)
+        let rep = (packed >> 32u64) | (((hi >> 1u64) & 1u64) << 32u64)
+        return (pres, rep)
+    }
+    if d.packed {
+        let ui = id - d.base_count
+        if d.mask_mode {
+            let hi = d.mask_hi[ui].to_u64()
+            let packed = d.mask_pack[ui]
+            let pres = (packed & 0xFFFFFFFFu64) | ((hi & 1u64) << 32u64)
+            let rep = (packed >> 32u64) | (((hi >> 1u64) & 1u64) << 32u64)
+            return (pres, rep)
+        }
+        let e = d.entries[ui]
+        let mut_pres: u64 = 0
+        let mut_rep: u64 = 0
+        let off = e.code_off.to_u64()
+        let n = e.len.to_u64()
+        let i: u64 = 0
+        while i < n {
+            let raw = d.code_at(off + i)
+            let a = raw
+            if a < 64 {
+                let bit = 1u64 << a
+                if (mut_pres & bit) != 0 { mut_rep |= bit } else { mut_pres |= bit }
+            }
+            i += 1
+        }
+        return (mut_pres, mut_rep)
     }
     if d.mask_mode {
         let hi = d.mask_hi[id].to_u64()
@@ -202,6 +298,20 @@ pub fn Dict.entry_masks(d: Dict, id: u64) -> (u64, u64) {
 
 @inline
 pub fn Dict.entry_mask(d: Dict, id: u64) -> u64 {
+    if d.packed && id < d.base_count {
+        let hi = d.pack_base_mask_hi(id).to_u64()
+        let packed = d.pack_base_mask_pack(id)
+        return (packed & 0xFFFFFFFFu64) | ((hi & 1u64) << 32u64)
+    }
+    if d.packed {
+        let ui = id - d.base_count
+        if d.mask_mode {
+            let hi = d.mask_hi[ui].to_u64()
+            let packed = d.mask_pack[ui]
+            return (packed & 0xFFFFFFFFu64) | ((hi & 1u64) << 32u64)
+        }
+        return d.entry_masks(id).0
+    }
     if d.mask_mode {
         let hi = d.mask_hi[id].to_u64()
         let packed = d.mask_pack[id]

@@ -84,7 +84,7 @@ pub fn serialize(k: kb.keyboard.Keyboard) -> str {
     // user words for both dictionaries
     push_line(mut out, "ru_user_begin")
     for id in k.ru_dict.user_ids {
-        let e = k.ru_dict.entries[id]
+        let e = k.ru_dict.entry(id)
         if !e.user {
             continue
         }
@@ -97,7 +97,7 @@ pub fn serialize(k: kb.keyboard.Keyboard) -> str {
     }
     push_line(mut out, "en_user_begin")
     for id in k.en_dict.user_ids {
-        let e = k.en_dict.entries[id]
+        let e = k.en_dict.entry(id)
         if !e.user {
             continue
         }

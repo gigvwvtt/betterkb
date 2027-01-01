@@ -109,7 +109,38 @@ pub fn WordIndex.is_empty(ix: WordIndex) -> bool {
 
 @inline
 priv fn entry_key_eq(d: Dict, id: u64, key: str) -> bool {
-    std.bytes.eq(d.entry_bytes(id), key)
+    if d.packed && id < d.base_count {
+        return d.pack_entry_equals_key(id, key)
+    }
+    let keyb: [u8] = key
+    std.bytes.eq(d.entry_bytes(id), keyb)
+}
+
+priv fn pack_hash_find(d: Dict, key: str) -> i64 {
+    let slots = d.pack_slots.to_u64()
+    if slots == 0u64 || (slots & (slots - 1u64)) != 0u64 {
+        return -1
+    }
+    let mask = slots - 1u64
+    let h = word_hash(key)
+    let want_tag = ((h >> 48u64) & 0xFFFFu64).to_u16()
+    let mut_pos = h & mask
+    let probes: u64 = 0u64
+    while probes < slots {
+        let stored_id = d.pack_hash_id(mut_pos)
+        if stored_id == 0u32 {
+            return -1
+        }
+        if d.pack_hash_tag(mut_pos) == want_tag {
+            let id = stored_id.to_u64() - 1u64
+            if id < d.base_count && d.pack_entry_equals_key(id, key) {
+                return id.to_i64()
+            }
+        }
+        mut_pos = (mut_pos + 1u64) & mask
+        probes += 1u64
+    }
+    -1
 }
 
 priv fn word_index_rehash(d: Dict, ix: WordIndex, new_cap: u64) -> WordIndex {
@@ -134,6 +165,17 @@ priv fn word_index_rehash(d: Dict, ix: WordIndex, new_cap: u64) -> WordIndex {
 }
 
 priv fn word_index_find(ix: WordIndex, d: Dict, key: str) -> i64 {
+    if d.packed {
+        let overlay = word_index_find_vec(ix, d, key)
+        if overlay >= 0 {
+            return overlay
+        }
+        return pack_hash_find(d, key)
+    }
+    word_index_find_vec(ix, d, key)
+}
+
+priv fn word_index_find_vec(ix: WordIndex, d: Dict, key: str) -> i64 {
     let cap = ix.slots.len()
     if cap == 0 || ix.count == 0 {
         return -1

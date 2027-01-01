@@ -17,6 +17,9 @@ pub struct DictMemory {
     pub freq_bytes: u64,
     pub other_bytes: u64,
     pub total_bytes: u64,
+    pub mapped_bytes: u64,
+    pub pack_bytes: u64,
+    pub packed: bool,
 }
 
 fn extra_map_bytes(m: Map<u32, Vec<u32>>) -> u64 {
@@ -55,13 +58,17 @@ fn map_u32_u32_bytes(m: Map<u32, u32>) -> u64 {
     m.capacity() * 5u64 + m.len() * (std.mem.size_of<u32>() * 2u64 + 4u64)
 }
 
+fn map_u64_bool_bytes(m: Map<u64, bool>) -> u64 {
+    m.capacity() * 5u64 + m.len() * (std.mem.size_of<u64>() + 1u64 + 4u64)
+}
+
 fn csr_bytes(off: Vec<u32>, ids: Vec<u32>) -> u64 {
     off.cap() * std.mem.size_of<u32>() + ids.cap() * std.mem.size_of<u32>()
 }
 
 /// Retained backing bytes of one dictionary for debug/bench memory reports.
 pub fn Dict.memory_bytes(d: Dict) -> DictMemory {
-    let entry_count = d.entries.len()
+    let entry_count = d.entries_len()
     let entry_bytes = d.entries.cap() * std.mem.size_of<Entry>()
     let word_bytes = d.text_bytes.cap() * std.mem.size_of<u8>()
     let code_bytes = d.codes.cap() * std.mem.size_of<u8>()
@@ -78,14 +85,21 @@ pub fn Dict.memory_bytes(d: Dict) -> DictMemory {
     let eligible_bytes = d.eligible_order.cap() * std.mem.size_of<u32>()
     let map_bytes = map_str_str_bytes(d.spellings)
         + map_str_u64_bytes(d.yo_forms) + map_str_u64_bytes(d.user_base)
-        + map_u32_u32_bytes(d.alpha_map)
+        + map_u32_u32_bytes(d.alpha_map) + map_u64_bool_bytes(d.rare_override)
     let freq_bytes = d.weight_counts.cap() * std.mem.size_of<u64>()
         + d.weight_costs.cap() * std.mem.size_of<f64>()
         + d.raw_counts.cap() * std.mem.size_of<u64>()
         + d.raw_costs.cap() * std.mem.size_of<f64>()
-    let other_bytes = d.user_ids.cap() * std.mem.size_of<u64>()
+    let mut_other_bytes = d.user_ids.cap() * std.mem.size_of<u64>()
         + d.alpha_table.cap() * std.mem.size_of<i64>()
         + str_heap_bytes(d.alphabet)
+        + d.pack_off.cap() * std.mem.size_of<u32>()
+        + d.pack_lens.cap() * std.mem.size_of<u32>()
+    let mapped_bytes = d.pack_mapped_bytes()
+    if d.packed && !d.pack_mapped {
+        mut_other_bytes += d.pack_bytes
+    }
+    let other_bytes = mut_other_bytes
     let total_bytes = entry_bytes + word_bytes + code_bytes + mask_bytes + index_bytes
         + bucket_bytes + eligible_bytes + map_bytes + freq_bytes + other_bytes
     DictMemory {
@@ -101,5 +115,8 @@ pub fn Dict.memory_bytes(d: Dict) -> DictMemory {
         freq_bytes: freq_bytes,
         other_bytes: other_bytes,
         total_bytes: total_bytes,
+        mapped_bytes: mapped_bytes,
+        pack_bytes: d.pack_file_bytes(),
+        packed: d.packed,
     }
 }

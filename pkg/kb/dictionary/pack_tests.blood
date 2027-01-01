@@ -1,0 +1,254 @@
+namespace kb.dictionary
+
+fn pack_test_text() -> str {
+    let s = ""
+    s.push("привет\t100\n")
+    s.push("приветик\t40\n")
+    s.push("мир\t90\n")
+    s.push("мирный\t20\n")
+    s.push("что-то\t50\n")
+    s.push("все\t120\n")
+    s.push("всё\t110\n")
+    s.push("зашёл\t70\n")
+    s.push("ещё\t60\n")
+    s.push("ёлка\t30\n")
+    s.push("кот\t80\n")
+    s.push("код\t85\n")
+    s
+}
+
+fn pack_write_path(path: str, bytes: Vec<u8>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write(path, bytes)?
+}
+
+test "pack roundtrip preserves lookup, metadata, indexes, yo and user overlay" {
+    let text = pack_test_text()
+    let ref_d = load_text(.Ru, text.clone())
+    let bytes = generate_pack_bytes(.Ru, text.clone())?
+    assert bytes.len() > 300u64
+    assert bytes[0] == PACK_MAGIC_0 && bytes[3] == PACK_MAGIC_3
+    let d = load_pack_bytes(bytes.clone(), .Ru)?
+    assert d.is_packed()
+    assert d.entries_len() == ref_d.entries_len()
+    assert d.freq_mode_name() == "weight_u8_lut"
+    assert d.code_mode_name() == "u8"
+
+    let i: u64 = 0
+    while i < ref_d.entries_len() {
+        let r = ref_d.entry(i)
+        let p = d.entry(i)
+        assert p.text_len == r.text_len && p.len == r.len && p.points == r.points
+        assert p.order == r.order && p.code_off == r.code_off && p.weight == r.weight
+        assert p.rare == r.rare && p.user == r.user
+        assert p.first == r.first && p.last == r.last
+        assert d.entry_text(i) == ref_d.entry_text(i)
+        assert d.entry_count(i) == ref_d.entry_count(i)
+        assert d.entry_cost(i) == ref_d.entry_cost(i)
+        assert d.entry_mask(i) == ref_d.entry_mask(i)
+        assert d.entry_mask_count(i) == ref_d.entry_mask_count(i)
+        let masks = d.entry_masks(i)
+        let rmasks = ref_d.entry_masks(i)
+        assert masks.0 == rmasks.0 && masks.1 == rmasks.1
+        let ci: u64 = 0
+        while ci < r.len.to_u64() {
+            assert d.code_at(p.code_off.to_u64() + ci) == ref_d.code_at(r.code_off.to_u64() + ci)
+            ci += 1u64
+        }
+        i += 1u64
+    }
+
+    for w in ["привет", "мир", "что-то", "всё", "зашел", "елка", "неттакого"] {
+        assert d.lookup(w) == ref_d.lookup(w)
+        assert d.contains(w) == ref_d.contains(w)
+        assert d.word_count(w) == ref_d.word_count(w)
+    }
+    assert d.lookup("зашел") == d.lookup("зашёл")
+    assert d.lookup("все") != d.lookup("всё")
+    assert restore_yo_display(d, "еще").word == "ещё"
+    assert restore_yo_display(d, "все").rule == YO_DISPLAY_AMBIGUOUS
+
+    let p1 = d.suggest_prefix("прив", 5)
+    let r1 = ref_d.suggest_prefix("прив", 5)
+    assert p1.len() == r1.len()
+    for k in 0..p1.len() {
+        assert p1[k] == r1[k]
+    }
+    let f1 = d.suggest_fuzzy("превет", 10, 2, 1000)
+    let f2 = ref_d.suggest_fuzzy("превет", 10, 2, 1000)
+    assert f1.len() == f2.len()
+    for k in 0..f1.len() {
+        assert f1[k].0 == f2[k].0 && f1[k].1 == f2[k].1
+    }
+    assert d.buckets_len(0u64) >= 0u64
+    assert d.memory_bytes().packed && d.memory_bytes().pack_bytes == bytes.len().to_u64()
+    assert d.memory_bytes().mapped_bytes == 0u64
+    assert d.memory_bytes().total_bytes < 200000u64
+
+    let before = d.lookup("привет") ?? 999
+    let uid = d.add_user_word("привет", USER_MANUAL_WEIGHT, .None)
+    assert uid != before
+    assert d.entry_user(uid)
+    assert d.lookup("привет") == .Some(uid)
+    assert d.entry_count(uid) == USER_MANUAL_WEIGHT
+    d.remove_user_word(uid, "привет", .None)
+    assert d.lookup("привет") == .Some(before)
+
+    let new_id = d.add_user_word("кит", USER_MANUAL_WEIGHT, .None)
+    assert d.contains("кит") && d.entry_user(new_id)
+    let extra = d.suggest_prefix("ки", 5)
+    assert extra.len() >= 1 && extra[0] == "кит"
+    d.remove_user_word(new_id, "кит", .None)
+    assert !d.contains("кит")
+
+    let bytes2 = generate_pack_bytes(.Ru, text)?
+    assert bytes.len() == bytes2.len()
+    let k: u64 = 0
+    while k < bytes.len() {
+        assert bytes[k] == bytes2[k]
+        k += 1u64
+    }
+}
+
+test "pack rejects corrupted, truncated and unsupported files" {
+    let text = pack_test_text()
+    let bytes = generate_pack_bytes(.Ru, text)?
+
+    let bad_magic = bytes.clone()
+    bad_magic[0] = 0u8
+    assert load_pack_bytes_checked(bad_magic, .Ru).status == "bad_magic"
+
+    let bad_ver = bytes.clone()
+    bad_ver[4] = 2u8
+    assert load_pack_bytes_checked(bad_ver, .Ru).status == "unsupported_version"
+
+    let bad_hdr = bytes.clone()
+    bad_hdr[20] = bad_hdr[20] ^ 1u8
+    assert load_pack_bytes_checked(bad_hdr, .Ru).status == "bad_header_checksum"
+
+    let bad_payload = bytes.clone()
+    let last = bad_payload.len() - 1u64
+    bad_payload[last] = bad_payload[last] ^ 1u8
+    assert load_pack_bytes_checked(bad_payload, .Ru).status == "bad_checksum"
+
+    let truncated = bytes.clone()
+    truncated.truncate(bytes.len() - 1u64)
+    let status_t = load_pack_bytes_checked(truncated, .Ru).status
+    assert status_t == "bounds" || status_t == "bad_checksum"
+
+    let wrong_lang = load_pack_bytes_checked(bytes.clone(), .En)
+    assert wrong_lang.status == "unsupported_language"
+
+    let short = bytes[0u64..40u64].to_vec()
+    assert load_pack_bytes_checked(short, .Ru).status == "bounds"
+}
+
+test "pack load falls back to text when the companion pack is corrupt" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text("/ru_frequency.txt", pack_test_text())?
+        let good = generate_pack_bytes(.Ru, pack_test_text())?
+        let bad = good.clone()
+        bad[0] = 0u8
+        std.sys.Fs.write("/ru_frequency.bkdict", bad)?
+        let checked = load_pack_file_checked("/ru_frequency.bkdict", .Ru)
+        assert checked.status == "bad_magic"
+        assert checked.dict is .None
+        let d = load_file("/ru_frequency.txt", .Ru)?
+        assert !d.is_packed()
+        assert d.contains("привет")
+        assert d.lookup("всё") == d.lookup("всё")
+        d.pack_cleanup()
+    }
+}
+
+test "pack file maps or snapshots through Fs and reports checksum" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text("/ru_frequency.txt", pack_test_text())?
+        let bytes = generate_pack_bytes(.Ru, pack_test_text())?
+        std.sys.Fs.write("/ru_frequency.bkdict", bytes)?
+        let checked = load_pack_file_checked("/ru_frequency.bkdict", .Ru)
+        assert checked.status == "loaded" && checked.checksum_ok
+        assert checked.version == 1u64
+        assert checked.words == 12u64
+        assert checked.blocks == 1u64
+        assert checked.bytes == bytes.len().to_u64()
+        match checked.dict {
+            .Some(d) => {
+                assert d.is_packed()
+                assert d.contains("привет")
+                assert d.memory_bytes().pack_bytes == checked.bytes
+                d.pack_cleanup()
+            }
+            .None => assert(false),
+        }
+    }
+}
+
+fn pack_parity_check(lang: kb.lang.Lang, text: str) fails { std.Malformed } {
+    let ref_d = load_text(lang, text.clone())
+    let bytes = generate_pack_bytes(lang, text)?
+    let d = load_pack_bytes(bytes, lang)?
+    assert d.entries_len() == ref_d.entries_len()
+    let i: u64 = 0
+    while i < ref_d.entries_len() {
+        let r = ref_d.entry(i)
+        let p = d.entry(i)
+        assert p.order == r.order && p.len == r.len && p.points == r.points
+        assert p.code_off == r.code_off && p.weight == r.weight
+        assert p.text_len == r.text_len && p.rare == r.rare && p.user == r.user
+        assert p.first == r.first && p.last == r.last
+        assert d.entry_text(i) == ref_d.entry_text(i)
+        assert d.entry_count(i) == ref_d.entry_count(i)
+        assert d.entry_cost(i) == ref_d.entry_cost(i)
+        assert d.entry_mask(i) == ref_d.entry_mask(i)
+        i += 1u64
+    }
+    let probes = ["привет", "пользоваться", "вечером", "веером", "зашел", "еще", "hello", "people", "the"]
+    for w in probes {
+        assert d.lookup(w) == ref_d.lookup(w)
+        assert d.contains(w) == ref_d.contains(w)
+        assert d.word_count(w) == ref_d.word_count(w)
+    }
+    for prefix in ["прив", "вечер", "hello", "pe"] {
+        let a = d.suggest_prefix(prefix, 8)
+        let b = ref_d.suggest_prefix(prefix, 8)
+        assert a.len() == b.len()
+        for k in 0..a.len() {
+            assert a[k] == b[k]
+        }
+    }
+    for q in ["превет", "веером", "hellp"] {
+        let a = d.suggest_fuzzy(q, 8, 2, 5000)
+        let b = ref_d.suggest_fuzzy(q, 8, 2, 5000)
+        assert a.len() == b.len()
+        for k in 0..a.len() {
+            assert a[k].0 == b[k].0 && a[k].1 == b[k].1
+        }
+    }
+    d.pack_cleanup()
+}
+
+test "public dictionary packs match text loader over every entry" {
+    provide { std.sys.Host } {
+        let ru_text = std.sys.Fs.read_text("data/public/ru_frequency.txt")?
+        pack_parity_check(.Ru, ru_text)?
+        let en_text = std.sys.Fs.read_text("data/public/en_frequency.txt")?
+        pack_parity_check(.En, en_text)?
+    }
+}
+
+test "user frequency override and spelling survive pack load" {
+    let bytes = generate_pack_bytes(.Ru, pack_test_text())?
+    let d = load_pack_bytes(bytes, .Ru)?
+    let id = d.lookup("мир") ?? 999
+    d.set_entry_frequency(id, 777u64, 0.25, false)
+    assert d.entry_count(id) == 777u64
+    assert d.entry_cost(id) == 0.25
+    assert !d.entry_rare_only(id)
+    d.set_entry_frequency(id, 0u64, RARE_FREQUENCY_COST, true)
+    assert d.entry_rare_only(id)
+    let uid = d.add_user_word("привет", USER_MANUAL_WEIGHT, .Some("Привет"))
+    assert d.spelling_of("привет") is .Some("Привет")
+    d.remove_user_word(uid, "привет", .None)
+    assert d.spelling_of("привет") is .None
+    d.pack_cleanup()
+}

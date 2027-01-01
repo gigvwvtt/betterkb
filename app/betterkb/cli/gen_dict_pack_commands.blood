@@ -1,0 +1,73 @@
+namespace betterkb
+
+// Host CLI generator for immutable binary dictionary packs (BKD1).
+// Usage: betterkb gen-dict-pack --lang ru|en --in FREQUENCY.txt --out PACK.bkdict
+
+fn gen_dict_pack_usage() -> str {
+    let s = ""
+    s.push("usage: betterkb gen-dict-pack --lang ru|en --in FILE --out FILE\n")
+    s.push("\n")
+    s.push("Builds a versioned immutable dictionary pack from a public tab-weight\n")
+    s.push("frequency text file. The text file stays the authoring/fallback source.\n")
+    s
+}
+
+pub fn cmd_gen_dict_pack(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let i = mut_i + 1
+    let lang_s = ""
+    let input = ""
+    let output = ""
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "--help" || a == "-h" {
+            out(gen_dict_pack_usage())?
+            return 0
+        } else if a == "--lang" {
+            if i + 1 >= args.len() {
+                std.sys.Stdio.eprintln("gen-dict-pack: --lang expects ru or en")
+                return 2
+            }
+            lang_s = args[i + 1].clone()
+            i += 2
+        } else if a == "--in" {
+            if i + 1 >= args.len() {
+                std.sys.Stdio.eprintln("gen-dict-pack: --in expects a file")
+                return 2
+            }
+            input = args[i + 1].clone()
+            i += 2
+        } else if a == "--out" {
+            if i + 1 >= args.len() {
+                std.sys.Stdio.eprintln("gen-dict-pack: --out expects a file")
+                return 2
+            }
+            output = args[i + 1].clone()
+            i += 2
+        } else {
+            std.sys.Stdio.eprintln("gen-dict-pack: unknown option: ${a}")
+            out(gen_dict_pack_usage())?
+            return 2
+        }
+    }
+    if lang_s.is_empty() || input.is_empty() || output.is_empty() {
+        out(gen_dict_pack_usage())?
+        return 2
+    }
+    let low = kb.text.lower(lang_s.clone())
+    let lang = if low == "ru" {
+        kb.lang.Lang.Ru
+    } else if low == "en" {
+        kb.lang.Lang.En
+    } else {
+        std.sys.Stdio.eprintln("gen-dict-pack: language must be ru or en")
+        return 2
+    }
+    let text = std.sys.Fs.read_text(input)?
+    let bytes = kb.dictionary.generate_pack_bytes(lang, text)?
+    let n = bytes.len()
+    let sha = kb.public_pack.sha256_hex(bytes.view_of())
+    std.sys.Fs.write(output.clone(), bytes)?
+    out("[output] path=${output} bytes=${n} sha256=${sha}\n")?
+    out("SUMMARY: gen_dict_pack status=OK lang=${lang.code()} bytes=${n} sha256=${sha}\n")?
+    0
+}
