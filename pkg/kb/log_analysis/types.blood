@@ -61,8 +61,8 @@ pub const SECTION_NAMES: [str; 6] = [
 
 pub fn section_title(name: str) -> str {
     match name {
-        "overview" => "summary".clone(),
-        "nextword" => "next-word".clone(),
+        "overview" => "summary",
+        "nextword" => "next-word",
         _ => name.clone(),
     }
 }

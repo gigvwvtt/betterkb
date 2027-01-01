@@ -25,15 +25,15 @@ pub fn report_text(a: Analysis, sections: Vec<str>, top: u64) -> str {
     let i: u64 = 0
     while i < SECTION_NAMES.len() {
         let sec = SECTION_NAMES[i].clone()
-        if want_section(sections.clone(), sec.clone()) {
+        if want_section(sections, sec.clone()) {
             out.push("\n[${section_title(sec.clone())}]\n")
             match sec {
-                "overview" => out.push(overview_text(a.clone(), limit)),
-                "autocorrect" => out.push(autocorrect_text(a.autocorrect.clone(), limit)),
-                "settings" => out.push(settings_text(a.settings.clone(), limit)),
-                "nextword" => out.push(nextword_text(a.nextword.clone(), limit)),
-                "perf" => out.push(perf_text(a.perf.clone(), limit)),
-                "errors" => out.push(errors_text(a.errors.clone(), limit)),
+                "overview" => out.push(overview_text(a, limit)),
+                "autocorrect" => out.push(autocorrect_text(a.autocorrect, limit)),
+                "settings" => out.push(settings_text(a.settings, limit)),
+                "nextword" => out.push(nextword_text(a.nextword, limit)),
+                "perf" => out.push(perf_text(a.perf, limit)),
+                "errors" => out.push(errors_text(a.errors, limit)),
                 _ => {},
             }
         }

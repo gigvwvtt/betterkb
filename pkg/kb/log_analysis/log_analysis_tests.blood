@@ -288,7 +288,7 @@ test "multi-file rotation keeps session grouping and detects timestamp regressio
     let p2 = "2027-01-01 10:00:02.000 D/betterkb.perf: draw 1x1 4ms\n"
     let inputs: Vec<kb.log_analysis.LogInput> = []
     inputs.push(kb.log_analysis.LogInput { label: "day.log.1", text: p1.clone() })
-    inputs.push(kb.log_analysis.LogInput { label: "day.log", text: p2.clone() })
+    inputs.push(kb.log_analysis.LogInput { label: "day.log", text: p2 })
     let a = kb.log_analysis.analyze_texts(inputs, sample_filter())
     assert a.overview.input_files.len() == 2
     assert a.overview.sessions.len() == 1
@@ -308,7 +308,7 @@ test "multi-file rotation keeps session grouping and detects timestamp regressio
 
 test "repeated errors produce anomaly and error groups keep first file line" {
     let log = "2027-01-01 10:00:00.000 I/betterkb.session: session.start timestamp=1 version=\"0.1.0\" build=1 lang=\"en-US\" ui_lang=\"ru\"\n"
-    let s = log.clone()
+    let s = log
     s.push("2027-01-01 10:00:01.000 W/TestTag: repeated failure code 42\n")
     s.push("2027-01-01 10:00:02.000 W/TestTag: repeated failure code 43\n")
     s.push("2027-01-01 10:00:03.000 W/TestTag: repeated failure code 44\n")

@@ -185,7 +185,7 @@ fn start_session(mut o: OverviewState, line: NormalizedLine) {
         .None => line.timestamp.clone(),
     }
     let label = if label_ts.is_empty() {
-        "session.start".clone()
+        "session.start"
     } else {
         "session.start@${label_ts}"
     }

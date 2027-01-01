@@ -106,9 +106,8 @@ fn first_ms(tokens: Vec<str>) -> Option<u64> {
 fn prefix_value(tokens: Vec<str>, prefix: str) -> Option<u64> {
     let i: u64 = 0
     while i < tokens.len() {
-        let token = tokens[i].clone()
-        if token.starts_with(prefix.clone()) {
-            return parse_number_token(token[prefix.len()..].clone())
+        if tokens[i].starts_with(prefix) {
+            return parse_number_token(tokens[i][prefix.len()..].clone())
         }
         i += 1
     }
@@ -118,9 +117,8 @@ fn prefix_value(tokens: Vec<str>, prefix: str) -> Option<u64> {
 fn prefix_text(tokens: Vec<str>, prefix: str) -> str {
     let i: u64 = 0
     while i < tokens.len() {
-        let token = tokens[i].clone()
-        if token.starts_with(prefix.clone()) {
-            return token[prefix.len()..].clone()
+        if tokens[i].starts_with(prefix) {
+            return tokens[i][prefix.len()..].clone()
         }
         i += 1
     }
@@ -214,7 +212,7 @@ pub fn classify_legacy(message: str) -> LegacyObservation {
         return obs0("other")
     }
     let t0 = tokens[0].clone()
-    let head = token_head(t0.clone())
+    let head = token_head(t0)
     match head {
         "refresh" => obs1("refresh", "refresh_ms", ms_at(tokens, 3)),
         "refreshFast" => obs1("refresh_fast", "refresh_fast_ms", ms_at(tokens, 3)),

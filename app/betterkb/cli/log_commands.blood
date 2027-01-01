@@ -81,7 +81,7 @@ fn load_log_inputs(path: str, mut inputs: Vec<kb.log_analysis.LogInput>) -> u8 n
     }
     selected.sort()
     for name in selected {
-        let full = std.path.join(path.clone(), name)
+        let full = std.path.join(path, name)
         let rc = read_log_file(full, mut inputs)
         if rc != 0 {
             return rc

@@ -57,17 +57,17 @@ pub fn report_json(a: Analysis, sections: Vec<str>, top: u64) -> str {
     let i: u64 = 0
     while i < SECTION_NAMES.len() {
         let sec = SECTION_NAMES[i].clone()
-        if want_section(sections.clone(), sec.clone()) {
+        if want_section(sections, sec.clone()) {
             match sec {
                 "overview" => {
                     w.key("overview")
-                    overview_json(mut w, a.clone(), limit)
+                    overview_json(mut w, a, limit)
                 }
-                "autocorrect" => autocorrect_json(mut w, a.autocorrect.clone(), limit),
-                "settings" => settings_json(mut w, a.settings.clone(), limit),
-                "nextword" => nextword_json(mut w, a.nextword.clone(), limit),
-                "perf" => perf_json(mut w, a.perf.clone(), limit),
-                "errors" => errors_json(mut w, a.errors.clone(), limit),
+                "autocorrect" => autocorrect_json(mut w, a.autocorrect, limit),
+                "settings" => settings_json(mut w, a.settings, limit),
+                "nextword" => nextword_json(mut w, a.nextword, limit),
+                "perf" => perf_json(mut w, a.perf, limit),
+                "errors" => errors_json(mut w, a.errors, limit),
                 _ => {},
             }
         }

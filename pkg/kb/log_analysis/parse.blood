@@ -238,7 +238,7 @@ fn digits_u64(s: str, start: u64, count: u64) -> u64 {
     let v: u64 = 0
     let i: u64 = 0
     while i < count {
-        let b = byte_at(s.clone(), start + i)
+        let b = byte_at(s, start + i)
         if is_digit_byte(b) {
             v = v * 10 + (b - 48u8).to_u64()
         }
