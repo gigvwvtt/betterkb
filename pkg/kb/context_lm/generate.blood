@@ -272,7 +272,7 @@ fn pass1_note(mut t: Pass1, word: str, flags: u8) {
 fn write_heldout_file(input_path: str, out_path: str, holdout_mod: u64, salt: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let fd_in = std.sys.Fs.open(input_path, std.sys.OpenHow.Read)?
     defer std.sys.Fs.close_quiet(move fd_in)
-    let fd_out = std.sys.Fs.open(out_path, std.sys.OpenHow.WriteOnly)?
+    let fd_out = std.sys.Fs.open(out_path, std.sys.OpenHow.Truncate)?
     defer std.sys.Fs.close_quiet(move fd_out)
     let stream = new_line_stream()
     let written: u64 = 0

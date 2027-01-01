@@ -330,7 +330,7 @@ test "generator prunes top-k and vocabulary and backoff falls back" {
         assert model.trigram_rows.len() >= 1
         assert model.trigram_rows[0].context == 3u64
         assert model.trigram_rows[0].entries.len() == 1
-        assert model.trigram_rows[0].entries[0].word == 5u32
+        assert model.trigram_rows[0].entries[0].word == 4u32
         assert model.trigram_rows[0].backoff_q8 >= 1u8 && model.trigram_rows[0].backoff_q8 < 255u8
         let p_abc = trigram_probability(model, "a", "b", "c")
         let p_abd = trigram_probability(model, "a", "b", "d")
