@@ -249,7 +249,7 @@ pub fn expand_q6_grid_spec(grid: Q6GridSpec) -> Option<Q6ExperimentSpec> {
         }
         fi += 1
     }
-    .Some(Q6ExperimentSpec { name: grid.name, variants: variants })
+    .Some(Q6ExperimentSpec { name: grid.name.clone(), variants: variants })
 }
 
 fn make_generate_config(fmt: u64, vocab: u64, bg: u64, tg: u64, cap_bg: u64, cap_tg: u64, valid_out: Option<str>, holdout_out: Option<str>, meta: Vec<(str, str)>) -> kb.context_lm.GenerateConfig {
