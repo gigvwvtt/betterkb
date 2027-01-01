@@ -275,6 +275,9 @@ test "public pack deterministic renderers and input checks" {
 test "public pack checked-in manifest verifies from repo root" {
     provide { std.sys.Host } {
         let report = verify_pack("data/public", ".")
+        if report.errors.len() > 0 {
+            assert report.errors[0] == "diagnostic: expected no errors"
+        }
         assert report.errors.len() == 0
         assert report.stats.files == 11
         assert report.stats.licenses == 5
