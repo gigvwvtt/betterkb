@@ -55,24 +55,6 @@ jobs:
       - name: Check
         run: blood check
 
-      - name: Temporary calibration diagnostics
-        run: |
-          mkdir -p build
-          (cd app/betterkb && blood build -o ../../build/betterkb)
-          for w in малоко зделать seperate wich привет пеиеключаттсч приеципе полтзоватьсч зрает дааа типо моьилы можншь еввсегда другре ыещи ну переехална ухй вдивление; do
-            echo "=== $w ==="
-            ./build/betterkb --log debug autocorrect ru "$w" 2>&1 | grep -E "output:|changed:|ev=calibration|ev=decision" || true
-          done
-          for w in seperate wich jrtboard helllo; do
-            echo "=== en $w ==="
-            ./build/betterkb --log debug autocorrect en "$w" 2>&1 | grep -E "output:|changed:|ev=calibration|ev=decision" || true
-          done
-          for w in дааа типо ну; do
-            echo "=== public $w ==="
-            ./build/betterkb --data data/public --log debug autocorrect ru "$w" 2>&1 | grep -E "output:|changed:|ev=calibration|ev=decision" || true
-          done
-          ./build/betterkb eval report --json | head -c 3000
-
       - name: Test
         run: |
           set -o pipefail

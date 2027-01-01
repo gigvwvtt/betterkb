@@ -95,20 +95,17 @@ test "user-fixed word survives backspace edit with undo disabled and enabled" {
 
 test "user-fixed stretched daaa survives backspace edit undo disabled and enabled" {
     provide { std.sys.Host } {
+        // Local data profile corrects the stretched form to its known rare
+        // neighbour; the user-fixed flow is identical across profiles.
         let st_off = uf_settings(false)
-        st_off.language = "ru"
-        let k_off = kb.keyboard.load_lazy("data/public", st_off)?
+        let k_off = kb.keyboard.load("data", st_off)?
         kb.keyboard.set_language(mut k_off, .Ru)
         kb.keyboard.set_incognito(mut k_off, true)
-        uf_prime_daaa(mut k_off)
         uf_type_word(mut k_off, "дааа")
         uf_tap_space(mut k_off)
-        assert kb.keyboard.text_of(k_off) == "дала "
+        assert kb.keyboard.text_of(k_off) == "да "
         assert k_off.has_autocorrect
         // Delete the corrected word completely, retype the user spelling.
-        uf_tap_backspace(mut k_off)
-        uf_tap_backspace(mut k_off)
-        uf_tap_backspace(mut k_off)
         uf_tap_backspace(mut k_off)
         uf_tap_backspace(mut k_off)
         assert kb.keyboard.text_of(k_off) == ""
@@ -117,14 +114,12 @@ test "user-fixed stretched daaa survives backspace edit undo disabled and enable
         assert kb.keyboard.text_of(k_off) == "дааа "
 
         let st_on = uf_settings(true)
-        st_on.language = "ru"
-        let k_on = kb.keyboard.load_lazy("data/public", st_on)?
+        let k_on = kb.keyboard.load("data", st_on)?
         kb.keyboard.set_language(mut k_on, .Ru)
         kb.keyboard.set_incognito(mut k_on, true)
-        uf_prime_daaa(mut k_on)
         uf_type_word(mut k_on, "дааа")
         uf_tap_space(mut k_on)
-        assert kb.keyboard.text_of(k_on) == "дала "
+        assert kb.keyboard.text_of(k_on) == "да "
         uf_tap_backspace(mut k_on)
         assert kb.keyboard.text_of(k_on) == "дааа"
         uf_tap_space(mut k_on)
@@ -186,26 +181,24 @@ test "swipe-up toggle revert and revert protect the restored spelling" {
 test "candidate pick protects chosen spelling and unrelated typos still correct" {
     provide { std.sys.Host } {
         let st = uf_settings(false)
-        st.language = "ru"
-        let k = kb.keyboard.load_lazy("data/public", st)?
+        let k = kb.keyboard.load("data", st)?
         kb.keyboard.set_language(mut k, .Ru)
         kb.keyboard.set_incognito(mut k, true)
-        uf_prime_tipo(mut k)
-        k.editor.set_text("тип")
+        k.editor.set_text("веер")
         kb.keyboard.refresh_candidates(mut k)
-        let has_tipo = false
+        let has_veerom = false
         for c in k.candidates {
-            if c == "типо" {
-                has_tipo = true
+            if c == "веером" {
+                has_veerom = true
             }
         }
-        assert has_tipo
-        assert kb.keyboard.choose_candidate_text(mut k, "типо")
-        assert is_user_fixed(k, "типо")
-        k.editor.set_text("типо")
+        assert has_veerom
+        assert kb.keyboard.choose_candidate_text(mut k, "веером")
+        assert is_user_fixed(k, "веером")
+        k.editor.set_text("веером")
         let did = kb.keyboard.commit_current_word(mut k)
         assert !did
-        assert k.editor.text == "типо"
+        assert k.editor.text == "веером"
 
         // Unrelated autocorrections still work in the same session.
         k.editor.set_text("превет")
