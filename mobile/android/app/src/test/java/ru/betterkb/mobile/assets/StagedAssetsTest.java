@@ -43,7 +43,8 @@ public class StagedAssetsTest {
         File staged = new File(repoRoot(), "mobile/android/app/src/main/assets/data");
         Set<String> files = relativeFiles(staged);
         for (String required : new String[]{
-                "ru_frequency.txt", "en_frequency.txt", "emojis.json",
+                "ru_frequency.txt", "en_frequency.txt",
+                "ru_frequency.bkdict", "en_frequency.bkdict", "emojis.json",
                 "emoji_keywords.tsv", "emoji_rules.tsv", "accents.tsv",
                 "extensions.tsv", "languages.tsv", "lang_packs.txt",
                 "ru_engine_junk.txt", "themes.tsv", "chameleon.tsv",
@@ -74,7 +75,8 @@ public class StagedAssetsTest {
         String text = new String(Files.readAllBytes(manifest.toPath()), StandardCharsets.UTF_8);
         assertTrue(text.startsWith("betterkb-engine-manifest\t1\n"));
         for (String required : new String[]{
-                "ru_frequency.txt", "en_frequency.txt", "emoji_keywords.tsv",
+                "ru_frequency.txt", "en_frequency.txt",
+                "ru_frequency.bkdict", "en_frequency.bkdict", "emoji_keywords.tsv",
                 "emoji_rules.tsv", "themes.tsv", "chameleon.tsv", "extensions.tsv",
                 "languages.tsv", "lang_packs.txt", "ru_engine_junk.txt",
                 "q6_ru.bin", "q6_en.bin",

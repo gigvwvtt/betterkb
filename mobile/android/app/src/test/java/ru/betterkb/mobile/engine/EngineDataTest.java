@@ -73,7 +73,8 @@ public class EngineDataTest {
     public void filesListStagesPublicPackAndNoNonPublicAssets() {
         String joined = String.join("\n", Arrays.asList(EngineData.FILES));
         for (String required : new String[]{
-                "ru_frequency.txt", "en_frequency.txt", "emoji_rules.tsv",
+                "ru_frequency.txt", "en_frequency.txt",
+                "ru_frequency.bkdict", "en_frequency.bkdict", "emoji_rules.tsv",
                 "emoji_keywords.tsv", "themes.tsv", "chameleon.tsv", "extensions.tsv",
                 "ru_engine_junk.txt", "languages.tsv", "lang_packs.txt",
                 "open_morphology/ru_rules.tsv", "open_morphology/en_lexicon.bin",
@@ -120,6 +121,8 @@ public class EngineDataTest {
         assertEquals(EngineData.GROUP_Q6_EN, manifest.entry("q6_en.bin").group);
         assertEquals(EngineData.GROUP_DICT_RU, manifest.entry("ru_frequency.txt").group);
         assertEquals(EngineData.GROUP_DICT_EN, manifest.entry("en_frequency.txt").group);
+        assertEquals(EngineData.GROUP_DICT_RU, manifest.entry("ru_frequency.bkdict").group);
+        assertEquals(EngineData.GROUP_DICT_EN, manifest.entry("en_frequency.bkdict").group);
         assertEquals(EngineData.GROUP_EMOJI, manifest.entry("emoji_keywords.tsv").group);
         assertEquals(EngineData.GROUP_MORPHOLOGY,
                 manifest.entry("open_morphology/ru_lexicon.bin").group);

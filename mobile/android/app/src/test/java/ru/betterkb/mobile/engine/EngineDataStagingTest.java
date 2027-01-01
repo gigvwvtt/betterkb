@@ -56,8 +56,10 @@ public class EngineDataStagingTest {
         if ("emoji_keywords.tsv".equals(path)) return EngineData.GROUP_EMOJI;
         if ("q6_ru.bin".equals(path)) return EngineData.GROUP_Q6_RU;
         if ("q6_en.bin".equals(path)) return EngineData.GROUP_Q6_EN;
-        if ("ru_frequency.txt".equals(path)) return EngineData.GROUP_DICT_RU;
-        if ("en_frequency.txt".equals(path)) return EngineData.GROUP_DICT_EN;
+        if ("ru_frequency.txt".equals(path) || "ru_frequency.bkdict".equals(path))
+            return EngineData.GROUP_DICT_RU;
+        if ("en_frequency.txt".equals(path) || "en_frequency.bkdict".equals(path))
+            return EngineData.GROUP_DICT_EN;
         if (path.startsWith("open_morphology/")) return EngineData.GROUP_MORPHOLOGY;
         return EngineData.GROUP_CORE;
     }
