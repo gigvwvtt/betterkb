@@ -19,7 +19,7 @@ import androidx.compose.ui.text.font.Font
 import ru.betterkb.mobile.ui.KeyboardFonts
 
 val LocalPalette = staticCompositionLocalOf { SettingsPalette.from(ThemeSpec()) }
-val LocalAppFont = staticCompositionLocalOf { FontFamily.Default }
+val LocalAppFont = staticCompositionLocalOf<FontFamily> { FontFamily.Default }
 
 @Composable
 fun rememberAssetFontFamily(file: String): FontFamily {

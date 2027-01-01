@@ -743,11 +743,10 @@ fun buildSearchEntries(context: Context, debug: Boolean): List<SearchModel.Entry
             context.getString(aliasRes), target
         ))
     }
-    fun setting(titleRes: Int, sectionRes: Int, aliasRes: Int, target: SettingsScreen,
+    fun setting(titleRes: Int, section: String, alias: String, target: SettingsScreen,
                 anchor: String? = null) {
         out.add(SearchModel.Entry.create(
-            context.getString(titleRes), context.getString(sectionRes),
-            context.getString(aliasRes), target, anchor
+            context.getString(titleRes), section, alias, target, anchor
         ))
     }
     fun setting(title: String, section: String, alias: String, target: SettingsScreen,

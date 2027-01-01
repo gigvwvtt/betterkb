@@ -376,8 +376,8 @@ class SettingsRepository(private val app: Application) {
                 app.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
             }
             if (vibrator != null && vibrator.hasVibrator()) {
-                vibrator.vibrate(VibrationEffect.createOneShot(ms.coerceAtLeast(1),
-                    VibrationEffect.DEFAULT_AMPLITUDE))
+                vibrator.vibrate(VibrationEffect.createOneShot(
+                    ms.coerceAtLeast(1).toLong(), VibrationEffect.DEFAULT_AMPLITUDE))
                 true
             } else {
                 trace("sound.test.vibrate", "reason=no_vibrator")

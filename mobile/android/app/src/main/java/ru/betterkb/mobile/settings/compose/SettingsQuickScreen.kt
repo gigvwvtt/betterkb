@@ -98,7 +98,7 @@ fun QuickScreen(
                     size = 14.5.sp, weight = FontWeight.Bold,
                     modifier = Modifier.padding(top = 12.dp, bottom = 8.dp)
                 )
-                Box(
+                Column(
                     Modifier.fillMaxWidth().onGloballyPositioned {
                         listPos = it.positionInRoot()
                         listWidthPx = it.size.width
