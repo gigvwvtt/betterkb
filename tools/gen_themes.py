@@ -6,6 +6,12 @@ The output keeps the 30-column `themes.tsv` schema used by `pkg/kb/config/themes
 so the engine needs no format change. No background_image or preview asset paths
 are emitted, and no APK-derived names or metadata are used.
 
+The bundled catalog uses the palette-keyed `solid` style: every theme paints a
+flat base background, visible letter/function/space keycaps from the palette
+surface ladder, and a filled accent action key. Published palettes use their
+official base and surface steps; the few documented adaptations are noted next
+to the affected theme.
+
 Usage:
     python3 tools/gen_themes.py [--root <repo-root>]
 """
@@ -35,70 +41,51 @@ def hx(value: str) -> str:
     return "#" + value.lower()
 
 
-def luminance(color: str) -> float:
-    value = color.lstrip("#")
-    r = int(value[2:4], 16) / 255.0
-    g = int(value[4:6], 16) / 255.0
-    b = int(value[6:8], 16) / 255.0
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b
-
-
-def on_color(color: str) -> str:
-    return "#ff111827" if luminance(color) > 0.55 else "#ffffffff"
-
-
 def theme_row(
     key: str,
     name: str,
     dark: bool,
-    bg: tuple[str, str, str],
-    surface: str,
-    surface_alt: str,
-    text: str,
-    subtext: str,
-    accent: str,
-    accent_alt: str,
-    style: str,
+    bg: str,
+    key_bg: str,
+    key_fg: str,
+    button_bg: str,
+    button_fg: str,
+    action_bg: str,
+    action_fg: str,
+    space_bg: str,
+    space_fg: str,
+    suggestion_fg: str,
+    selected_fg: str,
+    swipe: str,
+    hover_bg: str,
+    hover_fg: str,
     source: str,
     prefers_no_space_shape: bool = False,
 ) -> list[str]:
-    bg1, bg2, bg3 = (hx(c) for c in bg)
-    key_bg = hx(surface)
-    key_fg = hx(text)
-    button_bg = hx(surface_alt)
-    button_fg = hx(text)
-    action_bg = hx(accent)
-    action_fg = on_color(action_bg)
-    space_bg = hx(surface_alt)
-    space_fg = hx(text)
-    suggestion_fg = hx(subtext)
-    selected_fg = hx(accent)
-    swipe = hx(accent_alt)
-    hover_bg = hx(surface_alt)
-    hover_fg = hx(text)
+    base = hx(bg)
     color = "dark" if dark else "light"
     return [
         key,
         name,
         "1" if dark else "0",
         "",
-        bg1,
-        bg2,
-        bg3,
-        key_bg,
-        key_fg,
-        button_bg,
-        button_fg,
-        action_bg,
-        action_fg,
-        space_bg,
-        space_fg,
-        suggestion_fg,
-        selected_fg,
-        swipe,
-        hover_bg,
-        hover_fg,
-        style,
+        base,
+        base,
+        base,
+        hx(key_bg),
+        hx(key_fg),
+        hx(button_bg),
+        hx(button_fg),
+        hx(action_bg),
+        hx(action_fg),
+        hx(space_bg),
+        hx(space_fg),
+        hx(suggestion_fg),
+        hx(selected_fg),
+        hx(swipe),
+        hx(hover_bg),
+        hx(hover_fg),
+        "solid",
         "",
         color,
         "",
@@ -115,103 +102,283 @@ def build_themes() -> list[list[str]]:
     rows: list[list[str]] = []
 
     # Original betterkb themes (authored for this repository, MIT).
-    rows.append(theme_row(
-        "fresh", "Fresh", False,
-        ("#f8fafc", "#eef6f6", "#e3efef"),
-        "#f4fbfb", "#d7e9e8", "#1f2937", "#4b5563",
-        "#0f766e", "#14b8a6", "gradient", "original",
-        prefers_no_space_shape=True,
-    ))
+    # Fresh is the default light palette: flat #f8fafc base, soft key/button
+    # steps, teal action, and a normal space cap.
+    fresh_palette = dict(
+        bg="#f8fafc",
+        key_bg="#e3efef", key_fg="#1f2937",
+        button_bg="#d7e9e8", button_fg="#1f2937",
+        action_bg="#0f766e", action_fg="#ffffff",
+        space_bg="#d7e9e8", space_fg="#1f2937",
+        suggestion_fg="#4b5563", selected_fg="#0f766e",
+        swipe="#14b8a6", hover_bg="#d7e9e8", hover_fg="#1f2937",
+    )
+    rows.append(theme_row("fresh", "Fresh", False, source="original", **fresh_palette))
+    # System is a selector row resolved on Android to Fresh (light mode) or
+    # Graphite (dark mode). Its own colors are the safe light fallback used by
+    # non-Android/native lists; Android persists "system" and resolves the
+    # concrete default at startup and on configuration changes.
+    rows.append(theme_row("system", "System", False, source="system", **fresh_palette))
+    # Graphite is the default dark authored theme and intentionally uses
+    # #111827 as its base and action foreground (the one catalog row where
+    # that hex is deliberate).
     rows.append(theme_row(
         "graphite", "Graphite", True,
-        ("#111827", "#172033", "#1d293d"),
-        "#202b3d", "#2c3a50", "#e5edf8", "#9fb0c7",
-        "#60a5fa", "#38bdf8", "material", "original",
+        bg="#111827",
+        key_bg="#202b3d", key_fg="#e5edf8",
+        button_bg="#2c3a50", button_fg="#e5edf8",
+        action_bg="#60a5fa", action_fg="#111827",
+        space_bg="#2c3a50", space_fg="#e5edf8",
+        suggestion_fg="#9fb0c7", selected_fg="#60a5fa",
+        swipe="#38bdf8", hover_bg="#2c3a50", hover_fg="#e5edf8",
+        source="original",
+    ))
+    # AMOLED is an authored pure-black theme (MIT): true black #000000 base,
+    # near-black key/button steps, high-contrast light text, cyan action with
+    # black ink, and violet swipe trace.
+    rows.append(theme_row(
+        "amoled", "AMOLED", True,
+        bg="#000000",
+        key_bg="#16161c", key_fg="#f5f7fa",
+        button_bg="#22222a", button_fg="#f5f7fa",
+        action_bg="#22d3ee", action_fg="#000000",
+        space_bg="#22222a", space_fg="#f5f7fa",
+        suggestion_fg="#a8b0bd", selected_fg="#22d3ee",
+        swipe="#a78bfa", hover_bg="#22222a", hover_fg="#f5f7fa",
+        source="original",
     ))
 
-    # Catppuccin (MIT) - four official flavors.
+    # Catppuccin (MIT) - four official flavors. Flat base; key = surface0,
+    # button/space/hover = surface1; dark action_fg uses the flavor base,
+    # Latte uses white on saturated blue.
     catppuccin = [
         ("catppuccin_latte", "Catppuccin Latte", False,
-         ("#eff1f5", "#e6e9ef", "#dce0e8"), "#ccd0da", "#bcc0cc",
-         "#4c4f69", "#6c6f85", "#1e66f5", "#7287fd"),
+         "#eff1f5", "#ccd0da", "#4c4f69", "#bcc0cc", "#4c4f69",
+         "#1e66f5", "#ffffff", "#bcc0cc", "#4c4f69", "#6c6f85",
+         "#1e66f5", "#7287fd", "#bcc0cc", "#4c4f69"),
         ("catppuccin_frappe", "Catppuccin Frappé", True,
-         ("#303446", "#292c3c", "#232634"), "#414559", "#51576d",
-         "#c6d0f5", "#a5adce", "#8caaee", "#ca9ee6"),
+         "#303446", "#414559", "#c6d0f5", "#51576d", "#c6d0f5",
+         "#8caaee", "#303446", "#51576d", "#c6d0f5", "#a5adce",
+         "#8caaee", "#ca9ee6", "#51576d", "#c6d0f5"),
         ("catppuccin_macchiato", "Catppuccin Macchiato", True,
-         ("#24273a", "#1e2030", "#181926"), "#363a4f", "#494d64",
-         "#cad3f5", "#a5adcb", "#8aadf4", "#c6a0f6"),
+         "#24273a", "#363a4f", "#cad3f5", "#494d64", "#cad3f5",
+         "#8aadf4", "#24273a", "#494d64", "#cad3f5", "#a5adcb",
+         "#8aadf4", "#c6a0f6", "#494d64", "#cad3f5"),
         ("catppuccin_mocha", "Catppuccin Mocha", True,
-         ("#1e1e2e", "#181825", "#11111b"), "#313244", "#45475a",
-         "#cdd6f4", "#a6adc8", "#89b4fa", "#cba6f7"),
+         "#1e1e2e", "#313244", "#cdd6f4", "#45475a", "#cdd6f4",
+         "#89b4fa", "#1e1e2e", "#45475a", "#cdd6f4", "#a6adc8",
+         "#89b4fa", "#cba6f7", "#45475a", "#cdd6f4"),
     ]
-    for key, name, dark, bg, surface, surface_alt, text, subtext, accent, accent_alt in catppuccin:
-        rows.append(theme_row(key, name, dark, bg, surface, surface_alt,
-                              text, subtext, accent, accent_alt, "gradient", "catppuccin"))
+    for (key, name, dark, bg, key_bg, key_fg, button_bg, button_fg,
+         action_bg, action_fg, space_bg, space_fg, suggestion_fg,
+         selected_fg, swipe, hover_bg, hover_fg) in catppuccin:
+        rows.append(theme_row(
+            key, name, dark,
+            bg=bg, key_bg=key_bg, key_fg=key_fg,
+            button_bg=button_bg, button_fg=button_fg,
+            action_bg=action_bg, action_fg=action_fg,
+            space_bg=space_bg, space_fg=space_fg,
+            suggestion_fg=suggestion_fg, selected_fg=selected_fg,
+            swipe=swipe, hover_bg=hover_bg, hover_fg=hover_fg,
+            source="catppuccin",
+        ))
 
-    # Nord (MIT).
+    # Nord (MIT): nord0 base, nord1 letter keys, nord2 buttons/space,
+    # frost accent with nord0 ink.
     rows.append(theme_row(
         "nord", "Nord", True,
-        ("#2e3440", "#3b4252", "#434c5e"),
-        "#3b4252", "#434c5e", "#eceff4", "#d8dee9",
-        "#88c0d0", "#81a1c1", "flat", "nord",
+        bg="#2e3440",
+        key_bg="#3b4252", key_fg="#eceff4",
+        button_bg="#434c5e", button_fg="#eceff4",
+        action_bg="#88c0d0", action_fg="#2e3440",
+        space_bg="#434c5e", space_fg="#eceff4",
+        suggestion_fg="#d8dee9", selected_fg="#88c0d0",
+        swipe="#81a1c1", hover_bg="#434c5e", hover_fg="#eceff4",
+        source="nord",
     ))
 
-    # Dracula (MIT).
+    # Dracula (MIT): flat #282a36 base, current-line #44475a as the single
+    # elevated key/button/space surface, official comment #6272a4 for hints
+    # (3.03:1 on base, low but palette-authentic; no invented #bdc3d6 shade).
     rows.append(theme_row(
         "dracula", "Dracula", True,
-        ("#282a36", "#282a36", "#44475a"),
-        "#44475a", "#44475a", "#f8f8f2", "#bdc3d6",
-        "#bd93f9", "#ff79c6", "material", "dracula",
+        bg="#282a36",
+        key_bg="#44475a", key_fg="#f8f8f2",
+        button_bg="#44475a", button_fg="#f8f8f2",
+        action_bg="#bd93f9", action_fg="#282a36",
+        space_bg="#44475a", space_fg="#f8f8f2",
+        suggestion_fg="#6272a4", selected_fg="#bd93f9",
+        swipe="#ff79c6", hover_bg="#44475a", hover_fg="#f8f8f2",
+        source="dracula",
     ))
 
-    # Gruvbox (MIT/X11).
+    # Gruvbox (MIT/X11): bg0 base, bg1 keys, bg2 buttons/space; bright
+    # yellow/dark-yellow action with the palette bg ink.
     rows.append(theme_row(
         "gruvbox_dark", "Gruvbox Dark", True,
-        ("#282828", "#32302f", "#3c3836"),
-        "#3c3836", "#504945", "#ebdbb2", "#bdae93",
-        "#fabd2f", "#fe8019", "flat", "gruvbox",
+        bg="#282828",
+        key_bg="#3c3836", key_fg="#ebdbb2",
+        button_bg="#504945", button_fg="#ebdbb2",
+        action_bg="#fabd2f", action_fg="#282828",
+        space_bg="#504945", space_fg="#ebdbb2",
+        suggestion_fg="#bdae93", selected_fg="#fabd2f",
+        swipe="#fe8019", hover_bg="#504945", hover_fg="#ebdbb2",
+        source="gruvbox",
     ))
     rows.append(theme_row(
         "gruvbox_light", "Gruvbox Light", False,
-        ("#fbf1c7", "#f2e5bc", "#ebdbb2"),
-        "#ebdbb2", "#d5c4a1", "#3c3836", "#665c54",
-        "#b57614", "#af3a03", "flat", "gruvbox",
+        bg="#fbf1c7",
+        key_bg="#ebdbb2", key_fg="#3c3836",
+        button_bg="#d5c4a1", button_fg="#3c3836",
+        action_bg="#b57614", action_fg="#282828",
+        space_bg="#d5c4a1", space_fg="#3c3836",
+        suggestion_fg="#665c54", selected_fg="#b57614",
+        swipe="#af3a03", hover_bg="#d5c4a1", hover_fg="#3c3836",
+        source="gruvbox",
     ))
 
-    # Solarized (MIT).
+    # Solarized (MIT): base3/base03 background, base2/base02 keys and
+    # buttons (the official palette has one light/dark surface step, so no
+    # invented intermediate #e6dfcb/#0b3f4c shades). Action ink is base03
+    # #002b36, which beats white on blue (4.08:1 vs 3.68:1).
     rows.append(theme_row(
         "solarized_light", "Solarized Light", False,
-        ("#fdf6e3", "#eee8d5", "#e6dfcb"),
-        "#eee8d5", "#e6dfcb", "#586e75", "#657b83",
-        "#268bd2", "#2aa198", "flat", "solarized",
+        bg="#fdf6e3",
+        key_bg="#eee8d5", key_fg="#586e75",
+        button_bg="#eee8d5", button_fg="#586e75",
+        action_bg="#268bd2", action_fg="#002b36",
+        space_bg="#eee8d5", space_fg="#586e75",
+        suggestion_fg="#657b83", selected_fg="#268bd2",
+        swipe="#2aa198", hover_bg="#eee8d5", hover_fg="#586e75",
+        source="solarized",
     ))
     rows.append(theme_row(
         "solarized_dark", "Solarized Dark", True,
-        ("#002b36", "#073642", "#0b3f4c"),
-        "#073642", "#0b3f4c", "#93a1a1", "#839496",
-        "#268bd2", "#2aa198", "flat", "solarized",
+        bg="#002b36",
+        key_bg="#073642", key_fg="#93a1a1",
+        button_bg="#073642", button_fg="#93a1a1",
+        action_bg="#268bd2", action_fg="#002b36",
+        space_bg="#073642", space_fg="#93a1a1",
+        suggestion_fg="#839496", selected_fg="#268bd2",
+        swipe="#2aa198", hover_bg="#073642", hover_fg="#93a1a1",
+        source="solarized",
     ))
 
-    # Rosé Pine (MIT) - main, moon and dawn.
+    # Rosé Pine (MIT) - main, moon and dawn. Main uses highlight_med #403d52
+    # (not Moon's #393552); Moon keys use overlay #393552 with highlight_med
+    # #44415a buttons; Dawn keys use overlay #f2e9e1 and highlight_med
+    # #dfdad9 buttons.
     rows.append(theme_row(
         "rose_pine", "Rosé Pine", True,
-        ("#191724", "#1f1d2e", "#26233a"),
-        "#26233a", "#393552", "#e0def4", "#908caa",
-        "#c4a7e7", "#ebbcba", "gradient", "rose_pine",
+        bg="#191724",
+        key_bg="#26233a", key_fg="#e0def4",
+        button_bg="#403d52", button_fg="#e0def4",
+        action_bg="#c4a7e7", action_fg="#191724",
+        space_bg="#403d52", space_fg="#e0def4",
+        suggestion_fg="#908caa", selected_fg="#c4a7e7",
+        swipe="#ebbcba", hover_bg="#403d52", hover_fg="#e0def4",
+        source="rose_pine",
     ))
     rows.append(theme_row(
         "rose_pine_moon", "Rosé Pine Moon", True,
-        ("#232136", "#2a273f", "#393552"),
-        "#2a273f", "#393552", "#e0def4", "#908caa",
-        "#c4a7e7", "#ea9a97", "gradient", "rose_pine",
+        bg="#232136",
+        key_bg="#393552", key_fg="#e0def4",
+        button_bg="#44415a", button_fg="#e0def4",
+        action_bg="#c4a7e7", action_fg="#232136",
+        space_bg="#44415a", space_fg="#e0def4",
+        suggestion_fg="#908caa", selected_fg="#c4a7e7",
+        swipe="#ea9a97", hover_bg="#44415a", hover_fg="#e0def4",
+        source="rose_pine",
     ))
     rows.append(theme_row(
         "rose_pine_dawn", "Rosé Pine Dawn", False,
-        ("#faf4ed", "#fffaf3", "#f2e9e1"),
-        "#fffaf3", "#f2e9e1", "#575279", "#797593",
-        "#907aa9", "#d7827e", "gradient", "rose_pine",
+        bg="#faf4ed",
+        key_bg="#f2e9e1", key_fg="#575279",
+        button_bg="#dfdad9", button_fg="#575279",
+        action_bg="#907aa9", action_fg="#ffffff",
+        space_bg="#dfdad9", space_fg="#575279",
+        suggestion_fg="#797593", selected_fg="#907aa9",
+        swipe="#d7827e", hover_bg="#dfdad9", hover_fg="#575279",
+        source="rose_pine",
     ))
     return rows
+
+
+def validate(rows: list[list[str]]) -> None:
+    assert len(rows) == 17, f"expected 17 themes, got {len(rows)}"
+    forbidden = {"#ffe6dfcb", "#ff0b3f4c", "#ffbdc3d6"}
+    keys = set()
+    for row in rows:
+        assert len(row) == 30, f"theme {row[0]} has {len(row)} columns"
+        key = row[0]
+        assert key not in keys, f"duplicate theme key {key}"
+        keys.add(key)
+        (bg1, bg2, bg3, key_bg, key_fg, button_bg, button_fg,
+         action_bg, action_fg, space_bg, space_fg, suggestion_fg,
+         selected_fg, swipe, hover_bg, hover_fg) = (hx(c) for c in row[4:20])
+        style = row[20]
+        prefer_no_space = row[25] == "1"
+        assert style == "solid", f"{key} must use solid style, got {style!r}"
+        assert bg1 == bg2 == bg3, f"{key} background must be flat"
+        assert key_bg != bg1, f"{key} key_bg must differ from base"
+        assert button_bg != bg1, f"{key} button_bg must differ from base"
+        assert action_fg != action_bg, f"{key} action_fg equals action_bg"
+        assert selected_fg == action_bg, f"{key} selected_fg must match action_bg"
+        assert not prefer_no_space, f"{key} must render a space cap"
+        for field, value in {
+            "bg1": bg1, "key_bg": key_bg, "key_fg": key_fg,
+            "button_bg": button_bg, "button_fg": button_fg,
+            "action_bg": action_bg, "action_fg": action_fg,
+            "space_bg": space_bg, "space_fg": space_fg,
+            "suggestion_fg": suggestion_fg, "selected_fg": selected_fg,
+            "swipe": swipe, "hover_bg": hover_bg, "hover_fg": hover_fg,
+        }.items():
+            assert value not in forbidden, f"{key} {field} uses forbidden {value}"
+            if value == "#ff111827":
+                assert key == "graphite", f"{key} {field} leaks #111827"
+        if key != "graphite":
+            assert action_fg != "#ff111827", f"{key} action_fg leaks #111827"
+
+    by_key = {row[0]: row for row in rows}
+    fresh = by_key["fresh"]
+    assert fresh[2] == "0" and fresh[22] == "light"
+    assert fresh[4] == "#fff8fafc" and fresh[5] == "#fff8fafc" and fresh[6] == "#fff8fafc"
+    assert fresh[11] == "#ff0f766e" and fresh[12] == "#ffffffff"
+    assert fresh[16] == "#ff0f766e"
+    assert fresh[20] == "solid" and fresh[25] == "0"
+
+    system = by_key["system"]
+    assert fresh[:4] == system[:4] or (system[1] == "System" and system[28] == "system")
+    assert system[0] == "system" and system[1] == "System" and system[28] == "system"
+    assert system[4] == fresh[4] == "#fff8fafc" and system[11] == fresh[11] == "#ff0f766e"
+    assert system[20] == "solid" and system[25] == "0"
+
+    graphite = by_key["graphite"]
+    amoled = by_key["amoled"]
+    assert amoled[2] == "1" and amoled[22] == "dark" and amoled[28] == "original"
+    assert amoled[4] == amoled[5] == amoled[6] == "#ff000000"
+    assert amoled[7] == "#ff16161c" and amoled[8] == "#fff5f7fa"
+    assert amoled[9] == "#ff22222a" and amoled[11] == "#ff22d3ee"
+    assert amoled[12] == "#ff000000" and amoled[16] == "#ff22d3ee"
+    assert graphite[2] == "1" and graphite[4] == "#ff111827"
+
+    dracula = by_key["dracula"]
+    assert dracula[4] == dracula[5] == dracula[6] == "#ff282a36"
+    assert dracula[15] == "#ff6272a4"
+
+    rose = by_key["rose_pine"]
+    assert rose[9] == "#ff403d52" and rose[18] == "#ff403d52"
+    moon = by_key["rose_pine_moon"]
+    assert moon[7] == "#ff393552" and moon[9] == "#ff44415a"
+    dawn = by_key["rose_pine_dawn"]
+    assert dawn[7] == "#fff2e9e1" and dawn[9] == "#ffdfdad9"
+
+    sol_light = by_key["solarized_light"]
+    assert sol_light[4] == "#fffdf6e3" and sol_light[7] == "#ffeee8d5"
+    assert sol_light[8] == "#ff586e75" and sol_light[9] == "#ffeee8d5"
+    sol_dark = by_key["solarized_dark"]
+    assert sol_dark[4] == "#ff002b36" and sol_dark[7] == "#ff073642"
+    assert sol_dark[9] == "#ff073642"
 
 
 CHAMELEON = [
@@ -233,10 +400,10 @@ def main() -> None:
     root = Path(args.root)
     data = root / "data"
     data.mkdir(parents=True, exist_ok=True)
+    rows = build_themes()
+    validate(rows)
     lines = [HEADER.rstrip("\n")]
-    for row in build_themes():
-        if len(row) != 30:
-            raise AssertionError(f"theme {row[0]} has {len(row)} columns")
+    for row in rows:
         lines.append("\t".join(row))
     (data / "themes.tsv").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
