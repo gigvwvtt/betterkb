@@ -131,9 +131,11 @@ test "pack rejects corrupted, truncated and unsupported files" {
     assert load_pack_bytes_checked(move bad_payload, .Ru).status == "bad_checksum"
 
     let bad_middle = bytes.clone()
-    let header_len = std.bytes.load_u32_le(bytes.view_of(), PACK_HDR_HEADER_LEN).to_u64()
-    let middle = (header_len + bytes.len()) / 2u64
-    bad_middle[middle] = bad_middle[middle] ^ 1u8
+    let words_dir = PACK_HEADER_FIXED + PK_WORDS * PACK_SECTION_DIR_BYTES
+    let words_off = std.bytes.load_u32_le(bytes.view_of(), words_dir + 4u64).to_u64()
+    let words_len = std.bytes.load_u32_le(bytes.view_of(), words_dir + 8u64).to_u64()
+    let corrupt_at = words_off + words_len / 2u64
+    bad_middle[corrupt_at] = bad_middle[corrupt_at] ^ 1u8
     assert load_pack_bytes_checked(move bad_middle, .Ru).status == "bad_checksum"
 
     let truncated = bytes.clone()
