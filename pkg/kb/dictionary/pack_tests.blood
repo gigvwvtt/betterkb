@@ -169,7 +169,7 @@ test "pack file maps or snapshots through Fs and reports checksum" {
         assert checked.status == "loaded" && checked.checksum_ok
         assert checked.version == 1u64
         assert checked.words == 12u64
-        assert checked.blocks == 2u64
+        assert checked.meta_record_bytes == PACK_META_COMPACT_BYTES
         assert checked.bytes == bytes.len()
         let loaded = match checked.dict {
             .Some(v) => v,

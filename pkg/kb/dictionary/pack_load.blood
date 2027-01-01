@@ -6,7 +6,7 @@ pub struct PackLoad {
     pub bytes: u64,
     pub mapped: bool,
     pub words: u64,
-    pub blocks: u64,
+    pub meta_record_bytes: u64,
     pub version: u64,
     pub checksum_ok: bool,
 }
@@ -18,13 +18,13 @@ fn pack_missing(status: str, bytes: u64, mapped: bool) -> PackLoad {
         bytes: bytes,
         mapped: mapped,
         words: 0u64,
-        blocks: 0u64,
+        meta_record_bytes: 0u64,
         version: 0u64,
         checksum_ok: false,
     }
 }
 
-fn pack_fail(mut d: Dict, reason: str, mapped: bool, bytes: u64, words: u64, blocks: u64, version: u64) -> PackLoad {
+fn pack_fail(mut d: Dict, reason: str, mapped: bool, bytes: u64, words: u64, meta_rec: u64, version: u64) -> PackLoad {
     d.pack_cleanup()
     PackLoad {
         status: reason.clone(),
@@ -32,7 +32,7 @@ fn pack_fail(mut d: Dict, reason: str, mapped: bool, bytes: u64, words: u64, blo
         bytes: bytes,
         mapped: mapped,
         words: words,
-        blocks: blocks,
+        meta_record_bytes: meta_rec,
         version: version,
         checksum_ok: false,
     }
@@ -193,7 +193,7 @@ fn pack_load_from_buffer(move buf: Vec<u8>, lang: kb.lang.Lang) -> PackLoad {
         return pack_fail(mut dct, "bad_header_checksum", mapped, file_len, 0u64, 0u64, version)
     }
     let word_count = std.bytes.load_u32_le(hdr, PACK_HDR_WORD_COUNT).to_u64()
-    let block_count = std.bytes.load_u32_le(hdr, PACK_HDR_BLOCK_COUNT).to_u64()
+    let eligible_count = std.bytes.load_u32_le(hdr, PACK_HDR_ELIGIBLE_COUNT).to_u64()
     let max_count = std.bytes.load_u64_le(hdr, PACK_HDR_MAX_COUNT)
     let max_word = std.bytes.load_u32_le(hdr, PACK_HDR_MAX_WORD).to_u64()
     let alphabet_len = std.bytes.load_u32_le(hdr, PACK_HDR_ALPHABET_LEN).to_u64()
@@ -204,36 +204,39 @@ fn pack_load_from_buffer(move buf: Vec<u8>, lang: kb.lang.Lang) -> PackLoad {
     let hash_slots = std.bytes.load_u32_le(hdr, PACK_HDR_HASH_SLOTS).to_u64()
     let payload_crc = std.bytes.load_u32_le(hdr, PACK_HDR_PAYLOAD_CRC)
     let reserved = std.bytes.load_u32_le(hdr, PACK_HDR_RESERVED)
+    let order_is_id = (flags & PACK_FLAG_ORDER_IS_ID) != 0u16
+    let eligible_prefix = (flags & PACK_FLAG_ELIGIBLE_PREFIX) != 0u16
+    let meta_rec = if order_is_id { PACK_META_COMPACT_BYTES } else { PACK_META_RECORD_BYTES }
     if word_count == 0u64 || word_count > PACK_MAX_WORDS {
-        return pack_fail(mut dct, "bounds", mapped, file_len, word_count, block_count, version)
+        return pack_fail(mut dct, "bounds", mapped, file_len, word_count, meta_rec, version)
     }
-    if block_count != (word_count + PACK_BLOCK_SIZE - 1u64) / PACK_BLOCK_SIZE {
-        return pack_fail(mut dct, "bounds", mapped, file_len, word_count, block_count, version)
+    if eligible_count > word_count {
+        return pack_fail(mut dct, "bounds", mapped, file_len, word_count, meta_rec, version)
     }
     if max_word == 0u64 || max_word > PACK_MAX_WORD_BYTES {
-        return pack_fail(mut dct, "bounds", mapped, file_len, word_count, block_count, version)
+        return pack_fail(mut dct, "bounds", mapped, file_len, word_count, meta_rec, version)
     }
     if alphabet_len == 0u64 || alphabet_len > PACK_MAX_ALPHABET_BYTES {
-        return pack_fail(mut dct, "bounds", mapped, file_len, word_count, block_count, version)
+        return pack_fail(mut dct, "bounds", mapped, file_len, word_count, meta_rec, version)
     }
     if dir_off != PACK_HEADER_FIXED || section_count != PACK_SECTION_COUNT {
-        return pack_fail(mut dct, "bounds", mapped, file_len, word_count, block_count, version)
+        return pack_fail(mut dct, "bounds", mapped, file_len, word_count, meta_rec, version)
     }
     if alphabet_off != dir_off + section_count * PACK_SECTION_DIR_BYTES || alphabet_off + alphabet_len != header_len {
-        return pack_fail(mut dct, "bounds", mapped, file_len, word_count, block_count, version)
+        return pack_fail(mut dct, "bounds", mapped, file_len, word_count, meta_rec, version)
     }
     if lang_tag != pack_lang_tag(lang) || reserved != 0u32 {
-        return pack_fail(mut dct, "unsupported_language", mapped, file_len, word_count, block_count, version)
+        return pack_fail(mut dct, "unsupported_language", mapped, file_len, word_count, meta_rec, version)
     }
     if hash_slots == 0u64 || hash_slots > PACK_MAX_SLOTS || (hash_slots & (hash_slots - 1u64)) != 0u64 {
-        return pack_fail(mut dct, "bounds", mapped, file_len, word_count, block_count, version)
+        return pack_fail(mut dct, "bounds", mapped, file_len, word_count, meta_rec, version)
     }
     let alphabet = match pack_read_utf8_text(dct, alphabet_off, alphabet_len) {
         .Some(v) => v,
-        .None => return pack_fail(mut dct, "malformed", mapped, file_len, word_count, block_count, version),
+        .None => return pack_fail(mut dct, "malformed", mapped, file_len, word_count, meta_rec, version),
     }
     if alphabet != lang.alphabet() {
-        return pack_fail(mut dct, "unsupported_alphabet", mapped, file_len, word_count, block_count, version)
+        return pack_fail(mut dct, "unsupported_alphabet", mapped, file_len, word_count, meta_rec, version)
     }
 
     // Section directory: fixed order, contiguous bytes from header_len to EOF.
@@ -248,7 +251,7 @@ fn pack_load_from_buffer(move buf: Vec<u8>, lang: kb.lang.Lang) -> PackLoad {
         let sec_off = std.bytes.load_u32_le(hdr, base + 4u64).to_u64()
         let sec_len = std.bytes.load_u32_le(hdr, base + 8u64).to_u64()
         if id != si + 1u64 || res != 0u64 || sec_off != mut_expected || sec_off + sec_len > file_len {
-            return pack_fail(mut dct, "bounds", mapped, file_len, word_count, block_count, version)
+            return pack_fail(mut dct, "bounds", mapped, file_len, word_count, meta_rec, version)
         }
         mut_off.push(sec_off.to_u32())
         mut_lens.push(sec_len.to_u32())
@@ -256,13 +259,16 @@ fn pack_load_from_buffer(move buf: Vec<u8>, lang: kb.lang.Lang) -> PackLoad {
         si += 1u64
     }
     if mut_expected != file_len {
-        return pack_fail(mut dct, "bounds", mapped, file_len, word_count, block_count, version)
+        return pack_fail(mut dct, "bounds", mapped, file_len, word_count, meta_rec, version)
     }
     dct.pack_off = mut_off.clone()
     dct.pack_lens = mut_lens.clone()
     dct.pack_slots = hash_slots.to_u32()
     dct.pack_max_count = max_count
     dct.pack_max_word = max_word
+    dct.pack_order_is_id = order_is_id
+    dct.pack_eligible_prefix = eligible_prefix
+    dct.pack_base_eligible = eligible_count
     dct.base_count = word_count
     dct.weight_mode = true
     init_weight_lut(mut dct)
@@ -274,10 +280,10 @@ fn pack_load_from_buffer(move buf: Vec<u8>, lang: kb.lang.Lang) -> PackLoad {
         0u64
     }
     if by_len_bucket_count == 0u64
-        || pack_section_len(dct, PK_META) != word_count * PACK_META_RECORD_BYTES
+        || pack_section_len(dct, PK_META) != word_count * meta_rec
         || pack_section_len(dct, PK_WORDS) == 0u64
-        || pack_section_len(dct, PK_BLOCK_OFF) != (block_count + 1u64) * 4u64
-        || pack_section_len(dct, PK_WORD_REF) != word_count * 4u64
+        || pack_section_len(dct, PK_WORD_OFF) != (word_count + 1u64) * 4u64
+        || (if eligible_prefix { pack_section_len(dct, PK_ELIGIBLE) != 0u64 } else { pack_section_len(dct, PK_ELIGIBLE) != eligible_count * 4u64 })
         || pack_section_len(dct, PK_MASK_PACK) != word_count * 8u64
         || pack_section_len(dct, PK_MASK_HI) != word_count
         || pack_section_len(dct, PK_HASH_TAG) != hash_slots * 2u64
@@ -288,14 +294,14 @@ fn pack_load_from_buffer(move buf: Vec<u8>, lang: kb.lang.Lang) -> PackLoad {
         || pack_section_len(dct, PK_BY_LEN_IDS) % 4u64 != 0u64
         || pack_section_len(dct, PK_ELIGIBLE) % 4u64 != 0u64
     {
-        return pack_fail(mut dct, "bounds", mapped, file_len, word_count, block_count, version)
+        return pack_fail(mut dct, "bounds", mapped, file_len, word_count, meta_rec, version)
     }
     if !pack_check_off_bounds(dct, PK_PREFIX2_OFF, n2)
         || !pack_check_off_bounds(dct, PK_SPATIAL_OFF, n2)
         || !pack_check_off_bounds(dct, PK_BY_FIRST_OFF, dct.n_alpha)
         || !pack_check_off_bounds(dct, PK_BY_LEN_OFF, by_len_bucket_count)
     {
-        return pack_fail(mut dct, "bounds", mapped, file_len, word_count, block_count, version)
+        return pack_fail(mut dct, "bounds", mapped, file_len, word_count, meta_rec, version)
     }
     dct.by_len_buckets = by_len_bucket_count
 
@@ -307,33 +313,32 @@ fn pack_load_from_buffer(move buf: Vec<u8>, lang: kb.lang.Lang) -> PackLoad {
     while crc_pos < file_len {
         let take = if file_len - crc_pos > 4096u64 { 4096u64 } else { file_len - crc_pos }
         if !pack_copy_at(dct, crc_pos, mut chunk[0u64..take]) {
-            return pack_fail(mut dct, "bounds", mapped, file_len, word_count, block_count, version)
+            return pack_fail(mut dct, "bounds", mapped, file_len, word_count, meta_rec, version)
         }
         mut_crc = std.hash.crc32c_from(mut_crc, chunk[0u64..take])
         crc_pos += take
     }
     if mut_crc != payload_crc {
-        return pack_fail(mut dct, "bad_checksum", mapped, file_len, word_count, block_count, version)
+        return pack_fail(mut dct, "bad_checksum", mapped, file_len, word_count, meta_rec, version)
     }
 
-    // Copy eligible order into heap because user words append/remove there.
-    let eligible_count = pack_section_len(dct, PK_ELIGIBLE) / 4u64
-    let elig: Vec<u32> = Vec.with_capacity(eligible_count)
-    let ei: u64 = 0u64
-    while ei < eligible_count {
-        let id = pack_sec_u32(dct, PK_ELIGIBLE, ei * 4u64)
-        if id.to_u64() >= word_count {
-            return pack_fail(mut dct, "bounds", mapped, file_len, word_count, block_count, version)
+    // Base eligible ids stay in the pack; only user additions use the heap.
+    if !eligible_prefix {
+        let ei: u64 = 0u64
+        while ei < eligible_count {
+            let id = pack_sec_u32(dct, PK_ELIGIBLE, ei * 4u64)
+            if id.to_u64() >= word_count {
+                return pack_fail(mut dct, "bounds", mapped, file_len, word_count, meta_rec, version)
+            }
+            ei += 1u64
         }
-        elig.push(id)
-        ei += 1u64
     }
-    dct.eligible_order = elig
+    dct.eligible_order = []
 
     if !pack_parse_yo(mut dct, pack_section_len(dct, PK_YO))
         || !pack_parse_spellings(mut dct, pack_section_len(dct, PK_SPELLINGS))
     {
-        return pack_fail(mut dct, "malformed", mapped, file_len, word_count, block_count, version)
+        return pack_fail(mut dct, "malformed", mapped, file_len, word_count, meta_rec, version)
     }
     // Keep the base dictionary immutable and mapped; user entries append to
     // dct.entries (overlay), dct.codes and dct.mask arrays.
@@ -343,7 +348,7 @@ fn pack_load_from_buffer(move buf: Vec<u8>, lang: kb.lang.Lang) -> PackLoad {
         bytes: file_len,
         mapped: mapped,
         words: word_count,
-        blocks: block_count,
+        meta_record_bytes: meta_rec,
         version: version,
         checksum_ok: true,
     }

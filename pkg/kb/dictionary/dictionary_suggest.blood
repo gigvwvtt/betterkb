@@ -50,26 +50,10 @@ priv fn prefix_matches(d: Dict, word: [u8], prefix: [u8]) -> bool {
 }
 
 fn prefix_matches_entry(d: Dict, id: u64, pb: [u8]) -> bool {
-    if d.packed && id < d.base_count {
-        let buf: [u8; 64] = [0u8; 64]
-        let n = d.pack_decode_word_into(id, mut buf[0u64..64u64])
-        if n <= 0 {
-            return false
-        }
-        return prefix_matches(d, buf[0u64..n.to_u64()], pb)
-    }
     prefix_matches(d, d.entry_bytes(id), pb)
 }
 
 fn edit_distance_entry(d: Dict, id: u64, wbytes: [u8], cap: u64) -> u64 {
-    if d.packed && id < d.base_count {
-        let buf: [u8; 64] = [0u8; 64]
-        let n = d.pack_decode_word_into(id, mut buf[0u64..64u64])
-        if n <= 0 {
-            return cap + 1u64
-        }
-        return edit_distance_bytes(wbytes, buf[0u64..n.to_u64()], cap)
-    }
     edit_distance_bytes(wbytes, d.entry_bytes(id), cap)
 }
 
@@ -284,13 +268,14 @@ pub fn Dict.suggest_fuzzy(d: Dict, word: str, max: u64, max_dist: u64, scan_limi
     let plen = kb.text.char_count(word)
     let min_found = if max < 4 { max } else { max * 4 }
     if d.alphabet != "*" && d.n_alpha < 64 && plen <= 32 && max_dist <= 8 {
-        let clamp = if scan_limit < d.eligible_order.len() { scan_limit } else { d.eligible_order.len() }
+        let eligible_len = d.eligible_len()
+        let clamp = if scan_limit < eligible_len { scan_limit } else { eligible_len }
         if clamp == 0 {
             return []
         }
-        let cutoff_id = d.eligible_order[clamp - 1]
-        let has_400 = d.eligible_order.len() >= 400
-        let threshold_400 = if has_400 { d.eligible_order[399] } else { 0u32 }
+        let cutoff_id = d.eligible_at(clamp - 1)
+        let has_400 = eligible_len >= 400
+        let threshold_400 = if has_400 { d.eligible_at(399) } else { 0u32 }
         let qpres: u64 = 0
         let qrep: u64 = 0
         for c in word.chars() {

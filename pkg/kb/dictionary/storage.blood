@@ -82,8 +82,7 @@ pub fn Dict.truncate_codes(mut d: Dict, len: u64) {
 
 pub fn Dict.entry_bytes(d: Dict, id: u64) -> [u8] {
     if d.packed && id < d.base_count {
-        let b: [u8] = d.text_bytes.view_of()
-        return b[0u64..0u64]
+        return d.pack_entry_word_bytes(id)
     }
     if d.packed {
         let e = d.entries[id - d.base_count]

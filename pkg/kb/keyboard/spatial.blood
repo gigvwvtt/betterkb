@@ -329,9 +329,12 @@ fn spatial_suggest_dict(d: kb.dictionary.Dict, mat: SpatialMatrix, word: str, ma
                 let cdef: u64 = 0
                 let ci: u64 = 0
                 if use_codes {
-                    let base = e.code_off.to_u64()
+                    let codes = d.entry_codes_u8(id64, e.code_off.to_u64(), clen)
+                    if codes.len() < clen {
+                        valid = false
+                    }
                     while ci < clen {
-                        let raw = d.code_at(base + ci)
+                        let raw = if ci < codes.len() { codes[ci].to_u64() } else { sentinel }
                         let idx = if raw == sentinel { mat.special } else { raw }
                         cbuf[ci] = idx
                         let before = ccnt[idx]

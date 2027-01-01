@@ -1,10 +1,5 @@
 namespace kb.dictionary
 
-struct PackWord {
-    word: str
-    id: u32
-}
-
 pub struct PackWriteSummary {
     pub path: str
     pub bytes: u64
@@ -20,17 +15,6 @@ fn pack_push_u32_vec(mut out: std.bytes.Bytes, v: Vec<u32>) {
         out.push_u32_le(v[i])
         i += 1
     }
-}
-
-fn pack_common_prefix(a: str, b: str) -> u64 {
-    let ab: [u8] = a
-    let bb: [u8] = b
-    let n = if ab.len < bb.len { ab.len } else { bb.len }
-    let i: u64 = 0
-    while i < n && ab[i] == bb[i] {
-        i += 1
-    }
-    i
 }
 
 pub fn generate_pack_bytes(lang: kb.lang.Lang, text: str) -> Vec<u8> fails { std.Malformed } {
@@ -51,17 +35,26 @@ pub fn generate_pack_bytes(lang: kb.lang.Lang, text: str) -> Vec<u8> fails { std
         fail pack_write_bad()
     }
     let word_count = n
-    let block_count = (word_count + PACK_BLOCK_SIZE - 1u64) / PACK_BLOCK_SIZE
     let slots = d.index.slots.len()
     if slots == 0u64 || (slots & (slots - 1u64)) != 0u64 || slots > PACK_MAX_SLOTS {
         fail pack_write_bad()
     }
     let max_count = d.max_count()
     let mut_max_word: u64 = 0
+    let mut_order_is_id = true
+    let oi: u64 = 0
+    while oi < n {
+        if d.entry(oi).order != oi.to_u32() {
+            mut_order_is_id = false
+            break
+        }
+        oi += 1
+    }
+    let order_is_id = mut_order_is_id
 
-    // Verify per-entry fields and collect words for front-coded lex sorting.
-    let words_items: Vec<PackWord> = Vec.with_capacity(n)
-    let word_ref: Vec<u32> = Vec.filled(n, 0u32)
+    let words = std.bytes.Bytes.with_capacity(n * 8u64)
+    let word_off_sec = std.bytes.Bytes.with_capacity((n + 1u64) * 4u64)
+    word_off_sec.push_u32_le(0u32)
     let meta = std.bytes.Bytes.with_capacity(n * PACK_META_RECORD_BYTES)
     let codes_len = d.codes.len()
     let i: u64 = 0
@@ -69,7 +62,7 @@ pub fn generate_pack_bytes(lang: kb.lang.Lang, text: str) -> Vec<u8> fails { std
         let e = d.entry(i)
         let word = d.entry_text(i)
         let wb: [u8] = word
-        if wb.len > PACK_MAX_WORD_BYTES {
+        if wb.len == 0u64 || wb.len > PACK_MAX_WORD_BYTES {
             fail pack_write_bad()
         }
         if wb.len != e.text_len.to_u64() {
@@ -81,67 +74,52 @@ pub fn generate_pack_bytes(lang: kb.lang.Lang, text: str) -> Vec<u8> fails { std
         if wb.len > mut_max_word {
             mut_max_word = wb.len
         }
-        words_items.push(PackWord { word: word.clone(), id: i.to_u32() })
-        meta.push_u32_le(e.order)
-        meta.push_u32_le(e.code_off)
         let packed = e.len.to_u32()
             | (e.points.to_u32() << 8u32)
             | (e.text_len.to_u32() << 16u32)
             | (e.weight.to_u32() << 24u32)
-        meta.push_u32_le(packed)
+        if order_is_id {
+            meta.push_u32_le(e.code_off)
+            meta.push_u32_le(packed)
+        } else {
+            meta.push_u32_le(e.order)
+            meta.push_u32_le(e.code_off)
+            meta.push_u32_le(packed)
+        }
+        words.push_bytes(wb)
+        let next_off = words.len()
+        if next_off > 4294967295u64 {
+            fail pack_write_bad()
+        }
+        word_off_sec.push_u32_le(next_off.to_u32())
         i += 1
     }
-    if mut_max_word > PACK_MAX_WORD_BYTES {
+    if mut_max_word > PACK_MAX_WORD_BYTES || words.len() > PACK_MAX_BYTES {
         fail pack_write_bad()
     }
     let max_word_len = mut_max_word
+    let words_sec = words
 
-    words_items.sort_by { a, b => std.text.cmp(a.word, b.word) }
-    let words = std.bytes.Bytes.with_capacity(word_count * 8u64)
-    let block_offsets: Vec<u32> = Vec.with_capacity(block_count + 1u64)
-    let bi: u64 = 0
-    while bi < block_count {
-        block_offsets.push(words.len().to_u32())
-        let start = bi * PACK_BLOCK_SIZE
-        let end = if start + PACK_BLOCK_SIZE < word_count { start + PACK_BLOCK_SIZE } else { word_count }
-        let prev = ""
-        let wi = start
-        while wi < end {
-            let item = words_items[wi]
-            let word = item.word.clone()
-            let wb: [u8] = word
-            let pfx = if wi == start { 0u64 } else { pack_common_prefix(prev, word) }
-            if pfx > 255u64 || wb.len - pfx > 255u64 {
-                fail pack_write_bad()
-            }
-            words.push_byte(pfx.to_u8())
-            words.push_byte((wb.len - pfx).to_u8())
-            words.push_bytes(wb[pfx..wb.len])
-            word_ref[item.id.to_u64()] = wi.to_u32()
-            prev = word.clone()
-            wi += 1
+    let eligible_count = d.eligible_order.len()
+    let mut_eligible_prefix = true
+    let ep: u64 = 0
+    while ep < eligible_count {
+        if d.eligible_order[ep] != ep.to_u32() {
+            mut_eligible_prefix = false
+            break
         }
-        bi += 1
+        ep += 1
     }
-    block_offsets.push(words.len().to_u32())
-    if words.len() > PACK_MAX_BYTES {
-        fail pack_write_bad()
-    }
-    // Check every front-coded block fits the decoder stack buffer.
-    let bci: u64 = 1
-    while bci < block_offsets.len() {
-        let start = block_offsets[bci - 1u64].to_u64()
-        let end = block_offsets[bci].to_u64()
-        if end < start || end - start > PACK_MAX_BLOCK_BYTES {
-            fail pack_write_bad()
+    let eligible_prefix = mut_eligible_prefix
+    let eligible_sec = std.bytes.Bytes.new()
+    if !eligible_prefix {
+        let ei: u64 = 0
+        while ei < eligible_count {
+            eligible_sec.push_u32_le(d.eligible_order[ei])
+            ei += 1
         }
-        bci += 1
     }
 
-    let block_off_sec = std.bytes.Bytes.with_capacity(block_offsets.len() * 4u64)
-    pack_push_u32_vec(mut block_off_sec, block_offsets)
-    let word_ref_sec = std.bytes.Bytes.with_capacity(word_count * 4u64)
-    pack_push_u32_vec(mut word_ref_sec, word_ref)
     let codes_sec = std.bytes.Bytes.with_capacity(codes_len)
     codes_sec.push_bytes(d.codes.view_of())
 
@@ -185,8 +163,6 @@ pub fn generate_pack_bytes(lang: kb.lang.Lang, text: str) -> Vec<u8> fails { std
     pack_push_u32_vec(mut len_off_sec, d.by_len_off)
     let len_ids_sec = std.bytes.Bytes.with_capacity(d.by_len_ids.len() * 4u64)
     pack_push_u32_vec(mut len_ids_sec, d.by_len_ids)
-    let eligible_sec = std.bytes.Bytes.with_capacity(d.eligible_order.len() * 4u64)
-    pack_push_u32_vec(mut eligible_sec, d.eligible_order)
 
     let yo_sec = std.bytes.Bytes.new()
     let yo_keys = d.yo_forms.keys()
@@ -225,9 +201,8 @@ pub fn generate_pack_bytes(lang: kb.lang.Lang, text: str) -> Vec<u8> fails { std
 
     let sections: Vec<std.bytes.Bytes> = []
     sections.push(meta)
-    sections.push(words)
-    sections.push(block_off_sec)
-    sections.push(word_ref_sec)
+    sections.push(words_sec)
+    sections.push(word_off_sec)
     sections.push(codes_sec)
     sections.push(mask_pack_sec)
     sections.push(mask_hi_sec)
@@ -276,17 +251,20 @@ pub fn generate_pack_bytes(lang: kb.lang.Lang, text: str) -> Vec<u8> fails { std
     let payload_view: [u8] = payload.view_of()
     let payload_crc = std.hash.crc32c(payload_view)
 
+    let flags = PACK_FLAG_WEIGHT_U8
+        | (if order_is_id { PACK_FLAG_ORDER_IS_ID } else { 0u16 })
+        | (if eligible_prefix { PACK_FLAG_ELIGIBLE_PREFIX } else { 0u16 })
     let hdr = std.bytes.Bytes.with_capacity(header_len)
     hdr.push_byte(PACK_MAGIC_0)
     hdr.push_byte(PACK_MAGIC_1)
     hdr.push_byte(PACK_MAGIC_2)
     hdr.push_byte(PACK_MAGIC_3)
     hdr.push_u16_le(PACK_VERSION)
-    hdr.push_u16_le(PACK_FLAG_WEIGHT_U8)
+    hdr.push_u16_le(flags)
     hdr.push_u32_le(header_len.to_u32())
     hdr.push_u32_le(file_len.to_u32())
     hdr.push_u32_le(word_count.to_u32())
-    hdr.push_u32_le(block_count.to_u32())
+    hdr.push_u32_le(eligible_count.to_u32())
     hdr.push_u64_le(max_count)
     hdr.push_u32_le(max_word_len.to_u32())
     hdr.push_u32_le(alphabet_bytes.len.to_u32())

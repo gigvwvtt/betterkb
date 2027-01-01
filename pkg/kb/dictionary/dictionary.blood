@@ -80,6 +80,9 @@ pub struct Dict {
     pack_slots: u32
     pack_max_count: u64
     pack_max_word: u64
+    pack_order_is_id: bool
+    pack_eligible_prefix: bool
+    pack_base_eligible: u64
 }
 
 const ALPHA_TABLE_LEN: u64 = 1280
@@ -170,6 +173,9 @@ pub fn new_with_alphabet(lang: kb.lang.Lang, alphabet: str) -> Dict {
         pack_slots: 0u32,
         pack_max_count: 0u64,
         pack_max_word: 0u64,
+        pack_order_is_id: false,
+        pack_eligible_prefix: false,
+        pack_base_eligible: 0u64,
     }
 }
 

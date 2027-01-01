@@ -223,7 +223,7 @@ struct DictLoadOutcome {
     pack_bytes: u64
     pack_version: u64
     pack_words: u64
-    pack_blocks: u64
+    pack_meta_record_bytes: u64
     pack_checksum_ok: bool
     pack_elapsed_us: u64
 }
@@ -254,7 +254,7 @@ priv fn load_dict_checked(path: str, lang: kb.lang.Lang) -> DictLoadOutcome need
             pack_bytes: pack.bytes,
             pack_version: pack.version,
             pack_words: pack.words,
-            pack_blocks: pack.blocks,
+            pack_meta_record_bytes: pack.meta_record_bytes,
             pack_checksum_ok: pack.checksum_ok,
             pack_elapsed_us: pack_elapsed,
         },
@@ -269,7 +269,7 @@ priv fn load_dict_checked(path: str, lang: kb.lang.Lang) -> DictLoadOutcome need
                 pack_bytes: pack.bytes,
                 pack_version: pack.version,
                 pack_words: pack.words,
-                pack_blocks: pack.blocks,
+                pack_meta_record_bytes: pack.meta_record_bytes,
                 pack_checksum_ok: pack.checksum_ok,
                 pack_elapsed_us: pack_elapsed,
             }
@@ -290,7 +290,7 @@ priv fn log_dict_pack(mut k: Keyboard, lang: kb.lang.Lang, path: str, outcome: D
             kb.logging.text("result", "loaded"),
             kb.logging.uint("version", outcome.pack_version),
             kb.logging.uint("words", outcome.pack_words),
-            kb.logging.uint("blocks", outcome.pack_blocks),
+            kb.logging.uint("meta_record_bytes", outcome.pack_meta_record_bytes),
             kb.logging.uint("bytes", outcome.pack_bytes),
             kb.logging.flag("mapped", outcome.pack_mapped),
             kb.logging.flag("checksum_ok", outcome.pack_checksum_ok),
