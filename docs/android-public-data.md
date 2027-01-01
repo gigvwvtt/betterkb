@@ -68,7 +68,7 @@ Requirements for the private profile directory:
 ### Switching in the debug UI
 
 The debug APK shows the active profile in a badge on `DebugActivity` and in
-Settings under `Data profile (debug)` (debug builds only). `DebugActivity`
+the debug-only Developer section of `SettingsActivity`. `DebugActivity`
 has `Public` / `Private` buttons; changing the profile persists the choice in
 `betterkb_ui` shared preferences, closes the old engine cleanly (flushing
 state), starts a new engine and recreates the visible screen. A missing or

@@ -39,16 +39,34 @@ public class VariantFinalStringsParityTest {
             String value = (entry.getValue() + " " + russian.get(key)).toLowerCase(
                     java.util.Locale.ROOT);
             assertFalse("Telegram mention remains in " + key, value.contains("telegram"));
+            assertFalse("betterkb Final launcher wording remains in " + key,
+                    value.contains("betterkb final"));
         }
         assertTrue(english.containsKey("variant_final_home_tile_look_title"));
         assertTrue(english.containsKey("variant_final_licenses_title"));
         assertTrue(english.containsKey("variant_final_quick_drop_hide"));
+        assertTrue(english.containsKey("variant_final_quick_placement_title"));
+        assertTrue(english.containsKey("variant_final_quick_active_empty"));
+        assertTrue(english.size() >= 622);
         assertEquals("Theme", english.get("variant_final_home_tile_look_title"));
         assertEquals("Как выглядит", russian.get("variant_final_home_tile_look_title"));
         assertEquals("Typing", english.get("variant_final_home_tile_typing_title"));
         assertEquals("Как печатает", russian.get("variant_final_home_tile_typing_title"));
         assertEquals("Sound", english.get("variant_final_home_tile_sound_title"));
         assertEquals("Звук и вибрация", russian.get("variant_final_home_tile_sound_title"));
+    }
+
+    @Test
+    public void mainResourcesHaveNoTelegramMentions() throws Exception {
+        for (String relative : new String[]{"values/strings.xml", "values-ru/strings.xml"}) {
+            Map<String, String> values = load(relative);
+            assertFalse(relative + " is empty", values.isEmpty());
+            for (Map.Entry<String, String> entry : values.entrySet()) {
+                String lower = entry.getValue().toLowerCase(java.util.Locale.ROOT);
+                assertFalse("Telegram mention remains in " + relative + ":" + entry.getKey(),
+                        lower.contains("telegram") || lower.contains("телеграм"));
+            }
+        }
     }
 
     private static Map<String, String> load(String relative) throws Exception {
@@ -69,11 +87,11 @@ public class VariantFinalStringsParityTest {
     private static File find(String relative) {
         File dir = new File(System.getProperty("user.dir", ".")).getAbsoluteFile();
         for (int i = 0; i < 8 && dir != null; i++, dir = dir.getParentFile()) {
-            File module = new File(dir, "src/debug/res/" + relative);
+            File module = new File(dir, "src/main/res/" + relative);
             if (module.isFile()) return module;
-            File direct = new File(dir, "mobile/android/app/src/debug/res/" + relative);
+            File direct = new File(dir, "mobile/android/app/src/main/res/" + relative);
             if (direct.isFile()) return direct;
-            File app = new File(dir, "app/src/debug/res/" + relative);
+            File app = new File(dir, "app/src/main/res/" + relative);
             if (app.isFile()) return app;
         }
         throw new AssertionError("string resource not found: " + relative);

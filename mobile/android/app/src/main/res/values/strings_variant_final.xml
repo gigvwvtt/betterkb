@@ -368,10 +368,13 @@
 
     <!-- Quick actions -->
     <string name="variant_final_quick_title">Quick actions</string>
-    <string name="variant_final_quick_note">Drag the handle on the left to reorder buttons above the keyboard, or drag down to hide.</string>
+    <string name="variant_final_quick_note">These buttons appear in the keyboard quick-actions row above the keys. Drag the handle to reorder, or drag down to hide.</string>
+    <string name="variant_final_quick_placement_title">Above the keyboard</string>
+    <string name="variant_final_quick_placement_sub">Enabled actions appear in the keyboard toolbar above the keys, opened from the magic key.</string>
     <string name="variant_final_quick_count">Active: %1$d of %2$d</string>
     <string name="variant_final_quick_hide">Hide</string>
     <string name="variant_final_quick_restore">Restore</string>
+    <string name="variant_final_quick_active_empty">No active actions. Restore actions from Hidden below.</string>
     <string name="variant_final_quick_hidden_section">Hidden</string>
     <string name="variant_final_quick_hidden_empty">No hidden actions.</string>
     <string name="variant_final_quick_drag_cd">Drag %1$s</string>
@@ -571,7 +574,7 @@
     <string name="variant_final_dict_exists_learned">Word is already learned: %1$s</string>
     <string name="variant_final_share_open_failed">Could not open log sharing</string>
     <string name="variant_final_mini_keyboard_lang">RU</string>
-    <string name="variant_final_launcher_label">betterkb Final</string>
+    <string name="variant_final_launcher_label">betterkb</string>
     <string name="variant_final_quick_drop_hide">Drop here to hide</string>
     <string name="variant_final_sound_test_sound_failed">failed</string>
     <string name="variant_final_sound_test_sound_muted">%1$d%% · media volume 0</string>
