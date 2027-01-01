@@ -1,0 +1,229 @@
+namespace kb.context_lm
+
+/// Word ids stored as u16 when the total id count including specials fits in
+/// `MAX_NARROW_TOTAL_IDS` (65535), otherwise as u32. Only the active width is
+/// allocated; `wide` selects which vector is live.
+pub struct CompactIds {
+    pub wide: bool,
+    pub narrow: Vec<u16>,
+    pub wide_ids: Vec<u32>,
+}
+
+/// Row/unigram costs keep BKLM v2 `u8` codes and BKLM v1 q16 values in
+/// separate vectors instead of expanding v2 costs to u16.
+pub struct CompactCosts {
+    pub byte_cost: bool,
+    pub u8s: Vec<u8>,
+    pub u16s: Vec<u16>,
+}
+
+pub struct CompactUnigrams {
+    pub byte_cost: bool,
+    pub cost_u8: Vec<u8>,
+    pub cost_q16: Vec<u16>,
+    pub backoffs: Vec<u8>,
+    pub flags: Vec<u8>,
+}
+
+pub struct CompactVocab {
+    pub real_count: u64,
+    pub word_data: Vec<u8>,
+    pub restarts: Vec<u32>,
+}
+
+pub struct CompactBigramRows {
+    pub contexts: CompactIds,
+    pub offsets: Vec<u32>,
+    pub words: CompactIds,
+    pub costs: CompactCosts,
+}
+
+/// Trigram contexts use a two-level index: sorted unique `w1` ids with a
+/// `w1_offsets` range into the per-row `w2` array instead of a `Vec<u64>`.
+pub struct CompactTrigramRows {
+    pub w1: CompactIds,
+    pub w1_offsets: Vec<u32>,
+    pub w2: CompactIds,
+    pub backoffs: Vec<u8>,
+    pub offsets: Vec<u32>,
+    pub words: CompactIds,
+    pub costs: CompactCosts,
+}
+
+pub struct CompactModel {
+    pub flags: u16,
+    pub meta: Vec<MetaEntry>,
+    pub vocab: CompactVocab,
+    pub unigrams: CompactUnigrams,
+    pub bigram_rows: CompactBigramRows,
+    pub trigram_rows: CompactTrigramRows,
+    pub total_ids: u64,
+    pub ids_wide: bool,
+    pub byte_costs: bool,
+}
+
+pub struct ContextModelMemory {
+    pub source_bytes: u64,
+    pub vocabulary_bytes: u64,
+    pub unigram_bytes: u64,
+    pub bigram_bytes: u64,
+    pub trigram_bytes: u64,
+    pub metadata_bytes: u64,
+    pub top_unigram_bytes: u64,
+    pub total_bytes: u64,
+}
+
+pub fn empty_model_memory() -> ContextModelMemory {
+    ContextModelMemory {
+        source_bytes: 0u64,
+        vocabulary_bytes: 0u64,
+        unigram_bytes: 0u64,
+        bigram_bytes: 0u64,
+        trigram_bytes: 0u64,
+        metadata_bytes: 0u64,
+        top_unigram_bytes: 0u64,
+        total_bytes: 0u64,
+    }
+}
+
+priv fn model_str_heap_bytes(s: str) -> u64 {
+    if s.len() > 23u64 { s.len() } else { 0u64 }
+}
+
+priv fn compact_ids_bytes(ids: CompactIds) -> u64 {
+    ids.narrow.cap() * std.mem.size_of<u16>()
+        + ids.wide_ids.cap() * std.mem.size_of<u32>()
+}
+
+priv fn compact_costs_bytes(c: CompactCosts) -> u64 {
+    c.u8s.cap() * std.mem.size_of<u8>()
+        + c.u16s.cap() * std.mem.size_of<u16>()
+}
+
+pub fn RuntimeModel.memory_bytes(m: RuntimeModel) -> ContextModelMemory {
+    let v = m.model.vocab
+    let vocabulary = v.word_data.cap() * std.mem.size_of<u8>()
+        + v.restarts.cap() * std.mem.size_of<u32>()
+    let u = m.model.unigrams
+    let unigrams = u.cost_u8.cap() * std.mem.size_of<u8>()
+        + u.cost_q16.cap() * std.mem.size_of<u16>()
+        + u.backoffs.cap() * std.mem.size_of<u8>()
+        + u.flags.cap() * std.mem.size_of<u8>()
+    let br = m.model.bigram_rows
+    let bigrams = compact_ids_bytes(br.contexts)
+        + br.offsets.cap() * std.mem.size_of<u32>()
+        + compact_ids_bytes(br.words)
+        + compact_costs_bytes(br.costs)
+    let tr = m.model.trigram_rows
+    let trigrams = compact_ids_bytes(tr.w1)
+        + tr.w1_offsets.cap() * std.mem.size_of<u32>()
+        + compact_ids_bytes(tr.w2)
+        + tr.backoffs.cap() * std.mem.size_of<u8>()
+        + tr.offsets.cap() * std.mem.size_of<u32>()
+        + compact_ids_bytes(tr.words)
+        + compact_costs_bytes(tr.costs)
+    let metadata = m.model.meta.cap() * std.mem.size_of<MetaEntry>()
+    for e in m.model.meta {
+        metadata += model_str_heap_bytes(e.key) + model_str_heap_bytes(e.value)
+    }
+    let mut_top = m.top_unigrams.cap() * std.mem.size_of<u32>()
+    let cache_base = m.word_cache.cap() * std.mem.size_of<CachedWord>()
+    let cache_heap = 0u64
+    for c in m.word_cache {
+        cache_heap += model_str_heap_bytes(c.word)
+    }
+    let top = mut_top + cache_base + cache_heap
+    let total = vocabulary + unigrams + bigrams + trigrams + metadata + top
+    ContextModelMemory {
+        source_bytes: m.bytes,
+        vocabulary_bytes: vocabulary,
+        unigram_bytes: unigrams,
+        bigram_bytes: bigrams,
+        trigram_bytes: trigrams,
+        metadata_bytes: metadata,
+        top_unigram_bytes: top,
+        total_bytes: total,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Compact storage helpers
+
+priv fn new_compact_ids(wide: bool, cap: u64) -> CompactIds {
+    if wide {
+        CompactIds { wide: true, narrow: [], wide_ids: Vec.with_capacity(cap) }
+    } else {
+        CompactIds { wide: false, narrow: Vec.with_capacity(cap), wide_ids: [] }
+    }
+}
+
+priv fn compact_ids_push(mut ids: CompactIds, id: u32) {
+    if ids.wide {
+        ids.wide_ids.push(id)
+    } else {
+        ids.narrow.push(id.to_u16())
+    }
+}
+
+priv fn compact_ids_len(ids: CompactIds) -> u64 {
+    if ids.wide { ids.wide_ids.len() } else { ids.narrow.len() }
+}
+
+priv fn compact_ids_get(ids: CompactIds, i: u64) -> u32 {
+    if ids.wide { ids.wide_ids[i] } else { ids.narrow[i].to_u32() }
+}
+
+priv fn new_compact_costs(byte_cost: bool, cap: u64) -> CompactCosts {
+    if byte_cost {
+        CompactCosts { byte_cost: true, u8s: Vec.with_capacity(cap), u16s: [] }
+    } else {
+        CompactCosts { byte_cost: false, u8s: [], u16s: Vec.with_capacity(cap) }
+    }
+}
+
+priv fn compact_costs_push_u8(mut costs: CompactCosts, v: u8) {
+    if costs.byte_cost {
+        costs.u8s.push(v)
+    }
+}
+
+priv fn compact_costs_push_q16(mut costs: CompactCosts, v: u16) {
+    if !costs.byte_cost {
+        costs.u16s.push(v)
+    }
+}
+
+priv fn compact_row_cost_q16(costs: CompactCosts, i: u64) -> u16 {
+    if costs.byte_cost {
+        decode_row_cost(costs.u8s[i])
+    } else {
+        costs.u16s[i]
+    }
+}
+
+priv fn compact_unigrams_len(u: CompactUnigrams) -> u64 {
+    if u.byte_cost { u.cost_u8.len() } else { u.cost_q16.len() }
+}
+
+priv fn compact_unigram_cost_q16(u: CompactUnigrams, i: u64) -> u16 {
+    if u.byte_cost {
+        decode_unigram_cost(u.cost_u8[i])
+    } else {
+        u.cost_q16[i]
+    }
+}
+
+pub fn compact_meta_value(m: CompactModel, key: str) -> Option<str> {
+    let lo: u64 = 0
+    let hi = m.meta.len()
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        let k = m.meta[mid].key.clone()
+        match std.text.cmp(k, key) {
+            .Less => { lo = mid + 1 }
+            .Greater => { hi = mid }
+            .Equal => { return .Some(m.meta[mid].value.clone()) }
+        }
+    }
+    .None
+}

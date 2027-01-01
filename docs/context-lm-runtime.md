@@ -28,6 +28,15 @@ or the metadata language/policy fields do not match the target language. Version
 1 and 2 are accepted; their quantization metadata strings are validated per
 format version. These checks return a status and never panic.
 
+The loader reads the model file once, verifies the header length and payload
+CRC-32 over the whole file, then decodes into compact arrays and drops the file
+bytes. The full CRC remains on the load path because reading and validating one
+file per language per session is cheaper than exposing corrupted model bytes to
+the scorer. Corrupt, truncated, overlong, out-of-order, reserved-bit and
+unsupported-version inputs are rejected before any compact table is built.
+`q6_load_ru` and `q6_load_en` in the CI benchmark measure the resulting load
+time and heap churn.
+
 ## Loading lifecycle
 
 Loading is on demand:
@@ -75,10 +84,60 @@ Turning the flag off skips Q6 loading and candidate merging. Existing models
 already in memory are ignored while the flag is off and become active again
 when it is turned on.
 
+## Compact runtime representation
+
+The runtime does not expand all 50k words into `Vec<str>` and does not store
+`u32`/`u64`/`u16` tables for every row entry when a narrower form fits. The
+implementation is split by responsibility under `pkg/kb/context_lm/`:
+`runtime.blood` (public load/API facade), `runtime_compact.blood` (compact
+types and memory accounting), `runtime_vocab.blood` (front-coded vocabulary),
+`runtime_decode.blood` (BKLM v1/v2 compact decoder) and `runtime_score.blood`
+(context extraction, scoring and suggestions).
+
+- Vocabulary: `word_data: Vec<u8>` keeps the front-coded word bytes and
+  `restarts: Vec<u32>` keeps the restart offsets (16-word blocks). No `Vec<str>`
+  is allocated at load. Word to id lookup binary-searches restart words and
+  decodes at most 15 entries inside the selected block into a fixed 256-byte
+  stack buffer. Id to word decodes on demand through the same block and only
+  materializes the string returned for a suggestion. A small bounded cache
+  holds the decoded words for the top 16 unigram ids, so repeated suggestion
+  and context lookups for common words avoid block decode; all other words
+  decode on demand and never expand the full vocabulary. The committed files
+  are validated for strict UTF-8 ordering, canonical shared prefixes and exact
+  section consumption before they become compact vocabulary.
+- Id width: when total ids including the three special tokens are at most
+  65,535, compact ids use `Vec<u16>`; larger private or experimental models use
+  `Vec<u32>`. Only the active vector is allocated. The decoder rejects total ids
+  above the format limit `1,000,003`; `q6.load` reports `id_width=16|32`.
+- Costs: BKLM v2 keeps raw `u8` unigram costs (scale 128, 255 sentinel) and row
+  costs (scale 64) and converts each code with the exact format mapping on
+  read. BKLM v1 keeps `u16` q16 costs. There is no v2 `u8` to `u16` table
+  expansion and no precision change; scores and suggestion probabilities match
+  the full decoder. `q6.load` reports `cost_width=8|16`.
+- Trigram contexts: instead of `Vec<u64>` packed keys, rows use a two-level
+  index with sorted unique `w1` ids, `w1_offsets` ranges and a per-row `w2`
+  array. Row lookup binary-searches `w1`, then `w2` inside that range. Bigram
+  contexts and all word-id arrays use the same width-aware id storage. Row
+  offsets remain `u32`, count widths and backoffs remain `u8`.
+- Metadata and the top 16 unigram ids are retained as before. The source file
+  bytes are not retained after decoding.
+
+`betterkb memory` and `Keyboard.memory_report` count the compact vector
+capacities. `q6.load` and `q6.state` report `retained_bytes`, component bytes
+(`vocab_bytes`, `unigram_bytes`, `bigram_bytes`, `trigram_bytes`),
+`id_width`, `cost_width` and `vocab_restarts`. A loaded v2 RU model retains
+roughly 8.7 MB and the v1 EN model roughly 5.9 MB, down from the expanded CSR
+models that retained about 17.9 MB and 9.8 MB. CI `bench.yml` run
+`53171910413` measured 31 heap allocations per `q6_load_ru`/`q6_load_en`
+load (down from 58,972/50,052), 14.7/10.4 MB heap-bytes churn including the
+temporary file buffer, 64.6/48.4 ms median load time, and 82.7 MB RSS after
+load versus 103.0 MB on the `dev` baseline; see
+[memory-architecture.md](memory-architecture.md).
+
 ## Runtime API
 
 The runtime module is `pkg/kb/context_lm/runtime.blood` (namespace
-`kb.context_lm`).
+`kb.context_lm`), with compact helpers in the sibling runtime files.
 
 | Symbol | Purpose |
 |---|---|
@@ -94,11 +153,12 @@ The runtime module is `pkg/kb/context_lm/runtime.blood` (namespace
 | `score_ids(...)` / `score_candidate(...)` | Return `ScoreComponents` for a candidate |
 | `RuntimeModel.suggest_ids(prev2, prev1, limit)` | Ranked model continuations with score components |
 | `RuntimeModel.suggest(text, limit)` | Ranked model continuations after context extraction |
-| `RuntimeModel.memory_bytes(model)` | Capacity-based retained bytes for vocabulary, unigrams, CSR rows, metadata and top ids |
+| `RuntimeModel.memory_bytes(model)` | Capacity-based retained bytes for compact vocabulary, unigrams, rows, metadata and top ids |
 | `empty_model_memory()` | Zeroed `ContextModelMemory` for inactive language reports |
 
-`RuntimeModel` holds the decoded `BkLmModel`, its language code, its byte size
-and a small top-unigram id list used as the unigram backoff source.
+`RuntimeModel` holds the compact decoded model, its language code, its source
+file byte size and a small top-unigram id list used as the unigram backoff
+source.
 
 ## Context and canonicalization
 
@@ -216,8 +276,8 @@ and info-level logs stay silent for Q6 events. Events use source `context_lm`:
 
 | Event | Fields | When |
 |---|---|---|
-| `q6.load` | `lang`, `path`, `flag`, `gate`, `result`, `bytes`, `words`, `bigram_rows`, `trigram_rows`, `elapsed_us` | `ensure_q6` load attempt, flag-off skip or result |
-| `q6.state` | `lang`, `path`, `flag`, `gate`, `result`, `bytes`, `words`, `bigram_rows`, `trigram_rows` | CLI startup snapshot after logging is configured |
+| `q6.load` | `lang`, `path`, `flag`, `gate`, `result`, `bytes`, `retained_bytes`, `vocab_bytes`, `unigram_bytes`, `bigram_bytes`, `trigram_bytes`, `words`, `bigram_rows`, `trigram_rows`, `id_width`, `cost_width`, `vocab_restarts`, `elapsed_us` | `ensure_q6` load attempt, flag-off skip or result |
+| `q6.state` | `lang`, `path`, `flag`, `gate`, `result`, `bytes`, `words`, `bigram_rows`, `trigram_rows`, `id_width`, `cost_width`, `vocab_restarts` | CLI startup snapshot after logging is configured |
 | `q6.gate` | `gate`, `flag`, `lang`, `incognito` | Next-word prediction skipped because the flag is off or the model is absent |
 | `q6.score` | `gate`, `flag`, `lang`, `context_words`, `context_unknown`, `bos_prev2`, `legacy`, `added`, `blocked`, `kept`, `elapsed_us`, `top_source`, `top_origin`, `top_cost`, `top_prob`, `incognito` | One summary per Q6-merged next-word refresh |
 | `q6.candidate` | `rank`, `origin`, `source`, `bos_prev2`, `known`, `p1`, `p2`, `p3`, `prob`, `cost`, `bo_bi_q8`, `bo_tri_q8`, `tri_row`, `tri_direct`, `bi_row`, `bi_direct`, `display_rule` | Up to `SHOWN` selected candidates per refresh |
@@ -246,21 +306,19 @@ Event counts are also recorded automatically as `context_lm.q6.load`,
   language pack is 2 to 6 MB before external compression. The committed RU
   (BKLM v2) and EN (BKLM v1) models are 6,047,208 and 4,459,791 bytes; see
   [q6-public-data.md](q6-public-data.md) for hashes and counts.
-- In-memory storage is the decoded vocabulary, unigram table, flattened bigram
-  and trigram rows, and one `Vec<u32>` of at most 16 top-unigram ids. Each
-  table is compressed sparse row storage: sorted row contexts, one offset per
-  row plus a final end offset, row backoffs for trigrams, and flat
-  `words: Vec<u32>` and `costs: Vec<u16>` continuation arrays. Decoding fills
-  those arrays directly, so a model with 561k continuation rows allocates one
-  buffer per table array instead of one heap `Vec` per row. The decoder
-  pre-scans row counts and reserves exact `words` and `costs` capacities before
-  filling the CSR arrays; malformed counts fail before allocation. The binary
-  format is unchanged. The model is held only for languages loaded through
-  `ensure_q6`; successful language switches and `trim_memory` release the
-  inactive language. `betterkb memory [ru|en]` prints the active model's
-  capacity-based retained bytes and process RSS/heap counters; the `q6.load`
-  debug event includes `retained_bytes`. See
-  [memory-architecture.md](memory-architecture.md).
+- In-memory storage is front-coded vocabulary bytes plus restart offsets,
+  compact unigram cost/backoff/flag arrays, width-aware row id arrays, row
+  offsets/backoffs, v2 byte costs or v1 q16 costs, and one `Vec<u32>` of at most
+  16 top-unigram ids. A model with 561k continuation rows allocates one buffer
+  per compact array instead of one heap `Vec` per row or one string per word.
+  The decoder reserves exact capacities after bounded row and count checks, so
+  malformed counts fail before large allocations. The binary format is
+  unchanged. The model is held only for languages loaded through `ensure_q6`;
+  successful language switches and `trim_memory` release the inactive
+  language. `betterkb memory [ru|en]` prints the active model's capacity-based
+  retained bytes and process RSS/heap counters; the `q6.load` debug event
+  includes `retained_bytes`, component sizes, `id_width`, `cost_width` and
+  `vocab_restarts`. See [memory-architecture.md](memory-architecture.md).
 - No file I/O runs on the per-key or per-candidate hot path. Scoring does one
   context tokenization per refresh, one binary search per layer and a bounded
   scan of the top-K row entries (rows are capped at 64 continuations by the
@@ -271,8 +329,11 @@ Event counts are also recorded automatically as `context_lm.q6.load`,
   and merge cost are measured through the existing CI benchmark workflows
   (`bench.yml`) and the `context_lm.load_ns` and `context_lm.score_ns` metrics.
   The `q6_load_ru` and `q6_load_en` bench scenarios also report heap
-  allocation counts, heap bytes and RSS after load. Numbers reported for a
-  change come from CI runs, not local measurements.
+  allocation counts, heap bytes and RSS after load. Compact runtime numbers
+  come from CI run `53171910413`, not local measurements: 31 allocations per
+  load, 64.6/48.4 ms median load time, 82.7 MB RSS after load versus 103.0 MB
+  on `dev`, and score/suggestion parity is asserted against the full decoder
+  for synthetic v1/v2 models and the committed RU/EN models.
 
 ## Deferred work
 

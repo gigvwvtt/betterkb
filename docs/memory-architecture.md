@@ -82,6 +82,39 @@ Q6 checked flag. Failed switches still leave the previous language untouched.
 `trim_memory` keeps its existing active-language behavior and also releases the
 emoji index.
 
+### Compact Q6 runtime storage
+
+BKLM v1/v2 files and their hashes stay unchanged. The runtime now decodes them
+directly into compact arrays instead of materializing `Vec<str>` words and
+`u32`/`u64`/`u16` CSR tables:
+
+- vocabulary: front-coded `word_data: Vec<u8>` plus `restarts: Vec<u32>`;
+  words decode on demand through restart blocks into a fixed stack buffer;
+- ids: `u16` when total ids including specials fit in 65,535, `u32` fallback
+  for larger private models; only the active vector is allocated;
+- costs: v2 keeps raw `u8` unigram and row cost codes converted exactly on
+  read; v1 keeps q16 `u16` costs;
+- trigram contexts: sorted unique `w1` ids, `w1_offsets` ranges and per-row
+  `w2` ids replace `Vec<u64>` packed keys; row offsets remain `u32` and
+  backoffs `u8`;
+- metadata and top 16 unigram ids stay as before; a tiny bounded cache holds
+  the decoded words for those 16 ids (counted in `top_unigram_bytes`).
+
+The loader still reads the file once and verifies the full payload CRC before
+decoding; the source bytes are dropped after the compact arrays are built.
+Load is per language per session and `q6_load_ru`/`q6_load_en` measure the cost.
+Estimates from the committed counts and exact reserves:
+
+| Component | RU compact (v2) | EN compact (v1) |
+|---|---:|---:|
+| Vocabulary bytes and restarts | 0.35 MB | 0.27 MB |
+| Unigram costs, backoffs, flags | 0.15 MB | 0.20 MB |
+| Bigram contexts, offsets, words, costs | 1.42 MB | 1.11 MB |
+| Trigram w1/w2 index, backoffs, offsets, words, costs | 6.75 MB | 4.34 MB |
+| Metadata and top ids | under 0.01 MB | under 0.01 MB |
+| Total retained | about 8.7 MB | about 5.9 MB |
+| Previous expanded CSR estimate | about 17.9 MB | about 9.8 MB |
+
 ### Capacity-model estimate
 
 Using `data/public` counts, 72-byte entries, `u32` bucket ids without equal
@@ -113,8 +146,9 @@ from the benchmark workflow and tests.
 
 - dictionary vector capacities by field, string heap bytes above the 23-byte
   inline limit, map slots plus live rows, and the word index;
-- Q6 vocabulary, unigram, CSR bigram/trigram, metadata and top-unigram
-  capacities plus string heap bytes;
+- Q6 front-coded vocabulary bytes and restarts, compact unigram arrays,
+  width-aware bigram/trigram ids, row offsets, backoffs, compact cost arrays,
+  metadata and top-unigram capacities plus string heap bytes;
 - process RSS and cumulative heap allocation counters.
 
 `betterkb memory [ru|en]` loads the lazy active-language engine, attempts the
@@ -128,7 +162,7 @@ Debug logs add stable bounded events without release output:
 | Event | Fields |
 |---|---|
 | `src=dictionary ev=dict.load` | `lang`, `gate=load`, entry/string/code/index/bucket/total bytes, elapsed us |
-| `src=context_lm ev=q6.load` | existing fields plus `retained_bytes` |
+| `src=context_lm ev=q6.load` | existing fields plus `retained_bytes`, component bytes, `id_width`, `cost_width`, `vocab_restarts` |
 | `src=memory ev=language.unload` | `gate=switch|trim`, `lang`, loaded flags, `dict_bytes`, `q6_bytes` |
 | `src=memory ev=memory.trim` | `gate=trim`, `emoji_released` when the index was loaded |
 | `src=memory ev=engine.memory` | `gate=cli`, active language, loaded flags, model bytes, RSS and heap counters |
@@ -260,6 +294,33 @@ churn for RU/EN Q6 loads. Timing trend reported `ok` for all existing rows;
 the bounded generator baseline for future streaming-generator before/after
 comparisons. These are CI runner measurements; the Android device comparison
 remains a separate check with an installed debug APK.
+
+### Compact Q6 runtime bench evidence
+
+Manual `bench.yml` run `53171910413` (`suite=engine`, `repeats=3`, `warmup=1`,
+`compare_ref=dev`) on commit `9c67e59` measured the compact runtime against the
+same-run `dev` baseline (`6a87b8b`).
+
+| Scenario | Metric | Compact current | `dev` baseline | Delta |
+|---|---|---:|---:|---:|
+| `q6_load_ru` | median load ms | 64.61 | 71.52 | -9.7% |
+| `q6_load_ru` | heap allocs/iter | 31 | 58,972 | -99.95% |
+| `q6_load_ru` | heap bytes/iter | 14,717,646 | 25,550,351 | -10,832,705 (-42.4%) |
+| `q6_load_ru` | RSS after load | 82,702,336 | 102,961,152 | -20,258,816 (-19.7%) |
+| `q6_load_en` | median load ms | 48.40 | 53.91 | -10.2% |
+| `q6_load_en` | heap allocs/iter | 31 | 50,052 | -99.94% |
+| `q6_load_en` | heap bytes/iter | 10,377,820 | 16,768,170 | -6,390,350 (-38.1%) |
+| `q6_load_en` | RSS after load | 82,702,336 | 102,961,152 | -20,258,816 (-19.7%) |
+
+The heap-bytes figure includes the temporary source file buffer (6,047,208 B
+RU, 4,459,791 B EN) plus compact decode output. Subtracting the file buffer
+gives about 8.67 MB retained for the RU v2 model and 5.92 MB for the EN v1
+model, compared with about 17.9 MB and 9.8 MB in the expanded CSR runtime. The
+same job reported `trend status=ok`; all existing benchmark rows stayed within
+report-only trend handling, and `dictionary_load_ru/en` allocation and heap
+figures stayed at 134,034 / 45,029,096 B and 5,547 / 24,547,622 B. Device
+`dumpsys` and `q6.load` `retained_bytes` verification remain the parent
+Android check.
 
 ## Verification gates
 

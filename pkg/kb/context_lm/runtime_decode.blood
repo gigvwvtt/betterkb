@@ -1,0 +1,621 @@
+namespace kb.context_lm
+
+priv fn decode_v1_entries_compact(bytes: [u8], start: u64, count: u64, total_ids: u64, mut words: CompactIds, mut costs: CompactCosts) -> Option<u64> {
+    let prev_word: u64 = 0
+    let ci: u64 = 0
+    let pos = start
+    while ci < count {
+        let .Some(wp) = read_varint(bytes, pos) else { return .None }
+        let wdelta = wp.0
+        pos = wp.1
+        let word = if ci == 0 {
+            wdelta
+        } else {
+            if wdelta == 0 || wdelta > MAX_TOTAL_IDS {
+                return .None
+            }
+            prev_word + wdelta
+        }
+        if word >= total_ids {
+            return .None
+        }
+        if ci > 0 && word <= prev_word {
+            return .None
+        }
+        let .Some(cp) = read_varint(bytes, pos) else { return .None }
+        let cost = cp.0
+        pos = cp.1
+        if cost > MAX_COST_Q16 {
+            return .None
+        }
+        compact_ids_push(mut words, word.to_u32())
+        compact_costs_push_q16(mut costs, cost.to_u16())
+        prev_word = word
+        ci += 1
+    }
+    .Some(pos)
+}
+
+priv fn decode_v2_entries_compact(bytes: [u8], start: u64, limit: u64, count: u64, total_ids: u64, mut words: CompactIds, mut costs: CompactCosts) -> Option<u64> {
+    let prev_word: u64 = 0
+    let ci: u64 = 0
+    let pos = start
+    while ci < count {
+        if pos >= limit {
+            return .None
+        }
+        let .Some(wp) = read_varint(bytes, pos) else { return .None }
+        let wdelta = wp.0
+        pos = wp.1
+        if pos > limit {
+            return .None
+        }
+        let word = if ci == 0 {
+            wdelta
+        } else {
+            if wdelta == 0 || wdelta > MAX_TOTAL_IDS {
+                return .None
+            }
+            prev_word + wdelta
+        }
+        if word >= total_ids {
+            return .None
+        }
+        if ci > 0 && word <= prev_word {
+            return .None
+        }
+        if pos >= limit {
+            return .None
+        }
+        let cost_b = bytes[pos]
+        pos += 1u64
+        compact_ids_push(mut words, word.to_u32())
+        compact_costs_push_u8(mut costs, cost_b)
+        prev_word = word
+        ci += 1
+    }
+    .Some(pos)
+}
+
+priv fn decode_runtime_after_crc(bytes: [u8], payload: [u8], flags: u16, version: u16) -> Option<CompactModel> {
+    let dir_count = std.bytes.load_u32_le(payload, 0).to_u64()
+    if dir_count != SECTION_COUNT {
+        return .None
+    }
+    let sec_ends: Vec<u64> = Vec.with_capacity(SECTION_COUNT)
+    let expected_off: u64 = SECTION_DIR_BYTES
+    let si: u64 = 0
+    while si < SECTION_COUNT {
+        let base = 4 + si * SECTION_ENTRY_BYTES
+        let id = std.bytes.load_u16_le(payload, base).to_u64()
+        let reserved = std.bytes.load_u16_le(payload, base + 2)
+        let off = std.bytes.load_u32_le(payload, base + 4).to_u64()
+        let len = std.bytes.load_u32_le(payload, base + 8).to_u64()
+        if id != si + 1 || reserved != 0u16 {
+            return .None
+        }
+        if off != expected_off || off > payload.len() || len == 0 || len > payload.len() - off {
+            return .None
+        }
+        sec_ends.push(HEADER_LEN + off + len)
+        expected_off = off + len
+        si += 1
+    }
+    if expected_off != payload.len() {
+        return .None
+    }
+    let pos: u64 = HEADER_LEN + SECTION_DIR_BYTES
+
+    let .Some(mc_pair) = read_varint(bytes, pos) else { return .None }
+    let meta_count = mc_pair.0
+    pos = mc_pair.1
+    if meta_count > MAX_META_ENTRIES {
+        return .None
+    }
+    let meta: Vec<MetaEntry> = []
+    let prev_key = ""
+    let mi: u64 = 0
+    while mi < meta_count {
+        let .Some(kl_pair) = read_varint(bytes, pos) else { return .None }
+        let klen = kl_pair.0
+        pos = kl_pair.1
+        if klen == 0 || klen > MAX_META_KEY_BYTES {
+            return .None
+        }
+        let .Some(key) = utf8_at(bytes, pos, klen) else { return .None }
+        pos += klen
+        let .Some(vl_pair) = read_varint(bytes, pos) else { return .None }
+        let vlen = vl_pair.0
+        pos = vl_pair.1
+        if vlen > MAX_META_VALUE_BYTES {
+            return .None
+        }
+        let .Some(value) = utf8_at(bytes, pos, vlen) else { return .None }
+        pos += vlen
+        if mi > 0 {
+            match std.text.cmp(prev_key, key) {
+                .Less => {}
+                .Equal => return .None,
+                .Greater => return .None,
+            }
+        }
+        prev_key = key.clone()
+        meta.push(MetaEntry { key: key, value: value })
+        mi += 1
+    }
+    if pos != sec_ends[0] {
+        return .None
+    }
+
+    let .Some(vocab) = decode_runtime_vocab(bytes, pos, sec_ends[1]) else { return .None }
+    let total_ids = vocab.real_count + SPECIAL_COUNT
+    let ids_wide = total_ids > MAX_NARROW_TOTAL_IDS
+    pos = sec_ends[1]
+
+    if version == FORMAT_VERSION {
+        let .Some(uc_pair) = read_varint(bytes, pos) else { return .None }
+        let unigram_count = uc_pair.0
+        pos = uc_pair.1
+        if unigram_count != total_ids {
+            return .None
+        }
+        let unigrams = CompactUnigrams {
+            byte_cost: false,
+            cost_u8: [],
+            cost_q16: Vec.with_capacity(unigram_count),
+            backoffs: Vec.with_capacity(unigram_count),
+            flags: Vec.with_capacity(unigram_count),
+        }
+        let ui: u64 = 0
+        while ui < unigram_count {
+            let .Some(cp) = read_varint(bytes, pos) else { return .None }
+            let cost = cp.0
+            pos = cp.1
+            if cost > MAX_COST_Q16 || pos >= bytes.len() {
+                return .None
+            }
+            let bo = bytes[pos]
+            pos += 1
+            if pos >= bytes.len() {
+                return .None
+            }
+            let entry_flags = bytes[pos]
+            pos += 1
+            if (entry_flags & 0xFCu8) != 0u8 {
+                return .None
+            }
+            if ui < SPECIAL_COUNT && entry_flags != 0u8 {
+                return .None
+            }
+            unigrams.cost_q16.push(cost.to_u16())
+            unigrams.backoffs.push(bo)
+            unigrams.flags.push(entry_flags)
+            ui += 1
+        }
+        if pos != sec_ends[2] {
+            return .None
+        }
+
+        let .Some(br_pair) = read_varint(bytes, pos) else { return .None }
+        let bigram_count = br_pair.0
+        pos = br_pair.1
+        if bigram_count > MAX_ROWS || bigram_count > total_ids {
+            return .None
+        }
+        let .Some(big_entry_total) = v1_row_total(bytes, pos, bigram_count, false, sec_ends[3]) else { return .None }
+        let b_contexts = new_compact_ids(ids_wide, bigram_count)
+        let b_offsets: Vec<u32> = Vec.with_capacity(bigram_count + 1u64)
+        b_offsets.push(0u32)
+        let b_words = new_compact_ids(ids_wide, big_entry_total)
+        let b_costs = new_compact_costs(false, big_entry_total)
+        let bi: u64 = 0
+        let prev_bctx: u64 = 0
+        while bi < bigram_count {
+            let .Some(cp) = read_varint(bytes, pos) else { return .None }
+            let delta = cp.0
+            pos = cp.1
+            if delta > MAX_TOTAL_IDS {
+                return .None
+            }
+            let ctx = if bi == 0 {
+                delta
+            } else {
+                if delta == 0 {
+                    return .None
+                }
+                prev_bctx + delta
+            }
+            if ctx >= total_ids || (bi > 0 && ctx <= prev_bctx) {
+                return .None
+            }
+            let .Some(np) = read_varint(bytes, pos) else { return .None }
+            let n = np.0
+            pos = np.1
+            if n == 0 || n > MAX_ROW_CONTINUATIONS {
+                return .None
+            }
+            let .Some(next_pos) = decode_v1_entries_compact(bytes, pos, n, total_ids, mut b_words, mut b_costs) else { return .None }
+            compact_ids_push(mut b_contexts, ctx.to_u32())
+            b_offsets.push(compact_ids_len(b_words).to_u32())
+            pos = next_pos
+            prev_bctx = ctx
+            bi += 1
+        }
+        if pos != sec_ends[3] {
+            return .None
+        }
+
+        let .Some(tr_pair) = read_varint(bytes, pos) else { return .None }
+        let trigram_count = tr_pair.0
+        pos = tr_pair.1
+        if trigram_count > MAX_ROWS {
+            return .None
+        }
+        let max_key = (MAX_TOTAL_IDS << 32) | MAX_TOTAL_IDS
+        let .Some(tri_entry_total) = v1_row_total(bytes, pos, trigram_count, true, sec_ends[4]) else { return .None }
+        let t_w1_cap = if total_ids < trigram_count { total_ids } else { trigram_count }
+        let t_w1 = new_compact_ids(ids_wide, t_w1_cap)
+        let t_w1_offsets: Vec<u32> = Vec.with_capacity(t_w1_cap + 1u64)
+        t_w1_offsets.push(0u32)
+        let t_w2 = new_compact_ids(ids_wide, trigram_count)
+        let t_backoffs: Vec<u8> = Vec.with_capacity(trigram_count)
+        let t_offsets: Vec<u32> = Vec.with_capacity(trigram_count + 1u64)
+        t_offsets.push(0u32)
+        let t_words = new_compact_ids(ids_wide, tri_entry_total)
+        let t_costs = new_compact_costs(false, tri_entry_total)
+        let ti: u64 = 0
+        let prev_tctx: u64 = 0
+        let prev_w1: u64 = 0
+        while ti < trigram_count {
+            let .Some(cp) = read_varint(bytes, pos) else { return .None }
+            let delta = cp.0
+            pos = cp.1
+            if delta > max_key {
+                return .None
+            }
+            let ctx = if ti == 0 {
+                delta
+            } else {
+                if delta == 0 || prev_tctx > max_key - delta {
+                    return .None
+                }
+                prev_tctx + delta
+            }
+            let w1 = ctx >> 32
+            let w2 = ctx & 0xFFFFFFFFu64
+            if w1 >= total_ids || w2 >= total_ids {
+                return .None
+            }
+            if ti > 0 && ctx <= prev_tctx {
+                return .None
+            }
+            if pos >= bytes.len() {
+                return .None
+            }
+            let bo = bytes[pos]
+            pos += 1
+            let .Some(np) = read_varint(bytes, pos) else { return .None }
+            let n = np.0
+            pos = np.1
+            if n == 0 || n > MAX_ROW_CONTINUATIONS {
+                return .None
+            }
+            if ti == 0 {
+                compact_ids_push(mut t_w1, w1.to_u32())
+            } else if w1 != prev_w1 {
+                t_w1_offsets.push(ti.to_u32())
+                compact_ids_push(mut t_w1, w1.to_u32())
+            }
+            compact_ids_push(mut t_w2, w2.to_u32())
+            let .Some(next_pos) = decode_v1_entries_compact(bytes, pos, n, total_ids, mut t_words, mut t_costs) else { return .None }
+            t_backoffs.push(bo)
+            t_offsets.push(compact_ids_len(t_words).to_u32())
+            pos = next_pos
+            prev_tctx = ctx
+            prev_w1 = w1
+            ti += 1
+        }
+        if pos != sec_ends[4] || pos != bytes.len() {
+            return .None
+        }
+        if trigram_count > 0 {
+            t_w1_offsets.push(trigram_count.to_u32())
+        }
+        return .Some(CompactModel {
+            flags: flags,
+            meta: meta,
+            vocab: vocab,
+            unigrams: unigrams,
+            bigram_rows: CompactBigramRows {
+                contexts: b_contexts,
+                offsets: b_offsets,
+                words: b_words,
+                costs: b_costs,
+            },
+            trigram_rows: CompactTrigramRows {
+                w1: t_w1,
+                w1_offsets: t_w1_offsets,
+                w2: t_w2,
+                backoffs: t_backoffs,
+                offsets: t_offsets,
+                words: t_words,
+                costs: t_costs,
+            },
+            total_ids: total_ids,
+            ids_wide: ids_wide,
+            byte_costs: false,
+        })
+    }
+
+    // BKLM v2 packed sections.
+    let .Some(uc_pair) = read_varint(bytes, pos) else { return .None }
+    let unigram_count = uc_pair.0
+    pos = uc_pair.1
+    if unigram_count != total_ids {
+        return .None
+    }
+    let unigram_end = sec_ends[2]
+    if pos > unigram_end {
+        return .None
+    }
+    let flags_bits = unigram_count * 2u64
+    let flags_len = (flags_bits + 7u64) / 8u64
+    if unigram_end - pos != unigram_count * 2u64 + flags_len {
+        return .None
+    }
+    let flags_start = pos + unigram_count * 2u64
+    if !valid_bit_padding(bytes, flags_start, unigram_end, flags_bits) {
+        return .None
+    }
+    let unigrams2 = CompactUnigrams {
+        byte_cost: true,
+        cost_u8: Vec.with_capacity(unigram_count),
+        cost_q16: [],
+        backoffs: Vec.with_capacity(unigram_count),
+        flags: Vec.with_capacity(unigram_count),
+    }
+    let ui: u64 = 0
+    while ui < unigram_count {
+        let cost_b = bytes[pos]
+        let bo = bytes[pos + 1u64]
+        pos += 2u64
+        let .Some(fl) = read_bits(bytes, flags_start, unigram_end, ui * 2u64, 2u64) else { return .None }
+        if fl > 3u64 {
+            return .None
+        }
+        if ui < SPECIAL_COUNT && fl != 0u64 {
+            return .None
+        }
+        unigrams2.cost_u8.push(cost_b)
+        unigrams2.backoffs.push(bo)
+        unigrams2.flags.push(fl.to_u8())
+        ui += 1
+    }
+    pos = unigram_end
+
+    let .Some(br_pair) = read_varint(bytes, pos) else { return .None }
+    let bigram_count = br_pair.0
+    pos = br_pair.1
+    if bigram_count > MAX_ROWS || bigram_count > total_ids {
+        return .None
+    }
+    let bigram_end = sec_ends[3]
+    if pos >= bigram_end {
+        return .None
+    }
+    let br_bits = bytes[pos].to_u64()
+    pos += 1u64
+    if br_bits == 0u64 || br_bits > 8u64 {
+        return .None
+    }
+    let bitmap_len = (total_ids + 7u64) / 8u64
+    if pos > bigram_end || bigram_end - pos < bitmap_len {
+        return .None
+    }
+    let bitmap_start = pos
+    pos += bitmap_len
+    if !valid_bit_padding(bytes, bitmap_start, bigram_end, total_ids) {
+        return .None
+    }
+    let bcount_bits_total = bigram_count * br_bits
+    let bcount_len = (bcount_bits_total + 7u64) / 8u64
+    if pos > bigram_end || bigram_end - pos < bcount_len {
+        return .None
+    }
+    let bcounts_start = pos
+    let bcounts_end = pos + bcount_len
+    pos = bcounts_end
+    if !valid_bit_padding(bytes, bcounts_start, bigram_end, bcount_bits_total) {
+        return .None
+    }
+    let .Some(big_entry_total2) = sum_packed_counts(bytes, bcounts_start, bcounts_end, bigram_count, br_bits) else { return .None }
+    if pos > bigram_end || big_entry_total2 > (bigram_end - pos) / 2u64 {
+        return .None
+    }
+    let b_contexts2 = new_compact_ids(ids_wide, bigram_count)
+    let b_offsets2: Vec<u32> = Vec.with_capacity(bigram_count + 1u64)
+    b_offsets2.push(0u32)
+    let b_words2 = new_compact_ids(ids_wide, big_entry_total2)
+    let b_costs2 = new_compact_costs(true, big_entry_total2)
+    let seen: u64 = 0u64
+    let ctx: u64 = 0u64
+    while ctx < total_ids {
+        let bv = bytes[bitmap_start + ctx / 8u64].to_u64()
+        let isset = ((bv >> (ctx % 8u64)) & 1u64) == 1u64
+        if isset {
+            let .Some(cb) = read_bits(bytes, bcounts_start, bcounts_end, seen * br_bits, br_bits) else { return .None }
+            let n = cb + 1u64
+            if n > MAX_ROW_CONTINUATIONS {
+                return .None
+            }
+            let .Some(next_pos) = decode_v2_entries_compact(bytes, pos, bigram_end, n, total_ids, mut b_words2, mut b_costs2) else { return .None }
+            pos = next_pos
+            compact_ids_push(mut b_contexts2, ctx.to_u32())
+            b_offsets2.push(compact_ids_len(b_words2).to_u32())
+            seen += 1
+        }
+        ctx += 1
+    }
+    if seen != bigram_count || pos != bigram_end {
+        return .None
+    }
+
+    let .Some(tr_pair) = read_varint(bytes, pos) else { return .None }
+    let trigram_count = tr_pair.0
+    pos = tr_pair.1
+    if trigram_count > MAX_ROWS {
+        return .None
+    }
+    let trigram_end = sec_ends[4]
+    if pos >= trigram_end {
+        return .None
+    }
+    let tr_bits = bytes[pos].to_u64()
+    pos += 1u64
+    if tr_bits == 0u64 || tr_bits > 8u64 {
+        return .None
+    }
+    if pos > trigram_end || trigram_end - pos < trigram_count {
+        return .None
+    }
+    let bo_start = pos
+    pos += trigram_count
+    let tcount_bits_total = trigram_count * tr_bits
+    let tcount_len = (tcount_bits_total + 7u64) / 8u64
+    if pos > trigram_end || trigram_end - pos < tcount_len {
+        return .None
+    }
+    let tcounts_start = pos
+    let tcounts_end = pos + tcount_len
+    pos = tcounts_end
+    if !valid_bit_padding(bytes, tcounts_start, trigram_end, tcount_bits_total) {
+        return .None
+    }
+    let .Some(tri_entry_total2) = sum_packed_counts(bytes, tcounts_start, tcounts_end, trigram_count, tr_bits) else { return .None }
+    if pos > trigram_end || tri_entry_total2 > (trigram_end - pos) / 2u64 {
+        return .None
+    }
+    let t_w1_cap2 = if total_ids < trigram_count { total_ids } else { trigram_count }
+    let t_w1_2 = new_compact_ids(ids_wide, t_w1_cap2)
+    let t_w1_offsets2: Vec<u32> = Vec.with_capacity(t_w1_cap2 + 1u64)
+    t_w1_offsets2.push(0u32)
+    let t_w2_2 = new_compact_ids(ids_wide, trigram_count)
+    let t_backoffs2: Vec<u8> = Vec.with_capacity(trigram_count)
+    let t_offsets2: Vec<u32> = Vec.with_capacity(trigram_count + 1u64)
+    t_offsets2.push(0u32)
+    let t_words2 = new_compact_ids(ids_wide, tri_entry_total2)
+    let t_costs2 = new_compact_costs(true, tri_entry_total2)
+    let ti: u64 = 0u64
+    let prev_key: u64 = 0u64
+    let prev_w1: u64 = 0u64
+    let prev_w2: u64 = 0u64
+    while ti < trigram_count {
+        if pos >= trigram_end {
+            return .None
+        }
+        let w1: u64 = 0u64
+        let w2: u64 = 0u64
+        if ti == 0 {
+            let .Some(a1) = read_varint(bytes, pos) else { return .None }
+            w1 = a1.0
+            pos = a1.1
+            if pos > trigram_end {
+                return .None
+            }
+            let .Some(a2) = read_varint(bytes, pos) else { return .None }
+            w2 = a2.0
+            pos = a2.1
+            if pos > trigram_end {
+                return .None
+            }
+        } else {
+            let .Some(tagp) = read_varint(bytes, pos) else { return .None }
+            let tag = tagp.0
+            pos = tagp.1
+            if pos > trigram_end {
+                return .None
+            }
+            if tag == 0u64 {
+                let .Some(dp) = read_varint(bytes, pos) else { return .None }
+                let d1 = dp.0
+                pos = dp.1
+                if pos > trigram_end {
+                    return .None
+                }
+                if d1 == 0u64 || d1 > MAX_TOTAL_IDS || prev_w1 > MAX_TOTAL_IDS - d1 {
+                    return .None
+                }
+                let .Some(ap) = read_varint(bytes, pos) else { return .None }
+                w1 = prev_w1 + d1
+                w2 = ap.0
+                pos = ap.1
+                if pos > trigram_end {
+                    return .None
+                }
+            } else {
+                if tag > MAX_TOTAL_IDS || prev_w2 > MAX_TOTAL_IDS - tag {
+                    return .None
+                }
+                w1 = prev_w1
+                w2 = prev_w2 + tag
+            }
+        }
+        if w1 >= total_ids || w2 >= total_ids {
+            return .None
+        }
+        let key = (w1 << 32u64) | w2
+        if ti > 0 && key <= prev_key {
+            return .None
+        }
+        let .Some(cb) = read_bits(bytes, tcounts_start, tcounts_end, ti * tr_bits, tr_bits) else { return .None }
+        let n = cb + 1u64
+        if n > MAX_ROW_CONTINUATIONS {
+            return .None
+        }
+        if ti == 0 {
+            compact_ids_push(mut t_w1_2, w1.to_u32())
+        } else if w1 != prev_w1 {
+            t_w1_offsets2.push(ti.to_u32())
+            compact_ids_push(mut t_w1_2, w1.to_u32())
+        }
+        compact_ids_push(mut t_w2_2, w2.to_u32())
+        let .Some(next_pos) = decode_v2_entries_compact(bytes, pos, trigram_end, n, total_ids, mut t_words2, mut t_costs2) else { return .None }
+        pos = next_pos
+        t_backoffs2.push(bytes[bo_start + ti])
+        t_offsets2.push(compact_ids_len(t_words2).to_u32())
+        prev_key = key
+        prev_w1 = w1
+        prev_w2 = w2
+        ti += 1
+    }
+    if pos != trigram_end || pos != bytes.len() {
+        return .None
+    }
+    if trigram_count > 0 {
+        t_w1_offsets2.push(trigram_count.to_u32())
+    }
+    .Some(CompactModel {
+        flags: flags,
+        meta: meta,
+        vocab: vocab,
+        unigrams: unigrams2,
+        bigram_rows: CompactBigramRows {
+            contexts: b_contexts2,
+            offsets: b_offsets2,
+            words: b_words2,
+            costs: b_costs2,
+        },
+        trigram_rows: CompactTrigramRows {
+            w1: t_w1_2,
+            w1_offsets: t_w1_offsets2,
+            w2: t_w2_2,
+            backoffs: t_backoffs2,
+            offsets: t_offsets2,
+            words: t_words2,
+            costs: t_costs2,
+        },
+        total_ids: total_ids,
+        ids_wide: ids_wide,
+        byte_costs: true,
+    })
+}

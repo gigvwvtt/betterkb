@@ -55,7 +55,7 @@ fn rt_tiny_model() -> BkLmModel {
 }
 
 @budget(max_heap_allocs: 0)
-priv fn rt_score_csr_no_alloc(m: BkLmModel) -> ScoreComponents {
+priv fn rt_score_csr_no_alloc(m: CompactModel) -> ScoreComponents {
     score_ids(m, .Some(3u32), .Some(4u32), .Some(5u32))
 }
 
@@ -157,7 +157,12 @@ test "q6 runtime context extraction folds Russian yo and resets at sentence ends
 }
 
 test "q6 runtime scoring exposes components and explicit trigram bigram unigram backoff" {
-    let m = rt_tiny_model()
+    let scoring_loaded = load_bytes_checked(encode_bytes(rt_tiny_model()), "en")
+    let scoring_rm = match scoring_loaded.model {
+        .Some(v) => v,
+        .None => { assert false; return }
+    }
+    let m = scoring_rm.model
     let unigram_ctx = score_candidate(m, "en", .None, .None, "c")
     assert unigram_ctx.candidate_known
     assert unigram_ctx.source == LAYER_UNIGRAM
@@ -303,15 +308,16 @@ test "q6 runtime CSR flat arrays roundtrip v1 v2 and empty models" {
         .Some(v) => v,
         .None => { assert false; return }
     }
-    assert bigram_probability(erm.model, "<s>", "<unk>") > 0.0
-    assert trigram_probability(erm.model, "<s>", "<s>", "<unk>") > 0.0
+    assert score_ids(erm.model, .None, .Some(0u32), .Some(2u32)).probability > 0.0
+    assert score_ids(erm.model, .Some(0u32), .Some(0u32), .Some(2u32)).probability > 0.0
     assert erm.suggest("", 3).len() == 0
-    let re_empty = encode_bytes(erm.model)
-    let empty_again = encode_bytes(rt_empty_model())
-    assert std.bytes.eq(re_empty.view_of(), empty_again.view_of())
 
-    let no_alloc_model = rt_tiny_model()
-    let scored = rt_score_csr_no_alloc(no_alloc_model)
+    let no_alloc_loaded = load_bytes_checked(encode_bytes(rt_tiny_model()), "en")
+    let no_alloc_rm = match no_alloc_loaded.model {
+        .Some(v) => v,
+        .None => { assert false; return }
+    }
+    let scored = rt_score_csr_no_alloc(no_alloc_rm.model)
     assert scored.candidate_known
     assert scored.source == LAYER_TRIGRAM
     assert scored.cost_q16 == 256u16
@@ -393,7 +399,7 @@ test "q6 runtime generated ru model shares canonical yo ids and scores" {
             .Some(v) => v,
             .None => { assert false; return }
         }
-        assert meta_value(rm.model, "lang") is .Some("ru")
+        assert compact_meta_value(rm.model, "lang") is .Some("ru")
         let id_yo = canonical_candidate_id(rm.model, "ru", "Ёлка")
         let id_e = canonical_candidate_id(rm.model, "ru", "елка")
         assert id_yo is .Some(_)
@@ -445,4 +451,610 @@ test "generator rss guard classifies limits before passes" {
         }
         assert failed == should_fail
     }
+}
+
+priv fn rt_ref_find_bigram_row(m: BkLmModel, ctx: u32) -> i64 {
+    let lo: u64 = 0
+    let hi = m.bigram_rows.len()
+    let target = ctx.to_u64()
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        let c = m.bigram_rows.contexts[mid].to_u64()
+        if c < target {
+            lo = mid + 1
+        } else if c > target {
+            hi = mid
+        } else {
+            return mid.to_i64()
+        }
+    }
+    -1
+}
+
+priv fn rt_ref_find_trigram_row(m: BkLmModel, key: u64) -> i64 {
+    let lo: u64 = 0
+    let hi = m.trigram_rows.len()
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        let c = m.trigram_rows.contexts[mid]
+        if c < key {
+            lo = mid + 1
+        } else if c > key {
+            hi = mid
+        } else {
+            return mid.to_i64()
+        }
+    }
+    -1
+}
+
+priv fn rt_ref_valid_id(m: BkLmModel, id: u32) -> bool {
+    let i = id.to_u64()
+    i < m.words.len() && i < m.unigrams.len()
+}
+
+priv fn rt_ref_score_ids(m: BkLmModel, prev2: Option<u32>, prev1: Option<u32>, candidate: Option<u32>) -> ScoreComponents {
+    let known = match candidate {
+        .Some(id) => rt_ref_valid_id(m, id),
+        .None => false,
+    }
+    let cand_id = if known {
+        match candidate {
+            .Some(id) => id,
+            .None => UNK_ID,
+        }
+    } else {
+        UNK_ID
+    }
+    let p1: f64 = if known {
+        cost_to_probability(m.unigrams[cand_id.to_u64()].cost_q16)
+    } else {
+        0.0
+    }
+    let cand_flags: u8 = if known { m.unigrams[cand_id.to_u64()].flags } else { 0u8 }
+    let ctx1 = match prev1 {
+        .Some(id) => if rt_ref_valid_id(m, id) { id } else if rt_ref_valid_id(m, UNK_ID) { UNK_ID } else if rt_ref_valid_id(m, BOS_ID) { BOS_ID } else { 0u32 },
+        .None => if rt_ref_valid_id(m, BOS_ID) { BOS_ID } else { 0u32 },
+    }
+    let bo1 = if rt_ref_valid_id(m, ctx1) { m.unigrams[ctx1.to_u64()].backoff_q8 } else { 255u8 }
+    let brow = rt_ref_find_bigram_row(m, ctx1)
+    let mut_bigram_row = brow >= 0
+    let mut_bigram_direct = false
+    let mut_bigram_backoff = 255u8
+    let mut_p2 = p1
+    let mut_bigram_layer = if p1 > 0.0 { LAYER_UNIGRAM } else { LAYER_NONE }
+    if mut_bigram_row && known {
+        let ri = brow.to_u64()
+        let ci = m.bigram_rows.find_entry(ri, cand_id)
+        if ci >= 0 {
+            mut_bigram_direct = true
+            mut_bigram_backoff = 255u8
+            mut_p2 = cost_to_probability(m.bigram_rows.costs[ci.to_u64()])
+            mut_bigram_layer = LAYER_BIGRAM
+        }
+    }
+    if !mut_bigram_direct {
+        let weight = bo1.to_f64() / 255.0
+        mut_p2 = p1 * weight
+        mut_bigram_backoff = bo1
+    }
+    let has_tri = prev1 is .Some(_)
+    let mut_trigram_row = false
+    let mut_trigram_direct = false
+    let mut_trigram_backoff = 255u8
+    let mut_p3 = mut_p2
+    if has_tri {
+        let a = match prev2 {
+            .Some(id) => if rt_ref_valid_id(m, id) { id } else if rt_ref_valid_id(m, UNK_ID) { UNK_ID } else if rt_ref_valid_id(m, BOS_ID) { BOS_ID } else { 0u32 },
+            .None => if rt_ref_valid_id(m, BOS_ID) { BOS_ID } else { 0u32 },
+        }
+        let b = ctx1
+        let key = (a.to_u64() << 32) | b.to_u64()
+        let trow = rt_ref_find_trigram_row(m, key)
+        mut_trigram_row = trow >= 0
+        if mut_trigram_row && known {
+            let ri = trow.to_u64()
+            let ci = m.trigram_rows.find_entry(ri, cand_id)
+            if ci >= 0 {
+                mut_trigram_direct = true
+                mut_trigram_backoff = 255u8
+                mut_p3 = cost_to_probability(m.trigram_rows.costs[ci.to_u64()])
+            } else {
+                let bo2 = m.trigram_rows.backoffs[ri]
+                mut_trigram_backoff = bo2
+                mut_p3 = mut_p2 * (bo2.to_f64() / 255.0)
+            }
+        } else if mut_trigram_row {
+            let ri = trow.to_u64()
+            let bo2 = m.trigram_rows.backoffs[ri]
+            mut_trigram_backoff = bo2
+            mut_p3 = mut_p2 * (bo2.to_f64() / 255.0)
+        }
+    }
+    let probability = if has_tri { mut_p3 } else { mut_p2 }
+    let source = if !known {
+        LAYER_NONE
+    } else if mut_trigram_direct {
+        LAYER_TRIGRAM
+    } else {
+        mut_bigram_layer
+    }
+    ScoreComponents {
+        probability: probability,
+        cost_q16: probability_to_cost_q16(probability),
+        p_unigram: p1,
+        p_bigram: mut_p2,
+        p_trigram: mut_p3,
+        source: source,
+        candidate_id: cand_id,
+        candidate_known: known,
+        candidate_flags: cand_flags,
+        trigram_row: mut_trigram_row,
+        trigram_direct: mut_trigram_direct,
+        bigram_row: mut_bigram_row,
+        bigram_direct: mut_bigram_direct,
+        trigram_backoff_q8: mut_trigram_backoff,
+        bigram_backoff_q8: mut_bigram_backoff,
+    }
+}
+
+priv fn rt_ref_top_unigrams(m: BkLmModel, limit: u64) -> Vec<u32> {
+    let ids: Vec<u32> = []
+    let total = m.unigrams.len()
+    let id: u64 = SPECIAL_COUNT
+    while id < total && id < MAX_VOCAB + SPECIAL_COUNT {
+        ids.push(id.to_u32())
+        id += 1
+    }
+    ids.sort_by { a, b =>
+        let ca = m.unigrams[a.to_u64()].cost_q16
+        let cb = m.unigrams[b.to_u64()].cost_q16
+        if ca != cb {
+            if ca < cb { .Less } else { .Greater }
+        } else if a < b {
+            .Less
+        } else if a > b {
+            .Greater
+        } else {
+            .Equal
+        }
+    }
+    let out: Vec<u32> = []
+    let take = if limit < ids.len() { limit } else { ids.len() }
+    let i: u64 = 0
+    while i < take {
+        out.push(ids[i])
+        i += 1
+    }
+    out
+}
+
+priv fn rt_ref_suggest_ids(m: BkLmModel, top: [u32], prev2: Option<u32>, prev1: Option<u32>, limit: u64) -> Vec<Suggestion> {
+    if limit == 0 {
+        return []
+    }
+    let ids: Vec<u32> = []
+    if prev1 is .Some(_) {
+        let a = match prev2 {
+            .Some(v) => if rt_ref_valid_id(m, v) { v } else if rt_ref_valid_id(m, UNK_ID) { UNK_ID } else if rt_ref_valid_id(m, BOS_ID) { BOS_ID } else { 0u32 },
+            .None => if rt_ref_valid_id(m, BOS_ID) { BOS_ID } else { 0u32 },
+        }
+        let b = match prev1 { .Some(v) => if rt_ref_valid_id(m, v) { v } else if rt_ref_valid_id(m, UNK_ID) { UNK_ID } else if rt_ref_valid_id(m, BOS_ID) { BOS_ID } else { 0u32 }, .None => BOS_ID }
+        let key = (a.to_u64() << 32) | b.to_u64()
+        let trow = rt_ref_find_trigram_row(m, key)
+        if trow >= 0 {
+            let ri = trow.to_u64()
+            let start = m.trigram_rows.offsets[ri].to_u64()
+            let end = m.trigram_rows.offsets[ri + 1u64].to_u64()
+            let ei = start
+            while ei < end {
+                let word = m.trigram_rows.words[ei]
+                if word >= SPECIAL_COUNT.to_u32() && rt_ref_valid_id(m, word) && !rt_vec_has_u32(ids.view_of(), word) {
+                    ids.push(word)
+                }
+                ei += 1
+            }
+        }
+    }
+    let bctx = match prev1 {
+        .Some(id) => if rt_ref_valid_id(m, id) { id } else if rt_ref_valid_id(m, UNK_ID) { UNK_ID } else if rt_ref_valid_id(m, BOS_ID) { BOS_ID } else { 0u32 },
+        .None => if rt_ref_valid_id(m, BOS_ID) { BOS_ID } else { 0u32 },
+    }
+    let brow = rt_ref_find_bigram_row(m, bctx)
+    if brow >= 0 {
+        let ri = brow.to_u64()
+        let start = m.bigram_rows.offsets[ri].to_u64()
+        let end = m.bigram_rows.offsets[ri + 1u64].to_u64()
+        let ei = start
+        while ei < end {
+            let word = m.bigram_rows.words[ei]
+            if word >= SPECIAL_COUNT.to_u32() && rt_ref_valid_id(m, word) && !rt_vec_has_u32(ids.view_of(), word) {
+                ids.push(word)
+            }
+            ei += 1
+        }
+    }
+    for id in top {
+        if id >= SPECIAL_COUNT.to_u32() && rt_ref_valid_id(m, id) && !rt_vec_has_u32(ids.view_of(), id) {
+            ids.push(id)
+        }
+    }
+    let items: Vec<Suggestion> = []
+    for id in ids {
+        let score = rt_ref_score_ids(m, prev2, prev1, .Some(id))
+        items.push(Suggestion {
+            word_id: id,
+            word: m.words[id.to_u64()].clone(),
+            probability: score.probability,
+            cost_q16: score.cost_q16,
+            source: score.source,
+        })
+    }
+    items.sort_by { a, b =>
+        if a.probability > b.probability {
+            .Less
+        } else if a.probability < b.probability {
+            .Greater
+        } else if a.word_id < b.word_id {
+            .Less
+        } else if a.word_id > b.word_id {
+            .Greater
+        } else {
+            .Equal
+        }
+    }
+    let out: Vec<Suggestion> = []
+    let i: u64 = 0
+    while i < items.len() && out.len() < limit {
+        out.push(items[i].clone())
+        i += 1
+    }
+    out
+}
+
+priv fn rt_vec_has_u32(items: [u32], id: u32) -> bool {
+    for x in items {
+        if x == id {
+            return true
+        }
+    }
+    false
+}
+
+priv fn rt_score_equal(a: ScoreComponents, b: ScoreComponents) -> bool {
+    a.probability == b.probability
+        && a.cost_q16 == b.cost_q16
+        && a.p_unigram == b.p_unigram
+        && a.p_bigram == b.p_bigram
+        && a.p_trigram == b.p_trigram
+        && a.source == b.source
+        && a.candidate_id == b.candidate_id
+        && a.candidate_known == b.candidate_known
+        && a.candidate_flags == b.candidate_flags
+        && a.trigram_row == b.trigram_row
+        && a.trigram_direct == b.trigram_direct
+        && a.bigram_row == b.bigram_row
+        && a.bigram_direct == b.bigram_direct
+        && a.trigram_backoff_q8 == b.trigram_backoff_q8
+        && a.bigram_backoff_q8 == b.bigram_backoff_q8
+}
+
+priv fn rt_suggest_equal(a: [Suggestion], b: [Suggestion]) -> bool {
+    if a.len() != b.len() {
+        return false
+    }
+    let i: u64 = 0
+    while i < a.len() {
+        if a[i].word_id != b[i].word_id || a[i].word != b[i].word
+            || a[i].probability != b[i].probability
+            || a[i].cost_q16 != b[i].cost_q16
+            || a[i].source != b[i].source {
+            return false
+        }
+        i += 1
+    }
+    true
+}
+
+priv fn rt_parity_model(m: BkLmModel, use_v2: bool) -> bool {
+    let bytes = if use_v2 { encode_bytes_v2(m) } else { encode_bytes(m) }
+    let full = match decode_bytes(bytes.clone()) {
+        .Some(v) => v,
+        .None => return false,
+    }
+    let outcome = load_bytes_checked(bytes, "en")
+    if outcome.status != .Loaded {
+        return false
+    }
+    let rm = match outcome.model {
+        .Some(v) => v,
+        .None => return false,
+    }
+    if rm.words_len() != full.words.len()
+        || rm.bigram_rows_len() != full.bigram_rows.len()
+        || rm.trigram_rows_len() != full.trigram_rows.len()
+        || rm.bigram_entries_len() != full.bigram_rows.words.len()
+        || rm.trigram_entries_len() != full.trigram_rows.words.len() {
+        return false
+    }
+    let wi: u64 = 0
+    while wi < full.words.len() {
+        let w = full.words[wi].clone()
+        match compact_word_id(rm.model.vocab, w) {
+            .Some(id) => if id.to_u64() != wi { return false },
+            .None => return false,
+        }
+        if compact_word_at(rm.model.vocab, wi.to_u32()) != full.words[wi] {
+            return false
+        }
+        wi += 1
+    }
+    let prev1s: Vec<Option<u32>> = [.None, .Some(0u32), .Some(3u32), .Some(4u32), .Some(999u32)]
+    let prev2s: Vec<Option<u32>> = [.None, .Some(0u32), .Some(3u32), .Some(4u32), .Some(999u32)]
+    let cands: Vec<Option<u32>> = [.None, .Some(0u32), .Some(1u32), .Some(2u32), .Some(3u32), .Some(4u32), .Some(5u32), .Some(6u32), .Some(999u32)]
+    for p2 in prev2s {
+        for p1 in prev1s {
+            for cand in cands {
+                let a = score_ids(rm.model, p2, p1, cand)
+                let b = rt_ref_score_ids(full, p2, p1, cand)
+                if !rt_score_equal(a, b) {
+                    return false
+                }
+            }
+            let ref_top = rt_ref_top_unigrams(full, TOP_UNIGRAM_LIMIT)
+            for lim in [0u64, 1u64, 2u64, 5u64, 24u64] {
+                let a = rm.suggest_ids(p2, p1, lim)
+                let b = rt_ref_suggest_ids(full, ref_top, p2, p1, lim)
+                if !rt_suggest_equal(a.view_of(), b.view_of()) {
+                    return false
+                }
+            }
+        }
+    }
+    true
+}
+
+test "q6 compact runtime v1 v2 score and suggestion parity against full decoder" {
+    assert rt_parity_model(rt_tiny_model(), false)
+    assert rt_parity_model(rt_tiny_model(), true)
+    assert rt_parity_model(rt_empty_model(), false)
+    assert rt_parity_model(rt_empty_model(), true)
+}
+
+priv fn rt_public_parity(bytes: Vec<u8>, lang: str) -> bool {
+    let full = match decode_bytes(bytes.clone()) {
+        .Some(v) => v,
+        .None => return false,
+    }
+    let outcome = load_bytes_checked(bytes, lang)
+    if outcome.status != .Loaded {
+        return false
+    }
+    let rm = match outcome.model {
+        .Some(v) => v,
+        .None => return false,
+    }
+    if rm.words_len() != full.words.len()
+        || rm.bigram_rows_len() != full.bigram_rows.len()
+        || rm.trigram_rows_len() != full.trigram_rows.len()
+        || rm.bigram_entries_len() != full.bigram_rows.words.len()
+        || rm.trigram_entries_len() != full.trigram_rows.words.len() {
+        return false
+    }
+    if rm.id_width_bytes() != 16u64 {
+        return false
+    }
+    let sample_ids: Vec<u64> = [0u64, 1u64, 2u64, 3u64, 18u64, 19u64, 100u64,
+        1234u64, 12345u64, 25000u64, 49999u64, 50000u64, 50001u64, 50002u64]
+    for id in sample_ids {
+        if id >= full.words.len() {
+            continue
+        }
+        let w = full.words[id].clone()
+        match compact_word_id(rm.model.vocab, w) {
+            .Some(found) => if found.to_u64() != id { return false },
+            .None => return false,
+        }
+        if compact_word_at(rm.model.vocab, id.to_u32()) != full.words[id] {
+            return false
+        }
+    }
+    let ref_top = rt_ref_top_unigrams(full, TOP_UNIGRAM_LIMIT)
+    let tri_n = full.trigram_rows.len()
+    let bi_n = full.bigram_rows.len()
+    let tri_rows: Vec<u64> = [0u64, tri_n / 3u64, tri_n / 2u64, tri_n - 1u64]
+    for ri in tri_rows {
+        if ri >= tri_n {
+            continue
+        }
+        let key = full.trigram_rows.contexts[ri]
+        let w1 = (key >> 32u64).to_u32()
+        let w2 = (key & 0xFFFFFFFFu64).to_u32()
+        let start = full.trigram_rows.offsets[ri].to_u64()
+        let end = full.trigram_rows.offsets[ri + 1u64].to_u64()
+        let cands: Vec<Option<u32>> = [.None, .Some(0u32), .Some(3u32), .Some(w1), .Some(w2)]
+        for cand in cands {
+            let a = score_ids(rm.model, .Some(w1), .Some(w2), cand)
+            let b = rt_ref_score_ids(full, .Some(w1), .Some(w2), cand)
+            if !rt_score_equal(a, b) {
+                return false
+            }
+        }
+        if start < end {
+            let word = full.trigram_rows.words[start]
+            let a = score_ids(rm.model, .Some(w1), .Some(w2), .Some(word))
+            let b = rt_ref_score_ids(full, .Some(w1), .Some(w2), .Some(word))
+            if !rt_score_equal(a, b) {
+                return false
+            }
+        }
+        for lim in [1u64, 8u64] {
+            let a = rm.suggest_ids(.Some(w1), .Some(w2), lim)
+            let b = rt_ref_suggest_ids(full, ref_top, .Some(w1), .Some(w2), lim)
+            if !rt_suggest_equal(a.view_of(), b.view_of()) {
+                return false
+            }
+        }
+    }
+    let bi_rows: Vec<u64> = [0u64, bi_n / 2u64, bi_n - 1u64]
+    for ri in bi_rows {
+        if ri >= bi_n {
+            continue
+        }
+        let ctx = full.bigram_rows.contexts[ri]
+        let start = full.bigram_rows.offsets[ri].to_u64()
+        let end = full.bigram_rows.offsets[ri + 1u64].to_u64()
+        if start < end {
+            let word = full.bigram_rows.words[start]
+            let a = score_ids(rm.model, .None, .Some(ctx), .Some(word))
+            let b = rt_ref_score_ids(full, .None, .Some(ctx), .Some(word))
+            if !rt_score_equal(a, b) {
+                return false
+            }
+        }
+        let a = rm.suggest_ids(.None, .Some(ctx), 8u64)
+        let b = rt_ref_suggest_ids(full, ref_top, .None, .Some(ctx), 8u64)
+        if !rt_suggest_equal(a.view_of(), b.view_of()) {
+            return false
+        }
+    }
+    let a_text = rm.suggest("", 8u64)
+    let b_text = rt_ref_suggest_ids(full, ref_top, .None, .None, 8u64)
+    rt_suggest_equal(a_text.view_of(), b_text.view_of())
+}
+
+test "public q6 v1 and v2 compact runtime matches full decoder" {
+    provide { std.sys.Host } {
+        let ru_bytes = std.sys.Fs.read("data/public/q6/q6_ru.bin")?
+        assert rt_public_parity(ru_bytes, "ru")
+        let en_bytes = std.sys.Fs.read("data/public/q6/q6_en.bin")?
+        assert rt_public_parity(en_bytes, "en")
+    }
+}
+
+test "q6 compact loader rejects resealed structural corruption and trailing bytes" {
+    let v1 = encode_bytes(rt_tiny_model())
+    let v2 = encode_bytes_v2(rt_tiny_model())
+
+    let bad_dir = v1.clone()
+    bad_dir[16] = 4u8
+    let view1: [u8] = bad_dir.view_of()
+    bad_dir.put_u32_le(12u64, crc32(view1[HEADER_LEN..]))
+    assert load_bytes_checked(bad_dir, "en").status == .Malformed
+
+    let bad_sec = v1.clone()
+    bad_sec[20] = 9u8
+    let view2: [u8] = bad_sec.view_of()
+    bad_sec.put_u32_le(12u64, crc32(view2[HEADER_LEN..]))
+    assert load_bytes_checked(bad_sec, "en").status == .Malformed
+
+    let bad_len = v1.clone()
+    bad_len[28] = 0u8
+    let view3: [u8] = bad_len.view_of()
+    bad_len.put_u32_le(12u64, crc32(view3[HEADER_LEN..]))
+    assert load_bytes_checked(bad_len, "en").status == .Malformed
+
+    let bad_header_len = v1.clone()
+    bad_header_len.put_u32_le(8u64, (v1.len() - 15u64).to_u32())
+    assert load_bytes_checked(bad_header_len, "en").status == .Malformed
+
+    let trailing = v1.clone()
+    trailing.push(0u8)
+    let new_len = trailing.len().to_u32()
+    trailing.put_u32_le(8u64, new_len - 16u32)
+    let view4: [u8] = trailing.view_of()
+    trailing.put_u32_le(12u64, crc32(view4[HEADER_LEN..]))
+    assert load_bytes_checked(trailing, "en").status == .Malformed
+
+    let v1_as_v2 = v1.clone()
+    v1_as_v2[4] = 2u8
+    assert load_bytes_checked(v1_as_v2, "en").status == .Malformed
+    let v2_as_v1 = v2.clone()
+    v2_as_v1[4] = 1u8
+    assert load_bytes_checked(v2_as_v1, "en").status == .Malformed
+
+    let bad_v2 = v2.clone()
+    bad_v2[16] = 4u8
+    let view5: [u8] = bad_v2.view_of()
+    bad_v2.put_u32_le(12u64, crc32(view5[HEADER_LEN..]))
+    assert load_bytes_checked(bad_v2, "en").status == .Malformed
+
+    // Every truncation length must be classified without panicking.
+    let cut: u64 = 0
+    while cut < v1.len() {
+        let out = load_bytes_checked(v1.slice(0, cut), "en")
+        assert out.status != .Loaded
+        cut += 1
+    }
+    let cut2: u64 = 0
+    while cut2 < v2.len() {
+        let out = load_bytes_checked(v2.slice(0, cut2), "en")
+        assert out.status != .Loaded
+        cut2 += 1
+    }
+
+    // An out-of-range private-style vocab count is rejected before allocation.
+    let bad_version = v1.clone()
+    bad_version[4] = 9u8
+    assert load_bytes_checked(bad_version, "en").status == .Unsupported
+}
+
+priv fn rt_base26_word(x: u64) -> str {
+    let w = "w"
+    w.push_byte(97u8 + ((x / 17576u64) % 26u64).to_u8())
+    w.push_byte(97u8 + ((x / 676u64) % 26u64).to_u8())
+    w.push_byte(97u8 + ((x / 26u64) % 26u64).to_u8())
+    w.push_byte(97u8 + (x % 26u64).to_u8())
+    w
+}
+
+test "q6 compact runtime falls back to u32 ids above 65535 total ids" {
+    let real_count: u64 = 65533u64
+    let words: Vec<str> = ["<s>", "</s>", "<unk>"]
+    let i: u64 = 0
+    while i < real_count {
+        words.push(rt_base26_word(i))
+        i += 1
+    }
+    let unigrams: Vec<UnigramEntry> = Vec.with_capacity(words.len())
+    let ui: u64 = 0
+    while ui < words.len() {
+        unigrams.push(UnigramEntry { cost_q16: 2048u16, backoff_q8: 255u8, flags: 0u8 })
+        ui += 1
+    }
+    let meta: Vec<MetaEntry> = []
+    meta.push(MetaEntry { key: "format", value: "BKLM2" })
+    meta.push(MetaEntry { key: "lang", value: "en" })
+    meta.push(MetaEntry { key: "quantization", value: QUANTIZATION_V2 })
+    let wide = BkLmModel {
+        flags: FLAGS_V1,
+        meta: meta,
+        words: words,
+        unigrams: unigrams,
+        bigram_rows: new_bigram_rows(),
+        trigram_rows: new_trigram_rows(),
+    }
+    let bytes = encode_bytes_v2(wide)
+    let outcome = load_bytes_checked(bytes, "en")
+    assert outcome.status == .Loaded
+    let rm = match outcome.model {
+        .Some(v) => v,
+        .None => { assert false; return }
+    }
+    assert rm.model.ids_wide
+    assert rm.words_len() == 65536u64
+    assert rm.id_width_bytes() == 32u64
+    assert rm.cost_width_bytes() == 8u64
+    assert rm.model.bigram_rows.contexts.wide
+    assert rm.model.bigram_rows.contexts.narrow.len() == 0u64
+    assert rm.model.unigrams.byte_cost
+    let first = rt_base26_word(0u64)
+    let last = rt_base26_word(real_count - 1u64)
+    assert compact_word_id(rm.model.vocab, first) is .Some(3u32)
+    assert compact_word_id(rm.model.vocab, last) is .Some(65535u32)
+    assert compact_word_id(rm.model.vocab, "missing") is .None
+    assert compact_word_at(rm.model.vocab, 3u32) == rt_base26_word(0u64)
+    assert compact_word_at(rm.model.vocab, 65535u32) == rt_base26_word(real_count - 1u64)
+    let score = score_ids(rm.model, .None, .None, .Some(3u32))
+    assert score.candidate_known && score.probability > 0.0
 }

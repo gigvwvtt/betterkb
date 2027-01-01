@@ -335,9 +335,9 @@ fn q6_experiment_eval_line(variant_name: str, split: str, model_path: str, lang:
         .None => return .None,
     }
     let bytes = outcome.bytes
-    let words = rm.model.words.len()
-    let bigram_rows = rm.model.bigram_rows.len()
-    let trigram_rows = rm.model.trigram_rows.len()
+    let words = rm.words_len()
+    let bigram_rows = rm.bigram_rows_len()
+    let trigram_rows = rm.trigram_rows_len()
     let e0 = std.perf.now_ns()
     let result = kb.eval.evaluate_q6_corpus(rm, lang, corpus_text, sample_mod, limit, 0)
     let e1 = std.perf.now_ns()

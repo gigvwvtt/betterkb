@@ -374,12 +374,64 @@ priv fn read_text_checked(path: str) -> Option<str> needs { std.sys.Fs } {
 priv fn q6_counts(k: Keyboard, lang: kb.lang.Lang) -> (u64, u64, u64, u64) {
     match lang {
         .Ru => match k.q6_ru {
-            .Some(m) => (m.bytes, m.model.words.len(), m.model.bigram_rows.len(), m.model.trigram_rows.len()),
+            .Some(m) => (m.bytes, m.words_len(), m.bigram_rows_len(), m.trigram_rows_len()),
             .None => (0u64, 0u64, 0u64, 0u64),
         },
         .En => match k.q6_en {
-            .Some(m) => (m.bytes, m.model.words.len(), m.model.bigram_rows.len(), m.model.trigram_rows.len()),
+            .Some(m) => (m.bytes, m.words_len(), m.bigram_rows_len(), m.trigram_rows_len()),
             .None => (0u64, 0u64, 0u64, 0u64),
+        },
+    }
+}
+
+priv fn q6_memory_for(k: Keyboard, lang: kb.lang.Lang) -> kb.context_lm.ContextModelMemory {
+    match lang {
+        .Ru => match k.q6_ru {
+            .Some(m) => m.memory_bytes(),
+            .None => kb.context_lm.empty_model_memory(),
+        },
+        .En => match k.q6_en {
+            .Some(m) => m.memory_bytes(),
+            .None => kb.context_lm.empty_model_memory(),
+        },
+    }
+}
+
+priv fn q6_id_width(k: Keyboard, lang: kb.lang.Lang) -> u64 {
+    match lang {
+        .Ru => match k.q6_ru {
+            .Some(m) => m.id_width_bytes(),
+            .None => 0u64,
+        },
+        .En => match k.q6_en {
+            .Some(m) => m.id_width_bytes(),
+            .None => 0u64,
+        },
+    }
+}
+
+priv fn q6_cost_width(k: Keyboard, lang: kb.lang.Lang) -> u64 {
+    match lang {
+        .Ru => match k.q6_ru {
+            .Some(m) => m.cost_width_bytes(),
+            .None => 0u64,
+        },
+        .En => match k.q6_en {
+            .Some(m) => m.cost_width_bytes(),
+            .None => 0u64,
+        },
+    }
+}
+
+priv fn q6_vocab_restarts(k: Keyboard, lang: kb.lang.Lang) -> u64 {
+    match lang {
+        .Ru => match k.q6_ru {
+            .Some(m) => m.vocab_restarts(),
+            .None => 0u64,
+        },
+        .En => match k.q6_en {
+            .Some(m) => m.vocab_restarts(),
+            .None => 0u64,
         },
     }
 }
@@ -413,6 +465,9 @@ pub fn ensure_q6(mut k: Keyboard, lang: kb.lang.Lang) -> bool needs { std.sys.Fs
                 kb.logging.uint("words", 0u64),
                 kb.logging.uint("bigram_rows", 0u64),
                 kb.logging.uint("trigram_rows", 0u64),
+                kb.logging.uint("id_width", 0u64),
+                kb.logging.uint("cost_width", 0u64),
+                kb.logging.uint("vocab_restarts", 0u64),
                 kb.logging.uint("elapsed_us", 0u64),
             ])
         }
@@ -441,7 +496,8 @@ pub fn ensure_q6(mut k: Keyboard, lang: kb.lang.Lang) -> bool needs { std.sys.Fs
         kb.logging.Log.metrics_observe(mut k.log, "context_lm.model_bytes", bytes)
     }
     if kb.logging.Log.wants(k.log, .Debug) {
-        let retained = if loaded { q6_retained_bytes(k, lang) } else { 0u64 }
+        let mem = q6_memory_for(k, lang)
+        let retained = if loaded { mem.total_bytes } else { 0u64 }
         log_event(mut k, .Debug, "context_lm", "q6.load", [
             kb.logging.text("lang", lang_s.clone()),
             kb.logging.text("path", path),
@@ -450,9 +506,16 @@ pub fn ensure_q6(mut k: Keyboard, lang: kb.lang.Lang) -> bool needs { std.sys.Fs
             kb.logging.text("result", kb.context_lm.status_name(status)),
             kb.logging.uint("bytes", bytes),
             kb.logging.uint("retained_bytes", retained),
+            kb.logging.uint("vocab_bytes", mem.vocabulary_bytes),
+            kb.logging.uint("unigram_bytes", mem.unigram_bytes),
+            kb.logging.uint("bigram_bytes", mem.bigram_bytes),
+            kb.logging.uint("trigram_bytes", mem.trigram_bytes),
             kb.logging.uint("words", counts.1),
             kb.logging.uint("bigram_rows", counts.2),
             kb.logging.uint("trigram_rows", counts.3),
+            kb.logging.uint("id_width", q6_id_width(k, lang)),
+            kb.logging.uint("cost_width", q6_cost_width(k, lang)),
+            kb.logging.uint("vocab_restarts", q6_vocab_restarts(k, lang)),
             kb.logging.uint("elapsed_us", elapsed / 1000),
         ])
     }
@@ -496,6 +559,9 @@ pub fn log_context_model_state(mut k: Keyboard, lang: kb.lang.Lang) {
         kb.logging.uint("words", counts.1),
         kb.logging.uint("bigram_rows", counts.2),
         kb.logging.uint("trigram_rows", counts.3),
+        kb.logging.uint("id_width", q6_id_width(k, lang)),
+        kb.logging.uint("cost_width", q6_cost_width(k, lang)),
+        kb.logging.uint("vocab_restarts", q6_vocab_restarts(k, lang)),
     ])
 }
 
@@ -543,16 +609,7 @@ priv fn unload_dict(mut k: Keyboard, lang: kb.lang.Lang) {
 }
 
 priv fn q6_retained_bytes(k: Keyboard, lang: kb.lang.Lang) -> u64 {
-    match lang {
-        .Ru => match k.q6_ru {
-            .Some(m) => kb.context_lm.RuntimeModel.memory_bytes(m).total_bytes,
-            .None => 0u64,
-        },
-        .En => match k.q6_en {
-            .Some(m) => kb.context_lm.RuntimeModel.memory_bytes(m).total_bytes,
-            .None => 0u64,
-        },
-    }
+    q6_memory_for(k, lang).total_bytes
 }
 
 priv fn dict_retained_bytes(k: Keyboard, lang: kb.lang.Lang) -> u64 {
