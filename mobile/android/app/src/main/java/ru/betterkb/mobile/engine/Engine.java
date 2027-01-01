@@ -1,5 +1,6 @@
 package ru.betterkb.mobile.engine;
 
+import android.content.Context;
 import android.graphics.Color;
 import android.os.Handler;
 import android.os.Looper;
@@ -121,7 +122,9 @@ public final class Engine implements AutoCloseable {
         public boolean floating = false;
     }
 
-    private final NativeEngine nativeEngine;
+    private volatile NativeEngine nativeEngine;
+    private final String dataDir;
+    private final Context appContext;
     private final EngineState state = new EngineState();
     private TuningCatalog tuningCatalogCache;
     private final EngineStateFile stateFile;
@@ -167,6 +170,13 @@ public final class Engine implements AutoCloseable {
     private final Runnable candidateTask;
 
     public Engine(String dataDir, String language) {
+        this(dataDir, language, null);
+    }
+
+    Engine(String dataDir, String language, Context context) {
+        this.dataDir = dataDir;
+        Context app = context == null ? null : context.getApplicationContext();
+        this.appContext = app != null ? app : context;
         stateFile = new EngineStateFile(new File(dataDir, "state.txt"));
         long t0 = System.nanoTime();
         nativeEngine = new NativeEngine(dataDir, language);
@@ -616,8 +626,10 @@ public final class Engine implements AutoCloseable {
             changed |= nativeEngine.setTheme(theme);
         }
         if (language != null && !language.isEmpty() && !language.equals(state.lang)) {
-            bumpInput();
-            changed |= nativeEngine.setLanguage(language);
+            if (ensureLanguageData(language, contextModelEnabled())) {
+                bumpInput();
+                changed |= nativeEngine.setLanguage(language);
+            }
         }
         if (disableAutoCaps && !Boolean.FALSE.equals(state.settings.get("autoCapsBox"))) {
             changed |= nativeEngine.setSetting("autoCapsBox", false);
@@ -785,6 +797,7 @@ public final class Engine implements AutoCloseable {
     }
 
     public boolean setLanguage(String code) {
+        if (!ensureLanguageData(code, contextModelEnabled())) return false;
         bumpInput();
         boolean r = nativeEngine.setLanguage(code);
         if (r) act();
@@ -792,6 +805,9 @@ public final class Engine implements AutoCloseable {
     }
 
     public boolean toggleLanguage() {
+        String current = state.lang == null || state.lang.isEmpty() ? "ru" : state.lang;
+        String target = "en".equalsIgnoreCase(current) ? "ru" : "en";
+        if (!ensureLanguageData(target, contextModelEnabled())) return false;
         bumpInput();
         boolean r = nativeEngine.toggleLanguage();
         if (r) act();
@@ -923,9 +939,126 @@ public final class Engine implements AutoCloseable {
     }
 
     public boolean setSetting(String key, boolean on) {
+        boolean contextToggle = "context_model".equals(key) || "contextModel".equals(key);
+        if (contextToggle && on) {
+            boolean wasOn = contextModelEnabled();
+            if (!wasOn) {
+                String active = state.lang == null || state.lang.isEmpty() ? "ru" : state.lang;
+                if (!ensureContextModelData(active)) return false;
+                if (!reopenNativeWithContextModel(active)) return false;
+                act();
+                return true;
+            }
+        }
         boolean r = nativeEngine.setSetting(key, on);
         if (r) act();
         return r;
+    }
+
+    private boolean contextModelEnabled() {
+        Boolean value = state.settings.get("context_model");
+        return value == null || value;
+    }
+
+    private boolean ensureLanguageData(String language, boolean contextModel) {
+        if (appContext == null) return true;
+        try {
+            EngineData.ensureForLanguage(appContext, EngineData.runtimeLanguage(language),
+                    contextModel);
+            return true;
+        } catch (RuntimeException ex) {
+            logDataBlocked("language");
+            return false;
+        }
+    }
+
+    private boolean ensureContextModelData(String language) {
+        if (appContext == null) return true;
+        try {
+            EngineData.ensureForContextModel(appContext, EngineData.runtimeLanguage(language));
+            return true;
+        } catch (RuntimeException ex) {
+            logDataBlocked("context_model");
+            return false;
+        }
+    }
+
+    private boolean ensureEmojiData() {
+        if (appContext == null) return true;
+        try {
+            EngineData.ensureForEmoji(appContext);
+            return true;
+        } catch (RuntimeException ex) {
+            logDataBlocked("emoji");
+            return false;
+        }
+    }
+
+    private static void logDataBlocked(String trigger) {
+        if (!DebugLog.isEnabled()) return;
+        DebugMetrics.increment("data.stage.blocked");
+        DebugLog.w("betterkb.engine", "ev=engine.data_ensure_failed trigger=" + trigger);
+    }
+
+    private boolean reopenNativeWithContextModel(String activeLanguage) {
+        long started = System.nanoTime();
+        String saved = nativeEngine.isOpen() ? nativeEngine.exportState() : null;
+        NativeEngine fresh = null;
+        try {
+            fresh = new NativeEngine(dataDir, activeLanguage);
+            if (!fresh.isOpen()) {
+                fresh.close();
+                if (DebugLog.isEnabled()) {
+                    DebugMetrics.increment("engine.reopen.failed");
+                    DebugLog.w("betterkb.engine", "ev=engine.reopen_failed reason=open_failed");
+                }
+                return false;
+            }
+            if (DebugLog.isEnabled()) fresh.setLog("debug", 1024);
+            if (!FeaturePolicy.allowAutocorrectExperiments(BuildConfig.DEBUG)) {
+                fresh.applyAutocorrectProfile(AutocorrectFeatureSettings.PROFILE_BALANCED);
+            }
+            boolean imported = saved == null || saved.isEmpty() || fresh.importState(saved);
+            if (!imported || !fresh.setSetting("context_model", true)) {
+                fresh.close();
+                if (DebugLog.isEnabled()) {
+                    DebugMetrics.increment("engine.reopen.failed");
+                    DebugLog.w("betterkb.engine", "ev=engine.reopen_failed reason=restore_failed");
+                }
+                return false;
+            }
+            refreshGate.advance();
+            NativeEngine old = nativeEngine;
+            nativeEngine = fresh;
+            fresh = null;
+            if (old != null) {
+                try {
+                    old.close();
+                } catch (RuntimeException ignored) {
+                }
+            }
+            if (DebugLog.isEnabled()) {
+                long ms = Math.max(0L, (System.nanoTime() - started) / 1_000_000L);
+                DebugMetrics.increment("engine.reopen.context_model");
+                DebugMetrics.observe("engine.reopen_ms", ms);
+                DebugLog.d(DebugLog.PERF_TAG, "engine.reopen reason=context_model active="
+                        + activeLanguage + " ms=" + ms);
+            }
+            return true;
+        } catch (Throwable ex) {
+            if (fresh != null) {
+                try {
+                    fresh.close();
+                } catch (RuntimeException ignored) {
+                }
+            }
+            if (DebugLog.isEnabled()) {
+                DebugMetrics.increment("engine.reopen.failed");
+                DebugLog.w("betterkb.engine", "ev=engine.reopen_failed reason="
+                        + ex.getClass().getSimpleName());
+            }
+            return false;
+        }
     }
 
     /** Apply one typed numeric tuning parameter; native side clamps and sanitizes. */
@@ -1091,6 +1224,7 @@ public final class Engine implements AutoCloseable {
 
     public List<String> emojiSearch(String query, int limit) {
         List<String> out = new ArrayList<>();
+        if (!ensureEmojiData()) return out;
         try {
             JSONArray arr = new JSONArray(nativeEngine.emojiSearch(query, limit));
             for (int i = 0; i < arr.length(); i++) out.add(arr.optString(i));
