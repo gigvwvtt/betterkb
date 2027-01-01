@@ -749,12 +749,15 @@ pub fn generate(sources_dir: str, repo_root: str) -> GenReport needs { std.sys.F
     ]
     let licenses: Vec<LicenseOut> = []
     for spec in license_specs {
-        let (src_file, dest_rel, desc, url) = spec
+        let src_file = spec.0.clone()
+        let dest_rel = spec.1.clone()
+        let desc = spec.2.clone()
+        let url = spec.3.clone()
         let src_path = std.path.join(sources_dir, src_file)
         let data = std.sys.Fs.read(src_path)?
         let sha = sha256_hex(data.view_of())
         let dest = std.path.join(repo_root, dest_rel)
-        std.sys.Fs.write(dest.clone(), data)?
+        std.sys.Fs.write(dest, data)?
         licenses.push(LicenseOut {
             path: dest_rel,
             description: desc,
