@@ -1,0 +1,135 @@
+namespace kb.dictionary
+
+test "lexicon arena and compact entries preserve texts and memory accounting" {
+    let text = "привет\t100\nмир\t80\nчто-то\t50\nПЛОХО\t20\n"
+    let d = load_text(.Ru, text)
+    assert d.entries.len() == 4
+    assert d.entry_text(0) == "привет"
+    assert d.entry_text(1) == "мир"
+    assert d.entry_text(2) == "что-то"
+    assert d.entry_text(3) == "плохо"
+    assert std.mem.size_of<Entry>() <= 24u64
+    let m = d.memory_bytes()
+    assert m.word_bytes >= 3u64
+    assert m.entry_bytes == d.entries.cap() * std.mem.size_of<Entry>()
+    assert m.total_bytes == m.entry_bytes + m.word_bytes + m.code_bytes
+        + m.index_bytes + m.bucket_bytes + m.eligible_bytes + m.map_bytes
+        + m.freq_bytes + m.other_bytes
+    assert d.freq_mode_name() == "weight_u8_lut"
+    assert d.spelling_of("плохо") is .Some("ПЛОХО")
+}
+
+test "flat CSR grids keep load order and dynamic user extras" {
+    let d = load_text(.Ru, "кот\t100\nкит\t90\nкотлета\t80\nкод\t70\n")
+    let base_id = d.lookup("кот") ?? 999
+    let e0 = d.entries[base_id]
+    let bi = (e0.first.to_u64() * d.n_alpha) + e0.last.to_u64()
+    assert d.buckets_len(bi) == 1
+    assert d.buckets_at(bi, 0) == base_id.to_u32()
+    let p = d.suggest_prefix("ко", 10)
+    assert p.len() >= 3
+    assert p[0] == "кот"
+    assert d.by_len_len(3) == 3
+    assert d.by_len_at(3, 0) == 0u32
+    let id = d.add_user_word("корт", USER_MANUAL_WEIGHT, .None)
+    assert d.buckets_len(bi) == 2
+    assert d.buckets_at(bi, 1) == id.to_u32()
+    let p2 = d.suggest_prefix("ко", 10)
+    assert p2[p2.len() - 1] == "корт"
+    assert d.by_len_len(4) == 1
+    assert d.by_len_at(4, 0) == id.to_u32()
+    d.remove_user_word(id, "корт", .None)
+    assert d.buckets_len(bi) == 1
+    let p3 = d.suggest_prefix("ко", 10)
+    for w in p3 {
+        assert w != "корт"
+    }
+}
+
+test "public weight LUT and raw count fallback preserve counts and costs" {
+    let w = load_text(.Ru, "по\t192\nтест\t0\n")
+    let id = w.lookup("по") ?? 999
+    let seeded = new(.Ru)
+    let parsed = parse_line(seeded, "по\t192") ?? ("", 0u64)
+    assert w.entry_count(id) == parsed.1
+    assert w.entry_cost(id) == cost_for(parsed.1)
+    assert w.entries[w.lookup("тест") ?? 999].rare
+    assert w.entry_count(w.lookup("тест") ?? 999) == 0
+
+    let raw = load_text(.Ru, "привет 123\nмир\t100\n")
+    assert raw.freq_mode_name() == "raw_counts"
+    assert raw.word_count("привет") == 123
+    let mapped = parse_line(seeded, "мир\t100") ?? ("", 0u64)
+    assert raw.word_count("мир") == mapped.1
+
+    let uid = w.add_user_word("новое", USER_MANUAL_WEIGHT, .None)
+    assert w.entry_count(uid) == USER_MANUAL_WEIGHT
+    assert w.entry_cost(uid) == cost_for(USER_MANUAL_WEIGHT)
+    w.set_entry_frequency(uid, 42, 0.5, false)
+    assert w.entry_count(uid) == 42
+    assert w.entry_cost(uid) == 0.5
+    assert w.freq_mode_name() == "weight_u8_lut"
+    w.set_entry_frequency(id, 777, 0.25, false)
+    assert w.freq_mode_name() == "raw_counts"
+    assert w.entry_count(id) == 777
+    assert w.entry_cost(id) == 0.25
+}
+
+test "compact codes use u8 normally and u16 for large custom alphabets" {
+    let d = load_text(.Ru, "привет\t100\nчто-то\t50\n")
+    assert d.code_mode_name() == "u8"
+    let id = d.lookup("что-то") ?? 999
+    let off = d.entries[id].code_off.to_u64()
+    assert d.code_at(off) < 33u64
+    assert d.code_at(off + 3) == 255u64
+    let masks = d.entry_masks(id)
+    assert masks.0 != 0 && masks.1 != 0
+    assert d.entry_mask_count(id) == std.u64.popcount(masks.0)
+
+    let star = load_text_with_alphabet(.En, "*", "hello 10\n日本語 5\n")
+    assert star.code_mode_name() == "none"
+    assert star.contains("日本語")
+
+    let cps: Vec<u32> = Vec.with_capacity(300)
+    let i: u64 = 0
+    while i < 300 {
+        cps.push(0x4E00u32 + i.to_u32())
+        i += 1
+    }
+    let big_alpha = kb.text.from_chars(cps.view_of())
+    let wchars: [u32; 2] = [cps[0], cps[1]]
+    let w0 = kb.text.from_chars(wchars)
+    let wide = load_text_with_alphabet(.En, big_alpha, "${w0} 5\n")
+    assert wide.code_mode_name() == "u16"
+    assert wide.contains(w0)
+    let wid = wide.lookup(w0) ?? 999
+    let woff = wide.entries[wid].code_off.to_u64()
+    assert wide.code_at(woff) == 0u64
+    assert wide.code_at(woff + 1) == 1u64
+}
+
+test "malformed lines are skipped while mixed input fallback remains usable" {
+    let d = load_text(.En, "hello 18446744073709551616\nworld 7\nbadline\n")
+    assert !d.contains("hello")
+    assert d.lookup("world") is .Some(0)
+    assert d.word_count("world") == 7
+    assert d.freq_mode_name() == "raw_counts"
+    let sparse = load_text(.En, "hello\t200\nworld 7\n")
+    assert sparse.freq_mode_name() == "raw_counts"
+    assert sparse.word_count("world") == 7
+    let seeded = new(.En)
+    let parsed = parse_line(seeded, "hello\t200") ?? ("", 0u64)
+    assert sparse.word_count("hello") == parsed.1
+}
+
+test "yo alias and display table uses a single folded map and restores display" {
+    let d = load_text(.Ru, "зашёл 100\nвсе 120\nвсё 110\nберет 90\nберёт 95\nёлка 80\nещё 70\n")
+    assert d.contains("зашел") && d.contains("зашёл")
+    assert d.lookup("зашел") == d.lookup("зашёл")
+    assert d.lookup("все") != d.lookup("всё")
+    let m = d.memory_bytes()
+    assert m.map_bytes > 0
+    let display = restore_yo_display(d, "еще")
+    assert display.word == "ещё" && display.rule == YO_DISPLAY_RESTORED
+    assert restore_yo_display(d, "все").rule == YO_DISPLAY_AMBIGUOUS
+}

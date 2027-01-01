@@ -1,99 +1,6 @@
 namespace kb.dictionary
 
-/// Dynamic programming distance capped at `cap`. The std helper operates on
-/// UTF-8 bytes; this fixed-buffer OSA path matches it for short strings.
-pub fn edit_distance(a: str, b: str, cap: u64) -> u64 {
-    let ab: [u8] = a
-    let bb: [u8] = b
-    edit_distance_bytes(ab, bb, cap)
-}
-
-const EDIT_BYTES_MAX: u64 = 64
-
-priv fn edit_distance_bytes(a: [u8], b: [u8], cap: u64) -> u64 {
-    let n = a.len()
-    let m = b.len()
-    if n > EDIT_BYTES_MAX || m > EDIT_BYTES_MAX {
-        return edit_distance_slow(a, b, cap)
-    }
-    let diff = if n > m { n - m } else { m - n }
-    if diff > cap {
-        return cap + 1
-    }
-    if n == 0 {
-        return if m <= cap { m } else { cap + 1 }
-    }
-    if m == 0 {
-        return if n <= cap { n } else { cap + 1 }
-    }
-    let prev2: [u16; 65] = [0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16]
-    let prev: [u16; 65] = [0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16]
-    let cur: [u16; 65] = [0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16]
-    let j0: u64 = 0
-    while j0 <= m {
-        let jv = j0.to_u16()
-        prev[j0] = jv
-        prev2[j0] = jv
-        j0 += 1
-    }
-    let i: u64 = 1
-    while i <= n {
-        let iu = i.to_u16()
-        cur[0] = iu
-        let mut_min = iu
-        let ai = a[i - 1]
-        let mut_j: u64 = 1
-        while mut_j <= m {
-            let bj = b[mut_j - 1]
-            let cost: u16 = if ai == bj { 0 } else { 1 }
-            let mut_v = prev[mut_j] + 1u16
-            let t2 = cur[mut_j - 1] + 1u16
-            if t2 < mut_v {
-                mut_v = t2
-            }
-            let t3 = prev[mut_j - 1] + cost
-            if t3 < mut_v {
-                mut_v = t3
-            }
-            if i >= 2 && mut_j >= 2 && ai == b[mut_j - 2] && a[i - 2] == bj {
-                let t4 = prev2[mut_j - 2] + 1u16
-                if t4 < mut_v {
-                    mut_v = t4
-                }
-            }
-            cur[mut_j] = mut_v
-            if mut_v < mut_min {
-                mut_min = mut_v
-            }
-            mut_j += 1
-        }
-        if mut_min.to_u64() > cap {
-            return cap + 1
-        }
-        let k: u64 = 0
-        while k <= m {
-            prev2[k] = prev[k]
-            prev[k] = cur[k]
-            k += 1
-        }
-        i += 1
-    }
-    let dist = prev[m].to_u64()
-    if dist <= cap { dist } else { cap + 1 }
-}
-
-priv fn edit_distance_slow(a: [u8], b: [u8], cap: u64) -> u64 {
-    let sa = std.text.from_utf8_slice(a) ?? ""
-    let sb = std.text.from_utf8_slice(b) ?? ""
-    match std.text.damerau_levenshtein(sa, sb, cap) {
-        .Some(v) => v,
-        .None => cap + 1,
-    }
-}
-
-priv fn starts_with_ru_yo_folded(word: str, prefix: str) -> bool {
-    let wb: [u8] = word
-    let pb: [u8] = prefix
+priv fn starts_with_ru_yo_folded(wb: [u8], pb: [u8]) -> bool {
     let wi: u64 = 0
     let pi: u64 = 0
     while pi < pb.len() {
@@ -124,11 +31,21 @@ priv fn starts_with_ru_yo_folded(word: str, prefix: str) -> bool {
     true
 }
 
-priv fn prefix_matches(d: Dict, word: str, prefix: str) -> bool {
+priv fn prefix_matches(d: Dict, word: [u8], prefix: [u8]) -> bool {
     if d.lang == .Ru {
         starts_with_ru_yo_folded(word, prefix)
     } else {
-        word.starts_with(prefix)
+        if word.len() < prefix.len() {
+            return false
+        }
+        let i: u64 = 0
+        while i < prefix.len() {
+            if word[i] != prefix[i] {
+                return false
+            }
+            i += 1
+        }
+        true
     }
 }
 
@@ -138,35 +55,42 @@ pub fn Dict.suggest_prefix(d: Dict, prefix: str, max: u64) -> Vec<str> {
     if prefix.is_empty() || max == 0 {
         return out
     }
+    let pb: [u8] = prefix
     let first = d.alpha_index(kb.text.cp_index(prefix, 0))
     if first < 0 {
-        for e in d.entries {
-            if e.count == 0 && !e.user {
-                continue
-            }
-            if prefix_matches(d, e.text, prefix) {
-                out.push(d.display_of(e.text))
-                if out.len() >= max {
-                    break
+        let i: u64 = 0
+        while i < d.entries.len() {
+            let e = d.entries[i]
+            if d.entry_count(i) != 0 || e.user {
+                if prefix_matches(d, d.entry_bytes(i), pb) {
+                    out.push(d.display_of(d.entry_text(i)))
+                    if out.len() >= max {
+                        break
+                    }
                 }
             }
+            i += 1
         }
         return out
     }
-    let ids: [u32] = if kb.text.char_count(prefix) == 1 {
-        d.by_first[first.to_u64()].view_of()
+    let use_first = kb.text.char_count(prefix) == 1
+    let bucket: u64 = if use_first {
+        first.to_u64()
     } else {
         let second = d.alpha_index(kb.text.cp_index(prefix, 1))
         if second < 0 {
             return out
         }
-        d.by_prefix2[(first.to_u64() * d.n_alpha) + second.to_u64()].view_of()
+        (first.to_u64() * d.n_alpha) + second.to_u64()
     }
+    let total = if use_first { d.by_first_len(bucket) } else { d.prefix2_len(bucket) }
     let i: u64 = 0
-    while i < ids.len() {
-        let e = d.entries[ids[i].to_u64()]
-        if (e.count != 0 || e.user) && prefix_matches(d, e.text, prefix) {
-            out.push(d.display_of(e.text))
+    while i < total {
+        let id = if use_first { d.by_first_at(bucket, i) } else { d.prefix2_at(bucket, i) }
+        let id64 = id.to_u64()
+        let e = d.entries[id64]
+        if (d.entry_count(id64) != 0 || e.user) && prefix_matches(d, d.entry_bytes(id64), pb) {
+            out.push(d.display_of(d.entry_text(id64)))
             if out.len() >= max {
                 break
             }
@@ -206,7 +130,7 @@ pub fn Dict.max_count(d: Dict) -> u64 {
     if d.entries.is_empty() {
         return 0
     }
-    d.entries[0].count
+    d.entry_count(0)
 }
 
 pub fn Dict.entry_rank_score(d: Dict, id: u64) -> f64 {
@@ -228,7 +152,7 @@ pub fn Dict.entry_log_freq(d: Dict, id: u64) -> f64 {
     if e.user {
         return 1.0
     }
-    log_freq_score(e.count, d.max_count())
+    log_freq_score(d.entry_count(id), d.max_count())
 }
 
 /// Count of the most frequent dictionary word that strictly extends `prefix`,
@@ -245,12 +169,12 @@ pub fn Dict.prefix_completion_count(d: Dict, prefix: str, min_rank: f64, min_log
         if kb.text.char_count(lw) > plen && lw.starts_with(prefix) {
             match d.lookup(lw) {
                 .Some(id) => {
-                    let e = d.entries[id]
-                    if e.count == 0 {
+                    let count = d.entry_count(id)
+                    if count == 0 {
                         return 0
                     }
                     if d.entry_rank_score(id) >= min_rank && d.entry_log_freq(id) >= min_log {
-                        return e.count
+                        return count
                     }
                     return 0
                 }
@@ -329,20 +253,26 @@ pub fn Dict.suggest_fuzzy(d: Dict, word: str, max: u64, max_dist: u64, scan_limi
         let max_symdiff = max_dist.saturating_mul(2)
         let lo = if plen > max_dist { plen - max_dist } else { 0 }
         let mut_hi = plen + max_dist
-        if mut_hi >= d.by_len.len() {
-            mut_hi = d.by_len.len() - 1
+        let by_len_n = d.by_len_count()
+        if by_len_n == 0 {
+            return []
+        }
+        if mut_hi >= by_len_n {
+            mut_hi = by_len_n - 1
         }
         let cand_ids: Vec<u32> = []
         let mut_l = lo
         while mut_l <= mut_hi {
-            let ids = d.by_len[mut_l].view_of()
+            let n = d.by_len_len(mut_l)
             let i: u64 = 0
-            while i < ids.len() {
-                let id = ids[i]
+            while i < n {
+                let id = d.by_len_at(mut_l, i)
                 if id.to_u64() <= cutoff_id.to_u64() {
-                    let e = d.entries[id.to_u64()]
-                    if e.count != 0 || e.user {
-                        let diff = std.u64.popcount(qpres ^ e.mask) + std.u64.popcount(qrep ^ e.rep_mask)
+                    let id64 = id.to_u64()
+                    let e = d.entries[id64]
+                    if d.entry_count(id64) != 0 || e.user {
+                        let masks = d.entry_masks(id64)
+                        let diff = std.u64.popcount(qpres ^ masks.0) + std.u64.popcount(qrep ^ masks.1)
                         if diff <= max_symdiff {
                             cand_ids.push(id)
                         }
@@ -358,11 +288,12 @@ pub fn Dict.suggest_fuzzy(d: Dict, word: str, max: u64, max_dist: u64, scan_limi
         while i2 < cand_ids.len() {
             let id = cand_ids[i2].to_u64()
             let e = d.entries[id]
-            if e.count != 0 || e.user {
-                let ebytes: [u8] = e.text
+            let count = d.entry_count(id)
+            if count != 0 || e.user {
+                let ebytes = d.entry_bytes(id)
                 let dist = edit_distance_bytes(wbytes, ebytes, radius_cap)
                 if dist <= max_dist {
-                    found.push((dist, e.count, d.display_of(e.text)))
+                    found.push((dist, count, d.display_of(d.entry_text(id))))
                     if found.len() >= min_found && has_400 && id.to_u32() >= threshold_400 {
                         break
                     }
@@ -385,8 +316,13 @@ fn fuzzy_collect_scan(d: Dict, word: str, max: u64, max_dist: u64, scan_limit: u
     let max_len = plen + max_dist
     let min_found = if max < 4 { max } else { max * 4 }
     let scanned: u64 = 0
-    for e in d.entries {
-        if e.count == 0 && !e.user {
+    let wbytes: [u8] = word
+    let i: u64 = 0
+    while i < d.entries.len() {
+        let e = d.entries[i]
+        let count = d.entry_count(i)
+        if count == 0 && !e.user {
+            i += 1
             continue
         }
         if scanned >= scan_limit {
@@ -394,15 +330,17 @@ fn fuzzy_collect_scan(d: Dict, word: str, max: u64, max_dist: u64, scan_limit: u
         }
         scanned += 1
         if e.len.to_u64() < min_len || e.len.to_u64() > max_len {
+            i += 1
             continue
         }
-        let dist = edit_distance(word, e.text, max_dist + 1)
+        let dist = edit_distance_bytes(wbytes, d.entry_bytes(i), max_dist + 1)
         if dist <= max_dist {
-            found.push((dist, e.count, d.display_of(e.text)))
+            found.push((dist, count, d.display_of(d.entry_text(i))))
             if found.len() >= min_found && scanned >= 400 {
                 break
             }
         }
+        i += 1
     }
     found
 }

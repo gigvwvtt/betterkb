@@ -157,24 +157,31 @@ fn ru_next_candidates(mut k: Keyboard, tb: str, cap: bool) -> Vec<str> {
     if k.ru_next.model is .None && list.len() < kb.nextword.SHOWN {
         let prev = en_prev_word(tb)
         let scan: u64 = 0
-        for e in k.ru_dict.entries {
+        let i: u64 = 0
+        while i < k.ru_dict.entries.len() {
             if list.len() >= kb.nextword.SHOWN || scan > 4000 {
                 break
             }
+            let e = k.ru_dict.entries[i]
             if e.rare || e.user {
+                i += 1
                 continue
             }
             scan += 1
-            if kb.text.char_count(e.text) < 2 {
+            if e.len.to_u64() < 2 {
+                i += 1
                 continue
             }
-            if !prev.is_empty() && kb.text.lower(e.text) == prev {
+            let text = k.ru_dict.entry_text(i)
+            if !prev.is_empty() && kb.text.lower(text) == prev {
+                i += 1
                 continue
             }
-            let c = if cap { kb.text.cap_first(e.text) } else { e.text.clone() }
+            let c = if cap { kb.text.cap_first(text) } else { text }
             if k.blocked.is_available(c, k.user_words) {
                 push_unique(mut list, c)
             }
+            i += 1
         }
     }
     list
@@ -239,24 +246,31 @@ fn en_next_candidates(mut k: Keyboard, tb: str, cap: bool) -> Vec<str> {
         add_ngram_next(k, tb, mut list, kb.en_next.SHOWN, cap)
         // unigram frequency fallback from the top of the frequency dictionary
         let mut_scan: u64 = 0
-        for e in k.en_dict.entries {
+        let i: u64 = 0
+        while i < k.en_dict.entries.len() {
             if list.len() >= 3 || mut_scan > 4000 {
                 break
             }
+            let e = k.en_dict.entries[i]
             if e.rare || e.user {
+                i += 1
                 continue
             }
             mut_scan += 1
-            if kb.text.char_count(e.text) < 2 {
+            if e.len.to_u64() < 2 {
+                i += 1
                 continue
             }
-            if kb.text.lower(e.text) == prev {
+            let text = k.en_dict.entry_text(i)
+            if kb.text.lower(text) == prev {
+                i += 1
                 continue
             }
-            let c = if cap { kb.text.cap_first(e.text) } else { e.text.clone() }
+            let c = if cap { kb.text.cap_first(text) } else { text }
             if k.blocked.is_available(c, k.user_words) {
                 push_unique(mut list, c)
             }
+            i += 1
         }
     }
     list

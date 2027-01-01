@@ -88,11 +88,12 @@ pub fn serialize(k: kb.keyboard.Keyboard) -> str {
         if !e.user {
             continue
         }
-        let sp = match k.ru_dict.spellings.lookup(e.text.clone()) {
+        let text = k.ru_dict.entry_text(id)
+        let sp = match k.ru_dict.spellings.lookup(text.clone()) {
             .Some(v) => v,
             .None => "",
         }
-        push_line(mut out, "ru_user\t${esc(e.text)}\t${e.count}\t${esc(sp)}")
+        push_line(mut out, "ru_user\t${esc(text)}\t${k.ru_dict.entry_count(id)}\t${esc(sp)}")
     }
     push_line(mut out, "en_user_begin")
     for id in k.en_dict.user_ids {
@@ -100,11 +101,12 @@ pub fn serialize(k: kb.keyboard.Keyboard) -> str {
         if !e.user {
             continue
         }
-        let sp = match k.en_dict.spellings.lookup(e.text.clone()) {
+        let text = k.en_dict.entry_text(id)
+        let sp = match k.en_dict.spellings.lookup(text.clone()) {
             .Some(v) => v,
             .None => "",
         }
-        push_line(mut out, "en_user\t${esc(e.text)}\t${e.count}\t${esc(sp)}")
+        push_line(mut out, "en_user\t${esc(text)}\t${k.en_dict.entry_count(id)}\t${esc(sp)}")
     }
     for w in k.user_words.items_view() {
         push_line(mut out, "user_word\t${esc(w)}")

@@ -1,0 +1,39 @@
+namespace kb.keyboard
+
+test "dictionary load emits compact storage and allocation debug fields" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        st.language = "ru"
+        let k = kb.keyboard.load_lazy("fixtures/mini", st)?
+        kb.keyboard.enable_log(mut k, .Debug, 2048)
+        assert kb.keyboard.switch_language(mut k, .En)
+        let log = k.log.drain_text()
+        assert log.contains("src=dictionary")
+        assert log.contains("ev=dict.load")
+        assert log.contains("lang=en")
+        assert log.contains("freq_mode=")
+        assert log.contains("code_mode=u8")
+        assert log.contains("entry_bytes=")
+        assert log.contains("word_bytes=")
+        assert log.contains("bucket_bytes=")
+        assert log.contains("freq_bytes=")
+        assert log.contains("allocs_delta=")
+        assert log.contains("heap_bytes_delta=")
+        assert log.contains("elapsed_us=")
+    }
+}
+
+test "dictionary load fallback logs stable failure reason" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        st.language = "ru"
+        let k = kb.keyboard.load_lazy("fixtures/mini", st)?
+        k.data_dir = "fixtures/mini/does-not-exist"
+        kb.keyboard.enable_log(mut k, .Debug, 2048)
+        assert !kb.keyboard.switch_language(mut k, .En)
+        let log = k.log.drain_text()
+        assert log.contains("ev=resource.load_failed")
+        assert log.contains("resource=en_frequency.txt")
+        assert log.contains("reason=io")
+    }
+}

@@ -1,0 +1,259 @@
+namespace kb.dictionary
+
+@inline
+priv fn extra_push(mut m: Map<u32, Vec<u32>>, key: u64, id: u64) {
+    let k = key.to_u32()
+    let v: Vec<u32> = match m.lookup(k) {
+        .Some(old) => old,
+        .None => Vec.new(),
+    }
+    v.push(id.to_u32())
+    m.insert(k, v)
+}
+
+priv fn extra_remove(mut m: Map<u32, Vec<u32>>, key: u64, id: u64) {
+    let k = key.to_u32()
+    match m.lookup(k) {
+        .Some(old) => {
+            let v: Vec<u32> = []
+            for x in old {
+                if x.to_u64() != id {
+                    v.push(x)
+                }
+            }
+            if v.is_empty() {
+                let _ = m.remove(k)
+            } else {
+                m.insert(k, v)
+            }
+        }
+        .None => {}
+    }
+}
+
+@inline
+priv fn base_bucket_len(off: Vec<u32>, bucket: u64) -> u64 {
+    if bucket + 1 >= off.len() {
+        return 0u64
+    }
+    off[bucket + 1].to_u64() - off[bucket].to_u64()
+}
+
+@inline
+priv fn extra_bucket_len(m: Map<u32, Vec<u32>>, bucket: u64) -> u64 {
+    match m.lookup(bucket.to_u32()) {
+        .Some(v) => v.len(),
+        .None => 0u64,
+    }
+}
+
+@inline
+priv fn base_bucket_at(off: Vec<u32>, ids: Vec<u32>, bucket: u64, index: u64) -> u32 {
+    if bucket + 1 >= off.len() {
+        return 0u32
+    }
+    let lo = off[bucket].to_u64()
+    let n = off[bucket + 1].to_u64() - lo
+    if index < n {
+        ids[lo + index]
+    } else {
+        0u32
+    }
+}
+
+@inline
+priv fn extra_bucket_at(m: Map<u32, Vec<u32>>, bucket: u64, index: u64) -> u32 {
+    match m.lookup(bucket.to_u32()) {
+        .Some(v) => if index < v.len() { v[index] } else { 0u32 },
+        .None => 0u32,
+    }
+}
+
+pub fn Dict.buckets_len(d: Dict, bucket: u64) -> u64 {
+    base_bucket_len(d.buckets_off, bucket) + extra_bucket_len(d.user_buckets, bucket)
+}
+
+pub fn Dict.buckets_at(d: Dict, bucket: u64, index: u64) -> u32 {
+    let n = base_bucket_len(d.buckets_off, bucket)
+    if index < n {
+        base_bucket_at(d.buckets_off, d.buckets_ids, bucket, index)
+    } else {
+        extra_bucket_at(d.user_buckets, bucket, index - n)
+    }
+}
+
+pub fn Dict.by_first_len(d: Dict, bucket: u64) -> u64 {
+    base_bucket_len(d.by_first_off, bucket) + extra_bucket_len(d.user_by_first, bucket)
+}
+
+pub fn Dict.by_first_at(d: Dict, bucket: u64, index: u64) -> u32 {
+    let n = base_bucket_len(d.by_first_off, bucket)
+    if index < n {
+        base_bucket_at(d.by_first_off, d.by_first_ids, bucket, index)
+    } else {
+        extra_bucket_at(d.user_by_first, bucket, index - n)
+    }
+}
+
+pub fn Dict.prefix2_len(d: Dict, bucket: u64) -> u64 {
+    base_bucket_len(d.by_prefix2_off, bucket) + extra_bucket_len(d.user_by_prefix2, bucket)
+}
+
+pub fn Dict.prefix2_at(d: Dict, bucket: u64, index: u64) -> u32 {
+    let n = base_bucket_len(d.by_prefix2_off, bucket)
+    if index < n {
+        base_bucket_at(d.by_prefix2_off, d.by_prefix2_ids, bucket, index)
+    } else {
+        extra_bucket_at(d.user_by_prefix2, bucket, index - n)
+    }
+}
+
+pub fn Dict.by_len_count(d: Dict) -> u64 {
+    d.by_len_buckets
+}
+
+pub fn Dict.by_len_len(d: Dict, bucket: u64) -> u64 {
+    base_bucket_len(d.by_len_off, bucket) + extra_bucket_len(d.user_by_len, bucket)
+}
+
+pub fn Dict.by_len_at(d: Dict, bucket: u64, index: u64) -> u32 {
+    let n = base_bucket_len(d.by_len_off, bucket)
+    if index < n {
+        base_bucket_at(d.by_len_off, d.by_len_ids, bucket, index)
+    } else {
+        extra_bucket_at(d.user_by_len, bucket, index - n)
+    }
+}
+
+priv fn second_from_entry(d: Dict, id: u64) -> i64 {
+    let e = d.entries[id]
+    if e.len < 2 {
+        return -1
+    }
+    if d.code_mode != CODE_MODE_NONE {
+        let c = d.code_at(e.code_off.to_u64() + 1)
+        if c < d.n_alpha {
+            return c.to_i64()
+        }
+        return -1
+    }
+    let s = d.entry_text(id)
+    let cp = kb.text.cp_index(s, 1)
+    d.alpha_index(cp)
+}
+
+priv fn build_csr_grid(mut d: Dict, kind: u64) {
+    let count = d.entries.len()
+    if count == 0 {
+        return
+    }
+    let buckets: u64 = if kind == 0 || kind == 2 {
+        d.n_alpha * d.n_alpha
+    } else if kind == 1 {
+        d.n_alpha
+    } else {
+        let max_len: u64 = 0
+        let i: u64 = 0
+        while i < count {
+            let l = d.entries[i].len.to_u64()
+            if l > max_len {
+                max_len = l
+            }
+            i += 1
+        }
+        max_len + 1
+    }
+    if kind == 3 {
+        d.by_len_buckets = buckets
+    }
+    let counts: Vec<u32> = Vec.filled(buckets, 0u32)
+    let i: u64 = 0
+    while i < count {
+        let e = d.entries[i]
+        if kind == 0 {
+            if e.first >= 0 && e.last >= 0 {
+                let bi = (e.first.to_u64() * d.n_alpha) + e.last.to_u64()
+                counts[bi] = counts[bi] + 1u32
+            }
+        } else if kind == 1 {
+            if e.first >= 0 {
+                counts[e.first.to_u64()] = counts[e.first.to_u64()] + 1u32
+            }
+        } else if kind == 2 {
+            if e.first >= 0 && e.len >= 2 {
+                let second = second_from_entry(d, i)
+                if second >= 0 {
+                    let bi = (e.first.to_u64() * d.n_alpha) + second.to_u64()
+                    counts[bi] = counts[bi] + 1u32
+                }
+            }
+        } else {
+            if !e.rare || e.user {
+                counts[e.len.to_u64()] = counts[e.len.to_u64()] + 1u32
+            }
+        }
+        i += 1
+    }
+    let off: Vec<u32> = Vec.with_capacity(buckets + 1)
+    let sum: u32 = 0u32
+    for c in counts {
+        off.push(sum)
+        sum += c
+    }
+    off.push(sum)
+    let ids: Vec<u32> = Vec.filled(sum.to_u64(), 0u32)
+    let i2: u64 = 0
+    while i2 < buckets {
+        counts[i2] = off[i2]
+        i2 += 1
+    }
+    let id: u64 = 0
+    while id < count {
+        let e = d.entries[id]
+        let bi: i64 = if kind == 0 {
+            if e.first >= 0 && e.last >= 0 {
+                ((e.first.to_u64() * d.n_alpha) + e.last.to_u64()).to_i64()
+            } else { -1 }
+        } else if kind == 1 {
+            if e.first >= 0 { e.first.to_i64() } else { -1 }
+        } else if kind == 2 {
+            if e.first >= 0 && e.len >= 2 {
+                let second = second_from_entry(d, id)
+                if second >= 0 {
+                    ((e.first.to_u64() * d.n_alpha) + second.to_u64()).to_i64()
+                } else { -1 }
+            } else { -1 }
+        } else {
+            if !e.rare || e.user { e.len.to_i64() } else { -1 }
+        }
+        if bi >= 0 {
+            let b = bi.to_u64()
+            let pos = counts[b].to_u64()
+            ids[pos] = id.to_u32()
+            counts[b] = counts[b] + 1u32
+        }
+        id += 1
+    }
+    if kind == 0 {
+        d.buckets_off = off
+        d.buckets_ids = ids
+    } else if kind == 1 {
+        d.by_first_off = off
+        d.by_first_ids = ids
+    } else if kind == 2 {
+        d.by_prefix2_off = off
+        d.by_prefix2_ids = ids
+    } else {
+        d.by_len_off = off
+        d.by_len_ids = ids
+    }
+}
+
+priv fn build_indexes(mut d: Dict) {
+    build_csr_grid(mut d, 0u64)
+    build_csr_grid(mut d, 1u64)
+    build_csr_grid(mut d, 2u64)
+    build_csr_grid(mut d, 3u64)
+}
+
+/// Add all valid entries from a whole "word count" text.

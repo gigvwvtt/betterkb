@@ -1,0 +1,92 @@
+namespace kb.dictionary
+
+/// Dynamic programming distance capped at `cap`. The std helper operates on
+/// UTF-8 bytes; this fixed-buffer OSA path matches it for short strings.
+pub fn edit_distance(a: str, b: str, cap: u64) -> u64 {
+    let ab: [u8] = a
+    let bb: [u8] = b
+    edit_distance_bytes(ab, bb, cap)
+}
+
+const EDIT_BYTES_MAX: u64 = 64
+
+priv fn edit_distance_bytes(a: [u8], b: [u8], cap: u64) -> u64 {
+    let n = a.len()
+    let m = b.len()
+    if n > EDIT_BYTES_MAX || m > EDIT_BYTES_MAX {
+        return edit_distance_slow(a, b, cap)
+    }
+    let diff = if n > m { n - m } else { m - n }
+    if diff > cap {
+        return cap + 1
+    }
+    if n == 0 {
+        return if m <= cap { m } else { cap + 1 }
+    }
+    if m == 0 {
+        return if n <= cap { n } else { cap + 1 }
+    }
+    let prev2: [u16; 65] = [0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16]
+    let prev: [u16; 65] = [0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16]
+    let cur: [u16; 65] = [0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16]
+    let j0: u64 = 0
+    while j0 <= m {
+        let jv = j0.to_u16()
+        prev[j0] = jv
+        prev2[j0] = jv
+        j0 += 1
+    }
+    let i: u64 = 1
+    while i <= n {
+        let iu = i.to_u16()
+        cur[0] = iu
+        let mut_min = iu
+        let ai = a[i - 1]
+        let mut_j: u64 = 1
+        while mut_j <= m {
+            let bj = b[mut_j - 1]
+            let cost: u16 = if ai == bj { 0 } else { 1 }
+            let mut_v = prev[mut_j] + 1u16
+            let t2 = cur[mut_j - 1] + 1u16
+            if t2 < mut_v {
+                mut_v = t2
+            }
+            let t3 = prev[mut_j - 1] + cost
+            if t3 < mut_v {
+                mut_v = t3
+            }
+            if i >= 2 && mut_j >= 2 && ai == b[mut_j - 2] && a[i - 2] == bj {
+                let t4 = prev2[mut_j - 2] + 1u16
+                if t4 < mut_v {
+                    mut_v = t4
+                }
+            }
+            cur[mut_j] = mut_v
+            if mut_v < mut_min {
+                mut_min = mut_v
+            }
+            mut_j += 1
+        }
+        if mut_min.to_u64() > cap {
+            return cap + 1
+        }
+        let k: u64 = 0
+        while k <= m {
+            prev2[k] = prev[k]
+            prev[k] = cur[k]
+            k += 1
+        }
+        i += 1
+    }
+    let dist = prev[m].to_u64()
+    if dist <= cap { dist } else { cap + 1 }
+}
+
+priv fn edit_distance_slow(a: [u8], b: [u8], cap: u64) -> u64 {
+    let sa = std.text.from_utf8_slice(a) ?? ""
+    let sb = std.text.from_utf8_slice(b) ?? ""
+    match std.text.damerau_levenshtein(sa, sb, cap) {
+        .Some(v) => v,
+        .None => cap + 1,
+    }
+}

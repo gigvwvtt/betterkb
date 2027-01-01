@@ -5,17 +5,20 @@ priv fn fuzzy_brute_force(d: Dict, word: str, max: u64, max_dist: u64) -> Vec<(s
     let plen = kb.text.char_count(word)
     let min_len = plen.saturating_sub(max_dist)
     let max_len = plen + max_dist
-    for e in d.entries {
-        if e.count == 0 && !e.user {
-            continue
+    let wbytes: [u8] = word
+    let i: u64 = 0
+    while i < d.entries.len() {
+        let e = d.entries[i]
+        let count = d.entry_count(i)
+        if count != 0 || e.user {
+            if e.len.to_u64() >= min_len && e.len.to_u64() <= max_len {
+                let dist = edit_distance_bytes(wbytes, d.entry_bytes(i), max_dist + 1)
+                if dist <= max_dist {
+                    found.push((dist, count, d.display_of(d.entry_text(i))))
+                }
+            }
         }
-        if e.len.to_u64() < min_len || e.len.to_u64() > max_len {
-            continue
-        }
-        let dist = edit_distance(word, e.text, max_dist + 1)
-        if dist <= max_dist {
-            found.push((dist, e.count, d.display_of(e.text)))
-        }
+        i += 1
     }
     found.sort_by { a, b =>
         if a.0 != b.0 {
@@ -164,17 +167,17 @@ test "parses frequency lines and filters alphabet/comment lines" {
     let text = "\u{feff}# comment\nя 5081568\nДжигурда 1\nчто-то 162833\nabc 10\nа 5\nв 0\nbad\n"
     let d = kb.dictionary.load_text(.Ru, text)
     assert d.entries.len() == 5
-    assert d.entries[0].text == "я"
-    assert d.entries[0].count == 5081568
+    assert d.entry_text(0) == "я"
+    assert d.entry_count(0) == 5081568
     assert !d.entries[0].rare
-    assert d.entries[1].text == "джигурда"
+    assert d.entry_text(1) == "джигурда"
     assert d.spelling_of("джигурда") is .Some("Джигурда")
-    assert d.entries[2].text == "что-то"
+    assert d.entry_text(2) == "что-то"
     assert d.contains("что-то")
-    assert d.entries[3].text == "а"
-    assert d.entries[4].text == "в"
+    assert d.entry_text(3) == "а"
+    assert d.entry_text(4) == "в"
     assert d.entries[4].rare
-    assert d.entries[4].cost == 0.325
+    assert d.entry_cost(4) == 0.325
     assert d.lookup("я") is .Some(0)
 }
 
@@ -260,10 +263,10 @@ test "entry points count unique consecutive swipe keys" {
     assert d.entries[0].points == 4
     assert d.entries[1].points == 4
     assert d.entries[2].points == 0
-    assert d.entries[0].mask_count.to_u64() == std.u64.popcount(d.entries[0].mask)
+    assert d.entry_mask_count(0) == std.u64.popcount(d.entry_mask(0))
     let mixed = kb.dictionary.load_text(.Ru, "кот 100\nпёс 0\n")
-    assert mixed.by_len[3].len() == 1
-    assert mixed.by_len[3][0] == 0
+    assert mixed.by_len_len(3) == 1
+    assert mixed.by_len_at(3, 0) == 0
 }
 
 test "user words are added and removed from buckets" {
@@ -272,10 +275,10 @@ test "user words are added and removed from buckets" {
     assert d.contains("hello")
     assert d.is_common("hello")
     assert d.entries[id].user
-    assert d.buckets[7 * 26 + 14].len() == 1
+    assert d.buckets_len(7 * 26 + 14) == 1
     d.remove_user_word(id, "hello", .None)
     assert !d.contains("hello")
-    assert d.buckets[7 * 26 + 14].len() == 0
+    assert d.buckets_len(7 * 26 + 14) == 0
 }
 
 test "prefix and fuzzy suggestions" {
@@ -352,17 +355,17 @@ test "English dictionary keeps letter-only tokens" {
 test "single-pass loader matches parse rules for trimming, order and codes" {
     let d = kb.dictionary.load_text(.Ru, "  привет 100 \n\n# comment\nчто-то 5\nПЛОХО 1\nчто--то 9\nпривет 7\n")
     assert d.entries.len() == 4
-    assert d.entries[0].text == "привет"
+    assert d.entry_text(0) == "привет"
     assert d.entries[0].order == 0
     assert d.lookup("привет") is .Some(0)
     let id = d.lookup("что-то") ?? 999
     let e = d.entries[id]
     assert e.order == 3
     assert e.len == 6
-    assert e.code_off.to_u64() + 6 <= d.codes.len()
-    assert d.codes[e.code_off.to_u64() + 3] == 65535u16
+    assert e.code_off.to_u64() + 6 <= d.codes_len()
+    assert d.code_at(e.code_off.to_u64() + 3) == 255u64
     let bad = d.lookup("плохо") ?? 999
-    assert d.entries[bad].cost == kb.dictionary.cost_for(1)
+    assert d.entry_cost(bad) == kb.dictionary.cost_for(1)
     assert d.spelling_of("плохо") is .Some("ПЛОХО")
     assert !d.contains("что--то")
 }
@@ -382,14 +385,14 @@ test "fast script path maps Russian alphabet letters to ordered codes" {
     let e = d.entries[id]
     assert e.len == 32
     for i in 0..32 {
-        assert d.codes[e.code_off.to_u64() + i] == i.to_u16()
+        assert d.code_at(e.code_off.to_u64() + i) == i.to_u64()
     }
     let yid = d.lookup("я") ?? 999
-    assert d.codes[d.entries[yid].code_off.to_u64()] == 32u16
+    assert d.code_at(d.entries[yid].code_off.to_u64()) == 32u64
     let en = kb.dictionary.load_text(.En, "abcdefghijklmnopqrstuvwxyz 1\n")
     let eid = en.lookup("abcdefghijklmnopqrstuvwxyz") ?? 999
     for i in 0..26 {
-        assert en.codes[en.entries[eid].code_off.to_u64() + i] == i.to_u16()
+        assert en.code_at(en.entries[eid].code_off.to_u64() + i) == i.to_u64()
     }
 }
 
@@ -419,15 +422,23 @@ test "russian dictionary lookup folds yo variants without duplicating entries" {
 }
 
 test "packed entry layout and dictionary memory report stay compact" {
-    assert std.mem.size_of<Entry>() <= 72u64
+    assert std.mem.size_of<Entry>() <= 24u64
     let d = kb.dictionary.load_text(.En, "hello 100\nworld 90\nkeyboard 80\n")
     let m = d.memory_bytes()
     assert m.entry_count == 3
     assert m.entry_bytes == d.entries.cap() * std.mem.size_of<Entry>()
-    assert d.entries.cap() >= 3u64 && m.entry_bytes >= 3u64 * 72u64
-    assert m.code_bytes > 0 && m.index_bytes > 0 && m.bucket_bytes > 0
-    assert m.total_bytes == m.entry_bytes + m.entry_string_bytes + m.code_bytes
-        + m.index_bytes + m.bucket_bytes + m.eligible_bytes + m.map_bytes + m.other_bytes
-    assert d.buckets[7 * 26 + 14].len() == 1
-    assert d.buckets[7 * 26 + 14][0] == 0u32
+    assert d.entries.cap() >= 3u64 && m.entry_bytes >= 3u64 * 20u64
+    assert m.word_bytes > 0 && m.code_bytes > 0 && m.index_bytes > 0
+    assert m.bucket_bytes > 0 && m.freq_bytes > 0
+    assert m.total_bytes == m.entry_bytes + m.word_bytes + m.code_bytes
+        + m.index_bytes + m.bucket_bytes + m.eligible_bytes + m.map_bytes
+        + m.freq_bytes + m.other_bytes
+    assert d.buckets_len(7 * 26 + 14) == 1
+    assert d.buckets_at(7 * 26 + 14, 0) == 0u32
+    assert d.freq_mode_name() == "raw_counts"
+    let w = kb.dictionary.load_text(.Ru, "привет\t100\nмир\t50\n")
+    assert w.freq_mode_name() == "weight_u8_lut"
+    let parsed = kb.dictionary.parse_line(kb.dictionary.new(.Ru), "привет\t100") ?? ("", 0u64)
+    assert w.entry_count(w.lookup("привет") ?? 999) == parsed.1
+    assert w.code_mode_name() == "u8"
 }

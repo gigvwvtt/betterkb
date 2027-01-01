@@ -1,0 +1,236 @@
+namespace kb.dictionary
+
+priv fn lower_word(s: str) -> str {
+    let changed = false
+    for c in s.chars() {
+        if lower_cp_fast(c) != c {
+            changed = true
+            break
+        }
+    }
+    if !changed {
+        return s.clone()
+    }
+    let out = ""
+    for c in s.chars() {
+        std.text.push_scalar(mut out, lower_cp_fast(c))
+    }
+    out
+}
+
+/// Lowercase and validate one dictionary token in a single pass. Returns
+/// (word, len, changed, first, second, last, character-set mask).
+priv fn parse_word_token(d: Dict, move raw: str) -> Option<(str, u64, bool, i64, i64, i64, u64, u64)> {
+    if d.alphabet == "*" {
+        let lc = lower_word(raw)
+        if !d.is_word_chars(lc) {
+            return .None
+        }
+        let n = kb.text.char_count(lc)
+        if n == 0 || n > 32 {
+            return .None
+        }
+        let first = d.alpha_index(kb.text.cp_index(lc, 0))
+        let second = if n >= 2 { d.alpha_index(kb.text.cp_index(lc, 1)) } else { -1 }
+        let last = d.alpha_index(kb.text.cp_index(lc, n - 1))
+        let changed = lc != raw
+        return .Some((lc, n, changed, first, second, last, 0u64, 0u64))
+    }
+    let allow_hyphen = d.lang == .Ru
+    let n: u64 = 0
+    let changed = false
+    let prev_hyphen = false
+    let letters: u64 = 0
+    let first: i64 = -1
+    let second: i64 = -1
+    let last: i64 = -1
+    let pres: u64 = 0
+    let rep: u64 = 0
+    for c in raw.chars() {
+        let lc = lower_cp_fast(c)
+        if lc != c {
+            changed = true
+        }
+        let idx: i64 = if lc == '-' {
+            if !allow_hyphen || prev_hyphen || letters == 0 {
+                return .None
+            }
+            prev_hyphen = true
+            -1
+        } else {
+            let a = alpha_index_lc(d, lc)
+            if a < 0 {
+                return .None
+            }
+            if a < 64 {
+                let bit = 1u64 << a.to_u64()
+                if (pres & bit) != 0 {
+                    rep |= bit
+                } else {
+                    pres |= bit
+                }
+            }
+            prev_hyphen = false
+            letters += 1
+            a
+        }
+        if n == 0 {
+            first = idx
+        } else if n == 1 {
+            second = idx
+        }
+        last = idx
+        n += 1
+        if n > 32 {
+            return .None
+        }
+    }
+    if prev_hyphen || letters == 0 {
+        return .None
+    }
+    if !changed {
+        return .Some((raw, n, false, first, second, last, pres, rep))
+    }
+    let out = ""
+    for c in raw.chars() {
+        std.text.push_scalar(mut out, lower_cp_fast(c))
+    }
+    .Some((out, n, true, first, second, last, pres, rep))
+}
+
+priv fn separator_index(line: view str) -> u64 {
+    let a = line.find(" ") ?? 0
+    let b = line.find("\t") ?? 0
+    if a == 0 {
+        return b
+    }
+    if b == 0 {
+        return a
+    }
+    if a < b {
+        a
+    } else {
+        b
+    }
+}
+
+priv fn separator_is_tab(line: view str, sep: u64) -> bool {
+    let b: [u8] = line
+    sep < b.len() && b[sep] == 9u8
+}
+
+priv fn logistic(x: f64) -> f64 {
+    1.0 / (1.0 + std.f64.exp(-x))
+}
+
+/// Public pack frequency files store AOSP dictionary weights 0..255 in the
+/// count column. Those weights are coarse buckets, not corpus counts, of which
+/// most words sit below the common-word gate and only the top band crosses it.
+/// Map each weight onto a synthetic count along a smooth log-count curve with
+/// two regimes:
+///
+///   log(count + 1) = tail_slope * (w - 1)
+///                  + knee_gain * (logistic((w - knee) / knee_width)
+///                                - logistic((1 - knee) / knee_width))
+///
+/// The linear tail gives sane frequency ratios in both the rare and common
+/// bands, while the logistic knee around weight 88 widens the gap across the
+/// common-word boundary so rare words keep the candidate/known-rare gates and
+/// common words such as function words do not collapse into the rare band.
+/// The curve is monotone non-decreasing, maps weight 0 to count 0, clamps
+/// weights above 255, and keeps counts near 1..11M with no float overflow.
+/// Space-separated raw count files pass through unchanged.
+priv fn public_weight_count(weight: u64) -> u64 {
+    if weight == 0 {
+        return 0
+    }
+    let w = if weight > 255 { 255 } else { weight }
+    let tail_slope = 0.04
+    let knee_gain = 6.0
+    let knee = 88.0
+    let knee_width = 4.5
+    let wf = w.to_f64()
+    let base = knee_gain * logistic((1.0 - knee) / knee_width) + tail_slope
+    let log_count = tail_slope * wf + knee_gain * logistic((wf - knee) / knee_width) - base
+    let value = std.f64.exp(log_count) - 1.0
+    let rounded = std.f64.round(value)
+    if rounded < 1.0 {
+        return 1
+    }
+    rounded.to_u64()
+}
+
+/// Parse one trimmed line into (word, count, spelling, len, first, second, last, pres, rep).
+priv fn parse_trimmed(d: Dict, s: view str) -> Option<(str, u64, Option<str>, u64, i64, i64, i64, u64, u64)> {
+    if s.is_empty() || s.starts_with("#") {
+        return .None
+    }
+    let space = separator_index(s)
+    if space == 0 {
+        return .None
+    }
+    let raw: view str = s[0..space]
+    if raw.is_empty() {
+        return .None
+    }
+    let cnt_s: view str = s[space + 1..].trim_view()
+    let raw_count = try { std.text.parse_u64(cnt_s)? } catch {
+        std.Malformed { .. } | std.Overflow { .. } => return .None,
+    }
+    let count = if separator_is_tab(s, space) {
+        public_weight_count(raw_count)
+    } else {
+        raw_count
+    }
+    match parse_word_token(d, raw.to_owned()) {
+        .Some(parsed) => {
+            let spelling: Option<str> = if parsed.2 { .Some(raw.to_owned()) } else { .None }
+            .Some((parsed.0, count, spelling, parsed.1, parsed.3, parsed.4, parsed.5, parsed.6, parsed.7))
+        }
+        .None => .None,
+    }
+}
+
+/// Parse one "word count" line. Returns None for comments, empty and invalid lines.
+pub fn parse_line(d: Dict, line: str) -> Option<(str, u64)> {
+    match parse_trimmed(d, line.trim_view()) {
+        .Some(parsed) => .Some((parsed.0, parsed.1)),
+        .None => .None,
+    }
+}
+
+
+priv fn parse_u64_view(s: view str) -> Option<u64> {
+    let b: [u8] = s
+    let n = b.len()
+    if n == 0 {
+        return .None
+    }
+    let v: u64 = 0
+    let i: u64 = 0
+    if n <= 19 {
+        while i < n {
+            let c = b[i]
+            if c < 48u8 || c > 57u8 {
+                return .None
+            }
+            v = v * 10 + (c - 48u8).to_u64()
+            i += 1
+        }
+        return .Some(v)
+    }
+    while i < n {
+        let c = b[i]
+        if c < 48u8 || c > 57u8 {
+            return .None
+        }
+        let digit = (c - 48u8).to_u64()
+        if v > (std.u64.MAX - digit) / 10 {
+            return .None
+        }
+        v = v * 10 + digit
+        i += 1
+    }
+    .Some(v)
+}
+

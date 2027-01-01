@@ -40,7 +40,7 @@ test "swipe-up dictionary toggle learns, forgets and re-learns" {
         match k.ru_dict.lookup(word) {
             .Some(id) => {
                 assert k.ru_dict.entries[id].user
-                assert k.ru_dict.entries[id].count == kb.dictionary.USER_MANUAL_WEIGHT
+                assert k.ru_dict.entry_count(id) == kb.dictionary.USER_MANUAL_WEIGHT
             }
             .None => assert false,
         }
@@ -246,7 +246,7 @@ test "swipe-up after autocorrect reverts then toggles kept typed word" {
         match k.ru_dict.lookup("веером") {
             .Some(id) => {
                 assert k.ru_dict.entries[id].user
-                assert k.ru_dict.entries[id].count == kb.dictionary.USER_MANUAL_WEIGHT
+                assert k.ru_dict.entry_count(id) == kb.dictionary.USER_MANUAL_WEIGHT
             }
             .None => assert false,
         }

@@ -46,7 +46,7 @@ fn active_yo_form(d: Dict, key: str) -> i64 {
         .Some(id) => {
             if id < d.entries.len() {
                 let e = d.entries[id]
-                if e.count > 0 || e.user {
+                if d.entry_count(id) > 0 || e.user {
                     return id.to_i64()
                 }
             }
@@ -76,7 +76,7 @@ pub fn restore_yo_display(d: Dict, word: str) -> YoDisplay {
     if has_yo(lc) {
         return YoDisplay { word: word.clone(), rule: YO_DISPLAY_ALREADY_YO }
     }
-    let exact = word_index_find(d.index, d.entries, lc.clone())
+    let exact = word_index_find(d.index, d, lc.clone())
     let form = active_yo_form(d, lc.clone())
     if exact >= 0 {
         if form >= 0 {
@@ -85,8 +85,7 @@ pub fn restore_yo_display(d: Dict, word: str) -> YoDisplay {
         return YoDisplay { word: word.clone(), rule: YO_DISPLAY_EXACT }
     }
     if form >= 0 {
-        let e = d.entries[form.to_u64()]
-        let base = e.text.clone()
+        let base = d.entry_text(form.to_u64())
         let shown = d.display_of(base.clone())
         let out = if shown != base {
             shown

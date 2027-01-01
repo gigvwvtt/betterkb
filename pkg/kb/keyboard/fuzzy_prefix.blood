@@ -250,13 +250,11 @@ priv fn fuzzy_prefix_suggest_matrix(d: kb.dictionary.Dict, mat: SpatialMatrix, w
         let bi: u64 = 0
         while bi < n {
             let bucket_index = ai * n + bi
-            if bucket_index < d.by_prefix2.len() {
-                let ids = d.by_prefix2[bucket_index].view_of()
-                if ids.len() > 0 {
-                    let cost = fuzzy_bucket_key_cost(mat, qa, qb, ai, bi)
-                    if cost <= bucket_budget {
-                        buckets.push((cost, ids[0].to_u64(), ai, bi))
-                    }
+            let bucket_n = d.prefix2_len(bucket_index)
+            if bucket_n > 0 {
+                let cost = fuzzy_bucket_key_cost(mat, qa, qb, ai, bi)
+                if cost <= bucket_budget {
+                    buckets.push((cost, d.prefix2_at(bucket_index, 0).to_u64(), ai, bi))
                 }
             }
             bi += 1
@@ -281,20 +279,23 @@ priv fn fuzzy_prefix_suggest_matrix(d: kb.dictionary.Dict, mat: SpatialMatrix, w
         let bai = b.2
         let bbi = b.3
         let bucket_index = bai * n + bbi
-        let ids = d.by_prefix2[bucket_index].view_of()
+        let bucket_n = d.prefix2_len(bucket_index)
         let is_exact = exact_ai >= 0 && exact_bi >= 0 && bai.to_i64() == exact_ai && bbi.to_i64() == exact_bi
         let bucket_cap = if is_exact { FUZZY_PREFIX_EXACT_BUCKET_CAP } else { FUZZY_PREFIX_VARIANT_BUCKET_CAP }
         let bucket_scan: u64 = 0
-        while bucket_scan < bucket_cap && bucket_scan < ids.len() && trace.scanned < FUZZY_PREFIX_SCAN_CAP {
-            let id = ids[bucket_scan]
+        while bucket_scan < bucket_cap && bucket_scan < bucket_n && trace.scanned < FUZZY_PREFIX_SCAN_CAP {
+            let id = d.prefix2_at(bucket_index, bucket_scan)
             bucket_scan += 1
             trace.scanned += 1
-            let e = d.entries[id.to_u64()]
-            if e.count == 0 && !e.user {
+            let id64 = id.to_u64()
+            let e = d.entries[id64]
+            let count = d.entry_count(id64)
+            if count == 0 && !e.user {
                 trace.pruned += 1
                 continue
             }
-            if e.text == lc {
+            let text = d.entry_text(id64)
+            if text == lc {
                 trace.pruned += 1
                 continue
             }
@@ -306,16 +307,16 @@ priv fn fuzzy_prefix_suggest_matrix(d: kb.dictionary.Dict, mat: SpatialMatrix, w
                 }
             }
             if mat.min_sub > 0 && qmask != 0 {
-                let missing = std.u64.popcount(qmask & ~e.mask)
+                let missing = std.u64.popcount(qmask & ~d.entry_mask(id64))
                 if missing * mat.min_sub > budget {
                     trace.pruned += 1
                     continue
                 }
             }
-            let cost = fuzzy_word_cost(mat, q, qlen, e.text, budget)
+            let cost = fuzzy_word_cost(mat, q, qlen, text, budget)
             if cost <= budget {
                 trace.accepted += 1
-                found.push((cost, e.count, e.text.clone()))
+                found.push((cost, count, text.clone()))
             } else {
                 trace.pruned += 1
             }

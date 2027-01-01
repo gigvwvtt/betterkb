@@ -237,24 +237,30 @@ pub fn swipe_dictionary_cases(lang: str, d: kb.dictionary.Dict, l: kb.swipe.Swip
     let short: Vec<str> = []
     let medium: Vec<str> = []
     let long: Vec<str> = []
-    for e in d.entries {
-        if e.count == 0 || e.rare || e.user {
+    let i: u64 = 0
+    while i < d.entries.len() {
+        let e = d.entries[i]
+        if d.entry_count(i) == 0 || e.rare || e.user {
+            i += 1
             continue
         }
         let elen = e.len.to_u64()
-        if elen < 3 || elen > 14 || !word_is_letters_only(e.text) {
+        let text = d.entry_text(i)
+        if elen < 3 || elen > 14 || !word_is_letters_only(text) {
+            i += 1
             continue
         }
         if elen <= 4 && short.len() < 6 {
-            short.push(e.text.clone())
+            short.push(text)
         } else if elen >= 5 && elen <= 8 && medium.len() < 6 {
-            medium.push(e.text.clone())
+            medium.push(text)
         } else if elen >= 9 && long.len() < 4 {
-            long.push(e.text.clone())
+            long.push(text)
         }
         if short.len() >= 6 && medium.len() >= 6 && long.len() >= 4 {
             break
         }
+        i += 1
     }
     let out: Vec<SwipeCase> = []
     let sc = if lang == "en" { "dict_short_en" } else { "dict_short_ru" }

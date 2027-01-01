@@ -41,7 +41,7 @@ fn typed_word_in(d: kb.dictionary.Dict, lc: str, len: u64) -> TypedWord {
                 lc: lc.clone()
                 len: len
                 known: true
-                count: e.count
+                count: d.entry_count(id)
                 rank_score: d.entry_rank_score(id)
                 log_freq: d.entry_log_freq(id)
                 user: e.user
@@ -63,14 +63,15 @@ fn candidate_in_dict(d: kb.dictionary.Dict, word: str, lc: str, cost: u64, elong
     match d.lookup(lc) {
         .Some(id) => {
             let e = d.entries[id]
-            if e.count == 0 && !e.user {
+            let count = d.entry_count(id)
+            if count == 0 && !e.user {
                 return .None
             }
             .Some(CorrectCandidate {
                 word: word.clone()
                 lc: lc.clone()
                 cost: cost
-                count: e.count
+                count: count
                 rank_score: d.entry_rank_score(id)
                 log_freq: d.entry_log_freq(id)
                 user: e.user

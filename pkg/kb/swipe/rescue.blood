@@ -61,7 +61,7 @@ pub fn score_word(d: kb.dictionary.Dict, l: kb.swipe.SwipeLayout, word: str, gx:
     }
     let dstart = kb.swipe_geom.sqdist(start_x, start_y, l.x[fu], l.y[fu])
     let dend = kb.swipe_geom.sqdist(end_x, end_y, l.x[lu], l.y[lu])
-    let mut_score = err + e.cost + (dstart + dend) * 0.1
+    let mut_score = err + d.entry_cost(id) + (dstart + dend) * 0.1
     if !straight_left {
         let dev = kb.swipe_geom.maximum_deviation(gx, gy, ws.x, ws.y, ws.points)
         mut_score += dev * 0.35
