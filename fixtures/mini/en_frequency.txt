@@ -159,3 +159,11 @@ wolf 21000
 knife 20000
 sit 19000
 mouse 11619
+zxqaaaquuxquuxquux 2
+zxqbaaquuxquuxquux 3
+zxqcaaquuxquuxquux 4
+zxqdaaquuxquuxquux 5
+zxqeaaquuxquuxquux 6
+zxqfaaquuxquuxquux 7
+zxqgaaquuxquuxquux 1
+zxqhaaquuxquuxquux 2

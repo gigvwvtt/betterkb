@@ -44,8 +44,8 @@
     },
     {
       "path": "en_frequency.txt",
-      "bytes": 2026,
-      "sha256": "58cab3b60410f3a991dfcc54da8a269a40b39894c07cc5fb507bb1c093e67940"
+      "bytes": 2194,
+      "sha256": "27d9ffcc2c0fc3069e4624726bf55ac7110cab3da1105f60ba7f19f50d9a5c02"
     },
     {
       "path": "en_nwpv3.idx",
@@ -149,8 +149,8 @@
     },
     {
       "path": "ru_frequency.txt",
-      "bytes": 4861,
-      "sha256": "c127e4225441bc55f47bc890d35afa71914444179c354a62fba4722e6f7ee131"
+      "bytes": 4841,
+      "sha256": "65b7208cde6ab5dd79b927c959e7bc57e64f18b78f2a7c3c03e72cc19a33cb48"
     },
     {
       "path": "ru_next_words.bin",
