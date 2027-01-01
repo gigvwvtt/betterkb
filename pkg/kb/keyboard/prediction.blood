@@ -297,6 +297,7 @@ struct Q6Slot {
     order: u64,
     user: bool,
     origin: u8,
+    display_rule: str,
 }
 
 fn q6_key(lang: str, word: str) -> str {
@@ -432,6 +433,7 @@ fn q6_log_merge(mut k: Keyboard, lang: str, ctx_len: u64, ctx_unknown: u64, bos_
             kb.logging.flag("tri_direct", s.score.trigram_direct),
             kb.logging.flag("bi_row", s.score.bigram_row),
             kb.logging.flag("bi_direct", s.score.bigram_direct),
+            kb.logging.text("display_rule", s.display_rule.clone()),
         ])
         r += 1
     }
@@ -474,7 +476,7 @@ fn q6_merge(mut k: Keyboard, model: kb.context_lm.RuntimeModel, lang: str, tb: s
         let cid = kb.context_lm.canonical_candidate_id(model.model, lang, w)
         let score = kb.context_lm.score_ids(model.model, ctx_ids.0, ctx_ids.1, cid)
         let is_user = q6_user_backed(k, prev1, w, ngram_evidence.view_of())
-        slots.push(Q6Slot { word: w, score: score, order: i, user: is_user, origin: 0 })
+        slots.push(Q6Slot { word: w, score: score, order: i, user: is_user, origin: 0, display_rule: "legacy" })
         i += 1
     }
     let q6_fetch = kb.nextword.SHOWN * 2
@@ -490,14 +492,21 @@ fn q6_merge(mut k: Keyboard, model: kb.context_lm.RuntimeModel, lang: str, tb: s
         if q6_prev1_matches(prev1, key) {
             continue
         }
-        if !k.blocked.is_available(w, k.user_words) {
+        let decision = if lang == "ru" {
+            kb.dictionary.restore_yo_display(k.ru_dict, w.clone())
+        } else {
+            kb.dictionary.restore_yo_display(k.en_dict, w.clone())
+        }
+        let shown = decision.word.clone()
+        if !k.blocked.is_available(w.clone(), k.user_words)
+                || !k.blocked.is_available(shown.clone(), k.user_words) {
             mut_blocked += 1
             continue
         }
         if q6_seen_has(seen.view_of(), key) {
             continue
         }
-        let display = if cap { kb.text.cap_first(w) } else { w.clone() }
+        let display = if cap { kb.text.cap_first(shown) } else { shown }
         let dkey = q6_key(lang, display)
         if q6_seen_has(seen.view_of(), dkey) {
             continue
@@ -505,13 +514,15 @@ fn q6_merge(mut k: Keyboard, model: kb.context_lm.RuntimeModel, lang: str, tb: s
         seen.push(dkey)
         let cid = kb.context_lm.canonical_candidate_id(model.model, lang, display)
         let score = kb.context_lm.score_ids(model.model, ctx_ids.0, ctx_ids.1, cid)
-        let is_user = q6_user_backed(k, prev1, display, ngram_evidence.view_of())
+        let is_user = q6_user_backed(k, prev1, w, ngram_evidence.view_of())
+            || q6_user_backed(k, prev1, display.clone(), ngram_evidence.view_of())
         slots.push(Q6Slot {
             word: display,
             score: score,
             order: legacy.len() + mut_added,
             user: is_user,
             origin: 1,
+            display_rule: decision.rule.clone(),
         })
         mut_added += 1
     }

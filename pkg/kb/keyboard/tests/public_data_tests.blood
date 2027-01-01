@@ -39,6 +39,18 @@ test "public q6 models load from the committed q6 directory" {
     }
 }
 
+test "public q6 display eval restores unambiguous yo and keeps minimal pairs folded" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        st.language = "ru"
+        let k = kb.keyboard.load_lazy("data/public", st)?
+        let m = kb.eval.evaluate_q6_display(k.ru_dict, kb.eval.q6_display_cases())
+        assert m.total == 10
+        assert m.restored == 4 && m.ambiguous == 3 && m.negative == 3
+        assert m.passed == 10 && m.failed == 0
+    }
+}
+
 test "public russian next-word falls back to dictionary without legacy models" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()

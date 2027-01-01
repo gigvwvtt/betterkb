@@ -639,35 +639,51 @@ priv fn load_line_fast(mut d: Dict, line: view str, order: u64, script_mode: u64
     let _ = append_entry_ready(mut d, out, count, cost, order, false, spelling, n, first, second, last, pres, rep, code_off, out_hash, out_points, true)
 }
 
+priv fn yo_form_preferred(d: Dict, candidate: u64, old_id: u64) -> bool {
+    let e = d.entries[candidate]
+    let old = d.entries[old_id]
+    e.count > old.count || (e.count == old.count && candidate < old_id)
+}
+
 /// Build deterministic Russian `е`-lookup aliases for entries spelled with
 /// `ё`. Exact dictionary keys always win; aliases are not extra entries and
-/// never enter candidates, counts or prefix buckets.
+/// never enter candidates, counts or prefix buckets. The parallel `yo_forms`
+/// table records every active `ё` spelling by folded key so the display layer
+/// can restore unambiguous public spellings and detect exact-key pairs.
 priv fn build_yo_aliases(mut d: Dict) {
     if d.lang != .Ru {
         return
     }
     let aliases: Map<str, u64> = Map.new()
+    let forms: Map<str, u64> = Map.new()
     let i: u64 = 0
     while i < d.entries.len() {
         let e = d.entries[i]
         if e.count > 0 || e.user {
             let folded = fold_yo_e(e.text.clone())
-            if folded != e.text && word_index_find(d.index, d.entries, folded.clone()) < 0 {
-                let replace = match aliases.lookup(folded.clone()) {
-                    .Some(old_id) => {
-                        let old = d.entries[old_id]
-                        e.count > old.count || (e.count == old.count && i < old_id)
-                    }
+            if folded != e.text {
+                let replace_form = match forms.lookup(folded.clone()) {
+                    .Some(old_id) => yo_form_preferred(d, i, old_id),
                     .None => true,
                 }
-                if replace {
-                    aliases.insert(folded, i)
+                if replace_form {
+                    forms.insert(folded.clone(), i)
+                }
+                if word_index_find(d.index, d.entries, folded.clone()) < 0 {
+                    let replace = match aliases.lookup(folded.clone()) {
+                        .Some(old_id) => yo_form_preferred(d, i, old_id),
+                        .None => true,
+                    }
+                    if replace {
+                        aliases.insert(folded, i)
+                    }
                 }
             }
         }
         i += 1
     }
     d.yo_aliases = aliases
+    d.yo_forms = forms
 }
 
 /// Add all valid entries from a whole "word count" text.
