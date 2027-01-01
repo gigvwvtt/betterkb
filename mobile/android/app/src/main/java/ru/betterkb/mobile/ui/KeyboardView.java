@@ -75,6 +75,7 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
 
     private Engine engine;
     private boolean starting;
+    private int attachGeneration;
     private Listener listener;
     private String lastText = "";
     private String lastLayoutKey = "";
@@ -304,16 +305,18 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
 
     public void start(String dataDir) {
         if (engine != null || starting) return;
+        starting = true;
+        final int generation = ++attachGeneration;
         Engine ready = EngineHolder.peek();
         if (ready != null) {
-            attachEngine(ready);
+            attachEngine(ready, generation);
             return;
         }
-        starting = true;
-        EngineHolder.whenReady(getContext(), this::attachEngine);
+        EngineHolder.whenReady(getContext(), readyEngine -> attachEngine(readyEngine, generation));
     }
 
-    private void attachEngine(Engine ready) {
+    private void attachEngine(Engine ready, int generation) {
+        if (generation != attachGeneration) return;
         starting = false;
         if (engine != null || ready == null || !ready.isOpen()) return;
         engine = ready;
@@ -582,6 +585,8 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
     }
 
     public void release() {
+        attachGeneration++;
+        starting = false;
         router.cancelAllPending();
         dismissPopover();
         if (engine != null && candidatesListener != null) {

@@ -4,6 +4,7 @@ import android.content.Intent;
 import android.inputmethodservice.InputMethodService;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
@@ -34,6 +35,8 @@ public class BetterKbService extends InputMethodService {
     private ClipboardWatcher clipboardWatcher;
     private final ImeTextMirror textMirror = new ImeTextMirror();
     private EditorInfoSnapshot inputSnapshot;
+    private volatile boolean destroyed;
+    private final Runnable profileReloadRunnable = () -> reloadAfterProfileChange();
 
     public static void notifySettingsChanged() {
         final BetterKbService service = INSTANCE == null ? null : INSTANCE.get();
@@ -49,23 +52,43 @@ public class BetterKbService extends InputMethodService {
     public static void notifyProfileChanged() {
         final BetterKbService service = INSTANCE == null ? null : INSTANCE.get();
         if (service == null) return;
-        MAIN.post(() -> {
-            if (service.keyboardView == null) return;
-            service.keyboardView.release();
-            service.keyboardView.start();
-        });
+        service.scheduleProfileReload();
     }
 
-    @Override
-    public void onCreate() {
-        super.onCreate();
-        INSTANCE = new WeakReference<>(this);
-        DebugLog.init(this);
-        DebugLog.session("ime.create");
-        EngineHolder.prewarm(this);
-        windowChrome = new ImeWindowChrome(this);
-        keyboardView = new KeyboardView(this);
-        keyboardView.setListener(new KeyboardView.Listener() {
+    private void scheduleProfileReload() {
+        if (destroyed) {
+            logProfileReload("skip", "destroyed", 0L);
+            return;
+        }
+        MAIN.removeCallbacks(profileReloadRunnable);
+        MAIN.post(profileReloadRunnable);
+    }
+
+    private void reloadAfterProfileChange() {
+        if (destroyed || keyboardView == null) {
+            logProfileReload("skip", destroyed ? "destroyed" : "no_view", 0L);
+            return;
+        }
+        long t0 = SystemClock.elapsedRealtime();
+        keyboardView.release();
+        keyboardView.start();
+        long elapsedMs = SystemClock.elapsedRealtime() - t0;
+        logProfileReload("restart", "profile_changed", elapsedMs);
+    }
+
+    private void logProfileReload(String action, String reason, long elapsedMs) {
+        if (!DebugLog.isEnabled()) return;
+        DebugLog.session("ime.profile_reload action=" + action + " reason=" + reason
+                + " elapsed_ms=" + elapsedMs);
+        DebugMetrics.increment("ime.profile_reload." + action);
+        if ("restart".equals(action)) {
+            DebugMetrics.observe("ime.profile_reload_ms", elapsedMs);
+        }
+    }
+
+    private KeyboardView createKeyboardView() {
+        KeyboardView view = new KeyboardView(this);
+        view.setListener(new KeyboardView.Listener() {
             @Override
             public void onTextChanged(String text) {
                 textMirror.syncText(text, getCurrentInputConnection());
@@ -127,6 +150,23 @@ public class BetterKbService extends InputMethodService {
                 requestHideSelf(0);
             }
         });
+        return view;
+    }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        INSTANCE = new WeakReference<>(this);
+        destroyed = false;
+        DebugLog.init(this);
+        DebugLog.session("ime.create");
+        EngineHolder.prewarm(this);
+        windowChrome = new ImeWindowChrome(this);
+        long t0 = SystemClock.elapsedRealtime();
+        keyboardView = createKeyboardView();
+        long elapsedMs = SystemClock.elapsedRealtime() - t0;
+        logInputView("create", ImeInputViewAttachment.PARENT_NONE,
+                ImeInputViewAttachment.STATE_NONE, elapsedMs, "onCreate");
         clipboardWatcher = new ClipboardWatcher(this, new ClipboardWatcher.Listener() {
             @Override
             public boolean canRecord() {
@@ -144,9 +184,60 @@ public class BetterKbService extends InputMethodService {
 
     @Override
     public View onCreateInputView() {
+        long t0 = SystemClock.elapsedRealtime();
+        String action;
+        String reason;
+        KeyboardView view = keyboardView;
+        if (view == null) {
+            if (destroyed) {
+                long elapsedMs = SystemClock.elapsedRealtime() - t0;
+                logInputView("skip", ImeInputViewAttachment.PARENT_NONE,
+                        ImeInputViewAttachment.STATE_NONE, elapsedMs, "destroyed");
+                return null;
+            }
+            view = createKeyboardView();
+            keyboardView = view;
+            view.start();
+            action = "recreate";
+            reason = "null_view";
+        } else {
+            action = "reuse";
+            reason = "onCreateInputView";
+        }
+        ImeInputViewAttachment.Result detach = ImeInputViewAttachment.detach(view);
         updateNavigationBarInset();
         applyOneHandedWindowBackground();
-        return keyboardView;
+        long elapsedMs = SystemClock.elapsedRealtime() - t0;
+        logInputView(action, detach.parentType, detach.state, elapsedMs, reason);
+        return view;
+    }
+
+    @Override
+    public void setInputView(View view) {
+        long t0 = SystemClock.elapsedRealtime();
+        ImeInputViewAttachment.Result detach = ImeInputViewAttachment.detach(view);
+        if (detach.hadParent) {
+            long elapsedMs = SystemClock.elapsedRealtime() - t0;
+            logInputView("attach", detach.parentType, detach.state, elapsedMs, "setInputView");
+        }
+        super.setInputView(view);
+    }
+
+    private void logInputView(String action, String parentType, String detachState,
+                              long elapsedMs, String reason) {
+        if (!DebugLog.isEnabled()) return;
+        DebugLog.session("ime.input_view action=" + action
+                + " parent=" + parentType
+                + " detach=" + detachState
+                + " elapsed_ms=" + elapsedMs
+                + " reason=" + reason);
+        DebugMetrics.increment("ime.input_view.action." + action);
+        DebugMetrics.observe("ime.input_view_ms", elapsedMs);
+        if (ImeInputViewAttachment.STATE_REMOVED.equals(detachState)) {
+            DebugMetrics.increment("ime.input_view.detach");
+        } else if (ImeInputViewAttachment.STATE_FAILED.equals(detachState)) {
+            DebugMetrics.increment("ime.input_view.detach_failed");
+        }
     }
 
     private void applyOneHandedWindowBackground() {
@@ -345,6 +436,8 @@ public class BetterKbService extends InputMethodService {
 
     @Override
     public void onDestroy() {
+        destroyed = true;
+        MAIN.removeCallbacks(profileReloadRunnable);
         DebugLog.session("ime.destroy");
         if (INSTANCE != null && INSTANCE.get() == this) INSTANCE = null;
         if (clipboardWatcher != null) {
@@ -352,6 +445,7 @@ public class BetterKbService extends InputMethodService {
             clipboardWatcher = null;
         }
         if (keyboardView != null) {
+            ImeInputViewAttachment.detach(keyboardView);
             keyboardView.release();
             keyboardView = null;
         }

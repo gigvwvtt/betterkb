@@ -256,6 +256,17 @@ events without changing existing e2e log strings:
   `tuning.feature.unknown`, `tuning.feature_profile`,
   `tuning.feature_profile.unknown`, `tuning.tuner.accept`,
   `tuning.tuner.reject`, `tuning.tuner.clamp`. Details: [tuning.md](tuning.md).
+- IME input-view lifecycle (debug only, `betterkb.session`):
+  `ime.input_view action=create|recreate|reuse|attach|skip parent=<type> detach=none|removed|failed elapsed_ms=<n> reason=<source>`
+  records view creation, framework reuse, stale-parent detach in
+  `onCreateInputView`/`setInputView`, and post-destroy skips without logging
+  normal `release()` calls. `ime.profile_reload action=restart|skip reason=<why> elapsed_ms=<n>`
+  records the coalesced profile-change release/start. Metrics:
+  `ime.input_view.action.<action>`, `ime.input_view.detach`,
+  `ime.input_view.detach_failed`, histograms `ime.input_view_ms` and
+  `ime.profile_reload_ms`, and `ime.profile_reload.<action>`. Grep
+  `betterkb.session: ime.input_view` or `ime.profile_reload` in the exported
+  log; release builds emit neither logs nor metrics.
 - metrics snapshots use the shared line format
   `metric name=<name> count=<n> min=<n> max=<n> sum=<n> avg=<n>` and include
   `metrics.dropped` when the metric-name cap is exceeded.

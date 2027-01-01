@@ -159,7 +159,18 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
 - **`BetterKbService.java`** — `InputMethodService`; связывает `KeyboardView`,
   `ImeTextMirror` (суффиксная синхронизация `InputConnection` и выборки),
   `ClipboardWatcher` (фоновое чтение буфера) и `ImeWindowChrome` (системные
-  бары, inset навигации, прозрачный фон one-handed).
+  бары, inset навигации, прозрачный фон one-handed). `onCreateInputView()`
+  переиспользует один `KeyboardView`, но перед возвратом снимает его со
+  старого родителя через `ImeInputViewAttachment`; `setInputView()` повторяет
+  detach перед `super`, а `onDestroy()` снимает view перед `release()`. Это
+  закрывает `IllegalStateException: The specified child already has a parent`
+  при повторном `setInputView` на MIUI/Android. `KeyboardView` хранит
+  поколение привязки движка, поэтому поздний `EngineHolder.whenReady` после
+  `release()` не привязывается к view; `notifyProfileChanged()` склеивает
+  несколько main-thread release/start в один запуск. События:
+  `betterkb.session: ime.input_view ...` и `ime.profile_reload ...`, метрики
+  `ime.input_view.*`/`ime.profile_reload*`, подробности в
+  [logging.md](logging.md).
 - **`SettingsActivity.java`** — тонкий хост-адаптер `SettingsHost`: жизненный
   цикл Activity, асинхронная загрузка/перепривязка движка, навигация и
   оркестрация `SettingsRenderer`. Экраны и поведение разбиты по feature-пакетам
