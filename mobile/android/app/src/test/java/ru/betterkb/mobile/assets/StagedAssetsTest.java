@@ -58,7 +58,7 @@ public class StagedAssetsTest {
             for (String forbidden : new String[]{
                     "ru_swipe_frequency", "en_50k", "ru_next_words", "en_nwpv3",
                     "fleksy-emojis", "jet/", "ml/", "extensions.json", "chameleon.json"}) {
-                assertFalse("legacy asset staged: " + file, file.contains(forbidden));
+                assertFalse("non-public asset staged: " + file, file.contains(forbidden));
             }
         }
         String q6Ru = new String(Files.readAllBytes(

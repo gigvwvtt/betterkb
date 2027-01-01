@@ -16,7 +16,7 @@ import ru.betterkb.mobile.BuildConfig;
  * Resolves the active engine data profile.
  *
  * Debug builds can choose between the bundled public pack and an owner-supplied
- * private/legacy data directory outside the APK. Release builds always resolve
+ * private local data directory outside the app. Release builds always resolve
  * to the public pack and ignore every persisted or intent override.
  */
 public final class DataProfile {

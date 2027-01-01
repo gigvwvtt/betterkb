@@ -122,12 +122,12 @@ public class EngineLifecycleTest {
             File f = new File(source, name);
             assertTrue("missing staged public file " + name, f.isFile() && f.length() > 0);
         }
-        for (String legacy : new String[]{
+        for (String forbidden : new String[]{
                 "ru_swipe_frequency.txt", "en_50k.txt", "ru_next_words.bin",
                 "en_nwpv3.idx", "fleksy-emojis.json", "extensions.json", "chameleon.json",
                 "jet", "ml"}) {
-            assertFalse("legacy file must not be staged: " + legacy,
-                    new File(source, legacy).exists());
+            assertFalse("non-public file must not be staged: " + forbidden,
+                    new File(source, forbidden).exists());
         }
     }
 

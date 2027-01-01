@@ -236,7 +236,7 @@ Release-сборка игнорирует сохранённые значени�
 ## Debug-профили данных и лицензии
 
 Debug-сборка умеет переключать профиль данных `public` ↔ `private` (локальные
-legacy-данные владельца из `Android/data/ru.betterkb.mobile/files/private-data/`):
+локальные данные владельца из `Android/data/ru.betterkb.mobile/files/private-data/`):
 кнопки в `DebugActivity`, пункт «Профиль данных (debug)» в настройках, intent
 extra `data_profile`/`private_data_dir` и переменная окружения
 `BETTERKB_DATA_PROFILE`. Переключение сохраняет выбор, аккуратно закрывает и

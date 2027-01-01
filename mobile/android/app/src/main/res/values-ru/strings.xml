@@ -235,7 +235,7 @@
     <string name="licenses_summary">Встроенные публичные данные, лицензии и атрибуция</string>
     <string name="licenses_intro">betterkb содержит только открытые данные с разрешительными лицензиями. Нажмите на документ, чтобы прочитать полный текст с возможностью выделения.</string>
     <string name="licenses_back">‹ Назад</string>
-    <string name="licenses_asset_missing">Текст лицензии отсутствует в APK.</string>
+    <string name="licenses_asset_missing">Текст лицензии отсутствует в приложении.</string>
     <string name="licenses_section_public">Публичный пакет данных</string>
     <string name="licenses_section_q6">Q6 контекстные модели (Tatoeba CC BY 2.0 FR)</string>
     <string name="licenses_section_morphology">Морфологические данные</string>

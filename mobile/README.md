@@ -162,7 +162,7 @@ ABI (`app/betterkb-mobile`) экспортирует `bkb_open`, `bkb_close`, `b
 `chameleon.tsv`, `fonts/*`) и лицензии в `assets/licenses/`. При первом запуске
 `EngineData` распаковывает публичные файлы в `filesDir/engine-data`;
 `emojis.json`, `accents.tsv` и `fonts/*` читаются Java-слоем из активного
-профиля. Старые приватные/legacy-ассеты в APK не попадают.
+профиля. Приватные ассеты в APK не попадают.
 
 ## Сборка
 
@@ -212,7 +212,7 @@ JNI-обёртка собирается с `jni.h` из sysroot NDK (не из J
   `logging/DebugLogTest`, `logging/DebugMetricsTest`,
   `logging/DebugLogExportCopierTest`, `logging/DebugLogQueueTest`,
   `EngineDeltaTest`, `EngineDataTest`, `DataProfileTest`,
-  `assets/StagedAssetsTest` (public staging, no legacy assets, license catalog),
+  `assets/StagedAssetsTest` (public staging, no non-public assets, license catalog),
   `EngineStateFileTest`, `FastStateDeltaParserTest`, `FlickGestureTest`,
   `TwoFingerGestureTest`, `TwoFingerTrackerTest`, `PunctuationCycleTest`,
   `SwipeTraceTest`, `KeyboardGeometryTest`, `KeyboardSizeTest`,

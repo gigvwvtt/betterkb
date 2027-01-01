@@ -34,13 +34,13 @@ priv fn file_exists(path: str) -> bool needs { std.sys.Fs } {
 }
 
 /// Resolve a data file inside a profile directory: prefer the public name,
-/// fall back to the legacy/owner-supplied name when the public file is absent.
-priv fn pick_data_file(data_dir: str, public_name: str, legacy_name: str) -> str needs { std.sys.Fs } {
+/// fall back to the owner-supplied alternative name when the public file is absent.
+priv fn pick_data_file(data_dir: str, public_name: str, fallback_name: str) -> str needs { std.sys.Fs } {
     let public_path = std.path.join(data_dir, public_name)
     if file_exists(public_path) {
         return public_path
     }
-    std.path.join(data_dir, legacy_name)
+    std.path.join(data_dir, fallback_name)
 }
 
 priv fn read_optional(path: str) -> Option<str> needs { std.sys.Fs } {
@@ -373,7 +373,7 @@ priv fn q6_counts(k: Keyboard, lang: kb.lang.Lang) -> (u64, u64, u64, u64) {
 
 /// Load the optional BKLM v1 context model for a language on demand.
 /// Missing, malformed, checksum-bad or unsupported files leave `None` and
-/// keep the legacy next-word path unchanged. The attempt is logged at debug
+/// keep the non-Q6 next-word path unchanged. The attempt is logged at debug
 /// level only; release logs stay silent.
 pub fn ensure_q6(mut k: Keyboard, lang: kb.lang.Lang) -> bool needs { std.sys.Fs } {
     let lang_s = lang.code()

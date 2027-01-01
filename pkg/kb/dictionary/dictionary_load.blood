@@ -121,8 +121,8 @@ priv fn separator_is_tab(line: view str, sep: u64) -> bool {
 
 /// Public pack frequency files store AOSP dictionary weights 0..255 in the
 /// count column. Map the weight onto a skewed synthetic count so log-frequency
-/// gates (rare/common thresholds) keep the same scale as legacy counts while
-/// preserving the weight ordering. Legacy space-separated count files pass
+/// gates (rare/common thresholds) keep the same scale as existing count files while
+/// preserving the weight ordering. Space-separated count files pass
 /// through unchanged.
 priv fn public_weight_count(weight: u64) -> u64 {
     if weight == 0 {

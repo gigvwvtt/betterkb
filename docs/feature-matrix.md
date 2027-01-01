@@ -17,8 +17,8 @@ Android/platform/proprietary surface outside the Blood engine.
 | Typo guard | `typo_guard` setting respected (no 1-letter corrections, limits) | partial | simplified heuristic |
 | Morphology guards | RU productive endings/particles/ё/hyphen; EN possessive/contraction/apostrophe/inflection compounds; public lexicon and irregular forms protect valid rare forms | ported (additive) | `pkg/kb/morphology/morphology.blood` keep-only guard + `pkg/kb/keyboard/autocorrect_morphology.blood` bridge; authored rules MIT, public-derived compact tables in `data/open_morphology/` (AOSP/Hunspell `ru_RU`/SCOWL, 292 KB runtime BKMS filters); same-stem doubling/e-drop inflection typos still corrected; no word generation, no Q6/context LM, no split/join rewrite |
 | Current-word suggestions | prefix + layout-weighted fuzzy suggestions, emoji candidate | ported | `refresh_candidates`, `spatial_suggest` |
-| Next-word RU | learned pairs + decay, context rules, optional legacy model, public Q6 context model ranking | ported | `pkg/kb/nextword/nextword.blood`; Android public profile loads `data/public/q6/q6_ru.bin` via `kb.context_lm`; optional legacy model loads only when present in the active profile |
-| Next-word EN | learned pairs, optional legacy hint table, unigram frequency fallback, public Q6 context model ranking | ported | `pkg/kb/nextword/en_next.blood`, `kb.context_lm`; Android public profile loads `data/public/q6/q6_en.bin`; missing optional model falls back safely |
+| Next-word RU | learned pairs + decay, context rules, optional owner-supplied model, public Q6 context model ranking | ported | `pkg/kb/nextword/nextword.blood`; Android public profile loads `data/public/q6/q6_ru.bin` via `kb.context_lm`; optional owner-supplied model loads only when present in the active profile |
+| Next-word EN | learned pairs, optional owner-supplied hint table, unigram frequency fallback, public Q6 context model ranking | ported | `pkg/kb/nextword/en_next.blood`, `kb.context_lm`; Android public profile loads `data/public/q6/q6_en.bin`; missing optional model falls back safely |
 | Swipe typing RU | `RussianSwipeCompact`: endpoints, word shape, 24-sample distance, rounded/aligned error, rare/common lists, close-form and endpoint recovery, spelling map | ported | `pkg/kb/swipe/matcher.blood`, `pkg/kb/swipe/geometry.blood`; real gazetteer tested |
 | Swipe typing EN | same generalized matcher on QWERTY + `en_50k` | ported | generalized alphabet/layout |
 | Swipe ranking | preference learning, context preference, auto-ё, top 4, typed-choice memory, revert counts | ported | `pkg/kb/swipe/ranking.blood` |
@@ -56,7 +56,7 @@ Android/platform/proprietary surface outside the Blood engine.
 
 | Area | Status | Notes |
 |---|---|---|
-| Public data staging and APK assets | ported | Gradle `syncEngineAssets`/`syncLicenseAssets` package `data/public/**`, `data/public/q6/**`, `data/open_morphology/**`, open themes/fonts and `data/licenses/**`; `EngineDataTest`, `StagedAssetsTest`, `EngineLifecycleTest` and CI APK asset check assert required public files and reject legacy data assets |
+| Public data staging and APK assets | ported | Gradle `syncEngineAssets`/`syncLicenseAssets` package `data/public/**`, `data/public/q6/**`, `data/open_morphology/**`, open themes/fonts and `data/licenses/**`; `EngineDataTest`, `StagedAssetsTest`, `EngineLifecycleTest` and CI APK asset check assert required public files and reject non-public data assets |
 | Debug data profiles (`public` ↔ `private` local) | ported (debug only) | `DataProfile` + `EngineHolder` profile switch/badge/logs; debug `DebugActivity` buttons and Settings → Data profile (debug); private local folder outside git/APK; missing/incomplete folder falls back to public; release always public (unit-tested) |
 | Licenses / About screen | ported | Settings → About → Licenses and data (`LicenseActivity`, `LicenseTextActivity`) lists public pack, Q6/Tatoeba attribution, morphology, themes, fonts, icons and full selectable license texts from `assets/licenses/`; `StagedAssetsTest` asserts catalog and asset coverage |
 | Android IME service, input view rendering, candidate bar drawing | ported (app) | `mobile/android`: `BetterKbService` (InputMethodService), `KeyboardView` рисует клавиатуру/кандидатов, обрабатывает тапы, свайпы, вертикальные флики, двухпальцевые жесты, доступность и анимацию; движок — `app/betterkb-mobile` (`libbetterkb_core.so`) через JNI с fast-delta `bkb_fast_delta`; реальный IME-сценарий `ime` в `tools/android_e2e.py` требует arm64-устройство/эмулятор, в TinyDroid он пропускается |
@@ -94,7 +94,7 @@ CLI/REPL command behavior, and the mobile C ABI (engine handle lifecycle, tap,
 text sync, fast delta, word toggles, language/theme switching).
 Android JUnit covers the Java helpers plus `DataProfileTest` (debug public/private,
 missing/incomplete fallback, release forced public) and
-`StagedAssetsTest`/`EngineDataTest` (public staging, no legacy assets, license
+`StagedAssetsTest`/`EngineDataTest` (public staging, no non-public assets, license
 catalog coverage), including `EngineDeltaTest`, `FlickGestureTest`,
 `KeyboardGeometryTest`, `KeyboardSizeTest`, `PunctuationCycleTest`,
 `ThemeRolesTest`, `ClipboardPanelStateTest`, `TwoFingerGestureTest`;

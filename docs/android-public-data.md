@@ -19,16 +19,15 @@ font and morphology files:
 | `assets/licenses/**` | `data/licenses/`, manifests, notices | Full license and attribution texts |
 
 The Gradle tasks `syncEngineAssets` and `syncLicenseAssets` stage these files
-into `mobile/android/app/src/main/assets/`. They do not copy legacy/proprietary
-assets. `EngineData` extracts the engine files into
+into `mobile/android/app/src/main/assets/`. They do not copy non-public assets. `EngineData` extracts the engine files into
 `filesDir/engine-data/` on first use.
 
 The Blood engine resolves data files inside the active data directory in this
 order:
 
 1. Public frequency names (`ru_frequency.txt`, `en_frequency.txt`), falling
-   back to legacy/owner-supplied frequency names when the public files are
-   absent.
+   back to the owner-supplied alternative frequency names when the public
+   files are absent.
 2. Optional next-word models, emoji keyword index, emoji rules, themes,
    chameleon table, extension registry and junk list load only when present;
    a missing optional file becomes an empty table or a safe fallback.
@@ -43,7 +42,7 @@ Frequency files may use space-separated `word count` or tab-separated
 
 Public CI builds the debug and release APKs and checks the built APK asset list.
 The check fails if a required public/license asset is missing or if a known
-legacy data asset is present.
+non-public data asset is present.
 
 ## Debug data profiles (public / private local data)
 
@@ -53,15 +52,15 @@ the public profile.
 | Profile | Source | Use |
 |---|---|---|
 | `public` (default) | Bundled public assets extracted to app storage | Normal keyboard behavior, public CI, release |
-| `private` | Owner-supplied local legacy data directory outside the app and git | Local comparison of legacy and public data in a debug build |
+| `private` | Owner-supplied local data directory outside the app and git | Local comparison of private and public data in a debug build |
 
 Requirements for the private profile directory:
 
 - The directory must exist and contain at least one non-empty Russian
   frequency file and one non-empty English frequency file, using either the
-  public or legacy file naming scheme.
-- Copy the owner's existing local legacy data directory as-is. Optional files
-  (legacy next-word models, emoji tables, themes, morphology, fonts) load when
+  public or owner-supplied alternative naming scheme.
+- Copy the owner's existing local data directory as-is. Optional files
+  (next-word models, emoji tables, themes, morphology, fonts) load when
   present. If the directory is missing or incomplete, the app shows the
   fallback status and reloads the public profile instead of crashing.
 - Private data is never bundled in the APK and never required by public CI.
@@ -84,7 +83,7 @@ Debug-only overrides for e2e/bench runs:
 - Environment variable `BETTERKB_DATA_PROFILE` (read when the process
   inherits it; useful for local benches).
 - Persisted preference: `data_profile` in the `betterkb_ui` SharedPreferences
-  file (`public` or `private`; `legacy` is accepted as an alias).
+  file (`public` or `private`; older alias values are accepted).
 
 Default private directory:
 `/sdcard/Android/data/ru.betterkb.mobile/files/private-data/`
@@ -94,7 +93,7 @@ Default private directory:
 
 1. Install the debug APK from the CI artifact `betterkb-mobile-apk`
    (`build/betterkb-mobile-debug.apk`).
-2. Push the owner's local legacy data directory (the folder itself, contents
+2. Push the owner's local data directory (the folder itself, contents
    at its root) to the private profile directory:
 
 ```bash
@@ -137,7 +136,7 @@ adb shell am start -n ru.betterkb.mobile/.DebugActivity --es data_profile public
 
 | Aspect | Public profile | Private local profile | Check |
 |---|---|---|---|
-| RU/EN next-word prediction | Public frequency dictionaries + bundled Q6 models | Owner-supplied legacy data; optional legacy next-word models, Q6 if present | Type a phrase and a space, compare suggestions; toggle `context_model` on/off |
+| RU/EN next-word prediction | Public frequency dictionaries + bundled Q6 models | Owner-supplied local data; optional next-word models, Q6 if present | Type a phrase and a space, compare suggestions; toggle `context_model` on/off |
 | Autocorrect and swipe | Public frequency dictionaries + morphology pack | Owner-supplied frequency dictionaries + morphology pack if present | Type `веером` + space, swipe `работа`/`привет`, RU and EN |
 | Morphology protection | Public `open_morphology` tables | Owner-supplied tables if present, no-op if absent | RU productive endings/ё/hyphen, EN possessives/contractions |
 | Themes/fonts/icons | Open themes/fonts staged from repo | Owner-supplied `themes.tsv`/fonts if present, otherwise public assets | Switch themes in Customization, reload profile, check no crash |
@@ -171,8 +170,8 @@ result is always `profile=public source=release_forced reason=debug_only`, and
 persisted preferences, intent extras and environment overrides are ignored.
 The release APK contains no private data, no private profile UI and no
 `DebugActivity`. Unit tests cover release forcing, debug preference/intent/env
-resolution, missing/incomplete private fallback and the absence of legacy
-assets in the staged APK assets.
+resolution, missing/incomplete private fallback and the absence of non-public
+assets in the staged app assets.
 
 ## License and About screen
 

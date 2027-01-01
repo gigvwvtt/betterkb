@@ -235,7 +235,7 @@
     <string name="licenses_summary">Bundled public data sources, licenses and attribution</string>
     <string name="licenses_intro">betterkb ships only open-licensed public data. Tap a document to read the full selectable text.</string>
     <string name="licenses_back">‹ Back</string>
-    <string name="licenses_asset_missing">License text is missing from the APK.</string>
+    <string name="licenses_asset_missing">License text is missing from the app.</string>
     <string name="licenses_section_public">Public data pack</string>
     <string name="licenses_section_q6">Q6 context models (Tatoeba CC BY 2.0 FR)</string>
     <string name="licenses_section_morphology">Morphology data</string>

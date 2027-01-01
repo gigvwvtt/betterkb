@@ -59,7 +59,7 @@ public class EngineDataTest {
     }
 
     @Test
-    public void filesListStagesPublicPackAndNoLegacyAssets() {
+    public void filesListStagesPublicPackAndNoNonPublicAssets() {
         String joined = String.join("\n", Arrays.asList(EngineData.FILES));
         for (String required : new String[]{
                 "ru_frequency.txt", "en_frequency.txt", "emoji_rules.tsv",
@@ -69,11 +69,11 @@ public class EngineDataTest {
                 "q6_ru.bin", "q6_en.bin"}) {
             assertTrue("missing staged public file " + required, joined.contains(required));
         }
-        for (String legacy : new String[]{
+        for (String forbidden : new String[]{
                 "ru_swipe_frequency.txt", "en_50k.txt", "ru_next_words.bin",
                 "en_nwpv3.idx", "fleksy-emojis.json", "extensions.json", "chameleon.json",
                 "jet/", "ml/"}) {
-            assertFalse("legacy asset must not be staged: " + legacy, joined.contains(legacy));
+            assertFalse("non-public asset must not be staged: " + forbidden, joined.contains(forbidden));
         }
         assertEquals("engine-data", EngineData.PUBLIC_DIR);
     }

@@ -12,16 +12,12 @@ import java.io.OutputStream;
 public final class EngineData {
     static final String MARKER = ".version";
     static final String PUBLIC_DIR = "engine-data";
-    static final String[] LEGACY_FILES = {
+    static final String[] STALE_FILES = {
             "ru_swipe_frequency.txt",
             "en_50k.txt",
             "ru_next_words.bin",
             "en_nwpv3.idx",
-            "fleksy-emojis.json",
-            "extensions.json",
-            "chameleon.json",
     };
-    static final String[] LEGACY_DIRS = {"jet", "ml"};
     static final String[] FILES = {
             "ru_frequency.txt",
             "en_frequency.txt",
@@ -61,7 +57,7 @@ public final class EngineData {
         }
         String version = app.getPackageName() + ":" + stamp;
         if (dataCurrent(dir, version)) return dir.getAbsolutePath();
-        removeLegacyData(dir);
+        removeStaleData(dir);
 
         for (String name : FILES) {
             File out = new File(dir, name);
@@ -93,25 +89,13 @@ public final class EngineData {
         return dir.getAbsolutePath();
     }
 
-    private static void removeLegacyData(File dir) {
-        for (String name : LEGACY_FILES) {
+    private static void removeStaleData(File dir) {
+        for (String name : STALE_FILES) {
             File f = new File(dir, name);
             if (f.isFile()) {
                 if (!f.delete()) f.deleteOnExit();
             }
         }
-        for (String name : LEGACY_DIRS) {
-            deleteTree(new File(dir, name));
-        }
-    }
-
-    private static void deleteTree(File file) {
-        if (file == null || !file.exists()) return;
-        File[] children = file.listFiles();
-        if (children != null) {
-            for (File child : children) deleteTree(child);
-        }
-        if (!file.delete()) file.deleteOnExit();
     }
 
     private static void copy(InputStream in, OutputStream out) throws IOException {

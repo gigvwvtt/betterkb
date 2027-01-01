@@ -128,7 +128,7 @@ public class DataProfileTest {
     }
 
     @Test
-    public void legacyAliasNormalizesToPrivateAndSupportsModernFilenames() throws IOException {
+    public void olderAliasNormalizesToPrivateAndSupportsModernFilenames() throws IOException {
         assertEquals(DataProfile.PRIVATE, DataProfile.normalize("legacy"));
         assertEquals(DataProfile.PRIVATE, DataProfile.normalize(" PRIVATE "));
         assertEquals(DataProfile.PUBLIC, DataProfile.normalize("public"));
