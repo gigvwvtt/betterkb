@@ -200,6 +200,7 @@ def parse_compose_compiler_reports(out_dir: Path) -> dict:
         "files": 0,
         "composables": 0,
         "skippable": 0,
+        "restartable": 0,
         "unskippable": [],
         "unstable_classes": [],
         "stable_classes": 0,
@@ -207,21 +208,20 @@ def parse_compose_compiler_reports(out_dir: Path) -> dict:
     if not report_dir.is_dir():
         return result
     result["files"] = sum(1 for p in report_dir.rglob("*") if p.is_file())
-    for path in sorted(report_dir.rglob("*-composables.txt")):
-        text = path.read_text(errors="replace")
-        current = None
-        for line in text.splitlines():
-            stripped = line.strip()
-            if not stripped or stripped.startswith("//") or stripped.startswith("Restartable"):
-                continue
-            if re.search(r"\bfun\s+\w+\s*\(", stripped):
-                current = stripped
+    import csv
+    for csv_path in sorted(report_dir.rglob("*-composables.csv")):
+        with csv_path.open(newline="", errors="replace") as handle:
+            for row in csv.DictReader(handle):
+                if row.get("composable") != "1":
+                    continue
                 result["composables"] += 1
-                if " skippable " in f" {stripped} " or stripped.startswith("restartable skippable"):
+                if row.get("restartable") == "1":
+                    result["restartable"] += 1
+                if row.get("skippable") == "1":
                     result["skippable"] += 1
-                    current = None
                 else:
-                    result["unskippable"].append(stripped.split("(")[0].replace("restartable ", "").strip())
+                    name = f"{row.get('package', '')}.{row.get('name', '')}".strip(".")
+                    result["unskippable"].append(name)
     for path in sorted(report_dir.rglob("*-classes.txt")):
         text = path.read_text(errors="replace")
         for line in text.splitlines():
@@ -337,7 +337,7 @@ def main() -> int:
         "## Compose compiler report",
         "",
         f"- Report files copied from CI build: {compose_compiler['files']}.",
-        f"- Composables reported: {compose_compiler['composables']} total, {compose_compiler['skippable']} skippable, {len(compose_compiler['unskippable'])} restartable-but-unskippable.",
+        f"- Composables reported: {compose_compiler['composables']} total, {compose_compiler['restartable']} restartable, {compose_compiler['skippable']} skippable, {len(compose_compiler['unskippable'])} unskippable.",
         f"- Unskippable composables: {', '.join(compose_compiler['unskippable'][:20]) if compose_compiler['unskippable'] else 'none'}.",
         f"- Classes: {compose_compiler['stable_classes']} stable, {len(compose_compiler['unstable_classes'])} unstable ({', '.join(compose_compiler['unstable_classes'][:20]) if compose_compiler['unstable_classes'] else 'none'}).",
         "",

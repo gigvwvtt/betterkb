@@ -24,13 +24,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -40,7 +41,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -74,6 +74,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
@@ -832,15 +833,15 @@ private fun PocLanguageAndPresets(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
+            PocChip(
+                label = stringResource(R.string.language_ru),
                 selected = language == "ru",
                 onClick = { onLanguage("ru") },
-                label = { Text(stringResource(R.string.language_ru)) },
             )
-            FilterChip(
+            PocChip(
+                label = stringResource(R.string.language_en),
                 selected = language == "en",
                 onClick = { onLanguage("en") },
-                label = { Text(stringResource(R.string.language_en)) },
             )
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -862,20 +863,90 @@ private fun PocLanguageAndPresets(
             modifier = Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            FilterChip(
+            PocChip(
+                label = stringResource(R.string.tuning_preset_strict),
                 selected = preset == TuningSettings.PRESET_STRICT,
                 onClick = { onPreset(TuningSettings.PRESET_STRICT) },
-                label = { Text(stringResource(R.string.tuning_preset_strict)) },
             )
-            FilterChip(
+            PocChip(
+                label = stringResource(R.string.tuning_preset_balanced),
                 selected = preset == TuningSettings.PRESET_BALANCED,
                 onClick = { onPreset(TuningSettings.PRESET_BALANCED) },
-                label = { Text(stringResource(R.string.tuning_preset_balanced)) },
             )
-            FilterChip(
+            PocChip(
+                label = stringResource(R.string.tuning_preset_relaxed),
                 selected = preset == TuningSettings.PRESET_RELAXED,
                 onClick = { onPreset(TuningSettings.PRESET_RELAXED) },
-                label = { Text(stringResource(R.string.tuning_preset_relaxed)) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun PocChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(8.dp)
+    val content = if (selected) {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val decoration = if (selected) {
+        Modifier.background(MaterialTheme.colorScheme.secondaryContainer, shape)
+    } else {
+        Modifier.border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f), shape)
+    }
+    Box(
+        modifier = Modifier
+            .height(32.dp)
+            .then(decoration)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = content,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun PocSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    val checkedTrack = MaterialTheme.colorScheme.primary
+    val checkedThumb = MaterialTheme.colorScheme.onPrimary
+    val uncheckedTrack = MaterialTheme.colorScheme.surfaceVariant
+    val uncheckedOutline = MaterialTheme.colorScheme.outline
+    val uncheckedThumb = MaterialTheme.colorScheme.outline
+    Canvas(
+        modifier = Modifier
+            .size(width = 52.dp, height = 32.dp)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange),
+    ) {
+        val corner = size.height / 2f
+        if (checked) {
+            drawRoundRect(color = checkedTrack, cornerRadius = CornerRadius(corner, corner))
+            drawCircle(
+                color = checkedThumb,
+                radius = size.height * 0.34f,
+                center = Offset(size.width - size.height * 0.5f, size.height * 0.5f),
+            )
+        } else {
+            drawRoundRect(color = uncheckedTrack, cornerRadius = CornerRadius(corner, corner))
+            drawRoundRect(
+                color = uncheckedOutline,
+                cornerRadius = CornerRadius(corner, corner),
+                style = Stroke(width = 2.dp.toPx()),
+            )
+            drawCircle(
+                color = uncheckedThumb,
+                radius = size.height * 0.22f,
+                center = Offset(size.height * 0.5f, size.height * 0.5f),
             )
         }
     }
@@ -913,7 +984,7 @@ private fun PocSwitchRow(
                 )
             }
         }
-        Switch(
+        PocSwitch(
             checked = checked,
             onCheckedChange = { onToggle(row, it) },
         )
