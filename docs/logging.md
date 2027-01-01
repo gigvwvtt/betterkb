@@ -64,6 +64,21 @@ Blood core (pkg/kb/logging)
   sites. Debug builds fan out to logcat and the private file sink; release
   builds return immediately.
 
+### Settings Compose observability
+
+The Compose settings shell (`settings/core/SettingsLogger.kt`) uses the same
+debug gate. `DebugSettingsLogger` emits `ev=settings.<event>` lines under tag
+`betterkb.settings` and increments bounded `settings.<event>` metrics; the
+`NoopSettingsLogger` and disabled debug builds are no-ops. Events cover
+navigation/search-open, engine/profile lifecycle, setting/theme/tuning/sound/
+language changes, dictionary actions, quick-actions drag start/drop/preview,
+share policy/prepare/launch failures and license reads. Fields contain stable
+keys/counts/anchors only, never typed text, dictionary words, clipboard text or
+share passwords. Useful greps: `ev=settings.engine.ready`, `ev=settings.nav`,
+`ev=settings.theme.change`, `ev=settings.quick.drag_reorder`,
+`ev=settings.dictionary.add`, `ev=settings.share.warning`,
+`ev=settings.profile.switch`.
+
 The file sink is append-only and daily:
 `filesDir/logs/betterkb-perf-YYYY-MM-DD.log`, with size rotation to
 `.1.log`, `.2.log`, ... and a retention cap of the newest 5 matching files.
