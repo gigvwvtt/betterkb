@@ -42,8 +42,14 @@ fn rt_tiny_model() -> BkLmModel {
         BigramRow { context: 3u32, entries: a_entries },
         BigramRow { context: 4u32, entries: b_entries },
     ]
+    let bos_tri_entries: Vec<Cont> = [Cont { word: 4u32, cost_q16: 128u16 }]
     let tri_entries: Vec<Cont> = [Cont { word: 5u32, cost_q16: 256u16 }]
     let trigram_rows: Vec<TrigramRow> = [
+        TrigramRow {
+            context: 3u64,
+            backoff_q8: 220u8,
+            entries: bos_tri_entries,
+        },
         TrigramRow {
             context: (3u64 << 32) | 4u64,
             backoff_q8: 200u8,
@@ -147,20 +153,33 @@ test "q6 runtime scoring exposes components and explicit trigram bigram unigram 
     assert unigram_ctx.bigram_backoff_q8 == 255u8
     assert unigram_ctx.probability > 0.124 && unigram_ctx.probability < 0.126
 
-    let bigram_direct = score_candidate(m, "en", .None, .Some("a"), "b")
+    let bigram_direct = score_candidate(m, "en", .Some("d"), .Some("a"), "b")
     assert bigram_direct.source == LAYER_BIGRAM
     assert bigram_direct.bigram_direct
+    assert !bigram_direct.trigram_row
     assert bigram_direct.bigram_backoff_q8 == 255u8
     assert bigram_direct.probability > 0.706 && bigram_direct.probability < 0.708
     assert bigram_direct.cost_q16 == 512u16
     assert bigram_direct.p_bigram > 0.706
+
+    let bos_trigram = score_candidate(m, "en", .None, .Some("a"), "b")
+    assert bos_trigram.source == LAYER_TRIGRAM
+    assert bos_trigram.trigram_direct
+    assert bos_trigram.trigram_row
+    assert bos_trigram.trigram_backoff_q8 == 255u8
+    assert bos_trigram.probability > 0.916 && bos_trigram.probability < 0.918
+    assert bos_trigram.cost_q16 == 128u16
 
     let bigram_backoff = score_candidate(m, "en", .None, .Some("a"), "a")
     assert bigram_backoff.source == LAYER_UNIGRAM
     assert !bigram_backoff.bigram_direct
     assert bigram_backoff.bigram_row
     assert bigram_backoff.bigram_backoff_q8 == 128u8
-    assert bigram_backoff.probability > 0.25 && bigram_backoff.probability < 0.252
+    assert bigram_backoff.trigram_row
+    assert !bigram_backoff.trigram_direct
+    assert bigram_backoff.trigram_backoff_q8 == 220u8
+    assert bigram_backoff.p_bigram > 0.25 && bigram_backoff.p_bigram < 0.252
+    assert bigram_backoff.probability > 0.215 && bigram_backoff.probability < 0.218
 
     let trigram_direct = score_candidate(m, "en", .Some("a"), .Some("b"), "c")
     assert trigram_direct.source == LAYER_TRIGRAM
@@ -206,9 +225,37 @@ test "q6 runtime scoring exposes components and explicit trigram bigram unigram 
     assert again.cost_q16 == trigram_direct.cost_q16
 }
 
+test "q6 runtime uses BOS-prefixed trigram rows for one-word context" {
+    let m = rt_tiny_model()
+    let outcome = load_bytes_checked(encode_bytes(m), "en")
+    assert outcome.status == .Loaded
+    let rm = match outcome.model {
+        .Some(v) => v,
+        .None => { assert false; return }
+    }
+    let bos = score_candidate(rm.model, "en", .None, .Some("a"), "b")
+    assert bos.source == LAYER_TRIGRAM
+    assert bos.trigram_direct
+    assert bos.trigram_row
+    assert bos.cost_q16 == 128u16
+    let bos_method = rm.score_candidate(.None, .Some("a"), "b")
+    assert bos_method.cost_q16 == bos.cost_q16
+    assert bos_method.probability == bos.probability
+    let sugs = rm.suggest_ids(.None, .Some(3u32), 2)
+    assert sugs.len() == 2
+    assert sugs[0].word == "b"
+    assert sugs[0].source == LAYER_TRIGRAM
+    let ctx = rm.context_ids("a ")
+    assert ctx.0 is .None && ctx.1 is .Some(3u32)
+    let text_sugs = rm.suggest("a ", 2)
+    assert text_sugs.len() == 2
+    assert text_sugs[0].word == "b"
+    assert text_sugs[0].source == LAYER_TRIGRAM
+}
+
 test "q6 runtime suggestions are deterministic bounded and skip vocabulary edge cases" {
     let m = rt_tiny_model()
-    let rm = match wrap_model(m, "en") {
+    let rm = match wrap_model(move m, "en") {
         .Some(v) => v,
         .None => { assert false; return }
     }
@@ -234,11 +281,12 @@ test "q6 runtime suggestions are deterministic bounded and skip vocabulary edge 
     assert rm.suggest("", 0).len() == 0
 
     // Metadata validation rejects wrong metadata without touching the model.
-    let bad_lang = wrap_model(rt_tiny_model(), "ru")
+    let bad_tmp = rt_tiny_model()
+    let bad_lang = wrap_model(move bad_tmp, "ru")
     assert bad_lang is .None
     let bad_meta = rt_tiny_model()
     bad_meta.meta.push(MetaEntry { key: "tokenizer", value: "other" })
-    assert wrap_model(bad_meta, "en") is .None
+    assert wrap_model(move bad_meta, "en") is .None
 }
 
 test "q6 runtime generated ru model shares canonical yo ids and scores" {

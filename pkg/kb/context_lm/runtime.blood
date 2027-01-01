@@ -161,7 +161,7 @@ fn compute_top_unigrams(m: BkLmModel, limit: u64) -> Vec<u32> {
 }
 
 /// Validate metadata and wrap a decoded model for runtime scoring.
-pub fn wrap_model(m: BkLmModel, lang: str) -> Option<RuntimeModel> {
+pub fn wrap_model(move m: BkLmModel, lang: str) -> Option<RuntimeModel> {
     if !valid_lang(lang) {
         return .None
     }
@@ -238,11 +238,11 @@ pub fn load_bytes_checked(data: Vec<u8>, lang: str) -> LoadOutcome {
     if crc32(payload) != checksum {
         return LoadOutcome { status: .ChecksumMismatch, model: .None, bytes: n }
     }
-    let decoded = match decode_bytes(data) {
+    let decoded = match decode_after_crc(bytes, payload, flags) {
         .Some(m) => m,
         .None => return LoadOutcome { status: .Malformed, model: .None, bytes: n },
     }
-    match wrap_model(decoded, lang) {
+    match wrap_model(move decoded, lang) {
         .Some(rm) => {
             let set = rm
             set.bytes = n
@@ -348,11 +348,11 @@ fn context_word_id(m: BkLmModel, lang: str, word: str) -> u32 {
 
 pub fn context_ids(m: BkLmModel, lang: str, text: str) -> (Option<u32>, Option<u32>) {
     let ctx = extract_context(lang, text)
-    let p2 = match ctx.0 {
+    let p2: Option<u32> = match ctx.0 {
         .Some(w) => .Some(context_word_id(m, lang, w)),
         .None => .None,
     }
-    let p1 = match ctx.1 {
+    let p1: Option<u32> = match ctx.1 {
         .Some(w) => .Some(context_word_id(m, lang, w)),
         .None => .None,
     }
@@ -360,11 +360,11 @@ pub fn context_ids(m: BkLmModel, lang: str, text: str) -> (Option<u32>, Option<u
 }
 
 pub fn context_ids_for(m: BkLmModel, lang: str, prev2: Option<str>, prev1: Option<str>) -> (Option<u32>, Option<u32>) {
-    let p2 = match prev2 {
+    let p2: Option<u32> = match prev2 {
         .Some(w) => .Some(context_word_id(m, lang, w)),
         .None => .None,
     }
-    let p1 = match prev1 {
+    let p1: Option<u32> = match prev1 {
         .Some(w) => .Some(context_word_id(m, lang, w)),
         .None => .None,
     }
@@ -496,14 +496,16 @@ pub fn score_ids(m: BkLmModel, prev2: Option<u32>, prev1: Option<u32>, candidate
         mut_bigram_backoff = bo1
     }
 
-    let has_tri = prev2 is .Some(_) && prev1 is .Some(_)
+    let has_tri = prev1 is .Some(_)
     let mut_trigram_row = false
     let mut_trigram_direct = false
     let mut_trigram_backoff = 255u8
     let mut_p3 = mut_p2
-    let mut_layer = mut_bigram_layer
     if has_tri {
-        let a = match prev2 { .Some(id) => context_id_or_unk(m, id), .None => UNK_ID }
+        let a = match prev2 {
+            .Some(id) => context_id_or_unk(m, id),
+            .None => if valid_id(m, BOS_ID) { BOS_ID } else { 0u32 },
+        }
         let b = ctx1
         let key = (a.to_u64() << 32) | b.to_u64()
         let trow = rt_find_trigram_row(m, key)
@@ -515,7 +517,6 @@ pub fn score_ids(m: BkLmModel, prev2: Option<u32>, prev1: Option<u32>, candidate
                 mut_trigram_direct = true
                 mut_trigram_backoff = 255u8
                 mut_p3 = cost_to_probability(m.trigram_rows[ri].entries[ci.to_u64()].cost_q16)
-                mut_layer = LAYER_TRIGRAM
             } else {
                 let bo2 = m.trigram_rows[ri].backoff_q8
                 mut_trigram_backoff = bo2
@@ -532,12 +533,8 @@ pub fn score_ids(m: BkLmModel, prev2: Option<u32>, prev1: Option<u32>, candidate
     let probability = if has_tri { mut_p3 } else { mut_p2 }
     let source = if !known {
         LAYER_NONE
-    } else if has_tri {
-        if mut_trigram_direct {
-            LAYER_TRIGRAM
-        } else {
-            mut_bigram_layer
-        }
+    } else if mut_trigram_direct {
+        LAYER_TRIGRAM
     } else {
         mut_bigram_layer
     }
@@ -599,8 +596,11 @@ pub fn RuntimeModel.suggest_ids(m: RuntimeModel, prev2: Option<u32>, prev1: Opti
         return []
     }
     let ids: Vec<u32> = []
-    if prev2 is .Some(_) && prev1 is .Some(_) {
-        let a = match prev2 { .Some(v) => context_id_or_unk(m.model, v), .None => UNK_ID }
+    if prev1 is .Some(_) {
+        let a = match prev2 {
+            .Some(v) => context_id_or_unk(m.model, v),
+            .None => if valid_id(m.model, BOS_ID) { BOS_ID } else { 0u32 },
+        }
         let b = match prev1 { .Some(v) => context_id_or_unk(m.model, v), .None => BOS_ID }
         let key = (a.to_u64() << 32) | b.to_u64()
         let trow = rt_find_trigram_row(m.model, key)

@@ -128,6 +128,25 @@ test "q6 runtime user learned wins and blocked model words stay hidden" {
     }
 }
 
+test "q6 runtime ngram history evidence stays ahead of model additions" {
+    provide { std.sys.Host } {
+        let st = q6_settings()
+        st.language = "en"
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .En)
+        k.q6_en = q6_tiny_en_runtime()
+        assert k.q6_en is .Some(_)
+        k.q6_en_checked = true
+        k.en_model = .None
+        kb.nextword.observe_locale(mut k.ngrams, "en", ["hello"], "historyword")
+        k.editor.set_text("hello ")
+        kb.keyboard.refresh_candidates(mut k)
+        assert k.candidates.len() > 0
+        assert kb.text.lower(k.candidates[0].clone()) == "historyword"
+        assert q6_has(k.candidates.clone(), "world")
+    }
+}
+
 test "q6 runtime incognito scores statically without recording learning" {
     provide { std.sys.Host } {
         let st = q6_settings()
@@ -249,6 +268,7 @@ test "q6 runtime debug logs scoring components and release stays silent" {
         let log_text = k.log.drain_text()
         assert log_text.contains("src=context_lm ev=q6.score")
         assert log_text.contains("gate=\"merge\"")
+        assert log_text.contains("bos_prev2=true")
         assert log_text.contains("top_source=")
         assert log_text.contains("top_origin=")
         assert log_text.contains("src=context_lm ev=q6.candidate")

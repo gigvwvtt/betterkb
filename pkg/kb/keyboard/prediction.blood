@@ -302,7 +302,7 @@ fn q6_origin_name(slot: Q6Slot) -> str {
     }
 }
 
-fn q6_user_backed(k: Keyboard, tb: str, prev1: Option<str>, word: str) -> bool {
+fn q6_user_backed(k: Keyboard, prev1: Option<str>, word: str, ngram_evidence: [str]) -> bool {
     let lc = kb.text.lower(word)
     if k.user_words.contains_str(lc.clone()) || k.user_words.contains_str(word.clone()) {
         return true
@@ -323,13 +323,9 @@ fn q6_user_backed(k: Keyboard, tb: str, prev1: Option<str>, word: str) -> bool {
         }
         .None => {}
     }
-    let ctx_tokens = kb.nextword.recent_tokens(tb, kb.nextword.NGRAM_MAX_ORDER - 1)
-    if ctx_tokens.len() > 0 {
-        let sugs = kb.nextword.suggest_with_pending(k.ngrams, k.ngram_pending, k.lang.code(), ctx_tokens.view_of(), kb.nextword.SHOWN)
-        for s in sugs {
-            if kb.text.lower(s) == lc {
-                return true
-            }
+    for s in ngram_evidence {
+        if s == lc {
+            return true
         }
     }
     false
@@ -354,7 +350,7 @@ fn q6_ctx_unknown(id: Option<u32>) -> bool {
     }
 }
 
-fn q6_log_merge(mut k: Keyboard, lang: str, ctx_len: u64, ctx_unknown: u64, legacy_len: u64, added: u64, blocked: u64, kept: [Q6Slot], elapsed_ns: u64) {
+fn q6_log_merge(mut k: Keyboard, lang: str, ctx_len: u64, ctx_unknown: u64, bos_prev2: bool, legacy_len: u64, added: u64, blocked: u64, kept: [Q6Slot], elapsed_ns: u64) {
     if !kb.logging.Log.wants(k.log, .Debug) {
         return
     }
@@ -374,6 +370,7 @@ fn q6_log_merge(mut k: Keyboard, lang: str, ctx_len: u64, ctx_unknown: u64, lega
         kb.logging.text("lang", lang),
         kb.logging.uint("context_words", ctx_len),
         kb.logging.uint("context_unknown", ctx_unknown),
+        kb.logging.flag("bos_prev2", bos_prev2),
         kb.logging.uint("legacy", legacy_len),
         kb.logging.uint("added", added),
         kb.logging.uint("blocked", blocked),
@@ -392,6 +389,7 @@ fn q6_log_merge(mut k: Keyboard, lang: str, ctx_len: u64, ctx_unknown: u64, lega
             kb.logging.uint("rank", r),
             kb.logging.text("origin", q6_origin_name(s)),
             kb.logging.text("source", kb.context_lm.layer_name(s.score.source)),
+            kb.logging.flag("bos_prev2", bos_prev2),
             kb.logging.flag("known", s.score.candidate_known),
             kb.logging.float("p1", s.score.p_unigram),
             kb.logging.float("p2", s.score.p_bigram),
@@ -425,6 +423,14 @@ fn q6_merge(mut k: Keyboard, model: kb.context_lm.RuntimeModel, lang: str, tb: s
     } else {
         0u64
     }
+    let bos_prev2 = ctx_ids.1 is .Some(_) && ctx_ids.0 is .None
+    let ngram_evidence: Vec<str> = []
+    let ctx_tokens = kb.nextword.recent_tokens(tb, kb.nextword.NGRAM_MAX_ORDER - 1)
+    if ctx_tokens.len() > 0 && (k.ngrams.locales.len() > 0 || k.ngram_pending.items.len() > 0) {
+        for s in kb.nextword.suggest_with_pending(k.ngrams, k.ngram_pending, k.lang.code(), ctx_tokens.view_of(), kb.nextword.SHOWN) {
+            ngram_evidence.push(kb.text.lower(s))
+        }
+    }
     let slots: Vec<Q6Slot> = []
     let seen: Vec<str> = []
     let i: u64 = 0
@@ -436,7 +442,7 @@ fn q6_merge(mut k: Keyboard, model: kb.context_lm.RuntimeModel, lang: str, tb: s
         }
         let cid = kb.context_lm.canonical_candidate_id(model.model, lang, w.clone())
         let score = kb.context_lm.score_ids(model.model, ctx_ids.0, ctx_ids.1, cid)
-        let is_user = q6_user_backed(k, tb, ctx.1.clone(), w.clone())
+        let is_user = q6_user_backed(k, ctx.1.clone(), w.clone(), ngram_evidence.view_of())
         slots.push(Q6Slot { word: w, score: score, order: i, user: is_user, origin: 0 })
         i += 1
     }
@@ -472,7 +478,7 @@ fn q6_merge(mut k: Keyboard, model: kb.context_lm.RuntimeModel, lang: str, tb: s
         seen.push(dkey)
         let cid = kb.context_lm.canonical_candidate_id(model.model, lang, display.clone())
         let score = kb.context_lm.score_ids(model.model, ctx_ids.0, ctx_ids.1, cid)
-        let is_user = q6_user_backed(k, tb, ctx.1.clone(), display.clone())
+        let is_user = q6_user_backed(k, ctx.1.clone(), display.clone(), ngram_evidence.view_of())
         slots.push(Q6Slot {
             word: display,
             score: score,
@@ -486,9 +492,9 @@ fn q6_merge(mut k: Keyboard, model: kb.context_lm.RuntimeModel, lang: str, tb: s
     let others: Vec<Q6Slot> = []
     for slot in slots {
         if slot.user {
-            users.push(slot)
+            users.push(slot.clone())
         } else {
-            others.push(slot)
+            others.push(slot.clone())
         }
     }
     users.sort_by { a, b =>
@@ -533,7 +539,7 @@ fn q6_merge(mut k: Keyboard, model: kb.context_lm.RuntimeModel, lang: str, tb: s
     }
     let t1 = std.perf.now_ns()
     kb.logging.Log.metrics_observe(mut k.log, "context_lm.score_ns", t1 - t0)
-    q6_log_merge(mut k, lang, ctx_len, mut_ctx_unknown, legacy.len(), mut_added, mut_blocked, kept.view_of(), t1 - t0)
+    q6_log_merge(mut k, lang, ctx_len, mut_ctx_unknown, bos_prev2, legacy.len(), mut_added, mut_blocked, kept.view_of(), t1 - t0)
     out
 }
 

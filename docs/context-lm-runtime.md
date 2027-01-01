@@ -105,7 +105,10 @@ from `pkg/kb/context_lm/tokenize.blood`, the same contract as the generator.
   tokens or no word token is treated as out of vocabulary for Q6 scoring.
 - Context words missing from the model vocabulary map to `UNK_ID`, matching
   the generator's context policy. A missing `prev1` uses the `BOS_ID` bigram
-  context. A missing `prev2` uses only the bigram layer.
+  context and no trigram layer. A missing `prev2` with a present `prev1` uses
+  `BOS_ID` as the trigram prefix, matching the generator's `[BOS, ...]`
+  sentence sequences. Both scoring and model suggestions query the
+  `(BOS_ID, prev1)` trigram row in that case.
 - Special ids `BOS`, `EOS` and `UNK` are always valid in the model and are
   never suggested as candidate words.
 
@@ -124,11 +127,13 @@ P3(w|p2,p1) = stored trigram cost for ((p2,p1), w)
               otherwise P2(w|p1)
 ```
 
-When `prev1` is absent the bigram context is `BOS_ID`. When `prev2` is absent
-or `prev1` is absent, the effective probability is the bigram layer. An OOV
-candidate returns probability `0.0`, cost `65535` and source `oov`. Missing
-rows, unknown context ids and out-of-range internal ids fall back safely to the
-next lower layer or zero probability.
+When `prev1` is absent the bigram context is `BOS_ID` and the effective
+probability is the bigram layer. When `prev1` is present and `prev2` is absent,
+the trigram lookup key is `(BOS_ID, prev1)`; if that row is missing the
+trigram layer backs off to the bigram layer. An OOV candidate returns
+probability `0.0`, cost `65535` and source `oov`. Missing rows, unknown context
+ids and out-of-range internal ids fall back safely to the next lower layer or
+zero probability.
 
 `ScoreComponents` exposes every layer and gate:
 
@@ -175,12 +180,14 @@ and info-level logs stay silent for Q6 events. Events use source `context_lm`:
 | `q6.load` | `lang`, `path`, `flag`, `gate`, `result`, `bytes`, `words`, `bigram_rows`, `trigram_rows`, `elapsed_us` | `ensure_q6` load attempt, flag-off skip or result |
 | `q6.state` | `lang`, `path`, `flag`, `gate`, `result`, `bytes`, `words`, `bigram_rows`, `trigram_rows` | CLI startup snapshot after logging is configured |
 | `q6.gate` | `gate`, `flag`, `lang`, `incognito` | Next-word prediction skipped because the flag is off or the model is absent |
-| `q6.score` | `gate`, `flag`, `lang`, `context_words`, `context_unknown`, `legacy`, `added`, `blocked`, `kept`, `elapsed_us`, `top_source`, `top_origin`, `top_cost`, `top_prob`, `incognito` | One summary per Q6-merged next-word refresh |
-| `q6.candidate` | `rank`, `origin`, `source`, `known`, `p1`, `p2`, `p3`, `prob`, `cost`, `bo_bi_q8`, `bo_tri_q8`, `tri_row`, `tri_direct`, `bi_row`, `bi_direct` | Up to `SHOWN` selected candidates per refresh |
+| `q6.score` | `gate`, `flag`, `lang`, `context_words`, `context_unknown`, `bos_prev2`, `legacy`, `added`, `blocked`, `kept`, `elapsed_us`, `top_source`, `top_origin`, `top_cost`, `top_prob`, `incognito` | One summary per Q6-merged next-word refresh |
+| `q6.candidate` | `rank`, `origin`, `source`, `bos_prev2`, `known`, `p1`, `p2`, `p3`, `prob`, `cost`, `bo_bi_q8`, `bo_tri_q8`, `tri_row`, `tri_direct`, `bi_row`, `bi_direct` | Up to `SHOWN` selected candidates per refresh |
 
-Logs never include the typed context or candidate text for Q6 events. Bounded
-fields keep per-refresh output to at most one summary line and three candidate
-lines. Enable debug logs with the existing CLI flags, for example:
+`bos_prev2=true` marks a one-word context where the trigram lookup used
+`BOS_ID` as the missing `prev2`. Logs never include the typed context or
+candidate text for Q6 events. Bounded fields keep per-refresh output to at
+most one summary line and three candidate lines. Enable debug logs with the
+existing CLI flags, for example:
 
 ```text
 betterkb --log debug --log-file /tmp/betterkb.log next ru "я "
