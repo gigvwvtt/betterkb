@@ -65,7 +65,7 @@ pub fn selectable() -> Vec<Font> {
     let out: Vec<Font> = []
     for f in all() {
         if f.selectable {
-            out.push(f)
+            out.push(f.clone())
         }
     }
     out

@@ -185,7 +185,6 @@ final class ClipboardDialog {
                 buttonFg(t));
         clear.setOnClickListener(v -> {
             e.clipboardClearUnpinned();
-            else e.clipboardClear();
             dialog.dismiss();
         });
         row.addView(clear, wrapParams(c, 8));
