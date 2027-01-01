@@ -27,8 +27,8 @@ pub const RANK_FALLBACK_LIMIT_RU: u64 = 8
 pub const RANK_FALLBACK_LIMIT_EN: u64 = 16
 
 pub const RANK_LM_WEIGHT: f64 = 1.0
-pub const RANK_UNI_WEIGHT: f64 = 0.30
-pub const RANK_DICT_WEIGHT: f64 = 0.35
+pub const RANK_UNI_WEIGHT: f64 = 0.05
+pub const RANK_DICT_WEIGHT: f64 = 0.10
 pub const RANK_USER_COUNT_WEIGHT: f64 = 0.90
 pub const RANK_USER_PAIR_WEIGHT: f64 = 0.80
 pub const RANK_RECENCY_WEIGHT: f64 = 0.40
@@ -37,8 +37,10 @@ pub const RANK_LEARNED_WORD_BONUS: f64 = 0.70
 pub const RANK_NGRAM_BONUS: f64 = 3.50
 pub const RANK_LEGACY_PENALTY: f64 = 0.05
 pub const RANK_FALLBACK_PENALTY: f64 = 0.10
-pub const RANK_OOV_LM_LOG: f64 = -4.0
-pub const RANK_LM_LOG_FLOOR: f64 = -9.0
+pub const RANK_OOV_LM_LOG: f64 = -14.0
+pub const RANK_OOV_PERSONAL_LM_LOG: f64 = -2.5
+pub const RANK_OOV_LEARNED_LM_LOG: f64 = -6.0
+pub const RANK_LM_LOG_FLOOR: f64 = -12.0
 
 pub struct RankEvidence {
     pub dict_prior: f64,
@@ -239,12 +241,19 @@ fn rank_clamp01(v: f64) -> f64 {
 }
 
 pub fn rank_fuse(lm_prob: f64, p_uni: f64, known: bool, ev: RankEvidence) -> RankScore {
+    let oov_log = if ev.user_word || ev.ngram_hit {
+        RANK_OOV_PERSONAL_LM_LOG
+    } else if ev.learned_word || ev.user_count > 0 || ev.pair_prob > 0.0 {
+        RANK_OOV_LEARNED_LM_LOG
+    } else {
+        RANK_OOV_LM_LOG
+    }
     let lm_log = if lm_prob > 0.0 {
         rank_ln(lm_prob, RANK_LM_LOG_FLOOR)
     } else if known {
         RANK_LM_LOG_FLOOR
     } else {
-        RANK_OOV_LM_LOG
+        oov_log
     }
     let lm_term = RANK_LM_WEIGHT * lm_log
     let uni_log = if p_uni > 0.0 { rank_ln(p_uni, RANK_LM_LOG_FLOOR) } else { 0.0 }

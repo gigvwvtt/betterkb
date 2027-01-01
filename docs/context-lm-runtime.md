@@ -257,13 +257,15 @@ loaded, the existing list is returned untouched. When a model is active:
    longer pre-truncated to six. Duplicates are merged by canonical key and
    surface spelling instead of being emitted twice.
 2. Each candidate receives one fused score from `prediction_rank.blood`:
-   `log P_lm` (weight 1.0), model unigram log prior (0.30), dictionary
-   log-frequency prior (0.35), capped user count evidence (0.90 * log1p,
+   `log P_lm` (weight 1.0), model unigram log prior (0.05), dictionary
+   log-frequency prior (0.10), capped user count evidence (0.90 * log1p,
    capped at 8), learned pair probability (0.80), recency (0.40), explicit
    user-word/learned-word and n-gram bonuses, minus small legacy and dictionary
-   fallback penalties. User evidence is a feature rather than a hard first-slot
-   rule, so a stale learned pair does not beat a strong context. Personal
-   words still enter through learned pairs, n-gram evidence and user
+   fallback penalties. OOV candidates use a low generic floor, while explicit
+   personal words and n-gram evidence keep a bounded personal prior and learned
+   pairs a smaller prior; user evidence is a feature rather than a hard
+   first-slot rule, so a stale learned pair does not beat a strong context.
+   Personal words still enter through learned pairs, n-gram evidence and user
    dictionary entries.
 3. Display restoration applies to the candidate surface
    (`restored`, `ambiguous_pair`, `exact_key`, `no_yo_entry`); canonical keys
