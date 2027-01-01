@@ -6,7 +6,6 @@ namespace kb.corpus_prep
 /// The parser streams rows with bounded memory, keeps only the target language,
 /// rejects malformed/empty/control rows, and writes sentence text, per-sentence
 /// attribution, and a deterministic metadata JSON.
-
 pub const EXPECTED_FIELDS: u64 = 6
 pub const MAX_LINE_BYTES: u64 = 1_048_576
 pub const FLUSH_BYTES: u64 = 65_536
@@ -421,8 +420,8 @@ priv fn process_line(
         stats.skipped_bad_author += 1
         return
     }
-    let text = p[2].trim()
-    if text.is_empty() {
+    let text = p[2].clone()
+    if text.trim().is_empty() {
         stats.skipped_empty_text += 1
         return
     }

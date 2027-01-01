@@ -69,7 +69,7 @@ test "prepares target language, validates rows and writes attribution and metada
         assert summary.stats.has_sentence_ids
 
         let sentences = std.sys.Fs.read_text("/out.txt")?
-        assert sentences == "Привет, мир!\nВторая строка с ё.\nТретья строка.\n"
+        assert sentences == "Привет, мир!\n  Вторая строка с ё.  \nТретья строка.\n"
         let attr = std.sys.Fs.read_text("/attr.tsv")?
         assert attr == "10\talice\n12\t\\N\n17\talice\n"
         let meta = std.sys.Fs.read_text("/meta.json")?
@@ -113,7 +113,7 @@ test "english target filters Russian rows and keeps strict ID order" {
         assert summary.stats.skipped_other_lang == 1
         assert summary.stats.first_sentence_id == 2
         assert summary.stats.last_sentence_id == 4
-        assert std.sys.Fs.read_text("/out.txt")? == "Hello\nWorld\nLast\n"
+        assert std.sys.Fs.read_text("/out.txt")? == "Hello\n  World  \nLast\n"
         assert std.sys.Fs.read_text("/attr.tsv")? == "2\tbob\n3\tbob\n4\tcarol\n"
     }
 }

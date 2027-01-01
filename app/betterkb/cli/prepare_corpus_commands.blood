@@ -11,9 +11,9 @@ fn prepare_corpus_usage() -> str {
     s.push("       [--expect-sha256 <hex>] [--expect-count <n>]\n")
     s.push("\n")
     s.push("Streams Tatoeba detailed TSV (6 columns: id, lang, text, username, date_added,\n")
-    s.push("date_modified), keeps target-language rows with strictly increasing IDs, trims the\n")
-    s.push("sentence text, rejects empty/control/malformed rows, and writes one sentence per\n")
-    s.push("line. --attribution writes sentence_id<TAB>username for each accepted sentence.\n")
+    s.push("date_modified), keeps target-language rows with strictly increasing IDs, preserves\n")
+    s.push("sentence text exactly, rejects empty/control/malformed rows, and writes one sentence\n")
+    s.push("per line. --attribution writes sentence_id<TAB>username for each accepted sentence.\n")
     s.push("--lock verifies decompressed_sha256 and sentences count from the pinned lock.\n")
     s.push("--expect-sha256 is the SHA-256 of each input row joined with LF (canonical TSV).\n")
     s

@@ -65,8 +65,8 @@ Tatoeba text is CC BY 2.0 FR. Reusers must:
 
 - credit Tatoeba with a link to <https://tatoeba.org> and mention CC BY 2.0 FR;
 - attribute the author of each reused sentence (or provide a list of authors);
-- indicate modifications (for this pipeline: language filtering, trimming
-  surrounding whitespace, and skipping malformed/empty/control rows);
+- indicate modifications (for this pipeline: language filtering and skipping
+  malformed/empty/control rows);
 - include the license notice or a link to
   <https://creativecommons.org/licenses/by/2.0/fr/> with any distribution.
 
@@ -88,7 +88,8 @@ betterkb prepare-corpus --lang ru|en --in <decompressed.tsv|-> --out <sentences.
 
 - `--in` is a decompressed detailed TSV file, or `-` for stdin.
 - `--out` is required and receives one accepted sentence per line in UTF-8,
-  LF-terminated, with no tabs/newlines inside a sentence.
+  LF-terminated, preserving the original Tatoeba sentence text exactly (no
+  trimming or tokenization), with no tabs/newlines inside a sentence.
 - `--attribution` is optional; when given, writes one line per accepted sentence
   in the same order as `--out`: `sentence_id<TAB>username` (raw username,
   including `\N`; no header).
@@ -124,10 +125,11 @@ Processing rules, applied in this order per line:
 5. IDs must parse as unsigned decimal integers (`skipped.bad_id` otherwise).
 6. Authors must be non-empty after trimming and contain no control characters
    (`skipped.bad_author`). `\N` is accepted.
-7. Text is trimmed of leading/trailing Unicode whitespace. Empty text increments
-   `skipped.empty_text`; C0/C1 controls (U+0000..U+001F, U+007F..U+009F) and
-   Unicode line/paragraph separators U+2028/U+2029 increment
-   `skipped.control_text`. Such rows are rejected, never rewritten.
+7. Text is preserved verbatim (no trimming or normalization). Empty or
+   whitespace-only text increments `skipped.empty_text`; C0/C1 controls
+   (U+0000..U+001F, U+007F..U+009F) and Unicode line/paragraph separators
+   U+2028/U+2029 increment `skipped.control_text`. Such rows are rejected, never
+   rewritten.
 8. Accepted target IDs must be strictly greater than the previous accepted ID;
    duplicates/out-of-order rows increment `skipped.unsorted_or_duplicate_id`.
 9. Accepted text is written as one LF-terminated line in input order, and its
