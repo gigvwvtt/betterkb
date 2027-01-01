@@ -221,7 +221,7 @@ pinned Tatoeba экспорта. Порядок действий, конфигу
 - Рабочая ветка разработки: `dev`. Pull request'ы открываются в `dev`.
 - `.github/workflows/ci.yml` запускается на PR в `dev`, push в `dev` и
   `workflow_dispatch` при изменениях в `pkg/**`, `app/**`, `data/**`,
-  `mobile/**`, `tools/**`, `docs/**`, `e2e/**`, `workspace.blood`,
+  `fixtures/**`, `mobile/**`, `tools/**`, `docs/**`, `e2e/**`, `workspace.blood`,
   `.github/workflows/*.yml` или `.github/actions/**`.
 - Jobs: `check` выполняет `blood check/test/lint`, JNI signature parity,
   self-test инструментов, `gen_morphology_data.py --verify`, сборку CLI,

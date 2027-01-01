@@ -82,6 +82,6 @@ test "tracker file detection" {
     assert kb.privacy.is_tracker_file("com.google.firebase.crashlytics")
     assert kb.privacy.is_tracker_file("frc_123")
     assert kb.privacy.is_tracker_file("com.amplitude.api")
-    assert !kb.privacy.is_tracker_file("wave_ru_settings.xml")
+    assert !kb.privacy.is_tracker_file("other_ru_settings.xml")
     assert !kb.privacy.is_tracker_file("clipboard.bin")
 }

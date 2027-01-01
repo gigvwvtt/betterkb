@@ -1,7 +1,7 @@
 namespace kb.extensions
 
-/// Port of extensions.json metadata, active_extensions_key slot handling and
-/// Migration helper removes the unpinned GIF/highlights extension.
+/// Extension registry metadata, active_extensions_key slot handling and
+/// migration helpers.
 pub const MAX_SLOTS: u64 = 3
 pub const HIGHLIGHTS_KEY: str = "extension_key_highlights"
 pub const ACTIVE_KEY: str = "active_extensions_key"

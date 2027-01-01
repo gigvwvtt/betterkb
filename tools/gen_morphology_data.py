@@ -10,8 +10,8 @@ Only four public inputs are read, all pinned by SHA-256:
 - SCOWL 2020.12.07 final/english-words.60 (MIT-like Copyright file)
 
 The suffix and ending rule tables are authored for betterkb under MIT.
-The generator never reads data/, Fleksy assets, FrequencyWords, OpenRussian,
-OpenCorpora, Wiktionary, Wikipedia, Leipzig or other non-permissive inputs.
+The generator never reads legacy data directories, APK assets, share-alike or
+non-commercial word lists, or other non-permissive inputs.
 
 Modes:
   --sources-dir DIR --out DIR   regenerate tables, licenses and manifest
@@ -749,9 +749,9 @@ def write_outputs(out_dir: Path, sources_dir: Path) -> dict:
         "policy": (
             "Strict permissive public inputs only: AOSP LatinIME (Apache-2.0), "
             "LibreOffice Hunspell ru_RU (BSD-like README), SCOWL (MIT-like "
-            "Copyright). Authored rule tables are MIT. No APK/Fleksy, "
-            "FrequencyWords, OpenRussian, OpenCorpora, Wiktionary, Wikipedia, "
-            "Leipzig, wordfreq or other share-alike/non-commercial input."
+            "Copyright). Authored rule tables are MIT. No APK or non-public "
+            "assets, share-alike word lists, non-commercial dictionaries or "
+            "unknown-license inputs."
         ),
         "sources": SOURCES,
         "licenses": license_files,

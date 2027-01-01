@@ -68,7 +68,7 @@ pub fn allow_learn(mut g: LearnGuard, word: str, dict: kb.dictionary.Dict, block
     n >= KEEP_AFTER
 }
 
-/// Words that WaveLearnGuard.sweep would forget: learned entries that are
+/// Words that sweep would forget: learned entries that are
 /// not in the dictionary, have a common neighbour and were seen < 3 times.
 pub fn sweep_candidates(g: LearnGuard, learned: [str], dict: kb.dictionary.Dict, user_words: Set<str>) -> Vec<str> {
     let out: Vec<str> = []

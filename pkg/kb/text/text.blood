@@ -604,7 +604,7 @@ pub fn is_whitespace(s: str) -> bool {
     true
 }
 
-/// "Separator" test from WaveHistory: whitespace, punctuation, emoji, etc.
+/// Separator detection: whitespace, punctuation, emoji, etc.
 pub fn is_separator_cp(c: u32) -> bool {
     if is_ws_cp(c) {
         return true

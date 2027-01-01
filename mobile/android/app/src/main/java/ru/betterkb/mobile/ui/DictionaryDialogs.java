@@ -115,7 +115,7 @@ final class DictionaryDialogs {
         TextView expJson = button(c, c.getString(R.string.dictionary_export_json),
                 buttonBg(t), buttonFg(t));
         expJson.setOnClickListener(v -> {
-            File out = new File(dirF, "Fleksy-dictionary.json");
+            File out = new File(dirF, "betterkb-dictionary.json");
             writeFile(out, e.transferExport(true));
             toast(c, c.getString(R.string.dictionary_saved, out));
         });
@@ -123,7 +123,7 @@ final class DictionaryDialogs {
         TextView expTxt = button(c, c.getString(R.string.dictionary_export_txt),
                 buttonBg(t), buttonFg(t));
         expTxt.setOnClickListener(v -> {
-            File out = new File(dirF, "Fleksy-dictionary.txt");
+            File out = new File(dirF, "betterkb-dictionary.txt");
             writeFile(out, e.transferExport(false));
             toast(c, c.getString(R.string.dictionary_saved, out));
         });
@@ -131,8 +131,8 @@ final class DictionaryDialogs {
         TextView imp = button(c, c.getString(R.string.dictionary_import),
                 buttonBg(t), buttonFg(t));
         imp.setOnClickListener(v -> {
-            File jf = new File(dirF, "Fleksy-dictionary.json");
-            File tf = new File(dirF, "Fleksy-dictionary.txt");
+            File jf = new File(dirF, "betterkb-dictionary.json");
+            File tf = new File(dirF, "betterkb-dictionary.txt");
             File src = jf.isFile() ? jf : (tf.isFile() ? tf : null);
             if (src == null) {
                 toast(c, c.getString(R.string.dictionary_file_missing, dirF));
