@@ -1,0 +1,198 @@
+namespace kb.logging
+
+// Tests for the std.Log adapter and for std.Log.Sim usage in logging tests.
+
+@derive(Copy)
+priv struct StdLogBoom {}
+
+@budget(max_heap_allocs: 0)
+priv fn emit_disabled_prod_event(mut log: Log) -> bool {
+    if !Log.wants(log, .Error) {
+        return false
+    }
+    let _ = Log.emit(mut log, .Error, "x", "boom", [kb.logging.text("k", "v")]);
+    true
+}
+
+@budget(max_heap_allocs: 0)
+priv fn emit_disabled_std_event(level: std.log.Level, target: str, msg: str, fields: [std.log.Field]) needs { std.Log } {
+    std.Log.log(level, target, msg, fields)
+}
+
+test "disabled production Log and adapter do not format allocate or emit" {
+    let log = disabled()
+    assert !emit_disabled_prod_event(mut log)
+    assert log.pending() == 0
+    assert log.drain_text() == ""
+    assert log.metrics_snapshot() == ""
+    let sink = StdLogSink.new(move log)
+    provide { StdLog(sink) } {
+        emit_disabled_std_event(.Error, "x", "boom", [.Str("k", "v")])
+        emit_disabled_std_event(.Trace, "x", "trace", [])
+        std.Log.info("ignored", [.Str("a", "b")])
+    }
+    let log = StdLogSink.take(move sink)
+    assert log.pending() == 0
+    assert log.drain_text() == ""
+    assert log.metrics_snapshot() == ""
+}
+
+test "std.Log.Sim captures events levels fields spans and error status" {
+    provide { std.Log.Sim } {
+        assert std.sim.Log.len() == 0
+        std.Log.trace("trace")
+        std.Log.debug("debug", [.Str("k", "v")])
+        std.Log.info("info", [.Int("n", -2), .Uint("u", 7), .Bool("ok", true), .Float("ratio", 0.5)])
+        std.sim.Log.set_min_level(.Some(.Warn))
+        assert !std.Log.enabled(.Info, "svc")
+        assert std.Log.enabled(.Warn, "svc")
+        std.Log.info("filtered")
+        std.Log.warn("warn")
+        assert std.sim.Log.events().len() == 4
+        std.sim.Log.set_min_level(.Some(.Info))
+        let failed: bool = try {
+            let _: u64 = std.Log.with_span("load", [.Str("phase", "start")], || -> u64 {
+                std.Log.error("boom")
+                fail StdLogBoom {}
+            })?
+            false
+        } catch {
+            StdLogBoom => true,
+        }
+        assert failed
+        let events = std.sim.Log.events()
+        assert events.len() == 5
+        assert events[0].msg == "trace" && events[0].level == .Trace
+        assert events[1].msg == "debug" && events[1].level == .Debug
+        assert events[1].fields == [std.log.OwnedField.str("k", "v")]
+        assert events[2].msg == "info" && events[2].fields.len() == 4
+        assert events[3].msg == "warn" && events[3].level == .Warn
+        assert events[4].msg == "boom" && events[4].level == .Error
+        let spans = std.sim.Log.spans()
+        assert spans.len() == 1
+        assert spans[0].msg == "load"
+        assert spans[0].level == .Info
+        assert spans[0].status == .Error
+        assert spans[0].duration_ns == 0
+        assert spans[0].fields == [std.log.OwnedField.str("phase", "start")]
+        let raw = std.sim.Log.records()
+        // trace, debug, info, warn, span begin, error, span end
+        assert raw.len() == 7
+        assert raw[4].kind == .SpanBegin
+        assert raw[6].kind == .SpanEnd
+        std.sim.Log.clear()
+        assert std.sim.Log.len() == 0
+        assert std.sim.Log.spans().is_empty()
+        assert std.Log.enabled(.Info, "svc")
+    }
+    provide { std.Log.Sim } {
+        assert std.sim.Log.len() == 0
+        let s = std.Log.span("fresh")
+        let ctx = s.context()
+        s.end()
+        assert ctx.get()?.span_id.as_u64() == 1u64
+    }
+}
+
+test "StdLog adapter maps borrowed fields levels spans metrics and key=value shape" {
+    let log = configured(.Debug, 16)
+    let sink = StdLogSink.new(move log)
+    provide { StdLog(sink) } {
+        assert std.Log.enabled(.Debug, "typing")
+        assert std.Log.enabled(.Trace, "typing")
+        std.Log.log(.Debug, "typing", "tap", [
+            .Str("label", "п"),
+            .Uint("count", 2),
+            .Int("delta", -1),
+            .Bool("ok", true),
+            .Float("ratio", 0.5),
+        ])
+        std.Log.trace("trace.event", [.Str("k", "v")])
+        let s = std.Log.span_at(.Info, "svc", .None, "load", [.Str("phase", "start")])
+        s.end_with(.Ok, [.Bool("done", true)])
+        std.Log.log(.Error, "svc", "boom", [.Str("err", "fail")])
+    }
+    let log = StdLogSink.take(move sink)
+    let text = log.drain_text()
+    assert text.contains("lvl=debug src=typing ev=tap label=\"п\" count=2 delta=-1 ok=true ratio=0.5\n")
+    assert text.contains("lvl=debug src=\"\" ev=trace.event k=\"v\"\n")
+    assert text.contains("lvl=info src=svc ev=span.begin name=\"load\" phase=\"start\"\n")
+    assert text.contains("lvl=info src=svc ev=span.end name=\"load\" status=\"ok\" duration_ns=")
+    assert text.contains(" done=true\n")
+    assert text.contains("lvl=error src=svc ev=boom err=\"fail\"\n")
+    let snap = log.metrics_snapshot()
+    assert snap.contains("metric name=typing.tap count=1")
+    assert snap.contains("metric name=svc.span.begin count=1")
+    assert snap.contains("metric name=svc.span.end count=1")
+    assert snap.contains("metric name=svc.boom count=1")
+}
+
+test "StdLog adapter honors min level and folds Trace to Debug" {
+    let log = configured(.Warn, 8)
+    let sink = StdLogSink.new(move log)
+    provide { StdLog(sink) } {
+        assert !std.Log.enabled(.Trace, "svc")
+        assert !std.Log.enabled(.Debug, "svc")
+        assert !std.Log.enabled(.Info, "svc")
+        assert std.Log.enabled(.Warn, "svc")
+        assert std.Log.enabled(.Error, "svc")
+        std.Log.debug("hidden")
+        std.Log.info("hidden.info")
+        std.Log.log(.Trace, "svc", "hidden.trace", [.Str("k", "v")])
+        std.Log.log(.Warn, "svc", "kept", [.Uint("n", 1)])
+    }
+    let log = StdLogSink.take(move sink)
+    let text = log.drain_text()
+    assert !text.contains("hidden")
+    assert text.contains("lvl=warn src=svc ev=kept n=1\n")
+    assert log.metrics_snapshot().contains("metric name=svc.kept count=1")
+}
+
+test "StdLog adapter records failed span status and nested span parent context" {
+    let log = configured(.Debug, 8)
+    let sink = StdLogSink.new(move log)
+    provide { StdLog(sink) } {
+        let outer = std.Log.span_at(.Info, "svc", .None, "outer", [.Str("phase", "load")])
+        let failed: bool = try {
+            let _: u64 = std.Log.with_span("inner", [.Bool("retry", false)], || -> u64 {
+                fail StdLogBoom {}
+            })?
+            false
+        } catch {
+            StdLogBoom => true,
+        }
+        assert failed
+        outer.end_with(.Ok, [.Str("result", "done")])
+    }
+    let log = StdLogSink.take(move sink)
+    let text = log.drain_text()
+    assert text.contains("lvl=info src=svc ev=span.begin name=\"outer\" phase=\"load\"\n")
+    assert text.contains("lvl=info src=\"\" ev=span.begin name=\"inner\" retry=false\n")
+    assert text.contains("lvl=info src=\"\" ev=span.end name=\"inner\" status=\"error\" duration_ns=")
+    assert text.contains("lvl=info src=svc ev=span.end name=\"outer\" status=\"ok\" duration_ns=")
+}
+
+test "keyboard log_event_std matches legacy log_event output" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let k_old = kb.keyboard.load("data", st)?
+        let k_new = kb.keyboard.load("data", st)?
+        kb.keyboard.enable_log(mut k_old, .Debug, 32)
+        kb.keyboard.enable_log(mut k_new, .Debug, 32)
+        kb.keyboard.log_event(mut k_old, .Info, "state", "language.change", [
+            kb.logging.text("from", "ru"),
+            kb.logging.text("to", "en"),
+            kb.logging.flag("ok", true),
+        ])
+        kb.keyboard.log_event_std(mut k_new, .Info, "state", "language.change", [
+            .Str("from", "ru"),
+            .Str("to", "en"),
+            .Bool("ok", true),
+        ])
+        let old_text = k_old.log.drain_text()
+        let new_text = k_new.log.drain_text()
+        assert old_text == "lvl=info src=state ev=language.change from=\"ru\" to=\"en\" ok=true\n"
+        assert new_text == old_text
+        assert k_new.log.metrics_snapshot().contains("metric name=state.language.change count=1")
+    }
+}

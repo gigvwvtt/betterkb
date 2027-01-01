@@ -1,0 +1,270 @@
+namespace kb.logging
+
+/// `std.Log` adapter over the bounded `kb.logging.Log` facade. Engine code emits
+/// through the standard lexical service while the adapter forwards into the
+/// existing ring, key=value formatter, bounded metrics catalog and drop marker.
+/// `StdLogSink` is a shared handle because `std.Log` is `shareable`; it wraps a
+/// single `Log` and is consumed with `StdLogSink.take` to restore the plain
+/// single-owner value. It needs no host capabilities, so `pkg/kb` keeps
+/// `caps: [.Fs]`.
+pub struct StdLogSink {
+    inner: std.sync.Shared<std.sync.Mutex<StdLogState>>,
+}
+
+priv struct StdLogActiveSpan {
+    owner_id: u64,
+    ctx: std.log.SpanContext,
+    level: kb.logging.Level,
+    target: str,
+    name: str,
+}
+
+priv struct StdLogState {
+    log: Log,
+    next_id: u64,
+    active: Vec<StdLogActiveSpan>,
+}
+
+/// Maps `std.log.Level` onto the existing four-level facade. `Trace` folds to
+/// `Debug`, the lowest level the current log ring and Android filter know.
+pub fn from_std_level(level: std.log.Level) -> Level {
+    match level {
+        .Trace => .Debug,
+        .Debug => .Debug,
+        .Info => .Info,
+        .Warn => .Warn,
+        .Error => .Error,
+    }
+}
+
+/// Maps a facade level back to `std.log.Level` for callers building std spans.
+pub fn to_std_level(level: Level) -> std.log.Level {
+    match level {
+        .Debug => .Debug,
+        .Info => .Info,
+        .Warn => .Warn,
+        .Error => .Error,
+    }
+}
+
+/// Wraps an existing `Log` in a shared adapter handle. Allocation happens here,
+/// once, so the disabled fast path inside `std.Log` only checks the existing
+/// `Log.wants` boolean under the adapter lock and never formats.
+pub fn StdLogSink.new(move log: Log) -> StdLogSink {
+    StdLogSink {
+        inner: std.sync.Shared.new_mutex<StdLogState>(StdLogState {
+            log: move log,
+            next_id: 1u64,
+            active: Vec.new<StdLogActiveSpan>(),
+        }),
+    }
+}
+
+/// Consumes the sole adapter handle and returns its `Log`. If another handle
+/// still exists (misuse), releases the shared state and returns a disabled log
+/// instead of leaving a dangling owner.
+pub fn StdLogSink.take(move sink: StdLogSink) -> Log {
+    match move StdLogSink.try_take(move sink) {
+        .Ok(log) => log,
+        .Err(rest) => {
+            StdLogSink.close(move rest)
+            disabled()
+        },
+    }
+}
+
+/// Fallible form of `StdLogSink.take` for callers that want to inspect a busy
+/// handle instead of falling back to a disabled log.
+pub fn StdLogSink.try_take(move sink: StdLogSink) -> Result<Log, StdLogSink> {
+    let StdLogSink { inner } = move sink
+    match move std.sync.Shared.try_unwrap_mutex<StdLogState>(move inner) {
+        .Ok(state) => Result<Log, StdLogSink>.Ok(state.log),
+        .Err(inner) => Result<Log, StdLogSink>.Err(StdLogSink { inner }),
+    }
+}
+
+/// Releases a `StdLogSink` without taking the `Log` back.
+pub fn StdLogSink.close(move sink: StdLogSink) {
+    let StdLogSink { inner } = move sink
+    std.sync.Shared.release_mutex<StdLogState>(move inner)
+}
+
+fn map_std_field(field: std.log.Field) -> kb.logging.Field {
+    match field {
+        .Str(key, value) => kb.logging.Field.Str { key: key.to_owned(), value: value.to_owned() },
+        .Int(key, value) => kb.logging.Field.Int { key: key.to_owned(), value },
+        .Uint(key, value) => kb.logging.Field.Uint { key: key.to_owned(), value },
+        .Float(key, value) => kb.logging.Field.Float { key: key.to_owned(), value },
+        .Bool(key, value) => kb.logging.Field.Bool { key: key.to_owned(), value },
+    }
+}
+
+priv fn push_std_fields(mut out: Vec<kb.logging.Field>, fields: [std.log.Field]) {
+    let i: u64 = 0
+    while i < fields.len() {
+        out.push(map_std_field(fields[i]))
+        i += 1
+    }
+}
+
+priv fn status_str(status: std.log.SpanStatus) -> str {
+    match status {
+        .Unset => "unset",
+        .Ok => "ok",
+        .Error => "error",
+    }
+}
+
+priv fn mint_span_id(mut st: StdLogState, avoid: Option<std.log.SpanId>) -> Option<std.log.SpanId> {
+    loop {
+        let raw = st.next_id
+        st.next_id = raw + 1u64
+        if std.log.SpanId.from_u64(raw) is .Some(id) {
+            if avoid is .Some(parent) && parent == id {
+                continue
+            }
+            return .Some(id)
+        }
+    }
+}
+
+priv fn active_ctx(st: StdLogState, owner_id: u64) -> Option<std.log.SpanContext> {
+    let i = st.active.len()
+    while i > 0 {
+        i -= 1
+        if st.active[i].owner_id == owner_id {
+            return .Some(st.active[i].ctx)
+        }
+    }
+    .None
+}
+
+priv fn active_index(st: StdLogState, ctx: std.log.SpanContext) -> Option<u64> {
+    let i = st.active.len()
+    while i > 0 {
+        i -= 1
+        if st.active[i].ctx.trace_id == ctx.trace_id && st.active[i].ctx.span_id == ctx.span_id {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+priv fn sink_enabled(sink: StdLogSink, level: std.log.Level) -> bool {
+    std.sync.Shared.with_mutex<StdLogState, bool>(sink.inner, |mut st: StdLogState| -> bool {
+        Log.wants(st.log, from_std_level(level))
+    })
+}
+
+priv fn sink_emit(sink: StdLogSink, level: std.log.Level, target: str, msg: str, fields: [std.log.Field]) {
+    std.sync.Shared.with_mutex<StdLogState, ()>(sink.inner, |mut st: StdLogState| -> () {
+        let mapped_level = from_std_level(level)
+        if !Log.wants(st.log, mapped_level) {
+            return
+        }
+        let out: Vec<kb.logging.Field> = Vec.with_capacity(fields.len())
+        push_std_fields(mut out, fields)
+        let _ = Log.emit(mut st.log, mapped_level, target, msg, out.view_of())
+    })
+}
+
+priv fn sink_begin(
+    sink: StdLogSink,
+    level: std.log.Level,
+    target: str,
+    parent: Option<std.log.SpanContext>,
+    name: str,
+    fields: [std.log.Field],
+) -> Option<std.log.SpanOpen> {
+    std.sync.Shared.with_mutex<StdLogState, Option<std.log.SpanOpen>>(sink.inner, |mut st: StdLogState| -> Option<std.log.SpanOpen> {
+        let mapped_level = from_std_level(level)
+        if !Log.wants(st.log, mapped_level) {
+            return .None
+        }
+        let owner_id = std.tasks.job_id()
+        let eff_parent: Option<std.log.SpanContext> = match parent {
+            .Some(p) => .Some(p),
+            .None => active_ctx(st, owner_id),
+        }
+        let avoid: Option<std.log.SpanId> = match eff_parent {
+            .Some(p) => .Some(p.span_id),
+            .None => .None,
+        }
+        let .Some(span_id) = mint_span_id(mut st, avoid) else {
+            return .None
+        }
+        let (ctx, parent_id): (std.log.SpanContext, Option<std.log.SpanId>) = match eff_parent {
+            .Some(p) => (p.child(span_id), .Some(p.span_id)),
+            .None => {
+                let .Some(trace_id) = std.log.TraceId.from_u64s(0u64, span_id.as_u64()) else {
+                    return .None
+                }
+                (std.log.SpanContext { trace_id, span_id, flags: 1u8 }, .None)
+            },
+        }
+        let now_ns = std.perf.now_ns()
+        let begin_fields: Vec<kb.logging.Field> = Vec.with_capacity(fields.len() + 1)
+        begin_fields.push(kb.logging.text("name", name.clone()))
+        push_std_fields(mut begin_fields, fields)
+        let _ = Log.emit(mut st.log, mapped_level, target, "span.begin", begin_fields.view_of())
+        st.active.push(StdLogActiveSpan {
+            owner_id,
+            ctx,
+            level: mapped_level,
+            target: target.clone(),
+            name: name.clone(),
+        });
+        .Some(std.log.SpanOpen.new(ctx, parent_id, now_ns))
+    })
+}
+
+priv fn sink_end(sink: StdLogSink, move open: std.log.SpanOpen, status: std.log.SpanStatus, fields: [std.log.Field]) {
+    let (ctx, _parent_id, start_ns) = std.log.SpanOpen.into_parts(move open)
+    std.sync.Shared.with_mutex<StdLogState, ()>(sink.inner, |mut st: StdLogState| -> () {
+        let idx = match active_index(st, ctx) {
+            .Some(i) => i,
+            .None => return,
+        }
+        let .Some(active) = st.active.try_remove(idx) else {
+            return
+        }
+        if !Log.wants(st.log, active.level) {
+            return
+        }
+        let duration_ns = std.u64.saturating_sub(std.perf.now_ns(), start_ns)
+        let end_fields: Vec<kb.logging.Field> = Vec.with_capacity(fields.len() + 3)
+        end_fields.push(kb.logging.text("name", active.name))
+        end_fields.push(kb.logging.text("status", status_str(status)))
+        end_fields.push(kb.logging.uint("duration_ns", duration_ns))
+        push_std_fields(mut end_fields, fields)
+        let _ = Log.emit(mut st.log, active.level, active.target, "span.end", end_fields.view_of())
+    })
+}
+
+/// Terminal `std.Log` layer that forwards events and spans into a `StdLogSink`.
+/// Provide it at the call boundary with `provide { kb.logging.StdLog(sink) }`;
+/// do not store `std.Log` in `std.hot` state. The layer keeps no host
+/// capabilities and leaves the existing `Log` wire/ABI untouched.
+pub layer StdLog(sink: StdLogSink): std.Log {
+    fn enabled(level: std.log.Level, _target: str) -> bool {
+        sink_enabled(sink, level)
+    }
+
+    fn emit(level: std.log.Level, target: str, _ctx: Option<std.log.SpanContext>, msg: str, fields: [std.log.Field]) {
+        sink_emit(sink, level, target, msg, fields)
+    }
+
+    fn begin_span(
+        level: std.log.Level,
+        target: str,
+        parent: Option<std.log.SpanContext>,
+        name: str,
+        fields: [std.log.Field],
+    ) -> Option<std.log.SpanOpen> {
+        sink_begin(sink, level, target, parent, name, fields)
+    }
+
+    fn end_span(move open: std.log.SpanOpen, status: std.log.SpanStatus, fields: [std.log.Field]) {
+        sink_end(sink, move open, status, fields)
+    }
+}
