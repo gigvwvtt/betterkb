@@ -1,10 +1,12 @@
 package ru.betterkb.mobile.composepoc
 
 import android.content.Context
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import ru.betterkb.mobile.BetterKbService
 import ru.betterkb.mobile.R
 import ru.betterkb.mobile.engine.Engine
@@ -16,12 +18,26 @@ import ru.betterkb.mobile.theme.ThemeResolver
 import ru.betterkb.mobile.ui.KeyHints
 import ru.betterkb.mobile.ui.KeyboardSize
 
+@Immutable
 internal data class PocThemeOption(
     val key: String,
     val name: String,
     val colors: PocThemeColors,
 )
 
+@Immutable
+internal data class PocThemeState(
+    val requestedTheme: String = "fresh",
+    val activeKey: String = "fresh",
+    val name: String = "Fresh",
+    val colors: PocThemeColors = PocThemeMapper.defaultColors(),
+    val options: List<PocThemeOption> = emptyList(),
+) {
+    val quickOptions: List<PocThemeOption> = options.take(6)
+    val themeCount: Int = options.count { it.key != "system" }
+}
+
+@Immutable
 internal data class PocPreviewKey(
     val label: String,
     val hint: String,
@@ -32,29 +48,17 @@ internal data class PocPreviewKey(
     val kind: Int,
 )
 
-internal data class PocUiState(
-    val loading: Boolean = true,
-    val error: Boolean = false,
-    val categories: List<PocCategory> = emptyList(),
-    val requestedTheme: String = "fresh",
-    val themeKey: String = "fresh",
-    val themeName: String = "Fresh",
-    val themeColors: PocThemeColors = PocThemeMapper.defaultColors(),
-    val themeOptions: List<PocThemeOption> = emptyList(),
-    val settings: Map<String, Boolean> = emptyMap(),
-    val prefsFlags: Map<String, Boolean> = emptyMap(),
-    val incognito: Boolean = false,
-    val phonetic: Boolean = false,
-    val language: String = "ru",
-    val preset: String? = null,
-    val soundVolume: Int = 60,
-    val keyboardSizeIndex: Int = 3,
-    val previewKeys: List<PocPreviewKey> = emptyList(),
+@Immutable
+internal data class PocPreviewState(
+    val keys: List<PocPreviewKey> = emptyList(),
     val layoutWidth: Float = 1000f,
     val layoutHeight: Float = 480f,
+    val colors: PocThemeColors = PocThemeMapper.defaultColors(),
+    val themeName: String = "Fresh",
     val candidates: List<String> = emptyList(),
 )
 
+@Stable
 internal class ComposePocStateHolder(
     context: Context,
     private val startNs: Long,
@@ -62,8 +66,35 @@ internal class ComposePocStateHolder(
     private val appContext = context.applicationContext ?: context
     private val prefs = appContext.getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE)
     private val catalog = PocCatalog.build(appContext)
-    private val _state = MutableStateFlow(PocUiState(categories = catalog))
-    val state: StateFlow<PocUiState> = _state.asStateFlow()
+    val categories: List<PocCategory> = catalog
+    private val switchRows: List<PocRow> = catalog.flatMap { category ->
+        category.rows.filter { row ->
+            row.kind == PocRowKind.ENGINE ||
+                row.kind == PocRowKind.PREF ||
+                row.kind == PocRowKind.INCOGNITO ||
+                row.kind == PocRowKind.PHONETIC
+        }
+    }
+    private val switchStates = HashMap<String, MutableState<Boolean>>()
+    private val settingsValues = HashMap<String, Boolean>()
+
+    var loading by mutableStateOf(true)
+        private set
+    var error by mutableStateOf(false)
+        private set
+    var themeState by mutableStateOf(PocThemeState())
+        private set
+    var previewState by mutableStateOf(PocPreviewState())
+        private set
+    var language by mutableStateOf("ru")
+        private set
+    var preset by mutableStateOf<String?>(null)
+        private set
+    var soundVolume by mutableStateOf(60)
+        private set
+    var keyboardSizeIndex by mutableStateOf(3)
+        private set
+
     private var engine: Engine? = null
     private var started = false
     private var firstFrameRecorded = false
@@ -71,6 +102,19 @@ internal class ComposePocStateHolder(
     private var nightMode = ThemeResolver.isNightMode(
         appContext.resources.configuration.uiMode,
     )
+    private var cachedThemeSignature: String? = null
+    private var cachedThemeOptions: List<PocThemeOption> = emptyList()
+
+    fun checked(row: PocRow): Boolean = switchState(row.key).value
+
+    fun flag(key: String): Boolean = switchStates[key]?.value ?: false
+
+    private fun switchState(key: String): MutableState<Boolean> =
+        switchStates.getOrPut(key) { mutableStateOf(false) }
+
+    private fun setSwitchValue(key: String, value: Boolean) {
+        switchState(key).value = value
+    }
 
     fun startEngine() {
         if (started) return
@@ -80,7 +124,8 @@ internal class ComposePocStateHolder(
 
     private fun attachEngine(ready: Engine?) {
         if (ready == null || !ready.isOpen()) {
-            _state.update { it.copy(loading = false, error = true) }
+            loading = false
+            error = true
             if (DebugLog.isEnabled()) {
                 DebugMetrics.increment("compose.poc.engine_error")
                 DebugLog.w(TAG, "ev=compose.poc.engine_error")
@@ -243,11 +288,11 @@ internal class ComposePocStateHolder(
     }
 
     fun updateSoundVolume(value: Int) {
-        _state.update { it.copy(soundVolume = value.coerceIn(0, 100)) }
+        soundVolume = value.coerceIn(0, 100)
     }
 
     fun commitSoundVolume() {
-        val value = _state.value.soundVolume
+        val value = soundVolume
         prefs.edit().putInt(PocKeys.SOUND_VOLUME, value).apply()
         if (DebugLog.isEnabled()) {
             DebugMetrics.observe("compose.poc.sound_volume", value.toLong())
@@ -257,12 +302,11 @@ internal class ComposePocStateHolder(
     }
 
     fun updateKeyboardSizeIndex(index: Int) {
-        val clamped = index.coerceIn(0, KeyboardSize.KEYS.size - 1)
-        _state.update { it.copy(keyboardSizeIndex = clamped) }
+        keyboardSizeIndex = index.coerceIn(0, KeyboardSize.KEYS.size - 1)
     }
 
     fun commitKeyboardSize() {
-        val index = _state.value.keyboardSizeIndex.coerceIn(0, KeyboardSize.KEYS.size - 1)
+        val index = keyboardSizeIndex.coerceIn(0, KeyboardSize.KEYS.size - 1)
         val value = KeyboardSize.KEYS[index]
         prefs.edit().putString(PocKeys.KEYBOARD_SIZE, value).apply()
         if (DebugLog.isEnabled()) {
@@ -334,11 +378,13 @@ internal class ComposePocStateHolder(
             }
         }
         val settings = linkedMapOf<String, Boolean>().apply { putAll(e.settings()) }
+        settingsValues.clear()
+        settingsValues.putAll(settings)
         val active = e.theme()
         val layout = e.layout()
         val boolPreset = TuningSettings.detectPreset(settings)
         val calibrationPreset = e.tuningPreset()
-        val preset = if (boolPreset != null && boolPreset == calibrationPreset) boolPreset else null
+        val presetValue = if (boolPreset != null && boolPreset == calibrationPreset) boolPreset else null
         val flags = mapOf(
             PocKeys.SOUND to prefs.getBoolean(PocKeys.SOUND, true),
             PocKeys.VIBRATE to prefs.getBoolean(PocKeys.VIBRATE, true),
@@ -348,6 +394,18 @@ internal class ComposePocStateHolder(
             ),
             PocKeys.BOXED_KEYS to prefs.getBoolean(PocKeys.BOXED_KEYS, false),
         )
+        val incognito = e.incognito()
+        val phonetic = e.phonetic()
+        for (row in switchRows) {
+            val value = when (row.kind) {
+                PocRowKind.ENGINE -> settings[row.key] == true
+                PocRowKind.PREF -> flags[row.key] == true
+                PocRowKind.INCOGNITO -> incognito
+                PocRowKind.PHONETIC -> phonetic
+                else -> false
+            }
+            setSwitchValue(row.key, value)
+        }
         val previewKeys = layout.keys.map { key ->
             PocPreviewKey(
                 label = key.label.orEmpty(),
@@ -359,35 +417,50 @@ internal class ComposePocStateHolder(
                 kind = key.kind,
             )
         }
-        _state.value = PocUiState(
-            loading = false,
-            error = false,
-            categories = catalog,
+        val colors = PocThemeMapper.colors(active)
+        val themeName = active.name.orEmpty().ifBlank { active.key }
+        val options = buildThemeOptions(e.themes().toList(), active)
+        language = e.lang()
+        preset = presetValue
+        soundVolume = prefs.getInt(PocKeys.SOUND_VOLUME, 60).coerceIn(0, 100)
+        keyboardSizeIndex = KeyboardSize.index(prefs.getString(PocKeys.KEYBOARD_SIZE, "M"))
+        themeState = PocThemeState(
             requestedTheme = requested,
-            themeKey = active.key,
-            themeName = active.name.orEmpty().ifBlank { active.key },
-            themeColors = PocThemeMapper.colors(active),
-            themeOptions = buildThemeOptions(e.themes().toList(), active),
-            settings = settings,
-            prefsFlags = flags,
-            incognito = e.incognito(),
-            phonetic = e.phonetic(),
-            language = e.lang(),
-            preset = preset,
-            soundVolume = prefs.getInt(PocKeys.SOUND_VOLUME, 60).coerceIn(0, 100),
-            keyboardSizeIndex = KeyboardSize.index(prefs.getString(PocKeys.KEYBOARD_SIZE, "M")),
-            previewKeys = previewKeys,
+            activeKey = active.key,
+            name = themeName,
+            colors = colors,
+            options = options,
+        )
+        previewState = PocPreviewState(
+            keys = previewKeys,
             layoutWidth = layout.width,
             layoutHeight = layout.height,
+            colors = colors,
+            themeName = themeName,
             candidates = e.candidates().take(3),
         )
+        loading = false
+        error = false
     }
 
     private fun buildThemeOptions(
         themes: List<Engine.Theme>,
         active: Engine.Theme,
     ): List<PocThemeOption> {
-        val options = ArrayList<PocThemeOption>()
+        val signature = buildString {
+            append(nightMode)
+            append('|')
+            append(active.key)
+            append('|')
+            for (theme in themes) {
+                append(theme.key)
+                append(':')
+                append(theme.name)
+                append(';')
+            }
+        }
+        if (signature == cachedThemeSignature) return cachedThemeOptions
+        val options = ArrayList<PocThemeOption>(themes.size + 1)
         val systemResolved = ThemeResolver.resolveSystemKey(nightMode)
         val systemTheme = themes.firstOrNull { it.key == systemResolved }
             ?: themes.firstOrNull { it.key == "fresh" }
@@ -418,35 +491,22 @@ internal class ComposePocStateHolder(
                 ),
             )
         }
+        cachedThemeOptions = options
+        cachedThemeSignature = signature
         return options
     }
 
     private fun applySwitchState(row: PocRow, on: Boolean) {
-        val calibrationPreset = engine?.tuningPreset()
-        _state.update { current ->
-            val settings = if (row.kind == PocRowKind.ENGINE) {
-                current.settings + (row.key to on)
-            } else {
-                current.settings
-            }
-            val flags = if (row.kind == PocRowKind.PREF) {
-                current.prefsFlags + (row.key to on)
-            } else {
-                current.prefsFlags
-            }
-            val boolPreset = TuningSettings.detectPreset(settings)
-            val preset = if (boolPreset != null && boolPreset == calibrationPreset) {
+        setSwitchValue(row.key, on)
+        if (row.kind == PocRowKind.ENGINE) {
+            settingsValues[row.key] = on
+            val boolPreset = TuningSettings.detectPreset(settingsValues)
+            val calibrationPreset = engine?.tuningPreset()
+            preset = if (boolPreset != null && boolPreset == calibrationPreset) {
                 boolPreset
             } else {
                 null
             }
-            current.copy(
-                settings = settings,
-                prefsFlags = flags,
-                incognito = if (row.kind == PocRowKind.INCOGNITO) on else current.incognito,
-                phonetic = if (row.kind == PocRowKind.PHONETIC) on else current.phonetic,
-                preset = preset,
-            )
         }
     }
 

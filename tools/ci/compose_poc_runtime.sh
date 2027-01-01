@@ -7,6 +7,7 @@ PKG="ru.betterkb.mobile"
 BASE_APK="${BASE_APK:-runtime-apks/baseline.apk}"
 CURR_APK="${CURR_APK:-runtime-apks/current.apk}"
 OUT_DIR="${OUT_DIR:-runtime-out}"
+PRIOR_ROOT="${PRIOR_ROOT:-$(pwd)}"
 TRIALS="${TRIALS:-3}"
 BASE_ACTIVITY="$PKG/.SettingsActivity"
 CURR_ACTIVITY="$PKG/.composepoc.ComposePocActivity"
@@ -156,7 +157,7 @@ measure_branch() {
         printf '%s\t%s\t%s\t%s\t%s\n' "$trial" "$cold_ms" "${cold_ttff:-0}" "$warm_ms" "${warm_ttff:-0}" >> "$launch_file"
     done
 
-    # Scroll jank: launch, let engine/content settle, reset gfxinfo, swipe the list five times.
+    # Original five-swipe scroll pass kept identical to earlier runs for before/after comparison.
     adb shell am force-stop "$PKG" || true
     sleep 1
     adb shell am start -W -n "$activity" > "$OUT_DIR/scroll-start-$label.txt" 2>&1
@@ -182,6 +183,27 @@ measure_branch() {
     pss="$(parse_mem_pss "$OUT_DIR/meminfo-$label.txt")"
     echo "[compose-poc] scroll label=$label frames=${total:-na} janky=${janky:-na} p50=${p50:-na} p90=${p90:-na} p95=${p95:-na} p99=${p99:-na} pss_kb=${pss:-na}"
 
+    # Longer repeated fling pass: six reverse + six forward flings for a larger frame sample.
+    adb shell dumpsys gfxinfo "$PKG" reset >/dev/null 2>&1 || true
+    for _ in 1 2 3 4 5 6; do
+        adb shell input swipe "$swipe_x" "$swipe_y2" "$swipe_x" "$swipe_y1" 180
+        sleep 0.2
+        adb shell input swipe "$swipe_x" "$swipe_y1" "$swipe_x" "$swipe_y2" 180
+        sleep 0.2
+    done
+    sleep 1
+    adb shell dumpsys gfxinfo "$PKG" > "$OUT_DIR/gfxinfo-fling-$label.txt" 2>&1
+    local fling_total fling_janky fling_p50 fling_p90 fling_p99 fling_missed fling_slow_ui fling_slow_draw
+    fling_total="$(parse_gfx_value "$OUT_DIR/gfxinfo-fling-$label.txt" 'Total frames rendered:')"
+    fling_janky="$(tr -d '\r' <"$OUT_DIR/gfxinfo-fling-$label.txt" | grep -m1 'Janky frames:' | sed -E 's/.*Janky frames: ([0-9]+).*/\1/' || true)"
+    fling_p50="$(parse_gfx_value "$OUT_DIR/gfxinfo-fling-$label.txt" '50th percentile:')"
+    fling_p90="$(parse_gfx_value "$OUT_DIR/gfxinfo-fling-$label.txt" '90th percentile:')"
+    fling_p99="$(parse_gfx_value "$OUT_DIR/gfxinfo-fling-$label.txt" '99th percentile:')"
+    fling_missed="$(parse_gfx_value "$OUT_DIR/gfxinfo-fling-$label.txt" 'Number Missed Vsync:')"
+    fling_slow_ui="$(parse_gfx_value "$OUT_DIR/gfxinfo-fling-$label.txt" 'Number Slow UI thread:')"
+    fling_slow_draw="$(parse_gfx_value "$OUT_DIR/gfxinfo-fling-$label.txt" 'Number Slow issue draw commands:')"
+    echo "[compose-poc] fling label=$label frames=${fling_total:-na} janky=${fling_janky:-na} p50=${fling_p50:-na} p90=${fling_p90:-na} p99=${fling_p99:-na} missed_vsync=${fling_missed:-na} slow_ui=${fling_slow_ui:-na} slow_draw=${fling_slow_draw:-na}"
+
     # Toggle interaction frame stats: locate the localized "Swipe typing" row and tap it repeatedly.
     adb shell am force-stop "$PKG" || true
     sleep 1
@@ -202,7 +224,7 @@ measure_branch() {
         tap_y="$(echo "$coords" | awk '{print $2}')"
         echo "[compose-poc] toggle label=$label coords=($tap_x,$tap_y)"
         adb shell dumpsys gfxinfo "$PKG" reset >/dev/null 2>&1 || true
-        for _ in 1 2 3 4 5 6; do
+        for _ in 1 2 3 4 5 6 7 8; do
             adb shell input tap "$tap_x" "$tap_y"
             sleep 0.35
         done
@@ -230,16 +252,20 @@ measure_branch() {
 measure_branch baseline "$BASE_APK" "$BASE_ACTIVITY"
 measure_branch current "$CURR_APK" "$CURR_ACTIVITY"
 
-python3 - "$OUT_DIR" <<'PY'
+python3 - "$OUT_DIR" "$PRIOR_ROOT" <<'PY'
+import glob
+import re
 import sys
 from pathlib import Path
 
 out = Path(sys.argv[1])
+prior_root = Path(sys.argv[2])
 labels = [("baseline", "SettingsActivity (Java/XML)"), ("current", "ComposePocActivity (Compose/M3)")]
 
-def launch_values(label: str):
+
+def launch_values(directory: Path, label: str):
     rows = []
-    path = out / f"launch-{label}.tsv"
+    path = directory / f"launch-{label}.tsv"
     if not path.is_file():
         return rows
     for line in path.read_text().splitlines()[1:]:
@@ -248,8 +274,9 @@ def launch_values(label: str):
             rows.append(parts)
     return rows
 
-def mean_launch(label: str) -> tuple:
-    rows = launch_values(label)
+
+def mean_launch(directory: Path, label: str) -> tuple:
+    rows = launch_values(directory, label)
     cold = [float(r[1]) for r in rows]
     cold_ttff = [float(r[2]) for r in rows if float(r[2]) > 0]
     warm = [float(r[3]) for r in rows]
@@ -257,23 +284,65 @@ def mean_launch(label: str) -> tuple:
     avg = lambda values: sum(values) / len(values) if values else 0.0
     return avg(cold), avg(cold_ttff), avg(warm), avg(warm_ttff)
 
-def gfx(label: str, key: str, prefix: str = "gfxinfo") -> str:
-    path = out / f"{prefix}-{label}.txt"
-    if not path.is_file():
-        return "na"
-    text = path.read_text(errors="replace")
-    for line in text.splitlines():
-        if key in line:
-            if key == "Janky frames:":
-                return line.split("Janky frames:", 1)[1].strip().split()[0]
-            if key == "Total frames rendered:":
-                return line.split(":", 1)[1].strip()
-            return line.split(":", 1)[1].strip().replace("ms", "")
-    return "na"
 
-def mem_pss(label: str) -> str:
-    import re
-    path = out / f"meminfo-{label}.txt"
+def gfx_stats(path: Path) -> dict | None:
+    if not path.is_file():
+        return None
+    text = path.read_text(errors="replace")
+    if "skipped:" in text:
+        return None
+    stats = {}
+
+    def grab_int(prefix: str):
+        for line in text.splitlines():
+            if line.strip().startswith(prefix):
+                digits = re.sub(r"[^0-9]", "", line.split(":", 1)[1].split("(")[0])
+                return int(digits) if digits else None
+        return None
+
+    def grab_ms(prefix: str):
+        for line in text.splitlines():
+            if line.strip().startswith(prefix):
+                match = re.search(r"([0-9]+(?:\.[0-9]+)?)ms", line)
+                return float(match.group(1)) if match else None
+        return None
+
+    frames = grab_int("Total frames rendered:")
+    janky = grab_int("Janky frames:")
+    stats["frames"] = frames
+    stats["janky"] = janky
+    stats["janky_pct"] = (
+        (janky * 100.0 / frames) if frames and janky is not None and frames > 0 else None
+    )
+    stats["p50"] = grab_ms("50th percentile:")
+    stats["p90"] = grab_ms("90th percentile:")
+    stats["p95"] = grab_ms("95th percentile:")
+    stats["p99"] = grab_ms("99th percentile:")
+    stats["missed_vsync"] = grab_int("Number Missed Vsync:")
+    stats["slow_ui"] = grab_int("Number Slow UI thread:")
+    stats["slow_bitmap"] = grab_int("Number Slow bitmap uploads:")
+    stats["slow_draw"] = grab_int("Number Slow issue draw commands:")
+    stats["deadline_missed"] = grab_int("Number Frame deadline missed:")
+    stats["high_latency"] = grab_int("Number High input latency:")
+    return stats
+
+
+def fmt(value, suffix="") -> str:
+    if value is None:
+        return "na"
+    if isinstance(value, float):
+        return f"{value:.1f}{suffix}"
+    return f"{value}{suffix}"
+
+
+def pct(stats: dict | None) -> str:
+    if not stats or stats.get("janky_pct") is None:
+        return "na"
+    return f"{stats['janky_pct']:.1f}%"
+
+
+def mem_pss(directory: Path, label: str) -> str:
+    path = directory / f"meminfo-{label}.txt"
     if not path.is_file():
         return "na"
     text = path.read_text(errors="replace")
@@ -282,46 +351,128 @@ def mem_pss(label: str) -> str:
         m = re.search(r"^\s*TOTAL\s+([0-9]+)\s+[0-9]+", text, re.M)
     return m.group(1) if m else "na"
 
+
+def jank_table(stats_by_label: list[tuple[str, dict | None]]) -> list[str]:
+    result = [
+        "| Screen | Frames | Janky frames | Janky % | p50 ms | p90 ms | p95 ms | p99 ms | Missed Vsync | Slow UI thread | Slow draw |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for name, stats in stats_by_label:
+        s = stats or {}
+        result.append(
+            f"| {name} | {fmt(s.get('frames'))} | {fmt(s.get('janky'))} | {pct(stats) if stats else 'na'} | "
+            f"{fmt(s.get('p50'))} | {fmt(s.get('p90'))} | {fmt(s.get('p95'))} | {fmt(s.get('p99'))} | "
+            f"{fmt(s.get('missed_vsync'))} | {fmt(s.get('slow_ui'))} | {fmt(s.get('slow_draw'))} |"
+        )
+    return result
+
+
 lines = [
     "# Compose PoC emulator runtime measurements",
+    "",
+    "## Launch and memory",
     "",
     "| Screen | Cold launch ms | Cold TTFF ms | Warm launch ms | Warm TTFF ms | Total PSS kB |",
     "|---|---:|---:|---:|---:|---:|",
 ]
 for label, name in labels:
-    cold, cold_ttff, warm, warm_ttff = mean_launch(label)
+    cold, cold_ttff, warm, warm_ttff = mean_launch(out, label)
     lines.append(
-        f"| {name} | {cold:.1f} | {cold_ttff:.1f} | {warm:.1f} | {warm_ttff:.1f} | {mem_pss(label)} |"
+        f"| {name} | {cold:.1f} | {cold_ttff:.1f} | {warm:.1f} | {warm_ttff:.1f} | {mem_pss(out, label)} |"
     )
-lines += [
-    "",
-    "## Scroll jank (`dumpsys gfxinfo`, five swipes)",
-    "",
-    "| Screen | Frames | Janky frames | p50 ms | p90 ms | p95 ms | p99 ms |",
-    "|---|---:|---:|---:|---:|---:|---:|",
-]
-for label, name in labels:
-    lines.append(
-        f"| {name} | {gfx(label, 'Total frames rendered:')} | {gfx(label, 'Janky frames:')} | "
-        f"{gfx(label, '50th percentile:')} | {gfx(label, '90th percentile:')} | "
-        f"{gfx(label, '95th percentile:')} | {gfx(label, '99th percentile:')} |"
-    )
-lines += [
-    "",
-    "## Toggle interaction jank (six taps on the Swipe typing row)",
-    "",
-    "| Screen | Frames | Janky frames | p50 ms | p90 ms | p95 ms | p99 ms |",
-    "|---|---:|---:|---:|---:|---:|---:|",
-]
-for label, name in labels:
-    lines.append(
-        f"| {name} | {gfx(label, 'Total frames rendered:', 'gfxinfo-toggle')} | "
-        f"{gfx(label, 'Janky frames:', 'gfxinfo-toggle')} | "
-        f"{gfx(label, '50th percentile:', 'gfxinfo-toggle')} | "
-        f"{gfx(label, '90th percentile:', 'gfxinfo-toggle')} | "
-        f"{gfx(label, '95th percentile:', 'gfxinfo-toggle')} | "
-        f"{gfx(label, '99th percentile:', 'gfxinfo-toggle')} |"
-    )
+
+lines += ["", "## Scroll jank (`dumpsys gfxinfo`, five swipes; same script as earlier runs)", ""]
+lines += jank_table(
+    [
+        (name, gfx_stats(out / f"gfxinfo-{label}.txt"))
+        for label, name in labels
+    ]
+)
+lines += ["", "## Repeated fling pass (six reverse + six forward flings, 180 ms each)", ""]
+lines += jank_table(
+    [
+        (name, gfx_stats(out / f"gfxinfo-fling-{label}.txt"))
+        for label, name in labels
+    ]
+)
+lines += ["", "## Toggle interaction jank (eight taps on the Swipe typing row)", ""]
+lines += jank_table(
+    [
+        (name, gfx_stats(out / f"gfxinfo-toggle-{label}.txt"))
+        for label, name in labels
+    ]
+)
+
+prior_dirs = sorted(
+    p for p in prior_root.glob("prior-runtime-*") if p.is_dir()
+)
+if prior_dirs:
+    lines += [
+        "",
+        "## Before/after vs prior PoC runs (ComposePocActivity, identical five-swipe/toggle script)",
+        "",
+        "| Prior run | Metric | Before | After | Delta |",
+        "|---|---|---:|---:|---:|",
+    ]
+    after_scroll = gfx_stats(out / "gfxinfo-current.txt") or {}
+    after_fling = gfx_stats(out / "gfxinfo-fling-current.txt") or {}
+    after_toggle = gfx_stats(out / "gfxinfo-toggle-current.txt") or {}
+    after_cold, _, after_warm, _ = mean_launch(out, "current")
+    for prior_dir in prior_dirs:
+        run_id = prior_dir.name.removeprefix("prior-runtime-")
+        before_scroll = gfx_stats(prior_dir / "gfxinfo-current.txt") or {}
+        before_toggle = gfx_stats(prior_dir / "gfxinfo-toggle-current.txt") or {}
+        before_cold, _, before_warm, _ = mean_launch(prior_dir, "current")
+
+        def delta(before, after, suffix=""):
+            if before is None or after is None:
+                return "na"
+            d = after - before
+            return f"{d:+.1f}{suffix}" if isinstance(before, float) or isinstance(after, float) else f"{d:+d}{suffix}"
+
+        def pct_delta(before_stats, after_stats):
+            b = before_stats.get("janky_pct")
+            a = after_stats.get("janky_pct")
+            if b is None or a is None:
+                return "na"
+            return f"{a - b:+.1f}pp"
+
+        rows = [
+            ("Cold launch ms", before_cold, after_cold, f"{after_cold - before_cold:+.1f}"),
+            ("Warm launch ms", before_warm, after_warm, f"{after_warm - before_warm:+.1f}"),
+        ]
+        for metric in ("frames", "janky", "p50", "p90", "p95", "p99", "missed_vsync", "slow_ui", "slow_draw"):
+            b = before_scroll.get(metric)
+            a = after_scroll.get(metric)
+            if metric == "janky":
+                rows.append((
+                    "Scroll janky %",
+                    pct(before_scroll),
+                    pct(after_scroll),
+                    pct_delta(before_scroll, after_scroll),
+                ))
+            else:
+                rows.append((f"Scroll {metric}", b, a, delta(b, a)))
+        for metric in ("frames", "janky", "p50", "p90", "p99"):
+            b = before_toggle.get(metric)
+            a = after_toggle.get(metric)
+            if metric == "janky":
+                rows.append((
+                    "Toggle janky %",
+                    pct(before_toggle),
+                    pct(after_toggle),
+                    pct_delta(before_toggle, after_toggle),
+                ))
+            else:
+                rows.append((f"Toggle {metric}", b, a, delta(b, a)))
+        rows.append(("Fling frames (new pass)", None, after_fling.get("frames"), "n/a"))
+        for metric, before, after, d in rows:
+            lines.append(
+                f"| {run_id} | {metric} | {fmt(before)} | {fmt(after)} | {d} |"
+            )
+else:
+    lines += ["", "No prior runtime artifacts were available for before/after comparison."]
+
 lines += [
     "",
     "## Compose structured debug timings (logcat `betterkb.compose`)",
@@ -341,10 +492,11 @@ lines += [
     "",
     "Notes:",
     "- Launch/TTFF uses `am start -W` TotalTime plus `ActivityTaskManager: Displayed` from logcat (`+Nms` after launch), averaged over measured trials after one warmup cold launch. Cold = `am force-stop` before start; warm = BACK finishes the Activity and `am start -W` recreates it with the process alive.",
-    "- Scroll/toggle metrics come from `dumpsys gfxinfo`; the emulator uses SwiftShader software GPU, so compare baseline vs current deltas rather than absolute device numbers.",
+    "- `dumpsys gfxinfo` runs on the emulator with SwiftShader software GPU; compare baseline vs current deltas and before/after deltas rather than absolute device FPS.",
+    "- The five-swipe scroll and toggle file names match earlier runs so prior artifacts compare directly; the repeated fling pass lengthens the sample (12 flings) and adds missed-vsync/slow-UI/draw counters.",
     "- Toggle taps use `uiautomator dump` to locate the localized `Swipe typing` row on both screens; if the node is missing the script records `skipped: row_not_found`.",
     "- Theme-switch interaction frames are not automated in this hook; measure them on a device or extend the instrumentation benchmark.",
-    "- Screenshots `screenshot-baseline.png` and `screenshot-current.png` are captured before scrolling; `*-ru.png` and `*-ru-scrolled.png` use the app locale `ru-RU` for readability review.",
+    "- Screenshots `screenshot-baseline*.png` and `screenshot-current*.png` are captured before/after scrolling; `*-ru*.png` use the app locale `ru-RU` for readability review.",
 ]
 summary = "\n".join(lines) + "\n"
 (out / "runtime-summary.md").write_text(summary)

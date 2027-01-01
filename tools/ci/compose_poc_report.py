@@ -194,6 +194,46 @@ def dependency_artifact_sizes(coords: set[tuple[str, str, str]]) -> list[dict]:
     return sorted(sizes, key=lambda item: -item["bytes"])
 
 
+def parse_compose_compiler_reports(out_dir: Path) -> dict:
+    report_dir = out_dir / "compose-compiler"
+    result = {
+        "files": 0,
+        "composables": 0,
+        "skippable": 0,
+        "unskippable": [],
+        "unstable_classes": [],
+        "stable_classes": 0,
+    }
+    if not report_dir.is_dir():
+        return result
+    result["files"] = sum(1 for p in report_dir.rglob("*") if p.is_file())
+    for path in sorted(report_dir.rglob("*-composables.txt")):
+        text = path.read_text(errors="replace")
+        current = None
+        for line in text.splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith("//") or stripped.startswith("Restartable"):
+                continue
+            if re.search(r"\bfun\s+\w+\s*\(", stripped):
+                current = stripped
+                result["composables"] += 1
+                if " skippable " in f" {stripped} " or stripped.startswith("restartable skippable"):
+                    result["skippable"] += 1
+                    current = None
+                else:
+                    result["unskippable"].append(stripped.split("(")[0].replace("restartable ", "").strip())
+    for path in sorted(report_dir.rglob("*-classes.txt")):
+        text = path.read_text(errors="replace")
+        for line in text.splitlines():
+            stripped = line.strip()
+            if stripped.startswith("unstable class "):
+                name = stripped.split("unstable class ", 1)[1].split("{")[0].strip()
+                result["unstable_classes"].append(name)
+            elif stripped.startswith("stable class "):
+                result["stable_classes"] += 1
+    return result
+
+
 def delta_row(label: str, base: int, cur: int, unit: str = "") -> str:
     delta = cur - base
     pct = (delta * 100.0 / base) if base else 0.0
@@ -230,6 +270,7 @@ def main() -> int:
     deps_current = parse_dependency_tree(out_dir / "dependencies-current.txt")
     dep_sizes = dependency_artifact_sizes(deps_current)
     dep_bytes = sum(item["bytes"] for item in dep_sizes)
+    compose_compiler = parse_compose_compiler_reports(out_dir)
 
     lines = [
         "# Compose PoC measurements",
@@ -293,6 +334,13 @@ def main() -> int:
         "- Code metrics compare the PoC (settings list, live preview, themes, presets, sliders, dialogs, search) against SettingsActivity + SettingsScreenBuilder + SettingsFilter + CustomizationActivity + CustomizationPager and their five layout XMLs. The PoC is a focused subset and reuses existing string resources; use it to compare structure, not as a full feature-parity line count.",
         "- PoC Kotlin files count excludes the unit test and debug resource XML; resource XML holds only prefixed strings and one theme.",
         "",
+        "## Compose compiler report",
+        "",
+        f"- Report files copied from CI build: {compose_compiler['files']}.",
+        f"- Composables reported: {compose_compiler['composables']} total, {compose_compiler['skippable']} skippable, {len(compose_compiler['unskippable'])} restartable-but-unskippable.",
+        f"- Unskippable composables: {', '.join(compose_compiler['unskippable'][:20]) if compose_compiler['unskippable'] else 'none'}.",
+        f"- Classes: {compose_compiler['stable_classes']} stable, {len(compose_compiler['unstable_classes'])} unstable ({', '.join(compose_compiler['unstable_classes'][:20]) if compose_compiler['unstable_classes'] else 'none'}).",
+        "",
         "## Dependency footprint",
         "",
         f"- Resolved `releaseRuntimeClasspath` coordinates: baseline {len(deps_baseline)} -> current {len(deps_current)} (added {len(deps_current - deps_baseline)}, removed {len(deps_baseline - deps_current)}).",
@@ -319,6 +367,7 @@ def main() -> int:
                     "compose_artifact_bytes": dep_bytes,
                     "compose_artifacts": dep_sizes,
                 },
+                "compose_compiler": compose_compiler,
             },
             indent=2,
             sort_keys=True,
@@ -337,6 +386,11 @@ def main() -> int:
     print(
         f"SUMMARY: build_ms={times['build_ms']['baseline']}->{times['build_ms']['current']} "
         f"gradle_clean_ms={times['gradle_clean_ms']['baseline']}->{times['gradle_clean_ms']['current']}"
+    )
+    print(
+        f"SUMMARY: compose_compiler files={compose_compiler['files']} composables={compose_compiler['composables']} "
+        f"skippable={compose_compiler['skippable']} unskippable={len(compose_compiler['unskippable'])} "
+        f"unstable_classes={len(compose_compiler['unstable_classes'])}"
     )
     print(
         f"SUMMARY: poc_kotlin_files={code['poc']['kotlin_files']} lines={code['poc']['kotlin_lines']} "

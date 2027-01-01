@@ -37,6 +37,15 @@ build_repo() {
 build_repo baseline "$BASELINE_DIR"
 build_repo current "$CURRENT_DIR"
 
+echo "[compose-poc] capture Compose compiler reports"
+if [ -d "$CURRENT_DIR/mobile/android/app/build/compose_compiler" ]; then
+    mkdir -p "$OUT_DIR/compose-compiler"
+    cp -R "$CURRENT_DIR/mobile/android/app/build/compose_compiler/." "$OUT_DIR/compose-compiler/"
+    echo "[compose-poc] compose compiler files=$(find "$OUT_DIR/compose-compiler" -type f | wc -l)"
+else
+    echo "[compose-poc] compose compiler reports not found"
+fi
+
 echo "[compose-poc] capture release runtime dependency trees"
 (cd "$BASELINE_DIR/mobile/android" && ./gradlew --no-daemon -q :app:dependencies --configuration releaseRuntimeClasspath) >"$OUT_DIR/dependencies-baseline.txt" 2>&1 || true
 (cd "$CURRENT_DIR/mobile/android" && ./gradlew --no-daemon -q :app:dependencies --configuration releaseRuntimeClasspath) >"$OUT_DIR/dependencies-current.txt" 2>&1 || true

@@ -7,6 +7,7 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
@@ -14,6 +15,7 @@ import androidx.core.view.WindowCompat
 import ru.betterkb.mobile.engine.Engine
 import ru.betterkb.mobile.theme.ThemeRoles
 
+@Immutable
 internal data class PocThemeColors(
     val surface: Int,
     val keyBg: Int,

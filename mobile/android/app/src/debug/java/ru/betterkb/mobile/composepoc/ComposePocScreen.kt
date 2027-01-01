@@ -1,8 +1,6 @@
 package ru.betterkb.mobile.composepoc
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,20 +22,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -50,8 +45,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,18 +57,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -81,6 +81,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -89,10 +90,36 @@ import ru.betterkb.mobile.settings.TuningSettings
 import ru.betterkb.mobile.theme.ThemeResolver
 import ru.betterkb.mobile.ui.KeyboardSize
 
+private val PocPreviewShape = RoundedCornerShape(18.dp)
+private val PocThemeCardShape = RoundedCornerShape(14.dp)
+private val PocPresetsShape = RoundedCornerShape(16.dp)
+private val PocSearchShape = RoundedCornerShape(14.dp)
+
+private data class PreviewRect(
+    val left: Float,
+    val top: Float,
+    val width: Float,
+    val height: Float,
+    val radius: Float,
+    val color: Int,
+    val stroke: Stroke?,
+)
+
+private data class PreviewLabel(
+    val layout: TextLayoutResult,
+    val x: Float,
+    val y: Float,
+)
+
+private class PreviewRender(
+    val rects: List<PreviewRect>,
+    val labels: List<PreviewLabel>,
+)
+
 @Composable
 internal fun ComposePocApp(holder: ComposePocStateHolder) {
-    val state by holder.state.collectAsState()
     val context = LocalContext.current
+    val theme = holder.themeState
     LaunchedEffect(Unit) {
         withFrameNanos { }
         holder.recordFirstFrame()
@@ -100,11 +127,11 @@ internal fun ComposePocApp(holder: ComposePocStateHolder) {
             ThemeResolver.isNightMode(context.resources.configuration.uiMode),
         )
     }
-    ComposePocTheme(colors = state.themeColors) {
+    ComposePocTheme(colors = theme.colors) {
         when {
-            state.loading -> PocLoading()
-            state.error -> PocError()
-            else -> ComposePocScreen(holder = holder, state = state)
+            holder.loading -> PocLoading()
+            holder.error -> PocError()
+            else -> ComposePocScreen(holder = holder)
         }
     }
 }
@@ -150,38 +177,8 @@ private fun PocError() {
 }
 
 @Composable
-private fun ComposePocScreen(holder: ComposePocStateHolder, state: PocUiState) {
-    var query by rememberSaveable { mutableStateOf("") }
-    var showThemeSheet by rememberSaveable { mutableStateOf(false) }
-    var showResetDialog by rememberSaveable { mutableStateOf(false) }
+private fun ComposePocScreen(holder: ComposePocStateHolder) {
     val snackbarHostState = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
-    val focusManager = LocalFocusManager.current
-    val filtered by remember(state.categories) {
-        derivedStateOf { PocFilter.filter(state.categories, query) }
-    }
-    val visibleRowCount = filtered.sumOf { it.rows.size }
-    val totalRows = state.categories.sumOf { it.rows.size }
-    val themeCount = state.themeOptions.count { it.key != "system" }
-
-    LaunchedEffect(Unit) {
-        withFrameNanos { }
-        holder.recordContentFrame()
-    }
-    LaunchedEffect(query) {
-        delay(250)
-        holder.logSearch(query.trim().length, visibleRowCount)
-    }
-    BackHandler(enabled = query.isNotEmpty() && !showThemeSheet && !showResetDialog) {
-        query = ""
-        focusManager.clearFocus()
-    }
-
-    fun showMessage(message: String?) {
-        if (message.isNullOrBlank()) return
-        scope.launch { snackbarHostState.showSnackbar(message) }
-    }
-
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -189,151 +186,215 @@ private fun ComposePocScreen(holder: ComposePocStateHolder, state: PocUiState) {
             SnackbarHost(hostState = snackbarHostState, modifier = Modifier.padding(8.dp))
         },
     ) { padding ->
-        Column(
+        PocBody(
+            holder = holder,
+            snackbarHostState = snackbarHostState,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .background(MaterialTheme.colorScheme.background)
                 .systemBarsPadding()
                 .imePadding(),
+        )
+    }
+}
+
+@Composable
+private fun PocBody(
+    holder: ComposePocStateHolder,
+    snackbarHostState: SnackbarHostState,
+    modifier: Modifier,
+) {
+    val queryState = rememberSaveable { mutableStateOf("") }
+    val showThemeSheet = rememberSaveable { mutableStateOf(false) }
+    val showResetDialog = rememberSaveable { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+    val query = queryState.value
+    val showMessage = remember(scope, snackbarHostState) {
+        { message: String? ->
+            if (!message.isNullOrBlank()) {
+                scope.launch { snackbarHostState.showSnackbar(message) }
+            }
+        }
+    }
+    val onAllThemes = remember(holder, showThemeSheet) {
+        {
+            holder.logSheet(true)
+            showThemeSheet.value = true
+        }
+    }
+    val onThemeSelect = remember(holder, showMessage) {
+        { key: String -> showMessage(holder.setTheme(key)) }
+    }
+    val onSwitch = remember(holder, showMessage) {
+        { row: PocRow, checked: Boolean -> showMessage(holder.setSwitch(row, checked)) }
+    }
+    val onLanguage = remember(holder) {
+        { code: String -> holder.setLanguage(code) }
+    }
+    val onPreset = remember(holder, showMessage) {
+        { id: String -> showMessage(holder.applyPreset(id)) }
+    }
+    val onReset = remember(holder, showMessage) {
+        { showMessage(holder.resetTuning()) }
+    }
+    val onOpenReset = remember(showResetDialog) {
+        { showResetDialog.value = true }
+    }
+    val onQueryChange = remember(queryState) {
+        { value: String -> queryState.value = value }
+    }
+    val onClearQuery = remember(queryState, focusManager) {
+        {
+            queryState.value = ""
+            focusManager.clearFocus()
+        }
+    }
+    val onSearch = remember(focusManager) {
+        { focusManager.clearFocus() }
+    }
+    val entries: List<PocListEntry> by remember(holder) {
+        derivedStateOf {
+            PocFilter.buildEntries(PocFilter.filter(holder.categories, queryState.value))
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        holder.recordContentFrame()
+    }
+    LaunchedEffect(query) {
+        delay(250)
+        val matches = PocFilter.filter(holder.categories, query).sumOf { it.rows.size }
+        holder.logSearch(query.trim().length, matches)
+    }
+    BackHandler(enabled = query.isNotEmpty() && !showThemeSheet.value && !showResetDialog.value) {
+        queryState.value = ""
+        focusManager.clearFocus()
+    }
+
+    Column(modifier = modifier) {
+        PocHeader(holder = holder, onAllThemes = onAllThemes)
+        PocSearchField(
+            query = query,
+            onQueryChange = onQueryChange,
+            onClear = onClearQuery,
+            onSearch = onSearch,
+        )
+        PocPreviewCard(holder = holder)
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            PocHeader(
-                totalRows = totalRows,
-                themeCount = themeCount,
-                onAllThemes = {
-                    holder.logSheet(true)
-                    showThemeSheet = true
-                },
-            )
-            PocSearchField(
-                query = query,
-                onQueryChange = { query = it },
-                onClear = { query = "" },
-                onSearch = { focusManager.clearFocus() },
-            )
-            PocPreviewCard(state = state)
-            LazyColumn(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                contentPadding = PaddingValues(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                if (query.isBlank()) {
-                    item(key = "themes_header") {
-                        PocSectionTitle(stringResource(R.string.compose_poc_themes_title))
-                    }
-                    item(key = "themes_cards") {
-                        PocThemeCards(
-                            options = state.themeOptions.take(6),
-                            selectedKey = state.requestedTheme,
-                            onSelect = { key -> showMessage(holder.setTheme(key)) },
-                        )
-                    }
-                    item(key = "language_presets") {
-                        PocLanguageAndPresets(
-                            state = state,
-                            onLanguage = { code -> holder.setLanguage(code) },
-                            onPreset = { id -> showMessage(holder.applyPreset(id)) },
-                        )
-                    }
+            if (query.isBlank()) {
+                item(key = "themes_header", contentType = PocContentTypes.HEADER) {
+                    PocSectionTitle(stringResource(R.string.compose_poc_themes_title))
                 }
-                if (filtered.isEmpty()) {
-                    item(key = "empty") {
-                        Text(
-                            text = stringResource(
-                                R.string.compose_poc_no_results,
-                                query.trim(),
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(24.dp),
+                item(key = "themes_cards", contentType = PocContentTypes.THEME_CARDS) {
+                    PocThemeCards(holder = holder, onSelect = onThemeSelect)
+                }
+                item(key = "language_presets", contentType = PocContentTypes.PRESETS) {
+                    PocLanguageAndPresets(
+                        holder = holder,
+                        onLanguage = onLanguage,
+                        onPreset = onPreset,
+                    )
+                }
+            }
+            if (entries.isEmpty()) {
+                item(key = "empty", contentType = PocContentTypes.EMPTY) {
+                    Text(
+                        text = stringResource(
+                            R.string.compose_poc_no_results,
+                            query.trim(),
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(24.dp),
+                    )
+                }
+            } else {
+                items(
+                    items = entries,
+                    key = { it.key },
+                    contentType = { it.contentType },
+                ) { entry ->
+                    when (entry) {
+                        is PocListEntry.Header -> PocSectionTitle(entry.title)
+                        is PocListEntry.Switch -> PocSwitchRow(
+                            holder = holder,
+                            row = entry.row,
+                            onToggle = onSwitch,
                         )
-                    }
-                } else {
-                    filtered.forEach { category ->
-                        item(key = "cat_${category.id}") {
-                            PocSectionTitle(category.title)
-                        }
-                        items(
-                            items = category.rows,
-                            key = { "${category.id}_${it.key}" },
-                        ) { row ->
-                            when (row.kind) {
-                                PocRowKind.SLIDER_SOUND -> PocSoundSlider(
-                                    row = row,
-                                    value = state.soundVolume,
-                                    onChange = holder::updateSoundVolume,
-                                    onCommit = holder::commitSoundVolume,
-                                )
-                                PocRowKind.SLIDER_SIZE -> PocSizeSlider(
-                                    row = row,
-                                    index = state.keyboardSizeIndex,
-                                    onChange = holder::updateKeyboardSizeIndex,
-                                    onCommit = holder::commitKeyboardSize,
-                                )
-                                PocRowKind.RESET -> PocResetRow(
-                                    onClick = { showResetDialog = true },
-                                )
-                                else -> PocSwitchRow(
-                                    row = row,
-                                    checked = isRowChecked(state, row),
-                                    onCheckedChange = { checked ->
-                                        showMessage(holder.setSwitch(row, checked))
-                                    },
-                                )
-                            }
-                        }
+                        is PocListEntry.SoundSlider -> PocSoundSlider(
+                            holder = holder,
+                            row = entry.row,
+                        )
+                        is PocListEntry.SizeSlider -> PocSizeSlider(
+                            holder = holder,
+                            row = entry.row,
+                        )
+                        is PocListEntry.Reset -> PocResetRow(onClick = onOpenReset)
                     }
                 }
             }
         }
     }
 
-    if (showResetDialog) {
+    if (showResetDialog.value) {
         AlertDialog(
-            onDismissRequest = { showResetDialog = false },
+            onDismissRequest = { showResetDialog.value = false },
             title = { Text(stringResource(R.string.compose_poc_reset_title)) },
             text = { Text(stringResource(R.string.compose_poc_reset_message)) },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        showResetDialog = false
-                        showMessage(holder.resetTuning())
+                        showResetDialog.value = false
+                        onReset()
                     },
                 ) {
                     Text(stringResource(R.string.compose_poc_reset))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showResetDialog = false }) {
+                TextButton(onClick = { showResetDialog.value = false }) {
                     Text(stringResource(R.string.compose_poc_cancel))
                 }
             },
         )
     }
 
-    if (showThemeSheet) {
+    if (showThemeSheet.value) {
+        val onSheetDismiss = remember(holder, showThemeSheet) {
+            {
+                holder.logSheet(false)
+                showThemeSheet.value = false
+            }
+        }
+        val onSheetSelect = remember(holder, showThemeSheet, onThemeSelect) {
+            { key: String ->
+                onThemeSelect(key)
+                holder.logSheet(false)
+                showThemeSheet.value = false
+            }
+        }
         PocThemeSheet(
-            options = state.themeOptions,
-            selectedKey = state.requestedTheme,
-            onDismiss = {
-                holder.logSheet(false)
-                showThemeSheet = false
-            },
-            onSelect = { key ->
-                showMessage(holder.setTheme(key))
-                holder.logSheet(false)
-                showThemeSheet = false
-            },
+            holder = holder,
+            onDismiss = onSheetDismiss,
+            onSelect = onSheetSelect,
         )
     }
 }
 
 @Composable
-private fun PocHeader(totalRows: Int, themeCount: Int, onAllThemes: () -> Unit) {
+private fun PocHeader(holder: ComposePocStateHolder, onAllThemes: () -> Unit) {
+    val themeState = holder.themeState
+    val totalRows = remember(holder) { holder.categories.sumOf { it.rows.size } }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -350,7 +411,7 @@ private fun PocHeader(totalRows: Int, themeCount: Int, onAllThemes: () -> Unit) 
                 text = stringResource(
                     R.string.compose_poc_stats,
                     totalRows,
-                    themeCount,
+                    themeState.themeCount,
                 ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -373,6 +434,10 @@ private fun PocSearchField(
     onSearch: () -> Unit,
 ) {
     val clearLabel = stringResource(R.string.compose_poc_search_clear)
+    val keyboardOptions = remember { KeyboardOptions(imeAction = ImeAction.Search) }
+    val keyboardActions = remember(onSearch) {
+        KeyboardActions(onSearch = { onSearch() })
+    }
     OutlinedTextField(
         value = query,
         onValueChange = onQueryChange,
@@ -381,9 +446,9 @@ private fun PocSearchField(
             .padding(horizontal = 16.dp, vertical = 4.dp),
         placeholder = { Text(text = stringResource(R.string.settings_search_hint)) },
         singleLine = true,
-        shape = RoundedCornerShape(14.dp),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+        shape = PocSearchShape,
+        keyboardOptions = keyboardOptions,
+        keyboardActions = keyboardActions,
         trailingIcon = {
             if (query.isNotEmpty()) {
                 IconButton(
@@ -402,83 +467,105 @@ private fun PocSearchField(
 }
 
 @Composable
-private fun PocPreviewCard(state: PocUiState) {
-    val colors = state.themeColors
+private fun PocPreviewCard(holder: ComposePocStateHolder) {
+    val preview = holder.previewState
+    val colors = preview.colors
+    val transparent = holder.flag(PocKeys.TRANSPARENT_KEYS)
+    val boxed = holder.flag(PocKeys.BOXED_KEYS)
     val textMeasurer = rememberTextMeasurer()
-    Card(
+    val density = LocalDensity.current
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = Color(colors.surface),
-            contentColor = Color(colors.inkFg),
-        ),
-        border = BorderStroke(1.dp, Color(colors.outline).copy(alpha = 0.55f)),
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .graphicsLayer { }
+            .background(Color(colors.surface), PocPreviewShape)
+            .border(1.dp, Color(colors.outline).copy(alpha = 0.55f), PocPreviewShape)
+            .padding(12.dp),
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stringResource(R.string.compose_poc_preview_title),
+                style = MaterialTheme.typography.labelLarge,
+                color = Color(colors.inkFg),
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = preview.themeName,
+                style = MaterialTheme.typography.labelMedium,
+                color = Color(colors.suggestionFg),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (preview.candidates.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = preview.candidates.joinToString("   "),
+                style = MaterialTheme.typography.bodySmall,
+                color = Color(colors.selectedFg),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(112.dp),
+        ) {
+            if (preview.keys.isEmpty()) {
                 Text(
-                    text = stringResource(R.string.compose_poc_preview_title),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = Color(colors.inkFg),
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    text = state.themeName,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Color(colors.suggestionFg),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (state.candidates.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = state.candidates.joinToString("   "),
+                    text = stringResource(R.string.compose_poc_preview_empty),
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color(colors.selectedFg),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    color = Color(colors.suggestionFg),
+                    modifier = Modifier.align(Alignment.Center),
                 )
-            }
-            Spacer(modifier = Modifier.height(6.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(112.dp),
-            ) {
-                if (state.previewKeys.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.compose_poc_preview_empty),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color(colors.suggestionFg),
-                        modifier = Modifier.align(Alignment.Center),
-                    )
-                } else {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        drawPreviewKeys(state, colors, textMeasurer)
-                    }
-                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .drawWithCache {
+                            val render = buildPreviewRender(
+                                preview = preview,
+                                transparent = transparent,
+                                boxed = boxed,
+                                textMeasurer = textMeasurer,
+                                density = density,
+                                width = size.width,
+                                height = size.height,
+                            )
+                            onDrawBehind { drawPreviewRender(render) }
+                        },
+                )
             }
         }
     }
 }
 
-private fun DrawScope.drawPreviewKeys(
-    state: PocUiState,
-    colors: PocThemeColors,
+private fun buildPreviewRender(
+    preview: PocPreviewState,
+    transparent: Boolean,
+    boxed: Boolean,
     textMeasurer: TextMeasurer,
-) {
-    val layoutW = state.layoutWidth.takeIf { it > 0f } ?: 1000f
-    val layoutH = state.layoutHeight.takeIf { it > 0f } ?: 480f
-    val scale = minOf(size.width / layoutW, size.height / layoutH)
-    val offsetX = (size.width - layoutW * scale) / 2f
-    val offsetY = (size.height - layoutH * scale) / 2f
-    val radius = CornerRadius(5.dp.toPx(), 5.dp.toPx())
-    val transparent = state.prefsFlags[PocKeys.TRANSPARENT_KEYS] == true
-    val boxed = state.prefsFlags[PocKeys.BOXED_KEYS] == true
-    for (key in state.previewKeys) {
+    density: Density,
+    width: Float,
+    height: Float,
+): PreviewRender {
+    val colors = preview.colors
+    val layoutW = preview.layoutWidth.takeIf { it > 0f } ?: 1000f
+    val layoutH = preview.layoutHeight.takeIf { it > 0f } ?: 480f
+    val scale = minOf(width / layoutW, height / layoutH)
+    val offsetX = (width - layoutW * scale) / 2f
+    val offsetY = (height - layoutH * scale) / 2f
+    val radiusPx = with(density) { 5.dp.toPx() }
+    val boxedStroke = with(density) {
+        Stroke(width = 1.dp.toPx())
+    }
+    val maxFontPx = with(density) { 11.dp.toPx() }
+    val rects = ArrayList<PreviewRect>(preview.keys.size * 2)
+    val labels = ArrayList<PreviewLabel>(preview.keys.size)
+    for (key in preview.keys) {
         if (key.w <= 0f || key.h <= 0f) continue
         val left = offsetX + key.x * scale
         val top = offsetY + key.y * scale
@@ -496,43 +583,78 @@ private fun DrawScope.drawPreviewKeys(
             else -> colors.buttonFg
         }
         if (!transparent) {
-            drawRoundRect(
-                color = Color(background),
-                topLeft = Offset(left, top),
-                size = Size(keyW, keyH),
-                cornerRadius = radius,
+            rects.add(
+                PreviewRect(
+                    left = left,
+                    top = top,
+                    width = keyW,
+                    height = keyH,
+                    radius = radiusPx,
+                    color = background,
+                    stroke = null,
+                ),
             )
         }
         if (boxed) {
-            drawRoundRect(
-                color = Color(colors.outline),
-                topLeft = Offset(left, top),
-                size = Size(keyW, keyH),
-                cornerRadius = radius,
-                style = Stroke(width = 1.dp.toPx()),
+            rects.add(
+                PreviewRect(
+                    left = left,
+                    top = top,
+                    width = keyW,
+                    height = keyH,
+                    radius = radiusPx,
+                    color = colors.outline,
+                    stroke = boxedStroke,
+                ),
             )
         }
-        val label = key.label.orEmpty().ifBlank { key.hint.orEmpty() }
+        val label = key.label.ifBlank { key.hint }
         if (label.isBlank()) continue
-        val fontSize = (keyH * 0.38f).coerceAtLeast(5f).coerceAtMost(11.dp.toPx())
-        if (keyW < fontSize || keyH < fontSize) continue
-        val labelColor = if (transparent) Color(colors.inkFg) else Color(foreground)
+        val fontSizePx = (keyH * 0.38f).coerceAtLeast(5f).coerceAtMost(maxFontPx)
+        if (keyW < fontSizePx || keyH < fontSizePx) continue
+        val labelColor = Color(if (transparent) colors.inkFg else foreground)
         val measured = textMeasurer.measure(
             text = label,
             style = TextStyle(
                 color = labelColor,
-                fontSize = fontSize.toSp(),
+                fontSize = with(density) { fontSizePx.toSp() },
                 fontWeight = FontWeight.Medium,
             ),
             maxLines = 1,
             softWrap = false,
         )
-        drawText(
-            textLayoutResult = measured,
-            topLeft = Offset(
-                left + (keyW - measured.size.width) / 2f,
-                top + (keyH - measured.size.height) / 2f,
+        labels.add(
+            PreviewLabel(
+                layout = measured,
+                x = left + (keyW - measured.size.width) / 2f,
+                y = top + (keyH - measured.size.height) / 2f,
             ),
+        )
+    }
+    return PreviewRender(rects = rects, labels = labels)
+}
+
+private fun DrawScope.drawPreviewRender(render: PreviewRender) {
+    drawPreviewRects(render.rects)
+    for (label in render.labels) {
+        drawText(
+            textLayoutResult = label.layout,
+            topLeft = Offset(label.x, label.y),
+        )
+    }
+}
+
+private fun DrawScope.drawPreviewRects(rects: List<PreviewRect>) {
+    for (rect in rects) {
+        val topLeft = Offset(rect.left, rect.top)
+        val size = Size(rect.width, rect.height)
+        val cornerRadius = CornerRadius(rect.radius, rect.radius)
+        drawRoundRect(
+            color = Color(rect.color),
+            topLeft = topLeft,
+            size = size,
+            cornerRadius = cornerRadius,
+            style = rect.stroke ?: Fill,
         )
     }
 }
@@ -548,29 +670,85 @@ private fun PocSectionTitle(title: String) {
 }
 
 @Composable
-private fun PocThemeCards(
-    options: List<PocThemeOption>,
-    selectedKey: String,
-    onSelect: (String) -> Unit,
+private fun PocSwatchStrip(
+    colors: PocThemeColors,
+    includeKeyFg: Boolean,
+    modifier: Modifier,
 ) {
-    LazyRow(
-        contentPadding = PaddingValues(horizontal = 16.dp),
+    val swatches = remember(colors, includeKeyFg) {
+        if (includeKeyFg) {
+            intArrayOf(colors.keyBg, colors.actionBg, colors.surface, colors.keyFg)
+        } else {
+            intArrayOf(colors.surface, colors.keyBg, colors.actionBg)
+        }
+    }
+    Spacer(
+        modifier = modifier.drawWithCache {
+            val count = swatches.size
+            val gap = 4.dp.toPx()
+            val cell = ((size.width - gap * (count - 1)) / count).coerceAtLeast(1f)
+            val radius = 4.dp.toPx()
+            val outlineStroke = Stroke(width = 1.dp.toPx())
+            val rects = ArrayList<PreviewRect>(count + 1)
+            for (index in 0 until count) {
+                val left = index * (cell + gap)
+                rects.add(
+                    PreviewRect(
+                        left = left,
+                        top = 0f,
+                        width = cell,
+                        height = size.height,
+                        radius = radius,
+                        color = swatches[index],
+                        stroke = null,
+                    ),
+                )
+                if (swatches[index] == colors.surface) {
+                    rects.add(
+                        PreviewRect(
+                            left = left,
+                            top = 0f,
+                            width = cell,
+                            height = size.height,
+                            radius = radius,
+                            color = colors.outline,
+                            stroke = outlineStroke,
+                        ),
+                    )
+                }
+            }
+            onDrawBehind { drawPreviewRects(rects) }
+        },
+    )
+}
+
+@Composable
+private fun PocThemeCards(holder: ComposePocStateHolder, onSelect: (String) -> Unit) {
+    val themeState = holder.themeState
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        items(items = options, key = { it.key }) { option ->
+        for (option in themeState.quickOptions) {
             PocThemeCard(
                 option = option,
-                selected = option.key == selectedKey,
-                onClick = { onSelect(option.key) },
+                selected = option.key == themeState.requestedTheme,
+                onClick = onSelect,
             )
         }
     }
 }
 
 @Composable
-private fun PocThemeCard(option: PocThemeOption, selected: Boolean, onClick: () -> Unit) {
+private fun PocThemeCard(
+    option: PocThemeOption,
+    selected: Boolean,
+    onClick: (String) -> Unit,
+) {
     val colors = option.colors
-    val shape = RoundedCornerShape(14.dp)
     val borderColor = if (selected) {
         MaterialTheme.colorScheme.primary
     } else {
@@ -580,39 +758,23 @@ private fun PocThemeCard(option: PocThemeOption, selected: Boolean, onClick: () 
         modifier = Modifier
             .width(116.dp)
             .height(88.dp)
-            .background(color = Color(colors.surface), shape = shape)
+            .background(color = Color(colors.surface), shape = PocThemeCardShape)
             .border(
                 width = if (selected) 2.dp else 1.dp,
                 color = borderColor,
-                shape = shape,
+                shape = PocThemeCardShape,
             )
-            .clickable(onClick = onClick)
+            .clickable { onClick(option.key) }
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Box(
-                modifier = Modifier
-                    .size(18.dp)
-                    .background(Color(colors.keyBg), RoundedCornerShape(4.dp)),
-            )
-            Box(
-                modifier = Modifier
-                    .size(18.dp)
-                    .background(Color(colors.actionBg), RoundedCornerShape(4.dp)),
-            )
-            Box(
-                modifier = Modifier
-                    .size(18.dp)
-                    .background(Color(colors.surface), RoundedCornerShape(4.dp))
-                    .border(1.dp, Color(colors.outline), RoundedCornerShape(4.dp)),
-            )
-            Box(
-                modifier = Modifier
-                    .size(18.dp)
-                    .background(Color(colors.keyFg), RoundedCornerShape(4.dp)),
-            )
-        }
+        PocSwatchStrip(
+            colors = colors,
+            includeKeyFg = true,
+            modifier = Modifier
+                .width(86.dp)
+                .height(18.dp),
+        )
         Text(
             text = option.name,
             style = MaterialTheme.typography.labelMedium,
@@ -633,90 +795,86 @@ private fun PocThemeCard(option: PocThemeOption, selected: Boolean, onClick: () 
 
 @Composable
 private fun PocLanguageAndPresets(
-    state: PocUiState,
+    holder: ComposePocStateHolder,
     onLanguage: (String) -> Unit,
     onPreset: (String) -> Unit,
 ) {
-    Card(
+    val language = holder.language
+    val preset = holder.preset
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-        ),
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .background(MaterialTheme.colorScheme.surfaceContainer, PocPresetsShape)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+        Text(
+            text = stringResource(R.string.compose_poc_language_title),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = language == "ru",
+                onClick = { onLanguage("ru") },
+                label = { Text(stringResource(R.string.language_ru)) },
+            )
+            FilterChip(
+                selected = language == "en",
+                onClick = { onLanguage("en") },
+                label = { Text(stringResource(R.string.language_en)) },
+            )
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = stringResource(R.string.compose_poc_language_title),
+                text = stringResource(R.string.compose_poc_presets_title),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = state.language == "ru",
-                    onClick = { onLanguage("ru") },
-                    label = { Text(stringResource(R.string.language_ru)) },
-                )
-                FilterChip(
-                    selected = state.language == "en",
-                    onClick = { onLanguage("en") },
-                    label = { Text(stringResource(R.string.language_en)) },
-                )
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            if (preset == null) {
                 Text(
-                    text = stringResource(R.string.compose_poc_presets_title),
-                    style = MaterialTheme.typography.labelLarge,
+                    text = stringResource(R.string.compose_poc_preset_custom),
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                )
-                if (state.preset == null) {
-                    Text(
-                        text = stringResource(R.string.compose_poc_preset_custom),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                FilterChip(
-                    selected = state.preset == TuningSettings.PRESET_STRICT,
-                    onClick = { onPreset(TuningSettings.PRESET_STRICT) },
-                    label = { Text(stringResource(R.string.tuning_preset_strict)) },
-                )
-                FilterChip(
-                    selected = state.preset == TuningSettings.PRESET_BALANCED,
-                    onClick = { onPreset(TuningSettings.PRESET_BALANCED) },
-                    label = { Text(stringResource(R.string.tuning_preset_balanced)) },
-                )
-                FilterChip(
-                    selected = state.preset == TuningSettings.PRESET_RELAXED,
-                    onClick = { onPreset(TuningSettings.PRESET_RELAXED) },
-                    label = { Text(stringResource(R.string.tuning_preset_relaxed)) },
                 )
             }
+        }
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilterChip(
+                selected = preset == TuningSettings.PRESET_STRICT,
+                onClick = { onPreset(TuningSettings.PRESET_STRICT) },
+                label = { Text(stringResource(R.string.tuning_preset_strict)) },
+            )
+            FilterChip(
+                selected = preset == TuningSettings.PRESET_BALANCED,
+                onClick = { onPreset(TuningSettings.PRESET_BALANCED) },
+                label = { Text(stringResource(R.string.tuning_preset_balanced)) },
+            )
+            FilterChip(
+                selected = preset == TuningSettings.PRESET_RELAXED,
+                onClick = { onPreset(TuningSettings.PRESET_RELAXED) },
+                label = { Text(stringResource(R.string.tuning_preset_relaxed)) },
+            )
         }
     }
 }
 
 @Composable
 private fun PocSwitchRow(
+    holder: ComposePocStateHolder,
     row: PocRow,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
+    onToggle: (PocRow, Boolean) -> Unit,
 ) {
+    val checked = holder.checked(row)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onCheckedChange(!checked) }
+            .clickable { onToggle(row, !checked) }
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -738,17 +896,22 @@ private fun PocSwitchRow(
                 )
             }
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(
+            checked = checked,
+            onCheckedChange = { onToggle(row, it) },
+        )
     }
 }
 
 @Composable
-private fun PocSoundSlider(
-    row: PocRow,
-    value: Int,
-    onChange: (Int) -> Unit,
-    onCommit: () -> Unit,
-) {
+private fun PocSoundSlider(holder: ComposePocStateHolder, row: PocRow) {
+    val value = holder.soundVolume
+    val onChange = remember(holder) {
+        { next: Float -> holder.updateSoundVolume(next.toInt()) }
+    }
+    val onCommit = remember(holder) {
+        { holder.commitSoundVolume() }
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -777,7 +940,7 @@ private fun PocSoundSlider(
         }
         Slider(
             value = value.toFloat(),
-            onValueChange = { onChange(it.toInt()) },
+            onValueChange = onChange,
             valueRange = 0f..100f,
             steps = 9,
             onValueChangeFinished = onCommit,
@@ -786,14 +949,15 @@ private fun PocSoundSlider(
 }
 
 @Composable
-private fun PocSizeSlider(
-    row: PocRow,
-    index: Int,
-    onChange: (Int) -> Unit,
-    onCommit: () -> Unit,
-) {
+private fun PocSizeSlider(holder: ComposePocStateHolder, row: PocRow) {
     val maxIndex = KeyboardSize.KEYS.size - 1
-    val safeIndex = index.coerceIn(0, maxIndex)
+    val safeIndex = holder.keyboardSizeIndex.coerceIn(0, maxIndex)
+    val onChange = remember(holder, maxIndex) {
+        { next: Float -> holder.updateKeyboardSizeIndex(next.toInt()) }
+    }
+    val onCommit = remember(holder) {
+        { holder.commitKeyboardSize() }
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -822,7 +986,7 @@ private fun PocSizeSlider(
         }
         Slider(
             value = safeIndex.toFloat(),
-            onValueChange = { onChange(it.toInt()) },
+            onValueChange = onChange,
             valueRange = 0f..maxIndex.toFloat(),
             steps = (maxIndex - 1).coerceAtLeast(0),
             onValueChangeFinished = onCommit,
@@ -863,11 +1027,13 @@ private fun PocResetRow(onClick: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PocThemeSheet(
-    options: List<PocThemeOption>,
-    selectedKey: String,
+    holder: ComposePocStateHolder,
     onDismiss: () -> Unit,
     onSelect: (String) -> Unit,
 ) {
+    val themeState = holder.themeState
+    val options = themeState.options
+    val selectedKey = themeState.requestedTheme
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -903,37 +1069,13 @@ private fun PocThemeSheet(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Box(
-                                modifier = Modifier
-                                    .size(20.dp)
-                                    .background(
-                                        Color(option.colors.surface),
-                                        RoundedCornerShape(5.dp),
-                                    )
-                                    .border(
-                                        1.dp,
-                                        Color(option.colors.outline),
-                                        RoundedCornerShape(5.dp),
-                                    ),
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .size(20.dp)
-                                    .background(
-                                        Color(option.colors.keyBg),
-                                        RoundedCornerShape(5.dp),
-                                    ),
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .size(20.dp)
-                                    .background(
-                                        Color(option.colors.actionBg),
-                                        RoundedCornerShape(5.dp),
-                                    ),
-                            )
-                        }
+                        PocSwatchStrip(
+                            colors = option.colors,
+                            includeKeyFg = false,
+                            modifier = Modifier
+                                .width(66.dp)
+                                .height(20.dp),
+                        )
                         Text(
                             text = option.name,
                             style = MaterialTheme.typography.bodyLarge,
@@ -951,15 +1093,5 @@ private fun PocThemeSheet(
                 }
             }
         }
-    }
-}
-
-private fun isRowChecked(state: PocUiState, row: PocRow): Boolean {
-    return when (row.kind) {
-        PocRowKind.ENGINE -> state.settings[row.key] == true
-        PocRowKind.PREF -> state.prefsFlags[row.key] == true
-        PocRowKind.INCOGNITO -> state.incognito
-        PocRowKind.PHONETIC -> state.phonetic
-        else -> false
     }
 }

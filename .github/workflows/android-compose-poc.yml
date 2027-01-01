@@ -16,6 +16,10 @@ on:
         description: "Baseline git ref for Java/XML comparison"
         type: string
         default: "7834fd5aaafe30749fa3980989fd0af5c1af1e16"
+      prior_run_ids:
+        description: "Comma-separated prior measurement workflow run IDs for before/after runtime comparison"
+        type: string
+        default: "53130966906,53132015452"
 
 permissions: {}
 
@@ -79,6 +83,7 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v7
 
@@ -103,6 +108,23 @@ jobs:
           cp baseline/build/betterkb-mobile-debug.apk runtime-apks/baseline.apk
           cp build/betterkb-mobile-debug.apk runtime-apks/current.apk
           ls -l runtime-apks
+
+      - name: Download prior runtime artifacts for before/after comparison
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRIOR_RUN_IDS: ${{ inputs.prior_run_ids || '53130966906,53132015452' }}
+        run: |
+          set -euo pipefail
+          IFS=',' read -ra ids <<< "$PRIOR_RUN_IDS"
+          for raw in "${ids[@]}"; do
+            id="${raw// /}"
+            [ -n "$id" ] || continue
+            if ! gh run download "$id" -R "$GITHUB_REPOSITORY" -n betterkb-compose-poc-runtime -D "prior-runtime-$id" >/dev/null 2>&1; then
+              echo "prior runtime artifact unavailable for run $id"
+            else
+              echo "prior runtime artifact downloaded for run $id"
+            fi
+          done
 
       - name: Enable KVM for the Android emulator
         run: |

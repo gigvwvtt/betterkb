@@ -78,4 +78,24 @@ class ComposePocFilterTest {
         val matches = PocFilter.filter(categories, "autocorrect")
         assertTrue(matches.isEmpty())
     }
+
+    @Test
+    fun entriesKeepUniqueKeysAndContentTypes() {
+        val entries = PocFilter.buildEntries(categories)
+        assertEquals(
+            listOf(
+                "cat_gestures",
+                "row_swipe_typing",
+                "row_record_gestures",
+                "cat_sound",
+                "row_sound",
+                "row_sound_volume",
+            ),
+            entries.map { it.key },
+        )
+        assertEquals(PocContentTypes.HEADER, entries[0].contentType)
+        assertEquals(PocContentTypes.SWITCH, entries[1].contentType)
+        assertEquals(PocContentTypes.SLIDER, entries.last().contentType)
+        assertEquals(entries.size, entries.map { it.key }.toSet().size)
+    }
 }
