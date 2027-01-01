@@ -99,7 +99,7 @@ pub fn settings_ui_observe(mut s: SettingsState, line: NormalizedLine) {
             let result = fstr(fields, "result")
             bump_count(mut s.share_warning_results, "${kind}/${result}")
         }
-        "quick.preview.open" => {
+        "preview.open" => {
             bump_count(mut s.quick_preview_actions, fstr(fields, "action"))
         }
         "dictionary.swipe" => {
