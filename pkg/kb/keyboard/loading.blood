@@ -244,6 +244,7 @@ pub fn ensure_dict(mut k: Keyboard, lang: kb.lang.Lang) -> bool needs { std.sys.
                 return true
             }
             let path = pick_data_file(k.data_dir, "ru_frequency.txt", "ru_swipe_frequency.txt")
+            let t0 = std.perf.now_ns()
             let loaded = match load_dict_checked(path, .Ru) {
                 .Some(v) => v,
                 .None => {
@@ -255,6 +256,7 @@ pub fn ensure_dict(mut k: Keyboard, lang: kb.lang.Lang) -> bool needs { std.sys.
             append_user_entries(mut mut_d, k.ru_dict)
             k.ru_dict = mut_d
             k.ru_dict_loaded = true
+            log_dict_loaded(mut k, lang, t0)
             true
         }
         .En => {
@@ -262,6 +264,7 @@ pub fn ensure_dict(mut k: Keyboard, lang: kb.lang.Lang) -> bool needs { std.sys.
                 return true
             }
             let path = pick_data_file(k.data_dir, "en_frequency.txt", "en_50k.txt")
+            let t0 = std.perf.now_ns()
             let loaded = match load_dict_checked(path, .En) {
                 .Some(v) => v,
                 .None => {
@@ -273,6 +276,7 @@ pub fn ensure_dict(mut k: Keyboard, lang: kb.lang.Lang) -> bool needs { std.sys.
             append_user_entries(mut mut_d, k.en_dict)
             k.en_dict = mut_d
             k.en_dict_loaded = true
+            log_dict_loaded(mut k, lang, t0)
             true
         }
     }
@@ -342,12 +346,19 @@ pub fn ensure_language(mut k: Keyboard, lang: kb.lang.Lang) -> bool needs { std.
 }
 
 /// Deterministic synchronous language switch: loads dictionary and model
-/// first and only then changes the active language.
+/// first and only then changes the active language. After a successful switch
+/// the previous language's dictionary body, next-word model and Q6 model are
+/// released; user entries and learned pairs survive in the inactive
+/// placeholders.
 pub fn switch_language(mut k: Keyboard, lang: kb.lang.Lang) -> bool needs { std.sys.Fs } {
+    let old = k.lang
     if !ensure_language(mut k, lang) {
         return false
     }
     kb.keyboard.set_language(mut k, lang)
+    if old != lang {
+        release_language(mut k, old, "switch")
+    }
     true
 }
 
@@ -430,6 +441,7 @@ pub fn ensure_q6(mut k: Keyboard, lang: kb.lang.Lang) -> bool needs { std.sys.Fs
         kb.logging.Log.metrics_observe(mut k.log, "context_lm.model_bytes", bytes)
     }
     if kb.logging.Log.wants(k.log, .Debug) {
+        let retained = if loaded { q6_retained_bytes(k, lang) } else { 0u64 }
         log_event(mut k, .Debug, "context_lm", "q6.load", [
             kb.logging.text("lang", lang_s.clone()),
             kb.logging.text("path", path),
@@ -437,6 +449,7 @@ pub fn ensure_q6(mut k: Keyboard, lang: kb.lang.Lang) -> bool needs { std.sys.Fs
             kb.logging.text("gate", "load"),
             kb.logging.text("result", kb.context_lm.status_name(status)),
             kb.logging.uint("bytes", bytes),
+            kb.logging.uint("retained_bytes", retained),
             kb.logging.uint("words", counts.1),
             kb.logging.uint("bigram_rows", counts.2),
             kb.logging.uint("trigram_rows", counts.3),
@@ -529,6 +542,101 @@ priv fn unload_dict(mut k: Keyboard, lang: kb.lang.Lang) {
     }
 }
 
+priv fn q6_retained_bytes(k: Keyboard, lang: kb.lang.Lang) -> u64 {
+    match lang {
+        .Ru => match k.q6_ru {
+            .Some(m) => kb.context_lm.RuntimeModel.memory_bytes(m).total_bytes,
+            .None => 0u64,
+        },
+        .En => match k.q6_en {
+            .Some(m) => kb.context_lm.RuntimeModel.memory_bytes(m).total_bytes,
+            .None => 0u64,
+        },
+    }
+}
+
+priv fn dict_retained_bytes(k: Keyboard, lang: kb.lang.Lang) -> u64 {
+    match lang {
+        .Ru => kb.dictionary.Dict.memory_bytes(k.ru_dict).total_bytes,
+        .En => kb.dictionary.Dict.memory_bytes(k.en_dict).total_bytes,
+    }
+}
+
+priv fn log_dict_loaded(mut k: Keyboard, lang: kb.lang.Lang, t0: u64) {
+    if !kb.logging.Log.wants(k.log, .Debug) {
+        return
+    }
+    let m = match lang {
+        .Ru => kb.dictionary.Dict.memory_bytes(k.ru_dict),
+        .En => kb.dictionary.Dict.memory_bytes(k.en_dict),
+    }
+    let elapsed = std.perf.now_ns() - t0
+    log_event(mut k, .Debug, "dictionary", "dict.load", [
+        kb.logging.text("lang", lang.code()),
+        kb.logging.text("gate", "load"),
+        kb.logging.text("result", "loaded"),
+        kb.logging.uint("entries", m.entry_count),
+        kb.logging.uint("entry_bytes", m.entry_bytes),
+        kb.logging.uint("string_bytes", m.entry_string_bytes),
+        kb.logging.uint("code_bytes", m.code_bytes),
+        kb.logging.uint("index_bytes", m.index_bytes),
+        kb.logging.uint("bucket_bytes", m.bucket_bytes),
+        kb.logging.uint("total_bytes", m.total_bytes),
+        kb.logging.uint("elapsed_us", elapsed / 1000),
+    ])
+    kb.logging.Log.metrics_observe(mut k.log, "dictionary.retained_bytes", m.total_bytes)
+}
+
+/// Release one language's loaded resources while preserving user dictionary
+/// entries and learned next-word pairs. Logs the released retained bytes at
+/// debug level with the caller's gate.
+priv fn release_language(mut k: Keyboard, lang: kb.lang.Lang, gate: str) {
+    let dict_loaded = match lang {
+        .Ru => k.ru_dict_loaded,
+        .En => k.en_dict_loaded,
+    }
+    let next_loaded = match lang {
+        .Ru => k.ru_next_loaded,
+        .En => k.en_next_loaded,
+    }
+    let q6_loaded = match lang {
+        .Ru => k.q6_ru.is_some(),
+        .En => k.q6_en.is_some(),
+    }
+    if !dict_loaded && !next_loaded && !q6_loaded {
+        return
+    }
+    let dict_before = if dict_loaded { dict_retained_bytes(k, lang) } else { 0u64 }
+    let q6_before = if q6_loaded { q6_retained_bytes(k, lang) } else { 0u64 }
+    unload_dict(mut k, lang)
+    match lang {
+        .Ru => {
+            k.ru_next.model = .None
+            k.ru_next_loaded = false
+            k.q6_ru = .None
+            k.q6_ru_checked = false
+        }
+        .En => {
+            k.en_model = .None
+            k.en_next_loaded = false
+            k.q6_en = .None
+            k.q6_en_checked = false
+        }
+    }
+    if kb.logging.Log.wants(k.log, .Debug) {
+        log_event(mut k, .Debug, "memory", "language.unload", [
+            kb.logging.text("gate", gate),
+            kb.logging.text("lang", lang.code()),
+            kb.logging.text("result", "unloaded"),
+            kb.logging.flag("dict_loaded", dict_loaded),
+            kb.logging.uint("dict_bytes", dict_before),
+            kb.logging.flag("next_loaded", next_loaded),
+            kb.logging.flag("q6_loaded", q6_loaded),
+            kb.logging.uint("q6_bytes", q6_before),
+        ])
+    }
+}
+
 /// Release inactive lazy resources under memory pressure: the inactive
 /// language dictionary keeps only user entries, the inactive next-word model
 /// and the emoji keyword index are dropped. Active language resources stay
@@ -536,23 +644,19 @@ priv fn unload_dict(mut k: Keyboard, lang: kb.lang.Lang) {
 /// user words, text and settings are untouched.
 pub fn trim_lazy_resources(mut k: Keyboard) {
     match k.lang {
-        .Ru => {
-            unload_dict(mut k, .En)
-            k.en_model = .None
-            k.en_next_loaded = false
-            k.q6_en = .None
-            k.q6_en_checked = false
-        }
-        .En => {
-            unload_dict(mut k, .Ru)
-            k.ru_next.model = .None
-            k.ru_next_loaded = false
-            k.q6_ru = .None
-            k.q6_ru_checked = false
-        }
+        .Ru => release_language(mut k, .En, "trim"),
+        .En => release_language(mut k, .Ru, "trim"),
     }
+    let had_emoji = k.emoji_index_loaded
     k.emoji_index = kb.emoji.load_index("")
     k.emoji_index_loaded = false
+    if had_emoji && kb.logging.Log.wants(k.log, .Debug) {
+        log_event(mut k, .Debug, "memory", "memory.trim", [
+            kb.logging.text("gate", "trim"),
+            kb.logging.text("result", "cleared"),
+            kb.logging.flag("emoji_released", had_emoji),
+        ])
+    }
 }
 
 /// Apply persisted state and expire old unpinned clips.

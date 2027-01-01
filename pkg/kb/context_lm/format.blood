@@ -887,6 +887,61 @@ fn decode_v2_entries_into(bytes: [u8], start: u64, limit: u64, count: u64, total
     .Some(pos)
 }
 
+fn skip_v1_entries(bytes: [u8], start: u64, count: u64, limit: u64) -> Option<u64> {
+    let pos = start
+    let ci: u64 = 0
+    while ci < count {
+        let .Some(wp) = read_varint(bytes, pos) else { return .None }
+        pos = wp.1
+        if pos > limit { return .None }
+        let .Some(cp) = read_varint(bytes, pos) else { return .None }
+        pos = cp.1
+        if pos > limit { return .None }
+        ci += 1
+    }
+    .Some(pos)
+}
+
+fn v1_row_total(bytes: [u8], start: u64, row_count: u64, with_backoff: bool, limit: u64) -> Option<u64> {
+    if start > limit { return .None }
+    let pos = start
+    let total: u64 = 0
+    let i: u64 = 0
+    while i < row_count {
+        let .Some(cp) = read_varint(bytes, pos) else { return .None }
+        pos = cp.1
+        if pos > limit { return .None }
+        if with_backoff {
+            if pos >= limit { return .None }
+            pos += 1
+        }
+        let .Some(np) = read_varint(bytes, pos) else { return .None }
+        let n = np.0
+        pos = np.1
+        if pos > limit || n == 0 || n > MAX_ROW_CONTINUATIONS { return .None }
+        total += n
+        if total > (limit - start) / 2u64 { return .None }
+        let .Some(next_pos) = skip_v1_entries(bytes, pos, n, limit) else { return .None }
+        pos = next_pos
+        if pos > limit { return .None }
+        i += 1
+    }
+    .Some(total)
+}
+
+fn sum_packed_counts(bytes: [u8], start: u64, limit: u64, count: u64, bits: u64) -> Option<u64> {
+    let total: u64 = 0
+    let i: u64 = 0
+    while i < count {
+        let .Some(cb) = read_bits(bytes, start, limit, i * bits, bits) else { return .None }
+        let n = cb + 1u64
+        if n > MAX_ROW_CONTINUATIONS { return .None }
+        total += n
+        i += 1
+    }
+    .Some(total)
+}
+
 fn decode_after_crc(bytes: [u8], payload: [u8], flags: u16, version: u16) -> Option<BkLmModel> {
     let dir_count = std.bytes.load_u32_le(payload, 0).to_u64()
     if dir_count != SECTION_COUNT {
@@ -1127,11 +1182,12 @@ fn decode_after_crc(bytes: [u8], payload: [u8], flags: u16, version: u16) -> Opt
     if bigram_count > MAX_ROWS || bigram_count > total_ids {
         return .None
     }
+    let .Some(big_entry_total) = v1_row_total(bytes, pos, bigram_count, false, sec_ends[3]) else { return .None }
     let b_contexts: Vec<u32> = Vec.with_capacity(bigram_count)
     let b_offsets: Vec<u32> = Vec.with_capacity(bigram_count + 1u64)
     b_offsets.push(0u32)
-    let b_words: Vec<u32> = []
-    let b_costs: Vec<u16> = []
+    let b_words: Vec<u32> = Vec.with_capacity(big_entry_total)
+    let b_costs: Vec<u16> = Vec.with_capacity(big_entry_total)
     let bi: u64 = 0
     let prev_bctx: u64 = 0
     while bi < bigram_count {
@@ -1176,12 +1232,13 @@ fn decode_after_crc(bytes: [u8], payload: [u8], flags: u16, version: u16) -> Opt
         return .None
     }
     let max_key = (MAX_TOTAL_IDS << 32) | MAX_TOTAL_IDS
+    let .Some(tri_entry_total) = v1_row_total(bytes, pos, trigram_count, true, sec_ends[4]) else { return .None }
     let t_contexts: Vec<u64> = Vec.with_capacity(trigram_count)
     let t_backoffs: Vec<u8> = Vec.with_capacity(trigram_count)
     let t_offsets: Vec<u32> = Vec.with_capacity(trigram_count + 1u64)
     t_offsets.push(0u32)
-    let t_words: Vec<u32> = []
-    let t_costs: Vec<u16> = []
+    let t_words: Vec<u32> = Vec.with_capacity(tri_entry_total)
+    let t_costs: Vec<u16> = Vec.with_capacity(tri_entry_total)
     let ti: u64 = 0
     let prev_tctx: u64 = 0
     while ti < trigram_count {
@@ -1328,11 +1385,13 @@ fn decode_after_crc(bytes: [u8], payload: [u8], flags: u16, version: u16) -> Opt
     if !valid_bit_padding(bytes, bcounts_start, bigram_end, bcount_bits_total) {
         return .None
     }
+    let .Some(big_entry_total2) = sum_packed_counts(bytes, bcounts_start, bcounts_end, bigram_count, br_bits) else { return .None }
+    if pos > bigram_end || big_entry_total2 > (bigram_end - pos) / 2u64 { return .None }
     let b_contexts2: Vec<u32> = Vec.with_capacity(bigram_count)
     let b_offsets2: Vec<u32> = Vec.with_capacity(bigram_count + 1u64)
     b_offsets2.push(0u32)
-    let b_words2: Vec<u32> = []
-    let b_costs2: Vec<u16> = []
+    let b_words2: Vec<u32> = Vec.with_capacity(big_entry_total2)
+    let b_costs2: Vec<u16> = Vec.with_capacity(big_entry_total2)
     let seen: u64 = 0u64
     let ctx: u64 = 0u64
     while ctx < total_ids {
@@ -1387,12 +1446,14 @@ fn decode_after_crc(bytes: [u8], payload: [u8], flags: u16, version: u16) -> Opt
     if !valid_bit_padding(bytes, tcounts_start, trigram_end, tcount_bits_total) {
         return .None
     }
+    let .Some(tri_entry_total2) = sum_packed_counts(bytes, tcounts_start, tcounts_end, trigram_count, tr_bits) else { return .None }
+    if pos > trigram_end || tri_entry_total2 > (trigram_end - pos) / 2u64 { return .None }
     let t_contexts2: Vec<u64> = Vec.with_capacity(trigram_count)
     let t_backoffs2: Vec<u8> = Vec.with_capacity(trigram_count)
     let t_offsets2: Vec<u32> = Vec.with_capacity(trigram_count + 1u64)
     t_offsets2.push(0u32)
-    let t_words2: Vec<u32> = []
-    let t_costs2: Vec<u16> = []
+    let t_words2: Vec<u32> = Vec.with_capacity(tri_entry_total2)
+    let t_costs2: Vec<u16> = Vec.with_capacity(tri_entry_total2)
     let ti: u64 = 0u64
     let prev_key: u64 = 0u64
     let prev_w1: u64 = 0u64

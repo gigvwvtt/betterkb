@@ -279,7 +279,7 @@ fn common_targets(d: kb.dictionary.Dict, max_n: u64) -> Vec<str> {
     let idx: u64 = 0
     while idx < d.entries.len() && out.len() < max_n {
         let e = d.entries[idx]
-        if e.user || e.count == 0 || e.order > 2500 || e.len < 4 || e.len > 11 {
+        if e.user || e.count == 0 || e.order.to_u64() > 2500 || e.len.to_u64() < 4 || e.len.to_u64() > 11 {
             idx += 1
             continue
         }

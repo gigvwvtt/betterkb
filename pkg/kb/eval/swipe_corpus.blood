@@ -241,14 +241,15 @@ pub fn swipe_dictionary_cases(lang: str, d: kb.dictionary.Dict, l: kb.swipe.Swip
         if e.count == 0 || e.rare || e.user {
             continue
         }
-        if e.len < 3 || e.len > 14 || !word_is_letters_only(e.text) {
+        let elen = e.len.to_u64()
+        if elen < 3 || elen > 14 || !word_is_letters_only(e.text) {
             continue
         }
-        if e.len <= 4 && short.len() < 6 {
+        if elen <= 4 && short.len() < 6 {
             short.push(e.text.clone())
-        } else if e.len >= 5 && e.len <= 8 && medium.len() < 6 {
+        } else if elen >= 5 && elen <= 8 && medium.len() < 6 {
             medium.push(e.text.clone())
-        } else if e.len >= 9 && long.len() < 4 {
+        } else if elen >= 9 && long.len() < 4 {
             long.push(e.text.clone())
         }
         if short.len() >= 6 && medium.len() >= 6 && long.len() >= 4 {

@@ -9,7 +9,7 @@ priv fn fuzzy_brute_force(d: Dict, word: str, max: u64, max_dist: u64) -> Vec<(s
         if e.count == 0 && !e.user {
             continue
         }
-        if e.len < min_len || e.len > max_len {
+        if e.len.to_u64() < min_len || e.len.to_u64() > max_len {
             continue
         }
         let dist = edit_distance(word, e.text, max_dist + 1)
@@ -260,7 +260,7 @@ test "entry points count unique consecutive swipe keys" {
     assert d.entries[0].points == 4
     assert d.entries[1].points == 4
     assert d.entries[2].points == 0
-    assert d.entries[0].mask_count == std.u64.popcount(d.entries[0].mask)
+    assert d.entries[0].mask_count.to_u64() == std.u64.popcount(d.entries[0].mask)
     let mixed = kb.dictionary.load_text(.Ru, "кот 100\nпёс 0\n")
     assert mixed.by_len[3].len() == 1
     assert mixed.by_len[3][0] == 0
@@ -359,8 +359,8 @@ test "single-pass loader matches parse rules for trimming, order and codes" {
     let e = d.entries[id]
     assert e.order == 3
     assert e.len == 6
-    assert e.code_off + 6 <= d.codes.len()
-    assert d.codes[e.code_off + 3] == 65535u16
+    assert e.code_off.to_u64() + 6 <= d.codes.len()
+    assert d.codes[e.code_off.to_u64() + 3] == 65535u16
     let bad = d.lookup("плохо") ?? 999
     assert d.entries[bad].cost == kb.dictionary.cost_for(1)
     assert d.spelling_of("плохо") is .Some("ПЛОХО")
@@ -382,14 +382,14 @@ test "fast script path maps Russian alphabet letters to ordered codes" {
     let e = d.entries[id]
     assert e.len == 32
     for i in 0..32 {
-        assert d.codes[e.code_off + i] == i.to_u16()
+        assert d.codes[e.code_off.to_u64() + i] == i.to_u16()
     }
     let yid = d.lookup("я") ?? 999
-    assert d.codes[d.entries[yid].code_off] == 32u16
+    assert d.codes[d.entries[yid].code_off.to_u64()] == 32u16
     let en = kb.dictionary.load_text(.En, "abcdefghijklmnopqrstuvwxyz 1\n")
     let eid = en.lookup("abcdefghijklmnopqrstuvwxyz") ?? 999
     for i in 0..26 {
-        assert en.codes[en.entries[eid].code_off + i] == i.to_u16()
+        assert en.codes[en.entries[eid].code_off.to_u64() + i] == i.to_u16()
     }
 }
 
@@ -416,4 +416,18 @@ test "russian dictionary lookup folds yo variants without duplicating entries" {
     assert suggested.len() >= 1 && kb.text.lower(suggested[0]) == "зашёл"
     let en = kb.dictionary.load_text(.En, "test 10\n")
     assert en.lookup("tест") is .None
+}
+
+test "packed entry layout and dictionary memory report stay compact" {
+    assert std.mem.size_of<Entry>() <= 72u64
+    let d = kb.dictionary.load_text(.En, "hello 100\nworld 90\nkeyboard 80\n")
+    let m = d.memory_bytes()
+    assert m.entry_count == 3
+    assert m.entry_bytes == d.entries.cap() * std.mem.size_of<Entry>()
+    assert m.entry_bytes <= 3u64 * 72u64
+    assert m.code_bytes > 0 && m.index_bytes > 0 && m.bucket_bytes > 0
+    assert m.total_bytes == m.entry_bytes + m.entry_string_bytes + m.code_bytes
+        + m.index_bytes + m.bucket_bytes + m.eligible_bytes + m.map_bytes + m.other_bytes
+    assert d.buckets[7 * 26 + 14].len() == 1
+    assert d.buckets[7 * 26 + 14][0] == 0u32
 }

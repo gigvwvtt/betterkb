@@ -7,23 +7,46 @@ pub const FREQUENCY_SCALE: f64 = 400000.0
 pub const USER_MANUAL_WEIGHT: u64 = 60000
 pub const USER_LEARNED_WEIGHT: u64 = 8000
 
+/// One dictionary entry, packed to 72 bytes (was 128): 24 B inline `str`,
+/// three 64-bit values (`cost`, `mask`, `rep_mask`), `count`, 32-bit `order`
+/// and `code_off`, then small scalar fields in one contiguous group. Public
+/// alphabets have at most 33 letters, so `first`/`last` fit `i8`; word length,
+/// distinct swipe points and popcount fit `u8`.
 pub struct Entry {
     pub text: str
-    pub len: u64
-    pub count: u64
-    pub rare: bool
     pub cost: f64
-    pub order: u64
-    pub first: i64
-    pub last: i64
-    pub user: bool
     pub mask: u64
     pub rep_mask: u64
-    pub mask_count: u64
-    pub code_off: u64
-    pub points: u64
+    pub count: u64
+    pub order: u32
+    pub code_off: u32
+    pub first: i8
+    pub last: i8
+    pub len: u8
+    pub points: u8
+    pub mask_count: u8
+    pub rare: bool
+    pub user: bool
 }
 
+/// Retained backing-store estimate for one loaded dictionary. Sizes come from
+/// vector capacities and entry layout; heap-backed strings count their UTF-8
+/// bytes when they exceed the 23-byte inline limit. Map tables count slots
+/// plus live entry rows, which can undercount rounded row capacity. The
+/// estimate excludes the small inline `Dict` header and the `Entry` headers
+/// are included in `entry_bytes` through vector capacity.
+pub struct DictMemory {
+    pub entry_count: u64,
+    pub entry_bytes: u64,
+    pub entry_string_bytes: u64,
+    pub code_bytes: u64,
+    pub index_bytes: u64,
+    pub bucket_bytes: u64,
+    pub eligible_bytes: u64,
+    pub map_bytes: u64,
+    pub other_bytes: u64,
+    pub total_bytes: u64,
+}
 
 /// Frequency dictionary plus endpoint buckets used by the swipe matcher.
 pub struct Dict {
@@ -31,10 +54,10 @@ pub struct Dict {
     pub alphabet: str
     pub n_alpha: u64
     pub entries: Vec<Entry>
-    pub buckets: Vec<Vec<u64>>
-    pub by_first: Vec<Vec<u64>>
-    pub by_prefix2: Vec<Vec<u64>>
-    pub by_len: Vec<Vec<u64>>
+    pub buckets: Vec<Vec<u32>>
+    pub by_first: Vec<Vec<u32>>
+    pub by_prefix2: Vec<Vec<u32>>
+    pub by_len: Vec<Vec<u32>>
     pub spellings: Map<str, str>
     pub index: WordIndex
     yo_aliases: Map<str, u64>
@@ -66,15 +89,15 @@ pub fn new(lang: kb.lang.Lang) -> Dict {
 pub fn new_with_alphabet(lang: kb.lang.Lang, alphabet: str) -> Dict {
     let n = kb.text.char_count(alphabet)
     let total = n * n
-    let buckets: Vec<Vec<u64>> = Vec.with_capacity(total)
+    let buckets: Vec<Vec<u32>> = Vec.with_capacity(total)
     for _ in 0..total {
         buckets.push(Vec.new())
     }
-    let by_first: Vec<Vec<u64>> = Vec.with_capacity(n)
+    let by_first: Vec<Vec<u32>> = Vec.with_capacity(n)
     for _ in 0..n {
         by_first.push(Vec.new())
     }
-    let by_prefix2: Vec<Vec<u64>> = Vec.with_capacity(total)
+    let by_prefix2: Vec<Vec<u32>> = Vec.with_capacity(total)
     for _ in 0..total {
         by_prefix2.push(Vec.new())
     }
@@ -401,9 +424,9 @@ pub fn Dict.remove_user_word(mut d: Dict, id: u64, word: str, spelling: Option<s
     let e = d.entries[id].clone()
     if e.first >= 0 && e.last >= 0 {
         let bi = (e.first.to_u64() * d.n_alpha) + e.last.to_u64()
-        let nb: Vec<u64> = []
+        let nb: Vec<u32> = []
         for w in d.buckets[bi] {
-            if w != id {
+            if w.to_u64() != id {
                 nb.push(w)
             }
         }
@@ -441,5 +464,79 @@ pub fn Dict.remove_user_word(mut d: Dict, id: u64, word: str, spelling: Option<s
         let _old = d.spellings.remove(word)
     }
     let _ = spelling
+}
+
+fn grid_memory(grid: Vec<Vec<u32>>) -> u64 {
+    let total = grid.cap() * std.mem.size_of<Vec<u32>>()
+    for bucket in grid {
+        total += bucket.cap() * std.mem.size_of<u32>()
+    }
+    total
+}
+
+fn str_heap_bytes(s: str) -> u64 {
+    if s.len() > 23u64 { s.len() } else { 0u64 }
+}
+
+fn map_str_str_bytes(m: Map<str, str>) -> u64 {
+    let slots = m.capacity()
+    let entries = m.len()
+    let total = slots * 5u64 + entries * (std.mem.size_of<str>() * 2u64 + 4u64)
+    for k in m.keys_view() {
+        total += str_heap_bytes(k)
+    }
+    for v in m.values_view() {
+        total += str_heap_bytes(v)
+    }
+    total
+}
+
+fn map_str_u64_bytes(m: Map<str, u64>) -> u64 {
+    let slots = m.capacity()
+    let entries = m.len()
+    let total = slots * 5u64 + entries * (std.mem.size_of<str>() + std.mem.size_of<u64>() + 4u64)
+    for k in m.keys_view() {
+        total += str_heap_bytes(k)
+    }
+    total
+}
+
+fn map_u32_u32_bytes(m: Map<u32, u32>) -> u64 {
+    m.capacity() * 5u64 + m.len() * (std.mem.size_of<u32>() * 2u64 + 4u64)
+}
+
+/// Retained backing bytes of one dictionary for debug/bench memory reports.
+pub fn Dict.memory_bytes(d: Dict) -> DictMemory {
+    let entry_count = d.entries.len()
+    let entry_bytes = d.entries.cap() * std.mem.size_of<Entry>()
+    let entry_string_bytes = 0u64
+    for e in d.entries {
+        entry_string_bytes += str_heap_bytes(e.text)
+    }
+    let code_bytes = d.codes.cap() * std.mem.size_of<u16>()
+    let index_bytes = WordIndex.memory_bytes(d.index)
+    let bucket_bytes = grid_memory(d.buckets) + grid_memory(d.by_first)
+        + grid_memory(d.by_prefix2) + grid_memory(d.by_len)
+    let eligible_bytes = d.eligible_order.cap() * std.mem.size_of<u32>()
+    let map_bytes = map_str_str_bytes(d.spellings) + map_str_u64_bytes(d.yo_aliases)
+        + map_str_u64_bytes(d.yo_forms) + map_str_u64_bytes(d.user_base)
+        + map_u32_u32_bytes(d.alpha_map)
+    let other_bytes = d.user_ids.cap() * std.mem.size_of<u64>()
+        + d.alpha_table.cap() * std.mem.size_of<i64>()
+        + str_heap_bytes(d.alphabet)
+    let total_bytes = entry_bytes + entry_string_bytes + code_bytes + index_bytes
+        + bucket_bytes + eligible_bytes + map_bytes + other_bytes
+    DictMemory {
+        entry_count: entry_count,
+        entry_bytes: entry_bytes,
+        entry_string_bytes: entry_string_bytes,
+        code_bytes: code_bytes,
+        index_bytes: index_bytes,
+        bucket_bytes: bucket_bytes,
+        eligible_bytes: eligible_bytes,
+        map_bytes: map_bytes,
+        other_bytes: other_bytes,
+        total_bytes: total_bytes,
+    }
 }
 

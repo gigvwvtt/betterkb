@@ -1,0 +1,35 @@
+namespace betterkb
+
+// CLI retained-memory report tests.
+
+test "memory command reports lazy startup and retained model bytes" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Env.Test } {
+        std.sys.Env.Test.set("BETTERKB_DATA", "/data")
+        std.sys.Fs.make_dir_all("/data")?
+        std.sys.write_text("/data/ru_frequency.txt", "привет 100\nвечером 50\n")?
+        std.sys.write_text("/data/en_frequency.txt", "hello 100\nworld 50\n")?
+        let args: Vec<str> = ["memory", "ru"]
+        let rc = betterkb.cmd_memory(args, 0, kb.logging.Config.disabled())?
+        assert rc == 0
+        let text = std.sys.Stdio.Capture.stdout_text()?
+        assert text.contains("active=ru\n")
+        assert text.contains("ru_dict_loaded=true\n")
+        assert text.contains("ru_dict_entries=2\n")
+        assert text.contains("en_dict_loaded=false\n")
+        assert text.contains("q6_ru_loaded=false\n")
+        assert text.contains("dict_bytes=")
+        assert text.contains("q6_bytes=")
+        assert text.contains("model_bytes=")
+        assert text.contains("process_rss_bytes=")
+    }
+}
+
+test "memory command rejects unsupported languages" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Env.Test } {
+        let args: Vec<str> = ["memory", "de"]
+        let rc = betterkb.cmd_memory(args, 0, kb.logging.Config.disabled())?
+        assert rc == 2
+        let err = std.sys.Stdio.Capture.stderr_text()?
+        assert err.contains("language must be ru or en")
+    }
+}

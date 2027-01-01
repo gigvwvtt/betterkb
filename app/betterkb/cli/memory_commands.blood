@@ -1,0 +1,41 @@
+namespace betterkb
+
+// Retained-memory report for the lazy startup engine. Loads the active
+// language dictionary and Q6 model on demand, prints capacity-based estimates
+// and process counters, and never mutates data files.
+
+fn memory_usage() -> str {
+    let s = ""
+    s.push("usage: betterkb memory [ru|en]\n")
+    s.push("Print retained dictionary and Q6 model bytes plus process memory counters.\n")
+    s
+}
+
+pub fn cmd_memory(args: Vec<str>, mut_i: u64, cfg: kb.logging.Config) -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let lang_s = "ru"
+    let i = mut_i + 1
+    if i < args.len() {
+        if args[i] == "--help" || args[i] == "-h" {
+            out(memory_usage())?
+            return 0
+        }
+        lang_s = args[i].clone()
+    }
+    let lang = match kb.lang.parse_code(kb.text.lower(lang_s.clone())) {
+        .Some(.Ru) => kb.lang.Lang.Ru,
+        .Some(.En) => kb.lang.Lang.En,
+        _ => {
+            std.sys.Stdio.eprintln("memory: language must be ru or en")
+            return 2
+        }
+    }
+    let st = kb.settings.defaults()
+    st.language = lang.code()
+    let k = kb.keyboard.load_lazy(data_dir(), st)?
+    let _ = kb.keyboard.ensure_q6(mut k, lang)
+    apply_cli_log(mut k, cfg)
+    kb.keyboard.log_memory_report(mut k, "cli")
+    out(kb.keyboard.format_memory_report(kb.keyboard.memory_report(k)))?
+    cli_flush_log(mut k, cfg)
+    0
+}

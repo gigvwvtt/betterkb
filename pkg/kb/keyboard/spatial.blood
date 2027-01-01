@@ -303,18 +303,18 @@ fn spatial_suggest_dict(d: kb.dictionary.Dict, mat: SpatialMatrix, word: str, ma
                     break
                 }
                 scanned += 1
-                let e = d.entries[id]
+                let e = d.entries[id.to_u64()]
                 if e.count == 0 && !e.user {
                     continue
                 }
                 let em = e.mask
                 let common = std.u64.popcount(qmask & em)
                 let qonly = qmask_count - common
-                let conly = e.mask_count - common
+                let conly = e.mask_count.to_u64() - common
                 if qonly > max_edits || conly > max_edits {
                     continue
                 }
-                let clen = e.len
+                let clen = e.len.to_u64()
                 if clen >= SPATIAL_MAX_CHARS {
                     continue
                 }
@@ -323,7 +323,7 @@ fn spatial_suggest_dict(d: kb.dictionary.Dict, mat: SpatialMatrix, word: str, ma
                 let cdef: u64 = 0
                 let ci: u64 = 0
                 if use_codes {
-                    let base = e.code_off
+                    let base = e.code_off.to_u64()
                     while ci < clen {
                         let raw = d.codes[base + ci].to_u64()
                         let idx = if raw == 65535 { mat.special } else { raw }

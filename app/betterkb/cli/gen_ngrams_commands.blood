@@ -23,6 +23,7 @@ fn gen_ngrams_usage() -> str {
     s.push("  --max-bigram-entries N      bounded bigram entry cap (0 = auto)\n")
     s.push("  --max-trigram-entries N     bounded trigram entry cap (0 = auto)\n")
     s.push("  --max-bytes N               fail if encoded model exceeds N bytes (0 = off)\n")
+    s.push("  --max-rss-mb N              fail if process RSS exceeds N MiB during generation (0 = off)\n")
     s.push("  --meta KEY=VALUE            add custom metadata (repeatable)\n")
     s.push("  --help                      show this help\n")
     s
@@ -64,6 +65,7 @@ pub fn cmd_gen_ngrams(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Stdio, s
     let max_bigram_entries: u64 = 0
     let max_trigram_entries: u64 = 0
     let max_bytes: u64 = 0
+    let max_rss_mb: u64 = 0
     let user_meta: Vec<(str, str)> = []
     let i = mut_i + 1
     while i < args.len() {
@@ -127,6 +129,9 @@ pub fn cmd_gen_ngrams(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Stdio, s
         } else if flag == "--max-bytes" {
             max_bytes = match gen_parse_u64_flag(args, i, flag.clone()) { .Some(v) => v, .None => { return 2 } }
             i += 2
+        } else if flag == "--max-rss-mb" {
+            max_rss_mb = match gen_parse_u64_flag(args, i, flag.clone()) { .Some(v) => v, .None => { return 2 } }
+            i += 2
         } else if flag == "--meta" {
             let kv = args[i + 1].clone()
             let eq = kv.find("=") ?? std.u64.MAX
@@ -163,6 +168,7 @@ pub fn cmd_gen_ngrams(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Stdio, s
         max_bigram_entries: max_bigram_entries,
         max_trigram_entries: max_trigram_entries,
         max_bytes: max_bytes,
+        max_rss_mb: max_rss_mb,
         user_meta: user_meta,
     }
     match kb.context_lm.validate_config(cfg) {
@@ -180,7 +186,7 @@ pub fn cmd_gen_ngrams(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Stdio, s
             return 1
         }
         std.Malformed { .. } => {
-            std.sys.Stdio.eprintln("gen-ngrams: malformed input or size limit exceeded (UTF-8 lines up to 1048576 bytes; check --max-bytes)")
+            std.sys.Stdio.eprintln("gen-ngrams: malformed input or size/memory limit exceeded (UTF-8 lines up to 1048576 bytes; check --max-bytes and --max-rss-mb)")
             return 1
         }
     }
@@ -188,6 +194,7 @@ pub fn cmd_gen_ngrams(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Stdio, s
     report.push("input: ${input}\n")
     report.push("output: ${output}\n")
     report.push("bytes: ${summary.output_bytes}\n")
+    report.push("peak_rss_bytes: ${summary.peak_rss_bytes}\n")
     report.push("lang: ${lang}\n")
     report.push("format_version: ${format_version}\n")
     report.push("vocab_count: ${summary.vocab_count}\n")

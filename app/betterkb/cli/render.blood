@@ -32,6 +32,7 @@ fn help_text() -> str {
     s.push("Commands:\n")
     s.push("  repl                         interactive keyboard simulation\n")
     s.push("  analyze-logs [OPTIONS] FILE... analyze merged/exported debug logs (human/JSON, filters)\n")
+    s.push("  memory [ru|en]               retained dictionary/Q6 model bytes and process memory\n")
     s.push("  bench [ITERS]                in-process engine timing scenarios\n")
     s.push("  eval [report|--json]         unified deterministic RU/EN scorecard (autocorrect/swipe/noise/nextword)\n")
     s.push("  eval golden [--update]       check or refresh golden engine snapshots\n")

@@ -96,8 +96,8 @@ pub fn WordShape.set_word_id(mut w: WordShape, d: kb.dictionary.Dict, l: SwipeLa
     let py: f64 = 0.0
     let e = d.entries[id]
     if d.alphabet == l.alphabet && d.n_alpha < 65535 {
-        let off = e.code_off
-        let end = off + e.len
+        let off = e.code_off.to_u64()
+        let end = off + e.len.to_u64()
         let mut_ci = off
         while mut_ci < end {
             let code = d.codes[mut_ci]
@@ -193,8 +193,8 @@ pub fn WordShape.set_word_id_filtered(mut w: WordShape, d: kb.dictionary.Dict, l
     let bad = false
     let too_long = false
     if d.alphabet == l.alphabet && d.n_alpha < 65535 {
-        let off = e.code_off
-        let end = off + e.len
+        let off = e.code_off.to_u64()
+        let end = off + e.len.to_u64()
         let mut_ci = off
         while mut_ci < end {
             let code = d.codes[mut_ci]

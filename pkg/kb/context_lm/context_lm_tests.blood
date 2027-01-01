@@ -825,6 +825,9 @@ test "config validation rejects bad options before work" {
     let bad_meta = test_config("en")
     bad_meta.user_meta.push(("Bad Key", "v"))
     assert validate_config(bad_meta) is .Some(_)
+    let bad_rss = test_config("en")
+    bad_rss.max_rss_mb = 1048577u64
+    assert validate_config(bad_rss) is .Some(_)
     let reserved = test_config("en")
     reserved.user_meta.push(("lang", "en"))
     assert validate_config(reserved) is .Some(_)

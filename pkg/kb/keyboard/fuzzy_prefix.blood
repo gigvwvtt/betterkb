@@ -255,7 +255,7 @@ priv fn fuzzy_prefix_suggest_matrix(d: kb.dictionary.Dict, mat: SpatialMatrix, w
                 if ids.len() > 0 {
                     let cost = fuzzy_bucket_key_cost(mat, qa, qb, ai, bi)
                     if cost <= bucket_budget {
-                        buckets.push((cost, ids[0], ai, bi))
+                        buckets.push((cost, ids[0].to_u64(), ai, bi))
                     }
                 }
             }
@@ -289,7 +289,7 @@ priv fn fuzzy_prefix_suggest_matrix(d: kb.dictionary.Dict, mat: SpatialMatrix, w
             let id = ids[bucket_scan]
             bucket_scan += 1
             trace.scanned += 1
-            let e = d.entries[id]
+            let e = d.entries[id.to_u64()]
             if e.count == 0 && !e.user {
                 trace.pruned += 1
                 continue
@@ -298,8 +298,8 @@ priv fn fuzzy_prefix_suggest_matrix(d: kb.dictionary.Dict, mat: SpatialMatrix, w
                 trace.pruned += 1
                 continue
             }
-            if e.len < qlen {
-                let missing_len = qlen - e.len
+            if e.len.to_u64() < qlen {
+                let missing_len = qlen - e.len.to_u64()
                 if missing_len * SPATIAL_INDEL_COST > budget {
                     trace.pruned += 1
                     continue
