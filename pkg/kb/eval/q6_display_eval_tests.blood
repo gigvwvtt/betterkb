@@ -1,0 +1,29 @@
+namespace kb.eval
+
+// Authored synthetic Q6 display-side `е`/`ё` restoration evaluation tests.
+
+fn q6_display_synthetic_dict() -> kb.dictionary.Dict {
+    let text = "привет 120\nещё 110\nзашёл 100\nтрёх 90\nёлка 80\nвсе 70\nвсё 65\nберет 60\nберёт 55\nвсе-таки 50\nвсё-таки 45\n"
+    kb.dictionary.load_text(.Ru, text)
+}
+
+test "q6 display eval passes authored restored ambiguous and negative cases" {
+    let d = q6_display_synthetic_dict()
+    let m = evaluate_q6_display(d, q6_display_cases())
+    assert m.total == 10
+    assert m.restored == 4 && m.ambiguous == 3 && m.negative == 3
+    assert m.passed == 10 && m.failed == 0
+    let line = q6_display_metrics_line(m)
+    assert line == "q6_display_eval cases=10 restored=4 ambiguous=3 negative=3 passed=10 failed=0\n"
+
+    let bad: Vec<Q6DisplayCase> = [
+        Q6DisplayCase {
+            key: "все",
+            expected: "всё",
+            rule: kb.dictionary.YO_DISPLAY_AMBIGUOUS,
+            category: "ambiguous",
+        },
+    ]
+    let failed = evaluate_q6_display(d, bad)
+    assert failed.total == 1 && failed.failed == 1 && failed.passed == 0
+}

@@ -38,6 +38,7 @@ pub struct Dict {
     pub spellings: Map<str, str>
     pub index: WordIndex
     yo_aliases: Map<str, u64>
+    yo_forms: Map<str, u64>
     pub user_ids: Vec<u64>
     pub user_base: Map<str, u64>
     pub alpha_map: Map<u32, u32>
@@ -100,6 +101,7 @@ pub fn new_with_alphabet(lang: kb.lang.Lang, alphabet: str) -> Dict {
         spellings: Map.new(),
         index: WordIndex { slots: [], count: 0, filled: 0 },
         yo_aliases: Map.new(),
+        yo_forms: Map.new(),
         user_ids: [],
         user_base: Map.new(),
         alpha_map: alpha_map,

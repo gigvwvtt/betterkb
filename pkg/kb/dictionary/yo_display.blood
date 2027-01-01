@@ -1,0 +1,129 @@
+namespace kb.dictionary
+
+// Display-side Russian `ё` restoration. Canonical lookup, model vocabulary,
+// scoring keys and counts stay `е`-folded; this helper only chooses the
+// preferred surface spelling when the public dictionary evidence is
+// unambiguous. Exact-key minimal pairs (`все`/`всё`, `берет`/`берёт`,
+// `все-таки`/`всё-таки`) are never rewritten blindly.
+
+pub const YO_DISPLAY_RESTORED: str = "restored"
+pub const YO_DISPLAY_AMBIGUOUS: str = "ambiguous_pair"
+pub const YO_DISPLAY_EXACT: str = "exact_key"
+pub const YO_DISPLAY_NO_ENTRY: str = "no_yo_entry"
+pub const YO_DISPLAY_ALREADY_YO: str = "already_yo"
+pub const YO_DISPLAY_NOT_RU: str = "not_ru"
+pub const YO_DISPLAY_EMPTY: str = "empty"
+
+pub struct YoDisplay {
+    pub word: str
+    pub rule: str
+}
+
+fn has_yo(s: str) -> bool {
+    for c in s.chars() {
+        if c == 1105u32 || c == 1025u32 {
+            return true
+        }
+    }
+    false
+}
+
+fn apply_surface_case(original: str, lower_form: str) -> str {
+    if original == lower_form {
+        return lower_form
+    }
+    if kb.text.lower(original) == original {
+        return lower_form
+    }
+    if kb.text.upper(original) == original {
+        return kb.text.upper(lower_form)
+    }
+    kb.text.cap_first(lower_form)
+}
+
+fn active_yo_form(d: Dict, key: str) -> i64 {
+    match d.yo_forms.lookup(key) {
+        .Some(id) => {
+            if id < d.entries.len() {
+                let e = d.entries[id]
+                if e.count > 0 || e.user {
+                    return id.to_i64()
+                }
+            }
+            -1
+        }
+        .None => -1,
+    }
+}
+
+/// Resolve the display spelling for a Russian folded dictionary key.
+/// Returns the original word with a stable rule name:
+/// - `restored`: no exact `е` entry exists and one active `ё` spelling aliases to it;
+/// - `ambiguous_pair`: both an exact `е` entry and a `ё` entry exist, so keep folded;
+/// - `exact_key`: only an exact entry exists;
+/// - `no_yo_entry`: neither exists;
+/// - `already_yo`: the input already contains `ё`;
+/// - `empty`: the input key is empty;
+/// - `not_ru`: non-Russian dictionary.
+pub fn restore_yo_display(d: Dict, word: str) -> YoDisplay {
+    if d.lang != .Ru {
+        return YoDisplay { word: word.clone(), rule: YO_DISPLAY_NOT_RU }
+    }
+    if word.is_empty() {
+        return YoDisplay { word: word.clone(), rule: YO_DISPLAY_EMPTY }
+    }
+    let lc = kb.text.lower(word)
+    if has_yo(lc) {
+        return YoDisplay { word: word.clone(), rule: YO_DISPLAY_ALREADY_YO }
+    }
+    let exact = word_index_find(d.index, d.entries, lc.clone())
+    let form = active_yo_form(d, lc.clone())
+    if exact >= 0 {
+        if form >= 0 {
+            return YoDisplay { word: word.clone(), rule: YO_DISPLAY_AMBIGUOUS }
+        }
+        return YoDisplay { word: word.clone(), rule: YO_DISPLAY_EXACT }
+    }
+    if form >= 0 {
+        let e = d.entries[form.to_u64()]
+        let base = e.text.clone()
+        let shown = d.display_of(base.clone())
+        let out = if shown != base {
+            shown
+        } else {
+            apply_surface_case(word.clone(), base)
+        }
+        return YoDisplay { word: out, rule: YO_DISPLAY_RESTORED }
+    }
+    YoDisplay { word: word.clone(), rule: YO_DISPLAY_NO_ENTRY }
+}
+
+test "yo display restores unambiguous spellings and keeps ambiguous pairs folded" {
+    let d = kb.dictionary.load_text(.Ru, "зашёл 100\nвсе 120\nвсё 110\nберет 90\nберёт 95\nёлка 80\nещё 70\nпривет 60\n")
+    let restored = restore_yo_display(d, "еще")
+    assert restored.word == "ещё" && restored.rule == YO_DISPLAY_RESTORED
+    let tree = restore_yo_display(d, "елка")
+    assert tree.word == "ёлка" && tree.rule == YO_DISPLAY_RESTORED
+    let zash = restore_yo_display(d, "зашел")
+    assert zash.word == "зашёл" && zash.rule == YO_DISPLAY_RESTORED
+    let cap = restore_yo_display(d, "Еще")
+    assert cap.word == "Ещё" && cap.rule == YO_DISPLAY_RESTORED
+    let upper = restore_yo_display(d, "ЕЩЕ")
+    assert upper.word == "ЕЩЁ" && upper.rule == YO_DISPLAY_RESTORED
+    let vse = restore_yo_display(d, "все")
+    assert vse.word == "все" && vse.rule == YO_DISPLAY_AMBIGUOUS
+    let beret = restore_yo_display(d, "берет")
+    assert beret.word == "берет" && beret.rule == YO_DISPLAY_AMBIGUOUS
+    let exact = restore_yo_display(d, "привет")
+    assert exact.word == "привет" && exact.rule == YO_DISPLAY_EXACT
+    let missing = restore_yo_display(d, "неттакого")
+    assert missing.word == "неттакого" && missing.rule == YO_DISPLAY_NO_ENTRY
+    let already = restore_yo_display(d, "ещё")
+    assert already.word == "ещё" && already.rule == YO_DISPLAY_ALREADY_YO
+    let empty = restore_yo_display(d, "")
+    assert empty.word == "" && empty.rule == YO_DISPLAY_EMPTY
+
+    let en = kb.dictionary.load_text(.En, "hello 10\n")
+    let other = restore_yo_display(en, "hello")
+    assert other.word == "hello" && other.rule == YO_DISPLAY_NOT_RU
+}

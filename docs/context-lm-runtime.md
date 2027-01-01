@@ -115,6 +115,32 @@ from `pkg/kb/context_lm/tokenize.blood`, the same contract as the generator.
 - Special ids `BOS`, `EOS` and `UNK` are always valid in the model and are
   never suggested as candidate words.
 
+## Russian display restoration
+
+Q6 vocabulary and scoring keys stay `е`-folded, so model bytes, hashes,
+canonical metrics and eval probes are unchanged. The keyboard display layer
+restores the preferred public spelling only when dictionary evidence is
+unambiguous (`pkg/kb/dictionary/yo_display.blood`,
+`kb.dictionary.restore_yo_display`):
+
+| Rule | Dictionary evidence | Result |
+|---|---|---|
+| `restored` | No exact `е` entry exists and one active `ё` spelling aliases to the folded key (`еще` -> `ещё`, `зашел` -> `зашёл`, `трех` -> `трёх`, `елка` -> `ёлка`) | Surface `ё` spelling |
+| `ambiguous_pair` | Both exact `е` and `ё` entries exist (`все`/`всё`, `берет`/`берёт`, `все-таки`/`всё-таки`) | Keep folded key; context cannot disambiguate canonical id |
+| `exact_key` | Only an exact entry exists (`привет`) | Keep input |
+| `no_yo_entry` | No exact entry and no `ё` alias | Keep input |
+| `already_yo` / `not_ru` / `empty` | Input already has `ё`, dictionary is not Russian, or key is empty | Keep input |
+
+The restored surface word is used for next-word row display, blocked checks,
+dedupe and insertion; scoring still calls `canonical_candidate_id` on the
+display word, which folds back to the same canonical id. Candidate prefix/fuzzy
+rows, swipe matches and legacy next-word dictionary fallback already read
+unfolded dictionary entries. Autocorrect keeps the typed spelling and
+`user_fixed` decisions unchanged; persisted user words with an exact `е` key
+win over restoration. `kb.eval.evaluate_q6_display` with authored synthetic
+cases (`pkg/kb/eval/q6_display_eval.blood`) checks restored, ambiguous and
+negative cases without private logs.
+
 ## Scoring and backoff
 
 For a candidate `w` and context `(prev2, prev1)`:
@@ -160,13 +186,17 @@ loaded, the existing list is returned untouched. When a model is active:
 1. Existing candidates are scored for the current context.
 2. Model continuations come from the current trigram row, the current bigram
    row and the top unigrams, deduplicated and bounded to `SHOWN` results.
+   Each model word gets the display decision from the public dictionary
+   (`restored`, `ambiguous_pair`, `exact_key`, `no_yo_entry`); only canonical
+   keys are scored and deduplicated.
 3. Candidates backed by user words, learned words, learned pairs or user
    n-gram history are placed first in existing order.
 4. Remaining candidates sort by Q6 probability with deterministic existing
    order as the tiebreaker.
 5. Blocked and junk words are filtered with the existing blocked-word policy
-   before a model suggestion enters the row. Incognito still blocks learning
-   and history writes; Q6 scoring is read-only and stores no personal text.
+   against both the canonical key and restored display spelling before a model
+   suggestion enters the row. Incognito still blocks learning and history
+   writes; Q6 scoring is read-only and stores no personal text.
 6. The result is capped to `kb.nextword.SHOWN` base candidates before the
    existing emoji insertion step.
 
@@ -184,13 +214,15 @@ and info-level logs stay silent for Q6 events. Events use source `context_lm`:
 | `q6.state` | `lang`, `path`, `flag`, `gate`, `result`, `bytes`, `words`, `bigram_rows`, `trigram_rows` | CLI startup snapshot after logging is configured |
 | `q6.gate` | `gate`, `flag`, `lang`, `incognito` | Next-word prediction skipped because the flag is off or the model is absent |
 | `q6.score` | `gate`, `flag`, `lang`, `context_words`, `context_unknown`, `bos_prev2`, `legacy`, `added`, `blocked`, `kept`, `elapsed_us`, `top_source`, `top_origin`, `top_cost`, `top_prob`, `incognito` | One summary per Q6-merged next-word refresh |
-| `q6.candidate` | `rank`, `origin`, `source`, `bos_prev2`, `known`, `p1`, `p2`, `p3`, `prob`, `cost`, `bo_bi_q8`, `bo_tri_q8`, `tri_row`, `tri_direct`, `bi_row`, `bi_direct` | Up to `SHOWN` selected candidates per refresh |
+| `q6.candidate` | `rank`, `origin`, `source`, `bos_prev2`, `known`, `p1`, `p2`, `p3`, `prob`, `cost`, `bo_bi_q8`, `bo_tri_q8`, `tri_row`, `tri_direct`, `bi_row`, `bi_direct`, `display_rule` | Up to `SHOWN` selected candidates per refresh |
 
 `bos_prev2=true` marks a one-word context where the trigram lookup used
-`BOS_ID` as the missing `prev2`. Logs never include the typed context or
-candidate text for Q6 events. Bounded fields keep per-refresh output to at
-most one summary line and three candidate lines. Enable debug logs with the
-existing CLI flags, for example:
+`BOS_ID` as the missing `prev2`. `display_rule` records the display branch
+(`restored`, `ambiguous_pair`, `exact_key`, `no_yo_entry`, `already_yo`,
+`not_ru`, `empty` or `legacy`); it never includes candidate text. Logs never
+include the typed context or candidate text for Q6 events. Bounded fields keep
+per-refresh output to at most one summary line and three candidate lines.
+Enable debug logs with the existing CLI flags, for example:
 
 ```text
 betterkb --log debug --log-file /tmp/betterkb.log next ru "я "

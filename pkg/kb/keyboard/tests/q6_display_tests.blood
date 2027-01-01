@@ -1,0 +1,230 @@
+namespace kb.keyboard
+
+// Integration tests for Q6 display-side Russian `е`/`ё` restoration.
+// Canonical model keys stay folded; only the visible candidate spelling is
+// restored when dictionary preference is unambiguous.
+
+fn qd_settings() -> kb.settings.Settings {
+    let st = kb.settings.defaults()
+    let _ = st.set_bool("autoCapsBox", false)
+    let _ = st.set_bool("autocorrect", false)
+    let _ = st.set_bool("emoji_suggestions", false)
+    st.language = "ru"
+    st
+}
+
+fn qd_model(words_in: Vec<str>) -> Option<kb.context_lm.RuntimeModel> {
+    let meta: Vec<kb.context_lm.MetaEntry> = []
+    meta.push(kb.context_lm.MetaEntry { key: "format", value: "BKLM1" })
+    meta.push(kb.context_lm.MetaEntry { key: "lang", value: "ru" })
+    let tail: Vec<str> = []
+    for w in words_in {
+        tail.push(w.clone())
+    }
+    tail.sort()
+    let words: Vec<str> = ["<s>", "</s>", "<unk>"]
+    for w in tail {
+        words.push(w.clone())
+    }
+    let unigrams: Vec<kb.context_lm.UnigramEntry> = []
+    let i: u64 = 0
+    while i < words.len() {
+        unigrams.push(kb.context_lm.UnigramEntry { cost_q16: 2048u16, backoff_q8: 255u8, flags: 0u8 })
+        i += 1
+    }
+    let bigram_rows: Vec<kb.context_lm.BigramRow> = []
+    let trigram_rows: Vec<kb.context_lm.TrigramRow> = []
+    let model = kb.context_lm.BkLmModel {
+        flags: kb.context_lm.FLAGS_V1,
+        meta: meta,
+        words: words,
+        unigrams: unigrams,
+        bigram_rows: bigram_rows,
+        trigram_rows: trigram_rows,
+    }
+    kb.context_lm.wrap_model(model, "ru")
+}
+
+fn qd_configure(mut k: Keyboard, dict_text: str, words: Vec<str>) -> bool {
+    kb.keyboard.set_language(mut k, .Ru)
+    k.ru_dict = kb.dictionary.load_text(.Ru, dict_text)
+    k.ru_next = kb.nextword.next_words(.None)
+    k.q6_ru = qd_model(words)
+    if k.q6_ru is .None {
+        return false
+    }
+    k.q6_ru_checked = true
+    true
+}
+
+fn qd_has(words: Vec<str>, want: str) -> bool {
+    for w in words {
+        if w == want {
+            return true
+        }
+    }
+    false
+}
+
+test "q6 display restores unambiguous yo spellings in next-word row" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", qd_settings())?
+        let words: Vec<str> = ["еще", "зашел", "трех"]
+        let dict_text = "мир 100\nпривет 90\nдом 80\nещё 70\nзашёл 60\nтрёх 50\nёлка 40\nвсе 30\nвсё 25\n"
+        assert qd_configure(mut k, dict_text, words)
+        kb.keyboard.enable_log(mut k, .Debug, 256)
+        k.editor.set_text("я ")
+        kb.keyboard.refresh_candidates(mut k)
+        assert k.candidate_kind == .NextWord
+        assert k.candidates.len() == 3
+        assert k.candidates[0] == "ещё"
+        assert k.candidates[1] == "зашёл"
+        assert k.candidates[2] == "трёх"
+        let log = k.log.drain_text()
+        assert log.contains("src=context_lm ev=q6.candidate")
+        assert log.contains("display_rule=\"restored\"")
+    }
+}
+
+test "q6 display keeps ambiguous minimal pairs and missing entries folded" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", qd_settings())?
+        let words: Vec<str> = ["все", "берет", "неттакого"]
+        let dict_text = "мир 100\nпривет 90\nдом 80\nвсе 70\nвсё 60\nберет 50\nберёт 40\n"
+        assert qd_configure(mut k, dict_text, words)
+        kb.keyboard.enable_log(mut k, .Debug, 256)
+        k.editor.set_text("я ")
+        kb.keyboard.refresh_candidates(mut k)
+        assert k.candidate_kind == .NextWord
+        assert k.candidates.len() == 3
+        assert qd_has(k.candidates.clone(), "все")
+        assert qd_has(k.candidates.clone(), "берет")
+        assert qd_has(k.candidates.clone(), "неттакого")
+        assert !qd_has(k.candidates.clone(), "всё")
+        assert !qd_has(k.candidates.clone(), "берёт")
+        let log = k.log.drain_text()
+        assert log.contains("display_rule=\"ambiguous_pair\"")
+        assert log.contains("display_rule=\"no_yo_entry\"")
+    }
+}
+
+test "q6 display capitalizes restored spelling and inserts it from the row" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", qd_settings())?
+        let words: Vec<str> = ["еще"]
+        let dict_text = "мир 100\nпривет 90\nдом 80\nещё 70\n"
+        assert qd_configure(mut k, dict_text, words)
+        k.editor.set_text("Привет. ")
+        kb.keyboard.refresh_candidates(mut k)
+        assert k.candidate_kind == .NextWord
+        assert k.candidates[0] == "Ещё"
+        assert kb.keyboard.choose_candidate(mut k, 0)
+        assert kb.keyboard.text_of(k) == "Привет. Ещё "
+    }
+}
+
+test "q6 display respects blocked restored spelling" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", qd_settings())?
+        let words: Vec<str> = ["елка"]
+        let dict_text = "мир 100\nпривет 90\nдом 80\nёлка 70\n"
+        assert qd_configure(mut k, dict_text, words)
+        kb.keyboard.block_word(mut k, "ёлка")
+        k.editor.set_text("я ")
+        kb.keyboard.refresh_candidates(mut k)
+        assert !qd_has(k.candidates.clone(), "ёлка")
+        assert !qd_has(k.candidates.clone(), "елка")
+    }
+}
+
+test "q6 display keeps exact user word persistence and user-fixed spelling" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", qd_settings())?
+        let words: Vec<str> = ["еще"]
+        assert qd_configure(mut k, "ещё 100\nмир 90\n", words)
+        let _ = k.ru_dict.add_user_word("еще", kb.dictionary.USER_MANUAL_WEIGHT, .Some("Еще"))
+        let decision = kb.dictionary.restore_yo_display(k.ru_dict, "еще")
+        assert decision.word == "еще" && decision.rule == kb.dictionary.YO_DISPLAY_AMBIGUOUS
+        let state = kb.persist.serialize(k)
+        assert state.contains("ru_user\tеще")
+        let k2 = kb.keyboard.load("fixtures/mini", qd_settings())?
+        assert kb.persist.apply(mut k2, state)
+        assert k2.ru_dict.spelling_of("еще") is .Some("Еще")
+
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        st.language = "ru"
+        let k3 = kb.keyboard.load("fixtures/mini", st)?
+        kb.keyboard.set_language(mut k3, .Ru)
+        k3.ru_dict = kb.dictionary.load_text(.Ru, "ещё 100\nмир 90\n")
+        assert kb.keyboard.remember_user_fixed(mut k3, "еще")
+        k3.editor.set_text("еще")
+        let changed = kb.keyboard.commit_current_word(mut k3)
+        assert !changed
+        assert kb.keyboard.text_of(k3) == "еще"
+    }
+}
+
+test "candidate next-word swipe and autocorrect keep public yo spelling consistent" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", qd_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        k.ru_dict = kb.dictionary.load_text(.Ru, "ещё 100\nзашёл 90\nмир 80\nвсе 70\nвсё 60\n")
+        k.ru_next = kb.nextword.next_words(.None)
+        k.q6_ru = .None
+        k.q6_ru_checked = true
+
+        k.editor.set_text("ещ")
+        kb.keyboard.refresh_candidates(mut k)
+        assert qd_has(k.candidates.clone(), "ещё")
+
+        k.editor.set_text("я ")
+        kb.keyboard.refresh_candidates(mut k)
+        assert qd_has(k.candidates.clone(), "ещё")
+
+        let d = kb.dictionary.load_text(.Ru, "ещё 100\nёлка 80\n")
+        let rl = kb.layout.layout(.Ru)
+        let sl = match kb.swipe.layout_from_keys(rl.keys.view_of(), kb.text.RU_ALPHABET) {
+            .Some(v) => v,
+            .None => { assert false; return }
+        }
+        let xs: Vec<f64> = []
+        let ys: Vec<f64> = []
+        for c in "еще".chars() {
+            let idx = kb.swipe.alpha_index_of(kb.text.RU_ALPHABET, c)
+            let iu = idx.to_u64()
+            xs.push(sl.x[iu] * sl.width)
+            ys.push(sl.y[iu] * sl.height)
+        }
+        let dx: Vec<f64> = []
+        let dy: Vec<f64> = []
+        for i in 0..xs.len() {
+            if i > 0 {
+                let px = xs[i - 1]
+                let py = ys[i - 1]
+                let qx = xs[i]
+                let qy = ys[i]
+                for step in 1..8 {
+                    let f = step.to_f64() / 8.0
+                    dx.push(px + (qx - px) * f)
+                    dy.push(py + (qy - py) * f)
+                }
+            }
+            dx.push(xs[i])
+            dy.push(ys[i])
+        }
+        let swiped = kb.swipe.match_word(d, sl, dx.view_of(), dy.view_of(), false)
+        assert swiped.len() >= 1 && qd_has(swiped, "ещё")
+
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        st.language = "ru"
+        let k_ac = kb.keyboard.load("fixtures/mini", st)?
+        kb.keyboard.set_language(mut k_ac, .Ru)
+        k_ac.ru_dict = kb.dictionary.load_text(.Ru, "ещё 100\nмир 90\n")
+        k_ac.editor.set_text("еще")
+        let changed = kb.keyboard.commit_current_word(mut k_ac)
+        assert !changed
+        assert kb.keyboard.text_of(k_ac) == "еще"
+    }
+}

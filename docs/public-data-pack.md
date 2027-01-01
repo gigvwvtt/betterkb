@@ -72,6 +72,15 @@ dictionary loader builds a deterministic alias map from those entries to their
 an alias is skipped when an exact `е` entry already exists. Aliases never add
 entries, candidates, prefix buckets or frequencies to the dictionary.
 
+The loader also records every active `ё` spelling by folded key for the
+display layer (`pkg/kb/dictionary/yo_display.blood`). When no exact `е` entry
+exists, unambiguous `ё` forms are restored in Q6 next-word display (`еще` ->
+`ещё`, `зашел` -> `зашёл`, `трех` -> `трёх`). Minimal pairs such as
+`все`/`всё`, `берет`/`берёт` and `все-таки`/`всё-таки` stay folded because
+both spellings are valid and share one canonical model key. Restoring never
+changes stored entries, counts, canonical scoring keys, model bytes or
+`q6_*.bin` hashes.
+
 Russian `lookup`, `contains`, `word_count` and `is_common` use the exact key
 first, then the `ё` alias map, then a folded query fallback. Russian prefix
 matching compares `е` and `ё` as equivalent, so typing `заше`, `еще` or `трех`

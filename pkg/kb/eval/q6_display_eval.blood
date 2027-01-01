@@ -1,0 +1,97 @@
+namespace kb.eval
+
+// Dedicated authored evaluation for Q6 display-side Russian `е`/`ё`
+// restoration. Cases are synthetic and check the un-folded surface word plus
+// the stable display rule; canonical model keys, scoring and Q6 metrics stay
+// unchanged.
+
+pub struct Q6DisplayCase {
+    pub key: str,
+    pub expected: str,
+    pub rule: str,
+    pub category: str,
+}
+
+pub struct Q6DisplayMetrics {
+    pub total: u64,
+    pub restored: u64,
+    pub ambiguous: u64,
+    pub negative: u64,
+    pub passed: u64,
+    pub failed: u64,
+}
+
+fn q6_display_case(key: str, expected: str, rule: str, category: str) -> Q6DisplayCase {
+    Q6DisplayCase {
+        key: key.clone(),
+        expected: expected.clone(),
+        rule: rule.clone(),
+        category: category.clone(),
+    }
+}
+
+/// Authored restored, ambiguous and negative display cases. The synthetic
+/// dictionary used by tests mirrors the public preference evidence.
+pub fn q6_display_cases() -> Vec<Q6DisplayCase> {
+    let out: Vec<Q6DisplayCase> = []
+    out.push(q6_display_case("еще", "ещё", kb.dictionary.YO_DISPLAY_RESTORED, "restored"))
+    out.push(q6_display_case("зашел", "зашёл", kb.dictionary.YO_DISPLAY_RESTORED, "restored"))
+    out.push(q6_display_case("трех", "трёх", kb.dictionary.YO_DISPLAY_RESTORED, "restored"))
+    out.push(q6_display_case("елка", "ёлка", kb.dictionary.YO_DISPLAY_RESTORED, "restored"))
+    out.push(q6_display_case("все", "все", kb.dictionary.YO_DISPLAY_AMBIGUOUS, "ambiguous"))
+    out.push(q6_display_case("берет", "берет", kb.dictionary.YO_DISPLAY_AMBIGUOUS, "ambiguous"))
+    out.push(q6_display_case("все-таки", "все-таки", kb.dictionary.YO_DISPLAY_AMBIGUOUS, "ambiguous"))
+    out.push(q6_display_case("привет", "привет", kb.dictionary.YO_DISPLAY_EXACT, "negative"))
+    out.push(q6_display_case("неттакого", "неттакого", kb.dictionary.YO_DISPLAY_NO_ENTRY, "negative"))
+    out.push(q6_display_case("ещё", "ещё", kb.dictionary.YO_DISPLAY_ALREADY_YO, "negative"))
+    out
+}
+
+pub fn new_q6_display_metrics() -> Q6DisplayMetrics {
+    Q6DisplayMetrics {
+        total: 0,
+        restored: 0,
+        ambiguous: 0,
+        negative: 0,
+        passed: 0,
+        failed: 0,
+    }
+}
+
+pub fn Q6DisplayMetrics.record(mut m: Q6DisplayMetrics, passed: bool, category: str) {
+    m.total += 1
+    if category == "restored" {
+        m.restored += 1
+    } else if category == "ambiguous" {
+        m.ambiguous += 1
+    } else {
+        m.negative += 1
+    }
+    if passed {
+        m.passed += 1
+    } else {
+        m.failed += 1
+    }
+}
+
+pub fn evaluate_q6_display(d: kb.dictionary.Dict, cases: Vec<Q6DisplayCase>) -> Q6DisplayMetrics {
+    let m = new_q6_display_metrics()
+    for c in cases {
+        let decision = kb.dictionary.restore_yo_display(d, c.key.clone())
+        let ok = decision.word == c.expected && decision.rule == c.rule
+        m.record(ok, c.category.clone())
+    }
+    m
+}
+
+pub fn q6_display_metrics_line(m: Q6DisplayMetrics) -> str {
+    let out = "q6_display_eval"
+    out.push(" cases=${m.total}")
+    out.push(" restored=${m.restored}")
+    out.push(" ambiguous=${m.ambiguous}")
+    out.push(" negative=${m.negative}")
+    out.push(" passed=${m.passed}")
+    out.push(" failed=${m.failed}")
+    out.push("\n")
+    out
+}
