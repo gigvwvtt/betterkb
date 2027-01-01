@@ -226,6 +226,9 @@ test "calibration engine corrects logged and representative ru en typos" {
         cal_assert_correct(mut k, "приеципе", "принципе")
         cal_assert_correct(mut k, "полтзоватьсч", "пользоваться")
         cal_assert_correct(mut k, "зрает", "знает")
+        cal_assert_correct(mut k, "еввсегда", "навсегда")
+        cal_assert_correct(mut k, "ыещи", "вещи")
+        cal_assert_correct(mut k, "можншь", "можешь")
 
         kb.keyboard.set_language(mut k, .En)
         cal_assert_correct(mut k, "teh", "the")

@@ -128,9 +128,9 @@ test "user-fixed stretched daaa survives backspace edit undo disabled and enable
 
 test "side-flick delete and retype keeps the user spelling" {
     provide { std.sys.Host } {
-        let st = uf_settings(false)
-        st.language = "ru"
-        let k = kb.keyboard.load_lazy("data/public", st)?
+        let st_off = uf_settings(false)
+        st_off.language = "ru"
+        let k = kb.keyboard.load_lazy("data/public", st_off)?
         kb.keyboard.set_language(mut k, .Ru)
         kb.keyboard.set_incognito(mut k, true)
         uf_prime_tipo(mut k)
@@ -143,6 +143,45 @@ test "side-flick delete and retype keeps the user spelling" {
         uf_type_word(mut k, "типо")
         uf_tap_space(mut k)
         assert kb.keyboard.text_of(k) == "типо "
+
+        let st_on = uf_settings(true)
+        st_on.language = "ru"
+        let k_on = kb.keyboard.load_lazy("data/public", st_on)?
+        kb.keyboard.set_language(mut k_on, .Ru)
+        kb.keyboard.set_incognito(mut k_on, true)
+        uf_prime_tipo(mut k_on)
+        uf_type_word(mut k_on, "типо")
+        uf_tap_space(mut k_on)
+        assert kb.keyboard.text_of(k_on) == "типов "
+        kb.keyboard.side_flick(mut k_on, true)
+        assert kb.keyboard.text_of(k_on) == ""
+        uf_type_word(mut k_on, "типо")
+        uf_tap_space(mut k_on)
+        assert kb.keyboard.text_of(k_on) == "типо "
+    }
+}
+
+test "user-fixed fuzzy spelling wins over unknown-word correction" {
+    provide { std.sys.Host } {
+        let st = uf_settings(false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        uf_type_word(mut k, "превет")
+        uf_tap_space(mut k)
+        assert kb.keyboard.text_of(k) == "привет "
+        // Backspace over the correction records the typed spelling.
+        uf_tap_backspace(mut k)
+        uf_tap_backspace(mut k)
+        uf_tap_backspace(mut k)
+        uf_tap_backspace(mut k)
+        uf_tap_backspace(mut k)
+        uf_tap_backspace(mut k)
+        uf_tap_backspace(mut k)
+        assert kb.keyboard.text_of(k) == ""
+        uf_type_word(mut k, "превет")
+        uf_tap_space(mut k)
+        assert kb.keyboard.text_of(k) == "превет "
     }
 }
 
