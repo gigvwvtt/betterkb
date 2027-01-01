@@ -18,15 +18,15 @@ test "public data dir loads tab frequencies and missing optional tables safely" 
         assert k.extension_reg.items.len() == 6
         assert k.morph.lexicon_len(.Ru) == 0
 
-        assert kb.keyboard.switch_language(mut k, .En)
-        assert k.lang == .En
-        assert k.en_dict_loaded && k.en_dict.contains("hello")
-        assert k.en_next_loaded && k.en_model.is_none()
-
         let _ = k.settings.set_bool("autoCapsBox", false)
         k.editor.set_text("веером")
         let _ = kb.keyboard.commit_current_word(mut k)
         assert k.editor.text == "вечером"
+
+        assert kb.keyboard.switch_language(mut k, .En)
+        assert k.lang == .En
+        assert k.en_dict_loaded && k.en_dict.contains("hello")
+        assert k.en_next_loaded && k.en_model.is_none()
     }
 }
 
