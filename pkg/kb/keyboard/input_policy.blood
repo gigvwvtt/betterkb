@@ -72,6 +72,7 @@ pub fn set_input(mut k: Keyboard, input_type: u32, caps_mode: u32, ime_options: 
         k.swipe = .None
         k.has_autocorrect = false
         k.kept_typed = .None
+        clear_user_fixed(mut k)
         k.context_fix = .None
         history_clear(mut k)
         clear_word_taps(mut k)

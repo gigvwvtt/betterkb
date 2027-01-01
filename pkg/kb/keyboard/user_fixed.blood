@@ -1,0 +1,152 @@
+namespace kb.keyboard
+
+// Session-scoped memory of spellings the user explicitly kept or restored
+// after an autocorrection. It is not a user dictionary: words are never added
+// to base/user/learned dictionaries, never persisted, and cleared with
+// incognito/trim/input resets. The store is bounded LRU per language.
+
+pub const USER_FIXED_MAX_PER_LANG: u64 = 32
+pub const USER_FIXED_MAX_CHARS: u64 = 48
+
+pub struct UserFixedWords {
+    pub ru: Vec<str>
+    pub en: Vec<str>
+}
+
+pub fn new_user_fixed() -> UserFixedWords {
+    UserFixedWords { ru: Vec.new(), en: Vec.new() }
+}
+
+/// Sanitize an intentional user spelling for the bounded in-memory skip list.
+pub fn normalize_user_fixed_word(raw: str) -> Option<str> {
+    let trimmed = raw.trim()
+    if trimmed.is_empty() {
+        return .None
+    }
+    let lower = kb.text.lower(trimmed)
+    let n = kb.text.char_count(lower)
+    if n == 0 || n > USER_FIXED_MAX_CHARS {
+        return .None
+    }
+    for c in lower.chars() {
+        let ok = kb.text.is_letter_cp(c) || c == '-' || c == 39 || c == 8217
+        if !ok {
+            return .None
+        }
+    }
+    .Some(lower)
+}
+
+fn list_touch(mut list: Vec<str>, word: str) {
+    let out: Vec<str> = []
+    let i: u64 = 0
+    while i < list.len() {
+        if list[i] != word {
+            out.push(list[i].clone())
+        }
+        i += 1
+    }
+    out.push(word.clone())
+    while out.len() > USER_FIXED_MAX_PER_LANG {
+        out.drop_front(1)
+    }
+    list.clear()
+    for x in move out {
+        list.push(x)
+    }
+}
+
+pub fn is_user_fixed(k: Keyboard, lc: str) -> bool {
+    let word = match normalize_user_fixed_word(lc) {
+        .Some(v) => v,
+        .None => return false,
+    }
+    match k.lang {
+        .Ru => {
+            let i: u64 = 0
+            while i < k.user_fixed.ru.len() {
+                if k.user_fixed.ru[i] == word {
+                    return true
+                }
+                i += 1
+            }
+            false
+        }
+        .En => {
+            let i: u64 = 0
+            while i < k.user_fixed.en.len() {
+                if k.user_fixed.en[i] == word {
+                    return true
+                }
+                i += 1
+            }
+            false
+        }
+    }
+}
+
+pub fn remember_user_fixed(mut k: Keyboard, raw: str) -> bool {
+    let word = match normalize_user_fixed_word(raw) {
+        .Some(v) => v,
+        .None => return false,
+    }
+    let already = is_user_fixed(k, word)
+    match k.lang {
+        .Ru => list_touch(mut k.user_fixed.ru, word.clone()),
+        .En => list_touch(mut k.user_fixed.en, word.clone()),
+    }
+    if kb.logging.Log.wants(k.log, .Debug) && !already {
+        let fields = [
+            kb.logging.text("lang", k.lang.code()),
+            kb.logging.text("word", word),
+            kb.logging.uint("count", k.user_fixed.ru.len() + k.user_fixed.en.len()),
+        ]
+        let _ = kb.logging.Log.emit(mut k.log, .Debug, "autocorrect", "user_fixed", fields);
+    }
+    true
+}
+
+pub fn clear_user_fixed(mut k: Keyboard) {
+    k.user_fixed.ru.clear()
+    k.user_fixed.en.clear()
+}
+
+fn autocorrect_typed_source(k: Keyboard) -> str {
+    match current_receipt(k) {
+        .Some(r) => {
+            if r.kind == COMMIT_KIND_AUTOCORRECT {
+                r.typed.clone()
+            } else {
+                k.autocorrect_from.clone()
+            }
+        }
+        .None => k.autocorrect_from.clone(),
+    }
+}
+
+/// Remember the typed spelling when the user edits/backspaces/side-flicks an
+/// autocorrected word that is still present in the editor.
+pub fn remember_user_fixed_from_autocorrect(mut k: Keyboard) -> bool {
+    if !k.has_autocorrect || k.autocorrect_to.is_empty() {
+        return false
+    }
+    let text_len = kb.text.char_count(k.editor.text)
+    if k.autocorrect_start >= k.autocorrect_end || k.autocorrect_end > text_len {
+        return false
+    }
+    if kb.text.char_slice(k.editor.text, k.autocorrect_start, k.autocorrect_end) != k.autocorrect_to {
+        return false
+    }
+    let mut_touch = false
+    if k.editor.has_selection() {
+        mut_touch = k.editor.sel_start <= k.autocorrect_end && k.editor.sel_end >= k.autocorrect_start
+    } else {
+        let cursor = k.editor.sel_end
+        mut_touch = cursor >= k.autocorrect_start && cursor <= k.autocorrect_end + 1
+    }
+    if !mut_touch {
+        return false
+    }
+    let source = autocorrect_typed_source(k)
+    remember_user_fixed(mut k, source)
+}

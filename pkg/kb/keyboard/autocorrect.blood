@@ -28,15 +28,18 @@ fn better_correction(cand: CandidateWord, conf: f64, best: CandidateWord, best_c
     cand.word < best.word
 }
 
-fn pick_correction(k: Keyboard, typed: TypedWord, typed_lc: str, candidates: Vec<CorrectCandidate>, known: bool, log_on: bool, context_before: str) -> PickResult {
+fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates: Vec<CorrectCandidate>, known: bool, log_on: bool, context_before: str) -> PickResult {
     let best: Option<CandidateWord> = .None
     let best_conf: f64 = -1.0
+    let runner: Option<CandidateWord> = .None
+    let runner_conf: f64 = -1.0
     let last_reason = KeepReason.NoCandidate
     let last_word = ""
     let last_count: u64 = 0
     let last_cost: u64 = 0
     let accepted: Vec<CandidateWord> = []
     let guard_ctx = guard_context(k, typed_lc, typed.known)
+    let cfg = default_calibration_config()
     for raw in candidates {
         let raw_word = if log_on { raw.word.clone() } else { "" }
         if !word_allowed(k, raw.word) {
@@ -70,9 +73,9 @@ fn pick_correction(k: Keyboard, typed: TypedWord, typed_lc: str, candidates: Vec
             continue
         }
         let dec = if known {
-            evaluate_known_candidate(typed, cand)
+            evaluate_known_candidate_with(typed, cand, k.lang, cfg)
         } else {
-            evaluate_unknown_candidate(typed, cand)
+            evaluate_unknown_candidate_with(typed, cand, k.lang, cfg)
         }
         if dec.reason != .Acceptable {
             last_reason = dec.reason
@@ -87,8 +90,19 @@ fn pick_correction(k: Keyboard, typed: TypedWord, typed_lc: str, candidates: Vec
         match best {
             .Some(prev) => {
                 if better_correction(cand, dec.confidence, prev, best_conf) {
+                    runner = .Some(prev.clone())
+                    runner_conf = best_conf
                     best = .Some(cand)
                     best_conf = dec.confidence
+                } else {
+                    let replace_runner = match runner {
+                        .Some(prev2) => better_correction(cand, dec.confidence, prev2, runner_conf),
+                        .None => true,
+                    }
+                    if replace_runner {
+                        runner = .Some(cand)
+                        runner_conf = dec.confidence
+                    }
                 }
             }
             .None => {
@@ -97,9 +111,74 @@ fn pick_correction(k: Keyboard, typed: TypedWord, typed_lc: str, candidates: Vec
             }
         }
     }
+    let top_for_log: Option<CandidateWord> = if log_on && best is .Some(_) {
+        match best {
+            .Some(c) => .Some(c.clone()),
+            .None => .None,
+        }
+    } else {
+        .None
+    }
+    let runner_for_log: Option<CandidateWord> = if log_on && runner is .Some(_) {
+        match runner {
+            .Some(c) => .Some(c.clone()),
+            .None => .None,
+        }
+    } else {
+        .None
+    }
+    let final_best = best
+    let final_reason = last_reason
+    let margin_rejected = false
+    if final_best is .Some(_) && runner is .Some(_) {
+        let top_elong = match final_best {
+            .Some(top) => top.elongation,
+            .None => false,
+        }
+        let md = evaluate_rival_margin(cfg, k.lang, typed.len, typed.known, top_elong, best_conf, runner_conf)
+        if !md.ok {
+            let top_word = match final_best {
+                .Some(top) => top.word.clone(),
+                .None => "",
+            }
+            let top_count = match final_best {
+                .Some(top) => top.count,
+                .None => 0,
+            }
+            let top_cost = match final_best {
+                .Some(top) => top.cost,
+                .None => 0,
+            }
+            if !top_word.is_empty() {
+                last_word = top_word
+                last_count = top_count
+                last_cost = top_cost
+            }
+            final_best = .None
+            final_reason = .RivalMargin
+            margin_rejected = true
+        }
+    }
+    if log_on {
+        match top_for_log {
+            .Some(top) => {
+                let has_runner = runner_for_log is .Some(_)
+                let runner_word = ""
+                match runner_for_log {
+                    .Some(r) => {
+                        runner_word = r.word.clone()
+                    }
+                    .None => {}
+                }
+                let cal_reason: KeepReason = if margin_rejected { .RivalMargin } else { .Acceptable }
+                log_calibration_decision(mut k, typed, top, runner_word, runner_conf, has_runner, final_best is .Some(_), cal_reason)
+            }
+            .None => {}
+        }
+    }
     PickResult {
-        best: best
-        last_reason: last_reason
+        best: final_best
+        last_reason: final_reason
         last_word: last_word
         last_count: last_count
         last_cost: last_cost
@@ -132,6 +211,40 @@ priv fn log_autocorrect(mut k: Keyboard, typed: str, known: bool, typed_count: u
         kb.logging.uint("blocked", k.blocked.set.len()),
     ]
     let _ = kb.logging.Log.emit(mut k.log, .Debug, "autocorrect", "decision", fields);
+}
+
+fn log_calibration_decision(mut k: Keyboard, typed: TypedWord, top: CandidateWord, runner_word: str, runner_conf: f64, has_runner: bool, accepted: bool, reason: KeepReason) {
+    if !kb.logging.Log.wants(k.log, .Debug) {
+        return
+    }
+    let cfg = default_calibration_config()
+    let f = calibration_features(k.lang, typed, top)
+    let conf_floor = confidence_floor(cfg, f)
+    let ev_floor = evidence_floor(cfg, f)
+    let m_floor = margin_floor(cfg, k.lang, typed.len, typed.known, top.elongation)
+    let gap = if has_runner { f.confidence - runner_conf } else { 0.0 }
+    let fields = [
+        kb.logging.text("lang", k.lang.code()),
+        kb.logging.text("typed", typed.lc.clone()),
+        kb.logging.flag("known", typed.known),
+        kb.logging.uint("len", typed.len),
+        kb.logging.text("bucket", bucket_name(calibration_bucket(cfg, typed.len))),
+        kb.logging.text("cand", top.word.clone()),
+        kb.logging.uint("edit_cost", top.cost),
+        kb.logging.float("spatial_cost", f.spatial_cost),
+        kb.logging.float("class_cost", f.class_cost),
+        kb.logging.float("evidence", f.evidence),
+        kb.logging.float("evidence_floor", ev_floor),
+        kb.logging.float("confidence", f.confidence),
+        kb.logging.float("confidence_floor", conf_floor),
+        kb.logging.text("runner", runner_word.clone()),
+        kb.logging.flag("has_runner", has_runner),
+        kb.logging.float("margin", gap),
+        kb.logging.float("margin_floor", m_floor),
+        kb.logging.flag("accepted", accepted),
+        kb.logging.text("gate", keep_reason_name(reason)),
+    ]
+    let _ = kb.logging.Log.emit(mut k.log, .Debug, "autocorrect", "calibration", fields);
 }
 
 fn apply_correction(mut k: Keyboard, start: u64, end: u64, word: str, lc: str, best: str, learn: bool, context_before: str) -> bool {
@@ -191,7 +304,7 @@ fn commit_known_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str, 
     }
     let candidates = autocorrect_known_candidates(mut k, lc, 8)
     let log_on = kb.logging.Log.wants(k.log, .Debug)
-    let picked = pick_correction(k, typed, lc, candidates, true, log_on, context_before)
+    let picked = pick_correction(mut k, typed, lc, candidates, true, log_on, context_before)
     match picked.best {
         .Some(best) => {
             log_autocorrect(mut k, word, true, typed.count, maxd, best.word, best.count, best.cost, true, "known_rare")
@@ -235,7 +348,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
     }
     let typed = typed_word(k, lc)
     let tier1 = autocorrect_tier1(mut k, lc)
-    let p1 = pick_correction(k, typed, lc, tier1, false, log_on, context_before)
+    let p1 = pick_correction(mut k, typed, lc, tier1, false, log_on, context_before)
     let mut_best: Option<CandidateWord> = p1.best
     let mut_reason = p1.last_reason
     let mut_word = p1.last_word
@@ -245,7 +358,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
     let mut_maxd = maxd1
     if mut_best is .None && wlen >= AUTOCORRECT_WIDE_MIN_LEN {
         let tier2 = autocorrect_tier2(mut k, lc)
-        let p2 = pick_correction(k, typed, lc, tier2, false, log_on, context_before)
+        let p2 = pick_correction(mut k, typed, lc, tier2, false, log_on, context_before)
         mut_best = p2.best
         mut_reason = p2.last_reason
         mut_word = p2.last_word
@@ -326,6 +439,11 @@ fn commit_word(mut k: Keyboard, start: u64, end: u64, move word: str) -> bool {
         log_autocorrect(mut k, word, false, 0, 0, "", 0, 0, false, "empty")
         return false
     }
+    let known = dict_contains(k, lc)
+    if is_user_fixed(k, lc) {
+        log_autocorrect(mut k, word, known, log_word_count(k, lc), autocorrect_max_dist(wlen), "", 0, 0, false, "user_kept")
+        return false
+    }
     if k.settings.typo_guard && wlen <= 1 {
         log_autocorrect(mut k, word, false, 0, autocorrect_max_dist(wlen), "", 0, 0, false, "typo_guard")
         return false
@@ -339,7 +457,6 @@ fn commit_word(mut k: Keyboard, start: u64, end: u64, move word: str) -> bool {
         return false
     }
     let context_before = kb.text.char_slice(k.editor.text, 0, start)
-    let known = dict_contains(k, lc)
     if known {
         return commit_known_word(mut k, start, end, word, lc, wlen, context_before)
     }

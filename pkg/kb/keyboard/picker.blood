@@ -114,6 +114,7 @@ fn choose_prediction_candidate(mut k: Keyboard, index: u64) -> bool {
         }
     }
     let chosen = cased_candidate(k, old, mut_cand)
+    let _ = remember_user_fixed(mut k, chosen.clone())
     let txt = "${chosen} "
     history_invalidate(mut k)
     k.editor.replace_range(start, end, txt)
@@ -264,6 +265,7 @@ pub fn cycle_candidate(mut k: Keyboard, delta: i32) -> bool {
             let cp0 = if cand.is_empty() { 0 } else { kb.text.cp_index(cand, 0) }
             if cp0 != 0 && kb.text.is_letter_cp(cp0) {
                 let chosen = cased_candidate(k, old, cand)
+                let _ = remember_user_fixed(mut k, chosen.clone())
                 history_invalidate(mut k)
                 k.editor.replace_range(b.0, b.1, chosen)
                 k.has_autocorrect = false
@@ -320,6 +322,7 @@ pub fn revert(mut k: Keyboard) -> bool {
         }
         let cur = kb.text.char_slice(k.editor.text, k.autocorrect_start, k.autocorrect_end)
         if cur == k.autocorrect_to {
+            let _ = remember_user_fixed(mut k, k.autocorrect_from.clone())
             history_invalidate(mut k)
             k.editor.replace_range(k.autocorrect_start, k.autocorrect_end, k.autocorrect_from.clone())
             if can_learn(k) {

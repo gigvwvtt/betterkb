@@ -1,0 +1,312 @@
+namespace kb.keyboard
+
+// Tests for the pure calibrated accept/reject policy: central config and safe
+// bounds, per-language/length tables, rival-margin abstention, logged long
+// typo regressions, negation families for rare/OOV/known words, and bounded
+// debug observability.
+
+fn cal_features(lang: kb.lang.Lang, typed_len: u64, known: bool, elong: bool, confidence: f64, evidence: f64) -> CalibrationFeatures {
+    CalibrationFeatures {
+        lang: lang
+        typed_len: typed_len
+        typed_known: known
+        typed_user: false
+        candidate_user: false
+        elongation: elong
+        edit_cost: 8
+        normalized_cost: 0.2
+        spatial_cost: 0.2
+        class_cost: 0.2
+        evidence: evidence
+        rank_score: 0.9
+        log_freq: 0.8
+        confidence: confidence
+    }
+}
+
+fn cal_typed_probe(lc: str) -> TypedWord {
+    TypedWord {
+        lc: lc.clone()
+        len: kb.text.char_count(lc)
+        known: false
+        count: 0
+        rank_score: 0.0
+        log_freq: 0.0
+        user: false
+    }
+}
+
+fn cal_cand_probe(word: str, cost: u64) -> CandidateWord {
+    CandidateWord {
+        word: word.clone()
+        lc: kb.text.lower(word)
+        len: kb.text.char_count(word)
+        cost: cost
+        count: 10000
+        rank_score: 0.99
+        log_freq: 0.8
+        user: false
+        elongation: false
+    }
+}
+
+fn cal_assert_correct(mut k: kb.keyboard.Keyboard, typed: str, expected: str) {
+    k.editor.set_text(typed)
+    let did = kb.keyboard.commit_current_word(mut k)
+    assert did
+    assert k.editor.text == expected
+}
+
+fn cal_assert_keep(mut k: kb.keyboard.Keyboard, word: str) {
+    k.editor.set_text(word)
+    let did = kb.keyboard.commit_current_word(mut k)
+    assert !did
+    assert k.editor.text == word
+}
+
+test "calibration config buckets tables and safe bounds are centralized" {
+    let cfg = default_calibration_config()
+    assert calibration_config_in_bounds(cfg)
+    assert calibration_bucket(cfg, 1) == .Short
+    assert calibration_bucket(cfg, 4) == .Short
+    assert calibration_bucket(cfg, 5) == .Medium
+    assert calibration_bucket(cfg, 7) == .Medium
+    assert calibration_bucket(cfg, 8) == .Long
+    assert calibration_bucket(cfg, 11) == .Long
+    assert calibration_bucket(cfg, 12) == .ExtraLong
+    assert bucket_name(.Short) == "short"
+    assert bucket_name(.Medium) == "medium"
+    assert bucket_name(.Long) == "long"
+    assert bucket_name(.ExtraLong) == "extra_long"
+
+    let ru_short = cal_features(.Ru, 4, false, false, 0.5, 0.8)
+    let en_short = cal_features(.En, 4, false, false, 0.5, 0.8)
+    let ru_long = cal_features(.Ru, 12, false, false, 0.5, 0.8)
+    assert confidence_floor(cfg, en_short) > confidence_floor(cfg, ru_short)
+    assert confidence_floor(cfg, ru_short) > confidence_floor(cfg, ru_long)
+    let known_short = cal_features(.Ru, 4, true, false, 0.5, 0.8)
+    assert confidence_floor(cfg, known_short) > confidence_floor(cfg, ru_short)
+    let elong_short = cal_features(.Ru, 4, false, true, 0.5, 0.8)
+    assert confidence_floor(cfg, elong_short) < confidence_floor(cfg, ru_short)
+    let user_cand = cal_features(.Ru, 4, false, false, 0.5, 0.8)
+    user_cand.candidate_user = true
+    assert confidence_floor(cfg, user_cand) < confidence_floor(cfg, ru_short)
+    assert evidence_floor(cfg, ru_short) > evidence_floor(cfg, ru_long)
+    assert evidence_floor(cfg, known_short) > evidence_floor(cfg, ru_short)
+    assert margin_floor(cfg, .Ru, 4, false, false) > margin_floor(cfg, .Ru, 12, false, false)
+    assert margin_floor(cfg, .Ru, 5, true, false) > margin_floor(cfg, .Ru, 5, false, false)
+    assert margin_floor(cfg, .En, 5, false, false) >= margin_floor(cfg, .Ru, 5, false, false)
+    assert margin_floor(cfg, .Ru, 5, false, true) < margin_floor(cfg, .Ru, 5, false, false)
+
+    let bad = CalibrationConfig {
+        short_max_len: 0
+        medium_max_len: 0
+        long_max_len: 0
+        confidence_oov: CalibrationFloors { ru: [9.0, -1.0, 0.5, 0.5], en: [0.5, 0.5, 0.5, 0.5] }
+        confidence_known: cfg.confidence_known
+        evidence_oov: CalibrationFloors { ru: [9.0, 0.0, 0.5, 0.5], en: [0.5, 0.5, 0.5, 0.5] }
+        evidence_known: cfg.evidence_known
+        margin_oov: CalibrationFloors { ru: [-1.0, 9.0, 0.1, 0.1], en: [0.1, 0.1, 0.1, 0.1] }
+        margin_known: cfg.margin_known
+        elongation_confidence_relief: 9.0
+        user_confidence_relief: -1.0
+        elongation_margin_relief: 9.0
+    }
+    assert !calibration_config_in_bounds(bad)
+    let fixed = sanitize_calibration_config(bad)
+    assert calibration_config_in_bounds(fixed)
+    assert fixed.short_max_len >= CALIBRATION_SHORT_MIN_LEN
+    assert fixed.medium_max_len > fixed.short_max_len
+    assert fixed.long_max_len > fixed.medium_max_len
+    assert fixed.confidence_oov.ru[0] == CALIBRATION_CONFIDENCE_MAX
+    assert fixed.confidence_oov.ru[1] == CALIBRATION_CONFIDENCE_MIN
+    assert fixed.evidence_oov.ru[0] == CALIBRATION_EVIDENCE_MAX
+    assert fixed.evidence_oov.ru[1] == CALIBRATION_EVIDENCE_MIN
+    assert fixed.margin_oov.ru[0] == CALIBRATION_MARGIN_MIN
+    assert fixed.margin_oov.ru[1] == CALIBRATION_MARGIN_MAX
+    assert fixed.elongation_confidence_relief == CALIBRATION_RELIEF_MAX
+    assert fixed.user_confidence_relief == 0.0
+    assert fixed.elongation_margin_relief == CALIBRATION_RELIEF_MAX
+}
+
+test "calibration decisions use evidence confidence relief and config" {
+    let cfg = default_calibration_config()
+    let ok = cal_features(.Ru, 6, false, false, 0.40, 0.70)
+    let dec = calibrate_candidate(cfg, ok)
+    assert dec.reason == .Acceptable
+    assert dec.confidence_floor > 0.29
+
+    let low = cal_features(.Ru, 6, false, false, 0.20, 0.70)
+    assert calibrate_candidate(cfg, low).reason == .LowConfidence
+
+    let weak = cal_features(.Ru, 6, false, false, 0.50, 0.50)
+    assert calibrate_candidate(cfg, weak).reason == .WeakEvidence
+
+    let elong = cal_features(.Ru, 6, false, true, 0.30, 0.70)
+    assert calibrate_candidate(cfg, elong).reason == .Acceptable
+
+    let custom = default_calibration_config()
+    custom.confidence_oov.ru = [0.60, 0.60, 0.60, 0.60]
+    assert calibrate_candidate(custom, ok).reason == .LowConfidence
+}
+
+test "calibration rival margin abstains on thin and tied candidates" {
+    let cfg = default_calibration_config()
+    let clear = evaluate_rival_margin(cfg, .Ru, 6, false, false, 0.80, 0.70)
+    assert clear.ok
+    assert clear.gap > 0.09
+    let thin = evaluate_rival_margin(cfg, .Ru, 6, false, false, 0.80, 0.7995)
+    assert !thin.ok
+    let tied = evaluate_rival_margin(cfg, .Ru, 6, false, false, 0.80, 0.80)
+    assert !tied.ok
+    let longer = evaluate_rival_margin(cfg, .Ru, 12, false, false, 0.80, 0.78)
+    assert longer.ok
+    let known = evaluate_rival_margin(cfg, .Ru, 12, true, false, 0.80, 0.799)
+    assert !known.ok
+    let elong = evaluate_rival_margin(cfg, .Ru, 12, false, true, 0.80, 0.799)
+    assert elong.ok
+    let en = evaluate_rival_margin(cfg, .En, 6, false, false, 0.80, 0.7995)
+    assert !en.ok
+    assert keep_reason_name(.RivalMargin) == "rival_margin"
+    assert keep_reason_name(.WeakEvidence) == "evidence_gate"
+}
+
+test "calibration pure features separate case accent digraph and language" {
+    let typed = cal_typed_probe("cafe")
+    let plain = cal_cand_probe("cafe", 0)
+    let cased = cal_cand_probe("Cafe", 0)
+    let accented = cal_cand_probe("café", 6)
+    assert candidate_confidence(plain, typed) > candidate_confidence(cased, typed)
+    assert candidate_confidence(cased, typed) > candidate_confidence(accented, typed)
+
+    let q_plain = exact_match_quality("strasse", "strasse", "strasse", "strasse", 100)
+    let q_digraph = exact_match_quality("strasse", "strasse", "straße", "straße", 100)
+    assert q_digraph.digraph_diff
+    assert q_digraph.boost < q_plain.boost
+
+    let ru = cal_features(.Ru, 6, false, false, 0.40, 0.70)
+    let en = cal_features(.En, 6, false, false, 0.29, 0.70)
+    assert calibrate_candidate(default_calibration_config(), ru).reason == .Acceptable
+    assert calibrate_candidate(default_calibration_config(), en).reason == .LowConfidence
+    assert evaluate_unknown_candidate_for(cal_typed_probe("веером"), cal_cand_probe("вечером", 10), .Ru).reason == .Acceptable
+
+    let known_common = cal_typed_probe("hello")
+    known_common.known = true
+    known_common.count = 100000
+    known_common.log_freq = 0.6
+    assert evaluate_known_candidate_for(known_common, cal_cand_probe("hallo", 8), .En).reason == .KnownValid
+
+    let known_rare = cal_typed_probe("hello")
+    known_rare.known = true
+    known_rare.count = 100
+    known_rare.log_freq = 0.25
+    assert evaluate_known_candidate_for(known_rare, cal_cand_probe("hallo", 10), .En).reason == .CostLimit
+
+    let known_short = cal_typed_probe("ну")
+    known_short.known = true
+    known_short.count = 468
+    known_short.log_freq = 0.38
+    assert evaluate_known_candidate_for(known_short, cal_cand_probe("не", 8), .Ru).reason == .KnownShortKept
+}
+
+test "calibration engine corrects logged and representative ru en typos" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_incognito(mut k, true)
+        kb.keyboard.set_language(mut k, .Ru)
+        cal_assert_correct(mut k, "пеиеключаттсч", "переключиться")
+        cal_assert_correct(mut k, "пеиеключатться", "переключиться")
+        cal_assert_correct(mut k, "Пеиеключаттсч", "Переключиться")
+        cal_assert_correct(mut k, "превет", "привет")
+        cal_assert_correct(mut k, "веером", "вечером")
+        cal_assert_correct(mut k, "програмист", "программист")
+        cal_assert_correct(mut k, "полтщоватьсч", "пользоваться")
+        cal_assert_correct(mut k, "приеципе", "принципе")
+        cal_assert_correct(mut k, "полтзоватьсч", "пользоваться")
+        cal_assert_correct(mut k, "зрает", "знает")
+        cal_assert_correct(mut k, "еввсегда", "навсегда")
+        cal_assert_correct(mut k, "ыещи", "вещи")
+        cal_assert_correct(mut k, "можншь", "можешь")
+
+        kb.keyboard.set_language(mut k, .En)
+        cal_assert_correct(mut k, "teh", "the")
+        cal_assert_correct(mut k, "helllo", "hello")
+        cal_assert_correct(mut k, "keyboar", "keyboard")
+        cal_assert_correct(mut k, "definately", "definitely")
+        cal_assert_correct(mut k, "jrtboard", "keyboard")
+    }
+}
+
+test "calibration engine keeps rare oov gibberish and known words" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_incognito(mut k, true)
+        kb.keyboard.set_language(mut k, .Ru)
+        let ru_keep = ["кряква", "зяблик", "пескарь", "приветмир", "переключ", "фывапролдж", "хэболл", "привет", "дом", "ну", "я", "и", "лан", "клава", "ухй", "хуй", "переехална"]
+        for w in ru_keep {
+            cal_assert_keep(mut k, w)
+        }
+        // The compound input stays typed rather than becoming one wrong word;
+        // the split remains an offer in the candidate row.
+        k.editor.set_text("переехална")
+        kb.keyboard.refresh_candidates(mut k)
+        let split_offered = false
+        for c in k.candidates {
+            if c == "переехал на" {
+                split_offered = true
+            }
+        }
+        assert split_offered
+        // Ambiguous inflection after a typo must not silently commit the wrong
+        // form; keep or choose the nominative, never удивлению here.
+        k.editor.set_text("вдивление")
+        let _ = kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text != "удивлению"
+        kb.keyboard.set_language(mut k, .En)
+        let en_keep = ["wellknown", "betterkb", "zephyr", "serendipity", "quixotic", "qpqboard", "comput", "hello", "keyboard"]
+        for w in en_keep {
+            cal_assert_keep(mut k, w)
+        }
+    }
+}
+
+test "calibration debug log carries bounded features and metrics" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        k.editor.set_text("веером")
+        let _ = kb.keyboard.commit_current_word(mut k)
+        assert k.log.pending() == 0
+
+        kb.keyboard.enable_log(mut k, .Debug, 256)
+        k.editor.set_text("веером")
+        let did = kb.keyboard.commit_current_word(mut k)
+        assert did
+        assert k.editor.text == "вечером"
+        let log = k.log.drain_text()
+        assert log.contains("src=autocorrect ev=calibration")
+        assert log.contains("lang=\"ru\"")
+        assert log.contains("known=true")
+        assert log.contains("bucket=\"medium\"")
+        assert log.contains("cand=\"вечером\"")
+        assert log.contains("edit_cost=")
+        assert log.contains("spatial_cost=")
+        assert log.contains("class_cost=")
+        assert log.contains("evidence=")
+        assert log.contains("evidence_floor=")
+        assert log.contains("confidence=")
+        assert log.contains("confidence_floor=")
+        assert log.contains("margin=")
+        assert log.contains("margin_floor=")
+        assert log.contains("accepted=true")
+        assert log.contains("gate=\"accepted\"")
+        assert k.log.metrics_snapshot().contains("metric name=autocorrect.calibration")
+    }
+}

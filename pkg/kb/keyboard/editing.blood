@@ -6,6 +6,7 @@ pub fn backspace(mut k: Keyboard) -> bool {
     if k.editor.sel_start == k.editor.sel_end && history_backspace_undo(mut k) {
         return true
     }
+    let _ = remember_user_fixed_from_autocorrect(mut k)
     k.swipe = .None
     k.previous_word = .None
     k.kept_typed = .None
