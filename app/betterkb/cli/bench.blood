@@ -87,6 +87,8 @@ fn bench_dict_memory_suffix(m: kb.dictionary.DictMemory) -> str {
     s.push("\tdict_bucket_bytes=${m.bucket_bytes}\tdict_eligible_bytes=${m.eligible_bytes}")
     s.push("\tdict_map_bytes=${m.map_bytes}\tdict_freq_bytes=${m.freq_bytes}")
     s.push("\tdict_other_bytes=${m.other_bytes}")
+    s.push("\tdict_packed=${if m.packed { 1u64 } else { 0u64 }}")
+    s.push("\tdict_pack_bytes=${m.pack_bytes}\tdict_mapped_bytes=${m.mapped_bytes}")
     s
 }
 
@@ -273,7 +275,7 @@ fn bench_one(mut k: kb.keyboard.Keyboard, name: str, override_iters: u64) -> (u6
             allocs_delta += a1 - a0
             heap_bytes_delta += b1 - b0
             rss_after = rss
-            if d.entries.len() > 200000 && d.contains("привет") && d.contains("пользоваться") {
+            if d.entries_len() > 200000 && d.contains("привет") && d.contains("пользоваться") {
                 ok += 1
             }
             i += 1
@@ -299,7 +301,7 @@ fn bench_one(mut k: kb.keyboard.Keyboard, name: str, override_iters: u64) -> (u6
             allocs_delta += a1 - a0
             heap_bytes_delta += b1 - b0
             rss_after = rss
-            if d.entries.len() > 40000 && d.contains("hello") {
+            if d.entries_len() > 40000 && d.contains("hello") {
                 ok += 1
             }
             i += 1

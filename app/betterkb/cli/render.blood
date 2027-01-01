@@ -43,6 +43,7 @@ fn help_text() -> str {
     s.push("  q6-experiments (--mode MODE | --grid FILE) --input F --out-dir D  run Q6 experiment matrix (host CLI)\n")
     s.push("  check-public-assets --verify [--pack DIR] [--repo-root DIR]  verify public data pack\n")
     s.push("  gen-public-pack --sources-dir DIR [--repo-root DIR]  rebuild public data pack\n")
+    s.push("  gen-dict-pack --lang ru|en --in F --out F  build immutable dictionary pack\n")
     s.push("  dict LANG WORD               dictionary lookup (all 49 language codes)\n")
     s.push("  suggest LANG PREFIX          current-word suggestions\n")
     s.push("  next LANG TEXT...            next-word predictions after TEXT\n")

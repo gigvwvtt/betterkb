@@ -13,8 +13,8 @@ fn collect(k: kb.keyboard.Keyboard) -> (Vec<str>, Vec<str>) {
     match k.lang {
         .Ru => {
             let i: u64 = 0
-            while i < k.ru_dict.entries.len() {
-                let e = k.ru_dict.entries[i]
+            while i < k.ru_dict.entries_len() {
+                let e = k.ru_dict.entry(i)
                 if e.user {
                     let text = k.ru_dict.entry_text(i)
                     if k.ru_dict.entry_count(i) >= kb.dictionary.USER_MANUAL_WEIGHT {
@@ -28,8 +28,8 @@ fn collect(k: kb.keyboard.Keyboard) -> (Vec<str>, Vec<str>) {
         }
         .En => {
             let i: u64 = 0
-            while i < k.en_dict.entries.len() {
-                let e = k.en_dict.entries[i]
+            while i < k.en_dict.entries_len() {
+                let e = k.en_dict.entry(i)
                 if e.user {
                     let text = k.en_dict.entry_text(i)
                     if k.en_dict.entry_count(i) >= kb.dictionary.USER_MANUAL_WEIGHT {

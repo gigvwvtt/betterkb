@@ -47,7 +47,7 @@ fn check_context_fix(mut k: Keyboard, word_start: u64, current_word: str) {
     }
     match k.ru_dict.lookup(prev_lc) {
         .Some(id) => {
-            if k.ru_dict.entries[id].user {
+            if k.ru_dict.entry_user(id) {
                 return
             }
         }

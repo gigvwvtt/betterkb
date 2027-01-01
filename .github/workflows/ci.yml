@@ -202,6 +202,8 @@ jobs:
           required=$(cat <<'EOF'
           assets/data/ru_frequency.txt
           assets/data/en_frequency.txt
+          assets/data/ru_frequency.bkdict
+          assets/data/en_frequency.bkdict
           assets/data/emojis.json
           assets/data/emoji_keywords.tsv
           assets/data/emoji_rules.tsv

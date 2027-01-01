@@ -76,13 +76,15 @@ priv fn detect_weight_mode(text: str) -> bool {
 @inline
 priv fn switch_to_raw_if_mixed(mut d: Dict, is_tab: bool) {
     if d.weight_mode && !is_tab {
-        d.base_count = d.entries.len()
+        if !d.packed {
+            d.base_count = d.entries.len()
+        }
         materialize_raw_freq(mut d)
     }
 }
 
 priv fn append_entry_ready(mut d: Dict, word: str, text_off: u64, text_len: u64, count: u64, cost: f64, weight: u8, order: u64, user: bool, spelling: Option<str>, len: u64, first: i64, second: i64, last: i64, pres: u64, rep: u64, code_off: u64, mut_h: u64, points: u64, bulk_index: bool) -> u64 {
-    let id = d.entries.len()
+    let id = if d.packed { d.base_count + d.entries.len() } else { d.entries.len() }
     let rare = count == 0
     match spelling {
         .Some(sp) => if sp != word {

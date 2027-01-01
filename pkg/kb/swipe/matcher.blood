@@ -316,7 +316,7 @@ fn find_aligned_shifted_word(d: kb.dictionary.Dict, word: str, bucket: u64, l: S
         let id = d.buckets_at(bucket, mut_id_index)
         mut_id_index += 1
         let id64 = id.to_u64()
-        let entry = d.entries[id64]
+        let entry = d.entry(id64)
         let clen = entry.len.to_u64()
         if short {
             if clen < 9 || clen < wlen + 3 {
@@ -418,7 +418,7 @@ fn find_shifted_close_form(d: kb.dictionary.Dict, word: str, l: SwipeLayout, fx:
             let id = d.buckets_at(bucket, mut_id_index)
             mut_id_index += 1
             let id64 = id.to_u64()
-            let entry = d.entries[id64]
+            let entry = d.entry(id64)
             if !entry.rare {
                 continue
             }
@@ -584,6 +584,9 @@ fn match_candidates(d: kb.dictionary.Dict, l: SwipeLayout, raw_x: [f64], raw_y: 
     let f16 = measure * 0.56
     let max_len = measure * 1.7
     let can_prefilter = d.alphabet == l.alphabet && d.n_alpha < 65535 && l.max_dist > 0.0
+    let packed_direct = d.is_packed() && !d.has_bucket_extra_ids()
+    let packed_spatial_off: [u8] = d.pack_section_bytes(kb.dictionary.PK_SPATIAL_OFF)
+    let packed_spatial_ids: [u8] = d.pack_section_bytes(kb.dictionary.PK_SPATIAL_IDS)
     let mut_word_shape = ws
     for a in 0..n_alpha {
         let d2a = kb.swipe_geom.sqdist(start_x, start_y, l.x[a], l.y[a])
@@ -592,17 +595,35 @@ fn match_candidates(d: kb.dictionary.Dict, l: SwipeLayout, raw_x: [f64], raw_y: 
         }
         for b in start_candidates {
             let bi = a * n_alpha + b
-            let total_ids = d.buckets_len(bi)
-            if total_ids == 0 {
+            let mut_bucket_lo: u64 = 0
+            let mut_total_ids: u64 = 0
+            if packed_direct {
+                let boff = bi * 4u64
+                if boff + 8u64 <= packed_spatial_off.len() {
+                    let start = std.bytes.load_u32_le(packed_spatial_off, boff).to_u64()
+                    let end = std.bytes.load_u32_le(packed_spatial_off, boff + 4u64).to_u64()
+                    if end >= start {
+                        mut_bucket_lo = start
+                        mut_total_ids = end - start
+                    }
+                }
+            } else {
+                mut_total_ids = d.buckets_len(bi)
+            }
+            if mut_total_ids == 0 {
                 continue
             }
             let z11 = word_path && d2a <= 0.3 && end_dists[b] <= 0.3
             let mut_id_index: u64 = 0
-            while mut_id_index < total_ids {
-                let id = d.buckets_at(bi, mut_id_index)
+            while mut_id_index < mut_total_ids {
+                let id = if packed_direct {
+                    std.bytes.load_u32_le(packed_spatial_ids, (mut_bucket_lo + mut_id_index) * 4u64)
+                } else {
+                    d.buckets_at(bi, mut_id_index)
+                }
                 mut_id_index += 1
                 let id64 = id.to_u64()
-                let entry = d.entries[id64]
+                let entry = d.entry(id64)
                 let is_rare = entry.rare
                 if is_rare && !z11 {
                     continue

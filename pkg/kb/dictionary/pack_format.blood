@@ -1,0 +1,110 @@
+namespace kb.dictionary
+
+// Version 1 immutable dictionary pack (BKD1). The pack is derived from the
+// public tab-weight frequency text and stores the same load-order entry ids,
+// metadata, packed codes/masks, CSR grids and exception tables so a mapped
+// read-only loader exposes exact Dict behavior without parsing TSV or building
+// grids at runtime. Little-endian throughout. CRC-32C covers the header and
+// the full payload. See docs/dictionary-pack-format.md.
+
+pub const PACK_MAGIC_0: u8 = 66u8
+pub const PACK_MAGIC_1: u8 = 75u8
+pub const PACK_MAGIC_2: u8 = 68u8
+pub const PACK_MAGIC_3: u8 = 49u8
+pub const PACK_VERSION: u16 = 1u16
+pub const PACK_FLAG_WEIGHT_U8: u16 = 1u16
+pub const PACK_FLAG_ORDER_IS_ID: u16 = 2u16
+pub const PACK_FLAG_ELIGIBLE_PREFIX: u16 = 4u16
+pub const PACK_FLAGS_SUPPORTED: u16 = 7u16
+pub const PACK_HEADER_FIXED: u64 = 72u64
+pub const PACK_SECTION_DIR_BYTES: u64 = 12u64
+pub const PACK_SECTION_COUNT: u64 = 19u64
+pub const PACK_MAX_BYTES: u64 = 64u64 * 1024u64 * 1024u64
+pub const PACK_MAX_ALPHABET_BYTES: u64 = 128u64
+pub const PACK_MAX_WORD_BYTES: u64 = 64u64
+pub const PACK_MAX_WORDS: u64 = 4000000u64
+pub const PACK_MAX_SLOTS: u64 = 1u64 << 24u64
+pub const PACK_MASK_RECORD_BYTES: u64 = 9u64
+pub const PACK_META_RECORD_BYTES: u64 = 12u64
+pub const PACK_META_COMPACT_BYTES: u64 = 8u64
+
+// Header byte offsets.
+pub const PACK_HDR_MAGIC: u64 = 0u64
+pub const PACK_HDR_VERSION: u64 = 4u64
+pub const PACK_HDR_FLAGS: u64 = 6u64
+pub const PACK_HDR_HEADER_LEN: u64 = 8u64
+pub const PACK_HDR_FILE_LEN: u64 = 12u64
+pub const PACK_HDR_WORD_COUNT: u64 = 16u64
+pub const PACK_HDR_ELIGIBLE_COUNT: u64 = 20u64
+pub const PACK_HDR_MAX_COUNT: u64 = 24u64
+pub const PACK_HDR_MAX_WORD: u64 = 32u64
+pub const PACK_HDR_ALPHABET_LEN: u64 = 36u64
+pub const PACK_HDR_ALPHABET_OFF: u64 = 40u64
+pub const PACK_HDR_DIR_OFF: u64 = 44u64
+pub const PACK_HDR_SECTION_COUNT: u64 = 48u64
+pub const PACK_HDR_LANG_TAG: u64 = 52u64
+pub const PACK_HDR_HASH_SLOTS: u64 = 56u64
+pub const PACK_HDR_HEADER_CRC: u64 = 60u64
+pub const PACK_HDR_PAYLOAD_CRC: u64 = 64u64
+pub const PACK_HDR_RESERVED: u64 = 68u64
+
+// Section ids are zero-based indexes; the on-disk id is index + 1.
+pub const PK_META: u64 = 0u64
+pub const PK_WORDS: u64 = 1u64
+pub const PK_WORD_OFF: u64 = 2u64
+pub const PK_CODES: u64 = 3u64
+pub const PK_MASK_PACK: u64 = 4u64
+pub const PK_MASK_HI: u64 = 5u64
+pub const PK_HASH_TAG: u64 = 6u64
+pub const PK_HASH_ID: u64 = 7u64
+pub const PK_PREFIX2_OFF: u64 = 8u64
+pub const PK_PREFIX2_IDS: u64 = 9u64
+pub const PK_SPATIAL_OFF: u64 = 10u64
+pub const PK_SPATIAL_IDS: u64 = 11u64
+pub const PK_BY_FIRST_OFF: u64 = 12u64
+pub const PK_BY_FIRST_IDS: u64 = 13u64
+pub const PK_BY_LEN_OFF: u64 = 14u64
+pub const PK_BY_LEN_IDS: u64 = 15u64
+pub const PK_ELIGIBLE: u64 = 16u64
+pub const PK_YO: u64 = 17u64
+pub const PK_SPELLINGS: u64 = 18u64
+
+pub const PACK_LANG_RU: u32 = 0u32
+pub const PACK_LANG_EN: u32 = 1u32
+
+pub const PACK_SUFFIX: str = ".bkdict"
+
+pub fn pack_lang_tag(lang: kb.lang.Lang) -> u32 {
+    match lang {
+        .Ru => PACK_LANG_RU,
+        .En => PACK_LANG_EN,
+    }
+}
+
+@inline
+pub fn pack_header_crc(data: [u8]) -> u32 {
+    if data.len < PACK_HEADER_FIXED {
+        return 0u32
+    }
+    let crc = std.hash.crc32c(data[0u64..PACK_HDR_HEADER_CRC])
+    std.hash.crc32c_from(crc, data[PACK_HDR_PAYLOAD_CRC..])
+}
+
+@inline
+fn pack_load_u32(b: [u8], at: u64) -> u32 {
+    std.bytes.load_u32_le(b, at)
+}
+
+@inline
+fn pack_load_u64(b: [u8], at: u64) -> u64 {
+    std.bytes.load_u64_le(b, at)
+}
+
+/// Replaces the trailing text extension with `.bkdict` for the companion pack.
+pub fn companion_pack_path(text_path: str) -> str {
+    if text_path.ends_with(".txt") {
+        let stem = text_path[0..text_path.len() - 4u64]
+        return "${stem}${PACK_SUFFIX}"
+    }
+    "${text_path}${PACK_SUFFIX}"
+}

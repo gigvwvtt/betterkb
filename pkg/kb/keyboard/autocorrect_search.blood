@@ -36,7 +36,7 @@ pub fn typed_word(k: Keyboard, lc: str) -> TypedWord {
 fn typed_word_in(d: kb.dictionary.Dict, lc: str, len: u64) -> TypedWord {
     match d.lookup(lc) {
         .Some(id) => {
-            let e = d.entries[id]
+            let e = d.entry(id)
             TypedWord {
                 lc: lc.clone()
                 len: len
@@ -62,7 +62,7 @@ fn typed_word_in(d: kb.dictionary.Dict, lc: str, len: u64) -> TypedWord {
 fn candidate_in_dict(d: kb.dictionary.Dict, word: str, lc: str, cost: u64, elongation: bool) -> Option<CorrectCandidate> {
     match d.lookup(lc) {
         .Some(id) => {
-            let e = d.entries[id]
+            let e = d.entry(id)
             let count = d.entry_count(id)
             if count == 0 && !e.user {
                 return .None

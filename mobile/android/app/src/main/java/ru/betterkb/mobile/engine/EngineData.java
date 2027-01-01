@@ -66,6 +66,8 @@ public final class EngineData {
     static final String[] FILES = {
             "ru_frequency.txt",
             "en_frequency.txt",
+            "ru_frequency.bkdict",
+            "en_frequency.bkdict",
             "emoji_rules.tsv",
             "emoji_keywords.tsv",
             "themes.tsv",

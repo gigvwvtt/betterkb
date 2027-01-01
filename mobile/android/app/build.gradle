@@ -29,8 +29,8 @@ def engineDataGroups = [
                 'open_morphology/en_irregular.tsv',
                 'open_morphology/en_contractions.tsv'
         ],
-        dict_ru: ['ru_frequency.txt'],
-        dict_en: ['en_frequency.txt'],
+        dict_ru: ['ru_frequency.txt', 'ru_frequency.bkdict'],
+        dict_en: ['en_frequency.txt', 'en_frequency.bkdict'],
         q6_ru: ['q6_ru.bin'],
         q6_en: ['q6_en.bin'],
         emoji: ['emoji_keywords.tsv']
@@ -46,6 +46,8 @@ tasks.register('syncEngineAssets', Sync) {
     from(publicData) {
         include 'ru_frequency.txt',
                 'en_frequency.txt',
+                'ru_frequency.bkdict',
+                'en_frequency.bkdict',
                 'emojis.json',
                 'emoji_keywords.tsv',
                 'emoji_rules.tsv',

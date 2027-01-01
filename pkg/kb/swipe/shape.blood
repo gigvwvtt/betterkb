@@ -94,14 +94,18 @@ pub fn WordShape.set_word_id(mut w: WordShape, d: kb.dictionary.Dict, l: SwipeLa
     let bad = false
     let px: f64 = 0.0
     let py: f64 = 0.0
-    let e = d.entries[id]
+    let e = d.entry(id)
     if d.alphabet == l.alphabet && d.n_alpha < 65535 {
         let off = e.code_off.to_u64()
-        let end = off + e.len.to_u64()
+        let clen = e.len.to_u64()
         let sentinel = d.code_sentinel()
-        let mut_ci = off
-        while mut_ci < end {
-            let code = d.code_at(mut_ci)
+        let codes = d.entry_codes_u8(id, off, clen)
+        if codes.len() < clen {
+            bad = true
+        }
+        let mut_ci: u64 = 0
+        while mut_ci < clen && !bad {
+            let code = codes[mut_ci].to_u64()
             if code == sentinel {
                 bad = true
                 break
@@ -186,7 +190,7 @@ pub fn WordShape.set_word_id(mut w: WordShape, d: kb.dictionary.Dict, l: SwipeLa
 /// Failing candidates (most of a swipe bucket) avoid clearing and pushing
 /// shape vectors; accepted candidates then fill the reusable shape buffers.
 pub fn WordShape.set_word_id_filtered(mut w: WordShape, d: kb.dictionary.Dict, l: SwipeLayout, id: u64, min_points: u64, min_len: f64, max_len: f64) -> bool {
-    let e = d.entries[id]
+    let e = d.entry(id)
     let last: i64 = -1
     let px: f64 = 0.0
     let py: f64 = 0.0
@@ -196,11 +200,15 @@ pub fn WordShape.set_word_id_filtered(mut w: WordShape, d: kb.dictionary.Dict, l
     let too_long = false
     if d.alphabet == l.alphabet && d.n_alpha < 65535 {
         let off = e.code_off.to_u64()
-        let end = off + e.len.to_u64()
+        let clen = e.len.to_u64()
         let sentinel = d.code_sentinel()
-        let mut_ci = off
-        while mut_ci < end {
-            let code = d.code_at(mut_ci)
+        let codes = d.entry_codes_u8(id, off, clen)
+        if codes.len() < clen {
+            bad = true
+        }
+        let mut_ci: u64 = 0
+        while mut_ci < clen && !bad {
+            let code = codes[mut_ci].to_u64()
             if code == sentinel {
                 bad = true
                 break

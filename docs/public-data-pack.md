@@ -21,6 +21,7 @@ attribution and generation command for every file in the table.
 |---|---:|---|
 | `data/public/ru_frequency.txt` | 219518 | TSV `word<TAB>f`, sorted by descending `f` then word. Russian frequency candidates from the AOSP LatinIME wordlist. |
 | `data/public/en_frequency.txt` | 154733 | TSV `word<TAB>f` with the same sorting. English (US) frequency candidates from the AOSP LatinIME wordlist. |
+| `data/public/ru_frequency.bkdict`, `en_frequency.bkdict` | derived | Immutable BKD1 dictionary packs generated from the two frequency text files by `kb.dictionary.generate_pack_bytes`; see `docs/dictionary-pack-format.md`. The text files remain the authoring and fallback source. |
 | `data/public/accents.tsv` | 52 | TSV `lang<TAB>base<TAB>alt...` with `#` comments. Latin alternatives come from UnicodeData 18.0.0; `ru` entries `е/ё` and `Е/Ё` are authored. |
 | `data/public/emojis.json` | 3963 emoji | JSON object with the eight catalog keys `face`, `flower`, `cake`, `car`, `ball`, `crown`, `triangle`, `flag`; each value is a list of fully-qualified emoji in Unicode emoji-test order. |
 | `data/public/emoji_keywords.tsv` | 1914 | TSV `emoji<TAB>keyword keyword ...` from muan/emojilib. Keywords are lowercased and whitespace-split into search tokens. |
@@ -161,13 +162,18 @@ success it prints one `[input] ok` line per pinned file, one `[output]` line
 per written file with path, bytes, rows and SHA-256, one `[manifest]` line and:
 
 ```text
-SUMMARY: gen_public_pack status=OK files=11 bytes=7002699 licenses=5 sources=6
+SUMMARY: gen_public_pack status=OK files=13 bytes=31607629 licenses=5 sources=6
 ```
 
 The renderers, hash helpers and manifest writer are deterministic. Running
 the generator again with the same cache produces identical bytes. Regeneration
 is manual because it needs pinned upstream downloads; CI never downloads
-sources.
+sources. The committed `ru_frequency.bkdict` and `en_frequency.bkdict` files
+are rebuilt from the checked-in `*_frequency.txt` files by the manual
+`Dictionary pack data` workflow (`.github/workflows/dict-pack.yml`) so
+zero-weight rows already in the text stay unchanged; `gen-public-pack` also
+generates packs when regenerating a pack from upstream sources. The manifest
+hashes both packs and counts them in `output_files`/`output_bytes`.
 
 ## Verify
 

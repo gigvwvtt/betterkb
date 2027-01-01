@@ -10,7 +10,7 @@ test "public data dir loads tab frequencies and missing optional tables safely" 
         let k = kb.keyboard.load_lazy("data/public", st)?
         assert k.ru_dict_loaded && k.ru_dict.contains("привет")
         assert k.ru_dict.contains("вечером")
-        assert k.ru_dict.entries.len() > 10000
+        assert k.ru_dict.entries_len() > 10000
         assert !k.en_dict_loaded
         assert k.ru_next_loaded && k.ru_next.model.is_none()
         assert k.themes.themes.len() == 0

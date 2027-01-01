@@ -44,8 +44,8 @@ fn apply_surface_case(original: str, lower_form: str) -> str {
 fn active_yo_form(d: Dict, key: str) -> i64 {
     match d.yo_forms.lookup(key) {
         .Some(id) => {
-            if id < d.entries.len() {
-                let e = d.entries[id]
+            if id < d.entries_len() {
+                let e = d.entry(id)
                 if d.entry_count(id) > 0 || e.user {
                     return id.to_i64()
                 }

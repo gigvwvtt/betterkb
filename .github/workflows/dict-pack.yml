@@ -1,0 +1,54 @@
+name: Dictionary pack data
+
+on:
+  # Manual: regenerates the BKD1 dictionary packs from the checked-in public
+  # frequency text and uploads them for review/commit.
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: dict-pack-data
+  cancel-in-progress: true
+
+jobs:
+  generate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Clang
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang
+
+      - name: Setup Blood
+        uses: ./.github/actions/setup-blood
+
+      - name: Build CLI
+        run: |
+          set -euo pipefail
+          mkdir -p build/packs
+          cd app/betterkb
+          blood build -o ../../build/betterkb
+
+      - name: Generate dictionary packs
+        run: |
+          set -euo pipefail
+          ./build/betterkb gen-dict-pack --lang ru \
+            --in data/public/ru_frequency.txt \
+            --out build/packs/ru_frequency.bkdict
+          ./build/betterkb gen-dict-pack --lang en \
+            --in data/public/en_frequency.txt \
+            --out build/packs/en_frequency.bkdict
+          sha256sum build/packs/ru_frequency.bkdict build/packs/en_frequency.bkdict
+
+      - name: Upload generated dictionary packs
+        uses: actions/upload-artifact@v7
+        with:
+          name: dict-packs
+          path: build/packs/*.bkdict
+          if-no-files-found: error

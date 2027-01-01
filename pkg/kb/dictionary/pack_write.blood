@@ -1,0 +1,306 @@
+namespace kb.dictionary
+
+pub struct PackWriteSummary {
+    pub path: str
+    pub bytes: u64
+}
+
+fn pack_write_bad() -> std.Malformed {
+    std.Malformed { at: 0 }
+}
+
+fn pack_push_u32_vec(mut out: std.bytes.Bytes, v: Vec<u32>) {
+    let i: u64 = 0
+    while i < v.len() {
+        out.push_u32_le(v[i])
+        i += 1
+    }
+}
+
+pub fn generate_pack_bytes(lang: kb.lang.Lang, text: str) -> Vec<u8> fails { std.Malformed } {
+    let d = load_text(lang, text)
+    if d.packed || !d.weight_mode || d.code_mode != CODE_MODE_U8 || !d.mask_mode {
+        fail pack_write_bad()
+    }
+    if d.alphabet != lang.alphabet() {
+        fail pack_write_bad()
+    }
+    if d.base_count != d.entries.len() || d.base_count == 0u64 || d.base_count > PACK_MAX_WORDS {
+        fail pack_write_bad()
+    }
+    let n = d.base_count
+    let alphabet = d.alphabet.clone()
+    let alphabet_bytes: [u8] = alphabet
+    if alphabet_bytes.len > PACK_MAX_ALPHABET_BYTES {
+        fail pack_write_bad()
+    }
+    let word_count = n
+    let slots = d.index.slots.len()
+    if slots == 0u64 || (slots & (slots - 1u64)) != 0u64 || slots > PACK_MAX_SLOTS {
+        fail pack_write_bad()
+    }
+    let max_count = d.max_count()
+    let mut_max_word: u64 = 0
+    let mut_order_is_id = true
+    let oi: u64 = 0
+    while oi < n {
+        if d.entry(oi).order != oi.to_u32() {
+            mut_order_is_id = false
+            break
+        }
+        oi += 1
+    }
+    let order_is_id = mut_order_is_id
+
+    let words = std.bytes.Bytes.with_capacity(n * 8u64)
+    let word_off_sec = std.bytes.Bytes.with_capacity((n + 1u64) * 4u64)
+    word_off_sec.push_u32_le(0u32)
+    let meta = std.bytes.Bytes.with_capacity(n * PACK_META_RECORD_BYTES)
+    let codes_len = d.codes.len()
+    let i: u64 = 0
+    while i < n {
+        let e = d.entry(i)
+        let word = d.entry_text(i)
+        let wb: [u8] = word
+        if wb.len == 0u64 || wb.len > PACK_MAX_WORD_BYTES {
+            fail pack_write_bad()
+        }
+        if wb.len != e.text_len.to_u64() {
+            fail pack_write_bad()
+        }
+        if e.code_off.to_u64() + e.len.to_u64() > codes_len {
+            fail pack_write_bad()
+        }
+        if wb.len > mut_max_word {
+            mut_max_word = wb.len
+        }
+        let packed = e.len.to_u32()
+            | (e.points.to_u32() << 8u32)
+            | (e.text_len.to_u32() << 16u32)
+            | (e.weight.to_u32() << 24u32)
+        if order_is_id {
+            meta.push_u32_le(e.code_off)
+            meta.push_u32_le(packed)
+        } else {
+            meta.push_u32_le(e.order)
+            meta.push_u32_le(e.code_off)
+            meta.push_u32_le(packed)
+        }
+        words.push_bytes(wb)
+        let next_off = words.len()
+        if next_off > 4294967295u64 {
+            fail pack_write_bad()
+        }
+        word_off_sec.push_u32_le(next_off.to_u32())
+        i += 1
+    }
+    if mut_max_word > PACK_MAX_WORD_BYTES || words.len() > PACK_MAX_BYTES {
+        fail pack_write_bad()
+    }
+    let max_word_len = mut_max_word
+    let words_sec = words
+
+    let eligible_count = d.eligible_order.len()
+    let mut_eligible_prefix = true
+    let ep: u64 = 0
+    while ep < eligible_count {
+        if d.eligible_order[ep] != ep.to_u32() {
+            mut_eligible_prefix = false
+            break
+        }
+        ep += 1
+    }
+    let eligible_prefix = mut_eligible_prefix
+    let eligible_sec = std.bytes.Bytes.new()
+    if !eligible_prefix {
+        let ei: u64 = 0
+        while ei < eligible_count {
+            eligible_sec.push_u32_le(d.eligible_order[ei])
+            ei += 1
+        }
+    }
+
+    let codes_sec = std.bytes.Bytes.with_capacity(codes_len)
+    codes_sec.push_bytes(d.codes.view_of())
+
+    let mask_pack_sec = std.bytes.Bytes.with_capacity(n * 8u64)
+    let mask_hi_sec = std.bytes.Bytes.with_capacity(n)
+    let mi: u64 = 0
+    while mi < n {
+        if mi >= d.mask_pack.len() || mi >= d.mask_hi.len() {
+            fail pack_write_bad()
+        }
+        mask_pack_sec.push_u64_le(d.mask_pack[mi])
+        mask_hi_sec.push_byte(d.mask_hi[mi])
+        mi += 1
+    }
+
+    let hash_tag_sec = std.bytes.Bytes.with_capacity(slots * 2u64)
+    let hash_id_sec = std.bytes.Bytes.with_capacity(slots * 4u64)
+    let hi: u64 = 0
+    while hi < slots {
+        let slot = d.index.slots[hi]
+        let id_part = (slot & 0xFFFFFFFFu64).to_u32()
+        let tag_part = ((slot >> 48u64) & 0xFFFFu64).to_u16()
+        hash_tag_sec.push_u16_le(tag_part)
+        hash_id_sec.push_u32_le(id_part)
+        hi += 1
+    }
+
+    let prefix2_off_sec = std.bytes.Bytes.with_capacity(d.by_prefix2_off.len() * 4u64)
+    pack_push_u32_vec(mut prefix2_off_sec, d.by_prefix2_off)
+    let prefix2_ids_sec = std.bytes.Bytes.with_capacity(d.by_prefix2_ids.len() * 4u64)
+    pack_push_u32_vec(mut prefix2_ids_sec, d.by_prefix2_ids)
+    let spatial_off_sec = std.bytes.Bytes.with_capacity(d.buckets_off.len() * 4u64)
+    pack_push_u32_vec(mut spatial_off_sec, d.buckets_off)
+    let spatial_ids_sec = std.bytes.Bytes.with_capacity(d.buckets_ids.len() * 4u64)
+    pack_push_u32_vec(mut spatial_ids_sec, d.buckets_ids)
+    let first_off_sec = std.bytes.Bytes.with_capacity(d.by_first_off.len() * 4u64)
+    pack_push_u32_vec(mut first_off_sec, d.by_first_off)
+    let first_ids_sec = std.bytes.Bytes.with_capacity(d.by_first_ids.len() * 4u64)
+    pack_push_u32_vec(mut first_ids_sec, d.by_first_ids)
+    let len_off_sec = std.bytes.Bytes.with_capacity(d.by_len_off.len() * 4u64)
+    pack_push_u32_vec(mut len_off_sec, d.by_len_off)
+    let len_ids_sec = std.bytes.Bytes.with_capacity(d.by_len_ids.len() * 4u64)
+    pack_push_u32_vec(mut len_ids_sec, d.by_len_ids)
+
+    let yo_sec = std.bytes.Bytes.new()
+    let yo_keys = d.yo_forms.keys()
+    yo_keys.sort_by { a, b => std.text.cmp(a, b) }
+    if yo_keys.len() > 4294967295u64 {
+        fail pack_write_bad()
+    }
+    yo_sec.push_u32_le(yo_keys.len().to_u32())
+    for key in yo_keys {
+        let id = d.yo_forms.lookup(key.clone()) ?? 0u64
+        let kb: [u8] = key
+        if kb.len > 65535u64 {
+            fail pack_write_bad()
+        }
+        yo_sec.push_u16_le(kb.len.to_u16())
+        yo_sec.push_bytes(kb)
+        yo_sec.push_u32_le(id.to_u32())
+    }
+
+    let spell_sec = std.bytes.Bytes.new()
+    let spell_keys = d.spellings.keys()
+    spell_keys.sort_by { a, b => std.text.cmp(a, b) }
+    spell_sec.push_u32_le(spell_keys.len().to_u32())
+    for key in spell_keys {
+        let val = d.spellings.lookup(key.clone()) ?? ""
+        let kb: [u8] = key
+        let vb: [u8] = val
+        if kb.len > 65535u64 || vb.len > 65535u64 {
+            fail pack_write_bad()
+        }
+        spell_sec.push_u16_le(kb.len.to_u16())
+        spell_sec.push_bytes(kb)
+        spell_sec.push_u16_le(vb.len.to_u16())
+        spell_sec.push_bytes(vb)
+    }
+
+    let sections: Vec<std.bytes.Bytes> = []
+    sections.push(meta)
+    sections.push(words_sec)
+    sections.push(word_off_sec)
+    sections.push(codes_sec)
+    sections.push(mask_pack_sec)
+    sections.push(mask_hi_sec)
+    sections.push(hash_tag_sec)
+    sections.push(hash_id_sec)
+    sections.push(prefix2_off_sec)
+    sections.push(prefix2_ids_sec)
+    sections.push(spatial_off_sec)
+    sections.push(spatial_ids_sec)
+    sections.push(first_off_sec)
+    sections.push(first_ids_sec)
+    sections.push(len_off_sec)
+    sections.push(len_ids_sec)
+    sections.push(eligible_sec)
+    sections.push(yo_sec)
+    sections.push(spell_sec)
+    if sections.len() != PACK_SECTION_COUNT {
+        fail pack_write_bad()
+    }
+
+    let header_len = PACK_HEADER_FIXED + PACK_SECTION_COUNT * PACK_SECTION_DIR_BYTES + alphabet_bytes.len
+    let mut_total: u64 = header_len
+    let si: u64 = 0
+    while si < sections.len() {
+        mut_total += sections[si].len()
+        si += 1
+    }
+    if mut_total > PACK_MAX_BYTES || mut_total > 4294967295u64 {
+        fail pack_write_bad()
+    }
+    let file_len = mut_total
+
+    let payload = std.bytes.Bytes.with_capacity(file_len - header_len)
+    let offsets: Vec<u32> = Vec.with_capacity(PACK_SECTION_COUNT)
+    let lens: Vec<u32> = Vec.with_capacity(PACK_SECTION_COUNT)
+    let mut_off: u64 = header_len
+    let sj: u64 = 0
+    while sj < sections.len() {
+        let sec = sections[sj]
+        offsets.push(mut_off.to_u32())
+        lens.push(sec.len().to_u32())
+        payload.push_bytes(sec.view_of())
+        mut_off += sec.len()
+        sj += 1
+    }
+    let payload_view: [u8] = payload.view_of()
+    let payload_crc = std.hash.crc32c(payload_view)
+
+    let flags = PACK_FLAG_WEIGHT_U8
+        | (if order_is_id { PACK_FLAG_ORDER_IS_ID } else { 0u16 })
+        | (if eligible_prefix { PACK_FLAG_ELIGIBLE_PREFIX } else { 0u16 })
+    let hdr = std.bytes.Bytes.with_capacity(header_len)
+    hdr.push_byte(PACK_MAGIC_0)
+    hdr.push_byte(PACK_MAGIC_1)
+    hdr.push_byte(PACK_MAGIC_2)
+    hdr.push_byte(PACK_MAGIC_3)
+    hdr.push_u16_le(PACK_VERSION)
+    hdr.push_u16_le(flags)
+    hdr.push_u32_le(header_len.to_u32())
+    hdr.push_u32_le(file_len.to_u32())
+    hdr.push_u32_le(word_count.to_u32())
+    hdr.push_u32_le(eligible_count.to_u32())
+    hdr.push_u64_le(max_count)
+    hdr.push_u32_le(max_word_len.to_u32())
+    hdr.push_u32_le(alphabet_bytes.len.to_u32())
+    hdr.push_u32_le((PACK_HEADER_FIXED + PACK_SECTION_COUNT * PACK_SECTION_DIR_BYTES).to_u32())
+    hdr.push_u32_le(PACK_HEADER_FIXED.to_u32())
+    hdr.push_u32_le(PACK_SECTION_COUNT.to_u32())
+    hdr.push_u32_le(pack_lang_tag(lang))
+    hdr.push_u32_le(slots.to_u32())
+    hdr.push_u32_le(0u32)
+    hdr.push_u32_le(payload_crc)
+    hdr.push_u32_le(0u32)
+    let di: u64 = 0
+    while di < offsets.len() {
+        hdr.push_u16_le((di + 1u64).to_u16())
+        hdr.push_u16_le(0u16)
+        hdr.push_u32_le(offsets[di])
+        hdr.push_u32_le(lens[di])
+        di += 1
+    }
+    hdr.push_bytes(alphabet_bytes)
+    if hdr.len() != header_len {
+        fail pack_write_bad()
+    }
+    let header_crc = pack_header_crc(hdr.view_of())
+    hdr.put_u32_le(PACK_HDR_HEADER_CRC, header_crc)
+
+    let out = std.bytes.Bytes.with_capacity(file_len)
+    out.push_bytes(hdr.view_of())
+    out.push_bytes(payload_view)
+    out.into_vec()
+}
+
+pub fn write_pack_file(path: str, lang: kb.lang.Lang, text: str) -> PackWriteSummary needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let bytes = generate_pack_bytes(lang, text)?
+    let path_out = path.clone()
+    let len = bytes.len()
+    std.sys.Fs.write(path_out.clone(), bytes)?
+    PackWriteSummary { path: path_out, bytes: len }
+}

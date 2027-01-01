@@ -9,7 +9,7 @@ pub fn remove_user_word(mut k: Keyboard, word: str) -> bool {
     let removed_dict = false
     match k.ru_dict.lookup(lc) {
         .Some(id) => {
-            if k.ru_dict.entries[id].user {
+            if k.ru_dict.entry_user(id) {
                 k.ru_dict.remove_user_word(id, lc, .None)
                 removed_dict = true
             }
@@ -18,7 +18,7 @@ pub fn remove_user_word(mut k: Keyboard, word: str) -> bool {
     }
     match k.en_dict.lookup(lc) {
         .Some(id) => {
-            if k.en_dict.entries[id].user {
+            if k.en_dict.entry_user(id) {
                 k.en_dict.remove_user_word(id, lc, .None)
                 removed_dict = true
             }
@@ -35,7 +35,7 @@ pub fn remove_user_word(mut k: Keyboard, word: str) -> bool {
 fn remove_automatic_dict_entry(mut d: kb.dictionary.Dict, lc: str) -> bool {
     match d.lookup(lc) {
         .Some(id) => {
-            if d.entries[id].user && d.entry_count(id) < kb.dictionary.USER_MANUAL_WEIGHT {
+            if d.entry_user(id) && d.entry_count(id) < kb.dictionary.USER_MANUAL_WEIGHT {
                 d.remove_user_word(id, lc, .None)
                 true
             } else {
@@ -49,7 +49,7 @@ fn remove_automatic_dict_entry(mut d: kb.dictionary.Dict, lc: str) -> bool {
 fn has_manual_dict_entry(k: Keyboard, lc: str) -> bool {
     match k.ru_dict.lookup(lc) {
         .Some(id) => {
-            if k.ru_dict.entries[id].user && k.ru_dict.entry_count(id) >= kb.dictionary.USER_MANUAL_WEIGHT {
+            if k.ru_dict.entry_user(id) && k.ru_dict.entry_count(id) >= kb.dictionary.USER_MANUAL_WEIGHT {
                 return true
             }
         }
@@ -57,7 +57,7 @@ fn has_manual_dict_entry(k: Keyboard, lc: str) -> bool {
     }
     match k.en_dict.lookup(lc) {
         .Some(id) => {
-            if k.en_dict.entries[id].user && k.en_dict.entry_count(id) >= kb.dictionary.USER_MANUAL_WEIGHT {
+            if k.en_dict.entry_user(id) && k.en_dict.entry_count(id) >= kb.dictionary.USER_MANUAL_WEIGHT {
                 return true
             }
         }
@@ -99,8 +99,8 @@ pub fn clear_learned_words(mut k: Keyboard) -> bool {
         words.push(w.clone())
     }
     let ri: u64 = 0
-    while ri < k.ru_dict.entries.len() {
-        let e = k.ru_dict.entries[ri]
+    while ri < k.ru_dict.entries_len() {
+        let e = k.ru_dict.entry(ri)
         if e.user && k.ru_dict.entry_count(ri) < kb.dictionary.USER_MANUAL_WEIGHT {
             let text = k.ru_dict.entry_text(ri)
             let found = false
@@ -116,8 +116,8 @@ pub fn clear_learned_words(mut k: Keyboard) -> bool {
         ri += 1
     }
     let ei: u64 = 0
-    while ei < k.en_dict.entries.len() {
-        let e = k.en_dict.entries[ei]
+    while ei < k.en_dict.entries_len() {
+        let e = k.en_dict.entry(ei)
         if e.user && k.en_dict.entry_count(ei) < kb.dictionary.USER_MANUAL_WEIGHT {
             let text = k.en_dict.entry_text(ei)
             let found = false
@@ -181,11 +181,11 @@ fn dict_saved_user_word(k: Keyboard, lc: str) -> bool {
     }
     match k.lang {
         .Ru => match k.ru_dict.lookup(lc) {
-            .Some(id) => k.ru_dict.entries[id].user,
+            .Some(id) => k.ru_dict.entry_user(id),
             .None => false,
         },
         .En => match k.en_dict.lookup(lc) {
-            .Some(id) => k.en_dict.entries[id].user,
+            .Some(id) => k.en_dict.entry_user(id),
             .None => false,
         },
     }
@@ -218,7 +218,7 @@ fn remove_user_entry_both(mut k: Keyboard, lc: str) -> bool {
     let removed = false
     match k.ru_dict.lookup(lc) {
         .Some(id) => {
-            if k.ru_dict.entries[id].user {
+            if k.ru_dict.entry_user(id) {
                 k.ru_dict.remove_user_word(id, lc, .None)
                 removed = true
             }
@@ -227,7 +227,7 @@ fn remove_user_entry_both(mut k: Keyboard, lc: str) -> bool {
     }
     match k.en_dict.lookup(lc) {
         .Some(id) => {
-            if k.en_dict.entries[id].user {
+            if k.en_dict.entry_user(id) {
                 k.en_dict.remove_user_word(id, lc, .None)
                 removed = true
             }

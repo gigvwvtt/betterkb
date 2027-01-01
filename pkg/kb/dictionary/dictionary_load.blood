@@ -16,8 +16,8 @@ priv fn build_yo_aliases(mut d: Dict) {
     }
     let forms: Map<str, u64> = Map.new()
     let i: u64 = 0
-    while i < d.entries.len() {
-        let e = d.entries[i]
+    while i < d.entries_len() {
+        let e = d.entry(i)
         if d.entry_count(i) > 0 || e.user {
             match fold_yo_entry(d, i) {
                 .Some(folded) => {
@@ -186,11 +186,44 @@ pub fn load_text_with_alphabet(lang: kb.lang.Lang, alphabet: str, text: str) -> 
 }
 
 pub fn load_file(path: str, lang: kb.lang.Lang) -> Dict needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    if path.ends_with(PACK_SUFFIX) {
+        return load_pack_file(path, lang)?
+    }
+    let pack_path = companion_pack_path(path)
+    let pack_exists = std.sys.Fs.exists(pack_path.clone()) catch { std.sys.IoError { .. } => false }
+    if pack_exists {
+        let pack_ok: Option<Dict> = try {
+            .Some(load_pack_file(pack_path.clone(), lang)?)
+        } catch {
+            std.sys.IoError { .. } => .None,
+            std.Malformed { .. } => .None,
+        }
+        match pack_ok {
+            .Some(d) => return d,
+            .None => {}
+        }
+    }
     let text = std.sys.Fs.read_text(path)?
     load_text(lang, text)
 }
 
 pub fn load_file_with_alphabet(path: str, lang: kb.lang.Lang, alphabet: str) -> Dict needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    if alphabet == lang.alphabet() && !path.ends_with(PACK_SUFFIX) {
+        let pack_path = companion_pack_path(path)
+        let pack_exists = std.sys.Fs.exists(pack_path.clone()) catch { std.sys.IoError { .. } => false }
+        if pack_exists {
+            let pack_ok: Option<Dict> = try {
+                .Some(load_pack_file(pack_path.clone(), lang)?)
+            } catch {
+                std.sys.IoError { .. } => .None,
+                std.Malformed { .. } => .None,
+            }
+            match pack_ok {
+                .Some(d) => return d,
+                .None => {}
+            }
+        }
+    }
     let text = std.sys.Fs.read_text(path)?
     load_text_with_alphabet(lang, alphabet, text)
 }

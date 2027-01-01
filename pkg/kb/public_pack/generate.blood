@@ -727,6 +727,33 @@ fn make_gen_file(
     }
 }
 
+fn make_gen_bytes_file(
+    path: str,
+    raw: Vec<u8>,
+    rows: Option<u64>,
+    format: str,
+    license: str,
+    license_text: str,
+    notice_text: str,
+    source_ids: [str],
+    attribution: str,
+    changes: str,
+) -> GenFile {
+    GenFile {
+        path: "data/public/${path}",
+        sha256: sha256_hex(raw.view_of()),
+        bytes: raw.len(),
+        rows: rows,
+        format: format.clone(),
+        license: license.clone(),
+        license_text: license_text.clone(),
+        notice_text: notice_text.clone(),
+        source_ids: source_ids.to_vec(),
+        attribution: attribution.clone(),
+        changes: changes.clone(),
+    }
+}
+
 pub fn generate(sources_dir: str, repo_root: str) -> GenReport needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let errors = check_inputs(sources_dir.clone())
     if errors.len() > 0 {
@@ -771,6 +798,8 @@ pub fn generate(sources_dir: str, repo_root: str) -> GenReport needs { std.sys.F
     let (ru_freq, ru_rows, ru_min_f, ru_max_f) = render_frequency_from_text(ru_text, "ru")
     let en_text = read_text_opt(std.path.join(sources_dir.clone(), "en_US_wordlist.combined.txt")) ?? ""
     let (en_freq, en_rows, en_min_f, en_max_f) = render_frequency_from_text(en_text, "en")
+    let ru_pack = kb.dictionary.generate_pack_bytes(.Ru, ru_freq.clone())?
+    let en_pack = kb.dictionary.generate_pack_bytes(.En, en_freq.clone())?
 
     let unicode_text = read_text_opt(std.path.join(sources_dir.clone(), "UnicodeData.txt")) ?? ""
     let (accents, accents_rows) = render_accents_from_text(unicode_text)
@@ -810,13 +839,23 @@ pub fn generate(sources_dir: str, repo_root: str) -> GenReport needs { std.sys.F
     entries.push(make_gen_file("languages.tsv", languages_text.clone(), .Some(languages_rows), "TSV tag<TAB>code<TAB>name<TAB>alphabet<TAB>rows<TAB>rtl<TAB>dict<TAB>source; comment lines start with #", "MIT", "data/licenses/public/MIT-betterkb.txt", "", ["authored_betterkb"], "betterkb contributors", "authored 49-tag language registry and layouts; '-' marks non-bundled frequency lists"))
     entries.push(make_gen_file("ru_engine_junk.txt", junk_text.clone(), .Some(junk_rows), "text; comment lines start with #, one junk token per line", "MIT", "data/licenses/public/MIT-betterkb.txt", "", ["authored_betterkb"], "betterkb contributors", "authored clean-room Russian junk tokens"))
     entries.push(make_gen_file("ru_frequency.txt", ru_freq.clone(), .Some(ru_rows), "TSV word<TAB>f, sorted by f desc then word; AOSP f is 0..255 dictionary weight, not raw count", "Apache-2.0", "data/licenses/public/Apache-2.0.txt", "data/licenses/public/AOSP-LatinIME-NOTICE.txt", ["aosp_latinime_ru"], "AOSP LatinIME Russian combined wordlist, Apache-2.0", ru_changes))
+    entries.push(make_gen_bytes_file("en_frequency.bkdict", en_pack, .Some(en_rows), "BKD1 immutable dictionary pack encoded from en_frequency.txt; deterministic little-endian layout with header and payload CRC-32C", "Apache-2.0", "data/licenses/public/Apache-2.0.txt", "data/licenses/public/AOSP-LatinIME-NOTICE.txt", ["aosp_latinime_en", "authored_betterkb"], "AOSP LatinIME English (US) combined wordlist, Apache-2.0; encoded by betterkb", "${en_changes}; encoded deterministically as BKD1 dictionary pack preserving entry ids and all index grids"))
+    entries.push(make_gen_bytes_file("ru_frequency.bkdict", ru_pack, .Some(ru_rows), "BKD1 immutable dictionary pack encoded from ru_frequency.txt; deterministic little-endian layout with header and payload CRC-32C", "Apache-2.0", "data/licenses/public/Apache-2.0.txt", "data/licenses/public/AOSP-LatinIME-NOTICE.txt", ["aosp_latinime_ru", "authored_betterkb"], "AOSP LatinIME Russian combined wordlist, Apache-2.0; encoded by betterkb", "${ru_changes}; encoded deterministically as BKD1 dictionary pack preserving entry ids and all index grids"))
 
     entries.sort_by { a, b => std.text.cmp(a.path, b.path) }
+
+    std.sys.Fs.write(std.path.join(repo_root.clone(), "data/public/ru_frequency.bkdict"), ru_pack)?
+    std.sys.Fs.write(std.path.join(repo_root.clone(), "data/public/en_frequency.bkdict"), en_pack)?
 
     let mut_total_bytes: u64 = 0
     let mut_fi: u64 = 0
     while mut_fi < entries.len() {
         let e = entries[mut_fi].clone()
+        if e.path.ends_with(".bkdict") {
+            mut_total_bytes += e.bytes
+            mut_fi += 1
+            continue
+        }
         let data = if e.path.ends_with("/NOTICE.txt") {
             std.bytes.of_str(notice_text)
         } else if e.path.ends_with("/accents.tsv") {
