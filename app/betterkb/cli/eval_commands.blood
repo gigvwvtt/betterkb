@@ -67,6 +67,14 @@ fn eval_report(dir: str) -> kb.eval.UnifiedReport needs { std.sys.Fs } fails { s
     let en_ac = eval_autocorrect(mut en, en_ac_cases)
     report.add(kb.eval.row_autocorrect("ru", "autocorrect", ru_ac))
     report.add(kb.eval.row_autocorrect("en", "autocorrect", en_ac))
+    let ru_logged: Vec<kb.eval.EvalCase> = []
+    for c in kb.eval.logged_autocorrect_cases() {
+        if c.lang == "ru" {
+            ru_logged.push(c.clone())
+        }
+    }
+    let logged_ac = eval_autocorrect(mut ru, ru_logged)
+    report.add(kb.eval.row_autocorrect("ru", "autocorrect_logged", logged_ac))
 
     let ru_sw = eval_swipe_for("ru", ru.ru_dict, rl)
     let en_sw = eval_swipe_for("en", en.en_dict, el)

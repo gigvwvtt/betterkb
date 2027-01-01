@@ -12,6 +12,9 @@ namespace kb.eval
 //   has an unambiguous target.
 // - `negative_*`: valid words, rare/OOV words, truncations, concatenations,
 //   mixed case, digits, URLs, emails and hyphenated words that must stay.
+// - `logged_regression`: authored cases from the 2027-01-01 owner feedback
+//   and debug-log review (no raw logs committed). They lock the target
+//   spellings for mangled typos and keep valid words untouched.
 
 fn typo(lang: str, category: str, typed: str, expected: str) -> EvalCase {
     EvalCase {
@@ -33,6 +36,30 @@ fn neg(lang: str, category: str, typed: str) -> EvalCase {
         typed: typed.clone()
         expected: typed.clone()
     }
+}
+
+/// Authored regression cases from owner feedback and debug-log review.
+/// Raw device logs stay out of the repository; only the reviewed words and
+/// expected outcomes are recorded here.
+pub fn logged_autocorrect_cases() -> Vec<EvalCase> {
+    let out: Vec<EvalCase> = []
+    // Mangled typos where the intended lower-rank candidate must win.
+    out.push(typo("ru", "logged_regression_ru", "можегь", "можешь"))
+    out.push(typo("ru", "logged_regression_ru", "загел", "зашёл"))
+    out.push(typo("ru", "logged_regression_ru", "щнаешь", "знаешь"))
+    out.push(typo("ru", "logged_regression_ru", "можншь", "можешь"))
+    out.push(typo("ru", "logged_regression_ru", "сдклают", "сделают"))
+    out.push(typo("ru", "logged_regression_ru", "вещде", "везде"))
+    out.push(typo("ru", "logged_regression_ru", "дыа", "два"))
+    // Valid dictionary and productive forms that must stay untouched.
+    out.push(neg("ru", "logged_keep_ru", "дааа"))
+    out.push(neg("ru", "logged_keep_ru", "стяни"))
+    out.push(neg("ru", "logged_keep_ru", "зашел"))
+    out.push(neg("ru", "logged_keep_ru", "настроек"))
+    out.push(neg("ru", "logged_keep_ru", "клава"))
+    out.push(neg("ru", "logged_keep_ru", "сука"))
+    out.push(neg("ru", "logged_keep_ru", "лан"))
+    out
 }
 
 pub fn curated_cases() -> Vec<EvalCase> {
