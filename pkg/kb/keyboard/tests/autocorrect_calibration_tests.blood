@@ -185,11 +185,28 @@ test "calibration pure features separate case accent digraph and language" {
     assert q_digraph.boost < q_plain.boost
 
     let ru = cal_features(.Ru, 6, false, false, 0.40, 0.70)
-    let en = cal_features(.En, 6, false, false, 0.40, 0.70)
+    let en = cal_features(.En, 6, false, false, 0.30, 0.70)
     assert calibrate_candidate(default_calibration_config(), ru).reason == .Acceptable
     assert calibrate_candidate(default_calibration_config(), en).reason == .LowConfidence
     assert evaluate_unknown_candidate_for(cal_typed_probe("веером"), cal_cand_probe("вечером", 10), .Ru).reason == .Acceptable
-    assert evaluate_known_candidate_for(cal_typed_probe("hello"), cal_cand_probe("hallo", 10), .En).reason == .KnownValid
+
+    let known_common = cal_typed_probe("hello")
+    known_common.known = true
+    known_common.count = 100000
+    known_common.log_freq = 0.6
+    assert evaluate_known_candidate_for(known_common, cal_cand_probe("hallo", 8), .En).reason == .KnownValid
+
+    let known_rare = cal_typed_probe("hello")
+    known_rare.known = true
+    known_rare.count = 100
+    known_rare.log_freq = 0.25
+    assert evaluate_known_candidate_for(known_rare, cal_cand_probe("hallo", 10), .En).reason == .CostLimit
+
+    let known_short = cal_typed_probe("ну")
+    known_short.known = true
+    known_short.count = 468
+    known_short.log_freq = 0.38
+    assert evaluate_known_candidate_for(known_short, cal_cand_probe("не", 8), .Ru).reason == .KnownShortKept
 }
 
 test "calibration engine corrects logged and representative ru en typos" {
