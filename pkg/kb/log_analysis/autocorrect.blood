@@ -128,8 +128,8 @@ pub fn observe_decision(mut s: AutocorrectState, line: NormalizedLine) {
     let fields = line.fields
     let cand = fstr(fields, "cand")
     let rec = CorrectionRecord {
-        timestamp: line.timestamp,
-        file: line.file,
+        timestamp: line.timestamp.clone(),
+        file: line.file.clone(),
         line: line.line,
         lang: fstr(fields, "lang"),
         typed: fstr(fields, "typed"),
@@ -187,8 +187,8 @@ pub fn observe_calibration(mut s: AutocorrectState, line: NormalizedLine) {
     let has_accepted = field_present(fields, "accepted")
     let accepted = fbool(fields, "accepted")
     let rec = CalibrationRecord {
-        timestamp: line.timestamp,
-        file: line.file,
+        timestamp: line.timestamp.clone(),
+        file: line.file.clone(),
         line: line.line,
         lang: fstr(fields, "lang"),
         typed: fstr(fields, "typed"),
@@ -225,8 +225,8 @@ pub fn observe_commit(mut s: AutocorrectState, line: NormalizedLine) {
     }
     s.commit_autocorrect_count += 1
     s.commit_records.push(CommitRecord {
-        timestamp: line.timestamp,
-        file: line.file,
+        timestamp: line.timestamp.clone(),
+        file: line.file.clone(),
         line: line.line,
         lang: fstr(fields, "lang"),
         typed: fstr(fields, "typed"),
@@ -260,8 +260,8 @@ pub fn observe_user_fixed(mut s: AutocorrectState, line: NormalizedLine) {
         if count > s.user_fixed[ui].max_count {
             s.user_fixed[ui].max_count = count
         }
-        s.user_fixed[ui].last_timestamp = line.timestamp
-        s.user_fixed[ui].file = line.file
+        s.user_fixed[ui].last_timestamp = line.timestamp.clone()
+        s.user_fixed[ui].file = line.file.clone()
         s.user_fixed[ui].line = line.line
         return
     }
@@ -270,8 +270,8 @@ pub fn observe_user_fixed(mut s: AutocorrectState, line: NormalizedLine) {
         lang: lang,
         events: 1,
         max_count: count,
-        last_timestamp: line.timestamp,
-        file: line.file,
+        last_timestamp: line.timestamp.clone(),
+        file: line.file.clone(),
         line: line.line,
     })
 }

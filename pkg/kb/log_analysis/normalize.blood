@@ -115,16 +115,16 @@ fn kind_from_session_event(event: str) -> EventKind {
 fn make_line(kind: EventKind, raw: RawLine, source: str, event: str, fields: Map<str, str>, freeform: bool, file: str, line_no: u64) -> NormalizedLine {
     NormalizedLine {
         kind: kind,
-        timestamp: raw.timestamp,
-        level_char: raw.level_char,
-        level: resolve_level(raw.level_char, fields),
-        tag: raw.tag,
-        source: source,
-        event: event,
-        message: raw.message,
+        timestamp: raw.timestamp.clone(),
+        level_char: raw.level_char.clone(),
+        level: resolve_level(raw.level_char.clone(), fields),
+        tag: raw.tag.clone(),
+        source: source.clone(),
+        event: event.clone(),
+        message: raw.message.clone(),
         fields: fields,
         freeform: freeform,
-        file: file,
+        file: file.clone(),
         line: line_no,
     }
 }

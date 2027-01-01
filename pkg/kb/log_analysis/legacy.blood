@@ -16,12 +16,12 @@ pub struct LegacyObservation {
 }
 
 fn obs0(name: str) -> LegacyObservation {
-    LegacyObservation { event: name, timings: [] }
+    LegacyObservation { event: name.clone(), timings: [] }
 }
 
 fn push_opt_timing(mut out: Vec<TimingPoint>, name: str, value: Option<u64>) {
     match value {
-        .Some(v) => out.push(TimingPoint { name: name, unit: "ms", value: v }),
+        .Some(v) => out.push(TimingPoint { name: name.clone(), unit: "ms", value: v }),
         .None => {},
     }
 }
@@ -128,10 +128,11 @@ fn prefix_text(tokens: Vec<str>, prefix: str) -> str {
 }
 
 fn token_head(t0: str) -> str {
-    match t0.find("=") {
-        .Some(i) => t0[0..i].clone(),
-        .None => t0,
+    let i = t0.find("=") ?? t0.len()
+    if i >= t0.len() {
+        return t0.clone()
     }
+    t0[0..i].clone()
 }
 
 fn token_or_empty(tokens: Vec<str>, idx: u64) -> str {
@@ -144,9 +145,9 @@ fn token_or_empty(tokens: Vec<str>, idx: u64) -> str {
 fn ok_swipe_variant(tokens: Vec<str>, key: str, ok: str, miss: str) -> str {
     let v = prefix_text(tokens, key)
     if v == "true" {
-        return ok
+        return ok.clone()
     }
-    miss
+    miss.clone()
 }
 
 fn classify_two_finger(tokens: Vec<str>) -> LegacyObservation {

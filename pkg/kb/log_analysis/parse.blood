@@ -280,7 +280,7 @@ fn parse_timestamp_prefix(line: str) -> Option<(str, u64)> {
     out.push(" ")
     out.push(line[11..19].clone())
     out.push(".")
-    let mut_i = 19
+    let mut_i: u64 = 19
     if line.len() > 19 && line.byte(19) == 46u8 {
         mut_i = 20
         let start_digits = mut_i
@@ -312,10 +312,11 @@ fn parse_timestamp_prefix(line: str) -> Option<(str, u64)> {
 }
 
 fn first_token(message: str) -> str {
-    match message.find(" ") {
-        .Some(i) => message[0..i].clone(),
-        .None => message.clone(),
+    let i = message.find(" ") ?? message.len()
+    if i >= message.len() {
+        return message.clone()
     }
+    message[0..i].clone()
 }
 
 /// Parse a raw line into a logcat header shell. Accepts timestamped lines,

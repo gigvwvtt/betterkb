@@ -88,7 +88,7 @@ pub struct OverviewState {
 pub fn new_session(index: u64, label: str, start_ts: str) -> SessionRecord {
     SessionRecord {
         index: index,
-        label: label,
+        label: label.clone(),
         start_ts: start_ts,
         end_ts: "",
         stopped: false,
@@ -153,7 +153,7 @@ pub fn new_overview() -> OverviewState {
 }
 
 pub fn overview_add_file(mut o: OverviewState, label: str) {
-    o.input_files.push(label)
+    o.input_files.push(label.clone())
 }
 
 pub fn overview_note_blank(mut o: OverviewState) {
@@ -166,9 +166,9 @@ pub fn overview_note_malformed(mut o: OverviewState, line: NormalizedLine) {
     o.malformed_lines += 1
     if o.malformed_samples.len() < MAX_MALFORMED_SAMPLES {
         o.malformed_samples.push(MalformedRecord {
-            file: line.file,
+            file: line.file.clone(),
             line: line.line,
-            example: line.message,
+            example: line.message.clone(),
         })
     }
 }
@@ -212,7 +212,7 @@ fn touch_session_end(mut o: OverviewState, idx: u64, ts: str) {
         o.sessions[idx].start_ts = ts.clone()
     }
     if o.sessions[idx].end_ts.is_empty() || ts > o.sessions[idx].end_ts {
-        o.sessions[idx].end_ts = ts
+        o.sessions[idx].end_ts = ts.clone()
     }
 }
 
@@ -313,8 +313,8 @@ fn note_time(mut o: OverviewState, line: NormalizedLine) {
             if o.regressions.len() < MAX_REGRESSION_SAMPLES {
                 o.regressions.push(RegressionRecord {
                     prev_ts: format_ms_ts(o.last_ts_ms),
-                    ts: line.timestamp,
-                    file: line.file,
+                    ts: line.timestamp.clone(),
+                    file: line.file.clone(),
                     line: line.line,
                 })
             }
@@ -327,7 +327,7 @@ fn note_time(mut o: OverviewState, line: NormalizedLine) {
             if o.gaps.len() < MAX_GAP_SAMPLES {
                 o.gaps.push(GapRecord {
                     from: format_ms_ts(o.last_ts_ms),
-                    to: line.timestamp,
+                    to: line.timestamp.clone(),
                     gap_ms: gap_ms,
                 })
             }

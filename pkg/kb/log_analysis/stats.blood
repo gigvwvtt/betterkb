@@ -35,7 +35,7 @@ pub fn bump_count(mut m: Map<str, u64>, key: str) {
         return
     }
     let old: u64 = m.lookup(key.clone()) ?? 0
-    m.insert(key, old + 1)
+    m.insert(key.clone(), old + 1)
 }
 
 pub fn add_count(mut m: Map<str, u64>, key: str, amount: u64) {
@@ -43,7 +43,7 @@ pub fn add_count(mut m: Map<str, u64>, key: str, amount: u64) {
         return
     }
     let old: u64 = m.lookup(key.clone()) ?? 0
-    m.insert(key, old + amount)
+    m.insert(key.clone(), old + amount)
 }
 
 pub fn sorted_keys(m: Map<str, u64>) -> Vec<str> {
@@ -242,7 +242,7 @@ pub fn observe_timing(mut buckets: Vec<TimingBucket>, name: str, unit: str, valu
     while i < buckets.len() {
         if buckets[i].name == name {
             buckets[i].values.push(value)
-            buckets[i].samples.push(sample)
+            buckets[i].samples.push(sample.clone())
             return
         }
         i += 1
@@ -250,7 +250,7 @@ pub fn observe_timing(mut buckets: Vec<TimingBucket>, name: str, unit: str, valu
     let values: Vec<u64> = []
     values.push(value)
     let samples: Vec<TimingSample> = []
-    samples.push(sample)
+    samples.push(sample.clone())
     buckets.push(TimingBucket {
         name: name,
         unit: unit,
@@ -329,7 +329,7 @@ pub fn finalize_timings(buckets: Vec<TimingBucket>) -> Vec<TimingSummary> {
                 max: vals[n - 1],
                 mean: sum / n,
                 outliers: outliers,
-                samples: sorted_samples(bucket.samples.clone(), MAX_SLOWEST_SAMPLES),
+                samples: sorted_samples(mut bucket.samples.clone(), MAX_SLOWEST_SAMPLES),
             })
         }
         bi += 1
@@ -415,7 +415,7 @@ pub fn find_timing(summaries: Vec<TimingSummary>, name: str) -> TimingSummary {
         }
     }
     TimingSummary {
-        name: name,
+        name: name.clone(),
         unit: "",
         count: 0,
         min: 0,

@@ -43,12 +43,12 @@ pub fn new_settings() -> SettingsState {
 
 fn make_ui_record(line: NormalizedLine) -> UiEventRecord {
     UiEventRecord {
-        timestamp: line.timestamp,
-        file: line.file,
+        timestamp: line.timestamp.clone(),
+        file: line.file.clone(),
         line: line.line,
-        source: line.source,
-        event: line.event,
-        fields: line.fields,
+        source: line.source.clone(),
+        event: line.event.clone(),
+        fields: line.fields.clone(),
     }
 }
 
@@ -82,7 +82,7 @@ fn event_tail2(event: str) -> str {
     if n >= 2 {
         return "${parts[n - 2]}.${parts[n - 1]}"
     }
-    event
+    event.clone()
 }
 
 pub fn settings_ui_observe(mut s: SettingsState, line: NormalizedLine) {

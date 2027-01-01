@@ -47,7 +47,7 @@ fn read_log_file(path: str, mut inputs: Vec<kb.log_analysis.LogInput>) -> u8 nee
             return 1
         }
     }
-    inputs.push(kb.log_analysis.LogInput { label: path, text: text })
+    inputs.push(kb.log_analysis.LogInput { label: path.clone(), text: text })
     0
 }
 
@@ -65,7 +65,7 @@ fn load_log_inputs(path: str, mut inputs: Vec<kb.log_analysis.LogInput>) -> u8 n
     } else {
         for name in names.clone() {
             if name.ends_with(".log") {
-                selected.push(name)
+                selected.push(name.clone())
             }
         }
         if list_has(names.clone(), "metrics.txt") {

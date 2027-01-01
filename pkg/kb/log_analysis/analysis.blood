@@ -19,7 +19,7 @@ pub struct Analysis {
 
 pub fn new_analysis(filter: Filter) -> Analysis {
     Analysis {
-        filter: filter,
+        filter: filter.clone(),
         overview: new_overview(),
         autocorrect: new_autocorrect(),
         settings: new_settings(),

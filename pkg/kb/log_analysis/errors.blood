@@ -72,12 +72,12 @@ fn record_group(mut e: ErrorsState, line: NormalizedLine, level: str, signature:
         i += 1
     }
     e.error_groups.push(ErrorRecord {
-        signature: signature,
-        level: level,
+        signature: signature.clone(),
+        level: level.clone(),
         count: 1,
-        first_ts: line.timestamp,
-        last_ts: line.timestamp,
-        file: line.file,
+        first_ts: line.timestamp.clone(),
+        last_ts: line.timestamp.clone(),
+        file: line.file.clone(),
         line: line.line,
         example: truncate_chars(example, MAX_EXAMPLE_CHARS),
     })

@@ -14,7 +14,7 @@ fn no_sections() -> Vec<str> {
 
 fn sections_of(name: str) -> Vec<str> {
     let v: Vec<str> = []
-    v.push(name)
+    v.push(name.clone())
     v
 }
 
@@ -165,11 +165,11 @@ test "overview sessions gaps autocorrect settings nextword perf and errors aggre
     assert a.nextword.q6_load_count == 1 && (a.nextword.q6_load_results.lookup("loaded") ?? 0) == 1
     assert a.nextword.q6_score_count == 1 && (a.nextword.q6_score_gates.lookup("merge") ?? 0) == 1
 
-    let refresh = kb.log_analysis.find_timing(a.perf.clone(), "refresh_ms")
+    let refresh = kb.log_analysis.find_timing(a.perf.timing_summaries.clone(), "refresh_ms")
     assert refresh.count == 3 && refresh.min == 12 && refresh.median == 20 && refresh.max == 42
     assert refresh.mean == 24 && refresh.unit == "ms" && refresh.outliers == 1
     assert refresh.samples[0].value == 42 && refresh.samples[0].file == "synthetic.log"
-    let q6 = kb.log_analysis.find_timing(a.perf.clone(), "q6_load_us")
+    let q6 = kb.log_analysis.find_timing(a.perf.timing_summaries.clone(), "q6_load_us")
     assert q6.unit == "us" && q6.max == 1500
     assert a.perf.metrics.len() == 1 && a.perf.metrics[0].name == "typing.tap"
     assert a.perf.metrics[0].count == 4 && a.perf.metrics[0].sum == 6
