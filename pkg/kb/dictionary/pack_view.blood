@@ -428,9 +428,7 @@ pub fn Dict.pack_entry_word_text(d: Dict, id: u64) -> str {
         return ""
     }
     let len = n.to_u64()
-    std.text.from_utf8_slice(buf[0u64..len]) catch {
-        std.Malformed { .. } => "",
-    }
+    std.text.from_utf8_slice(buf[0u64..len]) ?? ""
 }
 
 pub fn Dict.pack_entry_equals_key(d: Dict, id: u64, key: str) -> bool {

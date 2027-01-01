@@ -245,7 +245,6 @@ priv fn fuzzy_prefix_suggest_matrix(d: kb.dictionary.Dict, mat: SpatialMatrix, w
     let qb = q[1]
     let n = d.n_alpha
     let buckets: Vec<(u64, u64, u64, u64)> = []
-    let has_extra = d.has_prefix2_extra_ids()
     let ai: u64 = 0
     while ai < n {
         let bi: u64 = 0
