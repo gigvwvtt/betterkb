@@ -15,8 +15,14 @@ The Android settings screen is a Java/View Material3 frontend. It keeps the exis
 | `QuickActionsDialog.java` | 157 lines | removed, quick actions UI is in `QuickActionsController` |
 | `DebugLogShareDialog.java` | 258 lines | removed, `DeveloperController` uses `LogShareSheet` |
 | `SettingsScreenBuilder`/`SettingsFilter` tests | legacy-only | replaced by frontend model/search/navigation/telemetry tests |
+| `HomeController.java` | 1314 lines | 132 lines; `HomeChecklistSection` (510), `HomeSearchSection` (215), `HomeTilesSection` (335), `HomeMenuSection` (209), `HomeReadiness`/`SearchMatcher`/`SettingsSearchIndex` |
+| `TuningController.java` | 1091 lines | 63 lines; `TuningTextSection` (273), `TuningParamsSection` (525), `TuningParamEditor` (178), `TuningTunerSection` (157), `TuningMath`/`TuningToggleGroups` |
+| `DictionaryController.java` | 851 lines | 91 lines; `DictionaryListSection` (285), `DictionaryTabsSection` (280), `DictionarySwipeSection` (137), `DictionaryWordsSection` (142), `DictionaryModel`/`DictionaryAdapter`/`DictSwipeLayout` |
+| `AppearanceController.java` | 809 lines | 99 lines; `AppearancePreviewSection` (293), `AppearanceSettingsSection` (436), `PreviewController` (209) |
+| `QuickActionsController.java` | 733 lines | 64 lines; `QuickListsSection` (398), `QuickDragSection` (236), `QuickActionsModel`/`QuickActionsPresentation`/`QuickPreviewSheet` |
+| `DeveloperController.java` | 509 lines | 58 lines; `DeveloperProfileSection` (205), `DeveloperAutocorrectSection` (144), `DeveloperShareSection` (88), `LogShareSheet`/`ShareWarningDialog` |
 
-`SettingsActivity` is now a thin `SettingsHost` adapter. Feature work lives in constructor-injected controllers under `settings/*`; only the Activity owns Android lifecycle, engine bind/await/retry and the single settings shell.
+`SettingsActivity` is now a thin `SettingsHost` adapter. Feature work lives in constructor-injected controllers and section presenters under `settings/*`; only the Activity owns Android lifecycle, engine bind/await/retry and the single settings shell. `mobile/android/app/src/main/java` has 183 Java files, 92 of them under `settings/` (72 before this section pass), with shared section support in `settings/ui/SettingsSection.java`.
 
 ## Module tree
 
@@ -43,27 +49,38 @@ ru/betterkb/mobile/settings/
     ThemeController.java             theme reconciliation, palette cache, system bars, labels
   ui/
     SettingsFeature.java             base feature contract and host delegates
+    SettingsSection.java             constructor-injected section base: host/gateways/UI wrappers, attach
     SettingsComponents.java          shared page scaffold, section/card/toggle builders
     SettingsUiKit.java               widget facade with palette and dp
     DrawableFactory.java             rounded/dashed/circle/ripple factory and cached ColorStateList
     CardFactory.java / ControlFactory.java / InputFactory.java / SegmentControl.java
     TypefaceCache.java               process-wide bundled font cache
     MiniKeyboardPreview.java         cached theme colors/shader keycap preview
-    VisibilityAnimator.java          bounded expand/collapse animator registry
+    VisibilityAnimator.java          bounded expand/collapse expandable animator registry
     SettingsDialogs.java             styled confirm dialog
     SettingsOverlays.java            blocking profile-switch overlay
     SettingsRenderer.java            page chrome, palette cache application, render animation/scroll
   home/
-    HomeController.java              three-card home, onboarding checklist, search, readiness
+    HomeController.java              thin home coordinator: scaffold, lifecycle, search/checklist/tiles/menu
+    HomeChecklistSection.java        onboarding checklist, readiness warning, test input, collapse, failure card
+    HomeSearchSection.java           search field wiring, cached index results, open result
+    HomeTilesSection.java            three home tiles, card backgrounds and look/typing/sound summaries
+    HomeMenuSection.java             secondary menu rows, footer links and summary text rules
     HomeReadiness.java               pure step/collapse/warning rules
     SearchMatcher.java               pure search match/range
     SearchEntry.java / SettingsSearchIndex.java  cached localized search index
   tuning/
-    TuningController.java            typing toggles, presets, precision parameters, tuner
+    TuningController.java            thin tuning coordinator for TEXT and PRECISION screens
+    TuningTextSection.java           presets, reset entry, grouped behavior switches
+    TuningParamsSection.java         primary calibration cards, grouped catalog, labels/formatters
+    TuningParamEditor.java           bottom-sheet editor for one precision parameter
+    TuningTunerSection.java          adaptive tuner card, apply/reset/incognito status
     TuningMath.java                  pure clamp/snap/diff rules
     TuningToggleGroups.java          UI key groups shared with tests
   appearance/
-    AppearanceController.java        appearance page, live preview, themes/fonts/keys
+    AppearanceController.java        thin appearance coordinator: page skeleton and lifecycle
+    AppearancePreviewSection.java    inline live keyboard preview, typing bubble, animated height
+    AppearanceSettingsSection.java   theme cards/picker, size/text/fonts/key options, scroll memory
     PreviewController.java           fullscreen preview screen and keyboard lifecycle
   sound/
     SoundController.java             sound/vibration settings and feedback test UI
@@ -73,11 +90,17 @@ ru/betterkb/mobile/settings/
   gestures/
     GesturesController.java          gesture diagram and engine toggle group
   dictionary/
-    DictionaryController.java        tabs, search/debounce, live swipe, add/block/unblock/forget
+    DictionaryController.java        thin dictionary coordinator wiring list/tabs/swipe/words
+    DictionaryListSection.java       screen scaffold, search field, tabs/list widgets, empty state
+    DictionaryTabsSection.java       tab model, query/cache state, debounced filter, focus refresh
+    DictionarySwipeSection.java      horizontal tab swipe gesture and slide animation
+    DictionaryWordsSection.java      add, block/unblock, forget and forget-all actions
     DictionaryModel.java             pure classify/filter/lower cache
-    DictionaryAdapter.java / DictSwipeLayout.java / DictHolder split into adapter/swipe files
+    DictionaryAdapter.java / DictSwipeLayout.java  adapter and gesture layout
   quick/
-    QuickActionsController.java      active/hidden lists, drag reorder/drop zone, preview launch
+    QuickActionsController.java      thin quick-action coordinator: build/reset/cleanup
+    QuickListsSection.java           active/hidden lists, placement preview, persistence, preview sheet
+    QuickDragSection.java            drag overlay, drop-zone hide target, reorder commit
     QuickActionsModel.java           pure active/hidden/move/destination rules
     QuickActionsPresentation.java    stable action resource mapping
     QuickPreviewSheet.java           quick action preview bottom sheet
@@ -85,7 +108,10 @@ ru/betterkb/mobile/settings/
     HelpController.java / AboutController.java / LicensesController.java
     LicensePresentation.java         localized license title/detail mapping
   developer/
-    DeveloperController.java         debug-only profile, autocorrect feature section, log share
+    DeveloperController.java         thin debug-only coordinator for profile/autocorrect/share
+    DeveloperProfileSection.java     data profile segment, status/result cards, switch orchestration
+    DeveloperAutocorrectSection.java autocorrect profile and four feature switches
+    DeveloperShareSection.java       diagnostics share card and log share sheet opener
     LogShareSheet.java / ShareWarningDialog.java
   QuickActionsPrefs.java, HapticSettings.java, LicenseCatalog.java,
   TuningSettings.java, TuningCatalog.java, TuningParam.java, TunerStatus.java,
@@ -99,7 +125,7 @@ ru/betterkb/mobile/settings/
 - **Template/Controller**: `SettingsFeature` defines the page contract (`screens`, `build`, lifecycle, cleanup); each feature controller implements one route family with constructor injection from `SettingsDependencies`.
 - **Command/State**: `SettingsNavigator` owns route transitions, direction, pending anchors and saved scroll positions; `SettingsRenderer` applies render reasons and animations; pure `HomeReadiness`, `SearchMatcher`, `ThemeState`, `DictionaryModel`, `QuickActionsModel`, `TuningMath`, and `SettingsPalette` carry testable rules.
 - **Observer**: `SettingsTelemetry` fans out to existing `DebugLog`/`DebugMetrics` through one sink; `SettingsNavigator`/`ThemeController` notify feature runtime through injected `SettingsHost`.
-- **Controller composition**: `HomeController` owns its stateful onboarding/test-input/search interaction; `DictionaryController`, `QuickActionsController`, and `AppearanceController` keep their state across renders instead of storing all fields on the Activity. `PreviewController` owns the fullscreen keyboard separately from the inline appearance preview.
+- **Controller composition**: each large page controller is now a thin coordinator (58-132 lines) for its screen contract/lifecycle, while constructor-injected `SettingsSection` presenters under the same feature package own cohesive UI/state groups. Presenters receive the controller/owner plus shared host/gateway/telemetry/theme/UI dependencies through `SettingsSection`; `attach(palette, ui)` propagates palette changes to every section. Cross-section wiring stays explicit (`DictionaryList`/`Tabs`/`Swipe`/`Words`, `QuickLists`/`QuickDrag`, `AppearancePreview`/`Settings`), and `PreviewController` still owns the fullscreen keyboard separately from the inline appearance preview.
 
 ## Behavior preservation and release gating
 
@@ -146,7 +172,7 @@ Feature coverage: navigation/render, engine ready/failed/retry, theme/palette/ca
 ## Tests and manual QA points
 
 Automated JUnit coverage lives in `mobile/android/app/src/test/java/ru/betterkb/mobile/settings/`:
-`SettingsNavigatorTest` (back stack/direction/anchor/scroll/release-gated restore), `SettingsTelemetryTest` (line format, timing metrics, bounded fields, silent disabled/release sink), `ThemePaletteCacheTest`, `ThemeStateTest`, `SettingsPaletteTest`, `HomeReadinessTest`, `SearchMatcherTest`, `SettingsSearchIndexTest` (debug gating/cache/filter), `DictionaryModelTest`, `QuickActionsModelTest`, `TuningMathTest`, `TuningSettingsTest` (UI toggle group wiring), `HapticSettingsTest`, `QuickActionsPrefsTest`, `AutocorrectFeatureSettingsTest`, `FeaturePolicyTest`, `StringsParityTest` (EN/RU parity and no Telegram wording).
+`SettingsNavigatorTest` (back stack/direction/anchor/scroll/release-gated restore), `SettingsTelemetryTest` (line format, timing metrics, bounded fields, silent disabled/release sink), `ThemePaletteCacheTest`, `ThemeStateTest`, `SettingsPaletteTest`, `HomeReadinessTest`, `SearchMatcherTest`, `SettingsSearchIndexTest` (debug gating/cache/filter), `DictionaryModelTest`, `QuickActionsModelTest`, `TuningMathTest`, `TuningSettingsTest` (UI toggle group wiring; now checks `TuningTextSection`/`TuningParamsSection` own the toggle-group references), `HapticSettingsTest`, `QuickActionsPrefsTest`, `AutocorrectFeatureSettingsTest`, `FeaturePolicyTest`, `StringsParityTest` (EN/RU parity and no Telegram wording).
 
 Manual QA on a device after CI install:
 1. Cold open: loading card, home three cards (`Theme/Typing/Sound`, RU `Как выглядит/Как печатает/Звук и вибрация`), onboarding checklist enable/select/test steps, test-input collapse after 1300ms and warning line.
@@ -162,6 +188,6 @@ Manual QA on a device after CI install:
 ## Risks and follow-ups
 
 - Visual regressions are guarded by keeping the same widget factory code, colors, strings, ids/anchors and layout params; final visual check still needs owner device pass because CI only builds and runs JVM/unit/instrumentation compile checks.
-- Large feature controllers (`HomeController`, `TuningController`, `DictionaryController`, `AppearanceController`, `QuickActionsController`) remain stateful UI composers because their sections share mutable view/animation state. They are feature-scoped and delegate widgets, model rules, adapters and side effects; a future pass can split each page into section-presenter objects if further line-count reduction is desired.
+- Feature controllers are thin coordinators, with behavior split into focused section presenters. The largest sections are `TuningParamsSection` (525 lines, parameter catalog/formatting/editor glue) and `HomeChecklistSection` (510 lines, onboarding/readiness/failure card); both stay focused on one cohesive screen part and can be split further only if they grow again.
 - Profile switching still relies on `EngineHolder` process-global state; no engine/backend files were changed.
 - Local Gradle/device checks were intentionally not run on the owner machine; all verification is through CI (`check`, `android`, `gate`) and the owner device QA above.
