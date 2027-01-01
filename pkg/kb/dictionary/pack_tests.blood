@@ -257,3 +257,73 @@ test "user frequency override and spelling survive pack load" {
     assert d.spelling_of("привет") is .None
     d.pack_cleanup()
 }
+
+fn pack_test_text_generic() -> str {
+    let s = ""
+    s.push("# comment line shifts load order\n")
+    s.push("привет\t100\n")
+    s.push("мир\t0\n")
+    s.push("мирный\t20\n")
+    s.push("кот\t80\n")
+    s
+}
+
+test "pack stores noncompact metadata and explicit eligible ids when needed" {
+    let text = pack_test_text_generic()
+    let ref_d = load_text(.Ru, text.clone())
+    let bytes = generate_pack_bytes(.Ru, text.clone())?
+    let flags = std.bytes.load_u16_le(bytes.view_of(), PACK_HDR_FLAGS).to_u64()
+    assert (flags & PACK_FLAG_ORDER_IS_ID.to_u64()) == 0u64
+    assert (flags & PACK_FLAG_ELIGIBLE_PREFIX.to_u64()) == 0u64
+    let checked = load_pack_bytes_checked(move bytes.clone(), .Ru)
+    assert checked.status == "loaded"
+    assert checked.checksum_ok
+    assert checked.meta_record_bytes == PACK_META_RECORD_BYTES
+    let d = match checked.dict {
+        .Some(v) => v,
+        .None => {
+            assert(false)
+            new(.Ru)
+        },
+    }
+    assert d.is_packed()
+    assert d.entries_len() == ref_d.entries_len()
+    assert d.eligible_len() == ref_d.eligible_len()
+    assert d.eligible_len() == 3u64
+    assert d.eligible_at(0) == 0u32
+    assert d.eligible_at(1) == 2u32
+    assert d.eligible_at(2) == 3u32
+    let i: u64 = 0
+    while i < ref_d.entries_len() {
+        let p = d.entry(i)
+        let r = ref_d.entry(i)
+        assert p.order == r.order && p.order == (i + 1u64).to_u32()
+        assert p.code_off == r.code_off && p.len == r.len && p.points == r.points
+        assert p.weight == r.weight && p.text_len == r.text_len
+        assert p.first == r.first && p.last == r.last && p.rare == r.rare
+        assert p.user == r.user
+        assert d.entry_text(i) == ref_d.entry_text(i)
+        assert d.entry_count(i) == ref_d.entry_count(i)
+        assert d.entry_cost(i) == ref_d.entry_cost(i)
+        assert d.entry_mask(i) == ref_d.entry_mask(i)
+        i += 1u64
+    }
+    for w in ["привет", "мир", "мирный", "кот", "неттакого"] {
+        assert d.lookup(w) == ref_d.lookup(w)
+        assert d.contains(w) == ref_d.contains(w)
+        assert d.word_count(w) == ref_d.word_count(w)
+    }
+    let p1 = d.suggest_prefix("м", 5)
+    let p2 = ref_d.suggest_prefix("м", 5)
+    assert p1.len() == p2.len()
+    for k in 0..p1.len() {
+        assert p1[k] == p2[k]
+    }
+    let f1 = d.suggest_fuzzy("превет", 10, 2, 1000)
+    let f2 = ref_d.suggest_fuzzy("превет", 10, 2, 1000)
+    assert f1.len() == f2.len()
+    for k in 0..f1.len() {
+        assert f1[k].0 == f2[k].0 && f1[k].1 == f2[k].1
+    }
+    d.pack_cleanup()
+}

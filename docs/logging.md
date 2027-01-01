@@ -209,8 +209,9 @@ enabled, structured events flow through `kb.logging`:
   `dictionary.retained_bytes` and `dictionary.load_ns`.
   Failure logs `src=loading ev=resource.load_failed` with `reason=io|malformed`.
 - `src=dictionary ev=dict.pack.load` (debug) — loaded a sibling BKD1 pack:
-  `lang`, `path`, `gate=pack`, `result=loaded`, `version`, `words`, `blocks`,
-  `bytes`, `mapped`, `checksum_ok` and `elapsed_us`. A rejected/missing pack
+  `lang`, `path`, `gate=pack`, `result=loaded`, `version`, `words`,
+  `meta_record_bytes` (`8` compact or `12` explicit-order), `bytes`, `mapped`,
+  `checksum_ok` and `elapsed_us`. A rejected/missing pack
   logs `src=dictionary ev=dict.pack.fallback` with `reason` from the pack loader
   (`missing|io|bounds|bad_magic|unsupported_version|unsupported_flags|
   bad_header_checksum|bad_checksum|malformed|unsupported_language|
