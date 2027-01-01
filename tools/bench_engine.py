@@ -196,6 +196,7 @@ def measure(binary, repeats, warmup):
     memory_samples = {}
     for key in ("heap_allocs", "heap_bytes", "rss_bytes"):
         memory_samples[key] = {name: [] for name in BENCH_SCENARIOS}
+    detail_samples = {name: {} for name in BENCH_SCENARIOS}
 
     for scenario in PROCESS_SCENARIOS:
         name = scenario["name"]
@@ -224,6 +225,10 @@ def measure(binary, repeats, warmup):
                     row["heap_bytes"] / float(row["iters"]))
             if "rss_bytes" in row and row["rss_bytes"] > 0:
                 memory_samples["rss_bytes"][name].append(float(row["rss_bytes"]))
+            for key, val in row.items():
+                if key in ("iters", "total_ns", "checked", "allocs", "heap_bytes", "rss_bytes"):
+                    continue
+                detail_samples[name].setdefault(key, []).append(float(val))
 
     for name in BENCH_SCENARIOS:
         if not samples[name]:
@@ -241,6 +246,9 @@ def measure(binary, repeats, warmup):
         memory = {}
         for key in ("heap_allocs", "heap_bytes", "rss_bytes"):
             vals = memory_samples[key].get(name, [])
+            if vals:
+                memory[key] = round(statistics.median(vals), 2)
+        for key, vals in detail_samples.get(name, {}).items():
             if vals:
                 memory[key] = round(statistics.median(vals), 2)
         if memory:
