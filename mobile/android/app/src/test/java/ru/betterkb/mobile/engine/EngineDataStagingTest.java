@@ -164,7 +164,7 @@ public class EngineDataStagingTest {
                 EngineData.GROUP_CORE, EngineData.GROUP_MORPHOLOGY,
                 EngineData.GROUP_DICT_RU)), ruOff);
         List<EngineDataManifest.Entry> selected = manifest.select(ruOff);
-        assertEquals(14, selected.size());
+        assertEquals(15, selected.size());
         for (EngineDataManifest.Entry entry : selected) {
             assertTrue(ruOff.contains(entry.group));
             assertFalse(entry.path.equals("q6_ru.bin"));
@@ -197,8 +197,8 @@ public class EngineDataStagingTest {
 
         EngineData.StageResult first = stage(dir, files,
                 EngineData.startupGroups("ru", false), version);
-        assertEquals(14, first.requested);
-        assertEquals(14, first.copied);
+        assertEquals(15, first.requested);
+        assertEquals(15, first.copied);
         assertEquals(0, first.skipped);
         assertEquals(0L, first.skippedBytes);
         assertEquals(bytesFor(files, EngineData.GROUP_CORE, EngineData.GROUP_MORPHOLOGY,
@@ -208,6 +208,7 @@ public class EngineDataStagingTest {
         assertFalse(first.markerWriteFailed);
 
         assertTrue(new File(dir, "ru_frequency.txt").isFile());
+        assertTrue(new File(dir, "ru_frequency.bkdict").isFile());
         assertTrue(new File(dir, "open_morphology/ru_lexicon.bin").isFile());
         assertFalse(new File(dir, "en_frequency.txt").exists());
         assertFalse(new File(dir, "q6_ru.bin").exists());
@@ -220,7 +221,7 @@ public class EngineDataStagingTest {
         EngineData.StageResult second = stage(dir, files,
                 EngineData.startupGroups("ru", false), version);
         assertEquals(0, second.copied);
-        assertEquals(14, second.skipped);
+        assertEquals(15, second.skipped);
         assertEquals("up_to_date", second.result);
         assertFalse(second.stateRecovered);
     }
@@ -234,22 +235,23 @@ public class EngineDataStagingTest {
         EngineData.StageResult ruOff = stage(dir, files,
                 EngineData.startupGroups("ru", false), version);
         assertFalse(new File(dir, "q6_ru.bin").exists());
-        assertEquals(14, ruOff.copied);
+        assertEquals(15, ruOff.copied);
 
         EngineData.StageResult ruOn = stage(dir, files,
                 EngineData.startupGroups("ru", true), version);
-        assertEquals(15, ruOn.requested);
+        assertEquals(16, ruOn.requested);
         assertEquals(1, ruOn.copied);
-        assertEquals(14, ruOn.skipped);
+        assertEquals(15, ruOn.skipped);
         assertTrue(new File(dir, "q6_ru.bin").isFile());
         assertFalse(new File(dir, "q6_en.bin").exists());
 
         EngineData.StageResult enOn = stage(dir, files,
                 EngineData.startupGroups("en", true), version);
-        assertEquals(15, enOn.requested);
-        assertEquals(2, enOn.copied);
+        assertEquals(16, enOn.requested);
+        assertEquals(3, enOn.copied);
         assertEquals(13, enOn.skipped);
         assertTrue(new File(dir, "en_frequency.txt").isFile());
+        assertTrue(new File(dir, "en_frequency.bkdict").isFile());
         assertTrue(new File(dir, "q6_en.bin").isFile());
         assertTrue(new File(dir, "ru_frequency.txt").isFile());
         assertTrue(new File(dir, "q6_ru.bin").isFile());
@@ -279,7 +281,7 @@ public class EngineDataStagingTest {
         updated.put("ru_frequency.txt", "updated-ru-frequency".getBytes(StandardCharsets.UTF_8));
         EngineData.StageResult result = stage(dir, updated, allGroups(), v2);
         assertEquals(1, result.copied);
-        assertEquals(17, result.skipped);
+        assertEquals(19, result.skipped);
         assertEquals(1, result.staleRemoved);
         assertEquals("copied", result.result);
         assertEquals("updated-ru-frequency", new String(
@@ -292,7 +294,7 @@ public class EngineDataStagingTest {
         assertTrue(new File(dir, "q6_en.bin").delete());
         EngineData.StageResult repaired = stage(dir, updated, allGroups(), v2);
         assertEquals(1, repaired.copied);
-        assertEquals(17, repaired.skipped);
+        assertEquals(19, repaired.skipped);
         assertTrue(new File(dir, "q6_en.bin").isFile());
     }
 
@@ -307,7 +309,7 @@ public class EngineDataStagingTest {
 
         EngineData.StageResult recovered = stage(dir, files, allGroups(), version);
         assertEquals(0, recovered.copied);
-        assertEquals(18, recovered.skipped);
+        assertEquals(20, recovered.skipped);
         assertEquals("up_to_date", recovered.result);
         assertTrue(recovered.stateRecovered);
         assertTrue(new File(dir, EngineData.STATE_MARKER).isFile());
@@ -316,7 +318,7 @@ public class EngineDataStagingTest {
 
         EngineData.StageResult steady = stage(dir, files, allGroups(), version);
         assertEquals(0, steady.copied);
-        assertEquals(18, steady.skipped);
+        assertEquals(20, steady.skipped);
         assertFalse(steady.stateRecovered);
     }
 
@@ -341,9 +343,9 @@ public class EngineDataStagingTest {
 
         EngineData.StageResult recovered = stage(dir, files,
                 EngineData.startupGroups("ru", true), version);
-        assertEquals(15, recovered.requested);
+        assertEquals(16, recovered.requested);
         assertEquals(3, recovered.copied);
-        assertEquals(12, recovered.skipped);
+        assertEquals(13, recovered.skipped);
         assertTrue(recovered.stateRecovered);
         assertTrue(Arrays.equals(files.get("ru_frequency.txt"),
                 readBytes(new File(dir, "ru_frequency.txt"))));
@@ -356,14 +358,14 @@ public class EngineDataStagingTest {
         EngineData.StageResult steady = stage(dir, files,
                 EngineData.startupGroups("ru", true), version);
         assertEquals(0, steady.copied);
-        assertEquals(15, steady.skipped);
+        assertEquals(16, steady.skipped);
         assertFalse(steady.stateRecovered);
 
         Files.write(new File(dir, "ru_frequency.txt").toPath(), new byte[]{'y'});
         EngineData.StageResult truncated = stage(dir, files,
                 EngineData.startupGroups("ru", true), version);
         assertEquals(1, truncated.copied);
-        assertEquals(14, truncated.skipped);
+        assertEquals(15, truncated.skipped);
         assertFalse(truncated.stateRecovered);
     }
 
@@ -421,7 +423,7 @@ public class EngineDataStagingTest {
         String event = EngineData.formatStageEvent(result);
         assertTrue(event.startsWith("ev=data.stage trigger=test profile=public"));
         assertTrue(event.contains("groups=core,dict_ru,morphology"));
-        assertTrue(event.contains("requested=14 copied=14 skipped=0"));
+        assertTrue(event.contains("requested=15 copied=15 skipped=0"));
         assertTrue(event.contains("copied_bytes=" + bytesFor(files,
                 EngineData.GROUP_CORE, EngineData.GROUP_MORPHOLOGY, EngineData.GROUP_DICT_RU)));
         assertTrue(event.contains("skipped_bytes=0 stale_removed=0 state=ok marker=ok"));
@@ -431,7 +433,7 @@ public class EngineDataStagingTest {
 
         String session = EngineData.formatStageSession(result);
         assertTrue(session.startsWith("data.stage trigger=test profile=public"));
-        assertTrue(session.contains("copied=14 skipped=0"));
+        assertTrue(session.contains("copied=15 skipped=0"));
         assertTrue(session.endsWith("result=copied"));
 
         String failure = EngineData.formatFailureEvent("language", "public",
@@ -440,7 +442,7 @@ public class EngineDataStagingTest {
                 + " file=q6_ru.bin reason=source_missing elapsed_ms=7", failure);
 
         assertEquals(1L, DebugMetrics.count("data.stage.result.copied"));
-        assertEquals(14L, DebugMetrics.sum("data.stage.copied"));
-        assertEquals(14L, DebugMetrics.sum("data.stage.requested"));
+        assertEquals(15L, DebugMetrics.sum("data.stage.copied"));
+        assertEquals(15L, DebugMetrics.sum("data.stage.requested"));
     }
 }
