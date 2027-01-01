@@ -6,21 +6,23 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.view.View;
 
+import ru.betterkb.mobile.R;
+
 /** Decorative coral swipe corridor glyph for the tuning example. */
 public final class VariantBSwipeTrace extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
     private final float density;
 
-    public VariantBSwipeTrace(Context context) {
+    public VariantBSwipeTrace(Context context, int color) {
         super(context);
         density = context.getResources().getDisplayMetrics().density;
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(3f * density);
         paint.setStrokeCap(Paint.Cap.ROUND);
         paint.setStrokeJoin(Paint.Join.ROUND);
-        paint.setColor(VariantBUIKit.CORAL);
-        setContentDescription("Свайп");
+        paint.setColor(color);
+        setContentDescription(context.getString(R.string.variant_b_example_swipe_title));
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
 

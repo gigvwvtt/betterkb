@@ -34,4 +34,32 @@
         <item name="android:navigationBarColor">#F4EFE6</item>
         <item name="android:windowLightStatusBar">true</item>
     </style>
+    <style name="variant_b_theme_dark" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">#FF8A65</item>
+        <item name="colorOnPrimary">#2A1208</item>
+        <item name="colorPrimaryContainer">#5A2A18</item>
+        <item name="colorOnPrimaryContainer">#FFD8CA</item>
+        <item name="colorSurface">#16181C</item>
+        <item name="colorOnSurface">#E9E4DC</item>
+        <item name="colorSurfaceVariant">#24272C</item>
+        <item name="colorOnSurfaceVariant">#B9B2A8</item>
+        <item name="colorOutline">#4A4640</item>
+        <item name="android:colorBackground">#121418</item>
+        <item name="android:colorBackgroundFloating">#1D2025</item>
+        <item name="android:textColorPrimary">#E9E4DC</item>
+        <item name="android:textColorSecondary">#B9B2A8</item>
+        <item name="android:windowBackground">#121418</item>
+        <item name="android:statusBarColor">#121418</item>
+        <item name="android:navigationBarColor">#121418</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+    <style name="variant_b_toolbar_title">
+        <item name="android:textSize">20sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+    <style name="variant_b_toolbar_subtitle">
+        <item name="android:textSize">12.5sp</item>
+        <item name="android:fontFamily">sans-serif</item>
+    </style>
 </resources>
