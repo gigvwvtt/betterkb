@@ -1,10 +1,12 @@
-# BKLM v1 context language model format
+# BKLM context language model format (v1 and v2)
 
-BKLM v1 is the compact binary format written by the host CLI command
+BKLM is the compact binary format written by the host CLI command
 `betterkb gen-ngrams`. It stores a pruned unigram/bigram/trigram word model
 for Russian or English with deterministic ordering, explicit section offsets,
 checksum validation, canonical vocabulary keys, surface flags, and explicit
-backoff. The generator is a host-only Blood tool. The runtime loader and
+backoff. Version 1 remains the default generator output for compatibility;
+version 2 is the packed layout selected by `--format-version 2` and is decoded
+by the runtime alongside v1. The generator is a host-only Blood tool. The runtime loader and
 scorer live in `pkg/kb/context_lm/runtime.blood` and are documented in
 [context-lm-runtime.md](context-lm-runtime.md).
 
@@ -21,13 +23,17 @@ network access and reads the input in bounded chunks. Options:
 |---|---|---|
 | `--input FILE` | required | UTF-8 text, one sentence per line |
 | `--lang ru\|en` | required | language tag stored in metadata |
-| `--out FILE` | required | output BKLM v1 binary |
+| `--out FILE` | required | output BKLM binary |
+| `--format-version N` | 1 | BKLM binary format version, `1` or `2` |
 | `--vocab-size N` | 50000 | maximum retained real vocabulary size |
 | `--top-k-bigram N` | 6 | maximum bigram continuations per context |
 | `--top-k-trigram N` | 4 | maximum trigram continuations per context |
 | `--holdout-mod N` | 0 | stable hash split modulus, `0` disables held-out |
 | `--holdout-salt TEXT` | empty | salt included in the sentence hash |
 | `--holdout-out FILE` | none | write held-out source lines to this file |
+| `--valid-mod N` | 0 | stable hash validation split modulus, `0` disables validation |
+| `--valid-salt TEXT` | empty | salt included in the validation sentence hash |
+| `--valid-out FILE` | none | write validation source lines to this file |
 | `--max-vocab-candidates N` | auto | bounded candidate table cap (`0` = auto) |
 | `--max-bigram-entries N` | auto | bounded bigram table cap (`0` = auto) |
 | `--max-trigram-entries N` | auto | bounded trigram table cap (`0` = auto) |
@@ -118,10 +124,12 @@ key was not retained. Bigrams are all consecutive pairs in
 start-of-sentence, end-of-sentence, and unknown-token behavior explicit and
 testable.
 
-## Deterministic held-out split
+## Deterministic held-out and validation splits
 
-The split is decided per non-blank line from the raw line bytes (without the
-line ending) before any token counting:
+Splits are decided per non-blank line from the raw line bytes (without the
+line ending) before any token counting. Held-out is checked first, then
+validation, so a line matching both hashes is counted and written only as
+held-out and never enters training.
 
 1. Start `h = 14695981039346656037` (FNV-1a 64 offset basis) and prime
    `1099511628211`.
@@ -133,12 +141,21 @@ line ending) before any token counting:
    `h ^= h >> 33; h *= 0xff51afd7ed558ccd; h ^= h >> 33; h *= 0xc4ceb9fe1a85ec53; h ^= h >> 33`.
 6. The line is held out when `holdout_mod > 0` and `h % holdout_mod == 0`.
 
+Validation uses the same hash function with `--valid-salt` and `--valid-mod`.
+Validation lines are counted in `sentences_validation`, are skipped by both
+the vocabulary and n-gram counting passes, and are never tokenized for
+counting. When `--valid-out` is set, each validation non-blank line that is not
+held-out is written with a trailing LF while scanning the input, without
+buffering the whole corpus. `--valid-out` requires `--valid-mod > 0`. A
+validation split that exactly matches the held-out split modulus and salt is
+rejected. `sentences_train` excludes both held-out and validation lines.
+
 Held-out lines are counted in `sentences_heldout`, are skipped by both the
 vocabulary and n-gram counting passes, and are never tokenized for counting.
 When `--holdout-out` is set, each held-out non-blank line is written with a
 trailing LF while scanning the input, without buffering the whole corpus.
-`--holdout-out` requires `--holdout-mod > 0`. Held-out counts and the split
-configuration are recorded in metadata.
+`--holdout-out` requires `--holdout-mod > 0`. Held-out and validation counts
+and split configuration are recorded in metadata.
 
 ## Generation and pruning
 
@@ -258,15 +275,18 @@ letters, digits, `.`, `_`, or `-`, must not duplicate another key, and must not
 use a reserved key.
 
 The generator writes these reserved keys, with unsigned integers in decimal:
-`format` (`BKLM1`), `lang` (`ru` or `en`), `tokenizer` (`bklm-tokenize-v1`),
+`format` (`BKLM1` or `BKLM2`), `lang` (`ru` or `en`), `tokenizer` (`bklm-tokenize-v1`),
 `normalizer` (`lowercase-internal-connectors-fold-e-ru`), `quantization`
-(`cost_q16_log2_q10_backoff_q8`), `bos_token` (`<s>`), `eos_token` (`</s>`),
+(`cost_q16_log2_q10_backoff_q8` for v1, `cost_q8_scale64_backoff_q8_unigram_q8_scale128_v2`
+for v2), `bos_token` (`<s>`), `eos_token` (`</s>`),
 `unk_token` (`<unk>`), `context_policy` (`bos-eos-unk-v1`), `yo_policy`
 (`fold-e` for `ru`, `keep` otherwise), `flags_policy` (`case+yo-v1`),
 `vocab_limit`, `vocab_count` (real words only), `top_k_bigram`,
 `top_k_trigram`, `heldout_mod`, `heldout_salt`, `heldout_path` (empty when
-absent), `sentences_total`, `sentences_train`, `sentences_heldout`,
-`tokens_train`, `tokens_vocab` (sum of retained real word counts),
+absent), `validation_mod`, `validation_salt`, `validation_path` (empty when
+absent; the four validation metadata keys are emitted only when a validation
+split is configured), `sentences_total`, `sentences_train`, `sentences_heldout`,
+`sentences_validation` (when validation is configured), `tokens_train`, `tokens_vocab` (sum of retained real word counts),
 `bigram_rows`, `bigram_entries`, `trigram_rows`, `trigram_entries`,
 `max_vocab_candidates`, `max_bigram_entries`, `max_trigram_entries`,
 `max_bytes`, and `prune_policy` (`deterministic-half-v1`).
@@ -376,6 +396,77 @@ use the same absolute first word id, positive later deltas, ascending word
 ids, and cost encoding as the bigram table. `backoff_q8` is the row backoff
 weight for backing off to the bigram table.
 
+### BKLM v2 packed layout
+
+BKLM v2 keeps the v1 header shape, five-section directory, metadata table,
+front-coded vocabulary section, row ordering, word delta encoding and
+backoff semantics, but packs the numeric sections more tightly. The header
+version is `2` and flags are still `1` (`HAS_META`); metadata `format` is
+`BKLM2` and `quantization` is
+`cost_q8_scale64_backoff_q8_unigram_q8_scale128_v2`.
+
+Bit streams are little-endian bits inside bytes (low bit first). Unused high
+bits of the final byte of every bit stream must be zero. A row count or packed
+value is never zero-extended with overlong bytes; counts are stored as
+`continuation_count - 1` in the section's `count_bits` width, and
+`count_bits` is `1` when every row has one continuation.
+
+Unigram section v2 (section id 3):
+
+```text
+varint unigram_count            (must equal vocab_count + 3)
+repeat unigram_count:
+  u8 cost_u8                    (255 = cost_q16 65535 sentinel; otherwise cost/128, rounded)
+  u8 backoff_q8
+ceil(unigram_count * 2 / 8) bytes packed flags (2 bits per id, 0..3)
+```
+
+`cost_q16 = cost_u8 * 128` except sentinel `255 -> 65535`; values at least
+`254 * 128` clamp to `254`. Special ids have zero flags. This keeps the
+maximum observed unigram costs (about 21,312 q16) within one byte at 0.125-bit
+precision.
+
+Bigram section v2 (section id 4):
+
+```text
+varint row_count
+u8 count_bits                   (1..8; encodes continuation_count - 1)
+ceil(total_ids / 8) bytes       dense context presence bitmap (bit ctx = row exists)
+ceil(row_count * count_bits / 8) bytes packed counts
+repeat rows in ascending context:
+  repeat continuation_count:
+    varint word_delta           (first absolute, later positive delta)
+    u8 cost_u8                  (cost_q16 / 64, rounded; 0..255 -> 0..16320)
+```
+
+The decoder derives contexts from set bits in the bitmap in ascending order,
+so no context deltas are stored. Bitmap popcount must equal `row_count`.
+
+Trigram section v2 (section id 5):
+
+```text
+varint row_count
+u8 count_bits                   (1..8; encodes continuation_count - 1)
+row_count bytes backoff_q8
+ceil(row_count * count_bits / 8) bytes packed counts
+repeat rows in ascending packed context key:
+  row context:
+    first row:  varint w1, varint w2
+    later row:  varint tag
+                tag == 0: varint w1_delta (>0), varint w2 (absolute)
+                tag > 0:  same w1 as previous row, w2 = prev_w2 + tag
+  repeat continuation_count:
+    varint word_delta
+    u8 cost_u8
+```
+
+The split context encoding avoids 64-bit packed-key deltas when a row changes
+`w1`, while same-`w1` rows store only the positive `w2` delta. Row keys must
+be strictly ascending and both ids must be below `total_ids`. Cost bytes use
+the same scale-64 rounding as bigrams. Backoff remains a full 8-bit q8 value
+in this version; 4-bit log quantization is a separate future experiment, not
+part of BKLM v2.
+
 ### Quantization and backoff
 
 For a count `c` and denominator `total`:
@@ -418,8 +509,10 @@ are described in [context-lm-runtime.md](context-lm-runtime.md).
 The current committed RU/EN models, their sizes and SHA-256 hashes are listed
 in [q6-public-data.md](q6-public-data.md).
 The decoder rejects malformed files and returns no model; consumers check
-metadata values such as `format` and `lang` before use. BKLM v1 does not
-persist learned updates and does not define 4-grams.
+metadata values such as `format` and `lang` before use. Runtime loading accepts
+both header versions: v1 and v2 decode to the same `BkLmModel` scoring
+structure. BKLM v1 and v2 do not persist learned updates and do not define
+4-grams.
 
 ### Empty model behavior
 
@@ -457,6 +550,13 @@ when any of these hold:
   ascending, or contain a word id outside total ids, backoff byte is missing,
   or continuations fail the same checks as bigrams.
 - Any payload bytes remain after the trigram table or outside section bounds.
+- v2 only: a count-width byte is outside `1..8`, a padding bit in a bitmap or
+  packed-count stream is set, bitmap popcount differs from `row_count`,
+  unigram flags reserve bits or set special-id flags, a split-context tag is
+  inconsistent with strict key ordering, a word id or continuation count is
+  out of range, or any section does not end exactly at its directory boundary.
+  A v1 header payload presented with version 2 is rejected as malformed rather
+  than misdecoded.
 
 The reference decoder checks structural invariants, section boundaries, and
 the checksum. Required metadata keys are written by the generator; small test

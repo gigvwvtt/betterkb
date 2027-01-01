@@ -9,12 +9,16 @@ fn gen_ngrams_usage() -> str {
     s.push("Build a deterministic BKLM v1 context language model from UTF-8 text,\n")
     s.push("one sentence per line. No network access.\n\n")
     s.push("Options:\n")
+    s.push("  --format-version N          BKLM format version 1 or 2 (default 1)\n")
     s.push("  --vocab-size N              vocabulary cap (default ${kb.context_lm.DEFAULT_VOCAB_SIZE})\n")
     s.push("  --top-k-bigram N            bigram continuations per context (default ${kb.context_lm.DEFAULT_TOP_K_BIGRAM})\n")
     s.push("  --top-k-trigram N           trigram continuations per context (default ${kb.context_lm.DEFAULT_TOP_K_TRIGRAM})\n")
     s.push("  --holdout-mod N             stable hash held-out split modulus (0 = off)\n")
     s.push("  --holdout-salt TEXT         salt included in the sentence hash\n")
     s.push("  --holdout-out FILE          write held-out source lines to FILE\n")
+    s.push("  --valid-mod N               stable hash validation split modulus (0 = off)\n")
+    s.push("  --valid-salt TEXT           salt included in the validation sentence hash\n")
+    s.push("  --valid-out FILE            write validation source lines to FILE\n")
     s.push("  --max-vocab-candidates N    bounded unigram candidate cap (0 = auto)\n")
     s.push("  --max-bigram-entries N      bounded bigram entry cap (0 = auto)\n")
     s.push("  --max-trigram-entries N     bounded trigram entry cap (0 = auto)\n")
@@ -46,12 +50,16 @@ pub fn cmd_gen_ngrams(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Stdio, s
     let input = ""
     let output = ""
     let lang = ""
+    let format_version: u64 = 1
     let vocab_size = kb.context_lm.DEFAULT_VOCAB_SIZE
     let top_k_bigram = kb.context_lm.DEFAULT_TOP_K_BIGRAM
     let top_k_trigram = kb.context_lm.DEFAULT_TOP_K_TRIGRAM
     let holdout_mod: u64 = 0
     let holdout_salt = ""
     let holdout_out = ""
+    let valid_mod: u64 = 0
+    let valid_salt = ""
+    let valid_out = ""
     let max_vocab_candidates: u64 = 0
     let max_bigram_entries: u64 = 0
     let max_trigram_entries: u64 = 0
@@ -77,6 +85,9 @@ pub fn cmd_gen_ngrams(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Stdio, s
         } else if flag == "--lang" {
             lang = kb.text.lower(args[i + 1].clone())
             i += 2
+        } else if flag == "--format-version" {
+            format_version = match gen_parse_u64_flag(args, i, flag.clone()) { .Some(v) => v, .None => { return 2 } }
+            i += 2
         } else if flag == "--vocab-size" {
             vocab_size = match gen_parse_u64_flag(args, i, flag.clone()) { .Some(v) => v, .None => { return 2 } }
             i += 2
@@ -94,6 +105,15 @@ pub fn cmd_gen_ngrams(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Stdio, s
             i += 2
         } else if flag == "--holdout-out" {
             holdout_out = args[i + 1].clone()
+            i += 2
+        } else if flag == "--valid-mod" {
+            valid_mod = match gen_parse_u64_flag(args, i, flag.clone()) { .Some(v) => v, .None => { return 2 } }
+            i += 2
+        } else if flag == "--valid-salt" {
+            valid_salt = args[i + 1].clone()
+            i += 2
+        } else if flag == "--valid-out" {
+            valid_out = args[i + 1].clone()
             i += 2
         } else if flag == "--max-vocab-candidates" {
             max_vocab_candidates = match gen_parse_u64_flag(args, i, flag.clone()) { .Some(v) => v, .None => { return 2 } }
@@ -129,12 +149,16 @@ pub fn cmd_gen_ngrams(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Stdio, s
     }
     let cfg = kb.context_lm.GenerateConfig {
         lang: lang.clone(),
+        format_version: format_version,
         vocab_size: vocab_size,
         top_k_bigram: top_k_bigram,
         top_k_trigram: top_k_trigram,
         holdout_mod: holdout_mod,
         holdout_salt: holdout_salt,
         holdout_out: if holdout_out.is_empty() { .None } else { .Some(holdout_out) },
+        valid_mod: valid_mod,
+        valid_salt: valid_salt,
+        valid_out: if valid_out.is_empty() { .None } else { .Some(valid_out) },
         max_vocab_candidates: max_vocab_candidates,
         max_bigram_entries: max_bigram_entries,
         max_trigram_entries: max_trigram_entries,
@@ -165,11 +189,14 @@ pub fn cmd_gen_ngrams(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Stdio, s
     report.push("output: ${output}\n")
     report.push("bytes: ${summary.output_bytes}\n")
     report.push("lang: ${lang}\n")
+    report.push("format_version: ${format_version}\n")
     report.push("vocab_count: ${summary.vocab_count}\n")
     report.push("sentences_total: ${summary.sentences_total}\n")
     report.push("sentences_train: ${summary.sentences_train}\n")
     report.push("sentences_heldout: ${summary.sentences_heldout}\n")
+    report.push("sentences_validation: ${summary.sentences_validation}\n")
     report.push("heldout_written: ${summary.heldout_written}\n")
+    report.push("valid_written: ${summary.valid_written}\n")
     report.push("tokens_train: ${summary.tokens_train}\n")
     report.push("tokens_vocab: ${summary.tokens_vocab}\n")
     report.push("bigram_rows: ${summary.bigram_rows}\n")

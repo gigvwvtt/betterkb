@@ -25,7 +25,7 @@ betterkb и данные с разрешительными лицензиями.
 |---|---|
 | [public-data-pack.md](public-data-pack.md) | Состав `data/public/`, источники, лицензии, генерация и проверка |
 | [q6-public-data.md](q6-public-data.md) | Закоммиченные модели Q6: размеры, SHA-256, источник, лицензия и атрибуция |
-| [context-lm-format.md](context-lm-format.md) | Токенизация, train/held-out split, подсчёт, прунинг, квантизация, backoff и формат BKLM v1 |
+| [context-lm-format.md](context-lm-format.md) | Токенизация, train/held-out/validation split, подсчёт, прунинг, квантизация, backoff и формат BKLM v1/v2 |
 | [context-lm-runtime.md](context-lm-runtime.md) | Загрузка моделей, скоринг, интеграция с next-word, флаг `context_model` и диагностика |
 | [context-lm-data.md](context-lm-data.md) | Ручной пайплайн подготовки корпуса Tatoeba и обязательства атрибуции |
 | [clean-room.md](clean-room.md) | Политика чистых лицензий, allowlist, атрибуция, проверки и правила добавления данных |

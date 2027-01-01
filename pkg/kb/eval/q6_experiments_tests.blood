@@ -1,0 +1,85 @@
+namespace kb.eval
+
+test "q6 experiment presets reproduce recorded matrix parameters" {
+    let stage_a = match q6_preset_spec("ru-stage-a") {
+        .Some(v) => v,
+        .None => { assert false; return }
+    }
+    assert stage_a.name == "ru-stage-a"
+    assert stage_a.variants.len() == 8
+    assert stage_a.variants[0].name == "split_base"
+    assert stage_a.variants[0].format_version == 1u64
+    assert stage_a.variants[0].vocab_size == 50000u64
+    assert stage_a.variants[0].top_k_bigram == 6u64
+    assert stage_a.variants[0].top_k_trigram == 4u64
+    assert stage_a.variants[0].max_bigram_entries == 1200000u64
+    assert stage_a.variants[0].max_trigram_entries == 1600000u64
+    assert stage_a.variants[1].name == "cap_bigram_2m"
+    assert stage_a.variants[1].max_bigram_entries == 2400000u64
+    assert stage_a.variants[2].name == "cap_trigram_1m"
+    assert stage_a.variants[2].max_trigram_entries == 1000000u64
+    assert stage_a.variants[7].name == "vocab40_b10t4"
+    assert stage_a.variants[7].vocab_size == 40000u64
+
+    let v2 = match q6_preset_spec("ru-v2") {
+        .Some(v) => v,
+        .None => { assert false; return }
+    }
+    assert v2.variants.len() == 7
+    assert v2.variants[0].name == "v1_base" && v2.variants[0].format_version == 1u64
+    assert v2.variants[1].name == "v2_base" && v2.variants[1].format_version == 2u64
+    assert v2.variants[4].name == "v2_bigram10_trigram6"
+    assert v2.variants[4].top_k_bigram == 10u64 && v2.variants[4].top_k_trigram == 6u64
+    assert v2.variants[6].name == "v2_vocab40_b10t4"
+    assert v2.variants[6].vocab_size == 40000u64
+
+    let tune = match q6_preset_spec("ru-v2-tune") {
+        .Some(v) => v,
+        .None => { assert false; return }
+    }
+    assert tune.variants.len() == 7
+    assert tune.variants[4].name == "v2_b10t10"
+    assert tune.variants[6].name == "v2_vocab60_b10t6"
+    assert tune.variants[6].vocab_size == 60000u64
+
+    let tune2 = match q6_preset_spec("ru-v2-tune2") {
+        .Some(v) => v,
+        .None => { assert false; return }
+    }
+    assert tune2.variants.len() == 5
+    assert tune2.variants[3].name == "v2_b14t14"
+    assert tune2.variants[3].top_k_bigram == 14u64 && tune2.variants[3].top_k_trigram == 14u64
+    assert q6_preset_spec("unknown-mode") is .None
+}
+
+test "q6 grid parsing expands deterministically and rejects bad specs" {
+    let text = "# comment\nname=tiny\nformat=1,2\nvocab=100,200\nbigram=3\ntrigram=2\ncap_bigram=900\ncap_trigram=700\n"
+    let grid = match parse_q6_grid_spec(text) {
+        .Some(v) => v,
+        .None => { assert false; return }
+    }
+    assert grid.name == "tiny"
+    let spec = match expand_q6_grid_spec(grid) {
+        .Some(v) => v,
+        .None => { assert false; return }
+    }
+    assert spec.name == "tiny"
+    assert spec.variants.len() == 4
+    assert spec.variants[0].name == "tiny_f1_v100_b3_t2_cb900_ct700"
+    assert spec.variants[1].name == "tiny_f1_v200_b3_t2_cb900_ct700"
+    assert spec.variants[2].name == "tiny_f2_v100_b3_t2_cb900_ct700"
+    assert spec.variants[3].name == "tiny_f2_v200_b3_t2_cb900_ct700"
+    assert spec.variants[3].format_version == 2u64
+    assert spec.variants[3].vocab_size == 200u64
+
+    assert parse_q6_grid_spec("badline") is .None
+    assert parse_q6_grid_spec("unknown=1") is .None
+    assert parse_q6_grid_spec("vocab=1,x") is .None
+    assert parse_q6_grid_spec("vocab=") is .None
+    let too_many = "format=1,2\nvocab=1,2,3,4,5,6,7,8\nbigram=1,2,3,4,5,6,7,8,9\ntrigram=1,2\ncap_bigram=1\ncap_trigram=1\n"
+    let grid_big = match parse_q6_grid_spec(too_many) {
+        .Some(v) => v,
+        .None => { assert false; return }
+    }
+    assert expand_q6_grid_spec(grid_big) is .None
+}

@@ -12,11 +12,11 @@ on:
       ru_top_k_bigram:
         description: "Russian bigram continuations per context"
         type: string
-        default: "6"
+        default: "14"
       ru_top_k_trigram:
         description: "Russian trigram continuations per context"
         type: string
-        default: "4"
+        default: "14"
       en_vocab_size:
         description: "English BKLM real vocabulary cap"
         type: string
@@ -41,6 +41,18 @@ on:
         description: "Hard per-model byte guard (0 disables)"
         type: string
         default: "6291456"
+      experiment:
+        description: "Experiment mode: none or a q6-experiments preset"
+        type: string
+        default: "none"
+      experiment_sample_mod:
+        description: "Experiment eval sampling modulus"
+        type: string
+        default: "10"
+      experiment_limit:
+        description: "Experiment eval suggestion limit"
+        type: string
+        default: "10"
 
 permissions: {}
 
@@ -50,6 +62,7 @@ concurrency:
 
 jobs:
   generate:
+    if: inputs.experiment == 'none'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -66,6 +79,8 @@ jobs:
       MAX_BIGRAM_ENTRIES: ${{ inputs.max_bigram_entries }}
       MAX_TRIGRAM_ENTRIES: ${{ inputs.max_trigram_entries }}
       MAX_BYTES: ${{ inputs.max_bytes }}
+      RU_FORMAT_VERSION: "2"
+      EN_FORMAT_VERSION: "1"
     steps:
       - uses: actions/checkout@v7
 
@@ -115,7 +130,7 @@ jobs:
           snapshot=$(awk -F '\t' '$1 == "snapshot" { print $2; exit }' pkg/kb/corpus_prep/tatoeba.lock)
           lock_sha=$(sha256sum pkg/kb/corpus_prep/tatoeba.lock | awk '{ print $1 }')
           echo "source= Tatoeba snapshot=${snapshot} lock_sha256=${lock_sha}"
-          echo "config= ru_vocab_size=${RU_VOCAB_SIZE} ru_top_k_bigram=${RU_TOP_K_BIGRAM} ru_top_k_trigram=${RU_TOP_K_TRIGRAM} en_vocab_size=${EN_VOCAB_SIZE} en_top_k_bigram=${EN_TOP_K_BIGRAM} en_top_k_trigram=${EN_TOP_K_TRIGRAM} holdout_mod=${HOLDOUT_MOD} holdout_salt=${HOLDOUT_SALT} max_bigram_entries=${MAX_BIGRAM_ENTRIES} max_trigram_entries=${MAX_TRIGRAM_ENTRIES} max_bytes=${MAX_BYTES}"
+          echo "config= ru_vocab_size=${RU_VOCAB_SIZE} ru_top_k_bigram=${RU_TOP_K_BIGRAM} ru_top_k_trigram=${RU_TOP_K_TRIGRAM} en_vocab_size=${EN_VOCAB_SIZE} en_top_k_bigram=${EN_TOP_K_BIGRAM} en_top_k_trigram=${EN_TOP_K_TRIGRAM} ru_format_version=${RU_FORMAT_VERSION} en_format_version=${EN_FORMAT_VERSION} holdout_mod=${HOLDOUT_MOD} holdout_salt=${HOLDOUT_SALT} max_bigram_entries=${MAX_BIGRAM_ENTRIES} max_trigram_entries=${MAX_TRIGRAM_ENTRIES} max_bytes=${MAX_BYTES}"
           echo "license= CC-BY-2.0-FR attribution=data/licenses/Tatoeba-CC-BY-2.0-FR.txt"
 
       - name: Fetch and prepare pinned Tatoeba RU/EN
@@ -168,15 +183,18 @@ jobs:
               vocab="$RU_VOCAB_SIZE"
               bigram="$RU_TOP_K_BIGRAM"
               trigram="$RU_TOP_K_TRIGRAM"
+              fmt="$RU_FORMAT_VERSION"
             else
               vocab="$EN_VOCAB_SIZE"
               bigram="$EN_TOP_K_BIGRAM"
               trigram="$EN_TOP_K_TRIGRAM"
+              fmt="$EN_FORMAT_VERSION"
             fi
             ./build/betterkb gen-ngrams \
               --input "build/q6/${lang}/sentences.txt" \
               --lang "$lang" \
               --out "build/q6/${lang}/q6_${lang}.bin" \
+              --format-version "$fmt" \
               --vocab-size "$vocab" \
               --top-k-bigram "$bigram" \
               --top-k-trigram "$trigram" \
@@ -262,6 +280,8 @@ jobs:
             --arg en_vocab_size "$EN_VOCAB_SIZE" \
             --arg en_top_k_bigram "$EN_TOP_K_BIGRAM" \
             --arg en_top_k_trigram "$EN_TOP_K_TRIGRAM" \
+            --arg ru_format_version "$RU_FORMAT_VERSION" \
+            --arg en_format_version "$EN_FORMAT_VERSION" \
             --arg holdout_mod "$HOLDOUT_MOD" \
             --arg holdout_salt "$HOLDOUT_SALT" \
             --arg max_bigram_entries "$MAX_BIGRAM_ENTRIES" \
@@ -292,7 +312,7 @@ jobs:
             '$ARGS.named as $a | {
               pack: "betterkb-q6-public-data",
               version: 1,
-              format: "BKLM v1",
+              format: "BKLM v1/v2",
               generated_by: ".github/workflows/q6-data.yml",
               generated_for: "betterkb",
               public_sources_only: true,
@@ -306,7 +326,7 @@ jobs:
                 source_page: "https://tatoeba.org/en/downloads",
                 attribution_files: ["attribution-ru.txt", "attribution-en.txt"],
                 attribution_policy: "Each attribution-<lang>.txt file starts with three # notice lines, then lists the sorted unique Tatoeba sentence-author usernames for that language in UTF-8 byte order. The \\N placeholder for unknown or deleted owners is excluded and counted in outputs.<lang>.unknown_author_sentences. The full per-sentence sentence_id<TAB>username mapping stays in the workflow artifact q6-eval-data and is not committed.",
-                changes: "prepare-corpus filtered to target-language rows with valid ascending IDs, non-empty authors, and non-empty control-free text; sentence text is otherwise verbatim. gen-ngrams tokenized sentences (Unicode lowercase, RU yo-to-e folding), counted unigrams/bigrams/trigrams, applied deterministic pruning and top-K truncation, held out every 20th line by salted hash, and encoded a pruned BKLM v1 model. No raw corpus text or held-out sentences are committed."
+                changes: "prepare-corpus filtered to target-language rows with valid ascending IDs, non-empty authors, and non-empty control-free text; sentence text is otherwise verbatim. gen-ngrams tokenized sentences (Unicode lowercase, RU yo-to-e folding), counted unigrams/bigrams/trigrams, applied deterministic pruning and top-K truncation, held out every 20th line by salted hash, and encoded pruned BKLM models using generator.config.<lang>.format_version (BKLM v1 or v2 packed format). No raw corpus text or held-out sentences are committed."
               },
               source: {
                 corpus: "Tatoeba",
@@ -351,11 +371,13 @@ jobs:
                 cli: "betterkb gen-ngrams",
                 config: {
                   ru: {
+                    format_version: ($a.ru_format_version | tonumber),
                     vocab_size: ($a.ru_vocab_size | tonumber),
                     top_k_bigram: ($a.ru_top_k_bigram | tonumber),
                     top_k_trigram: ($a.ru_top_k_trigram | tonumber)
                   },
                   en: {
+                    format_version: ($a.en_format_version | tonumber),
                     vocab_size: ($a.en_vocab_size | tonumber),
                     top_k_bigram: ($a.en_top_k_bigram | tonumber),
                     top_k_trigram: ($a.en_top_k_trigram | tonumber)
@@ -396,8 +418,8 @@ jobs:
                 pipeline_commands: [
                   "tools/fetch_tatoeba.sh --lang ru --out build/q6/ru/sentences.txt --attribution build/q6/ru/attribution.tsv --meta build/q6/ru/meta.json --betterkb ./build/betterkb",
                   "tools/fetch_tatoeba.sh --lang en --out build/q6/en/sentences.txt --attribution build/q6/en/attribution.tsv --meta build/q6/en/meta.json --betterkb ./build/betterkb",
-                  "./build/betterkb gen-ngrams --input build/q6/ru/sentences.txt --lang ru --out build/q6/ru/q6_ru.bin --vocab-size \($a.ru_vocab_size) --top-k-bigram \($a.ru_top_k_bigram) --top-k-trigram \($a.ru_top_k_trigram) --holdout-mod \($a.holdout_mod) --holdout-salt \($a.holdout_salt) --holdout-out build/q6/ru/heldout-ru.txt --max-bigram-entries \($a.max_bigram_entries) --max-trigram-entries \($a.max_trigram_entries) --max-bytes \($a.max_bytes) --meta corpus=Tatoeba --meta source_snapshot=\($snapshot) --meta source_lock_sha256=\($lock_sha) --meta source_license=CC-BY-2.0-FR --meta attribution_url=https://tatoeba.org",
-                  "./build/betterkb gen-ngrams --input build/q6/en/sentences.txt --lang en --out build/q6/en/q6_en.bin --vocab-size \($a.en_vocab_size) --top-k-bigram \($a.en_top_k_bigram) --top-k-trigram \($a.en_top_k_trigram) --holdout-mod \($a.holdout_mod) --holdout-salt \($a.holdout_salt) --holdout-out build/q6/en/heldout-en.txt --max-bigram-entries \($a.max_bigram_entries) --max-trigram-entries \($a.max_trigram_entries) --max-bytes \($a.max_bytes) --meta corpus=Tatoeba --meta source_snapshot=\($snapshot) --meta source_lock_sha256=\($lock_sha) --meta source_license=CC-BY-2.0-FR --meta attribution_url=https://tatoeba.org"
+                  "./build/betterkb gen-ngrams --input build/q6/ru/sentences.txt --lang ru --out build/q6/ru/q6_ru.bin --format-version \($a.ru_format_version) --vocab-size \($a.ru_vocab_size) --top-k-bigram \($a.ru_top_k_bigram) --top-k-trigram \($a.ru_top_k_trigram) --holdout-mod \($a.holdout_mod) --holdout-salt \($a.holdout_salt) --holdout-out build/q6/ru/heldout-ru.txt --max-bigram-entries \($a.max_bigram_entries) --max-trigram-entries \($a.max_trigram_entries) --max-bytes \($a.max_bytes) --meta corpus=Tatoeba --meta source_snapshot=\($snapshot) --meta source_lock_sha256=\($lock_sha) --meta source_license=CC-BY-2.0-FR --meta attribution_url=https://tatoeba.org",
+                  "./build/betterkb gen-ngrams --input build/q6/en/sentences.txt --lang en --out build/q6/en/q6_en.bin --format-version \($a.en_format_version) --vocab-size \($a.en_vocab_size) --top-k-bigram \($a.en_top_k_bigram) --top-k-trigram \($a.en_top_k_trigram) --holdout-mod \($a.holdout_mod) --holdout-salt \($a.holdout_salt) --holdout-out build/q6/en/heldout-en.txt --max-bigram-entries \($a.max_bigram_entries) --max-trigram-entries \($a.max_trigram_entries) --max-bytes \($a.max_bytes) --meta corpus=Tatoeba --meta source_snapshot=\($snapshot) --meta source_lock_sha256=\($lock_sha) --meta source_license=CC-BY-2.0-FR --meta attribution_url=https://tatoeba.org"
                 ]
               },
               outputs: {
@@ -489,3 +511,66 @@ jobs:
             build/q6/en/eval-report.txt
             build/q6/ru/meta.json
             build/q6/en/meta.json
+
+  ru_experiments:
+    if: inputs.experiment != 'none'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      EXPERIMENT: ${{ inputs.experiment }}
+      SAMPLE_MOD: ${{ inputs.experiment_sample_mod }}
+      LIMIT: ${{ inputs.experiment_limit }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Clang
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang
+
+      - name: Setup Blood
+        uses: ./.github/actions/setup-blood
+
+      - name: Build CLI
+        run: |
+          set -euo pipefail
+          mkdir -p build/q6/ru
+          (cd app/betterkb && blood build -o ../../build/betterkb)
+
+      - name: Fetch and prepare pinned Tatoeba RU
+        run: |
+          set -euo pipefail
+          tools/fetch_tatoeba.sh --lang ru \
+            --out build/q6/ru/sentences.txt \
+            --attribution build/q6/ru/attribution.tsv \
+            --meta build/q6/ru/meta.json \
+            --betterkb ./build/betterkb
+
+      - name: Run Q6 experiments
+        run: |
+          set -euo pipefail
+          ./build/betterkb q6-experiments \
+            --mode "$EXPERIMENT" \
+            --input build/q6/ru/sentences.txt \
+            --out-dir build/q6/exp \
+            --sample-mod "$SAMPLE_MOD" \
+            --limit "$LIMIT" \
+            --baseline-model data/public/q6/q6_ru.bin \
+            --meta corpus=Tatoeba \
+            --meta source_license=CC-BY-2.0-FR \
+            --meta attribution_url=https://tatoeba.org
+
+      - name: Publish experiment summary
+        run: cat build/q6/exp/summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload experiment summary
+        uses: actions/upload-artifact@v7
+        with:
+          name: q6-experiment-summary
+          path: |
+            build/q6/exp/summary.txt
+            build/q6/exp/summary.md
+          retention-days: 14
+          if-no-files-found: error

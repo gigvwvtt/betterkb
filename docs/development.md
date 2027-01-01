@@ -15,7 +15,7 @@ betterkb/
 │  └─ android/                # Gradle-проект, Java-слой, JNI-мост (jni/betterkb_jni.c)
 ├─ data/
 │  ├─ public/                 # публичный пак: manifest, частоты, таблицы, лицензии
-│  ├─ public/q6/              # модели BKLM v1 RU/EN, manifest и атрибуция
+│  ├─ public/q6/              # модели BKLM RU (v2) / EN (v1), manifest и атрибуция
 │  ├─ open_morphology/        # морфология: правила, BKMS-фильтры, manifest, лицензии
 │  ├─ fonts/, licenses/, themes.tsv, chameleon.tsv
 ├─ tools/                     # публичные генераторы, e2e, бенчмарки, CI-скрипты

@@ -14,7 +14,7 @@ Backend состоит из трёх Blood-пакетов workspace: `pkg/kb` (�
 | `app/betterkb/main.blood` | Разбор глобальных опций `--log`, `--log-file`, `--data` (флаг пропускается, каталог задаёт `BETTERKB_DATA`), help, version, features, privacy, REPL и вызов `dispatch_command`. |
 | `app/betterkb/cli/commands.blood` | Диспетчер команд: `dict`, `suggest`, `next`, `swipe`, `autocorrect`, `emoji`, `themes`, `fonts`, `languages`, `layout`, `bench`, `bench-interaction`, `eval`, `prepare-corpus`, `gen-ngrams`, `check-public-assets`, `gen-public-pack`. |
 | `app/betterkb/cli/public_pack_commands.blood` | `check-public-assets --verify` и `gen-public-pack --sources-dir`. |
-| `app/betterkb/cli/gen_ngrams_commands.blood` | Сборка BKLM v1 модели из подготовленного текста. |
+| `app/betterkb/cli/gen_ngrams_commands.blood` | Сборка BKLM v1/v2 модели из подготовленного текста. |
 | `app/betterkb/cli/prepare_corpus_commands.blood` | Потоковая подготовка TSV Tatoeba, атрибуции и метаданных. |
 | `app/betterkb-mobile/mobile.blood` | `Engine` с `Keyboard` и последним `ui_text` для дельты. |
 | `app/betterkb-mobile/ffi/*.blood` | Экспорты `@export("bkb_*")`: lifecycle, input, candidates, dictionary, controls, io, logging. |
@@ -86,7 +86,7 @@ pkg/kb/
 
 ### Контекстная модель
 
-`pkg/kb/context_lm` реализует контракт BKLM v1: токенизацию, канонические
+`pkg/kb/context_lm` реализует контракт BKLM v1/v2: токенизацию, канонические
 ключи, детерминированный held-out split, подсчёт униграмм, биграмм и триграмм,
 прунинг, квантизацию и бинарный формат. Runtime загружает `q6_ru.bin` и
 `q6_en.bin` из каталога данных, проверяет заголовок, метаданные и CRC-32 и

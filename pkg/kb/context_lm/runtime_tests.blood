@@ -98,7 +98,7 @@ test "q6 runtime loader classifies missing malformed checksum and unsupported fi
         assert load_bytes_checked(bad_magic, "en").status == .Malformed
 
         let bad_version = bytes.clone()
-        bad_version[4] = 2u8
+        bad_version[4] = 9u8
         assert load_bytes_checked(bad_version, "en").status == .Unsupported
 
         let bad_flags = bytes.clone()

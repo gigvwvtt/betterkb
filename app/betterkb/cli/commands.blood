@@ -15,6 +15,9 @@ fn dispatch_command(cmd: str, args: Vec<str>, mut_i: u64, cfg: kb.logging.Config
     if cmd == "gen-ngrams" {
         return cmd_gen_ngrams(args, mut_i)?
     }
+    if cmd == "q6-experiments" {
+        return cmd_q6_experiments(args, mut_i)?
+    }
     if cmd == "dict" {
         return cmd_dict(args, mut_i)?
     }
