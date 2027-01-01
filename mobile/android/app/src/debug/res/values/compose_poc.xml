@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="compose_poc_window_background">#111827</color>
+    <style name="compose_poc_Theme" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="android:windowBackground">@color/compose_poc_window_background</item>
+    </style>
+
+    <string name="compose_poc_label">betterkb Compose</string>
+    <string name="compose_poc_title">Compose PoC</string>
+    <string name="compose_poc_subtitle">Jetpack Compose + Material3 settings surface</string>
+    <string name="compose_poc_preview_title">Live keyboard preview</string>
+    <string name="compose_poc_preview_empty">Layout is not available yet</string>
+    <string name="compose_poc_themes_title">Themes</string>
+    <string name="compose_poc_theme_all">All themes</string>
+    <string name="compose_poc_theme_sheet_title">Choose a theme</string>
+    <string name="compose_poc_theme_sheet_hint">Colors, keyboard preview and controls update from the real theme catalog.</string>
+    <string name="compose_poc_language_title">Language</string>
+    <string name="compose_poc_presets_title">Tuning preset</string>
+    <string name="compose_poc_preset_custom">Custom profile</string>
+    <string name="compose_poc_stats">%1$d settings · %2$d themes</string>
+    <string name="compose_poc_search_clear">Clear search</string>
+    <string name="compose_poc_no_results">Nothing matches “%1$s”</string>
+    <string name="compose_poc_reset_title">Reset tuning settings?</string>
+    <string name="compose_poc_reset_message">Gestures, typing, suggestions and autocorrect return to app defaults. Theme, layout and dictionary stay unchanged.</string>
+    <string name="compose_poc_reset">Reset</string>
+    <string name="compose_poc_cancel">Cancel</string>
+    <string name="compose_poc_loading">Loading engine…</string>
+    <string name="compose_poc_engine_error">Engine is unavailable</string>
+    <string name="compose_poc_theme_applied">Theme: %1$s</string>
+    <string name="compose_poc_theme_selected">Selected</string>
+    <string name="compose_poc_boxed_keys_summary">Draw a border around every keycap</string>
+    <string name="compose_poc_keyboard_size_summary">Scale the keyboard percent from XXS to XXL</string>
+    <string name="compose_poc_setting_failed">Not applied: %1$s</string>
+</resources>

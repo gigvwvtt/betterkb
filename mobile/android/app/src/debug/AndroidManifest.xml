@@ -29,6 +29,18 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Debug-only Compose migration PoC; separate launcher icon and no release code. -->
+        <activity
+            android:name=".composepoc.ComposePocActivity"
+            android:exported="true"
+            android:label="@string/compose_poc_label"
+            android:theme="@style/compose_poc_Theme"
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
         <!-- Debug-only test playground used by tools/android_e2e.py. It has no
              launcher entry; release builds do not include it. -->
         <activity

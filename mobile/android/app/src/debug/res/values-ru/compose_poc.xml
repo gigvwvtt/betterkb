@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="compose_poc_label">betterkb Compose</string>
+    <string name="compose_poc_title">Compose PoC</string>
+    <string name="compose_poc_subtitle">Экран настроек на Jetpack Compose + Material3</string>
+    <string name="compose_poc_preview_title">Живое превью клавиатуры</string>
+    <string name="compose_poc_preview_empty">Раскладка ещё не загружена</string>
+    <string name="compose_poc_themes_title">Темы</string>
+    <string name="compose_poc_theme_all">Все темы</string>
+    <string name="compose_poc_theme_sheet_title">Выбор темы</string>
+    <string name="compose_poc_theme_sheet_hint">Цвета, превью клавиатуры и элементы управления берутся из настоящего каталога тем.</string>
+    <string name="compose_poc_language_title">Язык</string>
+    <string name="compose_poc_presets_title">Профиль тюнинга</string>
+    <string name="compose_poc_preset_custom">Свой профиль</string>
+    <string name="compose_poc_stats">%1$d настроек · %2$d тем</string>
+    <string name="compose_poc_search_clear">Очистить поиск</string>
+    <string name="compose_poc_no_results">Ничего не найдено: «%1$s»</string>
+    <string name="compose_poc_reset_title">Сбросить настройки тюнинга?</string>
+    <string name="compose_poc_reset_message">Жесты, набор, подсказки и автокоррекция вернутся к значениям по умолчанию. Тема, раскладка и словарь не изменятся.</string>
+    <string name="compose_poc_reset">Сбросить</string>
+    <string name="compose_poc_cancel">Отмена</string>
+    <string name="compose_poc_loading">Загрузка движка…</string>
+    <string name="compose_poc_engine_error">Движок недоступен</string>
+    <string name="compose_poc_theme_applied">Тема: %1$s</string>
+    <string name="compose_poc_theme_selected">Выбрано</string>
+    <string name="compose_poc_boxed_keys_summary">Рисовать рамку вокруг каждой клавиши</string>
+    <string name="compose_poc_keyboard_size_summary">Масштаб клавиатуры от XXS до XXL</string>
+    <string name="compose_poc_setting_failed">Не применено: %1$s</string>
+</resources>
