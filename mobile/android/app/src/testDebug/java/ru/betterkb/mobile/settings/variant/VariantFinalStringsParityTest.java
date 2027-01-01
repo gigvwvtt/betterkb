@@ -36,8 +36,13 @@ public class VariantFinalStringsParityTest {
                     russian.get(key).trim().isEmpty());
             assertEquals("format arguments differ for " + key,
                     formatArgs(entry.getValue()), formatArgs(russian.get(key)));
+            String value = (entry.getValue() + " " + russian.get(key)).toLowerCase(
+                    java.util.Locale.ROOT);
+            assertFalse("Telegram mention remains in " + key, value.contains("telegram"));
         }
         assertTrue(english.containsKey("variant_final_home_tile_look_title"));
+        assertTrue(english.containsKey("variant_final_licenses_title"));
+        assertTrue(english.containsKey("variant_final_quick_drop_hide"));
         assertEquals("Theme", english.get("variant_final_home_tile_look_title"));
         assertEquals("Как выглядит", russian.get("variant_final_home_tile_look_title"));
         assertEquals("Typing", english.get("variant_final_home_tile_typing_title"));

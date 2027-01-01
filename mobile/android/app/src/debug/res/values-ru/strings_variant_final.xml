@@ -23,7 +23,7 @@
     <string name="variant_final_search_alias_quick">быстрые действия кнопки буфер редактор приложения темы скрытые</string>
     <string name="variant_final_search_alias_help">справка помощь как включить вопросы</string>
     <string name="variant_final_search_alias_about">о приложении версия лицензии данные исходники</string>
-    <string name="variant_final_search_alias_developer">разработчики разработчик профиль данных логи диагностика тюнер debug telegram public private запись жестов</string>
+    <string name="variant_final_search_alias_developer">разработчики разработчик профиль данных логи диагностика тюнер debug public private запись жестов</string>
 
     <!-- Home -->
     <string name="variant_final_home_checklist_title">Клавиатура готова</string>
@@ -368,7 +368,7 @@
 
     <!-- Quick actions -->
     <string name="variant_final_quick_title">Быстрые действия</string>
-    <string name="variant_final_quick_note">Перетаскивайте за ручку слева, чтобы изменить порядок кнопок над клавиатурой.</string>
+    <string name="variant_final_quick_note">Перетаскивайте за ручку слева, чтобы изменить порядок кнопок над клавиатурой, или потяните вниз, чтобы скрыть.</string>
     <string name="variant_final_quick_count">Активных: %1$d из %2$d</string>
     <string name="variant_final_quick_hide">Скрыть</string>
     <string name="variant_final_quick_restore">Вернуть</string>
@@ -453,6 +453,7 @@
 
     <!-- Share sheet -->
     <string name="variant_final_share_title">Отправка логов</string>
+    <string name="variant_final_share_chooser_title">Отправить логи</string>
     <string name="variant_final_share_intro">Лог описывает работу клавиатуры. По умолчанию текст скрыт, а файл зашифрован паролем.</string>
     <string name="variant_final_share_redact_title">Скрыть набранный текст</string>
     <string name="variant_final_share_redact_sub">Слова, кандидаты и нажатия заменяются токенами. Структура событий сохраняется.</string>
@@ -470,9 +471,9 @@
     <string name="variant_final_share_failed">Не удалось подготовить логи: %1$s</string>
     <string name="variant_final_share_launch_failed">Не удалось открыть меню отправки: %1$s</string>
     <string name="variant_final_warn_title">ТЫ УВЕРЁН?</string>
-    <string name="variant_final_warn_unencrypted">Логи уйдут в Telegram БЕЗ ШИФРОВАНИЯ. Любой участник чата сможет их прочитать.</string>
+    <string name="variant_final_warn_unencrypted">Логи уйдут во внешнее приложение БЕЗ ШИФРОВАНИЯ. Любой, кто получит файл, сможет их прочитать.</string>
     <string name="variant_final_warn_unredacted">В логах останутся набранные слова и кандидаты. Любой, кто получит файл, увидит, что ты писал.</string>
-    <string name="variant_final_warn_both">Логи уйдут в Telegram БЕЗ ШИФРОВАНИЯ и в них останутся набранные слова и кандидаты. Любой сможет прочитать, что ты писал.</string>
+    <string name="variant_final_warn_both">Логи уйдут во внешнее приложение БЕЗ ШИФРОВАНИЯ и будут содержать набранные слова и кандидаты. Любой сможет прочитать, что ты писал.</string>
     <string name="variant_final_warn_unencrypted_short">Файл не зашифрован паролем</string>
     <string name="variant_final_warn_unredacted_short">Видны набранные слова и кандидаты</string>
     <string name="variant_final_warn_both_short">Любой получатель сможет их прочитать</string>
@@ -571,4 +572,83 @@
     <string name="variant_final_share_open_failed">Не удалось открыть отправку логов</string>
     <string name="variant_final_mini_keyboard_lang">RU</string>
     <string name="variant_final_launcher_label">betterkb Final</string>
+    <string name="variant_final_quick_drop_hide">Отпустите здесь, чтобы скрыть</string>
+    <string name="variant_final_sound_test_sound_failed">ошибка</string>
+    <string name="variant_final_sound_test_sound_muted">%1$d%% · громкость медиа 0</string>
+    <string name="variant_final_dev_profile_same">Этот профиль уже активен</string>
+    <string name="variant_final_profile_switching">Переключение профиля…</string>
+    <string name="variant_final_profile_switch_title">Что изменилось</string>
+    <string name="variant_final_profile_switch_summary">Активен: %1$s · движок перезагружен · своих слов: %2$d</string>
+    <string name="variant_final_profile_switch_failed">Не удалось загрузить профиль: %1$s</string>
+    <string name="variant_final_licenses_title">Лицензии и данные</string>
+    <string name="variant_final_licenses_intro">Встроенные открытые данные и тексты лицензий. Нажмите на документ, чтобы открыть его.</string>
+    <string name="variant_final_licenses_missing">Текст лицензии отсутствует в приложении.</string>
+    <string name="variant_final_licenses_section_public">Публичный пакет данных</string>
+    <string name="variant_final_licenses_section_q6">Q6 контекстные модели (Tatoeba CC BY 2.0 FR)</string>
+    <string name="variant_final_licenses_section_morphology">Морфологические данные</string>
+    <string name="variant_final_licenses_section_themes">Темы</string>
+    <string name="variant_final_licenses_section_fonts">Шрифты</string>
+    <string name="variant_final_licenses_section_icons">Иконки</string>
+    <string name="variant_final_license_public_pack_notice_title">Уведомление публичного пакета данных</string>
+    <string name="variant_final_license_public_pack_notice_detail">Сводная атрибуция встроенного публичного пакета данных</string>
+    <string name="variant_final_license_public_pack_manifest_title">Манифест публичного пакета данных</string>
+    <string name="variant_final_license_public_pack_manifest_detail">Источники, хэши, лицензии и команды генерации</string>
+    <string name="variant_final_license_apache_2_title">Лицензия Apache 2.0</string>
+    <string name="variant_final_license_apache_2_detail">Словари AOSP LatinIME, иконки и Roboto</string>
+    <string name="variant_final_license_aosp_latinime_notice_title">Уведомление AOSP LatinIME</string>
+    <string name="variant_final_license_aosp_latinime_notice_detail">Уведомление об атрибуции AOSP LatinIME</string>
+    <string name="variant_final_license_unicode_3_title">Лицензия Unicode 3.0</string>
+    <string name="variant_final_license_unicode_3_detail">База символов Unicode и данные эмодзи</string>
+    <string name="variant_final_license_emojilib_mit_title">Лицензия MIT для emojilib</string>
+    <string name="variant_final_license_emojilib_mit_detail">Данные ключевых слов эмодзи</string>
+    <string name="variant_final_license_betterkb_mit_title">Лицензия MIT для betterkb</string>
+    <string name="variant_final_license_betterkb_mit_detail">Движок betterkb и авторские таблицы</string>
+    <string name="variant_final_license_tatoeba_cc_by_title">Tatoeba CC BY 2.0 FR</string>
+    <string name="variant_final_license_tatoeba_cc_by_detail">Лицензия исходных текстов контекстной модели Q6</string>
+    <string name="variant_final_license_q6_manifest_title">Манифест модели Q6</string>
+    <string name="variant_final_license_q6_manifest_detail">Зафиксированный снимок Tatoeba, хэши модели и конфигурация</string>
+    <string name="variant_final_license_q6_attribution_ru_title">Атрибуция Tatoeba (RU)</string>
+    <string name="variant_final_license_q6_attribution_ru_detail">Авторы русских предложений для модели Q6</string>
+    <string name="variant_final_license_q6_attribution_en_title">Атрибуция Tatoeba (EN)</string>
+    <string name="variant_final_license_q6_attribution_en_detail">Авторы английских предложений для модели Q6</string>
+    <string name="variant_final_license_morph_manifest_title">Манифест открытой морфологии</string>
+    <string name="variant_final_license_morph_manifest_detail">Происхождение AOSP LatinIME, Hunspell ru_RU и SCOWL</string>
+    <string name="variant_final_license_morph_readme_title">Описание открытой морфологии</string>
+    <string name="variant_final_license_morph_readme_detail">Обзор пакета морфологии</string>
+    <string name="variant_final_license_morph_apache_title">Лицензия Apache 2.0 (морфология)</string>
+    <string name="variant_final_license_morph_apache_detail">Источник словаря AOSP LatinIME</string>
+    <string name="variant_final_license_morph_aosp_notice_title">Уведомление AOSP LatinIME (морфология)</string>
+    <string name="variant_final_license_morph_aosp_notice_detail">Уведомление об атрибуции AOSP LatinIME</string>
+    <string name="variant_final_license_hunspell_readme_title">README Hunspell ru_RU</string>
+    <string name="variant_final_license_hunspell_readme_detail">Лицензия словаря ru_RU из LibreOffice</string>
+    <string name="variant_final_license_scowl_copyright_title">Авторские права SCOWL</string>
+    <string name="variant_final_license_scowl_copyright_detail">Лицензия списка слов SCOWL</string>
+    <string name="variant_final_license_theme_catppuccin_title">Лицензия MIT для Catppuccin</string>
+    <string name="variant_final_license_theme_catppuccin_detail">Палитра темы</string>
+    <string name="variant_final_license_theme_dracula_title">Лицензия MIT для Dracula</string>
+    <string name="variant_final_license_theme_dracula_detail">Палитра темы</string>
+    <string name="variant_final_license_theme_gruvbox_title">Лицензия MIT для Gruvbox</string>
+    <string name="variant_final_license_theme_gruvbox_detail">Палитра темы</string>
+    <string name="variant_final_license_theme_nord_title">Лицензия MIT для Nord</string>
+    <string name="variant_final_license_theme_nord_detail">Палитра темы</string>
+    <string name="variant_final_license_theme_rose_pine_title">Лицензия MIT для Rose Pine</string>
+    <string name="variant_final_license_theme_rose_pine_detail">Палитра темы</string>
+    <string name="variant_final_license_theme_solarized_title">Лицензия MIT для Solarized</string>
+    <string name="variant_final_license_theme_solarized_detail">Палитра темы</string>
+    <string name="variant_final_license_font_roboto_title">Лицензия Apache 2.0 для Roboto</string>
+    <string name="variant_final_license_font_roboto_detail">Шрифт</string>
+    <string name="variant_final_license_font_fira_sans_title">Fira Sans OFL</string>
+    <string name="variant_final_license_font_fira_sans_detail">Шрифт</string>
+    <string name="variant_final_license_font_manrope_title">Manrope OFL</string>
+    <string name="variant_final_license_font_manrope_detail">Шрифт клавиатуры по умолчанию</string>
+    <string name="variant_final_license_font_montserrat_title">Montserrat OFL</string>
+    <string name="variant_final_license_font_montserrat_detail">Шрифт</string>
+    <string name="variant_final_license_font_oswald_title">Oswald OFL</string>
+    <string name="variant_final_license_font_oswald_detail">Шрифт</string>
+    <string name="variant_final_license_font_titillium_web_title">Titillium Web OFL</string>
+    <string name="variant_final_license_font_titillium_web_detail">Шрифт</string>
+    <string name="variant_final_license_font_zilla_slab_title">Zilla Slab OFL</string>
+    <string name="variant_final_license_font_zilla_slab_detail">Шрифт</string>
+    <string name="variant_final_license_icons_material_title">Лицензия Apache 2.0 для Material Icons</string>
+    <string name="variant_final_license_icons_material_detail">Векторные иконки клавиатуры</string>
 </resources>

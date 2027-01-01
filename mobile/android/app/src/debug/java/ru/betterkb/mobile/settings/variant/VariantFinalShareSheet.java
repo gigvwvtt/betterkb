@@ -1,10 +1,13 @@
 package ru.betterkb.mobile.settings.variant;
 
 import android.app.Activity;
+import android.content.ClipData;
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.InputType;
@@ -21,6 +24,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
+import androidx.core.content.FileProvider;
 
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.button.MaterialButton;
@@ -119,6 +123,7 @@ public final class VariantFinalShareSheet {
                     palette.muted));
         } catch (Throwable ignored) {
         }
+        ui.applyInputPadding(passLayout, false, true);
         final EditText passphrase = passLayout.getEditText();
         LinearLayout.LayoutParams passLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -262,13 +267,15 @@ public final class VariantFinalShareSheet {
                         boolean alive = !activity.isFinishing() && !activity.isDestroyed();
                         Context launchContext = alive ? activity : appContext;
                         try {
-                            DebugLogShare.LaunchResult launched =
-                                    DebugLogShare.launch(launchContext, prepared);
-                            if (!launched.ok) {
-                                trace("share.launch_error", "reason=" + launched.error);
+                            String launchError = launchPreparedLogs(launchContext, appContext,
+                                    prepared);
+                            if (launchError != null) {
+                                trace("share.launch_error", "reason=" + launchError);
                                 Toast.makeText(appContext, appContext.getString(
                                         R.string.variant_final_share_launch_failed,
-                                        launched.error), Toast.LENGTH_LONG).show();
+                                        launchError), Toast.LENGTH_LONG).show();
+                            } else {
+                                trace("share.launch", "encrypted=" + prepared.encrypted);
                             }
                         } catch (Throwable ex) {
                             trace("share.launch_error", "reason=exception");
@@ -303,6 +310,7 @@ public final class VariantFinalShareSheet {
             View sheet = dialog.findViewById(
                     com.google.android.material.R.id.design_bottom_sheet);
             if (sheet != null) sheet.setBackgroundColor(Color.TRANSPARENT);
+            VariantFinalUIKit.styleBottomSheetWindow(dialog, palette);
         });
         try {
             dialog.show();
@@ -315,6 +323,36 @@ public final class VariantFinalShareSheet {
             return null;
         }
         return dialog;
+    }
+
+    private static String launchPreparedLogs(Context launchContext, Context appContext,
+            DebugLogShare.Result result) {
+        if (result == null || result.file == null || !result.file.isFile()) return "no_file";
+        Uri uri;
+        try {
+            uri = FileProvider.getUriForFile(appContext,
+                    appContext.getPackageName() + DebugLogShare.PROVIDER_SUFFIX, result.file);
+        } catch (RuntimeException ex) {
+            return "provider_failed";
+        }
+        Intent send = new Intent(Intent.ACTION_SEND);
+        send.setType(result.encrypted ? DebugLogShare.MIME_ENCRYPTED : DebugLogShare.MIME_ZIP);
+        send.putExtra(Intent.EXTRA_STREAM, uri);
+        send.setClipData(ClipData.newRawUri("betterkb logs", uri));
+        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        Intent chooser = Intent.createChooser(send,
+                appContext.getString(R.string.variant_final_share_chooser_title));
+        chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        if (!(launchContext instanceof Activity)) {
+            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        }
+        try {
+            if (launchContext instanceof Activity) launchContext.startActivity(chooser);
+            else appContext.startActivity(chooser);
+        } catch (RuntimeException ex) {
+            return "no_share_app";
+        }
+        return null;
     }
 
     private static final class ToggleRow {

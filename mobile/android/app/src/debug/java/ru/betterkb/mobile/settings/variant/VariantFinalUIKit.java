@@ -8,12 +8,16 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.os.Build;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -22,6 +26,7 @@ import android.widget.TextView;
 import androidx.core.content.ContextCompat;
 
 import com.google.android.material.appbar.MaterialToolbar;
+import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.button.MaterialButtonToggleGroup;
 import com.google.android.material.card.MaterialCardView;
@@ -379,9 +384,51 @@ public final class VariantFinalUIKit {
             edit.setSingleLine(true);
         }
         edit.setBackground(null);
+        edit.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        edit.setMinHeight(dp(56f));
+        edit.setPadding(dp(14f), dp(11f), dp(clearEnd ? 46f : 14f), dp(11f));
+        layout.setMinimumHeight(dp(56f));
         layout.addView(edit, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return layout;
+    }
+
+    /** Applies horizontal padding for start/end icons so text never touches the outline. */
+    public void applyInputPadding(TextInputLayout layout, boolean startIcon, boolean endIcon) {
+        if (layout == null) return;
+        EditText edit = layout.getEditText();
+        if (edit == null) return;
+        edit.setPadding(dp(startIcon ? 46f : 14f), dp(11f),
+                dp(endIcon ? 46f : 14f), dp(11f));
+    }
+
+    /** Keeps BottomSheetDialog system bars in the active dark/light palette. */
+    public static void styleBottomSheetWindow(BottomSheetDialog dialog, VariantFinalPalette p) {
+        if (dialog == null || p == null) return;
+        Window window = dialog.getWindow();
+        if (window == null) return;
+        window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        window.setStatusBarColor(Color.TRANSPARENT);
+        window.setNavigationBarColor(p.card);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.setNavigationBarContrastEnforced(false);
+            window.setStatusBarContrastEnforced(false);
+        }
+        int flags = window.getDecorView().getSystemUiVisibility();
+        int lightNav = View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        int lightStatus = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+        if (p.dark) flags &= ~(lightNav | lightStatus);
+        else flags |= lightNav | lightStatus;
+        window.getDecorView().setSystemUiVisibility(flags);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            android.view.WindowInsetsController controller = window.getInsetsController();
+            if (controller != null) {
+                int mask = android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+                        | android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS;
+                controller.setSystemBarsAppearance(p.dark ? 0 : mask, mask);
+            }
+        }
     }
 
     public MaterialToolbar toolbar(CharSequence title, CharSequence subtitle, boolean navBack,
