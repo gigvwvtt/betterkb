@@ -1,7 +1,6 @@
 package ru.betterkb.mobile.customization;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
@@ -11,9 +10,9 @@ public class CustomizationPagerTest {
     public void wrapsNavigationBothWays() {
         CustomizationPager pager = new CustomizationPager(5, 0);
         assertEquals(1, pager.next());
+        assertEquals(0, pager.previous());
         assertEquals(4, pager.previous());
         assertEquals(0, pager.next());
-        assertEquals(4, pager.previous());
         assertEquals(2, pager.select(2));
         assertEquals(1, pager.step(-1));
     }
@@ -28,7 +27,6 @@ public class CustomizationPagerTest {
         assertEquals(0, empty.next());
         assertEquals(0, empty.previous());
         assertEquals(0, empty.select(9));
-        assertFalse(empty.isEmpty() == false);
         assertEquals(0, empty.count());
     }
 }

@@ -55,8 +55,12 @@ public final class KeyboardFonts {
 
     public static String normalize(String file) {
         if (file != null) {
+            String wanted = file.trim();
+            String withExt = wanted.endsWith(".ttf") ? wanted : wanted + ".ttf";
             for (Entry e : ALL) {
-                if (e.selectable && (e.file.equals(file) || e.name.equals(file) || e.key.equals(file))) {
+                if (e.selectable && (e.file.equalsIgnoreCase(withExt)
+                        || e.name.equalsIgnoreCase(wanted)
+                        || e.key.equalsIgnoreCase(wanted))) {
                     return e.file;
                 }
             }
