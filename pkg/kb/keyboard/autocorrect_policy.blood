@@ -165,11 +165,12 @@ fn is_autocorrect_vowel(c: u32) -> bool {
         || lc == 'у' || lc == 'ы' || lc == 'э' || lc == 'ю' || lc == 'я'
 }
 
-/// Proper-name-like OOV guard: a short unknown token whose only accepted
-/// candidate differs at one position where both letters are vowels, and the
-/// substitution is not an adjacent-key touch slip (cost < SPATIAL_NORMAL_COST).
-/// Long words and ordinary lowercase typos keep normal recall; an explicit
-/// candidate pick or user-fixed spelling bypasses automatic correction.
+/// Proper-name-like OOV guard: a short unknown token whose selected candidate
+/// differs at one position where both letters are vowels, and the substitution
+/// is not an adjacent-key touch slip (cost < SPATIAL_NORMAL_COST). The whole
+/// decision is kept instead of falling back to another candidate. Long words
+/// and ordinary lowercase typos keep normal recall; an explicit candidate pick
+/// or user-fixed spelling bypasses automatic correction.
 pub fn proper_like_oov_guard(typed_lc: str, cand_lc: str, edit_cost: u64) -> KeepReason {
     let n = kb.text.char_count(typed_lc)
     if n < AUTOCORRECT_PROPER_LIKE_MIN_LEN || n > AUTOCORRECT_PROPER_LIKE_MAX_LEN {

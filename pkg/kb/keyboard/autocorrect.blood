@@ -53,37 +53,6 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
     let guard_ctx = guard_context(k, typed_lc, typed.known)
     let typed_morph = morphology_guard(k, typed_lc)
     let cfg = k.tuning.calibration.clone()
-    // A proper-like short OOV token stays whole even when a fallback
-    // candidate (for example a deletion neighbour) would otherwise pass.
-    let proper_hit = false
-    let proper_word = ""
-    let proper_count: u64 = 0
-    let proper_cost: u64 = 0
-    if !known {
-        for raw in candidates.view_of() {
-            if !word_allowed(k, raw.word) {
-                continue
-            }
-            if proper_like_oov_guard(typed_lc, raw.lc, raw.cost) == .ProperLikeOov {
-                proper_hit = true
-                proper_word = raw.word.clone()
-                proper_count = raw.count
-                proper_cost = raw.cost
-                break
-            }
-        }
-    }
-    if proper_hit {
-        let hit_word = if log_on { proper_word } else { "" }
-        return PickResult {
-            best: .None
-            last_reason: .ProperLikeOov
-            last_word: hit_word
-            last_count: proper_count
-            last_cost: proper_cost
-            accepted: []
-        }
-    }
     for raw in candidates {
         let raw_word = if log_on { raw.word.clone() } else { "" }
         if !word_allowed(k, raw.word) {
@@ -193,6 +162,21 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
     }
     let final_best = best
     let margin_rejected = false
+    let proper_rejected = false
+    if !known && final_best is .Some(_) {
+        match final_best {
+            .Some(top) => {
+                if proper_like_oov_guard(typed_lc, top.lc, top.cost) == .ProperLikeOov {
+                    last_word = top.word.clone()
+                    last_count = top.count
+                    last_cost = top.cost
+                    final_best = .None
+                    proper_rejected = true
+                }
+            }
+            .None => {}
+        }
+    }
     let prox_separated = if prefer_proximity && final_best is .Some(_) && runner is .Some(_) {
         let best_cost = match final_best {
             .Some(top) => top.cost,
@@ -234,7 +218,9 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
             margin_rejected = true
         }
     }
-    let final_reason: KeepReason = if margin_rejected {
+    let final_reason: KeepReason = if proper_rejected {
+        KeepReason.ProperLikeOov
+    } else if margin_rejected {
         KeepReason.RivalMargin
     } else if final_best is .None && prefix_blocked {
         KeepReason.PrefixDropped
@@ -252,7 +238,13 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
                     }
                     .None => {}
                 }
-                let cal_reason: KeepReason = if margin_rejected { .RivalMargin } else { .Acceptable }
+                let cal_reason: KeepReason = if proper_rejected {
+                    .ProperLikeOov
+                } else if margin_rejected {
+                    .RivalMargin
+                } else {
+                    .Acceptable
+                }
                 log_calibration_decision(mut k, typed, top, runner_word, runner_conf, has_runner, final_best is .Some(_), cal_reason)
             }
             .None => {}
