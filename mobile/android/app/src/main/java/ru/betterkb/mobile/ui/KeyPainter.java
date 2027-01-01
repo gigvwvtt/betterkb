@@ -181,7 +181,8 @@ final class KeyPainter {
                   int pressedKeyIndex, int accentKeyIndex, boolean accentActive,
                   boolean magicActive, float keysTop, float scaleX, float scaleY,
                   float radiusPx, float insetX, float insetY, int keyShadow,
-                  PunctuationCycle punctuation, String spaceLabelMode) {
+                  PunctuationCycle punctuation, String spaceLabelMode,
+                  String keyTextSize) {
         float density = kit.density;
         ensurePalette(theme, metrics, surface, darkSurface);
         resetPaintStyle();
@@ -280,14 +281,14 @@ final class KeyPainter {
                 }
             }
             drawLabel(canvas, engine, key, rect, theme, fg, hintFg, shiftOn,
-                    punctuation, spaceLabelMode);
+                    punctuation, spaceLabelMode, keyTextSize);
         }
     }
 
     void drawPreview(Canvas canvas, Engine engine, Engine.Key key,
                      Engine.Theme theme, float scaleX, float scaleY, float kbTop,
                      float width, boolean boxedKeys, PunctuationCycle punctuation,
-                     String spaceLabelMode) {
+                     String spaceLabelMode, String keyTextSize) {
         if (key.kind == 5) return;
         kit.ensureTheme(theme, boxedKeys);
         resetPaintStyle();
@@ -315,6 +316,12 @@ final class KeyPainter {
                 left + popW + 0.5f * density, top + popH + 1.25f * density, r, r, kit.fill);
         kit.fill.setColor(bg);
         canvas.drawRoundRect(rect, r, r, kit.fill);
+        if (metrics.outline) {
+            kit.strokePaint.setColor(ThemeRoles.outlineColor(
+                    theme.keyFg, theme.hoverFg, bg, darkSurface));
+            kit.strokePaint.setStrokeWidth(1f * density);
+            canvas.drawRoundRect(rect, r, r, kit.strokePaint);
+        }
         int preferred = preferredColor(engine, key, theme);
         if ((theme.hoverFg >>> 24) != 0) preferred = theme.hoverFg;
         int fg = labelColor(bg, preferred, theme, darkSurface);
@@ -323,12 +330,12 @@ final class KeyPainter {
                         ThemeRoles.hintColor(theme.keyFg, theme.suggestionFg), theme)
                 : 0;
         drawLabel(canvas, engine, key, rect, theme, fg, hintFg, engine.shiftActive(),
-                punctuation, spaceLabelMode);
+                punctuation, spaceLabelMode, keyTextSize);
     }
 
     void drawAccentPopup(Canvas canvas, Engine.Theme theme, RectF accentRect,
                          List<String> options, int pressedAccent, int accentCols,
-                         boolean boxedKeys) {
+                         boolean boxedKeys, String keyTextSize) {
         int n = options.size();
         int cols = Math.max(1, Math.min(accentCols, n));
         int rows = (n + cols - 1) / cols;
@@ -360,7 +367,8 @@ final class KeyPainter {
                 theme.keyFg, theme.hoverFg, panelBg, darkSurface));
         kit.strokePaint.setStrokeWidth(1f * density);
         canvas.drawRoundRect(accentRect, r, r, kit.strokePaint);
-        float accentTextSize = 21f * density;
+        boolean adaptive = KeyboardTextSize.isAdaptive(keyTextSize);
+        float accentTextSize = KeyboardTextSize.accentSizePx(keyTextSize, density, ch);
         for (int i = 0; i < n; i++) {
             int row = i / cols;
             int col = i % cols;
@@ -371,29 +379,41 @@ final class KeyPainter {
                 kit.fill.setColor(selectedBg);
                 canvas.drawRoundRect(cell, r, r, kit.fill);
             }
-            applyTextStyle(kit.keyFont, accentTextSize, Paint.Align.CENTER,
-                    i == pressedAccent ? selectedFg : panelFg);
-            kit.drawCentered(canvas, options.get(i), cell.centerX(), cell.centerY(),
-                    kit.textPaint, kit.centerOffset(kit.keyFont, accentTextSize));
+            int color = i == pressedAccent ? selectedFg : panelFg;
+            String option = options.get(i);
+            float size = accentTextSize;
+            applyTextStyle(kit.keyFont, size, Paint.Align.CENTER, color);
+            if (!adaptive) {
+                float maxWidth = Math.max(1f, cw - 4f * density);
+                float measured = kit.textPaint.measureText(option);
+                float fitted = KeyboardTextSize.clampWidth(size, measured, maxWidth);
+                if (fitted != size) {
+                    size = fitted;
+                    applyTextStyle(kit.keyFont, size, Paint.Align.CENTER, color);
+                }
+            }
+            kit.drawCentered(canvas, option, cell.centerX(), cell.centerY(),
+                    kit.textPaint, kit.centerOffset(kit.keyFont, size));
         }
     }
 
     private void drawLabel(Canvas canvas, Engine engine, Engine.Key key, RectF r,
                            Engine.Theme theme, int fg, int hintFg, boolean shift,
-                           PunctuationCycle punctuation, String spaceLabelMode) {
+                           PunctuationCycle punctuation, String spaceLabelMode,
+                           String keyTextSize) {
         String label = key.label;
-        String shown;
+        String shown = "";
         float density = kit.density;
         float size = 22f * density;
         Typeface tf = kit.keyFont;
         KeyboardIcons icon = null;
         float iconSize = 24f * density;
-        shown = "";
+        boolean adaptive = KeyboardTextSize.isAdaptive(keyTextSize);
+        float rectHeight = r.height();
         switch (key.kind) {
             case 1: // Letter
                 shown = shift ? key.labelUpper : key.labelLower;
-                size = Math.min(24f * density, r.height() * 0.50f);
-                tf = kit.keyFont;
+                size = KeyboardTextSize.letterSizePx(keyTextSize, density, rectHeight);
                 break;
             case 2: // Shift
                 icon = shift ? KeyboardIcons.SHIFT_ON : KeyboardIcons.SHIFT_OFF;
@@ -411,7 +431,7 @@ final class KeyPainter {
                 } else {
                     shown = "ru".equals(engine.lang()) ? "RU" : "EN";
                 }
-                size = 13f * density;
+                size = KeyboardTextSize.spaceSizePx(keyTextSize, density, rectHeight);
                 tf = kit.boldFont;
                 break;
             case 6: // Delete
@@ -428,7 +448,7 @@ final class KeyPainter {
                 break;
             case 14: // Punctuation (period cycles through signs on flick)
                 shown = punctuation.isPeriodKey(label) ? punctuation.current() : label;
-                size = 22f * density;
+                size = KeyboardTextSize.punctuationSizePx(keyTextSize, density, rectHeight);
                 tf = kit.keyFont;
                 break;
             case 17: // Action
@@ -441,26 +461,46 @@ final class KeyPainter {
                 } else {
                     shown = label;
                     tf = kit.boldFont;
-                    size = 16f * density;
+                    size = KeyboardTextSize.actionTextSizePx(
+                            keyTextSize, density, rectHeight);
                 }
                 if (icon != null) iconSize = Math.min(24f * density, r.height() * 0.62f);
                 break;
             default:
                 shown = label;
-                size = key.w > 60f ? 18f * density : 21f * density;
+                size = KeyboardTextSize.defaultSizePx(
+                        keyTextSize, density, key.w, rectHeight);
                 tf = kit.keyFont;
                 break;
         }
         if (icon != null) {
             kit.drawIcon(canvas, icon, r.centerX(), r.centerY(), iconSize, fg);
         } else {
+            if (!adaptive && !shown.isEmpty()) {
+                applyTextStyle(tf, size, Paint.Align.CENTER, fg);
+                float measured = kit.textPaint.measureText(shown);
+                float maxWidth = Math.max(1f, r.width() - 4f * density);
+                float fitted = KeyboardTextSize.clampWidth(size, measured, maxWidth);
+                if (fitted != size) size = fitted;
+            }
             applyTextStyle(tf, size, Paint.Align.CENTER, fg);
             float offset = kit.centerOffset(tf, size);
             kit.drawCentered(canvas, shown, r.centerX(), r.centerY(), kit.textPaint, offset);
         }
         if (key.kind == 1 && key.hint != null && !key.hint.isEmpty()) {
-            applyTextStyle(kit.keyFont, 11f * density, Paint.Align.RIGHT, hintFg);
-            canvas.drawText(key.hint, r.right - 5f * density, r.top + 14f * density, kit.textPaint);
+            float hintSize = KeyboardTextSize.hintSizePx(keyTextSize, density, rectHeight);
+            if (!adaptive) {
+                applyTextStyle(kit.keyFont, hintSize, Paint.Align.RIGHT, hintFg);
+                float measured = kit.textPaint.measureText(key.hint);
+                float maxWidth = Math.max(1f, r.width() * 0.40f);
+                float fitted = KeyboardTextSize.clampWidth(hintSize, measured, maxWidth);
+                if (fitted != hintSize) hintSize = fitted;
+            }
+            applyTextStyle(kit.keyFont, hintSize, Paint.Align.RIGHT, hintFg);
+            float baseline = adaptive ? r.top + 14f * density
+                    : r.top + Math.min(r.height() * 0.55f,
+                    hintSize * 0.90f + 2f * density);
+            canvas.drawText(key.hint, r.right - 5f * density, baseline, kit.textPaint);
         }
     }
 }

@@ -153,6 +153,9 @@ public final class ThemeRoles {
             shadow = Math.max(shadow, 1f);
             insetX = Math.max(insetX, 3f);
             insetY = Math.max(insetY, 5f);
+            // Boxed keys always draw the 1dp keycap outline, including on
+            // solid/gradient families whose native look has no border.
+            outline = true;
         }
         return new Metrics(radius, insetX, insetY, shadow, 3f,
                 letterCaps, buttonCaps, gradient, outline);

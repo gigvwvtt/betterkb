@@ -42,6 +42,7 @@ import ru.betterkb.mobile.ui.EdgeToEdge;
 import ru.betterkb.mobile.ui.IconStyle;
 import ru.betterkb.mobile.ui.KeyboardFonts;
 import ru.betterkb.mobile.ui.KeyboardSize;
+import ru.betterkb.mobile.ui.KeyboardTextSize;
 import ru.betterkb.mobile.ui.KeyboardView;
 
 import java.util.ArrayList;
@@ -62,6 +63,7 @@ public class CustomizationActivity extends AppCompatActivity {
     private TextView themeCounter;
     private TextView swipeHint;
     private TextView fontTitle;
+    private TextView textSizeTitle;
     private TextView iconTitle;
     private TextView sizeTitle;
     private TextView sizeValue;
@@ -70,6 +72,7 @@ public class CustomizationActivity extends AppCompatActivity {
     private PagerSnapHelper snapHelper;
     private ThemeAdapter themeAdapter;
     private ChipGroup fontGroup;
+    private ChipGroup textSizeGroup;
     private MaterialButtonToggleGroup iconGroup;
     private MaterialButton iconOutline;
     private MaterialButton iconFilled;
@@ -108,11 +111,13 @@ public class CustomizationActivity extends AppCompatActivity {
         themeCounter = findViewById(R.id.customization_theme_counter);
         swipeHint = findViewById(R.id.customization_swipe_hint);
         fontTitle = findViewById(R.id.customization_font_title);
+        textSizeTitle = findViewById(R.id.customization_text_size_title);
         iconTitle = findViewById(R.id.customization_icon_title);
         sizeTitle = findViewById(R.id.customization_size_title);
         sizeValue = findViewById(R.id.customization_size_value);
         themePager = findViewById(R.id.customization_theme_pager);
         fontGroup = findViewById(R.id.customization_font_group);
+        textSizeGroup = findViewById(R.id.customization_text_size_group);
         iconGroup = findViewById(R.id.customization_icon_group);
         sizeSlider = findViewById(R.id.customization_size_slider);
         keyboardView = findViewById(R.id.customization_keyboard);
@@ -254,6 +259,7 @@ public class CustomizationActivity extends AppCompatActivity {
             themePager.post(() -> themePager.scrollToPosition(scrollPos));
         }
         buildFontChips();
+        buildTextSizeChips();
         String style = IconStyle.normalize(prefs.getString(IconStyle.PREFS_KEY, IconStyle.OUTLINE));
         prefs.edit().putString(IconStyle.PREFS_KEY, style).apply();
         iconGroup.check(IconStyle.FILLED.equals(style) ? iconFilled.getId() : iconOutline.getId());
@@ -289,6 +295,58 @@ public class CustomizationActivity extends AppCompatActivity {
             fontGroup.addView(chip);
         }
         styleFontChips(chromeTheme);
+    }
+
+    private void buildTextSizeChips() {
+        textSizeGroup.removeAllViews();
+        String current = KeyboardTextSize.normalize(
+                prefs.getString(KeyboardTextSize.PREFS_KEY, KeyboardTextSize.DEFAULT));
+        prefs.edit().putString(KeyboardTextSize.PREFS_KEY, current).apply();
+        for (String key : KeyboardTextSize.KEYS) {
+            Chip chip = new Chip(this);
+            chip.setId(View.generateViewId());
+            String label = textSizeLabel(key);
+            chip.setText(label);
+            chip.setCheckable(true);
+            chip.setCheckedIconVisible(true);
+            chip.setTag(key);
+            chip.setContentDescription(label);
+            chip.setChecked(key.equals(current));
+            chip.setOnCheckedChangeListener((button, checked) -> {
+                if (!checked || restoring) return;
+                applyKeyTextSize(key);
+            });
+            textSizeGroup.addView(chip);
+        }
+        styleFontChips(chromeTheme);
+    }
+
+    private String textSizeLabel(String key) {
+        if (KeyboardTextSize.SMALL.equals(key)) return getString(R.string.key_text_size_small);
+        if (KeyboardTextSize.LARGE.equals(key)) return getString(R.string.key_text_size_large);
+        if (KeyboardTextSize.XLARGE.equals(key)) return getString(R.string.key_text_size_xlarge);
+        return getString(R.string.key_text_size_adaptive);
+    }
+
+    private void applyKeyTextSize(String key) {
+        String normalized = KeyboardTextSize.normalize(key);
+        keyboardView.setKeyTextSize(normalized);
+        selectTextSizeChip(normalized);
+        BetterKbService.notifySettingsChanged();
+    }
+
+    private void selectTextSizeChip(String key) {
+        if (textSizeGroup == null) return;
+        boolean wasRestoring = restoring;
+        restoring = true;
+        for (int i = 0; i < textSizeGroup.getChildCount(); i++) {
+            View child = textSizeGroup.getChildAt(i);
+            if (child instanceof Chip) {
+                Chip chip = (Chip) child;
+                chip.setChecked(key.equals(chip.getTag()));
+            }
+        }
+        restoring = wasRestoring;
     }
 
     private void selectThemeFromUser(int position) {
@@ -416,6 +474,7 @@ public class CustomizationActivity extends AppCompatActivity {
         setTextColor(themeCounter, secondary);
         setTextColor(swipeHint, secondary);
         setTextColor(fontTitle, secondary);
+        setTextColor(textSizeTitle, secondary);
         setTextColor(iconTitle, secondary);
         setTextColor(sizeTitle, secondary);
         setTextColor(sizeValue, keyFg);
@@ -435,7 +494,12 @@ public class CustomizationActivity extends AppCompatActivity {
     }
 
     private void styleFontChips(Engine.Theme theme) {
-        if (fontGroup == null) return;
+        styleChipGroup(fontGroup, theme);
+        styleChipGroup(textSizeGroup, theme);
+    }
+
+    private void styleChipGroup(ChipGroup group, Engine.Theme theme) {
+        if (group == null) return;
         int checkedBg = chromeAccent;
         int uncheckedBg = chromeButtonBg;
         int checkedFg = chromeActionFg;
@@ -450,8 +514,8 @@ public class CustomizationActivity extends AppCompatActivity {
                 new int[][]{{android.R.attr.state_checked}, {}},
                 new int[]{checkedBg, chromeSecondary});
         float density = getResources().getDisplayMetrics().density;
-        for (int i = 0; i < fontGroup.getChildCount(); i++) {
-            View child = fontGroup.getChildAt(i);
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View child = group.getChildAt(i);
             if (!(child instanceof Chip)) continue;
             Chip chip = (Chip) child;
             chip.setChipBackgroundColor(bg);
@@ -563,6 +627,7 @@ public class CustomizationActivity extends AppCompatActivity {
         super.onResume();
         if (keyboardView != null && keyboardView.isReady()) {
             keyboardView.reloadFromState();
+            selectTextSizeChip(keyboardView.keyTextSize());
             applyChrome(keyboardView.engine().theme());
             updatePreviewText(keyboardView.engine() != null
                     ? keyboardView.engine().text() : "");

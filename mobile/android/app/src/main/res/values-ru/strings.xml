@@ -28,6 +28,11 @@
     <string name="space_label_app">Приложение</string>
     <string name="space_label_off">Выкл</string>
     <string name="boxed_keys_title">Рамки клавиш</string>
+    <string name="key_text_size_title">Размер букв на клавишах</string>
+    <string name="key_text_size_adaptive">Адаптивный</string>
+    <string name="key_text_size_small">Маленькие</string>
+    <string name="key_text_size_large">Всегда большие</string>
+    <string name="key_text_size_xlarge">Очень большие</string>
     <string name="one_handed_side_title">Сторона клавиатуры одной рукой</string>
     <string name="one_handed_full">На всю ширину</string>
     <string name="one_handed_left">Слева</string>
