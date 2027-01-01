@@ -385,11 +385,13 @@ fn pack_decode_word(d: Dict, id: u64, mut out: [u8]) -> i64 {
     if blen > PACK_MAX_BLOCK_BYTES {
         return -1
     }
-    let block_buf: [u8; 2144] = [0u8; 2144]
-    let words_off = pack_section_off(d, PK_WORDS) + start
-    if !pack_copy_at(d, words_off, mut block_buf[0u64..blen]) {
+    let words_off = pack_section_off(d, PK_WORDS)
+    let pack_len = d.pack_buffer.len()
+    if words_off > pack_len || start > pack_len - words_off || blen > pack_len - words_off - start {
         return -1
     }
+    let b: [u8] = d.pack_buffer.view_of()
+    let base = words_off + start
     let pos = 0u64
     let length = 0u64
     let limit = out.len
@@ -400,15 +402,15 @@ fn pack_decode_word(d: Dict, id: u64, mut out: [u8]) -> i64 {
         if pos + 2u64 > blen {
             return -1
         }
-        let prefix = block_buf[pos].to_u64()
-        let suffix = block_buf[pos + 1u64].to_u64()
+        let prefix = b[base + pos].to_u64()
+        let suffix = b[base + pos + 1u64].to_u64()
         pos += 2u64
         if prefix > length || prefix + suffix > limit || pos + suffix > blen {
             return -1
         }
         let k: u64 = 0u64
         while k < suffix {
-            out[prefix + k] = block_buf[pos + k]
+            out[prefix + k] = b[base + pos + k]
             k += 1u64
         }
         pos += suffix
@@ -422,8 +424,8 @@ fn pack_decode_word(d: Dict, id: u64, mut out: [u8]) -> i64 {
 }
 
 pub fn Dict.pack_entry_word_text(d: Dict, id: u64) -> str {
-    let buf: [u8; 256] = [0u8; 256]
-    let n = pack_decode_word(d, id, mut buf[0u64..256u64])
+    let buf: [u8; 64] = [0u8; 64]
+    let n = pack_decode_word(d, id, mut buf[0u64..64u64])
     if n <= 0 {
         return ""
     }
@@ -433,8 +435,8 @@ pub fn Dict.pack_entry_word_text(d: Dict, id: u64) -> str {
 
 pub fn Dict.pack_entry_equals_key(d: Dict, id: u64, key: str) -> bool {
     let keyb: [u8] = key
-    let buf: [u8; 256] = [0u8; 256]
-    let n = pack_decode_word(d, id, mut buf[0u64..256u64])
+    let buf: [u8; 64] = [0u8; 64]
+    let n = pack_decode_word(d, id, mut buf[0u64..64u64])
     if n <= 0 {
         return false
     }
@@ -445,8 +447,8 @@ pub fn Dict.pack_entry_equals_key(d: Dict, id: u64, key: str) -> bool {
 /// Hash bytes of any entry (base pack or heap entry) without keeping views.
 pub fn Dict.entry_hash64(d: Dict, id: u64) -> u64 {
     if d.packed && id < d.base_count {
-        let buf: [u8; 256] = [0u8; 256]
-        let n = pack_decode_word(d, id, mut buf[0u64..256u64])
+        let buf: [u8; 64] = [0u8; 64]
+        let n = pack_decode_word(d, id, mut buf[0u64..64u64])
         if n <= 0 {
             return 0u64
         }

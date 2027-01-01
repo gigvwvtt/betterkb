@@ -51,8 +51,8 @@ priv fn prefix_matches(d: Dict, word: [u8], prefix: [u8]) -> bool {
 
 fn prefix_matches_entry(d: Dict, id: u64, pb: [u8]) -> bool {
     if d.packed && id < d.base_count {
-        let buf: [u8; 256] = [0u8; 256]
-        let n = d.pack_decode_word_into(id, mut buf[0u64..256u64])
+        let buf: [u8; 64] = [0u8; 64]
+        let n = d.pack_decode_word_into(id, mut buf[0u64..64u64])
         if n <= 0 {
             return false
         }
@@ -63,8 +63,8 @@ fn prefix_matches_entry(d: Dict, id: u64, pb: [u8]) -> bool {
 
 fn edit_distance_entry(d: Dict, id: u64, wbytes: [u8], cap: u64) -> u64 {
     if d.packed && id < d.base_count {
-        let buf: [u8; 256] = [0u8; 256]
-        let n = d.pack_decode_word_into(id, mut buf[0u64..256u64])
+        let buf: [u8; 64] = [0u8; 64]
+        let n = d.pack_decode_word_into(id, mut buf[0u64..64u64])
         if n <= 0 {
             return cap + 1u64
         }

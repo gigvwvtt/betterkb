@@ -62,7 +62,7 @@ Sections in fixed order:
 | Id | Section | Contents |
 |---:|---|---|
 | 1 | `META` | 12 bytes per entry: `u32` load-order id, `u32` code offset, `u32` packed meta (`len` bits 0..7, `points` bits 8..15, `text_len` bits 16..23, `weight` bits 24..31) |
-| 2 | `WORDS` | Front-coded sorted lexical word blocks: 32 words per block, each word `u8 prefix_len`, `u8 suffix_len`, suffix bytes |
+| 2 | `WORDS` | Front-coded sorted lexical word blocks: 8 words per block, each word `u8 prefix_len`, `u8 suffix_len`, suffix bytes |
 | 3 | `BLOCK_OFF` | `u32` byte offset per block plus final end offset |
 | 4 | `WORD_REF` | `u32` lexical index per load-order entry id |
 | 5 | `CODES` | Alphabet code byte per word position (`u8` mode) |
