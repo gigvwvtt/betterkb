@@ -259,8 +259,8 @@ priv fn decode_runtime_vocab(bytes: [u8], start: u64, sec_end: u64) -> Option<(C
                 k += 1
             }
             wpos += suffix_len
-            let valid = try {
-                std.bytes.validate_utf8(buf[0..total_len])
+            let valid: bool = try {
+                std.bytes.validate_utf8(buf[0..total_len])?
                 true
             } catch {
                 std.Malformed { .. } => false,
