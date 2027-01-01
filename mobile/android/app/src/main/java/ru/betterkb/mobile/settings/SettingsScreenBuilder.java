@@ -16,6 +16,8 @@ import androidx.preference.PreferenceGroup;
 import androidx.preference.PreferenceScreen;
 import androidx.preference.SeekBarPreference;
 
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+
 import ru.betterkb.mobile.BetterKbService;
 import ru.betterkb.mobile.BuildConfig;
 import ru.betterkb.mobile.CustomizationActivity;
@@ -82,6 +84,7 @@ public final class SettingsScreenBuilder {
         buildLook(screen);
         buildGestures(screen);
         buildTyping(screen);
+        buildTuning(screen);
         buildDictionary(screen);
         buildSound(screen);
         buildQuickActions(screen);
@@ -334,10 +337,6 @@ public final class SettingsScreenBuilder {
                 context.getString(R.string.record_gestures_title));
         addEngineToggle(cat, "slide_modifiers",
                 context.getString(R.string.slide_modifiers_title));
-        Preference slideModifiers = cat.findPreference("slide_modifiers");
-        if (slideModifiers != null) {
-            slideModifiers.setSummary(R.string.slide_modifiers_summary);
-        }
     }
 
     private void buildTyping(PreferenceScreen screen) {
@@ -347,8 +346,12 @@ public final class SettingsScreenBuilder {
                 context.getString(R.string.auto_caps_box_title));
         addEngineToggle(cat, "next_word_predictions",
                 context.getString(R.string.next_word_predictions_title));
+        addEngineToggle(cat, "context_model",
+                context.getString(R.string.context_model_title));
         addEngineToggle(cat, "emoji_suggestions",
                 context.getString(R.string.emoji_suggestions_title));
+        addEngineToggle(cat, "clipboard_suggestions",
+                context.getString(R.string.clipboard_suggestions_title));
         addEngineToggle(cat, "auto_yo", context.getString(R.string.auto_yo_title));
         addEngineToggle(cat, "typo_guard", context.getString(R.string.typo_guard_title));
         addEngineToggle(cat, "auto_learn", context.getString(R.string.auto_learn_title));
@@ -356,11 +359,9 @@ public final class SettingsScreenBuilder {
         addEngineToggle(cat, "autocorrect_after_punctuation",
                 context.getString(R.string.autocorrect_after_punctuation_title));
         addEngineToggle(cat, "doubleSpaceTapAddsPunctuation",
-                context.getString(R.string.double_space_title))
-                .setSummary(R.string.double_space_summary);
+                context.getString(R.string.double_space_title));
         addEngineToggle(cat, "multipleSpaceTapAddsPunctuation",
-                context.getString(R.string.multiple_space_title))
-                .setSummary(R.string.multiple_space_summary);
+                context.getString(R.string.multiple_space_title));
         addEngineToggle(cat, "smart_space", context.getString(R.string.smart_space_title));
         addEngineToggle(cat, "backspace_undo_autocorrection",
                 context.getString(R.string.backspace_undo_title));
@@ -560,19 +561,185 @@ public final class SettingsScreenBuilder {
         }
     }
 
+    private void buildTuning(PreferenceScreen screen) {
+        PreferenceCategory cat = category(screen, "category_tuning",
+                context.getString(R.string.category_tuning));
+        String currentPreset = TuningSettings.detectPreset(engine.settings());
+        ListPreference preset = listPreference(cat, "tuning_preset",
+                context.getString(R.string.tuning_preset_title),
+                new String[]{context.getString(R.string.tuning_preset_strict),
+                        context.getString(R.string.tuning_preset_balanced),
+                        context.getString(R.string.tuning_preset_relaxed)},
+                new String[]{TuningSettings.PRESET_STRICT,
+                        TuningSettings.PRESET_BALANCED,
+                        TuningSettings.PRESET_RELAXED},
+                currentPreset == null ? "" : currentPreset);
+        preset.setSummary(presetSummary(currentPreset));
+        preset.setOnPreferenceChangeListener((p, v) -> {
+            String id = String.valueOf(v);
+            TuningSettings.ApplyResult result = TuningSettings.applyPreset(id, engine::setSetting);
+            engine.flushState();
+            logTuningApply(id, result);
+            host.notifyService();
+            if (result.unknown) {
+                host.toast(context.getString(R.string.tuning_preset_unknown, id));
+            } else if (!result.failed.isEmpty()) {
+                host.toast(context.getString(R.string.tuning_apply_failed,
+                        String.join(", ", result.failed)));
+            } else {
+                host.toast(context.getString(R.string.tuning_preset_applied, presetName(id)));
+            }
+            host.reload();
+            return false;
+        });
+
+        Preference reset = new Preference(context);
+        reset.setKey("tuning_reset");
+        reset.setTitle(R.string.tuning_reset_title);
+        reset.setSummary(R.string.tuning_reset_summary);
+        reset.setPersistent(false);
+        reset.setOnPreferenceClickListener(p -> {
+            new MaterialAlertDialogBuilder(context)
+                    .setTitle(R.string.tuning_reset_confirm_title)
+                    .setMessage(R.string.tuning_reset_confirm_message)
+                    .setPositiveButton(R.string.tuning_reset_confirm_ok,
+                            (dialog, which) -> resetTuning())
+                    .setNegativeButton(R.string.action_cancel, null)
+                    .show();
+            return true;
+        });
+        cat.addPreference(reset);
+    }
+
+    private void resetTuning() {
+        TuningSettings.ApplyResult result = TuningSettings.reset(engine::setSetting);
+        engine.flushState();
+        logTuningApply(null, result);
+        host.notifyService();
+        if (!result.failed.isEmpty()) {
+            host.toast(context.getString(R.string.tuning_apply_failed,
+                    String.join(", ", result.failed)));
+        } else {
+            host.toast(R.string.tuning_reset_done);
+        }
+        host.reload();
+    }
+
+    private void logTuningApply(String presetId, TuningSettings.ApplyResult result) {
+        if (!DebugLog.isEnabled()) return;
+        if (presetId != null) {
+            DebugMetrics.increment(TuningSettings.METRIC_PRESET);
+            if (!result.unknown) {
+                DebugMetrics.increment(TuningSettings.METRIC_PRESET_PREFIX + presetId);
+            }
+            DebugLog.i("betterkb.state", TuningSettings.presetEventLine(presetId, result));
+        } else {
+            DebugMetrics.increment(TuningSettings.METRIC_RESET);
+            DebugLog.i("betterkb.state", TuningSettings.resetEventLine(result));
+        }
+        if (!result.failed.isEmpty()) DebugMetrics.increment(TuningSettings.METRIC_FAILED);
+    }
+
+    private String presetSummary(String presetId) {
+        if (presetId == null) return context.getString(R.string.tuning_preset_custom);
+        return context.getString(R.string.tuning_preset_current,
+                presetName(presetId), presetDescription(presetId));
+    }
+
+    private String presetName(String presetId) {
+        return context.getString(presetLabelRes(presetId));
+    }
+
+    private String presetDescription(String presetId) {
+        return context.getString(presetDescriptionRes(presetId));
+    }
+
+    private static int presetLabelRes(String presetId) {
+        if (TuningSettings.PRESET_STRICT.equals(presetId)) return R.string.tuning_preset_strict;
+        if (TuningSettings.PRESET_RELAXED.equals(presetId)) return R.string.tuning_preset_relaxed;
+        return R.string.tuning_preset_balanced;
+    }
+
+    private static int presetDescriptionRes(String presetId) {
+        if (TuningSettings.PRESET_STRICT.equals(presetId)) {
+            return R.string.tuning_preset_strict_description;
+        }
+        if (TuningSettings.PRESET_RELAXED.equals(presetId)) {
+            return R.string.tuning_preset_relaxed_description;
+        }
+        return R.string.tuning_preset_balanced_description;
+    }
+
     private CheckBoxPreference addEngineToggle(PreferenceGroup parent, String key,
             String title) {
         boolean value = Boolean.TRUE.equals(engine.settings().get(key));
         CheckBoxPreference cb = checkbox(parent, key, title, value);
+        applyTuningSummary(cb, key);
         cb.setOnPreferenceChangeListener((p, v) -> {
             boolean on = Boolean.TRUE.equals(v);
-            engine.setSetting(key, on);
+            boolean ok = engine.setSetting(key, on);
             engine.flushState();
+            if (!ok) {
+                if (DebugLog.isEnabled()) {
+                    DebugMetrics.increment("state.setting.failed");
+                    DebugLog.w("betterkb.state", "ev=setting.change.failed key=" + key
+                            + " value=" + on);
+                }
+                return false;
+            }
             logSettingChange(key, on);
+            if (DebugLog.isEnabled() && TuningSettings.isTuningKey(key)) {
+                DebugMetrics.increment(TuningSettings.METRIC_CHANGE);
+            }
             host.notifyService();
             return true;
         });
         return cb;
+    }
+
+    private void applyTuningSummary(CheckBoxPreference cb, String key) {
+        int summaryRes = tuningSummaryRes(key);
+        if (summaryRes == 0) return;
+        String summary = context.getString(summaryRes);
+        Boolean def = TuningSettings.defaultValue(key);
+        if (def == null) {
+            cb.setSummary(summaryRes);
+            return;
+        }
+        String defLabel = context.getString(def
+                ? R.string.tuning_default_on : R.string.tuning_default_off);
+        String sep = summary.endsWith(".") || summary.endsWith("!")
+                || summary.endsWith("?") ? " " : ". ";
+        cb.setSummary(summary + sep
+                + context.getString(R.string.tuning_default_label, defLabel));
+    }
+
+    private static int tuningSummaryRes(String key) {
+        if (key == null) return 0;
+        switch (key) {
+            case "swipe_typing": return R.string.swipe_typing_summary;
+            case "swipeLeft": return R.string.swipe_left_summary;
+            case "swipeRightToAddSpace": return R.string.swipe_right_summary;
+            case "holdSwipeDelete": return R.string.hold_swipe_delete_summary;
+            case "record_gestures": return R.string.record_gestures_summary;
+            case "slide_modifiers": return R.string.slide_modifiers_summary;
+            case "autoCapsBox": return R.string.auto_caps_box_summary;
+            case "next_word_predictions": return R.string.next_word_predictions_summary;
+            case "context_model": return R.string.context_model_summary;
+            case "emoji_suggestions": return R.string.emoji_suggestions_summary;
+            case "clipboard_suggestions": return R.string.clipboard_suggestions_summary;
+            case "auto_yo": return R.string.auto_yo_summary;
+            case "typo_guard": return R.string.typo_guard_summary;
+            case "auto_learn": return R.string.auto_learn_summary;
+            case "auto_correct": return R.string.auto_correct_summary;
+            case "autocorrect_after_punctuation":
+                return R.string.autocorrect_after_punctuation_summary;
+            case "doubleSpaceTapAddsPunctuation": return R.string.double_space_summary;
+            case "multipleSpaceTapAddsPunctuation": return R.string.multiple_space_summary;
+            case "smart_space": return R.string.smart_space_summary;
+            case "backspace_undo_autocorrection": return R.string.backspace_undo_summary;
+            default: return 0;
+        }
     }
 
     private ListPreference listPreference(PreferenceGroup parent, String key, String title,
