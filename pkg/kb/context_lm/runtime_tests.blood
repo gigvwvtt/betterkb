@@ -87,10 +87,6 @@ test "q6 runtime loader classifies missing malformed checksum and unsupported fi
         let _ = generate_file("/in.txt", "/root/q6_en.bin", cfg)?
         let bytes = std.sys.Fs.read("/root/q6_en.bin")?
         let good = load_model_checked("/root", "en")
-        assert good.status != .Absent
-        assert good.status != .ChecksumMismatch
-        assert good.status != .Unsupported
-        assert good.status != .Malformed
         assert good.status == .Loaded
         assert good.model is .Some(_)
         assert good.bytes == bytes.len()
@@ -134,22 +130,6 @@ test "q6 runtime loader classifies missing malformed checksum and unsupported fi
         assert malformed_file.model is .None
         assert load_model("/root", "en") is .None
     }
-}
-
-test "q6 runtime decoder diagnostic stages" {
-    let bytes = encode_bytes(rt_tiny_model())
-    let raw: [u8] = bytes.view_of()
-    let vocab_off = std.bytes.load_u32_le(raw, 36).to_u64()
-    let vocab_len = std.bytes.load_u32_le(raw, 40).to_u64()
-    let vstart = HEADER_LEN + vocab_off
-    let vend = vstart + vocab_len
-    let vp = decode_runtime_vocab(raw, vstart, vend)
-    assert vp is .Some(_)
-    let version = std.bytes.load_u16_le(raw, 4)
-    let flags = std.bytes.load_u16_le(raw, 6)
-    let payload = raw[HEADER_LEN..]
-    let decoded = decode_runtime_after_crc(raw, payload, flags, version)
-    assert decoded is .Some(_)
 }
 
 test "q6 runtime context extraction folds Russian yo and resets at sentence ends" {

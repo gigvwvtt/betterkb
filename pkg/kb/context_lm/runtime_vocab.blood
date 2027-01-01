@@ -220,7 +220,8 @@ priv fn decode_runtime_vocab(bytes: [u8], start: u64, sec_end: u64) -> Option<Co
         }
         let wd = bytes[pos..pos + word_data_len]
         pos += word_data_len
-        let buf: [u8; 256] = [0u8; 256]
+        let prev: [u8; 256] = [0u8; 256]
+        let cur: [u8; 256] = [0u8; 256]
         let prev_len: u64 = 0
         let wpos: u64 = 0
         let wi: u64 = 0
@@ -254,25 +255,35 @@ priv fn decode_runtime_vocab(bytes: [u8], start: u64, sec_end: u64) -> Option<Co
                 return .None
             }
             let k: u64 = 0
-            while k < suffix_len {
-                buf[shared + k] = wd[wpos + k]
+            while k < shared {
+                cur[k] = prev[k]
                 k += 1
             }
+            let s: u64 = 0
+            while s < suffix_len {
+                cur[shared + s] = wd[wpos + s]
+                s += 1
+            }
             wpos += suffix_len
-            if !std.bytes.is_valid_utf8(buf[0..total_len]) {
+            if !std.bytes.is_valid_utf8(cur[0..total_len]) {
                 return .None
             }
             if wi % RESTART_INTERVAL != 0 {
-                if shared != bytes_common_prefix_len(buf[0..prev_len], buf[0..total_len]) {
+                if shared != bytes_common_prefix_len(prev[0..prev_len], cur[0..total_len]) {
                     return .None
                 }
             }
             if wi > 0 {
-                match std.bytes.cmp(buf[0..prev_len], buf[0..total_len]) {
+                match std.bytes.cmp(prev[0..prev_len], cur[0..total_len]) {
                     .Less => {}
                     .Equal => return .None,
                     .Greater => return .None,
                 }
+            }
+            let c: u64 = 0
+            while c < total_len {
+                prev[c] = cur[c]
+                c += 1
             }
             prev_len = total_len
             wi += 1
