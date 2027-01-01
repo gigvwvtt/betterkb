@@ -40,7 +40,7 @@ parse_displayed_ms() {
     local file="$1"
     local simple="$2"
     local raw
-    raw="$(tr -d '\r' <"$file" | grep -E "Displayed .*${simple}(:|$)" | tail -n 1 | grep -oE '\+[0-9]+(s[0-9]+)?ms' | tail -n 1 || true)"
+    raw="$(tr -d '\r' <"$file" | grep -F "Displayed " | grep -F "$simple" | tail -n 1 | grep -oE '\+[0-9]+(s[0-9]+)?ms' | tail -n 1 || true)"
     if [ -z "$raw" ]; then
         return 0
     fi

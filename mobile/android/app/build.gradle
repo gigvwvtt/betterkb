@@ -123,6 +123,9 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging true
+            // betterkb ships arm64-v8a only; exclude x86 native libs pulled by
+            // Compose graphics-path so x86_64 emulators keep using ARM translation.
+            excludes += ['lib/x86/**', 'lib/x86_64/**']
         }
     }
 
