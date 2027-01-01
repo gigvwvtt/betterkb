@@ -616,6 +616,7 @@ pub fn generate_file(input_path: str, out_path: str, cfg: GenerateConfig) -> Gen
         sentences_train: 0,
         sentences_heldout: 0,
         tokens_train: 0,
+        segments_train: 0,
         candidate_cap: candidate_cap,
     }
     run_pass1(input_path, mut p1, cfg)?
