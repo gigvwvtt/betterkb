@@ -13,6 +13,7 @@
 | [development.md](development.md) | Структура репозитория, архитектура движка, автотесты, работа с данными, Python-инструменты, чек-лист изменений |
 | [backend-architecture.md](backend-architecture.md) | Карта backend-модулей Blood: точки входа, ответственность папок и правила расширения |
 | [troubleshooting.md](troubleshooting.md) | Частые ошибки и способы их решения |
+| [blood-update.md](blood-update.md) | Обновление тулчейна Blood 0.0.30, матрица совместимости и аудит дублирования со stdlib |
 
 ## Справочные материалы
 
