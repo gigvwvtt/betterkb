@@ -1,60 +1,73 @@
 namespace kb.dictionary
 
-// Low-level read access over the mapped or in-memory immutable dictionary pack
-// backing plus per-entry decode helpers. The packed Dict keeps only small user
-// overlays in heap vectors; base entry metadata, words, codes, masks and CSR
-// grids stay in the backing.
+// Low-level read access over the flat immutable dictionary pack buffer plus
+// per-entry decode helpers. The packed Dict keeps only small user overlays in
+// separate vectors; base entry metadata, words, codes, masks and CSR grids
+// stay in the single flat pack buffer and decode on demand.
 
-fn pack_backing_u64(b: std.MmapTableBacking, off: u64, width: u64) -> u64 {
-    match b {
-        .Mapped { rv } => rv.read_le(off, width),
-        .Mem { bytes } => {
-            let s: [u8] = bytes.view_of()
-            if width == 0u64 || width > 8u64 || off > s.len || width > s.len - off {
-                return 0u64
-            }
-            if width == 1u64 {
-                return s[off].to_u64()
-            }
-            if width == 2u64 {
-                return std.bytes.load_u16_le(s, off).to_u64()
-            }
-            if width == 4u64 {
-                return std.bytes.load_u32_le(s, off).to_u64()
-            }
-            if width == 8u64 {
-                return std.bytes.load_u64_le(s, off)
-            }
-            let v: u64 = 0u64
-            let i: u64 = 0u64
-            while i < width {
-                v = v | (s[off + i].to_u64() << (i * 8u64))
-                i += 1u64
-            }
-            v
-        },
+fn pack_buffer_len(d: Dict) -> u64 {
+    if !d.packed {
+        return 0u64
     }
+    let b: [u8] = d.pack_buffer.view_of()
+    b.len
 }
 
-fn pack_backing_copy(d: Dict, off: u64, mut dst: [u8]) -> bool {
-    match d.pack_backing {
-        .Some(b) => match b {
-            .Mapped { rv } => rv.read_into(off, mut dst),
-            .Mem { bytes } => {
-                let s: [u8] = bytes.view_of()
-                if off > s.len || dst.len > s.len - off {
-                    return false
-                }
-                let i: u64 = 0u64
-                while i < dst.len {
-                    dst[i] = s[off + i]
-                    i += 1u64
-                }
-                true
-            },
-        },
-        .None => false,
+fn pack_read_u8_at(d: Dict, off: u64) -> u8 {
+    if !d.packed {
+        return 0u8
     }
+    let b: [u8] = d.pack_buffer.view_of()
+    if off < b.len { b[off] } else { 0u8 }
+}
+
+fn pack_read_u16_at(d: Dict, off: u64) -> u16 {
+    if !d.packed {
+        return 0u16
+    }
+    let b: [u8] = d.pack_buffer.view_of()
+    if off > b.len || 2u64 > b.len - off {
+        return 0u16
+    }
+    std.bytes.load_u16_le(b, off)
+}
+
+fn pack_read_u32_at(d: Dict, off: u64) -> u32 {
+    if !d.packed {
+        return 0u32
+    }
+    let b: [u8] = d.pack_buffer.view_of()
+    if off > b.len || 4u64 > b.len - off {
+        return 0u32
+    }
+    std.bytes.load_u32_le(b, off)
+}
+
+fn pack_read_u64_at(d: Dict, off: u64) -> u64 {
+    if !d.packed {
+        return 0u64
+    }
+    let b: [u8] = d.pack_buffer.view_of()
+    if off > b.len || 8u64 > b.len - off {
+        return 0u64
+    }
+    std.bytes.load_u64_le(b, off)
+}
+
+fn pack_copy_at(d: Dict, off: u64, mut dst: [u8]) -> bool {
+    if !d.packed {
+        return false
+    }
+    let b: [u8] = d.pack_buffer.view_of()
+    if off > b.len || dst.len > b.len - off {
+        return false
+    }
+    let i: u64 = 0u64
+    while i < dst.len {
+        dst[i] = b[off + i]
+        i += 1u64
+    }
+    true
 }
 
 @inline
@@ -90,48 +103,20 @@ fn pack_section_len(d: Dict, idx: u64) -> u64 {
     if idx < d.pack_lens.len() { d.pack_lens[idx].to_u64() } else { 0u64 }
 }
 
-fn pack_u8_at(d: Dict, off: u64) -> u8 {
-    match d.pack_backing {
-        .Some(b) => pack_backing_u64(b, off, 1u64).to_u8(),
-        .None => 0u8,
-    }
-}
-
-fn pack_u16_at(d: Dict, off: u64) -> u16 {
-    match d.pack_backing {
-        .Some(b) => pack_backing_u64(b, off, 2u64).to_u16(),
-        .None => 0u16,
-    }
-}
-
-fn pack_u32_at(d: Dict, off: u64) -> u32 {
-    match d.pack_backing {
-        .Some(b) => pack_backing_u64(b, off, 4u64).to_u32(),
-        .None => 0u32,
-    }
-}
-
-fn pack_u64_at(d: Dict, off: u64) -> u64 {
-    match d.pack_backing {
-        .Some(b) => pack_backing_u64(b, off, 8u64),
-        .None => 0u64,
-    }
-}
-
 fn pack_sec_u8(d: Dict, sec: u64, rel: u64) -> u8 {
-    pack_u8_at(d, pack_section_off(d, sec) + rel)
+    pack_read_u8_at(d, pack_section_off(d, sec) + rel)
 }
 
 fn pack_sec_u16(d: Dict, sec: u64, rel: u64) -> u16 {
-    pack_u16_at(d, pack_section_off(d, sec) + rel)
+    pack_read_u16_at(d, pack_section_off(d, sec) + rel)
 }
 
 fn pack_sec_u32(d: Dict, sec: u64, rel: u64) -> u32 {
-    pack_u32_at(d, pack_section_off(d, sec) + rel)
+    pack_read_u32_at(d, pack_section_off(d, sec) + rel)
 }
 
 fn pack_sec_u64(d: Dict, sec: u64, rel: u64) -> u64 {
-    pack_u64_at(d, pack_section_off(d, sec) + rel)
+    pack_read_u64_at(d, pack_section_off(d, sec) + rel)
 }
 
 pub fn Dict.pack_base_order(d: Dict, id: u64) -> u32 {
@@ -402,7 +387,7 @@ fn pack_decode_word(d: Dict, id: u64, mut out: [u8]) -> i64 {
     }
     let block_buf: [u8; 2144] = [0u8; 2144]
     let words_off = pack_section_off(d, PK_WORDS) + start
-    if !pack_backing_copy(d, words_off, mut block_buf[0u64..blen]) {
+    if !pack_copy_at(d, words_off, mut block_buf[0u64..blen]) {
         return -1
     }
     let pos = 0u64
@@ -479,19 +464,21 @@ pub fn Dict.pack_decode_word_into(d: Dict, id: u64, mut out: [u8]) -> i64 {
 }
 
 pub fn Dict.pack_cleanup(mut d: Dict) {
-    let old: Option<std.MmapTableBacking> = std.mem.take(mut d.pack_backing)
-    match old {
-        .Some(b) => match b {
-            .Mapped { rv } => {
-                let _: bool = try {
-                    std.rt.ReadView.close(rv)?
-                    true
-                } catch {
-                    std.os.Errno { .. } => false,
-                }
-            },
-            .Mem { .. } => {},
-        },
-        .None => {},
+    if !d.packed {
+        return
     }
+    d.pack_buffer = Vec.new()
+    d.packed = false
+    d.pack_mapped = false
+    d.pack_bytes = 0u64
+    d.pack_off = []
+    d.pack_lens = []
+    d.pack_slots = 0u32
+    d.pack_max_count = 0u64
+    d.pack_max_word = 0u64
+    d.base_count = 0u64
+}
+
+pub fn Dict.pack_buffer_size(d: Dict) -> u64 {
+    pack_buffer_len(d)
 }

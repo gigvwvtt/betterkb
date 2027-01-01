@@ -72,7 +72,7 @@ pub struct Dict {
     raw_counts: Vec<u64>
     raw_costs: Vec<f64>
     packed: bool
-    pack_backing: Option<std.MmapTableBacking>
+    pack_buffer: Vec<u8>
     pack_bytes: u64
     pack_mapped: bool
     pack_off: Vec<u32>
@@ -162,7 +162,7 @@ pub fn new_with_alphabet(lang: kb.lang.Lang, alphabet: str) -> Dict {
         raw_counts: [],
         raw_costs: [],
         packed: false,
-        pack_backing: .None,
+        pack_buffer: [],
         pack_bytes: 0u64,
         pack_mapped: false,
         pack_off: [],

@@ -38,27 +38,13 @@ fn pack_fail(mut d: Dict, reason: str, mapped: bool, bytes: u64, words: u64, blo
     }
 }
 
-fn pack_backing_is_mapped(b: std.MmapTableBacking) -> bool {
-    match b {
-        .Mapped { .. } => true,
-        .Mem { .. } => false,
-    }
-}
-
-fn pack_backing_len(b: std.MmapTableBacking) -> u64 {
-    match b {
-        .Mapped { rv } => rv.len(),
-        .Mem { bytes } => bytes.len(),
-    }
-}
-
 fn pack_read_utf8_text(d: Dict, off: u64, len: u64) -> Option<str> {
     if len > 256u64 {
         return .None
     }
     let buf: [u8; 257] = [0u8; 257]
     if len > 0u64 {
-        if !pack_backing_copy(d, off, mut buf[0u64..len]) {
+        if !pack_copy_at(d, off, mut buf[0u64..len]) {
             return .None
         }
     }
@@ -166,19 +152,19 @@ fn pack_check_off_bounds(d: Dict, sec: u64, buckets: u64) -> bool {
     mut_last <= ids_len
 }
 
-fn pack_load_from_backing(move backing: std.MmapTableBacking, lang: kb.lang.Lang) -> PackLoad {
-    let mapped = pack_backing_is_mapped(backing)
-    let file_len = pack_backing_len(backing)
+fn pack_load_from_buffer(move buf: Vec<u8>, lang: kb.lang.Lang) -> PackLoad {
+    let mapped = false
+    let file_len = buf.len().to_u64()
     let dct = new_with_alphabet(lang, lang.alphabet())
     dct.packed = true
-    dct.pack_backing = .Some(backing)
-    dct.pack_mapped = mapped
+    dct.pack_buffer = buf
+    dct.pack_mapped = false
     dct.pack_bytes = file_len
     if file_len < PACK_HEADER_FIXED || file_len > PACK_MAX_BYTES {
         return pack_fail(mut dct, "bounds", mapped, file_len, 0u64, 0u64, 0u64)
     }
     let small: [u8; 72] = [0u8; 72]
-    if !pack_backing_copy(dct, 0u64, mut small[0u64..72u64]) {
+    if !pack_copy_at(dct, 0u64, mut small[0u64..72u64]) {
         return pack_fail(mut dct, "bounds", mapped, file_len, 0u64, 0u64, 0u64)
     }
     if small[0] != PACK_MAGIC_0 || small[1] != PACK_MAGIC_1 || small[2] != PACK_MAGIC_2 || small[3] != PACK_MAGIC_3 {
@@ -198,7 +184,7 @@ fn pack_load_from_backing(move backing: std.MmapTableBacking, lang: kb.lang.Lang
         return pack_fail(mut dct, "bounds", mapped, file_len, 0u64, 0u64, version)
     }
     let hdr: [u8; 1024] = [0u8; 1024]
-    if !pack_backing_copy(dct, 0u64, mut hdr[0u64..header_len]) {
+    if !pack_copy_at(dct, 0u64, mut hdr[0u64..header_len]) {
         return pack_fail(mut dct, "bounds", mapped, file_len, 0u64, 0u64, version)
     }
     let stored_crc = std.bytes.load_u32_le(hdr, PACK_HDR_HEADER_CRC)
@@ -320,7 +306,7 @@ fn pack_load_from_backing(move backing: std.MmapTableBacking, lang: kb.lang.Lang
     let crc_pos = header_len
     while crc_pos < file_len {
         let take = if file_len - crc_pos > 4096u64 { 4096u64 } else { file_len - crc_pos }
-        if !pack_backing_copy(dct, crc_pos, mut chunk[0u64..take]) {
+        if !pack_copy_at(dct, crc_pos, mut chunk[0u64..take]) {
             return pack_fail(mut dct, "bounds", mapped, file_len, word_count, block_count, version)
         }
         mut_crc = std.hash.crc32c_from(mut_crc, chunk[0u64..take])
@@ -373,32 +359,14 @@ pub fn load_pack_file_checked(path: str, lang: kb.lang.Lang) -> PackLoad needs {
     if !exists {
         return pack_missing("missing", 0u64, false)
     }
-    let map = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(path.clone())) catch {
+    let bytes = std.sys.Fs.read(path.clone()) catch {
         std.sys.IoError { .. } => return pack_missing("io", 0u64, false),
     }
-    let backing = std.MmapTableBacking.from_map(move map)
-    let mapped = pack_backing_is_mapped(backing)
-    let file_len = pack_backing_len(backing)
-    let out = pack_load_from_backing(move backing, lang)
-    if out.status == "loaded" {
-        out
-    } else {
-        PackLoad {
-            status: out.status,
-            dict: out.dict,
-            bytes: file_len,
-            mapped: mapped,
-            words: out.words,
-            blocks: out.blocks,
-            version: out.version,
-            checksum_ok: out.checksum_ok,
-        }
-    }
+    pack_load_from_buffer(move bytes, lang)
 }
 
 pub fn load_pack_bytes_checked(bytes: Vec<u8>, lang: kb.lang.Lang) -> PackLoad {
-    let backing = std.MmapTableBacking.from_map(std.ReadMap.from_vec(bytes))
-    pack_load_from_backing(move backing, lang)
+    pack_load_from_buffer(move bytes, lang)
 }
 
 pub fn load_pack_file(path: str, lang: kb.lang.Lang) -> Dict needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
