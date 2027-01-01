@@ -41,13 +41,21 @@ public class TuningSettingsTest {
 
     private static Set<String> parseBoolKeys(String blood) {
         int start = blood.indexOf("pub const BOOL_KEYS");
-        int end = blood.indexOf("];", start);
-        assertTrue("BOOL_KEYS block missing", start >= 0 && end > start);
+        int open = start < 0 ? -1 : blood.indexOf("= [", start);
+        int end = open < 0 ? -1 : blood.indexOf("]", open);
+        assertTrue("BOOL_KEYS block missing", start >= 0 && end > open);
         Set<String> keys = new HashSet<>();
         Matcher m = Pattern.compile("\"([A-Za-z0-9_]+)\"").matcher(
-                blood.substring(start, end));
+                blood.substring(open, end));
         while (m.find()) keys.add(m.group(1));
         return keys;
+    }
+
+    private static TuningSettings.Setter putter(Map<String, Boolean> target) {
+        return (key, value) -> {
+            target.put(key, value);
+            return true;
+        };
     }
 
     private static Map<String, Boolean> parseBloodDefaults(String blood) {
@@ -150,7 +158,7 @@ public class TuningSettingsTest {
         engine.put("swipe_typing", false);
         engine.put("flag_haptic_ticks", true);
         TuningSettings.ApplyResult result = TuningSettings.applyPreset(
-                TuningSettings.PRESET_BALANCED, engine::put);
+                TuningSettings.PRESET_BALANCED, putter(engine));
         assertTrue(result.ok());
         assertEquals(TuningSettings.PRESET_KEYS.size(), result.applied.size());
         assertEquals(0, result.failed.size());
@@ -169,7 +177,7 @@ public class TuningSettingsTest {
         for (String key : TuningSettings.KEYS) strict.put(key, true);
         strict.put("flag_haptic_ticks", true);
         TuningSettings.ApplyResult strictResult = TuningSettings.applyPreset(
-                TuningSettings.PRESET_STRICT, strict::put);
+                TuningSettings.PRESET_STRICT, putter(strict));
         assertTrue(strictResult.ok());
         assertEquals(TuningSettings.presetValues(TuningSettings.PRESET_STRICT),
                 valuesOf(strict, TuningSettings.PRESET_KEYS));
@@ -187,7 +195,7 @@ public class TuningSettingsTest {
         Map<String, Boolean> relaxed = new LinkedHashMap<>();
         for (String key : TuningSettings.KEYS) relaxed.put(key, true);
         TuningSettings.ApplyResult relaxedResult = TuningSettings.applyPreset(
-                TuningSettings.PRESET_RELAXED, relaxed::put);
+                TuningSettings.PRESET_RELAXED, putter(relaxed));
         assertTrue(relaxedResult.ok());
         assertEquals(TuningSettings.presetValues(TuningSettings.PRESET_RELAXED),
                 valuesOf(relaxed, TuningSettings.PRESET_KEYS));
@@ -229,7 +237,7 @@ public class TuningSettingsTest {
         prefs.put("quick_actions", "clipboard");
         Map<String, Object> before = new LinkedHashMap<>(prefs);
 
-        TuningSettings.ApplyResult result = TuningSettings.reset(engine::put);
+        TuningSettings.ApplyResult result = TuningSettings.reset(putter(engine));
         assertTrue(result.ok());
         assertEquals(TuningSettings.KEYS.size(), result.applied.size());
         assertEquals(0, result.failed.size());
