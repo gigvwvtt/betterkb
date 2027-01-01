@@ -2,7 +2,7 @@ namespace kb.accents
 
 /// Accent / long-press alternatives from the APK keyboard packs
 /// (keyboard-en-US.json, keyboard-latin.json, keyboard-cyrillic.json),
-/// flattened to data/accents.tsv: lang, base, alt...
+/// flattened to accents.tsv: lang, base, alt...
 pub struct Accents {
     pub map: Map<str, Vec<str>>,
 }

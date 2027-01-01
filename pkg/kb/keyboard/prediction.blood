@@ -214,7 +214,7 @@ fn en_next_candidates(mut k: Keyboard, tb: str, cap: bool) -> Vec<str> {
             }
         }
         add_ngram_next(k, tb, mut list, kb.en_next.SHOWN, cap)
-        // unigram frequency fallback from the top of en_50k
+        // unigram frequency fallback from the top of the frequency dictionary
         let mut_scan: u64 = 0
         for e in k.en_dict.entries {
             if list.len() >= 3 || mut_scan > 4000 {

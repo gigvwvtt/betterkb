@@ -251,7 +251,9 @@ test "calibration engine keeps rare oov gibberish and known words" {
             cal_assert_keep(mut k, w)
         }
         // The compound input stays typed rather than becoming one wrong word;
-        // the split remains an offer in the candidate row.
+        // the split remains an offer in the candidate row when no next-word
+        // model is attached (the public profile fallback path).
+        k.ru_next.model = .None
         k.editor.set_text("переехална")
         kb.keyboard.refresh_candidates(mut k)
         let split_offered = false
