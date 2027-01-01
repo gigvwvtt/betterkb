@@ -736,10 +736,10 @@ fn q6_merge(mut k: Keyboard, model: kb.context_lm.RuntimeModel, lang: str, tb: s
         0u64
     }
     let ctx_ids = model.context_ids_for(ctx.0, ctx.1)
-    let prev1: Option<str> = ctx.1
     let prev1_present = ctx.1 is .Some(_)
-    let prev1_oov = q6_ctx_unknown(ctx_ids.1)
     let prev2_present = ctx.0 is .Some(_)
+    let prev1: Option<str> = ctx.1.clone()
+    let prev1_oov = q6_ctx_unknown(ctx_ids.1)
     let prev2_oov = q6_ctx_unknown(ctx_ids.0)
     let any_ctx_unknown = prev1_oov || prev2_oov
     let prev1_known = prev1_present && !prev1_oov
