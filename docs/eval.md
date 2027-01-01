@@ -61,9 +61,9 @@ or a built core cdylib for bridge measurements.
 | `tools/ci/cli_perf.py` | Report-only CLI latency probe used by the `check` job. |
 
 All scripts have offline `--self-test` modes. Real measurements run on clean
-GitHub-hosted runners, not on a developer machine. Historical measurement
-notes were recorded with earlier data packs and compiler versions; use a fresh
-workflow run as the current measurement for a change.
+GitHub-hosted runners, not on a developer machine. Older measurement notes
+belong to earlier data packs and compiler versions; use a fresh workflow run
+as the current measurement for a change.
 
 ## GitHub Actions workflows
 
@@ -103,8 +103,9 @@ third-party corpus data for normal PR checks.
 - The repository does not publish a committed numeric table measured from the
   current public data pack. CI validates wiring, golden snapshots and
   report-only probes; real numbers come from workflow summaries and artifacts.
-- Comparison between the public profile and local owner-supplied data is
+- Comparison between the public profile and an external local data folder is
   manual. It uses the debug-only profile switch on a device; public CI never
-  has owner data. See `docs/android-public-data.md` for the manual procedure.
+  bundles local data. See `docs/android-public-data.md` for the manual
+  procedure.
 - The Q6 evaluation artifact from the model generation run is kept in Actions
   for later held-out evaluation. No held-out Q6 score is published yet.
