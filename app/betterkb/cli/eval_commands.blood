@@ -210,11 +210,11 @@ fn q6_keyboard_production_metrics(lang: str, data_dir: str, rm: kb.context_lm.Ru
     kb.keyboard.set_incognito(mut k, true)
     match lang_enum {
         .Ru => {
-            k.q6_ru = .Some(rm)
+            k.q6_ru = .Some(rm.clone())
             k.q6_ru_checked = true
         }
         .En => {
-            k.q6_en = .Some(rm)
+            k.q6_en = .Some(rm.clone())
             k.q6_en_checked = true
         }
     }
@@ -234,11 +234,11 @@ fn q6_keyboard_personalization(lang: str, data_dir: str, rm: kb.context_lm.Runti
     }
     match lang_enum {
         .Ru => {
-            k.q6_ru = .Some(rm)
+            k.q6_ru = .Some(rm.clone())
             k.q6_ru_checked = true
         }
         .En => {
-            k.q6_en = .Some(rm)
+            k.q6_en = .Some(rm.clone())
             k.q6_en_checked = true
         }
     }

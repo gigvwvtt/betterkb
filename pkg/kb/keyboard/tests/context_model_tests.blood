@@ -424,7 +424,7 @@ test "q6 runtime unknown context neutralizes oov rows while raw scoring parity s
             .Some(v) => v,
             .None => { assert false; return }
         }
-        k.q6_en = .Some(rm)
+        k.q6_en = .Some(rm.clone())
         k.q6_en_checked = true
         k.en_model = .None
         let raw_odd = kb.context_lm.score_ids(rm.model, .None, .Some(2u32), .Some(4u32))
