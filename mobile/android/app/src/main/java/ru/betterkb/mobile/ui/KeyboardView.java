@@ -283,9 +283,7 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
                 engine.setText(pendingText);
                 hasPendingText = false;
             }
-            engine.refresh();
             loadQuickActions();
-            emojiPanel.warmCatalog();
             lastText = engine.text();
             lastLayoutKey = engine.layoutKey();
             requestLayout();
@@ -443,14 +441,17 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
         kit.reloadFont(getContext());
         kit.reloadIconStyle(getContext());
         String savedTheme = prefs.getString("theme", "");
-        if (!savedTheme.isEmpty() && !engine.setTheme(savedTheme)) {
-            engine.setTheme("fresh");
-            rememberTheme();
+        if (!savedTheme.isEmpty() && !savedTheme.equals(engine.theme().key)) {
+            if (!engine.setTheme(savedTheme)) {
+                engine.setTheme("fresh");
+                rememberTheme();
+            }
         }
         String savedLang = prefs.getString("language", "");
-        if (!savedLang.isEmpty()) engine.setLanguage(savedLang);
+        if (!savedLang.isEmpty() && !savedLang.equals(engine.lang())) {
+            engine.setLanguage(savedLang);
+        }
         loadQuickActions();
-        emojiPanel.warmCatalog();
         emojiPanel.onReloadFromState();
         lastText = engine.text();
         lastLayoutKey = engine.layoutKey();

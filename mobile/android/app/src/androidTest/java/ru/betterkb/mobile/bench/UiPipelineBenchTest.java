@@ -104,6 +104,7 @@ public class UiPipelineBenchTest {
         runEmojiDrawScenario();
         runEmojiRibbonDrawScenario();
         runSwipeTraceScenario();
+        runViewStateScenarios();
     }
 
     private void runCpuCalibration() {
@@ -299,6 +300,17 @@ public class UiPipelineBenchTest {
                     android.view.View.MeasureSpec.makeMeasureSpec(originalHeight,
                             android.view.View.MeasureSpec.EXACTLY));
             view.layout(0, 0, width, originalHeight);
+        });
+    }
+
+    private void runViewStateScenarios() {
+        onMain(() -> {
+            measure("view_reload_from_state", DRAW_WARMUP, 50, DRAW_TRIALS,
+                    () -> view.reloadFromState());
+            measure("view_attach_existing", DRAW_WARMUP, 50, DRAW_TRIALS, () -> {
+                view.release();
+                view.start();
+            });
         });
     }
 

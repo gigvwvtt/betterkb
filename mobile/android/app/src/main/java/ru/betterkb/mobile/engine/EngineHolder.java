@@ -32,15 +32,14 @@ public final class EngineHolder {
         long tData = System.nanoTime();
         Engine created = new Engine(dataDir, prefs.getString("language", "ru"));
         String savedTheme = prefs.getString("theme", "");
-        if (!savedTheme.isEmpty()) created.setTheme(savedTheme);
         String savedLang = prefs.getString("language", "");
-        if (!savedLang.isEmpty()) created.setLanguage(savedLang);
         // Product requirement: auto-capitalization is off by default; apply the
         // one-time migration here so Settings before first IME attach agree.
         // Persist both the flag and engine state synchronously before returning
         // so a fast force-stop right after first launch cannot replay the old default.
-        if (!prefs.getBoolean("auto_caps_off_v1", false)) {
-            created.setSetting("autoCapsBox", false);
+        boolean migrateAutoCaps = !prefs.getBoolean("auto_caps_off_v1", false);
+        created.applyStartupPreferences(savedTheme, savedLang, migrateAutoCaps);
+        if (migrateAutoCaps) {
             prefs.edit().putBoolean("auto_caps_off_v1", true).commit();
             created.flushState();
         }
