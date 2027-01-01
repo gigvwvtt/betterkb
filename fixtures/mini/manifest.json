@@ -149,8 +149,8 @@
     },
     {
       "path": "ru_frequency.txt",
-      "bytes": 4841,
-      "sha256": "65b7208cde6ab5dd79b927c959e7bc57e64f18b78f2a7c3c03e72cc19a33cb48"
+      "bytes": 4823,
+      "sha256": "5808956a43eca392187d1d8323e26885b59e51bb6faef4b63c62ad8fc386c9bc"
     },
     {
       "path": "ru_next_words.bin",
