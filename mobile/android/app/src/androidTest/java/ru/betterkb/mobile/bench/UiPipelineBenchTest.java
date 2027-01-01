@@ -34,11 +34,11 @@ public class UiPipelineBenchTest {
             "flag_emoji_search_split",
             "flag_emoji_search_row",
     };
-    private static final int DRAW_WARMUP = 5;
-    private static final int DRAW_ITERS = 100;
+    private static final int DRAW_WARMUP = 10;
+    private static final int DRAW_ITERS = 200;
     private static final int DRAW_TRIALS = 5;
-    private static final int TOUCH_WARMUP = 20;
-    private static final int TOUCH_ITERS = 5000;
+    private static final int TOUCH_WARMUP = 50;
+    private static final int TOUCH_ITERS = 20000;
     private static final int TOUCH_TRIALS = 5;
     private static final int MOVE_COUNT = 8;
     private static volatile double cpuSink;

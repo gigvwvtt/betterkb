@@ -118,7 +118,7 @@ public class EngineBridgeBenchTest {
     @Test
     public void engineTapDeferredPath() {
         final String label = "а";
-        final int batch = 10;
+        final int batch = 50;
         final int warmupBatches = 10;
         final int measuredSamples = 25;
         final String expected = repeat(label, batch);
@@ -154,7 +154,7 @@ public class EngineBridgeBenchTest {
     @Test
     public void nativeTapDeferredBridge() {
         final String label = "а";
-        final int batch = 10;
+        final int batch = 50;
         final int warmupBatches = 10;
         final int measuredSamples = 25;
         final long[] samples = new long[measuredSamples];
@@ -192,7 +192,7 @@ public class EngineBridgeBenchTest {
             assertNotNull(warm);
             assertTrue(warm.contains("\"old_len\":6"));
         }
-        final int batch = 20;
+        final int batch = 50;
         final int measuredSamples = 25;
         final long[] samples = new long[measuredSamples];
         for (int s = 0; s < measuredSamples; s++) {
@@ -216,7 +216,7 @@ public class EngineBridgeBenchTest {
             String snapshot = nativeEngine.stateJson();
             assertTrue(snapshot.contains("\"text\":\"привет мир\""));
         }
-        final int batch = 10;
+        final int batch = 50;
         final int measuredSamples = 25;
         final long[] samples = new long[measuredSamples];
         for (int s = 0; s < measuredSamples; s++) {
@@ -240,7 +240,7 @@ public class EngineBridgeBenchTest {
             engine.refresh();
         });
         settle();
-        final int batch = 10;
+        final int batch = 50;
         final int measuredSamples = 25;
         final long[] samples = new long[measuredSamples];
         InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
