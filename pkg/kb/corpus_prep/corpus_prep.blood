@@ -71,6 +71,7 @@ pub struct LockEntry {
     pub sentences: u64
 }
 
+@derive(Copy)
 struct Order {
     last_id: u64
     has_last: bool
@@ -324,7 +325,7 @@ priv fn build_meta(opts: Options, stats: Stats, input_sha256: str, sha_ok: bool,
     }
     let first_id = json_u64_or_null(stats.has_sentence_ids, stats.first_sentence_id)
     let last_id = json_u64_or_null(stats.has_sentence_ids, stats.last_sentence_id)
-    let expected_sha = json_str_or_null(opts.expect_sha256.clone())
+    let expected_sha = json_str_or_null(opts.expect_sha256)
     let out = "{\n"
     out.push("  \"format\": \"betterkb-tatoeba-meta-v1\",\n")
     out.push("  \"corpus\": \"Tatoeba\",\n")
@@ -333,11 +334,11 @@ priv fn build_meta(opts: Options, stats: Stats, input_sha256: str, sha_ok: bool,
     out.push("  \"attribution_notice\": ${json_quote(ATTRIBUTION_NOTICE)},\n")
     out.push("  \"lang\": ${json_quote(lang_code(opts.lang))},\n")
     out.push("  \"tatoeba_lang\": ${json_quote(tatoeba_lang(opts.lang))},\n")
-    out.push("  \"source_snapshot\": ${json_str_or_null(opts.source_snapshot.clone())},\n")
-    out.push("  \"source_url\": ${json_str_or_null(opts.source_url.clone())},\n")
-    out.push("  \"source_last_modified\": ${json_str_or_null(opts.source_last_modified.clone())},\n")
+    out.push("  \"source_snapshot\": ${json_str_or_null(opts.source_snapshot)},\n")
+    out.push("  \"source_url\": ${json_str_or_null(opts.source_url)},\n")
+    out.push("  \"source_last_modified\": ${json_str_or_null(opts.source_last_modified)},\n")
     out.push("  \"source_compressed_bytes\": ${comp_bytes},\n")
-    out.push("  \"source_compressed_sha256\": ${json_str_or_null(opts.source_compressed_sha256.clone())},\n")
+    out.push("  \"source_compressed_sha256\": ${json_str_or_null(opts.source_compressed_sha256)},\n")
     out.push("  \"source_decompressed_bytes\": ${decomp_bytes},\n")
     out.push("  \"input_sha256\": ${json_quote(input_sha256)},\n")
     out.push("  \"expected_sha256\": ${expected_sha},\n")
