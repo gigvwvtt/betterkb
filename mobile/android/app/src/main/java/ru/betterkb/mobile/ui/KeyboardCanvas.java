@@ -27,6 +27,11 @@ public final class KeyboardCanvas {
     public final Paint tracePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     public final RectF rect = new RectF();
     private final Paint.FontMetrics fontMetrics = new Paint.FontMetrics();
+    private static final int FONT_METRIC_CACHE = 16;
+    private final Typeface[] metricTypefaces = new Typeface[FONT_METRIC_CACHE];
+    private final float[] metricSizes = new float[FONT_METRIC_CACHE];
+    private final float[] metricOffsets = new float[FONT_METRIC_CACHE];
+    private int metricCount = 0;
     public Typeface keyFont;
     public Typeface boldFont;
     private final Context context;
@@ -185,6 +190,26 @@ public final class KeyboardCanvas {
         return r;
     }
 
+    /**
+     * Vertical center-to-baseline offset for the current {@link #textPaint}
+     * typeface and text size. Callers apply the style first, then reuse the
+     * offset for repeated draws.
+     */
+    public float centerOffset(Typeface typeface, float size) {
+        for (int i = 0; i < metricCount; i++) {
+            if (metricSizes[i] == size && metricTypefaces[i] == typeface) {
+                return metricOffsets[i];
+            }
+        }
+        textPaint.getFontMetrics(fontMetrics);
+        float offset = -(fontMetrics.ascent + fontMetrics.descent) / 2f;
+        int slot = metricCount < FONT_METRIC_CACHE ? metricCount++ : FONT_METRIC_CACHE - 1;
+        metricTypefaces[slot] = typeface;
+        metricSizes[slot] = size;
+        metricOffsets[slot] = offset;
+        return offset;
+    }
+
     public void drawCentered(android.graphics.Canvas canvas, String s,
                              float cx, float cy, Paint p) {
         p.getFontMetrics(fontMetrics);
@@ -192,10 +217,20 @@ public final class KeyboardCanvas {
         canvas.drawText(s, cx, baseline, p);
     }
 
+    public void drawCentered(android.graphics.Canvas canvas, String s,
+                             float cx, float cy, Paint p, float centerOffset) {
+        canvas.drawText(s, cx, cy + centerOffset, p);
+    }
+
     public void drawCenteredLeft(android.graphics.Canvas canvas, String s,
                                  float left, float cy, Paint p) {
         p.getFontMetrics(fontMetrics);
         float baseline = cy - (fontMetrics.ascent + fontMetrics.descent) / 2f;
         canvas.drawText(s, left, baseline, p);
+    }
+
+    public void drawCenteredLeft(android.graphics.Canvas canvas, String s,
+                                 float left, float cy, Paint p, float centerOffset) {
+        canvas.drawText(s, left, cy + centerOffset, p);
     }
 }

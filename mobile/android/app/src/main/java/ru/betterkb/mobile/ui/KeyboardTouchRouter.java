@@ -115,6 +115,8 @@ final class KeyboardTouchRouter {
     private boolean deleteRepeated = false;
     private float downX;
     private float downY;
+    private float hitLayoutX;
+    private float hitLayoutY;
     private long downTime;
     private Runnable deleteRepeat;
     private boolean accentActive = false;
@@ -211,6 +213,8 @@ final class KeyboardTouchRouter {
         if (!host.isReady() || py < host.stripHeight() || px < 0f || px > host.contentWidth()) return -1;
         float lx = host.toLayoutX(px);
         float ly = host.toLayoutY(py);
+        hitLayoutX = lx;
+        hitLayoutY = ly;
         syncLayoutKeys();
         boolean allowTopRows = host.panelMode() == PanelMode.LETTERS || host.panelShowsLetterKeys();
         return keyHit.find(lx, ly, allowTopRows);
@@ -685,7 +689,7 @@ final class KeyboardTouchRouter {
         pressedKeyIndex = downKeyIndex;
         tracking = downKeyIndex >= 0;
         if (downKeyIndex < 0) return;
-        Engine.Key k = keyAt(downKeyIndex);
+        Engine.Key k = keyHit.keyAt(downKeyIndex);
         if (k == null) {
             downKeyIndex = -1;
             pressedKeyIndex = -1;
@@ -698,7 +702,7 @@ final class KeyboardTouchRouter {
         host.feedbackFor(k);
         host.announceKey(k);
         if (k.kind == 1) {
-            addTracePoint(host.toLayoutX(x), host.toLayoutY(y));
+            addTracePoint(hitLayoutX, hitLayoutY);
         }
         if (k.kind == 6) {
             scheduleDeleteRepeat();
@@ -823,7 +827,7 @@ final class KeyboardTouchRouter {
             }
         }
         boolean changed = false;
-        if (!swiping && Math.hypot(dx, dy) > swipeStartSlop) {
+        if (!swiping && dx * dx + dy * dy > swipeStartSlop * swipeStartSlop) {
             swiping = true;
             cancelAccentTimer();
             cancelDeleteRepeat();
@@ -832,7 +836,7 @@ final class KeyboardTouchRouter {
         if (!slideModifierCandidate) {
             changed |= updateSideDeleteCandidate(x, y, dx, dy, moveSlop);
         }
-        changed |= updateKeyGesture(event, x, y, dx, dy);
+        changed |= updateKeyGesture(event, x, y, dx, dy, startKey);
         if (changed) host.invalidate();
         return true;
     }
@@ -921,7 +925,8 @@ final class KeyboardTouchRouter {
         return changed;
     }
 
-    private boolean updateKeyGesture(MotionEvent event, float x, float y, float dx, float dy) {
+    private boolean updateKeyGesture(MotionEvent event, float x, float y, float dx, float dy,
+                                     Engine.Key startKey) {
         if (!swiping || downKeyIndex < 0) return false;
         if (slideModifierCandidate) {
             int hit = findSlideTarget(x, y);
@@ -931,7 +936,6 @@ final class KeyboardTouchRouter {
             }
             return false;
         }
-        Engine.Key startKey = keyAt(downKeyIndex);
         if (startKey == null) return false;
         if (startKey.kind == 5) {
             float threshold = Math.max(28f * host.density(), host.contentWidth() * 0.06f);

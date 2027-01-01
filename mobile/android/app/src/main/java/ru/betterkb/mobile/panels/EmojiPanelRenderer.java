@@ -168,17 +168,19 @@ final class EmojiPanelRenderer {
                 host.stripHeight() - 4f * kit.density);
         kit.fill.setColor(palButtonBg);
         canvas.drawRoundRect(pill, pill.height() / 2f, pill.height() / 2f, kit.fill);
+        float hintSize = 13.5f * kit.density;
         kit.textPaint.setTypeface(kit.keyFont);
-        kit.textPaint.setTextSize(13.5f * kit.density);
+        kit.textPaint.setTextSize(hintSize);
         kit.textPaint.setTextAlign(Paint.Align.LEFT);
         kit.textPaint.setColor(panel.searchActive() ? palButtonFg : palSuggestionFg);
+        float hintOffset = kit.centerOffset(kit.keyFont, hintSize);
         if (searchHint.isEmpty()) {
             searchHint = host.context().getString(R.string.emoji_search_hint);
         }
         String label = panel.searchActive() && !panel.queryText().isEmpty()
                 ? panel.queryText() : searchHint;
         kit.drawCenteredLeft(canvas, label, pill.left + 14f * kit.density,
-                pill.centerY(), kit.textPaint);
+                pill.centerY(), kit.textPaint, hintOffset);
         if (panel.searchActive()) {
             float tw = kit.textPaint.measureText(label);
             float cx = pill.left + 14f * kit.density + tw + 2f * kit.density;
@@ -220,10 +222,12 @@ final class EmojiPanelRenderer {
         float cellH = (gridBottom - gridTop) / gridRows;
         int start = page * per;
         int color = palKeyFg;
+        float itemSize = 22f * kit.density;
         kit.textPaint.setTypeface(Typeface.DEFAULT);
         kit.textPaint.setTextAlign(Paint.Align.CENTER);
-        kit.textPaint.setTextSize(22f * kit.density);
+        kit.textPaint.setTextSize(itemSize);
         kit.textPaint.setColor(color);
+        float itemOffset = kit.centerOffset(Typeface.DEFAULT, itemSize);
         for (int i = 0; i < per && start + i < items.size(); i++) {
             int col = i % cols;
             int row = i / cols;
@@ -233,7 +237,7 @@ final class EmojiPanelRenderer {
             setText(gridTexts, gridCount, items.get(start + i));
             gridCount++;
             kit.drawCentered(canvas, items.get(start + i), r.centerX(), r.centerY(),
-                    kit.textPaint);
+                    kit.textPaint, itemOffset);
         }
         drawPageDots(canvas, width, theme, surface, darkSurface,
                 gridBottom - 3f * kit.density);
@@ -247,6 +251,12 @@ final class EmojiPanelRenderer {
         int btnBg = palButtonBg;
         int kbFg = palKeyFg;
         int btnFg = palButtonFg;
+        float keyTextSize = 16f * kit.density;
+        kit.textPaint.setTypeface(kit.keyFont);
+        kit.textPaint.setTextSize(keyTextSize);
+        kit.textPaint.setTextAlign(Paint.Align.CENTER);
+        kit.textPaint.setColor(kbFg);
+        float keyOffset = kit.centerOffset(kit.keyFont, keyTextSize);
         for (int row = 0; row < 3; row++) {
             String[] chars = letterRows[row];
             int n = chars.length;
@@ -263,11 +273,8 @@ final class EmojiPanelRenderer {
                 miniCount++;
                 kit.fill.setColor(kbBg);
                 canvas.drawRoundRect(r, 6f * kit.density, 6f * kit.density, kit.fill);
-                kit.textPaint.setTypeface(kit.keyFont);
-                kit.textPaint.setTextSize(16f * kit.density);
-                kit.textPaint.setTextAlign(Paint.Align.CENTER);
-                kit.textPaint.setColor(kbFg);
-                kit.drawCentered(canvas, ch, r.centerX(), r.centerY(), kit.textPaint);
+                kit.drawCentered(canvas, ch, r.centerX(), r.centerY(),
+                        kit.textPaint, keyOffset);
             }
         }
         // bottom query row: [lang] [space] [backspace]
@@ -291,11 +298,13 @@ final class EmojiPanelRenderer {
                 kit.drawIcon(canvas, KeyboardIcons.BACKSPACE, r.centerX(), r.centerY(),
                         20f * kit.density, btnFg);
             } else {
+                float size = 13f * kit.density;
                 kit.textPaint.setTypeface(kit.keyFont);
-                kit.textPaint.setTextSize(13f * kit.density);
+                kit.textPaint.setTextSize(size);
                 kit.textPaint.setTextAlign(Paint.Align.CENTER);
                 kit.textPaint.setColor(kbFg);
-                kit.drawCentered(canvas, label, r.centerX(), r.centerY(), kit.textPaint);
+                kit.drawCentered(canvas, label, r.centerX(), r.centerY(), kit.textPaint,
+                        kit.centerOffset(kit.keyFont, size));
             }
             x += w;
         }
@@ -318,6 +327,11 @@ final class EmojiPanelRenderer {
         int btnBg = palButtonBg;
         int accentFg = palAccentFg;
         int btnFg = palButtonFg;
+        float tabTextSize = 15f * kit.density;
+        kit.textPaint.setTypeface(Typeface.DEFAULT);
+        kit.textPaint.setTextSize(tabTextSize);
+        kit.textPaint.setTextAlign(Paint.Align.CENTER);
+        float tabOffset = kit.centerOffset(Typeface.DEFAULT, tabTextSize);
         for (int i = 0; i < catCount; i++) {
             float l = 6f * kit.density + i * (tabW + tabGap);
             RectF r = KeyboardCanvas.pooledRect(tabRects, tabCount,
@@ -326,13 +340,11 @@ final class EmojiPanelRenderer {
             boolean sel = i == panel.category() && !panel.searchActive();
             kit.fill.setColor(sel ? accent : btnBg);
             canvas.drawRoundRect(r, tabH / 2f, tabH / 2f, kit.fill);
-            kit.textPaint.setTypeface(Typeface.DEFAULT);
-            kit.textPaint.setTextSize(15f * kit.density);
-            kit.textPaint.setTextAlign(Paint.Align.CENTER);
             kit.textPaint.setColor(sel ? accentFg : btnFg);
             String icon = i < EmojiCatalog.CATEGORY_ICONS.length
                     ? EmojiCatalog.CATEGORY_ICONS[i] : "•";
-            kit.drawCentered(canvas, icon, r.centerX(), r.centerY(), kit.textPaint);
+            kit.drawCentered(canvas, icon, r.centerX(), r.centerY(),
+                    kit.textPaint, tabOffset);
         }
         float gridTop = tabsBottom + 6f * kit.density;
         float gridBottom = host.bottomRowTop() - 4f * kit.density;
@@ -343,10 +355,12 @@ final class EmojiPanelRenderer {
         float cellH = (gridBottom - gridTop) / rows;
         int start = page * per;
         int fg = palKeyFg;
+        float emojiSize = 24f * kit.density;
         kit.textPaint.setTypeface(Typeface.DEFAULT);
         kit.textPaint.setTextAlign(Paint.Align.CENTER);
-        kit.textPaint.setTextSize(24f * kit.density);
+        kit.textPaint.setTextSize(emojiSize);
         kit.textPaint.setColor(fg);
+        float emojiOffset = kit.centerOffset(Typeface.DEFAULT, emojiSize);
         for (int i = 0; i < per && start + i < items.size(); i++) {
             int col = i % cols;
             int row = i / cols;
@@ -356,7 +370,8 @@ final class EmojiPanelRenderer {
             String emoji = items.get(start + i);
             setText(gridTexts, gridCount, emoji);
             gridCount++;
-            kit.drawCentered(canvas, emoji, r.centerX(), r.centerY(), kit.textPaint);
+            kit.drawCentered(canvas, emoji, r.centerX(), r.centerY(),
+                    kit.textPaint, emojiOffset);
         }
         drawPageDots(canvas, width, theme, surface, darkSurface, gridBottom - 2f * kit.density);
         kit.textPaint.setAlpha(255);
@@ -398,10 +413,12 @@ final class EmojiPanelRenderer {
         int start = page * per;
         float cellW = width / per;
         int fg = palKeyFg;
+        float ribbonTextSize = 21f * kit.density;
         kit.textPaint.setTypeface(Typeface.DEFAULT);
         kit.textPaint.setTextAlign(Paint.Align.CENTER);
-        kit.textPaint.setTextSize(21f * kit.density);
+        kit.textPaint.setTextSize(ribbonTextSize);
         kit.textPaint.setColor(fg);
+        float ribbonOffset = kit.centerOffset(Typeface.DEFAULT, ribbonTextSize);
         for (int i = 0; i < per && start + i < items.size(); i++) {
             float l = i * cellW;
             RectF r = KeyboardCanvas.pooledRect(ribbonRects, ribbonCount,
@@ -409,7 +426,8 @@ final class EmojiPanelRenderer {
             String emoji = items.get(start + i);
             setText(ribbonTexts, ribbonCount, emoji);
             ribbonCount++;
-            kit.drawCentered(canvas, emoji, r.centerX(), r.centerY(), kit.textPaint);
+            kit.drawCentered(canvas, emoji, r.centerX(), r.centerY(),
+                    kit.textPaint, ribbonOffset);
         }
         int pages = panel.pageCount();
         if (pages > 1) {
