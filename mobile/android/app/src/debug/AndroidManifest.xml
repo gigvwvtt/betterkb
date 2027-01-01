@@ -15,6 +15,18 @@
                 <data android:scheme="betterkb-debug" />
             </intent-filter>
         </activity>
+        <!-- Variant B "Muse+" settings redesign: debug-only launcher entry. -->
+        <activity
+            android:name="ru.betterkb.mobile.settings.variant.SettingsVariantBActivity"
+            android:exported="true"
+            android:label="betterkb B"
+            android:theme="@style/VariantBTheme"
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
         <!-- Debug-only FileProvider for sharing a prepared log archive. -->
         <provider
             android:name="androidx.core.content.FileProvider"
