@@ -26,14 +26,24 @@ interface ProfileGateway {
 
 class AndroidProfileGateway(
     private val app: Application,
-    private val session: EngineSession
+    private val session: EngineSession,
+    private val logger: SettingsLogger
 ) : ProfileGateway {
-    override fun activeResolution(): ProfileResolution? {
-        val resolution = EngineHolder.activeResolution(app) ?: return null
-        return convert(resolution)
-    }
+    override fun activeResolution(): ProfileResolution? =
+        try {
+            EngineHolder.activeResolution(app)?.let(::convert)
+        } catch (ignored: Exception) {
+            logger.event("profile.resolve_failed", "reason=exception")
+            null
+        }
 
-    override fun persistedRequested(): String? = DataProfile.persistedRequested(app)
+    override fun persistedRequested(): String? =
+        try {
+            DataProfile.persistedRequested(app)
+        } catch (ignored: Exception) {
+            logger.event("profile.persisted_failed", "reason=exception")
+            null
+        }
 
     override fun switchProfile(requested: String): SettingsResult<ProfileResolution> = try {
         val resolution = EngineHolder.switchProfile(app, requested)

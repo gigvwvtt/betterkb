@@ -15,7 +15,8 @@
   разбитый на фичевые пакеты `settings/{core,shell,home,appearance,tuning,
   sound,language,dictionary,quick,developer,info}/`: immutable state, sealed
   actions, state holder и узкие store/gateway-интерфейсы на фичу;
-  `ShellViewModel` отвечает только за навигацию/движок/контейнер. Три карточки
+  `ShellViewModel` отвечает только за навигацию/движок/контейнер и создаётся
+  явной `SettingsShellViewModelFactory` без рефлексии `AndroidViewModel`. Три карточки
   на главной («Как выглядит», «Как печатает», «Звук и вибрация»), поиск,
   onboarding с collapse через 1300 мс, Appearance с живым `KeyboardView`
   превью `XXS..XXL` и шрифтами/ключами, Preview, Typing/Precision, Sound &

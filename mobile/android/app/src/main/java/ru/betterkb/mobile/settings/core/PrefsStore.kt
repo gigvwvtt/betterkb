@@ -15,22 +15,41 @@ interface PrefsStore {
     fun contains(key: String): Boolean
 }
 
-class AndroidPrefsStore(private val prefs: SharedPreferences) : PrefsStore {
+class AndroidPrefsStore(
+    private val prefs: SharedPreferences,
+    private val logger: SettingsLogger? = null
+) : PrefsStore {
     override fun getBoolean(key: String, defaultValue: Boolean): Boolean =
-        prefs.getBoolean(key, defaultValue)
+        try {
+            prefs.getBoolean(key, defaultValue)
+        } catch (ignored: ClassCastException) {
+            badType(key)
+            defaultValue
+        }
 
     override fun putBoolean(key: String, value: Boolean) {
         prefs.edit().putBoolean(key, value).apply()
     }
 
-    override fun getInt(key: String, defaultValue: Int): Int = prefs.getInt(key, defaultValue)
+    override fun getInt(key: String, defaultValue: Int): Int =
+        try {
+            prefs.getInt(key, defaultValue)
+        } catch (ignored: ClassCastException) {
+            badType(key)
+            defaultValue
+        }
 
     override fun putInt(key: String, value: Int) {
         prefs.edit().putInt(key, value).apply()
     }
 
     override fun getString(key: String, defaultValue: String?): String? =
-        prefs.getString(key, defaultValue)
+        try {
+            prefs.getString(key, defaultValue)
+        } catch (ignored: ClassCastException) {
+            badType(key)
+            defaultValue
+        }
 
     override fun putString(key: String, value: String) {
         prefs.edit().putString(key, value).apply()
@@ -42,11 +61,16 @@ class AndroidPrefsStore(private val prefs: SharedPreferences) : PrefsStore {
 
     override fun contains(key: String): Boolean = prefs.contains(key)
 
+    private fun badType(key: String) {
+        logger?.event("prefs.read_failed", "key=$key reason=type_mismatch")
+    }
+
     companion object {
         const val PREFS_NAME = "betterkb_ui"
 
-        fun open(context: Context): PrefsStore = AndroidPrefsStore(
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        fun open(context: Context, logger: SettingsLogger? = null): PrefsStore = AndroidPrefsStore(
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE),
+            logger
         )
     }
 }

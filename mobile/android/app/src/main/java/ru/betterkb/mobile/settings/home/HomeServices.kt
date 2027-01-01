@@ -23,7 +23,15 @@ class AndroidImeStatusProvider(
     private val app: Application,
     private val logger: SettingsLogger
 ) : ImeStatusProvider {
-    override fun checks(): ImeChecks {
+    override fun checks(): ImeChecks =
+        try {
+            checksInternal()
+        } catch (ignored: Exception) {
+            logger.event("ime.checks_failed", "reason=exception")
+            ImeChecks(false, false)
+        }
+
+    private fun checksInternal(): ImeChecks {
         val pkg = app.packageName
         val serviceClass = BetterKbService::class.java.name
         var detected = false
@@ -78,14 +86,14 @@ class AndroidImeStatusProvider(
         return ReadinessModel.matchesIme(pkg, serviceClass, info.id)
     }
 
-    override fun observe(onChange: () -> Unit): AutoCloseable? {
-        val handler = Handler(Looper.getMainLooper())
-        val observer = object : ContentObserver(handler) {
-            override fun onChange(selfChange: Boolean) {
-                onChange.invoke()
+    override fun observe(onChange: () -> Unit): AutoCloseable? =
+        try {
+            val handler = Handler(Looper.getMainLooper())
+            val observer = object : ContentObserver(handler) {
+                override fun onChange(selfChange: Boolean) {
+                    onChange.invoke()
+                }
             }
-        }
-        return try {
             val resolver: ContentResolver = app.contentResolver
             resolver.registerContentObserver(
                 Settings.Secure.getUriFor(Settings.Secure.ENABLED_INPUT_METHODS),
@@ -101,9 +109,8 @@ class AndroidImeStatusProvider(
                     }
                 }
             }
-        } catch (ex: Exception) {
+        } catch (ignored: Exception) {
             logger.event("ime.observer_failed", "reason=exception")
             null
         }
-    }
 }

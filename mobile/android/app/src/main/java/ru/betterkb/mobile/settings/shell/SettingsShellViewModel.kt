@@ -2,6 +2,7 @@ package ru.betterkb.mobile.settings.shell
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.CreationExtras
 import ru.betterkb.mobile.settings.core.SettingsScreen
 import ru.betterkb.mobile.settings.info.InfoAction
 
@@ -50,4 +51,9 @@ class SettingsShellViewModelFactory(
         @Suppress("UNCHECKED_CAST")
         return SettingsShellViewModel(containerProvider()) as T
     }
+
+    override fun <T : ViewModel> create(
+        modelClass: Class<T>,
+        extras: CreationExtras
+    ): T = create(modelClass)
 }

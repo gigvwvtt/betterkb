@@ -51,35 +51,50 @@ class EngineCoordinator(
     val status: kotlinx.coroutines.flow.StateFlow<EngineStatus> = _status
 
     fun start() {
-        val ready = session.engine()
-        if (ready != null) {
-            onReady(initial = true)
-            return
-        }
-        _status.value = EngineStatus.LOADING
-        session.whenReady { engine ->
-            if (engine != null) onReady(initial = true) else onFailed()
+        try {
+            val ready = session.engine()
+            if (ready != null) {
+                onReady(initial = true)
+                return
+            }
+            _status.value = EngineStatus.LOADING
+            session.whenReady { engine ->
+                if (engine != null) onReady(initial = true) else onFailed()
+            }
+        } catch (ignored: Exception) {
+            logger.event("engine.start_failed", "reason=exception")
+            onFailed()
         }
     }
 
     fun retry() {
-        val ready = session.engine()
-        if (ready != null) {
-            onReady(initial = false)
-            return
-        }
-        logger.event("engine.retry")
-        _status.value = EngineStatus.LOADING
-        session.whenReady { engine ->
-            if (engine != null) onReady(initial = false) else onFailed()
+        try {
+            val ready = session.engine()
+            if (ready != null) {
+                onReady(initial = false)
+                return
+            }
+            logger.event("engine.retry")
+            _status.value = EngineStatus.LOADING
+            session.whenReady { engine ->
+                if (engine != null) onReady(initial = false) else onFailed()
+            }
+        } catch (ignored: Exception) {
+            logger.event("engine.retry_failed", "reason=exception")
+            onFailed()
         }
     }
 
     /** Wait for the engine after a profile switch and refresh every feature. */
     suspend fun awaitReload(): Boolean {
         val engine = kotlinx.coroutines.suspendCancellableCoroutine<Engine?> { cont ->
-            session.whenReady { ready ->
-                if (cont.isActive) cont.resumeWith(Result.success(ready))
+            try {
+                session.whenReady { ready ->
+                    if (cont.isActive) cont.resumeWith(Result.success(ready))
+                }
+            } catch (ignored: Exception) {
+                logger.event("engine.reload_failed", "reason=exception")
+                if (cont.isActive) cont.resumeWith(Result.success(null))
             }
         }
         return if (engine != null) {

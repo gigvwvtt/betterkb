@@ -1,6 +1,8 @@
 package ru.betterkb.mobile.settings.shell
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -30,9 +32,13 @@ import ru.betterkb.mobile.settings.testing.RecordingStrings
 class SettingsStartupTest {
     @Test
     fun explicitFactoryBuildsViewModelAndShellStartsWithFakePlatform() {
-        val container = SettingsContainer(FakePlatform())
+        val platform = FakePlatform()
+        val container = SettingsContainer(platform)
         val factory = SettingsShellViewModelFactory { container }
-        val viewModel = factory.create(SettingsShellViewModel::class.java)
+        val store = ViewModelStore()
+        val provider = ViewModelProvider(store, factory)
+        val viewModel = provider[SettingsShellViewModel::class.java]
+        assertSame(viewModel, provider[SettingsShellViewModel::class.java])
         assertSame(container, viewModel.container)
         assertEquals(SettingsScreen.HOME, container.navigation.state.value.currentScreen)
 
@@ -49,6 +55,9 @@ class SettingsStartupTest {
         viewModel.back()
         assertEquals(SettingsScreen.HOME, container.navigation.state.value.currentScreen)
         viewModel.retryEngine()
+        store.clear()
+        assertEquals(1, platform.imeProvider.closed)
+        assertEquals(1, platform.audioPlayer.releases)
     }
 
     @Test
@@ -75,20 +84,8 @@ class SettingsStartupTest {
             override fun whenReady(onReady: (ru.betterkb.mobile.engine.Engine?) -> Unit) = Unit
         }
         override val notifier = FakeKeyboardNotifier()
-        override val imeProvider = object : ImeStatusProvider {
-            override fun checks() = ImeChecks(false, false)
-            override fun observe(onChange: () -> Unit): AutoCloseable? = null
-        }
-        override val audioPlayer = object : AudioFeedbackPlayer {
-            override fun runTest(
-                soundOn: Boolean,
-                vibrateOn: Boolean,
-                volume: Int,
-                hapticTicks: Boolean,
-                hapticDuration: Int
-            ) = SoundFeedbackResult(allOff = true)
-            override fun release() = Unit
-        }
+        override val imeProvider = FakeImeProvider()
+        override val audioPlayer = FakeAudioPlayer()
         override val profileGateway = object : ProfileGateway {
             override fun activeResolution() = ProfileResolution(
                 "public", "public", "default", false, "ok", "")
@@ -116,5 +113,34 @@ class SettingsStartupTest {
             override fun entries() = emptyList<ru.betterkb.mobile.settings.core.SearchModel.Entry>()
         }
         override val nightMode = NightModeProvider { false }
+    }
+
+    private class FakeImeProvider : ImeStatusProvider {
+        var closed = 0
+
+        override fun checks() = ImeChecks(false, false)
+
+        override fun observe(onChange: () -> Unit): AutoCloseable =
+            object : AutoCloseable {
+                override fun close() {
+                    closed++
+                }
+            }
+    }
+
+    private class FakeAudioPlayer : AudioFeedbackPlayer {
+        var releases = 0
+
+        override fun runTest(
+            soundOn: Boolean,
+            vibrateOn: Boolean,
+            volume: Int,
+            hapticTicks: Boolean,
+            hapticDuration: Int
+        ) = SoundFeedbackResult(allOff = true)
+
+        override fun release() {
+            releases++
+        }
     }
 }

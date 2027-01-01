@@ -72,12 +72,17 @@ debug gate. `DebugSettingsLogger` emits `ev=settings.<event>` lines under tag
 `NoopSettingsLogger` and disabled debug builds are no-ops. Events cover
 navigation/search-open, engine/profile lifecycle, setting/theme/tuning/sound/
 language changes, dictionary actions, quick-actions drag start/drop/preview,
-share policy/prepare/launch failures and license reads. Fields contain stable
-keys/counts/anchors only, never typed text, dictionary words, clipboard text or
-share passwords. Useful greps: `ev=settings.engine.ready`, `ev=settings.nav`,
-`ev=settings.theme.change`, `ev=settings.quick.drag_reorder`,
-`ev=settings.dictionary.add`, `ev=settings.share.warning`,
-`ev=settings.profile.switch`.
+share policy/prepare/launch failures and license reads. Startup boundary
+failures are logged with a fallback instead of killing the shell:
+`prefs.read_failed` (storage type mismatch), `engine.start_failed` /
+`engine.retry_failed` / `engine.reload_failed`, `ime.checks_failed` /
+`ime.observer_failed`, and `profile.resolve_failed` / `profile.persisted_failed`.
+Fields contain stable keys/counts/anchors only, never typed text, dictionary
+words, clipboard text or share passwords. Useful greps:
+`ev=settings.engine.ready`, `ev=settings.nav`, `ev=settings.theme.change`,
+`ev=settings.quick.drag_reorder`, `ev=settings.dictionary.add`,
+`ev=settings.share.warning`, `ev=settings.profile.switch`,
+`ev=settings.prefs.read_failed`.
 
 The file sink is append-only and daily:
 `filesDir/logs/betterkb-perf-YYYY-MM-DD.log`, with size rotation to

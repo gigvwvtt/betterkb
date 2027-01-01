@@ -29,7 +29,12 @@ class HomeStateHolder(
     private var observer: AutoCloseable? = null
 
     init {
-        observer = imeProvider.observe { refreshIme() }
+        observer = try {
+            imeProvider.observe { refreshIme() }
+        } catch (ignored: Exception) {
+            logger.event("ime.observer_failed", "reason=exception")
+            null
+        }
         refreshIme()
         scope.launch {
             engineStatus.collect { reconcileCollapse() }
@@ -62,7 +67,12 @@ class HomeStateHolder(
     }
 
     private fun refreshIme() {
-        val checks = imeProvider.checks()
+        val checks = try {
+            imeProvider.checks()
+        } catch (ignored: Exception) {
+            logger.event("ime.checks_failed", "reason=exception")
+            return
+        }
         val before = _state.value
         val enabled = ReadinessModel.effectiveEnabled(
             checks.detectedEnabled, checks.selected)

@@ -158,7 +158,11 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
   фича имеет immutable state, sealed actions, state holder и узкие
   store/gateway-интерфейсы с Android-адаптерами; `shell/SettingsContainer`
   собирает зависимости, `SettingsShellViewModel` держит только навигацию,
-  жизненный цикл движка и контейнер. Экраны собирают состояние фичи узко
+  жизненный цикл движка и контейнер и создаётся явным
+  `SettingsShellViewModelFactory` (обычный `ViewModel`, без рефлексивного
+  поиска конструктора `AndroidViewModel`); опасные Android-границы (IME,
+  профиль, prefs, запуск движка) логируют сбой и возвращают fallback вместо
+  падения конструктора. Экраны собирают состояние фичи узко
   через `collectAsState`, поэтому ввод, drag, swipe и слайдеры не
   пересобирают всё дерево. Старые `SettingsViewModel`, `SettingsRepository`,
   `settings/compose/`, `CustomizationActivity`, `LicenseActivity`,

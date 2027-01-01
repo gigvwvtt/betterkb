@@ -40,12 +40,13 @@ class AndroidSettingsPlatform(
     override val dispatchers: AppDispatchers = DefaultAppDispatchers()
     override val logger: SettingsLogger = DebugSettingsLogger(debug)
     override val strings: StringProvider = AndroidStringProvider(app)
-    override val prefs: PrefsStore = AndroidPrefsStore.open(app)
+    override val prefs: PrefsStore = AndroidPrefsStore.open(app, logger)
     override val engineSession: EngineSession = AppEngineSession(app)
     override val notifier: KeyboardNotifier = AndroidKeyboardNotifier()
     override val imeProvider: ImeStatusProvider = AndroidImeStatusProvider(app, logger)
     override val audioPlayer: AudioFeedbackPlayer = AndroidAudioFeedbackPlayer(app, logger)
-    override val profileGateway: ProfileGateway = AndroidProfileGateway(app, engineSession)
+    override val profileGateway: ProfileGateway =
+        AndroidProfileGateway(app, engineSession, logger)
     override val logShareGateway: LogShareGateway =
         AndroidLogShareGateway(app, engineSession, logger)
     override val licenseSource: LicenseAssetSource = AssetLicenseAssetSource(app, logger)
