@@ -139,6 +139,7 @@
     <string name="themes_not_loaded">Темы не загружены</string>
     <string name="themes_title">Темы (%1$d)</string>
     <string name="theme_search_hint">Поиск темы…</string>
+    <string name="theme_system_name">Системная</string>
     <string name="theme_applied">Тема: %1$s</string>
     <string name="emoji_category_face">Лица</string>
     <string name="emoji_category_flower">Цветы</string>

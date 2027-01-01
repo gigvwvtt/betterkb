@@ -140,9 +140,9 @@ final class KeyboardRenderer {
 
         SwipeTrace trace = router.swipeTrace();
         if (router.isSwiping() && trace.size() > 1) {
-            int traceColor = (theme.swipe >>> 24) != 0 ? theme.swipe
-                    : (theme.selectedFg >>> 24) != 0 ? theme.selectedFg
-                    : ThemeRoles.readable(surface, theme.keyFg);
+            int tracePreferred = (theme.swipe >>> 24) != 0 ? theme.swipe
+                    : (theme.selectedFg >>> 24) != 0 ? theme.selectedFg : theme.keyFg;
+            int traceColor = ThemeRoles.readable(surface, tracePreferred, theme.keyFg);
             kit.tracePaint.setColor(traceColor);
             Path path = tracePath;
             path.reset();

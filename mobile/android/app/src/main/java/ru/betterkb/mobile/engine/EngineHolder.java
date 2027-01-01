@@ -10,6 +10,7 @@ import java.util.List;
 
 import ru.betterkb.mobile.logging.DebugLog;
 import ru.betterkb.mobile.logging.DebugMetrics;
+import ru.betterkb.mobile.theme.ThemeResolver;
 
 /** Process-wide shared Blood engine so IME, activity and settings load data once. */
 public final class EngineHolder {
@@ -32,13 +33,15 @@ public final class EngineHolder {
         long tData = System.nanoTime();
         Engine created = new Engine(dataDir, prefs.getString("language", "ru"));
         String savedTheme = prefs.getString("theme", "");
+        String resolvedTheme = ThemeResolver.resolveRequestedKey(savedTheme,
+                ThemeResolver.isNightMode(app.getResources().getConfiguration().uiMode));
         String savedLang = prefs.getString("language", "");
         // Product requirement: auto-capitalization is off by default; apply the
         // one-time migration here so Settings before first IME attach agree.
         // Persist both the flag and engine state synchronously before returning
         // so a fast force-stop right after first launch cannot replay the old default.
         boolean migrateAutoCaps = !prefs.getBoolean("auto_caps_off_v1", false);
-        created.applyStartupPreferences(savedTheme, savedLang, migrateAutoCaps);
+        created.applyStartupPreferences(resolvedTheme, savedLang, migrateAutoCaps);
         if (migrateAutoCaps) {
             prefs.edit().putBoolean("auto_caps_off_v1", true).commit();
             created.flushState();

@@ -20,6 +20,7 @@ final class KeyPainter {
     private float paintTextSize = -1f;
     private Paint.Align paintAlign = Paint.Align.LEFT;
     private int paintColor = 0;
+    private boolean paintFakeBold = false;
 
     private Engine.Theme paletteTheme;
     private ThemeRoles.Metrics paletteMetrics;
@@ -99,8 +100,8 @@ final class KeyPainter {
         palShiftOnFg = labelColor(palShiftOnBg, theme.actionFg, theme, darkSurface);
         palShiftOnFgPressed = labelColor(
                 palShiftOnBgPressed, theme.actionFg, theme, darkSurface);
-        palEnterFg = labelColor(palEnterBg, theme.buttonFg, theme, darkSurface);
-        palEnterFgPressed = labelColor(palEnterBgPressed, theme.buttonFg, theme, darkSurface);
+        palEnterFg = labelColor(palEnterBg, theme.actionFg, theme, darkSurface);
+        palEnterFgPressed = labelColor(palEnterBgPressed, theme.actionFg, theme, darkSurface);
         palSpaceFg = labelColor(palSpaceBg, theme.spaceFg, theme, darkSurface);
         palSpaceFgPressed = labelColor(palSpaceBgPressed, theme.spaceFg, theme, darkSurface);
         palKeyOnSurface = labelColor(surface, theme.keyFg, theme, darkSurface);
@@ -117,7 +118,7 @@ final class KeyPainter {
     private static int labelColor(int bg, int preferred, Engine.Theme theme,
                                   boolean darkSurface) {
         if ((preferred >>> 24) == 0) {
-            preferred = darkSurface ? 0xFFFFFFFF : 0xFF111827;
+            preferred = theme.keyFg;
         }
         return KeyboardCanvas.readableOn(bg, preferred, theme);
     }
@@ -128,8 +129,10 @@ final class KeyPainter {
 
     private void applyTextStyle(Typeface typeface, float size, Paint.Align align, int color) {
         Paint paint = kit.textPaint;
+        boolean fakeBold = kit.syntheticBold && typeface == kit.boldFont;
         if (!paintStyleValid) {
             paint.setTypeface(typeface);
+            paint.setFakeBoldText(fakeBold);
             paint.setTextSize(size);
             paint.setTextAlign(align);
             paint.setColor(color);
@@ -137,6 +140,9 @@ final class KeyPainter {
         } else {
             if (paintTypeface != typeface) {
                 paint.setTypeface(typeface);
+            }
+            if (paintFakeBold != fakeBold) {
+                paint.setFakeBoldText(fakeBold);
             }
             if (paintTextSize != size) {
                 paint.setTextSize(size);
@@ -149,16 +155,21 @@ final class KeyPainter {
             }
         }
         paintTypeface = typeface;
+        paintFakeBold = fakeBold;
         paintTextSize = size;
         paintAlign = align;
         paintColor = color;
     }
 
     private static int preferredColor(Engine engine, Engine.Key key, Engine.Theme theme) {
-        switch (key.kind) {
+        return preferredKeyColor(key.kind, engine.shiftActive(), theme);
+    }
+
+    static int preferredKeyColor(int kind, boolean shiftActive, Engine.Theme theme) {
+        switch (kind) {
             case 1: return theme.keyFg;
-            case 2: return engine.shiftActive() ? theme.actionFg : theme.buttonFg;
-            case 3: return theme.buttonFg;
+            case 2: return shiftActive ? theme.actionFg : theme.buttonFg;
+            case 3: return theme.actionFg;
             case 5: return theme.spaceFg;
             default: return theme.buttonFg;
         }
@@ -239,7 +250,7 @@ final class KeyPainter {
                     fg = pressed ? palEnterFgPressed : palEnterFg;
                 } else {
                     bg = surface;
-                    fg = palButtonOnSurface;
+                    fg = palActionOnSurface;
                 }
                 hintFg = 0;
             } else {

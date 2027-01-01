@@ -121,9 +121,9 @@ pub fn ThemeSet.default_theme(ts: ThemeSet) -> Theme {
                     dark: false,
                     companion: "",
                     bg1: "#fff8fafc",
-                    bg2: "#ffeef6f6",
-                    bg3: "#ffe3efef",
-                    key_bg: "#fff4fbfb",
+                    bg2: "#fff8fafc",
+                    bg3: "#fff8fafc",
+                    key_bg: "#ffe3efef",
                     key_fg: "#ff1f2937",
                     button_bg: "#ffd7e9e8",
                     button_fg: "#ff1f2937",
@@ -136,12 +136,12 @@ pub fn ThemeSet.default_theme(ts: ThemeSet) -> Theme {
                     swipe: "#ff14b8a6",
                     hover_bg: "#ffd7e9e8",
                     hover_fg: "#ff1f2937",
-                    style: "gradient",
+                    style: "solid",
                     extra: "",
                     color: "light",
                     background_image: "",
                     preview: "",
-                    prefers_no_space_shape: true,
+                    prefers_no_space_shape: false,
                     companion_is_dark: false,
                     catalog_key: "fresh",
                     source: "original",
@@ -175,7 +175,7 @@ test "parses bundled open themes and resolves by key or name" {
     provide { std.sys.Host } {
         let text = std.sys.Fs.read_text("data/themes.tsv")?
         let ts = kb.themes.parse_themes(text)
-        assert ts.themes.len() == 15
+        assert ts.themes.len() == 17
         let t = ts.find("Catppuccin Mocha")
         assert t.is_some()
         let th = match t { .Some(x) => x, .None => return }
@@ -190,7 +190,7 @@ test "open theme catalog is complete, original-path-free and licensed" {
     provide { std.sys.Host } {
         let text = std.sys.Fs.read_text("data/themes.tsv")?
         let ts = kb.themes.parse_themes(text)
-        assert ts.themes.len() == 15
+        assert ts.themes.len() == 17
         let seen: Set<str> = Set.new()
         for t in ts.themes {
             assert !t.key.is_empty() && !t.catalog_key.is_empty()
@@ -206,15 +206,52 @@ test "open theme catalog is complete, original-path-free and licensed" {
             assert t.source == "original" || t.source == "catppuccin" || t.source == "nord"
                     || t.source == "dracula" || t.source == "gruvbox"
                     || t.source == "solarized" || t.source == "rose_pine"
+                    || t.source == "system"
+            assert t.style == "solid"
+            assert !t.prefers_no_space_shape
+            assert t.bg1 == t.bg2 && t.bg2 == t.bg3
+            assert t.key_bg != t.bg1 && t.button_bg != t.bg1
+            assert t.action_fg != t.action_bg
+            assert t.selected_fg == t.action_bg
+            assert t.bg1 != "#ffe6dfcb" && t.bg1 != "#ff0b3f4c"
+            assert t.button_bg != "#ffe6dfcb" && t.button_bg != "#ff0b3f4c"
+            assert t.suggestion_fg != "#ffbdc3d6"
+            if t.key != "graphite" {
+                assert t.bg1 != "#ff111827" && t.bg2 != "#ff111827" && t.bg3 != "#ff111827"
+                assert t.key_bg != "#ff111827" && t.button_bg != "#ff111827"
+                assert t.action_bg != "#ff111827" && t.action_fg != "#ff111827"
+                assert t.space_bg != "#ff111827" && t.suggestion_fg != "#ff111827"
+                assert t.selected_fg != "#ff111827" && t.hover_bg != "#ff111827"
+            }
         }
         let fresh = match ts.find("Fresh") { .Some(x) => x, .None => { assert(false); return } }
         assert fresh.key == "fresh" && fresh.name == "Fresh" && !fresh.dark
-        assert fresh.style == "gradient" && fresh.color == "light"
-        assert fresh.prefers_no_space_shape && fresh.background_image.is_empty()
+        assert fresh.style == "solid" && fresh.color == "light"
+        assert !fresh.prefers_no_space_shape && fresh.background_image.is_empty()
+        assert fresh.bg1 == "#fff8fafc" && fresh.bg2 == "#fff8fafc"
+        assert fresh.bg3 == "#fff8fafc" && fresh.key_bg == "#ffe3efef"
+        assert fresh.action_bg == "#ff0f766e" && fresh.action_fg == "#ffffffff"
+        assert fresh.selected_fg == "#ff0f766e" && fresh.key_fg == "#ff1f2937"
+        let system = match ts.find("System") { .Some(x) => x, .None => { assert(false); return } }
+        assert system.key == "system" && system.name == "System" && system.source == "system"
+        assert system.bg1 == fresh.bg1 && system.action_bg == fresh.action_bg
+        assert system.style == "solid" && !system.dark && !system.prefers_no_space_shape
+        let amoled = match ts.find("AMOLED") { .Some(x) => x, .None => { assert(false); return } }
+        assert amoled.key == "amoled" && amoled.name == "AMOLED" && amoled.dark
+        assert amoled.source == "original" && amoled.style == "solid"
+        assert amoled.bg1 == "#ff000000" && amoled.bg2 == "#ff000000" && amoled.bg3 == "#ff000000"
+        assert amoled.key_bg == "#ff16161c" && amoled.key_fg == "#fff5f7fa"
+        assert amoled.button_bg == "#ff22222a" && amoled.action_bg == "#ff22d3ee"
+        assert amoled.action_fg == "#ff000000" && amoled.selected_fg == "#ff22d3ee"
+        assert amoled.suggestion_fg == "#ffa8b0bd" && amoled.swipe == "#ffa78bfa"
+        assert !amoled.prefers_no_space_shape
         let nord = match ts.find("Nord") { .Some(x) => x, .None => { assert(false); return } }
         assert nord.key == "nord" && nord.dark && nord.source == "nord"
         let dracula = match ts.find("Dracula") { .Some(x) => x, .None => { assert(false); return } }
         assert dracula.key == "dracula" && dracula.dark
+        assert dracula.bg1 == "#ff282a36" && dracula.bg2 == "#ff282a36"
+        assert dracula.bg3 == "#ff282a36" && dracula.suggestion_fg == "#ff6272a4"
+        assert dracula.action_bg == "#ffbd93f9" && dracula.action_fg == "#ff282a36" 
         let gruvbox = match ts.find("Gruvbox Light") { .Some(x) => x, .None => { assert(false); return } }
         assert gruvbox.key == "gruvbox_light" && !gruvbox.dark
         let solarized = match ts.find("Solarized Dark") { .Some(x) => x, .None => { assert(false); return } }
@@ -223,6 +260,30 @@ test "open theme catalog is complete, original-path-free and licensed" {
         assert rose.key == "rose_pine_dawn" && !rose.dark
         let graphite = match ts.find("Graphite") { .Some(x) => x, .None => { assert(false); return } }
         assert graphite.key == "graphite" && graphite.dark
+        assert graphite.bg1 == "#ff111827" && graphite.action_fg == "#ff111827"
+        let rose_main = match ts.find("Rosé Pine") { .Some(x) => x, .None => { assert(false); return } }
+        assert rose_main.button_bg == "#ff403d52" && rose_main.hover_bg == "#ff403d52"
+        let rose_moon = match ts.find("Rosé Pine Moon") { .Some(x) => x, .None => { assert(false); return } }
+        assert rose_moon.key_bg == "#ff393552" && rose_moon.button_bg == "#ff44415a"
+        let rose_dawn = match ts.find("Rosé Pine Dawn") { .Some(x) => x, .None => { assert(false); return } }
+        assert rose_dawn.key_bg == "#fff2e9e1" && rose_dawn.button_bg == "#ffdfdad9"
+        assert rose_dawn.action_bg == "#ff907aa9" && rose_dawn.action_fg == "#ffffffff"
+        let sol_light = match ts.find("Solarized Light") { .Some(x) => x, .None => { assert(false); return } }
+        assert sol_light.bg1 == "#fffdf6e3" && sol_light.key_bg == "#ffeee8d5"
+        assert sol_light.button_bg == "#ffeee8d5" && sol_light.key_fg == "#ff586e75"
+        assert sol_light.action_bg == "#ff268bd2" && sol_light.action_fg == "#ff002b36"
+        let sol_dark = match ts.find("Solarized Dark") { .Some(x) => x, .None => { assert(false); return } }
+        assert sol_dark.bg1 == "#ff002b36" && sol_dark.key_bg == "#ff073642"
+        assert sol_dark.button_bg == "#ff073642" && sol_dark.action_fg == "#ff002b36"
+        let gruv_light = match ts.find("Gruvbox Light") { .Some(x) => x, .None => { assert(false); return } }
+        assert gruv_light.bg1 == "#fffbf1c7" && gruv_light.key_bg == "#ffebdbb2"
+        assert gruv_light.button_bg == "#ffd5c4a1" && gruv_light.action_fg == "#ff282828"
+        let latte = match ts.find("Catppuccin Latte") { .Some(x) => x, .None => { assert(false); return } }
+        assert latte.bg1 == "#ffeff1f5" && latte.key_bg == "#ffccd0da"
+        assert latte.button_bg == "#ffbcc0cc" && latte.selected_fg == "#ff1e66f5"
+        let mocha = match ts.find("Catppuccin Mocha") { .Some(x) => x, .None => { assert(false); return } }
+        assert mocha.bg1 == "#ff1e1e2e" && mocha.key_bg == "#ff313244"
+        assert mocha.button_bg == "#ff45475a" && mocha.action_fg == "#ff1e1e2e"
         let d = ts.default_theme()
         assert d.key == "fresh" && d.name == "Fresh" && d.catalog_key == "fresh"
         assert ts.find("Midnight") is .None

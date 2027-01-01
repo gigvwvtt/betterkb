@@ -139,6 +139,7 @@
     <string name="themes_not_loaded">Themes not loaded</string>
     <string name="themes_title">Themes (%1$d)</string>
     <string name="theme_search_hint">Search themes…</string>
+    <string name="theme_system_name">System</string>
     <string name="theme_applied">Theme: %1$s</string>
     <string name="emoji_category_face">Faces</string>
     <string name="emoji_category_flower">Flowers</string>

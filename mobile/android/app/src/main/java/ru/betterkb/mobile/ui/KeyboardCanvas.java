@@ -34,6 +34,7 @@ public final class KeyboardCanvas {
     private int metricCount = 0;
     public Typeface keyFont;
     public Typeface boldFont;
+    public boolean syntheticBold;
     private final Context context;
     private final Drawable[] iconCache = new Drawable[KeyboardIcons.values().length * 2];
     private boolean iconFilled;
@@ -61,7 +62,6 @@ public final class KeyboardCanvas {
         tracePaint.setStrokeCap(Paint.Cap.ROUND);
         tracePaint.setStrokeJoin(Paint.Join.ROUND);
         tracePaint.setStrokeWidth(4f * density);
-        boldFont = loadFont(context, "data/fonts/Manrope-Bold.ttf", Typeface.DEFAULT_BOLD);
         reloadIconStyle(context);
         reloadFont(context);
     }
@@ -74,6 +74,14 @@ public final class KeyboardCanvas {
             currentFontFile = wanted;
             keyFont = loadFont(context, "data/fonts/" + wanted,
                     Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            String boldFile = KeyboardFonts.boldFileFor(wanted);
+            if (boldFile != null) {
+                syntheticBold = false;
+                boldFont = loadFont(context, "data/fonts/" + boldFile, keyFont);
+            } else {
+                syntheticBold = true;
+                boldFont = keyFont;
+            }
         }
     }
 
@@ -170,7 +178,7 @@ public final class KeyboardCanvas {
         boolean darkSurface = ThemeRoles.isDarkSurface(theme.bg1, theme.dark, theme.companionIsDark);
         int surface = ThemeRoles.surfaceColor(theme.bg1, theme.bg2, darkSurface);
         int solid = (bg >>> 24) == 0 ? surface : ThemeRoles.compositeOver(bg, surface);
-        return ThemeRoles.readable(solid, preferred);
+        return ThemeRoles.readable(solid, preferred, theme.keyFg);
     }
 
     public static int solidOrFallback(int color, int fallback, int surface) {

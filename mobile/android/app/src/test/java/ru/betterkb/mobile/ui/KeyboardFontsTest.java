@@ -21,6 +21,13 @@ public class KeyboardFontsTest {
         }
         assertNotNull(KeyboardFonts.findSelectable("Roboto-Medium.ttf"));
         assertNotNull(KeyboardFonts.findSelectable("Manrope-Bold"));
+        assertEquals("Manrope-Bold.ttf", KeyboardFonts.boldFileFor("Manrope-Medium.ttf"));
+        assertEquals("Manrope-Bold.ttf", KeyboardFonts.boldFileFor("Manrope-Bold.ttf"));
+        assertEquals("Roboto-Bold.ttf", KeyboardFonts.boldFileFor("Roboto-Light.ttf"));
+        assertEquals("Roboto-Bold.ttf", KeyboardFonts.boldFileFor("Roboto-Bold.ttf"));
+        assertEquals(null, KeyboardFonts.boldFileFor("FiraSans-Regular.ttf"));
+        assertEquals(null, KeyboardFonts.boldFileFor("Oswald-Regular.ttf"));
+        assertEquals(null, KeyboardFonts.boldFileFor("Montserrat-Regular.ttf"));
     }
 
     @Test

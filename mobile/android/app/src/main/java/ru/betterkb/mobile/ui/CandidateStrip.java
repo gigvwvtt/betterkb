@@ -68,6 +68,7 @@ final class CandidateStrip {
                       Engine.Theme theme, int surface, boolean darkSurface, float centerY) {
         float size = 15f * kit.density;
         kit.textPaint.setTypeface(kit.keyFont);
+        kit.textPaint.setFakeBoldText(false);
         kit.textPaint.setTextSize(size);
         kit.textPaint.setTextAlign(android.graphics.Paint.Align.CENTER);
         kit.textPaint.setColor(ThemeRoles.candidateColor(
@@ -137,6 +138,7 @@ final class CandidateStrip {
             android.graphics.Typeface typeface = i == 1 ? kit.boldFont : kit.keyFont;
             float textSize = 17f * density;
             kit.textPaint.setTypeface(typeface);
+            kit.textPaint.setFakeBoldText(i == 1 && kit.syntheticBold);
             kit.textPaint.setTextSize(textSize);
             kit.textPaint.setTextAlign(android.graphics.Paint.Align.CENTER);
             kit.textPaint.setColor(i == 1 ? selectedColor : suggestionColor);
@@ -151,6 +153,7 @@ final class CandidateStrip {
             String fixLabel = animFixLabel;
             float fixSize = 14f * density;
             kit.textPaint.setTypeface(kit.keyFont);
+            kit.textPaint.setFakeBoldText(false);
             kit.textPaint.setTextSize(fixSize);
             kit.textPaint.setTextAlign(android.graphics.Paint.Align.LEFT);
             float fixOffset = kit.centerOffset(kit.keyFont, fixSize);
@@ -171,5 +174,6 @@ final class CandidateStrip {
             canvas.restore();
         }
         kit.textPaint.setAlpha(255);
+        kit.textPaint.setFakeBoldText(false);
     }
 }

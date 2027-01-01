@@ -20,6 +20,9 @@ public class ThemeRolesTest {
         assertEquals(ThemeRoles.Family.PLAYFUL, ThemeRoles.family("christmas", "Twinkles"));
         assertEquals(ThemeRoles.Family.PLAYFUL, ThemeRoles.family("", "Rainbow"));
         assertEquals(ThemeRoles.Family.GRADIENT, ThemeRoles.family("", ""));
+        assertEquals(ThemeRoles.Family.SOLID, ThemeRoles.family("solid", ""));
+        assertEquals(ThemeRoles.Family.SOLID, ThemeRoles.family("palette", ""));
+        assertEquals(ThemeRoles.Family.SOLID, ThemeRoles.family(" SOLID ", ""));
     }
 
     @Test
@@ -50,6 +53,23 @@ public class ThemeRolesTest {
         ThemeRoles.Metrics flatTheme = ThemeRoles.metrics(ThemeRoles.Family.FLAT, true);
         assertFalse(flatTheme.gradient);
         assertTrue(flatTheme.letterKeycaps);
+    }
+
+    @Test
+    public void solidFamilyDrawsLetterAndButtonCapsOnFlatBackground() {
+        ThemeRoles.Metrics solid = ThemeRoles.metrics(ThemeRoles.Family.SOLID, false);
+        assertTrue(solid.letterKeycaps);
+        assertTrue(solid.buttonKeycaps);
+        assertFalse(solid.gradient);
+        assertFalse(solid.outline);
+        assertEquals(6f, solid.radiusDp, 0.001f);
+        assertEquals(3f, solid.insetXDp, 0.001f);
+        assertEquals(5f, solid.insetYDp, 0.001f);
+        assertEquals(1f, solid.shadowHeightDp, 0.001f);
+        ThemeRoles.Metrics viaStyle = ThemeRoles.metrics("solid", "", false);
+        assertTrue(viaStyle.letterKeycaps);
+        assertTrue(viaStyle.buttonKeycaps);
+        assertFalse(viaStyle.gradient);
     }
 
     @Test
@@ -94,26 +114,26 @@ public class ThemeRolesTest {
         assertNotEquals(0xFFFFFFFF, keycap);
         assertTrue(ThemeRoles.opaque(keycap));
         int hint = ThemeRoles.hintColor(0xFFE6EDF7, 0x00000000);
-        assertEquals(0x99E6EDF7, hint);
+        assertEquals(0xCCE6EDF7, hint);
         int hintFromSuggestion = ThemeRoles.hintColor(0xFFE6EDF7, 0xFF60A5FA);
-        assertEquals(0x9960A5FA, hintFromSuggestion);
-        assertEquals(0xFF111827, ThemeRoles.readable(0xFFFFFFFF, 0x00000000));
+        assertEquals(0xCC60A5FA, hintFromSuggestion);
+        assertEquals(0xFF000000, ThemeRoles.readable(0xFFFFFFFF, 0x00000000));
         assertEquals(0xFFFFFFFF, ThemeRoles.readable(0xFF141E30, 0x00000000));
     }
 
     @Test
-    public void hoverPanelUsesHoverTokensWithContrastingSelection() {
-        int panel = ThemeRoles.hoverPanelBg(0xFF6750A4, 0xFF000000, 0xFFEBE7EF, false);
-        assertEquals(0xFF6750A4, panel);
-        int fg = ThemeRoles.hoverPanelFg(0xFFFFFFFF, 0xFF000000, panel, false);
-        assertEquals(0xFFFFFFFF, fg);
-        int selectedBg = ThemeRoles.hoverSelectedBg(panel, 0xFF6750A4, 0xFFFFFFFF,
-                0xFF6750A4, 0xFFEBE7EF, false);
-        assertEquals(0xFFFFFFFF, selectedBg);
-        int selectedFg = ThemeRoles.hoverSelectedFg(selectedBg, 0xFF6750A4, 0xFFFFFFFF,
-                0xFF6750A4, false);
+    public void hoverPanelUsesPaletteTokensWithContrastingSelection() {
+        int panel = ThemeRoles.hoverPanelBg(0xFF44475A, 0xFF44475A, 0xFF282A36, true);
+        assertEquals(0xFF44475A, panel);
+        int fg = ThemeRoles.hoverPanelFg(0xFFF8F8F2, 0xFFF8F8F2, panel, true);
+        assertEquals(0xFFF8F8F2, fg);
+        int selectedBg = ThemeRoles.hoverSelectedBg(panel, 0xFF44475A, 0xFFF8F8F2,
+                0xFFBD93F9, 0xFF282A36, true);
+        assertEquals(0xFFBD93F9, selectedBg);
+        int selectedFg = ThemeRoles.hoverSelectedFg(selectedBg, 0xFF44475A, 0xFFF8F8F2,
+                0xFF282A36, true);
+        assertEquals(0xFF282A36, selectedFg);
         assertTrue(ThemeRoles.contrast(selectedBg, selectedFg) >= 2.4);
-        assertTrue(ThemeRoles.opaque(selectedFg));
     }
 
     @Test
@@ -202,5 +222,73 @@ public class ThemeRolesTest {
         int lightOutline = ThemeRoles.outlineColor(0xFFFFFFFF, 0x00000000, lightBg, false);
         assertTrue(ThemeRoles.contrast(lightBg,
                 ThemeRoles.compositeOver(lightOutline, lightBg)) >= 1.5);
+    }
+
+    @Test
+    public void wcagContrastUsesLinearizedSrgbLuminance() {
+        assertEquals(4.99, ThemeRoles.contrast(0xFF586E75, 0xFFFDF6E3), 0.05);
+        assertEquals(4.34, ThemeRoles.contrast(0xFF1E66F5, 0xFFEFF1F5), 0.05);
+        assertEquals(3.47, ThemeRoles.contrast(0xFF907AA9, 0xFFFAF4ED), 0.05);
+        assertEquals(3.33, ThemeRoles.contrast(0xFFB57614, 0xFFFBF1C7), 0.05);
+        assertEquals(21.0, ThemeRoles.contrast(0xFFFFFFFF, 0xFF000000), 0.1);
+    }
+
+    @Test
+    public void solarizedLightTextSurvivesReadable() {
+        int keyFg = ThemeRoles.readable(0xFFFDF6E3, 0xFF586E75);
+        assertEquals(0xFF586E75, keyFg);
+        int keyFgOnKey = ThemeRoles.readable(0xFFEEE8D5, 0xFF586E75);
+        assertEquals(0xFF586E75, keyFgOnKey);
+        assertNotEquals(0xFF111827, keyFg);
+    }
+
+    @Test
+    public void lightThemeAccentsSurviveCandidateColor() {
+        int latteSelected = ThemeRoles.candidateColor(0xFF1E66F5, 0xFF4C4F69, 0xFFEFF1F5, false);
+        int latteSuggestion = ThemeRoles.candidateColor(0xFF6C6F85, 0xFF4C4F69, 0xFFEFF1F5, false);
+        assertEquals(0xFF1E66F5, latteSelected);
+        assertEquals(0xFF6C6F85, latteSuggestion);
+        assertNotEquals(latteSelected, latteSuggestion);
+
+        int dawnSelected = ThemeRoles.candidateColor(0xFF907AA9, 0xFF575279, 0xFFFAF4ED, false);
+        int dawnSuggestion = ThemeRoles.candidateColor(0xFF797593, 0xFF575279, 0xFFFAF4ED, false);
+        assertEquals(0xFF907AA9, dawnSelected);
+        assertEquals(0xFF797593, dawnSuggestion);
+
+        int gruvboxSelected = ThemeRoles.candidateColor(0xFFB57614, 0xFF3C3836, 0xFFFBF1C7, false);
+        int gruvboxSuggestion = ThemeRoles.candidateColor(0xFF665C54, 0xFF3C3836, 0xFFFBF1C7, false);
+        assertEquals(0xFFB57614, gruvboxSelected);
+        assertEquals(0xFF665C54, gruvboxSuggestion);
+
+        assertNotEquals(0xFF111827, latteSelected);
+        assertNotEquals(0xFF111827, dawnSelected);
+        assertNotEquals(0xFF111827, gruvboxSelected);
+    }
+
+    @Test
+    public void draculaCommentHintRemainsPaletteColor() {
+        int suggestion = ThemeRoles.candidateColor(0xFF6272A4, 0xFFF8F8F2, 0xFF282A36, true);
+        assertEquals(0xFF6272A4, suggestion);
+        int hint = ThemeRoles.hintColor(0xFFF8F8F2, 0xFF6272A4);
+        assertEquals(0xCC6272A4, hint);
+    }
+
+    @Test
+    public void actionForegroundsRemainPaletteColorsOnActionKeys() {
+        assertEquals(0xFFFFFFFF, ThemeRoles.readable(0xFF0F766E, 0xFFFFFFFF));
+        assertEquals(0xFF111827, ThemeRoles.readable(0xFF60A5FA, 0xFF111827));
+        assertEquals(0xFFFFFFFF, ThemeRoles.readable(0xFF1E66F5, 0xFFFFFFFF));
+        assertEquals(0xFF303446, ThemeRoles.readable(0xFF8CAAEE, 0xFF303446));
+        assertEquals(0xFF24273A, ThemeRoles.readable(0xFF8AADF4, 0xFF24273A));
+        assertEquals(0xFF1E1E2E, ThemeRoles.readable(0xFF89B4FA, 0xFF1E1E2E));
+        assertEquals(0xFF2E3440, ThemeRoles.readable(0xFF88C0D0, 0xFF2E3440));
+        assertEquals(0xFF282A36, ThemeRoles.readable(0xFFBD93F9, 0xFF282A36));
+        assertEquals(0xFF282828, ThemeRoles.readable(0xFFFABD2F, 0xFF282828));
+        assertEquals(0xFF282828, ThemeRoles.readable(0xFFB57614, 0xFF282828));
+        assertEquals(0xFF002B36, ThemeRoles.readable(0xFF268BD2, 0xFF002B36));
+        assertEquals(0xFF191724, ThemeRoles.readable(0xFFC4A7E7, 0xFF191724));
+        assertEquals(0xFF232136, ThemeRoles.readable(0xFFC4A7E7, 0xFF232136));
+        assertEquals(0xFFFFFFFF, ThemeRoles.readable(0xFF907AA9, 0xFFFFFFFF));
+        assertEquals(0xFF000000, ThemeRoles.readable(0xFF22D3EE, 0xFF000000));
     }
 }
