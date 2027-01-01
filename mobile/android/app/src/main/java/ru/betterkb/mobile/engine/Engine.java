@@ -19,8 +19,11 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import ru.betterkb.mobile.BuildConfig;
 import ru.betterkb.mobile.logging.DebugLog;
 import ru.betterkb.mobile.logging.DebugMetrics;
+import ru.betterkb.mobile.settings.AutocorrectFeatureSettings;
+import ru.betterkb.mobile.settings.FeaturePolicy;
 import ru.betterkb.mobile.settings.TunerStatus;
 import ru.betterkb.mobile.settings.TuningCatalog;
 import ru.betterkb.mobile.settings.TuningParam;
@@ -197,6 +200,9 @@ public final class Engine implements AutoCloseable {
         long t1 = System.nanoTime();
         if (nativeEngine.isOpen()) {
             loadStateFile();
+            if (!FeaturePolicy.allowAutocorrectExperiments(BuildConfig.DEBUG)) {
+                nativeEngine.applyAutocorrectProfile(AutocorrectFeatureSettings.PROFILE_BALANCED);
+            }
             long t2 = System.nanoTime();
             refresh();
             long t3 = System.nanoTime();
@@ -397,6 +403,17 @@ public final class Engine implements AutoCloseable {
     public Map<String, Double> tuningValues() { return state.tuningValues; }
     public String tuningPreset() { return state.tuningPreset; }
     public TunerStatus tunerStatus() { return state.tuner; }
+
+    public boolean autocorrectFeatureEnabled(String key) {
+        Boolean value = state.tuningFeatures.get(key);
+        return value != null ? value : AutocorrectFeatureSettings.defaultEnabled(key);
+    }
+
+    public String autocorrectFeatureProfile() {
+        return state.autocorrectFeatureProfile.isEmpty()
+                ? AutocorrectFeatureSettings.PROFILE_BALANCED
+                : state.autocorrectFeatureProfile;
+    }
 
     /** Typed numeric tuning parameters with labels, units, defaults and bounds. */
     public synchronized List<TuningParam> tuningCatalog() {
@@ -914,6 +931,20 @@ public final class Engine implements AutoCloseable {
     /** Apply one typed numeric tuning parameter; native side clamps and sanitizes. */
     public boolean setTuningValue(String key, double value) {
         boolean r = nativeEngine.setTuningValue(key, value);
+        if (r) act();
+        return r;
+    }
+
+    /** Switch one engine-level experimental autocorrect feature. */
+    public boolean setAutocorrectFeature(String key, boolean on) {
+        boolean r = nativeEngine.setAutocorrectFeature(key, on);
+        if (r) act();
+        return r;
+    }
+
+    /** Apply one engine-level autocorrect feature profile. */
+    public boolean applyAutocorrectProfile(String id) {
+        boolean r = nativeEngine.applyAutocorrectProfile(id);
         if (r) act();
         return r;
     }

@@ -54,6 +54,46 @@ pub fn bkb_set_tuning(h: u64, key_raw: [u8], value: f64) -> u64 {
     })
 }
 
+/// Switch one experimental autocorrect feature by stable id. Returns 1 when
+/// the feature id is known and applied. Hard safety guards are never toggled.
+@export("bkb_set_autocorrect_feature")
+pub fn bkb_set_autocorrect_feature(h: u64, key_raw: [u8], on: u32) -> u64 {
+    let key = match utf8_arg(key_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    if h == 0 {
+        return 0
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        if kb.keyboard.set_autocorrect_feature(mut e.k, key.clone(), on != 0) {
+            1
+        } else {
+            0
+        }
+    })
+}
+
+/// Apply one autocorrect feature profile (legacy/safe/balanced). Returns 1
+/// when the profile id is known.
+@export("bkb_apply_autocorrect_profile")
+pub fn bkb_apply_autocorrect_profile(h: u64, id_raw: [u8]) -> u64 {
+    let id = match utf8_arg(id_raw) {
+        .Some(v) => v,
+        .None => return 0,
+    }
+    if h == 0 {
+        return 0
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        if kb.keyboard.apply_autocorrect_profile(mut e.k, id.clone()) {
+            1
+        } else {
+            0
+        }
+    })
+}
+
 /// Apply one calibration preset (strict/balanced/relaxed). Returns 1 when
 /// the preset id is known. Boolean preset keys are applied through settings.
 @export("bkb_apply_tuning_preset")

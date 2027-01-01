@@ -35,6 +35,13 @@ Fixtures live in `pkg/kb/eval/fixtures/`:
 - `golden_spatial_gate.txt`
 - `replay_traces.tsv`
 
+Autocorrect feature switches (`deep_scan`, `known_weak_kept`, `verb_guard`,
+`ru_yo_fold`) default to the `balanced` profile, so the committed RU/EN
+scorecards and golden fixtures stay pinned to current dev behavior.
+`pkg/kb/keyboard/tests/autocorrect_features_tests.blood` covers flag on/off
+behavior, profile persistence and hard-guard independence without changing the
+default evaluation outputs; `docs/tuning.md` lists the profile matrix.
+
 The golden check never writes in normal test or CI runs. Refresh snapshots
 only from a built CLI with an intentional command and review the diff:
 
