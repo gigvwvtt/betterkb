@@ -484,7 +484,7 @@ pub fn Dict.pack_cleanup(mut d: Dict) {
         .Some(b) => match b {
             .Mapped { rv } => {
                 let _: bool = try {
-                    std.rt.ReadView.close(rv)
+                    std.rt.ReadView.close(rv)?
                     true
                 } catch {
                     std.os.Errno { .. } => false,
