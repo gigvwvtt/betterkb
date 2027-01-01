@@ -128,7 +128,7 @@ pub fn cmd_gen_ngrams(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Stdio, s
         return 2
     }
     let cfg = kb.context_lm.GenerateConfig {
-        lang: lang,
+        lang: lang.clone(),
         vocab_size: vocab_size,
         top_k_bigram: top_k_bigram,
         top_k_trigram: top_k_trigram,
