@@ -123,6 +123,7 @@ pub struct Keyboard {
     pub ngrams: kb.nextword.NgramStore,
     pub ngram_pending: kb.nextword.PendingNgramWrites,
     pub data_dir: str,
+    pub morph: kb.morphology.Pack,
     pub ru_next_loaded: bool,
     pub en_next_loaded: bool,
     pub ru_dict_loaded: bool,
