@@ -97,11 +97,11 @@ test "q6 display keeps ambiguous minimal pairs and missing entries folded" {
         kb.keyboard.refresh_candidates(mut k)
         assert k.candidate_kind == .NextWord
         assert k.candidates.len() == 3
-        assert qd_has(k.candidates.clone(), "все")
-        assert qd_has(k.candidates.clone(), "берет")
-        assert qd_has(k.candidates.clone(), "неттакого")
-        assert !qd_has(k.candidates.clone(), "всё")
-        assert !qd_has(k.candidates.clone(), "берёт")
+        assert qd_has(k.candidates, "все")
+        assert qd_has(k.candidates, "берет")
+        assert qd_has(k.candidates, "неттакого")
+        assert !qd_has(k.candidates, "всё")
+        assert !qd_has(k.candidates, "берёт")
         let log = k.log.drain_text()
         assert log.contains("display_rule=\"ambiguous_pair\"")
         assert log.contains("display_rule=\"no_yo_entry\"")
@@ -132,8 +132,8 @@ test "q6 display respects blocked restored spelling" {
         kb.keyboard.block_word(mut k, "ёлка")
         k.editor.set_text("я ")
         kb.keyboard.refresh_candidates(mut k)
-        assert !qd_has(k.candidates.clone(), "ёлка")
-        assert !qd_has(k.candidates.clone(), "елка")
+        assert !qd_has(k.candidates, "ёлка")
+        assert !qd_has(k.candidates, "елка")
     }
 }
 
@@ -176,11 +176,11 @@ test "candidate next-word swipe and autocorrect keep public yo spelling consiste
 
         k.editor.set_text("ещ")
         kb.keyboard.refresh_candidates(mut k)
-        assert qd_has(k.candidates.clone(), "ещё")
+        assert qd_has(k.candidates, "ещё")
 
         k.editor.set_text("я ")
         kb.keyboard.refresh_candidates(mut k)
-        assert qd_has(k.candidates.clone(), "ещё")
+        assert qd_has(k.candidates, "ещё")
 
         let d = kb.dictionary.load_text(.Ru, "ещё 100\nёлка 80\n")
         let rl = kb.layout.layout(.Ru)
