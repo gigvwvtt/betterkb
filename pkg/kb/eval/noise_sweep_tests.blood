@@ -31,15 +31,15 @@ test "autocorrect noise sweep is deterministic and gate monotone" {
         let small = pick_small_cases(curated_cases(), "ru", kb.layout.layout(.Ru))
         assert small.len() >= 5
         let cells = autocorrect_sweep_cells(mut ru, "ru", small)
-        assert cells.len() == 8
+        assert cells.len() == 10
         let li: u64 = 0
-        while li < 4 {
+        while li < 5 {
             assert cells[li * 2].gate && !cells[li * 2 + 1].gate
             assert cells[li * 2].score.total == small.len()
             assert cells[li * 2 + 1].score.total == small.len()
             assert cells[li * 2 + 1].score.false_correction == 0
             assert cells[li * 2].score.false_correction == 0
-            if cells[li * 2].radius <= 0.22 {
+            if cells[li * 2].radius <= 0.31 {
                 assert cells[li * 2].score.corrected == cells[li * 2 + 1].score.corrected
                 assert cells[li * 2].score.kept == cells[li * 2 + 1].score.kept
             } else {

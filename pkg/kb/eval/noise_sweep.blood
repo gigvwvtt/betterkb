@@ -1,9 +1,9 @@
 namespace kb.eval
 
 // Reusable touch-noise sweep harness over production tap typing. Autocorrect
-// and candidate probes run at the deterministic 0/0.13/0.22/0.31 key-spacing
-// offsets from `spatial_noise_eval`; the spatial gate threshold 0.09 sits
-// between 0.22^2 and 0.31^2.
+// and candidate probes run at the deterministic 0/0.13/0.22/0.31/0.60
+// key-spacing offsets from `spatial_noise_eval`; the spatial gate threshold
+// 0.35 allows 0.31^2 = 0.0961 and rejects 0.60^2 = 0.36.
 
 pub struct SweepCell {
     pub label: str,
