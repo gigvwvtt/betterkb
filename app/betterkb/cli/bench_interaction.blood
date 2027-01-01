@@ -454,6 +454,15 @@ fn bench_interaction_one(mut k: kb.keyboard.Keyboard, name: str, override_iters:
             i += 1
         }
     } else if name == "context_correction_offer" {
+        let had_model = k.ru_next.model is .Some(_)
+        if !had_model {
+            match kb.nextword.load("fixtures/mini/ru_next_words.bin") {
+                .Some(model) => {
+                    k.ru_next.model = .Some(model)
+                }
+                .None => {}
+            }
+        }
         let i: u64 = 0
         while i < n {
             interaction_reset(mut k)
@@ -470,6 +479,9 @@ fn bench_interaction_one(mut k: kb.keyboard.Keyboard, name: str, override_iters:
                 ok += 1
             }
             i += 1
+        }
+        if !had_model {
+            k.ru_next.model = .None
         }
     } else if name == "persist_serialize" {
         let i: u64 = 0
