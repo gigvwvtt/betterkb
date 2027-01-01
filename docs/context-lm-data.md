@@ -1,0 +1,265 @@
+# Context-LM corpus data (Tatoeba RU/EN)
+
+This document defines the manual, reproducible Tatoeba pipeline that feeds the
+Q6 context-LM generator. Corpus acquisition is offline/manual. The repository
+does not contain the Tatoeba corpus or its derived sentence files, and PR CI
+does not download or parse it.
+
+All heavy work (TSV parsing, language filtering, validation, sentence
+extraction, attribution and metadata writing) runs in Blood under
+`pkg/kb/corpus_prep/`. Shell is limited to network fetch, compressed-artifact
+size/SHA-256 verification, and `bzip2 -dc` piping into the Blood CLI. There are
+no Python preprocessing scripts.
+
+## Source and license findings
+
+Official source pages and files checked on 2027-01-01:
+
+- Download page: <https://tatoeba.org/en/downloads>
+- Files: Tatoeba weekly exports, updated every Saturday at 06:30 UTC by
+  overwriting the same URLs (rolling exports; no immutable snapshot URLs).
+- License shown on the download page and Terms of Use: **CC BY 2.0 FR**
+  (Creative Commons Attribution 2.0 France), with a subset also offered under
+  CC0 1.0. The RU/EN detailed exports are treated as CC BY 2.0 FR.
+- Official legal code (French authoritative text):
+  <https://creativecommons.org/licenses/by/2.0/fr/legalcode.fr>.
+  Local copy: `data/licenses/Tatoeba-CC-BY-2.0-FR.txt`.
+
+The pipeline uses Tatoeba's per-language **Detailed Sentences** exports instead
+of the all-language `sentences_detailed.tar.bz2`:
+
+| File | URL | Last-Modified at pin | Compressed bytes / SHA-256 | Decompressed bytes / SHA-256 | Rows |
+|---|---|---|---|---|---|
+| RU | <https://downloads.tatoeba.org/exports/per_language/rus/rus_sentences_detailed.tsv.bz2> | Sat, 26 Dec 2026 06:36:55 GMT | 23,911,649 / `cfdecc586e863919f49cbcb641e7a34a8b7943fe5403767130be37a58464deca` | 152,366,338 / `4e5f97ac0b0914d3237ece89a03c7b6dcab06a8c2f9c8d9c6e11558fa54b175b` | 1,248,197 |
+| EN | <https://downloads.tatoeba.org/exports/per_language/eng/eng_sentences_detailed.tsv.bz2> | Sat, 26 Dec 2026 06:36:55 GMT | 35,065,217 / `5f86db739866d0b2950a3fe91bf8d1070843f5c1f9eaf8378eeb84c8877782f4` | 199,360,143 / `70420f5662fe17684ee0b13f913fd8c917a80504a281e8112e5cbfb3d5603a34` | 2,044,152 |
+
+These per-language detailed files carry the same official 6-column schema as
+the global detailed export and are much smaller than the all-language 1.4 GB
+TSV. They still include the sentence author needed for attribution.
+
+Official detailed-export schema (UTF-8 TSV, headerless, one row per sentence):
+
+```text
+sentence_id <TAB> lang <TAB> text <TAB> username <TAB> date_added <TAB> date_modified
+```
+
+- `lang` uses ISO 639-3: `rus` for Russian, `eng` for English.
+- `username` is the sentence author. `\N` appears for deleted/unknown owners
+  (44,334 EN rows and 48 RU rows at this pin); it is preserved verbatim in the
+  attribution output.
+- Dates use `YYYY-MM-DD HH:MM:SS` or `\N`. The pipeline ignores both date
+  columns but requires exactly six tab-separated fields.
+- Rows at this pin have LF line endings, no embedded tabs/newlines, no empty
+  texts, no control characters, strictly increasing numeric IDs, and a trailing
+  newline.
+
+Pin file: `pkg/kb/corpus_prep/tatoeba.lock` (TSV `key<TAB>value`, comments with
+`#`). It records URL, snapshot date (`2026-12-26`), Last-Modified, compressed
+and decompressed byte sizes/SHA-256, and expected sentence counts. The
+compressed SHA-256/size pins the downloaded `.bz2`; the decompressed SHA-256
+pins the canonical LF TSV stream seen by the Blood parser.
+
+## License and attribution obligations
+
+Tatoeba text is CC BY 2.0 FR. Reusers must:
+
+- credit Tatoeba with a link to <https://tatoeba.org> and mention CC BY 2.0 FR;
+- attribute the author of each reused sentence (or provide a list of authors);
+- indicate modifications (for this pipeline: language filtering, trimming
+  surrounding whitespace, and skipping malformed/empty/control rows);
+- include the license notice or a link to
+  <https://creativecommons.org/licenses/by/2.0/fr/> with any distribution.
+
+The pipeline writes a per-sentence `sentence_id<TAB>username` attribution file
+so every output line can be traced to its Tatoeba author. Keep the attribution
+file, metadata, and license notice with any published derived corpus or
+artifact. Audio is out of scope; its licenses differ and are not covered here.
+
+## CLI contract
+
+`betterkb prepare-corpus` streams input and never stores the whole TSV or all
+sentences in memory.
+
+```text
+betterkb prepare-corpus --lang ru|en --in <decompressed.tsv|-> --out <sentences.txt>
+  [--attribution <file>] [--meta <json>] [--lock <tatoeba.lock>]
+  [--expect-sha256 <hex>] [--expect-count <n>]
+```
+
+- `--in` is a decompressed detailed TSV file, or `-` for stdin.
+- `--out` is required and receives one accepted sentence per line in UTF-8,
+  LF-terminated, with no tabs/newlines inside a sentence.
+- `--attribution` is optional; when given, writes one line per accepted sentence
+  in the same order as `--out`: `sentence_id<TAB>username` (raw username,
+  including `\N`; no header).
+- `--meta` is optional; writes deterministic JSON metadata (no timestamps or
+  input paths). It records format/corpus/source/license/attribution notice,
+  language codes, lock provenance (`source_snapshot`, `source_url`,
+  `source_last_modified`, `source_compressed_bytes`,
+  `source_compressed_sha256`, `source_decompressed_bytes`),
+  `input_sha256`, expected/verified SHA-256 and count fields, total/sentences,
+  unique authors, first/last accepted sentence IDs, and skipped counts under
+  `skipped` (`other_lang`, `malformed_rows`, `bad_utf8`, `bad_id`,
+  `bad_author`, `empty_text`, `control_text`, `unsorted_or_duplicate_id`,
+  `blank_lines`).
+- `--lock` loads the pinned language entry, verifies the input canonical
+  SHA-256 and accepted sentence count against the lock, and fills provenance in
+  metadata. `--expect-sha256`/`--expect-count` add explicit checks; conflicting
+  values against a lock fail.
+- `--expect-sha256` uses the canonical TSV stream hash: each input row's bytes
+  without its line terminator, followed by one LF. For the pinned LF exports
+  this equals the decompressed file SHA-256 above; CRLF input normalizes to the
+  same hash. The wrapper separately verifies the compressed `.bz2` size and
+  SHA-256.
+
+Processing rules, applied in this order per line:
+
+1. Count every input line. Lines over 1,048,576 bytes fail with the line-limit
+   error; a line with invalid UTF-8 increments `skipped.bad_utf8` and is
+   skipped.
+2. Empty lines increment `skipped.blank_lines` and are skipped.
+3. Rows without exactly 6 tab-separated fields increment `skipped.malformed_rows`.
+4. Rows whose `lang` is not `rus` (for `--lang ru`) or `eng` (for `--lang en`)
+   increment `skipped.other_lang`.
+5. IDs must parse as unsigned decimal integers (`skipped.bad_id` otherwise).
+6. Authors must be non-empty after trimming and contain no control characters
+   (`skipped.bad_author`). `\N` is accepted.
+7. Text is trimmed of leading/trailing Unicode whitespace. Empty text increments
+   `skipped.empty_text`; C0/C1 controls (U+0000..U+001F, U+007F..U+009F) and
+   Unicode line/paragraph separators U+2028/U+2029 increment
+   `skipped.control_text`. Such rows are rejected, never rewritten.
+8. Accepted target IDs must be strictly greater than the previous accepted ID;
+   duplicates/out-of-order rows increment `skipped.unsorted_or_duplicate_id`.
+9. Accepted text is written as one LF-terminated line in input order, and its
+   ID/author pair is appended to attribution. Because IDs are required strictly
+   increasing, output order is deterministic ID order. Tokenization and n-gram
+   counting are intentionally not in this module.
+
+Exit code is `0` on success and `1` on usage errors, I/O errors, line-limit
+errors, or lock/SHA-256/count mismatch. On verification mismatch the command
+removes `--out`, `--attribution`, and `--meta` files and prints the expected
+and actual values.
+
+`tools/fetch_tatoeba.sh` is a thin wrapper over the same contract. It reads the
+lock, caches the pinned `.bz2` under
+`${XDG_CACHE_HOME:-$HOME/.cache}/betterkb/tatoeba`, verifies compressed size
+and SHA-256, then runs `bzip2 -dc ... | betterkb prepare-corpus --lock ...`.
+A mismatch fails; it never rewrites the lock.
+
+## Manual pipeline
+
+Build the CLI first (CI does this on every PR). From the repository root:
+
+```bash
+(cd app/betterkb && blood build -o ../../build/betterkb)
+mkdir -p build/corpus/ru build/corpus/en
+```
+
+Russian:
+
+```bash
+curl -fSL -o build/corpus/ru/rus_sentences_detailed.tsv.bz2 \
+  https://downloads.tatoeba.org/exports/per_language/rus/rus_sentences_detailed.tsv.bz2
+test "$(wc -c < build/corpus/ru/rus_sentences_detailed.tsv.bz2 | tr -d ' ')" = 23911649
+printf '%s  %s\n' \
+  cfdecc586e863919f49cbcb641e7a34a8b7943fe5403767130be37a58464deca \
+  build/corpus/ru/rus_sentences_detailed.tsv.bz2 | sha256sum -c -
+bzip2 -dc build/corpus/ru/rus_sentences_detailed.tsv.bz2 | \
+  build/betterkb prepare-corpus --lang ru --in - \
+    --out build/corpus/ru/sentences.txt \
+    --attribution build/corpus/ru/attribution.tsv \
+    --meta build/corpus/ru/meta.json \
+    --lock pkg/kb/corpus_prep/tatoeba.lock
+build/betterkb gen-ngrams --input build/corpus/ru/sentences.txt --lang ru --out build/corpus/ru/ngrams.bin
+```
+
+English:
+
+```bash
+curl -fSL -o build/corpus/en/eng_sentences_detailed.tsv.bz2 \
+  https://downloads.tatoeba.org/exports/per_language/eng/eng_sentences_detailed.tsv.bz2
+test "$(wc -c < build/corpus/en/eng_sentences_detailed.tsv.bz2 | tr -d ' ')" = 35065217
+printf '%s  %s\n' \
+  5f86db739866d0b2950a3fe91bf8d1070843f5c1f9eaf8378eeb84c8877782f4 \
+  build/corpus/en/eng_sentences_detailed.tsv.bz2 | sha256sum -c -
+bzip2 -dc build/corpus/en/eng_sentences_detailed.tsv.bz2 | \
+  build/betterkb prepare-corpus --lang en --in - \
+    --out build/corpus/en/sentences.txt \
+    --attribution build/corpus/en/attribution.tsv \
+    --meta build/corpus/en/meta.json \
+    --lock pkg/kb/corpus_prep/tatoeba.lock
+build/betterkb gen-ngrams --input build/corpus/en/sentences.txt --lang en --out build/corpus/en/ngrams.bin
+```
+
+Equivalent wrapper form (handles fetch, cache, size/SHA-256 verification, and
+decompression):
+
+```bash
+tools/fetch_tatoeba.sh --lang ru --out build/corpus/ru/sentences.txt \
+  --attribution build/corpus/ru/attribution.tsv --meta build/corpus/ru/meta.json
+tools/fetch_tatoeba.sh --lang en --out build/corpus/en/sentences.txt \
+  --attribution build/corpus/en/attribution.tsv --meta build/corpus/en/meta.json
+```
+
+`build/` is git-ignored, so corpus inputs, prepared sentence files, attribution
+maps, metadata, and n-grams never enter git.
+
+## Refresh procedure for rolling exports
+
+Tatoeba overwrites the export URLs weekly, so content changes without a URL
+change. The lock makes a mismatch visible and loud.
+
+1. Download the current RU and EN `.bz2` files into a temporary directory.
+2. Record each `Last-Modified`/snapshot date (Saturday 06:30 UTC export date),
+   compressed byte size and `sha256sum`.
+3. Compute decompressed byte size, decompressed `sha256sum`, and row count
+   (`bzip2 -dc file.bz2 | wc -c`, `bzip2 -dc file.bz2 | sha256sum`,
+   `bzip2 -dc file.bz2 | wc -l`). Confirm the schema and counts are still sane.
+4. Update `pkg/kb/corpus_prep/tatoeba.lock` (snapshot date, Last-Modified,
+   sizes, SHA-256 values, sentence counts) and the table in this document.
+5. Run the manual pipeline with `--lock` (or `tools/fetch_tatoeba.sh` with a
+   fresh `--cache-dir`) and confirm `prepare-corpus` reports success and writes
+   `meta.json` with matching counts.
+6. Commit the lock and doc update. Do not commit any corpus artifact.
+
+If the live URL no longer matches the lock, fetch/prepare fails and does not
+overwrite the lock. A previously cached pinned file in the wrapper cache remains
+usable; the old upstream snapshot cannot be re-downloaded once Tatoeba
+overwrites it.
+
+## Why manual/offline and not PR CI
+
+- The pinned downloads are ~59 MB compressed and ~352 MB decompressed across
+  both languages; CI should not spend bandwidth/disk or depend on a rolling
+  third-party URL for every PR.
+- License attribution and corpus provenance are reviewed manually when the lock
+  changes.
+- PR CI runs Blood `check`/`test`/`lint` and the synthetic fixture tests in
+  `pkg/kb/corpus_prep/corpus_prep_tests.blood` (no real corpus, no network).
+  Those tests cover filtering, malformed/blank/control rows, invalid UTF-8,
+  deterministic file/stdin output, attribution/meta, lock parsing, hash/count
+  mismatch flags, and bounded line handling.
+
+## Memory and time expectations
+
+- Memory is bounded by the line limit (1 MiB), input/output buffers (64 KiB
+  flushes), and the `Set<str>` of unique authors (about 1.6k RU and 6.9k EN
+  values at the pinned snapshot). It does not grow with the number of accepted
+  sentences.
+- Decompressed input is ~152 MB RU and ~199 MB EN, 1.25M and 2.04M rows. Expect
+  bzip2 decompression plus streaming parse/write to take tens of seconds per
+  language on a desktop, dominated by decompression and output I/O. No Python
+  processing is involved.
+- The wrapper cache holds only the `.bz2` (about 59 MB both languages) unless
+  you separately save the optional decompressed TSV.
+
+## Deferred / out of scope
+
+- Tokenization and n-gram/model counting belong to the generator owner
+  (`pkg/kb/context_lm/**`, `betterkb gen-ngrams`); this change only prepares the
+  sentence file plus attribution/metadata.
+- Automated corpus refresh in CI, committing corpus files, and UI/Android
+  license screens are out of scope.
+- Content-quality filtering beyond the strict-permissive structural/control
+  checks (for example tags, speaker skill, or profanity) is not part of this
+  pipeline.

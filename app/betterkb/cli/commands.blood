@@ -57,6 +57,9 @@ fn dispatch_command(cmd: str, args: Vec<str>, mut_i: u64, cfg: kb.logging.Config
     if cmd == "layout" {
         return cmd_layout(args, mut_i, cfg)?
     }
+    if cmd == "prepare-corpus" {
+        return cmd_prepare_corpus(args, mut_i)?
+    }
     out("unknown command: ${cmd}\nTry betterkb help\n")?
     1
 }
