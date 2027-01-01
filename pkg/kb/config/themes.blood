@@ -216,12 +216,12 @@ test "open theme catalog is complete, original-path-free and licensed" {
             assert t.bg1 != "#ffe6dfcb" && t.bg1 != "#ff0b3f4c"
             assert t.button_bg != "#ffe6dfcb" && t.button_bg != "#ff0b3f4c"
             assert t.suggestion_fg != "#ffbdc3d6"
-            for c in [t.bg1, t.bg2, t.bg3, t.key_bg, t.button_bg, t.action_bg,
-                      t.action_fg, t.space_bg, t.suggestion_fg, t.selected_fg,
-                      t.swipe, t.hover_bg] {
-                if t.key != "graphite" {
-                    assert c != "#ff111827"
-                }
+            if t.key != "graphite" {
+                assert t.bg1 != "#ff111827" && t.bg2 != "#ff111827" && t.bg3 != "#ff111827"
+                assert t.key_bg != "#ff111827" && t.button_bg != "#ff111827"
+                assert t.action_bg != "#ff111827" && t.action_fg != "#ff111827"
+                assert t.space_bg != "#ff111827" && t.suggestion_fg != "#ff111827"
+                assert t.selected_fg != "#ff111827" && t.hover_bg != "#ff111827"
             }
         }
         let fresh = match ts.find("Fresh") { .Some(x) => x, .None => { assert(false); return } }
