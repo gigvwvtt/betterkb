@@ -1,0 +1,167 @@
+# Settings frontend architecture
+
+The Android settings screen is a Java/View Material3 frontend. It keeps the existing visual language, preference keys, intent extras, accessibility text and release gating. Compose remains deferred (draft PR #115).
+
+## Before and after
+
+| Unit | Before | After |
+|---|---|---|
+| `SettingsActivity.java` | 7414 lines, 248 methods, 128 fields | 479 lines, host/lifecycle/engine wiring only |
+| `CustomizationActivity.java` | 820 lines | removed, replaced by `SettingsActivity` `APPEARANCE` route |
+| `SettingsScreenBuilder.java` | 789 lines | removed (legacy preference builder) |
+| `VariantFinalUIKit.java` | 602 lines | split into `SettingsUiKit` facade and focused factories |
+| `VariantFinalShareSheet.java` | 528 lines | split into `LogShareSheet` and `ShareWarningDialog` |
+| `LicenseActivity.java` + `LicenseTextActivity.java` | 228 lines | removed, in-app licenses remain |
+| `QuickActionsDialog.java` | 157 lines | removed, quick actions UI is in `QuickActionsController` |
+| `DebugLogShareDialog.java` | 258 lines | removed, `DeveloperController` uses `LogShareSheet` |
+| `SettingsScreenBuilder`/`SettingsFilter` tests | legacy-only | replaced by frontend model/search/navigation/telemetry tests |
+
+`SettingsActivity` is now a thin `SettingsHost` adapter. Feature work lives in constructor-injected controllers under `settings/*`; only the Activity owns Android lifecycle, engine bind/await/retry and the single settings shell.
+
+## Module tree
+
+```text
+ru/betterkb/mobile/
+  SettingsActivity.java              lifecycle, engine await, SettingsHost impl, navigation facade
+
+ru/betterkb/mobile/settings/
+  core/
+    Screen.java                      route enum
+    SettingsNavigator.java           pure back stack, direction, anchor, per-screen scroll memory
+    SettingsHost.java                Activity boundary contract
+    SettingsDependencies.java        constructor-injected dependency bundle
+    PrefsGateway.java / SharedPrefsGateway.java   preferences port and adapter
+    EngineGateway.java / EngineGatewayAdapter.java engine port and null-safe adapter
+    ImeGateway.java / AndroidImeGateway.java       IME enable/select/picker/observer port
+    AudioGateway.java / AndroidAudioGateway.java   AudioTrack/ToneGenerator/Vibrator port
+    LogShareGateway.java / AndroidLogShareGateway.java debug share port
+    SettingsTelemetry.java           structured debug log/metrics facade over DebugLog/DebugMetrics
+  theme/
+    SettingsPalette.java             pure contrast-safe roles derived from keyboard theme
+    ThemePaletteCache.java           memoized palette derivation keyed by theme fields
+    ThemeState.java                  pure stored-theme selection rules
+    ThemeController.java             theme reconciliation, palette cache, system bars, labels
+  ui/
+    SettingsFeature.java             base feature contract and host delegates
+    SettingsComponents.java          shared page scaffold, section/card/toggle builders
+    SettingsUiKit.java               widget facade with palette and dp
+    DrawableFactory.java             rounded/dashed/circle/ripple factory and cached ColorStateList
+    CardFactory.java / ControlFactory.java / InputFactory.java / SegmentControl.java
+    TypefaceCache.java               process-wide bundled font cache
+    MiniKeyboardPreview.java         cached theme colors/shader keycap preview
+    VisibilityAnimator.java          bounded expand/collapse animator registry
+    SettingsDialogs.java             styled confirm dialog
+    SettingsOverlays.java            blocking profile-switch overlay
+    SettingsRenderer.java            page chrome, palette cache application, render animation/scroll
+  home/
+    HomeController.java              three-card home, onboarding checklist, search, readiness
+    HomeReadiness.java               pure step/collapse/warning rules
+    SearchMatcher.java               pure search match/range
+    SearchEntry.java / SettingsSearchIndex.java  cached localized search index
+  tuning/
+    TuningController.java            typing toggles, presets, precision parameters, tuner
+    TuningMath.java                  pure clamp/snap/diff rules
+    TuningToggleGroups.java          UI key groups shared with tests
+  appearance/
+    AppearanceController.java        appearance page, live preview, themes/fonts/keys
+    PreviewController.java           fullscreen preview screen and keyboard lifecycle
+  sound/
+    SoundController.java             sound/vibration settings and feedback test UI
+  language/
+    LanguageController.java          language, phonetic, one-handed, layout info
+    LanguageAdapter.java / LanguageOption.java    language list adapter/model
+  gestures/
+    GesturesController.java          gesture diagram and engine toggle group
+  dictionary/
+    DictionaryController.java        tabs, search/debounce, live swipe, add/block/unblock/forget
+    DictionaryModel.java             pure classify/filter/lower cache
+    DictionaryAdapter.java / DictSwipeLayout.java / DictHolder split into adapter/swipe files
+  quick/
+    QuickActionsController.java      active/hidden lists, drag reorder/drop zone, preview launch
+    QuickActionsModel.java           pure active/hidden/move/destination rules
+    QuickActionsPresentation.java    stable action resource mapping
+    QuickPreviewSheet.java           quick action preview bottom sheet
+  info/
+    HelpController.java / AboutController.java / LicensesController.java
+    LicensePresentation.java         localized license title/detail mapping
+  developer/
+    DeveloperController.java         debug-only profile, autocorrect feature section, log share
+    LogShareSheet.java / ShareWarningDialog.java
+  QuickActionsPrefs.java, HapticSettings.java, LicenseCatalog.java,
+  TuningSettings.java, TuningCatalog.java, TuningParam.java, TunerStatus.java,
+  AutocorrectFeatureSettings.java, FeaturePolicy.java
+```
+
+## Patterns and responsibilities
+
+- **Strategy/Adapter ports**: `EngineGateway`, `PrefsGateway`, `ImeGateway`, `AudioGateway`, and `LogShareGateway` isolate Android/engine APIs behind interfaces with platform adapters. Controllers depend on the interfaces, not `SharedPreferences`/`Engine`/`AudioTrack` directly.
+- **Facade/Factory**: `SettingsUiKit` is the single widget facade; `DrawableFactory`, `CardFactory`, `ControlFactory`, `InputFactory`, and `SegmentControl` own focused construction logic. `SettingsComponents` owns shared page/card/toggle scaffold.
+- **Template/Controller**: `SettingsFeature` defines the page contract (`screens`, `build`, lifecycle, cleanup); each feature controller implements one route family with constructor injection from `SettingsDependencies`.
+- **Command/State**: `SettingsNavigator` owns route transitions, direction, pending anchors and saved scroll positions; `SettingsRenderer` applies render reasons and animations; pure `HomeReadiness`, `SearchMatcher`, `ThemeState`, `DictionaryModel`, `QuickActionsModel`, `TuningMath`, and `SettingsPalette` carry testable rules.
+- **Observer**: `SettingsTelemetry` fans out to existing `DebugLog`/`DebugMetrics` through one sink; `SettingsNavigator`/`ThemeController` notify feature runtime through injected `SettingsHost`.
+- **Controller composition**: `HomeController` owns its stateful onboarding/test-input/search interaction; `DictionaryController`, `QuickActionsController`, and `AppearanceController` keep their state across renders instead of storing all fields on the Activity. `PreviewController` owns the fullscreen keyboard separately from the inline appearance preview.
+
+## Behavior preservation and release gating
+
+- Preference keys (`betterkb_ui`, `theme`, `keyboard_size`, `sound`, `vibrate`, `space_label`, `one_handed_side`, `quick_actions`, `language`, etc.), engine tuning keys, intent extras, anchors, content descriptions, RU/EN strings, and dirty-state gating are unchanged.
+- Developer/profiling sections, autocorrect feature flags and log share are still only reachable under `BuildConfig.DEBUG`; `SettingsActivity.navigate`/render and `SettingsSearchIndex` filter `DEVELOPER` entries in release, and `SettingsTelemetry` is a no-op when `DebugLog.isEnabled()` is false. Release never creates log files, share sheets, or raw typed-text telemetry.
+- `UiDialogs.showThemes` still opens appearance from the keyboard quick action by launching `SettingsActivity` with the appearance route extra; back returns to the keyboard instead of stacking a second screen. The classic `DebugActivity`, quick action intents, `AutocorrectFeatureSettings`, `FeaturePolicy`, and `UiDialogs` entry points remain.
+
+## Performance and memory optimizations
+
+- Palette derivation/contrast calculation is cached by all theme fields via `ThemePaletteCache`; `SettingsUiKit` is reused while the palette instance is unchanged. Palette cache hits/misses and UI rebuild/reuse counts are recorded.
+- Bundled typefaces use `TypefaceCache`; checked `ColorStateList` values are cached per `SettingsUiKit`; `MiniKeyboardPreview` caches resolved colors and gradient shader, so `onDraw` does no repeated contrast/shader allocation.
+- Search builds its localized index once per controller (`SettingsSearchIndex`) instead of rebuilding all entries and strings per keystroke; filtering reuses `SearchMatcher`.
+- Dictionary filtering caches lowercase tab keys once per source and debounces by 120ms; adapters are reused; live swipe/layout state is isolated from page chrome.
+- Quick drag target calculation reuses a scratch `int[2]` (no per-move array allocation); drop/reorder persists through `QuickActionsPrefs`.
+- Test tones reuse a static 440/880 Hz PCM buffer; `AndroidAudioGateway` owns delayed cleanup runnables and releases `AudioTrack`/`ToneGenerator` on stop/destroy; view animators, home collapse callbacks, dictionary debounce callbacks and overlay animations are cancelled on render/destroy.
+- Settings renders log a timed `render` event with screen/reason/engine state; targeted interactions (switches, font/theme, font size, sliders, dictionary filters, quick drag) use in-place updates instead of whole-screen rebuilds where behavior allows.
+
+## Observability
+
+All settings frontend events use the existing debug-only facade: tag `betterkb.final`, line prefix `ev=variant.final.<event>`, and matching counter metric `variant.final.<event>` (`<event>.ms` for timed operations). No parallel logger exists. Fields are key=value, bounded to 280 characters, newline-sanitized, and never include typed text, dictionary words, clipboard contents, or passwords. Release builds have `DebugLog.isEnabled() == false`, so events and metrics are no-ops and no files are written.
+
+Key greps:
+
+```text
+adb logcat -s betterkb.final        # debug build; DebugLog file sink also writes betterkb-perf-*.log
+ev=variant.final.lifecycle.create
+ev=variant.final.render screen=... reason=... duration_ms=...
+ev=variant.final.nav.push screen=... depth=...
+ev=variant.final.home.search query_len=... results=...
+ev=variant.final.home.test_input chars=... has_text=...
+ev=variant.final.home.readiness enabled=... selected=... typed=... warning=...
+ev=variant.final.palette.refresh cached=... dark=...
+ev=variant.final.theme.change stored=... resolved=...
+ev=variant.final.tuning.preset id=... ok=... duration_ms=...
+ev=variant.final.dictionary.filter tab=... shown=... total=... duration_ms=...
+ev=variant.final.quick.drag.end action=... commit=... over_drop=...
+ev=variant.final.sound.test sound_started=... vibrated=...
+ev=variant.final.profile.switch requested=... active=... fallback=...
+ev=variant.final.share.send redact=... encrypt=...
+```
+
+Feature coverage: navigation/render, engine ready/failed/retry, theme/palette/cache, home search/onboarding/readiness/collapse, tuning presets/reset/parameter editor/tuner, appearance theme/font/size/keys/preview, sound/vibration test lifecycle, language/phonetic/one-handed, dictionary tab/filter/add/block/unblock/forget/swipe/focus refresh, quick drag/reorder/hide/restore/preview, help/license open/read/failure, developer profile/autocorrect/share. Existing `ev=variant.final.*` names from the previous frontend are preserved; `betterkb analyze-logs` classifies them as settings UI events (section `settings`), and release gating is covered by `SettingsTelemetryTest` plus `FeaturePolicyTest`.
+
+## Tests and manual QA points
+
+Automated JUnit coverage lives in `mobile/android/app/src/test/java/ru/betterkb/mobile/settings/`:
+`SettingsNavigatorTest` (back stack/direction/anchor/scroll/release-gated restore), `SettingsTelemetryTest` (line format, timing metrics, bounded fields, silent disabled/release sink), `ThemePaletteCacheTest`, `ThemeStateTest`, `SettingsPaletteTest`, `HomeReadinessTest`, `SearchMatcherTest`, `SettingsSearchIndexTest` (debug gating/cache/filter), `DictionaryModelTest`, `QuickActionsModelTest`, `TuningMathTest`, `TuningSettingsTest` (UI toggle group wiring), `HapticSettingsTest`, `QuickActionsPrefsTest`, `AutocorrectFeatureSettingsTest`, `FeaturePolicyTest`, `StringsParityTest` (EN/RU parity and no Telegram wording).
+
+Manual QA on a device after CI install:
+1. Cold open: loading card, home three cards (`Theme/Typing/Sound`, RU `Как выглядит/Как печатает/Звук и вибрация`), onboarding checklist enable/select/test steps, test-input collapse after 1300ms and warning line.
+2. Appearance: theme cards and horizontal scroll position, 15 themes + System, font samples, size/text size/space label/icon style/transparent/boxed/hints, live typing bubble, fullscreen preview prev/next theme, system bars follow light/dark.
+3. Tuning: Strict/Balanced/Relaxed preset selection highlight, reset confirmation, parameter groups/accordion, bottom-sheet editor reset/done, tuner switch/apply/reset and incognito caption.
+4. Dictionary: three tabs, debounced search over cached lists, live horizontal swipe between tabs, add/exists/blocked/learned toasts, block/unblock/forget/forget-all, add/remove words reflected in tabs.
+5. Quick actions: header mini placement preview updates in place, drag reorder, drop-zone hide, restore from hidden, action preview bottom sheet close.
+6. Sound: toggles, volume/haptic sliders disabled/live states, AudioTrack/ToneGenerator/Vibrator test result and release on leaving screen.
+7. Language/gestures: RU/EN selection, phonetic switch, layout info, one-handed segment; gesture switches.
+8. Debug-only: Developer page appears only in debug APK; profile switch overlay/result/fallback; autocorrect profile/four switches; log share warning confirm/cancel, redaction/encryption toggles, password clear. Release build hides all of it and has no share sheet.
+9. Themes quick action from keyboard opens Appearance directly and back returns to keyboard; quick action Settings still opens Home.
+
+## Risks and follow-ups
+
+- Visual regressions are guarded by keeping the same widget factory code, colors, strings, ids/anchors and layout params; final visual check still needs owner device pass because CI only builds and runs JVM/unit/instrumentation compile checks.
+- Large feature controllers (`HomeController`, `TuningController`, `DictionaryController`, `AppearanceController`, `QuickActionsController`) remain stateful UI composers because their sections share mutable view/animation state. They are feature-scoped and delegate widgets, model rules, adapters and side effects; a future pass can split each page into section-presenter objects if further line-count reduction is desired.
+- Profile switching still relies on `EngineHolder` process-global state; no engine/backend files were changed.
+- Local Gradle/device checks were intentionally not run on the owner machine; all verification is through CI (`check`, `android`, `gate`) and the owner device QA above.

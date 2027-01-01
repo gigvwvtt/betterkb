@@ -103,7 +103,10 @@ public final class SettingsTelemetry {
 
     static String sanitizeFields(String fields) {
         if (fields == null) return "";
-        String clean = fields.replace('\r', ' ').replace('\n', ' ').trim();
+        String clean = fields.replace("\r\n", " ")
+                .replace('\r', ' ')
+                .replace('\n', ' ')
+                .trim();
         if (clean.length() > MAX_FIELDS_CHARS) {
             clean = clean.substring(0, MAX_FIELDS_CHARS - 3) + "...";
         }

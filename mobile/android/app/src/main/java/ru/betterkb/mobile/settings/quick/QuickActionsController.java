@@ -725,4 +725,9 @@ public final class QuickActionsController extends SettingsFeature {
     public LinearLayout build(Screen screen) {
         return buildQuick();
     }
+
+    @Override
+    public void onScreenReset() {
+        resetQuickState();
+    }
 }

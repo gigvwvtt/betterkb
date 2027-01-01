@@ -107,6 +107,13 @@ public abstract class SettingsFeature {
 
     public abstract LinearLayout build(Screen screen);
 
+    public LinearLayout buildFailurePage() {
+        return build(Screen.HOME);
+    }
+
+    public void onScreenReset() {
+    }
+
     public void attach(SettingsPalette palette, SettingsUiKit ui) {
         this.palette = palette;
         this.ui = ui;

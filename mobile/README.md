@@ -81,13 +81,15 @@ adb shell ime set ru.betterkb.mobile/.BetterKbService
 - Двухпальцевые жесты: короткий тап переключает буквы/символы, флик вверх
   переключает Shift, удержанный вверх — Caps Lock, флик вниз скрывает
   клавиатуру.
-- Настройка вида: отдельный экран `CustomizationActivity` открывается из
-  «Вид → Настройка вида» в настройках и из быстрого действия «Темы». Внутри
-  живое интерактивное превью клавиатуры (можно печатать), 15 открытых тем с
-  горизонтальным свайпом по карточкам/превью, открытые шрифты Manrope/Roboto/
-  Fira Sans/Montserrat/Oswald, стиль иконок «Контурные/Залитые» и размер
-  `XXS..XXL`; изменения применяются и сохраняются сразу.
-- Настройки `SettingsActivity`: главная с поиском и тремя карточками
+- Настройка вида: маршрут `APPEARANCE` внутри `SettingsActivity` открывается из
+  «Вид → Настройка вида» и напрямую из быстрого действия «Темы» (назад
+  возвращает к клавиатуре). Внутри живое интерактивное превью клавиатуры
+  (можно печатать), полноэкранный предпросмотр, 15 открытых тем +
+  системная, открытые шрифты Manrope/Roboto/Fira Sans/Montserrat/Oswald,
+  стиль иконок «Контурные/Залитые», размер `XXS..XXL`, размер текста,
+  подсказки/прозрачность/boxed-клавиши; изменения применяются и сохраняются
+  сразу. Legacy `CustomizationActivity` удалён.
+- Настройки `SettingsActivity` (тонкий хост + feature-модули `settings/{core,theme,ui,home,tuning,appearance,sound,language,gestures,dictionary,quick,info,developer}`, карта и паттерны в [docs/settings-frontend-architecture.md](../docs/settings-frontend-architecture.md)): главная с поиском и тремя карточками
   «Как выглядит», «Как печатает», «Звук и вибрация»; ниже — язык и раскладка,
   словарь, жесты, быстрые действия, справка и «О приложении». Внутри —
   «Настройка вида» с живым превью, пресеты «Строгий/Сбалансированный/Расслабленный»
@@ -125,8 +127,10 @@ libbetterkb_jni.so                 JNI-мост (mobile/android/.../jni/betterkb
         ▲
 Java-слой (mobile/android/app/src/main/java/ru/betterkb/mobile):
   BetterKbService  InputMethodService; делегирует ImeTextMirror, ClipboardWatcher, ImeWindowChrome
-  SettingsActivity Material3-настройки Final; точка входа launcher и IME
-  settings/variant/ VariantFinal* помощники темы, словаря, быстрых действий
+  SettingsActivity тонкий хост Material3-настроек Final; точка входа launcher и IME
+  settings/        core/theme/ui/home/tuning/appearance/sound/language/gestures/
+                   dictionary/quick/info/developer: контроллеры, порты, палитра,
+                   UI-фабрики, чистые модели и тесты
   DebugActivity    debug-only экран для e2e (src/debug, в release отсутствует)
   engine/          Engine, EngineState, EngineStateFile, EngineDelta, NativeEngine,
                    EngineData, EngineHolder (ленивый старт и trim в фоне)
@@ -138,9 +142,12 @@ Java-слой (mobile/android/app/src/main/java/ru/betterkb/mobile):
   logging/         DebugLog, DebugLogConfig, LogSink, LogcatSink,
                    DebugLogFileSink, LogFormatter, LogEvent, LogLevel,
                    DebugMetrics, DebugLogExportCopier, DebugLogExport
-  settings/        QuickActionsDialog, QuickActionsPrefs, HapticSettings,
-                   LicenseCatalog, TuningSettings; legacy SettingsScreenBuilder
-                   и SettingsFilter сохранены для старых unit-тестов
+  settings/        QuickActionsPrefs, HapticSettings, LicenseCatalog,
+                   TuningSettings, TuningCatalog, AutocorrectFeatureSettings,
+                   FeaturePolicy + feature-модули core/theme/ui/home/tuning/
+                   appearance/sound/language/gestures/dictionary/quick/info/developer;
+                   legacy CustomizationActivity/SettingsScreenBuilder/SettingsFilter
+                   и старые XML-ресурсы удалены
   theme/           ThemeRoles
   ui/              KeyboardView, KeyboardRenderer, KeyboardTouchRouter,
                    KeyboardCanvas, KeyPainter, CandidateStrip, KeyboardFeedback,
