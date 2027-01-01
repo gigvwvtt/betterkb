@@ -87,7 +87,7 @@ priv fn load_impl(data_dir: str, settings: kb.settings.Settings, lazy_load: bool
     let _ = active_extensions.add(extension_reg, "extension_key_editor")
     let _ = active_extensions.add(extension_reg, "extension_key_launcher")
     let morph = kb.morphology.load_pack(std.path.join(data_dir, "open_morphology"))
-    let mut k = Keyboard {
+    let k = Keyboard {
         settings: settings.clone(),
         lang: lang,
         mode: .Letters,

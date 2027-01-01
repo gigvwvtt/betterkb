@@ -395,7 +395,7 @@ fn context_id_or_unk(m: BkLmModel, id: u32) -> u32 {
     }
 }
 
-fn find_bigram_row(m: BkLmModel, ctx: u32) -> i64 {
+fn rt_find_bigram_row(m: BkLmModel, ctx: u32) -> i64 {
     let lo: u64 = 0
     let hi = m.bigram_rows.len()
     let target = ctx.to_u64()
@@ -413,7 +413,7 @@ fn find_bigram_row(m: BkLmModel, ctx: u32) -> i64 {
     -1
 }
 
-fn find_trigram_row(m: BkLmModel, key: u64) -> i64 {
+fn rt_find_trigram_row(m: BkLmModel, key: u64) -> i64 {
     let lo: u64 = 0
     let hi = m.trigram_rows.len()
     while lo < hi {
@@ -430,7 +430,7 @@ fn find_trigram_row(m: BkLmModel, key: u64) -> i64 {
     -1
 }
 
-fn find_cont(entries: [Cont], word: u32) -> i64 {
+fn rt_find_cont(entries: [Cont], word: u32) -> i64 {
     let i: u64 = 0
     while i < entries.len() {
         if entries[i].word == word {
@@ -474,7 +474,7 @@ pub fn score_ids(m: BkLmModel, prev2: Option<u32>, prev1: Option<u32>, candidate
     } else {
         255u8
     }
-    let brow = find_bigram_row(m, ctx1)
+    let brow = rt_find_bigram_row(m, ctx1)
     let mut_bigram_row = brow >= 0
     let mut_bigram_direct = false
     let mut_bigram_backoff = 255u8
@@ -482,7 +482,7 @@ pub fn score_ids(m: BkLmModel, prev2: Option<u32>, prev1: Option<u32>, candidate
     let mut_bigram_layer = if p1 > 0.0 { LAYER_UNIGRAM } else { LAYER_NONE }
     if mut_bigram_row && known {
         let ri = brow.to_u64()
-        let ci = find_cont(m.bigram_rows[ri].entries.view_of(), cand_id)
+        let ci = rt_find_cont(m.bigram_rows[ri].entries.view_of(), cand_id)
         if ci >= 0 {
             mut_bigram_direct = true
             mut_bigram_backoff = 255u8
@@ -506,11 +506,11 @@ pub fn score_ids(m: BkLmModel, prev2: Option<u32>, prev1: Option<u32>, candidate
         let a = match prev2 { .Some(id) => context_id_or_unk(m, id), .None => UNK_ID }
         let b = ctx1
         let key = (a.to_u64() << 32) | b.to_u64()
-        let trow = find_trigram_row(m, key)
+        let trow = rt_find_trigram_row(m, key)
         mut_trigram_row = trow >= 0
         if mut_trigram_row && known {
             let ri = trow.to_u64()
-            let ci = find_cont(m.trigram_rows[ri].entries.view_of(), cand_id)
+            let ci = rt_find_cont(m.trigram_rows[ri].entries.view_of(), cand_id)
             if ci >= 0 {
                 mut_trigram_direct = true
                 mut_trigram_backoff = 255u8
@@ -603,7 +603,7 @@ pub fn RuntimeModel.suggest_ids(m: RuntimeModel, prev2: Option<u32>, prev1: Opti
         let a = match prev2 { .Some(v) => context_id_or_unk(m.model, v), .None => UNK_ID }
         let b = match prev1 { .Some(v) => context_id_or_unk(m.model, v), .None => BOS_ID }
         let key = (a.to_u64() << 32) | b.to_u64()
-        let trow = find_trigram_row(m.model, key)
+        let trow = rt_find_trigram_row(m.model, key)
         if trow >= 0 {
             let row = m.model.trigram_rows[trow.to_u64()]
             for e in row.entries {
@@ -617,7 +617,7 @@ pub fn RuntimeModel.suggest_ids(m: RuntimeModel, prev2: Option<u32>, prev1: Opti
         .Some(id) => context_id_or_unk(m.model, id),
         .None => if valid_id(m.model, BOS_ID) { BOS_ID } else { 0u32 },
     }
-    let brow = find_bigram_row(m.model, bctx)
+    let brow = rt_find_bigram_row(m.model, bctx)
     if brow >= 0 {
         let row = m.model.bigram_rows[brow.to_u64()]
         for e in row.entries {
