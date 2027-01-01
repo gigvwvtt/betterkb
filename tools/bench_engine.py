@@ -53,6 +53,7 @@ BENCH_SCENARIOS = [
     "candidate_refresh",
     "candidate_expand",
     "autocorrect_veerom",
+    "autocorrect_deep_scan",
     "swipe_rabota",
     "swipe_privet",
     "swipe_mama",
@@ -79,6 +80,7 @@ BENCH_SCENARIOS = [
 # harness tracks them when present but does not fail older compare_ref builds.
 OPTIONAL_BENCH_SCENARIOS = {
     "candidate_expand",
+    "autocorrect_deep_scan",
 }
 
 

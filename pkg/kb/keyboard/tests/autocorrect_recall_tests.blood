@@ -1,0 +1,133 @@
+namespace kb.keyboard
+
+// Regression coverage for logged autocorrect failures, deep candidate recall,
+// productive imperative protection and the public dev scorecard floors.
+
+fn recall_settings() -> kb.settings.Settings {
+    let st = kb.settings.defaults()
+    let _ = st.set_bool("autoCapsBox", false)
+    st
+}
+
+fn recall_contains(pairs: Vec<(str, u64)>, word: str) -> Option<u64> {
+    for pair in pairs {
+        if pair.0 == word {
+            return .Some(pair.1)
+        }
+    }
+    .None
+}
+
+test "logged autocorrect regression corpus fixes targets and keeps valid words" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data/public", recall_settings())?
+        k.morph = kb.morphology.load_pack("data/open_morphology")
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+
+        // Shallow scan sees only frequent neighbours; the deep tier-1 scan
+        // reaches the low-rank intended words.
+        let shallow = kb.keyboard.spatial_suggest_cached(mut k, "можегь", 12, 2, SPATIAL_SCAN_LIMIT)
+        match recall_contains(shallow, "можешь") {
+            .Some(_) => { assert(false) }
+            .None => {}
+        }
+        let deep = kb.keyboard.spatial_suggest_cached(mut k, "можегь", 12, 2, AUTOCORRECT_DEEP_SCAN_LIMIT)
+        match recall_contains(deep, "можешь") {
+            .Some(_) => {}
+            .None => { assert(false) }
+        }
+
+        let cases = kb.eval.logged_autocorrect_cases()
+        let actuals: Vec<str> = []
+        let ci: u64 = 0
+        kb.keyboard.enable_log(mut k, .Debug, 1024)
+        while ci < cases.len() {
+            let c = cases[ci]
+            kb.eval.reset_for_sweep(mut k)
+            k.editor.set_text(c.typed)
+            let did = kb.keyboard.commit_current_word(mut k)
+            if did {
+                actuals.push(k.editor.text.clone())
+            } else {
+                actuals.push(c.typed.clone())
+            }
+            ci += 1
+        }
+        let score = kb.eval.score_cases(cases, actuals)
+        assert score.total == 14
+        assert score.corrected == 7
+        assert score.negative_kept == 7
+        assert score.kept == 0
+        assert score.rewritten_valid == 0
+        assert score.false_correction == 0
+
+        let log = k.log.drain_text()
+        assert log.contains("src=autocorrect ev=deep_search")
+        assert log.contains("gate=\"multi_edit_deep_scan\"")
+        assert log.contains("scan_limit=12000")
+        assert log.contains("changed=true")
+        assert log.contains("gate=\"morphology_guard\"")
+        assert log.contains("typed=\"сука\"")
+        assert k.log.metrics_snapshot().contains("metric name=autocorrect.deep_search")
+
+        // The guard-only imperative rule must not protect a synthetic
+        // insertion slip whose stem is an unrelated inflected dictionary word.
+        kb.eval.reset_for_sweep(mut k)
+        k.editor.set_text("былии")
+        let did = kb.keyboard.commit_current_word(mut k)
+        assert did
+        assert k.editor.text == "были"
+    }
+}
+
+test "public dev autocorrect scorecard floors stay green" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data/public", recall_settings())?
+        k.morph = kb.morphology.load_pack("data/open_morphology")
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        let public_cases: Vec<kb.eval.EvalCase> = []
+        for c in kb.eval.curated_cases() {
+            if c.lang == "ru" {
+                public_cases.push(c.clone())
+            }
+        }
+        for c in kb.eval.synthetic_cases("ru", k.ru_dict, kb.layout.layout(.Ru), 18) {
+            public_cases.push(c.clone())
+        }
+        let public_actuals: Vec<str> = []
+        let pi: u64 = 0
+        while pi < public_cases.len() {
+            let c = public_cases[pi]
+            kb.eval.reset_for_sweep(mut k)
+            k.editor.set_text(c.typed)
+            let changed = kb.keyboard.commit_current_word(mut k)
+            if changed {
+                public_actuals.push(k.editor.text.clone())
+            } else {
+                public_actuals.push(c.typed.clone())
+            }
+            pi += 1
+        }
+        let public_score = kb.eval.score_cases(public_cases, public_actuals)
+        assert public_score.total == 115
+        assert public_score.corrected >= 89
+        assert public_score.rewritten_valid <= 4
+        assert public_score.false_correction == 0
+        assert public_score.negative_kept == 14
+    }
+}
+
+test "deep search stays silent when debug logging is off" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data/public", recall_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        k.editor.set_text("можегь")
+        let did = kb.keyboard.commit_current_word(mut k)
+        assert did
+        assert k.editor.text == "можешь"
+        assert k.log.pending() == 0
+    }
+}

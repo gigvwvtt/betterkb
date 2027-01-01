@@ -37,9 +37,10 @@ fn uf_tap_backspace(mut k: Keyboard) {
 }
 
 fn uf_prime_tipo(mut k: Keyboard) {
-    // Public/log profile where типо is a rare known entry and типов clears
-    // the known-rare ratio; the exact spelling values are test-local only.
-    uf_boost_ru(mut k, "типо", 6)
+    // Public/log profile where типо is a rare known entry above the weak
+    // frequency floor and типов clears the known-rare ratio; the exact
+    // spelling values are test-local only.
+    uf_boost_ru(mut k, "типо", 150)
     uf_boost_ru(mut k, "типов", 9000000)
 }
 

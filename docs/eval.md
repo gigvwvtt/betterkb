@@ -15,7 +15,7 @@ evaluation word list is copied into the repository.
 
 | Module | Responsibility |
 |---|---|
-| `autocorrect_corpus.blood`, `autocorrect_scorecard.blood` | Curated, reported and synthetic RU/EN typing slips, protected negative inputs and outcome rates. Phrase, quote, apostrophe and multiword families are separate from the base set. |
+| `autocorrect_corpus.blood`, `autocorrect_scorecard.blood` | Curated, logged-regression, reported and synthetic RU/EN typing slips, protected negative inputs and outcome rates. Phrase, quote, apostrophe and multiword families are separate from the base set. |
 | `morphology_cases.blood` | Authored RU/EN morphology protection cases kept separate from the base corpus. |
 | `heldout_corpus.blood` | Dictionary rank-band held-out targets, deterministic synthetic mutations and OOV negatives. Also reads the held-out swipe replay manifest `pkg/kb/eval/fixtures/replay_traces.tsv`. |
 | `swipe_corpus.blood`, `swipe_scorecard.blood` | Synthesized swipe traces from the layouts and dictionary words, with top-1, top-3, rank-miss and beam-miss counts. |

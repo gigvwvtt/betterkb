@@ -6,6 +6,7 @@ namespace kb.keyboard
 // ordered by dictionary frequency, so scan limits are rank-aware.
 
 pub const AUTOCORRECT_TIER2_SCAN_LIMIT: u64 = 4000
+pub const AUTOCORRECT_DEEP_SCAN_LIMIT: u64 = 12000
 pub const AUTOCORRECT_WIDE_MIN_LEN: u64 = 9
 const AUTOCORRECT_CANDIDATE_LIMIT: u64 = 12
 
@@ -198,11 +199,22 @@ pub fn autocorrect_known_candidates(mut k: Keyboard, lc: str, max_results: u64) 
     out
 }
 
-pub fn autocorrect_tier1(mut k: Keyboard, lc: str) -> Vec<CorrectCandidate> {
+fn autocorrect_tier1_with_scan(mut k: Keyboard, lc: str, scan_limit: u64) -> Vec<CorrectCandidate> {
     let out = elongation_candidates(mut k, lc)
     let len = kb.text.char_count(lc)
-    collect_spatial(mut k, lc, AUTOCORRECT_CANDIDATE_LIMIT, autocorrect_max_dist(len), SPATIAL_SCAN_LIMIT, 0, mut out)
+    collect_spatial(mut k, lc, AUTOCORRECT_CANDIDATE_LIMIT, autocorrect_max_dist(len), scan_limit, 0, mut out)
     out
+}
+
+pub fn autocorrect_tier1(mut k: Keyboard, lc: str) -> Vec<CorrectCandidate> {
+    autocorrect_tier1_with_scan(mut k, lc, SPATIAL_SCAN_LIMIT)
+}
+
+/// Deeper frequency-ranked scan used only on the commit path when a shallow
+/// accepted candidate needs two or more plain edits. It reaches lower-rank
+/// intended words without slowing the normal one-edit refresh path.
+pub fn autocorrect_tier1_deep(mut k: Keyboard, lc: str) -> Vec<CorrectCandidate> {
+    autocorrect_tier1_with_scan(mut k, lc, AUTOCORRECT_DEEP_SCAN_LIMIT)
 }
 
 pub fn autocorrect_tier2(mut k: Keyboard, lc: str) -> Vec<CorrectCandidate> {

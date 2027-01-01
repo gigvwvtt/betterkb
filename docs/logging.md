@@ -170,6 +170,11 @@ enabled, structured events flow through `kb.logging`:
   `user_kept`/`user_fixed` gate when a session user-fixed spelling suppresses
   a later rewrite; the corresponding `src=autocorrect ev=decision` keeps
   `gate="user_kept"` with `typed="..."`.
+- `src=autocorrect ev=deep_search` — multi-edit commit path that retries the
+  tier-1 candidate search with `scan_limit=12000`: typed word, shallow
+  candidate/edits, deep candidate, accepted/changed flags and
+  `gate="multi_edit_deep_scan"`; metric `autocorrect.deep_search` counts the
+  pass. Only emitted at debug level.
 - `src=gestures ev=swipe` / `side_flick` — outcome/gate, gesture, duration,
   point count, first candidate, candidate list, language/mode.
 - `src=state ev=language.change|mode.change|setting.change|theme.change|

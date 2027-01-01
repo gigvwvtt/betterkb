@@ -365,6 +365,34 @@ fn spatial_suggest_dict(d: kb.dictionary.Dict, mat: SpatialMatrix, word: str, ma
                 let mut_dist = max_cost + 1
                 if valid && ci == clen && qdef <= max_edits {
                     mut_dist = spatial_distance(q, qlen, cbuf, clen, mat, max_cost)
+                    // Russian е/ё is an accent difference, not a distant key.
+                    // Discount it only for same-length candidates that are
+                    // already one adjacent slip away; this keeps the change
+                    // narrow instead of making every ё word cheaper.
+                    if mut_dist > SPATIAL_ADJACENT_COST && mut_dist <= max_cost && d.lang == .Ru && qlen == clen {
+                        let e_idx = d.alpha_index(1077)
+                        let yo_idx = d.alpha_index(1105)
+                        if e_idx >= 0 && yo_idx >= 0 {
+                            let e_code = e_idx.to_u64()
+                            let yo_code = yo_idx.to_u64()
+                            let qf = q
+                            let cf = cbuf
+                            let hi: u64 = 0
+                            while hi < qlen {
+                                if qf[hi] == yo_code {
+                                    qf[hi] = e_code
+                                }
+                                if cf[hi] == yo_code {
+                                    cf[hi] = e_code
+                                }
+                                hi += 1
+                            }
+                            let folded = spatial_distance(qf, qlen, cf, clen, mat, max_cost)
+                            if folded <= SPATIAL_ADJACENT_COST && folded < mut_dist {
+                                mut_dist = folded
+                            }
+                        }
+                    }
                     if mut_dist <= max_cost {
                         let prior = (e.cost * 24.0).round().to_u64()
                         found.push((mut_dist + prior, mut_dist, e.count, d.display_of(e.text)))

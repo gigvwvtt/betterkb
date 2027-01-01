@@ -36,6 +36,7 @@ pub enum KeepReason {
     RivalMargin
     KnownValid
     KnownRareKept
+    KnownWeakKept
     KnownShortKept
     PrefixProtected
     MultiWordProtected
@@ -62,6 +63,7 @@ pub fn keep_reason_name(r: KeepReason) -> str {
         .RivalMargin => "rival_margin"
         .KnownValid => "known_valid"
         .KnownRareKept => "known_rare_kept"
+        .KnownWeakKept => "known_weak_kept"
         .KnownShortKept => "known_short_kept"
         .PrefixProtected => "prefix_guard"
         .MultiWordProtected => "multiword_guard"
@@ -208,6 +210,12 @@ fn plain_edits(typed_lc: str, cand_lc: str) -> u64 {
     if prev[m] > 8 { 9 } else { prev[m] }
 }
 
+/// Plain code-point edit count used to decide whether a shallow accepted
+/// correction needs a wider candidate scan to find the intended word.
+pub fn plain_edit_count(typed_lc: str, cand_lc: str) -> u64 {
+    plain_edits(typed_lc, cand_lc)
+}
+
 pub fn normalized_candidate_cost(cand: CandidateWord, typed: TypedWord) -> f64 {
     let longest = if typed.len > cand.len { typed.len } else { cand.len }
     if longest == 0 {
@@ -345,6 +353,9 @@ pub fn evaluate_known_candidate_with(typed: TypedWord, cand: CandidateWord, lang
     if cand.cost > SPATIAL_NORMAL_COST
             || (cand.cost == SPATIAL_NORMAL_COST && typed.len < 7) {
         return Decision { reason: .CostLimit, confidence: base.confidence }
+    }
+    if typed.log_freq < AUTOCORRECT_LOG_FREQ_FLOOR {
+        return Decision { reason: .KnownWeakKept, confidence: base.confidence }
     }
     if cand.count < typed.count.saturating_mul(AUTOCORRECT_RARE_RATIO) {
         return Decision { reason: .KnownRareKept, confidence: base.confidence }

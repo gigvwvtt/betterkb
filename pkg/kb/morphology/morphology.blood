@@ -516,6 +516,9 @@ fn stem_known(p: Pack, lang: kb.lang.Lang, stem: str, cls: str, d: kb.dictionary
     }
     match lang {
         .Ru => {
+            if cls == "verb_guard" {
+                return ru_base_known(d, stem, "verb")
+            }
             if p.ru_lex.contains_str(stem) || p.ru_filter.contains(stem) {
                 return true
             }

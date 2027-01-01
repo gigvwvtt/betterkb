@@ -130,16 +130,23 @@ test "shape guard and confidence thresholds price candidates" {
     mut_common.log_freq = 0.6
     assert evaluate_known_candidate(mut_common, cand_probe("hallo", 8)).reason == .KnownValid
 
-    let mut_rare = typed_probe("hello")
+    let mut_rare = typed_probe("helo")
     mut_rare.known = true
     mut_rare.count = 100
-    mut_rare.log_freq = 0.25
-    let weak = cand_probe("hallo", 8)
+    mut_rare.log_freq = 0.35
+    let weak = cand_probe("hello", 8)
     weak.count = 1000
     assert evaluate_known_candidate(mut_rare, weak).reason == .KnownRareKept
-    let strong = cand_probe("hallo", 8)
+    let strong = cand_probe("hello", 8)
     strong.count = 10000
     assert evaluate_known_candidate(mut_rare, strong).reason == .Acceptable
+    let mut_weak = typed_probe("helo")
+    mut_weak.known = true
+    mut_weak.count = 100
+    mut_weak.log_freq = 0.25
+    let huge = cand_probe("hello", 8)
+    huge.count = 100000
+    assert evaluate_known_candidate(mut_weak, huge).reason == .KnownWeakKept
 }
 
 test "logged multi-edit typo offers and commits pereklyuchit'sya" {
