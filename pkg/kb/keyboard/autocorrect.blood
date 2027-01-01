@@ -12,7 +12,17 @@ struct PickResult {
     pub accepted: Vec<CandidateWord>
 }
 
-fn better_correction(cand: CandidateWord, conf: f64, best: CandidateWord, best_conf: f64) -> bool {
+@derive(Copy, Eq)
+enum PickMode {
+    Confidence
+    Proximity
+}
+
+fn better_correction(cand: CandidateWord, conf: f64, best: CandidateWord, best_conf: f64, prefer_proximity: bool) -> bool {
+    if prefer_proximity && cand.cost != best.cost
+            && (cand.cost <= SPATIAL_ADJACENT_COST || best.cost <= SPATIAL_ADJACENT_COST) {
+        return cand.cost < best.cost
+    }
     if conf > best_conf + 0.0000001 {
         return true
     }
@@ -28,7 +38,8 @@ fn better_correction(cand: CandidateWord, conf: f64, best: CandidateWord, best_c
     cand.word < best.word
 }
 
-fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates: Vec<CorrectCandidate>, known: bool, log_on: bool, context_before: str) -> PickResult {
+fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates: Vec<CorrectCandidate>, known: bool, log_on: bool, context_before: str, mode: PickMode) -> PickResult {
+    let prefer_proximity = mode == .Proximity
     let best: Option<CandidateWord> = .None
     let best_conf: f64 = -1.0
     let runner: Option<CandidateWord> = .None
@@ -89,14 +100,14 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
         accepted.push(cand.clone())
         match best {
             .Some(prev) => {
-                if better_correction(cand, dec.confidence, prev, best_conf) {
+                if better_correction(cand, dec.confidence, prev, best_conf, prefer_proximity) {
                     runner = .Some(prev.clone())
                     runner_conf = best_conf
                     best = .Some(cand)
                     best_conf = dec.confidence
                 } else {
                     let replace_runner = match runner {
-                        .Some(prev2) => better_correction(cand, dec.confidence, prev2, runner_conf),
+                        .Some(prev2) => better_correction(cand, dec.confidence, prev2, runner_conf, prefer_proximity),
                         .None => true,
                     }
                     if replace_runner {
@@ -130,7 +141,20 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
     let final_best = best
     let final_reason = last_reason
     let margin_rejected = false
-    if final_best is .Some(_) && runner is .Some(_) {
+    let prox_separated = if prefer_proximity && final_best is .Some(_) && runner is .Some(_) {
+        let best_cost = match final_best {
+            .Some(top) => top.cost,
+            .None => 0,
+        }
+        let runner_cost = match runner {
+            .Some(second) => second.cost,
+            .None => 0,
+        }
+        best_cost <= SPATIAL_ADJACENT_COST && best_cost < runner_cost
+    } else {
+        false
+    }
+    if final_best is .Some(_) && runner is .Some(_) && !prox_separated {
         let top_elong = match final_best {
             .Some(top) => top.elongation,
             .None => false,
@@ -211,6 +235,24 @@ priv fn log_autocorrect(mut k: Keyboard, typed: str, known: bool, typed_count: u
         kb.logging.uint("blocked", k.blocked.set.len()),
     ]
     let _ = kb.logging.Log.emit(mut k.log, .Debug, "autocorrect", "decision", fields);
+}
+
+fn log_deep_search(mut k: Keyboard, typed: str, shallow_word: str, shallow_edits: u64, cand: str, accepted: bool) {
+    if !kb.logging.Log.wants(k.log, .Debug) {
+        return
+    }
+    let fields = [
+        kb.logging.text("lang", k.lang.code()),
+        kb.logging.text("typed", typed),
+        kb.logging.text("shallow", shallow_word),
+        kb.logging.uint("shallow_edits", shallow_edits),
+        kb.logging.text("cand", cand),
+        kb.logging.flag("accepted", accepted),
+        kb.logging.flag("changed", cand != shallow_word),
+        kb.logging.uint("scan_limit", AUTOCORRECT_DEEP_SCAN_LIMIT),
+        kb.logging.text("gate", "multi_edit_deep_scan"),
+    ]
+    let _ = kb.logging.Log.emit(mut k.log, .Debug, "autocorrect", "deep_search", fields);
 }
 
 fn log_calibration_decision(mut k: Keyboard, typed: TypedWord, top: CandidateWord, runner_word: str, runner_conf: f64, has_runner: bool, accepted: bool, reason: KeepReason) {
@@ -304,7 +346,7 @@ fn commit_known_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str, 
     }
     let candidates = autocorrect_known_candidates(mut k, lc, 8)
     let log_on = kb.logging.Log.wants(k.log, .Debug)
-    let picked = pick_correction(mut k, typed, lc, candidates, true, log_on, context_before)
+    let picked = pick_correction(mut k, typed, lc, candidates, true, log_on, context_before, .Confidence)
     match picked.best {
         .Some(best) => {
             log_autocorrect(mut k, word, true, typed.count, maxd, best.word, best.count, best.cost, true, "known_rare")
@@ -348,7 +390,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
     }
     let typed = typed_word(k, lc)
     let tier1 = autocorrect_tier1(mut k, lc)
-    let p1 = pick_correction(mut k, typed, lc, tier1, false, log_on, context_before)
+    let p1 = pick_correction(mut k, typed, lc, tier1, false, log_on, context_before, .Confidence)
     let mut_best: Option<CandidateWord> = p1.best
     let mut_reason = p1.last_reason
     let mut_word = p1.last_word
@@ -356,9 +398,35 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
     let mut_cost = p1.last_cost
     let mut_accepted: Vec<CandidateWord> = p1.accepted
     let mut_maxd = maxd1
+    let shallow_word = match mut_best {
+        .Some(b) => b.word.clone(),
+        .None => "",
+    }
+    let shallow_edits = match mut_best {
+        .Some(b) => plain_edit_count(typed.lc, b.lc),
+        .None => 0,
+    }
+    if shallow_edits >= 2 {
+        let deep = autocorrect_tier1_deep(mut k, lc)
+        let pd = pick_correction(mut k, typed, lc, deep, false, log_on, context_before, .Proximity)
+        let deep_accepted = pd.best is .Some(_)
+        if deep_accepted {
+            mut_best = pd.best
+            mut_reason = pd.last_reason
+            mut_word = pd.last_word
+            mut_count = pd.last_count
+            mut_cost = pd.last_cost
+            mut_accepted = pd.accepted
+        }
+        let deep_word = match mut_best {
+            .Some(b) => b.word.clone(),
+            .None => "",
+        }
+        log_deep_search(mut k, word, shallow_word, shallow_edits, deep_word, deep_accepted)
+    }
     if mut_best is .None && wlen >= AUTOCORRECT_WIDE_MIN_LEN {
         let tier2 = autocorrect_tier2(mut k, lc)
-        let p2 = pick_correction(mut k, typed, lc, tier2, false, log_on, context_before)
+        let p2 = pick_correction(mut k, typed, lc, tier2, false, log_on, context_before, .Confidence)
         mut_best = p2.best
         mut_reason = p2.last_reason
         mut_word = p2.last_word

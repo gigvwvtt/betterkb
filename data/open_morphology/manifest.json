@@ -128,9 +128,9 @@
     },
     {
       "path": "ru_rules.tsv",
-      "sha256": "fb4afdc258643ed630e688caffbe6fab1b327d98e012107240abe6d50f95f4cc",
-      "bytes": 3542,
-      "rows": 104,
+      "sha256": "34d20dbb5fe29b3ce4e4d2031212e2f4879aa844cce5e5ddab4450fa48f6c62f",
+      "bytes": 3576,
+      "rows": 105,
       "license": "MIT"
     },
     {
@@ -165,7 +165,7 @@
       "contractions": 1413,
       "irregular": 166
     },
-    "total_output_bytes": 1351500
+    "total_output_bytes": 1351534
   },
   "commands": [
     "fetch pinned inputs into a cache directory (see source URLs and sha256)",

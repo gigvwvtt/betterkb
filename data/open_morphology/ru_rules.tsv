@@ -100,6 +100,7 @@ inflection	ём	3	5	none	noun
 inflection	а	4	6	none	noun
 inflection	е	4	6	none	noun
 inflection	и	4	6	none	noun
+inflection	и	3	5	none	verb_guard
 inflection	о	4	6	none	noun
 inflection	у	4	6	none	noun
 inflection	ы	4	6	none	noun

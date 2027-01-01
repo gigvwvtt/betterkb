@@ -250,6 +250,15 @@ RU_SUFFIXES = [
     ("inflection", "ь", 4, 6, "none", "noun"),
 ]
 
+# Guard-only rules: matched by the runtime keep guard but excluded from
+# lexicon stem derivation so adding a protection rule does not reshape the
+# shipped compact lexicon. Russian imperative -и needs verb stems at length 5
+# (for example стяни -> стянуть) that the noun ending table intentionally
+# starts at length 6.
+RU_GUARD_SUFFIXES = [
+    ("inflection", "и", 3, 5, "none", "verb_guard"),
+]
+
 RU_CLOSED_WORDS = (
     "в во к с у о на за по из от до об со ко для при про без под над через "
     "сквозь около возле между перед ради кроме не ни же ли бы то либо нибудь "
@@ -523,6 +532,7 @@ def build_ru_tables(sources_dir: Path) -> tuple[list[tuple], list[str], dict]:
     preserve.update(hyphen_all[:1600])
     preserve.update(yo_all[:2400])
     lex = select_lexicon(cands, 40000, preserve)
+    guard_rules = normalized_rules(RU_SUFFIXES + RU_GUARD_SUFFIXES)
     stats = {
         "source_words": len(weights),
         "candidates": len(cands),
@@ -530,7 +540,7 @@ def build_ru_tables(sources_dir: Path) -> tuple[list[tuple], list[str], dict]:
         "hyphen_source": len(hyphen_all),
         "yo_source": len(yo_all),
     }
-    return rules, lex, stats
+    return guard_rules, lex, stats
 
 
 def build_en_tables(sources_dir: Path) -> tuple[list[tuple], list[str], list[tuple], list[tuple], dict]:
