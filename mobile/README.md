@@ -4,10 +4,12 @@
 
 - **IME-клавиатура** `ru.betterkb.mobile/.BetterKbService` для любого поля
   ввода (RU/EN, раскладки, жесты, кандидаты, next-word, свайп-набор, темы).
-- **Настройки** `SettingsActivity`: нативный Material3-экран Final с тремя
-  карточками на главной («Как выглядит», «Как печатает», «Звук и вибрация»),
-  поиском, живым превью, тюнингом, словарём, быстрыми действиями,
-  локализованными лицензиями и переключением темы. Единственный экран release
+- **Настройки** `SettingsActivity`: Kotlin + Jetpack Compose Material3 с UDF
+  (`SettingsUiState`, Intent, ViewModel, Repository в `settings/compose/`):
+  три карточки на главной («Как выглядит», «Как печатает», «Звук и вибрация»),
+  поиск, onboarding, живое превью и Appearance, Preview, Typing/Precision,
+  звук/вибрация, язык, жесты, словарь, быстрые действия, справка,
+  локализованные лицензии и debug-only Developer. Единственный экран release
   APK и точка входа лаунчера; движок грузится асинхронно.
 - **Отладка** `DebugActivity`: debug-only экран с inline `KeyboardView` для
   `tools/android_e2e.py`. В release APK его нет.
@@ -81,16 +83,16 @@ adb shell ime set ru.betterkb.mobile/.BetterKbService
 - Двухпальцевые жесты: короткий тап переключает буквы/символы, флик вверх
   переключает Shift, удержанный вверх — Caps Lock, флик вниз скрывает
   клавиатуру.
-- Настройка вида: отдельный экран `CustomizationActivity` открывается из
-  «Вид → Настройка вида» в настройках и из быстрого действия «Темы». Внутри
-  живое интерактивное превью клавиатуры (можно печатать), 15 открытых тем с
-  горизонтальным свайпом по карточкам/превью, открытые шрифты Manrope/Roboto/
-  Fira Sans/Montserrat/Oswald, стиль иконок «Контурные/Залитые» и размер
-  `XXS..XXL`; изменения применяются и сохраняются сразу.
-- Настройки `SettingsActivity`: главная с поиском и тремя карточками
+- Внешний вид: экран Appearance внутри `SettingsActivity` (открывается также
+  из быстрого действия «Темы») с живым интерактивным превью клавиатуры
+  (`AndroidView` поверх `KeyboardView`), 15 открытых тем, шрифтами Manrope/
+  Roboto/Fira Sans/Montserrat/Oswald, стилем иконок и размером `XXS..XXL`;
+  изменения применяются и сохраняются сразу. Отдельная `CustomizationActivity`
+  удалена.
+- Настройки `SettingsActivity` в Compose: главная с поиском и тремя карточками
   «Как выглядит», «Как печатает», «Звук и вибрация»; ниже — язык и раскладка,
   словарь, жесты, быстрые действия, справка и «О приложении». Внутри —
-  «Настройка вида» с живым превью, пресеты «Строгий/Сбалансированный/Расслабленный»
+  Appearance/Preview, пресеты «Строгий/Сбалансированный/Расслабленный»
   и сброс через `Engine.applyTuningPreset`/`Engine.resetTuning`
   ([docs/tuning.md](../docs/tuning.md)), тюнер, словарь, звук и тест
   AudioTrack/вибрации, а также «Лицензии и данные» с публичным паком,
@@ -125,8 +127,8 @@ libbetterkb_jni.so                 JNI-мост (mobile/android/.../jni/betterkb
         ▲
 Java-слой (mobile/android/app/src/main/java/ru/betterkb/mobile):
   BetterKbService  InputMethodService; делегирует ImeTextMirror, ClipboardWatcher, ImeWindowChrome
-  SettingsActivity Material3-настройки Final; точка входа launcher и IME
-  settings/variant/ VariantFinal* помощники темы, словаря, быстрых действий
+  SettingsActivity.kt Compose Material3 настройки (UDF); точка входа launcher и IME
+  settings/compose/   SettingsUiState/Intent, ViewModel, Repository, экраны, модели
   DebugActivity    debug-only экран для e2e (src/debug, в release отсутствует)
   engine/          Engine, EngineState, EngineStateFile, EngineDelta, NativeEngine,
                    EngineData, EngineHolder (ленивый старт и trim в фоне)
@@ -138,9 +140,8 @@ Java-слой (mobile/android/app/src/main/java/ru/betterkb/mobile):
   logging/         DebugLog, DebugLogConfig, LogSink, LogcatSink,
                    DebugLogFileSink, LogFormatter, LogEvent, LogLevel,
                    DebugMetrics, DebugLogExportCopier, DebugLogExport
-  settings/        QuickActionsDialog, QuickActionsPrefs, HapticSettings,
-                   LicenseCatalog, TuningSettings; legacy SettingsScreenBuilder
-                   и SettingsFilter сохранены для старых unit-тестов
+  settings/        QuickActionsPrefs, HapticSettings, LicenseCatalog,
+                   TuningSettings, TuningCatalog, TuningParam, TunerStatus
   theme/           ThemeRoles
   ui/              KeyboardView, KeyboardRenderer, KeyboardTouchRouter,
                    KeyboardCanvas, KeyPainter, CandidateStrip, KeyboardFeedback,

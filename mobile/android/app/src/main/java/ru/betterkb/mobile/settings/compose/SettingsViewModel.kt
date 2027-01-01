@@ -290,12 +290,14 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             is SettingsIntent.Navigate -> navigate(intent.screen, intent.anchor)
             is SettingsIntent.OpenLicense -> {
                 repo.trace("license.open", "asset=${intent.asset}")
-                _state.update {
-                    it.copy(
-                        licenseAsset = intent.asset,
-                        licenseTitleKey = intent.titleKey,
-                        stack = it.stack + SettingsScreen.LICENSE_TEXT
-                    )
+                if (intent.asset.isNotEmpty()) {
+                    _state.update {
+                        it.copy(
+                            licenseAsset = intent.asset,
+                            licenseTitleKey = intent.titleKey,
+                            stack = SettingsNavigation.openLicense(it.stack, intent.asset)
+                        )
+                    }
                 }
             }
             SettingsIntent.EngineRetry -> retryEngine()
@@ -393,7 +395,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             _effects.tryEmit(SettingsEffect.Finish)
             return
         }
-        val popped = stack.dropLast(1)
+        val popped = SettingsNavigation.pop(stack)
         _state.update {
             it.copy(
                 stack = popped,
@@ -408,8 +410,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     private fun navigate(screen: SettingsScreen, anchor: String?) {
         if (!DebugGate.canOpen(screen, _state.value.debug)) return
         _state.update { state ->
-            val stack = if (state.currentScreen == screen) state.stack
-            else state.stack + screen
+            val stack = SettingsNavigation.push(state.stack, screen, state.debug)
             var next = state.copy(
                 stack = stack,
                 engineText = repo.engine()?.text() ?: state.engineText
@@ -1041,21 +1042,16 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         val drag = quick.drag ?: return
         _state.update { it.copy(quick = it.quick.copy(drag = null)) }
         if (!commit) return
-        if (drag.overDrop) {
-            val pos = quick.active.indexOf(drag.action)
-            if (pos < 0) return
-            val next = QuickActionsModel.hide(quick.active, drag.action)
-            persistQuick(next)
+        val outcome = QuickActionsModel.resolveDrop(
+            quick.active, drag.action, drag.fromIndex, drag.targetIndex, drag.overDrop)
+        if (outcome.hid) {
+            persistQuick(outcome.active)
             repo.trace("quick.drag_hide",
-                "action=${drag.action} from=$pos mode=drop_zone")
-            return
-        }
-        val target = drag.targetIndex
-        if (target >= 0 && target != drag.fromIndex && target < quick.active.size) {
-            val next = QuickActionsModel.move(quick.active, drag.fromIndex, target)
-            persistQuick(next)
+                "action=${outcome.action} from=${outcome.fromIndex} mode=drop_zone")
+        } else if (outcome.moved) {
+            persistQuick(outcome.active)
             repo.trace("quick.drag_reorder",
-                "action=${drag.action} from=${drag.fromIndex} to=$target")
+                "action=${outcome.action} from=${outcome.fromIndex} to=${outcome.targetIndex}")
         }
     }
 

@@ -9,21 +9,19 @@
 - **IME-сервис** `ru.betterkb.mobile/.BetterKbService`: системная клавиатура
   для любого поля ввода (подтипы RU/EN, переключение языка, кандидаты,
   автокоррекция, свайп-набор, next-word, жесты, темы).
-- **Настройки** `SettingsActivity`: единственный экран release APK и точка
-  входа лаунчера. Нативный Material3-экран Final в трёх карточках («Как
-  выглядит», «Как печатает», «Звук и вибрация»), с поиском, темами, живым
-  превью `XXS..XXL`, тюнингом, словарём, быстрыми действиями и
-  локализованными лицензиями. Движок загружается асинхронно, до готовности
-  показывается заглушка. Developer-раздел с профилем данных и отправкой логов
-  доступен только при `BuildConfig.DEBUG`; release-сборка его не показывает.
-- **Настройка вида** `CustomizationActivity`: отдельный нативный экран с
-  `MaterialToolbar` (Назад/Готово), живым интерактивным превью настоящей
-  клавиатуры (`KeyboardView`, по нему можно печатать), горизонтальной лентой
-  тем (`RecyclerView` + `PagerSnapHelper`, свайп по карточкам и по полю превью),
-  `ChipGroup` открытых шрифтов, `MaterialButtonToggleGroup` стиля значков
-  (контурные/залитые) и `Slider` размера `XXS..XXL`. Изменения применяются и
-  сохраняются сразу, без перезапуска; старые удалённые значения темы/шрифта
-  безопасно откатываются к `fresh`/`Manrope-Medium.ttf`.
+- **Настройки** `SettingsActivity` (`ru.betterkb.mobile/.SettingsActivity`):
+  единственный экран release APK и точка входа лаунчера, IME settings intent,
+  quick actions «Настройки» и «Темы». Kotlin + Jetpack Compose Material3 с UDF:
+  `SettingsUiState`, `SettingsIntent`, ViewModel, `SettingsRepository` и чистые
+  модели в `settings/compose/`. Три карточки на главной («Как выглядит», «Как
+  печатает», «Звук и вибрация»), поиск, onboarding с collapse через 1300 мс,
+  Appearance с живым `KeyboardView` превью `XXS..XXL` и шрифтами/ключами,
+  Preview, Typing/Precision, Sound & vibration, Language, Gestures, Dictionary,
+  Quick actions (drag с overlay и drop-зоной), Help, About, Licenses (RU/EN) и
+  Developer. Developer-раздел с профилем данных и отправкой логов доступен
+  только при `BuildConfig.DEBUG`; release-сборка его не показывает. Старые
+  `CustomizationActivity`, `LicenseActivity`, `LicenseTextActivity`,
+  `SettingsScreenBuilder`, `SettingsFilter` и Preference layouts удалены.
 - **Отладка** `DebugActivity`: собирается только в debug-варианте
   (`src/debug`) для `tools/android_e2e.py`; в release его нет.
 
@@ -167,7 +165,8 @@ adb shell ime reset
   Долгое нажатие буквы открывает панель акцентов, долгое нажатие точки
   открывает панель знаков препинания.
 - **Темы, шрифты, значки и размер**: «Вид → Настройка вида» или быстрое
-  действие «Темы» открывает `CustomizationActivity` с живым превью. В каталоге
+  действие «Темы» открывает `SettingsActivity` сразу на экране Appearance с
+  живым превью. В каталоге
   15 открытых/оригинальных тем (Catppuccin ×4, Nord, Dracula, Gruvbox ×2,
   Solarized ×2, Rosé Pine ×3, Fresh и Graphite) с генератором
   `tools/gen_themes.py`, лицензиями в `data/licenses/themes/` и авторской
@@ -219,9 +218,9 @@ adb shell ime reset
 Пользовательских «Флагов функций» в настройках больше нет. Стабильные
 возможности стали обычными настройками или поведением по умолчанию:
 
-- **Настройка вида** (`CustomizationActivity`): тема, шрифт, стиль значков,
-  размер, живое интерактивное превью; ссылка из «Вид → Настройка вида» и из
-  быстрого действия «Темы».
+- **Внешний вид** (`SettingsActivity` → Appearance): тема, шрифт, стиль
+  значков, размер, живое интерактивное превью и полноэкранный Preview; ссылка
+  из быстрого действия «Темы» открывает сразу Appearance.
 - **Инкогнито** — чекбокс в «Набор»; менеджер выученных слов в словаре.
 - **Тактильные тики** — чекбокс в «Звук» (по умолчанию выкл.) + длительность.
 - **Сторона компактной клавиатуры** — список в «Вид»; двухпальцевый свайп
@@ -278,8 +277,8 @@ libbetterkb_jni.so                  JNI-мост (mobile/android/.../jni/betterk
         ▲
 Java-слой (mobile/android/app/src/main/java/ru/betterkb/mobile):
   BetterKbService   InputMethodService, синхронизация с InputConnection
-  SettingsActivity  Material3-настройки Final (точка входа launcher и IME)
-  settings/variant/ VariantFinal* тема, словарь, быстрые действия, лицензии
+  SettingsActivity.kt  Compose Material3 настройки (UDF, точка входа launcher и IME)
+  settings/compose/   SettingsUiState/Intent, ViewModel, Repository, экраны и модели
   DebugActivity     debug-only экран для e2e (src/debug, не в release)
   engine/           Engine, EngineState, EngineStateFile, EngineDelta, NativeEngine,
                     EngineData, EngineHolder
@@ -292,9 +291,8 @@ Java-слой (mobile/android/app/src/main/java/ru/betterkb/mobile):
   logging/          DebugLog, DebugLogConfig, LogSink, LogcatSink,
                     DebugLogFileSink, LogFormatter, LogEvent, LogLevel,
                     DebugMetrics, DebugLogExportCopier, DebugLogExport
-  settings/         QuickActionsDialog, QuickActionsPrefs, HapticSettings,
-                    LicenseCatalog, TuningSettings; legacy SettingsScreenBuilder
-                    и SettingsFilter сохранены для старых unit-тестов
+  settings/         QuickActionsPrefs, HapticSettings, LicenseCatalog,
+                    TuningSettings, TuningCatalog, TuningParam, TunerStatus
   theme/            ThemeRoles
   ui/               KeyboardView, KeyboardRenderer, KeyboardTouchRouter,
                     KeyboardCanvas, KeyPainter, CandidateStrip, KeyboardFeedback,

@@ -127,7 +127,7 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
 | Размеры и геометрия клавиатуры | `ui/KeyboardSize.java`, `ui/KeyboardGeometry.java`, `ui/KeyboardView.java`; ширины раскладок нормализованы в `pkg/kb/layout/layout_builders.blood` |
 | Жесты, флики, свайпы | `ui/KeyboardTouchRouter.java`, `input/FlickGesture.java`, `input/TwoFingerGesture.java`, `input/TwoFingerTracker.java`, `pkg/kb/keyboard/gestures.blood` (`swipe_points`, `side_flick`) |
 | Панели эмодзи и буфера | `panels/EmojiPanel.java`, `panels/ClipboardPanel.java`, `panels/ClipboardPanelState.java`, `panels/QuickActionsPanel.java` |
-| Настройки | `SettingsActivity.java`, `settings/variant/VariantFinal*.java`, `settings/TuningSettings.java`, `pkg/kb/config/settings.blood` |
+| Настройки | `SettingsActivity.kt`, `settings/compose/` (UDF state, ViewModel, Compose screens), `settings/TuningSettings.java`, `pkg/kb/config/settings.blood` |
 | Словарь и экспорт/импорт | `ui/DictionaryDialogs.java`, `ui/UiDialogs.java`, `engine/Engine.java`, `pkg/kb/dictionary/transfer.blood` |
 | IME-окно и системные бары | `BetterKbService.java`, `input/ImeTextMirror.java`, `input/ClipboardWatcher.java`, `ui/ImeWindowChrome.java`, `ui/EdgeToEdge.java` |
 | Упаковка и сборка | `mobile/build.sh`, `mobile/build.ps1`, `mobile/android/app/build.gradle` |
@@ -142,16 +142,24 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
   `ImeTextMirror` (суффиксная синхронизация `InputConnection` и выборки),
   `ClipboardWatcher` (фоновое чтение буфера) и `ImeWindowChrome` (системные
   бары, inset навигации, прозрачный фон one-handed).
-- **`SettingsActivity.java`** — основной экран настроек Final: три карточки
-  на главной, поиск, живое превью, темы, тюнинг, словарь, быстрые действия,
-  звук/вибрация, локализованные лицензии и асинхронная загрузка движка.
-  Developer-раздел с профилем данных и отправкой логов включается только при
-  `BuildConfig.DEBUG`. Помощники лежат в `settings/variant/VariantFinal*`;
-  старые `SettingsScreenBuilder`/`SettingsFilter` сохранены для прежних тестов.
-- **`CustomizationActivity.java`** — экран настройки вида с живым превью,
-  темами, шрифтами, размером, иконками и прозрачностью клавиш.
-- **`LicenseActivity.java`**, **`LicenseTextActivity.java`** — экран списка
-  лицензий и просмотр полного текста документа.
+- **`SettingsActivity.kt`** — единственная точка входа настроек (launcher,
+  IME settings intent, quick action «Настройки» и quick action «Темы», который
+  открывает экран Appearance). Хост Compose рисует Material3-экраны из
+  `settings/compose/` через однонаправленный поток: immutable `SettingsUiState`
+  и sealed `SettingsIntent`/`SettingsEffect` в `SettingsUiState.kt`,
+  `SettingsViewModel` держит состояние, навигацию и side effects,
+  `SettingsRepository` изолирует SharedPreferences, `Engine`/`EngineHolder`,
+  IME-проверки, звук/вибрацию и debug log sharing. Чистые модели и preference
+  mapping (`SettingsModels.kt`, `SettingsPreferences.kt`) тестируются JUnit.
+  Экраны: home с тремя карточками, поиск, onboarding с задержкой collapse
+  1300 мс, Appearance + Preview (живой `KeyboardView` через `AndroidView`),
+  Typing/Precision, Sound & vibration, Language, Gestures, Dictionary
+  (LazyColumn, cached lowercase index, живой свайп вкладок), Quick actions
+  (drag overlay с z-index, drop-зона, placement preview), Help, About,
+  Licenses, Developer (только `BuildConfig.DEBUG`: профиль данных, отправка
+  логов). Старые `CustomizationActivity`, `LicenseActivity`,
+  `LicenseTextActivity`, `SettingsScreenBuilder`, `SettingsFilter`,
+  `VariantFinal*` и Preference layouts удалены.
 - **`DebugActivity.java`** (`src/debug`) — отладочная площадка с inline
   `KeyboardView` для `tools/android_e2e.py`; в release APK не входит.
 - **`engine/`** — `Engine` (команды и фоновые воркеры), `EngineState`
@@ -196,10 +204,10 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
   `PunctuationCycle`, `Accents`, `HoldOptions`, `SwipeTrace`,
   `ImeTextMirror`, `ClipboardWatcher`.
 - **`theme/`** — `ThemeRoles` (семейства стилей, метрики, цвета, контраст).
-- **`settings/`** — `QuickActionsDialog`, `QuickActionsPrefs`, `HapticSettings`,
-  `LicenseCatalog`, `TuningSettings`, а также `variant/VariantFinal*` (тема,
-  словарь, быстрые действия, лицензии); legacy `SettingsScreenBuilder` и
-  `SettingsFilter` оставлены для старых unit-тестов.
+- **`settings/`** — `QuickActionsPrefs`, `HapticSettings`, `LicenseCatalog`,
+  `TuningSettings`, `TuningCatalog`, `TuningParam`, `TunerStatus`,
+  `FeaturePolicy`; **`settings/compose/`** — UDF state/reducer-модели,
+  preference mapping, repository, ViewModel и Compose-экраны настроек.
 - **`logging/`** — `DebugLog` (debug-only facade, bounded queue, background
   `betterkb-log` thread), `DebugLogConfig`, `LogSink`, `LogcatSink`,
   `DebugLogFileSink` (`filesDir/logs/betterkb-perf-YYYY-MM-DD.log`, 2 MiB × 5
@@ -215,10 +223,7 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
 ```text
 ru/betterkb/mobile/
   BetterKbService.java
-  SettingsActivity.java
-  CustomizationActivity.java
-  LicenseActivity.java
-  LicenseTextActivity.java
+  SettingsActivity.kt
   engine/    Engine, EngineState, EngineStateFile, EngineDelta, NativeEngine,
              EngineData, EngineHolder
   input/     FlickGesture, TwoFingerGesture, TwoFingerTracker, PunctuationCycle,
@@ -229,9 +234,12 @@ ru/betterkb/mobile/
   logging/   DebugLog, DebugLogConfig, LogSink, LogcatSink,
              DebugLogFileSink, LogFormatter, LogEvent, LogLevel,
              DebugMetrics, DebugLogExportCopier, DebugLogExport
-  settings/  QuickActionsDialog, QuickActionsPrefs, HapticSettings,
-             LicenseCatalog, TuningSettings, variant/VariantFinal*;
-             legacy SettingsScreenBuilder, SettingsFilter
+  settings/  QuickActionsPrefs, HapticSettings, LicenseCatalog, TuningSettings,
+             TuningCatalog, TuningParam, TunerStatus, FeaturePolicy
+  settings/compose/  SettingsActivity state/repository/ViewModel,
+             SettingsModels, SettingsPreferences, SettingsTheme,
+             SettingsComponents, Settings*Screen, SettingsDialogs,
+             SettingsLabels
   theme/     ThemeRoles
   ui/        KeyboardView, KeyboardRenderer, KeyboardTouchRouter,
              KeyboardCanvas, KeyPainter, KeySurfaceStyle, KeyLabelLayout,
@@ -258,7 +266,9 @@ ru/betterkb/mobile/
   `logging/`, `engine/` (`EngineDelta`, `EngineData`, `DataProfile`,
   `EngineStateFile`, `FastStateDeltaParser`, `SuggestionRefreshGate`,
   `CandidateRefreshPolicy`), `assets/StagedAssetsTest`,
-  `customization/CustomizationPagerTest`, `input/` (жесты, свайп, след,
+  `settings/compose/` (палитра, quick-actions drag, dictionary swipe/filter,
+  readiness, search, theme state, tuning, debug gate, license mappings,
+  preference mapping, RU/EN string parity), `input/` (жесты, свайп, след,
   punctuation, `HoldOptionsTest`), `ui/` (геометрия, размеры, шрифты,
   text size, hit testing, proximity grid, feedback, side delete, slide
   modifiers, `KeyHintsTest`, `KeyLabelLayoutTest`, `KeySurfaceStyleTest`),

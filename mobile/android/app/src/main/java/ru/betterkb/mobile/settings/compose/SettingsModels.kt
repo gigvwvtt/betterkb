@@ -269,6 +269,60 @@ object QuickActionsModel {
         if (from >= 0 && dest > from) dest--
         return max(0, min(size - 1, dest))
     }
+
+    data class DropResult(
+        val active: List<String>,
+        val action: String,
+        val fromIndex: Int,
+        val targetIndex: Int,
+        val moved: Boolean,
+        val hid: Boolean
+    )
+
+    fun resolveDrop(
+        active: List<String>?,
+        action: String?,
+        fromIndex: Int,
+        targetIndex: Int,
+        overDrop: Boolean
+    ): DropResult {
+        val current = active ?: emptyList()
+        if (action == null) return DropResult(current, "", fromIndex, targetIndex, false, false)
+        if (overDrop) {
+            val pos = current.indexOf(action)
+            if (pos < 0) return DropResult(current, action, fromIndex, targetIndex, false, false)
+            return DropResult(hide(current, action), action, pos, targetIndex, false, true)
+        }
+        if (targetIndex < 0 || targetIndex >= current.size || targetIndex == fromIndex) {
+            return DropResult(current, action, fromIndex, targetIndex, false, false)
+        }
+        return DropResult(move(current, fromIndex, targetIndex), action, fromIndex,
+            targetIndex, true, false)
+    }
+}
+
+/** Pure navigation stack operations shared with the ViewModel. */
+object SettingsNavigation {
+    fun push(
+        stack: List<SettingsScreen>,
+        screen: SettingsScreen,
+        debug: Boolean
+    ): List<SettingsScreen> {
+        if (!DebugGate.canOpen(screen, debug)) return stack
+        if (stack.lastOrNull() == screen) return stack
+        return stack + screen
+    }
+
+    fun pop(stack: List<SettingsScreen>): List<SettingsScreen> =
+        if (stack.size > 1) stack.dropLast(1) else stack
+
+    fun openLicense(
+        stack: List<SettingsScreen>,
+        asset: String
+    ): List<SettingsScreen> {
+        if (asset.isEmpty()) return stack
+        return stack + SettingsScreen.LICENSE_TEXT
+    }
 }
 
 /** Pure search/filter/add classification for the dictionary screen. */
@@ -607,7 +661,7 @@ object SettingsContent {
     val rareKeys: List<String> = listOf("record_gestures")
 
     val tuningToggleKeys: Set<String> = (
-        textGroupCorrections + textGroupSpaces + textGroupHints + textGroupPrivacy +
+        textGroupCorrections + textGroupSpaces + textGroupHints +
             gestureKeys + rareKeys
         ).toSet()
 

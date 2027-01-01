@@ -44,9 +44,11 @@ class SettingsModelsTest {
         assertEquals(listOf("themes", "clipboard"), active)
         assertEquals(listOf("editor", "launcher", "settings"),
             QuickActionsModel.hidden(active))
-        assertEquals(listOf("editor"), QuickActionsModel.hide(active, "clipboard"))
+        assertEquals(listOf("themes"), QuickActionsModel.hide(active, "clipboard"))
+        val hidden = QuickActionsModel.hide(listOf("clipboard", "editor"), "clipboard")
+        assertEquals(listOf("editor"), hidden)
         assertEquals(listOf("editor", "clipboard"),
-            QuickActionsModel.restore(listOf("editor"), "clipboard"))
+            QuickActionsModel.restore(hidden, "clipboard"))
         assertEquals(listOf("editor", "clipboard"),
             QuickActionsModel.restore(listOf("editor", "clipboard"), "clipboard"))
         assertEquals(listOf("b", "a", "c"),
@@ -58,6 +60,35 @@ class SettingsModelsTest {
         assertEquals(0, QuickActionsModel.destinationForGap(3, 0, 5))
         assertEquals(4, QuickActionsModel.destinationForGap(4, 99, 5))
         assertEquals(0, QuickActionsModel.destinationForGap(0, 0, 0))
+
+        val hiddenOnDrop = QuickActionsModel.resolveDrop(
+            active, "clipboard", 1, 0, overDrop = true)
+        assertTrue(hiddenOnDrop.hid)
+        assertEquals(listOf("themes"), hiddenOnDrop.active)
+        val moved = QuickActionsModel.resolveDrop(active, "clipboard", 1, 0, overDrop = false)
+        assertTrue(moved.moved)
+        assertEquals(listOf("clipboard", "themes"), moved.active)
+        val noop = QuickActionsModel.resolveDrop(active, "themes", 0, 0, overDrop = false)
+        assertFalse(noop.moved)
+        assertFalse(noop.hid)
+    }
+
+    @Test
+    fun navigationStackRespectsDebugGate() {
+        val home = listOf(SettingsScreen.HOME)
+        assertEquals(listOf(SettingsScreen.HOME, SettingsScreen.TEXT),
+            SettingsNavigation.push(home, SettingsScreen.TEXT, debug = false))
+        assertEquals(home, SettingsNavigation.push(home, SettingsScreen.DEVELOPER, debug = false))
+        assertEquals(listOf(SettingsScreen.HOME, SettingsScreen.DEVELOPER),
+            SettingsNavigation.push(home, SettingsScreen.DEVELOPER, debug = true))
+        val pushedTwice = SettingsNavigation.push(home, SettingsScreen.SOUND, debug = false)
+        assertEquals(pushedTwice, SettingsNavigation.push(
+            pushedTwice, SettingsScreen.SOUND, debug = false))
+        assertEquals(home, SettingsNavigation.pop(pushedTwice))
+        assertEquals(home, SettingsNavigation.pop(home))
+        assertEquals(listOf(SettingsScreen.HOME, SettingsScreen.LICENSE_TEXT),
+            SettingsNavigation.openLicense(home, "licenses/public/Apache-2.0.txt"))
+        assertEquals(home, SettingsNavigation.openLicense(home, ""))
     }
 
     @Test
@@ -188,6 +219,7 @@ class SettingsModelsTest {
     @Test
     fun tuningContentCoversCatalogAndLicenseAssetsHaveLocalizedKeys() {
         assertEquals(TuningSettings.KEYS.toSet(), SettingsContent.tuningToggleKeys)
+        assertFalse(SettingsContent.tuningToggleKeys.contains("incognito"))
         assertFalse(SettingsContent.tuningToggleKeys.contains("clipboard_suggestions"))
         for (section in LicenseCatalog.sections()) {
             assertTrue(LicenseContent.sectionKey(section.id).isNotEmpty())
