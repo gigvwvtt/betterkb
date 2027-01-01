@@ -1,7 +1,6 @@
 package ru.betterkb.mobile.engine;
 
 import android.content.Context;
-import android.graphics.Typeface;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -46,29 +45,6 @@ public final class DataAssets {
                 DebugLog.w("betterkb.assets", "ev=asset.load_failed file=" + relative, ex);
             }
             return "";
-        }
-    }
-
-    public static Typeface loadTypeface(Context context, String relative, Typeface fallback) {
-        File file = privateFile(context, relative);
-        if (file != null) {
-            try {
-                return Typeface.createFromFile(file);
-            } catch (RuntimeException ex) {
-                if (DebugLog.isEnabled()) {
-                    DebugMetrics.increment("exception.font_load");
-                    DebugLog.w("betterkb.assets", "ev=asset.font_failed file=" + relative, ex);
-                }
-            }
-        }
-        try {
-            return Typeface.createFromAsset(context.getAssets(), "data/" + relative);
-        } catch (RuntimeException ex) {
-            if (DebugLog.isEnabled()) {
-                DebugMetrics.increment("exception.font_load");
-                DebugLog.w("betterkb.assets", "ev=asset.font_failed file=" + relative, ex);
-            }
-            return fallback;
         }
     }
 }
