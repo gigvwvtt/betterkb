@@ -1,19 +1,48 @@
 namespace kb.dictionary
 
 /// Compact open-addressed index from lowercase word bytes to entry id.
-/// Slots hold id + 1, 0 means empty, max u32 means deleted. Keys stay in
+/// Each 64-bit slot packs the entry id + 1 in the low 32 bits and a hash tag
+/// in the high 32 bits (0 = empty, low 32 all ones = deleted). Collisions
+/// compare tags in the slot before touching `Dict.entries`, and keys stay in
 /// `Dict.entries`, so building the index allocates no extra strings.
 pub struct WordIndex {
-    slots: Vec<u32>
+    slots: Vec<u64>
     count: u64
     filled: u64
 }
 
-const WORD_INDEX_EMPTY: u32 = 0
-const WORD_INDEX_TOMB: u32 = 0xFFFFFFFF
+const WORD_SLOT_EMPTY: u64 = 0
+const WORD_SLOT_ID_MASK: u64 = 0xFFFFFFFF
+const WORD_SLOT_TOMB_ID: u64 = 0xFFFFFFFF
+const WORD_SLOT_TAG_MASK: u64 = 0xFFFFFFFF00000000
 const WORD_INDEX_MIN_CAP: u64 = 16
 pub const WORD_HASH_INIT: u64 = 14695981039346656037
 priv const WORD_HASH_PRIME: u64 = 1099511628211
+
+@inline
+priv fn word_slot_pack(h: u64, id: u64) -> u64 {
+    (h & WORD_SLOT_TAG_MASK) | (id + 1)
+}
+
+@inline
+priv fn word_slot_id(s: u64) -> u64 {
+    (s & WORD_SLOT_ID_MASK) - 1
+}
+
+@inline
+priv fn word_slot_is_empty(s: u64) -> bool {
+    (s & WORD_SLOT_ID_MASK) == 0
+}
+
+@inline
+priv fn word_slot_is_tomb(s: u64) -> bool {
+    (s & WORD_SLOT_ID_MASK) == WORD_SLOT_TOMB_ID
+}
+
+@inline
+priv fn word_slot_tag_matches(s: u64, h: u64) -> bool {
+    (s & WORD_SLOT_TAG_MASK) == (h & WORD_SLOT_TAG_MASK)
+}
 
 @inline
 priv fn word_hash_step(h: u64, byte: u8) -> u64 {
@@ -48,7 +77,7 @@ priv fn word_index_capacity_for(need: u64) -> u64 {
 
 priv fn word_index_with_capacity(need: u64) -> WordIndex {
     let cap = word_index_capacity_for(need)
-    WordIndex { slots: Vec.filled(cap, WORD_INDEX_EMPTY), count: 0, filled: 0 }
+    WordIndex { slots: Vec.filled(cap, WORD_SLOT_EMPTY), count: 0, filled: 0 }
 }
 
 pub fn WordIndex.len(ix: WordIndex) -> u64 {
@@ -60,20 +89,20 @@ pub fn WordIndex.is_empty(ix: WordIndex) -> bool {
 }
 
 priv fn word_index_rehash(entries: Vec<Entry>, ix: WordIndex, new_cap: u64) -> WordIndex {
-    let slots: Vec<u32> = Vec.filled(new_cap, WORD_INDEX_EMPTY)
+    let slots: Vec<u64> = Vec.filled(new_cap, WORD_SLOT_EMPTY)
     let mask = new_cap - 1
     let old_cap = ix.slots.len()
     let j: u64 = 0
     while j < old_cap {
         let s = ix.slots[j]
-        if s != WORD_INDEX_EMPTY && s != WORD_INDEX_TOMB {
-            let id = s - 1
+        if !word_slot_is_empty(s) && !word_slot_is_tomb(s) {
+            let id = word_slot_id(s)
             let h = word_hash(entries[id].text)
             let mut_pos = h & mask
-            while slots[mut_pos] != WORD_INDEX_EMPTY {
+            while slots[mut_pos] != WORD_SLOT_EMPTY {
                 mut_pos = (mut_pos + 1) & mask
             }
-            slots[mut_pos] = s
+            slots[mut_pos] = word_slot_pack(h, id)
         }
         j += 1
     }
@@ -90,11 +119,11 @@ priv fn word_index_find(ix: WordIndex, entries: Vec<Entry>, key: str) -> i64 {
     let mut_pos = h & mask
     while true {
         let s = ix.slots[mut_pos]
-        if s == WORD_INDEX_EMPTY {
+        if word_slot_is_empty(s) {
             return -1
         }
-        if s != WORD_INDEX_TOMB {
-            let id = s - 1
+        if !word_slot_is_tomb(s) && word_slot_tag_matches(s, h) {
+            let id = word_slot_id(s)
             if entries[id].text == key {
                 return id.to_i64()
             }
@@ -104,25 +133,23 @@ priv fn word_index_find(ix: WordIndex, entries: Vec<Entry>, key: str) -> i64 {
     -1
 }
 
-/// Find `key` or allocate its slot. Returns (slot, existing_id_or_minus_one).
-priv fn word_index_slot(ix: WordIndex, entries: Vec<Entry>, key: str) -> (u64, i64) {
+priv fn word_index_find_slot(ix: WordIndex, entries: Vec<Entry>, key: str, h: u64) -> (u64, i64) {
     let cap = ix.slots.len()
     let mask = cap - 1
-    let h = word_hash(key)
     let mut_pos = h & mask
     let first_tomb: i64 = -1
     while true {
         let s = ix.slots[mut_pos]
-        if s == WORD_INDEX_EMPTY {
+        if word_slot_is_empty(s) {
             let target = if first_tomb >= 0 { first_tomb.to_u64() } else { mut_pos }
             return (target, -1)
         }
-        if s == WORD_INDEX_TOMB {
+        if word_slot_is_tomb(s) {
             if first_tomb < 0 {
                 first_tomb = mut_pos.to_i64()
             }
-        } else {
-            let id = s - 1
+        } else if word_slot_tag_matches(s, h) {
+            let id = word_slot_id(s)
             if entries[id].text == key {
                 return (mut_pos, id.to_i64())
             }
@@ -132,30 +159,13 @@ priv fn word_index_slot(ix: WordIndex, entries: Vec<Entry>, key: str) -> (u64, i
     (0, -1)
 }
 
+/// Find `key` or allocate its slot. Returns (slot, existing_id_or_minus_one).
+priv fn word_index_slot(ix: WordIndex, entries: Vec<Entry>, key: str) -> (u64, i64) {
+    word_index_find_slot(ix, entries, key, word_hash(key))
+}
+
 priv fn word_index_slot_hashed(ix: WordIndex, entries: Vec<Entry>, key: str, h: u64) -> (u64, i64) {
-    let cap = ix.slots.len()
-    let mask = cap - 1
-    let mut_pos = h & mask
-    let first_tomb: i64 = -1
-    while true {
-        let s = ix.slots[mut_pos]
-        if s == WORD_INDEX_EMPTY {
-            let target = if first_tomb >= 0 { first_tomb.to_u64() } else { mut_pos }
-            return (target, -1)
-        }
-        if s == WORD_INDEX_TOMB {
-            if first_tomb < 0 {
-                first_tomb = mut_pos.to_i64()
-            }
-        } else {
-            let id = s - 1
-            if entries[id].text == key {
-                return (mut_pos, id.to_i64())
-            }
-        }
-        mut_pos = (mut_pos + 1) & mask
-    }
-    (0, -1)
+    word_index_find_slot(ix, entries, key, h)
 }
 
 priv fn word_index_ensure_capacity(mut d: Dict) -> u64 {
@@ -175,12 +185,12 @@ priv fn index_put_id_hashed(mut d: Dict, id: u64, h: u64, overwrite: bool) -> u6
     let existing = pair.1
     if existing >= 0 {
         if overwrite {
-            d.index.slots[slot] = (id + 1).to_u32()
+            d.index.slots[slot] = word_slot_pack(h, id)
         }
         return existing.to_u64()
     }
-    let was_tomb = d.index.slots[slot] == WORD_INDEX_TOMB
-    d.index.slots[slot] = (id + 1).to_u32()
+    let was_tomb = word_slot_is_tomb(d.index.slots[slot])
+    d.index.slots[slot] = word_slot_pack(h, id)
     d.index.count += 1
     if !was_tomb {
         d.index.filled += 1
@@ -205,15 +215,17 @@ priv fn index_put_load(mut d: Dict, id: u64, h: u64) {
     let mut_pos = h & mask
     while true {
         let s = d.index.slots[mut_pos]
-        if s == WORD_INDEX_EMPTY {
-            d.index.slots[mut_pos] = (id + 1).to_u32()
+        if word_slot_is_empty(s) {
+            d.index.slots[mut_pos] = word_slot_pack(h, id)
             d.index.count += 1
             d.index.filled += 1
             return
         }
-        let eid = s - 1
-        if d.entries[eid].text == key {
-            return
+        if word_slot_tag_matches(s, h) {
+            let eid = word_slot_id(s)
+            if d.entries[eid].text == key {
+                return
+            }
         }
         mut_pos = (mut_pos + 1) & mask
     }
@@ -221,15 +233,16 @@ priv fn index_put_load(mut d: Dict, id: u64, h: u64) {
 
 priv fn index_put_key(mut d: Dict, key: str, id: u64) {
     let _ = word_index_ensure_capacity(mut d)
-    let pair = word_index_slot(d.index, d.entries, key)
+    let h = word_hash(key)
+    let pair = word_index_slot_hashed(d.index, d.entries, key, h)
     let slot = pair.0
     let existing = pair.1
     if existing >= 0 {
-        d.index.slots[slot] = (id + 1).to_u32()
+        d.index.slots[slot] = word_slot_pack(h, id)
         return
     }
-    let was_tomb = d.index.slots[slot] == WORD_INDEX_TOMB
-    d.index.slots[slot] = (id + 1).to_u32()
+    let was_tomb = word_slot_is_tomb(d.index.slots[slot])
+    d.index.slots[slot] = word_slot_pack(h, id)
     d.index.count += 1
     if !was_tomb {
         d.index.filled += 1
@@ -246,13 +259,13 @@ priv fn index_remove_key(mut d: Dict, key: str) -> bool {
     let mut_pos = h & mask
     while true {
         let s = d.index.slots[mut_pos]
-        if s == WORD_INDEX_EMPTY {
+        if word_slot_is_empty(s) {
             return false
         }
-        if s != WORD_INDEX_TOMB {
-            let id = s - 1
+        if !word_slot_is_tomb(s) && word_slot_tag_matches(s, h) {
+            let id = word_slot_id(s)
             if d.entries[id].text == key {
-                d.index.slots[mut_pos] = WORD_INDEX_TOMB
+                d.index.slots[mut_pos] = WORD_SLOT_EMPTY | WORD_SLOT_TOMB_ID
                 d.index.count -= 1
                 return true
             }
@@ -261,4 +274,3 @@ priv fn index_remove_key(mut d: Dict, key: str) -> bool {
     }
     false
 }
-
