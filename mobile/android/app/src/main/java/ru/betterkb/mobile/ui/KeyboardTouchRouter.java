@@ -183,7 +183,8 @@ final class KeyboardTouchRouter {
             opts = new ArrayList<>();
             for (String symbol : PunctuationCycle.symbols()) opts.add(symbol);
         } else {
-            opts = accents.alternatives(host.langCode(), key.label);
+            if (accents == null) accents = Accents.get(host.context());
+            opts = accents.options(host.langCode(), key.label, key.hint);
             if (opts.isEmpty()) return;
         }
         openHoldPanel(pendingAccentKeyIndex, opts);
@@ -714,7 +715,7 @@ final class KeyboardTouchRouter {
             scheduleSpaceHold();
         }
         if (accents == null) accents = Accents.get(host.context());
-        if (k.kind == 1 && accents.hasAlternatives(host.langCode(), k.label)) {
+        if (k.kind == 1 && accents.hasOptions(host.langCode(), k.label, k.hint)) {
             pendingAccentKeyIndex = downKeyIndex;
             longPressAccent = accentHoldTask;
             handler.postDelayed(longPressAccent, 300);

@@ -28,6 +28,10 @@
     <string name="space_label_app">Приложение</string>
     <string name="space_label_off">Выкл</string>
     <string name="boxed_keys_title">Рамки клавиш</string>
+    <string name="transparent_keys_title">Прозрачные клавиши</string>
+    <string name="transparent_keys_summary">Убрать фон, рамки и тени клавиш; подписи остаются на фоне темы</string>
+    <string name="key_hints_title">Доп. символы</string>
+    <string name="key_hints_summary">Показывать дополнительные цифры и символы в углу клавиш</string>
     <string name="key_text_size_title">Размер букв на клавишах</string>
     <string name="key_text_size_adaptive">Адаптивный</string>
     <string name="key_text_size_small">Маленькие</string>
@@ -46,6 +50,7 @@
     <string name="customization_theme_title">Тема</string>
     <string name="customization_theme_counter">%1$d / %2$d</string>
     <string name="customization_swipe_hint">Свайпайте по карточкам тем или превью, чтобы менять тему</string>
+    <string name="customization_key_options_title">Вид клавиш</string>
     <string name="customization_icon_style_title">Стиль значков</string>
     <string name="customization_icon_outline">Контурные</string>
     <string name="customization_icon_filled">Залитые</string>

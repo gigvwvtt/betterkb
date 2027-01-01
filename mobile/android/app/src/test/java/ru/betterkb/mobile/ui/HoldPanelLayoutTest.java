@@ -58,6 +58,25 @@ public class HoldPanelLayoutTest {
     }
 
     @Test
+    public void combinedHintAndAccentOptionsFitAndHitInGrid() {
+        HoldPanelLayout layout = new HoldPanelLayout();
+        layout.compute(key(500f, 100f, 100f, 100f), 16, 1f,
+                1000f, 800f, 30f, 1f, 1f);
+        assertEquals(4, layout.cols);
+        assertTrue(layout.top >= 0f);
+        assertTrue(layout.bottom <= 800f);
+        float cellW = (layout.right - layout.left) / 4f;
+        float cellH = (layout.bottom - layout.top) / 4f;
+        for (int i = 0; i < 16; i++) {
+            int col = i % 4;
+            int row = i / 4;
+            float x = layout.left + (col + 0.5f) * cellW;
+            float y = layout.top + (row + 0.5f) * cellH;
+            assertEquals(i, layout.hit(x, y, 16));
+        }
+    }
+
+    @Test
     public void missingKeyClearsGeometry() {
         HoldPanelLayout layout = new HoldPanelLayout();
         layout.compute(null, 3, 1f, 1000f, 500f, 30f, 1f, 1f);

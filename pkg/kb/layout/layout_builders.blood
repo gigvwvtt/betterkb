@@ -97,6 +97,57 @@ fn en_hint(label: str) -> str {
     else { "" }
 }
 
+/// Authored RU secondary hints: digits on the top row, symbols on the middle
+/// and bottom rows, plus unique extras for the ъ/ё keys added by language
+/// registry layouts. Every character is unique across the Russian rows.
+fn ru_hint(label: str) -> str {
+    if label == "й" { "1" }
+    else if label == "ц" { "2" }
+    else if label == "у" { "3" }
+    else if label == "к" { "4" }
+    else if label == "е" { "5" }
+    else if label == "н" { "6" }
+    else if label == "г" { "7" }
+    else if label == "ш" { "8" }
+    else if label == "щ" { "9" }
+    else if label == "з" { "0" }
+    else if label == "х" { "-" }
+    else if label == "ф" { "@" }
+    else if label == "ы" { "#" }
+    else if label == "в" { "₽" }
+    else if label == "а" { "_" }
+    else if label == "п" { "&" }
+    else if label == "р" { "+" }
+    else if label == "о" { "(" }
+    else if label == "л" { ")" }
+    else if label == "д" { "/" }
+    else if label == "ж" { ":" }
+    else if label == "э" { ";" }
+    else if label == "я" { "*" }
+    else if label == "ч" { "\"" }
+    else if label == "с" { "'" }
+    else if label == "м" { "!" }
+    else if label == "и" { "?" }
+    else if label == "т" { "%" }
+    else if label == "ь" { "€" }
+    else if label == "б" { "," }
+    else if label == "ю" { "." }
+    else if label == "ъ" { "~" }
+    else if label == "ё" { "°" }
+    else { "" }
+}
+
+priv fn apply_ru_hints(mut keys: Vec<Key>) {
+    let i: u64 = 0
+    while i < keys.len() {
+        if keys[i].kind is .Letter {
+            let h = ru_hint(keys[i].label.clone())
+            keys[i].hint = h
+        }
+        i += 1
+    }
+}
+
 /// English layout from keyboard-latin.json (QWERTY): rows qwertyuiop /
 /// asdfghjkl / [shift] zxcvbnm [backspace] / [numbers] [magic] [space] . [enter].
 pub fn Layout.en() -> Layout {
@@ -191,6 +242,7 @@ pub fn Layout.ru() -> Layout {
     letter_row(mut keys, RU_ROW1, 60.0, 0.0, 1000.0, h, kb_id)
     letter_row(mut keys, RU_ROW2, 180.0, 0.0, 1000.0, h, kb_id)
     letter_row(mut keys, RU_ROW3, 300.0, 0.0, 1000.0, h, kb_id)
+    apply_ru_hints(mut keys)
     let base = Layout { id: .Ru, name: "Russian", keys: keys, width: 1000.0, height: 480.0 }
     arrange_ru(base)
 }
@@ -209,6 +261,9 @@ pub fn Layout.for_language(lang: kb.languages.Language) -> Layout {
         let y = 60.0 + i.to_f64() * 120.0
         letter_row(mut keys, row, y, 0.0, total_w, h, kb_id)
         i += 1
+    }
+    if is_ru {
+        apply_ru_hints(mut keys)
     }
     let base = Layout {
         id: if is_ru { .Ru } else { .En },
@@ -237,6 +292,7 @@ pub fn Layout.ru_phonetic() -> Layout {
     letter_row(mut keys, RU_PHONETIC_ROW1, 60.0, 0.0, 1000.0, h, kb_id)
     letter_row(mut keys, RU_PHONETIC_ROW2, 180.0, 0.0, 1000.0, h, kb_id)
     letter_row(mut keys, RU_PHONETIC_ROW3, 300.0, 0.0, 1000.0, h, kb_id)
+    apply_ru_hints(mut keys)
     let base = Layout {
         id: .RuPhonetic,
         name: "Russian (phonetic)",

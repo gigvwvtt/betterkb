@@ -31,6 +31,7 @@ public final class KeyboardCanvas {
     private final Typeface[] metricTypefaces = new Typeface[FONT_METRIC_CACHE];
     private final float[] metricSizes = new float[FONT_METRIC_CACHE];
     private final float[] metricOffsets = new float[FONT_METRIC_CACHE];
+    private final boolean[] metricFakeBold = new boolean[FONT_METRIC_CACHE];
     private int metricCount = 0;
     public Typeface keyFont;
     public Typeface boldFont;
@@ -204,8 +205,10 @@ public final class KeyboardCanvas {
      * offset for repeated draws.
      */
     public float centerOffset(Typeface typeface, float size) {
+        boolean fakeBold = textPaint.isFakeBoldText();
         for (int i = 0; i < metricCount; i++) {
-            if (metricSizes[i] == size && metricTypefaces[i] == typeface) {
+            if (metricSizes[i] == size && metricTypefaces[i] == typeface
+                    && metricFakeBold[i] == fakeBold) {
                 return metricOffsets[i];
             }
         }
@@ -215,6 +218,7 @@ public final class KeyboardCanvas {
         metricTypefaces[slot] = typeface;
         metricSizes[slot] = size;
         metricOffsets[slot] = offset;
+        metricFakeBold[slot] = fakeBold;
         return offset;
     }
 

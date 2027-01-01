@@ -26,6 +26,8 @@ import ru.betterkb.mobile.engine.Engine;
 import ru.betterkb.mobile.engine.EngineHolder;
 import ru.betterkb.mobile.logging.DebugLog;
 import ru.betterkb.mobile.logging.DebugMetrics;
+import ru.betterkb.mobile.ui.KeyHints;
+import ru.betterkb.mobile.ui.KeySurfaceStyle;
 import ru.betterkb.mobile.ui.KeyboardSize;
 import ru.betterkb.mobile.ui.KeyboardTextSize;
 import ru.betterkb.mobile.ui.UiDialogs;
@@ -260,6 +262,38 @@ public final class SettingsScreenBuilder {
         boxed.setOnPreferenceChangeListener((p, v) -> {
             prefs.edit().putBoolean("boxed_keys", Boolean.TRUE.equals(v)).apply();
             logSettingChange("boxed_keys", Boolean.TRUE.equals(v));
+            host.notifyService();
+            return true;
+        });
+
+        CheckBoxPreference transparent = checkbox(cat, KeySurfaceStyle.PREFS_KEY,
+                context.getString(R.string.transparent_keys_title),
+                prefs.getBoolean(KeySurfaceStyle.PREFS_KEY, false));
+        transparent.setSummary(R.string.transparent_keys_summary);
+        transparent.setOnPreferenceChangeListener((p, v) -> {
+            boolean on = Boolean.TRUE.equals(v);
+            prefs.edit().putBoolean(KeySurfaceStyle.PREFS_KEY, on).apply();
+            logSettingChange(KeySurfaceStyle.PREFS_KEY, on);
+            if (DebugLog.isEnabled()) {
+                DebugMetrics.increment("state.transparent_keys.change");
+                DebugLog.i("betterkb.state", "ev=transparent_keys.change transparent_keys=" + on);
+            }
+            host.notifyService();
+            return true;
+        });
+
+        CheckBoxPreference keyHints = checkbox(cat, KeyHints.PREFS_KEY,
+                context.getString(R.string.key_hints_title),
+                KeyHints.normalize(prefs.getBoolean(KeyHints.PREFS_KEY, KeyHints.DEFAULT)));
+        keyHints.setSummary(R.string.key_hints_summary);
+        keyHints.setOnPreferenceChangeListener((p, v) -> {
+            boolean on = KeyHints.normalize(Boolean.TRUE.equals(v));
+            prefs.edit().putBoolean(KeyHints.PREFS_KEY, on).apply();
+            logSettingChange(KeyHints.PREFS_KEY, on);
+            if (DebugLog.isEnabled()) {
+                DebugMetrics.increment("state.key_hints.change");
+                DebugLog.i("betterkb.state", "ev=key_hints.change key_hints=" + on);
+            }
             host.notifyService();
             return true;
         });

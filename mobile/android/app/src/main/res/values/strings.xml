@@ -28,6 +28,10 @@
     <string name="space_label_app">App</string>
     <string name="space_label_off">Off</string>
     <string name="boxed_keys_title">Key borders</string>
+    <string name="transparent_keys_title">Transparent keys</string>
+    <string name="transparent_keys_summary">Remove key backgrounds, borders and shadows; labels sit on the theme background</string>
+    <string name="key_hints_title">Key hints</string>
+    <string name="key_hints_summary">Show secondary digits and symbols in the key corners</string>
     <string name="key_text_size_title">Key text size</string>
     <string name="key_text_size_adaptive">Adaptive</string>
     <string name="key_text_size_small">Small</string>
@@ -46,6 +50,7 @@
     <string name="customization_theme_title">Theme</string>
     <string name="customization_theme_counter">%1$d / %2$d</string>
     <string name="customization_swipe_hint">Swipe the theme cards or preview to switch themes</string>
+    <string name="customization_key_options_title">Key appearance</string>
     <string name="customization_icon_style_title">Icon style</string>
     <string name="customization_icon_outline">Outline</string>
     <string name="customization_icon_filled">Filled</string>
