@@ -268,6 +268,308 @@ fn insert_next_emoji(k: Keyboard, tb: str, move list: Vec<str>) -> Vec<str> {
     out
 }
 
+struct Q6Slot {
+    word: str,
+    score: kb.context_lm.ScoreComponents,
+    order: u64,
+    user: bool,
+    origin: u8,
+}
+
+fn q6_key(lang: str, word: str) -> str {
+    match kb.context_lm.canonical_candidate(lang, word) {
+        .Some(v) => v,
+        .None => kb.text.lower(word),
+    }
+}
+
+fn q6_seen_has(seen: [str], key: str) -> bool {
+    for k in seen {
+        if k == key {
+            return true
+        }
+    }
+    false
+}
+
+fn q6_origin_name(slot: Q6Slot) -> str {
+    if slot.user {
+        "user"
+    } else if slot.origin == 1 {
+        "model"
+    } else {
+        "legacy"
+    }
+}
+
+fn q6_prev1_matches(prev1: Option<str>, key: str) -> bool {
+    match prev1 {
+        .Some(p) => p == key,
+        .None => false,
+    }
+}
+
+fn q6_user_backed(k: Keyboard, prev1: Option<str>, word: str, ngram_evidence: [str]) -> bool {
+    let lc = kb.text.lower(word)
+    if k.user_words.contains_str(lc) || k.user_words.contains_str(word) {
+        return true
+    }
+    if k.learned_words.contains_str(lc) || k.learned_words.contains_str(word) {
+        return true
+    }
+    match prev1 {
+        .Some(p) => {
+            let pair = "${p} ${lc}"
+            let count = match k.lang {
+                .Ru => k.ru_next.learned.count(pair),
+                .En => k.en_next.learned.count(pair),
+            }
+            if count > 0 {
+                return true
+            }
+        }
+        .None => {}
+    }
+    for s in ngram_evidence {
+        if s == lc {
+            return true
+        }
+    }
+    false
+}
+
+fn q6_log_gate(mut k: Keyboard, gate: str, flag_on: bool) {
+    if !kb.logging.Log.wants(k.log, .Debug) {
+        return
+    }
+    log_event(mut k, .Debug, "context_lm", "q6.gate", [
+        kb.logging.text("gate", gate),
+        kb.logging.flag("flag", flag_on),
+        kb.logging.text("lang", k.lang.code()),
+        kb.logging.flag("incognito", k.incognito),
+    ])
+}
+
+fn q6_ctx_unknown(id: Option<u32>) -> bool {
+    match id {
+        .Some(v) => v == kb.context_lm.UNK_ID,
+        .None => false,
+    }
+}
+
+fn q6_log_merge(mut k: Keyboard, lang: str, ctx_len: u64, ctx_unknown: u64, bos_prev2: bool, legacy_len: u64, added: u64, blocked: u64, kept: [Q6Slot], elapsed_ns: u64) {
+    if !kb.logging.Log.wants(k.log, .Debug) {
+        return
+    }
+    let top_layer = "none"
+    let top_origin = "none"
+    let top_cost: u64 = 65535u64
+    let top_prob: f64 = 0.0
+    if kept.len() > 0 {
+        top_layer = kb.context_lm.layer_name(kept[0].score.source)
+        top_origin = q6_origin_name(kept[0])
+        top_cost = kept[0].score.cost_q16.to_u64()
+        top_prob = kept[0].score.probability
+    }
+    log_event(mut k, .Debug, "context_lm", "q6.score", [
+        kb.logging.text("gate", "merge"),
+        kb.logging.flag("flag", true),
+        kb.logging.text("lang", lang),
+        kb.logging.uint("context_words", ctx_len),
+        kb.logging.uint("context_unknown", ctx_unknown),
+        kb.logging.flag("bos_prev2", bos_prev2),
+        kb.logging.uint("legacy", legacy_len),
+        kb.logging.uint("added", added),
+        kb.logging.uint("blocked", blocked),
+        kb.logging.uint("kept", kept.len()),
+        kb.logging.uint("elapsed_us", elapsed_ns / 1000),
+        kb.logging.text("top_source", top_layer),
+        kb.logging.text("top_origin", top_origin),
+        kb.logging.uint("top_cost", top_cost),
+        kb.logging.float("top_prob", top_prob),
+        kb.logging.flag("incognito", k.incognito),
+    ])
+    let r: u64 = 0
+    while r < kept.len() && r < kb.nextword.SHOWN {
+        let s = kept[r]
+        log_event(mut k, .Debug, "context_lm", "q6.candidate", [
+            kb.logging.uint("rank", r),
+            kb.logging.text("origin", q6_origin_name(s)),
+            kb.logging.text("source", kb.context_lm.layer_name(s.score.source)),
+            kb.logging.flag("bos_prev2", bos_prev2),
+            kb.logging.flag("known", s.score.candidate_known),
+            kb.logging.float("p1", s.score.p_unigram),
+            kb.logging.float("p2", s.score.p_bigram),
+            kb.logging.float("p3", s.score.p_trigram),
+            kb.logging.float("prob", s.score.probability),
+            kb.logging.uint("cost", s.score.cost_q16.to_u64()),
+            kb.logging.uint("bo_bi_q8", s.score.bigram_backoff_q8.to_u64()),
+            kb.logging.uint("bo_tri_q8", s.score.trigram_backoff_q8.to_u64()),
+            kb.logging.flag("tri_row", s.score.trigram_row),
+            kb.logging.flag("tri_direct", s.score.trigram_direct),
+            kb.logging.flag("bi_row", s.score.bigram_row),
+            kb.logging.flag("bi_direct", s.score.bigram_direct),
+        ])
+        r += 1
+    }
+}
+
+fn q6_merge(mut k: Keyboard, model: kb.context_lm.RuntimeModel, lang: str, tb: str, cap: bool, move legacy: Vec<str>) -> Vec<str> {
+    let t0 = std.perf.now_ns()
+    let ctx = kb.context_lm.extract_context(lang, tb)
+    let ctx_len: u64 = if ctx.1 is .Some(_) {
+        if ctx.0 is .Some(_) { 2u64 } else { 1u64 }
+    } else {
+        0u64
+    }
+    let ctx_ids = model.context_ids_for(ctx.0, ctx.1)
+    let prev1: Option<str> = ctx.1
+    let mut_ctx_unknown: u64 = 0
+    if q6_ctx_unknown(ctx_ids.0) {
+        mut_ctx_unknown += 1
+    }
+    if q6_ctx_unknown(ctx_ids.1) {
+        mut_ctx_unknown += 1
+    }
+    let bos_prev2 = ctx_ids.1 is .Some(_) && ctx_ids.0 is .None
+    let ngram_evidence: Vec<str> = []
+    let ctx_tokens = kb.nextword.recent_tokens(tb, kb.nextword.NGRAM_MAX_ORDER - 1)
+    if ctx_tokens.len() > 0 && (k.ngrams.locales.len() > 0 || k.ngram_pending.items.len() > 0) {
+        for s in kb.nextword.suggest_with_pending(k.ngrams, k.ngram_pending, k.lang.code(), ctx_tokens.view_of(), kb.nextword.SHOWN) {
+            ngram_evidence.push(kb.text.lower(s))
+        }
+    }
+    let slots: Vec<Q6Slot> = []
+    let seen: Vec<str> = []
+    let i: u64 = 0
+    while i < legacy.len() {
+        let w = legacy[i].clone()
+        let key = q6_key(lang, w)
+        if !q6_seen_has(seen.view_of(), key) {
+            seen.push(key)
+        }
+        let cid = kb.context_lm.canonical_candidate_id(model.model, lang, w)
+        let score = kb.context_lm.score_ids(model.model, ctx_ids.0, ctx_ids.1, cid)
+        let is_user = q6_user_backed(k, prev1, w, ngram_evidence.view_of())
+        slots.push(Q6Slot { word: w, score: score, order: i, user: is_user, origin: 0 })
+        i += 1
+    }
+    let q6_fetch = kb.nextword.SHOWN * 2
+    let sugs = model.suggest_ids(ctx_ids.0, ctx_ids.1, q6_fetch)
+    let mut_added: u64 = 0
+    let mut_blocked: u64 = 0
+    for sug in sugs {
+        if mut_added >= q6_fetch {
+            break
+        }
+        let w = sug.word.clone()
+        let key = q6_key(lang, w)
+        if q6_prev1_matches(prev1, key) {
+            continue
+        }
+        if !k.blocked.is_available(w, k.user_words) {
+            mut_blocked += 1
+            continue
+        }
+        if q6_seen_has(seen.view_of(), key) {
+            continue
+        }
+        let display = if cap { kb.text.cap_first(w) } else { w.clone() }
+        let dkey = q6_key(lang, display)
+        if q6_seen_has(seen.view_of(), dkey) {
+            continue
+        }
+        seen.push(dkey)
+        let cid = kb.context_lm.canonical_candidate_id(model.model, lang, display)
+        let score = kb.context_lm.score_ids(model.model, ctx_ids.0, ctx_ids.1, cid)
+        let is_user = q6_user_backed(k, prev1, display, ngram_evidence.view_of())
+        slots.push(Q6Slot {
+            word: display,
+            score: score,
+            order: legacy.len() + mut_added,
+            user: is_user,
+            origin: 1,
+        })
+        mut_added += 1
+    }
+    let users: Vec<Q6Slot> = []
+    let others: Vec<Q6Slot> = []
+    for slot in slots {
+        if slot.user {
+            users.push(slot.clone())
+        } else {
+            others.push(slot.clone())
+        }
+    }
+    users.sort_by { a, b =>
+        if a.order < b.order {
+            .Less
+        } else if a.order > b.order {
+            .Greater
+        } else {
+            .Equal
+        }
+    }
+    others.sort_by { a, b =>
+        if a.score.probability > b.score.probability {
+            .Less
+        } else if a.score.probability < b.score.probability {
+            .Greater
+        } else if a.order < b.order {
+            .Less
+        } else if a.order > b.order {
+            .Greater
+        } else {
+            .Equal
+        }
+    }
+    let limit = kb.nextword.SHOWN
+    let kept: Vec<Q6Slot> = []
+    let u: u64 = 0
+    while u < users.len() && kept.len() < limit {
+        kept.push(users[u].clone())
+        u += 1
+    }
+    let j: u64 = 0
+    while j < others.len() && kept.len() < limit {
+        kept.push(others[j].clone())
+        j += 1
+    }
+    let out: Vec<str> = []
+    let oi: u64 = 0
+    while oi < kept.len() {
+        out.push(kept[oi].word.clone())
+        oi += 1
+    }
+    let t1 = std.perf.now_ns()
+    kb.logging.Log.metrics_observe(mut k.log, "context_lm.score_ns", t1 - t0)
+    q6_log_merge(mut k, lang, ctx_len, mut_ctx_unknown, bos_prev2, legacy.len(), mut_added, mut_blocked, kept.view_of(), t1 - t0)
+    out
+}
+
+fn apply_context_model(mut k: Keyboard, tb: str, cap: bool, move legacy: Vec<str>) -> Vec<str> {
+    if !k.settings.context_model {
+        q6_log_gate(mut k, "flag_off", false)
+        return legacy
+    }
+    match k.lang {
+        .Ru => match k.q6_ru {
+            .Some(model) => q6_merge(mut k, model, "ru", tb, cap, move legacy),
+            .None => {
+                q6_log_gate(mut k, "model_absent", true)
+                legacy
+            }
+        },
+        .En => match k.q6_en {
+            .Some(model) => q6_merge(mut k, model, "en", tb, cap, move legacy),
+            .None => {
+                q6_log_gate(mut k, "model_absent", true)
+                legacy
+            }
+        },
+    }
+}
+
 fn predict_next_word(mut k: Keyboard) {
     k.candidates.clear()
     k.candidate_kind = .None
@@ -283,6 +585,7 @@ fn predict_next_word(mut k: Keyboard) {
         .Ru => ru_next_candidates(mut k, tb, cap),
         .En => en_next_candidates(mut k, tb, cap),
     }
+    let list = apply_context_model(mut k, tb, cap, move list)
     k.candidates = insert_next_emoji(k, tb, move list)
     if !k.candidates.is_empty() {
         k.candidate_kind = .NextWord

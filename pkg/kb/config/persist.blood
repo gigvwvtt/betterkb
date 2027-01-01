@@ -576,3 +576,31 @@ test "incognito session flag is not persisted" {
         assert !k2.incognito
     }
 }
+
+test "context_model setting persists and legacy state keeps default on" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let k = kb.keyboard.load("data", st) catch {
+            std.sys.IoError { .. } => return,
+            std.Malformed { .. } => return,
+        }
+        assert k.settings.context_model
+        assert k.settings.set_bool("context_model", false)
+        let text = kb.persist.serialize(k)
+        assert text.contains("setting\tcontext_model\t0")
+        let k2 = kb.keyboard.load("data", st) catch {
+            std.sys.IoError { .. } => return,
+            std.Malformed { .. } => return,
+        }
+        assert kb.persist.apply(mut k2, text)
+        assert !k2.settings.context_model
+        let legacy = "betterkb-state\t1\nsetting\tautocorrect\t0\n"
+        let k3 = kb.keyboard.load("data", st) catch {
+            std.sys.IoError { .. } => return,
+            std.Malformed { .. } => return,
+        }
+        assert kb.persist.apply(mut k3, legacy)
+        assert k3.settings.context_model
+        assert !k3.settings.autocorrect
+    }
+}

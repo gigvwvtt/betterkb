@@ -7,6 +7,7 @@ pub enum ShiftState { Off, Single, CapsLock }
 
 pub struct Settings {
     pub next_word_predictions: bool,
+    pub context_model: bool,
     pub emoji_suggestions: bool,
     pub clipboard_suggestions: bool,
     pub auto_yo: bool,
@@ -41,6 +42,7 @@ pub struct Settings {
 pub fn defaults() -> Settings {
     Settings {
         next_word_predictions: true,
+        context_model: true,
         emoji_suggestions: true,
         clipboard_suggestions: true,
         auto_yo: true,
@@ -107,6 +109,8 @@ fn canonical_bool_key(key: str) -> str {
         "smart_space"
     } else if key == "backspaceUndoAutoCorrection" || key == "backspace_undo_autocorrection" {
         "backspace_undo_autocorrection"
+    } else if key == "context_model" || key == "contextModel" {
+        "context_model"
     } else if key == "next_word_predictions" || key == "emoji_suggestions"
             || key == "clipboard_suggestions" || key == "auto_yo" || key == "typo_guard"
             || key == "record_gestures" || key == "auto_learn" || key == "swipe_typing"
@@ -125,6 +129,8 @@ pub fn Settings.on(s: Settings, key: str) -> bool {
     let canonical = canonical_bool_key(key)
     if canonical == "next_word_predictions" {
         s.next_word_predictions
+    } else if canonical == "context_model" {
+        s.context_model
     } else if canonical == "emoji_suggestions" {
         s.emoji_suggestions
     } else if canonical == "clipboard_suggestions" {
@@ -190,6 +196,8 @@ pub fn Settings.set_bool(mut s: Settings, key: str, value: bool) -> bool {
     }
     if canonical == "next_word_predictions" {
         s.next_word_predictions = value
+    } else if canonical == "context_model" {
+        s.context_model = value
     } else if canonical == "emoji_suggestions" {
         s.emoji_suggestions = value
     } else if canonical == "clipboard_suggestions" {
@@ -248,8 +256,9 @@ pub fn Settings.set_bool(mut s: Settings, key: str, value: bool) -> bool {
     true
 }
 
-pub const BOOL_KEYS: [str; 26] = [
+pub const BOOL_KEYS: [str; 27] = [
     "next_word_predictions",
+    "context_model",
     "emoji_suggestions",
     "clipboard_suggestions",
     "auto_yo",
@@ -278,7 +287,7 @@ pub const BOOL_KEYS: [str; 26] = [
 ]
 
 pub fn bool_keys() -> Vec<str> {
-    let out: Vec<str> = Vec.with_capacity(26)
+    let out: Vec<str> = Vec.with_capacity(27)
     for key in BOOL_KEYS {
         out.push(key.clone())
     }
@@ -301,6 +310,7 @@ pub fn flag_keys() -> Vec<str> {
 test "defaults match WaveSettings and WaveTypingDefaults" {
     let s = kb.settings.defaults()
     assert s.next_word_predictions && s.emoji_suggestions && s.clipboard_suggestions
+    assert s.context_model
     assert s.auto_yo && s.typo_guard && !s.record_gestures
     assert s.auto_caps && s.swipe_left && s.hold_swipe_delete
     assert s.offline
@@ -309,6 +319,7 @@ test "defaults match WaveSettings and WaveTypingDefaults" {
     assert s.swipe_right_add_space
     let m = kb.settings.Settings {
         next_word_predictions: true,
+        context_model: true,
         emoji_suggestions: true,
         clipboard_suggestions: true,
         auto_yo: true,
@@ -345,11 +356,16 @@ test "defaults match WaveSettings and WaveTypingDefaults" {
 
 test "set_bool and on" {
     let s = kb.settings.defaults()
+    assert s.on("context_model")
+    assert s.set_bool("context_model", false)
+    assert !s.on("context_model")
+    assert s.set_bool("contextModel", true)
+    assert s.on("context_model")
     assert s.on("auto_yo")
     assert s.set_bool("auto_yo", false)
     assert !s.on("auto_yo")
     assert !s.set_bool("nonexistent", true)
-    assert kb.settings.bool_keys().len() == 26
+    assert kb.settings.bool_keys().len() == 27
     assert kb.settings.flag_keys().len() == 7
     assert s.on("multipleSpaceTapAddsPunctuation")
     assert s.on("multiple_space_punct")

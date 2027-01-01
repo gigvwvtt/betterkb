@@ -446,34 +446,7 @@ fn decode_entries(bytes: [u8], start: u64, count: u64, total_ids: u64) -> Option
     .Some((entries, pos))
 }
 
-pub fn decode_bytes(data: Vec<u8>) -> Option<BkLmModel> {
-    let bytes: [u8] = data.view_of()
-    if bytes.len() < HEADER_LEN {
-        return .None
-    }
-    if !(bytes[0] == MAGIC_0 && bytes[1] == MAGIC_1 && bytes[2] == MAGIC_2 && bytes[3] == MAGIC_3) {
-        return .None
-    }
-    let version = std.bytes.load_u16_le(bytes, 4)
-    if version != FORMAT_VERSION {
-        return .None
-    }
-    let flags = std.bytes.load_u16_le(bytes, 6)
-    if flags != FLAGS_V1 {
-        return .None
-    }
-    let payload_len = std.bytes.load_u32_le(bytes, 8).to_u64()
-    let checksum = std.bytes.load_u32_le(bytes, 12)
-    if payload_len != bytes.len() - HEADER_LEN {
-        return .None
-    }
-    if payload_len > MAX_MODEL_BYTES || payload_len < SECTION_DIR_BYTES {
-        return .None
-    }
-    let payload = bytes[HEADER_LEN..bytes.len()]
-    if crc32(payload) != checksum {
-        return .None
-    }
+fn decode_after_crc(bytes: [u8], payload: [u8], flags: u16) -> Option<BkLmModel> {
     let dir_count = std.bytes.load_u32_le(payload, 0).to_u64()
     if dir_count != SECTION_COUNT {
         return .None
@@ -810,6 +783,37 @@ pub fn decode_bytes(data: Vec<u8>) -> Option<BkLmModel> {
         bigram_rows: bigram_rows,
         trigram_rows: trigram_rows,
     })
+}
+
+pub fn decode_bytes(data: Vec<u8>) -> Option<BkLmModel> {
+    let bytes: [u8] = data.view_of()
+    if bytes.len() < HEADER_LEN {
+        return .None
+    }
+    if !(bytes[0] == MAGIC_0 && bytes[1] == MAGIC_1 && bytes[2] == MAGIC_2 && bytes[3] == MAGIC_3) {
+        return .None
+    }
+    let version = std.bytes.load_u16_le(bytes, 4)
+    if version != FORMAT_VERSION {
+        return .None
+    }
+    let flags = std.bytes.load_u16_le(bytes, 6)
+    if flags != FLAGS_V1 {
+        return .None
+    }
+    let payload_len = std.bytes.load_u32_le(bytes, 8).to_u64()
+    let checksum = std.bytes.load_u32_le(bytes, 12)
+    if payload_len != bytes.len() - HEADER_LEN {
+        return .None
+    }
+    if payload_len > MAX_MODEL_BYTES || payload_len < SECTION_DIR_BYTES {
+        return .None
+    }
+    let payload = bytes[HEADER_LEN..bytes.len()]
+    if crc32(payload) != checksum {
+        return .None
+    }
+    decode_after_crc(bytes, payload, flags)
 }
 
 pub fn load(path: str) -> Option<BkLmModel> needs { std.sys.Fs } {

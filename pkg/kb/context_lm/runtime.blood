@@ -1,0 +1,670 @@
+namespace kb.context_lm
+
+// Optional runtime loading and scoring for BKLM v1 models.
+// Files are looked up as `<data_dir>/q6_ru.bin` and `<data_dir>/q6_en.bin`.
+// Missing, malformed, checksum-bad or unsupported files return a structured
+// status and no model; callers keep the legacy prediction path unchanged.
+
+pub const MODEL_FILE_RU: str = "q6_ru.bin"
+pub const MODEL_FILE_EN: str = "q6_en.bin"
+pub const TOP_UNIGRAM_LIMIT: u64 = 16
+
+pub const LAYER_NONE: u8 = 0
+pub const LAYER_UNIGRAM: u8 = 1
+pub const LAYER_BIGRAM: u8 = 2
+pub const LAYER_TRIGRAM: u8 = 3
+
+@derive(Copy, Eq)
+pub enum LoadStatus { Loaded, Absent, Malformed, ChecksumMismatch, Unsupported }
+
+pub fn status_name(status: LoadStatus) -> str {
+    match status {
+        .Loaded => "loaded",
+        .Absent => "absent",
+        .Malformed => "malformed",
+        .ChecksumMismatch => "checksum",
+        .Unsupported => "unsupported",
+    }
+}
+
+pub struct RuntimeModel {
+    pub model: BkLmModel,
+    pub lang: str,
+    pub top_unigrams: Vec<u32>,
+    pub bytes: u64,
+}
+
+pub struct LoadOutcome {
+    pub status: LoadStatus,
+    pub model: Option<RuntimeModel>,
+    pub bytes: u64,
+}
+
+/// Explicit scoring components for one candidate after a prev2/prev1 context.
+/// `source` names the layer that produced `probability`: trigram, bigram,
+/// unigram or none for an OOV candidate.
+pub struct ScoreComponents {
+    pub probability: f64,
+    pub cost_q16: u16,
+    pub p_unigram: f64,
+    pub p_bigram: f64,
+    pub p_trigram: f64,
+    pub source: u8,
+    pub candidate_id: u32,
+    pub candidate_known: bool,
+    pub candidate_flags: u8,
+    pub trigram_row: bool,
+    pub trigram_direct: bool,
+    pub bigram_row: bool,
+    pub bigram_direct: bool,
+    pub trigram_backoff_q8: u8,
+    pub bigram_backoff_q8: u8,
+}
+
+pub struct Suggestion {
+    pub word_id: u32,
+    pub word: str,
+    pub probability: f64,
+    pub cost_q16: u16,
+    pub source: u8,
+}
+
+pub fn model_file_name(lang: str) -> str {
+    if lang == "ru" {
+        MODEL_FILE_RU
+    } else if lang == "en" {
+        MODEL_FILE_EN
+    } else {
+        ""
+    }
+}
+
+pub fn model_path(data_dir: str, lang: str) -> str {
+    let name = model_file_name(lang)
+    if name.is_empty() {
+        ""
+    } else {
+        std.path.join(data_dir, name)
+    }
+}
+
+fn valid_lang(lang: str) -> bool {
+    lang == "ru" || lang == "en"
+}
+
+fn optional_meta_ok(m: BkLmModel, key: str, expected: str) -> bool {
+    match meta_value(m, key) {
+        .Some(v) => v == expected,
+        .None => true,
+    }
+}
+
+pub fn probability_to_cost_q16(p: f64) -> u16 {
+    if p <= 0.0 {
+        return 65535u16
+    }
+    if p >= 1.0 {
+        return 0u16
+    }
+    let raw = (0.0 - std.f64.log2(p)) * COST_SCALE.to_f64()
+    let rounded = std.f64.round(raw)
+    if rounded <= 0.0 {
+        return 0u16
+    }
+    if rounded >= MAX_COST_Q16.to_f64() {
+        return 65535u16
+    }
+    rounded.to_u16()
+}
+
+pub fn layer_name(layer: u8) -> str {
+    if layer == LAYER_TRIGRAM {
+        "trigram"
+    } else if layer == LAYER_BIGRAM {
+        "bigram"
+    } else if layer == LAYER_UNIGRAM {
+        "unigram"
+    } else {
+        "oov"
+    }
+}
+
+fn compute_top_unigrams(m: BkLmModel, limit: u64) -> Vec<u32> {
+    let ids: Vec<u32> = []
+    let total = m.unigrams.len()
+    let id: u64 = SPECIAL_COUNT
+    while id < total && id < MAX_VOCAB + SPECIAL_COUNT {
+        ids.push(id.to_u32())
+        id += 1
+    }
+    ids.sort_by { a, b =>
+        let ca = m.unigrams[a.to_u64()].cost_q16
+        let cb = m.unigrams[b.to_u64()].cost_q16
+        if ca != cb {
+            if ca < cb { .Less } else { .Greater }
+        } else if a < b {
+            .Less
+        } else if a > b {
+            .Greater
+        } else {
+            .Equal
+        }
+    }
+    let out: Vec<u32> = []
+    let take = if limit < ids.len() { limit } else { ids.len() }
+    let i: u64 = 0
+    while i < take {
+        out.push(ids[i])
+        i += 1
+    }
+    out
+}
+
+/// Validate metadata and wrap a decoded model for runtime scoring.
+pub fn wrap_model(move m: BkLmModel, lang: str) -> Option<RuntimeModel> {
+    if !valid_lang(lang) {
+        return .None
+    }
+    if m.words.len() < SPECIAL_COUNT || m.unigrams.len() != m.words.len() {
+        return .None
+    }
+    match meta_value(m, "format") {
+        .Some(v) => if v != "BKLM1" { return .None },
+        .None => return .None,
+    }
+    match meta_value(m, "lang") {
+        .Some(v) => if v != lang { return .None },
+        .None => return .None,
+    }
+    if !optional_meta_ok(m, "tokenizer", "bklm-tokenize-v1") {
+        return .None
+    }
+    if !optional_meta_ok(m, "normalizer", "lowercase-internal-connectors-fold-e-ru") {
+        return .None
+    }
+    let yo_policy = if lang == "ru" { "fold-e" } else { "keep" }
+    if !optional_meta_ok(m, "yo_policy", yo_policy) {
+        return .None
+    }
+    if !optional_meta_ok(m, "flags_policy", "case+yo-v1") {
+        return .None
+    }
+    if !optional_meta_ok(m, "quantization", "cost_q16_log2_q10_backoff_q8") {
+        return .None
+    }
+    if !optional_meta_ok(m, "context_policy", "bos-eos-unk-v1") {
+        return .None
+    }
+    let top = compute_top_unigrams(m, TOP_UNIGRAM_LIMIT)
+    .Some(RuntimeModel {
+        model: m,
+        lang: lang.clone(),
+        top_unigrams: top,
+        bytes: 0,
+    })
+}
+
+/// Inspect raw bytes and return a structured load status. Never panics on
+/// truncated or malformed input.
+pub fn load_bytes_checked(data: Vec<u8>, lang: str) -> LoadOutcome {
+    let n = data.len()
+    if !valid_lang(lang) {
+        return LoadOutcome { status: .Unsupported, model: .None, bytes: n }
+    }
+    if n < HEADER_LEN {
+        return LoadOutcome { status: .Malformed, model: .None, bytes: n }
+    }
+    let bytes: [u8] = data.view_of()
+    if !(bytes[0] == MAGIC_0 && bytes[1] == MAGIC_1 && bytes[2] == MAGIC_2 && bytes[3] == MAGIC_3) {
+        return LoadOutcome { status: .Malformed, model: .None, bytes: n }
+    }
+    let version = std.bytes.load_u16_le(bytes, 4)
+    if version != FORMAT_VERSION {
+        return LoadOutcome { status: .Unsupported, model: .None, bytes: n }
+    }
+    let flags = std.bytes.load_u16_le(bytes, 6)
+    if flags != FLAGS_V1 {
+        return LoadOutcome { status: .Unsupported, model: .None, bytes: n }
+    }
+    let payload_len = std.bytes.load_u32_le(bytes, 8).to_u64()
+    if payload_len != n - HEADER_LEN {
+        return LoadOutcome { status: .Malformed, model: .None, bytes: n }
+    }
+    if payload_len > MAX_MODEL_BYTES || payload_len < SECTION_DIR_BYTES {
+        return LoadOutcome { status: .Malformed, model: .None, bytes: n }
+    }
+    let checksum = std.bytes.load_u32_le(bytes, 12)
+    let payload = bytes[HEADER_LEN..n]
+    if crc32(payload) != checksum {
+        return LoadOutcome { status: .ChecksumMismatch, model: .None, bytes: n }
+    }
+    let decoded = match decode_after_crc(bytes, payload, flags) {
+        .Some(m) => m,
+        .None => return LoadOutcome { status: .Malformed, model: .None, bytes: n },
+    }
+    match wrap_model(move decoded, lang) {
+        .Some(rm) => {
+            let set = rm
+            set.bytes = n
+            LoadOutcome { status: .Loaded, model: .Some(set), bytes: n }
+        }
+        .None => LoadOutcome { status: .Unsupported, model: .None, bytes: n },
+    }
+}
+
+pub fn load_path_checked(path: str, lang: str) -> LoadOutcome needs { std.sys.Fs } {
+    if !valid_lang(lang) || path.is_empty() {
+        return LoadOutcome { status: .Unsupported, model: .None, bytes: 0 }
+    }
+    let exists = std.sys.Fs.exists(path) catch { std.sys.IoError { .. } => false }
+    if !exists {
+        return LoadOutcome { status: .Absent, model: .None, bytes: 0 }
+    }
+    let data = std.sys.Fs.read(path) catch {
+        std.sys.IoError { .. } => return LoadOutcome { status: .Malformed, model: .None, bytes: 0 },
+    }
+    load_bytes_checked(data, lang)
+}
+
+pub fn load_model_checked(data_dir: str, lang: str) -> LoadOutcome needs { std.sys.Fs } {
+    load_path_checked(model_path(data_dir, lang), lang)
+}
+
+pub fn load_model(data_dir: str, lang: str) -> Option<RuntimeModel> needs { std.sys.Fs } {
+    let outcome = load_model_checked(data_dir, lang)
+    outcome.model
+}
+
+fn sentence_end_cp(c: u32) -> bool {
+    c == 46u32 || c == 33u32 || c == 63u32 || c == 8230u32
+}
+
+/// Extract canonical prev2/prev1 words from a text prefix. Sentence-ending
+/// punctuation resets the context; other punctuation separates words without
+/// resetting. RU canonical keys fold `ё` to `е`.
+pub fn extract_context(lang: str, text: str) -> (Option<str>, Option<str>) {
+    let cs = kb.text.to_chars(text)
+    let mut_i = cs.len()
+    while mut_i > 0 {
+        mut_i -= 1
+        let c = cs[mut_i]
+        if kb.text.is_ws_cp(c) {
+            continue
+        }
+        if sentence_end_cp(c) {
+            return (.None, .None)
+        }
+        break
+    }
+    let segs = tokenize_line_tokens(text)
+    if segs.is_empty() {
+        return (.None, .None)
+    }
+    let seg = segs[segs.len() - 1]
+    if seg.is_empty() {
+        return (.None, .None)
+    }
+    let last_text = seg[seg.len() - 1].text.clone()
+    let prev1 = canonical_key(last_text, lang)
+    if seg.len() < 2 {
+        return (.None, .Some(prev1))
+    }
+    let prev2_text = seg[seg.len() - 2].text.clone()
+    let prev2 = canonical_key(prev2_text, lang)
+    (.Some(prev2), .Some(prev1))
+}
+
+/// Canonical single-word candidate key using the generator tokenizer contract.
+/// Multi-token or empty input returns None.
+pub fn canonical_candidate(lang: str, word: str) -> Option<str> {
+    let segs = tokenize_line_tokens(word)
+    let found = false
+    let only = ""
+    for seg in segs {
+        for tok in seg {
+            if found {
+                return .None
+            }
+            only = canonical_key(tok.text.clone(), lang)
+            found = true
+        }
+    }
+    if !found || only.is_empty() {
+        .None
+    } else {
+        .Some(only)
+    }
+}
+
+fn context_word_id(m: BkLmModel, lang: str, word: str) -> u32 {
+    match canonical_candidate(lang, word) {
+        .Some(key) => match word_id(m, key) {
+            .Some(id) => id,
+            .None => UNK_ID,
+        },
+        .None => UNK_ID,
+    }
+}
+
+pub fn context_ids(m: BkLmModel, lang: str, text: str) -> (Option<u32>, Option<u32>) {
+    let ctx = extract_context(lang, text)
+    let p2: Option<u32> = match ctx.0 {
+        .Some(w) => .Some(context_word_id(m, lang, w)),
+        .None => .None,
+    }
+    let p1: Option<u32> = match ctx.1 {
+        .Some(w) => .Some(context_word_id(m, lang, w)),
+        .None => .None,
+    }
+    (p2, p1)
+}
+
+pub fn context_ids_for(m: BkLmModel, lang: str, prev2: Option<str>, prev1: Option<str>) -> (Option<u32>, Option<u32>) {
+    let p2: Option<u32> = match prev2 {
+        .Some(w) => .Some(context_word_id(m, lang, w)),
+        .None => .None,
+    }
+    let p1: Option<u32> = match prev1 {
+        .Some(w) => .Some(context_word_id(m, lang, w)),
+        .None => .None,
+    }
+    (p2, p1)
+}
+
+pub fn canonical_candidate_id(m: BkLmModel, lang: str, word: str) -> Option<u32> {
+    match canonical_candidate(lang, word) {
+        .Some(key) => word_id(m, key),
+        .None => .None,
+    }
+}
+
+fn valid_id(m: BkLmModel, id: u32) -> bool {
+    let i = id.to_u64()
+    i < m.words.len() && i < m.unigrams.len()
+}
+
+fn context_id_or_unk(m: BkLmModel, id: u32) -> u32 {
+    if valid_id(m, id) {
+        id
+    } else if valid_id(m, UNK_ID) {
+        UNK_ID
+    } else if valid_id(m, BOS_ID) {
+        BOS_ID
+    } else {
+        0u32
+    }
+}
+
+fn rt_find_bigram_row(m: BkLmModel, ctx: u32) -> i64 {
+    let lo: u64 = 0
+    let hi = m.bigram_rows.len()
+    let target = ctx.to_u64()
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        let c = m.bigram_rows[mid].context.to_u64()
+        if c < target {
+            lo = mid + 1
+        } else if c > target {
+            hi = mid
+        } else {
+            return mid.to_i64()
+        }
+    }
+    -1
+}
+
+fn rt_find_trigram_row(m: BkLmModel, key: u64) -> i64 {
+    let lo: u64 = 0
+    let hi = m.trigram_rows.len()
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        let c = m.trigram_rows[mid].context
+        if c < key {
+            lo = mid + 1
+        } else if c > key {
+            hi = mid
+        } else {
+            return mid.to_i64()
+        }
+    }
+    -1
+}
+
+fn rt_find_cont(entries: [Cont], word: u32) -> i64 {
+    let i: u64 = 0
+    while i < entries.len() {
+        if entries[i].word == word {
+            return i.to_i64()
+        }
+        i += 1
+    }
+    -1
+}
+
+pub fn score_ids(m: BkLmModel, prev2: Option<u32>, prev1: Option<u32>, candidate: Option<u32>) -> ScoreComponents {
+    let known = match candidate {
+        .Some(id) => valid_id(m, id),
+        .None => false,
+    }
+    let cand_id = if known {
+        match candidate {
+            .Some(id) => id,
+            .None => UNK_ID,
+        }
+    } else {
+        UNK_ID
+    }
+    let p1: f64 = if known {
+        cost_to_probability(m.unigrams[cand_id.to_u64()].cost_q16)
+    } else {
+        0.0
+    }
+    let cand_flags: u8 = if known {
+        m.unigrams[cand_id.to_u64()].flags
+    } else {
+        0u8
+    }
+
+    let ctx1 = match prev1 {
+        .Some(id) => context_id_or_unk(m, id),
+        .None => if valid_id(m, BOS_ID) { BOS_ID } else { 0u32 },
+    }
+    let bo1 = if valid_id(m, ctx1) {
+        m.unigrams[ctx1.to_u64()].backoff_q8
+    } else {
+        255u8
+    }
+    let brow = rt_find_bigram_row(m, ctx1)
+    let mut_bigram_row = brow >= 0
+    let mut_bigram_direct = false
+    let mut_bigram_backoff = 255u8
+    let mut_p2 = p1
+    let mut_bigram_layer = if p1 > 0.0 { LAYER_UNIGRAM } else { LAYER_NONE }
+    if mut_bigram_row && known {
+        let ri = brow.to_u64()
+        let ci = rt_find_cont(m.bigram_rows[ri].entries.view_of(), cand_id)
+        if ci >= 0 {
+            mut_bigram_direct = true
+            mut_bigram_backoff = 255u8
+            mut_p2 = cost_to_probability(m.bigram_rows[ri].entries[ci.to_u64()].cost_q16)
+            mut_bigram_layer = LAYER_BIGRAM
+        }
+    }
+    if !mut_bigram_direct {
+        let weight = bo1.to_f64() / 255.0
+        mut_p2 = p1 * weight
+        mut_bigram_backoff = bo1
+    }
+
+    let has_tri = prev1 is .Some(_)
+    let mut_trigram_row = false
+    let mut_trigram_direct = false
+    let mut_trigram_backoff = 255u8
+    let mut_p3 = mut_p2
+    if has_tri {
+        let a = match prev2 {
+            .Some(id) => context_id_or_unk(m, id),
+            .None => if valid_id(m, BOS_ID) { BOS_ID } else { 0u32 },
+        }
+        let b = ctx1
+        let key = (a.to_u64() << 32) | b.to_u64()
+        let trow = rt_find_trigram_row(m, key)
+        mut_trigram_row = trow >= 0
+        if mut_trigram_row && known {
+            let ri = trow.to_u64()
+            let ci = rt_find_cont(m.trigram_rows[ri].entries.view_of(), cand_id)
+            if ci >= 0 {
+                mut_trigram_direct = true
+                mut_trigram_backoff = 255u8
+                mut_p3 = cost_to_probability(m.trigram_rows[ri].entries[ci.to_u64()].cost_q16)
+            } else {
+                let bo2 = m.trigram_rows[ri].backoff_q8
+                mut_trigram_backoff = bo2
+                mut_p3 = mut_p2 * (bo2.to_f64() / 255.0)
+            }
+        } else if mut_trigram_row {
+            let ri = trow.to_u64()
+            let bo2 = m.trigram_rows[ri].backoff_q8
+            mut_trigram_backoff = bo2
+            mut_p3 = mut_p2 * (bo2.to_f64() / 255.0)
+        }
+    }
+
+    let probability = if has_tri { mut_p3 } else { mut_p2 }
+    let source = if !known {
+        LAYER_NONE
+    } else if mut_trigram_direct {
+        LAYER_TRIGRAM
+    } else {
+        mut_bigram_layer
+    }
+    ScoreComponents {
+        probability: probability,
+        cost_q16: probability_to_cost_q16(probability),
+        p_unigram: p1,
+        p_bigram: mut_p2,
+        p_trigram: mut_p3,
+        source: source,
+        candidate_id: cand_id,
+        candidate_known: known,
+        candidate_flags: cand_flags,
+        trigram_row: mut_trigram_row,
+        trigram_direct: mut_trigram_direct,
+        bigram_row: mut_bigram_row,
+        bigram_direct: mut_bigram_direct,
+        trigram_backoff_q8: mut_trigram_backoff,
+        bigram_backoff_q8: mut_bigram_backoff,
+    }
+}
+
+pub fn score_candidate(m: BkLmModel, lang: str, prev2: Option<str>, prev1: Option<str>, candidate: str) -> ScoreComponents {
+    let ctx = context_ids_for(m, lang, prev2, prev1)
+    let cid = canonical_candidate_id(m, lang, candidate)
+    score_ids(m, ctx.0, ctx.1, cid)
+}
+
+pub fn RuntimeModel.score_candidate(m: RuntimeModel, prev2: Option<str>, prev1: Option<str>, candidate: str) -> ScoreComponents {
+    score_candidate(m.model, m.lang, prev2, prev1, candidate)
+}
+
+pub fn RuntimeModel.context_ids(m: RuntimeModel, text: str) -> (Option<u32>, Option<u32>) {
+    context_ids(m.model, m.lang, text)
+}
+
+pub fn RuntimeModel.context_ids_for(m: RuntimeModel, prev2: Option<str>, prev1: Option<str>) -> (Option<u32>, Option<u32>) {
+    context_ids_for(m.model, m.lang, prev2, prev1)
+}
+
+fn vec_has_u32(items: [u32], id: u32) -> bool {
+    for x in items {
+        if x == id {
+            return true
+        }
+    }
+    false
+}
+
+fn push_id_once(mut ids: Vec<u32>, id: u32) {
+    if vec_has_u32(ids.view_of(), id) {
+        return
+    }
+    ids.push(id)
+}
+
+pub fn RuntimeModel.suggest_ids(m: RuntimeModel, prev2: Option<u32>, prev1: Option<u32>, limit: u64) -> Vec<Suggestion> {
+    if limit == 0 {
+        return []
+    }
+    let ids: Vec<u32> = []
+    if prev1 is .Some(_) {
+        let a = match prev2 {
+            .Some(v) => context_id_or_unk(m.model, v),
+            .None => if valid_id(m.model, BOS_ID) { BOS_ID } else { 0u32 },
+        }
+        let b = match prev1 { .Some(v) => context_id_or_unk(m.model, v), .None => BOS_ID }
+        let key = (a.to_u64() << 32) | b.to_u64()
+        let trow = rt_find_trigram_row(m.model, key)
+        if trow >= 0 {
+            let row = m.model.trigram_rows[trow.to_u64()]
+            for e in row.entries {
+                if e.word >= SPECIAL_COUNT.to_u32() && valid_id(m.model, e.word) {
+                    push_id_once(mut ids, e.word)
+                }
+            }
+        }
+    }
+    let bctx = match prev1 {
+        .Some(id) => context_id_or_unk(m.model, id),
+        .None => if valid_id(m.model, BOS_ID) { BOS_ID } else { 0u32 },
+    }
+    let brow = rt_find_bigram_row(m.model, bctx)
+    if brow >= 0 {
+        let row = m.model.bigram_rows[brow.to_u64()]
+        for e in row.entries {
+            if e.word >= SPECIAL_COUNT.to_u32() && valid_id(m.model, e.word) {
+                push_id_once(mut ids, e.word)
+            }
+        }
+    }
+    for id in m.top_unigrams {
+        if id >= SPECIAL_COUNT.to_u32() && valid_id(m.model, id) {
+            push_id_once(mut ids, id)
+        }
+    }
+    let items: Vec<Suggestion> = []
+    for id in ids {
+        let score = score_ids(m.model, prev2, prev1, .Some(id))
+        items.push(Suggestion {
+            word_id: id,
+            word: m.model.words[id.to_u64()].clone(),
+            probability: score.probability,
+            cost_q16: score.cost_q16,
+            source: score.source,
+        })
+    }
+    items.sort_by { a, b =>
+        if a.probability > b.probability {
+            .Less
+        } else if a.probability < b.probability {
+            .Greater
+        } else if a.word_id < b.word_id {
+            .Less
+        } else if a.word_id > b.word_id {
+            .Greater
+        } else {
+            .Equal
+        }
+    }
+    let out: Vec<Suggestion> = []
+    let i: u64 = 0
+    while i < items.len() && out.len() < limit {
+        out.push(items[i].clone())
+        i += 1
+    }
+    out
+}
+
+pub fn RuntimeModel.suggest(m: RuntimeModel, text: str, limit: u64) -> Vec<Suggestion> {
+    let ctx = context_ids(m.model, m.lang, text)
+    m.suggest_ids(ctx.0, ctx.1, limit)
+}
