@@ -141,7 +141,7 @@ test "tuning defaults presets and sanitize stay in safe bounds" {
     dirty.enabled = true
     dirty.accepted_corrections = 999999
     dirty.window_signals = 999999
-    dirty.total_signals = 999999
+    dirty.total_signals = 99999999
     dirty.decay_steps = 999999
     dirty.applies = 999999
     dirty.last_delta_milli = 999
@@ -196,7 +196,7 @@ test "tuning keyboard set preset reset persistence and debug metrics" {
         }
         kb.keyboard.enable_log(mut klog, .Debug, 256)
         assert set_tuning_value(mut klog, "calibration.short_max_len", 99.0)
-        assert set_tuning_value(mut klog, "nope", 1.0)
+        assert !set_tuning_value(mut klog, "nope", 1.0)
         assert apply_tuning_preset(mut klog, "balanced")
         assert !apply_tuning_preset(mut klog, "nope")
         let log = klog.log.drain_text()
