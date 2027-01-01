@@ -30,15 +30,15 @@ fn has_yo(s: str) -> bool {
 
 fn apply_surface_case(original: str, lower_form: str) -> str {
     if original == lower_form {
-        return lower_form
+        return lower_form.clone()
     }
     if kb.text.lower(original) == original {
-        return lower_form
+        return lower_form.clone()
     }
     if kb.text.upper(original) == original {
-        return kb.text.upper(lower_form)
+        return kb.text.upper(lower_form.clone())
     }
-    kb.text.cap_first(lower_form)
+    kb.text.cap_first(lower_form.clone())
 }
 
 fn active_yo_form(d: Dict, key: str) -> i64 {
