@@ -77,9 +77,30 @@ priv fn emoji_lower_cp(c: u32) -> u32 {
     kb.text.lower_cp(c)
 }
 
+priv fn split_ascii_keywords(s: str) -> Vec<str> {
+    let kws: Vec<str> = Vec.with_capacity(8)
+    let b: [u8] = s
+    let n = b.len()
+    let i: u64 = 0
+    while i < n {
+        while i < n && (b[i] == 32u8 || b[i] == 9u8 || b[i] == 10u8 || b[i] == 13u8) {
+            i += 1
+        }
+        if i >= n {
+            break
+        }
+        let start = i
+        while i < n && !(b[i] == 32u8 || b[i] == 9u8 || b[i] == 10u8 || b[i] == 13u8) {
+            i += 1
+        }
+        kws.push(s[start..i].clone())
+    }
+    kws
+}
+
 /// Parse data/emoji_keywords.tsv: lines "emoji\tkeyword keyword ...".
 pub fn load_index(text: str) -> EmojiIndex {
-    let es: Vec<EmojiEntry> = []
+    let es: Vec<EmojiEntry> = Vec.with_capacity(text.count("\n") + 1)
     for line in text.lines_views() {
         if line.is_empty() {
             continue
@@ -87,23 +108,59 @@ pub fn load_index(text: str) -> EmojiIndex {
         let tab = line.find("\t") ?? line.len()
         let emoji = line[0..tab].clone()
         let rest: view str = if tab < line.len() { line[tab + 1..] } else { "" }
-        let low = std.text.with_capacity(rest.len())
-        let kws: Vec<str> = []
-        let cur = ""
-        for c in rest.chars() {
-            let lc = emoji_lower_cp(c)
-            std.text.push_scalar(mut low, lc)
-            if kb.text.is_ws_cp(lc) {
-                if !cur.is_empty() {
-                    kws.push(cur)
-                    cur = ""
-                }
-            } else {
-                std.text.push_scalar(mut cur, lc)
+        let rb: [u8] = rest
+        let rn = rb.len()
+        let ascii = true
+        let needs_lower = false
+        let bi: u64 = 0
+        while bi < rn {
+            if rb[bi] >= 0x80 {
+                ascii = false
+                break
             }
+            if rb[bi] >= 65 && rb[bi] <= 90 {
+                needs_lower = true
+            }
+            bi += 1
         }
-        if !cur.is_empty() {
-            kws.push(cur)
+        let low: str = if !ascii {
+            let out = std.text.with_capacity(rn)
+            for c in rest.chars() {
+                std.text.push_scalar(mut out, emoji_lower_cp(c))
+            }
+            out
+        } else if !needs_lower {
+            rest.clone()
+        } else {
+            let out = std.text.with_capacity(rn)
+            let ri: u64 = 0
+            let seg: u64 = 0
+            while ri < rn {
+                let b0 = rb[ri]
+                if b0 >= 65 && b0 <= 90 {
+                    if ri > seg {
+                        out.push(rest[seg..ri])
+                    }
+                    std.text.push_scalar(mut out, b0.to_u32() + 32u32)
+                    ri += 1
+                    seg = ri
+                } else {
+                    ri += 1
+                }
+            }
+            if seg < rn {
+                out.push(rest[seg..rn])
+            }
+            out
+        }
+        let kws: Vec<str> = if ascii {
+            split_ascii_keywords(low)
+        } else {
+            let out: Vec<str> = Vec.with_capacity(8)
+            for tok in kb.text.split_ws(low) {
+                out.push(tok)
+            }
+            out
         }
         es.push(EmojiEntry { emoji: emoji, keywords: kws, haystack: low })
     }
@@ -191,6 +248,17 @@ test "emoji keyword search ranks exact and prefix matches" {
     assert multi.len() == 1 && multi[0] == "❤️"
     let none = ix.search("zzzz", 3)
     assert none.len() == 0
+}
+
+test "emoji keyword loader handles mixed case and non-ASCII tokens" {
+    let ix = kb.emoji.load_index("😀\tHAPPY Smile face\n❤️\theart love red\n")
+    let upper = ix.search("HAPPY", 5)
+    assert upper.len() == 1 && upper[0] == "😀"
+    let smile = ix.search("smile", 5)
+    assert smile.len() == 1 && smile[0] == "😀"
+    let non = kb.emoji.load_index("❤️\tсердце love\n")
+    assert non.entries.len() == 1
+    assert non.search("сердце", 2).len() == 1
 }
 
 test "package emoji data loads from repository" {
