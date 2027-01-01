@@ -39,6 +39,25 @@ public final class VariantFinalReadiness {
     private VariantFinalReadiness() {
     }
 
+    /** A selected IME is logically enabled even if system list reading lags or fails. */
+    public static boolean effectiveEnabled(boolean detectedEnabled, boolean selected) {
+        return detectedEnabled || selected;
+    }
+
+    /** Matches Android IME ids in both "pkg/.Service" and "pkg/full.Service" forms. */
+    public static boolean matchesIme(String packageName, String serviceClassName, String id) {
+        if (packageName == null || serviceClassName == null || id == null) return false;
+        String value = id.trim();
+        int slash = value.indexOf('/');
+        if (slash <= 0 || slash >= value.length() - 1) return false;
+        String pkg = value.substring(0, slash);
+        if (!packageName.equals(pkg)) return false;
+        String service = value.substring(slash + 1);
+        if (service.startsWith(".")) service = pkg + service;
+        else if (service.indexOf('.') < 0) service = pkg + "." + service;
+        return serviceClassName.equals(service);
+    }
+
     public static State evaluate(boolean keyboardEnabled, boolean keyboardSelected,
             boolean testTyped, boolean engineFailed) {
         return new State(keyboardEnabled, keyboardSelected, testTyped, engineFailed);

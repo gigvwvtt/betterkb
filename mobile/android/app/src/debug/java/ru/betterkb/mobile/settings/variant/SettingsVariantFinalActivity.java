@@ -4,18 +4,24 @@ import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.app.Activity;
+import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
+import android.database.ContentObserver;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
+import android.media.AudioAttributes;
+import android.media.AudioFormat;
 import android.media.AudioManager;
+import android.media.AudioTrack;
 import android.media.ToneGenerator;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -32,6 +38,7 @@ import android.text.TextWatcher;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.StyleSpan;
 import android.text.style.StrikethroughSpan;
+import android.text.util.Linkify;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -40,7 +47,10 @@ import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.view.Window;
 import android.view.ViewTreeObserver;
+import android.view.WindowManager;
+import android.view.animation.DecelerateInterpolator;
 import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -68,12 +78,17 @@ import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.materialswitch.MaterialSwitch;
+import com.google.android.material.progressindicator.CircularProgressIndicator;
 import com.google.android.material.radiobutton.MaterialRadioButton;
 import com.google.android.material.slider.Slider;
 import com.google.android.material.tabs.TabLayout;
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
 
+import java.io.BufferedReader;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -85,7 +100,6 @@ import java.util.Set;
 
 import ru.betterkb.mobile.BetterKbService;
 import ru.betterkb.mobile.BuildConfig;
-import ru.betterkb.mobile.LicenseActivity;
 import ru.betterkb.mobile.R;
 import ru.betterkb.mobile.engine.DataProfile;
 import ru.betterkb.mobile.engine.Engine;
@@ -114,7 +128,7 @@ import ru.betterkb.mobile.ui.UiDialogs;
 public class SettingsVariantFinalActivity extends AppCompatActivity {
     private enum Screen {
         HOME, APPEARANCE, PREVIEW, TEXT, PRECISION, SOUND, LANGUAGE, GESTURES,
-        DICTIONARY, QUICK, HELP, ABOUT, DEVELOPER
+        DICTIONARY, QUICK, HELP, ABOUT, LICENSES, LICENSE_TEXT, DEVELOPER
     }
 
     private static final String UI_PREFS = "betterkb_ui";
@@ -124,11 +138,14 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
     private static final String STATE_DICT_TAB = "variant_final_dict_tab";
     private static final String STATE_DICT_QUERY = "variant_final_dict_query";
     private static final String STATE_HOME_TESTED = "variant_final_home_tested";
+    private static final String STATE_LICENSE_ASSET = "variant_final_license_asset";
+    private static final String STATE_LICENSE_TITLE = "variant_final_license_title";
     private static final long ANIM_FAST_MS = 160L;
     private static final long ANIM_PAGE_MS = 180L;
     private static final long ANIM_CARD_MS = 220L;
     private static final long ANIM_EXPAND_MS = 200L;
     private static final int SWIPE_TAB_DP = 56;
+    private static final String PREF_PALETTE_PREFIX = "variant_final_palette_";
 
     private SharedPreferences prefs;
     private Engine engine;
@@ -172,6 +189,34 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
     private boolean homeSelectedCheck;
     private boolean homeWarningShown;
     private TextView homeStep3Sub;
+    private TextView homeStep1Badge;
+    private TextView homeStep1Sub;
+    private TextView homeStep2Badge;
+    private TextView homeStep2Sub;
+    private ContentObserver imeObserver;
+    private FrameLayout blockingOverlay;
+    private boolean profileSwitching;
+    private DataProfile.Resolution lastProfileSwitchResolution;
+    private String lastProfileSwitchRequested = "";
+    private String lastProfileSwitchSummary;
+    private FrameLayout appearanceKeyboardFrame;
+    private ValueAnimator appearanceHeightAnimator;
+    private int appearanceKeyboardFrameHeight;
+    private AudioTrack activeTestBeep;
+    private ToneGenerator activeTestTone;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private View quickDropZone;
+    private String quickDraggingAction;
+    private boolean quickDropRequested;
+    private boolean quickDragTracking;
+    private float quickDragLastRawY;
+    private DictSwipeLayout dictSwipeHost;
+    private FrameLayout dictContentHost;
+    private int dictDragStartTab;
+    private float dictDragWidth;
+    private boolean dictDragging;
+    private String licenseAsset = "";
+    private String licenseTitle = "";
     private final Map<View, ValueAnimator> viewAnimators = new HashMap<>();
     private int dictScrollPosition = 0;
 
@@ -236,10 +281,12 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
             homeHasText = homeTestText != null && !homeTestText.trim().isEmpty();
             dictTab = savedInstanceState.getInt(STATE_DICT_TAB, 0);
             dictQuery = savedInstanceState.getString(STATE_DICT_QUERY, "");
+            licenseAsset = savedInstanceState.getString(STATE_LICENSE_ASSET, "");
+            licenseTitle = savedInstanceState.getString(STATE_LICENSE_TITLE, "");
         }
         if (backStack.isEmpty()) backStack.add(Screen.HOME);
 
-        palette = VariantFinalPalette.from(new Engine.Theme());
+        palette = paletteFromPrefs();
         ui = new VariantFinalUIKit(this, palette);
         root = new FrameLayout(this);
         root.setBackgroundColor(palette.bg);
@@ -249,6 +296,7 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
+                if (profileSwitching) return;
                 if (backStack.size() > 1) goBack();
                 else finish();
             }
@@ -305,6 +353,19 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        registerImeObserver();
+        refreshHomeReadinessFromSystem(false);
+    }
+
+    @Override
+    protected void onStop() {
+        unregisterImeObserver();
+        super.onStop();
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         if (firstResume) {
@@ -317,9 +378,13 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
                 if (ready != null && ready.isOpen()) {
                     engine = ready;
                     syncStoredTheme();
+                    render();
+                } else {
+                    refreshHomeReadinessFromSystem(true);
                 }
+            } else {
+                refreshHomeReadinessFromSystem(true);
             }
-            render();
         } else if (hasRendered && engineFailed) {
             render();
         }
@@ -334,8 +399,11 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        unregisterImeObserver();
         releaseKeyboard();
         cancelViewAnimators();
+        cancelAppearanceHeightAnimator();
+        releaseTestTone();
         if (activeSheet != null) {
             try {
                 activeSheet.dismiss();
@@ -344,17 +412,46 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
             activeSheet = null;
         }
         homeChecklistCard = null;
+        homeStep1Badge = null;
+        homeStep1Sub = null;
+        homeStep2Badge = null;
+        homeStep2Sub = null;
+        homeStep3Badge = null;
+        homeStep3Sub = null;
+        blockingOverlay = null;
+        quickDropZone = null;
         engine = null;
         super.onDestroy();
     }
 
     @Override
+    public boolean dispatchTouchEvent(MotionEvent ev) {
+        if (currentScreen() == Screen.QUICK && quickDraggingAction != null
+                && quickDropZone != null) {
+            int action = ev.getActionMasked();
+            if (action == MotionEvent.ACTION_MOVE) {
+                quickDragLastRawY = ev.getRawY();
+                quickDropRequested = isOverQuickDropZone(quickDragLastRawY);
+            } else if (action == MotionEvent.ACTION_UP) {
+                quickDragLastRawY = ev.getRawY();
+                quickDropRequested = isOverQuickDropZone(quickDragLastRawY);
+            } else if (action == MotionEvent.ACTION_CANCEL) {
+                quickDropRequested = false;
+            }
+        }
+        return super.dispatchTouchEvent(ev);
+    }
+
+    @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (!hasFocus || !hasRendered || engine == null || !engine.isOpen()) return;
-        if (currentScreen() != Screen.DICTIONARY || dictAdapter == null) return;
-        refreshDictionaryTabs();
-        refreshDictionaryAdapter(false);
+        if (!hasFocus || !hasRendered) return;
+        refreshHomeReadinessFromSystem(true);
+        if (engine == null || !engine.isOpen()) return;
+        if (currentScreen() == Screen.DICTIONARY && dictAdapter != null) {
+            refreshDictionaryTabs();
+            refreshDictionaryAdapter(false);
+        }
     }
 
     @Override
@@ -367,6 +464,8 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
         outState.putBoolean(STATE_HOME_TESTED, homeTested || homeHasText);
         outState.putInt(STATE_DICT_TAB, dictTab);
         outState.putString(STATE_DICT_QUERY, dictQuery);
+        outState.putString(STATE_LICENSE_ASSET, licenseAsset);
+        outState.putString(STATE_LICENSE_TITLE, licenseTitle);
     }
 
     private Screen currentScreen() {
@@ -525,11 +624,48 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
 
     private void refreshPalette() {
         Engine.Theme theme = engine != null && engine.isOpen() && engine.theme() != null
-                ? engine.theme() : new Engine.Theme();
-        palette = VariantFinalPalette.from(theme);
+                ? engine.theme() : null;
+        if (theme != null) cachePaletteTheme(theme);
+        palette = theme != null ? VariantFinalPalette.from(theme) : paletteFromPrefs();
         ui = new VariantFinalUIKit(this, palette);
         root.setBackgroundColor(palette.bg);
         applySystemBars();
+    }
+
+    private void cachePaletteTheme(Engine.Theme theme) {
+        if (theme == null || prefs == null) return;
+        prefs.edit()
+                .putBoolean(PREF_PALETTE_PREFIX + "cached", true)
+                .putBoolean(PREF_PALETTE_PREFIX + "dark", theme.dark)
+                .putBoolean(PREF_PALETTE_PREFIX + "companion_dark", theme.companionIsDark)
+                .putInt(PREF_PALETTE_PREFIX + "bg1", theme.bg1)
+                .putInt(PREF_PALETTE_PREFIX + "bg2", theme.bg2)
+                .putInt(PREF_PALETTE_PREFIX + "key_fg", theme.keyFg)
+                .putInt(PREF_PALETTE_PREFIX + "suggestion_fg", theme.suggestionFg)
+                .putInt(PREF_PALETTE_PREFIX + "action_bg", theme.actionBg)
+                .putInt(PREF_PALETTE_PREFIX + "action_fg", theme.actionFg)
+                .putInt(PREF_PALETTE_PREFIX + "button_bg", theme.buttonBg)
+                .putInt(PREF_PALETTE_PREFIX + "swipe", theme.swipe)
+                .apply();
+    }
+
+    private VariantFinalPalette paletteFromPrefs() {
+        if (prefs == null || !prefs.getBoolean(PREF_PALETTE_PREFIX + "cached", false)) {
+            return VariantFinalPalette.from(new Engine.Theme());
+        }
+        Engine.Theme theme = new Engine.Theme();
+        theme.dark = prefs.getBoolean(PREF_PALETTE_PREFIX + "dark", false);
+        theme.companionIsDark = prefs.getBoolean(PREF_PALETTE_PREFIX + "companion_dark", false);
+        theme.bg1 = prefs.getInt(PREF_PALETTE_PREFIX + "bg1", theme.bg1);
+        theme.bg2 = prefs.getInt(PREF_PALETTE_PREFIX + "bg2", theme.bg2);
+        theme.keyFg = prefs.getInt(PREF_PALETTE_PREFIX + "key_fg", theme.keyFg);
+        theme.suggestionFg = prefs.getInt(PREF_PALETTE_PREFIX + "suggestion_fg",
+                theme.suggestionFg);
+        theme.actionBg = prefs.getInt(PREF_PALETTE_PREFIX + "action_bg", theme.actionBg);
+        theme.actionFg = prefs.getInt(PREF_PALETTE_PREFIX + "action_fg", theme.actionFg);
+        theme.buttonBg = prefs.getInt(PREF_PALETTE_PREFIX + "button_bg", theme.buttonBg);
+        theme.swipe = prefs.getInt(PREF_PALETTE_PREFIX + "swipe", theme.swipe);
+        return VariantFinalPalette.from(theme);
     }
 
     private void applySystemBars() {
@@ -602,10 +738,83 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
     // ---------------------------------------------------------------------
 
     private void releaseKeyboard() {
+        cancelAppearanceHeightAnimator();
         if (keyboardView != null) {
             keyboardView.release();
             keyboardView = null;
         }
+    }
+
+    private void cancelAppearanceHeightAnimator() {
+        ValueAnimator old = appearanceHeightAnimator;
+        appearanceHeightAnimator = null;
+        if (old != null) old.cancel();
+    }
+
+    private int measureKeyboardHeight(KeyboardView view, int widthPx) {
+        if (view == null || widthPx <= 0) return dp(160f);
+        view.measure(View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        return Math.max(dp(88f), view.getMeasuredHeight());
+    }
+
+    private void updateAppearancePreviewHeight(boolean animate) {
+        final FrameLayout frame = appearanceKeyboardFrame;
+        final KeyboardView view = keyboardView;
+        if (frame == null || view == null) return;
+        int width = frame.getWidth();
+        if (width <= 0) {
+            width = Math.max(dp(200f), getResources().getDisplayMetrics().widthPixels
+                    - dp(32f) - dp(24f));
+        }
+        int target = measureKeyboardHeight(view, width);
+        ViewGroup.LayoutParams childLp = view.getLayoutParams();
+        if (childLp != null && childLp.height != target) {
+            childLp.height = target;
+            view.setLayoutParams(childLp);
+        }
+        ViewGroup.LayoutParams frameLp = frame.getLayoutParams();
+        if (frameLp == null) return;
+        int start = frame.getHeight() > 0
+                ? frame.getHeight()
+                : (appearanceKeyboardFrameHeight > 0 ? appearanceKeyboardFrameHeight
+                        : Math.max(dp(88f), target));
+        cancelAppearanceHeightAnimator();
+        if (!animate || start == target) {
+            appearanceKeyboardFrameHeight = target;
+            frameLp.height = target;
+            frame.setLayoutParams(frameLp);
+            return;
+        }
+        appearanceKeyboardFrameHeight = start;
+        final ValueAnimator animator = ValueAnimator.ofInt(start, target);
+        appearanceHeightAnimator = animator;
+        animator.setDuration(ANIM_CARD_MS);
+        animator.setInterpolator(new DecelerateInterpolator());
+        animator.addUpdateListener(a -> {
+            if (appearanceHeightAnimator != animator || appearanceKeyboardFrame != frame) return;
+            int h = (Integer) a.getAnimatedValue();
+            appearanceKeyboardFrameHeight = h;
+            ViewGroup.LayoutParams lp = frame.getLayoutParams();
+            if (lp != null) {
+                lp.height = h;
+                frame.setLayoutParams(lp);
+            }
+        });
+        animator.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator animation) {
+                if (appearanceHeightAnimator != animator) return;
+                appearanceHeightAnimator = null;
+                appearanceKeyboardFrameHeight = target;
+                if (appearanceKeyboardFrame != frame) return;
+                ViewGroup.LayoutParams lp = frame.getLayoutParams();
+                if (lp != null) {
+                    lp.height = target;
+                    frame.setLayoutParams(lp);
+                }
+            }
+        });
+        animator.start();
     }
 
     private void saveScroll() {
@@ -678,6 +887,7 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
         }
         releaseKeyboard();
         cancelViewAnimators();
+        cancelAppearanceHeightAnimator();
         root.removeAllViews();
         anchors.clear();
         toolbar = null;
@@ -694,9 +904,23 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
         homeWarningLine = null;
         homeWarningText = null;
         homeTestField = null;
+        homeStep1Badge = null;
+        homeStep1Sub = null;
+        homeStep2Badge = null;
+        homeStep2Sub = null;
         homeStep3Badge = null;
+        homeStep3Sub = null;
         homeChecklistCollapsed = false;
         homeChecklistAnimating = false;
+        appearanceKeyboardFrame = null;
+        appearanceKeyboardFrameHeight = 0;
+        quickDropZone = null;
+        quickDraggingAction = null;
+        quickDropRequested = false;
+        quickDragTracking = false;
+        dictSwipeHost = null;
+        dictContentHost = null;
+        dictDragging = false;
         dictTabs = null;
         dictRecycler = null;
         dictAdapter = null;
@@ -729,6 +953,7 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
         }
         root.addView(page, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        if (!engineFailed && screen == Screen.QUICK) attachQuickDropZone();
         if (animateIn) {
             page.animate().alpha(1f).translationX(0f)
                     .setDuration(pendingPaletteFade && navDirection == 0
@@ -740,6 +965,7 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
         hasRendered = true;
         pendingPaletteFade = false;
         navDirection = 0;
+        root.requestApplyInsets();
         final String anchorKey = pendingAnchor;
         pendingAnchor = null;
         if (scrollView != null && !engineFailed) restoreScrollBeforeDraw(scrollView, restore, anchorKey);
@@ -787,18 +1013,32 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
     private void showLoading() {
         releaseKeyboard();
         cancelViewAnimators();
+        cancelAppearanceHeightAnimator();
         root.removeAllViews();
         scrollView = null;
         content = null;
         renderedScreen = null;
-        palette = VariantFinalPalette.from(new Engine.Theme());
+        if (palette == null) palette = paletteFromPrefs();
         ui = new VariantFinalUIKit(this, palette);
         root.setBackgroundColor(palette.bg);
         applySystemBars();
         FrameLayout loading = new FrameLayout(this);
         loading.setBackgroundColor(palette.bg);
-        TextView text = ui.body(getString(R.string.variant_final_loading), 15f, palette.muted);
-        loading.addView(text, new FrameLayout.LayoutParams(
+        LinearLayout card = ui.column();
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
+        card.setPadding(dp(24f), dp(20f), dp(24f), dp(20f));
+        card.setBackground(ui.roundedStroke(palette.card, palette.line, 1f, 20f));
+        CircularProgressIndicator progress = new CircularProgressIndicator(this);
+        progress.setIndeterminate(true);
+        progress.setIndicatorColor(palette.accent);
+        progress.setTrackColor(palette.line);
+        LinearLayout.LayoutParams progressLp = new LinearLayout.LayoutParams(dp(34f), dp(34f));
+        progressLp.bottomMargin = dp(12f);
+        card.addView(progress, progressLp);
+        TextView text = ui.body(getString(R.string.variant_final_loading), 14f, palette.ink);
+        text.setGravity(Gravity.CENTER);
+        card.addView(text);
+        loading.addView(card, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.CENTER));
         loading.setAlpha(0f);
@@ -807,13 +1047,76 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
         loading.animate().alpha(1f).setDuration(ANIM_FAST_MS).start();
     }
 
+    private void showProfileSwitchOverlay(String requested) {
+        if (root == null) return;
+        dismissBlockingOverlay(false);
+        profileSwitching = true;
+        FrameLayout overlay = new FrameLayout(this);
+        overlay.setBackgroundColor(palette.withAlpha(palette.bg, 0xE8));
+        overlay.setClickable(true);
+        overlay.setFocusable(true);
+        overlay.setOnClickListener(v -> { });
+        MaterialCardView card = ui.card(palette.card, palette.line, 20f);
+        LinearLayout col = ui.column();
+        col.setGravity(Gravity.CENTER_HORIZONTAL);
+        col.setPadding(dp(22f), dp(18f), dp(22f), dp(18f));
+        CircularProgressIndicator progress = new CircularProgressIndicator(this);
+        progress.setIndeterminate(true);
+        progress.setIndicatorColor(palette.accent);
+        progress.setTrackColor(palette.line);
+        LinearLayout.LayoutParams progressLp = new LinearLayout.LayoutParams(dp(34f), dp(34f));
+        progressLp.bottomMargin = dp(10f);
+        col.addView(progress, progressLp);
+        TextView text = ui.body(getString(R.string.variant_final_profile_switching),
+                14f, palette.ink);
+        text.setGravity(Gravity.CENTER);
+        col.addView(text);
+        card.addView(col, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER);
+        cardLp.leftMargin = dp(28f);
+        cardLp.rightMargin = dp(28f);
+        overlay.addView(card, cardLp);
+        overlay.setAlpha(0f);
+        root.addView(overlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        overlay.animate().alpha(1f).setDuration(ANIM_FAST_MS).start();
+        blockingOverlay = overlay;
+    }
+
+    private void dismissBlockingOverlay(boolean animate) {
+        final FrameLayout overlay = blockingOverlay;
+        blockingOverlay = null;
+        if (overlay == null) return;
+        if (overlay.getParent() == null) return;
+        if (!animate) {
+            try {
+                ((ViewGroup) overlay.getParent()).removeView(overlay);
+            } catch (Throwable ignored) {
+            }
+            return;
+        }
+        overlay.animate().cancel();
+        overlay.animate().alpha(0f).setDuration(ANIM_FAST_MS)
+                .withEndAction(() -> {
+                    try {
+                        if (overlay.getParent() instanceof ViewGroup) {
+                            ((ViewGroup) overlay.getParent()).removeView(overlay);
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }).start();
+    }
+
     private LinearLayout buildEngineFailurePage() {
         LinearLayout page = newPage();
         MaterialToolbar bar = ui.toolbar(getString(R.string.variant_final_home_title), null,
                 false, null);
         this.toolbar = bar;
         page.addView(bar, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(64f)));
         NestedScrollView scroll = new NestedScrollView(this);
         scroll.setFillViewport(true);
         scroll.setBackgroundColor(palette.bg);
@@ -871,12 +1174,16 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
         col.setPadding(dp(16f), dp(14f), dp(16f), dp(14f));
         col.addView(ui.heading(getString(R.string.variant_final_home_checklist_title), 18f,
                 palette.ink));
-        addFinalStep(col, 1, getString(R.string.variant_final_step_enable),
+        final TextView[] step1SubRef = new TextView[1];
+        homeStep1Badge = addFinalStep(col, 1, getString(R.string.variant_final_step_enable),
                 getString(R.string.variant_final_step_enable_sub), enabled,
-                v -> openImeSettings(), null);
-        addFinalStep(col, 2, getString(R.string.variant_final_step_pick),
+                v -> openImeSettings(), step1SubRef);
+        homeStep1Sub = step1SubRef[0];
+        final TextView[] step2SubRef = new TextView[1];
+        homeStep2Badge = addFinalStep(col, 2, getString(R.string.variant_final_step_pick),
                 getString(R.string.variant_final_step_pick_sub), selected,
-                v -> showPicker(), null);
+                v -> showPicker(), step2SubRef);
+        homeStep2Sub = step2SubRef[0];
         final TextView[] step3SubRef = new TextView[1];
         homeStep3Badge = addFinalStep(col, 3, getString(R.string.variant_final_step_check),
                 getString(R.string.variant_final_step_check_sub), homeHasText,
@@ -887,25 +1194,15 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
                     }
                 }, step3SubRef);
         homeStep3Sub = step3SubRef[0];
-        TextView testLabel = ui.label(getString(R.string.variant_final_home_test_hint), 11.5f,
-                palette.muted);
-        LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        labelLp.topMargin = dp(6f);
-        labelLp.bottomMargin = dp(4f);
-        col.addView(testLabel, labelLp);
-        TextInputLayout testLayout = ui.input("",
-                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
-                        | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT,
-                EditorInfo.IME_ACTION_NONE, false);
-        testLayout.setHintEnabled(false);
+        TextInputLayout testLayout = ui.input(getString(R.string.variant_final_home_test_hint),
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT,
+                EditorInfo.IME_ACTION_DONE, false);
         final EditText testField = testLayout.getEditText();
         if (testField != null) {
-            testField.setMinLines(2);
-            testField.setMaxLines(3);
-            testField.setSingleLine(false);
-            testField.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f);
-            testField.setGravity(Gravity.TOP | Gravity.START);
+            testField.setSingleLine(true);
+            testField.setMaxLines(1);
+            testField.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+            testField.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
             testField.setText(homeTestText);
             testField.setSelection(testField.getText().length());
             homeTestField = testField;
@@ -924,7 +1221,10 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
                 }
             });
         }
-        col.addView(testLayout);
+        LinearLayout.LayoutParams testLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        testLp.topMargin = dp(6f);
+        col.addView(testLayout, testLp);
         card.addView(col, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         inner.addView(card, new LinearLayout.LayoutParams(
@@ -962,6 +1262,8 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
             case QUICK: return buildQuick();
             case HELP: return buildHelp();
             case ABOUT: return buildAbout();
+            case LICENSES: return buildLicenses();
+            case LICENSE_TEXT: return buildLicenseText();
             case DEVELOPER: return buildDeveloper();
             case HOME:
             default:
@@ -983,7 +1285,7 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
                 subtitleRes == 0 ? null : getString(subtitleRes), true, v -> goBack());
         this.toolbar = bar;
         page.addView(bar, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(64f)));
         NestedScrollView scroll = new NestedScrollView(this);
         scroll.setFillViewport(true);
         scroll.setBackgroundColor(palette.bg);
@@ -1063,13 +1365,14 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
                 false, null);
         this.toolbar = bar;
         page.addView(bar, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(64f)));
 
         final TextInputLayout searchLayout = ui.input(
                 getString(R.string.variant_final_search_hint), InputType.TYPE_CLASS_TEXT,
                 EditorInfo.IME_ACTION_SEARCH, true);
         searchLayout.setStartIconDrawable(R.drawable.variant_final_ic_search);
         searchLayout.setStartIconTintList(ColorStateList.valueOf(palette.muted));
+        ui.applyInputPadding(searchLayout, true, true);
         LinearLayout.LayoutParams searchLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         searchLp.leftMargin = dp(16f);
@@ -1201,12 +1504,16 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
         }
         col.addView(head);
 
-        addFinalStep(col, 1, getString(R.string.variant_final_step_enable),
+        final TextView[] step1SubRef = new TextView[1];
+        homeStep1Badge = addFinalStep(col, 1, getString(R.string.variant_final_step_enable),
                 getString(R.string.variant_final_step_enable_sub), enabled,
-                v -> openImeSettings(), null);
-        addFinalStep(col, 2, getString(R.string.variant_final_step_pick),
+                v -> openImeSettings(), step1SubRef);
+        homeStep1Sub = step1SubRef[0];
+        final TextView[] step2SubRef = new TextView[1];
+        homeStep2Badge = addFinalStep(col, 2, getString(R.string.variant_final_step_pick),
                 getString(R.string.variant_final_step_pick_sub), selected,
-                v -> showPicker(), null);
+                v -> showPicker(), step2SubRef);
+        homeStep2Sub = step2SubRef[0];
         final TextView[] step3SubRef = new TextView[1];
         homeStep3Badge = addFinalStep(col, 3, getString(R.string.variant_final_step_check),
                 getString(R.string.variant_final_step_check_sub), homeHasText,
@@ -1218,27 +1525,16 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
                 }, step3SubRef);
         homeStep3Sub = step3SubRef[0];
 
-        TextView testLabel = ui.label(getString(R.string.variant_final_home_test_hint), 11.5f,
-                palette.muted);
-        LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        labelLp.topMargin = dp(6f);
-        labelLp.bottomMargin = dp(4f);
-        col.addView(testLabel, labelLp);
-
-        final TextInputLayout testLayout = ui.input("",
-                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
-                        | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT,
-                EditorInfo.IME_ACTION_NONE, false);
-        testLayout.setHintEnabled(false);
-        testLayout.setBoxBackgroundMode(TextInputLayout.BOX_BACKGROUND_OUTLINE);
+        final TextInputLayout testLayout = ui.input(
+                getString(R.string.variant_final_home_test_hint),
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT,
+                EditorInfo.IME_ACTION_DONE, false);
         final EditText testField = testLayout.getEditText();
         if (testField != null) {
-            testField.setMinLines(2);
-            testField.setMaxLines(3);
-            testField.setSingleLine(false);
-            testField.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f);
-            testField.setGravity(Gravity.TOP | Gravity.START);
+            testField.setSingleLine(true);
+            testField.setMaxLines(1);
+            testField.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+            testField.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
             testField.setText(homeTestText);
             testField.setSelection(testField.getText().length());
             homeTestField = testField;
@@ -1265,7 +1561,10 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
                 }
             });
         }
-        col.addView(testLayout);
+        LinearLayout.LayoutParams testLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        testLp.topMargin = dp(6f);
+        col.addView(testLayout, testLp);
         checkCard.addView(col, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
@@ -1523,6 +1822,7 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
         parent.addView(lookTile, lookLp);
 
         LinearLayout tileRow = ui.row();
+        tileRow.setBaselineAligned(false);
         LinearLayout.LayoutParams tileRowLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tileRowLp.topMargin = dp(10f);
@@ -1546,7 +1846,7 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
         typingTile.addView(typingTitle, typingTitleLp);
         TextView sample = ui.body(
                 getString(R.string.variant_final_home_tile_typing_sample), 11.5f, typingMuted);
-        sample.setMaxLines(2);
+        sample.setMaxLines(3);
         sample.setLineSpacing(0f, 1.15f);
         sample.setPadding(dp(8f), dp(7f), dp(8f), dp(7f));
         sample.setBackground(ui.roundedStroke(palette.card, typingBorder, 1f, 12f));
@@ -1561,8 +1861,19 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         profileLp.topMargin = dp(8f);
         typingTile.addView(profileLine, profileLp);
-        TextView typingGo = ui.text(getString(R.string.variant_final_home_tile_typing_go) + " →",
+        LinearLayout typingGo = ui.row();
+        typingGo.setGravity(Gravity.CENTER_VERTICAL);
+        TextView typingGoText = ui.text(getString(R.string.variant_final_home_tile_typing_go),
                 11.5f, typingInk, ui.bold());
+        typingGoText.setMaxLines(2);
+        typingGoText.setLineSpacing(0f, 1.05f);
+        typingGo.addView(typingGoText, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView typingArrow = ui.heading("→", 12.5f, typingInk);
+        LinearLayout.LayoutParams typingArrowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        typingArrowLp.leftMargin = dp(5f);
+        typingGo.addView(typingArrow, typingArrowLp);
         LinearLayout.LayoutParams typingGoLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         typingGoLp.topMargin = dp(10f);
@@ -1570,7 +1881,7 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
         typingTile.setContentDescription(getString(R.string.variant_final_home_tile_typing_title)
                 + ", " + typingSummary());
         LinearLayout.LayoutParams leftTileLp = new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                ViewGroup.LayoutParams.MATCH_PARENT, 1f);
         leftTileLp.rightMargin = dp(5f);
         tileRow.addView(typingTile, leftTileLp);
 
@@ -1625,8 +1936,19 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         soundSummaryLp.topMargin = dp(8f);
         soundTile.addView(soundSummaryView, soundSummaryLp);
-        TextView soundGo = ui.text(getString(R.string.variant_final_home_tile_sound_go) + " →",
+        LinearLayout soundGo = ui.row();
+        soundGo.setGravity(Gravity.CENTER_VERTICAL);
+        TextView soundGoText = ui.text(getString(R.string.variant_final_home_tile_sound_go),
                 11.5f, soundInk, ui.bold());
+        soundGoText.setMaxLines(2);
+        soundGoText.setLineSpacing(0f, 1.05f);
+        soundGo.addView(soundGoText, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView soundArrow = ui.heading("→", 12.5f, soundInk);
+        LinearLayout.LayoutParams soundArrowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        soundArrowLp.leftMargin = dp(5f);
+        soundGo.addView(soundArrow, soundArrowLp);
         LinearLayout.LayoutParams soundGoLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         soundGoLp.topMargin = dp(10f);
@@ -1634,7 +1956,7 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
         soundTile.setContentDescription(getString(R.string.variant_final_home_tile_sound_title)
                 + ", " + soundSummary);
         LinearLayout.LayoutParams rightTileLp = new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                ViewGroup.LayoutParams.MATCH_PARENT, 1f);
         rightTileLp.leftMargin = dp(5f);
         tileRow.addView(soundTile, rightTileLp);
     }
@@ -1992,32 +2314,127 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
         } catch (Exception ex) {
             showPicker();
         }
+        refreshHomeReadinessLater();
     }
 
     private void showPicker() {
         trace("ime.picker", "");
         InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
         if (imm != null) imm.showInputMethodPicker();
+        refreshHomeReadinessLater();
     }
 
-    private boolean isBetterKbEnabled() {
+    private void refreshHomeReadinessLater() {
+        if (root == null) return;
+        root.postDelayed(() -> refreshHomeReadinessFromSystem(true), 450L);
+    }
+
+    private boolean isOurImeInfo(InputMethodInfo info) {
+        if (info == null) return false;
+        String pkg = getPackageName();
+        if (!pkg.equals(info.getPackageName())) return false;
+        String serviceClass = BetterKbService.class.getName();
+        String service = info.getServiceName();
+        if (serviceClass.equals(service)) return true;
+        if (service != null && !service.isEmpty()
+                && VariantFinalReadiness.matchesIme(pkg, serviceClass, pkg + "/" + service)) {
+            return true;
+        }
+        return VariantFinalReadiness.matchesIme(pkg, serviceClass, info.getId());
+    }
+
+    private boolean detectBetterKbEnabled() {
+        String pkg = getPackageName();
+        String serviceClass = BetterKbService.class.getName();
+        try {
+            InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                List<InputMethodInfo> installed = imm.getEnabledInputMethodList();
+                if (installed != null) {
+                    for (InputMethodInfo info : installed) {
+                        if (isOurImeInfo(info)) return true;
+                    }
+                }
+            }
+        } catch (Exception ex) {
+            trace("ime.enabled_list_failed", "reason=exception");
+        }
         try {
             String enabled = Settings.Secure.getString(getContentResolver(),
                     Settings.Secure.ENABLED_INPUT_METHODS);
-            return enabled != null && enabled.contains(getPackageName());
+            if (enabled != null) {
+                for (String id : enabled.split(":")) {
+                    if (VariantFinalReadiness.matchesIme(pkg, serviceClass, id)) return true;
+                }
+            }
         } catch (Exception ex) {
-            return false;
+            trace("ime.enabled_secure_failed", "reason=exception");
         }
+        return false;
+    }
+
+    private boolean isBetterKbEnabled() {
+        return VariantFinalReadiness.effectiveEnabled(
+                detectBetterKbEnabled(), isBetterKbCurrent());
     }
 
     private boolean isBetterKbCurrent() {
         try {
             String current = Settings.Secure.getString(getContentResolver(),
                     Settings.Secure.DEFAULT_INPUT_METHOD);
-            return current != null && current.contains(getPackageName());
+            return VariantFinalReadiness.matchesIme(getPackageName(),
+                    BetterKbService.class.getName(), current);
         } catch (Exception ex) {
+            trace("ime.current_failed", "reason=exception");
             return false;
         }
+    }
+
+    private void registerImeObserver() {
+        if (imeObserver != null) return;
+        imeObserver = new ContentObserver(new Handler(Looper.getMainLooper())) {
+            @Override
+            public void onChange(boolean selfChange) {
+                refreshHomeReadinessFromSystem(true);
+            }
+        };
+        try {
+            ContentResolver resolver = getContentResolver();
+            resolver.registerContentObserver(
+                    Settings.Secure.getUriFor(Settings.Secure.ENABLED_INPUT_METHODS),
+                    false, imeObserver);
+            resolver.registerContentObserver(
+                    Settings.Secure.getUriFor(Settings.Secure.DEFAULT_INPUT_METHOD),
+                    false, imeObserver);
+        } catch (Exception ex) {
+            imeObserver = null;
+            trace("ime.observer_failed", "reason=exception");
+        }
+    }
+
+    private void unregisterImeObserver() {
+        if (imeObserver == null) return;
+        try {
+            getContentResolver().unregisterContentObserver(imeObserver);
+        } catch (Exception ignored) {
+        }
+        imeObserver = null;
+    }
+
+    private void refreshHomeReadinessFromSystem(boolean animate) {
+        if (isFinishing() || isDestroyed()) return;
+        if (!hasRendered || profileSwitching || currentScreen() != Screen.HOME) return;
+        if (homeChecklistCard == null) return;
+        boolean selected = isBetterKbCurrent();
+        boolean enabled = isBetterKbEnabled();
+        boolean changed = enabled != homeEnabledCheck || selected != homeSelectedCheck;
+        if (!changed) return;
+        homeEnabledCheck = enabled;
+        homeSelectedCheck = selected;
+        styleStepBadge(homeStep1Badge, 1, enabled);
+        styleStepBadge(homeStep2Badge, 2, selected);
+        if (!engineFailed) updateHomeReadiness(animate);
+        trace("ime.readiness", "enabled=" + enabled + " selected=" + selected);
     }
 
     // ---------------------------------------------------------------------
@@ -2874,6 +3291,7 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
             View sheet = dialog.findViewById(
                     com.google.android.material.R.id.design_bottom_sheet);
             if (sheet != null) sheet.setBackgroundColor(Color.TRANSPARENT);
+            VariantFinalUIKit.styleBottomSheetWindow(dialog, palette);
         });
         dialog.setOnDismissListener(d -> {
             if (activeSheet == dialog) activeSheet = null;
@@ -2991,7 +3409,7 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
                 null, true, v -> goBack());
         this.toolbar = toolbar;
         page.addView(toolbar, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(64f)));
 
         LinearLayout previewHost = ui.column();
         previewHost.setPadding(dp(16f), dp(2f), dp(16f), dp(8f));
@@ -3070,12 +3488,12 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
         updateAppearanceBubble(engine.text());
 
         int screenWidth = getResources().getDisplayMetrics().widthPixels;
-        int stageWidth = Math.max(dp(240f), screenWidth - dp(56f));
-        int slotPx = Math.round(dp(30f) + 416f * (stageWidth / 1000f)
-                * KeyboardSize.factor("XXL") + dp(14f));
-        FrameLayout keyboardFrame = new FrameLayout(this);
+        int frameWidth = Math.max(dp(200f), screenWidth - dp(32f) - dp(24f));
+        final FrameLayout keyboardFrame = new FrameLayout(this);
+        appearanceKeyboardFrame = keyboardFrame;
         keyboardFrame.setBackground(ui.roundedStroke(surface, palette.line, 1f, 18f));
         keyboardFrame.setClipToOutline(true);
+        keyboardFrame.setClipChildren(true);
         keyboardView = new KeyboardView(this);
         keyboardView.setLayoutParams(new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -3086,13 +3504,26 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
             }
         });
         keyboardFrame.addView(keyboardView);
+        keyboardView.start();
+        int initialHeight = measureKeyboardHeight(keyboardView, frameWidth);
+        appearanceKeyboardFrameHeight = initialHeight;
+        ViewGroup.LayoutParams kbLp = keyboardView.getLayoutParams();
+        kbLp.height = initialHeight;
+        keyboardView.setLayoutParams(kbLp);
         LinearLayout.LayoutParams frameLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, slotPx);
+                ViewGroup.LayoutParams.MATCH_PARENT, initialHeight);
         frameLp.topMargin = dp(8f);
         col.addView(keyboardFrame, frameLp);
         previewCard.addView(col, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         host.addView(previewCard);
+        keyboardFrame.post(() -> {
+            if (appearanceKeyboardFrame != keyboardFrame) return;
+            int actualWidth = keyboardFrame.getWidth();
+            if (actualWidth > 0 && Math.abs(actualWidth - frameWidth) > 1) {
+                updateAppearancePreviewHeight(false);
+            }
+        });
 
         LinearLayout selectedRow = ui.row();
         LinearLayout.LayoutParams selectedLp = new LinearLayout.LayoutParams(
@@ -3130,7 +3561,6 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
         selectedTexts.addView(captionView);
         host.addView(selectedRow, selectedLp);
 
-        keyboardView.start();
         updateAppearanceBubble(engine.text());
     }
 
@@ -3242,6 +3672,7 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
             if (keyboardView != null) {
                 keyboardView.setKeyboardSize(key);
                 keyboardView.requestLayout();
+                updateAppearancePreviewHeight(true);
             } else {
                 prefs.edit().putString("keyboard_size", key).apply();
             }
@@ -3806,7 +4237,136 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
         return page;
     }
 
+    private void releaseTestTone() {
+        AudioTrack track = activeTestBeep;
+        activeTestBeep = null;
+        if (track != null) {
+            try {
+                if (track.getPlayState() == AudioTrack.PLAYSTATE_PLAYING) track.stop();
+            } catch (Throwable ignored) {
+            }
+            try {
+                track.release();
+            } catch (Throwable ignored) {
+            }
+        }
+        ToneGenerator tone = activeTestTone;
+        activeTestTone = null;
+        if (tone != null) {
+            try {
+                tone.release();
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private boolean playPcmBeep(int volume) {
+        releaseTestTone();
+        final int sampleRate = 44100;
+        final int durationMs = 140;
+        int count = sampleRate * durationMs / 1000;
+        short[] pcm = new short[count];
+        double amplitude = 0.58;
+        int fadeIn = 180;
+        int fadeOut = 1200;
+        for (int i = 0; i < count; i++) {
+            double envelope = Math.min(1.0, Math.min(i / (double) fadeIn,
+                    (count - 1 - i) / (double) fadeOut));
+            double wave = Math.sin(2.0 * Math.PI * 880.0 * i / sampleRate);
+            pcm[i] = (short) (wave * amplitude * envelope * Short.MAX_VALUE);
+        }
+        AudioTrack track = null;
+        try {
+            AudioAttributes attrs = new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build();
+            AudioFormat format = new AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(sampleRate)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build();
+            track = new AudioTrack.Builder()
+                    .setAudioAttributes(attrs)
+                    .setAudioFormat(format)
+                    .setBufferSizeInBytes(pcm.length * 2)
+                    .setTransferMode(AudioTrack.MODE_STATIC)
+                    .build();
+            if (track.getState() != AudioTrack.STATE_INITIALIZED) {
+                trace("sound.test.audio_track", "reason=not_initialized");
+                track.release();
+                return false;
+            }
+            int written = track.write(pcm, 0, pcm.length);
+            if (written <= 0) {
+                trace("sound.test.audio_track", "reason=write_failed written=" + written);
+                track.release();
+                return false;
+            }
+            track.setVolume(Math.max(0.08f, Math.min(1f, volume / 100f)));
+            track.play();
+            final AudioTrack active = track;
+            activeTestBeep = active;
+            mainHandler.postDelayed(() -> {
+                if (activeTestBeep == active) {
+                    activeTestBeep = null;
+                    try {
+                        active.stop();
+                    } catch (Throwable ignored) {
+                    }
+                    try {
+                        active.release();
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }, durationMs + 180L);
+            trace("sound.test.audio_track", "ok=true volume=" + volume);
+            return true;
+        } catch (Throwable ex) {
+            trace("sound.test.audio_track", "reason=exception");
+            if (track != null) {
+                try {
+                    track.release();
+                } catch (Throwable ignored) {
+                }
+            }
+            return false;
+        }
+    }
+
+    private boolean playToneFallback(int volume) {
+        ToneGenerator tone = null;
+        try {
+            tone = new ToneGenerator(AudioManager.STREAM_MUSIC,
+                    Math.max(20, Math.min(100, volume)));
+            tone.startTone(ToneGenerator.TONE_PROP_BEEP, 140);
+            final ToneGenerator active = tone;
+            activeTestTone = active;
+            mainHandler.postDelayed(() -> {
+                if (activeTestTone == active) {
+                    activeTestTone = null;
+                    try {
+                        active.release();
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }, 320L);
+            trace("sound.test.tone", "ok=true volume=" + volume);
+            return true;
+        } catch (Throwable ex) {
+            trace("sound.test.tone", "reason=exception");
+            if (tone != null) {
+                try {
+                    tone.release();
+                } catch (Throwable ignored) {
+                }
+            }
+            return false;
+        }
+    }
+
     private void runFeedbackTest(TextView resultView) {
+        if (resultView == null) return;
         boolean soundOn = prefs.getBoolean("sound", true);
         boolean vibrateOn = prefs.getBoolean("vibrate", true);
         int volume = Math.max(0, Math.min(100, prefs.getInt("sound_volume", 60)));
@@ -3814,59 +4374,57 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
                 HapticSettings.DEFAULT_DURATION_MS));
         if (!soundOn && !vibrateOn) {
             resultView.setText(R.string.variant_final_sound_test_off);
+            resultView.setTextColor(palette.muted);
             toast(getString(R.string.variant_final_sound_test_off));
+            trace("sound.test", "result=off sound_on=false vibrate_on=false reason=toggles_off");
             return;
         }
-        String soundStatus = soundOn
-                ? getString(R.string.variant_final_sound_test_sound_on, volume)
-                : getString(R.string.variant_final_sound_test_sound_off);
-        String vibStatus = vibrateOn
-                ? getString(R.string.variant_final_sound_test_vib_on, ms)
-                : getString(R.string.variant_final_sound_test_vib_off);
-        boolean soundPlayed = false;
-        boolean toneStarted = false;
+        String soundStatus = getString(R.string.variant_final_sound_test_sound_off);
+        String soundReason = "disabled";
+        boolean soundStarted = false;
+        int streamVolume = -1;
         if (soundOn) {
             prefs.edit().putInt("sound_volume", volume).apply();
             AudioManager audio = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
-            if (audio != null) {
-                try {
-                    audio.loadSoundEffects();
-                } catch (Exception ignored) {
-                }
-                try {
-                    audio.playSoundEffect(AudioManager.FX_KEYPRESS_STANDARD, volume / 100f);
-                    soundPlayed = true;
-                } catch (Exception ex) {
-                    trace("sound.test.sound_failed", "reason=exception");
-                }
-            }
-            if (volume > 0) {
-                try {
-                    ToneGenerator tone = new ToneGenerator(AudioManager.STREAM_MUSIC,
-                            Math.max(20, Math.min(100, volume)));
-                    tone.startTone(ToneGenerator.TONE_PROP_BEEP, 80);
-                    toneStarted = true;
-                    new Handler(Looper.getMainLooper()).postDelayed(tone::release, 240L);
-                } catch (Exception ex) {
-                    trace("sound.test.tone_failed", "reason=exception");
+            if (audio != null) streamVolume = audio.getStreamVolume(AudioManager.STREAM_MUSIC);
+            if (volume <= 0) {
+                soundStatus = getString(R.string.variant_final_sound_test_sound_on, 0);
+                soundReason = "volume_zero";
+            } else {
+                boolean started = playPcmBeep(volume);
+                if (!started) started = playToneFallback(volume);
+                if (started) {
+                    soundStarted = true;
+                    soundReason = streamVolume == 0 ? "stream_muted" : "played";
+                    soundStatus = streamVolume == 0
+                            ? getString(R.string.variant_final_sound_test_sound_muted, volume)
+                            : getString(R.string.variant_final_sound_test_sound_on, volume);
+                } else {
+                    soundReason = "failed";
+                    soundStatus = getString(R.string.variant_final_sound_test_sound_failed);
                 }
             }
         }
+        String vibStatus = getString(R.string.variant_final_sound_test_vib_off);
         boolean vibrated = false;
+        int vibrateMs = 0;
         if (vibrateOn) {
-            vibrated = vibrateNow(flag("flag_haptic_ticks") ? ms : 15);
-            if (!vibrated) {
+            vibrateMs = flag("flag_haptic_ticks") ? Math.max(15, ms) : Math.max(35, ms);
+            vibrated = vibrateNow(vibrateMs);
+            if (vibrated) {
+                vibStatus = getString(R.string.variant_final_sound_test_vib_on, vibrateMs);
+            } else {
                 vibStatus = getString(R.string.variant_final_sound_test_vib_failed);
             }
         }
         String result = getString(R.string.variant_final_sound_test_result, soundStatus, vibStatus);
         resultView.setText(result);
-        resultView.setTextColor(soundPlayed || toneStarted || vibrated ? palette.ink
-                : palette.muted);
+        resultView.setTextColor(soundStarted || vibrated ? palette.ink : palette.muted);
         toast(getString(R.string.variant_final_sound_test_toast, soundStatus, vibStatus));
-        trace("sound.test", "sound=" + soundOn + " vibrate=" + vibrateOn + " ms=" + ms
-                + " volume=" + volume + " sound_played=" + soundPlayed
-                + " tone=" + toneStarted + " vibrated=" + vibrated);
+        trace("sound.test", "sound_on=" + soundOn + " vibrate_on=" + vibrateOn
+                + " ms=" + ms + " volume=" + volume + " stream_volume=" + streamVolume
+                + " sound_started=" + soundStarted + " sound_reason=" + soundReason
+                + " vibrated=" + vibrated + " vibrate_ms=" + vibrateMs);
     }
 
     private boolean vibrateNow(int ms) {
@@ -4200,22 +4758,23 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
                 null, true, v -> goBack());
         this.toolbar = bar;
         page.addView(bar, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(64f)));
 
         LinearLayout body = ui.column();
-        body.setPadding(dp(16f), dp(4f), dp(16f), dp(10f));
+        body.setPadding(dp(16f), dp(8f), dp(16f), dp(10f));
         LinearLayout.LayoutParams bodyLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
         page.addView(body, bodyLp);
 
         LinearLayout searchRow = ui.row();
-        searchRow.setGravity(Gravity.BOTTOM);
+        searchRow.setGravity(Gravity.CENTER_VERTICAL);
         final TextInputLayout searchLayout = ui.input(
                 getString(R.string.variant_final_dict_search_hint),
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
                 EditorInfo.IME_ACTION_DONE, true);
         searchLayout.setStartIconDrawable(R.drawable.variant_final_ic_search);
         searchLayout.setStartIconTintList(ColorStateList.valueOf(palette.muted));
+        ui.applyInputPadding(searchLayout, true, true);
         dictSearchEdit = (TextInputEditText) searchLayout.getEditText();
         searchRow.addView(searchLayout, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -4225,9 +4784,8 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
         addButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         addButton.setPadding(dp(12f), dp(8f), dp(12f), dp(8f));
         LinearLayout.LayoutParams addLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(48f));
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(52f));
         addLp.leftMargin = dp(8f);
-        addLp.bottomMargin = dp(6f);
         searchRow.addView(addButton, addLp);
         body.addView(searchRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -4305,18 +4863,19 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
         headLp.bottomMargin = dp(4f);
         body.addView(dictHeaderView, headLp);
 
-        FrameLayout listArea = new FrameLayout(this);
-        listArea.setBackground(ui.roundedStroke(palette.card, palette.line, 1f, 18f));
-        listArea.setClipToOutline(true);
-        listArea.setOutlineProvider(android.view.ViewOutlineProvider.BACKGROUND);
+        dictSwipeHost = new DictSwipeLayout(this);
+        dictSwipeHost.setBackground(ui.roundedStroke(palette.card, palette.line, 1f, 18f));
+        dictSwipeHost.setClipToOutline(true);
+        dictSwipeHost.setOutlineProvider(android.view.ViewOutlineProvider.BACKGROUND);
+        dictSwipeHost.setClipChildren(true);
+        dictContentHost = new FrameLayout(this);
         dictRecycler = new RecyclerView(this);
         dictRecycler.setLayoutManager(new LinearLayoutManager(this));
         dictRecycler.setClipToPadding(false);
         dictRecycler.setPadding(0, dp(2f), 0, dp(2f));
         dictAdapter = new DictionaryAdapter();
         dictRecycler.setAdapter(dictAdapter);
-        attachDictionarySwipe();
-        listArea.addView(dictRecycler, new FrameLayout.LayoutParams(
+        dictContentHost.addView(dictRecycler, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         dictEmptyContainer = ui.column();
@@ -4334,12 +4893,14 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
         emptyAddLp.topMargin = dp(10f);
         dictEmptyContainer.addView(dictEmptyAdd, emptyAddLp);
         dictEmptyContainer.setVisibility(View.GONE);
-        listArea.addView(dictEmptyContainer, new FrameLayout.LayoutParams(
+        dictContentHost.addView(dictEmptyContainer, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.CENTER));
+        dictSwipeHost.addView(dictContentHost, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         LinearLayout.LayoutParams listLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        body.addView(listArea, listLp);
+        body.addView(dictSwipeHost, listLp);
 
         MaterialButton transfer = ui.button(getString(R.string.variant_final_dict_open_full),
                 VariantFinalUIKit.BUTTON_OUTLINED);
@@ -4373,58 +4934,173 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
         return page;
     }
 
-    private void attachDictionarySwipe() {
-        if (dictRecycler == null) return;
-        dictRecycler.addOnItemTouchListener(new RecyclerView.OnItemTouchListener() {
-            float downX;
-            float downY;
-            boolean tracking;
+    private final class DictSwipeLayout extends FrameLayout {
+        private float downX;
+        private float downY;
+        private boolean tracking;
+        private int pointerId = -1;
 
-            @Override
-            public boolean onInterceptTouchEvent(@NonNull RecyclerView rv, @NonNull MotionEvent e) {
-                int action = e.getActionMasked();
-                if (action == MotionEvent.ACTION_DOWN) {
-                    downX = e.getX();
-                    downY = e.getY();
-                    tracking = true;
-                } else if (action == MotionEvent.ACTION_UP && tracking) {
-                    tracking = false;
-                    float dx = e.getX() - downX;
-                    float dy = e.getY() - downY;
-                    if (Math.abs(dx) > dp(SWIPE_TAB_DP) && Math.abs(dx) > Math.abs(dy) * 1.5f) {
-                        int next = dictTab + (dx < 0 ? 1 : -1);
-                        if (next >= 0 && next <= 2) selectDictTab(next);
-                    }
-                } else if (action == MotionEvent.ACTION_CANCEL) {
-                    tracking = false;
-                }
+        DictSwipeLayout(Context context) {
+            super(context);
+        }
+
+        @Override
+        public boolean onInterceptTouchEvent(MotionEvent e) {
+            int action = e.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                downX = e.getX();
+                downY = e.getY();
+                tracking = true;
+                pointerId = e.getPointerId(0);
                 return false;
             }
-
-            @Override
-            public void onTouchEvent(@NonNull RecyclerView rv, @NonNull MotionEvent e) {
+            if (action == MotionEvent.ACTION_MOVE && tracking) {
+                int idx = e.findPointerIndex(pointerId);
+                if (idx < 0) return false;
+                float dx = e.getX(idx) - downX;
+                float dy = e.getY(idx) - downY;
+                if (Math.abs(dx) > dp(8f) && Math.abs(dx) > Math.abs(dy) * 1.2f) {
+                    tracking = false;
+                    beginDictDrag();
+                    if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                    updateDictDrag(dx);
+                    return true;
+                }
+                if (Math.abs(dy) > dp(8f) && Math.abs(dy) > Math.abs(dx) * 1.2f) tracking = false;
+                return false;
             }
+            if (action == MotionEvent.ACTION_CANCEL) tracking = false;
+            return false;
+        }
 
-            @Override
-            public void onRequestDisallowInterceptTouchEvent(boolean disallow) {
+        @Override
+        public boolean onTouchEvent(MotionEvent e) {
+            if (!dictDragging) return false;
+            int action = e.getActionMasked();
+            if (action == MotionEvent.ACTION_MOVE) {
+                int idx = e.findPointerIndex(pointerId);
+                if (idx >= 0) updateDictDrag(e.getX(idx) - downX);
+                return true;
             }
-        });
+            if (action == MotionEvent.ACTION_UP) {
+                int idx = e.findPointerIndex(pointerId);
+                float dx = idx >= 0 ? e.getX(idx) - downX : e.getX() - downX;
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
+                finishDictDrag(dx);
+                return true;
+            }
+            if (action == MotionEvent.ACTION_CANCEL) {
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
+                cancelDictDrag();
+                return true;
+            }
+            return true;
+        }
+    }
+
+    private void beginDictDrag() {
+        if (dictContentHost == null) return;
+        dictDragging = true;
+        dictDragStartTab = dictTab;
+        dictDragWidth = Math.max(1f, dictSwipeHost != null
+                ? dictSwipeHost.getWidth() : dp(240f));
+        dictContentHost.animate().cancel();
+    }
+
+    private void updateDictDrag(float dx) {
+        if (dictContentHost == null || !dictDragging) return;
+        float width = Math.max(1f, dictDragWidth);
+        if ((dictDragStartTab == 0 && dx > 0) || (dictDragStartTab == 2 && dx < 0)) {
+            dx *= 0.28f;
+        }
+        dx = Math.max(-width, Math.min(width, dx));
+        dictContentHost.setTranslationX(dx);
+        dictContentHost.setAlpha(1f - Math.min(0.32f, Math.abs(dx) / width * 0.38f));
+        if (dictTabs != null) {
+            float position = dictDragStartTab - dx / width;
+            position = Math.max(0f, Math.min(2f, position));
+            int index = (int) Math.floor(position);
+            float offset = position - index;
+            if (index >= 2) {
+                index = 2;
+                offset = 0f;
+            }
+            dictTabs.setScrollPosition(index, offset, false);
+        }
+    }
+
+    private void finishDictDrag(float dx) {
+        if (dictContentHost == null) {
+            dictDragging = false;
+            return;
+        }
+        dictDragging = false;
+        float width = Math.max(1f, dictDragWidth);
+        float effective = dx;
+        if ((dictDragStartTab == 0 && effective > 0)
+                || (dictDragStartTab == 2 && effective < 0)) {
+            effective *= 0.28f;
+        }
+        float threshold = Math.max(dp(SWIPE_TAB_DP), width * 0.22f);
+        int direction = effective < 0 ? 1 : (effective > 0 ? -1 : 0);
+        int target = dictDragStartTab + direction;
+        final FrameLayout host = dictContentHost;
+        if (Math.abs(effective) >= threshold && direction != 0 && target >= 0 && target <= 2) {
+            final int targetTab = target;
+            final int dragDirection = direction;
+            final int startTab = dictDragStartTab;
+            host.animate().cancel();
+            host.animate().translationX(-dragDirection * width * 0.34f).alpha(0.35f)
+                    .setDuration(130L)
+                    .setInterpolator(new DecelerateInterpolator())
+                    .withEndAction(() -> {
+                        if (dictContentHost != host) return;
+                        selectDictTab(targetTab);
+                        if (dictContentHost != host) return;
+                        host.animate().cancel();
+                        float enter = dragDirection * Math.min(dp(72f), width * 0.22f);
+                        host.setTranslationX(enter);
+                        host.setAlpha(0.65f);
+                        host.animate().translationX(0f).alpha(1f)
+                                .setDuration(ANIM_PAGE_MS)
+                                .setInterpolator(new DecelerateInterpolator())
+                                .start();
+                        trace("dictionary.swipe", "from=" + startTab + " to=" + targetTab
+                                + " dir=" + dragDirection);
+                    }).start();
+        } else {
+            if (dictTabs != null) dictTabs.setScrollPosition(dictDragStartTab, 0f, false);
+            host.animate().cancel();
+            host.animate().translationX(0f).alpha(1f)
+                    .setDuration(ANIM_FAST_MS)
+                    .setInterpolator(new DecelerateInterpolator())
+                    .start();
+        }
+    }
+
+    private void cancelDictDrag() {
+        dictDragging = false;
+        if (dictContentHost == null) return;
+        if (dictTabs != null) dictTabs.setScrollPosition(dictDragStartTab, 0f, false);
+        dictContentHost.animate().cancel();
+        dictContentHost.animate().translationX(0f).alpha(1f)
+                .setDuration(ANIM_FAST_MS)
+                .setInterpolator(new DecelerateInterpolator())
+                .start();
     }
 
     private void animateDictContent(int direction) {
-        float dx = direction == 0 ? 0f : (direction > 0 ? dp(12f) : -dp(12f));
-        if (dictRecycler != null) {
-            dictRecycler.animate().cancel();
-            dictRecycler.setAlpha(0.45f);
-            dictRecycler.setTranslationX(dx);
-            dictRecycler.animate().alpha(1f).translationX(0f)
-                    .setDuration(ANIM_FAST_MS).start();
-        }
-        if (dictEmptyContainer != null && dictEmptyContainer.getVisibility() == View.VISIBLE) {
-            dictEmptyContainer.animate().cancel();
-            dictEmptyContainer.setAlpha(0.45f);
-            dictEmptyContainer.animate().alpha(1f).setDuration(ANIM_FAST_MS).start();
-        }
+        if (dictContentHost == null) return;
+        float width = dictSwipeHost != null ? dictSwipeHost.getWidth() : dp(320f);
+        float offset = direction == 0 ? 0f
+                : (direction > 0 ? 1f : -1f) * Math.min(dp(96f), Math.max(dp(24f), width * 0.24f));
+        dictContentHost.animate().cancel();
+        dictContentHost.setTranslationX(offset);
+        dictContentHost.setAlpha(0.55f);
+        dictContentHost.animate().translationX(0f).alpha(1f)
+                .setDuration(ANIM_FAST_MS)
+                .setInterpolator(new DecelerateInterpolator())
+                .start();
     }
 
     private void refreshDictionaryTabs() {
@@ -4778,6 +5454,7 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
         quickRecycler.setLayoutManager(new LinearLayoutManager(this));
         quickRecycler.setNestedScrollingEnabled(false);
         quickRecycler.setClipToPadding(false);
+        quickRecycler.setClipChildren(false);
         quickAdapter = new QuickActiveAdapter();
         quickRecycler.setAdapter(quickAdapter);
         quickTouchHelper = new ItemTouchHelper(new ItemTouchHelper.SimpleCallback(
@@ -4810,10 +5487,16 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
             public void onSelectedChanged(RecyclerView.ViewHolder viewHolder, int actionState) {
                 super.onSelectedChanged(viewHolder, actionState);
                 if (viewHolder != null && actionState == ItemTouchHelper.ACTION_STATE_DRAG) {
+                    int pos = viewHolder.getAdapterPosition();
+                    quickDraggingAction = pos >= 0 && pos < quickActive.size()
+                            ? quickActive.get(pos) : null;
+                    quickDropRequested = false;
+                    setQuickDropZoneVisible(quickDraggingAction != null);
                     View item = viewHolder.itemView;
                     item.animate().cancel();
                     item.animate().scaleX(1.02f).scaleY(1.02f)
                             .translationZ(dp(8f)).setDuration(ANIM_FAST_MS).start();
+                    trace("quick.drag.start", "action=" + quickDraggingAction);
                 }
             }
 
@@ -4825,6 +5508,15 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
                 item.animate().cancel();
                 item.animate().scaleX(1f).scaleY(1f).translationZ(0f)
                         .setDuration(ANIM_FAST_MS).start();
+                setQuickDropZoneVisible(false);
+                final String action = quickDraggingAction;
+                final boolean hide = quickDropRequested && action != null;
+                quickDraggingAction = null;
+                quickDropRequested = false;
+                quickDragTracking = false;
+                if (hide && quickRecycler != null) {
+                    quickRecycler.post(() -> hideQuickActionByDrag(action));
+                }
             }
         });
         quickTouchHelper.attachToRecyclerView(quickRecycler);
@@ -4846,6 +5538,80 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         rebuildQuickHidden();
         return page;
+    }
+
+    private void attachQuickDropZone() {
+        if (quickDropZone != null || root == null) return;
+        MaterialCardView zone = ui.card(palette.card, palette.accent, 18f);
+        zone.setStrokeWidth(dp(2f));
+        zone.setCardElevation(dp(8f));
+        zone.setClickable(false);
+        zone.setFocusable(false);
+        LinearLayout row = ui.row();
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(16f), dp(12f), dp(16f), dp(12f));
+        row.setMinimumHeight(dp(58f));
+        ImageView icon = iconView(R.drawable.variant_final_ic_down, 20, palette.accent);
+        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(20f), dp(20f));
+        iconLp.rightMargin = dp(10f);
+        row.addView(icon, iconLp);
+        TextView label = ui.heading(getString(R.string.variant_final_quick_drop_hide), 14.5f,
+                palette.ink);
+        label.setSingleLine(true);
+        label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        row.addView(label, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        zone.addView(row, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        zone.setVisibility(View.GONE);
+        zone.setAlpha(0f);
+        zone.setTranslationY(dp(12f));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM);
+        lp.leftMargin = dp(16f);
+        lp.rightMargin = dp(16f);
+        lp.bottomMargin = dp(16f);
+        root.addView(zone, lp);
+        quickDropZone = zone;
+    }
+
+    private void setQuickDropZoneVisible(boolean show) {
+        View zone = quickDropZone;
+        if (zone == null) return;
+        zone.animate().cancel();
+        if (show) {
+            zone.setVisibility(View.VISIBLE);
+            zone.setAlpha(0f);
+            zone.setTranslationY(dp(12f));
+            zone.animate().alpha(1f).translationY(0f)
+                    .setDuration(ANIM_FAST_MS).start();
+        } else {
+            zone.animate().alpha(0f).translationY(dp(12f)).setDuration(120L)
+                    .withEndAction(() -> {
+                        if (quickDropZone == zone) zone.setVisibility(View.GONE);
+                    }).start();
+        }
+    }
+
+    private boolean isOverQuickDropZone(float rawY) {
+        View zone = quickDropZone;
+        if (zone == null || zone.getVisibility() != View.VISIBLE) return false;
+        int[] location = new int[2];
+        zone.getLocationOnScreen(location);
+        return rawY >= location[1] - dp(8f)
+                && rawY <= location[1] + zone.getHeight() + dp(8f);
+    }
+
+    private void hideQuickActionByDrag(String action) {
+        if (action == null) return;
+        int pos = quickActive.indexOf(action);
+        if (pos < 0) return;
+        quickActive.remove(pos);
+        persistQuick();
+        if (quickAdapter != null) quickAdapter.notifyItemRemoved(pos);
+        rebuildQuickHidden();
+        trace("quick.drag_hide", "action=" + action);
     }
 
     private void persistQuick() {
@@ -5043,6 +5809,7 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
                 View sheetView = shown.findViewById(
                         com.google.android.material.R.id.design_bottom_sheet);
                 if (sheetView != null) sheetView.setBackgroundColor(Color.TRANSPARENT);
+                VariantFinalUIKit.styleBottomSheetWindow(shown, p);
             });
             shown.setOnDismissListener(d -> {
                 if (activeSheet == shown) activeSheet = null;
@@ -5480,7 +6247,7 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
                 VariantFinalUIKit.BUTTON_PRIMARY);
         licenses.setOnClickListener(v -> {
             trace("about.licenses.open", "");
-            startActivity(new Intent(this, LicenseActivity.class));
+            navigate(Screen.LICENSES, null);
         });
         LinearLayout.LayoutParams licLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(50f));
@@ -5517,6 +6284,271 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
         subLp.topMargin = dp(2f);
         col.addView(sub, subLp);
         parent.addView(col);
+    }
+
+    // ---------------------------------------------------------------------
+    // LICENSES
+    // ---------------------------------------------------------------------
+
+    private LinearLayout buildLicenses() {
+        LinearLayout page = standardPage(R.string.variant_final_licenses_title, 0);
+        TextView intro = ui.body(getString(R.string.variant_final_licenses_intro), 13f,
+                palette.muted);
+        intro.setLineSpacing(0f, 1.16f);
+        LinearLayout.LayoutParams introLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        introLp.topMargin = dp(4f);
+        introLp.bottomMargin = dp(4f);
+        content.addView(intro, introLp);
+        for (LicenseCatalog.Section section : LicenseCatalog.sections()) {
+            addSection(content, getString(licenseSectionTitleRes(section.id)));
+            MaterialCardView card = ui.card();
+            LinearLayout list = ui.column();
+            list.setPadding(0, dp(4f), 0, dp(4f));
+            for (int i = 0; i < section.documents.size(); i++) {
+                LicenseCatalog.Document doc = section.documents.get(i);
+                if (i > 0) ui.addDivider(list, 16f);
+                final String title = licenseTitleFor(doc);
+                final String detail = licenseDetailFor(doc);
+                LinearLayout row = ui.row();
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setMinimumHeight(dp(64f));
+                row.setPadding(dp(14f), dp(10f), dp(12f), dp(10f));
+                row.setBackground(ui.rowRipple());
+                row.setClickable(true);
+                row.setFocusable(true);
+                LinearLayout copy = ui.column();
+                copy.setLayoutParams(new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                copy.addView(ui.heading(title, 14.5f, palette.ink));
+                if (!detail.isEmpty()) {
+                    TextView detailView = ui.body(detail, 12f, palette.muted);
+                    detailView.setLineSpacing(0f, 1.15f);
+                    LinearLayout.LayoutParams detailLp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    detailLp.topMargin = dp(2f);
+                    copy.addView(detailView, detailLp);
+                }
+                row.addView(copy);
+                row.addView(iconView(R.drawable.variant_final_ic_chevron, 20, palette.muted));
+                row.setContentDescription(title + ", " + detail);
+                row.setOnClickListener(v -> {
+                    licenseAsset = doc.assetPath;
+                    licenseTitle = title;
+                    trace("license.open", "asset=" + doc.assetPath);
+                    navigate(Screen.LICENSE_TEXT, null);
+                });
+                list.addView(row);
+            }
+            card.addView(list, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            addCard(content, card, 0f);
+        }
+        return page;
+    }
+
+    private LinearLayout buildLicenseText() {
+        LinearLayout page = standardPage(R.string.variant_final_licenses_title, 0);
+        String title = licenseTitle == null || licenseTitle.isEmpty()
+                ? getString(R.string.variant_final_licenses_title) : licenseTitle;
+        if (toolbar != null) toolbar.setTitle(title);
+        if (licenseAsset != null && !licenseAsset.isEmpty()) {
+            TextView pathView = ui.label(licenseAsset, 10.5f, palette.muted);
+            pathView.setPadding(dp(2f), dp(4f), dp(2f), dp(2f));
+            content.addView(pathView);
+        }
+        MaterialCardView card = ui.card();
+        LinearLayout col = ui.column();
+        col.setPadding(dp(16f), dp(14f), dp(16f), dp(16f));
+        TextView body = ui.body(readLicenseAsset(licenseAsset), 13f, palette.ink);
+        body.setLineSpacing(0f, 1.18f);
+        body.setTextIsSelectable(true);
+        Linkify.addLinks(body, Linkify.WEB_URLS);
+        col.addView(body, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        card.addView(col, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        addCard(content, card, 8f);
+        return page;
+    }
+
+    private String readLicenseAsset(String asset) {
+        if (asset == null || asset.isEmpty()) {
+            return getString(R.string.variant_final_licenses_missing);
+        }
+        try (InputStream input = getAssets().open(asset);
+                BufferedReader reader = new BufferedReader(
+                        new InputStreamReader(input, StandardCharsets.UTF_8))) {
+            StringBuilder out = new StringBuilder();
+            String line;
+            while ((line = reader.readLine()) != null) out.append(line).append('\n');
+            return out.toString();
+        } catch (Exception ex) {
+            trace("license.read_failed", "asset=" + asset);
+            return getString(R.string.variant_final_licenses_missing) + "\n" + asset;
+        }
+    }
+
+    private String licenseTitleFor(LicenseCatalog.Document doc) {
+        if (doc == null) return "";
+        int res = licenseTitleRes(doc.assetPath);
+        return res == 0 ? doc.title : getString(res);
+    }
+
+    private String licenseDetailFor(LicenseCatalog.Document doc) {
+        if (doc == null) return "";
+        int res = licenseDetailRes(doc.assetPath);
+        return res == 0 ? doc.detail : getString(res);
+    }
+
+    private int licenseSectionTitleRes(String id) {
+        if ("public".equals(id)) return R.string.variant_final_licenses_section_public;
+        if ("q6".equals(id)) return R.string.variant_final_licenses_section_q6;
+        if ("morphology".equals(id)) return R.string.variant_final_licenses_section_morphology;
+        if ("themes".equals(id)) return R.string.variant_final_licenses_section_themes;
+        if ("fonts".equals(id)) return R.string.variant_final_licenses_section_fonts;
+        if ("icons".equals(id)) return R.string.variant_final_licenses_section_icons;
+        return 0;
+    }
+
+    private int licenseTitleRes(String asset) {
+        if (asset == null) return 0;
+        switch (asset) {
+            case "licenses/public-pack/NOTICE.txt":
+                return R.string.variant_final_license_public_pack_notice_title;
+            case "licenses/public-pack/manifest.json":
+                return R.string.variant_final_license_public_pack_manifest_title;
+            case "licenses/public/Apache-2.0.txt":
+                return R.string.variant_final_license_apache_2_title;
+            case "licenses/public/AOSP-LatinIME-NOTICE.txt":
+                return R.string.variant_final_license_aosp_latinime_notice_title;
+            case "licenses/public/Unicode-3.0.txt":
+                return R.string.variant_final_license_unicode_3_title;
+            case "licenses/public/MIT-emojilib.txt":
+                return R.string.variant_final_license_emojilib_mit_title;
+            case "licenses/public/MIT-betterkb.txt":
+                return R.string.variant_final_license_betterkb_mit_title;
+            case "licenses/Tatoeba-CC-BY-2.0-FR.txt":
+                return R.string.variant_final_license_tatoeba_cc_by_title;
+            case "licenses/q6/manifest.json":
+                return R.string.variant_final_license_q6_manifest_title;
+            case "licenses/q6/attribution-ru.txt":
+                return R.string.variant_final_license_q6_attribution_ru_title;
+            case "licenses/q6/attribution-en.txt":
+                return R.string.variant_final_license_q6_attribution_en_title;
+            case "licenses/open_morphology/manifest.json":
+                return R.string.variant_final_license_morph_manifest_title;
+            case "licenses/open_morphology/README.md":
+                return R.string.variant_final_license_morph_readme_title;
+            case "licenses/open_morphology/licenses/Apache-2.0.txt":
+                return R.string.variant_final_license_morph_apache_title;
+            case "licenses/open_morphology/licenses/AOSP-NOTICE.txt":
+                return R.string.variant_final_license_morph_aosp_notice_title;
+            case "licenses/open_morphology/licenses/Hunspell-ru_RU-README.txt":
+                return R.string.variant_final_license_hunspell_readme_title;
+            case "licenses/open_morphology/licenses/SCOWL-Copyright.txt":
+                return R.string.variant_final_license_scowl_copyright_title;
+            case "licenses/themes/MIT-Catppuccin.txt":
+                return R.string.variant_final_license_theme_catppuccin_title;
+            case "licenses/themes/MIT-Dracula.txt":
+                return R.string.variant_final_license_theme_dracula_title;
+            case "licenses/themes/MIT-Gruvbox.txt":
+                return R.string.variant_final_license_theme_gruvbox_title;
+            case "licenses/themes/MIT-Nord.txt":
+                return R.string.variant_final_license_theme_nord_title;
+            case "licenses/themes/MIT-RosePine.txt":
+                return R.string.variant_final_license_theme_rose_pine_title;
+            case "licenses/themes/MIT-Solarized.txt":
+                return R.string.variant_final_license_theme_solarized_title;
+            case "licenses/fonts/Apache-2.0-Roboto.txt":
+                return R.string.variant_final_license_font_roboto_title;
+            case "licenses/fonts/OFL-FiraSans.txt":
+                return R.string.variant_final_license_font_fira_sans_title;
+            case "licenses/fonts/OFL-Manrope.txt":
+                return R.string.variant_final_license_font_manrope_title;
+            case "licenses/fonts/OFL-Montserrat.txt":
+                return R.string.variant_final_license_font_montserrat_title;
+            case "licenses/fonts/OFL-Oswald.txt":
+                return R.string.variant_final_license_font_oswald_title;
+            case "licenses/fonts/OFL-TitilliumWeb.txt":
+                return R.string.variant_final_license_font_titillium_web_title;
+            case "licenses/fonts/OFL-ZillaSlab.txt":
+                return R.string.variant_final_license_font_zilla_slab_title;
+            case "licenses/icons/Apache-2.0-MaterialIcons.txt":
+                return R.string.variant_final_license_icons_material_title;
+            default:
+                return 0;
+        }
+    }
+
+    private int licenseDetailRes(String asset) {
+        if (asset == null) return 0;
+        switch (asset) {
+            case "licenses/public-pack/NOTICE.txt":
+                return R.string.variant_final_license_public_pack_notice_detail;
+            case "licenses/public-pack/manifest.json":
+                return R.string.variant_final_license_public_pack_manifest_detail;
+            case "licenses/public/Apache-2.0.txt":
+                return R.string.variant_final_license_apache_2_detail;
+            case "licenses/public/AOSP-LatinIME-NOTICE.txt":
+                return R.string.variant_final_license_aosp_latinime_notice_detail;
+            case "licenses/public/Unicode-3.0.txt":
+                return R.string.variant_final_license_unicode_3_detail;
+            case "licenses/public/MIT-emojilib.txt":
+                return R.string.variant_final_license_emojilib_mit_detail;
+            case "licenses/public/MIT-betterkb.txt":
+                return R.string.variant_final_license_betterkb_mit_detail;
+            case "licenses/Tatoeba-CC-BY-2.0-FR.txt":
+                return R.string.variant_final_license_tatoeba_cc_by_detail;
+            case "licenses/q6/manifest.json":
+                return R.string.variant_final_license_q6_manifest_detail;
+            case "licenses/q6/attribution-ru.txt":
+                return R.string.variant_final_license_q6_attribution_ru_detail;
+            case "licenses/q6/attribution-en.txt":
+                return R.string.variant_final_license_q6_attribution_en_detail;
+            case "licenses/open_morphology/manifest.json":
+                return R.string.variant_final_license_morph_manifest_detail;
+            case "licenses/open_morphology/README.md":
+                return R.string.variant_final_license_morph_readme_detail;
+            case "licenses/open_morphology/licenses/Apache-2.0.txt":
+                return R.string.variant_final_license_morph_apache_detail;
+            case "licenses/open_morphology/licenses/AOSP-NOTICE.txt":
+                return R.string.variant_final_license_morph_aosp_notice_detail;
+            case "licenses/open_morphology/licenses/Hunspell-ru_RU-README.txt":
+                return R.string.variant_final_license_hunspell_readme_detail;
+            case "licenses/open_morphology/licenses/SCOWL-Copyright.txt":
+                return R.string.variant_final_license_scowl_copyright_detail;
+            case "licenses/themes/MIT-Catppuccin.txt":
+                return R.string.variant_final_license_theme_catppuccin_detail;
+            case "licenses/themes/MIT-Dracula.txt":
+                return R.string.variant_final_license_theme_dracula_detail;
+            case "licenses/themes/MIT-Gruvbox.txt":
+                return R.string.variant_final_license_theme_gruvbox_detail;
+            case "licenses/themes/MIT-Nord.txt":
+                return R.string.variant_final_license_theme_nord_detail;
+            case "licenses/themes/MIT-RosePine.txt":
+                return R.string.variant_final_license_theme_rose_pine_detail;
+            case "licenses/themes/MIT-Solarized.txt":
+                return R.string.variant_final_license_theme_solarized_detail;
+            case "licenses/fonts/Apache-2.0-Roboto.txt":
+                return R.string.variant_final_license_font_roboto_detail;
+            case "licenses/fonts/OFL-FiraSans.txt":
+                return R.string.variant_final_license_font_fira_sans_detail;
+            case "licenses/fonts/OFL-Manrope.txt":
+                return R.string.variant_final_license_font_manrope_detail;
+            case "licenses/fonts/OFL-Montserrat.txt":
+                return R.string.variant_final_license_font_montserrat_detail;
+            case "licenses/fonts/OFL-Oswald.txt":
+                return R.string.variant_final_license_font_oswald_detail;
+            case "licenses/fonts/OFL-TitilliumWeb.txt":
+                return R.string.variant_final_license_font_titillium_web_detail;
+            case "licenses/fonts/OFL-ZillaSlab.txt":
+                return R.string.variant_final_license_font_zilla_slab_detail;
+            case "licenses/icons/Apache-2.0-MaterialIcons.txt":
+                return R.string.variant_final_license_icons_material_detail;
+            default:
+                return 0;
+        }
     }
 
     // ---------------------------------------------------------------------
@@ -5559,6 +6591,24 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
         descCard.addView(descCol, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         addCard(content, descCard, 10f);
+
+        if (lastProfileSwitchSummary != null && !lastProfileSwitchSummary.isEmpty()) {
+            MaterialCardView resultCard = ui.card(palette.tealSoft, palette.line, 18f);
+            LinearLayout resultCol = ui.column();
+            resultCol.setPadding(dp(16f), dp(14f), dp(16f), dp(14f));
+            resultCol.addView(ui.label(getString(R.string.variant_final_profile_switch_title),
+                    11.5f, palette.teal));
+            TextView resultText = ui.body(lastProfileSwitchSummary, 13f, palette.ink);
+            resultText.setLineSpacing(0f, 1.18f);
+            LinearLayout.LayoutParams resultLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            resultLp.topMargin = dp(6f);
+            resultCol.addView(resultText, resultLp);
+            resultCard.addView(resultCol, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            addCard(content, resultCard, 10f);
+            anchor("profile_result", resultCard);
+        }
 
         addSection(content, getString(R.string.variant_final_dev_diagnostics_section));
         MaterialCardView share = ui.clickableCard(palette.inverseBg, palette.line, 20f,
@@ -5655,22 +6705,62 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
                 profileLabel(res.active), sourceLabel(res.source));
     }
 
+    private String profileSwitchSummary(DataProfile.Resolution res, Engine e) {
+        if (res == null || e == null) return "";
+        String base = getString(R.string.variant_final_profile_switch_summary,
+                profileLabel(res.active), e.userWords().size());
+        if (res.fallback) {
+            String reason = res.detail == null || res.detail.isEmpty()
+                    ? res.reason : res.reason + " " + res.detail;
+            base += "\n" + getString(R.string.variant_final_dev_profile_fallback,
+                    profileLabel(res.active), profileLabel(res.requested), reason);
+        }
+        return base;
+    }
+
     private void switchProfile(String requested) {
+        if (profileSwitching || isFinishing() || isDestroyed()) return;
+        DataProfile.Resolution current = EngineHolder.activeResolution(this);
+        String persisted = DataProfile.persistedRequested(this);
+        if (requested.equals(current.active) && requested.equals(persisted)) {
+            toast(getString(R.string.variant_final_dev_profile_same));
+            return;
+        }
         saveScroll();
         releaseKeyboard();
         engine = null;
-        DataProfile.Resolution target = EngineHolder.switchProfile(this, requested);
+        lastProfileSwitchSummary = null;
+        lastProfileSwitchResolution = null;
+        lastProfileSwitchRequested = requested;
+        showProfileSwitchOverlay(requested);
+        DataProfile.Resolution target;
+        try {
+            target = EngineHolder.switchProfile(this, requested);
+        } catch (Throwable t) {
+            profileSwitching = false;
+            dismissBlockingOverlay(false);
+            trace("profile.switch_failed", "requested=" + requested + " reason=exception");
+            toast(getString(R.string.variant_final_profile_switch_failed,
+                    profileLabel(requested)));
+            render();
+            return;
+        }
         BetterKbService.notifyProfileChanged();
         trace("profile.switch", "requested=" + requested + " active=" + target.active
                 + " fallback=" + target.fallback);
-        toast(profileSummary(target));
-        showLoading();
         EngineHolder.whenReady(this, e -> {
+            dismissBlockingOverlay(false);
+            profileSwitching = false;
             if (isFinishing() || isDestroyed()) return;
             if (e != null && e.isOpen()) {
                 engine = e;
                 engineFailed = false;
                 syncStoredTheme();
+                lastProfileSwitchResolution = target;
+                lastProfileSwitchSummary = profileSwitchSummary(target, e);
+                trace("profile.ready", "requested=" + requested + " active=" + target.active
+                        + " fallback=" + target.fallback + " words="
+                        + e.userWords().size());
                 render();
             } else {
                 engine = null;
@@ -5678,7 +6768,12 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
                 backStack.clear();
                 backStack.add(Screen.HOME);
                 savedScroll.clear();
-                trace("engine.failed", "reason=profile_switch");
+                lastProfileSwitchSummary = null;
+                lastProfileSwitchResolution = null;
+                trace("profile.failed", "requested=" + requested + " active=" + target.active
+                        + " reason=engine_load");
+                toast(getString(R.string.variant_final_profile_switch_failed,
+                        profileLabel(requested)));
                 render();
             }
         });
@@ -5802,6 +6897,9 @@ public class SettingsVariantFinalActivity extends AppCompatActivity {
                 R.string.variant_final_search_alias_help);
         addSearchScreen(out, R.string.variant_final_about_title,
                 R.string.variant_final_task_about_sub, Screen.ABOUT,
+                R.string.variant_final_search_alias_about);
+        addSearchScreen(out, R.string.variant_final_licenses_title,
+                R.string.variant_final_task_about_sub, Screen.LICENSES,
                 R.string.variant_final_search_alias_about);
         addSearchScreen(out, R.string.variant_final_dev_title,
                 R.string.variant_final_dev_sub, Screen.DEVELOPER,

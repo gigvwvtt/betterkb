@@ -23,7 +23,7 @@
     <string name="variant_final_search_alias_quick">quick actions buttons clipboard editor apps applications themes hidden</string>
     <string name="variant_final_search_alias_help">help how to enable questions</string>
     <string name="variant_final_search_alias_about">about app version licenses data sources</string>
-    <string name="variant_final_search_alias_developer">developer developers data profile logs diagnostics tuner debug telegram public private gesture recording</string>
+    <string name="variant_final_search_alias_developer">developer developers data profile logs diagnostics tuner debug public private gesture recording</string>
 
     <!-- Home -->
     <string name="variant_final_home_checklist_title">Keyboard ready</string>
@@ -368,7 +368,7 @@
 
     <!-- Quick actions -->
     <string name="variant_final_quick_title">Quick actions</string>
-    <string name="variant_final_quick_note">Drag the handle on the left to change the order of buttons above the keyboard.</string>
+    <string name="variant_final_quick_note">Drag the handle on the left to reorder buttons above the keyboard, or drag down to hide.</string>
     <string name="variant_final_quick_count">Active: %1$d of %2$d</string>
     <string name="variant_final_quick_hide">Hide</string>
     <string name="variant_final_quick_restore">Restore</string>
@@ -453,6 +453,7 @@
 
     <!-- Share sheet -->
     <string name="variant_final_share_title">Log sharing</string>
+    <string name="variant_final_share_chooser_title">Send logs</string>
     <string name="variant_final_share_intro">The log describes how the keyboard works. By default text is hidden and the file is encrypted with a password.</string>
     <string name="variant_final_share_redact_title">Hide typed text</string>
     <string name="variant_final_share_redact_sub">Words, candidates and taps are replaced with tokens. Event structure is preserved.</string>
@@ -470,9 +471,9 @@
     <string name="variant_final_share_failed">Could not prepare logs: %1$s</string>
     <string name="variant_final_share_launch_failed">Could not open share menu: %1$s</string>
     <string name="variant_final_warn_title">ARE YOU SURE?</string>
-    <string name="variant_final_warn_unencrypted">Logs will be sent to Telegram WITHOUT ENCRYPTION. Anyone in the chat can read them.</string>
+    <string name="variant_final_warn_unencrypted">Logs will be shared outside the app WITHOUT ENCRYPTION. Anyone who receives the file can read them.</string>
     <string name="variant_final_warn_unredacted">The logs will contain typed words and candidates. Anyone who gets the file will see what you typed.</string>
-    <string name="variant_final_warn_both">Logs will be sent to Telegram WITHOUT ENCRYPTION and will contain typed words and candidates. Anyone can read what you typed.</string>
+    <string name="variant_final_warn_both">Logs will be shared outside the app WITHOUT ENCRYPTION and will contain typed words and candidates. Anyone can read what you typed.</string>
     <string name="variant_final_warn_unencrypted_short">File is not encrypted with a password</string>
     <string name="variant_final_warn_unredacted_short">Typed words and candidates are visible</string>
     <string name="variant_final_warn_both_short">Any recipient can read them</string>
@@ -571,4 +572,83 @@
     <string name="variant_final_share_open_failed">Could not open log sharing</string>
     <string name="variant_final_mini_keyboard_lang">RU</string>
     <string name="variant_final_launcher_label">betterkb Final</string>
+    <string name="variant_final_quick_drop_hide">Drop here to hide</string>
+    <string name="variant_final_sound_test_sound_failed">failed</string>
+    <string name="variant_final_sound_test_sound_muted">%1$d%% · media volume 0</string>
+    <string name="variant_final_dev_profile_same">This profile is already active</string>
+    <string name="variant_final_profile_switching">Switching profile…</string>
+    <string name="variant_final_profile_switch_title">What changed</string>
+    <string name="variant_final_profile_switch_summary">Active: %1$s · engine reloaded · own words: %2$d</string>
+    <string name="variant_final_profile_switch_failed">Could not load profile: %1$s</string>
+    <string name="variant_final_licenses_title">Licenses and data</string>
+    <string name="variant_final_licenses_intro">Bundled open data and license texts. Tap a document to read it.</string>
+    <string name="variant_final_licenses_missing">License text is missing from the app.</string>
+    <string name="variant_final_licenses_section_public">Public data pack</string>
+    <string name="variant_final_licenses_section_q6">Q6 context models (Tatoeba CC BY 2.0 FR)</string>
+    <string name="variant_final_licenses_section_morphology">Morphology data</string>
+    <string name="variant_final_licenses_section_themes">Themes</string>
+    <string name="variant_final_licenses_section_fonts">Fonts</string>
+    <string name="variant_final_licenses_section_icons">Icons</string>
+    <string name="variant_final_license_public_pack_notice_title">Public data pack notice</string>
+    <string name="variant_final_license_public_pack_notice_detail">Attribution summary for the bundled public data pack</string>
+    <string name="variant_final_license_public_pack_manifest_title">Public data pack manifest</string>
+    <string name="variant_final_license_public_pack_manifest_detail">Sources, hashes, licenses and generation commands</string>
+    <string name="variant_final_license_apache_2_title">Apache License 2.0</string>
+    <string name="variant_final_license_apache_2_detail">AOSP LatinIME wordlists, icons and Roboto</string>
+    <string name="variant_final_license_aosp_latinime_notice_title">AOSP LatinIME NOTICE</string>
+    <string name="variant_final_license_aosp_latinime_notice_detail">AOSP LatinIME attribution notice</string>
+    <string name="variant_final_license_unicode_3_title">Unicode License 3.0</string>
+    <string name="variant_final_license_unicode_3_detail">Unicode character database and emoji data</string>
+    <string name="variant_final_license_emojilib_mit_title">emojilib MIT License</string>
+    <string name="variant_final_license_emojilib_mit_detail">Emoji keyword data</string>
+    <string name="variant_final_license_betterkb_mit_title">betterkb MIT License</string>
+    <string name="variant_final_license_betterkb_mit_detail">betterkb engine and authored tables</string>
+    <string name="variant_final_license_tatoeba_cc_by_title">Tatoeba CC BY 2.0 FR</string>
+    <string name="variant_final_license_tatoeba_cc_by_detail">Q6 context model source text license</string>
+    <string name="variant_final_license_q6_manifest_title">Q6 model manifest</string>
+    <string name="variant_final_license_q6_manifest_detail">Pinned Tatoeba snapshot, model hashes and configuration</string>
+    <string name="variant_final_license_q6_attribution_ru_title">Tatoeba attribution (RU)</string>
+    <string name="variant_final_license_q6_attribution_ru_detail">Russian sentence authors credited for the Q6 model</string>
+    <string name="variant_final_license_q6_attribution_en_title">Tatoeba attribution (EN)</string>
+    <string name="variant_final_license_q6_attribution_en_detail">English sentence authors credited for the Q6 model</string>
+    <string name="variant_final_license_morph_manifest_title">Open morphology manifest</string>
+    <string name="variant_final_license_morph_manifest_detail">AOSP LatinIME, Hunspell ru_RU and SCOWL provenance</string>
+    <string name="variant_final_license_morph_readme_title">Open morphology readme</string>
+    <string name="variant_final_license_morph_readme_detail">Morphology pack overview</string>
+    <string name="variant_final_license_morph_apache_title">Apache License 2.0 (morphology)</string>
+    <string name="variant_final_license_morph_apache_detail">AOSP LatinIME wordlist source</string>
+    <string name="variant_final_license_morph_aosp_notice_title">AOSP LatinIME NOTICE (morphology)</string>
+    <string name="variant_final_license_morph_aosp_notice_detail">AOSP LatinIME attribution notice</string>
+    <string name="variant_final_license_hunspell_readme_title">Hunspell ru_RU README</string>
+    <string name="variant_final_license_hunspell_readme_detail">LibreOffice ru_RU dictionary license</string>
+    <string name="variant_final_license_scowl_copyright_title">SCOWL Copyright</string>
+    <string name="variant_final_license_scowl_copyright_detail">SCOWL word list license</string>
+    <string name="variant_final_license_theme_catppuccin_title">Catppuccin MIT License</string>
+    <string name="variant_final_license_theme_catppuccin_detail">Theme palette</string>
+    <string name="variant_final_license_theme_dracula_title">Dracula MIT License</string>
+    <string name="variant_final_license_theme_dracula_detail">Theme palette</string>
+    <string name="variant_final_license_theme_gruvbox_title">Gruvbox MIT License</string>
+    <string name="variant_final_license_theme_gruvbox_detail">Theme palette</string>
+    <string name="variant_final_license_theme_nord_title">Nord MIT License</string>
+    <string name="variant_final_license_theme_nord_detail">Theme palette</string>
+    <string name="variant_final_license_theme_rose_pine_title">Rose Pine MIT License</string>
+    <string name="variant_final_license_theme_rose_pine_detail">Theme palette</string>
+    <string name="variant_final_license_theme_solarized_title">Solarized MIT License</string>
+    <string name="variant_final_license_theme_solarized_detail">Theme palette</string>
+    <string name="variant_final_license_font_roboto_title">Roboto Apache License 2.0</string>
+    <string name="variant_final_license_font_roboto_detail">Font</string>
+    <string name="variant_final_license_font_fira_sans_title">Fira Sans OFL</string>
+    <string name="variant_final_license_font_fira_sans_detail">Font</string>
+    <string name="variant_final_license_font_manrope_title">Manrope OFL</string>
+    <string name="variant_final_license_font_manrope_detail">Default keyboard font</string>
+    <string name="variant_final_license_font_montserrat_title">Montserrat OFL</string>
+    <string name="variant_final_license_font_montserrat_detail">Font</string>
+    <string name="variant_final_license_font_oswald_title">Oswald OFL</string>
+    <string name="variant_final_license_font_oswald_detail">Font</string>
+    <string name="variant_final_license_font_titillium_web_title">Titillium Web OFL</string>
+    <string name="variant_final_license_font_titillium_web_detail">Font</string>
+    <string name="variant_final_license_font_zilla_slab_title">Zilla Slab OFL</string>
+    <string name="variant_final_license_font_zilla_slab_detail">Font</string>
+    <string name="variant_final_license_icons_material_title">Material Icons Apache License 2.0</string>
+    <string name="variant_final_license_icons_material_detail">Keyboard vector icons</string>
 </resources>
