@@ -7,7 +7,9 @@ import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Rect;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
@@ -27,6 +29,7 @@ import android.text.Spanned;
 import android.text.TextWatcher;
 import android.text.style.ForegroundColorSpan;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
@@ -54,6 +57,7 @@ import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.slider.Slider;
+import com.google.android.material.textfield.TextInputLayout;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -107,7 +111,6 @@ import ru.betterkb.mobile.ui.KeyboardView;
 public class SettingsVariantAActivity extends AppCompatActivity {
     private static final String TAG = "betterkb.variant.a";
     private static final String PREFS = "betterkb_ui";
-    private static final String PREF_TYPING_MODE = "variant_a_typing_mode";
     private static final String PREF_DICT_TAB = "variant_a_dict_tab";
     private static final String PREF_TEST_TYPED = "variant_a_test_typed";
     private static final String STATE_SCREEN = "variant_a_screen";
@@ -204,7 +207,6 @@ public class SettingsVariantAActivity extends AppCompatActivity {
         final String screen;
         final int iconRes;
         final String keywords;
-        String mode;
         String anchor;
         boolean share;
 
@@ -214,11 +216,6 @@ public class SettingsVariantAActivity extends AppCompatActivity {
             this.screen = screen;
             this.iconRes = iconRes;
             this.keywords = keywords == null ? "" : keywords;
-        }
-
-        SearchItem mode(String value) {
-            mode = value;
-            return this;
         }
 
         SearchItem anchor(String value) {
@@ -275,6 +272,12 @@ public class SettingsVariantAActivity extends AppCompatActivity {
     private VariantAUi.SwitchRow appearanceBoxedRow;
     private String appearanceTypedText = "";
 
+    // Live values on the default typing summary card.
+    private TextView typingSummaryAuto;
+    private TextView typingSummarySwipe;
+    private TextView typingSummaryContext;
+    private TextView typingSummaryIncognito;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -282,7 +285,6 @@ public class SettingsVariantAActivity extends AppCompatActivity {
         setContentView(R.layout.variant_a_activity);
         rootView = findViewById(R.id.variant_a_root);
         EdgeToEdge.applyWithIme(this, rootView);
-        applyLightSystemBars();
         host = new FrameLayout(this);
         rootView.addView(host, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -310,6 +312,8 @@ public class SettingsVariantAActivity extends AppCompatActivity {
                 engine = e;
                 engineBound = true;
                 renderScreen(currentScreen, false);
+            } else {
+                showEngineError();
             }
         });
     }
@@ -345,35 +349,115 @@ public class SettingsVariantAActivity extends AppCompatActivity {
         super.onDestroy();
     }
 
-    private void applyLightSystemBars() {
+    private void applySystemBars() {
         Window window = getWindow();
         if (window == null) return;
+        int lightFlags = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+        boolean dark = VariantAUi.DARK;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             WindowInsetsController controller = window.getInsetsController();
             if (controller != null) {
-                controller.setSystemBarsAppearance(
-                        WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                                | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
-                        WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                                | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+                controller.setSystemBarsAppearance(dark ? 0 : lightFlags, lightFlags);
             }
         } else {
-            int flags = window.getDecorView().getSystemUiVisibility()
-                    | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            int flags = window.getDecorView().getSystemUiVisibility();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                flags = dark ? (flags & ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR)
+                        : (flags | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                flags = dark ? (flags & ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR)
+                        : (flags | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
             }
             window.getDecorView().setSystemUiVisibility(flags);
         }
     }
 
+    private Engine.Theme shellTheme() {
+        if (engine != null && engine.isOpen() && engine.theme() != null) {
+            return engine.theme();
+        }
+        String saved = prefs != null ? prefs.getString("theme", "") : "";
+        boolean night = ThemeResolver.isNightMode(getResources().getConfiguration().uiMode);
+        String resolved = ThemeResolver.resolveRequestedKey(saved, night);
+        String lower = resolved == null ? "" : resolved.toLowerCase(Locale.ROOT);
+        boolean dark = lower.contains("graphite") || lower.contains("amoled")
+                || lower.contains("dark") || lower.contains("dracula");
+        if (dark) {
+            Engine.Theme fallback = fallbackDarkTheme();
+            if (lower.contains("amoled")) {
+                fallback.bg1 = 0xFF000000;
+                fallback.bg2 = 0xFF000000;
+                fallback.bg3 = 0xFF000000;
+            }
+            return fallback;
+        }
+        return new Engine.Theme();
+    }
+
+    private void applyThemePalette() {
+        if (engine != null && engine.isOpen() && engine.theme() != null && prefs != null
+                && ThemeResolver.isSystem(prefs.getString("theme", ""))) {
+            String target = ThemeResolver.resolveSystemKey(ThemeResolver.isNightMode(
+                    getResources().getConfiguration().uiMode));
+            if (target != null && !target.equals(engine.theme().key)
+                    && engine.setTheme(target)) {
+                engine.flushState();
+                logEvent("ev=variant.a.theme.system_resolved key=" + target,
+                        "variant.a.theme.system_resolved");
+            }
+        }
+        VariantAUi.applyTheme(this, shellTheme());
+        if (rootView != null) rootView.setBackgroundColor(VariantAUi.PAPER);
+        applySystemBars();
+    }
+
     private void showLoading() {
+        if (rootView != null) {
+            VariantAUi.applyTheme(this, shellTheme());
+            rootView.setBackgroundColor(VariantAUi.PAPER);
+            applySystemBars();
+        }
+        if (host == null) return;
         host.removeAllViews();
         TextView loading = VariantAUi.text(this,
                 getString(R.string.variant_a_loading), 14f, VariantAUi.MUTED,
                 VariantAUi.WEIGHT_MEDIUM);
         loading.setGravity(Gravity.CENTER);
         host.addView(loading, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private void showEngineError() {
+        if (host == null) return;
+        VariantAUi.applyTheme(this, shellTheme());
+        if (rootView != null) rootView.setBackgroundColor(VariantAUi.PAPER);
+        applySystemBars();
+        host.removeAllViews();
+        LinearLayout box = VariantAUi.vertical(this);
+        box.setGravity(Gravity.CENTER);
+        box.setPadding(VariantAUi.dp(this, 28), VariantAUi.dp(this, 28),
+                VariantAUi.dp(this, 28), VariantAUi.dp(this, 28));
+        TextView title = VariantAUi.text(this,
+                getString(R.string.variant_a_error_title), 20f, VariantAUi.INK,
+                VariantAUi.WEIGHT_BOLD);
+        title.setGravity(Gravity.CENTER);
+        box.addView(title);
+        TextView sub = VariantAUi.text(this,
+                getString(R.string.variant_a_error_desc), 13f, VariantAUi.MUTED,
+                VariantAUi.WEIGHT_REGULAR);
+        sub.setGravity(Gravity.CENTER);
+        sub.setLineSpacing(0f, 1.25f);
+        box.addView(sub, VariantAUi.lpMatchWrap(this, 8));
+        VariantATactileButton retry = VariantAUi.inkButton(this,
+                getString(R.string.variant_a_error_retry));
+        retry.setOnClickListener(v -> recreate());
+        LinearLayout.LayoutParams retryLp = VariantAUi.lpMatchWrap(this, 16);
+        retryLp.leftMargin = VariantAUi.dp(this, 36);
+        retryLp.rightMargin = VariantAUi.dp(this, 36);
+        box.addView(retry, retryLp);
+        host.addView(box, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
@@ -418,7 +502,11 @@ public class SettingsVariantAActivity extends AppCompatActivity {
         releaseActiveKeyboard();
         activeScroll = null;
         anchors.clear();
-        rootView.setBackgroundColor(VariantAUi.PAPER);
+        typingSummaryAuto = null;
+        typingSummarySwipe = null;
+        typingSummaryContext = null;
+        typingSummaryIncognito = null;
+        applyThemePalette();
         host.removeAllViews();
         currentScreen = screen;
 
@@ -432,6 +520,9 @@ public class SettingsVariantAActivity extends AppCompatActivity {
                 break;
             case "typing":
                 built = buildTyping();
+                break;
+            case "typing_advanced":
+                built = buildTypingAdvanced();
                 break;
             case "sound":
                 built = buildSound();
@@ -507,20 +598,47 @@ public class SettingsVariantAActivity extends AppCompatActivity {
         appearanceTypedText = "";
     }
 
-    private void scrollToAnchor(ScrollView scroll, String anchor) {
-        View target = anchors.get(anchor);
-        if (target == null) return;
+    private int relativeTop(View target, View ancestor) {
         int top = 0;
         View cur = target;
-        while (cur != null && cur != scroll) {
+        while (cur != null && cur != ancestor) {
             top += cur.getTop();
             android.view.ViewParent parent = cur.getParent();
             cur = parent instanceof View ? (View) parent : null;
         }
+        return top;
+    }
+
+    private void scrollToAnchor(ScrollView scroll, String anchor) {
+        View target = anchors.get(anchor);
+        if (target == null) return;
+        int top = relativeTop(target, scroll);
         scroll.smoothScrollTo(0, Math.max(0, top - VariantAUi.dp(this, 92)));
         target.animate().alpha(0.55f).setDuration(120)
                 .withEndAction(() -> target.animate().alpha(1f).setDuration(260).start())
                 .start();
+    }
+
+    private void focusHomeTestInput(ScrollView scroll, EditText input) {
+        if (scroll == null || input == null) return;
+        input.setFocusableInTouchMode(true);
+        input.requestFocus();
+        if (input.getText() != null) {
+            input.setSelection(0, input.getText().length());
+        }
+        logEvent("ev=variant.a.onboard.test_focus", "variant.a.onboard.test_focus");
+        input.postDelayed(() -> {
+            if (input.getWindowToken() == null) return;
+            InputMethodManager manager = imm();
+            if (manager != null) manager.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT);
+        }, 40);
+        scroll.postDelayed(() -> {
+            if (scroll.getChildCount() == 0) return;
+            int top = relativeTop(input, scroll) - VariantAUi.dp(this, 20);
+            scroll.smoothScrollTo(0, Math.max(0, top));
+            input.requestRectangleOnScreen(new Rect(0, 0, input.getWidth(),
+                    input.getHeight()), true);
+        }, 320);
     }
 
     private LinearLayout screenRoot() {
@@ -745,7 +863,7 @@ public class SettingsVariantAActivity extends AppCompatActivity {
         dashLp.topMargin = VariantAUi.dp(this, 0);
         art.addView(dash, dashLp);
 
-        TextView keyP = VariantAUi.text(this, "п", 24f, VariantAUi.INK,
+        TextView keyP = VariantAUi.text(this, "п", 24f, VariantAUi.INK_FIXED_DARK,
                 VariantAUi.WEIGHT_BOLD);
         keyP.setGravity(Gravity.CENTER);
         keyP.setBackground(VariantAUi.shadowFace(this, VariantAUi.CREAM, 0xFF594F3F,
@@ -806,7 +924,7 @@ public class SettingsVariantAActivity extends AppCompatActivity {
         TextView brandKey = VariantAUi.text(this, "b", 25f, VariantAUi.CREAM,
                 VariantAUi.WEIGHT_BOLD);
         brandKey.setGravity(Gravity.CENTER);
-        brandKey.setBackground(VariantAUi.shadowFace(this, VariantAUi.INK, 0xFFA69D8A,
+        brandKey.setBackground(VariantAUi.shadowFace(this, VariantAUi.STRONG, 0xFFA69D8A,
                 true, 11f, 0, 0f));
         LinearLayout.LayoutParams brandKeyLp = new LinearLayout.LayoutParams(
                 VariantAUi.dp(this, 40), VariantAUi.dp(this, 42));
@@ -824,49 +942,33 @@ public class SettingsVariantAActivity extends AppCompatActivity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         brandSubLp.topMargin = VariantAUi.dp(this, 4);
         brandCopy.addView(brandSub, brandSubLp);
-        head.addView(VariantAUi.roundIconButton(this, R.drawable.variant_a_ic_search,
-                VariantAUi.INK, getString(R.string.variant_a_home_search_cd),
-                v -> openSearch()));
         content.addView(head, VariantAUi.lpMatchWrap(this, 0));
 
-        // Search pill.
-        LinearLayout searchPill = VariantAUi.horizontal(this);
-        searchPill.setGravity(Gravity.CENTER_VERTICAL);
-        searchPill.setMinimumHeight(VariantAUi.dp(this, 48));
-        searchPill.setPadding(VariantAUi.dp(this, 12), 0, VariantAUi.dp(this, 12), 0);
-        searchPill.setBackground(VariantAUi.ripple(this, VariantAUi.PAPER3,
-                VariantAUi.LINE, 1.2f, 14f, 0x1A171712));
-        searchPill.setClickable(true);
-        searchPill.setFocusable(true);
-        searchPill.setContentDescription(getString(R.string.variant_a_home_search_cd));
-        searchPill.setOnClickListener(v -> openSearch());
-        searchPill.addView(VariantAUi.icon(this, R.drawable.variant_a_ic_search,
-                VariantAUi.MUTED, 20));
-        TextView searchHint = VariantAUi.text(this,
-                getString(R.string.variant_a_home_search_hint), 13.5f,
-                VariantAUi.MUTED, VariantAUi.WEIGHT_MEDIUM);
-        searchHint.setLayoutParams(new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        searchHint.setPadding(VariantAUi.dp(this, 9), 0, 0, 0);
-        searchPill.addView(searchHint);
-        TextView slash = VariantAUi.text(this, "/", 10f, VariantAUi.INK2,
-                VariantAUi.WEIGHT_BOLD);
-        slash.setTypeface(VariantAUi.mono(), Typeface.BOLD);
-        slash.setGravity(Gravity.CENTER);
-        slash.setPadding(VariantAUi.dp(this, 6), VariantAUi.dp(this, 2),
-                VariantAUi.dp(this, 6), VariantAUi.dp(this, 2));
-        slash.setBackground(VariantAUi.roundedStroke(this, VariantAUi.PAPER,
-                VariantAUi.LINE_STRONG, 1f, 6f));
-        searchPill.addView(slash);
-        LinearLayout.LayoutParams searchPillLp = VariantAUi.lpMatchWrap(this, 12);
-        content.addView(searchPill, searchPillLp);
+        // Single native search field, wired to the fullscreen search screen.
+        VariantAUi.InputBox searchBox = VariantAUi.input(this,
+                getString(R.string.variant_a_home_search_hint),
+                InputType.TYPE_CLASS_TEXT, EditorInfo.IME_ACTION_SEARCH,
+                VariantAUi.TEAL, R.drawable.variant_a_ic_search, true);
+        searchBox.box.setFocusable(false);
+        searchBox.box.setClickable(true);
+        searchBox.box.setContentDescription(getString(R.string.variant_a_home_search_cd));
+        searchBox.edit.setFocusable(false);
+        searchBox.edit.setClickable(true);
+        searchBox.edit.setCursorVisible(false);
+        searchBox.edit.setContentDescription(getString(R.string.variant_a_home_search_cd));
+        View.OnClickListener openSearchClick = v -> openSearch();
+        searchBox.box.setOnClickListener(openSearchClick);
+        searchBox.edit.setOnClickListener(openSearchClick);
+        LinearLayout.LayoutParams searchLp = VariantAUi.lpMatchWrap(this, 12);
+        searchLp.bottomMargin = VariantAUi.dp(this, 12);
+        content.addView(searchBox.box, searchLp);
 
         // Hero with real onboarding checklist.
         boolean enabled = isKeyboardEnabled();
         boolean selected = isKeyboardSelected();
         boolean testDone = prefs.getBoolean(PREF_TEST_TYPED, false);
         LinearLayout hero = VariantAUi.vertical(this);
-        hero.setBackground(VariantAUi.shadowCardBackground(this, VariantAUi.INK,
+        hero.setBackground(VariantAUi.shadowCardBackground(this, VariantAUi.STRONG,
                 0xFF6E6656, 26f, 4f, 0, 0f));
         hero.setPadding(VariantAUi.dp(this, 17), VariantAUi.dp(this, 17),
                 VariantAUi.dp(this, 17), VariantAUi.dp(this, 20));
@@ -942,29 +1044,27 @@ public class SettingsVariantAActivity extends AppCompatActivity {
                 getString(R.string.variant_a_home_step2_sub), selected,
                 getString(R.string.variant_a_home_step2_action),
                 v -> showPicker(), false);
+        final EditText[] testInputRef = {null};
         final StepRefs step3 = addHeroStep(steps, "3",
                 getString(R.string.variant_a_home_step3_title),
                 getString(testDone ? R.string.variant_a_home_step3_done
                         : R.string.variant_a_home_step3_sub), testDone,
-                null, null, true);
+                getString(R.string.variant_a_home_step3_action),
+                v -> focusHomeTestInput(scroll, testInputRef[0]), true);
 
-        EditText testInput = new EditText(this);
-        testInput.setHint(R.string.variant_a_home_test_hint);
-        testInput.setHintTextColor(VariantAUi.MUTED);
-        testInput.setTextColor(VariantAUi.INK);
+        VariantAUi.InputBox testBox = VariantAUi.input(this,
+                getString(R.string.variant_a_home_test_hint),
+                InputType.TYPE_CLASS_TEXT
+                        | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                        | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT,
+                EditorInfo.IME_ACTION_DONE, VariantAUi.TEAL, 0, false);
+        EditText testInput = testBox.edit;
+        testInputRef[0] = testInput;
         testInput.setTextSize(16f);
         testInput.setTypeface(VariantAUi.typeface(this, VariantAUi.WEIGHT_MEDIUM));
-        testInput.setBackground(VariantAUi.roundedStroke(this, VariantAUi.PAPER3,
-                VariantAUi.LINE, 1f, 14f));
-        testInput.setPadding(VariantAUi.dp(this, 14), VariantAUi.dp(this, 12),
-                VariantAUi.dp(this, 14), VariantAUi.dp(this, 12));
         testInput.setMinHeight(VariantAUi.dp(this, 48));
-        testInput.setInputType(InputType.TYPE_CLASS_TEXT
-                | InputType.TYPE_TEXT_FLAG_MULTI_LINE
-                | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT);
         testInput.setMaxLines(3);
         testInput.setShowSoftInputOnFocus(true);
-        testInput.setImeOptions(EditorInfo.IME_ACTION_DONE);
         final boolean[] testLogged = {false};
         testInput.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
@@ -988,7 +1088,7 @@ public class SettingsVariantAActivity extends AppCompatActivity {
             }
         });
         LinearLayout.LayoutParams testLp = VariantAUi.lpMatchWrap(this, 8);
-        steps.addView(testInput, testLp);
+        steps.addView(testBox.box, testLp);
         TextView testNote = VariantAUi.text(this,
                 getString(R.string.variant_a_home_test_note), 11f, 0xFFB9B3A4,
                 VariantAUi.WEIGHT_REGULAR);
@@ -1024,15 +1124,16 @@ public class SettingsVariantAActivity extends AppCompatActivity {
         lookCopy.setLayoutParams(new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView lookTag = VariantAUi.badge(this,
-                getString(R.string.variant_a_home_tile_look_tag), 0xFFCBE6DE,
+                getString(R.string.variant_a_home_tile_look_tag), VariantAUi.TEAL_SOFT,
                 VariantAUi.TEAL, 9f);
         lookTag.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         lookCopy.addView(lookTag);
-        lookCopy.addView(VariantAUi.text(this,
-                getString(R.string.variant_a_home_tile_look_title), 20f,
-                VariantAUi.INK, VariantAUi.WEIGHT_BOLD),
-                VariantAUi.lpMatchWrap(this, 8));
+        TextView lookTitle = VariantAUi.text(this,
+                getString(R.string.variant_a_home_tile_look_title), 19f,
+                VariantAUi.INK, VariantAUi.WEIGHT_BOLD);
+        lookTitle.setMaxLines(2);
+        lookCopy.addView(lookTitle, VariantAUi.lpMatchWrap(this, 8));
         lookCopy.addView(VariantAUi.text(this, lookSummary, 12f, VariantAUi.INK2,
                 VariantAUi.WEIGHT_REGULAR), VariantAUi.lpMatchWrap(this, 6));
         LinearLayout lookGo = VariantAUi.horizontal(this);
@@ -1082,29 +1183,25 @@ public class SettingsVariantAActivity extends AppCompatActivity {
         typingTile.setFocusable(true);
         typingTile.setOnClickListener(v -> navigate("typing"));
         typingTile.addView(VariantAUi.badge(this,
-                getString(R.string.variant_a_home_tile_typing_tag), 0xFFF6CDBB,
-                0xFF9B3412, 9f));
-        typingTile.addView(VariantAUi.text(this,
-                getString(R.string.variant_a_home_tile_typing_title), 18f,
-                VariantAUi.INK, VariantAUi.WEIGHT_BOLD), VariantAUi.lpMatchWrap(this, 8));
+                getString(R.string.variant_a_home_tile_typing_tag), VariantAUi.ORANGE_SOFT,
+                VariantAUi.ORANGE_DEEP, 9f));
+        TextView typingTitle = VariantAUi.text(this,
+                getString(R.string.variant_a_home_tile_typing_title), 17f,
+                VariantAUi.INK, VariantAUi.WEIGHT_BOLD);
+        typingTitle.setMaxLines(2);
+        typingTile.addView(typingTitle, VariantAUi.lpMatchWrap(this, 8));
         LinearLayout sample = VariantAUi.horizontal(this);
         sample.setGravity(Gravity.CENTER_VERTICAL);
         sample.setBackground(VariantAUi.roundedStroke(this, VariantAUi.PAPER3,
                 VariantAUi.LINE, 1f, 12f));
-        sample.setPadding(VariantAUi.dp(this, 7), VariantAUi.dp(this, 6),
-                VariantAUi.dp(this, 7), VariantAUi.dp(this, 6));
-        TextView beforeWord = VariantAUi.text(this,
-                getString(R.string.variant_a_typing_example_before), 13f,
-                VariantAUi.ORANGE_DEEP, VariantAUi.WEIGHT_BOLD);
-        beforeWord.setPaintFlags(beforeWord.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
-        sample.addView(beforeWord);
-        TextView sampleArrow = VariantAUi.text(this, "→", 12f, VariantAUi.INK2,
-                VariantAUi.WEIGHT_MEDIUM);
-        sampleArrow.setPadding(VariantAUi.dp(this, 4), 0, VariantAUi.dp(this, 4), 0);
-        sample.addView(sampleArrow);
-        sample.addView(VariantAUi.text(this,
-                getString(R.string.variant_a_typing_example_after), 14f,
-                VariantAUi.INK, VariantAUi.WEIGHT_BOLD));
+        sample.setPadding(VariantAUi.dp(this, 8), VariantAUi.dp(this, 7),
+                VariantAUi.dp(this, 8), VariantAUi.dp(this, 7));
+        TextView sampleText = VariantAUi.text(this,
+                getString(R.string.variant_a_typing_home_sample), 11.5f,
+                VariantAUi.INK2, VariantAUi.WEIGHT_MEDIUM);
+        sampleText.setLineSpacing(0f, 1.15f);
+        sampleText.setMaxLines(2);
+        sample.addView(sampleText);
         typingTile.addView(sample, VariantAUi.lpMatchWrap(this, 10));
         typingTile.addView(VariantAUi.text(this, profileLabel, 11.5f,
                 VariantAUi.INK2, VariantAUi.WEIGHT_MEDIUM), VariantAUi.lpMatchWrap(this, 8));
@@ -1132,11 +1229,13 @@ public class SettingsVariantAActivity extends AppCompatActivity {
         soundTile.setFocusable(true);
         soundTile.setOnClickListener(v -> navigate("sound"));
         soundTile.addView(VariantAUi.badge(this,
-                getString(R.string.variant_a_home_tile_sound_tag), 0xFFD2DBFA,
-                0xFF2346A5, 9f));
-        soundTile.addView(VariantAUi.text(this,
-                getString(R.string.variant_a_home_tile_sound_title), 18f,
-                VariantAUi.INK, VariantAUi.WEIGHT_BOLD), VariantAUi.lpMatchWrap(this, 8));
+                getString(R.string.variant_a_home_tile_sound_tag), VariantAUi.BLUE_SOFT,
+                VariantAUi.BLUE, 9f));
+        TextView soundTitle = VariantAUi.text(this,
+                getString(R.string.variant_a_home_tile_sound_title), 17f,
+                VariantAUi.INK, VariantAUi.WEIGHT_BOLD);
+        soundTitle.setMaxLines(2);
+        soundTile.addView(soundTitle, VariantAUi.lpMatchWrap(this, 8));
         LinearLayout eq = VariantAUi.horizontal(this);
         eq.setGravity(Gravity.BOTTOM);
         eq.setMinimumHeight(VariantAUi.dp(this, 34));
@@ -1150,7 +1249,7 @@ public class SettingsVariantAActivity extends AppCompatActivity {
                     VariantAUi.dp(this, 4), VariantAUi.dp(this, h));
             barLp.rightMargin = VariantAUi.dp(this, 2);
             bar.setBackground(VariantAUi.rounded(this,
-                    soundOn ? VariantAUi.BLUE : 0x552C56C9, 2f));
+                    soundOn ? VariantAUi.BLUE : VariantAUi.withAlpha(VariantAUi.BLUE, 0x55), 2f));
             eq.addView(bar, barLp);
         }
         soundTile.addView(eq, VariantAUi.lpMatchWrap(this, 10));
@@ -1239,7 +1338,7 @@ public class SettingsVariantAActivity extends AppCompatActivity {
                 VariantAUi.WEIGHT_REGULAR), VariantAUi.lpMatchWrap(this, 2));
         dev.addView(devCopy);
         TextView devBadge = VariantAUi.badge(this,
-                getString(R.string.variant_a_home_dev_badge), VariantAUi.INK,
+                getString(R.string.variant_a_home_dev_badge), VariantAUi.STRONG,
                 VariantAUi.CREAM, 9f);
         dev.addView(devBadge);
         content.addView(dev, VariantAUi.lpMatchWrap(this, 14));
@@ -1435,9 +1534,12 @@ public class SettingsVariantAActivity extends AppCompatActivity {
         dockTop.addView(VariantAUi.eyebrow(this,
                 getString(R.string.variant_a_app_live), VariantAUi.INK2));
         appearanceThemeChip = VariantAUi.text(this, currentThemeDisplayName(), 11.5f,
-                VariantAUi.TEAL, VariantAUi.WEIGHT_BOLD);
+                VariantAUi.TEAL_DEEP, VariantAUi.WEIGHT_BOLD);
         appearanceThemeChip.setPadding(VariantAUi.dp(this, 9), VariantAUi.dp(this, 4),
                 VariantAUi.dp(this, 9), VariantAUi.dp(this, 4));
+        appearanceThemeChip.setMaxWidth(VariantAUi.dp(this, 84));
+        appearanceThemeChip.setSingleLine(true);
+        appearanceThemeChip.setEllipsize(android.text.TextUtils.TruncateAt.END);
         appearanceThemeChip.setBackground(VariantAUi.rounded(this, VariantAUi.TEAL_SOFT, 99f));
         LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1450,6 +1552,9 @@ public class SettingsVariantAActivity extends AppCompatActivity {
         expand.setText(R.string.variant_a_app_fullscreen);
         expand.applySmallStyle(VariantAUi.PAPER3, VariantAUi.INK, 0, false,
                 VariantAUi.LINE_STRONG, 1.2f, 14f);
+        expand.setTextSize(11f);
+        expand.setPadding(VariantAUi.dp(this, 8), VariantAUi.dp(this, 8),
+                VariantAUi.dp(this, 8), VariantAUi.dp(this, 8));
         Drawable expandIcon = getDrawable(R.drawable.variant_a_ic_expand);
         if (expandIcon != null) {
             expandIcon = expandIcon.mutate();
@@ -1465,16 +1570,25 @@ public class SettingsVariantAActivity extends AppCompatActivity {
         appearanceStage = VariantAUi.vertical(this);
         appearanceStage.setClipToOutline(true);
         appearanceStage.setOutlineProvider(ViewOutlineProvider.BACKGROUND);
-        appearanceTyped = VariantAUi.text(this, "", 18f, VariantAUi.INK2,
+        appearanceTyped = VariantAUi.text(this, "", 17f, VariantAUi.INK,
                 VariantAUi.WEIGHT_MEDIUM);
         appearanceTyped.setGravity(Gravity.CENTER_VERTICAL);
         appearanceTyped.setSingleLine(true);
         appearanceTyped.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        appearanceTyped.setPadding(VariantAUi.dp(this, 14), VariantAUi.dp(this, 10),
-                VariantAUi.dp(this, 14), VariantAUi.dp(this, 8));
-        appearanceTyped.setMinHeight(VariantAUi.dp(this, 46));
-        appearanceStage.addView(appearanceTyped, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, VariantAUi.dp(this, 46)));
+        appearanceTyped.setPadding(VariantAUi.dp(this, 12), 0,
+                VariantAUi.dp(this, 12), 0);
+        LinearLayout.LayoutParams typedLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, VariantAUi.dp(this, 44));
+        typedLp.setMargins(VariantAUi.dp(this, 10), VariantAUi.dp(this, 10),
+                VariantAUi.dp(this, 10), VariantAUi.dp(this, 8));
+        appearanceStage.addView(appearanceTyped, typedLp);
+        int screenWidth = getResources().getDisplayMetrics().widthPixels;
+        int stageWidth = Math.max(VariantAUi.dp(this, 240),
+                screenWidth - VariantAUi.dp(this, 32));
+        int keyboardSlotPx = Math.round(VariantAUi.dpF(this, 30f)
+                + 416f * (stageWidth / 1000f) * KeyboardSize.factor("XL")
+                + VariantAUi.dpF(this, 5f));
+        FrameLayout keyboardSlot = new FrameLayout(this);
         appearanceKeyboard = new KeyboardView(this);
         appearanceKeyboard.setListener(new KeyboardView.Listener() {
             @Override
@@ -1490,9 +1604,11 @@ public class SettingsVariantAActivity extends AppCompatActivity {
                 renderAppearanceTyped();
             }
         });
-        appearanceKeyboard.setMinimumHeight(VariantAUi.dp(this, 200));
-        appearanceStage.addView(appearanceKeyboard, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        keyboardSlot.addView(appearanceKeyboard, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP));
+        appearanceStage.addView(keyboardSlot, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, keyboardSlotPx));
         LinearLayout.LayoutParams stageLp = VariantAUi.lpMatchWrap(this, 10);
         dock.addView(appearanceStage, stageLp);
         root.addView(dock, VariantAUi.lpMatchWrap(this, 0));
@@ -1768,6 +1884,32 @@ public class SettingsVariantAActivity extends AppCompatActivity {
         content.addView(fontScroll, VariantAUi.lpMatchWrap(this, 8));
         anchors.put("fonts", fontScroll);
 
+        // Space label is visual, so it lives with the other keyboard appearance controls.
+        content.addView(VariantAUi.sectionHeader(this,
+                getString(R.string.variant_a_app_space_title),
+                getString(R.string.variant_a_app_space_hint)),
+                VariantAUi.lpMatchWrap(this, 16));
+        String[] spaceLabels = {
+                getString(R.string.variant_a_app_space_layout),
+                getString(R.string.variant_a_app_space_app),
+                getString(R.string.variant_a_app_space_off)
+        };
+        String currentSpace = normalizeSpaceLabel(prefs.getString("space_label", "layout"));
+        int spaceIdx = "app".equals(currentSpace) ? 1 : ("off".equals(currentSpace) ? 2 : 0);
+        VariantAUi.Segmented spaceSeg = new VariantAUi.Segmented(this, spaceLabels,
+                spaceIdx, VariantAUi.TEAL, idx -> {
+                    String next = idx == 0 ? "layout" : (idx == 1 ? "app" : "off");
+                    prefs.edit().putString("space_label", next).apply();
+                    if (appearanceKeyboard != null) {
+                        appearanceKeyboard.setSpaceLabelMode(next);
+                    }
+                    BetterKbService.notifySettingsChanged();
+                    logEvent("ev=variant.a.appearance.space_label value=" + next,
+                            "variant.a.appearance.space_label");
+                });
+        content.addView(spaceSeg, VariantAUi.lpMatchWrap(this, 8));
+        anchors.put("space_label", spaceSeg);
+
         // Tip line.
         LinearLayout tip = VariantAUi.horizontal(this);
         tip.setGravity(Gravity.TOP);
@@ -1840,13 +1982,24 @@ public class SettingsVariantAActivity extends AppCompatActivity {
                 "variant.a.appearance.size");
     }
 
+    private static int appearanceInputBg(Engine.Theme theme, int surface, boolean dark) {
+        int fallback = ThemeRoles.keycapFallback(surface, theme.keyFg, dark);
+        int keyBg = ThemeRoles.resolvedFill(theme.keyBg, surface, fallback);
+        return VariantATheme.mix(surface, keyBg, 0.32f);
+    }
+
     private void applyAppearanceChrome(Engine.Theme theme) {
         if (theme == null || appearanceStage == null) return;
         boolean dark = isThemeDark(theme);
         int surface = themeSurface(theme);
         int fg = ThemeRoles.readable(surface, theme.keyFg, ThemeRoles.contrastInk(surface));
+        int inputBg = appearanceInputBg(theme, surface, dark);
         appearanceStage.setBackground(VariantAUi.roundedStroke(this, surface,
                 VariantAUi.withAlpha(fg, 0x33), 1.5f, 22f));
+        if (appearanceTyped != null) {
+            appearanceTyped.setBackground(VariantAUi.roundedStroke(this, inputBg,
+                    VariantAUi.withAlpha(fg, 0x38), 1.2f, 14f));
+        }
         if (appearanceThemeChip != null) {
             appearanceThemeChip.setText(currentThemeDisplayName());
         }
@@ -1861,13 +2014,15 @@ public class SettingsVariantAActivity extends AppCompatActivity {
                 && appearanceKeyboard.engine() != null) {
             theme = appearanceKeyboard.engine().theme();
         }
+        boolean dark = isThemeDark(theme);
         int surface = themeSurface(theme);
         int fg = ThemeRoles.readable(surface, theme.keyFg, ThemeRoles.contrastInk(surface));
-        int secondary = ThemeRoles.readable(surface, theme.suggestionFg, fg);
+        int inputBg = appearanceInputBg(theme, surface, dark);
+        int textColor = ThemeRoles.readable(inputBg, theme.keyFg, fg);
         boolean empty = appearanceTypedText == null || appearanceTypedText.isEmpty();
         appearanceTyped.setText(empty
                 ? getString(R.string.variant_a_app_preview_hint) : appearanceTypedText);
-        appearanceTyped.setTextColor(empty ? secondary : fg);
+        appearanceTyped.setTextColor(textColor);
     }
 
     private void renderThemeCards() {
@@ -1910,7 +2065,8 @@ public class SettingsVariantAActivity extends AppCompatActivity {
             card.setPadding(VariantAUi.dp(this, 8), VariantAUi.dp(this, 8),
                     VariantAUi.dp(this, 8), VariantAUi.dp(this, 11));
             card.setBackground(VariantAUi.shadowCardBackground(this, VariantAUi.PAPER3,
-                    selected ? 0xFF6E6656 : 0xFFD8D0C0, 18f, selected ? 3f : 2f,
+                    selected ? VariantAUi.SHADOW_STRONG : VariantAUi.SHADOW_SOFT,
+                    18f, selected ? 3f : 2f,
                     selected ? VariantAUi.INK : VariantAUi.LINE, selected ? 2f : 1f));
             card.setClickable(true);
             card.setFocusable(true);
@@ -1933,7 +2089,7 @@ public class SettingsVariantAActivity extends AppCompatActivity {
                 TextView check = VariantAUi.text(this, "✓", 12f, VariantAUi.CREAM,
                         VariantAUi.WEIGHT_BOLD);
                 check.setGravity(Gravity.CENTER);
-                check.setBackground(VariantAUi.ovalFill(this, VariantAUi.INK, 0, 0f));
+                check.setBackground(VariantAUi.ovalFill(this, VariantAUi.STRONG, 0, 0f));
                 FrameLayout.LayoutParams checkLp = new FrameLayout.LayoutParams(
                         VariantAUi.dp(this, 22), VariantAUi.dp(this, 22));
                 checkLp.gravity = Gravity.TOP | Gravity.END;
@@ -1971,6 +2127,8 @@ public class SettingsVariantAActivity extends AppCompatActivity {
         BetterKbService.notifySettingsChanged();
         logEvent("ev=variant.a.appearance.theme key=" + theme.key + " result=ok",
                 "variant.a.appearance.theme");
+        applyThemePalette();
+        renderScreen("appearance", true);
     }
 
     private View buildPreview() {
@@ -2100,7 +2258,8 @@ public class SettingsVariantAActivity extends AppCompatActivity {
         b.setImageResource(iconRes);
         b.setImageTintList(ColorStateList.valueOf(tint));
         b.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
-        b.setBackground(VariantAUi.ovalRipple(this, fill, stroke, 1.2f, 0x33FFF8EC));
+        b.setBackground(VariantAUi.ovalRipple(this, fill, stroke, 1.2f,
+                VariantAUi.withAlpha(tint, 0x33)));
         b.setPadding(VariantAUi.dp(this, 12), VariantAUi.dp(this, 12),
                 VariantAUi.dp(this, 12), VariantAUi.dp(this, 12));
         b.setContentDescription(cd);
@@ -2117,7 +2276,8 @@ public class SettingsVariantAActivity extends AppCompatActivity {
         tv.setGravity(Gravity.CENTER);
         tv.setPadding(VariantAUi.dp(this, 14), VariantAUi.dp(this, 8),
                 VariantAUi.dp(this, 14), VariantAUi.dp(this, 8));
-        tv.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFF8EC),
+        tv.setBackground(new RippleDrawable(ColorStateList.valueOf(
+                VariantAUi.withAlpha(fg, 0x33)),
                 VariantAUi.roundedStroke(this, fill, stroke, 1.2f, 14f), null));
         tv.setClickable(true);
         tv.setFocusable(true);
@@ -2164,59 +2324,229 @@ public class SettingsVariantAActivity extends AppCompatActivity {
         addTopbar(root, getString(R.string.variant_a_typing_eyebrow),
                 getString(R.string.variant_a_typing_title), VariantAUi.ORANGE, null);
         LinearLayout content = addScrollContent(root, 4, 34);
-        String mode = prefs.getString(PREF_TYPING_MODE, "simple");
-        boolean simple = !"advanced".equals(mode);
         if (typingDetailLang == null) {
             typingDetailLang = "en".equals(engine.lang()) ? "en" : "ru";
         }
         if (typingDetailBucket == null) typingDetailBucket = "medium";
 
-        LinearLayout modeRow = VariantAUi.horizontal(this);
-        modeRow.setGravity(Gravity.CENTER_VERTICAL);
-        String[] modeLabels = {
-                getString(R.string.variant_a_typing_mode_simple),
-                getString(R.string.variant_a_typing_mode_advanced)
-        };
-        VariantAUi.Segmented modeSeg = new VariantAUi.Segmented(this, modeLabels,
-                simple ? 0 : 1, VariantAUi.ORANGE, idx -> {
-                    String next = idx == 0 ? "simple" : "advanced";
-                    prefs.edit().putString(PREF_TYPING_MODE, next).apply();
-                    pendingAnchor = null;
-                    logEvent("ev=variant.a.typing.mode mode=" + next,
-                            "variant.a.typing.mode");
-                    renderScreen("typing", false);
-                });
-        LinearLayout.LayoutParams segLp = new LinearLayout.LayoutParams(
-                VariantAUi.dp(this, 212), ViewGroup.LayoutParams.WRAP_CONTENT);
-        modeRow.addView(modeSeg, segLp);
-        TextView modeNote = VariantAUi.text(this, getString(simple
-                ? R.string.variant_a_typing_note_simple
-                : R.string.variant_a_typing_note_advanced), 11.5f, VariantAUi.MUTED,
-                VariantAUi.WEIGHT_MEDIUM);
-        modeNote.setGravity(Gravity.END);
-        LinearLayout.LayoutParams modeNoteLp = new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        modeNoteLp.leftMargin = VariantAUi.dp(this, 10);
-        modeRow.addView(modeNote, modeNoteLp);
-        content.addView(modeRow, VariantAUi.lpMatchWrap(this, 0));
-
         String profile = tuningProfile();
-        if (simple) {
-            addPresetCards(content, profile);
-            content.addView(buildExampleCard(false), VariantAUi.lpMatchWrap(this, 12));
-            addSimpleCalibrationSummary(content);
-            addAdvancedCallout(content);
-        } else {
-            addPresetPills(content, profile);
-            content.addView(buildExampleCard(true), VariantAUi.lpMatchWrap(this, 10));
-            addPrimaryKnobs(content);
-            addLengthsAndReliefs(content);
-            addDetailTable(content);
-            addToggleGroups(content);
-            addTunerSection(content);
-            addResetAction(content);
-        }
+        addPresetCards(content, profile);
+        content.addView(buildTypingSummaryCard(), VariantAUi.lpMatchWrap(this, 12));
+        addToggleGroups(content);
+        addPrecisionEntry(content);
         return root;
+    }
+
+    private View buildTypingAdvanced() {
+        LinearLayout root = screenRoot();
+        addTopbar(root, getString(R.string.variant_a_typing_eyebrow),
+                getString(R.string.variant_a_typing_precision_title),
+                VariantAUi.ORANGE, null);
+        LinearLayout content = addScrollContent(root, 4, 34);
+        if (typingDetailLang == null) {
+            typingDetailLang = "en".equals(engine.lang()) ? "en" : "ru";
+        }
+        if (typingDetailBucket == null) typingDetailBucket = "medium";
+        addPrimaryKnobs(content);
+        addLengthsAndReliefs(content);
+        addDetailTable(content);
+        addTunerSection(content);
+        addResetAction(content);
+        return root;
+    }
+
+    private Double tuningCurrent(String key) {
+        if (engine == null) return null;
+        TuningParam p = VariantATuning.find(engine.tuningCatalog(), key);
+        if (p == null) return null;
+        Double value = engine.tuningValue(key);
+        return value == null ? p.defaultValue : value;
+    }
+
+    private String typingRange(String oovKey, String knownKey) {
+        Double oov = tuningCurrent(oovKey);
+        Double known = tuningCurrent(knownKey);
+        if (oov == null || known == null) {
+            return getString(R.string.variant_a_typing_summary_unavailable);
+        }
+        double low = Math.min(oov, known);
+        double high = Math.max(oov, known);
+        return str(R.string.variant_a_typing_summary_range,
+                VariantATuning.formatRatio(low), VariantATuning.formatRatio(high));
+    }
+
+    private TextView addTypingSummaryRow(LinearLayout parent, int labelRes, String value,
+                                          boolean topLine) {
+        if (topLine) parent.addView(VariantAUi.horizontalLine(this, 8));
+        LinearLayout row = VariantAUi.horizontal(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, VariantAUi.dp(this, 8), 0, VariantAUi.dp(this, 8));
+        TextView label = VariantAUi.text(this, getString(labelRes), 12f,
+                VariantAUi.MUTED, VariantAUi.WEIGHT_MEDIUM);
+        label.setLayoutParams(new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(label);
+        TextView valueView = VariantAUi.text(this, value, 12f, VariantAUi.INK,
+                VariantAUi.WEIGHT_BOLD);
+        valueView.setGravity(Gravity.END);
+        row.addView(valueView);
+        parent.addView(row);
+        return valueView;
+    }
+
+    private View buildTypingSummaryCard() {
+        LinearLayout card = VariantAUi.vertical(this);
+        card.setBackground(VariantAUi.roundedStroke(this, VariantAUi.PAPER3,
+                VariantAUi.LINE_STRONG, 1f, 22f));
+        card.setPadding(VariantAUi.dp(this, 14), VariantAUi.dp(this, 14),
+                VariantAUi.dp(this, 14), VariantAUi.dp(this, 14));
+
+        LinearLayout head = VariantAUi.horizontal(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout titleBox = VariantAUi.vertical(this);
+        titleBox.setLayoutParams(new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        titleBox.addView(VariantAUi.eyebrow(this,
+                getString(R.string.variant_a_typing_summary_eyebrow), VariantAUi.ORANGE_DEEP));
+        titleBox.addView(VariantAUi.text(this,
+                getString(R.string.variant_a_typing_summary_title), 16f,
+                VariantAUi.INK, VariantAUi.WEIGHT_BOLD), VariantAUi.lpMatchWrap(this, 3));
+        head.addView(titleBox);
+        TextView profilePill = VariantAUi.text(this, profileName(tuningProfile()), 10f,
+                VariantAUi.INK, VariantAUi.WEIGHT_BOLD);
+        profilePill.setTypeface(VariantAUi.mono(), Typeface.BOLD);
+        profilePill.setPadding(VariantAUi.dp(this, 8), VariantAUi.dp(this, 4),
+                VariantAUi.dp(this, 8), VariantAUi.dp(this, 4));
+        profilePill.setBackground(VariantAUi.roundedStroke(this, VariantAUi.PAPER2,
+                VariantAUi.LINE, 1f, 99f));
+        head.addView(profilePill);
+        card.addView(head);
+
+        card.addView(VariantAUi.horizontalLine(this, 10));
+        boolean auto = !Boolean.FALSE.equals(engine.settings().get("auto_correct"));
+        boolean swipe = !Boolean.FALSE.equals(engine.settings().get("swipe_typing"));
+        boolean context = Boolean.TRUE.equals(engine.settings().get("context_model"));
+        boolean incognito = engine.incognito();
+        typingSummaryAuto = addTypingSummaryRow(card,
+                R.string.variant_a_typing_summary_auto,
+                getString(auto ? R.string.variant_a_typing_summary_on
+                        : R.string.variant_a_typing_summary_off), false);
+        typingSummarySwipe = addTypingSummaryRow(card,
+                R.string.variant_a_typing_summary_swipe,
+                getString(swipe ? R.string.variant_a_typing_summary_on
+                        : R.string.variant_a_typing_summary_off), false);
+        typingSummaryContext = addTypingSummaryRow(card,
+                R.string.variant_a_typing_summary_context,
+                getString(context ? R.string.variant_a_typing_summary_on
+                        : R.string.variant_a_typing_summary_off), false);
+        typingSummaryIncognito = addTypingSummaryRow(card,
+                R.string.variant_a_typing_summary_incognito,
+                getString(incognito ? R.string.variant_a_typing_summary_on
+                        : R.string.variant_a_typing_summary_off), false);
+
+        card.addView(VariantAUi.horizontalLine(this, 8));
+        TextView thresholdsTitle = VariantAUi.text(this,
+                getString(R.string.variant_a_typing_summary_thresholds), 11.5f,
+                VariantAUi.INK2, VariantAUi.WEIGHT_BOLD);
+        card.addView(thresholdsTitle, VariantAUi.lpMatchWrap(this, 10));
+        TextView thresholds = VariantAUi.text(this, str(
+                R.string.variant_a_typing_summary_values,
+                typingRange("calibration.confidence_oov.ru.medium",
+                        "calibration.confidence_known.ru.medium"),
+                typingRange("calibration.evidence_oov.ru.medium",
+                        "calibration.evidence_known.ru.medium"),
+                typingRange("calibration.margin_oov.ru.medium",
+                        "calibration.margin_known.ru.medium")), 11f,
+                VariantAUi.INK2, VariantAUi.WEIGHT_MEDIUM);
+        thresholds.setTypeface(VariantAUi.mono(), Typeface.BOLD);
+        thresholds.setLineSpacing(0f, 1.25f);
+        thresholds.setPadding(VariantAUi.dp(this, 9), VariantAUi.dp(this, 8),
+                VariantAUi.dp(this, 9), VariantAUi.dp(this, 8));
+        thresholds.setBackground(VariantAUi.roundedStroke(this, VariantAUi.PAPER2,
+                VariantAUi.LINE, 1f, 12f));
+        card.addView(thresholds, VariantAUi.lpMatchWrap(this, 6));
+
+        TextView note = VariantAUi.text(this,
+                getString(R.string.variant_a_typing_summary_note), 11.5f,
+                VariantAUi.MUTED, VariantAUi.WEIGHT_REGULAR);
+        note.setLineSpacing(0f, 1.25f);
+        card.addView(note, VariantAUi.lpMatchWrap(this, 10));
+        TextView example = VariantAUi.text(this,
+                getString(R.string.variant_a_typing_summary_example), 11f,
+                VariantAUi.MUTED, VariantAUi.WEIGHT_REGULAR);
+        example.setLineSpacing(0f, 1.25f);
+        card.addView(example, VariantAUi.lpMatchWrap(this, 4));
+        return card;
+    }
+
+    private void updateTypingSummaryLive() {
+        if (engine == null) return;
+        if (typingSummaryAuto != null) {
+            boolean on = !Boolean.FALSE.equals(engine.settings().get("auto_correct"));
+            typingSummaryAuto.setText(on ? R.string.variant_a_typing_summary_on
+                    : R.string.variant_a_typing_summary_off);
+        }
+        if (typingSummarySwipe != null) {
+            boolean on = !Boolean.FALSE.equals(engine.settings().get("swipe_typing"));
+            typingSummarySwipe.setText(on ? R.string.variant_a_typing_summary_on
+                    : R.string.variant_a_typing_summary_off);
+        }
+        if (typingSummaryContext != null) {
+            boolean on = Boolean.TRUE.equals(engine.settings().get("context_model"));
+            typingSummaryContext.setText(on ? R.string.variant_a_typing_summary_on
+                    : R.string.variant_a_typing_summary_off);
+        }
+        if (typingSummaryIncognito != null) {
+            typingSummaryIncognito.setText(engine.incognito()
+                    ? R.string.variant_a_typing_summary_on
+                    : R.string.variant_a_typing_summary_off);
+        }
+    }
+
+    private void addPrecisionEntry(LinearLayout content) {
+        content.addView(VariantAUi.sectionHeader(this,
+                getString(R.string.variant_a_typing_precision_title),
+                getString(R.string.variant_a_typing_precision_hint)),
+                VariantAUi.lpMatchWrap(this, 20));
+        LinearLayout entry = VariantAUi.horizontal(this);
+        entry.setGravity(Gravity.CENTER_VERTICAL);
+        entry.setMinimumHeight(VariantAUi.dp(this, 64));
+        entry.setPadding(VariantAUi.dp(this, 12), VariantAUi.dp(this, 10),
+                VariantAUi.dp(this, 10), VariantAUi.dp(this, 10));
+        entry.setBackground(VariantAUi.ripple(this, VariantAUi.PAPER2,
+                VariantAUi.LINE, 1f, 18f, VariantAUi.withAlpha(VariantAUi.INK, 0x1A)));
+        entry.setClickable(true);
+        entry.setFocusable(true);
+        entry.setOnClickListener(v -> navigate("typing_advanced"));
+        entry.setContentDescription(getString(R.string.variant_a_typing_precision_title));
+        FrameLayout iconBox = new FrameLayout(this);
+        iconBox.setBackground(VariantAUi.rounded(this, VariantAUi.ORANGE_SOFT, 12f));
+        AppCompatImageView icon = VariantAUi.icon(this, R.drawable.variant_a_ic_sliders,
+                VariantAUi.ORANGE_DEEP, 20);
+        FrameLayout.LayoutParams iconInner = new FrameLayout.LayoutParams(
+                VariantAUi.dp(this, 20), VariantAUi.dp(this, 20));
+        iconInner.gravity = Gravity.CENTER;
+        iconBox.addView(icon, iconInner);
+        LinearLayout.LayoutParams boxLp = new LinearLayout.LayoutParams(
+                VariantAUi.dp(this, 40), VariantAUi.dp(this, 40));
+        boxLp.rightMargin = VariantAUi.dp(this, 10);
+        entry.addView(iconBox, boxLp);
+        LinearLayout copy = VariantAUi.vertical(this);
+        copy.setLayoutParams(new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        copy.addView(VariantAUi.text(this,
+                getString(R.string.variant_a_typing_precision_title), 15f,
+                VariantAUi.INK, VariantAUi.WEIGHT_BOLD));
+        TextView sub = VariantAUi.text(this,
+                getString(R.string.variant_a_typing_precision_sub), 11.5f,
+                VariantAUi.MUTED, VariantAUi.WEIGHT_REGULAR);
+        sub.setLineSpacing(0f, 1.2f);
+        copy.addView(sub, VariantAUi.lpMatchWrap(this, 2));
+        entry.addView(copy);
+        entry.addView(VariantAUi.icon(this, R.drawable.variant_a_ic_chev,
+                VariantAUi.MUTED, 18));
+        content.addView(entry, VariantAUi.lpMatchWrap(this, 8));
+        anchors.put("precision_entry", entry);
     }
 
     private void addPresetCards(LinearLayout content, String profile) {
@@ -2263,7 +2593,7 @@ public class SettingsVariantAActivity extends AppCompatActivity {
                         VariantAUi.dp(this, 4), VariantAUi.dp(this, Math.max(5, h * 22 / 100)));
                 barLp.rightMargin = VariantAUi.dp(this, 2);
                 bar.setBackground(VariantAUi.rounded(this,
-                        selected ? VariantAUi.ORANGE_DEEP : 0xFFB9B2A3, 2f));
+                        selected ? VariantAUi.ORANGE_DEEP : VariantAUi.MUTED, 2f));
                 glyph.addView(bar, barLp);
             }
             bottom.addView(glyph);
@@ -2298,7 +2628,7 @@ public class SettingsVariantAActivity extends AppCompatActivity {
             pill.setPadding(VariantAUi.dp(this, 13), VariantAUi.dp(this, 8),
                     VariantAUi.dp(this, 13), VariantAUi.dp(this, 8));
             Drawable bg = selected
-                    ? VariantAUi.rounded(this, VariantAUi.INK, 99f)
+                    ? VariantAUi.rounded(this, VariantAUi.STRONG, 99f)
                     : VariantAUi.roundedStroke(this, VariantAUi.PAPER3,
                     VariantAUi.LINE_STRONG, 1.2f, 99f);
             pill.setBackground(new RippleDrawable(ColorStateList.valueOf(selected
@@ -2313,263 +2643,6 @@ public class SettingsVariantAActivity extends AppCompatActivity {
         }
         LinearLayout.LayoutParams lp = VariantAUi.lpMatchWrap(this, 10);
         content.addView(pills, lp);
-    }
-
-    private LinearLayout buildExampleCard(boolean advanced) {
-        String profile = tuningProfile();
-        boolean autoCorrect = !Boolean.FALSE.equals(engine.settings().get("auto_correct"));
-        boolean contextOn = Boolean.TRUE.equals(engine.settings().get("context_model"));
-        boolean swipeOn = !Boolean.FALSE.equals(engine.settings().get("swipe_typing"));
-        LinearLayout card = VariantAUi.vertical(this);
-        card.setBackground(VariantAUi.shadowCardBackground(this, VariantAUi.PAPER3,
-                0xFF6E6656, 24f, 4f, VariantAUi.INK, 2f));
-        card.setPadding(VariantAUi.dp(this, 14), VariantAUi.dp(this, 14),
-                VariantAUi.dp(this, 14), VariantAUi.dp(this, 18));
-
-        LinearLayout head = VariantAUi.horizontal(this);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        View liveDot = new View(this);
-        liveDot.setBackground(VariantAUi.ovalFill(this, VariantAUi.ORANGE, 0, 0f));
-        LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(
-                VariantAUi.dp(this, 7), VariantAUi.dp(this, 7));
-        dotLp.rightMargin = VariantAUi.dp(this, 6);
-        head.addView(liveDot, dotLp);
-        head.addView(VariantAUi.eyebrow(this,
-                getString(R.string.variant_a_typing_example_label), VariantAUi.INK));
-        View spacer = new View(this);
-        spacer.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
-        head.addView(spacer);
-        TextView profilePill = VariantAUi.text(this, profileName(profile), 10f,
-                VariantAUi.INK, VariantAUi.WEIGHT_BOLD);
-        profilePill.setTypeface(VariantAUi.mono(), Typeface.BOLD);
-        profilePill.setPadding(VariantAUi.dp(this, 8), VariantAUi.dp(this, 4),
-                VariantAUi.dp(this, 8), VariantAUi.dp(this, 4));
-        profilePill.setBackground(VariantAUi.roundedStroke(this, VariantAUi.PAPER3,
-                VariantAUi.LINE_STRONG, 1f, 99f));
-        head.addView(profilePill);
-        card.addView(head);
-
-        LinearLayout wordRow = VariantAUi.horizontal(this);
-        wordRow.setGravity(Gravity.CENTER_VERTICAL);
-        TextView before = VariantAUi.text(this,
-                getString(R.string.variant_a_typing_example_before), 19f,
-                VariantAUi.ORANGE_DEEP, VariantAUi.WEIGHT_BOLD);
-        before.setPaintFlags(before.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
-        before.setPadding(VariantAUi.dp(this, 8), VariantAUi.dp(this, 7),
-                VariantAUi.dp(this, 8), VariantAUi.dp(this, 7));
-        before.setBackground(VariantAUi.rounded(this, VariantAUi.ORANGE_SOFT, 14f));
-        wordRow.addView(before);
-        TextView arrow = VariantAUi.text(this, "→", 17f, VariantAUi.INK2,
-                VariantAUi.WEIGHT_MEDIUM);
-        arrow.setPadding(VariantAUi.dp(this, 8), 0, VariantAUi.dp(this, 8), 0);
-        wordRow.addView(arrow);
-        TextView after = VariantAUi.text(this,
-                getString(R.string.variant_a_typing_example_after), 19f,
-                autoCorrect ? 0xFF145F3F : VariantAUi.INK2, VariantAUi.WEIGHT_BOLD);
-        after.setPadding(VariantAUi.dp(this, 8), VariantAUi.dp(this, 7),
-                VariantAUi.dp(this, 8), VariantAUi.dp(this, 7));
-        after.setBackground(VariantAUi.roundedStroke(this,
-                autoCorrect ? VariantAUi.OK_SOFT : VariantAUi.PAPER2,
-                autoCorrect ? 0x331B7A52 : VariantAUi.LINE, 1.2f, 14f));
-        wordRow.addView(after);
-        TextView note = VariantAUi.text(this, getString(autoCorrect
-                ? R.string.variant_a_typing_example_badge_on
-                : R.string.variant_a_typing_example_badge_off), 9.5f,
-                autoCorrect ? 0xFF145F3F : VariantAUi.INK2, VariantAUi.WEIGHT_BOLD);
-        note.setTypeface(VariantAUi.mono(), Typeface.BOLD);
-        note.setPadding(VariantAUi.dp(this, 6), VariantAUi.dp(this, 4),
-                VariantAUi.dp(this, 6), VariantAUi.dp(this, 4));
-        note.setBackground(VariantAUi.rounded(this,
-                autoCorrect ? VariantAUi.OK_SOFT : VariantAUi.PAPER2, 8f));
-        LinearLayout.LayoutParams noteLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        noteLp.leftMargin = VariantAUi.dp(this, 8);
-        wordRow.addView(note, noteLp);
-        card.addView(wordRow, VariantAUi.lpMatchWrap(this, 12));
-
-        LinearLayout resultRow = VariantAUi.horizontal(this);
-        resultRow.setGravity(Gravity.TOP);
-        AppCompatImageView resultIcon = VariantAUi.icon(this, autoCorrect
-                ? R.drawable.variant_a_ic_check : R.drawable.variant_a_ic_info,
-                autoCorrect ? VariantAUi.OK : VariantAUi.MUTED, 17);
-        LinearLayout.LayoutParams resIconLp = new LinearLayout.LayoutParams(
-                VariantAUi.dp(this, 17), VariantAUi.dp(this, 17));
-        resIconLp.rightMargin = VariantAUi.dp(this, 6);
-        resIconLp.topMargin = VariantAUi.dp(this, 1);
-        resultRow.addView(resultIcon, resIconLp);
-        TextView resultText = VariantAUi.text(this, getString(autoCorrect
-                ? R.string.variant_a_typing_example_status_on
-                : R.string.variant_a_typing_example_status_off), 13.5f,
-                autoCorrect ? VariantAUi.INK : VariantAUi.INK2, VariantAUi.WEIGHT_BOLD);
-        resultText.setLineSpacing(0f, 1.2f);
-        resultRow.addView(resultText);
-        card.addView(resultRow, VariantAUi.lpMatchWrap(this, 10));
-
-        String confKey = "calibration.confidence_oov.ru.medium";
-        String evidKey = "calibration.evidence_oov.ru.medium";
-        String marginKey = "calibration.margin_oov.ru.medium";
-        Double confVal = engine.tuningValue(confKey);
-        Double evidVal = engine.tuningValue(evidKey);
-        Double marginVal = engine.tuningValue(marginKey);
-        if (advanced) {
-            String whyText = confVal == null || evidVal == null || marginVal == null
-                    ? getString(R.string.variant_a_typing_example_why_empty)
-                    : str(R.string.variant_a_typing_example_why,
-                    VariantATuning.formatRatio(confVal),
-                    VariantATuning.formatRatio(evidVal),
-                    VariantATuning.formatRatio(marginVal));
-            TextView why = VariantAUi.text(this, whyText, 10f, VariantAUi.INK2,
-                    VariantAUi.WEIGHT_MEDIUM);
-            why.setTypeface(VariantAUi.mono(), Typeface.BOLD);
-            why.setLineSpacing(0f, 1.25f);
-            why.setPadding(VariantAUi.dp(this, 9), VariantAUi.dp(this, 8),
-                    VariantAUi.dp(this, 9), VariantAUi.dp(this, 8));
-            why.setBackground(VariantAUi.roundedStroke(this, VariantAUi.PAPER,
-                    VariantAUi.LINE, 1f, 10f));
-            card.addView(why, VariantAUi.lpMatchWrap(this, 10));
-            LinearLayout chips = VariantAUi.horizontal(this);
-            String[] chipTexts = {
-                    getString(R.string.variant_a_typing_knob_confidence_title) + " "
-                            + (confVal == null ? "—" : VariantATuning.formatRatio(confVal)),
-                    getString(R.string.variant_a_typing_knob_evidence_title) + " "
-                            + (evidVal == null ? "—" : VariantATuning.formatRatio(evidVal)),
-                    getString(R.string.variant_a_typing_knob_margin_title) + " "
-                            + (marginVal == null ? "—" : VariantATuning.formatRatio(marginVal))
-            };
-            for (int i = 0; i < chipTexts.length; i++) {
-                TextView chip = VariantAUi.text(this, chipTexts[i], 9.5f,
-                        VariantAUi.INK2, VariantAUi.WEIGHT_BOLD);
-                chip.setTypeface(VariantAUi.mono(), Typeface.BOLD);
-                chip.setGravity(Gravity.CENTER);
-                chip.setPadding(VariantAUi.dp(this, 4), VariantAUi.dp(this, 6),
-                        VariantAUi.dp(this, 4), VariantAUi.dp(this, 6));
-                chip.setBackground(VariantAUi.roundedStroke(this, VariantAUi.PAPER2,
-                        VariantAUi.LINE, 1f, 10f));
-                LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(0,
-                        ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-                if (i < chipTexts.length - 1) chipLp.rightMargin = VariantAUi.dp(this, 6);
-                chips.addView(chip, chipLp);
-            }
-            card.addView(chips, VariantAUi.lpMatchWrap(this, 8));
-            card.addView(VariantAUi.horizontalLine(this, 10));
-            LinearLayout stateRow = VariantAUi.horizontal(this);
-            TextView ctx = VariantAUi.text(this, getString(contextOn
-                    ? R.string.variant_a_typing_example_context_on
-                    : R.string.variant_a_typing_example_context_off), 11.5f,
-                    contextOn ? 0xFF145F3F : VariantAUi.MUTED, VariantAUi.WEIGHT_BOLD);
-            ctx.setLayoutParams(new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            stateRow.addView(ctx);
-            TextView swipe = VariantAUi.text(this, getString(swipeOn
-                    ? R.string.variant_a_typing_example_swipe_on
-                    : R.string.variant_a_typing_example_swipe_off), 11.5f,
-                    swipeOn ? VariantAUi.INK2 : VariantAUi.MUTED, VariantAUi.WEIGHT_BOLD);
-            swipe.setGravity(Gravity.END);
-            stateRow.addView(swipe);
-            card.addView(stateRow, VariantAUi.lpMatchWrap(this, 10));
-        }
-        TextView illustration = VariantAUi.text(this,
-                getString(R.string.variant_a_typing_example_note), 10.5f,
-                VariantAUi.MUTED, VariantAUi.WEIGHT_REGULAR);
-        illustration.setLineSpacing(0f, 1.2f);
-        card.addView(illustration, VariantAUi.lpMatchWrap(this, 8));
-        return card;
-    }
-
-    private void addSimpleCalibrationSummary(LinearLayout content) {
-        LinearLayout panel = VariantAUi.vertical(this);
-        panel.setBackground(VariantAUi.roundedStroke(this, VariantAUi.PAPER2,
-                VariantAUi.LINE, 1f, 20f));
-        panel.setPadding(VariantAUi.dp(this, 14), VariantAUi.dp(this, 12),
-                VariantAUi.dp(this, 14), VariantAUi.dp(this, 14));
-        panel.addView(VariantAUi.text(this,
-                getString(R.string.variant_a_typing_simple_calibration_title), 15f,
-                VariantAUi.INK, VariantAUi.WEIGHT_BOLD));
-        List<TuningParam> catalog = engine.tuningCatalog();
-        Map<String, Double> values = engine.tuningValues();
-        addSimpleRangeLine(panel, catalog, values, VariantATuning.FAMILY_CONFIDENCE,
-                R.string.variant_a_typing_simple_calibration_confidence);
-        addSimpleRangeLine(panel, catalog, values, VariantATuning.FAMILY_EVIDENCE,
-                R.string.variant_a_typing_simple_calibration_evidence);
-        addSimpleRangeLine(panel, catalog, values, VariantATuning.FAMILY_MARGIN,
-                R.string.variant_a_typing_simple_calibration_margin);
-        TuningParam shortP = VariantATuning.find(catalog, VariantATuning.KEY_SHORT_LEN);
-        TuningParam medP = VariantATuning.find(catalog, VariantATuning.KEY_MEDIUM_LEN);
-        TuningParam longP = VariantATuning.find(catalog, VariantATuning.KEY_LONG_LEN);
-        if (shortP != null && medP != null && longP != null) {
-            int s = (int) Math.round(engine.tuningValue(shortP.key) == null
-                    ? shortP.defaultValue : engine.tuningValue(shortP.key));
-            int m = (int) Math.round(engine.tuningValue(medP.key) == null
-                    ? medP.defaultValue : engine.tuningValue(medP.key));
-            int l = (int) Math.round(engine.tuningValue(longP.key) == null
-                    ? longP.defaultValue : engine.tuningValue(longP.key));
-            panel.addView(VariantAUi.text(this, str(
-                    R.string.variant_a_typing_simple_calibration_lengths, s, m, l),
-                    12f, VariantAUi.INK2, VariantAUi.WEIGHT_MEDIUM),
-                    VariantAUi.lpMatchWrap(this, 6));
-        }
-        content.addView(panel, VariantAUi.lpMatchWrap(this, 12));
-    }
-
-    private void addSimpleRangeLine(LinearLayout panel, List<TuningParam> catalog,
-                                    Map<String, Double> values, String family, int res) {
-        List<TuningParam> fam = VariantATuning.family(catalog, family);
-        if (fam.isEmpty()) return;
-        VariantATuning.FamilySnapshot snap = VariantATuning.snapshot(fam, values);
-        panel.addView(VariantAUi.text(this, str(res,
-                VariantATuning.formatRatio(snap.currentMin),
-                VariantATuning.formatRatio(snap.currentMax)), 12f, VariantAUi.INK2,
-                VariantAUi.WEIGHT_MEDIUM), VariantAUi.lpMatchWrap(this, 6));
-    }
-
-    private void addAdvancedCallout(LinearLayout content) {
-        LinearLayout callout = VariantAUi.horizontal(this);
-        callout.setGravity(Gravity.CENTER_VERTICAL);
-        callout.setPadding(VariantAUi.dp(this, 12), VariantAUi.dp(this, 10),
-                VariantAUi.dp(this, 12), VariantAUi.dp(this, 10));
-        callout.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFF8EC),
-                VariantAUi.rounded(this, VariantAUi.INK, 18f), null));
-        callout.setClickable(true);
-        callout.setFocusable(true);
-        callout.setOnClickListener(v -> switchToAdvanced());
-        FrameLayout iconBox = new FrameLayout(this);
-        iconBox.setBackground(VariantAUi.rounded(this, 0x22FFF8EC, 12f));
-        AppCompatImageView icon = VariantAUi.icon(this, R.drawable.variant_a_ic_sliders,
-                VariantAUi.CREAM, 20);
-        FrameLayout.LayoutParams innerLp = new FrameLayout.LayoutParams(
-                VariantAUi.dp(this, 20), VariantAUi.dp(this, 20));
-        innerLp.gravity = Gravity.CENTER;
-        iconBox.addView(icon, innerLp);
-        LinearLayout.LayoutParams boxLp = new LinearLayout.LayoutParams(
-                VariantAUi.dp(this, 40), VariantAUi.dp(this, 40));
-        boxLp.rightMargin = VariantAUi.dp(this, 10);
-        callout.addView(iconBox, boxLp);
-        LinearLayout copy = VariantAUi.vertical(this);
-        copy.setLayoutParams(new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        copy.addView(VariantAUi.text(this,
-                getString(R.string.variant_a_typing_callout_title), 15f,
-                VariantAUi.CREAM, VariantAUi.WEIGHT_BOLD));
-        copy.addView(VariantAUi.text(this,
-                getString(R.string.variant_a_typing_callout_sub), 11.5f, 0xFFC8C2B4,
-                VariantAUi.WEIGHT_REGULAR), VariantAUi.lpMatchWrap(this, 2));
-        callout.addView(copy);
-        callout.addView(VariantAUi.icon(this, R.drawable.variant_a_ic_chev,
-                VariantAUi.CREAM, 18));
-        content.addView(callout, VariantAUi.lpMatchWrap(this, 14));
-        TextView foot = VariantAUi.text(this,
-                getString(R.string.variant_a_typing_simple_note), 11.5f,
-                VariantAUi.MUTED, VariantAUi.WEIGHT_REGULAR);
-        foot.setLineSpacing(0f, 1.25f);
-        foot.setGravity(Gravity.CENTER);
-        content.addView(foot, VariantAUi.lpMatchWrap(this, 12));
-    }
-
-    private void switchToAdvanced() {
-        prefs.edit().putString(PREF_TYPING_MODE, "advanced").apply();
-        pendingAnchor = null;
-        logEvent("ev=variant.a.typing.mode mode=advanced", "variant.a.typing.mode");
-        renderScreen("typing", false);
     }
 
     private void applyTypingPreset(String id) {
@@ -2746,7 +2819,7 @@ public class SettingsVariantAActivity extends AppCompatActivity {
                 logEvent("ev=variant.a.tuning.family family=" + family
                         + " offset=" + VariantATuning.formatOffset(offset)
                         + " failed=" + failed, "variant.a.tuning.family");
-                renderScreen("typing", true);
+                renderScreen("typing_advanced", true);
             }
         });
         parent.addView(row);
@@ -2901,7 +2974,7 @@ public class SettingsVariantAActivity extends AppCompatActivity {
                 BetterKbService.notifySettingsChanged();
                 logEvent("ev=variant.a.tuning.param key=" + p.key + " value=" + target
                         + " ok=" + ok, "variant.a.tuning.param");
-                renderScreen("typing", true);
+                renderScreen("typing_advanced", true);
             }
         });
         parent.addView(row);
@@ -2952,7 +3025,7 @@ public class SettingsVariantAActivity extends AppCompatActivity {
         VariantAUi.Segmented langSeg = new VariantAUi.Segmented(this, langLabels,
                 "en".equals(typingDetailLang) ? 1 : 0, VariantAUi.ORANGE, idx -> {
                     typingDetailLang = idx == 0 ? "ru" : "en";
-                    renderScreen("typing", true);
+                    renderScreen("typing_advanced", true);
                 });
         panel.addView(langSeg, VariantAUi.lpMatchWrap(this, 10));
         String[] bucketLabels = {
@@ -2964,7 +3037,7 @@ public class SettingsVariantAActivity extends AppCompatActivity {
         VariantAUi.Segmented bucketSeg = new VariantAUi.Segmented(this, bucketLabels,
                 bucketIndex(typingDetailBucket), VariantAUi.ORANGE, idx -> {
                     typingDetailBucket = bucketKey(idx);
-                    renderScreen("typing", true);
+                    renderScreen("typing_advanced", true);
                 });
         panel.addView(bucketSeg, VariantAUi.lpMatchWrap(this, 8));
         String[] subgroups = {"confidence_oov", "confidence_known", "evidence_oov",
@@ -3049,7 +3122,7 @@ public class SettingsVariantAActivity extends AppCompatActivity {
         if (!ok && DebugLog.isEnabled()) {
             DebugLog.w(TAG, "ev=variant.a.tuning.toggle.failed key=" + def.key);
         }
-        renderScreen("typing", true);
+        updateTypingSummaryLive();
     }
 
     private void addTunerSection(LinearLayout content) {
@@ -3079,7 +3152,7 @@ public class SettingsVariantAActivity extends AppCompatActivity {
                     BetterKbService.notifySettingsChanged();
                     logEvent("ev=variant.a.tuner.enable value=" + checked + " ok=" + ok,
                             "variant.a.tuner.enable");
-                    renderScreen("typing", true);
+                    renderScreen("typing_advanced", true);
                 });
         panel.addView(row.row);
         panel.addView(VariantAUi.horizontalLine(this, 4));
@@ -3141,7 +3214,7 @@ public class SettingsVariantAActivity extends AppCompatActivity {
                     ? R.string.variant_a_typing_tuner_applied
                     : R.string.variant_a_typing_tuner_apply_failed),
                     Toast.LENGTH_SHORT).show();
-            renderScreen("typing", true);
+            renderScreen("typing_advanced", true);
         });
         reset.setOnClickListener(v -> {
             boolean ok = engine.resetTuner();
@@ -3150,7 +3223,7 @@ public class SettingsVariantAActivity extends AppCompatActivity {
             logEvent("ev=variant.a.tuner.reset ok=" + ok, "variant.a.tuner.reset");
             Toast.makeText(this, R.string.variant_a_typing_tuner_reset_done,
                     Toast.LENGTH_SHORT).show();
-            renderScreen("typing", true);
+            renderScreen("typing_advanced", true);
         });
     }
 
@@ -3195,6 +3268,7 @@ public class SettingsVariantAActivity extends AppCompatActivity {
                         (d, which) -> performResetTuning())
                 .create();
         dialog.setOnShowListener(d -> {
+            styleAlertDialog(dialog);
             android.widget.Button pos = dialog.getButton(
                     android.content.DialogInterface.BUTTON_POSITIVE);
             if (pos != null) pos.setTextColor(VariantAUi.DANGER_DEEP);
@@ -3238,7 +3312,7 @@ public class SettingsVariantAActivity extends AppCompatActivity {
         } else {
             Toast.makeText(this, R.string.variant_a_reset_done, Toast.LENGTH_SHORT).show();
         }
-        renderScreen("typing", true);
+        renderScreen("typing_advanced", true);
     }
 
     private String soundTestNote(boolean sound, int volume, boolean vibrate,
@@ -3272,7 +3346,7 @@ public class SettingsVariantAActivity extends AppCompatActivity {
             lp.height = VariantAUi.dp(this, heightDp);
             bar.setLayoutParams(lp);
             bar.setBackground(VariantAUi.rounded(this,
-                    i < lit ? VariantAUi.BLUE : 0xFFD8D2C4, 2f));
+                    i < lit ? VariantAUi.BLUE : VariantAUi.TRACK_OFF, 2f));
         }
     }
 
@@ -3311,7 +3385,7 @@ public class SettingsVariantAActivity extends AppCompatActivity {
         copy.addView(desc, VariantAUi.lpMatchWrap(this, 6));
         heroTop.addView(copy);
         TextView spaceKey = VariantAUi.text(this,
-                getString(R.string.variant_a_sound_key_space), 14f, VariantAUi.INK,
+                getString(R.string.variant_a_sound_key_space), 14f, VariantAUi.INK_FIXED_DARK,
                 VariantAUi.WEIGHT_BOLD);
         spaceKey.setGravity(Gravity.CENTER);
         spaceKey.setBackground(VariantAUi.shadowFace(this, VariantAUi.CREAM,
@@ -3683,7 +3757,7 @@ public class SettingsVariantAActivity extends AppCompatActivity {
                 VariantAUi.CREAM, VariantAUi.WEIGHT_BOLD);
         badge.setGravity(Gravity.CENTER);
         badge.setBackground(VariantAUi.rounded(this,
-                ru ? VariantAUi.PINK : VariantAUi.INK, 12f));
+                ru ? VariantAUi.PINK : VariantAUi.STRONG, 12f));
         LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(
                 VariantAUi.dp(this, 42), VariantAUi.dp(this, 42));
         badgeLp.rightMargin = VariantAUi.dp(this, 10);
@@ -3778,7 +3852,8 @@ public class SettingsVariantAActivity extends AppCompatActivity {
         for (int i = 0; i < pairDefs.length; i++) {
             TextView pair = VariantAUi.text(this,
                     pairDefs[i][0] + " → " + pairDefs[i][1], 11.5f,
-                    phonetic ? 0xFF7A2148 : VariantAUi.INK2, VariantAUi.WEIGHT_BOLD);
+                    phonetic ? VariantAUi.PINK_DEEP : VariantAUi.INK2,
+                    VariantAUi.WEIGHT_BOLD);
             pair.setTypeface(VariantAUi.mono(), Typeface.BOLD);
             pair.setGravity(Gravity.CENTER);
             pair.setPadding(VariantAUi.dp(this, 4), VariantAUi.dp(this, 8),
@@ -3800,9 +3875,8 @@ public class SettingsVariantAActivity extends AppCompatActivity {
         phoneticPanel.addView(phoneticCaption, VariantAUi.lpMatchWrap(this, 8));
         anchors.put("phonetic", phoneticPanel);
 
-        // Space label + one-handed previews.
-        final VariantAMiniKeyboardView[] previews = new VariantAMiniKeyboardView[2];
-        final String[] spaceMode = {normalizeSpaceLabel(prefs.getString("space_label", "layout"))};
+        // One-handed preview.
+        final VariantAMiniKeyboardView[] previews = new VariantAMiniKeyboardView[1];
         final String[] oneSide = {normalizeOneHand(prefs.getString("one_handed_side", "off"))};
         final Runnable refreshPreviews = () -> {
             for (VariantAMiniKeyboardView preview : previews) {
@@ -3810,42 +3884,10 @@ public class SettingsVariantAActivity extends AppCompatActivity {
                 preview.setLayout(engine.layout());
                 preview.setTheme(engine.theme());
                 preview.setLang(engine.lang());
-                preview.setSpaceLabelMode(spaceMode[0]);
+                preview.setSpaceLabelMode(prefs.getString("space_label", "layout"));
                 preview.setOneHandedSide(oneSide[0]);
             }
         };
-
-        content.addView(VariantAUi.sectionHeader(this,
-                getString(R.string.variant_a_lang_space_title),
-                getString(R.string.variant_a_lang_space_hint)),
-                VariantAUi.lpMatchWrap(this, 18));
-        String[] spaceLabels = {
-                getString(R.string.variant_a_lang_space_layout),
-                getString(R.string.variant_a_lang_space_app),
-                getString(R.string.variant_a_lang_space_off)
-        };
-        int spaceIdx = "app".equals(spaceMode[0]) ? 1 : ("off".equals(spaceMode[0]) ? 2 : 0);
-        VariantAUi.Segmented spaceSeg = new VariantAUi.Segmented(this, spaceLabels,
-                spaceIdx, VariantAUi.PINK, idx -> {
-                    spaceMode[0] = idx == 0 ? "layout" : (idx == 1 ? "app" : "off");
-                    prefs.edit().putString("space_label", spaceMode[0]).apply();
-                    BetterKbService.notifySettingsChanged();
-                    logEvent("ev=variant.a.language.space_label value=" + spaceMode[0],
-                            "variant.a.language.space_label");
-                    refreshPreviews.run();
-                });
-        content.addView(spaceSeg, VariantAUi.lpMatchWrap(this, 8));
-        anchors.put("space_label", spaceSeg);
-        LinearLayout spacePreviewBox = VariantAUi.vertical(this);
-        spacePreviewBox.setBackground(VariantAUi.roundedStroke(this, VariantAUi.PAPER3,
-                VariantAUi.LINE, 1f, 18f));
-        spacePreviewBox.setPadding(VariantAUi.dp(this, 8), VariantAUi.dp(this, 8),
-                VariantAUi.dp(this, 8), VariantAUi.dp(this, 8));
-        VariantAMiniKeyboardView spacePreview = miniPreview(true);
-        previews[0] = spacePreview;
-        spacePreviewBox.addView(spacePreview, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, VariantAUi.dp(this, 138)));
-        content.addView(spacePreviewBox, VariantAUi.lpMatchWrap(this, 10));
 
         content.addView(VariantAUi.sectionHeader(this,
                 getString(R.string.variant_a_lang_onehand_title),
@@ -3874,25 +3916,11 @@ public class SettingsVariantAActivity extends AppCompatActivity {
         handPreviewBox.setPadding(VariantAUi.dp(this, 8), VariantAUi.dp(this, 8),
                 VariantAUi.dp(this, 8), VariantAUi.dp(this, 8));
         VariantAMiniKeyboardView handPreview = miniPreview(true);
-        previews[1] = handPreview;
+        previews[0] = handPreview;
         handPreviewBox.addView(handPreview, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, VariantAUi.dp(this, 138)));
         content.addView(handPreviewBox, VariantAUi.lpMatchWrap(this, 10));
         refreshPreviews.run();
-
-        LinearLayout menu = VariantAUi.vertical(this);
-        menu.setBackground(VariantAUi.roundedStroke(this, VariantAUi.PAPER3,
-                VariantAUi.LINE, 1f, 20f));
-        menu.setPadding(VariantAUi.dp(this, 4), VariantAUi.dp(this, 2),
-                VariantAUi.dp(this, 4), VariantAUi.dp(this, 2));
-        content.addView(menu, VariantAUi.lpMatchWrap(this, 16));
-        addMenuRow(menu, R.drawable.variant_a_ic_book, VariantAUi.OLIVE_SOFT,
-                VariantAUi.OLIVE, getString(R.string.variant_a_home_dict_title),
-                str(R.string.variant_a_home_dict_summary, engine.userWords().size(),
-                        engine.blockedWords().size()), true, v -> navigate("dictionary"));
-        addMenuRow(menu, R.drawable.variant_a_ic_bolt, VariantAUi.BROWN_SOFT,
-                VariantAUi.BROWN, getString(R.string.variant_a_home_quick_title),
-                quickActionsSummary(), false, v -> navigate("quickactions"));
         return root;
     }
 
@@ -3914,28 +3942,28 @@ public class SettingsVariantAActivity extends AppCompatActivity {
         parent.addView(line, lp);
     }
 
-    private void addDictionaryWord(String raw) {
-        String word = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+    private boolean addDictionaryWord(String raw) {
+        String word = VariantADictionary.normalizeWord(raw);
         if (word.isEmpty()) {
             Toast.makeText(this, R.string.variant_a_dict_add_empty, Toast.LENGTH_SHORT).show();
-            return;
+            return false;
         }
         if (word.length() > 40) {
             Toast.makeText(this, R.string.variant_a_dict_add_long, Toast.LENGTH_SHORT).show();
-            return;
+            return false;
         }
         for (String existing : engine.userWords()) {
             if (word.equalsIgnoreCase(existing)) {
                 Toast.makeText(this, str(R.string.variant_a_dict_add_exists, word),
                         Toast.LENGTH_SHORT).show();
-                return;
+                return false;
             }
         }
         for (String existing : engine.blockedWords()) {
             if (word.equalsIgnoreCase(existing)) {
                 Toast.makeText(this, str(R.string.variant_a_dict_add_exists, word),
                         Toast.LENGTH_SHORT).show();
-                return;
+                return false;
             }
         }
         boolean ok = engine.addWord(word);
@@ -3947,7 +3975,119 @@ public class SettingsVariantAActivity extends AppCompatActivity {
                 "variant.a.dict.add");
         Toast.makeText(this, ok ? str(R.string.variant_a_dict_added, word)
                 : getString(R.string.variant_a_dict_add_failed), Toast.LENGTH_SHORT).show();
-        renderScreen("dictionary", true);
+        if (ok) renderScreen("dictionary", true);
+        return ok;
+    }
+
+    private void submitDictionarySearch(EditText input, String raw) {
+        String word = VariantADictionary.normalizeWord(raw);
+        if (word.isEmpty()) {
+            Toast.makeText(this, R.string.variant_a_dict_add_empty, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (word.length() > 40) {
+            Toast.makeText(this, R.string.variant_a_dict_add_long, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        VariantADictionary.Lookup lookup = VariantADictionary.lookup(engine.userWords(),
+                engine.blockedWords(), engine.learnedWords(), word);
+        if (lookup.found()) {
+            hideKeyboard(input);
+            logEvent("ev=variant.a.dict.search found=true blocked=" + lookup.blocked
+                    + " learned=" + lookup.learned, "variant.a.dict.search.found");
+            showDictionaryWordDialog(lookup);
+            return;
+        }
+        logEvent("ev=variant.a.dict.search found=false action=add",
+                "variant.a.dict.search.add");
+        hideKeyboard(input);
+        addDictionaryWord(word);
+    }
+
+    private void forgetDictionaryWord(String word, boolean user, boolean learned) {
+        boolean ok = false;
+        if (user) ok |= engine.removeWord(word);
+        if (learned) ok |= engine.removeLearnedWord(word);
+        if (ok) {
+            engine.flushState();
+            BetterKbService.notifySettingsChanged();
+        }
+        logEvent("ev=variant.a.dict.forget ok=" + ok + " user=" + user
+                + " learned=" + learned, "variant.a.dict.forget");
+        Toast.makeText(this, ok ? str(R.string.variant_a_dict_forgotten, word)
+                : getString(R.string.variant_a_dict_action_failed),
+                Toast.LENGTH_SHORT).show();
+        if (ok) renderScreen("dictionary", true);
+    }
+
+    private void styleAlertDialog(AlertDialog dialog) {
+        if (dialog == null) return;
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(VariantAUi.rounded(this, VariantAUi.PAPER2, 24f));
+        }
+    }
+
+    private void showDictionaryWordDialog(VariantADictionary.Lookup lookup) {
+        if (lookup == null || !lookup.found()) return;
+        LinearLayout box = VariantAUi.vertical(this);
+        box.setPadding(VariantAUi.dp(this, 22), VariantAUi.dp(this, 18),
+                VariantAUi.dp(this, 22), VariantAUi.dp(this, 4));
+        box.addView(VariantAUi.eyebrow(this,
+                getString(R.string.variant_a_dict_word_kicker), VariantAUi.OLIVE));
+        box.addView(VariantAUi.text(this, lookup.word, 22f, VariantAUi.INK,
+                VariantAUi.WEIGHT_BOLD), VariantAUi.lpMatchWrap(this, 6));
+        String status;
+        if (lookup.blocked) status = getString(R.string.variant_a_dict_status_blocked);
+        else if (lookup.user) status = getString(R.string.variant_a_dict_status_user);
+        else status = getString(R.string.variant_a_dict_status_learned);
+        TextView statusView = VariantAUi.text(this, status, 12.5f, VariantAUi.INK2,
+                VariantAUi.WEIGHT_REGULAR);
+        statusView.setLineSpacing(0f, 1.25f);
+        box.addView(statusView, VariantAUi.lpMatchWrap(this, 6));
+
+        final AlertDialog[] dialogRef = new AlertDialog[1];
+        if (lookup.blocked) {
+            VariantATactileButton unblock = VariantAUi.outlineButton(this,
+                    getString(R.string.variant_a_dict_unblock));
+            unblock.setLayoutParams(VariantAUi.lpMatchWrap(this, 0));
+            unblock.setOnClickListener(v -> {
+                if (dialogRef[0] != null) dialogRef[0].dismiss();
+                blockDictionaryWord(lookup.word, false);
+            });
+            box.addView(unblock, VariantAUi.lpMatchWrap(this, 12));
+        }
+        if (!lookup.blocked && (lookup.user || lookup.learned)) {
+            VariantATactileButton block = VariantAUi.outlineButton(this,
+                    getString(R.string.variant_a_dict_block));
+            block.setOnClickListener(v -> {
+                if (dialogRef[0] != null) dialogRef[0].dismiss();
+                blockDictionaryWord(lookup.word, true);
+            });
+            box.addView(block, VariantAUi.lpMatchWrap(this, 12));
+        }
+        if (lookup.user || lookup.learned) {
+            VariantATactileButton forget = VariantAUi.outlineButton(this,
+                    getString(R.string.variant_a_dict_forget));
+            forget.setTextColor(VariantAUi.DANGER_DEEP);
+            forget.setOnClickListener(v -> {
+                if (dialogRef[0] != null) dialogRef[0].dismiss();
+                forgetDictionaryWord(lookup.word, lookup.user, lookup.learned);
+            });
+            box.addView(forget, VariantAUi.lpMatchWrap(this, 8));
+        }
+        AlertDialog dialog = new MaterialAlertDialogBuilder(this)
+                .setView(box)
+                .setNegativeButton(R.string.variant_a_close, null)
+                .create();
+        dialogRef[0] = dialog;
+        dialog.setOnShowListener(d -> {
+            styleAlertDialog(dialog);
+            android.widget.Button neg = dialog.getButton(
+                    android.content.DialogInterface.BUTTON_NEGATIVE);
+            if (neg != null) neg.setTextColor(VariantAUi.INK2);
+        });
+        dialog.show();
     }
 
     private void blockDictionaryWord(String word, boolean block) {
@@ -3963,7 +4103,7 @@ public class SettingsVariantAActivity extends AppCompatActivity {
                 : R.string.variant_a_dict_unblocked, word)
                 : getString(R.string.variant_a_dict_action_failed),
                 Toast.LENGTH_SHORT).show();
-        renderScreen("dictionary", true);
+        if (ok) renderScreen("dictionary", true);
     }
 
     private File dictionaryDir() {
@@ -4047,9 +4187,11 @@ public class SettingsVariantAActivity extends AppCompatActivity {
 
         int mineCount = engine.userWords().size();
         int blockedCount = engine.blockedWords().size();
+        int onOlive = ThemeRoles.readable(VariantAUi.OLIVE, VariantAUi.CREAM,
+                ThemeRoles.contrastInk(VariantAUi.OLIVE));
         LinearLayout summary = VariantAUi.vertical(this);
-        summary.setBackground(VariantAUi.shadowCardBackground(this, 0xFF6B7F1A,
-                0xFF4A5710, 24f, 3f, 0, 0f));
+        summary.setBackground(VariantAUi.shadowCardBackground(this, VariantAUi.OLIVE,
+                VariantAUi.SHADOW_STRONG, 24f, 3f, 0, 0f));
         summary.setPadding(VariantAUi.dp(this, 16), VariantAUi.dp(this, 16),
                 VariantAUi.dp(this, 16), VariantAUi.dp(this, 18));
         LinearLayout stats = VariantAUi.horizontal(this);
@@ -4058,16 +4200,17 @@ public class SettingsVariantAActivity extends AppCompatActivity {
         mineStat.setLayoutParams(new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         mineStat.addView(VariantAUi.text(this, String.valueOf(mineCount), 32f,
-                VariantAUi.CREAM, VariantAUi.WEIGHT_BOLD));
+                onOlive, VariantAUi.WEIGHT_BOLD));
         String mineLabel = pluralRu(mineCount,
                 getString(R.string.variant_a_dict_mine_one),
                 getString(R.string.variant_a_dict_mine_few),
                 getString(R.string.variant_a_dict_mine_label));
-        mineStat.addView(VariantAUi.text(this, mineLabel, 11.5f, 0xFFE6EBD8,
-                VariantAUi.WEIGHT_MEDIUM), VariantAUi.lpMatchWrap(this, 2));
+        mineStat.addView(VariantAUi.text(this, mineLabel, 11.5f,
+                VariantAUi.withAlpha(onOlive, 0xCC), VariantAUi.WEIGHT_MEDIUM),
+                VariantAUi.lpMatchWrap(this, 2));
         stats.addView(mineStat);
         View sep = new View(this);
-        sep.setBackgroundColor(0x4DFFF8EC);
+        sep.setBackgroundColor(VariantAUi.withAlpha(onOlive, 0x4D));
         LinearLayout.LayoutParams sepLp = new LinearLayout.LayoutParams(
                 VariantAUi.dp(this, 1), VariantAUi.dp(this, 46));
         sepLp.leftMargin = VariantAUi.dp(this, 14);
@@ -4077,15 +4220,16 @@ public class SettingsVariantAActivity extends AppCompatActivity {
         blockStat.setLayoutParams(new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         blockStat.addView(VariantAUi.text(this, String.valueOf(blockedCount), 32f,
-                VariantAUi.CREAM, VariantAUi.WEIGHT_BOLD));
+                onOlive, VariantAUi.WEIGHT_BOLD));
         blockStat.addView(VariantAUi.text(this,
-                getString(R.string.variant_a_dict_blocked_label), 11.5f, 0xFFE6EBD8,
-                VariantAUi.WEIGHT_MEDIUM), VariantAUi.lpMatchWrap(this, 2));
+                getString(R.string.variant_a_dict_blocked_label), 11.5f,
+                VariantAUi.withAlpha(onOlive, 0xCC), VariantAUi.WEIGHT_MEDIUM),
+                VariantAUi.lpMatchWrap(this, 2));
         stats.addView(blockStat);
         summary.addView(stats);
         TextView summaryNote = VariantAUi.text(this,
-                getString(R.string.variant_a_dict_summary_note), 12f, 0xFFE8F0D0,
-                VariantAUi.WEIGHT_REGULAR);
+                getString(R.string.variant_a_dict_summary_note), 12f,
+                VariantAUi.withAlpha(onOlive, 0xE6), VariantAUi.WEIGHT_REGULAR);
         summaryNote.setLineSpacing(0f, 1.25f);
         summary.addView(summaryNote, VariantAUi.lpMatchWrap(this, 10));
         content.addView(summary, VariantAUi.lpMatchWrap(this, 0));
@@ -4106,28 +4250,22 @@ public class SettingsVariantAActivity extends AppCompatActivity {
                 });
         content.addView(tabs, VariantAUi.lpMatchWrap(this, 12));
 
-        LinearLayout addRow = VariantAUi.horizontal(this);
-        addRow.setGravity(Gravity.CENTER_VERTICAL);
-        final EditText input = new EditText(this);
-        input.setHint(R.string.variant_a_dict_add_hint);
-        input.setHintTextColor(VariantAUi.MUTED);
-        input.setTextColor(VariantAUi.INK);
-        input.setTextSize(15f);
-        input.setSingleLine(true);
-        input.setInputType(InputType.TYPE_CLASS_TEXT
-                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        input.setImeOptions(EditorInfo.IME_ACTION_DONE);
-        input.setBackground(VariantAUi.roundedStroke(this, VariantAUi.PAPER3,
-                VariantAUi.LINE, 1.2f, 14f));
-        input.setPadding(VariantAUi.dp(this, 12), VariantAUi.dp(this, 10),
-                VariantAUi.dp(this, 12), VariantAUi.dp(this, 10));
-        input.setMinHeight(VariantAUi.dp(this, 48));
-        input.setContentDescription(getString(R.string.variant_a_dict_add_hint));
-        final Runnable submitAdd = () -> addDictionaryWord(input.getText() == null
-                ? "" : input.getText().toString());
+        LinearLayout searchRow = VariantAUi.horizontal(this);
+        searchRow.setGravity(Gravity.CENTER_VERTICAL);
+        VariantAUi.InputBox searchBox = VariantAUi.input(this,
+                getString(R.string.variant_a_dict_add_hint),
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+                EditorInfo.IME_ACTION_DONE, VariantAUi.OLIVE,
+                R.drawable.variant_a_ic_search, true);
+        final EditText input = searchBox.edit;
+        input.setContentDescription(getString(R.string.variant_a_dict_search_cd));
         input.setOnEditorActionListener((v, actionId, event) -> {
-            if (actionId == EditorInfo.IME_ACTION_DONE) {
-                submitAdd.run();
+            boolean enterKey = event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER
+                    && event.getAction() == KeyEvent.ACTION_DOWN;
+            if (actionId == EditorInfo.IME_ACTION_DONE
+                    || actionId == EditorInfo.IME_ACTION_SEARCH || enterKey) {
+                submitDictionarySearch(input, input.getText() == null
+                        ? "" : input.getText().toString());
                 return true;
             }
             return false;
@@ -4135,12 +4273,14 @@ public class SettingsVariantAActivity extends AppCompatActivity {
         LinearLayout.LayoutParams inputLp = new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         inputLp.rightMargin = VariantAUi.dp(this, 8);
-        addRow.addView(input, inputLp);
+        searchRow.addView(searchBox.box, inputLp);
         VariantATactileButton addButton = VariantAUi.inkSmallButton(this,
                 getString(R.string.variant_a_dict_add_button));
-        addButton.setOnClickListener(v -> submitAdd.run());
-        addRow.addView(addButton);
-        content.addView(addRow, VariantAUi.lpMatchWrap(this, 10));
+        addButton.setMinHeight(VariantAUi.dp(this, 52));
+        addButton.setOnClickListener(v -> submitDictionarySearch(input,
+                input.getText() == null ? "" : input.getText().toString()));
+        searchRow.addView(addButton);
+        content.addView(searchRow, VariantAUi.lpMatchWrap(this, 10));
 
         boolean mineTab = !"blocked".equals(activeTab);
         List<String> words = new ArrayList<>(mineTab ? engine.userWords()
@@ -4184,9 +4324,9 @@ public class SettingsVariantAActivity extends AppCompatActivity {
                 final String word = shown.get(i);
                 LinearLayout row = VariantAUi.horizontal(this);
                 row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setMinimumHeight(VariantAUi.dp(this, 54));
+                row.setMinimumHeight(VariantAUi.dp(this, 56));
                 row.setPadding(VariantAUi.dp(this, 14), VariantAUi.dp(this, 6),
-                        VariantAUi.dp(this, 10), VariantAUi.dp(this, 6));
+                        VariantAUi.dp(this, 8), VariantAUi.dp(this, 6));
                 TextView label = VariantAUi.text(this, word, 15f, VariantAUi.INK,
                         VariantAUi.WEIGHT_BOLD);
                 label.setSingleLine(true);
@@ -4194,11 +4334,41 @@ public class SettingsVariantAActivity extends AppCompatActivity {
                 label.setLayoutParams(new LinearLayout.LayoutParams(0,
                         ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                 row.addView(label);
-                VariantATactileButton action = VariantAUi.outlineButton(this,
-                        getString(mineTab ? R.string.variant_a_dict_block
-                                : R.string.variant_a_dict_unblock));
-                action.setOnClickListener(v -> blockDictionaryWord(word, mineTab));
-                row.addView(action);
+                if (mineTab) {
+                    VariantATactileButton block = VariantAUi.outlineButton(this,
+                            getString(R.string.variant_a_dict_block));
+                    block.setTextSize(11f);
+                    block.setMinHeight(VariantAUi.dp(this, 40));
+                    block.setMinimumHeight(VariantAUi.dp(this, 40));
+                    block.setPadding(VariantAUi.dp(this, 8), VariantAUi.dp(this, 6),
+                            VariantAUi.dp(this, 8), VariantAUi.dp(this, 6));
+                    block.setOnClickListener(v -> blockDictionaryWord(word, true));
+                    row.addView(block);
+                    VariantATactileButton forget = VariantAUi.outlineButton(this,
+                            getString(R.string.variant_a_dict_forget));
+                    forget.setTextColor(VariantAUi.DANGER_DEEP);
+                    forget.setTextSize(11f);
+                    forget.setMinHeight(VariantAUi.dp(this, 40));
+                    forget.setMinimumHeight(VariantAUi.dp(this, 40));
+                    forget.setPadding(VariantAUi.dp(this, 8), VariantAUi.dp(this, 6),
+                            VariantAUi.dp(this, 8), VariantAUi.dp(this, 6));
+                    LinearLayout.LayoutParams forgetLp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT);
+                    forgetLp.leftMargin = VariantAUi.dp(this, 6);
+                    forget.setOnClickListener(v -> forgetDictionaryWord(word, true, false));
+                    row.addView(forget, forgetLp);
+                } else {
+                    VariantATactileButton unblock = VariantAUi.outlineButton(this,
+                            getString(R.string.variant_a_dict_unblock));
+                    unblock.setTextSize(11f);
+                    unblock.setMinHeight(VariantAUi.dp(this, 40));
+                    unblock.setMinimumHeight(VariantAUi.dp(this, 40));
+                    unblock.setPadding(VariantAUi.dp(this, 8), VariantAUi.dp(this, 6),
+                            VariantAUi.dp(this, 8), VariantAUi.dp(this, 6));
+                    unblock.setOnClickListener(v -> blockDictionaryWord(word, false));
+                    row.addView(unblock);
+                }
                 listPanel.addView(row);
                 if (i < shown.size() - 1) addRowDivider(listPanel, 14, 14);
             }
@@ -4210,7 +4380,7 @@ public class SettingsVariantAActivity extends AppCompatActivity {
         learnedRow.setPadding(VariantAUi.dp(this, 12), VariantAUi.dp(this, 10),
                 VariantAUi.dp(this, 12), VariantAUi.dp(this, 10));
         learnedRow.setBackground(VariantAUi.ripple(this, VariantAUi.PAPER2,
-                VariantAUi.LINE, 1f, 18f, 0x1A171712));
+                VariantAUi.LINE, 1f, 18f, VariantAUi.withAlpha(VariantAUi.INK, 0x1A)));
         learnedRow.setClickable(true);
         learnedRow.setFocusable(true);
         learnedRow.setOnClickListener(v -> showLearnedWordsDialog());
@@ -4307,7 +4477,8 @@ public class SettingsVariantAActivity extends AppCompatActivity {
                             ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                     row.addView(label);
                     VariantATactileButton del = VariantAUi.outlineButton(this,
-                            getString(R.string.variant_a_dict_learned_delete));
+                            getString(R.string.variant_a_dict_forget));
+                    del.setTextColor(VariantAUi.DANGER_DEEP);
                     del.setTextSize(11.5f);
                     del.setOnClickListener(v -> {
                         engine.removeLearnedWord(word);
@@ -4336,8 +4507,14 @@ public class SettingsVariantAActivity extends AppCompatActivity {
         box.addView(clear, VariantAUi.lpMatchWrap(this, 10));
         AlertDialog dialog = new MaterialAlertDialogBuilder(this)
                 .setView(box)
-                .setPositiveButton(R.string.variant_a_ok, null)
+                .setNegativeButton(R.string.variant_a_close, null)
                 .create();
+        dialog.setOnShowListener(d -> {
+            styleAlertDialog(dialog);
+            android.widget.Button neg = dialog.getButton(
+                    android.content.DialogInterface.BUTTON_NEGATIVE);
+            if (neg != null) neg.setTextColor(VariantAUi.INK2);
+        });
         dialog.setOnDismissListener(d -> {
             if ("dictionary".equals(currentScreen) && engine != null && engine.isOpen()) {
                 renderScreen("dictionary", true);
@@ -4395,7 +4572,7 @@ public class SettingsVariantAActivity extends AppCompatActivity {
         b.setImageTintList(ColorStateList.valueOf(VariantAUi.INK));
         b.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
         b.setBackground(VariantAUi.ovalRipple(this, VariantAUi.PAPER3,
-                VariantAUi.LINE, 1f, 0x1A171712));
+                VariantAUi.LINE, 1f, VariantAUi.withAlpha(VariantAUi.INK, 0x1A)));
         b.setPadding(VariantAUi.dp(this, 10), VariantAUi.dp(this, 10),
                 VariantAUi.dp(this, 10), VariantAUi.dp(this, 10));
         b.setContentDescription(cd);
@@ -4651,7 +4828,7 @@ public class SettingsVariantAActivity extends AppCompatActivity {
     private View buildDeveloper() {
         LinearLayout root = screenRoot();
         TextView debugBadge = VariantAUi.badge(this,
-                getString(R.string.variant_a_dev_badge), VariantAUi.INK,
+                getString(R.string.variant_a_dev_badge), VariantAUi.STRONG,
                 VariantAUi.CREAM, 9.5f);
         debugBadge.setPadding(VariantAUi.dp(this, 9), VariantAUi.dp(this, 6),
                 VariantAUi.dp(this, 9), VariantAUi.dp(this, 6));
@@ -4708,7 +4885,7 @@ public class SettingsVariantAActivity extends AppCompatActivity {
         sdLp.rightMargin = VariantAUi.dp(this, 8);
         statusBox.addView(statusDot, sdLp);
         TextView statusText = VariantAUi.text(this, profileStatusText(current), 12f,
-                fallback ? 0xFF871C15 : 0xFF145F3F, VariantAUi.WEIGHT_MEDIUM);
+                fallback ? VariantAUi.DANGER_DEEP : VariantAUi.OK_DEEP, VariantAUi.WEIGHT_MEDIUM);
         statusText.setLineSpacing(0f, 1.2f);
         statusText.setLayoutParams(new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -4747,7 +4924,7 @@ public class SettingsVariantAActivity extends AppCompatActivity {
         logsTitleBox.setLayoutParams(new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         logsTitleBox.addView(VariantAUi.badge(this,
-                getString(R.string.variant_a_dev_logs_tag), VariantAUi.INK,
+                getString(R.string.variant_a_dev_logs_tag), VariantAUi.STRONG,
                 VariantAUi.CREAM, 9f));
         logsTitleBox.addView(VariantAUi.text(this,
                 getString(R.string.variant_a_dev_logs_title), 18f, VariantAUi.INK,
@@ -4795,7 +4972,7 @@ public class SettingsVariantAActivity extends AppCompatActivity {
                 getString(R.string.variant_a_dev_events_hint)),
                 VariantAUi.lpMatchWrap(this, 0));
         LinearLayout logBox = VariantAUi.vertical(this);
-        logBox.setBackground(VariantAUi.rounded(this, VariantAUi.INK, 14f));
+        logBox.setBackground(VariantAUi.rounded(this, VariantAUi.STRONG, 14f));
         logBox.setPadding(VariantAUi.dp(this, 10), VariantAUi.dp(this, 10),
                 VariantAUi.dp(this, 10), VariantAUi.dp(this, 10));
         int[] samples = {R.string.variant_a_dev_events_sample1,
@@ -4873,11 +5050,10 @@ public class SettingsVariantAActivity extends AppCompatActivity {
     }
 
     private void openTypingAdvanced(String anchor) {
-        prefs.edit().putString(PREF_TYPING_MODE, "advanced").apply();
         pendingAnchor = anchor;
         logEvent("ev=variant.a.help.open_typing anchor=" + anchor,
                 "variant.a.help.open_typing");
-        navigate("typing");
+        navigate("typing_advanced");
     }
 
     private void addFaq(LinearLayout parent, int titleRes, int bodyRes, int linkRes,
@@ -4939,11 +5115,11 @@ public class SettingsVariantAActivity extends AppCompatActivity {
 
         LinearLayout hero = VariantAUi.horizontal(this);
         hero.setGravity(Gravity.CENTER_VERTICAL);
-        hero.setBackground(VariantAUi.shadowCardBackground(this, VariantAUi.INK,
+        hero.setBackground(VariantAUi.shadowCardBackground(this, VariantAUi.STRONG,
                 0xFF6E6656, 26f, 4f, 0, 0f));
         hero.setPadding(VariantAUi.dp(this, 16), VariantAUi.dp(this, 16),
                 VariantAUi.dp(this, 16), VariantAUi.dp(this, 19));
-        TextView logo = VariantAUi.text(this, "b", 44f, VariantAUi.INK,
+        TextView logo = VariantAUi.text(this, "b", 44f, VariantAUi.INK_FIXED_DARK,
                 VariantAUi.WEIGHT_BOLD);
         logo.setGravity(Gravity.CENTER);
         logo.setBackground(VariantAUi.rounded(this, 0xFFF6B58A, 22f));
@@ -5110,7 +5286,7 @@ public class SettingsVariantAActivity extends AppCompatActivity {
         root.setLayoutParams(new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, height));
         View handle = new View(this);
-        handle.setBackground(VariantAUi.rounded(this, 0xFFD0C7B6, 2f));
+        handle.setBackground(VariantAUi.rounded(this, VariantAUi.LINE_STRONG, 2f));
         LinearLayout.LayoutParams handleLp = new LinearLayout.LayoutParams(
                 VariantAUi.dp(this, 40), VariantAUi.dp(this, 4));
         handleLp.gravity = Gravity.CENTER_HORIZONTAL;
@@ -5192,17 +5368,21 @@ public class SettingsVariantAActivity extends AppCompatActivity {
         LinearLayout footer = VariantAUi.vertical(this);
         footer.setPadding(VariantAUi.dp(this, 18), VariantAUi.dp(this, 10),
                 VariantAUi.dp(this, 18), VariantAUi.dp(this, 22));
-        VariantATactileButton ok = VariantAUi.inkButton(this,
-                getString(R.string.variant_a_ok));
-        ok.setLayoutParams(VariantAUi.lpMatchWrap(this, 0));
-        ok.setOnClickListener(v -> dialog.dismiss());
-        footer.addView(ok);
+        VariantATactileButton close = VariantAUi.inkButton(this,
+                getString(R.string.variant_a_close));
+        close.setLayoutParams(VariantAUi.lpMatchWrap(this, 0));
+        close.setOnClickListener(v -> dialog.dismiss());
+        footer.addView(close);
         root.addView(footer);
         dialog.setContentView(root);
         dialog.setOnShowListener(d -> {
+            Window window = dialog.getWindow();
+            if (window != null) window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             BottomSheetBehavior<FrameLayout> behavior = dialog.getBehavior();
-            behavior.setSkipCollapsed(true);
-            behavior.setState(BottomSheetBehavior.STATE_EXPANDED);
+            if (behavior != null) {
+                behavior.setSkipCollapsed(true);
+                behavior.setState(BottomSheetBehavior.STATE_EXPANDED);
+            }
         });
         dialog.show();
     }
@@ -5232,32 +5412,15 @@ public class SettingsVariantAActivity extends AppCompatActivity {
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setPadding(VariantAUi.dp(this, 12), VariantAUi.dp(this, 8),
                 VariantAUi.dp(this, 12), VariantAUi.dp(this, 8));
-        LinearLayout field = VariantAUi.horizontal(this);
-        field.setGravity(Gravity.CENTER_VERTICAL);
-        field.setMinimumHeight(VariantAUi.dp(this, 50));
-        field.setPadding(VariantAUi.dp(this, 10), 0, VariantAUi.dp(this, 10), 0);
-        field.setBackground(VariantAUi.roundedStroke(this, VariantAUi.PAPER3,
-                VariantAUi.INK, 1.5f, 14f));
-        field.setLayoutParams(new LinearLayout.LayoutParams(0,
+        VariantAUi.InputBox searchBox = VariantAUi.input(this,
+                getString(R.string.variant_a_search_hint),
+                InputType.TYPE_CLASS_TEXT, EditorInfo.IME_ACTION_SEARCH,
+                VariantAUi.TEAL, R.drawable.variant_a_ic_search, true);
+        searchBox.box.setLayoutParams(new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        field.addView(VariantAUi.icon(this, R.drawable.variant_a_ic_search,
-                VariantAUi.MUTED, 20));
-        final EditText searchInput = new EditText(this);
-        searchInput.setHint(R.string.variant_a_search_hint);
-        searchInput.setHintTextColor(VariantAUi.MUTED);
-        searchInput.setTextColor(VariantAUi.INK);
-        searchInput.setTextSize(15.5f);
-        searchInput.setSingleLine(true);
-        searchInput.setInputType(InputType.TYPE_CLASS_TEXT);
-        searchInput.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
-        searchInput.setBackground(null);
-        searchInput.setPadding(VariantAUi.dp(this, 8), VariantAUi.dp(this, 10), 0,
-                VariantAUi.dp(this, 10));
-        searchInput.setLayoutParams(new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        final EditText searchInput = searchBox.edit;
         searchInput.setContentDescription(getString(R.string.variant_a_home_search_cd));
-        field.addView(searchInput);
-        top.addView(field);
+        top.addView(searchBox.box);
         TextView cancel = VariantAUi.text(this,
                 getString(R.string.variant_a_cancel), 14f, VariantAUi.INK,
                 VariantAUi.WEIGHT_BOLD);
@@ -5368,9 +5531,6 @@ public class SettingsVariantAActivity extends AppCompatActivity {
         hideKeyboard(getCurrentFocus());
         logEvent("ev=variant.a.search.open screen=" + item.screen + " share=" + item.share,
                 "variant.a.search.open");
-        if (item.mode != null) {
-            prefs.edit().putString(PREF_TYPING_MODE, item.mode).apply();
-        }
         if (item.anchor != null) pendingAnchor = item.anchor;
         if (item.share) pendingShare = true;
         renderScreen(item.screen, false);
@@ -5418,30 +5578,30 @@ public class SettingsVariantAActivity extends AppCompatActivity {
                 R.drawable.variant_a_ic_sliders,
                 "набор печать пресет профиль строгий сбалансированный свободный расслабленный"));
         items.add(searchItem(R.string.variant_a_search_calibration_title,
-                R.string.variant_a_search_calibration_sub, "typing",
+                R.string.variant_a_search_calibration_sub, "typing_advanced",
                 R.drawable.variant_a_ic_sliders,
                 "порог уверенность доказательства запас калибровка confidence evidence margin")
-                .mode("advanced").anchor("primary_knobs"));
+                .anchor("primary_knobs"));
         items.add(searchItem(R.string.variant_a_search_lengths_title,
-                R.string.variant_a_search_lengths_sub, "typing",
+                R.string.variant_a_search_lengths_sub, "typing_advanced",
                 R.drawable.variant_a_ic_sliders,
                 "длина короткие средние длинные бакет short medium long")
-                .mode("advanced").anchor("lengths"));
+                .anchor("lengths"));
         items.add(searchItem(R.string.variant_a_search_detail_title,
-                R.string.variant_a_search_detail_sub, "typing",
+                R.string.variant_a_search_detail_sub, "typing_advanced",
                 R.drawable.variant_a_ic_sliders,
                 "таблица пороги 48 язык длина calibration")
-                .mode("advanced").anchor("detail"));
+                .anchor("detail"));
         items.add(searchItem(R.string.variant_a_search_toggles_title,
                 R.string.variant_a_search_toggles_sub, "typing",
                 R.drawable.variant_a_ic_sliders,
                 "переключатели автокоррекция свайп подсказки жесты toggles")
-                .mode("advanced").anchor("toggles"));
+                .anchor("toggles"));
         items.add(searchItem(R.string.variant_a_search_reset_title,
-                R.string.variant_a_search_reset_sub, "typing",
+                R.string.variant_a_search_reset_sub, "typing_advanced",
                 R.drawable.variant_a_ic_reset,
                 "сброс сбросить вернуть по умолчанию настройки набора reset")
-                .mode("advanced").anchor("reset_tuning"));
+                .anchor("reset_tuning"));
         items.add(searchItem(R.string.variant_a_search_sound_title,
                 R.string.variant_a_search_sound_sub, "sound",
                 R.drawable.variant_a_ic_sound,
@@ -5460,7 +5620,7 @@ public class SettingsVariantAActivity extends AppCompatActivity {
                 "фонетическая раскладка йцукен qwerty буквы phonetic")
                 .anchor("phonetic"));
         items.add(searchItem(R.string.variant_a_search_space_title,
-                R.string.variant_a_search_space_sub, "language",
+                R.string.variant_a_search_space_sub, "appearance",
                 R.drawable.variant_a_ic_keyboard,
                 "пробел надпись пробела раскладка приложение выкл space label")
                 .anchor("space_label"));
@@ -5500,7 +5660,7 @@ public class SettingsVariantAActivity extends AppCompatActivity {
             items.add(new SearchItem(title, desc, "typing",
                     R.drawable.variant_a_ic_sliders,
                     def.key + " " + title + " " + desc + " переключатель настройка")
-                    .mode("advanced").anchor("switch_" + def.key));
+                    .anchor("switch_" + def.key));
         }
         return items;
     }
@@ -5545,7 +5705,7 @@ public class SettingsVariantAActivity extends AppCompatActivity {
         items.add(searchItem(R.string.variant_a_search_freq_autocorrect_title,
                 R.string.variant_a_search_freq_autocorrect_sub, "typing",
                 R.drawable.variant_a_ic_spark, "автокоррекция переключатели")
-                .mode("advanced").anchor("switch_auto_correct"));
+                .anchor("switch_auto_correct"));
         items.add(searchItem(R.string.variant_a_search_freq_size_title,
                 R.string.variant_a_search_freq_size_sub, "appearance",
                 R.drawable.variant_a_ic_sliders, "размер клавиши").anchor("size"));

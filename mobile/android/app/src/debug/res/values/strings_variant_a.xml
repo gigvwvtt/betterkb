@@ -2,11 +2,13 @@
 <resources>
     <string name="variant_a_launcher_label">betterkb A</string>
     <string name="variant_a_loading">Загружаем настройки…</string>
+    <string name="variant_a_error_title">Не удалось загрузить настройки</string>
+    <string name="variant_a_error_desc">Движок не открылся. Попробуйте ещё раз.</string>
+    <string name="variant_a_error_retry">Повторить</string>
     <string name="variant_a_back">Назад</string>
     <string name="variant_a_cancel">Отмена</string>
     <string name="variant_a_close">Закрыть</string>
     <string name="variant_a_done">Готово</string>
-    <string name="variant_a_ok">Понятно</string>
 
     <!-- Home -->
     <string name="variant_a_home_subtitle">настройки клавиатуры</string>
@@ -32,19 +34,20 @@
     <string name="variant_a_home_step2_action">Выбрать</string>
     <string name="variant_a_home_step3_title">Проверить ввод</string>
     <string name="variant_a_home_step3_sub">напиши что-нибудь прямо здесь</string>
+    <string name="variant_a_home_step3_action">Проверить</string>
     <string name="variant_a_home_step3_done">ввод работает</string>
     <string name="variant_a_home_step_done">Готово</string>
     <string name="variant_a_home_test_hint">Проверь ввод здесь… например: привет</string>
-    <string name="variant_a_home_test_note">Клавиши появятся в разделе «Облик» — там же живое превью.</string>
+    <string name="variant_a_home_test_note">Клавиши появятся в разделе «Оформление» — там же живое превью.</string>
     <string name="variant_a_home_section_what">Что настроить</string>
-    <string name="variant_a_home_section_count">3 раздела</string>
-    <string name="variant_a_home_tile_look_tag">01 · ОБЛИК</string>
+    <string name="variant_a_home_section_count">6 разделов</string>
+    <string name="variant_a_home_tile_look_tag">01 · ОФОРМЛЕНИЕ</string>
     <string name="variant_a_home_tile_look_title">Как выглядит</string>
     <string name="variant_a_home_tile_look_go">Тема, размер и клавиши</string>
-    <string name="variant_a_home_tile_typing_tag">02 · НАБОР</string>
+    <string name="variant_a_home_tile_typing_tag">02 · ПЕЧАТЬ</string>
     <string name="variant_a_home_tile_typing_title">Как печатает</string>
     <string name="variant_a_home_tile_typing_go">Характер и подсказки</string>
-    <string name="variant_a_home_tile_sound_tag">03 · ОТКЛИК</string>
+    <string name="variant_a_home_tile_sound_tag">03 · ЗВУК</string>
     <string name="variant_a_home_tile_sound_title">Звук и вибрация</string>
     <string name="variant_a_home_tile_sound_go">Тише или звонче</string>
     <string name="variant_a_home_lang_title">Язык и раскладка</string>
@@ -69,8 +72,8 @@
     <string name="variant_a_home_quick_zero">меню клавиатуры пустое</string>
 
     <!-- Appearance -->
-    <string name="variant_a_app_eyebrow">01 · ОБЛИК</string>
-    <string name="variant_a_app_title">Как выглядит</string>
+    <string name="variant_a_app_eyebrow">01 · ОФОРМЛЕНИЕ</string>
+    <string name="variant_a_app_title">Оформление</string>
     <string name="variant_a_app_live">Живое превью</string>
     <string name="variant_a_app_fullscreen">Во весь экран</string>
     <string name="variant_a_app_preview_hint">Нажмите на клавиши, чтобы проверить ввод…</string>
@@ -132,12 +135,8 @@
     <string name="variant_a_preview_empty">Начните печатать…</string>
 
     <!-- Typing -->
-    <string name="variant_a_typing_eyebrow">02 · НАБОР</string>
+    <string name="variant_a_typing_eyebrow">02 · ПЕЧАТЬ</string>
     <string name="variant_a_typing_title">Как печатает</string>
-    <string name="variant_a_typing_mode_simple">Просто</string>
-    <string name="variant_a_typing_mode_advanced">Точно</string>
-    <string name="variant_a_typing_note_simple">профили и пример</string>
-    <string name="variant_a_typing_note_advanced">калибровка и переключатели</string>
     <string name="variant_a_typing_presets_title">Характер набора</string>
     <string name="variant_a_typing_presets_hint">нажмите, чтобы примерить</string>
     <string name="variant_a_preset_strict">Строгий</string>
@@ -150,23 +149,10 @@
     <string name="variant_a_preset_applied">Профиль «%1$s» применён</string>
     <string name="variant_a_preset_failed">Не применено: %1$s</string>
     <string name="variant_a_preset_unknown">Неизвестный профиль: %1$s</string>
-    <string name="variant_a_typing_example_label">Живой пример</string>
-    <string name="variant_a_typing_example_before">превет</string>
-    <string name="variant_a_typing_example_after">привет</string>
-    <string name="variant_a_typing_example_status_off">Автокоррекция выключена · слово останется как есть</string>
-    <string name="variant_a_typing_example_status_on">Пример: при уверенности выше порога движок исправит «превет» на «привет»</string>
-    <string name="variant_a_typing_example_why">Порог уверенности %1$s · доказательства %2$s · запас %3$s</string>
-    <string name="variant_a_typing_example_why_empty">Пороги калибровки пока недоступны</string>
-    <string name="variant_a_typing_example_sample">Срез RU · medium</string>
-    <string name="variant_a_typing_example_note">Иллюстрация: итоговое решение по слову принимает движок.</string>
-    <string name="variant_a_typing_example_swipe_on">Свайп-набор включён</string>
-    <string name="variant_a_typing_example_swipe_off">Свайп-набор выключен</string>
-    <string name="variant_a_typing_example_context_on">Контекст учитывается</string>
-    <string name="variant_a_typing_example_context_off">Контекст выключен</string>
-    <string name="variant_a_typing_simple_note">Пресеты меняют и переключатели, и пороги калибровки. Отдельные параметры — в режиме «Точно».</string>
-    <string name="variant_a_typing_callout_title">Точная настройка</string>
-    <string name="variant_a_typing_callout_sub">54 параметра калибровки и переключатели</string>
-    <string name="variant_a_typing_primary_title">Основные ручки</string>
+
+    <string name="variant_a_typing_home_sample">Профили, пороги и переключатели</string>
+
+    <string name="variant_a_typing_primary_title">Основные пороги</string>
     <string name="variant_a_typing_primary_hint">реальная калибровка движка</string>
     <string name="variant_a_typing_primary_note">Ручки меняют группы порогов относительно значений по умолчанию. Изменения сразу сохраняются в движке.</string>
     <string name="variant_a_typing_knob_confidence_title">Уверенность</string>
@@ -185,7 +171,6 @@
     <string name="variant_a_typing_knob_offset_mixed">смешанные значения · среднее %1$s</string>
     <string name="variant_a_typing_knob_bounds">Пороги %1$s–%2$s · по умолчанию %3$s–%4$s</string>
     <string name="variant_a_typing_knob_mixed_note">Сейчас значения различаются; ручка выровняет их по смещению от умолчаний.</string>
-    <string name="variant_a_typing_knob_now">сейчас %1$s–%2$s</string>
     <string name="variant_a_typing_lengths_title">Границы длины слов</string>
     <string name="variant_a_typing_lengths_hint">бакеты short / medium / long</string>
     <string name="variant_a_typing_length_short_title">Короткие слова</string>
@@ -196,8 +181,8 @@
     <string name="variant_a_typing_length_long_what">Что меняет: максимальная длина длинного бакета; более длинные слова идут в extra-long.</string>
     <string name="variant_a_typing_length_value">%1$d симв.</string>
     <string name="variant_a_typing_length_bounds">от %1$d до %2$d · по умолчанию %3$d</string>
-    <string name="variant_a_typing_reliefs_title">Релифы</string>
-    <string name="variant_a_typing_reliefs_hint">скидки к порогам</string>
+    <string name="variant_a_typing_reliefs_title">Скидки к порогам</string>
+    <string name="variant_a_typing_reliefs_hint">для длинных и своих слов</string>
     <string name="variant_a_typing_relief_elong_title">Удлинение и уверенность</string>
     <string name="variant_a_typing_relief_elong_what">Что меняет: скидка к порогу уверенности для растянутых слов вроде «привееет».</string>
     <string name="variant_a_typing_relief_user_title">Свои слова</string>
@@ -221,7 +206,7 @@
     <string name="variant_a_typing_detail_margin_oov">Запас соперника · незнакомые</string>
     <string name="variant_a_typing_detail_margin_known">Запас соперника · известные</string>
     <string name="variant_a_typing_detail_meta">по умолчанию %1$s · диапазон %2$s–%3$s · шаг %4$s</string>
-    <string name="variant_a_typing_toggles_title">Точные переключатели</string>
+    <string name="variant_a_typing_toggles_title">Переключатели</string>
     <string name="variant_a_typing_toggles_hint">сразу применяются</string>
     <string name="variant_a_typing_group_corrections">Исправления</string>
     <string name="variant_a_typing_group_hints">Подсказки</string>
@@ -296,8 +281,8 @@
     <string name="variant_a_reset_failed">Не всё сброшено: %1$s</string>
 
     <!-- Sound -->
-    <string name="variant_a_sound_eyebrow">03 · ОТКЛИК</string>
-    <string name="variant_a_sound_title">Звук и отклик</string>
+    <string name="variant_a_sound_eyebrow">03 · ЗВУК</string>
+    <string name="variant_a_sound_title">Звук и вибрация</string>
     <string name="variant_a_sound_hero_eyebrow">ПРОВЕРКА</string>
     <string name="variant_a_sound_hero_title">Услышать и почувствовать</string>
     <string name="variant_a_sound_hero_desc">Нажмите на клавишу: проиграем звук и вибрацию с текущими настройками.</string>
@@ -330,7 +315,7 @@
     <string name="variant_a_sound_footnote">Вибрация сработает, только если она включена в системных настройках телефона. Звук клавиш не влияет на системную громкость звонка.</string>
 
     <!-- Language -->
-    <string name="variant_a_lang_eyebrow">04 · ЯЗЫКИ</string>
+    <string name="variant_a_lang_eyebrow">04 · ЯЗЫК</string>
     <string name="variant_a_lang_title">Язык и раскладка</string>
     <string name="variant_a_lang_primary_title">Основной язык</string>
     <string name="variant_a_lang_primary_hint">второй всегда под рукой</string>
@@ -343,11 +328,11 @@
     <string name="variant_a_lang_phonetic_sub">Русские буквы на местах латинских: A → Ф, S → Ы, D → В</string>
     <string name="variant_a_lang_phonetic_on">Включено: нажимаете A на латинской раскладке и получаете Ф. Привычные места меняются местами.</string>
     <string name="variant_a_lang_phonetic_off">Выключено: русские буквы стоят на привычных местах ЙЦУКЕН.</string>
-    <string name="variant_a_lang_space_title">Надпись на пробеле</string>
-    <string name="variant_a_lang_space_hint">что показывать вместо «пробел»</string>
-    <string name="variant_a_lang_space_layout">Раскладка</string>
-    <string name="variant_a_lang_space_app">Приложение</string>
-    <string name="variant_a_lang_space_off">Выкл</string>
+
+
+
+
+
     <string name="variant_a_lang_onehand_title">Одной рукой</string>
     <string name="variant_a_lang_onehand_hint">удобно дотянуться большим пальцем</string>
     <string name="variant_a_lang_onehand_full">На всю ширину</string>
@@ -364,13 +349,15 @@
     <string name="variant_a_dict_summary_note">Слова отсюда участвуют в подсказках. Случайные опечатки не попадают сюда, если включено «Не запоминать опечатки».</string>
     <string name="variant_a_dict_tab_mine">Мои слова</string>
     <string name="variant_a_dict_tab_blocked">Заблокированные</string>
-    <string name="variant_a_dict_add_hint">Добавить слово…</string>
-    <string name="variant_a_dict_add_button">Добавить</string>
+    <string name="variant_a_dict_add_hint">Найти или добавить слово</string>
+    <string name="variant_a_dict_search_cd">Поиск или добавление слова</string>
+    <string name="variant_a_dict_add_button">Найти</string>
     <string name="variant_a_dict_last">Последние %1$d из %2$d</string>
     <string name="variant_a_dict_all">Все слова: %1$d</string>
     <string name="variant_a_dict_blocked_note">Не предлагать в подсказках</string>
-    <string name="variant_a_dict_block">В блок</string>
-    <string name="variant_a_dict_unblock">Вернуть</string>
+    <string name="variant_a_dict_block">Заблокировать</string>
+    <string name="variant_a_dict_forget">Забыть</string>
+    <string name="variant_a_dict_unblock">Разблокировать</string>
     <string name="variant_a_dict_empty_mine">Пока пусто. Добавьте слово, которое клавиатура должна знать.</string>
     <string name="variant_a_dict_empty_blocked">Заблокированных слов нет. Сюда попадают слова, которые не должны всплывать в подсказках.</string>
     <string name="variant_a_dict_transfer_title">Перенос словаря</string>
@@ -385,15 +372,14 @@
     <string name="variant_a_dict_import_failed">Не удалось прочитать файл словаря</string>
     <string name="variant_a_dict_learned">Выученные слова (%1$d)</string>
     <string name="variant_a_dict_learned_empty">Выученных слов пока нет.</string>
-    <string name="variant_a_dict_learned_delete">Удалить</string>
-    <string name="variant_a_dict_learned_clear">Очистить все</string>
+    <string name="variant_a_dict_learned_clear">Забыть все</string>
     <string name="variant_a_dict_add_empty">Введите слово, которое нужно добавить.</string>
     <string name="variant_a_dict_add_long">Слишком длинное слово: до 40 символов.</string>
     <string name="variant_a_dict_add_exists">«%1$s» уже есть в словаре.</string>
     <string name="variant_a_dict_added">Добавлено: %1$s</string>
     <string name="variant_a_dict_add_failed">Не удалось добавить слово</string>
     <string name="variant_a_dict_blocked">Заблокировано: %1$s</string>
-    <string name="variant_a_dict_unblocked">Возвращено: %1$s</string>
+    <string name="variant_a_dict_unblocked">Разблокировано: %1$s</string>
     <string name="variant_a_dict_action_failed">Не удалось изменить слово</string>
 
     <!-- Quick actions -->
@@ -518,29 +504,29 @@
     <string name="variant_a_search_empty">Ничего не нашлось</string>
     <string name="variant_a_search_empty_hint">Попробуйте «тема», «звук», «свайп», «словарь» или «логи».</string>
     <string name="variant_a_search_theme_title">Тема и оформление</string>
-    <string name="variant_a_search_theme_sub">Облик · выбрать тему</string>
+    <string name="variant_a_search_theme_sub">Оформление · выбрать тему</string>
     <string name="variant_a_search_preview_title">Живое превью</string>
-    <string name="variant_a_search_preview_sub">Облик · проверить клавиатуру</string>
+    <string name="variant_a_search_preview_sub">Оформление · проверить клавиатуру</string>
     <string name="variant_a_search_size_title">Размер клавиатуры</string>
-    <string name="variant_a_search_size_sub">Облик · высота клавиш</string>
+    <string name="variant_a_search_size_sub">Оформление · высота клавиш</string>
     <string name="variant_a_search_transparent_title">Прозрачные клавиши</string>
-    <string name="variant_a_search_transparent_sub">Облик · убрать плашки</string>
+    <string name="variant_a_search_transparent_sub">Оформление · убрать плашки</string>
     <string name="variant_a_search_hints_title">Подсказки на клавишах</string>
-    <string name="variant_a_search_hints_sub">Облик · цифры и символы в углу</string>
+    <string name="variant_a_search_hints_sub">Оформление · цифры и символы в углу</string>
     <string name="variant_a_search_fonts_title">Шрифт и размер букв</string>
-    <string name="variant_a_search_fonts_sub">Облик · Manrope, Roboto, Fira…</string>
+    <string name="variant_a_search_fonts_sub">Оформление · Manrope, Roboto, Fira…</string>
     <string name="variant_a_search_typing_title">Характер набора</string>
-    <string name="variant_a_search_typing_sub">Набор · профили и ручки</string>
+    <string name="variant_a_search_typing_sub">Печать · профили и переключатели</string>
     <string name="variant_a_search_calibration_title">Пороги калибровки</string>
-    <string name="variant_a_search_calibration_sub">Набор · точная настройка</string>
+    <string name="variant_a_search_calibration_sub">Печать · точная настройка</string>
     <string name="variant_a_search_lengths_title">Границы длины слов</string>
-    <string name="variant_a_search_lengths_sub">Набор · бакеты short / medium / long</string>
+    <string name="variant_a_search_lengths_sub">Печать · длины short / medium / long</string>
     <string name="variant_a_search_detail_title">Таблица порогов</string>
-    <string name="variant_a_search_detail_sub">Набор · 48 значений по языкам и длинам</string>
+    <string name="variant_a_search_detail_sub">Печать · 48 значений по языкам и длинам</string>
     <string name="variant_a_search_toggles_title">Переключатели набора</string>
-    <string name="variant_a_search_toggles_sub">Набор · точные переключатели</string>
+    <string name="variant_a_search_toggles_sub">Печать · автокоррекция и жесты</string>
     <string name="variant_a_search_reset_title">Сбросить настройки набора</string>
-    <string name="variant_a_search_reset_sub">Набор · только печать и подсказки</string>
+    <string name="variant_a_search_reset_sub">Печать · точная настройка</string>
     <string name="variant_a_search_sound_title">Звук клавиш</string>
     <string name="variant_a_search_sound_sub">Звук и отклик · громкость</string>
     <string name="variant_a_search_vibration_title">Вибрация</string>
@@ -550,7 +536,7 @@
     <string name="variant_a_search_phonetic_title">Фонетическая раскладка</string>
     <string name="variant_a_search_phonetic_sub">Язык и раскладка · A → Ф</string>
     <string name="variant_a_search_space_title">Надпись на пробеле</string>
-    <string name="variant_a_search_space_sub">Язык и раскладка · раскладка или приложение</string>
+    <string name="variant_a_search_space_sub">Оформление · надпись на пробеле</string>
     <string name="variant_a_search_onehand_title">Одной рукой</string>
     <string name="variant_a_search_onehand_sub">Язык и раскладка · слева или справа</string>
     <string name="variant_a_search_dict_title">Словарь</string>
@@ -565,8 +551,8 @@
     <string name="variant_a_search_help_sub">Частые вопросы</string>
     <string name="variant_a_search_about_title">О приложении и лицензии</string>
     <string name="variant_a_search_about_sub">Версия, данные, шрифты, темы</string>
-    <string name="variant_a_search_section_appearance_sub">Тема, размер, клавиши, буквы</string>
-    <string name="variant_a_search_section_typing_sub">Профили, пороги, переключатели</string>
+    <string name="variant_a_search_section_appearance_sub">Тема, размер, клавиши, буквы, пробел</string>
+    <string name="variant_a_search_section_typing_sub">Профили, переключатели, точная настройка</string>
     <string name="variant_a_search_section_sound_sub">Звук, вибрация, тики</string>
     <string name="variant_a_search_section_language_sub">Язык, фонетика, пробел, одна рука</string>
     <string name="variant_a_search_section_dictionary_sub">Ваши слова и блокировки</string>
@@ -574,9 +560,9 @@
     <string name="variant_a_search_section_dev_sub">Профиль данных и логи</string>
     <string name="variant_a_search_section_help_sub">Частые вопросы</string>
     <string name="variant_a_search_section_about_sub">Лицензии и данные</string>
-    <string name="variant_a_search_freq_theme_sub">Облик · живое превью</string>
-    <string name="variant_a_search_freq_autocorrect_sub">Набор · точные переключатели</string>
-    <string name="variant_a_search_freq_size_sub">Облик · размер и буквы</string>
+    <string name="variant_a_search_freq_theme_sub">Оформление · живое превью</string>
+    <string name="variant_a_search_freq_autocorrect_sub">Печать · переключатели</string>
+    <string name="variant_a_search_freq_size_sub">Оформление · размер и буквы</string>
     <string name="variant_a_search_freq_sound_sub">Звук и отклик</string>
     <string name="variant_a_search_freq_logs_sub">Для разработчика · защита файла</string>
 
@@ -590,17 +576,17 @@
     <string name="variant_a_help_q1_body">Откройте выбор клавиатуры и убедитесь, что выбрана betterkb. Если её нет в списке, сначала включите её в системных настройках.</string>
     <string name="variant_a_help_q1_link">Открыть выбор клавиатуры</string>
     <string name="variant_a_help_q2_title">Как поменять тему, размер или шрифт</string>
-    <string name="variant_a_help_q2_body">Всё это в разделе «Облик». Там сверху живое превью: любое изменение сразу видно на клавиатуре.</string>
-    <string name="variant_a_help_q2_link">Открыть «Облик»</string>
+    <string name="variant_a_help_q2_body">Всё это в разделе «Оформление». Там сверху живое превью: любое изменение сразу видно на клавиатуре.</string>
+    <string name="variant_a_help_q2_link">Открыть «Оформление»</string>
     <string name="variant_a_help_q3_title">Свайп не узнаёт слово</string>
-    <string name="variant_a_help_q3_body">Проверьте, включён ли свайп-набор. Пороги уверенности, доказательств и запаса соперника настраиваются в разделе «Как печатает» → «Точно».</string>
+    <string name="variant_a_help_q3_body">Проверьте, включён ли свайп-набор. Пороги уверенности, доказательств и запаса соперника настраиваются в разделе «Как печатает» → «Точная настройка».</string>
     <string name="variant_a_help_q3_link">Открыть настройку порогов</string>
     <string name="variant_a_help_q4_title">Куда попадают мои слова</string>
     <string name="variant_a_help_q4_body">Выученные слова хранятся на устройстве в разделе «Словарь». Автообучение можно выключить, а режим «Инкогнито» не записывает новые слова и историю буфера.</string>
     <string name="variant_a_help_q4_link">Открыть словарь</string>
     <string name="variant_a_help_q5_title">Как вернуть всё как было</string>
-    <string name="variant_a_help_q5_body">Сброс настроек набора возвращает только профиль, пороги калибровки, тюнер, жесты и переключатели набора. Тема, язык, словарь и звук остаются на месте. Кнопка сброса внизу раздела «Точно».</string>
-    <string name="variant_a_help_q5_link">К сбросу настроек набора</string>
+    <string name="variant_a_help_q5_body">Сброс настроек набора возвращает только профиль, пороги калибровки, тюнер, жесты и переключатели набора. Тема, язык, словарь и звук остаются на месте. Кнопка сброса внизу раздела «Точная настройка».</string>
+    <string name="variant_a_help_q5_link">К точной настройке</string>
     <string name="variant_a_help_q6_title">Нужно отправить ошибку разработчику</string>
     <string name="variant_a_help_q6_body">В разделе «Для разработчика» есть отправка логов в Telegram. Перед отправкой можно скрыть набранные слова и зашифровать файл.</string>
     <string name="variant_a_help_q6_link">Открыть отправку логов</string>
@@ -636,13 +622,6 @@
     <string name="variant_a_license_sheet_note">Полные тексты лицензий открываются внутри приложения, без перехода в браузер.</string>
 
     <!-- Additional variant A labels -->
-    <string name="variant_a_typing_example_badge_on">автозамена</string>
-    <string name="variant_a_typing_example_badge_off">выключено</string>
-    <string name="variant_a_typing_simple_calibration_title">Текущая калибровка</string>
-    <string name="variant_a_typing_simple_calibration_confidence">Уверенность: %1$s–%2$s</string>
-    <string name="variant_a_typing_simple_calibration_evidence">Доказательства: %1$s–%2$s</string>
-    <string name="variant_a_typing_simple_calibration_margin">Запас: %1$s–%2$s</string>
-    <string name="variant_a_typing_simple_calibration_lengths">Длины: %1$d / %2$d / %3$d</string>
     <string name="variant_a_dict_export_failed">Не удалось сохранить файл словаря</string>
     <string name="variant_a_dev_events_sample1">09:41:02  state.setting.change key=theme value=fresh</string>
     <string name="variant_a_dev_events_sample2">09:41:05  state.tuning.preset id=balanced applied=12 failed=0</string>
@@ -652,11 +631,10 @@
     <string name="variant_a_search_freq_size_title">Сделать клавиши крупнее</string>
     <string name="variant_a_search_freq_sound_title">Включить звук или вибрацию</string>
     <string name="variant_a_search_freq_logs_title">Отправить логи разработчику</string>
-    <string name="variant_a_typing_detail_bucket_extra_short">Сверхдлинные</string>
     <string name="variant_a_typing_catalog_empty">Каталог калибровки пока недоступен.</string>
-    <string name="variant_a_search_section_appearance">Облик</string>
+    <string name="variant_a_search_section_appearance">Оформление</string>
     <string name="variant_a_search_section_typing">Как печатает</string>
-    <string name="variant_a_search_section_sound">Звук и отклик</string>
+    <string name="variant_a_search_section_sound">Звук и вибрация</string>
     <string name="variant_a_search_section_language">Язык и раскладка</string>
     <string name="variant_a_search_section_dictionary">Словарь</string>
     <string name="variant_a_search_section_quick">Быстрые действия</string>
@@ -678,4 +656,41 @@
     <string name="variant_a_home_sound_off">Без звука · без вибр.</string>
     <string name="variant_a_lang_badge_ru">РУ</string>
     <string name="variant_a_lang_badge_en">EN</string>
+
+    <!-- Typing v2 summary / precision -->
+    <string name="variant_a_typing_precision_title">Точная настройка</string>
+    <string name="variant_a_typing_precision_hint">числа и тюнер</string>
+    <string name="variant_a_typing_precision_sub">Пороги, длины слов, скидки, тюнер и сброс</string>
+    <string name="variant_a_typing_summary_eyebrow">СЕЙЧАС</string>
+    <string name="variant_a_typing_summary_title">Что действует сейчас</string>
+    <string name="variant_a_typing_summary_auto">Автокоррекция</string>
+    <string name="variant_a_typing_summary_swipe">Свайп-набор</string>
+    <string name="variant_a_typing_summary_context">Учёт контекста</string>
+    <string name="variant_a_typing_summary_incognito">Инкогнито</string>
+    <string name="variant_a_typing_summary_on">включено</string>
+    <string name="variant_a_typing_summary_off">выключено</string>
+    <string name="variant_a_typing_summary_thresholds">Пороги калибровки · RU, средние слова</string>
+    <string name="variant_a_typing_summary_values">Уверенность %1$s\nДоказательства %2$s\nОтрыв %3$s</string>
+    <string name="variant_a_typing_summary_range">%1$s–%2$s</string>
+    <string name="variant_a_typing_summary_unavailable">нет данных</string>
+    <string name="variant_a_typing_summary_note">Это реальные пороги движка. Решение по конкретному слову он принимает сам.</string>
+    <string name="variant_a_typing_summary_example">Если уверенность ниже порога, исправление не сработает.</string>
+
+    <!-- Appearance: space label moved from Language -->
+    <string name="variant_a_app_space_title">Надпись на пробеле</string>
+    <string name="variant_a_app_space_hint">что показывать на клавише</string>
+    <string name="variant_a_app_space_layout">Раскладка</string>
+    <string name="variant_a_app_space_app">Приложение</string>
+    <string name="variant_a_app_space_off">Выкл</string>
+
+    <!-- Dictionary v2 -->
+    <string name="variant_a_dict_word_kicker">СЛОВО</string>
+    <string name="variant_a_dict_status_user">Это слово есть в вашем словаре. Его можно заблокировать или забыть.</string>
+    <string name="variant_a_dict_status_blocked">Слово заблокировано: подсказки его не предлагают.</string>
+    <string name="variant_a_dict_status_learned">Слово выучено клавиатурой. Его можно заблокировать или забыть.</string>
+    <string name="variant_a_dict_forgotten">Забыто: %1$s</string>
+
+    <!-- Share hardening -->
+    <string name="variant_a_share_sheet_failed">Не удалось открыть отправку логов</string>
+    <string name="variant_a_share_warning_failed">Не удалось открыть предупреждение</string>
 </resources>
