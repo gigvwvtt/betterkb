@@ -73,6 +73,7 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
     private Listener listener;
     private String lastText = "";
     private String lastLayoutKey = "";
+    private String lastThemeKey = "";
     private int themeIndex = 0;
     private static final long EMOJI_SEARCH_DEBOUNCE_MS = 0L;
 
@@ -290,6 +291,7 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
             invalidate();
             notifyOneHandedChanged();
             if (DebugLog.isEnabled()) logPerf("keyboard ready " + engine.layout().keys.size() + " keys");
+            lastThemeKey = engine.theme().key;
             if (listener != null) listener.onThemeChanged(engine.theme());
         }
     }
@@ -458,7 +460,11 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
         requestLayout();
         invalidate();
         notifyOneHandedChanged();
-        if (listener != null) listener.onThemeChanged(engine.theme());
+        String themeKey = engine.theme().key;
+        if (!themeKey.equals(lastThemeKey)) {
+            lastThemeKey = themeKey;
+            if (listener != null) listener.onThemeChanged(engine.theme());
+        }
     }
 
     public Engine engine() {
@@ -576,6 +582,7 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
             DebugLog.i("betterkb.state", "ev=theme.change from=" + current + " to=" + engine.theme().key);
         }
         invalidate();
+        lastThemeKey = engine.theme().key;
         if (listener != null) listener.onThemeChanged(engine.theme());
         return engine.theme().name;
     }
@@ -590,6 +597,7 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
                 DebugMetrics.increment("state.theme.change");
                 DebugLog.i("betterkb.state", "ev=theme.change from=" + old + " to=" + engine.theme().key);
             }
+            lastThemeKey = engine.theme().key;
             if (listener != null) listener.onThemeChanged(engine.theme());
             invalidate();
         }
