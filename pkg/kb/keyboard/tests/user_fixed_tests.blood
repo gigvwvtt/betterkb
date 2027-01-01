@@ -51,6 +51,19 @@ test "user-fixed word survives backspace edit with undo disabled and enabled" {
         kb.keyboard.set_language(mut k_off, .Ru)
         kb.keyboard.set_incognito(mut k_off, true)
         uf_prime_tipo(mut k_off)
+        assert k_off.ru_dict.word_count("типо") == 6
+        assert k_off.ru_dict.word_count("типов") == 10857
+        let cs = kb.keyboard.autocorrect_known_candidates(mut k_off, "типо", 8)
+        let found = false
+        for c in cs {
+            if c.word == "типов" {
+                found = true
+                let typed = kb.keyboard.typed_word(k_off, "типо")
+                let dec = kb.keyboard.evaluate_known_candidate_for(typed, kb.keyboard.candidate_word(c), .Ru)
+                assert dec.reason == .Acceptable
+            }
+        }
+        assert found
         uf_type_word(mut k_off, "типо")
         kb.keyboard.enable_log(mut k_off, .Debug, 256)
         uf_tap_space(mut k_off)
