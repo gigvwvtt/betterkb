@@ -51,7 +51,7 @@ class DictionaryTest {
         val cache = DictionaryFilterCache()
         val source = listOf("Привет", "девочка", "Поле")
         assertEquals(listOf("Привет"), cache.filter(source, 0, "пр"))
-        assertEquals(listOf("девочка", "Поле"), cache.filter(source, 0, ""))
+        assertEquals(source, cache.filter(source, 0, ""))
         cache.invalidate()
         assertEquals(listOf("Поле"), cache.filter(source, 0, "пол"))
         val other = listOf("другое")

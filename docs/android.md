@@ -11,17 +11,21 @@
   автокоррекция, свайп-набор, next-word, жесты, темы).
 - **Настройки** `SettingsActivity` (`ru.betterkb.mobile/.SettingsActivity`):
   единственный экран release APK и точка входа лаунчера, IME settings intent,
-  quick actions «Настройки» и «Темы». Kotlin + Jetpack Compose Material3 с UDF:
-  `SettingsUiState`, `SettingsIntent`, ViewModel, `SettingsRepository` и чистые
-  модели в `settings/compose/`. Три карточки на главной («Как выглядит», «Как
-  печатает», «Звук и вибрация»), поиск, onboarding с collapse через 1300 мс,
-  Appearance с живым `KeyboardView` превью `XXS..XXL` и шрифтами/ключами,
-  Preview, Typing/Precision, Sound & vibration, Language, Gestures, Dictionary,
-  Quick actions (drag с overlay и drop-зоной), Help, About, Licenses (RU/EN) и
-  Developer. Developer-раздел с профилем данных и отправкой логов доступен
-  только при `BuildConfig.DEBUG`; release-сборка его не показывает. Старые
-  `CustomizationActivity`, `LicenseActivity`, `LicenseTextActivity`,
-  `SettingsScreenBuilder`, `SettingsFilter` и Preference layouts удалены.
+  quick actions «Настройки» и «Темы». Kotlin + Jetpack Compose Material3,
+  разбитый на фичевые пакеты `settings/{core,shell,home,appearance,tuning,
+  sound,language,dictionary,quick,developer,info}/`: immutable state, sealed
+  actions, state holder и узкие store/gateway-интерфейсы на фичу;
+  `ShellViewModel` отвечает только за навигацию/движок/контейнер. Три карточки
+  на главной («Как выглядит», «Как печатает», «Звук и вибрация»), поиск,
+  onboarding с collapse через 1300 мс, Appearance с живым `KeyboardView`
+  превью `XXS..XXL` и шрифтами/ключами, Preview, Typing/Precision, Sound &
+  vibration, Language, Gestures, Dictionary, Quick actions (локальный drag
+  state, overlay, drop-зона), Help, About, Licenses (RU/EN) и Developer.
+  Developer-раздел с профилем данных и отправкой логов доступен только при
+  `BuildConfig.DEBUG`. Старые `CustomizationActivity`, `LicenseActivity`,
+  `LicenseTextActivity`, `SettingsScreenBuilder`, `SettingsFilter`,
+  `VariantFinal*`, `settings/compose/`, Preference layouts и XML-тема Material
+  удалены; launch-тема — платформенный `AppTheme` + edge-to-edge.
 - **Отладка** `DebugActivity`: собирается только в debug-варианте
   (`src/debug`) для `tools/android_e2e.py`; в release его нет.
 
@@ -277,8 +281,11 @@ libbetterkb_jni.so                  JNI-мост (mobile/android/.../jni/betterk
         ▲
 Java-слой (mobile/android/app/src/main/java/ru/betterkb/mobile):
   BetterKbService   InputMethodService, синхронизация с InputConnection
-  SettingsActivity.kt  Compose Material3 настройки (UDF, точка входа launcher и IME)
-  settings/compose/   SettingsUiState/Intent, ViewModel, Repository, экраны и модели
+  SettingsActivity.kt  Compose Material3 хост настроек (launcher и IME)
+  settings/core/      навигация, prefs, logging, события, engine session, UI-база
+  settings/shell/     SettingsContainer, SettingsShellViewModel, routes
+  settings/home|appearance|tuning|sound|language|dictionary|quick|developer|info/
+                      фичевые state/actions/state holder/store/gateway/экраны
   DebugActivity     debug-only экран для e2e (src/debug, не в release)
   engine/           Engine, EngineState, EngineStateFile, EngineDelta, NativeEngine,
                     EngineData, EngineHolder
@@ -291,8 +298,8 @@ Java-слой (mobile/android/app/src/main/java/ru/betterkb/mobile):
   logging/          DebugLog, DebugLogConfig, LogSink, LogcatSink,
                     DebugLogFileSink, LogFormatter, LogEvent, LogLevel,
                     DebugMetrics, DebugLogExportCopier, DebugLogExport
-  settings/         QuickActionsPrefs, HapticSettings, LicenseCatalog,
-                    TuningSettings, TuningCatalog, TuningParam, TunerStatus
+  settings/         QuickActionsPrefs, HapticSettings, TuningSettings,
+                    TuningCatalog, TuningParam, TunerStatus, FeaturePolicy
   theme/            ThemeRoles
   ui/               KeyboardView, KeyboardRenderer, KeyboardTouchRouter,
                     KeyboardCanvas, KeyPainter, CandidateStrip, KeyboardFeedback,

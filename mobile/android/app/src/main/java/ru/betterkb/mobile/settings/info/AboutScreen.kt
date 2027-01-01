@@ -25,7 +25,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ru.betterkb.mobile.R
-import ru.betterkb.mobile.settings.LicenseCatalog
 import ru.betterkb.mobile.settings.core.SettingsScreen
 import ru.betterkb.mobile.settings.core.ui.AppButtonStyle
 import ru.betterkb.mobile.settings.core.ui.AppCard

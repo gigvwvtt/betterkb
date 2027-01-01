@@ -8,7 +8,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import ru.betterkb.mobile.settings.LicenseCatalog
 import ru.betterkb.mobile.settings.core.AppEventBus
 import ru.betterkb.mobile.settings.core.SettingsResult
 import ru.betterkb.mobile.settings.testing.RecordingLogger

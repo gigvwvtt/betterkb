@@ -10,7 +10,7 @@ The script drives the debug APK over adb and writes:
   <out>/gallery.html
 
 It uses the existing DebugActivity controls (theme cycle, sample text) and the
-native CustomizationActivity (font chips, icon style, size slider). No build or
+native SettingsActivity Appearance screen (font chips, icon style, size slider). No build or
 unit-test commands are run; pass --apk to install a CI-built debug APK first.
 
 Usage:
@@ -496,12 +496,12 @@ def open_customization(serial: str) -> ET.Element:
     if node is None:
         node = find_node(root, text="Themes") or find_node(root, text="Темы")
     if node is None:
-        raise RuntimeError("cannot open CustomizationActivity: theme button not found")
+        raise RuntimeError("cannot open SettingsActivity Appearance: theme button not found")
     tap_node(serial, node)
     root = wait_for(serial, lambda r: find_node(r, rid=PKG + ":id/customization_keyboard") is not None,
                     timeout=12)
     if find_node(root, rid=PKG + ":id/customization_keyboard") is None:
-        raise RuntimeError("CustomizationActivity did not open")
+        raise RuntimeError("SettingsActivity Appearance did not open")
     time.sleep(0.8)
     return ui_dump(serial)
 

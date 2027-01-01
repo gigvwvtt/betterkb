@@ -4,10 +4,12 @@
 
 - **IME-клавиатура** `ru.betterkb.mobile/.BetterKbService` для любого поля
   ввода (RU/EN, раскладки, жесты, кандидаты, next-word, свайп-набор, темы).
-- **Настройки** `SettingsActivity`: Kotlin + Jetpack Compose Material3 с UDF
-  (`SettingsUiState`, Intent, ViewModel, Repository в `settings/compose/`):
-  три карточки на главной («Как выглядит», «Как печатает», «Звук и вибрация»),
-  поиск, onboarding, живое превью и Appearance, Preview, Typing/Precision,
+- **Настройки** `SettingsActivity`: Kotlin + Jetpack Compose Material3,
+  фичевые пакеты `settings/{core,shell,home,appearance,tuning,sound,language,
+  dictionary,quick,developer,info}/` с immutable state, sealed actions,
+  state holder и узкими store/gateway-интерфейсами на фичу: три карточки на
+  главной («Как выглядит», «Как печатает», «Звук и вибрация»), поиск,
+  onboarding, живое превью и Appearance, Preview, Typing/Precision,
   звук/вибрация, язык, жесты, словарь, быстрые действия, справка,
   локализованные лицензии и debug-only Developer. Единственный экран release
   APK и точка входа лаунчера; движок грузится асинхронно.
@@ -127,8 +129,11 @@ libbetterkb_jni.so                 JNI-мост (mobile/android/.../jni/betterkb
         ▲
 Java-слой (mobile/android/app/src/main/java/ru/betterkb/mobile):
   BetterKbService  InputMethodService; делегирует ImeTextMirror, ClipboardWatcher, ImeWindowChrome
-  SettingsActivity.kt Compose Material3 настройки (UDF); точка входа launcher и IME
-  settings/compose/   SettingsUiState/Intent, ViewModel, Repository, экраны, модели
+  SettingsActivity.kt Compose Material3 хост настроек; точка входа launcher и IME
+  settings/core/      навигация, prefs, logging, события, engine session, UI-база
+  settings/shell/     SettingsContainer, SettingsShellViewModel, routes
+  settings/home|appearance|tuning|sound|language|dictionary|quick|developer|info/
+                      state/actions/state holder/store/gateway/экраны фич
   DebugActivity    debug-only экран для e2e (src/debug, в release отсутствует)
   engine/          Engine, EngineState, EngineStateFile, EngineDelta, NativeEngine,
                    EngineData, EngineHolder (ленивый старт и trim в фоне)
@@ -140,8 +145,8 @@ Java-слой (mobile/android/app/src/main/java/ru/betterkb/mobile):
   logging/         DebugLog, DebugLogConfig, LogSink, LogcatSink,
                    DebugLogFileSink, LogFormatter, LogEvent, LogLevel,
                    DebugMetrics, DebugLogExportCopier, DebugLogExport
-  settings/        QuickActionsPrefs, HapticSettings, LicenseCatalog,
-                   TuningSettings, TuningCatalog, TuningParam, TunerStatus
+  settings/        QuickActionsPrefs, HapticSettings, TuningSettings,
+                   TuningCatalog, TuningParam, TunerStatus, FeaturePolicy
   theme/           ThemeRoles
   ui/              KeyboardView, KeyboardRenderer, KeyboardTouchRouter,
                    KeyboardCanvas, KeyPainter, CandidateStrip, KeyboardFeedback,
