@@ -42,7 +42,7 @@ pub fn analyze_texts(inputs: Vec<LogInput>, filter: Filter) -> Analysis {
 
 pub fn analyze_text(label: str, text: str, filter: Filter) -> Analysis {
     let inputs: Vec<LogInput> = []
-    inputs.push(LogInput { label: label, text: text })
+    inputs.push(LogInput { label: label.clone(), text: text.clone() })
     analyze_texts(inputs, filter)
 }
 
