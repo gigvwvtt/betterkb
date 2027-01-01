@@ -290,6 +290,89 @@ test "heldout split is hash-based before counting and deterministic" {
     }
 }
 
+test "validation split is hash-based disjoint from heldout and deterministic" {
+    provide { std.sys.MemFs } {
+        let lines: Vec<str> = []
+        let corpus = ""
+        let i: u64 = 0
+        while i < 60 {
+            let line = "tok${i} alpha beta"
+            lines.push(line.clone())
+            corpus.push(line)
+            corpus.push("\n")
+            i += 1
+        }
+        std.sys.write_text("/in.txt", corpus)?
+        let cfg = test_config("en")
+        cfg.vocab_size = 200u64
+        cfg.holdout_mod = 4u64
+        cfg.holdout_salt = "hold-salt"
+        cfg.holdout_out = .Some("/heldout.txt")
+        cfg.valid_mod = 3u64
+        cfg.valid_salt = "valid-salt"
+        cfg.valid_out = .Some("/valid.txt")
+        let summary = generate_file("/in.txt", "/out.bin", cfg)?
+        let expected_held: u64 = 0
+        let expected_valid: u64 = 0
+        for line in lines {
+            let hh = sentence_hash(line.clone(), "hold-salt")
+            if is_heldout_hash(hh, 4u64) {
+                expected_held += 1
+            } else {
+                let hv = sentence_hash(line.clone(), "valid-salt")
+                if is_heldout_hash(hv, 3u64) {
+                    expected_valid += 1
+                }
+            }
+        }
+        assert expected_held > 0 && expected_valid > 0
+        assert summary.sentences_total == 60
+        assert summary.sentences_heldout == expected_held
+        assert summary.sentences_validation == expected_valid
+        assert summary.sentences_train == 60 - expected_held - expected_valid
+        assert summary.heldout_written == expected_held
+        assert summary.valid_written == expected_valid
+        assert summary.tokens_train == (60 - expected_held - expected_valid) * 3
+
+        let held_text = std.sys.Fs.read_text("/heldout.txt")?
+        let held_lines = held_text.lines()
+        assert held_lines.len() == expected_held
+        let valid_text = std.sys.Fs.read_text("/valid.txt")?
+        let valid_lines = valid_text.lines()
+        assert valid_lines.len() == expected_valid
+        for line in valid_lines {
+            let hh = sentence_hash(line.clone(), "hold-salt")
+            assert !is_heldout_hash(hh, 4u64)
+            let hv = sentence_hash(line, "valid-salt")
+            assert is_heldout_hash(hv, 3u64)
+        }
+
+        let data = std.sys.Fs.read("/out.bin")?
+        let model = match decode_bytes(data) {
+            .Some(m) => m,
+            .None => { assert false; return }
+        }
+        assert meta_value(model, "validation_mod") is .Some("3")
+        assert meta_value(model, "validation_salt") is .Some("valid-salt")
+        assert meta_value(model, "validation_path") is .Some("/valid.txt")
+        assert meta_value(model, "sentences_validation") is .Some("${expected_valid}")
+        let k: u64 = 0
+        while k < 60 {
+            let line = "tok${k} alpha beta"
+            let word = "tok${k}"
+            let hh = sentence_hash(line.clone(), "hold-salt")
+            let hv = sentence_hash(line.clone(), "valid-salt")
+            let eval_line = is_heldout_hash(hh, 4u64) || is_heldout_hash(hv, 3u64)
+            if eval_line {
+                assert word_id(model, word) is .None
+            } else {
+                assert word_id(model, word) is .Some(_)
+            }
+            k += 1
+        }
+    }
+}
+
 test "generator prunes top-k and vocabulary and backoff falls back" {
     provide { std.sys.MemFs } {
         let corpus = "a b c\na b d\na b c\na b c\na b d\nb c a\n"
@@ -497,6 +580,15 @@ test "config validation rejects bad options before work" {
     let bad_heldout = test_config("en")
     bad_heldout.holdout_out = .Some("/h.txt")
     assert validate_config(bad_heldout) is .Some(_)
+    let bad_valid = test_config("en")
+    bad_valid.valid_out = .Some("/v.txt")
+    assert validate_config(bad_valid) is .Some(_)
+    let same_split = test_config("en")
+    same_split.holdout_mod = 4u64
+    same_split.holdout_salt = "same"
+    same_split.valid_mod = 4u64
+    same_split.valid_salt = "same"
+    assert validate_config(same_split) is .Some(_)
     let bad_meta = test_config("en")
     bad_meta.user_meta.push(("Bad Key", "v"))
     assert validate_config(bad_meta) is .Some(_)

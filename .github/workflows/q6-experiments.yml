@@ -1,0 +1,180 @@
+name: Q6 experiments
+
+on:
+  # Manual only: CI-only Q6 model experiments. Never runs on push/PR and never
+  # commits models or corpus data.
+  workflow_dispatch:
+    inputs:
+      experiment:
+        description: "Experiment matrix to run"
+        type: string
+        default: "ru-stage-a"
+      sample_mod:
+        description: "Eval every Nth non-blank line"
+        type: string
+        default: "10"
+      limit:
+        description: "Eval suggestion limit"
+        type: string
+        default: "10"
+
+permissions: {}
+
+concurrency:
+  group: q6-experiments
+  cancel-in-progress: true
+
+jobs:
+  ru-stage-a:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      EXPERIMENT: ${{ inputs.experiment }}
+      SAMPLE_MOD: ${{ inputs.sample_mod }}
+      LIMIT: ${{ inputs.limit }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Validate inputs
+        run: |
+          set -euo pipefail
+          if [ "$EXPERIMENT" != "ru-stage-a" ]; then
+            echo "unsupported experiment: $EXPERIMENT" >&2
+            exit 2
+          fi
+          for pair in "sample_mod=$SAMPLE_MOD" "limit=$LIMIT"; do
+            name=${pair%%=*}
+            value=${pair#*=}
+            case "$value" in
+              ''|*[!0-9]*) echo "invalid $name: $value" >&2; exit 2 ;;
+            esac
+            if [ "$value" -lt 1 ]; then
+              echo "invalid $name: $value" >&2
+              exit 2
+            fi
+          done
+
+      - name: Install Clang
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang
+
+      - name: Setup Blood
+        uses: ./.github/actions/setup-blood
+
+      - name: Build CLI
+        run: |
+          set -euo pipefail
+          mkdir -p build/q6/ru build/q6/eval
+          (cd app/betterkb && blood build -o ../../build/betterkb)
+
+      - name: Fetch and prepare pinned Tatoeba RU
+        run: |
+          set -euo pipefail
+          tools/fetch_tatoeba.sh --lang ru \
+            --out build/q6/ru/sentences.txt \
+            --attribution build/q6/ru/attribution.tsv \
+            --meta build/q6/ru/meta.json \
+            --betterkb ./build/betterkb
+          jq -c '{lang, source_snapshot, input_sha256, sentences, unique_authors}' build/q6/ru/meta.json
+
+      - name: Run RU Stage A matrix
+        run: |
+          set -euo pipefail
+          snapshot=$(awk -F '\t' '$1 == "snapshot" { print $2; exit }' pkg/kb/corpus_prep/tatoeba.lock)
+          lock_sha=$(sha256sum pkg/kb/corpus_prep/tatoeba.lock | awk '{ print $1 }')
+          summary=build/q6/eval/summary.txt
+          : > "$summary"
+
+          run_eval() {
+            local variant="$1"
+            local model="$2"
+            local split="$3"
+            local corpus="$4"
+            local log="build/q6/eval/${variant}-${split}.log"
+            ./build/betterkb eval q6 --lang ru \
+              --model "$model" \
+              --corpus "$corpus" \
+              --sample-mod "$SAMPLE_MOD" \
+              --limit "$LIMIT" | tee "$log"
+            grep '^q6_eval ' "$log" | sed "s/^/variant=${variant} split=${split} /" >> "$summary"
+          }
+
+          # Matrix lines: name vocab top_bigram top_trigram cap_bigram cap_trigram
+          variants=(
+            "split_base 50000 6 4 1200000 1600000"
+            "caps_2m4m 50000 6 4 2400000 4000000"
+            "caps_3m6m 50000 6 4 3000000 6000000"
+            "bigram10 50000 10 4 1200000 1600000"
+            "bigram10_trigram2 50000 10 2 1200000 1600000"
+            "vocab40_b8t4 40000 8 4 1200000 1600000"
+            "vocab60_b6t4 60000 6 4 1200000 1600000"
+            "vocab40_b10t4 40000 10 4 1200000 1600000"
+          )
+
+          first=1
+          for spec in "${variants[@]}"; do
+            read -r name v b t bc tc <<< "$spec"
+            mkdir -p "build/q6/exp/${name}"
+            out_args=()
+            if [ "$first" -eq 1 ]; then
+              out_args+=(--holdout-out build/q6/eval/heldout.txt --valid-out build/q6/eval/valid.txt)
+            fi
+            ./build/betterkb gen-ngrams \
+              --input build/q6/ru/sentences.txt \
+              --lang ru \
+              --out "build/q6/exp/${name}/q6.bin" \
+              --vocab-size "$v" \
+              --top-k-bigram "$b" \
+              --top-k-trigram "$t" \
+              --holdout-mod 20 \
+              --holdout-salt betterkb-q6-v1 \
+              "${out_args[@]}" \
+              --valid-mod 20 \
+              --valid-salt betterkb-q6-v1-valid \
+              --max-bigram-entries "$bc" \
+              --max-trigram-entries "$tc" \
+              --max-bytes 0 \
+              --meta corpus=Tatoeba \
+              --meta source_snapshot="$snapshot" \
+              --meta source_lock_sha256="$lock_sha" \
+              --meta source_license=CC-BY-2.0-FR \
+              --meta attribution_url=https://tatoeba.org \
+              | tee "build/q6/exp/${name}/gen-report.txt"
+
+            bytes=$(wc -c < "build/q6/exp/${name}/q6.bin" | tr -d ' ')
+            under_guard=0
+            if [ "$bytes" -le 6291456 ]; then under_guard=1; fi
+            gen_fields=$(awk -F ': ' '/^(vocab_count|sentences_train|sentences_heldout|sentences_validation|tokens_train|bigram_rows|bigram_entries|trigram_rows|trigram_entries): /{printf "%s=%s ", $1, $2}' "build/q6/exp/${name}/gen-report.txt")
+            line="variant=${name} split=meta bytes=${bytes} under_guard=${under_guard} vocab=${v} top_bigram=${b} top_trigram=${t} cap_bigram=${bc} cap_trigram=${tc} ${gen_fields}"
+            echo "$line" | tee -a "$summary"
+
+            if [ "$first" -eq 1 ]; then
+              # Compare the committed public v1 model on the same validation/held-out corpora.
+              run_eval "committed_v1" "data/public/q6/q6_ru.bin" "validation" "build/q6/eval/valid.txt"
+              run_eval "committed_v1" "data/public/q6/q6_ru.bin" "heldout" "build/q6/eval/heldout.txt"
+              first=0
+            fi
+            run_eval "$name" "build/q6/exp/${name}/q6.bin" "validation" "build/q6/eval/valid.txt"
+            run_eval "$name" "build/q6/exp/${name}/q6.bin" "heldout" "build/q6/eval/heldout.txt"
+          done
+
+          {
+            echo "## Q6 RU Stage A experiments"
+            echo '```'
+            cat "$summary"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload experiment summary
+        uses: actions/upload-artifact@v7
+        with:
+          name: q6-experiment-summary
+          path: |
+            build/q6/eval/summary.txt
+            build/q6/eval/*.log
+            build/q6/exp/*/gen-report.txt
+          retention-days: 14
+          if-no-files-found: error

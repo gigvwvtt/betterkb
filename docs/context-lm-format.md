@@ -28,6 +28,9 @@ network access and reads the input in bounded chunks. Options:
 | `--holdout-mod N` | 0 | stable hash split modulus, `0` disables held-out |
 | `--holdout-salt TEXT` | empty | salt included in the sentence hash |
 | `--holdout-out FILE` | none | write held-out source lines to this file |
+| `--valid-mod N` | 0 | stable hash validation split modulus, `0` disables validation |
+| `--valid-salt TEXT` | empty | salt included in the validation sentence hash |
+| `--valid-out FILE` | none | write validation source lines to this file |
 | `--max-vocab-candidates N` | auto | bounded candidate table cap (`0` = auto) |
 | `--max-bigram-entries N` | auto | bounded bigram table cap (`0` = auto) |
 | `--max-trigram-entries N` | auto | bounded trigram table cap (`0` = auto) |
@@ -118,10 +121,12 @@ key was not retained. Bigrams are all consecutive pairs in
 start-of-sentence, end-of-sentence, and unknown-token behavior explicit and
 testable.
 
-## Deterministic held-out split
+## Deterministic held-out and validation splits
 
-The split is decided per non-blank line from the raw line bytes (without the
-line ending) before any token counting:
+Splits are decided per non-blank line from the raw line bytes (without the
+line ending) before any token counting. Held-out is checked first, then
+validation, so a line matching both hashes is counted and written only as
+held-out and never enters training.
 
 1. Start `h = 14695981039346656037` (FNV-1a 64 offset basis) and prime
    `1099511628211`.
@@ -133,12 +138,21 @@ line ending) before any token counting:
    `h ^= h >> 33; h *= 0xff51afd7ed558ccd; h ^= h >> 33; h *= 0xc4ceb9fe1a85ec53; h ^= h >> 33`.
 6. The line is held out when `holdout_mod > 0` and `h % holdout_mod == 0`.
 
+Validation uses the same hash function with `--valid-salt` and `--valid-mod`.
+Validation lines are counted in `sentences_validation`, are skipped by both
+the vocabulary and n-gram counting passes, and are never tokenized for
+counting. When `--valid-out` is set, each validation non-blank line that is not
+held-out is written with a trailing LF while scanning the input, without
+buffering the whole corpus. `--valid-out` requires `--valid-mod > 0`. A
+validation split that exactly matches the held-out split modulus and salt is
+rejected. `sentences_train` excludes both held-out and validation lines.
+
 Held-out lines are counted in `sentences_heldout`, are skipped by both the
 vocabulary and n-gram counting passes, and are never tokenized for counting.
 When `--holdout-out` is set, each held-out non-blank line is written with a
 trailing LF while scanning the input, without buffering the whole corpus.
-`--holdout-out` requires `--holdout-mod > 0`. Held-out counts and the split
-configuration are recorded in metadata.
+`--holdout-out` requires `--holdout-mod > 0`. Held-out and validation counts
+and split configuration are recorded in metadata.
 
 ## Generation and pruning
 
@@ -265,8 +279,9 @@ The generator writes these reserved keys, with unsigned integers in decimal:
 (`fold-e` for `ru`, `keep` otherwise), `flags_policy` (`case+yo-v1`),
 `vocab_limit`, `vocab_count` (real words only), `top_k_bigram`,
 `top_k_trigram`, `heldout_mod`, `heldout_salt`, `heldout_path` (empty when
+absent), `validation_mod`, `validation_salt`, `validation_path` (empty when
 absent), `sentences_total`, `sentences_train`, `sentences_heldout`,
-`tokens_train`, `tokens_vocab` (sum of retained real word counts),
+`sentences_validation`, `tokens_train`, `tokens_vocab` (sum of retained real word counts),
 `bigram_rows`, `bigram_entries`, `trigram_rows`, `trigram_entries`,
 `max_vocab_candidates`, `max_bigram_entries`, `max_trigram_entries`,
 `max_bytes`, and `prune_policy` (`deterministic-half-v1`).

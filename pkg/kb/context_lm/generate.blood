@@ -13,14 +13,15 @@ pub const INVALID_ID: u64 = 0xFFFFFFFFFFFFFFFFu64
 pub const LINE_BUFFER_CAP: u64 = 64 * 1024
 pub const MAX_LINE_BYTES: u64 = 1024 * 1024
 
-pub const REQUIRED_META_KEYS: [str; 32] = [
+pub const REQUIRED_META_KEYS: [str; 36] = [
     "format", "lang", "tokenizer", "normalizer", "quantization",
     "bos_token", "eos_token", "unk_token", "context_policy",
     "yo_policy", "flags_policy",
     "vocab_limit", "vocab_count", "top_k_bigram", "top_k_trigram",
     "heldout_mod", "heldout_salt", "heldout_path",
+    "validation_mod", "validation_salt", "validation_path",
     "sentences_total", "sentences_train", "sentences_heldout",
-    "tokens_train", "tokens_vocab",
+    "sentences_validation", "tokens_train", "tokens_vocab",
     "bigram_rows", "bigram_entries", "trigram_rows", "trigram_entries",
     "max_vocab_candidates", "max_bigram_entries", "max_trigram_entries",
     "max_bytes", "prune_policy",
@@ -34,6 +35,9 @@ pub struct GenerateConfig {
     pub holdout_mod: u64,
     pub holdout_salt: str,
     pub holdout_out: Option<str>,
+    pub valid_mod: u64,
+    pub valid_salt: str,
+    pub valid_out: Option<str>,
     pub max_vocab_candidates: u64,
     pub max_bigram_entries: u64,
     pub max_trigram_entries: u64,
@@ -47,6 +51,7 @@ pub struct GenerateSummary {
     pub sentences_total: u64,
     pub sentences_train: u64,
     pub sentences_heldout: u64,
+    pub sentences_validation: u64,
     pub tokens_train: u64,
     pub tokens_vocab: u64,
     pub bigram_rows: u64,
@@ -54,6 +59,7 @@ pub struct GenerateSummary {
     pub trigram_rows: u64,
     pub trigram_entries: u64,
     pub heldout_written: u64,
+    pub valid_written: u64,
     pub vocab_candidate_cap: u64,
     pub bigram_cap: u64,
     pub trigram_cap: u64,
@@ -68,6 +74,9 @@ pub fn default_config(lang: str) -> GenerateConfig {
         holdout_mod: 0,
         holdout_salt: "",
         holdout_out: .None,
+        valid_mod: 0,
+        valid_salt: "",
+        valid_out: .None,
         max_vocab_candidates: 0,
         max_bigram_entries: 0,
         max_trigram_entries: 0,
@@ -136,6 +145,20 @@ pub fn validate_config(cfg: GenerateConfig) -> Option<str> {
         if cfg.holdout_mod == 0 {
             return .Some("--holdout-out requires --holdout-mod > 0")
         }
+    }
+    if cfg.valid_salt.len() > 256 {
+        return .Some("--valid-salt must be at most 256 bytes")
+    }
+    if cfg.valid_out is .Some(path) {
+        if path.is_empty() {
+            return .Some("--valid-out must not be empty")
+        }
+        if cfg.valid_mod == 0 {
+            return .Some("--valid-out requires --valid-mod > 0")
+        }
+    }
+    if cfg.valid_mod > 0 && cfg.holdout_mod > 0 && cfg.valid_salt == cfg.holdout_salt && cfg.valid_mod == cfg.holdout_mod {
+        return .Some("--valid split must differ from --holdout split")
     }
     let seen: Set<str> = Set.new()
     for pair in cfg.user_meta {
@@ -226,6 +249,7 @@ struct Pass1 {
     sentences_total: u64,
     sentences_train: u64,
     sentences_heldout: u64,
+    sentences_validation: u64,
     tokens_train: u64,
     segments_train: u64,
     candidate_cap: u64,
@@ -294,6 +318,35 @@ fn write_heldout_file(input_path: str, out_path: str, holdout_mod: u64, salt: st
     written
 }
 
+fn write_validation_file(input_path: str, out_path: str, valid_mod: u64, valid_salt: str, holdout_mod: u64, holdout_salt: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let fd_in = std.sys.Fs.open(input_path, std.sys.OpenHow.Read)?
+    defer std.sys.Fs.close_quiet(move fd_in)
+    let fd_out = std.sys.Fs.open(out_path, std.sys.OpenHow.Truncate)?
+    defer std.sys.Fs.close_quiet(move fd_out)
+    let stream = new_line_stream()
+    let written: u64 = 0
+    while true {
+        let line = match stream.next(fd_in)? {
+            .Some(v) => v,
+            .None => { break }
+        }
+        if line.trim().is_empty() {
+            continue
+        }
+        let hh = sentence_hash(line, holdout_salt)
+        if is_heldout_hash(hh, holdout_mod) {
+            continue
+        }
+        let hv = sentence_hash(line, valid_salt)
+        if is_heldout_hash(hv, valid_mod) {
+            let chunk = "${line}\n"
+            std.sys.Fs.write_all(fd_out, chunk)?
+            written += 1
+        }
+    }
+    written
+}
+
 fn run_pass1(input_path: str, mut t: Pass1, cfg: GenerateConfig) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let fd = std.sys.Fs.open(input_path, std.sys.OpenHow.Read)?
     defer std.sys.Fs.close_quiet(move fd)
@@ -310,6 +363,11 @@ fn run_pass1(input_path: str, mut t: Pass1, cfg: GenerateConfig) needs { std.sys
         let h = sentence_hash(line, cfg.holdout_salt)
         if is_heldout_hash(h, cfg.holdout_mod) {
             t.sentences_heldout += 1
+            continue
+        }
+        let hv = sentence_hash(line, cfg.valid_salt)
+        if is_heldout_hash(hv, cfg.valid_mod) {
+            t.sentences_validation += 1
             continue
         }
         t.sentences_train += 1
@@ -431,6 +489,10 @@ fn run_pass2(input_path: str, mut p: Pass2, cfg: GenerateConfig) needs { std.sys
         }
         let h = sentence_hash(line, cfg.holdout_salt)
         if is_heldout_hash(h, cfg.holdout_mod) {
+            continue
+        }
+        let hv = sentence_hash(line, cfg.valid_salt)
+        if is_heldout_hash(hv, cfg.valid_mod) {
             continue
         }
         let segments = tokenize_line_tokens(line)
@@ -609,12 +671,20 @@ pub fn generate_file(input_path: str, out_path: str, cfg: GenerateConfig) -> Gen
         }
         .None => {}
     }
+    let valid_written: u64 = 0
+    match cfg.valid_out {
+        .Some(vp) => {
+            valid_written = write_validation_file(input_path, vp, cfg.valid_mod, cfg.valid_salt, cfg.holdout_mod, cfg.holdout_salt)?
+        }
+        .None => {}
+    }
 
     let p1 = Pass1 {
         candidates: Map.new(),
         sentences_total: 0,
         sentences_train: 0,
         sentences_heldout: 0,
+        sentences_validation: 0,
         tokens_train: 0,
         segments_train: 0,
         candidate_cap: candidate_cap,
@@ -683,6 +753,10 @@ pub fn generate_file(input_path: str, out_path: str, cfg: GenerateConfig) -> Gen
         .Some(p) => p.clone(),
         .None => "",
     }
+    let validation_path = match cfg.valid_out {
+        .Some(p) => p.clone(),
+        .None => "",
+    }
     let meta: Vec<MetaEntry> = []
     meta_push(mut meta, "format", "BKLM1")
     meta_push(mut meta, "lang", cfg.lang.clone())
@@ -703,9 +777,13 @@ pub fn generate_file(input_path: str, out_path: str, cfg: GenerateConfig) -> Gen
     meta_push(mut meta, "heldout_mod", "${cfg.holdout_mod}")
     meta_push(mut meta, "heldout_salt", cfg.holdout_salt.clone())
     meta_push(mut meta, "heldout_path", heldout_path)
+    meta_push(mut meta, "validation_mod", "${cfg.valid_mod}")
+    meta_push(mut meta, "validation_salt", cfg.valid_salt.clone())
+    meta_push(mut meta, "validation_path", validation_path)
     meta_push(mut meta, "sentences_total", "${p1.sentences_total}")
     meta_push(mut meta, "sentences_train", "${p1.sentences_train}")
     meta_push(mut meta, "sentences_heldout", "${p1.sentences_heldout}")
+    meta_push(mut meta, "sentences_validation", "${p1.sentences_validation}")
     meta_push(mut meta, "tokens_train", "${p1.tokens_train}")
     meta_push(mut meta, "tokens_vocab", "${total_vocab}")
     meta_push(mut meta, "bigram_rows", "${bigram_rows_count}")
@@ -742,6 +820,7 @@ pub fn generate_file(input_path: str, out_path: str, cfg: GenerateConfig) -> Gen
         sentences_total: p1.sentences_total,
         sentences_train: p1.sentences_train,
         sentences_heldout: p1.sentences_heldout,
+        sentences_validation: p1.sentences_validation,
         tokens_train: p1.tokens_train,
         tokens_vocab: total_vocab,
         bigram_rows: bigram_rows_count,
@@ -749,6 +828,7 @@ pub fn generate_file(input_path: str, out_path: str, cfg: GenerateConfig) -> Gen
         trigram_rows: trigram_rows_count,
         trigram_entries: trigram_entries_count,
         heldout_written: heldout_written,
+        valid_written: valid_written,
         vocab_candidate_cap: candidate_cap,
         bigram_cap: bigram_cap,
         trigram_cap: trigram_cap,

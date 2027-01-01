@@ -15,6 +15,9 @@ fn gen_ngrams_usage() -> str {
     s.push("  --holdout-mod N             stable hash held-out split modulus (0 = off)\n")
     s.push("  --holdout-salt TEXT         salt included in the sentence hash\n")
     s.push("  --holdout-out FILE          write held-out source lines to FILE\n")
+    s.push("  --valid-mod N               stable hash validation split modulus (0 = off)\n")
+    s.push("  --valid-salt TEXT           salt included in the validation sentence hash\n")
+    s.push("  --valid-out FILE            write validation source lines to FILE\n")
     s.push("  --max-vocab-candidates N    bounded unigram candidate cap (0 = auto)\n")
     s.push("  --max-bigram-entries N      bounded bigram entry cap (0 = auto)\n")
     s.push("  --max-trigram-entries N     bounded trigram entry cap (0 = auto)\n")
@@ -52,6 +55,9 @@ pub fn cmd_gen_ngrams(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Stdio, s
     let holdout_mod: u64 = 0
     let holdout_salt = ""
     let holdout_out = ""
+    let valid_mod: u64 = 0
+    let valid_salt = ""
+    let valid_out = ""
     let max_vocab_candidates: u64 = 0
     let max_bigram_entries: u64 = 0
     let max_trigram_entries: u64 = 0
@@ -95,6 +101,15 @@ pub fn cmd_gen_ngrams(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Stdio, s
         } else if flag == "--holdout-out" {
             holdout_out = args[i + 1].clone()
             i += 2
+        } else if flag == "--valid-mod" {
+            valid_mod = match gen_parse_u64_flag(args, i, flag.clone()) { .Some(v) => v, .None => { return 2 } }
+            i += 2
+        } else if flag == "--valid-salt" {
+            valid_salt = args[i + 1].clone()
+            i += 2
+        } else if flag == "--valid-out" {
+            valid_out = args[i + 1].clone()
+            i += 2
         } else if flag == "--max-vocab-candidates" {
             max_vocab_candidates = match gen_parse_u64_flag(args, i, flag.clone()) { .Some(v) => v, .None => { return 2 } }
             i += 2
@@ -135,6 +150,9 @@ pub fn cmd_gen_ngrams(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Stdio, s
         holdout_mod: holdout_mod,
         holdout_salt: holdout_salt,
         holdout_out: if holdout_out.is_empty() { .None } else { .Some(holdout_out) },
+        valid_mod: valid_mod,
+        valid_salt: valid_salt,
+        valid_out: if valid_out.is_empty() { .None } else { .Some(valid_out) },
         max_vocab_candidates: max_vocab_candidates,
         max_bigram_entries: max_bigram_entries,
         max_trigram_entries: max_trigram_entries,
@@ -169,7 +187,9 @@ pub fn cmd_gen_ngrams(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Stdio, s
     report.push("sentences_total: ${summary.sentences_total}\n")
     report.push("sentences_train: ${summary.sentences_train}\n")
     report.push("sentences_heldout: ${summary.sentences_heldout}\n")
+    report.push("sentences_validation: ${summary.sentences_validation}\n")
     report.push("heldout_written: ${summary.heldout_written}\n")
+    report.push("valid_written: ${summary.valid_written}\n")
     report.push("tokens_train: ${summary.tokens_train}\n")
     report.push("tokens_vocab: ${summary.tokens_vocab}\n")
     report.push("bigram_rows: ${summary.bigram_rows}\n")
