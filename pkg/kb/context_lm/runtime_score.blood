@@ -374,7 +374,7 @@ priv fn rt_trigram_row_at(m: CompactModel, row_index: u64, row_off: u64, prev_w1
         if bo_at >= bytes.len() {
             return .None
         }
-        let next = rt_skip_entries(m, pos, n) else { return .None }
+        let .Some(next) = rt_skip_entries(m, pos, n) else { return .None }
         let hit = TrigramHit { row: row_index, entry_off: pos, count: n, backoff: bytes[bo_at] }
         return .Some((hit, next, w1, w2))
     }
@@ -387,7 +387,7 @@ priv fn rt_trigram_row_at(m: CompactModel, row_index: u64, row_off: u64, prev_w1
     if n == 0u64 || n > MAX_ROW_CONTINUATIONS {
         return .None
     }
-    let next = rt_skip_entries(m, np.1, n) else { return .None }
+    let .Some(next) = rt_skip_entries(m, np.1, n) else { return .None }
     let hit = TrigramHit { row: row_index, entry_off: np.1, count: n, backoff: bo }
     .Some((hit, next, w1, w2))
 }
