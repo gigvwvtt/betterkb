@@ -571,8 +571,7 @@ fn match_candidates(d: kb.dictionary.Dict, l: SwipeLayout, raw_x: [f64], raw_y: 
     let min_points = if z9 { 2 } else { 3 }
     let f16 = measure * 0.56
     let max_len = measure * 1.7
-    let can_prefilter = d.alphabet == l.alphabet && d.n_alpha < 65535
-        && l.min_dist > 0.05 && l.max_dist > 0.0
+    let can_prefilter = d.alphabet == l.alphabet && d.n_alpha < 65535 && l.max_dist > 0.0
     let mut_word_shape = ws
     for a in 0..n_alpha {
         let d2a = kb.swipe_geom.sqdist(start_x, start_y, l.x[a], l.y[a])
@@ -597,9 +596,6 @@ fn match_candidates(d: kb.dictionary.Dict, l: SwipeLayout, raw_x: [f64], raw_y: 
                         continue
                     }
                     let segs = (pts - 1).to_f64()
-                    if segs * l.min_dist - 0.000001 > max_len {
-                        continue
-                    }
                     if segs * l.max_dist + 0.000001 < f16 {
                         continue
                     }

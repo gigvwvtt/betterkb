@@ -132,7 +132,24 @@ pub fn parse_line(d: Dict, line: str) -> Option<(str, u64)> {
     }
 }
 
-priv fn append_entry_ready(mut d: Dict, move word: str, count: u64, order: u64, user: bool, spelling: Option<str>, len: u64, first: i64, second: i64, last: i64, pres: u64, rep: u64, code_off: u64, mut_h: u64, points: u64) -> u64 {
+struct LoadCostCache {
+    count: u64
+    cost: f64
+    valid: bool
+}
+
+priv fn cached_cost(mut c: LoadCostCache, count: u64) -> f64 {
+    if c.valid && c.count == count {
+        return c.cost
+    }
+    let cost = cost_for(count)
+    c.count = count
+    c.cost = cost
+    c.valid = true
+    cost
+}
+
+priv fn append_entry_ready(mut d: Dict, move word: str, count: u64, cost: f64, order: u64, user: bool, spelling: Option<str>, len: u64, first: i64, second: i64, last: i64, pres: u64, rep: u64, code_off: u64, mut_h: u64, points: u64) -> u64 {
     let id = d.entries.len()
     let rare = count == 0
     match spelling {
@@ -147,7 +164,7 @@ priv fn append_entry_ready(mut d: Dict, move word: str, count: u64, order: u64, 
         len: len,
         count: count,
         rare: rare,
-        cost: cost_for(count),
+        cost: cost,
         order: order,
         first: first,
         last: last,
@@ -212,7 +229,8 @@ priv fn append_prepared(mut d: Dict, move word: str, count: u64, order: u64, use
     }
     let points = word_points(d, word)
     let mut_h = word_hash(word)
-    append_entry_ready(mut d, word, count, order, user, spelling, len, first, second, last, pres, rep, code_off, mut_h, points)
+    let cost = cost_for(count)
+    append_entry_ready(mut d, word, count, cost, order, user, spelling, len, first, second, last, pres, rep, code_off, mut_h, points)
 }
 
 priv fn append_word(mut d: Dict, move word: str, count: u64, order: u64, user: bool, spelling: Option<str>) -> u64 {
@@ -318,7 +336,7 @@ priv fn reserve_load_buckets(mut d: Dict, estimate: u64) {
     }
 }
 
-priv fn try_script_line(mut d: Dict, raw: view str, count: u64, order: u64, script_mode: u64) -> i64 {
+priv fn try_script_line(mut d: Dict, raw: view str, count: u64, cost: f64, order: u64, script_mode: u64) -> i64 {
     let b: [u8] = raw
     let rn = b.len()
     if rn == 0 || rn > 64 {
@@ -430,12 +448,12 @@ priv fn try_script_line(mut d: Dict, raw: view str, count: u64, order: u64, scri
     }
     let word = raw.to_owned()
     let out_points = if has_hyphen { 0u64 } else { points }
-    let _ = append_entry_ready(mut d, word, count, order, false, .None, n, first, second, last, pres, rep, code_off, word_hash_finish(mut_h), out_points)
+    let _ = append_entry_ready(mut d, word, count, cost, order, false, .None, n, first, second, last, pres, rep, code_off, word_hash_finish(mut_h), out_points)
     1
 }
 
 @inline
-priv fn load_line_fast(mut d: Dict, line: view str, order: u64, script_mode: u64) {
+priv fn load_line_fast(mut d: Dict, line: view str, order: u64, script_mode: u64, mut cost_cache: LoadCostCache) {
     if line.is_empty() || line.starts_with("#") {
         return
     }
@@ -449,8 +467,9 @@ priv fn load_line_fast(mut d: Dict, line: view str, order: u64, script_mode: u64
         .Some(v) => v,
         .None => return,
     }
+    let cost = cached_cost(mut cost_cache, count)
     if script_mode != 0 {
-        let handled = try_script_line(mut d, raw, count, order, script_mode)
+        let handled = try_script_line(mut d, raw, count, cost, order, script_mode)
         if handled >= 0 {
             return
         }
@@ -531,7 +550,7 @@ priv fn load_line_fast(mut d: Dict, line: view str, order: u64, script_mode: u64
     if !changed {
         let word = raw.to_owned()
         let mut_h = word_hash(word)
-        let _ = append_entry_ready(mut d, word, count, order, false, .None, n, first, second, last, pres, rep, code_off, mut_h, out_points)
+        let _ = append_entry_ready(mut d, word, count, cost, order, false, .None, n, first, second, last, pres, rep, code_off, mut_h, out_points)
         return
     }
     let out = ""
@@ -540,7 +559,7 @@ priv fn load_line_fast(mut d: Dict, line: view str, order: u64, script_mode: u64
     }
     let spelling: Option<str> = .Some(raw.to_owned())
     let out_hash = word_hash(out)
-    let _ = append_entry_ready(mut d, out, count, order, false, spelling, n, first, second, last, pres, rep, code_off, out_hash, out_points)
+    let _ = append_entry_ready(mut d, out, count, cost, order, false, spelling, n, first, second, last, pres, rep, code_off, out_hash, out_points)
 }
 
 /// Add all valid entries from a whole "word count" text.
@@ -582,6 +601,7 @@ pub fn load_text_with_alphabet(lang: kb.lang.Lang, alphabet: str, text: str) -> 
     let len = bytes.len()
     let at: u64 = 0
     let order: u64 = 0
+    let cost_cache = LoadCostCache { count: 0, cost: 0.0, valid: false }
     while at < len {
         let start = at
         while at < len && bytes[at] != 10u8 {
@@ -592,7 +612,7 @@ pub fn load_text_with_alphabet(lang: kb.lang.Lang, alphabet: str, text: str) -> 
             at += 1
         }
         let line = text[start..end].trim_view()
-        load_line_fast(mut mut_d, line, order, script_mode)
+        load_line_fast(mut mut_d, line, order, script_mode, mut cost_cache)
         order += 1
     }
     mut_d
