@@ -1,6 +1,6 @@
 namespace kb.transfer
 
-fn load_transfer_ru() -> Option<kb.keyboard.Keyboard> needs { std.sys.Host } {
+fn load_transfer_ru() -> Option<kb.keyboard.Keyboard> needs { std.sys.Fs } {
     let st = kb.settings.defaults()
     st.language = "ru"
     let k = kb.keyboard.load("data", st) catch {
