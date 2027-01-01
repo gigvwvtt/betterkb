@@ -68,13 +68,24 @@ test "owner shape examples stay kept with debug log and metrics" {
 
 test "shape guard keeps lowercase typo recall and longer all-caps corrections" {
     provide { std.sys.Host } {
+        let mini = kb.keyboard.load("fixtures/mini", shape_guard_settings())?
+        kb.keyboard.set_language(mut mini, .Ru)
+        kb.keyboard.set_incognito(mut mini, true)
+        let mini_pairs: Vec<(str, str)> = []
+        mini_pairs.push(("превет", "привет"))
+        mini_pairs.push(("веером", "вечером"))
+        for pair in mini_pairs {
+            mini.editor.set_text(pair.0)
+            let changed = kb.keyboard.commit_current_word(mut mini)
+            assert changed
+            assert mini.editor.text == pair.1
+        }
+
         let k = kb.keyboard.load("data/public", shape_guard_settings())?
         k.morph = kb.morphology.load_pack("data/open_morphology")
         kb.keyboard.set_language(mut k, .Ru)
         kb.keyboard.set_incognito(mut k, true)
-
         let pairs: Vec<(str, str)> = []
-        pairs.push(("превет", "привет"))
         pairs.push(("удивлкние", "удивление"))
         pairs.push(("дажк", "даже"))
         pairs.push(("ПОЛТЗОВАТЕЛЬ", "ПОЛЬЗОВАТЕЛЬ"))

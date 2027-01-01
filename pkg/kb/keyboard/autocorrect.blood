@@ -53,6 +53,37 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
     let guard_ctx = guard_context(k, typed_lc, typed.known)
     let typed_morph = morphology_guard(k, typed_lc)
     let cfg = k.tuning.calibration.clone()
+    // A proper-like short OOV token stays whole even when a fallback
+    // candidate (for example a deletion neighbour) would otherwise pass.
+    let proper_hit = false
+    let proper_word = ""
+    let proper_count: u64 = 0
+    let proper_cost: u64 = 0
+    if !known {
+        for raw in candidates.view_of() {
+            if !word_allowed(k, raw.word) {
+                continue
+            }
+            if proper_like_oov_guard(typed_lc, raw.lc, raw.cost) == .ProperLikeOov {
+                proper_hit = true
+                proper_word = raw.word.clone()
+                proper_count = raw.count
+                proper_cost = raw.cost
+                break
+            }
+        }
+    }
+    if proper_hit {
+        let hit_word = if log_on { proper_word } else { "" }
+        return PickResult {
+            best: .None
+            last_reason: .ProperLikeOov
+            last_word: hit_word
+            last_count: proper_count
+            last_cost: proper_cost
+            accepted: []
+        }
+    }
     for raw in candidates {
         let raw_word = if log_on { raw.word.clone() } else { "" }
         if !word_allowed(k, raw.word) {
@@ -95,18 +126,6 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
                 last_cost = cand.cost
             }
             continue
-        }
-        if !known {
-            let proper = proper_like_oov_guard(typed_lc, cand.lc, cand.cost)
-            if proper != .Acceptable {
-                last_reason = proper
-                if log_on {
-                    last_word = raw_word.clone()
-                    last_count = cand.count
-                    last_cost = cand.cost
-                }
-                continue
-            }
         }
         if known && known_morph_keep(k, typed_morph, cand.lc) {
             last_reason = .KnownMorphKept
