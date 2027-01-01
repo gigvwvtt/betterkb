@@ -38,3 +38,51 @@ test "public q6 models load from the committed q6 directory" {
         assert en.status == .Loaded && en.model is .Some(_) && en.bytes > 1000000
     }
 }
+
+test "public russian next-word falls back to dictionary without legacy models" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        st.language = "ru"
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load_lazy("data/public", st)?
+        assert k.ru_next.model is .None
+        k.editor.set_text("я ")
+        kb.keyboard.refresh_candidates(mut k)
+        assert k.candidates.len() > 0 && k.candidates.len() <= 3
+        assert k.ru_dict.contains(kb.text.lower(k.candidates[0].clone()))
+    }
+}
+
+test "public russian dictionary knows e-spelled yo words and avoids fuzzy replacement" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        st.language = "ru"
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load_lazy("data/public", st)?
+        assert k.ru_dict.contains("зашел") && k.ru_dict.contains("зашёл")
+        let z_e = k.ru_dict.lookup("зашел") ?? 999
+        let z_yo = k.ru_dict.lookup("зашёл") ?? 998
+        assert z_e == z_yo && z_e != 999
+        assert k.ru_dict.word_count("зашел") > 0
+        assert k.ru_dict.contains("еще") && k.ru_dict.contains("ещё")
+        assert k.ru_dict.contains("трех") && k.ru_dict.contains("трёх")
+        assert k.ru_dict.contains("елка") && k.ru_dict.contains("ёлка")
+        assert k.ru_dict.word_count("еще") == k.ru_dict.word_count("ещё")
+        let vse = k.ru_dict.lookup("все") ?? 999
+        let vsyo = k.ru_dict.lookup("всё") ?? 998
+        assert vse != 999 && vsyo != 999 && vse != vsyo
+
+        k.editor.set_text("зашел")
+        let changed = kb.keyboard.commit_current_word(mut k)
+        assert !changed
+        assert k.editor.text == "зашел"
+        assert k.editor.text != "зале"
+
+        k.editor.set_text("еще")
+        let changed2 = kb.keyboard.commit_current_word(mut k)
+        assert !changed2
+        assert k.editor.text == "еще"
+        assert k.editor.text != "ещё"
+        assert k.editor.text != "еде"
+    }
+}

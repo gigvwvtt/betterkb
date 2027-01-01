@@ -122,8 +122,208 @@ fn eval_golden_result(label: str, r: kb.eval.GoldenResult, mut_bad: u64) -> u64 
     mut_bad + 1
 }
 
+fn eval_parse_u64(raw: str, flag: str) -> Option<u64> needs { std.sys.Stdio } {
+    let v = std.text.parse_u64(raw.clone()) catch {
+        std.Malformed { .. } | std.Overflow { .. } => {
+            std.sys.Stdio.eprintln("eval q6: ${flag} expects a non-negative integer")
+            return .None
+        }
+    }
+    .Some(v)
+}
+
+fn eval_q6_usage() -> str {
+    let s = ""
+    s.push("usage: betterkb eval q6 --lang ru|en [options]\n\n")
+    s.push("Evaluate a BKLM v1 Q6 model for next-word prediction.\n")
+    s.push("Without --corpus, runs authored probes plus production keyboard rows\n")
+    s.push("with the context model off and on.\n\n")
+    s.push("Options:\n")
+    s.push("  --lang ru|en           language of the model\n")
+    s.push("  --model PATH           BKLM v1 model path (default data/public/q6/q6_<lang>.bin)\n")
+    s.push("  --corpus FILE          evaluate UTF-8 held-out text, one sentence per line\n")
+    s.push("  --probes               run authored probes (default when --corpus is absent)\n")
+    s.push("  --data-dir DIR         public data directory for keyboard probes (default data/public)\n")
+    s.push("  --limit N              suggestion/rank limit (default ${kb.eval.Q6_EVAL_DEFAULT_LIMIT})\n")
+    s.push("  --sample-mod N         evaluate every Nth non-blank line (default ${kb.eval.Q6_EVAL_DEFAULT_SAMPLE_MOD})\n")
+    s.push("  --max-tokens N         stop after at least N tokens (0 = unlimited)\n")
+    s.push("  --help                 show this help\n")
+    s
+}
+
+fn q6_keyboard_probe_metrics(lang: str, data_dir: str, rm: kb.context_lm.RuntimeModel, inject: bool, probes: Vec<kb.eval.Q6Probe>, limit: u64) -> Option<kb.eval.Q6EvalMetrics> needs { std.sys.Fs } {
+    let st = kb.settings.defaults()
+    st.language = lang.clone()
+    let _ = st.set_bool("context_model", inject)
+    let k = kb.keyboard.load_lazy(data_dir, st) catch {
+        std.sys.IoError { .. } => return .None,
+        std.Malformed { .. } => return .None,
+    }
+    let lang_enum = if lang == "ru" { kb.lang.Lang.Ru } else { kb.lang.Lang.En }
+    if !kb.keyboard.ensure_language(mut k, lang_enum) {
+        return .None
+    }
+    kb.keyboard.set_incognito(mut k, true)
+    if inject {
+        match lang_enum {
+            .Ru => {
+                k.q6_ru = .Some(rm.clone())
+                k.q6_ru_checked = true
+            }
+            .En => {
+                k.q6_en = .Some(rm.clone())
+                k.q6_en_checked = true
+            }
+        }
+    }
+    let metrics = kb.eval.new_q6_metrics()
+    for p in probes {
+        k.editor.set_text(p.prefix.clone())
+        kb.keyboard.refresh_candidates(mut k)
+        let cand = k.candidates.clone()
+        let known = kb.eval.q6_probe_known(rm, lang, p.expected.view_of())
+        let bits = kb.eval.q6_probe_bits(rm, lang, p.prefix.clone(), p.expected.view_of())
+        kb.eval.q6_record_candidate_probe(mut metrics, cand.view_of(), p.expected.view_of(), limit, known, bits)
+    }
+    .Some(metrics)
+}
+
+fn eval_q6_probe_output(lang: str, mode: str, model_path: str, bytes: u64, words: u64, bigram_rows: u64, trigram_rows: u64, metrics: kb.eval.Q6EvalMetrics, limit: u64, load_ms: f64, eval_ms: f64) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let line = kb.eval.q6_metrics_line(lang.clone(), mode, model_path, bytes, words, bigram_rows, trigram_rows, 0, 0, metrics, limit, 0, load_ms, eval_ms)
+    out(line)?
+}
+
+fn eval_q6_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let lang = ""
+    let model_path = ""
+    let corpus = ""
+    let data_dir = "data/public"
+    let want_probes = false
+    let limit = kb.eval.Q6_EVAL_DEFAULT_LIMIT
+    let sample_mod = kb.eval.Q6_EVAL_DEFAULT_SAMPLE_MOD
+    let max_tokens: u64 = 0
+    let i = start
+    while i < args.len() {
+        let flag = args[i].clone()
+        if flag == "--help" || flag == "-h" {
+            out(eval_q6_usage())?
+            return 0
+        }
+        if flag == "--probes" {
+            want_probes = true
+            i += 1
+            continue
+        }
+        if i + 1 >= args.len() {
+            std.sys.Stdio.eprintln("eval q6: missing value for ${flag}")
+            return 2
+        }
+        if flag == "--lang" {
+            lang = kb.text.lower(args[i + 1].clone())
+            i += 2
+        } else if flag == "--model" {
+            model_path = args[i + 1].clone()
+            i += 2
+        } else if flag == "--corpus" {
+            corpus = args[i + 1].clone()
+            i += 2
+        } else if flag == "--data-dir" {
+            data_dir = args[i + 1].clone()
+            i += 2
+        } else if flag == "--limit" {
+            limit = match eval_parse_u64(args[i + 1].clone(), flag.clone()) { .Some(v) => v, .None => { return 2 } }
+            i += 2
+        } else if flag == "--sample-mod" {
+            sample_mod = match eval_parse_u64(args[i + 1].clone(), flag.clone()) { .Some(v) => v, .None => { return 2 } }
+            i += 2
+        } else if flag == "--max-tokens" {
+            max_tokens = match eval_parse_u64(args[i + 1].clone(), flag.clone()) { .Some(v) => v, .None => { return 2 } }
+            i += 2
+        } else {
+            std.sys.Stdio.eprintln("eval q6: unknown option: ${flag}")
+            return 2
+        }
+    }
+    if lang != "ru" && lang != "en" {
+        std.sys.Stdio.eprintln("eval q6: --lang must be ru or en")
+        return 2
+    }
+    if limit == 0 || sample_mod == 0 {
+        std.sys.Stdio.eprintln("eval q6: --limit and --sample-mod must be >= 1")
+        return 2
+    }
+    if model_path.is_empty() {
+        model_path = std.path.join("data/public/q6", kb.context_lm.model_file_name(lang.clone()))
+    }
+    let t0 = std.perf.now_ns()
+    let outcome = kb.context_lm.load_path_checked(model_path.clone(), lang.clone())
+    let t1 = std.perf.now_ns()
+    let load_ms = (t1 - t0).to_f64() / 1000000.0
+    if outcome.status != .Loaded {
+        std.sys.Stdio.eprintln("eval q6: model load failed status=${kb.context_lm.status_name(outcome.status)} path=${model_path}")
+        return 1
+    }
+    let rm = match outcome.model {
+        .Some(v) => v,
+        .None => {
+            std.sys.Stdio.eprintln("eval q6: model load returned no model")
+            return 1
+        }
+    }
+    let bytes = outcome.bytes
+    let words = rm.model.words.len()
+    let bigram_rows = rm.model.bigram_rows.len()
+    let trigram_rows = rm.model.trigram_rows.len()
+    if !corpus.is_empty() {
+        let text = std.sys.Fs.read_text(corpus.clone()) catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("eval q6: cannot read corpus path=${corpus}")
+                return 1
+            }
+            std.Malformed { .. } => {
+                std.sys.Stdio.eprintln("eval q6: malformed corpus path=${corpus}")
+                return 1
+            }
+        }
+        let e0 = std.perf.now_ns()
+        let result = kb.eval.evaluate_q6_corpus(rm, lang.clone(), text, sample_mod, limit, max_tokens)
+        let e1 = std.perf.now_ns()
+        let eval_ms = (e1 - e0).to_f64() / 1000000.0
+        let line = kb.eval.q6_metrics_line(lang.clone(), "corpus", model_path.clone(), bytes, words, bigram_rows, trigram_rows, result.lines_scanned, result.lines_evaluated, result.metrics, limit, sample_mod, load_ms, eval_ms)
+        out(line)?
+    }
+    let run_probes = want_probes || corpus.is_empty()
+    if run_probes {
+        let probes = kb.eval.q6_probes(lang.clone())
+        let e0 = std.perf.now_ns()
+        let metrics = kb.eval.evaluate_q6_probes(rm, lang.clone(), probes.clone(), limit)
+        let e1 = std.perf.now_ns()
+        let eval_ms = (e1 - e0).to_f64() / 1000000.0
+        eval_q6_probe_output(lang.clone(), "probes_model", model_path.clone(), bytes, words, bigram_rows, trigram_rows, metrics, limit, load_ms, eval_ms)?
+        let kb_limit = kb.nextword.SHOWN
+        match q6_keyboard_probe_metrics(lang.clone(), data_dir.clone(), rm, false, probes.clone(), kb_limit) {
+            .Some(off) => eval_q6_probe_output(lang.clone(), "probes_keyboard_off", model_path.clone(), bytes, words, bigram_rows, trigram_rows, off, kb_limit, load_ms, 0.0)?,
+            .None => {
+                let line = "q6_eval lang=${lang} mode=probes_keyboard_off model=${model_path} status=unavailable\n"
+                out(line)?
+            }
+        }
+        match q6_keyboard_probe_metrics(lang.clone(), data_dir.clone(), rm, true, probes, kb_limit) {
+            .Some(on) => eval_q6_probe_output(lang.clone(), "probes_keyboard_on", model_path.clone(), bytes, words, bigram_rows, trigram_rows, on, kb_limit, load_ms, 0.0)?,
+            .None => {
+                let line = "q6_eval lang=${lang} mode=probes_keyboard_on model=${model_path} status=unavailable\n"
+                out(line)?
+            }
+        }
+    }
+    0
+}
+
 fn cmd_eval(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let sub = if mut_i + 1 < args.len() { args[mut_i + 1].clone() } else { "report" }
+    if sub == "q6" {
+        return eval_q6_command(args, mut_i + 2)?
+    }
     if sub == "golden" {
         let update = mut_i + 2 < args.len() && args[mut_i + 2] == "--update"
         let bad: u64 = 0

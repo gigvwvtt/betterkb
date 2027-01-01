@@ -125,6 +125,17 @@ jobs:
           BETTERKB_DATA: ${{ github.workspace }}/fixtures/mini
         run: python3 tools/smoke_cli.py ./build/betterkb
 
+      - name: Public Q6 next-word eval (report-only)
+        run: |
+          set -euo pipefail
+          {
+            echo "## Public Q6 next-word eval"
+            echo '```'
+            ./build/betterkb eval q6 --lang ru --probes --model data/public/q6/q6_ru.bin --data-dir data/public
+            ./build/betterkb eval q6 --lang en --probes --model data/public/q6/q6_en.bin --data-dir data/public
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY" q6-eval.log
+
       - name: CLI latency probe (report-only)
         env:
           BETTERKB_DATA: ${{ github.workspace }}/build/data

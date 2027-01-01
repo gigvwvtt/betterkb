@@ -91,6 +91,47 @@ priv fn edit_distance_slow(a: [u8], b: [u8], cap: u64) -> u64 {
     }
 }
 
+priv fn starts_with_ru_yo_folded(word: str, prefix: str) -> bool {
+    let wb: [u8] = word
+    let pb: [u8] = prefix
+    let wi: u64 = 0
+    let pi: u64 = 0
+    while pi < pb.len() {
+        if wi >= wb.len() {
+            return false
+        }
+        let w_yo = wi + 1 < wb.len() && wb[wi] == 0xD1u8 && wb[wi + 1] == 0x91u8
+        let p_yo = pi + 1 < pb.len() && pb[pi] == 0xD1u8 && pb[pi + 1] == 0x91u8
+        if w_yo || p_yo {
+            if wi + 1 >= wb.len() || pi + 1 >= pb.len() {
+                return false
+            }
+            let w_e = w_yo || (wb[wi] == 0xD0u8 && wb[wi + 1] == 0xB5u8)
+            let p_e = p_yo || (pb[pi] == 0xD0u8 && pb[pi + 1] == 0xB5u8)
+            if !w_e || !p_e {
+                return false
+            }
+            wi += 2
+            pi += 2
+        } else {
+            if wb[wi] != pb[pi] {
+                return false
+            }
+            wi += 1
+            pi += 1
+        }
+    }
+    true
+}
+
+priv fn prefix_matches(d: Dict, word: str, prefix: str) -> bool {
+    if d.lang == .Ru {
+        starts_with_ru_yo_folded(word, prefix)
+    } else {
+        word.starts_with(prefix)
+    }
+}
+
 /// Prefix suggestions in dictionary order (frequency order first).
 pub fn Dict.suggest_prefix(d: Dict, prefix: str, max: u64) -> Vec<str> {
     let out: Vec<str> = []
@@ -103,7 +144,7 @@ pub fn Dict.suggest_prefix(d: Dict, prefix: str, max: u64) -> Vec<str> {
             if e.count == 0 && !e.user {
                 continue
             }
-            if e.text.starts_with(prefix) {
+            if prefix_matches(d, e.text, prefix) {
                 out.push(d.display_of(e.text))
                 if out.len() >= max {
                     break
@@ -124,7 +165,7 @@ pub fn Dict.suggest_prefix(d: Dict, prefix: str, max: u64) -> Vec<str> {
     let i: u64 = 0
     while i < ids.len() {
         let e = d.entries[ids[i]]
-        if (e.count != 0 || e.user) && e.text.starts_with(prefix) {
+        if (e.count != 0 || e.user) && prefix_matches(d, e.text, prefix) {
             out.push(d.display_of(e.text))
             if out.len() >= max {
                 break

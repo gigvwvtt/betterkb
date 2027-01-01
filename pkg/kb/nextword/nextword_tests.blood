@@ -21,6 +21,19 @@ test "loads fixture Russian next-word model and predicts after я" {
     }
 }
 
+test "next words without RNW2 still learns and predicts learned pairs" {
+    let nw = kb.nextword.next_words(.None)
+    let empty: Set<str> = Set.new()
+    let _ = nw.predict("ты я ", false, true, empty)
+    let _ = nw.predict("ты я  ", false, true, empty)
+    match nw.predict("ты ", false, false, empty) {
+        .Some(ws) => {
+            assert ws.len() == 1 && ws[0] == "я"
+        }
+        .None => assert false,
+    }
+}
+
 test "learned pairs decay and forget" {
     let l = kb.nextword.new_learned()
     l.learn("я", "хочу")

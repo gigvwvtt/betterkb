@@ -688,9 +688,6 @@ fn add_learned(nw: NextWords, word: str, mut list: Vec<str>, limit: u64, blocked
 
 /// Predict continuations. `learn_now` is true when a word was just finished.
 pub fn NextWords.predict(mut nw: NextWords, text: str, capitalize: bool, learn_now: bool, blocked: Set<str>) -> Option<Vec<str>> {
-    if nw.model is .None {
-        return .None
-    }
     if text.is_empty() {
         return .None
     }
@@ -710,6 +707,19 @@ pub fn NextWords.predict(mut nw: NextWords, text: str, capitalize: bool, learn_n
     }
     let yo_enabled = nw.yo_enabled
     let out: Vec<str> = []
+    if nw.model is .None {
+        for w in list {
+            if capitalize {
+                out.push(kb.text.cap_first(w.clone()))
+            } else {
+                out.push(w.clone())
+            }
+        }
+        if out.is_empty() {
+            return .None
+        }
+        return .Some(out)
+    }
     if nw.model is .Some(model) {
         for w in model.next(ctx, SHOWN, true, blocked) {
             if list.len() >= SHOWN {

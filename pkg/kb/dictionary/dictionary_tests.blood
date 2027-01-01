@@ -392,3 +392,28 @@ test "fast script path maps Russian alphabet letters to ordered codes" {
         assert en.codes[en.entries[eid].code_off + i] == i.to_u16()
     }
 }
+
+test "russian dictionary lookup folds yo variants without duplicating entries" {
+    let d = kb.dictionary.load_text(.Ru, "зашёл 100\nвсе 120\nвсё 110\nберет 90\nберёт 95\nёлка 80\n")
+    assert d.entries.len() == 6
+    let zash_yo = d.lookup("зашёл") ?? 999
+    let zash_e = d.lookup("зашел") ?? 998
+    assert zash_e == zash_yo && zash_e != 999
+    assert d.contains("зашел") && d.contains("зашёл")
+    assert d.word_count("зашел") == d.word_count("зашёл")
+    assert d.is_common("зашел")
+    let tree_e = d.lookup("елка") ?? 999
+    let tree_yo = d.lookup("ёлка") ?? 998
+    assert tree_e == tree_yo && tree_e != 999
+    let vse = d.lookup("все") ?? 999
+    let vsyo = d.lookup("всё") ?? 999
+    assert vse != 999 && vsyo != 999 && vse != vsyo
+    let beret = d.lookup("берет") ?? 999
+    let beryot = d.lookup("берёт") ?? 999
+    assert beret != 999 && beryot != 999 && beret != beryot
+    assert d.lookup("зале") is .None
+    let suggested = d.suggest_prefix("заше", 4)
+    assert suggested.len() >= 1 && kb.text.lower(suggested[0]) == "зашёл"
+    let en = kb.dictionary.load_text(.En, "test 10\n")
+    assert en.lookup("tест") is .None
+}

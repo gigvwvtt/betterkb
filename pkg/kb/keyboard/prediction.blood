@@ -154,6 +154,29 @@ fn ru_next_candidates(mut k: Keyboard, tb: str, cap: bool) -> Vec<str> {
         .None => {}
     }
     add_ngram_next(k, tb, mut list, kb.nextword.SHOWN, cap)
+    if k.ru_next.model is .None && list.len() < kb.nextword.SHOWN {
+        let prev = en_prev_word(tb)
+        let scan: u64 = 0
+        for e in k.ru_dict.entries {
+            if list.len() >= kb.nextword.SHOWN || scan > 4000 {
+                break
+            }
+            if e.rare || e.user {
+                continue
+            }
+            scan += 1
+            if kb.text.char_count(e.text) < 2 {
+                continue
+            }
+            if !prev.is_empty() && kb.text.lower(e.text) == prev {
+                continue
+            }
+            let c = if cap { kb.text.cap_first(e.text) } else { e.text.clone() }
+            if k.blocked.is_available(c, k.user_words) {
+                push_unique(mut list, c)
+            }
+        }
+    }
     list
 }
 
