@@ -38,6 +38,27 @@ keeps the maximum `f` per lowercase word, drops entries flagged as
 abbreviations, shortcuts or not-a-word, and filters words to the script
 allowed for each language. Ties sort by word.
 
+The tab-separated weights are mapped to synthetic counts at dictionary load
+time. Space-separated count files pass through unchanged, and weight `0` stays
+count `0`. For a clamped weight `w` in `1..255` the loader computes:
+
+```text
+log_count = 0.04 * (w - 1)
+          + 6.0 * (sigmoid((w - 88) / 4.5) - sigmoid((1 - 88) / 4.5))
+count = round(exp(log_count) - 1), minimum 1
+```
+
+The curve is monotone non-decreasing and has two regimes. The linear tail keeps
+bounded frequency ratios inside the rare and common bands, and the smooth
+logistic knee around weight `88` crosses the common-word gate so words in the
+top band stay out of the known-rare autocorrect path while lower-weight words
+keep the candidate and rare-word gates. The mapping gives counts from `1` to
+about `10.4M` at weight `255` (RU weight `192` is about `839k`, EN weight `222`
+about `2.8M`). Representative RU pairs from the committed pack are `не`/`ну`
+(`191`/`101`) at about `50x` instead of four orders of magnitude, and
+`веером`/`вечером` (`85`/`121`) at about `220x` so the rare-word correction
+still passes the `>=25x` ratio gate.
+
 The morphology lexicon and rules stay in `data/open_morphology/`. Its manifest
 is referenced from `data/public/manifest.json` under `related` so the two
 packs share provenance without copying files.

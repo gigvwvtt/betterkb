@@ -185,6 +185,75 @@ test "frequency cost formula matches RussianSwipeCompact" {
     assert kb.dictionary.cost_for(0) == 0.325
 }
 
+test "public tab weights map monotonically and clamp without overflow" {
+    let d = kb.dictionary.new(.Ru)
+    let prev: u64 = 0
+    let w: u64 = 0
+    while w <= 300 {
+        let parsed = kb.dictionary.parse_line(d, "альфа\t${w}") ?? ("", 0u64)
+        let count = parsed.1
+        if w == 0 {
+            assert count == 0
+        } else {
+            assert count >= 1
+            assert count >= prev
+        }
+        prev = count
+        w += 1
+    }
+    let c255 = (kb.dictionary.parse_line(d, "альфа\t255") ?? ("", 0u64)).1
+    let c256 = (kb.dictionary.parse_line(d, "альфа\t256") ?? ("", 0u64)).1
+    let c300 = (kb.dictionary.parse_line(d, "альфа\t300") ?? ("", 0u64)).1
+    assert c255 == c256 && c255 == c300
+    assert c255 > 0 && c255 < 100000000
+    let raw_space = (kb.dictionary.parse_line(d, "альфа 123") ?? ("", 0u64)).1
+    assert raw_space == 123
+    let mapped_tab = (kb.dictionary.parse_line(d, "альфа\t123") ?? ("", 0u64)).1
+    assert mapped_tab > raw_space
+    let zero_back = kb.dictionary.load_text(.Ru, "тест\t0\nальфа\t1\n")
+    assert zero_back.word_count("тест") == 0
+    assert zero_back.entries[zero_back.lookup("тест") ?? 999].rare
+    assert zero_back.word_count("альфа") >= 1
+}
+
+test "public tab weights keep Russian function words and rare/common gates sane" {
+    let text = "по\t192\nне\t191\nнет\t150\nвечером\t121\nну\t101\nвеером\t85\nпривет\t81\nтест\t0\n"
+    let d = kb.dictionary.load_text(.Ru, text)
+    let ne = d.word_count("не")
+    let nu = d.word_count("ну")
+    assert nu > 0 && ne > nu
+    assert ne <= nu * 100
+    let veerom_id = d.lookup("веером") ?? 999
+    let vecherom_id = d.lookup("вечером") ?? 999
+    let nu_id = d.lookup("ну") ?? 999
+    let privet_id = d.lookup("привет") ?? 999
+    let veerom = d.word_count("веером")
+    let vecherom = d.word_count("вечером")
+    assert vecherom >= veerom * kb.keyboard.AUTOCORRECT_RARE_RATIO
+    assert d.entry_log_freq(veerom_id) < kb.keyboard.AUTOCORRECT_COMMON_LOG_FREQ
+    assert d.entry_log_freq(nu_id) >= kb.keyboard.AUTOCORRECT_COMMON_LOG_FREQ
+    assert d.entry_log_freq(vecherom_id) >= kb.keyboard.AUTOCORRECT_LOG_FREQ_FLOOR
+    assert d.entry_log_freq(privet_id) >= kb.keyboard.AUTOCORRECT_LOG_FREQ_FLOOR
+    assert d.word_count("тест") == 0
+}
+
+test "public Russian frequency file keeps function words out of the rare band" {
+    provide { std.sys.Host } {
+        let d = kb.dictionary.load_file("data/public/ru_frequency.txt", .Ru)?
+        let ne = d.word_count("не")
+        let nu = d.word_count("ну")
+        assert nu > 0 && ne > nu
+        assert ne <= nu * 100
+        let nu_id = d.lookup("ну") ?? 999999
+        let veerom_id = d.lookup("веером") ?? 999999
+        let vecherom_id = d.lookup("вечером") ?? 999999
+        assert d.entry_log_freq(nu_id) >= kb.keyboard.AUTOCORRECT_COMMON_LOG_FREQ
+        assert d.entry_log_freq(veerom_id) < kb.keyboard.AUTOCORRECT_COMMON_LOG_FREQ
+        assert d.entry_log_freq(vecherom_id) >= kb.keyboard.AUTOCORRECT_LOG_FREQ_FLOOR
+        assert d.word_count("вечером") >= d.word_count("веером") * kb.keyboard.AUTOCORRECT_RARE_RATIO
+    }
+}
+
 test "entry points count unique consecutive swipe keys" {
     let d = kb.dictionary.load_text(.Ru, "мама 100\nкласс 90\nчто-то 80\n")
     assert d.entries.len() == 3
