@@ -258,8 +258,8 @@ loaded, the existing list is returned untouched. When a model is active:
    surface spelling instead of being emitted twice.
 2. Each candidate receives one fused score from `prediction_rank.blood`:
    `log P_lm` (weight 1.0), model unigram log prior (0.05), dictionary
-   log-frequency prior (0.10), capped user count evidence (0.90 * log1p,
-   capped at 8), learned pair probability (0.80), recency (0.40), explicit
+   log-frequency prior (0.10), capped user count evidence (0.50 * log1p,
+   capped at 8), learned pair probability (0.50), recency (0.25), explicit
    user-word/learned-word and n-gram bonuses, minus small legacy and dictionary
    fallback penalties. OOV candidates use a low generic floor, while explicit
    personal words and n-gram evidence keep a bounded personal prior and learned
