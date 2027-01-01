@@ -22,6 +22,7 @@ import ru.betterkb.mobile.engine.Engine;
 import ru.betterkb.mobile.logging.DebugLog;
 import ru.betterkb.mobile.logging.DebugMetrics;
 import ru.betterkb.mobile.ui.KeyboardSize;
+import ru.betterkb.mobile.ui.KeyboardTextSize;
 import ru.betterkb.mobile.ui.UiDialogs;
 
 import java.util.List;
@@ -204,6 +205,28 @@ public final class SettingsScreenBuilder {
         boxed.setOnPreferenceChangeListener((p, v) -> {
             prefs.edit().putBoolean("boxed_keys", Boolean.TRUE.equals(v)).apply();
             logSettingChange("boxed_keys", Boolean.TRUE.equals(v));
+            host.notifyService();
+            return true;
+        });
+
+        String curTextSize = KeyboardTextSize.normalize(
+                prefs.getString(KeyboardTextSize.PREFS_KEY, KeyboardTextSize.DEFAULT));
+        final ListPreference textSize = listPreference(cat, KeyboardTextSize.PREFS_KEY,
+                context.getString(R.string.key_text_size_title),
+                new String[]{context.getString(R.string.key_text_size_adaptive),
+                        context.getString(R.string.key_text_size_small),
+                        context.getString(R.string.key_text_size_large),
+                        context.getString(R.string.key_text_size_xlarge)},
+                KeyboardTextSize.KEYS, curTextSize);
+        textSize.setOnPreferenceChangeListener((p, v) -> {
+            String mode = KeyboardTextSize.normalize(String.valueOf(v));
+            prefs.edit().putString(KeyboardTextSize.PREFS_KEY, mode).apply();
+            ((ListPreference) p).setValue(mode);
+            logSettingChange(KeyboardTextSize.PREFS_KEY, mode);
+            if (DebugLog.isEnabled()) {
+                DebugMetrics.increment("state.key_text_size.change");
+                DebugLog.i("betterkb.state", "ev=key_text_size.change key_text_size=" + mode);
+            }
             host.notifyService();
             return true;
         });

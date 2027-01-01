@@ -28,6 +28,11 @@
     <string name="space_label_app">App</string>
     <string name="space_label_off">Off</string>
     <string name="boxed_keys_title">Key borders</string>
+    <string name="key_text_size_title">Key text size</string>
+    <string name="key_text_size_adaptive">Adaptive</string>
+    <string name="key_text_size_small">Small</string>
+    <string name="key_text_size_large">Always large</string>
+    <string name="key_text_size_xlarge">Extra large</string>
     <string name="one_handed_side_title">One-handed keyboard side</string>
     <string name="one_handed_full">Full width</string>
     <string name="one_handed_left">Left</string>

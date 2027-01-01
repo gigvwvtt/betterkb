@@ -82,6 +82,7 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
     private Dialog activePopover;
 
     private boolean boxedKeys = false;
+    private String keyTextSize = KeyboardTextSize.ADAPTIVE;
     private int bottomInset = 0;
     private final PunctuationCycle punctuation = new PunctuationCycle();
     private String spaceLabelMode = "layout";
@@ -119,6 +120,8 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
         setContentDescription(context.getString(R.string.keyboard_content_description));
         SharedPreferences prefs = context.getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE);
         boxedKeys = prefs.getBoolean("boxed_keys", false);
+        keyTextSize = KeyboardTextSize.normalize(prefs.getString(
+                KeyboardTextSize.PREFS_KEY, KeyboardTextSize.DEFAULT));
         oneHandedSide = normalizeOneHandedSide(prefs.getString("one_handed_side", "off"));
         sizeKey = KeyboardSize.normalize(prefs.getString("keyboard_size", "M"));
         sizeScale = KeyboardSize.factor(sizeKey);
@@ -164,6 +167,25 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
         }
         requestLayout();
                 invalidate();
+    }
+
+    public String keyTextSize() {
+        return keyTextSize;
+    }
+
+    public void setKeyTextSize(String key) {
+        String normalized = KeyboardTextSize.normalize(key);
+        String old = keyTextSize;
+        keyTextSize = normalized;
+        getContext().getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE)
+                .edit().putString(KeyboardTextSize.PREFS_KEY, normalized).apply();
+        if (normalized.equals(old)) return;
+        if (DebugLog.isEnabled()) {
+            DebugMetrics.increment("state.key_text_size.change");
+            DebugLog.i("betterkb.state", "ev=key_text_size.change key_text_size="
+                    + normalized + " from=" + old);
+        }
+        invalidate();
     }
 
     private static String normalizeOneHandedSide(String side) {
@@ -261,6 +283,9 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
             oneHandedSide = normalizeOneHandedSide(prefs.getString("one_handed_side", "off"));
             sizeKey = KeyboardSize.normalize(prefs.getString("keyboard_size", "M"));
             sizeScale = KeyboardSize.factor(sizeKey);
+            boxedKeys = prefs.getBoolean("boxed_keys", false);
+            keyTextSize = KeyboardTextSize.normalize(prefs.getString(
+                    KeyboardTextSize.PREFS_KEY, KeyboardTextSize.DEFAULT));
             String savedLang = prefs.getString("language", "");
             if (!savedLang.isEmpty() && !savedLang.equals(engine.lang())) {
                 engine.setLanguage(savedLang);
@@ -444,7 +469,20 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
         String savedLabel = prefs.getString("space_label", "layout");
         spaceLabelMode = ("app".equals(savedLabel) || "off".equals(savedLabel)) ? savedLabel : "layout";
         feedback.reload(getContext());
+        boolean oldBoxed = boxedKeys;
+        String oldKeyTextSize = keyTextSize;
         boxedKeys = prefs.getBoolean("boxed_keys", false);
+        keyTextSize = KeyboardTextSize.normalize(prefs.getString(
+                KeyboardTextSize.PREFS_KEY, KeyboardTextSize.DEFAULT));
+        if (DebugLog.isEnabled() && boxedKeys != oldBoxed) {
+            DebugMetrics.increment("state.boxed_keys.reload");
+            DebugLog.i("betterkb.state", "ev=boxed_keys.reload boxed_keys=" + boxedKeys);
+        }
+        if (DebugLog.isEnabled() && !keyTextSize.equals(oldKeyTextSize)) {
+            DebugMetrics.increment("state.key_text_size.reload");
+            DebugLog.i("betterkb.state", "ev=key_text_size.reload key_text_size="
+                    + keyTextSize + " from=" + oldKeyTextSize);
+        }
         kit.reloadFont(getContext());
         kit.reloadIconStyle(getContext());
         String savedTheme = prefs.getString("theme", "");

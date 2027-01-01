@@ -56,6 +56,44 @@ public class ThemeRolesTest {
     }
 
     @Test
+    public void boxedSettingAddsKeycapOutlineForSolidAndGradient() {
+        for (ThemeRoles.Family family : new ThemeRoles.Family[]{
+                ThemeRoles.Family.SOLID, ThemeRoles.Family.GRADIENT}) {
+            ThemeRoles.Metrics off = ThemeRoles.metrics(family, false);
+            ThemeRoles.Metrics on = ThemeRoles.metrics(family, true);
+            assertFalse(family + " native outline stays off", off.outline);
+            assertTrue(family + " boxed outline turns on", on.outline);
+            assertTrue(on.letterKeycaps);
+            assertTrue(on.buttonKeycaps);
+            assertEquals(off.gradient, on.gradient);
+        }
+        assertTrue(ThemeRoles.metrics(ThemeRoles.Family.OUTLINE, false).outline);
+        assertTrue(ThemeRoles.metrics(ThemeRoles.Family.OUTLINE, true).outline);
+        assertTrue(ThemeRoles.metrics(ThemeRoles.Family.ZE_CLASSIC, false).outline);
+        assertTrue(ThemeRoles.metrics(ThemeRoles.Family.ZE_CLASSIC, true).outline);
+        assertTrue(ThemeRoles.metrics("solid", "", true).outline);
+        assertFalse(ThemeRoles.metrics("solid", "", false).outline);
+        for (ThemeRoles.Family family : ThemeRoles.Family.values()) {
+            assertTrue(family + " boxed always outlines", ThemeRoles.metrics(family, true).outline);
+        }
+    }
+
+    @Test
+    public void boxedOutlineStaysVisibleOnSolidKeycapFills() {
+        int darkSurface = 0xFF101418;
+        int darkKeyBg = ThemeRoles.keycapFallback(darkSurface, 0xFFE6EDF7, true);
+        int darkOutline = ThemeRoles.outlineColor(0xFFE6EDF7, 0, darkKeyBg, true);
+        assertTrue(ThemeRoles.contrast(darkKeyBg,
+                ThemeRoles.compositeOver(darkOutline, darkKeyBg)) >= 1.5);
+
+        int lightSurface = 0xFFF8FAFC;
+        int lightKeyBg = ThemeRoles.keycapFallback(lightSurface, 0xFF1F2937, false);
+        int lightOutline = ThemeRoles.outlineColor(0xFF1F2937, 0, lightKeyBg, false);
+        assertTrue(ThemeRoles.contrast(lightKeyBg,
+                ThemeRoles.compositeOver(lightOutline, lightKeyBg)) >= 1.5);
+    }
+
+    @Test
     public void solidFamilyDrawsLetterAndButtonCapsOnFlatBackground() {
         ThemeRoles.Metrics solid = ThemeRoles.metrics(ThemeRoles.Family.SOLID, false);
         assertTrue(solid.letterKeycaps);
