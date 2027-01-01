@@ -55,8 +55,8 @@ public final class DebugLogCrypto {
             cipher.updateAAD(header);
             byte[] ciphertext = cipher.doFinal(plaintext);
             ByteArrayOutputStream out = new ByteArrayOutputStream(header.length + ciphertext.length);
-            out.write(header);
-            out.write(ciphertext);
+            out.write(header, 0, header.length);
+            out.write(ciphertext, 0, ciphertext.length);
             return out.toByteArray();
         } finally {
             Arrays.fill(key, (byte) 0);
