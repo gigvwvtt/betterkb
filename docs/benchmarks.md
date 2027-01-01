@@ -55,7 +55,7 @@ python3 tools/bench_engine.py ./build/betterkb --repeats 7 \
 | `emoji_load_index` | разбор `emoji_keywords.tsv` | 3 |
 | `dictionary_load_ru`, `dictionary_load_en` | загрузка частотных словарей | по 1 |
 | `dictionary_prefix_ru` | префикс `прив`, лимит 8 | 1000 |
-| `dictionary_fuzzy_candidate` | fuzzy `веером`, радиус 2, лимит сканирования 3000 | 30 |
+| `dictionary_fuzzy_candidate` | fuzzy `веером`, радиус 2, лимит сканирования 5000 | 30 |
 | `dictionary_fuzzy_10k`, `dictionary_fuzzy_50k`, `dictionary_fuzzy_full` | fuzzy `пользоватся`, радиус 2, лимит 10k/50k/полный, проверка `пользоваться` | 10 / 5 / 1 |
 | `layout_render` | отрисовка строк RU-раскладки | 500 |
 | `state_serialize` | сериализация состояния клавиатуры | 100 |

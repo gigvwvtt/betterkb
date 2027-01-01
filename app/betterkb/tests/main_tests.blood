@@ -75,3 +75,23 @@ test "ideal trace and repl commands" {
     }
 }
 
+test "bench dictionary fuzzy candidate verifies on public data" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        st.language = "ru"
+        let k = kb.keyboard.load_lazy("data/public", st)?
+        let b = betterkb.bench_one(mut k, "dictionary_fuzzy_candidate", 1)
+        assert b.0 > 0 && b.1 == 1
+    }
+}
+
+test "bench interaction context correction uses fixture next-word model on public data" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        st.language = "ru"
+        let k = kb.keyboard.load_lazy("data/public", st)?
+        let b = betterkb.bench_interaction_one(mut k, "context_correction_offer", 1)
+        assert b.0 > 0 && b.1 == 1
+    }
+}
+

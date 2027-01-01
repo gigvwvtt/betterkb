@@ -262,8 +262,9 @@ fn bench_one(mut k: kb.keyboard.Keyboard, name: str, override_iters: u64) -> (u6
     } else if name == "dictionary_fuzzy_candidate" {
         let i: u64 = 0
         while i < n {
+            // Public ru_frequency ranks вечером beyond 3000 entries; 5000 keeps it in the candidate scan.
             let t0 = std.perf.now_ns()
-            let res = k.ru_dict.suggest_fuzzy("веером", 6, 2, 3000)
+            let res = k.ru_dict.suggest_fuzzy("веером", 6, 2, 5000)
             let t1 = std.perf.now_ns()
             total += t1 - t0
             if res.len() > 0 && res.len() <= 6 && bench_has_word(res.view_of(), "вечером") {
