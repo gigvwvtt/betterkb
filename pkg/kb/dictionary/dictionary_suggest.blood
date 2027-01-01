@@ -311,12 +311,10 @@ pub fn Dict.suggest_fuzzy(d: Dict, word: str, max: u64, max_dist: u64, scan_limi
         let mut_l = lo
         while mut_l <= mut_hi {
             let base_ids = d.by_len_base_ids(mut_l)
-            let extra_ids = d.by_len_extra_ids(mut_l)
-            let total_ids = base_ids.len() + extra_ids.len()
             let i: u64 = 0
-            while i < total_ids {
-                let id = if i < base_ids.len() { base_ids[i] } else { extra_ids[i - base_ids.len()] }
-                if id.to_u64() <= cutoff_id.to_u64() {
+            while i < base_ids.len() {
+                let id = base_ids[i]
+                if id <= cutoff_id {
                     let id64 = id.to_u64()
                     let e = d.entries[id64]
                     if !e.rare || e.user {
@@ -336,6 +334,31 @@ pub fn Dict.suggest_fuzzy(d: Dict, word: str, max: u64, max_dist: u64, scan_limi
                     }
                 }
                 i += 1
+            }
+            let extra_ids = d.by_len_extra_ids(mut_l)
+            let ei: u64 = 0
+            while ei < extra_ids.len() {
+                let id = extra_ids[ei]
+                if id <= cutoff_id {
+                    let id64 = id.to_u64()
+                    let e = d.entries[id64]
+                    if !e.rare || e.user {
+                        let diff: u64 = if use_packed {
+                            let hi = hi_arr[id64].to_u64()
+                            let packed = pack_arr[id64]
+                            let pres = (packed & 0xFFFFFFFFu64) | ((hi & 1u64) << 32u64)
+                            let rep = (packed >> 32u64) | (((hi >> 1u64) & 1u64) << 32u64)
+                            std.u64.popcount(qpres ^ pres) + std.u64.popcount(qrep ^ rep)
+                        } else {
+                            let masks = d.entry_masks(id64)
+                            std.u64.popcount(qpres ^ masks.0) + std.u64.popcount(qrep ^ masks.1)
+                        }
+                        if diff <= max_symdiff {
+                            cand_ids.push(id)
+                        }
+                    }
+                }
+                ei += 1
             }
             mut_l += 1
         }
