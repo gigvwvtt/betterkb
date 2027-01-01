@@ -1,6 +1,15 @@
 name: Android Compose PoC measurement
 
 on:
+  push:
+    branches: [feat/compose-poc]
+    paths:
+      - 'mobile/android/app/src/debug/**'
+      - 'mobile/android/app/src/test/java/ru/betterkb/mobile/composepoc/**'
+      - 'mobile/android/app/build.gradle'
+      - 'mobile/android/build.gradle'
+      - 'tools/ci/compose_poc*'
+      - '.github/workflows/android-compose-poc.yml'
   workflow_dispatch:
     inputs:
       baseline_ref:
