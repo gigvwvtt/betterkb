@@ -313,6 +313,37 @@ current против `compare_ref` в одном job и `trend.json`.
 `python3 tools/ci/bench_trend.py --threshold-pct 15 --gate` на стабильном
 runner'е.
 
+## BKD1 dictionary pack load (engine bench)
+
+Замер `Bench` run [53187580780](https://github.com/gigvwvtt/betterkb/actions/runs/53187580780) на ветке `perf/dict-binary-pack` с `suite=engine`, `repeats=7`, `warmup=1`, `compare_ref=dev` в одном job. `trend.json` имеет `status=ok`, 0 срабатываний порога +50%. Отрицательная дельта это ускорение или уменьшение памяти.
+
+| Сценарий | dev median | ветка median | delta |
+|---|---:|---:|---:|
+| `engine.dictionary_load_ru` | 46.839 ms | 3.294 ms | -93.0% |
+| `engine.dictionary_load_en` | 20.432 ms | 1.636 ms | -92.0% |
+| `engine.dictionary_fuzzy_candidate` | 0.0502 ms | 0.0246 ms | -50.9% |
+| `engine.dictionary_fuzzy_10k` | 0.0441 ms | 0.0169 ms | -61.7% |
+| `engine.dictionary_fuzzy_50k` | 0.1187 ms | 0.0721 ms | -39.3% |
+| `engine.dictionary_fuzzy_full` | 1.1809 ms | 0.8745 ms | -25.9% |
+| `engine.dictionary_prefix_ru` | 0.00616 ms | 0.00659 ms | +7.0% |
+| `engine.tap_typing_deferred_candidates` | 0.0646 ms | 0.0696 ms | +7.7% |
+| `engine.tap_typing_eager_candidates` | 0.0913 ms | 0.0998 ms | +9.3% |
+| `engine.swipe_papa` | 0.310 ms | 0.426 ms | +37.2% |
+| `engine.autocorrect_veerom` | 0.472 ms | 0.474 ms | +0.3% |
+| `engine.next_word_prediction` | 1.631 ms | 1.420 ms | -12.9% |
+
+Память из того же `engine.json` (медианы, байты; `dict_total_bytes` это heap-retained словарь вместе с owned flat pack-буфером, `dict_mapped_bytes=0`):
+
+| Метрика | RU dev | RU ветка | EN dev | EN ветка |
+|---|---:|---:|---:|---:|
+| `dict_total_bytes` | 19,111,197 | 15,957,590 | 11,930,260 | 8,912,663 |
+| `dict_pack_bytes` | 0 | 15,707,773 | 0 | 8,897,157 |
+| `dict_mapped_bytes` | 0 | 0 | 0 | 0 |
+| process `heap_bytes` | 24,197,958 | 16,118,022 | 13,886,192 | 8,915,822 |
+| `heap_allocs` | 2837 | 846 | 40 | 32 |
+
+`dict_total_bytes` уменьшился на 16.5% для RU и 25.3% для EN. Пакетный буфер пока является owned heap-буфером (`packed=true`, `mapped=false`, `mapped_bytes=0`): отдельные `dict_pack_bytes` и `dict_mapped_bytes` показывают это без смешивания с будущим file-backed mapping. Полные сценарии и пороги остаются в артефакте Actions.
+
 ## Исторические заметки
 
 Ранее в этом файле хранились таблицы замеров с конкретных машин и запусков
