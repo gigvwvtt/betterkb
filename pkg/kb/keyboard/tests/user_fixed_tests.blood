@@ -52,10 +52,12 @@ test "user-fixed word survives backspace edit with undo disabled and enabled" {
         kb.keyboard.set_incognito(mut k_off, true)
         uf_prime_tipo(mut k_off)
         uf_type_word(mut k_off, "типо")
+        kb.keyboard.enable_log(mut k_off, .Debug, 256)
         uf_tap_space(mut k_off)
+        let dbg_first = k_off.log.drain_text()
+        assert dbg_first == "DUMP"
         assert kb.keyboard.text_of(k_off) == "типов "
         assert k_off.has_autocorrect
-        kb.keyboard.enable_log(mut k_off, .Debug, 256)
         uf_tap_backspace(mut k_off)
         uf_tap_backspace(mut k_off)
         assert kb.keyboard.text_of(k_off) == "типо"
