@@ -1,0 +1,354 @@
+{
+  "pack": "betterkb-public-data",
+  "version": 1,
+  "path_base": "repo_root",
+  "generated_by": "tools/gen_public_pack.py",
+  "generated_for": "betterkb",
+  "public_sources_only": true,
+  "license_policy": {
+    "mode": "allowlist",
+    "allowed_licenses": [
+      "MIT",
+      "Apache-2.0",
+      "BSD-2-Clause",
+      "BSD-3-Clause",
+      "ISC",
+      "Unicode-3.0",
+      "CC0-1.0",
+      "CC-BY-2.0-FR",
+      "CC-BY-3.0",
+      "CC-BY-4.0",
+      "OFL-1.1"
+    ],
+    "rejected_examples": [
+      "CC-BY-SA",
+      "MPL",
+      "GPL",
+      "LGPL",
+      "AGPL",
+      "CC-BY-NC",
+      "CC-BY-ND",
+      "proprietary",
+      "unknown"
+    ]
+  },
+  "policy": "Strict permissive public inputs only: MIT, Apache-2.0, BSD, ISC, Unicode-3.0, CC0, CC-BY 2.0 FR/3.0/4.0 and OFL. No proprietary, share-alike, non-commercial, no-derivatives or unknown-license inputs. Authored tables are MIT.",
+  "generator": {
+    "path": "tools/gen_public_pack.py",
+    "version": "1.0.0",
+    "sha256": "a3ae3e08fcb356da6a7b9e2e39b53d723e8c54d7ffbff418d2e1945c859357b9",
+    "stdlib_only": true
+  },
+  "sources": [
+    {
+      "id": "aosp_latinime_ru",
+      "name": "AOSP LatinIME Russian combined wordlist",
+      "url": "https://android.googlesource.com/platform/packages/inputmethods/LatinIME/+/127336e9f29d69607eab55982324b210279ae8c5/dictionaries/ru_wordlist.combined.gz?format=TEXT",
+      "revision": "127336e9f29d69607eab55982324b210279ae8c5",
+      "sha256": "8ef73a234018d23f5ca9ccc6cb65adecfd5667e87a8b6c6f1ed13ab86abad16e",
+      "license": "Apache-2.0",
+      "license_text": "data/licenses/public/Apache-2.0.txt",
+      "notice_text": "data/licenses/public/AOSP-LatinIME-NOTICE.txt",
+      "attribution": "Android Open Source Project, LatinIME Russian wordlist",
+      "changes": "base64/gzip decoded, parsed word/f/flags fields, dropped abbreviation, shortcut and not-a-word flags, lowercased, filtered to Russian letters and hyphen, kept maximum f per word, sorted by descending f then word; f is the AOSP dictionary weight (0..255), not a raw corpus count"
+    },
+    {
+      "id": "aosp_latinime_en",
+      "name": "AOSP LatinIME English (US) combined wordlist",
+      "url": "https://android.googlesource.com/platform/packages/inputmethods/LatinIME/+/127336e9f29d69607eab55982324b210279ae8c5/dictionaries/en_US_wordlist.combined.gz?format=TEXT",
+      "revision": "127336e9f29d69607eab55982324b210279ae8c5",
+      "sha256": "0f78dd455b532be169a23f233227b811fabced4b5bd7fc9c40cc05839793bcbd",
+      "license": "Apache-2.0",
+      "license_text": "data/licenses/public/Apache-2.0.txt",
+      "notice_text": "data/licenses/public/AOSP-LatinIME-NOTICE.txt",
+      "attribution": "Android Open Source Project, LatinIME English (US) wordlist",
+      "changes": "base64/gzip decoded, parsed word/f/flags fields, dropped abbreviation, shortcut and not-a-word flags, lowercased, filtered to lowercase Latin letters, apostrophe and hyphen, kept maximum f per word, sorted by descending f then word; f is the AOSP dictionary weight (0..255), not a raw corpus count"
+    },
+    {
+      "id": "unicode_ucd_18",
+      "name": "Unicode Character Database 18.0.0 (UnicodeData.txt)",
+      "url": "https://www.unicode.org/Public/18.0.0/ucd/UnicodeData.txt",
+      "revision": "unicode-18.0.0",
+      "sha256": "0736451de439ae7baf1425136617da495e09ee5afbe6e394374db7009ea08950",
+      "license": "Unicode-3.0",
+      "license_text": "data/licenses/public/Unicode-3.0.txt",
+      "attribution": "Unicode, Inc. Unicode Data Files",
+      "changes": "parsed canonical decompositions for Latin letters with ASCII base and combining marks; emitted only base-to-alternate accent mappings"
+    },
+    {
+      "id": "unicode_emoji_test_18",
+      "name": "Unicode Emoji 18.0 emoji-test.txt",
+      "url": "https://www.unicode.org/Public/18.0.0/emoji/emoji-test.txt",
+      "revision": "unicode-18.0.0",
+      "sha256": "8f3735cda1f92a779d78af67cf86066bb1f07143dc22f2ac29394d9bc57ab21a",
+      "license": "Unicode-3.0",
+      "license_text": "data/licenses/public/Unicode-3.0.txt",
+      "attribution": "Unicode, Inc. Emoji Keyboard/Display Test Data",
+      "changes": "kept fully-qualified status rows and group headings, mapped Unicode groups to betterkb catalog categories, kept CLDR order"
+    },
+    {
+      "id": "emojilib",
+      "name": "muan/emojilib emoji-en-US.json",
+      "url": "https://raw.githubusercontent.com/muan/emojilib/b4da69426d5dc6e8c8c02c09b163ff3e7160b316/dist/emoji-en-US.json",
+      "revision": "b4da69426d5dc6e8c8c02c09b163ff3e7160b316",
+      "sha256": "7974e9162e1505aa1b02d07a04e4eefa5c51864d6c32e477121c635201e2eca2",
+      "license": "MIT",
+      "license_text": "data/licenses/public/MIT-emojilib.txt",
+      "attribution": "Copyright (c) 2014 Mu-An Chiou",
+      "changes": "lowercased keywords, split whitespace-containing keywords into search tokens, deduplicated tokens preserving source order, emitted one TSV row per emoji in Unicode emoji-test order then codepoint order"
+    },
+    {
+      "id": "authored_betterkb",
+      "name": "betterkb authored public pack tables",
+      "url": "https://github.com/gigvwvtt/betterkb",
+      "revision": "generator-1.0.0",
+      "sha256": "a3ae3e08fcb356da6a7b9e2e39b53d723e8c54d7ffbff418d2e1945c859357b9",
+      "license": "MIT",
+      "license_text": "data/licenses/public/MIT-betterkb.txt",
+      "attribution": "Copyright (c) 2026 betterkb contributors",
+      "changes": "authored from scratch for the public pack; no legacy data copied"
+    }
+  ],
+  "licenses": [
+    {
+      "path": "data/licenses/public/Apache-2.0.txt",
+      "description": "Apache License 2.0 full text",
+      "url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "bytes": 11358
+    },
+    {
+      "path": "data/licenses/public/AOSP-LatinIME-NOTICE.txt",
+      "description": "AOSP LatinIME NOTICE",
+      "url": "https://android.googlesource.com/platform/packages/inputmethods/LatinIME/+/127336e9f29d69607eab55982324b210279ae8c5/NOTICE",
+      "sha256": "d04394c729fc9fda050d5733d8ee11663fb54fe54d94532de968cf85c1cc42fb",
+      "bytes": 10752
+    },
+    {
+      "path": "data/licenses/public/Unicode-3.0.txt",
+      "description": "Unicode License V3",
+      "url": "https://www.unicode.org/license.txt",
+      "sha256": "03a3b92269da0ea598414e4bd3a1684731ab824ee00c25069f1229c8df07210d",
+      "bytes": 1995
+    },
+    {
+      "path": "data/licenses/public/MIT-emojilib.txt",
+      "description": "emojilib MIT license text",
+      "url": "https://raw.githubusercontent.com/muan/emojilib/b4da69426d5dc6e8c8c02c09b163ff3e7160b316/LICENSE",
+      "sha256": "da00c2955742e85d06f80a34f5142f96a6167df2d8762b2dc5a998c9f919a715",
+      "bytes": 1078
+    },
+    {
+      "path": "data/licenses/public/MIT-betterkb.txt",
+      "description": "betterkb MIT license text for authored tables and compilation",
+      "url": "https://github.com/gigvwvtt/betterkb",
+      "sha256": "cde7fddaa97a1ed0396e99407199a7a43bd65c872e0f09ee479c0a53d5a83106",
+      "bytes": 1078
+    }
+  ],
+  "files": [
+    {
+      "path": "data/public/NOTICE.txt",
+      "sha256": "22f2afc3c3d49c6c68fa8f49d5059ba0057d244b5ce1cc657c7f556b854d5b49",
+      "bytes": 663,
+      "format": "text; human-readable attribution summary",
+      "license": "MIT",
+      "license_text": "data/licenses/public/MIT-betterkb.txt",
+      "source_ids": [
+        "authored_betterkb"
+      ],
+      "attribution": "betterkb contributors",
+      "changes": "authored notice summary referencing manifest and license texts",
+      "generator": "tools/gen_public_pack.py@1.0.0"
+    },
+    {
+      "path": "data/public/accents.tsv",
+      "sha256": "b521c890b00bb503e5a70fafec958c15af72839916a920fa995f1513b418d617",
+      "bytes": 2160,
+      "format": "TSV lang<TAB>base<TAB>alt...; comment lines start with #",
+      "license": "Unicode-3.0",
+      "license_text": "data/licenses/public/Unicode-3.0.txt",
+      "source_ids": [
+        "unicode_ucd_18",
+        "authored_betterkb"
+      ],
+      "attribution": "UnicodeData 18.0.0 (Unicode, Inc.); Russian е/ё authored for betterkb",
+      "changes": "canonical Latin decompositions mapped to ASCII base letters; authored ru е/ё entries",
+      "generator": "tools/gen_public_pack.py@1.0.0",
+      "rows": 52
+    },
+    {
+      "path": "data/public/emoji_keywords.tsv",
+      "sha256": "83748f5bc14d7b88896eadeda6632ae72130cab35d5d055f2f8447bd0c87a134",
+      "bytes": 135273,
+      "format": "TSV emoji<TAB>space-separated lowercase keyword tokens",
+      "license": "MIT",
+      "license_text": "data/licenses/public/MIT-emojilib.txt",
+      "source_ids": [
+        "emojilib"
+      ],
+      "attribution": "muan/emojilib, Copyright (c) 2014 Mu-An Chiou, commit b4da69426d5dc6e8c8c02c09b163ff3e7160b316",
+      "changes": "lowercased keywords, split whitespace-containing keywords into search tokens, deduplicated tokens preserving source order, emitted one TSV row per emoji in Unicode emoji-test order then codepoint order",
+      "generator": "tools/gen_public_pack.py@1.0.0",
+      "rows": 1914
+    },
+    {
+      "path": "data/public/emoji_rules.tsv",
+      "sha256": "8441249d9dbc5be1cf959a19fc68561d30a17d069741b735240748fcc2f78b84",
+      "bytes": 5003,
+      "format": "TSV exact|stem<TAB>word-or-prefix<TAB>emoji",
+      "license": "MIT",
+      "license_text": "data/licenses/public/MIT-betterkb.txt",
+      "source_ids": [
+        "authored_betterkb"
+      ],
+      "attribution": "betterkb contributors",
+      "changes": "authored Russian word/prefix emoji suggestion rules",
+      "generator": "tools/gen_public_pack.py@1.0.0",
+      "rows": 227
+    },
+    {
+      "path": "data/public/emojis.json",
+      "sha256": "0240a2d4d55ef829a4abddbde46f2dce21eb434982ffb9c80978859c7dc2928c",
+      "bytes": 76755,
+      "format": "JSON object mapping 8 catalog keys to arrays of fully-qualified emoji in CLDR order",
+      "license": "Unicode-3.0",
+      "license_text": "data/licenses/public/Unicode-3.0.txt",
+      "source_ids": [
+        "unicode_emoji_test_18"
+      ],
+      "attribution": "Unicode Emoji 18.0 emoji-test.txt (Unicode, Inc.)",
+      "changes": "fully-qualified rows grouped by Unicode group mapped to betterkb catalog keys",
+      "generator": "tools/gen_public_pack.py@1.0.0",
+      "rows": 3963
+    },
+    {
+      "path": "data/public/en_frequency.txt",
+      "sha256": "8d690e5d7b1eb7a007e2e7fdf48fd0049aef25738d417fe5f53140d8265ed067",
+      "bytes": 1947873,
+      "format": "TSV word<TAB>f, sorted by f desc then word; AOSP f is 0..255 dictionary weight, not raw count",
+      "license": "Apache-2.0",
+      "license_text": "data/licenses/public/Apache-2.0.txt",
+      "source_ids": [
+        "aosp_latinime_en"
+      ],
+      "attribution": "AOSP LatinIME English (US) combined wordlist, Apache-2.0",
+      "changes": "base64/gzip decoded, parsed word/f/flags fields, dropped abbreviation, shortcut and not-a-word flags, lowercased, filtered to lowercase Latin letters, apostrophe and hyphen, kept maximum f per word, sorted by descending f then word; f is the AOSP dictionary weight (0..255), not a raw corpus count",
+      "generator": "tools/gen_public_pack.py@1.0.0",
+      "rows": 154733,
+      "notice_text": "data/licenses/public/AOSP-LatinIME-NOTICE.txt"
+    },
+    {
+      "path": "data/public/extensions.tsv",
+      "sha256": "ea1a087cb9b3fd3febf8d6719fae485055961d7307106e28e1a96731e558be1c",
+      "bytes": 563,
+      "format": "TSV key<TAB>title<TAB>description<TAB>kind<TAB>color<TAB>bar<TAB>slot_cost<TAB>has_settings<TAB>allows_multiples",
+      "license": "MIT",
+      "license_text": "data/licenses/public/MIT-betterkb.txt",
+      "source_ids": [
+        "authored_betterkb"
+      ],
+      "attribution": "betterkb contributors",
+      "changes": "authored extension metadata rows",
+      "generator": "tools/gen_public_pack.py@1.0.0",
+      "rows": 6
+    },
+    {
+      "path": "data/public/lang_packs.txt",
+      "sha256": "654b5c29f1a8bb1cb0ca8c894f5e25ce8639e17b72590b54928b8c79e19d4028",
+      "bytes": 294,
+      "format": "text; one BCP47 language tag per line",
+      "license": "MIT",
+      "license_text": "data/licenses/public/MIT-betterkb.txt",
+      "source_ids": [
+        "authored_betterkb"
+      ],
+      "attribution": "betterkb contributors",
+      "changes": "authored tag order matching languages.tsv",
+      "generator": "tools/gen_public_pack.py@1.0.0",
+      "rows": 49
+    },
+    {
+      "path": "data/public/languages.tsv",
+      "sha256": "d02488df1c1af0d0ad1fb3ed0ff4311f73767fdcafac4576617f7cce6b904b7a",
+      "bytes": 5849,
+      "format": "TSV tag<TAB>code<TAB>name<TAB>alphabet<TAB>rows<TAB>rtl<TAB>dict<TAB>source; comment lines start with #",
+      "license": "MIT",
+      "license_text": "data/licenses/public/MIT-betterkb.txt",
+      "source_ids": [
+        "authored_betterkb"
+      ],
+      "attribution": "betterkb contributors",
+      "changes": "authored 49-tag language registry and layouts; '-' marks non-bundled frequency lists",
+      "generator": "tools/gen_public_pack.py@1.0.0",
+      "rows": 49
+    },
+    {
+      "path": "data/public/ru_engine_junk.txt",
+      "sha256": "b5b0e49a8ce7efb7dce633499ab7bf524cf9f4033c7acf242c830c20e35bf739",
+      "bytes": 197,
+      "format": "text; comment lines start with #, one junk token per line",
+      "license": "MIT",
+      "license_text": "data/licenses/public/MIT-betterkb.txt",
+      "source_ids": [
+        "authored_betterkb"
+      ],
+      "attribution": "betterkb contributors",
+      "changes": "authored clean-room Russian junk tokens",
+      "generator": "tools/gen_public_pack.py@1.0.0",
+      "rows": 7
+    },
+    {
+      "path": "data/public/ru_frequency.txt",
+      "sha256": "2b6789cee308502061635c0dc3692821e1755f953912a9b97b617d56db18138e",
+      "bytes": 4828069,
+      "format": "TSV word<TAB>f, sorted by f desc then word; AOSP f is 0..255 dictionary weight, not raw count",
+      "license": "Apache-2.0",
+      "license_text": "data/licenses/public/Apache-2.0.txt",
+      "source_ids": [
+        "aosp_latinime_ru"
+      ],
+      "attribution": "AOSP LatinIME Russian combined wordlist, Apache-2.0",
+      "changes": "base64/gzip decoded, parsed word/f/flags fields, dropped abbreviation, shortcut and not-a-word flags, lowercased, filtered to Russian letters and hyphen, kept maximum f per word, sorted by descending f then word; f is the AOSP dictionary weight (0..255), not a raw corpus count",
+      "generator": "tools/gen_public_pack.py@1.0.0",
+      "rows": 219518,
+      "notice_text": "data/licenses/public/AOSP-LatinIME-NOTICE.txt"
+    }
+  ],
+  "related": [
+    {
+      "pack": "betterkb-open-morphology",
+      "manifest": "data/open_morphology/manifest.json",
+      "sha256": "bb7bcfbee6f3d3d4f2479e50e51565a7a207e00dcb182b1896e8336a8bfa6c58",
+      "role": "morphology lexicon and rules consumed alongside this pack; not duplicated"
+    }
+  ],
+  "stats": {
+    "ru_frequency_rows": 219518,
+    "ru_frequency_f_range": [
+      0,
+      192
+    ],
+    "en_frequency_rows": 154733,
+    "en_frequency_f_range": [
+      0,
+      222
+    ],
+    "accents_rows": 52,
+    "emoji_catalog_count": 3963,
+    "emoji_keywords_rows": 1914,
+    "emoji_rules_rows": 227,
+    "extensions_rows": 6,
+    "junk_rows": 7,
+    "languages": 49,
+    "output_files": 11,
+    "output_bytes": 7002699,
+    "license_files": 5,
+    "license_bytes": 26261
+  },
+  "commands": [
+    "fetch pinned inputs into a cache directory (see sources and tools/check_public_assets.py)",
+    "python3 tools/gen_public_pack.py --sources-dir <cache>",
+    "python3 tools/check_public_assets.py --verify"
+  ]
+}
