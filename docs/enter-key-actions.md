@@ -93,7 +93,7 @@ Debug counters: `enter.action.<kind>`, `enter.fallback`, `enter.exception`,
   `app/betterkb-mobile/tests/engine_tests.blood` cover newline vs action commit,
   learning, candidate clearing, caps reset and FFI/legacy tap parity.
 
-Manual device checks (Redmi, arm64):
+Manual device checks (arm64 device):
 
 1. Launcher search (no `imeOptions` action): Enter sends `KEYCODE_ENTER down/up`
    without inserting a newline; check `enter.action=key_event reason=single_line_unspecified`.

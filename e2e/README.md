@@ -92,7 +92,7 @@ restores the pre-run state files on a real device.
 - Android `InputText` bypasses the custom keyboard; flows that test the canvas
   use relative taps or swipes, while `candidates_popover.yaml` uses `inputText`
   to test the EditText-to-engine `TextWatcher` path.
-- Known Redmi/ADB issue: `Failed to activate device` can prevent Maestro from
+- Known ADB activation issue: `Failed to activate device` can prevent Maestro from
   starting; use a stable USB/Wi-Fi ADB connection or an emulator and check
   `adb devices` first. Maestro's device setup also installs its UiAutomator
   driver APKs on the target.
