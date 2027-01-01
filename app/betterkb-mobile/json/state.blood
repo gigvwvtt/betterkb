@@ -40,23 +40,23 @@ fn write_dynamic_tail(mut w: JsonWriter, k: kb.keyboard.Keyboard) {
 
 /// JSON for the offer-only context fix, or null when none is offered.
 pub fn context_fix_json(k: kb.keyboard.Keyboard) -> str {
-    let w = new_json_writer()
     match k.context_fix {
         .Some(f) => {
+            let w = new_json_writer_capacity(128)
             w.raw("{\"old\":")
             w.string(f.old_word)
             w.raw(",\"new\":")
             w.string(f.new_word)
             w.raw(",\"start\":${f.start},\"end\":${f.end}}")
+            w.take()
         }
-        .None => w.raw("null"),
+        .None => "null",
     }
-    w.take()
 }
 
 /// Build the JSON snapshot of the keyboard state.
 pub fn state_json(k: kb.keyboard.Keyboard) -> str {
-    let w = new_json_writer()
+    let w = new_json_writer_capacity(2048)
     w.raw("{\"text\":")
     w.string(kb.keyboard.text_of(k))
     write_mode_fields(mut w, k)
@@ -105,7 +105,7 @@ pub fn state_json(k: kb.keyboard.Keyboard) -> str {
     }
     w.raw("],\"settings\":{")
     let bi: u64 = 0
-    for key in kb.settings.bool_keys() {
+    for key in kb.settings.BOOL_KEYS {
         w.comma_if(bi)
         w.string(key)
         w.raw(":")
@@ -152,7 +152,7 @@ pub fn state_json(k: kb.keyboard.Keyboard) -> str {
 
 /// Dynamic part of the state used on the fast typing path.
 pub fn fast_state_json(k: kb.keyboard.Keyboard) -> str {
-    let w = new_json_writer()
+    let w = new_json_writer_capacity(512)
     w.raw("{\"text\":")
     w.string(kb.keyboard.text_of(k))
     write_dynamic_tail(mut w, k)
@@ -217,7 +217,7 @@ pub fn fast_delta_json(k: kb.keyboard.Keyboard, prev: str, cur: str) -> str {
     } else {
         cur[prefix_bytes..cur.len()]
     }
-    let w = new_json_writer()
+    let w = new_json_writer_capacity(512)
     w.raw("{\"p\":${prefix16},\"old_len\":${old_len},\"s\":")
     w.string(suffix)
     write_dynamic_tail(mut w, k)

@@ -17,7 +17,7 @@ fn layout_id_name(id: kb.layout.LayoutId) -> str {
 /// Build the JSON description of the visible layout.
 pub fn layout_json(k: kb.keyboard.Keyboard) -> str {
     let l = kb.keyboard.layout(k)
-    let w = new_json_writer()
+    let w = new_json_writer_capacity(l.keys.len() * 96 + 64)
     w.raw("{\"id\":")
     w.string(layout_id_name(l.id))
     w.raw(",\"width\":${l.width}")

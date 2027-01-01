@@ -179,6 +179,53 @@ pre-sized shape vectors, and compares UTF-8 prefixes and suffixes without
 allocating char vectors. The emoji index reserves its haystack capacity and
 lowercases ASCII keywords without the full case-mapping chain.
 
+## Core engine hot paths (2027-01-01)
+
+GitHub Actions run `53088680584` (`.github/workflows/bench.yml`, `suite=both`,
+`repeats=5`, `warmup=1`, `compare_ref=dev`) compared `perf/core-max` with `dev`
+on the same `ubuntu-24.04` runner in one job. Medians:
+
+| scenario | dev median ms | branch median ms | delta |
+|---|---|---|---|
+| `dictionary_load_ru` | 50.908 | 43.150 | -15.2% |
+| `dictionary_load_en` | 5.668 | 4.185 | -26.2% |
+| `engine_load_next_word` | 81.719 | 73.328 | -10.3% |
+| `cli_autocorrect_veerom` | 83.379 | 75.770 | -9.1% |
+| `cli_layout_ru` | 83.933 | 74.739 | -11.0% |
+| `nextword_load_ru` | 9.623 | 8.968 | -6.8% |
+| `emoji_load_index` | 1.217 | 0.485 | -60.2% |
+| `dictionary_fuzzy_candidate` | 0.0446 | 0.0330 | -26.0% |
+| `dictionary_fuzzy_10k` | 0.0400 | 0.0280 | -30.1% |
+| `dictionary_fuzzy_full` | 1.297 | 0.765 | -41.0% |
+| `swipe_rabota` | 1.675 | 1.497 | -10.6% |
+| `swipe_privet` | 1.245 | 1.173 | -5.8% |
+| `swipe_mama` | 0.364 | 0.250 | -31.4% |
+| `swipe_papa` | 0.374 | 0.206 | -44.8% |
+| `swipe_match_rabota` | 1.447 | 1.275 | -11.9% |
+| `tap_typing_deferred_candidates` | 0.0104 | 0.0058 | -44.5% |
+| `candidate_expand` | 0.0316 | 0.0056 | -82.3% |
+| `nextword_model_next` | 0.00034 | 0.00010 | -70.6% |
+
+The dictionary and next-word indexes now pack a 32-bit hash tag beside the
+entry id in 64-bit slots, so collisions check the tag before comparing entry
+strings. Dictionary loading parses plain word/count lines directly from the
+source bytes, hashes the token while validating it, caches the last frequency
+cost, and bulk-inserts entries into a pre-sized index. Length buckets exclude
+rare entries, and entries store their popcount mask size and distinct swipe
+points. Spatial and fuzzy-prefix search share the cached `SpatialMatrix`;
+fuzzy prefix no longer rebuilds keyboard geometry per query.
+
+Swipe candidate filtering lower-bounds word length from distinct points before
+building a shape, rejects over-long shapes during construction, and reuses the
+per-segment inverse distance in `sample_error` instead of dividing per sample.
+Emoji index loading uses a byte fast path, `kb.text.lower`/`upper` add ASCII and
+Cyrillic byte paths, and mobile JSON state writers pre-size their output. The
+interaction suite in the same run also showed `tap_space` -37.8%,
+`tap_punctuation` -39.2%, `text_lower_10k` -46.0%, `text_upper_10k` -42.3%,
+`emoji_index_load` -61.3%, `context_correction_offer` -12.5%,
+`ffi_state_json` -11.2%, and `ffi_import_state` -11.2%. Deferred single-tap
+timings are sub-microsecond and their percent changes are noise.
+
 ## Dictionary fuzzy index design
 
 `Dict.suggest_fuzzy` keeps UTF-8 byte-level capped OSA distance and the original

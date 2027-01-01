@@ -185,6 +185,18 @@ test "frequency cost formula matches RussianSwipeCompact" {
     assert kb.dictionary.cost_for(0) == 0.325
 }
 
+test "entry points count unique consecutive swipe keys" {
+    let d = kb.dictionary.load_text(.Ru, "мама 100\nкласс 90\nчто-то 80\n")
+    assert d.entries.len() == 3
+    assert d.entries[0].points == 4
+    assert d.entries[1].points == 4
+    assert d.entries[2].points == 0
+    assert d.entries[0].mask_count == std.u64.popcount(d.entries[0].mask)
+    let mixed = kb.dictionary.load_text(.Ru, "кот 100\nпёс 0\n")
+    assert mixed.by_len[3].len() == 1
+    assert mixed.by_len[3][0] == 0
+}
+
 test "user words are added and removed from buckets" {
     let d = kb.dictionary.new(.En)
     let id = d.add_user_word("hello", kb.dictionary.USER_MANUAL_WEIGHT, .None)

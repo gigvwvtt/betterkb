@@ -4,7 +4,7 @@ namespace betterkb
 
 fn print_settings(k: kb.keyboard.Keyboard) -> str {
     let out = ""
-    for key in kb.settings.bool_keys() {
+    for key in kb.settings.BOOL_KEYS {
         let v = kb.settings.Settings.on(k.settings, key)
         let state = if v { "on" } else { "off" }
         out.push("${key}: ${state}\n")

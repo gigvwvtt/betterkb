@@ -248,34 +248,40 @@ pub fn Settings.set_bool(mut s: Settings, key: str, value: bool) -> bool {
     true
 }
 
+pub const BOOL_KEYS: [str; 26] = [
+    "next_word_predictions",
+    "emoji_suggestions",
+    "clipboard_suggestions",
+    "auto_yo",
+    "typo_guard",
+    "record_gestures",
+    "autoCapsBox",
+    "swipeLeft",
+    "swipeRightToAddSpace",
+    "holdSwipeDelete",
+    "auto_learn",
+    "swipe_typing",
+    "slide_modifiers",
+    "doubleSpaceTapAddsPunctuation",
+    "multipleSpaceTapAddsPunctuation",
+    "auto_correct",
+    "autocorrect_after_punctuation",
+    "smart_space",
+    "backspace_undo_autocorrection",
+    "flag_clipboard_pro",
+    "flag_candidate_popover",
+    "flag_one_handed",
+    "flag_incognito",
+    "flag_emoji_search_split",
+    "flag_emoji_search_row",
+    "flag_haptic_ticks",
+]
+
 pub fn bool_keys() -> Vec<str> {
-    let out: Vec<str> = []
-    out.push("next_word_predictions")
-    out.push("emoji_suggestions")
-    out.push("clipboard_suggestions")
-    out.push("auto_yo")
-    out.push("typo_guard")
-    out.push("record_gestures")
-    out.push("autoCapsBox")
-    out.push("swipeLeft")
-    out.push("swipeRightToAddSpace")
-    out.push("holdSwipeDelete")
-    out.push("auto_learn")
-    out.push("swipe_typing")
-    out.push("slide_modifiers")
-    out.push("doubleSpaceTapAddsPunctuation")
-    out.push("multipleSpaceTapAddsPunctuation")
-    out.push("auto_correct")
-    out.push("autocorrect_after_punctuation")
-    out.push("smart_space")
-    out.push("backspace_undo_autocorrection")
-    out.push("flag_clipboard_pro")
-    out.push("flag_candidate_popover")
-    out.push("flag_one_handed")
-    out.push("flag_incognito")
-    out.push("flag_emoji_search_split")
-    out.push("flag_emoji_search_row")
-    out.push("flag_haptic_ticks")
+    let out: Vec<str> = Vec.with_capacity(26)
+    for key in BOOL_KEYS {
+        out.push(key.clone())
+    }
     out
 }
 

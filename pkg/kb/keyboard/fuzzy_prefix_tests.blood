@@ -85,5 +85,11 @@ test "fuzzy prefix budget, short words, caps, duplicates and trace counters" {
         assert trace.accepted > 0
         assert trace.candidates.len() <= 8
         assert fz_has_word(trace.candidates, "пользоваться")
+        let k = kb.keyboard.load_lazy("data", kb.settings.defaults())?
+        let via_keyboard = kb.keyboard.keyboard_fuzzy_prefix_suggest(mut k, "веером", 8)
+        assert via_keyboard.len() > 0
+        assert fz_has_word(via_keyboard, "вечером")
+        let again = kb.keyboard.keyboard_fuzzy_prefix_suggest(mut k, "веером", 8)
+        assert again.len() == via_keyboard.len()
     }
 }

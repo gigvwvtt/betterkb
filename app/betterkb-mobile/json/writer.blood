@@ -11,6 +11,10 @@ fn new_json_writer() -> JsonWriter {
     JsonWriter { out: "" }
 }
 
+fn new_json_writer_capacity(capacity: u64) -> JsonWriter {
+    JsonWriter { out: std.text.with_capacity(capacity) }
+}
+
 pub fn JsonWriter.raw(mut w: JsonWriter, s: str) {
     w.out.push(s)
 }
