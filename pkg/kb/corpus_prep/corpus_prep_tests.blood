@@ -28,10 +28,10 @@ const SAMPLE_SHA256: str = "174f721b2be7cee2f1c51c4dde8b2b0f1fe22bf21dc57732ca2b
 fn base_opts(lang: kb.lang.Lang, in_path: str, out_path: str, attr_path: str, meta_path: str) -> kb.corpus_prep.Options {
     kb.corpus_prep.Options {
         lang: lang,
-        in_path: in_path,
-        out_path: out_path,
-        attribution_path: attr_path,
-        meta_path: meta_path,
+        in_path: in_path.clone(),
+        out_path: out_path.clone(),
+        attribution_path: attr_path.clone(),
+        meta_path: meta_path.clone(),
         expect_sha256: "",
         expect_count: 0,
         has_expect_count: false,
