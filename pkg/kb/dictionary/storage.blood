@@ -202,7 +202,13 @@ pub fn Dict.entry_masks(d: Dict, id: u64) -> (u64, u64) {
 
 @inline
 pub fn Dict.entry_mask(d: Dict, id: u64) -> u64 {
-    d.entry_masks(id).0
+    if d.mask_mode {
+        let hi = d.mask_hi[id].to_u64()
+        let packed = d.mask_pack[id]
+        (packed & 0xFFFFFFFFu64) | ((hi & 1u64) << 32u64)
+    } else {
+        d.entry_masks(id).0
+    }
 }
 
 pub fn Dict.entry_mask_count(d: Dict, id: u64) -> u64 {

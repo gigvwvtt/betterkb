@@ -299,23 +299,23 @@ fn spatial_suggest_dict(d: kb.dictionary.Dict, mat: SpatialMatrix, word: str, ma
     while len <= max_len {
         if len < d.by_len_count() {
             let scanned: u64 = 0
-            let total_ids = d.by_len_len(len)
+            let base_ids = d.by_len_base_ids(len)
+            let extra_ids = d.by_len_extra_ids(len)
+            let total_ids = base_ids.len() + extra_ids.len()
             let mut_id_index: u64 = 0
             while mut_id_index < total_ids {
                 if scan_limit > 0 && scanned >= scan_limit {
                     break
                 }
-                let id = d.by_len_at(len, mut_id_index)
+                let id = if mut_id_index < base_ids.len() { base_ids[mut_id_index] } else { extra_ids[mut_id_index - base_ids.len()] }
                 mut_id_index += 1
                 scanned += 1
                 let id64 = id.to_u64()
                 let e = d.entries[id64]
-                let count = d.entry_count(id64)
-                if count == 0 && !e.user {
+                if e.rare && !e.user {
                     continue
                 }
-                let masks = d.entry_masks(id64)
-                let em = masks.0
+                let em = d.entry_mask(id64)
                 let common = std.u64.popcount(qmask & em)
                 let qonly = qmask_count - common
                 let conly = std.u64.popcount(em) - common
@@ -403,8 +403,9 @@ fn spatial_suggest_dict(d: kb.dictionary.Dict, mat: SpatialMatrix, word: str, ma
                         }
                     }
                     if mut_dist <= max_cost {
+                        let count = d.entry_count(id64)
                         let prior = (d.entry_cost(id64) * 24.0).round().to_u64()
-                        found.push((mut_dist + prior, mut_dist, count, d.display_of(d.entry_text(id64))))
+                        found.push((mut_dist + prior, mut_dist, count, d.display_of_id(id64)))
                     }
                 }
                 let ri: u64 = 0

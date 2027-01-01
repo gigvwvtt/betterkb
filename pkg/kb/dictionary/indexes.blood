@@ -163,6 +163,22 @@ pub fn Dict.prefix2_base_ids(d: Dict, bucket: u64) -> [u32] {
     ids[lo..hi]
 }
 
+
+@inline
+pub fn Dict.has_prefix2_extra_ids(d: Dict) -> bool {
+    d.user_by_prefix2.len() != 0
+}
+
+@inline
+pub fn Dict.has_by_len_extra_ids(d: Dict) -> bool {
+    d.user_by_len.len() != 0
+}
+
+@inline
+pub fn Dict.has_bucket_extra_ids(d: Dict) -> bool {
+    d.user_buckets.len() != 0
+}
+
 @inline
 pub fn Dict.prefix2_extra_ids(d: Dict, bucket: u64) -> Vec<u32> {
     match d.user_by_prefix2.lookup(bucket.to_u32()) {

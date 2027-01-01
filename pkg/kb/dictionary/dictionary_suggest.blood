@@ -89,7 +89,7 @@ pub fn Dict.suggest_prefix(d: Dict, prefix: str, max: u64) -> Vec<str> {
             let id64 = id.to_u64()
             let e = d.entries[id64]
             if (!e.rare || e.user) && prefix_matches(d, d.entry_bytes(id64), pb) {
-                out.push(d.display_of(d.entry_text(id64)))
+                out.push(d.display_of_id(id64))
                 if out.len() >= max {
                     return out
                 }
@@ -100,7 +100,7 @@ pub fn Dict.suggest_prefix(d: Dict, prefix: str, max: u64) -> Vec<str> {
             let id64 = id.to_u64()
             let e = d.entries[id64]
             if (!e.rare || e.user) && prefix_matches(d, d.entry_bytes(id64), pb) {
-                out.push(d.display_of(d.entry_text(id64)))
+                out.push(d.display_of_id(id64))
                 if out.len() >= max {
                     return out
                 }
@@ -112,7 +112,7 @@ pub fn Dict.suggest_prefix(d: Dict, prefix: str, max: u64) -> Vec<str> {
             let id64 = id.to_u64()
             let e = d.entries[id64]
             if (!e.rare || e.user) && prefix_matches(d, d.entry_bytes(id64), pb) {
-                out.push(d.display_of(d.entry_text(id64)))
+                out.push(d.display_of_id(id64))
                 if out.len() >= max {
                     return out
                 }
@@ -123,7 +123,7 @@ pub fn Dict.suggest_prefix(d: Dict, prefix: str, max: u64) -> Vec<str> {
             let id64 = id.to_u64()
             let e = d.entries[id64]
             if (!e.rare || e.user) && prefix_matches(d, d.entry_bytes(id64), pb) {
-                out.push(d.display_of(d.entry_text(id64)))
+                out.push(d.display_of_id(id64))
                 if out.len() >= max {
                     return out
                 }
@@ -137,6 +137,17 @@ pub fn Dict.display_of(d: Dict, lower: str) -> str {
     match d.spellings.lookup(lower) {
         .Some(s) => s.clone(),
         .None => lower.clone(),
+    }
+}
+
+pub fn Dict.display_of_id(d: Dict, id: u64) -> str {
+    let text = d.entry_text(id)
+    if d.spellings.len() == 0 {
+        return text
+    }
+    match d.spellings.lookup(text.clone()) {
+        .Some(s) => s,
+        .None => text,
     }
 }
 
@@ -251,26 +262,6 @@ pub fn Dict.split_pair(d: Dict, word: str, min_rank: f64) -> Option<(str, str)> 
     .None
 }
 
-@inline
-priv fn collect_fuzzy_ids(d: Dict, ids: [u32], cutoff_id: u32, qpres: u64, qrep: u64, max_symdiff: u64, mut out: Vec<u32>) {
-    let i: u64 = 0
-    while i < ids.len() {
-        let id = ids[i]
-        if id.to_u64() <= cutoff_id.to_u64() {
-            let id64 = id.to_u64()
-            let e = d.entries[id64]
-            if !e.rare || e.user {
-                let masks = d.entry_masks(id64)
-                let diff = std.u64.popcount(qpres ^ masks.0) + std.u64.popcount(qrep ^ masks.1)
-                if diff <= max_symdiff {
-                    out.push(id)
-                }
-            }
-        }
-        i += 1
-    }
-}
-
 /// Fuzzy suggestions within `max_dist` edits, ordered by distance then frequency.
 /// Length buckets and a two-layer character-count mask narrow candidate ids;
 /// scan_limit and the 400-scan early stop keep the exact frequency-order
@@ -314,13 +305,37 @@ pub fn Dict.suggest_fuzzy(d: Dict, word: str, max: u64, max_dist: u64, scan_limi
             mut_hi = by_len_n - 1
         }
         let cand_ids: Vec<u32> = []
+        let use_packed = d.mask_mode
+        let pack_arr: [u64] = d.mask_pack.view_of()
+        let hi_arr: [u8] = d.mask_hi.view_of()
         let mut_l = lo
         while mut_l <= mut_hi {
-            let base = d.by_len_base_ids(mut_l)
-            collect_fuzzy_ids(d, base, cutoff_id, qpres, qrep, max_symdiff, mut cand_ids)
-            let extra = d.by_len_extra_ids(mut_l)
-            if !extra.is_empty() {
-                collect_fuzzy_ids(d, extra.view_of(), cutoff_id, qpres, qrep, max_symdiff, mut cand_ids)
+            let base_ids = d.by_len_base_ids(mut_l)
+            let extra_ids = d.by_len_extra_ids(mut_l)
+            let total_ids = base_ids.len() + extra_ids.len()
+            let mut i: u64 = 0
+            while i < total_ids {
+                let id = if i < base_ids.len() { base_ids[i] } else { extra_ids[i - base_ids.len()] }
+                if id.to_u64() <= cutoff_id.to_u64() {
+                    let id64 = id.to_u64()
+                    let e = d.entries[id64]
+                    if !e.rare || e.user {
+                        let diff: u64 = if use_packed {
+                            let hi = hi_arr[id64].to_u64()
+                            let packed = pack_arr[id64]
+                            let pres = (packed & 0xFFFFFFFFu64) | ((hi & 1u64) << 32u64)
+                            let rep = (packed >> 32u64) | (((hi >> 1u64) & 1u64) << 32u64)
+                            std.u64.popcount(qpres ^ pres) + std.u64.popcount(qrep ^ rep)
+                        } else {
+                            let masks = d.entry_masks(id64)
+                            std.u64.popcount(qpres ^ masks.0) + std.u64.popcount(qrep ^ masks.1)
+                        }
+                        if diff <= max_symdiff {
+                            cand_ids.push(id)
+                        }
+                    }
+                }
+                i += 1
             }
             mut_l += 1
         }
@@ -335,7 +350,7 @@ pub fn Dict.suggest_fuzzy(d: Dict, word: str, max: u64, max_dist: u64, scan_limi
                 let dist = edit_distance_bytes(wbytes, ebytes, radius_cap)
                 if dist <= max_dist {
                     let count = d.entry_count(id)
-                    found.push((dist, count, d.display_of(d.entry_text(id))))
+                    found.push((dist, count, d.display_of_id(id)))
                     if found.len() >= min_found && has_400 && id.to_u32() >= threshold_400 {
                         break
                     }
@@ -377,7 +392,7 @@ fn fuzzy_collect_scan(d: Dict, word: str, max: u64, max_dist: u64, scan_limit: u
         }
         let dist = edit_distance_bytes(wbytes, d.entry_bytes(i), max_dist + 1)
         if dist <= max_dist {
-            found.push((dist, count, d.display_of(d.entry_text(i))))
+            found.push((dist, count, d.display_of_id(i)))
             if found.len() >= min_found && scanned >= 400 {
                 break
             }
