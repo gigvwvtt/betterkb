@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="variant_c_theme" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">@color/variant_c_coral</item>
+        <item name="colorOnPrimary">#FFFFFFFF</item>
+        <item name="colorPrimaryContainer">@color/variant_c_coral_soft</item>
+        <item name="colorOnPrimaryContainer">@color/variant_c_ink</item>
+        <item name="colorSecondary">@color/variant_c_teal</item>
+        <item name="colorOnSecondary">#FFFFFFFF</item>
+        <item name="colorSecondaryContainer">@color/variant_c_mint</item>
+        <item name="colorOnSecondaryContainer">@color/variant_c_ink</item>
+        <item name="colorTertiary">@color/variant_c_coral</item>
+        <item name="colorOnTertiary">#FFFFFFFF</item>
+        <item name="colorSurface">@color/variant_c_card</item>
+        <item name="colorOnSurface">@color/variant_c_ink</item>
+        <item name="colorSurfaceVariant">@color/variant_c_soft_bg</item>
+        <item name="colorOnSurfaceVariant">@color/variant_c_muted</item>
+        <item name="colorOutline">@color/variant_c_line</item>
+        <item name="colorOutlineVariant">@color/variant_c_line</item>
+        <item name="colorSurfaceContainerLowest">@color/variant_c_card</item>
+        <item name="colorSurfaceContainerLow">@color/variant_c_card</item>
+        <item name="colorSurfaceContainer">@color/variant_c_card</item>
+        <item name="colorSurfaceContainerHigh">@color/variant_c_card</item>
+        <item name="colorSurfaceContainerHighest">@color/variant_c_soft_bg</item>
+        <item name="colorControlActivated">@color/variant_c_coral</item>
+        <item name="colorControlNormal">@color/variant_c_muted</item>
+        <item name="colorAccent">@color/variant_c_coral</item>
+        <item name="android:colorBackground">@color/variant_c_paper</item>
+        <item name="android:colorBackgroundFloating">@color/variant_c_card</item>
+        <item name="android:textColorPrimary">@color/variant_c_ink</item>
+        <item name="android:textColorSecondary">@color/variant_c_muted</item>
+        <item name="android:textColorHint">@color/variant_c_muted</item>
+        <item name="android:windowBackground">@color/variant_c_paper</item>
+        <item name="android:statusBarColor">@color/variant_c_paper</item>
+        <item name="android:navigationBarColor">@color/variant_c_paper</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+</resources>
