@@ -11,6 +11,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+import ru.betterkb.mobile.settings.TunerStatus;
+
 /**
  * Mutable snapshot parsed from the Blood engine JSON. Owns state decoding and
  * layout parsing; {@link Engine} exposes commands and thread coordination.
@@ -36,6 +38,9 @@ final class EngineState {
     final List<String> extensions = new ArrayList<>();
     final List<Engine.LauncherApp> launcher = new ArrayList<>();
     final Map<String, Boolean> settings = new LinkedHashMap<>();
+    final Map<String, Double> tuningValues = new LinkedHashMap<>();
+    String tuningPreset = "";
+    TunerStatus tuner = TunerStatus.defaults();
     final List<Engine.Theme> themes = new ArrayList<>();
     Engine.Theme theme = new Engine.Theme();
     boolean themeParsed = false;
@@ -75,6 +80,7 @@ final class EngineState {
             readStringList(o, "extensions", extensions);
             readLauncher(o);
             readSettings(o);
+            readTuning(o);
             JSONObject t = o.optJSONObject("theme");
             if (t != null) {
                 String themeKey = t.optString("key", "");
@@ -240,6 +246,29 @@ final class EngineState {
                 settings.put(k, st.optBoolean(k, false));
             }
         }
+    }
+
+    private void readTuning(JSONObject o) {
+        tuningValues.clear();
+        tuningPreset = "";
+        tuner = TunerStatus.defaults();
+        JSONObject tuning = o.optJSONObject("tuning");
+        if (tuning == null) return;
+        tuningPreset = tuning.optString("preset", "");
+        JSONObject values = tuning.optJSONObject("values");
+        if (values != null) {
+            Iterator<String> keys = values.keys();
+            while (keys.hasNext()) {
+                String key = keys.next();
+                if (key == null || key.isEmpty() || values.isNull(key)) continue;
+                Object raw = values.opt(key);
+                if (raw instanceof Number) {
+                    tuningValues.put(key, ((Number) raw).doubleValue());
+                }
+            }
+        }
+        JSONObject tunerObj = tuning.optJSONObject("tuner");
+        if (tunerObj != null) tuner = TunerStatus.fromJson(tunerObj);
     }
 
     private void readLayout(NativeEngine nativeEngine) {

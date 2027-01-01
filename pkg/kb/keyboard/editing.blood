@@ -3,7 +3,11 @@ namespace kb.keyboard
 // Backspace, enter, undo/redo, trackpad, selection and cursor actions on a Keyboard.
 
 pub fn backspace(mut k: Keyboard) -> bool {
+    let had_commit = k.history.latest.is_some() && k.editor.sel_start == k.editor.sel_end
     if k.editor.sel_start == k.editor.sel_end && history_backspace_undo(mut k) {
+        if had_commit {
+            let _ = observe_tuner_signal(mut k, .BackspaceAfterCommit)
+        }
         return true
     }
     let _ = remember_user_fixed_from_autocorrect(mut k)
@@ -18,6 +22,9 @@ pub fn backspace(mut k: Keyboard) -> bool {
         k.candidates.clear()
         k.candidate_kind = .None
         return false
+    }
+    if had_commit {
+        let _ = observe_tuner_signal(mut k, .BackspaceAfterCommit)
     }
     let n = k.word_tap_x.len()
     if n > 0 {

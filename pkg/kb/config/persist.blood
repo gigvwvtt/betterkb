@@ -80,6 +80,7 @@ pub fn serialize(k: kb.keyboard.Keyboard) -> str {
     }
     push_line(mut out, "string\ttheme\t${esc(k.settings.theme)}")
     push_line(mut out, "string\tlanguage\t${esc(k.settings.language)}")
+    out.push(kb.keyboard.tuning_persistence_lines(k))
     // user words for both dictionaries
     push_line(mut out, "ru_user_begin")
     for id in k.ru_dict.user_ids {
@@ -249,6 +250,10 @@ pub fn apply(mut k: kb.keyboard.Keyboard, text: str) -> bool {
                     .None => {}
                 }
             }
+        } else if kind == "tuning" && p.len() >= 3 {
+            let _ = kb.keyboard.apply_persisted_tuning_line(mut k, p.view_of())
+        } else if kind == "tuner" && p.len() >= 12 {
+            let _ = kb.keyboard.apply_persisted_tuning_line(mut k, p.view_of())
         } else if kind == "ru_user" && p.len() >= 4 {
             let w = unesc(p[1])
             let cnt = try { std.text.parse_u64(p[2])? } catch {

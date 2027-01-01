@@ -39,7 +39,7 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
     let last_cost: u64 = 0
     let accepted: Vec<CandidateWord> = []
     let guard_ctx = guard_context(k, typed_lc, typed.known)
-    let cfg = default_calibration_config()
+    let cfg = k.tuning.calibration.clone()
     for raw in candidates {
         let raw_word = if log_on { raw.word.clone() } else { "" }
         if !word_allowed(k, raw.word) {
@@ -217,7 +217,7 @@ fn log_calibration_decision(mut k: Keyboard, typed: TypedWord, top: CandidateWor
     if !kb.logging.Log.wants(k.log, .Debug) {
         return
     }
-    let cfg = default_calibration_config()
+    let cfg = k.tuning.calibration.clone()
     let f = calibration_features(k.lang, typed, top)
     let conf_floor = confidence_floor(cfg, f)
     let ev_floor = evidence_floor(cfg, f)

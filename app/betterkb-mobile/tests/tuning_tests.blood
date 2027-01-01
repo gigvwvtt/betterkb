@@ -1,0 +1,119 @@
+namespace betterkb_mobile
+
+// C ABI tests for the typed tuning backend: catalog metadata, bounded set,
+// presets/reset, persistence, opt-in tuner status and privacy gates.
+
+test "ffi tuning catalog status set preset reset persist" {
+    let h = bkb_open("fixtures/mini", "ru")
+    assert h != 0u64
+    let catbuf = [0u8; 65536]
+    let cn = bkb_tuning_catalog(h, mut catbuf)
+    assert cn > 0u64
+    let cat = std.text.from_utf8_slice(catbuf[0..cn])?
+    assert cat.contains("\"schema\":\"betterkb.tuning.catalog.v1\"")
+    assert cat.contains("\"key\":\"calibration.short_max_len\"")
+    assert cat.contains("\"label\":\"Short bucket max length\"")
+    assert cat.contains("\"description\":")
+    assert cat.contains("\"unit\":\"chars\"")
+
+    let stbuf = [0u8; 16384]
+    let sn = bkb_tuning_status(h, mut stbuf)
+    assert sn > 0u64
+    let st = std.text.from_utf8_slice(stbuf[0..sn])?
+    assert st.contains("\"preset\":\"balanced\"")
+    assert st.contains("\"calibration.short_max_len\":4")
+    assert st.contains("\"enabled\":false")
+
+    assert bkb_set_tuning(h, "calibration.confidence_oov.ru.short", 9.0) == 1u64
+    assert bkb_set_tuning(h, "calibration.short_max_len", 5.0) == 1u64
+    assert bkb_set_tuning(h, "no_such_key", 1.0) == 0u64
+    let sn2 = bkb_tuning_status(h, mut stbuf)
+    let st2 = std.text.from_utf8_slice(stbuf[0..sn2])?
+    assert st2.contains("\"preset\":\"custom\"")
+    assert st2.contains("\"calibration.confidence_oov.ru.short\":")
+    assert st2.contains("\"calibration.short_max_len\":5")
+
+    let statebuf = [0u8; 65536]
+    let stn = bkb_state(h, mut statebuf)
+    assert stn > 0u64
+    let state = std.text.from_utf8_slice(statebuf[0..stn])?
+    assert state.contains("\"tuning\":{")
+    assert state.contains("\"accepted_corrections\":0")
+
+    assert bkb_apply_tuning_preset(h, "strict") == 1u64
+    let sn3 = bkb_tuning_status(h, mut stbuf)
+    let st3 = std.text.from_utf8_slice(stbuf[0..sn3])?
+    assert st3.contains("\"preset\":\"strict\"")
+    assert bkb_apply_tuning_preset(h, "nope") == 0u64
+    assert bkb_reset_tuning(h) == 1u64
+    let sn4 = bkb_tuning_status(h, mut stbuf)
+    let st4 = std.text.from_utf8_slice(stbuf[0..sn4])?
+    assert st4.contains("\"preset\":\"balanced\"")
+    assert st4.contains("\"enabled\":false")
+
+    assert bkb_set_tuning(h, "calibration.short_max_len", 5.0) == 1u64
+    let expbuf = [0u8; 65536]
+    let en = bkb_export_state(h, mut expbuf)
+    assert en > 0u64
+    let exported = std.text.from_utf8_slice(expbuf[0..en])?
+    assert exported.contains("tuning\tcalibration.short_max_len\t5")
+    let h2 = bkb_open("fixtures/mini", "ru")
+    assert h2 != 0u64
+    assert bkb_import_state(h2, exported) == 1u64
+    let sn5 = bkb_tuning_status(h2, mut stbuf)
+    let st5 = std.text.from_utf8_slice(stbuf[0..sn5])?
+    assert st5.contains("\"calibration.short_max_len\":5")
+    bkb_close(h)
+    bkb_close(h2)
+}
+
+test "ffi tuner is disabled by default privacy gated and reset" {
+    let h = bkb_open("data", "en")
+    assert h != 0u64
+    assert bkb_set_setting(h, "autoCapsBox", 0) == 1u64
+    let tbuf = [0u8; 4096]
+    let n0 = bkb_tuner_status(h, mut tbuf)
+    let s0 = std.text.from_utf8_slice(tbuf[0..n0])?
+    assert s0.contains("\"enabled\":false")
+
+    assert bkb_set_text(h, "helllo") == 1u64
+    assert bkb_enter_action(h) == 1u64
+    let n1 = bkb_tuner_status(h, mut tbuf)
+    let s1 = std.text.from_utf8_slice(tbuf[0..n1])?
+    assert s1.contains("\"accepted_corrections\":0")
+
+    assert bkb_set_tuner_enabled(h, 1) == 1u64
+    assert bkb_set_text(h, "helllo") == 1u64
+    assert bkb_enter_action(h) == 1u64
+    let n2 = bkb_tuner_status(h, mut tbuf)
+    let s2 = std.text.from_utf8_slice(tbuf[0..n2])?
+    assert s2.contains("\"enabled\":true")
+    assert s2.contains("\"accepted_corrections\":1")
+    assert s2.contains("\"window_signals\":1")
+
+    assert bkb_set_incognito(h, 1) == 1u64
+    let n3 = bkb_tuner_status(h, mut tbuf)
+    let s3 = std.text.from_utf8_slice(tbuf[0..n3])?
+    assert s3.contains("\"accepted_corrections\":0")
+    assert s3.contains("\"window_signals\":0")
+    assert bkb_set_text(h, "helllo") == 1u64
+    assert bkb_enter_action(h) == 1u64
+    let n4 = bkb_tuner_status(h, mut tbuf)
+    let s4 = std.text.from_utf8_slice(tbuf[0..n4])?
+    assert s4.contains("\"accepted_corrections\":0")
+    assert bkb_set_incognito(h, 0) == 1u64
+
+    assert bkb_set_input(h, 129, 0, 0) == 1u64
+    assert bkb_set_text(h, "helllo") == 1u64
+    assert bkb_enter_action(h) == 1u64
+    let n5 = bkb_tuner_status(h, mut tbuf)
+    let s5 = std.text.from_utf8_slice(tbuf[0..n5])?
+    assert s5.contains("\"accepted_corrections\":0")
+    assert bkb_tuner_apply(h) == 0u64
+    assert bkb_tuner_reset(h) == 1u64
+    let n6 = bkb_tuner_status(h, mut tbuf)
+    let s6 = std.text.from_utf8_slice(tbuf[0..n6])?
+    assert s6.contains("\"enabled\":false")
+    assert s6.contains("\"accepted_corrections\":0")
+    bkb_close(h)
+}

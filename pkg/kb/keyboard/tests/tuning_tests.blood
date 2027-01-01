@@ -1,0 +1,413 @@
+namespace kb.keyboard
+
+// Tests for the pure typed tuning config, safe bounds, presets, persistence,
+// privacy-gated aggregate tuner window/decay/reset and debug observability.
+
+test "tuning catalog exposes bounded typed parameters and metadata" {
+    assert TUNING_PARAM_COUNT == 54
+    let keys: Set<str> = Set.new()
+    let i: u64 = 0
+    while i < TUNING_PARAM_COUNT {
+        let key = tuning_param_key_at(i)
+        assert !key.is_empty()
+        assert keys.insert(key.clone())
+        let info = tuning_param_info_at(i)
+        assert info.key == key
+        assert info.kind == .Int || info.kind == .Float
+        assert info.kind == tuning_param_kind_at(i)
+        if info.kind == .Int {
+            assert tuning_kind_name(info.kind) == "int"
+        } else {
+            assert tuning_kind_name(info.kind) == "float"
+        }
+        assert info.default_value >= info.min_value
+        assert info.default_value <= info.max_value
+        assert info.step > 0.0
+        assert !info.unit.is_empty()
+        assert !info.label.is_empty()
+        assert !info.description.is_empty()
+        i += 1
+    }
+    assert keys.len() == TUNING_PARAM_COUNT
+    let len = match tuning_param_info("calibration.short_max_len") {
+        .Some(v) => v
+        .None => {
+            assert false
+            return
+        }
+    }
+    assert len.kind == .Int
+    assert len.unit == "chars"
+    assert len.min_value == 3.0 && len.max_value == 6.0 && len.default_value == 4.0
+    let conf = match tuning_param_info("calibration.confidence_oov.ru.short") {
+        .Some(v) => v
+        .None => {
+            assert false
+            return
+        }
+    }
+    assert conf.kind == .Float
+    assert conf.lang == "ru" && conf.bucket == "short"
+    assert conf.unit == "ratio"
+    assert conf.default_value == 0.30
+    assert conf.min_value == CALIBRATION_CONFIDENCE_MIN
+    assert conf.max_value == CALIBRATION_CONFIDENCE_MAX
+    assert tuning_param_info("nope") is .None
+    assert tuning_param_default("nope") is .None
+    assert tuning_param_min("nope") is .None
+    assert tuning_param_max("nope") is .None
+
+    let catalog = tuning_catalog_json()
+    assert catalog.contains("\"schema\":\"betterkb.tuning.catalog.v1\"")
+    assert catalog.contains("\"key\":\"calibration.short_max_len\"")
+    assert catalog.contains("\"label\":\"Short bucket max length\"")
+    assert catalog.contains("\"key\":\"calibration.confidence_oov.ru.short\"")
+    assert catalog.contains("\"unit\":\"ratio\"")
+}
+
+test "tuning defaults presets and sanitize stay in safe bounds" {
+    let def = default_tuning_config()
+    assert calibration_configs_equal(def.calibration, default_calibration_config())
+    assert calibration_config_in_bounds(def.calibration)
+    assert !def.tuner.enabled
+    assert detect_calibration_preset(def.calibration) == "balanced"
+
+    let strict = calibration_preset_config("strict") ?? default_calibration_config()
+    let relaxed = calibration_preset_config("relaxed") ?? default_calibration_config()
+    assert calibration_config_in_bounds(strict)
+    assert calibration_config_in_bounds(relaxed)
+    assert !calibration_configs_equal(strict, def.calibration)
+    assert !calibration_configs_equal(relaxed, def.calibration)
+    assert strict.confidence_oov.ru[0] > def.calibration.confidence_oov.ru[0]
+    assert relaxed.confidence_oov.ru[0] < def.calibration.confidence_oov.ru[0]
+    assert strict.margin_known.ru[0] > def.calibration.margin_known.ru[0]
+    assert relaxed.margin_known.ru[0] < def.calibration.margin_known.ru[0]
+    assert detect_calibration_preset(strict) == "strict"
+    assert detect_calibration_preset(relaxed) == "relaxed"
+    assert calibration_preset_config("unknown") is .None
+
+    let custom = set_calibration_parameter(
+            default_calibration_config().clone(), "calibration.short_max_len", 5.0)
+    assert custom.known && !custom.clamped && custom.applied == 5.0
+    assert detect_calibration_preset(custom.calibration) == "custom"
+
+    let high = set_calibration_parameter(
+            default_calibration_config().clone(),
+            "calibration.confidence_oov.ru.short", 9.0)
+    assert high.known && high.clamped
+    assert high.applied == CALIBRATION_CONFIDENCE_MAX
+    let low = set_calibration_parameter(
+            default_calibration_config().clone(),
+            "calibration.confidence_oov.ru.short", -2.0)
+    assert low.clamped && low.applied == CALIBRATION_CONFIDENCE_MIN
+    let nan = set_calibration_parameter(
+            default_calibration_config().clone(),
+            "calibration.confidence_oov.ru.short", std.f64.NAN)
+    assert nan.clamped && nan.applied == 0.30
+
+    let unknown = set_calibration_parameter(
+            default_calibration_config().clone(), "nope", 1.0)
+    assert !unknown.known && !unknown.clamped
+
+    let short_high = set_calibration_parameter(
+            default_calibration_config().clone(), "calibration.short_max_len", 99.5)
+    assert short_high.clamped
+    assert short_high.applied == CALIBRATION_SHORT_MAX_LEN_LIMIT.to_f64()
+    let ordered = set_calibration_parameter(
+            short_high.calibration.clone(), "calibration.medium_max_len", 4.0)
+    assert ordered.known
+    assert ordered.calibration.medium_max_len > ordered.calibration.short_max_len
+    assert calibration_config_in_bounds(ordered.calibration)
+    let bad = TuningConfig {
+        calibration: CalibrationConfig {
+            short_max_len: 0
+            medium_max_len: 0
+            long_max_len: 0
+            confidence_oov: CalibrationFloors { ru: [9.0, -1.0, 0.5, 0.5], en: [0.5, 0.5, 0.5, 0.5] }
+            confidence_known: def.calibration.confidence_known
+            evidence_oov: CalibrationFloors { ru: [9.0, 0.0, 0.5, 0.5], en: [0.5, 0.5, 0.5, 0.5] }
+            evidence_known: def.calibration.evidence_known
+            margin_oov: CalibrationFloors { ru: [-1.0, 9.0, 0.1, 0.1], en: [0.1, 0.1, 0.1, 0.1] }
+            margin_known: def.calibration.margin_known
+            elongation_confidence_relief: 9.0
+            user_confidence_relief: -1.0
+            elongation_margin_relief: 9.0
+        }
+        tuner: new_tuner()
+    }
+    let fixed = sanitize_tuning_config(bad)
+    assert calibration_config_in_bounds(fixed.calibration)
+    let dirty = new_tuner()
+    dirty.enabled = true
+    dirty.accepted_corrections = 999999
+    dirty.window_signals = 999999
+    dirty.total_signals = 99999999
+    dirty.decay_steps = 999999
+    dirty.applies = 999999
+    dirty.last_delta_milli = 999
+    let clean = sanitize_tuner_state(dirty)
+    assert clean.accepted_corrections == TUNER_MAX_COUNTER
+    assert clean.window_signals == TUNER_WINDOW_MAX
+    assert clean.total_signals == TUNER_MAX_TOTAL
+    assert clean.last_delta_milli == TUNER_STEP_MILLI
+}
+
+test "tuning keyboard set preset reset persistence and debug metrics" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", kb.settings.defaults()) catch {
+            std.sys.IoError { .. } => return,
+            std.Malformed { .. } => return,
+        }
+        assert calibration_configs_equal(k.tuning.calibration, default_calibration_config())
+        assert set_tuning_value(mut k, "calibration.confidence_oov.ru.short", 0.40)
+        let got: f64 = get_tuning_param(k.tuning, "calibration.confidence_oov.ru.short") ?? 0.0
+        assert got == 0.40
+        assert !set_tuning_value(mut k, "nope", 1.0)
+        let state = kb.persist.serialize(k)
+        assert state.contains("tuning\tcalibration.confidence_oov.ru.short\t0.400")
+
+        let k2 = kb.keyboard.load("fixtures/mini", kb.settings.defaults()) catch {
+            std.sys.IoError { .. } => return,
+            std.Malformed { .. } => return,
+        }
+        assert kb.persist.apply(mut k2, state)
+        let got2: f64 = get_tuning_param(k2.tuning, "calibration.confidence_oov.ru.short") ?? 0.0
+        assert got2 == 0.40
+
+        let kdefault = kb.keyboard.load("fixtures/mini", kb.settings.defaults()) catch {
+            std.sys.IoError { .. } => return,
+            std.Malformed { .. } => return,
+        }
+        let default_state = kb.persist.serialize(kdefault)
+        assert !default_state.contains("tuning\t")
+        assert !default_state.contains("tuner\t")
+
+        assert apply_tuning_preset(mut k, "strict")
+        assert detect_calibration_preset(k.tuning.calibration) == "strict"
+        assert !apply_tuning_preset(mut k, "nope")
+        reset_tuning_backend(mut k)
+        assert calibration_configs_equal(k.tuning.calibration, default_calibration_config())
+        assert !k.tuning.tuner.enabled
+        assert !kb.persist.serialize(k).contains("tuning\t")
+
+        let klog = kb.keyboard.load("fixtures/mini", kb.settings.defaults()) catch {
+            std.sys.IoError { .. } => return,
+            std.Malformed { .. } => return,
+        }
+        kb.keyboard.enable_log(mut klog, .Debug, 256)
+        assert set_tuning_value(mut klog, "calibration.short_max_len", 99.0)
+        assert !set_tuning_value(mut klog, "nope", 1.0)
+        assert apply_tuning_preset(mut klog, "balanced")
+        assert !apply_tuning_preset(mut klog, "nope")
+        let log = klog.log.drain_text()
+        assert log.contains("src=tuning ev=set")
+        assert log.contains("key=\"calibration.short_max_len\"")
+        assert log.contains("clamped=true")
+        assert log.contains("ev=preset id=\"balanced\"")
+        assert log.contains("known=false")
+        assert log.contains("ev=preset id=\"nope\"")
+        let metrics = klog.log.metrics_snapshot()
+        assert metrics.contains("metric name=tuning.set")
+        assert metrics.contains("metric name=tuning.set.clamped")
+        assert metrics.contains("metric name=tuning.set.unknown")
+        assert metrics.contains("metric name=tuning.preset")
+        assert metrics.contains("metric name=tuning.preset.unknown")
+
+        let ksilent = kb.keyboard.load("fixtures/mini", kb.settings.defaults()) catch {
+            std.sys.IoError { .. } => return,
+            std.Malformed { .. } => return,
+        }
+        assert set_tuning_value(mut ksilent, "calibration.short_max_len", 99.0)
+        assert ksilent.log.pending() == 0
+        assert ksilent.log.metrics_snapshot().is_empty()
+    }
+}
+
+test "tuner is disabled by default and privacy gated" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", kb.settings.defaults()) catch {
+            std.sys.IoError { .. } => return,
+            std.Malformed { .. } => return,
+        }
+        assert !k.tuning.tuner.enabled
+        assert !observe_tuner_signal(mut k, .AcceptedCorrection)
+        assert k.tuning.tuner.sample_size() == 0
+        assert k.log.pending() == 0
+
+        set_tuner_enabled(mut k, true)
+        assert observe_tuner_signal(mut k, .AcceptedCorrection)
+        assert observe_tuner_signal(mut k, .ManualPick)
+        assert k.tuning.tuner.accepted_corrections == 1
+        assert k.tuning.tuner.manual_picks == 1
+        assert k.tuning.tuner.window_signals == 2
+        assert k.tuning.tuner.total_signals == 2
+
+        kb.keyboard.set_incognito(mut k, true)
+        assert k.tuning.tuner.window_signals == 0
+        assert k.tuning.tuner.sample_size() == 0
+        assert !observe_tuner_signal(mut k, .Undo)
+        assert k.tuning.tuner.undos == 0
+        kb.keyboard.set_incognito(mut k, false)
+        assert observe_tuner_signal(mut k, .Undo)
+        assert k.tuning.tuner.undos == 1
+
+        kb.keyboard.set_input(mut k, 129, 0, 0)
+        assert !k.allows_learning
+        assert k.tuning.tuner.window_signals == 0
+        assert !observe_tuner_signal(mut k, .Revert)
+        assert k.tuning.tuner.reverts == 0
+        kb.keyboard.set_input(mut k, 1, 0, 0)
+        assert k.allows_learning
+        assert observe_tuner_signal(mut k, .Revert)
+        assert k.tuning.tuner.reverts == 1
+
+        kb.keyboard.set_input(mut k, 1, 0, 16777216)
+        assert !k.allows_learning
+        assert !observe_tuner_signal(mut k, .BackspaceAfterCommit)
+        assert k.tuning.tuner.backspaces_after_commit == 0
+
+        let kdisabled = kb.keyboard.load("fixtures/mini", kb.settings.defaults()) catch {
+            std.sys.IoError { .. } => return,
+            std.Malformed { .. } => return,
+        }
+        assert !observe_tuner_signal(mut kdisabled, .Undo)
+        assert kdisabled.tuning.tuner.sample_size() == 0
+        assert kdisabled.log.metrics_snapshot().is_empty()
+    }
+}
+
+test "tuner window is bounded decays deterministically and resets" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", kb.settings.defaults()) catch {
+            std.sys.IoError { .. } => return,
+            std.Malformed { .. } => return,
+        }
+        set_tuner_enabled(mut k, true)
+        let i: u64 = 0
+        while i < 256 {
+            assert observe_tuner_signal(mut k, .AcceptedCorrection)
+            i += 1
+        }
+        assert k.tuning.tuner.accepted_corrections == 256
+        assert k.tuning.tuner.window_signals == 256
+        assert k.tuning.tuner.decay_steps == 0
+        assert observe_tuner_signal(mut k, .AcceptedCorrection)
+        assert k.tuning.tuner.accepted_corrections == 129
+        assert k.tuning.tuner.window_signals == 129
+        assert k.tuning.tuner.decay_steps == 1
+        assert k.tuning.tuner.total_signals == 257
+        assert k.tuning.tuner.window_signals <= TUNER_WINDOW_MAX
+
+        let state = kb.persist.serialize(k)
+        assert state.contains("tuner\t1\t129\t0\t0\t0\t0\t129\t257\t1\t0\t0")
+        let k2 = kb.keyboard.load("fixtures/mini", kb.settings.defaults()) catch {
+            std.sys.IoError { .. } => return,
+            std.Malformed { .. } => return,
+        }
+        assert kb.persist.apply(mut k2, state)
+        assert k2.tuning.tuner.enabled
+        assert k2.tuning.tuner.accepted_corrections == 129
+        assert k2.tuning.tuner.window_signals == 129
+        assert k2.tuning.tuner.total_signals == 257
+        assert k2.tuning.tuner.decay_steps == 1
+
+        reset_tuner(mut k)
+        assert !k.tuning.tuner.enabled
+        assert k.tuning.tuner.sample_size() == 0
+        assert k.tuning.tuner.window_signals == 0
+        assert k.tuning.tuner.total_signals == 0
+        assert !kb.persist.serialize(k).contains("tuner\t")
+    }
+}
+
+test "tuner apply is bounded requires evidence and never touches guards" {
+    provide { std.sys.Host } {
+        let def = default_calibration_config()
+        let off_res = apply_tuner_config(def, new_tuner())
+        assert off_res.outcome == .Disabled
+        assert calibration_configs_equal(off_res.calibration, def)
+
+        let small = new_tuner()
+        small.enabled = true
+        small.record(.AcceptedCorrection)
+        let small_res = apply_tuner_config(def, small)
+        assert small_res.outcome == .InsufficientEvidence
+        assert calibration_configs_equal(small_res.calibration, def)
+
+        let positive = new_tuner()
+        positive.enabled = true
+        let i: u64 = 0
+        while i < TUNER_MIN_SAMPLE {
+            positive.record(.AcceptedCorrection)
+            i += 1
+        }
+        let relax = apply_tuner_config(def, positive)
+        assert relax.outcome == .Applied
+        assert relax.delta_milli == 0 - TUNER_STEP_MILLI
+        assert calibration_config_in_bounds(relax.calibration)
+        assert relax.calibration.confidence_oov.ru[0] < def.confidence_oov.ru[0]
+        assert relax.calibration.evidence_oov.ru[0] < def.evidence_oov.ru[0]
+        assert relax.calibration.margin_oov.ru[0] < def.margin_oov.ru[0]
+
+        let k = kb.keyboard.load("fixtures/mini", kb.settings.defaults()) catch {
+            std.sys.IoError { .. } => return,
+            std.Malformed { .. } => return,
+        }
+        let autocorrect_before = k.settings.autocorrect
+        let typo_guard_before = k.settings.typo_guard
+        let punct_before = k.settings.autocorrect_after_punctuation
+        let smart_space_before = k.settings.smart_space
+        set_tuner_enabled(mut k, true)
+        let j: u64 = 0
+        while j < 20 {
+            assert observe_tuner_signal(mut k, .Undo)
+            j += 1
+        }
+        let a: u64 = 0
+        while a < 5 {
+            assert observe_tuner_signal(mut k, .AcceptedCorrection)
+            a += 1
+        }
+        assert k.tuning.tuner.sample_size() == 25
+        assert k.tuning.tuner.negative_signals() == 20
+        let tight = apply_tuner(mut k)
+        assert tight == .Applied
+        assert k.tuning.calibration.confidence_oov.ru[0] > 0.309
+        assert k.tuning.calibration.confidence_oov.ru[0] < 0.311
+        assert k.tuning.calibration.evidence_oov.ru[0] > 0.609
+        assert k.tuning.calibration.evidence_oov.ru[0] < 0.611
+        assert k.tuning.calibration.margin_oov.ru[0] > 0.054
+        assert k.tuning.calibration.margin_oov.ru[0] < 0.056
+        assert calibration_config_in_bounds(k.tuning.calibration)
+        assert k.tuning.tuner.window_signals == 0
+        assert k.tuning.tuner.sample_size() == 0
+        assert k.tuning.tuner.applies == 1
+        assert k.tuning.tuner.last_delta_milli == TUNER_STEP_MILLI
+        assert k.tuning.tuner.total_signals == 25
+        assert k.tuning.tuner.enabled
+        assert k.settings.autocorrect == autocorrect_before
+        assert k.settings.typo_guard == typo_guard_before
+        assert k.settings.autocorrect_after_punctuation == punct_before
+        assert k.settings.smart_space == smart_space_before
+        assert apply_tuner(mut k) == .InsufficientEvidence
+        reset_tuning_backend(mut k)
+        assert calibration_configs_equal(k.tuning.calibration, def)
+        assert !k.tuning.tuner.enabled
+
+        let klog = kb.keyboard.load("fixtures/mini", kb.settings.defaults()) catch {
+            std.sys.IoError { .. } => return,
+            std.Malformed { .. } => return,
+        }
+        kb.keyboard.enable_log(mut klog, .Debug, 256)
+        set_tuner_enabled(mut klog, true)
+        let _ = observe_tuner_signal(mut klog, .AcceptedCorrection)
+        let _ = apply_tuner(mut klog)
+        let log = klog.log.drain_text()
+        assert log.contains("src=tuning ev=tuner.enable")
+        assert log.contains("src=tuning ev=tuner.signal signal=\"accepted_correction\"")
+        assert log.contains("src=tuning ev=tuner.apply outcome=\"insufficient_evidence\"")
+        let metrics = klog.log.metrics_snapshot()
+        assert metrics.contains("metric name=tuning.tuner.accept")
+        assert metrics.contains("metric name=tuning.tuner.reject")
+    }
+}

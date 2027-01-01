@@ -1,0 +1,902 @@
+namespace kb.keyboard
+
+// Typed tuning backend for the keyboard:
+// - stable metadata/catalog for future Settings UI controls
+// - safe-bounded int/float calibration parameters on top of CalibrationConfig
+// - deterministic strict/balanced/relaxed presets and reset
+// - persistence of non-default parameters through kb.persist
+//
+// Hard safety guards (shape, length diff, spatial/url, morphology, blocked,
+// prefix) stay in autocorrect_policy/guards and are not representable here.
+
+pub const TUNING_PARAM_COUNT: u64 = 54
+pub const TUNING_PARAM_TABLE_START: u64 = 3
+pub const TUNING_PARAM_RELIEF_START: u64 = 51
+
+pub const TUNING_PRESET_STRICT: str = "strict"
+pub const TUNING_PRESET_BALANCED: str = "balanced"
+pub const TUNING_PRESET_RELAXED: str = "relaxed"
+pub const TUNING_PRESET_CUSTOM: str = "custom"
+
+pub const TUNING_FLOAT_STEP: f64 = 0.001
+
+@derive(Copy, Eq)
+pub enum TuningParamKind { Int, Float }
+
+pub fn tuning_kind_name(kind: TuningParamKind) -> str {
+    match kind {
+        .Int => "int"
+        .Float => "float"
+    }
+}
+
+/// Complete tuning configuration carried by the keyboard and persisted with
+/// its state. Defaults keep existing autocorrect decisions unchanged.
+pub struct TuningConfig {
+    pub calibration: CalibrationConfig
+    pub tuner: TunerState
+}
+
+pub fn default_tuning_config() -> TuningConfig {
+    TuningConfig {
+        calibration: default_calibration_config()
+        tuner: new_tuner()
+    }
+}
+
+fn tuning_clamp_f64(v: f64, lo: f64, hi: f64) -> f64 {
+    if v < lo {
+        lo
+    } else if v > hi {
+        hi
+    } else {
+        v
+    }
+}
+
+fn abs_f64(v: f64) -> f64 {
+    if v < 0.0 { 0.0 - v } else { v }
+}
+
+fn quantize_f64(v: f64) -> f64 {
+    std.f64.round(v * 1000.0) / 1000.0
+}
+
+pub fn sanitize_tuning_config(cfg: TuningConfig) -> TuningConfig {
+    TuningConfig {
+        calibration: sanitize_calibration_config(cfg.calibration.clone())
+        tuner: sanitize_tuner_state(cfg.tuner)
+    }
+}
+
+fn table_name(t: u64) -> str {
+    if t == 0 {
+        "confidence_oov"
+    } else if t == 1 {
+        "confidence_known"
+    } else if t == 2 {
+        "evidence_oov"
+    } else if t == 3 {
+        "evidence_known"
+    } else if t == 4 {
+        "margin_oov"
+    } else {
+        "margin_known"
+    }
+}
+
+fn table_title(t: u64) -> str {
+    if t == 0 {
+        "Confidence floor (OOV)"
+    } else if t == 1 {
+        "Confidence floor (known)"
+    } else if t == 2 {
+        "Evidence floor (OOV)"
+    } else if t == 3 {
+        "Evidence floor (known)"
+    } else if t == 4 {
+        "Rival margin floor (OOV)"
+    } else {
+        "Rival margin floor (known)"
+    }
+}
+
+fn table_slug(t: u64) -> str {
+    if t == 0 {
+        "confidence_oov"
+    } else if t == 1 {
+        "confidence_known"
+    } else if t == 2 {
+        "evidence_oov"
+    } else if t == 3 {
+        "evidence_known"
+    } else if t == 4 {
+        "margin_oov"
+    } else {
+        "margin_known"
+    }
+}
+
+fn lang_slug(lang_idx: u64) -> str {
+    if lang_idx == 0 { "ru" } else { "en" }
+}
+
+fn lang_title(lang_idx: u64) -> str {
+    if lang_idx == 0 { "Russian" } else { "English" }
+}
+
+fn bucket_slug(bucket: u64) -> str {
+    if bucket == 0 {
+        "short"
+    } else if bucket == 1 {
+        "medium"
+    } else if bucket == 2 {
+        "long"
+    } else {
+        "extra_long"
+    }
+}
+
+fn bucket_title(bucket: u64) -> str {
+    if bucket == 0 {
+        "short"
+    } else if bucket == 1 {
+        "medium"
+    } else if bucket == 2 {
+        "long"
+    } else {
+        "extra-long"
+    }
+}
+
+fn table_key_for(t: u64, lang_idx: u64, bucket: u64) -> str {
+    "calibration.${table_slug(t)}.${lang_slug(lang_idx)}.${bucket_slug(bucket)}"
+}
+
+fn table_lang_index(i: u64) -> u64 {
+    let rem = (i - TUNING_PARAM_TABLE_START) % 8
+    rem / 4
+}
+
+fn table_bucket_index(i: u64) -> u64 {
+    (i - TUNING_PARAM_TABLE_START) % 4
+}
+
+fn table_index_of(i: u64) -> u64 {
+    (i - TUNING_PARAM_TABLE_START) / 8
+}
+
+/// Stable key at the given catalog index.
+pub fn tuning_param_key_at(i: u64) -> str {
+    if i == 0 {
+        return "calibration.short_max_len"
+    }
+    if i == 1 {
+        return "calibration.medium_max_len"
+    }
+    if i == 2 {
+        return "calibration.long_max_len"
+    }
+    if i < TUNING_PARAM_RELIEF_START {
+        return table_key_for(table_index_of(i), table_lang_index(i), table_bucket_index(i))
+    }
+    if i == 51 {
+        return "calibration.elongation_confidence_relief"
+    }
+    if i == 52 {
+        return "calibration.user_confidence_relief"
+    }
+    if i == 53 {
+        return "calibration.elongation_margin_relief"
+    }
+    ""
+}
+
+pub fn tuning_param_kind_at(i: u64) -> TuningParamKind {
+    if i < 3 { .Int } else { .Float }
+}
+
+fn tuning_param_index(key: str) -> i64 {
+    let i: u64 = 0
+    while i < TUNING_PARAM_COUNT {
+        if tuning_param_key_at(i) == key {
+            return i.to_i64()
+        }
+        i += 1
+    }
+    -1
+}
+
+fn tuning_param_bounds_at(i: u64) -> (f64, f64) {
+    if i == 0 {
+        (CALIBRATION_SHORT_MIN_LEN.to_f64(), CALIBRATION_SHORT_MAX_LEN_LIMIT.to_f64())
+    } else if i == 1 {
+        ((CALIBRATION_SHORT_MIN_LEN + 1).to_f64(), CALIBRATION_MEDIUM_MAX_LEN_LIMIT.to_f64())
+    } else if i == 2 {
+        ((CALIBRATION_SHORT_MIN_LEN + 2).to_f64(), CALIBRATION_LONG_MAX_LEN_LIMIT.to_f64())
+    } else if i < TUNING_PARAM_RELIEF_START {
+        let t = table_index_of(i)
+        if t == 0 || t == 1 {
+            (CALIBRATION_CONFIDENCE_MIN, CALIBRATION_CONFIDENCE_MAX)
+        } else if t == 2 || t == 3 {
+            (CALIBRATION_EVIDENCE_MIN, CALIBRATION_EVIDENCE_MAX)
+        } else {
+            (CALIBRATION_MARGIN_MIN, CALIBRATION_MARGIN_MAX)
+        }
+    } else {
+        (0.0, CALIBRATION_RELIEF_MAX)
+    }
+}
+
+fn floor_value(floors: CalibrationFloors, lang_idx: u64, bucket: u64) -> f64 {
+    if lang_idx == 0 {
+        floors.ru[bucket]
+    } else {
+        floors.en[bucket]
+    }
+}
+
+fn array_value(a: [f64; 4], bucket: u64) -> f64 {
+    if bucket == 0 {
+        a[0]
+    } else if bucket == 1 {
+        a[1]
+    } else if bucket == 2 {
+        a[2]
+    } else {
+        a[3]
+    }
+}
+
+fn tuning_param_value_at(cfg: CalibrationConfig, i: u64) -> f64 {
+    if i == 0 {
+        return cfg.short_max_len.to_f64()
+    }
+    if i == 1 {
+        return cfg.medium_max_len.to_f64()
+    }
+    if i == 2 {
+        return cfg.long_max_len.to_f64()
+    }
+    if i < TUNING_PARAM_RELIEF_START {
+        let t = table_index_of(i)
+        let lang_idx = table_lang_index(i)
+        let bucket = table_bucket_index(i)
+        if t == 0 {
+            return floor_value(cfg.confidence_oov, lang_idx, bucket)
+        }
+        if t == 1 {
+            return floor_value(cfg.confidence_known, lang_idx, bucket)
+        }
+        if t == 2 {
+            return floor_value(cfg.evidence_oov, lang_idx, bucket)
+        }
+        if t == 3 {
+            return floor_value(cfg.evidence_known, lang_idx, bucket)
+        }
+        if t == 4 {
+            return floor_value(cfg.margin_oov, lang_idx, bucket)
+        }
+        return floor_value(cfg.margin_known, lang_idx, bucket)
+    }
+    if i == 51 {
+        return cfg.elongation_confidence_relief
+    }
+    if i == 52 {
+        return cfg.user_confidence_relief
+    }
+    cfg.elongation_margin_relief
+}
+
+fn tuning_param_default_at(i: u64) -> f64 {
+    let def = default_calibration_config()
+    tuning_param_value_at(def, i)
+}
+
+fn array_with(a: [f64; 4], bucket: u64, value: f64) -> [f64; 4] {
+    if bucket == 0 {
+        [value, a[1], a[2], a[3]]
+    } else if bucket == 1 {
+        [a[0], value, a[2], a[3]]
+    } else if bucket == 2 {
+        [a[0], a[1], value, a[3]]
+    } else {
+        [a[0], a[1], a[2], value]
+    }
+}
+
+fn floors_with(floors: CalibrationFloors, lang_idx: u64, bucket: u64, value: f64) -> CalibrationFloors {
+    CalibrationFloors {
+        ru: if lang_idx == 0 { array_with(floors.ru, bucket, value) } else { floors.ru }
+        en: if lang_idx == 1 { array_with(floors.en, bucket, value) } else { floors.en }
+    }
+}
+
+fn set_calibration_value_at(mut cfg: CalibrationConfig, i: u64, value: f64) {
+    if i == 0 {
+        cfg.short_max_len = value.to_u64()
+        return
+    }
+    if i == 1 {
+        cfg.medium_max_len = value.to_u64()
+        return
+    }
+    if i == 2 {
+        cfg.long_max_len = value.to_u64()
+        return
+    }
+    if i < TUNING_PARAM_RELIEF_START {
+        let t = table_index_of(i)
+        let lang_idx = table_lang_index(i)
+        let bucket = table_bucket_index(i)
+        if t == 0 {
+            cfg.confidence_oov = floors_with(cfg.confidence_oov, lang_idx, bucket, value)
+        } else if t == 1 {
+            cfg.confidence_known = floors_with(cfg.confidence_known, lang_idx, bucket, value)
+        } else if t == 2 {
+            cfg.evidence_oov = floors_with(cfg.evidence_oov, lang_idx, bucket, value)
+        } else if t == 3 {
+            cfg.evidence_known = floors_with(cfg.evidence_known, lang_idx, bucket, value)
+        } else if t == 4 {
+            cfg.margin_oov = floors_with(cfg.margin_oov, lang_idx, bucket, value)
+        } else {
+            cfg.margin_known = floors_with(cfg.margin_known, lang_idx, bucket, value)
+        }
+        return
+    }
+    if i == 51 {
+        cfg.elongation_confidence_relief = value
+    } else if i == 52 {
+        cfg.user_confidence_relief = value
+    } else if i == 53 {
+        cfg.elongation_margin_relief = value
+    }
+}
+
+/// One typed tuning parameter with metadata for future Settings controls.
+pub struct TuningParamInfo {
+    pub key: str
+    pub kind: TuningParamKind
+    pub group: str
+    pub subgroup: str
+    pub lang: str
+    pub bucket: str
+    pub unit: str
+    pub step: f64
+    pub default_value: f64
+    pub min_value: f64
+    pub max_value: f64
+    pub label: str
+    pub description: str
+}
+
+pub fn tuning_param_info_at(i: u64) -> TuningParamInfo {
+    let key = tuning_param_key_at(i)
+    let kind = tuning_param_kind_at(i)
+    let bounds = tuning_param_bounds_at(i)
+    let def = tuning_param_default_at(i)
+    let step = if kind == .Int { 1.0 } else { TUNING_FLOAT_STEP }
+    if i == 0 {
+        TuningParamInfo {
+            key: key
+            kind: kind
+            group: "calibration"
+            subgroup: "lengths"
+            lang: ""
+            bucket: "short"
+            unit: "chars"
+            step: step
+            default_value: def
+            min_value: bounds.0
+            max_value: bounds.1
+            label: "Short bucket max length"
+            description: "Maximum word length in characters for the short calibration bucket; must stay below medium_max_len."
+        }
+    } else if i == 1 {
+        TuningParamInfo {
+            key: key
+            kind: kind
+            group: "calibration"
+            subgroup: "lengths"
+            lang: ""
+            bucket: "medium"
+            unit: "chars"
+            step: step
+            default_value: def
+            min_value: bounds.0
+            max_value: bounds.1
+            label: "Medium bucket max length"
+            description: "Maximum word length in characters for the medium calibration bucket; must stay between short and long limits."
+        }
+    } else if i == 2 {
+        TuningParamInfo {
+            key: key
+            kind: kind
+            group: "calibration"
+            subgroup: "lengths"
+            lang: ""
+            bucket: "long"
+            unit: "chars"
+            step: step
+            default_value: def
+            min_value: bounds.0
+            max_value: bounds.1
+            label: "Long bucket max length"
+            description: "Maximum word length in characters for the long calibration bucket; longer words use the extra-long bucket."
+        }
+    } else if i < TUNING_PARAM_RELIEF_START {
+        let t = table_index_of(i)
+        let lang_idx = table_lang_index(i)
+        let bucket = table_bucket_index(i)
+        let label = "${table_title(t)}, ${lang_title(lang_idx)}, ${bucket_title(bucket)}"
+        let description = "Calibration ${table_name(t)} threshold for ${lang_title(lang_idx)} words in the ${bucket_title(bucket)} length bucket."
+        TuningParamInfo {
+            key: key
+            kind: kind
+            group: "calibration"
+            subgroup: table_slug(t)
+            lang: lang_slug(lang_idx)
+            bucket: bucket_slug(bucket)
+            unit: "ratio"
+            step: step
+            default_value: def
+            min_value: bounds.0
+            max_value: bounds.1
+            label: label
+            description: description
+        }
+    } else if i == 51 {
+        TuningParamInfo {
+            key: key
+            kind: kind
+            group: "calibration"
+            subgroup: "reliefs"
+            lang: ""
+            bucket: ""
+            unit: "ratio"
+            step: step
+            default_value: def
+            min_value: bounds.0
+            max_value: bounds.1
+            label: "Elongation confidence relief"
+            description: "Confidence floor relief for elongated words such as repeated trailing letters."
+        }
+    } else if i == 52 {
+        TuningParamInfo {
+            key: key
+            kind: kind
+            group: "calibration"
+            subgroup: "reliefs"
+            lang: ""
+            bucket: ""
+            unit: "ratio"
+            step: step
+            default_value: def
+            min_value: bounds.0
+            max_value: bounds.1
+            label: "User-word confidence relief"
+            description: "Confidence floor relief for candidates already in the user dictionary."
+        }
+    } else {
+        TuningParamInfo {
+            key: key
+            kind: kind
+            group: "calibration"
+            subgroup: "reliefs"
+            lang: ""
+            bucket: ""
+            unit: "ratio"
+            step: step
+            default_value: def
+            min_value: bounds.0
+            max_value: bounds.1
+            label: "Elongation margin relief"
+            description: "Rival-margin floor relief for elongated words."
+        }
+    }
+}
+
+pub fn tuning_param_info(key: str) -> Option<TuningParamInfo> {
+    let idx = tuning_param_index(key)
+    if idx < 0 {
+        .None
+    } else {
+        .Some(tuning_param_info_at(idx.to_u64()))
+    }
+}
+
+pub fn tuning_param_default(key: str) -> Option<f64> {
+    let idx = tuning_param_index(key)
+    if idx < 0 {
+        .None
+    } else {
+        .Some(tuning_param_default_at(idx.to_u64()))
+    }
+}
+
+pub fn tuning_param_min(key: str) -> Option<f64> {
+    let idx = tuning_param_index(key)
+    if idx < 0 {
+        .None
+    } else {
+        .Some(tuning_param_bounds_at(idx.to_u64()).0)
+    }
+}
+
+pub fn tuning_param_max(key: str) -> Option<f64> {
+    let idx = tuning_param_index(key)
+    if idx < 0 {
+        .None
+    } else {
+        .Some(tuning_param_bounds_at(idx.to_u64()).1)
+    }
+}
+
+pub fn get_tuning_param(cfg: TuningConfig, key: str) -> Option<f64> {
+    let idx = tuning_param_index(key)
+    if idx < 0 {
+        .None
+    } else {
+        .Some(tuning_param_value_at(cfg.calibration, idx.to_u64()))
+    }
+}
+
+pub fn calibration_configs_equal(a: CalibrationConfig, b: CalibrationConfig) -> bool {
+    let i: u64 = 0
+    while i < TUNING_PARAM_COUNT {
+        if abs_f64(tuning_param_value_at(a, i) - tuning_param_value_at(b, i)) > 0.0000001 {
+            return false
+        }
+        i += 1
+    }
+    true
+}
+
+pub fn tuning_configs_equal(a: TuningConfig, b: TuningConfig) -> bool {
+    calibration_configs_equal(a.calibration, b.calibration)
+}
+
+/// Result of setting one typed parameter after safe clamping.
+pub struct TuningSetOutcome {
+    pub known: bool
+    pub clamped: bool
+    pub requested: f64
+    pub applied: f64
+    pub calibration: CalibrationConfig
+}
+
+pub fn set_calibration_parameter(cfg: CalibrationConfig, key: str, value: f64) -> TuningSetOutcome {
+    let idx_i = tuning_param_index(key)
+    if idx_i < 0 {
+        return TuningSetOutcome {
+            known: false
+            clamped: false
+            requested: value
+            applied: 0.0
+            calibration: cfg.clone()
+        }
+    }
+    let idx = idx_i.to_u64()
+    let kind = tuning_param_kind_at(idx)
+    let bounds = tuning_param_bounds_at(idx)
+    let def = tuning_param_default_at(idx)
+    let non_finite = value != value
+    let raw_value = if non_finite {
+        def
+    } else if value < bounds.0 {
+        bounds.0
+    } else if value > bounds.1 {
+        bounds.1
+    } else {
+        value
+    }
+    let normalized = if kind == .Int {
+        tuning_clamp_f64(std.f64.round(raw_value), bounds.0, bounds.1)
+    } else {
+        tuning_clamp_f64(quantize_f64(raw_value), bounds.0, bounds.1)
+    }
+    let quantized = non_finite || value < bounds.0 || value > bounds.1
+        || abs_f64(normalized - value) > 0.0000001
+    let raw_cfg = cfg.clone()
+    set_calibration_value_at(mut raw_cfg, idx, normalized)
+    let sanitized = sanitize_calibration_config(raw_cfg)
+    let applied = tuning_param_value_at(sanitized, idx)
+    let changed_after_sanitize = abs_f64(applied - normalized) > 0.0000001
+    TuningSetOutcome {
+        known: true
+        clamped: quantized || changed_after_sanitize
+        requested: value
+        applied: applied
+        calibration: sanitized
+    }
+}
+
+fn shift_floor_value(v: f64, delta: f64, lo: f64, hi: f64) -> f64 {
+    tuning_clamp_f64(quantize_f64(v + delta), lo, hi)
+}
+
+fn shift_floor_array(a: [f64; 4], delta: f64, lo: f64, hi: f64) -> [f64; 4] {
+    [
+        shift_floor_value(a[0], delta, lo, hi),
+        shift_floor_value(a[1], delta, lo, hi),
+        shift_floor_value(a[2], delta, lo, hi),
+        shift_floor_value(a[3], delta, lo, hi),
+    ]
+}
+
+fn shift_floors(floors: CalibrationFloors, delta: f64, lo: f64, hi: f64) -> CalibrationFloors {
+    CalibrationFloors {
+        ru: shift_floor_array(floors.ru, delta, lo, hi)
+        en: shift_floor_array(floors.en, delta, lo, hi)
+    }
+}
+
+fn calibration_with_floor_shift(cfg: CalibrationConfig, delta: f64) -> CalibrationConfig {
+    CalibrationConfig {
+        short_max_len: cfg.short_max_len
+        medium_max_len: cfg.medium_max_len
+        long_max_len: cfg.long_max_len
+        confidence_oov: shift_floors(cfg.confidence_oov, delta, CALIBRATION_CONFIDENCE_MIN, CALIBRATION_CONFIDENCE_MAX)
+        confidence_known: shift_floors(cfg.confidence_known, delta, CALIBRATION_CONFIDENCE_MIN, CALIBRATION_CONFIDENCE_MAX)
+        evidence_oov: shift_floors(cfg.evidence_oov, delta, CALIBRATION_EVIDENCE_MIN, CALIBRATION_EVIDENCE_MAX)
+        evidence_known: shift_floors(cfg.evidence_known, delta, CALIBRATION_EVIDENCE_MIN, CALIBRATION_EVIDENCE_MAX)
+        margin_oov: shift_floors(cfg.margin_oov, delta * 0.5, CALIBRATION_MARGIN_MIN, CALIBRATION_MARGIN_MAX)
+        margin_known: shift_floors(cfg.margin_known, delta * 0.5, CALIBRATION_MARGIN_MIN, CALIBRATION_MARGIN_MAX)
+        elongation_confidence_relief: cfg.elongation_confidence_relief
+        user_confidence_relief: cfg.user_confidence_relief
+        elongation_margin_relief: cfg.elongation_margin_relief
+    }
+}
+
+pub fn calibration_preset_ids() -> Vec<str> {
+    let out: Vec<str> = []
+    out.push(TUNING_PRESET_STRICT.clone())
+    out.push(TUNING_PRESET_BALANCED.clone())
+    out.push(TUNING_PRESET_RELAXED.clone())
+    out
+}
+
+pub fn calibration_preset_config(id: str) -> Option<CalibrationConfig> {
+    if id == TUNING_PRESET_BALANCED {
+        return .Some(sanitize_calibration_config(default_calibration_config()))
+    }
+    if id == TUNING_PRESET_STRICT {
+        let base = calibration_with_floor_shift(default_calibration_config(), 0.05)
+        return .Some(sanitize_calibration_config(base))
+    }
+    if id == TUNING_PRESET_RELAXED {
+        let base = calibration_with_floor_shift(default_calibration_config(), 0.0 - 0.05)
+        return .Some(sanitize_calibration_config(base))
+    }
+    .None
+}
+
+pub fn detect_calibration_preset(cfg: CalibrationConfig) -> str {
+    let strict = match calibration_preset_config(TUNING_PRESET_STRICT) {
+        .Some(v) => v
+        .None => default_calibration_config()
+    }
+    if calibration_configs_equal(cfg, strict) {
+        return TUNING_PRESET_STRICT
+    }
+    let balanced = default_calibration_config()
+    if calibration_configs_equal(cfg, balanced) {
+        return TUNING_PRESET_BALANCED
+    }
+    let relaxed = match calibration_preset_config(TUNING_PRESET_RELAXED) {
+        .Some(v) => v
+        .None => default_calibration_config()
+    }
+    if calibration_configs_equal(cfg, relaxed) {
+        return TUNING_PRESET_RELAXED
+    }
+    TUNING_PRESET_CUSTOM
+}
+
+pub fn tuning_catalog_json() -> str {
+    let w: std.json.Writer = std.json.Writer.with_capacity(24576)
+    w.begin_object()
+    w.field_str("schema", "betterkb.tuning.catalog.v1")
+    w.key("params")
+    w.begin_array()
+    let i: u64 = 0
+    while i < TUNING_PARAM_COUNT {
+        let info = tuning_param_info_at(i)
+        w.begin_object()
+        w.field_str("key", info.key)
+        w.field_str("kind", tuning_kind_name(info.kind))
+        w.field_str("group", info.group)
+        w.field_str("subgroup", info.subgroup)
+        w.field_str("lang", info.lang)
+        w.field_str("bucket", info.bucket)
+        w.field_str("unit", info.unit)
+        w.field_f64("step", info.step)
+        w.field_f64("default", info.default_value)
+        w.field_f64("min", info.min_value)
+        w.field_f64("max", info.max_value)
+        w.field_str("label", info.label)
+        w.field_str("description", info.description)
+        w.end_object()
+        i += 1
+    }
+    w.end_array()
+    w.end_object()
+    w.finish()
+}
+
+/// Apply one typed parameter from the UI/API. Unknown keys are logged and
+/// rejected; values are clamped and the calibration config is sanitized.
+pub fn set_tuning_value(mut k: Keyboard, key: str, value: f64) -> bool {
+    let outcome = set_calibration_parameter(k.tuning.calibration.clone(), key, value)
+    if !outcome.known {
+        if kb.logging.Log.wants(k.log, .Debug) {
+            log_event(mut k, .Debug, "tuning", "set", [
+                kb.logging.text("key", key),
+                kb.logging.flag("ok", false),
+                kb.logging.text("reason", "unknown_key"),
+            ])
+        }
+        kb.logging.Metrics.increment(mut k.log.metrics, "tuning.set.unknown")
+        return false
+    }
+    let clamped = outcome.clamped
+    let applied = outcome.applied
+    k.tuning.calibration = outcome.calibration
+    if kb.logging.Log.wants(k.log, .Debug) {
+        log_event(mut k, .Debug, "tuning", "set", [
+            kb.logging.text("key", key),
+            kb.logging.flag("ok", true),
+            kb.logging.flag("clamped", clamped),
+            kb.logging.float("applied", applied),
+        ])
+    }
+    if clamped {
+        kb.logging.Metrics.increment(mut k.log.metrics, "tuning.set.clamped")
+    }
+    refresh_candidates(mut k)
+    true
+}
+
+/// Apply a numeric calibration preset by id. Unknown ids are rejected.
+pub fn apply_tuning_preset(mut k: Keyboard, id: str) -> bool {
+    let cfg = match calibration_preset_config(id) {
+        .Some(v) => v
+        .None => {
+            if kb.logging.Log.wants(k.log, .Debug) {
+                log_event(mut k, .Debug, "tuning", "preset", [
+                    kb.logging.text("id", id),
+                    kb.logging.flag("known", false),
+                ])
+            }
+            kb.logging.Metrics.increment(mut k.log.metrics, "tuning.preset.unknown")
+            return false
+        }
+    }
+    k.tuning.calibration = cfg
+    if kb.logging.Log.wants(k.log, .Debug) {
+        log_event(mut k, .Debug, "tuning", "preset", [
+            kb.logging.text("id", id),
+            kb.logging.flag("known", true),
+        ])
+    }
+    refresh_candidates(mut k)
+    true
+}
+
+/// Reset numeric tuning to safe defaults and clear the tuner (disabled).
+pub fn reset_tuning_backend(mut k: Keyboard) {
+    k.tuning = default_tuning_config()
+    if kb.logging.Log.wants(k.log, .Debug) {
+        log_event(mut k, .Debug, "tuning", "reset", [])
+    }
+    refresh_candidates(mut k)
+}
+
+fn tuning_param_value_format(kind: TuningParamKind, value: f64) -> str {
+    if kind == .Int {
+        return "${value.to_u64()}"
+    }
+    let milli = std.f64.round(value * 1000.0).to_u64()
+    let whole = milli / 1000
+    let frac = milli % 1000
+    if frac == 0 {
+        "${whole}.000"
+    } else if frac < 10 {
+        "${whole}.00${frac}"
+    } else if frac < 100 {
+        "${whole}.0${frac}"
+    } else {
+        "${whole}.${frac}"
+    }
+}
+
+/// Deterministic persistence lines for non-default tuning parameters and
+/// non-default aggregate tuner state. Default state writes no lines.
+pub fn tuning_persistence_lines(k: Keyboard) -> str {
+    let out = ""
+    let def = default_calibration_config()
+    let i: u64 = 0
+    while i < TUNING_PARAM_COUNT {
+        let key = tuning_param_key_at(i)
+        let value = tuning_param_value_at(k.tuning.calibration, i)
+        let default_value = tuning_param_value_at(def, i)
+        if abs_f64(value - default_value) > 0.0000001 {
+            let kind = tuning_param_kind_at(i)
+            out.push("tuning\t")
+            out.push(key)
+            out.push("\t")
+            out.push(tuning_param_value_format(kind, value))
+            out.push("\n")
+        }
+        i += 1
+    }
+    let t = k.tuning.tuner
+    if t.enabled || tuner_has_window(t) || t.total_signals > 0 || t.decay_steps > 0 || t.applies > 0 || t.last_delta_milli != 0 {
+        out.push("tuner\t")
+        out.push(if t.enabled { "1" } else { "0" })
+        out.push("\t${t.accepted_corrections}")
+        out.push("\t${t.manual_picks}")
+        out.push("\t${t.undos}")
+        out.push("\t${t.reverts}")
+        out.push("\t${t.backspaces_after_commit}")
+        out.push("\t${t.window_signals}")
+        out.push("\t${t.total_signals}")
+        out.push("\t${t.decay_steps}")
+        out.push("\t${t.applies}")
+        out.push("\t${t.last_delta_milli}")
+        out.push("\n")
+    }
+    out
+}
+
+fn parse_u64_or(raw: str, fallback: u64) -> u64 {
+    std.text.parse_u64(raw) ?? fallback
+}
+
+fn parse_i64_or(raw: str, fallback: i64) -> i64 {
+    std.text.parse_i64(raw) ?? fallback
+}
+
+fn parse_f64_or(raw: str, fallback: f64) -> f64 {
+    std.num.parse_f64(raw) ?? fallback
+}
+
+/// Apply one persisted `tuning`/`tuner` line silently; bounds are enforced.
+pub fn apply_persisted_tuning_line(mut k: Keyboard, fields: [str]) -> bool {
+    if fields.len() == 0 {
+        return false
+    }
+    if fields[0] == "tuning" && fields.len() >= 3 {
+        let key = fields[1]
+        let idx = tuning_param_index(key)
+        if idx < 0 {
+            return false
+        }
+        let fallback = tuning_param_default_at(idx.to_u64())
+        let value = parse_f64_or(fields[2], fallback)
+        let outcome = set_calibration_parameter(k.tuning.calibration.clone(), key, value)
+        if !outcome.known {
+            return false
+        }
+        k.tuning.calibration = outcome.calibration
+        return true
+    }
+    if fields[0] == "tuner" && fields.len() >= 12 {
+        let t = TunerState {
+            enabled: fields[1] == "1"
+            accepted_corrections: parse_u64_or(fields[2], 0)
+            manual_picks: parse_u64_or(fields[3], 0)
+            undos: parse_u64_or(fields[4], 0)
+            reverts: parse_u64_or(fields[5], 0)
+            backspaces_after_commit: parse_u64_or(fields[6], 0)
+            window_signals: parse_u64_or(fields[7], 0)
+            total_signals: parse_u64_or(fields[8], 0)
+            decay_steps: parse_u64_or(fields[9], 0)
+            applies: parse_u64_or(fields[10], 0)
+            last_delta_milli: parse_i64_or(fields[11], 0)
+        }
+        k.tuning.tuner = sanitize_tuner_state(t)
+        return true
+    }
+    false
+}

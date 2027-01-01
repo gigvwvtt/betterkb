@@ -58,6 +58,7 @@ fn choose_swipe_candidate(mut k: Keyboard, index: u64) -> bool {
         kb.swipe_rank.record_choice(mut k.choices, mut_ns.context_text.clone(), top, mut_ns.chosen.clone())
     }
     k.swipe = .Some(mut_ns)
+    let _ = observe_tuner_signal(mut k, .ManualPick)
     true
 }
 
@@ -126,6 +127,7 @@ fn choose_prediction_candidate(mut k: Keyboard, index: u64) -> bool {
     k.has_autocorrect = false
     k.kept_typed = .None
     refresh_candidates(mut k)
+    let _ = observe_tuner_signal(mut k, .ManualPick)
     true
 }
 
@@ -332,6 +334,7 @@ pub fn revert(mut k: Keyboard) -> bool {
             k.kept_typed = .None
             k.has_autocorrect = false
             refresh_candidates(mut k)
+            let _ = observe_tuner_signal(mut k, .Revert)
             return true
         }
         k.has_autocorrect = false

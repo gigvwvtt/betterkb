@@ -122,6 +122,7 @@ priv fn load_impl(data_dir: str, settings: kb.settings.Settings, lazy_load: bool
     let morph = kb.morphology.load_pack(std.path.join(data_dir, "open_morphology"))
     let k = Keyboard {
         settings: settings.clone(),
+        tuning: kb.keyboard.default_tuning_config(),
         lang: lang,
         mode: .Letters,
         shift: .Off,

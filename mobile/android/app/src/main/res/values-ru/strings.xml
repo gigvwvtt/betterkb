@@ -67,7 +67,6 @@
     <string name="auto_caps_box_title">Заглавные в начале фразы</string>
     <string name="next_word_predictions_title">Предсказание следующего слова</string>
     <string name="emoji_suggestions_title">Подсказки эмодзи по словам</string>
-    <string name="clipboard_suggestions_title">Подсказки из буфера обмена</string>
     <string name="auto_yo_title">Автоматическая ё в свайпе и подсказках</string>
     <string name="typo_guard_title">Не запоминать вероятные опечатки</string>
     <string name="auto_learn_title">Автообучение новым словам</string>
@@ -86,7 +85,7 @@
     <string name="tuning_preset_strict">Строгий</string>
     <string name="tuning_preset_balanced">Сбалансированный</string>
     <string name="tuning_preset_relaxed">Расслабленный</string>
-    <string name="tuning_preset_strict_description">Исправления после знаков, заглавные и отмена по Backspace включены; эмодзи, подсказки из буфера и автообучение выключены</string>
+    <string name="tuning_preset_strict_description">Исправления после знаков, заглавные и отмена по Backspace включены; эмодзи и автообучение выключены</string>
     <string name="tuning_preset_balanced_description">Значения по умолчанию, без изменений</string>
     <string name="tuning_preset_relaxed_description">Автоматические знаки выключены; подсказки, отмена по Backspace и обучение включены</string>
     <string name="tuning_preset_current">%1$s: %2$s</string>
@@ -113,7 +112,6 @@
     <string name="auto_caps_box_summary">Делать заглавной первую букву предложения</string>
     <string name="next_word_predictions_summary">Подсказывать следующее слово по контексту</string>
     <string name="emoji_suggestions_summary">Показывать эмодзи для подходящих слов</string>
-    <string name="clipboard_suggestions_summary">Предлагать сохранённый текст из буфера при наборе</string>
     <string name="auto_yo_summary">Предпочитать ё в свайпах и подсказках</string>
     <string name="typo_guard_summary">Не записывать вероятные опечатки в выученные слова</string>
     <string name="auto_learn_summary">Запоминать новые слова из набранного текста</string>

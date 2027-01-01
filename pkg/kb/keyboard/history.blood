@@ -213,6 +213,7 @@ pub fn history_finish_autocorrect(mut k: Keyboard) {
     }
     k.history.pending = .None
     k.history.latest = .Some(receipt)
+    let _ = observe_tuner_signal(mut k, .AcceptedCorrection)
 }
 
 pub fn history_finish_swipe(mut k: Keyboard, start: u64, end: u64, lead: str, committed: str, trail: str) {
@@ -407,7 +408,8 @@ pub fn history_undo_commit(mut k: Keyboard) -> bool {
         .Some(v) => v,
         .None => return false,
     }
-    if r.kind == COMMIT_KIND_AUTOCORRECT {
+    let was_autocorrect = r.kind == COMMIT_KIND_AUTOCORRECT
+    if was_autocorrect {
         let _ = remember_user_fixed(mut k, r.typed.clone())
     }
     apply_learned_undo(mut k, r)
@@ -430,6 +432,9 @@ pub fn history_undo_commit(mut k: Keyboard) -> bool {
     k.swipe = .None
     cancel_pending_learn(mut k)
     store_redo(mut k, r, false)
+    if was_autocorrect {
+        let _ = observe_tuner_signal(mut k, .Undo)
+    }
     true
 }
 
@@ -470,6 +475,7 @@ pub fn history_revert_autocorrect(mut k: Keyboard, set_kept_typed: bool) -> bool
     }
     cancel_pending_learn(mut k)
     store_redo(mut k, r, true)
+    let _ = observe_tuner_signal(mut k, .Revert)
     true
 }
 

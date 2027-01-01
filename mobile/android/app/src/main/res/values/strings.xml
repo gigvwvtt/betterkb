@@ -67,7 +67,6 @@
     <string name="auto_caps_box_title">Capitalize sentence starts</string>
     <string name="next_word_predictions_title">Next-word predictions</string>
     <string name="emoji_suggestions_title">Emoji suggestions</string>
-    <string name="clipboard_suggestions_title">Clipboard suggestions</string>
     <string name="auto_yo_title">Automatic ё in swipes and suggestions</string>
     <string name="typo_guard_title">Do not save likely typos</string>
     <string name="auto_learn_title">Auto-learn new words</string>
@@ -86,7 +85,7 @@
     <string name="tuning_preset_strict">Strict</string>
     <string name="tuning_preset_balanced">Balanced</string>
     <string name="tuning_preset_relaxed">Relaxed</string>
-    <string name="tuning_preset_strict_description">Fixes after punctuation, sentence caps and backspace undo on; emoji, clipboard suggestions and auto-learn off</string>
+    <string name="tuning_preset_strict_description">Fixes after punctuation, sentence caps and backspace undo on; emoji and auto-learn off</string>
     <string name="tuning_preset_balanced_description">App defaults, no changes</string>
     <string name="tuning_preset_relaxed_description">Punctuation automation off; suggestions, backspace undo and learning on</string>
     <string name="tuning_preset_current">%1$s: %2$s</string>
@@ -113,7 +112,6 @@
     <string name="auto_caps_box_summary">Capitalize the first word of a sentence</string>
     <string name="next_word_predictions_summary">Suggest the next word from context</string>
     <string name="emoji_suggestions_summary">Show emoji for matching typed words</string>
-    <string name="clipboard_suggestions_summary">Offer saved clipboard text while typing</string>
     <string name="auto_yo_summary">Prefer ё in swipe results and suggestions</string>
     <string name="typo_guard_summary">Avoid saving likely typos as learned words</string>
     <string name="auto_learn_summary">Learn new words from typed text</string>

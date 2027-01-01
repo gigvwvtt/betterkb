@@ -94,6 +94,15 @@ extern uint64_t bkb_log_drain(uint64_t handle, uint8_t *out, size_t out_len);
 extern uint64_t bkb_metrics_enable(uint64_t handle, uint64_t capacity);
 extern uint64_t bkb_metrics_clear(uint64_t handle);
 extern uint64_t bkb_metrics_snapshot(uint64_t handle, uint8_t *out, size_t out_len);
+extern uint64_t bkb_tuning_catalog(uint64_t handle, uint8_t *out, size_t out_len);
+extern uint64_t bkb_tuning_status(uint64_t handle, uint8_t *out, size_t out_len);
+extern uint64_t bkb_tuner_status(uint64_t handle, uint8_t *out, size_t out_len);
+extern uint64_t bkb_set_tuning(uint64_t handle, const uint8_t *key, size_t key_len, double value);
+extern uint64_t bkb_apply_tuning_preset(uint64_t handle, const uint8_t *id, size_t id_len);
+extern uint64_t bkb_reset_tuning(uint64_t handle);
+extern uint64_t bkb_set_tuner_enabled(uint64_t handle, uint32_t on);
+extern uint64_t bkb_tuner_apply(uint64_t handle);
+extern uint64_t bkb_tuner_reset(uint64_t handle);
 
 extern int32_t blood_thread_enter(void);
 extern int32_t blood_last_trap_code(void);
@@ -991,4 +1000,83 @@ JNIEXPORT jbyteArray JNICALL JNI_FN(nativeMetricsSnapshot)(JNIEnv *env, jclass c
     free(buf);
     check_trap("bkb_metrics_snapshot");
     return out;
+}
+
+JNIEXPORT jbyteArray JNICALL JNI_FN(nativeTuningCatalog)(JNIEnv *env, jclass cls,
+                                                         jlong handle) {
+    (void)cls;
+    return read_out_buffer(env, handle, bkb_tuning_catalog, "bkb_tuning_catalog");
+}
+
+JNIEXPORT jbyteArray JNICALL JNI_FN(nativeTuningStatus)(JNIEnv *env, jclass cls,
+                                                        jlong handle) {
+    (void)cls;
+    return read_out_buffer(env, handle, bkb_tuning_status, "bkb_tuning_status");
+}
+
+JNIEXPORT jbyteArray JNICALL JNI_FN(nativeTunerStatus)(JNIEnv *env, jclass cls,
+                                                       jlong handle) {
+    (void)cls;
+    return read_out_buffer(env, handle, bkb_tuner_status, "bkb_tuner_status");
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeSetTuning)(JNIEnv *env, jclass cls, jlong handle,
+                                               jbyteArray key, jdouble value) {
+    (void)cls;
+    ensure_thread();
+    if (handle == 0) return 0;
+    size_t len = 0;
+    uint8_t *b = copy_bytes(env, key, &len);
+    uint64_t r = bkb_set_tuning((uint64_t)handle, b, len, (double)value);
+    free(b);
+    check_trap("bkb_set_tuning");
+    return (jint)r;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeApplyTuningPreset)(JNIEnv *env, jclass cls,
+                                                       jlong handle, jbyteArray preset) {
+    (void)cls;
+    return (jint)with_bytes(env, handle, preset, bkb_apply_tuning_preset,
+                            "bkb_apply_tuning_preset");
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeResetTuning)(JNIEnv *env, jclass cls, jlong handle) {
+    (void)env;
+    (void)cls;
+    ensure_thread();
+    if (handle == 0) return 0;
+    uint64_t r = bkb_reset_tuning((uint64_t)handle);
+    check_trap("bkb_reset_tuning");
+    return (jint)r;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeSetTunerEnabled)(JNIEnv *env, jclass cls, jlong handle,
+                                                     jint on) {
+    (void)env;
+    (void)cls;
+    ensure_thread();
+    if (handle == 0) return 0;
+    uint64_t r = bkb_set_tuner_enabled((uint64_t)handle, on ? 1u : 0u);
+    check_trap("bkb_set_tuner_enabled");
+    return (jint)r;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeTunerApply)(JNIEnv *env, jclass cls, jlong handle) {
+    (void)env;
+    (void)cls;
+    ensure_thread();
+    if (handle == 0) return 0;
+    uint64_t r = bkb_tuner_apply((uint64_t)handle);
+    check_trap("bkb_tuner_apply");
+    return (jint)r;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeResetTuner)(JNIEnv *env, jclass cls, jlong handle) {
+    (void)env;
+    (void)cls;
+    ensure_thread();
+    if (handle == 0) return 0;
+    uint64_t r = bkb_tuner_reset((uint64_t)handle);
+    check_trap("bkb_tuner_reset");
+    return (jint)r;
 }

@@ -17,6 +17,11 @@ import java.util.Map;
  *
  * <p>Presets cover only the autocorrect and suggestion subset. Gestures,
  * privacy, sound and debug flags stay under explicit user control.
+ *
+ * <p>{@code clipboard_suggestions} is intentionally absent from this catalog
+ * and from presets: the owner deferred that feature, no Blood consumer reads
+ * the setting, and the legacy Blood {@code BOOL_KEYS} entry is kept only for
+ * state compatibility/hidden storage.
  */
 public final class TuningSettings {
     public static final String PRESET_STRICT = "strict";
@@ -49,6 +54,12 @@ public final class TuningSettings {
         public boolean ok() {
             return !unknown && failed.isEmpty();
         }
+
+        public ApplyResult withFailed(String key) {
+            List<String> next = new ArrayList<>(failed);
+            if (key != null && !next.contains(key)) next.add(key);
+            return new ApplyResult(id, unknown, new ArrayList<>(applied), next);
+        }
     }
 
     private static final Map<String, Boolean> DEFAULTS = buildDefaults();
@@ -67,7 +78,6 @@ public final class TuningSettings {
             "next_word_predictions",
             "context_model",
             "emoji_suggestions",
-            "clipboard_suggestions",
             "autoCapsBox"));
 
     private static final Map<String, Map<String, Boolean>> PRESETS = buildPresets();
@@ -87,7 +97,6 @@ public final class TuningSettings {
         out.put("next_word_predictions", true);
         out.put("context_model", true);
         out.put("emoji_suggestions", true);
-        out.put("clipboard_suggestions", true);
         out.put("auto_yo", true);
         out.put("typo_guard", true);
         out.put("auto_learn", true);
@@ -115,7 +124,6 @@ public final class TuningSettings {
         strict.put("next_word_predictions", true);
         strict.put("context_model", true);
         strict.put("emoji_suggestions", false);
-        strict.put("clipboard_suggestions", false);
         strict.put("autoCapsBox", true);
 
         Map<String, Boolean> balanced = new LinkedHashMap<>();
@@ -135,7 +143,6 @@ public final class TuningSettings {
         relaxed.put("next_word_predictions", true);
         relaxed.put("context_model", true);
         relaxed.put("emoji_suggestions", true);
-        relaxed.put("clipboard_suggestions", true);
         relaxed.put("autoCapsBox", false);
 
         out.put(PRESET_STRICT, Collections.unmodifiableMap(strict));
