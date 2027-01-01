@@ -329,6 +329,9 @@ struct DictLoadOutcome {
     pack_meta_record_bytes: u64
     pack_checksum_ok: bool
     pack_elapsed_us: u64
+    pack_read_us: u64
+    pack_validate_us: u64
+    pack_crc_us: u64
 }
 
 priv fn load_dict_text_checked(path: str, lang: kb.lang.Lang) -> (Option<kb.dictionary.Dict>, str) needs { std.sys.Fs } {
@@ -360,6 +363,9 @@ priv fn load_dict_checked(path: str, lang: kb.lang.Lang) -> DictLoadOutcome need
             pack_meta_record_bytes: pack.meta_record_bytes,
             pack_checksum_ok: pack.checksum_ok,
             pack_elapsed_us: pack_elapsed,
+            pack_read_us: pack.read_us,
+            pack_validate_us: pack.validate_us,
+            pack_crc_us: pack.crc_us,
         },
         .None => {
             let (fallback, reason) = load_dict_text_checked(path, lang)
@@ -375,6 +381,9 @@ priv fn load_dict_checked(path: str, lang: kb.lang.Lang) -> DictLoadOutcome need
                 pack_meta_record_bytes: pack.meta_record_bytes,
                 pack_checksum_ok: pack.checksum_ok,
                 pack_elapsed_us: pack_elapsed,
+                pack_read_us: pack.read_us,
+                pack_validate_us: pack.validate_us,
+                pack_crc_us: pack.crc_us,
             }
         }
     }
@@ -398,6 +407,9 @@ priv fn log_dict_pack(mut k: Keyboard, lang: kb.lang.Lang, path: str, outcome: D
             kb.logging.flag("mapped", outcome.pack_mapped),
             kb.logging.flag("checksum_ok", outcome.pack_checksum_ok),
             kb.logging.uint("elapsed_us", outcome.pack_elapsed_us),
+            kb.logging.uint("read_us", outcome.pack_read_us),
+            kb.logging.uint("validate_us", outcome.pack_validate_us),
+            kb.logging.uint("crc_us", outcome.pack_crc_us),
         ])
     } else {
         log_event(mut k, .Debug, "dictionary", "dict.pack.fallback", [

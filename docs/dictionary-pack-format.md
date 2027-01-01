@@ -57,8 +57,8 @@ alphabet bytes, and the 19 contiguous payload sections.
 | 68 | 4 | reserved (`0`) |
 
 Header CRC-32C covers bytes `0..60` and `64..header_len` (skipping the CRC
-field itself). Payload CRC-32C covers `header_len..file_len` and is verified in
-4 KiB chunks before any entry is exposed.
+field itself). Payload CRC-32C covers `header_len..file_len` and is verified
+over one slice of the owned flat buffer before any entry is exposed.
 
 Sections in fixed order:
 
@@ -117,10 +117,12 @@ are marked rare (`weight == 0`) rather than dropped.
   `dict_mapped_bytes`; the debug log `engine.memory` carries the same field.
 - Logs: `src=dictionary ev=dict.pack.load` on a loaded pack (fields `lang`,
   `path`, `gate`, `result`, `version`, `words`, `meta_record_bytes`, `bytes`,
-  `mapped`, `checksum_ok`, `elapsed_us`) and
-  `src=dictionary ev=dict.pack.fallback` with `reason` and `result` when the
-  text loader is used. `meta_record_bytes` is `8` for compact metadata and `12`
-  for explicit-order records.
+  `mapped`, `checksum_ok`, `elapsed_us`, `read_us`, `validate_us`, `crc_us`)
+  and `src=dictionary ev=dict.pack.fallback` with `reason` and `result` when
+  the text loader is used. `read_us` is the companion-file exists plus read
+  time, `validate_us` is the in-buffer validation/parse time including payload
+  CRC, and `crc_us` is the payload CRC subset. `meta_record_bytes` is `8` for
+  compact metadata and `12` for explicit-order records.
 
 ## Mapping note
 
