@@ -130,8 +130,8 @@ priv fn public_weight_count(weight: u64) -> u64 {
     }
     let w = if weight > 255 { 255 } else { weight }
     let ratio = w.to_f64() / 192.0
-    let shaped = std.f64.exp(std.f64.ln(ratio) * 1.25)
-    let value = std.f64.exp(std.f64.ln(5000001.0) * shaped) - 1.0
+    let shaped = std.f64.exp(std.f64.ln(ratio) * 1.5)
+    let value = std.f64.exp(std.f64.ln(10000001.0) * shaped) - 1.0
     let rounded = std.f64.round(value)
     if rounded < 1.0 {
         return 1
