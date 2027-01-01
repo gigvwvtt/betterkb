@@ -20,7 +20,7 @@
             android:name="ru.betterkb.mobile.settings.variant.SettingsVariantBActivity"
             android:exported="true"
             android:label="betterkb B"
-            android:theme="@style/VariantBTheme"
+            android:theme="@style/variant_b_theme"
             android:windowSoftInputMode="stateAlwaysHidden|adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

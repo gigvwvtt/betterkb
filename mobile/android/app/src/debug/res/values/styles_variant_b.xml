@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="VariantBTheme" parent="Theme.Material3.Light.NoActionBar">
+    <style name="variant_b_theme" parent="Theme.Material3.Light.NoActionBar">
         <item name="colorPrimary">#F2552C</item>
         <item name="colorOnPrimary">#FFFFFF</item>
         <item name="colorPrimaryContainer">#FFE4DA</item>
