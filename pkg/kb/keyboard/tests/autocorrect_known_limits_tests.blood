@@ -81,16 +81,6 @@ test "known limitation sdk stays kept by existing frequency floors" {
             .None => assert false,
         }
 
-        kb.keyboard.enable_log(mut k, .Debug, 1024)
-        k.editor.set_text("сдклай")
-        let changed = kb.keyboard.commit_current_word(mut k)
-        assert !changed
-        assert k.editor.text == "сдклай"
-        let log = k.log.drain_text()
-        assert log.contains("src=autocorrect ev=decision")
-        assert log.contains("typed=\"сдклай\"")
-        assert log.contains("accepted=false")
-
         let typed = TypedWord {
             lc: "сдклай"
             len: 6
@@ -124,5 +114,29 @@ test "known limitation sdk stays kept by existing frequency floors" {
             elongation: false
         }
         assert evaluate_unknown_candidate(typed, low_freq).reason == .CandidateFrequency
+
+        // On the public dictionary the intended `сделай` must never be chosen
+        // through the hard gates; another competing candidate may still win.
+        kb.keyboard.enable_log(mut k, .Debug, 1024)
+        k.editor.set_text("сдклай")
+        let _ = kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text != "сделай"
+        let log = k.log.drain_text()
+        assert log.contains("src=autocorrect ev=decision")
+        assert log.contains("typed=\"сдклай\"")
+
+        // Without a competing near candidate the typed spelling remains kept.
+        let mini = kb.keyboard.load("fixtures/mini", known_limits_settings())?
+        kb.keyboard.set_language(mut mini, .Ru)
+        kb.keyboard.set_incognito(mut mini, true)
+        kb.keyboard.enable_log(mut mini, .Debug, 256)
+        mini.editor.set_text("сдклай")
+        let changed = kb.keyboard.commit_current_word(mut mini)
+        assert !changed
+        assert mini.editor.text == "сдклай"
+        let mini_log = mini.log.drain_text()
+        assert mini_log.contains("src=autocorrect ev=decision")
+        assert mini_log.contains("typed=\"сдклай\"")
+        assert mini_log.contains("accepted=false")
     }
 }
