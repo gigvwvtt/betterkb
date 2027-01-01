@@ -128,8 +128,6 @@ public final class VariantCWidgets {
         button.setCornerRadius(dp(14f));
         button.setInsetTop(0);
         button.setInsetBottom(0);
-        button.setInsetLeft(0);
-        button.setInsetRight(0);
         button.setRippleColor(VariantCPalette.color(0x33FFFFFF));
         button.setPadding(dp(16f), dp(10f), dp(16f), dp(10f));
         button.setMinimumHeight(dp(48f));

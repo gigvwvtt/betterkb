@@ -277,6 +277,7 @@
     <string name="variant_c_appearance_kicker">01 · ОБЛИК</string>
     <string name="variant_c_appearance_subtitle">Тема, размер и клавиши</string>
     <string name="variant_c_preview_kicker">ЖИВОЕ ПРЕВЬЮ</string>
+    <string name="variant_c_preview_full_kicker">ЖИВОЕ ПРЕВЬЮ</string>
     <string name="variant_c_preview_hint">Привет, мир</string>
     <string name="variant_c_preview_full">Во весь экран</string>
     <string name="variant_c_preview_full_title">Превью клавиатуры</string>

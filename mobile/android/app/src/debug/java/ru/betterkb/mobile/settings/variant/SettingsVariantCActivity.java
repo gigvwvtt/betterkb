@@ -1,7 +1,6 @@
 package ru.betterkb.mobile.settings.variant;
 
 import android.content.SharedPreferences;
-import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
@@ -308,16 +307,17 @@ public class SettingsVariantCActivity extends AppCompatActivity {
 
     void openScreen(Screen screen, boolean push) {
         if (push) {
-            if (!stack.isEmpty()) stack.add(screen);
-            else stack.add(screen);
+            stack.add(screen);
         } else if (!stack.isEmpty()) {
             stack.set(stack.size() - 1, screen);
+        } else {
+            stack.add(screen);
         }
         showScreen(screen);
     }
 
     void openScreenWithAnchor(Screen screen, boolean push, String anchor, boolean advanced) {
-        if (advanced) tuningAdvanced = true;
+        if (screen == Screen.TUNING) tuningAdvanced = advanced;
         pendingAnchor = anchor == null ? "" : anchor;
         openScreen(screen, push);
     }

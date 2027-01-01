@@ -141,6 +141,9 @@ final class VariantCAppearanceScreen {
         themeChip = ui.text(themeChipText(), 11.5f, VariantCPalette.INK, 1);
         themeChip.setPadding(ui.dp(9f), ui.dp(3f), ui.dp(9f), ui.dp(3f));
         themeChip.setBackground(VariantCPalette.round(activity, VariantCPalette.SOFT_BG, 10f));
+        themeChip.setSingleLine(true);
+        themeChip.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        themeChip.setMaxWidth(ui.dp(112f));
         LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         chipLp.leftMargin = ui.dp(8f);

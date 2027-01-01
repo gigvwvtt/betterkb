@@ -713,7 +713,7 @@ final class VariantCOtherScreens {
             if (!order.contains(action)) order.add(action);
         }
         final LinearLayout listBox = ui.column();
-        listBox.setPadding(ui.dp(10f), 0, ui.dp(8f), 0);
+        listBox.setPadding(ui.dp(8f), 0, ui.dp(4f), 0);
         final Runnable[] refresh = new Runnable[1];
         refresh[0] = () -> {
             listBox.removeAllViews();
@@ -857,36 +857,36 @@ final class VariantCOtherScreens {
 
         addFaq(p.content, a, R.string.variant_c_faq_q_enable,
                 R.string.variant_c_faq_a_enable, R.string.variant_c_faq_act_enable,
-                View -> showPicker(a));
+                v -> showPicker(a));
         addFaq(p.content, a, R.string.variant_c_faq_q_look,
                 R.string.variant_c_faq_a_look, R.string.variant_c_faq_act_look,
-                View -> a.openScreen(SettingsVariantCActivity.Screen.APPEARANCE, true));
+                v -> a.openScreen(SettingsVariantCActivity.Screen.APPEARANCE, true));
         addFaq(p.content, a, R.string.variant_c_faq_q_modes,
                 R.string.variant_c_faq_a_modes, R.string.variant_c_faq_act_modes,
-                View -> {
+                v -> {
                     a.tuningAdvanced = false;
                     a.openScreen(SettingsVariantCActivity.Screen.TUNING, true);
                 });
         addFaq(p.content, a, R.string.variant_c_faq_q_demo,
                 R.string.variant_c_faq_a_demo, R.string.variant_c_faq_act_modes,
-                View -> {
+                v -> {
                     a.tuningAdvanced = true;
                     a.openScreenWithAnchor(SettingsVariantCActivity.Screen.TUNING,
                             true, "", true);
                 });
         addFaq(p.content, a, R.string.variant_c_faq_q_sound,
                 R.string.variant_c_faq_a_sound, R.string.variant_c_faq_act_sound,
-                View -> a.openScreen(SettingsVariantCActivity.Screen.SOUND, true));
+                v -> a.openScreen(SettingsVariantCActivity.Screen.SOUND, true));
         addFaq(p.content, a, R.string.variant_c_faq_q_dict,
                 R.string.variant_c_faq_a_dict, R.string.variant_c_faq_act_dict,
-                View -> a.openScreen(SettingsVariantCActivity.Screen.DICTIONARY, true));
+                v -> a.openScreen(SettingsVariantCActivity.Screen.DICTIONARY, true));
         addFaq(p.content, a, R.string.variant_c_faq_q_logs,
                 R.string.variant_c_faq_a_logs, R.string.variant_c_faq_act_logs,
-                View -> a.openScreenWithAnchor(SettingsVariantCActivity.Screen.DEVELOPER,
+                v -> a.openScreenWithAnchor(SettingsVariantCActivity.Screen.DEVELOPER,
                         true, "logs", false));
         addFaq(p.content, a, R.string.variant_c_faq_q_reset,
                 R.string.variant_c_faq_a_reset, R.string.variant_c_faq_act_modes,
-                View -> a.openScreenWithAnchor(SettingsVariantCActivity.Screen.TUNING,
+                v -> a.openScreenWithAnchor(SettingsVariantCActivity.Screen.TUNING,
                         true, "reset", true));
         return p.root;
     }
