@@ -639,6 +639,37 @@ priv fn load_line_fast(mut d: Dict, line: view str, order: u64, script_mode: u64
     let _ = append_entry_ready(mut d, out, count, cost, order, false, spelling, n, first, second, last, pres, rep, code_off, out_hash, out_points, true)
 }
 
+/// Build deterministic Russian `е`-lookup aliases for entries spelled with
+/// `ё`. Exact dictionary keys always win; aliases are not extra entries and
+/// never enter candidates, counts or prefix buckets.
+priv fn build_yo_aliases(mut d: Dict) {
+    if d.lang != .Ru {
+        return
+    }
+    let aliases: Map<str, u64> = Map.new()
+    let i: u64 = 0
+    while i < d.entries.len() {
+        let e = d.entries[i]
+        if e.count > 0 || e.user {
+            let folded = fold_yo_e(e.text.clone())
+            if folded != e.text && word_index_find(d.index, d.entries, folded.clone()) < 0 {
+                let replace = match aliases.lookup(folded.clone()) {
+                    .Some(old_id) => {
+                        let old = d.entries[old_id]
+                        e.count > old.count || (e.count == old.count && i < old_id)
+                    }
+                    .None => true,
+                }
+                if replace {
+                    aliases.insert(folded, i)
+                }
+            }
+        }
+        i += 1
+    }
+    d.yo_aliases = aliases
+}
+
 /// Add all valid entries from a whole "word count" text.
 pub fn load_text(lang: kb.lang.Lang, text: str) -> Dict {
     load_text_with_alphabet(lang, lang.alphabet(), text)
@@ -664,6 +695,7 @@ pub fn load_text_with_alphabet(lang: kb.lang.Lang, alphabet: str, text: str) -> 
             }
             order += 1
         }
+        build_yo_aliases(mut mut_d)
         return mut_d
     }
     reserve_load_buckets(mut mut_d, estimate)
@@ -739,6 +771,7 @@ pub fn load_text_with_alphabet(lang: kb.lang.Lang, alphabet: str, text: str) -> 
         load_line_fast(mut mut_d, line, order, script_mode, mut cost_cache)
         order += 1
     }
+    build_yo_aliases(mut mut_d)
     mut_d
 }
 

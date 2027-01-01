@@ -35,6 +35,7 @@ fn help_text() -> str {
     s.push("  eval [report|--json]         unified deterministic RU/EN scorecard (autocorrect/swipe/noise/nextword)\n")
     s.push("  eval golden [--update]       check or refresh golden engine snapshots\n")
     s.push("  eval timing                  in-process cold/warm load timing approximation\n")
+    s.push("  eval q6 --lang ru|en [--probes|--corpus FILE]  Q6 next-word eval (top1/top5/MRR/perplexity)\n")
     s.push("  features                     ported feature summary\n")
     s.push("  gen-ngrams --input F --lang ru|en --out F  build BKLM v1 context LM (host CLI)\n")
     s.push("  check-public-assets --verify [--pack DIR] [--repo-root DIR]  verify public data pack\n")

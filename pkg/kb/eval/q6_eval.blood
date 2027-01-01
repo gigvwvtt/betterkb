@@ -1,0 +1,375 @@
+namespace kb.eval
+
+// Deterministic Q6 next-word evaluation over authored probes or a held-out
+// corpus file. Measures top-1/top-5/coverage, MRR, in-vocabulary rate and
+// next-token perplexity using the production runtime scorer and suggestion
+// path.
+
+pub const Q6_EVAL_DEFAULT_LIMIT: u64 = 10
+pub const Q6_EVAL_DEFAULT_SAMPLE_MOD: u64 = 20
+pub const Q6_EVAL_NLL_FLOOR_BITS: f64 = 64.0
+
+pub struct Q6Probe {
+    pub prefix: str,
+    pub expected: Vec<str>,
+}
+
+pub struct Q6EvalMetrics {
+    pub tokens: u64,
+    pub in_vocab: u64,
+    pub top1: u64,
+    pub top5: u64,
+    pub coverage: u64,
+    pub mrr_sum: f64,
+    pub nll_bits: f64,
+}
+
+pub struct Q6CorpusResult {
+    pub lines_scanned: u64,
+    pub lines_evaluated: u64,
+    pub metrics: Q6EvalMetrics,
+}
+
+pub fn new_q6_metrics() -> Q6EvalMetrics {
+    Q6EvalMetrics {
+        tokens: 0,
+        in_vocab: 0,
+        top1: 0,
+        top5: 0,
+        coverage: 0,
+        mrr_sum: 0.0,
+        nll_bits: 0.0,
+    }
+}
+
+pub fn q6_metrics_ppl(m: Q6EvalMetrics) -> f64 {
+    if m.tokens == 0 {
+        return 0.0
+    }
+    std.f64.exp2(m.nll_bits / m.tokens.to_f64())
+}
+
+pub fn q6_metrics_mrr(m: Q6EvalMetrics) -> f64 {
+    if m.tokens == 0 {
+        return 0.0
+    }
+    m.mrr_sum / m.tokens.to_f64()
+}
+
+pub fn q6_format_fixed(v: f64, digits: u64) -> str {
+    let neg = v < 0.0
+    let x = if neg { 0.0 - v } else { v }
+    let scale: u64 = 1
+    let i: u64 = 0
+    while i < digits {
+        scale *= 10u64
+        i += 1
+    }
+    let scaled = std.f64.round(x * scale.to_f64()).to_u64()
+    let whole = scaled / scale
+    let frac = scaled % scale
+    let out = if neg { "-" } else { "" }
+    out.push("${whole}.")
+    let div = scale / 10u64
+    let left = frac
+    while div > 0 {
+        let d = left / div
+        out.push("${d % 10u64}")
+        left = left % div
+        div /= 10u64
+    }
+    out
+}
+
+fn q6_probability_bits(p: f64) -> f64 {
+    if p <= 0.0 {
+        return Q6_EVAL_NLL_FLOOR_BITS
+    }
+    if p >= 1.0 {
+        return 0.0
+    }
+    0.0 - std.f64.log2(p)
+}
+
+fn record_q6_metric(mut m: Q6EvalMetrics, rank: u64, limit: u64, known: bool, nll_bits: f64) {
+    m.tokens += 1
+    if known {
+        m.in_vocab += 1
+    }
+    if rank == 1 {
+        m.top1 += 1
+    }
+    if rank >= 1 && rank <= 5 {
+        m.top5 += 1
+    }
+    let cap = if limit == 0 { 1 } else { limit }
+    if rank >= 1 && rank <= cap {
+        m.coverage += 1
+    }
+    if rank >= 1 {
+        m.mrr_sum += 1.0 / rank.to_f64()
+    }
+    m.nll_bits += nll_bits
+}
+
+/// 1-based rank of the first accepted expected word in candidates, or 0.
+pub fn q6_probe_rank(candidates: [str], expected: [str]) -> u64 {
+    let i: u64 = 0
+    while i < candidates.len() {
+        let c = kb.text.lower(candidates[i])
+        for exp in expected {
+            if c == kb.text.lower(exp) {
+                return i + 1
+            }
+        }
+        i += 1
+    }
+    0
+}
+
+fn q6_target_bits(rm: kb.context_lm.RuntimeModel, lang: str, prefix: str, expected: [str]) -> f64 {
+    let ctx = kb.context_lm.extract_context(lang, prefix)
+    let best: f64 = 0.0
+    for exp in expected {
+        let score = kb.context_lm.score_candidate(rm.model, lang, ctx.0, ctx.1, exp)
+        if score.probability > best {
+            best = score.probability
+        }
+    }
+    q6_probability_bits(best)
+}
+
+fn q6_expected_known(rm: kb.context_lm.RuntimeModel, lang: str, expected: [str]) -> bool {
+    for exp in expected {
+        let key = kb.context_lm.canonical_key(kb.text.lower(exp), lang)
+        if kb.context_lm.word_id(rm.model, key) is .Some(_) {
+            return true
+        }
+    }
+    false
+}
+
+fn score_q6_corpus_line(mut m: Q6EvalMetrics, rm: kb.context_lm.RuntimeModel, lang: str, line: str, limit: u64) {
+    let segments = kb.context_lm.tokenize_line_tokens(line)
+    for seg in segments {
+        let keys: Vec<str> = []
+        let ids: Vec<Option<u32>> = []
+        for tok in seg {
+            let key = kb.context_lm.canonical_key(tok.text.clone(), lang)
+            keys.push(key.clone())
+            ids.push(kb.context_lm.word_id(rm.model, key))
+        }
+        let ti: u64 = 0
+        while ti < keys.len() {
+            let ids_ti = ids[ti]
+            let known = ids_ti is .Some(_)
+            let prev1: Option<u32> = if ti > 0 {
+                match ids[ti - 1] {
+                    .Some(v) => .Some(v),
+                    .None => .Some(kb.context_lm.UNK_ID),
+                }
+            } else {
+                .None
+            }
+            let prev2: Option<u32> = if ti > 1 {
+                match ids[ti - 2] {
+                    .Some(v) => .Some(v),
+                    .None => .Some(kb.context_lm.UNK_ID),
+                }
+            } else {
+                .None
+            }
+            let target_key = keys[ti].clone()
+            let sugs = rm.suggest_ids(prev2, prev1, limit)
+            let words: Vec<str> = []
+            for s in sugs {
+                words.push(s.word.clone())
+            }
+            let accepted: Vec<str> = []
+            accepted.push(target_key)
+            let rank = q6_probe_rank(words.view_of(), accepted.view_of())
+            let target_id: Option<u32> = match ids_ti {
+                .Some(v) => .Some(v),
+                .None => .Some(kb.context_lm.UNK_ID),
+            }
+            let score = kb.context_lm.score_ids(rm.model, prev2, prev1, target_id)
+            record_q6_metric(mut m, rank, limit, known, q6_probability_bits(score.probability))
+            ti += 1
+        }
+    }
+}
+
+/// Evaluate a runtime model on a UTF-8 corpus with one sentence per line.
+/// Lines are sampled deterministically by non-blank line index.
+pub fn evaluate_q6_corpus(rm: kb.context_lm.RuntimeModel, lang: str, text: str, sample_mod: u64, limit: u64, max_tokens: u64) -> Q6CorpusResult {
+    let mod = if sample_mod == 0 { 1 } else { sample_mod }
+    let cap_limit = if limit == 0 { 1 } else { limit }
+    let metrics = new_q6_metrics()
+    let lines_scanned: u64 = 0
+    let lines_evaluated: u64 = 0
+    let nonblank: u64 = 0
+    for line in text.lines() {
+        if line.trim().is_empty() {
+            continue
+        }
+        lines_scanned += 1
+        let take = nonblank % mod == 0
+        nonblank += 1
+        if !take {
+            continue
+        }
+        if max_tokens > 0 && metrics.tokens >= max_tokens {
+            break
+        }
+        score_q6_corpus_line(mut metrics, rm, lang, line.clone(), cap_limit)
+        lines_evaluated += 1
+    }
+    Q6CorpusResult {
+        lines_scanned: lines_scanned,
+        lines_evaluated: lines_evaluated,
+        metrics: metrics,
+    }
+}
+
+/// Evaluate a runtime model on authored probes via its ranked suggestions.
+pub fn evaluate_q6_probes(rm: kb.context_lm.RuntimeModel, lang: str, probes: Vec<Q6Probe>, limit: u64) -> Q6EvalMetrics {
+    let cap_limit = if limit == 0 { 1 } else { limit }
+    let metrics = new_q6_metrics()
+    for p in probes {
+        let sugs = rm.suggest(p.prefix.clone(), cap_limit)
+        let words: Vec<str> = []
+        for s in sugs {
+            words.push(s.word.clone())
+        }
+        let rank = q6_probe_rank(words.view_of(), p.expected.view_of())
+        let known = q6_expected_known(rm, lang, p.expected.view_of())
+        let bits = q6_target_bits(rm, lang, p.prefix.clone(), p.expected.view_of())
+        record_q6_metric(mut metrics, rank, cap_limit, known, bits)
+    }
+    metrics
+}
+
+/// Record one probe against a pre-ranked candidate list (used by keyboard
+/// integration probes where the production merge supplies the row).
+pub fn q6_record_candidate_probe(mut m: Q6EvalMetrics, candidates: [str], expected: [str], limit: u64, known: bool, nll_bits: f64) {
+    let cap_limit = if limit == 0 { 1 } else { limit }
+    let rank = q6_probe_rank(candidates, expected)
+    record_q6_metric(mut m, rank, cap_limit, known, nll_bits)
+}
+
+pub fn q6_probe_bits(rm: kb.context_lm.RuntimeModel, lang: str, prefix: str, expected: [str]) -> f64 {
+    q6_target_bits(rm, lang, prefix, expected)
+}
+
+pub fn q6_probe_known(rm: kb.context_lm.RuntimeModel, lang: str, expected: [str]) -> bool {
+    q6_expected_known(rm, lang, expected)
+}
+
+fn q6_rate(part: u64, whole: u64) -> f64 {
+    if whole == 0 {
+        return 0.0
+    }
+    part.to_f64() / whole.to_f64()
+}
+
+pub fn q6_metrics_line(lang: str, mode: str, model_path: str, bytes: u64, words: u64, bigram_rows: u64, trigram_rows: u64, lines_scanned: u64, lines_evaluated: u64, m: Q6EvalMetrics, limit: u64, sample_mod: u64, load_ms: f64, eval_ms: f64) -> str {
+    let out = "q6_eval"
+    out.push(" lang=${lang}")
+    out.push(" mode=${mode}")
+    out.push(" model=${model_path}")
+    out.push(" bytes=${bytes}")
+    out.push(" words=${words}")
+    out.push(" bigram_rows=${bigram_rows}")
+    out.push(" trigram_rows=${trigram_rows}")
+    out.push(" lines_scanned=${lines_scanned}")
+    out.push(" lines_evaluated=${lines_evaluated}")
+    out.push(" tokens=${m.tokens}")
+    out.push(" in_vocab=${m.in_vocab}")
+    out.push(" in_vocab_rate=${q6_format_fixed(q6_rate(m.in_vocab, m.tokens), 4)}")
+    out.push(" top1=${m.top1}")
+    out.push(" top1_rate=${q6_format_fixed(q6_rate(m.top1, m.tokens), 4)}")
+    out.push(" top5=${m.top5}")
+    out.push(" top5_rate=${q6_format_fixed(q6_rate(m.top5, m.tokens), 4)}")
+    out.push(" coverage=${m.coverage}")
+    out.push(" coverage_rate=${q6_format_fixed(q6_rate(m.coverage, m.tokens), 4)}")
+    out.push(" mrr=${q6_format_fixed(q6_metrics_mrr(m), 4)}")
+    out.push(" ppl=${q6_format_fixed(q6_metrics_ppl(m), 4)}")
+    out.push(" nll_bits=${q6_format_fixed(m.nll_bits, 4)}")
+    out.push(" limit=${limit}")
+    out.push(" sample_mod=${sample_mod}")
+    out.push(" load_ms=${q6_format_fixed(load_ms, 3)}")
+    out.push(" eval_ms=${q6_format_fixed(eval_ms, 3)}")
+    out.push("\n")
+    out
+}
+
+fn probe1(prefix: str, a: str) -> Q6Probe {
+    let expected: Vec<str> = []
+    expected.push(a.clone())
+    Q6Probe { prefix: prefix.clone(), expected: expected }
+}
+
+fn probe2(prefix: str, a: str, b: str) -> Q6Probe {
+    let expected: Vec<str> = []
+    expected.push(a.clone())
+    expected.push(b.clone())
+    Q6Probe { prefix: prefix.clone(), expected: expected }
+}
+
+fn probe3(prefix: str, a: str, b: str, c: str) -> Q6Probe {
+    let expected: Vec<str> = []
+    expected.push(a.clone())
+    expected.push(b.clone())
+    expected.push(c.clone())
+    Q6Probe { prefix: prefix.clone(), expected: expected }
+}
+
+/// Authored RU/EN next-word probes with accepted continuations. These are
+/// local evaluation data and do not copy any corpus sentence.
+pub fn q6_probes(lang: str) -> Vec<Q6Probe> {
+    let out: Vec<Q6Probe> = []
+    if lang == "ru" {
+        out.push(probe1("я тебя ", "люблю"))
+        out.push(probe2("я не ", "знаю", "хочу"))
+        out.push(probe2("что ты ", "делаешь", "думаешь"))
+        out.push(probe2("спасибо ", "за", "тебе"))
+        out.push(probe1("как тебя ", "зовут"))
+        out.push(probe1("доброе ", "утро"))
+        out.push(probe1("доброй ", "ночи"))
+        out.push(probe1("до ", "свидания"))
+        out.push(probe1("у меня ", "есть"))
+        out.push(probe3("мне ", "нравится", "нужно", "кажется"))
+        out.push(probe2("ты не ", "знаешь", "можешь"))
+        out.push(probe1("я не знаю ", "что"))
+        out.push(probe1("приятного ", "аппетита"))
+        out.push(probe1("с добрым ", "утром"))
+        out.push(probe1("ничего ", "страшного"))
+        out.push(probe1("не за ", "что"))
+        out.push(probe2("где ты ", "живешь", "был"))
+        out.push(probe1("что это ", "такое"))
+        out.push(probe1("у тебя ", "есть"))
+        out.push(probe3("я хочу ", "есть", "пить", "спать"))
+    } else {
+        out.push(probe1("thank you ", "for"))
+        out.push(probe1("i want ", "to"))
+        out.push(probe2("i don't ", "know", "want"))
+        out.push(probe1("how are ", "you"))
+        out.push(probe3("i am ", "not", "going", "sorry"))
+        out.push(probe1("i love ", "you"))
+        out.push(probe3("good ", "morning", "luck", "night"))
+        out.push(probe3("what is ", "your", "this", "that"))
+        out.push(probe3("i think ", "so", "that", "it"))
+        out.push(probe3("do you ", "know", "want", "have"))
+        out.push(probe3("i have ", "to", "a", "no"))
+        out.push(probe3("it is ", "a", "not", "very"))
+        out.push(probe3("can you ", "help", "tell", "please"))
+        out.push(probe3("what are you ", "doing", "talking", "looking"))
+        out.push(probe2("where are you ", "from", "going"))
+        out.push(probe3("i will ", "be", "not", "try"))
+        out.push(probe3("we are ", "going", "not", "in"))
+        out.push(probe1("once upon a ", "time"))
+        out.push(probe3("see you ", "soon", "later", "tomorrow"))
+        out.push(probe3("i need ", "to", "a", "help"))
+    }
+    out
+}

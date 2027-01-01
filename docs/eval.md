@@ -21,6 +21,7 @@ evaluation word list is copied into the repository.
 | `swipe_corpus.blood`, `swipe_scorecard.blood` | Synthesized swipe traces from the layouts and dictionary words, with top-1, top-3, rank-miss and beam-miss counts. |
 | `spatial_noise_eval.blood`, `noise_sweep.blood` | Deterministic touch noise at 0, 0.13, 0.22, 0.31 and 0.60 key spacing. Measures autocorrect accuracy, protected-input preservation, false corrections and candidate prefix presence. |
 | `nextword_eval.blood` | Learned next-word ranking over authored RU/EN pairs. |
+| `q6_eval.blood` | Q6 context-model next-word evaluation over authored probes or a held-out corpus: top-1, top-5, coverage, MRR, in-vocabulary rate and next-token perplexity. |
 | `unified_scorecard.blood` | Shared rows, text report and `betterkb.eval.unified.v1` JSON. Rates come from the same helpers for both renderers. |
 | `timing.blood` | In-process `kb.keyboard.load` and `load_lazy` samples. The first full load is the cold sample and later loads are warm-cache medians. These are load approximations, not keyboard-show or device timings. |
 | `golden.blood`, `golden_snapshots.blood` | Builders for autocorrect, candidates, swipe, next-word and spatial-gate snapshots, plus read-only check and explicit update helpers. |
@@ -43,11 +44,23 @@ only from a built CLI with an intentional command and review the diff:
 ./build/betterkb eval golden
 ./build/betterkb eval golden --update
 ./build/betterkb eval timing
+./build/betterkb eval q6 --lang ru --probes --model data/public/q6/q6_ru.bin --data-dir data/public
+./build/betterkb eval q6 --lang en --model build/q6/en/q6_en.bin --corpus build/q6/en/heldout-en.txt --sample-mod 20
 ```
 
 `eval report` loads the active data directory and prints RU/EN rows for
 autocorrect, swipe, spatial-gate noise levels, candidate prefixes and learned
 next-word ranking. `eval report --json` prints the same rows as JSON.
+
+`eval q6` loads one BKLM v1 model and prints stable `q6_eval key=value` lines.
+Without `--corpus`, it evaluates the authored RU/EN probes through the model
+and through the production keyboard next-word row with the context model off
+and on. With `--corpus`, it evaluates a UTF-8 file of one sentence per line
+(for example a held-out Tatoeba artifact from `q6-data.yml`) using deterministic
+line sampling (`--sample-mod`), ranking limit and token cap. The CI `check` job
+runs the probe evaluation on the committed public Q6 models and writes the
+results to the job summary and `q6-eval.log`; `q6-data.yml` runs the held-out
+corpus evaluation after generating new models.
 
 ## Benchmarks
 
@@ -109,5 +122,7 @@ third-party corpus data for normal PR checks.
   manual. It uses the debug-only profile switch on a device; public CI never
   bundles local data. See `docs/android-public-data.md` for the manual
   procedure.
-- The Q6 evaluation artifact from the model generation run is kept in Actions
-  for later held-out evaluation. No held-out Q6 score is published yet.
+- The Q6 held-out evaluation runs in `q6-data.yml` after each generation and
+  writes `ru/eval-report.txt` and `en/eval-report.txt` into the `q6-eval-data`
+  artifact and job summary. The numbers are not committed as a static table;
+  read the workflow run summary or artifact for the measurement.

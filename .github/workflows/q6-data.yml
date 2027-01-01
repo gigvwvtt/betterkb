@@ -5,18 +5,38 @@ on:
   # public Q6 BKLM models. It must not run on push or pull_request.
   workflow_dispatch:
     inputs:
-      vocab_size:
-        description: "BKLM real vocabulary cap"
+      ru_vocab_size:
+        description: "Russian BKLM real vocabulary cap"
         type: string
         default: "50000"
-      top_k_bigram:
-        description: "Bigram continuations per context"
+      ru_top_k_bigram:
+        description: "Russian bigram continuations per context"
         type: string
         default: "6"
-      top_k_trigram:
-        description: "Trigram continuations per context"
+      ru_top_k_trigram:
+        description: "Russian trigram continuations per context"
         type: string
         default: "4"
+      en_vocab_size:
+        description: "English BKLM real vocabulary cap"
+        type: string
+        default: "50000"
+      en_top_k_bigram:
+        description: "English bigram continuations per context"
+        type: string
+        default: "6"
+      en_top_k_trigram:
+        description: "English trigram continuations per context"
+        type: string
+        default: "4"
+      max_bigram_entries:
+        description: "Explicit bigram entry cap (0 = auto)"
+        type: string
+        default: "0"
+      max_trigram_entries:
+        description: "Explicit trigram entry cap (0 = auto)"
+        type: string
+        default: "0"
       max_bytes:
         description: "Hard per-model byte guard (0 disables)"
         type: string
@@ -35,11 +55,16 @@ jobs:
     permissions:
       contents: read
     env:
-      VOCAB_SIZE: ${{ inputs.vocab_size }}
-      TOP_K_BIGRAM: ${{ inputs.top_k_bigram }}
-      TOP_K_TRIGRAM: ${{ inputs.top_k_trigram }}
+      RU_VOCAB_SIZE: ${{ inputs.ru_vocab_size }}
+      RU_TOP_K_BIGRAM: ${{ inputs.ru_top_k_bigram }}
+      RU_TOP_K_TRIGRAM: ${{ inputs.ru_top_k_trigram }}
+      EN_VOCAB_SIZE: ${{ inputs.en_vocab_size }}
+      EN_TOP_K_BIGRAM: ${{ inputs.en_top_k_bigram }}
+      EN_TOP_K_TRIGRAM: ${{ inputs.en_top_k_trigram }}
       HOLDOUT_MOD: "20"
       HOLDOUT_SALT: betterkb-q6-v1
+      MAX_BIGRAM_ENTRIES: ${{ inputs.max_bigram_entries }}
+      MAX_TRIGRAM_ENTRIES: ${{ inputs.max_trigram_entries }}
       MAX_BYTES: ${{ inputs.max_bytes }}
     steps:
       - uses: actions/checkout@v7
@@ -48,9 +73,14 @@ jobs:
         run: |
           set -euo pipefail
           for pair in \
-            "vocab_size=$VOCAB_SIZE" \
-            "top_k_bigram=$TOP_K_BIGRAM" \
-            "top_k_trigram=$TOP_K_TRIGRAM" \
+            "ru_vocab_size=$RU_VOCAB_SIZE" \
+            "ru_top_k_bigram=$RU_TOP_K_BIGRAM" \
+            "ru_top_k_trigram=$RU_TOP_K_TRIGRAM" \
+            "en_vocab_size=$EN_VOCAB_SIZE" \
+            "en_top_k_bigram=$EN_TOP_K_BIGRAM" \
+            "en_top_k_trigram=$EN_TOP_K_TRIGRAM" \
+            "max_bigram_entries=$MAX_BIGRAM_ENTRIES" \
+            "max_trigram_entries=$MAX_TRIGRAM_ENTRIES" \
             "max_bytes=$MAX_BYTES"; do
             name=${pair%%=*}
             value=${pair#*=}
@@ -85,7 +115,7 @@ jobs:
           snapshot=$(awk -F '\t' '$1 == "snapshot" { print $2; exit }' pkg/kb/corpus_prep/tatoeba.lock)
           lock_sha=$(sha256sum pkg/kb/corpus_prep/tatoeba.lock | awk '{ print $1 }')
           echo "source= Tatoeba snapshot=${snapshot} lock_sha256=${lock_sha}"
-          echo "config= vocab_size=${VOCAB_SIZE} top_k_bigram=${TOP_K_BIGRAM} top_k_trigram=${TOP_K_TRIGRAM} holdout_mod=${HOLDOUT_MOD} holdout_salt=${HOLDOUT_SALT} max_bytes=${MAX_BYTES}"
+          echo "config= ru_vocab_size=${RU_VOCAB_SIZE} ru_top_k_bigram=${RU_TOP_K_BIGRAM} ru_top_k_trigram=${RU_TOP_K_TRIGRAM} en_vocab_size=${EN_VOCAB_SIZE} en_top_k_bigram=${EN_TOP_K_BIGRAM} en_top_k_trigram=${EN_TOP_K_TRIGRAM} holdout_mod=${HOLDOUT_MOD} holdout_salt=${HOLDOUT_SALT} max_bigram_entries=${MAX_BIGRAM_ENTRIES} max_trigram_entries=${MAX_TRIGRAM_ENTRIES} max_bytes=${MAX_BYTES}"
           echo "license= CC-BY-2.0-FR attribution=data/licenses/Tatoeba-CC-BY-2.0-FR.txt"
 
       - name: Fetch and prepare pinned Tatoeba RU/EN
@@ -134,16 +164,27 @@ jobs:
           snapshot=$(awk -F '\t' '$1 == "snapshot" { print $2; exit }' pkg/kb/corpus_prep/tatoeba.lock)
           lock_sha=$(sha256sum pkg/kb/corpus_prep/tatoeba.lock | awk '{ print $1 }')
           for lang in ru en; do
+            if [ "$lang" = "ru" ]; then
+              vocab="$RU_VOCAB_SIZE"
+              bigram="$RU_TOP_K_BIGRAM"
+              trigram="$RU_TOP_K_TRIGRAM"
+            else
+              vocab="$EN_VOCAB_SIZE"
+              bigram="$EN_TOP_K_BIGRAM"
+              trigram="$EN_TOP_K_TRIGRAM"
+            fi
             ./build/betterkb gen-ngrams \
               --input "build/q6/${lang}/sentences.txt" \
               --lang "$lang" \
               --out "build/q6/${lang}/q6_${lang}.bin" \
-              --vocab-size "$VOCAB_SIZE" \
-              --top-k-bigram "$TOP_K_BIGRAM" \
-              --top-k-trigram "$TOP_K_TRIGRAM" \
+              --vocab-size "$vocab" \
+              --top-k-bigram "$bigram" \
+              --top-k-trigram "$trigram" \
               --holdout-mod "$HOLDOUT_MOD" \
               --holdout-salt "$HOLDOUT_SALT" \
               --holdout-out "build/q6/${lang}/heldout-${lang}.txt" \
+              --max-bigram-entries "$MAX_BIGRAM_ENTRIES" \
+              --max-trigram-entries "$MAX_TRIGRAM_ENTRIES" \
               --max-bytes "$MAX_BYTES" \
               --meta "corpus=Tatoeba" \
               --meta "source_snapshot=${snapshot}" \
@@ -167,6 +208,25 @@ jobs:
             echo "generated ${lang}: file=build/q6/${lang}/q6_${lang}.bin bytes=${bytes} sha256=${sha}"
             jq -c '{vocab_count, sentences_total, sentences_train, sentences_heldout, bigram_rows, bigram_entries, trigram_rows, trigram_entries}' "build/q6/${lang}/gen-report.json"
           done
+
+      - name: Evaluate held-out Q6 next-word quality
+        run: |
+          set -euo pipefail
+          for lang in ru en; do
+            ./build/betterkb eval q6 \
+              --lang "$lang" \
+              --model "build/q6/${lang}/q6_${lang}.bin" \
+              --corpus "build/q6/${lang}/heldout-${lang}.txt" \
+              --sample-mod 20 \
+              --limit 10 \
+              | tee "build/q6/${lang}/eval-report.txt"
+          done
+          {
+            echo "## Q6 held-out next-word eval"
+            echo '```'
+            cat build/q6/ru/eval-report.txt build/q6/en/eval-report.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build manifest
         run: |
@@ -196,11 +256,16 @@ jobs:
             --arg snapshot "$snapshot" \
             --arg export_schedule "$export_schedule" \
             --arg lock_sha "$lock_sha" \
-            --arg vocab_size "$VOCAB_SIZE" \
-            --arg top_k_bigram "$TOP_K_BIGRAM" \
-            --arg top_k_trigram "$TOP_K_TRIGRAM" \
+            --arg ru_vocab_size "$RU_VOCAB_SIZE" \
+            --arg ru_top_k_bigram "$RU_TOP_K_BIGRAM" \
+            --arg ru_top_k_trigram "$RU_TOP_K_TRIGRAM" \
+            --arg en_vocab_size "$EN_VOCAB_SIZE" \
+            --arg en_top_k_bigram "$EN_TOP_K_BIGRAM" \
+            --arg en_top_k_trigram "$EN_TOP_K_TRIGRAM" \
             --arg holdout_mod "$HOLDOUT_MOD" \
             --arg holdout_salt "$HOLDOUT_SALT" \
+            --arg max_bigram_entries "$MAX_BIGRAM_ENTRIES" \
+            --arg max_trigram_entries "$MAX_TRIGRAM_ENTRIES" \
             --arg max_bytes "$MAX_BYTES" \
             --arg ru_bin_bytes "$ru_bin_bytes" \
             --arg en_bin_bytes "$en_bin_bytes" \
@@ -285,17 +350,33 @@ jobs:
               generator: {
                 cli: "betterkb gen-ngrams",
                 config: {
-                  vocab_size: ($a.vocab_size | tonumber),
-                  top_k_bigram: ($a.top_k_bigram | tonumber),
-                  top_k_trigram: ($a.top_k_trigram | tonumber),
+                  ru: {
+                    vocab_size: ($a.ru_vocab_size | tonumber),
+                    top_k_bigram: ($a.ru_top_k_bigram | tonumber),
+                    top_k_trigram: ($a.ru_top_k_trigram | tonumber)
+                  },
+                  en: {
+                    vocab_size: ($a.en_vocab_size | tonumber),
+                    top_k_bigram: ($a.en_top_k_bigram | tonumber),
+                    top_k_trigram: ($a.en_top_k_trigram | tonumber)
+                  },
                   holdout_mod: ($a.holdout_mod | tonumber),
                   holdout_salt: $a.holdout_salt,
+                  max_bigram_entries: ($a.max_bigram_entries | tonumber),
+                  max_trigram_entries: ($a.max_trigram_entries | tonumber),
                   max_bytes: ($a.max_bytes | tonumber)
                 },
                 auto_caps: {
-                  max_vocab_candidates: ([100000, (($a.vocab_size | tonumber) * 8)] | max),
-                  max_bigram_entries: ([250000, (($a.vocab_size | tonumber) * ($a.top_k_bigram | tonumber) * 4)] | max),
-                  max_trigram_entries: ([500000, (($a.vocab_size | tonumber) * ($a.top_k_trigram | tonumber) * 8)] | max)
+                  ru: {
+                    max_vocab_candidates: ([100000, (($a.ru_vocab_size | tonumber) * 8)] | max),
+                    max_bigram_entries: (if ($a.max_bigram_entries | tonumber) > 0 then ($a.max_bigram_entries | tonumber) else ([250000, (($a.ru_vocab_size | tonumber) * ($a.ru_top_k_bigram | tonumber) * 4)] | max) end),
+                    max_trigram_entries: (if ($a.max_trigram_entries | tonumber) > 0 then ($a.max_trigram_entries | tonumber) else ([500000, (($a.ru_vocab_size | tonumber) * ($a.ru_top_k_trigram | tonumber) * 8)] | max) end)
+                  },
+                  en: {
+                    max_vocab_candidates: ([100000, (($a.en_vocab_size | tonumber) * 8)] | max),
+                    max_bigram_entries: (if ($a.max_bigram_entries | tonumber) > 0 then ($a.max_bigram_entries | tonumber) else ([250000, (($a.en_vocab_size | tonumber) * ($a.en_top_k_bigram | tonumber) * 4)] | max) end),
+                    max_trigram_entries: (if ($a.max_trigram_entries | tonumber) > 0 then ($a.max_trigram_entries | tonumber) else ([500000, (($a.en_vocab_size | tonumber) * ($a.en_top_k_trigram | tonumber) * 8)] | max) end)
+                  }
                 },
                 holdout: {
                   mod: ($a.holdout_mod | tonumber),
@@ -315,8 +396,8 @@ jobs:
                 pipeline_commands: [
                   "tools/fetch_tatoeba.sh --lang ru --out build/q6/ru/sentences.txt --attribution build/q6/ru/attribution.tsv --meta build/q6/ru/meta.json --betterkb ./build/betterkb",
                   "tools/fetch_tatoeba.sh --lang en --out build/q6/en/sentences.txt --attribution build/q6/en/attribution.tsv --meta build/q6/en/meta.json --betterkb ./build/betterkb",
-                  "./build/betterkb gen-ngrams --input build/q6/ru/sentences.txt --lang ru --out build/q6/ru/q6_ru.bin --vocab-size \($a.vocab_size) --top-k-bigram \($a.top_k_bigram) --top-k-trigram \($a.top_k_trigram) --holdout-mod \($a.holdout_mod) --holdout-salt \($a.holdout_salt) --holdout-out build/q6/ru/heldout-ru.txt --max-bytes \($a.max_bytes) --meta corpus=Tatoeba --meta source_snapshot=\($snapshot) --meta source_lock_sha256=\($lock_sha) --meta source_license=CC-BY-2.0-FR --meta attribution_url=https://tatoeba.org",
-                  "./build/betterkb gen-ngrams --input build/q6/en/sentences.txt --lang en --out build/q6/en/q6_en.bin --vocab-size \($a.vocab_size) --top-k-bigram \($a.top_k_bigram) --top-k-trigram \($a.top_k_trigram) --holdout-mod \($a.holdout_mod) --holdout-salt \($a.holdout_salt) --holdout-out build/q6/en/heldout-en.txt --max-bytes \($a.max_bytes) --meta corpus=Tatoeba --meta source_snapshot=\($snapshot) --meta source_lock_sha256=\($lock_sha) --meta source_license=CC-BY-2.0-FR --meta attribution_url=https://tatoeba.org"
+                  "./build/betterkb gen-ngrams --input build/q6/ru/sentences.txt --lang ru --out build/q6/ru/q6_ru.bin --vocab-size \($a.ru_vocab_size) --top-k-bigram \($a.ru_top_k_bigram) --top-k-trigram \($a.ru_top_k_trigram) --holdout-mod \($a.holdout_mod) --holdout-salt \($a.holdout_salt) --holdout-out build/q6/ru/heldout-ru.txt --max-bigram-entries \($a.max_bigram_entries) --max-trigram-entries \($a.max_trigram_entries) --max-bytes \($a.max_bytes) --meta corpus=Tatoeba --meta source_snapshot=\($snapshot) --meta source_lock_sha256=\($lock_sha) --meta source_license=CC-BY-2.0-FR --meta attribution_url=https://tatoeba.org",
+                  "./build/betterkb gen-ngrams --input build/q6/en/sentences.txt --lang en --out build/q6/en/q6_en.bin --vocab-size \($a.en_vocab_size) --top-k-bigram \($a.en_top_k_bigram) --top-k-trigram \($a.en_top_k_trigram) --holdout-mod \($a.holdout_mod) --holdout-salt \($a.holdout_salt) --holdout-out build/q6/en/heldout-en.txt --max-bigram-entries \($a.max_bigram_entries) --max-trigram-entries \($a.max_trigram_entries) --max-bytes \($a.max_bytes) --meta corpus=Tatoeba --meta source_snapshot=\($snapshot) --meta source_lock_sha256=\($lock_sha) --meta source_license=CC-BY-2.0-FR --meta attribution_url=https://tatoeba.org"
                 ]
               },
               outputs: {
@@ -358,7 +439,8 @@ jobs:
                 "q6-eval-data": [
                   "ru/heldout-ru.txt", "en/heldout-en.txt",
                   "ru/attribution.tsv", "en/attribution.tsv",
-                  "ru/meta.json", "en/meta.json"
+                  "ru/meta.json", "en/meta.json",
+                  "ru/eval-report.txt", "en/eval-report.txt"
                 ]
               }
             }' > build/q6/manifest.json
@@ -402,6 +484,8 @@ jobs:
             build/q6/ru/heldout-ru.txt
             build/q6/en/heldout-en.txt
             build/q6/ru/attribution.tsv
+            build/q6/ru/eval-report.txt
             build/q6/en/attribution.tsv
+            build/q6/en/eval-report.txt
             build/q6/ru/meta.json
             build/q6/en/meta.json

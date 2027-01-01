@@ -37,6 +37,7 @@ pub struct Dict {
     pub by_len: Vec<Vec<u64>>
     pub spellings: Map<str, str>
     pub index: WordIndex
+    yo_aliases: Map<str, u64>
     pub user_ids: Vec<u64>
     pub user_base: Map<str, u64>
     pub alpha_map: Map<u32, u32>
@@ -98,6 +99,7 @@ pub fn new_with_alphabet(lang: kb.lang.Lang, alphabet: str) -> Dict {
         by_len: [],
         spellings: Map.new(),
         index: WordIndex { slots: [], count: 0, filled: 0 },
+        yo_aliases: Map.new(),
         user_ids: [],
         user_base: Map.new(),
         alpha_map: alpha_map,
@@ -179,22 +181,86 @@ pub fn Dict.spelling_of(d: Dict, lower: str) -> Option<str> {
     }
 }
 
+/// Fold Russian `ё` to `е` for lookup aliases. Other scripts pass through.
+fn fold_yo_e(s: str) -> str {
+    let changed = false
+    for c in s.chars() {
+        if c == 0x451u32 {
+            changed = true
+            break
+        }
+    }
+    if !changed {
+        return s.clone()
+    }
+    let out = ""
+    for c in s.chars() {
+        if c == 0x451u32 {
+            std.text.push_scalar(mut out, 0x435u32)
+        } else {
+            std.text.push_scalar(mut out, c)
+        }
+    }
+    out
+}
+
+fn alias_target(d: Dict, key: str) -> i64 {
+    match d.yo_aliases.lookup(key) {
+        .Some(id) => {
+            let i = id
+            if i < d.entries.len() && (d.entries[i].count > 0 || d.entries[i].user) {
+                i.to_i64()
+            } else {
+                -1
+            }
+        }
+        .None => -1,
+    }
+}
+
+/// Russian dictionary membership folds `ё` and `е` through a deterministic
+/// alias table built from the loaded entries. Exact keys win, then alias keys
+/// from `ё` entries, then folded queries so e-spelled input is known without
+/// duplicating entries or candidates.
+fn lookup_id(d: Dict, word: str) -> i64 {
+    let exact = word_index_find(d.index, d.entries, word)
+    if exact >= 0 {
+        return exact
+    }
+    if d.lang != .Ru {
+        return -1
+    }
+    let alias = alias_target(d, word)
+    if alias >= 0 {
+        return alias
+    }
+    let folded = fold_yo_e(word)
+    if folded != word {
+        let folded_exact = word_index_find(d.index, d.entries, folded.clone())
+        if folded_exact >= 0 {
+            return folded_exact
+        }
+        return alias_target(d, folded)
+    }
+    -1
+}
+
 pub fn Dict.lookup(d: Dict, word: str) -> Option<u64> {
-    let id = word_index_find(d.index, d.entries, word)
+    let id = lookup_id(d, word)
     if id >= 0 { .Some(id.to_u64()) } else { .None }
 }
 
 pub fn Dict.word_count(d: Dict, word: str) -> u64 {
-    let id = word_index_find(d.index, d.entries, word)
+    let id = lookup_id(d, word)
     if id >= 0 { d.entries[id.to_u64()].count } else { 0 }
 }
 
 pub fn Dict.contains(d: Dict, word: str) -> bool {
-    word_index_find(d.index, d.entries, word) >= 0
+    lookup_id(d, word) >= 0
 }
 
 pub fn Dict.is_common(d: Dict, word: str) -> bool {
-    let id = word_index_find(d.index, d.entries, word)
+    let id = lookup_id(d, word)
     id >= 0 && !d.entries[id.to_u64()].rare
 }
 

@@ -1,0 +1,92 @@
+namespace kb.eval
+
+// Deterministic Q6 evaluation tests over synthetic BKLM models.
+
+fn q6_eval_cfg() -> kb.context_lm.GenerateConfig {
+    let cfg = kb.context_lm.default_config("en")
+    cfg.vocab_size = 16
+    cfg.top_k_bigram = 4
+    cfg.top_k_trigram = 4
+    cfg.max_vocab_candidates = 0
+    cfg.max_bigram_entries = 0
+    cfg.max_trigram_entries = 0
+    cfg
+}
+
+fn q6_eval_runtime() -> Option<kb.context_lm.RuntimeModel> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let cfg = q6_eval_cfg()
+    let _ = kb.context_lm.generate_file("/q6_eval.txt", "/q6_eval.bin", cfg)?
+    let outcome = kb.context_lm.load_bytes_checked(std.sys.Fs.read("/q6_eval.bin")?, "en")
+    outcome.model
+}
+
+test "q6 eval corpus metrics are deterministic and bounded" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text("/q6_eval.txt", "red apple pie\nred apple\nred car\nblue car\nblue apple\n")?
+        let maybe = q6_eval_runtime()?
+        let rm = match maybe {
+            .Some(v) => v,
+            .None => { assert false; return }
+        }
+        let text = "red apple pie\nred car\n\n"
+        let a = evaluate_q6_corpus(rm, "en", text.clone(), 1, 3, 0)
+        let b = evaluate_q6_corpus(rm, "en", text, 1, 3, 0)
+        assert a.lines_scanned == 2 && a.lines_evaluated == 2
+        assert a.metrics.tokens == 5 && b.metrics.tokens == 5
+        assert a.metrics.in_vocab == 5 && b.metrics.in_vocab == 5
+        assert a.metrics.top1 == b.metrics.top1 && a.metrics.top1 > 0
+        assert a.metrics.top5 == b.metrics.top5
+        assert a.metrics.coverage == b.metrics.coverage
+        assert a.metrics.top1 <= a.metrics.coverage && a.metrics.coverage <= a.metrics.tokens
+        assert a.metrics.mrr_sum == b.metrics.mrr_sum
+        assert q6_metrics_mrr(a.metrics) > 0.0 && q6_metrics_mrr(a.metrics) <= 1.0
+        assert a.metrics.nll_bits == b.metrics.nll_bits && a.metrics.nll_bits > 0.0
+        assert q6_metrics_ppl(a.metrics) > 1.0
+
+        let sampled = evaluate_q6_corpus(rm, "en", "red apple pie\nred car\n", 2, 3, 0)
+        assert sampled.lines_scanned == 2 && sampled.lines_evaluated == 1
+        assert sampled.metrics.tokens == 3
+
+        let capped = evaluate_q6_corpus(rm, "en", "red apple pie\nred car\n", 1, 3, 2)
+        assert capped.lines_evaluated == 1 && capped.metrics.tokens == 3
+
+        let oov = evaluate_q6_corpus(rm, "en", "red zzz\n", 1, 3, 0)
+        assert oov.metrics.tokens == 2 && oov.metrics.in_vocab == 1
+        assert oov.metrics.nll_bits > 0.0
+    }
+}
+
+test "q6 eval probes and fixed formatting are deterministic" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text("/q6_eval.txt", "red apple pie\nred apple\nred car\nblue car\nblue apple\n")?
+        let maybe = q6_eval_runtime()?
+        let rm = match maybe {
+            .Some(v) => v,
+            .None => { assert false; return }
+        }
+        let probes: Vec<Q6Probe> = []
+        let expected: Vec<str> = []
+        expected.push("apple")
+        expected.push("car")
+        probes.push(Q6Probe { prefix: "red ", expected: expected })
+        let m = evaluate_q6_probes(rm, "en", probes, 3)
+        assert m.tokens == 1 && m.in_vocab == 1
+        assert m.top1 == 1 && m.top5 == 1 && m.coverage == 1
+        assert q6_metrics_mrr(m) > 0.99 && q6_metrics_mrr(m) < 1.01
+        assert q6_probe_rank(["Apple", "car"], ["apple"]) == 1
+        assert q6_probe_rank(["blue", "car"], ["apple", "car"]) == 2
+        assert q6_probe_rank(["blue", "red"], ["apple"]) == 0
+        assert q6_format_fixed(0.5, 4) == "0.5000"
+        assert q6_format_fixed(12.3456, 3) == "12.346"
+        assert q6_format_fixed(0.0, 4) == "0.0000"
+        let ru = q6_probes("ru")
+        let en = q6_probes("en")
+        assert ru.len() == 20 && en.len() == 20
+        for p in ru {
+            assert p.prefix.len() > 0 && p.expected.len() > 0
+        }
+        for p in en {
+            assert p.prefix.len() > 0 && p.expected.len() > 0
+        }
+    }
+}

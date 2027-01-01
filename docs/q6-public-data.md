@@ -173,7 +173,10 @@ Artifacts per run:
   `en/meta.json`, `ru/gen-report.txt`, `en/gen-report.txt`.
 - `q6-eval-data`: `ru/heldout-ru.txt`, `en/heldout-en.txt`,
   `ru/attribution-ru.tsv`, `en/attribution-en.tsv`, `ru/meta.json`,
-  `en/meta.json`. Keep this artifact for later evaluation; do not commit it.
+  `en/meta.json`, `ru/eval-report.txt`, `en/eval-report.txt`. Keep this
+  artifact for later evaluation; do not commit it. The eval reports come from
+  `betterkb eval q6 --corpus <heldout> --sample-mod 20 --limit 10` and also
+  appear in the workflow job summary.
 
 Logs are concise and bounded. Each run logs `source=`, `config=`, per-language
 `prepared <lang>:` summaries, `generated <lang>:` byte size/hash/counts, and
