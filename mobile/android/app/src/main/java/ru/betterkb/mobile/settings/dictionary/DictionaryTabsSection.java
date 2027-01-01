@@ -31,7 +31,6 @@ import java.util.List;
 
 import ru.betterkb.mobile.R;
 import ru.betterkb.mobile.settings.core.Screen;
-import ru.betterkb.mobile.settings.ui.DictSwipeLayout;
 import ru.betterkb.mobile.settings.ui.SettingsSection;
 import ru.betterkb.mobile.settings.ui.SettingsUiKit;
 import ru.betterkb.mobile.ui.UiDialogs;
@@ -196,9 +195,9 @@ public final class DictionaryTabsSection extends SettingsSection {
             }
             lower = dictLower;
         }
-        DictionaryModel.filterInto(source, lower, query, list.dictItems);
+        DictionaryModel.filterInto(source, lower, query, dictItems);
         telemetry.timed("dictionary.filter", "tab=" + dictTab
-                + " query_len=" + query.length() + " shown=" + list.dictItems.size()
+                + " query_len=" + query.length() + " shown=" + dictItems.size()
                 + " total=" + source.size() + " lower_cached=" + lowerCached
                 + " scroll_top=" + scrollTop, started);
         dictSizeSignature = dictSourceSignature();
@@ -208,7 +207,7 @@ public final class DictionaryTabsSection extends SettingsSection {
             list.dictHeaderView.setText(query.isEmpty()
                     ? getString(headerRes, source.size())
                     : getString(R.string.variant_final_dict_filtered_header,
-                    list.dictItems.size(), source.size()));
+                    dictItems.size(), source.size()));
         }
         if (list.dictForgetAllButton != null) {
             list.dictForgetAllButton.setVisibility(dictTab == 2 && !source.isEmpty()
@@ -216,7 +215,7 @@ public final class DictionaryTabsSection extends SettingsSection {
         }
         if (list.dictRecycler != null && scrollTop) list.dictRecycler.scrollToPosition(0);
         if (list.dictEmptyContainer != null) {
-            boolean empty = list.dictItems.isEmpty();
+            boolean empty = dictItems.isEmpty();
             list.dictEmptyContainer.setVisibility(empty ? View.VISIBLE : View.GONE);
             if (empty) {
                 list.dictEmptyText.setText(query.isEmpty() ? getString(emptyRes)

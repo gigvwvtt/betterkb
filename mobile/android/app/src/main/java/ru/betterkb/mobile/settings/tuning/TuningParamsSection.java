@@ -401,6 +401,19 @@ public final class TuningParamsSection extends SettingsSection {
         addCard(content, card, 10f);
     }
 
+    boolean applyTuningValue(String key, double value) {
+        boolean ok = engine.setTuningValue(key, value);
+        if (!ok) {
+            trace("tuning.set.failed", "key=" + key + " value=" + formatLogValue(value));
+            toast(getString(R.string.variant_final_param_sheet_failed, key));
+            return false;
+        }
+        engine.flushState();
+        trace("tuning.set", "key=" + key + " value=" + formatLogValue(value));
+        notifyService();
+        return true;
+    }
+
     void addParamGroup(LinearLayout parent, String subgroup, int titleRes,
             List<TuningParam> catalog) {
         List<TuningParam> params = new ArrayList<>();

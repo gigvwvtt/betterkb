@@ -13,6 +13,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -21,6 +22,7 @@ import android.widget.TextView;
 import androidx.core.widget.NestedScrollView;
 
 import com.google.android.material.appbar.MaterialToolbar;
+import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.textfield.TextInputLayout;
 
@@ -33,7 +35,7 @@ import ru.betterkb.mobile.settings.HapticSettings;
 import ru.betterkb.mobile.settings.QuickActionsPrefs;
 import ru.betterkb.mobile.settings.core.Screen;
 import ru.betterkb.mobile.settings.ui.MiniKeyboardPreview;
-import ru.betterkb.mobile.settings.ui.SettingsPalette;
+import ru.betterkb.mobile.settings.theme.SettingsPalette;
 import ru.betterkb.mobile.settings.ui.SettingsSection;
 import ru.betterkb.mobile.settings.ui.SettingsUiKit;
 import ru.betterkb.mobile.theme.ThemeResolver;

@@ -23,7 +23,7 @@ import ru.betterkb.mobile.settings.HapticSettings;
 import ru.betterkb.mobile.settings.QuickActionsPrefs;
 import ru.betterkb.mobile.settings.core.Screen;
 import ru.betterkb.mobile.settings.ui.MiniKeyboardPreview;
-import ru.betterkb.mobile.settings.ui.SettingsPalette;
+import ru.betterkb.mobile.settings.theme.SettingsPalette;
 import ru.betterkb.mobile.settings.ui.SettingsSection;
 import ru.betterkb.mobile.settings.ui.SettingsUiKit;
 import ru.betterkb.mobile.theme.ThemeResolver;
@@ -36,7 +36,7 @@ public final class HomeTilesSection extends SettingsSection {
         super(owner);
     }
 
-    private void addPrimaryTiles(LinearLayout parent) {
+    void addPrimaryTiles(LinearLayout parent) {
         Engine.Theme theme = engine.theme();
         boolean dark = palette.dark;
         int lookSeed = palette.teal;

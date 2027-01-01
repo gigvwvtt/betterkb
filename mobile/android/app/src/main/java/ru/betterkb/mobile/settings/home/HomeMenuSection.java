@@ -23,7 +23,7 @@ import ru.betterkb.mobile.settings.HapticSettings;
 import ru.betterkb.mobile.settings.QuickActionsPrefs;
 import ru.betterkb.mobile.settings.core.Screen;
 import ru.betterkb.mobile.settings.ui.MiniKeyboardPreview;
-import ru.betterkb.mobile.settings.ui.SettingsPalette;
+import ru.betterkb.mobile.settings.theme.SettingsPalette;
 import ru.betterkb.mobile.settings.ui.SettingsSection;
 import ru.betterkb.mobile.settings.ui.SettingsUiKit;
 import ru.betterkb.mobile.theme.ThemeResolver;
@@ -36,7 +36,7 @@ public final class HomeMenuSection extends SettingsSection {
         super(owner);
     }
 
-    private void addSecondaryMenu(LinearLayout parent) {
+    void addSecondaryMenu(LinearLayout parent) {
         LinearLayout section = ui.row();
         section.setGravity(Gravity.CENTER_VERTICAL);
         section.addView(ui.label(getString(R.string.variant_final_home_section_what), 11.5f,

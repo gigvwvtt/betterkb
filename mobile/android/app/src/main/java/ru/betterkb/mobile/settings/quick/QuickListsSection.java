@@ -34,14 +34,14 @@ public final class QuickListsSection extends SettingsSection {
     TextView quickCountView;
     final List<FrameLayout> quickPlacementChips = new ArrayList<>();
     final List<ImageView> quickPlacementIcons = new ArrayList<>();
-    private QuickDragSection drag;
+    private QuickDragSection dragSection;
 
     public QuickListsSection(ru.betterkb.mobile.settings.ui.SettingsFeature owner) {
         super(owner);
     }
 
     void setDrag(QuickDragSection drag) {
-        this.drag = drag;
+        this.dragSection = drag;
     }
 
     public void resetQuickState() {
@@ -94,7 +94,7 @@ public final class QuickListsSection extends SettingsSection {
         rebuildQuickHidden();
         rebuildQuickActive();
 
-        drag.buildDropZone(page);
+        dragSection.buildDropZone(page);
         return page;
     }
 
@@ -218,23 +218,23 @@ public final class QuickListsSection extends SettingsSection {
                 if (kind == MotionEvent.ACTION_DOWN) {
                     ViewParent parent = v.getParent();
                     if (parent != null) parent.requestDisallowInterceptTouchEvent(true);
-                    drag.beginQuickDrag(card, action, index, event.getRawY());
+                    dragSection.beginQuickDrag(card, action, index, event.getRawY());
                     return true;
                 }
                 if (kind == MotionEvent.ACTION_MOVE) {
-                    drag.updateQuickDrag(event.getRawY());
+                    dragSection.updateQuickDrag(event.getRawY());
                     return true;
                 }
                 if (kind == MotionEvent.ACTION_UP) {
                     ViewParent parent = v.getParent();
                     if (parent != null) parent.requestDisallowInterceptTouchEvent(false);
-                    drag.finishQuickDrag(event.getRawY(), true);
+                    dragSection.finishQuickDrag(event.getRawY(), true);
                     return true;
                 }
                 if (kind == MotionEvent.ACTION_CANCEL) {
                     ViewParent parent = v.getParent();
                     if (parent != null) parent.requestDisallowInterceptTouchEvent(false);
-                    drag.finishQuickDrag(event.getRawY(), false);
+                    dragSection.finishQuickDrag(event.getRawY(), false);
                     return true;
                 }
                 return false;

@@ -31,7 +31,6 @@ import java.util.List;
 
 import ru.betterkb.mobile.R;
 import ru.betterkb.mobile.settings.core.Screen;
-import ru.betterkb.mobile.settings.ui.DictSwipeLayout;
 import ru.betterkb.mobile.settings.ui.SettingsSection;
 import ru.betterkb.mobile.settings.ui.SettingsUiKit;
 import ru.betterkb.mobile.ui.UiDialogs;
@@ -89,7 +88,7 @@ public final class DictionaryListSection extends SettingsSection {
         LinearLayout page = newPage();
         MaterialToolbar bar = ui.toolbar(getString(R.string.variant_final_dictionary_title),
                 null, true, v -> goBack());
-        toolbar = bar;
+        setToolbar(bar);
         page.addView(bar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(64f)));
 

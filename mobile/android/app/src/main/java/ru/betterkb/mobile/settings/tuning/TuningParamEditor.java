@@ -50,7 +50,7 @@ public final class TuningParamEditor extends SettingsSection {
     }
 
     void showParamEditor(TuningParam param) {
-        double initial = tuningValueOr(param.key, param.defaultValue);
+        double initial = params.tuningValueOr(param.key, param.defaultValue);
         trace("tuning.editor.open", "key=" + param.key);
         BottomSheetDialog dialog = new BottomSheetDialog(ctx);
         setActiveSheet(dialog);
