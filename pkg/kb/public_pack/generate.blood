@@ -1,9 +1,9 @@
 namespace kb.public_pack
 
-/// Blood-native generator for the strict-permissive public data pack.
-/// Parsing, filtering, sorting, rendering, hashing and manifest building all
-/// live here. Only fetching/decompressing pinned inputs uses thin shell.
-/// Inputs are plain files in --sources-dir (see docs/public-data-pack.md).
+// Blood-native generator for the strict-permissive public data pack.
+// Parsing, filtering, sorting, rendering, hashing and manifest building all
+// live here. Only fetching/decompressing pinned inputs uses thin shell.
+// Inputs are plain files in --sources-dir (see docs/public-data-pack.md).
 
 pub struct InputSpec {
     pub file: str

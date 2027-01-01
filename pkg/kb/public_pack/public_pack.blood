@@ -1,7 +1,7 @@
 namespace kb.public_pack
 
-/// Strict-permissive public data pack validation and provenance logic.
-/// JSON parsing uses std.json; hashing uses std.crypto.Sha256.
+// Strict-permissive public data pack validation and provenance logic.
+// JSON parsing uses std.json; hashing uses std.crypto.Sha256.
 
 pub const PACK_NAME: str = "betterkb-public-data"
 pub const PACK_VERSION: u64 = 1

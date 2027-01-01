@@ -1,8 +1,8 @@
 namespace kb.public_pack
 
-/// Authored clean-room tables for the public data pack (MIT).
+// Authored clean-room tables for the public data pack (MIT).
 
-pub const AUTHORED_EMOJI_RULES_TSV: str = r#exact	авто	🚗
+pub const AUTHORED_EMOJI_RULES_TSV: str = r#"exact	авто	🚗
 exact	автобус	🚌
 exact	акула	🦈
 exact	бабочка	🦋
@@ -231,7 +231,7 @@ stem	ед	🍽️
 stem	уч	📚
 "#
 
-pub const AUTHORED_EXTENSIONS_TSV: str = r#extension_key_numbers	Numbers row	Show a number row above the letters	numbers	#2A9D8F	1	1	0	0
+pub const AUTHORED_EXTENSIONS_TSV: str = r#"extension_key_numbers	Numbers row	Show a number row above the letters	numbers	#2A9D8F	1	1	0	0
 extension_key_hotkeys	Hotkeys	Quick actions for clipboard and editing	hotkeys	#E9C46A	1	1	0	1
 extension_key_shortcuts	Shortcuts	Open app shortcuts while typing	shortcuts	#4FA3C7	0	1	0	1
 extension_key_editor	Editor	Cursor movement and selection controls	editor	#7FB069	1	1	0	0
@@ -239,7 +239,7 @@ extension_key_launcher	Launcher	Launch apps without leaving the keyboard	launche
 extension_key_highlights	Highlights	Optional extra styling controls	highlights	#D96C6C	0	1	0	0
 "#
 
-pub const AUTHORED_JUNK_TXT: str = r## Authored clean-room junk tokens for the public Russian pack (MIT).
+pub const AUTHORED_JUNK_TXT: str = r#"# Authored clean-room junk tokens for the public Russian pack (MIT).
 # One token per line; engine removes them from dictionary candidates at start.
 ффф
 ыыы
@@ -250,7 +250,7 @@ pub const AUTHORED_JUNK_TXT: str = r## Authored clean-room junk tokens for the p
 ююю
 "#
 
-pub const AUTHORED_LANGUAGES_TSV: str = r## betterkb public language registry (authored, MIT).
+pub const AUTHORED_LANGUAGES_TSV: str = r#"# betterkb public language registry (authored, MIT).
 # Columns: tag<TAB>code<TAB>name<TAB>alphabet<TAB>rows<TAB>rtl<TAB>dict<TAB>source
 # dict '-' means no public frequency list is bundled yet.
 en-US	en	English (United States)	qwertyuiopasdfghjklzxcvbnm	qwertyuiop/asdfghjkl/zxcvbnm	0	en_frequency.txt	public
@@ -304,7 +304,7 @@ uk-UA	uk	Ukrainian	йцукенгшщзхїфівапролджєячсмить�
 vi-VN	vi	Vietnamese	*	qwertyuiop/asdfghjkl/zxcvbnm	0	-	public
 "#
 
-pub const AUTHORED_LANG_PACKS_TXT: str = r#en-US
+pub const AUTHORED_LANG_PACKS_TXT: str = r#"en-US
 ru-RU
 ar-AR
 bg-BG
@@ -355,7 +355,7 @@ uk-UA
 vi-VN
 "#
 
-pub const AUTHORED_NOTICE_TXT: str = r#betterkb public data pack notices
+pub const AUTHORED_NOTICE_TXT: str = r#"betterkb public data pack notices
 
 This pack contains strict-permissive data only. Provenance, source
 hashes, file hashes and license mappings are in manifest.json and
