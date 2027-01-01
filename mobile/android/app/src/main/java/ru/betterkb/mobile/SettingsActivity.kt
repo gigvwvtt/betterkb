@@ -59,6 +59,7 @@ import ru.betterkb.mobile.settings.shell.PrecisionRoute
 import ru.betterkb.mobile.settings.shell.PreviewRoute
 import ru.betterkb.mobile.settings.shell.QuickRoute
 import ru.betterkb.mobile.settings.shell.SettingsShellViewModel
+import ru.betterkb.mobile.settings.shell.SettingsShellViewModelFactory
 import ru.betterkb.mobile.settings.shell.SoundRoute
 import ru.betterkb.mobile.settings.shell.TypingRoute
 import ru.betterkb.mobile.ui.UiDialogs
@@ -66,7 +67,10 @@ import ru.betterkb.mobile.ui.UiDialogs
 /** Single Compose settings entry backed by feature state holders. */
 class SettingsActivity : ComponentActivity() {
     private val viewModel: SettingsShellViewModel by lazy {
-        ViewModelProvider(this)[SettingsShellViewModel::class.java]
+        val factory = SettingsShellViewModelFactory {
+            ru.betterkb.mobile.settings.shell.SettingsContainer.create(application)
+        }
+        ViewModelProvider(this, factory)[SettingsShellViewModel::class.java]
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

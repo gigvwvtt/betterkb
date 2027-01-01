@@ -1,9 +1,7 @@
 package ru.betterkb.mobile.settings.appearance
 
-import android.content.Context
 import ru.betterkb.mobile.engine.Engine
 import ru.betterkb.mobile.settings.core.EngineSession
-import ru.betterkb.mobile.theme.ThemeResolver
 
 data class ThemeSnapshot(
     val active: ThemeSpec,
@@ -13,6 +11,10 @@ data class ThemeSnapshot(
 )
 
 data class ThemeIdentity(val key: String, val name: String)
+
+fun interface NightModeProvider {
+    fun isNightMode(): Boolean
+}
 
 /** Engine boundary for themes, palette snapshot and theme selection. */
 interface ThemeGateway {
@@ -26,20 +28,20 @@ interface ThemeGateway {
 
 class EngineThemeGateway(
     private val session: EngineSession,
-    private val context: Context
+    private val nightMode: NightModeProvider
 ) : ThemeGateway {
     override fun snapshot(): ThemeSnapshot? {
         val engine = session.engine() ?: return null
         val active = themeSpec(engine.theme())
         val choices = ArrayList<ThemeChoiceUi>()
         val raw = engine.themes()
-        val hasSystem = raw.any { ThemeResolver.isSystem(it.key) }
+        val hasSystem = raw.any { ru.betterkb.mobile.theme.ThemeResolver.isSystem(it.key) }
         if (!hasSystem) {
-            choices.add(ThemeChoiceUi(ThemeResolver.SYSTEM_KEY, true, active))
+            choices.add(ThemeChoiceUi(ru.betterkb.mobile.theme.ThemeResolver.SYSTEM_KEY, true, active))
         }
         for (theme in raw) {
             val spec = themeSpec(theme)
-            val system = ThemeResolver.isSystem(theme.key)
+            val system = ru.betterkb.mobile.theme.ThemeResolver.isSystem(theme.key)
             choices.add(ThemeChoiceUi(theme.key, system, if (system) active else spec))
         }
         if (choices.isEmpty()) {
@@ -58,8 +60,7 @@ class EngineThemeGateway(
         return engine.themes().map { ThemeIdentity(it.key ?: "", it.name ?: "") }
     }
 
-    override fun isNightMode(): Boolean =
-        ThemeResolver.isNightMode(context.resources.configuration.uiMode)
+    override fun isNightMode(): Boolean = nightMode.isNightMode()
 
     override fun setTheme(key: String): Boolean =
         session.engine()?.setTheme(key) ?: false
