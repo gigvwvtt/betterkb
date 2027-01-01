@@ -240,20 +240,27 @@ Event counts are also recorded automatically as `context_lm.q6.load`,
   language pack is 2 to 6 MB before external compression. The committed RU
   (BKLM v2) and EN (BKLM v1) models are 6,047,208 and 4,459,791 bytes; see
   [q6-public-data.md](q6-public-data.md) for hashes and counts.
-- In-memory storage is the decoded vocabulary, unigram table, bigram rows and
-  trigram rows plus one `Vec<u32>` of at most 16 top-unigram ids. The model is
-  held only for languages loaded through `ensure_q6`; `trim_memory` releases
-  the inactive language.
+- In-memory storage is the decoded vocabulary, unigram table, flattened bigram
+  and trigram rows, and one `Vec<u32>` of at most 16 top-unigram ids. Each
+  table is compressed sparse row storage: sorted row contexts, one offset per
+  row plus a final end offset, row backoffs for trigrams, and flat
+  `words: Vec<u32>` and `costs: Vec<u16>` continuation arrays. Decoding fills
+  those arrays directly, so a model with 561k continuation rows allocates one
+  buffer per table array instead of one heap `Vec` per row. The binary format
+  is unchanged. The model is held only for languages loaded through
+  `ensure_q6`; `trim_memory` releases the inactive language.
 - No file I/O runs on the per-key or per-candidate hot path. Scoring does one
   context tokenization per refresh, one binary search per layer and a bounded
   scan of the top-K row entries (rows are capped at 64 continuations by the
   format generator). The model suggestion gather is capped to twice `SHOWN`
-  candidates plus the top-unigram list.
+  candidates plus the top-unigram list. Scoring a candidate does not allocate.
 - With no Q6 files, `load_lazy` does no Q6 I/O; the only added hot-path work is
   the disabled-check and a null option test. With files present, loading cost
   and merge cost are measured through the existing CI benchmark workflows
   (`bench.yml`) and the `context_lm.load_ns` and `context_lm.score_ns` metrics.
-  Numbers reported for a change come from CI runs, not local measurements.
+  The `q6_load_ru` and `q6_load_en` bench scenarios also report heap
+  allocation counts, heap bytes and RSS after load. Numbers reported for a
+  change come from CI runs, not local measurements.
 
 ## Deferred work
 

@@ -51,6 +51,7 @@ python3 tools/bench_engine.py ./build/betterkb --repeats 7 \
 | `nextword_predict_ru` | `NextWords.predict` для `я ` | 30 |
 | `nextword_model_next` | `NextModel.next` для `я ` | 100 |
 | `nextword_load_ru` | загрузка минимальной русской next-word модели из `fixtures/mini/` | 1 |
+| `q6_load_ru`, `q6_load_en` | загрузка публичной Q6 модели из каталога данных (`BETTERKB_DATA`), с отчётом `heap_allocs`, `heap_bytes` и `rss_bytes` | по 1 |
 | `emoji_search` | поиск эмодзи по `heart`, лимит 20 | 100 |
 | `emoji_load_index` | разбор `emoji_keywords.tsv` | 3 |
 | `dictionary_load_ru`, `dictionary_load_en` | загрузка частотных словарей | по 1 |
@@ -128,6 +129,9 @@ Golden fixtures проверяются read-only в `blood test` и CI; обно
   по таблицам прошлых недель.
 
 Харнесс печатает `median`, `p95`, `min`, `max` и хранит сырые повторы в JSON.
+Для сценариев загрузки Q6 (`q6_load_ru`, `q6_load_en`) строки `betterkb bench`
+дополнительно содержат счётчики `allocs`, `heap_bytes` и `rss_bytes`; харнесс
+пишет их медианы в поле `memory` сценария и отдельную таблицу в выводе.
 Обычный CI запускает только `--self-test`; manual dispatch запускает
 report-only `bench_gate.py` и публикует артефакт `betterkb-bench-gate`.
 

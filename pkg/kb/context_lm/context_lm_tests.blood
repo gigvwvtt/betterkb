@@ -33,15 +33,20 @@ fn tiny_model() -> BkLmModel {
         flags: TOKEN_FLAG_CAPITALIZED | TOKEN_FLAG_YO,
     })
     unigrams.push(UnigramEntry { cost_q16: 2048u16, backoff_q8: 255u8, flags: 0u8 })
-    let entries: Vec<Cont> = []
-    entries.push(Cont { word: 4u32, cost_q16: 512u16 })
-    let brows: Vec<BigramRow> = []
-    brows.push(BigramRow { context: 3u32, entries: entries })
-    let tentries: Vec<Cont> = []
-    tentries.push(Cont { word: 4u32, cost_q16: 256u16 })
-    let trows: Vec<TrigramRow> = []
     let tri_key: u64 = (3u64 << 32) | 4u64
-    trows.push(TrigramRow { context: tri_key, backoff_q8: 200u8, entries: tentries })
+    let brows = BigramRows {
+        contexts: [3u32],
+        offsets: [0u32, 1u32],
+        words: [4u32],
+        costs: [512u16],
+    }
+    let trows = TrigramRows {
+        contexts: [tri_key],
+        backoffs: [200u8],
+        offsets: [0u32, 1u32],
+        words: [4u32],
+        costs: [256u16],
+    }
     BkLmModel {
         flags: FLAGS_V1,
         meta: meta,
@@ -66,28 +71,19 @@ fn tiny_model_v2() -> BkLmModel {
         UnigramEntry { cost_q16: 4096u16, backoff_q8: 255u8, flags: TOKEN_FLAG_YO },
         UnigramEntry { cost_q16: 8192u16, backoff_q8: 255u8, flags: TOKEN_FLAG_CAPITALIZED | TOKEN_FLAG_YO },
     ]
-    let e0: Vec<Cont> = [Cont { word: 3u32, cost_q16: 1024u16 }]
-    let e3: Vec<Cont> = [
-        Cont { word: 4u32, cost_q16: 512u16 },
-        Cont { word: 5u32, cost_q16: 2048u16 },
-    ]
-    let e4: Vec<Cont> = [Cont { word: 5u32, cost_q16: 256u16 }]
-    let bigram_rows: Vec<BigramRow> = [
-        BigramRow { context: 0u32, entries: e0 },
-        BigramRow { context: 3u32, entries: e3 },
-        BigramRow { context: 4u32, entries: e4 },
-    ]
-    let t0: Vec<Cont> = [Cont { word: 5u32, cost_q16: 512u16 }]
-    let t1: Vec<Cont> = [
-        Cont { word: 3u32, cost_q16: 256u16 },
-        Cont { word: 4u32, cost_q16: 1024u16 },
-    ]
-    let t2: Vec<Cont> = [Cont { word: 4u32, cost_q16: 2048u16 }]
-    let trigram_rows: Vec<TrigramRow> = [
-        TrigramRow { context: (3u64 << 32) | 4u64, backoff_q8: 200u8, entries: t0 },
-        TrigramRow { context: (3u64 << 32) | 5u64, backoff_q8: 180u8, entries: t1 },
-        TrigramRow { context: (4u64 << 32) | 3u64, backoff_q8: 160u8, entries: t2 },
-    ]
+    let bigram_rows = BigramRows {
+        contexts: [0u32, 3u32, 4u32],
+        offsets: [0u32, 1u32, 3u32, 4u32],
+        words: [3u32, 4u32, 5u32, 5u32],
+        costs: [1024u16, 512u16, 2048u16, 256u16],
+    }
+    let trigram_rows = TrigramRows {
+        contexts: [(3u64 << 32) | 4u64, (3u64 << 32) | 5u64, (4u64 << 32) | 3u64],
+        backoffs: [200u8, 180u8, 160u8],
+        offsets: [0u32, 1u32, 3u32, 4u32],
+        words: [5u32, 3u32, 4u32, 4u32],
+        costs: [512u16, 256u16, 1024u16, 2048u16],
+    }
     BkLmModel {
         flags: FLAGS_V1,
         meta: meta,
@@ -95,6 +91,26 @@ fn tiny_model_v2() -> BkLmModel {
         unigrams: unigrams,
         bigram_rows: bigram_rows,
         trigram_rows: trigram_rows,
+    }
+}
+
+fn empty_rows_model() -> BkLmModel {
+    let meta: Vec<MetaEntry> = []
+    meta.push(MetaEntry { key: "format", value: "BKLM1" })
+    meta.push(MetaEntry { key: "lang", value: "en" })
+    let words: Vec<str> = ["<s>", "</s>", "<unk>"]
+    let unigrams: Vec<UnigramEntry> = [
+        UnigramEntry { cost_q16: 1024u16, backoff_q8: 255u8, flags: 0u8 },
+        UnigramEntry { cost_q16: 1024u16, backoff_q8: 255u8, flags: 0u8 },
+        UnigramEntry { cost_q16: 2048u16, backoff_q8: 255u8, flags: 0u8 },
+    ]
+    BkLmModel {
+        flags: FLAGS_V1,
+        meta: meta,
+        words: words,
+        unigrams: unigrams,
+        bigram_rows: new_bigram_rows(),
+        trigram_rows: new_trigram_rows(),
     }
 }
 
@@ -191,12 +207,17 @@ test "bkml binary roundtrips and is canonical" {
     assert decoded.unigrams[3].backoff_q8 == 128u8
     assert decoded.unigrams[3].flags == (TOKEN_FLAG_CAPITALIZED | TOKEN_FLAG_YO)
     assert decoded.bigram_rows.len() == 1
-    assert decoded.bigram_rows[0].context == 3u32
-    assert decoded.bigram_rows[0].entries.len() == 1
-    assert decoded.bigram_rows[0].entries[0].word == 4u32
+    assert decoded.bigram_rows.contexts[0] == 3u32
+    assert decoded.bigram_rows.row_len(0) == 1
+    assert decoded.bigram_rows.offsets[1] == 1u32
+    assert decoded.bigram_rows.words[0] == 4u32
+    assert decoded.bigram_rows.costs[0] == 512u16
     assert decoded.trigram_rows.len() == 1
-    assert decoded.trigram_rows[0].context == ((3u64 << 32) | 4u64)
-    assert decoded.trigram_rows[0].backoff_q8 == 200u8
+    assert decoded.trigram_rows.contexts[0] == ((3u64 << 32) | 4u64)
+    assert decoded.trigram_rows.backoffs[0] == 200u8
+    assert decoded.trigram_rows.row_len(0) == 1
+    assert decoded.trigram_rows.words[0] == 4u32
+    assert decoded.trigram_rows.costs[0] == 256u16
     assert meta_value(decoded, "format") is .Some("BKLM1")
     assert word_id(decoded, "a") is .Some(3u32)
     assert word_id(decoded, "<s>") is .Some(0u32)
@@ -239,25 +260,29 @@ test "bkml v2 roundtrips packed sections and keeps deterministic bytes" {
     assert decoded.unigrams[5].cost_q16 == 8192u16
     assert decoded.unigrams[5].flags == (TOKEN_FLAG_CAPITALIZED | TOKEN_FLAG_YO)
     assert decoded.bigram_rows.len() == 3
-    assert decoded.bigram_rows[0].context == 0u32
-    assert decoded.bigram_rows[1].context == 3u32
-    assert decoded.bigram_rows[1].entries.len() == 2
-    assert decoded.bigram_rows[1].entries[0].word == 4u32
-    assert decoded.bigram_rows[1].entries[0].cost_q16 == 512u16
-    assert decoded.bigram_rows[1].entries[1].word == 5u32
-    assert decoded.bigram_rows[1].entries[1].cost_q16 == 2048u16
-    assert decoded.bigram_rows[2].context == 4u32
+    assert decoded.bigram_rows.contexts[0] == 0u32
+    assert decoded.bigram_rows.contexts[1] == 3u32
+    assert decoded.bigram_rows.row_len(1) == 2
+    assert decoded.bigram_rows.words[1] == 4u32
+    assert decoded.bigram_rows.costs[1] == 512u16
+    assert decoded.bigram_rows.words[2] == 5u32
+    assert decoded.bigram_rows.costs[2] == 2048u16
+    assert decoded.bigram_rows.contexts[2] == 4u32
+    assert decoded.bigram_rows.offsets.len() == 4
+    assert decoded.bigram_rows.offsets[0] == 0u32
+    assert decoded.bigram_rows.offsets[3] == 4u32
     assert decoded.trigram_rows.len() == 3
-    assert decoded.trigram_rows[0].context == ((3u64 << 32) | 4u64)
-    assert decoded.trigram_rows[0].backoff_q8 == 200u8
-    assert decoded.trigram_rows[0].entries[0].cost_q16 == 512u16
-    assert decoded.trigram_rows[1].context == ((3u64 << 32) | 5u64)
-    assert decoded.trigram_rows[1].backoff_q8 == 180u8
-    assert decoded.trigram_rows[1].entries.len() == 2
-    assert decoded.trigram_rows[1].entries[1].cost_q16 == 1024u16
-    assert decoded.trigram_rows[2].context == ((4u64 << 32) | 3u64)
-    assert decoded.trigram_rows[2].backoff_q8 == 160u8
-    assert decoded.trigram_rows[2].entries[0].cost_q16 == 2048u16
+    assert decoded.trigram_rows.contexts[0] == ((3u64 << 32) | 4u64)
+    assert decoded.trigram_rows.backoffs[0] == 200u8
+    assert decoded.trigram_rows.costs[0] == 512u16
+    assert decoded.trigram_rows.contexts[1] == ((3u64 << 32) | 5u64)
+    assert decoded.trigram_rows.backoffs[1] == 180u8
+    assert decoded.trigram_rows.row_len(1) == 2
+    assert decoded.trigram_rows.costs[2] == 1024u16
+    assert decoded.trigram_rows.contexts[2] == ((4u64 << 32) | 3u64)
+    assert decoded.trigram_rows.backoffs[2] == 160u8
+    assert decoded.trigram_rows.costs[3] == 2048u16
+    assert decoded.trigram_rows.offsets.len() == 4
     let again = encode_bytes_v2(decoded)
     assert std.bytes.eq(bytes.view_of(), again.view_of())
 
@@ -275,6 +300,52 @@ test "bkml v2 roundtrips packed sections and keeps deterministic bytes" {
     assert decode_bytes(bad_checksum) is .None
     let truncated = bytes.slice(0, bytes.len() - 1)
     assert decode_bytes(truncated) is .None
+}
+
+fn resign_bytes(bytes: Vec<u8>) -> Vec<u8> {
+    let out = bytes.clone()
+    let raw: [u8] = out.view_of()
+    let checksum = crc32(raw[HEADER_LEN..raw.len()])
+    let raw_mut: [u8] = out.view_of_mut()
+    raw_mut[12] = (checksum & 0xFFu32).to_u8()
+    raw_mut[13] = ((checksum >> 8u32) & 0xFFu32).to_u8()
+    raw_mut[14] = ((checksum >> 16u32) & 0xFFu32).to_u8()
+    raw_mut[15] = ((checksum >> 24u32) & 0xFFu32).to_u8()
+    out
+}
+
+fn corrupt_section_byte(bytes: Vec<u8>, section_index: u64, offset_in_section: u64, value: u8) -> Vec<u8> {
+    let out = bytes.clone()
+    let raw: [u8] = out.view_of()
+    let base = HEADER_LEN + 4u64 + section_index * SECTION_ENTRY_BYTES + 4u64
+    let off = std.bytes.load_u32_le(raw, base).to_u64()
+    let at = HEADER_LEN + off + offset_in_section
+    let raw_mut: [u8] = out.view_of_mut()
+    raw_mut[at] = value
+    resign_bytes(out)
+}
+
+test "malformed CSR row sections with valid checksum are rejected" {
+    let v1 = encode_bytes(tiny_model())
+    let bad_v1_bigram = corrupt_section_byte(v1.clone(), 3u64, 0u64, 0xFFu8)
+    assert decode_bytes(bad_v1_bigram.clone()) is .None
+    assert load_bytes_checked(bad_v1_bigram, "en").status == .Malformed
+    let bad_v1_trigram = corrupt_section_byte(v1.clone(), 4u64, 0u64, 0xFFu8)
+    assert decode_bytes(bad_v1_trigram.clone()) is .None
+    assert load_bytes_checked(bad_v1_trigram, "en").status == .Malformed
+
+    let v2 = encode_bytes_v2(tiny_model_v2())
+    let bad_v2_bigram = corrupt_section_byte(v2.clone(), 3u64, 0u64, 0xFFu8)
+    assert decode_bytes(bad_v2_bigram.clone()) is .None
+    assert load_bytes_checked(bad_v2_bigram, "en").status == .Malformed
+    let bad_v2_trigram = corrupt_section_byte(v2.clone(), 4u64, 0u64, 0xFFu8)
+    assert decode_bytes(bad_v2_trigram.clone()) is .None
+    assert load_bytes_checked(bad_v2_trigram, "en").status == .Malformed
+
+    let empty = encode_bytes(empty_rows_model())
+    let bad_empty = corrupt_section_byte(empty, 3u64, 0u64, 0xFFu8)
+    assert decode_bytes(bad_empty.clone()) is .None
+    assert load_bytes_checked(bad_empty, "en").status == .Malformed
 }
 
 test "malformed truncated checksum directory and ordering cases are rejected" {
@@ -331,8 +402,8 @@ test "malformed truncated checksum directory and ordering cases are rejected" {
         meta: meta,
         words: words,
         unigrams: unigrams,
-        bigram_rows: [],
-        trigram_rows: [],
+        bigram_rows: new_bigram_rows(),
+        trigram_rows: new_trigram_rows(),
     }
     assert decode_bytes(encode_bytes(bad_order)) is .None
 }
@@ -516,9 +587,10 @@ test "generator prunes top-k and vocabulary and backoff falls back" {
         assert meta_value(model, "context_policy") is .Some("bos-eos-unk-v1")
 
         assert model.bigram_rows.len() == 5
-        assert model.bigram_rows[2].context == 4u32
-        assert model.bigram_rows[2].entries.len() == 1
-        assert model.bigram_rows[2].entries[0].word == 5u32
+        assert model.bigram_rows.contexts[2] == 4u32
+        assert model.bigram_rows.row_len(2) == 1
+        let b_row2 = model.bigram_rows.offsets[2].to_u64()
+        assert model.bigram_rows.words[b_row2] == 5u32
         assert model.unigrams[4].backoff_q8 >= 1u8 && model.unigrams[4].backoff_q8 < 255u8
         let p_bc = bigram_probability(model, "b", "c")
         let p_bd = bigram_probability(model, "b", "d")
@@ -527,10 +599,11 @@ test "generator prunes top-k and vocabulary and backoff falls back" {
         assert bigram_probability(model, "<s>", "a") > bigram_probability(model, "<s>", "b")
 
         assert model.trigram_rows.len() >= 1
-        assert model.trigram_rows[0].context == 3u64
-        assert model.trigram_rows[0].entries.len() == 1
-        assert model.trigram_rows[0].entries[0].word == 4u32
-        assert model.trigram_rows[0].backoff_q8 >= 1u8 && model.trigram_rows[0].backoff_q8 < 255u8
+        assert model.trigram_rows.contexts[0] == 3u64
+        assert model.trigram_rows.row_len(0) == 1
+        let t_row0 = model.trigram_rows.offsets[0].to_u64()
+        assert model.trigram_rows.words[t_row0] == 4u32
+        assert model.trigram_rows.backoffs[0] >= 1u8 && model.trigram_rows.backoffs[0] < 255u8
         let p_abc = trigram_probability(model, "a", "b", "c")
         let p_abd = trigram_probability(model, "a", "b", "d")
         assert p_abc > p_abd && p_abd > 0.0

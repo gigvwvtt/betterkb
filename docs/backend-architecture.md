@@ -92,8 +92,10 @@ pkg/kb/
 прунинг, квантизацию и бинарный формат. Runtime загружает `q6_ru.bin` и
 `q6_en.bin` из каталога данных, проверяет заголовок, метаданные и CRC-32 и
 оценивает кандидатов по униграммам, биграммам и триграммам с явным backoff.
-Подробности в [context-lm-format.md](context-lm-format.md) и
-[context-lm-runtime.md](context-lm-runtime.md).
+Продолжения биграмм и триграмм хранятся в памяти как плоские CSR-таблицы
+(контексты, смещения, слова, стоимости) без вложенных `Vec` на строку; формат
+файла не меняется. Подробности в [context-lm-format.md](context-lm-format.md)
+и [context-lm-runtime.md](context-lm-runtime.md).
 
 `kb.keyboard.loading.ensure_q6` загружает модель по требованию и кэширует
 результат на сессию. `load_lazy` не читает Q6 на старте, `load` пытается

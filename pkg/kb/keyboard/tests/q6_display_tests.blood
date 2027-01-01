@@ -32,15 +32,13 @@ fn qd_model(words_in: Vec<str>) -> Option<kb.context_lm.RuntimeModel> {
         unigrams.push(kb.context_lm.UnigramEntry { cost_q16: 2048u16, backoff_q8: 255u8, flags: 0u8 })
         i += 1
     }
-    let bigram_rows: Vec<kb.context_lm.BigramRow> = []
-    let trigram_rows: Vec<kb.context_lm.TrigramRow> = []
     let model = kb.context_lm.BkLmModel {
         flags: kb.context_lm.FLAGS_V1,
         meta: meta,
         words: words,
         unigrams: unigrams,
-        bigram_rows: bigram_rows,
-        trigram_rows: trigram_rows,
+        bigram_rows: kb.context_lm.new_bigram_rows(),
+        trigram_rows: kb.context_lm.new_trigram_rows(),
     }
     kb.context_lm.wrap_model(model, "ru")
 }

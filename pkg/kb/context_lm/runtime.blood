@@ -402,7 +402,7 @@ fn rt_find_bigram_row(m: BkLmModel, ctx: u32) -> i64 {
     let target = ctx.to_u64()
     while lo < hi {
         let mid = lo + (hi - lo) / 2
-        let c = m.bigram_rows[mid].context.to_u64()
+        let c = m.bigram_rows.contexts[mid].to_u64()
         if c < target {
             lo = mid + 1
         } else if c > target {
@@ -419,7 +419,7 @@ fn rt_find_trigram_row(m: BkLmModel, key: u64) -> i64 {
     let hi = m.trigram_rows.len()
     while lo < hi {
         let mid = lo + (hi - lo) / 2
-        let c = m.trigram_rows[mid].context
+        let c = m.trigram_rows.contexts[mid]
         if c < key {
             lo = mid + 1
         } else if c > key {
@@ -427,17 +427,6 @@ fn rt_find_trigram_row(m: BkLmModel, key: u64) -> i64 {
         } else {
             return mid.to_i64()
         }
-    }
-    -1
-}
-
-fn rt_find_cont(entries: [Cont], word: u32) -> i64 {
-    let i: u64 = 0
-    while i < entries.len() {
-        if entries[i].word == word {
-            return i.to_i64()
-        }
-        i += 1
     }
     -1
 }
@@ -483,11 +472,11 @@ pub fn score_ids(m: BkLmModel, prev2: Option<u32>, prev1: Option<u32>, candidate
     let mut_bigram_layer = if p1 > 0.0 { LAYER_UNIGRAM } else { LAYER_NONE }
     if mut_bigram_row && known {
         let ri = brow.to_u64()
-        let ci = rt_find_cont(m.bigram_rows[ri].entries.view_of(), cand_id)
+        let ci = m.bigram_rows.find_entry(ri, cand_id)
         if ci >= 0 {
             mut_bigram_direct = true
             mut_bigram_backoff = 255u8
-            mut_p2 = cost_to_probability(m.bigram_rows[ri].entries[ci.to_u64()].cost_q16)
+            mut_p2 = cost_to_probability(m.bigram_rows.costs[ci.to_u64()])
             mut_bigram_layer = LAYER_BIGRAM
         }
     }
@@ -513,19 +502,19 @@ pub fn score_ids(m: BkLmModel, prev2: Option<u32>, prev1: Option<u32>, candidate
         mut_trigram_row = trow >= 0
         if mut_trigram_row && known {
             let ri = trow.to_u64()
-            let ci = rt_find_cont(m.trigram_rows[ri].entries.view_of(), cand_id)
+            let ci = m.trigram_rows.find_entry(ri, cand_id)
             if ci >= 0 {
                 mut_trigram_direct = true
                 mut_trigram_backoff = 255u8
-                mut_p3 = cost_to_probability(m.trigram_rows[ri].entries[ci.to_u64()].cost_q16)
+                mut_p3 = cost_to_probability(m.trigram_rows.costs[ci.to_u64()])
             } else {
-                let bo2 = m.trigram_rows[ri].backoff_q8
+                let bo2 = m.trigram_rows.backoffs[ri]
                 mut_trigram_backoff = bo2
                 mut_p3 = mut_p2 * (bo2.to_f64() / 255.0)
             }
         } else if mut_trigram_row {
             let ri = trow.to_u64()
-            let bo2 = m.trigram_rows[ri].backoff_q8
+            let bo2 = m.trigram_rows.backoffs[ri]
             mut_trigram_backoff = bo2
             mut_p3 = mut_p2 * (bo2.to_f64() / 255.0)
         }
@@ -606,11 +595,16 @@ pub fn RuntimeModel.suggest_ids(m: RuntimeModel, prev2: Option<u32>, prev1: Opti
         let key = (a.to_u64() << 32) | b.to_u64()
         let trow = rt_find_trigram_row(m.model, key)
         if trow >= 0 {
-            let row = m.model.trigram_rows[trow.to_u64()]
-            for e in row.entries {
-                if e.word >= SPECIAL_COUNT.to_u32() && valid_id(m.model, e.word) {
-                    push_id_once(mut ids, e.word)
+            let ri = trow.to_u64()
+            let start = m.model.trigram_rows.offsets[ri].to_u64()
+            let end = m.model.trigram_rows.offsets[ri + 1u64].to_u64()
+            let ei = start
+            while ei < end {
+                let word = m.model.trigram_rows.words[ei]
+                if word >= SPECIAL_COUNT.to_u32() && valid_id(m.model, word) {
+                    push_id_once(mut ids, word)
                 }
+                ei += 1
             }
         }
     }
@@ -620,11 +614,16 @@ pub fn RuntimeModel.suggest_ids(m: RuntimeModel, prev2: Option<u32>, prev1: Opti
     }
     let brow = rt_find_bigram_row(m.model, bctx)
     if brow >= 0 {
-        let row = m.model.bigram_rows[brow.to_u64()]
-        for e in row.entries {
-            if e.word >= SPECIAL_COUNT.to_u32() && valid_id(m.model, e.word) {
-                push_id_once(mut ids, e.word)
+        let ri = brow.to_u64()
+        let start = m.model.bigram_rows.offsets[ri].to_u64()
+        let end = m.model.bigram_rows.offsets[ri + 1u64].to_u64()
+        let ei = start
+        while ei < end {
+            let word = m.model.bigram_rows.words[ei]
+            if word >= SPECIAL_COUNT.to_u32() && valid_id(m.model, word) {
+                push_id_once(mut ids, word)
             }
+            ei += 1
         }
     }
     for id in m.top_unigrams {

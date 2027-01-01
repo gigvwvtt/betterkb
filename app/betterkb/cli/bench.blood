@@ -15,7 +15,7 @@ fn bench_iters(name: str) -> u64 {
         10u64
     } else if name == "emoji_search" {
         100u64
-    } else if name == "dictionary_load_ru" || name == "dictionary_load_en" || name == "nextword_load_ru" {
+    } else if name == "dictionary_load_ru" || name == "dictionary_load_en" || name == "nextword_load_ru" || name == "q6_load_ru" || name == "q6_load_en" {
         1u64
     } else if name == "dictionary_fuzzy_10k" {
         10u64
@@ -63,11 +63,16 @@ fn bench_has_word(pairs: [(str, u64)], word: str) -> bool {
     false
 }
 
-/// Run one timing scenario in-process. Returns (total_ns, verified_iters).
-fn bench_one(mut k: kb.keyboard.Keyboard, name: str, override_iters: u64) -> (u64, u64) needs { std.sys.Env, std.sys.Fs } {
+/// Run one timing scenario in-process. Returns (total_ns, verified_iters,
+/// heap_allocs, heap_bytes, rss_bytes) where the last three are measured only
+/// by the Q6 load scenarios.
+fn bench_one(mut k: kb.keyboard.Keyboard, name: str, override_iters: u64) -> (u64, u64, u64, u64, u64) needs { std.sys.Env, std.sys.Fs } {
     let n = if override_iters > 0 { override_iters } else { bench_iters(name) }
     let total: u64 = 0u64
     let ok: u64 = 0u64
+    let allocs_delta: u64 = 0u64
+    let heap_bytes_delta: u64 = 0u64
+    let rss_after: u64 = 0u64
     if name == "tap_typing_deferred_candidates" {
         let i: u64 = 0
         while i < n {
@@ -368,10 +373,41 @@ fn bench_one(mut k: kb.keyboard.Keyboard, name: str, override_iters: u64) -> (u6
             }
             .None => {}
         }
+    } else if name == "q6_load_ru" || name == "q6_load_en" {
+        let lang = if name == "q6_load_ru" { "ru" } else { "en" }
+        let file = if name == "q6_load_ru" { "q6_ru.bin" } else { "q6_en.bin" }
+        let primary = std.path.join(data_dir(), file)
+        let fallback = std.path.join(std.path.join(data_dir(), "q6"), file)
+        let primary_exists = std.sys.Fs.exists(primary) catch {
+            std.sys.IoError { .. } => false,
+        }
+        let path = if primary_exists { primary } else { fallback }
+        let i: u64 = 0
+        while i < n {
+            let a0 = std.perf.heap_allocs()
+            let b0 = std.perf.heap_bytes()
+            let t0 = std.perf.now_ns()
+            let outcome = kb.context_lm.load_path_checked(path, lang)
+            let t1 = std.perf.now_ns()
+            let rss = match std.perf.rss_bytes() {
+                .Some(v) => v,
+                .None => 0u64,
+            }
+            let a1 = std.perf.heap_allocs()
+            let b1 = std.perf.heap_bytes()
+            total += t1 - t0
+            allocs_delta += a1 - a0
+            heap_bytes_delta += b1 - b0
+            rss_after = rss
+            if outcome.status == .Loaded && outcome.model is .Some(_) {
+                ok += 1
+            }
+            i += 1
+        }
     } else if name == "emoji_load_index" {
         let kw = std.sys.Fs.read_text(std.path.join(data_dir(), "emoji_keywords.tsv")) catch {
-            std.sys.IoError { .. } => return (total, ok),
-            std.Malformed { .. } => return (total, ok),
+            std.sys.IoError { .. } => return (total, ok, allocs_delta, heap_bytes_delta, rss_after),
+            std.Malformed { .. } => return (total, ok, allocs_delta, heap_bytes_delta, rss_after),
         }
         let i: u64 = 0
         while i < n {
@@ -409,7 +445,7 @@ fn bench_one(mut k: kb.keyboard.Keyboard, name: str, override_iters: u64) -> (u6
             i += 1
         }
     }
-    (total, ok)
+    (total, ok, allocs_delta, heap_bytes_delta, rss_after)
 }
 
 
@@ -438,6 +474,8 @@ pub fn cmd_bench(args: Vec<str>, mut_i: u64, cfg: kb.logging.Config) -> u8 needs
             "nextword_predict_ru",
             "nextword_model_next",
             "nextword_load_ru",
+            "q6_load_ru",
+            "q6_load_en",
             "emoji_search",
             "emoji_load_index",
             "dictionary_prefix_ru",
@@ -452,7 +490,11 @@ pub fn cmd_bench(args: Vec<str>, mut_i: u64, cfg: kb.logging.Config) -> u8 needs
         ] {
             let r = bench_one(mut k, name, override_iters)
             let n = if override_iters > 0 { override_iters } else { bench_iters(name) }
-            out("bench\t${name}\titers=${n}\ttotal_ns=${r.0}\tchecked=${r.1}\n")?
+            if r.2 > 0 || r.3 > 0 || r.4 > 0 {
+                out("bench\t${name}\titers=${n}\ttotal_ns=${r.0}\tchecked=${r.1}\tallocs=${r.2}\theap_bytes=${r.3}\trss_bytes=${r.4}\n")?
+            } else {
+                out("bench\t${name}\titers=${n}\ttotal_ns=${r.0}\tchecked=${r.1}\n")?
+            }
         }
         cli_flush_log(mut k, cfg)
         return 0

@@ -31,31 +31,19 @@ fn rt_tiny_model() -> BkLmModel {
     })
     unigrams.push(UnigramEntry { cost_q16: 3072u16, backoff_q8: 255u8, flags: 0u8 })
     unigrams.push(UnigramEntry { cost_q16: 4096u16, backoff_q8: 255u8, flags: 0u8 })
-    let bos_entries: Vec<Cont> = [Cont { word: 3u32, cost_q16: 1024u16 }]
-    let a_entries: Vec<Cont> = [
-        Cont { word: 4u32, cost_q16: 512u16 },
-        Cont { word: 5u32, cost_q16: 2048u16 },
-    ]
-    let b_entries: Vec<Cont> = [Cont { word: 5u32, cost_q16: 1024u16 }]
-    let bigram_rows: Vec<BigramRow> = [
-        BigramRow { context: 0u32, entries: bos_entries },
-        BigramRow { context: 3u32, entries: a_entries },
-        BigramRow { context: 4u32, entries: b_entries },
-    ]
-    let bos_tri_entries: Vec<Cont> = [Cont { word: 4u32, cost_q16: 128u16 }]
-    let tri_entries: Vec<Cont> = [Cont { word: 5u32, cost_q16: 256u16 }]
-    let trigram_rows: Vec<TrigramRow> = [
-        TrigramRow {
-            context: 3u64,
-            backoff_q8: 220u8,
-            entries: bos_tri_entries,
-        },
-        TrigramRow {
-            context: (3u64 << 32) | 4u64,
-            backoff_q8: 200u8,
-            entries: tri_entries,
-        },
-    ]
+    let bigram_rows = BigramRows {
+        contexts: [0u32, 3u32, 4u32],
+        offsets: [0u32, 1u32, 3u32, 4u32],
+        words: [3u32, 4u32, 5u32, 5u32],
+        costs: [1024u16, 512u16, 2048u16, 1024u16],
+    }
+    let trigram_rows = TrigramRows {
+        contexts: [3u64, (3u64 << 32) | 4u64],
+        backoffs: [220u8, 200u8],
+        offsets: [0u32, 1u32, 2u32],
+        words: [4u32, 5u32],
+        costs: [128u16, 256u16],
+    }
     BkLmModel {
         flags: FLAGS_V1,
         meta: meta,
@@ -63,6 +51,31 @@ fn rt_tiny_model() -> BkLmModel {
         unigrams: unigrams,
         bigram_rows: bigram_rows,
         trigram_rows: trigram_rows,
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn rt_score_csr_no_alloc(m: BkLmModel) -> ScoreComponents {
+    score_ids(m, .Some(3u32), .Some(4u32), .Some(5u32))
+}
+
+fn rt_empty_model() -> BkLmModel {
+    let meta: Vec<MetaEntry> = []
+    meta.push(MetaEntry { key: "format", value: "BKLM1" })
+    meta.push(MetaEntry { key: "lang", value: "en" })
+    let words: Vec<str> = ["<s>", "</s>", "<unk>"]
+    let unigrams: Vec<UnigramEntry> = [
+        UnigramEntry { cost_q16: 1024u16, backoff_q8: 255u8, flags: 0u8 },
+        UnigramEntry { cost_q16: 1024u16, backoff_q8: 255u8, flags: 0u8 },
+        UnigramEntry { cost_q16: 2048u16, backoff_q8: 255u8, flags: 0u8 },
+    ]
+    BkLmModel {
+        flags: FLAGS_V1,
+        meta: meta,
+        words: words,
+        unigrams: unigrams,
+        bigram_rows: new_bigram_rows(),
+        trigram_rows: new_trigram_rows(),
     }
 }
 
@@ -223,6 +236,85 @@ test "q6 runtime scoring exposes components and explicit trigram bigram unigram 
     let again = score_candidate(m, "en", .Some("a"), .Some("b"), "c")
     assert again.probability == trigram_direct.probability
     assert again.cost_q16 == trigram_direct.cost_q16
+}
+
+test "q6 runtime CSR flat arrays roundtrip v1 v2 and empty models" {
+    let v1_bytes = encode_bytes(rt_tiny_model())
+    let d1 = match decode_bytes(v1_bytes.clone()) {
+        .Some(v) => v,
+        .None => { assert false; return }
+    }
+    assert d1.bigram_rows.len() == 3
+    assert d1.bigram_rows.offsets.len() == 4
+    assert d1.bigram_rows.offsets[0] == 0u32
+    assert d1.bigram_rows.offsets[3] == 4u32
+    assert d1.bigram_rows.words.len() == 4
+    assert d1.bigram_rows.costs.len() == 4
+    assert d1.bigram_rows.contexts[0] == 0u32
+    assert d1.bigram_rows.contexts[1] == 3u32
+    assert d1.bigram_rows.contexts[2] == 4u32
+    assert d1.bigram_rows.row_len(1) == 2
+    assert d1.bigram_rows.find_entry(1u64, 5u32) == 2
+    assert d1.bigram_rows.find_entry(1u64, 9u32) == -1
+    assert d1.trigram_rows.len() == 2
+    assert d1.trigram_rows.offsets.len() == 3
+    assert d1.trigram_rows.contexts[0] == 3u64
+    assert d1.trigram_rows.contexts[1] == ((3u64 << 32) | 4u64)
+    assert d1.trigram_rows.backoffs[0] == 220u8
+    assert d1.trigram_rows.backoffs[1] == 200u8
+    assert d1.trigram_rows.words.len() == 2
+    assert d1.trigram_rows.costs.len() == 2
+    assert std.bytes.eq(v1_bytes.view_of(), encode_bytes(d1).view_of())
+    let out1 = load_bytes_checked(v1_bytes, "en")
+    assert out1.status == .Loaded && out1.model is .Some(_)
+
+    let v2_bytes = encode_bytes_v2(rt_tiny_model())
+    let d2 = match decode_bytes(v2_bytes.clone()) {
+        .Some(v) => v,
+        .None => { assert false; return }
+    }
+    assert d2.bigram_rows.len() == d1.bigram_rows.len()
+    assert d2.bigram_rows.offsets.len() == d1.bigram_rows.offsets.len()
+    assert d2.bigram_rows.words.len() == d1.bigram_rows.words.len()
+    assert d2.trigram_rows.len() == d1.trigram_rows.len()
+    assert d2.trigram_rows.offsets[2] == 2u32
+    assert d2.trigram_rows.costs[0] == 128u16
+    assert d2.trigram_rows.costs[1] == 256u16
+    assert std.bytes.eq(v2_bytes.view_of(), encode_bytes_v2(d2).view_of())
+    let out2 = load_bytes_checked(v2_bytes, "en")
+    assert out2.status == .Loaded && out2.model is .Some(_)
+
+    let empty_bytes = encode_bytes(rt_empty_model())
+    let empty = match decode_bytes(empty_bytes.clone()) {
+        .Some(v) => v,
+        .None => { assert false; return }
+    }
+    assert empty.bigram_rows.len() == 0
+    assert empty.bigram_rows.offsets.len() == 1
+    assert empty.bigram_rows.offsets[0] == 0u32
+    assert empty.bigram_rows.words.len() == 0 && empty.bigram_rows.costs.len() == 0
+    assert empty.trigram_rows.len() == 0
+    assert empty.trigram_rows.offsets.len() == 1
+    assert empty.trigram_rows.offsets[0] == 0u32
+    assert empty.trigram_rows.backoffs.len() == 0
+    let empty_out = load_bytes_checked(empty_bytes, "en")
+    assert empty_out.status == .Loaded
+    let erm = match empty_out.model {
+        .Some(v) => v,
+        .None => { assert false; return }
+    }
+    assert bigram_probability(erm.model, "<s>", "<unk>") > 0.0
+    assert trigram_probability(erm.model, "<s>", "<s>", "<unk>") > 0.0
+    assert erm.suggest("", 3).len() == 0
+    let re_empty = encode_bytes(erm.model)
+    let empty_again = encode_bytes(rt_empty_model())
+    assert std.bytes.eq(re_empty.view_of(), empty_again.view_of())
+
+    let no_alloc_model = rt_tiny_model()
+    let scored = rt_score_csr_no_alloc(no_alloc_model)
+    assert scored.candidate_known
+    assert scored.source == LAYER_TRIGRAM
+    assert scored.cost_q16 == 256u16
 }
 
 test "q6 runtime uses BOS-prefixed trigram rows for one-word context" {

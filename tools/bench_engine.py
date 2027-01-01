@@ -63,6 +63,8 @@ BENCH_SCENARIOS = [
     "nextword_predict_ru",
     "nextword_model_next",
     "nextword_load_ru",
+    "q6_load_ru",
+    "q6_load_en",
     "emoji_search",
     "emoji_load_index",
     "dictionary_prefix_ru",
@@ -81,6 +83,8 @@ BENCH_SCENARIOS = [
 OPTIONAL_BENCH_SCENARIOS = {
     "candidate_expand",
     "autocorrect_deep_scan",
+    "q6_load_ru",
+    "q6_load_en",
 }
 
 
@@ -109,7 +113,7 @@ def parse_bench_output(text):
         if not line.startswith("bench\t"):
             continue
         parts = line.split("\t")
-        if len(parts) != 5:
+        if len(parts) < 5:
             raise ValueError("malformed bench line: %r" % line)
         fields = {}
         for item in parts[2:]:
@@ -187,6 +191,9 @@ def measure(binary, repeats, warmup):
     order = []
     process_names = [s["name"] for s in PROCESS_SCENARIOS]
     samples = {name: [] for name in process_names + BENCH_SCENARIOS}
+    memory_samples = {}
+    for key in ("heap_allocs", "heap_bytes", "rss_bytes"):
+        memory_samples[key] = {name: [] for name in BENCH_SCENARIOS}
 
     for scenario in PROCESS_SCENARIOS:
         name = scenario["name"]
@@ -207,6 +214,14 @@ def measure(binary, repeats, warmup):
                 continue
             row = rows[name]
             samples[name].append(row["total_ns"] / float(row["iters"]) / 1e6)
+            if "allocs" in row:
+                memory_samples["heap_allocs"][name].append(
+                    row["allocs"] / float(row["iters"]))
+            if "heap_bytes" in row:
+                memory_samples["heap_bytes"][name].append(
+                    row["heap_bytes"] / float(row["iters"]))
+            if "rss_bytes" in row and row["rss_bytes"] > 0:
+                memory_samples["rss_bytes"][name].append(float(row["rss_bytes"]))
 
     for name in BENCH_SCENARIOS:
         if not samples[name]:
@@ -221,6 +236,13 @@ def measure(binary, repeats, warmup):
     for name in order:
         scenarios[name]["ms"] = summarize(samples[name])
         scenarios[name]["samples_ms"] = [round(v, 5) for v in samples[name]]
+        memory = {}
+        for key in ("heap_allocs", "heap_bytes", "rss_bytes"):
+            vals = memory_samples[key].get(name, [])
+            if vals:
+                memory[key] = round(statistics.median(vals), 2)
+        if memory:
+            scenarios[name]["memory"] = memory
 
     return order, scenarios
 
@@ -265,6 +287,22 @@ def print_table(order, scenarios):
             "| %s | %s | %.4f | %.4f | %.4f | %.4f |"
             % (name, sc["kind"], ms["median_ms"], ms["p95_ms"], ms["min_ms"], ms["max_ms"])
         )
+    memory_order = [name for name in order if scenarios[name].get("memory")]
+    if memory_order:
+        print("")
+        print("| scenario | heap allocs/iter | heap bytes/iter | rss bytes |")
+        print("|---|---|---|---|")
+        for name in memory_order:
+            mem = scenarios[name]["memory"]
+            print(
+                "| %s | %.1f | %.1f | %.0f |"
+                % (
+                    name,
+                    mem.get("heap_allocs", 0.0),
+                    mem.get("heap_bytes", 0.0),
+                    mem.get("rss_bytes", 0.0),
+                )
+            )
 
 
 def self_test():

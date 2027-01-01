@@ -536,7 +536,7 @@ struct NgramHit {
     pub count: u64,
 }
 
-fn make_bigram_rows(p: Pass2, cfg: GenerateConfig, mut bo: Vec<u8>) -> (Vec<BigramRow>, u64) {
+fn make_bigram_rows(p: Pass2, cfg: GenerateConfig, mut bo: Vec<u8>) -> (BigramRows, u64) {
     let hits: Vec<NgramHit> = []
     for e in p.bigrams.entries() {
         hits.push(NgramHit {
@@ -558,7 +558,7 @@ fn make_bigram_rows(p: Pass2, cfg: GenerateConfig, mut bo: Vec<u8>) -> (Vec<Bigr
             .Equal
         }
     }
-    let rows: Vec<BigramRow> = []
+    let rows = new_bigram_rows()
     let entries_total: u64 = 0
     let i: u64 = 0
     while i < hits.len() {
@@ -588,13 +588,18 @@ fn make_bigram_rows(p: Pass2, cfg: GenerateConfig, mut bo: Vec<u8>) -> (Vec<Bigr
             if a.word < b.word { .Less } else if a.word > b.word { .Greater } else { .Equal }
         }
         entries_total += entries.len()
-        rows.push(BigramRow { context: ctx.to_u32(), entries: entries })
+        rows.contexts.push(ctx.to_u32())
+        for e in entries {
+            rows.words.push(e.word)
+            rows.costs.push(e.cost_q16)
+        }
+        rows.offsets.push(rows.words.len().to_u32())
         i = j
     }
     (rows, entries_total)
 }
 
-fn make_trigram_rows(p: Pass2, cfg: GenerateConfig) -> (Vec<TrigramRow>, u64) {
+fn make_trigram_rows(p: Pass2, cfg: GenerateConfig) -> (TrigramRows, u64) {
     let hits: Vec<NgramHit> = []
     for e in p.trigrams.entries() {
         let ctx20 = e.0 >> ID_BITS
@@ -620,7 +625,7 @@ fn make_trigram_rows(p: Pass2, cfg: GenerateConfig) -> (Vec<TrigramRow>, u64) {
             .Equal
         }
     }
-    let rows: Vec<TrigramRow> = []
+    let rows = new_trigram_rows()
     let entries_total: u64 = 0
     let i: u64 = 0
     while i < hits.len() {
@@ -650,11 +655,13 @@ fn make_trigram_rows(p: Pass2, cfg: GenerateConfig) -> (Vec<TrigramRow>, u64) {
             if a.word < b.word { .Less } else if a.word > b.word { .Greater } else { .Equal }
         }
         entries_total += entries.len()
-        rows.push(TrigramRow {
-            context: ctx,
-            backoff_q8: row_bo,
-            entries: entries,
-        })
+        rows.contexts.push(ctx)
+        rows.backoffs.push(row_bo)
+        for e in entries {
+            rows.words.push(e.word)
+            rows.costs.push(e.cost_q16)
+        }
+        rows.offsets.push(rows.words.len().to_u32())
         i = j
     }
     (rows, entries_total)
