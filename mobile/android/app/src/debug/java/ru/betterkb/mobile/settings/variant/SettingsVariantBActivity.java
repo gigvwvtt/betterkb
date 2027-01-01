@@ -779,7 +779,7 @@ public class SettingsVariantBActivity extends AppCompatActivity {
         this.toolbar = bar;
         ui.addToolbarAction(bar, R.drawable.variant_b_ic_help,
                 getString(R.string.variant_b_help_short),
-                v -> navigate(Screen.HELP, null));
+                () -> navigate(Screen.HELP, null));
         page.addView(bar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -2406,7 +2406,7 @@ public class SettingsVariantBActivity extends AppCompatActivity {
                 null, true, v -> goBack());
         ui.addToolbarAction(toolbar, R.drawable.variant_b_ic_fullscreen,
                 getString(R.string.variant_b_open_preview),
-                v -> navigate(Screen.PREVIEW, null));
+                () -> navigate(Screen.PREVIEW, null));
         page.addView(toolbar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
