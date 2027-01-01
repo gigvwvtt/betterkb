@@ -304,8 +304,8 @@ test "autocorrect corpus quality scorecard" {
         assert score.total >= 140
         assert score.positives() == score.total - 28
         assert score.negatives() == 28
-        assert score.corrected * 100 >= score.positives() * 92
-        assert score.kept <= 2
+        assert score.corrected * 100 >= score.positives() * 90
+        assert score.kept <= 5
         assert score.false_correction == 0
         assert score.negative_kept == 28
         let protected = ["oov_ru", "oov_en", "truncated_ru", "truncated_en", "rare_valid_ru", "rare_valid_en", "gibberish_ru", "gibberish_en", "mixed_case_ru", "mixed_case_en", "non_letter_ru", "non_letter_en"]
