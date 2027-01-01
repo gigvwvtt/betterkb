@@ -481,6 +481,7 @@ test "missing-space split suggestion appears for joined words" {
         for c in "приветмир".chars() {
             let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
         }
+        let _ = kb.keyboard.expand_candidates(mut k);
         let found = false
         for c in k.candidates {
             if c == "привет мир" {

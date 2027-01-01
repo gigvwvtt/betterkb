@@ -124,6 +124,12 @@ test "morphology eval cases keep negatives and correct normal typos" {
             let _ = kb.keyboard.commit_current_word(mut k)
             actuals.push(k.editor.text.clone())
         }
+        for i in 0..cases.len() {
+            let c = cases[i]
+            if c.kind is .Typo {
+                assert actuals[i] == c.expected
+            }
+        }
         let score = kb.eval.score_cases(cases, actuals)
         assert score.total == 18
         assert score.false_correction == 0

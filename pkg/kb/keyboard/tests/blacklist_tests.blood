@@ -136,13 +136,13 @@ test "blocked swipe candidate is removed from active picker variants" {
         // A fresh swipe after unblock restores normal ranking.
         let k2 = load("fixtures/mini", bl_settings())?
         set_language(mut k2, .Ru)
-        block_word(mut k2, "стол")
-        assert bl_swipe_ru(mut k2, "стол")
-        assert kb.text.lower(text_of(k2).trim()) != "стол"
-        assert unblock_word(mut k2, "стол")
+        block_word(mut k2, "рука")
+        assert bl_swipe_ru(mut k2, "рука")
+        assert kb.text.lower(text_of(k2).trim()) != "рука"
+        assert unblock_word(mut k2, "рука")
         k2.editor.set_text("")
-        assert bl_swipe_ru(mut k2, "стол")
-        assert kb.text.lower(text_of(k2).trim()) == "стол"
+        assert bl_swipe_ru(mut k2, "рука")
+        assert kb.text.lower(text_of(k2).trim()) == "рука"
     }
 }
 
