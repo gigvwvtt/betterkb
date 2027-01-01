@@ -223,7 +223,9 @@ enabled, structured events flow through `kb.logging`:
 - `src=dictionary ev=dict.pack.load` (debug) — loaded a sibling BKD1 pack:
   `lang`, `path`, `gate=pack`, `result=loaded`, `version`, `words`,
   `meta_record_bytes` (`8` compact or `12` explicit-order), `bytes`, `mapped`,
-  `checksum_ok` and `elapsed_us`. A rejected/missing pack
+  `checksum_ok`, `elapsed_us`, `read_us`, `validate_us` and `crc_us`
+  (`read_us` is companion exists/read, `validate_us` is in-buffer validation
+  and parsing including CRC, `crc_us` is the payload CRC subset). A rejected/missing pack
   logs `src=dictionary ev=dict.pack.fallback` with `reason` from the pack loader
   (`missing|io|bounds|bad_magic|unsupported_version|unsupported_flags|
   bad_header_checksum|bad_checksum|malformed|unsupported_language|
