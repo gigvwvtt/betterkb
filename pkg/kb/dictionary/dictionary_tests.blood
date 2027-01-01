@@ -385,14 +385,14 @@ test "fast script path maps Russian alphabet letters to ordered codes" {
     let e = d.entries[id]
     assert e.len == 32
     for i in 0..32 {
-        assert d.code_at(e.code_off.to_u64() + i) == i.to_u64()
+        assert d.code_at(e.code_off.to_u64() + i) == i
     }
     let yid = d.lookup("я") ?? 999
     assert d.code_at(d.entries[yid].code_off.to_u64()) == 32u64
     let en = kb.dictionary.load_text(.En, "abcdefghijklmnopqrstuvwxyz 1\n")
     let eid = en.lookup("abcdefghijklmnopqrstuvwxyz") ?? 999
     for i in 0..26 {
-        assert en.code_at(en.entries[eid].code_off.to_u64() + i) == i.to_u64()
+        assert en.code_at(en.entries[eid].code_off.to_u64() + i) == i
     }
 }
 
