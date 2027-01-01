@@ -15,7 +15,7 @@ test "public data dir loads tab frequencies and missing optional tables safely" 
         assert k.ru_next_loaded && k.ru_next.model.is_none()
         assert k.themes.themes.len() == 0
         assert kb.keyboard.theme(k).key == "fresh"
-        assert k.extension_reg.items.len() == 0
+        assert k.extension_reg.items.len() == 6
         assert k.morph.lexicon_len(.Ru) == 0
 
         assert kb.keyboard.switch_language(mut k, .En)
