@@ -443,6 +443,119 @@ fn check_license_value(mut errors: Vec<str>, label: str, license: str) -> () {
     }
 }
 
+fn q6_ref_full_path(path_value: str, q6_dir: str, repo_root: str, pack_dir: str) -> str {
+    if path_value.starts_with("data/") {
+        std.path.join(repo_root, path_value)
+    } else if path_value.starts_with("q6/") {
+        std.path.join(pack_dir, path_value)
+    } else {
+        std.path.join(q6_dir, path_value)
+    }
+}
+
+fn verify_q6_ref(
+    path_value: str,
+    sha: str,
+    has_sha: bool,
+    size: Option<u64>,
+    has_size: bool,
+    q6_dir: str,
+    repo_root: str,
+    pack_dir: str,
+    mut errors: Vec<str>,
+    mut listed: Vec<str>,
+    mut stats: VerifyStats,
+) needs { std.sys.Fs } {
+    let full_q6 = q6_ref_full_path(path_value, q6_dir, repo_root, pack_dir)
+    listed.push(full_q6.clone())
+    if !file_exists(full_q6.clone()) {
+        errors.push("q6 manifest file missing path=${path_value}")
+        return
+    }
+    if has_sha {
+        if !is_sha256_hex(sha) {
+            errors.push("q6 manifest invalid sha256 path=${path_value} value=${sha}")
+        } else {
+            let actual = match sha256_file_opt(full_q6.clone()) {
+                .Some(v) => v,
+                .None => "",
+            }
+            stats.hashes += 1
+            if actual != sha {
+                errors.push("q6 file hash mismatch path=${path_value} expected_sha256=${sha} actual_sha256=${actual}")
+            }
+        }
+    }
+    if has_size {
+        match size {
+            .Some(expected) => {
+                let actual_len = match stat_len_opt(full_q6.clone()) {
+                    .Some(v) => v,
+                    .None => 0u64,
+                }
+                if actual_len != expected {
+                    errors.push("q6 file size mismatch path=${path_value} expected_bytes=${expected} actual_bytes=${actual_len}")
+                }
+            },
+            .None => {},
+        }
+    }
+}
+
+fn collect_q6_refs(
+    v: std.json.Value,
+    q6_dir: str,
+    repo_root: str,
+    pack_dir: str,
+    mut errors: Vec<str>,
+    mut listed: Vec<str>,
+    mut stats: VerifyStats,
+) needs { std.sys.Fs } {
+    let sha = match json_str(v, "sha256") {
+        .Some(s) => s,
+        .None => "",
+    }
+    let has_sha = json_str(v, "sha256") is .Some(_)
+    let size_opt = json_u64(v, "bytes")
+    let has_size = json_u64(v, "bytes") is .Some(_)
+    match json_str(v, "file") {
+        .Some(p) => verify_q6_ref(p, sha.clone(), has_sha, size_opt, has_size, q6_dir, repo_root, pack_dir, mut errors, mut listed, mut stats),
+        .None => {},
+    }
+    match json_str(v, "path") {
+        .Some(p) => verify_q6_ref(p, sha.clone(), has_sha, size_opt, has_size, q6_dir, repo_root, pack_dir, mut errors, mut listed, mut stats),
+        .None => {},
+    }
+    let attr_sha = match json_str(v, "attribution_sha256") {
+        .Some(s) => s,
+        .None => "",
+    }
+    let has_attr_sha = json_str(v, "attribution_sha256") is .Some(_)
+    let attr_size = json_u64(v, "attribution_bytes")
+    let has_attr_size = json_u64(v, "attribution_bytes") is .Some(_)
+    match json_str(v, "attribution_file") {
+        .Some(p) => verify_q6_ref(p, attr_sha, has_attr_sha, attr_size, has_attr_size, q6_dir, repo_root, pack_dir, mut errors, mut listed, mut stats),
+        .None => {},
+    }
+    match v {
+        .Object { keys, values } => {
+            let i: u64 = 0
+            while i < keys.len() && i < values.len() {
+                collect_q6_refs(values.get(i).clone(), q6_dir, repo_root, pack_dir, mut errors, mut listed, mut stats)
+                i += 1
+            }
+        },
+        .List { items } => {
+            let i: u64 = 0
+            while i < items.len() {
+                collect_q6_refs(items.get(i).clone(), q6_dir, repo_root, pack_dir, mut errors, mut listed, mut stats)
+                i += 1
+            }
+        },
+        _ => {},
+    }
+}
+
 pub fn verify_pack(pack_dir: str, repo_root: str) -> VerifyReport needs { std.sys.Fs } {
     let errors: Vec<str> = []
     let stats = empty_stats()
@@ -890,16 +1003,16 @@ pub fn verify_pack(pack_dir: str, repo_root: str) -> VerifyReport needs { std.sy
         mut_pf2 += 1
     }
 
-    let q6_dir = std.path.join(pack_dir.clone(), "q6")
-    if file_exists(q6_dir.clone()) {
+    let q6_dir = std.path.join(pack_dir, "q6")
+    if file_exists(q6_dir) {
         stats.q6 = true
-        let q6_manifest = std.path.join(q6_dir.clone(), "manifest.json")
-        let q6_files = sorted_walk(q6_dir.clone(), mut errors)
+        let q6_manifest = std.path.join(q6_dir, "manifest.json")
+        let q6_files = sorted_walk(q6_dir, mut errors)
         stats.q6_files = q6_files.len()
-        if !file_exists(q6_manifest.clone()) {
+        if !file_exists(q6_manifest) {
             errors.push("q6 pack present without manifest path=data/public/q6/manifest.json")
         } else {
-            let q6_text = match read_text_opt(q6_manifest.clone()) {
+            let q6_text = match read_text_opt(q6_manifest) {
                 .Some(t) => t,
                 .None => "",
             }
@@ -911,90 +1024,25 @@ pub fn verify_pack(pack_dir: str, repo_root: str) -> VerifyReport needs { std.sy
                         .Object { .. } => {},
                         _ => errors.push("q6 manifest must be a JSON object"),
                     }
-                    let listed_q6: Vec<str> = []
-                    let mut_entries: u64 = 0
-                    for section in ["files", "outputs", "assets", "licenses"] {
-                        match json_get(q6_data, section) {
-                            .Some(section_val) => match section_val {
-                                .List { items } => {
-                                    let si: u64 = 0
-                                    while si < items.len() {
-                                        let entry = items.get(si).clone()
-                                        let path_value = match entry.clone() {
-                                            .Str { value } => value,
-                                            .Object { .. } => match json_str(entry, "path") {
-                                                .Some(v) => v,
-                                                .None => "",
-                                            },
-                                            _ => "",
-                                        }
-                                        let sha = match json_str(entry, "sha256") {
-                                            .Some(v) => v,
-                                            .None => "",
-                                        }
-                                        let has_sha = json_str(entry, "sha256") is .Some(_)
-                                        let size = json_u64(entry, "bytes")
-                                        let license_value = match json_str(entry, "license") {
-                                            .Some(v) => v,
-                                            .None => "",
-                                        }
-                                        let has_license = json_str(entry, "license") is .Some(_)
-                                        mut_entries += 1
-                                        if path_value.is_empty() {
-                                            errors.push("q6 manifest ${section}[${si}] missing path")
-                                        } else {
-                                            let full_q6 = if path_value.starts_with("data/") {
-                                                std.path.join(repo_root, path_value)
-                                            } else if path_value.starts_with("q6/") {
-                                                std.path.join(pack_dir, path_value)
-                                            } else {
-                                                std.path.join(q6_dir, path_value)
-                                            }
-                                            listed_q6.push(full_q6.clone())
-                                            if !file_exists(full_q6.clone()) {
-                                                errors.push("q6 manifest file missing path=${path_value}")
-                                            } else {
-                                                if has_sha {
-                                                    if !is_sha256_hex(sha.clone()) {
-                                                        errors.push("q6 manifest invalid sha256 path=${path_value} value=${sha}")
-                                                    } else {
-                                                        let actual = match sha256_file_opt(full_q6.clone()) {
-                                                            .Some(v) => v,
-                                                            .None => "",
-                                                        }
-                                                        stats.hashes += 1
-                                                        if actual != sha {
-                                                            errors.push("q6 file hash mismatch path=${path_value} expected_sha256=${sha} actual_sha256=${actual}")
-                                                        }
-                                                    }
-                                                }
-                                                match size {
-                                                    .Some(expected) => {
-                                                        let actual_len = match stat_len_opt(full_q6.clone()) {
-                                                            .Some(v) => v,
-                                                            .None => 0,
-                                                        }
-                                                        if actual_len != expected {
-                                                            errors.push("q6 file size mismatch path=${path_value} expected_bytes=${expected} actual_bytes=${actual_len}")
-                                                        }
-                                                    },
-                                                    .None => {},
-                                                }
-                                                if has_license {
-                                                    check_license_value(mut errors, "q6 file=${path_value}", license_value)
-                                                }
-                                            }
-                                        }
-                                        si += 1
-                                    }
-                                },
-                                _ => errors.push("q6 manifest field ${section} must be a list"),
-                            },
-                            .None => {},
-                        }
+                    match json_bool(q6_data, "public_sources_only") {
+                        .Some(flag) => if !flag { errors.push("q6 manifest public_sources_only must be true") },
+                        .None => {},
                     }
-                    if mut_entries == 0 {
-                        errors.push("q6 manifest has no files/outputs/assets/licenses entries")
+                    match json_get(q6_data, "license") {
+                        .Some(lic) => match lic {
+                            .Str { value } => check_license_value(mut errors, "q6 manifest", value),
+                            .Object { .. } => match json_str(lic, "id") {
+                                .Some(lic_id) => check_license_value(mut errors, "q6 manifest", lic_id),
+                                .None => {},
+                            },
+                            _ => {},
+                        },
+                        .None => {},
+                    }
+                    let listed_q6: Vec<str> = []
+                    collect_q6_refs(q6_data, q6_dir, repo_root, pack_dir, mut errors, mut listed_q6, mut stats)
+                    if listed_q6.len() == 0 {
+                        errors.push("q6 manifest has no file/outputs/attribution references")
                     }
                     let qfi: u64 = 0
                     while qfi < q6_files.len() {
