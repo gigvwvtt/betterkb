@@ -124,7 +124,12 @@ capacities. `q6.load` and `q6.state` report `retained_bytes`, component bytes
 (`vocab_bytes`, `unigram_bytes`, `bigram_bytes`, `trigram_bytes`),
 `id_width`, `cost_width` and `vocab_restarts`. A loaded v2 RU model retains
 roughly 8.7 MB and the v1 EN model roughly 5.9 MB, down from the expanded CSR
-models that retained about 17.9 MB and 9.8 MB.
+models that retained about 17.9 MB and 9.8 MB. CI `bench.yml` run
+`53170958550` measured 30 heap allocations per `q6_load_ru`/`q6_load_en`
+load (down from 58,972/50,052), 14.7/10.4 MB heap-bytes churn including the
+temporary file buffer, 45.1/33.8 ms median load time, and 82.7 MB RSS after
+load versus 103.1 MB on the `dev` baseline; see
+[memory-architecture.md](memory-architecture.md).
 
 ## Runtime API
 
@@ -321,8 +326,11 @@ Event counts are also recorded automatically as `context_lm.q6.load`,
   and merge cost are measured through the existing CI benchmark workflows
   (`bench.yml`) and the `context_lm.load_ns` and `context_lm.score_ns` metrics.
   The `q6_load_ru` and `q6_load_en` bench scenarios also report heap
-  allocation counts, heap bytes and RSS after load. Numbers reported for a
-  change come from CI runs, not local measurements.
+  allocation counts, heap bytes and RSS after load. Compact runtime numbers
+  come from CI run `53170958550`, not local measurements: 30 allocations per
+  load, 45.1/33.8 ms median load time, 82.7 MB RSS after load versus 103.1 MB
+  on `dev`, and score/suggestion parity is asserted against the full decoder
+  for synthetic v1/v2 models and the committed RU/EN models.
 
 ## Deferred work
 
