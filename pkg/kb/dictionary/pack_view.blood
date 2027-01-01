@@ -100,6 +100,20 @@ pub fn Dict.pack_slots(d: Dict) -> u64 {
     d.pack_slots.to_u64()
 }
 
+/// Raw bytes of one validated pack section, or an empty slice when unpacked.
+pub fn Dict.pack_section_bytes(d: Dict, sec: u64) -> [u8] {
+    let b: [u8] = d.pack_buffer.view_of()
+    if !d.packed {
+        return b[0u64..0u64]
+    }
+    let off = pack_section_off(d, sec)
+    let len = pack_section_len(d, sec)
+    if off > b.len || len > b.len - off {
+        return b[0u64..0u64]
+    }
+    b[off..off + len]
+}
+
 fn pack_section_off(d: Dict, idx: u64) -> u64 {
     if idx < d.pack_off.len() { d.pack_off[idx].to_u64() } else { 0u64 }
 }

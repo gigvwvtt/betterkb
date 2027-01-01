@@ -80,11 +80,6 @@ jobs:
           cp -a data/fonts build/data/fonts
           cp -a data/licenses build/data/licenses
 
-      - name: Run dictionary diag
-        env:
-          BETTERKB_DATA: ${{ github.workspace }}/build/data
-        run: ./build/betterkb bench 1 diag
-
       - name: Self-test benchmark harnesses
         run: |
           python3 tools/bench_engine.py --self-test
