@@ -15,6 +15,9 @@ pub const AUTOCORRECT_ELONGATION_EDIT_COST: u64 = 4
 pub const AUTOCORRECT_COMMON_SPLIT_RANK: f64 = 0.96
 pub const AUTOCORRECT_MAX_AVG_EDIT_COST: f64 = 8.5
 pub const AUTOCORRECT_LENGTH_MISMATCH_COST: u64 = 2
+// Short known words (ну, я, и, ...) are valid vocabulary even when their
+// profile frequency is low; calibration never rewrites them.
+pub const AUTOCORRECT_KNOWN_SHORT_KEEP_LEN: u64 = 3
 
 @derive(Copy, Eq)
 pub enum KeepReason {
@@ -29,8 +32,11 @@ pub enum KeepReason {
     CandidateFrequency
     DistantEdits
     LowConfidence
+    WeakEvidence
+    RivalMargin
     KnownValid
     KnownRareKept
+    KnownShortKept
     PrefixProtected
     MultiWordProtected
     PhraseGuarded
@@ -52,8 +58,11 @@ pub fn keep_reason_name(r: KeepReason) -> str {
         .CandidateFrequency => "freq_gate"
         .DistantEdits => "distant_edits"
         .LowConfidence => "confidence_gate"
+        .WeakEvidence => "evidence_gate"
+        .RivalMargin => "rival_margin"
         .KnownValid => "known_valid"
         .KnownRareKept => "known_rare_kept"
+        .KnownShortKept => "known_short_kept"
         .PrefixProtected => "prefix_guard"
         .MultiWordProtected => "multiword_guard"
         .PhraseGuarded => "phrase_guard"
@@ -216,7 +225,14 @@ pub fn candidate_evidence(cand: CandidateWord) -> f64 {
     }
 }
 
-pub fn candidate_confidence(cand: CandidateWord, typed: TypedWord) -> f64 {
+struct CandidateScoreParts {
+    pub spatial_cost: f64
+    pub class_cost: f64
+    pub evidence: f64
+    pub confidence: f64
+}
+
+fn candidate_score_parts(cand: CandidateWord, typed: TypedWord) -> CandidateScoreParts {
     let spatial_cost = normalized_candidate_cost(cand, typed);
     let profile = edit_cost_profile_spatial(typed.lc, cand.lc, cand.cost);
     let class_cost = edit_cost_normalized(profile, typed.len, cand.len);
@@ -229,10 +245,40 @@ pub fn candidate_confidence(cand: CandidateWord, typed: TypedWord) -> f64 {
         cand.lc,
         cand.count,
     );
-    candidate_evidence(cand) - blended + quality.boost
+    let evidence = candidate_evidence(cand);
+    CandidateScoreParts {
+        spatial_cost: spatial_cost
+        class_cost: class_cost
+        evidence: evidence
+        confidence: evidence - blended + quality.boost
+    }
 }
 
-fn candidate_base_decision(cand: CandidateWord, typed: TypedWord) -> Decision {
+pub fn candidate_confidence(cand: CandidateWord, typed: TypedWord) -> f64 {
+    candidate_score_parts(cand, typed).confidence
+}
+
+pub fn calibration_features(lang: kb.lang.Lang, typed: TypedWord, cand: CandidateWord) -> CalibrationFeatures {
+    let parts = candidate_score_parts(cand, typed)
+    CalibrationFeatures {
+        lang: lang
+        typed_len: typed.len
+        typed_known: typed.known
+        typed_user: typed.user
+        candidate_user: cand.user
+        elongation: cand.elongation
+        edit_cost: cand.cost
+        normalized_cost: parts.spatial_cost
+        spatial_cost: parts.spatial_cost
+        class_cost: parts.class_cost
+        evidence: parts.evidence
+        rank_score: cand.rank_score
+        log_freq: cand.log_freq
+        confidence: parts.confidence
+    }
+}
+
+fn candidate_base_decision(cfg: CalibrationConfig, cand: CandidateWord, typed: TypedWord, lang: kb.lang.Lang) -> Decision {
     if typed.len > cand.len + 1 || cand.len > typed.len + 1 {
         if !cand.elongation {
             return Decision { reason: .LengthDiff, confidence: 0.0 }
@@ -255,33 +301,60 @@ fn candidate_base_decision(cand: CandidateWord, typed: TypedWord) -> Decision {
             return Decision { reason: .DistantEdits, confidence: 0.0 }
         }
     }
-    let confidence = candidate_confidence(cand, typed)
-    if confidence < AUTOCORRECT_MIN_SCORE {
-        return Decision { reason: .LowConfidence, confidence: confidence }
+    // A 2-3 letter unknown word is easily rewritten by a single arbitrary
+    // substitution (ухй -> уха). Keep proximity/transposition/indel slips
+    // (теh -> the, естт -> есть) but require more than a full distant edit.
+    if !typed.known && typed.len <= 3 && !cand.elongation && cand.cost >= SPATIAL_NORMAL_COST {
+        return Decision { reason: .DistantEdits, confidence: 0.0 }
     }
-    Decision { reason: .Acceptable, confidence: confidence }
+    let features = calibration_features(lang, typed, cand)
+    let cal = calibrate_candidate(cfg, features)
+    match cal.reason {
+        .Acceptable => Decision { reason: .Acceptable, confidence: cal.confidence }
+        .WeakEvidence => Decision { reason: .WeakEvidence, confidence: cal.confidence }
+        .LowConfidence => Decision { reason: .LowConfidence, confidence: cal.confidence }
+    }
+}
+
+pub fn evaluate_unknown_candidate_with(typed: TypedWord, cand: CandidateWord, lang: kb.lang.Lang, cfg: CalibrationConfig) -> Decision {
+    candidate_base_decision(cfg, cand, typed, lang)
+}
+
+pub fn evaluate_unknown_candidate_for(typed: TypedWord, cand: CandidateWord, lang: kb.lang.Lang) -> Decision {
+    evaluate_unknown_candidate_with(typed, cand, lang, default_calibration_config())
 }
 
 pub fn evaluate_unknown_candidate(typed: TypedWord, cand: CandidateWord) -> Decision {
-    candidate_base_decision(cand, typed)
+    evaluate_unknown_candidate_for(typed, cand, .Ru)
 }
 
 /// A known word is only rewritten when it is rare, the candidate is at least
 /// AUTOCORRECT_RARE_RATIO times more frequent, and the edit is one confident
 /// slip. Common and user words always stay.
-pub fn evaluate_known_candidate(typed: TypedWord, cand: CandidateWord) -> Decision {
+pub fn evaluate_known_candidate_with(typed: TypedWord, cand: CandidateWord, lang: kb.lang.Lang, cfg: CalibrationConfig) -> Decision {
     if typed.user || typed.count == 0 || typed.log_freq >= AUTOCORRECT_COMMON_LOG_FREQ {
         return Decision { reason: .KnownValid, confidence: 0.0 }
     }
-    let base = candidate_base_decision(cand, typed)
+    if typed.len <= AUTOCORRECT_KNOWN_SHORT_KEEP_LEN {
+        return Decision { reason: .KnownShortKept, confidence: 0.0 }
+    }
+    let base = candidate_base_decision(cfg, cand, typed, lang)
     if base.reason != .Acceptable {
         return base
     }
-    if cand.cost > SPATIAL_NORMAL_COST {
+    if cand.cost >= SPATIAL_NORMAL_COST {
         return Decision { reason: .CostLimit, confidence: base.confidence }
     }
     if cand.count < typed.count.saturating_mul(AUTOCORRECT_RARE_RATIO) {
         return Decision { reason: .KnownRareKept, confidence: base.confidence }
     }
     base
+}
+
+pub fn evaluate_known_candidate_for(typed: TypedWord, cand: CandidateWord, lang: kb.lang.Lang) -> Decision {
+    evaluate_known_candidate_with(typed, cand, lang, default_calibration_config())
+}
+
+pub fn evaluate_known_candidate(typed: TypedWord, cand: CandidateWord) -> Decision {
+    evaluate_known_candidate_for(typed, cand, .Ru)
 }

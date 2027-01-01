@@ -1,0 +1,370 @@
+namespace kb.keyboard
+
+// Pure calibrated accept/reject policy for autocorrect candidates.
+//
+// This module owns the calibration parameters (length buckets, per-language
+// confidence/evidence/margin tables, and relief weights) in one
+// `CalibrationConfig` value. Hard guards in `autocorrect_policy` (shape,
+// length diff, weighted cost ceiling, rank/frequency floors, distant-edit
+// ratio, known-word rarity ratio, prefix/multiword/morphology/blocked guards)
+// run before this policy and must never be weakened by calibration presets.
+//
+// Defaults are conservative: higher floors for short words and English, lower
+// floors only for long words where the hard guards already bound edit count,
+// and an explicit rival-margin floor so two near-equal candidates abstain
+// instead of silently picking one. No filesystem, keyboard or Android state is
+// touched here; future presets/tuners can feed a validated config through the
+// `_with` entry points in `autocorrect_policy`.
+
+pub const CALIBRATION_BUCKET_COUNT: u64 = 4
+
+// Safe bounds for future presets and a local adaptive tuner. Values outside
+// these ranges are clamped by `sanitize_calibration_config`; ordering between
+// buckets and known/OOV tables is preserved so a preset cannot invert policy.
+pub const CALIBRATION_CONFIDENCE_MIN: f64 = 0.20
+pub const CALIBRATION_CONFIDENCE_MAX: f64 = 0.70
+pub const CALIBRATION_EVIDENCE_MIN: f64 = 0.30
+pub const CALIBRATION_EVIDENCE_MAX: f64 = 0.95
+pub const CALIBRATION_MARGIN_MIN: f64 = 0.0
+pub const CALIBRATION_MARGIN_MAX: f64 = 0.25
+pub const CALIBRATION_RELIEF_MAX: f64 = 0.10
+
+pub const CALIBRATION_SHORT_MIN_LEN: u64 = 3
+pub const CALIBRATION_SHORT_MAX_LEN_LIMIT: u64 = 6
+pub const CALIBRATION_MEDIUM_MAX_LEN_LIMIT: u64 = 10
+pub const CALIBRATION_LONG_MAX_LEN_LIMIT: u64 = 16
+
+@derive(Copy, Eq)
+pub enum LengthBucket {
+    Short
+    Medium
+    Long
+    ExtraLong
+}
+
+pub fn bucket_name(b: LengthBucket) -> str {
+    match b {
+        .Short => "short"
+        .Medium => "medium"
+        .Long => "long"
+        .ExtraLong => "extra_long"
+    }
+}
+
+pub fn bucket_index(b: LengthBucket) -> u64 {
+    match b {
+        .Short => 0
+        .Medium => 1
+        .Long => 2
+        .ExtraLong => 3
+    }
+}
+
+/// Four values per language: short, medium, long, extra-long.
+pub struct CalibrationFloors {
+    pub ru: [f64; 4]
+    pub en: [f64; 4]
+}
+
+/// Complete calibration policy. All thresholds and relief weights live here
+/// so presets and a future local tuner can vary them without touching policy
+/// branches. Hard guards remain outside this struct.
+pub struct CalibrationConfig {
+    pub short_max_len: u64
+    pub medium_max_len: u64
+    pub long_max_len: u64
+    pub confidence_oov: CalibrationFloors
+    pub confidence_known: CalibrationFloors
+    pub evidence_oov: CalibrationFloors
+    pub evidence_known: CalibrationFloors
+    pub margin_oov: CalibrationFloors
+    pub margin_known: CalibrationFloors
+    pub elongation_confidence_relief: f64
+    pub user_confidence_relief: f64
+    pub elongation_margin_relief: f64
+}
+
+pub struct CalibrationFeatures {
+    pub lang: kb.lang.Lang
+    pub typed_len: u64
+    pub typed_known: bool
+    pub typed_user: bool
+    pub candidate_user: bool
+    pub elongation: bool
+    pub edit_cost: u64
+    pub normalized_cost: f64
+    pub spatial_cost: f64
+    pub class_cost: f64
+    pub evidence: f64
+    pub rank_score: f64
+    pub log_freq: f64
+    pub confidence: f64
+}
+
+@derive(Copy, Eq)
+pub enum CalibrationReason {
+    Acceptable
+    WeakEvidence
+    LowConfidence
+}
+
+pub struct CalibrationDecision {
+    pub reason: CalibrationReason
+    pub confidence: f64
+    pub confidence_floor: f64
+    pub evidence: f64
+    pub evidence_floor: f64
+}
+
+pub struct MarginDecision {
+    pub ok: bool
+    pub gap: f64
+    pub floor: f64
+}
+
+pub fn default_calibration_config() -> CalibrationConfig {
+    let conf_oov_ru: [f64; 4] = [0.32, 0.31, 0.30, 0.30]
+    let conf_oov_en: [f64; 4] = [0.34, 0.32, 0.30, 0.30]
+    let conf_known_ru: [f64; 4] = [0.45, 0.40, 0.36, 0.34]
+    let conf_known_en: [f64; 4] = [0.47, 0.42, 0.38, 0.36]
+    let ev_oov_ru: [f64; 4] = [0.70, 0.62, 0.55, 0.50]
+    let ev_oov_en: [f64; 4] = [0.74, 0.64, 0.57, 0.52]
+    let ev_known_ru: [f64; 4] = [0.75, 0.68, 0.60, 0.55]
+    let ev_known_en: [f64; 4] = [0.78, 0.70, 0.62, 0.57]
+    let margin_oov_ru: [f64; 4] = [0.05, 0.04, 0.025, 0.015]
+    let margin_oov_en: [f64; 4] = [0.06, 0.045, 0.03, 0.02]
+    let margin_known_ru: [f64; 4] = [0.10, 0.08, 0.06, 0.045]
+    let margin_known_en: [f64; 4] = [0.11, 0.085, 0.065, 0.05]
+    CalibrationConfig {
+        short_max_len: 4
+        medium_max_len: 7
+        long_max_len: 11
+        confidence_oov: CalibrationFloors { ru: conf_oov_ru, en: conf_oov_en }
+        confidence_known: CalibrationFloors { ru: conf_known_ru, en: conf_known_en }
+        evidence_oov: CalibrationFloors { ru: ev_oov_ru, en: ev_oov_en }
+        evidence_known: CalibrationFloors { ru: ev_known_ru, en: ev_known_en }
+        margin_oov: CalibrationFloors { ru: margin_oov_ru, en: margin_oov_en }
+        margin_known: CalibrationFloors { ru: margin_known_ru, en: margin_known_en }
+        elongation_confidence_relief: 0.02
+        user_confidence_relief: 0.05
+        elongation_margin_relief: 0.01
+    }
+}
+
+pub fn calibration_bucket(cfg: CalibrationConfig, len: u64) -> LengthBucket {
+    if len <= cfg.short_max_len {
+        return .Short
+    }
+    if len <= cfg.medium_max_len {
+        return .Medium
+    }
+    if len <= cfg.long_max_len {
+        return .Long
+    }
+    .ExtraLong
+}
+
+fn floor_at(floors: CalibrationFloors, lang: kb.lang.Lang, bucket: LengthBucket) -> f64 {
+    let idx = bucket_index(bucket)
+    match lang {
+        .Ru => floors.ru[idx]
+        .En => floors.en[idx]
+    }
+}
+
+pub fn confidence_floor(cfg: CalibrationConfig, f: CalibrationFeatures) -> f64 {
+    let base = if f.typed_known {
+        floor_at(cfg.confidence_known, f.lang, calibration_bucket(cfg, f.typed_len))
+    } else {
+        floor_at(cfg.confidence_oov, f.lang, calibration_bucket(cfg, f.typed_len))
+    }
+    let mut_floor = base
+    if f.elongation && mut_floor > cfg.elongation_confidence_relief {
+        mut_floor -= cfg.elongation_confidence_relief
+    }
+    if f.candidate_user && mut_floor > cfg.user_confidence_relief {
+        mut_floor -= cfg.user_confidence_relief
+    }
+    mut_floor
+}
+
+pub fn evidence_floor(cfg: CalibrationConfig, f: CalibrationFeatures) -> f64 {
+    if f.typed_known {
+        floor_at(cfg.evidence_known, f.lang, calibration_bucket(cfg, f.typed_len))
+    } else {
+        floor_at(cfg.evidence_oov, f.lang, calibration_bucket(cfg, f.typed_len))
+    }
+}
+
+pub fn margin_floor(cfg: CalibrationConfig, lang: kb.lang.Lang, typed_len: u64, typed_known: bool, elongation: bool) -> f64 {
+    let bucket = calibration_bucket(cfg, typed_len)
+    let base = if typed_known {
+        floor_at(cfg.margin_known, lang, bucket)
+    } else {
+        floor_at(cfg.margin_oov, lang, bucket)
+    }
+    let mut_floor = base
+    if elongation && mut_floor > cfg.elongation_margin_relief {
+        mut_floor -= cfg.elongation_margin_relief
+    }
+    mut_floor
+}
+
+/// Decide whether a single candidate passes the calibrated confidence and
+/// frequency-evidence tables. Hard guards are assumed to have passed already.
+pub fn calibrate_candidate(cfg: CalibrationConfig, f: CalibrationFeatures) -> CalibrationDecision {
+    let conf_floor = confidence_floor(cfg, f)
+    let ev_floor = evidence_floor(cfg, f)
+    if f.evidence + 0.0000001 < ev_floor {
+        return CalibrationDecision {
+            reason: .WeakEvidence
+            confidence: f.confidence
+            confidence_floor: conf_floor
+            evidence: f.evidence
+            evidence_floor: ev_floor
+        }
+    }
+    if f.confidence + 0.0000001 < conf_floor {
+        return CalibrationDecision {
+            reason: .LowConfidence
+            confidence: f.confidence
+            confidence_floor: conf_floor
+            evidence: f.evidence
+            evidence_floor: ev_floor
+        }
+    }
+    CalibrationDecision {
+        reason: .Acceptable
+        confidence: f.confidence
+        confidence_floor: conf_floor
+        evidence: f.evidence
+        evidence_floor: ev_floor
+    }
+}
+
+/// Rival-margin abstention. Call only when a runner-up accepted candidate
+/// exists; `gap` is the calibrated confidence difference between top-1 and
+/// top-2. A thin margin keeps the typed word instead of guessing.
+pub fn evaluate_rival_margin(cfg: CalibrationConfig, lang: kb.lang.Lang, typed_len: u64, typed_known: bool, elongation: bool, best_conf: f64, runner_conf: f64) -> MarginDecision {
+    let gap = best_conf - runner_conf
+    let floor = margin_floor(cfg, lang, typed_len, typed_known, elongation)
+    MarginDecision {
+        ok: gap + 0.0000001 >= floor
+        gap: gap
+        floor: floor
+    }
+}
+
+fn clamp_f64(v: f64, lo: f64, hi: f64) -> f64 {
+    if v < lo {
+        lo
+    } else if v > hi {
+        hi
+    } else {
+        v
+    }
+}
+
+fn clamp_u64(v: u64, lo: u64, hi: u64) -> u64 {
+    if v < lo {
+        lo
+    } else if v > hi {
+        hi
+    } else {
+        v
+    }
+}
+
+fn sanitize_floors(floors: CalibrationFloors, lo: f64, hi: f64) -> CalibrationFloors {
+    CalibrationFloors {
+        ru: [
+            clamp_f64(floors.ru[0], lo, hi),
+            clamp_f64(floors.ru[1], lo, hi),
+            clamp_f64(floors.ru[2], lo, hi),
+            clamp_f64(floors.ru[3], lo, hi),
+        ]
+        en: [
+            clamp_f64(floors.en[0], lo, hi),
+            clamp_f64(floors.en[1], lo, hi),
+            clamp_f64(floors.en[2], lo, hi),
+            clamp_f64(floors.en[3], lo, hi),
+        ]
+    }
+}
+
+fn floors_in_bounds(floors: CalibrationFloors, lo: f64, hi: f64) -> bool {
+    let i: u64 = 0
+    while i < CALIBRATION_BUCKET_COUNT {
+        if floors.ru[i] < lo || floors.ru[i] > hi || floors.en[i] < lo || floors.en[i] > hi {
+            return false
+        }
+        i += 1
+    }
+    true
+}
+
+pub fn calibration_config_in_bounds(cfg: CalibrationConfig) -> bool {
+    if cfg.short_max_len < CALIBRATION_SHORT_MIN_LEN || cfg.short_max_len >= cfg.medium_max_len {
+        return false
+    }
+    if cfg.medium_max_len >= cfg.long_max_len || cfg.long_max_len > CALIBRATION_LONG_MAX_LEN_LIMIT {
+        return false
+    }
+    if !floors_in_bounds(cfg.confidence_oov, CALIBRATION_CONFIDENCE_MIN, CALIBRATION_CONFIDENCE_MAX) {
+        return false
+    }
+    if !floors_in_bounds(cfg.confidence_known, CALIBRATION_CONFIDENCE_MIN, CALIBRATION_CONFIDENCE_MAX) {
+        return false
+    }
+    if !floors_in_bounds(cfg.evidence_oov, CALIBRATION_EVIDENCE_MIN, CALIBRATION_EVIDENCE_MAX) {
+        return false
+    }
+    if !floors_in_bounds(cfg.evidence_known, CALIBRATION_EVIDENCE_MIN, CALIBRATION_EVIDENCE_MAX) {
+        return false
+    }
+    if !floors_in_bounds(cfg.margin_oov, CALIBRATION_MARGIN_MIN, CALIBRATION_MARGIN_MAX) {
+        return false
+    }
+    if !floors_in_bounds(cfg.margin_known, CALIBRATION_MARGIN_MIN, CALIBRATION_MARGIN_MAX) {
+        return false
+    }
+    if cfg.elongation_confidence_relief < 0.0 || cfg.elongation_confidence_relief > CALIBRATION_RELIEF_MAX {
+        return false
+    }
+    if cfg.user_confidence_relief < 0.0 || cfg.user_confidence_relief > CALIBRATION_RELIEF_MAX {
+        return false
+    }
+    if cfg.elongation_margin_relief < 0.0 || cfg.elongation_margin_relief > CALIBRATION_RELIEF_MAX {
+        return false
+    }
+    true
+}
+
+/// Clamp a preset/tuner config into safe ranges and restore ordered buckets.
+/// Hard guards are not represented here and cannot be changed by a preset.
+pub fn sanitize_calibration_config(cfg: CalibrationConfig) -> CalibrationConfig {
+    let def = default_calibration_config()
+    let short_len = clamp_u64(cfg.short_max_len, CALIBRATION_SHORT_MIN_LEN, CALIBRATION_SHORT_MAX_LEN_LIMIT)
+    let med_lo = short_len + 1
+    let medium_len = clamp_u64(cfg.medium_max_len, med_lo, CALIBRATION_MEDIUM_MAX_LEN_LIMIT)
+    let long_lo = medium_len + 1
+    let long_len = clamp_u64(cfg.long_max_len, long_lo, CALIBRATION_LONG_MAX_LEN_LIMIT)
+    let mut_cfg = CalibrationConfig {
+        short_max_len: short_len
+        medium_max_len: medium_len
+        long_max_len: long_len
+        confidence_oov: sanitize_floors(cfg.confidence_oov, CALIBRATION_CONFIDENCE_MIN, CALIBRATION_CONFIDENCE_MAX)
+        confidence_known: sanitize_floors(cfg.confidence_known, CALIBRATION_CONFIDENCE_MIN, CALIBRATION_CONFIDENCE_MAX)
+        evidence_oov: sanitize_floors(cfg.evidence_oov, CALIBRATION_EVIDENCE_MIN, CALIBRATION_EVIDENCE_MAX)
+        evidence_known: sanitize_floors(cfg.evidence_known, CALIBRATION_EVIDENCE_MIN, CALIBRATION_EVIDENCE_MAX)
+        margin_oov: sanitize_floors(cfg.margin_oov, CALIBRATION_MARGIN_MIN, CALIBRATION_MARGIN_MAX)
+        margin_known: sanitize_floors(cfg.margin_known, CALIBRATION_MARGIN_MIN, CALIBRATION_MARGIN_MAX)
+        elongation_confidence_relief: clamp_f64(cfg.elongation_confidence_relief, 0.0, CALIBRATION_RELIEF_MAX)
+        user_confidence_relief: clamp_f64(cfg.user_confidence_relief, 0.0, CALIBRATION_RELIEF_MAX)
+        elongation_margin_relief: clamp_f64(cfg.elongation_margin_relief, 0.0, CALIBRATION_RELIEF_MAX)
+    }
+    if !calibration_config_in_bounds(mut_cfg) {
+        return def
+    }
+    mut_cfg
+}
