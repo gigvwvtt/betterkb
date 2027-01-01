@@ -116,7 +116,6 @@ Estimates from the committed counts and exact reserves:
 | Total retained | about 8.7 MB | about 5.9 MB |
 | Previous expanded CSR estimate | about 17.9 MB | about 9.8 MB |
 
-### Capacity-model estimate
 ### Capacity-model estimate (after PR #114)
 
 Using `data/public` counts, 72-byte entries, `u32` bucket ids without equal
@@ -175,13 +174,17 @@ frequency text files.
   entries containing `ё` before folding, avoiding per-word string allocation for
   the other ~214k Russian entries.
 - **Packed masks and derivation fallback.** Alphabets up to 33 letters store
-  presence/repeat masks as two `u32` arrays plus one flag byte per entry (9
-  bytes; `mask_bytes` in reports); larger custom alphabets and wildcard `*`
-  dictionaries derive masks from codes/text on demand. `entry_mask_count` is a
-  popcount over the presence mask.
-- **Fewer load allocations.** The fast RU/EN script loader appends words and
-  codes directly into pre-sized vectors, skips mask storage and builds CSR
-  grids in two integer passes instead of thousands of per-bucket vectors.
+  presence/repeat masks as one packed 64-bit pair plus one flag byte per entry
+  (9 bytes; `mask_bytes` in reports); larger custom alphabets and wildcard `*`
+  dictionaries derive masks from codes/text on demand. `entry_mask` and
+  `entry_masks` unpack the pair; `entry_mask_count` is a popcount over the
+  presence mask.
+- **Fewer load allocations.** The fast RU/EN script loader appends words, codes
+  and packed masks directly into pre-sized vectors and builds CSR grids in
+  integer passes instead of thousands of per-bucket vectors. Weight mode is
+  detected from the first countable line and the word arena reserve is bounded
+  from the input length; mixed files switch to raw counts when a later line is
+  space-separated.
 
 ### Module layout
 
@@ -209,19 +212,19 @@ Using the loaded public entries (RU 219,518; EN 125,933 valid alphabet
 entries from the 154,733 public rows, unchanged from the text loader), 20-byte
 entries, shared word bytes, `u8` codes, packed 9-byte masks, flat CSR grids and
 the 262,144-slot index gives this retained breakdown from CI bench run
-`53173083151` (and the same fields from `betterkb memory`):
+`53175108065` on commit `a7afbfc` (and the same fields from `betterkb memory`):
 
 | Component | RU retained | EN retained |
 |---|---:|---:|
 | Entries | 4.39 MB | 3.09 MB |
-| Shared lexicon words | 3.93 MB | 1.34 MB |
+| Shared lexicon arena (capacity) | 4.02 MB | 1.30 MB |
 | Code bytes | 1.98 MB | 1.39 MB |
 | Packed masks | 1.98 MB | 1.39 MB |
 | Word index | 2.10 MB | 2.10 MB |
 | Flat CSR buckets | 3.52 MB | 2.02 MB |
 | Eligible order | 0.88 MB | 0.62 MB |
 | Maps, frequency and other | 0.25 MB | 0.02 MB |
-| Total dictionary | 19.01 MB | 11.97 MB |
+| Total dictionary | 19.11 MB | 11.93 MB |
 | Previous PR #114 total | 29.44 MB | 20.41 MB |
 
 The active text-load path still retains the pre-existing public Q6 model and
@@ -401,6 +404,31 @@ report-only trend handling, and `dictionary_load_ru/en` allocation and heap
 figures stayed at 134,034 / 45,029,096 B and 5,547 / 24,547,622 B. Device
 `dumpsys` and `q6.load` `retained_bytes` verification remain the parent
 Android check.
+
+### Compact dictionary bench evidence
+
+Manual `bench.yml` run `53175108065` (`suite=engine`, `repeats=7`, `warmup=1`,
+`compare_ref=dev`) on commit `a7afbfc` measured the compact dictionary against
+the same-run `dev` baseline (`5387474`):
+
+| Scenario | Metric | Compact current | `dev` baseline | Delta |
+|---|---|---:|---:|---:|
+| `dictionary_load_ru` | median load ms | 49.94 | 58.69 | -14.9% |
+| `dictionary_load_ru` | heap allocs/iter | 2,837 | 134,034 | -97.9% |
+| `dictionary_load_ru` | heap bytes/iter | 24,197,958 | 45,029,096 | -20,831,138 (-46.3%) |
+| `dictionary_load_ru` | RSS after load | 75,243,520 | 102,178,816 | -26,935,296 (-26.4%) |
+| `dictionary_load_en` | median load ms | 22.18 | 21.80 | +1.8% |
+| `dictionary_load_en` | heap allocs/iter | 40 | 5,547 | -99.3% |
+| `dictionary_load_en` | heap bytes/iter | 13,886,192 | 24,547,622 | -10,661,430 (-43.4%) |
+| `dictionary_load_en` | RSS after load | 75,243,520 | 102,285,312 | -27,041,792 (-26.4%) |
+
+A second run `53174813466` (`repeats=7`) on `7e43ce0` showed RU 37.27 vs
+43.86 ms and EN 16.29 vs 16.24 ms, so RU load is consistently faster and EN
+load stays at parity within runner noise. Fuzzy full scan improved to 0.889 ms
+from 1.133 ms (-21.5%), while the smallest fuzzy candidate query measured
+0.087 ms vs 0.058 ms because it now unpacks packed masks; prefix queries stayed
+in the 0.006-0.007 ms range. Device `dumpsys meminfo` remains an Android check
+outside this CI-only run.
 
 ## Verification gates
 
