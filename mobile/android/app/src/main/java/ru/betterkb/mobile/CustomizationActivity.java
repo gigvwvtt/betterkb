@@ -19,6 +19,7 @@ import androidx.recyclerview.widget.PagerSnapHelper;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.appbar.MaterialToolbar;
+import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.button.MaterialButtonToggleGroup;
 import com.google.android.material.chip.Chip;
@@ -389,7 +390,7 @@ public class CustomizationActivity extends AppCompatActivity {
             holder.card.setContentDescription(theme.name + (isSelected
                     ? ", " + holder.itemView.getContext().getString(R.string.customization_selected)
                     : ""));
-            holder.itemView.setOnClickListener(v -> click.onClick(holder.getBindingAdapterPosition()));
+            holder.itemView.setOnClickListener(v -> click.onClick(holder.getAdapterPosition()));
         }
 
         @Override
@@ -399,13 +400,13 @@ public class CustomizationActivity extends AppCompatActivity {
     }
 
     private static final class ThemeHolder extends RecyclerView.ViewHolder {
-        final View card;
+        final MaterialCardView card;
         final TextView name;
         final View swatch;
 
         ThemeHolder(@NonNull View itemView) {
             super(itemView);
-            card = itemView;
+            card = (MaterialCardView) itemView;
             name = itemView.findViewById(R.id.theme_card_name);
             swatch = itemView.findViewById(R.id.theme_card_swatch);
         }

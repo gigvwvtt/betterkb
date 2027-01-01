@@ -137,8 +137,9 @@ test "font registry matches open files, sizes and SFNT magic" {
         assert !zilla.selectable
         let roboto_bold = match kb.fonts.find_by_file("Roboto-Bold.ttf") { .Some(x) => x, .None => { assert(false); return } }
         assert roboto_bold.key == "ROBOTO_BOLD" && roboto_bold.name == "Roboto Bold" && roboto_bold.selectable
-        let fallback = match kb.fonts.find_selectable("Gilroy-Medium.ttf") { .Some(x) => x, .None => { assert(false); return } }
-        assert fallback.file == "Manrope-Medium.ttf"
+        assert kb.fonts.find_selectable("Gilroy-Medium.ttf") is .None
+        let default_font = match kb.fonts.find_selectable(kb.fonts.default_file()) { .Some(x) => x, .None => { assert(false); return } }
+        assert default_font.file == "Manrope-Medium.ttf"
         let resolved = match kb.fonts.find_selectable("Roboto-Medium.ttf") { .Some(x) => x, .None => { assert(false); return } }
         assert resolved.file == "Roboto-Medium.ttf"
         assert kb.fonts.find_selectable("ZillaSlab-Medium.ttf") is .None
