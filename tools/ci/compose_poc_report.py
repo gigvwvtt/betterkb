@@ -2,13 +2,11 @@
 """Builds the Compose PoC size/build-time/code-metrics summary from CI artifacts."""
 from __future__ import annotations
 
-import glob
 import json
 import os
 import re
-import subprocess
 import sys
-import tempfile
+import struct
 import zipfile
 from pathlib import Path
 
@@ -19,48 +17,28 @@ def read_int(path: Path) -> int:
     return int(path.read_text().strip() or "0")
 
 
-def find_dexdump() -> str | None:
-    roots = [
-        os.environ.get("ANDROID_HOME", ""),
-        os.environ.get("ANDROID_SDK_ROOT", ""),
-    ]
-    for root in roots:
-        if not root:
-            continue
-        candidates = sorted(glob.glob(str(Path(root) / "build-tools" / "*" / "dexdump")))
-        if candidates:
-            return candidates[-1]
-    return None
-
-
-def dex_counts(apk: Path, dexdump: str | None) -> tuple[int | None, int | None]:
-    if not dexdump or not apk.is_file():
+def dex_counts(apk: Path) -> tuple[int | None, int | None]:
+    if not apk.is_file():
         return None, None
     classes = 0
-    methods = 0
+    method_ids = 0
     try:
-        with zipfile.ZipFile(apk) as zf, tempfile.TemporaryDirectory() as td:
+        with zipfile.ZipFile(apk) as zf:
             dex_names = [n for n in zf.namelist() if re.fullmatch(r"classes\d*\.dex", n)]
+            if not dex_names:
+                return None, None
             for name in dex_names:
-                zf.extract(name, td)
-                out = subprocess.run(
-                    [dexdump, "-f", str(Path(td) / name)],
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                ).stdout
-                cls = re.search(r"class_defs_size\s*:\s*(\d+)", out)
-                mth = re.search(r"method_ids_size\s*:\s*(\d+)", out)
-                if not cls or not mth:
+                data = zf.read(name)
+                if len(data) < 104 or data[:4] != b"dex\n":
                     return None, None
-                classes += int(cls.group(1))
-                methods += int(mth.group(1))
-    except (OSError, zipfile.BadZipFile, subprocess.SubprocessError):
+                method_ids += struct.unpack_from("<I", data, 88)[0]
+                classes += struct.unpack_from("<I", data, 96)[0]
+    except (OSError, zipfile.BadZipFile, struct.error):
         return None, None
-    return classes, methods
+    return classes, method_ids
 
 
-def apk_stats(apk: Path, dexdump: str | None) -> dict:
+def apk_stats(apk: Path) -> dict:
     stats = {
         "exists": apk.is_file(),
         "bytes": 0,
@@ -84,7 +62,7 @@ def apk_stats(apk: Path, dexdump: str | None) -> dict:
             stats["assets"] = sum(1 for i in infos if i.filename.startswith("assets/"))
     except zipfile.BadZipFile:
         pass
-    stats["classes"], stats["methods"] = dex_counts(apk, dexdump)
+    stats["classes"], stats["methods"] = dex_counts(apk)
     return stats
 
 
@@ -161,6 +139,48 @@ def code_metrics(baseline: Path, current: Path) -> dict:
     }
 
 
+def parse_dependency_tree(path: Path) -> set[tuple[str, str, str]]:
+    if not path.is_file():
+        return set()
+    coords: set[tuple[str, str, str]] = set()
+    pattern = re.compile(
+        r"(?:---|\+---|\\---)\s+([A-Za-z0-9_.\-]+):([A-Za-z0-9_.\-]+):([A-Za-z0-9_.\-+]+)"
+    )
+    for line in path.read_text(errors="replace").splitlines():
+        match = pattern.search(line)
+        if match:
+            coords.add((match.group(1), match.group(2), match.group(3)))
+    return coords
+
+
+def dependency_artifact_sizes(coords: set[tuple[str, str, str]]) -> list[dict]:
+    cache = Path.home() / ".gradle/caches/modules-2/files-2.1"
+    sizes: list[dict] = []
+    for group, name, version in sorted(coords):
+        if not (
+            group.startswith("androidx.compose")
+            or group.startswith("androidx.activity")
+            or group.startswith("org.jetbrains.kotlin")
+        ):
+            continue
+        directory = cache / group / name / version
+        total = 0
+        if directory.is_dir():
+            for artifact in directory.glob("*/*"):
+                if artifact.suffix in (".aar", ".jar") and not artifact.name.endswith(
+                    ("-sources.jar", "-javadoc.jar")
+                ):
+                    total += artifact.stat().st_size
+        if total > 0:
+            sizes.append(
+                {
+                    "coordinate": f"{group}:{name}:{version}",
+                    "bytes": total,
+                }
+            )
+    return sorted(sizes, key=lambda item: -item["bytes"])
+
+
 def delta_row(label: str, base: int, cur: int, unit: str = "") -> str:
     delta = cur - base
     pct = (delta * 100.0 / base) if base else 0.0
@@ -174,14 +194,13 @@ def main() -> int:
     baseline = Path(sys.argv[1])
     current = Path(sys.argv[2])
     out_dir = Path(sys.argv[3])
-    dexdump = find_dexdump()
     baseline_ref = os.environ.get("BASELINE_REF", "baseline")
 
     apks = {}
     for variant in ("debug", "release"):
         for label in ("baseline", "current"):
             apk = out_dir / f"{label}-{variant}.apk"
-            apks[f"{label}_{variant}"] = apk_stats(apk, dexdump)
+            apks[f"{label}_{variant}"] = apk_stats(apk)
 
     times = {
         "build_ms": {
@@ -194,6 +213,10 @@ def main() -> int:
         },
     }
     code = code_metrics(baseline, current)
+    deps_baseline = parse_dependency_tree(out_dir / "dependencies-baseline.txt")
+    deps_current = parse_dependency_tree(out_dir / "dependencies-current.txt")
+    dep_sizes = dependency_artifact_sizes(deps_current)
+    dep_bytes = sum(item["bytes"] for item in dep_sizes)
 
     lines = [
         "# Compose PoC measurements",
@@ -220,7 +243,7 @@ def main() -> int:
         )
         if b["classes"] is not None and c["classes"] is not None:
             lines.append(delta_row(f"{variant} classes", b["classes"], c["classes"]))
-            lines.append(delta_row(f"{variant} methods", b["methods"], c["methods"]))
+            lines.append(delta_row(f"{variant} dex method IDs", b["methods"], c["methods"]))
     lines += [
         "",
         "## Build time (same Ubuntu runner, sequential, approximate)",
@@ -256,7 +279,17 @@ def main() -> int:
         "- Compose dependencies are declared as `implementation`, so the release APK measures dependency footprint while the Compose Activity itself is debug-only. Release has `minifyEnabled false`, so shrinking would reduce this footprint.",
         "- Code metrics compare the PoC (settings list, live preview, themes, presets, sliders, dialogs, search) against SettingsActivity + SettingsScreenBuilder + SettingsFilter + CustomizationActivity + CustomizationPager and their five layout XMLs. The PoC is a focused subset and reuses existing string resources; use it to compare structure, not as a full feature-parity line count.",
         "- PoC Kotlin files count excludes the unit test and debug resource XML; resource XML holds only prefixed strings and one theme.",
+        "",
+        "## Dependency footprint",
+        "",
+        f"- Resolved `releaseRuntimeClasspath` coordinates: baseline {len(deps_baseline)} -> current {len(deps_current)} (added {len(deps_current - deps_baseline)}, removed {len(deps_baseline - deps_current)}).",
+        f"- Compose/activity/kotlin-stdlib artifact files in Gradle cache: {len(dep_sizes)} modules, {dep_bytes} bytes total (~{dep_bytes / (1024 * 1024):.1f} MiB before dex/resource merging).",
+        "",
+        "| Top Compose/activity/kotlin dependency artifacts | Cached AAR/JAR bytes |",
+        "|---|---:|",
     ]
+    for item in dep_sizes[:12]:
+        lines.append(f"| {item['coordinate']} | {item['bytes']} |")
 
     summary = "\n".join(lines) + "\n"
     (out_dir / "summary.md").write_text(summary)
@@ -267,6 +300,12 @@ def main() -> int:
                 "apks": apks,
                 "times": times,
                 "code": code,
+                "dependencies": {
+                    "baseline_coordinates": len(deps_baseline),
+                    "current_coordinates": len(deps_current),
+                    "compose_artifact_bytes": dep_bytes,
+                    "compose_artifacts": dep_sizes,
+                },
             },
             indent=2,
             sort_keys=True,

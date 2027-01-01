@@ -207,6 +207,19 @@ measure_branch() {
         echo "[compose-poc] toggle label=$label skipped reason=row_not_found"
         echo "skipped: row_not_found" > "$OUT_DIR/gfxinfo-toggle-$label.txt"
     fi
+
+    # Russian-locale screenshots for readability review on the owner device language.
+    adb shell cmd locale set-app-locales "$PKG" --user 0 --locales ru-RU >/dev/null 2>&1 || true
+    adb shell am force-stop "$PKG" || true
+    sleep 1
+    adb shell am start -W -n "$activity" > "$OUT_DIR/ru-start-$label.txt" 2>&1 || true
+    sleep 5
+    adb exec-out screencap -p > "$OUT_DIR/screenshot-$label-ru.png" 2>/dev/null || true
+    adb shell input swipe "$swipe_x" "$scroll_wait_y1" "$swipe_x" "$scroll_wait_y2" 240
+    sleep 0.5
+    adb shell input swipe "$swipe_x" "$scroll_wait_y1" "$swipe_x" "$scroll_wait_y2" 240
+    sleep 0.5
+    adb exec-out screencap -p > "$OUT_DIR/screenshot-$label-ru-scrolled.png" 2>/dev/null || true
 }
 
 measure_branch baseline "$BASE_APK" "$BASE_ACTIVITY"
@@ -324,7 +337,7 @@ lines += [
     "- Scroll/toggle metrics come from `dumpsys gfxinfo`; the emulator uses SwiftShader software GPU, so compare baseline vs current deltas rather than absolute device numbers.",
     "- Toggle taps use `uiautomator dump` to locate the localized `Swipe typing` row on both screens; if the node is missing the script records `skipped: row_not_found`.",
     "- Theme-switch interaction frames are not automated in this hook; measure them on a device or extend the instrumentation benchmark.",
-    "- Screenshots `screenshot-baseline.png` and `screenshot-current.png` are captured before scrolling for visual review.",
+    "- Screenshots `screenshot-baseline.png` and `screenshot-current.png` are captured before scrolling; `*-ru.png` and `*-ru-scrolled.png` use the app locale `ru-RU` for readability review.",
 ]
 summary = "\n".join(lines) + "\n"
 (out / "runtime-summary.md").write_text(summary)
