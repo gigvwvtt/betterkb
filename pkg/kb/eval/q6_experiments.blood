@@ -296,7 +296,7 @@ pub fn validate_q6_experiment(cfg: Q6ExperimentConfig, spec: Q6ExperimentSpec) -
             spec.variants[i].max_trigram_entries,
             .None,
             .None,
-            cfg.user_meta.clone(),
+            cfg.user_meta,
         )
         match kb.context_lm.validate_config(g) {
             .Some(msg) => return .Some("variant ${spec.variants[i].name}: ${msg}"),
@@ -324,7 +324,7 @@ pub fn q6_experiment_meta_line(name: str, fmt: u64, vocab: u64, bg: u64, tg: u64
 
 fn q6_experiment_eval_line(variant_name: str, split: str, model_path: str, lang: str, corpus_text: str, sample_mod: u64, limit: u64) -> Option<str> needs { std.sys.Fs } {
     let t0 = std.perf.now_ns()
-    let outcome = kb.context_lm.load_path_checked(model_path.clone(), lang.clone())
+    let outcome = kb.context_lm.load_path_checked(model_path, lang)
     let t1 = std.perf.now_ns()
     let load_ms = (t1 - t0).to_f64() / 1000000.0
     if outcome.status != .Loaded {
@@ -339,11 +339,11 @@ fn q6_experiment_eval_line(variant_name: str, split: str, model_path: str, lang:
     let bigram_rows = rm.model.bigram_rows.len()
     let trigram_rows = rm.model.trigram_rows.len()
     let e0 = std.perf.now_ns()
-    let result = kb.eval.evaluate_q6_corpus(rm, lang.clone(), corpus_text, sample_mod, limit, 0)
+    let result = kb.eval.evaluate_q6_corpus(rm, lang, corpus_text, sample_mod, limit, 0)
     let e1 = std.perf.now_ns()
     let eval_ms = (e1 - e0).to_f64() / 1000000.0
     let line = kb.eval.q6_metrics_line(
-        lang.clone(), "corpus", model_path,
+        lang, "corpus", model_path,
         bytes, words, bigram_rows, trigram_rows,
         result.lines_scanned, result.lines_evaluated, result.metrics,
         limit, sample_mod, load_ms, eval_ms,
@@ -352,9 +352,13 @@ fn q6_experiment_eval_line(variant_name: str, split: str, model_path: str, lang:
 }
 
 pub fn run_q6_experiments(cfg: Q6ExperimentConfig, spec: Q6ExperimentSpec) -> Q6ExperimentOutcome needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
-    std.sys.Fs.make_dir_all(cfg.out_dir.clone())?
-    let valid_path = std.path.join(cfg.out_dir.clone(), "valid.txt")
-    let heldout_path = std.path.join(cfg.out_dir.clone(), "heldout.txt")
+    let out_dir = cfg.out_dir.clone()
+    let input_path = cfg.input_path.clone()
+    let baseline_model = cfg.baseline_model.clone()
+    let user_meta = cfg.user_meta.clone()
+    std.sys.Fs.make_dir_all(out_dir)?
+    let valid_path = std.path.join(out_dir, "valid.txt")
+    let heldout_path = std.path.join(out_dir, "heldout.txt")
     let summary = "q6_experiments experiment=${spec.name} variants=${spec.variants.len()} sample_mod=${cfg.sample_mod} limit=${cfg.limit}\n"
     let valid_text = ""
     let heldout_text = ""
@@ -363,45 +367,45 @@ pub fn run_q6_experiments(cfg: Q6ExperimentConfig, spec: Q6ExperimentSpec) -> Q6
 
     let i: u64 = 0
     while i < spec.variants.len() {
-        let name = spec.variants[i].name.clone()
+        let name = spec.variants[i].name
         let fmt = spec.variants[i].format_version
         let vocab = spec.variants[i].vocab_size
         let bg = spec.variants[i].top_k_bigram
         let tg = spec.variants[i].top_k_trigram
         let cap_bg = spec.variants[i].max_bigram_entries
         let cap_tg = spec.variants[i].max_trigram_entries
-        let model_path = std.path.join(cfg.out_dir.clone(), "${name}.bin")
+        let model_path = std.path.join(out_dir, "${name}.bin")
         let holdout_out: Option<str> = if i == 0 { .Some(heldout_path.clone()) } else { .None }
         let valid_out: Option<str> = if i == 0 { .Some(valid_path.clone()) } else { .None }
-        let g = make_generate_config(fmt, vocab, bg, tg, cap_bg, cap_tg, valid_out, holdout_out, cfg.user_meta.clone())
-        let gen = kb.context_lm.generate_file(cfg.input_path.clone(), model_path.clone(), g)?
-        let sha = kb.public_pack.sha256_file(model_path.clone())?
+        let g = make_generate_config(fmt, vocab, bg, tg, cap_bg, cap_tg, valid_out, holdout_out, user_meta)
+        let gen = kb.context_lm.generate_file(input_path, model_path, g)?
+        let sha = kb.public_pack.sha256_file(model_path)?
         let bytes = gen.output_bytes
         if bytes <= Q6_EXPERIMENT_MAX_BYTES {
             under_guard += 1
         }
-        summary.push(q6_experiment_meta_line(name.clone(), fmt, vocab, bg, tg, cap_bg, cap_tg, bytes, sha, gen))
+        summary.push(q6_experiment_meta_line(name, fmt, vocab, bg, tg, cap_bg, cap_tg, bytes, sha, gen))
 
         if !have_texts {
-            valid_text = std.sys.Fs.read_text(valid_path.clone())?
-            heldout_text = std.sys.Fs.read_text(heldout_path.clone())?
+            valid_text = std.sys.Fs.read_text(valid_path)?
+            heldout_text = std.sys.Fs.read_text(heldout_path)?
             have_texts = true
         }
 
-        if i == 0 && !cfg.baseline_model.is_empty() {
-            let base_line = match q6_experiment_eval_line("committed_v1", "heldout", cfg.baseline_model.clone(), "ru", heldout_text.clone(), cfg.sample_mod, cfg.limit) {
+        if i == 0 && !baseline_model.is_empty() {
+            let base_line = match q6_experiment_eval_line("committed_v1", "heldout", baseline_model, "ru", heldout_text, cfg.sample_mod, cfg.limit) {
                 .Some(v) => v,
                 .None => { fail std.Malformed { at: 0 } }
             }
             summary.push(base_line)
         }
 
-        let vline = match q6_experiment_eval_line(name.clone(), "validation", model_path.clone(), "ru", valid_text.clone(), cfg.sample_mod, cfg.limit) {
+        let vline = match q6_experiment_eval_line(name, "validation", model_path, "ru", valid_text, cfg.sample_mod, cfg.limit) {
             .Some(v) => v,
             .None => { fail std.Malformed { at: 0 } }
         }
         summary.push(vline)
-        let hline = match q6_experiment_eval_line(name.clone(), "heldout", model_path.clone(), "ru", heldout_text.clone(), cfg.sample_mod, cfg.limit) {
+        let hline = match q6_experiment_eval_line(name, "heldout", model_path, "ru", heldout_text, cfg.sample_mod, cfg.limit) {
             .Some(v) => v,
             .None => { fail std.Malformed { at: 0 } }
         }
@@ -409,7 +413,7 @@ pub fn run_q6_experiments(cfg: Q6ExperimentConfig, spec: Q6ExperimentSpec) -> Q6
         i += 1
     }
 
-    let body_sha = kb.public_pack.sha256_text(summary.clone())
+    let body_sha = kb.public_pack.sha256_text(summary)
     summary.push("q6_experiments_complete experiment=${spec.name} variants=${spec.variants.len()} under_guard=${under_guard} summary_sha256=${body_sha}\n")
     let markdown = "## Q6 experiments\n\nMode `${spec.name}`, ${spec.variants.len()} variants, sample-mod ${cfg.sample_mod}, limit ${cfg.limit}.\n\n```\n${summary}```\n"
     Q6ExperimentOutcome {
