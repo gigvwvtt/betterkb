@@ -67,6 +67,28 @@ public class StagedAssetsTest {
     }
 
     @Test
+    public void generatedEngineManifestCoversStagedEngineAssets() throws IOException {
+        File manifest = new File(repoRoot(),
+                "mobile/android/app/build/generated/engineManifest/data/engine_manifest.tsv");
+        assertTrue("missing generated engine data manifest", manifest.isFile());
+        String text = new String(Files.readAllBytes(manifest.toPath()), StandardCharsets.UTF_8);
+        assertTrue(text.startsWith("betterkb-engine-manifest\t1\n"));
+        for (String required : new String[]{
+                "ru_frequency.txt", "en_frequency.txt", "emoji_keywords.tsv",
+                "emoji_rules.tsv", "themes.tsv", "chameleon.tsv", "extensions.tsv",
+                "languages.tsv", "lang_packs.txt", "ru_engine_junk.txt",
+                "q6_ru.bin", "q6_en.bin",
+                "open_morphology/ru_rules.tsv", "open_morphology/ru_lexicon.bin",
+                "open_morphology/en_rules.tsv", "open_morphology/en_lexicon.bin",
+                "open_morphology/en_irregular.tsv", "open_morphology/en_contractions.tsv"}) {
+            assertTrue("manifest missing " + required, text.contains("\t" + required + "\t"));
+        }
+        assertFalse("manifest must not list Java-only assets",
+                text.contains("\temojis.json\t") || text.contains("\taccents.tsv\t")
+                        || text.contains("\tfonts/"));
+    }
+
+    @Test
     public void licenseCatalogCoversEveryBundledSourceAndAsset() throws IOException {
         File repo = repoRoot();
         File staged = new File(repo, "mobile/android/app/src/main/assets");

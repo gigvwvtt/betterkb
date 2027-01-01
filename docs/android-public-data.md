@@ -16,11 +16,44 @@ font and morphology files:
 | `assets/data/q6_ru.bin`, `q6_en.bin` | `data/public/q6/` | Q6 context models (Tatoeba CC BY 2.0 FR) |
 | `assets/data/themes.tsv`, `chameleon.tsv`, `fonts/*` | `data/` open assets | Open themes and fonts |
 | `assets/data/open_morphology/*` | `data/open_morphology/` | Public morphology lexicon and rules |
+| `assets/data/engine_manifest.tsv` | generated from staged files | Groups, byte sizes and SHA-256 for lazy staging |
 | `assets/licenses/**` | `data/licenses/`, manifests, notices | Full license and attribution texts |
 
 The Gradle tasks `syncEngineAssets` and `syncLicenseAssets` stage these files
-into `mobile/android/app/src/main/assets/`. They do not copy non-public assets. `EngineData` extracts the engine files into
-`filesDir/engine-data/` on first use.
+into `mobile/android/app/src/main/assets/`, and `generateEngineDataManifest`
+writes the generated manifest into the APK asset merge directory. They do not
+copy non-public assets.
+
+### Lazy staging groups and incremental updates
+
+`EngineData` extracts only the groups needed for the current operation into
+`filesDir/engine-data/`:
+
+| Group | Files | When staged |
+|---|---|---|
+| `core` | `emoji_rules.tsv`, `themes.tsv`, `chameleon.tsv`, `extensions.tsv`, `ru_engine_junk.txt`, `languages.tsv`, `lang_packs.txt` | Startup |
+| `morphology` | `open_morphology/*` | Startup |
+| `dict_ru` / `dict_en` | `ru_frequency.txt` / `en_frequency.txt` | Startup for active language; before switching language |
+| `q6_ru` / `q6_en` | `q6_ru.bin` / `q6_en.bin` | Only when `context_model` is enabled for active/target language |
+| `emoji` | `emoji_keywords.tsv` | First emoji search |
+
+`EngineHolder` reads the persisted language and `context_model` from the top
+of `state.txt` before native open. `Engine.setLanguage`/`toggleLanguage` stage
+the target dictionary and optional Q6 file before calling the native switch.
+Enabling `context_model` stages Q6 and reopens the native handle with the
+exported state so the model loads without an app restart. `Engine.emojiSearch`
+stages the emoji keyword index before calling `bkb_emoji_search`.
+`EngineData.ensure(Context)` remains a full-pack compatibility entry point
+used by instrumentation tests.
+
+Each staged file is written to `<file>.tmp`, verified against the manifest
+size and SHA-256, and atomically renamed. The installed `.staged` marker
+records the package version and per-file size/hash, so an APK update copies
+only missing or changed files, keeps unrelated staged groups and user files,
+and removes legacy non-public names. A missing or corrupt `.staged` marker is
+recovered by hashing existing files against the manifest; a partial or
+corrupted file is re-copied. Private debug profiles never invoke public
+staging, and release builds always use the public profile.
 
 The Blood engine resolves data files inside the active data directory in this
 order:
@@ -150,18 +183,31 @@ Debug builds log profile resolution and switches to logcat and
 `filesDir/logs/betterkb-perf-*.log`. Release builds stay silent.
 
 ```bash
-adb logcat -s betterkb.profile
+adb logcat -s betterkb.profile betterkb.data
 # Or pull the rotating debug logs:
 python3 tools/pull_debug_logs.py --serial <id> --out betterkb-logs
-grep -E 'ev=profile\.(resolve|switch)|profile=' betterkb-logs/*
+grep -E 'ev=profile\.(resolve|switch)|ev=data\.stage|profile=' betterkb-logs/*
 ```
 
 Stable keys:
 
 - `ev=profile.resolve profile=<public|private> requested=<...> source=<release_forced|intent|env|pref|default> fallback=<true|false> reason=<ok|debug_only|private_dir_missing|private_incomplete|invalid_requested|engine_open_failed>`
 - `ev=profile.switch requested=<...> profile=<...> source=... fallback=... reason=...`
+- `ev=data.stage trigger=<startup|language|context_model|emoji|full> profile=public groups=<comma-separated> requested=<n> copied=<n> skipped=<n> copied_bytes=<n> skipped_bytes=<n> stale_removed=<n> state=<ok|recovered> marker=<ok|write_failed> elapsed_ms=<n> result=<copied|up_to_date>`
+- `ev=data.stage_failed trigger=<...> profile=<...> [file=<public asset path>] reason=<manifest_missing|manifest_invalid|group_missing|dir_create_failed|source_missing|copy_failed|size_mismatch|hash_mismatch|rename_failed> elapsed_ms=<n>`
 - Debug metrics: `data.profile.public`, `data.profile.private`,
-  `data.profile.fallback`, `data.profile.switch`.
+  `data.profile.fallback`, `data.profile.switch`, `data.stage_ms`,
+  `data.stage.requested`, `data.stage.copied`, `data.stage.skipped`,
+  `data.stage.bytes_copied`, `data.stage.bytes_skipped`,
+  `data.stage.result.copied`, `data.stage.result.up_to_date`,
+  `data.stage.state_recovered`, `data.stage.marker_write_failed`,
+  `data.stage.failure`, `data.stage.fail.<reason>`, `data.stage.blocked`,
+  `engine.reopen.context_model`, `engine.reopen.failed`,
+  `engine.reopen_ms`.
+- `betterkb.perf` logs `engine.reopen reason=context_model active=<ru|en>
+  ms=<n>` when enabling `context_model` reloads the native handle.
+  Logs contain only public asset names, group names, counts, sizes and
+  reasons; no raw user text or secrets.
 
 ### Release guarantee
 

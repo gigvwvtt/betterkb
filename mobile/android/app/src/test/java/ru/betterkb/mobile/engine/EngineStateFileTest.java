@@ -70,6 +70,39 @@ public class EngineStateFileTest {
     }
 
     @Test
+    public void readDataHintsFindsTopSettingsAndLanguage() throws IOException {
+        Path dir = Files.createTempDirectory("bkb-state-hints");
+        try {
+            File file = new File(dir.toFile(), "state.txt");
+            String state = "betterkb-state\t1\n"
+                    + "setting\tautoCapsBox\t0\n"
+                    + "setting\tcontext_model\t0\n"
+                    + "setting\tnext_word_predictions\t1\n"
+                    + "string\ttheme\tfresh\n"
+                    + "string\tlanguage\ten\n"
+                    + "ru_user_begin\n"
+                    + "ru_user\tignored\tignored\n";
+            Files.write(file.toPath(), state.getBytes(StandardCharsets.UTF_8));
+            EngineStateFile.DataHints hints = new EngineStateFile(file).readDataHints();
+            assertEquals("en", hints.language);
+            assertEquals(Boolean.FALSE, hints.contextModel);
+
+            Files.write(file.toPath(), ("betterkb-state\t1\n"
+                    + "string\tlanguage\tru\n").getBytes(StandardCharsets.UTF_8));
+            EngineStateFile.DataHints defaults = new EngineStateFile(file).readDataHints();
+            assertEquals("ru", defaults.language);
+            assertNull(defaults.contextModel);
+
+            EngineStateFile.DataHints missing =
+                    new EngineStateFile(new File(dir.toFile(), "absent.txt")).readDataHints();
+            assertNull(missing.language);
+            assertNull(missing.contextModel);
+        } finally {
+            deleteTree(dir);
+        }
+    }
+
+    @Test
     public void readDecodesUtf8() throws IOException {
         Path dir = Files.createTempDirectory("bkb-state-utf8");
         try {

@@ -11,6 +11,35 @@ def openMorphology = new File(rootData, 'open_morphology')
 def licensesSource = new File(rootData, 'licenses')
 def stagedAssets = file('src/main/assets/data')
 def stagedLicenses = file('src/main/assets/licenses')
+def engineDataGroups = [
+        core: [
+                'emoji_rules.tsv',
+                'themes.tsv',
+                'chameleon.tsv',
+                'extensions.tsv',
+                'ru_engine_junk.txt',
+                'languages.tsv',
+                'lang_packs.txt'
+        ],
+        morphology: [
+                'open_morphology/ru_rules.tsv',
+                'open_morphology/ru_lexicon.bin',
+                'open_morphology/en_rules.tsv',
+                'open_morphology/en_lexicon.bin',
+                'open_morphology/en_irregular.tsv',
+                'open_morphology/en_contractions.tsv'
+        ],
+        dict_ru: ['ru_frequency.txt'],
+        dict_en: ['en_frequency.txt'],
+        q6_ru: ['q6_ru.bin'],
+        q6_en: ['q6_en.bin'],
+        emoji: ['emoji_keywords.tsv']
+]
+def generatedEngineManifestDir = file("${buildDir}/generated/engineManifest")
+def engineDataManifest = new File(generatedEngineManifestDir, 'data/engine_manifest.tsv')
+def engineDataManifestInputs = engineDataGroups.values().flatten().collect {
+    new File(stagedAssets, it)
+}
 
 tasks.register('syncEngineAssets', Sync) {
     into stagedAssets
@@ -62,12 +91,45 @@ tasks.register('syncLicenseAssets', Sync) {
     }
 }
 
+tasks.register('generateEngineDataManifest') {
+    group = 'build'
+    description = 'Generates the SHA-256 manifest for lazily staged engine data assets.'
+    dependsOn 'syncEngineAssets'
+    inputs.files(engineDataManifestInputs)
+    outputs.file(engineDataManifest)
+    doLast {
+        def out = new StringBuilder('betterkb-engine-manifest\t1\n')
+        engineDataGroups.each { group, names ->
+            names.each { path ->
+                def source = new File(stagedAssets, path)
+                if (!source.isFile()) {
+                    throw new GradleException('missing staged engine asset: ' + path)
+                }
+                def digest = java.security.MessageDigest.getInstance('SHA-256')
+                source.withInputStream { stream ->
+                    byte[] buffer = new byte[65536]
+                    int read
+                    while ((read = stream.read(buffer)) > 0) {
+                        digest.update(buffer, 0, read)
+                    }
+                }
+                String hex = digest.digest().collect {
+                    String.format('%02x', it & 0xff)
+                }.join()
+                out.append("${group}\t${path}\t${source.length()}\t${hex}\n")
+            }
+        }
+        engineDataManifest.parentFile.mkdirs()
+        engineDataManifest.setText(out.toString(), 'UTF-8')
+    }
+}
+
 tasks.configureEach { task ->
     if (task.name == 'preBuild' || task.name.startsWith('merge') && task.name.endsWith('Assets')) {
-        task.dependsOn('syncEngineAssets', 'syncLicenseAssets')
+        task.dependsOn('syncEngineAssets', 'syncLicenseAssets', 'generateEngineDataManifest')
     }
     if (task.name == 'testDebugUnitTest') {
-        task.dependsOn('syncEngineAssets', 'syncLicenseAssets')
+        task.dependsOn('syncEngineAssets', 'syncLicenseAssets', 'generateEngineDataManifest')
     }
 }
 
@@ -116,6 +178,12 @@ android {
 
     buildFeatures {
         buildConfig true
+    }
+
+    sourceSets {
+        main {
+            assets.srcDirs += [generatedEngineManifestDir]
+        }
     }
 
     packaging {

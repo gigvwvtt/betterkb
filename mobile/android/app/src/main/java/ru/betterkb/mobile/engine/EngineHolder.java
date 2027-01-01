@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -84,10 +85,14 @@ public final class EngineHolder {
                 created = null;
             }
         }
-        if (created == null) {
-            String dataDir = EngineData.ensure(app);
+        if (created == null && EngineData.stagesPublicFiles(res)) {
+            File dataDirFile = new File(app.getFilesDir(), EngineData.PUBLIC_DIR);
+            EngineStateFile.DataHints hints =
+                    new EngineStateFile(new File(dataDirFile, "state.txt")).readDataHints();
+            boolean contextModel = hints.contextModel == null || hints.contextModel;
+            String dataDir = EngineData.ensureForStartup(app, lang, hints.language, contextModel);
             tData = System.nanoTime();
-            created = new Engine(dataDir, lang);
+            created = new Engine(dataDir, lang, app);
         }
         resolution = res;
         logProfile(res, "resolve");

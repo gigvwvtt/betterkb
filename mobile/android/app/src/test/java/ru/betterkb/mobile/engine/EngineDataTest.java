@@ -12,8 +12,19 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
 
 public class EngineDataTest {
+    private static File repoRoot() {
+        File dir = new File(System.getProperty("user.dir")).getAbsoluteFile();
+        while (dir != null) {
+            if (new File(dir, "data/public/manifest.json").isFile()) return dir;
+            dir = dir.getParentFile();
+        }
+        throw new AssertionError("repository root not found from " + System.getProperty("user.dir"));
+    }
+
     private static void write(File file, String text) throws IOException {
         File parent = file.getParentFile();
         if (parent != null && !parent.exists()) assertTrue(parent.mkdirs());
@@ -76,5 +87,42 @@ public class EngineDataTest {
             assertFalse("non-public asset must not be staged: " + forbidden, joined.contains(forbidden));
         }
         assertEquals("engine-data", EngineData.PUBLIC_DIR);
+    }
+
+    @Test
+    public void generatedManifestCoversEveryStagedEngineFileAndGroup() throws IOException {
+        File root = repoRoot();
+        File manifestFile = new File(root,
+                "mobile/android/app/build/generated/engineManifest/data/engine_manifest.tsv");
+        assertTrue("generated engine manifest missing", manifestFile.isFile());
+        String text = new String(Files.readAllBytes(manifestFile.toPath()),
+                StandardCharsets.UTF_8);
+        EngineDataManifest manifest = EngineDataManifest.parse(text);
+        Set<String> paths = new HashSet<>();
+        for (EngineDataManifest.Entry entry : manifest.entries()) {
+            assertTrue("duplicate manifest path " + entry.path, paths.add(entry.path));
+            File staged = new File(root,
+                    "mobile/android/app/src/main/assets/data/" + entry.path);
+            assertTrue("staged file missing for manifest entry " + entry.path,
+                    staged.isFile());
+            assertEquals("manifest size mismatch for " + entry.path,
+                    staged.length(), entry.bytes);
+            assertTrue("empty manifest hash for " + entry.path,
+                    entry.sha256.length() == 64);
+        }
+        assertEquals(new HashSet<>(Arrays.asList(EngineData.FILES)), paths);
+        assertEquals(new HashSet<>(Arrays.asList(
+                EngineData.GROUP_CORE, EngineData.GROUP_MORPHOLOGY,
+                EngineData.GROUP_DICT_RU, EngineData.GROUP_DICT_EN,
+                EngineData.GROUP_Q6_RU, EngineData.GROUP_Q6_EN,
+                EngineData.GROUP_EMOJI)), manifest.groups());
+        assertEquals(EngineData.GROUP_Q6_RU, manifest.entry("q6_ru.bin").group);
+        assertEquals(EngineData.GROUP_Q6_EN, manifest.entry("q6_en.bin").group);
+        assertEquals(EngineData.GROUP_DICT_RU, manifest.entry("ru_frequency.txt").group);
+        assertEquals(EngineData.GROUP_DICT_EN, manifest.entry("en_frequency.txt").group);
+        assertEquals(EngineData.GROUP_EMOJI, manifest.entry("emoji_keywords.tsv").group);
+        assertEquals(EngineData.GROUP_MORPHOLOGY,
+                manifest.entry("open_morphology/ru_lexicon.bin").group);
+        assertEquals(EngineData.GROUP_CORE, manifest.entry("themes.tsv").group);
     }
 }

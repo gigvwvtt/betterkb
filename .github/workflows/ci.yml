@@ -212,6 +212,7 @@ jobs:
           assets/data/ru_engine_junk.txt
           assets/data/themes.tsv
           assets/data/chameleon.tsv
+          assets/data/engine_manifest.tsv
           assets/data/q6_ru.bin
           assets/data/q6_en.bin
           assets/data/open_morphology/ru_rules.tsv

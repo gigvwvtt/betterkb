@@ -41,9 +41,9 @@ data_dir -> kb.keyboard.load -> Keyboard -> CLI / REPL / bench / eval
 
 ```text
 data/public + data/public/q6 + data/open_morphology + open assets
-  -> Gradle syncEngineAssets / syncLicenseAssets
-  -> assets/data и assets/licenses
-  -> EngineData -> filesDir/engine-data
+  -> Gradle syncEngineAssets / syncLicenseAssets / generateEngineDataManifest
+  -> assets/data, assets/data/engine_manifest.tsv и assets/licenses
+  -> EngineData (ленивые группы по манифесту) -> filesDir/engine-data
   -> bkb_open (load_lazy) -> libbetterkb_core.so
   -> bkb_state / bkb_fast_delta / bkb_fast_state или команды ввода
 ```

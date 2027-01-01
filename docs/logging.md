@@ -236,10 +236,14 @@ events without changing existing e2e log strings:
   setting changes (`betterkb.state` `ev=setting.change`/`language.change`/
   `theme.change`/`layout.size.change`/`one_handed.change`);
 - engine/storage/exceptions: cold-open/init/save timing histograms
-  (`engine.cold_open_ms`, `engine.init_*_ms`, `engine.save_ms`), state
-  write/read failures, queue drop/sink failure counters, and caught
-  clipboard/asset/selection/haptic/IME/settings exceptions with metric
-  counters;
+  (`engine.cold_open_ms`, `engine.init_*_ms`, `engine.save_ms`), lazy data
+  staging events `betterkb.data` `ev=data.stage`/`ev=data.stage_failed`
+  (`trigger`, `profile`, `groups`, `requested`, `copied`, `skipped`,
+  `copied_bytes`, `skipped_bytes`, `stale_removed`, `state`, `marker`,
+  `elapsed_ms`, `result`, `reason`, public asset `file`) with metrics
+  `data.stage.*`, state write/read failures, queue drop/sink failure
+  counters, and caught clipboard/asset/selection/haptic/IME/settings
+  exceptions with metric counters;
 - tuning backend (`src=tuning`, debug only): `ev=set`, `ev=preset`,
   `ev=feature`, `ev=feature_profile`, `ev=reset`, `ev=tuner.enable`,
   `ev=tuner.signal`, `ev=tuner.reject`, `ev=tuner.apply`, `ev=tuner.reset`
@@ -530,7 +534,8 @@ betterkb --log info --data data autocorrect ru превет
   `analyze-logs` CLI, synthetic logs only),
   `app/betterkb-mobile/tests/logging_tests.blood` (FFI enable/filter/drain and
   metrics snapshot/clear).
-- Android JUnit: `logging/LogFormatterTest`, `logging/DebugLogFileSinkTest`
+- Android JUnit: `EngineDataStagingTest` (stable `data.stage` log/metric
+  fields and failure reasons), `logging/LogFormatterTest`, `logging/DebugLogFileSinkTest`
   (append across sessions/days, size rotation, day retention, disabled config,
   storage failure tolerance), `logging/DebugLogTest`,
   `logging/DebugMetricsTest` (disabled no-op, counters/histograms, bounded

@@ -219,9 +219,13 @@ Copy-Item mobile\android\app\build\outputs\apk\debug\app-debug.apk build\betterk
 - `syncLicenseAssets` копирует `data/licenses/`, manifest и NOTICE
   публичного пака, manifest и attribution Q6, manifest/README/лицензии
   морфологии в `assets/licenses/`.
-- `EngineData` при первом запуске распаковывает 18 файлов движка из
-  `assets/data/` в `filesDir/engine-data`. `emojis.json`, `accents.tsv` и
-  `fonts/*` читает Java-слой из активного профиля.
+- `generateEngineDataManifest` пишет `assets/data/engine_manifest.tsv` с
+  группами, размерами и SHA-256 файлов движка. `EngineData` при старте
+  распаковывает в `filesDir/engine-data` только нужные группы (core,
+  morphology, словарь активного языка, Q6 при включённой `context_model`,
+  emoji при первом поиске) и обновляет только изменённые файлы по маркеру
+  `.staged`. `emojis.json`, `accents.tsv` и `fonts/*` читает Java-слой из
+  активного профиля.
 - В APK попадают только нативные библиотеки `arm64-v8a`
   (`libbetterkb_core.so`, `libbetterkb_jni.so`). Других Android-целей у
   Blood сейчас нет.

@@ -289,7 +289,7 @@ Java-слой (mobile/android/app/src/main/java/ru/betterkb/mobile):
                    dictionary/quick/info/developer: feature-модули настроек
   DebugActivity     debug-only экран для e2e (src/debug, не в release)
   engine/           Engine, EngineState, EngineStateFile, EngineDelta, NativeEngine,
-                    EngineData, EngineHolder
+                    EngineData, EngineDataManifest, EngineHolder
   input/            FlickGesture, TwoFingerGesture, TwoFingerTracker, PunctuationCycle,
                     Accents, SwipeTrace, ImeTextMirror, ClipboardWatcher
   panels/           EmojiPanel, EmojiQuery, EmojiPanelRenderer, ClipboardPanel,
@@ -331,15 +331,27 @@ C ABI (`app/betterkb-mobile`): `bkb_open`, `bkb_close`, `bkb_state`,
 Данные при сборке копируют Gradle-задачи `syncEngineAssets` и
 `syncLicenseAssets`: только публичный пак из `data/public/` и `data/public/q6/`,
 открытая морфология из `data/open_morphology/`, открытые темы/шрифты и полные
-тексты лицензий в `assets/licenses/`. При первом запуске `EngineData`
-распаковывает публичные файлы (`ru_frequency.txt`, `en_frequency.txt`,
-`q6_ru.bin`, `q6_en.bin`, `emoji_rules.tsv`, `emoji_keywords.tsv`,
-`themes.tsv`, `chameleon.tsv`, `extensions.tsv`, `ru_engine_junk.txt`,
-`languages.tsv`, `lang_packs.txt`, `open_morphology/*`) в
-`filesDir/engine-data`; `emojis.json`, `accents.tsv` и `fonts/*` читаются
+тексты лицензий в `assets/licenses/`. Задача `generateEngineDataManifest`
+дописывает `assets/data/engine_manifest.tsv` с группами `core`, `morphology`,
+`dict_ru`, `dict_en`, `q6_ru`, `q6_en`, `emoji`, размерами и SHA-256
+файлов. При запуске `EngineHolder` читает `state.txt` и вызывает
+`EngineData.ensureForStartup()`: копируются `core`, `morphology`, словарь
+активного языка и `q6_<lang>.bin` только при включённой `context_model`.
+`emoji_keywords.tsv` догружается при первом поиске эмодзи, а `q6_<lang>.bin`
+для другого языка или после включения `context_model` копируется перед
+сменой языка/пересозданием нативного handle. Установленный маркер
+`filesDir/engine-data/.staged` хранит версию и per-file размеры/SHA-256:
+обновление APK перезаписывает только отсутствующие или изменённые файлы,
+сохраняет остальные и удаляет legacy-имена; запись идёт через временный файл
+и атомарный rename, повреждённый маркер восстанавливается сверкой хешей.
+`EngineData.ensure()` по-прежнему копирует все группы для инструментальных
+тестов и прямых вызовов. `emojis.json`, `accents.tsv` и `fonts/*` читаются
 Java-слоем из активного профиля (assets или внешний локальный debug-профиль).
-Внешний локальный каталог данных в APK не попадает. Эмодзи рисуются системным
-шрифтом (`Typeface.DEFAULT`), отдельного emoji-шрифта в APK нет.
+Внешний локальный каталог данных в APK не попадает, а приватный профиль не
+вызывает публичную распаковку. Эмодзи рисуются системным шрифтом
+(`Typeface.DEFAULT`), отдельного emoji-шрифта в APK нет. События
+`ev=data.stage`/`ev=data.stage_failed` и метрики `data.stage.*` пишутся только
+в debug-сборке, подробности в [android-public-data.md](android-public-data.md).
 
 ### Производительность UI
 
@@ -355,9 +367,11 @@ Java-слоем из активного профиля (assets или внешн
   читает системный буфер обмена в отдельном потоке `betterkb-clip`.
 - `NativeEngine` читает JSON в переиспользуемый thread-local буфер; свайп
   выполняется асинхронно, сохранение состояния уходит в `betterkb-io`.
-- `BetterKbService` и `SettingsActivity` не блокируют main на распаковке данных
-  и открытии движка: `EngineData.ensure()`/`bkb_open` (ленивый) идут в
-  `betterkb-init`, UI получает движок через `whenReady`; `onTrimMemory` при
+- `BetterKbService` и `SettingsActivity` не блокируют main на стартовой
+  распаковке данных и открытии движка: `EngineData.ensureForStartup()`/`bkb_open`
+  (ленивый) идут в `betterkb-init`, UI получает движок через `whenReady`;
+  смена языка, включение `context_model` и первый поиск эмодзи догружают
+  только нужные группы перед соответствующим нативным вызовом; `onTrimMemory` при
   `TRIM_MEMORY_COMPLETE` пишет состояние через `flushStateAsync()`. Cold open
   измеряется метриками `engine.cold_open_ms`/`engine.cold_data_ms` и
   instrumentation-сценарием `engine_cold_open_ru` в `EngineBridgeBenchTest`.

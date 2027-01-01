@@ -45,10 +45,11 @@ betterkb/
 
 Поток desktop-версии: каталог данных → `kb.keyboard.load` → `Keyboard`
 (редактор, словарь, свайп, next-word, Q6, темы) → CLI/REPL/eval/bench.
-Android: Gradle-задачи `syncEngineAssets` и `syncLicenseAssets` копируют
-только публичный пак, Q6, открытую морфологию, открытые темы, шрифты и
-лицензии в `assets/`, затем `EngineData` распаковывает файлы в
-`filesDir/engine-data`. JNI вызывает C ABI движка.
+Android: Gradle-задачи `syncEngineAssets`, `syncLicenseAssets` и
+`generateEngineDataManifest` копируют только публичный пак, Q6, открытую
+морфологию, открытые темы, шрифты и лицензии в `assets/` и пишут
+`assets/data/engine_manifest.tsv`; затем `EngineData` лениво распаковывает
+нужные группы в `filesDir/engine-data`. JNI вызывает C ABI движка.
 
 ## Публичные данные и лицензии
 
@@ -111,6 +112,8 @@ cd ../..
 
 JUnit покрывает чистые классы жестов, геометрию, темы, настройки,
 `EngineDelta`, `DataProfileTest`, `StagedAssetsTest`, `EngineDataTest`,
+`EngineDataStagingTest` (группы манифеста, активный язык, Q6 по
+`context_model`, ленивый emoji, инкрементальное обновление и восстановление),
 логирование и разбор состояния. Инструментальные тесты собираются задачей
 `:app:assembleDebugAndroidTest`. Сквозные сценарии устройства и эмулятора
 описаны в [android.md](android.md) и [testing-matrix.md](testing-matrix.md).
@@ -204,7 +207,9 @@ pinned Tatoeba экспорта. Порядок действий, конфигу
 2. Если файл нужен Android-приложению, добавьте его в `syncEngineAssets` или
    `syncLicenseAssets` в `mobile/android/app/build.gradle`.
 3. Если движок должен распаковывать файл в `filesDir/engine-data`, добавьте
-   его в `FILES` в `EngineData.java`.
+   его в нужную группу `engineDataGroups` в `build.gradle` (манифест
+   сгенерируется автоматически) и в `FILES` в `EngineData.java` для
+   compat-проверок.
 4. Обновите проверки в CI и документацию. Пересоберите APK по
    [build.md](build.md).
 
