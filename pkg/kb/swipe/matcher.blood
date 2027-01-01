@@ -311,7 +311,7 @@ fn find_aligned_shifted_word(d: kb.dictionary.Dict, word: str, bucket: u64, l: S
     let mut_second_err = 1.0e300
     let wlen = kb.text.char_count(word)
     for id in d.buckets[bucket] {
-        let entry = d.entries[id]
+        let entry = d.entries[id.to_u64()]
         let clen = kb.text.char_count(entry.text)
         if short {
             if clen < 9 || clen < wlen + 3 {
@@ -327,7 +327,7 @@ fn find_aligned_shifted_word(d: kb.dictionary.Dict, word: str, bucket: u64, l: S
         if short && (prefix < 3 || !kb.swipe_geom.has_shared_ends(word, entry.text, prefix, suffix)) {
             continue
         }
-        ws.set_word_id(d, l, id)
+        ws.set_word_id(d, l, id.to_u64())
         if ws.length < min_len || ws.length > 1.7 * measure {
             continue
         }
@@ -407,7 +407,7 @@ fn find_shifted_close_form(d: kb.dictionary.Dict, word: str, l: SwipeLayout, fx:
         let mut_best_err = 1.0e300
         let wlen = kb.text.char_count(word)
         for id in d.buckets[bucket] {
-            let entry = d.entries[id]
+            let entry = d.entries[id.to_u64()]
             if !entry.rare {
                 continue
             }
@@ -424,7 +424,7 @@ fn find_shifted_close_form(d: kb.dictionary.Dict, word: str, l: SwipeLayout, fx:
             if !kb.swipe_geom.has_shared_ends(word, entry.text, prefix, suffix) {
                 continue
             }
-            ws.set_word_id(d, l, id)
+            ws.set_word_id(d, l, id.to_u64())
             if ws.length < min_len || ws.length > 1.7 * measure {
                 continue
             }
@@ -585,13 +585,14 @@ fn match_candidates(d: kb.dictionary.Dict, l: SwipeLayout, raw_x: [f64], raw_y: 
             }
             let z11 = word_path && d2a <= 0.3 && end_dists[b] <= 0.3
             for id in d.buckets[bi] {
-                let entry = d.entries[id]
+                let id64 = id.to_u64()
+                let entry = d.entries[id64]
                 let is_rare = entry.rare
                 if is_rare && !z11 {
                     continue
                 }
                 if can_prefilter {
-                    let pts = entry.points
+                    let pts = entry.points.to_u64()
                     if pts < min_points {
                         continue
                     }
@@ -600,7 +601,7 @@ fn match_candidates(d: kb.dictionary.Dict, l: SwipeLayout, raw_x: [f64], raw_y: 
                         continue
                     }
                 }
-                if !mut_word_shape.set_word_id_filtered(d, l, id, min_points, f16, max_len) {
+                if !mut_word_shape.set_word_id_filtered(d, l, id64, min_points, f16, max_len) {
                     continue
                 }
                 let lim = if is_rare { 0.2 } else { error_limit }
@@ -609,7 +610,7 @@ fn match_candidates(d: kb.dictionary.Dict, l: SwipeLayout, raw_x: [f64], raw_y: 
                     continue
                 }
                 let base_score = err_raw + entry.cost + (end_dists[b] + d2a) * 0.1
-                let ord = (entry.first.to_u64() << 32) | entry.order
+                let ord = (entry.first.to_u64() << 32) | entry.order.to_u64()
                 let target_is_common = !is_rare
                 if target_is_common {
                     if mut_common.may_improve(base_score, ord) {

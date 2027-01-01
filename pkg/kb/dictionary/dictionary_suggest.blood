@@ -153,7 +153,7 @@ pub fn Dict.suggest_prefix(d: Dict, prefix: str, max: u64) -> Vec<str> {
         }
         return out
     }
-    let ids: [u64] = if kb.text.char_count(prefix) == 1 {
+    let ids: [u32] = if kb.text.char_count(prefix) == 1 {
         d.by_first[first.to_u64()].view_of()
     } else {
         let second = d.alpha_index(kb.text.cp_index(prefix, 1))
@@ -164,7 +164,7 @@ pub fn Dict.suggest_prefix(d: Dict, prefix: str, max: u64) -> Vec<str> {
     }
     let i: u64 = 0
     while i < ids.len() {
-        let e = d.entries[ids[i]]
+        let e = d.entries[ids[i].to_u64()]
         if (e.count != 0 || e.user) && prefix_matches(d, e.text, prefix) {
             out.push(d.display_of(e.text))
             if out.len() >= max {
@@ -217,7 +217,7 @@ pub fn Dict.entry_rank_score(d: Dict, id: u64) -> f64 {
     if e.user {
         return 1.0
     }
-    rank_score(e.order, d.entries.len())
+    rank_score(e.order.to_u64(), d.entries.len())
 }
 
 pub fn Dict.entry_log_freq(d: Dict, id: u64) -> f64 {
@@ -339,12 +339,12 @@ pub fn Dict.suggest_fuzzy(d: Dict, word: str, max: u64, max_dist: u64, scan_limi
             let i: u64 = 0
             while i < ids.len() {
                 let id = ids[i]
-                if id <= cutoff_id.to_u64() {
-                    let e = d.entries[id]
+                if id.to_u64() <= cutoff_id.to_u64() {
+                    let e = d.entries[id.to_u64()]
                     if e.count != 0 || e.user {
                         let diff = std.u64.popcount(qpres ^ e.mask) + std.u64.popcount(qrep ^ e.rep_mask)
                         if diff <= max_symdiff {
-                            cand_ids.push(id.to_u32())
+                            cand_ids.push(id)
                         }
                     }
                 }
@@ -393,7 +393,7 @@ fn fuzzy_collect_scan(d: Dict, word: str, max: u64, max_dist: u64, scan_limit: u
             break
         }
         scanned += 1
-        if e.len < min_len || e.len > max_len {
+        if e.len.to_u64() < min_len || e.len.to_u64() > max_len {
             continue
         }
         let dist = edit_distance(word, e.text, max_dist + 1)

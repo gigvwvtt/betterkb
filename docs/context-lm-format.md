@@ -38,6 +38,7 @@ network access and reads the input in bounded chunks. Options:
 | `--max-bigram-entries N` | auto | bounded bigram table cap (`0` = auto) |
 | `--max-trigram-entries N` | auto | bounded trigram table cap (`0` = auto) |
 | `--max-bytes N` | 0 | fail if encoded size exceeds N (`0` = off) |
+| `--max-rss-mb N` | 0 | fail if process RSS exceeds N MiB during generation (`0` = off) |
 | `--meta KEY=VALUE` | none | repeatable extra metadata; lowercase ASCII key |
 
 Auto caps are deterministic from the requested values:
@@ -161,7 +162,14 @@ and split configuration are recorded in metadata.
 
 The generator makes two streaming passes over the input (plus an optional
 held-out copy pass). Memory is bounded by the table caps; the model never
-accumulates an unbounded map of all n-grams.
+accumulates an unbounded map of all n-grams or the full corpus. The caps still
+cost real memory (`Map<str,u64>` candidates, `Map<u64,u64>` bigram/trigram
+counters and their prune copies), so `--max-rss-mb` provides a hard process RSS
+guard checked at pass boundaries, every 256 lines, during pruning and row
+construction, and around encoding. The summary reports `peak_rss_bytes` in the
+CLI output without changing model bytes or metadata. The streaming/partitioned
+design for larger NEWSru corpora and the sizing audit are in
+[memory-architecture.md](memory-architecture.md).
 
 1. Pass 1 counts canonical unigram candidates and ORs surface flags in
    `Map<str,u64>` (packed count and flag bits). When the map exceeds
@@ -207,8 +215,9 @@ typical model is roughly:
 
 Front coding, delta context/word ids, and varints keep rows compact. If a
 model is over budget, reduce `--vocab-size`, `--top-k-bigram`, or
-`--top-k-trigram`, tighten the bounded caps, or use `--max-bytes` as a hard
-build guard. Small or empty corpora produce proportionally smaller files.
+`--top-k-trigram`, tighten the bounded caps, or use `--max-bytes` and
+`--max-rss-mb` as hard build guards. Small or empty corpora produce
+proportionally smaller files.
 
 ## Binary layout
 

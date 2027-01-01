@@ -140,3 +140,21 @@ test "public russian dictionary knows e-spelled yo words and avoids fuzzy replac
         assert k.editor.text != "еде"
     }
 }
+
+test "public dictionaries fit compact retained-memory budgets" {
+    provide { std.sys.Host } {
+        let ru = kb.dictionary.load_file("data/public/ru_frequency.txt", .Ru)?
+        let rm = ru.memory_bytes()
+        assert rm.entry_count > 200000
+        assert rm.entry_bytes < 20000000
+        assert rm.index_bytes < 2500000
+        assert rm.bucket_bytes < 8000000
+        assert rm.total_bytes < 34000000
+
+        let en = kb.dictionary.load_file("data/public/en_frequency.txt", .En)?
+        let em = en.memory_bytes()
+        assert em.entry_count > 100000
+        assert em.entry_bytes < 13000000
+        assert em.total_bytes < 24000000
+    }
+}

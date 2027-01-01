@@ -406,3 +406,43 @@ test "q6 runtime generated ru model shares canonical yo ids and scores" {
         assert s1.candidate_known && s2.candidate_known
     }
 }
+
+test "q6 runtime memory report covers decoded CSR arrays" {
+    let data = encode_bytes(rt_tiny_model())
+    let outcome = load_bytes_checked(data, "en")
+    let rm = match outcome.model {
+        .Some(v) => v,
+        .None => { assert false; return }
+    }
+    let m = rm.memory_bytes()
+    assert m.source_bytes > 0
+    assert m.vocabulary_bytes > 0
+    assert m.unigram_bytes > 0
+    assert m.bigram_bytes > 0
+    assert m.trigram_bytes > 0
+    assert m.metadata_bytes > 0
+    assert m.top_unigram_bytes > 0
+    assert m.total_bytes == m.vocabulary_bytes + m.unigram_bytes + m.bigram_bytes
+        + m.trigram_bytes + m.metadata_bytes + m.top_unigram_bytes
+}
+
+test "generator rss guard classifies limits before passes" {
+    assert rss_guard_exceeded(2u64 * 1024u64 * 1024u64, 1024u64 * 1024u64)
+    assert !rss_guard_exceeded(512u64 * 1024u64, 1024u64 * 1024u64)
+    assert !rss_guard_exceeded(std.u64.MAX, 0u64)
+
+    provide { std.sys.MemFs } {
+        std.sys.write_text("/in.txt", "one two three\none two four\n")?
+        let cfg = rt_config("en")
+        let should_fail = current_rss_bytes() > 1024u64 * 1024u64
+        cfg.max_rss_mb = if should_fail { 1u64 } else { 0u64 }
+        let failed = try {
+            let _ = generate_file("/in.txt", "/guarded.bin", cfg)?
+            false
+        } catch {
+            std.Malformed { .. } => true,
+            std.sys.IoError { .. } => false,
+        }
+        assert failed == should_fail
+    }
+}

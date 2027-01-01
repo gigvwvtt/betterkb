@@ -197,6 +197,18 @@ enabled, structured events flow through `kb.logging`:
   `applied=`, `failed=` and `failed_keys=` plus metrics `state.tuning.preset`,
   `state.tuning.preset.<id>`, `state.tuning.reset`, `state.tuning.failed` and
   `state.tuning.change`.
+- `src=dictionary ev=dict.load` (debug) — `lang`, `gate=load`, entry/string/
+  code/index/bucket/total bytes and `elapsed_us` after a lazy dictionary load;
+  metric `dictionary.retained_bytes`.
+- `src=context_lm ev=q6.load` (debug) — existing load fields plus
+  `retained_bytes` for the decoded CSR model.
+- `src=memory ev=language.unload` (debug) — `gate=switch|trim`, released
+  language, `dict_loaded`, `dict_bytes`, `next_loaded`, `q6_loaded`,
+  `q6_bytes`, `result=unloaded`.
+- `src=memory ev=memory.trim` (debug) — `gate=trim`, `emoji_released=true` when
+  the emoji keyword index was loaded and cleared.
+- `src=memory ev=engine.memory` (debug) — `gate=cli`, active language, loaded
+  flags, dictionary/Q6/model bytes, RSS and heap counters.
 - `src=cli ev=load` in CLI sessions.
 
 The Android UI/touch layer routes its existing `betterkb.perf` strings

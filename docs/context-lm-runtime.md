@@ -39,6 +39,10 @@ Loading is on demand:
 - `kb.keyboard.ensure_language` and `kb.keyboard.switch_language` attempt
   `ensure_q6` for the target language after the dictionary and next-word model
   load. A missing or bad Q6 file does not fail the language switch.
+- A successful `kb.keyboard.switch_language` unloads the previous language's
+  dictionary body, next-word model and Q6 model after the new language is
+  active. User dictionary entries and learned pairs stay in the inactive
+  placeholders. A failed switch leaves the previous language untouched.
 - `kb.keyboard.load` matches its eager contract and attempts both languages.
 - `kb.keyboard.trim_memory` releases the inactive language Q6 model and clears
   its checked flag so it can reload later. The active language stays loaded.
@@ -90,6 +94,8 @@ The runtime module is `pkg/kb/context_lm/runtime.blood` (namespace
 | `score_ids(...)` / `score_candidate(...)` | Return `ScoreComponents` for a candidate |
 | `RuntimeModel.suggest_ids(prev2, prev1, limit)` | Ranked model continuations with score components |
 | `RuntimeModel.suggest(text, limit)` | Ranked model continuations after context extraction |
+| `RuntimeModel.memory_bytes(model)` | Capacity-based retained bytes for vocabulary, unigrams, CSR rows, metadata and top ids |
+| `empty_model_memory()` | Zeroed `ContextModelMemory` for inactive language reports |
 
 `RuntimeModel` holds the decoded `BkLmModel`, its language code, its byte size
 and a small top-unigram id list used as the unigram backoff source.
@@ -246,9 +252,15 @@ Event counts are also recorded automatically as `context_lm.q6.load`,
   row plus a final end offset, row backoffs for trigrams, and flat
   `words: Vec<u32>` and `costs: Vec<u16>` continuation arrays. Decoding fills
   those arrays directly, so a model with 561k continuation rows allocates one
-  buffer per table array instead of one heap `Vec` per row. The binary format
-  is unchanged. The model is held only for languages loaded through
-  `ensure_q6`; `trim_memory` releases the inactive language.
+  buffer per table array instead of one heap `Vec` per row. The decoder
+  pre-scans row counts and reserves exact `words` and `costs` capacities before
+  filling the CSR arrays; malformed counts fail before allocation. The binary
+  format is unchanged. The model is held only for languages loaded through
+  `ensure_q6`; successful language switches and `trim_memory` release the
+  inactive language. `betterkb memory [ru|en]` prints the active model's
+  capacity-based retained bytes and process RSS/heap counters; the `q6.load`
+  debug event includes `retained_bytes`. See
+  [memory-architecture.md](memory-architecture.md).
 - No file I/O runs on the per-key or per-candidate hot path. Scoring does one
   context tokenization per refresh, one binary search per layer and a bounded
   scan of the top-K row entries (rows are capped at 64 continuations by the

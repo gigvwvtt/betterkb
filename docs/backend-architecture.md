@@ -20,7 +20,8 @@ Backend состоит из трёх Blood-пакетов workspace: `pkg/kb` (�
 | `app/betterkb-mobile/ffi/*.blood` | Экспорты `@export("bkb_*")`: lifecycle, input, candidates, dictionary, controls, io, logging. |
 | `pkg/kb/keyboard/state.blood` | `Keyboard` и публичные типы `kb.keyboard`. |
 | `pkg/kb/keyboard/input_policy.blood` | Политика `InputType`, auto-caps, начало предложения и сдвиг регистра. |
-| `pkg/kb/keyboard/loading.blood` | Загрузка `Keyboard` с диска (`load`, `load_lazy`), ленивые ресурсы, `trim_memory`, применение `state.txt` и `ensure_q6`. |
+| `pkg/kb/keyboard/loading.blood` | Загрузка `Keyboard` с диска (`load`, `load_lazy`), ленивые ресурсы, `trim_memory`, выгрузка прежнего языка после успешного `switch_language`, применение `state.txt` и `ensure_q6`. |
+| `pkg/kb/keyboard/memory.blood` | `Keyboard.memory_report`, форматирование отчёта и debug-событие `engine.memory` для CLI `memory`, переключений и trim. |
 
 Поток desktop-версии:
 
@@ -100,8 +101,13 @@ pkg/kb/
 `kb.keyboard.loading.ensure_q6` загружает модель по требованию и кэширует
 результат на сессию. `load_lazy` не читает Q6 на старте, `load` пытается
 загрузить оба языка. При выключенном `context_model` файл не читается.
-`kb.keyboard.trim_memory` выгружает модель неактивного языка. Ошибка загрузки
-модели не блокирует смену языка и не меняет обычный путь предсказания.
+Успешный `switch_language` сразу выгружает словарь, next-word и Q6 прежнего
+языка, сохраняя пользовательские слова и выученные пары; `trim_memory`
+выгружает неактивный язык и emoji-индекс. Ошибка загрузки модели не блокирует
+смену языка и не меняет обычный путь предсказания. `betterkb memory [ru|en]`
+печатает retained-байты словаря и Q6 по ёмкостям массивов; устройство
+представления и план компактного формата описаны в
+[memory-architecture.md](memory-architecture.md).
 
 `pkg/kb/keyboard/prediction.blood` вызывает `apply_context_model` после
 обычных кандидатов следующего слова. Модель добавляет свои продолжения и

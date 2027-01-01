@@ -65,6 +65,7 @@ BENCH_SCENARIOS = [
     "nextword_load_ru",
     "q6_load_ru",
     "q6_load_en",
+    "gen_ngrams_slice",
     "emoji_search",
     "emoji_load_index",
     "dictionary_prefix_ru",
@@ -85,6 +86,7 @@ OPTIONAL_BENCH_SCENARIOS = {
     "autocorrect_deep_scan",
     "q6_load_ru",
     "q6_load_en",
+    "gen_ngrams_slice",
 }
 
 

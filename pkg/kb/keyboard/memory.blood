@@ -1,0 +1,132 @@
+namespace kb.keyboard
+
+/// Snapshot of retained language-model memory plus process counters. Dictionary
+/// and Q6 estimates come from live vector capacities and string heap bytes.
+/// `model_bytes` sums loaded and inactive-placeholder dictionary/Q6 storage;
+/// next-word, emoji, editor and settings storage are reported separately by
+/// process RSS/heap counters instead of being folded into this estimate.
+pub struct KeyboardMemory {
+    pub active_lang: str,
+    pub ru_dict_loaded: bool,
+    pub en_dict_loaded: bool,
+    pub q6_ru_loaded: bool,
+    pub q6_en_loaded: bool,
+    pub q6_ru_checked: bool,
+    pub q6_en_checked: bool,
+    pub ru_dict: kb.dictionary.DictMemory,
+    pub en_dict: kb.dictionary.DictMemory,
+    pub q6_ru: kb.context_lm.ContextModelMemory,
+    pub q6_en: kb.context_lm.ContextModelMemory,
+    pub dict_bytes: u64,
+    pub q6_bytes: u64,
+    pub model_bytes: u64,
+    pub rss_bytes: u64,
+    pub heap_allocs: u64,
+    pub heap_bytes: u64,
+}
+
+pub fn Keyboard.memory_report(k: Keyboard) -> KeyboardMemory {
+    let ru_dict = kb.dictionary.Dict.memory_bytes(k.ru_dict)
+    let en_dict = kb.dictionary.Dict.memory_bytes(k.en_dict)
+    let q6_ru = match k.q6_ru {
+        .Some(m) => kb.context_lm.RuntimeModel.memory_bytes(m),
+        .None => kb.context_lm.empty_model_memory(),
+    }
+    let q6_en = match k.q6_en {
+        .Some(m) => kb.context_lm.RuntimeModel.memory_bytes(m),
+        .None => kb.context_lm.empty_model_memory(),
+    }
+    let dict_bytes = ru_dict.total_bytes + en_dict.total_bytes
+    let q6_bytes = q6_ru.total_bytes + q6_en.total_bytes
+    let rss_bytes = match std.perf.rss_bytes() {
+        .Some(v) => v,
+        .None => 0u64,
+    }
+    KeyboardMemory {
+        active_lang: k.lang.code(),
+        ru_dict_loaded: k.ru_dict_loaded,
+        en_dict_loaded: k.en_dict_loaded,
+        q6_ru_loaded: k.q6_ru.is_some(),
+        q6_en_loaded: k.q6_en.is_some(),
+        q6_ru_checked: k.q6_ru_checked,
+        q6_en_checked: k.q6_en_checked,
+        ru_dict: ru_dict,
+        en_dict: en_dict,
+        q6_ru: q6_ru,
+        q6_en: q6_en,
+        dict_bytes: dict_bytes,
+        q6_bytes: q6_bytes,
+        model_bytes: dict_bytes + q6_bytes,
+        rss_bytes: rss_bytes,
+        heap_allocs: std.perf.heap_allocs(),
+        heap_bytes: std.perf.heap_bytes(),
+    }
+}
+
+fn push_dict_memory(mut out: str, prefix: str, m: kb.dictionary.DictMemory) {
+    out.push("${prefix}_entries=${m.entry_count}\n")
+    out.push("${prefix}_entry_bytes=${m.entry_bytes}\n")
+    out.push("${prefix}_string_bytes=${m.entry_string_bytes}\n")
+    out.push("${prefix}_code_bytes=${m.code_bytes}\n")
+    out.push("${prefix}_index_bytes=${m.index_bytes}\n")
+    out.push("${prefix}_bucket_bytes=${m.bucket_bytes}\n")
+    out.push("${prefix}_eligible_bytes=${m.eligible_bytes}\n")
+    out.push("${prefix}_map_bytes=${m.map_bytes}\n")
+    out.push("${prefix}_other_bytes=${m.other_bytes}\n")
+    out.push("${prefix}_total_bytes=${m.total_bytes}\n")
+}
+
+fn push_q6_memory(mut out: str, prefix: str, loaded: bool, checked: bool, m: kb.context_lm.ContextModelMemory) {
+    out.push("${prefix}_loaded=${loaded}\n")
+    out.push("${prefix}_checked=${checked}\n")
+    out.push("${prefix}_source_bytes=${m.source_bytes}\n")
+    out.push("${prefix}_vocabulary_bytes=${m.vocabulary_bytes}\n")
+    out.push("${prefix}_unigram_bytes=${m.unigram_bytes}\n")
+    out.push("${prefix}_bigram_bytes=${m.bigram_bytes}\n")
+    out.push("${prefix}_trigram_bytes=${m.trigram_bytes}\n")
+    out.push("${prefix}_metadata_bytes=${m.metadata_bytes}\n")
+    out.push("${prefix}_top_bytes=${m.top_unigram_bytes}\n")
+    out.push("${prefix}_total_bytes=${m.total_bytes}\n")
+}
+
+/// Stable key=value text form for CLI `memory` and tests.
+pub fn format_memory_report(m: KeyboardMemory) -> str {
+    let out = ""
+    out.push("active=${m.active_lang}\n")
+    out.push("ru_dict_loaded=${m.ru_dict_loaded}\n")
+    push_dict_memory(mut out, "ru_dict", m.ru_dict)
+    out.push("en_dict_loaded=${m.en_dict_loaded}\n")
+    push_dict_memory(mut out, "en_dict", m.en_dict)
+    push_q6_memory(mut out, "q6_ru", m.q6_ru_loaded, m.q6_ru_checked, m.q6_ru)
+    push_q6_memory(mut out, "q6_en", m.q6_en_loaded, m.q6_en_checked, m.q6_en)
+    out.push("dict_bytes=${m.dict_bytes}\n")
+    out.push("q6_bytes=${m.q6_bytes}\n")
+    out.push("model_bytes=${m.model_bytes}\n")
+    out.push("process_rss_bytes=${m.rss_bytes}\n")
+    out.push("process_heap_allocs=${m.heap_allocs}\n")
+    out.push("process_heap_bytes=${m.heap_bytes}\n")
+    out
+}
+
+/// Emit the structured memory snapshot at debug level only. Callers pass a
+/// stable gate (`cli`, `switch`, `trim`) so logs show why the report fired.
+pub fn log_memory_report(mut k: Keyboard, gate: str) {
+    if !kb.logging.Log.wants(k.log, .Debug) {
+        return
+    }
+    let m = Keyboard.memory_report(k)
+    log_event(mut k, .Debug, "memory", "engine.memory", [
+        kb.logging.text("gate", gate),
+        kb.logging.text("lang", m.active_lang),
+        kb.logging.flag("ru_dict_loaded", m.ru_dict_loaded),
+        kb.logging.flag("en_dict_loaded", m.en_dict_loaded),
+        kb.logging.flag("q6_ru_loaded", m.q6_ru_loaded),
+        kb.logging.flag("q6_en_loaded", m.q6_en_loaded),
+        kb.logging.uint("dict_bytes", m.dict_bytes),
+        kb.logging.uint("q6_bytes", m.q6_bytes),
+        kb.logging.uint("model_bytes", m.model_bytes),
+        kb.logging.uint("rss_bytes", m.rss_bytes),
+        kb.logging.uint("heap_allocs", m.heap_allocs),
+        kb.logging.uint("heap_bytes", m.heap_bytes),
+    ])
+}

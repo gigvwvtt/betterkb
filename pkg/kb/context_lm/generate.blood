@@ -43,6 +43,7 @@ pub struct GenerateConfig {
     pub max_bigram_entries: u64,
     pub max_trigram_entries: u64,
     pub max_bytes: u64,
+    pub max_rss_mb: u64,
     pub user_meta: Vec<(str, str)>,
 }
 
@@ -64,6 +65,7 @@ pub struct GenerateSummary {
     pub vocab_candidate_cap: u64,
     pub bigram_cap: u64,
     pub trigram_cap: u64,
+    pub peak_rss_bytes: u64,
 }
 
 pub fn default_config(lang: str) -> GenerateConfig {
@@ -83,6 +85,7 @@ pub fn default_config(lang: str) -> GenerateConfig {
         max_bigram_entries: 0,
         max_trigram_entries: 0,
         max_bytes: 0,
+        max_rss_mb: 0,
         user_meta: [],
     }
 }
@@ -139,6 +142,9 @@ pub fn validate_config(cfg: GenerateConfig) -> Option<str> {
     }
     if cfg.max_trigram_entries != 0 && cfg.max_trigram_entries < 2 {
         return .Some("--max-trigram-entries must be 0 or >= 2")
+    }
+    if cfg.max_rss_mb > 1048576 {
+        return .Some("--max-rss-mb must be 0..1048576")
     }
     if cfg.holdout_salt.len() > 256 {
         return .Some("--holdout-salt must be at most 256 bytes")
@@ -249,6 +255,34 @@ fn LineStream.next(mut s: LineStream, fd: std.os.Fd) -> Option<str> needs { std.
     .None
 }
 
+fn generator_rss_limit_bytes(cfg: GenerateConfig) -> u64 {
+    if cfg.max_rss_mb == 0 {
+        0u64
+    } else {
+        cfg.max_rss_mb * 1024u64 * 1024u64
+    }
+}
+
+fn current_rss_bytes() -> u64 {
+    match std.perf.rss_bytes() {
+        .Some(v) => v,
+        .None => 0u64,
+    }
+}
+
+fn rss_guard_exceeded(rss: u64, limit_bytes: u64) -> bool {
+    limit_bytes > 0u64 && rss > limit_bytes
+}
+
+fn guard_generator_rss(limit_bytes: u64) -> () fails { std.Malformed } {
+    if limit_bytes > 0u64 {
+        let rss = current_rss_bytes()
+        if rss_guard_exceeded(rss, limit_bytes) {
+            fail std.Malformed { at: rss }
+        }
+    }
+}
+
 struct Pass1 {
     candidates: Map<str, u64>,
     sentences_total: u64,
@@ -258,6 +292,7 @@ struct Pass1 {
     tokens_train: u64,
     segments_train: u64,
     candidate_cap: u64,
+    rss_limit_bytes: u64,
 }
 
 // Candidate values pack count in bits 8+ and surface flags in the low byte.
@@ -265,7 +300,10 @@ const CAND_SHIFT: u64 = 8
 const CAND_UNIT: u64 = 1u64 << CAND_SHIFT
 const CAND_FLAG_MASK: u64 = 0xFFu64
 
-fn prune_candidates(mut t: Pass1) {
+fn prune_candidates(mut t: Pass1) -> bool {
+    if rss_guard_exceeded(current_rss_bytes(), t.rss_limit_bytes) {
+        return false
+    }
     let cap = t.candidate_cap
     let target = if cap / 2u64 > 0u64 { cap / 2u64 } else { 1u64 }
     let items = t.candidates.entries()
@@ -285,17 +323,21 @@ fn prune_candidates(mut t: Pass1) {
         t.candidates.insert(items[i].0.clone(), items[i].1)
         i += 1
     }
+    !rss_guard_exceeded(current_rss_bytes(), t.rss_limit_bytes)
 }
 
-fn pass1_note(mut t: Pass1, word: str, flags: u8) {
+fn pass1_note(mut t: Pass1, word: str, flags: u8) -> bool {
     let old = t.candidates.lookup_str(word) ?? 0
     let old_count = old >> CAND_SHIFT
     let old_flags = old & CAND_FLAG_MASK
     let packed = ((old_count + 1u64) << CAND_SHIFT) | (old_flags | flags.to_u64())
     t.candidates.insert(word.clone(), packed)
     if t.candidates.len() > t.candidate_cap {
-        prune_candidates(mut t)
+        if !prune_candidates(mut t) {
+            return false
+        }
     }
+    !rss_guard_exceeded(current_rss_bytes(), t.rss_limit_bytes)
 }
 
 fn write_heldout_file(input_path: str, out_path: str, holdout_mod: u64, salt: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
@@ -356,6 +398,7 @@ fn run_pass1(input_path: str, mut t: Pass1, cfg: GenerateConfig) needs { std.sys
     let fd = std.sys.Fs.open(input_path, std.sys.OpenHow.Read)?
     defer std.sys.Fs.close_quiet(move fd)
     let stream = new_line_stream()
+    let line_count: u64 = 0
     while true {
         let line = match stream.next(fd)? {
             .Some(v) => v,
@@ -363,6 +406,13 @@ fn run_pass1(input_path: str, mut t: Pass1, cfg: GenerateConfig) needs { std.sys
         }
         if line.trim().is_empty() {
             continue
+        }
+        line_count += 1
+        if line_count % 256u64 == 0u64 {
+            let rss = current_rss_bytes()
+            if rss_guard_exceeded(rss, t.rss_limit_bytes) {
+                fail std.Malformed { at: rss }
+            }
         }
         t.sentences_total += 1
         let h = sentence_hash(line, cfg.holdout_salt)
@@ -382,10 +432,13 @@ fn run_pass1(input_path: str, mut t: Pass1, cfg: GenerateConfig) needs { std.sys
             for tok in seg {
                 let key = canonical_key(tok.text.clone(), cfg.lang)
                 t.tokens_train += 1
-                pass1_note(mut t, key, tok.flags)
+                if !pass1_note(mut t, key, tok.flags) {
+                    fail std.Malformed { at: current_rss_bytes() }
+                }
             }
         }
     }
+    guard_generator_rss(t.rss_limit_bytes)?
 }
 
 struct VocabSelection {
@@ -439,9 +492,13 @@ struct Pass2 {
     trigrams: Map<u64, u64>,
     bigram_cap: u64,
     trigram_cap: u64,
+    rss_limit_bytes: u64,
 }
 
-fn prune_count_map(mut m: Map<u64, u64>, cap: u64) {
+fn prune_count_map(mut m: Map<u64, u64>, cap: u64, limit_bytes: u64) -> bool {
+    if rss_guard_exceeded(current_rss_bytes(), limit_bytes) {
+        return false
+    }
     let target = if cap / 2u64 > 0u64 { cap / 2u64 } else { 1u64 }
     let items = m.entries()
     items.sort_by { a, b =>
@@ -462,28 +519,36 @@ fn prune_count_map(mut m: Map<u64, u64>, cap: u64) {
         m.insert(items[i].0, items[i].1)
         i += 1
     }
+    !rss_guard_exceeded(current_rss_bytes(), limit_bytes)
 }
 
-fn bump_bigram(mut p: Pass2, key: u64) {
+fn bump_bigram(mut p: Pass2, key: u64) -> bool {
     let old = p.bigrams.lookup(key) ?? 0
     p.bigrams.insert(key, old + 1)
     if p.bigrams.len() > p.bigram_cap {
-        prune_count_map(mut p.bigrams, p.bigram_cap)
+        if !prune_count_map(mut p.bigrams, p.bigram_cap, p.rss_limit_bytes) {
+            return false
+        }
     }
+    !rss_guard_exceeded(current_rss_bytes(), p.rss_limit_bytes)
 }
 
-fn bump_trigram(mut p: Pass2, key: u64) {
+fn bump_trigram(mut p: Pass2, key: u64) -> bool {
     let old = p.trigrams.lookup(key) ?? 0
     p.trigrams.insert(key, old + 1)
     if p.trigrams.len() > p.trigram_cap {
-        prune_count_map(mut p.trigrams, p.trigram_cap)
+        if !prune_count_map(mut p.trigrams, p.trigram_cap, p.rss_limit_bytes) {
+            return false
+        }
     }
+    !rss_guard_exceeded(current_rss_bytes(), p.rss_limit_bytes)
 }
 
 fn run_pass2(input_path: str, mut p: Pass2, cfg: GenerateConfig) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let fd = std.sys.Fs.open(input_path, std.sys.OpenHow.Read)?
     defer std.sys.Fs.close_quiet(move fd)
     let stream = new_line_stream()
+    let line_count: u64 = 0
     while true {
         let line = match stream.next(fd)? {
             .Some(v) => v,
@@ -491,6 +556,13 @@ fn run_pass2(input_path: str, mut p: Pass2, cfg: GenerateConfig) needs { std.sys
         }
         if line.trim().is_empty() {
             continue
+        }
+        line_count += 1
+        if line_count % 256u64 == 0u64 {
+            let rss = current_rss_bytes()
+            if rss_guard_exceeded(rss, p.rss_limit_bytes) {
+                fail std.Malformed { at: rss }
+            }
         }
         let h = sentence_hash(line, cfg.holdout_salt)
         if is_heldout_hash(h, cfg.holdout_mod) {
@@ -511,23 +583,32 @@ fn run_pass2(input_path: str, mut p: Pass2, cfg: GenerateConfig) needs { std.sys
                     .None => UNK_ID.to_u64(),
                 }
                 let bkey = (prev1 << ID_BITS) | id
-                bump_bigram(mut p, bkey)
+                if !bump_bigram(mut p, bkey) {
+                    fail std.Malformed { at: current_rss_bytes() }
+                }
                 if prev2 != INVALID_ID {
                     let tkey = (prev2 << (ID_BITS * 2u64)) | (prev1 << ID_BITS) | id
-                    bump_trigram(mut p, tkey)
+                    if !bump_trigram(mut p, tkey) {
+                        fail std.Malformed { at: current_rss_bytes() }
+                    }
                 }
                 prev2 = prev1
                 prev1 = id
             }
             let eos = EOS_ID.to_u64()
             let bkey = (prev1 << ID_BITS) | eos
-            bump_bigram(mut p, bkey)
+            if !bump_bigram(mut p, bkey) {
+                fail std.Malformed { at: current_rss_bytes() }
+            }
             if prev2 != INVALID_ID {
                 let tkey = (prev2 << (ID_BITS * 2u64)) | (prev1 << ID_BITS) | eos
-                bump_trigram(mut p, tkey)
+                if !bump_trigram(mut p, tkey) {
+                    fail std.Malformed { at: current_rss_bytes() }
+                }
             }
         }
     }
+    guard_generator_rss(p.rss_limit_bytes)?
 }
 
 struct NgramHit {
@@ -536,7 +617,8 @@ struct NgramHit {
     pub count: u64,
 }
 
-fn make_bigram_rows(p: Pass2, cfg: GenerateConfig, mut bo: Vec<u8>) -> (BigramRows, u64) {
+fn make_bigram_rows(p: Pass2, cfg: GenerateConfig, mut bo: Vec<u8>) -> (BigramRows, u64) fails { std.Malformed } {
+    guard_generator_rss(p.rss_limit_bytes)?
     let hits: Vec<NgramHit> = []
     for e in p.bigrams.entries() {
         hits.push(NgramHit {
@@ -562,6 +644,9 @@ fn make_bigram_rows(p: Pass2, cfg: GenerateConfig, mut bo: Vec<u8>) -> (BigramRo
     let entries_total: u64 = 0
     let i: u64 = 0
     while i < hits.len() {
+        if (i % 16384u64) == 0u64 {
+            guard_generator_rss(p.rss_limit_bytes)?
+        }
         let ctx = hits[i].ctx
         let j = i
         let total: u64 = 0
@@ -599,7 +684,8 @@ fn make_bigram_rows(p: Pass2, cfg: GenerateConfig, mut bo: Vec<u8>) -> (BigramRo
     (rows, entries_total)
 }
 
-fn make_trigram_rows(p: Pass2, cfg: GenerateConfig) -> (TrigramRows, u64) {
+fn make_trigram_rows(p: Pass2, cfg: GenerateConfig) -> (TrigramRows, u64) fails { std.Malformed } {
+    guard_generator_rss(p.rss_limit_bytes)?
     let hits: Vec<NgramHit> = []
     for e in p.trigrams.entries() {
         let ctx20 = e.0 >> ID_BITS
@@ -629,6 +715,9 @@ fn make_trigram_rows(p: Pass2, cfg: GenerateConfig) -> (TrigramRows, u64) {
     let entries_total: u64 = 0
     let i: u64 = 0
     while i < hits.len() {
+        if (i % 16384u64) == 0u64 {
+            guard_generator_rss(p.rss_limit_bytes)?
+        }
         let ctx = hits[i].ctx
         let j = i
         let total: u64 = 0
@@ -672,6 +761,8 @@ fn meta_push(mut out: Vec<MetaEntry>, key: str, value: str) {
 }
 
 pub fn generate_file(input_path: str, out_path: str, cfg: GenerateConfig) -> GenerateSummary needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let rss_limit = generator_rss_limit_bytes(cfg)
+    guard_generator_rss(rss_limit)?
     let candidate_cap = auto_vocab_candidate_cap(cfg)
     let bigram_cap = auto_bigram_cap(cfg)
     let trigram_cap = auto_trigram_cap(cfg)
@@ -691,6 +782,7 @@ pub fn generate_file(input_path: str, out_path: str, cfg: GenerateConfig) -> Gen
         .None => {}
     }
 
+    guard_generator_rss(rss_limit)?
     let p1 = Pass1 {
         candidates: Map.new(),
         sentences_total: 0,
@@ -700,10 +792,13 @@ pub fn generate_file(input_path: str, out_path: str, cfg: GenerateConfig) -> Gen
         tokens_train: 0,
         segments_train: 0,
         candidate_cap: candidate_cap,
+        rss_limit_bytes: rss_limit,
     }
     run_pass1(input_path, mut p1, cfg)?
+    guard_generator_rss(rss_limit)?
 
     let selected = select_vocab(p1, cfg.vocab_size)
+    guard_generator_rss(rss_limit)?
     let vocab_count = selected.words.len()
     let total_ids = vocab_count + SPECIAL_COUNT
     let selected_words = std.mem.take(mut selected.words)
@@ -716,12 +811,16 @@ pub fn generate_file(input_path: str, out_path: str, cfg: GenerateConfig) -> Gen
         trigrams: Map.new(),
         bigram_cap: bigram_cap,
         trigram_cap: trigram_cap,
+        rss_limit_bytes: rss_limit,
     }
     run_pass2(input_path, mut p2, cfg)?
+    guard_generator_rss(rss_limit)?
 
     let bo: Vec<u8> = Vec.filled(total_ids, 255u8)
-    let bigram_res = make_bigram_rows(p2, cfg, mut bo)
-    let trigram_res = make_trigram_rows(p2, cfg)
+    let bigram_res = make_bigram_rows(p2, cfg, mut bo)?
+    guard_generator_rss(rss_limit)?
+    let trigram_res = make_trigram_rows(p2, cfg)?
+    guard_generator_rss(rss_limit)?
     let bigram_rows_count = bigram_res.0.len()
     let bigram_entries_count = bigram_res.1
     let trigram_rows_count = trigram_res.0.len()
@@ -830,11 +929,16 @@ pub fn generate_file(input_path: str, out_path: str, cfg: GenerateConfig) -> Gen
         trigram_rows: trigram_res.0,
     }
     let bytes = if cfg.format_version == 2u64 { encode_bytes_v2(model) } else { encode_bytes(model) }
+    guard_generator_rss(rss_limit)?
     if cfg.max_bytes > 0 && bytes.len() > cfg.max_bytes {
         fail std.Malformed { at: bytes.len() }
     }
     let output_bytes = bytes.len()
     std.sys.Fs.write(out_path, bytes)?
+    let peak_rss = match std.perf.peak_rss_bytes() {
+        .Some(v) => v,
+        .None => current_rss_bytes(),
+    }
     GenerateSummary {
         output_bytes: output_bytes,
         vocab_count: vocab_count,
@@ -853,5 +957,6 @@ pub fn generate_file(input_path: str, out_path: str, cfg: GenerateConfig) -> Gen
         vocab_candidate_cap: candidate_cap,
         bigram_cap: bigram_cap,
         trigram_cap: trigram_cap,
+        peak_rss_bytes: peak_rss,
     }
 }

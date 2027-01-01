@@ -126,6 +126,7 @@ Workflow defaults, recorded in `manifest.json` under `generator.config.ru`,
 | `--holdout-mod` | 20 | 20 |
 | `--holdout-salt` | `betterkb-q6-v1` | `betterkb-q6-v1` |
 | `--max-bytes` | 6291456 | 6291456 |
+| `--max-rss-mb` | 0 (optional guard) | 0 (optional guard) |
 | Effective caps | vocab candidates 400000, bigram 1200000, trigram 1600000 | vocab candidates 400000, bigram 1200000, trigram 1600000 |
 
 The dispatch inputs are `ru_vocab_size`, `ru_top_k_bigram`,

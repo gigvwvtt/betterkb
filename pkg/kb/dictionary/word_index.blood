@@ -4,7 +4,8 @@ namespace kb.dictionary
 /// Each 64-bit slot packs the entry id + 1 in the low 32 bits and a hash tag
 /// in the high 32 bits (0 = empty, low 32 all ones = deleted). Collisions
 /// compare tags in the slot before touching `Dict.entries`, and keys stay in
-/// `Dict.entries`, so building the index allocates no extra strings.
+/// `Dict.entries`, so building the index allocates no extra strings. Max load
+/// matches `std.Map`: 75% below 262,144 slots and 87.5% from there up.
 pub struct WordIndex {
     slots: Vec<u64>
     count: u64
@@ -67,12 +68,25 @@ priv fn word_hash(s: str) -> u64 {
     word_hash_finish(mut_h)
 }
 
+/// Load factor matches std.Map: 75% below 262,144 slots, 87.5% from there
+/// up, so a 219k-word Russian dictionary needs 262,144 slots instead of
+/// 524,288 while keeping probe lengths bounded.
+@inline
+priv fn word_index_max_load(cap: u64) -> u64 {
+    if cap >= 262144u64 { cap - (cap >> 3u64) } else { cap - (cap >> 2u64) }
+}
+
 priv fn word_index_capacity_for(need: u64) -> u64 {
     let cap = WORD_INDEX_MIN_CAP
-    while cap * 7 < need * 10 {
+    while need > word_index_max_load(cap) {
         cap = cap * 2
     }
     cap
+}
+
+/// Retained bytes of the slot table, for live memory reports.
+pub fn WordIndex.memory_bytes(ix: WordIndex) -> u64 {
+    ix.slots.cap() * std.mem.size_of<u64>()
 }
 
 priv fn word_index_with_capacity(need: u64) -> WordIndex {
@@ -169,10 +183,11 @@ priv fn word_index_slot_hashed(ix: WordIndex, entries: Vec<Entry>, key: str, h: 
 }
 
 priv fn word_index_ensure_capacity(mut d: Dict) -> u64 {
-    if d.index.slots.len() == 0 || (d.index.filled + 1) * 10 > d.index.slots.len() * 7 {
+    let cap = d.index.slots.len()
+    if cap == 0 || d.index.filled + 1 > word_index_max_load(cap) {
         let want = if d.index.count + 1 < 8 { 8 } else { d.index.count + 1 }
-        let cap = word_index_capacity_for(want)
-        d.index = word_index_rehash(d.entries, d.index, cap)
+        let new_cap = word_index_capacity_for(want)
+        d.index = word_index_rehash(d.entries, d.index, new_cap)
     }
     d.index.filled
 }

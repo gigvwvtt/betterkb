@@ -246,6 +246,10 @@ overwrites it.
 
 ## Memory and time expectations
 
+- The Q6 generator streams the corpus and bounds maps by `--max-vocab-candidates`,
+  `--max-bigram-entries` and `--max-trigram-entries`. Use `--max-rss-mb` in
+  NEWSru ingestion workflows as a hard memory guard; the sizing audit and
+  partitioned generator plan are in [memory-architecture.md](memory-architecture.md).
 - Memory is bounded by the line limit (1 MiB), input/output buffers (64 KiB
   flushes), and the `Set<str>` of unique authors (about 1.6k RU and 6.9k EN
   values at the pinned snapshot). It does not grow with the number of accepted

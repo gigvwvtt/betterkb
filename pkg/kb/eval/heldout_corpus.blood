@@ -100,13 +100,13 @@ pub fn heldout_targets(d: kb.dictionary.Dict, l: kb.layout.Layout, max_n: u64) -
         if e.user || e.count == 0 || e.rare {
             continue
         }
-        if e.order < HELDOUT_ORDER_MIN || e.order >= HELDOUT_ORDER_MAX {
+        if e.order.to_u64() < HELDOUT_ORDER_MIN || e.order.to_u64() >= HELDOUT_ORDER_MAX {
             continue
         }
-        if e.len < 4 || e.len > 10 {
+        if e.len.to_u64() < 4 || e.len.to_u64() > 10 {
             continue
         }
-        if (e.order - HELDOUT_ORDER_MIN) % 41 != 0 {
+        if (e.order.to_u64() - HELDOUT_ORDER_MIN) % 41 != 0 {
             continue
         }
         let ok = true

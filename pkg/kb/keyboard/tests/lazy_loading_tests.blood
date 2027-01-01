@@ -127,3 +127,45 @@ test "failed lazy language switch keeps previous language active" {
         assert k.lang == .En && k.en_dict.contains("hello") && k.en_next_loaded
     }
 }
+
+test "successful language switch releases inactive dictionary model and q6 immediately" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        st.language = "ru"
+        let k = kb.keyboard.load_lazy("fixtures/mini", st)?
+        assert k.ru_dict_loaded && !k.en_dict_loaded
+        kb.keyboard.add_user_word(mut k, "кызяка")
+        let q6 = kb.context_lm.load_path_checked("fixtures/mini/q6/q6_ru.bin", "ru")
+        assert q6.status == .Loaded
+        k.q6_ru = q6.model
+        k.q6_ru_checked = true
+        k.ru_next.learned.learn("я", "привет")
+        let learned_before = k.ru_next.learned.count("я привет")
+        assert learned_before >= 1
+
+        kb.keyboard.enable_log(mut k, .Debug, 256)
+        assert kb.keyboard.switch_language(mut k, .En)
+        assert k.lang == .En && k.en_dict_loaded
+        assert !k.ru_dict_loaded && !k.ru_next_loaded && k.ru_next.model.is_none()
+        assert k.q6_ru is .None && !k.q6_ru_checked
+        match k.ru_dict.lookup("кызяка") {
+            .Some(id) => assert k.ru_dict.entries[id].user,
+            .None => assert false,
+        }
+        assert k.ru_next.learned.count("я привет") == learned_before
+        let log = k.log.drain_text()
+        assert log.contains("src=memory ev=language.unload")
+        assert log.contains("gate=\"switch\"")
+        assert log.contains("lang=\"ru\"")
+        assert log.contains("dict_bytes=")
+        assert log.contains("q6_bytes=")
+
+        // Switching back reloads the base dictionary and keeps user data; the
+        // released Q6 model is not stale or loaded without ensure_q6.
+        assert kb.keyboard.switch_language(mut k, .Ru)
+        assert k.ru_dict_loaded && k.ru_dict.contains("привет")
+        assert k.ru_dict.lookup("кызяка") is .Some(_)
+        assert k.q6_ru is .None
+        assert k.ru_next.learned.count("я привет") == learned_before
+    }
+}

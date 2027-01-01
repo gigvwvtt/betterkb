@@ -6,6 +6,9 @@ fn dispatch_command(cmd: str, args: Vec<str>, mut_i: u64, cfg: kb.logging.Config
     if cmd == "analyze-logs" {
         return cmd_analyze_logs(args, mut_i)?
     }
+    if cmd == "memory" {
+        return cmd_memory(args, mut_i, cfg)?
+    }
     if cmd == "bench" {
         return cmd_bench(args, mut_i, cfg)?
     }
