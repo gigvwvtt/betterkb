@@ -55,7 +55,6 @@ public final class TuningParamsSection extends SettingsSection {
     }
 
     public void cleanup() {
-        paramGroupOpen.clear();
     }
 
     LinearLayout buildPrecision() {

@@ -94,7 +94,8 @@ public class TuningSettingsTest {
         keys.addAll(Arrays.asList(TuningToggleGroups.PRECISION));
         keys.addAll(Arrays.asList(TuningToggleGroups.GESTURES));
         for (String relative : new String[]{
-                "settings/tuning/TuningController.java",
+                "settings/tuning/TuningTextSection.java",
+                "settings/tuning/TuningParamsSection.java",
                 "settings/gestures/GesturesController.java"}) {
             String text = read(new File(repoRoot(),
                     "mobile/android/app/src/main/java/ru/betterkb/mobile/" + relative));

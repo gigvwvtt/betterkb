@@ -81,6 +81,8 @@ public final class QuickDragSection extends SettingsSection {
 
     void destroy() {
         cleanupQuickDrag();
+        quickDropZone = null;
+        quickDropZoneCard = null;
     }
 
     void cleanupQuickDrag() {
