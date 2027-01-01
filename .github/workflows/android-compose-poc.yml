@@ -1,0 +1,135 @@
+name: Android Compose PoC measurement
+
+on:
+  workflow_dispatch:
+    inputs:
+      baseline_ref:
+        description: "Baseline git ref for Java/XML comparison"
+        type: string
+        default: "17aaf8073a920e626e6d1d4c0b709c567cbe81d1"
+
+permissions: {}
+
+concurrency:
+  group: android-compose-poc-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  metrics:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Checkout baseline
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.baseline_ref || '17aaf8073a920e626e6d1d4c0b709c567cbe81d1' }}
+          path: baseline
+
+      - name: Setup Android
+        uses: ./.github/actions/setup-android
+
+      - name: Setup Blood
+        uses: ./.github/actions/setup-blood
+
+      - name: Collect APK size, build time and code metrics
+        env:
+          BASELINE_REF: ${{ inputs.baseline_ref || '17aaf8073a920e626e6d1d4c0b709c567cbe81d1' }}
+        run: bash tools/ci/compose_poc_metrics.sh baseline . metrics-out
+
+      - name: Publish metrics summary
+        if: always()
+        run: |
+          if [ -f metrics-out/summary.md ]; then
+            cat metrics-out/summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload metrics artifacts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: betterkb-compose-poc-metrics
+          path: metrics-out/
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: Upload Compose PoC debug APK for device review
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: betterkb-compose-poc-debug-apk
+          path: metrics-out/current-debug.apk
+          retention-days: 30
+          if-no-files-found: warn
+
+  runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Checkout baseline
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.baseline_ref || '17aaf8073a920e626e6d1d4c0b709c567cbe81d1' }}
+          path: baseline
+
+      - name: Setup Android
+        uses: ./.github/actions/setup-android
+
+      - name: Setup Blood
+        uses: ./.github/actions/setup-blood
+
+      - name: Build baseline and current debug APKs
+        run: |
+          set -euo pipefail
+          (cd baseline && bash tools/ci/retry.sh bash mobile/build.sh --debug)
+          bash tools/ci/retry.sh bash mobile/build.sh --debug
+          mkdir -p runtime-apks
+          cp baseline/build/betterkb-mobile-debug.apk runtime-apks/baseline.apk
+          cp build/betterkb-mobile-debug.apk runtime-apks/current.apk
+          ls -l runtime-apks
+
+      - name: Enable KVM for the Android emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+
+      - name: Measure launch and scroll jank on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          OUT_DIR: runtime-out
+          TRIALS: "3"
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          disable-linux-hw-accel: false
+          emulator-options: -no-snapshot-load -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash tools/ci/compose_poc_runtime.sh
+
+      - name: Publish runtime summary
+        if: always()
+        run: |
+          if [ -f runtime-out/runtime-summary.md ]; then
+            cat runtime-out/runtime-summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload runtime artifacts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: betterkb-compose-poc-runtime
+          path: runtime-out/
+          retention-days: 14
+          if-no-files-found: warn

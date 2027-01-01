@@ -52,7 +52,7 @@ class ComposePocFilterTest {
 
     @Test
     fun matchesTitleSummaryAndKeyCaseInsensitively() {
-        val swipe = PocFilter.filter(categories, "ПРОБЕЛ")
+        val swipe = PocFilter.filter(categories, "НАБОР")
         assertEquals(1, swipe.size)
         assertEquals(listOf("swipe_typing"), swipe[0].rows.map { it.key })
 
