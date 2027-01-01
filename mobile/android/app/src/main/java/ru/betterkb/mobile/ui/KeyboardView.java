@@ -32,7 +32,7 @@ import java.util.List;
 /**
  * Draws the betterkb keyboard (toolbar, candidate strip, keys, accent popup)
  * and routes taps, long-press accents and swipes to the Blood engine.
- * Uses the Fleksy fonts/icons and theme color roles ported from the APK.
+ * Uses bundled open fonts/icons and theme color roles.
  */
 public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter.Host {
     public interface Listener {

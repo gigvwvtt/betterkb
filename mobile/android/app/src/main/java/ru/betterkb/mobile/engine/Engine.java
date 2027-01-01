@@ -733,7 +733,7 @@ public final class Engine implements AutoCloseable {
         return r;
     }
 
-    /** Fleksy swipe-up dictionary toggle for an explicit word. */
+    /** Swipe-up dictionary toggle for an explicit word. */
     public int toggleUserWord(String word) {
         bumpInput();
         flushCandidateRefresh();
@@ -742,7 +742,7 @@ public final class Engine implements AutoCloseable {
         return r;
     }
 
-    /** Fleksy swipe-up dictionary toggle for the word before the cursor. */
+    /** Swipe-up dictionary toggle for the word before the cursor. */
     public int toggleCurrentWord() {
         bumpInput();
         flushCandidateRefresh();

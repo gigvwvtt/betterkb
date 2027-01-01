@@ -59,7 +59,7 @@ test "symbols space return and smart punctuation decisions are logged" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         kb.keyboard.enable_log(mut k, .Debug, 128)
         kb.keyboard.set_mode(mut k, .Symbols)
@@ -75,7 +75,7 @@ test "symbols space return and smart punctuation decisions are logged" {
         assert text.contains("returned=true")
         assert text.contains("mode=\"letters\"")
 
-        let k2 = kb.keyboard.load("data", st)?
+        let k2 = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k2, .Ru)
         kb.keyboard.enable_log(mut k2, .Debug, 128)
         kb.keyboard.insert_text(mut k2, "слово ")

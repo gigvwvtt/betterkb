@@ -1,6 +1,6 @@
 package ru.betterkb.mobile.input;
 
-/** Pure classification of Fleksy two-finger gestures from per-finger movement and timing. */
+/** Pure classification of two-finger gestures from per-finger movement and timing. */
 public final class TwoFingerGesture {
     public enum Action { NONE, TAP, SHIFT, CAPS_LOCK, HIDE, LEFT, RIGHT }
 

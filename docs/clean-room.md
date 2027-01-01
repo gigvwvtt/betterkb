@@ -3,9 +3,10 @@
 betterkb publishes source code and data that can be redistributed under
 permissive licenses. Public builds and the public data packs contain no
 proprietary assets, no share-alike data, and no material derived from
-non-public binaries or owner-supplied files. Some historical files still sit
-under `data/` for local compatibility; they are not part of the manifest or
-Android staging, and their removal from Git history is tracked separately.
+non-public binaries or owner-supplied files. The tracked `data/` tree contains
+only the public data pack, Q6 models, open morphology pack, open themes and
+fonts, and license texts. The optional debug private profile reads an external
+local directory that is never committed, bundled, or required by public CI.
 This page lists the policy, the evidence files, and the checks that enforce
 it.
 
@@ -25,6 +26,7 @@ Bundled data keeps the license of its upstream source:
 | Themes | `data/themes.tsv`, `data/chameleon.tsv` | MIT for original themes and chameleon table; upstream palette notices in `data/licenses/themes/` |
 | Fonts | `data/fonts/` | SIL OFL 1.1 and Apache-2.0. `data/fonts/NOTICE.md` and `data/licenses/fonts/` |
 | Keyboard icons | `mobile/android/app/src/main/res/drawable/ic_kb_*.xml` | Apache-2.0, Material Icons. `data/licenses/icons/` |
+| Test fixtures | `fixtures/mini/` | MIT, authored synthetic test data with `fixtures/mini/manifest.json` |
 
 `data/public/NOTICE.txt` is the short human-readable summary for the public
 data pack. `data/public/manifest.json` is the machine-readable record of every
@@ -120,10 +122,10 @@ non-public data assets must be absent.
   layouts but `-` in the dictionary column.
 - Emoji keyword search and Russian emoji rules are public. ML emoji scoring
   assets are not part of the public pack.
-- Some historical files remain in the repository under `data/` for local
-  compatibility. They are not staged into Android assets and not part of the
-  public pack manifest. Purging them from repository history is deferred to a
-  separate maintenance step.
+- The public tree ships only the public data packs and open assets listed
+  above. Test-only synthetic data lives in `fixtures/mini/`. The debug private
+  profile is an external local data directory and is not part of the repository
+  or public CI.
 - Public evaluation numbers and public comparison runs are not published as a
   fixed table yet. See [eval.md](eval.md) for the current evaluation and CI
   commands.

@@ -1,16 +1,15 @@
 namespace kb.privacy
 
-/// Port of WaveOffline.java and WavePrivacy.java: this build is an offline
-/// keyboard. Cloud-backed apps are blocked and leftover analytics/Firebase/
-/// Amplitude tracker files are identified for cleanup on startup.
-pub const CLOUD_UNAVAILABLE_MESSAGE: str = "Облачные функции Fleksy отключены: это офлайн-сборка без доступа к интернету"
+/// Offline-build privacy policy: cloud-backed apps are blocked and leftover
+/// analytics/Firebase/Amplitude tracker files are identified for cleanup on
+/// startup.
+pub const CLOUD_UNAVAILABLE_MESSAGE: str = "Облачные функции отключены: это офлайн-сборка без доступа к интернету"
 
 pub fn is_offline_app(app_id: str) -> bool {
     app_id == "store" || app_id == "settings" || app_id == "onboarding"
 }
 
-/// WaveOffline.filterApps keeps only the local settings app from the cloud
-/// app list.
+/// Keeps only the local settings app from the cloud app list.
 pub fn filter_apps(app_ids: [str]) -> Vec<str> {
     let out: Vec<str> = []
     for id in app_ids {
@@ -55,7 +54,7 @@ pub const TRACKER_PREFIXES: [str; 7] = [
     "com.amazonaws.",
 ]
 
-/// WavePrivacy.isTrackerFile.
+/// True when `name` matches a known tracker file.
 pub fn is_tracker_file(name: str) -> bool {
     for f in TRACKER_FILES {
         if f == name {

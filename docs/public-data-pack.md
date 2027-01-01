@@ -184,9 +184,9 @@ workflow logs and artifacts as evidence instead of local runs.
 - `emoji_rules.tsv` is an authored Russian rule set, not a full replacement
   for every historical rule. `emoji_keywords.tsv` covers the emojilib entries
   pinned above.
-- Additional historical files remain under `data/` for local compatibility.
-  They are not staged into Android assets and not part of the public pack
-  manifest. Repository history cleanup is tracked separately.
+- The tracked `data/` tree contains only the public pack, Q6 models, open
+  morphology pack, open themes/fonts and license texts. Synthetic test fixtures
+  live under `fixtures/mini/` with their own manifest.
 - Q6 model data stays out of this manifest. It lives in `data/public/q6/` and
   the guard validates `data/public/q6/manifest.json` when that directory is
   present.

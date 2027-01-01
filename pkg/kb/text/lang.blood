@@ -1,8 +1,8 @@
 namespace kb.lang
 
-/// Languages packaged with betterkb. Fleksy ships 48 language packs
-/// (see data/lang_packs.txt); the offline Russian build implemented here
-/// supports Russian and English fully.
+/// Languages supported by the engine core. The public language registry in
+/// data/public/languages.tsv lists all 49 tags; the offline engine implements
+/// Russian and English fully.
 @derive(Copy, Eq)
 pub enum Lang { Ru, En }
 
@@ -34,7 +34,7 @@ pub fn Lang.display_name(l: Lang) -> str {
     }
 }
 
-/// WaveRussian.isRussian accepts these Fleksy layout names.
+/// Layout names accepted as Russian.
 pub fn is_russian_layout_name(name: str) -> bool {
     name == "Russian" || name == "Russian (phonetic)" || name == "*Russian"
 }

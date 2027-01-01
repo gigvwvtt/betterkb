@@ -238,7 +238,7 @@ pub fn Layout.ru() -> Layout {
     let keys: Vec<Key> = []
     let kb_id: i64 = 2
     let h = 116.0
-    // Fleksy keyboard-ru-RU.json: 11 + 11 + 9 letters, no ъ and no ё.
+    // Russian rows: 11 + 11 + 9 letters, no ъ and no ё.
     letter_row(mut keys, RU_ROW1, 60.0, 0.0, 1000.0, h, kb_id)
     letter_row(mut keys, RU_ROW2, 180.0, 0.0, 1000.0, h, kb_id)
     letter_row(mut keys, RU_ROW3, 300.0, 0.0, 1000.0, h, kb_id)
@@ -283,8 +283,7 @@ pub fn Layout.for_language(lang: kb.languages.Language) -> Layout {
     Layout { id: .En, name: lang.name.clone(), keys: out_keys, width: total_w, height: 480.0 }
 }
 
-/// Russian phonetic layout from data/jet/extracted/ru-RU/keyboards/keyboard-ru-RU.json
-/// ("Russian (phonetic)"). Rows are copied verbatim from the APK keyboard pack.
+/// Russian phonetic layout ("Russian (phonetic)") with authored rows.
 pub fn Layout.ru_phonetic() -> Layout {
     let keys: Vec<Key> = []
     let kb_id: i64 = 2
@@ -303,7 +302,7 @@ pub fn Layout.ru_phonetic() -> Layout {
     arrange_ru(base)
 }
 
-/// Original Fleksy symbols layout from keyboard-global.json:
+/// Symbols layout:
 /// `~%={}<>^° / —|\_[]€£¥₹ / [numbers] .,?!'":;· [backspace] /
 /// [letters] [mic] [space] . [enter].
 pub fn Layout.symbols() -> Layout {
@@ -332,7 +331,7 @@ pub fn Layout.symbols() -> Layout {
     Layout { id: .Symbols, name: "Symbols", keys: keys, width: 1000.0, height: 480.0 }
 }
 
-/// Original Fleksy numbers layout from keyboard-global.json:
+/// Numbers layout:
 /// 1234567890 / &/:;()-+$ / [symbols] .,?!'"*#@ [backspace] /
 /// [letters] [mic] [space] . [enter].
 pub fn Layout.numbers() -> Layout {
@@ -359,7 +358,7 @@ pub fn Layout.numbers() -> Layout {
     Layout { id: .Numbers, name: "Numbers", keys: keys, width: 1000.0, height: 480.0 }
 }
 
-/// Original Fleksy number-pad layout from keyboard-global.json (4 rows x 5 keys).
+/// Number-pad layout (4 rows x 5 keys).
 pub fn Layout.number_pad() -> Layout {
     let keys: Vec<Key> = []
     let h = 116.0
@@ -392,7 +391,7 @@ pub fn Layout.number_pad() -> Layout {
 }
 
 
-/// Fleksy Russian arrangement: shift and backspace sit on the third letter
+/// Russian arrangement: shift and backspace sit on the third letter
 /// row, and the bottom row is [123] [,] [space] [.] [enter].
 pub fn arrange_ru(l: Layout) -> Layout {
     if l.width > 1100.0 {

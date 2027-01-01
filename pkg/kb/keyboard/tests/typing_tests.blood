@@ -12,7 +12,7 @@ test "Russian typing, emoji suggestion, next-word prediction and autocorrect" {
         }
         // autoCapsBox capitalizes the first word of a sentence
         assert kb.keyboard.text_of(k) == "Привет"
-        // emoji suggestion for привет (WaveEmoji exact -> 👋)
+        // emoji suggestion for привет (exact rule -> 👋)
         let mut_has_emoji = false
         for c in k.candidates {
             if c == "👋" {

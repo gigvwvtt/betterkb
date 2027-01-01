@@ -1,6 +1,6 @@
 namespace kb.swipe
 
-/// Port of RussianSwipeCompact.java (the Wave build's Russian swipe engine),
+/// Gesture trace helpers for the Russian swipe engine,
 /// generalized to any alphabet/layout (used for both ru-RU and en-US).
 pub const MAX_POINTS: u64 = 320
 pub const MAX_WORD_LENGTH: u64 = 32
@@ -8,7 +8,7 @@ pub const RARE_FREQUENCY_COST: f64 = 0.325
 pub const MAX_CANDIDATES: u64 = 3
 
 /// Layout used by the swipe matcher: normalized key centers and the median
-/// key size (the units Wave's Trace heuristics work in).
+/// key size.
 pub struct SwipeLayout {
     pub alphabet: str
     pub n_alpha: u64
@@ -32,7 +32,7 @@ pub fn alpha_index_of(alphabet: str, c: u32) -> i64 {
     -1
 }
 
-/// WaveRussian.layoutFor: collect letter keys, take median key size, alias
+/// Collect letter keys, take median key size, alias
 /// е→ё and ь→ъ when missing, normalize coordinates by the median key size.
 pub fn layout_from_keys(keys: [kb.layout.Key], alphabet: str) -> Option<SwipeLayout> {
     let n = kb.text.char_count(alphabet)
@@ -137,7 +137,7 @@ pub fn layout_alpha_index(l: SwipeLayout, c: u32) -> i64 {
     alpha_index_of(l.alphabet, c)
 }
 
-/// Gesture trace with the same history handling as WaveRussian.Trace.
+/// Gesture trace with history handling.
 pub struct Trace {
     pub xs: Vec<f64>,
     pub ys: Vec<f64>,
@@ -186,7 +186,7 @@ pub fn Trace.path_len(t: Trace) -> f64 {
     sum
 }
 
-/// Tap-without-slide heuristic (WaveRussian.Trace.isOutAndBack).
+/// Tap-without-slide heuristic.
 pub fn Trace.is_out_and_back(t: Trace, l: SwipeLayout) -> bool {
     let n = t.xs.len()
     if n == 0 {
@@ -212,7 +212,7 @@ pub fn Trace.is_out_and_back(t: Trace, l: SwipeLayout) -> bool {
     reached_ms >= 0 && reached_ms <= 220 && fmax >= 0.75 * fmin && path >= fmin * 1.6
 }
 
-/// 6 left, 7 right, 8 down, 9 up, -1 none (WaveRussian.Trace.gesture).
+/// 6 left, 7 right, 8 down, 9 up, -1 none.
 pub fn Trace.gesture(t: Trace, l: SwipeLayout) -> i32 {
     let n = t.xs.len()
     if n < 2 {

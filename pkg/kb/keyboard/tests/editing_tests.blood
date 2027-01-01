@@ -112,7 +112,7 @@ test "smart space attaches closing punctuation and collapses spaces" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         let signs: Vec<str> = ["…", ")", "]", "}", "»", "”", "’", "%"]
         for sign in signs {
@@ -150,7 +150,7 @@ test "smart space keeps spacing before dashes brackets quotes and symbols" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         let signs: Vec<str> = ["-", "–", "—", "(", "[", "{", "«", "“", "\"", "'", "@", "#", "$", "+", "=", "/", "\\"]
         for sign in signs {
@@ -162,7 +162,7 @@ test "smart space keeps spacing before dashes brackets quotes and symbols" {
         }
 
         // Owner example: a dash after a space and before the next word keeps its spaces.
-        let k2 = kb.keyboard.load("data", st)?
+        let k2 = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k2, .Ru)
         kb.keyboard.insert_text(mut k2, "это")
         let _ = kb.keyboard.tap_key(mut k2, "space")
@@ -181,7 +181,7 @@ test "smart space off keeps punctuation spacing unchanged" {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
         let _ = st.set_bool("smart_space", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .Ru)
         let signs: Vec<str> = [".", "…", ")", "»", "%"]
         for sign in signs {
@@ -497,7 +497,7 @@ test "enter newline commits word clears tracking and inserts newline" {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
         let _ = st.set_bool("emoji_suggestions", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .En)
         for c in "helllo".chars() {
             let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
@@ -516,7 +516,7 @@ test "enter newline commits word clears tracking and inserts newline" {
         assert k.previous_word is .None
         assert k.kept_typed is .None
 
-        let k2 = kb.keyboard.load("data", st)?
+        let k2 = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k2, .En)
         for c in "helllo".chars() {
             let _ = kb.keyboard.tap_key(mut k2, std.text.from_scalar(c))
@@ -531,7 +531,7 @@ test "enter action commits word without newline and clears tracking" {
         let st = kb.settings.defaults()
         let _ = st.set_bool("autoCapsBox", false)
         let _ = st.set_bool("emoji_suggestions", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .En)
         for c in "helllo".chars() {
             let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
@@ -553,7 +553,7 @@ test "enter action commits word without newline and clears tracking" {
         assert kb.keyboard.undo(mut k)
         assert kb.keyboard.text_of(k) == "helllo"
 
-        let empty = kb.keyboard.load("data", st)?
+        let empty = kb.keyboard.load("fixtures/mini", st)?
         assert kb.keyboard.enter_action(mut empty)
         assert kb.keyboard.text_of(empty) == ""
     }
@@ -565,7 +565,7 @@ test "enter action and newline both stage learning for unknown words" {
         let _ = st.set_bool("autoCapsBox", false)
         let _ = st.set_bool("autocorrect", false)
         let _ = st.set_bool("emoji_suggestions", false)
-        let k = kb.keyboard.load("data", st)?
+        let k = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k, .En)
         for c in "zxq".chars() {
             let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
@@ -576,7 +576,7 @@ test "enter action and newline both stage learning for unknown words" {
         kb.keyboard.flush_pending_learn(mut k)
         assert k.learned_words.contains_str("zxq")
 
-        let k2 = kb.keyboard.load("data", st)?
+        let k2 = kb.keyboard.load("fixtures/mini", st)?
         kb.keyboard.set_language(mut k2, .En)
         for c in "qwf".chars() {
             let _ = kb.keyboard.tap_key(mut k2, std.text.from_scalar(c))

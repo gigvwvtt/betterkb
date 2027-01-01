@@ -68,6 +68,18 @@ jobs:
           (cd bench-baseline/app/betterkb && blood build -o ../../build/betterkb)
           (cd bench-baseline && blood build app/betterkb-mobile --emit cdylib -o build/libbetterkb_core.so)
 
+      - name: Stage public CLI data
+        run: |
+          set -euo pipefail
+          rm -rf build/data
+          mkdir -p build/data
+          cp -a data/public/. build/data/
+          cp -a data/public/q6/. build/data/
+          cp -a data/open_morphology build/data/open_morphology
+          cp -a data/themes.tsv data/chameleon.tsv build/data/
+          cp -a data/fonts build/data/fonts
+          cp -a data/licenses build/data/licenses
+
       - name: Self-test benchmark harnesses
         run: |
           python3 tools/bench_engine.py --self-test
@@ -80,6 +92,7 @@ jobs:
           REPEATS: ${{ inputs.repeats }}
           WARMUP: ${{ inputs.warmup }}
           COMPARE_REF: ${{ inputs.compare_ref }}
+          BETTERKB_DATA: ${{ github.workspace }}/build/data
         run: |
           set -euo pipefail
           mkdir -p bench-artifacts

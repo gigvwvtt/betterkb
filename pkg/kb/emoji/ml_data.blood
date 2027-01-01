@@ -1,7 +1,7 @@
 namespace kb.emoji_ml
 
-/// Parsed Fleksy emoji data and the emoji prediction network from the en-US
-/// `.jet` language pack (see tools/extract_emoji_ml.py for asset extraction).
+/// Parsers for optional local emoji dictionary/keyword data and the emoji
+/// prediction network.
 pub struct EmojiEntry {
     pub emoji: str,
     pub keywords: Vec<str>,

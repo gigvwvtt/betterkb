@@ -320,8 +320,8 @@ fn commit_known_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str, 
 fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str, wlen: u64, context_before: str) -> bool {
     let maxd1 = autocorrect_max_dist(wlen)
     let log_on = kb.logging.Log.wants(k.log, .Debug)
-    // WaveRowLogic.enforce(learned-choice): consistently typed replacement
-    // wins over fuzzy candidates (WaveSwipeRank.typedChoice).
+    // Learned-choice enforcement: consistently typed replacement
+    // wins over fuzzy candidates.
     let prev = kb.row_logic.previous_word(context_before)
     let chosen: Option<str> = .None
     match kb.swipe_rank.typed_choice(k.choices, lc, prev) {

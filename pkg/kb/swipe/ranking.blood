@@ -1,6 +1,6 @@
 namespace kb.swipe_rank
 
-/// Port of WaveSwipeRank.java: learns swipe candidate preferences, context
+/// Learns swipe candidate preferences, context
 /// preferences and typed-choice corrections, reorders candidates accordingly
 /// and applies auto-ё spelling.
 pub const SEP: str = "\u{1}"
@@ -259,7 +259,7 @@ fn decay(mut s: ChoiceStore, k: str) {
     }
 }
 
-/// WaveSwipeRank.previousWord.
+/// Previous-word lookup.
 pub fn previous_word(text: str) -> Option<str> {
     let cs = kb.text.to_chars(text)
     let n = cs.len()
@@ -290,7 +290,7 @@ pub fn previous_word(text: str) -> Option<str> {
     .None
 }
 
-/// WaveSwipeRank.rank. `context` are words predicted for the current context
+/// Rank swipe candidates. `context` are words predicted for the current context
 /// (from NextWords.context_words), when a model is available.
 pub fn rank(store: ChoiceStore, candidates: [str], text: str, auto_yo: bool, context: [str], yo_spelling: Option<str>) -> Vec<str> {
     let list: Vec<str> = []
@@ -405,7 +405,7 @@ pub fn rank(store: ChoiceStore, candidates: [str], text: str, auto_yo: bool, con
     list
 }
 
-/// WaveSwipeRank.record (prefix "" for swipe choices, TYPED for typed choices).
+/// Record a choice (prefix "" for swipe choices, TYPED for typed choices).
 pub fn record(mut store: ChoiceStore, text: str, prefix: str, from: str, to: str) {
     let a = lower(from)
     let b = lower(to)
@@ -492,7 +492,7 @@ pub fn record_revert(mut store: ChoiceStore, word: str) -> u64 {
     next
 }
 
-/// WaveSwipeRank.typedChoice: returns a previously chosen replacement when the
+/// Typed choice: returns a previously chosen replacement when the
 /// user consistently types it after `from`.
 pub fn typed_choice(store: ChoiceStore, from: str, prev: Option<str>) -> Option<str> {
     let a = lower(from)

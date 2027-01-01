@@ -49,8 +49,7 @@ fn eval_swipe_for(lang: str, d: kb.dictionary.Dict, l: kb.layout.Layout) -> kb.e
     kb.eval.swipe_score_runs(runs)
 }
 
-fn eval_report() -> kb.eval.UnifiedReport needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
-    let dir = data_dir()
+fn eval_report(dir: str) -> kb.eval.UnifiedReport needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let st = kb.eval.sweep_settings()
     let ru = kb.keyboard.load(dir, st)?
     kb.keyboard.set_language(mut ru, .Ru)
@@ -153,7 +152,7 @@ fn cmd_eval(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Env, std.sys.Stdio
         out(kb.eval.load_timing_text(t))?
         return 0
     }
-    let report = eval_report()?
+    let report = eval_report(data_dir())?
     let json = mut_i + 2 < args.len() && args[mut_i + 2] == "--json"
     if json {
         out(kb.eval.report_json(report))?

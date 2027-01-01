@@ -319,8 +319,7 @@ fn toggle_word_mode(mut k: Keyboard, raw: str, force_learn: bool) -> i32 {
     learn_toggle_word(mut k, word, lc)
 }
 
-/// Fleksy swipe-up dictionary toggle for an explicit word. Mirrors
-/// WaveCandidateRow.toggleDictionary/learn/forget:
+/// Swipe-up dictionary toggle for an explicit word:
 /// - blocked word -> unblock and add as a manual user word (learned);
 /// - saved user or auto-learned word -> remove it and block it (forgotten);
 /// - word already in the base dictionary -> unchanged (already);

@@ -6,10 +6,12 @@ modules cover, how to run them, and which CI workflow owns each result.
 
 ## Deterministic evaluation
 
-The modules in `pkg/kb/eval/` build their inputs from the repository's own
-public dictionaries and layouts or from authored test cases. No third-party
-typo corpus, gesture corpus or evaluation word list is copied into the
-repository.
+The modules in `pkg/kb/eval/` build their inputs from the authored synthetic
+corpus in `fixtures/mini/`, the repository's own public dictionaries and
+layouts in `data/public/`, or authored test cases. Dev/golden/noise/spatial
+tests load `fixtures/mini/`; the rank-band held-out split and swipe replay
+tests load `data/public/`. No third-party typo corpus, gesture corpus or
+evaluation word list is copied into the repository.
 
 | Module | Responsibility |
 |---|---|

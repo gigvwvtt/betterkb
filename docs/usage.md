@@ -14,8 +14,16 @@ build\betterkb.exe <команда> [аргументы]
 Каталог данных определяется так:
 
 1. переменная окружения `BETTERKB_DATA`, если задана;
-2. каталог `data` в текущей рабочей папке;
-3. каталог `../../data` (удобно при запуске из `app/betterkb`).
+2. подготовленный каталог `data` в текущей рабочей папке (с публичными
+   файлами в корне);
+3. fallback на `data/public`, если в `data` нет публичных словарей;
+4. каталог `../../data` или `../../data/public` (удобно при запуске из
+   `app/betterkb`).
+
+Flat-раскладку для desktop можно собрать из публичного пака:
+`data/public/.` + `data/public/q6/.` + `data/open_morphology` +
+`data/themes.tsv` + `data/chameleon.tsv` + `data/fonts` + `data/licenses`.
+Именно так её собирают Android staging и CI package.
 
 Если запускаете `build\betterkb.exe` из другой папки, задайте
 `BETTERKB_DATA`:

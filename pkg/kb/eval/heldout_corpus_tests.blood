@@ -57,8 +57,8 @@ test "replay trace manifest fixtures are deterministic through swipe" {
             let _ = seen.insert(spec.id.clone())
             si += 1
         }
-        let ru = kb.dictionary.load_file("data/ru_swipe_frequency.txt", .Ru)?
-        let en = kb.dictionary.load_file("data/en_50k.txt", .En)?
+        let ru = kb.dictionary.load_file("data/public/ru_frequency.txt", .Ru)?
+        let en = kb.dictionary.load_file("data/public/en_frequency.txt", .En)?
         let rl = kb.layout.layout(.Ru)
         let el = kb.layout.layout(.En)
         let sl_ru = match kb.swipe.layout_from_keys(rl.keys.view_of(), kb.text.RU_ALPHABET) {
@@ -84,7 +84,7 @@ test "replay trace manifest fixtures are deterministic through swipe" {
 
 test "heldout corpus is deterministic, disjoint and bounded" {
     provide { std.sys.Host } {
-        let k = kb.keyboard.load("data", sweep_settings())?
+        let k = kb.keyboard.load("data/public", sweep_settings())?
         let rl = kb.layout.layout(.Ru)
         let el = kb.layout.layout(.En)
         let ru_a = heldout_all_cases("ru", k.ru_dict, rl, 10, 3)
@@ -192,10 +192,10 @@ test "heldout corpus is deterministic, disjoint and bounded" {
 
 test "heldout autocorrect scorecard meets regression floors" {
     provide { std.sys.Host } {
-        let ru = kb.keyboard.load("data", sweep_settings())?
+        let ru = kb.keyboard.load("data/public", sweep_settings())?
         kb.keyboard.set_language(mut ru, .Ru)
         kb.keyboard.set_incognito(mut ru, true)
-        let en = kb.keyboard.load("data", sweep_settings())?
+        let en = kb.keyboard.load("data/public", sweep_settings())?
         kb.keyboard.set_language(mut en, .En)
         kb.keyboard.set_incognito(mut en, true)
         let cases: Vec<EvalCase> = []

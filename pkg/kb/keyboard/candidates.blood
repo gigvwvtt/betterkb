@@ -239,7 +239,7 @@ fn corrected_candidates(k: Keyboard, word: str, move raw: Vec<str>) -> Vec<str> 
         return kb.row_logic.with_emoji(raw.view_of(), 0, mut_emoji).entries
     }
     let cased_raw = kb.row_logic.in_text_case(raw.view_of(), word)
-    // WaveRowLogic.corrections/RULES_CURRENT: known-only, clean junk,
+    // Candidate-row rules: known-only, clean junk,
     // filter blocked, fix casing.
     let corrected = match k.lang {
         .Ru => kb.row_logic.corrections(cased_raw.view_of(), 0, k.ru_dict, k.user_words, k.blocked, true, 1),

@@ -1,6 +1,6 @@
 package ru.betterkb.mobile.ui;
 
-/** Fleksy keyboard size presets (KeyboardSize + KeyboardDimensions row levels). */
+/** Keyboard size presets (KeyboardSize + KeyboardDimensions row levels). */
 public final class KeyboardSize {
     public static final String[] KEYS = {"XXS", "XS", "S", "M", "M+", "L", "XL", "XXL"};
     private static final float[] FACTORS = {

@@ -2,7 +2,7 @@ namespace kb.keyboard
 
 /// Full keyboard controller: layouts, tap typing, autocorrect, predictions,
 /// swipe typing, next-word model, emoji, themes, extensions, clipboard,
-/// launcher and offline policy. Port of the Wave Russian Fleksy build.
+/// launcher and offline policy.
 @derive(Copy, Eq)
 pub enum LayoutMode { Letters, Symbols, Numbers, NumberPad }
 

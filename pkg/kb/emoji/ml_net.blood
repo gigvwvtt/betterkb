@@ -176,7 +176,7 @@ pub fn load_keywords(path: str) -> Option<EmojiDict> needs { std.sys.Fs } {
 }
 
 /// Load the complete emoji prediction model. Labels are the first `classes`
-/// emojis of `emoji_dictionary.cereal` (confirmed against libFleksy.so:
+/// emojis of `emoji_dictionary.cereal` (fixture layout:
 /// forwardEmojiPrediction maps output index i through getEmoji(i)).
 pub fn load_model(weights_path: str, vocab_path: str, dict_path: str) -> Option<EmojiModel> needs { std.sys.Fs } {
     let .Some(weights) = load_weights(weights_path) else { return .None }

@@ -11,8 +11,7 @@ const RU_PHONETIC_ROW1: str = "явертыуиопш"
 const RU_PHONETIC_ROW2: str = "асдфгчйкль"
 const RU_PHONETIC_ROW3: str = "зхцжбнмю"
 
-/// Button kinds mirror the integer codes of Fleksy's `FLKey.buttonType`
-/// (see WaveRussianLayout.java and WaveRussian.java).
+/// Button kinds use stable integer codes.
 @derive(Copy, Eq)
 pub enum KeyKind {
     Letter
@@ -28,7 +27,7 @@ pub enum KeyKind {
     Action
 }
 
-/// Fleksy wire code for a button kind.
+/// Wire code for a button kind.
 pub fn KeyKind.code(k: KeyKind) -> i64 {
     match k {
         .Letter => 1
@@ -68,7 +67,7 @@ pub fn Key.contains(k: Key, px: f64, py: f64) -> bool {
     absf(px - k.x) <= k.width / 2.0 && absf(py - k.y) <= k.height / 2.0
 }
 
-/// Squared distance in key-size units (same metric as WaveEngine.cachedKey).
+/// Squared distance in key-size units.
 pub fn Key.distance2(k: Key, px: f64, py: f64) -> f64 {
     let dx = absf(px - k.x) / k.width
     let dy = absf(py - k.y) / k.height
@@ -127,7 +126,7 @@ pub fn Layout.letters(l: Layout) -> Vec<Key> {
 
 
 /// Build the visible keyboard for a layout id. Russian is arranged like
-/// WaveRussianLayout.arrange does on the device.
+/// Russian layout arrangement rules.
 pub fn layout(id: LayoutId) -> Layout {
     match id {
         .En => Layout.en()

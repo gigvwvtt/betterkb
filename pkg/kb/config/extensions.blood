@@ -1,7 +1,7 @@
 namespace kb.extensions
 
 /// Port of extensions.json metadata, active_extensions_key slot handling and
-/// WaveExtensions.migrate (removes the unpinned GIF/highlights extension).
+/// Migration helper removes the unpinned GIF/highlights extension.
 pub const MAX_SLOTS: u64 = 3
 pub const HIGHLIGHTS_KEY: str = "extension_key_highlights"
 pub const ACTIVE_KEY: str = "active_extensions_key"
@@ -58,7 +58,7 @@ pub fn Registry.find(r: Registry, key: str) -> Option<Extension> {
 }
 
 /// Active extension slots, newest first, preserving multiple instances as
-/// separate entries (Fleksy allows repeated keys for hotkeys).
+/// separate entries (repeated keys are allowed for hotkeys).
 pub struct ActiveExtensions {
     pub keys: Vec<str>,
 }
@@ -68,7 +68,7 @@ pub fn new_active() -> ActiveExtensions {
 }
 
 /// Parse the stored colon-separated form. The storage format has a leading
-/// empty slot (WaveExtensions prepends ""), e.g. ":extension_key_numbers:".
+/// empty slot (prepends ""), e.g. ":extension_key_numbers:".
 pub fn ActiveExtensions.from_storage(a: ActiveExtensions, stored: str) -> ActiveExtensions {
     let mut_keys: Vec<str> = []
     if !stored.is_empty() {
@@ -95,7 +95,7 @@ pub fn ActiveExtensions.to_storage(a: ActiveExtensions) -> str {
     out
 }
 
-/// WaveExtensions.migrate: drop the old unpinned GIF/highlights slot.
+/// Drop the old unpinned GIF/highlights slot.
 pub fn migrate_active_storage(stored: str, already_migrated: bool) -> str {
     if already_migrated {
         return stored.clone()

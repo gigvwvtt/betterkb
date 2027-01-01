@@ -1,6 +1,6 @@
 namespace kb.emoji
 
-/// Emoji suggestions for Russian words (port of WaveEmoji.java) and emoji
+/// Emoji suggestions for Russian words and emoji
 /// search over the MIT-licensed emojilib keyword table.
 pub struct EmojiRules {
     pub exact: Map<str, str>,
@@ -31,7 +31,7 @@ pub fn load_rules(text: str) -> EmojiRules {
     r
 }
 
-/// WaveEmoji.forWord: exact match first, then longest matching stem (>= 2 chars).
+/// Suggestion lookup: exact match first, then longest matching stem (>= 2 chars).
 pub fn EmojiRules.for_word(r: EmojiRules, word: str) -> Option<str> {
     if kb.text.char_count(word) < 2 {
         return .None
@@ -224,7 +224,7 @@ pub fn EmojiIndex.search(ix: EmojiIndex, query: str, limit: u64) -> Vec<str> {
     out
 }
 
-test "WaveEmoji Russian word rules" {
+test "Russian emoji word rules" {
     let text = "exact\tкот\t🐱\nstem\tкотик\t😺\nstem\tкошк\t🐱\n"
     let r = kb.emoji.load_rules(text)
     assert r.for_word("кот") is .Some("🐱")

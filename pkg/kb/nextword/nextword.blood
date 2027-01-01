@@ -1,8 +1,7 @@
 namespace kb.nextword
 
-/// Port of WaveNextModel.java's RNW2 binary next-word table plus
-/// WaveNextWords/WaveNextLearned. Format (big-endian):
-///   "RNW2" | i32 word_count | words (u16 len + UTF-8) ...
+/// Binary next-word model table reader plus learned pairs. Format (big-endian):
+///   magic | i32 word_count | words (u16 len + UTF-8) ...
 ///   | i32 bigram_sources | { u16 source, u8 count, count * u16 next } ...
 ///   | i32 trigram_groups | { i32 key (xor SIGN), u8 count, count * u16 } ...
 ///   | i32 yo_pairs | pairs (u16 len + UTF-8, u16 len + UTF-8)
@@ -239,7 +238,7 @@ priv fn read_utf(data: [u8], pos: u64) -> (str, u64, u64) {
     (s, start + n, next_hash_bytes(data, start, n))
 }
 
-/// Parse an RNW2 model from the exact bytes of data/ru_next_words.bin.
+/// Parse a binary next-word model from its raw bytes.
 pub fn parse(data: Vec<u8>) -> Option<NextModel> {
     if data.len() < 8 {
         return .None

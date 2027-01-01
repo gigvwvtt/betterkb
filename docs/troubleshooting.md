@@ -14,7 +14,8 @@
 ### `data not found` или пустые словари и раскладки
 
 - Запускайте `build/betterkb` из корня репозитория или из `app/betterkb`
-  (тогда используется `../../data`).
+  (тогда используется подготовленный `data`/`../../data`, а при его отсутствии
+  fallback на `data/public`/`../../data/public`).
 - Либо задайте явно:
   ```bash
   export BETTERKB_DATA=/path/to/betterkb-data
@@ -25,8 +26,11 @@
   `emoji_keywords.tsv`, `emoji_rules.tsv`, `accents.tsv`, `extensions.tsv`,
   `languages.tsv`, `lang_packs.txt`, `ru_engine_junk.txt`, `themes.tsv`,
   `chameleon.tsv`, `fonts/`, `open_morphology/`, `q6_ru.bin`, `q6_en.bin`.
-  Канонические файлы находятся в `data/public/`, `data/public/q6/` и
-  `data/open_morphology/`. Android staging собирает эту раскладку сам.
+  Канонические файлы находятся в `data/public/`, `data/public/q6/`,
+  `data/open_morphology/`, `data/themes.tsv`, `data/chameleon.tsv`,
+  `data/fonts/` и `data/licenses/`. Android staging и CI package собирают
+  плоскую раскладку автоматически; для локального CLI можно собрать её в
+  `build/data` и указать `BETTERKB_DATA`.
 - Отсутствующие необязательные таблицы и модели не должны ронять запуск:
   движок использует пустые таблицы или безопасный fallback, а в debug-лог
   пишет `resource.load_failed` или `context_lm` событие с результатом

@@ -6,9 +6,10 @@ namespace kb.eval
 //   cases plus common typing slips). No third-party typo corpus was copied.
 // - `synthetic`: deterministic neighbor slips, transpositions, omissions,
 //   insertions and elongations derived from the repo's own frequency
-//   dictionaries (`data/ru_swipe_frequency.txt`, `data/en_50k.txt`) and
-//   layouts. A generated typing slip is skipped when it is itself a
-//   dictionary word, so every generated positive has an unambiguous target.
+//   dictionaries (`fixtures/mini/ru_frequency.txt`,
+//   `fixtures/mini/en_frequency.txt`) and layouts. A generated typing slip is
+//   skipped when it is itself a dictionary word, so every generated positive
+//   has an unambiguous target.
 // - `negative_*`: valid words, rare/OOV words, truncations, concatenations,
 //   mixed case, digits, URLs, emails and hyphenated words that must stay.
 

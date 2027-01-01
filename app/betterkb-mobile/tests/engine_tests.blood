@@ -23,7 +23,7 @@ test "engine handle opens, types, switches language and closes" {
 
 
 test "ffi enter action commits without newline and enter newline inserts it" {
-    let h = bkb_open("data", "en")
+    let h = bkb_open("fixtures/mini", "en")
     assert h != 0u64
     assert bkb_set_setting(h, "autoCapsBox", 0) == 1u64
     assert bkb_set_setting(h, "emoji_suggestions", 0) == 1u64

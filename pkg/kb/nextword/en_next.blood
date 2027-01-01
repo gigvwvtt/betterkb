@@ -1,6 +1,6 @@
 namespace kb.en_next
 
-// English next-word model backed by Fleksy's `context/nwpv3.idx`.
+// English next-word model backed by the optional local `en_nwpv3.idx` hints file.
 //
 // Format (little-endian, unaligned):
 //   u8 version = 1
@@ -327,7 +327,7 @@ priv fn add_candidate(mut list: Vec<str>, word: str, limit: u64, prev_lc: str, b
     list.push(word.clone())
 }
 
-/// Combine learned adjacent pairs, nwpv3 hints for the previous word and
+/// Combine learned adjacent pairs, model hints for the previous word and
 /// unigram fill into up to SHOWN (3) suggestions.
 /// `learn_now` records the pair (prev2, prev1) when both exist.
 pub fn predict(model: EnNextModel, mut learned: kb.nextword.Learned, text: str, capitalize: bool, learn_now: bool, blocked: Set<str>) -> Option<Vec<str>> {

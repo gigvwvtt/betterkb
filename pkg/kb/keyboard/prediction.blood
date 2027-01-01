@@ -1,6 +1,6 @@
 namespace kb.keyboard
 
-// Next-word prediction sources for Russian RNW2 and English nwpv3 models.
+// Next-word prediction sources for optional Russian and English model files.
 
 fn trim_word_token(s: str) -> str {
     let cs = kb.text.to_chars(s)

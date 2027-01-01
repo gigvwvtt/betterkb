@@ -26,7 +26,7 @@ public class ThemeRolesTest {
     }
 
     @Test
-    public void defaultMetricsFollowFleksyDimensions() {
+    public void defaultMetricsFollowDesignDimensions() {
         ThemeRoles.Metrics m = ThemeRoles.metrics(ThemeRoles.Family.GRADIENT, false);
         assertEquals(6f, m.radiusDp, 0.001f);
         assertEquals(2.5f, m.insetXDp, 0.001f);
