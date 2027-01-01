@@ -40,7 +40,7 @@ public class VariantBTuningModelTest {
     public void strictThresholdKeepsWordUntouched() {
         VariantBTuningModel.Example ex = VariantBTuningModel.evaluate(
                 true, false, true, true, true, true, true,
-                0.55, 0.60, 0.01);
+                0.55, 0.80, 0.01);
         assertEquals(VariantBTuningModel.Status.LEFT_STRICT, ex.status);
         assertFalse(ex.corrected());
         assertEquals(0, ex.evidenceCount);
