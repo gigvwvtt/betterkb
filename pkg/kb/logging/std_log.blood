@@ -233,11 +233,11 @@ priv fn sink_end(sink: StdLogSink, move open: std.log.SpanOpen, status: std.log.
         }
         let duration_ns = std.u64.saturating_sub(std.perf.now_ns(), start_ns)
         let end_fields: Vec<kb.logging.Field> = Vec.with_capacity(fields.len() + 3)
-        end_fields.push(kb.logging.text("name", active.name.clone()))
+        end_fields.push(kb.logging.text("name", active.name))
         end_fields.push(kb.logging.text("status", status_str(status)))
         end_fields.push(kb.logging.uint("duration_ns", duration_ns))
         push_std_fields(mut end_fields, fields)
-        let _ = Log.emit(mut st.log, active.level, active.target.clone(), "span.end", end_fields.view_of())
+        let _ = Log.emit(mut st.log, active.level, active.target, "span.end", end_fields.view_of())
     })
 }
 
