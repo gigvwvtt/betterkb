@@ -1,6 +1,6 @@
 # QA coverage and testing matrix
 
-This matrix maps user-facing betterkb areas, settings and feature flags to the
+This matrix maps user-facing betterkb areas, settings and debug-only experiments to the
 checks that prove them, and names the gaps that still need a device or a
 debug-screen hook. It records what exists in the repository; it does not claim
 a device run. The only checks executed for the documentation/runner change that
@@ -49,18 +49,19 @@ scenario; **partial** = engine/helper tested but UI/device wiring is manual;
 | Spacebar swipe left/right, side-swipe delete, hold-swipe delete | Blood `swipe_tests.blood` (`swipe-left delete obeys setting...`), settings `swipeLeft`, `swipeRightToAddSpace`, `holdSwipeDelete`; instrumentation `SideSwipeAndDeadZoneTest` (space swipe left/right switches language, quick letter swipe-left deletes, hold-swipe on letter repeats deletion, slight drift still taps start key) | `android_e2e` `delete`: quick word delete and hold repeat; device feel manual | No e2e coverage for disabling `swipeLeft`/`holdSwipeDelete` in the Android canvas; planned debug toggle scenario. |
 | Two-finger tap/flick (symbols, Shift, Caps Lock, dismiss) and fast-typing overlap | JUnit `TwoFingerGestureTest`, `TwoFingerTrackerTest`; instrumentation `TwoFingerOverlapTypingTest` (overlapping thumbs type both keys); engine shift state tested in Blood | Device-only multi-touch gesture; not in `android_e2e` because adb shell input cannot reliably synthesize two pointers | Planned debug gesture simulator/buttons; keep gesture feel as manual device check. |
 | Slide modifiers (`slide_modifiers`) | Blood `toggle_tests.blood` (`slide from shift...`, `slide from numbers...`) | Device touch slide check | No Android/e2e coverage; planned debug control or manual checklist. |
-| One-handed keyboard (`flag_one_handed`, `one_handed_side`, two-finger left/right dock) | JUnit `TwoFingerGestureTest` horizontal dock classification | Device-only two-finger dock + visual width/side check | No e2e for flag/side; planned debug toggle + side selector. |
+| One-handed keyboard (`one_handed_side`, two-finger left/right dock, always on) | JUnit `TwoFingerGestureTest` horizontal dock classification; instrumentation `TwoFingerMotionTest` dock gestures | Device-only two-finger dock + visual width/side check | No e2e for side; side selector in «Вид». |
 | Long-press accents/punctuation hold panel | Blood `typing_tests.blood` accent insertion | `android_e2e` `hold` picks `?`; letter accent hold manual | Letter accent hold panel not e2e; planned debug hold helper. |
 
 ### Settings, panels and app shell
 
 | Area / user-facing surface | Automated evidence (current) | Device-only / manual | Gaps and planned debug controls |
 |---|---|---|---|
-| Settings shell, search, categories, test input field | `android_e2e` `settings`: scrolls and checks category/test-field titles (`Проверка ввода`, `Языки`, `Вид`, `Темы`, `Жесты`, `Набор`, `Словарь`, `Звук`, plus legacy titles) and finds the EditText | Search filtering and actual toggling UI manual | Only title presence is asserted, not preference changes; planned debug settings dump/control hooks. |
+| Settings shell, search, categories, test input field | `android_e2e` `settings`: scrolls and checks category/test-field titles (`Проверка ввода`, `Языки`, `Вид`, `Настройка вида`, `Жесты`, `Набор`, `Словарь`, `Звук`, plus legacy titles) and finds the EditText; JUnit `SettingsFilterTest` checks customization search matching | Search filtering and actual toggling UI manual | Only title presence is asserted, not preference changes; planned debug settings dump/control hooks. |
+| Customization screen (`CustomizationActivity`) | JUnit `CustomizationPagerTest`, `KeyboardFontsTest`, `IconStyle`/`KeyboardIcons` checks; `FeaturePolicyTest`; `android_e2e` `actions` opens screen via Themes quick action and checks title/controls | Live typing preview, theme swipe cards, font/icons/size changes and back/Done navigation manual | `CustomizationActivity` embeds real `KeyboardView`; device smoke pending CI/emulator |
 | `language`, `phonetic` | Blood engine language switch and phonetic layout tests; C ABI `engine_tests.blood` switches language | Settings UI toggle manual | No e2e UI switch; planned debug language/phonetic controls. |
 | `keyboard_size` (`XXS..XXL`) | JUnit `KeyboardSizeTest`, `KeyboardGeometryTest`; `android_e2e` self-test covers size-factor geometry and `keyboard_size_factor()` reads prefs | Visual size check on phone | No device visual regression; planned debug size selector. |
-| `keyboard_font`, `boxed_keys`, `space_label` | JUnit `ThemeRolesTest` (`boxedSettingForcesKeycaps...`); font/space label code paths only | Font rendering, boxed keys and space label visually manual | Gap: no direct test for all 9 font entries or space label modes; planned debug look controls. |
-| `theme`, themes grid/search, `ThemeRoles`, 166 themes/chameleon | Blood `themes.blood` schema/catalog tests, `editing_tests.blood` theme selection; JUnit `ThemeRolesTest` (14 tests: families, resolved fills, outlines, contrast fallbacks) | `android_e2e` `actions`: magic menu opens themes dialog with search field; visual theme check via screenshots | Grid search typing, applying a theme, cycling theme and companion/chameleon visual check manual; planned debug theme cycle/pick control. |
+| Customization: `keyboard_font`, `icon_style`, `keyboard_size`, `theme` | JUnit `KeyboardFontsTest` (default Manrope, removed Gilroy/Helvetica/flicon fallback, 10 selectable Latin+Cyrillic entries), `ThemeRolesTest`, `CustomizationPagerTest`; Blood `themes.blood` (15 open themes, no asset paths, fallback to `fresh`, chameleon 8 entries), `fonts.blood` (12 open files/SFNT magic/fallback) | `android_e2e` `actions`: Themes quick action opens customization screen; live typing/swipe/size visual check manual | Screen layout on small displays/emulator screenshots manual |
+| `boxed_keys`, `space_label` | JUnit `ThemeRolesTest` (`boxedSettingForcesKeycaps...`); code paths only | Visual boxed keys and space label manual | Gap: no direct test for space label modes. |
 | Magic key quick-actions menu and order (`QuickActionsPrefs`) | JUnit `QuickActionsPrefsTest`; `android_e2e` `actions`: checks `Буфер обмена`, `Редактор`, `Лаунчер`, `Темы`, `Настройки` and opens Themes | Long-press/gesture-to-item selection manual | Only themes action opened by e2e; planned debug action invoker. |
 | Editor dialog: cursor, selection, cut/copy/paste, undo/redo | Blood `editor_tests.blood`, `editing_tests.blood` deferred burst/paste/undo, C ABI tests | Device dialog interaction manual | No e2e; planned debug editor action controls. |
 | Clipboard panel/history, pin, system clipboard paste | Blood `clipboard_tests.blood` (pin, expiry, `clear_unpinned`), `editing_tests.blood`, `json_tests.blood` pin export + clear unpinned; JUnit `ClipboardPanelStateTest` | Device system clipboard + panel gestures manual (`android_e2e` checks menu label only) | Clipboard panel UI and system paste not e2e; planned debug clipboard fixture/inspector. |
@@ -68,22 +69,28 @@ scenario; **partial** = engine/helper tested but UI/device wiring is manual;
 | Launcher dialog: add/remove/limit, launch pinned app | Blood `launcher.blood` limits/order tests; `android_e2e` `launcher` only asserts app launcher resolves to `.SettingsActivity` | Opening a real app from launcher is device-only; Settings launcher entry manual | Pinned-app launch and dialog UI not e2e; planned debug launcher list/open check. |
 | Extensions registry/slots/toggle | Blood `extensions.blood`, `editing_tests.blood` toggle | No dedicated UI screen for extension management | Gap: extension UI beyond quick actions/numbers is limited; note planned debug slot view. |
 | Dictionary suggestions / context-fix chip | Blood `editing_tests.blood` context recheck + accept via C ABI | Device acceptance chip visual check manual | Not in `android_e2e`; planned debug context-fix button. |
-| Sound, vibration, volume, haptic ticks and duration | JUnit `HapticSettingsTest` duration clamp; `KeyboardFeedback` reads prefs | Device-only audio/vibration/haptic feel (`sound`, `vibrate`, `sound_volume`, `flag_haptic_ticks`, `haptic_duration_ms`) | No automated feedback assertion; planned debug value readout. |
+| Sound, vibration, volume, haptic ticks and duration | JUnit `HapticSettingsTest` duration clamp; `KeyboardFeedback` reads preferences and haptic setting | Device-only audio/vibration/haptic feel (`sound`, `vibrate`, `sound_volume`, haptic ticks setting, `haptic_duration_ms`) | No automated feedback assertion; planned debug value readout. |
 | Accessibility summary, key/candidate announces | No JUnit/e2e coverage | Device TalkBack/touch-exploration check only | Gap; planned debug accessibility summary readout. |
 | Real IME service, settings/IME activation, other-app input, window chrome, system bars | Blood engine/C ABI tests, JUnit `EngineDeltaTest`; `android_e2e` `ime` on arm64 device/emulator: list/enable/set default, show IME window, geometry, type `привет`, no crash, process alive | Real app launch and IME behavior across third-party apps device-only; TinyDroid skips (`ime` unsupported) | No automated run in this docs/runner change; use `phone_e2e.py` for a real device; planned debug IME status/launch helpers. |
 | Release APK vs debug-only `DebugActivity` | Maestro `android-e2e.yml` builds and tests the debug APK; `ci.yml` builds both debug and release APKs | Install/launch release APK and onboarding/settings manual | Release UI flows beyond build/JUnit remain manual; `DebugActivity` stays debug-only. |
 
-### Feature flags (`Флаги функций`, all default off, stored in `state.txt`)
+### Stable features vs debug-only experiments
 
-| Flag | Automated evidence (current) | Device/manual | Gaps and planned debug controls |
-|---|---|---|---|
-| `flag_clipboard_pro` | Blood `editing_tests.blood` (`clipboard pro flag gates expiry while pin survives`), `clipboard_tests.blood` (`clear_unpinned`), `json_tests.blood` pin/clipboard export + clear unpinned; JUnit `ClipboardPanelStateTest`; Java `ClipboardPanel`/`ClipboardDialog` read it | Panel pin/expiry UI manual | No Android/e2e; planned debug clipboard pin/expiry scenario. |
-| `flag_candidate_popover` | Blood `state_tests.blood` 20-candidate expansion; Java `CandidatePopoverDialog` + long-press path in `KeyboardTouchRouter` | Long-press candidate strip, remove/block/undo popover manual | No JUnit/e2e; planned debug candidate long-press/popover control. |
-| `flag_one_handed` | JUnit `TwoFingerGestureTest` dock classification; Java `KeyboardView`/`SettingsScreenBuilder` | Two-finger dock and width/side visual check manual | No e2e; planned debug flag toggle + side control. |
-| `flag_incognito` | Blood `state_tests.blood` incognito blocks learning/choice, `engine_tests.blood` toggle and learned-word removal, `json_tests.blood`; Java `KeyboardView`/`DictionaryDialogs`/`BetterKbService` | Settings checkbox + toast/user-dictionary manager manual | No e2e; planned debug incognito toggle and learned-word inspector. |
-| `flag_emoji_search_split` | Blood emoji search/model tests (`emoji_keywords`, `ml_*`, `editing_tests` search) | Visual emoji panel split layout and search manual | No JUnit/e2e for layout; planned debug emoji panel snapshot. |
-| `flag_emoji_search_row` | Same engine emoji tests | Visual ribbon layout and search manual | No JUnit/e2e; planned debug emoji panel snapshot. |
-| `flag_haptic_ticks` | JUnit `HapticSettingsTest` duration clamp; `KeyboardFeedback.hapticTicksOn()` reads flag | Device-only vibration ticks and duration slider | No e2e; planned debug value readout. |
+The main Settings screen no longer has a "Feature flags" category. Stable
+features are normal controls or always-on defaults; only the competing emoji
+search experiments remain in debug UI. Release builds ignore persisted
+experimental flags through `FeaturePolicy` (`BuildConfig.DEBUG == false`).
+
+| Feature / legacy key | Release behavior | Debug behavior / toggle | User-facing setting | Tests/docs |
+|---|---|---|---|---|
+| `slide_modifiers` | normal setting, default ON | debug checkbox in DebugActivity | Жесты → Слайд с Shift или ?123 | Blood `toggle_tests`; `docs/android.md` |
+| `flag_clipboard_pro` (legacy key) | always-on stable behavior (pin/expiry/timestamps/swipe clear keeps pinned); persisted flag ignored in Java | no debug toggle; debug settings/panel controls | none (clipboard panel is product UI) | Blood `editing_tests` expiry/pin always-on, `clipboard_tests`, `json_tests`, JUnit `ClipboardPanelStateTest`; e2e `clipboard.yaml` |
+| `flag_candidate_popover` (legacy key) | always-on long-press popover | no debug toggle; debug action `Popover` | none (candidate long-press) | Blood `state_tests` 20-candidate expansion; Java `CandidatePopoverDialog`/`KeyboardTouchRouter`; e2e `candidates_popover.yaml` |
+| `flag_one_handed` (legacy key) | always-on two-finger dock; side selector visible | debug side buttons in DebugActivity | Вид → Сторона клавиатуры одной рукой (`off/left/right`) | JUnit `TwoFingerGestureTest`, instrumentation `TwoFingerMotionTest`; e2e `quick_actions_settings.yaml` |
+| `flag_incognito` (legacy key) | normal checkbox + learned words manager always available | debug setting checkbox `Incognito` | Набор → Инкогнито | Blood `state_tests`/`engine_tests`/`json_tests`; `docs/android.md` |
+| `flag_emoji_search_split` | ignored; release ships row search winner | DebugActivity experiment toggle (compared with row) | none | JUnit `FeaturePolicyTest` (release ignores persisted flags, debug compares); e2e `emoji_panels.yaml` |
+| `flag_emoji_search_row` | always-on release winner (`FeaturePolicy.RELEASE_EMOJI_SEARCH_MODE = row`) | DebugActivity experiment toggle; both off => categories only | none | JUnit `FeaturePolicyTest`; Blood emoji search/model tests; e2e `emoji_panels.yaml` |
+| `flag_haptic_ticks` (legacy key reused) | normal setting, default OFF | debug reset defaults clears it | Звук → Тактильные тики + длительность (`haptic_duration_ms`) | JUnit `HapticSettingsTest`, `KeyboardFeedback` reads setting; `docs/android.md` |
 
 ### Settings keys quick reference
 
@@ -91,12 +98,13 @@ scenario; **partial** = engine/helper tested but UI/device wiring is manual;
 |---|---|---|
 | `language` | Языки; `ru` | Blood language switch/CLI tests, C ABI; no UI e2e. |
 | `phonetic` | Языки; off | Blood `ru_phonetic` layout test; no UI e2e. |
-| `keyboard_size` | Вид; `M` | JUnit `KeyboardSizeTest`, `KeyboardGeometryTest`; e2e self-test. |
+| `keyboard_size` | Настройка вида; `M` | JUnit `KeyboardSizeTest`, `KeyboardGeometryTest`, `CustomizationPagerTest`; e2e self-test. |
 | `space_label` | Вид; `layout` | Code only; visual manual, gap. |
 | `boxed_keys` | Вид; off | JUnit `ThemeRolesTest` boxed; visual manual. |
-| `keyboard_font` | Вид; `Gilroy-Medium.ttf` | Code/assets only; visual manual, gap. |
-| `one_handed_side` | Вид (with `flag_one_handed`); `off` | Java/KeyboardView; JUnit dock classification; no e2e. |
-| `theme` | Темы; engine default | Blood themes tests, JUnit `ThemeRolesTest`, e2e `actions` grid/search. |
+| `keyboard_font` | Настройка вида; `Manrope-Medium.ttf` | JUnit `KeyboardFontsTest`; visual manual, gap. |
+| `one_handed_side` | Вид; `off`; two-finger dock always available | Java/KeyboardView; JUnit dock classification; Maestro side control. |
+| `theme` | Настройка вида; `fresh` | Blood themes tests (15 open themes, fallback), JUnit `ThemeRolesTest`, e2e `actions` opens customization. |
+| `icon_style` | Настройка вида; `outline` | JUnit icon style checks; release/debug both persist `outline`/`filled`; visual manual. |
 | `swipe_typing` | Жесты; on | Blood swipe tests; e2e `swipe` toggles on/off via settings UI. |
 | `swipeLeft` | Жесты; on | Blood `swipe_tests` toggle; e2e `delete` default path only. |
 | `swipeRightToAddSpace` | Жесты; on | Engine swipe/space tests; no dedicated toggle e2e. |
@@ -115,10 +123,11 @@ scenario; **partial** = engine/helper tested but UI/device wiring is manual;
 | `multipleSpaceTapAddsPunctuation` | Набор; on | Blood `editing_tests` multiple-space punctuation tests; no UI e2e. |
 | `smart_space` | Набор; on | Blood `typing_tests`/`editing_tests` smart-space toggle; no UI e2e. |
 | `backspace_undo_autocorrection` | Набор; off | Blood `editing_tests` backspace undo; no UI e2e. |
-| `incognito` | Набор (with `flag_incognito`); off | Blood `state_tests`/`engine_tests`; no UI e2e. |
+| `incognito` | Набор; off | Blood `state_tests`/`engine_tests`; debug checkbox + toast manual. |
 | Dictionary actions (`open_dictionary`, `dictionary_add/remove/block/unblock`) | Словарь | Blood dictionary/blocking/removal tests; e2e `settings` checks category title only. |
 | `sound`, `vibrate`, `sound_volume` | Звук; true/true/60 | Java `KeyboardFeedback` prefs; device-only audio/vibration, gap. |
-| `haptic_duration_ms` | Звук (with `flag_haptic_ticks`); `HapticSettings.DEFAULT_DURATION_MS` | JUnit `HapticSettingsTest` clamp; device haptic feel manual. |
+| `flag_haptic_ticks` (normal UI key `haptic_ticks`) | Звук → Тактильные тики; off | JUnit `HapticSettingsTest`; device haptic feel manual. |
+| `haptic_duration_ms` | Звук (когда тики включены); `HapticSettings.DEFAULT_DURATION_MS` | JUnit `HapticSettingsTest` clamp; device haptic feel manual. |
 | Quick actions order | Быстрые действия (`QuickActionsPrefs`) | JUnit `QuickActionsPrefsTest`; e2e `actions` menu labels. |
 
 ## Evaluation scorecards, golden snapshots and noise sweeps

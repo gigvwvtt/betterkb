@@ -54,25 +54,20 @@ final class DictionaryDialogs {
         root.addView(info);
 
         final TextView learnedInfo = new TextView(c);
-        final Runnable refreshLearned = () -> {
-            if (e.flag("flag_incognito")) {
+        final Runnable refreshLearned = () ->
                 learnedInfo.setText(c.getString(R.string.learned_words_count, e.learnedWords().size()));
-            }
-        };
-        if (e.flag("flag_incognito")) {
-            learnedInfo.setTextColor(fg & 0xCCFFFFFF);
-            learnedInfo.setTextSize(12.5f);
+        learnedInfo.setTextColor(fg & 0xCCFFFFFF);
+        learnedInfo.setTextSize(12.5f);
+        refreshLearned.run();
+        root.addView(learnedInfo);
+        TextView learnedBtn = button(c, c.getString(R.string.learned_words_button),
+                buttonBg(t), buttonFg(t));
+        learnedBtn.setOnClickListener(v -> showLearnedWords(c, kv, () -> {
+            updateDictionaryInfo(c, info, e);
             refreshLearned.run();
-            root.addView(learnedInfo);
-            TextView learnedBtn = button(c, c.getString(R.string.learned_words_button),
-                    buttonBg(t), buttonFg(t));
-            learnedBtn.setOnClickListener(v -> showLearnedWords(c, kv, () -> {
-                updateDictionaryInfo(c, info, e);
-                refreshLearned.run();
-                if (kv != null) kv.invalidate();
-            }));
-            root.addView(learnedBtn, wrapParams(c, 6));
-        }
+            if (kv != null) kv.invalidate();
+        }));
+        root.addView(learnedBtn, wrapParams(c, 6));
 
         EditText input = new EditText(c);
         input.setHint(R.string.dictionary_input_hint);

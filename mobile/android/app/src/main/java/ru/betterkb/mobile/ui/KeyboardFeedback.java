@@ -81,7 +81,7 @@ final class KeyboardFeedback {
     }
 
     boolean hapticTicksOn() {
-        return engine != null && engine.flag("flag_haptic_ticks");
+        return engine != null && Boolean.TRUE.equals(engine.settings().get("flag_haptic_ticks"));
     }
 
     private boolean hapticsAllowedBySystem() {

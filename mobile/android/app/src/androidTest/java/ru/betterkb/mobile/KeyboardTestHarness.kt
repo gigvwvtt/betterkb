@@ -273,13 +273,8 @@ class KeyboardTestHarness {
         const val MAGIC_KEY_KIND = 13
 
         private val DEFAULT_FLAGS = listOf(
-            "flag_clipboard_pro",
-            "flag_candidate_popover",
-            "flag_one_handed",
-            "flag_incognito",
             "flag_emoji_search_split",
             "flag_emoji_search_row",
-            "flag_haptic_ticks",
         )
 
         private val DEFAULT_SETTINGS = mapOf(

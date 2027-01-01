@@ -165,17 +165,10 @@ final class KeyboardTouchRouter {
         if (!Character.isLetter(cp)) return;
         candidateLongPressed = true;
         host.hapticLongPressTick();
-        if (host.engine().flag("flag_candidate_popover")) {
-            if (DebugLog.isEnabled()) logPerf("candidate popover " + word);
-            host.feedback();
-            host.invalidate();
-            host.showCandidatePopover(word);
-        } else {
-            host.engine().blockWord(word);
-            if (DebugLog.isEnabled()) logPerf("candidate forgotten " + word);
-            host.feedback();
-            host.invalidate();
-        }
+        if (DebugLog.isEnabled()) logPerf("candidate popover " + word);
+        host.feedback();
+        host.invalidate();
+        host.showCandidatePopover(word);
     }
 
     private void handleAccentHold() {

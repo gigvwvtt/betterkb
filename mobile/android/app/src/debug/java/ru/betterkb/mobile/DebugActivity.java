@@ -37,13 +37,8 @@ import java.util.List;
 /** Debug-only e2e playground: inline keyboard, test text field and control panel. */
 public class DebugActivity extends Activity {
     private static final String[] FLAG_KEYS = {
-            "flag_clipboard_pro",
-            "flag_candidate_popover",
-            "flag_one_handed",
-            "flag_incognito",
             "flag_emoji_search_split",
             "flag_emoji_search_row",
-            "flag_haptic_ticks",
     };
     private static final String[] SETTING_KEYS = {
             "slide_modifiers",
@@ -353,24 +348,10 @@ public class DebugActivity extends Activity {
 
         content.addView(sectionLabel(R.string.debug_ui_section_flags));
         addCheckRow(content,
-                flagCheck(R.string.debug_ui_flag_clipboard_pro, "flag_clipboard_pro",
-                        R.id.debug_flag_clipboard_pro),
-                flagCheck(R.string.debug_ui_flag_candidate_popover, "flag_candidate_popover",
-                        R.id.debug_flag_candidate_popover));
-        addCheckRow(content,
-                flagCheck(R.string.debug_ui_flag_one_handed, "flag_one_handed",
-                        R.id.debug_flag_one_handed),
-                flagCheck(R.string.debug_ui_flag_incognito, "flag_incognito",
-                        R.id.debug_flag_incognito));
-        addCheckRow(content,
                 flagCheck(R.string.debug_ui_flag_emoji_split, "flag_emoji_search_split",
                         R.id.debug_flag_emoji_search_split),
                 flagCheck(R.string.debug_ui_flag_emoji_row, "flag_emoji_search_row",
                         R.id.debug_flag_emoji_search_row));
-        addCheckRow(content,
-                flagCheck(R.string.debug_ui_flag_haptic_ticks, "flag_haptic_ticks",
-                        R.id.debug_flag_haptic_ticks),
-                null);
 
         content.addView(sectionLabel(R.string.debug_ui_section_settings));
 
@@ -814,6 +795,7 @@ public class DebugActivity extends Activity {
             engine.setSetting("next_word_predictions", true);
             engine.setSetting("emoji_suggestions", true);
             engine.setSetting("autoCapsBox", false);
+            engine.setSetting("flag_haptic_ticks", false);
             engine.setIncognito(false);
         }
         if (keyboardView != null) {

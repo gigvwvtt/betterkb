@@ -369,10 +369,10 @@ pub fn trim_lazy_resources(mut k: Keyboard) {
     k.emoji_index_loaded = false
 }
 
-/// Apply persisted state; when the clipboard pro flag is on, expire old unpinned clips.
+/// Apply persisted state and expire old unpinned clips.
 pub fn apply_state(mut k: Keyboard, text: str, now_ms: i64) -> bool {
     let ok = kb.persist.apply(mut k, text)
-    if ok && k.settings.flag_clipboard_pro {
+    if ok {
         k.clipboard.prune_expired(now_ms, CLIPBOARD_TTL_MS)
     }
     ok

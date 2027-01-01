@@ -34,9 +34,7 @@ pub fn set_clipboard_text(mut k: Keyboard, text: str) {
 }
 
 pub fn remember_clipboard(mut k: Keyboard, text: str, time: i64) {
-    if k.settings.flag_clipboard_pro {
-        k.clipboard.prune_expired(time, CLIPBOARD_TTL_MS)
-    }
+    k.clipboard.prune_expired(time, CLIPBOARD_TTL_MS)
     k.clipboard.remember(text, time)
 }
 

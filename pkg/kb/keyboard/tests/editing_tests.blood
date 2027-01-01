@@ -5,8 +5,8 @@ namespace kb.keyboard
 test "themes, emoji search, extensions, blocking and clipboard" {
     provide { std.sys.Host } {
         let k = kb.keyboard.load("data", kb.settings.defaults())?
-        assert kb.keyboard.set_theme(mut k, "Midnight")
-        assert kb.keyboard.theme(k).key == "midnight"
+        assert kb.keyboard.set_theme(mut k, "Graphite")
+        assert kb.keyboard.theme(k).key == "graphite"
         assert !kb.keyboard.set_theme(mut k, "NoSuchTheme")
         let e = kb.keyboard.search_emoji(k, "heart", 3)
         assert e.len() >= 1
@@ -30,42 +30,27 @@ test "themes, emoji search, extensions, blocking and clipboard" {
     }
 }
 
-test "clipboard pro flag gates expiry while pin survives" {
+test "clipboard expiry prunes unpinned clips while pin survives" {
     provide { std.sys.Host } {
         let now: i64 = 1000000000
         let old: i64 = now - kb.keyboard.CLIPBOARD_TTL_MS - 5
 
-        // Flag off: old unpinned history is kept as before.
-        let st_off = kb.settings.defaults()
-        let k_off = kb.keyboard.load("data", st_off)?
-        kb.keyboard.remember_clipboard(mut k_off, "old off", old)
-        kb.keyboard.remember_clipboard(mut k_off, "new off", now)
-        assert k_off.clipboard.all().contains("old off")
+        let st = kb.settings.defaults()
+        let k = kb.keyboard.load("data", st)?
+        kb.keyboard.remember_clipboard(mut k, "old keep", old)
+        assert kb.keyboard.set_clipboard_pin(mut k, "old keep", true)
+        kb.keyboard.remember_clipboard(mut k, "old drop", old)
+        kb.keyboard.remember_clipboard(mut k, "new clip", now)
+        assert k.clipboard.all().contains("old keep")
+        assert !k.clipboard.all().contains("old drop")
+        assert k.clipboard.all().contains("new clip")
 
-        // Flag on: remember prunes expired unpinned clips but keeps pinned ones.
-        let st_on = kb.settings.defaults()
-        let _ = st_on.set_bool("flag_clipboard_pro", true)
-        let k_on = kb.keyboard.load("data", st_on)?
-        kb.keyboard.remember_clipboard(mut k_on, "old keep", old)
-        assert kb.keyboard.set_clipboard_pin(mut k_on, "old keep", true)
-        kb.keyboard.remember_clipboard(mut k_on, "old drop", old)
-        kb.keyboard.remember_clipboard(mut k_on, "new clip", now)
-        assert k_on.clipboard.all().contains("old keep")
-        assert !k_on.clipboard.all().contains("old drop")
-        assert k_on.clipboard.all().contains("new clip")
-
-        // State apply path also prunes only under the flag.
         let state = "betterkb-state\t1\nclip\t${old}\tlegacy old\t0\nclip\t${old}\tpinned old\t1\n"
-        let k_apply_off = kb.keyboard.load("data", kb.settings.defaults())?
-        assert kb.keyboard.apply_state(mut k_apply_off, state, now)
-        assert k_apply_off.clipboard.all().contains("legacy old")
-        let st_apply = kb.settings.defaults()
-        let _ = st_apply.set_bool("flag_clipboard_pro", true)
-        let k_apply_on = kb.keyboard.load("data", st_apply)?
-        assert kb.keyboard.apply_state(mut k_apply_on, state, now)
-        assert !k_apply_on.clipboard.all().contains("legacy old")
-        assert k_apply_on.clipboard.all().contains("pinned old")
-        assert k_apply_on.clipboard.entries[0].pinned
+        let k_apply = kb.keyboard.load("data", kb.settings.defaults())?
+        assert kb.keyboard.apply_state(mut k_apply, state, now)
+        assert !k_apply.clipboard.all().contains("legacy old")
+        assert k_apply.clipboard.all().contains("pinned old")
+        assert k_apply.clipboard.entries[0].pinned
     }
 }
 

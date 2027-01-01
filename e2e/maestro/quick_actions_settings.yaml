@@ -9,21 +9,7 @@ tags:
 - runFlow: subflows/reset_defaults.yaml
 - runFlow: subflows/scroll_to_top.yaml
 
-# Flags and settings through the debug controls.
-- tapOn:
-    id: debug_flag_one_handed
-- assertVisible:
-    id: debug_flag_one_handed
-    checked: true
-- assertVisible:
-    id: debug_state_summary
-    text: "(?s).*flags: one_handed.*"
-- tapOn:
-    id: debug_flag_incognito
-- assertVisible:
-    id: debug_state_summary
-    text: "(?s).*flags: one_handed,incognito.*"
-
+# Stable settings and debug experiments through the debug controls.
 - runFlow:
     file: subflows/reveal_control.yaml
     env:

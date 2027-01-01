@@ -6,7 +6,7 @@ appId: ru.betterkb.mobile
     times: 7
     while:
       notVisible:
-        id: debug_flag_clipboard_pro
+        id: debug_flag_emoji_search_row
     commands:
       - swipe:
           start: "50%, 32%"

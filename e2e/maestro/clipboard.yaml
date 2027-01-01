@@ -1,5 +1,5 @@
 appId: ru.betterkb.mobile
-name: Clipboard panel and pro flag
+name: Clipboard panel pins and swipe delete
 tags:
   - clipboard
   - panels
@@ -7,16 +7,6 @@ tags:
 ---
 - runFlow: subflows/open_debug.yaml
 - runFlow: subflows/reset_defaults.yaml
-
-- runFlow: subflows/scroll_to_top.yaml
-- tapOn:
-    id: debug_flag_clipboard_pro
-- assertVisible:
-    id: debug_flag_clipboard_pro
-    checked: true
-- assertVisible:
-    id: debug_state_summary
-    text: "(?s).*flags: clipboard_pro.*"
 
 - runFlow:
     file: subflows/tap_action.yaml

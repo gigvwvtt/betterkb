@@ -52,9 +52,9 @@ build\betterkb.exe dict ru привет
 | `emoji-ml WORDS...` | нейросетевой подбор эмодзи (`emoji_net_weights.bin`) | `betterkb emoji-ml birthday` |
 | `emoji-keywords QUERY` | поиск по `emoji_keywords.cereal` (до 12) | `betterkb emoji-keywords justice` |
 | `themes` | список всех тем APK (`key<TAB>name`) | `betterkb themes` |
-| `theme NAME` | цвета темы по имени/ключу | `betterkb theme TValentine` |
+| `theme NAME` | цвета темы по имени/ключу | `betterkb theme "Catppuccin Mocha"` |
 | `fonts` | список шрифтов APK | `betterkb fonts` |
-| `font NAME` | путь и метаданные одного шрифта | `betterkb font Gilroy` |
+| `font NAME` | путь и метаданные одного шрифта | `betterkb font "Manrope Medium"` |
 | `languages` | реестр 49 языковых кодов (`tag`, имя, направление, словарь, источник) | `betterkb languages` |
 | `layout LANG` | раскладка языка или специальной клавиатуры (`ru-phonetic`, `symbols`, `numbers`, `number-pad`) | `betterkb layout de-DE`, `betterkb layout ru-phonetic` |
 

@@ -3,7 +3,7 @@
     <string name="debug_ui_controls_show">Show controls</string>
     <string name="debug_ui_controls_hide">Hide controls</string>
     <string name="debug_ui_controls_cd">Toggle debug controls</string>
-    <string name="debug_ui_section_flags">Feature flags</string>
+    <string name="debug_ui_section_flags">Experiments</string>
     <string name="debug_ui_section_settings">Settings</string>
     <string name="debug_ui_section_actions">Scenario actions</string>
     <string name="debug_ui_language">Language</string>
@@ -16,13 +16,8 @@
     <string name="debug_ui_side_off">Off</string>
     <string name="debug_ui_side_left">Left</string>
     <string name="debug_ui_side_right">Right</string>
-    <string name="debug_ui_flag_clipboard_pro">Clipboard pro</string>
-    <string name="debug_ui_flag_candidate_popover">Candidate popover</string>
-    <string name="debug_ui_flag_one_handed">One-handed</string>
-    <string name="debug_ui_flag_incognito">Incognito flag</string>
     <string name="debug_ui_flag_emoji_split">Emoji split</string>
     <string name="debug_ui_flag_emoji_row">Emoji row</string>
-    <string name="debug_ui_flag_haptic_ticks">Haptic ticks</string>
     <string name="debug_ui_setting_slide_modifiers">Slide modifiers</string>
     <string name="debug_ui_setting_autocorrect">Autocorrect</string>
     <string name="debug_ui_setting_swipe_typing">Swipe typing</string>
@@ -53,13 +48,8 @@
     <item name="debug_controls_toggle" type="id" />
     <item name="debug_state_summary" type="id" />
     <item name="debug_controls_scroll" type="id" />
-    <item name="debug_flag_clipboard_pro" type="id" />
-    <item name="debug_flag_candidate_popover" type="id" />
-    <item name="debug_flag_one_handed" type="id" />
-    <item name="debug_flag_incognito" type="id" />
     <item name="debug_flag_emoji_search_split" type="id" />
     <item name="debug_flag_emoji_search_row" type="id" />
-    <item name="debug_flag_haptic_ticks" type="id" />
     <item name="debug_setting_slide_modifiers" type="id" />
     <item name="debug_setting_autocorrect" type="id" />
     <item name="debug_setting_swipe_typing" type="id" />

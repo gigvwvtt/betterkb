@@ -60,7 +60,7 @@ TinyDroid нельзя. `betterkb` — нативная Windows-программ
 | `autocorrect en helllo` | `hello`, `changed: true` |
 | `emoji heart` | 20 эмодзи по ключевым словам |
 | `emoji-word кот` | `кот -> 🐱` |
-| `themes` / `theme Midnight` | 12 тем; цвета Midnight выводятся корректно |
+| `themes` / `theme "Catppuccin Mocha"` | 15 открытых тем; цвета выводятся корректно |
 | `layout ru` / `layout en` | 3 строки букв, RU 33 буквы с `ё` |
 
 ### REPL: проверены все команды
@@ -90,7 +90,7 @@ TinyDroid нельзя. `betterkb` — нативная Windows-программ
 - EN: `swipe hello` → `Hello `, кандидаты `[hello, helo]`;
 - `copy/cut/paste`, `select`, `undo/redo` — текст и буфер обмена корректны;
 - `mode numbers|symbols|letters`, `tap 60 60` (координатный хит-тест) — работают;
-- `theme Midnight` → `mode ... theme: midnight`; `ext toggle` снимает/возвращает слот;
+- `theme "Catppuccin Mocha"` → `mode ... theme: catppuccin_mocha`; `ext toggle` снимает/возвращает слот;
 - `launcher add/remove` и `clipboard` — корректный вывод.
 
 ### Найденные и исправленные при тестировании дефекты
