@@ -27,8 +27,18 @@ PERF_CANDIDATES_RE = re.compile(
 PERF_TAP_RE = re.compile(r"engine\.(?:tap|slideTap)=\S+ native=(\d+)ms act=(\d+)ms")
 PERF_UI_TAP_RE = re.compile(r"(?:^|\s)tap=\S+ ok=\w+ (\d+)ms")
 ANDROID_BENCH_RE = re.compile(r"([A-Za-z0-9_.-]+)\titers=(\d+)\tns=(\d+)")
+ANDROID_MEMORY_RE = re.compile(r"(memory_[A-Za-z0-9_.-]+)\tvalue=(-?\d+)\tunit=([A-Za-z]+)")
 
 PERF_FIELDS = ("bg", "refresh", "p", "z", "c", "r", "f")
+
+MEMORY_UNIT_TO_KB = {
+    "kb": 1.0,
+    "kib": 1.0,
+    "b": 1.0 / 1024.0,
+    "bytes": 1.0 / 1024.0,
+    "mb": 1024.0,
+    "mib": 1024.0,
+}
 
 KIND_DELTAS = {
     "process": 2.0,
@@ -36,6 +46,7 @@ KIND_DELTAS = {
     "interaction": 5.0,
     "android": 1.0,
     "perf": 1.0,
+    "memory": 4096.0,
 }
 
 
@@ -149,6 +160,7 @@ def parse_text_file(path, samples):
         return
     perf = {key: [] for key in PERF_FIELDS + ("tap_native", "tap_act", "ui_tap")}
     android = {}
+    memory = {}
     for line in text.splitlines():
         match = PERF_CANDIDATES_RE.search(line)
         if match:
@@ -172,9 +184,27 @@ def parse_text_file(path, samples):
             name, iters, total_ns = match.group(1), int(match.group(2)), int(match.group(3))
             if iters > 0:
                 android.setdefault("android." + name, []).append(total_ns / float(iters) / 1000.0)
+            continue
+        match = ANDROID_MEMORY_RE.search(line)
+        if match:
+            raw_name, raw_value, raw_unit = match.group(1), int(match.group(2)), match.group(3)
+            unit = raw_unit.lower()
+            scale = MEMORY_UNIT_TO_KB.get(unit)
+            if raw_value <= 0:
+                print("bench trend warning: %s: ignored non-positive memory sample %s=%d %s"
+                      % (path, raw_name, raw_value, raw_unit), file=sys.stderr)
+                continue
+            if scale is None:
+                print("bench trend warning: %s: ignored memory sample %s with unknown unit %r"
+                      % (path, raw_name, raw_unit), file=sys.stderr)
+                continue
+            name = "memory." + raw_name[len("memory_"):]
+            memory.setdefault(name, []).append(raw_value * scale)
     for key, values in perf.items():
         add_samples(samples, "perf." + key, values)
     for name, values in android.items():
+        add_samples(samples, name, values)
+    for name, values in memory.items():
         add_samples(samples, name, values)
 
 
@@ -209,6 +239,9 @@ def collect_metrics(path):
         if name.startswith("android."):
             kind = "android"
             unit = "us"
+        elif name.startswith("memory."):
+            kind = "memory"
+            unit = "kb"
         elif name.startswith("perf."):
             kind = "perf"
             field = name.split(".", 1)[1]
@@ -419,6 +452,57 @@ def self_test():
         assert perf["perf.tap_act"]["median"] == 5.0, perf
         assert perf["android.engine_tap_deferred_ru"]["unit"] == "us", perf
         assert perf["android.engine_tap_deferred_ru"]["median"] == 15.0, perf
+
+        memory_log = (
+            "I/BKB_BENCH: memory_open_total_pss\tvalue=100000\tunit=kB\n"
+            "I/BKB_BENCH: memory_open_total_pss\tvalue=104000\tunit=kB\n"
+            "I/BKB_BENCH: memory_open_total_pss\tvalue=120000\tunit=kB\n"
+            "I/BKB_BENCH: memory_open_native_heap_alloc\tvalue=52428800\tunit=bytes\n"
+            "I/BKB_BENCH: memory_open_native_heap_alloc\tvalue=62914560\tunit=bytes\n"
+            "I/BKB_BENCH: memory_open_zero\tvalue=0\tunit=kB\n"
+            "I/BKB_BENCH: memory_open_negative\tvalue=-5\tunit=kB\n"
+        )
+        memory_path = os.path.join(tmp, "memory.log")
+        with open(memory_path, "w", encoding="utf-8") as f:
+            f.write(memory_log)
+        mem = collect_metrics(memory_path)
+        assert mem["memory.open_total_pss"]["median"] == 104000.0, mem
+        assert mem["memory.open_total_pss"]["unit"] == "kb", mem
+        assert mem["memory.open_total_pss"]["kind"] == "memory", mem
+        assert mem["memory.open_native_heap_alloc"]["median"] == 56320.0, mem
+        assert "memory.open_zero" not in mem, mem
+        assert "memory.open_negative" not in mem, mem
+
+        memory_base_path = os.path.join(tmp, "memory-base.log")
+        memory_cur_path = os.path.join(tmp, "memory-cur.log")
+        with open(memory_base_path, "w", encoding="utf-8") as f:
+            f.write(
+                "I/BKB_BENCH: memory_open_total_pss\tvalue=100000\tunit=kB\n"
+                "I/BKB_BENCH: memory_open_native_pss\tvalue=50000\tunit=kB\n"
+                "I/BKB_BENCH: memory_open_small\tvalue=1000\tunit=kB\n"
+                "I/BKB_BENCH: memory_open_missing\tvalue=50000\tunit=kB\n"
+            )
+        with open(memory_cur_path, "w", encoding="utf-8") as f:
+            f.write(
+                "I/BKB_BENCH: memory_open_total_pss\tvalue=160000\tunit=kB\n"
+                "I/BKB_BENCH: memory_open_native_pss\tvalue=50000\tunit=kB\n"
+                "I/BKB_BENCH: memory_open_small\tvalue=1600\tunit=kB\n"
+                "I/BKB_BENCH: memory_open_trimmed_only\tvalue=2000\tunit=kB\n"
+            )
+        mem_base = collect_metrics(memory_base_path)
+        mem_cur = collect_metrics(memory_cur_path)
+        mem_rows, mem_failures = compare_metrics(mem_base, mem_cur, 50.0, ("median",))
+        mem_by_name = {row["name"]: row for row in mem_rows}
+        assert mem_by_name["memory.open_total_pss"]["status"] == "REGRESSION", mem_rows
+        assert mem_by_name["memory.open_native_pss"]["status"] == "ok", mem_rows
+        assert mem_by_name["memory.open_small"]["status"] == "ok", mem_rows
+        assert mem_by_name["memory.open_missing"]["status"] == "missing", mem_rows
+        assert mem_by_name["memory.open_trimmed_only"]["status"] == "new", mem_rows
+        assert any("memory.open_total_pss" in item for item in mem_failures), mem_failures
+        assert any("memory.open_missing" in item for item in mem_failures), mem_failures
+        mem_summary = render_summary(mem_rows, True, 50.0, "median", False,
+                                     "regression", mem_failures)
+        assert "memory | open_total_pss" in mem_summary, mem_summary
 
         summary = render_summary(rows, True, 50.0, "median", False, "regression", failures)
         assert "Benchmark trend" in summary and "REGRESSION" in summary, summary

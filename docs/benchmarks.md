@@ -201,7 +201,12 @@ gh run download <run-id> -n betterkb-bench-results -D /tmp/bench-results
 | `engine.*` | ms | Медиана и p95 из `engine.json` (`bench_engine.py`). Process floor 2 ms, in-process 0.02 ms. |
 | `interaction.*` | us | Медиана и p95 из `interaction.json` (`bench_interaction.py`). Floor 5 us. |
 | `android.*` | us | Время итерации из строк `BKB_BENCH` instrumentation-логов. Floor 1 us. |
+| `memory.*` | kb | Память процесса из строк `BKB_BENCH` `value=... unit=...` (`MemoryBenchTest`). Байты переводятся в kB, медиана и p95 по повторным сэмплам. Floor 4096 kB. |
 | `perf.*` | ms или us | Медиана и p95 из debug-логов `betterkb.perf`. `bg`, `refresh`, `tap_native`, `tap_act`, `ui_tap` в ms; `p`, `z`, `c`, `r`, `f` в us из `candidates.blood`. Floors 1 ms и 50 us. |
+
+Нулевые, отрицательные и неизвестные по единицам memory-сэмплы
+отбрасываются с предупреждением в stderr; отсутствующая в текущем логе
+memory-метрика baseline получает статус `missing`.
 
 `delta` равен `(current - baseline) / baseline`; отрицательное значение это
 улучшение. `REGRESSION` появляется, когда текущее значение превышает
@@ -234,15 +239,17 @@ x86_64 с ARM-трансляцией. Workflow работает только в�
 Входные параметры:
 
 - `bench_class`: класс instrumentation-теста, например
-  `ru.betterkb.mobile.bench.EngineBridgeBenchTest` или
-  `ru.betterkb.mobile.bench.UiPipelineBenchTest`;
+  `ru.betterkb.mobile.bench.EngineBridgeBenchTest`,
+  `ru.betterkb.mobile.bench.UiPipelineBenchTest` или
+  `ru.betterkb.mobile.bench.MemoryBenchTest`;
 - `compare_ref`: git ref, чей debug APK устанавливается после текущего и
   измеряется тем же текущим test APK в той же сессии эмулятора.
 
 Job собирает текущие debug и androidTest APK, при необходимости APK из
 `compare_ref`, запускает эмулятор, выполняет `adb shell am instrument` и
 собирает строки `BKB_BENCH` через
-`ru.betterkb.mobile.bench.BenchReport.record(scenario, iterations, totalNs)`.
+`ru.betterkb.mobile.bench.BenchReport.record(scenario, iterations, totalNs)` и
+`BenchReport.recordMemory(scenario, value, unit)`.
 Артефакты `betterkb-android-bench-results`: `current-bench.log`,
 `current-instrument.txt`, для сравнения `baseline-bench.log`,
 `baseline-instrument.txt` и `trend.json` от `bench_trend.py`. Тесты бенчмарка
@@ -253,8 +260,58 @@ test APK работал с baseline APK.
 gh workflow run android-bench.yml --ref <branch> \
   -f bench_class=ru.betterkb.mobile.bench.EngineBridgeBenchTest \
   -f compare_ref=dev
+gh workflow run android-bench.yml --ref <branch> \
+  -f bench_class=ru.betterkb.mobile.bench.MemoryBenchTest \
+  -f compare_ref=dev
 gh run download <run-id> -n betterkb-android-bench-results -D /tmp/android-bench
 ```
+
+### Memory и startup-профиль (`MemoryBenchTest`)
+
+`MemoryBenchTest` запускается тем же runner'ом и тем же
+`tools/ci/android-bench.sh`, отдельным классом, чтобы память измерялась в
+чистом процессе без helper-движков других тестов. `warm_bench` заранее
+прогревает процесс и раскладывает public-данные; измеряемый запуск начинает с
+удалённого `state.txt`.
+
+Сценарий использует только публичные API, доступные на baseline `dev`:
+`EngineData.ensure(context)`, `new Engine(dataDir, "ru")`, `setLanguage`,
+`trimMemory`, `close`. Активный язык RU, `context_model` остаётся публичным
+дефолтом (Q6 включён), остальные настройки не меняются скрытым образом.
+
+Фазы и метрики:
+
+- `memory_open_*`: после открытия engine и устоявшегося простоя (1.2 s).
+- `memory_trimmed_*`: после переключения RU -> EN -> RU и `engine.trimMemory()`,
+  чтобы поймать удержание неактивных словарей/Q6/кэшей.
+- В каждой фазе берутся 5 сэмплов с паузой 500 ms; `bench_trend.py` считает
+  медиану и p95. Поля: `total_pss`, `native_pss`, `dalvik_pss`, `other_pss`,
+  `total_private_dirty`, `total_shared_dirty` из
+  `ActivityManager.getProcessMemoryInfo(Process.myPid())` в kB;
+  `native_heap_alloc`, `native_heap_size`, `native_heap_free` из
+  `Debug.getNativeHeap*` в байтах (парсер переводит в kB).
+
+Формат строки в logcat:
+
+```text
+I/BKB_BENCH: memory_open_total_pss	value=164641	unit=kB
+I/BKB_BENCH: memory_open_native_heap_alloc	value=55173120	unit=bytes
+```
+
+`bench_trend.py` превращает их в `memory.open_total_pss`,
+`memory.open_native_heap_alloc` и т.д. с единицей `kb`, kind `memory` и
+floor 4096 kB; нулевые/отрицательные значения отбрасываются. Ожидаемый
+порядок величин на эмуляторе не фиксируется: смотрите относительную дельту
+current против `compare_ref` в одном job и `trend.json`.
+
+Оговорки: эмулятор использует x86_64 + ARM-трансляцию и SwiftShader, поэтому
+абсолютные PSS/native heap нельзя сравнивать с Redmi или Waydroid. Общие
+страницы кода и `.so`, Java heap и системные буферы добавляют шум в
+`total_pss`; для регрессий словарей и Q6 наиболее показательны `native_pss`,
+`native_heap_alloc` и `native_heap_size`, а также фаза `trimmed`. Запускайте
+только сравнение same-job same-emulator; для gate используйте
+`python3 tools/ci/bench_trend.py --threshold-pct 15 --gate` на стабильном
+runner'е.
 
 ## Исторические заметки
 

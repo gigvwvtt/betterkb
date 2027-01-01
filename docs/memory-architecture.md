@@ -436,5 +436,7 @@ check outside this CI-only run.
 - `tools/bench_engine.py --self-test` runs in CI.
 - Manual `bench.yml` with `compare_ref=dev` records dictionary/Q6/generator
   allocation and RSS metrics plus per-scenario timings.
-- Manual `android-bench.yml` and an installed debug APK remain the source for
-  device `dumpsys meminfo` after this branch.
+- Manual `android-bench.yml` with `bench_class=ru.betterkb.mobile.bench.MemoryBenchTest`
+  and `compare_ref=dev` records emulator process PSS/native heap (`memory.open_*`,
+  `memory.trimmed_*`) via `bench_trend.py`; an installed debug APK remains the
+  source for device `dumpsys meminfo` and Redmi/Waydroid absolutes.
