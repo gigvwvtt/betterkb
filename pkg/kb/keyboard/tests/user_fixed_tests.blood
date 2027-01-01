@@ -15,6 +15,8 @@ fn uf_boost_ru(mut k: Keyboard, word: str, count: u64) {
     match k.ru_dict.lookup(word) {
         .Some(id) => {
             k.ru_dict.entries[id].count = count
+            k.ru_dict.entries[id].cost = 0.0
+            k.ru_dict.entries[id].rare = false
         }
         .None => {}
     }
@@ -39,10 +41,6 @@ fn uf_prime_tipo(mut k: Keyboard) {
     // the known-rare ratio; the exact spelling values are test-local only.
     uf_boost_ru(mut k, "типо", 6)
     uf_boost_ru(mut k, "типов", 10857)
-}
-
-fn uf_prime_daaa(mut k: Keyboard) {
-    uf_boost_ru(mut k, "дала", 10857)
 }
 
 test "user-fixed word survives backspace edit with undo disabled and enabled" {
@@ -106,6 +104,7 @@ test "user-fixed stretched daaa survives backspace edit undo disabled and enable
         assert kb.keyboard.text_of(k_off) == "да "
         assert k_off.has_autocorrect
         // Delete the corrected word completely, retype the user spelling.
+        uf_tap_backspace(mut k_off)
         uf_tap_backspace(mut k_off)
         uf_tap_backspace(mut k_off)
         assert kb.keyboard.text_of(k_off) == ""
