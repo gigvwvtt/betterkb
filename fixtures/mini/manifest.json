@@ -44,8 +44,8 @@
     },
     {
       "path": "en_frequency.txt",
-      "bytes": 2011,
-      "sha256": "c4645dce60a8ea3b5e0992b66afd5a4b8492a86220c7456988bfed5ad949b5bf"
+      "bytes": 2026,
+      "sha256": "58cab3b60410f3a991dfcc54da8a269a40b39894c07cc5fb507bb1c093e67940"
     },
     {
       "path": "en_nwpv3.idx",
@@ -84,8 +84,8 @@
     },
     {
       "path": "ml/emoji_net_weights.bin",
-      "bytes": 360,
-      "sha256": "12549bc7fcd81c782adb45cb225b2c488a3c5456df2022d4e6bbe5ce39cbc85a"
+      "bytes": 364,
+      "sha256": "f2024e65483dfc88df78a687a572f3b834ec1164c209d550c32cda535de074a6"
     },
     {
       "path": "ml/main_char_dictionary.txt",
@@ -105,7 +105,7 @@
     {
       "path": "open_morphology/en_lexicon.bin",
       "bytes": 76,
-      "sha256": "c7f0184e6b7fc6ed4e626d39adc564a2f4a614b97378d9c3eb07b92912357aa7"
+      "sha256": "48d93b6cae099e7c21381cb72de2c2f94f4512ae49574128b047c5283090369e"
     },
     {
       "path": "open_morphology/en_lexicon.tsv",
@@ -120,7 +120,7 @@
     {
       "path": "open_morphology/ru_lexicon.bin",
       "bytes": 44,
-      "sha256": "73df965cad86521ba7195494e1909dbd7b9e903975f8e040dfbdc910e1a6c7f9"
+      "sha256": "19fec3832954956c3099aea8beb2758da57f386678efb4b7bdd67cf4a383c42a"
     },
     {
       "path": "open_morphology/ru_lexicon.tsv",
@@ -139,8 +139,8 @@
     },
     {
       "path": "q6/q6_ru.bin",
-      "bytes": 169,
-      "sha256": "e3c6bfebbd4c87c61c75015f3670d3a28b4b2e12b454156b3dd1b14d966e1351"
+      "bytes": 167,
+      "sha256": "2913c6a391a0796e201de28e9a8c29c1c6c1f20e9f5882ebecb75bcefdfc6976"
     },
     {
       "path": "ru_engine_junk.txt",
@@ -149,8 +149,8 @@
     },
     {
       "path": "ru_frequency.txt",
-      "bytes": 2121,
-      "sha256": "eb33cf02aa6d5e3e1cab835e0cc185739f829f3b337957d1deae23ccba9ab09e"
+      "bytes": 4861,
+      "sha256": "c127e4225441bc55f47bc890d35afa71914444179c354a62fba4722e6f7ee131"
     },
     {
       "path": "ru_next_words.bin",

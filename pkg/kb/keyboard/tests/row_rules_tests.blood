@@ -163,7 +163,7 @@ test "swipe enforce promotes learned choice with receipt log and revert" {
         }
         let xs: Vec<f64> = []
         let ys: Vec<f64> = []
-        for c in "мама".chars() {
+        for c in "стол".chars() {
             let idx = kb.swipe.alpha_index_of(kb.text.RU_ALPHABET, c)
             let iu = idx.to_u64()
             let x = sl.x[iu] * sl.width
