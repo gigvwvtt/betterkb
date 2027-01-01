@@ -119,19 +119,40 @@ priv fn separator_is_tab(line: view str, sep: u64) -> bool {
     sep < b.len() && b[sep] == 9u8
 }
 
+priv fn logistic(x: f64) -> f64 {
+    1.0 / (1.0 + std.f64.exp(-x))
+}
+
 /// Public pack frequency files store AOSP dictionary weights 0..255 in the
-/// count column. Map the weight onto a skewed synthetic count so log-frequency
-/// gates (rare/common thresholds) keep the same scale as existing count files while
-/// preserving the weight ordering. Space-separated count files pass
-/// through unchanged.
+/// count column. Those weights are coarse buckets, not corpus counts, of which
+/// most words sit below the common-word gate and only the top band crosses it.
+/// Map each weight onto a synthetic count along a smooth log-count curve with
+/// two regimes:
+///
+///   log(count + 1) = tail_slope * (w - 1)
+///                  + knee_gain * (logistic((w - knee) / knee_width)
+///                                - logistic((1 - knee) / knee_width))
+///
+/// The linear tail gives sane frequency ratios in both the rare and common
+/// bands, while the logistic knee around weight 88 widens the gap across the
+/// common-word boundary so rare words keep the candidate/known-rare gates and
+/// common words such as function words do not collapse into the rare band.
+/// The curve is monotone non-decreasing, maps weight 0 to count 0, clamps
+/// weights above 255, and keeps counts near 1..11M with no float overflow.
+/// Space-separated raw count files pass through unchanged.
 priv fn public_weight_count(weight: u64) -> u64 {
     if weight == 0 {
         return 0
     }
     let w = if weight > 255 { 255 } else { weight }
-    let ratio = w.to_f64() / 192.0
-    let shaped = std.f64.exp(std.f64.ln(ratio) * 1.5)
-    let value = std.f64.exp(std.f64.ln(10000001.0) * shaped) - 1.0
+    let tail_slope = 0.04
+    let knee_gain = 6.0
+    let knee = 88.0
+    let knee_width = 4.5
+    let wf = w.to_f64()
+    let base = knee_gain * logistic((1.0 - knee) / knee_width) + tail_slope
+    let log_count = tail_slope * wf + knee_gain * logistic((wf - knee) / knee_width) - base
+    let value = std.f64.exp(log_count) - 1.0
     let rounded = std.f64.round(value)
     if rounded < 1.0 {
         return 1
