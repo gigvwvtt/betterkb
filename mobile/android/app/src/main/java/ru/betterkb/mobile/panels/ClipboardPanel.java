@@ -91,6 +91,7 @@ public final class ClipboardPanel {
         int accentFg = KeyboardCanvas.readableOn(accent, theme.actionFg, theme);
         // header title + buttons
         kit.textPaint.setTypeface(kit.boldFont);
+        kit.textPaint.setFakeBoldText(kit.syntheticBold);
         kit.textPaint.setTextSize(14f * density);
         kit.textPaint.setTextAlign(Paint.Align.LEFT);
         kit.textPaint.setColor(headerFg);
@@ -109,6 +110,7 @@ public final class ClipboardPanel {
         canvas.drawRoundRect(pasteRect, btnH / 2f, btnH / 2f, kit.fill);
         canvas.drawRoundRect(clearRect, btnH / 2f, btnH / 2f, kit.fill);
         kit.textPaint.setTypeface(kit.keyFont);
+        kit.textPaint.setFakeBoldText(false);
         kit.textPaint.setTextSize(9.5f * density);
         kit.textPaint.setTextAlign(Paint.Align.CENTER);
         kit.textPaint.setColor(btnFg);
@@ -128,6 +130,7 @@ public final class ClipboardPanel {
         if (scrollY < 0f) scrollY = 0f;
         if (entries.isEmpty()) {
             kit.textPaint.setTypeface(kit.keyFont);
+        kit.textPaint.setFakeBoldText(false);
             kit.textPaint.setTextSize(13f * density);
             kit.textPaint.setTextAlign(Paint.Align.CENTER);
             kit.textPaint.setColor(emptyFg);
@@ -164,6 +167,7 @@ public final class ClipboardPanel {
                 pinCount++;
                 float titleCy = pro ? card.top + cardH * 0.36f : card.centerY();
                 kit.textPaint.setTypeface(kit.keyFont);
+        kit.textPaint.setFakeBoldText(false);
                 kit.textPaint.setTextSize(13.5f * density);
                 kit.textPaint.setTextAlign(Paint.Align.LEFT);
                 kit.textPaint.setColor(fg);
@@ -185,6 +189,7 @@ public final class ClipboardPanel {
                     kit.fill.setColor(entry.pinned ? accent : btnBg);
                     canvas.drawRoundRect(pin, pin.height() / 2f, pin.height() / 2f, kit.fill);
                     kit.textPaint.setTypeface(kit.keyFont);
+        kit.textPaint.setFakeBoldText(false);
                     kit.textPaint.setTextSize(9.5f * density);
                     kit.textPaint.setTextAlign(Paint.Align.CENTER);
                     kit.textPaint.setColor(entry.pinned ? accentFg : btnFg);
@@ -198,6 +203,7 @@ public final class ClipboardPanel {
         canvas.restore();
         if (pro && entries.size() > 1) {
             kit.textPaint.setTypeface(kit.keyFont);
+        kit.textPaint.setFakeBoldText(false);
             kit.textPaint.setTextSize(9f * density);
             kit.textPaint.setTextAlign(Paint.Align.CENTER);
             kit.textPaint.setColor(emptyFg);

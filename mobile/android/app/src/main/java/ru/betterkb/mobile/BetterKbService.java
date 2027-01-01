@@ -143,6 +143,7 @@ public class BetterKbService extends InputMethodService {
     @Override
     public void onConfigurationChanged(android.content.res.Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        if (keyboardView != null) keyboardView.applySystemThemeResolution();
         updateNavigationBarInset();
     }
 

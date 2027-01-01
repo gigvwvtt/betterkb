@@ -2,13 +2,18 @@ package ru.betterkb.mobile;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
+import android.content.res.Configuration;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.MenuItem;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -19,15 +24,17 @@ import androidx.recyclerview.widget.PagerSnapHelper;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.appbar.MaterialToolbar;
-import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.button.MaterialButtonToggleGroup;
+import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.slider.Slider;
 
 import ru.betterkb.mobile.engine.Engine;
 import ru.betterkb.mobile.engine.EngineHolder;
+import ru.betterkb.mobile.theme.ThemeResolver;
+import ru.betterkb.mobile.theme.ThemeRoles;
 import ru.betterkb.mobile.ui.EdgeToEdge;
 import ru.betterkb.mobile.ui.IconStyle;
 import ru.betterkb.mobile.ui.KeyboardFonts;
@@ -39,14 +46,21 @@ import java.util.List;
 
 /**
  * Native customization screen with a live, interactive keyboard preview.
- * Theme, font, icon style and size changes apply and persist immediately.
+ * Theme, font, icon style and size changes apply and persist immediately, and
+ * the screen chrome follows the active theme palette.
  */
 public class CustomizationActivity extends AppCompatActivity {
     private SharedPreferences prefs;
     private View root;
+    private MaterialToolbar toolbar;
     private KeyboardView keyboardView;
     private TextView previewText;
+    private TextView themeLabel;
     private TextView themeCounter;
+    private TextView swipeHint;
+    private TextView fontTitle;
+    private TextView iconTitle;
+    private TextView sizeTitle;
     private TextView sizeValue;
     private RecyclerView themePager;
     private LinearLayoutManager themeLayout;
@@ -59,6 +73,14 @@ public class CustomizationActivity extends AppCompatActivity {
     private Slider sizeSlider;
 
     private final List<Engine.Theme> themes = new ArrayList<>();
+    private Engine.Theme chromeTheme = new Engine.Theme();
+    private int chromeSurface;
+    private int chromeKeyFg;
+    private int chromeSecondary;
+    private int chromeAccent;
+    private int chromeActionFg;
+    private int chromeButtonBg;
+    private int chromeButtonFg;
     private int currentThemePos = 0;
     private boolean restoring = true;
     private float previewDownX;
@@ -72,14 +94,19 @@ public class CustomizationActivity extends AppCompatActivity {
         root = findViewById(R.id.customization_root);
         EdgeToEdge.apply(this, root);
 
-        MaterialToolbar toolbar = findViewById(R.id.customization_toolbar);
+        toolbar = findViewById(R.id.customization_toolbar);
         toolbar.setNavigationContentDescription(R.string.customization_back);
         toolbar.setNavigationOnClickListener(v -> finish());
         toolbar.inflateMenu(R.menu.customization_menu);
         toolbar.setOnMenuItemClickListener(this::onToolbarMenu);
 
         previewText = findViewById(R.id.customization_preview_text);
+        themeLabel = findViewById(R.id.customization_theme_label);
         themeCounter = findViewById(R.id.customization_theme_counter);
+        swipeHint = findViewById(R.id.customization_swipe_hint);
+        fontTitle = findViewById(R.id.customization_font_title);
+        iconTitle = findViewById(R.id.customization_icon_title);
+        sizeTitle = findViewById(R.id.customization_size_title);
         sizeValue = findViewById(R.id.customization_size_value);
         themePager = findViewById(R.id.customization_theme_pager);
         fontGroup = findViewById(R.id.customization_font_group);
@@ -122,9 +149,11 @@ public class CustomizationActivity extends AppCompatActivity {
             @Override
             public void onThemeChanged(Engine.Theme theme) {
                 updateThemeCounter();
+                applyChrome(theme);
             }
         });
 
+        applyChrome(chromeTheme);
         EngineHolder.prewarm(this);
         keyboardView.start();
         EngineHolder.whenReady(this, engine -> {
@@ -150,6 +179,17 @@ public class CustomizationActivity extends AppCompatActivity {
         iconFilled.setId(View.generateViewId());
         iconFilled.setText(R.string.customization_icon_filled);
         iconFilled.setCheckable(true);
+        float density = getResources().getDisplayMetrics().density;
+        int padH = Math.round(14f * density);
+        int padV = Math.round(8f * density);
+        iconOutline.setPadding(padH, padV, padH, padV);
+        iconFilled.setPadding(padH, padV, padH, padV);
+        iconOutline.setMinWidth(Math.round(88f * density));
+        iconFilled.setMinWidth(Math.round(88f * density));
+        iconOutline.setInsetTop(0);
+        iconOutline.setInsetBottom(0);
+        iconFilled.setInsetTop(0);
+        iconFilled.setInsetBottom(0);
         iconGroup.addView(iconOutline, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         iconGroup.addView(iconFilled, new LinearLayout.LayoutParams(
@@ -163,18 +203,46 @@ public class CustomizationActivity extends AppCompatActivity {
         });
     }
 
+    private boolean isNightMode() {
+        return ThemeResolver.isNightMode(getResources().getConfiguration().uiMode);
+    }
+
+    private Engine.Theme resolveSystemPreview() {
+        String key = ThemeResolver.resolveSystemKey(isNightMode());
+        for (Engine.Theme theme : themes) {
+            if (theme.key.equals(key)) return theme;
+        }
+        if (keyboardView != null && keyboardView.isReady()) {
+            return keyboardView.engine().theme();
+        }
+        return chromeTheme;
+    }
+
     private void bindEngine(Engine engine) {
         restoring = true;
         themes.clear();
         themes.addAll(engine.themes());
+        themeAdapter.setSystemTheme(resolveSystemPreview());
         themeAdapter.notifyDataSetChanged();
         themeCounter.setVisibility(themes.isEmpty() ? View.GONE : View.VISIBLE);
-        String currentKey = engine.theme().key;
+        String pref = prefs.getString("theme", "");
+        String selectedKey = ThemeResolver.isSystem(pref)
+                ? ThemeResolver.SYSTEM_KEY : engine.theme().key;
         currentThemePos = 0;
+        boolean matched = false;
         for (int i = 0; i < themes.size(); i++) {
-            if (themes.get(i).key.equals(currentKey)) {
+            if (themes.get(i).key.equals(selectedKey)) {
                 currentThemePos = i;
+                matched = true;
                 break;
+            }
+        }
+        if (!matched) {
+            for (int i = 0; i < themes.size(); i++) {
+                if (themes.get(i).key.equals(engine.theme().key)) {
+                    currentThemePos = i;
+                    break;
+                }
             }
         }
         themeAdapter.setSelected(currentThemePos);
@@ -191,6 +259,7 @@ public class CustomizationActivity extends AppCompatActivity {
         sizeSlider.setValue(sizeIndex);
         sizeValue.setText(size);
         keyboardView.reloadFromState();
+        applyChrome(keyboardView.engine().theme());
         updatePreviewText(engine.text());
         updateThemeCounter();
         restoring = false;
@@ -216,6 +285,7 @@ public class CustomizationActivity extends AppCompatActivity {
             });
             fontGroup.addView(chip);
         }
+        styleFontChips(chromeTheme);
     }
 
     private void selectThemeFromUser(int position) {
@@ -240,7 +310,9 @@ public class CustomizationActivity extends AppCompatActivity {
         if (!keyboardView.setTheme(theme.key)) return;
         currentThemePos = position;
         themeAdapter.setSelected(position);
+        themeAdapter.setSystemTheme(resolveSystemPreview());
         themeAdapter.notifyDataSetChanged();
+        applyChrome(keyboardView.engine().theme());
         updateThemeCounter();
         BetterKbService.notifySettingsChanged();
     }
@@ -294,12 +366,154 @@ public class CustomizationActivity extends AppCompatActivity {
         BetterKbService.notifySettingsChanged();
     }
 
+    private void applyChrome(Engine.Theme theme) {
+        if (theme == null) return;
+        chromeTheme = theme;
+        boolean dark = ThemeRoles.isDarkSurface(theme.bg1, theme.dark, theme.companionIsDark);
+        int surface = ThemeRoles.surfaceColor(theme.bg1, theme.bg2, dark);
+        int keyFg = ThemeRoles.readable(surface, theme.keyFg, ThemeRoles.contrastInk(surface));
+        int secondary = ThemeRoles.readable(surface, theme.suggestionFg, keyFg);
+        int keyBg = ThemeRoles.resolvedFill(theme.keyBg, surface,
+                ThemeRoles.keycapFallback(surface, theme.keyFg, dark));
+        int buttonBg = ThemeRoles.resolvedFill(theme.buttonBg, surface,
+                ThemeRoles.buttonFallback(surface, theme.keyFg, dark));
+        int buttonFg = ThemeRoles.readable(buttonBg, theme.buttonFg, keyFg);
+        int spaceBg = ThemeRoles.resolvedFill(theme.spaceBg, surface,
+                ThemeRoles.spaceFallback(surface, theme.keyFg, dark));
+        int actionBg = ThemeRoles.resolvedFill(theme.actionBg, surface,
+                ThemeRoles.keycapFallback(surface, theme.keyFg, dark));
+        int actionFg = ThemeRoles.readable(actionBg, theme.actionFg, keyFg);
+        chromeSurface = surface;
+        chromeKeyFg = keyFg;
+        chromeSecondary = secondary;
+        chromeAccent = actionBg;
+        chromeActionFg = actionFg;
+        chromeButtonBg = buttonBg;
+        chromeButtonFg = buttonFg;
+
+        if (root != null) root.setBackgroundColor(surface);
+        if (toolbar != null) {
+            toolbar.setBackgroundColor(surface);
+            toolbar.setTitleTextColor(keyFg);
+            toolbar.setNavigationIconTint(keyFg);
+            Drawable overflow = toolbar.getOverflowIcon();
+            if (overflow != null) overflow.setTint(keyFg);
+        }
+        setTextColor(themeLabel, secondary);
+        setTextColor(themeCounter, secondary);
+        setTextColor(swipeHint, secondary);
+        setTextColor(fontTitle, secondary);
+        setTextColor(iconTitle, secondary);
+        setTextColor(sizeTitle, secondary);
+        setTextColor(sizeValue, keyFg);
+        styleFontChips(theme);
+        styleIconButtons(keyFg);
+        styleSlider(keyFg);
+        applyPreviewTextColors();
+        applyWindowBarStyle(dark);
+        if (themeAdapter != null) {
+            themeAdapter.setSystemTheme(resolveSystemPreview());
+            themeAdapter.notifyDataSetChanged();
+        }
+    }
+
+    private static void setTextColor(TextView view, int color) {
+        if (view != null) view.setTextColor(color);
+    }
+
+    private void styleFontChips(Engine.Theme theme) {
+        if (fontGroup == null) return;
+        int checkedBg = chromeAccent;
+        int uncheckedBg = chromeButtonBg;
+        int checkedFg = chromeActionFg;
+        int uncheckedFg = chromeButtonFg;
+        ColorStateList bg = new ColorStateList(
+                new int[][]{{android.R.attr.state_checked}, {}},
+                new int[]{checkedBg, uncheckedBg});
+        ColorStateList fg = new ColorStateList(
+                new int[][]{{android.R.attr.state_checked}, {}},
+                new int[]{checkedFg, uncheckedFg});
+        ColorStateList stroke = new ColorStateList(
+                new int[][]{{android.R.attr.state_checked}, {}},
+                new int[]{checkedBg, chromeSecondary});
+        float density = getResources().getDisplayMetrics().density;
+        for (int i = 0; i < fontGroup.getChildCount(); i++) {
+            View child = fontGroup.getChildAt(i);
+            if (!(child instanceof Chip)) continue;
+            Chip chip = (Chip) child;
+            chip.setChipBackgroundColor(bg);
+            chip.setTextColor(fg);
+            chip.setCheckedIconTint(ColorStateList.valueOf(checkedFg));
+            chip.setChipStrokeColor(stroke);
+            chip.setChipStrokeWidth(1f * density);
+            chip.setRippleColor(ColorStateList.valueOf(ThemeRoles.withAlpha(checkedBg, 0x33)));
+        }
+        if (theme == null) return;
+    }
+
+    private void styleIconButtons(int keyFg) {
+        if (iconOutline == null || iconFilled == null) return;
+        ColorStateList bg = new ColorStateList(
+                new int[][]{{android.R.attr.state_checked}, {}},
+                new int[]{chromeAccent, chromeButtonBg});
+        ColorStateList fg = new ColorStateList(
+                new int[][]{{android.R.attr.state_checked}, {}},
+                new int[]{chromeActionFg, chromeButtonFg});
+        ColorStateList stroke = new ColorStateList(
+                new int[][]{{android.R.attr.state_checked}, {}},
+                new int[]{chromeAccent, chromeSecondary});
+        float density = getResources().getDisplayMetrics().density;
+        for (MaterialButton button : new MaterialButton[]{iconOutline, iconFilled}) {
+            button.setBackgroundTintList(bg);
+            button.setTextColor(fg);
+            button.setStrokeColor(stroke);
+            button.setStrokeWidth(Math.round(1f * density));
+            button.setCornerRadius(Math.round(10f * density));
+            button.setRippleColor(ColorStateList.valueOf(
+                    ThemeRoles.withAlpha(chromeAccent, 0x33)));
+        }
+    }
+
+    private void styleSlider(int keyFg) {
+        if (sizeSlider == null) return;
+        sizeSlider.setThumbTintList(ColorStateList.valueOf(chromeAccent));
+        sizeSlider.setTrackActiveTintList(ColorStateList.valueOf(chromeAccent));
+        sizeSlider.setTrackInactiveTintList(ColorStateList.valueOf(chromeButtonBg));
+        sizeSlider.setHaloTintList(ColorStateList.valueOf(
+                ThemeRoles.withAlpha(chromeAccent, 0x33)));
+        sizeSlider.setTickActiveTintList(ColorStateList.valueOf(chromeAccent));
+        sizeSlider.setTickInactiveTintList(ColorStateList.valueOf(chromeButtonBg));
+    }
+
+    private void applyWindowBarStyle(boolean dark) {
+        Window window = getWindow();
+        if (window == null) return;
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            window.setStatusBarColor(chromeSurface);
+            window.setNavigationBarColor(chromeSurface);
+        }
+        int flags = window.getDecorView().getSystemUiVisibility();
+        int light = android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            light |= android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        }
+        if (dark) flags &= ~light;
+        else flags |= light;
+        window.getDecorView().setSystemUiVisibility(flags);
+    }
+
+    private void applyPreviewTextColors() {
+        if (previewText == null) return;
+        boolean empty = previewText.getText() == null || previewText.getText().length() == 0;
+        previewText.setTextColor(empty ? chromeSecondary : chromeKeyFg);
+    }
+
     private void updatePreviewText(String text) {
         if (previewText == null) return;
         String shown = text == null ? "" : text;
         boolean empty = shown.isEmpty();
         previewText.setText(empty ? getString(R.string.customization_preview_hint) : shown);
-        previewText.setTextColor(empty ? 0xFF8E8E93 : 0xFFFFFFFF);
+        previewText.setTextColor(empty ? chromeSecondary : chromeKeyFg);
     }
 
     private void updateThemeCounter() {
@@ -336,8 +550,20 @@ public class CustomizationActivity extends AppCompatActivity {
         super.onResume();
         if (keyboardView != null && keyboardView.isReady()) {
             keyboardView.reloadFromState();
+            applyChrome(keyboardView.engine().theme());
             updatePreviewText(keyboardView.engine() != null
                     ? keyboardView.engine().text() : "");
+        }
+    }
+
+    @Override
+    public void onConfigurationChanged(@NonNull Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (keyboardView != null) {
+            keyboardView.applySystemThemeResolution();
+            if (keyboardView.isReady() && keyboardView.engine() != null) {
+                applyChrome(keyboardView.engine().theme());
+            }
         }
     }
 
@@ -355,6 +581,7 @@ public class CustomizationActivity extends AppCompatActivity {
         private final List<Engine.Theme> items;
         private final ThemeClick click;
         private int selected;
+        private Engine.Theme systemTheme;
 
         ThemeAdapter(List<Engine.Theme> items, ThemeClick click) {
             this.items = items;
@@ -363,6 +590,10 @@ public class CustomizationActivity extends AppCompatActivity {
 
         void setSelected(int position) {
             selected = position;
+        }
+
+        void setSystemTheme(Engine.Theme theme) {
+            systemTheme = theme;
         }
 
         @NonNull
@@ -376,21 +607,46 @@ public class CustomizationActivity extends AppCompatActivity {
         @Override
         public void onBindViewHolder(@NonNull ThemeHolder holder, int position) {
             Engine.Theme theme = items.get(position);
+            boolean isSystem = ThemeResolver.SYSTEM_KEY.equals(theme.key);
+            Engine.Theme display = isSystem && systemTheme != null ? systemTheme : theme;
             boolean isSelected = position == selected;
-            holder.name.setText(theme.name);
-            GradientDrawable swatch = new GradientDrawable(
-                    GradientDrawable.Orientation.LEFT_RIGHT,
-                    new int[]{theme.bg1, theme.bg2, theme.bg3});
-            swatch.setCornerRadius(4f * holder.itemView.getResources()
-                    .getDisplayMetrics().density);
-            holder.swatch.setBackground(swatch);
-            holder.card.setStrokeColor(isSelected ? 0xFFFFFFFF : 0x33FFFFFF);
-            holder.card.setStrokeWidth(Math.round((isSelected ? 2f : 1f)
-                    * holder.itemView.getResources().getDisplayMetrics().density));
-            holder.card.setContentDescription(theme.name + (isSelected
-                    ? ", " + holder.itemView.getContext().getString(R.string.customization_selected)
+            Context context = holder.itemView.getContext();
+            float density = context.getResources().getDisplayMetrics().density;
+            String name = isSystem
+                    ? context.getString(R.string.theme_system_name) : theme.name;
+            boolean dark = ThemeRoles.isDarkSurface(display.bg1, display.dark,
+                    display.companionIsDark);
+            int cardBg = ThemeRoles.surfaceColor(display.bg1, display.bg2, dark);
+            int textFg = ThemeRoles.readable(cardBg, display.keyFg,
+                    ThemeRoles.contrastInk(cardBg));
+            int keyBg = ThemeRoles.resolvedFill(display.keyBg, cardBg,
+                    ThemeRoles.keycapFallback(cardBg, display.keyFg, dark));
+            int actionBg = ThemeRoles.resolvedFill(display.actionBg, cardBg,
+                    ThemeRoles.keycapFallback(cardBg, display.keyFg, dark));
+            int spaceBg = ThemeRoles.resolvedFill(display.spaceBg, cardBg,
+                    ThemeRoles.spaceFallback(cardBg, display.keyFg, dark));
+            int accent = actionBg;
+            int stroke = isSelected ? accent : ThemeRoles.resolvedFill(
+                    display.buttonBg, cardBg, display.buttonBg);
+            holder.name.setText(name);
+            holder.name.setTextColor(textFg);
+            holder.card.setCardBackgroundColor(cardBg);
+            holder.card.setStrokeColor(stroke);
+            holder.card.setStrokeWidth(Math.round((isSelected ? 2f : 1f) * density));
+            holder.keySwatch.setBackground(swatch(keyBg, 3f * density));
+            holder.actionSwatch.setBackground(swatch(actionBg, 3f * density));
+            holder.spaceSwatch.setBackground(swatch(spaceBg, 3f * density));
+            holder.card.setContentDescription(name + (isSelected
+                    ? ", " + context.getString(R.string.customization_selected)
                     : ""));
             holder.itemView.setOnClickListener(v -> click.onClick(holder.getAdapterPosition()));
+        }
+
+        private static GradientDrawable swatch(int color, float radius) {
+            GradientDrawable drawable = new GradientDrawable();
+            drawable.setColor(color);
+            drawable.setCornerRadius(radius);
+            return drawable;
         }
 
         @Override
@@ -402,13 +658,17 @@ public class CustomizationActivity extends AppCompatActivity {
     private static final class ThemeHolder extends RecyclerView.ViewHolder {
         final MaterialCardView card;
         final TextView name;
-        final View swatch;
+        final View keySwatch;
+        final View actionSwatch;
+        final View spaceSwatch;
 
         ThemeHolder(@NonNull View itemView) {
             super(itemView);
             card = (MaterialCardView) itemView;
             name = itemView.findViewById(R.id.theme_card_name);
-            swatch = itemView.findViewById(R.id.theme_card_swatch);
+            keySwatch = itemView.findViewById(R.id.theme_card_key);
+            actionSwatch = itemView.findViewById(R.id.theme_card_action);
+            spaceSwatch = itemView.findViewById(R.id.theme_card_space);
         }
     }
 }

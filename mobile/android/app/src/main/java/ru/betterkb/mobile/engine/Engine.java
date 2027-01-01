@@ -40,20 +40,22 @@ public final class Engine implements AutoCloseable {
     }
 
     public static final class Theme {
-        public String key = "fresh";
+        // Unparsed sentinel: empty key cannot collide with a real theme key,
+        // and the fallback colors match the Blood Fresh light palette.
+        public String key = "";
         public String name = "Fresh";
-        public boolean dark = true;
-        public int bg1 = 0xFF141E30, bg2 = 0xFF243B55, bg3 = 0xFF243B55;
-        public int keyBg = 0x26FFFFFF, keyFg = 0xFFE6EDF7;
-        public int buttonBg = 0x14FFFFFF, buttonFg = 0xFFE6EDF7;
-        public int actionBg = 0xFF60A5FA, actionFg = 0xFF60A5FA;
-        public int spaceBg = 0x26FFFFFF, spaceFg = 0xFFE6EDF7;
-        public int suggestionFg = 0xB3E6EDF7, selectedFg = 0xFF60A5FA;
-        public int swipe = 0xFFE6EDF7;
-        public int hoverBg = 0x73F8F8F8, hoverFg = 0xFF322659;
-        public String style = "";
+        public boolean dark = false;
+        public int bg1 = 0xFFF8FAFC, bg2 = 0xFFF8FAFC, bg3 = 0xFFF8FAFC;
+        public int keyBg = 0xFFE3EFEF, keyFg = 0xFF1F2937;
+        public int buttonBg = 0xFFD7E9E8, buttonFg = 0xFF1F2937;
+        public int actionBg = 0xFF0F766E, actionFg = 0xFFFFFFFF;
+        public int spaceBg = 0xFFD7E9E8, spaceFg = 0xFF1F2937;
+        public int suggestionFg = 0xFF4B5563, selectedFg = 0xFF0F766E;
+        public int swipe = 0xFF14B8A6;
+        public int hoverBg = 0xFFD7E9E8, hoverFg = 0xFF1F2937;
+        public String style = "solid";
         public String extra = "";
-        public String color = "";
+        public String color = "light";
         public String backgroundImage = "";
         public String preview = "";
         public boolean prefersNoSpaceShape = false;
@@ -62,26 +64,26 @@ public final class Engine implements AutoCloseable {
 
         public static Theme fromJson(JSONObject t) {
             Theme nt = new Theme();
-            nt.key = t.optString("key", "fresh");
-            nt.name = t.optString("name", nt.key);
-            nt.dark = t.optBoolean("dark", true);
-            nt.bg1 = color(t.optString("bg1"), 0xFF141E30);
+            nt.key = t.optString("key", "");
+            nt.name = t.optString("name", nt.key.isEmpty() ? "Fresh" : nt.key);
+            nt.dark = t.optBoolean("dark", false);
+            nt.bg1 = color(t.optString("bg1"), 0xFFF8FAFC);
             nt.bg2 = color(t.optString("bg2"), nt.bg1);
             nt.bg3 = color(t.optString("bg3"), nt.bg2);
-            nt.keyBg = color(t.optString("key_bg"), 0x26FFFFFF);
-            nt.keyFg = color(t.optString("key_fg"), 0xFFE6EDF7);
-            nt.buttonBg = color(t.optString("button_bg"), 0x14FFFFFF);
-            nt.buttonFg = color(t.optString("button_fg"), 0xFFE6EDF7);
-            nt.actionBg = color(t.optString("action_bg"), 0xFF60A5FA);
-            nt.actionFg = color(t.optString("action_fg"), 0xFFE6EDF7);
-            nt.spaceBg = color(t.optString("space_bg"), 0x26FFFFFF);
-            nt.spaceFg = color(t.optString("space_fg"), 0xFFE6EDF7);
-            nt.suggestionFg = color(t.optString("suggestion_fg"), 0xB3E6EDF7);
-            nt.selectedFg = color(t.optString("selected_fg"), 0xFF60A5FA);
-            nt.swipe = color(t.optString("swipe"), 0xFFE6EDF7);
-            nt.hoverBg = color(t.optString("hover_bg"), 0x73F8F8F8);
-            nt.hoverFg = color(t.optString("hover_fg"), 0xFF322659);
-            nt.style = t.optString("style", "");
+            nt.keyBg = color(t.optString("key_bg"), 0xFFE3EFEF);
+            nt.keyFg = color(t.optString("key_fg"), 0xFF1F2937);
+            nt.buttonBg = color(t.optString("button_bg"), 0xFFD7E9E8);
+            nt.buttonFg = color(t.optString("button_fg"), 0xFF1F2937);
+            nt.actionBg = color(t.optString("action_bg"), 0xFF0F766E);
+            nt.actionFg = color(t.optString("action_fg"), 0xFFFFFFFF);
+            nt.spaceBg = color(t.optString("space_bg"), 0xFFD7E9E8);
+            nt.spaceFg = color(t.optString("space_fg"), 0xFF1F2937);
+            nt.suggestionFg = color(t.optString("suggestion_fg"), 0xFF4B5563);
+            nt.selectedFg = color(t.optString("selected_fg"), 0xFF0F766E);
+            nt.swipe = color(t.optString("swipe"), 0xFF14B8A6);
+            nt.hoverBg = color(t.optString("hover_bg"), 0xFFD7E9E8);
+            nt.hoverFg = color(t.optString("hover_fg"), 0xFF1F2937);
+            nt.style = t.optString("style", "solid");
             nt.extra = t.optString("extra", "");
             nt.color = t.optString("color", "");
             nt.backgroundImage = t.optString("background_image", "");
@@ -346,20 +348,22 @@ public final class Engine implements AutoCloseable {
     private static int color(String s, int fallback) {
         if (s == null || s.isEmpty()) return fallback;
         String v = s.trim();
+        if (!v.startsWith("#")) return fallback;
         try {
-            if (v.startsWith("#")) {
-                if (v.length() == 4 || v.length() == 5) {
-                    StringBuilder b = new StringBuilder("#");
-                    for (int i = 1; i < v.length(); i++) {
-                        b.append(v.charAt(i)).append(v.charAt(i));
-                    }
-                    v = b.toString();
+            String hex = v.substring(1);
+            StringBuilder expanded = new StringBuilder();
+            if (hex.length() == 3 || hex.length() == 4) {
+                for (int i = 0; i < hex.length(); i++) {
+                    expanded.append(hex.charAt(i)).append(hex.charAt(i));
                 }
-                return Color.parseColor(v);
+                hex = expanded.toString();
             }
-        } catch (IllegalArgumentException ignored) {
+            if (hex.length() == 6) hex = "ff" + hex;
+            if (hex.length() != 8) return fallback;
+            return (int) Long.parseLong(hex, 16);
+        } catch (NumberFormatException ignored) {
+            return fallback;
         }
-        return fallback;
     }
 
     public String text() { return state.text; }

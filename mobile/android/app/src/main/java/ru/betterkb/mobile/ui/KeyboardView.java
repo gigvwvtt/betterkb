@@ -3,6 +3,7 @@ package ru.betterkb.mobile.ui;
 import android.app.Dialog;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.util.AttributeSet;
 import android.view.HapticFeedbackConstants;
@@ -22,6 +23,7 @@ import ru.betterkb.mobile.panels.QuickActionsPanel;
 import ru.betterkb.mobile.input.PunctuationCycle;
 import ru.betterkb.mobile.logging.DebugLog;
 import ru.betterkb.mobile.logging.DebugMetrics;
+import ru.betterkb.mobile.theme.ThemeResolver;
 
 import java.util.List;
 
@@ -267,10 +269,13 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
             String currentTheme = engine.theme().key;
             if (saved.isEmpty()) {
                 engine.setTheme("fresh");
-                rememberTheme();
-            } else if (!saved.equals(currentTheme) && !engine.setTheme(saved)) {
-                engine.setTheme("fresh");
-                rememberTheme();
+                rememberThemeKey("fresh");
+            } else {
+                String requested = ThemeResolver.resolveRequestedKey(saved, isNightMode());
+                if (!requested.equals(currentTheme) && !engine.setTheme(requested)) {
+                    engine.setTheme("fresh");
+                    rememberThemeKey("fresh");
+                }
             }
             if (hasPendingInput) {
                 engine.setInput(pendingInputType, pendingCapsMode, pendingImeOptions);
@@ -443,10 +448,13 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
         kit.reloadFont(getContext());
         kit.reloadIconStyle(getContext());
         String savedTheme = prefs.getString("theme", "");
-        if (!savedTheme.isEmpty() && !savedTheme.equals(engine.theme().key)) {
-            if (!engine.setTheme(savedTheme)) {
-                engine.setTheme("fresh");
-                rememberTheme();
+        if (!savedTheme.isEmpty()) {
+            String requested = ThemeResolver.resolveRequestedKey(savedTheme, isNightMode());
+            if (!requested.equals(engine.theme().key)) {
+                if (!engine.setTheme(requested)) {
+                    engine.setTheme("fresh");
+                    rememberThemeKey("fresh");
+                }
             }
         }
         String savedLang = prefs.getString("language", "");
@@ -562,7 +570,8 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
     public String cycleTheme() {
         if (!isReady()) return "";
         List<Engine.Theme> list = engine.themes();
-        String current = engine.theme().key;
+        String saved = savedThemePreference();
+        String current = ThemeResolver.isSystem(saved) ? ThemeResolver.SYSTEM_KEY : engine.theme().key;
         int idx = -1;
         for (int i = 0; i < list.size(); i++) {
             if (list.get(i).key.equals(current)) {
@@ -570,13 +579,26 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
                 break;
             }
         }
+        String displayName;
         if (list.isEmpty()) {
             engine.setTheme("Fresh");
+            rememberThemeKey(engine.theme().key);
+            displayName = engine.theme().name;
         } else {
             Engine.Theme next = list.get((idx + 1 + list.size()) % list.size());
-            engine.setTheme(next.key);
+            String resolved = ThemeResolver.resolveRequestedKey(next.key, isNightMode());
+            boolean ok = engine.setTheme(resolved);
+            if (!ok && !resolved.equals(next.key)) ok = engine.setTheme(next.key);
+            if (!ok) {
+                engine.setTheme("Fresh");
+                rememberThemeKey(engine.theme().key);
+            } else {
+                rememberThemeKey(ThemeResolver.storedPreference(next.key, engine.theme().key));
+            }
+            displayName = ThemeResolver.isSystem(next.key)
+                    ? getContext().getString(R.string.theme_system_name)
+                    : engine.theme().name;
         }
-        rememberTheme();
         if (DebugLog.isEnabled()) {
             DebugMetrics.increment("state.theme.change");
             DebugLog.i("betterkb.state", "ev=theme.change from=" + current + " to=" + engine.theme().key);
@@ -584,15 +606,17 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
         invalidate();
         lastThemeKey = engine.theme().key;
         if (listener != null) listener.onThemeChanged(engine.theme());
-        return engine.theme().name;
+        return displayName;
     }
 
     public boolean setTheme(String keyOrName) {
         if (!isReady()) return false;
         String old = engine.theme().key;
-        boolean ok = engine.setTheme(keyOrName);
+        boolean requestSystem = ThemeResolver.isSystem(keyOrName);
+        String requested = ThemeResolver.resolveRequestedKey(keyOrName, isNightMode());
+        boolean ok = engine.setTheme(requested);
         if (ok) {
-            rememberTheme();
+            rememberThemeKey(requestSystem ? ThemeResolver.SYSTEM_KEY : engine.theme().key);
             if (DebugLog.isEnabled()) {
                 DebugMetrics.increment("state.theme.change");
                 DebugLog.i("betterkb.state", "ev=theme.change from=" + old + " to=" + engine.theme().key);
@@ -604,13 +628,57 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
         return ok;
     }
 
+    private SharedPreferences uiPrefs() {
+        return getContext().getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE);
+    }
+
+    private boolean isNightMode() {
+        return ThemeResolver.isNightMode(getResources().getConfiguration().uiMode);
+    }
+
+    private String savedThemePreference() {
+        return uiPrefs().getString("theme", "");
+    }
+
+    private void rememberThemeKey(String key) {
+        uiPrefs().edit().putString("theme", key).apply();
+    }
+
     private void rememberTheme() {
-        getContext().getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE)
-                .edit().putString("theme", engine.theme().key).apply();
+        rememberThemeKey(engine.theme().key);
+    }
+
+    /** Re-resolves a persisted System choice after a configuration change. */
+    public boolean applySystemThemeResolution() {
+        if (!isReady()) return false;
+        if (!ThemeResolver.isSystem(savedThemePreference())) return false;
+        String target = ThemeResolver.resolveSystemKey(isNightMode());
+        if (target.equals(engine.theme().key)) return false;
+        boolean ok = engine.setTheme(target);
+        if (ok) {
+            if (DebugLog.isEnabled()) {
+                DebugMetrics.increment("state.theme.change");
+                DebugLog.i("betterkb.state", "ev=theme.system from=" + lastThemeKey + " to=" + target);
+            }
+            lastThemeKey = engine.theme().key;
+            if (listener != null) listener.onThemeChanged(engine.theme());
+            invalidate();
+        }
+        return ok;
+    }
+
+    @Override
+    protected void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        applySystemThemeResolution();
     }
 
     public String themeName() {
-        return isReady() ? engine.theme().name : "";
+        if (!isReady()) return "";
+        if (ThemeResolver.isSystem(savedThemePreference())) {
+            return getContext().getString(R.string.theme_system_name);
+        }
+        return engine.theme().name;
     }
 
     public void syncFromEngine() {

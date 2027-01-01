@@ -38,6 +38,7 @@ final class EngineState {
     final Map<String, Boolean> settings = new LinkedHashMap<>();
     final List<Engine.Theme> themes = new ArrayList<>();
     Engine.Theme theme = new Engine.Theme();
+    boolean themeParsed = false;
     Engine.Layout layout = new Engine.Layout();
     String layoutKey = "";
     private String layoutLang;
@@ -77,8 +78,10 @@ final class EngineState {
             JSONObject t = o.optJSONObject("theme");
             if (t != null) {
                 String themeKey = t.optString("key", "");
-                if (themeKey.isEmpty() || theme == null || !themeKey.equals(theme.key)) {
+                if (!themeParsed || themeKey.isEmpty() || theme == null
+                        || !themeKey.equals(theme.key)) {
                     theme = Engine.Theme.fromJson(t);
+                    themeParsed = true;
                 }
             }
             parseContextFix(o);

@@ -16,8 +16,12 @@ public final class ThemeRoles {
         OUTLINE,
         ZE_CLASSIC,
         BOXED,
-        PLAYFUL
+        PLAYFUL,
+        SOLID
     }
+
+    /** Minimum WCAG contrast ratio kept for palette text/accent colors. */
+    public static final double MIN_READABLE_CONTRAST = 3.0;
 
     public static final class Metrics {
         public final float radiusDp;
@@ -55,6 +59,7 @@ public final class ThemeRoles {
         }
         if (s.contains("material")) return Family.MATERIAL;
         if (s.contains("outline")) return Family.OUTLINE;
+        if (s.contains("solid") || s.contains("palette")) return Family.SOLID;
         if (s.contains("flat")) return Family.FLAT;
         if (s.contains("boxed")) return Family.BOXED;
         if (s.contains("create")) return Family.BOXED;
@@ -99,6 +104,15 @@ public final class ThemeRoles {
                 shadow = 1f;
                 letterCaps = true;
                 buttonCaps = true;
+                break;
+            case SOLID:
+                radius = 6f;
+                insetX = 3f;
+                insetY = 5f;
+                shadow = 1f;
+                letterCaps = true;
+                buttonCaps = true;
+                gradient = false;
                 break;
             case OUTLINE:
                 radius = 6f;
@@ -168,18 +182,25 @@ public final class ThemeRoles {
         return base;
     }
 
+    /** Picks the higher-contrast extreme ink for an arbitrary background. */
+    public static int contrastInk(int bg) {
+        int solid = (bg >>> 24) == 0 ? 0xFF000000 : bg;
+        return contrast(solid, 0xFFFFFFFF) >= contrast(solid, 0xFF000000)
+                ? 0xFFFFFFFF : 0xFF000000;
+    }
+
     public static int keycapFallback(int surface, int keyFg, boolean darkSurface) {
-        int fg = opaque(keyFg) ? keyFg : (darkSurface ? 0xFFFFFFFF : 0xFF111827);
+        int fg = opaque(keyFg) ? keyFg : contrastInk(surface);
         return blendColor(surface, fg, darkSurface ? 0.12f : 0.10f);
     }
 
     public static int buttonFallback(int surface, int keyFg, boolean darkSurface) {
-        int fg = opaque(keyFg) ? keyFg : (darkSurface ? 0xFFFFFFFF : 0xFF111827);
+        int fg = opaque(keyFg) ? keyFg : contrastInk(surface);
         return blendColor(surface, fg, darkSurface ? 0.08f : 0.07f);
     }
 
     public static int spaceFallback(int surface, int keyFg, boolean darkSurface) {
-        int fg = opaque(keyFg) ? keyFg : (darkSurface ? 0xFFFFFFFF : 0xFF111827);
+        int fg = opaque(keyFg) ? keyFg : contrastInk(surface);
         return blendColor(surface, fg, darkSurface ? 0.14f : 0.12f);
     }
 
@@ -204,17 +225,16 @@ public final class ThemeRoles {
         int base = opaque(suggestionFg) ? suggestionFg : keyFg;
         if (!opaque(base)) base = 0xFFFFFFFF;
         int alpha = (base >>> 24) & 0xFF;
-        int hintAlpha = Math.min(alpha, 0x99);
+        int hintAlpha = Math.min(alpha, 0xCC);
         return (hintAlpha << 24) | (base & 0x00FFFFFF);
     }
 
     public static int outlineColor(int keyFg, int hoverFg, int surface, boolean darkSurface) {
         int solid = opaque(surface) ? surface
                 : (darkSurface ? 0xFF101418 : 0xFFF5F5F7);
-        int base = opaque(keyFg) ? keyFg : (opaque(hoverFg) ? hoverFg
-                : (darkSurface ? 0xFFFFFFFF : 0xFF111827));
+        int base = opaque(keyFg) ? keyFg : (opaque(hoverFg) ? hoverFg : contrastInk(solid));
         if (contrast(solid, base) < 1.8) {
-            base = darkSurface ? 0xFFFFFFFF : 0xFF111827;
+            base = contrastInk(solid);
         }
         return withAlpha(base, 0x99);
     }
@@ -227,36 +247,35 @@ public final class ThemeRoles {
         int surface = surfaceColor(bg1, 0, darkSurface);
         if ((hoverBg >>> 24) != 0) return compositeOver(hoverBg, surface);
         if ((buttonBg >>> 24) != 0) return compositeOver(buttonBg, surface);
-        return darkSurface ? blendColor(surface, 0xFFFFFFFF, 0.16f)
-                : blendColor(surface, 0xFF111827, 0.12f);
+        return blendColor(surface, contrastInk(surface), 0.16f);
     }
 
     public static int hoverPanelFg(int hoverFg, int keyFg, int panelBg, boolean darkSurface) {
         int preferred = opaque(hoverFg) ? hoverFg : keyFg;
-        if (!opaque(preferred)) preferred = darkSurface ? 0xFFFFFFFF : 0xFF111827;
-        return readable(panelBg, preferred);
+        if (!opaque(preferred)) preferred = contrastInk(panelBg);
+        return readable(panelBg, preferred, keyFg);
     }
 
     public static int hoverSelectedBg(int panelBg, int hoverBg, int hoverFg,
                                int actionBg, int bg1, boolean darkSurface) {
         int surface = surfaceColor(bg1, 0, darkSurface);
-        if (opaque(hoverFg) && contrast(hoverFg, panelBg) >= 2.4) {
-            return hoverFg;
-        }
-        if ((actionBg >>> 24) != 0) {
+        if (opaque(actionBg)) {
             int action = compositeOver(actionBg, surface);
             if (action != panelBg && contrast(action, panelBg) >= 1.8) return action;
         }
-        int tint = opaque(hoverFg) ? hoverFg : (darkSurface ? 0xFFFFFFFF : 0xFF111827);
+        if (opaque(hoverBg)) {
+            int hover = compositeOver(hoverBg, surface);
+            if (hover != panelBg && contrast(hover, panelBg) >= 1.8) return hover;
+        }
+        int tint = opaque(hoverFg) ? hoverFg : contrastInk(panelBg);
         return blendColor(panelBg, tint, 0.22f);
     }
 
     public static int hoverSelectedFg(int selectedBg, int hoverBg, int hoverFg,
                                int actionFg, boolean darkSurface) {
-        int preferred = (hoverBg >>> 24) != 0 ? compositeOver(hoverBg, selectedBg)
-                : (opaque(hoverFg) ? hoverFg : actionFg);
-        if (!opaque(preferred)) preferred = darkSurface ? 0xFFFFFFFF : 0xFF111827;
-        return readable(selectedBg, preferred);
+        int preferred = opaque(actionFg) ? actionFg
+                : (opaque(hoverFg) ? hoverFg : contrastInk(selectedBg));
+        return readable(selectedBg, preferred, hoverFg);
     }
 
     public static int hoverPopupBg(int hoverBg, int buttonBg, int bg1, boolean darkSurface) {
@@ -273,33 +292,39 @@ public final class ThemeRoles {
         if ((hoverBg >>> 24) != 0) target = compositeOver(hoverBg, surface);
         else if ((actionBg >>> 24) != 0) target = compositeOver(actionBg, surface);
         if (target == 0) {
-            target = luminance(baseSolid) > 0.5 ? 0xFF111827 : 0xFFFFFFFF;
+            target = contrastInk(baseSolid);
         }
         if (target == baseSolid) {
-            target = luminance(baseSolid) > 0.5
-                    ? blendColor(baseSolid, 0xFF111827, 0.18f)
-                    : blendColor(baseSolid, 0xFFFFFFFF, 0.18f);
+            target = blendColor(baseSolid, contrastInk(baseSolid), 0.18f);
         }
         return blendColor(baseSolid, target, 0.62f);
     }
 
     public static int candidateColor(int preferred, int keyFg, int stripBg, boolean darkSurface) {
         int p = opaque(preferred) ? preferred : keyFg;
-        if (!opaque(p)) p = darkSurface ? 0xFFFFFFFF : 0xFF111827;
-        return readable(stripBg, p);
+        if (!opaque(p)) p = contrastInk(stripBg);
+        return readable(stripBg, p, keyFg);
     }
 
     public static int readable(int bg, int preferred) {
+        return readable(bg, preferred, 0);
+    }
+
+    public static int readable(int bg, int preferred, int paletteFallback) {
         int solidBg = (bg >>> 24) == 0 ? 0xFF000000 : bg;
-        double lb = luminance(solidBg);
-        if ((preferred >>> 24) == 0) {
-            return lb > 0.5 ? 0xFF111827 : 0xFFFFFFFF;
+        if ((preferred >>> 24) != 0) {
+            int solidPreferred = compositeOver(preferred, solidBg);
+            if (contrast(solidBg, solidPreferred) >= MIN_READABLE_CONTRAST) {
+                return solidPreferred;
+            }
         }
-        int solidPreferred = compositeOver(preferred, solidBg);
-        double lp = luminance(solidPreferred);
-        double ratio = (Math.max(lb, lp) + 0.05) / (Math.min(lb, lp) + 0.05);
-        if (ratio >= 2.4) return solidPreferred;
-        return lb > 0.5 ? 0xFF111827 : 0xFFFFFFFF;
+        if ((paletteFallback >>> 24) != 0) {
+            int solidFallback = compositeOver(paletteFallback, solidBg);
+            if (contrast(solidBg, solidFallback) >= MIN_READABLE_CONTRAST) {
+                return solidFallback;
+            }
+        }
+        return contrastInk(solidBg);
     }
 
     public static int withAlpha(int color, int alpha) {
@@ -344,13 +369,20 @@ public final class ThemeRoles {
         return (oa << 24) | (or << 16) | (og << 8) | ob;
     }
 
+    /** WCAG sRGB relative luminance (0.0 black to 1.0 white). */
     public static double luminance(int color) {
-        double r = ((color >> 16) & 0xFF) / 255.0;
-        double g = ((color >> 8) & 0xFF) / 255.0;
-        double b = (color & 0xFF) / 255.0;
+        double r = linearize(((color >> 16) & 0xFF) / 255.0);
+        double g = linearize(((color >> 8) & 0xFF) / 255.0);
+        double b = linearize((color & 0xFF) / 255.0);
         return 0.2126 * r + 0.7152 * g + 0.0722 * b;
     }
 
+    private static double linearize(double channel) {
+        if (channel <= 0.04045) return channel / 12.92;
+        return Math.pow((channel + 0.055) / 1.055, 2.4);
+    }
+
+    /** WCAG contrast ratio between two opaque colors. */
     public static double contrast(int a, int b) {
         double la = luminance(a);
         double lb = luminance(b);
