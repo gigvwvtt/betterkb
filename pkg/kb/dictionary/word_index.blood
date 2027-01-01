@@ -12,11 +12,30 @@ pub struct WordIndex {
 const WORD_INDEX_EMPTY: u32 = 0
 const WORD_INDEX_TOMB: u32 = 0xFFFFFFFF
 const WORD_INDEX_MIN_CAP: u64 = 16
+pub const WORD_HASH_INIT: u64 = 14695981039346656037
+priv const WORD_HASH_PRIME: u64 = 1099511628211
+
+@inline
+priv fn word_hash_step(h: u64, byte: u8) -> u64 {
+    (h ^ byte.to_u64()).wrapping_mul(WORD_HASH_PRIME)
+}
+
+@inline
+priv fn word_hash_finish(h: u64) -> u64 {
+    std.hash.mix64(h)
+}
 
 @inline
 priv fn word_hash(s: str) -> u64 {
     let b: [u8] = s
-    std.hash.mix64(std.hash.fnv1a(b))
+    let n = b.len()
+    let i: u64 = 0
+    let mut_h = WORD_HASH_INIT
+    while i < n {
+        mut_h = word_hash_step(mut_h, b[i])
+        i += 1
+    }
+    word_hash_finish(mut_h)
 }
 
 priv fn word_index_capacity_for(need: u64) -> u64 {
@@ -113,6 +132,32 @@ priv fn word_index_slot(ix: WordIndex, entries: Vec<Entry>, key: str) -> (u64, i
     (0, -1)
 }
 
+priv fn word_index_slot_hashed(ix: WordIndex, entries: Vec<Entry>, key: str, h: u64) -> (u64, i64) {
+    let cap = ix.slots.len()
+    let mask = cap - 1
+    let mut_pos = h & mask
+    let first_tomb: i64 = -1
+    while true {
+        let s = ix.slots[mut_pos]
+        if s == WORD_INDEX_EMPTY {
+            let target = if first_tomb >= 0 { first_tomb.to_u64() } else { mut_pos }
+            return (target, -1)
+        }
+        if s == WORD_INDEX_TOMB {
+            if first_tomb < 0 {
+                first_tomb = mut_pos.to_i64()
+            }
+        } else {
+            let id = s - 1
+            if entries[id].text == key {
+                return (mut_pos, id.to_i64())
+            }
+        }
+        mut_pos = (mut_pos + 1) & mask
+    }
+    (0, -1)
+}
+
 priv fn word_index_ensure_capacity(mut d: Dict) -> u64 {
     if d.index.slots.len() == 0 || (d.index.filled + 1) * 10 > d.index.slots.len() * 7 {
         let want = if d.index.count + 1 < 8 { 8 } else { d.index.count + 1 }
@@ -122,10 +167,10 @@ priv fn word_index_ensure_capacity(mut d: Dict) -> u64 {
     d.index.filled
 }
 
-priv fn index_put_id(mut d: Dict, id: u64, overwrite: bool) -> u64 {
+priv fn index_put_id_hashed(mut d: Dict, id: u64, h: u64, overwrite: bool) -> u64 {
     let _ = word_index_ensure_capacity(mut d)
     let key = d.entries[id].text
-    let pair = word_index_slot(d.index, d.entries, key)
+    let pair = word_index_slot_hashed(d.index, d.entries, key, h)
     let slot = pair.0
     let existing = pair.1
     if existing >= 0 {
@@ -141,6 +186,10 @@ priv fn index_put_id(mut d: Dict, id: u64, overwrite: bool) -> u64 {
         d.index.filled += 1
     }
     id
+}
+
+priv fn index_put_id(mut d: Dict, id: u64, overwrite: bool) -> u64 {
+    index_put_id_hashed(mut d, id, word_hash(d.entries[id].text), overwrite)
 }
 
 priv fn index_put_key(mut d: Dict, key: str, id: u64) {

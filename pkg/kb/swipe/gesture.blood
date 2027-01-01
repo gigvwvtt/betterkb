@@ -14,9 +14,11 @@ pub struct SwipeLayout {
     pub n_alpha: u64
     pub width: f64
     pub height: f64
-    pub x: Vec<f64>,
-    pub y: Vec<f64>,
-    pub present: Vec<bool>,
+    pub x: Vec<f64>
+    pub y: Vec<f64>
+    pub present: Vec<bool>
+    pub min_dist: f64
+    pub max_dist: f64
 }
 
 pub fn alpha_index_of(alphabet: str, c: u32) -> i64 {
@@ -82,6 +84,35 @@ pub fn layout_from_keys(keys: [kb.layout.Key], alphabet: str) -> Option<SwipeLay
         x[i] = x[i] / width
         y[i] = y[i] / height
     }
+    let mut_min: f64 = 1.0e300
+    let mut_max: f64 = 0.0
+    let ia: u64 = 0
+    while ia < n {
+        if present[ia] {
+            let ib: u64 = ia + 1
+            while ib < n {
+                if present[ib] {
+                    let dx = x[ia] - x[ib]
+                    let dy = y[ia] - y[ib]
+                    let d2 = dx * dx + dy * dy
+                    if d2 < mut_min {
+                        mut_min = d2
+                    }
+                    if d2 > mut_max {
+                        mut_max = d2
+                    }
+                }
+                ib += 1
+            }
+        }
+        ia += 1
+    }
+    let mut_min_dist: f64 = 0.0
+    let mut_max_dist: f64 = 0.0
+    if mut_max > 0.0 {
+        mut_min_dist = std.f64.sqrt(mut_min)
+        mut_max_dist = std.f64.sqrt(mut_max)
+    }
     .Some(SwipeLayout {
         alphabet: alphabet.clone(),
         n_alpha: n,
@@ -90,6 +121,8 @@ pub fn layout_from_keys(keys: [kb.layout.Key], alphabet: str) -> Option<SwipeLay
         x: x,
         y: y,
         present: present,
+        min_dist: mut_min_dist,
+        max_dist: mut_max_dist,
     })
 }
 

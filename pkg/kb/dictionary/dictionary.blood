@@ -20,6 +20,7 @@ pub struct Entry {
     pub mask: u64
     pub rep_mask: u64
     pub code_off: u64
+    pub points: u64
 }
 
 
