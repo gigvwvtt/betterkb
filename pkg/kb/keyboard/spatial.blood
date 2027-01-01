@@ -18,6 +18,7 @@ struct SpatialMatrix {
     costs: Vec<u64>
     table: Vec<u64>
     special: u64
+    min_sub: u64
 }
 
 pub struct SpatialCache {
@@ -88,6 +89,7 @@ fn spatial_matrix(d: kb.dictionary.Dict, l: kb.layout.Layout) -> SpatialMatrix {
             }
         }
     }
+    let mut_min_sub: u64 = SPATIAL_NORMAL_COST
     let a: u64 = 0
     while a < n {
         let b: u64 = 0
@@ -102,14 +104,18 @@ fn spatial_matrix(d: kb.dictionary.Dict, l: kb.layout.Layout) -> SpatialMatrix {
                 let dy = (ys[a] - ys[b]) / h
                 let d2 = dx * dx + dy * dy
                 let raw = (SPATIAL_ADJACENT_COST.to_f64() * d2).round().to_u64()
-                costs[bi] = if raw > SPATIAL_NORMAL_COST { SPATIAL_NORMAL_COST } else { raw }
+                let c = if raw > SPATIAL_NORMAL_COST { SPATIAL_NORMAL_COST } else { raw }
+                costs[bi] = c
+                if c > 0 && c < mut_min_sub {
+                    mut_min_sub = c
+                }
             }
             b += 1
         }
         a += 1
     }
     costs[special * sn + special] = 0
-    SpatialMatrix { n: sn, costs: costs, table: table, special: special }
+    SpatialMatrix { n: sn, costs: costs, table: table, special: special, min_sub: mut_min_sub }
 }
 
 fn SpatialMatrix.lookup(mat: SpatialMatrix, cp: u32) -> u64 {

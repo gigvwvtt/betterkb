@@ -117,7 +117,7 @@ fn append_fuzzy_candidates(mut k: Keyboard, lc: str, mut raw: Vec<str>, limit: u
         // Both row and popover read the same bounded fuzzy result window so
         // expansion keeps the same ranked prefix of suggestions.
         let fetch = FUZZY_PREFIX_MAX_RESULTS
-        for pair in keyboard_fuzzy_prefix_suggest(k, lc, fetch) {
+        for pair in keyboard_fuzzy_prefix_suggest(mut k, lc, fetch) {
             let lw = kb.text.lower(pair.0)
             if lw != lc && source_word_allowed(k, pair.0) {
                 let before = raw.len()

@@ -192,6 +192,33 @@ priv fn index_put_id(mut d: Dict, id: u64, overwrite: bool) -> u64 {
     index_put_id_hashed(mut d, id, word_hash(d.entries[id].text), overwrite)
 }
 
+/// Bulk load path: the caller pre-sized `d.index` for the whole text and the
+/// index has no tombstones yet, so this skips capacity and tombstone checks.
+priv fn index_put_load(mut d: Dict, id: u64, h: u64) {
+    let cap = d.index.slots.len()
+    if cap == 0 {
+        let _ = index_put_id_hashed(mut d, id, h, false)
+        return
+    }
+    let key = d.entries[id].text
+    let mask = cap - 1
+    let mut_pos = h & mask
+    while true {
+        let s = d.index.slots[mut_pos]
+        if s == WORD_INDEX_EMPTY {
+            d.index.slots[mut_pos] = (id + 1).to_u32()
+            d.index.count += 1
+            d.index.filled += 1
+            return
+        }
+        let eid = s - 1
+        if d.entries[eid].text == key {
+            return
+        }
+        mut_pos = (mut_pos + 1) & mask
+    }
+}
+
 priv fn index_put_key(mut d: Dict, key: str, id: u64) {
     let _ = word_index_ensure_capacity(mut d)
     let pair = word_index_slot(d.index, d.entries, key)
