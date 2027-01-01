@@ -255,5 +255,3 @@ priv fn build_indexes(mut d: Dict) {
     build_csr_grid(mut d, 2u64)
     build_csr_grid(mut d, 3u64)
 }
-
-/// Add all valid entries from a whole "word count" text.

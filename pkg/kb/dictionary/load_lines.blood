@@ -62,7 +62,7 @@ priv fn try_script_line(mut d: Dict, raw: view str, count: u64, cost: f64, weigh
                 let b1 = b[mut_i + 1]
                 let a: i64 = if b1 == 0x91u8 {
                     6
-                } else if b1 >= 0x80u8 && b1 <= 0x8Fu {
+                } else if b1 >= 0x80u8 && b1 <= 0x8Fu8 {
                     (b1 - 0x80u8).to_i64() + 17
                 } else {
                     d.truncate_codes(code_off)

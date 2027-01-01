@@ -201,7 +201,17 @@ pub fn Dict.is_word_chars(d: Dict, word: str) -> bool {
             }
             mut_prev_hyphen = true
         } else {
-            if d.alpha_inpub fn Dict.spelling_of(d: Dict, lower: str) -> Option<str> {
+            if d.alpha_index(c) < 0 {
+                return false
+            }
+            mut_prev_hyphen = false
+            letters += 1
+        }
+    }
+    !mut_prev_hyphen && letters > 0
+}
+
+pub fn Dict.spelling_of(d: Dict, lower: str) -> Option<str> {
     match d.spellings.lookup(lower) {
         .Some(s) => .Some(s.clone()),
         .None => .None,
