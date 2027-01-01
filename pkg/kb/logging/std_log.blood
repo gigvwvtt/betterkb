@@ -7,7 +7,6 @@ namespace kb.logging
 /// single `Log` and is consumed with `StdLogSink.take` to restore the plain
 /// single-owner value. It needs no host capabilities, so `pkg/kb` keeps
 /// `caps: [.Fs]`.
-
 pub struct StdLogSink {
     inner: std.sync.Shared<std.sync.Mutex<StdLogState>>,
 }
