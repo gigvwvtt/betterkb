@@ -271,6 +271,12 @@ public final class EngineGatewayAdapter implements EngineGateway {
     }
 
     @Override
+    public boolean reloadData() {
+        Engine e = engine;
+        return e != null && e.reloadData();
+    }
+
+    @Override
     public String metricsSnapshot() {
         Engine e = engine;
         return e == null ? "" : e.metricsSnapshot();

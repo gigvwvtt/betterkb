@@ -90,5 +90,7 @@ public interface EngineGateway {
 
     boolean setAutocorrectFeature(String key, boolean on);
 
+    boolean reloadData();
+
     String metricsSnapshot();
 }

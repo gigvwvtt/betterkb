@@ -1014,7 +1014,7 @@ public final class Engine implements AutoCloseable {
             if (!wasOn) {
                 String active = state.lang == null || state.lang.isEmpty() ? "ru" : state.lang;
                 if (!ensureContextModelData(active)) return false;
-                if (!reopenNativeWithContextModel(active)) return false;
+                if (!reopenNative(active, "context_model", true)) return false;
                 act();
                 return true;
             }
@@ -1069,7 +1069,22 @@ public final class Engine implements AutoCloseable {
         DebugLog.w("betterkb.engine", "ev=engine.data_ensure_failed trigger=" + trigger);
     }
 
-    private boolean reopenNativeWithContextModel(String activeLanguage) {
+    /**
+     * Reopens the native engine against the same data directory so a changed
+     * on-disk frequency dictionary (for example a user-provided local override)
+     * is loaded. State, user words and learned words are exported from the old
+     * engine and imported into the fresh one. If the fresh engine cannot open or
+     * restore state, the old engine stays active and this returns false.
+     */
+    public boolean reloadData() {
+        if (!nativeEngine.isOpen()) return false;
+        String active = state.lang == null || state.lang.isEmpty() ? "ru" : state.lang;
+        if (!reopenNative(active, "data_reload", false)) return false;
+        act();
+        return true;
+    }
+
+    private boolean reopenNative(String activeLanguage, String reason, boolean forceContextModel) {
         long started = System.nanoTime();
         String saved = nativeEngine.isOpen() ? nativeEngine.exportState() : null;
         NativeEngine fresh = null;
@@ -1079,7 +1094,8 @@ public final class Engine implements AutoCloseable {
                 fresh.close();
                 if (DebugLog.isEnabled()) {
                     DebugMetrics.increment("engine.reopen.failed");
-                    DebugLog.w("betterkb.engine", "ev=engine.reopen_failed reason=open_failed");
+                    DebugLog.w("betterkb.engine", "ev=engine.reopen_failed reason=open_failed"
+                            + " trigger=" + reason);
                 }
                 return false;
             }
@@ -1088,15 +1104,17 @@ public final class Engine implements AutoCloseable {
                 fresh.applyAutocorrectProfile(AutocorrectFeatureSettings.PROFILE_BALANCED);
             }
             boolean imported = saved == null || saved.isEmpty() || fresh.importState(saved);
-            if (!imported || !fresh.setSetting("context_model", true)) {
+            boolean contextOk = !forceContextModel || fresh.setSetting("context_model", true);
+            if (!imported || !contextOk) {
                 fresh.close();
                 if (DebugLog.isEnabled()) {
                     DebugMetrics.increment("engine.reopen.failed");
-                    DebugLog.w("betterkb.engine", "ev=engine.reopen_failed reason=restore_failed");
+                    DebugLog.w("betterkb.engine", "ev=engine.reopen_failed reason=restore_failed"
+                            + " trigger=" + reason);
                 }
                 return false;
             }
-            fresh.ensureQ6();
+            if (forceContextModel || contextModelEnabled()) fresh.ensureQ6();
             refreshGate.advance();
             NativeEngine old = nativeEngine;
             nativeEngine = fresh;
@@ -1109,10 +1127,10 @@ public final class Engine implements AutoCloseable {
             }
             if (DebugLog.isEnabled()) {
                 long ms = Math.max(0L, (System.nanoTime() - started) / 1_000_000L);
-                DebugMetrics.increment("engine.reopen.context_model");
+                DebugMetrics.increment("engine.reopen." + reason);
                 DebugMetrics.observe("engine.reopen_ms", ms);
-                DebugLog.d(DebugLog.PERF_TAG, "engine.reopen reason=context_model active="
-                        + activeLanguage + " ms=" + ms);
+                DebugLog.d(DebugLog.PERF_TAG, "engine.reopen reason=" + reason
+                        + " active=" + activeLanguage + " ms=" + ms);
             }
             return true;
         } catch (Throwable ex) {
@@ -1125,7 +1143,7 @@ public final class Engine implements AutoCloseable {
             if (DebugLog.isEnabled()) {
                 DebugMetrics.increment("engine.reopen.failed");
                 DebugLog.w("betterkb.engine", "ev=engine.reopen_failed reason="
-                        + ex.getClass().getSimpleName());
+                        + ex.getClass().getSimpleName() + " trigger=" + reason);
             }
             return false;
         }
