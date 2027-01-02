@@ -73,7 +73,7 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
     private final EditorPanel editorPanel;
     private final QuickActionsPanel quickActions;
     private final StripTransition stripTransition = new StripTransition();
-    private final Runnable stripAnimTick;
+    private Runnable stripAnimTick;
     private PanelMode panelMode = PanelMode.LETTERS;
     private final int touchSlop;
 
