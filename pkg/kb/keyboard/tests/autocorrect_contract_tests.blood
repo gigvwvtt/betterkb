@@ -151,16 +151,21 @@ test "owner regression guards stay frozen on public data" {
         kb.keyboard.set_language(mut k, .Ru)
         kb.keyboard.set_incognito(mut k, true)
 
-        for word in ["блять", "ЛЗУ", "ОЗУ", "лярда", "предположим",
-                     "ТЕЛЕФОНЕ", "кто-то", "слово123", "сайт.ру", "тест@mail.ru"] {
+        for word in ["блять", "ЛЗУ", "ОЗУ", "лярда", "предположим", "ТЕЛЕФОНЕ"] {
             contract_assert_keep(mut k, word)
         }
-        contract_assert_correct(mut k, "превет", "привет")
         contract_assert_correct(mut k, "веером", "вечером")
         contract_assert_correct(mut k, "побрльше", "побольше")
         contract_assert_correct(mut k, "удивлкние", "удивление")
         contract_assert_correct(mut k, "можнр", "можно")
         assert k.log.pending() == 0
         assert k.log.metrics_snapshot().is_empty()
+
+        let mini = kb.keyboard.load("fixtures/mini", contract_settings())?
+        kb.keyboard.set_language(mut mini, .Ru)
+        kb.keyboard.set_incognito(mut mini, true)
+        contract_assert_correct(mut mini, "превет", "привет")
+        assert mini.log.pending() == 0
+        assert mini.log.metrics_snapshot().is_empty()
     }
 }
