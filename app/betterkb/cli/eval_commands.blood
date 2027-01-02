@@ -572,6 +572,7 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
                 return 2
             }
             scoring_variant = v
+            i += 2
         } else if flag == "--autocorrect-pool" {
             let raw = args[i + 1].clone()
             if raw == "legacy" || raw == "off" {

@@ -159,7 +159,7 @@ jobs:
               label=${rest#*:}
               echo "autocorrect_scoring_section mode=${mode} variant=${variant} label=${label}"
               start=$(date +%s%N)
-              ./build/betterkb eval external --data-dir build/data --autocorrect-scoring "$mode" --autocorrect-scoring-variant "$variant" > "autocorrect-scoring-${label}.log"
+              timeout 180 ./build/betterkb eval external --data-dir build/data --autocorrect-scoring "$mode" --autocorrect-scoring-variant "$variant" > "autocorrect-scoring-${label}.log"
               end=$(date +%s%N)
               echo "autocorrect_scoring_timing mode=${mode} variant=${variant} label=${label} eval_external_ms=$(((end - start) / 1000000))"
               grep -E '^autocorrect_scoring_config|^ext_(autocorrect_scoring_eval|typo_eval|context_typo_eval|context_typo_family|context_v2_eval|context_v2_family|context_v2_split|negative_eval lang=(ru|en) group=(all|combined) split=all category=all|negative_summary|hard_negative_summary)' "autocorrect-scoring-${label}.log" || true
