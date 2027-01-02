@@ -1,7 +1,8 @@
 {
   "schema": "betterkb.eval.verifier.v1",
   "name": "unified_raw_s035_vs_default",
-  "description": "Hypothesis: raw log-probability context scoring (raw_s035) recovers kept/wrong typo and context rows over unified-default without increasing wrong rewrites or false corrections.",
+  "description": "Hypothesis: raw log-probability context scoring (raw_s035) recovers kept/wrong typo and context rows over unified-default without increasing wrong rewrites or false corrections on any scope.",
+  "provenance": "Real trace pair from the manual evals.yml scoring suite (dev/val rows, test excluded). On the measured run the hypothesis delivered 214 expected outcome changes out of 1033 selector rows and reduced overall wrong rewrites and false corrections, but per-scope invariants failed: context false corrections increased from 0 to 2 and context_v2 false corrections from 29 to 33, so the spec rejects with REJECT_TRADEOFF and lists the accepting branches.",
   "baseline": {
     "label": "unified-default",
     "mode": "unified",

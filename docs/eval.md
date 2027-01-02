@@ -1160,9 +1160,12 @@ fixture text is emitted. Exit code 0 only on PASS; all rejections exit 1 and
 invalid input exits 2.
 
 Example specs live in `tools/eval_specs/`:
-`unified_raw_s035_vs_default.json` (expects tradeoff with exact
-false-correction counts), `unified_evshort2_vs_default.json` (expected
-false-correction reduction), `shape_rank_vs_raw_s035.json` (mechanism
+`unified_raw_s035_vs_default.json` (real trace pair: improves recall and
+reduces overall false corrections, but per-scope context and context-v2 false
+corrections increase, so it rejects with `REJECT_TRADEOFF`),
+`unified_evshort2_vs_default.json` (real trace pair: excludes test rows,
+resolves short-OOV false corrections, allows wrong-to-kept guard prevention and
+expects `PASS_EXPECTED_CHANGE`), `shape_rank_vs_raw_s035.json` (mechanism
 activation requires `taps>0`, `shape_status=ok` and `shape_active>0`) and
 `unified_deep_on_empty_vs_default.json`. Reproduced trace pairs under
 `tools/eval_specs/reproduced/` document the text-synced shape failure

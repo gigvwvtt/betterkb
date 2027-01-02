@@ -1,7 +1,8 @@
 {
   "schema": "betterkb.eval.verifier.v1",
   "name": "unified_evshort2_vs_default",
-  "description": "Hypothesis: the short-OOV evidence guard (evshort2) resolves false corrections on protected, negative and hard-negative rows without regressing recall or wrong rewrites.",
+  "description": "Hypothesis: the short-OOV evidence guard (evshort2) resolves false corrections on protected, negative and hard-negative rows and prevents accepted wrong rewrites without regressing recall or wrong rewrites. Most false corrections on tokens outside the short-OOV gate remain unchanged.",
+  "provenance": "Real trace pair from the manual evals.yml scoring suite (dev/val rows, test excluded). On the measured run the guard activated on 26 rows, resolved 25 false corrections (negative and hard_negative scopes), converted 1 typo wrong rewrite to kept, and left the remaining 347 false-correction rows unchanged; no recall, wrong or false-correction invariant increased.",
   "baseline": {
     "label": "unified-default",
     "mode": "unified",
@@ -46,7 +47,7 @@
       "outcome": ["negative_kept"]
     },
     "min_expected_rows": 1,
-    "min_achieved": 1
+    "min_achieved": 20
   },
   "invariants": {
     "max_recall_drop": 0,
@@ -54,6 +55,12 @@
     "max_false_correction_delta": 0
   },
   "unexpected_flips": {
-    "max": 0
+    "max": 0,
+    "allow": [
+      {
+        "baseline": {"outcome": ["wrong"]},
+        "candidate": {"outcome": ["kept"], "gate_family": ["evidence_guard"]}
+      }
+    ]
   }
 }
