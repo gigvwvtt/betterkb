@@ -558,7 +558,7 @@ fn ext_morph_guard_counts_for(label: str, attrs: Vec<ExtKeptAttr>) -> Vec<ExtMor
     let rows: Vec<ExtMorphGuardCount> = []
     for key in keys {
         let parts = key.split("\t")
-        if parts.len() != 19 {
+        if parts.len() != 18 {
             continue
         }
         rows.push(ExtMorphGuardCount {
