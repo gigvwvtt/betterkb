@@ -3216,7 +3216,7 @@ fn ext_find_scoring_partition(rows: Vec<ExtPartitionCount>) -> ExtPartitionCount
 }
 
 pub fn ext_typo_scoring_summary_line(mode: str, report: ExtTypoReport) -> str {
-    let row = ext_find_scoring_partition(report.partition_counts.clone())
+    let row = ext_find_scoring_partition(report.partition_counts)
     let q6_state = if row.q6_model_loaded { "present" } else { "absent" }
     let out = "ext_autocorrect_scoring_eval lang=ru mode=${mode}"
     out.push(" total_rows=${row.total_rows}")

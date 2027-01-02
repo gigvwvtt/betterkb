@@ -295,7 +295,7 @@ fn unified_is_adjacent_transposition(typed_lc: str, cand_lc: str) -> bool {
     let mut_pos = -1i64
     let mut_i: u64 = 0
     while mut_i < n {
-        if kb.text.cp_index(a.clone(), mut_i) != kb.text.cp_index(b.clone(), mut_i) {
+        if kb.text.cp_index(a, mut_i) != kb.text.cp_index(b, mut_i) {
             if mut_pos >= 0 {
                 return false
             }
@@ -638,7 +638,7 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
             continue
         }
         let cand = candidate_word(raw)
-        let guard = candidate_guard(guard_ctx, typed_lc.clone(), cand.lc.clone(), cand.count)
+        let guard = candidate_guard(guard_ctx, typed_lc, cand.lc, cand.count)
         if guard != .Acceptable {
             last_reason = guard
             if log_on {
@@ -652,7 +652,7 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
             }
             continue
         }
-        let prefix = prefix_loss_guard(k.lang, typed_lc.clone(), cand.lc.clone())
+        let prefix = prefix_loss_guard(k.lang, typed_lc, cand.lc)
         if prefix != .Acceptable {
             prefix_blocked = true
             last_reason = prefix
@@ -667,7 +667,7 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
             }
             continue
         }
-        let phrase = phrase_candidate_guard(k, typed_lc.clone(), cand.lc.clone(), context_before.clone())
+        let phrase = phrase_candidate_guard(k, typed_lc, cand.lc, context_before)
         if phrase != .Acceptable {
             last_reason = phrase
             if log_on {
@@ -681,10 +681,10 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
             }
             continue
         }
-        if known && known_morph_keep(k, typed_morph.clone(), cand.lc.clone()) {
+        if known && known_morph_keep(k, typed_morph, cand.lc) {
             last_reason = .KnownMorphKept
             if log_on {
-                log_morph_guard_block(mut k, typed_morph.clone(), "known_candidate", "morph_known_keep", kb.text.char_count(typed_lc.clone()), cand.lc.clone(), true)
+                log_morph_guard_block(mut k, typed_morph, "known_candidate", "morph_known_keep", kb.text.char_count(typed_lc), cand.lc, true)
                 if mut_trace_emitted < 16u64 {
                     log_candidate_trace(mut k, source, raw_word.clone(), "guard", "morph_known_keep", 0.0)
                     mut_trace_emitted += 1
