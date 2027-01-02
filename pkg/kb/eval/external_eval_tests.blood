@@ -204,6 +204,7 @@ fn ext_test_model() -> kb.context_lm.BkLmModel {
         unigrams: unigrams,
         bigram_rows: bigram_rows,
         trigram_rows: kb.context_lm.new_trigram_rows(),
+        classes: kb.context_lm.empty_class_model(),
     }
 }
 
@@ -268,6 +269,7 @@ fn ext_test_pipeline_model() -> Option<kb.context_lm.RuntimeModel> {
         unigrams: unigrams,
         bigram_rows: bigram_rows,
         trigram_rows: kb.context_lm.new_trigram_rows(),
+        classes: kb.context_lm.empty_class_model(),
     }
     let outcome = kb.context_lm.load_bytes_checked(kb.context_lm.encode_bytes(model), "en")
     outcome.model
