@@ -53,8 +53,9 @@ blocked, prefix) в параметры не входят и тюнингом н�
 | `ru_yo_fold` | узкое свёртывание е/ё в spatial-поиске для кандидатов той же длины с одной соседней опечаткой | вкл |
 
 Жёсткие защиты не входят в этот конфиг и не отключаются: форма/регистр/цифры,
-короткие аббревиатуры капсом (`all_caps_abbrev`) и proper-like OOV с одной
-далёкой заменой гласной (`proper_like_oov`), URL/пути, spatial gate, потолок
+короткие аббревиатуры капсом (`all_caps_abbrev`), proper-like OOV с одной
+далёкой заменой гласной (`proper_like_oov`), короткие OOV с несколькими
+правками и сменой длины (`short_length_edit`), URL/пути, spatial gate, потолок
 стоимости, rank/frequency floor, known-valid,
 защита известных морфологических форм той же парадигмы (`morph_known_keep`),
 prefix, multiword, морфологическая безопасность (кроме самого правила
@@ -162,10 +163,15 @@ margin на 0.005, при ≤ 10% опускаются на столько же,
 снимок `feature_profile`/`features` в decision/calibration; метрики
 `autocorrect.feature.<id>.enabled|disabled`. Подавление известной формы той же
 парадигмы пишет `gate="morph_known_keep"` в `ev=decision` и считает
-`autocorrect.morph_known_keep`. Защита коротких аббревиатур и proper-like OOV
-пишет `gate="all_caps_abbrev"` / `gate="proper_like_oov"` и считает
-`autocorrect.guard.all_caps_abbrev` / `autocorrect.guard.proper_like_oov`.
-В release лог и метрики остаются выключенными.
+`autocorrect.morph_known_keep`. Защита коротких аббревиатур, proper-like OOV
+и коротких multi-edit смен длины пишет `gate="all_caps_abbrev"` /
+`gate="proper_like_oov"` / `gate="short_length_edit"` и считает
+`autocorrect.guard.all_caps_abbrev` / `autocorrect.guard.proper_like_oov` /
+`autocorrect.guard.short_length_edit`. Fallback соседних слов той же длины
+пишет `ev=neighbor_search` (`gate="same_length_neighbor"`) и метрики
+`autocorrect.neighbor_search` / `.accepted`; разрешение near-tie контекстом
+пишет `gate="context_resolved"` / `ev=context_resolution` и метрику
+`autocorrect.context_resolution`. В release лог и метрики остаются выключенными.
 
 ## Отложенное: clipboard_suggestions
 
