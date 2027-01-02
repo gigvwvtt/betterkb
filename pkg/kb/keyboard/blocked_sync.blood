@@ -161,6 +161,40 @@ pub fn filter_cached_suggestions(mut k: Keyboard) {
     }
 }
 
+/// Remove next-word learned pairs, per-locale n-grams and pending n-gram
+/// evidence for every currently blocked word. `gate` names the triggering
+/// path (`block`, `state_load`, `history_undo`, `history_redo`).
+pub fn forget_blocked_nextword_evidence(mut k: Keyboard, gate: str) -> (u64, u64, u64) {
+    let mut_entries: u64 = 0
+    let mut_denoms: u64 = 0
+    let mut_pending: u64 = 0
+    for w in k.blocked.words_sorted() {
+        kb.nextword.Learned.forget(mut k.ru_next.learned, w.clone())
+        kb.nextword.Learned.forget(mut k.en_next.learned, w.clone())
+        let removed = kb.nextword.forget_word_all(mut k.ngrams, w.clone())
+        mut_entries += removed.0
+        mut_denoms += removed.1
+        mut_pending += kb.nextword.forget_pending_word(mut k.ngram_pending, w)
+    }
+    if mut_entries > 0 || mut_denoms > 0 || mut_pending > 0 {
+        if k.log.metrics.enabled {
+            kb.logging.Log.metrics_observe(mut k.log, "dictionary.ngram_forget.entries", mut_entries)
+            kb.logging.Log.metrics_observe(mut k.log, "dictionary.ngram_forget.denoms", mut_denoms)
+            kb.logging.Log.metrics_observe(mut k.log, "dictionary.ngram_forget.pending", mut_pending)
+        }
+        if kb.logging.Log.wants(k.log, .Debug) {
+            log_event(mut k, .Debug, "dictionary", "ngram.forget", [
+                kb.logging.text("gate", gate),
+                kb.logging.text("lang", k.lang.code()),
+                kb.logging.uint("entries_removed", mut_entries),
+                kb.logging.uint("denoms_removed", mut_denoms),
+                kb.logging.uint("pending_cancelled", mut_pending),
+            ])
+        }
+    }
+    (mut_entries, mut_denoms, mut_pending)
+}
+
 /// Force an immediate candidate refresh even while a deferred tap burst is
 /// active, so block/unblock is visible synchronously and a refresh queued
 /// before the mutation cannot publish a stale blocked word.

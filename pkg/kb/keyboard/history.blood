@@ -306,6 +306,7 @@ fn apply_learned_undo(mut k: Keyboard, r: CommitReceipt) {
     } else {
         kb.nextword.drop_pending_since(mut k.ngram_pending, r.ngram_mark)
     }
+    let _ = forget_blocked_nextword_evidence(mut k, "history_undo")
     k.ru_next.last_learned_context = r.ru_last_ctx_before.clone()
     k.en_next.last_learned_context = r.en_last_ctx_before.clone()
 }
@@ -322,6 +323,7 @@ fn apply_learned_redo(mut k: Keyboard, r: CommitReceipt) {
     } else {
         kb.nextword.restore_pending(mut k.ngram_pending, r.ngram_pending)
     }
+    let _ = forget_blocked_nextword_evidence(mut k, "history_redo")
     k.ru_next.last_learned_context = r.ru_last_ctx_after.clone()
     k.en_next.last_learned_context = r.en_last_ctx_after.clone()
 }

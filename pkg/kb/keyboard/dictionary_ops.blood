@@ -263,8 +263,7 @@ fn apply_block(mut k: Keyboard, lc: str) {
         }
         .None => {}
     }
-    kb.nextword.Learned.forget(mut k.ru_next.learned, lc)
-    kb.nextword.Learned.forget(mut k.en_next.learned, lc)
+    let _ = forget_blocked_nextword_evidence(mut k, "block")
     kb.keyboard.after_blocked_words_changed(mut k)
 }
 

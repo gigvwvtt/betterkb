@@ -66,6 +66,40 @@ test "ngram store isolates locales and forgets words per locale" {
     assert kb.nextword.ngram_count_phrase(s, "en", "hello world") == 1
 }
 
+test "forget_word_all clears every locale and pending evidence for one word" {
+    let s = kb.nextword.ngram_store()
+    kb.nextword.observe_locale(mut s, "en", ["hello"], "drop")
+    kb.nextword.observe_locale(mut s, "ru", ["привет"], "drop")
+    kb.nextword.observe_locale(mut s, "en", ["hello"], "keep")
+    assert kb.nextword.ngram_count_phrase(s, "en", "hello drop") == 1
+    assert kb.nextword.ngram_count_phrase(s, "ru", "привет drop") == 1
+    assert kb.nextword.ngram_count_phrase(s, "en", "hello keep") == 1
+
+    let p = kb.nextword.pending_ngram_writes()
+    let ctx: Vec<str> = []
+    ctx.push("hello".clone())
+    let drop_ctx: Vec<str> = []
+    drop_ctx.push("drop".clone())
+    let _ = kb.nextword.stage_evidence(mut p, "en", ctx.view_of(), "drop")
+    let _ = kb.nextword.stage_evidence(mut p, "en", ctx.view_of(), "keep")
+    let _ = kb.nextword.stage_evidence(mut p, "en", drop_ctx.view_of(), "other")
+    assert kb.nextword.pending_len(p) == 3
+
+    let removed = kb.nextword.forget_word_all(mut s, "drop")
+    assert removed.0 > 0
+    assert kb.nextword.ngram_count_phrase(s, "en", "hello drop") == 0
+    assert kb.nextword.ngram_count_phrase(s, "ru", "привет drop") == 0
+    assert kb.nextword.ngram_count_phrase(s, "en", "hello keep") == 1
+
+    let cancelled = kb.nextword.forget_pending_word(mut p, "drop")
+    assert cancelled == 2
+    assert kb.nextword.pending_len(p) == 1
+    kb.nextword.flush_items(mut s, p)
+    assert kb.nextword.ngram_count_phrase(s, "en", "hello drop") == 0
+    assert kb.nextword.ngram_count_phrase(s, "en", "drop other") == 0
+    assert kb.nextword.ngram_count_phrase(s, "en", "hello keep") == 2
+}
+
 test "ngram store evicts deterministically within per-locale bounds" {
     let a = kb.nextword.ngram_store()
     let b = kb.nextword.ngram_store()

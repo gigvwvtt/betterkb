@@ -458,6 +458,7 @@ pub fn apply(mut k: kb.keyboard.Keyboard, text: str) -> bool {
     }
     let ru_learned_before = k.ru_next.learned.pairs.len()
     let en_learned_before = k.en_next.learned.pairs.len()
+    let _ = kb.keyboard.forget_blocked_nextword_evidence(mut k, "state_load")
     kb.nextword.trim_store(mut k.ngrams)
     kb.nextword.Learned.rebuild_after_index(mut k.ru_next.learned)
     kb.nextword.Learned.rebuild_after_index(mut k.en_next.learned)

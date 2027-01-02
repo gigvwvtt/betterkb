@@ -86,6 +86,13 @@ pub fn stage_ngram_text(mut k: Keyboard, text: str) {
     if tokens.len() == 0 {
         return
     }
+    let ti: u64 = 0
+    while ti < tokens.len() {
+        if k.blocked.is_blocked(tokens[ti]) {
+            return
+        }
+        ti += 1
+    }
     let last_idx = tokens.len() - 1
     let word = tokens[last_idx].clone()
     let ctx: Vec<str> = []
