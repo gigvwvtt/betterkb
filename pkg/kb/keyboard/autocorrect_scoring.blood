@@ -348,7 +348,7 @@ pub fn unified_gate_ctx_term(params: UnifiedScoringParams, source: str, term: f6
     if !active {
         return mut_out
     }
-    if params.ctx_aux_neutral && unified_source_is_aux(source.clone()) {
+    if params.ctx_aux_neutral && unified_source_is_aux(source) {
         mut_out.term = typed_term
         mut_out.gated = mut_out.term != term
     } else if params.ctx_neg_floor > 0.0 && mut_out.term < -params.ctx_neg_floor {
@@ -824,7 +824,7 @@ pub fn unified_score_candidate_for_source(k: Keyboard, ctx: UnifiedScoreContext,
             .None => {}
         }
     }
-    let gate = unified_gate_ctx_term(ctx.params, source.clone(), mut_ctx.term, ctx.typed_ctx_term, ctx.context_terms)
+    let gate = unified_gate_ctx_term(ctx.params, source, mut_ctx.term, ctx.typed_ctx_term, ctx.context_terms)
     mut_ctx.term = gate.term
     let mut_ctx_gated = gate.gated
     let longest = if typed.len > cand.len { typed.len } else { cand.len }
@@ -1188,7 +1188,7 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
             }
             continue
         }
-        let sc = unified_score_candidate_for_source(k, ctx, typed, cand.clone(), source.clone())
+        let sc = unified_score_candidate_for_source(k, ctx, typed, cand.clone(), source)
         if log_on {
             if fb.matched && mut_fb_logged < 8u64 {
                 log_feedback_read(mut k, source, typed_lc, cand.lc.clone(), fb)
