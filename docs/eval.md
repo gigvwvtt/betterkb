@@ -420,6 +420,89 @@ source or are rare, proper, out-of-vocabulary, or typo forms rather than a gap
 in the existing public lexicon. These are report-only counts, not a quality
 floor.
 
+### Report-only target-present partition and pipeline baseline
+
+The target-present partition snapshot comes from CI run
+[`53282392342`](https://github.com/gigvwvtt/betterkb/actions/runs/53282392342)
+on `2027-01-02`, commit `44edfb8` (check job `165007950941`,
+`external-eval.log` from the check job). It uses the same staged public CLI
+data and reproduces the 442 typo totals from the baseline above. Target-present
+rows are the primary autocorrect algorithm-quality denominator because the
+expected target exists in the active dictionary. Target-absent rows are
+dictionary/source coverage debt and report separately.
+
+| Partition field | `all` | `kind:spelling` | `kind:yo` |
+|---|---:|---:|---:|
+| `total_rows` | 442 | 320 | 122 |
+| `total_corrected` / `total_kept` / `total_wrong` | 137 / 269 / 36 | 137 / 153 / 30 | 0 / 116 / 6 |
+| `present_rows` | 358 | 265 | 93 |
+| `present_corrected` / `present_kept` / `present_wrong` | 137 / 196 / 25 | 137 / 104 / 24 | 0 / 92 / 1 |
+| `present_corrected_rate` | 0.3827 | 0.5170 | 0.0000 |
+| `present_kept_rate` | 0.5475 | 0.3925 | 0.9892 |
+| `present_wrong_rate` | 0.0698 | 0.0906 | 0.0108 |
+| `present_folded_ok` / rate | 229 / 0.6397 | 137 / 0.5170 | 92 / 0.9892 |
+| `absent_rows` | 84 | 55 | 29 |
+| `absent_corrected` / `absent_kept` / `absent_wrong` | 0 / 73 / 11 | 0 / 49 / 6 | 0 / 24 / 5 |
+| `absent_target_has_yo` / `absent_typed_has_yo` | 30 / 0 | 1 / 0 | 29 / 0 |
+
+Every additive invariant holds on the measured output: present and absent rows
+sum to the totals; present and absent corrected/kept/wrong sum to the matching
+totals; `absent_rows` equals both the source category sum and the disposition
+sum. The 36 wrong corrections split into 25 on target-present rows (6.98% of
+present rows) and 11 on target-absent rows (13.10% of absent rows). The 34-row
+absent-source baseline above is the kept `no_candidate` subset; the 84 absent
+rows in this partition also include 39 absent rows kept under other gates and
+11 absent-target wrong corrections.
+
+| Absent source / disposition field | `all` (84) | `kind:spelling` (55) | `kind:yo` (29) |
+|---|---:|---:|---:|
+| `absent_lexicon_exact` / `absent_lexicon_folded` | 1 / 0 | 1 / 0 | 0 / 0 |
+| `absent_morph_rule` | 18 | 14 | 4 |
+| `absent_q6_only` / `absent_q6_vocab` | 8 / 10 | 5 / 7 | 3 / 3 |
+| `absent_any_public` | 27 | 20 | 7 |
+| `absent_none` | 57 | 35 | 22 |
+| `absent_disposition_lexicon` | 1 | 1 | 0 |
+| `absent_disposition_morphology` | 18 | 14 | 4 |
+| `absent_disposition_source_decision` | 8 | 5 | 3 |
+| `absent_disposition_scope_or_new_source` | 57 | 35 | 22 |
+
+The earlier 34-row kept `no_candidate` audit remains the source for the
+4 `morph_rule`, 2 Q6-only `yo` and 28 `none` dispositions. Across all 84
+target-absent rows the same dispositions are 1 open-lexicon entry, 18
+morphology-derived targets, 8 Q6-only targets, and 57 with no public evidence.
+Adding explicit entries from the open morphology lexicon closes only the 1
+exact row; morphology-derived coverage could reach 18 (21.4%); Q6-only rows
+need a separate public-source decision; 57 (67.9%) need a new allowed public
+source or are rare, proper, out-of-vocabulary or typo forms. Absolute numbers
+are 0 of 34 for explicit open-lexicon entries, at most 4 of 34 for morphology
+rules, 2 of 34 for Q6-only `yo`, and 28 of 34 with no usable public source in
+the kept `no_candidate` slice. The evaluation-only Tatoeba held-out fixture
+must not be used for dictionary admission because it is held out from Q6
+training and would leak evaluation data. Do not copy held-out rows into
+production dictionaries or add Q6 vocabulary without an allowed public-source
+decision.
+
+`ext_typo_pipeline_eval` attributes every outcome by pipeline and stage. On
+the measured baseline, target-present corrected rows come from tier1 115,
+neighbor 18, deep 3 and tier2 1 (all `kind:spelling`). Target-present kept rows
+(`all` 196) are known-word guards 82 (`known_common` 75 of them `kind:yo`),
+morphology guard 36 (early 10, post_candidate 23, no_candidate 3), policy
+rejections 50 (`length_diff` 14, `cost_limit` 10, `rank_gate` 9, `distant_edits`
+7, `rival_margin` 6, other guards 4), known-keep decisions 19, and
+`no_candidate` candidate-generation misses 9. Target-present wrong corrections
+(25) come from tier1 10, deep 9, neighbor 2, tier2 2, split 1 and known rare 1.
+Target-absent wrong corrections (11) come from tier2 4, tier1 3, split 2, deep
+1 and neighbor 1. The `kind:yo` present rows are 92 kept and 1 wrong with
+`folded_ok_rate=0.9892`; exact `ё` correction is 0 because the production path
+keeps known `е`-form words (`known_guard` 75, known-keep 17) instead of
+rewriting `е` to `ё`. The big measured recall loss on target-present spelling
+is morphology guard (36 of 104 kept present spelling) and policy rejection
+(50); the big wrong-correction signal is the deep retry accepting 10 wrong
+against 3 corrected target-present rows plus 1 wrong target-absent row
+(deep precision 3 of 13 accepted), while neighbor accepts 18 corrected and 3
+wrong. These are report-only counts, not a quality floor, and no production
+default, guard or calibration changed in this PR.
+
 ### Report-only morphology-guard attribution baseline
 
 The kept hard-guard morphology snapshot comes from CI run
