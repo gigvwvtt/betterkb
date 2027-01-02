@@ -276,7 +276,7 @@ fn nh_eval_privacy(mut k: kb.keyboard.Keyboard, mode: kb.keyboard.AutocorrectSco
     let _ = kb.keyboard.noise_habits_observe_sample(mut k.noise_habits, 0.4, 0.0)
     let _ = kb.keyboard.record_correction_feedback_negative(mut k, "teh", "the", "replay")
     kb.keyboard.set_input(mut k, 1, 0, 16777216)
-    if !k.allows_learning || k.noise_habits.axis.samples != 0 || k.noise_habits.reverts != 0 {
+    if k.allows_learning || k.noise_habits.axis.samples != 0 || k.noise_habits.reverts != 0 {
         return false
     }
     if kb.keyboard.record_noise_habits_correction(mut k, false, "replay") {
