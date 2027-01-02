@@ -235,6 +235,26 @@ enabled, structured events flow through `kb.logging`:
   `gate="user_kept"` with `typed="..."`. The store records the restored
   spelling on backspace, side-flick, undo/revert and retype after space,
   punctuation and punctuation-plus-smart-space commits.
+- `src=autocorrect ev=feedback` (debug only, release-silent, opt-in) -
+  bounded session correction-feedback events for exact lowercase
+  `(lang, typed, candidate)` pairs: `action="enable"` (`enabled`, `lang`,
+  `entries`), `action="clear"` (`via="policy"`, `entries_before`, `entries`,
+  `pending_cleared`), `action="write"` (`kind="positive|negative"`, `via`,
+  `lang`, `typed`, `cand`, `positive`, `negative`, `adj`, `entries`, `tick`,
+  `evictions`, `evicted`), `action="read"` (`via`, `lang`, `typed`, `cand`,
+  `positive`, `negative`, `adj`, `suppressed`, `entries`),
+  `action="decision"` (`source`, `lang`, `typed`, `cand`, `has_candidate`,
+  `adj`, `suppressed`, `accepted`, `gate`, `entries`) and
+  `action="prune"` (`via="blocked"`, `lang`, `removed`, `entries`). Suppressed
+  candidates keep `gate="feedback_suppressed"` in `ev=decision` and bounded
+  `ev=candidate_trace` lines; unified scoring lines add `feedback=` to
+  `ev=scoring`, `ev=scoring_decision` and `ev=calibration`. Metrics are
+  `autocorrect.feedback.write`, `.write.positive`, `.write.negative`,
+  `.read`, `.suppressed`, `.decision`, `.clear`, `.evict` and `.prune`.
+  Word fields are bounded to `FEEDBACK_MAX_WORD_CHARS`; no raw sentences,
+  tap coordinates or history are stored. Events and metrics check debug
+  level first, so logging off and release builds stay silent. The store and
+  privacy clearing rules are documented in [tuning.md](tuning.md).
 - `src=autocorrect ev=deep_search` — multi-edit commit path that retries the
   tier-1 candidate search with `scan_limit=12000`: typed word, shallow
   candidate/edits, deep candidate, accepted/changed flags, `feature="deep_scan"`,

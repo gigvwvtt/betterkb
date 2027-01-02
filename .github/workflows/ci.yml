@@ -201,6 +201,16 @@ jobs:
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY" autocorrect-pool-eval.log
 
+      - name: Autocorrect feedback replay (report-only)
+        run: |
+          set -euo pipefail
+          {
+            echo "## Autocorrect feedback replay (report-only)"
+            echo '```'
+            ./build/betterkb eval feedback --data-dir fixtures/mini
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY" autocorrect-feedback-replay.log
+
       - name: CLI latency probe (report-only)
         env:
           BETTERKB_DATA: ${{ github.workspace }}/build/data

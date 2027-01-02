@@ -1,0 +1,10 @@
+# Deterministic autocorrect correction feedback replay manifest.
+# Columns: id	lang	scenario	typed	candidate
+# Local fixture words only; report-only and deterministic across legacy/unified.
+ru_revert_suppresses_repeat	ru	revert	превет	привет
+en_accept_boosts_next_use	en	accept	teh	the
+ru_incognito_writes_nothing	ru	incognito	веером	вечером
+en_no_learning_writes_nothing	en	no_learning	helllo	hello
+ru_decay_and_lru_bounds	ru	bounds	превет	привет
+ru_empty_feedback_keeps_legacy	ru	empty	веером	вечером
+en_empty_feedback_keeps_unified	en	empty	helllo	hello

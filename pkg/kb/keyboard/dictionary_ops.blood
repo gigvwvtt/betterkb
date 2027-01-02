@@ -94,6 +94,7 @@ pub fn remove_learned_word(mut k: Keyboard, word: str) -> bool {
 
 /// Clear auto-learned words and their automatic dictionary entries.
 pub fn clear_learned_words(mut k: Keyboard) -> bool {
+    clear_correction_feedback(mut k)
     let words: Vec<str> = []
     for w in k.learned_words.items_view() {
         words.push(w.clone())
@@ -410,6 +411,7 @@ fn toggle_autocorrect_chain(mut k: Keyboard) -> Option<i32> {
             let start = k.autocorrect_start
             let end = k.autocorrect_end
             let from = k.autocorrect_from.clone()
+            let _ = record_correction_feedback_negative(mut k, from.clone(), to.clone(), "revert")
             let _ = remember_user_fixed(mut k, from.clone())
             let cursor = k.editor.sel_end
             let trailing_space = cursor == end + 1

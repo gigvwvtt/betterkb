@@ -1,0 +1,668 @@
+namespace kb.keyboard
+
+// Bounded opt-in correction feedback for autocorrect decisions.
+//
+// Stores only session-scoped evidence for exact lowercase (typed, candidate)
+// pairs: positive counts for accepted/kept corrections and negative counts for
+// reverts, backspaces and undos. No raw sentences, tap coordinates, timestamps
+// or unbounded history are stored. Entries decay by tick recency and the table
+// is capped by LRU capacity. The feature is disabled by default and respects
+// incognito, field learning policy, blocked words, user dictionary resets,
+// language switches and state loads. Persistence is intentionally isolated in
+// the export/import hooks below and not wired into `kb.persist` until the
+// product decides to persist this evidence.
+
+pub const FEEDBACK_MAX_ENTRIES: u64 = 64
+pub const FEEDBACK_MAX_WORD_CHARS: u64 = 48
+pub const FEEDBACK_MAX_COUNT: u64 = 63
+pub const FEEDBACK_MAX_TICK: u64 = 1000000000
+pub const FEEDBACK_DECAY_TICKS: u64 = 8
+pub const FEEDBACK_MAX_DECAY_SHIFT: u64 = 6
+pub const FEEDBACK_POSITIVE_WEIGHT: f64 = 0.05
+pub const FEEDBACK_NEGATIVE_WEIGHT: f64 = 0.18
+pub const FEEDBACK_MAX_BOOST: f64 = 0.12
+pub const FEEDBACK_MAX_PENALTY: f64 = 0.36
+pub const FEEDBACK_SUPPRESS_MIN_NEGATIVE: u64 = 1
+
+pub struct FeedbackEvidence {
+    pub lang: str
+    pub typed: str
+    pub candidate: str
+    pub positive: u64
+    pub negative: u64
+    pub last_update: u64
+    pub last_used: u64
+}
+
+pub struct FeedbackPending {
+    pub lang: str
+    pub typed: str
+    pub candidate: str
+}
+
+pub struct CorrectionFeedback {
+    pub enabled: bool
+    pub tick: u64
+    pub entries: Vec<FeedbackEvidence>
+    pub pending: Option<FeedbackPending>
+    pub evictions: u64
+    pub writes: u64
+}
+
+@derive(Copy)
+pub struct FeedbackLookup {
+    pub matched: bool
+    pub positive: u64
+    pub negative: u64
+    pub adjustment: f64
+    pub suppressed: bool
+}
+
+pub fn new_correction_feedback() -> CorrectionFeedback {
+    CorrectionFeedback {
+        enabled: false
+        tick: 0
+        entries: []
+        pending: .None
+        evictions: 0
+        writes: 0
+    }
+}
+
+fn normalize_feedback_word(raw: str) -> Option<str> {
+    kb.keyboard.normalize_user_fixed_word(raw)
+}
+
+fn feedback_bounded_word(raw: str) -> str {
+    match normalize_feedback_word(raw) {
+        .Some(v) => v,
+        .None => {
+            let n = kb.text.char_count(raw)
+            if n <= FEEDBACK_MAX_WORD_CHARS {
+                raw.clone()
+            } else {
+                kb.text.char_slice(raw, 0, FEEDBACK_MAX_WORD_CHARS)
+            }
+        }
+    }
+}
+
+fn feedback_empty_lookup() -> FeedbackLookup {
+    FeedbackLookup {
+        matched: false
+        positive: 0
+        negative: 0
+        adjustment: 0.0
+        suppressed: false
+    }
+}
+
+fn feedback_clamp_count(v: u64) -> u64 {
+    if v > FEEDBACK_MAX_COUNT { FEEDBACK_MAX_COUNT } else { v }
+}
+
+fn feedback_increment(v: u64) -> u64 {
+    if v >= FEEDBACK_MAX_COUNT { FEEDBACK_MAX_COUNT } else { v + 1 }
+}
+
+fn feedback_shifted(count: u64, shift: u64) -> u64 {
+    if count == 0 || shift >= FEEDBACK_MAX_DECAY_SHIFT {
+        return 0
+    }
+    if shift == 0 {
+        return count
+    }
+    count >> shift
+}
+
+fn feedback_decay_shift(now: u64, last: u64) -> u64 {
+    if now <= last {
+        return 0
+    }
+    let steps = (now - last) / FEEDBACK_DECAY_TICKS
+    if steps > FEEDBACK_MAX_DECAY_SHIFT {
+        FEEDBACK_MAX_DECAY_SHIFT
+    } else {
+        steps
+    }
+}
+
+fn feedback_advance_tick(mut k: Keyboard) -> u64 {
+    if k.feedback.tick < FEEDBACK_MAX_TICK {
+        k.feedback.tick += 1
+    }
+    k.feedback.tick
+}
+
+fn feedback_adjustment_from_counts(positive: u64, negative: u64) -> f64 {
+    let mut_adj = positive.to_f64() * FEEDBACK_POSITIVE_WEIGHT
+        - negative.to_f64() * FEEDBACK_NEGATIVE_WEIGHT
+    if mut_adj > FEEDBACK_MAX_BOOST {
+        mut_adj = FEEDBACK_MAX_BOOST
+    } else if mut_adj < (0.0 - FEEDBACK_MAX_PENALTY) {
+        mut_adj = 0.0 - FEEDBACK_MAX_PENALTY
+    }
+    if mut_adj != mut_adj {
+        return 0.0
+    }
+    mut_adj
+}
+
+fn feedback_counts_for_entry(entry: FeedbackEvidence, now: u64) -> (u64, u64) {
+    let shift = feedback_decay_shift(now, entry.last_update)
+    (
+        feedback_shifted(entry.positive, shift),
+        feedback_shifted(entry.negative, shift),
+    )
+}
+
+fn feedback_remove_entry_at(entries: Vec<FeedbackEvidence>, drop_index: u64) -> Vec<FeedbackEvidence> {
+    let out: Vec<FeedbackEvidence> = []
+    let i: u64 = 0
+    while i < entries.len() {
+        if i != drop_index {
+            out.push(entries[i].clone())
+        }
+        i += 1
+    }
+    out
+}
+
+fn feedback_usable_word(k: Keyboard, word: str) -> bool {
+    if word.is_empty() {
+        return false
+    }
+    k.blocked.is_available(word, k.user_words)
+}
+
+pub fn feedback_enabled(k: Keyboard) -> bool {
+    k.feedback.enabled
+}
+
+/// Enable or disable session correction feedback. Disabling drops the table
+/// and pending evidence so re-enabling cannot activate stale preferences.
+pub fn set_correction_feedback_enabled(mut k: Keyboard, on: bool) {
+    if k.feedback.enabled == on {
+        return
+    }
+    k.feedback.enabled = on
+    if !on {
+        clear_correction_feedback(mut k)
+    }
+    if kb.logging.Log.wants(k.log, .Debug) {
+        log_event(mut k, .Debug, "autocorrect", "feedback", [
+            kb.logging.text("action", "enable")
+            kb.logging.flag("enabled", on)
+            kb.logging.text("lang", k.lang.code())
+            kb.logging.uint("entries", k.feedback.entries.len())
+        ])
+    }
+}
+
+/// Drop the session feedback table and any staged pending evidence.
+pub fn clear_correction_feedback(mut k: Keyboard) {
+    let had_entries = k.feedback.entries.len()
+    let had_pending = k.feedback.pending.is_some()
+    k.feedback.entries.clear()
+    k.feedback.pending = .None
+    k.feedback.tick = 0
+    if (had_entries > 0 || had_pending) && kb.logging.Log.wants(k.log, .Debug) {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.feedback.clear")
+        log_event(mut k, .Debug, "autocorrect", "feedback", [
+            kb.logging.text("action", "clear")
+            kb.logging.text("via", "policy")
+            kb.logging.text("lang", k.lang.code())
+            kb.logging.uint("entries_before", had_entries)
+            kb.logging.uint("entries", k.feedback.entries.len())
+            kb.logging.flag("pending_cleared", had_pending)
+        ])
+    }
+}
+
+pub fn cancel_pending_correction_feedback(mut k: Keyboard) {
+    k.feedback.pending = .None
+}
+
+fn feedback_log_write(mut k: Keyboard, positive: bool, via: str, typed: str, candidate: str, entry: FeedbackEvidence, evicted: bool) {
+    if !kb.logging.Log.wants(k.log, .Debug) {
+        return
+    }
+    kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.feedback.write")
+    if positive {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.feedback.write.positive")
+    } else {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.feedback.write.negative")
+    }
+    if evicted {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.feedback.evict")
+    }
+    let adj = feedback_adjustment_from_counts(entry.positive, entry.negative)
+    log_event(mut k, .Debug, "autocorrect", "feedback", [
+        kb.logging.text("action", "write")
+        kb.logging.text("kind", if positive { "positive" } else { "negative" })
+        kb.logging.text("via", via)
+        kb.logging.text("lang", entry.lang.clone())
+        kb.logging.text("typed", feedback_bounded_word(typed))
+        kb.logging.text("cand", feedback_bounded_word(candidate))
+        kb.logging.uint("positive", entry.positive)
+        kb.logging.uint("negative", entry.negative)
+        kb.logging.float("adj", adj)
+        kb.logging.uint("entries", k.feedback.entries.len())
+        kb.logging.uint("tick", k.feedback.tick)
+        kb.logging.uint("evictions", k.feedback.evictions)
+        kb.logging.flag("evicted", evicted)
+    ])
+}
+
+fn feedback_record_pair(mut k: Keyboard, typed_raw: str, candidate_raw: str, positive: bool, via: str) -> bool {
+    if !k.feedback.enabled || !can_learn(k) {
+        return false
+    }
+    let typed = match normalize_feedback_word(typed_raw) {
+        .Some(v) => v,
+        .None => return false,
+    }
+    let candidate = match normalize_feedback_word(candidate_raw) {
+        .Some(v) => v,
+        .None => return false,
+    }
+    if typed == candidate {
+        return false
+    }
+    if !feedback_usable_word(k, typed.clone()) || !feedback_usable_word(k, candidate.clone()) {
+        return false
+    }
+    let code = k.lang.code()
+    let tick = feedback_advance_tick(mut k)
+    let mut_index: i64 = -1
+    let i: u64 = 0
+    while i < k.feedback.entries.len() {
+        let e = k.feedback.entries[i].clone()
+        if e.lang == code && e.typed == typed && e.candidate == candidate {
+            mut_index = i.to_i64()
+            break
+        }
+        i += 1
+    }
+    let mut_evicted = false
+    if mut_index < 0 && k.feedback.entries.len() >= FEEDBACK_MAX_ENTRIES {
+        let victim_index: u64 = 0
+        let mut_victim_used = k.feedback.entries[0].last_used
+        let vi: u64 = 1
+        while vi < k.feedback.entries.len() {
+            if k.feedback.entries[vi].last_used < mut_victim_used {
+                victim_index = vi
+                mut_victim_used = k.feedback.entries[vi].last_used
+            }
+            vi += 1
+        }
+        k.feedback.entries = feedback_remove_entry_at(k.feedback.entries.clone(), victim_index)
+        k.feedback.evictions += 1
+        mut_evicted = true
+    }
+    if mut_index >= 0 {
+        let idx = mut_index.to_u64()
+        let e = k.feedback.entries[idx].clone()
+        let shift = feedback_decay_shift(tick, e.last_update)
+        let mut_positive = feedback_shifted(e.positive, shift)
+        let mut_negative = feedback_shifted(e.negative, shift)
+        if positive {
+            mut_positive = feedback_increment(mut_positive)
+        } else {
+            mut_negative = feedback_increment(mut_negative)
+        }
+        k.feedback.entries[idx].positive = mut_positive
+        k.feedback.entries[idx].negative = mut_negative
+        k.feedback.entries[idx].last_update = tick
+        k.feedback.entries[idx].last_used = tick
+    } else {
+        k.feedback.entries.push(FeedbackEvidence {
+            lang: code.clone()
+            typed: typed.clone()
+            candidate: candidate.clone()
+            positive: if positive { 1u64 } else { 0u64 }
+            negative: if positive { 0u64 } else { 1u64 }
+            last_update: tick
+            last_used: tick
+        })
+    }
+    k.feedback.writes += 1
+    let entry_index = if mut_index >= 0 {
+        mut_index.to_u64()
+    } else {
+        if k.feedback.entries.len() == 0 { 0 } else { k.feedback.entries.len() - 1 }
+    }
+    if entry_index < k.feedback.entries.len() {
+        let entry = k.feedback.entries[entry_index].clone()
+        feedback_log_write(mut k, positive, via, typed, candidate, entry, mut_evicted)
+    }
+    true
+}
+
+pub fn record_correction_feedback_positive(mut k: Keyboard, typed: str, candidate: str, via: str) -> bool {
+    feedback_record_pair(mut k, typed, candidate, true, via)
+}
+
+pub fn record_correction_feedback_negative(mut k: Keyboard, typed: str, candidate: str, via: str) -> bool {
+    k.feedback.pending = .None
+    feedback_record_pair(mut k, typed, candidate, false, via)
+}
+
+/// Stage the latest committed autocorrection as pending positive evidence.
+/// A later revert, backspace or undo cancels it and records negative evidence
+/// instead; the next non-reverting action confirms the positive evidence.
+pub fn stage_correction_feedback_pending(mut k: Keyboard, typed_raw: str, candidate_raw: str) -> bool {
+    if !k.feedback.enabled || !can_learn(k) {
+        return false
+    }
+    let typed = match normalize_feedback_word(typed_raw) {
+        .Some(v) => v,
+        .None => return false,
+    }
+    let candidate = match normalize_feedback_word(candidate_raw) {
+        .Some(v) => v,
+        .None => return false,
+    }
+    if typed == candidate {
+        return false
+    }
+    if !feedback_usable_word(k, typed.clone()) || !feedback_usable_word(k, candidate.clone()) {
+        return false
+    }
+    if k.feedback.pending is .Some(_) {
+        let _ = confirm_pending_correction_feedback(mut k)
+    }
+    k.feedback.pending = .Some(FeedbackPending {
+        lang: k.lang.code()
+        typed: typed
+        candidate: candidate
+    })
+    true
+}
+
+pub fn confirm_pending_correction_feedback(mut k: Keyboard) -> bool {
+    let p = match k.feedback.pending.clone() {
+        .Some(v) => v,
+        .None => return false,
+    }
+    k.feedback.pending = .None
+    if !k.feedback.enabled || !can_learn(k) {
+        return false
+    }
+    if p.lang != k.lang.code() {
+        return false
+    }
+    feedback_record_pair(mut k, p.typed, p.candidate, true, "accepted")
+}
+
+/// Cancel pending accepted evidence and record negative evidence for the
+/// staged correction pair when the user immediately undoes or edits it.
+pub fn record_pending_correction_feedback_negative(mut k: Keyboard, via: str) -> bool {
+    let p = match k.feedback.pending.clone() {
+        .Some(v) => v,
+        .None => return false,
+    }
+    k.feedback.pending = .None
+    if p.lang != k.lang.code() {
+        return false
+    }
+    feedback_record_pair(mut k, p.typed, p.candidate, false, via)
+}
+
+pub fn feedback_lookup(k: Keyboard, typed_raw: str, candidate_raw: str) -> FeedbackLookup {
+    if !k.feedback.enabled || !can_learn(k) {
+        return feedback_empty_lookup()
+    }
+    let typed = match normalize_feedback_word(typed_raw) {
+        .Some(v) => v,
+        .None => return feedback_empty_lookup(),
+    }
+    let candidate = match normalize_feedback_word(candidate_raw) {
+        .Some(v) => v,
+        .None => return feedback_empty_lookup(),
+    }
+    if typed == candidate {
+        return feedback_empty_lookup()
+    }
+    if !feedback_usable_word(k, typed.clone()) || !feedback_usable_word(k, candidate.clone()) {
+        return feedback_empty_lookup()
+    }
+    let code = k.lang.code()
+    let i: u64 = 0
+    while i < k.feedback.entries.len() {
+        let e = k.feedback.entries[i].clone()
+        if e.lang == code && e.typed == typed && e.candidate == candidate {
+            let counts = feedback_counts_for_entry(e, k.feedback.tick)
+            let pos = feedback_clamp_count(counts.0)
+            let neg = feedback_clamp_count(counts.1)
+            let suppressed = neg >= FEEDBACK_SUPPRESS_MIN_NEGATIVE && neg > pos
+            return FeedbackLookup {
+                matched: true
+                positive: pos
+                negative: neg
+                adjustment: feedback_adjustment_from_counts(pos, neg)
+                suppressed: suppressed
+            }
+        }
+        i += 1
+    }
+    feedback_empty_lookup()
+}
+
+pub fn feedback_confidence_adjustment(k: Keyboard, typed: str, candidate: str) -> f64 {
+    feedback_lookup(k, typed, candidate).adjustment
+}
+
+pub fn feedback_suppresses(k: Keyboard, typed: str, candidate: str) -> bool {
+    feedback_lookup(k, typed, candidate).suppressed
+}
+
+pub fn log_feedback_read(mut k: Keyboard, via: str, typed: str, candidate: str, lookup: FeedbackLookup) {
+    if !kb.logging.Log.wants(k.log, .Debug) || !lookup.matched {
+        return
+    }
+    kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.feedback.read")
+    if lookup.suppressed {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.feedback.suppressed")
+    }
+    log_event(mut k, .Debug, "autocorrect", "feedback", [
+        kb.logging.text("action", "read")
+        kb.logging.text("via", via)
+        kb.logging.text("lang", k.lang.code())
+        kb.logging.text("typed", feedback_bounded_word(typed))
+        kb.logging.text("cand", feedback_bounded_word(candidate))
+        kb.logging.uint("positive", lookup.positive)
+        kb.logging.uint("negative", lookup.negative)
+        kb.logging.float("adj", lookup.adjustment)
+        kb.logging.flag("suppressed", lookup.suppressed)
+        kb.logging.uint("entries", k.feedback.entries.len())
+    ])
+}
+
+pub fn log_feedback_decision(mut k: Keyboard, source: str, typed: str, candidate: str, has_candidate: bool, adjustment: f64, suppressed: bool, accepted: bool, gate: str) {
+    if !kb.logging.Log.wants(k.log, .Debug) || !k.feedback.enabled {
+        return
+    }
+    kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.feedback.decision")
+    log_event(mut k, .Debug, "autocorrect", "feedback", [
+        kb.logging.text("action", "decision")
+        kb.logging.text("source", source)
+        kb.logging.text("lang", k.lang.code())
+        kb.logging.text("typed", feedback_bounded_word(typed))
+        kb.logging.text("cand", feedback_bounded_word(candidate))
+        kb.logging.flag("has_candidate", has_candidate)
+        kb.logging.float("adj", adjustment)
+        kb.logging.flag("suppressed", suppressed)
+        kb.logging.flag("accepted", accepted)
+        kb.logging.text("gate", gate)
+        kb.logging.uint("entries", k.feedback.entries.len())
+    ])
+}
+
+/// Remove entries or pending evidence that mentions a now-blocked word.
+pub fn prune_correction_feedback_blocked(mut k: Keyboard) {
+    let kept: Vec<FeedbackEvidence> = []
+    let mut_removed: u64 = 0
+    let i: u64 = 0
+    while i < k.feedback.entries.len() {
+        let e = k.feedback.entries[i].clone()
+        if feedback_usable_word(k, e.typed.clone()) && feedback_usable_word(k, e.candidate.clone()) {
+            kept.push(e.clone())
+        } else {
+            mut_removed += 1
+        }
+        i += 1
+    }
+    if mut_removed > 0 {
+        k.feedback.entries = kept
+        if kb.logging.Log.wants(k.log, .Debug) {
+            kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.feedback.prune")
+            log_event(mut k, .Debug, "autocorrect", "feedback", [
+                kb.logging.text("action", "prune")
+                kb.logging.text("via", "blocked")
+                kb.logging.text("lang", k.lang.code())
+                kb.logging.uint("removed", mut_removed)
+                kb.logging.uint("entries", k.feedback.entries.len())
+            ])
+        }
+    } else {
+        k.feedback.entries = kept
+    }
+    match k.feedback.pending.clone() {
+        .Some(p) => {
+            if !feedback_usable_word(k, p.typed) || !feedback_usable_word(k, p.candidate) {
+                k.feedback.pending = .None
+            }
+        }
+        .None => {}
+    }
+}
+
+/// Isolated persistence hook: export bounded session evidence as deterministic
+/// lines. Not called from `kb.persist.serialize` while persistence is pending a
+/// product decision. Respects the existing learning/privacy boundary.
+pub fn correction_feedback_persistence_export(k: Keyboard) -> str {
+    if !k.feedback.enabled || !can_learn(k) {
+        return ""
+    }
+    let out = ""
+    let i: u64 = 0
+    while i < k.feedback.entries.len() {
+        let e = k.feedback.entries[i].clone()
+        if feedback_usable_word(k, e.typed.clone()) && feedback_usable_word(k, e.candidate.clone()) {
+            let counts = feedback_counts_for_entry(e, k.feedback.tick)
+            let pos = feedback_clamp_count(counts.0)
+            let neg = feedback_clamp_count(counts.1)
+            if pos > 0 || neg > 0 {
+                out.push("correction_feedback\t${e.lang}\t${e.typed}\t${e.candidate}\t${pos}\t${neg}\t${e.last_used}\n")
+            }
+        }
+        i += 1
+    }
+    out
+}
+
+fn feedback_parse_u64(raw: str) -> Option<u64> {
+    let v = std.text.parse_u64(raw.trim()) catch {
+        std.Malformed { .. } => return .None,
+        std.Overflow { .. } => return .None,
+    }
+    .Some(v)
+}
+
+/// Isolated persistence hook: import one exported line with bounded
+/// sanitization. Not called from `kb.persist.apply`; malformed, duplicate or
+/// oversized fields are rejected or clamped and capacity/LRU rules stay active.
+pub fn apply_correction_feedback_persistence_line(mut k: Keyboard, line: str) -> bool {
+    if !k.feedback.enabled || !can_learn(k) {
+        return false
+    }
+    let s = line.trim()
+    if s.is_empty() || s.starts_with("#") {
+        return false
+    }
+    let p = s.split("\t")
+    if p.len() < 7 || p[0] != "correction_feedback" {
+        return false
+    }
+    if p[1] != "ru" && p[1] != "en" {
+        return false
+    }
+    if p[1] != k.lang.code() {
+        return false
+    }
+    let typed = match normalize_feedback_word(p[2].clone()) {
+        .Some(v) => v,
+        .None => return false,
+    }
+    let candidate = match normalize_feedback_word(p[3].clone()) {
+        .Some(v) => v,
+        .None => return false,
+    }
+    if typed == candidate {
+        return false
+    }
+    if !feedback_usable_word(k, typed.clone()) || !feedback_usable_word(k, candidate.clone()) {
+        return false
+    }
+    let pos = feedback_clamp_count(match feedback_parse_u64(p[4].clone()) { .Some(v) => v, .None => return false })
+    let neg = feedback_clamp_count(match feedback_parse_u64(p[5].clone()) { .Some(v) => v, .None => return false })
+    if pos == 0 && neg == 0 {
+        return false
+    }
+    let _ = feedback_parse_u64(p[6].clone())
+    let tick = feedback_advance_tick(mut k)
+    let mut_index: i64 = -1
+    let i: u64 = 0
+    while i < k.feedback.entries.len() {
+        let e = k.feedback.entries[i].clone()
+        if e.lang == p[1] && e.typed == typed && e.candidate == candidate {
+            mut_index = i.to_i64()
+            break
+        }
+        i += 1
+    }
+    if mut_index < 0 && k.feedback.entries.len() >= FEEDBACK_MAX_ENTRIES {
+        let victim_index: u64 = 0
+        let mut_victim_used = k.feedback.entries[0].last_used
+        let vi: u64 = 1
+        while vi < k.feedback.entries.len() {
+            if k.feedback.entries[vi].last_used < mut_victim_used {
+                victim_index = vi
+                mut_victim_used = k.feedback.entries[vi].last_used
+            }
+            vi += 1
+        }
+        k.feedback.entries = feedback_remove_entry_at(k.feedback.entries.clone(), victim_index)
+        k.feedback.evictions += 1
+    }
+    if mut_index >= 0 {
+        let idx = mut_index.to_u64()
+        k.feedback.entries[idx].positive = pos
+        k.feedback.entries[idx].negative = neg
+        k.feedback.entries[idx].last_update = tick
+        k.feedback.entries[idx].last_used = tick
+    } else {
+        k.feedback.entries.push(FeedbackEvidence {
+            lang: p[1].clone()
+            typed: typed
+            candidate: candidate
+            positive: pos
+            negative: neg
+            last_update: tick
+            last_used: tick
+        })
+    }
+    k.feedback.writes += 1
+    true
+}
+
+pub fn import_correction_feedback_lines(mut k: Keyboard, text: str) -> u64 {
+    let accepted: u64 = 0
+    for line in text.lines() {
+        if apply_correction_feedback_persistence_line(mut k, line) {
+            accepted += 1
+        }
+    }
+    accepted
+}

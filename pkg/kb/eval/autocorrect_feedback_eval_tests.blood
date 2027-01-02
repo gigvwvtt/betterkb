@@ -1,0 +1,84 @@
+namespace kb.eval
+
+// Correction feedback replay manifest and deterministic scenario coverage for
+// both legacy and unified scoring modes.
+
+test "feedback replay manifest is deterministic and covers every scenario" {
+    provide { std.sys.Host } {
+        let text = std.sys.Fs.read_text(FEEDBACK_REPLAY_MANIFEST_PATH)?
+        let cases = parse_feedback_replay_manifest(text.clone())
+        assert cases.len() == 7
+        let seen: Set<str> = Set.new()
+        let has_revert = false
+        let has_accept = false
+        let has_incognito = false
+        let has_no_learning = false
+        let has_bounds = false
+        let has_empty = false
+        let i: u64 = 0
+        while i < cases.len() {
+            let c = cases[i]
+            assert !c.id.is_empty() && !c.typed.is_empty() && !c.candidate.is_empty()
+            assert c.typed != c.candidate
+            assert c.lang == "ru" || c.lang == "en"
+            assert !seen.contains(c.id.clone())
+            let _ = seen.insert(c.id.clone())
+            match c.scenario {
+                .Revert => has_revert = true
+                .Accept => has_accept = true
+                .Incognito => has_incognito = true
+                .NoLearning => has_no_learning = true
+                .Bounds => has_bounds = true
+                .Empty => has_empty = true
+            }
+            i += 1
+        }
+        assert has_revert && has_accept && has_incognito && has_no_learning && has_bounds && has_empty
+
+        let malformed = "only_three\tru\trevert\nbad_scenario\tru\tnope\tа\tб\nbad_lang\tde\trevert\tа\tб\n\n# ignored\n"
+        assert parse_feedback_replay_manifest(malformed).len() == 0
+        assert parse_feedback_replay_manifest(text).len() == 7
+    }
+}
+
+test "feedback replay passes all scenarios in legacy and unified modes" {
+    provide { std.sys.Host } {
+        let text = std.sys.Fs.read_text(FEEDBACK_REPLAY_MANIFEST_PATH)?
+        let cases = parse_feedback_replay_manifest(text)
+        assert cases.len() == 7
+
+        let legacy_k = kb.keyboard.load("fixtures/mini", sweep_settings())?
+        let legacy = evaluate_feedback_replay(mut legacy_k, cases.clone(), kb.keyboard.AutocorrectScoringMode.Legacy)
+        assert legacy.cases == 7 && legacy.passed == 7
+        assert legacy.revert_total == 1 && legacy.revert_passed == 1
+        assert legacy.accept_total == 1 && legacy.accept_passed == 1
+        assert legacy.privacy_total == 2 && legacy.privacy_passed == 2
+        assert legacy.bounds_total == 1 && legacy.bounds_passed == 1
+        assert legacy.empty_total == 2 && legacy.empty_passed == 2
+        let legacy_line = feedback_replay_line("legacy", legacy)
+        assert legacy_line.contains("autocorrect_feedback_eval mode=legacy cases=7 passed=7")
+        assert legacy_line.contains("revert=1/1")
+        assert legacy_line.contains("accept=1/1")
+        assert legacy_line.contains("privacy=2/2")
+        assert legacy_line.contains("bounds=1/1")
+        assert legacy_line.contains("empty=2/2")
+        let legacy_again = evaluate_feedback_replay(mut legacy_k, cases.clone(), kb.keyboard.AutocorrectScoringMode.Legacy)
+        assert feedback_replay_line("legacy", legacy_again) == legacy_line
+
+        let unified_k = kb.keyboard.load("fixtures/mini", sweep_settings())?
+        let unified = evaluate_feedback_replay(mut unified_k, cases.clone(), kb.keyboard.AutocorrectScoringMode.Unified)
+        assert unified.cases == 7 && unified.passed == 7
+        assert unified.revert_total == 1 && unified.revert_passed == 1
+        assert unified.accept_total == 1 && unified.accept_passed == 1
+        assert unified.privacy_total == 2 && unified.privacy_passed == 2
+        assert unified.bounds_total == 1 && unified.bounds_passed == 1
+        assert unified.empty_total == 2 && unified.empty_passed == 2
+        let unified_line = feedback_replay_line("unified", unified)
+        assert unified_line.contains("autocorrect_feedback_eval mode=unified cases=7 passed=7")
+        let unified_again = evaluate_feedback_replay(mut unified_k, cases, kb.keyboard.AutocorrectScoringMode.Unified)
+        assert feedback_replay_line("unified", unified_again) == unified_line
+
+        let existing = std.sys.Fs.read_text(TRACE_MANIFEST_PATH)?
+        assert parse_trace_manifest(existing).len() == 10
+    }
+}

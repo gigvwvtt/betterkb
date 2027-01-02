@@ -1,0 +1,95 @@
+namespace betterkb
+
+// Report-only `betterkb eval feedback` replay over the deterministic local
+// correction-feedback manifest. Runs the real keyboard for legacy and unified
+// scoring modes and prints stable key=value summary lines.
+
+fn eval_feedback_usage() -> str {
+    let s = ""
+    s.push("usage: betterkb eval feedback [options]\n\n")
+    s.push("Report-only deterministic autocorrect correction-feedback replay.\n")
+    s.push("Runs revert, accept, incognito/no-learning, bounds and empty-feedback scenarios.\n\n")
+    s.push("Options:\n")
+    s.push("  --data-dir DIR              keyboard data directory (default data/public)\n")
+    s.push("  --manifest PATH             replay manifest (default ${kb.eval.FEEDBACK_REPLAY_MANIFEST_PATH})\n")
+    s.push("  --autocorrect-scoring M     legacy|unified (default both)\n")
+    s.push("  --help                      show this help\n")
+    s
+}
+
+fn eval_feedback_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let data_dir = "data/public"
+    let manifest = kb.eval.FEEDBACK_REPLAY_MANIFEST_PATH
+    let selected = ""
+    let i = start
+    while i < args.len() {
+        let flag = args[i].clone()
+        if flag == "--help" || flag == "-h" {
+            out(eval_feedback_usage())?
+            return 0
+        }
+        if i + 1 >= args.len() {
+            std.sys.Stdio.eprintln("eval feedback: missing value for ${flag}")
+            return 2
+        }
+        if flag == "--data-dir" {
+            data_dir = args[i + 1].clone()
+            i += 2
+        } else if flag == "--manifest" {
+            manifest = args[i + 1].clone()
+            i += 2
+        } else if flag == "--autocorrect-scoring" {
+            let m = kb.text.lower(args[i + 1].clone())
+            if m != "legacy" && m != "unified" {
+                std.sys.Stdio.eprintln("eval feedback: --autocorrect-scoring expects legacy|unified")
+                return 2
+            }
+            selected = m
+            i += 2
+        } else {
+            std.sys.Stdio.eprintln("eval feedback: unknown option: ${flag}")
+            return 2
+        }
+    }
+    let text = std.sys.Fs.read_text(manifest.clone()) catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("eval feedback: cannot read manifest path=${manifest}")
+            return 1
+        }
+        std.Malformed { .. } => {
+            std.sys.Stdio.eprintln("eval feedback: malformed manifest path=${manifest}")
+            return 1
+        }
+    }
+    let cases = kb.eval.parse_feedback_replay_manifest(text)
+    if cases.is_empty() {
+        std.sys.Stdio.eprintln("eval feedback: manifest has no cases path=${manifest}")
+        return 1
+    }
+    let modes: Vec<kb.keyboard.AutocorrectScoringMode> = if selected.is_empty() {
+        [kb.keyboard.AutocorrectScoringMode.Legacy, kb.keyboard.AutocorrectScoringMode.Unified]
+    } else if selected == "unified" {
+        [kb.keyboard.AutocorrectScoringMode.Unified]
+    } else {
+        [kb.keyboard.AutocorrectScoringMode.Legacy]
+    }
+    for mode in modes {
+        let k = kb.keyboard.load(data_dir.clone(), kb.eval.sweep_settings()) catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("eval feedback: cannot load data dir path=${data_dir}")
+                return 1
+            }
+            std.Malformed { .. } => {
+                std.sys.Stdio.eprintln("eval feedback: malformed data dir path=${data_dir}")
+                return 1
+            }
+        }
+        let metrics = kb.eval.evaluate_feedback_replay(mut k, cases, mode)
+        let mode_name = kb.keyboard.autocorrect_scoring_name(mode)
+        out(kb.eval.feedback_replay_line(mode_name, metrics))?
+        if metrics.passed != metrics.cases {
+            std.sys.Stdio.eprintln("eval feedback: scenario failures mode=${mode_name} passed=${metrics.passed} cases=${metrics.cases}")
+        }
+    }
+    0
+}

@@ -1,0 +1,577 @@
+namespace kb.keyboard
+
+// Bounded opt-in correction feedback tests: default-off legacy parity, pair
+// lookup math and caps, pending accept/revert lifecycle, decay/LRU bounds,
+// privacy and reset clearing, isolated persistence hooks, debug-only
+// observability and end-to-end legacy/unified behavior.
+
+fn fb_settings() -> kb.settings.Settings {
+    let st = kb.settings.defaults()
+    let _ = st.set_bool("autoCapsBox", false)
+    let _ = st.set_bool("emoji_suggestions", false)
+    st
+}
+
+fn fb_type(mut k: Keyboard, word: str) {
+    for c in word.chars() {
+        let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+    }
+}
+
+fn fb_tap(mut k: Keyboard, label: str) {
+    let _ = kb.keyboard.tap_key(mut k, label)
+}
+
+fn fb_close(actual: f64, expected: f64) -> bool {
+    actual > expected - 0.000001 && actual < expected + 0.000001
+}
+
+fn fb_index_word(i: u64) -> str {
+    let letters = "абвгдеёжзийклмнопрстуфхцчшщъыьэюя"
+    let a = std.text.from_scalar(kb.text.cp_index(letters, i % 33))
+    let b = std.text.from_scalar(kb.text.cp_index(letters, (i / 33) + 1))
+    "${a}${b}"
+}
+
+test "correction feedback defaults off and leaves legacy behavior unchanged" {
+    provide { std.sys.Host } {
+        let off = kb.keyboard.load("fixtures/mini", fb_settings())?
+        kb.keyboard.set_language(mut off, .Ru)
+        assert off.autocorrect_scoring == .Legacy
+        assert !feedback_enabled(off)
+        assert off.feedback.entries.len() == 0
+        fb_type(mut off, "веером")
+        fb_tap(mut off, "space")
+        assert kb.keyboard.text_of(off) == "вечером "
+        assert off.feedback.entries.len() == 0
+        assert off.feedback.pending is .None
+        assert off.feedback.writes == 0
+
+        let empty = kb.keyboard.load("fixtures/mini", fb_settings())?
+        kb.keyboard.set_language(mut empty, .Ru)
+        kb.keyboard.set_correction_feedback_enabled(mut empty, true)
+        let lookup = feedback_lookup(empty, "веером", "вечером")
+        assert !lookup.matched
+        assert lookup.adjustment == 0.0
+        assert !lookup.suppressed
+        fb_type(mut empty, "веером")
+        fb_tap(mut empty, "space")
+        assert kb.keyboard.text_of(empty) == "вечером "
+        assert empty.feedback.entries.len() == 0
+        assert empty.feedback.pending is .Some(_)
+        assert feedback_confidence_adjustment(empty, "веером", "вечером") == 0.0
+
+        fb_tap(mut empty, "space")
+        let accepted = feedback_lookup(empty, "веером", "вечером")
+        assert accepted.matched
+        assert accepted.positive == 1 && accepted.negative == 0
+        assert fb_close(accepted.adjustment, FEEDBACK_POSITIVE_WEIGHT)
+    }
+}
+
+test "correction feedback enable disable clear normalization and lookup caps" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", fb_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        set_correction_feedback_enabled(mut k, true)
+        assert feedback_enabled(k)
+
+        assert record_correction_feedback_positive(mut k, "  ВЕЕРОМ ", "Вечером", "test")
+        let lc = feedback_lookup(k, "веером", "вечером")
+        assert lc.matched && lc.positive == 1 && lc.negative == 0
+        assert fb_close(lc.adjustment, 0.05)
+        assert !lc.suppressed
+        assert !feedback_suppresses(k, "веером", "вечером")
+
+        assert !record_correction_feedback_positive(mut k, "слово123", "привет", "test")
+        assert !record_correction_feedback_positive(mut k, "превет", "превет", "test")
+        assert !record_correction_feedback_positive(mut k, "", "привет", "test")
+        let long = "а"
+        let li: u64 = 0
+        while li < FEEDBACK_MAX_WORD_CHARS + 4 {
+            long.push("а")
+            li += 1
+        }
+        assert !record_correction_feedback_positive(mut k, long, "привет", "test")
+
+        assert record_correction_feedback_positive(mut k, "веером", "вечером", "test")
+        assert record_correction_feedback_positive(mut k, "веером", "вечером", "test")
+        let boosted = feedback_lookup(k, "веером", "вечером")
+        assert boosted.positive == 3
+        assert fb_close(boosted.adjustment, FEEDBACK_MAX_BOOST)
+        assert k.feedback.entries.len() == 1
+
+        let count: u64 = 0
+        while count < 80 {
+            let _ = record_correction_feedback_positive(mut k, "веером", "вечером", "test")
+            count += 1
+        }
+        let capped = feedback_lookup(k, "веером", "вечером")
+        assert capped.positive == FEEDBACK_MAX_COUNT
+        assert fb_close(capped.adjustment, FEEDBACK_MAX_BOOST)
+
+        clear_correction_feedback(mut k)
+        assert k.feedback.entries.len() == 0
+        assert k.feedback.pending is .None
+        assert k.feedback.tick == 0
+
+        let neg: u64 = 0
+        while neg < 3 {
+            assert record_correction_feedback_negative(mut k, "превет", "привет", "test")
+            neg += 1
+        }
+        let bad = feedback_lookup(k, "превет", "привет")
+        assert bad.matched && bad.negative == 3 && bad.positive == 0
+        assert bad.suppressed
+        assert feedback_suppresses(k, "превет", "привет")
+        assert fb_close(bad.adjustment, 0.0 - FEEDBACK_MAX_PENALTY)
+
+        set_correction_feedback_enabled(mut k, false)
+        assert !feedback_enabled(k)
+        assert k.feedback.entries.len() == 0
+        let disabled = feedback_lookup(k, "превет", "привет")
+        assert !disabled.matched && disabled.adjustment == 0.0 && !disabled.suppressed
+        assert !record_correction_feedback_negative(mut k, "превет", "привет", "test")
+
+        set_correction_feedback_enabled(mut k, true)
+        assert k.feedback.entries.len() == 0
+        assert record_correction_feedback_negative(mut k, "превет", "привет", "test")
+        set_correction_feedback_enabled(mut k, false)
+        assert k.feedback.entries.len() == 0
+    }
+}
+
+test "correction feedback pending stage confirm cancel and revert lifecycle" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", fb_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        set_correction_feedback_enabled(mut k, true)
+
+        assert stage_correction_feedback_pending(mut k, "превет", "привет")
+        assert k.feedback.pending is .Some(_)
+        assert k.feedback.entries.len() == 0
+        assert confirm_pending_correction_feedback(mut k)
+        assert k.feedback.pending is .None
+        let accepted = feedback_lookup(k, "превет", "привет")
+        assert accepted.positive == 1 && accepted.negative == 0
+
+        assert stage_correction_feedback_pending(mut k, "превет", "привет")
+        assert record_pending_correction_feedback_negative(mut k, "revert")
+        let reverted = feedback_lookup(k, "превет", "привет")
+        assert reverted.positive == 1 && reverted.negative == 1
+        assert !reverted.suppressed
+
+        assert stage_correction_feedback_pending(mut k, "веером", "вечером")
+        assert stage_correction_feedback_pending(mut k, "превет", "привет")
+        assert k.feedback.pending is .Some(_)
+        let confirmed = feedback_lookup(k, "веером", "вечером")
+        assert confirmed.positive == 1 && confirmed.negative == 0
+        assert record_correction_feedback_negative(mut k, "превет", "привет", "undo")
+        assert k.feedback.pending is .None
+        let undone = feedback_lookup(k, "превет", "привет")
+        assert undone.positive == 1 && undone.negative == 2
+        assert record_correction_feedback_negative(mut k, "превет", "привет", "undo")
+        assert feedback_lookup(k, "превет", "привет").negative == 3
+        assert feedback_suppresses(k, "превет", "привет")
+
+        assert !stage_correction_feedback_pending(mut k, "превет", "превет")
+        assert !confirm_pending_correction_feedback(mut k)
+        assert !record_pending_correction_feedback_negative(mut k, "revert")
+    }
+}
+
+test "correction feedback decays and evicts by bounded LRU capacity" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", fb_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        set_correction_feedback_enabled(mut k, true)
+
+        let p: u64 = 0
+        while p < 4 {
+            let _ = record_correction_feedback_positive(mut k, "превет", "привет", "test")
+            p += 1
+        }
+        let base = feedback_lookup(k, "превет", "привет")
+        assert base.positive == 4 && fb_close(base.adjustment, FEEDBACK_MAX_BOOST)
+        k.feedback.tick = k.feedback.entries[0].last_update + FEEDBACK_DECAY_TICKS
+        let decayed = feedback_lookup(k, "превет", "привет")
+        assert decayed.matched && decayed.positive == 2
+        assert fb_close(decayed.adjustment, 2.0 * FEEDBACK_POSITIVE_WEIGHT)
+        k.feedback.tick = k.feedback.entries[0].last_update + FEEDBACK_DECAY_TICKS * FEEDBACK_MAX_DECAY_SHIFT
+        let gone = feedback_lookup(k, "превет", "привет")
+        assert gone.matched && gone.positive == 0
+        assert gone.adjustment == 0.0
+
+        clear_correction_feedback(mut k)
+        set_correction_feedback_enabled(mut k, true)
+        let i: u64 = 0
+        while i < FEEDBACK_MAX_ENTRIES {
+            let typed = fb_index_word(i)
+            let candidate = "${typed}я"
+            assert record_correction_feedback_positive(mut k, typed, candidate, "test")
+            i += 1
+        }
+        assert k.feedback.entries.len() == FEEDBACK_MAX_ENTRIES
+        assert k.feedback.evictions == 0
+        let first_typed = fb_index_word(0)
+        let first_cand = "${first_typed}я"
+        let second_typed = fb_index_word(1)
+        let second_cand = "${second_typed}я"
+        assert feedback_lookup(k, first_typed.clone(), first_cand.clone()).matched
+
+        assert record_correction_feedback_positive(mut k, first_typed.clone(), first_cand.clone(), "touch")
+        let extra_typed = fb_index_word(FEEDBACK_MAX_ENTRIES)
+        let extra_cand = "${extra_typed}я"
+        assert record_correction_feedback_positive(mut k, extra_typed.clone(), extra_cand.clone(), "test")
+        assert k.feedback.entries.len() == FEEDBACK_MAX_ENTRIES
+        assert k.feedback.evictions == 1
+        assert feedback_lookup(k, first_typed, first_cand).matched
+        assert !feedback_lookup(k, second_typed, second_cand).matched
+        assert feedback_lookup(k, extra_typed, extra_cand).matched
+    }
+}
+
+test "correction feedback respects privacy learning language reset and blocked policy" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", fb_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        set_correction_feedback_enabled(mut k, true)
+        assert record_correction_feedback_positive(mut k, "превет", "привет", "test")
+        assert stage_correction_feedback_pending(mut k, "веером", "вечером")
+
+        kb.keyboard.set_incognito(mut k, true)
+        assert k.feedback.entries.len() == 0
+        assert k.feedback.pending is .None
+        assert !record_correction_feedback_positive(mut k, "превет", "привет", "test")
+        assert !stage_correction_feedback_pending(mut k, "превет", "привет")
+        assert !feedback_lookup(k, "превет", "привет").matched
+        kb.keyboard.set_incognito(mut k, false)
+        assert record_correction_feedback_positive(mut k, "превет", "привет", "test")
+
+        kb.keyboard.set_input(mut k, 1, 0, 16777216)
+        assert !k.allows_learning
+        assert k.feedback.entries.len() == 0
+        assert !record_correction_feedback_positive(mut k, "превет", "привет", "test")
+        assert !stage_correction_feedback_pending(mut k, "превет", "привет")
+        kb.keyboard.set_input(mut k, 1, 0, 0)
+        assert k.allows_learning
+        assert record_correction_feedback_positive(mut k, "превет", "привет", "test")
+
+        kb.keyboard.set_language(mut k, .En)
+        assert k.feedback.entries.len() == 0
+        assert !feedback_lookup(k, "превет", "привет").matched
+        kb.keyboard.set_language(mut k, .Ru)
+        assert record_correction_feedback_positive(mut k, "превет", "привет", "test")
+
+        kb.keyboard.trim_memory(mut k)
+        assert k.feedback.entries.len() == 0
+        assert k.feedback.pending is .None
+
+        assert record_correction_feedback_positive(mut k, "превет", "привет", "test")
+        assert stage_correction_feedback_pending(mut k, "веером", "вечером")
+        assert kb.persist.apply(mut k, "betterkb-state\t1\n")
+        assert k.feedback.entries.len() == 0
+        assert k.feedback.pending is .None
+
+        assert record_correction_feedback_positive(mut k, "превет", "привет", "test")
+        let _ = kb.keyboard.clear_learned_words(mut k)
+        assert k.feedback.entries.len() == 0
+
+        assert record_correction_feedback_positive(mut k, "превет", "привет", "test")
+        assert stage_correction_feedback_pending(mut k, "превет", "привет")
+        kb.keyboard.block_word(mut k, "привет")
+        assert !feedback_lookup(k, "превет", "привет").matched
+        assert k.feedback.pending is .None
+        assert k.feedback.entries.len() == 0
+
+        kb.keyboard.unblock_word(mut k, "привет")
+        assert record_correction_feedback_positive(mut k, "превет", "привет", "test")
+    }
+}
+
+test "correction feedback obeys user-fixed spelling hard guard" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", fb_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        set_correction_feedback_enabled(mut k, true)
+        let i: u64 = 0
+        while i < 8 {
+            let _ = record_correction_feedback_positive(mut k, "превет", "привет", "test")
+            i += 1
+        }
+        assert fb_close(feedback_confidence_adjustment(k, "превет", "привет"), FEEDBACK_MAX_BOOST)
+        assert remember_user_fixed(mut k, "превет")
+        k.editor.set_text("превет")
+        let did = kb.keyboard.commit_current_word(mut k)
+        assert !did
+        assert k.editor.text == "превет"
+    }
+}
+
+test "correction feedback persistence hooks are isolated bounded and sanitize input" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", fb_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        assert correction_feedback_persistence_export(k).is_empty()
+        set_correction_feedback_enabled(mut k, true)
+        assert record_correction_feedback_positive(mut k, "превет", "привет", "test")
+        assert record_correction_feedback_negative(mut k, "веером", "вечером", "test")
+        let exported = correction_feedback_persistence_export(k)
+        assert exported.contains("correction_feedback\tru\tпревет\tпривет\t1\t0")
+        assert exported.contains("correction_feedback\tru\tвеером\tвечером\t0\t1")
+        assert !exported.contains("\n\n")
+
+        let state = kb.persist.serialize(k)
+        assert state.starts_with("betterkb-state\t1")
+        assert !state.contains("correction_feedback")
+        assert !state.contains("превет\tпривет")
+
+        let k2 = kb.keyboard.load("fixtures/mini", fb_settings())?
+        kb.keyboard.set_language(mut k2, .Ru)
+        set_correction_feedback_enabled(mut k2, true)
+        let imported = import_correction_feedback_lines(mut k2, exported)
+        assert imported == 2
+        let restored = feedback_lookup(k2, "превет", "привет")
+        assert restored.matched && restored.positive == 1 && restored.negative == 0
+        assert feedback_lookup(k2, "веером", "вечером").negative == 1
+
+        let malformed = "correction_feedback\tru\tпревет\tпривет\t0\t0\t1\ncorrection_feedback\ten\tпревет\tпривет\t1\t0\t1\ncorrection_feedback\tru\tслово123\tпривет\t1\t0\t1\ncorrection_feedback\tru\tпревет\tпривет\t999999999999999999999999999999\t0\t1\ngarbage\n\n# comment\n"
+        assert import_correction_feedback_lines(mut k2, malformed) == 0
+        assert feedback_lookup(k2, "превет", "привет").positive == 1
+        assert !apply_correction_feedback_persistence_line(mut k2, "correction_feedback\tru\tпревет\tпривет\tnotanumber\t0\t11")
+        let clamped = import_correction_feedback_lines(mut k2, "correction_feedback\tru\tвеером\tвечером\t200\t0\t9\n")
+        assert clamped == 1
+        let capped = feedback_lookup(k2, "веером", "вечером")
+        assert capped.positive == FEEDBACK_MAX_COUNT
+        assert fb_close(capped.adjustment, FEEDBACK_MAX_BOOST)
+
+        let disabled = kb.keyboard.load("fixtures/mini", fb_settings())?
+        kb.keyboard.set_language(mut disabled, .Ru)
+        assert import_correction_feedback_lines(mut disabled, exported) == 0
+        assert correction_feedback_persistence_export(disabled).is_empty()
+
+        let secret = kb.keyboard.load("fixtures/mini", fb_settings())?
+        kb.keyboard.set_language(mut secret, .Ru)
+        set_correction_feedback_enabled(mut secret, true)
+        kb.keyboard.set_incognito(mut secret, true)
+        assert correction_feedback_persistence_export(secret).is_empty()
+        assert import_correction_feedback_lines(mut secret, exported) == 0
+    }
+}
+
+test "correction feedback logs metrics and stays release silent when debug is off" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", fb_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.enable_log(mut k, .Debug, 4096)
+        set_correction_feedback_enabled(mut k, true)
+        let enabled_log = k.log.drain_text()
+        assert enabled_log.contains("src=autocorrect ev=feedback")
+        assert enabled_log.contains("action=\"enable\"")
+        assert enabled_log.contains("enabled=true")
+
+        assert record_correction_feedback_positive(mut k, "превет", "привет", "unit")
+        assert record_correction_feedback_negative(mut k, "веером", "вечером", "unit")
+        let write_log = k.log.drain_text()
+        assert write_log.contains("action=\"write\"")
+        assert write_log.contains("kind=\"positive\"")
+        assert write_log.contains("kind=\"negative\"")
+        assert write_log.contains("via=\"unit\"")
+        assert write_log.contains("typed=\"превет\"")
+        assert write_log.contains("cand=\"привет\"")
+        assert write_log.contains("adj=")
+        assert k.log.metrics_snapshot().contains("metric name=autocorrect.feedback.write count=2")
+        assert k.log.metrics_snapshot().contains("metric name=autocorrect.feedback.write.positive count=1")
+        assert k.log.metrics_snapshot().contains("metric name=autocorrect.feedback.write.negative count=1")
+
+        let lookup = feedback_lookup(k, "превет", "привет")
+        log_feedback_read(mut k, "unit_read", "превет", "привет", lookup)
+        log_feedback_decision(mut k, "unit", "превет", "привет", true, lookup.adjustment, lookup.suppressed, true, "accepted")
+        let read_log = k.log.drain_text()
+        assert read_log.contains("action=\"read\"")
+        assert read_log.contains("via=\"unit_read\"")
+        assert read_log.contains("positive=1")
+        assert read_log.contains("suppressed=false")
+        assert read_log.contains("action=\"decision\"")
+        assert read_log.contains("source=\"unit\"")
+        assert k.log.metrics_snapshot().contains("metric name=autocorrect.feedback.read count=1")
+        assert k.log.metrics_snapshot().contains("metric name=autocorrect.feedback.decision count=1")
+
+        // Suppressed candidate emits a bounded trace and feedback_suppressed gate.
+        let _ = record_correction_feedback_negative(mut k, "превет", "привет", "unit")
+        let _ = record_correction_feedback_negative(mut k, "превет", "привет", "unit")
+        let _ = k.log.drain_text()
+        k.editor.set_text("превет")
+        let did = kb.keyboard.commit_current_word(mut k)
+        assert !did
+        assert k.editor.text == "превет"
+        let suppress_log = k.log.drain_text()
+        assert suppress_log.contains("src=autocorrect ev=feedback")
+        assert suppress_log.contains("action=\"decision\"")
+        assert suppress_log.contains("suppressed=true")
+        assert suppress_log.contains("gate=\"feedback_suppressed\"")
+        assert k.log.metrics_snapshot().contains("metric name=autocorrect.feedback.suppressed count=")
+
+        kb.keyboard.clear_correction_feedback(mut k)
+        let clear_log = k.log.drain_text()
+        assert clear_log.contains("action=\"clear\"")
+        assert k.log.metrics_snapshot().contains("metric name=autocorrect.feedback.clear count=1")
+
+        let prune = kb.keyboard.load("fixtures/mini", fb_settings())?
+        kb.keyboard.set_language(mut prune, .Ru)
+        kb.keyboard.enable_log(mut prune, .Debug, 1024)
+        set_correction_feedback_enabled(mut prune, true)
+        assert record_correction_feedback_positive(mut prune, "превет", "привет", "unit")
+        let _ = prune.log.drain_text()
+        kb.keyboard.block_word(mut prune, "привет")
+        let prune_log = prune.log.drain_text()
+        assert prune_log.contains("action=\"prune\"")
+        assert prune_log.contains("via=\"blocked\"")
+        assert prune.log.metrics_snapshot().contains("metric name=autocorrect.feedback.prune count=1")
+
+        let quiet = kb.keyboard.load("fixtures/mini", fb_settings())?
+        kb.keyboard.set_language(mut quiet, .Ru)
+        set_correction_feedback_enabled(mut quiet, true)
+        let _ = record_correction_feedback_positive(mut quiet, "превет", "привет", "quiet")
+        let _ = stage_correction_feedback_pending(mut quiet, "превет", "привет")
+        clear_correction_feedback(mut quiet)
+        assert quiet.log.pending() == 0
+        assert quiet.log.metrics_snapshot().is_empty()
+
+        let info = kb.keyboard.load("fixtures/mini", fb_settings())?
+        kb.keyboard.set_language(mut info, .Ru)
+        kb.keyboard.enable_log(mut info, .Info, 1024)
+        set_correction_feedback_enabled(mut info, true)
+        let _ = record_correction_feedback_positive(mut info, "превет", "привет", "info")
+        assert info.log.pending() == 0
+        assert info.log.metrics_snapshot().is_empty()
+    }
+}
+
+test "end-to-end feedback accept and revert suppression work in legacy and unified modes" {
+    provide { std.sys.Host } {
+        let modes: Vec<AutocorrectScoringMode> = [.Legacy, .Unified]
+        assert modes.len() == 2
+        let mi: u64 = 0
+        while mi < modes.len() {
+            let mode = modes[mi]
+            let k = kb.keyboard.load("fixtures/mini", fb_settings())?
+            kb.keyboard.set_language(mut k, .Ru)
+            k.autocorrect_scoring = mode
+            set_correction_feedback_enabled(mut k, true)
+
+            fb_type(mut k, "превет")
+            fb_tap(mut k, "space")
+            assert kb.keyboard.text_of(k) == "привет "
+            assert k.has_autocorrect
+            assert k.feedback.pending is .Some(_)
+            kb.keyboard.insert_letter(mut k, 1072u32)
+            assert k.feedback.pending is .None
+            let accepted = feedback_lookup(k, "превет", "привет")
+            assert accepted.matched && accepted.positive == 1 && accepted.negative == 0
+            assert accepted.adjustment > 0.0 && !accepted.suppressed
+
+            let _ = k.log.drain_text()
+            kb.keyboard.clear_correction_feedback(mut k)
+            kb.keyboard.set_correction_feedback_enabled(mut k, false)
+            kb.keyboard.set_correction_feedback_enabled(mut k, true)
+            kb.keyboard.set_text(mut k, "")
+            k.has_autocorrect = false
+            k.kept_typed = .None
+            kb.keyboard.history_clear(mut k)
+
+            fb_type(mut k, "превет")
+            fb_tap(mut k, "space")
+            assert kb.keyboard.text_of(k) == "привет "
+            assert k.has_autocorrect
+            let reverted = kb.keyboard.toggle_current_word(mut k)
+            assert reverted == kb.keyboard.TOGGLE_REVERTED
+            assert kb.keyboard.text_of(k) == "превет "
+            assert k.feedback.pending is .None
+            let negative = feedback_lookup(k, "превет", "привет")
+            assert negative.matched && negative.negative >= 1
+            assert feedback_suppresses(k, "превет", "привет")
+
+            let _ = record_correction_feedback_negative(mut k, "превет", "привет", "repeat")
+            assert feedback_lookup(k, "превет", "привет").negative >= 2
+            assert feedback_suppresses(k, "превет", "привет")
+            kb.keyboard.clear_user_fixed(mut k)
+            kb.keyboard.set_text(mut k, "")
+            k.has_autocorrect = false
+            k.kept_typed = .None
+            kb.keyboard.history_clear(mut k)
+            k.feedback.pending = .None
+
+            fb_type(mut k, "превет")
+            fb_tap(mut k, "space")
+            assert kb.keyboard.text_of(k) == "превет "
+            assert !k.has_autocorrect
+
+            mi += 1
+        }
+        assert mi == 2
+    }
+}
+
+test "correction feedback adds bounded additive term in unified scoring" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", fb_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        set_correction_feedback_enabled(mut k, true)
+        let typed = TypedWord {
+            lc: "превет"
+            len: 6
+            known: false
+            count: 0
+            rank_score: 0.0
+            log_freq: 0.0
+            user: false
+        }
+        let cand = CandidateWord {
+            word: "привет"
+            lc: "привет"
+            len: 6
+            cost: 6
+            count: 30000
+            rank_score: 0.8
+            log_freq: 0.8
+            user: false
+            elongation: false
+            neighbor: false
+            split: false
+        }
+        let base = unified_score_candidate(k, empty_unified_score_context(), typed.clone(), cand.clone())
+        assert base.feedback_term == 0.0
+        assert record_correction_feedback_positive(mut k, "превет", "привет", "test")
+        let boosted = unified_score_candidate(k, empty_unified_score_context(), typed.clone(), cand.clone())
+        assert boosted.feedback_term == FEEDBACK_POSITIVE_WEIGHT
+        assert boosted.total > base.total
+        assert fb_close(boosted.total - base.total, FEEDBACK_POSITIVE_WEIGHT)
+
+        let n: u64 = 0
+        while n < 3 {
+            let _ = record_correction_feedback_negative(mut k, "превет", "привет", "test")
+            n += 1
+        }
+        let penalized = unified_score_candidate(k, empty_unified_score_context(), typed, cand)
+        assert penalized.feedback_term == 0.0 - FEEDBACK_MAX_PENALTY
+        assert penalized.total < base.total
+        assert feedback_suppresses(k, "превет", "привет")
+
+        let logk = kb.keyboard.load("fixtures/mini", fb_settings())?
+        kb.keyboard.set_language(mut logk, .Ru)
+        set_correction_feedback_enabled(mut logk, true)
+        kb.keyboard.enable_log(mut logk, .Debug, 4096)
+        logk.autocorrect_scoring = .Unified
+        logk.editor.set_text("превет")
+        let did = kb.keyboard.commit_current_word(mut logk)
+        assert did
+        assert logk.editor.text == "привет"
+        let log = logk.log.drain_text()
+        assert log.contains("src=autocorrect ev=scoring")
+        assert log.contains("feedback=")
+        assert log.contains("src=autocorrect ev=feedback")
+        assert log.contains("action=\"decision\"")
+        assert log.contains("source=\"")
+    }
+}

@@ -80,6 +80,7 @@ fn choose_prediction_candidate(mut k: Keyboard, index: u64) -> bool {
     if index >= k.candidates.len() {
         return false
     }
+    let _ = confirm_pending_correction_feedback(mut k)
     let b = current_word_bounds(k)
     let start = b.0
     let end = b.1
@@ -132,6 +133,7 @@ fn choose_prediction_candidate(mut k: Keyboard, index: u64) -> bool {
 }
 
 fn choose_next_word_candidate(mut k: Keyboard, cand: str) -> bool {
+    let _ = confirm_pending_correction_feedback(mut k)
     let tb = k.editor.text_before_cursor()
     let cap = sentence_start(tb)
     let w = if cap { kb.text.cap_first(cand) } else { cand }
@@ -324,6 +326,7 @@ pub fn revert(mut k: Keyboard) -> bool {
         }
         let cur = kb.text.char_slice(k.editor.text, k.autocorrect_start, k.autocorrect_end)
         if cur == k.autocorrect_to {
+            let _ = record_correction_feedback_negative(mut k, k.autocorrect_from.clone(), committed.clone(), "revert")
             let _ = remember_user_fixed(mut k, k.autocorrect_from.clone())
             history_invalidate(mut k)
             k.editor.replace_range(k.autocorrect_start, k.autocorrect_end, k.autocorrect_from.clone())

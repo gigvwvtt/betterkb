@@ -176,6 +176,7 @@ or non-permissive fixtures are copied.
 | `nextword_eval.blood` | Learned next-word ranking scorecard over authored RU/EN pairs. |
 | `production_nextword_eval.blood` | Full production next-word pipeline metrics, source mix, fallback/OOV rates and authored personalization replay. |
 | `unified_scorecard.blood` | One-page text table and `betterkb.eval.unified.v1` JSON with per-language/per-family pass and protection rates. |
+| `autocorrect_feedback_eval.blood` | Report-only deterministic correction-feedback replay over `feedback_replay.tsv` for revert suppression, accepted boost, incognito/no-learning write isolation, decay/LRU bounds and empty-feedback parity in legacy and unified modes (`autocorrect_feedback_eval key=value`). |
 | `timing.blood` | In-process `kb.keyboard.load`/`load_lazy` cold-first/warm-median samples, clearly labelled as load approximations, not IME-window or device numbers. |
 | `golden.blood`, `golden_snapshots.blood` | Snapshot builders for autocorrect, candidate rows, swipe top-3, next-word and spatial gate outputs over `fixtures/mini/`, plus check/update plumbing. |
 
@@ -191,6 +192,10 @@ Fixtures live in `pkg/kb/eval/fixtures/`:
   (`id`, `lang`, `word`, `variant`, `seed`, `expected`); tests regenerate the
   same synthetic traces through `swipe_trace_for` and replay production decode
   and ranking.
+- `feedback_replay.tsv` is the local correction-feedback replay manifest
+  (`id`, `lang`, `scenario`, `typed`, `candidate`); scenarios cover revert,
+  accept, incognito/no-learning, bounds and empty-feedback parity. Tests
+  replay it through real keyboard APIs for both legacy and unified modes.
 - `external/` holds the report-only external fixtures: `ru_spelling.tsv`
   (442 RuSpellGold derived pairs), `tatoeba_ru_heldout.tsv` and
   `tatoeba_en_heldout.tsv` (500 held-out sentences each with per-row author

@@ -37,3 +37,13 @@ test "eval external usage documents report-only options" {
     assert usage.contains("--autocorrect-pool")
     assert usage.contains("Report-only")
 }
+
+test "eval feedback usage documents report-only replay options" {
+    let usage = eval_feedback_usage()
+    assert usage.contains("betterkb eval feedback")
+    assert usage.contains("--data-dir")
+    assert usage.contains("--manifest")
+    assert usage.contains("--autocorrect-scoring")
+    assert usage.contains("Report-only")
+    assert usage.contains("legacy|unified")
+}
