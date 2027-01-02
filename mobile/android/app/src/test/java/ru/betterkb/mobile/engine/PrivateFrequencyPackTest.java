@@ -150,7 +150,7 @@ public class PrivateFrequencyPackTest {
                 new ByteArrayInputStream(utf8("hello 5\n")), "en");
         assertEquals(PrivateFrequencyPack.Status.OK, ok.result.status);
         assertNotNull(ok.data);
-        assertEquals(5, ok.result.words);
+        assertEquals(1, ok.result.words);
 
         PrivateFrequencyPack.ReadResult missing = PrivateFrequencyPack.read(null, "en");
         assertEquals(PrivateFrequencyPack.Status.READ_ERROR, missing.result.status);
