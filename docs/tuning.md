@@ -155,6 +155,53 @@ margin на 0.005, при ≤ 10% опускаются на столько же,
 проходит безопасные границы. Хард-гарды и булевы настройки безопасности не
 меняются никогда.
 
+## Опциональная коррекционная обратная связь (session-only)
+
+`pkg/kb/keyboard/autocorrect_feedback.blood` добавляет ограниченную
+сессионную память для автокоррекции. По умолчанию она выключена:
+`set_correction_feedback_enabled(mut k, true)` включается явно; выключение
+стирает таблицу и ожидающее свидетельство. Хранятся только точные пары
+`(lang, typed, candidate)` в нижнем регистре: счётчики `positive`/`negative`,
+`last_update` и `last_used`. Сырые предложения, история, координаты касаний и
+время не сохраняются. Размер таблицы ограничен `FEEDBACK_MAX_ENTRIES=64`,
+слово - `FEEDBACK_MAX_WORD_CHARS=48`, счётчик - `FEEDBACK_MAX_COUNT=63`.
+Счётчики затухают каждые `FEEDBACK_DECAY_TICKS=8` тиков (максимальный сдвиг
+`FEEDBACK_MAX_DECAY_SHIFT=6`), при переполнении вытесняется LRU-запись по
+`last_used`.
+
+Положительное свидетельство ставится в pending после принятой
+автокоррекции и подтверждается следующим не-отменяющим действием
+(`accepted`). Отмена/правка (`revert`, `backspace`, `undo`, `edit`) отменяет
+pending и записывает отрицательный счётчик; при `negative >= 1` и
+`negative > positive` точная пара подавляется (`KeepReason.FeedbackSuppressed`,
+`gate="feedback_suppressed"`). Вклад в скоринг аддитивен и ограничен:
+`FEEDBACK_POSITIVE_WEIGHT=0.05`, `FEEDBACK_NEGATIVE_WEIGHT=0.18`,
+`FEEDBACK_MAX_BOOST=0.12`, `FEEDBACK_MAX_PENALTY=0.36`. Он добавляется к
+legacy confidence и к `UnifiedCandidateScore.feedback_term` после жёстких
+гардов; пустая таблица не меняет legacy или unified решения.
+
+Свидетельство очищается в incognito, при `allows_learning=false`
+(`IME_NO_PERSONALIZED_LEARNING`), смене языка, `trim_memory`, загрузке
+состояния (`kb.persist.apply`), `clear_learned_words`, смене блок-листа
+(`blocked` удаляет затронутые записи) и при правке/возврате слова,
+зафиксированного в `user_fixed`. Персистентность намеренно изолирована в
+хуках `correction_feedback_persistence_export`,
+`apply_correction_feedback_persistence_line` и
+`import_correction_feedback_lines` и не подключена к `kb.persist.serialize`:
+таблица остаётся session-only до отдельного продуктового решения о
+персистентности. Компромисс: после перезапуска/смены языка предпочтения
+теряются, зато состояние и миграции не расширяются, а приватность и
+поведение legacy по умолчанию не меняются.
+
+Наблюдаемость: debug-события `src=autocorrect ev=feedback` (`enable`,
+`clear`, `write`, `read`, `decision`, `prune`) и метрики
+`autocorrect.feedback.write|read|suppressed|decision|clear|evict|prune`;
+unified-строки содержат `feedback=`, legacy decision сохраняет gate
+`feedback_suppressed`. В release и при выключенном debug логе события и
+метрики не пишутся. Детерминированный report-only replay:
+`betterkb eval feedback --data-dir fixtures/mini` (см. [eval.md](eval.md)),
+фикстура `pkg/kb/eval/fixtures/feedback_replay.tsv`.
+
 ## Наблюдаемость
 
 События пишутся только в debug-лог через `src=tuning`: `ev=set`

@@ -30,6 +30,7 @@ touch or swipe corpus is copied into the repository.
 | `q6_eval.blood` | Q6 context-model next-word evaluation over authored probes or a held-out corpus: top-1, top-5, coverage, MRR, in-vocabulary rate and next-token perplexity. Output uses stable `q6_eval key=value` lines. |
 | `q6_display_eval.blood` | Authored synthetic display-side Russian `е`/`ё` restoration cases for Q6 surface output: restored (`еще` -> `ещё`), ambiguous minimal pairs (`все`/`всё`, `берет`/`берёт`, `все-таки`/`всё-таки`) and negative exact/already-`ё`/missing cases. Output uses stable `q6_display_eval key=value` counts; canonical Q6 metrics stay unchanged. |
 | `unified_scorecard.blood` | Shared rows, text report and `betterkb.eval.unified.v1` JSON. Rates come from the same helpers for both renderers. |
+| `autocorrect_feedback_eval.blood` | Report-only deterministic replay for opt-in correction feedback: revert suppresses a repeat, accepted evidence boosts the next use, incognito and no-learning fields write nothing, decay/LRU bounds, and empty-feedback legacy/unified parity. Reads `pkg/kb/eval/fixtures/feedback_replay.tsv` and prints stable `autocorrect_feedback_eval key=value` lines. |
 | `external_eval.blood` | Report-only external evaluation over frozen RuSpellGold word pairs, Tatoeba held-out sentences and clean-room protected negatives: parsers with skip-reason counts, fixture bytes/SHA-256, deterministic bootstrap/Wilson confidence intervals, deterministic dev/val/test split metadata, per-group typo breakdowns, folded-ё `folded_equiv` and informational `exact_yo` fields, counts-only kept-row gate and candidate-stage attribution, candidate-generation probe and kept-row candidate/winner trace, hard-guard morphology attribution and no-candidate target-coverage diagnostics, evaluation-only context typo fixture builder/eval, Q6 corpus metrics and production next-word pipeline metrics. Output uses stable `ext_typo_eval`, `ext_typo_partition_eval`, `ext_typo_pipeline_eval`, `ext_typo_gate_eval`, `ext_typo_stage_eval`, `ext_typo_candidate_probe`, `ext_typo_winner_trace`, `ext_typo_morph_guard_eval`, `ext_typo_coverage_eval`, `ext_typo_absent_source_eval`, `ext_context_typo_eval`, `ext_context_typo_family`, `ext_negative_eval`, `ext_negative_summary` and `ext_nextword_eval key=value` lines. |
 | `timing.blood` | In-process `kb.keyboard.load` and `load_lazy` samples. The first full load is the cold sample and later loads are warm-cache medians. These are load approximations, not keyboard-show or device timings. |
 | `golden.blood`, `golden_snapshots.blood` | Builders for autocorrect, candidates, swipe, next-word and spatial-gate snapshots, plus read-only check and explicit update helpers. |
@@ -42,6 +43,7 @@ Fixtures live in `pkg/kb/eval/fixtures/`:
 - `golden_nextword.txt`
 - `golden_spatial_gate.txt`
 - `replay_traces.tsv`
+- `feedback_replay.tsv` (local scenario manifest: `id`, `lang`, `scenario`, `typed`, `candidate`)
 - `external/ru_spelling.tsv` (442 RuSpellGold derived word pairs)
 - `external/tatoeba_ru_heldout.tsv`, `external/tatoeba_en_heldout.tsv`
   (500 held-out sentences per language with per-row author attribution)
@@ -68,6 +70,7 @@ only from a built CLI with an intentional command and review the diff:
 ./build/betterkb eval q6 --lang ru --probes --model data/public/q6/q6_ru.bin --data-dir data/public
 ./build/betterkb eval q6 --lang en --model build/q6/en/q6_en.bin --corpus build/q6/en/heldout-en.txt --sample-mod 20
 ./build/betterkb eval external --data-dir build/data
+./build/betterkb eval feedback --data-dir fixtures/mini
 ```
 
 `eval report` loads the active data directory and prints RU/EN rows for
@@ -343,6 +346,42 @@ surfaces that do not change the default legacy path:
   `ext_candidate_pool_eval`, partition, context and protected-negative lines
   to `autocorrect-pool-eval.log`; the default remains legacy unless paired CI
   shows a recall gain without wrong-exposure or latency regression.
+
+### Correction feedback replay (opt-in, report-only)
+
+`pkg/kb/keyboard/autocorrect_feedback.blood` stores bounded session-only
+evidence for exact lowercase `(lang, typed, candidate)` pairs behind a
+default-off gate (`set_correction_feedback_enabled`). Positive evidence is
+staged after a committed autocorrection and confirmed by the next
+non-reverting action; revert, backspace, undo and user edits cancel it and
+record a negative count that suppresses the exact pair (`gate="feedback_suppressed"`).
+Counts decay every `FEEDBACK_DECAY_TICKS`, saturate at `FEEDBACK_MAX_COUNT`,
+and the table is LRU-capped at `FEEDBACK_MAX_ENTRIES`. The additive legacy and
+unified scoring term is bounded by `FEEDBACK_MAX_BOOST` and
+`FEEDBACK_MAX_PENALTY`; an empty table leaves both scoring paths unchanged.
+Incognito, `allows_learning=false`, blocked words, user-fixed spellings,
+language switches, `trim_memory`, state load and learned-word clearing drop
+the session table.
+
+`pkg/kb/eval/autocorrect_feedback_eval.blood` replays the checked-in
+`feedback_replay.tsv` manifest through the real keyboard APIs for both
+`legacy` and `unified` scoring. The scenarios cover revert suppression,
+accepted boost (including the unified `feedback_term`), incognito and
+no-learning write isolation, count/decay/LRU bounds, and empty-feedback
+parity. The command prints one stable line per mode:
+
+```bash
+./build/betterkb eval feedback --data-dir fixtures/mini
+./build/betterkb eval feedback --data-dir fixtures/mini --autocorrect-scoring unified
+```
+
+The line format is
+`autocorrect_feedback_eval mode=<legacy|unified> cases=N passed=N revert=p/t accept=p/t privacy=p/t bounds=p/t empty=p/t`.
+CI runs both modes in the report-only `Autocorrect feedback replay` step and
+writes the summary to `autocorrect-feedback-replay.log`. The replay is
+report-only for quality baselines, while `pkg/kb/keyboard/tests/autocorrect_feedback_tests.blood`
+and `pkg/kb/eval/autocorrect_feedback_eval_tests.blood` assert all deterministic
+scenarios pass.
 
 ### Report-only CI baseline
 
@@ -851,6 +890,10 @@ third-party corpus data for normal PR checks.
   check job.
 - Public data guard: `check-public-assets --verify` prints `[FAIL]` lines and a
   final `SUMMARY: check_public_assets ...` line.
+- Correction feedback replay: `eval feedback` prints stable
+  `autocorrect_feedback_eval mode=... cases=... passed=... revert=... accept=... privacy=... bounds=... empty=...`
+  lines for legacy and unified modes; CI writes them to the job summary and
+  `autocorrect-feedback-replay.log`.
 - External eval: `eval external` prints `ext_typo_eval`,
   `ext_typo_partition_eval`, `ext_typo_pipeline_eval`, `ext_typo_gate_eval`,
   `ext_typo_stage_eval`, `ext_typo_candidate_probe`, `ext_typo_winner_trace`,
