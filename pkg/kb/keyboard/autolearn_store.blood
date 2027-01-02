@@ -207,7 +207,7 @@ fn autolearn_undo_without_word(u: AutoLearnUndo, lc: str) -> AutoLearnUndo {
 }
 
 fn autolearn_scrub_receipt_word(r: CommitReceipt, lc: str) -> CommitReceipt {
-    let nr = r
+    let nr = r.clone()
     let existing = nr.autolearn_undo.clone()
     match existing {
         .Some(u) => {
@@ -219,7 +219,7 @@ fn autolearn_scrub_receipt_word(r: CommitReceipt, lc: str) -> CommitReceipt {
 }
 
 fn autolearn_clear_receipt_undo(r: CommitReceipt) -> CommitReceipt {
-    let nr = r
+    let nr = r.clone()
     nr.autolearn_undo = .None
     nr
 }
