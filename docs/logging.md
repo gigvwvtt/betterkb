@@ -414,15 +414,20 @@ events without changing existing e2e log strings:
   one-handed side switches, slide modifiers, flicks, candidate flicks,
   punctuation/symbol flicks, side delete, hold panel open/pick and
   accent/symbol picks, swipe trace start/result/miss, tap key/drop/symbol;
-- UI/state: panel mode opens (emoji/clipboard/letters), action/quick-action
+- UI/state: panel mode opens (emoji/clipboard/snippets/themes/letters), action/quick-action
   opens, slow draw/refresh timings (`ui.draw_ms`, candidate refresh), language,
-  theme, layout size, space label, one-handed, phonetic, font and engine
+  theme (including debug toolbar cycle `source=cycle`/`result`/`themes` fields,
+  in-keyboard picker `ev=theme.picker.open`/`apply`/`close` with bounded
+  `key`/`result`/`to`/`stored`/`night`/`themes` fields and counters
+  `theme.picker.open`, `theme.picker.apply(.applied/.failed)`,
+  `theme.picker.close`), layout size, space label, one-handed, phonetic, font and engine
   setting changes (`betterkb.state` `ev=setting.change`/`language.change`/
   `theme.change`/`layout.size.change`/`one_handed.change`), candidate strip
   show/hide decisions and live motion settings (`betterkb.ui`
   `ev=strip.transition gate=target|collapse target=show|hide layout=expanded|collapsed duration_ms=... slide_dp=... ease_pct=... interrupted=0|1`
   and `betterkb.state ev=strip.motion.change gate=settings|reload ...` with
   `ui.strip.*`/`state.strip_motion.*` metrics; no candidate/text content);
+  debug-only `ev=snippets.insert len=<n>` and counter `snippets.insert`.
 - engine/storage/exceptions: cold-open/init/save timing histograms
   (`engine.cold_open_ms`, `engine.cold_profile_ms`, `engine.cold_hints_ms`,
   `engine.cold_stage_ms`, `engine.cold_engine_ms`, `engine.cold_data_ms`,

@@ -21,6 +21,7 @@ import java.util.function.Function;
 
 import ru.betterkb.mobile.R;
 import ru.betterkb.mobile.engine.Engine;
+import ru.betterkb.mobile.panels.SnippetsModel;
 import ru.betterkb.mobile.settings.core.EngineGateway;
 import ru.betterkb.mobile.settings.theme.SettingsPalette;
 import ru.betterkb.mobile.settings.ui.MiniKeyboardPreview;
@@ -226,6 +227,48 @@ final class QuickPreviewSheet {
                 panel.addView(row, rowLp);
                 TextView note = kit.body(ctx.getString(
                         R.string.variant_final_quick_preview_themes_note), 11.5f, p.muted);
+                LinearLayout.LayoutParams noteLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                noteLp.topMargin = kit.dp(8f);
+                panel.addView(note, noteLp);
+                break;
+            }
+            case "snippets": {
+                List<Engine.ClipboardEntry> pinned =
+                        SnippetsModel.pinned(engine.clipboardEntries());
+                TextView count = kit.body(ctx.getString(
+                        R.string.variant_final_quick_preview_snippets_count, pinned.size()),
+                        12f, p.muted);
+                LinearLayout.LayoutParams countLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                countLp.topMargin = kit.dp(6f);
+                panel.addView(count, countLp);
+                if (pinned.isEmpty()) {
+                    TextView empty = kit.body(ctx.getString(
+                            R.string.variant_final_quick_preview_snippets_empty), 12.5f, p.ink);
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT);
+                    lp.topMargin = kit.dp(8f);
+                    panel.addView(empty, lp);
+                } else {
+                    int shown = Math.min(3, pinned.size());
+                    for (int i = 0; i < shown; i++) {
+                        TextView row = kit.body(SnippetsModel.cardTitle(
+                                pinned.get(i).text), 12f, p.ink);
+                        row.setSingleLine(true);
+                        row.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                        row.setPadding(kit.dp(10f), kit.dp(8f), kit.dp(10f), kit.dp(8f));
+                        row.setBackground(kit.roundedStroke(p.card, p.line, 1f, 10f));
+                        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT);
+                        lp.topMargin = kit.dp(6f);
+                        panel.addView(row, lp);
+                    }
+                }
+                TextView note = kit.body(ctx.getString(
+                        R.string.variant_final_quick_preview_snippets_note), 11.5f, p.muted);
                 LinearLayout.LayoutParams noteLp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 noteLp.topMargin = kit.dp(8f);

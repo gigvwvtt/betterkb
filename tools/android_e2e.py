@@ -23,6 +23,7 @@ ACTIVITY = PKG + "/.DebugActivity"
 SETTINGS = PKG + "/.SettingsActivity"
 IME_COMPONENT = PKG + "/.BetterKbService"
 PERF_TAG = "betterkb.perf"
+PANEL_TAG = "betterkb.panel"
 
 RU_ROWS = ["йцукенгшщзх", "фывапролджэ", "ячсмитьбю"]
 HINT_PREFIXES = ("Попробуйте набрать", "Try typing")
@@ -79,6 +80,36 @@ def logcat_clear(serial=None):
 def perf_log(serial=None):
     p = adb("logcat", "-d", "-v", "brief", "-s", PERF_TAG + ":D", serial=serial, check=False)
     return p.stdout.decode("utf-8", "replace")
+
+
+def panel_log(serial=None):
+    p = adb("logcat", "-d", "-v", "brief", "-s", PANEL_TAG + ":I", serial=serial, check=False)
+    return p.stdout.decode("utf-8", "replace")
+
+
+def wait_panel_log(pattern, serial=None, timeout=3.0):
+    deadline = time.time() + timeout
+    log = ""
+    while time.time() < deadline:
+        log = panel_log(serial=serial)
+        if re.search(pattern, log):
+            return log
+        time.sleep(0.15)
+    return log
+
+
+def quick_actions_order(serial=None):
+    try:
+        out = shell("run-as " + PKG + " cat shared_prefs/betterkb_ui.xml",
+                    serial=serial, check=False).stdout.decode("utf-8", "replace")
+        m = re.search(r'name="quick_actions">([^<]+)<', out)
+        if m:
+            ids = [part.strip() for part in m.group(1).split(",") if part.strip()]
+            if ids:
+                return ids
+    except Exception:
+        pass
+    return ["clipboard", "editor", "launcher", "themes", "settings"]
 
 
 def density(serial=None):
@@ -836,40 +867,105 @@ def scenario_hold(kb, res, serial):
     kb.refresh_geometry()
 
 
+def quick_action_point(kb, target_id, serial):
+    ids = quick_actions_order(serial=serial)
+    if target_id not in ids:
+        return None
+    index = ids.index(target_id)
+    d = kb.density
+    margin = 6.0 * d
+    gap = 4.0 * d
+    item_h = 56.0 * d
+    bottom = kb.top + kb.strip + (420.0 - 56.0) * kb.scale_y - 8.0 * d
+    total = kb.width - margin * 2.0
+    item_w = (total - gap * (len(ids) - 1)) / len(ids)
+    left = kb.left + margin + index * (item_w + gap)
+    return int(round(left + item_w / 2.0)), int(round(bottom - item_h / 2.0))
+
+
+def picker_close_point(kb):
+    d = kb.density
+    right = kb.left + kb.width - 6.0 * d
+    return int(round(right - 22.0 * d)), int(round(kb.top + kb.strip + 18.0 * d))
+
+
+def picker_card_point(kb, index):
+    d = kb.density
+    margin = 6.0 * d
+    gap = 4.0 * d
+    list_top = kb.top + kb.strip + 4.0 * d + 28.0 * d + 4.0 * d
+    card_w = (kb.width - margin * 2.0 - gap) / 2.0
+    card_h = 54.0 * d
+    row = index // 2
+    col = index % 2
+    left = kb.left + margin + col * (card_w + gap)
+    return int(round(left + card_w / 2.0)), int(round(list_top + row * (card_h + gap) + card_h / 2.0))
+
+
+def hold_slide(start, target, serial):
+    shell("input motionevent DOWN %d %d\nsleep 0.65\n"
+          "input motionevent MOVE %d %d\nsleep 0.12\n"
+          "input motionevent UP %d %d"
+          % (start[0], start[1], target[0], target[1], target[0], target[1]),
+          serial=serial)
+    time.sleep(0.8)
+
+
 def scenario_actions(kb, res, serial):
     focus_edit(serial=serial)
     time.sleep(0.4)
     kb.refresh_geometry()
-    x, y = kb.xy(",")
-    shell("input swipe %d %d %d %d 600" % (x, y, x, y), serial=serial)
-    time.sleep(0.8)
     root = ui_dump(serial=serial)
     texts = [n.get("text") or "" for n in root.iter("node")]
-    joined = "\n".join(texts)
-    for variants in MENU_LABELS:
-        res.check("magic menu entry '" + " / ".join(variants) + "'",
-                  any(v in joined for v in variants))
-    target = None
-    for n in root.iter("node"):
-        if (n.get("text") or "") in THEMES_LABELS:
-            target = n
-            break
-    if target is not None:
-        l, t, r, b = bounds(target)
-        shell("input tap %d %d" % ((l + r) // 2, (t + b) // 2), serial=serial)
-        time.sleep(0.8)
-        root2 = ui_dump(serial=serial)
-        joined2 = "\n".join((n.get("text") or "") for n in root2.iter("node"))
-        res.check("magic menu opens customization screen",
-                  any(v in joined2 for v in ("Настройка вида", "Customization")))
-        res.check("customization screen shows live controls",
-                  any(v in joined2 for v in ("Тема", "Theme")))
-        shell("input keyevent 4", serial=serial)
-        time.sleep(0.3)
-    else:
-        res.check("magic menu opens themes dialog", False, "no Themes entry")
-    shell("input keyevent 4", serial=serial)
+    summary_before = next((t for t in texts if " \u00b7 theme " in t), "")
+    target = quick_action_point(kb, "themes", serial)
+    if target is None:
+        res.check("themes quick action available", False, "themes not in quick actions")
+        return
+    magic = kb.xy(",")
+    logcat_clear(serial=serial)
+    hold_slide(magic, target, serial)
+    log_open = wait_panel_log(r"ev=panel\.change from=.*to=themes", serial=serial)
+    log = wait_panel_log(r"ev=theme\.picker\.open", serial=serial)
+    if "ev=panel.change from=" not in log and "ev=panel.change from=" in log_open:
+        log = log + "\n" + log_open
+    root2 = ui_dump(serial=serial)
+    texts2 = [n.get("text") or "" for n in root2.iter("node")]
+    joined2 = "\n".join(texts2)
+    summary_after = next((t for t in texts2 if " \u00b7 theme " in t), "")
+    res.check("themes quick action opens in-place picker",
+              "ev=panel.change from=" in log and "to=themes" in log
+              and "ev=theme.picker.open" in log,
+              next((row.split(": ", 1)[-1] for row in log.splitlines()
+                    if "ev=theme.picker.open" in row), "theme.picker.open missing"))
+    res.check("themes quick action does not cycle or open Appearance",
+              bool(summary_before) and bool(summary_after)
+              and summary_before == summary_after
+              and not any(v in joined2 for v in ("Настройка вида", "Customization")),
+              summary_after or "state summary missing")
+
+    close = picker_close_point(kb)
+    shell("input tap %d %d" % close, serial=serial)
+    log_close = wait_panel_log(r"ev=theme\.picker\.close", serial=serial)
+    res.check("theme picker Close returns to letters",
+              "ev=theme.picker.close" in log_close
+              and "ev=panel.change from=themes to=letters" in log_close,
+              next((row.split(": ", 1)[-1] for row in log_close.splitlines()
+                    if "ev=theme.picker.close" in row), "theme.picker.close missing"))
+
+    logcat_clear(serial=serial)
+    hold_slide(magic, target, serial)
+    wait_panel_log(r"ev=theme\.picker\.open", serial=serial)
     time.sleep(0.3)
+    card = picker_card_point(kb, 0)
+    shell("input tap %d %d" % card, serial=serial)
+    wait_panel_log(r"ev=theme\.picker\.apply", serial=serial)
+    log_apply = wait_panel_log(r"ev=panel\.change from=themes to=letters", serial=serial)
+    res.check("theme picker card tap applies and closes to letters",
+              "ev=theme.picker.apply" in log_apply and "result=applied" in log_apply
+              and "ev=panel.change from=" in log_apply and "to=letters" in log_apply,
+              next((row.split(": ", 1)[-1] for row in log_apply.splitlines()
+                    if "ev=theme.picker.apply" in row), "theme.picker.apply missing"))
     kb.try_refresh_geometry()
 
 

@@ -289,6 +289,10 @@ final class KeyboardRenderer {
             view.clipboardPanel().drawContent(canvas, width, theme, surface, darkSurface);
         } else if (view.panelMode() == PanelMode.EDITOR) {
             view.editorPanel().drawContent(canvas, width, theme, surface, darkSurface);
+        } else if (view.panelMode() == PanelMode.SNIPPETS) {
+            view.snippetsPanel().drawContent(canvas, width, theme, surface, darkSurface);
+        } else if (view.panelMode() == PanelMode.THEMES) {
+            view.themePickerPanel().drawContent(canvas, width, theme, surface, darkSurface);
         }
     }
 

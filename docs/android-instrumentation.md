@@ -4,8 +4,10 @@ Instrumented gesture tests live in
 `mobile/android/app/src/androidTest/java/ru/betterkb/mobile/`.
 
 - `MagicQuickActionsTest` holds the magic key, slides to a quick action and
-  checks the clipboard panel opens. It also checks that releasing the magic key
-  without choosing an action cancels.
+  checks the clipboard panel opens. It also checks that the Themes action opens
+  the in-place theme picker without cycling, that Close returns to letters, that
+  tapping a theme card applies it and closes back to letters, and that releasing
+  the magic key without choosing an action cancels.
 - `TwoFingerMotionTest` injects real two-pointer `MotionEvent` sequences for
   the symbols tap, shift and caps flicks, one-handed left/right docking and
   accidental second-finger touches while typing.

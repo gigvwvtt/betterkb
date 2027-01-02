@@ -24,10 +24,13 @@ import ru.betterkb.mobile.panels.EmojiPanel;
 import ru.betterkb.mobile.panels.PanelHost;
 import ru.betterkb.mobile.panels.PanelMode;
 import ru.betterkb.mobile.panels.QuickActionsPanel;
+import ru.betterkb.mobile.panels.SnippetsPanel;
+import ru.betterkb.mobile.panels.ThemePickerPanel;
 import ru.betterkb.mobile.input.PunctuationCycle;
 import ru.betterkb.mobile.logging.DebugLog;
 import ru.betterkb.mobile.logging.DebugMetrics;
 import ru.betterkb.mobile.settings.StripMotionSettings;
+import ru.betterkb.mobile.theme.ThemeCycle;
 import ru.betterkb.mobile.theme.ThemeResolver;
 
 import java.util.List;
@@ -72,6 +75,8 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
     private final EmojiPanel emojiPanel;
     private final ClipboardPanel clipboardPanel;
     private final EditorPanel editorPanel;
+    private final SnippetsPanel snippetsPanel;
+    private final ThemePickerPanel themePickerPanel;
     private final QuickActionsPanel quickActions;
     private final StripTransition stripTransition = new StripTransition();
     private Runnable stripAnimTick;
@@ -125,6 +130,8 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
         emojiPanel = new EmojiPanel(this);
         clipboardPanel = new ClipboardPanel(this);
         editorPanel = new EditorPanel(this);
+        snippetsPanel = new SnippetsPanel(this);
+        themePickerPanel = new ThemePickerPanel(this);
         quickActions = new QuickActionsPanel(this);
         toolbarH = 0f;
         stripH = 30f * kit.density;
@@ -599,6 +606,16 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
     }
 
     @Override
+    public SnippetsPanel snippetsPanel() {
+        return snippetsPanel;
+    }
+
+    @Override
+    public ThemePickerPanel themePickerPanel() {
+        return themePickerPanel;
+    }
+
+    @Override
     public QuickActionsPanel quickActions() {
         return quickActions;
     }
@@ -839,24 +856,20 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
         List<Engine.Theme> list = engine.themes();
         String saved = savedThemePreference();
         String current = ThemeResolver.isSystem(saved) ? ThemeResolver.SYSTEM_KEY : engine.theme().key;
-        int idx = -1;
-        for (int i = 0; i < list.size(); i++) {
-            if (list.get(i).key.equals(current)) {
-                idx = i;
-                break;
-            }
-        }
         String displayName;
-        if (list.isEmpty()) {
+        String result = "applied";
+        Engine.Theme next = ThemeCycle.next(list, current);
+        if (next == null) {
+            result = "fallback";
             engine.setTheme("Fresh");
             rememberThemeKey(engine.theme().key);
             displayName = engine.theme().name;
         } else {
-            Engine.Theme next = list.get((idx + 1 + list.size()) % list.size());
             String resolved = ThemeResolver.resolveRequestedKey(next.key, isNightMode());
             boolean ok = engine.setTheme(resolved);
             if (!ok && !resolved.equals(next.key)) ok = engine.setTheme(next.key);
             if (!ok) {
+                result = "fallback";
                 engine.setTheme("Fresh");
                 rememberThemeKey(engine.theme().key);
             } else {
@@ -868,14 +881,17 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
         }
         if (DebugLog.isEnabled()) {
             DebugMetrics.increment("state.theme.change");
-            DebugLog.i("betterkb.state", "ev=theme.change from=" + current + " to=" + engine.theme().key);
+            DebugLog.i("betterkb.state", "ev=theme.change from=" + current
+                    + " to=" + engine.theme().key + " source=cycle"
+                    + " result=" + result + " themes=" + list.size());
         }
         invalidate();
         lastThemeKey = engine.theme().key;
         if (listener != null) listener.onThemeChanged(engine.theme());
-        return displayName;
+        return displayName == null ? "" : displayName;
     }
 
+    @Override
     public boolean setTheme(String keyOrName) {
         if (!isReady()) return false;
         String old = engine.theme().key;
@@ -1182,7 +1198,8 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
             case "clipboard": setPanelMode(PanelMode.CLIPBOARD); break;
             case "editor": setPanelMode(PanelMode.EDITOR); break;
             case "launcher": setPanelMode(PanelMode.LETTERS); listener.onOpenLauncher(); break;
-            case "themes": setPanelMode(PanelMode.LETTERS); listener.onOpenThemes(); break;
+            case "themes": setPanelMode(PanelMode.THEMES); break;
+            case "snippets": setPanelMode(PanelMode.SNIPPETS); break;
             case "settings": setPanelMode(PanelMode.LETTERS); listener.onOpenSettings(); break;
             default: break;
         }
@@ -1227,6 +1244,8 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
         emojiPanel.onModeChanged();
         clipboardPanel.onModeChanged();
         editorPanel.onModeChanged();
+        snippetsPanel.onModeChanged();
+        themePickerPanel.onModeChanged();
         if (DebugLog.isEnabled() && old != mode) {
             String name = mode.name().toLowerCase(java.util.Locale.US);
             DebugMetrics.increment("panel.open." + name);
