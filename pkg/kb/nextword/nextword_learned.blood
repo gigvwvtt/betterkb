@@ -192,7 +192,7 @@ fn after_bucket_remove_ctx(mut l: Learned, ctx: str, key: str) {
                 .None => false,
             }
             if empty {
-                let _old = l.after_buckets.remove(ctx.to_owned())
+                let _old = l.after_buckets.remove(ctx.clone())
             }
         }
         .None => {}
