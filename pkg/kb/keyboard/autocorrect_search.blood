@@ -274,8 +274,8 @@ fn push_split_word(mut out: Vec<SplitWordCandidate>, first: str, second: str, bo
     }
     out.push(SplitWordCandidate {
         word: word
-        first: first
-        second: second
+        first: first.clone()
+        second: second.clone()
         boundary: boundary
     })
 }
