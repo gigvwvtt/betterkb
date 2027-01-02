@@ -86,7 +86,6 @@ fn newsru_read_file_opt(path: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
         .Some(std.sys.Fs.read(path)?)
     } catch {
         std.sys.IoError { .. } => .None,
-        std.Malformed { .. } => .None,
     }
     out
 }
