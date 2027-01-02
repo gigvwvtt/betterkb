@@ -252,7 +252,8 @@ pub fn max_weighted_cost(typed_len: u64) -> u64 {
 
 /// Code-point Damerau-Levenshtein (optimal string alignment) distance. The
 /// std text helper counts UTF-8 bytes for non-ASCII scripts, which inflates
-/// Cyrillic edits in the policy.
+/// Cyrillic edits in the policy. Lengths at least 36 and distances above 8
+/// saturate at 9.
 fn plain_edits(typed_lc: str, cand_lc: str) -> u64 {
     let n = kb.text.char_count(typed_lc)
     let m = kb.text.char_count(cand_lc)

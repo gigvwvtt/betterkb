@@ -1,7 +1,9 @@
 namespace kb.dictionary
 
-/// Dynamic programming distance capped at `cap`. The std helper operates on
-/// UTF-8 bytes; this fixed-buffer OSA path matches it for short strings.
+/// Byte-level optimal-string-alignment distance clamped to `cap`: returns
+/// `cap + 1` when the distance exceeds `cap`. Short inputs use a fixed-buffer
+/// DP; inputs over 64 bytes delegate to std.text.damerau_levenshtein, which
+/// compares UTF-8 bytes.
 pub fn edit_distance(a: str, b: str, cap: u64) -> u64 {
     let ab: [u8] = a
     let bb: [u8] = b
