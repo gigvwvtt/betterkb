@@ -208,7 +208,7 @@ pub fn prepare_newsru(
             rejected_text.push("${url}\tfetch_status_${status}\n")
             continue
         }
-        let raw = match newsru_read_file_opt(path.clone()) {
+        let raw = match newsru_read_file_opt(path) {
             .Some(v) => v,
             .None => {
                 stats.pages_read_failed += 1
@@ -239,7 +239,7 @@ pub fn prepare_newsru(
         }
         stats.pages_extracted += 1
         stats.dropped_short += ex.dropped_short
-        let article_hash = kb.context_lm.sentence_hash(ex.canonical.clone(), holdout_salt.clone())
+        let article_hash = kb.context_lm.sentence_hash(ex.canonical, holdout_salt)
         let is_heldout = holdout_mod > 0u64 && article_hash % holdout_mod == 0u64
         let split = if is_heldout { "heldout" } else { "train" }
         if is_heldout {
@@ -249,7 +249,7 @@ pub fn prepare_newsru(
         }
         attr_text.push("${url}\t${ex.canonical}\t${split}\t${ex.published}\t${ex.title}\n")
         for sentence in ex.sentences {
-            let toks = sentence_tokens(sentence.clone())
+            let toks = sentence_tokens(sentence)
             if is_heldout {
                 heldout_text.push(sentence.clone())
                 heldout_text.push("\n")

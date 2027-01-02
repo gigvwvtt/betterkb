@@ -551,7 +551,7 @@ pub fn sitemap_picks(xml: str, year: str, limit: u64, salt: str) -> Vec<NewsruPi
                 continue
             }
         }
-        let h = kb.context_lm.sentence_hash(url.clone(), salt.clone())
+        let h = kb.context_lm.sentence_hash(url, salt)
         picks.push(NewsruPick { hash: h, year: year.clone(), section: section, url: url })
     }
     picks.sort_by { a, b =>
