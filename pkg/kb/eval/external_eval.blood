@@ -89,17 +89,61 @@ pub struct ExtStageAttr {
     pub gate: str
 }
 
+pub struct ExtMorphGuardAttr {
+    pub point: str
+    pub reason: str
+    pub rule_class: str
+    pub rule_suffix: str
+    pub feature: str
+    pub stem_len: u64
+    pub cand_protected: bool
+    pub cand_reason: str
+    pub cand_rule_class: str
+    pub cand_rule_suffix: str
+    pub stem_match: bool
+    pub suffix_match: bool
+}
+
 pub struct ExtKeptAttr {
     pub domain: str
     pub kind: str
     pub gate: str
-    pub stages: Vec<ExtStageAttr>,
+    pub stages: Vec<ExtStageAttr>
+    pub lang: str
+    pub typed_len: u64
+    pub edit: u64
+    pub typed_in_dict: bool
+    pub target_in_dict: bool
+    pub morph: ExtMorphGuardAttr
 }
 
 pub struct ExtGateCount {
     pub group: str
     pub gate: str
-    pub count: u64,
+    pub count: u64
+}
+
+pub struct ExtMorphGuardCount {
+    pub group: str
+    pub lang: str
+    pub gate: str
+    pub point: str
+    pub reason: str
+    pub rule_class: str
+    pub rule_suffix: str
+    pub feature: str
+    pub typed_len: u64
+    pub stem_len: u64
+    pub edit: u64
+    pub typed_in_dict: bool
+    pub target_in_dict: bool
+    pub cand_protected: bool
+    pub cand_reason: str
+    pub cand_rule_class: str
+    pub cand_rule_suffix: str
+    pub stem_match: bool
+    pub suffix_match: bool
+    pub count: u64
 }
 
 pub struct ExtStageCount {
@@ -107,7 +151,7 @@ pub struct ExtStageCount {
     pub stage: str
     pub state: str
     pub gate: str
-    pub count: u64,
+    pub count: u64
 }
 
 pub struct ExtCoverageSample {
@@ -162,6 +206,7 @@ pub struct ExtTypoReport {
     pub groups: Vec<ExtTypoGroup>,
     pub gate_counts: Vec<ExtGateCount>,
     pub stage_counts: Vec<ExtStageCount>,
+    pub morph_guard_counts: Vec<ExtMorphGuardCount>,
     pub coverage_counts: Vec<ExtCoverageCount>,
 }
 
@@ -505,6 +550,90 @@ fn ext_stage_presence(hits: u64) -> str {
     }
 }
 
+fn ext_is_morph_hard_gate(gate: str) -> bool {
+    gate == "morphology_guard" || gate == "morph_known_keep"
+        || gate == "proper_like_oov" || gate == "short_length_edit"
+        || gate == "phrase_guard" || gate == "multiword_guard"
+}
+
+fn ext_bool_text(v: bool) -> str {
+    if v {
+        return "true"
+    }
+    "false"
+}
+
+fn ext_text_bool(s: str) -> bool {
+    s == "true"
+}
+
+fn ext_parse_u64_field(s: str) -> u64 {
+    let v = std.text.parse_u64(s.trim()) catch {
+        std.Malformed { .. } => 0,
+        std.Overflow { .. } => 0,
+    }
+    v
+}
+
+fn ext_dict_contains(k: kb.keyboard.Keyboard, lc: str) -> bool {
+    match k.lang {
+        .Ru => k.ru_dict.contains(lc)
+        .En => k.en_dict.contains(lc)
+    }
+}
+
+fn ext_morph_guard_key(attr: ExtKeptAttr) -> str {
+    let m = attr.morph.clone()
+    "${attr.lang}\t${attr.gate}\t${m.point}\t${m.reason}\t${m.rule_class}\t${m.rule_suffix}\t${m.feature}\t${attr.typed_len}\t${m.stem_len}\t${attr.edit}\t${ext_bool_text(attr.typed_in_dict)}\t${ext_bool_text(attr.target_in_dict)}\t${ext_bool_text(m.cand_protected)}\t${m.cand_reason}\t${m.cand_rule_class}\t${m.cand_rule_suffix}\t${ext_bool_text(m.stem_match)}\t${ext_bool_text(m.suffix_match)}"
+}
+
+fn ext_morph_guard_counts_for(label: str, attrs: Vec<ExtKeptAttr>) -> Vec<ExtMorphGuardCount> {
+    let counts: Map<str, u64> = Map.new()
+    for attr in attrs {
+        if !ext_attr_in_group(label, attr.clone()) {
+            continue
+        }
+        if !ext_is_morph_hard_gate(attr.gate.clone()) {
+            continue
+        }
+        let key = ext_morph_guard_key(attr)
+        let old: u64 = counts.lookup(key.clone()) ?? 0
+        counts.insert(key, old + 1)
+    }
+    let keys = counts.keys()
+    keys.sort()
+    let rows: Vec<ExtMorphGuardCount> = []
+    for key in keys {
+        let parts = key.split("\t")
+        if parts.len() != 18 {
+            continue
+        }
+        rows.push(ExtMorphGuardCount {
+            group: label.clone()
+            lang: parts[0].clone()
+            gate: parts[1].clone()
+            point: parts[2].clone()
+            reason: parts[3].clone()
+            rule_class: parts[4].clone()
+            rule_suffix: parts[5].clone()
+            feature: parts[6].clone()
+            typed_len: ext_parse_u64_field(parts[7].clone())
+            stem_len: ext_parse_u64_field(parts[8].clone())
+            edit: ext_parse_u64_field(parts[9].clone())
+            typed_in_dict: ext_text_bool(parts[10].clone())
+            target_in_dict: ext_text_bool(parts[11].clone())
+            cand_protected: ext_text_bool(parts[12].clone())
+            cand_reason: parts[13].clone()
+            cand_rule_class: parts[14].clone()
+            cand_rule_suffix: parts[15].clone()
+            stem_match: ext_text_bool(parts[16].clone())
+            suffix_match: ext_text_bool(parts[17].clone())
+            count: counts.lookup(key) ?? 0
+        })
+    }
+    rows
+}
+
 pub fn evaluate_ext_typo_cases_attributed(mut k: kb.keyboard.Keyboard, cases: Vec<ExtTypoCase>, capture: bool) -> (Vec<ExtTypoResult>, Vec<ExtKeptAttr>, Vec<ExtCoverageSample>) {
     let out: Vec<ExtTypoResult> = []
     let attrs: Vec<ExtKeptAttr> = []
@@ -525,6 +654,18 @@ pub fn evaluate_ext_typo_cases_attributed(mut k: kb.keyboard.Keyboard, cases: Ve
             let lines = k.log.drain_lines()
             let gate = ""
             let avail = false
+            let morph_point = "none"
+            let morph_reason = "none"
+            let morph_rule_class = "none"
+            let morph_rule_suffix = "-"
+            let morph_feature = "none"
+            let morph_stem_len: u64 = 0
+            let morph_cand_protected = false
+            let morph_cand_reason = "none"
+            let morph_cand_rule_class = "none"
+            let morph_cand_rule_suffix = "-"
+            let morph_stem_match = false
+            let morph_suffix_match = false
             let tier1_hits: u64 = 0
             let tier1_gate = ""
             let deep_attempted = false
@@ -545,6 +686,19 @@ pub fn evaluate_ext_typo_cases_attributed(mut k: kb.keyboard.Keyboard, cases: Ve
                 let ev = kb.log_analysis.fstr(fields.clone(), "ev")
                 if src == "autocorrect" && ev == "decision" {
                     gate = kb.log_analysis.fstr(fields.clone(), "gate")
+                } else if src == "autocorrect" && ev == "morph_guard" {
+                    morph_point = kb.log_analysis.fstr(fields.clone(), "point")
+                    morph_reason = kb.log_analysis.fstr(fields.clone(), "reason")
+                    morph_rule_class = kb.log_analysis.fstr(fields.clone(), "rule_class")
+                    morph_rule_suffix = kb.log_analysis.fstr(fields.clone(), "rule_suffix")
+                    morph_feature = kb.log_analysis.fstr(fields.clone(), "feature")
+                    morph_stem_len = kb.log_analysis.fu64(fields.clone(), "stem_len")
+                    morph_cand_protected = kb.log_analysis.fbool(fields.clone(), "cand_protected")
+                    morph_cand_reason = kb.log_analysis.fstr(fields.clone(), "cand_reason")
+                    morph_cand_rule_class = kb.log_analysis.fstr(fields.clone(), "cand_rule_class")
+                    morph_cand_rule_suffix = kb.log_analysis.fstr(fields.clone(), "cand_rule_suffix")
+                    morph_stem_match = kb.log_analysis.fbool(fields.clone(), "stem_match")
+                    morph_suffix_match = kb.log_analysis.fbool(fields.clone(), "suffix_match")
                 } else if src == "autocorrect" && ev == "availability" {
                     avail = true
                     tier1_hits = kb.log_analysis.fu64(fields.clone(), "tier1_hits")
@@ -581,6 +735,18 @@ pub fn evaluate_ext_typo_cases_attributed(mut k: kb.keyboard.Keyboard, cases: Ve
                     }
                 }
                 let gate_label = if gate.is_empty() { "unknown" } else { gate.clone() }
+                let mut_typed_len: u64 = 0
+                let mut_edit: u64 = 0
+                let mut_typed_in_dict = false
+                let mut_target_in_dict = false
+                if ext_is_morph_hard_gate(gate_label.clone()) {
+                    let typed_lc = kb.text.lower(c.typed.clone())
+                    let expected_lc = kb.text.lower(c.expected.clone())
+                    mut_typed_len = kb.text.char_count(typed_lc.clone())
+                    mut_edit = kb.keyboard.plain_edit_count(typed_lc.clone(), expected_lc.clone())
+                    mut_typed_in_dict = ext_dict_contains(k, typed_lc)
+                    mut_target_in_dict = ext_dict_contains(k, expected_lc)
+                }
                 if gate_label == "no_candidate" {
                     let expected_lc = kb.text.lower(c.expected.clone())
                     let target_id: Option<u64> = match k.lang {
@@ -634,6 +800,25 @@ pub fn evaluate_ext_typo_cases_attributed(mut k: kb.keyboard.Keyboard, cases: Ve
                     kind: c.kind.clone()
                     gate: gate_label
                     stages: stages
+                    lang: k.lang.code()
+                    typed_len: mut_typed_len
+                    edit: mut_edit
+                    typed_in_dict: mut_typed_in_dict
+                    target_in_dict: mut_target_in_dict
+                    morph: ExtMorphGuardAttr {
+                        point: morph_point
+                        reason: morph_reason
+                        rule_class: morph_rule_class
+                        rule_suffix: morph_rule_suffix
+                        feature: morph_feature
+                        stem_len: morph_stem_len
+                        cand_protected: morph_cand_protected
+                        cand_reason: morph_cand_reason
+                        cand_rule_class: morph_cand_rule_class
+                        cand_rule_suffix: morph_cand_rule_suffix
+                        stem_match: morph_stem_match
+                        suffix_match: morph_suffix_match
+                    }
                 })
             }
         }
@@ -784,6 +969,17 @@ fn ext_build_attribution(attrs: Vec<ExtKeptAttr>) -> (Vec<ExtGateCount>, Vec<Ext
         }
     }
     (gate_rows, stage_rows)
+}
+
+fn ext_build_morph_guard_attribution(attrs: Vec<ExtKeptAttr>) -> Vec<ExtMorphGuardCount> {
+    let morph_rows: Vec<ExtMorphGuardCount> = []
+    let labels: Vec<str> = ["all", "kind:spelling", "kind:yo"]
+    for label in labels {
+        for row in ext_morph_guard_counts_for(label, attrs) {
+            morph_rows.push(row.clone())
+        }
+    }
+    morph_rows
 }
 
 fn ext_coverage_zero(lang: str, group: str) -> ExtCoverageCount {
@@ -976,6 +1172,7 @@ pub fn build_ext_typo_report(fixture: ExtTypoFixture, results: Vec<ExtTypoResult
         groups: groups,
         gate_counts: [],
         stage_counts: [],
+        morph_guard_counts: [],
         coverage_counts: [],
     }
 }
@@ -983,9 +1180,10 @@ pub fn build_ext_typo_report(fixture: ExtTypoFixture, results: Vec<ExtTypoResult
 pub fn evaluate_ext_typo(mut k: kb.keyboard.Keyboard, fixture: ExtTypoFixture) -> ExtTypoReport {
     let (results, attrs, coverage) = evaluate_ext_typo_cases_attributed(mut k, fixture.cases.clone(), true)
     let report = build_ext_typo_report(fixture, results)
-    let attr = ext_build_attribution(attrs)
+    let attr = ext_build_attribution(attrs.clone())
     report.gate_counts = attr.0
     report.stage_counts = attr.1
+    report.morph_guard_counts = ext_build_morph_guard_attribution(attrs.clone())
     report.coverage_counts = ext_build_coverage(coverage)
     report
 }
@@ -1509,6 +1707,15 @@ pub fn ext_typo_stage_line(row: ExtStageCount) -> str {
     "ext_typo_stage_eval lang=ru group=${row.group} outcome=kept stage=${row.stage} state=${row.state} gate=${row.gate} count=${row.count}\n"
 }
 
+pub fn ext_typo_morph_guard_line(row: ExtMorphGuardCount) -> str {
+    let out = "ext_typo_morph_guard_eval lang=${row.lang} group=${row.group} outcome=kept gate=${row.gate}"
+    out.push(" point=${row.point} reason=${row.reason} rule_class=${row.rule_class} rule_suffix=${row.rule_suffix} feature=${row.feature}")
+    out.push(" typed_len=${row.typed_len} stem_len=${row.stem_len} edit=${row.edit} typed_in_dict=${ext_bool_text(row.typed_in_dict)} target_in_dict=${ext_bool_text(row.target_in_dict)}")
+    out.push(" cand_protected=${ext_bool_text(row.cand_protected)} cand_reason=${row.cand_reason} cand_rule_class=${row.cand_rule_class} cand_rule_suffix=${row.cand_rule_suffix} stem_match=${ext_bool_text(row.stem_match)} suffix_match=${ext_bool_text(row.suffix_match)}")
+    out.push(" count=${row.count}\n")
+    out
+}
+
 pub fn ext_typo_coverage_line(row: ExtCoverageCount) -> str {
     let out = "ext_typo_coverage_eval lang=${row.lang} group=${row.group} outcome=kept gate=no_candidate"
     out.push(" rows=${row.rows}")
@@ -1549,6 +1756,7 @@ pub fn ext_typo_report_lines(fixture_path: str, report: ExtTypoReport) -> str {
     let sha = report.fixture.sha256.clone()
     let gate_counts = report.gate_counts.clone()
     let stage_counts = report.stage_counts.clone()
+    let morph_guard_counts = report.morph_guard_counts.clone()
     let coverage_counts = report.coverage_counts.clone()
     for group in report.groups {
         out.push(ext_typo_line(fixture_path, bytes, sha, stats, group))
@@ -1558,6 +1766,9 @@ pub fn ext_typo_report_lines(fixture_path: str, report: ExtTypoReport) -> str {
     }
     for row in stage_counts {
         out.push(ext_typo_stage_line(row))
+    }
+    for row in morph_guard_counts {
+        out.push(ext_typo_morph_guard_line(row))
     }
     for row in coverage_counts {
         out.push(ext_typo_coverage_line(row))

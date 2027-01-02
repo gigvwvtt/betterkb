@@ -80,6 +80,7 @@ pub struct Guard {
     pub stem: str
     pub suffix: str
     pub feature: str
+    pub rule_class: str
 }
 
 /// Optional experimental rule switches. Hard morphology safety guards keep
@@ -200,15 +201,19 @@ pub fn Pack.lexicon_len(p: Pack, lang: kb.lang.Lang) -> u64 {
 }
 
 fn blank_guard() -> Guard {
-    Guard { protected: false, reason: .None, stem: "", suffix: "", feature: "" }
+    Guard { protected: false, reason: .None, stem: "", suffix: "", feature: "", rule_class: "" }
 }
 
 fn protected_guard(r: Reason, stem: str, suffix: str) -> Guard {
-    Guard { protected: true, reason: r, stem: stem.clone(), suffix: suffix.clone(), feature: "" }
+    Guard { protected: true, reason: r, stem: stem.clone(), suffix: suffix.clone(), feature: "", rule_class: "" }
 }
 
 fn protected_feature_guard(r: Reason, stem: str, suffix: str, feature: str) -> Guard {
-    Guard { protected: true, reason: r, stem: stem.clone(), suffix: suffix.clone(), feature: feature.clone() }
+    Guard { protected: true, reason: r, stem: stem.clone(), suffix: suffix.clone(), feature: feature.clone(), rule_class: feature.clone() }
+}
+
+fn protected_rule_guard(r: Reason, stem: str, suffix: str, rule_class: str) -> Guard {
+    Guard { protected: true, reason: r, stem: stem.clone(), suffix: suffix.clone(), feature: "", rule_class: rule_class.clone() }
 }
 
 fn parse_reason(s: str) -> Option<Reason> {
@@ -583,7 +588,7 @@ fn match_rules_in(rules: [Rule], p: Pack, lang: kb.lang.Lang, word: str, d: kb.d
             if r.class == "verb_guard" {
                 return protected_feature_guard(r.reason, stem, r.suffix, r.class.clone())
             }
-            return protected_guard(r.reason, stem, r.suffix)
+            return protected_rule_guard(r.reason, stem, r.suffix, r.class.clone())
         }
     }
     blank_guard()

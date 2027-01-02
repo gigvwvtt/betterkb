@@ -198,6 +198,30 @@ test "external typo gate attribution is counts-only and reports kept stages" {
     }
 }
 
+test "external typo morphology guard attribution reports counts only" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", sweep_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        let cases: Vec<ExtTypoCase> = []
+        cases.push(ExtTypoCase { domain: "mini", kind: "spelling", typed: "пример", expected: "привет" })
+        cases.push(ExtTypoCase { domain: "mini", kind: "spelling", typed: "привета", expected: "привет" })
+        let fixture = ext_test_typo_fixture(cases)
+        let report = evaluate_ext_typo(mut k, fixture)
+        assert report.results.len() == 2
+        assert report.results[0].kept == 1 && report.results[1].kept == 1
+        assert report.morph_guard_counts.len() > 0
+        let lines = ext_typo_report_lines("inline.tsv", report)
+        assert lines.contains("ext_typo_morph_guard_eval lang=ru group=kind:spelling outcome=kept gate=morphology_guard point=early reason=public_lexicon")
+        assert lines.contains("point=post_candidate reason=inflection rule_class=noun rule_suffix=а")
+        assert lines.contains("typed_in_dict=false")
+        assert lines.contains("target_in_dict=true")
+        assert lines.contains("count=1")
+        assert !lines.contains("пример") && !lines.contains("привета") && !lines.contains("привет")
+        assert !lines.contains("typed=") && !lines.contains("cand=") && !lines.contains("expected=")
+    }
+}
+
 test "external typo coverage diagnostic counts target presence and edit distance without text" {
     provide { std.sys.Host } {
         let k = kb.keyboard.load("fixtures/mini", sweep_settings())?
@@ -227,6 +251,77 @@ test "external typo coverage diagnostic counts target presence and edit distance
         assert lines.contains("neighbor_eligible=0")
         assert !lines.contains("фывапролдж") && !lines.contains("привет") && !lines.contains("неттакогоо")
         assert !lines.contains("typed=") && !lines.contains("cand=") && !lines.contains("expected=")
+    }
+}
+
+test "external typo morphology guard counts aggregate identical categories" {
+    provide { std.sys.Host } {
+        let stages: Vec<ExtStageAttr> = []
+        let morph = ExtMorphGuardAttr {
+            point: "early"
+            reason: "public_lexicon"
+            rule_class: "none"
+            rule_suffix: "-"
+            feature: "none"
+            stem_len: 6
+            cand_protected: false
+            cand_reason: "none"
+            cand_rule_class: "none"
+            cand_rule_suffix: "-"
+            stem_match: false
+            suffix_match: false
+        }
+        let attrs: Vec<ExtKeptAttr> = []
+        attrs.push(ExtKeptAttr {
+            domain: "mini"
+            kind: "spelling"
+            gate: "morphology_guard"
+            stages: stages.clone()
+            lang: "ru"
+            typed_len: 6
+            edit: 1
+            typed_in_dict: false
+            target_in_dict: true
+            morph: morph.clone()
+        })
+        attrs.push(ExtKeptAttr {
+            domain: "mini"
+            kind: "spelling"
+            gate: "morphology_guard"
+            stages: stages.clone()
+            lang: "ru"
+            typed_len: 6
+            edit: 1
+            typed_in_dict: false
+            target_in_dict: true
+            morph: morph.clone()
+        })
+        attrs.push(ExtKeptAttr {
+            domain: "mini"
+            kind: "spelling"
+            gate: "proper_like_oov"
+            stages: stages.clone()
+            lang: "ru"
+            typed_len: 4
+            edit: 2
+            typed_in_dict: false
+            target_in_dict: true
+            morph: morph.clone()
+        })
+        let rows = ext_morph_guard_counts_for("kind:spelling", attrs)
+        assert rows.len() == 2
+        let morph_rows: u64 = 0
+        let other_rows: u64 = 0
+        for row in rows {
+            if row.gate == "morphology_guard" {
+                assert row.reason == "public_lexicon" && row.count == 2
+                morph_rows += 1
+            } else if row.gate == "proper_like_oov" {
+                assert row.reason == "public_lexicon" && row.count == 1
+                other_rows += 1
+            }
+        }
+        assert morph_rows == 1 && other_rows == 1
     }
 }
 
