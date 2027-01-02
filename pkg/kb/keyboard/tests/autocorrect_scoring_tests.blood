@@ -368,7 +368,20 @@ test "unified mode corrects fixture typos keeps protected words and logs scoring
             log_freq: 0.3
             user: false
         }
-        assert unified_candidate_guard(k, short_typed, guard_cand.clone()) == .KnownShortKept
+        let short_cand = CandidateWord {
+            word: "миг"
+            lc: "миг"
+            len: 3
+            cost: 6
+            count: 50000
+            rank_score: 0.8
+            log_freq: 0.8
+            user: false
+            elongation: false
+            neighbor: false
+            split: false
+        }
+        assert unified_candidate_guard(k, short_typed, short_cand) == .KnownShortKept
 
         k.editor.set_text("превет")
         let did = kb.keyboard.commit_current_word(mut k)
