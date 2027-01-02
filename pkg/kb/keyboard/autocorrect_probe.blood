@@ -70,7 +70,7 @@ pub struct AutocorrectTargetProbe {
 
 fn probe_make_variant(name: str, rank_floor: f64, freq_floor: f64, cost_extra: u64, distant_ratio: f64, length_diff_max: u64, allow_short_sub: bool, known_weak_kept: bool) -> ReportPolicyVariant {
     ReportPolicyVariant {
-        name: name
+        name: name.clone()
         rank_floor: rank_floor
         freq_floor: freq_floor
         cost_extra: cost_extra
