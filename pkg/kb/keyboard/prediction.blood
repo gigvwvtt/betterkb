@@ -389,56 +389,32 @@ fn q6_dict_prior_for(k: Keyboard, key: str) -> f64 {
     }
 }
 
-fn q6_pair_count(k: Keyboard, prev1: Option<str>, key: str, lower: str) -> u64 {
+fn q6_pair_evidence(k: Keyboard, prev1: Option<str>, key: str, lower: str) -> kb.nextword.PairEvidence {
+    let none = kb.nextword.PairEvidence { count: 0u64, probability: 0.0, recency: 0.0 }
     match prev1 {
         .Some(p) => {
-            let ka = "${p} ${key}"
-            let kb_key = "${p} ${lower}"
-            let c1 = match k.lang {
-                .Ru => k.ru_next.learned.count(ka),
-                .En => k.en_next.learned.count(ka),
+            if lower == key {
+                match k.lang {
+                    .Ru => k.ru_next.learned.pair_evidence(p, key),
+                    .En => k.en_next.learned.pair_evidence(p, key),
+                }
+            } else {
+                let a = match k.lang {
+                    .Ru => k.ru_next.learned.pair_evidence(p.clone(), key),
+                    .En => k.en_next.learned.pair_evidence(p.clone(), key),
+                }
+                let b = match k.lang {
+                    .Ru => k.ru_next.learned.pair_evidence(p, lower),
+                    .En => k.en_next.learned.pair_evidence(p, lower),
+                }
+                kb.nextword.PairEvidence {
+                    count: if a.count > b.count { a.count } else { b.count },
+                    probability: if a.probability > b.probability { a.probability } else { b.probability },
+                    recency: if a.recency > b.recency { a.recency } else { b.recency },
+                }
             }
-            let c2 = match k.lang {
-                .Ru => k.ru_next.learned.count(kb_key),
-                .En => k.en_next.learned.count(kb_key),
-            }
-            if c1 > c2 { c1 } else { c2 }
         }
-        .None => 0,
-    }
-}
-
-fn q6_pair_prob(k: Keyboard, prev1: Option<str>, key: str, lower: str) -> f64 {
-    match prev1 {
-        .Some(p) => {
-            let p1 = match k.lang {
-                .Ru => k.ru_next.learned.probability(p.clone(), key),
-                .En => k.en_next.learned.probability(p.clone(), key),
-            }
-            let p2 = match k.lang {
-                .Ru => k.ru_next.learned.probability(p.clone(), lower),
-                .En => k.en_next.learned.probability(p.clone(), lower),
-            }
-            if p1 > p2 { p1 } else { p2 }
-        }
-        .None => 0.0,
-    }
-}
-
-fn q6_pair_recency(k: Keyboard, prev1: Option<str>, key: str, lower: str) -> f64 {
-    match prev1 {
-        .Some(p) => {
-            let r1 = match k.lang {
-                .Ru => k.ru_next.learned.pair_recency(p.clone(), key),
-                .En => k.en_next.learned.pair_recency(p.clone(), key),
-            }
-            let r2 = match k.lang {
-                .Ru => k.ru_next.learned.pair_recency(p.clone(), lower),
-                .En => k.en_next.learned.pair_recency(p.clone(), lower),
-            }
-            if r1 > r2 { r1 } else { r2 }
-        }
-        .None => 0.0,
+        .None => none,
     }
 }
 
@@ -975,12 +951,22 @@ fn q6_merge(mut k: Keyboard, model: kb.context_lm.RuntimeModel, lang: str, tb: s
         let lm_prob = effective.0
         let lm_layer = effective.1
         let lower = kb.text.lower(cand.word)
-        let pair_count = q6_pair_count(k, prev1, cand.canonical, lower)
-        let pair_prob = q6_pair_prob(k, prev1, cand.canonical, lower)
-        let pair_recency = q6_pair_recency(k, prev1, cand.canonical, lower)
+        let pair = q6_pair_evidence(k, prev1, cand.canonical, lower)
+        let pair_count = pair.count
+        let pair_prob = pair.probability
+        let pair_recency = pair.recency
         let ngram_hit = q6_contains_word(ngram_evidence.view_of(), lower, cand.canonical)
-        let user_word = k.user_words.contains_str(lower) || k.user_words.contains_str(cand.canonical)
-        let learned_word = k.learned_words.contains_str(lower) || k.learned_words.contains_str(cand.canonical)
+        let same_surface = lower == cand.canonical
+        let user_word = if same_surface {
+            k.user_words.contains_str(lower)
+        } else {
+            k.user_words.contains_str(lower) || k.user_words.contains_str(cand.canonical)
+        }
+        let learned_word = if same_surface {
+            k.learned_words.contains_str(lower)
+        } else {
+            k.learned_words.contains_str(lower) || k.learned_words.contains_str(cand.canonical)
+        }
         let dict_prior = q6_dict_prior_for(k, cand.canonical.clone())
         let pair_capped = if pair_count > RANK_USER_COUNT_CAP { RANK_USER_COUNT_CAP } else { pair_count }
         let mut_user_count = pair_capped

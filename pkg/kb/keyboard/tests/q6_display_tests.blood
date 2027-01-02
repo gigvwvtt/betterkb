@@ -107,6 +107,39 @@ test "q6 display keeps ambiguous minimal pairs and missing entries folded" {
     }
 }
 
+test "q6 display learned pair evidence reads both surface and canonical keys" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", qd_settings())?
+        let words: Vec<str> = ["еще", "мир"]
+        let dict_text = "мир 100\nещё 70\n"
+        assert qd_configure(mut k, dict_text, words)
+        k.ru_next.learned.learn("я", "ещё")
+        k.ru_next.learned.learn("я", "ещё")
+        k.editor.set_text("я ")
+        kb.keyboard.refresh_candidates(mut k)
+        let mut_surface = false
+        for slot in k.prediction_trace.slots {
+            if slot.canonical == "еще" && slot.user_evidence && slot.pair_prob > 0.0 && slot.recency > 0.0 {
+                mut_surface = true
+            }
+        }
+        assert mut_surface
+
+        let k2 = kb.keyboard.load("fixtures/mini", qd_settings())?
+        assert qd_configure(mut k2, dict_text, words)
+        k2.ru_next.learned.learn("я", "еще")
+        k2.editor.set_text("я ")
+        kb.keyboard.refresh_candidates(mut k2)
+        let mut_canonical = false
+        for slot in k2.prediction_trace.slots {
+            if slot.canonical == "еще" && slot.user_evidence && slot.pair_prob > 0.0 && slot.recency > 0.0 {
+                mut_canonical = true
+            }
+        }
+        assert mut_canonical
+    }
+}
+
 test "q6 display capitalizes restored spelling and inserts it from the row" {
     provide { std.sys.Host } {
         let k = kb.keyboard.load("fixtures/mini", qd_settings())?
