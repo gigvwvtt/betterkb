@@ -863,3 +863,307 @@ test "external nextword production pipeline eval is deterministic and bounded" {
         assert !line.contains("hello") && !line.contains("world")
     }
 }
+
+fn ext_test_funnel_signals(outcome: str) -> ExtRowFunnelSignals {
+    ExtRowFunnelSignals {
+        target_in_dict: true
+        outcome: outcome
+        generated_production: true
+        generated_pool: true
+        generated_extended: true
+        miss_reason: "generated"
+        decision_reason: "accepted"
+        decision_subtype: "accepted"
+        trace_verdict: "accepted"
+        trace_reason: "accepted"
+        final_gate: "accepted"
+        trace_any_accepted: true
+        trace_winner_is_target: true
+    }
+}
+
+fn ext_test_funnel_check(s: ExtRowFunnelSignals, disposition: str, stage: str, reason: str) -> str {
+    let a = ext_row_funnel_classify(s.clone())
+    let b = ext_row_funnel_classify(s)
+    assert a.0 == disposition && a.1 == stage && a.2 == reason
+    assert b.0 == a.0 && b.1 == a.1 && b.2 == a.2
+    a.0
+}
+
+test "external row funnel taxonomy is deterministic and partitions signals" {
+    let seen: Set<str> = Set.new()
+    let accepted_wrong = ext_test_funnel_signals("wrong")
+    let d = ext_test_funnel_check(accepted_wrong, "accepted_wrong", "accepted", "wrong")
+    let _ = seen.insert(d)
+    let d2 = ext_test_funnel_check(ext_test_funnel_signals("exact"), "accepted_exact", "accepted", "exact")
+    let _ = seen.insert(d2)
+    let d3 = ext_test_funnel_check(ext_test_funnel_signals("folded"), "accepted_folded", "accepted", "folded")
+    let _ = seen.insert(d3)
+    let d4 = ext_test_funnel_check(ext_test_funnel_signals("folded_kept"), "accepted_folded_kept", "accepted", "folded_kept")
+    let _ = seen.insert(d4)
+    let d5 = ext_test_funnel_check(ext_test_funnel_signals("negative_safe"), "negative_safe", "negative", "kept")
+    let _ = seen.insert(d5)
+    let d6 = ext_test_funnel_check(ext_test_funnel_signals("negative_unsafe"), "negative_false_correction", "negative", "changed")
+    let _ = seen.insert(d6)
+
+    let base = ext_test_funnel_signals("kept")
+    let s_lex = ext_test_funnel_signals("kept")
+    s_lex.target_in_dict = false
+    let d7 = ext_test_funnel_check(s_lex, "unreachable_lexicon", "lexicon", "target_absent")
+    let _ = seen.insert(d7)
+
+    let s_gen = ext_test_funnel_signals("kept")
+    s_gen.generated_production = false
+    s_gen.generated_pool = false
+    s_gen.generated_extended = false
+    s_gen.miss_reason = "not_indexed"
+    let d8 = ext_test_funnel_check(s_gen, "unreachable_generation", "generation", "not_indexed")
+    let _ = seen.insert(d8)
+
+    let s_ext = ext_test_funnel_signals("kept")
+    s_ext.generated_production = false
+    s_ext.generated_pool = false
+    s_ext.miss_reason = "candidate_cap"
+    let d9 = ext_test_funnel_check(s_ext, "starved_extended_only", "extended", "candidate_cap")
+    let _ = seen.insert(d9)
+
+    let s_pool = ext_test_funnel_signals("kept")
+    s_pool.generated_production = false
+    s_pool.generated_pool = true
+    s_pool.miss_reason = "scan_limit_rank"
+    let d10 = ext_test_funnel_check(s_pool, "starved_pool_only", "pool", "scan_limit_rank")
+    let _ = seen.insert(d10)
+
+    let s_guard = ext_test_funnel_signals("kept")
+    s_guard.trace_verdict = "guard"
+    s_guard.trace_reason = "proper_like_oov"
+    let d11 = ext_test_funnel_check(s_guard, "rejected_guard", "production", "proper_like_oov")
+    let _ = seen.insert(d11)
+
+    let s_morph = ext_test_funnel_signals("kept")
+    s_morph.trace_verdict = "policy"
+    s_morph.trace_reason = "known_valid"
+    let d12 = ext_test_funnel_check(s_morph, "rejected_morphology", "production", "known_valid")
+    let _ = seen.insert(d12)
+
+    let s_thresh = ext_test_funnel_signals("kept")
+    s_thresh.trace_verdict = "policy"
+    s_thresh.trace_reason = "rank_gate"
+    let d13 = ext_test_funnel_check(s_thresh, "rejected_threshold", "production", "rank_gate")
+    let _ = seen.insert(d13)
+
+    let s_pol = ext_test_funnel_signals("kept")
+    s_pol.trace_verdict = "policy"
+    s_pol.trace_reason = "unmapped_policy"
+    s_pol.decision_subtype = "some_subtype"
+    let d14 = ext_test_funnel_check(s_pol, "rejected_policy", "production", "some_subtype")
+    let _ = seen.insert(d14)
+
+    let s_margin = ext_test_funnel_signals("kept")
+    s_margin.final_gate = "rival_margin"
+    let d15 = ext_test_funnel_check(s_margin, "rejected_rival_margin", "production", "rival_margin")
+    let _ = seen.insert(d15)
+
+    let s_rival = ext_test_funnel_signals("kept")
+    s_rival.trace_any_accepted = true
+    s_rival.trace_winner_is_target = false
+    s_rival.final_gate = "fuzzy"
+    let d16 = ext_test_funnel_check(s_rival, "rejected_rival", "production", "fuzzy")
+    let _ = seen.insert(d16)
+
+    let s_gate_morph = ext_test_funnel_signals("kept")
+    s_gate_morph.final_gate = "morphology_guard"
+    let d17 = ext_test_funnel_check(s_gate_morph, "rejected_morphology", "production", "morphology_guard")
+    let _ = seen.insert(d17)
+
+    let s_gate_guard = ext_test_funnel_signals("kept")
+    s_gate_guard.final_gate = "short_length_edit"
+    let d18 = ext_test_funnel_check(s_gate_guard, "rejected_guard", "production", "short_length_edit")
+    let _ = seen.insert(d18)
+
+    let s_gate_thresh = ext_test_funnel_signals("kept")
+    s_gate_thresh.final_gate = "length_diff"
+    let d19 = ext_test_funnel_check(s_gate_thresh, "rejected_threshold", "production", "length_diff")
+    let _ = seen.insert(d19)
+
+    let d20 = ext_test_funnel_check(base.clone(), "rejected_final_gate", "production", "accepted")
+    let _ = seen.insert(d20)
+
+    let s_none = ext_test_funnel_signals("kept")
+    s_none.trace_verdict = "none"
+    s_none.decision_reason = "rank_gate"
+    s_none.decision_subtype = "rank_below_floor"
+    let d21 = ext_test_funnel_check(s_none, "rejected_threshold", "production", "rank_gate")
+    let _ = seen.insert(d21)
+
+    let s_none_guard = ext_test_funnel_signals("kept")
+    s_none_guard.trace_verdict = "none"
+    s_none_guard.decision_reason = "proper_like_oov"
+    let d22 = ext_test_funnel_check(s_none_guard, "rejected_guard", "production", "proper_like_oov")
+    let _ = seen.insert(d22)
+
+    let s_none_policy = ext_test_funnel_signals("kept")
+    s_none_policy.trace_verdict = "none"
+    s_none_policy.decision_reason = "no_candidate"
+    s_none_policy.decision_subtype = "other"
+    let d23 = ext_test_funnel_check(s_none_policy, "rejected_policy", "production", "policy_reject")
+    let _ = seen.insert(d23)
+
+    let allowed = ext_row_funnel_dispositions()
+    assert seen.len() == allowed.len()
+    for name in allowed {
+        assert seen.contains(name)
+    }
+}
+
+test "external row funnel lines summarize additively and stay counts only" {
+    let rows: Vec<ExtRowFunnelCount> = []
+    rows.push(ExtRowFunnelCount {
+        lang: "ru"
+        scope: "typo"
+        split: "dev"
+        family: "spelling"
+        scoring: "legacy"
+        pool: "legacy"
+        disposition: "unreachable_lexicon"
+        stage: "lexicon"
+        reason: "target_absent"
+        count: 2,
+    })
+    rows.push(ExtRowFunnelCount {
+        lang: "ru"
+        scope: "typo"
+        split: "val"
+        family: "yo"
+        scoring: "legacy"
+        pool: "legacy"
+        disposition: "accepted_wrong"
+        stage: "accepted"
+        reason: "wrong"
+        count: 1,
+    })
+    rows.push(ExtRowFunnelCount {
+        lang: "ru"
+        scope: "typo"
+        split: "test"
+        family: "spelling"
+        scoring: "legacy"
+        pool: "legacy"
+        disposition: "unreachable_lexicon"
+        stage: "lexicon"
+        reason: "target_absent"
+        count: 3,
+    })
+    let lines = ext_row_funnel_lines(rows.clone())
+    assert lines.contains("ext_row_funnel lang=ru scope=typo split=dev family=spelling scoring=legacy pool=legacy disposition=unreachable_lexicon stage=lexicon reason=target_absent count=2")
+    assert lines.contains("ext_row_funnel_summary lang=ru scope=typo scoring=legacy pool=legacy disposition=unreachable_lexicon count=5")
+    assert lines.contains("ext_row_funnel_summary lang=ru scope=typo scoring=legacy pool=legacy disposition=accepted_wrong count=1")
+    assert lines.contains("ext_row_funnel_total lang=ru scope=typo scoring=legacy pool=legacy rows=6")
+    assert !lines.contains("typed=") && !lines.contains("expected=") && !lines.contains("cand=")
+    let again = ext_row_funnel_lines(rows)
+    assert again == lines
+}
+
+test "external typo eval row funnel partitions rows and records modes without text" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("fixtures/mini", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        let cases: Vec<ExtTypoCase> = []
+        cases.push(ExtTypoCase { domain: "mini", kind: "spelling", typed: "веером", expected: "вечером" })
+        cases.push(ExtTypoCase { domain: "mini", kind: "yo", typed: "собак", expected: "собака" })
+        cases.push(ExtTypoCase { domain: "mini", kind: "spelling", typed: "щъябаь", expected: "щъябая" })
+        let fixture = ext_test_typo_fixture(cases)
+        let report = evaluate_ext_typo(mut k, fixture.clone())
+        assert report.scoring_mode == "legacy" && report.pool_mode == "legacy"
+        let total: u64 = 0
+        for row in report.funnel_counts.clone() {
+            total += row.count
+            assert row.scoring == "legacy" && row.pool == "legacy"
+            assert row.lang == "ru" && row.scope == "typo"
+        }
+        assert total == 3
+        let lines = ext_row_funnel_lines(report.funnel_counts.clone())
+        assert lines.contains("ext_row_funnel lang=ru scope=typo split=")
+        assert lines.contains("family=spelling") && lines.contains("family=yo")
+        assert lines.contains("scoring=legacy pool=legacy")
+        assert lines.contains("ext_row_funnel_total lang=ru scope=typo scoring=legacy pool=legacy rows=3")
+        assert !lines.contains("веером") && !lines.contains("вечером") && !lines.contains("собак") && !lines.contains("собака")
+        assert !lines.contains("typed=") && !lines.contains("expected=") && !lines.contains("cand=")
+
+        let st2 = kb.settings.defaults()
+        let _ = st2.set_bool("autoCapsBox", false)
+        let k2 = kb.keyboard.load("fixtures/mini", st2)?
+        kb.keyboard.set_language(mut k2, .Ru)
+        kb.keyboard.set_incognito(mut k2, true)
+        k2.autocorrect_scoring = .Unified
+        k2.autocorrect_pool = true
+        let report2 = evaluate_ext_typo(mut k2, fixture)
+        assert report2.scoring_mode == "unified" && report2.pool_mode == "pool"
+        let total2: u64 = 0
+        for row in report2.funnel_counts.clone() {
+            total2 += row.count
+            assert row.scoring == "unified" && row.pool == "pool"
+        }
+        assert total2 == 3
+        let lines2 = ext_row_funnel_lines(report2.funnel_counts)
+        assert lines2.contains("ext_row_funnel_total lang=ru scope=typo scoring=unified pool=pool rows=3")
+    }
+}
+
+test "external context and negative row funnels are additive and counts only" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", sweep_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        let rows: Vec<ExtNextWordRow> = []
+        rows.push(ext_test_nextword_row("1", "alice", "привет слово город работа"))
+        rows.push(ext_test_nextword_row("2", "bob", "мама папа город работа"))
+        let ctx = ext_build_context_fixture("ru", rows)
+        let ctx_report = evaluate_ext_context(mut k, "ru", ctx)
+        let ctx_total: u64 = 0
+        let ctx_unsafe: u64 = 0
+        for row in ctx_report.funnel_counts.clone() {
+            ctx_total += row.count
+            assert row.lang == "ru" && row.scope == "context"
+            if row.disposition == "negative_false_correction" {
+                ctx_unsafe += row.count
+            }
+        }
+        assert ctx_total == ctx_report.total_cases
+        assert ctx_unsafe == ctx_report.untouched_changed
+        let ctx_lines = ext_context_report_lines("ru", ctx_report)
+        assert ctx_lines.contains("ext_row_funnel lang=ru scope=context split=")
+        assert ctx_lines.contains("family=untouched")
+        assert ctx_lines.contains("ext_row_funnel_total lang=ru scope=context scoring=legacy pool=legacy rows=")
+        assert !ctx_lines.contains("привет") && !ctx_lines.contains("мама") && !ctx_lines.contains("слово")
+        assert !ctx_lines.contains("typed=") && !ctx_lines.contains("expected=") && !ctx_lines.contains("cand=")
+
+        let neg_text = "ru\tvalid_words\tпривет\nru\tnames\tанна\nru\toov\tщъябаььь\n"
+        let parsed = parse_ext_negative_text(neg_text)
+        let neg_cases: Vec<ExtNegativeCase> = parsed.0
+        let existing: Vec<kb.eval.EvalCase> = []
+        let neg_report = evaluate_ext_negatives(mut k, "ru", neg_cases, existing)
+        let neg_total: u64 = 0
+        let neg_safe: u64 = 0
+        let neg_unsafe: u64 = 0
+        for row in neg_report.funnel_counts.clone() {
+            neg_total += row.count
+            assert row.lang == "ru" && row.scope == "negative"
+            if row.disposition == "negative_safe" {
+                neg_safe += row.count
+            } else if row.disposition == "negative_false_correction" {
+                neg_unsafe += row.count
+            }
+        }
+        assert neg_total == neg_report.total_rows && neg_total == 3
+        assert neg_safe == neg_report.kept && neg_unsafe == neg_report.false_corrections
+        let neg_lines = ext_negative_report_lines("ru", neg_report, "abc", 4, 0)
+        assert neg_lines.contains("ext_row_funnel lang=ru scope=negative split=")
+        assert neg_lines.contains("ext_row_funnel_total lang=ru scope=negative scoring=legacy pool=legacy rows=3")
+        assert !neg_lines.contains("привет") && !neg_lines.contains("анна") && !neg_lines.contains("щъябаььь")
+        assert !neg_lines.contains("typed=") && !neg_lines.contains("expected=") && !neg_lines.contains("cand=")
+    }
+}

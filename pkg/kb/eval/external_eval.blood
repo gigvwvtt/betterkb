@@ -148,6 +148,35 @@ pub struct ExtGeneratorAuditCount {
     pub count: u64,
 }
 
+pub struct ExtRowFunnelCount {
+    pub lang: str
+    pub scope: str
+    pub split: str
+    pub family: str
+    pub scoring: str
+    pub pool: str
+    pub disposition: str
+    pub stage: str
+    pub reason: str
+    pub count: u64,
+}
+
+pub struct ExtRowFunnelSignals {
+    pub target_in_dict: bool
+    pub outcome: str
+    pub generated_production: bool
+    pub generated_pool: bool
+    pub generated_extended: bool
+    pub miss_reason: str
+    pub decision_reason: str
+    pub decision_subtype: str
+    pub trace_verdict: str
+    pub trace_reason: str
+    pub final_gate: str
+    pub trace_any_accepted: bool
+    pub trace_winner_is_target: bool,
+}
+
 pub struct ExtNegativeCase {
     pub lang: str
     pub category: str
@@ -184,6 +213,9 @@ pub struct ExtNegativeReport {
     pub existing_rows: u64
     pub sha256: str
     pub bytes: u64
+    pub scoring_mode: str
+    pub pool_mode: str
+    pub funnel_counts: Vec<ExtRowFunnelCount>
 }
 
 pub struct ExtContextCase {
@@ -243,6 +275,9 @@ pub struct ExtContextReport {
     pub audit_pool_cases: u64
     pub audit_pool_elapsed_us_total: u64
     pub audit_pool_elapsed_us_max: u64
+    pub scoring_mode: str
+    pub pool_mode: str
+    pub funnel_counts: Vec<ExtRowFunnelCount>
 }
 
 pub struct ExtKeptAttr {
@@ -479,6 +514,9 @@ pub struct ExtTypoReport {
     pub audit_pool_cases: u64,
     pub audit_pool_elapsed_us_total: u64,
     pub audit_pool_elapsed_us_max: u64,
+    pub scoring_mode: str,
+    pub pool_mode: str,
+    pub funnel_counts: Vec<ExtRowFunnelCount>,
 }
 
 @derive(Copy)
@@ -608,6 +646,18 @@ pub fn ext_case_split(domain: str, kind: str, typed: str, expected: str) -> str 
 
 pub fn ext_word_split(lang: str, category: str, word: str) -> str {
     let key = "${lang}\t${category}\t${word}"
+    let bucket = kb.context_lm.sentence_hash(key, EXT_SPLIT_SALT) % 100u64
+    if bucket < EXT_SPLIT_DEV_MAX {
+        "dev"
+    } else if bucket < EXT_SPLIT_VAL_MAX {
+        "val"
+    } else {
+        "test"
+    }
+}
+
+pub fn ext_context_split(lang: str, sent_id: str, family: str, typed: str) -> str {
+    let key = "${lang}\t${sent_id}\t${family}\t${typed}"
     let bucket = kb.context_lm.sentence_hash(key, EXT_SPLIT_SALT) % 100u64
     if bucket < EXT_SPLIT_DEV_MAX {
         "dev"
@@ -2500,10 +2550,15 @@ pub fn build_ext_typo_report(fixture: ExtTypoFixture, results: Vec<ExtTypoResult
         audit_pool_cases: 0,
         audit_pool_elapsed_us_total: 0,
         audit_pool_elapsed_us_max: 0,
+        scoring_mode: "legacy",
+        pool_mode: "legacy",
+        funnel_counts: [],
     }
 }
 
 pub fn evaluate_ext_typo(mut k: kb.keyboard.Keyboard, fixture: ExtTypoFixture) -> ExtTypoReport {
+    let scoring_mode = kb.keyboard.autocorrect_scoring_name(k.autocorrect_scoring)
+    let pool_mode = ext_pool_mode_name(k.autocorrect_pool)
     let (results, attrs, coverage) = evaluate_ext_typo_cases_attributed(mut k, fixture.cases.clone(), true)
     let sensitivity = ext_build_policy_sensitivity(mut k, fixture.cases.clone(), results.clone(), attrs.clone())
     let report = build_ext_typo_report(fixture, results)
@@ -2518,8 +2573,11 @@ pub fn evaluate_ext_typo(mut k: kb.keyboard.Keyboard, fixture: ExtTypoFixture) -
     report.morph_guard_counts = ext_build_morph_guard_attribution(attrs.clone())
     report.absent_source_counts = ext_build_absent_source(coverage.clone())
     report.coverage_counts = ext_build_coverage(coverage)
-    report.winner_trace_counts = ext_build_winner_trace(attrs)
+    report.winner_trace_counts = ext_build_winner_trace(attrs.clone())
+    report.scoring_mode = scoring_mode.clone()
+    report.pool_mode = pool_mode.clone()
     let audit_counts: Map<str, u64> = Map.new()
+    let funnel_counts: Map<str, u64> = Map.new()
     let mut_target_present: u64 = 0
     let mut_generated_production: u64 = 0
     let mut_generated_pool: u64 = 0
@@ -2528,6 +2586,7 @@ pub fn evaluate_ext_typo(mut k: kb.keyboard.Keyboard, fixture: ExtTypoFixture) -
     let mut_pool_elapsed_max: u64 = 0
     let audit_cases = report.fixture.cases.clone()
     let audit_results = report.results.clone()
+    let attr_i: u64 = 0
     let ai: u64 = 0
     while ai < audit_cases.len() && ai < audit_results.len() {
         let c = audit_cases[ai].clone()
@@ -2535,6 +2594,21 @@ pub fn evaluate_ext_typo(mut k: kb.keyboard.Keyboard, fixture: ExtTypoFixture) -
         let typed_lc = kb.text.lower(c.typed.clone())
         let target_lc = kb.text.lower(c.expected.clone())
         let audit = kb.keyboard.autocorrect_generator_audit(mut k, typed_lc, target_lc)
+        let outcome = ext_row_outcome_name(r.exact, r.folded, r.kept, r.wrong)
+        let gate_text = if r.gate.is_empty() { "unknown" } else { r.gate.clone() }
+        let signals = ext_funnel_signals_from_audit(outcome, audit.clone(), gate_text)
+        if r.kept == 1u64 {
+            if attr_i < attrs.len() {
+                let kept_attr = attrs[attr_i].clone()
+                signals.trace_verdict = kept_attr.trace_verdict.clone()
+                signals.trace_reason = kept_attr.trace_reason.clone()
+                signals.trace_any_accepted = kept_attr.trace_any_accepted
+                signals.trace_winner_is_target = kept_attr.trace_winner_is_target
+                attr_i += 1
+            }
+        }
+        let cls = ext_row_funnel_classify(signals)
+        ext_row_funnel_add(mut funnel_counts, "ru", "typo", r.split.clone(), r.kind.clone(), scoring_mode.clone(), pool_mode.clone(), cls.0, cls.1, cls.2)
         if audit.in_dict {
             let outcome = if r.folded == 1u64 {
                 "corrected"
@@ -2569,6 +2643,7 @@ pub fn evaluate_ext_typo(mut k: kb.keyboard.Keyboard, fixture: ExtTypoFixture) -
     report.audit_pool_cases = mut_target_present
     report.audit_pool_elapsed_us_total = mut_pool_elapsed_total
     report.audit_pool_elapsed_us_max = mut_pool_elapsed_max
+    report.funnel_counts = ext_row_funnel_rows_from_map(funnel_counts)
     report
 }
 
@@ -3058,6 +3133,272 @@ fn ext_parse_stats_fields(mut out: str, stats: ExtParseStats) {
     out.push(" skipped_missing_author=${stats.missing_author}")
 }
 
+fn ext_pool_mode_name(used: bool) -> str {
+    if used {
+        "pool"
+    } else {
+        "legacy"
+    }
+}
+
+fn ext_funnel_text(v: str) -> str {
+    if v.is_empty() {
+        "unknown"
+    } else {
+        v.clone()
+    }
+}
+
+fn ext_funnel_is_margin_reason(r: str) -> bool {
+    r == "rival_margin" || r == "unified_rival_margin"
+}
+
+fn ext_funnel_is_morph_reason(r: str) -> bool {
+    r == "morphology_guard"
+        || r == "morph_known_keep"
+        || r == "known_valid"
+        || r == "known_rare_kept"
+        || r == "known_weak_kept"
+        || r == "known_short_kept"
+}
+
+fn ext_funnel_is_guard_reason(r: str) -> bool {
+    r == "blocked"
+        || r == "prefix_guard"
+        || r == "prefix_drop_guard"
+        || r == "multiword_guard"
+        || r == "phrase_guard"
+        || r == "proper_like_oov"
+        || r == "short_length_edit"
+        || r == "empty"
+        || r == "digit"
+        || r == "non_letter"
+        || r == "mixed_case"
+        || r == "all_caps_abbrev"
+}
+
+fn ext_funnel_is_threshold_reason(r: str) -> bool {
+    r == "length_diff"
+        || r == "cost_limit"
+        || r == "rank_gate"
+        || r == "freq_gate"
+        || r == "distant_edits"
+        || r == "confidence_gate"
+        || r == "evidence_gate"
+        || r == "unified_below_margin"
+}
+
+fn ext_funnel_gate_class(gate: str) -> (str, str) {
+    if ext_funnel_is_margin_reason(gate.clone()) {
+        return ("rejected_rival_margin", gate.clone())
+    }
+    if ext_funnel_is_morph_reason(gate.clone()) {
+        return ("rejected_morphology", gate.clone())
+    }
+    if ext_funnel_is_guard_reason(gate.clone()) {
+        return ("rejected_guard", gate.clone())
+    }
+    if ext_funnel_is_threshold_reason(gate.clone()) {
+        return ("rejected_threshold", gate.clone())
+    }
+    ("rejected_final_gate", ext_funnel_text(gate))
+}
+
+fn ext_funnel_policy_class(reason: str, subtype: str) -> (str, str) {
+    if ext_funnel_is_margin_reason(reason.clone()) {
+        return ("rejected_rival_margin", reason.clone())
+    }
+    if ext_funnel_is_morph_reason(reason.clone()) {
+        return ("rejected_morphology", reason.clone())
+    }
+    if ext_funnel_is_guard_reason(reason.clone()) {
+        return ("rejected_guard", reason.clone())
+    }
+    if ext_funnel_is_threshold_reason(reason.clone()) {
+        return ("rejected_threshold", reason.clone())
+    }
+    let detail = if subtype.is_empty() || subtype == "other" || subtype == "accepted" {
+        "policy_reject"
+    } else {
+        subtype.clone()
+    }
+    ("rejected_policy", detail)
+}
+
+fn ext_row_funnel_rejected(s: ExtRowFunnelSignals) -> (str, str) {
+    if s.trace_verdict == "guard" {
+        return ("rejected_guard", ext_funnel_text(s.trace_reason))
+    }
+    if s.trace_verdict == "policy" {
+        return ext_funnel_policy_class(s.trace_reason, s.decision_subtype)
+    }
+    if s.trace_verdict == "accepted" {
+        if s.trace_any_accepted && !s.trace_winner_is_target
+            && !ext_funnel_is_margin_reason(s.final_gate.clone())
+            && !ext_funnel_is_morph_reason(s.final_gate.clone()) {
+            return ("rejected_rival", ext_funnel_text(s.final_gate))
+        }
+        return ext_funnel_gate_class(s.final_gate)
+    }
+    if s.decision_reason == "accepted" {
+        if s.trace_any_accepted && !s.trace_winner_is_target
+            && !ext_funnel_is_margin_reason(s.final_gate.clone())
+            && !ext_funnel_is_morph_reason(s.final_gate.clone()) {
+            return ("rejected_rival", ext_funnel_text(s.final_gate))
+        }
+        return ext_funnel_gate_class(s.final_gate)
+    }
+    if s.decision_reason.is_empty() || s.decision_reason == "unknown" || s.decision_reason == "none" {
+        return ext_funnel_gate_class(s.final_gate)
+    }
+    ext_funnel_policy_class(s.decision_reason, s.decision_subtype)
+}
+
+/// Deterministic per-row funnel disposition. The classifier is pure over
+/// counts-only signals and returns `(disposition, stage, reason)`. Accepted
+/// outcomes win first so accepted wrong rows are never hidden as kept rows;
+/// kept rows then walk lexicon, extended/pool generation, and production
+/// rejection in that order. Every row maps to exactly one disposition.
+pub fn ext_row_funnel_classify(s: ExtRowFunnelSignals) -> (str, str, str) {
+    if s.outcome == "negative_safe" {
+        return ("negative_safe", "negative", "kept")
+    }
+    if s.outcome == "negative_unsafe" {
+        return ("negative_false_correction", "negative", "changed")
+    }
+    if s.outcome == "wrong" {
+        return ("accepted_wrong", "accepted", "wrong")
+    }
+    if s.outcome == "exact" {
+        return ("accepted_exact", "accepted", "exact")
+    }
+    if s.outcome == "folded" {
+        return ("accepted_folded", "accepted", "folded")
+    }
+    if s.outcome == "folded_kept" {
+        return ("accepted_folded_kept", "accepted", "folded_kept")
+    }
+    if !s.target_in_dict {
+        return ("unreachable_lexicon", "lexicon", "target_absent")
+    }
+    if !s.generated_production && !s.generated_pool && !s.generated_extended {
+        return ("unreachable_generation", "generation", ext_funnel_text(s.miss_reason))
+    }
+    if !s.generated_production && !s.generated_pool && s.generated_extended {
+        return ("starved_extended_only", "extended", ext_funnel_text(s.miss_reason))
+    }
+    if !s.generated_production && s.generated_pool {
+        return ("starved_pool_only", "pool", ext_funnel_text(s.miss_reason))
+    }
+    let rejected = ext_row_funnel_rejected(s)
+    (rejected.0, "production", rejected.1)
+}
+
+pub fn ext_row_funnel_dispositions() -> Vec<str> {
+    let out: Vec<str> = []
+    out.push("accepted_exact")
+    out.push("accepted_folded")
+    out.push("accepted_folded_kept")
+    out.push("accepted_wrong")
+    out.push("unreachable_lexicon")
+    out.push("unreachable_generation")
+    out.push("starved_extended_only")
+    out.push("starved_pool_only")
+    out.push("rejected_guard")
+    out.push("rejected_morphology")
+    out.push("rejected_policy")
+    out.push("rejected_threshold")
+    out.push("rejected_rival_margin")
+    out.push("rejected_rival")
+    out.push("rejected_final_gate")
+    out.push("negative_safe")
+    out.push("negative_false_correction")
+    out
+}
+
+fn ext_row_outcome_name(exact: u64, folded: u64, kept: u64, wrong: u64) -> str {
+    if wrong == 1u64 {
+        return "wrong"
+    }
+    if exact == 1u64 {
+        return "exact"
+    }
+    if folded == 1u64 && kept == 1u64 {
+        return "folded_kept"
+    }
+    if folded == 1u64 {
+        return "folded"
+    }
+    "kept"
+}
+
+fn ext_funnel_signals_empty(outcome: str) -> ExtRowFunnelSignals {
+    ExtRowFunnelSignals {
+        target_in_dict: false
+        outcome: outcome
+        generated_production: false
+        generated_pool: false
+        generated_extended: false
+        miss_reason: "none"
+        decision_reason: "none"
+        decision_subtype: "none"
+        trace_verdict: "none"
+        trace_reason: "none"
+        final_gate: "none"
+        trace_any_accepted: false
+        trace_winner_is_target: false
+    }
+}
+
+fn ext_funnel_signals_from_audit(outcome: str, a: kb.keyboard.AutocorrectGeneratorAudit, final_gate: str) -> ExtRowFunnelSignals {
+    ExtRowFunnelSignals {
+        target_in_dict: a.in_dict
+        outcome: outcome
+        generated_production: a.generated_production
+        generated_pool: a.generated_pool
+        generated_extended: a.generated_extended
+        miss_reason: a.miss_reason.clone()
+        decision_reason: a.decision_reason.clone()
+        decision_subtype: a.decision_subtype.clone()
+        trace_verdict: "none"
+        trace_reason: "none"
+        final_gate: final_gate
+        trace_any_accepted: false
+        trace_winner_is_target: false
+    }
+}
+
+fn ext_row_funnel_add(mut counts: Map<str, u64>, lang: str, scope: str, split: str, family: str, scoring: str, pool: str, disposition: str, stage: str, reason: str) {
+    let key = "${lang}\t${scope}\t${split}\t${family}\t${scoring}\t${pool}\t${disposition}\t${stage}\t${reason}"
+    let old: u64 = counts.lookup(key.clone()) ?? 0
+    counts.insert(key, old + 1)
+}
+
+fn ext_row_funnel_rows_from_map(counts: Map<str, u64>) -> Vec<ExtRowFunnelCount> {
+    let keys = counts.keys()
+    keys.sort()
+    let rows: Vec<ExtRowFunnelCount> = []
+    for key in keys {
+        let parts = key.split("\t")
+        if parts.len() != 9 {
+            continue
+        }
+        rows.push(ExtRowFunnelCount {
+            lang: parts[0].clone()
+            scope: parts[1].clone()
+            split: parts[2].clone()
+            family: parts[3].clone()
+            scoring: parts[4].clone()
+            pool: parts[5].clone()
+            disposition: parts[6].clone()
+            stage: parts[7].clone()
+            reason: parts[8].clone()
+            count: counts.lookup(key) ?? 0
+        })
+    }
+    rows
+}
+
 fn ext_winner_bucket(attr: ExtKeptAttr, p: kb.keyboard.AutocorrectTargetProbe) -> (str, str, str) {
     let probe_stage = ext_probe_stage_name(p.clone())
     if !attr.trace_target_in_pool {
@@ -3454,6 +3795,52 @@ pub fn ext_candidate_pool_eval_line(lang: str, scope: str, target_present: u64, 
     "ext_candidate_pool_eval lang=${lang} scope=${scope} target_present=${target_present} generated_production=${generated_production} generated_pool=${generated_pool} generated_extended=${generated_extended} pool_cases=${pool_cases} pool_elapsed_us_total=${elapsed_total} pool_elapsed_us_max=${elapsed_max}\n"
 }
 
+pub fn ext_row_funnel_line(row: ExtRowFunnelCount) -> str {
+    "ext_row_funnel lang=${row.lang} scope=${row.scope} split=${row.split} family=${row.family} scoring=${row.scoring} pool=${row.pool} disposition=${row.disposition} stage=${row.stage} reason=${row.reason} count=${row.count}\n"
+}
+
+pub fn ext_row_funnel_summary_line(lang: str, scope: str, scoring: str, pool: str, disposition: str, count: u64) -> str {
+    "ext_row_funnel_summary lang=${lang} scope=${scope} scoring=${scoring} pool=${pool} disposition=${disposition} count=${count}\n"
+}
+
+pub fn ext_row_funnel_total_line(lang: str, scope: str, scoring: str, pool: str, rows: u64) -> str {
+    "ext_row_funnel_total lang=${lang} scope=${scope} scoring=${scoring} pool=${pool} rows=${rows}\n"
+}
+
+pub fn ext_row_funnel_lines(rows: Vec<ExtRowFunnelCount>) -> str {
+    let out = ""
+    let summary: Map<str, u64> = Map.new()
+    let totals: Map<str, u64> = Map.new()
+    for row in rows.clone() {
+        out.push(ext_row_funnel_line(row.clone()))
+        let skey = "${row.lang}\t${row.scope}\t${row.scoring}\t${row.pool}\t${row.disposition}"
+        let sold: u64 = summary.lookup(skey.clone()) ?? 0
+        summary.insert(skey, sold + row.count)
+        let tkey = "${row.lang}\t${row.scope}\t${row.scoring}\t${row.pool}"
+        let told: u64 = totals.lookup(tkey.clone()) ?? 0
+        totals.insert(tkey, told + row.count)
+    }
+    let skeys = summary.keys()
+    skeys.sort()
+    for key in skeys {
+        let parts = key.split("\t")
+        if parts.len() != 5 {
+            continue
+        }
+        out.push(ext_row_funnel_summary_line(parts[0].clone(), parts[1].clone(), parts[2].clone(), parts[3].clone(), parts[4].clone(), summary.lookup(key) ?? 0))
+    }
+    let tkeys = totals.keys()
+    tkeys.sort()
+    for key in tkeys {
+        let parts = key.split("\t")
+        if parts.len() != 4 {
+            continue
+        }
+        out.push(ext_row_funnel_total_line(parts[0].clone(), parts[1].clone(), parts[2].clone(), parts[3].clone(), totals.lookup(key) ?? 0))
+    }
+    out
+}
+
 fn ext_find_scoring_partition(rows: Vec<ExtPartitionCount>) -> ExtPartitionCount {
     for r in rows {
         if r.lang == "ru" && r.group == "all" {
@@ -3507,6 +3894,7 @@ pub fn ext_typo_report_lines(fixture_path: str, report: ExtTypoReport) -> str {
     let audit_pool_cases = report.audit_pool_cases
     let audit_pool_elapsed_total = report.audit_pool_elapsed_us_total
     let audit_pool_elapsed_max = report.audit_pool_elapsed_us_max
+    let funnel_counts = report.funnel_counts.clone()
     for group in report.groups {
         out.push(ext_typo_line(fixture_path, bytes, sha, stats, group))
     }
@@ -3547,6 +3935,7 @@ pub fn ext_typo_report_lines(fixture_path: str, report: ExtTypoReport) -> str {
         out.push(ext_candidate_audit_line(row))
     }
     out.push(ext_candidate_pool_eval_line("ru", "typo", audit_target_present, audit_generated_production, audit_generated_pool, audit_generated_extended, audit_pool_cases, audit_pool_elapsed_total, audit_pool_elapsed_max))
+    out.push(ext_row_funnel_lines(funnel_counts))
     out
 }
 
@@ -3762,7 +4151,10 @@ pub fn load_ext_negative_fixture(path: str) -> (Vec<ExtNegativeCase>, ExtParseSt
 }
 
 pub fn evaluate_ext_negatives(mut k: kb.keyboard.Keyboard, lang: str, cases: Vec<ExtNegativeCase>, existing: Vec<kb.eval.EvalCase>) -> ExtNegativeReport {
+    let scoring_mode = kb.keyboard.autocorrect_scoring_name(k.autocorrect_scoring)
+    let pool_mode = ext_pool_mode_name(k.autocorrect_pool)
     let counts: Map<str, u64> = Map.new()
+    let funnel_counts: Map<str, u64> = Map.new()
     let total_rows: u64 = 0
     let kept_total: u64 = 0
     let false_total: u64 = 0
@@ -3782,7 +4174,11 @@ pub fn evaluate_ext_negatives(mut k: kb.keyboard.Keyboard, lang: str, cases: Vec
         total_rows += 1
         kept_total += kept
         false_total += false_correction
-        let split = ext_word_split(lang, c.category, c.word)
+        let split = ext_word_split(lang.clone(), c.category.clone(), c.word.clone())
+        let outcome = if kept == 1u64 { "negative_safe" } else { "negative_unsafe" }
+        let signals = ext_funnel_signals_empty(outcome)
+        let cls = ext_row_funnel_classify(signals)
+        ext_row_funnel_add(mut funnel_counts, lang.clone(), "negative", split.clone(), c.category.clone(), scoring_mode.clone(), pool_mode.clone(), cls.0, cls.1, cls.2)
         ext_negative_add(mut counts, "all", split, "all", kept, false_correction)
         ext_negative_add(mut counts, "all", "all", "all", kept, false_correction)
         ext_negative_add(mut counts, "category:${c.category}", split, c.category, kept, false_correction)
@@ -3801,6 +4197,10 @@ pub fn evaluate_ext_negatives(mut k: kb.keyboard.Keyboard, lang: str, cases: Vec
         existing_rows += 1
         existing_kept += kept
         existing_false += false_correction
+        let outcome = if kept == 1u64 { "negative_safe" } else { "negative_unsafe" }
+        let signals = ext_funnel_signals_empty(outcome)
+        let cls = ext_row_funnel_classify(signals)
+        ext_row_funnel_add(mut funnel_counts, lang.clone(), "negative_existing", "all", "existing", scoring_mode.clone(), pool_mode.clone(), cls.0, cls.1, cls.2)
         ext_negative_add(mut counts, "existing", "all", "existing", kept, false_correction)
     }
     ext_negative_add(mut counts, "combined", "all", "all", kept_total + existing_kept, false_total + existing_false)
@@ -3840,6 +4240,9 @@ pub fn evaluate_ext_negatives(mut k: kb.keyboard.Keyboard, lang: str, cases: Vec
         existing_rows: existing_rows
         sha256: ""
         bytes: 0
+        scoring_mode: scoring_mode.clone()
+        pool_mode: pool_mode.clone()
+        funnel_counts: ext_row_funnel_rows_from_map(funnel_counts)
     }
 }
 
@@ -3848,10 +4251,12 @@ pub fn ext_negative_report_lines(lang: str, report: ExtNegativeReport, sha256: s
     let total_rows = report.total_rows
     let kept_total = report.kept
     let false_total = report.false_corrections
+    let funnel_counts = report.funnel_counts.clone()
     for row in report.rows {
         out.push("ext_negative_eval lang=${row.lang} group=${row.group} split=${row.split} category=${row.category} rows=${row.rows} kept=${row.kept} false_corrections=${row.false_corrections} rate=${ext_fixed(row.rate)} ci_low=${ext_fixed(row.ci_low)} ci_high=${ext_fixed(row.ci_high)} rule_of_three_upper=${ext_fixed(row.rule_of_three_upper)}\n")
     }
     out.push("ext_negative_summary lang=${lang} fixture_sha256=${sha256} bytes=${bytes} rows=${total_rows} kept=${kept_total} false_corrections=${false_total} existing_rows=${existing_rows} combined_rows=${total_rows + existing_rows}\n")
+    out.push(ext_row_funnel_lines(funnel_counts))
     out
 }
 
@@ -4061,6 +4466,8 @@ fn ext_context_case_text(c: ExtContextCase) -> (str, u64) {
 }
 
 pub fn evaluate_ext_context(mut k: kb.keyboard.Keyboard, lang: str, fixture: ExtContextFixture) -> ExtContextReport {
+    let scoring_mode = kb.keyboard.autocorrect_scoring_name(k.autocorrect_scoring)
+    let pool_mode = ext_pool_mode_name(k.autocorrect_pool)
     let results: Vec<ExtContextResult> = []
     let counts: Map<str, u64> = Map.new()
     let total_cases = fixture.cases.len()
@@ -4070,34 +4477,85 @@ pub fn evaluate_ext_context(mut k: kb.keyboard.Keyboard, lang: str, fixture: Ext
     let sha = fixture.sha256.clone()
     let mut_untouched_changed: u64 = 0
     let audit_counts: Map<str, u64> = Map.new()
+    let funnel_counts: Map<str, u64> = Map.new()
     let mut_audit_target_present: u64 = 0
     let mut_audit_generated_production: u64 = 0
     let mut_audit_generated_pool: u64 = 0
     let mut_audit_generated_extended: u64 = 0
     let mut_audit_elapsed_total: u64 = 0
     let mut_audit_elapsed_max: u64 = 0
+    kb.keyboard.enable_log(mut k, .Debug, 256)
     for c in fixture.cases.clone() {
         reset_for_sweep(mut k)
+        let expected_lc = kb.text.lower(c.expected_token.clone())
         let built = ext_context_case_text(c)
         k.editor.set_text(built.0)
         let _ = kb.keyboard.commit_current_word(mut k)
+        let captured_lines = k.log.drain_lines()
+        let mut_gate = ""
+        let mut_trace_verdict = "none"
+        let mut_trace_reason = "none"
+        let mut_trace_any_accepted = false
+        let mut_trace_winner_is_target = false
+        for line in captured_lines {
+            let fields = kb.log_analysis.parse_fields(line.clone())
+            let src = kb.log_analysis.fstr(fields.clone(), "src")
+            let ev = kb.log_analysis.fstr(fields.clone(), "ev")
+            if src == "autocorrect" && ev == "decision" {
+                let g = kb.log_analysis.fstr(fields.clone(), "gate")
+                if !g.is_empty() {
+                    mut_gate = g
+                }
+            } else if src == "autocorrect" && ev == "candidate_trace" {
+                let tv = kb.log_analysis.fstr(fields.clone(), "verdict")
+                let candidate = kb.log_analysis.fstr(fields.clone(), "cand")
+                let candidate_lc = kb.text.lower(candidate.clone())
+                let reason = kb.log_analysis.fstr(fields.clone(), "reason")
+                if tv == "accepted" {
+                    mut_trace_any_accepted = true
+                }
+                if !candidate_lc.is_empty() && candidate_lc == expected_lc && mut_trace_verdict == "none" {
+                    mut_trace_verdict = if tv.is_empty() { "unknown" } else { tv }
+                    mut_trace_reason = if reason.is_empty() { "unknown" } else { reason }
+                }
+            } else if src == "autocorrect" && ev == "calibration" {
+                let winner = kb.log_analysis.fstr(fields.clone(), "cand")
+                let winner_lc = kb.text.lower(winner.clone())
+                mut_trace_winner_is_target = !winner_lc.is_empty() && winner_lc == expected_lc
+            }
+        }
         let target_bounds = kb.keyboard.current_word_bounds(k)
         let actual = if target_bounds.0 < target_bounds.1 {
             kb.text.lower(kb.text.char_slice(k.editor.text, target_bounds.0, target_bounds.1))
         } else {
             c.typed_token.clone()
         }
-        let expected_lc = kb.text.lower(c.expected_token)
         let exact = if actual == expected_lc { 1u64 } else { 0u64 }
-        let folded = if ext_fold_yo(actual.clone()) == ext_fold_yo(expected_lc) { 1u64 } else { 0u64 }
+        let folded = if ext_fold_yo(actual.clone()) == ext_fold_yo(expected_lc.clone()) { 1u64 } else { 0u64 }
         let kept_flag = if actual == c.typed_token { 1u64 } else { 0u64 }
+        let wrong_flag = if folded == 0u64 && actual != c.typed_token { 1u64 } else { 0u64 }
+        let row_split = ext_context_split(lang.clone(), c.sent_id.clone(), c.family.clone(), c.typed_token.clone())
         if c.negative {
             if actual != c.typed_token {
                 mut_untouched_changed += 1
             }
+            let negative_outcome = if actual != c.typed_token { "negative_unsafe" } else { "negative_safe" }
+            let signals = ext_funnel_signals_empty(negative_outcome)
+            let cls = ext_row_funnel_classify(signals)
+            ext_row_funnel_add(mut funnel_counts, lang.clone(), "context", row_split.clone(), c.family.clone(), scoring_mode.clone(), pool_mode.clone(), cls.0, cls.1, cls.2)
         } else {
             let typed_lc = kb.text.lower(c.typed_token.clone())
             let audit = kb.keyboard.autocorrect_generator_audit(mut k, typed_lc, expected_lc.clone())
+            let _ = k.log.drain_lines()
+            let outcome = ext_row_outcome_name(exact, folded, kept_flag, wrong_flag)
+            let gate_text = if mut_gate.is_empty() { "unknown" } else { mut_gate.clone() }
+            let signals = ext_funnel_signals_from_audit(outcome, audit.clone(), gate_text)
+            signals.trace_verdict = mut_trace_verdict.clone()
+            signals.trace_reason = mut_trace_reason.clone()
+            signals.trace_any_accepted = mut_trace_any_accepted
+            signals.trace_winner_is_target = mut_trace_winner_is_target
+            let cls = ext_row_funnel_classify(signals)
+            ext_row_funnel_add(mut funnel_counts, lang.clone(), "context", row_split.clone(), c.family.clone(), scoring_mode.clone(), pool_mode.clone(), cls.0, cls.1, cls.2)
             if audit.in_dict {
                 let outcome = if folded == 1u64 {
                     "corrected"
@@ -4106,7 +4564,7 @@ pub fn evaluate_ext_context(mut k: kb.keyboard.Keyboard, lang: str, fixture: Ext
                 } else {
                     "wrong"
                 }
-                ext_audit_accumulate(mut audit_counts, lang, "context", outcome, audit.clone())
+                ext_audit_accumulate(mut audit_counts, lang.clone(), "context", outcome, audit.clone())
                 mut_audit_target_present += 1
                 if audit.generated_production {
                     mut_audit_generated_production += 1
@@ -4134,10 +4592,11 @@ pub fn evaluate_ext_context(mut k: kb.keyboard.Keyboard, lang: str, fixture: Ext
             folded_correct: folded
             exact: exact
             kept: kept_flag
-            wrong: if folded == 0u64 && actual != c.typed_token { 1u64 } else { 0u64 }
+            wrong: wrong_flag
             untouched_changed: if c.negative && actual != c.typed_token { 1u64 } else { 0u64 }
         })
     }
+    kb.keyboard.disable_log(mut k)
     let keys = counts.keys()
     keys.sort()
     let rows: Vec<ExtContextCount> = []
@@ -4191,6 +4650,9 @@ pub fn evaluate_ext_context(mut k: kb.keyboard.Keyboard, lang: str, fixture: Ext
         audit_pool_cases: mut_audit_target_present
         audit_pool_elapsed_us_total: mut_audit_elapsed_total
         audit_pool_elapsed_us_max: mut_audit_elapsed_max
+        scoring_mode: scoring_mode.clone()
+        pool_mode: pool_mode.clone()
+        funnel_counts: ext_row_funnel_rows_from_map(funnel_counts)
     }
 }
 
@@ -4207,9 +4669,11 @@ pub fn ext_context_report_lines(lang: str, report: ExtContextReport) -> str {
     let audit_pool_cases = report.audit_pool_cases
     let audit_pool_elapsed_total = report.audit_pool_elapsed_us_total
     let audit_pool_elapsed_max = report.audit_pool_elapsed_us_max
+    let funnel_counts = report.funnel_counts.clone()
     for row in audit_counts {
         out.push(ext_candidate_audit_line(row))
     }
     out.push(ext_candidate_pool_eval_line(lang.clone(), "context", audit_target_present, audit_generated_production, audit_generated_pool, audit_generated_extended, audit_pool_cases, audit_pool_elapsed_total, audit_pool_elapsed_max))
+    out.push(ext_row_funnel_lines(funnel_counts))
     out
 }
