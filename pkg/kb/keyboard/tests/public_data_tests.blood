@@ -39,6 +39,29 @@ test "public q6 models load from the committed q6 directory" {
     }
 }
 
+@budget(max_heap_allocs: 1046)
+priv fn public_q6_merge_refresh_budget(mut k: Keyboard) -> bool {
+    kb.keyboard.refresh_candidates(mut k)
+    k.q6_ru is .Some(_) && k.candidates.len() >= 2
+}
+
+test "public q6 merge refresh preserves baseline allocation budget" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        st.language = "ru"
+        let k = kb.keyboard.load("data/public", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        let q6 = kb.context_lm.load_path_checked("data/public/q6/q6_ru.bin", "ru")
+        assert q6.status == .Loaded && q6.model is .Some(_)
+        k.q6_ru = q6.model
+        k.q6_ru_checked = true
+        k.editor.set_text("я не ")
+        kb.keyboard.refresh_candidates(mut k)
+        assert k.candidates.len() >= 2
+        assert public_q6_merge_refresh_budget(mut k)
+    }
+}
+
 test "public q6 display eval restores unambiguous yo and keeps minimal pairs folded" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()

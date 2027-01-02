@@ -123,6 +123,11 @@ tables.
 - unigrams: v2 reads the 2-byte cost/backoff entries and packed 2-bit flags
   directly from the source image; v1 keeps compact `u16` cost, `u8` backoff and
   `u8` flag arrays because its cost is a varint.
+- score tables: one flat `Vec<f64>` built once after validation holds the
+  predecoded unigram/row cost and q8 weight tables plus the small v3 class
+  probability tables (5,136 values = 41,088 B for v3; 768 values = 6,144 B for
+  v2; weight-only 256 values = 2,048 B for v1). v1 arbitrary q16 costs stay on
+  the exact fallback; the table is reported as `table_bytes`.
 - bigram rows: sorted width-aware contexts and one `u32` source offset per row
   plus the section end; entries are parsed on demand from the source image.
   v1 row offsets point at the row header (context delta and count are skipped
@@ -144,8 +149,8 @@ The loader still reads the file once and verifies the full payload CRC before
 validating sections; validation builds only indexes and then attaches the
 source image. The payload CRC uses `std.hash.crc32`. Load is per language per
 session and `q6_load_ru`/`q6_load_en` measure the cost plus `q6_*_bytes`
-retained breakdown. CI bench run `53240606630` measured the committed BKLM v3
-models:
+retained breakdown. CI bench run `53245247564` (`suite=engine`, `repeats=7`,
+`warmup=1`, `compare_ref=5c083c5`) measured the committed BKLM v3 models:
 
 | Component | RU retained (v3) | EN retained (v3) |
 |---|---:|---:|
@@ -156,17 +161,18 @@ models:
 | Trigram checkpoints and counts | 255,664 B | 135,504 B |
 | Class suffix rules | 4,160 B | 1,000 B |
 | Metadata | 3,294 B | 3,294 B |
+| Predecoded score tables (`table_bytes`) | 41,088 B | 41,088 B |
 | Top ids and decoded-word cache | 2,304 B | 2,304 B |
-| Total retained | 6,655,918 B (6.66 MB) | 3,993,434 B (3.99 MB) |
+| Total retained | 6,697,006 B (6.70 MB) | 4,034,522 B (4.03 MB) |
 | Previous v2/v1 total (run `53190058931`) | 6,620,943 B (6.62 MB) | 5,089,813 B (5.09 MB) |
 | Previous compact-array total | about 8.7 MB | about 5.9 MB |
 | Expanded CSR total | about 17.9 MB | about 9.8 MB |
 
 The source image capacity is one byte above the file length because `Fs.read`
 grows its buffer with `read_to_end`; the committed file sizes are 6,077,979 B
-and 3,562,359 B. Index and rule metadata is 577,938 B for RU and 431,074 B for
-EN; the rest is the validated file image. v1 still keeps explicit unigram
-arrays when older models are loaded.
+and 3,562,359 B. Index, rule and score-table metadata is 619,026 B for RU and
+472,162 B for EN; the rest is the validated file image. v1 still keeps explicit
+unigram arrays when older models are loaded.
 
 ### Capacity-model estimate (after PR #114)
 
@@ -295,7 +301,8 @@ this runtime-only PR.
 - Q6 retained source image capacity (`source_bytes`), vocabulary restarts,
   v1 compact unigram arrays (v2 costs/flags live in the source image),
   width-aware bigram contexts and row offsets, trigram block checkpoints and
-  counts, metadata and top-unigram capacities plus string heap bytes;
+  counts, class rules, predecoded score tables (`table_bytes`), metadata and
+  top-unigram capacities plus string heap bytes;
 - process RSS and cumulative heap allocation counters.
 
 `betterkb memory [ru|en]` loads the lazy active-language engine, attempts the
@@ -310,15 +317,15 @@ Debug logs add stable bounded events without release output:
 |---|---|
 | `src=dictionary ev=dict.load` | `lang`, `gate=load`, `result=loaded`, `freq_mode=weight_u8_lut|raw_counts`, `code_mode=u8|u16|none`, entries, entry/word/code/mask/index/bucket/eligible/map/freq/other/total bytes, `allocs_delta`, `heap_bytes_delta`, `elapsed_us` |
 | `src=loading ev=resource.load_failed` | `resource`, `lang`, `reason=io|malformed` |
-| `src=context_lm ev=q6.load` | existing fields plus `retained_bytes`, `source_bytes`, component bytes, `id_width`, `cost_width`, `vocab_restarts` |
+| `src=context_lm ev=q6.load` | existing fields plus `retained_bytes`, `source_bytes`, component bytes including `class_bytes`/`table_bytes`, `id_width`, `cost_width`, `vocab_restarts` |
 | `src=memory ev=language.unload` | `gate=switch|trim`, `lang`, loaded flags, `dict_bytes`, `q6_bytes` |
 | `src=memory ev=memory.trim` | `gate=trim`, `emoji_released` when the index was loaded |
 | `src=memory ev=engine.memory` | `gate=cli`, active language, loaded flags, model bytes, RSS and heap counters |
 
 Metric keys: `dictionary.retained_bytes`, `dictionary.load_ns`,
 `context_lm.model_bytes`, `context_lm.retained_bytes`,
-`context_lm.source_bytes`, `context_lm.class_bytes` and
-`context_lm.load_ns`.
+`context_lm.source_bytes`, `context_lm.class_bytes`,
+`context_lm.table_bytes` and `context_lm.load_ns`.
 
 ## Compact storage and generation plan for NEWSru scale
 
@@ -469,28 +476,29 @@ marked every row `ok`.
 
 ### BKLM v3 bench evidence
 
-Manual `bench.yml` run `53240606630` (`suite=both`, `repeats=7`, `warmup=1`)
-reported the committed BKLM v3 models. `compare_ref=dev` cannot run yet because
-the `dev` runtime rejects BKLM v3 files; the run is report-only current with a
-successful artifact upload. Prior v2/v1 numbers below are from runs
-`53235025259` and `53190058931` on earlier CI runners, so timing differences
-are informational:
+Manual `bench.yml` run `53245247564` (`suite=engine`, `repeats=7`, `warmup=1`,
+`compare_ref=5c083c5`) reported the committed BKLM v3 models. Prior v2/v1
+numbers below are from runs `53235025259` and `53190058931` on earlier CI
+runners, so timing differences are informational:
 
 | Scenario | Metric | Prior v2/v1 | BKLM v3 |
 |---|---|---:|---:|
-| `q6_load_ru` | median load ms | 20.83 | 18.66 |
-| `q6_load_ru` | heap allocs / heap bytes | 21 / 6,624,213 | 24 / 6,659,360 |
-| `q6_load_ru` | retained total bytes | 6,620,943 | 6,655,918 |
-| `q6_load_ru` | RSS after load | 49,160,192 | 48,234,496 |
-| `q6_load_en` | median load ms | 12.52 | 11.58 |
-| `q6_load_en` | heap allocs / heap bytes | 24 / 5,093,128 | 24 / 3,996,900 |
-| `q6_load_en` | retained total bytes | 5,089,813 | 3,993,434 |
-| `q6_load_en` | RSS after load | 47,595,520 | 45,666,304 |
+| `q6_load_ru` | median load ms | 20.83 | 22.09 |
+| `q6_load_ru` | heap allocs / heap bytes | 21 / 6,624,213 | 25 / 6,700,456 |
+| `q6_load_ru` | retained total bytes | 6,620,943 | 6,697,006 |
+| `q6_load_ru` | RSS after load | 49,160,192 | 48,189,440 |
+| `q6_load_en` | median load ms | 12.52 | 13.69 |
+| `q6_load_en` | heap allocs / heap bytes | 24 / 5,093,128 | 25 / 4,037,996 |
+| `q6_load_en` | retained total bytes | 5,089,813 | 4,034,522 |
+| `q6_load_en` | RSS after load | 47,595,520 | 45,600,768 |
 
-The v3 `q6_class_bytes` values are 4,160 B RU and 1,000 B EN; the rest of the
-compact retained breakdown matches the table above. Both models stay well within
-the existing memory guards (`assert ru.memory_bytes().total_bytes < 7000000` and
-EN source/retained bounds in `public_data_tests.blood`).
+The v3 `q6_class_bytes` values are 4,160 B RU and 1,000 B EN, and
+`q6_table_bytes` is 41,088 B for each model; the rest of the compact retained
+breakdown matches the table above. Both models stay well within the existing
+memory guards (`assert ru.memory_bytes().total_bytes < 7000000` and EN
+source/retained bounds in `public_data_tests.blood`). Same-job baseline
+(`compare_ref=5c083c5`) measured 24/24 load allocations and 22.16/13.73 ms
+median load; the added 41,088 B score table accounts for the retained increase.
 
 The harness pins `GLIBC_TUNABLES=glibc.malloc.mmap_threshold=131072` for both
 current and baseline `betterkb bench` subprocesses. In-process scenarios share
