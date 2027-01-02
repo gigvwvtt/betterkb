@@ -278,8 +278,8 @@ test "external typo morphology guard counts aggregate identical categories" {
         })
         let rows = ext_morph_guard_counts_for("kind:spelling", attrs)
         assert rows.len() == 2
-        let morph_rows = 0
-        let other_rows = 0
+        let morph_rows: u64 = 0
+        let other_rows: u64 = 0
         for row in rows {
             if row.gate == "morphology_guard" {
                 assert row.reason == "public_lexicon" && row.count == 2
