@@ -36,7 +36,7 @@ fn experiment_blank_morph_guard() -> kb.morphology.Guard {
 
 fn experiment_filter_morph_guard(k: Keyboard, g: kb.morphology.Guard) -> kb.morphology.Guard {
     if !g.protected {
-        return g
+        return g.clone()
     }
     if g.reason is .Lexicon && !k.experiment.guard_morph_lexicon {
         return experiment_blank_morph_guard()
@@ -50,7 +50,7 @@ fn experiment_filter_morph_guard(k: Keyboard, g: kb.morphology.Guard) -> kb.morp
             return experiment_blank_morph_guard()
         }
     }
-    g
+    g.clone()
 }
 
 pub fn morphology_guard(k: Keyboard, lc: str) -> kb.morphology.Guard {

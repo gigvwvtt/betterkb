@@ -1525,7 +1525,7 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
         let guard = if k.experiment.guard_multiword {
             candidate_guard(guard_ctx, typed_lc, cand.lc, cand.count)
         } else {
-            .Acceptable
+            KeepReason.Acceptable
         }
         if guard != .Acceptable {
             last_reason = guard
