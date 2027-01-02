@@ -140,25 +140,29 @@ The loader still reads the file once and verifies the full payload CRC before
 validating sections; validation builds only indexes and then attaches the
 source image. The payload CRC uses `std.hash.crc32`. Load is per language per
 session and `q6_load_ru`/`q6_load_en` measure the cost plus `q6_*_bytes`
-retained breakdown. CI bench run `53190058931` measured:
+retained breakdown. CI bench run `53240606630` measured the committed BKLM v3
+models:
 
-| Component | RU retained (v2) | EN retained (v1) |
+| Component | RU retained (v3) | EN retained (v3) |
 |---|---:|---:|
-| Source image capacity | 6,047,209 B | 4,459,792 B |
+| Source image capacity | 6,077,980 B | 3,562,360 B |
 | Vocabulary restarts | 12,500 B | 12,500 B |
-| Unigram arrays (v1 only) | 0 B | 200,012 B |
+| Unigram arrays (v1 only) | 0 B | 0 B |
 | Bigram contexts and offsets | 300,016 B | 276,472 B |
 | Trigram checkpoints and counts | 255,664 B | 135,504 B |
-| Metadata | 3,250 B | 3,229 B |
+| Class suffix rules | 4,160 B | 1,000 B |
+| Metadata | 3,294 B | 3,294 B |
 | Top ids and decoded-word cache | 2,304 B | 2,304 B |
-| Total retained | 6,620,943 B (6.62 MB) | 5,089,813 B (5.09 MB) |
+| Total retained | 6,655,918 B (6.66 MB) | 3,993,434 B (3.99 MB) |
+| Previous v2/v1 total (run `53190058931`) | 6,620,943 B (6.62 MB) | 5,089,813 B (5.09 MB) |
 | Previous compact-array total | about 8.7 MB | about 5.9 MB |
 | Expanded CSR total | about 17.9 MB | about 9.8 MB |
 
 The source image capacity is one byte above the file length because `Fs.read`
-grows its buffer with `read_to_end`; the committed file sizes are 6,047,208 B
-and 4,459,791 B. Index metadata is 574 KB for RU and 630 KB for EN; the rest
-is the validated file image.
+grows its buffer with `read_to_end`; the committed file sizes are 6,077,979 B
+and 3,562,359 B. Index and rule metadata is 577,938 B for RU and 431,074 B for
+EN; the rest is the validated file image. v1 still keeps explicit unigram
+arrays when older models are loaded.
 
 ### Capacity-model estimate (after PR #114)
 
@@ -309,7 +313,8 @@ Debug logs add stable bounded events without release output:
 
 Metric keys: `dictionary.retained_bytes`, `dictionary.load_ns`,
 `context_lm.model_bytes`, `context_lm.retained_bytes`,
-`context_lm.source_bytes` and `context_lm.load_ns`.
+`context_lm.source_bytes`, `context_lm.class_bytes` and
+`context_lm.load_ns`.
 
 ## Compact storage and generation plan for NEWSru scale
 
@@ -457,6 +462,31 @@ buffer. The source-image `heap_bytes/iter` is now essentially the retained
 model plus a small transient allocation, because the read buffer is the model
 itself and is not copied into separately allocated arrays. The trend report
 marked every row `ok`.
+
+### BKLM v3 bench evidence
+
+Manual `bench.yml` run `53240606630` (`suite=both`, `repeats=7`, `warmup=1`)
+reported the committed BKLM v3 models. `compare_ref=dev` cannot run yet because
+the `dev` runtime rejects BKLM v3 files; the run is report-only current with a
+successful artifact upload. Prior v2/v1 numbers below are from runs
+`53235025259` and `53190058931` on earlier CI runners, so timing differences
+are informational:
+
+| Scenario | Metric | Prior v2/v1 | BKLM v3 |
+|---|---|---:|---:|
+| `q6_load_ru` | median load ms | 20.83 | 18.66 |
+| `q6_load_ru` | heap allocs / heap bytes | 21 / 6,624,213 | 24 / 6,659,360 |
+| `q6_load_ru` | retained total bytes | 6,620,943 | 6,655,918 |
+| `q6_load_ru` | RSS after load | 49,160,192 | 48,234,496 |
+| `q6_load_en` | median load ms | 12.52 | 11.58 |
+| `q6_load_en` | heap allocs / heap bytes | 24 / 5,093,128 | 24 / 3,996,900 |
+| `q6_load_en` | retained total bytes | 5,089,813 | 3,993,434 |
+| `q6_load_en` | RSS after load | 47,595,520 | 45,666,304 |
+
+The v3 `q6_class_bytes` values are 4,160 B RU and 1,000 B EN; the rest of the
+compact retained breakdown matches the table above. Both models stay well within
+the existing memory guards (`assert ru.memory_bytes().total_bytes < 7000000` and
+EN source/retained bounds in `public_data_tests.blood`).
 
 The harness pins `GLIBC_TUNABLES=glibc.malloc.mmap_threshold=131072` for both
 current and baseline `betterkb bench` subprocesses. In-process scenarios share

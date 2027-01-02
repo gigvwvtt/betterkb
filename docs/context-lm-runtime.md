@@ -161,13 +161,14 @@ suggestions).
 `betterkb memory` and `Keyboard.memory_report` count the retained source buffer
 and compact index capacities (including `metadata_bytes` and `top_bytes`).
 `q6.load` and `q6.state` report `retained_bytes`, `source_bytes`, component
-bytes (`vocab_bytes`, `unigram_bytes`, `bigram_bytes`, `trigram_bytes`),
-`id_width`, `cost_width` and `vocab_restarts`. A loaded v2 RU model retains roughly 6.6 MB
-and the v1 EN model roughly 5.1 MB: most of each is the validated file image,
-while the indexes are well under 1 MB. The previous compact-array runtime
-retained about 8.7 MB and 5.9 MB; the expanded CSR runtime about 17.9 MB and
-9.8 MB. See [memory-architecture.md](memory-architecture.md) for CI bench
-measurements.
+bytes (`vocab_bytes`, `unigram_bytes`, `bigram_bytes`, `trigram_bytes`,
+`class_bytes`), `id_width`, `cost_width` and `vocab_restarts`. A loaded v3 RU
+model retains roughly 6.66 MB and the v3 EN model roughly 3.99 MB: most of each
+is the validated file image, while the indexes and class rules are well under
+1 MB. The previous v2/v1 models retained 6.62 MB and 5.09 MB; the compact-array
+runtime retained about 8.7 MB and 5.9 MB, and the expanded CSR runtime about
+17.9 MB and 9.8 MB. See [memory-architecture.md](memory-architecture.md) for CI
+bench measurements.
 
 ## Runtime API
 
@@ -431,11 +432,15 @@ Event counts are also recorded automatically as `context_lm.q6.load`,
   `context_lm.source_bytes` and `context_lm.score_ns` metrics.
   The `q6_load_ru` and `q6_load_en` bench scenarios also report heap
   allocation counts, heap bytes, RSS after load and `q6_*_bytes` retained
-  fields. Source-image runtime numbers come from CI `bench.yml` run
-  `53192515998` on commit `1a5e6cc`, not local measurements: 21/24 allocations
-  per load, 28.0/16.6 ms median load time (versus 65.7/53.3 ms on the same-run
-  `dev` baseline), 49.0 MB RSS after RU load versus 53.7 MB on `dev`, and
-  retained model bytes 6,620,943 RU / 5,089,813 EN. The benchmark harness pins
+  fields. Source-image runtime numbers come from CI `bench.yml` runs, not local
+  measurements. Run `53240606630` (`suite=both`, `repeats=7`, `warmup=1`) on
+  the committed BKLM v3 models measured 24/24 allocations per load, 18.66/11.58
+  ms median load time, 48.2/45.7 MB RSS after load, and retained model bytes
+  6,655,918 RU / 3,993,434 EN (class sections 4,160 / 1,000 B). Earlier v2/v1
+  run `53192515998` measured 21/24 allocations, 28.04/16.60 ms, 49.0/47.4 MB
+  RSS and 6,620,943 / 5,089,813 retained bytes. The `compare_ref=dev` baseline
+  is not usable with committed v3 models until `dev` gains the v3 reader. The
+  benchmark harness pins
   the glibc mmap threshold for both binaries so earlier scenarios do not leave
   freed heap pages for later dictionary loads; with that fair comparison
   `dictionary_load_ru` is 9.08 ms versus 9.71 ms (-6.5%) and
