@@ -55,6 +55,8 @@ pub enum KeepReason {
     LowConfidence
     WeakEvidence
     RivalMargin
+    UnifiedBelowMargin
+    UnifiedRivalMargin
     KnownValid
     KnownRareKept
     KnownWeakKept
@@ -87,6 +89,8 @@ pub fn keep_reason_name(r: KeepReason) -> str {
         .LowConfidence => "confidence_gate"
         .WeakEvidence => "evidence_gate"
         .RivalMargin => "rival_margin"
+        .UnifiedBelowMargin => "unified_below_margin"
+        .UnifiedRivalMargin => "unified_rival_margin"
         .KnownValid => "known_valid"
         .KnownRareKept => "known_rare_kept"
         .KnownWeakKept => "known_weak_kept"
