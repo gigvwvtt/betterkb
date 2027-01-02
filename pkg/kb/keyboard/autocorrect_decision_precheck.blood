@@ -1,0 +1,217 @@
+namespace kb.keyboard
+
+// Pure precheck decision model mirroring the commit_word precheck order.
+// It takes only plain facts: no Keyboard handle, no logging, no mutation.
+// Outputs are enums and stable label strings only; raw user text never enters.
+//
+// Source order in autocorrect.blood commit_word (lines 2194-2266):
+//   1. shape guard: Empty/Digit/NonLetter/MixedCase/AllCapsAbbrev keep word
+//      at stage "shape_guard", pipeline "precheck"; NonLetter first calls the
+//      morphology guard at point "shape" and a protected result keeps the word
+//      at stage "shape_morph_guard", pipeline "hard_guard".
+//   2. empty length keep at reason/gate "empty", stage "empty".
+//   3. user fixed guard keep at reason/gate "user_kept", stage "user_kept".
+//   4. typo guard keep at reason/gate "typo_guard", stage "typo_guard".
+//   5. URL/path guard keep at reason/gate "url_or_path", stage "url_or_path".
+//   6. spatial gate keep at reason/gate "spatial_gate", stage "spatial_gate".
+//   7. pass to known/unknown dispatch.
+//
+// Notes on source behavior that differs from prose descriptions:
+// - Entry policy lives outside commit_word in the typed handlers. space and
+//   insert_text require allows_words && settings.autocorrect && no selection
+//   && non-empty word bounds (typing.blood lines 375-382); tap_punctuation adds
+//   autocorrect_after_punctuation (lines 178-186); commit_current_word checks
+//   allows_words, settings.autocorrect, no selection and non-empty bounds
+//   (autocorrect.blood lines 1152-1160). The caller supplies one combined
+//   entry_policy_allowed fact. Entry blocked returns before any precheck log.
+// - Shape guard is skipped entirely when guard_word_shape is false
+//   (autocorrect.blood lines 2196-2217). The empty length branch is therefore
+//   reachable only when shape guard is disabled, or when a caller feeds
+//   Acceptable shape with zero length; word_shape_guard("") returns Empty, so
+//   real empty input blocks at shape_guard first.
+// - User fixed blocks only when guard_user_fixed is true. It runs after the
+//   dictionary lookup in source, and that lookup is not part of precheck.
+// - Typo guard is active only when settings.typo_guard && experiment.guard_typo
+//   and blocks length <= 1.
+// - URL path blocks only when experiment.guard_url is true.
+// - Spatial gate eval returns allowed=true when the gate is disabled, its
+//   experiment guard is off, or tap arrays are empty (spatial_gate.blood lines
+//   253-262). The input fact spatial_gate_allowed is gate.allowed, so those
+//   bypasses are already folded into true. The descriptor phase for SpatialGate
+//   is TapSpatial even though the decision log pipeline label is "precheck".
+// - Shape NonLetter always redirects to the morphology guard at point "shape".
+//   Protected blocks as morphology_guard at stage "shape_morph_guard". An
+//   unprotected result logs an allow at point "shape" and still blocks as
+//   non_letter at stage "shape_guard". shape_morph_redirect is true for both
+//   NonLetter outcomes that reached shape guard.
+// - Source log_autocorrect writes gate and decision from the reason string.
+//   For protected shape morphology it uses kb.morphology.reason_name (for
+//   example public_lexicon or hyphenated), while the morph_guard event uses
+//   gate "morphology_guard". KeepReason.MorphologyProtected maps to stable
+//   label "morphology_guard"; the specific morphology reason is outside this
+//   pure precheck input in this slice.
+// - KeepReason has no variants for user_kept, typo_guard, url_or_path,
+//   spatial_gate or entry_policy. This module keeps KeepReason only where source
+//   uses it (shape, empty, morphology) and exposes stable gate/stage/pipeline
+//   labels for the other production keep codes without editing engine files.
+
+@derive(Copy, Eq)
+pub struct PrecheckInput {
+    pub entry_policy_allowed: bool
+    pub shape_guard_enabled: bool
+    pub shape_reason: KeepReason
+    pub shape_nonletter_morph_protected: bool
+    pub word_len: u64
+    pub user_fixed_guard_enabled: bool
+    pub user_fixed: bool
+    pub typo_guard_enabled: bool
+    pub url_guard_enabled: bool
+    pub url_or_path: bool
+    pub spatial_gate_allowed: bool
+}
+
+@derive(Copy, Eq)
+pub enum PrecheckDecision {
+    Pass
+    EntryBlocked
+    ShapeBlocked(KeepReason)
+    ShapeMorphProtected
+    EmptyBlocked
+    UserFixedBlocked
+    TypoBlocked
+    UrlBlocked
+    SpatialBlocked
+}
+
+pub fn decide_precheck(input: PrecheckInput) -> PrecheckDecision {
+    if !input.entry_policy_allowed {
+        return .EntryBlocked
+    }
+    if input.shape_guard_enabled && input.shape_reason != .Acceptable {
+        if input.shape_reason == .NonLetter {
+            if input.shape_nonletter_morph_protected {
+                return .ShapeMorphProtected
+            }
+            return .ShapeBlocked(.NonLetter)
+        }
+        return .ShapeBlocked(input.shape_reason)
+    }
+    if input.word_len == 0u64 {
+        return .EmptyBlocked
+    }
+    if input.user_fixed_guard_enabled && input.user_fixed {
+        return .UserFixedBlocked
+    }
+    if input.typo_guard_enabled && input.word_len <= 1u64 {
+        return .TypoBlocked
+    }
+    if input.url_guard_enabled && input.url_or_path {
+        return .UrlBlocked
+    }
+    if !input.spatial_gate_allowed {
+        return .SpatialBlocked
+    }
+    .Pass
+}
+
+pub fn precheck_allowed(decision: PrecheckDecision) -> bool {
+    decision == .Pass
+}
+
+pub fn precheck_guard_id(decision: PrecheckDecision) -> Option<GuardId> {
+    match decision {
+        .Pass => .None
+        .EntryBlocked => .Some(.EntryPolicy)
+        .ShapeBlocked(_) => .Some(.WordShape)
+        .ShapeMorphProtected => .Some(.MorphologyShape)
+        .EmptyBlocked => .Some(.PrecheckEmpty)
+        .UserFixedBlocked => .Some(.UserFixed)
+        .TypoBlocked => .Some(.TypoGuard)
+        .UrlBlocked => .Some(.UrlGuard)
+        .SpatialBlocked => .Some(.SpatialGate)
+    }
+}
+
+pub fn precheck_guard_phase(decision: PrecheckDecision) -> GuardPhase {
+    match decision {
+        .Pass => .Precheck
+        .EntryBlocked => .Entry
+        .ShapeBlocked(_) => .Precheck
+        .ShapeMorphProtected => .Morphology
+        .EmptyBlocked => .Precheck
+        .UserFixedBlocked => .Precheck
+        .TypoBlocked => .Precheck
+        .UrlBlocked => .Precheck
+        .SpatialBlocked => .TapSpatial
+    }
+}
+
+pub fn precheck_gate_label(decision: PrecheckDecision) -> str {
+    match decision {
+        .Pass => "accepted"
+        .EntryBlocked => "entry_policy"
+        .ShapeBlocked(reason) => keep_reason_name(reason)
+        .ShapeMorphProtected => "morphology_guard"
+        .EmptyBlocked => "empty"
+        .UserFixedBlocked => "user_kept"
+        .TypoBlocked => "typo_guard"
+        .UrlBlocked => "url_or_path"
+        .SpatialBlocked => "spatial_gate"
+    }
+}
+
+pub fn precheck_stage_label(decision: PrecheckDecision) -> str {
+    match decision {
+        .Pass => "precheck"
+        .EntryBlocked => "entry_policy"
+        .ShapeBlocked(_) => "shape_guard"
+        .ShapeMorphProtected => "shape_morph_guard"
+        .EmptyBlocked => "empty"
+        .UserFixedBlocked => "user_kept"
+        .TypoBlocked => "typo_guard"
+        .UrlBlocked => "url_or_path"
+        .SpatialBlocked => "spatial_gate"
+    }
+}
+
+pub fn precheck_pipeline_label(decision: PrecheckDecision) -> str {
+    match decision {
+        .Pass => "precheck"
+        .EntryBlocked => "entry"
+        .ShapeBlocked(_) => "precheck"
+        .ShapeMorphProtected => "hard_guard"
+        .EmptyBlocked => "precheck"
+        .UserFixedBlocked => "precheck"
+        .TypoBlocked => "precheck"
+        .UrlBlocked => "precheck"
+        .SpatialBlocked => "precheck"
+    }
+}
+
+pub fn precheck_keep_reason(decision: PrecheckDecision) -> Option<KeepReason> {
+    match decision {
+        .Pass => .Some(.Acceptable)
+        .EntryBlocked => .None
+        .ShapeBlocked(reason) => .Some(reason)
+        .ShapeMorphProtected => .Some(.MorphologyProtected)
+        .EmptyBlocked => .Some(.Empty)
+        .UserFixedBlocked => .None
+        .TypoBlocked => .None
+        .UrlBlocked => .None
+        .SpatialBlocked => .None
+    }
+}
+
+pub fn precheck_shape_morph_redirect(decision: PrecheckDecision) -> bool {
+    match decision {
+        .Pass => false
+        .EntryBlocked => false
+        .ShapeBlocked(reason) => reason == .NonLetter
+        .ShapeMorphProtected => true
+        .EmptyBlocked => false
+        .UserFixedBlocked => false
+        .TypoBlocked => false
+        .UrlBlocked => false
+        .SpatialBlocked => false
+    }
+}

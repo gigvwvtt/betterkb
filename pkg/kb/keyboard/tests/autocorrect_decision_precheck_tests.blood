@@ -1,0 +1,536 @@
+namespace kb.keyboard
+
+// Pure precheck decision tests. Every assertion checks enum variants or
+// stable label strings; no raw user text is used.
+
+fn precheck_pass_input() -> PrecheckInput {
+    PrecheckInput {
+        entry_policy_allowed: true
+        shape_guard_enabled: true
+        shape_reason: .Acceptable
+        shape_nonletter_morph_protected: false
+        word_len: 5u64
+        user_fixed_guard_enabled: true
+        user_fixed: false
+        typo_guard_enabled: true
+        url_guard_enabled: true
+        url_or_path: false
+        spatial_gate_allowed: true
+    }
+}
+
+test "precheck allowed path uses neutral pass labels" {
+    let input = precheck_pass_input()
+    let decision = decide_precheck(input)
+    assert decision == .Pass
+    assert precheck_allowed(decision)
+    assert precheck_guard_id(decision) == .None
+    assert precheck_guard_phase(decision) == .Precheck
+    assert precheck_gate_label(decision) == "accepted"
+    assert precheck_stage_label(decision) == "precheck"
+    assert precheck_pipeline_label(decision) == "precheck"
+    assert precheck_keep_reason(decision) == .Some(.Acceptable)
+    assert !precheck_shape_morph_redirect(decision)
+    assert !precheck_allowed(.EntryBlocked)
+}
+
+test "precheck entry blocked short circuits every later fact" {
+    let input = PrecheckInput {
+        entry_policy_allowed: false
+        shape_guard_enabled: true
+        shape_reason: .Digit
+        shape_nonletter_morph_protected: true
+        word_len: 0u64
+        user_fixed_guard_enabled: true
+        user_fixed: true
+        typo_guard_enabled: true
+        url_guard_enabled: true
+        url_or_path: true
+        spatial_gate_allowed: false
+    }
+    let decision = decide_precheck(input)
+    assert decision == .EntryBlocked
+    assert !precheck_allowed(decision)
+    assert precheck_guard_id(decision) == .Some(.EntryPolicy)
+    assert precheck_guard_phase(decision) == .Entry
+    assert precheck_gate_label(decision) == "entry_policy"
+    assert precheck_stage_label(decision) == "entry_policy"
+    assert precheck_pipeline_label(decision) == "entry"
+    assert precheck_keep_reason(decision) == .None
+    assert !precheck_shape_morph_redirect(decision)
+}
+
+test "precheck shape outcomes block before empty and later guards" {
+    let base = precheck_pass_input()
+    let empty_input = PrecheckInput {
+        entry_policy_allowed: base.entry_policy_allowed
+        shape_guard_enabled: true
+        shape_reason: .Empty
+        shape_nonletter_morph_protected: true
+        word_len: 0u64
+        user_fixed_guard_enabled: true
+        user_fixed: true
+        typo_guard_enabled: true
+        url_guard_enabled: true
+        url_or_path: true
+        spatial_gate_allowed: false
+    }
+    let empty = decide_precheck(empty_input)
+    assert empty == .ShapeBlocked(.Empty)
+    assert precheck_guard_id(empty) == .Some(.WordShape)
+    assert precheck_guard_phase(empty) == .Precheck
+    assert precheck_gate_label(empty) == "empty"
+    assert precheck_stage_label(empty) == "shape_guard"
+    assert precheck_pipeline_label(empty) == "precheck"
+    assert precheck_keep_reason(empty) == .Some(.Empty)
+    assert !precheck_shape_morph_redirect(empty)
+
+    let digit_input = PrecheckInput {
+        entry_policy_allowed: base.entry_policy_allowed
+        shape_guard_enabled: true
+        shape_reason: .Digit
+        shape_nonletter_morph_protected: false
+        word_len: 5u64
+        user_fixed_guard_enabled: true
+        user_fixed: true
+        typo_guard_enabled: true
+        url_guard_enabled: true
+        url_or_path: true
+        spatial_gate_allowed: false
+    }
+    let digit = decide_precheck(digit_input)
+    assert digit == .ShapeBlocked(.Digit)
+    assert precheck_guard_id(digit) == .Some(.WordShape)
+    assert precheck_guard_phase(digit) == .Precheck
+    assert precheck_gate_label(digit) == "digit"
+    assert precheck_stage_label(digit) == "shape_guard"
+    assert precheck_pipeline_label(digit) == "precheck"
+    assert precheck_keep_reason(digit) == .Some(.Digit)
+    assert !precheck_shape_morph_redirect(digit)
+
+    let mixed_input = PrecheckInput {
+        entry_policy_allowed: base.entry_policy_allowed
+        shape_guard_enabled: true
+        shape_reason: .MixedCase
+        shape_nonletter_morph_protected: false
+        word_len: 5u64
+        user_fixed_guard_enabled: true
+        user_fixed: true
+        typo_guard_enabled: true
+        url_guard_enabled: true
+        url_or_path: true
+        spatial_gate_allowed: false
+    }
+    let mixed = decide_precheck(mixed_input)
+    assert mixed == .ShapeBlocked(.MixedCase)
+    assert precheck_guard_id(mixed) == .Some(.WordShape)
+    assert precheck_gate_label(mixed) == "mixed_case"
+    assert precheck_stage_label(mixed) == "shape_guard"
+    assert precheck_pipeline_label(mixed) == "precheck"
+    assert precheck_keep_reason(mixed) == .Some(.MixedCase)
+    assert !precheck_shape_morph_redirect(mixed)
+
+    let abbrev_input = PrecheckInput {
+        entry_policy_allowed: base.entry_policy_allowed
+        shape_guard_enabled: true
+        shape_reason: .AllCapsAbbrev
+        shape_nonletter_morph_protected: false
+        word_len: 4u64
+        user_fixed_guard_enabled: true
+        user_fixed: true
+        typo_guard_enabled: true
+        url_guard_enabled: true
+        url_or_path: true
+        spatial_gate_allowed: false
+    }
+    let abbrev = decide_precheck(abbrev_input)
+    assert abbrev == .ShapeBlocked(.AllCapsAbbrev)
+    assert precheck_guard_id(abbrev) == .Some(.WordShape)
+    assert precheck_gate_label(abbrev) == "all_caps_abbrev"
+    assert precheck_stage_label(abbrev) == "shape_guard"
+    assert precheck_pipeline_label(abbrev) == "precheck"
+    assert precheck_keep_reason(abbrev) == .Some(.AllCapsAbbrev)
+    assert !precheck_shape_morph_redirect(abbrev)
+
+    let generic_input = PrecheckInput {
+        entry_policy_allowed: base.entry_policy_allowed
+        shape_guard_enabled: true
+        shape_reason: .ProperLikeOov
+        shape_nonletter_morph_protected: false
+        word_len: 5u64
+        user_fixed_guard_enabled: false
+        user_fixed: false
+        typo_guard_enabled: false
+        url_guard_enabled: false
+        url_or_path: false
+        spatial_gate_allowed: true
+    }
+    let generic = decide_precheck(generic_input)
+    assert generic == .ShapeBlocked(.ProperLikeOov)
+    assert precheck_gate_label(generic) == "proper_like_oov"
+    assert precheck_stage_label(generic) == "shape_guard"
+    assert precheck_keep_reason(generic) == .Some(.ProperLikeOov)
+}
+
+test "precheck disabled shape skips shape outcome and reaches empty length" {
+    let disabled_empty = PrecheckInput {
+        entry_policy_allowed: true
+        shape_guard_enabled: false
+        shape_reason: .Digit
+        shape_nonletter_morph_protected: true
+        word_len: 0u64
+        user_fixed_guard_enabled: true
+        user_fixed: true
+        typo_guard_enabled: true
+        url_guard_enabled: true
+        url_or_path: true
+        spatial_gate_allowed: false
+    }
+    let empty = decide_precheck(disabled_empty)
+    assert empty == .EmptyBlocked
+    assert precheck_guard_id(empty) == .Some(.PrecheckEmpty)
+    assert precheck_guard_phase(empty) == .Precheck
+    assert precheck_gate_label(empty) == "empty"
+    assert precheck_stage_label(empty) == "empty"
+    assert precheck_pipeline_label(empty) == "precheck"
+    assert precheck_keep_reason(empty) == .Some(.Empty)
+    assert !precheck_shape_morph_redirect(empty)
+
+    let disabled_pass = PrecheckInput {
+        entry_policy_allowed: true
+        shape_guard_enabled: false
+        shape_reason: .MixedCase
+        shape_nonletter_morph_protected: false
+        word_len: 5u64
+        user_fixed_guard_enabled: true
+        user_fixed: false
+        typo_guard_enabled: true
+        url_guard_enabled: true
+        url_or_path: false
+        spatial_gate_allowed: true
+    }
+    let passed = decide_precheck(disabled_pass)
+    assert passed == .Pass
+    assert precheck_gate_label(passed) == "accepted"
+    assert precheck_stage_label(passed) == "precheck"
+    assert precheck_keep_reason(passed) == .Some(.Acceptable)
+    assert !precheck_shape_morph_redirect(passed)
+}
+
+test "precheck NonLetter morphology protect and allow redirect paths" {
+    let unprotected_input = PrecheckInput {
+        entry_policy_allowed: true
+        shape_guard_enabled: true
+        shape_reason: .NonLetter
+        shape_nonletter_morph_protected: false
+        word_len: 5u64
+        user_fixed_guard_enabled: true
+        user_fixed: true
+        typo_guard_enabled: true
+        url_guard_enabled: true
+        url_or_path: true
+        spatial_gate_allowed: false
+    }
+    let allow = decide_precheck(unprotected_input)
+    assert allow == .ShapeBlocked(.NonLetter)
+    assert precheck_guard_id(allow) == .Some(.WordShape)
+    assert precheck_guard_phase(allow) == .Precheck
+    assert precheck_gate_label(allow) == "non_letter"
+    assert precheck_stage_label(allow) == "shape_guard"
+    assert precheck_pipeline_label(allow) == "precheck"
+    assert precheck_keep_reason(allow) == .Some(.NonLetter)
+    assert precheck_shape_morph_redirect(allow)
+
+    let protected_input = PrecheckInput {
+        entry_policy_allowed: true
+        shape_guard_enabled: true
+        shape_reason: .NonLetter
+        shape_nonletter_morph_protected: true
+        word_len: 5u64
+        user_fixed_guard_enabled: true
+        user_fixed: true
+        typo_guard_enabled: true
+        url_guard_enabled: true
+        url_or_path: true
+        spatial_gate_allowed: false
+    }
+    let protect = decide_precheck(protected_input)
+    assert protect == .ShapeMorphProtected
+    assert precheck_guard_id(protect) == .Some(.MorphologyShape)
+    assert precheck_guard_phase(protect) == .Morphology
+    assert precheck_gate_label(protect) == "morphology_guard"
+    assert precheck_stage_label(protect) == "shape_morph_guard"
+    assert precheck_pipeline_label(protect) == "hard_guard"
+    assert precheck_keep_reason(protect) == .Some(.MorphologyProtected)
+    assert precheck_shape_morph_redirect(protect)
+
+    let disabled_input = PrecheckInput {
+        entry_policy_allowed: true
+        shape_guard_enabled: false
+        shape_reason: .NonLetter
+        shape_nonletter_morph_protected: true
+        word_len: 5u64
+        user_fixed_guard_enabled: true
+        user_fixed: false
+        typo_guard_enabled: true
+        url_guard_enabled: true
+        url_or_path: false
+        spatial_gate_allowed: true
+    }
+    let disabled = decide_precheck(disabled_input)
+    assert disabled == .Pass
+    assert !precheck_shape_morph_redirect(disabled)
+}
+
+test "precheck user fixed precedes typo url spatial and honors its guard toggle" {
+    let fixed_input = PrecheckInput {
+        entry_policy_allowed: true
+        shape_guard_enabled: true
+        shape_reason: .Acceptable
+        shape_nonletter_morph_protected: false
+        word_len: 1u64
+        user_fixed_guard_enabled: true
+        user_fixed: true
+        typo_guard_enabled: true
+        url_guard_enabled: true
+        url_or_path: true
+        spatial_gate_allowed: false
+    }
+    let fixed = decide_precheck(fixed_input)
+    assert fixed == .UserFixedBlocked
+    assert precheck_guard_id(fixed) == .Some(.UserFixed)
+    assert precheck_guard_phase(fixed) == .Precheck
+    assert precheck_gate_label(fixed) == "user_kept"
+    assert precheck_stage_label(fixed) == "user_kept"
+    assert precheck_pipeline_label(fixed) == "precheck"
+    assert precheck_keep_reason(fixed) == .None
+    assert !precheck_shape_morph_redirect(fixed)
+
+    let fixed_disabled_input = PrecheckInput {
+        entry_policy_allowed: true
+        shape_guard_enabled: true
+        shape_reason: .Acceptable
+        shape_nonletter_morph_protected: false
+        word_len: 1u64
+        user_fixed_guard_enabled: false
+        user_fixed: true
+        typo_guard_enabled: true
+        url_guard_enabled: true
+        url_or_path: true
+        spatial_gate_allowed: false
+    }
+    let fixed_disabled = decide_precheck(fixed_disabled_input)
+    assert fixed_disabled == .TypoBlocked
+    assert precheck_guard_id(fixed_disabled) == .Some(.TypoGuard)
+    assert precheck_gate_label(fixed_disabled) == "typo_guard"
+    assert precheck_stage_label(fixed_disabled) == "typo_guard"
+    assert precheck_pipeline_label(fixed_disabled) == "precheck"
+    assert precheck_keep_reason(fixed_disabled) == .None
+    assert !precheck_shape_morph_redirect(fixed_disabled)
+}
+
+test "precheck typo blocks length zero and one and allows two plus" {
+    let zero_input = PrecheckInput {
+        entry_policy_allowed: true
+        shape_guard_enabled: true
+        shape_reason: .Acceptable
+        shape_nonletter_morph_protected: false
+        word_len: 0u64
+        user_fixed_guard_enabled: true
+        user_fixed: false
+        typo_guard_enabled: true
+        url_guard_enabled: true
+        url_or_path: false
+        spatial_gate_allowed: true
+    }
+    let zero = decide_precheck(zero_input)
+    assert zero == .TypoBlocked
+    assert precheck_guard_id(zero) == .Some(.TypoGuard)
+    assert precheck_guard_phase(zero) == .Precheck
+    assert precheck_gate_label(zero) == "typo_guard"
+    assert precheck_stage_label(zero) == "typo_guard"
+    assert precheck_pipeline_label(zero) == "precheck"
+    assert precheck_keep_reason(zero) == .None
+
+    let one_input = PrecheckInput {
+        entry_policy_allowed: true
+        shape_guard_enabled: true
+        shape_reason: .Acceptable
+        shape_nonletter_morph_protected: false
+        word_len: 1u64
+        user_fixed_guard_enabled: true
+        user_fixed: false
+        typo_guard_enabled: true
+        url_guard_enabled: true
+        url_or_path: false
+        spatial_gate_allowed: true
+    }
+    let one = decide_precheck(one_input)
+    assert one == .TypoBlocked
+
+    let two_input = PrecheckInput {
+        entry_policy_allowed: true
+        shape_guard_enabled: true
+        shape_reason: .Acceptable
+        shape_nonletter_morph_protected: false
+        word_len: 2u64
+        user_fixed_guard_enabled: true
+        user_fixed: false
+        typo_guard_enabled: true
+        url_guard_enabled: true
+        url_or_path: false
+        spatial_gate_allowed: true
+    }
+    let two = decide_precheck(two_input)
+    assert two == .Pass
+    assert precheck_allowed(two)
+
+    let disabled_input = PrecheckInput {
+        entry_policy_allowed: true
+        shape_guard_enabled: true
+        shape_reason: .Acceptable
+        shape_nonletter_morph_protected: false
+        word_len: 1u64
+        user_fixed_guard_enabled: true
+        user_fixed: false
+        typo_guard_enabled: false
+        url_guard_enabled: true
+        url_or_path: false
+        spatial_gate_allowed: true
+    }
+    let disabled = decide_precheck(disabled_input)
+    assert disabled == .Pass
+}
+
+test "precheck url path blocks after typo and honors its guard toggle" {
+    let url_input = PrecheckInput {
+        entry_policy_allowed: true
+        shape_guard_enabled: true
+        shape_reason: .Acceptable
+        shape_nonletter_morph_protected: false
+        word_len: 5u64
+        user_fixed_guard_enabled: true
+        user_fixed: false
+        typo_guard_enabled: true
+        url_guard_enabled: true
+        url_or_path: true
+        spatial_gate_allowed: true
+    }
+    let url = decide_precheck(url_input)
+    assert url == .UrlBlocked
+    assert precheck_guard_id(url) == .Some(.UrlGuard)
+    assert precheck_guard_phase(url) == .Precheck
+    assert precheck_gate_label(url) == "url_or_path"
+    assert precheck_stage_label(url) == "url_or_path"
+    assert precheck_pipeline_label(url) == "precheck"
+    assert precheck_keep_reason(url) == .None
+    assert !precheck_shape_morph_redirect(url)
+
+    let url_disabled_input = PrecheckInput {
+        entry_policy_allowed: true
+        shape_guard_enabled: true
+        shape_reason: .Acceptable
+        shape_nonletter_morph_protected: false
+        word_len: 5u64
+        user_fixed_guard_enabled: true
+        user_fixed: false
+        typo_guard_enabled: true
+        url_guard_enabled: false
+        url_or_path: true
+        spatial_gate_allowed: true
+    }
+    let url_disabled = decide_precheck(url_disabled_input)
+    assert url_disabled == .Pass
+
+    let clear_input = PrecheckInput {
+        entry_policy_allowed: true
+        shape_guard_enabled: true
+        shape_reason: .Acceptable
+        shape_nonletter_morph_protected: false
+        word_len: 5u64
+        user_fixed_guard_enabled: true
+        user_fixed: false
+        typo_guard_enabled: true
+        url_guard_enabled: true
+        url_or_path: false
+        spatial_gate_allowed: true
+    }
+    let clear = decide_precheck(clear_input)
+    assert clear == .Pass
+}
+
+test "precheck spatial gate blocks last and allows bypassed gate" {
+    let blocked_input = PrecheckInput {
+        entry_policy_allowed: true
+        shape_guard_enabled: true
+        shape_reason: .Acceptable
+        shape_nonletter_morph_protected: false
+        word_len: 5u64
+        user_fixed_guard_enabled: true
+        user_fixed: false
+        typo_guard_enabled: true
+        url_guard_enabled: true
+        url_or_path: false
+        spatial_gate_allowed: false
+    }
+    let blocked = decide_precheck(blocked_input)
+    assert blocked == .SpatialBlocked
+    assert precheck_guard_id(blocked) == .Some(.SpatialGate)
+    assert precheck_guard_phase(blocked) == .TapSpatial
+    assert precheck_gate_label(blocked) == "spatial_gate"
+    assert precheck_stage_label(blocked) == "spatial_gate"
+    assert precheck_pipeline_label(blocked) == "precheck"
+    assert precheck_keep_reason(blocked) == .None
+    assert !precheck_shape_morph_redirect(blocked)
+
+    let allowed_input = PrecheckInput {
+        entry_policy_allowed: true
+        shape_guard_enabled: true
+        shape_reason: .Acceptable
+        shape_nonletter_morph_protected: false
+        word_len: 5u64
+        user_fixed_guard_enabled: true
+        user_fixed: false
+        typo_guard_enabled: true
+        url_guard_enabled: true
+        url_or_path: false
+        spatial_gate_allowed: true
+    }
+    let allowed = decide_precheck(allowed_input)
+    assert allowed == .Pass
+    assert precheck_guard_id(allowed) == .None
+
+    let fixed_precedence = PrecheckInput {
+        entry_policy_allowed: true
+        shape_guard_enabled: true
+        shape_reason: .Acceptable
+        shape_nonletter_morph_protected: false
+        word_len: 5u64
+        user_fixed_guard_enabled: true
+        user_fixed: true
+        typo_guard_enabled: true
+        url_guard_enabled: true
+        url_or_path: true
+        spatial_gate_allowed: false
+    }
+    let fixed = decide_precheck(fixed_precedence)
+    assert fixed == .UserFixedBlocked
+    assert precheck_guard_id(fixed) == .Some(.UserFixed)
+
+    let url_precedence = PrecheckInput {
+        entry_policy_allowed: true
+        shape_guard_enabled: true
+        shape_reason: .Acceptable
+        shape_nonletter_morph_protected: false
+        word_len: 5u64
+        user_fixed_guard_enabled: true
+        user_fixed: false
+        typo_guard_enabled: true
+        url_guard_enabled: true
+        url_or_path: true
+        spatial_gate_allowed: false
+    }
+    let url = decide_precheck(url_precedence)
+    assert url == .UrlBlocked
+    assert precheck_guard_id(url) == .Some(.UrlGuard)
+}
