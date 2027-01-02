@@ -431,6 +431,8 @@
     <string name="variant_final_quick_launcher_sub">Quickly launch up to six apps</string>
     <string name="variant_final_quick_themes">Themes</string>
     <string name="variant_final_quick_themes_sub">Switch keyboard theme</string>
+    <string name="variant_final_quick_snippets">Snippets</string>
+    <string name="variant_final_quick_snippets_sub">Pinned text snippets</string>
     <string name="variant_final_quick_settings">Settings</string>
     <string name="variant_final_quick_settings_sub">Open this screen</string>
 
@@ -627,7 +629,10 @@
     <string name="variant_final_quick_preview_clipboard_count">History entries: %1$d</string>
     <string name="variant_final_quick_preview_editor_sample">This is what the input field looks like: edit text with the cursor and undo changes.</string>
     <string name="variant_final_quick_preview_launcher_note">Up to six apps in one tap</string>
-    <string name="variant_final_quick_preview_themes_note">Switches keyboard theme</string>
+    <string name="variant_final_quick_preview_themes_note">Cycles to the next keyboard theme</string>
+    <string name="variant_final_quick_preview_snippets_note">Opens pinned snippets; tap one to insert</string>
+    <string name="variant_final_quick_preview_snippets_count">Pinned snippets: %1$d</string>
+    <string name="variant_final_quick_preview_snippets_empty">Pin a clipboard item to reuse it as a snippet</string>
     <string name="variant_final_quick_preview_settings_note">Opens keyboard settings</string>
     <string name="variant_final_quick_preview_panel_title">How it looks</string>
     <string name="variant_final_language_note">The list scrolls and supports any number of languages. Available now:</string>

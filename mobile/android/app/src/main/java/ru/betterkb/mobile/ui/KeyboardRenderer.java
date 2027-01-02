@@ -255,6 +255,8 @@ final class KeyboardRenderer {
             view.emojiPanel().drawContent(canvas, width, theme, surface, darkSurface);
         } else if (view.panelMode() == PanelMode.CLIPBOARD) {
             view.clipboardPanel().drawContent(canvas, width, theme, surface, darkSurface);
+        } else if (view.panelMode() == PanelMode.SNIPPETS) {
+            view.snippetsPanel().drawContent(canvas, width, theme, surface, darkSurface);
         }
     }
 

@@ -4,5 +4,6 @@ package ru.betterkb.mobile.panels;
 public enum PanelMode {
     LETTERS,
     EMOJI,
-    CLIPBOARD
+    CLIPBOARD,
+    SNIPPETS
 }

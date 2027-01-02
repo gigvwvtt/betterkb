@@ -1,5 +1,6 @@
 package ru.betterkb.mobile
 
+import android.content.Context
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.After
@@ -53,6 +54,38 @@ class MagicQuickActionsTest {
             harness.panelMode() == PanelMode.CLIPBOARD
         }
         assertEquals(PanelMode.CLIPBOARD, harness.panelMode())
+        assertFalse(harness.withView { it.quickActions().active() })
+    }
+
+    @Test
+    fun themesQuickActionCyclesThemeInline() {
+        val magic = harness.magicKeyPoint()
+        val target = harness.quickActionCenter("themes")
+        val beforeStored = harness.withView { view ->
+            view.context.getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE)
+                .getString("theme", "")
+        }
+        val downTime = SystemClock.uptimeMillis()
+
+        harness.gestures.down(downTime, downTime, magic)
+        harness.waitUntil("quick actions panel opens after magic hold") {
+            harness.withView { it.quickActions().active() }
+        }
+
+        harness.gestures.move(
+            downTime,
+            SystemClock.uptimeMillis(),
+            listOf(TestPointer(0, target)),
+        )
+        harness.gestures.up(downTime, SystemClock.uptimeMillis(), target)
+        harness.waitUntil("themes quick action updates stored theme") {
+            val stored = harness.withView { view ->
+                view.context.getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE)
+                    .getString("theme", "")
+            }
+            stored != beforeStored
+        }
+        assertEquals(PanelMode.LETTERS, harness.panelMode())
         assertFalse(harness.withView { it.quickActions().active() })
     }
 

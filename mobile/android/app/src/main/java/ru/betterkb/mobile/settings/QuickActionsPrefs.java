@@ -13,13 +13,16 @@ import java.util.Set;
 public final class QuickActionsPrefs {
     public static final String PREFS = "betterkb_ui";
     public static final String KEY = "quick_actions";
-    public static final String[] ACTIONS = {"clipboard", "editor", "launcher", "themes", "settings"};
+    public static final String[] ACTIONS =
+            {"clipboard", "editor", "launcher", "themes", "settings", "snippets"};
+    public static final String[] DEFAULT_ACTIONS =
+            {"clipboard", "editor", "launcher", "themes", "settings"};
 
     private QuickActionsPrefs() {
     }
 
     public static List<String> defaultOrder() {
-        return new ArrayList<>(Arrays.asList(ACTIONS));
+        return new ArrayList<>(Arrays.asList(DEFAULT_ACTIONS));
     }
 
     public static List<String> parse(String stored) {

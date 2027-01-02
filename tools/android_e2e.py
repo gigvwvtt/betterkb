@@ -843,6 +843,7 @@ def scenario_actions(kb, res, serial):
     for variants in MENU_LABELS:
         res.check("magic menu entry '" + " / ".join(variants) + "'",
                   any(v in joined for v in variants))
+    summary_before = next((t for t in texts if " \u00b7 theme " in t), "")
     target = None
     for n in root.iter("node"):
         if (n.get("text") or "") in THEMES_LABELS:
@@ -853,13 +854,14 @@ def scenario_actions(kb, res, serial):
         shell("input tap %d %d" % ((l + r) // 2, (t + b) // 2), serial=serial)
         time.sleep(0.8)
         root2 = ui_dump(serial=serial)
-        joined2 = "\n".join((n.get("text") or "") for n in root2.iter("node"))
-        res.check("magic menu opens customization screen",
-                  any(v in joined2 for v in ("Настройка вида", "Customization")))
-        res.check("customization screen shows live controls",
-                  any(v in joined2 for v in ("Тема", "Theme")))
-        shell("input keyevent 4", serial=serial)
-        time.sleep(0.3)
+        texts2 = [n.get("text") or "" for n in root2.iter("node")]
+        joined2 = "\n".join(texts2)
+        summary_after = next((t for t in texts2 if " \u00b7 theme " in t), "")
+        res.check("themes quick action cycles inline",
+                  bool(summary_before) and bool(summary_after)
+                  and summary_before != summary_after
+                  and not any(v in joined2 for v in ("Настройка вида", "Customization")),
+                  summary_after or "state summary missing")
     else:
         res.check("magic menu opens themes dialog", False, "no Themes entry")
     shell("input keyevent 4", serial=serial)

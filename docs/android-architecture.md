@@ -163,7 +163,7 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
 | Внешний вид клавиш/подсказок | `ui/KeyboardView.java`, `ui/KeyPainter.java`, `ui/KeyboardCanvas.java`, `theme/ThemeRoles.java` |
 | Размеры и геометрия клавиатуры | `ui/KeyboardSize.java`, `ui/KeyboardGeometry.java`, `ui/KeyboardView.java`; ширины раскладок нормализованы в `pkg/kb/layout/layout_builders.blood` |
 | Жесты, флики, свайпы | `ui/KeyboardTouchRouter.java`, `input/FlickGesture.java`, `input/TwoFingerGesture.java`, `input/TwoFingerTracker.java`, `pkg/kb/keyboard/gestures.blood` (`swipe_points`, `side_flick`) |
-| Панели эмодзи и буфера | `panels/EmojiPanel.java`, `panels/ClipboardPanel.java`, `panels/ClipboardPanelState.java`, `panels/QuickActionsPanel.java` |
+| Панели эмодзи и буфера | `panels/EmojiPanel.java`, `panels/ClipboardPanel.java`, `panels/ClipboardPanelState.java`, `panels/QuickActionsPanel.java`, `panels/SnippetsPanel.java`, `panels/SnippetsModel.java` |
 | Настройки | `SettingsActivity.java` (тонкий хост), `settings/core/*`, `settings/theme/*`, `settings/ui/*`, `settings/{home,tuning,appearance,sound,language,gestures,dictionary,quick,info,developer}/*`, `settings/TuningSettings.java`, `pkg/kb/config/settings.blood` |
 | Словарь и экспорт/импорт | `ui/DictionaryDialogs.java`, `ui/UiDialogs.java`, `engine/Engine.java`, `pkg/kb/dictionary/transfer.blood` |
 | IME-окно и системные бары | `BetterKbService.java`, `input/ImeTextMirror.java`, `input/ClipboardWatcher.java`, `ui/ImeWindowChrome.java`, `ui/EdgeToEdge.java` |
@@ -244,12 +244,15 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
   (чистое состояние строки поиска), `EmojiPanelRenderer` (сетка, поиск
   split/row, компактная клавиатура, пулы геометрии), `ClipboardPanel`
   (карточки, pin, свайп-удаление), `ClipboardPanelState` (чистое отображение
-  заголовков карточек, hit-классификация и подсчёт закреплённых), `QuickActionsPanel`
+  заголовков карточек, hit-классификация и подсчёт закреплённых), `SnippetsPanel`
+  (черновая панель закреплённых сниппетов), `SnippetsModel` (чистый фильтр
+  закреплённых записей и ограничение заголовка), `QuickActionsPanel`
   (hold-and-slide меню), `EmojiCatalog`.
 - **`input/`** — `FlickGesture`, `TwoFingerGesture`, `TwoFingerTracker`,
   `PunctuationCycle`, `Accents`, `HoldOptions`, `SwipeTrace`,
   `ImeTextMirror`, `InputFieldSession`, `ClipboardWatcher`.
-- **`theme/`** — `ThemeRoles` (семейства стилей, метрики, цвета, контраст).
+- **`theme/`** — `ThemeRoles` (семейства стилей, метрики, цвета, контраст),
+  `ThemeCycle` (чистый выбор следующей темы для inline-переключения).
 - **`settings/`** — общие модели и настройки (`QuickActionsPrefs`,
   `HapticSettings`, `LicenseCatalog`, `TuningSettings`, `TuningCatalog`,
   `AutocorrectFeatureSettings`, `FeaturePolicy`) и frontend-модули:
@@ -280,7 +283,8 @@ ru/betterkb/mobile/
              Accents, HoldOptions, SwipeTrace, ImeTextMirror, ClipboardWatcher
   panels/    PanelHost, PanelMode, PanelColors, PanelTouchState,
              EmojiPanel, EmojiQuery, EmojiPanelRenderer, ClipboardPanel,
-             ClipboardPanelState, QuickActionsPanel, EmojiCatalog
+             ClipboardPanelState, SnippetsPanel, SnippetsModel,
+             QuickActionsPanel, EmojiCatalog
   logging/   DebugLog, DebugLogConfig, LogSink, LogcatSink,
              DebugLogFileSink, LogFormatter, LogEvent, LogLevel,
              DebugMetrics, DebugLogExportCopier, DebugLogExport
@@ -289,7 +293,7 @@ ru/betterkb/mobile/
              QuickActionsPrefs, HapticSettings, LicenseCatalog,
              TuningSettings, TuningCatalog, AutocorrectFeatureSettings,
              FeaturePolicy
-  theme/     ThemeRoles
+  theme/     ThemeRoles, ThemeResolver, ThemeCycle
   ui/        KeyboardView, KeyboardRenderer, KeyboardTouchRouter,
              KeyboardCanvas, KeyPainter, KeySurfaceStyle, KeyLabelLayout,
              KeyHints, CandidateStrip, KeyFeedback, KeyboardFeedback,
