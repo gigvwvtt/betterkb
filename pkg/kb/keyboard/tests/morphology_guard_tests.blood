@@ -68,10 +68,16 @@ test "english productive forms are kept while same-stem typo still corrects" {
         let _ = kb.keyboard.commit_current_word(mut k)
         assert k.editor.text == "blorping"
         let log = k.log.drain_text()
-        assert log.contains("ev=morph_guard")
-        assert log.contains("gate=\"no_candidate\"")
-        assert log.contains("point=\"no_candidate\"")
-        assert !log.contains("gate=\"morphology_guard\"")
+        let block_found = false
+        for line in log.lines() {
+            if line.contains("ev=morph_guard ") {
+                block_found = true
+                assert line.contains("gate=\"no_candidate\"")
+                assert line.contains("point=\"no_candidate\"")
+                assert !line.contains("gate=\"morphology_guard\"")
+            }
+        }
+        assert block_found
 
         // A doubling typo with the same stem/suffix is still corrected.
         k.editor.set_text("occured")
