@@ -838,3 +838,141 @@ test "config validation rejects bad options before work" {
     let ok = test_config("en")
     assert validate_config(ok) is .None
 }
+
+test "bkml v3 continuation counts smoothing classes and deterministic roundtrip" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text("/cont.txt", "x z\nx z\nx z\nx z\nw y\nv y\n")?
+        let cfg = test_config("en")
+        cfg.format_version = 3u64
+        cfg.vocab_size = 16u64
+        cfg.top_k_bigram = 4u64
+        cfg.top_k_trigram = 4u64
+        let summary = generate_file("/cont.txt", "/v3.bin", cfg)?
+        assert summary.class_count == 16u64
+        assert summary.class_ending_count == 3u64
+        assert summary.class_rule_count > 0u64
+        assert summary.class_weight_bigram_q8 > 0u64
+        assert summary.class_weight_trigram_q8 > 0u64
+        let bytes = std.sys.Fs.read("/v3.bin")?
+        let raw: [u8] = bytes.view_of()
+        assert std.bytes.load_u16_le(raw, 4) == FORMAT_VERSION_V3
+        let model = match decode_bytes(bytes.clone()) {
+            .Some(m) => m,
+            .None => { assert false; return }
+        }
+        assert meta_value(model, "format") is .Some("BKLM3")
+        assert meta_value(model, "quantization") is .Some(QUANTIZATION_V3)
+        assert meta_value(model, "smoothing") is .Some(SMOOTHING_POLICY_V3)
+        assert meta_value(model, "class_policy") is .Some(CLASS_POLICY_V3)
+        assert meta_value(model, "class_rules") is .Some("builtin-suffix-v1")
+        assert model.classes.class_count == CLASS_COUNT
+        assert model.classes.ending_count == CLASS_ENDING_COUNT
+        assert model.classes.class_names.len() == CLASS_COUNT
+        assert model.classes.unigram_costs_q8.len() == CLASS_COUNT
+        assert model.classes.bigram_costs_q8.len() == CLASS_COUNT * CLASS_COUNT
+        assert model.classes.trigram_costs_q8.len() == CLASS_COUNT * CLASS_COUNT * CLASS_COUNT
+        assert model.classes.word_classes.len() == model.words.len()
+        assert model.classes.rules.len() > 0
+        let y_id = word_id(model, "y") ?? 0u32
+        let z_id = word_id(model, "z") ?? 0u32
+        assert y_id >= SPECIAL_COUNT.to_u32() && z_id >= SPECIAL_COUNT.to_u32()
+        // Continuation counts: y follows two distinct contexts, z only x.
+        // Unigram KN probability therefore favors y even though z is more frequent.
+        assert model.unigrams[y_id.to_u64()].cost_q16 < model.unigrams[z_id.to_u64()].cost_q16
+        let again = encode_bytes_v3(model)
+        assert std.bytes.eq(bytes.view_of(), again.view_of())
+        let out2 = generate_file("/cont.txt", "/v3b.bin", cfg)?
+        assert out2.output_bytes == summary.output_bytes
+        let bytes_b = std.sys.Fs.read("/v3b.bin")?
+        assert std.bytes.eq(bytes.view_of(), bytes_b.view_of())
+    }
+}
+
+test "bkml v3 quantization helpers and weighted interpolation inputs" {
+    assert probability_cost_q16(1.0) == 0u16
+    assert probability_cost_q16(0.5) == 1024u16
+    assert probability_cost_q16(0.0) == 65535u16
+    assert encode_class_cost_q8(0.5) == 16u8
+    let p_half = decode_class_cost_probability(16u8)
+    assert p_half > 0.499999 && p_half < 0.500001
+    let q_uni = quantized_unigram_probability(0.25)
+    assert q_uni > 0.249999 && q_uni < 0.250001
+    let w = quantize_weight_q8(0.5)
+    assert w >= 127u8 && w <= 128u8
+    assert quantize_mass_q8(0.0) == 0u8
+    assert quantize_mass_q8(0.02) > 0u8
+    let parsed = parse_class_rules("en", "verb\ting\t3\t5\tnone\tverb\nnoun\ts\t3\t4\tnone\tnoun\nbad row\n")
+    assert parsed.len() == 2u64
+    assert parsed[0].suffix == "ing" && parsed[0].class_id == class_base_index("verb").to_u8() * 3u8 + class_ending_group("en", "ing").to_u8()
+    assert class_for_word("en", "testing", parsed.view_of()) == parsed[0].class_id
+    assert class_for_word("en", "cats", parsed.view_of()) == parsed[1].class_id
+}
+
+test "generator v3 deterministic under tiny memory caps" {
+    provide { std.sys.MemFs } {
+        let corpus = "one two three\none two four\none five three\ntwo three six\nfive six one\n"
+        std.sys.write_text("/in.txt", corpus)?
+        let cfg_a = test_config("en")
+        cfg_a.format_version = 3u64
+        cfg_a.vocab_size = 10u64
+        cfg_a.top_k_bigram = 2u64
+        cfg_a.top_k_trigram = 2u64
+        cfg_a.max_vocab_candidates = 2u64
+        cfg_a.max_bigram_entries = 2u64
+        cfg_a.max_trigram_entries = 2u64
+        let sa = generate_file("/in.txt", "/v3-cap-a.bin", cfg_a)?
+        assert sa.vocab_count <= 10
+        assert sa.bigram_rows <= 2
+        assert sa.trigram_rows <= 2
+        let cfg_b = test_config("en")
+        cfg_b.format_version = 3u64
+        cfg_b.vocab_size = 10u64
+        cfg_b.top_k_bigram = 2u64
+        cfg_b.top_k_trigram = 2u64
+        cfg_b.max_vocab_candidates = 2u64
+        cfg_b.max_bigram_entries = 2u64
+        cfg_b.max_trigram_entries = 2u64
+        let _ = generate_file("/in.txt", "/v3-cap-b.bin", cfg_b)?
+        let a_bytes = std.sys.Fs.read("/v3-cap-a.bin")?
+        let b_bytes = std.sys.Fs.read("/v3-cap-b.bin")?
+        assert std.bytes.eq(a_bytes.view_of(), b_bytes.view_of())
+        let decoded = match decode_bytes(a_bytes) {
+            .Some(m) => m,
+            .None => { assert false; return }
+        }
+        assert decoded.classes.class_count == CLASS_COUNT
+    }
+}
+
+test "config validation rejects bad v3 smoothing and class options" {
+    let bad_fmt = test_config("en")
+    bad_fmt.format_version = 4u64
+    assert validate_config(bad_fmt) is .Some(_)
+    let bad_d2 = test_config("en")
+    bad_d2.format_version = 3u64
+    bad_d2.discount_bigram = 0.05
+    assert validate_config(bad_d2) is .Some(_)
+    let bad_d3 = test_config("en")
+    bad_d3.format_version = 3u64
+    bad_d3.discount_trigram = 0.95
+    assert validate_config(bad_d3) is .Some(_)
+    let bad_mu2 = test_config("en")
+    bad_mu2.format_version = 3u64
+    bad_mu2.class_weight_bigram = 1.5
+    assert validate_config(bad_mu2) is .Some(_)
+    let bad_mu3 = test_config("en")
+    bad_mu3.format_version = 3u64
+    bad_mu3.class_weight_trigram = 0.0
+    assert validate_config(bad_mu3) is .Some(_)
+    let bad_mass = test_config("en")
+    bad_mass.format_version = 3u64
+    bad_mass.class_oov_mass = 1.5
+    assert validate_config(bad_mass) is .Some(_)
+    let reserved_v3 = test_config("en")
+    reserved_v3.format_version = 3u64
+    reserved_v3.user_meta.push(("smoothing", "custom"))
+    assert validate_config(reserved_v3) is .Some(_)
+    let ok3 = test_config("en")
+    ok3.format_version = 3u64
+    assert validate_config(ok3) is .None
+}
