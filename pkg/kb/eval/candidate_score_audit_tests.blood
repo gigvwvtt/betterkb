@@ -192,12 +192,12 @@ test "candidate score audit is emitted for both scoring modes and context v2 wit
         assert !v2_lines.contains("превет") && !v2_lines.contains("привет") && !v2_lines.contains("слово")
 
         let neg_cases: Vec<ExtNegativeCase> = []
-        neg_cases.push(ExtNegativeCase { lang: "ru", category: "distractor", word: "слово" })
+        neg_cases.push(ExtNegativeCase { lang: "ru", category: "distractor", word: "дистрактор" })
         let no_existing: Vec<kb.eval.EvalCase> = []
         let neg_report = evaluate_ext_negatives(mut k, "ru", neg_cases, no_existing)
         assert neg_report.score_audit.len() == 1
         let neg_lines = ext_negative_report_lines("ru", neg_report, "abc", 4, 0)
         assert neg_lines.contains("ext_candidate_score_audit lang=ru scope=negative")
-        assert !neg_lines.contains("слово")
+        assert !neg_lines.contains("дистрактор")
     }
 }
