@@ -867,7 +867,7 @@ test "external nextword production pipeline eval is deterministic and bounded" {
 fn ext_test_funnel_signals(outcome: str) -> ExtRowFunnelSignals {
     ExtRowFunnelSignals {
         target_in_dict: true
-        outcome: outcome
+        outcome: outcome.clone()
         generated_production: true
         generated_pool: true
         generated_extended: true

@@ -3335,7 +3335,7 @@ fn ext_row_outcome_name(exact: u64, folded: u64, kept: u64, wrong: u64) -> str {
 fn ext_funnel_signals_empty(outcome: str) -> ExtRowFunnelSignals {
     ExtRowFunnelSignals {
         target_in_dict: false
-        outcome: outcome
+        outcome: outcome.clone()
         generated_production: false
         generated_pool: false
         generated_extended: false
@@ -3353,7 +3353,7 @@ fn ext_funnel_signals_empty(outcome: str) -> ExtRowFunnelSignals {
 fn ext_funnel_signals_from_audit(outcome: str, a: kb.keyboard.AutocorrectGeneratorAudit, final_gate: str) -> ExtRowFunnelSignals {
     ExtRowFunnelSignals {
         target_in_dict: a.in_dict
-        outcome: outcome
+        outcome: outcome.clone()
         generated_production: a.generated_production
         generated_pool: a.generated_pool
         generated_extended: a.generated_extended
