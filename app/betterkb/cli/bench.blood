@@ -68,8 +68,8 @@ fn bench_has_word(pairs: [(str, u64)], word: str) -> bool {
 fn bench_text_dict(lang: kb.lang.Lang) -> kb.dictionary.Dict needs { std.sys.Env, std.sys.Fs } {
     let file = if lang == .Ru { "ru_frequency.txt" } else { "en_frequency.txt" }
     let text = std.sys.Fs.read_text(std.path.join(data_dir(), file)) catch {
-        std.sys.IoError { .. } => "",
-        std.Malformed { .. } => "",
+        std.sys.IoError { .. } => return kb.dictionary.new(lang),
+        std.Malformed { .. } => return kb.dictionary.new(lang),
     }
     if text.is_empty() {
         return kb.dictionary.new(lang)

@@ -24,7 +24,7 @@ priv const WORD_HASH_PRIME: u64 = 1099511628211
 
 @inline
 priv fn word_slot_tag_bits(h: u64) -> u32 {
-    (((h >> WORD_SLOT_TAG_SHIFT) & 0x3Fu64).to_u32()) << 26u32
+    ((h >> WORD_SLOT_TAG_SHIFT).to_u32()) << 26u32
 }
 
 @inline
@@ -48,8 +48,8 @@ priv fn word_slot_is_tomb(s: u32) -> bool {
 }
 
 @inline
-priv fn word_slot_tag_matches(s: u32, h: u64) -> bool {
-    (s & WORD_SLOT_TAG_MASK) == word_slot_tag_bits(h)
+priv fn word_slot_tag_matches(s: u32, want_tag: u32) -> bool {
+    (s & WORD_SLOT_TAG_MASK) == want_tag
 }
 
 @inline
@@ -201,13 +201,14 @@ priv fn word_index_find_vec(ix: WordIndex, d: Dict, key: str) -> i64 {
     }
     let mask = cap - 1
     let h = word_hash(key)
+    let want_tag = word_slot_tag_bits(h)
     let mut_pos = h & mask
     while true {
         let s = ix.slots[mut_pos]
         if word_slot_is_empty(s) {
             return -1
         }
-        if !word_slot_is_tomb(s) && word_slot_tag_matches(s, h) {
+        if !word_slot_is_tomb(s) && word_slot_tag_matches(s, want_tag) {
             let id = word_slot_id(s)
             if entry_key_eq(d, id, key) {
                 return id.to_i64()
@@ -221,6 +222,7 @@ priv fn word_index_find_vec(ix: WordIndex, d: Dict, key: str) -> i64 {
 priv fn word_index_find_slot(ix: WordIndex, d: Dict, key: str, h: u64) -> (u64, i64) {
     let cap = ix.slots.len()
     let mask = cap - 1
+    let want_tag = word_slot_tag_bits(h)
     let mut_pos = h & mask
     let first_tomb: i64 = -1
     while true {
@@ -233,7 +235,7 @@ priv fn word_index_find_slot(ix: WordIndex, d: Dict, key: str, h: u64) -> (u64, 
             if first_tomb < 0 {
                 first_tomb = mut_pos.to_i64()
             }
-        } else if word_slot_tag_matches(s, h) {
+        } else if word_slot_tag_matches(s, want_tag) {
             let id = word_slot_id(s)
             if entry_key_eq(d, id, key) {
                 return (mut_pos, id.to_i64())
@@ -247,6 +249,7 @@ priv fn word_index_find_slot(ix: WordIndex, d: Dict, key: str, h: u64) -> (u64, 
 priv fn word_index_find_slot_id(ix: WordIndex, d: Dict, id: u64, h: u64) -> (u64, i64) {
     let cap = ix.slots.len()
     let mask = cap - 1
+    let want_tag = word_slot_tag_bits(h)
     let mut_pos = h & mask
     let first_tomb: i64 = -1
     let keyb = d.entry_bytes(id)
@@ -260,7 +263,7 @@ priv fn word_index_find_slot_id(ix: WordIndex, d: Dict, id: u64, h: u64) -> (u64
             if first_tomb < 0 {
                 first_tomb = mut_pos.to_i64()
             }
-        } else if word_slot_tag_matches(s, h) {
+        } else if word_slot_tag_matches(s, want_tag) {
             let eid = word_slot_id(s)
             if std.bytes.eq(d.entry_bytes(eid), keyb) {
                 return (mut_pos, eid.to_i64())
@@ -323,6 +326,7 @@ priv fn index_put_load(mut d: Dict, id: u64, h: u64) {
         return
     }
     let mask = cap - 1
+    let want_tag = word_slot_tag_bits(h)
     let mut_pos = h & mask
     while true {
         let s = d.index.slots[mut_pos]
@@ -332,7 +336,7 @@ priv fn index_put_load(mut d: Dict, id: u64, h: u64) {
             d.index.filled += 1
             return
         }
-        if word_slot_tag_matches(s, h) {
+        if word_slot_tag_matches(s, want_tag) {
             let eid = word_slot_id(s)
             if std.bytes.eq(d.entry_bytes(eid), d.entry_bytes(id)) {
                 return
@@ -367,13 +371,14 @@ priv fn index_remove_key(mut d: Dict, key: str) -> bool {
     }
     let mask = cap - 1
     let h = word_hash(key)
+    let want_tag = word_slot_tag_bits(h)
     let mut_pos = h & mask
     while true {
         let s = d.index.slots[mut_pos]
         if word_slot_is_empty(s) {
             return false
         }
-        if !word_slot_is_tomb(s) && word_slot_tag_matches(s, h) {
+        if !word_slot_is_tomb(s) && word_slot_tag_matches(s, want_tag) {
             let id = word_slot_id(s)
             if entry_key_eq(d, id, key) {
                 d.index.slots[mut_pos] = WORD_SLOT_EMPTY | WORD_SLOT_TOMB_ID
