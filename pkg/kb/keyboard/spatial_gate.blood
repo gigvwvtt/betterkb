@@ -24,6 +24,12 @@ pub fn spatial_gate_layout_id(k: Keyboard) -> kb.layout.LayoutId {
 /// Average normalized squared tap-to-key-center distance for `word`.
 /// Returns -1.0 when tap coordinates are absent or do not match the word.
 pub fn word_tap_avg_dist2(id: kb.layout.LayoutId, word: str, xs: [f64], ys: [f64]) -> f64 {
+    word_tap_avg_dist2_bias(id, word, xs, ys, 0.0, 0.0)
+}
+
+/// Average normalized squared distance after removing a user tap-bias offset
+/// from each tap. With (0.0, 0.0) this is identical to `word_tap_avg_dist2`.
+pub fn word_tap_avg_dist2_bias(id: kb.layout.LayoutId, word: str, xs: [f64], ys: [f64], bx: f64, by: f64) -> f64 {
     let n = kb.text.char_count(word)
     if n == 0 || xs.len() != n || ys.len() != n {
         return -1.0
@@ -37,8 +43,8 @@ pub fn word_tap_avg_dist2(id: kb.layout.LayoutId, word: str, xs: [f64], ys: [f64
         match kb.layout.letter_metrics(id, label) {
             .Some(m) => {
                 if m.2 > 0.0 && m.3 > 0.0 {
-                    let dx = (xs[i] - m.0) / m.2
-                    let dy = (ys[i] - m.1) / m.3
+                    let dx = (xs[i] - m.0) / m.2 - bx
+                    let dy = (ys[i] - m.1) / m.3 - by
                     total += dx * dx + dy * dy
                     count += 1
                 }
@@ -64,14 +70,55 @@ pub fn spatial_gate_allows_distance(dist2: f64) -> bool {
     dist2 < SPATIAL_GATE_MAX_AVG_DIST2
 }
 
+pub struct SpatialGateEval {
+    pub active: bool
+    pub samples: u64
+    pub bias_x: f64
+    pub bias_y: f64
+    pub raw_dist2: f64
+    pub dist2: f64
+    pub raw_allowed: bool
+    pub allowed: bool
+}
+
+/// Evaluate the gate with optional per-user bias correction. Raw and
+/// calibrated distances are both retained for bounded debug observability.
+pub fn spatial_gate_eval(k: Keyboard, word: str) -> SpatialGateEval {
+    let samples = k.tap_bias.samples
+    let active = tap_bias_active(k.tap_bias)
+    let off = tap_bias_offsets(k.tap_bias)
+    if !k.spatial_gate_enabled || k.word_tap_x.is_empty() || k.word_tap_y.is_empty() {
+        return SpatialGateEval {
+            active: active
+            samples: samples
+            bias_x: off.0
+            bias_y: off.1
+            raw_dist2: -1.0
+            dist2: -1.0
+            raw_allowed: true
+            allowed: true
+        }
+    }
+    let id = spatial_gate_layout_id(k)
+    let raw = word_tap_avg_dist2(id, word, k.word_tap_x.view_of(), k.word_tap_y.view_of())
+    let dist = if active {
+        word_tap_avg_dist2_bias(id, word, k.word_tap_x.view_of(), k.word_tap_y.view_of(), off.0, off.1)
+    } else {
+        raw
+    }
+    SpatialGateEval {
+        active: active
+        samples: samples
+        bias_x: off.0
+        bias_y: off.1
+        raw_dist2: raw
+        dist2: dist
+        raw_allowed: spatial_gate_allows_distance(raw)
+        allowed: spatial_gate_allows_distance(dist)
+    }
+}
+
 /// True when autocorrect edits are allowed for the current typed word.
 pub fn spatial_gate_allows(k: Keyboard, word: str) -> bool {
-    if !k.spatial_gate_enabled {
-        return true
-    }
-    if k.word_tap_x.is_empty() || k.word_tap_y.is_empty() {
-        return true
-    }
-    let dist2 = word_tap_avg_dist2(spatial_gate_layout_id(k), word, k.word_tap_x.view_of(), k.word_tap_y.view_of())
-    spatial_gate_allows_distance(dist2)
+    spatial_gate_eval(k, word).allowed
 }

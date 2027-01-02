@@ -57,6 +57,8 @@ python3 tools/bench_engine.py ./build/betterkb --repeats 7 \
 | `emoji_search` | поиск эмодзи по `heart`, лимит 20 | 100 |
 | `emoji_load_index` | разбор `emoji_keywords.tsv` | 3 |
 | `dictionary_load_ru`, `dictionary_load_en` | загрузка частотных словарей с отчётом `allocs`, `heap_bytes` и `rss_bytes` | по 1 |
+| `dictionary_text_load_ru`, `dictionary_text_load_en` | загрузка текстового словаря из `*_frequency.txt` в обход companion pack, с отчётом `allocs`, `heap_bytes`, `rss_bytes` и `dict_*` | по 1 |
+| `dictionary_lookup_text_ru`, `dictionary_lookup_text_en` | 517 exact lookup (256 hit, 256 miss, 5 edge) по текстовому словарю | 200 |
 | `dictionary_prefix_ru` | префикс `прив`, лимит 8 | 1000 |
 | `dictionary_fuzzy_candidate` | fuzzy `веером`, радиус 2, лимит сканирования 5000 | 30 |
 | `dictionary_fuzzy_10k`, `dictionary_fuzzy_50k`, `dictionary_fuzzy_full` | fuzzy `пользоватся`, радиус 2, лимит 10k/50k/полный, проверка `пользоваться` | 10 / 5 / 1 |
@@ -423,6 +425,27 @@ RU id-секции: 3,512,192 B в BKD1 -> 1,319,250 B в BKD2; `CODES` оста
 - BKD1 packs, тот же BKD2-capable код: temp run [53248036665](https://github.com/gigvwvtt/betterkb/actions/runs/53248036665), `compare_ref=dev`; оба бинаря читают BKD1 packs. `status=ok`: `swipe_mama` 0.716 -> 0.738 ms (+3.0%), `swipe_papa` 0.595 -> 0.640 ms (+7.5%), `swipe_rabota` -6.1%, `swipe_privet` -7.3%. Значит изменения candidate scan в `swipe/{shape,matcher}.blood` не являются причиной.
 - BKD2 с raw `u8` `CODES` и теми же compressed id columns: temp run [53248611090](https://github.com/gigvwvtt/betterkb/actions/runs/53248611090). `status=ok`: `swipe_mama` 0.511 -> 0.641 ms (+25.4%), `swipe_papa` 0.397 -> 0.547 ms (+37.9%), `swipe_rabota` -1.6%, `swipe_privet` +4.8%. Пакеты: RU 13,514,831 B, EN 7,631,728 B, то есть на 490,906 B и 269,496 B больше 6-bit варианта, но всё ещё на 2,192,942 B / 1,265,429 B меньше BKD1.
 - Вывод: основной регресс давал per-candidate decode 6-bit `CODES` (около +40-60 п.п. к дельте), compressed id columns и pack metadata дают остаточные +22%/+36% к текстовому fallback на коротких свайпах при абсолютной разнице около 0.11-0.14 ms; на BKD1 packs тот же код укладывается в +3-7.5%. Публичные паки переведены на BKD2 с raw `u8` `CODES`; 6-bit режим сохранён явными флагами генератора (`--codes auto|6bit`) для случаев, где важнее размер. Один промежуточный прогон на `d46deda` дал пограничный `swipe_papa` +51.6% (0.281 -> 0.425 ms); после оптимизации переиспользования direct `u8` code span для принятых кандидатов финальный прогон выше имеет 0 срабатываний, но остаточная чувствительность коротких свайпов к runner noise сохраняется.
+
+## Compact 32-bit word index slots (engine bench)
+
+Замер `Bench` run [53270271123](https://github.com/gigvwvtt/betterkb/actions/runs/53270271123) на ветке `t3/phf-exact-lookup-experiment` (head `bdd7a64`) с `suite=engine`, `repeats=7`, `warmup=1`, `compare_ref=a73c374` в одном job. `trend.json` имеет `status=ok`, 0 срабатываний порога. Текстовый fallback `WordIndex` хранит 32-битный слот (26 бит `entry_id + 1`, 6 бит hash tag) вместо 64-битного; публичные BKD2 паки и их hash-секции (6 байт/слот, 1,572,864 B на 262,144 слота) не меняются.
+
+| Сценарий | baseline median | ветка median | delta |
+|---|---:|---:|---:|
+| `engine.dictionary_text_load_ru` | 52.44782 ms | 51.35313 ms | -2.1% |
+| `engine.dictionary_text_load_en` | 24.67149 ms | 23.63634 ms | -4.2% |
+| `engine.dictionary_lookup_text_ru` | 0.03105 ms | 0.03033 ms | -2.3% |
+| `engine.dictionary_lookup_text_en` | 0.00696 ms | 0.00738 ms | +6.0% |
+| `engine.dictionary_load_ru` (pack) | 10.57422 ms | 10.80398 ms | +2.2% |
+| `engine.dictionary_load_en` (pack) | 5.47856 ms | 5.48792 ms | +0.2% |
+
+| Метрика | RU baseline | RU ветка | EN baseline | EN ветка |
+|---|---:|---:|---:|---:|
+| `dict_index_bytes` | 2,097,152 | 1,048,576 | 2,097,152 | 1,048,576 |
+| `dict_total_bytes` | 19,111,197 | 18,062,621 | 11,930,260 | 10,881,684 |
+| process `heap_bytes` | 24,197,958 | 23,149,382 | 13,886,192 | 12,837,616 |
+
+Разница lookup EN (+0.00042 ms на 517 lookup в итерации, около 0.8 нс на lookup) ниже in-process floor 0.02 ms и меньше runner-разброса неизменных pack-load сценариев между повторными запусками (0.2-10%); `dictionary_text_load` память и `dict_index_bytes` стабильны во всех запусках. Публичные паки и их 1.57 MB hash-секции не изменялись; уменьшение pack hash требует нового формата пака и пересборки public data.
 
 ## Исторические заметки
 

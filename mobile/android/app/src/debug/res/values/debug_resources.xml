@@ -43,6 +43,7 @@
     <string name="debug_ui_action_clear_clips">Clear clips</string>
     <string name="debug_ui_action_panel_clipboard">Clipboard panel</string>
     <string name="debug_ui_action_panel_emoji">Emoji panel</string>
+    <string name="debug_ui_action_panel_editor">Editor panel</string>
     <string name="debug_ui_action_panel_letters">Letters</string>
     <string name="debug_ui_action_quick_actions">Quick actions</string>
     <string name="debug_ui_action_popover">Popover</string>
@@ -86,6 +87,7 @@
     <item name="debug_action_clear_clips" type="id" />
     <item name="debug_action_panel_clipboard" type="id" />
     <item name="debug_action_panel_emoji" type="id" />
+    <item name="debug_action_panel_editor" type="id" />
     <item name="debug_action_panel_letters" type="id" />
     <item name="debug_action_quick_actions" type="id" />
     <item name="debug_action_popover" type="id" />

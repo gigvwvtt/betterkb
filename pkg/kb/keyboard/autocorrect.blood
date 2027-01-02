@@ -399,6 +399,47 @@ fn log_deep_search(mut k: Keyboard, typed: str, shallow_word: str, shallow_edits
     }
 }
 
+struct StageTrace {
+    tier1_hits: u64
+    tier1_gate: str
+    deep_attempted: bool
+    deep_hits: u64
+    deep_gate: str
+    split_attempted: bool
+    split_hits: u64
+    split_gate: str
+    neighbor_attempted: bool
+    neighbor_hits: u64
+    neighbor_gate: str
+    tier2_attempted: bool
+    tier2_hits: u64
+    tier2_gate: str
+}
+
+fn log_stage_trace(mut k: Keyboard, trace: StageTrace) {
+    if !kb.logging.Log.wants(k.log, .Debug) {
+        return
+    }
+    let fields = [
+        kb.logging.text("lang", k.lang.code()),
+        kb.logging.uint("tier1_hits", trace.tier1_hits),
+        kb.logging.text("tier1_gate", trace.tier1_gate),
+        kb.logging.flag("deep_attempted", trace.deep_attempted),
+        kb.logging.uint("deep_hits", trace.deep_hits),
+        kb.logging.text("deep_gate", trace.deep_gate),
+        kb.logging.flag("split_attempted", trace.split_attempted),
+        kb.logging.uint("split_hits", trace.split_hits),
+        kb.logging.text("split_gate", trace.split_gate),
+        kb.logging.flag("neighbor_attempted", trace.neighbor_attempted),
+        kb.logging.uint("neighbor_hits", trace.neighbor_hits),
+        kb.logging.text("neighbor_gate", trace.neighbor_gate),
+        kb.logging.flag("tier2_attempted", trace.tier2_attempted),
+        kb.logging.uint("tier2_hits", trace.tier2_hits),
+        kb.logging.text("tier2_gate", trace.tier2_gate),
+    ]
+    let _ = kb.logging.Log.emit(mut k.log, .Debug, "autocorrect", "availability", fields);
+}
+
 fn log_context_resolution(mut k: Keyboard, typed: str, original: str, cand: str, accepted_count: u64) {
     if !kb.logging.Log.wants(k.log, .Debug) {
         return
@@ -631,6 +672,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
     }
     let typed = typed_word(k, lc)
     let tier1 = autocorrect_tier1(mut k, lc)
+    let tier1_hits = tier1.len()
     let p1 = pick_correction(mut k, typed, lc, tier1, false, log_on, context_before, .Confidence)
     let mut_best: Option<CandidateWord> = p1.best
     let mut_reason = p1.last_reason
@@ -641,6 +683,19 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
     let mut_context_resolved = p1.context_resolved
     let mut_maxd = maxd1
     let mut_gate = "fuzzy"
+    let tier1_gate = keep_reason_name(p1.last_reason)
+    let deep_attempted = false
+    let deep_hits: u64 = 0
+    let deep_gate = ""
+    let split_attempted = false
+    let split_hits: u64 = 0
+    let split_gate = ""
+    let neighbor_attempted = false
+    let neighbor_hits: u64 = 0
+    let neighbor_gate = ""
+    let tier2_attempted = false
+    let tier2_hits: u64 = 0
+    let tier2_gate = ""
     let shallow_word = match mut_best {
         .Some(b) => b.word.clone(),
         .None => "",
@@ -650,10 +705,13 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
         .None => 0,
     }
     if shallow_edits >= 2 {
+        deep_attempted = true
         let deep_enabled = autocorrect_feature_enabled(k.tuning.features, .DeepScan)
         if deep_enabled {
             let deep = autocorrect_tier1_deep(mut k, lc)
+            deep_hits = deep.len()
             let pd = pick_correction(mut k, typed, lc, deep, false, log_on, context_before, .Proximity)
+            deep_gate = keep_reason_name(pd.last_reason)
             let deep_accepted = pd.best is .Some(_)
             if deep_accepted {
                 mut_best = pd.best
@@ -670,13 +728,16 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
             }
             log_deep_search(mut k, word, shallow_word, shallow_edits, deep_word, deep_accepted, true)
         } else {
+            deep_gate = "feature_disabled"
             log_deep_search(mut k, word, shallow_word, shallow_edits, "", false, false)
         }
     }
     if mut_best is .None && k.lang == .Ru && wlen >= AUTOCORRECT_MULTIWORD_MIN_LEN {
+        split_attempted = true
         let splits = autocorrect_split_candidates(k, lc)
-        let split_hits = splits.len()
+        split_hits = splits.len()
         let ps = pick_correction(mut k, typed, lc, splits, false, log_on, context_before, .Confidence)
+        split_gate = keep_reason_name(ps.last_reason)
         let split_accepted = ps.best is .Some(_)
         let split_last_word = ps.last_word.clone()
         let split_reason = if split_accepted {
@@ -714,9 +775,11 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
         log_split_search(mut k, word, split_hits, split_word, split_accepted, split_reason)
     }
     if mut_best is .None && kb.text.char_count(lc) >= AUTOCORRECT_NEIGHBOR_MIN_LEN {
+        neighbor_attempted = true
         let neighbors = autocorrect_neighbor_candidates(mut k, lc)
-        let neighbor_hits = neighbors.len()
+        neighbor_hits = neighbors.len()
         let pn = pick_correction(mut k, typed, lc, neighbors, false, log_on, context_before, .Confidence)
+        neighbor_gate = keep_reason_name(pn.last_reason)
         let neighbor_accepted = pn.best is .Some(_)
         let neighbor_last_word = pn.last_word.clone()
         let neighbor_reason = if neighbor_accepted {
@@ -754,8 +817,11 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
         log_neighbor_search(mut k, word, neighbor_hits, neighbor_word, neighbor_accepted, neighbor_reason)
     }
     if mut_best is .None && wlen >= AUTOCORRECT_WIDE_MIN_LEN {
+        tier2_attempted = true
         let tier2 = autocorrect_tier2(mut k, lc)
+        tier2_hits = tier2.len()
         let p2 = pick_correction(mut k, typed, lc, tier2, false, log_on, context_before, .Confidence)
+        tier2_gate = keep_reason_name(p2.last_reason)
         mut_best = p2.best
         mut_reason = p2.last_reason
         mut_word = p2.last_word
@@ -768,6 +834,22 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
             mut_gate = "fuzzy"
         }
     }
+    log_stage_trace(mut k, StageTrace {
+        tier1_hits: tier1_hits
+        tier1_gate: tier1_gate
+        deep_attempted: deep_attempted
+        deep_hits: deep_hits
+        deep_gate: deep_gate
+        split_attempted: split_attempted
+        split_hits: split_hits
+        split_gate: split_gate
+        neighbor_attempted: neighbor_attempted
+        neighbor_hits: neighbor_hits
+        neighbor_gate: neighbor_gate
+        tier2_attempted: tier2_attempted
+        tier2_hits: tier2_hits
+        tier2_gate: tier2_gate
+    })
     match mut_best {
         .Some(best) => {
             if morph.protected && !morphology_allows_correction(k, lc, best.lc, morph) {
@@ -830,6 +912,38 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
     }
 }
 
+fn log_tap_bias_gate(mut k: Keyboard, typed: str, gate: SpatialGateEval) {
+    if !gate.active {
+        return
+    }
+    let saved = !gate.raw_allowed && gate.allowed
+    let blocked = gate.raw_allowed && !gate.allowed
+    kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.tap_bias_gate")
+    if saved {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.tap_bias_gate.saved")
+    }
+    if blocked {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.tap_bias_gate.blocked")
+    }
+    if !kb.logging.Log.wants(k.log, .Debug) {
+        return
+    }
+    log_event(mut k, .Debug, "autocorrect", "tap_bias_gate", [
+        kb.logging.text("gate", "spatial_gate"),
+        kb.logging.text("typed", typed),
+        kb.logging.uint("samples", gate.samples),
+        kb.logging.float("bias_x", gate.bias_x),
+        kb.logging.float("bias_y", gate.bias_y),
+        kb.logging.float("raw_dist2", gate.raw_dist2),
+        kb.logging.float("dist2", gate.dist2),
+        kb.logging.flag("raw_allowed", gate.raw_allowed),
+        kb.logging.flag("allowed", gate.allowed),
+        kb.logging.flag("saved", saved),
+        kb.logging.flag("blocked", blocked),
+        kb.logging.text("lang", k.lang.code()),
+    ])
+}
+
 fn commit_word(mut k: Keyboard, start: u64, end: u64, move word: str) -> bool {
     let lc = kb.text.lower(word)
     let shape = word_shape_guard(word)
@@ -863,7 +977,9 @@ fn commit_word(mut k: Keyboard, start: u64, end: u64, move word: str) -> bool {
         log_autocorrect(mut k, word, false, 0, 0, "", 0, 0, false, "url_or_path")
         return false
     }
-    if !spatial_gate_allows(k, word) {
+    let gate = spatial_gate_eval(k, word)
+    log_tap_bias_gate(mut k, word, gate)
+    if !gate.allowed {
         log_autocorrect(mut k, word, false, 0, autocorrect_max_dist(wlen), "", 0, 0, false, "spatial_gate")
         return false
     }

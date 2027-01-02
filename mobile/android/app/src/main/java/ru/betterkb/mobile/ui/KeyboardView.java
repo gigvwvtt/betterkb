@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
+import android.os.SystemClock;
 import android.util.AttributeSet;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
@@ -18,6 +19,7 @@ import ru.betterkb.mobile.input.EditorInfoSnapshot;
 import ru.betterkb.mobile.input.EnterKeyAction;
 import ru.betterkb.mobile.input.FlickGesture;
 import ru.betterkb.mobile.panels.ClipboardPanel;
+import ru.betterkb.mobile.panels.EditorPanel;
 import ru.betterkb.mobile.panels.EmojiPanel;
 import ru.betterkb.mobile.panels.PanelHost;
 import ru.betterkb.mobile.panels.PanelMode;
@@ -41,7 +43,6 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
     public interface Listener {
         void onTextChanged(String text);
         default void onOpenSettings() {}
-        default void onOpenEditor() {}
         default void onOpenLauncher() {}
         default void onOpenThemes() {}
         default void onThemeChanged(Engine.Theme theme) {}
@@ -72,9 +73,12 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
     private final KeyboardRenderer renderer;
     private final EmojiPanel emojiPanel;
     private final ClipboardPanel clipboardPanel;
+    private final EditorPanel editorPanel;
     private final SnippetsPanel snippetsPanel;
     private final ThemePickerPanel themePickerPanel;
     private final QuickActionsPanel quickActions;
+    private final StripTransition stripTransition = new StripTransition();
+    private Runnable stripAnimTick;
     private PanelMode panelMode = PanelMode.LETTERS;
     private final int touchSlop;
 
@@ -124,11 +128,23 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
         keyPainter = new KeyPainter(kit);
         emojiPanel = new EmojiPanel(this);
         clipboardPanel = new ClipboardPanel(this);
+        editorPanel = new EditorPanel(this);
         snippetsPanel = new SnippetsPanel(this);
         themePickerPanel = new ThemePickerPanel(this);
         quickActions = new QuickActionsPanel(this);
         toolbarH = 0f;
         stripH = 30f * kit.density;
+        stripAnimTick = () -> {
+            long now = SystemClock.uptimeMillis();
+            boolean layoutChanged = stripTransition.update(now);
+            if (layoutChanged) requestLayout();
+            invalidate();
+            if (stripTransition.animating(now)) {
+                removeCallbacks(stripAnimTick);
+                postDelayed(stripAnimTick, Math.max(1L, stripTransition.remainingMs(now)));
+                postInvalidateOnAnimation();
+            }
+        };
         touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
         setFocusable(false);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
@@ -333,7 +349,7 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
             candidatesListener = () -> {
                 if (!isReady()) return;
                 updateAccessibilitySummary();
-                invalidate();
+                refreshStripTransition();
             };
             engine.addOnCandidatesRefreshed(candidatesListener);
             SharedPreferences prefs = getContext().getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE);
@@ -379,6 +395,7 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
             loadQuickActions();
             lastText = engine.text();
             lastLayoutKey = engine.layoutKey();
+            refreshStripTransition();
             requestLayout();
             invalidate();
             notifyOneHandedChanged();
@@ -409,7 +426,40 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
 
     @Override
     public float stripHeight() {
-        return stripH;
+        return stripTransition.layoutVisible() ? stripH : 0f;
+    }
+
+    float stripAlpha() {
+        return stripTransition.alpha(SystemClock.uptimeMillis());
+    }
+
+    float stripSlideOffset() {
+        long now = SystemClock.uptimeMillis();
+        return stripTransition.slideOffsetPx(now, kit.density);
+    }
+
+    void onFeedbackEnded() {
+        refreshStripTransition();
+    }
+
+    private boolean stripTargetVisible() {
+        if (!isReady()) return false;
+        boolean hasCandidates = !engine.text().isEmpty() && !engine.candidates().isEmpty();
+        return CandidateStripVisibility.shouldShow(panelMode, hasCandidates,
+                engine.hasContextFix(), renderer.hasVisibleFeedback(SystemClock.uptimeMillis()),
+                emojiPanel.searchAvailable());
+    }
+
+    void refreshStripTransition() {
+        long now = SystemClock.uptimeMillis();
+        boolean layoutChanged = stripTransition.setTarget(stripTargetVisible(), now);
+        removeCallbacks(stripAnimTick);
+        if (stripTransition.animating(now)) {
+            postDelayed(stripAnimTick, Math.max(1L, stripTransition.remainingMs(now)));
+            postInvalidateOnAnimation();
+        }
+        if (layoutChanged) requestLayout();
+        invalidate();
     }
 
     @Override
@@ -450,6 +500,10 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
     @Override
     public ClipboardPanel clipboardPanel() {
         return clipboardPanel;
+    }
+
+    public EditorPanel editorPanel() {
+        return editorPanel;
     }
 
     @Override
@@ -590,6 +644,7 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
         emojiPanel.onReloadFromState();
         lastText = engine.text();
         lastLayoutKey = engine.layoutKey();
+        refreshStripTransition();
         requestLayout();
         invalidate();
         notifyOneHandedChanged();
@@ -609,6 +664,8 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
         starting = false;
         router.cancelAllPending();
         dismissPopover();
+        removeCallbacks(stripAnimTick);
+        stripTransition.reset();
         if (engine != null && candidatesListener != null) {
             engine.removeOnCandidatesRefreshed(candidatesListener);
         }
@@ -652,7 +709,7 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
         }
         engine.setText(v);
         lastText = engine.text();
-        invalidate();
+        refreshStripTransition();
     }
 
     public void setLanguage(String code) {
@@ -671,7 +728,7 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
                 DebugMetrics.increment("state.language.change");
                 DebugLog.i("betterkb.state", "ev=language.change from=" + old + " to=" + code);
             }
-            invalidate();
+            refreshStripTransition();
         }
     }
 
@@ -883,7 +940,7 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
             if (listener != null) listener.onTextChanged(now);
         }
         updateAccessibilitySummary();
-        invalidate();
+        refreshStripTransition();
         long ms = elapsedMs(t0);
         if (DebugLog.isEnabled() && ms >= 4) logPerf("afterChange " + ms + "ms");
     }
@@ -960,7 +1017,7 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
     }
 
     public float bottomRowTop() {
-        return stripH + keyTopOffset() + (420f - 56f) * yScale();
+        return stripHeight() + keyTopOffset() + (420f - 56f) * yScale();
     }
 
     public boolean slideModifiersOn() {
@@ -975,10 +1032,10 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
         float h;
         if (isReady() && engine.layout().width > 0f) {
             h = KeyboardGeometry.keyboardHeight(
-                    stripH, engine.layout().height, contentWidthFor(w), sizeScale, bottomInset)
+                    stripHeight(), engine.layout().height, contentWidthFor(w), sizeScale, bottomInset)
                     + (isEmojiSearchRowMode() ? emojiRibbonHeight() : 0f);
         } else {
-            h = stripH + 190f * kit.density * sizeScale + bottomInset;
+            h = stripHeight() + 190f * kit.density * sizeScale + bottomInset;
         }
         int heightMode = MeasureSpec.getMode(heightMeasureSpec);
         int measuredH;
@@ -1010,7 +1067,7 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
     }
 
     public float toLayoutY(float px) {
-        return KeyboardGeometry.toLayoutY(px, stripH + keyTopOffset(), contentWidth(), sizeScale);
+        return KeyboardGeometry.toLayoutY(px, stripHeight() + keyTopOffset(), contentWidth(), sizeScale);
     }
 
     public float verticalFlickThreshold(Engine.Key key, float minDp) {
@@ -1025,6 +1082,9 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
     @Override
     protected void onDraw(Canvas canvas) {
         renderer.draw(canvas);
+        if (stripTransition.animating(SystemClock.uptimeMillis())) {
+            postInvalidateOnAnimation();
+        }
     }
 
     public void openAction(String action) {
@@ -1036,7 +1096,7 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
         switch (action) {
             case "emoji": toggleEmojiPanel(); break;
             case "clipboard": setPanelMode(PanelMode.CLIPBOARD); break;
-            case "editor": setPanelMode(PanelMode.LETTERS); listener.onOpenEditor(); break;
+            case "editor": setPanelMode(PanelMode.EDITOR); break;
             case "launcher": setPanelMode(PanelMode.LETTERS); listener.onOpenLauncher(); break;
             case "themes": setPanelMode(PanelMode.THEMES); break;
             case "snippets": setPanelMode(PanelMode.SNIPPETS); break;
@@ -1048,6 +1108,7 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
     @Override
     public void showFeedback(String text) {
         renderer.showFeedback(text);
+        refreshStripTransition();
     }
 
 
@@ -1082,6 +1143,7 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
         panelMode = mode;
         emojiPanel.onModeChanged();
         clipboardPanel.onModeChanged();
+        editorPanel.onModeChanged();
         snippetsPanel.onModeChanged();
         themePickerPanel.onModeChanged();
         if (DebugLog.isEnabled() && old != mode) {
@@ -1091,7 +1153,7 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
                     + " to=" + name);
         }
         if (wasRow != isEmojiSearchRowMode()) requestLayout();
-        invalidate();
+        refreshStripTransition();
     }
 
     public void toggleEmojiPanel() {
@@ -1106,6 +1168,7 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        removeCallbacks(stripAnimTick);
         router.cancelAllPending();
         dismissPopover();
     }

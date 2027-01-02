@@ -139,9 +139,10 @@ Java-слой (mobile/android/app/src/main/java/ru/betterkb/mobile):
   input/           FlickGesture, TwoFingerGesture, TwoFingerTracker, PunctuationCycle,
                    Accents, SwipeTrace, ImeTextMirror, ClipboardWatcher
   panels/          EmojiPanel, EmojiQuery, EmojiPanelRenderer, ClipboardPanel,
-                   ClipboardPanelState, SnippetsPanel, SnippetsModel,
-                   ThemePickerPanel, QuickActionsPanel, EmojiCatalog, PanelHost,
-                   PanelMode, PanelColors, PanelTouchState
+                   ClipboardPanelState, EditorPanel, EditorPanelLayout,
+                   SnippetsPanel, SnippetsModel, ThemePickerPanel,
+                   QuickActionsPanel, QuickActionsLayout, EmojiCatalog,
+                   PanelHost, PanelMode, PanelColors, PanelTouchState
   logging/         DebugLog, DebugLogConfig, LogSink, LogcatSink,
                    DebugLogFileSink, LogFormatter, LogEvent, LogLevel,
                    DebugMetrics, DebugLogExportCopier, DebugLogExport
@@ -151,11 +152,12 @@ Java-слой (mobile/android/app/src/main/java/ru/betterkb/mobile):
                    appearance/sound/language/gestures/dictionary/quick/info/developer
   theme/           ThemeRoles, ThemeResolver, ThemePickerModel, ThemeCycle
   ui/              KeyboardView, KeyboardRenderer, KeyboardTouchRouter,
-                   KeyboardCanvas, KeyPainter, CandidateStrip, KeyboardFeedback,
+                   KeyboardCanvas, KeyPainter, CandidateStrip,
+                   CandidateStripVisibility, StripTransition, KeyboardFeedback,
                    KeyboardAccessibility, KeyboardGeometry, KeyboardSize,
                    TapRules, HoldPanelLayout, SlideModifier, SideDeleteGesture,
                    EdgeToEdge, ImeWindowChrome, UiDialogs и диалоги (темы,
-                   эмодзи, буфер, редактор, лаунчер, попап кандидатов, словарь)
+                   эмодзи, буфер, лаунчер, попап кандидатов, словарь)
 ```
 
 ABI (`app/betterkb-mobile`) экспортирует `bkb_open`, `bkb_close`, `bkb_state`,

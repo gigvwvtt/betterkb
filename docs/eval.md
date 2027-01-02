@@ -23,12 +23,13 @@ touch or swipe corpus is copied into the repository.
 | `heldout_corpus.blood` | Dictionary rank-band held-out targets, deterministic synthetic mutations and OOV negatives. Also reads the held-out swipe replay manifest `pkg/kb/eval/fixtures/replay_traces.tsv`. |
 | `swipe_corpus.blood`, `swipe_scorecard.blood` | Synthesized swipe traces from the layouts and dictionary words, with top-1, top-3, rank-miss and beam-miss counts. |
 | `spatial_noise_eval.blood`, `noise_sweep.blood` | Deterministic touch noise at 0, 0.13, 0.22, 0.31 and 0.60 key spacing. Measures autocorrect accuracy, protected-input preservation, false corrections and candidate prefix presence. |
+| `tap_bias_eval.blood` | Deterministic per-user tap-bias experiment: authored training words with a rotating 0.13 noise pattern and fixed `(0.25, 0.0)` bias train the bounded aggregate; tap sweeps at 0.31/0.55/0.60 compare raw (bias-inactive) and calibrated (bias-subtracted) spatial gate decisions on curated and `data/public` held-out cases. |
 | `nextword_eval.blood` | Learned next-word ranking over authored RU/EN pairs. |
 | `production_nextword_eval.blood` | Production next-word pipeline evaluation through `kb.keyboard.refresh_candidates` (legacy candidates, Q6 union, fused ranking, display restoration): top-1/top-3 accuracy, wider coverage, MRR, non-empty rate, OOV-context rate, generic fallback rate, odd-low-frequency top-1 rate, user-top rate, source mix, and authored personalization replay before/after adaptation and rollback. The odd-low metric counts model-only rare/fallback top-1 without explicit user, learned or n-gram evidence. Output uses stable `prod_nextword_eval` and `prod_personalization_eval key=value` lines. |
 | `q6_eval.blood` | Q6 context-model next-word evaluation over authored probes or a held-out corpus: top-1, top-5, coverage, MRR, in-vocabulary rate and next-token perplexity. Output uses stable `q6_eval key=value` lines. |
 | `q6_display_eval.blood` | Authored synthetic display-side Russian `е`/`ё` restoration cases for Q6 surface output: restored (`еще` -> `ещё`), ambiguous minimal pairs (`все`/`всё`, `берет`/`берёт`, `все-таки`/`всё-таки`) and negative exact/already-`ё`/missing cases. Output uses stable `q6_display_eval key=value` counts; canonical Q6 metrics stay unchanged. |
 | `unified_scorecard.blood` | Shared rows, text report and `betterkb.eval.unified.v1` JSON. Rates come from the same helpers for both renderers. |
-| `external_eval.blood` | Report-only external evaluation over frozen RuSpellGold word pairs and Tatoeba held-out sentences: parsers with skip-reason counts, fixture bytes/SHA-256, deterministic bootstrap confidence intervals (1,000 replicates, fixed seed `20270102`), per-group typo breakdowns, Q6 corpus metrics and production next-word pipeline metrics. Output uses stable `ext_typo_eval` and `ext_nextword_eval key=value` lines. |
+| `external_eval.blood` | Report-only external evaluation over frozen RuSpellGold word pairs and Tatoeba held-out sentences: parsers with skip-reason counts, fixture bytes/SHA-256, deterministic bootstrap confidence intervals (1,000 replicates, fixed seed `20270102`), per-group typo breakdowns, counts-only kept-row gate and candidate-stage attribution, Q6 corpus metrics and production next-word pipeline metrics. Output uses stable `ext_typo_eval`, `ext_typo_gate_eval`, `ext_typo_stage_eval` and `ext_nextword_eval key=value` lines. |
 | `timing.blood` | In-process `kb.keyboard.load` and `load_lazy` samples. The first full load is the cold sample and later loads are warm-cache medians. These are load approximations, not keyboard-show or device timings. |
 | `golden.blood`, `golden_snapshots.blood` | Builders for autocorrect, candidates, swipe, next-word and spatial-gate snapshots, plus read-only check and explicit update helpers. |
 
@@ -69,8 +70,12 @@ only from a built CLI with an intentional command and review the diff:
 ```
 
 `eval report` loads the active data directory and prints RU/EN rows for
-autocorrect, swipe, spatial-gate noise levels, candidate prefixes and learned
-next-word ranking. `eval report --json` prints the same rows as JSON.
+autocorrect, swipe, spatial-gate noise levels, tap-bias raw/calibrated
+sweeps, candidate prefixes and learned next-word ranking. The tap-bias rows
+form `tap_bias_raw_<label>` and `tap_bias_cal_<label>` pairs at labels
+`0.31`, `0.55` and `0.60`, using fresh non-incognito keyboards trained by
+`train_tap_bias_eval` and frozen during evaluation. `eval report --json`
+prints the same rows as JSON.
 
 `eval q6` loads one BKLM v1, v2 or v3 model and prints stable `q6_eval key=value` lines.
 Without `--corpus`, it evaluates the authored RU/EN probes through the model
@@ -117,9 +122,17 @@ groups and sentences for next-word metrics. Typo groups are `all`,
 `kind:spelling`, `kind:yo` and `domain:<name>`; next-word emits `mode=q6_corpus`
 (top-1/top-3/top-5, coverage, MRR, in-vocab/OOV, perplexity) and
 `mode=production_pipeline` (top-1/top-3, coverage, MRR, non-empty,
-OOV-context, generic fallback, odd-low, source mix). The suite is
-report-only: tests assert runner success, determinism, parser counts and
-metric bounds, not a quality floor.
+OOV-context, generic fallback, odd-low, source mix).
+
+Kept typo rows also report counts-only attribution for groups `all`,
+`kind:spelling` and `kind:yo`. `ext_typo_gate_eval` lines carry the final
+`gate` and `count` per kept row; `ext_typo_stage_eval` lines carry the
+candidate search `stage` (`tier1`, `deep`, `split`, `neighbor`, `tier2`),
+presence `state` (`present`/`absent`) and stage `gate` with a `count`.
+The eval temporarily enables the bounded debug log to read these stable gate
+fields and drains it per case; no word, candidate or sentence text is emitted.
+The suite is report-only: tests assert runner success, determinism, parser
+counts and metric bounds, not a quality floor.
 
 Rerun locally from the repository root after building the CLI:
 
@@ -172,6 +185,47 @@ The run used the staged public profile with `data/open_morphology/`; the
 correction, and none of the 122 `yo` pairs were changed to the exact `ё`
 spelling in this baseline. No metric gates CI.
 
+### Report-only gate attribution baseline
+
+The kept-row gate attribution snapshot comes from CI run
+[`53271139864`](https://github.com/gigvwvtt/betterkb/actions/runs/53271139864)
+on `2027-01-02`, commit `c976aa0` (check job `164971810631`). It uses the same
+staged public CLI data and produces the same typo totals as the baseline above.
+
+| Kept gate | `all` (269) | `kind:spelling` (153) | `kind:yo` (116) |
+|---|---:|---:|---:|
+| `cost_limit` | 21 | 18 | 3 |
+| `distant_edits` | 14 | 12 | 2 |
+| `known_common` | 82 | 7 | 75 |
+| `known_weak_kept` | 1 | 0 | 1 |
+| `length_diff` | 20 | 19 | 1 |
+| `morph_known_keep` | 3 | 1 | 2 |
+| `morphology_guard` | 45 | 41 | 4 |
+| `multiword_guard` | 1 | 1 | 0 |
+| `no_candidate` | 57 | 32 | 25 |
+| `phrase_guard` | 2 | 1 | 1 |
+| `proper_like_oov` | 1 | 1 | 0 |
+| `rank_gate` | 14 | 13 | 1 |
+| `rival_margin` | 6 | 6 | 0 |
+| `short_length_edit` | 2 | 1 | 1 |
+
+The `kind:spelling` kept stage rows sum to 134 of 153 because 19 rows stop at
+the early known-common or morphology guard before candidate search:
+
+| Stage | `absent` | `present` (top stage gates) |
+|---|---:|---|
+| `tier1` | 74 | 60 (`distant_edits` 40, `rank_gate` 8, `rival_margin` 6, `length_diff` 2, one each for `multiword_guard`, `prefix_guard`, `proper_like_oov`, `short_length_edit`) |
+| `deep` | 0 | 2 (`distant_edits` 1, `rank_gate` 1) |
+| `split` | 91 | 11 (`phrase_guard` 10, `rank_gate` 1) |
+| `neighbor` | 83 | 21 (`rank_gate` 18, `no_candidate` 1, `proper_like_oov` 1, `rival_margin` 1) |
+| `tier2` | 23 | 53 (`length_diff` 22, `cost_limit` 19, `rank_gate` 7, `distant_edits` 3, `multiword_guard` 1, `rival_margin` 1) |
+
+Of the 153 kept spelling rows, 46 stop on morphology, known-morphology,
+proper-like, short-length, phrase or multiword guards, 62 on the pre-calibration
+length, cost, rank or distant-edit filters, 7 on `known_common`, 32 on
+`no_candidate`, and 6 on `rival_margin`. These are report-only counts, not a
+quality floor, and no production default changes with this measurement.
+
 ## Benchmarks
 
 Benchmark scripts use only the Python standard library and need a built CLI,
@@ -214,9 +268,11 @@ third-party corpus data for normal PR checks.
   check job.
 - Public data guard: `check-public-assets --verify` prints `[FAIL]` lines and a
   final `SUMMARY: check_public_assets ...` line.
-- External eval: `eval external` prints `ext_typo_eval` and `ext_nextword_eval`
-  lines with fixture bytes/SHA-256, input/skip counters, metric counts/rates and
-  bootstrap CI fields; CI writes them to the job summary and `external-eval.log`.
+- External eval: `eval external` prints `ext_typo_eval`, `ext_typo_gate_eval`,
+  `ext_typo_stage_eval` and `ext_nextword_eval` lines with fixture bytes/SHA-256,
+  input/skip counters, metric counts/rates, bootstrap CI fields and counts-only
+  kept-row gate attribution; CI writes them to the job summary and
+  `external-eval.log`.
 - APK asset check: the `android` job prints required and forbidden asset lines
   and ends with `SUMMARY: apk_public_assets status=PASS` or `FAIL`.
 - Context model diagnostics: debug logs use `src=context_lm` with events

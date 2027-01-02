@@ -1,0 +1,145 @@
+namespace kb.keyboard
+
+// Per-user tap-bias evidence for the spatial touch-noise gate.
+//
+// The estimator stores only an aggregate sum and count of normalized tap
+// offsets relative to the key centers that produced the letters. It never
+// stores typed words, tap coordinates or per-key identity. Evidence is
+// bounded by sample count and magnitude and is ignored in incognito or
+// non-learning fields. The gate threshold itself stays unchanged: bias
+// calibration only removes a stable per-user offset before measuring tap
+// scatter, so unbiased taps keep the exact old decision.
+
+pub const TAP_BIAS_MIN_SAMPLES: u64 = 24
+pub const TAP_BIAS_MAX_SAMPLES: u64 = 512
+pub const TAP_BIAS_MAX_MAG: f64 = 0.45
+pub const TAP_BIAS_MAX_OBSERVED: f64 = 1.0
+
+@derive(Copy)
+pub struct TapBiasState {
+    pub samples: u64
+    pub sum_dx: f64
+    pub sum_dy: f64
+}
+
+pub fn new_tap_bias() -> TapBiasState {
+    TapBiasState {
+        samples: 0
+        sum_dx: 0.0
+        sum_dy: 0.0
+    }
+}
+
+fn tap_bias_abs(v: f64) -> f64 {
+    if v < 0.0 { 0.0 - v } else { v }
+}
+
+fn tap_bias_clamp(v: f64, limit: f64) -> f64 {
+    if v > limit {
+        limit
+    } else if v < (0.0 - limit) {
+        0.0 - limit
+    } else {
+        v
+    }
+}
+
+/// Record one normalized tap offset evidence sample. Outliers beyond one full
+/// key size on either axis are ignored. The sample window halves when full so
+/// the state and its influence stay bounded across long sessions.
+pub fn tap_bias_observe(mut s: TapBiasState, dx: f64, dy: f64) -> bool {
+    if tap_bias_abs(dx) > TAP_BIAS_MAX_OBSERVED || tap_bias_abs(dy) > TAP_BIAS_MAX_OBSERVED {
+        return false
+    }
+    if s.samples >= TAP_BIAS_MAX_SAMPLES {
+        s.sum_dx = s.sum_dx * 0.5
+        s.sum_dy = s.sum_dy * 0.5
+        s.samples = s.samples / 2
+    }
+    s.sum_dx += dx
+    s.sum_dy += dy
+    s.samples += 1
+    true
+}
+
+/// True when the bounded sample floor allows the offset estimate to apply.
+pub fn tap_bias_active(s: TapBiasState) -> bool {
+    s.samples >= TAP_BIAS_MIN_SAMPLES
+}
+
+/// Clamped normalized per-user tap offset. Inactive or zero-evidence states
+/// return exactly (0.0, 0.0) so the gate math remains byte-for-byte unchanged.
+pub fn tap_bias_offsets(s: TapBiasState) -> (f64, f64) {
+    if !tap_bias_active(s) || s.samples == 0 {
+        return (0.0, 0.0)
+    }
+    let dx = tap_bias_clamp(s.sum_dx / s.samples.to_f64(), TAP_BIAS_MAX_MAG)
+    let dy = tap_bias_clamp(s.sum_dy / s.samples.to_f64(), TAP_BIAS_MAX_MAG)
+    (dx, dy)
+}
+
+pub fn clear_tap_bias(mut k: Keyboard, reason: str) {
+    if k.tap_bias.samples == 0 {
+        return
+    }
+    let samples_before = k.tap_bias.samples
+    k.tap_bias = new_tap_bias()
+    kb.logging.Metrics.increment(mut k.log.metrics, "tap_bias.clear")
+    if kb.logging.Log.wants(k.log, .Debug) {
+        log_event(mut k, .Debug, "state", "tap_bias.clear", [
+            kb.logging.text("reason", reason),
+            kb.logging.uint("samples_before", samples_before),
+            kb.logging.uint("samples", k.tap_bias.samples),
+        ])
+    }
+}
+
+/// Observe the current word's letter tap offsets at a word boundary. Only
+/// aggregate normalized offsets are accumulated; text-driven input, swipe,
+/// incognito and non-learning fields contribute nothing.
+pub fn observe_word_tap_bias(mut k: Keyboard, word: str) -> u64 {
+    if !can_learn(k) {
+        return 0
+    }
+    let n = kb.text.char_count(word)
+    if n == 0 || k.word_tap_x.len() != n || k.word_tap_y.len() != n {
+        return 0
+    }
+    let id = spatial_gate_layout_id(k)
+    let accepted: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        let cp = kb.text.lower_cp(kb.text.cp_index(word, i))
+        let label = std.text.from_scalar(cp)
+        match kb.layout.letter_metrics(id, label) {
+            .Some(m) => {
+                if m.2 > 0.0 && m.3 > 0.0 {
+                    let dx = (k.word_tap_x[i] - m.0) / m.2
+                    let dy = (k.word_tap_y[i] - m.1) / m.3
+                    if tap_bias_observe(mut k.tap_bias, dx, dy) {
+                        accepted += 1
+                    }
+                }
+            }
+            .None => {}
+        }
+        i += 1
+    }
+    if accepted == 0 {
+        return 0
+    }
+    kb.logging.Metrics.increment(mut k.log.metrics, "tap_bias.observe")
+    if kb.logging.Log.wants(k.log, .Debug) {
+        let off = tap_bias_offsets(k.tap_bias)
+        log_event(mut k, .Debug, "state", "tap_bias.observe", [
+            kb.logging.text("gate", "tap_bias"),
+            kb.logging.uint("accepted", accepted),
+            kb.logging.uint("samples", k.tap_bias.samples),
+            kb.logging.float("bias_x", off.0),
+            kb.logging.float("bias_y", off.1),
+            kb.logging.flag("active", tap_bias_active(k.tap_bias)),
+            kb.logging.text("lang", k.lang.code()),
+        ])
+    }
+    accepted
+}

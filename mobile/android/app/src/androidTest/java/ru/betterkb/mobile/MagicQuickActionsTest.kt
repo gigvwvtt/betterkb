@@ -165,6 +165,54 @@ class MagicQuickActionsTest {
         assertEquals(true, harness.withView { it.isReady() && it.visibility == android.view.View.VISIBLE })
     }
 
+    @Test
+    fun holdMagicAndSlideToEditorOpensInlinePanel() {
+        val magic = harness.magicKeyPoint()
+        val target = harness.quickActionCenter("editor")
+        val editorIndex = harness.quickActionIds().indexOf("editor")
+        val downTime = SystemClock.uptimeMillis()
+
+        harness.gestures.down(downTime, downTime, magic)
+        harness.waitUntil("quick actions panel opens after magic hold") {
+            harness.withView { it.quickActions().active() }
+        }
+
+        harness.gestures.move(
+            downTime,
+            SystemClock.uptimeMillis(),
+            listOf(TestPointer(0, target)),
+        )
+        assertEquals(
+            "MOVE over editor target must select it",
+            editorIndex,
+            harness.withView { it.quickActions().selected() },
+        )
+
+        harness.gestures.up(downTime, SystemClock.uptimeMillis(), target)
+        harness.waitUntil("inline editor panel opens") {
+            harness.panelMode() == PanelMode.EDITOR
+        }
+        assertEquals(PanelMode.EDITOR, harness.panelMode())
+    }
+
+    @Test
+    fun releasingMagicWithoutChoosingActionCancels() {
+        val magic = harness.magicKeyPoint()
+        val downTime = SystemClock.uptimeMillis()
+
+        harness.gestures.down(downTime, downTime, magic)
+        harness.waitUntil("quick actions panel opens after magic hold") {
+            harness.withView { it.quickActions().active() }
+        }
+
+        harness.gestures.up(downTime, SystemClock.uptimeMillis(), magic)
+        harness.waitUntil("quick actions panel closes") {
+            harness.withView { !it.quickActions().active() }
+        }
+        assertEquals(PanelMode.LETTERS, harness.panelMode())
+        assertEquals(-1, harness.withView { it.quickActions().selected() })
+    }
+
     private fun pickerClosePoint(): Point = harness.withView { view ->
         val density = view.density()
         val top = view.stripHeight() + 4f * density
@@ -188,23 +236,5 @@ class MagicQuickActionsTest {
             x = view.contentLeft() + left + cardW / 2f,
             y = listTop + row * (cardH + gap) + cardH / 2f,
         )
-    }
-
-    @Test
-    fun releasingMagicWithoutChoosingActionCancels() {
-        val magic = harness.magicKeyPoint()
-        val downTime = SystemClock.uptimeMillis()
-
-        harness.gestures.down(downTime, downTime, magic)
-        harness.waitUntil("quick actions panel opens after magic hold") {
-            harness.withView { it.quickActions().active() }
-        }
-
-        harness.gestures.up(downTime, SystemClock.uptimeMillis(), magic)
-        harness.waitUntil("quick actions panel closes") {
-            harness.withView { !it.quickActions().active() }
-        }
-        assertEquals(PanelMode.LETTERS, harness.panelMode())
-        assertEquals(-1, harness.withView { it.quickActions().selected() })
     }
 }

@@ -244,6 +244,19 @@ adb shell ime reset
   для удаления; тап вставляет запись и возвращает буквы. Закреплённые карточки
   остаются сверху с акцентной рамкой, а `Clear` и истечение 24 ч удаляют только
   незакреплённые записи (feedback сообщает, сколько закреплённых сохранено).
+  Подсказка о свайпе вынесена в отдельный footer под списком, длинный текст
+  карточки обрезается многоточием с отступом перед Pin.
+- **Редактор**: quick action `Editor` открывает встроенную панель на месте
+  клавиатуры (без модального диалога): группы History (Undo/Redo), Clipboard
+  (Cut/Copy/Paste/Select all) и Cursor (left/right/word left/right/home/end) с
+  иконками и подписями; Close возвращает буквы. Действия и системный буфер
+  обмена остаются прежними.
+- **Строка кандидатов**: при пустом тексте без кандидатов, context-fix,
+  feedback и без панели, которой нужна строка, она сворачивается до 0 dp и
+  окно IME отдаёт хосту 30 dp; размер клавиш не меняется. Панели Clipboard и
+  Editor строку не используют, Emoji search сохраняет её. Показ и скрытие
+  анимируются ограниченными fade/slide 140 мс; высота окна IME меняется
+  платформой мгновенно, без покадровой анимации resize.
 - **Инкогнито**: обычный чекбокс в «Набор»; новые слова и буфер не
   записываются, при переключении показывается короткий тост. Менеджер выученных
   слов всегда доступен в словаре.
@@ -330,9 +343,10 @@ Java-слой (mobile/android/app/src/main/java/ru/betterkb/mobile):
   input/            FlickGesture, TwoFingerGesture, TwoFingerTracker, PunctuationCycle,
                     Accents, SwipeTrace, ImeTextMirror, ClipboardWatcher
   panels/           EmojiPanel, EmojiQuery, EmojiPanelRenderer, ClipboardPanel,
-                    ClipboardPanelState, SnippetsPanel, SnippetsModel,
-                    ThemePickerPanel, QuickActionsPanel, EmojiCatalog, PanelHost,
-                    PanelMode, PanelColors, PanelTouchState
+                    ClipboardPanelState, EditorPanel, EditorPanelLayout,
+                    SnippetsPanel, SnippetsModel, ThemePickerPanel,
+                    QuickActionsPanel, QuickActionsLayout, EmojiCatalog,
+                    PanelHost, PanelMode, PanelColors, PanelTouchState
   logging/          DebugLog, DebugLogConfig, LogSink, LogcatSink,
                     DebugLogFileSink, LogFormatter, LogEvent, LogLevel,
                     DebugMetrics, DebugLogExportCopier, DebugLogExport
@@ -343,11 +357,12 @@ Java-слой (mobile/android/app/src/main/java/ru/betterkb/mobile):
                     developer
   theme/            ThemeRoles, ThemePickerModel, ThemeResolver
   ui/               KeyboardView, KeyboardRenderer, KeyboardTouchRouter,
-                    KeyboardCanvas, KeyPainter, CandidateStrip, KeyboardFeedback,
+                    KeyboardCanvas, KeyPainter, CandidateStrip,
+                    CandidateStripVisibility, StripTransition, KeyboardFeedback,
                     KeyboardAccessibility, KeyboardGeometry, KeyboardSize,
                     TapRules, HoldPanelLayout, SlideModifier, SideDeleteGesture,
                     EdgeToEdge, ImeWindowChrome, UiDialogs и диалоги (темы,
-                    эмодзи, буфер, редактор, лаунчер, попап кандидатов, словарь)
+                    эмодзи, буфер, лаунчер, попап кандидатов, словарь)
 ```
 
 C ABI (`app/betterkb-mobile`): `bkb_open`, `bkb_close`, `bkb_state`,

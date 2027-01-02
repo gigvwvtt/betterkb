@@ -233,11 +233,6 @@ public class DebugActivity extends Activity {
             }
 
             @Override
-            public void onOpenEditor() {
-                UiDialogs.showEditor(DebugActivity.this, keyboardView);
-            }
-
-            @Override
             public void onOpenLauncher() {
                 UiDialogs.showLauncher(DebugActivity.this, keyboardView);
             }
@@ -481,16 +476,17 @@ public class DebugActivity extends Activity {
         addButtonRow(content,
                 actionButton(R.string.debug_ui_action_panel_emoji,
                         R.id.debug_action_panel_emoji, () -> togglePanel(PanelMode.EMOJI)),
+                actionButton(R.string.debug_ui_action_panel_editor,
+                        R.id.debug_action_panel_editor, () -> togglePanel(PanelMode.EDITOR)),
                 actionButton(R.string.debug_ui_action_panel_letters,
-                        R.id.debug_action_panel_letters, this::showLettersPanel),
-                actionButton(R.string.debug_ui_action_quick_actions,
-                        R.id.debug_action_quick_actions, this::toggleQuickActions));
+                        R.id.debug_action_panel_letters, this::showLettersPanel));
         addButtonRow(content,
+                actionButton(R.string.debug_ui_action_quick_actions,
+                        R.id.debug_action_quick_actions, this::toggleQuickActions),
                 actionButton(R.string.debug_ui_action_popover,
                         R.id.debug_action_popover, this::showCandidatePopover),
                 actionButton(R.string.debug_ui_action_reset,
-                        R.id.debug_action_reset, this::resetDebugDefaults),
-                new View(this));
+                        R.id.debug_action_reset, this::resetDebugDefaults));
     }
 
     private void switchDataProfile(String requested) {
