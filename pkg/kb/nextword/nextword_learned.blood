@@ -714,10 +714,10 @@ pub fn trim_learned(mut l: Learned) {
         }
     }
     for ctx in uniq {
-        trim_context(mut l, ctx, MAX_CONTEXT_ENTRIES)
+        Learned.trim_context(mut l, ctx, MAX_CONTEXT_ENTRIES)
     }
     if l.pairs.len() > MAX_PAIRS {
-        trim(mut l, MAX_PAIRS)
+        Learned.trim(mut l, MAX_PAIRS)
     }
 }
 
