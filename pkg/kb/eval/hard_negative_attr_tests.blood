@@ -66,12 +66,12 @@ test "hard negative attribution parser extracts buckets without raw text" {
 test "hard negative attribution lines are counts-only deterministic dev-val only" {
     let dev = ext_hard_neg_attr_sample_from_lines(attr_test_unified_lines(), "ru", "injected", "dev", "unified", "legacy")
     let val = ext_hard_neg_attr_sample_from_lines(attr_test_unified_lines(), "ru", "injected", "val", "unified", "legacy")
-    let test = ext_hard_neg_attr_sample_from_lines(attr_test_unified_lines(), "ru", "injected", "test", "unified", "legacy")
+    let test_sample = ext_hard_neg_attr_sample_from_lines(attr_test_unified_lines(), "ru", "injected", "test", "unified", "legacy")
     let legacy = ext_hard_neg_attr_sample_from_lines(attr_test_legacy_lines(), "ru", "injected", "dev", "legacy", "legacy")
     let samples: Vec<ExtHardNegAttrSample> = []
     samples.push(dev)
     samples.push(val)
-    samples.push(test)
+    samples.push(test_sample)
     samples.push(legacy)
     let lines = ext_hard_negative_attr_lines("ru", samples.clone())
     assert lines.contains("ext_hard_negative_attr lang=ru split=dev scoring=unified pool=legacy category=injected dimension=source bucket=tier1 false_corrections=1")
