@@ -105,13 +105,13 @@ pub fn empty_ngram_undo() -> NgramUndo {
 /// the pre-commit baseline; the last record supplies the redo endpoint.
 pub fn ngram_merge_undo(first: NgramUndo, second: NgramUndo) -> NgramUndo {
     if !first.captured {
-        return second
+        return second.clone()
     }
     if !second.captured {
-        return first
+        return first.clone()
     }
     if first.locale != second.locale {
-        return first
+        return first.clone()
     }
     let edits: Vec<NgramEdit> = []
     let i: u64 = 0
