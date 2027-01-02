@@ -211,6 +211,16 @@ pub fn WordShape.set_word_id_filtered(mut w: WordShape, d: kb.dictionary.Dict, l
 }
 
 pub fn WordShape.set_word_id_filtered_codes(mut w: WordShape, d: kb.dictionary.Dict, l: SwipeLayout, id: u64, code_off: u64, code_len: u64, min_points: u64, min_len: f64, max_len: f64) -> bool {
+    let code_buf = [0u8; 64]
+    w.set_word_id_filtered_codes_buf(d, l, id, code_off, code_len, min_points, min_len, max_len, mut code_buf[0u64..64u64])
+}
+
+pub fn WordShape.set_word_id_filtered_codes_buf(mut w: WordShape, d: kb.dictionary.Dict, l: SwipeLayout, id: u64, code_off: u64, code_len: u64, min_points: u64, min_len: f64, max_len: f64, mut code_buf: [u8]) -> bool {
+    w.x.clear()
+    w.y.clear()
+    w.dist.clear()
+    w.points = 0
+    w.length = 0.0
     let last: i64 = -1
     let px: f64 = 0.0
     let py: f64 = 0.0
@@ -227,9 +237,8 @@ pub fn WordShape.set_word_id_filtered_codes(mut w: WordShape, d: kb.dictionary.D
         if codes_direct && codes.len() < clen {
             bad = true
         }
-        let code_buf: [u8; 64] = [0u8; 64]
-        let use_buf = !codes_direct && clen <= 64u64
-        if use_buf && d.fill_entry_codes_u8(off, clen, mut code_buf[0u64..64u64]) != clen {
+        let use_buf = !codes_direct && clen <= code_buf.len
+        if use_buf && d.fill_entry_codes_u8(off, clen, mut code_buf) != clen {
             bad = true
         }
         let mut_ci: u64 = 0
@@ -267,6 +276,10 @@ pub fn WordShape.set_word_id_filtered_codes(mut w: WordShape, d: kb.dictionary.D
                         break
                     }
                 }
+                w.dist.push(total)
+                w.x.push(nx)
+                w.y.push(ny)
+                w.points += 1
                 points += 1
                 last = idx
                 px = nx
@@ -299,6 +312,10 @@ pub fn WordShape.set_word_id_filtered_codes(mut w: WordShape, d: kb.dictionary.D
                         break
                     }
                 }
+                w.dist.push(total)
+                w.x.push(nx)
+                w.y.push(ny)
+                w.points += 1
                 points += 1
                 last = idx
                 px = nx
@@ -311,7 +328,7 @@ pub fn WordShape.set_word_id_filtered_codes(mut w: WordShape, d: kb.dictionary.D
         w.length = 0.0
         return false
     }
-    w.set_word_id_codes(d, l, id, code_off, code_len)
+    w.length = total
     true
 }
 
