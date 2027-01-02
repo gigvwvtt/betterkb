@@ -28,7 +28,7 @@ touch or swipe corpus is copied into the repository.
 | `q6_eval.blood` | Q6 context-model next-word evaluation over authored probes or a held-out corpus: top-1, top-5, coverage, MRR, in-vocabulary rate and next-token perplexity. Output uses stable `q6_eval key=value` lines. |
 | `q6_display_eval.blood` | Authored synthetic display-side Russian `е`/`ё` restoration cases for Q6 surface output: restored (`еще` -> `ещё`), ambiguous minimal pairs (`все`/`всё`, `берет`/`берёт`, `все-таки`/`всё-таки`) and negative exact/already-`ё`/missing cases. Output uses stable `q6_display_eval key=value` counts; canonical Q6 metrics stay unchanged. |
 | `unified_scorecard.blood` | Shared rows, text report and `betterkb.eval.unified.v1` JSON. Rates come from the same helpers for both renderers. |
-| `external_eval.blood` | Report-only external evaluation over frozen RuSpellGold word pairs and Tatoeba held-out sentences: parsers with skip-reason counts, fixture bytes/SHA-256, deterministic bootstrap confidence intervals (1,000 replicates, fixed seed `20270102`), per-group typo breakdowns, Q6 corpus metrics and production next-word pipeline metrics. Output uses stable `ext_typo_eval` and `ext_nextword_eval key=value` lines. |
+| `external_eval.blood` | Report-only external evaluation over frozen RuSpellGold word pairs and Tatoeba held-out sentences: parsers with skip-reason counts, fixture bytes/SHA-256, deterministic bootstrap confidence intervals (1,000 replicates, fixed seed `20270102`), per-group typo breakdowns, counts-only kept-row gate and candidate-stage attribution, Q6 corpus metrics and production next-word pipeline metrics. Output uses stable `ext_typo_eval`, `ext_typo_gate_eval`, `ext_typo_stage_eval` and `ext_nextword_eval key=value` lines. |
 | `timing.blood` | In-process `kb.keyboard.load` and `load_lazy` samples. The first full load is the cold sample and later loads are warm-cache medians. These are load approximations, not keyboard-show or device timings. |
 | `golden.blood`, `golden_snapshots.blood` | Builders for autocorrect, candidates, swipe, next-word and spatial-gate snapshots, plus read-only check and explicit update helpers. |
 
@@ -117,9 +117,17 @@ groups and sentences for next-word metrics. Typo groups are `all`,
 `kind:spelling`, `kind:yo` and `domain:<name>`; next-word emits `mode=q6_corpus`
 (top-1/top-3/top-5, coverage, MRR, in-vocab/OOV, perplexity) and
 `mode=production_pipeline` (top-1/top-3, coverage, MRR, non-empty,
-OOV-context, generic fallback, odd-low, source mix). The suite is
-report-only: tests assert runner success, determinism, parser counts and
-metric bounds, not a quality floor.
+OOV-context, generic fallback, odd-low, source mix).
+
+Kept typo rows also report counts-only attribution for groups `all`,
+`kind:spelling` and `kind:yo`. `ext_typo_gate_eval` lines carry the final
+`gate` and `count` per kept row; `ext_typo_stage_eval` lines carry the
+candidate search `stage` (`tier1`, `deep`, `split`, `neighbor`, `tier2`),
+presence `state` (`present`/`absent`) and stage `gate` with a `count`.
+The eval temporarily enables the bounded debug log to read these stable gate
+fields and drains it per case; no word, candidate or sentence text is emitted.
+The suite is report-only: tests assert runner success, determinism, parser
+counts and metric bounds, not a quality floor.
 
 Rerun locally from the repository root after building the CLI:
 

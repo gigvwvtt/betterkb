@@ -83,10 +83,39 @@ pub struct ExtTypoGroup {
     pub folded_ci: ExtRateCi,
 }
 
+pub struct ExtStageAttr {
+    pub stage: str
+    pub state: str
+    pub gate: str
+}
+
+pub struct ExtKeptAttr {
+    pub domain: str
+    pub kind: str
+    pub gate: str
+    pub stages: Vec<ExtStageAttr>,
+}
+
+pub struct ExtGateCount {
+    pub group: str
+    pub gate: str
+    pub count: u64,
+}
+
+pub struct ExtStageCount {
+    pub group: str
+    pub stage: str
+    pub state: str
+    pub gate: str
+    pub count: u64,
+}
+
 pub struct ExtTypoReport {
     pub fixture: ExtTypoFixture,
     pub results: Vec<ExtTypoResult>,
     pub groups: Vec<ExtTypoGroup>,
+    pub gate_counts: Vec<ExtGateCount>,
+    pub stage_counts: Vec<ExtStageCount>,
 }
 
 @derive(Copy)
@@ -421,8 +450,20 @@ fn ext_fixed(v: f64) -> str {
     q6_format_fixed(v, 4)
 }
 
-pub fn evaluate_ext_typo_cases(mut k: kb.keyboard.Keyboard, cases: Vec<ExtTypoCase>) -> Vec<ExtTypoResult> {
+fn ext_stage_presence(hits: u64) -> str {
+    if hits > 0u64 {
+        "present"
+    } else {
+        "absent"
+    }
+}
+
+pub fn evaluate_ext_typo_cases_attributed(mut k: kb.keyboard.Keyboard, cases: Vec<ExtTypoCase>, capture: bool) -> (Vec<ExtTypoResult>, Vec<ExtKeptAttr>) {
     let out: Vec<ExtTypoResult> = []
+    let attrs: Vec<ExtKeptAttr> = []
+    if capture {
+        kb.keyboard.enable_log(mut k, .Debug, 64)
+    }
     for c in cases {
         reset_for_sweep(mut k)
         k.editor.set_text(c.typed.clone())
@@ -432,6 +473,74 @@ pub fn evaluate_ext_typo_cases(mut k: kb.keyboard.Keyboard, cases: Vec<ExtTypoCa
         let folded = if ext_fold_yo(actual.clone()) == ext_fold_yo(c.expected.clone()) { 1u64 } else { 0u64 }
         let kept = if exact == 0u64 && actual == c.typed { 1u64 } else { 0u64 }
         let wrong = if exact == 0u64 && kept == 0u64 { 1u64 } else { 0u64 }
+        if capture {
+            let lines = k.log.drain_lines()
+            let gate = ""
+            let avail = false
+            let tier1_hits: u64 = 0
+            let tier1_gate = ""
+            let deep_attempted = false
+            let deep_hits: u64 = 0
+            let deep_gate = ""
+            let split_attempted = false
+            let split_hits: u64 = 0
+            let split_gate = ""
+            let neighbor_attempted = false
+            let neighbor_hits: u64 = 0
+            let neighbor_gate = ""
+            let tier2_attempted = false
+            let tier2_hits: u64 = 0
+            let tier2_gate = ""
+            for line in lines {
+                let fields = kb.log_analysis.parse_fields(line.clone())
+                let src = kb.log_analysis.fstr(fields.clone(), "src")
+                let ev = kb.log_analysis.fstr(fields.clone(), "ev")
+                if src == "autocorrect" && ev == "decision" {
+                    gate = kb.log_analysis.fstr(fields.clone(), "gate")
+                } else if src == "autocorrect" && ev == "availability" {
+                    avail = true
+                    tier1_hits = kb.log_analysis.fu64(fields.clone(), "tier1_hits")
+                    tier1_gate = kb.log_analysis.fstr(fields.clone(), "tier1_gate")
+                    deep_attempted = kb.log_analysis.fbool(fields.clone(), "deep_attempted")
+                    deep_hits = kb.log_analysis.fu64(fields.clone(), "deep_hits")
+                    deep_gate = kb.log_analysis.fstr(fields.clone(), "deep_gate")
+                    split_attempted = kb.log_analysis.fbool(fields.clone(), "split_attempted")
+                    split_hits = kb.log_analysis.fu64(fields.clone(), "split_hits")
+                    split_gate = kb.log_analysis.fstr(fields.clone(), "split_gate")
+                    neighbor_attempted = kb.log_analysis.fbool(fields.clone(), "neighbor_attempted")
+                    neighbor_hits = kb.log_analysis.fu64(fields.clone(), "neighbor_hits")
+                    neighbor_gate = kb.log_analysis.fstr(fields.clone(), "neighbor_gate")
+                    tier2_attempted = kb.log_analysis.fbool(fields.clone(), "tier2_attempted")
+                    tier2_hits = kb.log_analysis.fu64(fields.clone(), "tier2_hits")
+                    tier2_gate = kb.log_analysis.fstr(fields.clone(), "tier2_gate")
+                }
+            }
+            if kept == 1u64 {
+                let stages: Vec<ExtStageAttr> = []
+                if avail {
+                    stages.push(ExtStageAttr { stage: "tier1", state: ext_stage_presence(tier1_hits), gate: tier1_gate.clone() })
+                    if deep_attempted {
+                        stages.push(ExtStageAttr { stage: "deep", state: ext_stage_presence(deep_hits), gate: deep_gate.clone() })
+                    }
+                    if split_attempted {
+                        stages.push(ExtStageAttr { stage: "split", state: ext_stage_presence(split_hits), gate: split_gate.clone() })
+                    }
+                    if neighbor_attempted {
+                        stages.push(ExtStageAttr { stage: "neighbor", state: ext_stage_presence(neighbor_hits), gate: neighbor_gate.clone() })
+                    }
+                    if tier2_attempted {
+                        stages.push(ExtStageAttr { stage: "tier2", state: ext_stage_presence(tier2_hits), gate: tier2_gate.clone() })
+                    }
+                }
+                let gate_label = if gate.is_empty() { "unknown" } else { gate.clone() }
+                attrs.push(ExtKeptAttr {
+                    domain: c.domain.clone()
+                    kind: c.kind.clone()
+                    gate: gate_label
+                    stages: stages
+                })
+            }
+        }
         out.push(ExtTypoResult {
             domain: c.domain.clone(),
             kind: c.kind.clone(),
@@ -441,6 +550,14 @@ pub fn evaluate_ext_typo_cases(mut k: kb.keyboard.Keyboard, cases: Vec<ExtTypoCa
             wrong: wrong,
         })
     }
+    if capture {
+        kb.keyboard.disable_log(mut k)
+    }
+    (out, attrs)
+}
+
+pub fn evaluate_ext_typo_cases(mut k: kb.keyboard.Keyboard, cases: Vec<ExtTypoCase>) -> Vec<ExtTypoResult> {
+    let (out, _attrs) = evaluate_ext_typo_cases_attributed(mut k, cases, false)
     out
 }
 
@@ -496,6 +613,83 @@ fn ext_typo_group(label: str, rows: Vec<ExtTypoResult>) -> ExtTypoGroup {
     }
 }
 
+fn ext_attr_in_group(label: str, attr: ExtKeptAttr) -> bool {
+    if label == "all" {
+        return true
+    }
+    let kind_label = "kind:${attr.kind}"
+    label == kind_label
+}
+
+fn ext_gate_counts_for(label: str, attrs: Vec<ExtKeptAttr>) -> Vec<ExtGateCount> {
+    let counts: Map<str, u64> = Map.new()
+    for attr in attrs {
+        if !ext_attr_in_group(label.clone(), attr.clone()) {
+            continue
+        }
+        let key = attr.gate.clone()
+        let old: u64 = counts.lookup(key.clone()) ?? 0
+        counts.insert(key, old + 1)
+    }
+    let keys = counts.keys()
+    keys.sort()
+    let rows: Vec<ExtGateCount> = []
+    for key in keys {
+        rows.push(ExtGateCount {
+            group: label.clone()
+            gate: key.clone()
+            count: counts.lookup(key) ?? 0
+        })
+    }
+    rows
+}
+
+fn ext_stage_counts_for(label: str, attrs: Vec<ExtKeptAttr>) -> Vec<ExtStageCount> {
+    let counts: Map<str, u64> = Map.new()
+    for attr in attrs {
+        if !ext_attr_in_group(label.clone(), attr.clone()) {
+            continue
+        }
+        for stage in attr.stages {
+            let key = "${stage.stage}\t${stage.state}\t${stage.gate}"
+            let old: u64 = counts.lookup(key.clone()) ?? 0
+            counts.insert(key, old + 1)
+        }
+    }
+    let keys = counts.keys()
+    keys.sort()
+    let rows: Vec<ExtStageCount> = []
+    for key in keys {
+        let parts = key.split("\t")
+        if parts.len() != 3 {
+            continue
+        }
+        rows.push(ExtStageCount {
+            group: label.clone()
+            stage: parts[0].clone()
+            state: parts[1].clone()
+            gate: parts[2].clone()
+            count: counts.lookup(key) ?? 0
+        })
+    }
+    rows
+}
+
+fn ext_build_attribution(attrs: Vec<ExtKeptAttr>) -> (Vec<ExtGateCount>, Vec<ExtStageCount>) {
+    let gate_rows: Vec<ExtGateCount> = []
+    let stage_rows: Vec<ExtStageCount> = []
+    let labels: Vec<str> = ["all", "kind:spelling", "kind:yo"]
+    for label in labels {
+        for row in ext_gate_counts_for(label.clone(), attrs.clone()) {
+            gate_rows.push(row)
+        }
+        for row in ext_stage_counts_for(label.clone(), attrs.clone()) {
+            stage_rows.push(row)
+        }
+    }
+    (gate_rows, stage_rows)
+}
+
 pub fn build_ext_typo_report(fixture: ExtTypoFixture, results: Vec<ExtTypoResult>) -> ExtTypoReport {
     let groups: Vec<ExtTypoGroup> = []
     groups.push(ext_typo_group("all", results.clone()))
@@ -532,12 +726,18 @@ pub fn build_ext_typo_report(fixture: ExtTypoFixture, results: Vec<ExtTypoResult
         fixture: fixture.clone(),
         results: results.clone(),
         groups: groups,
+        gate_counts: [],
+        stage_counts: [],
     }
 }
 
 pub fn evaluate_ext_typo(mut k: kb.keyboard.Keyboard, fixture: ExtTypoFixture) -> ExtTypoReport {
-    let results = evaluate_ext_typo_cases(mut k, fixture.cases.clone())
-    build_ext_typo_report(fixture, results)
+    let (results, attrs) = evaluate_ext_typo_cases_attributed(mut k, fixture.cases.clone(), true)
+    let report = build_ext_typo_report(fixture, results)
+    let attr = ext_build_attribution(attrs)
+    report.gate_counts = attr.0
+    report.stage_counts = attr.1
+    report
 }
 
 fn ext_q6_zero_ci() -> ExtQ6Ci {
@@ -1051,13 +1251,29 @@ pub fn ext_typo_line(fixture_path: str, bytes: u64, sha256: str, stats: ExtParse
     out
 }
 
+pub fn ext_typo_gate_line(row: ExtGateCount) -> str {
+    "ext_typo_gate_eval lang=ru group=${row.group} outcome=kept gate=${row.gate} count=${row.count}\n"
+}
+
+pub fn ext_typo_stage_line(row: ExtStageCount) -> str {
+    "ext_typo_stage_eval lang=ru group=${row.group} outcome=kept stage=${row.stage} state=${row.state} gate=${row.gate} count=${row.count}\n"
+}
+
 pub fn ext_typo_report_lines(fixture_path: str, report: ExtTypoReport) -> str {
     let out = ""
     let stats = report.fixture.stats
     let bytes = report.fixture.bytes
     let sha = report.fixture.sha256.clone()
+    let gate_counts = report.gate_counts.clone()
+    let stage_counts = report.stage_counts.clone()
     for group in report.groups {
         out.push(ext_typo_line(fixture_path, bytes, sha, stats, group))
+    }
+    for row in gate_counts {
+        out.push(ext_typo_gate_line(row))
+    }
+    for row in stage_counts {
+        out.push(ext_typo_stage_line(row))
     }
     out
 }
