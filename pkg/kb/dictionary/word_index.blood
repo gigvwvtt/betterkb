@@ -38,12 +38,12 @@ priv fn word_slot_id(s: u32) -> u64 {
 
 @inline
 priv fn word_slot_is_empty(s: u32) -> bool {
-    (s & WORD_SLOT_ID_MASK) == 0u32
+    s == WORD_SLOT_EMPTY
 }
 
 @inline
 priv fn word_slot_is_tomb(s: u32) -> bool {
-    (s & WORD_SLOT_ID_MASK) == WORD_SLOT_TOMB_ID
+    s == WORD_SLOT_TOMB_ID
 }
 
 @inline
@@ -207,7 +207,7 @@ priv fn word_index_find_vec(ix: WordIndex, d: Dict, key: str) -> i64 {
         if word_slot_is_empty(s) {
             return -1
         }
-        if !word_slot_is_tomb(s) && word_slot_tag_matches(s, want_tag) {
+        if word_slot_tag_matches(s, want_tag) && !word_slot_is_tomb(s) {
             let id = word_slot_id(s)
             if entry_key_eq(d, id, key) {
                 return id.to_i64()
