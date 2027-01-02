@@ -746,7 +746,7 @@ pub fn score_prepared(m: CompactModel, prep: ScorePrep, lang: str, key: str, can
         let found = if prep.bigram_range_ok {
             rt_bigram_find_cost_range(m, prep.bigram_start, prep.bigram_end, cand_id)
         } else {
-            .None
+            Option.None
         }
         match found {
             .Some(cost) => {

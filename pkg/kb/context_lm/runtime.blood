@@ -215,7 +215,7 @@ priv fn compute_top_unigrams(m: CompactModel, limit: u64) -> Vec<u32> {
     out
 }
 
-priv fn wrap_compact(mut m: CompactModel, lang: str) -> Option<RuntimeModel> {
+priv fn wrap_compact(move m: CompactModel, lang: str) -> Option<RuntimeModel> {
     if !valid_lang(lang) {
         return .None
     }
@@ -306,7 +306,6 @@ priv fn wrap_compact(mut m: CompactModel, lang: str) -> Option<RuntimeModel> {
         return .None
     }
     let tables = build_score_tables(m)
-    m.tables = tables
     let top = compute_top_unigrams(m, TOP_UNIGRAM_LIMIT)
     let cache: Vec<CachedWord> = Vec.with_capacity(top.len())
     let ci: u64 = 0
@@ -315,13 +314,15 @@ priv fn wrap_compact(mut m: CompactModel, lang: str) -> Option<RuntimeModel> {
         cache.push(CachedWord { id: id, word: compact_word_at(m, id) })
         ci += 1
     }
-    .Some(RuntimeModel {
+    let out = RuntimeModel {
         model: m,
         lang: lang.clone(),
         top_unigrams: top,
         word_cache: cache,
         bytes: 0,
-    })
+    }
+    out.model.tables = tables
+    .Some(out)
 }
 
 /// Validate metadata and wrap a full generator/decoder model for runtime

@@ -84,7 +84,7 @@ fn bench_q6_memory_suffix(m: kb.context_lm.ContextModelMemory) -> str {
     s.push("\tq6_total_bytes=${m.total_bytes}\tq6_source_bytes=${m.source_bytes}")
     s.push("\tq6_vocab_bytes=${m.vocabulary_bytes}\tq6_unigram_bytes=${m.unigram_bytes}")
     s.push("\tq6_bigram_bytes=${m.bigram_bytes}\tq6_trigram_bytes=${m.trigram_bytes}")
-    s.push("\tq6_metadata_bytes=${m.metadata_bytes}\tq6_class_bytes=${m.class_bytes}\tq6_top_bytes=${m.top_unigram_bytes}")
+    s.push("\tq6_metadata_bytes=${m.metadata_bytes}\tq6_class_bytes=${m.class_bytes}\tq6_table_bytes=${m.table_bytes}\tq6_top_bytes=${m.top_unigram_bytes}")
     s
 }
 

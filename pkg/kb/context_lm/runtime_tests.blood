@@ -513,9 +513,11 @@ test "q6 runtime memory report covers retained source image and compact indexes"
     assert m.bigram_bytes > 0
     assert m.trigram_bytes > 0
     assert m.metadata_bytes > 0
+    assert m.table_bytes > 0
     assert m.top_unigram_bytes > 0
     assert m.total_bytes == m.source_bytes + m.vocabulary_bytes + m.unigram_bytes
-        + m.bigram_bytes + m.trigram_bytes + m.metadata_bytes + m.class_bytes + m.top_unigram_bytes
+        + m.bigram_bytes + m.trigram_bytes + m.metadata_bytes + m.class_bytes
+        + m.table_bytes + m.top_unigram_bytes
 }
 
 test "generator rss guard classifies limits before passes" {
