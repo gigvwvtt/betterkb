@@ -373,7 +373,7 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
         log_feedback_decision(mut k, source.clone(), typed_lc.clone(), mut_top_word, final_best is .Some(_), top_fb.adjustment, top_fb.suppressed, final_best is .Some(_), keep_reason_name(final_reason))
     }
     PickResult {
-        best: final_best
+        best: final_best.clone()
         last_reason: final_reason
         last_word: last_word
         last_count: last_count
