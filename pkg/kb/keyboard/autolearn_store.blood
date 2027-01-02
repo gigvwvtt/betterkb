@@ -211,7 +211,7 @@ fn autolearn_insert_learned(mut k: Keyboard, lang: str, word: str, spelling: Opt
         }
         _ => {}
     }
-    let _ = k.learned_words.insert(word)
+    let _ = k.learned_words.insert(word.clone())
 }
 
 fn autolearn_promote(mut k: Keyboard, raw_word: str, lc: str, code: str, count: u64, accepts: u64, via: str) {
@@ -526,11 +526,11 @@ pub fn autolearn_capture(k: Keyboard) -> Option<AutoLearnSnapshot> {
 
 pub fn autolearn_make_undo(k: Keyboard, before: Option<AutoLearnSnapshot>,
                            promoted: Vec<AutoLearnPromotion>) -> Option<AutoLearnUndo> {
-    match before {
+    match before.clone() {
         .Some(b) => .Some(AutoLearnUndo {
             before: b
             after: autolearn_snapshot(k)
-            promoted: promoted
+            promoted: promoted.clone()
         })
         .None => .None,
     }

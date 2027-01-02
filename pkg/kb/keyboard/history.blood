@@ -150,7 +150,7 @@ pub fn history_note_autolearn_promotion(mut k: Keyboard, promo: kb.keyboard.Auto
     match k.history.pending.clone() {
         .Some(v) => {
             let p = v
-            p.autolearn_promoted.push(promo)
+            p.autolearn_promoted.push(promo.clone())
             k.history.pending = .Some(p)
         }
         .None => {}
