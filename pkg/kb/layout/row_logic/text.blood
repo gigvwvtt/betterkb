@@ -439,6 +439,9 @@ pub fn single_letter(s: str) -> bool {
     kb.text.char_count(s) == 1 && kb.text.is_letter_cp(kb.text.cp_index(s, 0))
 }
 
+/// Code-point optimal-string-alignment distance. `cap` only prunes mismatched
+/// lengths early; otherwise the exact distance is returned. The std helper
+/// compares UTF-8 bytes, so it would inflate Cyrillic edits here.
 pub fn distance(a: str, b: str, cap: u64) -> u64 {
     let la = kb.text.char_count(a)
     let lb = kb.text.char_count(b)

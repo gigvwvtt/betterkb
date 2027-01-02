@@ -1,0 +1,312 @@
+namespace kb.dictionary
+
+// Differential tests for the custom edit-distance kernels against the pinned
+// Blood v0.0.30 std.text.damerau_levenshtein. The std helper compares UTF-8
+// bytes (std/text.blood, "Bytes are compared, not scalars"): the dictionary
+// kernel matches that contract, while the row-logic and autocorrect kernels
+// compare code points and intentionally diverge on non-ASCII text.
+
+fn ed_std_distance(a: str, b: str, cap: u64) -> u64 {
+    match std.text.damerau_levenshtein(a, b, cap) {
+        .Some(v) => v,
+        .None => cap + 1,
+    }
+}
+
+fn ed_assert_pair(a: str, b: str) {
+    let caps: [u64; 8] = [0u64, 1u64, 2u64, 3u64, 4u64, 8u64, 16u64, 100u64]
+    for cap in caps {
+        assert edit_distance(a, b, cap) == ed_std_distance(a, b, cap)
+        assert edit_distance(b, a, cap) == ed_std_distance(b, a, cap)
+    }
+}
+
+fn ed_append_cp(s: str, c: u32) -> str {
+    let out = s.clone()
+    std.text.push_scalar(mut out, c)
+    out
+}
+
+fn ed_repeat_cp(c: u32, n: u64) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < n {
+        std.text.push_scalar(mut out, c)
+        i += 1
+    }
+    out
+}
+
+fn ed_replace_at(s: str, at: u64, c: u32) -> str {
+    let out = ""
+    let i: u64 = 0
+    for x in s.chars() {
+        if i == at {
+            std.text.push_scalar(mut out, c)
+        } else {
+            std.text.push_scalar(mut out, x)
+        }
+        i += 1
+    }
+    out
+}
+
+fn ed_insert_at(s: str, at: u64, c: u32) -> str {
+    let out = ""
+    let i: u64 = 0
+    for x in s.chars() {
+        if i == at {
+            std.text.push_scalar(mut out, c)
+        }
+        std.text.push_scalar(mut out, x)
+        i += 1
+    }
+    if at >= i {
+        std.text.push_scalar(mut out, c)
+    }
+    out
+}
+
+fn ed_delete_at(s: str, at: u64) -> str {
+    let out = ""
+    let i: u64 = 0
+    for x in s.chars() {
+        if i != at {
+            std.text.push_scalar(mut out, x)
+        }
+        i += 1
+    }
+    out
+}
+
+fn ed_swap_at(s: str, at: u64) -> str {
+    let cs = kb.text.to_chars(s)
+    if at + 1 >= cs.len() {
+        return s.clone()
+    }
+    let t = cs[at]
+    cs[at] = cs[at + 1]
+    cs[at + 1] = t
+    kb.text.from_chars(cs)
+}
+
+fn ed_word(alphabet: str, length: u64, seed: u64) -> (str, u64) {
+    let alen = kb.text.char_count(alphabet)
+    let out = ""
+    let state: u64 = seed
+    let i: u64 = 0
+    while i < length {
+        state = (state * 1103515245u64 + 12345u64) % 2147483648u64
+        std.text.push_scalar(mut out, kb.text.cp_index(alphabet, state % alen))
+        i += 1
+    }
+    (out, state)
+}
+
+fn ed_binary_words(levels: u64) -> Vec<str> {
+    let words: Vec<str> = []
+    words.push("")
+    let level_start: u64 = 0
+    let level: u64 = 0
+    while level < levels {
+        let level_end = words.len()
+        let i = level_start
+        while i < level_end {
+            let base = words[i].clone()
+            words.push(ed_append_cp(base, 97u32))
+            words.push(ed_append_cp(base, 98u32))
+            i += 1
+        }
+        level_start = level_end
+        level += 1
+    }
+    words
+}
+
+test "dictionary edit distance explicit byte categories match std" {
+    assert edit_distance("", "", 0u64) == 0
+    assert edit_distance("", "abc", 2u64) == 3
+    assert edit_distance("", "abc", 3u64) == 3
+    assert edit_distance("abc", "", 3u64) == 3
+    assert edit_distance("ab", "ba", 1u64) == 1
+    assert edit_distance("abc", "abxc", 1u64) == 1
+    assert edit_distance("abc", "ac", 1u64) == 1
+    assert edit_distance("abc", "axc", 1u64) == 1
+    assert edit_distance("kitten", "sitting", 3u64) == 3
+    assert edit_distance("привет", "привт", 10u64) == 2
+    assert edit_distance("привет", "првиет", 10u64) == 2
+    assert edit_distance("ёж", "еж", 10u64) == 2
+    assert edit_distance("😀", "😃", 10u64) == 1
+
+    let words: Vec<str> = []
+    words.push("")
+    words.push("a")
+    words.push("ab")
+    words.push("ba")
+    words.push("abc")
+    words.push("acb")
+    words.push("abcd")
+    words.push("abdc")
+    words.push("kitten")
+    words.push("sitting")
+    words.push("привет")
+    words.push("привт")
+    words.push("превет")
+    words.push("првиет")
+    words.push("ёж")
+    words.push("еж")
+    words.push("ёлка")
+    words.push("елка")
+    words.push("café")
+    words.push("cafe")
+    words.push("😀")
+    words.push("😃")
+    words.push("что-то")
+    words.push("чтото")
+    let i: u64 = 0
+    while i < words.len() {
+        let a = words[i].clone()
+        let j: u64 = 0
+        while j < words.len() {
+            let b = words[j].clone()
+            ed_assert_pair(a, b)
+            j += 1
+        }
+        i += 1
+    }
+}
+
+test "dictionary edit distance matches std on exhaustive binary words" {
+    let words = ed_binary_words(4u64)
+    assert words.len() == 31u64
+    let i: u64 = 0
+    while i < words.len() {
+        let a = words[i].clone()
+        let j: u64 = 0
+        while j < words.len() {
+            let b = words[j].clone()
+            let cap: u64 = 0
+            while cap <= 4u64 {
+                assert edit_distance(a, b, cap) == ed_std_distance(a, b, cap)
+                assert edit_distance(b, a, cap) == ed_std_distance(b, a, cap)
+                cap += 1
+            }
+            j += 1
+        }
+        i += 1
+    }
+}
+
+test "dictionary edit distance matches std across the 64-byte boundary" {
+    let a64 = ed_repeat_cp(97u32, 64u64)
+    let a65 = ed_repeat_cp(97u32, 65u64)
+    let a64_b = ed_replace_at(a64, 31u64, 98u32)
+    let a65_b = ed_replace_at(a65, 50u64, 98u32)
+    assert a64.len() == 64u64
+    assert a65.len() == 65u64
+    assert edit_distance(a64, a64, 0u64) == 0
+    assert edit_distance(a64, a64_b, 10u64) == 1
+    assert edit_distance(a64, a65, 10u64) == 1
+    assert edit_distance(a65, a64, 10u64) == 1
+    assert edit_distance(a65, a65_b, 10u64) == 1
+    ed_assert_pair(a64, a64_b)
+    ed_assert_pair(a64, a65)
+    ed_assert_pair(a65, a65_b)
+
+    let cyr32 = ed_repeat_cp(1072u32, 32u64)
+    let cyr33 = ed_repeat_cp(1072u32, 33u64)
+    let cyr33_b = ed_replace_at(cyr33, 16u64, 1073u32)
+    let cyr33_swap = ed_swap_at(cyr33_b, 16u64)
+    assert cyr32.len() == 64u64
+    assert cyr33.len() == 66u64
+    assert edit_distance(cyr32, cyr33, 10u64) == 2
+    assert edit_distance(cyr33_b, cyr33_swap, 10u64) == 2
+    ed_assert_pair(cyr32, cyr33)
+    ed_assert_pair(cyr33_b, cyr33_swap)
+
+    let emoji40 = ed_repeat_cp(128512u32, 40u64)
+    let emoji40_b = ed_replace_at(emoji40, 20u64, 128513u32)
+    assert emoji40.len() == 160u64
+    assert edit_distance(emoji40, emoji40_b, 10u64) == 1
+    ed_assert_pair(emoji40, emoji40_b)
+    ed_assert_pair(emoji40, emoji40)
+}
+
+test "dictionary edit distance matches std on seeded synthetic mutations" {
+    let alphabet = "abcабвгдеёжзé😀- "
+    let alen = kb.text.char_count(alphabet)
+    let seeds: [u64; 6] = [1u64, 7u64, 42u64, 1337u64, 20270102u64, 987654321u64]
+    let long_alphabet = "абвгдеёжзийклмнопрстуфхцчшщъыьэюя😀"
+    let long_alen = kb.text.char_count(long_alphabet)
+    for seed in seeds {
+        let length = 4u64 + (seed % 8u64)
+        let (base, _state) = ed_word(alphabet, length, seed)
+        let n = kb.text.char_count(base)
+        let replace_cp = kb.text.cp_index(alphabet, (seed * 13u64 + 1u64) % alen)
+        let insert_cp = kb.text.cp_index(alphabet, (seed * 17u64 + 3u64) % alen)
+        let replaced = ed_replace_at(base, seed % n, replace_cp)
+        let inserted = ed_insert_at(base, (seed * 5u64) % (n + 1u64), insert_cp)
+        let deleted = ed_delete_at(base, (seed * 7u64 + 1u64) % n)
+        let swapped = ed_swap_at(base, (seed * 11u64 + 1u64) % (n - 1u64))
+        let two = ed_insert_at(replaced, (seed * 19u64 + 2u64) % (n + 1u64), insert_cp)
+        let (other, _other_state) = ed_word(alphabet, 4u64 + ((seed + 3u64) % 8u64), seed + 101u64)
+        ed_assert_pair(base, base)
+        ed_assert_pair(base, replaced)
+        ed_assert_pair(base, inserted)
+        ed_assert_pair(base, deleted)
+        ed_assert_pair(base, swapped)
+        ed_assert_pair(base, two)
+        ed_assert_pair(base, other)
+        ed_assert_pair(replaced, other)
+
+        let (long_base, _long_state) = ed_word(long_alphabet, 40u64, seed + 700u64)
+        assert long_base.len() >= 80u64
+        let long_replace_cp = kb.text.cp_index(long_alphabet, (seed * 3u64 + 2u64) % long_alen)
+        let long_insert_cp = kb.text.cp_index(long_alphabet, (seed * 5u64 + 4u64) % long_alen)
+        let long_replaced = ed_replace_at(long_base, seed % 40u64, long_replace_cp)
+        let long_deleted = ed_delete_at(long_base, (seed * 7u64) % 40u64)
+        let long_inserted = ed_insert_at(long_base, (seed * 11u64) % 41u64, long_insert_cp)
+        let long_swapped = ed_swap_at(long_base, (seed * 13u64) % 39u64)
+        ed_assert_pair(long_base, long_base)
+        ed_assert_pair(long_base, long_replaced)
+        ed_assert_pair(long_base, long_deleted)
+        ed_assert_pair(long_base, long_inserted)
+        ed_assert_pair(long_base, long_swapped)
+    }
+}
+
+test "code-point edit helpers document divergence from std byte distance" {
+    assert kb.row_logic.distance("привет", "привт", 10u64) == 1
+    assert kb.keyboard.plain_edit_count("привет", "привт") == 1
+    assert ed_std_distance("привет", "привт", 10u64) == 2
+    assert std.text.damerau_levenshtein("привет", "привт", 1u64) is .None
+
+    assert kb.row_logic.distance("ёж", "еж", 10u64) == 1
+    assert kb.keyboard.plain_edit_count("ёж", "еж") == 1
+    assert ed_std_distance("ёж", "еж", 10u64) == 2
+
+    assert kb.row_logic.distance("привет", "првиет", 10u64) == 1
+    assert kb.keyboard.plain_edit_count("привет", "првиет") == 1
+    assert ed_std_distance("привет", "првиет", 10u64) == 2
+
+    let ascii: [str; 8] = ["", "a", "ab", "ba", "abc", "acb", "kitten", "sitting"]
+    for a in ascii {
+        for b in ascii {
+            let want = ed_std_distance(a, b, 100u64)
+            assert kb.row_logic.distance(a, b, 100u64) == want
+            assert kb.keyboard.plain_edit_count(a, b) == want
+        }
+    }
+
+    assert kb.row_logic.distance("abc", "xyz", 0u64) == 3
+    assert std.text.damerau_levenshtein("abc", "xyz", 0u64) is .None
+
+    let long36 = ed_repeat_cp(97u32, 36u64)
+    let long36_b = ed_replace_at(long36, 0u64, 98u32)
+    assert kb.keyboard.plain_edit_count(long36, long36) == 9
+    assert kb.keyboard.plain_edit_count(long36, long36_b) == 9
+    assert ed_std_distance(long36, long36, 8u64) == 0
+    assert ed_std_distance(long36, long36_b, 8u64) == 1
+    assert kb.keyboard.plain_edit_count("abcdefghi", "123456789") == 9
+    assert ed_std_distance("abcdefghi", "123456789", 100u64) == 9
+}
