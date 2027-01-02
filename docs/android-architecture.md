@@ -55,7 +55,7 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
   Установленный `filesDir/engine-data/.staged` хранит версию и маркеры
   файлов; при обновлении совпадающие файлы не перезаписываются, отсутствующие
   или изменённые копируются через временный файл и атомарный rename с
-  проверкой размера и SHA-256, legacy-имена удаляются, повреждённый маркер
+  проверкой размера и SHA-256, устаревшие имена удаляются, повреждённый маркер
   восстанавливается сверкой хешей. При старте Q6 не входит в базовую
   распаковку: фоновая задача `startup_q6` копирует и загружает модель
   активного языка после открытия handle. `Engine.setLanguage`/`toggleLanguage`
@@ -199,12 +199,6 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
   отправка логов включаются только при `BuildConfig.DEBUG`; release-код
   остаётся без логов и share. Подробная карта модулей, паттерны, метрики
   до/после и observability: [settings-frontend-architecture.md](settings-frontend-architecture.md).
-- **`CustomizationActivity.java`**, **`LicenseActivity.java`**,
-  **`LicenseTextActivity.java`** — удалены как legacy-экраны: «Настройка вида»
-  живёт в `SettingsActivity` (маршрут `APPEARANCE`, быстрый действие «Темы»
-  открывает его напрямую), лицензии — во встроенном `LicensesController`.
-  Старые `SettingsScreenBuilder`, `SettingsFilter`, `QuickActionsDialog`,
-  `DebugLogShareDialog` и их XML/строковые ресурсы удалены.
 - **`DebugActivity.java`** (`src/debug`) — отладочная площадка с inline
   `KeyboardView` для `tools/android_e2e.py`; в release APK не входит.
 - **`engine/`** — `Engine` (команды и фоновые воркеры), `EngineState`
@@ -315,7 +309,7 @@ ru/betterkb/mobile/
   `logging/`, `engine/` (`EngineDelta`, `EngineData`, `EngineDataStagingTest`,
   `DataProfile`, `EngineStateFile`, `FastStateDeltaParser`,
   `SuggestionRefreshGate`, `CandidateRefreshPolicy`), `assets/StagedAssetsTest`,
-  `customization/CustomizationPagerTest`, `input/` (жесты, свайп, след,
+  `input/` (жесты, свайп, след,
   punctuation, `HoldOptionsTest`), `ui/` (геометрия, размеры, шрифты,
   text size, hit testing, proximity grid, feedback, side delete, slide
   modifiers, `KeyHintsTest`, `KeyLabelLayoutTest`, `KeySurfaceStyleTest`),

@@ -84,11 +84,11 @@ adb shell ime set ru.betterkb.mobile/.BetterKbService
 - Настройка вида: маршрут `APPEARANCE` внутри `SettingsActivity` открывается из
   «Вид → Настройка вида» и напрямую из быстрого действия «Темы» (назад
   возвращает к клавиатуре). Внутри живое интерактивное превью клавиатуры
-  (можно печатать), полноэкранный предпросмотр, 15 открытых тем +
-  системная, открытые шрифты Manrope/Roboto/Fira Sans/Montserrat/Oswald,
+  (можно печатать), полноэкранный предпросмотр, 16 открытых/оригинальных
+  тем + системная, открытые шрифты Manrope/Roboto/Fira Sans/Montserrat/Oswald,
   стиль иконок «Контурные/Залитые», размер `XXS..XXL`, размер текста,
   подсказки/прозрачность/boxed-клавиши; изменения применяются и сохраняются
-  сразу. Legacy `CustomizationActivity` удалён.
+  сразу.
 - Настройки `SettingsActivity` (тонкий хост + feature-модули `settings/{core,theme,ui,home,tuning,appearance,sound,language,gestures,dictionary,quick,info,developer}`, карта и паттерны в [docs/settings-frontend-architecture.md](../docs/settings-frontend-architecture.md)): главная с поиском и тремя карточками
   «Как выглядит», «Как печатает», «Звук и вибрация»; ниже — язык и раскладка,
   словарь, жесты, быстрые действия, справка и «О приложении». Внутри —
@@ -145,9 +145,7 @@ Java-слой (mobile/android/app/src/main/java/ru/betterkb/mobile):
   settings/        QuickActionsPrefs, HapticSettings, LicenseCatalog,
                    TuningSettings, TuningCatalog, AutocorrectFeatureSettings,
                    FeaturePolicy + feature-модули core/theme/ui/home/tuning/
-                   appearance/sound/language/gestures/dictionary/quick/info/developer;
-                   legacy CustomizationActivity/SettingsScreenBuilder/SettingsFilter
-                   и старые XML-ресурсы удалены
+                   appearance/sound/language/gestures/dictionary/quick/info/developer
   theme/           ThemeRoles
   ui/              KeyboardView, KeyboardRenderer, KeyboardTouchRouter,
                    KeyboardCanvas, KeyPainter, CandidateStrip, KeyboardFeedback,

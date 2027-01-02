@@ -155,7 +155,9 @@ France). License text: `data/licenses/Tatoeba-CC-BY-2.0-FR.txt`, SHA-256
 License URL: <https://creativecommons.org/licenses/by/2.0/fr/>. Source page:
 <https://tatoeba.org/en/downloads>.
 
-The workflow reads only these pinned public Tatoeba exports.
+The workflow reads only these pinned public Tatoeba exports plus the authored
+clean-room morphology rule tables in `data/open_morphology/` for BKLM v3
+class backoff.
 
 ### Attribution and changes
 

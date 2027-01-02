@@ -55,6 +55,10 @@ TinyDroid не поддерживает сторонние IME, поэтому �
 - `.github/workflows/android-release.yml`: manual dispatch, release APK для
   матрицы ABI, проверка библиотек и подписи, артефакты и опциональный
   GitHub Release.
+- `.github/workflows/dict-pack.yml`: manual dispatch, сборка CLI и
+  перегенерация `ru_frequency.bkdict` и `en_frequency.bkdict` из
+  закоммиченных `data/public/*_frequency.txt` через `betterkb gen-dict-pack`
+  с выгрузкой артефакта `dict-packs`.
 - `.github/workflows/q6-data.yml`: manual dispatch, подготовка Tatoeba и
   генерация Q6 моделей.
 
