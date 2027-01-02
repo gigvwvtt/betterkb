@@ -82,6 +82,9 @@ pub fn Learned.count(l: Learned, key: str) -> u64 {
 }
 
 pub fn Learned.denominator(l: Learned, word: str) -> u64 {
+    if l.pairs.len() == 0 && l.denoms.len() == 0 {
+        return 0
+    }
     match l.denoms.lookup(word.clone()) {
         .Some(v) => v,
         .None => derived_denominator(l, word),
@@ -108,6 +111,9 @@ pub fn Learned.probability(l: Learned, w1: str, w2: str) -> f64 {
 /// Resolve count, probability and recency for one pair with a single
 /// denominator lookup and one pair-key string.
 pub fn Learned.pair_evidence(l: Learned, w1: str, w2: str) -> PairEvidence {
+    if l.pairs.len() == 0 && l.seen.len() == 0 {
+        return PairEvidence { count: 0u64, probability: 0.0, recency: 0.0 }
+    }
     let denom = l.denominator(w1)
     let pair_key = "${w1} ${w2}"
     let count = l.pairs.lookup(pair_key.clone()) ?? 0

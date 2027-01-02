@@ -226,6 +226,11 @@ test "bounded learned store evicts deterministically" {
 }
 
 test "pair evidence matches count probability and recency for present and missing pairs" {
+    let empty = kb.nextword.new_learned()
+    let empty_hit = empty.pair_evidence("я", "хочу")
+    assert empty_hit.count == 0 && empty_hit.probability == 0.0 && empty_hit.recency == 0.0
+    assert kb.nextword.Learned.denominator(empty, "я") == 0
+
     let l = kb.nextword.new_learned()
     l.learn("я", "хочу")
     l.learn("я", "хочу")
