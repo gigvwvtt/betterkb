@@ -135,6 +135,16 @@ jobs:
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY" q6-eval.log
 
+      - name: External eval fixtures (report-only)
+        run: |
+          set -euo pipefail
+          {
+            echo "## External eval (report-only)"
+            echo '```'
+            ./build/betterkb eval external --data-dir data/public
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY" external-eval.log
+
       - name: CLI latency probe (report-only)
         env:
           BETTERKB_DATA: ${{ github.workspace }}/build/data

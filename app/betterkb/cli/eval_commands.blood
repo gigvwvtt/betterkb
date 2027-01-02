@@ -390,10 +390,200 @@ fn eval_q6_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, std.sy
     0
 }
 
+fn eval_external_usage() -> str {
+    let s = ""
+    s.push("usage: betterkb eval external [options]\n\n")
+    s.push("Report-only external evaluation over frozen strict-permissive fixtures.\n")
+    s.push("Prints stable ext_typo_eval and ext_nextword_eval key=value lines.\n\n")
+    s.push("Options:\n")
+    s.push("  --data-dir DIR           public data directory (default data/public)\n")
+    s.push("  --typo-fixture PATH      RuSpellGold word pairs fixture\n")
+    s.push("  --ru-fixture PATH        Tatoeba Russian held-out sample fixture\n")
+    s.push("  --en-fixture PATH        Tatoeba English held-out sample fixture\n")
+    s.push("  --model-ru PATH          RU BKLM model (default <data-dir>/q6/q6_ru.bin)\n")
+    s.push("  --model-en PATH          EN BKLM model (default <data-dir>/q6/q6_en.bin)\n")
+    s.push("  --limit N                suggestion/rank limit (default ${kb.eval.EXT_DEFAULT_LIMIT})\n")
+    s.push("  --max-targets N          production pipeline targets per sentence (default ${kb.eval.EXT_PIPELINE_MAX_TARGETS})\n")
+    s.push("  --help                   show this help\n")
+    s
+}
+
+fn eval_external_parse_u64(raw: str, flag: str) -> Option<u64> needs { std.sys.Stdio } {
+    let v = std.text.parse_u64(raw.clone()) catch {
+        std.Malformed { .. } | std.Overflow { .. } => {
+            std.sys.Stdio.eprintln("eval external: ${flag} expects a non-negative integer")
+            return .None
+        }
+    }
+    .Some(v)
+}
+
+fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let data_dir = "data/public"
+    let typo_path = kb.eval.EXT_TYPO_FIXTURE
+    let ru_fixture_path = kb.eval.EXT_TATOEBA_RU_FIXTURE
+    let en_fixture_path = kb.eval.EXT_TATOEBA_EN_FIXTURE
+    let model_ru = ""
+    let model_en = ""
+    let limit = kb.eval.EXT_DEFAULT_LIMIT
+    let max_targets = kb.eval.EXT_PIPELINE_MAX_TARGETS
+    let i = start
+    while i < args.len() {
+        let flag = args[i].clone()
+        if flag == "--help" || flag == "-h" {
+            out(eval_external_usage())?
+            return 0
+        }
+        if i + 1 >= args.len() {
+            std.sys.Stdio.eprintln("eval external: missing value for ${flag}")
+            return 2
+        }
+        if flag == "--data-dir" {
+            data_dir = args[i + 1].clone()
+            i += 2
+        } else if flag == "--typo-fixture" {
+            typo_path = args[i + 1].clone()
+            i += 2
+        } else if flag == "--ru-fixture" {
+            ru_fixture_path = args[i + 1].clone()
+            i += 2
+        } else if flag == "--en-fixture" {
+            en_fixture_path = args[i + 1].clone()
+            i += 2
+        } else if flag == "--model-ru" {
+            model_ru = args[i + 1].clone()
+            i += 2
+        } else if flag == "--model-en" {
+            model_en = args[i + 1].clone()
+            i += 2
+        } else if flag == "--limit" {
+            limit = match eval_external_parse_u64(args[i + 1].clone(), flag.clone()) { .Some(v) => v, .None => { return 2 } }
+            i += 2
+        } else if flag == "--max-targets" {
+            max_targets = match eval_external_parse_u64(args[i + 1].clone(), flag.clone()) { .Some(v) => v, .None => { return 2 } }
+            i += 2
+        } else {
+            std.sys.Stdio.eprintln("eval external: unknown option: ${flag}")
+            return 2
+        }
+    }
+    if limit == 0 || max_targets == 0 {
+        std.sys.Stdio.eprintln("eval external: --limit and --max-targets must be >= 1")
+        return 2
+    }
+    if model_ru.is_empty() {
+        model_ru = std.path.join(std.path.join(data_dir.clone(), "q6"), "q6_ru.bin")
+    }
+    if model_en.is_empty() {
+        model_en = std.path.join(std.path.join(data_dir.clone(), "q6"), "q6_en.bin")
+    }
+
+    let typo_fixture = try {
+        kb.eval.load_ext_typo_fixture(typo_path.clone())?
+    } catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("eval external: cannot read typo fixture path=${typo_path}")
+            return 1
+        }
+        std.Malformed { .. } => {
+            std.sys.Stdio.eprintln("eval external: malformed typo fixture path=${typo_path}")
+            return 1
+        }
+    }
+    let typo_settings = kb.eval.sweep_settings()
+    let typo_k = try {
+        kb.keyboard.load(data_dir.clone(), typo_settings)?
+    } catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("eval external: cannot load data dir path=${data_dir}")
+            return 1
+        }
+        std.Malformed { .. } => {
+            std.sys.Stdio.eprintln("eval external: malformed data dir path=${data_dir}")
+            return 1
+        }
+    }
+    kb.keyboard.set_language(mut typo_k, .Ru)
+    kb.keyboard.set_incognito(mut typo_k, true)
+    let typo_report = kb.eval.evaluate_ext_typo(mut typo_k, typo_fixture)
+    out(kb.eval.ext_typo_report_lines(typo_path.clone(), typo_report))?
+
+    let langs: Vec<str> = []
+    langs.push("ru")
+    langs.push("en")
+    for lang in langs {
+        let fixture_path = if lang == "ru" { ru_fixture_path.clone() } else { en_fixture_path.clone() }
+        let model_path = if lang == "ru" { model_ru.clone() } else { model_en.clone() }
+        let fixture = try {
+            kb.eval.load_ext_nextword_fixture(fixture_path.clone())?
+        } catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("eval external: cannot read nextword fixture lang=${lang} path=${fixture_path}")
+                return 1
+            }
+            std.Malformed { .. } => {
+                std.sys.Stdio.eprintln("eval external: malformed nextword fixture lang=${lang} path=${fixture_path}")
+                return 1
+            }
+        }
+        let outcome = kb.context_lm.load_path_checked(model_path.clone(), lang.clone())
+        if outcome.status != .Loaded {
+            std.sys.Stdio.eprintln("eval external: model load failed lang=${lang} status=${kb.context_lm.status_name(outcome.status)} path=${model_path}")
+            return 1
+        }
+        let rm = match outcome.model {
+            .Some(v) => v,
+            .None => {
+                std.sys.Stdio.eprintln("eval external: model load returned no model lang=${lang} path=${model_path}")
+                return 1
+            }
+        }
+        let q6_report = kb.eval.evaluate_ext_q6_corpus(rm.clone(), lang.clone(), fixture.clone(), limit)
+        out(kb.eval.ext_nextword_q6_line(fixture_path.clone(), lang.clone(), fixture.clone(), q6_report, limit))?
+
+        let pst = kb.settings.defaults()
+        pst.language = lang.clone()
+        let pk = try {
+            kb.keyboard.load_lazy(data_dir.clone(), pst)?
+        } catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("eval external: cannot load keyboard data dir path=${data_dir}")
+                return 1
+            }
+            std.Malformed { .. } => {
+                std.sys.Stdio.eprintln("eval external: malformed keyboard data dir path=${data_dir}")
+                return 1
+            }
+        }
+        let lang_enum = if lang == "ru" { kb.lang.Lang.Ru } else { kb.lang.Lang.En }
+        if !kb.keyboard.ensure_language(mut pk, lang_enum) {
+            std.sys.Stdio.eprintln("eval external: cannot activate language lang=${lang}")
+            return 1
+        }
+        kb.keyboard.set_incognito(mut pk, true)
+        match lang_enum {
+            .Ru => {
+                pk.q6_ru = .Some(rm.clone())
+                pk.q6_ru_checked = true
+            }
+            .En => {
+                pk.q6_en = .Some(rm.clone())
+                pk.q6_en_checked = true
+            }
+        }
+        let pipeline_report = kb.eval.evaluate_ext_pipeline(mut pk, fixture.clone(), max_targets)
+        out(kb.eval.ext_nextword_pipeline_line(fixture_path.clone(), lang.clone(), fixture.clone(), pipeline_report, max_targets))?
+    }
+    0
+}
+
 fn cmd_eval(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let sub = if mut_i + 1 < args.len() { args[mut_i + 1].clone() } else { "report" }
     if sub == "q6" {
         return eval_q6_command(args, mut_i + 2)?
+    }
+    if sub == "external" {
+        return eval_external_command(args, mut_i + 2)?
     }
     if sub == "golden" {
         let update = mut_i + 2 < args.len() && args[mut_i + 2] == "--update"

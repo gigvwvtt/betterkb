@@ -21,3 +21,18 @@ test "eval report aggregates production families and formats output" {
         assert json.contains("\"family\":\"nextword\"")
     }
 }
+
+
+test "eval external usage documents report-only options" {
+    let usage = eval_external_usage()
+    assert usage.contains("betterkb eval external")
+    assert usage.contains("--data-dir")
+    assert usage.contains("--typo-fixture")
+    assert usage.contains("--ru-fixture")
+    assert usage.contains("--en-fixture")
+    assert usage.contains("--model-ru")
+    assert usage.contains("--model-en")
+    assert usage.contains("--limit")
+    assert usage.contains("--max-targets")
+    assert usage.contains("report-only")
+}

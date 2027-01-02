@@ -1,0 +1,311 @@
+namespace kb.eval
+
+// External eval parser, provenance manifest, metrics and deterministic
+// bootstrap tests. These tests run offline on committed fixtures only.
+
+fn ext_test_stats() -> ExtParseStats {
+    ExtParseStats {
+        lines: 0,
+        comments: 0,
+        blank: 0,
+        malformed: 0,
+        duplicates: 0,
+        conflicts: 0,
+        missing_author: 0,
+        rows: 0,
+    }
+}
+
+fn ext_test_nextword_row(id: str, author: str, text: str) -> ExtNextWordRow {
+    ExtNextWordRow {
+        id: id.clone(),
+        author: author.clone(),
+        text: text.clone(),
+    }
+}
+
+fn ext_test_nextword_fixture(rows: Vec<ExtNextWordRow>) -> ExtNextWordFixture {
+    let stats = ext_test_stats()
+    stats.rows = rows.len()
+    ExtNextWordFixture {
+        rows: rows,
+        stats: stats,
+        bytes: 0,
+        sha256: "test",
+    }
+}
+
+fn ext_test_typo_fixture(cases: Vec<ExtTypoCase>) -> ExtTypoFixture {
+    let stats = ext_test_stats()
+    stats.rows = cases.len()
+    ExtTypoFixture {
+        cases: cases,
+        stats: stats,
+        bytes: 0,
+        sha256: "test",
+    }
+}
+
+test "external eval fixtures parse with provenance manifest and heldout split" {
+    provide { std.sys.Host } {
+        let typo = load_ext_typo_fixture(EXT_TYPO_FIXTURE)?
+        assert typo.cases.len() == 442 && typo.stats.rows == 442
+        assert typo.stats.malformed == 0 && typo.stats.duplicates == 0 && typo.stats.conflicts == 0
+        let spelling: u64 = 0
+        let yo: u64 = 0
+        let seen: Set<str> = Set.new()
+        for c in typo.cases.clone() {
+            assert !c.domain.is_empty()
+            assert ext_is_cyrillic_lower_word(c.typed.clone())
+            assert ext_is_cyrillic_lower_word(c.expected.clone())
+            assert c.typed != c.expected
+            assert seen.insert(c.typed.clone())
+            if c.kind == "yo" {
+                yo += 1
+                assert ext_fold_yo(c.typed.clone()) == ext_fold_yo(c.expected.clone())
+            } else {
+                spelling += 1
+                assert c.kind == "spelling"
+                assert ext_fold_yo(c.typed.clone()) != ext_fold_yo(c.expected.clone())
+            }
+        }
+        assert spelling == 320 && yo == 122
+
+        let ru = load_ext_nextword_fixture(EXT_TATOEBA_RU_FIXTURE)?
+        let en = load_ext_nextword_fixture(EXT_TATOEBA_EN_FIXTURE)?
+        assert ru.rows.len() == 500 && ru.stats.malformed == 0 && ru.stats.duplicates == 0 && ru.stats.missing_author == 0
+        assert en.rows.len() == 500 && en.stats.malformed == 0 && en.stats.duplicates == 0 && en.stats.missing_author == 0
+        for row in ru.rows.clone() {
+            assert !row.id.is_empty() && !row.author.is_empty() && row.author != "\\N"
+            assert kb.context_lm.sentence_hash(row.text.clone(), EXT_HELDOUT_SALT) % EXT_HELDOUT_MOD == 0
+        }
+        for row in en.rows.clone() {
+            assert !row.id.is_empty() && !row.author.is_empty() && row.author != "\\N"
+            assert kb.context_lm.sentence_hash(row.text.clone(), EXT_HELDOUT_SALT) % EXT_HELDOUT_MOD == 0
+        }
+
+        let manifest_text = std.sys.Fs.read_text("pkg/kb/eval/fixtures/external/manifest.json")?
+        let doc = std.json.Doc.parse(manifest_text)?
+        let root = doc.root()
+        assert kb.public_pack.json_str(root.clone(), "schema") == .Some("betterkb.external-eval-fixtures.v1")
+        let files = match kb.public_pack.json_array(root.clone(), "files") {
+            .Some(v) => v,
+            .None => { assert false; return }
+        }
+        let total: u64 = 0
+        for entry in files {
+            let rel = kb.public_pack.json_str(entry.clone(), "path") ?? ""
+            let bytes = kb.public_pack.json_u64(entry.clone(), "bytes") ?? 0
+            let sha = kb.public_pack.json_str(entry.clone(), "sha256") ?? ""
+            assert !rel.is_empty() && bytes > 0 && kb.public_pack.is_sha256_hex(sha.clone())
+            let license = kb.public_pack.json_str(entry.clone(), "license") ?? ""
+            assert kb.public_pack.is_allowed_license(license)
+            let full = std.path.join("pkg/kb/eval/fixtures/external", rel.clone())
+            let st = std.sys.Fs.stat(full.clone())?
+            assert st.len == bytes
+            assert kb.public_pack.sha256_file(full)? == sha
+            total += bytes
+        }
+        let expected_total = kb.public_pack.json_u64(root.clone(), "total_fixture_bytes") ?? 0
+        assert total == expected_total
+        let sources = match kb.public_pack.json_array(root.clone(), "sources") {
+            .Some(v) => v,
+            .None => { assert false; return }
+        }
+        assert sources.len() == 2
+        for source in sources {
+            let license = kb.public_pack.json_str(source.clone(), "license") ?? ""
+            assert kb.public_pack.is_allowed_license(license)
+            let url = kb.public_pack.json_str(source.clone(), "url") ?? ""
+            let revision = kb.public_pack.json_str(source.clone(), "revision") ?? ""
+            let license_text = kb.public_pack.json_str(source.clone(), "license_text") ?? ""
+            let notice = kb.public_pack.json_str(source.clone(), "notice_text") ?? ""
+            assert url.starts_with("https://") && !revision.is_empty()
+            let _ = std.sys.Fs.read_text(std.path.join("pkg/kb/eval/fixtures/external", license_text))?
+            let _ = std.sys.Fs.read_text(std.path.join("pkg/kb/eval/fixtures/external", notice))?
+        }
+    }
+}
+
+test "external fixture parsers count skip reasons deterministically" {
+    let typo_text = "# comment\n\naranea\tspelling\tпревет\tпривет\naranea\tspelling\tпревет\tпривет\nnews\tyo\tеще\tещё\nnews\tspelling\tпревет\tпривед\nbad\tkind\tслово\tслово\naranea\tspelling\tСлово\tслово\n"
+    let parsed = parse_ext_typo_text(typo_text)
+    assert parsed.0.len() == 2
+    assert parsed.1.lines == 8 && parsed.1.comments == 1 && parsed.1.blank == 1
+    assert parsed.1.duplicates == 1 && parsed.1.conflicts == 1 && parsed.1.malformed == 2
+    assert parsed.0[0].typed == "превет" && parsed.0[1].kind == "yo"
+
+    let next_text = "# comment\n\n1\talice\tHello world\n1\tbob\tAnother text\n2\talice\tHello world\n3\t\\N\tMissing author\nx\talice\tbad id\n4\talice\tbad\ttext\n"
+    let parsed_nw = parse_ext_nextword_text(next_text)
+    assert parsed_nw.0.len() == 1
+    assert parsed_nw.1.lines == 8 && parsed_nw.1.comments == 1 && parsed_nw.1.blank == 1
+    assert parsed_nw.1.duplicates == 2 && parsed_nw.1.missing_author == 1 && parsed_nw.1.malformed == 2
+    assert parsed_nw.0[0].id == "1" && parsed_nw.0[0].author == "alice"
+}
+
+test "external typo eval is deterministic and reports bootstrap fields without text" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", sweep_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        let cases: Vec<ExtTypoCase> = []
+        cases.push(ExtTypoCase { domain: "mini", kind: "spelling", typed: "превет", expected: "привет" })
+        cases.push(ExtTypoCase { domain: "mini", kind: "spelling", typed: "привет", expected: "приветик" })
+        let fixture = ext_test_typo_fixture(cases)
+        let report = evaluate_ext_typo(mut k, fixture.clone())
+        assert report.results.len() == 2
+        assert report.results[0].exact == 1 && report.results[0].folded == 1 && report.results[0].kept == 0
+        assert report.results[1].exact == 0 && report.results[1].kept == 1 && report.results[1].wrong == 0
+        let all = report.groups[0]
+        assert all.label == "all" && all.total == 2 && all.corrected == 1 && all.kept == 1 && all.wrong == 0
+        assert all.corrected_ci.low >= 0.0 && all.corrected_ci.high <= 1.0 && all.corrected_ci.low <= all.corrected_ci.high
+        let again = build_ext_typo_report(fixture.clone(), evaluate_ext_typo_cases(mut k, fixture.cases.clone()))
+        assert again.groups[0].corrected_ci.low == all.corrected_ci.low
+        assert again.groups[0].corrected_ci.high == all.corrected_ci.high
+        let lines = ext_typo_report_lines("inline.tsv", report)
+        assert lines.contains("ext_typo_eval lang=ru group=all")
+        assert lines.contains("corrected=1 corrected_rate=0.5000")
+        assert lines.contains("kept=1")
+        assert lines.contains("bootstrap_replicates=1000 bootstrap_seed=20270102")
+        assert lines.contains("group=kind:spelling")
+        assert lines.contains("group=domain:mini")
+        assert !lines.contains("превет") && !lines.contains("привет") && !lines.contains("приветик")
+        assert !lines.contains("typed=") && !lines.contains("expected=")
+    }
+}
+
+fn ext_test_model() -> kb.context_lm.BkLmModel {
+    let meta: Vec<kb.context_lm.MetaEntry> = []
+    meta.push(kb.context_lm.MetaEntry { key: "format", value: "BKLM1" })
+    meta.push(kb.context_lm.MetaEntry { key: "lang", value: "en" })
+    let words: Vec<str> = ["<s>", "</s>", "<unk>", "apple", "blue", "car", "pie", "red"]
+    let unigrams: Vec<kb.context_lm.UnigramEntry> = [
+        kb.context_lm.UnigramEntry { cost_q16: 1024u16, backoff_q8: 255u8, flags: 0u8 },
+        kb.context_lm.UnigramEntry { cost_q16: 1024u16, backoff_q8: 255u8, flags: 0u8 },
+        kb.context_lm.UnigramEntry { cost_q16: 2048u16, backoff_q8: 255u8, flags: 0u8 },
+        kb.context_lm.UnigramEntry { cost_q16: 1024u16, backoff_q8: 255u8, flags: 0u8 },
+        kb.context_lm.UnigramEntry { cost_q16: 1024u16, backoff_q8: 255u8, flags: 0u8 },
+        kb.context_lm.UnigramEntry { cost_q16: 1024u16, backoff_q8: 255u8, flags: 0u8 },
+        kb.context_lm.UnigramEntry { cost_q16: 1024u16, backoff_q8: 255u8, flags: 0u8 },
+        kb.context_lm.UnigramEntry { cost_q16: 1024u16, backoff_q8: 255u8, flags: 0u8 },
+    ]
+    let bigram_rows = kb.context_lm.BigramRows {
+        contexts: [7u32],
+        offsets: [0u32, 2u32],
+        words: [3u32, 6u32],
+        costs: [64u16, 512u16],
+    }
+    kb.context_lm.BkLmModel {
+        flags: kb.context_lm.FLAGS_V1,
+        meta: meta,
+        words: words,
+        unigrams: unigrams,
+        bigram_rows: bigram_rows,
+        trigram_rows: kb.context_lm.new_trigram_rows(),
+    }
+}
+
+fn ext_test_runtime_model() -> Option<kb.context_lm.RuntimeModel> {
+    let outcome = kb.context_lm.load_bytes_checked(kb.context_lm.encode_bytes(ext_test_model()), "en")
+    outcome.model
+}
+
+test "external nextword corpus eval and bootstrap are deterministic" {
+    let rm = match ext_test_runtime_model() {
+        .Some(v) => v,
+        .None => { assert false; return }
+    }
+    let rows: Vec<ExtNextWordRow> = []
+    rows.push(ext_test_nextword_row("1", "alice", "red apple pie"))
+    rows.push(ext_test_nextword_row("2", "bob", "red car"))
+    let fixture = ext_test_nextword_fixture(rows)
+    let report = evaluate_ext_q6_corpus(rm.clone(), "en", fixture.clone(), 3)
+    assert report.rows.len() == 2
+    assert report.totals.tokens == 5 && report.totals.in_vocab == 5
+    assert report.totals.top1 > 0 && report.totals.top1 <= report.totals.top3
+    assert report.totals.top3 <= report.totals.top5 && report.totals.top5 <= report.totals.tokens
+    assert report.ci.top1.low >= 0.0 && report.ci.top1.high <= 1.0 && report.ci.top1.low <= report.ci.top1.high
+    assert report.ci.ppl.low > 0.0 && report.ci.ppl.low <= report.ci.ppl.high
+    let again = evaluate_ext_q6_corpus(rm, "en", fixture.clone(), 3)
+    assert again.totals.top1 == report.totals.top1 && again.totals.mrr_sum == report.totals.mrr_sum
+    assert again.ci.top1.low == report.ci.top1.low && again.ci.ppl.high == report.ci.ppl.high
+    let line = ext_nextword_q6_line("inline.tsv", "en", fixture, report, 3)
+    assert line.contains("ext_nextword_eval lang=en mode=q6_corpus")
+    assert line.contains("tokens=5")
+    assert line.contains("top1_rate_ci_low=") && line.contains("top3_rate_ci_high=")
+    assert line.contains("coverage_rate=") && line.contains("mrr_ci_low=")
+    assert line.contains("ppl=") && line.contains("oov_rate=")
+    assert line.contains("bootstrap_replicates=1000 bootstrap_seed=20270102")
+    assert !line.contains("apple") && !line.contains("alice")
+}
+
+fn ext_test_pipeline_model() -> Option<kb.context_lm.RuntimeModel> {
+    let meta: Vec<kb.context_lm.MetaEntry> = []
+    meta.push(kb.context_lm.MetaEntry { key: "format", value: "BKLM1" })
+    meta.push(kb.context_lm.MetaEntry { key: "lang", value: "en" })
+    let words: Vec<str> = ["<s>", "</s>", "<unk>", "friend", "hello", "stale", "world"]
+    let unigrams: Vec<kb.context_lm.UnigramEntry> = [
+        kb.context_lm.UnigramEntry { cost_q16: 1024u16, backoff_q8: 255u8, flags: 0u8 },
+        kb.context_lm.UnigramEntry { cost_q16: 1024u16, backoff_q8: 255u8, flags: 0u8 },
+        kb.context_lm.UnigramEntry { cost_q16: 2048u16, backoff_q8: 255u8, flags: 0u8 },
+        kb.context_lm.UnigramEntry { cost_q16: 2048u16, backoff_q8: 255u8, flags: 0u8 },
+        kb.context_lm.UnigramEntry { cost_q16: 1024u16, backoff_q8: 255u8, flags: 0u8 },
+        kb.context_lm.UnigramEntry { cost_q16: 3072u16, backoff_q8: 255u8, flags: 0u8 },
+        kb.context_lm.UnigramEntry { cost_q16: 1024u16, backoff_q8: 255u8, flags: 0u8 },
+    ]
+    let bigram_rows = kb.context_lm.BigramRows {
+        contexts: [4u32],
+        offsets: [0u32, 2u32],
+        words: [3u32, 6u32],
+        costs: [2048u16, 128u16],
+    }
+    let model = kb.context_lm.BkLmModel {
+        flags: kb.context_lm.FLAGS_V1,
+        meta: meta,
+        words: words,
+        unigrams: unigrams,
+        bigram_rows: bigram_rows,
+        trigram_rows: kb.context_lm.new_trigram_rows(),
+    }
+    let outcome = kb.context_lm.load_bytes_checked(kb.context_lm.encode_bytes(model), "en")
+    outcome.model
+}
+
+test "external nextword production pipeline eval is deterministic and bounded" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let _ = st.set_bool("autocorrect", false)
+        let _ = st.set_bool("emoji_suggestions", false)
+        st.language = "en"
+        let k = kb.keyboard.load("fixtures/mini", st)?
+        let rm = match ext_test_pipeline_model() {
+            .Some(v) => v,
+            .None => { assert false; return }
+        }
+        kb.keyboard.set_language(mut k, .En)
+        k.q6_en = .Some(rm)
+        k.q6_en_checked = true
+        k.en_model = .None
+        kb.keyboard.set_incognito(mut k, true)
+        let rows: Vec<ExtNextWordRow> = []
+        rows.push(ext_test_nextword_row("1", "alice", "hello world"))
+        let fixture = ext_test_nextword_fixture(rows)
+        let report = evaluate_ext_pipeline(mut k, fixture.clone(), 1)
+        assert report.rows.len() == 1 && report.totals.probes == 1
+        assert report.totals.non_empty == 1 && report.totals.top1 == 1
+        assert report.ci.top1.low >= 0.0 && report.ci.top1.high <= 1.0
+        assert report.ci.mrr.low <= report.ci.mrr.high
+        let again = evaluate_ext_pipeline(mut k, fixture.clone(), 1)
+        assert again.totals.top1 == report.totals.top1 && again.ci.top1.low == report.ci.top1.low
+        let line = ext_nextword_pipeline_line("inline.tsv", "en", fixture, report, 1)
+        assert line.contains("ext_nextword_eval lang=en mode=production_pipeline")
+        assert line.contains("probes=1")
+        assert line.contains("top1_rate=1.0000")
+        assert line.contains("top1_rate_ci_low=") && line.contains("top3_rate_ci_high=")
+        assert line.contains("generic_fallback_rate=") && line.contains("odd_low_rate=")
+        assert line.contains("source_bigram=") && line.contains("source_fallback=")
+        assert line.contains("bootstrap_replicates=1000 bootstrap_seed=20270102")
+        assert !line.contains("hello") && !line.contains("world")
+    }
+}
