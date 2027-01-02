@@ -231,11 +231,6 @@ priv fn rt_bigram_find_cost_range(m: CompactModel, start: u64, end: u64, word: u
     .None
 }
 
-priv fn rt_bigram_find_cost(m: CompactModel, row: u64, word: u32) -> Option<u16> {
-    let .Some(rng) = rt_bigram_range(m, row) else { return .None }
-    rt_bigram_find_cost_range(m, rng.0, rng.1, word)
-}
-
 priv fn rt_bigram_add_ids(m: CompactModel, row: u64, mut ids: Vec<u32>, cap: u64) -> u64 {
     let .Some(rng) = rt_bigram_range(m, row) else { return 0u64 }
     let start = rng.0
