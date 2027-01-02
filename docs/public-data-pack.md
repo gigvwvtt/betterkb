@@ -162,7 +162,7 @@ success it prints one `[input] ok` line per pinned file, one `[output]` line
 per written file with path, bytes, rows and SHA-256, one `[manifest]` line and:
 
 ```text
-SUMMARY: gen_public_pack status=OK files=13 bytes=31607629 licenses=5 sources=6
+SUMMARY: gen_public_pack status=OK files=13 bytes=27388856 licenses=5 sources=6
 ```
 
 The renderers, hash helpers and manifest writer are deterministic. Running
@@ -174,6 +174,19 @@ are rebuilt from the checked-in `*_frequency.txt` files by the manual
 zero-weight rows already in the text stay unchanged; `gen-public-pack` also
 generates packs when regenerating a pack from upstream sources. The manifest
 hashes both packs and counts them in `output_files`/`output_bytes`.
+
+The committed BKD2 packs came from `Dictionary pack data` run
+[53244158313](https://github.com/gigvwvtt/betterkb/actions/runs/53244158313)
+on branch `feat/bkd2-compression` (`./build/betterkb gen-dict-pack` default
+BKD2, `--codes auto`):
+
+| Pack | Rows | Bytes | SHA-256 |
+|---|---:|---:|---|
+| `data/public/ru_frequency.bkdict` | 219518 | 13023925 | `040372fa500879bac80c71cdc1223a06a23b814579ef606cbbb235d8eed444d6` |
+| `data/public/en_frequency.bkdict` | 154733 | 7362232 | `95b681fbc8fca7998ee63105733fe3e2f5b3947aa0d0e1a69c7406b12ca307b5` |
+
+Both packs report `format=bkd2 ids_encoding=delta128 codes_encoding=u6`; the
+previous BKD1 files were 15,707,773 B (RU) and 8,897,157 B (EN).
 
 ## Verify
 
