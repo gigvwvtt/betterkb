@@ -183,7 +183,7 @@ fn nh_eval_safety(mut k: kb.keyboard.Keyboard, mode: kb.keyboard.AutocorrectScor
     nh_eval_reset(mut k, "en", mode)
     nh_eval_train(mut k, "en", NOISE_HABITS_TRAIN_RADIUS, 0.0, 0.0)
     let trained = k.noise_habits
-    let radii = [0.13, 0.22, 0.31, 0.48, 0.55, 0.60]
+    let radii: [f64] = [0.13, 0.22, 0.31, 0.48, 0.55, 0.60]
     for radius in radii {
         k.settings.noise_habits = false
         k.tap_bias = kb.keyboard.new_tap_bias()
