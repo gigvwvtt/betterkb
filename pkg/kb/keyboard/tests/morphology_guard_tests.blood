@@ -108,6 +108,52 @@ test "russian productive endings and yo forms are protected, typos still correct
     }
 }
 
+test "morph guard block event reports bounded metadata without words" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", morph_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        k.editor.set_text("пример")
+        let _ = kb.keyboard.commit_current_word(mut k)
+        assert k.log.drain_lines().len() == 0
+
+        kb.keyboard.enable_log(mut k, .Debug, 256)
+        k.editor.set_text("пример")
+        let _ = kb.keyboard.commit_current_word(mut k)
+        let early_found = false
+        for line in k.log.drain_lines() {
+            if line.contains("ev=morph_guard") {
+                early_found = true
+                assert line.contains("gate=\"morphology_guard\"")
+                assert line.contains("point=\"early\"")
+                assert line.contains("reason=\"public_lexicon\"")
+                assert !line.contains("typed=") && !line.contains("cand=")
+                assert !line.contains("пример")
+            }
+        }
+        assert early_found
+
+        k.editor.set_text("привета")
+        let _ = kb.keyboard.commit_current_word(mut k)
+        let late_found = false
+        for line in k.log.drain_lines() {
+            if line.contains("ev=morph_guard") {
+                late_found = true
+                assert line.contains("gate=\"morphology_guard\"")
+                assert line.contains("point=\"post_candidate\"")
+                assert line.contains("reason=\"inflection\"")
+                assert line.contains("rule_class=\"noun\"")
+                assert line.contains("rule_suffix=\"а\"")
+                assert line.contains("cand_protected=false")
+                assert line.contains("cand_reason=\"unprotected\"")
+                assert !line.contains("typed=") && !line.contains("cand=")
+                assert !line.contains("привета") && !line.contains("привет")
+            }
+        }
+        assert late_found
+    }
+}
+
 test "morphology eval cases keep negatives and correct normal typos" {
     provide { std.sys.Host } {
         let k = kb.keyboard.load("fixtures/mini", morph_settings())?

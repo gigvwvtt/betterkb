@@ -29,7 +29,7 @@ touch or swipe corpus is copied into the repository.
 | `q6_eval.blood` | Q6 context-model next-word evaluation over authored probes or a held-out corpus: top-1, top-5, coverage, MRR, in-vocabulary rate and next-token perplexity. Output uses stable `q6_eval key=value` lines. |
 | `q6_display_eval.blood` | Authored synthetic display-side Russian `е`/`ё` restoration cases for Q6 surface output: restored (`еще` -> `ещё`), ambiguous minimal pairs (`все`/`всё`, `берет`/`берёт`, `все-таки`/`всё-таки`) and negative exact/already-`ё`/missing cases. Output uses stable `q6_display_eval key=value` counts; canonical Q6 metrics stay unchanged. |
 | `unified_scorecard.blood` | Shared rows, text report and `betterkb.eval.unified.v1` JSON. Rates come from the same helpers for both renderers. |
-| `external_eval.blood` | Report-only external evaluation over frozen RuSpellGold word pairs and Tatoeba held-out sentences: parsers with skip-reason counts, fixture bytes/SHA-256, deterministic bootstrap confidence intervals (1,000 replicates, fixed seed `20270102`), per-group typo breakdowns, counts-only kept-row gate and candidate-stage attribution, counts-only candidate-generation probe for kept spelling rows with an in-dictionary target, and no-candidate target-coverage diagnostics, Q6 corpus metrics and production next-word pipeline metrics. Output uses stable `ext_typo_eval`, `ext_typo_gate_eval`, `ext_typo_stage_eval`, `ext_typo_candidate_probe`, `ext_typo_coverage_eval` and `ext_nextword_eval key=value` lines. |
+| `external_eval.blood` | Report-only external evaluation over frozen RuSpellGold word pairs and Tatoeba held-out sentences: parsers with skip-reason counts, fixture bytes/SHA-256, deterministic bootstrap confidence intervals (1,000 replicates, fixed seed `20270102`), per-group typo breakdowns, counts-only kept-row gate and candidate-stage attribution, candidate-generation probe for kept spelling rows with an in-dictionary target, hard-guard morphology attribution and no-candidate target-coverage diagnostics, Q6 corpus metrics and production next-word pipeline metrics. Output uses stable `ext_typo_eval`, `ext_typo_gate_eval`, `ext_typo_stage_eval`, `ext_typo_candidate_probe`, `ext_typo_morph_guard_eval`, `ext_typo_coverage_eval` and `ext_nextword_eval key=value` lines. |
 | `timing.blood` | In-process `kb.keyboard.load` and `load_lazy` samples. The first full load is the cold sample and later loads are warm-cache medians. These are load approximations, not keyboard-show or device timings. |
 | `golden.blood`, `golden_snapshots.blood` | Builders for autocorrect, candidates, swipe, next-word and spatial-gate snapshots, plus read-only check and explicit update helpers. |
 
@@ -129,19 +129,25 @@ Kept typo rows also report counts-only attribution for groups `all`,
 `gate` and `count` per kept row; `ext_typo_stage_eval` lines carry the
 candidate search `stage` (`tier1`, `deep`, `split`, `neighbor`, `tier2`),
 presence `state` (`present`/`absent`) and stage `gate` with a `count`.
-The eval temporarily enables the bounded debug log to read these stable gate
-fields and drains it per case; no word, candidate or sentence text is emitted.
-Kept rows whose final `gate=no_candidate` also emit `ext_typo_coverage_eval`
-counts per active language and group (`all`, `kind:spelling`, `kind:yo`). The
-eval looks the expected target up in the active production dictionary and
-records `target_present`/`target_absent`, target `target_user`,
-`target_rare_only` and `target_zero_count` subsets, edit-distance buckets
-`dist_0`/`dist_1`/`dist_2`/`dist_3plus` split by target presence
-(`present_dist_*`/`absent_dist_*`), length relation (`same_len`,
-`target_longer`, `target_shorter`), typed and target length windows
-(`<=4`, `5-8`, `>=9`) and `neighbor_eligible` (a present usable target at
-distance 1 with same length and typed length >= 5, which the same-length
-neighbor fallback can generate). Distance is the policy code-point
+`ext_typo_morph_guard_eval` lines break the kept hard-guard rows down by
+`lang`, `group`, `gate`, `point` (`early`, `post_candidate`, `no_candidate`,
+`known_candidate`), guard `reason`/`rule_class`/`rule_suffix`/`feature`,
+`typed_len`, `stem_len`, code-point `edit`, `typed_in_dict`,
+`target_in_dict`, candidate guard fields (`cand_protected`, `cand_reason`,
+`cand_rule_class`, `cand_rule_suffix`, `stem_match`, `suffix_match`) and
+`count`. The eval temporarily enables the bounded debug log to read these
+stable gate fields and drains it per case; no word, candidate or sentence text
+is emitted. Kept rows whose final `gate=no_candidate` also emit
+`ext_typo_coverage_eval` counts per active language and group (`all`,
+`kind:spelling`, `kind:yo`). The eval looks the expected target up in the
+active production dictionary and records `target_present`/`target_absent`,
+target `target_user`, `target_rare_only` and `target_zero_count` subsets,
+edit-distance buckets `dist_0`/`dist_1`/`dist_2`/`dist_3plus` split by target
+presence (`present_dist_*`/`absent_dist_*`), length relation (`same_len`,
+`target_longer`, `target_shorter`), typed and target length windows (`<=4`,
+`5-8`, `>=9`) and `neighbor_eligible` (a present usable target at distance 1
+with same length and typed length >= 5, which the same-length neighbor
+fallback can generate). Distance is the policy code-point
 optimal-string-alignment count used by autocorrect; its saturated `9` value
 falls in `3plus`. These are counts only: no typed, expected or candidate word
 and no dictionary entry ID is emitted.
@@ -336,6 +342,48 @@ same-length distance-1 pairs; 14 targets are present and neighbor-eligible. The
 length >= 9, so some of these rows may have had earlier candidates rejected
 instead of none generated. These are report-only counts, not a quality floor.
 
+### Report-only morphology-guard attribution baseline
+
+The kept hard-guard morphology snapshot comes from CI run
+[`53275556199`](https://github.com/gigvwvtt/betterkb/actions/runs/53275556199)
+on `2027-01-02`, commit `b5bc93b` (check job `164986043786`,
+`external-eval.log` from the check job). It uses the same staged public CLI
+data. The 46 kept `kind:spelling` hard-guard rows are `morphology_guard` 41,
+`morph_known_keep` 1, `proper_like_oov` 1, `short_length_edit` 1,
+`phrase_guard` 1 and `multiword_guard` 1.
+
+Of the 41 kept spelling `morphology_guard` rows:
+
+| Dimension | Counts |
+|---|---|
+| Guard point | `early` 10 (`public_lexicon`), `post_candidate` 25 (`inflection`), `no_candidate` 6 (`inflection`) |
+| Reason / rule class | `public_lexicon` 10 (`none`); `inflection` 31 (`adj` 11, `noun` 10, `verb` 10) |
+| Typed in dictionary | `false` 41 |
+| Target in dictionary | `true` 36, `false` 5 |
+| Code-point edit distance to target | `1` 39, `2` 2 |
+| Typed length / stem length | Typed 5-15 chars; no `verb_guard` feature hit |
+| Post-candidate guard | 25/25 candidates are themselves morphology-protected: `public_lexicon` 22, `inflection` 3; 2 same-stem and 1 same-suffix candidate mismatches |
+
+The 10 early stops are all `public_lexicon` matches where the typed word is
+absent from the active dictionary but present in the morphology lexicon, and
+the target is present at distance 1. The 25 post-candidate stops are all typed
+productive inflections whose selected candidate is protected by the lexicon or
+by a different inflection, so `correction_allowed` rejects it. The 6
+`no_candidate` stops keep the `morphology_guard` label because the typed
+inflection is protected, but no candidate was generated; 3 of those 6 targets
+are present in the dictionary. Inflection suffixes are spread across 26
+distinct endings (largest group `ых` 3; `ивать`, `ые`, `ь` 2 each), so no
+single suffix dominates.
+
+The single-row spelling remainder rows all have `target_in_dict=true`:
+`morph_known_keep` (known-candidate inflection, `ятся`, distance 1),
+`proper_like_oov` (length 5, distance 1), `short_length_edit` (length 5,
+distance 3), `phrase_guard` (length 7, distance 1) and `multiword_guard`
+(length 12, distance 2). The 4 kept `kind:yo` `morphology_guard` rows are 3
+`no_candidate` inflections and 1 `post_candidate` inflection with an
+unprotected candidate; all 4 targets are absent from the active dictionary.
+These are report-only counts, not a quality floor.
+
 ## Benchmarks
 
 Benchmark scripts use only the Python standard library and need a built CLI,
@@ -379,11 +427,12 @@ third-party corpus data for normal PR checks.
 - Public data guard: `check-public-assets --verify` prints `[FAIL]` lines and a
   final `SUMMARY: check_public_assets ...` line.
 - External eval: `eval external` prints `ext_typo_eval`, `ext_typo_gate_eval`,
-  `ext_typo_stage_eval`, `ext_typo_candidate_probe`, `ext_typo_coverage_eval`
-  and `ext_nextword_eval` lines with fixture bytes/SHA-256, input/skip
-  counters, metric counts/rates, bootstrap CI fields and counts-only kept-row
-  gate, stage, candidate-probe and no-candidate target-coverage attribution; CI
-  writes them to the job summary and `external-eval.log`.
+  `ext_typo_stage_eval`, `ext_typo_candidate_probe`, `ext_typo_morph_guard_eval`,
+  `ext_typo_coverage_eval` and `ext_nextword_eval` lines with fixture
+  bytes/SHA-256, input/skip counters, metric counts/rates, bootstrap CI fields
+  and counts-only kept-row gate, stage, candidate-probe, morphology-guard and
+  no-candidate target-coverage attribution; CI writes them to the job summary
+  and `external-eval.log`.
 - APK asset check: the `android` job prints required and forbidden asset lines
   and ends with `SUMMARY: apk_public_assets status=PASS` or `FAIL`.
 - Context model diagnostics: debug logs use `src=context_lm` with events
