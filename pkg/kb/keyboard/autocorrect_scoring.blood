@@ -145,6 +145,14 @@ pub const UNIFIED_ITER6_CTX_ACTIVE_MIN_DELTA_ANY: f64 = -1000.0
 pub const UNIFIED_ITER6_CTX_ACTIVE_MIN_DELTA_NONNEG: f64 = 0.0
 pub const UNIFIED_ITER6_SPATIAL_WEIGHT_045: f64 = 0.45
 
+// Iteration 6 report-only shape likelihood integration. Candidate scoring adds
+// a bounded per-tap log-likelihood term from shape_likelihood_eval when recorded
+// word taps match the candidate. The term stays zero when taps are absent or
+// unusable, so text-synced evaluation paths keep their baseline counts. The
+// weight is chosen independently as a modest fraction of score units; defaults
+// stay off and production scoring is unchanged.
+pub const UNIFIED_ITER6_SHAPE_WEIGHT: f64 = 0.25
+
 @derive(Copy)
 pub struct UnifiedScoringParams {
     pub context_mode: UnifiedContextMode
@@ -158,6 +166,7 @@ pub struct UnifiedScoringParams {
     pub short_oov_keep_len: u64
     pub noctx_cost_min: u64
     pub noctx_len_max: u64
+    pub shape_weight: f64
     pub spatial_mode: UnifiedSpatialMode
     pub spatial_weight: f64
     pub prior_rank_weight: f64
@@ -190,6 +199,7 @@ pub fn unified_base_params() -> UnifiedScoringParams {
         short_oov_keep_len: 0u64
         noctx_cost_min: 0u64
         noctx_len_max: 0u64
+        shape_weight: 0.0
         spatial_mode: .Normalized
         spatial_weight: UNIFIED_SPATIAL_WEIGHT
         prior_rank_weight: UNIFIED_PRIOR_RANK_WEIGHT
@@ -431,6 +441,24 @@ pub fn unified_params_for_variant(variant: str) -> UnifiedScoringParams {
         p.short_oov_keep_len = 2u64
         return p
     }
+    if name == "shape_default" {
+        let p = unified_default_params()
+        p.shape_weight = UNIFIED_ITER6_SHAPE_WEIGHT
+        return p
+    }
+    if name == "shape_rank" {
+        let p = unified_iter3_low_margin_base()
+        p.spatial_weight = UNIFIED_ITER3_SPATIAL_WEIGHT_035
+        p.shape_weight = UNIFIED_ITER6_SHAPE_WEIGHT
+        return p
+    }
+    if name == "shape_rank_evshort2" {
+        let p = unified_iter3_low_margin_base()
+        p.spatial_weight = UNIFIED_ITER3_SPATIAL_WEIGHT_035
+        p.short_oov_keep_len = 2u64
+        p.shape_weight = UNIFIED_ITER6_SHAPE_WEIGHT
+        return p
+    }
     unified_default_params()
 }
 
@@ -469,6 +497,9 @@ pub fn unified_variant_valid(raw: str) -> bool {
         || name == "combo_raw040_ctxrel15_mrel04_sup_ev2"
         || name == "combo_raw045_ctxrel15_mrel04_sup_ev2"
         || name == "combo_raw045_ctxrel20_mrel06_sup_ev2"
+        || name == "shape_default"
+        || name == "shape_rank"
+        || name == "shape_rank_evshort2"
 }
 
 pub fn unified_source_is_aux(source: str) -> bool {
@@ -658,6 +689,14 @@ pub struct UnifiedCandidateScore {
     pub ctx_gated: bool
     pub ctx_active_relief: bool
     pub ctx_gate_rule: str
+    pub shape_status: str
+    pub shape_matched: u64
+    pub shape_skipped: u64
+    pub shape_clamped: u64
+    pub shape_log_likelihood: f64
+    pub shape_mean_sq: f64
+    pub shape_per_tap_likelihood: f64
+    pub shape_term: f64
     pub spatial_term: f64
     pub word_prior: f64
     pub class_prior: f64
@@ -881,11 +920,11 @@ fn unified_personal_next(k: Keyboard, context_before: str) -> Vec<str> {
 pub fn prepare_unified_score_context(k: Keyboard, typed_lc: str, typed_known: bool, context_before: str) -> UnifiedScoreContext {
     let mut_ctx = empty_unified_score_context()
     mut_ctx.mode = .Unified
-    mut_ctx.params = unified_params_for_variant(k.autocorrect_scoring_variant.clone())
+    mut_ctx.params = experiment_effective_params(k)
     mut_ctx.q6_present = unified_q6_model_present(k)
     mut_ctx.q6_flag = k.settings.context_model
     mut_ctx.context_empty = context_before.trim().is_empty()
-    mut_ctx.context_terms = mut_ctx.q6_present && mut_ctx.q6_flag && !mut_ctx.context_empty
+    mut_ctx.context_terms = mut_ctx.q6_present && mut_ctx.q6_flag && !mut_ctx.context_empty && k.experiment.guard_context && k.experiment.context_source_q6
     mut_ctx.personal_next = unified_personal_next(k, context_before)
     if mut_ctx.context_terms {
         mut_ctx.prep = unified_prepare_prep(k, context_before)
@@ -1027,39 +1066,39 @@ pub fn unified_rival_margin(typed: TypedWord, cls: CorrectionClass) -> f64 {
 /// scoring; legacy rank/frequency and calibration floors are intentionally
 /// replaced by score + margin.
 pub fn unified_candidate_guard(k: Keyboard, typed: TypedWord, cand: CandidateWord) -> KeepReason {
-    if typed.len > cand.len + 1 || cand.len > typed.len + 1 {
+    if k.experiment.guard_length_diff && (typed.len > cand.len + 1 || cand.len > typed.len + 1) {
         if !cand.elongation {
             return .LengthDiff
         }
     }
-    if cand.cost > max_weighted_cost(typed.len) {
+    if k.experiment.guard_cost_limit && cand.cost > max_weighted_cost(typed.len) {
         return .CostLimit
     }
-    if typed.known {
-        if typed.user || typed.count == 0 || typed.log_freq >= AUTOCORRECT_COMMON_LOG_FREQ {
+    if typed.known && k.experiment.guard_known {
+        if k.experiment.guard_known_common && (typed.user || typed.count == 0 || typed.log_freq >= AUTOCORRECT_COMMON_LOG_FREQ) {
             return .KnownValid
         }
-        if typed.len <= AUTOCORRECT_KNOWN_SHORT_KEEP_LEN {
+        if k.experiment.guard_known_common && typed.len <= AUTOCORRECT_KNOWN_SHORT_KEEP_LEN {
             return .KnownShortKept
         }
-        if cand.cost > SPATIAL_NORMAL_COST || (cand.cost == SPATIAL_NORMAL_COST && typed.len < 7) {
+        if k.experiment.guard_cost_limit && (cand.cost > SPATIAL_NORMAL_COST || (cand.cost == SPATIAL_NORMAL_COST && typed.len < 7)) {
             return .CostLimit
         }
-        if autocorrect_feature_enabled(k.tuning.features, .KnownWeakKept)
+        if k.experiment.guard_known_common && autocorrect_feature_enabled(k.tuning.features, .KnownWeakKept)
                 && typed.log_freq < AUTOCORRECT_LOG_FREQ_FLOOR {
             return .KnownWeakKept
         }
-        if cand.count < typed.count.saturating_mul(AUTOCORRECT_RARE_RATIO) {
+        if k.experiment.guard_known_common && cand.count < typed.count.saturating_mul(AUTOCORRECT_RARE_RATIO) {
             return .KnownRareKept
         }
     }
-    if !cand.elongation && !cand.split {
+    if k.experiment.guard_distant_edits && !cand.elongation && !cand.split {
         let edits = plain_edit_count(typed.lc.clone(), cand.lc.clone())
         if edits >= 2 && cand.cost.to_f64() > edits.to_f64() * AUTOCORRECT_MAX_AVG_EDIT_COST {
             return .DistantEdits
         }
     }
-    if !typed.known && typed.len <= 3 && !cand.elongation && cand.cost >= SPATIAL_NORMAL_COST {
+    if k.experiment.guard_distant_edits && !typed.known && typed.len <= 3 && !cand.elongation && cand.cost >= SPATIAL_NORMAL_COST {
         return .DistantEdits
     }
     .Acceptable
@@ -1099,12 +1138,44 @@ pub fn unified_score_candidate_for_source(k: Keyboard, ctx: UnifiedScoreContext,
         let normalized = (cand.cost + mismatch).to_f64() / (SPATIAL_NORMAL_COST.to_f64() * longest.to_f64())
         mut_spatial = -ctx.params.spatial_weight * (normalized * 10.0)
     }
+    let mut_shape_status = "disabled"
+    let mut_shape_matched: u64 = 0u64
+    let mut_shape_skipped: u64 = 0u64
+    let mut_shape_clamped: u64 = 0u64
+    let mut_shape_log_likelihood = 0.0
+    let mut_shape_mean_sq = 0.0
+    let mut_shape_per_tap_likelihood = 0.0
+    let mut_shape_term = 0.0
+    if ctx.params.shape_weight > 0.0 {
+        let bias_active = tap_bias_active(k.tap_bias) && k.experiment.tap_bias_apply
+        let bias = tap_bias_offsets(k.tap_bias)
+        let shape_params = ShapeLikelihoodParams {
+            sigma_x: SHAPE_LIKELIHOOD_DEFAULT_SIGMA_X
+            sigma_y: SHAPE_LIKELIHOOD_DEFAULT_SIGMA_Y
+            bias_x: if bias_active { bias.0 } else { 0.0 }
+            bias_y: if bias_active { bias.1 } else { 0.0 }
+        }
+        let shape_result = shape_likelihood_eval(spatial_gate_layout_id(k), cand.word.clone(), k.word_tap_x.view_of(), k.word_tap_y.view_of(), shape_params)
+        mut_shape_status = shape_likelihood_status_name(shape_result.status)
+        mut_shape_matched = shape_result.matched
+        mut_shape_skipped = shape_result.skipped
+        mut_shape_clamped = shape_result.clamped
+        mut_shape_log_likelihood = shape_result.log_likelihood
+        mut_shape_mean_sq = shape_result.mean_sq
+        mut_shape_per_tap_likelihood = shape_result.per_tap_likelihood
+        if shape_result.status is .Ok && shape_result.matched > 0u64 {
+            let log_per_tap = std.f64.ln(shape_result.per_tap_likelihood)
+            if log_per_tap < 0.0 {
+                mut_shape_term = ctx.params.shape_weight * log_per_tap
+            }
+        }
+    }
     let mut_prior = unified_word_prior(ctx.params, cand.rank_score, cand.log_freq, cand.user)
     let mut_class = unified_class_prior(ctx.params, typed, cand, cls, edits) * ctx.params.class_scale
     let mut_personal = unified_personal_term(ctx.params, k, cand.lc.clone(), cand.user, ctx.personal_next.clone())
     let fb = feedback_lookup(k, typed.lc.clone(), cand.lc.clone())
     let mut_feedback = fb.adjustment
-    let total = mut_ctx.term + mut_spatial + mut_prior + mut_class + mut_personal + mut_feedback
+    let total = mut_ctx.term + mut_spatial + mut_shape_term + mut_prior + mut_class + mut_personal + mut_feedback
     let context_delta = mut_ctx.term - ctx.typed_ctx_term
     let base_threshold = unified_accept_threshold_with(ctx.params, typed, cand, cls)
     let mut_threshold = unified_context_threshold(ctx.params, base_threshold, ctx.context_terms, context_delta)
@@ -1124,6 +1195,14 @@ pub fn unified_score_candidate_for_source(k: Keyboard, ctx: UnifiedScoreContext,
         ctx_gated: mut_ctx_gated
         ctx_active_relief: mut_ctx_active_relief
         ctx_gate_rule: mut_ctx_gate_rule
+        shape_status: mut_shape_status
+        shape_matched: mut_shape_matched
+        shape_skipped: mut_shape_skipped
+        shape_clamped: mut_shape_clamped
+        shape_log_likelihood: mut_shape_log_likelihood
+        shape_mean_sq: mut_shape_mean_sq
+        shape_per_tap_likelihood: mut_shape_per_tap_likelihood
+        shape_term: mut_shape_term
         spatial_term: mut_spatial
         word_prior: mut_prior
         class_prior: mut_class
@@ -1184,6 +1263,14 @@ fn unified_log_candidate(mut k: Keyboard, ctx: UnifiedScoreContext, typed: Typed
         kb.logging.flag("ctx_gated", sc.ctx_gated),
         kb.logging.flag("ctx_active_relief", sc.ctx_active_relief),
         kb.logging.text("ctx_gate_rule", sc.ctx_gate_rule.clone()),
+        kb.logging.text("shape_status", sc.shape_status.clone()),
+        kb.logging.uint("shape_matched", sc.shape_matched),
+        kb.logging.uint("shape_skipped", sc.shape_skipped),
+        kb.logging.uint("shape_clamped", sc.shape_clamped),
+        kb.logging.float("shape_log_likelihood", sc.shape_log_likelihood),
+        kb.logging.float("shape_mean_sq", sc.shape_mean_sq),
+        kb.logging.float("shape_per_tap_likelihood", sc.shape_per_tap_likelihood),
+        kb.logging.float("shape_term", sc.shape_term),
         kb.logging.text("family", "scoring"),
         kb.logging.text("decision", gate),
         kb.logging.text("outcome", if accepted { "accepted" } else { "kept" }),
@@ -1191,7 +1278,7 @@ fn unified_log_candidate(mut k: Keyboard, ctx: UnifiedScoreContext, typed: Typed
     log_event(mut k, .Debug, "autocorrect", "scoring", fields)
 }
 
-pub fn log_unified_scoring_decision(mut k: Keyboard, ctx: UnifiedScoreContext, typed: TypedWord, top_word: str, has_top: bool, sc: UnifiedCandidateScore, runner_word: str, runner_score: f64, has_runner: bool, accepted: bool, reason: str, source: str, evidence_guard: str, guard_rejected: bool) {
+pub fn log_unified_scoring_decision(mut k: Keyboard, ctx: UnifiedScoreContext, typed: TypedWord, top_word: str, has_top: bool, sc: UnifiedCandidateScore, runner_word: str, runner_score: f64, has_runner: bool, accepted: bool, reason: str, source: str, evidence_guard: str, guard_rejected: bool, shape_rank_delta: i64) {
     if !kb.logging.Log.wants(k.log, .Debug) {
         return
     }
@@ -1244,6 +1331,15 @@ pub fn log_unified_scoring_decision(mut k: Keyboard, ctx: UnifiedScoreContext, t
         kb.logging.flag("ctx_gated", sc.ctx_gated),
         kb.logging.flag("ctx_active_relief", sc.ctx_active_relief),
         kb.logging.text("ctx_gate_rule", sc.ctx_gate_rule.clone()),
+        kb.logging.text("shape_status", sc.shape_status.clone()),
+        kb.logging.uint("shape_matched", sc.shape_matched),
+        kb.logging.uint("shape_skipped", sc.shape_skipped),
+        kb.logging.uint("shape_clamped", sc.shape_clamped),
+        kb.logging.float("shape_log_likelihood", sc.shape_log_likelihood),
+        kb.logging.float("shape_mean_sq", sc.shape_mean_sq),
+        kb.logging.float("shape_per_tap_likelihood", sc.shape_per_tap_likelihood),
+        kb.logging.float("shape_term", sc.shape_term),
+        kb.logging.int("shape_rank_delta", shape_rank_delta),
         kb.logging.flag("threshold_ok", threshold_ok),
         kb.logging.flag("rival_ok", rival_ok),
         kb.logging.float("runner_gap", runner_gap),
@@ -1261,7 +1357,7 @@ pub fn log_unified_scoring_decision(mut k: Keyboard, ctx: UnifiedScoreContext, t
     }
 }
 
-fn log_unified_calibration(mut k: Keyboard, ctx: UnifiedScoreContext, typed: TypedWord, top: CandidateWord, runner_word: str, runner_score: f64, has_runner: bool, accepted: bool, reason: str, source: str, sc: UnifiedCandidateScore, accepted_count: u64, evidence_guard: str, guard_rejected: bool) {
+fn log_unified_calibration(mut k: Keyboard, ctx: UnifiedScoreContext, typed: TypedWord, top: CandidateWord, runner_word: str, runner_score: f64, has_runner: bool, accepted: bool, reason: str, source: str, sc: UnifiedCandidateScore, accepted_count: u64, evidence_guard: str, guard_rejected: bool, shape_rank_delta: i64) {
     if !kb.logging.Log.wants(k.log, .Debug) {
         return
     }
@@ -1319,6 +1415,15 @@ fn log_unified_calibration(mut k: Keyboard, ctx: UnifiedScoreContext, typed: Typ
         kb.logging.flag("ctx_gated", sc.ctx_gated),
         kb.logging.flag("ctx_active_relief", sc.ctx_active_relief),
         kb.logging.text("ctx_gate_rule", sc.ctx_gate_rule.clone()),
+        kb.logging.text("shape_status", sc.shape_status.clone()),
+        kb.logging.uint("shape_matched", sc.shape_matched),
+        kb.logging.uint("shape_skipped", sc.shape_skipped),
+        kb.logging.uint("shape_clamped", sc.shape_clamped),
+        kb.logging.float("shape_log_likelihood", sc.shape_log_likelihood),
+        kb.logging.float("shape_mean_sq", sc.shape_mean_sq),
+        kb.logging.float("shape_per_tap_likelihood", sc.shape_per_tap_likelihood),
+        kb.logging.float("shape_term", sc.shape_term),
+        kb.logging.int("shape_rank_delta", shape_rank_delta),
         kb.logging.flag("threshold_ok", threshold_ok),
         kb.logging.flag("rival_ok", rival_ok),
         kb.logging.float("runner_gap", runner_gap),
@@ -1369,6 +1474,14 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
         ctx_gated: false
         ctx_active_relief: false
         ctx_gate_rule: "inactive"
+        shape_status: "disabled"
+        shape_matched: 0u64
+        shape_skipped: 0u64
+        shape_clamped: 0u64
+        shape_log_likelihood: 0.0
+        shape_mean_sq: 0.0
+        shape_per_tap_likelihood: 0.0
+        shape_term: 0.0
         spatial_term: 0.0
         word_prior: 0.0
         class_prior: 0.0
@@ -1388,6 +1501,7 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
     let last_cost: u64 = 0
     let prefix_blocked = false
     let accepted: Vec<CandidateWord> = []
+    let scored_totals: Vec<(f64, f64)> = []
     let mut_trace_emitted: u64 = 0
     let guard_ctx = guard_context(k, typed_lc.clone(), typed.known)
     let typed_morph = morphology_guard_logged(mut k, typed_lc.clone(), "pick_typed")
@@ -1408,7 +1522,11 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
             continue
         }
         let cand = candidate_word(raw)
-        let guard = candidate_guard(guard_ctx, typed_lc, cand.lc, cand.count)
+        let guard = if k.experiment.guard_multiword {
+            candidate_guard(guard_ctx, typed_lc, cand.lc, cand.count)
+        } else {
+            KeepReason.Acceptable
+        }
         if guard != .Acceptable {
             last_reason = guard
             let guard_decision = if guard == .PrefixProtected { "prefix_protect" } else { "multiword_protect" }
@@ -1425,7 +1543,7 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
             continue
         }
         let prefix = prefix_loss_guard(k.lang, typed_lc, cand.lc)
-        if prefix != .Acceptable {
+        if k.experiment.guard_prefix && prefix != .Acceptable {
             prefix_blocked = true
             last_reason = prefix
             if log_on {
@@ -1443,7 +1561,7 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
         let phrase_detail = phrase_candidate_guard_detail(k, typed_lc, cand.lc, context_before)
         let phrase = phrase_detail.0
         let phrase_decision = phrase_detail.1
-        if phrase != .Acceptable {
+        if k.experiment.guard_phrase && phrase != .Acceptable {
             last_reason = phrase
             if log_on {
                 gate_record_metric(mut k, "phrase_guard", phrase_decision.clone())
@@ -1462,7 +1580,7 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
             last_reason = .KnownMorphKept
             record_morph_point_outcome(mut k, "known_candidate", true)
             if log_on {
-                log_morph_guard_block(mut k, typed_morph, "known_candidate", "morph_known_keep", kb.text.char_count(typed_lc), cand.lc, true, "none", .None)
+                log_morph_guard_block(mut k, typed_morph, "known_candidate", "morph_known_keep", kb.text.char_count(typed_lc), typed_lc, cand.lc, true, "none", .None)
                 if mut_trace_emitted < 16u64 {
                     log_candidate_trace(mut k, source, raw_word.clone(), "guard", "morph_known_keep", 0.0, "known_morph", "morph_known_keep", 0.0, 0.0)
                     mut_trace_emitted += 1
@@ -1474,8 +1592,7 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
             continue
         }
         if !known && typed_morph.protected && typed_morph.reason == .Inflection {
-            let check = morphology_correction_check(k, typed_lc, cand.lc, typed_morph)
-            if !check.allowed {
+            if !morphology_allows_correction(k, typed_lc, cand.lc, typed_morph) {
                 last_reason = .MorphologyProtected
                 if log_on {
                     if mut_trace_emitted < 16u64 {
@@ -1528,6 +1645,9 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
             continue
         }
         let sc = unified_score_candidate_for_source(k, ctx, typed, cand.clone(), source)
+        if ctx.params.shape_weight > 0.0 {
+            scored_totals.push((sc.total, sc.total - sc.shape_term))
+        }
         if log_on {
             if fb.matched && mut_fb_logged < 8u64 {
                 log_feedback_read(mut k, source, typed_lc, cand.lc.clone(), fb)
@@ -1571,13 +1691,13 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
     if !known && final_best is .Some(_) {
         match final_best.clone() {
             .Some(top) => {
-                if proper_like_oov_guard(typed_lc.clone(), top.lc.clone(), top.cost) == .ProperLikeOov {
+                if k.experiment.guard_proper_like && proper_like_oov_guard(typed_lc.clone(), top.lc.clone(), top.cost) == .ProperLikeOov {
                     last_word = top.word.clone()
                     last_count = top.count
                     last_cost = top.cost
                     final_best = .None
                     proper_rejected = true
-                } else if short_length_edit_guard(typed_lc.clone(), top.lc.clone(), top.elongation) == .ShortLengthEdit {
+                } else if k.experiment.guard_short_length && short_length_edit_guard(typed_lc.clone(), top.lc.clone(), top.elongation) == .ShortLengthEdit {
                     last_word = top.word.clone()
                     last_count = top.count
                     last_cost = top.cost
@@ -1589,7 +1709,8 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
         }
     }
     if final_best is .Some(_) {
-        if final_score.delta < final_score.threshold {
+        let threshold_failed = k.experiment.guard_unified_threshold && final_score.delta < final_score.threshold
+        if threshold_failed {
             gate_record_metric(mut k, "scoring_gate", "below_margin")
             match final_best.clone() {
                 .Some(top) => {
@@ -1603,7 +1724,7 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
             margin_rejected = true
         } else {
             gate_record_metric(mut k, "scoring_gate", "threshold_ok")
-            if runner is .Some(_) && final_score.total - runner_score < final_score.rival_margin {
+            if k.experiment.guard_rival_margin && runner is .Some(_) && final_score.total - runner_score < final_score.rival_margin {
                 gate_record_metric(mut k, "scoring_gate", "below_rival_margin")
                 match final_best.clone() {
                     .Some(top) => {
@@ -1623,8 +1744,9 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
         }
     }
     let evidence_guard_rejected = false
-    let evidence_guard_reason = if kb.keyboard.unified_evidence_guard_active(ctx.params) { "not_reached" } else { "off" }
-    if final_best is .Some(_) && kb.keyboard.unified_evidence_guard_active(ctx.params) {
+    let evidence_guard_active = k.experiment.guard_evidence && kb.keyboard.unified_evidence_guard_active(ctx.params)
+    let evidence_guard_reason = if evidence_guard_active { "not_reached" } else { "off" }
+    if final_best is .Some(_) && evidence_guard_active {
         match final_best.clone() {
             .Some(top) => {
                 let context_delta = final_score.ctx_term - ctx.typed_ctx_term
@@ -1693,6 +1815,22 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
     } else {
         last_reason
     }
+    let mut_shape_rank_delta: i64 = 0i64
+    if ctx.params.shape_weight > 0.0 && best is .Some(_) {
+        let top_with = best_score.total
+        let top_without = best_score.total - best_score.shape_term
+        let mut_rank_with: u64 = 1u64
+        let mut_rank_without: u64 = 1u64
+        for pair in scored_totals {
+            if pair.0 > top_with + 0.0000001 {
+                mut_rank_with += 1u64
+            }
+            if pair.1 > top_without + 0.0000001 {
+                mut_rank_without += 1u64
+            }
+        }
+        mut_shape_rank_delta = mut_rank_without.to_i64() - mut_rank_with.to_i64()
+    }
     if log_on {
         let top_word = match final_best.clone() {
             .Some(top) => top.word.clone(),
@@ -1707,9 +1845,9 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
             .None => "",
         }
         let has_runner = runner is .Some(_)
-        log_unified_scoring_decision(mut k, ctx, typed, top_word, has_top, final_score, runner_word, runner_score, has_runner, final_best is .Some(_), keep_reason_name(final_reason), source.clone(), evidence_guard_reason.clone(), guard_rejected)
+        log_unified_scoring_decision(mut k, ctx, typed, top_word, has_top, final_score, runner_word, runner_score, has_runner, final_best is .Some(_), keep_reason_name(final_reason), source.clone(), evidence_guard_reason.clone(), guard_rejected, mut_shape_rank_delta)
         match best.clone() {
-            .Some(cal_top) => log_unified_calibration(mut k, ctx, typed, cal_top, runner_word, runner_score, has_runner, final_best is .Some(_), keep_reason_name(final_reason), source, final_score, accepted.len(), evidence_guard_reason.clone(), guard_rejected)
+            .Some(cal_top) => log_unified_calibration(mut k, ctx, typed, cal_top, runner_word, runner_score, has_runner, final_best is .Some(_), keep_reason_name(final_reason), source, final_score, accepted.len(), evidence_guard_reason.clone(), guard_rejected, mut_shape_rank_delta)
             .None => {}
         }
     }

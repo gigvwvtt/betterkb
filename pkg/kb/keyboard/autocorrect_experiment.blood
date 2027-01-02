@@ -1,0 +1,832 @@
+namespace kb.keyboard
+
+// Experiment-only composable state and knob registry for autocorrect evals.
+//
+// Every restored or rejected experimental mechanism stays in the engine
+// behind a default-off flag or an opt-in override declared here. Production
+// Legacy/off defaults are unchanged: this module only describes knobs,
+// validates experiment overrides and produces reproducible effective state.
+// No raw user text is stored or emitted.
+
+pub struct ExperimentKnobDescriptor {
+    pub name: str
+    pub kind: str
+    pub default_value: str
+    pub min_value: str
+    pub max_value: str
+    pub step: str
+    pub levels: str
+    pub description: str
+}
+
+fn exp_knob(name: str, kind: str, default_value: str, min_value: str, max_value: str, step: str, levels: str, description: str) -> ExperimentKnobDescriptor {
+    ExperimentKnobDescriptor {
+        name: name.clone()
+        kind: kind.clone()
+        default_value: default_value.clone()
+        min_value: min_value.clone()
+        max_value: max_value.clone()
+        step: step.clone()
+        levels: levels.clone()
+        description: description.clone()
+    }
+}
+
+fn exp_param_knob(name: str, kind: str, default_value: str, min_value: str, max_value: str, step: str, description: str) -> ExperimentKnobDescriptor {
+    exp_knob(name.clone(), kind.clone(), default_value.clone(), min_value.clone(), max_value.clone(), step.clone(), "", description.clone())
+}
+
+fn exp_toggle_knob(name: str, default_value: str, description: str) -> ExperimentKnobDescriptor {
+    exp_knob(name.clone(), "bool", default_value.clone(), "off", "on", "1", "off,on", description.clone())
+}
+
+fn exp_enum_knob(name: str, default_value: str, levels: str, description: str) -> ExperimentKnobDescriptor {
+    exp_knob(name.clone(), "enum", default_value.clone(), "", "", "", levels.clone(), description.clone())
+}
+
+/// Machine-readable knob registry. Every numeric/categorical scoring, guard,
+/// morphology, shape, tap and feature knob is declared with kind, default,
+/// bounds and step/levels so the eval matrix can sweep and validate it.
+pub fn experiment_knob_descriptors() -> Vec<ExperimentKnobDescriptor> {
+    let out: Vec<ExperimentKnobDescriptor> = []
+    out.push(exp_enum_knob("scoring_mode", "legacy", "legacy,unified", "autocorrect scoring path"))
+    out.push(exp_enum_knob("scoring_variant", "default", "default,base,lift_lo,lift_hi,lift_margin,lift_spatial,lift_thresh,old_fix,raw_s035,raw_s050,raw_s070,raw_s085,raw_c035_s050,lift_s050,ctxclip_mild_s040,ctxclip_strong_s020,ctxclip_strong_s040,ctxaux_s020,ctxcombo_s020,ctxcombo_s040,evshort2,evshort3,evshort3_far10l7,evshort3_far8l5,evfar10l7,evfar8l5,combo_raw035_ev2,combo_raw040_ctxrel15_mrel04_ev2,combo_raw045_ctxrel15_mrel04_ev2,combo_raw045_ctxrel20_mrel06_ev2,combo_raw040_ctxrel15_mrel04_sup_ev2,combo_raw045_ctxrel15_mrel04_sup_ev2,combo_raw045_ctxrel20_mrel06_sup_ev2,shape_default,shape_rank,shape_rank_evshort2", "named unified parameter preset alias"))
+    out.push(exp_enum_knob("morph_variant", "default", "default,oov_strict", "opt-in morphology OOV-strict guard variant"))
+    out.push(exp_toggle_knob("deep_scan_trigger", "off", "trigger deep scan when shallow accepts nothing (D9)"))
+    out.push(exp_toggle_knob("commit_scan_cap", "off", "raise commit tier-1 scan cap to 12000 (D10)"))
+    out.push(exp_enum_knob("feature_profile", "balanced", "legacy,safe,balanced", "named autocorrect feature profile"))
+    out.push(exp_enum_knob("calibration_preset", "balanced", "strict,balanced,relaxed", "named calibration preset"))
+    out.push(exp_enum_knob("context_source", "q6", "q6,none", "context source seam"))
+    out.push(exp_toggle_knob("feedback", "off", "session correction feedback enable"))
+    out.push(exp_toggle_knob("autolearn", "off", "autolearn store enable"))
+    out.push(exp_toggle_knob("morphology_early_guard", "on", "early morphology guard enable"))
+    out.push(exp_toggle_knob("morphology_post_guard", "on", "post-candidate morphology guard enable"))
+    out.push(exp_toggle_knob("multiword_guard", "on", "prefix completion and split multiword candidate guard enable"))
+    out.push(exp_toggle_knob("length_diff_guard", "on", "candidate length difference guard enable"))
+    out.push(exp_toggle_knob("cost_limit_guard", "on", "weighted cost ceiling guard enable"))
+    out.push(exp_toggle_knob("rank_floor_guard", "on", "legacy candidate rank floor guard enable"))
+    out.push(exp_toggle_knob("freq_floor_guard", "on", "legacy candidate frequency floor guard enable"))
+    out.push(exp_toggle_knob("distant_edits_guard", "on", "distant multi-edit cost guard enable"))
+    out.push(exp_toggle_knob("calibration_confidence_guard", "on", "calibration confidence floor guard enable"))
+    out.push(exp_toggle_knob("calibration_evidence_guard", "on", "calibration evidence floor guard enable"))
+    out.push(exp_toggle_knob("rival_margin_guard", "on", "legacy and unified rival margin guard enable"))
+    out.push(exp_toggle_knob("unified_threshold_guard", "on", "unified accept threshold guard enable"))
+    out.push(exp_enum_knob("pool", "legacy", "legacy,pool", "candidate generation path"))
+    out.push(exp_enum_knob("decision", "staged", "staged,deferred", "decision orchestration"))
+    out.push(exp_toggle_knob("deep_on_empty", "off", "bounded deep scan on empty shallow result"))
+    out.push(exp_enum_knob("guard_preset", "off", "off,oov_ratio_1_25,oov_ratio_1_5,oov_rival_2,oov_rival_4", "opt-in safety guard preset"))
+    out.push(exp_toggle_knob("safety_guard", "on", "safety guard stage enable"))
+    out.push(exp_enum_knob("context_mode", "lift", "raw_logp,lift", "context term mode"))
+    out.push(exp_param_knob("ctx_weight", "f64", "0.55", "0.0", "2.0", "0.05", "context term weight"))
+    out.push(exp_param_knob("ctx_prob_floor", "f64", "0.000000001", "0.0", "0.1", "0.000000001", "context probability floor"))
+    out.push(exp_param_knob("ctx_neg_floor", "f64", "0.0", "0.0", "5.0", "0.05", "negative context clamp floor"))
+    out.push(exp_toggle_knob("ctx_aux_neutral", "off", "neutralize aux channel context"))
+    out.push(exp_param_knob("short_oov_keep_len", "u64", "0", "0", "10", "1", "short OOV no-context keep length"))
+    out.push(exp_param_knob("noctx_cost_min", "u64", "0", "0", "30", "1", "no-context distant plain raw cost floor"))
+    out.push(exp_param_knob("noctx_len_max", "u64", "0", "0", "20", "1", "no-context distant plain max typed length"))
+    out.push(exp_param_knob("shape_weight", "f64", "0.0", "0.0", "2.0", "0.05", "shape likelihood term weight"))
+    out.push(exp_enum_knob("spatial_mode", "normalized", "normalized,flat", "spatial penalty mode"))
+    out.push(exp_param_knob("spatial_weight", "f64", "0.20", "0.0", "2.0", "0.05", "spatial penalty weight"))
+    out.push(exp_param_knob("prior_rank_weight", "f64", "1.15", "0.0", "3.0", "0.05", "dictionary rank prior weight"))
+    out.push(exp_param_knob("prior_log_weight", "f64", "0.85", "0.0", "3.0", "0.05", "log frequency prior weight"))
+    out.push(exp_param_knob("prior_user_boost", "f64", "0.25", "0.0", "2.0", "0.05", "user word prior boost"))
+    out.push(exp_param_knob("personal_cap", "f64", "0.65", "0.0", "2.0", "0.05", "personal evidence cap"))
+    out.push(exp_param_knob("personal_user_boost", "f64", "0.40", "0.0", "2.0", "0.05", "personal user boost"))
+    out.push(exp_param_knob("personal_learned_boost", "f64", "0.30", "0.0", "2.0", "0.05", "personal learned boost"))
+    out.push(exp_param_knob("personal_next_boost", "f64", "0.15", "0.0", "2.0", "0.05", "personal next-word boost"))
+    out.push(exp_param_knob("multi_edit_penalty", "f64", "0.10", "0.0", "1.0", "0.01", "multi-edit prior penalty"))
+    out.push(exp_param_knob("multi_edit_cap", "f64", "0.30", "0.0", "2.0", "0.05", "multi-edit prior cap"))
+    out.push(exp_param_knob("rival_margin_base", "f64", "0.05", "0.0", "0.5", "0.01", "OOV rival margin base"))
+    out.push(exp_param_knob("rival_margin_known", "f64", "0.08", "0.0", "0.5", "0.01", "known rival margin"))
+    out.push(exp_param_knob("threshold_oov", "f64", "0.28", "0.05", "1.0", "0.01", "OOV accept threshold base"))
+    out.push(exp_param_knob("threshold_known", "f64", "0.50", "0.05", "1.0", "0.01", "known accept threshold base"))
+    out.push(exp_param_knob("class_scale", "f64", "1.0", "0.0", "3.0", "0.1", "class prior scale"))
+    out.push(exp_param_knob("typed_oov_prior", "f64", "0.0", "-2.0", "2.0", "0.05", "typed OOV no-error prior"))
+    out.push(exp_toggle_knob("deep_scan", "on", "feature: deep multi-edit scan"))
+    out.push(exp_toggle_knob("known_weak_kept", "on", "feature: keep weak known words"))
+    out.push(exp_toggle_knob("verb_guard", "on", "feature: imperative verb guard"))
+    out.push(exp_toggle_knob("ru_yo_fold", "on", "feature: Russian e/yo spatial fold"))
+    out.push(exp_toggle_knob("morphology_guard", "on", "morphology guard stage enable"))
+    out.push(exp_toggle_knob("morph_lexicon", "on", "morphology lexicon subclass enable"))
+    out.push(exp_toggle_knob("morph_rules", "on", "morphology rules subclass enable"))
+    out.push(exp_toggle_knob("morph_yo", "on", "morphology yo-form subclass enable"))
+    out.push(exp_toggle_knob("word_shape_guard", "on", "word shape precheck enable"))
+    out.push(exp_toggle_knob("user_fixed_guard", "on", "user-fixed word keep enable"))
+    out.push(exp_toggle_knob("typo_guard", "on", "single-char typo guard enable"))
+    out.push(exp_toggle_knob("url_guard", "on", "URL/path precheck enable"))
+    out.push(exp_toggle_knob("spatial_gate", "on", "spatial touch-noise gate enable"))
+    out.push(exp_toggle_knob("phrase_guard", "on", "phrase/multiword candidate guard enable"))
+    out.push(exp_toggle_knob("prefix_guard", "on", "prefix loss candidate guard enable"))
+    out.push(exp_toggle_knob("known_guard", "on", "known word guard path enable"))
+    out.push(exp_toggle_knob("known_common_guard", "on", "known common/user/zero keep enable"))
+    out.push(exp_toggle_knob("known_morph_guard", "on", "known paradigm stem keep enable"))
+    out.push(exp_toggle_knob("proper_like_guard", "on", "proper-like vowel OOV guard enable"))
+    out.push(exp_toggle_knob("short_length_guard", "on", "short multi-edit length guard enable"))
+    out.push(exp_toggle_knob("evidence_guard", "on", "unified evidence guard enable"))
+    out.push(exp_toggle_knob("context_guard", "on", "context contribution enable"))
+    out.push(exp_toggle_knob("blocked_guard", "on", "blocked word guard enable"))
+    out.push(exp_toggle_knob("tap_bias", "on", "apply per-user tap bias in shape/spatial paths"))
+    out.push(exp_toggle_knob("tap_geometry", "off", "enable per-key tap geometry model"))
+    out.push(exp_toggle_knob("noise_habits", "off", "enable adaptive tap noise habits"))
+    out.push(exp_enum_knob("tap_profile", "none", "none", "tap input profile seam for tap-aware eval simulation"))
+    out
+}
+
+fn exp_registry_status(name: str, kind: str, default_value: str) -> str {
+    if name == "shape_weight" { return "rejected_invalid_eval_retained_default_off" }
+    if name == "deep_on_empty" { return "rejected_tradeoff_retained_default_off" }
+    if name == "morph_variant" { return "rejected_tradeoff_retained_default_off" }
+    if name == "deep_scan_trigger" || name == "commit_scan_cap" { return "rejected_tradeoff_retained_default_off" }
+    if kind == "bool" && default_value == "on" { return "diagnostic_default_on_axis" }
+    if kind == "bool" && default_value == "off" { return "default_off_axis" }
+    "axis"
+}
+
+fn exp_registry_provenance(name: str) -> str {
+    if name == "shape_weight" { return "RE-J c61ee39 restored default-off; D7 text-only MECHANISM_NOT_ACTIVE; D8 tap-aware via RE-S d4ef9dd" }
+    if name == "deep_on_empty" { return "RE-I 11f86b7..8f997e3 manual port; retained default-off; D2 staged and D3 deferred" }
+    if name == "morph_variant" { return "RE-L 9ec578d cherry-picked oov_strict variant; rejected tradeoff retained under Keyboard.autocorrect_morph_variant" }
+    if name == "deep_scan_trigger" { return "c3d63dd + 5adfc2d ported as default-off knob; D9" }
+    if name == "commit_scan_cap" { return "8392f1e + 96c9078 ported as default-off knob; D10" }
+    if name == "feature_profile" || name == "calibration_preset" { return "22cb6ee sensitivity flags plus tuning preset/profile APIs" }
+    if name == "scoring_variant" { return "core unified variants plus RE-K combos merged in 0adbdc6 and RE-J shape variants" }
+    if name == "tap_profile" || name == "tap_bias" || name == "tap_geometry" || name == "noise_habits" { return "core tap state plus RE-S d4ef9dd adapter seam; tap-dependent rows require tap signal" }
+    if name == "morphology_guard" || name == "morphology_early_guard" || name == "morphology_post_guard" || name == "morph_lexicon" || name == "morph_rules" || name == "morph_yo" || name == "known_morph_guard" { return "core morphology guard plus RE-Q a82c0af merged as f2984fc and RE-L oov_strict variant" }
+    if name == "feedback" || name == "autolearn" || name == "context_source" { return "RE-U feedback/autolearn/context axes; report-only session switches" }
+    if name.ends_with("_guard") || name == "guard_preset" || name == "spatial_gate" { return "RE-U guard audit; diagnostic default-on experiment toggle only, release default locked on" }
+    if name == "scoring_mode" || name == "pool" || name == "decision" { return "core design axis" }
+    "core dev base f2984fc"
+}
+
+pub fn experiment_registry_text() -> str {
+    let out = ""
+    for k in experiment_knob_descriptors() {
+        out.push("knob name=${k.name} id=knob.${k.name} kind=${k.kind} default=${k.default_value} status=${exp_registry_status(k.name.clone(), k.kind.clone(), k.default_value.clone())}")
+        if !k.min_value.is_empty() {
+            out.push(" min=${k.min_value} max=${k.max_value} step=${k.step}")
+        }
+        if !k.levels.is_empty() {
+            out.push(" levels=${k.levels}")
+        }
+        out.push(" description=\"${k.description}\" provenance=\"${exp_registry_provenance(k.name.clone())}\"\n")
+    }
+    out
+}
+
+pub fn experiment_registry_json() -> str {
+    let out = "{\"knobs\":["
+    let first = true
+    for k in experiment_knob_descriptors() {
+        if !first {
+            out.push(",")
+        }
+        first = false
+        out.push("{\"name\":\"${k.name}\",\"id\":\"knob.${k.name}\",\"kind\":\"${k.kind}\",\"default\":\"${k.default_value}\",\"min\":\"${k.min_value}\",\"max\":\"${k.max_value}\",\"step\":\"${k.step}\",\"levels\":\"${k.levels}\",\"description\":\"${k.description}\",\"status\":\"${exp_registry_status(k.name.clone(), k.kind.clone(), k.default_value.clone())}\",\"provenance\":\"${exp_registry_provenance(k.name.clone())}\"}")
+    }
+    out.push("]}\n")
+    out
+}
+
+/// Experiment-only overrides layered on top of production Legacy defaults.
+/// Every guard toggle defaults on; only `params_override` and the tap model
+/// switches stay off until an experiment sets them.
+@derive(Copy)
+pub struct AutocorrectExperimentState {
+    pub params_override: bool
+    pub params: UnifiedScoringParams
+    pub guard_word_shape: bool
+    pub guard_user_fixed: bool
+    pub guard_typo: bool
+    pub guard_url: bool
+    pub guard_spatial: bool
+    pub guard_morphology: bool
+    pub guard_morph_lexicon: bool
+    pub guard_morph_rules: bool
+    pub guard_morph_yo: bool
+    pub guard_phrase: bool
+    pub guard_prefix: bool
+    pub guard_known: bool
+    pub guard_known_common: bool
+    pub guard_known_morph: bool
+    pub guard_proper_like: bool
+    pub guard_short_length: bool
+    pub guard_evidence: bool
+    pub guard_safety: bool
+    pub guard_context: bool
+    pub guard_blocked: bool
+    pub guard_morphology_early: bool
+    pub guard_morphology_post: bool
+    pub guard_multiword: bool
+    pub guard_length_diff: bool
+    pub guard_cost_limit: bool
+    pub guard_rank_floor: bool
+    pub guard_freq_floor: bool
+    pub guard_distant_edits: bool
+    pub guard_calibration_confidence: bool
+    pub guard_calibration_evidence: bool
+    pub guard_rival_margin: bool
+    pub guard_unified_threshold: bool
+    pub deep_scan_trigger: bool
+    pub commit_scan_cap: bool
+    pub context_source_q6: bool
+    pub tap_bias_apply: bool
+}
+
+pub fn default_autocorrect_experiment() -> AutocorrectExperimentState {
+    AutocorrectExperimentState {
+        params_override: false
+        params: unified_base_params()
+        guard_word_shape: true
+        guard_user_fixed: true
+        guard_typo: true
+        guard_url: true
+        guard_spatial: true
+        guard_morphology: true
+        guard_morph_lexicon: true
+        guard_morph_rules: true
+        guard_morph_yo: true
+        guard_phrase: true
+        guard_prefix: true
+        guard_known: true
+        guard_known_common: true
+        guard_known_morph: true
+        guard_proper_like: true
+        guard_short_length: true
+        guard_evidence: true
+        guard_safety: true
+        guard_context: true
+        guard_blocked: true
+        guard_morphology_early: true
+        guard_morphology_post: true
+        guard_multiword: true
+        guard_length_diff: true
+        guard_cost_limit: true
+        guard_rank_floor: true
+        guard_freq_floor: true
+        guard_distant_edits: true
+        guard_calibration_confidence: true
+        guard_calibration_evidence: true
+        guard_rival_margin: true
+        guard_unified_threshold: true
+        deep_scan_trigger: false
+        commit_scan_cap: false
+        context_source_q6: true
+        tap_bias_apply: true
+    }
+}
+
+pub fn experiment_effective_params(k: Keyboard) -> UnifiedScoringParams {
+    if k.experiment.params_override {
+        k.experiment.params
+    } else {
+        unified_params_for_variant(k.autocorrect_scoring_variant.clone())
+    }
+}
+
+fn exp_parse_bool(raw: str) -> Option<bool> {
+    let s = kb.text.lower(raw.trim())
+    if s == "on" || s == "true" || s == "1" || s == "yes" {
+        .Some(true)
+    } else if s == "off" || s == "false" || s == "0" || s == "no" {
+        .Some(false)
+    } else {
+        .None
+    }
+}
+
+fn exp_parse_u64(raw: str) -> Option<u64> {
+    let s = raw.trim()
+    let v = std.text.parse_u64(s.clone()) catch {
+        std.Malformed { .. } | std.Overflow { .. } => 18446744073709551615u64
+    }
+    if v == 18446744073709551615u64 && s != "18446744073709551615" {
+        return .None
+    }
+    .Some(v)
+}
+
+fn exp_parse_f64(raw: str) -> Option<f64> {
+    let s = raw.trim()
+    let v = std.num.parse_f64(s.clone()) ?? -1.0e308
+    if v == -1.0e308 {
+        return .None
+    }
+    .Some(v)
+}
+
+fn exp_apply_f64(mut p: UnifiedScoringParams, name: str, raw: str, lo: f64, hi: f64) -> (bool, bool, UnifiedScoringParams, str) {
+    let v = match exp_parse_f64(raw) {
+        .Some(x) => x
+        .None => return (true, false, p, "invalid_value")
+    }
+    if v < lo || v > hi {
+        return (true, false, p, "out_of_range")
+    }
+    if name == "ctx_weight" { p.ctx_weight = v }
+    else if name == "ctx_prob_floor" { p.ctx_prob_floor = v }
+    else if name == "ctx_neg_floor" { p.ctx_neg_floor = v }
+    else if name == "shape_weight" { p.shape_weight = v }
+    else if name == "spatial_weight" { p.spatial_weight = v }
+    else if name == "prior_rank_weight" { p.prior_rank_weight = v }
+    else if name == "prior_log_weight" { p.prior_log_weight = v }
+    else if name == "prior_user_boost" { p.prior_user_boost = v }
+    else if name == "personal_cap" { p.personal_cap = v }
+    else if name == "personal_user_boost" { p.personal_user_boost = v }
+    else if name == "personal_learned_boost" { p.personal_learned_boost = v }
+    else if name == "personal_next_boost" { p.personal_next_boost = v }
+    else if name == "multi_edit_penalty" { p.multi_edit_penalty = v }
+    else if name == "multi_edit_cap" { p.multi_edit_cap = v }
+    else if name == "rival_margin_base" { p.rival_margin_base = v }
+    else if name == "rival_margin_known" { p.rival_margin_known = v }
+    else if name == "threshold_oov" { p.threshold_oov = v }
+    else if name == "threshold_known" { p.threshold_known = v }
+    else if name == "class_scale" { p.class_scale = v }
+    else if name == "typed_oov_prior" { p.typed_oov_prior = v }
+    else { return (false, false, p, "unknown_knob") }
+    (true, true, p, "ok")
+}
+
+fn exp_apply_u64(mut p: UnifiedScoringParams, name: str, raw: str, lo: u64, hi: u64) -> (bool, bool, UnifiedScoringParams, str) {
+    let v = match exp_parse_u64(raw) {
+        .Some(x) => x
+        .None => return (true, false, p, "invalid_value")
+    }
+    if v < lo || v > hi {
+        return (true, false, p, "out_of_range")
+    }
+    if name == "short_oov_keep_len" { p.short_oov_keep_len = v }
+    else if name == "noctx_cost_min" { p.noctx_cost_min = v }
+    else if name == "noctx_len_max" { p.noctx_len_max = v }
+    else { return (false, false, p, "unknown_knob") }
+    (true, true, p, "ok")
+}
+
+/// Apply one validated knob assignment to the keyboard. Returns (ok, reason)
+/// with stable reason codes: ok, unknown_knob, invalid_value, out_of_range.
+pub fn experiment_apply_knob(mut k: Keyboard, name_raw: str, value_raw: str) -> (bool, str) {
+    let mut_name = kb.text.lower(name_raw.trim())
+    let mut_value = value_raw.trim()
+    if mut_name == "guard" { mut_name = "guard_preset" }
+    if mut_name == "morph_verb" { mut_name = "verb_guard" }
+    if mut_name == "guard_safety" { mut_name = "safety_guard" }
+    if mut_name == "guard_spatial" { mut_name = "spatial_gate" }
+    if mut_name == "tap_bias_apply" { mut_name = "tap_bias" }
+    if mut_name == "guard_known_common" { mut_name = "known_common_guard" }
+    if mut_name == "guard_known_morph" { mut_name = "known_morph_guard" }
+    if mut_name == "guard_proper_like" { mut_name = "proper_like_guard" }
+    if mut_name == "guard_short_length" { mut_name = "short_length_guard" }
+    if mut_name == "evidence_guard" { mut_name = "evidence_guard" }
+    if mut_name == "guard_morphology_early" { mut_name = "morphology_early_guard" }
+    if mut_name == "guard_morphology_post" { mut_name = "morphology_post_guard" }
+    if mut_name == "guard_multiword" { mut_name = "multiword_guard" }
+    if mut_name == "guard_length_diff" { mut_name = "length_diff_guard" }
+    if mut_name == "guard_cost_limit" { mut_name = "cost_limit_guard" }
+    if mut_name == "guard_rank_floor" { mut_name = "rank_floor_guard" }
+    if mut_name == "guard_freq_floor" { mut_name = "freq_floor_guard" }
+    if mut_name == "guard_distant_edits" { mut_name = "distant_edits_guard" }
+    if mut_name == "guard_calibration_confidence" { mut_name = "calibration_confidence_guard" }
+    if mut_name == "guard_calibration_evidence" { mut_name = "calibration_evidence_guard" }
+    if mut_name == "guard_rival_margin" { mut_name = "rival_margin_guard" }
+    if mut_name == "guard_unified_threshold" { mut_name = "unified_threshold_guard" }
+    if mut_name == "autocorrect_morph_variant" { mut_name = "morph_variant" }
+    if mut_name == "morphology_variant" { mut_name = "morph_variant" }
+
+    // Enum string knobs
+    if mut_name == "scoring_mode" {
+        match parse_autocorrect_scoring_mode(mut_value) {
+            .Some(mode) => { k.autocorrect_scoring = mode; return (true, "ok") }
+            .None => { return (false, "invalid_value") }
+        }
+    }
+    if mut_name == "scoring_variant" {
+        let v = kb.text.lower(mut_value)
+        if !unified_variant_valid(v.clone()) { return (false, "invalid_value") }
+        k.autocorrect_scoring_variant = v
+        k.experiment.params_override = false
+        return (true, "ok")
+    }
+    if mut_name == "morph_variant" {
+        let v = kb.text.lower(mut_value)
+        if !morph_variant_valid(v.clone()) { return (false, "invalid_value") }
+        k.autocorrect_morph_variant = morph_variant_normalize(v)
+        return (true, "ok")
+    }
+    if mut_name == "feature_profile" {
+        let s = kb.text.lower(mut_value)
+        if autocorrect_profile_features(s.clone()) is .None { return (false, "invalid_value") }
+        if !apply_autocorrect_profile(mut k, s) { return (false, "invalid_value") }
+        return (true, "ok")
+    }
+    if mut_name == "calibration_preset" {
+        let s = kb.text.lower(mut_value)
+        if calibration_preset_config(s.clone()) is .None { return (false, "invalid_value") }
+        if !apply_tuning_preset(mut k, s) { return (false, "invalid_value") }
+        return (true, "ok")
+    }
+    if mut_name == "context_source" {
+        let s = kb.text.lower(mut_value)
+        if s == "q6" || s == "on" { k.experiment.context_source_q6 = true; return (true, "ok") }
+        if s == "none" || s == "off" { k.experiment.context_source_q6 = false; return (true, "ok") }
+        return (false, "invalid_value")
+    }
+    if mut_name == "pool" {
+        let s = kb.text.lower(mut_value)
+        if s == "legacy" || s == "off" { k.autocorrect_pool = false; return (true, "ok") }
+        if s == "pool" || s == "on" { k.autocorrect_pool = true; return (true, "ok") }
+        return (false, "invalid_value")
+    }
+    if mut_name == "decision" {
+        let s = kb.text.lower(mut_value)
+        if s == "staged" || s == "off" { k.autocorrect_deferred_decision = false; return (true, "ok") }
+        if s == "deferred" || s == "on" { k.autocorrect_deferred_decision = true; return (true, "ok") }
+        return (false, "invalid_value")
+    }
+    if mut_name == "guard_preset" {
+        if !autocorrect_guard_valid(mut_value.clone()) { return (false, "invalid_value") }
+        k.autocorrect_guard = autocorrect_guard_normalize(mut_value.clone())
+        return (true, "ok")
+    }
+    if mut_name == "context_mode" {
+        let s = kb.text.lower(mut_value)
+        let p = experiment_effective_params(k)
+        if s == "raw_logp" { p.context_mode = .RawLogProb }
+        else if s == "lift" { p.context_mode = .Lift }
+        else { return (false, "invalid_value") }
+        k.experiment.params = p
+        k.experiment.params_override = true
+        return (true, "ok")
+    }
+    if mut_name == "spatial_mode" {
+        let s = kb.text.lower(mut_value)
+        let p = experiment_effective_params(k)
+        if s == "normalized" { p.spatial_mode = .Normalized }
+        else if s == "flat" { p.spatial_mode = .Flat }
+        else { return (false, "invalid_value") }
+        k.experiment.params = p
+        k.experiment.params_override = true
+        return (true, "ok")
+    }
+    if mut_name == "tap_profile" {
+        if kb.text.lower(mut_value) != "none" { return (false, "invalid_value") }
+        return (true, "ok")
+    }
+
+    // Boolean feature and guard knobs
+    let bool_names = [
+        "deep_on_empty", "safety_guard", "ctx_aux_neutral", "deep_scan", "known_weak_kept",
+        "verb_guard", "ru_yo_fold", "morphology_guard", "morph_lexicon", "morph_rules",
+        "morph_yo", "word_shape_guard", "user_fixed_guard", "typo_guard", "url_guard",
+        "spatial_gate", "phrase_guard", "prefix_guard", "known_guard", "known_common_guard",
+        "known_morph_guard", "proper_like_guard", "short_length_guard", "evidence_guard",
+        "context_guard", "blocked_guard", "tap_bias", "tap_geometry", "noise_habits",
+        "deep_scan_trigger", "commit_scan_cap", "feedback", "autolearn",
+        "morphology_early_guard", "morphology_post_guard", "multiword_guard",
+        "length_diff_guard", "cost_limit_guard", "rank_floor_guard", "freq_floor_guard",
+        "distant_edits_guard", "calibration_confidence_guard", "calibration_evidence_guard",
+        "rival_margin_guard", "unified_threshold_guard"
+    ]
+    let mut_is_bool = false
+    for bn in bool_names {
+        if mut_name == bn {
+            mut_is_bool = true
+            break
+        }
+    }
+    if mut_is_bool {
+        let on = match exp_parse_bool(mut_value) {
+            .Some(v) => v
+            .None => return (false, "invalid_value")
+        }
+        if mut_name == "deep_on_empty" { k.autocorrect_deep_on_empty = on }
+        else if mut_name == "safety_guard" { k.experiment.guard_safety = on }
+        else if mut_name == "ctx_aux_neutral" {
+            let p = experiment_effective_params(k)
+            p.ctx_aux_neutral = on
+            k.experiment.params = p
+            k.experiment.params_override = true
+        }
+        else if mut_name == "deep_scan" || mut_name == "known_weak_kept" || mut_name == "verb_guard" || mut_name == "ru_yo_fold" {
+            match set_autocorrect_feature_value(k.tuning.features, mut_name.clone(), on) {
+                .Some(f) => { k.tuning.features = f }
+                .None => { return (false, "unknown_knob") }
+            }
+        }
+        else if mut_name == "morphology_guard" { k.experiment.guard_morphology = on }
+        else if mut_name == "morph_lexicon" { k.experiment.guard_morph_lexicon = on }
+        else if mut_name == "morph_rules" { k.experiment.guard_morph_rules = on }
+        else if mut_name == "morph_yo" { k.experiment.guard_morph_yo = on }
+        else if mut_name == "word_shape_guard" { k.experiment.guard_word_shape = on }
+        else if mut_name == "user_fixed_guard" { k.experiment.guard_user_fixed = on }
+        else if mut_name == "typo_guard" { k.experiment.guard_typo = on }
+        else if mut_name == "url_guard" { k.experiment.guard_url = on }
+        else if mut_name == "spatial_gate" {
+            k.experiment.guard_spatial = on
+            k.spatial_gate_enabled = on
+        }
+        else if mut_name == "phrase_guard" { k.experiment.guard_phrase = on }
+        else if mut_name == "prefix_guard" { k.experiment.guard_prefix = on }
+        else if mut_name == "known_guard" { k.experiment.guard_known = on }
+        else if mut_name == "known_common_guard" { k.experiment.guard_known_common = on }
+        else if mut_name == "known_morph_guard" { k.experiment.guard_known_morph = on }
+        else if mut_name == "proper_like_guard" { k.experiment.guard_proper_like = on }
+        else if mut_name == "short_length_guard" { k.experiment.guard_short_length = on }
+        else if mut_name == "evidence_guard" { k.experiment.guard_evidence = on }
+        else if mut_name == "context_guard" { k.experiment.guard_context = on }
+        else if mut_name == "blocked_guard" { k.experiment.guard_blocked = on }
+        else if mut_name == "tap_bias" { k.experiment.tap_bias_apply = on }
+        else if mut_name == "tap_geometry" { k.tap_geometry_enabled = on }
+        else if mut_name == "noise_habits" { set_noise_habits_enabled(mut k, on) }
+        else if mut_name == "deep_scan_trigger" { k.experiment.deep_scan_trigger = on }
+        else if mut_name == "commit_scan_cap" { k.experiment.commit_scan_cap = on }
+        else if mut_name == "feedback" { set_correction_feedback_enabled(mut k, on) }
+        else if mut_name == "autolearn" { set_autolearn_store_enabled(mut k, on) }
+        else if mut_name == "morphology_early_guard" { k.experiment.guard_morphology_early = on }
+        else if mut_name == "morphology_post_guard" { k.experiment.guard_morphology_post = on }
+        else if mut_name == "multiword_guard" { k.experiment.guard_multiword = on }
+        else if mut_name == "length_diff_guard" { k.experiment.guard_length_diff = on }
+        else if mut_name == "cost_limit_guard" { k.experiment.guard_cost_limit = on }
+        else if mut_name == "rank_floor_guard" { k.experiment.guard_rank_floor = on }
+        else if mut_name == "freq_floor_guard" { k.experiment.guard_freq_floor = on }
+        else if mut_name == "distant_edits_guard" { k.experiment.guard_distant_edits = on }
+        else if mut_name == "calibration_confidence_guard" { k.experiment.guard_calibration_confidence = on }
+        else if mut_name == "calibration_evidence_guard" { k.experiment.guard_calibration_evidence = on }
+        else if mut_name == "rival_margin_guard" { k.experiment.guard_rival_margin = on }
+        else if mut_name == "unified_threshold_guard" { k.experiment.guard_unified_threshold = on }
+        return (true, "ok")
+    }
+
+    // Numeric UnifiedScoringParams knobs
+    let p = experiment_effective_params(k)
+    let r = if mut_name == "ctx_weight" { exp_apply_f64(mut p, mut_name.clone(), mut_value, 0.0, 2.0) }
+        else if mut_name == "ctx_prob_floor" { exp_apply_f64(mut p, mut_name.clone(), mut_value, 0.0, 0.1) }
+        else if mut_name == "ctx_neg_floor" { exp_apply_f64(mut p, mut_name.clone(), mut_value, 0.0, 5.0) }
+        else if mut_name == "shape_weight" { exp_apply_f64(mut p, mut_name.clone(), mut_value, 0.0, 2.0) }
+        else if mut_name == "spatial_weight" { exp_apply_f64(mut p, mut_name.clone(), mut_value, 0.0, 2.0) }
+        else if mut_name == "prior_rank_weight" { exp_apply_f64(mut p, mut_name.clone(), mut_value, 0.0, 3.0) }
+        else if mut_name == "prior_log_weight" { exp_apply_f64(mut p, mut_name.clone(), mut_value, 0.0, 3.0) }
+        else if mut_name == "prior_user_boost" { exp_apply_f64(mut p, mut_name.clone(), mut_value, 0.0, 2.0) }
+        else if mut_name == "personal_cap" { exp_apply_f64(mut p, mut_name.clone(), mut_value, 0.0, 2.0) }
+        else if mut_name == "personal_user_boost" { exp_apply_f64(mut p, mut_name.clone(), mut_value, 0.0, 2.0) }
+        else if mut_name == "personal_learned_boost" { exp_apply_f64(mut p, mut_name.clone(), mut_value, 0.0, 2.0) }
+        else if mut_name == "personal_next_boost" { exp_apply_f64(mut p, mut_name.clone(), mut_value, 0.0, 2.0) }
+        else if mut_name == "multi_edit_penalty" { exp_apply_f64(mut p, mut_name.clone(), mut_value, 0.0, 1.0) }
+        else if mut_name == "multi_edit_cap" { exp_apply_f64(mut p, mut_name.clone(), mut_value, 0.0, 2.0) }
+        else if mut_name == "rival_margin_base" { exp_apply_f64(mut p, mut_name.clone(), mut_value, 0.0, 0.5) }
+        else if mut_name == "rival_margin_known" { exp_apply_f64(mut p, mut_name.clone(), mut_value, 0.0, 0.5) }
+        else if mut_name == "threshold_oov" { exp_apply_f64(mut p, mut_name.clone(), mut_value, 0.05, 1.0) }
+        else if mut_name == "threshold_known" { exp_apply_f64(mut p, mut_name.clone(), mut_value, 0.05, 1.0) }
+        else if mut_name == "class_scale" { exp_apply_f64(mut p, mut_name.clone(), mut_value, 0.0, 3.0) }
+        else if mut_name == "typed_oov_prior" { exp_apply_f64(mut p, mut_name.clone(), mut_value, -2.0, 2.0) }
+        else if mut_name == "short_oov_keep_len" { exp_apply_u64(mut p, mut_name.clone(), mut_value, 0, 10) }
+        else if mut_name == "noctx_cost_min" { exp_apply_u64(mut p, mut_name.clone(), mut_value, 0, 30) }
+        else if mut_name == "noctx_len_max" { exp_apply_u64(mut p, mut_name.clone(), mut_value, 0, 20) }
+        else { return (false, "unknown_knob") }
+    if !r.0 { return (false, r.3) }
+    if !r.1 { return (false, r.3) }
+    k.experiment.params = r.2
+    k.experiment.params_override = true
+    (true, "ok")
+}
+
+/// Apply a named experiment preset or comma-separated knob=value spec.
+/// Existing unified variant names remain aliases. Returns (ok, reason).
+pub fn experiment_apply_state(mut k: Keyboard, state_raw: str) -> (bool, str) {
+    let raw = state_raw.trim()
+    if raw.is_empty() { return (false, "empty_state") }
+    if !raw.contains("=") && !raw.contains(",") {
+        let name = kb.text.lower(raw)
+        if name == "legacy" || name == "production" || name == "baseline" {
+            let _ = experiment_apply_knob(mut k, "scoring_mode", "legacy")
+            return (true, "ok")
+        }
+        if name == "unified" || name == "unified-default" || name == "default-unified" {
+            let _ = experiment_apply_knob(mut k, "scoring_mode", "unified")
+            let _ = experiment_apply_knob(mut k, "scoring_variant", "default")
+            return (true, "ok")
+        }
+        if name == "unified-base" {
+            let _ = experiment_apply_knob(mut k, "scoring_mode", "unified")
+            let _ = experiment_apply_knob(mut k, "scoring_variant", "base")
+            return (true, "ok")
+        }
+        if name == "feature-legacy" {
+            let _ = experiment_apply_knob(mut k, "deep_scan", "off")
+            let _ = experiment_apply_knob(mut k, "known_weak_kept", "off")
+            let _ = experiment_apply_knob(mut k, "verb_guard", "off")
+            let _ = experiment_apply_knob(mut k, "ru_yo_fold", "off")
+            return (true, "ok")
+        }
+        if name == "feature-safe" {
+            let _ = experiment_apply_knob(mut k, "deep_scan", "off")
+            let _ = experiment_apply_knob(mut k, "known_weak_kept", "on")
+            let _ = experiment_apply_knob(mut k, "verb_guard", "on")
+            let _ = experiment_apply_knob(mut k, "ru_yo_fold", "off")
+            return (true, "ok")
+        }
+        if name == "feature-balanced" {
+            let _ = experiment_apply_knob(mut k, "deep_scan", "on")
+            let _ = experiment_apply_knob(mut k, "known_weak_kept", "on")
+            let _ = experiment_apply_knob(mut k, "verb_guard", "on")
+            let _ = experiment_apply_knob(mut k, "ru_yo_fold", "on")
+            return (true, "ok")
+        }
+        if unified_variant_valid(name.clone()) {
+            let _ = experiment_apply_knob(mut k, "scoring_mode", "unified")
+            let _ = experiment_apply_knob(mut k, "scoring_variant", name)
+            return (true, "ok")
+        }
+        return (false, "unknown_state")
+    }
+    for token in raw.split(",") {
+        let t = token.trim()
+        if t.is_empty() { continue }
+        let parts = t.split("=")
+        if parts.len() != 2 {
+            return (false, "malformed_assignment")
+        }
+        let r = experiment_apply_knob(mut k, parts[0].clone(), parts[1].clone())
+        if !r.0 {
+            return r
+        }
+    }
+    (true, "ok")
+}
+
+fn exp_bool_text(v: bool) -> str {
+    if v { "1" } else { "0" }
+}
+
+fn exp_flag_text(v: bool) -> str {
+    if v { "true" } else { "false" }
+}
+
+/// Counts-only effective state line for eval reports. Includes every numeric
+/// scoring knob and every guard/feature toggle so a run is reproducible.
+pub fn experiment_state_line(k: Keyboard, state_label: str) -> str {
+    let p = experiment_effective_params(k)
+    let out = "autocorrect_experiment_state state=${state_label}"
+    out.push(" scoring=${autocorrect_scoring_name(k.autocorrect_scoring)}")
+    out.push(" variant=${k.autocorrect_scoring_variant}")
+    out.push(" morph_variant=${k.autocorrect_morph_variant}")
+    out.push(" feature_profile=${detect_autocorrect_profile(k.tuning.features)}")
+    out.push(" calibration_preset=${detect_calibration_preset(k.tuning.calibration)}")
+    out.push(" feedback=${exp_bool_text(k.feedback.enabled)}")
+    out.push(" autolearn=${exp_bool_text(k.settings.autolearn_store)}")
+    out.push(" context_source=${if k.experiment.context_source_q6 { "q6" } else { "none" }}")
+    out.push(" deep_scan_trigger=${exp_bool_text(k.experiment.deep_scan_trigger)}")
+    out.push(" commit_scan_cap=${exp_bool_text(k.experiment.commit_scan_cap)}")
+    out.push(" pool=${if k.autocorrect_pool { "pool" } else { "legacy" }}")
+    out.push(" decision=${if k.autocorrect_deferred_decision { "deferred" } else { "staged" }}")
+    out.push(" deep_on_empty=${exp_bool_text(k.autocorrect_deep_on_empty)}")
+    out.push(" guard_preset=${k.autocorrect_guard}")
+    out.push(" params_override=${exp_flag_text(k.experiment.params_override)}")
+    out.push(" context_mode=${unified_context_mode_name(p.context_mode)}")
+    out.push(" ctx_weight=${kb.log_analysis.fmt_fixed(p.ctx_weight, 4)}")
+    out.push(" ctx_prob_floor=${kb.log_analysis.fmt_fixed(p.ctx_prob_floor, 9)}")
+    out.push(" ctx_neg_floor=${kb.log_analysis.fmt_fixed(p.ctx_neg_floor, 4)}")
+    out.push(" ctx_aux_neutral=${exp_bool_text(p.ctx_aux_neutral)}")
+    out.push(" short_oov_keep_len=${p.short_oov_keep_len}")
+    out.push(" noctx_cost_min=${p.noctx_cost_min}")
+    out.push(" noctx_len_max=${p.noctx_len_max}")
+    out.push(" shape_weight=${kb.log_analysis.fmt_fixed(p.shape_weight, 4)}")
+    out.push(" spatial_mode=${unified_spatial_mode_name(p.spatial_mode)}")
+    out.push(" spatial_weight=${kb.log_analysis.fmt_fixed(p.spatial_weight, 4)}")
+    out.push(" prior_rank_weight=${kb.log_analysis.fmt_fixed(p.prior_rank_weight, 4)}")
+    out.push(" prior_log_weight=${kb.log_analysis.fmt_fixed(p.prior_log_weight, 4)}")
+    out.push(" prior_user_boost=${kb.log_analysis.fmt_fixed(p.prior_user_boost, 4)}")
+    out.push(" personal_cap=${kb.log_analysis.fmt_fixed(p.personal_cap, 4)}")
+    out.push(" personal_user_boost=${kb.log_analysis.fmt_fixed(p.personal_user_boost, 4)}")
+    out.push(" personal_learned_boost=${kb.log_analysis.fmt_fixed(p.personal_learned_boost, 4)}")
+    out.push(" personal_next_boost=${kb.log_analysis.fmt_fixed(p.personal_next_boost, 4)}")
+    out.push(" multi_edit_penalty=${kb.log_analysis.fmt_fixed(p.multi_edit_penalty, 4)}")
+    out.push(" multi_edit_cap=${kb.log_analysis.fmt_fixed(p.multi_edit_cap, 4)}")
+    out.push(" rival_margin_base=${kb.log_analysis.fmt_fixed(p.rival_margin_base, 4)}")
+    out.push(" rival_margin_known=${kb.log_analysis.fmt_fixed(p.rival_margin_known, 4)}")
+    out.push(" threshold_oov=${kb.log_analysis.fmt_fixed(p.threshold_oov, 4)}")
+    out.push(" threshold_known=${kb.log_analysis.fmt_fixed(p.threshold_known, 4)}")
+    out.push(" class_scale=${kb.log_analysis.fmt_fixed(p.class_scale, 4)}")
+    out.push(" typed_oov_prior=${kb.log_analysis.fmt_fixed(p.typed_oov_prior, 4)}")
+    out.push(" deep_scan=${exp_bool_text(k.tuning.features.deep_scan)}")
+    out.push(" known_weak_kept=${exp_bool_text(k.tuning.features.known_weak_kept)}")
+    out.push(" verb_guard=${exp_bool_text(k.tuning.features.verb_guard)}")
+    out.push(" ru_yo_fold=${exp_bool_text(k.tuning.features.ru_yo_fold)}")
+    out.push(" morphology_guard=${exp_bool_text(k.experiment.guard_morphology)}")
+    out.push(" morph_lexicon=${exp_bool_text(k.experiment.guard_morph_lexicon)}")
+    out.push(" morph_rules=${exp_bool_text(k.experiment.guard_morph_rules)}")
+    out.push(" morph_yo=${exp_bool_text(k.experiment.guard_morph_yo)}")
+    out.push(" word_shape_guard=${exp_bool_text(k.experiment.guard_word_shape)}")
+    out.push(" user_fixed_guard=${exp_bool_text(k.experiment.guard_user_fixed)}")
+    out.push(" typo_guard=${exp_bool_text(k.experiment.guard_typo)}")
+    out.push(" url_guard=${exp_bool_text(k.experiment.guard_url)}")
+    out.push(" spatial_gate=${exp_bool_text(k.experiment.guard_spatial && k.spatial_gate_enabled)}")
+    out.push(" phrase_guard=${exp_bool_text(k.experiment.guard_phrase)}")
+    out.push(" prefix_guard=${exp_bool_text(k.experiment.guard_prefix)}")
+    out.push(" known_guard=${exp_bool_text(k.experiment.guard_known)}")
+    out.push(" known_common_guard=${exp_bool_text(k.experiment.guard_known_common)}")
+    out.push(" known_morph_guard=${exp_bool_text(k.experiment.guard_known_morph)}")
+    out.push(" proper_like_guard=${exp_bool_text(k.experiment.guard_proper_like)}")
+    out.push(" short_length_guard=${exp_bool_text(k.experiment.guard_short_length)}")
+    out.push(" evidence_guard=${exp_bool_text(k.experiment.guard_evidence)}")
+    out.push(" safety_guard=${exp_bool_text(k.experiment.guard_safety)}")
+    out.push(" context_guard=${exp_bool_text(k.experiment.guard_context)}")
+    out.push(" blocked_guard=${exp_bool_text(k.experiment.guard_blocked)}")
+    out.push(" morphology_early_guard=${exp_bool_text(k.experiment.guard_morphology_early)}")
+    out.push(" morphology_post_guard=${exp_bool_text(k.experiment.guard_morphology_post)}")
+    out.push(" multiword_guard=${exp_bool_text(k.experiment.guard_multiword)}")
+    out.push(" length_diff_guard=${exp_bool_text(k.experiment.guard_length_diff)}")
+    out.push(" cost_limit_guard=${exp_bool_text(k.experiment.guard_cost_limit)}")
+    out.push(" rank_floor_guard=${exp_bool_text(k.experiment.guard_rank_floor)}")
+    out.push(" freq_floor_guard=${exp_bool_text(k.experiment.guard_freq_floor)}")
+    out.push(" distant_edits_guard=${exp_bool_text(k.experiment.guard_distant_edits)}")
+    out.push(" calibration_confidence_guard=${exp_bool_text(k.experiment.guard_calibration_confidence)}")
+    out.push(" calibration_evidence_guard=${exp_bool_text(k.experiment.guard_calibration_evidence)}")
+    out.push(" rival_margin_guard=${exp_bool_text(k.experiment.guard_rival_margin)}")
+    out.push(" unified_threshold_guard=${exp_bool_text(k.experiment.guard_unified_threshold)}")
+    out.push(" tap_bias=${exp_bool_text(k.experiment.tap_bias_apply)}")
+    out.push(" tap_geometry=${exp_bool_text(k.tap_geometry_enabled)}")
+    out.push(" noise_habits=${exp_bool_text(k.settings.noise_habits)}")
+    out.push("\n")
+    out
+}
+
+test "experiment registry declares scoring params and guard toggles" {
+    let names: Set<str> = Set.new()
+    for k in experiment_knob_descriptors() {
+        let _ = names.insert(k.name.clone())
+    }
+    assert names.contains_str("scoring_mode")
+    assert names.contains_str("ctx_weight")
+    assert names.contains_str("shape_weight")
+    assert names.contains_str("threshold_oov")
+    assert names.contains_str("rival_margin_known")
+    assert names.contains_str("short_oov_keep_len")
+    assert names.contains_str("noctx_cost_min")
+    assert names.contains_str("morphology_guard")
+    assert names.contains_str("spatial_gate")
+    assert names.contains_str("phrase_guard")
+    assert names.contains_str("prefix_guard")
+    assert names.contains_str("evidence_guard")
+    assert names.contains_str("safety_guard")
+    assert names.contains_str("deep_on_empty")
+    assert names.contains_str("tap_bias")
+    assert names.contains_str("tap_geometry")
+    assert names.contains_str("noise_habits")
+    assert names.contains_str("morph_variant")
+    assert names.contains_str("feature_profile")
+    assert names.contains_str("calibration_preset")
+    assert names.contains_str("context_source")
+    assert names.contains_str("feedback")
+    assert names.contains_str("autolearn")
+    assert names.contains_str("morphology_early_guard")
+    assert names.contains_str("morphology_post_guard")
+    assert names.contains_str("multiword_guard")
+    assert names.contains_str("rank_floor_guard")
+    assert names.contains_str("unified_threshold_guard")
+    assert names.contains_str("deep_scan_trigger")
+    assert names.contains_str("commit_scan_cap")
+    let text = experiment_registry_text()
+    assert text.contains("knob name=ctx_weight id=knob.ctx_weight kind=f64 default=0.55 status=axis")
+    assert text.contains("knob name=shape_weight id=knob.shape_weight kind=f64 default=0.0 status=rejected_invalid_eval_retained_default_off")
+    assert text.contains("knob name=guard_preset id=knob.guard_preset kind=enum default=off status=axis")
+    assert text.contains("knob name=morph_variant id=knob.morph_variant kind=enum default=default status=rejected_tradeoff_retained_default_off")
+    let json = experiment_registry_json()
+    assert json.contains("\"name\":\"threshold_oov\"")
+    assert json.contains("\"id\":\"knob.threshold_oov\"")
+    assert json.contains("\"levels\":\"off,on\"")
+    assert json.contains("\"name\":\"morph_variant\"")
+    assert json.contains("\"provenance\":\"RE-L 9ec578d")
+}
+
+test "experiment state validation rejects unknown knobs and out of range values" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", kb.eval.sweep_settings())?
+        let bad = experiment_apply_knob(mut k, "ctx_weight", "9.5")
+        assert !bad.0 && bad.1 == "out_of_range"
+        let unknown = experiment_apply_knob(mut k, "nope_knob", "1")
+        assert !unknown.0 && unknown.1 == "unknown_knob"
+        let bad_enum = experiment_apply_knob(mut k, "scoring_mode", "nope")
+        assert !bad_enum.0 && bad_enum.1 == "invalid_value"
+        assert k.autocorrect_scoring == .Legacy
+        let ok = experiment_apply_knob(mut k, "ctx_weight", "0.35")
+        assert ok.0 && ok.1 == "ok"
+        assert k.experiment.params_override
+        assert experiment_effective_params(k).ctx_weight > 0.349 && experiment_effective_params(k).ctx_weight < 0.351
+        let ok_guard = experiment_apply_knob(mut k, "phrase_guard", "off")
+        assert ok_guard.0 && !k.experiment.guard_phrase
+        let ok_morph_variant = experiment_apply_knob(mut k, "morph_variant", "oov_strict")
+        assert ok_morph_variant.0 && k.autocorrect_morph_variant == "oov_strict"
+        let ok_early = experiment_apply_knob(mut k, "guard_morphology_early", "off")
+        assert ok_early.0 && !k.experiment.guard_morphology_early
+        let ok_source = experiment_apply_knob(mut k, "context_source", "none")
+        assert ok_source.0 && !k.experiment.context_source_q6
+        let state = experiment_apply_state(mut k, "legacy")
+        assert state.0 && k.autocorrect_scoring == .Legacy
+        let alias = experiment_apply_state(mut k, "shape_rank")
+        assert alias.0 && k.autocorrect_scoring == .Unified && k.autocorrect_scoring_variant == "shape_rank"
+        let line = experiment_state_line(k, "alias")
+        assert line.contains("autocorrect_experiment_state state=alias")
+        assert line.contains("scoring=unified variant=shape_rank")
+        assert line.contains("shape_weight=0.2500")
+        assert !line.contains("typed=") && !line.contains("cand=")
+    }
+}

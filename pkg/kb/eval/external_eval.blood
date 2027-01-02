@@ -4067,7 +4067,8 @@ pub fn ext_scoring_variant_params_line(mode: str, variant: str) -> str {
     out.push(" ctx_active_min_delta=${kb.log_analysis.fmt_fixed(p.ctx_active_min_delta, 4)}")
     out.push(" short_oov_keep_len=${p.short_oov_keep_len}")
     out.push(" noctx_cost_min=${p.noctx_cost_min}")
-    out.push(" noctx_len_max=${p.noctx_len_max}\n")
+    out.push(" noctx_len_max=${p.noctx_len_max}")
+    out.push(" shape_weight=${kb.log_analysis.fmt_fixed(p.shape_weight, 4)}\n")
     out
 }
 

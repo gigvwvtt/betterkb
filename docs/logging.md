@@ -301,18 +301,27 @@ enabled, structured events flow through `kb.logging`:
   `typed_ctx_prob`, `cand_ctx_prob`, `typed_ctx_lift`, `cand_ctx_lift`,
   `typed_ctx_term`, `cand_ctx_term`, `typed_ctx_known`, `cand_ctx_known`,
   `typed_ctx_floor`, `cand_ctx_floor`, `ctx_gated`, `ctx_active_relief`,
-  `spatial`, `word_prior`, `class_prior`, `personal`, `typed_no_error_score`,
-  `candidate_score`, `margin`, `threshold`, `rival_margin`,
-  `correction_class`, `edits`, `typed_class`, `cand_type`, `accepted` and
-  `gate`. `ctx_gated=true` means an iteration 4 report-only context gate changed
-  `cand_ctx_term` (negative clamp or auxiliary-channel neutralization to the
-  typed no-error term); default variants log `ctx_gated=false`.
-  `ctx_active_relief=true` means an iteration 6 combo applied its report-only
-  acceptance-threshold or rival-margin relief because context terms were
-  active and the candidate context delta met `ctx_active_min_delta` (default
-  `-1000.0`, `0.0` for non-negative-support `_sup_` variants); variants without
-  that relief, or below the delta threshold, log `ctx_active_relief=false`. The
-  `ext_scoring_diag` lines count these rows in `ctx_active_relief=<n>`, the
+  `shape_status`, `shape_matched`, `shape_skipped`, `shape_clamped`,
+  `shape_log_likelihood`, `shape_mean_sq`, `shape_per_tap_likelihood`,
+  `shape_term`, `spatial`, `word_prior`, `class_prior`, `personal`,
+  `typed_no_error_score`, `candidate_score`, `margin`, `threshold`,
+  `rival_margin`, `correction_class`, `edits`, `typed_class`, `cand_type`,
+  `accepted` and `gate`. `shape_status` is `disabled` when the variant has no
+  shape weight, `ok` when recorded taps scored the candidate, or a bounded
+  `shape_likelihood_status_name` value such as `length_mismatch` when taps are
+  absent; `shape_term` is zero unless `shape_status="ok"`. Decision and
+  calibration events also carry counts-only `shape_rank_delta` (positive when
+  removing the shape term would worsen the top candidate's score rank). No
+  shape field contains word text or tap coordinates. `ctx_gated=true` means an
+  iteration 4 report-only context gate changed `cand_ctx_term` (negative clamp
+  or auxiliary-channel neutralization to the typed no-error term); default
+  variants log `ctx_gated=false`. `ctx_active_relief=true` means an iteration
+  6 combo applied its report-only acceptance-threshold or rival-margin relief
+  because context terms were active and the candidate context delta met
+  `ctx_active_min_delta` (default `-1000.0`, `0.0` for non-negative-support
+  `_sup_` variants); variants without that relief, or below the delta
+  threshold, log `ctx_active_relief=false`. The `ext_scoring_diag` lines count
+  these rows in `ctx_active_relief=<n>`, the
   `autocorrect_scoring_variant_params` line records
   `ctx_active_threshold_relief`, `ctx_active_margin_relief` and
   `ctx_active_min_delta`, and the
@@ -442,12 +451,19 @@ enabled, structured events flow through `kb.logging`:
   privacy clearing rules are documented in [tuning.md](tuning.md).
 - `src=autocorrect ev=deep_search` — multi-edit commit path that retries the
   tier-1 candidate search with `scan_limit=12000`: typed word, shallow
-  candidate/edits, deep candidate, accepted/changed flags, `feature="deep_scan"`,
-  `enabled=true` and `gate="multi_edit_deep_scan"`. When the `deep_scan` flag
-  is off during a debug run the same event is emitted with `enabled=false`,
-  `scan_limit=0` and `gate="feature_disabled"`; metrics
+  candidate/edits, `trigger` (`multi_edit_deep_scan`, or
+  `no_shallow_candidate` when the default-off `deep_scan_trigger` knob is on
+  and the shallow pick accepts nothing), deep candidate, accepted/changed
+  flags, `feature="deep_scan"`, `enabled=true` and `gate`. When the
+  `deep_scan` flag is off during a debug run the same event is emitted with
+  `enabled=false`, `scan_limit=0` and `gate="feature_disabled"`; metrics
   `autocorrect.deep_search` and `autocorrect.feature.deep_scan.enabled|disabled`
   count the path. Only emitted at debug level.
+- `src=autocorrect ev=commit_scan` (debug only, release-silent) — emitted when
+  the default-off `commit_scan_cap` knob raises the commit tier-1 scan cap:
+  `lang`, `feature="commit_scan_cap"`, `scan_limit=12000`,
+  `gate="commit_scan_cap"` and `enabled=true`; metric
+  `autocorrect.commit_scan_cap.enabled` counts the path.
 - `src=autocorrect ev=availability` — per-unknown-word candidate stage trace
   with counts and stage gates only: `lang`, `tier1_hits`, `tier1_gate`,
   `pool_used`, `pool_size`, `pool_cap_hit`, and
@@ -567,8 +583,8 @@ enabled, structured events flow through `kb.logging`:
   or `none`), `reason`
   (`public_lexicon`/`hyphenated`/`particle`/`possessive`/`contraction`/
   `inflection`/`irregular`/`yo_form`), `rule_class` (`noun`/`adj`/`verb`/
-  `verb_guard`/`none`), `rule_suffix`, `feature`, `protected`, `typed_len`,
-  `stem_len`, `stem_known_via`
+  `verb_guard`/`none`), `rule_suffix`, `suffix_bucket`, `feature`, `protected`,
+  `typed_len`, `len_bucket`, `typed_oov`, `stem_len`, `stem_known_via`
   (`none`/`lexicon`/`filter`/`dict`/`base`/`irregular`),
   `matched_rule_index` (`-1` when no rule matched), `rules_seen`,
   `rules_total`, `rules_skipped_min_len`, `rules_skipped_suffix`,
@@ -586,6 +602,15 @@ enabled, structured events flow through `kb.logging`:
   external typo eval drains the debug buffer per case and emits only
   counts-only
   `ext_typo_morph_guard_eval` lines.
+- `src=autocorrect ev=morph_oov_strict` (debug only, release-silent) — opt-in
+  `morph_variant=oov_strict` decision attribution with bounded fields only:
+  `lang`, `variant="oov_strict"`, `point`, `decision` (`allow`/`block`),
+  `reason` (`allow`, `not_protected`, `reason_not_lexicon`, `typed_short`,
+  `typed_known`, `reason_unsupported`, `same_word`, `cand_not_dict`,
+  `distance_zero`, `distance_far`), `morph_reason`, `rule_class`,
+  `suffix_bucket`, `typed_len`, `len_bucket`, `typed_oov`, `cand_in_dict` and
+  `edit_bucket`. Metrics `autocorrect.morph_oov_strict.checked`, `.allowed` and
+  `.blocked` count the variant path. No typed or candidate text is emitted.
 - `src=autocorrect ev=morph_guard_allow` (debug only, release-silent) — paired
   allow attribution with the same bounded guard fields and no word or
   candidate text: `point` (`early`/`post_candidate`/`no_candidate`/`shape`),
@@ -1258,6 +1283,19 @@ with bounded `state.strip_motion.*`/`ui.strip.*` counters.
 classifies these lines as UI events/counts and keeps the existing
 `theme.change`, `language.change`, `setting.change`, `share.warning`,
 `dictionary.swipe` and `quick.preview.open` aggregations.
+- Matrix/exploration traces: `eval external --experiment-state` emits
+  `autocorrect_experiment_state` (all effective knob values, counts-only; no
+  typed/candidate text), `autocorrect_deep_on_empty_config`, and
+  `ext_activation_total` lines with bounded `mechanism`/`state`/`count`
+  counters. `ext_candidate_score_audit` and `ext_candidate_score_audit_cross`
+  provide gate/cross-tab decision counts; `eval_matrix.py` aggregates them into
+  `activation.csv`, `gating.csv`, `crosses.csv`, `states.csv` and
+  `matrix.json` without raw logs in the dashboard. A requested mechanism with
+  zero activation is reported as `MECHANISM_NOT_ACTIVE` with a stable reason
+  instead of a quality score. For a single-arm debug replay use
+  `./build/betterkb --log debug --log-file /tmp/betterkb-arm-<id>.log eval
+  external --data-dir build/data --experiment-state "<spec>"`; release builds
+  stay silent and hard guards stay locked on in production settings.
 - Tool: `python3 tools/pull_debug_logs.py --self-test`; `tools/LogDecrypt.java`
   is exercised from `DebugLogCryptoTest` in CI. The log analyzer is Blood code
   tested by `blood test` and has no Python counterpart.

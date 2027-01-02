@@ -130,3 +130,18 @@ Next step is a report-only experiment outside production defaults:
 
 Measurement is not done in this change; the module is pure and unintegrated.
 No local builds, checks, tests or benchmarks were run. CI owns verification.
+
+## Report-only scoring integration
+
+Scoring now exposes opt-in, default-off variants `shape_default`, `shape_rank`
+(`raw_s035` base) and `shape_rank_evshort2` (`raw_s035` plus `evshort2`
+evidence guard) with `shape_weight = 0.25`. `unified_score_candidate_for_source`
+evaluates `shape_likelihood_eval` against recorded `word_tap_x`/`word_tap_y`
+using the active aggregate tap bias, adds the bounded per-tap log-likelihood
+term (`shape_weight * ln(per_tap_likelihood)`) to the candidate total, and
+emits counts-only debug fields `shape_status`, matched/skipped/clamped counts,
+log likelihood, mean squared residual, per-tap likelihood, `shape_term` and
+`shape_rank_delta`. When taps are absent or mismatched the module returns a
+non-`ok` status and the term is exactly zero, so text-synced fixtures keep
+baseline counts and production defaults (`shape_weight = 0.0`) are unchanged.
+No word text or raw coordinates are logged.

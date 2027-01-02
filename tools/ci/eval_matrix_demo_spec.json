@@ -1,0 +1,210 @@
+{
+  "name": "re-t-demo-legacy-unified-ablation-and-pareto",
+  "description": "Counts-only combinatorial matrix demo: explicit Legacy and Unified baselines, full guard LOO and add-back per baseline, OFAT/grid/pairwise/stepwise/factorial rows, Pareto/tradeoff profiles, debug replay commands, and explicit incompatible-mode witness.",
+  "tap_profile": "none",
+  "timeout_s": 150,
+  "retries": 1,
+  "max_states": 220,
+  "baselines": {
+    "legacy": {
+      "scoring_mode": "legacy"
+    },
+    "unified-default": {
+      "scoring_mode": "unified",
+      "scoring_variant": "default"
+    }
+  },
+  "default_baseline": "unified-default",
+  "plans": [
+    {
+      "name": "ablation-legacy",
+      "mode": "guard_ablation",
+      "baseline": "legacy",
+      "guards": [
+        "morphology_guard",
+        "morph_lexicon",
+        "morph_rules",
+        "morph_yo",
+        "word_shape_guard",
+        "user_fixed_guard",
+        "typo_guard",
+        "url_guard",
+        "spatial_gate",
+        "safety_guard",
+        "phrase_guard",
+        "prefix_guard",
+        "known_guard",
+        "known_common_guard",
+        "known_morph_guard",
+        "proper_like_guard",
+        "short_length_guard",
+        "blocked_guard",
+        "morphology_early_guard",
+        "morphology_post_guard",
+        "multiword_guard",
+        "length_diff_guard",
+        "cost_limit_guard",
+        "rank_floor_guard",
+        "freq_floor_guard",
+        "distant_edits_guard",
+        "calibration_confidence_guard",
+        "calibration_evidence_guard",
+        "rival_margin_guard",
+        "unified_threshold_guard"
+      ]
+    },
+    {
+      "name": "ablation-unified",
+      "mode": "guard_ablation",
+      "baseline": "unified-default",
+      "guards": [
+        "morphology_guard",
+        "morph_lexicon",
+        "morph_rules",
+        "morph_yo",
+        "word_shape_guard",
+        "user_fixed_guard",
+        "typo_guard",
+        "url_guard",
+        "spatial_gate",
+        "safety_guard",
+        "phrase_guard",
+        "prefix_guard",
+        "known_guard",
+        "known_common_guard",
+        "known_morph_guard",
+        "proper_like_guard",
+        "short_length_guard",
+        "evidence_guard",
+        "context_guard",
+        "blocked_guard",
+        "morphology_early_guard",
+        "morphology_post_guard",
+        "multiword_guard",
+        "length_diff_guard",
+        "cost_limit_guard",
+        "rank_floor_guard",
+        "freq_floor_guard",
+        "distant_edits_guard",
+        "calibration_confidence_guard",
+        "calibration_evidence_guard",
+        "rival_margin_guard",
+        "unified_threshold_guard"
+      ]
+    },
+    {
+      "name": "ofat-unified",
+      "mode": "ofat",
+      "baseline": "unified-default",
+      "dimensions": {
+        "context_mode": ["lift", "raw_logp"],
+        "ctx_weight": [0.55, 0.35, 0.75],
+        "spatial_weight": [0.2, 0.0, 0.5],
+        "threshold_oov": [0.28, 0.24, 0.32],
+        "rival_margin_base": [0.05, 0.03, 0.08],
+        "shape_weight": [0.0, 0.25],
+        "deep_on_empty": ["off", "on"],
+        "morph_variant": ["default", "oov_strict"],
+        "deep_scan_trigger": ["off", "on"],
+        "commit_scan_cap": ["off", "on"],
+        "feature_profile": ["balanced", "legacy", "safe"],
+        "calibration_preset": ["balanced", "strict", "relaxed"],
+        "context_source": ["q6", "none"],
+        "feedback": ["off", "on"],
+        "autolearn": ["off", "on"],
+        "tap_geometry": ["off", "on"],
+        "noise_habits": ["off", "on"],
+        "guard_preset": ["off", "oov_ratio_1_25"],
+        "scoring_variant": ["default", "shape_default", "shape_rank", "shape_rank_evshort2"],
+        "pool": ["legacy", "pool"],
+        "decision": ["staged", "deferred"]
+      }
+    },
+    {
+      "name": "ofat-legacy",
+      "mode": "ofat",
+      "baseline": "legacy",
+      "dimensions": {
+        "deep_on_empty": ["off", "on"],
+        "morph_variant": ["default", "oov_strict"],
+        "deep_scan_trigger": ["off", "on"],
+        "commit_scan_cap": ["off", "on"],
+        "feature_profile": ["balanced", "legacy", "safe"],
+        "calibration_preset": ["balanced", "strict", "relaxed"],
+        "context_source": ["q6", "none"],
+        "feedback": ["off", "on"],
+        "autolearn": ["off", "on"],
+        "guard_preset": ["off", "oov_ratio_1_25"],
+        "pool": ["legacy", "pool"],
+        "decision": ["staged", "deferred"]
+      }
+    },
+    {
+      "name": "grid-ctx-spatial",
+      "mode": "grid2d",
+      "baseline": "unified-default",
+      "x_knob": "ctx_weight",
+      "y_knob": "spatial_weight",
+      "x_levels": [0.35, 0.55, 0.75],
+      "y_levels": [0.0, 0.2, 0.5]
+    },
+    {
+      "name": "pair-threshold-spatial",
+      "mode": "pairwise",
+      "baseline": "unified-default",
+      "knobs": ["threshold_oov", "spatial_weight"],
+      "dimensions": {
+        "threshold_oov": [0.28, 0.24, 0.32],
+        "spatial_weight": [0.2, 0.0, 0.5]
+      }
+    },
+    {
+      "name": "stepwise-composition",
+      "mode": "stepwise",
+      "baseline": "unified-default",
+      "steps": [
+        {"spatial_weight": 0.5},
+        {"threshold_oov": 0.32},
+        {"deep_on_empty": "on"}
+      ]
+    },
+    {
+      "name": "factorial-guard-deep",
+      "mode": "factorial",
+      "baseline": "unified-default",
+      "dimensions": {
+        "guard_preset": ["off", "oov_ratio_1_25"],
+        "deep_on_empty": ["off", "on"]
+      },
+      "max_states": 8
+    },
+    {
+      "name": "selected-composition",
+      "mode": "selected",
+      "baseline": "unified-default",
+      "states": [
+        {
+          "scoring_variant": "shape_default",
+          "shape_weight": 0.15,
+          "label": "unified-default:selected:shape_default_weight015"
+        },
+        {
+          "morph_variant": "oov_strict",
+          "scoring_variant": "evshort2",
+          "label": "unified-default:selected:oov_strict_evshort2"
+        }
+      ]
+    },
+    {
+      "name": "selected-incompatible-witness",
+      "mode": "selected",
+      "baseline": "legacy",
+      "states": [
+        {
+          "ctx_weight": 0.35,
+          "label": "legacy:selected:incompatible-unified-only-param"
+        }
+      ]
+    }
+  ]
+}

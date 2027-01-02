@@ -457,6 +457,18 @@ values remain report-only; defaults stay at thresholds `0.28`/`0.50` and
 dictionary prior weights `1.15`/`0.85`. No variant changes the production
 `Legacy` default.
 
+Iteration 6 also adds report-only shape likelihood variants: `shape_default` adds the
+shape/tap likelihood term (weight `0.25` of bounded per-tap log likelihood) to
+the `default` lift parameters, while `shape_rank` and `shape_rank_evshort2` add
+the same term to the `raw_s035` parameters, the latter also enabling the
+`evshort2` short-OOV evidence guard. The term reads recorded word taps through
+`shape_likelihood_eval` and stays zero with `shape_status="disabled"` when the
+variant weight is zero, or when taps are absent or do not match the candidate
+length/geometry. Text-synced evaluation paths therefore keep baseline counts
+for these variants; tap-typed paths exercise the term. Unchanged defaults keep
+thresholds `0.28`/`0.50` and dictionary prior weights `1.15`/`0.85`. No variant
+changes the production `Legacy` default.
+
 Paired report-only commands:
 
 ```bash
@@ -477,8 +489,8 @@ context weight, floor, negative clamp `ctx_neg_floor`, auxiliary neutralization
 `ctx_active_threshold_relief`, context-active rival-margin relief
 `ctx_active_margin_relief`, context-active minimum context delta
 `ctx_active_min_delta`, evidence-guard limits `short_oov_keep_len`,
-`noctx_cost_min`, `noctx_len_max`, spatial mode, spatial weight, margins and
-thresholds.
+`noctx_cost_min`, `noctx_len_max`, shape weight `shape_weight`, spatial mode,
+spatial weight, margins and thresholds.
 The context-bearing `ext_context_typo_eval` and `ext_context_typo_family` lines
 evaluate the trailing target token with non-empty `context_before` from the
 pinned Tatoeba held-out sentences, and `ext_negative_eval`/`ext_negative_summary`
@@ -1394,6 +1406,82 @@ distance 3), `phrase_guard` (length 7, distance 1) and `multiword_guard`
 unprotected candidate; all 4 targets are absent from the active dictionary.
 These are report-only counts, not a quality floor.
 
+### Report-only combinatorial experiment matrix and knob registry
+
+`betterkb eval knobs` prints the machine-readable knob registry (JSON; `--text`
+for one-line `knob name=... kind=... default=...` records). Every knob carries a
+stable id, kind, default, range or levels, description, status and provenance
+receipt. The registry is additive: rejected arms remain registered with an
+explicit rejected/default-off status and are never deleted because a run lost.
+Production Legacy defaults stay unchanged; experiment overrides are reachable
+only through `eval external --experiment-state NAME|SPEC` and repeatable
+`--set KNOB=VALUE`, never through a user-facing setting. Hard safety guards stay
+locked on in release builds; the corresponding diagnostic toggles exist only in
+the experiment state for eval leave-one-out attribution.
+
+Registry axes include scoring mode and variant/params, pool and deferred
+decision, feature profile/toggles, calibration preset, safety guard preset,
+feedback, autolearn, noise habits, tap geometry/bias/source, spatial gate,
+morphology subclasses, known guards, proper-like and short-length post-guards,
+prefix/phrase/multiword/blocked/precheck guards, legacy rank/frequency/distant/
+length/cost/confidence/evidence floors, unified threshold/rival margin and the
+restored default-off mechanisms (`deep_on_empty`, RE-J shape weight and
+`shape_default`/`shape_rank`/`shape_rank_evshort2`, RE-L `morph_variant=
+default|oov_strict`, deep-scan trigger/cap). `eval external --experiment-state`
+prints one counts-only `autocorrect_experiment_state` line with the effective
+value of every knob, so an arm is reproducible from its spec string.
+
+`tools/ci/eval_matrix.py` is the matrix machine. It reads a JSON spec with
+explicit `baselines` (the demo spec always includes separate `legacy` and
+`unified-default` points), dimensions and plans: `ofat`, `grid1d`/`grid2d`,
+`pairwise`, `factorial` (with `max_states` and explicit skipped entries),
+`stepwise`, `guard_ablation` (leave-one-out, all-off, incremental add-back per
+baseline), `selected` and budget caps. It runs `eval external` per state, caches
+parsed output, parses only counts-only lines, and writes:
+
+- `states.csv`/`states.tsv`: state, baseline, plan, status, compatibility,
+  outcomes, activation trace, replay command and debug replay command;
+- `outcomes.csv`, `activation.csv`, `gating.csv`, `crosses.csv`: counts-only
+  per-state outcome, activation, gate and cross-tab traces;
+- `effects.csv`, `interactions.csv`, `stepwise.csv`, `invariants.csv`;
+- `pareto.csv`: per-baseline tradeoff profiles over target delivered, wrong
+  rewrites, false corrections, negative preservation and wall time, with
+  Pareto-frontier and dominance flags instead of a single winner;
+- `conflicts.csv`: exclusive-mode/incompatible reasons (for example a
+  unified-only knob on Legacy, or tap-dependent shape/tap geometry with
+  `tap_profile=none`) plus pairwise interaction classifications
+  (`synergy`, `conflict`, `tradeoff_interaction`, `neutral`);
+- `arms.csv`: flattened knob and retired-arm registry with status/provenance;
+- `summary.md`, `matrix.json`, SVG charts (tornado, guard ablation waterfall,
+  interaction heatmap, tradeoff/Pareto scatter, conflict matrix, activation
+  coverage) and a self-contained `dashboard.html` with embedded counts-only
+  JSON, state/knob selectors, activation table and reproducible CLI/debug
+  replay commands. No external resources or live engine run on the page.
+
+Activation is evaluated explicitly. When a requested mechanism never executed
+(zero activation counts), the row reports `MECHANISM_NOT_ACTIVE` with the
+blocking reason (for example `taps_absent_length_mismatch` for RE-J text-only
+`shape_status=length_mismatch`, `tap_profile_none` for spatial/tap rows,
+`no_eligible_rows_observed` for `deep_on_empty`,
+`no_oov_strict_checked_rows` for `morph_variant=oov_strict`,
+`no_no_shallow_candidate_rows` for `deep_scan_trigger`,
+`no_commit_scan_events` for `commit_scan_cap`, or
+`guard_enabled_but_no_blocks`). A zero activation count is never reported as a
+quality verdict. Incompatible mode combinations get status `incompatible` with
+the reason string and no outcome numbers. The text-only shape rows are an
+explicit witness of the invalid old evaluation signal; tap-aware rows require
+the RE-S `--tap-profile` seam and must stay default-off.
+
+`tools/ci/eval_matrix_provenance.json` stores retired patch receipts (RE-J
+`c61ee39`, RE-I `11f86b7..8f997e3`, RE-L branch head `9ec578d`, deep-scan
+trigger/cap, sensitivity flags, swipe rescue radius, BKD2 cache, merged
+baseline lanes RE-K/RE-Q and report-only gaps) so dangling commits are not
+needed to audit
+provenance. Manual workflow `evals.yml` `suite=matrix` runs the matrix on the
+public dev/val fixtures (never test holdout), appends `summary.md` to the job
+summary and uploads the whole matrix directory, registry JSON/text and logs as
+`betterkb-autocorrect-experiment-matrix`.
+
 ## Benchmarks
 
 Benchmark scripts use only the Python standard library and need a built CLI,
@@ -1417,7 +1505,7 @@ as the current measurement for a change.
 | Workflow | Trigger | What it runs |
 |---|---|---|
 | `.github/workflows/ci.yml` | Pull request to `dev`, push to `dev`, manual | Jobs `check`, `android` and `gate`. `check` runs Blood check, tests, lint, JNI signature parity, tool self-tests, morphology verification, CLI build, public asset verification, CLI smoke tests and an optional report-only benchmark gate on manual dispatch. `android` builds debug and release APKs, checks public APK assets, runs Android unit tests and compiles instrumentation tests. `gate` requires both jobs to succeed. |
-| `.github/workflows/evals.yml` | Manual (`workflow_dispatch`) | Builds the CLI and staged public data once, then runs the selected report-only evaluation jobs in parallel: `suite=all` (default) or one of `external_q6` (Public Q6 next-word eval + External eval fixtures), `scoring` (Autocorrect scoring legacy vs unified variants, report-only expected-change verifier, diagnostics upload), `pool` (Autocorrect candidate pool eval), `deferred` (Autocorrect deferred decision eval), `guard` (Autocorrect safety guard experiment + Hard-negative attribution baseline + diagnostics upload), `replays` (Tap geometry paired eval, feedback replay, noise habits replay, row disposition funnel) and `latency` (CLI latency probe). Each suite publishes its own job summary and logs; the `scoring` and `guard` jobs upload the same diagnostics artifacts as the previous check-job steps. |
+| `.github/workflows/evals.yml` | Manual (`workflow_dispatch`) | Builds the CLI and staged public data once, then runs the selected report-only evaluation jobs in parallel: `suite=all` (default) or one of `external_q6` (Public Q6 next-word eval + External eval fixtures), `scoring` (Autocorrect scoring legacy vs unified variants including RE-J shape variants, deep-on-empty opt-in rows, restored RE-L morph variant, D9 deep-scan trigger, D10 commit scan cap, calibration/feature-profile sensitivity rows, report-only expected-change verifier and diagnostics upload), `matrix` (combinatorial experiment matrix from `matrix_spec`, default `tools/ci/eval_matrix_demo_spec.json`, with registry dump and matrix artifacts upload), `pool` (Autocorrect candidate pool eval), `deferred` (Autocorrect deferred decision eval), `guard` (Autocorrect safety guard experiment + Hard-negative attribution baseline + diagnostics upload), `replays` (Tap geometry paired eval, feedback replay, noise habits replay, row disposition funnel), `tap_sim` (synthetic tap simulation eval) and `latency` (CLI latency probe). Each suite publishes its own job summary and logs; the `scoring`, `guard` and `matrix` jobs upload diagnostics/artifacts. |
 | `.github/workflows/bench.yml` | Manual | Builds current and optional `compare_ref` CLI and cdylib on `ubuntu-24.04`, runs engine and interaction suites, publishes summary and trend artifacts. Optional `threshold_pct` with `compare_ref` turns on the trend gate. |
 | `.github/workflows/android-bench.yml` | Manual | Builds debug APKs, runs instrumentation benchmarks on an API 35 x86_64 emulator with ARM translation, and compares optional `compare_ref` results. |
 | `.github/workflows/android-e2e.yml` | Manual | Runs Maestro flows on an API 35 x86_64 emulator with ARM translation using the debug APK and `DebugActivity`. |

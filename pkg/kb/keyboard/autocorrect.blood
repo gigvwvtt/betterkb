@@ -3,6 +3,8 @@ namespace kb.keyboard
 // Word autocorrection orchestration: shape/context guards, tiered candidate
 // search, confidence selection, case-preserving replacement and debug logs.
 
+pub const AUTOCORRECT_DEEP_ON_EMPTY_MIN_LEN: u64 = 8
+
 struct PickResult {
     pub best: Option<CandidateWord>
     pub last_reason: KeepReason
@@ -76,7 +78,11 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
             continue
         }
         let cand = candidate_word(raw)
-        let guard = candidate_guard(guard_ctx, typed_lc, cand.lc, cand.count)
+        let guard = if k.experiment.guard_multiword {
+            candidate_guard(guard_ctx, typed_lc, cand.lc, cand.count)
+        } else {
+            KeepReason.Acceptable
+        }
         if guard != .Acceptable {
             last_reason = guard
             let guard_decision = if guard == .PrefixProtected { "prefix_protect" } else { "multiword_protect" }
@@ -93,7 +99,7 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
             continue
         }
         let prefix = prefix_loss_guard(k.lang, typed_lc, cand.lc)
-        if prefix != .Acceptable {
+        if k.experiment.guard_prefix && prefix != .Acceptable {
             prefix_blocked = true
             last_reason = prefix
             if log_on {
@@ -111,7 +117,7 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
         let phrase_detail = phrase_candidate_guard_detail(k, typed_lc, cand.lc, context_before)
         let phrase = phrase_detail.0
         let phrase_decision = phrase_detail.1
-        if phrase != .Acceptable {
+        if k.experiment.guard_phrase && phrase != .Acceptable {
             last_reason = phrase
             if log_on {
                 gate_record_metric(mut k, "phrase_guard", phrase_decision.clone())
@@ -130,7 +136,7 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
             last_reason = .KnownMorphKept
             record_morph_point_outcome(mut k, "known_candidate", true)
             if log_on {
-                log_morph_guard_block(mut k, typed_morph, "known_candidate", "morph_known_keep", kb.text.char_count(typed_lc), cand.lc.clone(), true, "none", .None)
+                log_morph_guard_block(mut k, typed_morph, "known_candidate", "morph_known_keep", kb.text.char_count(typed_lc), typed_lc, cand.lc.clone(), true, "none", .None)
                 if mut_trace_emitted < 16u64 {
                     log_candidate_trace(mut k, source, raw_word.clone(), "guard", "morph_known_keep", 0.0, "known_morph", "morph_known_keep", 0.0, 0.0)
                     mut_trace_emitted += 1
@@ -142,8 +148,7 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
             continue
         }
         if !known && typed_morph.protected && typed_morph.reason == .Inflection {
-            let check = morphology_correction_check(k, typed_lc, cand.lc, typed_morph)
-            if !check.allowed {
+            if !morphology_allows_correction(k, typed_lc, cand.lc, typed_morph) {
                 last_reason = .MorphologyProtected
                 if log_on {
                     if mut_trace_emitted < 16u64 {
@@ -160,10 +165,10 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
         if known {
             record_morph_point_outcome(mut k, "known_candidate", false)
         }
-        let dec = if known {
-            evaluate_known_candidate_with_features(typed, cand, k.lang, cfg, k.tuning.features)
+        let dec = if known && k.experiment.guard_known {
+            evaluate_known_candidate_with_features_experiment(k, typed, cand.clone(), k.lang, cfg, k.tuning.features)
         } else {
-            evaluate_unknown_candidate_with(typed, cand, k.lang, cfg)
+            evaluate_unknown_candidate_experiment(k, typed, cand.clone(), k.lang, cfg)
         }
         if dec.reason != .Acceptable {
             last_reason = dec.reason
@@ -261,13 +266,13 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
     if !known && final_best is .Some(_) {
         match final_best {
             .Some(top) => {
-                if proper_like_oov_guard(typed_lc, top.lc, top.cost) == .ProperLikeOov {
+                if k.experiment.guard_proper_like && proper_like_oov_guard(typed_lc, top.lc, top.cost) == .ProperLikeOov {
                     last_word = top.word.clone()
                     last_count = top.count
                     last_cost = top.cost
                     final_best = .None
                     proper_rejected = true
-                } else if short_length_edit_guard(typed_lc, top.lc, top.elongation) == .ShortLengthEdit {
+                } else if k.experiment.guard_short_length && short_length_edit_guard(typed_lc, top.lc, top.elongation) == .ShortLengthEdit {
                     last_word = top.word.clone()
                     last_count = top.count
                     last_cost = top.cost
@@ -291,7 +296,7 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
     } else {
         false
     }
-    if final_best is .Some(_) && runner is .Some(_) && !prox_separated {
+    if k.experiment.guard_rival_margin && final_best is .Some(_) && runner is .Some(_) && !prox_separated {
         let top_elong = match final_best {
             .Some(top) => top.elongation,
             .None => false,
@@ -546,6 +551,29 @@ fn morph_field_suffix(s: str) -> str {
     if s.is_empty() { "-" } else { s.clone() }
 }
 
+fn morph_suffix_bucket(s: str) -> str {
+    let n = kb.text.char_count(s)
+    if n == 0 {
+        "none"
+    } else if n == 1 {
+        "1"
+    } else if n == 2 {
+        "2"
+    } else {
+        "3plus"
+    }
+}
+
+fn morph_len_bucket(n: u64) -> str {
+    if n <= 4 {
+        "len_1_4"
+    } else if n <= 7 {
+        "len_5_7"
+    } else {
+        "len_8plus"
+    }
+}
+
 fn morph_rule_index(idx: Option<u64>) -> i64 {
     match idx {
         .Some(v) => v.to_i64(),
@@ -652,7 +680,7 @@ fn log_morph_guard_correction(mut k: Keyboard, morph: kb.morphology.Guard, check
     let _ = kb.logging.Log.emit(mut k.log, .Debug, "autocorrect", "morph_guard_allow", fields);
 }
 
-fn log_morph_guard_block(mut k: Keyboard, morph: kb.morphology.Guard, point: str, gate: str, typed_len: u64, cand_lc: str, has_candidate: bool, correction_decision: str, cand_override: Option<kb.morphology.Guard>) {
+fn log_morph_guard_block(mut k: Keyboard, morph: kb.morphology.Guard, point: str, gate: str, typed_len: u64, typed_lc: str, cand_lc: str, has_candidate: bool, correction_decision: str, cand_override: Option<kb.morphology.Guard>) {
     if !kb.logging.Log.wants(k.log, .Debug) {
         return
     }
@@ -703,9 +731,12 @@ fn log_morph_guard_block(mut k: Keyboard, morph: kb.morphology.Guard, point: str
         kb.logging.text("reason", kb.morphology.reason_name(morph.reason)),
         kb.logging.text("rule_class", morph_field_text(morph.rule_class)),
         kb.logging.text("rule_suffix", morph_field_suffix(morph.suffix)),
+        kb.logging.text("suffix_bucket", morph_suffix_bucket(morph.suffix.clone())),
         kb.logging.text("feature", morph_field_text(morph.feature)),
         kb.logging.flag("protected", morph.protected),
         kb.logging.uint("typed_len", typed_len),
+        kb.logging.text("len_bucket", morph_len_bucket(typed_len)),
+        kb.logging.flag("typed_oov", !typed_word(k, typed_lc).known),
         kb.logging.uint("stem_len", kb.text.char_count(morph.stem)),
         kb.logging.text("stem_known_via", kb.morphology.stem_via_name(tr.stem_known_via)),
         kb.logging.int("matched_rule_index", morph_rule_index(tr.matched_rule_index)),
@@ -735,6 +766,49 @@ fn log_morph_guard_block(mut k: Keyboard, morph: kb.morphology.Guard, point: str
     let _ = kb.logging.Log.emit(mut k.log, .Debug, "autocorrect", "morph_guard", fields);
 }
 
+fn log_morph_oov_strict(mut k: Keyboard, point: str, decision: str, reason: str, morph: kb.morphology.Guard, typed_lc: str, cand_lc: str, has_candidate: bool) {
+    kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.morph_oov_strict.checked")
+    if decision == "block" {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.morph_oov_strict.blocked")
+    } else {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.morph_oov_strict.allowed")
+    }
+    if !kb.logging.Log.wants(k.log, .Debug) {
+        return
+    }
+    let typed_len = kb.text.char_count(typed_lc.clone())
+    let typed_oov = !typed_word(k, typed_lc.clone()).known
+    let mut_cand_in_dict = false
+    let mut_edit_bucket = "none"
+    if has_candidate {
+        mut_cand_in_dict = dict_contains(k, cand_lc.clone())
+        let d = kb.row_logic.distance(typed_lc.clone(), cand_lc.clone(), MORPH_OOV_STRICT_MAX_EDIT + 1u64)
+        if d <= 1u64 {
+            mut_edit_bucket = "1"
+        } else if d == 2u64 {
+            mut_edit_bucket = "2"
+        } else {
+            mut_edit_bucket = "3plus"
+        }
+    }
+    let fields = [
+        kb.logging.text("lang", k.lang.code()),
+        kb.logging.text("variant", MORPH_VARIANT_OOV_STRICT),
+        kb.logging.text("point", point),
+        kb.logging.text("decision", decision),
+        kb.logging.text("reason", reason),
+        kb.logging.text("morph_reason", kb.morphology.reason_name(morph.reason)),
+        kb.logging.text("rule_class", morph_field_text(morph.rule_class)),
+        kb.logging.text("suffix_bucket", morph_suffix_bucket(morph.suffix.clone())),
+        kb.logging.uint("typed_len", typed_len),
+        kb.logging.text("len_bucket", morph_len_bucket(typed_len)),
+        kb.logging.flag("typed_oov", typed_oov),
+        kb.logging.flag("cand_in_dict", mut_cand_in_dict),
+        kb.logging.text("edit_bucket", mut_edit_bucket),
+    ]
+    let _ = kb.logging.Log.emit(mut k.log, .Debug, "autocorrect", "morph_oov_strict", fields);
+}
+
 fn log_morph_feature(mut k: Keyboard, morph: kb.morphology.Guard) {
     if morph.feature.is_empty() {
         return
@@ -746,17 +820,18 @@ fn log_morph_feature(mut k: Keyboard, morph: kb.morphology.Guard) {
     log_feature_gate(mut k, morph.feature, enabled, "morphology_guard")
 }
 
-fn log_deep_search(mut k: Keyboard, typed: str, shallow_word: str, shallow_edits: u64, cand: str, accepted: bool, enabled: bool) {
+fn log_deep_search(mut k: Keyboard, typed: str, shallow_word: str, shallow_edits: u64, cand: str, accepted: bool, enabled: bool, trigger: str) {
     if !kb.logging.Log.wants(k.log, .Debug) {
         return
     }
     let scan_limit = if enabled { AUTOCORRECT_DEEP_SCAN_LIMIT } else { 0 }
-    let gate = if enabled { "multi_edit_deep_scan" } else { "feature_disabled" }
+    let gate = if enabled { trigger } else { "feature_disabled" }
     let fields = [
         kb.logging.text("lang", k.lang.code()),
         kb.logging.text("typed", typed),
         kb.logging.text("shallow", shallow_word),
         kb.logging.uint("shallow_edits", shallow_edits),
+        kb.logging.text("trigger", trigger),
         kb.logging.text("cand", cand),
         kb.logging.flag("accepted", accepted),
         kb.logging.flag("changed", cand != shallow_word),
@@ -770,6 +845,69 @@ fn log_deep_search(mut k: Keyboard, typed: str, shallow_word: str, shallow_edits
         kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.feature.deep_scan.enabled")
     } else {
         kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.feature.deep_scan.disabled")
+    }
+}
+
+fn log_commit_scan_cap(mut k: Keyboard) {
+    kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.commit_scan_cap.enabled")
+    if !kb.logging.Log.wants(k.log, .Debug) {
+        return
+    }
+    let fields = [
+        kb.logging.text("lang", k.lang.code()),
+        kb.logging.text("feature", "commit_scan_cap"),
+        kb.logging.uint("scan_limit", AUTOCORRECT_COMMIT_SCAN_LIMIT),
+        kb.logging.text("gate", "commit_scan_cap"),
+        kb.logging.flag("enabled", true),
+    ]
+    let _ = kb.logging.Log.emit(mut k.log, .Debug, "autocorrect", "commit_scan", fields);
+}
+
+fn deep_on_empty_skip_reason(k: Keyboard, pool_used: bool, tier1_hits: u64, wlen: u64, deep_attempted: bool) -> str {
+    if !k.autocorrect_deep_on_empty {
+        return "off"
+    }
+    if pool_used {
+        return "pool_used"
+    }
+    if deep_attempted {
+        return "deep_attempted"
+    }
+    if tier1_hits > 0 {
+        return "shallow_nonempty"
+    }
+    if wlen < AUTOCORRECT_DEEP_ON_EMPTY_MIN_LEN {
+        return "len_below_min"
+    }
+    "eligible"
+}
+
+fn log_deep_on_empty(mut k: Keyboard, attempted: bool, found: bool, selected: bool, reason: str, hits: u64) {
+    if !k.autocorrect_deep_on_empty || !kb.logging.Log.wants(k.log, .Debug) {
+        return
+    }
+    let scan_limit = if attempted { AUTOCORRECT_DEEP_SCAN_LIMIT } else { 0 }
+    let fields = [
+        kb.logging.text("lang", k.lang.code()),
+        kb.logging.flag("attempted", attempted),
+        kb.logging.flag("found", found),
+        kb.logging.flag("selected", selected),
+        kb.logging.uint("hits", hits),
+        kb.logging.uint("scan_limit", scan_limit),
+        kb.logging.uint("min_len", AUTOCORRECT_DEEP_ON_EMPTY_MIN_LEN),
+        kb.logging.text("gate", "deep_on_empty"),
+        kb.logging.text("reason", reason),
+    ]
+    let _ = kb.logging.Log.emit(mut k.log, .Debug, "autocorrect", "deep_on_empty", fields)
+    kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.deep_on_empty")
+    if attempted {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.deep_on_empty.attempted")
+    }
+    if found {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.deep_on_empty.found")
+    }
+    if selected {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.deep_on_empty.selected")
     }
 }
 
@@ -1035,7 +1173,7 @@ pub fn commit_current_word(mut k: Keyboard) -> bool {
 fn commit_known_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str, wlen: u64, context_before: str, uctx: UnifiedScoreContext) -> bool {
     let typed = typed_word(k, lc)
     let maxd = autocorrect_max_dist(wlen)
-    if typed.user || typed.count == 0 || typed.log_freq >= AUTOCORRECT_COMMON_LOG_FREQ {
+    if k.experiment.guard_known_common && (typed.user || typed.count == 0 || typed.log_freq >= AUTOCORRECT_COMMON_LOG_FREQ) {
         let reason = if typed.user {
             "known_user"
         } else if typed.count == 0 {
@@ -1108,18 +1246,33 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
         return apply_correction(mut k, start, end, word, lc, best, true, context_before)
     }
     let morph = morphology_guard_logged(mut k, lc, "early")
-    if morph.protected && morph.reason != .Inflection {
-        record_morph_point_outcome(mut k, "early", true)
-        log_morph_feature(mut k, morph)
-        log_morph_guard_block(mut k, morph, "early", "morphology_guard", kb.text.char_count(lc), "", false, "none", .None)
-        log_autocorrect(mut k, word, false, 0, maxd1, "", 0, 0, false, "morphology_guard", "hard_guard", "morph_early")
-        return false
-    }
-    record_morph_point_outcome(mut k, "early", false)
-    if morph.protected {
-        log_morph_guard_allow(mut k, morph, "early", "morphology_guard", kb.text.char_count(lc), true, "inflection_pending")
+    if k.experiment.guard_morphology_early {
+        if morph.protected && morph.reason != .Inflection {
+            let early_reason = morph_oov_strict_early_reason(k, lc.clone(), morph)
+            if morph_early_guard_skips(k, lc.clone(), morph) {
+                log_morph_oov_strict(mut k, "early", "allow", early_reason, morph, lc.clone(), "", false)
+                record_morph_point_outcome(mut k, "early", false)
+                log_morph_guard_allow(mut k, morph, "early", "morphology_guard", kb.text.char_count(lc), true, "strict_oov_allow")
+            } else {
+                if morph_oov_strict_active(k) {
+                    log_morph_oov_strict(mut k, "early", "block", early_reason, morph, lc.clone(), "", false)
+                }
+                record_morph_point_outcome(mut k, "early", true)
+                log_morph_feature(mut k, morph)
+                log_morph_guard_block(mut k, morph, "early", "morphology_guard", kb.text.char_count(lc), lc.clone(), "", false, "none", .None)
+                log_autocorrect(mut k, word, false, 0, maxd1, "", 0, 0, false, "morphology_guard", "hard_guard", "morph_early")
+                return false
+            }
+        } else {
+            record_morph_point_outcome(mut k, "early", false)
+            if morph.protected {
+                log_morph_guard_allow(mut k, morph, "early", "morphology_guard", kb.text.char_count(lc), true, "inflection_pending")
+            } else {
+                log_morph_guard_allow(mut k, morph, "early", "morphology_guard", kb.text.char_count(lc), false, "allow")
+            }
+        }
     } else {
-        log_morph_guard_allow(mut k, morph, "early", "morphology_guard", kb.text.char_count(lc), false, "allow")
+        record_morph_point_outcome(mut k, "early", false)
     }
     let typed = typed_word(k, lc)
     let pool_used = k.autocorrect_pool
@@ -1137,7 +1290,12 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
         log_autocorrect_pool_search(mut k, word.clone(), built)
         tier1 = candidates
     } else {
-        tier1 = autocorrect_tier1(mut k, lc)
+        if k.experiment.commit_scan_cap {
+            tier1 = autocorrect_tier1_commit(mut k, lc)
+            log_commit_scan_cap(mut k)
+        } else {
+            tier1 = autocorrect_tier1(mut k, lc)
+        }
     }
     let tier1_hits = tier1.len()
     let pick_source = if pool_used { "pool" } else { "tier1" }
@@ -1189,9 +1347,17 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
         .None => 0,
     }
     let deep_enabled = autocorrect_feature_enabled(k.tuning.features, .DeepScan)
+    let trigger_empty = k.experiment.deep_scan_trigger && mut_best is .None
+    let deep_trigger = if trigger_empty {
+        "no_shallow_candidate"
+    } else if shallow_edits >= 2 {
+        "multi_edit_deep_scan"
+    } else {
+        ""
+    }
     if pool_used {
         deep_skip = "pool"
-    } else if shallow_edits < 2 {
+    } else if deep_trigger == "" {
         deep_skip = "not_needed"
     } else if !deep_enabled {
         deep_skip = "feature_disabled"
@@ -1201,7 +1367,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
     if deep_skip != "attempted" {
         gate_record_metric(mut k, "deep", "skipped_${deep_skip}")
     }
-    if !pool_used && shallow_edits >= 2 {
+    if !pool_used && deep_trigger != "" {
         deep_attempted = true
         if deep_enabled {
             let deep = autocorrect_tier1_deep(mut k, lc)
@@ -1230,10 +1396,45 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
                 .Some(b) => b.word.clone(),
                 .None => "",
             }
-            log_deep_search(mut k, word, shallow_word, shallow_edits, deep_word, deep_accepted, true)
+            log_deep_search(mut k, word, shallow_word, shallow_edits, deep_word, deep_accepted, true, deep_trigger)
         } else {
             deep_gate = "feature_disabled"
-            log_deep_search(mut k, word, shallow_word, shallow_edits, "", false, false)
+            log_deep_search(mut k, word, shallow_word, shallow_edits, "", false, false, deep_trigger)
+        }
+    }
+    let deep_on_empty_attempted = false
+    let deep_on_empty_found = false
+    let deep_on_empty_mode = deep_on_empty_skip_reason(k, pool_used, tier1_hits, wlen, deep_attempted)
+    if deep_on_empty_mode == "eligible" {
+        let deep_enabled = autocorrect_feature_enabled(k.tuning.features, .DeepScan)
+        if deep_enabled {
+            deep_attempted = true
+            deep_on_empty_attempted = true
+            let deep = autocorrect_tier1_deep(mut k, lc)
+            deep_hits = deep.len()
+            deep_on_empty_found = deep_hits > 0
+            let pd = pick_correction(mut k, typed, lc, deep, false, log_on, context_before, .Proximity, "deep", uctx)
+            deep_gate = keep_reason_name(pd.last_reason)
+            let deep_accepted = pd.best is .Some(_)
+            if deep_accepted {
+                mut_best = pd.best
+                mut_reason = pd.last_reason
+                mut_word = pd.last_word
+                mut_count = pd.last_count
+                mut_cost = pd.last_cost
+                mut_accepted = pd.accepted
+                mut_context_resolved = pd.context_resolved
+                mut_stage = "deep"
+            }
+            let deep_word = match mut_best {
+                .Some(b) => b.word.clone(),
+                .None => "",
+            }
+            log_deep_search(mut k, word, shallow_word, shallow_edits, deep_word, deep_accepted, true, "deep_on_empty")
+        } else {
+            deep_gate = "feature_disabled"
+            deep_on_empty_mode = "feature_disabled"
+            log_deep_search(mut k, word, shallow_word, shallow_edits, "", false, false, "deep_on_empty")
         }
     }
     if pool_used {
@@ -1462,14 +1663,21 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
     })
     match mut_best {
         .Some(best) => {
-            if morph.protected {
+            if morph.protected && k.experiment.guard_morphology_post {
+                let morph_allowed = morphology_allows_correction(k, lc, best.lc, morph)
                 let check = morphology_correction_check(k, lc, best.lc, morph)
-                record_morph_correction_outcome(mut k, check.decision, check.allowed)
-                if !check.allowed {
+                record_morph_correction_outcome(mut k, check.decision, morph_allowed)
+                if morph_oov_strict_active(k) {
+                    let strict_reason = morph_oov_strict_candidate_reason(k, lc.clone(), best.lc.clone(), morph)
+                    let strict_decision = if morph_allowed { "allow" } else { "block" }
+                    log_morph_oov_strict(mut k, "post_candidate", strict_decision, strict_reason, morph, lc.clone(), best.lc.clone(), true)
+                }
+                if !morph_allowed {
                     record_morph_point_outcome(mut k, "post_candidate", true)
                     log_morph_feature(mut k, morph)
-                    log_morph_guard_block(mut k, morph, "post_candidate", "morphology_guard", kb.text.char_count(lc), best.lc.clone(), true, kb.morphology.correction_decision_name(check.decision), .Some(check.cand_guard))
+                    log_morph_guard_block(mut k, morph, "post_candidate", "morphology_guard", kb.text.char_count(lc), lc.clone(), best.lc.clone(), true, kb.morphology.correction_decision_name(check.decision), .Some(check.cand_guard))
                     log_autocorrect(mut k, word, false, 0, mut_maxd, best.word, best.count, best.cost, false, "morphology_guard", "hard_guard", "morph_post_candidate")
+                    log_deep_on_empty(mut k, deep_on_empty_attempted, deep_on_empty_found, false, deep_on_empty_mode, deep_hits)
                     return false
                 }
                 record_morph_point_outcome(mut k, "post_candidate", false)
@@ -1532,6 +1740,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
                 "unified_scoring"
             } else if mut_context_resolved { "ranking" } else { "commit" }
             log_autocorrect(mut k, word, false, 0, mut_maxd, mut_chosen.word, mut_chosen.count, mut_chosen.cost, true, accepted_gate, accepted_pipeline, accepted_stage)
+            log_deep_on_empty(mut k, deep_on_empty_attempted, deep_on_empty_found, mut_stage == "deep", deep_on_empty_mode, deep_hits)
             apply_correction(mut k, start, end, word, lc, mut_chosen.word, true, context_before)
         }
         .None => {
@@ -1544,10 +1753,10 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
                     let rejected_check = morphology_correction_check(k, lc, rejected_lc, morph)
                     record_morph_correction_outcome(mut k, rejected_check.decision, rejected_check.allowed)
                     record_morph_point_outcome(mut k, "post_candidate", true)
-                    log_morph_guard_block(mut k, morph, "post_candidate", "morphology_guard", kb.text.char_count(lc), rejected_lc, has_rejected, kb.morphology.correction_decision_name(rejected_check.decision), .Some(rejected_check.cand_guard))
+                    log_morph_guard_block(mut k, morph, "post_candidate", "morphology_guard", kb.text.char_count(lc), lc, rejected_lc, has_rejected, kb.morphology.correction_decision_name(rejected_check.decision), .Some(rejected_check.cand_guard))
                 } else {
                     record_morph_point_outcome(mut k, "no_candidate", true)
-                    log_morph_guard_block(mut k, morph, "no_candidate", "no_candidate", kb.text.char_count(lc), "", false, "none", .None)
+                    log_morph_guard_block(mut k, morph, "no_candidate", "no_candidate", kb.text.char_count(lc), lc, "", false, "none", .None)
                 }
             } else {
                 record_morph_point_outcome(mut k, "no_candidate", false)
@@ -1571,6 +1780,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
                 "policy_reject"
             }
             log_autocorrect(mut k, word, false, 0, mut_maxd, mut_word, mut_count, mut_cost, false, reason, keep_pipeline, keep_stage)
+            log_deep_on_empty(mut k, deep_on_empty_attempted, deep_on_empty_found, false, deep_on_empty_mode, deep_hits)
             false
         }
     }
@@ -1723,13 +1933,20 @@ fn commit_unknown_word_deferred(mut k: Keyboard, start: u64, end: u64, word: str
     let log_on = kb.logging.Log.wants(k.log, .Debug)
     let typed = typed_word(k, lc)
     let morph = morphology_guard_logged(mut k, lc, "deferred")
-    let tier1 = autocorrect_tier1(mut k, lc)
+    let tier1: Vec<CorrectCandidate> = []
+    if k.experiment.commit_scan_cap {
+        tier1 = autocorrect_tier1_commit(mut k, lc)
+        log_commit_scan_cap(mut k)
+    } else {
+        tier1 = autocorrect_tier1(mut k, lc)
+    }
     let tier1_hits = tier1.len()
     let shallow_edits = deferred_min_edits(typed.lc, tier1.clone())
+    let deep_trigger_empty = k.experiment.deep_scan_trigger && tier1_hits == 0
     let deep_attempted = false
     let deep_skip = if !autocorrect_feature_enabled(k.tuning.features, .DeepScan) {
         "feature_disabled"
-    } else if shallow_edits < 2 {
+    } else if !deep_trigger_empty && shallow_edits < 2 {
         "not_needed"
     } else {
         "attempted"
@@ -1740,6 +1957,20 @@ fn commit_unknown_word_deferred(mut k: Keyboard, start: u64, end: u64, word: str
         deep = autocorrect_tier1_deep(mut k, lc)
     } else {
         gate_record_metric(mut k, "deep", "skipped_${deep_skip}")
+    }
+    let deep_on_empty_attempted = false
+    let deep_on_empty_found = false
+    let deep_on_empty_mode = deep_on_empty_skip_reason(k, false, tier1_hits, wlen, deep_attempted)
+    if deep_on_empty_mode == "eligible" {
+        let deep_enabled = autocorrect_feature_enabled(k.tuning.features, .DeepScan)
+        if deep_enabled {
+            deep_attempted = true
+            deep_on_empty_attempted = true
+            deep = autocorrect_tier1_deep(mut k, lc)
+            deep_on_empty_found = deep.len() > 0
+        } else {
+            deep_on_empty_mode = "feature_disabled"
+        }
     }
     let deep_hits = deep.len()
     let split_attempted = k.lang == .Ru && wlen >= AUTOCORRECT_MULTIWORD_MIN_LEN
@@ -1817,15 +2048,22 @@ fn commit_unknown_word_deferred(mut k: Keyboard, start: u64, end: u64, word: str
     })
     match p.best {
         .Some(best) => {
-            if morph.protected {
+            if morph.protected && k.experiment.guard_morphology_post {
+                let morph_allowed = morphology_allows_correction(k, lc, best.lc, morph)
                 let check = morphology_correction_check(k, lc, best.lc, morph)
-                record_morph_correction_outcome(mut k, check.decision, check.allowed)
-                if !check.allowed {
+                record_morph_correction_outcome(mut k, check.decision, morph_allowed)
+                if morph_oov_strict_active(k) {
+                    let strict_reason = morph_oov_strict_candidate_reason(k, lc.clone(), best.lc.clone(), morph)
+                    let strict_decision = if morph_allowed { "allow" } else { "block" }
+                    log_morph_oov_strict(mut k, "post_candidate", strict_decision, strict_reason, morph, lc.clone(), best.lc.clone(), true)
+                }
+                if !morph_allowed {
                     record_morph_point_outcome(mut k, "post_candidate", true)
                     log_morph_feature(mut k, morph)
-                    log_morph_guard_block(mut k, morph, "post_candidate", "morphology_guard", kb.text.char_count(lc), best.lc.clone(), true, kb.morphology.correction_decision_name(check.decision), .Some(check.cand_guard))
+                    log_morph_guard_block(mut k, morph, "post_candidate", "morphology_guard", kb.text.char_count(lc), lc.clone(), best.lc.clone(), true, kb.morphology.correction_decision_name(check.decision), .Some(check.cand_guard))
                     log_autocorrect(mut k, word, false, 0, mut_maxd, best.word, best.count, best.cost, false, "morphology_guard", "hard_guard", "morph_post_candidate")
                     log_deferred_decision(mut k, word, kb.keyboard.autocorrect_scoring_name(k.autocorrect_scoring), tier1_hits, deep_attempted, deep_hits, split_attempted, split_hits, neighbor_attempted, neighbor_hits, tier2_attempted, tier2_hits, merged_candidates, "tier1", best.word.clone(), false, "morphology_guard", deep_skip.clone(), split_skip.clone(), neighbor_skip.clone(), tier2_skip.clone())
+                    log_deep_on_empty(mut k, deep_on_empty_attempted, deep_on_empty_found, false, deep_on_empty_mode, deep_hits)
                     return false
                 }
                 record_morph_point_outcome(mut k, "post_candidate", false)
@@ -1873,6 +2111,7 @@ fn commit_unknown_word_deferred(mut k: Keyboard, start: u64, end: u64, word: str
             let winner_stage = deferred_candidate_stage(mut_chosen.lc.clone(), tier1.clone(), deep.clone(), split.clone(), neighbor.clone(), tier2.clone())
             log_autocorrect(mut k, word, false, 0, mut_maxd, mut_chosen.word, mut_chosen.count, mut_chosen.cost, true, "deferred", "deferred_decision", "deferred")
             log_deferred_decision(mut k, word, kb.keyboard.autocorrect_scoring_name(k.autocorrect_scoring), tier1_hits, deep_attempted, deep_hits, split_attempted, split_hits, neighbor_attempted, neighbor_hits, tier2_attempted, tier2_hits, merged_candidates, winner_stage.clone(), mut_chosen.word.clone(), true, "accepted", deep_skip.clone(), split_skip.clone(), neighbor_skip.clone(), tier2_skip.clone())
+            log_deep_on_empty(mut k, deep_on_empty_attempted, deep_on_empty_found, winner_stage == "deep", deep_on_empty_mode, deep_hits)
             apply_correction(mut k, start, end, word, lc, mut_chosen.word, true, context_before)
         }
         .None => {
@@ -1885,10 +2124,10 @@ fn commit_unknown_word_deferred(mut k: Keyboard, start: u64, end: u64, word: str
                     let rejected_check = morphology_correction_check(k, lc, rejected_lc, morph)
                     record_morph_correction_outcome(mut k, rejected_check.decision, rejected_check.allowed)
                     record_morph_point_outcome(mut k, "post_candidate", true)
-                    log_morph_guard_block(mut k, morph, "post_candidate", "morphology_guard", kb.text.char_count(lc), rejected_lc, has_rejected, kb.morphology.correction_decision_name(rejected_check.decision), .Some(rejected_check.cand_guard))
+                    log_morph_guard_block(mut k, morph, "post_candidate", "morphology_guard", kb.text.char_count(lc), lc, rejected_lc, has_rejected, kb.morphology.correction_decision_name(rejected_check.decision), .Some(rejected_check.cand_guard))
                 } else {
                     record_morph_point_outcome(mut k, "no_candidate", true)
-                    log_morph_guard_block(mut k, morph, "no_candidate", "no_candidate", kb.text.char_count(lc), "", false, "none", .None)
+                    log_morph_guard_block(mut k, morph, "no_candidate", "no_candidate", kb.text.char_count(lc), lc, "", false, "none", .None)
                 }
             } else {
                 record_morph_point_outcome(mut k, "no_candidate", false)
@@ -1913,6 +2152,7 @@ fn commit_unknown_word_deferred(mut k: Keyboard, start: u64, end: u64, word: str
             let rejected_stage = deferred_candidate_stage(rejected_lc.clone(), tier1.clone(), deep.clone(), split.clone(), neighbor.clone(), tier2.clone())
             log_autocorrect(mut k, word, false, 0, mut_maxd, p.last_word, p.last_count, p.last_cost, false, reason.clone(), keep_pipeline, keep_stage)
             log_deferred_decision(mut k, word, kb.keyboard.autocorrect_scoring_name(k.autocorrect_scoring), tier1_hits, deep_attempted, deep_hits, split_attempted, split_hits, neighbor_attempted, neighbor_hits, tier2_attempted, tier2_hits, merged_candidates, rejected_stage.clone(), p.last_word.clone(), false, reason.clone(), deep_skip.clone(), split_skip.clone(), neighbor_skip.clone(), tier2_skip.clone())
+            log_deep_on_empty(mut k, deep_on_empty_attempted, deep_on_empty_found, false, deep_on_empty_mode, deep_hits)
             false
         }
     }
@@ -1952,23 +2192,27 @@ fn log_tap_bias_gate(mut k: Keyboard, typed: str, gate: SpatialGateEval) {
 
 fn commit_word(mut k: Keyboard, start: u64, end: u64, move word: str) -> bool {
     let lc = kb.text.lower(word)
-    let shape = word_shape_guard(word)
-    gate_record_metric(mut k, "shape", keep_reason_name(shape))
-    if shape != .Acceptable {
-        if shape == .NonLetter {
-            let morph = morphology_guard_logged(mut k, lc, "shape")
-            if morph.protected {
-                record_morph_point_outcome(mut k, "shape", true)
-                log_morph_feature(mut k, morph)
-                log_morph_guard_block(mut k, morph, "shape", "morphology_guard", kb.text.char_count(lc), "", false, "none", .None)
-                log_autocorrect(mut k, word, false, 0, 0, "", 0, 0, false, kb.morphology.reason_name(morph.reason), "hard_guard", "shape_morph_guard")
-                return false
+    if k.experiment.guard_word_shape {
+        let shape = word_shape_guard(word)
+        gate_record_metric(mut k, "shape", keep_reason_name(shape))
+        if shape != .Acceptable {
+            if shape == .NonLetter {
+                let morph = morphology_guard_logged(mut k, lc, "shape")
+                if morph.protected {
+                    record_morph_point_outcome(mut k, "shape", true)
+                    log_morph_feature(mut k, morph)
+                    log_morph_guard_block(mut k, morph, "shape", "morphology_guard", kb.text.char_count(lc), lc.clone(), "", false, "none", .None)
+                    log_autocorrect(mut k, word, false, 0, 0, "", 0, 0, false, kb.morphology.reason_name(morph.reason), "hard_guard", "shape_morph_guard")
+                    return false
+                }
+                record_morph_point_outcome(mut k, "shape", false)
+                log_morph_guard_allow(mut k, morph, "shape", "morphology_guard", kb.text.char_count(lc), false, "allow")
             }
-            record_morph_point_outcome(mut k, "shape", false)
-            log_morph_guard_allow(mut k, morph, "shape", "morphology_guard", kb.text.char_count(lc), false, "allow")
+            log_autocorrect(mut k, word, false, 0, 0, "", 0, 0, false, keep_reason_name(shape), "precheck", "shape_guard")
+            return false
         }
-        log_autocorrect(mut k, word, false, 0, 0, "", 0, 0, false, keep_reason_name(shape), "precheck", "shape_guard")
-        return false
+    } else {
+        gate_record_metric(mut k, "shape", "disabled")
     }
     let wlen = kb.text.char_count(lc)
     if wlen == 0 {
@@ -1978,13 +2222,18 @@ fn commit_word(mut k: Keyboard, start: u64, end: u64, move word: str) -> bool {
     }
     let known = dict_contains(k, lc)
     let fixed = is_user_fixed(k, lc)
-    gate_record_metric(mut k, "user_fixed", if fixed { "blocked" } else { "accepted" })
-    if fixed {
+    if k.experiment.guard_user_fixed {
+        gate_record_metric(mut k, "user_fixed", if fixed { "blocked" } else { "accepted" })
+    } else {
+        gate_record_metric(mut k, "user_fixed", "disabled")
+    }
+    if k.experiment.guard_user_fixed && fixed {
         log_autocorrect(mut k, word, known, log_word_count(k, lc), autocorrect_max_dist(wlen), "", 0, 0, false, "user_kept", "precheck", "user_kept")
         return false
     }
-    let typo_block = k.settings.typo_guard && wlen <= 1
-    if k.settings.typo_guard {
+    let typo_active = k.settings.typo_guard && k.experiment.guard_typo
+    let typo_block = typo_active && wlen <= 1
+    if typo_active {
         gate_record_metric(mut k, "typo_guard", if typo_block { "blocked" } else { "accepted" })
     } else {
         gate_record_metric(mut k, "typo_guard", "disabled")
@@ -1994,8 +2243,12 @@ fn commit_word(mut k: Keyboard, start: u64, end: u64, move word: str) -> bool {
         return false
     }
     let url_or_path = touches_url_or_path(k, start, end)
-    gate_record_metric(mut k, "url_or_path", if url_or_path { "blocked" } else { "accepted" })
-    if url_or_path {
+    if k.experiment.guard_url {
+        gate_record_metric(mut k, "url_or_path", if url_or_path { "blocked" } else { "accepted" })
+    } else {
+        gate_record_metric(mut k, "url_or_path", "disabled")
+    }
+    if k.experiment.guard_url && url_or_path {
         log_autocorrect(mut k, word, false, 0, 0, "", 0, 0, false, "url_or_path", "precheck", "url_or_path")
         return false
     }
@@ -2016,7 +2269,7 @@ fn commit_word(mut k: Keyboard, start: u64, end: u64, move word: str) -> bool {
     } else {
         empty_unified_score_context()
     }
-    if known {
+    if known && k.experiment.guard_known {
         return commit_known_word(mut k, start, end, word, lc, wlen, context_before, uctx)
     }
     commit_unknown_word(mut k, start, end, word, lc, wlen, context_before, uctx)

@@ -463,13 +463,20 @@ fn eval_external_usage() -> str {
     s.push("  --model-en PATH          EN BKLM model (default <data-dir>/q6/q6_en.bin)\n")
     s.push("  --limit N                suggestion/rank limit (default ${kb.eval.EXT_DEFAULT_LIMIT})\n")
     s.push("  --max-targets N          production pipeline targets per sentence (default ${kb.eval.EXT_PIPELINE_MAX_TARGETS})\n")
+    s.push("  --calibration ID         typo eval calibration preset (strict|balanced|relaxed)\n")
+    s.push("  --feature-profile ID     typo eval autocorrect feature profile (legacy|safe|balanced)\n")
+    s.push("  --typo-only              skip next-word evaluation for sensitivity runs\n")
     s.push("  --autocorrect-scoring M  autocorrect scoring path: legacy|unified (default legacy)\n")
     s.push("  --autocorrect-scoring-variant NAME  report-only unified scoring variant (default default)\n")
+    s.push("  --autocorrect-morph-variant NAME  opt-in morphology guard variant: default|oov_strict (default default)\n")
     s.push("  --autocorrect-pool M     candidate generation path: legacy|pool (default legacy)\n")
     s.push("  --autocorrect-decision D decision orchestration: staged|deferred (default staged)\n")
+    s.push("  --autocorrect-deep-on-empty MODE  report-only opt-in deep scan on empty shallow result: off|on (default off)\n")
     s.push("  --autocorrect-guard NAME opt-in OOV safety guard: off|oov_ratio_1_25|oov_ratio_1_5|oov_rival_2|oov_rival_4 (default off)\n")
     s.push("  --tap-sim PROFILE        opt-in synthetic tap input: off|center|noise:<radius>|bias:<dx>:<dy>:<radius> (default off)\n")
     s.push("  --verifier-trace PATH    write counts-only per-row expected-change verifier trace\n")
+    s.push("  --experiment-state NAME|SPEC  report-only composable experiment state (named alias or comma-separated knob=value)\n")
+    s.push("  --set KNOB=VALUE         repeatable report-only experiment knob override (see eval knobs)\n")
     s.push("  --help                   show this help\n")
     s
 }
@@ -499,22 +506,36 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
     let model_en = ""
     let limit = kb.eval.EXT_DEFAULT_LIMIT
     let max_targets = kb.eval.EXT_PIPELINE_MAX_TARGETS
+    let calibration = ""
+    let feature_profile = ""
+    let typo_only = false
     let scoring = kb.keyboard.AutocorrectScoringMode.Legacy
     let scoring_variant = "default"
     let scoring_explicit = false
+    let autocorrect_morph_variant = "default"
+    let morph_variant_explicit = false
     let use_pool = false
     let use_deferred = false
+    let deep_on_empty = false
+    let deep_on_empty_explicit = false
     let autocorrect_guard = "off"
     let guard_explicit = false
     let tap_sim = kb.eval.tap_sim_off()
     let tap_sim_explicit = false
     let verifier_trace_path = ""
+    let experiment_specs: Vec<str> = []
+    let experiment_explicit = false
     let i = start
     while i < args.len() {
         let flag = args[i].clone()
         if flag == "--help" || flag == "-h" {
             out(eval_external_usage())?
             return 0
+        }
+        if flag == "--typo-only" {
+            typo_only = true
+            i += 1
+            continue
         }
         if i + 1 >= args.len() {
             std.sys.Stdio.eprintln("eval external: missing value for ${flag}")
@@ -562,6 +583,12 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
         } else if flag == "--max-targets" {
             max_targets = match eval_external_parse_u64(args[i + 1].clone(), flag.clone()) { .Some(v) => v, .None => { return 2 } }
             i += 2
+        } else if flag == "--calibration" {
+            calibration = args[i + 1].clone()
+            i += 2
+        } else if flag == "--feature-profile" {
+            feature_profile = args[i + 1].clone()
+            i += 2
         } else if flag == "--autocorrect-scoring" {
             let parsed = kb.keyboard.parse_autocorrect_scoring_mode(args[i + 1].clone())
             match parsed {
@@ -578,10 +605,19 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
         } else if flag == "--autocorrect-scoring-variant" {
             let v = kb.text.lower(args[i + 1].clone().trim())
             if !kb.keyboard.unified_variant_valid(v.clone()) {
-                std.sys.Stdio.eprintln("eval external: --autocorrect-scoring-variant expects default|base|lift_lo|lift_hi|lift_margin|lift_spatial|lift_thresh|old_fix|raw_s035|raw_s050|raw_s070|raw_s085|raw_c035_s050|lift_s050|ctxclip_mild_s040|ctxclip_strong_s020|ctxclip_strong_s040|ctxaux_s020|ctxcombo_s020|ctxcombo_s040|evshort2|evshort3|evshort3_far10l7|evshort3_far8l5|evfar10l7|evfar8l5|combo_raw035_ev2|combo_raw040_ctxrel15_mrel04_ev2|combo_raw045_ctxrel15_mrel04_ev2|combo_raw045_ctxrel20_mrel06_ev2|combo_raw040_ctxrel15_mrel04_sup_ev2|combo_raw045_ctxrel15_mrel04_sup_ev2|combo_raw045_ctxrel20_mrel06_sup_ev2")
+                std.sys.Stdio.eprintln("eval external: --autocorrect-scoring-variant expects default|base|lift_lo|lift_hi|lift_margin|lift_spatial|lift_thresh|old_fix|raw_s035|raw_s050|raw_s070|raw_s085|raw_c035_s050|lift_s050|ctxclip_mild_s040|ctxclip_strong_s020|ctxclip_strong_s040|ctxaux_s020|ctxcombo_s020|ctxcombo_s040|evshort2|evshort3|evshort3_far10l7|evshort3_far8l5|evfar10l7|evfar8l5|combo_raw035_ev2|combo_raw040_ctxrel15_mrel04_ev2|combo_raw045_ctxrel15_mrel04_ev2|combo_raw045_ctxrel20_mrel06_ev2|combo_raw040_ctxrel15_mrel04_sup_ev2|combo_raw045_ctxrel15_mrel04_sup_ev2|combo_raw045_ctxrel20_mrel06_sup_ev2|shape_default|shape_rank|shape_rank_evshort2")
                 return 2
             }
             scoring_variant = v
+            i += 2
+        } else if flag == "--autocorrect-morph-variant" {
+            let v = kb.text.lower(args[i + 1].clone().trim())
+            if !kb.keyboard.morph_variant_valid(v.clone()) {
+                std.sys.Stdio.eprintln("eval external: --autocorrect-morph-variant expects default|oov_strict")
+                return 2
+            }
+            autocorrect_morph_variant = kb.keyboard.morph_variant_normalize(v)
+            morph_variant_explicit = true
             i += 2
         } else if flag == "--autocorrect-pool" {
             let raw = args[i + 1].clone()
@@ -604,6 +640,26 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
                 std.sys.Stdio.eprintln("eval external: --autocorrect-decision expects staged|deferred")
                 return 2
             }
+            i += 2
+        } else if flag == "--autocorrect-deep-on-empty" {
+            let raw = args[i + 1].clone()
+            if raw == "off" || raw == "false" {
+                deep_on_empty = false
+            } else if raw == "on" || raw == "true" {
+                deep_on_empty = true
+            } else {
+                std.sys.Stdio.eprintln("eval external: --autocorrect-deep-on-empty expects off|on")
+                return 2
+            }
+            deep_on_empty_explicit = true
+            i += 2
+        } else if flag == "--experiment-state" {
+            experiment_specs.push(args[i + 1].clone())
+            experiment_explicit = true
+            i += 2
+        } else if flag == "--set" {
+            experiment_specs.push(args[i + 1].clone())
+            experiment_explicit = true
             i += 2
         } else if flag == "--autocorrect-guard" {
             let raw = args[i + 1].clone()
@@ -671,11 +727,55 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
     }
     kb.keyboard.set_language(mut typo_k, .Ru)
     kb.keyboard.set_incognito(mut typo_k, true)
+    if !calibration.is_empty() {
+        if kb.keyboard.calibration_preset_config(calibration.clone()) is .None {
+            std.sys.Stdio.eprintln("eval external: unknown calibration preset: ${calibration}")
+            return 2
+        }
+        if !kb.keyboard.apply_tuning_preset(mut typo_k, calibration.clone()) {
+            std.sys.Stdio.eprintln("eval external: cannot apply calibration preset: ${calibration}")
+            return 1
+        }
+    }
+    if !feature_profile.is_empty() {
+        if kb.keyboard.autocorrect_profile_features(feature_profile.clone()) is .None {
+            std.sys.Stdio.eprintln("eval external: unknown feature profile: ${feature_profile}")
+            return 2
+        }
+        if !kb.keyboard.apply_autocorrect_profile(mut typo_k, feature_profile.clone()) {
+            std.sys.Stdio.eprintln("eval external: cannot apply feature profile: ${feature_profile}")
+            return 1
+        }
+    }
     typo_k.autocorrect_scoring = scoring
     typo_k.autocorrect_scoring_variant = scoring_variant.clone()
+    typo_k.autocorrect_morph_variant = autocorrect_morph_variant.clone()
     typo_k.autocorrect_pool = use_pool
     typo_k.autocorrect_deferred_decision = use_deferred
+    typo_k.autocorrect_deep_on_empty = deep_on_empty
     typo_k.autocorrect_guard = autocorrect_guard.clone()
+    for spec in experiment_specs.clone() {
+        let applied = kb.keyboard.experiment_apply_state(mut typo_k, spec.clone())
+        if !applied.0 {
+            std.sys.Stdio.eprintln("eval external: experiment state rejected spec=${spec} reason=${applied.1}")
+            return 2
+        }
+    }
+    scoring = typo_k.autocorrect_scoring
+    scoring_variant = typo_k.autocorrect_scoring_variant.clone()
+    autocorrect_morph_variant = typo_k.autocorrect_morph_variant.clone()
+    use_pool = typo_k.autocorrect_pool
+    use_deferred = typo_k.autocorrect_deferred_decision
+    deep_on_empty = typo_k.autocorrect_deep_on_empty
+    autocorrect_guard = typo_k.autocorrect_guard.clone()
+    if experiment_explicit {
+        let label = std.text.join(experiment_specs.clone(), "|")
+        out(kb.keyboard.experiment_state_line(typo_k, label))?
+    }
+    if deep_on_empty_explicit {
+        let deep_flag = if deep_on_empty { "on" } else { "off" }
+        out("autocorrect_deep_on_empty_config mode=${kb.keyboard.autocorrect_scoring_name(scoring)} variant=${scoring_variant} enabled=${deep_flag}\n")?
+    }
     if scoring_explicit {
         out("autocorrect_scoring_config mode=${kb.keyboard.autocorrect_scoring_name(scoring)} variant=${scoring_variant}\n")?
         if scoring == .Unified {
@@ -684,6 +784,12 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
     }
     if guard_explicit {
         out("autocorrect_guard_config mode=${kb.keyboard.autocorrect_scoring_name(scoring)} variant=${scoring_variant} guard=${autocorrect_guard}\n")?
+    }
+    if morph_variant_explicit {
+        out("autocorrect_morph_variant_config mode=${kb.keyboard.autocorrect_scoring_name(scoring)} variant=${scoring_variant} morph_variant=${autocorrect_morph_variant}\n")?
+    }
+    if !calibration.is_empty() || !feature_profile.is_empty() {
+        out("autocorrect_sensitivity_config calibration=${calibration} feature_profile=${feature_profile} typo_only=${if typo_only { "on" } else { "off" }}\n")?
     }
     if tap_sim_explicit {
         out(kb.eval.ext_tap_sim_config_line(tap_sim))?
@@ -698,6 +804,20 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
     if scoring_explicit {
         out(kb.eval.ext_typo_scoring_summary_line(kb.keyboard.autocorrect_scoring_name(scoring), typo_report.clone()))?
         out(kb.eval.ext_typo_scoring_split_lines(kb.keyboard.autocorrect_scoring_name(scoring), typo_report))?
+    }
+    if typo_only {
+        if !verifier_trace_path.is_empty() {
+            let trace_pool = if use_pool { "pool" } else { "legacy" }
+            let trace_decision = if use_deferred { "deferred" } else { "staged" }
+            let trace_text = kb.eval.ext_verifier_trace_text(kb.keyboard.autocorrect_scoring_name(scoring), scoring_variant.clone(), trace_pool, trace_decision, autocorrect_guard.clone(), verifier_rows)
+            std.sys.write_text(verifier_trace_path.clone(), trace_text) catch {
+                std.sys.IoError { .. } => {
+                    std.sys.Stdio.eprintln("eval external: cannot write verifier trace path=${verifier_trace_path}")
+                    return 1
+                }
+            }
+        }
+        return 0
     }
 
     let langs: Vec<str> = []
@@ -766,9 +886,18 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
         }
         pk.autocorrect_scoring = scoring
         pk.autocorrect_scoring_variant = scoring_variant.clone()
+        pk.autocorrect_morph_variant = autocorrect_morph_variant.clone()
         pk.autocorrect_pool = use_pool
         pk.autocorrect_deferred_decision = use_deferred
+        pk.autocorrect_deep_on_empty = deep_on_empty
         pk.autocorrect_guard = autocorrect_guard.clone()
+        for spec in experiment_specs.clone() {
+            let applied = kb.keyboard.experiment_apply_state(mut pk, spec.clone())
+            if !applied.0 {
+                std.sys.Stdio.eprintln("eval external: experiment state rejected spec=${spec} reason=${applied.1}")
+                return 2
+            }
+        }
         let pipeline_report = kb.eval.evaluate_ext_pipeline(mut pk, fixture.clone(), max_targets)
         out(kb.eval.ext_nextword_pipeline_line(fixture_path.clone(), lang.clone(), fixture.clone(), pipeline_report, max_targets))?
 
@@ -877,6 +1006,15 @@ fn cmd_eval(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Env, std.sys.Stdio
     }
     if sub == "external" {
         return eval_external_command(args, mut_i + 2)?
+    }
+    if sub == "knobs" {
+        let text = mut_i + 2 < args.len() && args[mut_i + 2] == "--text"
+        if text {
+            out(kb.keyboard.experiment_registry_text())?
+        } else {
+            out(kb.keyboard.experiment_registry_json())?
+        }
+        return 0
     }
     if sub == "feedback" {
         return eval_feedback_command(args, mut_i + 2)?

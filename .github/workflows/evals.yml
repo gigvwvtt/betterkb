@@ -12,12 +12,18 @@ on:
           - all
           - external_q6
           - scoring
+          - matrix
           - pool
           - deferred
           - guard
           - replays
           - latency
           - tap_sim
+      matrix_spec:
+        description: 'Matrix spec JSON path for the matrix suite'
+        required: false
+        default: 'tools/ci/eval_matrix_demo_spec.json'
+        type: string
 
 permissions: {}
 
@@ -137,7 +143,7 @@ jobs:
       - name: Autocorrect scoring eval legacy vs unified variants (report-only)
         run: |
           set -euo pipefail
-          specs="legacy:default:legacy unified:base:unified-base unified:default:unified-default unified:lift_lo:unified-lift_lo unified:lift_hi:unified-lift_hi unified:lift_margin:unified-lift_margin unified:lift_spatial:unified-lift_spatial unified:lift_thresh:unified-lift_thresh unified:old_fix:unified-old_fix unified:raw_s035:unified-raw_s035 unified:raw_s050:unified-raw_s050 unified:raw_s070:unified-raw_s070 unified:raw_s085:unified-raw_s085 unified:raw_c035_s050:unified-raw_c035_s050 unified:lift_s050:unified-lift_s050 unified:ctxclip_mild_s040:unified-ctxclip_mild_s040 unified:ctxclip_strong_s020:unified-ctxclip_strong_s020 unified:ctxclip_strong_s040:unified-ctxclip_strong_s040 unified:ctxaux_s020:unified-ctxaux_s020 unified:ctxcombo_s020:unified-ctxcombo_s020 unified:ctxcombo_s040:unified-ctxcombo_s040 unified:evshort2:unified-evshort2 unified:evshort3:unified-evshort3 unified:evshort3_far10l7:unified-evshort3_far10l7 unified:evshort3_far8l5:unified-evshort3_far8l5 unified:evfar10l7:unified-evfar10l7 unified:evfar8l5:unified-evfar8l5 unified:combo_raw035_ev2:unified-combo_raw035_ev2 unified:combo_raw040_ctxrel15_mrel04_ev2:unified-combo_raw040_ctxrel15_mrel04_ev2 unified:combo_raw045_ctxrel15_mrel04_ev2:unified-combo_raw045_ctxrel15_mrel04_ev2 unified:combo_raw045_ctxrel20_mrel06_ev2:unified-combo_raw045_ctxrel20_mrel06_ev2 unified:combo_raw040_ctxrel15_mrel04_sup_ev2:unified-combo_raw040_ctxrel15_mrel04_sup_ev2 unified:combo_raw045_ctxrel15_mrel04_sup_ev2:unified-combo_raw045_ctxrel15_mrel04_sup_ev2 unified:combo_raw045_ctxrel20_mrel06_sup_ev2:unified-combo_raw045_ctxrel20_mrel06_sup_ev2"
+          specs="legacy:default:legacy unified:base:unified-base unified:default:unified-default unified:lift_lo:unified-lift_lo unified:lift_hi:unified-lift_hi unified:lift_margin:unified-lift_margin unified:lift_spatial:unified-lift_spatial unified:lift_thresh:unified-lift_thresh unified:old_fix:unified-old_fix unified:raw_s035:unified-raw_s035 unified:raw_s050:unified-raw_s050 unified:raw_s070:unified-raw_s070 unified:raw_s085:unified-raw_s085 unified:raw_c035_s050:unified-raw_c035_s050 unified:lift_s050:unified-lift_s050 unified:ctxclip_mild_s040:unified-ctxclip_mild_s040 unified:ctxclip_strong_s020:unified-ctxclip_strong_s020 unified:ctxclip_strong_s040:unified-ctxclip_strong_s040 unified:ctxaux_s020:unified-ctxaux_s020 unified:ctxcombo_s020:unified-ctxcombo_s020 unified:ctxcombo_s040:unified-ctxcombo_s040 unified:evshort2:unified-evshort2 unified:evshort3:unified-evshort3 unified:evshort3_far10l7:unified-evshort3_far10l7 unified:evshort3_far8l5:unified-evshort3_far8l5 unified:evfar10l7:unified-evfar10l7 unified:evfar8l5:unified-evfar8l5 unified:combo_raw035_ev2:unified-combo_raw035_ev2 unified:combo_raw040_ctxrel15_mrel04_ev2:unified-combo_raw040_ctxrel15_mrel04_ev2 unified:combo_raw045_ctxrel15_mrel04_ev2:unified-combo_raw045_ctxrel15_mrel04_ev2 unified:combo_raw045_ctxrel20_mrel06_ev2:unified-combo_raw045_ctxrel20_mrel06_ev2 unified:combo_raw040_ctxrel15_mrel04_sup_ev2:unified-combo_raw040_ctxrel15_mrel04_sup_ev2 unified:combo_raw045_ctxrel15_mrel04_sup_ev2:unified-combo_raw045_ctxrel15_mrel04_sup_ev2 unified:combo_raw045_ctxrel20_mrel06_sup_ev2:unified-combo_raw045_ctxrel20_mrel06_sup_ev2 unified:shape_default:unified-shape_default unified:shape_rank:unified-shape_rank unified:shape_rank_evshort2:unified-shape_rank_evshort2"
           {
             echo "## Autocorrect scoring legacy vs unified variants (report-only)"
             echo '```'
@@ -223,6 +229,135 @@ jobs:
             verifier-*.json
             verifier-summary.log
           retention-days: 14
+          if-no-files-found: warn
+
+      - name: Autocorrect deep-on-empty opt-in eval (report-only)
+        run: |
+          set -euo pipefail
+          {
+            echo "## Autocorrect deep-on-empty opt-in eval (report-only)"
+            echo '```'
+            for mode in legacy unified; do
+              for deep in off on; do
+                label="${mode}-${deep}"
+                echo "autocorrect_deep_on_empty_section mode=${mode} enabled=${deep}"
+                timeout 180 ./build/betterkb eval external --data-dir build/data --autocorrect-scoring "$mode" --autocorrect-deep-on-empty "$deep" > "autocorrect-deep-on-empty-${label}.log"
+                grep -E '^autocorrect_deep_on_empty_config|^ext_autocorrect_scoring_eval|^ext_typo_eval lang=ru group=split:(dev|val) |^ext_context_v2_split lang=(ru|en) split=(dev|val) |^ext_negative_eval lang=(ru|en) group=(all|combined) split=(dev|val) category=all |^ext_hard_negative_eval lang=(ru|en) group=(all|combined) split=(dev|val) category=all |^ext_activation_total .* mechanism=deep_on_empty ' "autocorrect-deep-on-empty-${label}.log" || true
+                grep -E '^ext_candidate_score_audit_total lang=(ru|en) scope=(typo|context_v2) split=devval family=all outcome=(exact|folded|folded_kept|wrong|kept|negative_safe|negative_false_correction) ' "autocorrect-deep-on-empty-${label}.log" || true
+              done
+            done
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY" autocorrect-deep-on-empty-eval.log
+
+      - name: Restored experiment recipes and sensitivity flags (report-only)
+        run: |
+          set -euo pipefail
+          {
+            echo "## Restored experiment recipes and sensitivity flags (report-only)"
+            echo '```'
+            specs="baseline-legacy:scoring_mode=legacy baseline-unified:scoring_mode=unified,scoring_variant=default morph-oov-strict-unified:scoring_mode=unified,scoring_variant=default,morph_variant=oov_strict morph-oov-strict-evshort2:scoring_mode=unified,scoring_variant=evshort2,morph_variant=oov_strict morph-oov-strict-legacy:scoring_mode=legacy,morph_variant=oov_strict deep-trigger-legacy:scoring_mode=legacy,deep_scan_trigger=on deep-trigger-unified:scoring_mode=unified,scoring_variant=default,deep_scan_trigger=on commit-cap-legacy:scoring_mode=legacy,commit_scan_cap=on commit-cap-unified:scoring_mode=unified,scoring_variant=default,commit_scan_cap=on"
+            for entry in $specs; do
+              label=${entry%%:*}
+              spec=${entry#*:}
+              echo "autocorrect_experiment_section label=${label} spec=${spec}"
+              timeout 180 ./build/betterkb eval external --data-dir build/data --experiment-state "$spec" > "autocorrect-experiment-${label}.log"
+              grep -E '^autocorrect_experiment_state |^ext_typo_eval lang=ru group=(all|split:dev|split:val) |^ext_context_v2_split lang=(ru|en) split=(dev|val) |^ext_negative_summary |^ext_hard_negative_summary |^ext_activation_total .* mechanism=(morph_oov_strict|deep_scan_trigger|commit_scan_cap) ' "autocorrect-experiment-${label}.log" || true
+              grep -E '^ext_candidate_score_audit_total lang=(ru|en) scope=(typo|context_v2) split=devval family=all outcome=(exact|folded|folded_kept|wrong|kept|negative_safe|negative_false_correction) ' "autocorrect-experiment-${label}.log" || true
+            done
+            echo "autocorrect_experiment_section label=morph-oov-strict-cli spec=unified-default+morph_variant=oov_strict"
+            timeout 180 ./build/betterkb eval external --data-dir build/data --autocorrect-scoring unified --autocorrect-scoring-variant default --autocorrect-morph-variant oov_strict > "autocorrect-experiment-morph-oov-strict-cli.log"
+            grep -E '^autocorrect_morph_variant_config |^autocorrect_experiment_state |^ext_typo_eval lang=ru group=(all|split:dev|split:val) |^ext_context_v2_split lang=(ru|en) split=(dev|val) |^ext_negative_summary |^ext_hard_negative_summary |^ext_activation_total .* mechanism=morph_oov_strict ' "autocorrect-experiment-morph-oov-strict-cli.log" || true
+            grep -E '^ext_candidate_score_audit_total lang=(ru|en) scope=(typo|context_v2) split=devval family=all outcome=(exact|folded|folded_kept|wrong|kept|negative_safe|negative_false_correction) ' "autocorrect-experiment-morph-oov-strict-cli.log" || true
+            for variant in "--calibration strict" "--calibration relaxed" "--feature-profile safe" "--feature-profile legacy" "--calibration relaxed --feature-profile safe"; do
+              label=$(echo "$variant" | tr ' -' '__' | tr -cd 'a-zA-Z0-9_')
+              echo "autocorrect_sensitivity_section variant=${variant}"
+              timeout 180 ./build/betterkb eval external --data-dir build/data --typo-only $variant > "autocorrect-sensitivity-${label}.log"
+              grep -E '^autocorrect_sensitivity_config |^ext_typo_eval lang=ru group=(all|split:dev|split:val) ' "autocorrect-sensitivity-${label}.log" || true
+            done
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY" autocorrect-experiment-rows-eval.log
+
+      - name: Upload deep-on-empty diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: betterkb-autocorrect-deep-on-empty-diag
+          path: |
+            autocorrect-deep-on-empty-*.log
+            autocorrect-deep-on-empty-eval.log
+            autocorrect-experiment-*.log
+            autocorrect-experiment-rows-eval.log
+            autocorrect-sensitivity-*.log
+          retention-days: 14
+          if-no-files-found: warn
+
+
+  matrix:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    if: inputs.suite == 'all' || inputs.suite == 'matrix'
+    needs: prep
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download eval build artifact
+        uses: actions/download-artifact@v7
+        with:
+          name: betterkb-evals-build
+          path: build
+
+      - name: Verify eval build artifact
+        run: |
+          set -euo pipefail
+          test -f build/betterkb
+          test -d build/data
+          chmod +x build/betterkb
+
+      - name: Dump knob registry from CLI
+        run: |
+          set -euo pipefail
+          ./build/betterkb eval knobs > eval-matrix-registry.json
+          python3 - <<'PY'
+          import json
+          data = json.load(open("eval-matrix-registry.json", encoding="utf-8"))
+          knobs = data.get("knobs", [])
+          print(f"eval_matrix_registry knobs={len(knobs)} json_valid=true")
+          if not knobs:
+              raise SystemExit("empty knob registry")
+          PY
+          ./build/betterkb eval knobs --text > eval-matrix-registry.txt
+
+      - name: Run combinatorial experiment matrix (report-only)
+        run: |
+          set -euo pipefail
+          python3 tools/ci/eval_matrix.py \
+            --binary ./build/betterkb \
+            --data-dir build/data \
+            --spec "${{ inputs.matrix_spec || 'tools/ci/eval_matrix_demo_spec.json' }}" \
+            --registry eval-matrix-registry.json \
+            --out-dir matrix-out \
+            --cache-dir matrix-cache \
+            --timeout 150 \
+            --retries 1 | tee matrix-run.log
+          {
+            echo "## Autocorrect experiment matrix summary"
+            cat matrix-out/summary.md
+          } | tee -a "$GITHUB_STEP_SUMMARY" matrix-summary.log
+
+      - name: Upload experiment matrix artifacts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: betterkb-autocorrect-experiment-matrix
+          path: |
+            matrix-out/
+            matrix-run.log
+            matrix-summary.log
+            eval-matrix-registry.json
+            eval-matrix-registry.txt
+          retention-days: 30
           if-no-files-found: warn
 
 

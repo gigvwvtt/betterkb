@@ -80,6 +80,7 @@ jobs:
           python3 tools/ci/bench_gate.py --self-test
           python3 tools/ci/bench_trend.py --self-test
           python3 tools/ci/eval_verifier.py --self-test
+          python3 tools/ci/eval_matrix.py --self-test
           python3 tools/bench_engine.py --self-test
           python3 tools/android_e2e.py --self-test
           python3 tools/phone_e2e.py --self-test

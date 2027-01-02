@@ -38,7 +38,7 @@ pub fn autocorrect_guard_normalize(raw: str) -> str {
 }
 
 pub fn autocorrect_guard_active(k: Keyboard) -> bool {
-    !k.autocorrect_guard.is_empty() && k.autocorrect_guard != AUTOCORRECT_GUARD_OFF
+    k.experiment.guard_safety && !k.autocorrect_guard.is_empty() && k.autocorrect_guard != AUTOCORRECT_GUARD_OFF
 }
 
 pub struct SafetyGuardInput {
@@ -131,6 +131,9 @@ pub fn autocorrect_guard_reject(guard: str, input: SafetyGuardInput) -> (bool, s
 /// candidate must be rejected and the typed word kept. Release builds and the
 /// default `off` setting return before allocating or emitting anything.
 pub fn apply_safety_guard(mut k: Keyboard, guard: str, input: SafetyGuardInput) -> bool {
+    if !k.experiment.guard_safety {
+        return false
+    }
     let name = kb.text.lower(guard.trim())
     if name.is_empty() || name == AUTOCORRECT_GUARD_OFF {
         return false
