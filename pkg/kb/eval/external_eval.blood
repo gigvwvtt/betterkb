@@ -1285,7 +1285,7 @@ pub fn evaluate_ext_typo_cases_attributed(mut k: kb.keyboard.Keyboard, cases: Ve
             } else {
                 "kept"
             }
-            score_audit.push(ext_candidate_score_audit_sample_from_lines(diag_lines.clone(), "typo", k.lang.code(), c.kind.clone(), row_split.clone(), audit_scoring.clone(), audit_pool.clone(), audit_outcome, expected_lc.clone()))
+            score_audit.push(ext_candidate_score_audit_sample_from_lines(diag_lines.clone(), "typo", k.lang.code(), c.kind, row_split, audit_scoring, audit_pool, audit_outcome, expected_lc))
             if k.autocorrect_scoring == .Unified {
                 let outcome = if folded == 1u64 {
                     if kept == 1u64 { "kept_folded_ok" } else { "corrected_ok" }
@@ -4369,7 +4369,7 @@ fn evaluate_ext_negatives_capture(mut k: kb.keyboard.Keyboard, lang: str, cases:
         let split = ext_word_split(lang, c.category.clone(), c.word.clone())
         let lines = k.log.drain_lines()
         let audit_outcome = if kept == 1u64 { "negative_safe" } else { "negative_false_correction" }
-        score_audit.push(ext_candidate_score_audit_sample_from_lines(lines.clone(), audit_scope.clone(), attr_lang.clone(), c.category.clone(), split.clone(), attr_scoring.clone(), attr_pool.clone(), audit_outcome, ""))
+        score_audit.push(ext_candidate_score_audit_sample_from_lines(lines.clone(), audit_scope, attr_lang, c.category, split, attr_scoring, attr_pool, audit_outcome, ""))
         if capture_attr && false_correction == 1u64 && (split == "dev" || split == "val") {
             hard_attr.push(ext_hard_neg_attr_sample_from_lines(lines, attr_lang, c.category.clone(), split.clone(), attr_scoring, attr_pool))
         }
@@ -4810,7 +4810,7 @@ pub fn evaluate_ext_context(mut k: kb.keyboard.Keyboard, lang: str, fixture: Ext
             "kept"
         }
         let audit_expected = if c.negative { "" } else { expected_lc.clone() }
-        score_audit.push(ext_candidate_score_audit_sample_from_lines(raw_lines.clone(), "context", lang.clone(), c.family.clone(), row_split.clone(), scoring_mode.clone(), pool_mode.clone(), audit_outcome, audit_expected))
+        score_audit.push(ext_candidate_score_audit_sample_from_lines(raw_lines.clone(), "context", lang, c.family, row_split, scoring_mode, pool_mode, audit_outcome, audit_expected))
         if diag_enabled {
             let lines = scoring_lines
             let split = ext_case_split("context", c.family.clone(), c.typed_token.clone(), c.expected_token.clone())
@@ -5128,7 +5128,7 @@ pub fn evaluate_ext_context_v2(mut k: kb.keyboard.Keyboard, lang: str, fixture: 
             "kept"
         }
         let audit_expected = if c.negative { "" } else { expected_lc.clone() }
-        score_audit.push(ext_candidate_score_audit_sample_from_lines(row_lines, "context_v2", lang.clone(), c.family.clone(), c.split.clone(), scoring_mode.clone(), pool_mode.clone(), audit_outcome, audit_expected))
+        score_audit.push(ext_candidate_score_audit_sample_from_lines(row_lines, "context_v2", lang, c.family, c.split, scoring_mode, pool_mode, audit_outcome, audit_expected))
         if c.family == "untouched" {
             mut_mut_untouched += 1
         } else if c.family == "injected" {

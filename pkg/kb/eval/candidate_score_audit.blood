@@ -262,7 +262,7 @@ pub fn ext_candidate_score_audit_sample_from_lines(lines: Vec<str>, scope: str, 
         if ev == "candidate_trace" {
             let cand = kb.log_analysis.fstr(fields.clone(), "cand")
             let cand_lc = kb.text.lower(cand.clone())
-            if csa_matches_target(cand_lc, expected_lower.clone(), expected_fold.clone()) {
+            if csa_matches_target(cand_lc, expected_lower, expected_fold) {
                 let verdict = csa_sanitize_label(kb.log_analysis.fstr(fields.clone(), "verdict"), "unknown")
                 let reason = csa_sanitize_label(kb.log_analysis.fstr(fields.clone(), "reason"), "unknown")
                 let source = csa_sanitize_label(kb.log_analysis.fstr(fields.clone(), "source"), "unknown")
@@ -532,15 +532,15 @@ pub fn ext_candidate_score_audit_lines(samples: Vec<ExtCandidateScoreAuditSample
     let counts: Map<str, u64> = Map.new()
     let totals: Map<str, u64> = Map.new()
     let accepted: Map<str, u64> = Map.new()
-    for sample in samples.clone() {
+    for sample in samples {
         if sample.split != "dev" && sample.split != "val" {
             continue
         }
         let splits: Vec<str> = [sample.split.clone(), "devval"]
         let families: Vec<str> = [sample.family.clone(), "all"]
-        for split in splits.clone() {
-            for family in families.clone() {
-                csa_add_all(mut counts, sample.clone(), family.clone(), split.clone())
+        for split in splits.view_of() {
+            for family in families.view_of() {
+                csa_add_all(mut counts, sample, family, split)
                 let tkey = "${sample.lang}\t${sample.scope}\t${split}\t${family}\t${sample.scoring}\t${sample.pool}\t${sample.outcome}"
                 let told: u64 = totals.lookup(tkey.clone()) ?? 0
                 let _ = totals.insert(tkey.clone(), told + 1)
