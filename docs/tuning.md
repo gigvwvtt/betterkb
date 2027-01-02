@@ -33,9 +33,9 @@ blocked, prefix) в параметры не входят и тюнингом н�
 
 Пресеты `strict`, `balanced`, `relaxed` меняют булевы ключи из
 `TuningSettings` и числовые пороги: `balanced` равен умолчанию, `strict`
-поднимает confidence/evidence на 0.05 и margin на 0.01, `relaxed` опускает
-их на 0.05/0.005. Все результаты проходят `sanitize_calibration_config` и
-`calibration_config_in_bounds`. Сброс возвращает калибровку и тюнер к
+поднимает confidence/evidence на 0.05 и margin на 0.025, `relaxed` опускает
+их на те же 0.05/0.025. Все результаты проходят `sanitize_calibration_config`
+и `calibration_config_in_bounds`. Сброс возвращает калибровку и тюнер к
 умолчанию (`strict`/`balanced`/`relaxed` определяются по текущей
 калибровке; изменённая вручную конфигурация — `custom`).
 
@@ -206,3 +206,51 @@ margin на 0.005, при ≤ 10% опускаются на столько же,
   `settings/AutocorrectFeatureSettingsTest` (id флагов/профилей совпадают с
   Blood, release-гейт), `engine/TuningBackendTest`
   (парсинг каталога/статуса/снимка состояния и `tuning.features`).
+
+## Консолидированный инвентарь ручек и защит (аудит 2027-01-02)
+
+После накопления исправлений автокоррекции ручки разделены на четыре
+группы. Менять поведение можно только через явные пользовательские
+настройки или инженерный API; жёсткие защиты и значения по умолчанию
+фиксируются контрактными тестами.
+
+| Категория | Что осталось | Где живёт | Статус и стабильность |
+|---|---|---|---|
+| Пользовательские настройки | `auto_correct`, `autocorrect_after_punctuation`, `typo_guard`, `auto_learn`, `backspace_undo_autocorrection`, `auto_yo`, `context_model`; пресеты `strict`/`balanced`/`relaxed` и сброс | `pkg/kb/config/settings.blood`, Android `TuningSettings.java` и экран настроек | Пользовательские, стабильные; значения по умолчанию закреплены в тестах настроек |
+| Числовая калибровка | 54 параметра `calibration.*` (длины 3, таблицы порогов 6×2×4, релифы 3) | `autocorrect_calibration.blood`, `tuning.blood` | Инженерный API и будущий UI; стабильные ключи, безопасные границы, пресеты и персистентность; значения по умолчанию закреплены `autocorrect_contract_tests.blood` |
+| Экспериментальные механики | 4 флага (`deep_scan`, `known_weak_kept`, `verb_guard`, `ru_yo_fold`), профили `legacy`/`safe`/`balanced`/`custom`, debug-раздел Developer | `autocorrect_features.blood`, `tuning.blood`, FFI/JNI, Android Developer | Только debug-сборка; в release принудительно `balanced`; персистентны только отличия от умолчания |
+| Адаптивный тюнер | Агрегатные сигналы и явный `apply_tuner`; по умолчанию выключен | `tuner.blood`, `tuning.blood` | Инженерный, opt-in, privacy-gated; сброс и границы стабильны |
+| Жёсткие защиты | Форма/регистр/цифры/короткие аббревиатуры, длина и стоимость, rank/log-freq полы, distant-edit, `proper_like_oov`, `short_length_edit`, `prefix_guard`, multiword/phrase, URL/путь, spatial gate 0.35, known short/valid/rare/morph, morphology, blocked/user-fixed, incognito и политика поля | `autocorrect_policy.blood`, `autocorrect_guards.blood`, `autocorrect_prefix.blood`, `autocorrect_morphology.blood`, `autocorrect_phrases.blood`, `spatial_gate.blood` | Не отключаются флагами и профилями; пороги закреплены контрактным тестом |
+
+### Что удалено или свёрнуто аудитом
+
+- Удалён неиспользуемый константный порог `AUTOCORRECT_MIN_SCORE`.
+- Из `CalibrationFeatures` убраны поля, которые никто не читал:
+  `typed_user`, `edit_cost`, дубль `normalized_cost` (равный `spatial_cost`),
+  `rank_score`, `log_freq`. `evaluate_known_candidate_with` свёрнут в
+  `evaluate_known_candidate_for` без промежуточной обёртки.
+- Удалены мёртвые хелперы стоимости и фраз: `EditClass` с
+  `edit_class_cost`/`edit_class_name`, дубли `is_apostrophe`/`is_hyphen`,
+  дубль поля `ExactMatchQuality.perfect`, `phrase_guard_name`,
+  `trim_trailing_quotes_end`.
+- Удалены неиспользуемые обёртки и функции: `autocorrect_feature_id`,
+  `spatial.blood:sub_cost`, публичная `spatial_suggest` (используется
+  кэшированная `spatial_suggest_cached`), `tuning.blood:array_value`,
+  `tuning_configs_equal`, `calibration_preset_ids`, `tuner_allowed`.
+- Поведение, калибровочные значения по умолчанию, профили, логи, метрики и
+  персистентность не изменились. Документация пресетов исправлена по факту:
+  сдвиг margin равен половине сдвига confidence/evidence (0.025).
+
+### Кандидаты на следующие шаги (не форсировались)
+
+- Свернуть четыре experimental-флага в один профиль после завершения
+  экспериментов: сейчас каждый флаг реально переключает поведение и покрыт
+  тестами, поэтому удаление сломало бы API и debug-UI без выигрыша для
+  пользователя.
+- Убрать тестовое поле `Keyboard.spatial_gate_enabled` после перевода
+  noise-eval на явный параметр: сейчас оно используется только eval и
+  golden-снимками, в проде всегда `true`.
+- Сгенерировать Android `TuningSettings.DEFAULTS` из Blood `settings.blood`
+  или усилить parity-тест, чтобы два каталога булевых настроек не разошлись.
+- Очистить legacy-ключ `clipboard_suggestions` после окончания окна
+  совместимости старых `state.txt`.

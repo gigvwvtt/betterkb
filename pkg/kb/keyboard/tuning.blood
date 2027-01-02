@@ -239,18 +239,6 @@ fn floor_value(floors: CalibrationFloors, lang_idx: u64, bucket: u64) -> f64 {
     }
 }
 
-fn array_value(a: [f64; 4], bucket: u64) -> f64 {
-    if bucket == 0 {
-        a[0]
-    } else if bucket == 1 {
-        a[1]
-    } else if bucket == 2 {
-        a[2]
-    } else {
-        a[3]
-    }
-}
-
 fn tuning_param_value_at(cfg: CalibrationConfig, i: u64) -> f64 {
     if i == 0 {
         return cfg.short_max_len.to_f64()
@@ -555,11 +543,6 @@ pub fn calibration_configs_equal(a: CalibrationConfig, b: CalibrationConfig) -> 
     true
 }
 
-pub fn tuning_configs_equal(a: TuningConfig, b: TuningConfig) -> bool {
-    calibration_configs_equal(a.calibration, b.calibration)
-        && autocorrect_features_equal(a.features, b.features)
-}
-
 /// Result of setting one typed parameter after safe clamping.
 pub struct TuningSetOutcome {
     pub known: bool
@@ -650,14 +633,6 @@ fn calibration_with_floor_shift(cfg: CalibrationConfig, delta: f64) -> Calibrati
         user_confidence_relief: cfg.user_confidence_relief
         elongation_margin_relief: cfg.elongation_margin_relief
     }
-}
-
-pub fn calibration_preset_ids() -> Vec<str> {
-    let out: Vec<str> = []
-    out.push(TUNING_PRESET_STRICT.clone())
-    out.push(TUNING_PRESET_BALANCED.clone())
-    out.push(TUNING_PRESET_RELAXED.clone())
-    out
 }
 
 pub fn calibration_preset_config(id: str) -> Option<CalibrationConfig> {

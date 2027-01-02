@@ -88,16 +88,11 @@ pub struct CalibrationFeatures {
     pub lang: kb.lang.Lang
     pub typed_len: u64
     pub typed_known: bool
-    pub typed_user: bool
     pub candidate_user: bool
     pub elongation: bool
-    pub edit_cost: u64
-    pub normalized_cost: f64
     pub spatial_cost: f64
     pub class_cost: f64
     pub evidence: f64
-    pub rank_score: f64
-    pub log_freq: f64
     pub confidence: f64
 }
 

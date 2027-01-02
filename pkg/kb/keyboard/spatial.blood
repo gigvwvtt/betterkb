@@ -129,14 +129,6 @@ fn SpatialMatrix.lookup(mat: SpatialMatrix, cp: u32) -> u64 {
     }
 }
 
-fn sub_cost(mat: SpatialMatrix, a: u64, b: u64) -> u64 {
-    if a == b {
-        0
-    } else {
-        mat.costs[a * mat.n + b]
-    }
-}
-
 fn spatial_distance(q: [u64], qlen: u64, c: [u64], clen: u64, mat: SpatialMatrix, max_cost: u64) -> u64 {
     let cost_cap = if max_cost > SPATIAL_MAX_CHARS * SPATIAL_NORMAL_COST {
         SPATIAL_MAX_CHARS * SPATIAL_NORMAL_COST
@@ -606,23 +598,6 @@ fn spatial_suggest_for(k: Keyboard, mat: SpatialMatrix, word: str, max: u64, max
         .Ru => spatial_suggest_dict(k.ru_dict, mat, word, max, max_dist, scan_limit, ru_yo_fold)
         .En => spatial_suggest_dict(k.en_dict, mat, word, max, max_dist, scan_limit, ru_yo_fold)
     }
-}
-
-/// Fuzzy suggestions ranked by layout-weighted edit cost then frequency.
-/// `scan_limit` caps entries scanned per length bucket; 0 scans whole buckets.
-pub fn spatial_suggest(k: Keyboard, word: str, max: u64, max_dist: u64, scan_limit: u64) -> Vec<(str, u64)> {
-    if spatial_cache_matches(k) {
-        match k.spatial_cache {
-            .Some(c) => return spatial_suggest_for(k, c.matrix, word, max, max_dist, scan_limit),
-            .None => {}
-        }
-    }
-    let l = layout(k)
-    let mat = match k.lang {
-        .Ru => spatial_matrix(k.ru_dict, l),
-        .En => spatial_matrix(k.en_dict, l),
-    }
-    spatial_suggest_for(k, mat, word, max, max_dist, scan_limit)
 }
 
 fn spatial_neighbors_cached(mut k: Keyboard, word: str, max: u64) -> Vec<(str, u64)> {

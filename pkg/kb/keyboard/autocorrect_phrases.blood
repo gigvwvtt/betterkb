@@ -30,19 +30,6 @@ pub enum RuSplitKind {
     Rejected
 }
 
-pub fn phrase_guard_name(g: PhraseGuard) -> str {
-    match g {
-        .Acceptable => "acceptable"
-        .TooShort => "phrase_short"
-        .ConsecutiveSingle => "consecutive_single"
-        .SpaceEditCap => "space_edit_cap"
-        .WeakLanguage => "weak_language"
-        .NextWordWeak => "next_word_weak"
-        .RussianSplit => "russian_split"
-        .PhraseShape => "phrase_shape"
-    }
-}
-
 pub fn phrase_next_word_ok(bigram_rank: i64, trigram_rank: i64, has_prev: bool, model_available: bool, strong_fallback: bool) -> bool {
     if bigram_rank >= 0 {
         return true
@@ -161,15 +148,6 @@ pub fn phrase_guard(input: PhraseGuardInput) -> PhraseGuard {
         }
     }
     .Acceptable
-}
-
-fn trim_trailing_quotes_end(text: str, cursor: u64) -> u64 {
-    let n = kb.text.char_count(text)
-    let mut_i = if cursor > n { n } else { cursor }
-    while mut_i > 0 && is_quote_cp(kb.text.cp_index(text, mut_i - 1)) {
-        mut_i -= 1
-    }
-    mut_i
 }
 
 fn is_word_core_cp(c: u32) -> bool {

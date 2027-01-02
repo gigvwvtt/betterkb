@@ -1,0 +1,171 @@
+namespace kb.keyboard
+
+// Contract tests freeze the safe autocorrect defaults, calibration tables and
+// hard guard thresholds. Engine regressions stay in the focused test files;
+// this file pins the values a silent tuning or refactor drift would move.
+
+fn contract_settings() -> kb.settings.Settings {
+    let st = kb.settings.defaults()
+    let _ = st.set_bool("autoCapsBox", false)
+    st
+}
+
+fn contract_assert_floors(actual: CalibrationFloors, ru: [f64; 4], en: [f64; 4]) {
+    let i: u64 = 0
+    while i < CALIBRATION_BUCKET_COUNT {
+        assert actual.ru[i] == ru[i]
+        assert actual.en[i] == en[i]
+        i += 1
+    }
+}
+
+fn contract_assert_keep(mut k: Keyboard, word: str) {
+    k.editor.set_text(word)
+    let did = kb.keyboard.commit_current_word(mut k)
+    assert !did
+    assert k.editor.text == word
+}
+
+fn contract_assert_correct(mut k: Keyboard, typed: str, expected: str) {
+    k.editor.set_text(typed)
+    let did = kb.keyboard.commit_current_word(mut k)
+    assert did
+    assert k.editor.text == expected
+}
+
+test "default autocorrect feature profile and calibration are frozen" {
+    let features = default_autocorrect_features()
+    assert features.deep_scan
+    assert features.known_weak_kept
+    assert features.verb_guard
+    assert features.ru_yo_fold
+    assert detect_autocorrect_profile(features) == "balanced"
+    assert AUTOCORRECT_FEATURE_COUNT == 4
+    assert AUTOCORRECT_PROFILE_COUNT == 3
+
+    let cfg = default_calibration_config()
+    assert cfg.short_max_len == 4
+    assert cfg.medium_max_len == 7
+    assert cfg.long_max_len == 11
+    contract_assert_floors(cfg.confidence_oov,
+        [0.30, 0.30, 0.30, 0.29],
+        [0.31, 0.30, 0.30, 0.29])
+    contract_assert_floors(cfg.confidence_known,
+        [0.45, 0.42, 0.38, 0.36],
+        [0.46, 0.43, 0.39, 0.37])
+    contract_assert_floors(cfg.evidence_oov,
+        [0.60, 0.55, 0.50, 0.45],
+        [0.62, 0.57, 0.52, 0.47])
+    contract_assert_floors(cfg.evidence_known,
+        [0.65, 0.60, 0.55, 0.50],
+        [0.67, 0.62, 0.57, 0.52])
+    contract_assert_floors(cfg.margin_oov,
+        [0.05, 0.001, 0.001, 0.001],
+        [0.001, 0.001, 0.001, 0.001])
+    contract_assert_floors(cfg.margin_known,
+        [0.015, 0.01, 0.005, 0.002],
+        [0.015, 0.01, 0.005, 0.002])
+    assert cfg.elongation_confidence_relief == 0.02
+    assert cfg.user_confidence_relief == 0.05
+    assert cfg.elongation_margin_relief == 0.01
+    assert calibration_config_in_bounds(cfg)
+    assert detect_calibration_preset(cfg) == "balanced"
+    assert detect_calibration_preset(calibration_preset_config("strict") ?? cfg) == "strict"
+    assert detect_calibration_preset(calibration_preset_config("relaxed") ?? cfg) == "relaxed"
+}
+
+test "autocorrect preset deltas and calibration bounds are frozen" {
+    let def = default_calibration_config()
+    let strict = calibration_preset_config("strict") ?? def
+    let relaxed = calibration_preset_config("relaxed") ?? def
+
+    assert strict.confidence_oov.ru[0] == 0.35
+    assert strict.confidence_known.en[3] == 0.42
+    assert strict.evidence_oov.ru[0] == 0.65
+    assert strict.evidence_known.en[3] == 0.57
+    assert strict.margin_oov.ru[1] == 0.026
+    assert strict.margin_known.ru[0] == 0.04
+    assert relaxed.confidence_oov.ru[0] == 0.25
+    assert relaxed.confidence_known.en[3] == 0.32
+    assert relaxed.evidence_oov.ru[0] == 0.55
+    assert relaxed.evidence_known.en[3] == 0.47
+    assert relaxed.margin_oov.ru[1] == 0.0
+    assert relaxed.margin_known.ru[0] == 0.0
+
+    assert CALIBRATION_CONFIDENCE_MIN == 0.20
+    assert CALIBRATION_CONFIDENCE_MAX == 0.70
+    assert CALIBRATION_EVIDENCE_MIN == 0.30
+    assert CALIBRATION_EVIDENCE_MAX == 0.95
+    assert CALIBRATION_MARGIN_MIN == 0.0
+    assert CALIBRATION_MARGIN_MAX == 0.25
+    assert CALIBRATION_RELIEF_MAX == 0.10
+    assert CALIBRATION_SHORT_MIN_LEN == 3
+    assert CALIBRATION_SHORT_MAX_LEN_LIMIT == 6
+    assert CALIBRATION_MEDIUM_MAX_LEN_LIMIT == 10
+    assert CALIBRATION_LONG_MAX_LEN_LIMIT == 16
+    assert TUNING_PARAM_COUNT == 54
+}
+
+test "autocorrect hard guard thresholds are frozen" {
+    assert AUTOCORRECT_RANK_FLOOR == 0.75
+    assert AUTOCORRECT_LOG_FREQ_FLOOR == 0.30
+    assert AUTOCORRECT_RARE_RATIO == 25
+    assert AUTOCORRECT_COMMON_LOG_FREQ == 0.42
+    assert AUTOCORRECT_EDIT_MODEL_WEIGHT == 0.25
+    assert AUTOCORRECT_KNOWN_SHORT_KEEP_LEN == 3
+    assert AUTOCORRECT_ALL_CAPS_SHORT_MAX_LEN == 4
+    assert AUTOCORRECT_PROPER_LIKE_MIN_LEN == 4
+    assert AUTOCORRECT_PROPER_LIKE_MAX_LEN == 5
+    assert AUTOCORRECT_SHORT_LENGTH_EDIT_MAX_LEN == 5
+    assert SPATIAL_GATE_MAX_AVG_DIST2 == 0.35
+    assert SPATIAL_NORMAL_COST == 10
+    assert SPATIAL_ADJACENT_COST == 6
+    assert SPATIAL_INDEL_COST == 8
+    assert SPATIAL_TRANSPOSE_COST == 8
+    assert SPATIAL_SCAN_LIMIT == 3000
+    assert AUTOCORRECT_DEEP_SCAN_LIMIT == 12000
+    assert AUTOCORRECT_NEIGHBOR_MIN_LEN == 5
+    assert AUTOCORRECT_WIDE_MIN_LEN == 9
+
+    assert word_shape_guard("ЛЗУ") == .AllCapsAbbrev
+    assert word_shape_guard("ПРИЛОЖКНИИ") == .Acceptable
+    assert word_shape_guard("пРивет") == .MixedCase
+    assert proper_like_oov_guard("лярда", "лорда", SPATIAL_NORMAL_COST) == .ProperLikeOov
+    assert proper_like_oov_guard("превет", "привет", SPATIAL_NORMAL_COST) == .Acceptable
+    assert short_length_edit_guard("блять", "быть", false) == .ShortLengthEdit
+    assert short_length_edit_guard("превет", "привет", false) == .Acceptable
+    assert prefix_loss_guard(.Ru, "выключабтся", "включаются") == .PrefixDropped
+    assert !spatial_gate_allows_distance(0.36)
+    assert spatial_gate_allows_distance(0.09)
+    assert keep_reason_name(.AllCapsAbbrev) == "all_caps_abbrev"
+    assert keep_reason_name(.ProperLikeOov) == "proper_like_oov"
+    assert keep_reason_name(.ShortLengthEdit) == "short_length_edit"
+    assert keep_reason_name(.KnownMorphKept) == "morph_known_keep"
+    assert keep_reason_name(.PrefixDropped) == "prefix_drop_guard"
+}
+
+test "owner regression guards stay frozen on public data" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data/public", contract_settings())?
+        k.morph = kb.morphology.load_pack("data/open_morphology")
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+
+        for word in ["блять", "ЛЗУ", "ОЗУ", "лярда", "предположим", "ТЕЛЕФОНЕ"] {
+            contract_assert_keep(mut k, word)
+        }
+        contract_assert_correct(mut k, "веером", "вечером")
+        contract_assert_correct(mut k, "побрльше", "побольше")
+        contract_assert_correct(mut k, "удивлкние", "удивление")
+        contract_assert_correct(mut k, "можнр", "можно")
+        assert k.log.pending() == 0
+        assert k.log.metrics_snapshot().is_empty()
+
+        let mini = kb.keyboard.load("fixtures/mini", contract_settings())?
+        kb.keyboard.set_language(mut mini, .Ru)
+        kb.keyboard.set_incognito(mut mini, true)
+        contract_assert_correct(mut mini, "превет", "привет")
+        assert mini.log.pending() == 0
+        assert mini.log.metrics_snapshot().is_empty()
+    }
+}

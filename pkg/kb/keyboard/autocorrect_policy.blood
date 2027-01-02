@@ -8,7 +8,6 @@ namespace kb.keyboard
 
 pub const AUTOCORRECT_RANK_FLOOR: f64 = 0.75
 pub const AUTOCORRECT_LOG_FREQ_FLOOR: f64 = 0.30
-pub const AUTOCORRECT_MIN_SCORE: f64 = 0.30
 pub const AUTOCORRECT_RARE_RATIO: u64 = 25
 pub const AUTOCORRECT_COMMON_LOG_FREQ: f64 = 0.42
 pub const AUTOCORRECT_ELONGATION_EDIT_COST: u64 = 4
@@ -363,16 +362,11 @@ pub fn calibration_features(lang: kb.lang.Lang, typed: TypedWord, cand: Candidat
         lang: lang
         typed_len: typed.len
         typed_known: typed.known
-        typed_user: typed.user
         candidate_user: cand.user
         elongation: cand.elongation
-        edit_cost: cand.cost
-        normalized_cost: parts.spatial_cost
         spatial_cost: parts.spatial_cost
         class_cost: parts.class_cost
         evidence: parts.evidence
-        rank_score: cand.rank_score
-        log_freq: cand.log_freq
         confidence: parts.confidence
     }
 }
@@ -455,12 +449,14 @@ pub fn evaluate_known_candidate_with_features(typed: TypedWord, cand: CandidateW
     base
 }
 
-pub fn evaluate_known_candidate_with(typed: TypedWord, cand: CandidateWord, lang: kb.lang.Lang, cfg: CalibrationConfig) -> Decision {
-    evaluate_known_candidate_with_features(typed, cand, lang, cfg, default_autocorrect_features())
-}
-
 pub fn evaluate_known_candidate_for(typed: TypedWord, cand: CandidateWord, lang: kb.lang.Lang) -> Decision {
-    evaluate_known_candidate_with(typed, cand, lang, default_calibration_config())
+    evaluate_known_candidate_with_features(
+        typed,
+        cand,
+        lang,
+        default_calibration_config(),
+        default_autocorrect_features(),
+    )
 }
 
 pub fn evaluate_known_candidate(typed: TypedWord, cand: CandidateWord) -> Decision {

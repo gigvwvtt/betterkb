@@ -26,62 +26,6 @@ pub const AUTOCORRECT_DIGRAPH_PENALTY: f64 = 0.012
 pub const AUTOCORRECT_EDIT_MODEL_WEIGHT: f64 = 0.25
 const EDIT_COST_MAX_CHARS: u64 = 36
 
-@derive(Copy, Eq)
-pub enum EditClass {
-    ExactMatch
-    ProximityMatch
-    NormalOmission
-    ApostropheOmission
-    HyphenOmission
-    Insertion
-    FirstCharError
-    LastCharError
-    Transposition
-    Substitution
-    SpaceSubstitution
-    SpaceOmission
-    Completion
-    TerminalMultiWord
-}
-
-pub fn edit_class_cost(c: EditClass) -> u64 {
-    match c {
-        .ExactMatch => 0
-        .ProximityMatch => AUTOCORRECT_COST_PROXIMITY
-        .NormalOmission => AUTOCORRECT_COST_NORMAL_OMISSION
-        .ApostropheOmission => AUTOCORRECT_COST_APOSTROPHE_FIRST
-        .HyphenOmission => AUTOCORRECT_COST_HYPHEN_OMISSION
-        .Insertion => AUTOCORRECT_COST_INSERTION
-        .FirstCharError => AUTOCORRECT_COST_BOUNDARY_SURCHARGE
-        .LastCharError => AUTOCORRECT_COST_BOUNDARY_SURCHARGE
-        .Transposition => AUTOCORRECT_COST_TRANSPOSE
-        .Substitution => AUTOCORRECT_COST_SUBSTITUTION
-        .SpaceSubstitution => AUTOCORRECT_COST_SPACE_SUBSTITUTION
-        .SpaceOmission => AUTOCORRECT_COST_SPACE_OMISSION
-        .Completion => AUTOCORRECT_COST_COMPLETION_BASE
-        .TerminalMultiWord => AUTOCORRECT_COST_TERMINAL_MULTIWORD
-    }
-}
-
-pub fn edit_class_name(c: EditClass) -> str {
-    match c {
-        .ExactMatch => "exact"
-        .ProximityMatch => "proximity"
-        .NormalOmission => "omission"
-        .ApostropheOmission => "apostrophe"
-        .HyphenOmission => "hyphen"
-        .Insertion => "insertion"
-        .FirstCharError => "first_char"
-        .LastCharError => "last_char"
-        .Transposition => "transpose"
-        .Substitution => "substitution"
-        .SpaceSubstitution => "space_substitution"
-        .SpaceOmission => "space_omission"
-        .Completion => "completion"
-        .TerminalMultiWord => "multiword"
-    }
-}
-
 pub struct EditCostProfile {
     pub total: u64
     pub exact: bool
@@ -102,7 +46,6 @@ pub struct EditCostProfile {
 
 pub struct ExactMatchQuality {
     pub exact: bool
-    pub perfect: bool
     pub near: bool
     pub case_diff: bool
     pub accent_diff: bool
@@ -124,14 +67,6 @@ pub fn is_space_cp(c: u32) -> bool {
 
 pub fn is_quote_cp(c: u32) -> bool {
     c == '"' || c == 39 || c == 8216 || c == 8217 || c == 8220 || c == 8221 || c == 171 || c == 187
-}
-
-pub fn is_apostrophe(c: u32) -> bool {
-    is_apostrophe_cp(c)
-}
-
-pub fn is_hyphen(c: u32) -> bool {
-    is_hyphen_cp(c)
 }
 
 pub fn same_edit_cp(a: u32, b: u32) -> bool {
@@ -541,7 +476,6 @@ pub fn exact_match_quality(typed_raw: str, typed_lc: str, cand_raw: str, cand_lc
     }
     ExactMatchQuality {
         exact: raw_equal
-        perfect: raw_equal
         near: near
         case_diff: case_diff
         accent_diff: accent_diff
