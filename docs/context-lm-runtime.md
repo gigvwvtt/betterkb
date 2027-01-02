@@ -291,16 +291,18 @@ loaded, the existing list is returned untouched. When a model is active:
    longer pre-truncated to six. Duplicates are merged by canonical key and
    surface spelling instead of being emitted twice.
 2. Each candidate receives one fused score from `prediction_rank.blood`:
-   `log P_lm` (weight 1.0), model unigram log prior (0.05), dictionary
-   log-frequency prior (0.10), capped user count evidence (0.50 * log1p,
-   capped at 8), learned pair probability (0.50), recency (0.25), explicit
-   user-word/learned-word and n-gram bonuses, minus small legacy and dictionary
-   fallback penalties. OOV candidates use a low generic floor, while explicit
-   personal words and n-gram evidence keep a bounded personal prior and learned
-   pairs a smaller prior; user evidence is a feature rather than a hard
-   first-slot rule, so a stale learned pair does not beat a strong context.
-   Personal words still enter through learned pairs, n-gram evidence and user
-   dictionary entries.
+   `log P_lm` (weight 1.0), dictionary log-frequency prior (0.10), capped user
+   count evidence (0.50 * log1p, capped at 8), learned pair probability (0.50),
+   recency (0.25), explicit user-word/learned-word and n-gram bonuses, minus
+   small legacy and dictionary fallback penalties. The separate unigram prior
+   term keeps weight 0.0 and is logged for component parity: model backoff
+   already includes the unigram probability, so adding it again overrode close
+   direct trigram/bigram continuations with common backed-off words. OOV
+   candidates use a low generic floor, while explicit personal words and n-gram
+   evidence keep a bounded personal prior and learned pairs a smaller prior;
+   user evidence is a feature rather than a hard first-slot rule, so a stale
+   learned pair does not beat a strong context. Personal words still enter
+   through learned pairs, n-gram evidence and user dictionary entries.
 3. Display restoration applies to the candidate surface
    (`restored`, `ambiguous_pair`, `exact_key`, `no_yo_entry`); canonical keys
    are folded for dedupe and scoring, and sentence-start capitalization is
@@ -346,7 +348,11 @@ word is OOV; `prev1_known` is true when `prev1` maps to a vocabulary id.
 never includes candidate text. `gate` on candidates is `selected` or
 `fallback`; `reason` is a stable category such as `model_trigram`,
 `model_bigram`, `user_evidence`, `fallback_dictionary`, `fallback_legacy`,
-`fallback_unigram` or `fallback_oov`. Logs never include the typed context or
+`fallback_unigram` or `fallback_oov`. `odd_low_frequency` marks model-only
+rare direct continuations or low-frequency fallback; candidates with explicit
+user, learned or n-gram evidence are never marked odd-low, so private learned
+words stay visible through `origin`, `source_mask` and `user_evidence` instead
+of inflating the model-odd counters. Logs never include the typed context or
 candidate text for Q6 events. Bounded fields keep per-refresh output to at most
 one summary line and three candidate lines. Enable debug logs with the existing
 CLI flags, for example:

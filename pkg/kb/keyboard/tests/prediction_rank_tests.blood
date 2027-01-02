@@ -61,3 +61,20 @@ test "fused ranking keeps explicit personal words above stale pairs and fallback
     assert personal.total > fallback.total
     assert stale.total > fallback.total
 }
+
+test "fused ranking keeps direct rare continuation ahead of common backed-off word" {
+    let direct = rank_fuse(0.0274, 0.0001, true, pr_evidence(0, false, false, false, 0.1))
+    let common = rank_fuse(0.0231, 0.0072, true, pr_evidence(0, false, false, false, 0.1))
+    assert direct.uni_term == 0.0
+    assert common.uni_term == 0.0
+    assert direct.total > common.total
+}
+
+test "odd low frequency diagnostic excludes explicit user evidence" {
+    let none = kb.context_lm.LAYER_NONE
+    let trigram = kb.context_lm.LAYER_TRIGRAM
+    assert rank_odd_low_frequency(none, 0.0, 0.0, 0.0, false)
+    assert !rank_odd_low_frequency(none, 0.0, 0.0, 0.0, true)
+    assert rank_odd_low_frequency(trigram, 0.95, 0.0001, 0.0, false)
+    assert !rank_odd_low_frequency(trigram, 0.95, 0.0001, 0.0, true)
+}

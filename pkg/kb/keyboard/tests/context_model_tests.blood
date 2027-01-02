@@ -115,6 +115,8 @@ test "q6 runtime user learned wins and blocked model words stay hidden" {
         kb.keyboard.refresh_candidates(mut k)
         assert k.candidates.len() > 0
         assert kb.text.lower(k.candidates[0].clone()) == "userword"
+        assert k.prediction_trace.top_user_evidence
+        assert !k.prediction_trace.top_odd_low_frequency
         assert q6_has(k.candidates.clone(), "world")
 
         kb.keyboard.block_word(mut k, "world")
@@ -287,6 +289,14 @@ test "q6 runtime debug logs scoring components and release stays silent" {
         assert log_text.contains("bo_tri_q8=")
         assert log_text.contains("cost=")
         assert log_text.contains("origin=")
+        assert log_text.contains("final_score=")
+        assert log_text.contains("uni_term=")
+        assert log_text.contains("odd_low_frequency=")
+        assert log_text.contains("gate=")
+        let metrics = k.log.metrics_snapshot()
+        assert metrics.contains("metric name=context_lm.pred.refresh")
+        assert metrics.contains("metric name=context_lm.pred.source.")
+        assert metrics.contains("metric name=context_lm.score_ns")
 
         // Flag off gate is debug only.
         let k_off = kb.keyboard.load("fixtures/mini", st)?

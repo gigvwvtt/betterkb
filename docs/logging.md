@@ -244,11 +244,13 @@ enabled, structured events flow through `kb.logging`:
   `lm_layer`, score components (`lm_term`, `uni_term`, `dict_term`,
   `user_term`, `recency_term`, `penalty_term`, `final_score`), `dict_prior`,
   `user_count`, `pair_prob`, `recency`, `user_evidence`, `fallback`,
-  `odd_low_frequency`, `reason` and candidate `gate`. Logs never include the
-  typed context or candidate text. Bounded metrics are
-  `context_lm.pred.{refresh,considered,ctx_unknown,prev1_known,fallback_top,
-  odd_low_top,user_top,user_demoted,user_candidates}` and
-  `context_lm.pred.source.<category>`.
+  `odd_low_frequency`, `reason` and candidate `gate`. `uni_term` stays present
+  as `0` because fused ranking no longer adds the redundant unigram prior, and
+  `odd_low_frequency` is false for candidates with explicit user, learned or
+  n-gram evidence. Logs never include the typed context or candidate text.
+  Bounded metrics are `context_lm.pred.{refresh,considered,ctx_unknown,
+  prev1_known,fallback_top,odd_low_top,user_top,user_demoted,user_candidates}`
+  and `context_lm.pred.source.<category>`.
 - `src=memory ev=language.unload` (debug) — `gate=switch|trim`, released
   language, `dict_loaded`, `dict_bytes`, `next_loaded`, `q6_loaded`,
   `q6_bytes`, `result=unloaded`.
@@ -540,10 +542,15 @@ drill-down into the raw log.
   `share_warnings` (`kind/result`), `quick_preview_actions`,
   `dictionary_swipes` (`from->to`), plus `state_records`/`ui_records`
   (`{timestamp,file,line,source,event,fields}`).
-- `nextword`: `refreshes`, `empty_sets`, `duplicate_entry_sets`,
-  `distinct_sets`, `distinct_words`, `top_sets` (`{cands,count}`), `top_words`
-  (`{word,count}`), `q6` (`{score_count,score_gates,load_count,load_results,
-  ctx_unknown,prev1_known,fallback_top,user_top,top_layers,reasons}`).
+- `nextword`: `refreshes`, `deferred_refreshes`, `empty_sets`,
+  `duplicate_entry_sets`, `distinct_sets`, `distinct_words`, `top_sets`
+  (`{cands,count}`), `top_words` (`{word,count}`), `q6` (`{score_count,
+  score_gates,load_count,load_results,ctx_unknown,prev1_known,fallback_top,
+  user_top,top_layers,reasons}`). `refreshes` and `top_sets` count actual
+  `gate=next_word` predictions (plus legacy kind-only lines without a gate);
+  `gate=defer kind=next-word` strip repeat lines are counted separately in
+  `deferred_refreshes` so one prediction repeated while typing the next word
+  does not look like a repeated suggestion set.
 - `perf`: `timings` sorted by name, each `{name,unit,count,min,median,p95,
   max,mean,outliers,slowest:[{timestamp,file,line,value,unit}]}`; `unit` is
   explicit (`ms` for legacy timings, `us` for `q6_*_us`, `ns` for

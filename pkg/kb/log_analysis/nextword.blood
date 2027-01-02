@@ -5,6 +5,7 @@ namespace kb.log_analysis
 
 pub struct NextwordState {
     pub nextword_refreshes: u64,
+    pub nextword_deferred_refreshes: u64,
     pub nextword_empty_sets: u64,
     pub nextword_duplicate_sets: u64,
     pub nextword_sets: Map<str, u64>,
@@ -24,6 +25,7 @@ pub struct NextwordState {
 pub fn new_nextword() -> NextwordState {
     NextwordState {
         nextword_refreshes: 0,
+        nextword_deferred_refreshes: 0,
         nextword_empty_sets: 0,
         nextword_duplicate_sets: 0,
         nextword_sets: Map.new(),
@@ -44,7 +46,12 @@ pub fn new_nextword() -> NextwordState {
 pub fn nextword_observe_refresh(mut s: NextwordState, line: NormalizedLine) {
     let gate = fstr(line.fields, "gate")
     let kind = fstr(line.fields, "kind")
-    let is_next = gate == "next_word" || kind == "next-word"
+    let is_next_kind = kind == "next-word" || kind == "nextword" || kind == "next_word"
+    if gate == "defer" && is_next_kind {
+        s.nextword_deferred_refreshes += 1
+        return
+    }
+    let is_next = gate == "next_word" || (gate.is_empty() && is_next_kind)
     if !is_next {
         return
     }
@@ -105,7 +112,7 @@ pub fn nextword_observe_q6_score(mut s: NextwordState, line: NormalizedLine) {
 
 pub fn nextword_text(s: NextwordState, limit: u64) -> str {
     let out = ""
-    out.push("  refreshes=${s.nextword_refreshes} empty_sets=${s.nextword_empty_sets} duplicate_entry_sets=${s.nextword_duplicate_sets} distinct_sets=${s.nextword_sets.keys().len()} distinct_words=${s.nextword_words.keys().len()}\n")
+    out.push("  refreshes=${s.nextword_refreshes} deferred_refreshes=${s.nextword_deferred_refreshes} empty_sets=${s.nextword_empty_sets} duplicate_entry_sets=${s.nextword_duplicate_sets} distinct_sets=${s.nextword_sets.keys().len()} distinct_words=${s.nextword_words.keys().len()}\n")
     out.push("  top repeated suggestion sets (top ${limit}):\n")
     let sets = top_counts(s.nextword_sets, limit)
     if sets.is_empty() {
@@ -131,6 +138,7 @@ pub fn nextword_json(mut w: std.json.Writer, s: NextwordState, limit: u64) {
     w.key("nextword")
     w.begin_object()
     w.field_u64("refreshes", s.nextword_refreshes)
+    w.field_u64("deferred_refreshes", s.nextword_deferred_refreshes)
     w.field_u64("empty_sets", s.nextword_empty_sets)
     w.field_u64("duplicate_entry_sets", s.nextword_duplicate_sets)
     w.field_u64("distinct_sets", s.nextword_sets.keys().len())

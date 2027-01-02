@@ -27,7 +27,7 @@ pub const RANK_FALLBACK_LIMIT_RU: u64 = 8
 pub const RANK_FALLBACK_LIMIT_EN: u64 = 16
 
 pub const RANK_LM_WEIGHT: f64 = 1.0
-pub const RANK_UNI_WEIGHT: f64 = 0.05
+pub const RANK_UNI_WEIGHT: f64 = 0.0
 pub const RANK_DICT_WEIGHT: f64 = 0.10
 pub const RANK_USER_COUNT_WEIGHT: f64 = 0.50
 pub const RANK_USER_PAIR_WEIGHT: f64 = 0.50
@@ -214,7 +214,10 @@ pub fn rank_source_category(slot: PredictionSlotTrace) -> str {
     "other"
 }
 
-pub fn rank_odd_low_frequency(lm_layer: u8, lm_prob: f64, p_uni: f64, dict_prior: f64) -> bool {
+pub fn rank_odd_low_frequency(lm_layer: u8, lm_prob: f64, p_uni: f64, dict_prior: f64, user_evidence: bool) -> bool {
+    if user_evidence {
+        return false
+    }
     let direct = lm_layer == kb.context_lm.LAYER_TRIGRAM || lm_layer == kb.context_lm.LAYER_BIGRAM
     if direct {
         return lm_prob >= 0.9 && p_uni < 0.001
