@@ -16,15 +16,17 @@ pub fn bit_osa_chars(a: str, b: str, a_len: u64, b_len: u64) -> u64 {
     let cb: [u32; 64] = [0u32; 64]
     let i: u64 = 0u64
     for c in a.chars() {
+        let cp: u32 = c
         if i < 64u64 {
-            ca[i] = c
+            ca[i] = cp
         }
         i += 1u64
     }
     let j: u64 = 0u64
     for c in b.chars() {
+        let cp: u32 = c
         if j < 64u64 {
-            cb[j] = c
+            cb[j] = cp
         }
         j += 1u64
     }
