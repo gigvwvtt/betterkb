@@ -150,7 +150,9 @@ pub fn generate_pack_bytes_format(lang: kb.lang.Lang, text: str, format: u8, pre
     let codes_sec = if codes_6bit {
         match pack_encode_codes_6bit(d.codes.view_of(), d.n_alpha) {
             .Some(v) => v,
-            .None => fail pack_write_bad(),
+            .None => {
+                fail pack_write_bad()
+            },
         }
     } else {
         let out = std.bytes.Bytes.with_capacity(codes_len)

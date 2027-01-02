@@ -47,6 +47,8 @@ test "public dictionary pack load emits stable debug fields" {
         let st = kb.settings.defaults()
         st.language = "ru"
         let k = kb.keyboard.load_lazy("data/public", st)?
+        assert k.log.pending() == 0u64
+        assert k.log.drain_text().is_empty()
         kb.keyboard.enable_log(mut k, .Debug, 4096)
         assert kb.keyboard.switch_language(mut k, .En)
         let log = k.log.drain_text()
@@ -54,7 +56,11 @@ test "public dictionary pack load emits stable debug fields" {
         assert log.contains("lang=\"en\"")
         assert log.contains("gate=\"pack\"")
         assert log.contains("result=\"loaded\"")
-        assert log.contains("version=1")
+        assert log.contains("version=2")
+        assert log.contains("ids_encoding=\"delta128\"")
+        assert log.contains("codes_encoding=\"u6\"")
+        assert log.contains("ids_bytes=")
+        assert log.contains("codes_bytes=")
         assert log.contains("mapped_bytes=0")
         assert log.contains("packed=true")
         assert log.contains("checksum_ok=true")
@@ -62,5 +68,12 @@ test "public dictionary pack load emits stable debug fields" {
         assert log.contains("read_us=")
         assert log.contains("validate_us=")
         assert log.contains("crc_us=")
+        assert log.contains("ev=dict.load")
+        assert log.contains("pack_version=2")
+        assert log.contains("pack_ids_encoding=\"delta128\"")
+        assert log.contains("pack_codes_encoding=\"u6\"")
+        assert log.contains("pack_ids_bytes=")
+        assert log.contains("pack_codes_bytes=")
+        assert log.contains("heap_bytes=")
     }
 }

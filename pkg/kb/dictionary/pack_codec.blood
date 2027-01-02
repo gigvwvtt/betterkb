@@ -331,7 +331,7 @@ pub fn pack_validate_id_column(section: [u8], max_ids: u64, max_id_exclusive: u6
 
 /// Pack codes into a BKD2 6-bit section: u32 code count plus LSB-first codes
 /// with sentinel 63 for invalid/hyphen positions.
-pub fn pack_encode_codes_6bit(codes: [u8], n_alpha: u64) -> Option<std::bytes.Bytes> {
+pub fn pack_encode_codes_6bit(codes: [u8], n_alpha: u64) -> Option<Vec<u8>> {
     if n_alpha > 63u64 || codes.len > 4294967295u64 {
         return .None
     }
@@ -361,7 +361,7 @@ pub fn pack_encode_codes_6bit(codes: [u8], n_alpha: u64) -> Option<std::bytes.By
     if mut_nbits > 0u64 {
         out.push_byte((mut_acc & 0xFFu64).to_u8())
     }
-    .Some(out)
+    .Some(out.into_vec())
 }
 
 pub fn pack_decode_code_6bit(section: [u8], idx: u64) -> Option<u8> {
