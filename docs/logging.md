@@ -301,18 +301,27 @@ enabled, structured events flow through `kb.logging`:
   `typed_ctx_prob`, `cand_ctx_prob`, `typed_ctx_lift`, `cand_ctx_lift`,
   `typed_ctx_term`, `cand_ctx_term`, `typed_ctx_known`, `cand_ctx_known`,
   `typed_ctx_floor`, `cand_ctx_floor`, `ctx_gated`, `ctx_active_relief`,
-  `spatial`, `word_prior`, `class_prior`, `personal`, `typed_no_error_score`,
-  `candidate_score`, `margin`, `threshold`, `rival_margin`,
-  `correction_class`, `edits`, `typed_class`, `cand_type`, `accepted` and
-  `gate`. `ctx_gated=true` means an iteration 4 report-only context gate changed
-  `cand_ctx_term` (negative clamp or auxiliary-channel neutralization to the
-  typed no-error term); default variants log `ctx_gated=false`.
-  `ctx_active_relief=true` means an iteration 6 combo applied its report-only
-  acceptance-threshold or rival-margin relief because context terms were
-  active and the candidate context delta met `ctx_active_min_delta` (default
-  `-1000.0`, `0.0` for non-negative-support `_sup_` variants); variants without
-  that relief, or below the delta threshold, log `ctx_active_relief=false`. The
-  `ext_scoring_diag` lines count these rows in `ctx_active_relief=<n>`, the
+  `shape_status`, `shape_matched`, `shape_skipped`, `shape_clamped`,
+  `shape_log_likelihood`, `shape_mean_sq`, `shape_per_tap_likelihood`,
+  `shape_term`, `spatial`, `word_prior`, `class_prior`, `personal`,
+  `typed_no_error_score`, `candidate_score`, `margin`, `threshold`,
+  `rival_margin`, `correction_class`, `edits`, `typed_class`, `cand_type`,
+  `accepted` and `gate`. `shape_status` is `disabled` when the variant has no
+  shape weight, `ok` when recorded taps scored the candidate, or a bounded
+  `shape_likelihood_status_name` value such as `length_mismatch` when taps are
+  absent; `shape_term` is zero unless `shape_status="ok"`. Decision and
+  calibration events also carry counts-only `shape_rank_delta` (positive when
+  removing the shape term would worsen the top candidate's score rank). No
+  shape field contains word text or tap coordinates. `ctx_gated=true` means an
+  iteration 4 report-only context gate changed `cand_ctx_term` (negative clamp
+  or auxiliary-channel neutralization to the typed no-error term); default
+  variants log `ctx_gated=false`. `ctx_active_relief=true` means an iteration
+  6 combo applied its report-only acceptance-threshold or rival-margin relief
+  because context terms were active and the candidate context delta met
+  `ctx_active_min_delta` (default `-1000.0`, `0.0` for non-negative-support
+  `_sup_` variants); variants without that relief, or below the delta
+  threshold, log `ctx_active_relief=false`. The `ext_scoring_diag` lines count
+  these rows in `ctx_active_relief=<n>`, the
   `autocorrect_scoring_variant_params` line records
   `ctx_active_threshold_relief`, `ctx_active_margin_relief` and
   `ctx_active_min_delta`, and the
@@ -1258,6 +1267,19 @@ with bounded `state.strip_motion.*`/`ui.strip.*` counters.
 classifies these lines as UI events/counts and keeps the existing
 `theme.change`, `language.change`, `setting.change`, `share.warning`,
 `dictionary.swipe` and `quick.preview.open` aggregations.
+- Matrix/exploration traces: `eval external --experiment-state` emits
+  `autocorrect_experiment_state` (all effective knob values, counts-only; no
+  typed/candidate text), `autocorrect_deep_on_empty_config`, and
+  `ext_activation_total` lines with bounded `mechanism`/`state`/`count`
+  counters. `ext_candidate_score_audit` and `ext_candidate_score_audit_cross`
+  provide gate/cross-tab decision counts; `eval_matrix.py` aggregates them into
+  `activation.csv`, `gating.csv`, `crosses.csv`, `states.csv` and
+  `matrix.json` without raw logs in the dashboard. A requested mechanism with
+  zero activation is reported as `MECHANISM_NOT_ACTIVE` with a stable reason
+  instead of a quality score. For a single-arm debug replay use
+  `./build/betterkb --log debug --log-file /tmp/betterkb-arm-<id>.log eval
+  external --data-dir build/data --experiment-state "<spec>"`; release builds
+  stay silent and hard guards stay locked on in production settings.
 - Tool: `python3 tools/pull_debug_logs.py --self-test`; `tools/LogDecrypt.java`
   is exercised from `DebugLogCryptoTest` in CI. The log analyzer is Blood code
   tested by `blood test` and has no Python counterpart.

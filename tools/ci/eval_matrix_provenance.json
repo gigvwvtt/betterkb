@@ -1,0 +1,154 @@
+{
+  "schema": "betterkb-eval-matrix-provenance-v1",
+  "base": "3f9352c1529fa2482bd0642387b1ac5f456dfedb",
+  "policy": "No arm is deleted for a negative or null result. Every arm stays default-off or diagnostic-only, while production Legacy defaults remain locked on.",
+  "patches": [
+    {
+      "id": "patch.re_j_shape_integration",
+      "lane": "RE-J",
+      "provenance": "c61ee390dc74c5566006f42f42d3f06c8c324aa1 parent 400ee2f (dangling at audit); restored by cherry-pick",
+      "status": "RESTORED_DEFAULT_OFF",
+      "rows": "D7 text-only MECHANISM_NOT_ACTIVE; D8 tap-aware via RE-S",
+      "activation": "shape_status/active counts and ext_activation_total"
+    },
+    {
+      "id": "patch.re_i_deep_on_empty",
+      "lane": "RE-I",
+      "provenance": "11f86b7..8f997e3 on base 490ae47 (dangling at audit); manual port over 3f9352c",
+      "status": "RESTORED_DEFAULT_OFF",
+      "rows": "D1 off; D2 on staged; D3 on deferred",
+      "activation": "autocorrect_deep_on_empty_config plus deep_on_empty attempted/selected counters"
+    },
+    {
+      "id": "patch.re_l_morph_oov_strict",
+      "lane": "RE-L",
+      "provenance": "branch t3/re-l-morphology-oov-strict-experiment head 9ec578de8d75264fd61eee4020199d2860805936 (measured on 7327b38; later commits tests only); report delegates/autocorrect-morphology-oov-experiment/report.md",
+      "status": "RESTORE_REQUIRED_DEFAULT_OFF",
+      "rows": "D5 oov_strict vs default; D6 oov_strict + evshort2",
+      "activation": "autocorrect_morph_variant_config plus debug ev=morph_oov_strict and metrics autocorrect.morph_oov_strict.{checked,allowed,blocked}"
+    },
+    {
+      "id": "patch.deep_scan_trigger",
+      "lane": "deep-scan-trigger",
+      "provenance": "c3d63dd + 5adfc2d on base 643cb16 (dangling at audit)",
+      "status": "REGISTERED_DEFAULT_OFF_REQUIRED",
+      "rows": "D9 deep_scan_trigger off/on",
+      "activation": "deep_search trigger field and attempt/hit counts"
+    },
+    {
+      "id": "patch.deep_scan_cap",
+      "lane": "deep-scan-cap",
+      "provenance": "8392f1e + 96c9078 on base 643cb16 (dangling at audit)",
+      "status": "REGISTERED_DEFAULT_OFF_REQUIRED",
+      "rows": "D10 deep_scan_commit_cap off/on",
+      "activation": "commit-path scan cap config and commit tier-1 scan limit"
+    },
+    {
+      "id": "patch.eval_sensitivity_flags",
+      "lane": "default-study",
+      "provenance": "22cb6ee65232165ea9e0c96c18f1aa87c9e70129 on base 98ec00d (dangling at audit)",
+      "status": "RESTORED_MEASUREMENT_ONLY",
+      "rows": "Legacy calibration and feature-profile rows",
+      "activation": "autocorrect_experiment_state includes calibration_preset and feature_profile"
+    },
+    {
+      "id": "patch.swipe_rescue_radius",
+      "lane": "swipe-rescue",
+      "provenance": "1b744f0..783eb90 on base e208ec8 (dangling at audit)",
+      "status": "RETIRED_RETAINED_IN_REGISTRY_SEPARATE_SUITE",
+      "rows": "D12 separate swipe suite only",
+      "activation": "beam-miss count must be > 0 before interpreting; otherwise MECHANISM_NOT_ACTIVE"
+    },
+    {
+      "id": "patch.bkd2_code_cache",
+      "lane": "BKD2",
+      "provenance": "b321d7c..470e7b49 on base e208ec8 (branch preserved)",
+      "status": "RETIRED_RETAINED_IN_REGISTRY_SEPARATE_PERF_ROW",
+      "rows": "D13 separate dictionary performance suite only",
+      "activation": "cache configured slots > 0 and cache logs; not part of autocorrect quality matrix"
+    }
+  ],
+  "retired_arms": [
+    {
+      "id": "arm.swipe_rescue_radius",
+      "axis": "swipe_rescue_radius",
+      "default": "2",
+      "levels": "2,4",
+      "status": "VALID_REJECT_RETAINED_SEPARATE_SUITE",
+      "provenance": "1b744f0..783eb90 dangling base e208ec8",
+      "disposition": "Not merged into RE-T autocorrect matrix. Registered for a future real-trace swipe run; zero delta on stress corpus had no beam-miss surface."
+    },
+    {
+      "id": "arm.bkd2_code_cache",
+      "axis": "code_cache_slots",
+      "default": "0",
+      "levels": "0,2048",
+      "status": "VALID_REJECT_RETAINED_SEPARATE_PERF_ROW",
+      "provenance": "b321d7c..470e7b49 base e208ec8",
+      "disposition": "Dictionary performance arm, not autocorrect quality. Keep default-off receipts; do not fold into guard matrix."
+    },
+    {
+      "id": "arm.re_k_ctx_relief_combos",
+      "axis": "scoring_variant",
+      "default": "default",
+      "levels": "combo_raw035_ev2,combo_raw040_ctxrel15_mrel04_ev2,combo_raw045_ctxrel15_mrel04_ev2,combo_raw045_ctxrel20_mrel06_ev2",
+      "status": "ACTIVE_LANE_COORDINATE",
+      "provenance": "branch t3/re-k-promotion-combo-experiment head 3e78508",
+      "disposition": "Active RE-K lane owns these combos; registry records them and the matrix does not duplicate their implementation."
+    },
+    {
+      "id": "arm.re_q_morph_correctness",
+      "axis": "prerequisite_re_q",
+      "default": "off",
+      "levels": "off,on",
+      "status": "ACTIVE_LANE_PREREQUISITE",
+      "provenance": "branch t3/re-q-morphology-guard-correctness-fixes head a82c0af",
+      "disposition": "Correctness fixes not in RE-T base. Treat morphology/oov_strict deltas as conditional until RE-Q merges."
+    },
+    {
+      "id": "arm.policy_probe_baseline_variants",
+      "axis": "policy_probe",
+      "default": "default",
+      "levels": "rank070,rank065,rank058,rank050,rank040,freq025,freq020,cost_plus2,cost_plus4,distant10,distant12,length_diff2,short_sub,known_weak_off,rank058_freq025",
+      "status": "REPORT_ONLY_PROBE_NOT_RUNTIME_SELECTABLE",
+      "provenance": "autocorrect_probe.blood:83-101; report PR #166 b9b1081",
+      "disposition": "Registered as reference arms; runtime matrix can only sweep toggles wired here. Negative result retained."
+    },
+    {
+      "id": "arm.nextword_personalization",
+      "axis": "none",
+      "default": "off",
+      "levels": "off",
+      "status": "REPORT_ONLY_NO_CODE_GAP",
+      "provenance": "branch pushed at base only; no implementation",
+      "disposition": "Provenance gap: no code to restore. Do not invent a mechanism or synthetic result."
+    },
+    {
+      "id": "arm.re_w_class_prior_noerror",
+      "axis": "none",
+      "default": "off",
+      "levels": "off",
+      "status": "REPORT_ONLY_NO_CODE_GAP",
+      "provenance": "report only; no implementation",
+      "disposition": "Existing class costs, calibrated abstain and rival margin cover substance; registry records deferred idea."
+    },
+    {
+      "id": "arm.re_w_adaptive_score_cutoff",
+      "axis": "none",
+      "default": "off",
+      "levels": "off",
+      "status": "REPORT_ONLY_NO_CODE_GAP",
+      "provenance": "report only; no implementation",
+      "disposition": "Deferred idea without measured cost problem."
+    },
+    {
+      "id": "arm.q6_4bit_backoff",
+      "axis": "none",
+      "default": "off",
+      "levels": "off",
+      "status": "REPORT_ONLY_OUT_OF_SCOPE",
+      "provenance": "report only; no implementation",
+      "disposition": "Context-model lane, not autocorrect guard matrix."
+    }
+  ]
+}

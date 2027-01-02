@@ -8,12 +8,46 @@ fn morphology_options(k: Keyboard) -> kb.morphology.GuardOptions {
     kb.morphology.GuardOptions { verb_guard: k.tuning.features.verb_guard }
 }
 
+fn experiment_blank_morph_guard() -> kb.morphology.Guard {
+    kb.morphology.Guard {
+        protected: false
+        reason: .None
+        stem: ""
+        suffix: ""
+        feature: ""
+        rule_class: ""
+    }
+}
+
+fn experiment_filter_morph_guard(k: Keyboard, g: kb.morphology.Guard) -> kb.morphology.Guard {
+    if !g.protected {
+        return g
+    }
+    if g.reason is .Lexicon && !k.experiment.guard_morph_lexicon {
+        return experiment_blank_morph_guard()
+    }
+    if g.reason is .YoForm && !k.experiment.guard_morph_yo {
+        return experiment_blank_morph_guard()
+    }
+    if g.reason is .Hyphenated || g.reason is .Particle || g.reason is .Possessive
+            || g.reason is .Contraction || g.reason is .Inflection || g.reason is .Irregular {
+        if !k.experiment.guard_morph_rules {
+            return experiment_blank_morph_guard()
+        }
+    }
+    g
+}
+
 pub fn morphology_guard(k: Keyboard, lc: str) -> kb.morphology.Guard {
+    if !k.experiment.guard_morphology {
+        return experiment_blank_morph_guard()
+    }
     let options = morphology_options(k)
-    match k.lang {
+    let g = match k.lang {
         .Ru => kb.morphology.guard_word_with(k.morph, .Ru, lc, k.ru_dict, options)
         .En => kb.morphology.guard_word_with(k.morph, .En, lc, k.en_dict, options)
     }
+    experiment_filter_morph_guard(k, g)
 }
 
 /// Record the bounded terminal decision metric and call-point metric for one
@@ -133,6 +167,9 @@ fn known_stem_len_ok(s: str) -> bool {
 /// because it is more frequent. Different-stem recall such as a rare known
 /// typo remains available.
 pub fn known_morph_keep(mut k: Keyboard, typed_guard: kb.morphology.Guard, cand_lc: str) -> bool {
+    if !k.experiment.guard_morphology || !k.experiment.guard_known_morph || !k.experiment.guard_known {
+        return false
+    }
     if !typed_guard.protected {
         return false
     }

@@ -655,6 +655,145 @@ test "legacy default path stays selected until unified is opted in" {
     }
 }
 
+test "unified shape likelihood variants expose independent weights and preserve defaults" {
+    assert unified_variant_valid("shape_default")
+    assert unified_variant_valid("shape_rank")
+    assert unified_variant_valid("shape_rank_evshort2")
+    let def = unified_params_for_variant("default")
+    let base = unified_params_for_variant("raw_s035")
+    assert def.shape_weight == 0.0 && base.shape_weight == 0.0
+    let sd = unified_params_for_variant("shape_default")
+    assert sd.context_mode == .Lift
+    assert sd.ctx_weight == UNIFIED_DEFAULT_CTX_WEIGHT
+    assert sd.spatial_weight == UNIFIED_SPATIAL_WEIGHT
+    assert sd.shape_weight == UNIFIED_ITER6_SHAPE_WEIGHT
+    assert sd.short_oov_keep_len == 0u64
+    let sr = unified_params_for_variant("shape_rank")
+    assert sr.context_mode == .RawLogProb
+    assert sr.spatial_weight == UNIFIED_ITER3_SPATIAL_WEIGHT_035
+    assert sr.rival_margin_base == UNIFIED_DEFAULT_RIVAL_MARGIN_BASE
+    assert sr.rival_margin_known == UNIFIED_DEFAULT_RIVAL_MARGIN_KNOWN
+    assert sr.shape_weight == UNIFIED_ITER6_SHAPE_WEIGHT
+    assert sr.short_oov_keep_len == 0u64
+    let se = unified_params_for_variant("shape_rank_evshort2")
+    assert se.context_mode == .RawLogProb
+    assert se.spatial_weight == UNIFIED_ITER3_SPATIAL_WEIGHT_035
+    assert se.shape_weight == UNIFIED_ITER6_SHAPE_WEIGHT
+    assert se.short_oov_keep_len == 2u64
+}
+
+test "unified shape term scores recorded taps and stays zero without taps" {
+    provide { std.sys.Host } {
+        let st = unified_test_settings()
+        st.language = "en"
+        let k = kb.keyboard.load("fixtures/mini", st)?
+        kb.keyboard.set_language(mut k, .En)
+        kb.keyboard.set_incognito(mut k, true)
+        let typed_lc = "wprd"
+        for ch in typed_lc.chars() {
+            let label = std.text.from_scalar(kb.text.lower_cp(ch))
+            match kb.layout.letter_metrics(.En, label) {
+                .Some(m) => {
+                    k.word_tap_x.push(m.0)
+                    k.word_tap_y.push(m.1)
+                }
+                .None => assert(false),
+            }
+        }
+        let typed = TypedWord {
+            lc: "wprd"
+            len: 4
+            known: false
+            count: 0
+            rank_score: 0.0
+            log_freq: 0.0
+            user: false
+        }
+        let cand_word = CandidateWord {
+            word: "word"
+            lc: "word"
+            len: 4
+            cost: 6
+            count: 370620
+            rank_score: 1.0
+            log_freq: 1.0
+            user: false
+            elongation: false
+            neighbor: false
+            split: false
+        }
+        let cand_typed = CandidateWord {
+            word: "wprd"
+            lc: "wprd"
+            len: 4
+            cost: 0
+            count: 0
+            rank_score: 0.0
+            log_freq: 0.0
+            user: false
+            elongation: false
+            neighbor: false
+            split: false
+        }
+        k.autocorrect_scoring_variant = "raw_s035"
+        let base_ctx = prepare_unified_score_context(k, "wprd", false, "")
+        assert base_ctx.params.shape_weight == 0.0
+        let sc_base = unified_score_candidate(k, base_ctx, typed.clone(), cand_word.clone())
+        assert sc_base.shape_status == "disabled"
+        assert sc_base.shape_term == 0.0 && sc_base.shape_matched == 0u64
+
+        k.autocorrect_scoring_variant = "shape_rank"
+        let ctx = prepare_unified_score_context(k, "wprd", false, "")
+        assert ctx.params.shape_weight == UNIFIED_ITER6_SHAPE_WEIGHT
+        let sc_word = unified_score_candidate(k, ctx, typed.clone(), cand_word.clone())
+        assert sc_word.shape_status == "ok"
+        assert sc_word.shape_matched == 4u64 && sc_word.shape_skipped == 0u64 && sc_word.shape_clamped == 0u64
+        assert sc_word.shape_log_likelihood < 0.0
+        assert sc_word.shape_mean_sq > 0.0
+        assert sc_word.shape_per_tap_likelihood > 0.0 && sc_word.shape_per_tap_likelihood < 1.0
+        assert sc_word.shape_term < 0.0 && sc_word.shape_term > -1.0
+        assert sc_word.spatial_term == sc_base.spatial_term
+        let delta = sc_word.total - sc_base.total
+        assert delta < sc_word.shape_term + 0.000000001 && delta > sc_word.shape_term - 0.000000001
+
+        let same_ctx = prepare_unified_score_context(k, "wprd", false, "")
+        let sc_same = unified_score_candidate(k, same_ctx, typed.clone(), cand_typed)
+        assert sc_same.shape_status == "ok"
+        assert sc_same.shape_mean_sq == 0.0
+        assert sc_same.shape_term == 0.0
+
+        k.word_tap_x.clear()
+        k.word_tap_y.clear()
+        let no_tap_ctx = prepare_unified_score_context(k, "wprd", false, "")
+        let sc_no_tap = unified_score_candidate(k, no_tap_ctx, typed.clone(), cand_word.clone())
+        assert sc_no_tap.shape_status == "length_mismatch"
+        assert sc_no_tap.shape_matched == 0u64 && sc_no_tap.shape_term == 0.0
+        let no_tap_delta = sc_no_tap.total - sc_base.total
+        assert no_tap_delta < 0.000000001 && no_tap_delta > 0.0 - 0.000000001
+
+        kb.eval.reset_for_sweep(mut k)
+        kb.keyboard.set_language(mut k, .En)
+        kb.keyboard.set_incognito(mut k, true)
+        k.autocorrect_scoring = .Unified
+        k.autocorrect_scoring_variant = "shape_rank"
+        kb.keyboard.enable_log(mut k, .Debug, 4096)
+        let _ = kb.keyboard.tap_key_at(mut k, "t", 0.0, 0.0)
+        let _ = kb.keyboard.tap_key_at(mut k, "e", 0.0, 0.0)
+        let _ = kb.keyboard.tap_key_at(mut k, "h", 0.0, 0.0)
+        let _ = kb.keyboard.commit_current_word(mut k)
+        let log = k.log.drain_text()
+        assert log.contains("src=autocorrect ev=scoring")
+        assert log.contains("shape_status=\"ok\"")
+        assert log.contains("shape_matched=3")
+        assert log.contains("shape_term=")
+        assert log.contains("shape_log_likelihood=")
+        assert log.contains("shape_mean_sq=")
+        assert log.contains("shape_per_tap_likelihood=")
+        assert log.contains("shape_rank_delta=")
+        kb.keyboard.disable_log(mut k)
+    }
+}
+
 test "unified evidence guard rejects only short oov and distant plain candidates without context" {
     assert keep_reason_name(.ShortOovKept) == "short_oov_kept"
     assert keep_reason_name(.DistantPlainKept) == "distant_plain_kept"

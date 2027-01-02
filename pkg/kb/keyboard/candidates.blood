@@ -37,6 +37,9 @@ fn dict_word_cost(k: Keyboard, word: str) -> Option<f64> {
 }
 
 fn word_allowed(k: Keyboard, word: str) -> bool {
+    if !k.experiment.guard_blocked {
+        return true
+    }
     if !k.blocked.set.is_empty() {
         return k.blocked.is_available(word, k.user_words)
     }

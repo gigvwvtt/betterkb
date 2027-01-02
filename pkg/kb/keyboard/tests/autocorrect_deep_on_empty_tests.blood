@@ -1,0 +1,186 @@
+namespace kb.keyboard
+
+// Opt-in deep-on-empty experiment tests: default-off behavior, staged and
+// deferred paths, length threshold, non-empty shallow boundary, deep cap and
+// counts-only debug logs without raw text.
+
+fn deo_settings() -> kb.settings.Settings {
+    let st = kb.settings.defaults()
+    let _ = st.set_bool("autoCapsBox", false)
+    st
+}
+
+fn deo_char(d: u64) -> str {
+    if d == 0 {
+        "a"
+    } else if d == 1 {
+        "b"
+    } else if d == 2 {
+        "c"
+    } else {
+        "d"
+    }
+}
+
+fn deo_filler_word(i: u64, len: u64) -> str {
+    let parts: Vec<str> = []
+    let mut_n = i
+    let p: u64 = 0
+    while p < len {
+        let d = mut_n % 4
+        mut_n = mut_n / 4
+        parts.push(deo_char(d))
+        p += 1
+    }
+    std.text.join(parts, "")
+}
+
+fn deo_dict_text(target_line: str, filler_len: u64, fillers: u64) -> str {
+    let lines: Vec<str> = []
+    if !target_line.is_empty() {
+        lines.push(target_line.clone())
+    }
+    let i: u64 = 0
+    while i < fillers {
+        lines.push("${deo_filler_word(i, filler_len)} 100")
+        i += 1
+    }
+    std.text.join(lines, "\n")
+}
+
+fn deo_load_en(dict_text: str) -> Keyboard needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let k = kb.keyboard.load("fixtures/mini", deo_settings())?
+    kb.keyboard.set_language(mut k, .En)
+    kb.keyboard.set_incognito(mut k, true)
+    k.en_dict = kb.dictionary.load_text(.En, dict_text)
+    k
+}
+
+fn deo_load_hidden(typed_len: u64) -> Keyboard needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let k = deo_load_en(deo_dict_text("", typed_len, 3200))?
+    if typed_len >= 8 {
+        let _ = k.en_dict.add_user_word("wwertyuo", kb.dictionary.USER_MANUAL_WEIGHT, .None)
+    } else {
+        let _ = k.en_dict.add_user_word("wwertyi", kb.dictionary.USER_MANUAL_WEIGHT, .None)
+    }
+    k
+}
+
+test "deep on empty constants and defaults stay bounded and off" {
+    assert AUTOCORRECT_DEEP_ON_EMPTY_MIN_LEN == 8
+    assert AUTOCORRECT_DEEP_SCAN_LIMIT == 12000
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", deo_settings())?
+        assert !k.autocorrect_deep_on_empty
+    }
+}
+
+test "deep on empty staged path is opt-in and recovers hidden deep target" {
+    provide { std.sys.Host } {
+        let off = deo_load_hidden(8)?
+        kb.keyboard.enable_log(mut off, .Debug, 65536)
+        off.editor.set_text("qwertyui")
+        assert !kb.keyboard.commit_current_word(mut off)
+        assert off.editor.text == "qwertyui"
+        let off_log = off.log.drain_text()
+        assert !off_log.contains("src=autocorrect ev=deep_on_empty")
+        assert !off_log.contains("ev=deep_search")
+        assert !off_log.contains("wwertyuo")
+
+        let on = deo_load_hidden(8)?
+        on.autocorrect_deep_on_empty = true
+        kb.keyboard.enable_log(mut on, .Debug, 65536)
+        on.editor.set_text("qwertyui")
+        assert kb.keyboard.commit_current_word(mut on)
+        assert on.editor.text == "wwertyuo"
+        let log = on.log.drain_text()
+        assert log.contains("src=autocorrect ev=deep_on_empty")
+        assert log.contains("attempted=true")
+        assert log.contains("found=true")
+        assert log.contains("selected=true")
+        assert log.contains("hits=1")
+        assert log.contains("scan_limit=12000")
+        assert log.contains("src=autocorrect ev=deep_search")
+        assert log.contains("gate=\"deep_on_empty\"")
+        assert log.contains("stage=\"deep\"")
+        let metrics = on.log.metrics_snapshot()
+        assert metrics.contains("metric name=autocorrect.deep_on_empty.attempted")
+        assert metrics.contains("metric name=autocorrect.deep_on_empty.found")
+        assert metrics.contains("metric name=autocorrect.deep_on_empty.selected")
+
+        let silent = deo_load_hidden(8)?
+        silent.autocorrect_deep_on_empty = true
+        silent.editor.set_text("qwertyui")
+        assert kb.keyboard.commit_current_word(mut silent)
+        assert silent.editor.text == "wwertyuo"
+        assert silent.log.pending() == 0
+        assert silent.log.metrics_snapshot().is_empty()
+    }
+}
+
+test "deep on empty deferred path merges deep candidate and logs winner stage" {
+    provide { std.sys.Host } {
+        let k = deo_load_hidden(8)?
+        k.autocorrect_deep_on_empty = true
+        k.autocorrect_deferred_decision = true
+        kb.keyboard.enable_log(mut k, .Debug, 65536)
+        k.editor.set_text("qwertyui")
+        assert kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "wwertyuo"
+        let log = k.log.drain_text()
+        assert log.contains("src=autocorrect ev=deep_on_empty")
+        assert log.contains("attempted=true")
+        assert log.contains("found=true")
+        assert log.contains("selected=true")
+        assert log.contains("hits=1")
+        assert log.contains("scan_limit=12000")
+        assert log.contains("src=autocorrect ev=deferred_decision")
+        assert log.contains("winner_stage=\"deep\"")
+        assert log.contains("accepted=true")
+        assert k.log.metrics_snapshot().contains("metric name=autocorrect.deep_on_empty.selected")
+    }
+}
+
+test "deep on empty respects length boundary shallow nonempty and candidate absence" {
+    provide { std.sys.Host } {
+        let short = deo_load_hidden(7)?
+        short.autocorrect_deep_on_empty = true
+        kb.keyboard.enable_log(mut short, .Debug, 65536)
+        short.editor.set_text("qwertyu")
+        assert !kb.keyboard.commit_current_word(mut short)
+        assert short.editor.text == "qwertyu"
+        let short_log = short.log.drain_text()
+        assert short_log.contains("src=autocorrect ev=deep_on_empty")
+        assert short_log.contains("attempted=false")
+        assert short_log.contains("found=false")
+        assert short_log.contains("selected=false")
+        assert short_log.contains("reason=\"len_below_min\"")
+        assert !short_log.contains("ev=deep_search")
+
+        let shallow = deo_load_en("qwertyui 100000\n")?
+        shallow.autocorrect_deep_on_empty = true
+        kb.keyboard.enable_log(mut shallow, .Debug, 65536)
+        shallow.editor.set_text("qwertyuo")
+        let _ = kb.keyboard.commit_current_word(mut shallow)
+        let shallow_log = shallow.log.drain_text()
+        assert shallow_log.contains("src=autocorrect ev=deep_on_empty")
+        assert shallow_log.contains("attempted=false")
+        assert shallow_log.contains("reason=\"shallow_nonempty\"")
+        assert !shallow_log.contains("ev=deep_search")
+
+        let absent = deo_load_en(deo_dict_text("", 8, 3200))?
+        absent.autocorrect_deep_on_empty = true
+        kb.keyboard.enable_log(mut absent, .Debug, 65536)
+        absent.editor.set_text("qwertyui")
+        assert !kb.keyboard.commit_current_word(mut absent)
+        assert absent.editor.text == "qwertyui"
+        let absent_log = absent.log.drain_text()
+        assert absent_log.contains("src=autocorrect ev=deep_on_empty")
+        assert absent_log.contains("attempted=true")
+        assert absent_log.contains("found=false")
+        assert absent_log.contains("selected=false")
+        assert absent_log.contains("reason=\"eligible\"")
+        assert absent_log.contains("scan_limit=12000")
+        assert !absent_log.contains("wwertyuo")
+    }
+}

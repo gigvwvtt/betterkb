@@ -54,6 +54,26 @@ pub struct ExtCandidateScoreAuditSample {
     pub class_cost: f64
     pub typed_score: f64
     pub candidate_score: f64
+    pub shape_seen: bool
+    pub shape_active: bool
+    pub shape_status: str
+    pub deep_on_empty_attempted: bool
+    pub deep_on_empty_selected: bool
+    pub deep_search_attempted: bool
+    pub evidence_checked: bool
+    pub evidence_rejected: bool
+    pub safety_checked: bool
+    pub safety_rejected: bool
+    pub spatial_checked: bool
+    pub spatial_active: bool
+    pub spatial_blocked: bool
+    pub tap_bias_active: bool
+    pub tap_geometry_active: bool
+    pub noise_habits_active: bool
+    pub morphology_blocked: bool
+    pub phrase_blocked: bool
+    pub prefix_blocked: bool
+    pub known_guard_blocked: bool
 }
 
 fn csa_empty_sample() -> ExtCandidateScoreAuditSample {
@@ -106,6 +126,26 @@ fn csa_empty_sample() -> ExtCandidateScoreAuditSample {
         class_cost: 0.0
         typed_score: 0.0
         candidate_score: 0.0
+        shape_seen: false
+        shape_active: false
+        shape_status: ""
+        deep_on_empty_attempted: false
+        deep_on_empty_selected: false
+        deep_search_attempted: false
+        evidence_checked: false
+        evidence_rejected: false
+        safety_checked: false
+        safety_rejected: false
+        spatial_checked: false
+        spatial_active: false
+        spatial_blocked: false
+        tap_bias_active: false
+        tap_geometry_active: false
+        noise_habits_active: false
+        morphology_blocked: false
+        phrase_blocked: false
+        prefix_blocked: false
+        known_guard_blocked: false
     }
 }
 
@@ -223,6 +263,11 @@ pub fn ext_candidate_score_audit_sample_from_lines(lines: Vec<str>, scope: str, 
     let final_stage = ""
     let final_has_decision = false
     let deferred_stage = ""
+    let dec_morph = false
+    let dec_phrase = false
+    let dec_prefix = false
+    let dec_known = false
+    let dec_spatial = false
     for line in lines.clone() {
         let fields = kb.log_analysis.parse_fields(line.clone())
         let src = kb.log_analysis.fstr(fields.clone(), "src")
@@ -241,6 +286,18 @@ pub fn ext_candidate_score_audit_sample_from_lines(lines: Vec<str>, scope: str, 
                 final_stage = stage
             }
             final_has_decision = true
+            if final_gate == "morphology_guard" || final_gate == "morph_known_keep" {
+                dec_morph = true
+            } else if final_gate == "phrase_guard" {
+                dec_phrase = true
+            } else if final_gate == "prefix_guard" || final_gate == "prefix_drop_guard" {
+                dec_prefix = true
+            } else if final_gate == "known_common" || final_gate == "known_user" || final_gate == "known_zero"
+                    || final_gate == "known_weak_kept" || final_gate == "known_short_kept" || final_gate == "known_rare_kept" {
+                dec_known = true
+            } else if final_gate == "spatial_gate" {
+                dec_spatial = true
+            }
         } else if ev == "deferred_decision" {
             let winner_stage = kb.log_analysis.fstr(fields.clone(), "winner_stage")
             if !winner_stage.is_empty() {
@@ -253,6 +310,22 @@ pub fn ext_candidate_score_audit_sample_from_lines(lines: Vec<str>, scope: str, 
     let final_cand_lc = kb.text.lower(final_cand.clone())
     let final_typed_lc = kb.text.lower(final_typed.clone())
 
+    let dec_deo_attempted = false
+    let dec_deo_selected = false
+    let dec_deep_search = false
+    let dec_evidence_checked = false
+    let dec_evidence_rejected = false
+    let dec_safety_checked = false
+    let dec_safety_rejected = false
+    let dec_spatial_checked = false
+    let dec_spatial_active = false
+    let dec_spatial_blocked = false
+    let dec_tap_bias_active = false
+    let dec_tap_geometry_active = false
+    let dec_noise_habits_active = false
+    let dec_shape_seen = false
+    let dec_shape_active = false
+    let dec_shape_status = ""
     let trace_found = false
     let trace_accepted = false
     let trace_verdict = "none"
@@ -326,6 +399,48 @@ pub fn ext_candidate_score_audit_sample_from_lines(lines: Vec<str>, scope: str, 
                 }
             }
         }
+        if ev == "scoring" || ev == "scoring_decision" || ev == "calibration" {
+            let st = kb.log_analysis.fstr(fields.clone(), "shape_status")
+            if !st.is_empty() {
+                dec_shape_seen = true
+                if st == "ok" {
+                    dec_shape_active = true
+                    dec_shape_status = "ok"
+                } else if !dec_shape_active && dec_shape_status.is_empty() {
+                    dec_shape_status = st
+                }
+            }
+        } else if ev == "deep_on_empty" {
+            if kb.log_analysis.fbool(fields.clone(), "attempted") { dec_deo_attempted = true }
+            if kb.log_analysis.fbool(fields.clone(), "selected") { dec_deo_selected = true }
+        } else if ev == "deep_search" {
+            if kb.log_analysis.fbool(fields.clone(), "enabled") { dec_deep_search = true }
+        } else if ev == "evidence_guard" {
+            dec_evidence_checked = true
+            if kb.log_analysis.fbool(fields.clone(), "rejected") { dec_evidence_rejected = true }
+        } else if ev == "safety_guard" {
+            dec_safety_checked = true
+            if kb.log_analysis.fbool(fields.clone(), "rejected") { dec_safety_rejected = true }
+        } else if ev == "tap_bias_gate" {
+            dec_spatial_checked = true
+            let rd = kb.log_analysis.ff64(fields.clone(), "raw_dist2")
+            if rd >= 0.0 { dec_spatial_active = true }
+            if !kb.log_analysis.fbool(fields.clone(), "allowed") { dec_spatial_blocked = true }
+            let samples = kb.log_analysis.fu64(fields.clone(), "samples")
+            if samples >= 24u64 { dec_tap_bias_active = true }
+        } else if ev == "tap_geometry_apply" {
+            if kb.log_analysis.fstr(fields.clone(), "reason") == "applied" { dec_tap_geometry_active = true }
+        } else if ev == "noise_habits_apply" {
+            if kb.log_analysis.fbool(fields.clone(), "active") { dec_noise_habits_active = true }
+        } else if ev == "candidate_trace" {
+            let reason = kb.log_analysis.fstr(fields.clone(), "reason")
+            if reason == "phrase_guard" { dec_phrase = true }
+            else if reason == "prefix_guard" || reason == "prefix_drop_guard" { dec_prefix = true }
+            else if reason == "morphology_guard" || reason == "morph_known_keep" { dec_morph = true }
+            else if reason == "known_valid" || reason == "known_weak_kept" || reason == "known_short_kept" || reason == "known_rare_kept" || reason == "known_common" {
+                dec_known = true
+            }
+        }
     }
     let mut_s = if chosen_found {
         chosen.clone()
@@ -387,6 +502,26 @@ pub fn ext_candidate_score_audit_sample_from_lines(lines: Vec<str>, scope: str, 
     if !final_typed_lc.is_empty() && !final_cand_lc.is_empty() {
         mut_s.edits = kb.keyboard.plain_edit_count(final_typed_lc.clone(), final_cand_lc.clone())
     }
+    mut_s.shape_seen = dec_shape_seen
+    mut_s.shape_active = dec_shape_active
+    mut_s.shape_status = dec_shape_status
+    mut_s.deep_on_empty_attempted = dec_deo_attempted
+    mut_s.deep_on_empty_selected = dec_deo_selected
+    mut_s.deep_search_attempted = dec_deep_search
+    mut_s.evidence_checked = dec_evidence_checked
+    mut_s.evidence_rejected = dec_evidence_rejected
+    mut_s.safety_checked = dec_safety_checked
+    mut_s.safety_rejected = dec_safety_rejected
+    mut_s.spatial_checked = dec_spatial_checked
+    mut_s.spatial_active = dec_spatial_active
+    mut_s.spatial_blocked = dec_spatial_blocked || dec_spatial
+    mut_s.tap_bias_active = dec_tap_bias_active
+    mut_s.tap_geometry_active = dec_tap_geometry_active
+    mut_s.noise_habits_active = dec_noise_habits_active
+    mut_s.morphology_blocked = dec_morph
+    mut_s.phrase_blocked = dec_phrase
+    mut_s.prefix_blocked = dec_prefix
+    mut_s.known_guard_blocked = dec_known
     mut_s.target_stage = trace_source.clone()
     if expected_lower.is_empty() {
         mut_s.target_state = "none"
@@ -546,7 +681,72 @@ fn csa_add(mut counts: Map<str, u64>, sample: ExtCandidateScoreAuditSample, fami
     let _ = counts.insert(key, old + 1)
 }
 
-fn csa_add_all(mut counts: Map<str, u64>, sample: ExtCandidateScoreAuditSample, family: str, split: str) {
+fn csa_cross_add(mut counts: Map<str, u64>, sample: ExtCandidateScoreAuditSample, family: str, split: str, dimension: str, a: str, b: str) {
+    let la = csa_sanitize_label(a, "unknown")
+    let lb = csa_sanitize_label(b, "unknown")
+    let key = "${sample.lang}\t${sample.scope}\t${split}\t${family}\t${sample.scoring}\t${sample.pool}\t${sample.outcome}\t${dimension}\t${la}\t${lb}"
+    let old: u64 = counts.lookup(key.clone()) ?? 0
+    let _ = counts.insert(key, old + 1)
+}
+
+fn csa_activation_add(mut counts: Map<str, u64>, sample: ExtCandidateScoreAuditSample, split: str, mechanism: str, state: str) {
+    let key = "${sample.lang}\t${sample.scope}\t${split}\t${sample.scoring}\t${sample.pool}\t${mechanism}\t${state}"
+    let old: u64 = counts.lookup(key.clone()) ?? 0
+    let _ = counts.insert(key, old + 1)
+}
+
+fn csa_activation_collect(mut counts: Map<str, u64>, sample: ExtCandidateScoreAuditSample, split: str) {
+    csa_activation_add(mut counts, sample.clone(), split.clone(), "rows", "total")
+    if sample.shape_seen {
+        let st = if sample.shape_status.is_empty() { "unknown" } else { sample.shape_status.clone() }
+        csa_activation_add(mut counts, sample.clone(), split.clone(), "shape_status", st)
+    }
+    if sample.shape_active {
+        csa_activation_add(mut counts, sample.clone(), split.clone(), "shape", "active")
+    } else if sample.shape_seen {
+        csa_activation_add(mut counts, sample.clone(), split.clone(), "shape", "not_active")
+    }
+    if sample.deep_on_empty_attempted {
+        csa_activation_add(mut counts, sample.clone(), split.clone(), "deep_on_empty", "attempted")
+    }
+    if sample.deep_on_empty_selected {
+        csa_activation_add(mut counts, sample.clone(), split.clone(), "deep_on_empty", "selected")
+    }
+    if sample.deep_search_attempted {
+        csa_activation_add(mut counts, sample.clone(), split.clone(), "deep_search", "attempted")
+    }
+    if sample.evidence_checked {
+        csa_activation_add(mut counts, sample.clone(), split.clone(), "evidence_guard", "checked")
+        if sample.evidence_rejected {
+            csa_activation_add(mut counts, sample.clone(), split.clone(), "evidence_guard", "rejected")
+        }
+    }
+    if sample.safety_checked {
+        csa_activation_add(mut counts, sample.clone(), split.clone(), "safety_guard", "checked")
+        if sample.safety_rejected {
+            csa_activation_add(mut counts, sample.clone(), split.clone(), "safety_guard", "rejected")
+        }
+    }
+    if sample.spatial_checked {
+        csa_activation_add(mut counts, sample.clone(), split.clone(), "spatial_gate", "checked")
+        if sample.spatial_active {
+            csa_activation_add(mut counts, sample.clone(), split.clone(), "spatial_gate", "active")
+        }
+        if sample.spatial_blocked {
+            csa_activation_add(mut counts, sample.clone(), split.clone(), "spatial_gate", "blocked")
+        }
+    }
+    if sample.tap_bias_active { csa_activation_add(mut counts, sample.clone(), split.clone(), "tap_bias", "active") }
+    if sample.tap_geometry_active { csa_activation_add(mut counts, sample.clone(), split.clone(), "tap_geometry", "active") }
+    if sample.noise_habits_active { csa_activation_add(mut counts, sample.clone(), split.clone(), "noise_habits", "active") }
+    if sample.morphology_blocked { csa_activation_add(mut counts, sample.clone(), split.clone(), "morphology_guard", "blocked") }
+    if sample.phrase_blocked { csa_activation_add(mut counts, sample.clone(), split.clone(), "phrase_guard", "blocked") }
+    if sample.prefix_blocked { csa_activation_add(mut counts, sample.clone(), split.clone(), "prefix_guard", "blocked") }
+    if sample.known_guard_blocked { csa_activation_add(mut counts, sample.clone(), split.clone(), "known_guard", "blocked") }
+    if sample.context_active { csa_activation_add(mut counts, sample.clone(), split.clone(), "context", "active") }
+}
+
+fn csa_add_all(mut counts: Map<str, u64>, mut crosses: Map<str, u64>, sample: ExtCandidateScoreAuditSample, family: str, split: str) {
     let len_bucket = ext_attr_length_bucket(sample.typed_len)
     let gap_bucket = if sample.components_present {
         ext_attr_signed_bucket(sample.margin - sample.threshold)
@@ -558,8 +758,12 @@ fn csa_add_all(mut counts: Map<str, u64>, sample: ExtCandidateScoreAuditSample, 
     } else {
         "unknown"
     }
+    let gate_family = csa_gate_family(sample.final_gate.clone())
+    csa_cross_add(mut crosses, sample.clone(), family.clone(), split.clone(), "gate_family_x_typed_length", gate_family.clone(), len_bucket.clone())
+    csa_cross_add(mut crosses, sample.clone(), family.clone(), split.clone(), "final_gate_x_target_state", sample.final_gate.clone(), sample.target_state.clone())
+    csa_cross_add(mut crosses, sample.clone(), family.clone(), split.clone(), "source_x_typed_length", sample.source.clone(), len_bucket.clone())
     csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "final_gate", sample.final_gate.clone())
-    csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "gate_family", csa_gate_family(sample.final_gate.clone()))
+    csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "gate_family", gate_family)
     csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "typed_class", sample.typed_class.clone())
     csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "typed_length", len_bucket)
     csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "shape_guard", sample.shape_guard.clone())
@@ -625,6 +829,8 @@ pub fn ext_candidate_score_audit_lines(samples: Vec<ExtCandidateScoreAuditSample
         return out
     }
     let counts: Map<str, u64> = Map.new()
+    let crosses: Map<str, u64> = Map.new()
+    let activation: Map<str, u64> = Map.new()
     let totals: Map<str, u64> = Map.new()
     let accepted: Map<str, u64> = Map.new()
     for sample in samples {
@@ -635,7 +841,10 @@ pub fn ext_candidate_score_audit_lines(samples: Vec<ExtCandidateScoreAuditSample
         let families: Vec<str> = [sample.family.clone(), "all"]
         for split in splits.view_of() {
             for family in families.view_of() {
-                csa_add_all(mut counts, sample, family, split)
+                csa_add_all(mut counts, mut crosses, sample, family, split)
+                if family == "all" {
+                    csa_activation_collect(mut activation, sample.clone(), split.clone())
+                }
                 let tkey = "${sample.lang}\t${sample.scope}\t${split}\t${family}\t${sample.scoring}\t${sample.pool}\t${sample.outcome}"
                 let told: u64 = totals.lookup(tkey.clone()) ?? 0
                 let _ = totals.insert(tkey.clone(), told + 1)
@@ -655,6 +864,26 @@ pub fn ext_candidate_score_audit_lines(samples: Vec<ExtCandidateScoreAuditSample
         }
         let count: u64 = counts.lookup(key.clone()) ?? 0
         out.push("ext_candidate_score_audit lang=${parts[0]} scope=${parts[1]} split=${parts[2]} family=${parts[3]} scoring=${parts[4]} pool=${parts[5]} outcome=${parts[6]} dimension=${parts[7]} bucket=${parts[8]} count=${count}\n")
+    }
+    let ckeys = crosses.keys()
+    ckeys.sort()
+    for key in ckeys {
+        let parts = key.split("\t")
+        if parts.len() != 10 {
+            continue
+        }
+        let count: u64 = crosses.lookup(key.clone()) ?? 0
+        out.push("ext_candidate_score_audit_cross lang=${parts[0]} scope=${parts[1]} split=${parts[2]} family=${parts[3]} scoring=${parts[4]} pool=${parts[5]} outcome=${parts[6]} dimension=${parts[7]} a=${parts[8]} b=${parts[9]} count=${count}\n")
+    }
+    let akeys = activation.keys()
+    akeys.sort()
+    for key in akeys {
+        let parts = key.split("\t")
+        if parts.len() != 7 {
+            continue
+        }
+        let count: u64 = activation.lookup(key.clone()) ?? 0
+        out.push("ext_activation_total lang=${parts[0]} scope=${parts[1]} split=${parts[2]} scoring=${parts[3]} pool=${parts[4]} mechanism=${parts[5]} state=${parts[6]} count=${count}\n")
     }
     let tkeys = totals.keys()
     tkeys.sort()
