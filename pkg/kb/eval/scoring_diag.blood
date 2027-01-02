@@ -184,7 +184,7 @@ pub fn ext_scoring_sample_from_lines(lines: Vec<str>, scope: str, lang: str, fam
         let src = kb.log_analysis.fstr(fields.clone(), "src")
         let ev = kb.log_analysis.fstr(fields.clone(), "ev")
         if src == "autocorrect" && ev == "scoring_decision" {
-            let cand = ext_scoring_sample_from_fields(fields.clone(), scope.clone(), lang.clone(), family.clone(), split.clone(), outcome.clone())
+            let cand = ext_scoring_sample_from_fields(fields.clone(), scope, lang, family, split, outcome)
             let sd_gate = kb.log_analysis.fstr(fields.clone(), "gate")
             if cand.has_candidate {
                 last_candidate = cand.clone()

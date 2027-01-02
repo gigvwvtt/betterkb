@@ -81,7 +81,7 @@ test "unified score math favors frequent likely candidates and keeps no-error te
         neighbor: false
         split: false
     }
-    let oov_threshold = unified_accept_threshold(typed, cand.clone(), .MissedTap)
+    let oov_threshold = unified_accept_threshold(typed, cand, .MissedTap)
     assert oov_threshold > 0.30
     let base_margin = unified_rival_margin_with(unified_base_params(), typed, .MissedTap)
     let margin = unified_rival_margin(typed, .MissedTap)
@@ -291,7 +291,7 @@ test "unified lift uses real q6 class model for OOV terms" {
             neighbor: false
             split: false
         }
-        let known_sc = unified_score_candidate(k, ctx, typed, cand.clone())
+        let known_sc = unified_score_candidate(k, ctx, typed, cand)
         assert known_sc.ctx_known && !known_sc.ctx_floor
         assert known_sc.ctx_prob > 1.0e-9
         assert known_sc.ctx_lift > known_sc.ctx_logp

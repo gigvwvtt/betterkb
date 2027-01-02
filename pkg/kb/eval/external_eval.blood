@@ -1276,7 +1276,7 @@ pub fn evaluate_ext_typo_cases_attributed(mut k: kb.keyboard.Keyboard, cases: Ve
                 } else {
                     "other"
                 }
-                scoring_samples.push(ext_scoring_sample_from_lines(diag_lines.clone(), "isolated", k.lang.code(), c.kind.clone(), row_split.clone(), outcome))
+                scoring_samples.push(ext_scoring_sample_from_lines(diag_lines, "isolated", k.lang.code(), c.kind.clone(), row_split.clone(), outcome))
             }
             if kept == 1u64 {
                 let stages: Vec<ExtStageAttr> = []
@@ -4718,7 +4718,7 @@ pub fn evaluate_ext_context(mut k: kb.keyboard.Keyboard, lang: str, fixture: Ext
             } else {
                 "other"
             }
-            scoring_samples.push(ext_scoring_sample_from_lines(lines, "context", lang.clone(), c.family.clone(), split, outcome))
+            scoring_samples.push(ext_scoring_sample_from_lines(lines, "context", lang, c.family, split, outcome))
         }
         let neg_state = ext_bool_text(c.negative)
         let key = "${c.family}\t${neg_state}"

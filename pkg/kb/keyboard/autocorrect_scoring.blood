@@ -338,28 +338,28 @@ fn unified_canonical_key(lang: kb.lang.Lang, word: str) -> str {
 fn unified_q6_term_model(m: kb.context_lm.RuntimeModel, prep: kb.context_lm.ScorePrep, key: str, cid: Option<u32>, params: UnifiedScoringParams) -> UnifiedQ6Term {
     let comps = m.score_prepared_context(prep, key.clone(), cid)
     let prob = comps.probability
-    let raw_logp = unified_log_probability(prob.clone(), params.ctx_prob_floor)
+    let raw_logp = unified_log_probability(prob, params.ctx_prob_floor)
     let floor_hit = prob <= params.ctx_prob_floor
     let known = comps.candidate_known
     let mut_lift: f64 = 0.0
     if known {
         let p_uni = comps.p_unigram
         if p_uni > 0.0 {
-            mut_lift = unified_log_probability(prob.clone(), params.ctx_prob_floor)
-                - unified_log_probability(p_uni.clone(), params.ctx_prob_floor)
+            mut_lift = unified_log_probability(prob, params.ctx_prob_floor)
+                - unified_log_probability(p_uni, params.ctx_prob_floor)
         } else {
-            mut_lift = raw_logp.clone()
+            mut_lift = raw_logp
         }
     } else if comps.oov_prior && comps.candidate_class != 255u8 && comps.class_backoff > 0.0 {
         let p_cls_uni = kb.context_lm.compact_class_unigram_probability(m.model, comps.candidate_class.to_u64())
         if p_cls_uni > 0.0 {
-            mut_lift = unified_log_probability(comps.class_backoff.clone(), params.ctx_prob_floor)
-                - unified_log_probability(p_cls_uni.clone(), params.ctx_prob_floor)
+            mut_lift = unified_log_probability(comps.class_backoff, params.ctx_prob_floor)
+                - unified_log_probability(p_cls_uni, params.ctx_prob_floor)
         }
     }
-    let mut_term = raw_logp.clone()
+    let mut_term = raw_logp
     if params.context_mode == .Lift {
-        mut_term = mut_lift.clone()
+        mut_term = mut_lift
     }
     mut_term = params.ctx_weight * mut_term
     UnifiedQ6Term {
@@ -496,10 +496,10 @@ pub fn prepare_unified_score_context(k: Keyboard, typed_lc: str, typed_known: bo
             .Some(prep) => {
                 let key = unified_canonical_key(k.lang, typed_lc.clone())
                 let term = unified_q6_term(k, prep, key, mut_ctx.params)
-                mut_ctx.typed_ctx_logp = term.raw_logp.clone()
-                mut_ctx.typed_ctx_lift = term.lift.clone()
-                mut_ctx.typed_ctx_term = term.term.clone()
-                mut_ctx.typed_ctx_prob = term.prob.clone()
+                mut_ctx.typed_ctx_logp = term.raw_logp
+                mut_ctx.typed_ctx_lift = term.lift
+                mut_ctx.typed_ctx_term = term.term
+                mut_ctx.typed_ctx_prob = term.prob
                 mut_ctx.typed_ctx_known = term.known
                 mut_ctx.typed_ctx_floor = term.floor_hit
             }
@@ -702,10 +702,10 @@ pub fn unified_score_candidate(k: Keyboard, ctx: UnifiedScoreContext, typed: Typ
     UnifiedCandidateScore {
         class: cls
         edits: edits
-        ctx_logp: mut_ctx.raw_logp.clone()
-        ctx_lift: mut_ctx.lift.clone()
-        ctx_term: mut_ctx.term.clone()
-        ctx_prob: mut_ctx.prob.clone()
+        ctx_logp: mut_ctx.raw_logp
+        ctx_lift: mut_ctx.lift
+        ctx_term: mut_ctx.term
+        ctx_prob: mut_ctx.prob
         ctx_known: mut_ctx.known
         ctx_floor: mut_ctx.floor_hit
         spatial_term: mut_spatial
