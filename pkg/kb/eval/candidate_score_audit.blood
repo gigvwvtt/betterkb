@@ -913,7 +913,7 @@ pub fn ext_candidate_score_audit_lines(samples: Vec<ExtCandidateScoreAuditSample
             for family in families.view_of() {
                 csa_add_all(mut counts, mut crosses, sample, family, split)
                 if family == "all" {
-                    csa_activation_collect(mut activation, sample.clone(), split.clone())
+                    csa_activation_collect(mut activation, sample, split)
                 }
                 let tkey = "${sample.lang}\t${sample.scope}\t${split}\t${family}\t${sample.scoring}\t${sample.pool}\t${sample.outcome}"
                 let told: u64 = totals.lookup(tkey.clone()) ?? 0
