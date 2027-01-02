@@ -39,7 +39,7 @@ fn help_text() -> str {
     s.push("  eval timing                  in-process cold/warm load timing approximation\n")
     s.push("  eval q6 --lang ru|en [--probes|--corpus FILE]  Q6 next-word eval (top1/top5/MRR/perplexity)\n")
     s.push("  features                     ported feature summary\n")
-    s.push("  gen-ngrams --input F --lang ru|en --out F  build BKLM v1/v2 context LM (host CLI)\n")
+    s.push("  gen-ngrams --input F --lang ru|en --out F  build BKLM v1/v2/v3 context LM (host CLI)\n")
     s.push("  q6-experiments (--mode MODE | --grid FILE) --input F --out-dir D  run Q6 experiment matrix (host CLI)\n")
     s.push("  check-public-assets --verify [--pack DIR] [--repo-root DIR]  verify public data pack\n")
     s.push("  gen-public-pack --sources-dir DIR [--repo-root DIR]  rebuild public data pack\n")

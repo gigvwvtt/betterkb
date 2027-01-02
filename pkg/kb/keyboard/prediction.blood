@@ -652,6 +652,11 @@ fn q6_log_merge(mut k: Keyboard, lang: str, ctx_len: u64, ctx_unknown_ids: u64, 
             kb.logging.uint("cost", s.score.cost_q16.to_u64()),
             kb.logging.uint("bo_bi_q8", s.score.bigram_backoff_q8.to_u64()),
             kb.logging.uint("bo_tri_q8", s.score.trigram_backoff_q8.to_u64()),
+            kb.logging.uint("class", s.score.candidate_class.to_u64()),
+            kb.logging.flag("class_applied", s.score.class_applied),
+            kb.logging.float("class_backoff", s.score.class_backoff),
+            kb.logging.float("class_within", s.score.class_within),
+            kb.logging.flag("oov_prior", s.score.oov_prior),
             kb.logging.flag("tri_row", s.score.trigram_row),
             kb.logging.flag("tri_direct", s.score.trigram_direct),
             kb.logging.flag("bi_row", s.score.bigram_row),
@@ -852,8 +857,7 @@ fn q6_merge(mut k: Keyboard, model: kb.context_lm.RuntimeModel, lang: str, tb: s
     let candidates = b.candidates
     let slots: Vec<RankedSlot> = []
     for cand in candidates {
-        let cid = model.canonical_candidate_id(lang, cand.word)
-        let score = kb.context_lm.score_ids(model.model, ctx_ids.0, ctx_ids.1, cid)
+        let score = model.score_canonical(ctx_ids.0, ctx_ids.1, cand.canonical.clone())
         let effective = q6_effective_lm(score, prev1_present, prev1_oov, prev2_present, prev2_oov)
         let lm_prob = effective.0
         let lm_layer = effective.1

@@ -7,21 +7,32 @@ namespace kb.context_lm
 
 pub const FORMAT_VERSION: u16 = 1
 pub const FORMAT_VERSION_V2: u16 = 2
+pub const FORMAT_VERSION_V3: u16 = 3
 pub const FLAG_HAS_META: u16 = 1
 pub const FLAGS_V1: u16 = FLAG_HAS_META
 pub const QUANTIZATION_V1: str = "cost_q16_log2_q10_backoff_q8"
 pub const QUANTIZATION_V2: str = "cost_q8_scale64_backoff_q8_unigram_q8_scale128_v2"
+pub const QUANTIZATION_V3: str = "cost_q8_scale64_backoff_q8_unigram_q8_scale128_class_q8_scale64_v3"
+pub const SMOOTHING_POLICY_V3: str = "interpolated-absolute-kn-v1"
+pub const CLASS_POLICY_V3: str = "morph-suffix-class-v1"
 pub const ROW_COST_SCALE: u64 = 64
 pub const UNIGRAM_COST_SCALE: u64 = 128
 pub const HEADER_LEN: u64 = 16
 pub const SECTION_COUNT: u64 = 5
+pub const SECTION_COUNT_V3: u64 = 6
 pub const SECTION_META: u16 = 1
 pub const SECTION_VOCAB: u16 = 2
 pub const SECTION_UNIGRAM: u16 = 3
 pub const SECTION_BIGRAM: u16 = 4
 pub const SECTION_TRIGRAM: u16 = 5
+pub const SECTION_CLASS: u16 = 6
 pub const SECTION_ENTRY_BYTES: u64 = 12
 pub const SECTION_DIR_BYTES: u64 = 4 + SECTION_COUNT * SECTION_ENTRY_BYTES
+pub const SECTION_DIR_BYTES_V3: u64 = 4 + SECTION_COUNT_V3 * SECTION_ENTRY_BYTES
+pub const MAX_CLASS_RULES: u64 = 256
+pub const MAX_CLASS_NAME_BYTES: u64 = 32
+pub const MAX_CLASS_SUFFIX_BYTES: u64 = 32
+pub const MAX_CLASS_MIN_LEN: u64 = 64
 pub const RESTART_INTERVAL: u64 = 16
 pub const MAX_VOCAB: u64 = 1000000
 pub const SPECIAL_COUNT: u64 = 3
@@ -86,6 +97,48 @@ pub struct TrigramRows {
     pub costs: Vec<u16>,
 }
 
+pub struct ClassRule {
+    pub suffix: str,
+    pub class_id: u8,
+    pub min_len: u64,
+}
+
+/// BKLM v3 morphology/suffix class model. Costs are already quantized q8
+/// (scale 64) log2 costs: class unigram prior P(class), class bigram
+/// P(class_next | class_prev) and class trigram
+/// P(class_next | class_prev2, class_prev1). Word classes are the nibble
+/// packed class id per total vocabulary id. Rules are ordered longest suffix
+/// first for deterministic OOV classification.
+pub struct ClassModel {
+    pub class_count: u64,
+    pub ending_count: u64,
+    pub class_names: Vec<str>,
+    pub weight_bigram_q8: u8,
+    pub weight_trigram_q8: u8,
+    pub oov_mass_q8: u8,
+    pub unigram_costs_q8: Vec<u8>,
+    pub bigram_costs_q8: Vec<u8>,
+    pub trigram_costs_q8: Vec<u8>,
+    pub word_classes: Vec<u8>,
+    pub rules: Vec<ClassRule>,
+}
+
+pub fn empty_class_model() -> ClassModel {
+    ClassModel {
+        class_count: 0u64,
+        ending_count: 0u64,
+        class_names: [],
+        weight_bigram_q8: 0u8,
+        weight_trigram_q8: 0u8,
+        oov_mass_q8: 0u8,
+        unigram_costs_q8: [],
+        bigram_costs_q8: [],
+        trigram_costs_q8: [],
+        word_classes: [],
+        rules: [],
+    }
+}
+
 pub struct BkLmModel {
     pub flags: u16,
     pub meta: Vec<MetaEntry>,
@@ -93,6 +146,7 @@ pub struct BkLmModel {
     pub unigrams: Vec<UnigramEntry>,
     pub bigram_rows: BigramRows,
     pub trigram_rows: TrigramRows,
+    pub classes: ClassModel,
 }
 
 pub fn new_bigram_rows() -> BigramRows {
@@ -339,6 +393,71 @@ pub fn quantize_cost(count: u64, total: u64) -> u16 {
 
 pub fn cost_to_probability(cost_q16: u16) -> f64 {
     std.f64.exp2((0.0 - cost_q16.to_f64()) / COST_SCALE.to_f64())
+}
+
+/// Quantize a probability p in (0, 1] to a 16-bit log2 cost, Q10:
+/// `clip(round(-log2(p) * 1024), 0, 65535)`. Used by smoothed v3 generation.
+pub fn probability_cost_q16(p: f64) -> u16 {
+    if p <= 0.0 {
+        return 65535u16
+    }
+    if p >= 1.0 {
+        return 0u16
+    }
+    let raw = (0.0 - std.f64.log2(p)) * COST_SCALE.to_f64()
+    let rounded = std.f64.round(raw)
+    if rounded <= 0.0 {
+        return 0u16
+    }
+    if rounded >= MAX_COST_Q16.to_f64() {
+        return 65535u16
+    }
+    rounded.to_u16()
+}
+
+/// Quantize a backoff/interpolation weight in [0, 1] to q8 1..255.
+pub fn quantize_weight_q8(weight: f64) -> u8 {
+    if weight <= 0.0 {
+        return 1u8
+    }
+    if weight >= 1.0 {
+        return 255u8
+    }
+    let q = std.f64.round(weight * 255.0).to_u64()
+    if q == 0u64 {
+        1u8
+    } else if q >= 255u64 {
+        255u8
+    } else {
+        q.to_u8()
+    }
+}
+
+pub fn encode_class_cost_q8(p: f64) -> u8 {
+    encode_row_cost(probability_cost_q16(p))
+}
+
+pub fn decode_class_cost_probability(v: u8) -> f64 {
+    cost_to_probability(decode_row_cost(v))
+}
+
+/// Probability after unigram q8 log2-cost quantization (scale 128).
+pub fn quantized_unigram_probability(p: f64) -> f64 {
+    cost_to_probability(decode_unigram_cost(encode_unigram_cost(probability_cost_q16(p))))
+}
+
+/// Decode a row q8 cost back to cost_q16; used by v3 generation so baked
+/// interpolated costs match runtime exactly.
+pub fn quantize_row_cost_q16(p: f64) -> u16 {
+    decode_row_cost(encode_row_cost(probability_cost_q16(p)))
+}
+
+/// OOV mass quantization allows 0 (disabled) and otherwise q8 1..255.
+pub fn quantize_mass_q8(v: f64) -> u8 {
+    if v <= 0.0 {
+        return 0u8
+    }
+    quantize_weight_q8(v)
 }
 
 /// Quantize the backoff weight for a context: leftover mass with additive
@@ -794,6 +913,119 @@ pub fn encode_bytes_v2(m: BkLmModel) -> Vec<u8> {
     out.into_vec()
 }
 
+fn encode_class_section(m: BkLmModel) -> std.bytes.Bytes {
+    let c = m.classes
+    let s = std.bytes.Bytes.new()
+    push_varint(mut s, c.class_count)
+    push_varint(mut s, c.ending_count)
+    push_varint(mut s, c.class_names.len())
+    let ni: u64 = 0
+    while ni < c.class_names.len() {
+        let nb: [u8] = c.class_names[ni]
+        push_varint(mut s, nb.len())
+        s.push_bytes(nb)
+        ni += 1
+    }
+    s.push_byte(c.weight_bigram_q8)
+    s.push_byte(c.weight_trigram_q8)
+    s.push_byte(c.oov_mass_q8)
+    s.push_bytes(c.unigram_costs_q8.view_of())
+    s.push_bytes(c.bigram_costs_q8.view_of())
+    s.push_bytes(c.trigram_costs_q8.view_of())
+    let total_ids = m.words.len()
+    let packed = std.bytes.Bytes.new()
+    let acc: u64 = 0
+    let nbits: u64 = 0
+    let wi: u64 = 0
+    while wi < total_ids {
+        let v = if wi < c.word_classes.len() { c.word_classes[wi].to_u64() } else { 0u64 }
+        let pair = bit_append(mut packed, acc, nbits, v, 4u64)
+        acc = pair.0
+        nbits = pair.1
+        wi += 1
+    }
+    bit_finish(mut packed, acc, nbits)
+    s.push_bytes(packed.view_of())
+    push_varint(mut s, c.rules.len())
+    let ri: u64 = 0
+    while ri < c.rules.len() {
+        let r = c.rules[ri]
+        let sb: [u8] = r.suffix
+        s.push_byte(r.class_id)
+        s.push_byte(r.min_len.to_u8())
+        s.push_byte(sb.len().to_u8())
+        s.push_bytes(sb)
+        ri += 1
+    }
+    s
+}
+
+pub fn encode_bytes_v3(m: BkLmModel) -> Vec<u8> {
+    let meta = encode_meta_section(m)
+    let vocab = encode_vocab_section(m)
+    let unigrams = encode_unigram_section_v2(m)
+    let bigrams = encode_bigram_section_v2(m)
+    let trigrams = encode_trigram_section_v2(m)
+    let classes = encode_class_section(m)
+
+    let payload = std.bytes.Bytes.new()
+    payload.push_u32_le(SECTION_COUNT_V3.to_u32())
+    let dir_off: u64 = SECTION_DIR_BYTES_V3
+    let off1 = dir_off
+    let off2 = off1 + meta.len()
+    let off3 = off2 + vocab.len()
+    let off4 = off3 + unigrams.len()
+    let off5 = off4 + bigrams.len()
+    let off6 = off5 + trigrams.len()
+
+    payload.push_u16_le(SECTION_META)
+    payload.push_u16_le(0u16)
+    payload.push_u32_le(off1.to_u32())
+    payload.push_u32_le(meta.len().to_u32())
+    payload.push_u16_le(SECTION_VOCAB)
+    payload.push_u16_le(0u16)
+    payload.push_u32_le(off2.to_u32())
+    payload.push_u32_le(vocab.len().to_u32())
+    payload.push_u16_le(SECTION_UNIGRAM)
+    payload.push_u16_le(0u16)
+    payload.push_u32_le(off3.to_u32())
+    payload.push_u32_le(unigrams.len().to_u32())
+    payload.push_u16_le(SECTION_BIGRAM)
+    payload.push_u16_le(0u16)
+    payload.push_u32_le(off4.to_u32())
+    payload.push_u32_le(bigrams.len().to_u32())
+    payload.push_u16_le(SECTION_TRIGRAM)
+    payload.push_u16_le(0u16)
+    payload.push_u32_le(off5.to_u32())
+    payload.push_u32_le(trigrams.len().to_u32())
+    payload.push_u16_le(SECTION_CLASS)
+    payload.push_u16_le(0u16)
+    payload.push_u32_le(off6.to_u32())
+    payload.push_u32_le(classes.len().to_u32())
+
+    payload.push_bytes(meta.view_of())
+    payload.push_bytes(vocab.view_of())
+    payload.push_bytes(unigrams.view_of())
+    payload.push_bytes(bigrams.view_of())
+    payload.push_bytes(trigrams.view_of())
+    payload.push_bytes(classes.view_of())
+
+    let payload_bytes = payload.into_vec()
+    let payload_view: [u8] = payload_bytes.view_of()
+    let checksum = crc32(payload_view)
+    let out = std.bytes.Bytes.with_capacity(HEADER_LEN + payload_bytes.len())
+    out.push_byte(MAGIC_0)
+    out.push_byte(MAGIC_1)
+    out.push_byte(MAGIC_2)
+    out.push_byte(MAGIC_3)
+    out.push_u16_le(FORMAT_VERSION_V3)
+    out.push_u16_le(m.flags)
+    out.push_u32_le(payload_bytes.len().to_u32())
+    out.push_u32_le(checksum)
+    out.push_bytes(payload_view)
+    out.into_vec()
+}
+
 fn decode_entries_into(bytes: [u8], start: u64, count: u64, total_ids: u64, mut words: Vec<u32>, mut costs: Vec<u16>) -> Option<u64> {
     let prev_word: u64 = 0
     let ci: u64 = 0
@@ -926,15 +1158,172 @@ fn sum_packed_counts(bytes: [u8], start: u64, limit: u64, count: u64, bits: u64)
     .Some(total)
 }
 
-fn decode_after_crc(bytes: [u8], payload: [u8], flags: u16, version: u16) -> Option<BkLmModel> {
-    let dir_count = std.bytes.load_u32_le(payload, 0).to_u64()
-    if dir_count != SECTION_COUNT {
+fn decode_class_section(bytes: [u8], start: u64, end: u64, total_ids: u64) -> Option<ClassModel> {
+    if start > end || end > bytes.len() {
         return .None
     }
-    let sec_ends: Vec<u64> = Vec.with_capacity(SECTION_COUNT)
-    let expected_off: u64 = SECTION_DIR_BYTES
+    let mut_pos = start
+    let .Some(cc_pair) = read_varint(bytes, mut_pos) else { return .None }
+    let class_count = cc_pair.0
+    mut_pos = cc_pair.1
+    if class_count != CLASS_COUNT {
+        return .None
+    }
+    let .Some(ec_pair) = read_varint(bytes, mut_pos) else { return .None }
+    let ending_count = ec_pair.0
+    mut_pos = ec_pair.1
+    if ending_count != CLASS_ENDING_COUNT {
+        return .None
+    }
+    let .Some(nc_pair) = read_varint(bytes, mut_pos) else { return .None }
+    let name_count = nc_pair.0
+    mut_pos = nc_pair.1
+    if name_count != class_count {
+        return .None
+    }
+    let names: Vec<str> = Vec.with_capacity(name_count)
+    let ni: u64 = 0
+    while ni < name_count {
+        let .Some(nlp) = read_varint(bytes, mut_pos) else { return .None }
+        let nlen = nlp.0
+        mut_pos = nlp.1
+        if nlen == 0u64 || nlen > MAX_CLASS_NAME_BYTES {
+            return .None
+        }
+        let .Some(name) = utf8_at(bytes, mut_pos, nlen) else { return .None }
+        mut_pos += nlen
+        if mut_pos > end {
+            return .None
+        }
+        names.push(name)
+        ni += 1
+    }
+    if mut_pos + 3u64 > end {
+        return .None
+    }
+    let wb = bytes[mut_pos]
+    let wt = bytes[mut_pos + 1u64]
+    let om = bytes[mut_pos + 2u64]
+    mut_pos += 3u64
+    let uni_len = class_count
+    let bi_len = class_count * class_count
+    let tri_len = bi_len * class_count
+    if mut_pos + uni_len + bi_len + tri_len > end {
+        return .None
+    }
+    let uni: Vec<u8> = Vec.with_capacity(uni_len)
+    let ui: u64 = 0
+    while ui < uni_len {
+        uni.push(bytes[mut_pos + ui])
+        ui += 1
+    }
+    mut_pos += uni_len
+    let bi: Vec<u8> = Vec.with_capacity(bi_len)
+    let bii: u64 = 0
+    while bii < bi_len {
+        bi.push(bytes[mut_pos + bii])
+        bii += 1
+    }
+    mut_pos += bi_len
+    let tri: Vec<u8> = Vec.with_capacity(tri_len)
+    let tii: u64 = 0
+    while tii < tri_len {
+        tri.push(bytes[mut_pos + tii])
+        tii += 1
+    }
+    mut_pos += tri_len
+    let word_bits = total_ids * 4u64
+    let word_bytes = (word_bits + 7u64) / 8u64
+    if mut_pos + word_bytes > end {
+        return .None
+    }
+    let word_base = mut_pos
+    if !valid_bit_padding(bytes, word_base, end, word_bits) {
+        return .None
+    }
+    let word_classes: Vec<u8> = Vec.with_capacity(total_ids)
+    let wi: u64 = 0
+    while wi < total_ids {
+        let .Some(cv) = read_bits(bytes, word_base, word_base + word_bytes, wi * 4u64, 4u64) else { return .None }
+        if cv >= class_count {
+            return .None
+        }
+        word_classes.push(cv.to_u8())
+        wi += 1
+    }
+    mut_pos += word_bytes
+    let .Some(rc_pair) = read_varint(bytes, mut_pos) else { return .None }
+    let rule_count = rc_pair.0
+    mut_pos = rc_pair.1
+    if rule_count > MAX_CLASS_RULES {
+        return .None
+    }
+    let rules: Vec<ClassRule> = Vec.with_capacity(rule_count)
+    let prev_suffix = ""
+    let prev_len: u64 = 0
+    let ri: u64 = 0
+    while ri < rule_count {
+        if mut_pos + 3u64 > end {
+            return .None
+        }
+        let class_id = bytes[mut_pos]
+        let min_len = bytes[mut_pos + 1u64].to_u64()
+        let suffix_len = bytes[mut_pos + 2u64].to_u64()
+        mut_pos += 3u64
+        if class_id.to_u64() >= class_count || min_len == 0u64 || min_len > MAX_CLASS_MIN_LEN {
+            return .None
+        }
+        if suffix_len == 0u64 || suffix_len > MAX_CLASS_SUFFIX_BYTES || mut_pos + suffix_len > end {
+            return .None
+        }
+        let .Some(suffix) = utf8_at(bytes, mut_pos, suffix_len) else { return .None }
+        mut_pos += suffix_len
+        if ri > 0u64 {
+            if prev_len < suffix_len {
+                return .None
+            }
+            if prev_len == suffix_len {
+                match std.text.cmp(prev_suffix, suffix) {
+                    .Less => {}
+                    _ => return .None,
+                }
+            }
+        }
+        rules.push(ClassRule { suffix: suffix.clone(), class_id: class_id, min_len: min_len })
+        prev_suffix = suffix.clone()
+        prev_len = suffix_len
+        ri += 1
+    }
+    if mut_pos != end {
+        return .None
+    }
+    .Some(ClassModel {
+        class_count: class_count,
+        ending_count: ending_count,
+        class_names: names,
+        weight_bigram_q8: wb,
+        weight_trigram_q8: wt,
+        oov_mass_q8: om,
+        unigram_costs_q8: uni,
+        bigram_costs_q8: bi,
+        trigram_costs_q8: tri,
+        word_classes: word_classes,
+        rules: rules,
+    })
+}
+
+fn decode_after_crc(bytes: [u8], payload: [u8], flags: u16, version: u16) -> Option<BkLmModel> {
+    let is_v3 = version == FORMAT_VERSION_V3
+    let sec_count = if is_v3 { SECTION_COUNT_V3 } else { SECTION_COUNT }
+    let dir_bytes = if is_v3 { SECTION_DIR_BYTES_V3 } else { SECTION_DIR_BYTES }
+    let dir_count = std.bytes.load_u32_le(payload, 0).to_u64()
+    if dir_count != sec_count {
+        return .None
+    }
+    let sec_ends: Vec<u64> = Vec.with_capacity(sec_count)
+    let expected_off: u64 = dir_bytes
     let si: u64 = 0
-    while si < SECTION_COUNT {
+    while si < sec_count {
         let base = 4 + si * SECTION_ENTRY_BYTES
         let id = std.bytes.load_u16_le(payload, base).to_u64()
         let reserved = std.bytes.load_u16_le(payload, base + 2)
@@ -953,7 +1342,7 @@ fn decode_after_crc(bytes: [u8], payload: [u8], flags: u16, version: u16) -> Opt
     if expected_off != payload.len() {
         return .None
     }
-    let pos: u64 = HEADER_LEN + SECTION_DIR_BYTES
+    let pos: u64 = HEADER_LEN + dir_bytes
 
     let .Some(mc_pair) = read_varint(bytes, pos) else { return .None }
     let meta_count = mc_pair.0
@@ -1288,6 +1677,7 @@ fn decode_after_crc(bytes: [u8], payload: [u8], flags: u16, version: u16) -> Opt
             words: t_words,
             costs: t_costs,
         },
+        classes: empty_class_model(),
     })
     }
 
@@ -1512,8 +1902,34 @@ fn decode_after_crc(bytes: [u8], payload: [u8], flags: u16, version: u16) -> Opt
         prev_w2 = w2
         ti += 1
     }
-    if pos != trigram_end || pos != bytes.len() {
+    if pos != trigram_end || pos != sec_ends[4] {
         return .None
+    }
+    let classes = if is_v3 {
+        let .Some(cm) = decode_class_section(bytes, pos, sec_ends[5], total_ids) else { return .None }
+        cm
+    } else {
+        if pos != bytes.len() {
+            return .None
+        }
+        empty_class_model()
+    }
+    if is_v3 {
+        if meta_value_fields_ok(meta.view_of(), "format", "BKLM3") == false {
+            return .None
+        }
+        if meta_value_fields_ok(meta.view_of(), "quantization", QUANTIZATION_V3) == false {
+            return .None
+        }
+        if meta_value_fields_ok(meta.view_of(), "smoothing", SMOOTHING_POLICY_V3) == false {
+            return .None
+        }
+        if meta_value_fields_ok(meta.view_of(), "class_policy", CLASS_POLICY_V3) == false {
+            return .None
+        }
+        if classes.weight_bigram_q8 == 0u8 || classes.weight_trigram_q8 == 0u8 {
+            return .None
+        }
     }
     return .Some(BkLmModel {
         flags: flags,
@@ -1533,7 +1949,19 @@ fn decode_after_crc(bytes: [u8], payload: [u8], flags: u16, version: u16) -> Opt
             words: t_words2,
             costs: t_costs2,
         },
+        classes: classes,
     })
+}
+
+fn meta_value_fields_ok(meta: [MetaEntry], key: str, expected: str) -> bool {
+    let i: u64 = 0
+    while i < meta.len() {
+        if meta[i].key == key {
+            return meta[i].value == expected
+        }
+        i += 1
+    }
+    false
 }
 
 pub fn decode_bytes(data: Vec<u8>) -> Option<BkLmModel> {
@@ -1545,7 +1973,7 @@ pub fn decode_bytes(data: Vec<u8>) -> Option<BkLmModel> {
         return .None
     }
     let version = std.bytes.load_u16_le(bytes, 4)
-    if version != FORMAT_VERSION && version != FORMAT_VERSION_V2 {
+    if version != FORMAT_VERSION && version != FORMAT_VERSION_V2 && version != FORMAT_VERSION_V3 {
         return .None
     }
     let flags = std.bytes.load_u16_le(bytes, 6)
@@ -1557,7 +1985,8 @@ pub fn decode_bytes(data: Vec<u8>) -> Option<BkLmModel> {
     if payload_len != bytes.len() - HEADER_LEN {
         return .None
     }
-    if payload_len > MAX_MODEL_BYTES || payload_len < SECTION_DIR_BYTES {
+    let min_payload = if version == FORMAT_VERSION_V3 { SECTION_DIR_BYTES_V3 } else { SECTION_DIR_BYTES }
+    if payload_len > MAX_MODEL_BYTES || payload_len < min_payload {
         return .None
     }
     let payload = bytes[HEADER_LEN..bytes.len()]

@@ -148,7 +148,7 @@ fn eval_q6_usage() -> str {
     s.push("with the context model off and on.\n\n")
     s.push("Options:\n")
     s.push("  --lang ru|en           language of the model\n")
-    s.push("  --model PATH           BKLM v1 model path (default data/public/q6/q6_<lang>.bin)\n")
+    s.push("  --model PATH           BKLM v1/v2/v3 model path (default data/public/q6/q6_<lang>.bin)\n")
     s.push("  --corpus FILE          evaluate UTF-8 held-out text, one sentence per line\n")
     s.push("  --probes               run authored probes (default when --corpus is absent)\n")
     s.push("  --data-dir DIR         public data directory for keyboard probes (default data/public)\n")

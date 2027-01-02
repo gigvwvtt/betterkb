@@ -51,6 +51,7 @@ fn rt_tiny_model() -> BkLmModel {
         unigrams: unigrams,
         bigram_rows: bigram_rows,
         trigram_rows: trigram_rows,
+        classes: empty_class_model(),
     }
 }
 
@@ -76,6 +77,86 @@ fn rt_empty_model() -> BkLmModel {
         unigrams: unigrams,
         bigram_rows: new_bigram_rows(),
         trigram_rows: new_trigram_rows(),
+        classes: empty_class_model(),
+    }
+}
+
+fn rt_v3_byte_vec(n: u64, v: u8) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(n)
+    let i: u64 = 0
+    while i < n {
+        out.push(v)
+        i += 1
+    }
+    out
+}
+
+fn rt_v3_model() -> BkLmModel {
+    let meta: Vec<MetaEntry> = []
+    meta.push(MetaEntry { key: "class_policy", value: CLASS_POLICY_V3 })
+    meta.push(MetaEntry { key: "format", value: "BKLM3" })
+    meta.push(MetaEntry { key: "lang", value: "en" })
+    meta.push(MetaEntry { key: "quantization", value: QUANTIZATION_V3 })
+    meta.push(MetaEntry { key: "smoothing", value: SMOOTHING_POLICY_V3 })
+    let words: Vec<str> = ["<s>", "</s>", "<unk>", "a", "b", "c"]
+    let unigrams: Vec<UnigramEntry> = [
+        UnigramEntry { cost_q16: 1024u16, backoff_q8: 255u8, flags: 0u8 },
+        UnigramEntry { cost_q16: 1024u16, backoff_q8: 255u8, flags: 0u8 },
+        UnigramEntry { cost_q16: 1024u16, backoff_q8: 255u8, flags: 0u8 },
+        UnigramEntry { cost_q16: 1024u16, backoff_q8: 128u8, flags: 0u8 },
+        UnigramEntry { cost_q16: 1024u16, backoff_q8: 64u8, flags: 0u8 },
+        UnigramEntry { cost_q16: 2048u16, backoff_q8: 255u8, flags: 0u8 },
+    ]
+    let bigram_rows = BigramRows {
+        contexts: [3u32],
+        offsets: [0u32, 1u32],
+        words: [4u32],
+        costs: [512u16],
+    }
+    let trigram_rows = TrigramRows {
+        contexts: [3u64],
+        backoffs: [128u8],
+        offsets: [0u32, 1u32],
+        words: [4u32],
+        costs: [256u16],
+    }
+    let uni = rt_v3_byte_vec(CLASS_COUNT, 128u8)
+    uni[0] = 32u8
+    uni[2] = 16u8
+    let bi = rt_v3_byte_vec(CLASS_COUNT * CLASS_COUNT, 128u8)
+    bi[1u64 * CLASS_COUNT + 2u64] = 16u8
+    bi[1u64 * CLASS_COUNT + 0u64] = 16u8
+    bi[2u64 * CLASS_COUNT + 0u64] = 16u8
+    let tri = rt_v3_byte_vec(CLASS_COUNT * CLASS_COUNT * CLASS_COUNT, 128u8)
+    tri[(15u64 * CLASS_COUNT + 1u64) * CLASS_COUNT + 2u64] = 16u8
+    tri[(15u64 * CLASS_COUNT + 1u64) * CLASS_COUNT + 0u64] = 16u8
+    tri[(15u64 * CLASS_COUNT + 2u64) * CLASS_COUNT + 0u64] = 16u8
+    tri[(2u64 * CLASS_COUNT + 1u64) * CLASS_COUNT + 0u64] = 16u8
+    let word_classes: Vec<u8> = [15u8, 15u8, 15u8, 1u8, 2u8, 0u8]
+    let rules: Vec<ClassRule> = [
+        ClassRule { suffix: "ing", class_id: 2u8, min_len: 4u64 },
+    ]
+    let classes = ClassModel {
+        class_count: CLASS_COUNT,
+        ending_count: CLASS_ENDING_COUNT,
+        class_names: class_names_for("en"),
+        weight_bigram_q8: 128u8,
+        weight_trigram_q8: 128u8,
+        oov_mass_q8: 128u8,
+        unigram_costs_q8: uni,
+        bigram_costs_q8: bi,
+        trigram_costs_q8: tri,
+        word_classes: word_classes,
+        rules: rules,
+    }
+    BkLmModel {
+        flags: FLAGS_V1,
+        meta: meta,
+        words: words,
+        unigrams: unigrams,
+        bigram_rows: bigram_rows,
+        trigram_rows: trigram_rows,
+        classes: classes,
     }
 }
 
@@ -434,7 +515,7 @@ test "q6 runtime memory report covers retained source image and compact indexes"
     assert m.metadata_bytes > 0
     assert m.top_unigram_bytes > 0
     assert m.total_bytes == m.source_bytes + m.vocabulary_bytes + m.unigram_bytes
-        + m.bigram_bytes + m.trigram_bytes + m.metadata_bytes + m.top_unigram_bytes
+        + m.bigram_bytes + m.trigram_bytes + m.metadata_bytes + m.class_bytes + m.top_unigram_bytes
 }
 
 test "generator rss guard classifies limits before passes" {
@@ -455,6 +536,17 @@ test "generator rss guard classifies limits before passes" {
             std.sys.IoError { .. } => false,
         }
         assert failed == should_fail
+        let cfg3 = rt_config("en")
+        cfg3.format_version = 3u64
+        cfg3.max_rss_mb = cfg.max_rss_mb
+        let failed3 = try {
+            let _ = generate_file("/in.txt", "/guarded-v3.bin", cfg3)?
+            false
+        } catch {
+            std.Malformed { .. } => true,
+            std.sys.IoError { .. } => false,
+        }
+        assert failed3 == should_fail
     }
 }
 
@@ -498,7 +590,26 @@ priv fn rt_ref_valid_id(m: BkLmModel, id: u32) -> bool {
     i < m.words.len() && i < m.unigrams.len()
 }
 
+priv fn rt_ref_class_id(m: BkLmModel, id: u32) -> u8 {
+    let i = id.to_u64()
+    if i < m.classes.word_classes.len() {
+        m.classes.word_classes[i]
+    } else {
+        CLASS_SPECIAL
+    }
+}
+
+priv fn rt_ref_class_ready(m: BkLmModel) -> bool {
+    m.classes.class_count == CLASS_COUNT
+        && m.classes.unigram_costs_q8.len() == CLASS_COUNT
+        && m.classes.bigram_costs_q8.len() == CLASS_COUNT * CLASS_COUNT
+        && m.classes.trigram_costs_q8.len() == CLASS_COUNT * CLASS_COUNT * CLASS_COUNT
+        && m.classes.weight_bigram_q8 > 0u8
+        && m.classes.weight_trigram_q8 > 0u8
+}
+
 priv fn rt_ref_score_ids(m: BkLmModel, prev2: Option<u32>, prev1: Option<u32>, candidate: Option<u32>) -> ScoreComponents {
+    let class_ready = rt_ref_class_ready(m)
     let known = match candidate {
         .Some(id) => rt_ref_valid_id(m, id),
         .None => false,
@@ -517,17 +628,53 @@ priv fn rt_ref_score_ids(m: BkLmModel, prev2: Option<u32>, prev1: Option<u32>, c
         0.0
     }
     let cand_flags: u8 = if known { m.unigrams[cand_id.to_u64()].flags } else { 0u8 }
+    let cand_class: u8 = if class_ready {
+        if known { rt_ref_class_id(m, cand_id) } else { 0u8 }
+    } else {
+        CLASS_SPECIAL
+    }
+    let within: f64 = if class_ready && known {
+        let pc = decode_class_cost_probability(m.classes.unigram_costs_q8[cand_class.to_u64()])
+        if pc <= 0.0 {
+            0.0
+        } else {
+            let r = p1 / pc
+            if r > 1.0 { 1.0 } else if r < 0.0 { 0.0 } else { r }
+        }
+    } else if class_ready {
+        0.0
+    } else {
+        1.0
+    }
+    let mu2 = if class_ready { m.classes.weight_bigram_q8.to_f64() / 255.0 } else { 0.0 }
+    let mu3 = if class_ready { m.classes.weight_trigram_q8.to_f64() / 255.0 } else { 0.0 }
     let ctx1 = match prev1 {
         .Some(id) => if rt_ref_valid_id(m, id) { id } else if rt_ref_valid_id(m, UNK_ID) { UNK_ID } else if rt_ref_valid_id(m, BOS_ID) { BOS_ID } else { 0u32 },
         .None => if rt_ref_valid_id(m, BOS_ID) { BOS_ID } else { 0u32 },
     }
     let bo1 = if rt_ref_valid_id(m, ctx1) { m.unigrams[ctx1.to_u64()].backoff_q8 } else { 255u8 }
-    let brow = rt_ref_find_bigram_row(m, ctx1)
-    let mut_bigram_row = brow >= 0
+    let c_prev1: u8 = if class_ready { rt_ref_class_id(m, ctx1) } else { CLASS_SPECIAL }
+    let pcls2: f64 = if class_ready {
+        let idx = c_prev1.to_u64() * CLASS_COUNT + cand_class.to_u64()
+        decode_class_cost_probability(m.classes.bigram_costs_q8[idx])
+    } else {
+        0.0
+    }
+    let b2lower = if class_ready && known {
+        mu2 * pcls2 * within + (1.0 - mu2) * p1
+    } else {
+        p1
+    }
+    let mut_bigram_row = false
     let mut_bigram_direct = false
     let mut_bigram_backoff = 255u8
     let mut_p2 = p1
     let mut_bigram_layer = if p1 > 0.0 { LAYER_UNIGRAM } else { LAYER_NONE }
+    let mut_class_applied = false
+    let mut_class_backoff: f64 = 0.0
+    let mut_class_within: f64 = if class_ready && known { within } else { 0.0 }
+    let brow = rt_ref_find_bigram_row(m, ctx1)
+    mut_bigram_row = brow >= 0
     if mut_bigram_row && known {
         let ri = brow.to_u64()
         let ci = m.bigram_rows.find_entry(ri, cand_id)
@@ -539,41 +686,78 @@ priv fn rt_ref_score_ids(m: BkLmModel, prev2: Option<u32>, prev1: Option<u32>, c
         }
     }
     if !mut_bigram_direct {
-        let weight = bo1.to_f64() / 255.0
-        mut_p2 = p1 * weight
-        mut_bigram_backoff = bo1
+        if class_ready && known {
+            if mut_bigram_row {
+                let weight = bo1.to_f64() / 255.0
+                mut_p2 = weight * b2lower
+                mut_bigram_backoff = bo1
+            } else {
+                mut_p2 = b2lower
+                mut_bigram_backoff = 255u8
+            }
+            mut_class_applied = true
+            mut_class_backoff = pcls2
+        } else if class_ready {
+            mut_p2 = 0.0
+            mut_bigram_backoff = bo1
+        } else {
+            let weight = bo1.to_f64() / 255.0
+            mut_p2 = p1 * weight
+            mut_bigram_backoff = bo1
+        }
     }
     let has_tri = prev1 is .Some(_)
     let mut_trigram_row = false
     let mut_trigram_direct = false
     let mut_trigram_backoff = 255u8
     let mut_p3 = mut_p2
+    let mut_c_prev2: u8 = CLASS_SPECIAL
     if has_tri {
         let a = match prev2 {
             .Some(id) => if rt_ref_valid_id(m, id) { id } else if rt_ref_valid_id(m, UNK_ID) { UNK_ID } else if rt_ref_valid_id(m, BOS_ID) { BOS_ID } else { 0u32 },
             .None => if rt_ref_valid_id(m, BOS_ID) { BOS_ID } else { 0u32 },
         }
         let b = ctx1
+        if class_ready {
+            mut_c_prev2 = rt_ref_class_id(m, a)
+        }
         let key = (a.to_u64() << 32) | b.to_u64()
         let trow = rt_ref_find_trigram_row(m, key)
         mut_trigram_row = trow >= 0
-        if mut_trigram_row && known {
+        if mut_trigram_row {
             let ri = trow.to_u64()
-            let ci = m.trigram_rows.find_entry(ri, cand_id)
-            if ci >= 0 {
-                mut_trigram_direct = true
-                mut_trigram_backoff = 255u8
-                mut_p3 = cost_to_probability(m.trigram_rows.costs[ci.to_u64()])
+            if known {
+                let ci = m.trigram_rows.find_entry(ri, cand_id)
+                if ci >= 0 {
+                    mut_trigram_direct = true
+                    mut_trigram_backoff = 255u8
+                    mut_p3 = cost_to_probability(m.trigram_rows.costs[ci.to_u64()])
+                } else {
+                    let bo2 = m.trigram_rows.backoffs[ri]
+                    mut_trigram_backoff = bo2
+                    let weight = bo2.to_f64() / 255.0
+                    if class_ready {
+                        let pcls3 = decode_class_cost_probability(m.classes.trigram_costs_q8[(mut_c_prev2.to_u64() * CLASS_COUNT + c_prev1.to_u64()) * CLASS_COUNT + cand_class.to_u64()])
+                        let b3lower = mu3 * pcls3 * within + (1.0 - mu3) * mut_p2
+                        mut_p3 = weight * b3lower
+                        mut_class_applied = true
+                        mut_class_backoff = pcls3
+                    } else {
+                        mut_p3 = mut_p2 * weight
+                    }
+                }
             } else {
                 let bo2 = m.trigram_rows.backoffs[ri]
                 mut_trigram_backoff = bo2
                 mut_p3 = mut_p2 * (bo2.to_f64() / 255.0)
             }
-        } else if mut_trigram_row {
-            let ri = trow.to_u64()
-            let bo2 = m.trigram_rows.backoffs[ri]
-            mut_trigram_backoff = bo2
-            mut_p3 = mut_p2 * (bo2.to_f64() / 255.0)
+        } else if class_ready && known {
+            let pcls3 = decode_class_cost_probability(m.classes.trigram_costs_q8[(mut_c_prev2.to_u64() * CLASS_COUNT + c_prev1.to_u64()) * CLASS_COUNT + cand_class.to_u64()])
+            let b3lower = mu3 * pcls3 * within + (1.0 - mu3) * mut_p2
+            mut_p3 = b3lower
+            mut_trigram_backoff = 255u8
+            mut_class_applied = true
+            mut_class_backoff = pcls3
         }
     }
     let probability = if has_tri { mut_p3 } else { mut_p2 }
@@ -600,6 +784,11 @@ priv fn rt_ref_score_ids(m: BkLmModel, prev2: Option<u32>, prev1: Option<u32>, c
         bigram_direct: mut_bigram_direct,
         trigram_backoff_q8: mut_trigram_backoff,
         bigram_backoff_q8: mut_bigram_backoff,
+        candidate_class: if class_ready { cand_class } else { 255u8 },
+        class_applied: mut_class_applied,
+        class_backoff: mut_class_backoff,
+        class_within: mut_class_within,
+        oov_prior: false,
     }
 }
 
@@ -761,8 +950,14 @@ priv fn rt_suggest_equal(a: [Suggestion], b: [Suggestion]) -> bool {
     true
 }
 
-priv fn rt_parity_model(m: BkLmModel, use_v2: bool) -> bool {
-    let bytes = if use_v2 { encode_bytes_v2(m) } else { encode_bytes(m) }
+priv fn rt_parity_model(m: BkLmModel, version: u64) -> bool {
+    let bytes = if version == 3u64 {
+        encode_bytes_v3(m)
+    } else if version == 2u64 {
+        encode_bytes_v2(m)
+    } else {
+        encode_bytes(m)
+    }
     let full = match decode_bytes(bytes.clone()) {
         .Some(v) => v,
         .None => return false,
@@ -819,11 +1014,12 @@ priv fn rt_parity_model(m: BkLmModel, use_v2: bool) -> bool {
     true
 }
 
-test "q6 compact runtime v1 v2 score and suggestion parity against full decoder" {
-    assert rt_parity_model(rt_tiny_model(), false)
-    assert rt_parity_model(rt_tiny_model(), true)
-    assert rt_parity_model(rt_empty_model(), false)
-    assert rt_parity_model(rt_empty_model(), true)
+test "q6 compact runtime v1 v2 v3 score and suggestion parity against full decoder" {
+    assert rt_parity_model(rt_tiny_model(), 1u64)
+    assert rt_parity_model(rt_tiny_model(), 2u64)
+    assert rt_parity_model(rt_empty_model(), 1u64)
+    assert rt_parity_model(rt_empty_model(), 2u64)
+    assert rt_parity_model(rt_v3_model(), 3u64)
 }
 
 priv fn rt_public_parity(move bytes: Vec<u8>, lang: str) -> bool {
@@ -928,7 +1124,7 @@ priv fn rt_public_parity(move bytes: Vec<u8>, lang: str) -> bool {
     rt_suggest_equal(a_text.view_of(), b_text.view_of())
 }
 
-test "public q6 v1 and v2 compact runtime matches full decoder" {
+test "public q6 v1 v2 v3 compact runtime matches full decoder" {
     provide { std.sys.Host } {
         let ru_bytes = std.sys.Fs.read("data/public/q6/q6_ru.bin")?
         assert rt_public_parity(move ru_bytes, "ru")
@@ -1038,6 +1234,7 @@ test "q6 compact runtime falls back to u32 ids above 65535 total ids" {
         unigrams: unigrams,
         bigram_rows: new_bigram_rows(),
         trigram_rows: new_trigram_rows(),
+        classes: empty_class_model(),
     }
     let bytes = encode_bytes_v2(wide)
     let outcome = load_bytes_checked(move bytes, "en")
@@ -1087,6 +1284,7 @@ test "q6 runtime retains bounded top unigram cache and candidate union" {
         unigrams: unigrams,
         bigram_rows: new_bigram_rows(),
         trigram_rows: new_trigram_rows(),
+        classes: empty_class_model(),
     }
     let outcome = load_bytes_checked(encode_bytes(model), "en")
     assert outcome.status == .Loaded
@@ -1101,4 +1299,115 @@ test "q6 runtime retains bounded top unigram cache and candidate union" {
     assert union.len() == 64u64
     assert rm.word_at_id(union[0]) == rt_base26_word(0u64)
     assert rm.memory_bytes().top_unigram_bytes < 16384u64
+}
+
+test "q6 runtime v3 smoothing class backoff and OOV prior exact" {
+    let bytes = encode_bytes_v3(rt_v3_model())
+    let outcome = load_bytes_checked(move bytes, "en")
+    assert outcome.status == .Loaded
+    let rm = match outcome.model {
+        .Some(v) => v,
+        .None => { assert false; return }
+    }
+    let mu2 = 128.0 / 255.0
+    let mu3 = 128.0 / 255.0
+    let p_c = cost_to_probability(2048u16)
+    let class0 = decode_class_cost_probability(32u8)
+    let pcls = decode_class_cost_probability(16u8)
+    let within_c = p_c / class0
+    let b2lower_c = mu2 * pcls * within_c + (1.0 - mu2) * p_c
+    let p2_miss = (128.0 / 255.0) * b2lower_c
+    let b3lower_miss = mu3 * pcls * within_c + (1.0 - mu3) * p2_miss
+    let p3_miss = (128.0 / 255.0) * b3lower_miss
+
+    let direct = rm.score_candidate(.None, .Some("a"), "b")
+    assert direct.candidate_known
+    assert direct.trigram_direct && direct.source == LAYER_TRIGRAM
+    assert direct.p_bigram > 0.707106 && direct.p_bigram < 0.707107
+    assert direct.p_trigram > 0.840896 && direct.p_trigram < 0.840897
+    assert direct.cost_q16 == 256u16
+    assert direct.cost_q16 == 256u16
+
+    let miss = rm.score_candidate(.None, .Some("a"), "c")
+    assert !miss.trigram_direct && miss.trigram_row && miss.bigram_row
+    assert miss.p_bigram > p2_miss - 1e-9 && miss.p_bigram < p2_miss + 1e-9
+    assert miss.p_trigram > p3_miss - 1e-9 && miss.p_trigram < p3_miss + 1e-9
+    assert miss.class_applied
+    assert miss.class_backoff > pcls - 1e-9 && miss.class_backoff < pcls + 1e-9
+    assert miss.class_within > within_c - 1e-9 && miss.class_within < within_c + 1e-9
+    assert miss.candidate_class == 0u8
+
+    let no_tri_row = rm.score_candidate(.Some("b"), .Some("a"), "c")
+    assert !no_tri_row.trigram_row
+    let b3lower_absent = mu3 * pcls * within_c + (1.0 - mu3) * p2_miss
+    assert no_tri_row.p_bigram > p2_miss - 1e-9 && no_tri_row.p_bigram < p2_miss + 1e-9
+    assert no_tri_row.p_trigram > b3lower_absent - 1e-9 && no_tri_row.p_trigram < b3lower_absent + 1e-9
+    assert no_tri_row.trigram_backoff_q8 == 255u8
+
+    let no_bi_row = score_ids(rm.model, .None, .Some(4u32), .Some(5u32))
+    assert no_bi_row.candidate_known && !no_bi_row.bigram_row
+    assert no_bi_row.p_bigram > b2lower_c - 1e-9 && no_bi_row.p_bigram < b2lower_c + 1e-9
+
+    let oov = rm.score_candidate(.None, .Some("a"), "testing")
+    assert !oov.candidate_known && oov.oov_prior && oov.class_applied
+    assert oov.candidate_class == 2u8
+    assert oov.source == LAYER_NONE
+    assert oov.p_unigram == 0.0 && oov.p_bigram == 0.0 && oov.p_trigram == 0.0
+    assert oov.probability > 0.001999 && oov.probability < 0.002001
+    assert oov.class_backoff > 0.499999 && oov.class_backoff < 0.500001
+
+    let oov_fallback = rm.score_candidate(.None, .Some("a"), "zzz")
+    assert oov_fallback.oov_prior && oov_fallback.candidate_class == 0u8
+    assert oov_fallback.probability > 0.001999 && oov_fallback.probability < 0.002001
+
+    // Production scoring passes the canonical key explicitly.
+    let oov_canonical = rm.score_canonical(.None, .Some(3u32), "testing")
+    assert oov_canonical.oov_prior && oov_canonical.candidate_known == false
+    assert oov_canonical.probability > 0.001999 && oov_canonical.probability < 0.002001
+    assert oov_canonical.candidate_class == 2u8
+
+    let unknown_no_key = score_ids(rm.model, .None, .Some(3u32), .None)
+    assert !unknown_no_key.candidate_known && !unknown_no_key.oov_prior
+    assert unknown_no_key.probability == 0.0
+
+    assert compact_class_word_id_class(rm.model, 4u64) == 2u8
+    assert compact_class_unigram_probability(rm.model, 2u64) > 0.499999
+    assert compact_class_bigram_probability(rm.model, 1u64, 2u64) > 0.499999
+    assert compact_class_trigram_probability(rm.model, 15u64, 1u64, 2u64) > 0.499999
+    let menc = rm.memory_bytes()
+    assert menc.class_bytes > 0u64
+}
+
+test "q6 compact loader rejects v3 corruption truncation and trailing bytes" {
+    let v3 = encode_bytes_v3(rt_v3_model())
+    let raw0: [u8] = v3.view_of()
+    let class_off = std.bytes.load_u32_le(raw0, HEADER_LEN + 4u64 + 5u64 * SECTION_ENTRY_BYTES + 4u64).to_u64()
+    let class_start = HEADER_LEN + class_off
+    assert class_start < v3.len()
+    let bad_class = v3.clone()
+    bad_class[class_start] = 15u8
+    let view = bad_class.view_of()
+    bad_class.put_u32_le(12u64, crc32(view[HEADER_LEN..]))
+    assert decode_bytes(bad_class.clone()) is .None
+    assert load_bytes_checked(move bad_class, "en").status == .Malformed
+
+    let bad_ver = v3.clone()
+    bad_ver[4] = 4u8
+    assert load_bytes_checked(move bad_ver, "en").status == .Unsupported
+
+    let trailing = v3.clone()
+    trailing.push(0u8)
+    let new_len = trailing.len().to_u32()
+    trailing.put_u32_le(8u64, new_len - 16u32)
+    let tview = trailing.view_of()
+    trailing.put_u32_le(12u64, crc32(tview[HEADER_LEN..]))
+    assert decode_bytes(trailing.clone()) is .None
+    assert load_bytes_checked(move trailing, "en").status == .Malformed
+
+    let cut: u64 = 0
+    while cut < v3.len() {
+        let out = load_bytes_checked(v3.slice(0, cut), "en")
+        assert out.status != .Loaded
+        cut += 1
+    }
 }

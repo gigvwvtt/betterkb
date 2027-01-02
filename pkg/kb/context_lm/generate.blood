@@ -13,8 +13,11 @@ pub const INVALID_ID: u64 = 0xFFFFFFFFFFFFFFFFu64
 pub const LINE_BUFFER_CAP: u64 = 64 * 1024
 pub const MAX_LINE_BYTES: u64 = 1024 * 1024
 
-pub const REQUIRED_META_KEYS: [str; 36] = [
+pub const REQUIRED_META_KEYS: [str; 47] = [
     "format", "lang", "tokenizer", "normalizer", "quantization",
+    "smoothing", "class_policy", "class_rules", "class_rule_count",
+    "class_weight_bigram_q8", "class_weight_trigram_q8", "class_oov_mass_q8",
+    "discount_bigram_q16", "discount_trigram_q16", "class_count", "class_endings",
     "bos_token", "eos_token", "unk_token", "context_policy",
     "yo_policy", "flags_policy",
     "vocab_limit", "vocab_count", "top_k_bigram", "top_k_trigram",
@@ -26,6 +29,19 @@ pub const REQUIRED_META_KEYS: [str; 36] = [
     "max_vocab_candidates", "max_bigram_entries", "max_trigram_entries",
     "max_bytes", "prune_policy",
 ]
+
+pub const DEFAULT_DISCOUNT_BIGRAM: f64 = 0.0
+pub const DEFAULT_DISCOUNT_TRIGRAM: f64 = 0.0
+pub const DEFAULT_CLASS_WEIGHT_BIGRAM: f64 = 0.35
+pub const DEFAULT_CLASS_WEIGHT_TRIGRAM: f64 = 0.45
+pub const DEFAULT_CLASS_OOV_MASS: f64 = 0.02
+pub const DEFAULT_CLASS_RULES_DIR: str = ""
+pub const KN_UNIGRAM_FLOOR: f64 = 0.02
+pub const CLASS_UNI_FLOOR: f64 = 0.0005
+pub const CLASS_BETA_BIGRAM: f64 = 8.0
+pub const CLASS_BETA_TRIGRAM: f64 = 8.0
+pub const MIN_KN_DISCOUNT: f64 = 0.1
+pub const MAX_KN_DISCOUNT: f64 = 0.9
 
 pub struct GenerateConfig {
     pub lang: str,
@@ -44,6 +60,12 @@ pub struct GenerateConfig {
     pub max_trigram_entries: u64,
     pub max_bytes: u64,
     pub max_rss_mb: u64,
+    pub discount_bigram: f64,
+    pub discount_trigram: f64,
+    pub class_weight_bigram: f64,
+    pub class_weight_trigram: f64,
+    pub class_oov_mass: f64,
+    pub class_rules_dir: str,
     pub user_meta: Vec<(str, str)>,
 }
 
@@ -66,6 +88,14 @@ pub struct GenerateSummary {
     pub bigram_cap: u64,
     pub trigram_cap: u64,
     pub peak_rss_bytes: u64,
+    pub class_rule_count: u64,
+    pub class_count: u64,
+    pub class_ending_count: u64,
+    pub discount_bigram_q16: u64,
+    pub discount_trigram_q16: u64,
+    pub class_weight_bigram_q8: u64,
+    pub class_weight_trigram_q8: u64,
+    pub class_oov_mass_q8: u64,
 }
 
 pub fn default_config(lang: str) -> GenerateConfig {
@@ -86,6 +116,12 @@ pub fn default_config(lang: str) -> GenerateConfig {
         max_trigram_entries: 0,
         max_bytes: 0,
         max_rss_mb: 0,
+        discount_bigram: DEFAULT_DISCOUNT_BIGRAM,
+        discount_trigram: DEFAULT_DISCOUNT_TRIGRAM,
+        class_weight_bigram: DEFAULT_CLASS_WEIGHT_BIGRAM,
+        class_weight_trigram: DEFAULT_CLASS_WEIGHT_TRIGRAM,
+        class_oov_mass: DEFAULT_CLASS_OOV_MASS,
+        class_rules_dir: DEFAULT_CLASS_RULES_DIR,
         user_meta: [],
     }
 }
@@ -122,8 +158,26 @@ pub fn validate_config(cfg: GenerateConfig) -> Option<str> {
     if cfg.lang != "ru" && cfg.lang != "en" {
         return .Some("--lang must be ru or en")
     }
-    if cfg.format_version != 1u64 && cfg.format_version != 2u64 {
-        return .Some("--format-version must be 1 or 2")
+    if cfg.format_version != 1u64 && cfg.format_version != 2u64 && cfg.format_version != 3u64 {
+        return .Some("--format-version must be 1, 2 or 3")
+    }
+    if cfg.discount_bigram != 0.0 && (cfg.discount_bigram < MIN_KN_DISCOUNT || cfg.discount_bigram > MAX_KN_DISCOUNT) {
+        return .Some("--kn-discount-bigram must be 0 or 0.1..0.9")
+    }
+    if cfg.discount_trigram != 0.0 && (cfg.discount_trigram < MIN_KN_DISCOUNT || cfg.discount_trigram > MAX_KN_DISCOUNT) {
+        return .Some("--kn-discount-trigram must be 0 or 0.1..0.9")
+    }
+    if cfg.class_weight_bigram <= 0.0 || cfg.class_weight_bigram > 1.0 {
+        return .Some("--class-weight-bigram must be 0.000001..1")
+    }
+    if cfg.class_weight_trigram <= 0.0 || cfg.class_weight_trigram > 1.0 {
+        return .Some("--class-weight-trigram must be 0.000001..1")
+    }
+    if cfg.class_oov_mass < 0.0 || cfg.class_oov_mass > 1.0 {
+        return .Some("--class-oov-mass must be 0..1")
+    }
+    if cfg.class_rules_dir.len() > 1024 {
+        return .Some("--morphology-dir must be at most 1024 bytes")
     }
     if cfg.vocab_size == 0 || cfg.vocab_size > MAX_VOCAB {
         return .Some("--vocab-size must be 1..1000000")
@@ -760,6 +814,587 @@ fn meta_push(mut out: Vec<MetaEntry>, key: str, value: str) {
     out.push(MetaEntry { key: key.clone(), value: value.clone() })
 }
 
+struct V3ClassTables {
+    p1: Vec<f64>,
+    word_class: Vec<u8>,
+    class_uni: Vec<f64>,
+    class_bi: Vec<f64>,
+    class_tri: Vec<f64>,
+    mu2: f64,
+    mu3: f64,
+    d2: f64,
+    d3: f64,
+}
+
+struct V3BuildOut {
+    model: BkLmModel,
+    bigram_rows: u64,
+    bigram_entries: u64,
+    trigram_rows: u64,
+    trigram_entries: u64,
+    class_rule_count: u64,
+    class_count: u64,
+    class_ending_count: u64,
+    discount_bigram_q16: u64,
+    discount_trigram_q16: u64,
+    class_weight_bigram_q8: u64,
+    class_weight_trigram_q8: u64,
+    class_oov_mass_q8: u64,
+}
+
+fn v3_estimate_discount(counts: Map<u64, u64>, override_d: f64) -> f64 {
+    if override_d > 0.0 {
+        return override_d
+    }
+    let n1: f64 = 0.0
+    let n2: f64 = 0.0
+    for e in counts.entries() {
+        if e.1 == 1u64 {
+            n1 += 1.0
+        } else if e.1 == 2u64 {
+            n2 += 1.0
+        }
+    }
+    let den = n1 + 2.0 * n2
+    if den <= 0.0 {
+        return 0.75
+    }
+    let d = n1 / den
+    if d < MIN_KN_DISCOUNT {
+        MIN_KN_DISCOUNT
+    } else if d > MAX_KN_DISCOUNT {
+        MAX_KN_DISCOUNT
+    } else {
+        d
+    }
+}
+
+fn v3_class_within(t: V3ClassTables, w: u64) -> f64 {
+    let c = t.word_class[w].to_u64()
+    let pc = t.class_uni[c]
+    if pc <= 0.0 {
+        return 0.0
+    }
+    let r = t.p1[w] / pc
+    if r > 1.0 {
+        1.0
+    } else if r < 0.0 {
+        0.0
+    } else {
+        r
+    }
+}
+
+fn v3_b2_lower(t: V3ClassTables, w: u64, prev1_class: u8) -> f64 {
+    let c = t.word_class[w].to_u64()
+    let within = v3_class_within(t, w)
+    let pcls = t.class_bi[prev1_class.to_u64() * CLASS_COUNT + c]
+    t.mu2 * pcls * within + (1.0 - t.mu2) * t.p1[w]
+}
+
+fn v3_bigram_full_for(t: V3ClassTables, ctx_word: u64, w: u64, direct: Map<u64, u64>, present: Vec<u8>, bo: Vec<u8>) -> f64 {
+    let c1 = t.word_class[ctx_word]
+    let b2lower = v3_b2_lower(t, w, c1)
+    if ctx_word < present.len() && present[ctx_word] != 0u8 {
+        let key = (ctx_word << 32u64) | w
+        match direct.lookup(key) {
+            .Some(q) => cost_to_probability(q.to_u16()),
+            .None => (bo[ctx_word].to_f64() / 255.0) * b2lower,
+        }
+    } else {
+        b2lower
+    }
+}
+
+fn make_bigram_rows_v3(p: Pass2, cfg: GenerateConfig, mut bo: Vec<u8>, t: V3ClassTables) -> (BigramRows, u64, Map<u64, u64>, Vec<u8>) fails { std.Malformed } {
+    guard_generator_rss(p.rss_limit_bytes)?
+    let hits: Vec<NgramHit> = []
+    for e in p.bigrams.entries() {
+        hits.push(NgramHit {
+            ctx: e.0 >> ID_BITS,
+            next: (e.0 & ID_MASK).to_u32(),
+            count: e.1,
+        })
+    }
+    hits.sort_by { a, b =>
+        if a.ctx != b.ctx {
+            if a.ctx < b.ctx { .Less } else { .Greater }
+        } else if a.count != b.count {
+            if a.count > b.count { .Less } else { .Greater }
+        } else if a.next < b.next {
+            .Less
+        } else if a.next > b.next {
+            .Greater
+        } else {
+            .Equal
+        }
+    }
+    let rows = new_bigram_rows()
+    let direct: Map<u64, u64> = Map.new()
+    let present: Vec<u8> = Vec.filled(t.p1.len(), 0u8)
+    let entries_total: u64 = 0
+    let i: u64 = 0
+    while i < hits.len() {
+        if (i % 16384u64) == 0u64 {
+            guard_generator_rss(p.rss_limit_bytes)?
+        }
+        let ctx = hits[i].ctx
+        let j = i
+        let total: u64 = 0
+        while j < hits.len() && hits[j].ctx == ctx {
+            total += hits[j].count
+            j += 1
+        }
+        let group_len = j - i
+        let take = if cfg.top_k_bigram < group_len { cfg.top_k_bigram } else { group_len }
+        let total_f = total.to_f64()
+        let kept_disc: f64 = 0.0
+        let k: u64 = 0
+        while k < take {
+            let c = hits[i + k].count.to_f64()
+            let pd = (c - t.d2) / total_f
+            if pd > 0.0 {
+                kept_disc += pd
+            }
+            k += 1
+        }
+        let mut_lam = 1.0 - kept_disc
+        if mut_lam < 0.0 {
+            mut_lam = 0.0
+        }
+        let lam_q8 = quantize_weight_q8(mut_lam)
+        let lam = lam_q8.to_f64() / 255.0
+        bo[ctx] = lam_q8
+        present[ctx] = 1u8
+        let entries: Vec<Cont> = Vec.with_capacity(take)
+        k = 0
+        while k < take {
+            let next = hits[i + k].next
+            let c = hits[i + k].count.to_f64()
+            let pd = (c - t.d2) / total_f
+            let lower = v3_b2_lower(t, next.to_u64(), t.word_class[ctx])
+            let p2 = pd + lam * lower
+            let qcost = quantize_row_cost_q16(p2)
+            direct.insert((ctx << 32u64) | next.to_u64(), qcost.to_u64())
+            entries.push(Cont { word: next, cost_q16: qcost })
+            k += 1
+        }
+        entries.sort_by { a, b =>
+            if a.word < b.word { .Less } else if a.word > b.word { .Greater } else { .Equal }
+        }
+        entries_total += entries.len()
+        rows.contexts.push(ctx.to_u32())
+        for e in entries {
+            rows.words.push(e.word)
+            rows.costs.push(e.cost_q16)
+        }
+        rows.offsets.push(rows.words.len().to_u32())
+        i = j
+    }
+    (rows, entries_total, direct, present)
+}
+
+fn make_trigram_rows_v3(p: Pass2, cfg: GenerateConfig, t: V3ClassTables, direct: Map<u64, u64>, present: Vec<u8>, bo: Vec<u8>) -> (TrigramRows, u64) fails { std.Malformed } {
+    guard_generator_rss(p.rss_limit_bytes)?
+    let hits: Vec<NgramHit> = []
+    for e in p.trigrams.entries() {
+        let ctx20 = e.0 >> ID_BITS
+        let w1 = ctx20 >> ID_BITS
+        let w2 = ctx20 & ID_MASK
+        let key32 = (w1 << 32) | w2
+        hits.push(NgramHit {
+            ctx: key32,
+            next: (e.0 & ID_MASK).to_u32(),
+            count: e.1,
+        })
+    }
+    hits.sort_by { a, b =>
+        if a.ctx != b.ctx {
+            if a.ctx < b.ctx { .Less } else { .Greater }
+        } else if a.count != b.count {
+            if a.count > b.count { .Less } else { .Greater }
+        } else if a.next < b.next {
+            .Less
+        } else if a.next > b.next {
+            .Greater
+        } else {
+            .Equal
+        }
+    }
+    let rows = new_trigram_rows()
+    let entries_total: u64 = 0
+    let i: u64 = 0
+    while i < hits.len() {
+        if (i % 16384u64) == 0u64 {
+            guard_generator_rss(p.rss_limit_bytes)?
+        }
+        let ctx = hits[i].ctx
+        let w1 = ctx >> 32u64
+        let w2 = ctx & 0xFFFFFFFFu64
+        let j = i
+        let total: u64 = 0
+        while j < hits.len() && hits[j].ctx == ctx {
+            total += hits[j].count
+            j += 1
+        }
+        let group_len = j - i
+        let take = if cfg.top_k_trigram < group_len { cfg.top_k_trigram } else { group_len }
+        let total_f = total.to_f64()
+        let kept_disc: f64 = 0.0
+        let k: u64 = 0
+        while k < take {
+            let c = hits[i + k].count.to_f64()
+            let pd = (c - t.d3) / total_f
+            if pd > 0.0 {
+                kept_disc += pd
+            }
+            k += 1
+        }
+        let mut_lam = 1.0 - kept_disc
+        if mut_lam < 0.0 {
+            mut_lam = 0.0
+        }
+        let lam_q8 = quantize_weight_q8(mut_lam)
+        let lam = lam_q8.to_f64() / 255.0
+        let c_prev2 = t.word_class[w1]
+        let c_prev1 = t.word_class[w2]
+        let entries: Vec<Cont> = Vec.with_capacity(take)
+        k = 0
+        while k < take {
+            let next = hits[i + k].next
+            let c = hits[i + k].count.to_f64()
+            let pd = (c - t.d3) / total_f
+            let cn = t.word_class[next.to_u64()]
+            let within = v3_class_within(t, next.to_u64())
+            let row_idx = (c_prev2.to_u64() * CLASS_COUNT + c_prev1.to_u64()) * CLASS_COUNT + cn.to_u64()
+            let pcls = t.class_tri[row_idx]
+            let p2_full = v3_bigram_full_for(t, w2, next.to_u64(), direct, present, bo)
+            let b3lower = t.mu3 * pcls * within + (1.0 - t.mu3) * p2_full
+            let p3 = pd + lam * b3lower
+            let qcost = quantize_row_cost_q16(p3)
+            entries.push(Cont { word: next, cost_q16: qcost })
+            k += 1
+        }
+        entries.sort_by { a, b =>
+            if a.word < b.word { .Less } else if a.word > b.word { .Greater } else { .Equal }
+        }
+        entries_total += entries.len()
+        rows.contexts.push(ctx)
+        rows.backoffs.push(lam_q8)
+        for e in entries {
+            rows.words.push(e.word)
+            rows.costs.push(e.cost_q16)
+        }
+        rows.offsets.push(rows.words.len().to_u32())
+        i = j
+    }
+    (rows, entries_total)
+}
+
+fn build_v3_model(cfg: GenerateConfig, p2: Pass2, selected_words: Vec<str>, selected_counts: Vec<u64>, selected_flags: Vec<u8>, sentences_total: u64, sentences_train: u64, sentences_heldout: u64, sentences_validation: u64, tokens_train: u64, candidate_cap: u64, bigram_cap: u64, trigram_cap: u64, rss_limit: u64) -> V3BuildOut needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    guard_generator_rss(rss_limit)?
+    let vocab_count = selected_words.len()
+    let total_ids = vocab_count + SPECIAL_COUNT
+    let all_words: Vec<str> = Vec.with_capacity(total_ids)
+    all_words.push(BOS_TOKEN.clone())
+    all_words.push(EOS_TOKEN.clone())
+    all_words.push(UNK_TOKEN.clone())
+    let swi: u64 = 0
+    while swi < selected_words.len() {
+        all_words.push(selected_words[swi].clone())
+        swi += 1
+    }
+    let (rules, rules_source) = load_class_rules(cfg.lang, cfg.class_rules_dir)?
+    let word_class: Vec<u8> = Vec.with_capacity(total_ids)
+    let wci: u64 = 0
+    while wci < total_ids {
+        if wci < SPECIAL_COUNT {
+            word_class.push(CLASS_SPECIAL)
+        } else {
+            word_class.push(class_for_word(cfg.lang, all_words[wci].clone(), rules.view_of()))
+        }
+        wci += 1
+    }
+
+    let cont: Vec<f64> = Vec.filled(total_ids, 0.0)
+    for e in p2.bigrams.entries() {
+        let next = e.0 & ID_MASK
+        if next < total_ids {
+            cont[next] += 1.0
+        }
+    }
+    let total_cont: f64 = 0.0
+    let ci: u64 = 0
+    while ci < total_ids {
+        total_cont += cont[ci]
+        ci += 1
+    }
+    let denom_u = total_cont + KN_UNIGRAM_FLOOR * total_ids.to_f64()
+    let p1: Vec<f64> = Vec.with_capacity(total_ids)
+    ci = 0
+    while ci < total_ids {
+        let raw = (cont[ci] + KN_UNIGRAM_FLOOR) / denom_u
+        p1.push(quantized_unigram_probability(raw))
+        ci += 1
+    }
+
+    let k = CLASS_COUNT
+    let class_mass: Vec<f64> = Vec.filled(k, 0.0)
+    ci = 0
+    while ci < total_ids {
+        let c = word_class[ci].to_u64()
+        if c < k {
+            class_mass[c] += p1[ci]
+        }
+        ci += 1
+    }
+    let class_uni_raw: Vec<f64> = Vec.with_capacity(k)
+    let denom_c = 1.0 + CLASS_UNI_FLOOR * k.to_f64()
+    let cidx: u64 = 0
+    while cidx < k {
+        class_uni_raw.push((class_mass[cidx] + CLASS_UNI_FLOOR) / denom_c)
+        cidx += 1
+    }
+    let class_uni_cost: Vec<u8> = Vec.with_capacity(k)
+    let class_uni: Vec<f64> = Vec.with_capacity(k)
+    cidx = 0
+    while cidx < k {
+        let q = encode_class_cost_q8(class_uni_raw[cidx])
+        class_uni_cost.push(q)
+        class_uni.push(decode_class_cost_probability(q))
+        cidx += 1
+    }
+
+    let class_bi_counts: Vec<u64> = Vec.filled(k * k, 0)
+    for e in p2.bigrams.entries() {
+        let ctx = e.0 >> ID_BITS
+        let next = e.0 & ID_MASK
+        if ctx < total_ids && next < total_ids {
+            let idx = word_class[ctx].to_u64() * k + word_class[next].to_u64()
+            class_bi_counts[idx] += e.1
+        }
+    }
+    let class_bi_cost: Vec<u8> = Vec.with_capacity(k * k)
+    let class_bi: Vec<f64> = Vec.with_capacity(k * k)
+    let c1i: u64 = 0
+    while c1i < k {
+        let row_total: u64 = 0
+        let c2i: u64 = 0
+        while c2i < k {
+            row_total += class_bi_counts[c1i * k + c2i]
+            c2i += 1
+        }
+        let denom = row_total.to_f64() + CLASS_BETA_BIGRAM
+        c2i = 0
+        while c2i < k {
+            let p = (class_bi_counts[c1i * k + c2i].to_f64() + CLASS_BETA_BIGRAM * class_uni[c2i]) / denom
+            let q = encode_class_cost_q8(p)
+            class_bi_cost.push(q)
+            class_bi.push(decode_class_cost_probability(q))
+            c2i += 1
+        }
+        c1i += 1
+    }
+
+    let class_tri_counts: Vec<u64> = Vec.filled(k * k * k, 0)
+    for e in p2.trigrams.entries() {
+        let ctx20 = e.0 >> ID_BITS
+        let w1 = ctx20 >> ID_BITS
+        let w2 = ctx20 & ID_MASK
+        let w3 = e.0 & ID_MASK
+        if w1 < total_ids && w2 < total_ids && w3 < total_ids {
+            let idx = (word_class[w1].to_u64() * k + word_class[w2].to_u64()) * k + word_class[w3].to_u64()
+            class_tri_counts[idx] += e.1
+        }
+    }
+    let class_tri_cost: Vec<u8> = Vec.with_capacity(k * k * k)
+    let class_tri: Vec<f64> = Vec.with_capacity(k * k * k)
+    let cp2: u64 = 0
+    while cp2 < k {
+        let cp1: u64 = 0
+        while cp1 < k {
+            let row_base = (cp2 * k + cp1) * k
+            let row_total: u64 = 0
+            let cn_i: u64 = 0
+            while cn_i < k {
+                row_total += class_tri_counts[row_base + cn_i]
+                cn_i += 1
+            }
+            let denom = row_total.to_f64() + CLASS_BETA_TRIGRAM
+            cn_i = 0
+            while cn_i < k {
+                let prior = class_bi[cp1 * k + cn_i]
+                let p = (class_tri_counts[row_base + cn_i].to_f64() + CLASS_BETA_TRIGRAM * prior) / denom
+                let q = encode_class_cost_q8(p)
+                class_tri_cost.push(q)
+                class_tri.push(decode_class_cost_probability(q))
+                cn_i += 1
+            }
+            cp1 += 1
+        }
+        cp2 += 1
+    }
+
+    let mu2_q8 = quantize_weight_q8(cfg.class_weight_bigram)
+    let mu3_q8 = quantize_weight_q8(cfg.class_weight_trigram)
+    let oov_q8 = quantize_mass_q8(cfg.class_oov_mass)
+    let d2 = v3_estimate_discount(p2.bigrams, cfg.discount_bigram)
+    let d3 = v3_estimate_discount(p2.trigrams, cfg.discount_trigram)
+    let tables = V3ClassTables {
+        p1: p1,
+        word_class: word_class,
+        class_uni: class_uni,
+        class_bi: class_bi,
+        class_tri: class_tri,
+        mu2: mu2_q8.to_f64() / 255.0,
+        mu3: mu3_q8.to_f64() / 255.0,
+        d2: d2,
+        d3: d3,
+    }
+    let bo: Vec<u8> = Vec.filled(total_ids, 255u8)
+    let bigram_res = make_bigram_rows_v3(p2, cfg, mut bo, tables)?
+    guard_generator_rss(rss_limit)?
+    let b_rows = bigram_res.0
+    let b_entries = bigram_res.1
+    let direct = bigram_res.2
+    let present = bigram_res.3
+    let trigram_res = make_trigram_rows_v3(p2, cfg, tables, direct, present, bo)?
+    guard_generator_rss(rss_limit)?
+    let t_rows = trigram_res.0
+    let t_entries = trigram_res.1
+    let bigram_rows_count = b_rows.len()
+    let trigram_rows_count = t_rows.len()
+
+    let total_vocab: u64 = 0
+    let vi: u64 = 0
+    while vi < selected_counts.len() {
+        total_vocab += selected_counts[vi]
+        vi += 1
+    }
+    let unigrams: Vec<UnigramEntry> = Vec.with_capacity(total_ids)
+    let ui: u64 = 0
+    while ui < total_ids {
+        let fl = if ui < SPECIAL_COUNT { 0u8 } else { selected_flags[ui - SPECIAL_COUNT] }
+        let unit_prob = if ui < tables.p1.len() { tables.p1[ui] } else { 0.0 }
+        unigrams.push(UnigramEntry {
+            cost_q16: probability_cost_q16(unit_prob),
+            backoff_q8: bo[ui],
+            flags: fl,
+        })
+        ui += 1
+    }
+
+    let heldout_path = match cfg.holdout_out {
+        .Some(p) => p.clone(),
+        .None => "",
+    }
+    let validation_path = match cfg.valid_out {
+        .Some(p) => p.clone(),
+        .None => "",
+    }
+    let meta: Vec<MetaEntry> = []
+    meta_push(mut meta, "format", "BKLM3")
+    meta_push(mut meta, "lang", cfg.lang.clone())
+    meta_push(mut meta, "tokenizer", "bklm-tokenize-v1")
+    meta_push(mut meta, "normalizer", "lowercase-internal-connectors-fold-e-ru")
+    meta_push(mut meta, "quantization", QUANTIZATION_V3)
+    meta_push(mut meta, "smoothing", SMOOTHING_POLICY_V3)
+    meta_push(mut meta, "class_policy", CLASS_POLICY_V3)
+    meta_push(mut meta, "class_rules", rules_source)
+    meta_push(mut meta, "class_rule_count", "${rules.len()}")
+    meta_push(mut meta, "class_count", "${CLASS_COUNT}")
+    meta_push(mut meta, "class_endings", "${CLASS_ENDING_COUNT}")
+    meta_push(mut meta, "class_weight_bigram_q8", "${mu2_q8.to_u64()}")
+    meta_push(mut meta, "class_weight_trigram_q8", "${mu3_q8.to_u64()}")
+    meta_push(mut meta, "class_oov_mass_q8", "${oov_q8.to_u64()}")
+    let d2_q16 = (d2 * 65536.0).to_u64()
+    let d3_q16 = (d3 * 65536.0).to_u64()
+    meta_push(mut meta, "discount_bigram_q16", "${d2_q16}")
+    meta_push(mut meta, "discount_trigram_q16", "${d3_q16}")
+    meta_push(mut meta, "bos_token", BOS_TOKEN)
+    meta_push(mut meta, "eos_token", EOS_TOKEN)
+    meta_push(mut meta, "unk_token", UNK_TOKEN)
+    meta_push(mut meta, "context_policy", "bos-eos-unk-v1")
+    let yo_policy = if cfg.lang == "ru" { "fold-e" } else { "keep" }
+    meta_push(mut meta, "yo_policy", yo_policy)
+    meta_push(mut meta, "flags_policy", "case+yo-v1")
+    meta_push(mut meta, "vocab_limit", "${cfg.vocab_size}")
+    meta_push(mut meta, "vocab_count", "${vocab_count}")
+    meta_push(mut meta, "top_k_bigram", "${cfg.top_k_bigram}")
+    meta_push(mut meta, "top_k_trigram", "${cfg.top_k_trigram}")
+    meta_push(mut meta, "heldout_mod", "${cfg.holdout_mod}")
+    meta_push(mut meta, "heldout_salt", cfg.holdout_salt.clone())
+    meta_push(mut meta, "heldout_path", heldout_path)
+    let emit_validation_meta = cfg.valid_mod > 0u64
+    match cfg.valid_out {
+        .Some(_) => { emit_validation_meta = true }
+        .None => {}
+    }
+    if emit_validation_meta {
+        meta_push(mut meta, "validation_mod", "${cfg.valid_mod}")
+        meta_push(mut meta, "validation_salt", cfg.valid_salt.clone())
+        meta_push(mut meta, "validation_path", validation_path)
+        meta_push(mut meta, "sentences_validation", "${sentences_validation}")
+    }
+    meta_push(mut meta, "sentences_total", "${sentences_total}")
+    meta_push(mut meta, "sentences_train", "${sentences_train}")
+    meta_push(mut meta, "sentences_heldout", "${sentences_heldout}")
+    meta_push(mut meta, "tokens_train", "${tokens_train}")
+    meta_push(mut meta, "tokens_vocab", "${total_vocab}")
+    meta_push(mut meta, "bigram_rows", "${bigram_rows_count}")
+    meta_push(mut meta, "bigram_entries", "${b_entries}")
+    meta_push(mut meta, "trigram_rows", "${trigram_rows_count}")
+    meta_push(mut meta, "trigram_entries", "${t_entries}")
+    meta_push(mut meta, "max_vocab_candidates", "${candidate_cap}")
+    meta_push(mut meta, "max_bigram_entries", "${bigram_cap}")
+    meta_push(mut meta, "max_trigram_entries", "${trigram_cap}")
+    meta_push(mut meta, "max_bytes", "${cfg.max_bytes}")
+    meta_push(mut meta, "prune_policy", "deterministic-half-v1")
+    for pair in cfg.user_meta {
+        meta_push(mut meta, pair.0.clone(), pair.1.clone())
+    }
+    meta.sort_by { a, b => std.text.cmp(a.key, b.key) }
+
+    let rule_count = rules.len()
+    let class_model = ClassModel {
+        class_count: CLASS_COUNT,
+        ending_count: CLASS_ENDING_COUNT,
+        class_names: class_names_for(cfg.lang),
+        weight_bigram_q8: mu2_q8,
+        weight_trigram_q8: mu3_q8,
+        oov_mass_q8: oov_q8,
+        unigram_costs_q8: class_uni_cost,
+        bigram_costs_q8: class_bi_cost,
+        trigram_costs_q8: class_tri_cost,
+        word_classes: std.mem.take(mut tables.word_class),
+        rules: rules,
+    }
+    let model = BkLmModel {
+        flags: FLAGS_V1,
+        meta: meta,
+        words: all_words,
+        unigrams: unigrams,
+        bigram_rows: b_rows,
+        trigram_rows: t_rows,
+        classes: class_model,
+    }
+    V3BuildOut {
+        model: model,
+        bigram_rows: bigram_rows_count,
+        bigram_entries: b_entries,
+        trigram_rows: trigram_rows_count,
+        trigram_entries: t_entries,
+        class_rule_count: rule_count,
+        class_count: CLASS_COUNT,
+        class_ending_count: CLASS_ENDING_COUNT,
+        discount_bigram_q16: d2_q16,
+        discount_trigram_q16: d3_q16,
+        class_weight_bigram_q8: mu2_q8.to_u64(),
+        class_weight_trigram_q8: mu3_q8.to_u64(),
+        class_oov_mass_q8: oov_q8.to_u64(),
+    }
+}
+
 pub fn generate_file(input_path: str, out_path: str, cfg: GenerateConfig) -> GenerateSummary needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let rss_limit = generator_rss_limit_bytes(cfg)
     guard_generator_rss(rss_limit)?
@@ -815,6 +1450,71 @@ pub fn generate_file(input_path: str, out_path: str, cfg: GenerateConfig) -> Gen
     }
     run_pass2(input_path, mut p2, cfg)?
     guard_generator_rss(rss_limit)?
+
+    if cfg.format_version == 3u64 {
+        let v3 = build_v3_model(
+            cfg,
+            p2,
+            selected_words,
+            selected_counts,
+            selected_flags,
+            p1.sentences_total,
+            p1.sentences_train,
+            p1.sentences_heldout,
+            p1.sentences_validation,
+            p1.tokens_train,
+            candidate_cap,
+            bigram_cap,
+            trigram_cap,
+            rss_limit,
+        )?
+        guard_generator_rss(rss_limit)?
+        let bytes = encode_bytes_v3(v3.model)
+        guard_generator_rss(rss_limit)?
+        if cfg.max_bytes > 0 && bytes.len() > cfg.max_bytes {
+            fail std.Malformed { at: bytes.len() }
+        }
+        let output_bytes = bytes.len()
+        std.sys.Fs.write(out_path, bytes)?
+        let peak_rss = match std.perf.peak_rss_bytes() {
+            .Some(v) => v,
+            .None => current_rss_bytes(),
+        }
+        let total_vocab: u64 = 0
+        let vi: u64 = 0
+        while vi < selected_counts.len() {
+            total_vocab += selected_counts[vi]
+            vi += 1
+        }
+        return GenerateSummary {
+            output_bytes: output_bytes,
+            vocab_count: vocab_count,
+            sentences_total: p1.sentences_total,
+            sentences_train: p1.sentences_train,
+            sentences_heldout: p1.sentences_heldout,
+            sentences_validation: p1.sentences_validation,
+            tokens_train: p1.tokens_train,
+            tokens_vocab: total_vocab,
+            bigram_rows: v3.bigram_rows,
+            bigram_entries: v3.bigram_entries,
+            trigram_rows: v3.trigram_rows,
+            trigram_entries: v3.trigram_entries,
+            heldout_written: heldout_written,
+            valid_written: valid_written,
+            vocab_candidate_cap: candidate_cap,
+            bigram_cap: bigram_cap,
+            trigram_cap: trigram_cap,
+            peak_rss_bytes: peak_rss,
+            class_rule_count: v3.class_rule_count,
+            class_count: v3.class_count,
+            class_ending_count: v3.class_ending_count,
+            discount_bigram_q16: v3.discount_bigram_q16,
+            discount_trigram_q16: v3.discount_trigram_q16,
+            class_weight_bigram_q8: v3.class_weight_bigram_q8,
+            class_weight_trigram_q8: v3.class_weight_trigram_q8,
+            class_oov_mass_q8: v3.class_oov_mass_q8,
+        }
+    }
 
     let bo: Vec<u8> = Vec.filled(total_ids, 255u8)
     let bigram_res = make_bigram_rows(p2, cfg, mut bo)?
@@ -927,6 +1627,7 @@ pub fn generate_file(input_path: str, out_path: str, cfg: GenerateConfig) -> Gen
         unigrams: unigrams,
         bigram_rows: bigram_res.0,
         trigram_rows: trigram_res.0,
+        classes: empty_class_model(),
     }
     let bytes = if cfg.format_version == 2u64 { encode_bytes_v2(model) } else { encode_bytes(model) }
     guard_generator_rss(rss_limit)?
@@ -958,5 +1659,13 @@ pub fn generate_file(input_path: str, out_path: str, cfg: GenerateConfig) -> Gen
         bigram_cap: bigram_cap,
         trigram_cap: trigram_cap,
         peak_rss_bytes: peak_rss,
+        class_rule_count: 0u64,
+        class_count: 0u64,
+        class_ending_count: 0u64,
+        discount_bigram_q16: 0u64,
+        discount_trigram_q16: 0u64,
+        class_weight_bigram_q8: 0u64,
+        class_weight_trigram_q8: 0u64,
+        class_oov_mass_q8: 0u64,
     }
 }

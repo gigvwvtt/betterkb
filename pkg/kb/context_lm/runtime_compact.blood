@@ -60,6 +60,47 @@ pub struct CompactTrigramRows {
     pub count_bits: u64,
 }
 
+pub struct CompactClassRule {
+    pub suffix: str,
+    pub class_id: u8,
+    pub min_len: u64,
+}
+
+/// Zero-copy view of the BKLM v3 class section. The small cost tables and
+/// packed word classes stay in the retained source image; only suffix rules
+/// are decoded into strings for OOV classification.
+pub struct CompactClassModel {
+    pub present: bool,
+    pub class_count: u64,
+    pub ending_count: u64,
+    pub weight_bigram_q8: u8,
+    pub weight_trigram_q8: u8,
+    pub oov_mass_q8: u8,
+    pub unigram_base: u64,
+    pub bigram_base: u64,
+    pub trigram_base: u64,
+    pub word_base: u64,
+    pub word_bits: u64,
+    pub rules: Vec<CompactClassRule>,
+}
+
+pub fn empty_compact_class_model() -> CompactClassModel {
+    CompactClassModel {
+        present: false,
+        class_count: 0u64,
+        ending_count: 0u64,
+        weight_bigram_q8: 0u8,
+        weight_trigram_q8: 0u8,
+        oov_mass_q8: 0u8,
+        unigram_base: 0u64,
+        bigram_base: 0u64,
+        trigram_base: 0u64,
+        word_base: 0u64,
+        word_bits: 0u64,
+        rules: [],
+    }
+}
+
 pub struct CompactModel {
     pub source: Vec<u8>,
     pub flags: u16,
@@ -68,6 +109,7 @@ pub struct CompactModel {
     pub unigrams: CompactUnigrams,
     pub bigram_rows: CompactBigramRows,
     pub trigram_rows: CompactTrigramRows,
+    pub classes: CompactClassModel,
     pub total_ids: u64,
     pub ids_wide: bool,
     pub byte_costs: bool,
@@ -82,6 +124,7 @@ pub struct ContextModelMemory {
     pub bigram_bytes: u64,
     pub trigram_bytes: u64,
     pub metadata_bytes: u64,
+    pub class_bytes: u64,
     pub top_unigram_bytes: u64,
     pub total_bytes: u64,
 }
@@ -94,6 +137,7 @@ pub fn empty_model_memory() -> ContextModelMemory {
         bigram_bytes: 0u64,
         trigram_bytes: 0u64,
         metadata_bytes: 0u64,
+        class_bytes: 0u64,
         top_unigram_bytes: 0u64,
         total_bytes: 0u64,
     }
@@ -133,8 +177,13 @@ pub fn RuntimeModel.memory_bytes(m: RuntimeModel) -> ContextModelMemory {
     for c in m.word_cache {
         cache_heap += model_str_heap_bytes(c.word)
     }
+    let class_rules = m.model.classes.rules
+    let mut_class = class_rules.cap() * std.mem.size_of<CompactClassRule>()
+    for r in class_rules {
+        mut_class += model_str_heap_bytes(r.suffix)
+    }
     let top = mut_top + cache_base + cache_heap
-    let total = source + vocabulary + unigrams + bigrams + trigrams + metadata + top
+    let total = source + vocabulary + unigrams + bigrams + trigrams + metadata + mut_class + top
     ContextModelMemory {
         source_bytes: source,
         vocabulary_bytes: vocabulary,
@@ -142,6 +191,7 @@ pub fn RuntimeModel.memory_bytes(m: RuntimeModel) -> ContextModelMemory {
         bigram_bytes: bigrams,
         trigram_bytes: trigrams,
         metadata_bytes: metadata,
+        class_bytes: mut_class,
         top_unigram_bytes: top,
         total_bytes: total,
     }
@@ -238,4 +288,90 @@ pub fn compact_meta_value(m: CompactModel, key: str) -> Option<str> {
         }
     }
     .None
+}
+
+// ---------------------------------------------------------------------------
+// BKLM v3 class table accessors
+
+pub fn compact_class_unigram_cost_q8(m: CompactModel, c: u64) -> u8 {
+    if !m.classes.present || c >= m.classes.class_count {
+        return 255u8
+    }
+    let at = m.classes.unigram_base + c
+    if at >= m.source.len() {
+        return 255u8
+    }
+    let bytes: [u8] = m.source.view_of()
+    bytes[at]
+}
+
+pub fn compact_class_bigram_cost_q8(m: CompactModel, c1: u64, c2: u64) -> u8 {
+    if !m.classes.present || c1 >= m.classes.class_count || c2 >= m.classes.class_count {
+        return 255u8
+    }
+    let at = m.classes.bigram_base + c1 * m.classes.class_count + c2
+    if at >= m.source.len() {
+        return 255u8
+    }
+    let bytes: [u8] = m.source.view_of()
+    bytes[at]
+}
+
+pub fn compact_class_trigram_cost_q8(m: CompactModel, c2: u64, c1: u64, cn: u64) -> u8 {
+    if !m.classes.present || c2 >= m.classes.class_count || c1 >= m.classes.class_count || cn >= m.classes.class_count {
+        return 255u8
+    }
+    let k = m.classes.class_count
+    let at = m.classes.trigram_base + (c2 * k + c1) * k + cn
+    if at >= m.source.len() {
+        return 255u8
+    }
+    let bytes: [u8] = m.source.view_of()
+    bytes[at]
+}
+
+pub fn compact_class_unigram_probability(m: CompactModel, c: u64) -> f64 {
+    if !m.classes.present || c >= m.classes.class_count {
+        return 0.0
+    }
+    decode_class_cost_probability(compact_class_unigram_cost_q8(m, c))
+}
+
+pub fn compact_class_bigram_probability(m: CompactModel, c1: u64, c2: u64) -> f64 {
+    if !m.classes.present || c1 >= m.classes.class_count || c2 >= m.classes.class_count {
+        return 0.0
+    }
+    decode_class_cost_probability(compact_class_bigram_cost_q8(m, c1, c2))
+}
+
+pub fn compact_class_trigram_probability(m: CompactModel, c2: u64, c1: u64, cn: u64) -> f64 {
+    if !m.classes.present || c2 >= m.classes.class_count || c1 >= m.classes.class_count || cn >= m.classes.class_count {
+        return 0.0
+    }
+    decode_class_cost_probability(compact_class_trigram_cost_q8(m, c2, c1, cn))
+}
+
+pub fn compact_class_word_id_class(m: CompactModel, id: u64) -> u8 {
+    if !m.classes.present || id >= m.total_ids {
+        return CLASS_SPECIAL
+    }
+    match read_bits(m.source.view_of(), m.classes.word_base, m.source.len(), id * 4u64, 4u64) {
+        .Some(v) => v.to_u8(),
+        .None => CLASS_SPECIAL,
+    }
+}
+
+/// Classify an OOV canonical word by the stored suffix rules, falling back to
+/// the coarse ending group in the base-other slot.
+pub fn compact_class_word(m: CompactModel, lang: str, word: str) -> u8 {
+    if !m.classes.present {
+        return CLASS_SPECIAL
+    }
+    let n = kb.text.char_count(word)
+    for r in m.classes.rules {
+        if n >= r.min_len && word.ends_with(r.suffix) {
+            return r.class_id
+        }
+    }
+    class_ending_group(lang, word)
 }

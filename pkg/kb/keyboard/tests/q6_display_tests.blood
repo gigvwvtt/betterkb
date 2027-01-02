@@ -39,6 +39,7 @@ fn qd_model(words_in: Vec<str>) -> Option<kb.context_lm.RuntimeModel> {
         unigrams: unigrams,
         bigram_rows: kb.context_lm.new_bigram_rows(),
         trigram_rows: kb.context_lm.new_trigram_rows(),
+        classes: kb.context_lm.empty_class_model(),
     }
     kb.context_lm.wrap_model(model, "ru")
 }

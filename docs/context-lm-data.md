@@ -11,7 +11,10 @@ extraction, attribution and metadata writing) runs in Blood under
 size/SHA-256 verification, and `bzip2 -dc` piping into the Blood CLI. There are
 no Python preprocessing scripts. The generated RU/EN models and attribution
 files are committed under `data/public/q6/`; their sizes, hashes and counts are
-in [q6-public-data.md](q6-public-data.md).
+in [q6-public-data.md](q6-public-data.md). BKLM v3 generation additionally
+reads only the authored clean-room suffix rule tables in `data/open_morphology/`
+through `--morphology-dir data/open_morphology`; no corpus text or private
+vocabulary is added to those tables.
 
 ## Source and license findings
 
@@ -207,6 +210,38 @@ tools/fetch_tatoeba.sh --lang en --out build/corpus/en/sentences.txt \
 
 `build/` is git-ignored, so corpus inputs, prepared sentence files, attribution
 maps, metadata, and n-grams never enter git.
+
+## BKLM v3 model generation
+
+The manual `q6-data.yml` workflow generates both language models as BKLM v3
+with baked interpolated absolute-discount Kneser-Ney smoothing, continuation
+count unigrams, and morphology/suffix class backoff:
+
+```bash
+build/betterkb gen-ngrams --input build/q6/ru/sentences.txt --lang ru \
+  --out build/q6/ru/q6_ru.bin --format-version 3 \
+  --vocab-size 50000 --top-k-bigram 14 --top-k-trigram 14 \
+  --holdout-mod 20 --holdout-salt betterkb-q6-v1 \
+  --holdout-out build/q6/ru/heldout-ru.txt \
+  --max-bigram-entries 1200000 --max-trigram-entries 1600000 \
+  --max-bytes 6291456 \
+  --kn-discount-bigram 0 --kn-discount-trigram 0 \
+  --class-weight-bigram 0.35 --class-weight-trigram 0.45 \
+  --class-oov-mass 0.02 --morphology-dir data/open_morphology \
+  --meta corpus=Tatoeba --meta source_snapshot=2026-12-26 \
+  --meta source_lock_sha256=158ae95750e4477ac629949a40b41430adbaa0537f27acedb4fbf2b3017cab53 \
+  --meta source_license=CC-BY-2.0-FR \
+  --meta attribution_url=https://tatoeba.org
+```
+
+Discounts of `0` mean automatic count-of-counts estimation clamped to
+`0.1..0.9`; class weights and OOV mass are stored quantized in metadata and
+the class section. Rule tables come from `data/open_morphology/{ru,en}_rules.tsv`
+and the metadata `class_rules` tag records `morphology-rules-v1`; when
+`--morphology-dir` is omitted a small built-in suffix subset tagged
+`builtin-suffix-v1` is used. The workflow records all pipeline commands and
+non-default options in `manifest.json` and `provenance.json`; generated
+models are never created locally.
 
 ## Refresh procedure for rolling exports
 

@@ -1,0 +1,213 @@
+namespace kb.context_lm
+
+// Deterministic morphology/suffix word classes shared by BKLM v3 generation
+// and the runtime OOV class prior. Class ids are fixed:
+//   base (other=0, noun=1, verb=2, adj=3, adv=4) * 3 + ending_group (0..2)
+// and special tokens use id 15. Rules come from the existing clean-room
+// morphology rule table when a directory is configured, otherwise from a
+// small built-in subset of those same authored suffixes.
+
+pub const CLASS_COUNT: u64 = 16
+pub const CLASS_ENDING_COUNT: u64 = 3
+pub const CLASS_SPECIAL: u8 = 15
+pub const CLASS_RULE_MAX: u64 = 256
+pub const CLASS_COST_SCALE: u64 = 64
+
+pub fn class_base_index(name: str) -> u64 {
+    if name == "noun" {
+        1u64
+    } else if name == "verb" || name == "verb_guard" {
+        2u64
+    } else if name == "adj" {
+        3u64
+    } else if name == "adv" {
+        4u64
+    } else {
+        0u64
+    }
+}
+
+fn class_base_name(base: u64) -> str {
+    if base == 1u64 {
+        "noun"
+    } else if base == 2u64 {
+        "verb"
+    } else if base == 3u64 {
+        "adj"
+    } else if base == 4u64 {
+        "adv"
+    } else {
+        "other"
+    }
+}
+
+fn class_ending_name(lang: str, ending: u64) -> str {
+    if lang == "ru" {
+        if ending == 1u64 {
+            "vowel"
+        } else if ending == 2u64 {
+            "soft"
+        } else {
+            "consonant"
+        }
+    } else {
+        if ending == 1u64 {
+            "s"
+        } else if ending == 2u64 {
+            "dy"
+        } else {
+            "other"
+        }
+    }
+}
+
+/// Fixed class name list indexed by class id (ids 0..14 base*3+ending, id 15
+/// special). Names stay stable for diagnostics and model metadata.
+pub fn class_names_for(lang: str) -> Vec<str> {
+    let out: Vec<str> = Vec.with_capacity(CLASS_COUNT)
+    let base: u64 = 0
+    while base < 5u64 {
+        let ending: u64 = 0
+        while ending < CLASS_ENDING_COUNT {
+            out.push("${class_base_name(base)}:${class_ending_name(lang, ending)}")
+            ending += 1
+        }
+        base += 1
+    }
+    out.push("special")
+    out
+}
+
+/// Coarse ending group used both for the base class fallback and as the
+/// suffix-class feature inside morphology rule classes.
+pub fn class_ending_group(lang: str, word: str) -> u8 {
+    if word.is_empty() {
+        return 0u8
+    }
+    let n = kb.text.char_count(word)
+    if n == 0u64 {
+        return 0u8
+    }
+    let cp = kb.text.cp_index(word, n - 1u64)
+    if lang == "ru" {
+        let vowel = cp == 1072u32 || cp == 1103u32 || cp == 1086u32 || cp == 1077u32
+            || cp == 1080u32 || cp == 1091u32 || cp == 1099u32 || cp == 1101u32
+            || cp == 1102u32 || cp == 1105u32
+        if vowel {
+            return 1u8
+        }
+        if cp == 1100u32 || cp == 1081u32 {
+            return 2u8
+        }
+        0u8
+    } else {
+        let lc = kb.text.lower_cp(cp)
+        if lc == 115u32 {
+            1u8
+        } else if lc == 100u32 || lc == 121u32 || lc == 103u32 {
+            2u8
+        } else {
+            0u8
+        }
+    }
+}
+
+fn class_rule_id(lang: str, suffix: str, base_name: str) -> u8 {
+    let base = class_base_index(base_name)
+    let ending = class_ending_group(lang, suffix).to_u64()
+    (base * CLASS_ENDING_COUNT + ending).to_u8()
+}
+
+/// Parse the existing morphology rule TSV shape (reason, suffix, min_stem,
+/// min_len, transform, class). Only suffix, min_len and class are retained;
+/// malformed rows are skipped. Deduplicated by suffix and ordered longest
+/// suffix first, then UTF-8 byte order, so runtime scanning is deterministic.
+pub fn parse_class_rules(lang: str, text: str) -> Vec<ClassRule> {
+    let raw_rules: Vec<ClassRule> = []
+    let seen: Set<str> = Set.new()
+    for line in text.lines() {
+        let raw = line.trim()
+        if raw.is_empty() || raw.starts_with("#") {
+            continue
+        }
+        let p = raw.split("\t")
+        if p.len() < 6u64 {
+            continue
+        }
+        let suffix = p[1].trim()
+        if suffix.is_empty() || suffix.len() > MAX_CLASS_SUFFIX_BYTES {
+            continue
+        }
+        let min_len = std.text.parse_u64(p[3].trim()) catch {
+            std.Malformed { .. } => 0u64,
+            std.Overflow { .. } => 0u64,
+        }
+        if min_len == 0u64 || min_len > MAX_CLASS_MIN_LEN {
+            continue
+        }
+        if seen.contains_str(suffix.clone()) {
+            continue
+        }
+        let _ = seen.insert(suffix.clone())
+        raw_rules.push(ClassRule {
+            suffix: suffix,
+            min_len: min_len,
+            class_id: class_rule_id(lang, suffix, p[5].trim()),
+        })
+    }
+    raw_rules.sort_by { a, b =>
+        let al = a.suffix.len()
+        let bl = b.suffix.len()
+        if al != bl {
+            if al > bl { .Less } else { .Greater }
+        } else {
+            match std.text.cmp(a.suffix, b.suffix) {
+                .Less => .Less,
+                .Greater => .Greater,
+                .Equal => .Equal,
+            }
+        }
+    }
+    raw_rules
+}
+
+fn builtin_rules_text(lang: str) -> str {
+    if lang == "ru" {
+        "verb\tировать\t3\t6\tnone\tverb\nverb\tовать\t3\t6\tnone\tverb\nverb\tевать\t3\t6\tnone\tverb\nverb\tывать\t3\t6\tnone\tverb\nverb\tаться\t3\t6\tnone\tverb\nverb\tиться\t3\t6\tnone\tverb\nverb\tться\t3\t5\tnone\tverb\nverb\tать\t3\t5\tnone\tverb\nverb\tять\t3\t5\tnone\tverb\nverb\tить\t3\t5\tnone\tverb\nverb\tеть\t3\t5\tnone\tverb\nverb\tуть\t3\t5\tnone\tverb\nadj\tого\t4\t5\tnone\tadj\nadj\tего\t4\t5\tnone\tadj\nadj\tому\t4\t5\tnone\tadj\nadj\tый\t4\t5\tnone\tadj\nadj\tий\t4\t5\tnone\tadj\nadj\tой\t4\t5\tnone\tadj\nadj\tая\t4\t5\tnone\tadj\nadj\tяя\t4\t5\tnone\tadj\nadj\tое\t4\t5\tnone\tadj\nadj\tее\t4\t5\tnone\tadj\nadj\tые\t4\t5\tnone\tadj\nadj\tие\t4\t5\tnone\tadj\nnoun\tение\t3\t5\tnone\tnoun\nnoun\tость\t3\t5\tnone\tnoun\nnoun\tами\t3\t5\tnone\tnoun\nnoun\tями\t3\t5\tnone\tnoun\nnoun\tей\t3\t5\tnone\tnoun\nnoun\tов\t3\t5\tnone\tnoun\nnoun\tам\t3\t5\tnone\tnoun\nnoun\tях\t3\t5\tnone\tnoun\n"
+    } else {
+        "verb\ting\t3\t5\tnone\tverb\nverb\tied\t3\t5\tnone\tverb\nverb\ted\t2\t4\tnone\tverb\nverb\t'd\t1\t3\tnone\tverb\nverb\t'll\t1\t4\tnone\tverb\nverb\t've\t1\t4\tnone\tverb\nverb\t're\t1\t4\tnone\tverb\nverb\tn't\t1\t4\tnone\tverb\nverb\t'm\t1\t3\tnone\tverb\nadj\tiest\t3\t7\tnone\tadj\nadj\tier\t3\t6\tnone\tadj\nadj\test\t2\t5\tnone\tadj\nadv\tily\t3\t6\tnone\tadv\nadv\tly\t2\t4\tnone\tadv\nnoun\tves\t3\t5\tnone\tnoun\nnoun\ties\t3\t5\tnone\tnoun\nnoun\t's\t2\t4\tnone\tnoun\nnoun\ts'\t2\t4\tnone\tnoun\nnoun\tes\t2\t4\tnone\tnoun\nnoun\ter\t2\t4\tnone\tnoun\nnoun\ts\t3\t4\tnone\tnoun\n"
+    }
+}
+
+/// Load class rules from an optional morphology directory. An absent or
+/// empty rule file falls back to the built-in subset. The source tag is
+/// recorded in v3 metadata (`morphology-rules-v1` or `builtin-suffix-v1`).
+pub fn load_class_rules(lang: str, dir: str) -> (Vec<ClassRule>, str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    if !dir.is_empty() {
+        let file = if lang == "ru" { "ru_rules.tsv" } else { "en_rules.tsv" }
+        let path = std.path.join(dir, file)
+        let text = std.sys.Fs.read_text(path)?
+        if !text.is_empty() {
+            let rules = parse_class_rules(lang, text)
+            if !rules.is_empty() {
+                return (rules, "morphology-rules-v1")
+            }
+        }
+    }
+    (parse_class_rules(lang, builtin_rules_text(lang)), "builtin-suffix-v1")
+}
+
+/// Classify a canonical word with ordered class suffix rules. A word with no
+/// matching rule falls back to the base-other class with its ending group.
+pub fn class_for_word(lang: str, word: str, rules: [ClassRule]) -> u8 {
+    let n = kb.text.char_count(word)
+    for r in rules {
+        if n < r.min_len {
+            continue
+        }
+        if word.ends_with(r.suffix) {
+            return r.class_id
+        }
+    }
+    class_ending_group(lang, word)
+}

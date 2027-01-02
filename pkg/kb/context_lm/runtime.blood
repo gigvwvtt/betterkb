@@ -1,6 +1,6 @@
 namespace kb.context_lm
 
-// Optional runtime loading and scoring for BKLM v1/v2 models.
+// Optional runtime loading and scoring for BKLM v1/v2/v3 models.
 // Files are looked up as `<data_dir>/q6_ru.bin` and `<data_dir>/q6_en.bin`.
 // Missing, malformed, checksum-bad or unsupported files return a structured
 // status and no model; callers keep the legacy prediction path unchanged.
@@ -71,6 +71,11 @@ pub struct ScoreComponents {
     pub bigram_direct: bool,
     pub trigram_backoff_q8: u8,
     pub bigram_backoff_q8: u8,
+    pub candidate_class: u8,
+    pub class_applied: bool,
+    pub class_backoff: f64,
+    pub class_within: f64,
+    pub oov_prior: bool,
 }
 
 pub struct Suggestion {
@@ -215,8 +220,16 @@ priv fn wrap_compact(move m: CompactModel, lang: str) -> Option<RuntimeModel> {
         || m.trigram_rows.block_offs.len() != compact_ids_len(m.trigram_rows.block_prev_w2) {
         return .None
     }
+    let mut_is_v3 = false
     match compact_meta_value(m, "format") {
-        .Some(v) => if v != "BKLM1" && v != "BKLM2" { return .None },
+        .Some(v) => {
+            if v != "BKLM1" && v != "BKLM2" && v != "BKLM3" {
+                return .None
+            }
+            if v == "BKLM3" {
+                mut_is_v3 = true
+            }
+        }
         .None => return .None,
     }
     match compact_meta_value(m, "lang") {
@@ -236,9 +249,33 @@ priv fn wrap_compact(move m: CompactModel, lang: str) -> Option<RuntimeModel> {
     if !optional_meta_ok(m, "flags_policy", "case+yo-v1") {
         return .None
     }
-    match compact_meta_value(m, "quantization") {
-        .Some(v) => if v != QUANTIZATION_V1 && v != QUANTIZATION_V2 { return .None },
-        .None => {}
+    if mut_is_v3 {
+        match compact_meta_value(m, "quantization") {
+            .Some(v) => if v != QUANTIZATION_V3 { return .None },
+            .None => return .None,
+        }
+        match compact_meta_value(m, "smoothing") {
+            .Some(v) => if v != SMOOTHING_POLICY_V3 { return .None },
+            .None => return .None,
+        }
+        match compact_meta_value(m, "class_policy") {
+            .Some(v) => if v != CLASS_POLICY_V3 { return .None },
+            .None => return .None,
+        }
+        if !m.classes.present || m.classes.class_count != CLASS_COUNT
+            || m.classes.ending_count != CLASS_ENDING_COUNT
+            || m.classes.weight_bigram_q8 == 0u8
+            || m.classes.weight_trigram_q8 == 0u8 {
+            return .None
+        }
+        if m.classes.word_bits != m.total_ids * 4u64 {
+            return .None
+        }
+    } else {
+        match compact_meta_value(m, "quantization") {
+            .Some(v) => if v != QUANTIZATION_V1 && v != QUANTIZATION_V2 { return .None },
+            .None => {}
+        }
     }
     if !optional_meta_ok(m, "context_policy", "bos-eos-unk-v1") {
         return .None
@@ -293,7 +330,7 @@ pub fn load_bytes_checked(move data: Vec<u8>, lang: str) -> LoadOutcome {
             return LoadOutcome { status: .Malformed, model: .None, bytes: n }
         }
         let version = std.bytes.load_u16_le(bytes, 4)
-        if version != FORMAT_VERSION && version != FORMAT_VERSION_V2 {
+        if version != FORMAT_VERSION && version != FORMAT_VERSION_V2 && version != FORMAT_VERSION_V3 {
             return LoadOutcome { status: .Unsupported, model: .None, bytes: n }
         }
         let flags = std.bytes.load_u16_le(bytes, 6)
@@ -304,7 +341,8 @@ pub fn load_bytes_checked(move data: Vec<u8>, lang: str) -> LoadOutcome {
         if payload_len != n - HEADER_LEN {
             return LoadOutcome { status: .Malformed, model: .None, bytes: n }
         }
-        if payload_len > MAX_MODEL_BYTES || payload_len < SECTION_DIR_BYTES {
+        let min_payload = if version == FORMAT_VERSION_V3 { SECTION_DIR_BYTES_V3 } else { SECTION_DIR_BYTES }
+        if payload_len > MAX_MODEL_BYTES || payload_len < min_payload {
             return LoadOutcome { status: .Malformed, model: .None, bytes: n }
         }
         let checksum = std.bytes.load_u32_le(bytes, 12)

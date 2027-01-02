@@ -1,13 +1,16 @@
-# BKLM context language model format (v1 and v2)
+# BKLM context language model format (v1, v2 and v3)
 
 BKLM is the compact binary format written by the host CLI command
 `betterkb gen-ngrams`. It stores a pruned unigram/bigram/trigram word model
 for Russian or English with deterministic ordering, explicit section offsets,
 checksum validation, canonical vocabulary keys, surface flags, and explicit
 backoff. Version 1 remains the default generator output for compatibility;
-version 2 is the packed layout selected by `--format-version 2` and is decoded
-by the runtime alongside v1. The generator is a host-only Blood tool. The runtime loader and
-scorer live in `pkg/kb/context_lm/runtime.blood` and are documented in
+version 2 is the packed layout selected by `--format-version 2`; version 3
+(`--format-version 3`) keeps the v2 packed word sections and adds baked
+interpolated absolute-discount Kneser-Ney smoothing plus a morphology/suffix
+class section. All three versions are decoded by the runtime. The generator is
+a host-only Blood tool. The runtime loader and scorer live in
+`pkg/kb/context_lm/runtime.blood` and are documented in
 [context-lm-runtime.md](context-lm-runtime.md).
 
 ## Source and CLI contract
@@ -24,7 +27,7 @@ network access and reads the input in bounded chunks. Options:
 | `--input FILE` | required | UTF-8 text, one sentence per line |
 | `--lang ru\|en` | required | language tag stored in metadata |
 | `--out FILE` | required | output BKLM binary |
-| `--format-version N` | 1 | BKLM binary format version, `1` or `2` |
+| `--format-version N` | 1 | BKLM binary format version, `1`, `2` or `3` |
 | `--vocab-size N` | 50000 | maximum retained real vocabulary size |
 | `--top-k-bigram N` | 6 | maximum bigram continuations per context |
 | `--top-k-trigram N` | 4 | maximum trigram continuations per context |
@@ -39,6 +42,12 @@ network access and reads the input in bounded chunks. Options:
 | `--max-trigram-entries N` | auto | bounded trigram table cap (`0` = auto) |
 | `--max-bytes N` | 0 | fail if encoded size exceeds N (`0` = off) |
 | `--max-rss-mb N` | 0 | fail if process RSS exceeds N MiB during generation (`0` = off) |
+| `--kn-discount-bigram F` | 0 (auto) | absolute bigram discount `0.1..0.9`; `0` estimates from count-of-counts |
+| `--kn-discount-trigram F` | 0 (auto) | absolute trigram discount `0.1..0.9`; `0` estimates from count-of-counts |
+| `--class-weight-bigram F` | 0.35 | class bigram interpolation weight `(0..1]` (v3) |
+| `--class-weight-trigram F` | 0.45 | class trigram interpolation weight `(0..1]` (v3) |
+| `--class-oov-mass F` | 0.02 | bounded OOV class prior mass `[0..1]` (v3) |
+| `--morphology-dir DIR` | empty | read `ru_rules.tsv`/`en_rules.tsv` for v3 suffix classes; empty uses built-in subset |
 | `--meta KEY=VALUE` | none | repeatable extra metadata; lowercase ASCII key |
 
 Auto caps are deterministic from the requested values:
@@ -476,6 +485,94 @@ the same scale-64 rounding as bigrams. Backoff remains a full 8-bit q8 value
 in this version; 4-bit log quantization is a separate future experiment, not
 part of BKLM v2.
 
+### BKLM v3 smoothed layout
+
+BKLM v3 keeps the 16-byte header (version `3`, flags `1`), the v2 packed
+sections 1..5 and the same directory entry size, but the directory has six
+sections (ids `1..6`) and payload starts with `SECTION_DIR_BYTES_V3 = 76`
+bytes (`4 + 6 * 12`). Metadata `format` is `BKLM3`, `quantization` is
+`cost_q8_scale64_backoff_q8_unigram_q8_scale128_class_q8_scale64_v3`,
+`smoothing` is `interpolated-absolute-kn-v1`, and `class_policy` is
+`morph-suffix-class-v1`. Required v3 keys also include `class_rules`,
+`class_rule_count`, `class_count` (`16`), `class_endings` (`3`),
+`class_weight_bigram_q8`, `class_weight_trigram_q8`, `class_oov_mass_q8`,
+`discount_bigram_q16` and `discount_trigram_q16`. Metadata keys are sorted.
+
+Sections 1..5 have the same byte layout as v2, with v3 value meanings:
+
+- Unigram probability `P1(w)` is a continuation-count Kneser-Ney estimate:
+  `cont[w]` is the number of distinct retained bigram contexts before `w`,
+  and `P1(w) = (cont[w] + 0.02) / (sum(cont) + 0.02 * total_ids)` quantized to
+  the unigram q8/scale-128 log2 cost.
+- Bigram row backoff byte stores the interpolation weight
+  `lambda2(w1) = 1 - sum_kept((c - D2) / row_total)` quantized q8 (minimum 1),
+  where `D2` is the estimated or configured absolute discount. A retained
+  bigram cost stores `P2 = (c - D2) / row_total + lambda2 * B2lower`, where
+  `B2lower` mixes the class bigram distribution and `P1` (see below).
+- Trigram row backoff byte stores `lambda3(w1,w2)` analogously, and a retained
+  trigram cost stores `P3 = (c - D3) / row_total + lambda3 * B3lower`, where
+  `B3lower` mixes the class trigram distribution with the full bigram
+  probability `P2`. Row-absent trigram contexts use `B3lower` directly
+  (`lambda3 = 1`); row-absent bigram contexts use `B2lower` directly.
+- Costs are quantized with the same scale-64 q8 row encoding as v2.
+
+Class section (id 6) layout:
+
+```text
+varint class_count              (16)
+varint ending_count             (3)
+varint class_name_count         (16)
+repeat class_name_count:
+  varint name_len               (1..32)
+  name bytes                    UTF-8
+u8 weight_bigram_q8             (1..255)
+u8 weight_trigram_q8            (1..255)
+u8 oov_mass_q8                  (0..255)
+16 bytes  class_unigram_cost_q8     P(class)
+256 bytes class_bigram_cost_q8      P(class_next | class_prev)
+4096 bytes class_trigram_cost_q8    P(class_next | class_prev2, class_prev1)
+ceil(total_ids * 4 / 8) bytes packed word_class ids (4 bits per id, low nibble first)
+varint rule_count               (<= 256)
+repeat rule_count in longest-suffix-first order:
+  u8 class_id
+  u8 min_len
+  u8 suffix_len                 (1..32)
+  suffix bytes                  UTF-8
+```
+
+Class ids `0..14` are `base * 3 + ending_group` for bases
+`other=0, noun=1, verb=2, adj=3, adv=4`; id `15` is reserved for special
+tokens. Ending groups are language-specific coarse endings (`ru`:
+consonant/vowel/soft; `en`: other/s/dy). A class cost byte decodes as
+`2^(-byte / 16)` (q8 log2 cost at scale 64). Rules come from the authored
+clean-room `data/open_morphology/{ru,en}_rules.tsv` tables when
+`--morphology-dir` is set, otherwise from a small built-in subset of the same
+suffixes; the source tag is stored in metadata `class_rules`
+(`morphology-rules-v1` or `builtin-suffix-v1`). Rules are deduplicated by
+suffix and ordered by descending UTF-8 suffix length then byte order.
+
+Class backoff is fully determined by the stored tables. For known word `w`,
+class `c`, unigram `P1(w)`, class unigram `Pclass1(c)`, and class
+conditionals `Pclass2`, `Pclass3` decoded from the class costs:
+
+```text
+within(w) = min(1, P1(w) / Pclass1(c))
+B2lower(w | w1) = mu2 * Pclass2(c | class(w1)) * within(w) + (1 - mu2) * P1(w)
+B3lower(w | w1, w2) = mu3 * Pclass3(c | class(w2), class(w1)) * within(w)
+                      + (1 - mu3) * P2(w | w1)
+```
+
+where `mu2 = weight_bigram_q8 / 255` and `mu3 = weight_trigram_q8 / 255`.
+Class distributions are trained from the retained bigram/trigram counts with
+Dirichlet smoothing toward the lower-order class distribution (prior strength
+8.0 for bigrams and trigrams; class unigram floor 0.0005). For an OOV
+candidate (canonical key not in vocabulary), the suffix rules classify it and
+the runtime uses a bounded prior
+`min(0.002, (oov_mass_q8 / 255) * Pclass_context(c))`, where `Pclass_context`
+is the class trigram conditional when a previous word exists, otherwise the
+class bigram conditional; the prior is positive and capped instead of zero.
+No raw corpus text, user text or rule references to private data are stored.
+
 ### Quantization and backoff
 
 For a count `c` and denominator `total`:
@@ -519,9 +616,9 @@ The current committed RU/EN models, their sizes and SHA-256 hashes are listed
 in [q6-public-data.md](q6-public-data.md).
 The decoder rejects malformed files and returns no model; consumers check
 metadata values such as `format` and `lang` before use. Runtime loading accepts
-both header versions: v1 and v2 decode to the same `BkLmModel` scoring
-structure. BKLM v1 and v2 do not persist learned updates and do not define
-4-grams.
+all three header versions: v1, v2 and v3 decode to the same `BkLmModel`
+scoring structure (`classes` is empty for v1/v2). BKLM v1/v2/v3 do not persist
+learned updates and do not define 4-grams.
 
 ### Empty model behavior
 
@@ -538,9 +635,9 @@ when any of these hold:
   header payload length does not equal `file_len - 16`, payload exceeds 64 MiB
   or is smaller than the section directory, or the CRC-32 does not match.
 - Any varint is truncated, overflows 64 bits, or is non-canonical.
-- Section directory count is not 5, ids/reserved/offsets/lengths are not the
-  exact contiguous layout described above, or the final offset does not equal
-  `payload_len`.
+- Section directory count is not 5 (v1/v2) or 6 (v3), ids/reserved/offsets/
+  lengths are not the exact contiguous layout described above, or the final
+  offset does not equal `payload_len`.
 - Metadata count exceeds 256, key/value lengths exceed their limits, bytes are
   not UTF-8, keys are duplicated, or keys are not strictly ascending.
 - Vocabulary count exceeds 1000000, restart interval is not 16, restart count
@@ -558,6 +655,12 @@ when any of these hold:
 - Trigram row count exceeds 1000000, context keys overflow, are not strictly
   ascending, or contain a word id outside total ids, backoff byte is missing,
   or continuations fail the same checks as bigrams.
+- v3 class section fails validation: class/ending/name counts are not 16/3/16,
+  names are empty or over 32 bytes, weights are zero, cost table bounds are
+  wrong, packed word classes contain an id >= 16, bit padding is non-zero,
+  rules exceed 256 or have class id >= 16, zero min_len or suffix, are not
+  ordered longest-first, or trailing bytes remain; v3 metadata misses the
+  required `BKLM3`/quantization/smoothing/class policy values.
 - Any payload bytes remain after the trigram table or outside section bounds.
 - v2 only: a count-width byte is outside `1..8`, a padding bit in a bitmap or
   packed-count stream is set, bitmap popcount differs from `row_count`,
