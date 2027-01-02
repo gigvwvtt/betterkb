@@ -253,61 +253,15 @@ pub fn max_weighted_cost(typed_len: u64) -> u64 {
 /// Code-point Damerau-Levenshtein (optimal string alignment) distance. The
 /// std text helper counts UTF-8 bytes for non-ASCII scripts, which inflates
 /// Cyrillic edits in the policy. Lengths at least 36 and distances above 8
-/// saturate at 9.
+/// saturate at 9; shorter inputs use the bounded bit-parallel kernel.
 fn plain_edits(typed_lc: str, cand_lc: str) -> u64 {
     let n = kb.text.char_count(typed_lc)
     let m = kb.text.char_count(cand_lc)
     if n >= 36 || m >= 36 {
         return 9
     }
-    let prev: [u64; 40] = [0; 40]
-    let prev2: [u64; 40] = [0; 40]
-    let cur: [u64; 40] = [0; 40]
-    let j0: u64 = 0
-    while j0 <= m {
-        prev[j0] = j0
-        prev2[j0] = j0
-        j0 += 1
-    }
-    let i: u64 = 1
-    while i <= n {
-        cur[0] = i
-        let ai = kb.text.cp_index(typed_lc, i - 1)
-        let j: u64 = 1
-        while j <= m {
-            let bj = kb.text.cp_index(cand_lc, j - 1)
-            let sub: u64 = if ai == bj { 0 } else { 1 }
-            let mut_v = prev[j] + 1
-            let ins = cur[j - 1] + 1
-            if ins < mut_v {
-                mut_v = ins
-            }
-            let diag = prev[j - 1] + sub
-            if diag < mut_v {
-                mut_v = diag
-            }
-            if i >= 2 && j >= 2 {
-                let a_prev = kb.text.cp_index(typed_lc, i - 2)
-                let b_prev = kb.text.cp_index(cand_lc, j - 2)
-                if ai == b_prev && a_prev == bj {
-                    let tr = prev2[j - 2] + 1
-                    if tr < mut_v {
-                        mut_v = tr
-                    }
-                }
-            }
-            cur[j] = mut_v
-            j += 1
-        }
-        let k0: u64 = 0
-        while k0 <= m {
-            prev2[k0] = prev[k0]
-            prev[k0] = cur[k0]
-            k0 += 1
-        }
-        i += 1
-    }
-    if prev[m] > 8 { 9 } else { prev[m] }
+    let dist = kb.text.bit_osa_chars(typed_lc, cand_lc, n, m)
+    if dist > 8 { 9 } else { dist }
 }
 
 /// Plain code-point edit count used to decide whether a shallow accepted
