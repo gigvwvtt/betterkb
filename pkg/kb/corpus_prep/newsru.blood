@@ -41,7 +41,7 @@ pub struct NewsruPick {
     pub url: str
 }
 
-fn reject(reason: str) -> NewsruExtract {
+fn newsru_reject(reason: str) -> NewsruExtract {
     let empty: Vec<str> = []
     NewsruExtract {
         ok: false,
@@ -55,7 +55,7 @@ fn reject(reason: str) -> NewsruExtract {
     }
 }
 
-fn find_from(s: str, needle: str, start: u64) -> Option<u64> {
+fn newsru_find_from(s: str, needle: str, start: u64) -> Option<u64> {
     if start >= s.len() {
         return .None
     }
@@ -66,8 +66,8 @@ fn find_from(s: str, needle: str, start: u64) -> Option<u64> {
     .Some(start + rel)
 }
 
-fn find_pos(s: str, needle: str, start: u64) -> u64 {
-    match find_from(s, needle, start) {
+fn newsru_find_pos(s: str, needle: str, start: u64) -> u64 {
+    match newsru_find_from(s, needle, start) {
         .Some(v) => v,
         .None => POS_NONE,
     }
@@ -119,7 +119,7 @@ fn parse_hex_u32(s: str) -> Option<u32> {
     .Some(v.to_u32())
 }
 
-fn decode_entity_name(ent: str) -> Option<u32> {
+fn newsru_decode_entity_name(ent: str) -> Option<u32> {
     if ent == "nbsp" { return .Some(32u32) }
     if ent == "amp" { return .Some(38u32) }
     if ent == "lt" { return .Some(60u32) }
@@ -169,11 +169,11 @@ pub fn decode_entities(s: str) -> str {
             if i > seg {
                 out.push(s[seg..i].clone())
             }
-            let semi = find_pos(s, ";", i + 1)
+            let semi = newsru_find_pos(s, ";", i + 1)
             let mut_done = false
             if semi != POS_NONE && semi > i + 1 && semi - i <= 12u64 {
                 let ent = s[i + 1..semi].clone()
-                match decode_entity_name(ent) {
+                match newsru_decode_entity_name(ent) {
                     .Some(cp) => {
                         std.text.push_scalar(mut out, cp)
                         i = semi + 1
@@ -208,7 +208,7 @@ pub fn strip_tags(s: str) -> str {
             if i > seg {
                 out.push(s[seg..i].clone())
             }
-            let gt = find_pos(s, ">", i + 1)
+            let gt = newsru_find_pos(s, ">", i + 1)
             if gt == POS_NONE {
                 seg = n
                 i = n
@@ -251,15 +251,15 @@ pub fn clean_fragment(raw: str) -> str {
     collapse_ws(decode_entities(strip_tags(raw)))
 }
 
-fn is_space_cp(cp: u32) -> bool {
+fn newsru_is_space_cp(cp: u32) -> bool {
     kb.text.is_ws_cp(cp) || cp == 160u32 || cp == 0x2028u32 || cp == 0x2029u32
 }
 
-fn is_term_cp(cp: u32) -> bool {
+fn newsru_is_term_cp(cp: u32) -> bool {
     cp == 46u32 || cp == 33u32 || cp == 63u32 || cp == 8230u32
 }
 
-fn is_close_quote_cp(cp: u32) -> bool {
+fn newsru_is_close_quote_cp(cp: u32) -> bool {
     cp == 34u32 || cp == 187u32 || cp == 8221u32 || cp == 8217u32 || cp == 39u32
 }
 
@@ -269,7 +269,7 @@ pub fn split_sentences(paragraph: str) -> Vec<str> {
     let n = cps.len()
     let i: u64 = 0
     while i < n {
-        while i < n && is_space_cp(cps[i]) {
+        while i < n && newsru_is_space_cp(cps[i]) {
             i += 1
         }
         if i >= n {
@@ -281,15 +281,15 @@ pub fn split_sentences(paragraph: str) -> Vec<str> {
             let c = cps[i]
             std.text.push_scalar(mut cur, c)
             i += 1
-            if is_term_cp(c) {
+            if newsru_is_term_cp(c) {
                 let j = i
                 let quotes: u64 = 0
-                while j < n && quotes < 4u64 && is_close_quote_cp(cps[j]) {
+                while j < n && quotes < 4u64 && newsru_is_close_quote_cp(cps[j]) {
                     std.text.push_scalar(mut cur, cps[j])
                     j += 1
                     quotes += 1
                 }
-                if j >= n || is_space_cp(cps[j]) {
+                if j >= n || newsru_is_space_cp(cps[j]) {
                     i = j
                     done = true
                 }
@@ -303,7 +303,7 @@ pub fn split_sentences(paragraph: str) -> Vec<str> {
     out
 }
 
-fn has_letter(s: str) -> bool {
+fn newsru_has_letter(s: str) -> bool {
     for raw in s.chars() {
         let cp: u32 = raw
         if kb.text.is_letter_cp(cp) {
@@ -313,7 +313,7 @@ fn has_letter(s: str) -> bool {
     false
 }
 
-fn has_reject_marker(s: str) -> bool {
+fn newsru_has_reject_marker(s: str) -> bool {
     if s.contains("©") || s.contains("Все права защищены") || s.contains("Все права защищены.") ||
        s.contains("перепечат") || s.contains("Перепечат") || s.contains("Copyright") ||
        s.contains("All rights reserved") {
@@ -322,13 +322,13 @@ fn has_reject_marker(s: str) -> bool {
     false
 }
 
-fn attr_value(html: str, marker: str) -> Option<str> {
-    let m = find_pos(html, marker, 0)
+fn newsru_attr_value(html: str, marker: str) -> Option<str> {
+    let m = newsru_find_pos(html, marker, 0)
     if m == POS_NONE {
         return .None
     }
     let start = m + marker.len()
-    let end = find_pos(html, "\"", start)
+    let end = newsru_find_pos(html, "\"", start)
     if end == POS_NONE || end <= start {
         return .None
     }
@@ -337,50 +337,50 @@ fn attr_value(html: str, marker: str) -> Option<str> {
 
 pub fn extract_newsru_page(html: str) -> NewsruExtract {
     if !html.contains(NEWSRU_LICENSE_HREF) || !html.contains(NEWSRU_LICENSE_FOOTER) {
-        return reject("missing_license")
+        return newsru_reject("missing_license")
     }
     let title_tag = "<h1 class=\"article-title\">"
-    let ts = find_pos(html, title_tag, 0)
+    let ts = newsru_find_pos(html, title_tag, 0)
     if ts == POS_NONE {
-        return reject("missing_title")
+        return newsru_reject("missing_title")
     }
     let t_start = ts + title_tag.len()
-    let t_end = find_pos(html, "</h1>", t_start)
+    let t_end = newsru_find_pos(html, "</h1>", t_start)
     if t_end == POS_NONE {
-        return reject("missing_title")
+        return newsru_reject("missing_title")
     }
     let title = clean_fragment(html[t_start..t_end].clone())
     if title.is_empty() {
-        return reject("missing_title")
+        return newsru_reject("missing_title")
     }
-    let canonical = match attr_value(html, "rel=\"canonical\" href=\"") {
+    let canonical = match newsru_attr_value(html, "rel=\"canonical\" href=\"") {
         .Some(v) => v,
-        .None => return reject("missing_canonical"),
+        .None => return newsru_reject("missing_canonical"),
     }
     if canonical.is_empty() {
-        return reject("missing_canonical")
+        return newsru_reject("missing_canonical")
     }
-    let published = match attr_value(html, "property=\"article:published_time\" content=\"") {
+    let published = match newsru_attr_value(html, "property=\"article:published_time\" content=\"") {
         .Some(v) => v,
-        .None => return reject("missing_published"),
+        .None => return newsru_reject("missing_published"),
     }
     if published.is_empty() {
-        return reject("missing_published")
+        return newsru_reject("missing_published")
     }
     let body_tag = "<div class=\"article-text\">"
-    let bs = find_pos(html, body_tag, 0)
+    let bs = newsru_find_pos(html, body_tag, 0)
     if bs == POS_NONE {
-        return reject("missing_body")
+        return newsru_reject("missing_body")
     }
     let body_start = bs + body_tag.len()
     let mut_pos = body_start
     let depth: u64 = 1u64
     let body_end: u64 = POS_NONE
     while depth > 0u64 {
-        let next_open = find_pos(html, "<div", mut_pos)
-        let next_close = find_pos(html, "</div>", mut_pos)
+        let next_open = newsru_find_pos(html, "<div", mut_pos)
+        let next_close = newsru_find_pos(html, "</div>", mut_pos)
         if next_close == POS_NONE {
-            return reject("missing_body")
+            return newsru_reject("missing_body")
         }
         if next_open != POS_NONE && next_open < next_close {
             depth += 1u64
@@ -394,13 +394,13 @@ pub fn extract_newsru_page(html: str) -> NewsruExtract {
         }
     }
     if body_end == POS_NONE || body_end <= body_start {
-        return reject("missing_body")
+        return newsru_reject("missing_body")
     }
     let body = html[body_start..body_end].clone()
     let paragraphs: Vec<str> = []
     let p_pos: u64 = 0
     while true {
-        let p_open = find_pos(body, "<p", p_pos)
+        let p_open = newsru_find_pos(body, "<p", p_pos)
         if p_open == POS_NONE {
             break
         }
@@ -414,26 +414,26 @@ pub fn extract_newsru_page(html: str) -> NewsruExtract {
             p_pos = p_open + 2u64
             continue
         }
-        let gt = find_pos(body, ">", after)
+        let gt = newsru_find_pos(body, ">", after)
         if gt == POS_NONE {
             break
         }
-        let close = find_pos(body, "</p>", gt + 1u64)
+        let close = newsru_find_pos(body, "</p>", gt + 1u64)
         if close == POS_NONE {
             break
         }
         let raw_para = body[gt + 1u64..close].clone()
         let para = clean_fragment(raw_para)
         if !para.is_empty() {
-            if has_reject_marker(para) {
-                return reject("license_marker")
+            if newsru_has_reject_marker(para) {
+                return newsru_reject("license_marker")
             }
             paragraphs.push(para)
         }
         p_pos = close + 4u64
     }
     if paragraphs.len() == 0u64 {
-        return reject("empty_body")
+        return newsru_reject("empty_body")
     }
     let sentences: Vec<str> = []
     let dropped: u64 = 0u64
@@ -441,7 +441,7 @@ pub fn extract_newsru_page(html: str) -> NewsruExtract {
         let split = split_sentences(para)
         for raw_s in split {
             let s = raw_s.trim().clone()
-            if s.len() >= NEWSRU_MIN_SENTENCE_BYTES && has_letter(s.clone()) {
+            if s.len() >= NEWSRU_MIN_SENTENCE_BYTES && newsru_has_letter(s.clone()) {
                 sentences.push(s)
             } else {
                 dropped += 1u64
@@ -449,7 +449,7 @@ pub fn extract_newsru_page(html: str) -> NewsruExtract {
         }
     }
     if sentences.len() == 0u64 {
-        return reject("no_sentences")
+        return newsru_reject("no_sentences")
     }
     NewsruExtract {
         ok: true,
@@ -527,11 +527,11 @@ pub fn sitemap_picks(xml: str, year: str, limit: u64, salt: str) -> Vec<NewsruPi
     let picks: Vec<NewsruPick> = []
     let pos: u64 = 0
     while true {
-        let s = find_pos(xml, "<loc>", pos)
+        let s = newsru_find_pos(xml, "<loc>", pos)
         if s == POS_NONE {
             break
         }
-        let e = find_pos(xml, "</loc>", s + 5u64)
+        let e = newsru_find_pos(xml, "</loc>", s + 5u64)
         if e == POS_NONE {
             break
         }

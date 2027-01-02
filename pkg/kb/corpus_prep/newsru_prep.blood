@@ -42,7 +42,7 @@ pub struct NewsruPrepResult {
     pub meta_json: str
 }
 
-fn new_stats() -> NewsruStats {
+fn newsru_new_stats() -> NewsruStats {
     NewsruStats {
         manifest_sha256: "",
         manifest_lines: 0,
@@ -75,13 +75,13 @@ fn new_stats() -> NewsruStats {
     }
 }
 
-fn sha256_hex(data: [u8]) -> str {
+fn newsru_sha256_hex(data: [u8]) -> str {
     let h = std.crypto.Sha256.new()
     std.crypto.Sha256.update(mut h, data)
     std.enc.hex_32(std.crypto.Sha256.finish(mut h))
 }
 
-fn read_file_opt(path: str) -> Option<std.bytes.Bytes> needs { std.sys.Fs } {
+fn newsru_read_file_opt(path: str) -> Option<std.bytes.Bytes> needs { std.sys.Fs } {
     let out: Option<std.bytes.Bytes> = try {
         .Some(std.sys.Fs.read(path)?)
     } catch {
@@ -91,7 +91,7 @@ fn read_file_opt(path: str) -> Option<std.bytes.Bytes> needs { std.sys.Fs } {
     out
 }
 
-fn bytes_to_utf8(raw: std.bytes.Bytes) -> Option<str> {
+fn newsru_bytes_to_utf8(raw: std.bytes.Bytes) -> Option<str> {
     let out: Option<str> = try {
         let slice = raw.view_of()
         .Some(std.bytes.to_str(slice)?)
@@ -101,7 +101,7 @@ fn bytes_to_utf8(raw: std.bytes.Bytes) -> Option<str> {
     out
 }
 
-fn reject_reason_note(mut stats: NewsruStats, reason: str) {
+fn newsru_reject_reason_note(mut stats: NewsruStats, reason: str) {
     if reason == "missing_license" {
         stats.rejected_missing_license += 1
     } else if reason == "missing_title" {
@@ -123,7 +123,7 @@ fn reject_reason_note(mut stats: NewsruStats, reason: str) {
     }
 }
 
-fn meta_json_for(s: NewsruStats) -> str {
+fn newsru_meta_json_for(s: NewsruStats) -> str {
     let j = "{\n"
     j.push("  \"format\": \"betterkb-newsru-slice-meta-v1\",\n")
     j.push("  \"corpus\": \"NEWSru.com archive slice\",\n")
@@ -178,12 +178,12 @@ pub fn prepare_newsru(
     run_date: str,
 ) -> NewsruPrepResult needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let manifest_text = std.sys.Fs.read_text(manifest_path)?
-    let stats = new_stats()
+    let stats = newsru_new_stats()
     stats.holdout_mod = holdout_mod
     stats.holdout_salt = holdout_salt.clone()
     stats.run_date = run_date.clone()
     let manifest_bytes = std.bytes.of_str(manifest_text.clone())
-    stats.manifest_sha256 = sha256_hex(manifest_bytes.view_of())
+    stats.manifest_sha256 = newsru_sha256_hex(manifest_bytes.view_of())
 
     let train_text = ""
     let heldout_text = ""
@@ -210,7 +210,7 @@ pub fn prepare_newsru(
             rejected_text.push("${url}\tfetch_status_${status}\n")
             continue
         }
-        let raw = match read_file_opt(path.clone()) {
+        let raw = match newsru_read_file_opt(path.clone()) {
             .Some(v) => v,
             .None => {
                 stats.pages_read_failed += 1
@@ -218,13 +218,13 @@ pub fn prepare_newsru(
                 continue
             },
         }
-        let hash_got = sha256_hex(raw.view_of())
+        let hash_got = newsru_sha256_hex(raw.view_of())
         if hash_got != hash_want {
             stats.pages_hash_mismatch += 1
             rejected_text.push("${url}\thash_mismatch expected=${hash_want} got=${hash_got}\n")
             continue
         }
-        let html = match bytes_to_utf8(raw) {
+        let html = match newsru_bytes_to_utf8(raw) {
             .Some(v) => v,
             .None => {
                 stats.pages_bad_utf8 += 1
@@ -235,7 +235,7 @@ pub fn prepare_newsru(
         stats.pages_seen += 1
         let ex = extract_newsru_page(html)
         if !ex.ok {
-            reject_reason_note(mut stats, ex.reason.clone())
+            newsru_reject_reason_note(mut stats, ex.reason.clone())
             rejected_text.push("${url}\t${ex.reason}\n")
             continue
         }
@@ -276,7 +276,7 @@ pub fn prepare_newsru(
     std.sys.Fs.write(heldout_path, std.bytes.of_str(heldout_text))?
     std.sys.Fs.write(attr_path, std.bytes.of_str(attr_text))?
     std.sys.Fs.write(rejected_path, std.bytes.of_str(rejected_text))?
-    let meta = meta_json_for(stats)
+    let meta = newsru_meta_json_for(stats)
     std.sys.Fs.write(meta_path, std.bytes.of_str(meta.clone()))?
     NewsruPrepResult { stats: stats, meta_json: meta }
 }
