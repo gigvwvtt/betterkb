@@ -31,7 +31,7 @@ touch or swipe corpus is copied into the repository.
 | `q6_display_eval.blood` | Authored synthetic display-side Russian `е`/`ё` restoration cases for Q6 surface output: restored (`еще` -> `ещё`), ambiguous minimal pairs (`все`/`всё`, `берет`/`берёт`, `все-таки`/`всё-таки`) and negative exact/already-`ё`/missing cases. Output uses stable `q6_display_eval key=value` counts; canonical Q6 metrics stay unchanged. |
 | `unified_scorecard.blood` | Shared rows, text report and `betterkb.eval.unified.v1` JSON. Rates come from the same helpers for both renderers. |
 | `autocorrect_feedback_eval.blood` | Report-only deterministic replay for opt-in correction feedback: revert suppresses a repeat, accepted evidence boosts the next use, incognito and no-learning fields write nothing, decay/LRU bounds, and empty-feedback legacy/unified parity. Reads `pkg/kb/eval/fixtures/feedback_replay.tsv` and prints stable `autocorrect_feedback_eval key=value` lines. |
-| `external_eval.blood` | Report-only external evaluation over frozen RuSpellGold word pairs, Tatoeba held-out sentences and clean-room protected negatives: parsers with skip-reason counts, fixture bytes/SHA-256, deterministic bootstrap/Wilson confidence intervals, deterministic dev/val/test split metadata, per-group typo breakdowns, folded-ё `folded_equiv` and informational `exact_yo` fields, counts-only kept-row gate and candidate-stage attribution, candidate-generation probe and kept-row candidate/winner trace, hard-guard morphology attribution and no-candidate target-coverage diagnostics, evaluation-only context typo fixture builder/eval, Q6 corpus metrics and production next-word pipeline metrics. Output uses stable `ext_typo_eval`, `ext_typo_partition_eval`, `ext_typo_pipeline_eval`, `ext_typo_gate_eval`, `ext_typo_stage_eval`, `ext_typo_candidate_probe`, `ext_typo_winner_trace`, `ext_typo_morph_guard_eval`, `ext_typo_coverage_eval`, `ext_typo_absent_source_eval`, `ext_context_typo_eval`, `ext_context_typo_family`, `ext_negative_eval`, `ext_negative_summary` and `ext_nextword_eval key=value` lines. |
+| `external_eval.blood` | Report-only external evaluation over frozen RuSpellGold word pairs, Tatoeba held-out sentences and clean-room protected negatives: parsers with skip-reason counts, fixture bytes/SHA-256, deterministic bootstrap/Wilson confidence intervals, deterministic dev/val/test split metadata, per-group typo breakdowns, folded-ё `folded_equiv` and informational `exact_yo` fields, counts-only kept-row gate and candidate-stage attribution, candidate-generation probe and kept-row candidate/winner trace, hard-guard morphology attribution and no-candidate target-coverage diagnostics, evaluation-only context typo fixture builder/eval, row-disposition funnel cross-audit, Q6 corpus metrics and production next-word pipeline metrics. Output uses stable `ext_typo_eval`, `ext_typo_partition_eval`, `ext_typo_pipeline_eval`, `ext_typo_gate_eval`, `ext_typo_stage_eval`, `ext_typo_candidate_probe`, `ext_typo_winner_trace`, `ext_typo_morph_guard_eval`, `ext_typo_coverage_eval`, `ext_typo_absent_source_eval`, `ext_context_typo_eval`, `ext_context_typo_family`, `ext_negative_eval`, `ext_negative_summary`, `ext_row_funnel`, `ext_row_funnel_summary`, `ext_row_funnel_total` and `ext_nextword_eval key=value` lines. |
 | `timing.blood` | In-process `kb.keyboard.load` and `load_lazy` samples. The first full load is the cold sample and later loads are warm-cache medians. These are load approximations, not keyboard-show or device timings. |
 | `golden.blood`, `golden_snapshots.blood` | Builders for autocorrect, candidates, swipe, next-word and spatial-gate snapshots, plus read-only check and explicit update helpers. |
 
@@ -382,6 +382,88 @@ writes the summary to `autocorrect-feedback-replay.log`. The replay is
 report-only for quality baselines, while `pkg/kb/keyboard/tests/autocorrect_feedback_tests.blood`
 and `pkg/kb/eval/autocorrect_feedback_eval_tests.blood` assert all deterministic
 scenarios pass.
+
+### Report-only row-disposition funnel cross-audit
+
+`external_eval.blood` reconciles the overlapping generation, recall, winner
+trace, paired scoring/pool and negative-safety classifications into one
+deterministic per-row funnel taxonomy. `ext_row_funnel_classify` is a pure
+classifier over counts-only signals; every row maps to exactly one disposition
+and the per-scope rows sum to the evaluated row count. No typed, expected or
+candidate text enters the classifier, logs or output.
+
+| Stage | Dispositions |
+|---|---|
+| `accepted` | `accepted_exact`, `accepted_folded`, `accepted_folded_kept`, `accepted_wrong` |
+| `lexicon` | `unreachable_lexicon` (target absent from the active dictionary) |
+| `generation` | `unreachable_generation` (present target unreachable by production, bounded pool and extended scan; reason is the finite miss code) |
+| `extended` | `starved_extended_only` (reachable only in the extended probe; production/pool scan or cap starvation) |
+| `pool` | `starved_pool_only` (in the bounded pool but not the production union; staged early accept/scope starvation) |
+| `production` | `rejected_guard`, `rejected_morphology`, `rejected_policy`, `rejected_threshold`, `rejected_rival_margin`, `rejected_rival`, `rejected_final_gate` (target generated in production but not selected; reason is the finite gate/decision code) |
+| `negative` | `negative_safe`, `negative_false_correction` |
+
+`eval external` emits counts-only lines for every evaluation scope
+(`typo`, `context`, `negative`, `negative_existing`) with the cross-tab
+dimensions `lang`, fixture `split` (`dev`/`val`/`test`), error `family`,
+`scoring` (`legacy`/`unified`), `pool` (`legacy`/`pool`), `disposition`,
+`stage`, `reason` and `count`:
+
+```
+ext_row_funnel lang=ru scope=typo split=dev family=spelling scoring=legacy pool=legacy disposition=... stage=... reason=... count=N
+ext_row_funnel_summary lang=ru scope=typo scoring=legacy pool=legacy disposition=... count=N
+ext_row_funnel_total lang=ru scope=typo scoring=legacy pool=legacy rows=N
+```
+
+Typo families are `spelling` and `yo`; context families are `single_key`,
+`omission`, `transposition`, `two_edit` and `untouched`; negative families are
+the fixture category. Context splits use `ext_context_split` over
+`lang`/`sent_id`/`family`/`typed_token` with the same `betterkb-eval-split-v1`
+salt and dev/val/test thresholds; negative splits reuse `ext_word_split`.
+`ext_row_funnel_summary` aggregates across split/family/reason and
+`ext_row_funnel_total` reports the scope row total for partition checks. The CI
+`Autocorrect row disposition funnel (report-only)` step writes these lines for
+all four `legacy|unified` scoring x `legacy|pool` runs to
+`autocorrect-row-funnel-eval.log` and appends the totals and summaries to the
+job summary. Blood tests in `external_eval_tests.blood` assert deterministic
+classification, coverage of every disposition, additive summary/total
+invariants and absence of raw text.
+
+Prior CI observations reconciled by the funnel (report-only, not a quality
+floor):
+
+- Winner trace from PR #171, 104 kept target-present spelling rows:
+  `not_generated_production` 52, `filtered_policy` 27, `final_gate_other` 20,
+  `rival_margin` 3, `lost_to_winner` 1, `filtered_guard` 1. In funnel terms
+  `rival_margin` 3 maps to `rejected_rival_margin`, `lost_to_winner` 1 to
+  `rejected_rival`, `filtered_guard` 1 to `rejected_guard`, while
+  `filtered_policy` 27 and `final_gate_other` 20 split by finite reason into
+  `rejected_policy`, `rejected_morphology`, `rejected_threshold`,
+  `rejected_guard` and `rejected_final_gate`. The 52
+  `not_generated_production` rows resolve into generation starvation versus
+  unreachable generation.
+- Candidate generator recall audit from PR #173, target-present typo rows:
+  358 total, production union 343, bounded pool 344, extended probe 353;
+  context RU production/pool 143 of 156 and extended 149; context EN 132 of
+  154 and extended 133. Funnel stage counts preserve this reconciliation:
+  generation-reachable but non-production rows are `starved_pool_only` or
+  `starved_extended_only`, while rows missing from all three probes are
+  `unreachable_generation`.
+- Paired eval from PR #173 CI run
+  [`53293093375`](https://github.com/gigvwvtt/betterkb/actions/runs/53293093375)
+  across legacy/unified scoring and legacy/pool:
+
+| Scoring / pool | Typo corrected / wrong / absent wrong | Context RU folded / wrong | Context EN folded / wrong | Negatives RU / EN |
+|---|---|---|---|---|
+| `legacy` / `legacy` | 137 / 36 / 11 | 94 / 12 | 102 / 28 | 28 / 26 |
+| `legacy` / `pool` | 135 / 49 / 19 | 97 family folded / 11 | 29 wrong | 29 / 26 |
+| `unified` / `legacy` | 141 / 36 / 12 | 93 / 17 | 97 / 14 | 25 / 13 |
+| `unified` / `pool` | 151 / 42 / 16 | 96 / 12 | 96 / 12 | 25 / 13 |
+
+  Funnel `scoring` and `pool` dimensions label each row set from its own run,
+  so the same disposition cross-tab can be compared directly across the four
+  modes without mixing overlapping legacy classifications. In particular
+  `accepted_wrong` tracks wrong corrections per mode and `negative_safe` /
+  `negative_false_correction` track protected-negative safety per mode.
 
 ### Report-only CI baseline
 
@@ -870,7 +952,7 @@ as the current measurement for a change.
 
 | Workflow | Trigger | What it runs |
 |---|---|---|
-| `.github/workflows/ci.yml` | Pull request to `dev`, push to `dev`, manual | Jobs `check`, `android` and `gate`. `check` runs Blood check, tests, lint, JNI signature parity, tool self-tests, morphology verification, CLI build, public asset verification, CLI smoke tests, report-only Q6 probe and external-fixture evaluations, report-only CLI latency and an optional report-only benchmark gate on manual dispatch. `android` builds debug and release APKs, checks public APK assets, runs Android unit tests and compiles instrumentation tests. `gate` requires both jobs to succeed. |
+| `.github/workflows/ci.yml` | Pull request to `dev`, push to `dev`, manual | Jobs `check`, `android` and `gate`. `check` runs Blood check, tests, lint, JNI signature parity, tool self-tests, morphology verification, CLI build, public asset verification, CLI smoke tests, report-only Q6 probe and external-fixture evaluations (including the report-only row-disposition funnel cross-audit), report-only CLI latency and an optional report-only benchmark gate on manual dispatch. `android` builds debug and release APKs, checks public APK assets, runs Android unit tests and compiles instrumentation tests. `gate` requires both jobs to succeed. |
 | `.github/workflows/bench.yml` | Manual | Builds current and optional `compare_ref` CLI and cdylib on `ubuntu-24.04`, runs engine and interaction suites, publishes summary and trend artifacts. Optional `threshold_pct` with `compare_ref` turns on the trend gate. |
 | `.github/workflows/android-bench.yml` | Manual | Builds debug APKs, runs instrumentation benchmarks on an API 35 x86_64 emulator with ARM translation, and compares optional `compare_ref` results. |
 | `.github/workflows/android-e2e.yml` | Manual | Runs Maestro flows on an API 35 x86_64 emulator with ARM translation using the debug APK and `DebugActivity`. |
@@ -901,6 +983,7 @@ third-party corpus data for normal PR checks.
   `ext_typo_absent_source_eval`, `ext_context_typo_eval`,
   `ext_context_typo_family`, `ext_negative_eval`, `ext_negative_summary`,
   `ext_candidate_audit`, `ext_candidate_pool_eval`,
+  `ext_row_funnel`, `ext_row_funnel_summary`, `ext_row_funnel_total`,
   `ext_autocorrect_scoring_eval` and `ext_nextword_eval` lines with fixture bytes/SHA-256, input/skip counters,
   metric counts/rates, bootstrap CI fields, deterministic split groups and
   counts-only kept-row gate, stage, candidate-probe, winner-trace,

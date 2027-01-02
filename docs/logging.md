@@ -325,8 +325,19 @@ enabled, structured events flow through `kb.logging`:
   also emits counts-only `ext_typo_policy_census` axis/bucket counts and
   `ext_typo_policy_sensitivity` bounded policy-variant counts (`scope`,
   `outcome`, `variant`, `gate`, `reason`, `probe`, `metric`, `count`) with
-  calibration/class and guard-stage splits. No raw typed, expected or
-  candidate text leaves the eval. Silent when logging is off.
+  calibration/class and guard-stage splits. The same eval emits counts-only
+  row-disposition cross-audit lines `ext_row_funnel lang=... scope=... split=...
+  family=... scoring=... pool=... disposition=... stage=... reason=... count=N`,
+  with `ext_row_funnel_summary` aggregated by disposition and
+  `ext_row_funnel_total` per scope/mode. The taxonomy classifies every typo,
+  context typo/untouched and protected-negative row once into accepted,
+  lexicon/generation unreachable, extended/pool starvation, production
+  guard/morphology/policy/threshold/rival-margin/rival/final-gate rejection or
+  negative safety, using only stable finite names and counts. Context eval
+  captures the same bounded debug events per case and drains its buffer before
+  each generator audit; no raw typed, expected or candidate text leaves the
+  eval and no production log level or release path changes. Silent when
+  logging is off.
 - `src=autocorrect ev=morph_guard` (debug only, release-silent) — guarded
   block attribution with bounded metadata and no word or candidate text:
   `lang`, `gate` (`morphology_guard`/`morph_known_keep`), `point`

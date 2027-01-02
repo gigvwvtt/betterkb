@@ -211,6 +211,21 @@ jobs:
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY" autocorrect-feedback-replay.log
 
+      - name: Autocorrect row disposition funnel (report-only)
+        run: |
+          set -euo pipefail
+          {
+            echo "## Autocorrect row disposition funnel (report-only)"
+            echo '```'
+            for scoring in legacy unified; do
+              for pool in legacy pool; do
+                echo "autocorrect_row_funnel_section scoring=${scoring} pool=${pool}"
+                grep -E '^ext_row_funnel_(total|summary) ' "autocorrect-pool-${scoring}-${pool}.log" || true
+              done
+            done
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY" autocorrect-row-funnel-eval.log
+
       - name: CLI latency probe (report-only)
         env:
           BETTERKB_DATA: ${{ github.workspace }}/build/data
