@@ -81,8 +81,8 @@ fn newsru_sha256_hex(data: [u8]) -> str {
     std.enc.hex_32(std.crypto.Sha256.finish(mut h))
 }
 
-fn newsru_read_file_opt(path: str) -> Option<std.bytes.Bytes> needs { std.sys.Fs } {
-    let out: Option<std.bytes.Bytes> = try {
+fn newsru_read_file_opt(path: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    let out: Option<Vec<u8>> = try {
         .Some(std.sys.Fs.read(path)?)
     } catch {
         std.sys.IoError { .. } => .None,
@@ -91,10 +91,9 @@ fn newsru_read_file_opt(path: str) -> Option<std.bytes.Bytes> needs { std.sys.Fs
     out
 }
 
-fn newsru_bytes_to_utf8(raw: std.bytes.Bytes) -> Option<str> {
+fn newsru_bytes_to_utf8(raw: Vec<u8>) -> Option<str> {
     let out: Option<str> = try {
-        let slice = raw.view_of()
-        .Some(std.bytes.to_str(slice)?)
+        .Some(std.text.from_utf8_slice(raw.view_of())?)
     } catch {
         std.Malformed { .. } => .None,
     }
