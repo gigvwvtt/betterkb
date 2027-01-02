@@ -18,12 +18,11 @@ fn oov_strict_ru_dict() -> kb.dictionary.Dict {
     kb.dictionary.load_text(.Ru, "проверки 100000\nкряква 100000\nкрэква 100000\nизвестное 100000\n")
 }
 
-fn oov_strict_prepare(mut k: Keyboard) -> Keyboard {
+fn oov_strict_prepare(mut k: Keyboard) {
     k.morph = oov_strict_ru_pack()
     kb.keyboard.set_language(mut k, .Ru)
     kb.keyboard.set_incognito(mut k, true)
     k.ru_dict = oov_strict_ru_dict()
-    k
 }
 
 test "morph variant validates normalizes and defaults off" {
@@ -40,8 +39,8 @@ test "morph variant validates normalizes and defaults off" {
 
 test "morph oov strict guard boundaries allow only narrow oov cases" {
     provide { std.sys.Host } {
-        let k0 = kb.keyboard.load("fixtures/mini", oov_strict_settings())?
-        let k = oov_strict_prepare(mut k0)
+        let k = kb.keyboard.load("fixtures/mini", oov_strict_settings())?
+        oov_strict_prepare(mut k)
         assert !morph_oov_strict_active(k)
 
         let lex_guard = morphology_guard(k, "проверка")
@@ -104,8 +103,8 @@ test "morph oov strict guard boundaries allow only narrow oov cases" {
 
 test "morph oov strict variant allows strict oov corrections and logs counts only" {
     provide { std.sys.Host } {
-        let off0 = kb.keyboard.load("fixtures/mini", oov_strict_settings())?
-        let off = oov_strict_prepare(mut off0)
+        let off = kb.keyboard.load("fixtures/mini", oov_strict_settings())?
+        oov_strict_prepare(mut off)
         kb.keyboard.enable_log(mut off, .Debug, 4096)
         off.editor.set_text("проверка")
         let _ = kb.keyboard.commit_current_word(mut off)
@@ -113,8 +112,8 @@ test "morph oov strict variant allows strict oov corrections and logs counts onl
         let off_log = off.log.drain_text()
         assert !off_log.contains("ev=morph_oov_strict")
 
-        let k0 = kb.keyboard.load("fixtures/mini", oov_strict_settings())?
-        let k = oov_strict_prepare(mut k0)
+        let k = kb.keyboard.load("fixtures/mini", oov_strict_settings())?
+        oov_strict_prepare(mut k)
         k.autocorrect_morph_variant = MORPH_VARIANT_OOV_STRICT
         kb.keyboard.enable_log(mut k, .Debug, 4096)
         k.editor.set_text("проверка")
@@ -147,8 +146,8 @@ test "morph oov strict variant allows strict oov corrections and logs counts onl
         assert metrics.contains("metric name=autocorrect.morph_oov_strict.checked")
         assert metrics.contains("metric name=autocorrect.morph_oov_strict.allowed")
 
-        let default_post0 = kb.keyboard.load("fixtures/mini", oov_strict_settings())?
-        let default_post = oov_strict_prepare(mut default_post0)
+        let default_post = kb.keyboard.load("fixtures/mini", oov_strict_settings())?
+        oov_strict_prepare(mut default_post)
         default_post.editor.set_text("крякво")
         let _ = kb.keyboard.commit_current_word(mut default_post)
         assert default_post.editor.text == "крякво"
@@ -157,8 +156,8 @@ test "morph oov strict variant allows strict oov corrections and logs counts onl
 
 test "morph oov strict variant stays silent when debug logging is off" {
     provide { std.sys.Host } {
-        let k0 = kb.keyboard.load("fixtures/mini", oov_strict_settings())?
-        let k = oov_strict_prepare(mut k0)
+        let k = kb.keyboard.load("fixtures/mini", oov_strict_settings())?
+        oov_strict_prepare(mut k)
         k.autocorrect_morph_variant = MORPH_VARIANT_OOV_STRICT
         k.editor.set_text("проверка")
         let _ = kb.keyboard.commit_current_word(mut k)
