@@ -16,12 +16,112 @@ pub fn morphology_guard(k: Keyboard, lc: str) -> kb.morphology.Guard {
     }
 }
 
-pub fn morphology_allows_correction(k: Keyboard, typed_lc: str, cand_lc: str, g: kb.morphology.Guard) -> bool {
+/// Record the bounded terminal decision metric and call-point metric for one
+/// runtime guard evaluation. Debug-log gated: disabled logs and release build
+/// return before any metric name is formatted.
+pub fn log_morphology_pack_state(mut k: Keyboard) {
+    if !kb.logging.Log.wants(k.log, .Debug) {
+        return
+    }
+    k.morph_pack_logged = true
+    let st = k.morph_load.clone()
+    kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.morph.pack.status.${st.status}")
+    log_event(mut k, .Debug, "autocorrect", "morph_pack", [
+        kb.logging.text("lang", k.lang.code()),
+        kb.logging.text("status", st.status)
+        kb.logging.uint("missing_files", st.missing_files)
+        kb.logging.uint("malformed_filters", st.malformed_filters)
+        kb.logging.uint("parse_errors", st.parse_errors)
+        kb.logging.uint("ru_rules", st.ru_rules)
+        kb.logging.uint("en_rules", st.en_rules)
+        kb.logging.uint("ru_filter_words", st.ru_filter_words)
+        kb.logging.uint("en_filter_words", st.en_filter_words)
+        kb.logging.uint("en_irregular", st.en_irregular)
+        kb.logging.uint("en_contractions", st.en_contractions)
+    ])
+}
+
+fn record_morph_guard_call(mut k: Keyboard, g: kb.morphology.Guard, point: str) {
+    if !kb.logging.Log.wants(k.log, .Debug) {
+        return
+    }
+    if !k.morph_pack_logged {
+        log_morphology_pack_state(mut k)
+    }
+    kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.morph.decision.${kb.morphology.decision_name(g.decision)}")
+    kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.morph.call.${point}")
+    kb.logging.Metrics.observe(mut k.log.metrics, "autocorrect.morph.rules_seen", g.trace.rules_seen)
+    if g.trace.rules_skipped_min_len > 0 {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.morph.rule_skip.min_len")
+    }
+    if g.trace.rules_skipped_suffix > 0 {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.morph.rule_skip.suffix")
+    }
+    if g.trace.rules_skipped_too_short > 0 {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.morph.rule_skip.too_short")
+    }
+    if g.trace.rules_skipped_min_stem > 0 {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.morph.rule_skip.min_stem")
+    }
+    if g.trace.rules_skipped_stem_unknown > 0 {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.morph.rule_skip.stem_unknown")
+    }
+    if g.trace.rules_skipped_verb_guard > 0 {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.morph.rule_skip.verb_guard")
+    }
+    if g.trace.pack_empty {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.morph.pack.empty")
+    }
+    if g.trace.pack_errors > 0 {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.morph.pack.errors")
+    }
+}
+
+/// Runtime guard entry that keeps the pure guard result and records the
+/// bounded decision/call metrics. Use this from production call sites; the
+/// pure `morphology_guard` stays available for debug recompute and probe-like
+/// queries that must not double-count a decision.
+pub fn morphology_guard_logged(mut k: Keyboard, lc: str, point: str) -> kb.morphology.Guard {
+    let g = morphology_guard(k, lc)
+    record_morph_guard_call(mut k, g, point)
+    g
+}
+
+/// Record one guard outcome at a decision point (block/release or allow) for
+/// bounded metrics. Point names are finite constants owned by callers.
+pub fn record_morph_point_outcome(mut k: Keyboard, point: str, blocked: bool) {
+    if !kb.logging.Log.wants(k.log, .Debug) {
+        return
+    }
+    if blocked {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.morph.point.${point}.block")
+    } else {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.morph.point.${point}.allow")
+    }
+}
+
+pub fn record_morph_correction_outcome(mut k: Keyboard, decision: kb.morphology.CorrectionDecision, allowed: bool) {
+    if !kb.logging.Log.wants(k.log, .Debug) {
+        return
+    }
+    if allowed {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.morph.correction.allow")
+    } else {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.morph.correction.deny")
+    }
+    kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.morph.correction.${kb.morphology.correction_decision_name(decision)}")
+}
+
+pub fn morphology_correction_check(k: Keyboard, typed_lc: str, cand_lc: str, g: kb.morphology.Guard) -> kb.morphology.CorrectionCheck {
     let options = morphology_options(k)
     match k.lang {
-        .Ru => kb.morphology.correction_allowed_with(k.morph, .Ru, typed_lc, cand_lc, g, k.ru_dict, options)
-        .En => kb.morphology.correction_allowed_with(k.morph, .En, typed_lc, cand_lc, g, k.en_dict, options)
+        .Ru => kb.morphology.correction_check_with(k.morph, .Ru, typed_lc, cand_lc, g, k.ru_dict, options)
+        .En => kb.morphology.correction_check_with(k.morph, .En, typed_lc, cand_lc, g, k.en_dict, options)
     }
+}
+
+pub fn morphology_allows_correction(k: Keyboard, typed_lc: str, cand_lc: str, g: kb.morphology.Guard) -> bool {
+    morphology_correction_check(k, typed_lc, cand_lc, g).allowed
 }
 
 fn known_stem_len_ok(s: str) -> bool {
@@ -32,11 +132,11 @@ fn known_stem_len_ok(s: str) -> bool {
 /// a different word, but never to another form of the same stem/lemma just
 /// because it is more frequent. Different-stem recall such as a rare known
 /// typo remains available.
-pub fn known_morph_keep(k: Keyboard, typed_guard: kb.morphology.Guard, cand_lc: str) -> bool {
+pub fn known_morph_keep(mut k: Keyboard, typed_guard: kb.morphology.Guard, cand_lc: str) -> bool {
     if !typed_guard.protected {
         return false
     }
-    let cand_guard = morphology_guard(k, cand_lc)
+    let cand_guard = morphology_guard_logged(mut k, cand_lc, "known_candidate")
     if !cand_guard.protected {
         return false
     }

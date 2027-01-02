@@ -1389,7 +1389,7 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
     let accepted: Vec<CandidateWord> = []
     let mut_trace_emitted: u64 = 0
     let guard_ctx = guard_context(k, typed_lc.clone(), typed.known)
-    let typed_morph = morphology_guard(k, typed_lc.clone())
+    let typed_morph = morphology_guard_logged(mut k, typed_lc.clone(), "pick_typed")
     for raw in candidates {
         let raw_word = if log_on { raw.word.clone() } else { "" }
         if !word_allowed(k, raw.word) {
@@ -1456,10 +1456,12 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
             }
             continue
         }
-        if known && known_morph_keep(k, typed_morph, cand.lc) {
+        let keep_morph = if known { known_morph_keep(mut k, typed_morph, cand.lc) } else { false }
+        if keep_morph {
             last_reason = .KnownMorphKept
+            record_morph_point_outcome(mut k, "known_candidate", true)
             if log_on {
-                log_morph_guard_block(mut k, typed_morph, "known_candidate", "morph_known_keep", kb.text.char_count(typed_lc), cand.lc, true)
+                log_morph_guard_block(mut k, typed_morph, "known_candidate", "morph_known_keep", kb.text.char_count(typed_lc), cand.lc, true, "none", .None)
                 if mut_trace_emitted < 16u64 {
                     log_candidate_trace(mut k, source, raw_word.clone(), "guard", "morph_known_keep", 0.0, "known_morph", "morph_known_keep", 0.0, 0.0)
                     mut_trace_emitted += 1
@@ -1469,6 +1471,9 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
                 last_cost = cand.cost
             }
             continue
+        }
+        if known {
+            record_morph_point_outcome(mut k, "known_candidate", false)
         }
         let hard = unified_candidate_guard(k, typed, cand.clone())
         if hard != .Acceptable {

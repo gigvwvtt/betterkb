@@ -45,6 +45,118 @@ pub fn reason_name(r: Reason) -> str {
     }
 }
 
+/// Stable finite terminal path code for one guard evaluation. Every return
+/// path in guard_word_with/guard_ru/guard_en/guard_hyphen/match_rules_in maps
+/// to exactly one of these names; callers may use the name in bounded metrics
+/// and debug events without exposing word or stem text.
+@derive(Copy, Eq)
+pub enum Decision {
+    EmptyWord
+    InvalidPlain
+    InvalidHyphen
+    TooFewSegments
+    ElongationKnown
+    LexiconHit
+    LexiconYo
+    FoldedYo
+    HyphenLexicon
+    HyphenParticle
+    HyphenSegmentsKnown
+    HyphenSegmentUnknown
+    ContractionHit
+    ContractionMiss
+    ApostropheInvalid
+    RuleHit
+    RuleMiss
+    IrregularHit
+    InflectionRuleHit
+    VerbGuardHit
+    VerbGuardDisabled
+    StemUnknown
+    NoRuleMatch
+}
+
+pub fn decision_name(d: Decision) -> str {
+    match d {
+        .EmptyWord => "empty_word"
+        .InvalidPlain => "invalid_plain"
+        .InvalidHyphen => "invalid_hyphen"
+        .TooFewSegments => "too_few_segments"
+        .ElongationKnown => "elongation_known"
+        .LexiconHit => "lexicon_hit"
+        .LexiconYo => "lexicon_yo"
+        .FoldedYo => "folded_yo"
+        .HyphenLexicon => "hyphen_lexicon"
+        .HyphenParticle => "hyphen_particle"
+        .HyphenSegmentsKnown => "hyphen_segments_known"
+        .HyphenSegmentUnknown => "hyphen_segment_unknown"
+        .ContractionHit => "contraction_hit"
+        .ContractionMiss => "contraction_miss"
+        .ApostropheInvalid => "apostrophe_invalid"
+        .RuleHit => "rule_hit"
+        .RuleMiss => "rule_miss"
+        .IrregularHit => "irregular_hit"
+        .InflectionRuleHit => "inflection_rule_hit"
+        .VerbGuardHit => "verb_guard_hit"
+        .VerbGuardDisabled => "verb_guard_disabled"
+        .StemUnknown => "stem_unknown"
+        .NoRuleMatch => "no_rule_match"
+    }
+}
+
+/// Which table kind the deciding guard path matched: whole word, hyphen
+/// segment, or rule stem. Keeps "lexicon is words vs stems" attribution
+/// explicit without exposing any matched text.
+pub fn decision_matched_set(d: Decision) -> str {
+    match d {
+        .LexiconHit | .LexiconYo | .FoldedYo | .HyphenLexicon | .ContractionHit | .IrregularHit => "word"
+        .HyphenSegmentsKnown | .HyphenSegmentUnknown => "segment"
+        .RuleHit | .RuleMiss | .InflectionRuleHit | .VerbGuardHit | .VerbGuardDisabled | .StemUnknown | .NoRuleMatch => "stem"
+        .EmptyWord | .InvalidPlain | .InvalidHyphen | .TooFewSegments | .ElongationKnown
+            | .HyphenParticle | .ContractionMiss | .ApostropheInvalid => "none"
+    }
+}
+
+/// Where a rule stem lookup found evidence. `none` means no stem lookup
+/// succeeded (or the path did not check a stem).
+@derive(Copy, Eq)
+pub enum StemVia { None, Lexicon, Filter, Dict, Base, Irregular }
+
+pub fn stem_via_name(v: StemVia) -> str {
+    match v {
+        .None => "none"
+        .Lexicon => "lexicon"
+        .Filter => "filter"
+        .Dict => "dict"
+        .Base => "base"
+        .Irregular => "irregular"
+    }
+}
+
+/// Stable finite correction-check outcomes for correction_allowed_with.
+@derive(Copy, Eq)
+pub enum CorrectionDecision {
+    AllowNotProtected
+    AllowInflection
+    DenyNonInflection
+    DenyCandUnprotected
+    DenyCandNotInflection
+    DenySuffixMismatch
+    DenyStemMismatch
+}
+
+pub fn correction_decision_name(d: CorrectionDecision) -> str {
+    match d {
+        .AllowNotProtected => "allow_not_protected"
+        .AllowInflection => "allow_inflection"
+        .DenyNonInflection => "deny_non_inflection"
+        .DenyCandUnprotected => "deny_cand_unprotected"
+        .DenyCandNotInflection => "deny_cand_not_inflection"
+        .DenySuffixMismatch => "deny_suffix_mismatch"
+        .DenyStemMismatch => "deny_stem_mismatch"
+    }
+}
+
 @derive(Copy, Eq)
 pub enum Transform { None, AddE, Undouble, IesToY, AddF, AddFe }
 
@@ -74,6 +186,22 @@ pub struct Pack {
     pub lex_errors: u64
 }
 
+@derive(Copy)
+pub struct GuardTrace {
+    pub stem_known_via: StemVia
+    pub matched_rule_index: Option<u64>
+    pub rules_seen: u64
+    pub rules_total: u64
+    pub rules_skipped_min_len: u64
+    pub rules_skipped_suffix: u64
+    pub rules_skipped_too_short: u64
+    pub rules_skipped_min_stem: u64
+    pub rules_skipped_stem_unknown: u64
+    pub rules_skipped_verb_guard: u64
+    pub pack_empty: bool
+    pub pack_errors: u64
+}
+
 pub struct Guard {
     pub protected: bool
     pub reason: Reason
@@ -81,6 +209,8 @@ pub struct Guard {
     pub suffix: str
     pub feature: str
     pub rule_class: str
+    pub decision: Decision
+    pub trace: GuardTrace
 }
 
 /// Optional experimental rule switches. Hard morphology safety guards keep
@@ -200,20 +330,79 @@ pub fn Pack.lexicon_len(p: Pack, lang: kb.lang.Lang) -> u64 {
     }
 }
 
-fn blank_guard() -> Guard {
-    Guard { protected: false, reason: .None, stem: "", suffix: "", feature: "", rule_class: "" }
+fn empty_trace() -> GuardTrace {
+    GuardTrace {
+        stem_known_via: .None
+        matched_rule_index: .None
+        rules_seen: 0
+        rules_total: 0
+        rules_skipped_min_len: 0
+        rules_skipped_suffix: 0
+        rules_skipped_too_short: 0
+        rules_skipped_min_stem: 0
+        rules_skipped_stem_unknown: 0
+        rules_skipped_verb_guard: 0
+        pack_empty: false
+        pack_errors: 0
+    }
 }
 
-fn protected_guard(r: Reason, stem: str, suffix: str) -> Guard {
-    Guard { protected: true, reason: r, stem: stem.clone(), suffix: suffix.clone(), feature: "", rule_class: "" }
+fn blank_guard(d: Decision) -> Guard {
+    Guard {
+        protected: false
+        reason: .None
+        stem: ""
+        suffix: ""
+        feature: ""
+        rule_class: ""
+        decision: d
+        trace: empty_trace()
+    }
 }
 
-fn protected_feature_guard(r: Reason, stem: str, suffix: str, feature: str) -> Guard {
-    Guard { protected: true, reason: r, stem: stem.clone(), suffix: suffix.clone(), feature: feature.clone(), rule_class: feature.clone() }
+fn trace_with_via(via: StemVia) -> GuardTrace {
+    let tr = empty_trace()
+    tr.stem_known_via = via
+    tr
 }
 
-fn protected_rule_guard(r: Reason, stem: str, suffix: str, rule_class: str) -> Guard {
-    Guard { protected: true, reason: r, stem: stem.clone(), suffix: suffix.clone(), feature: "", rule_class: rule_class.clone() }
+fn protected_guard(r: Reason, stem: str, suffix: str, d: Decision, via: StemVia) -> Guard {
+    Guard {
+        protected: true
+        reason: r
+        stem: stem.clone()
+        suffix: suffix.clone()
+        feature: ""
+        rule_class: ""
+        decision: d
+        trace: trace_with_via(via)
+    }
+}
+
+fn protected_feature_guard(r: Reason, stem: str, suffix: str, feature: str, d: Decision, via: StemVia) -> Guard {
+    Guard {
+        protected: true
+        reason: r
+        stem: stem.clone()
+        suffix: suffix.clone()
+        feature: feature.clone()
+        rule_class: feature.clone()
+        decision: d
+        trace: trace_with_via(via)
+    }
+}
+
+fn protected_rule_guard(r: Reason, stem: str, suffix: str, rule_class: str, d: Decision, via: StemVia) -> Guard {
+    Guard {
+        protected: true
+        reason: r
+        stem: stem.clone()
+        suffix: suffix.clone()
+        feature: ""
+        rule_class: rule_class.clone()
+        decision: d
+        trace: trace_with_via(via)
+    }
 }
 
 fn parse_reason(s: str) -> Option<Reason> {
@@ -352,17 +541,127 @@ fn read_optional_bytes(path: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
     }
 }
 
-fn read_text_or_empty(path: str) -> str needs { std.sys.Fs } {
+
+
+/// Bounded load summary for the optional morphology pack. Counts and finite
+/// status names only; no file contents or paths beyond the caller's own dir.
+pub struct MorphLoadStatus {
+    pub status: str
+    pub missing_files: u64
+    pub malformed_filters: u64
+    pub parse_errors: u64
+    pub ru_rules: u64
+    pub en_rules: u64
+    pub ru_filter_words: u64
+    pub en_filter_words: u64
+    pub en_irregular: u64
+    pub en_contractions: u64
+}
+
+pub struct PackLoadInfo {
+    pub pack: Pack
+    pub status: MorphLoadStatus
+}
+
+fn read_text_maybe(path: str) -> (str, bool) needs { std.sys.Fs } {
     match read_optional(path) {
-        .Some(v) => v,
-        .None => "",
+        .Some(v) => (v, true)
+        .None => ("", false)
     }
 }
 
-fn read_bytes_or_empty(path: str) -> Vec<u8> needs { std.sys.Fs } {
+fn read_bytes_maybe(path: str) -> (Vec<u8>, bool) needs { std.sys.Fs } {
     match read_optional_bytes(path) {
-        .Some(v) => v,
-        .None => Vec.new(),
+        .Some(v) => (v, true)
+        .None => (Vec.new(), false)
+    }
+}
+
+fn filter_malformed(data: Vec<u8>) -> bool {
+    if data.len() < 12 {
+        return true
+    }
+    if !(data[0] == 66 && data[1] == 75 && data[2] == 77 && data[3] == 83) {
+        return true
+    }
+    if data[4] != 1 {
+        return true
+    }
+    let count = le32(data.clone(), 8).to_u64()
+    if count > 1000000 || data.len() != 12 + count * 4 {
+        return true
+    }
+    parse_filter(data).len() != count
+}
+
+fn pack_load_status_name(missing_files: u64, malformed_filters: u64, parse_errors: u64) -> str {
+    if parse_errors > 0 || malformed_filters > 0 {
+        "malformed"
+    } else if missing_files >= 6 {
+        "missing"
+    } else if missing_files > 0 {
+        "partial"
+    } else {
+        "ok"
+    }
+}
+
+/// Load the optional morphology pack and return a bounded status summary for
+/// debug observability. Missing/malformed tables still degrade to an empty or
+/// partial no-op pack exactly like `load_pack`.
+pub fn load_pack_info(dir: str) -> PackLoadInfo needs { std.sys.Fs } {
+    let mut_missing: u64 = 0
+    let mut_malformed: u64 = 0
+    let ru_rules_read = read_text_maybe(std.path.join(dir, RULES_RU_FILE))
+    if !ru_rules_read.1 { mut_missing += 1 }
+    let en_rules_read = read_text_maybe(std.path.join(dir, RULES_EN_FILE))
+    if !en_rules_read.1 { mut_missing += 1 }
+    let en_irregular_read = read_text_maybe(std.path.join(dir, IRREGULAR_EN_FILE))
+    if !en_irregular_read.1 { mut_missing += 1 }
+    let en_contractions_read = read_text_maybe(std.path.join(dir, CONTRACTIONS_EN_FILE))
+    if !en_contractions_read.1 { mut_missing += 1 }
+    let ru_filter_read = read_bytes_maybe(std.path.join(dir, FILTER_RU_FILE))
+    if !ru_filter_read.1 {
+        mut_missing += 1
+    } else if filter_malformed(ru_filter_read.0.clone()) {
+        mut_malformed += 1
+    }
+    let en_filter_read = read_bytes_maybe(std.path.join(dir, FILTER_EN_FILE))
+    if !en_filter_read.1 {
+        mut_missing += 1
+    } else if filter_malformed(en_filter_read.0.clone()) {
+        mut_malformed += 1
+    }
+    let ru_filter = parse_filter(ru_filter_read.0)
+    let en_filter = parse_filter(en_filter_read.0)
+    let base = parse_pack(ru_rules_read.0, "", en_rules_read.0, "", en_irregular_read.0, en_contractions_read.0)
+    let parse_errors = base.rule_errors + base.lex_errors
+    let status = MorphLoadStatus {
+        status: pack_load_status_name(mut_missing, mut_malformed, parse_errors)
+        missing_files: mut_missing
+        malformed_filters: mut_malformed
+        parse_errors: parse_errors
+        ru_rules: base.ru_rules.len()
+        en_rules: base.en_rules.len()
+        ru_filter_words: ru_filter.len()
+        en_filter_words: en_filter.len()
+        en_irregular: base.en_irregular.len()
+        en_contractions: base.en_contractions.len()
+    }
+    PackLoadInfo {
+        pack: Pack {
+            ru_rules: base.ru_rules
+            en_rules: base.en_rules
+            ru_lex: base.ru_lex
+            en_lex: base.en_lex
+            ru_filter: ru_filter
+            en_filter: en_filter
+            en_irregular: base.en_irregular
+            en_contractions: base.en_contractions
+            rule_errors: base.rule_errors
+            lex_errors: base.lex_errors
+        }
+        status: status
     }
 }
 
@@ -370,25 +669,7 @@ fn read_bytes_or_empty(path: str) -> Vec<u8> needs { std.sys.Fs } {
 /// data/open_morphology). Any missing or unreadable table becomes empty text,
 /// so an absent pack produces an empty no-op Pack instead of failing load.
 pub fn load_pack(dir: str) -> Pack needs { std.sys.Fs } {
-    let ru_rules_text = read_text_or_empty(std.path.join(dir, RULES_RU_FILE))
-    let en_rules_text = read_text_or_empty(std.path.join(dir, RULES_EN_FILE))
-    let en_irregular_text = read_text_or_empty(std.path.join(dir, IRREGULAR_EN_FILE))
-    let en_contractions_text = read_text_or_empty(std.path.join(dir, CONTRACTIONS_EN_FILE))
-    let ru_filter = parse_filter(read_bytes_or_empty(std.path.join(dir, FILTER_RU_FILE)))
-    let en_filter = parse_filter(read_bytes_or_empty(std.path.join(dir, FILTER_EN_FILE)))
-    let base = parse_pack(ru_rules_text, "", en_rules_text, "", en_irregular_text, en_contractions_text)
-    Pack {
-        ru_rules: base.ru_rules
-        en_rules: base.en_rules
-        ru_lex: base.ru_lex
-        en_lex: base.en_lex
-        ru_filter: ru_filter
-        en_filter: en_filter
-        en_irregular: base.en_irregular
-        en_contractions: base.en_contractions
-        rule_errors: base.rule_errors
-        lex_errors: base.lex_errors
-    }
+    load_pack_info(dir).pack
 }
 
 fn ends_with_str(s: str, suffix: str) -> bool {
@@ -530,68 +811,152 @@ fn ru_base_known(d: kb.dictionary.Dict, stem: str, cls: str) -> bool {
         || d.contains("${stem}ий") || d.contains("${stem}и")
 }
 
-fn stem_known(p: Pack, lang: kb.lang.Lang, stem: str, cls: str, d: kb.dictionary.Dict, options: GuardOptions) -> bool {
+fn stem_known(p: Pack, lang: kb.lang.Lang, stem: str, cls: str, d: kb.dictionary.Dict, options: GuardOptions) -> (bool, StemVia) {
     let n = kb.text.char_count(stem)
     if n == 0 || n > 64 {
-        return false
+        return (false, .None)
     }
     match lang {
         .Ru => {
             if cls == "verb_guard" {
                 if !options.verb_guard {
-                    return false
+                    return (false, .None)
                 }
-                return ru_base_known(d, stem, "verb")
+                if ru_base_known(d, stem, "verb") {
+                    return (true, .Base)
+                }
+                return (false, .None)
             }
-            if p.ru_lex.contains_str(stem) || p.ru_filter.contains(stem) {
-                return true
+            if p.ru_lex.contains_str(stem) {
+                return (true, .Lexicon)
+            }
+            if p.ru_filter.contains(stem) {
+                return (true, .Filter)
             }
             if d.contains(stem) {
-                return true
+                return (true, .Dict)
             }
-            ru_base_known(d, stem, cls)
+            if ru_base_known(d, stem, cls) {
+                return (true, .Base)
+            }
+            (false, .None)
         }
         .En => {
-            if p.en_lex.contains_str(stem) || p.en_filter.contains(stem) || p.en_irregular.contains_str(stem) {
-                return true
+            if p.en_lex.contains_str(stem) {
+                return (true, .Lexicon)
+            }
+            if p.en_filter.contains(stem) {
+                return (true, .Filter)
+            }
+            if p.en_irregular.contains_str(stem) {
+                return (true, .Irregular)
             }
             // Avoid 2-3 letter dictionary abbreviations/strays (for example
             // `thi`) turning a normal typo into a protected suffix form.
-            kb.text.char_count(stem) >= 4 && d.contains(stem)
+            if kb.text.char_count(stem) >= 4 && d.contains(stem) {
+                return (true, .Dict)
+            }
+            (false, .None)
         }
     }
 }
 
 fn match_rules_in(rules: [Rule], p: Pack, lang: kb.lang.Lang, word: str, d: kb.dictionary.Dict, options: GuardOptions) -> Guard {
     let n = kb.text.char_count(word)
+    let mut_seen: u64 = 0
+    let mut_min_len: u64 = 0
+    let mut_suffix: u64 = 0
+    let mut_too_short: u64 = 0
+    let mut_min_stem: u64 = 0
+    let mut_stem_unknown: u64 = 0
+    let mut_verb_guard: u64 = 0
+    let mut_verb_disabled = false
+    let total = rules.len()
     for r in rules {
+        let rule_index = mut_seen
+        mut_seen += 1
         if n < r.min_len {
+            mut_min_len += 1
             continue
         }
         if !ends_with_str(word, r.suffix) {
+            mut_suffix += 1
             continue
         }
         let slen = kb.text.char_count(r.suffix)
         if n <= slen {
+            mut_too_short += 1
             continue
         }
         let prefix = kb.text.char_slice(word, 0, n - slen)
         let plen = kb.text.char_count(prefix)
         if plen < r.min_stem {
+            mut_min_stem += 1
             continue
         }
         let stem = apply_transform(prefix, r.transform)
         if stem.is_empty() || kb.text.char_count(stem) < r.min_stem {
+            mut_min_stem += 1
             continue
         }
-        if stem_known(p, lang, stem, r.class, d, options) {
-            if r.class == "verb_guard" {
-                return protected_feature_guard(r.reason, stem, r.suffix, r.class.clone())
-            }
-            return protected_rule_guard(r.reason, stem, r.suffix, r.class.clone())
+        if lang == .Ru && r.class == "verb_guard" && !options.verb_guard {
+            mut_verb_guard += 1
+            mut_verb_disabled = true
+            continue
         }
+        let lookup = stem_known(p, lang, stem, r.class, d, options)
+        if lookup.0 {
+            let via = lookup.1
+            let rule_class = r.class.clone()
+            let decision = if r.class == "verb_guard" {
+                Decision.VerbGuardHit
+            } else if r.reason == .Inflection {
+                Decision.InflectionRuleHit
+            } else {
+                Decision.RuleHit
+            }
+            let g = if r.class == "verb_guard" {
+                protected_feature_guard(r.reason, stem, r.suffix, rule_class, decision, via)
+            } else {
+                protected_rule_guard(r.reason, stem, r.suffix, rule_class, decision, via)
+            }
+            let tr = empty_trace()
+            tr.stem_known_via = via
+            tr.matched_rule_index = .Some(rule_index)
+            tr.rules_seen = mut_seen
+            tr.rules_total = total
+            tr.rules_skipped_min_len = mut_min_len
+            tr.rules_skipped_suffix = mut_suffix
+            tr.rules_skipped_too_short = mut_too_short
+            tr.rules_skipped_min_stem = mut_min_stem
+            tr.rules_skipped_stem_unknown = mut_stem_unknown
+            tr.rules_skipped_verb_guard = mut_verb_guard
+            g.trace = tr
+            return g
+        }
+        mut_stem_unknown += 1
     }
-    blank_guard()
+    let decision = if mut_verb_disabled {
+        Decision.VerbGuardDisabled
+    } else if mut_stem_unknown > 0 {
+        Decision.StemUnknown
+    } else if total > 0 {
+        Decision.RuleMiss
+    } else {
+        Decision.NoRuleMatch
+    }
+    let g = blank_guard(decision)
+    let tr = empty_trace()
+    tr.rules_seen = mut_seen
+    tr.rules_total = total
+    tr.rules_skipped_min_len = mut_min_len
+    tr.rules_skipped_suffix = mut_suffix
+    tr.rules_skipped_too_short = mut_too_short
+    tr.rules_skipped_min_stem = mut_min_stem
+    tr.rules_skipped_stem_unknown = mut_stem_unknown
+    tr.rules_skipped_verb_guard = mut_verb_guard
+    g.trace = tr
+    g
 }
 
 fn match_rules(p: Pack, lang: kb.lang.Lang, word: str, d: kb.dictionary.Dict, options: GuardOptions) -> Guard {
@@ -619,42 +984,48 @@ fn en_segment_known(p: Pack, seg: str, d: kb.dictionary.Dict) -> bool {
 
 fn guard_hyphen(p: Pack, lang: kb.lang.Lang, word: str, d: kb.dictionary.Dict) -> Guard {
     if !valid_hyphen_word(word, lang) {
-        return blank_guard()
+        return blank_guard(.InvalidHyphen)
     }
     let segs = word.split("-")
     if segs.len() < 2 {
-        return blank_guard()
+        return blank_guard(.TooFewSegments)
     }
     match lang {
         .Ru => {
-            if p.ru_lex.contains_str(word) || p.ru_filter.contains(word) {
-                return protected_guard(.Hyphenated, word, "-")
+            if p.ru_lex.contains_str(word) {
+                return protected_guard(.Hyphenated, word, "-", .HyphenLexicon, .Lexicon)
+            }
+            if p.ru_filter.contains(word) {
+                return protected_guard(.Hyphenated, word, "-", .HyphenLexicon, .Filter)
             }
             let first = segs[0].clone()
             let last = segs[segs.len() - 1].clone()
             if kb.text.char_count(first) >= 2 && ru_is_particle(last) {
-                return protected_guard(.Particle, first, last)
+                return protected_guard(.Particle, first, last, .HyphenParticle, .None)
             }
             if first == "кое" && kb.text.char_count(last) >= 2 {
-                return protected_guard(.Particle, first, last)
+                return protected_guard(.Particle, first, last, .HyphenParticle, .None)
             }
             for seg in segs {
                 if !ru_segment_known(p, seg, d) {
-                    return blank_guard()
+                    return blank_guard(.HyphenSegmentUnknown)
                 }
             }
-            protected_guard(.Hyphenated, word, "-")
+            protected_guard(.Hyphenated, word, "-", .HyphenSegmentsKnown, .None)
         }
         .En => {
-            if p.en_lex.contains_str(word) || p.en_filter.contains(word) {
-                return protected_guard(.Hyphenated, word, "-")
+            if p.en_lex.contains_str(word) {
+                return protected_guard(.Hyphenated, word, "-", .HyphenLexicon, .Lexicon)
+            }
+            if p.en_filter.contains(word) {
+                return protected_guard(.Hyphenated, word, "-", .HyphenLexicon, .Filter)
             }
             for seg in segs {
                 if !en_segment_known(p, seg, d) {
-                    return blank_guard()
+                    return blank_guard(.HyphenSegmentUnknown)
                 }
             }
-            protected_guard(.Hyphenated, word, "-")
+            protected_guard(.Hyphenated, word, "-", .HyphenSegmentsKnown, .None)
         }
     }
 }
@@ -688,21 +1059,33 @@ fn guard_ru(p: Pack, word: str, d: kb.dictionary.Dict, options: GuardOptions) ->
         return guard_hyphen(p, .Ru, word, d)
     }
     if !valid_plain_word(word, .Ru) {
-        return blank_guard()
+        return blank_guard(.InvalidPlain)
     }
     if elongation_of_known(p, .Ru, word, d) {
-        return blank_guard()
+        return blank_guard(.ElongationKnown)
     }
-    if p.ru_lex.contains_str(word) || p.ru_filter.contains(word) {
+    if p.ru_lex.contains_str(word) {
         if word.contains("ё") {
-            return protected_guard(.YoForm, word, "")
+            return protected_guard(.YoForm, word, "", .LexiconYo, .Lexicon)
         }
-        return protected_guard(.Lexicon, word, "")
+        return protected_guard(.Lexicon, word, "", .LexiconHit, .Lexicon)
+    }
+    if p.ru_filter.contains(word) {
+        if word.contains("ё") {
+            return protected_guard(.YoForm, word, "", .LexiconYo, .Filter)
+        }
+        return protected_guard(.Lexicon, word, "", .LexiconHit, .Filter)
     }
     if word.contains("ё") {
         let e_form = word.replace("ё", "е")
-        if p.ru_lex.contains_str(e_form) || p.ru_filter.contains(e_form) || d.contains(e_form) {
-            return protected_guard(.YoForm, e_form, "")
+        if p.ru_lex.contains_str(e_form) {
+            return protected_guard(.YoForm, e_form, "", .FoldedYo, .Lexicon)
+        }
+        if p.ru_filter.contains(e_form) {
+            return protected_guard(.YoForm, e_form, "", .FoldedYo, .Filter)
+        }
+        if d.contains(e_form) {
+            return protected_guard(.YoForm, e_form, "", .FoldedYo, .Dict)
         }
     }
     match_rules(p, .Ru, word, d, options)
@@ -715,30 +1098,53 @@ fn guard_en(p: Pack, raw: str, d: kb.dictionary.Dict, options: GuardOptions) -> 
     }
     if word.contains("'") {
         if !valid_en_apostrophe_word(word) {
-            return blank_guard()
+            return blank_guard(.ApostropheInvalid)
         }
         if p.en_contractions.contains_str(word) {
-            return protected_guard(.Contraction, word, "")
+            return protected_guard(.Contraction, word, "", .ContractionHit, .Lexicon)
         }
         let g = match_rules(p, .En, word, d, options)
         if g.protected {
             return g
         }
-        return blank_guard()
+        g.decision = .ContractionMiss
+        return g
     }
     if !valid_plain_word(word, .En) {
-        return blank_guard()
+        return blank_guard(.InvalidPlain)
     }
     if elongation_of_known(p, .En, word, d) {
-        return blank_guard()
+        return blank_guard(.ElongationKnown)
     }
     if p.en_irregular.contains_str(word) {
-        return protected_guard(.Irregular, word, "")
+        return protected_guard(.Irregular, word, "", .IrregularHit, .Irregular)
     }
-    if p.en_lex.contains_str(word) || p.en_filter.contains(word) {
-        return protected_guard(.Lexicon, word, "")
+    if p.en_lex.contains_str(word) {
+        return protected_guard(.Lexicon, word, "", .LexiconHit, .Lexicon)
+    }
+    if p.en_filter.contains(word) {
+        return protected_guard(.Lexicon, word, "", .LexiconHit, .Filter)
     }
     match_rules(p, .En, word, d, options)
+}
+
+fn attach_pack_trace(p: Pack, lang: kb.lang.Lang, g: Guard) -> Guard {
+    let tr = g.trace
+    tr.pack_empty = match lang {
+        .Ru => !p.has_rules(.Ru) && p.lexicon_len(.Ru) == 0
+        .En => !p.has_rules(.En) && p.lexicon_len(.En) == 0
+    }
+    tr.pack_errors = p.rule_errors + p.lex_errors
+    Guard {
+        protected: g.protected
+        reason: g.reason
+        stem: g.stem.clone()
+        suffix: g.suffix.clone()
+        feature: g.feature.clone()
+        rule_class: g.rule_class.clone()
+        decision: g.decision
+        trace: tr
+    }
 }
 
 /// Lowercase `word` is expected. Returns whether the form is morphologically
@@ -750,18 +1156,78 @@ pub fn guard_word(p: Pack, lang: kb.lang.Lang, word: str, d: kb.dictionary.Dict)
 
 pub fn guard_word_with(p: Pack, lang: kb.lang.Lang, word: str, d: kb.dictionary.Dict, options: GuardOptions) -> Guard {
     if word.is_empty() {
-        return blank_guard()
+        return attach_pack_trace(p, lang, blank_guard(.EmptyWord))
     }
-    match lang {
+    let g = match lang {
         .Ru => guard_ru(p, word, d, options),
         .En => guard_en(p, word, d, options),
     }
+    attach_pack_trace(p, lang, g)
 }
 
 /// Convenience overload using only the public pack (no runtime dictionary).
 pub fn guard_word_public(p: Pack, lang: kb.lang.Lang, word: str) -> Guard {
     let empty = kb.dictionary.new(lang)
     guard_word(p, lang, word, empty)
+}
+
+/// Full correction-check result with the candidate guard metadata so runtime
+/// callers can attribute both allow and deny paths without recomputing.
+pub struct CorrectionCheck {
+    pub allowed: bool
+    pub decision: CorrectionDecision
+    pub cand_guard: Guard
+}
+
+pub fn correction_check_with(p: Pack, lang: kb.lang.Lang, typed_lc: str, cand_lc: str, g: Guard, d: kb.dictionary.Dict, options: GuardOptions) -> CorrectionCheck {
+    if !g.protected {
+        return CorrectionCheck {
+            allowed: true
+            decision: .AllowNotProtected
+            cand_guard: blank_guard(.EmptyWord)
+        }
+    }
+    if g.reason != .Inflection {
+        return CorrectionCheck {
+            allowed: false
+            decision: .DenyNonInflection
+            cand_guard: blank_guard(.EmptyWord)
+        }
+    }
+    let c = attach_pack_trace(p, lang, match_rules(p, lang, cand_lc, d, options))
+    if !c.protected {
+        return CorrectionCheck {
+            allowed: false
+            decision: .DenyCandUnprotected
+            cand_guard: c
+        }
+    }
+    if c.reason != .Inflection {
+        return CorrectionCheck {
+            allowed: false
+            decision: .DenyCandNotInflection
+            cand_guard: c
+        }
+    }
+    if c.suffix != g.suffix {
+        return CorrectionCheck {
+            allowed: false
+            decision: .DenySuffixMismatch
+            cand_guard: c
+        }
+    }
+    if c.stem != g.stem {
+        return CorrectionCheck {
+            allowed: false
+            decision: .DenyStemMismatch
+            cand_guard: c
+        }
+    }
+    CorrectionCheck {
+        allowed: true
+        decision: .AllowInflection
+        cand_guard: c
+    }
 }
 
 /// A protected inflection may still be corrected to another inflection of the
@@ -772,17 +1238,7 @@ pub fn correction_allowed(p: Pack, lang: kb.lang.Lang, typed_lc: str, cand_lc: s
 }
 
 pub fn correction_allowed_with(p: Pack, lang: kb.lang.Lang, typed_lc: str, cand_lc: str, g: Guard, d: kb.dictionary.Dict, options: GuardOptions) -> bool {
-    if !g.protected {
-        return true
-    }
-    if g.reason != .Inflection {
-        return false
-    }
-    let c = match_rules(p, lang, cand_lc, d, options)
-    if !c.protected || c.reason != .Inflection {
-        return false
-    }
-    c.suffix == g.suffix && c.stem == g.stem
+    correction_check_with(p, lang, typed_lc, cand_lc, g, d, options).allowed
 }
 
 test "rule and word parsing handles comments and malformed rows" {
@@ -893,4 +1349,187 @@ test "russian endings particles hyphen and yo guards" {
     // Hyphen shape is validated.
     assert !guard_word_public(p, .Ru, "-кто").protected
     assert !guard_word_public(p, .Ru, "кто--то").protected
+}
+
+test "guard terminal decisions and rule counters cover every main branch" {
+    let ru_rules = "inflection\tа\t4\t6\tnone\tnoun\ninflection\tи\t3\t5\tnone\tverb_guard\ninflection\tой\t3\t5\tnone\tnoun\n"
+    let en_rules = "possessive\t's\t2\t4\tnone\tnoun\ncontraction\tn't\t1\t4\tnone\tverb\ninflection\ting\t2\t5\tnone\tverb\ninflection\ted\t2\t4\tnone\tverb\n"
+    let p = parse_pack(ru_rules, "крякв\nкто\nёж\nелка\nпример\nтекст\nкто-то\n", en_rules, "run\nwalk\ndog\nwell\nknown\ndog-run\n", "children\n", "can't\n")
+    let empty_d = kb.dictionary.new(.Ru)
+
+    let g_empty = guard_word_with(p, .Ru, "", empty_d, default_guard_options())
+    assert !g_empty.protected && g_empty.decision == .EmptyWord
+    assert decision_name(g_empty.decision) == "empty_word"
+
+    let g_invalid = guard_word_with(p, .Ru, "кто!", empty_d, default_guard_options())
+    assert !g_invalid.protected && g_invalid.decision == .InvalidPlain
+
+    let g_bad_hyphen = guard_word_with(p, .Ru, "-кто", empty_d, default_guard_options())
+    assert !g_bad_hyphen.protected && g_bad_hyphen.decision == .InvalidHyphen
+
+    let g_elong = guard_word_with(p, .Ru, "кряквв", empty_d, default_guard_options())
+    assert !g_elong.protected && g_elong.decision == .ElongationKnown
+
+    let g_lex = guard_word_with(p, .Ru, "кто", empty_d, default_guard_options())
+    assert g_lex.protected && g_lex.reason == .Lexicon
+    assert g_lex.decision == .LexiconHit && g_lex.trace.stem_known_via == .Lexicon
+    assert decision_name(g_lex.decision) == "lexicon_hit"
+
+    let g_lex_yo = guard_word_with(p, .Ru, "ёж", empty_d, default_guard_options())
+    assert g_lex_yo.protected && g_lex_yo.reason == .YoForm && g_lex_yo.decision == .LexiconYo
+
+    let g_folded = guard_word_with(p, .Ru, "ёлка", empty_d, default_guard_options())
+    assert g_folded.protected && g_folded.reason == .YoForm && g_folded.decision == .FoldedYo
+    assert g_folded.stem == "елка" && g_folded.trace.stem_known_via == .Lexicon
+
+    let g_hlex = guard_word_with(p, .Ru, "кто-то", empty_d, default_guard_options())
+    assert g_hlex.protected && g_hlex.reason == .Hyphenated && g_hlex.decision == .HyphenLexicon
+
+    let g_hpart = guard_word_with(p, .Ru, "кто-либо", empty_d, default_guard_options())
+    assert g_hpart.protected && g_hpart.reason == .Particle && g_hpart.decision == .HyphenParticle
+
+    let g_hsegs = guard_word_with(p, .Ru, "пример-текст", empty_d, default_guard_options())
+    assert g_hsegs.protected && g_hsegs.reason == .Hyphenated && g_hsegs.decision == .HyphenSegmentsKnown
+
+    let g_hunk = guard_word_with(p, .Ru, "пример-зюбр", empty_d, default_guard_options())
+    assert !g_hunk.protected && g_hunk.decision == .HyphenSegmentUnknown
+
+    let g_rule = guard_word_with(p, .Ru, "кряквой", empty_d, default_guard_options())
+    assert g_rule.protected && g_rule.reason == .Inflection && g_rule.decision == .InflectionRuleHit
+    assert g_rule.stem == "крякв" && g_rule.trace.stem_known_via == .Lexicon
+    assert g_rule.trace.rules_seen == 3 && g_rule.trace.rules_total == 3
+    assert g_rule.trace.rules_skipped_suffix == 2
+    match g_rule.trace.matched_rule_index {
+        .Some(i) => assert i == 2
+        .None => assert false
+    }
+
+    let off = GuardOptions { verb_guard: false }
+    let g_verb_off = guard_word_with(p, .Ru, "говори", empty_d, off)
+    assert !g_verb_off.protected && g_verb_off.decision == .VerbGuardDisabled
+    assert g_verb_off.trace.rules_skipped_verb_guard == 1 && g_verb_off.trace.rules_seen == 3
+
+    let g_stem = guard_word_with(p, .Ru, "сабака", empty_d, default_guard_options())
+    assert !g_stem.protected && g_stem.decision == .StemUnknown
+    assert g_stem.trace.rules_seen == 3 && g_stem.trace.rules_skipped_stem_unknown == 1
+
+    let g_rule_miss = guard_word_with(p, .Ru, "зюбра", empty_d, default_guard_options())
+    assert !g_rule_miss.protected && g_rule_miss.decision == .RuleMiss
+    assert g_rule_miss.trace.rules_seen == 3 && g_rule_miss.trace.rules_skipped_min_len == 1
+    assert g_rule_miss.trace.rules_skipped_suffix == 2
+
+    let p_norules = parse_pack("", "кто\n", "", "", "", "")
+    let g_nomatch = guard_word_with(p_norules, .Ru, "слово", kb.dictionary.new(.Ru), default_guard_options())
+    assert !g_nomatch.protected && g_nomatch.decision == .NoRuleMatch
+    assert g_nomatch.trace.rules_total == 0 && !g_nomatch.trace.pack_empty
+
+    let ep = empty_pack()
+    let g_empty_pack = guard_word_with(ep, .Ru, "слово", kb.dictionary.new(.Ru), default_guard_options())
+    assert !g_empty_pack.protected && g_empty_pack.decision == .NoRuleMatch
+    assert g_empty_pack.trace.pack_empty
+
+    let bad_pack = parse_pack("bad row\n\t\t\t\t\t\n", "", "", "", "", "")
+    let g_bad_pack = guard_word_with(bad_pack, .Ru, "слово", kb.dictionary.new(.Ru), default_guard_options())
+    assert !g_bad_pack.protected && g_bad_pack.trace.pack_errors >= 1
+
+    let en_d = kb.dictionary.new(.En)
+    let g_en_invalid = guard_word_with(p, .En, "abc1", en_d, default_guard_options())
+    assert !g_en_invalid.protected && g_en_invalid.decision == .InvalidPlain
+
+    let g_en_elong = guard_word_with(p, .En, "walkk", en_d, default_guard_options())
+    assert !g_en_elong.protected && g_en_elong.decision == .ElongationKnown
+
+    let g_en_irr = guard_word_with(p, .En, "children", en_d, default_guard_options())
+    assert g_en_irr.protected && g_en_irr.reason == .Irregular && g_en_irr.decision == .IrregularHit
+    assert g_en_irr.trace.stem_known_via == .Irregular
+
+    let g_en_lex = guard_word_with(p, .En, "run", en_d, default_guard_options())
+    assert g_en_lex.protected && g_en_lex.reason == .Lexicon && g_en_lex.decision == .LexiconHit
+
+    let g_apos = guard_word_with(p, .En, "'dogs", en_d, default_guard_options())
+    assert !g_apos.protected && g_apos.decision == .ApostropheInvalid
+
+    let g_contr = guard_word_with(p, .En, "can't", en_d, default_guard_options())
+    assert g_contr.protected && g_contr.reason == .Contraction && g_contr.decision == .ContractionHit
+
+    let g_contr_miss = guard_word_with(p, .En, "xyz's", en_d, default_guard_options())
+    assert !g_contr_miss.protected && g_contr_miss.decision == .ContractionMiss
+    assert g_contr_miss.trace.rules_seen == 4 && g_contr_miss.trace.rules_skipped_stem_unknown == 1
+
+    let g_poss = guard_word_with(p, .En, "dog's", en_d, default_guard_options())
+    assert g_poss.protected && g_poss.reason == .Possessive && g_poss.decision == .RuleHit
+    assert g_poss.stem == "dog" && g_poss.trace.stem_known_via == .Lexicon
+    assert g_poss.trace.rules_seen == 1
+
+    let g_en_rule = guard_word_with(p, .En, "runing", en_d, default_guard_options())
+    assert g_en_rule.protected && g_en_rule.reason == .Inflection && g_en_rule.decision == .InflectionRuleHit
+    assert g_en_rule.stem == "run" && g_en_rule.trace.rules_seen == 3
+    assert g_en_rule.trace.rules_skipped_suffix == 2
+
+    let g_en_stem = guard_word_with(p, .En, "blorping", en_d, default_guard_options())
+    assert !g_en_stem.protected && g_en_stem.decision == .StemUnknown
+    assert g_en_stem.trace.rules_seen == 4 && g_en_stem.trace.rules_skipped_stem_unknown == 1
+
+    let g_en_miss = guard_word_with(p, .En, "hello", en_d, default_guard_options())
+    assert !g_en_miss.protected && g_en_miss.decision == .RuleMiss
+    assert g_en_miss.trace.rules_seen == 4 && g_en_miss.trace.rules_skipped_suffix == 4
+
+    let g_en_hlex = guard_word_with(p, .En, "dog-run", en_d, default_guard_options())
+    assert g_en_hlex.protected && g_en_hlex.decision == .HyphenLexicon
+    let g_en_hsegs = guard_word_with(p, .En, "run-dog", en_d, default_guard_options())
+    assert g_en_hsegs.protected && g_en_hsegs.decision == .HyphenSegmentsKnown
+    let g_en_hunk = guard_word_with(p, .En, "run-cat", en_d, default_guard_options())
+    assert !g_en_hunk.protected && g_en_hunk.decision == .HyphenSegmentUnknown
+}
+
+test "verb guard hit and disabled decisions use base stem evidence" {
+    provide { std.sys.Host } {
+        let rules = "inflection\tи\t3\t5\tnone\tverb_guard\n"
+        let pack = parse_pack(rules, "кто\n", "", "", "", "")
+        let d = kb.dictionary.load_file("fixtures/mini/ru_frequency.txt", .Ru)?
+        let on = guard_word_with(pack, .Ru, "говори", d, GuardOptions { verb_guard: true })
+        assert on.protected && on.reason == .Inflection && on.feature == "verb_guard"
+        assert on.decision == .VerbGuardHit && on.trace.stem_known_via == .Base
+        assert on.trace.rules_seen == 1 && on.trace.matched_rule_index is .Some(_)
+        let off = guard_word_with(pack, .Ru, "говори", d, GuardOptions { verb_guard: false })
+        assert !off.protected && off.decision == .VerbGuardDisabled
+        assert off.trace.rules_skipped_verb_guard == 1 && off.trace.rules_seen == 1
+    }
+}
+
+test "correction check attributes inflection allow and deny branches" {
+    let rules = "inflection\ting\t2\t5\tnone\tverb\ninflection\ting\t2\t5\tundouble\tverb\ninflection\ted\t2\t4\tnone\tverb\ninflection\ted\t2\t4\tundouble\tverb\npossessive\t's\t2\t4\tnone\tnoun\n"
+    let p = parse_pack("", "", rules, "occur\nwalk\nrun\nmake\ndog\n", "children\n", "")
+    let d = kb.dictionary.new(.En)
+    let options = default_guard_options()
+    let typed = guard_word_with(p, .En, "occured", d, options)
+    assert typed.protected && typed.reason == .Inflection && typed.decision == .InflectionRuleHit
+    assert typed.trace.stem_known_via == .Lexicon
+
+    let allow = correction_check_with(p, .En, "occured", "occurred", typed, d, options)
+    assert allow.allowed && allow.decision == .AllowInflection
+    assert allow.cand_guard.protected && allow.cand_guard.decision == .InflectionRuleHit
+    assert allow.cand_guard.stem == typed.stem && allow.cand_guard.suffix == typed.suffix
+    assert allow.cand_guard.trace.rules_seen == 4 && allow.cand_guard.trace.matched_rule_index is .Some(_)
+    assert correction_decision_name(allow.decision) == "allow_inflection"
+
+    let suffix_bad = correction_check_with(p, .En, "occured", "occurring", typed, d, options)
+    assert !suffix_bad.allowed && suffix_bad.decision == .DenySuffixMismatch
+    let stem_bad = correction_check_with(p, .En, "occured", "walked", typed, d, options)
+    assert !stem_bad.allowed && stem_bad.decision == .DenyStemMismatch
+    let cand_unprot = correction_check_with(p, .En, "occured", "occurz", typed, d, options)
+    assert !cand_unprot.allowed && cand_unprot.decision == .DenyCandUnprotected
+    let cand_not_infl = correction_check_with(p, .En, "occured", "dog's", typed, d, options)
+    assert !cand_not_infl.allowed && cand_not_infl.decision == .DenyCandNotInflection
+
+    let irregular = guard_word_with(p, .En, "children", d, options)
+    let non_infl = correction_check_with(p, .En, "children", "walked", irregular, d, options)
+    assert !non_infl.allowed && non_infl.decision == .DenyNonInflection
+
+    let plain = guard_word_with(p, .En, "hello", d, options)
+    let not_prot = correction_check_with(p, .En, "hello", "walked", plain, d, options)
+    assert not_prot.allowed && not_prot.decision == .AllowNotProtected
+
+    assert correction_allowed_with(p, .En, "occured", "occurred", typed, d, options)
+    assert !correction_allowed_with(p, .En, "occured", "walked", typed, d, options)
 }

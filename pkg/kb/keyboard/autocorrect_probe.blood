@@ -348,7 +348,7 @@ pub fn autocorrect_risk_variants(mut k: Keyboard, typed_orig: str, typed_lc: str
         return flags
     }
     let typed = typed_word(k, typed_lc.clone())
-    let morph = morphology_guard(k, typed_lc.clone())
+    let morph = morphology_guard_logged(mut k, typed_lc.clone(), "probe")
     if !typed.known && morph.protected && morph.reason != kb.morphology.Reason.Inflection {
         return flags
     }
@@ -372,11 +372,15 @@ pub fn autocorrect_risk_variants(mut k: Keyboard, typed_orig: str, typed_lc: str
         if phrase_candidate_guard(k, typed_lc, cand.lc.clone(), "") != .Acceptable {
             continue
         }
-        if typed.known && known_morph_keep(k, typed_morph, cand.lc.clone()) {
+        let keep_morph = if typed.known { known_morph_keep(mut k, typed_morph, cand.lc.clone()) } else { false }
+        if keep_morph {
             continue
         }
-        if !typed.known && morph.protected && !morphology_allows_correction(k, typed_lc, cand.lc.clone(), morph) {
-            continue
+        if !typed.known && morph.protected {
+            let check = morphology_correction_check(k, typed_lc, cand.lc.clone(), morph)
+            if !check.allowed {
+                continue
+            }
         }
         let base = probe_variant_decision(cfg, cand, typed, k.lang, base_variant)
         if base.reason == .Acceptable {
