@@ -210,10 +210,13 @@ enabled, structured events flow through `kb.logging`:
   `src=row_rules ev=decision rule="context-choice"` line records the row-rule
   step. Silent when logging is off.
 - `src=autocorrect ev=feature_gate` — debug feature decision for a gated
-  mechanic: `feature` (`deep_scan`/`known_weak_kept`/`verb_guard`),
-  `enabled`, `gate` (`known_weak_kept`, `morphology_guard`,
-  `feature_disabled`), `lang` and `profile`; metrics
-  `autocorrect.feature_gate` and `autocorrect.feature.<id>.enabled|disabled`.
+  mechanic: `feature` (`known_weak_kept`/`verb_guard`), `enabled`, `gate`
+  (`known_weak_kept`, `morphology_guard`, `feature_disabled`), `lang` and
+  `profile`; metrics `autocorrect.feature_gate` and
+  `autocorrect.feature.<id>.enabled|disabled`. `deep_scan` emits its own
+  `ev=deep_search` event and `autocorrect.feature.deep_scan.*` metrics;
+  `ru_yo_fold` changes spatial cost only and is visible through the
+  `feature_profile`/`features` snapshot on decision/calibration events.
   These events and metrics are silent when logging is off and in release.
 - `src=gestures ev=swipe` / `side_flick` — outcome/gate, gesture, duration,
   point count, first candidate, candidate list, language/mode.
