@@ -197,6 +197,13 @@ android {
     testOptions {
         unitTests.returnDefaultValues = true
     }
+
+    androidResources {
+        // Staged public dictionaries and keyboard fonts are read directly
+        // during startup; store them uncompressed to avoid AssetManager zlib
+        // inflation on first-launch staging and font creation.
+        noCompress 'bkdict', 'txt', 'ttf'
+    }
 }
 
 kotlin {
