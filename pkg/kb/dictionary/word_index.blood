@@ -17,14 +17,13 @@ const WORD_SLOT_EMPTY: u32 = 0u32
 const WORD_SLOT_ID_MASK: u32 = 0x03FFFFFFu32
 const WORD_SLOT_TOMB_ID: u32 = 0x03FFFFFFu32
 const WORD_SLOT_TAG_MASK: u32 = 0xFC000000u32
-const WORD_SLOT_TAG_SHIFT: u64 = 58u64
 const WORD_INDEX_MIN_CAP: u64 = 16
 pub const WORD_HASH_INIT: u64 = 14695981039346656037
 priv const WORD_HASH_PRIME: u64 = 1099511628211
 
 @inline
 priv fn word_slot_tag_bits(h: u64) -> u32 {
-    ((h >> WORD_SLOT_TAG_SHIFT).to_u32()) << 26u32
+    h.to_u32() & WORD_SLOT_TAG_MASK
 }
 
 @inline
