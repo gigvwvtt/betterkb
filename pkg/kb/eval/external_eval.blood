@@ -1320,9 +1320,9 @@ pub fn evaluate_ext_typo_cases_attributed(mut k: kb.keyboard.Keyboard, cases: Ve
             } else {
                 "kept"
             }
-            score_audit.push(ext_candidate_score_audit_sample_from_lines(diag_lines.clone(), "typo", k.lang.code(), c.kind.clone(), row_split.clone(), audit_scoring.clone(), audit_pool.clone(), audit_outcome, expected_lc.clone()))
-            let trace_id = ext_verifier_row_id("typo", k.lang.code(), c.kind.clone(), row_split.clone(), "${c.domain}\t${c.kind}\t${c.typed}\t${c.expected}")
-            verifier_rows.push(ext_verifier_row_from_lines(diag_lines.clone(), trace_id, "typo", k.lang.code(), row_split.clone(), c.kind.clone(), c.domain.clone(), trace_outcome.clone(), exact == 1u64, folded == 1u64, expected_lc.clone(), kb.text.char_count(c.typed.clone()), row_taps, audit_scoring.clone(), audit_pool.clone()))
+            score_audit.push(ext_candidate_score_audit_sample_from_lines(diag_lines.clone(), "typo", k.lang.code(), c.kind, row_split, audit_scoring, audit_pool, audit_outcome, expected_lc))
+            let trace_id = ext_verifier_row_id("typo", k.lang.code(), c.kind, row_split, "${c.domain}\t${c.kind}\t${c.typed}\t${c.expected}")
+            verifier_rows.push(ext_verifier_row_from_lines(diag_lines, trace_id, "typo", k.lang.code(), row_split, c.kind, c.domain, trace_outcome, exact == 1u64, folded == 1u64, expected_lc, kb.text.char_count(c.typed), row_taps, audit_scoring, audit_pool))
             if k.autocorrect_scoring == .Unified {
                 let outcome = if folded == 1u64 {
                     if kept == 1u64 { "kept_folded_ok" } else { "corrected_ok" }
@@ -4478,9 +4478,9 @@ fn evaluate_ext_negatives_capture(mut k: kb.keyboard.Keyboard, lang: str, cases:
         let lines = k.log.drain_lines()
         let audit_outcome = if kept == 1u64 { "negative_safe" } else { "negative_false_correction" }
         let trace_outcome = if kept == 1u64 { "negative_kept" } else { "false_correction" }
-        score_audit.push(ext_candidate_score_audit_sample_from_lines(lines.clone(), audit_scope.clone(), attr_lang.clone(), c.category.clone(), split.clone(), attr_scoring.clone(), attr_pool.clone(), audit_outcome, ""))
-        let trace_id = ext_verifier_row_id(audit_scope.clone(), lang.clone(), c.category.clone(), split.clone(), c.word.clone())
-        verifier_rows.push(ext_verifier_row_from_lines(lines.clone(), trace_id, audit_scope.clone(), lang.clone(), split.clone(), c.category.clone(), c.category.clone(), trace_outcome, false, false, "", kb.text.char_count(c.word.clone()), row_taps, attr_scoring.clone(), attr_pool.clone()))
+        score_audit.push(ext_candidate_score_audit_sample_from_lines(lines.clone(), audit_scope, attr_lang, c.category, split, attr_scoring, attr_pool, audit_outcome, ""))
+        let trace_id = ext_verifier_row_id(audit_scope, lang, c.category, split, c.word)
+        verifier_rows.push(ext_verifier_row_from_lines(lines, trace_id, audit_scope, lang, split, c.category, c.category, trace_outcome, false, false, "", kb.text.char_count(c.word), row_taps, attr_scoring, attr_pool))
         if capture_attr && false_correction == 1u64 && (split == "dev" || split == "val") {
             hard_attr.push(ext_hard_neg_attr_sample_from_lines(lines, attr_lang, c.category.clone(), split.clone(), attr_scoring, attr_pool))
         }
@@ -4533,8 +4533,8 @@ fn evaluate_ext_negatives_capture(mut k: kb.keyboard.Keyboard, lang: str, cases:
         let outcome = if kept == 1u64 { "negative_safe" } else { "negative_unsafe" }
         let trace_outcome = if kept == 1u64 { "negative_kept" } else { "false_correction" }
         let trace_family = c.category.clone()
-        let trace_id = ext_verifier_row_id("protected", lang.clone(), trace_family.clone(), "dev", c.typed.clone())
-        verifier_rows.push(ext_verifier_row_from_lines(lines, trace_id, "protected", lang.clone(), "dev", trace_family, c.category.clone(), trace_outcome, false, false, "", kb.text.char_count(c.typed.clone()), row_taps, attr_scoring.clone(), attr_pool.clone()))
+        let trace_id = ext_verifier_row_id("protected", lang, trace_family, "dev", c.typed)
+        verifier_rows.push(ext_verifier_row_from_lines(lines, trace_id, "protected", lang, "dev", trace_family, c.category, trace_outcome, false, false, "", kb.text.char_count(c.typed), row_taps, attr_scoring, attr_pool))
         let signals = ext_funnel_signals_empty(outcome)
         let cls = ext_row_funnel_classify(signals)
         ext_row_funnel_add(mut funnel_counts, lang, "negative_existing", "all", "existing", scoring_mode, pool_mode, cls.0, cls.1, cls.2)
@@ -4856,6 +4856,7 @@ fn evaluate_ext_context_configured(mut k: kb.keyboard.Keyboard, lang: str, fixtu
     let scoring_samples: Vec<ExtScoringSample> = []
     let score_audit: Vec<ExtCandidateScoreAuditSample> = []
     let verifier_rows: Vec<ExtVerifierRow> = []
+    let mut_trace_seq: u64 = 0
     let diag_enabled = k.autocorrect_scoring == .Unified
     kb.keyboard.enable_log(mut k, .Debug, 512)
     for c in fixture.cases.clone() {
@@ -5004,10 +5005,11 @@ fn evaluate_ext_context_configured(mut k: kb.keyboard.Keyboard, lang: str, fixtu
         } else {
             "wrong"
         }
-        score_audit.push(ext_candidate_score_audit_sample_from_lines(raw_lines.clone(), "context", lang.clone(), c.family.clone(), row_split.clone(), scoring_mode.clone(), pool_mode.clone(), audit_outcome, audit_expected.clone()))
-        let trace_key = "${c.sent_id}\t${c.family}\t${c.typed_token}\t${c.expected_token}"
-        let trace_id = ext_verifier_row_id("context", lang.clone(), c.family.clone(), row_split.clone(), trace_key)
-        verifier_rows.push(ext_verifier_row_from_lines(raw_lines.clone(), trace_id, "context", lang.clone(), row_split.clone(), c.family.clone(), "generated", trace_outcome, exact == 1u64, folded == 1u64, audit_expected, kb.text.char_count(c.typed_token.clone()), row_taps, scoring_mode.clone(), pool_mode.clone()))
+        score_audit.push(ext_candidate_score_audit_sample_from_lines(raw_lines.clone(), "context", lang, c.family, row_split, scoring_mode, pool_mode, audit_outcome, audit_expected))
+        let trace_key = "${mut_trace_seq}\t${c.sent_id}\t${c.family}\t${c.typed_token}\t${c.expected_token}"
+        let trace_id = ext_verifier_row_id("context", lang, c.family, row_split, trace_key)
+        mut_trace_seq += 1u64
+        verifier_rows.push(ext_verifier_row_from_lines(raw_lines, trace_id, "context", lang, row_split, c.family, "generated", trace_outcome, exact == 1u64, folded == 1u64, audit_expected, kb.text.char_count(c.typed_token), row_taps, scoring_mode, pool_mode))
         if diag_enabled {
             let lines = scoring_lines
             let split = ext_case_split("context", c.family.clone(), c.typed_token.clone(), c.expected_token.clone())
@@ -5381,9 +5383,9 @@ fn evaluate_ext_context_v2_configured(mut k: kb.keyboard.Keyboard, lang: str, fi
         } else {
             "wrong"
         }
-        score_audit.push(ext_candidate_score_audit_sample_from_lines(row_lines.clone(), "context_v2", lang.clone(), c.family.clone(), c.split.clone(), scoring_mode.clone(), pool_mode.clone(), audit_outcome, audit_expected.clone()))
-        let trace_id = ext_verifier_row_id("context_v2", lang.clone(), c.family.clone(), c.split.clone(), "${c.id}\t${c.typed_token}\t${c.expected_token}")
-        verifier_rows.push(ext_verifier_row_from_lines(row_lines, trace_id, "context_v2", lang.clone(), c.split.clone(), c.family.clone(), c.source.clone(), trace_outcome, exact == 1u64, folded == 1u64, audit_expected, kb.text.char_count(c.typed_token.clone()), row_taps, scoring_mode.clone(), pool_mode.clone()))
+        score_audit.push(ext_candidate_score_audit_sample_from_lines(row_lines.clone(), "context_v2", lang, c.family, c.split, scoring_mode, pool_mode, audit_outcome, audit_expected))
+        let trace_id = ext_verifier_row_id("context_v2", lang, c.family, c.split, "${c.id}\t${c.typed_token}\t${c.expected_token}")
+        verifier_rows.push(ext_verifier_row_from_lines(row_lines, trace_id, "context_v2", lang, c.split, c.family, c.source, trace_outcome, exact == 1u64, folded == 1u64, audit_expected, kb.text.char_count(c.typed_token), row_taps, scoring_mode, pool_mode))
         if c.family == "untouched" {
             mut_mut_untouched += 1
         } else if c.family == "injected" {
