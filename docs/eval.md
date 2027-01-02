@@ -29,7 +29,7 @@ touch or swipe corpus is copied into the repository.
 | `q6_eval.blood` | Q6 context-model next-word evaluation over authored probes or a held-out corpus: top-1, top-5, coverage, MRR, in-vocabulary rate and next-token perplexity. Output uses stable `q6_eval key=value` lines. |
 | `q6_display_eval.blood` | Authored synthetic display-side Russian `е`/`ё` restoration cases for Q6 surface output: restored (`еще` -> `ещё`), ambiguous minimal pairs (`все`/`всё`, `берет`/`берёт`, `все-таки`/`всё-таки`) and negative exact/already-`ё`/missing cases. Output uses stable `q6_display_eval key=value` counts; canonical Q6 metrics stay unchanged. |
 | `unified_scorecard.blood` | Shared rows, text report and `betterkb.eval.unified.v1` JSON. Rates come from the same helpers for both renderers. |
-| `external_eval.blood` | Report-only external evaluation over frozen RuSpellGold word pairs and Tatoeba held-out sentences: parsers with skip-reason counts, fixture bytes/SHA-256, deterministic bootstrap confidence intervals (1,000 replicates, fixed seed `20270102`), per-group typo breakdowns, counts-only kept-row gate and candidate-stage attribution, candidate-generation probe for kept spelling rows with an in-dictionary target, hard-guard morphology attribution and no-candidate target-coverage diagnostics, Q6 corpus metrics and production next-word pipeline metrics. Output uses stable `ext_typo_eval`, `ext_typo_gate_eval`, `ext_typo_stage_eval`, `ext_typo_candidate_probe`, `ext_typo_morph_guard_eval`, `ext_typo_coverage_eval` and `ext_nextword_eval key=value` lines. |
+| `external_eval.blood` | Report-only external evaluation over frozen RuSpellGold word pairs and Tatoeba held-out sentences: parsers with skip-reason counts, fixture bytes/SHA-256, deterministic bootstrap confidence intervals (1,000 replicates, fixed seed `20270102`), per-group typo breakdowns, counts-only kept-row gate and candidate-stage attribution, candidate-generation probe for kept spelling rows with an in-dictionary target, hard-guard morphology attribution and no-candidate target-coverage diagnostics, Q6 corpus metrics and production next-word pipeline metrics. Output uses stable `ext_typo_eval`, `ext_typo_gate_eval`, `ext_typo_stage_eval`, `ext_typo_candidate_probe`, `ext_typo_morph_guard_eval`, `ext_typo_coverage_eval`, `ext_typo_absent_source_eval` and `ext_nextword_eval key=value` lines. |
 | `timing.blood` | In-process `kb.keyboard.load` and `load_lazy` samples. The first full load is the cold sample and later loads are warm-cache medians. These are load approximations, not keyboard-show or device timings. |
 | `golden.blood`, `golden_snapshots.blood` | Builders for autocorrect, candidates, swipe, next-word and spatial-gate snapshots, plus read-only check and explicit update helpers. |
 
@@ -151,6 +151,23 @@ fallback can generate). Distance is the policy code-point
 optimal-string-alignment count used by autocorrect; its saturated `9` value
 falls in `3plus`. These are counts only: no typed, expected or candidate word
 and no dictionary entry ID is emitted.
+For kept `no_candidate` rows whose expected target is absent from the active
+production dictionary, the eval also emits counts-only
+`ext_typo_absent_source_eval` lines per active language and group (`all`,
+`kind:spelling`, `kind:yo`). Each absent target is classified against other
+allowed public-derived data already staged in the repo: exact membership in the
+open morphology lexicon runtime filter/table (`lexicon_exact`), an e/ё-folded
+lexicon match for a target containing `ё` (`lexicon_folded`), morphology guard
+stem/rule protection when neither lexicon match applies (`morph_rule`), and
+membership in the loaded Q6 context-model vocabulary (`q6_vocab`; `q6_only`
+counts rows whose first matching category is Q6 vocabulary). Categories
+`lexicon_exact`, `lexicon_folded`, `morph_rule`, `q6_only` and `none` partition
+`absent_rows`; `any_public` is the union of the first four. `target_has_yo` and
+`typed_has_yo` count absent rows containing `ё`, and `q6_model` reports
+`present` or `absent` for the loaded model. Typed, expected and candidate text
+and entry IDs are never emitted. The evaluation-only Tatoeba held-out fixture
+is excluded because it is held out from Q6 training and using it to admit
+dictionary words would leak evaluation data.
 Kept `kind:spelling` rows whose expected target exists in the public dictionary
 also get a counts-only `ext_typo_candidate_probe` line per
 `gate`/`stage`/`probe`/`state`/`reason` combination. The probe replays
@@ -428,11 +445,12 @@ third-party corpus data for normal PR checks.
   final `SUMMARY: check_public_assets ...` line.
 - External eval: `eval external` prints `ext_typo_eval`, `ext_typo_gate_eval`,
   `ext_typo_stage_eval`, `ext_typo_candidate_probe`, `ext_typo_morph_guard_eval`,
-  `ext_typo_coverage_eval` and `ext_nextword_eval` lines with fixture
+  `ext_typo_coverage_eval`, `ext_typo_absent_source_eval` and `ext_nextword_eval`
+  lines with fixture
   bytes/SHA-256, input/skip counters, metric counts/rates, bootstrap CI fields
-  and counts-only kept-row gate, stage, candidate-probe, morphology-guard and
-  no-candidate target-coverage attribution; CI writes them to the job summary
-  and `external-eval.log`.
+  and counts-only kept-row gate, stage, candidate-probe, morphology-guard,
+  no-candidate target-coverage and absent-target public-source attribution; CI
+  writes them to the job summary and `external-eval.log`.
 - APK asset check: the `android` job prints required and forbidden asset lines
   and ends with `SUMMARY: apk_public_assets status=PASS` or `FAIL`.
 - Context model diagnostics: debug logs use `src=context_lm` with events

@@ -182,6 +182,29 @@ pub struct ExtCoverageSample {
     pub typed_len: u64
     pub target_len: u64
     pub neighbor_eligible: bool
+    pub lexicon_exact: bool
+    pub lexicon_folded: bool
+    pub morph_rule: bool
+    pub q6_vocab: bool
+    pub target_has_yo: bool
+    pub typed_has_yo: bool
+    pub q6_model_loaded: bool
+}
+
+pub struct ExtAbsentSourceCount {
+    pub lang: str
+    pub group: str
+    pub absent_rows: u64,
+    pub lexicon_exact: u64,
+    pub lexicon_folded: u64,
+    pub morph_rule: u64,
+    pub q6_only: u64,
+    pub q6_vocab: u64,
+    pub any_public: u64,
+    pub none: u64,
+    pub target_has_yo: u64,
+    pub typed_has_yo: u64,
+    pub q6_model_loaded: bool,
 }
 
 pub struct ExtCoverageCount {
@@ -226,6 +249,7 @@ pub struct ExtTypoReport {
     pub probe_counts: Vec<ExtCandidateProbeCount>,
     pub morph_guard_counts: Vec<ExtMorphGuardCount>,
     pub coverage_counts: Vec<ExtCoverageCount>,
+    pub absent_source_counts: Vec<ExtAbsentSourceCount>,
 }
 
 @derive(Copy)
@@ -652,6 +676,39 @@ fn ext_morph_guard_counts_for(label: str, attrs: Vec<ExtKeptAttr>) -> Vec<ExtMor
     rows
 }
 
+fn ext_lexicon_has(k: kb.keyboard.Keyboard, word: str) -> bool {
+    match k.lang {
+        .Ru => k.morph.ru_lex.contains_str(word) || k.morph.ru_filter.contains(word),
+        .En => k.morph.en_lex.contains_str(word) || k.morph.en_filter.contains(word),
+    }
+}
+
+fn ext_q6_model_loaded(k: kb.keyboard.Keyboard) -> bool {
+    match k.lang {
+        .Ru => k.q6_ru is .Some(_),
+        .En => k.q6_en is .Some(_),
+    }
+}
+
+fn ext_q6_vocab_has(k: kb.keyboard.Keyboard, word: str) -> bool {
+    match k.lang {
+        .Ru => match k.q6_ru {
+            .Some(m) => match m.canonical_candidate_id("ru", word) {
+                .Some(_) => true,
+                .None => false,
+            },
+            .None => false,
+        },
+        .En => match k.q6_en {
+            .Some(m) => match m.canonical_candidate_id("en", word) {
+                .Some(_) => true,
+                .None => false,
+            },
+            .None => false,
+        },
+    }
+}
+
 pub fn evaluate_ext_typo_cases_attributed(mut k: kb.keyboard.Keyboard, cases: Vec<ExtTypoCase>, capture: bool) -> (Vec<ExtTypoResult>, Vec<ExtKeptAttr>, Vec<ExtCoverageSample>) {
     let out: Vec<ExtTypoResult> = []
     let attrs: Vec<ExtKeptAttr> = []
@@ -813,6 +870,35 @@ pub fn evaluate_ext_typo_cases_attributed(mut k: kb.keyboard.Keyboard, cases: Ve
                     let target_len = kb.text.char_count(c.expected.clone())
                     let target_eligible = target_present && (!target_rare_only || target_user) && (!target_zero_count || target_user)
                     let neighbor_eligible = target_eligible && edit_dist == 1u64 && typed_len == target_len && typed_len >= 5u64
+                    let target_has_yo = expected_lc.contains("ё")
+                    let typed_has_yo = c.typed.clone().contains("ё")
+                    let q6_loaded = ext_q6_model_loaded(k)
+                    let mut_lexicon_exact = false
+                    let mut_lexicon_folded = false
+                    let mut_morph_rule = false
+                    let mut_q6_vocab = false
+                    if !target_present {
+                        if ext_lexicon_has(k, expected_lc.clone()) {
+                            mut_lexicon_exact = true
+                        } else if target_has_yo {
+                            let e_form = expected_lc.clone().replace("ё", "е")
+                            if ext_lexicon_has(k, e_form) {
+                                mut_lexicon_folded = true
+                            }
+                        }
+                        if !mut_lexicon_exact && !mut_lexicon_folded {
+                            let guard = match k.lang {
+                                .Ru => kb.morphology.guard_word(k.morph, .Ru, expected_lc.clone(), k.ru_dict),
+                                .En => kb.morphology.guard_word(k.morph, .En, expected_lc.clone(), k.en_dict),
+                            }
+                            if guard.protected {
+                                mut_morph_rule = true
+                            }
+                        }
+                        if ext_q6_vocab_has(k, expected_lc.clone()) {
+                            mut_q6_vocab = true
+                        }
+                    }
                     coverage.push(ExtCoverageSample {
                         kind: c.kind.clone()
                         lang: k.lang.code()
@@ -824,6 +910,13 @@ pub fn evaluate_ext_typo_cases_attributed(mut k: kb.keyboard.Keyboard, cases: Ve
                         typed_len: typed_len
                         target_len: target_len
                         neighbor_eligible: neighbor_eligible
+                        lexicon_exact: mut_lexicon_exact
+                        lexicon_folded: mut_lexicon_folded
+                        morph_rule: mut_morph_rule
+                        q6_vocab: mut_q6_vocab
+                        target_has_yo: target_has_yo
+                        typed_has_yo: typed_has_yo
+                        q6_model_loaded: q6_loaded
                     })
                 }
                 attrs.push(ExtKeptAttr {
@@ -1351,6 +1444,103 @@ fn ext_build_coverage(samples: Vec<ExtCoverageSample>) -> Vec<ExtCoverageCount> 
     rows
 }
 
+fn ext_absent_source_zero(lang: str, group: str) -> ExtAbsentSourceCount {
+    ExtAbsentSourceCount {
+        lang: lang.clone()
+        group: group.clone()
+        absent_rows: 0
+        lexicon_exact: 0
+        lexicon_folded: 0
+        morph_rule: 0
+        q6_only: 0
+        q6_vocab: 0
+        any_public: 0
+        none: 0
+        target_has_yo: 0
+        typed_has_yo: 0
+        q6_model_loaded: false
+    }
+}
+
+fn ext_absent_source_add(mut row: ExtAbsentSourceCount, s: ExtCoverageSample) {
+    if s.q6_model_loaded {
+        row.q6_model_loaded = true
+    }
+    if s.target_present {
+        return
+    }
+    row.absent_rows += 1
+    if s.target_has_yo {
+        row.target_has_yo += 1
+    }
+    if s.typed_has_yo {
+        row.typed_has_yo += 1
+    }
+    if s.q6_vocab {
+        row.q6_vocab += 1
+    }
+    if s.lexicon_exact {
+        row.lexicon_exact += 1
+    } else if s.lexicon_folded {
+        row.lexicon_folded += 1
+    } else if s.morph_rule {
+        row.morph_rule += 1
+    } else if s.q6_vocab {
+        row.q6_only += 1
+    } else {
+        row.none += 1
+    }
+    if s.lexicon_exact || s.lexicon_folded || s.morph_rule || s.q6_vocab {
+        row.any_public += 1
+    }
+}
+
+fn ext_absent_source_row_for(lang: str, group: str, samples: [ExtCoverageSample]) -> ExtAbsentSourceCount {
+    let row = ext_absent_source_zero(lang, group)
+    for s in samples {
+        if s.lang != lang {
+            continue
+        }
+        let kind_label = "kind:${s.kind}"
+        if group != "all" && group != kind_label {
+            continue
+        }
+        ext_absent_source_add(mut row, s)
+    }
+    row
+}
+
+fn ext_build_absent_source(samples: Vec<ExtCoverageSample>) -> Vec<ExtAbsentSourceCount> {
+    let keys: Set<str> = Set.new()
+    let labels: Vec<str> = []
+    let sample_view: [ExtCoverageSample] = samples.view_of()
+    for s in sample_view {
+        let all_key = "${s.lang}\tall"
+        if !keys.contains(all_key.clone()) {
+            let _ = keys.insert(all_key.clone())
+            labels.push(all_key)
+        }
+        let kind_label = "kind:${s.kind}"
+        let kind_key = "${s.lang}\t${kind_label}"
+        if !keys.contains(kind_key.clone()) {
+            let _ = keys.insert(kind_key.clone())
+            labels.push(kind_key)
+        }
+    }
+    labels.sort()
+    let rows: Vec<ExtAbsentSourceCount> = []
+    for key in labels {
+        let parts = key.split("\t")
+        if parts.len() != 2 {
+            continue
+        }
+        let lang = parts[0].clone()
+        let group = parts[1].clone()
+        rows.push(ext_absent_source_row_for(lang, group, samples.view_of()))
+    }
+    rows
+}
+
 pub fn build_ext_typo_report(fixture: ExtTypoFixture, results: Vec<ExtTypoResult>) -> ExtTypoReport {
     let groups: Vec<ExtTypoGroup> = []
     groups.push(ext_typo_group("all", results.clone()))
@@ -1392,6 +1582,7 @@ pub fn build_ext_typo_report(fixture: ExtTypoFixture, results: Vec<ExtTypoResult
         probe_counts: [],
         morph_guard_counts: [],
         coverage_counts: [],
+        absent_source_counts: [],
     }
 }
 
@@ -1403,6 +1594,7 @@ pub fn evaluate_ext_typo(mut k: kb.keyboard.Keyboard, fixture: ExtTypoFixture) -
     report.stage_counts = attr.1
     report.probe_counts = ext_build_probe_counts(attrs.clone())
     report.morph_guard_counts = ext_build_morph_guard_attribution(attrs.clone())
+    report.absent_source_counts = ext_build_absent_source(coverage.clone())
     report.coverage_counts = ext_build_coverage(coverage)
     report
 }
@@ -1972,6 +2164,23 @@ pub fn ext_typo_coverage_line(row: ExtCoverageCount) -> str {
     out
 }
 
+pub fn ext_typo_absent_source_line(row: ExtAbsentSourceCount) -> str {
+    let out = "ext_typo_absent_source_eval lang=${row.lang} group=${row.group} outcome=kept gate=no_candidate"
+    out.push(" absent_rows=${row.absent_rows}")
+    out.push(" lexicon_exact=${row.lexicon_exact}")
+    out.push(" lexicon_folded=${row.lexicon_folded}")
+    out.push(" morph_rule=${row.morph_rule}")
+    out.push(" q6_only=${row.q6_only}")
+    out.push(" q6_vocab=${row.q6_vocab}")
+    out.push(" any_public=${row.any_public}")
+    out.push(" none=${row.none}")
+    out.push(" target_has_yo=${row.target_has_yo}")
+    out.push(" typed_has_yo=${row.typed_has_yo}")
+    let q6_state = if row.q6_model_loaded { "present" } else { "absent" }
+    out.push(" q6_model=${q6_state}\n")
+    out
+}
+
 pub fn ext_typo_report_lines(fixture_path: str, report: ExtTypoReport) -> str {
     let out = ""
     let stats = report.fixture.stats
@@ -1982,6 +2191,7 @@ pub fn ext_typo_report_lines(fixture_path: str, report: ExtTypoReport) -> str {
     let probe_counts = report.probe_counts.clone()
     let morph_guard_counts = report.morph_guard_counts.clone()
     let coverage_counts = report.coverage_counts.clone()
+    let absent_source_counts = report.absent_source_counts.clone()
     for group in report.groups {
         out.push(ext_typo_line(fixture_path, bytes, sha, stats, group))
     }
@@ -1999,6 +2209,9 @@ pub fn ext_typo_report_lines(fixture_path: str, report: ExtTypoReport) -> str {
     }
     for row in coverage_counts {
         out.push(ext_typo_coverage_line(row))
+    }
+    for row in absent_source_counts {
+        out.push(ext_typo_absent_source_line(row))
     }
     out
 }

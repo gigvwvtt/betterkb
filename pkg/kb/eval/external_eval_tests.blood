@@ -276,6 +276,35 @@ test "external typo coverage diagnostic counts target presence and edit distance
     }
 }
 
+test "external typo absent source audit classifies lexicon folded rule q6 and none without text" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", sweep_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        k.q6_ru = ext_test_runtime_model()
+        let cases: Vec<ExtTypoCase> = []
+        cases.push(ExtTypoCase { domain: "mini", kind: "spelling", typed: "фывапролдж", expected: "кряква" })
+        cases.push(ExtTypoCase { domain: "mini", kind: "spelling", typed: "фывапролдж", expected: "дёл" })
+        cases.push(ExtTypoCase { domain: "mini", kind: "spelling", typed: "фывапролдж", expected: "миром" })
+        cases.push(ExtTypoCase { domain: "mini", kind: "spelling", typed: "фывапролдж", expected: "pie" })
+        cases.push(ExtTypoCase { domain: "mini", kind: "spelling", typed: "фывапролдж", expected: "неттакогоо" })
+        let report = evaluate_ext_typo(mut k, ext_test_typo_fixture(cases))
+        assert report.results.len() == 5
+        assert report.absent_source_counts.len() == 2
+        let all = report.absent_source_counts[0]
+        assert all.lang == "ru" && all.group == "all"
+        assert all.absent_rows == 5 && all.lexicon_exact == 1 && all.lexicon_folded == 1
+        assert all.morph_rule == 1 && all.q6_only == 1 && all.q6_vocab == 1
+        assert all.any_public == 4 && all.none == 1
+        assert all.target_has_yo == 1 && all.typed_has_yo == 0 && all.q6_model_loaded
+        let lines = ext_typo_report_lines("inline.tsv", report)
+        assert lines.contains("ext_typo_absent_source_eval lang=ru group=all outcome=kept gate=no_candidate absent_rows=5 lexicon_exact=1 lexicon_folded=1 morph_rule=1 q6_only=1 q6_vocab=1 any_public=4 none=1 target_has_yo=1 typed_has_yo=0 q6_model=present")
+        assert lines.contains("ext_typo_absent_source_eval lang=ru group=kind:spelling outcome=kept gate=no_candidate absent_rows=5")
+        assert !lines.contains("кряква") && !lines.contains("дёл") && !lines.contains("миром") && !lines.contains("pie") && !lines.contains("неттакогоо")
+        assert !lines.contains("typed=") && !lines.contains("expected=") && !lines.contains("cand=")
+    }
+}
+
 test "external typo morphology guard counts aggregate identical categories" {
     provide { std.sys.Host } {
         let stages: Vec<ExtStageAttr> = []
