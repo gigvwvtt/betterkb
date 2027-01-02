@@ -1,0 +1,505 @@
+# betterkb external next-word eval held-out sample: English
+# Source: Tatoeba detailed sentences export snapshot 2026-12-26, https://tatoeba.org/en/downloads
+# License: CC BY 2.0 FR (https://creativecommons.org/licenses/by/2.0/fr/). See NOTICE.md and manifest.json.
+# Rows: sentence_id<TAB>author<TAB>text; per-row author attribution applies to the sentence text.
+# Held-out split: sentence_hash(text, "betterkb-q6-v1") % 20 == 0; selection rules in manifest.json.
+1301	djinni74	It's because you don't want to be alone.
+1309	papabear	I'll call them tomorrow when I come back.
+1320	Zifre	It is unfortunately true.
+1322	CK	Most people think I'm crazy.
+1330	CK	It doesn't surprise me.
+1357	Zifre	I think it is best not to be impolite.
+1408	CK	I don't know what you mean.
+1421	CK	No one will know.
+1442	CK	I shouldn't have logged off.
+1455	mrtaistoi	It only shows you're not a robot.
+1463	Zifre	I don't speak French well enough!
+1477	AlanF_US	Life is hard, but I am harder.
+1525	CK	Class doesn't begin until eight-thirty.
+1530	CN	Allen is a poet.
+1547	Zifre	It is not rare at all to live over ninety years.
+1578	CK	They say love is blind.
+1619	CN	May I talk to Ms. Brown?
+1626	LittleBoy	Do you need me to give you some money?
+1663	CK	Where are the showers?
+1681	shortiiboy	Who doesn't know this problem?!
+1716	CK	How are you? Did you have a good trip?
+1749	Swift	Despite the importance of sleep, its purpose is a mystery.
+1762	Swift	You don't know who I am.
+1763	Swift	Why don't you eat vegetables?
+1783	CK	That was the best day of my life.
+1792	Swift	A mathematical truth is neither simple nor complicated; it is.
+1817	CK	When you can't do what you want, you do what you can.
+1832	Zifre	I can't take it anymore! I haven't slept for three days!
+1986	imjcooper	Spenser's mother often scrutinizes him for every small mistake he makes.
+2054	AlanF_US	Never try to die.
+2071	Swift	It might sound far-fetched, but this is a real problem.
+2075	CK	I have class tomorrow.
+2078	Swift	How do you pronounce "pronounce"?
+2124	CS	You should have refused such an unfair proposal.
+2173	CS	He has just published an interesting series of articles.
+2208	CK	I'm running out of ideas.
+2218	Zifre	Which is your luggage?
+2224	Dejo	Do you have professional experience?
+2251	CK	I'm getting ready for the worst.
+2255	AlanF_US	Little by little, you will notice improvement in your writings.
+2289	al_ex_an_der	The best way to predict the future is to invent it.
+2373	Zifre	There was not a bloody soul.
+2417	CK	I managed to get in.
+2426	CK	The situation is worse than we believed.
+2465	CK	Wolves won't usually attack people.
+4918	CK	You have the same racket as I have.
+5994	CN	Maria has long hair.
+6034	CK	It's been snowing all night.
+6089	Zifre	If you will come this way...
+6113	LittleBoy	He's moving in with his girlfriend.
+9596	Zifre	Now that you are tired, you'd better rest.
+15798	Swift	You shouldn't look down on him.
+15800	Zifre	You had better keep him at a respectful distance.
+15847	CH	You should not give him up for lost.
+15857	CK	You should get your hair cut.
+15875	Scott	You could count to ten when you were two years old.
+15882	CK	Do you live here?
+15912	CK	You look very pale.
+15914	CK	You're running a big risk in trusting him.
+15915	CK	What do you want to be when you grow up?
+15926	CK	Can you throw a fastball?
+15927	Eldad	You depend too much on others.
+15995	Swift	You have a way with women.
+16013	Swift	You are young. I, on the contrary, am very old.
+16087	AlanF_US	You have no claim on me.
+16089	Swift	You should have told me the truth.
+16106	CK	You'd better knuckle down to work.
+16111	Swift	You are guilty of murder.
+16117	CK	Why were you absent yesterday?
+16174	Swift	You have to turn in the reports on Monday.
+16188	Swift	You need to have friends who can help you out.
+16218	CK	You should conform to the rules.
+16219	Zifre	Did you inform your friends of your home-coming?
+16251	CK	What time are you going on duty?
+16255	CK	What are you looking for?
+16256	CK	What are you looking at?
+16286	CK	It is necessary for you to stop smoking.
+16345	CK	Have you ever seen a UFO?
+16360	CK	You should take better care of yourself.
+16384	_undertoad	Now that you're grown up, you must not behave like that.
+16408	CK	It's high time you got going.
+16441	Zifre	What a man you are!
+16475	CK	You look very tired.
+16497	CC	What has made you decide to work for our company?
+16500	CK	Why did you say such a thing?
+16523	CM	You needn't have taken a taxi.
+16541	Zifre	You may as well keep it a secret.
+16545	Barbi101	Were you to take it back?
+16546	CK	Have you finished it?
+16552	CK	You should have done it earlier. It cannot be helped now.
+16579	iamgrim	You should apply for that post.
+16581	CK	Have you finished reading the novel?
+16629	Zifre	You may as well say so.
+16637	CK	You've got a lot of guts.
+16639	Zifre	You may as well go to bed at once.
+16652	Zifre	You are to give up smoking at once.
+16659	iamgrim	You're forever making mistakes.
+16681	CK	Where did you go last Sunday?
+16705	The_Shrike	You are deeply involved with this.
+16716	Dejo	You have only to wait here for him.
+16723	CK	You've drunk three cups of coffee.
+16724	papabear	Have you had any experience with this kind of work?
+16750	Swift	You're starting to warm up now.
+16791	LimeGreenTeknii	You have some books.
+16802	iamgrim	You had better not work too hard.
+16818	Swift	You have to leave home at six.
+16841	iamgrim	Which party do you belong to?
+16852	CM	There may be some truth in your story.
+16927	eastasiastudent	Your hair really does look untidy.
+16930	CK	Your problem is similar to mine.
+16944	CK	Compare your answers with the teacher's.
+16946	Dejo	Your answer is to the point.
+16948	CK	Your answer is right.
+16952	al_ex_an_der	Your answer is far from perfect.
+16998	CK	I will give you a bicycle for your birthday.
+16999	Zifre	Your birthday is drawing near.
+17007	CN	I cannot accept your gift.
+17025	Zifre	Your success depends on whether you pass the STEP examination or not.
+17069	Zifre	Your income is three times larger than mine.
+17126	Eldad	Your work has greatly improved.
+17133	CK	Compare your composition with the example.
+17149	Zifre	What you have said doesn't apply to you.
+17179	CK	Your view is too optimistic.
+17233	Swift	What you say is usually true.
+17262	Swift	There is a big hole in your stocking.
+17299	CK	Your pencils need sharpening.
+17314	Zifre	Your method of teaching English is absurd.
+17325	Dejo	Granting that favor is out of the question.
+17327	CK	Your idea sounds like a good one.
+17377	Zifre	I'd do any damn thing for you.
+17394	papabear	Is this your glass or your sister's?
+17405	Zifre	We came on account of your sick mother.
+17410	CK	Is your uncle still abroad?
+17441	papabear	Didn't I lend you some books? I'm sure I did.
+17458	Zifre	You shall have a nice present.
+17464	Zifre	I will never forget seeing you.
+17474	CC	I have been reflecting on what you said to me.
+17478	Objectivesea	I waited outside on the chance of seeing you.
+17495	CK	I'm leaving it to you.
+17526	Dejo	There are few high-ranking positions left open for you.
+17536	Zifre	I take my hat off to you!
+17621	CK	He'll be sure to smell a rat if I'm with you.
+17622	Swift	I would prefer to speak to you in private.
+17624	Zifre	You two are the nucleus of the team.
+17651	Swift	You must study hard and learn many things.
+17671	Swift	You've got no alibi for the day of the murder.
+17721	Swift	What would you do in my place?
+17736	CK	You do not necessarily have to go there yourself.
+17755	Zifre	It was wise of you to ask him for help.
+17803	dawnbreaksopen	Tell me when you will call me.
+17820	CK	The reason why you failed is you did not try hard enough.
+17846	Zifre	With your approval, I would like to offer him the job.
+17859	Zifre	It is necessary for you to go and encourage the girl.
+17867	CK	I don't care as long as you are happy.
+17962	avandivai	I am not any more foolish than you are.
+18017	CK	I don't blame you.
+18023	CK	I'll do everything you tell me to do.
+18024	sacredceltic	Your conduct is absolutely shameful.
+18037	CK	I didn't expect you to turn up here.
+18070	Zifre	Have you ever seen Mt. Fuji? It is beautiful beyond description.
+18093	CK	Put on your shoes.
+18099	CK	I bought a pair of shoes.
+18103	CK	Shoes are stiff when they are new.
+18133	Zifre	I found the book by accident.
+18182	Dejo	I saw a flock of birds flying aloft.
+18196	Dejo	You should allow an hour to go to the airport.
+18215	kebukebu	Please pick me up at the airport at five.
+18216	CK	We saw her off at the airport.
+18218	CK	A time bomb went off in the airport killing thirteen people.
+18222	CM	Is there a shuttle bus between the hotel and airport?
+18262	Zifre	Without air there can be no wind or sound on the moon.
+18340	Zifre	Do you know the reason why the sky looks blue?
+18370	Zifre	No pain, no gain.
+18448	Lars224	When you put money in the bank, you deposit it.
+18473	piksea	Every Friday night they went and got liquored up.
+18485	Shiawase	A fiscal tightening policy is being enacted.
+18552	CK	I had to resort to threats to get my money back.
+18583	CK	Gold is far heavier than water.
+18592	CK	Gold is heavier than silver.
+18606	AlanF_US	The end of money is the end of love.
+18618	AlanF_US	Money and I are strangers; in other words, I am poor.
+18648	CK	We will have some visitors one of these days.
+18710	Eldad	Nowadays children do not play outdoors.
+18715	CH	I have not heard from her recently.
+18746	CK	I'm looking forward to hearing from you soon.
+18764	CK	I hope it won't be long before I hear from her.
+18766	Scott	I hope to see his picture soon.
+18775	piksea	We'll meet some time soon.
+18796	Swift	Don't look to me for any help except in case of emergency.
+18804	CK	In case of emergency, call the police.
+18831	LittleBoy	The workers complained when their working hours were extended.
+18902	Swift	To my great surprise, we won!
+18931	Eldad	He is not just interested, he's crazy about it.
+19016	randomdude	The professor teaches English conversation.
+19040	CK	There were some students in the classroom.
+19050	shekitten	The teacher often emphasizes that students should have courage.
+19058	CK	The teacher had to evaluate all the students.
+19062	ilingualbay	Teachers should occasionally let their students blow off some steam.
+19069	CK	I have been a teacher for 15 years.
+19080	fishda	The church sits on the outskirts of town.
+19111	CK	Education is one of the most essential aspects of life.
+19189	fishda	The wind blew in gusts.
+19200	CK	The burglar tied my hands behind my back with a rope.
+19201	CK	The robber aimed his gun at the police officer.
+19220	CK	The strong should take care of the weak.
+19294	al_ex_an_der	Kyoto is most beautiful in autumn.
+19301	Eldad	Kyoto was the former capital of Japan.
+19307	fishda	The charm of Kyoto consists of the beauty of its old temples.
+19308	CK	There was an enormous traffic jam in downtown Kyoto.
+19314	Eldad	There are many famous old buildings in Kyoto.
+19315	Shiawase	A heavy snow fell in Kyoto for the first time in ages.
+19319	CN	There are many shrines in Kyoto.
+19363	CK	Fishing is not in my life.
+19369	shekitten	Fish have stopped living in this river.
+19372	fishda	A third party makes off with the profits.
+19431	CK	We moved to New York last fall.
+19465	CK	Milk makes us strong.
+19504	speedwell	Cows give us milk, and hens, eggs.
+19535	CK	Since I got a raise, I can manage.
+19563	fishda	I quickly laugh at everything, for fear of having to cry.
+19564	dawnbreaksopen	Rub salt in the wound.
+19566	CK	Try to keep from crying.
+19654	Swift	We needn't have hurried.
+19670	CK	Hurry up, or you'll miss the bus.
+19675	Swift	Hurry up, and you will be able to catch the train.
+19703	CK	If you don't hurry, you'll miss the train.
+19713	fishda	As it had been written in haste, the report was poor.
+19751	papabear	Miyazaki is not what it used to be.
+19780	CK	What did you do on your vacation?
+19798	CK	Make the most of your vacation.
+19804	Dejo	I'll be only too pleased to help you.
+19805	CK	Where are you going on vacation?
+19806	CK	How was your vacation?
+19823	CK	May I take a rest?
+19839	AlanF_US	Too long a holiday makes one reluctant to start work again.
+19881	mccarras	We came in sight of the hill.
+19897	helloroto	I'll be about again when my leg heals.
+19946	Dreamk33	Smoking is bad for the health.
+19963	fishda	Smoking has affected his lungs.
+20000	shekitten	The chairman should take the minority opinion into account.
+20004	CK	The chairman did not rule out the possibility of a disagreement.
+20053	mccarras	Technological innovation brought about the rapid progress of the information industry.
+20128	CN	We'll leave as soon as you are ready.
+20129	CK	Let us know when you'll arrive.
+20132	al_ex_an_der	Your shoes want mending.
+20239	Scott	We can clearly see the cycle of the seasons in Canada.
+20251	Scott	The train will arrive on time without fail.
+20284	CK	When he feels fine, he goes for a walk.
+20286	fishda	When I feel fine, I go for a walk.
+20312	CM	Try and calm down.
+20412	helloroto	It was there when I noticed it.
+20414	CK	Thank goodness, you've come to.
+20465	fishda	Wit gives zest to conversation.
+20470	CK	The locomotive was pulling a long line of freight cars.
+20477	Objectivesea	The machine squealed for lack of oil.
+20494	CK	You should see this film if you get the opportunity.
+20518	CK	As was expected, he won the prize.
+20554	Zifre	There is a book on dancing on the desk.
+20574	CK	The comic books were piled on the desk.
+20628	CK	Strange to say, no one voted for the candidate.
+20632	shanghainese	He's possessed by a strange idea.
+20680	shekitten	Joy was mingled with sorrow.
+20741	CK	Make a wish and blow out the candles.
+20751	Scott	Billy often hits his face against windows.
+20762	letsgolanguages	Slapped in the face, I didn't fight back.
+20780	Ivan24	You should be friendly rather than stubborn.
+20782	fcbond	Look out for rock slides.
+20902	Zifre	Walk fast so as to be in time.
+20907	CK	You look very dignified.
+20922	magnificentgoddess	Have the tourists all gone on board?
+20933	Zifre	The audience reacted in different ways to her performance.
+20987	CK	A nurse took my temperature.
+20997	secnyt	In the film, the director makes Hamlet an active person.
+21004	ehrencrona	Some are deceived by fair words.
+21009	sacredceltic	You shouldn't let children eat too many sweets.
+21076	Swift	We stored the hay in the barn.
+21101	Swift	I think there's a mistake in my bill.
+21122	shekitten	Thermometers often go below zero.
+21155	CK	The cold weather continued for three weeks.
+21160	GlossaMatik	Cold winter came on.
+21162	CK	The cold weather may keep the plants from budding.
+21182	kremel	It was all-or-nothing and we struck out spectacularly.
+21187	AlanF_US	The Kamo runs through Kyoto.
+21188	gin	The smell of cut grass summons up images of hot summer afternoons.
+21191	letsgolanguages	Kamakura is a place noted in connection with the Genji family.
+21208	CP	You have no grounds for accusing Jill of stealing the stock certificates.
+21210	CK	The stock price index soared to an all-time high.
+21239	fishda	You must perform all assignments in a timely manner.
+21273	CK	Time goes by quickly when you're having fun.
+21285	CK	Are you having a good time?
+21304	CK	Have a nice summer vacation.
+21324	CK	The students sat still, listening to the lecture.
+21332	letsgolanguages	The students cheered in honor of Dr. Baker's birthday.
+21337	CK	There was no objection on the part of the students.
+21348	shekitten	I regret having been idle in my school days.
+21355	CK	The student hall is for benefit of the students.
+21361	CK	Every student has access to the library.
+21373	CK	All of the students stood up together.
+21390	auxitt	Students often pursue their teacher with questions.
+21460	CK	He is something of a scholar.
+21467	Stalwartlover	In terms of learning, he is superior to all of his friends.
+21474	slyfin	I usually went to bed at ten in my school days.
+21510	CK	School begins the day after tomorrow.
+21514	secnyt	The school adopted the new method of teaching English.
+21524	xhlulu	The school is situated in healthy surroundings.
+21528	CK	You shouldn't go to school.
+21530	CK	Is your school far from your home?
+21550	Zifre	Our school begins at eight.
+21568	CK	There is a bus stop near our school.
+21618	CK	School being over, we went swimming in the pool.
+21644	Zifre	The more you study, the more you discover your ignorance.
+21645	Zifre	The more we learn, the more we realize how little we know.
+21666	AlanF_US	Round the corner came a large truck.
+21681	shekitten	Be sure to drop in at my house.
+21689	bmorsello	She sings well, to be sure, but she can't act.
+21720	CK	Nuclear weapons are a threat to all humanity.
+21752	kremel	Go to your respective seats.
+21757	CK	There is a limit of two pieces of luggage for each passenger.
+21762	auxitt	He who wears armor falls with a big crash!
+21772	gin	I want to see the streets.
+21776	auxitt	Living in the town is quite different from living in the country.
+21789	Objectivesea	As a rule, man is inclined to be lazy.
+21824	AlanF_US	By and large, reporters don't hesitate to intrude on one's privacy.
+21833	CK	Some medicine does us harm.
+21837	CK	I cleared my throat, but no words came.
+21839	CK	You should buy some cough medicine and aspirin.
+21851	shekitten	As is often the case with foreigners, John dislikes nattou.
+21868	Swift	People traveling abroad always have to get used to new food.
+21907	CK	It's difficult to learn a foreign language.
+21919	orcrist	It's by no means easy to master a foreign language.
+21987	CK	Shine your shoes before going out.
+22009	ToxicFriu	It's getting dark little by little outside.
+22038	CK	Go up the stairs.
+22040	espamatics	Watch your step when going down the stairs.
+22054	CK	I plan to invite a lot of guests to the opening ceremony.
+22073	bekindtoall	Is the picture straight?
+22084	CK	May I have your attention, please?
+22161	Stalwartlover	Larger pirates often preyed on unarmed merchant ships.
+22175	CK	Which way is the beach?
+22178	CK	There were few people on the beach.
+22258	CK	Swimming in the sea is great fun.
+22267	CK	Winds from the sea are moist.
+22293	CK	She fumbled with the glasses as she brought them in.
+22351	CK	This hall was full of people.
+22355	CK	Send this parcel to him in care of his company.
+22357	orcrist	Whoever leaves the office last should turn off the light.
+22387	catimini	The company took action against its former accountant.
+22396	Ivan24	The company recalled all the baby food made in July.
+22402	bekindtoall	In some companies, employees use paid time off for their summer vacations.
+22416	CK	Some companies guarantee their workers a job for life.
+22419	UrpleReen	His official title at the company is Assistant to the President.
+22423	CK	I suggested that we bring the meeting to an end.
+22429	CK	The meeting was last month.
+22434	CK	The meeting began at five in the afternoon.
+22474	CM	We'll resume the meeting after tea.
+22499	UrpleReen	The conference will commence in due course.
+22508	CK	The meeting broke up at four.
+22510	francaisr0wlet	Can the meeting be finished within two hours?
+22517	CK	Please note the change in the meeting agenda.
+22525	CK	I came to Tokyo to attend a conference.
+22564	CK	The meeting was canceled because of the typhoon.
+22570	CK	How did you enjoy the party?
+22618	Dejo	We students are now at our best.
+22638	CK	We were caught in a storm.
+22656	boink	We chaired the meeting democratically.
+22675	CK	We are working in the interest of peace.
+22683	CK	We should not despise a man because he is poor.
+22715	tsani	It appears to me that we misunderstand him.
+22725	CK	We will give them moral support.
+22755	CH	We should have told him the truth.
+22759	CK	We had no choice but to leave the matter to him.
+22770	ToxicFriu	We admit that he is a man of ability.
+22771	CK	We went to the museum.
+22776	tsani	We work on every day of the week except Sunday.
+22807	CK	We crept toward the enemy.
+22812	shekitten	We must die sooner or later.
+22818	ToxicFriu	We had to learn to read the word.
+22824	CK	We came up against massive popular resistance.
+22833	CK	We are exploring new sources, such as solar and atomic energy.
+22840	CK	We must beef up our organization.
+22850	CC	We are against war.
+22868	kremel	We are longing for world peace.
+22872	kleberlucas	We beamed the message to the world.
+22893	CK	We must pay attention to traffic signals.
+22894	CK	We went into a shop to get some food.
+22896	CM	We should always be careful of what we do.
+22901	CK	We are always aiming at improving the quality of service.
+22912	CK	We ought to win.
+22916	auxitt	You may rest assured that we shall do all we can.
+22919	auxitt	In the fall we harvest our summer crops.
+22945	CK	We've run short of money.
+22959	CK	We skied down the slope.
+22963	Shadd	We must do our job as best as we can.
+22969	CK	We were greatly relieved to find that the worst dangers were over.
+22983	CK	We traveled around the country by car.
+22994	CK	We must observe the traffic regulations.
+22997	CK	We took turns with the driving.
+23038	CK	We can get along very well without you.
+23053	Swift	We are trying to keep the wolf from the door.
+23057	Swift	We are free from danger.
+23064	CK	We made a promise to meet at school.
+23067	Swift	We went early to make certain that we could get seats.
+23085	Zifre	We are never so happy nor so unhappy as we imagine.
+23093	CK	We must prevent a war by all possible means.
+23145	CK	We had a rough time.
+23151	Ivan24	We defeated various enemies.
+23162	CK	We investigated the matter from all angles.
+23163	CC	We will discuss the problem with them.
+23181	Swift	We supply parts to the auto manufacturer.
+23189	Swift	We had native guides on our trip to the mountain.
+23196	Swift	We found a secret passage into the building.
+23224	SadeN	We spoke to no purpose.
+23225	Dejo	We pressed on, regardless.
+23236	CK	We should approach this problem from different angles.
+23268	CC	We are always exposed to some kind of danger.
+23274	Swift	We hired a car for a week when we were in Italy.
+23276	CK	We have every advantage over them.
+23327	Swift	The time has come for us to stand up.
+23342	CK	In our culture, we can't be married to two women at once.
+23367	CK	Our boat followed a school of fish.
+23388	CK	The outlook for our business isn't good.
+23432	CK	Our ultimate goal is to establish world peace.
+23459	CK	Our team is five points ahead.
+23471	kremel	Our club is affiliated with an international organization.
+23480	CK	Famine stared us in the face.
+23522	CK	We actually didn't see the accident.
+23531	Dejo	Our travel advice center caters to the independent traveler.
+23551	CK	You have, no doubt, heard of our company.
+23577	Objectivesea	At home we subscribe to the Asahi Shimbun.
+23579	CK	We substitute margarine for butter.
+23581	CK	We keep a collie as a pet.
+23604	Dejo	His health has broken down because of overwork.
+23619	auxitt	We can record the past and present.
+23625	ToxicFriu	Don't grieve about your past errors.
+23694	Ivan24	I'm allergic to pollen.
+23711	CN	Hanako called his bluff.
+23722	CN	Hanako turned out to be a surprisingly nice person.
+23775	CK	You might as well wait until Tuesday.
+23799	Dejo	It was not easy to put out the fire at once.
+23822	CK	In case of fire, break the glass and push the red button.
+23861	jan_Ketalija	It was as clear as day that Shinji would die from hunger.
+23867	Objectivesea	The fire burned brightly, giving forth a comforting warmth.
+23877	Dejo	I burned my forefinger on fire tongs.
+23922	CH	She knew a lot of songs, too.
+23939	Ivan24	Fruits tend to rot quickly.
+23952	Dejo	The more leisure he has, the happier he is.
+23999	shekitten	Science can be dangerous when applied carelessly.
+24024	Ivan24	As science makes progress, old ways give place to new.
+24037	CK	My wife's part-time job brings in a little extra money.
+24062	Luornu	His whole family is like that. They're like peas in a pod.
+24076	boink	The family were all out reaping the corn.
+24081	CM	How is your family?
+24083	auxitt	He was happy in the bosom of his family.
+24194	CK	I was almost home when the car ran out of gas.
+24222	Zifre	I did some shopping for Christmas on my way home.
+24230	CC	I did not miss my purse until I returned home.
+24249	CK	He is away from home.
+24257	papabear	I'll fix you some coffee.
+24261	CK	I would rather stay at home.
+24278	CK	The house is on fire.
+24313	CK	The summer vacation lasts a couple of weeks.
+24318	CK	I worked in a post office during the summer vacation.
+24333	nana2capriccio	The extension of summer vacation delighted the children.
+24380	ToxicFriu	In summer, we used to go swimming in the river.
+24415	User133227	We must cut down on prices; we can't compete.
+24426	CK	What is the price?
+24430	CK	The price includes the postage charge.
+24432	CK	The price doesn't include consumption tax.
+24451	Josephlingo	Hundreds of people called or wrote to the Gorilla Foundation.
+24472	CK	It rained for several days on end.
+24480	auxitt	Having failed many times, he never gave up the plan.
+24498	CK	Thousands of people visited the city.
+24502	CK	Some boats are on the lake.
+24544	Luornu	She screamed with horror as someone took hold of her arm.
+24618	Dejo	Don't carry anything to excess.
+24634	CC	Come what may, I am determined to accomplish it.
+24635	CK	I will stand by you whatever happens.
+24656	CK	What did you go there for?
+24658	AMIKEMA	What do you mean, why don't I ever say it?
+24686	CK	What are you laughing at?
+24700	CH	Not knowing what to say, she remained silent.
+24709	CK	What are you going to see?
+24722	CK	What makes you so sad?
+24728	CK	You should make as much effort as possible in whatever you do.
+24730	Dejo	Whatever you do, you must do your best.
+24794	CK	Above all, watch your diet.
+24795	Dejo	Above all, you must help each other.
+24800	sundown	Not having heard from him, I wrote to him again.
+24890	CK	I didn't know what to say.
+24906	Luornu	What a heavenly dress!
+24943	Dejo	After all, their form of transport produces no pollution at all.
+24964	CC	We cannot have our own way in everything.
+24966	timmartin	Call us in case of any difficulties.
+25023	CK	Are you taking any medicine regularly?
+25040	CK	What tempted him to propose to her?
+25041	CH	What made her do such a thing?
+25103	CK	Give me something to do.
+25106	CK	What do you want me to do?
+25215	CK	I'll let you know if anything comes up.
+25281	CK	Press the red button if something strange happens.

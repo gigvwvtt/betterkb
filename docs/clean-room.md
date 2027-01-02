@@ -27,6 +27,7 @@ Bundled data keeps the license of its upstream source:
 | Fonts | `data/fonts/` | SIL OFL 1.1 and Apache-2.0. `data/fonts/NOTICE.md` and `data/licenses/fonts/` |
 | Keyboard icons | `mobile/android/app/src/main/res/drawable/ic_kb_*.xml` | Apache-2.0, Material Icons. `data/licenses/icons/` |
 | Test fixtures | `fixtures/mini/` | MIT, authored synthetic test data with `fixtures/mini/manifest.json` |
+| External eval fixtures | `pkg/kb/eval/fixtures/external/` | Apache-2.0 RuSpellGold derived Russian word pairs (source-text copyright caveat recorded in `NOTICE.md`) and CC BY 2.0 FR Tatoeba held-out RU/EN sentences with per-row author attribution. Evaluation-only, not staged into APKs or `data/public/`. `manifest.json`, `NOTICE.md`, `licenses/Apache-2.0.txt`, `licenses/Tatoeba-CC-BY-2.0-FR.txt` |
 
 `data/public/NOTICE.txt` is the short human-readable summary for the public
 data pack. `data/public/manifest.json` is the machine-readable record of every
@@ -56,6 +57,14 @@ The Q6 models use Tatoeba RU/EN exports under CC BY 2.0 FR. The committed pack
 keeps the required attribution and modification notes. The full Tatoeba
 license text is at `data/licenses/Tatoeba-CC-BY-2.0-FR.txt`.
 
+The report-only external eval fixtures follow the same allowlist. RuSpellGold
+is Apache-2.0; its dataset card notes that source-text copyright remains with
+the original authors or publishers, so the fixture stores only derived
+single-token word pairs with the caveat in `NOTICE.md` and commits no source
+sentences. The Tatoeba held-out sample is CC BY 2.0 FR with per-row sentence
+authors and a full license copy. Neither fixture enters `data/public/`, the Q6
+model pack or the Android APK.
+
 ## Attribution obligations
 
 When you redistribute betterkb or a derived data pack, keep the license texts
@@ -72,6 +81,9 @@ and notices with the artifacts:
   `data/open_morphology/licenses/` for morphology data.
 - `data/licenses/themes/`, `data/licenses/fonts/` and
   `data/licenses/icons/` for themes, fonts and icons.
+- `pkg/kb/eval/fixtures/external/manifest.json`, `NOTICE.md` and
+  `licenses/` for the external evaluation fixtures. Keep the per-row Tatoeba
+  author column and the RuSpellGold source/caveat notice with the fixtures.
 
 The Android app shows the same texts under Settings, About, Licenses and data.
 
@@ -95,6 +107,12 @@ non-public filenames, hashes and content tokens.
 
 `python3 tools/gen_morphology_data.py --verify` checks the morphology manifest,
 output hashes, sizes and license copies. CI runs it in the `check` job.
+
+`pkg/kb/eval/external_eval_tests.blood` checks the external fixture manifest
+schema, license allowlist, file sizes and SHA-256 hashes, verifies every
+Tatoeba sample row belongs to the pinned held-out split, and checks parser skip
+counts and report fields. `./build/betterkb eval external` runs only committed
+fixtures with no network access.
 
 Android Gradle tasks `syncEngineAssets` and `syncLicenseAssets` stage only the
 public pack, Q6 models, morphology runtime files, open themes and fonts, and
@@ -128,5 +146,6 @@ engine manifest) must be present and non-public data assets must be absent.
   profile is an external local data directory and is not part of the repository
   or public CI.
 - Public evaluation numbers and public comparison runs are not published as a
-  fixed table yet. See [eval.md](eval.md) for the current evaluation and CI
-  commands.
+  fixed table yet for the internal synthetic suite. External report-only
+  fixtures have provenance and a CI baseline in [eval.md](eval.md); see that
+  page for the current evaluation and CI commands.

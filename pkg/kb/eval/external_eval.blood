@@ -1,0 +1,1164 @@
+namespace kb.eval
+
+// Report-only external evaluation over frozen, strict-permissive fixtures:
+// - RuSpellGold derived Russian word pairs (Apache-2.0)
+// - Tatoeba held-out RU/EN sentences (CC BY 2.0 FR)
+// The module never downloads data and never changes production ranking or
+// autocorrect behavior. Output uses stable `ext_typo_eval` and
+// `ext_nextword_eval` key=value lines with deterministic bootstrap CIs.
+
+pub const EXT_FIXTURE_DIR: str = "pkg/kb/eval/fixtures/external"
+pub const EXT_TYPO_FIXTURE: str = "pkg/kb/eval/fixtures/external/ru_spelling.tsv"
+pub const EXT_TATOEBA_RU_FIXTURE: str = "pkg/kb/eval/fixtures/external/tatoeba_ru_heldout.tsv"
+pub const EXT_TATOEBA_EN_FIXTURE: str = "pkg/kb/eval/fixtures/external/tatoeba_en_heldout.tsv"
+pub const EXT_BOOTSTRAP_SEED: u64 = 20270102
+pub const EXT_BOOTSTRAP_REPLICATES: u64 = 1000
+pub const EXT_DEFAULT_LIMIT: u64 = 10
+pub const EXT_PIPELINE_MAX_TARGETS: u64 = 3
+pub const EXT_HELDOUT_MOD: u64 = 20
+pub const EXT_HELDOUT_SALT: str = "betterkb-q6-v1"
+
+@derive(Copy)
+pub struct ExtParseStats {
+    pub lines: u64,
+    pub comments: u64,
+    pub blank: u64,
+    pub malformed: u64,
+    pub duplicates: u64,
+    pub conflicts: u64,
+    pub missing_author: u64,
+    pub rows: u64,
+}
+
+@derive(Copy)
+pub struct ExtRateCi {
+    pub low: f64,
+    pub high: f64,
+}
+
+pub struct ExtTypoCase {
+    pub domain: str,
+    pub kind: str,
+    pub typed: str,
+    pub expected: str,
+}
+
+pub struct ExtTypoFixture {
+    pub cases: Vec<ExtTypoCase>,
+    pub stats: ExtParseStats,
+    pub bytes: u64,
+    pub sha256: str,
+}
+
+pub struct ExtNextWordRow {
+    pub id: str,
+    pub author: str,
+    pub text: str,
+}
+
+pub struct ExtNextWordFixture {
+    pub rows: Vec<ExtNextWordRow>,
+    pub stats: ExtParseStats,
+    pub bytes: u64,
+    pub sha256: str,
+}
+
+pub struct ExtTypoResult {
+    pub domain: str,
+    pub kind: str,
+    pub exact: u64,
+    pub folded: u64,
+    pub kept: u64,
+    pub wrong: u64,
+}
+
+pub struct ExtTypoGroup {
+    pub label: str,
+    pub total: u64,
+    pub corrected: u64,
+    pub folded_ok: u64,
+    pub kept: u64,
+    pub wrong: u64,
+    pub corrected_ci: ExtRateCi,
+    pub folded_ci: ExtRateCi,
+}
+
+pub struct ExtTypoReport {
+    pub fixture: ExtTypoFixture,
+    pub results: Vec<ExtTypoResult>,
+    pub groups: Vec<ExtTypoGroup>,
+}
+
+@derive(Copy)
+pub struct ExtQ6Row {
+    pub tokens: u64,
+    pub in_vocab: u64,
+    pub top1: u64,
+    pub top3: u64,
+    pub top5: u64,
+    pub coverage: u64,
+    pub mrr_sum: f64,
+    pub nll_bits: f64,
+}
+
+@derive(Copy)
+pub struct ExtQ6Ci {
+    pub top1: ExtRateCi,
+    pub top3: ExtRateCi,
+    pub top5: ExtRateCi,
+    pub coverage: ExtRateCi,
+    pub mrr: ExtRateCi,
+    pub in_vocab: ExtRateCi,
+    pub ppl: ExtRateCi,
+}
+
+pub struct ExtQ6Report {
+    pub rows: Vec<ExtQ6Row>,
+    pub totals: ExtQ6Row,
+    pub ci: ExtQ6Ci,
+}
+
+@derive(Copy)
+pub struct ExtPipelineRow {
+    pub probes: u64,
+    pub non_empty: u64,
+    pub top1: u64,
+    pub top3: u64,
+    pub coverage: u64,
+    pub mrr_sum: f64,
+    pub ctx_unknown: u64,
+    pub generic_fallback: u64,
+    pub odd_low: u64,
+    pub source_trigram: u64,
+    pub source_bigram: u64,
+    pub source_unigram: u64,
+    pub source_user: u64,
+    pub source_legacy: u64,
+    pub source_fallback: u64,
+    pub source_other: u64,
+    pub display_candidates: u64,
+}
+
+@derive(Copy)
+pub struct ExtPipelineCi {
+    pub top1: ExtRateCi,
+    pub top3: ExtRateCi,
+    pub coverage: ExtRateCi,
+    pub mrr: ExtRateCi,
+    pub ctx_unknown: ExtRateCi,
+    pub generic_fallback: ExtRateCi,
+    pub odd_low: ExtRateCi,
+}
+
+pub struct ExtPipelineReport {
+    pub rows: Vec<ExtPipelineRow>,
+    pub totals: ExtPipelineRow,
+    pub ci: ExtPipelineCi,
+}
+
+fn ext_sha256_text(text: str) -> str {
+    let h = std.crypto.Sha256.new()
+    let raw = std.bytes.of_str(text)
+    std.crypto.Sha256.update(mut h, raw.view_of())
+    std.enc.hex_32(std.crypto.Sha256.finish(mut h))
+}
+
+fn ext_has_control(s: str) -> bool {
+    for c in s.chars() {
+        let cp: u32 = c
+        if cp < 32u32 || (cp >= 127u32 && cp <= 159u32) || cp == 0x2028u32 || cp == 0x2029u32 {
+            return true
+        }
+    }
+    false
+}
+
+fn ext_is_cyrillic_lower_word(s: str) -> bool {
+    if s.is_empty() {
+        return false
+    }
+    for c in s.chars() {
+        let cp: u32 = c
+        let ok = (cp >= 0x430u32 && cp <= 0x44fu32) || cp == 0x451u32
+        if !ok {
+            return false
+        }
+    }
+    true
+}
+
+pub fn ext_fold_yo(s: str) -> str {
+    let out = ""
+    for c in s.chars() {
+        let cp: u32 = c
+        if cp == 0x451u32 {
+            std.text.push_scalar(mut out, 0x435u32)
+        } else if cp == 0x401u32 {
+            std.text.push_scalar(mut out, 0x415u32)
+        } else {
+            std.text.push_scalar(mut out, cp)
+        }
+    }
+    out
+}
+
+pub fn parse_ext_typo_text(text: str) -> (Vec<ExtTypoCase>, ExtParseStats) {
+    let out: Vec<ExtTypoCase> = []
+    let seen: Set<str> = Set.new()
+    let typed_seen: Map<str, str> = Map.new()
+    let lines: u64 = 0
+    let comments: u64 = 0
+    let blank: u64 = 0
+    let malformed: u64 = 0
+    let duplicates: u64 = 0
+    let conflicts: u64 = 0
+    for raw in text.lines() {
+        lines += 1
+        let line = raw.trim()
+        if line.is_empty() {
+            blank += 1
+            continue
+        }
+        if line.starts_with("#") {
+            comments += 1
+            continue
+        }
+        let p = line.split("\t")
+        if p.len() != 4u64 {
+            malformed += 1
+            continue
+        }
+        let domain = p[0].trim()
+        let kind = p[1].trim()
+        let typed = p[2].trim()
+        let expected = p[3].trim()
+        if domain.is_empty() || typed.is_empty() || expected.is_empty() {
+            malformed += 1
+            continue
+        }
+        if kind != "spelling" && kind != "yo" {
+            malformed += 1
+            continue
+        }
+        if !ext_is_cyrillic_lower_word(typed.clone()) || !ext_is_cyrillic_lower_word(expected.clone()) || typed == expected {
+            malformed += 1
+            continue
+        }
+        let key = "${typed}\t${expected}"
+        if seen.contains(key.clone()) {
+            duplicates += 1
+            continue
+        }
+        match typed_seen.lookup_str(typed.clone()) {
+            .Some(prev) => if prev != expected {
+                conflicts += 1
+                continue
+            },
+            .None => {}
+        }
+        let _ = seen.insert(key)
+        let _ = typed_seen.insert(typed.clone(), expected.clone())
+        out.push(ExtTypoCase {
+            domain: domain.clone(),
+            kind: kind.clone(),
+            typed: typed.clone(),
+            expected: expected.clone(),
+        })
+    }
+    (out, ExtParseStats {
+        lines: lines,
+        comments: comments,
+        blank: blank,
+        malformed: malformed,
+        duplicates: duplicates,
+        conflicts: conflicts,
+        missing_author: 0,
+        rows: out.len(),
+    })
+}
+
+pub fn parse_ext_nextword_text(text: str) -> (Vec<ExtNextWordRow>, ExtParseStats) {
+    let out: Vec<ExtNextWordRow> = []
+    let seen_ids: Set<str> = Set.new()
+    let seen_texts: Set<str> = Set.new()
+    let lines: u64 = 0
+    let comments: u64 = 0
+    let blank: u64 = 0
+    let malformed: u64 = 0
+    let duplicates: u64 = 0
+    let missing_author: u64 = 0
+    for raw in text.lines() {
+        lines += 1
+        let line = raw
+        if line.trim().is_empty() {
+            blank += 1
+            continue
+        }
+        if line.starts_with("#") {
+            comments += 1
+            continue
+        }
+        let p = line.split("\t")
+        if p.len() != 3u64 {
+            malformed += 1
+            continue
+        }
+        let id = p[0].trim()
+        let author = p[1].trim()
+        let text_part = p[2]
+        if id.is_empty() || text_part.trim().is_empty() || ext_has_control(text_part.clone()) || ext_has_control(author.clone()) {
+            malformed += 1
+            continue
+        }
+        if !ext_is_id_digits(id.clone()) {
+            malformed += 1
+            continue
+        }
+        if author.is_empty() || author == "\\N" {
+            missing_author += 1
+            continue
+        }
+        if seen_ids.contains(id.clone()) || seen_texts.contains(text_part.clone()) {
+            duplicates += 1
+            continue
+        }
+        let _ = seen_ids.insert(id.clone())
+        let _ = seen_texts.insert(text_part.clone())
+        out.push(ExtNextWordRow {
+            id: id.clone(),
+            author: author.clone(),
+            text: text_part.clone(),
+        })
+    }
+    (out, ExtParseStats {
+        lines: lines,
+        comments: comments,
+        blank: blank,
+        malformed: malformed,
+        duplicates: duplicates,
+        conflicts: 0,
+        missing_author: missing_author,
+        rows: out.len(),
+    })
+}
+
+fn ext_is_id_digits(s: str) -> bool {
+    if s.is_empty() {
+        return false
+    }
+    for c in s.chars() {
+        let cp: u32 = c
+        if cp < 48u32 || cp > 57u32 {
+            return false
+        }
+    }
+    true
+}
+
+pub fn load_ext_typo_fixture(path: str) -> ExtTypoFixture needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let text = std.sys.Fs.read_text(path)?
+    let parsed = parse_ext_typo_text(text.clone())
+    ExtTypoFixture {
+        cases: parsed.0,
+        stats: parsed.1,
+        bytes: text.len(),
+        sha256: ext_sha256_text(text.clone()),
+    }
+}
+
+pub fn load_ext_nextword_fixture(path: str) -> ExtNextWordFixture needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let text = std.sys.Fs.read_text(path)?
+    let parsed = parse_ext_nextword_text(text.clone())
+    ExtNextWordFixture {
+        rows: parsed.0,
+        stats: parsed.1,
+        bytes: text.len(),
+        sha256: ext_sha256_text(text.clone()),
+    }
+}
+
+fn ext_lcg_next(state: u64) -> u64 {
+    (state * 1103515245u64 + 12345u64) % 2147483648u64
+}
+
+fn ext_percentile(sorted: Vec<f64>, permille: u64) -> f64 {
+    let n = sorted.len()
+    if n == 0 {
+        return 0.0
+    }
+    let idx = (n * permille) / 1000u64
+    let cap = if idx >= n { n - 1 } else { idx }
+    sorted[cap]
+}
+
+fn ext_ci_from_samples(vals: Vec<f64>) -> ExtRateCi {
+    if vals.len() == 0 {
+        return ExtRateCi { low: 0.0, high: 0.0 }
+    }
+    let sorted = vals.clone()
+    sorted.sort()
+    ExtRateCi {
+        low: ext_percentile(sorted.clone(), 25u64),
+        high: ext_percentile(sorted, 975u64),
+    }
+}
+
+fn ext_rate(part: u64, whole: u64) -> f64 {
+    if whole == 0 {
+        return 0.0
+    }
+    part.to_f64() / whole.to_f64()
+}
+
+fn ext_rate_f64(part: f64, whole: f64) -> f64 {
+    if whole == 0.0 {
+        return 0.0
+    }
+    part / whole
+}
+
+fn ext_fixed(v: f64) -> str {
+    q6_format_fixed(v, 4)
+}
+
+pub fn evaluate_ext_typo_cases(mut k: kb.keyboard.Keyboard, cases: Vec<ExtTypoCase>) -> Vec<ExtTypoResult> {
+    let out: Vec<ExtTypoResult> = []
+    for c in cases {
+        reset_for_sweep(mut k)
+        k.editor.set_text(c.typed.clone())
+        let did = kb.keyboard.commit_current_word(mut k)
+        let actual = if did { k.editor.text.clone() } else { c.typed.clone() }
+        let exact = if actual == c.expected { 1u64 } else { 0u64 }
+        let folded = if ext_fold_yo(actual.clone()) == ext_fold_yo(c.expected.clone()) { 1u64 } else { 0u64 }
+        let kept = if exact == 0u64 && actual == c.typed { 1u64 } else { 0u64 }
+        let wrong = if exact == 0u64 && kept == 0u64 { 1u64 } else { 0u64 }
+        out.push(ExtTypoResult {
+            domain: c.domain.clone(),
+            kind: c.kind.clone(),
+            exact: exact,
+            folded: folded,
+            kept: kept,
+            wrong: wrong,
+        })
+    }
+    out
+}
+
+fn ext_bootstrap_typo_ci(rows: Vec<ExtTypoResult>) -> (ExtRateCi, ExtRateCi) {
+    let n = rows.len()
+    if n == 0 {
+        return (ExtRateCi { low: 0.0, high: 0.0 }, ExtRateCi { low: 0.0, high: 0.0 })
+    }
+    let corrected_vals: Vec<f64> = []
+    let folded_vals: Vec<f64> = []
+    let reps = EXT_BOOTSTRAP_REPLICATES
+    let state = EXT_BOOTSTRAP_SEED
+    let r: u64 = 0
+    while r < reps {
+        let exact: u64 = 0
+        let folded: u64 = 0
+        let j: u64 = 0
+        while j < n {
+            state = ext_lcg_next(state)
+            let row = rows[state % n]
+            exact += row.exact
+            folded += row.folded
+            j += 1
+        }
+        corrected_vals.push(exact.to_f64() / n.to_f64())
+        folded_vals.push(folded.to_f64() / n.to_f64())
+        r += 1
+    }
+    (ext_ci_from_samples(corrected_vals), ext_ci_from_samples(folded_vals))
+}
+
+fn ext_typo_group(label: str, rows: Vec<ExtTypoResult>) -> ExtTypoGroup {
+    let corrected: u64 = 0
+    let folded_ok: u64 = 0
+    let kept: u64 = 0
+    let wrong: u64 = 0
+    for row in rows.clone() {
+        corrected += row.exact
+        folded_ok += row.folded
+        kept += row.kept
+        wrong += row.wrong
+    }
+    let ci = ext_bootstrap_typo_ci(rows)
+    ExtTypoGroup {
+        label: label.clone(),
+        total: corrected + kept + wrong,
+        corrected: corrected,
+        folded_ok: folded_ok,
+        kept: kept,
+        wrong: wrong,
+        corrected_ci: ci.0,
+        folded_ci: ci.1,
+    }
+}
+
+pub fn build_ext_typo_report(fixture: ExtTypoFixture, results: Vec<ExtTypoResult>) -> ExtTypoReport {
+    let groups: Vec<ExtTypoGroup> = []
+    groups.push(ext_typo_group("all", results.clone()))
+    for kind in ["spelling", "yo"] {
+        let filtered: Vec<ExtTypoResult> = []
+        for row in results {
+            if row.kind == kind {
+                filtered.push(row.clone())
+            }
+        }
+        if filtered.len() > 0 {
+            groups.push(ext_typo_group("kind:${kind}", filtered))
+        }
+    }
+    let domains: Set<str> = Set.new()
+    let names: Vec<str> = []
+    for row in results.clone() {
+        if !domains.contains(row.domain.clone()) {
+            let _ = domains.insert(row.domain.clone())
+            names.push(row.domain.clone())
+        }
+    }
+    names.sort()
+    for name in names {
+        let filtered: Vec<ExtTypoResult> = []
+        for row in results {
+            if row.domain == name {
+                filtered.push(row.clone())
+            }
+        }
+        groups.push(ext_typo_group("domain:${name}", filtered))
+    }
+    ExtTypoReport {
+        fixture: fixture.clone(),
+        results: results.clone(),
+        groups: groups,
+    }
+}
+
+pub fn evaluate_ext_typo(mut k: kb.keyboard.Keyboard, fixture: ExtTypoFixture) -> ExtTypoReport {
+    let results = evaluate_ext_typo_cases(mut k, fixture.cases.clone())
+    build_ext_typo_report(fixture, results)
+}
+
+fn ext_q6_zero_ci() -> ExtQ6Ci {
+    let z = ExtRateCi { low: 0.0, high: 0.0 }
+    ExtQ6Ci {
+        top1: z,
+        top3: z,
+        top5: z,
+        coverage: z,
+        mrr: z,
+        in_vocab: z,
+        ppl: z,
+    }
+}
+
+fn ext_probability_bits(p: f64) -> f64 {
+    if p <= 0.0 {
+        return Q6_EVAL_NLL_FLOOR_BITS
+    }
+    if p >= 1.0 {
+        return 0.0
+    }
+    0.0 - std.f64.log2(p)
+}
+
+pub fn evaluate_ext_q6_sentences(rm: kb.context_lm.RuntimeModel, lang: str, rows: Vec<ExtNextWordRow>, limit: u64) -> Vec<ExtQ6Row> {
+    let cap_limit = if limit == 0 { 1u64 } else { limit }
+    let out: Vec<ExtQ6Row> = Vec.with_capacity(rows.len())
+    for row in rows {
+        let tokens: u64 = 0
+        let in_vocab: u64 = 0
+        let top1: u64 = 0
+        let top3: u64 = 0
+        let top5: u64 = 0
+        let coverage: u64 = 0
+        let mrr_sum: f64 = 0.0
+        let nll_bits: f64 = 0.0
+        let segments = kb.context_lm.tokenize_line_tokens(row.text.clone())
+        for seg in segments {
+            let keys: Vec<str> = []
+            let ids: Vec<Option<u32>> = []
+            for tok in seg {
+                let key = kb.context_lm.canonical_key(tok.text.clone(), lang)
+                keys.push(key.clone())
+                ids.push(rm.word_id(key.clone()))
+            }
+            let ti: u64 = 0
+            while ti < keys.len() {
+                let ids_ti = ids[ti]
+                let known = ids_ti is .Some(_)
+                let prev1: Option<u32> = if ti > 0 {
+                    match ids[ti - 1] {
+                        .Some(v) => .Some(v),
+                        .None => .Some(kb.context_lm.UNK_ID),
+                    }
+                } else {
+                    .None
+                }
+                let prev2: Option<u32> = if ti > 1 {
+                    match ids[ti - 2] {
+                        .Some(v) => .Some(v),
+                        .None => .Some(kb.context_lm.UNK_ID),
+                    }
+                } else {
+                    .None
+                }
+                let target_key = keys[ti].clone()
+                let sugs = rm.suggest_ids(prev2, prev1, cap_limit)
+                let words: Vec<str> = []
+                for s in sugs {
+                    words.push(s.word.clone())
+                }
+                let accepted: Vec<str> = []
+                accepted.push(target_key)
+                let rank = q6_probe_rank(words.view_of(), accepted.view_of())
+                let target_id: Option<u32> = match ids_ti {
+                    .Some(v) => .Some(v),
+                    .None => .Some(kb.context_lm.UNK_ID),
+                }
+                let score = kb.context_lm.score_ids(rm.model, prev2, prev1, target_id)
+                tokens += 1
+                if known {
+                    in_vocab += 1
+                }
+                if rank == 1u64 {
+                    top1 += 1
+                }
+                if rank >= 1u64 && rank <= 3u64 {
+                    top3 += 1
+                }
+                if rank >= 1u64 && rank <= 5u64 {
+                    top5 += 1
+                }
+                if rank >= 1u64 && rank <= cap_limit {
+                    coverage += 1
+                }
+                if rank >= 1u64 {
+                    mrr_sum += 1.0 / rank.to_f64()
+                }
+                nll_bits += ext_probability_bits(score.probability)
+                ti += 1
+            }
+        }
+        out.push(ExtQ6Row {
+            tokens: tokens,
+            in_vocab: in_vocab,
+            top1: top1,
+            top3: top3,
+            top5: top5,
+            coverage: coverage,
+            mrr_sum: mrr_sum,
+            nll_bits: nll_bits,
+        })
+    }
+    out
+}
+
+fn ext_q6_sum_rows(rows: Vec<ExtQ6Row>) -> ExtQ6Row {
+    let tokens: u64 = 0
+    let in_vocab: u64 = 0
+    let top1: u64 = 0
+    let top3: u64 = 0
+    let top5: u64 = 0
+    let coverage: u64 = 0
+    let mrr_sum: f64 = 0.0
+    let nll_bits: f64 = 0.0
+    for row in rows {
+        tokens += row.tokens
+        in_vocab += row.in_vocab
+        top1 += row.top1
+        top3 += row.top3
+        top5 += row.top5
+        coverage += row.coverage
+        mrr_sum += row.mrr_sum
+        nll_bits += row.nll_bits
+    }
+    ExtQ6Row {
+        tokens: tokens,
+        in_vocab: in_vocab,
+        top1: top1,
+        top3: top3,
+        top5: top5,
+        coverage: coverage,
+        mrr_sum: mrr_sum,
+        nll_bits: nll_bits,
+    }
+}
+
+fn ext_q6_ppl(tokens: u64, nll_bits: f64) -> f64 {
+    if tokens == 0 {
+        return 0.0
+    }
+    std.f64.exp2(nll_bits / tokens.to_f64())
+}
+
+fn ext_bootstrap_q6_ci(rows: Vec<ExtQ6Row>) -> ExtQ6Ci {
+    let n = rows.len()
+    if n == 0 {
+        return ext_q6_zero_ci()
+    }
+    let top1_vals: Vec<f64> = []
+    let top3_vals: Vec<f64> = []
+    let top5_vals: Vec<f64> = []
+    let coverage_vals: Vec<f64> = []
+    let mrr_vals: Vec<f64> = []
+    let invocab_vals: Vec<f64> = []
+    let ppl_vals: Vec<f64> = []
+    let reps = EXT_BOOTSTRAP_REPLICATES
+    let state = EXT_BOOTSTRAP_SEED
+    let r: u64 = 0
+    while r < reps {
+        let tokens: u64 = 0
+        let in_vocab: u64 = 0
+        let top1: u64 = 0
+        let top3: u64 = 0
+        let top5: u64 = 0
+        let coverage: u64 = 0
+        let mrr_sum: f64 = 0.0
+        let nll_bits: f64 = 0.0
+        let j: u64 = 0
+        while j < n {
+            state = ext_lcg_next(state)
+            let row = rows[state % n]
+            tokens += row.tokens
+            in_vocab += row.in_vocab
+            top1 += row.top1
+            top3 += row.top3
+            top5 += row.top5
+            coverage += row.coverage
+            mrr_sum += row.mrr_sum
+            nll_bits += row.nll_bits
+            j += 1
+        }
+        if tokens == 0 {
+            top1_vals.push(0.0)
+            top3_vals.push(0.0)
+            top5_vals.push(0.0)
+            coverage_vals.push(0.0)
+            mrr_vals.push(0.0)
+            invocab_vals.push(0.0)
+            ppl_vals.push(0.0)
+        } else {
+            let t = tokens.to_f64()
+            top1_vals.push(top1.to_f64() / t)
+            top3_vals.push(top3.to_f64() / t)
+            top5_vals.push(top5.to_f64() / t)
+            coverage_vals.push(coverage.to_f64() / t)
+            mrr_vals.push(mrr_sum / t)
+            invocab_vals.push(in_vocab.to_f64() / t)
+            ppl_vals.push(ext_q6_ppl(tokens, nll_bits))
+        }
+        r += 1
+    }
+    ExtQ6Ci {
+        top1: ext_ci_from_samples(top1_vals),
+        top3: ext_ci_from_samples(top3_vals),
+        top5: ext_ci_from_samples(top5_vals),
+        coverage: ext_ci_from_samples(coverage_vals),
+        mrr: ext_ci_from_samples(mrr_vals),
+        in_vocab: ext_ci_from_samples(invocab_vals),
+        ppl: ext_ci_from_samples(ppl_vals),
+    }
+}
+
+pub fn evaluate_ext_q6_corpus(rm: kb.context_lm.RuntimeModel, lang: str, fixture: ExtNextWordFixture, limit: u64) -> ExtQ6Report {
+    let rows = evaluate_ext_q6_sentences(rm, lang, fixture.rows.clone(), limit)
+    let totals = ext_q6_sum_rows(rows.clone())
+    let ci = ext_bootstrap_q6_ci(rows.clone())
+    ExtQ6Report {
+        rows: rows,
+        totals: totals,
+        ci: ci,
+    }
+}
+
+fn ext_pipeline_zero_row() -> ExtPipelineRow {
+    ExtPipelineRow {
+        probes: 0,
+        non_empty: 0,
+        top1: 0,
+        top3: 0,
+        coverage: 0,
+        mrr_sum: 0.0,
+        ctx_unknown: 0,
+        generic_fallback: 0,
+        odd_low: 0,
+        source_trigram: 0,
+        source_bigram: 0,
+        source_unigram: 0,
+        source_user: 0,
+        source_legacy: 0,
+        source_fallback: 0,
+        source_other: 0,
+        display_candidates: 0,
+    }
+}
+
+fn ext_pipeline_zero_ci() -> ExtPipelineCi {
+    let z = ExtRateCi { low: 0.0, high: 0.0 }
+    ExtPipelineCi {
+        top1: z,
+        top3: z,
+        coverage: z,
+        mrr: z,
+        ctx_unknown: z,
+        generic_fallback: z,
+        odd_low: z,
+    }
+}
+
+fn ext_pipeline_source_add(mut row: ExtPipelineRow, cat: str) {
+    row.display_candidates += 1
+    if cat == "trigram" {
+        row.source_trigram += 1
+    } else if cat == "bigram" {
+        row.source_bigram += 1
+    } else if cat == "unigram" {
+        row.source_unigram += 1
+    } else if cat == "user" {
+        row.source_user += 1
+    } else if cat == "legacy" {
+        row.source_legacy += 1
+    } else if cat == "fallback" {
+        row.source_fallback += 1
+    } else {
+        row.source_other += 1
+    }
+}
+
+fn ext_trace_words(slots: [kb.keyboard.PredictionSlotTrace]) -> Vec<str> {
+    let out: Vec<str> = []
+    for s in slots {
+        out.push(s.word.clone())
+    }
+    out
+}
+
+fn ext_pipeline_join_prefix(tokens: [str], upto: u64) -> str {
+    let prefix = ""
+    let i: u64 = 0
+    while i < upto {
+        if i > 0 {
+            prefix.push(" ")
+        }
+        prefix.push(tokens[i].clone())
+        i += 1
+    }
+    if !prefix.is_empty() {
+        prefix.push(" ")
+    }
+    prefix
+}
+
+fn ext_pipeline_eval_sentence(mut k: kb.keyboard.Keyboard, row: ExtNextWordRow, max_targets: u64) -> ExtPipelineRow {
+    let out = ext_pipeline_zero_row()
+    let segments = kb.context_lm.tokenize_line(row.text.clone())
+    let taken: u64 = 0
+    for seg in segments {
+        if taken >= max_targets {
+            break
+        }
+        if seg.len() < 2 {
+            continue
+        }
+        let ti: u64 = 1
+        while ti < seg.len() && taken < max_targets {
+            let prefix = ext_pipeline_join_prefix(seg.view_of(), ti)
+            let expected: Vec<str> = []
+            expected.push(seg[ti].clone())
+            k.editor.set_text(prefix.clone())
+            kb.keyboard.refresh_candidates(mut k)
+            let cand = k.candidates.clone()
+            let trace = k.prediction_trace
+            let rank_display = q6_probe_rank(cand.view_of(), expected.view_of())
+            out.probes += 1
+            taken += 1
+            if cand.len() > 0 {
+                out.non_empty += 1
+            }
+            if rank_display == 1u64 {
+                out.top1 += 1
+            }
+            if rank_display >= 1u64 && rank_display <= 3u64 {
+                out.top3 += 1
+            }
+            let trace_words = ext_trace_words(trace.slots.view_of())
+            let rank_trace = q6_probe_rank(trace_words.view_of(), expected.view_of())
+            if rank_trace >= 1u64 {
+                out.coverage += 1
+                out.mrr_sum += 1.0 / rank_trace.to_f64()
+            }
+            if trace.active && trace.ctx_unknown {
+                out.ctx_unknown += 1
+            }
+            if trace.active && trace.displayed > 0u64 {
+                if trace.top_generic_fallback {
+                    out.generic_fallback += 1
+                }
+                if trace.top_odd_low_frequency {
+                    out.odd_low += 1
+                }
+                let n = if trace.slots.len() < 3u64 { trace.slots.len() } else { 3u64 }
+                let si: u64 = 0
+                while si < n {
+                    let cat = kb.keyboard.rank_source_category(trace.slots[si].clone())
+                    ext_pipeline_source_add(mut out, cat)
+                    si += 1
+                }
+            }
+            ti += 1
+        }
+    }
+    out
+}
+
+pub fn evaluate_ext_pipeline(mut k: kb.keyboard.Keyboard, fixture: ExtNextWordFixture, max_targets: u64) -> ExtPipelineReport {
+    let cap_targets = if max_targets == 0 { EXT_PIPELINE_MAX_TARGETS } else { max_targets }
+    let rows: Vec<ExtPipelineRow> = Vec.with_capacity(fixture.rows.len())
+    for row in fixture.rows.clone() {
+        rows.push(ext_pipeline_eval_sentence(mut k, row, cap_targets))
+    }
+    let totals = ext_pipeline_zero_row()
+    for row in rows.clone() {
+        totals.probes += row.probes
+        totals.non_empty += row.non_empty
+        totals.top1 += row.top1
+        totals.top3 += row.top3
+        totals.coverage += row.coverage
+        totals.mrr_sum += row.mrr_sum
+        totals.ctx_unknown += row.ctx_unknown
+        totals.generic_fallback += row.generic_fallback
+        totals.odd_low += row.odd_low
+        totals.source_trigram += row.source_trigram
+        totals.source_bigram += row.source_bigram
+        totals.source_unigram += row.source_unigram
+        totals.source_user += row.source_user
+        totals.source_legacy += row.source_legacy
+        totals.source_fallback += row.source_fallback
+        totals.source_other += row.source_other
+        totals.display_candidates += row.display_candidates
+    }
+    let ci = ext_bootstrap_pipeline_ci(rows.clone())
+    ExtPipelineReport {
+        rows: rows,
+        totals: totals,
+        ci: ci,
+    }
+}
+
+fn ext_bootstrap_pipeline_ci(rows: Vec<ExtPipelineRow>) -> ExtPipelineCi {
+    let n = rows.len()
+    if n == 0 {
+        return ext_pipeline_zero_ci()
+    }
+    let top1_vals: Vec<f64> = []
+    let top3_vals: Vec<f64> = []
+    let coverage_vals: Vec<f64> = []
+    let mrr_vals: Vec<f64> = []
+    let ctx_vals: Vec<f64> = []
+    let fallback_vals: Vec<f64> = []
+    let odd_vals: Vec<f64> = []
+    let reps = EXT_BOOTSTRAP_REPLICATES
+    let state = EXT_BOOTSTRAP_SEED
+    let r: u64 = 0
+    while r < reps {
+        let probes: u64 = 0
+        let top1: u64 = 0
+        let top3: u64 = 0
+        let coverage: u64 = 0
+        let mrr_sum: f64 = 0.0
+        let ctx_unknown: u64 = 0
+        let generic_fallback: u64 = 0
+        let odd_low: u64 = 0
+        let j: u64 = 0
+        while j < n {
+            state = ext_lcg_next(state)
+            let row = rows[state % n]
+            probes += row.probes
+            top1 += row.top1
+            top3 += row.top3
+            coverage += row.coverage
+            mrr_sum += row.mrr_sum
+            ctx_unknown += row.ctx_unknown
+            generic_fallback += row.generic_fallback
+            odd_low += row.odd_low
+            j += 1
+        }
+        if probes == 0 {
+            top1_vals.push(0.0)
+            top3_vals.push(0.0)
+            coverage_vals.push(0.0)
+            mrr_vals.push(0.0)
+            ctx_vals.push(0.0)
+            fallback_vals.push(0.0)
+            odd_vals.push(0.0)
+        } else {
+            let p = probes.to_f64()
+            top1_vals.push(top1.to_f64() / p)
+            top3_vals.push(top3.to_f64() / p)
+            coverage_vals.push(coverage.to_f64() / p)
+            mrr_vals.push(mrr_sum / p)
+            ctx_vals.push(ctx_unknown.to_f64() / p)
+            fallback_vals.push(generic_fallback.to_f64() / p)
+            odd_vals.push(odd_low.to_f64() / p)
+        }
+        r += 1
+    }
+    ExtPipelineCi {
+        top1: ext_ci_from_samples(top1_vals),
+        top3: ext_ci_from_samples(top3_vals),
+        coverage: ext_ci_from_samples(coverage_vals),
+        mrr: ext_ci_from_samples(mrr_vals),
+        ctx_unknown: ext_ci_from_samples(ctx_vals),
+        generic_fallback: ext_ci_from_samples(fallback_vals),
+        odd_low: ext_ci_from_samples(odd_vals),
+    }
+}
+
+fn ext_parse_stats_fields(mut out: str, stats: ExtParseStats) {
+    out.push(" input_lines=${stats.lines}")
+    out.push(" skipped_comment=${stats.comments}")
+    out.push(" skipped_blank=${stats.blank}")
+    out.push(" skipped_malformed=${stats.malformed}")
+    out.push(" skipped_duplicates=${stats.duplicates}")
+    out.push(" skipped_conflicts=${stats.conflicts}")
+    out.push(" skipped_missing_author=${stats.missing_author}")
+}
+
+pub fn ext_typo_line(fixture_path: str, bytes: u64, sha256: str, stats: ExtParseStats, group: ExtTypoGroup) -> str {
+    let out = "ext_typo_eval lang=ru"
+    out.push(" group=${group.label}")
+    out.push(" fixture=${fixture_path}")
+    out.push(" bytes=${bytes}")
+    out.push(" sha256=${sha256}")
+    ext_parse_stats_fields(mut out, stats)
+    out.push(" rows=${group.total}")
+    out.push(" corrected=${group.corrected}")
+    out.push(" corrected_rate=${ext_fixed(ext_rate(group.corrected, group.total))}")
+    out.push(" corrected_rate_ci_low=${ext_fixed(group.corrected_ci.low)}")
+    out.push(" corrected_rate_ci_high=${ext_fixed(group.corrected_ci.high)}")
+    out.push(" folded_ok=${group.folded_ok}")
+    out.push(" folded_ok_rate=${ext_fixed(ext_rate(group.folded_ok, group.total))}")
+    out.push(" folded_ok_rate_ci_low=${ext_fixed(group.folded_ci.low)}")
+    out.push(" folded_ok_rate_ci_high=${ext_fixed(group.folded_ci.high)}")
+    out.push(" kept=${group.kept}")
+    out.push(" kept_rate=${ext_fixed(ext_rate(group.kept, group.total))}")
+    out.push(" wrong=${group.wrong}")
+    out.push(" wrong_rate=${ext_fixed(ext_rate(group.wrong, group.total))}")
+    out.push(" bootstrap_replicates=${EXT_BOOTSTRAP_REPLICATES}")
+    out.push(" bootstrap_seed=${EXT_BOOTSTRAP_SEED}\n")
+    out
+}
+
+pub fn ext_typo_report_lines(fixture_path: str, report: ExtTypoReport) -> str {
+    let out = ""
+    let stats = report.fixture.stats
+    let bytes = report.fixture.bytes
+    let sha = report.fixture.sha256.clone()
+    for group in report.groups {
+        out.push(ext_typo_line(fixture_path, bytes, sha, stats, group))
+    }
+    out
+}
+
+pub fn ext_nextword_q6_line(fixture_path: str, lang: str, fixture: ExtNextWordFixture, report: ExtQ6Report, limit: u64) -> str {
+    let m = report.totals
+    let c = report.ci
+    let t = m.tokens
+    let ppl = ext_q6_ppl(m.tokens, m.nll_bits)
+    let out = "ext_nextword_eval lang=${lang} mode=q6_corpus"
+    out.push(" fixture=${fixture_path}")
+    out.push(" bytes=${fixture.bytes}")
+    out.push(" sha256=${fixture.sha256}")
+    ext_parse_stats_fields(mut out, fixture.stats)
+    out.push(" sentences=${report.rows.len()}")
+    out.push(" limit=${limit}")
+    out.push(" tokens=${t}")
+    out.push(" in_vocab=${m.in_vocab}")
+    out.push(" in_vocab_rate=${ext_fixed(ext_rate(m.in_vocab, t))}")
+    out.push(" oov=${t - m.in_vocab}")
+    out.push(" oov_rate=${ext_fixed(1.0 - ext_rate(m.in_vocab, t))}")
+    out.push(" oov_rate_ci_low=${ext_fixed(1.0 - c.in_vocab.high)}")
+    out.push(" oov_rate_ci_high=${ext_fixed(1.0 - c.in_vocab.low)}")
+    out.push(" top1=${m.top1}")
+    out.push(" top1_rate=${ext_fixed(ext_rate(m.top1, t))}")
+    out.push(" top1_rate_ci_low=${ext_fixed(c.top1.low)}")
+    out.push(" top1_rate_ci_high=${ext_fixed(c.top1.high)}")
+    out.push(" top3=${m.top3}")
+    out.push(" top3_rate=${ext_fixed(ext_rate(m.top3, t))}")
+    out.push(" top3_rate_ci_low=${ext_fixed(c.top3.low)}")
+    out.push(" top3_rate_ci_high=${ext_fixed(c.top3.high)}")
+    out.push(" top5=${m.top5}")
+    out.push(" top5_rate=${ext_fixed(ext_rate(m.top5, t))}")
+    out.push(" top5_rate_ci_low=${ext_fixed(c.top5.low)}")
+    out.push(" top5_rate_ci_high=${ext_fixed(c.top5.high)}")
+    out.push(" coverage=${m.coverage}")
+    out.push(" coverage_rate=${ext_fixed(ext_rate(m.coverage, t))}")
+    out.push(" coverage_rate_ci_low=${ext_fixed(c.coverage.low)}")
+    out.push(" coverage_rate_ci_high=${ext_fixed(c.coverage.high)}")
+    out.push(" mrr=${ext_fixed(ext_rate_f64(m.mrr_sum, t.to_f64()))}")
+    out.push(" mrr_ci_low=${ext_fixed(c.mrr.low)}")
+    out.push(" mrr_ci_high=${ext_fixed(c.mrr.high)}")
+    out.push(" ppl=${ext_fixed(ppl)}")
+    out.push(" ppl_ci_low=${ext_fixed(c.ppl.low)}")
+    out.push(" ppl_ci_high=${ext_fixed(c.ppl.high)}")
+    out.push(" nll_bits=${ext_fixed(m.nll_bits)}")
+    out.push(" bootstrap_replicates=${EXT_BOOTSTRAP_REPLICATES}")
+    out.push(" bootstrap_seed=${EXT_BOOTSTRAP_SEED}\n")
+    out
+}
+
+pub fn ext_nextword_pipeline_line(fixture_path: str, lang: str, fixture: ExtNextWordFixture, report: ExtPipelineReport, max_targets: u64) -> str {
+    let m = report.totals
+    let c = report.ci
+    let p = m.probes
+    let out = "ext_nextword_eval lang=${lang} mode=production_pipeline"
+    out.push(" fixture=${fixture_path}")
+    out.push(" bytes=${fixture.bytes}")
+    out.push(" sha256=${fixture.sha256}")
+    ext_parse_stats_fields(mut out, fixture.stats)
+    out.push(" sentences=${report.rows.len()}")
+    out.push(" probes=${p}")
+    out.push(" targets_per_sentence=${max_targets}")
+    out.push(" non_empty=${m.non_empty}")
+    out.push(" non_empty_rate=${ext_fixed(ext_rate(m.non_empty, p))}")
+    out.push(" top1=${m.top1}")
+    out.push(" top1_rate=${ext_fixed(ext_rate(m.top1, p))}")
+    out.push(" top1_rate_ci_low=${ext_fixed(c.top1.low)}")
+    out.push(" top1_rate_ci_high=${ext_fixed(c.top1.high)}")
+    out.push(" top3=${m.top3}")
+    out.push(" top3_rate=${ext_fixed(ext_rate(m.top3, p))}")
+    out.push(" top3_rate_ci_low=${ext_fixed(c.top3.low)}")
+    out.push(" top3_rate_ci_high=${ext_fixed(c.top3.high)}")
+    out.push(" coverage=${m.coverage}")
+    out.push(" coverage_rate=${ext_fixed(ext_rate(m.coverage, p))}")
+    out.push(" coverage_rate_ci_low=${ext_fixed(c.coverage.low)}")
+    out.push(" coverage_rate_ci_high=${ext_fixed(c.coverage.high)}")
+    out.push(" mrr=${ext_fixed(ext_rate_f64(m.mrr_sum, p.to_f64()))}")
+    out.push(" mrr_ci_low=${ext_fixed(c.mrr.low)}")
+    out.push(" mrr_ci_high=${ext_fixed(c.mrr.high)}")
+    out.push(" ctx_unknown=${m.ctx_unknown}")
+    out.push(" ctx_unknown_rate=${ext_fixed(ext_rate(m.ctx_unknown, p))}")
+    out.push(" ctx_unknown_rate_ci_low=${ext_fixed(c.ctx_unknown.low)}")
+    out.push(" ctx_unknown_rate_ci_high=${ext_fixed(c.ctx_unknown.high)}")
+    out.push(" generic_fallback=${m.generic_fallback}")
+    out.push(" generic_fallback_rate=${ext_fixed(ext_rate(m.generic_fallback, p))}")
+    out.push(" generic_fallback_rate_ci_low=${ext_fixed(c.generic_fallback.low)}")
+    out.push(" generic_fallback_rate_ci_high=${ext_fixed(c.generic_fallback.high)}")
+    out.push(" odd_low=${m.odd_low}")
+    out.push(" odd_low_rate=${ext_fixed(ext_rate(m.odd_low, p))}")
+    out.push(" odd_low_rate_ci_low=${ext_fixed(c.odd_low.low)}")
+    out.push(" odd_low_rate_ci_high=${ext_fixed(c.odd_low.high)}")
+    out.push(" source_trigram=${m.source_trigram}")
+    out.push(" source_bigram=${m.source_bigram}")
+    out.push(" source_unigram=${m.source_unigram}")
+    out.push(" source_user=${m.source_user}")
+    out.push(" source_legacy=${m.source_legacy}")
+    out.push(" source_fallback=${m.source_fallback}")
+    out.push(" source_other=${m.source_other}")
+    out.push(" display_candidates=${m.display_candidates}")
+    out.push(" bootstrap_replicates=${EXT_BOOTSTRAP_REPLICATES}")
+    out.push(" bootstrap_seed=${EXT_BOOTSTRAP_SEED}\n")
+    out
+}

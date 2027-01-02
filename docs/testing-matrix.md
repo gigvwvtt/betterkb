@@ -17,7 +17,7 @@ added this file were the offline self-tests listed at the end.
 | Safe phone runner | `python3 tools/phone_e2e.py --serial <id> [--apk <apk>] [--scenario <name>] [--out <dir>]` | Wraps `android_e2e.py`: backs up `shared_prefs/betterkb_ui.xml` and `files/engine-data/state.txt` via `run-as` into `<backup-dir>/<timestamp>/` (set `--backup-dir` explicitly for a durable location), runs the chosen scenario, and restores the backed-up files in a `finally` path after force-stop/push/`run-as` copy, even on failure or timeout. Removes its temporary device files in `/data/local/tmp/` during restore. `--self-test` checks backup/restore using a fake adb and temp dirs. Requires a debug APK (`run-as` requires a debuggable package); a missing file or denied `run-as` is reported and skipped cleanly. Not device-tested in this change. |
 | Maestro pilot | `maestro test --config e2e/maestro/config.yaml e2e/maestro`; safe wrapper `python3 tools/maestro_e2e.py --serial <id> [--apk <apk>] [--flow <name>] [--tag <tags>]` | Pilot YAML flows for debug-screen smoke, RU typing/candidates, emoji split/row search, clipboard pro, quick actions/settings and candidate popover. Uses `DebugActivity` only (debug APK); the wrapper starts it via `am start -n` and drives the keyboard canvas and debug-panel scroll with element-relative points/swipes. The wrapper reuses the phone backup/restore helpers, runs Maestro with `ANDROID_SERIAL`, streams output, and has `--self-test` with fake adb. See [e2e/README.md](../e2e/README.md) for setup and Maestro limits (no multi-touch, no hold-before-drag). `.github/workflows/android-e2e.yml` is manual-dispatch only (run before a release), on free `ubuntu-24.04` with the API 35 `google_apis` x86_64 emulator and ARM translation. |
 | Engine/CLI perf | `python3 tools/bench_engine.py --self-test`; `python3 tools/ci/bench_trend.py --self-test`; full run in [benchmarks.md](benchmarks.md) | Benchmark harness, baseline gate and trend comparison (`engine.*`, `interaction.*`, `android.*`, `memory.*`, `p/z/c/r/f`, tap metrics); CI runs `--self-test`, manual dispatch runs report-only gate and trend, optional threshold gate with `compare_ref` + `threshold_pct`. Android `MemoryBenchTest` via `android-bench.yml` records process PSS/native heap after RU public Q6 open and after RU/EN/RU + `trimMemory`; compare same emulator job only, not Redmi/Waydroid absolute values. |
-| Eval scorecard/goldens | `blood test` (includes `pkg/kb/eval/*_tests.blood`); CLI `betterkb eval report [--json]`, `betterkb eval golden [--update]`, `betterkb eval timing`; CI `smoke_cli.py` runs `eval golden` and `eval report --json` | Unified RU/EN scorecard across autocorrect, swipe, touch-noise gate, candidate prefixes and learned next-word; golden snapshot check/update; in-process cold/warm load timing approximation. See [Evaluation scorecards, golden snapshots and noise sweeps](#evaluation-scorecards-golden-snapshots-and-noise-sweeps). |
+| Eval scorecard/goldens | `blood test` (includes `pkg/kb/eval/*_tests.blood`); CLI `betterkb eval report [--json]`, `betterkb eval golden [--update]`, `betterkb eval timing`, `betterkb eval external`; CI `smoke_cli.py` runs `eval golden` and `eval report --json` and `check` runs `eval external` report-only | Unified RU/EN scorecard across autocorrect, swipe, touch-noise gate, candidate prefixes and learned next-word; golden snapshot check/update; in-process cold/warm load timing approximation; report-only external RuSpellGold spelling pairs and Tatoeba held-out next-word evaluation with bootstrap CIs and fixture manifest checks. See [Evaluation scorecards, golden snapshots and noise sweeps](#evaluation-scorecards-golden-snapshots-and-noise-sweeps). |
 | CI | `.github/workflows/ci.yml` jobs `check`, `android`, `gate`; `.github/actions/setup-blood`, `.github/actions/setup-android`; `.github/workflows/android-e2e.yml` | `blood check/test/lint`, tool self-tests (including `bench_trend.py --self-test`, `gen_morphology_data.py --self-test`, `maestro_e2e.py --self-test`), offline `gen_morphology_data.py --verify` (manifest/output/license hashes), CLI smoke on `fixtures/mini/` with a separate staged-public-data check, eval golden/report and perf, APK build, APK public-asset assertion, JUnit. Maestro e2e runs only on manual dispatch before a release, on free GitHub-hosted `ubuntu-24.04` with API 35 `google_apis` x86_64 emulator and ARM translation, followed by `connectedDebugAndroidTest`. |
 
 `--scenario all` runs `launcher` + `start` + `type` + `swipe` + `delete` +
@@ -147,13 +147,16 @@ experimental flags through `FeaturePolicy` (`BuildConfig.DEBUG == false`).
 
 ## Evaluation scorecards, golden snapshots and noise sweeps
 
-The `pkg/kb/eval` modules own the local evaluation data and reporting. Test
-fixtures are authored in this repo or synthesised from the repo's own synthetic
-corpus (`fixtures/mini/`) and public frequency dictionaries/layouts
+The `pkg/kb/eval` modules own the local evaluation data and reporting. Local
+test fixtures are authored in this repo or synthesised from the repo's own
+synthetic corpus (`fixtures/mini/`) and public frequency dictionaries/layouts
 (`data/public/ru_frequency.txt`, `data/public/en_frequency.txt`, RU/EN
 layouts). Dev/golden/noise/spatial modules load `fixtures/mini/`; the rank-band
-held-out split and swipe replay tests load `data/public/`. No third-party typo
-corpora, wordlists, gesture traces or GPL fixtures are copied.
+held-out split and swipe replay tests load `data/public/`. The separate
+report-only external suite in `pkg/kb/eval/fixtures/external/` adds licensed
+RuSpellGold derived word pairs (Apache-2.0) and a Tatoeba held-out sample
+(CC BY 2.0 FR) with manifest hashes and notices. No gesture traces, touch data
+or non-permissive fixtures are copied.
 
 | Module | Responsibility |
 |---|---|
@@ -179,6 +182,14 @@ Fixtures live in `pkg/kb/eval/fixtures/`:
   (`id`, `lang`, `word`, `variant`, `seed`, `expected`); tests regenerate the
   same synthetic traces through `swipe_trace_for` and replay production decode
   and ranking.
+- `external/` holds the report-only external fixtures: `ru_spelling.tsv`
+  (442 RuSpellGold derived pairs), `tatoeba_ru_heldout.tsv` and
+  `tatoeba_en_heldout.tsv` (500 held-out sentences each with per-row author
+  attribution), plus `manifest.json`, `NOTICE.md` and license texts. Tests
+  check manifest hashes/sizes and license allowlist, verify every Tatoeba row
+  matches the held-out hash split, check parser skip counts and assert
+  deterministic bootstrap output fields. No external fixture sets a quality
+  floor; CI only runs the report.
 
 The synthetic fixture corpus lives in `fixtures/mini/` (see
 `fixtures/mini/README.md` and `fixtures/mini/manifest.json`). It is authored
@@ -195,6 +206,7 @@ blood test                              # includes pkg/kb/eval/*_tests.blood
 ./build/betterkb eval golden            # check fixtures, exit 1 on mismatch
 ./build/betterkb eval golden --update   # explicit local fixture refresh
 ./build/betterkb eval timing            # in-process load timing approximation
+./build/betterkb eval external          # report-only external fixtures + CIs
 ```
 
 Regression checks in Blood:
@@ -210,13 +222,19 @@ Regression checks in Blood:
 - `unified_scorecard_tests.blood` checks rate/text/JSON formatting and builds a
   live report across all families; `nextword_eval_tests.blood` and
   `timing_tests.blood` cover ranking determinism and stats/load sampling.
+- `external_eval_tests.blood` checks fixture manifest sizes/hashes and license
+  allowlist, Tatoeba held-out hash membership, parser skip-reason counts,
+  deterministic bootstrap CIs, typo group breakdowns and stable report fields
+  without printing fixture text.
 
 Limitations: the noise sweep models offsets in key-width/key-height units with
 rotating deterministic directions, not recorded finger trajectories; the
-held-out split still comes from the repo's own frequency data, not external
-blind data; swipe replay fixtures are synthetic, not human swipes; load timing
-numbers are in-process approximations and do not replace device/IME-window
-measurements or `bench.yml`/`android-bench.yml`.
+internal held-out split still comes from the repo's own frequency data; swipe
+replay fixtures are synthetic, not human swipes; load timing numbers are
+in-process approximations and do not replace device/IME-window measurements or
+`bench.yml`/`android-bench.yml`. The external suite is report-only with small
+samples (442 spelling pairs, 500 sentences per language) and does not cover
+human touch or swipe traces.
 
 ## Device-only and manual checks
 

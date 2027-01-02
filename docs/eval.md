@@ -6,12 +6,15 @@ modules cover, how to run them, and which CI workflow owns each result.
 
 ## Deterministic evaluation
 
-The modules in `pkg/kb/eval/` build their inputs from the authored synthetic
-corpus in `fixtures/mini/`, the repository's own public dictionaries and
-layouts in `data/public/`, or authored test cases. Dev/golden/noise/spatial
+The modules in `pkg/kb/eval/` build their local inputs from the authored
+synthetic corpus in `fixtures/mini/`, the repository's own public dictionaries
+and layouts in `data/public/`, or authored test cases. Dev/golden/noise/spatial
 tests load `fixtures/mini/`; the rank-band held-out split and swipe replay
-tests load `data/public/`. No third-party typo corpus, gesture corpus or
-evaluation word list is copied into the repository.
+tests load `data/public/`. A separate report-only external suite adds two
+small frozen fixtures with full provenance under
+`pkg/kb/eval/fixtures/external/`: RuSpellGold derived Russian word pairs
+(Apache-2.0) and Tatoeba held-out RU/EN sentences (CC BY 2.0 FR). No gesture,
+touch or swipe corpus is copied into the repository.
 
 | Module | Responsibility |
 |---|---|
@@ -25,6 +28,7 @@ evaluation word list is copied into the repository.
 | `q6_eval.blood` | Q6 context-model next-word evaluation over authored probes or a held-out corpus: top-1, top-5, coverage, MRR, in-vocabulary rate and next-token perplexity. Output uses stable `q6_eval key=value` lines. |
 | `q6_display_eval.blood` | Authored synthetic display-side Russian `е`/`ё` restoration cases for Q6 surface output: restored (`еще` -> `ещё`), ambiguous minimal pairs (`все`/`всё`, `берет`/`берёт`, `все-таки`/`всё-таки`) and negative exact/already-`ё`/missing cases. Output uses stable `q6_display_eval key=value` counts; canonical Q6 metrics stay unchanged. |
 | `unified_scorecard.blood` | Shared rows, text report and `betterkb.eval.unified.v1` JSON. Rates come from the same helpers for both renderers. |
+| `external_eval.blood` | Report-only external evaluation over frozen RuSpellGold word pairs and Tatoeba held-out sentences: parsers with skip-reason counts, fixture bytes/SHA-256, deterministic bootstrap confidence intervals (1,000 replicates, fixed seed `20270102`), per-group typo breakdowns, Q6 corpus metrics and production next-word pipeline metrics. Output uses stable `ext_typo_eval` and `ext_nextword_eval key=value` lines. |
 | `timing.blood` | In-process `kb.keyboard.load` and `load_lazy` samples. The first full load is the cold sample and later loads are warm-cache medians. These are load approximations, not keyboard-show or device timings. |
 | `golden.blood`, `golden_snapshots.blood` | Builders for autocorrect, candidates, swipe, next-word and spatial-gate snapshots, plus read-only check and explicit update helpers. |
 
@@ -36,6 +40,12 @@ Fixtures live in `pkg/kb/eval/fixtures/`:
 - `golden_nextword.txt`
 - `golden_spatial_gate.txt`
 - `replay_traces.tsv`
+- `external/ru_spelling.tsv` (442 RuSpellGold derived word pairs)
+- `external/tatoeba_ru_heldout.tsv`, `external/tatoeba_en_heldout.tsv`
+  (500 held-out sentences per language with per-row author attribution)
+- `external/NOTICE.md`, `external/manifest.json`,
+  `external/licenses/Apache-2.0.txt`,
+  `external/licenses/Tatoeba-CC-BY-2.0-FR.txt`
 
 Autocorrect feature switches (`deep_scan`, `known_weak_kept`, `verb_guard`,
 `ru_yo_fold`) default to the `balanced` profile, so the committed RU/EN
@@ -55,6 +65,7 @@ only from a built CLI with an intentional command and review the diff:
 ./build/betterkb eval timing
 ./build/betterkb eval q6 --lang ru --probes --model data/public/q6/q6_ru.bin --data-dir data/public
 ./build/betterkb eval q6 --lang en --model build/q6/en/q6_en.bin --corpus build/q6/en/heldout-en.txt --sample-mod 20
+./build/betterkb eval external --data-dir build/data
 ```
 
 `eval report` loads the active data directory and prints RU/EN rows for
@@ -73,6 +84,91 @@ sampling (`--sample-mod`), ranking limit and token cap. The CI `check` job runs
 the probe evaluation on the committed public Q6 models and writes the results
 to the job summary and `q6-eval.log`; `q6-data.yml` runs the held-out corpus
 evaluation after generating new models.
+
+## External report-only evaluation
+
+`betterkb eval external` reads only committed, frozen fixtures and the public
+data/models already in the repository. It performs no network access, writes no
+files and changes no production model, autocorrect policy or ranking behavior.
+The `check` job runs it report-only against the staged public CLI data
+(`build/data`, which combines `data/public/` and `data/open_morphology/`) and
+appends the output to the job summary and `external-eval.log`.
+
+Fixture provenance and license evidence live in
+`pkg/kb/eval/fixtures/external/manifest.json`, `NOTICE.md` and `licenses/`.
+The source table is:
+
+| Fixture | Source | License | Rows | Transformation and caveat |
+|---|---|---|---:|---|
+| `ru_spelling.tsv` | RuSpellGold (`2023-05-26`, HF revision `8b6694e45ac9222bc705ee4af9d6367ac083ff5c`) | Apache-2.0 | 442 | Single-token lowercase Cyrillic edits from 1,711 sentence pairs across five domains; deduplicated; `kind=yo` for `е`/`ё`-only pairs (122) and `kind=spelling` otherwise (320); no sentences committed. The dataset card notes source-text copyright remains with original authors/publishers; the caveat is recorded in `NOTICE.md`. |
+| `tatoeba_ru_heldout.tsv` | Tatoeba detailed export snapshot `2026-12-26` | CC BY 2.0 FR | 500 | Rows matching `sentence_hash(text, "betterkb-q6-v1") % 20 == 0`, 4 to 12 tokens, unique text, first 500 in ID order; per-row author preserved. 48 authors. |
+| `tatoeba_en_heldout.tsv` | Tatoeba detailed export snapshot `2026-12-26` | CC BY 2.0 FR | 500 | Same selection rules as RU; 77 authors. |
+
+Added fixture and license bytes total 132,580 including `NOTICE.md` and
+`manifest.json`; the manifest lists each file's bytes and SHA-256. The tests
+verify manifest hashes/allowlist, parse skip counters and that every Tatoeba
+row belongs to the held-out hash split.
+
+The command prints deterministic `ext_typo_eval` and `ext_nextword_eval`
+`key=value` lines. No timing or raw input text is printed. Every aggregate
+field has counts and rates plus `*_ci_low`/`*_ci_high` from 1,000 bootstrap
+replicates with fixed seed `20270102`; resampling units are cases for typo
+groups and sentences for next-word metrics. Typo groups are `all`,
+`kind:spelling`, `kind:yo` and `domain:<name>`; next-word emits `mode=q6_corpus`
+(top-1/top-3/top-5, coverage, MRR, in-vocab/OOV, perplexity) and
+`mode=production_pipeline` (top-1/top-3, coverage, MRR, non-empty,
+OOV-context, generic fallback, odd-low, source mix). The suite is
+report-only: tests assert runner success, determinism, parser counts and
+metric bounds, not a quality floor.
+
+Rerun locally from the repository root after building the CLI:
+
+```bash
+./build/betterkb eval external --data-dir build/data
+./build/betterkb eval external --help
+```
+
+### Report-only CI baseline
+
+The first baseline comes from CI run
+[`53242999070`](https://github.com/gigvwvtt/betterkb/actions/runs/53242999070)
+on `2027-01-02`, commit `202f7e5`, using staged public CLI data (`build/data`).
+Brackets are 95% bootstrap confidence intervals. These values are a report-only
+snapshot, not a quality floor.
+
+Typo metrics over `ru_spelling.tsv` (442 cases; 320 spelling and 122 `ё`):
+
+| Group | Rows | Corrected rate [CI] | Folded-`ё` ok rate [CI] | Kept | Wrong |
+|---|---:|---|---|---:|---:|
+| `all` | 442 | 0.2896 [0.2466, 0.3348] | 0.5543 [0.5068, 0.5995] | 281 | 33 |
+| `kind:spelling` | 320 | 0.4000 [0.3500, 0.4500] | 0.4000 [0.3500, 0.4500] | 164 | 28 |
+| `kind:yo` | 122 | 0.0000 [0.0000, 0.0000] | 0.9590 [0.9180, 0.9918] | 117 | 5 |
+| `domain:aranea` | 222 | 0.4054 [0.3423, 0.4730] | 0.5000 [0.4369, 0.5676] | 115 | 17 |
+| `domain:literature` | 63 | 0.1429 [0.0635, 0.2222] | 0.5397 [0.4127, 0.6508] | 45 | 9 |
+| `domain:news` | 58 | 0.0172 [0.0000, 0.0517] | 0.8103 [0.7069, 0.9138] | 57 | 0 |
+| `domain:social_media` | 54 | 0.2407 [0.1296, 0.3519] | 0.3519 [0.2407, 0.4815] | 35 | 6 |
+| `domain:strategic_documents` | 45 | 0.3333 [0.2000, 0.4667] | 0.7556 [0.6222, 0.8667] | 29 | 1 |
+
+Next-word metrics over the 500-sentence held-out samples per language
+(`limit=10`; production pipeline capped at 3 targets per sentence):
+
+| Lang / mode | Tokens or probes | Top-1 [CI] | Top-3 [CI] | Top-5 [CI] | Coverage [CI] | MRR [CI] | OOV or ctx-unknown [CI] | PPL [CI] |
+|---|---:|---|---|---|---|---|---|---|
+| RU `q6_corpus` | 3,155 tokens | 0.1762 [0.1629, 0.1901] | 0.2777 [0.2616, 0.2947] | 0.3306 [0.3127, 0.3489] | 0.4114 [0.3928, 0.4306] | 0.2420 [0.2285, 0.2561] | 0.0384 [0.0304, 0.0466] | 730.6067 [620.5915, 856.3723] |
+| RU `production_pipeline` | 1,498 probes | 0.1829 [0.1637, 0.2023] | 0.2897 [0.2657, 0.3138] | n/a | 0.4146 [0.3905, 0.4403] | 0.2518 [0.2333, 0.2714] | 0.0534 [0.0400, 0.0700] | n/a |
+| EN `q6_corpus` | 3,762 tokens | 0.2068 [0.1942, 0.2189] | 0.3442 [0.3297, 0.3597] | 0.4160 [0.3998, 0.4323] | 0.5013 [0.4863, 0.5184] | 0.2927 [0.2806, 0.3049] | 0.0024 [0.0008, 0.0042] | 435.3479 [376.2962, 502.6866] |
+| EN `production_pipeline` | 1,500 probes | 0.2100 [0.1920, 0.2293] | 0.3600 [0.3380, 0.3827] | n/a | 0.5020 [0.4800, 0.5253] | 0.3028 [0.2861, 0.3206] | 0.0027 [0.0000, 0.0067] | n/a |
+
+Production pipeline `non_empty_rate` was `1.0000` for both languages. Generic
+fallback rates were RU `0.0327 [0.0240, 0.0427]` and EN
+`0.0400 [0.0307, 0.0493]`; odd-low-frequency top-1 rates were RU
+`0.0120 [0.0067, 0.0174]` and EN `0.0173 [0.0113, 0.0247]`. The source mix was
+RU trigram 3,222 / bigram 1,093 / unigram 179, and EN trigram 3,709 / bigram
+690 / unigram 91 / legacy 10; `display_candidates` were 4,494 and 4,500.
+The run used the staged public profile with `data/open_morphology/`; the
+`kind:yo` group shows folded-`ё` preservation is higher than exact `ё`
+correction, and none of the 122 `yo` pairs were changed to the exact `ё`
+spelling in this baseline. No metric gates CI.
 
 ## Benchmarks
 
@@ -96,7 +192,7 @@ as the current measurement for a change.
 
 | Workflow | Trigger | What it runs |
 |---|---|---|
-| `.github/workflows/ci.yml` | Pull request to `dev`, push to `dev`, manual | Jobs `check`, `android` and `gate`. `check` runs Blood check, tests, lint, JNI signature parity, tool self-tests, morphology verification, CLI build, public asset verification, CLI smoke tests, report-only CLI latency and an optional report-only benchmark gate on manual dispatch. `android` builds debug and release APKs, checks public APK assets, runs Android unit tests and compiles instrumentation tests. `gate` requires both jobs to succeed. |
+| `.github/workflows/ci.yml` | Pull request to `dev`, push to `dev`, manual | Jobs `check`, `android` and `gate`. `check` runs Blood check, tests, lint, JNI signature parity, tool self-tests, morphology verification, CLI build, public asset verification, CLI smoke tests, report-only Q6 probe and external-fixture evaluations, report-only CLI latency and an optional report-only benchmark gate on manual dispatch. `android` builds debug and release APKs, checks public APK assets, runs Android unit tests and compiles instrumentation tests. `gate` requires both jobs to succeed. |
 | `.github/workflows/bench.yml` | Manual | Builds current and optional `compare_ref` CLI and cdylib on `ubuntu-24.04`, runs engine and interaction suites, publishes summary and trend artifacts. Optional `threshold_pct` with `compare_ref` turns on the trend gate. |
 | `.github/workflows/android-bench.yml` | Manual | Builds debug APKs, runs instrumentation benchmarks on an API 35 x86_64 emulator with ARM translation, and compares optional `compare_ref` results. |
 | `.github/workflows/android-e2e.yml` | Manual | Runs Maestro flows on an API 35 x86_64 emulator with ARM translation using the debug APK and `DebugActivity`. |
@@ -115,6 +211,9 @@ third-party corpus data for normal PR checks.
   check job.
 - Public data guard: `check-public-assets --verify` prints `[FAIL]` lines and a
   final `SUMMARY: check_public_assets ...` line.
+- External eval: `eval external` prints `ext_typo_eval` and `ext_nextword_eval`
+  lines with fixture bytes/SHA-256, input/skip counters, metric counts/rates and
+  bootstrap CI fields; CI writes them to the job summary and `external-eval.log`.
 - APK asset check: the `android` job prints required and forbidden asset lines
   and ends with `SUMMARY: apk_public_assets status=PASS` or `FAIL`.
 - Context model diagnostics: debug logs use `src=context_lm` with events
