@@ -113,6 +113,25 @@ fn eval_report(dir: str) -> kb.eval.UnifiedReport needs { std.sys.Fs } fails { s
         report.add(kb.eval.row_autocorrect("en", cal_family, cal_en))
     }
 
+    let geom_ru = kb.keyboard.load(dir, st)?
+    kb.keyboard.set_language(mut geom_ru, .Ru)
+    let geom_en = kb.keyboard.load(dir, st)?
+    kb.keyboard.set_language(mut geom_en, .En)
+    let ru_geom_train = kb.eval.train_tap_geometry_eval(mut geom_ru, "ru", kb.eval.TAP_GEOM_EVAL_TRAIN_RADIUS)
+    let en_geom_train = kb.eval.train_tap_geometry_eval(mut geom_en, "en", kb.eval.TAP_GEOM_EVAL_TRAIN_RADIUS)
+    for level in kb.eval.tap_bias_eval_levels() {
+        let cold_ru = kb.eval.run_tap_geometry_sweep(mut geom_ru, ru_tap, level.radius, false, ru_geom_train)
+        let adapted_ru = kb.eval.run_tap_geometry_sweep(mut geom_ru, ru_tap, level.radius, true, ru_geom_train)
+        let cold_en = kb.eval.run_tap_geometry_sweep(mut geom_en, en_tap, level.radius, false, en_geom_train)
+        let adapted_en = kb.eval.run_tap_geometry_sweep(mut geom_en, en_tap, level.radius, true, en_geom_train)
+        let cold_family = "tap_geometry_cold_${level.label}"
+        let adapted_family = "tap_geometry_adapted_${level.label}"
+        report.add(kb.eval.row_autocorrect("ru", cold_family, cold_ru))
+        report.add(kb.eval.row_autocorrect("ru", adapted_family, adapted_ru))
+        report.add(kb.eval.row_autocorrect("en", cold_family, cold_en))
+        report.add(kb.eval.row_autocorrect("en", adapted_family, adapted_en))
+    }
+
     let ru_probes = kb.eval.candidate_probes("ru")
     let en_probes = kb.eval.candidate_probes("en")
     let ru_total: u64 = 0

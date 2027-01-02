@@ -60,6 +60,109 @@ pub fn word_tap_avg_dist2_bias(id: kb.layout.LayoutId, word: str, xs: [f64], ys:
     }
 }
 
+pub struct TapGeometryDistance {
+    pub dist2: f64
+    pub labels: u64
+    pub fallback: u64
+    pub samples: u64
+    pub bias_x: f64
+    pub bias_y: f64
+    pub scatter_x: f64
+    pub scatter_y: f64
+}
+
+/// Average normalized squared distance using per-key-label bias and a
+/// conservative scatter penalty where evidence is active. Labels without
+/// active per-key evidence fall back to the legacy aggregate offset. The
+/// result is used only when at least one active per-key label contributed;
+/// otherwise callers keep the exact legacy distance path.
+pub fn word_tap_avg_dist2_geometry(id: kb.layout.LayoutId, word: str, xs: [f64], ys: [f64], geom: TapGeometryState, fallback_bx: f64, fallback_by: f64) -> TapGeometryDistance {
+    let n = kb.text.char_count(word)
+    let empty = TapGeometryDistance {
+        dist2: -1.0
+        labels: 0
+        fallback: 0
+        samples: 0
+        bias_x: 0.0
+        bias_y: 0.0
+        scatter_x: 1.0
+        scatter_y: 1.0
+    }
+    if n == 0 || xs.len() != n || ys.len() != n {
+        return empty
+    }
+    let mut_total = 0.0
+    let mut_count: u64 = 0
+    let mut_labels: u64 = 0
+    let mut_fallback: u64 = 0
+    let mut_samples: u64 = 0
+    let mut_weight: u64 = 0
+    let mut_bx_sum = 0.0
+    let mut_by_sum = 0.0
+    let mut_sx_sum = 0.0
+    let mut_sy_sum = 0.0
+    let i: u64 = 0
+    while i < n {
+        let cp = kb.text.lower_cp(kb.text.cp_index(word, i))
+        let label = std.text.from_scalar(cp)
+        match kb.layout.letter_metrics(id, label) {
+            .Some(m) => {
+                if m.2 > 0.0 && m.3 > 0.0 {
+                    let dx0 = (xs[i] - m.0) / m.2
+                    let dy0 = (ys[i] - m.1) / m.3
+                    let est = tap_key_estimate(geom, label)
+                    if est.active {
+                        let dx = dx0 - est.bias_x
+                        let dy = dy0 - est.bias_y
+                        mut_total += dx * dx * est.scatter_x + dy * dy * est.scatter_y
+                        mut_labels += 1
+                        let en = est.samples
+                        mut_samples += en
+                        mut_weight += en
+                        let ec = en.to_f64()
+                        mut_bx_sum += est.bias_x * ec
+                        mut_by_sum += est.bias_y * ec
+                        mut_sx_sum += est.scatter_x * ec
+                        mut_sy_sum += est.scatter_y * ec
+                    } else {
+                        let dx = dx0 - fallback_bx
+                        let dy = dy0 - fallback_by
+                        mut_total += dx * dx + dy * dy
+                        mut_fallback += 1
+                    }
+                    mut_count += 1
+                }
+            }
+            .None => {}
+        }
+        i += 1
+    }
+    if mut_count == 0 {
+        return empty
+    }
+    let mut_bx = 0.0
+    let mut_by = 0.0
+    let mut_sx = 1.0
+    let mut_sy = 1.0
+    if mut_weight > 0 {
+        let w = mut_weight.to_f64()
+        mut_bx = mut_bx_sum / w
+        mut_by = mut_by_sum / w
+        mut_sx = mut_sx_sum / w
+        mut_sy = mut_sy_sum / w
+    }
+    TapGeometryDistance {
+        dist2: mut_total / mut_count.to_f64()
+        labels: mut_labels
+        fallback: mut_fallback
+        samples: mut_samples
+        bias_x: mut_bx
+        bias_y: mut_by
+        scatter_x: mut_sx
+        scatter_y: mut_sy
+    }
+}
+
 pub fn spatial_gate_allows_distance(dist2: f64) -> bool {
     if SPATIAL_GATE_MAX_AVG_DIST2 <= 0.0 {
         return true
@@ -79,14 +182,26 @@ pub struct SpatialGateEval {
     pub dist2: f64
     pub raw_allowed: bool
     pub allowed: bool
+    pub geometry_enabled: bool
+    pub geometry_used: bool
+    pub geometry_labels: u64
+    pub geometry_fallback: u64
+    pub geometry_samples: u64
+    pub geometry_bias_x: f64
+    pub geometry_bias_y: f64
+    pub geometry_scatter_x: f64
+    pub geometry_scatter_y: f64
 }
 
-/// Evaluate the gate with optional per-user bias correction. Raw and
+/// Evaluate the gate with optional per-user bias correction and optional
+/// per-key-label geometry adaptation. With adaptation disabled or cold the
+/// legacy raw/aggregate-bias distance path is used unchanged; raw and
 /// calibrated distances are both retained for bounded debug observability.
 pub fn spatial_gate_eval(k: Keyboard, word: str) -> SpatialGateEval {
     let samples = k.tap_bias.samples
     let active = tap_bias_active(k.tap_bias)
     let off = tap_bias_offsets(k.tap_bias)
+    let geom_enabled = k.tap_geometry_enabled
     if !k.spatial_gate_enabled || k.word_tap_x.is_empty() || k.word_tap_y.is_empty() {
         return SpatialGateEval {
             active: active
@@ -97,14 +212,50 @@ pub fn spatial_gate_eval(k: Keyboard, word: str) -> SpatialGateEval {
             dist2: -1.0
             raw_allowed: true
             allowed: true
+            geometry_enabled: geom_enabled
+            geometry_used: false
+            geometry_labels: 0
+            geometry_fallback: 0
+            geometry_samples: 0
+            geometry_bias_x: 0.0
+            geometry_bias_y: 0.0
+            geometry_scatter_x: 1.0
+            geometry_scatter_y: 1.0
         }
     }
     let id = spatial_gate_layout_id(k)
-    let raw = word_tap_avg_dist2(id, word, k.word_tap_x.view_of(), k.word_tap_y.view_of())
-    let dist = if active {
-        word_tap_avg_dist2_bias(id, word, k.word_tap_x.view_of(), k.word_tap_y.view_of(), off.0, off.1)
-    } else {
-        raw
+    let xs = k.word_tap_x.view_of()
+    let ys = k.word_tap_y.view_of()
+    let raw = word_tap_avg_dist2(id, word, xs, ys)
+    let mut_dist = raw
+    let mut_geom_used = false
+    let mut_labels: u64 = 0
+    let mut_fallback: u64 = 0
+    let mut_geom_samples: u64 = 0
+    let mut_bx = 0.0
+    let mut_by = 0.0
+    let mut_sx = 1.0
+    let mut_sy = 1.0
+    if geom_enabled && tap_geometry_matches_layout(k) && tap_geometry_active_labels(k.tap_geometry) > 0 {
+        let gd = word_tap_avg_dist2_geometry(id, word, xs, ys, k.tap_geometry, off.0, off.1)
+        if gd.labels > 0 {
+            mut_dist = gd.dist2
+            mut_geom_used = true
+            mut_labels = gd.labels
+            mut_fallback = gd.fallback
+            mut_geom_samples = gd.samples
+            mut_bx = gd.bias_x
+            mut_by = gd.bias_y
+            mut_sx = gd.scatter_x
+            mut_sy = gd.scatter_y
+        }
+    }
+    if !mut_geom_used {
+        mut_dist = if active {
+            word_tap_avg_dist2_bias(id, word, xs, ys, off.0, off.1)
+        } else {
+            raw
+        }
     }
     SpatialGateEval {
         active: active
@@ -112,9 +263,18 @@ pub fn spatial_gate_eval(k: Keyboard, word: str) -> SpatialGateEval {
         bias_x: off.0
         bias_y: off.1
         raw_dist2: raw
-        dist2: dist
+        dist2: mut_dist
         raw_allowed: spatial_gate_allows_distance(raw)
-        allowed: spatial_gate_allows_distance(dist)
+        allowed: spatial_gate_allows_distance(mut_dist)
+        geometry_enabled: geom_enabled
+        geometry_used: mut_geom_used
+        geometry_labels: mut_labels
+        geometry_fallback: mut_fallback
+        geometry_samples: mut_geom_samples
+        geometry_bias_x: mut_bx
+        geometry_bias_y: mut_by
+        geometry_scatter_x: mut_sx
+        geometry_scatter_y: mut_sy
     }
 }
 

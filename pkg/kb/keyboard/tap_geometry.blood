@@ -1,0 +1,501 @@
+namespace kb.keyboard
+
+// Bounded per-key-label tap geometry adaptation for spatial scoring.
+//
+// The model keeps aggregate normalized offset sums, squared sums and sample
+// counts for layout letter labels only. It never stores words, sentence text,
+// raw tap coordinates or tap sequences. Estimates are cold by default (zero
+// bias, unit scatter) so enabling the model with no evidence reproduces the
+// legacy spatial gate and key-cost math exactly. Evidence is bounded by a
+// per-label sample window that halves when full, a clamped bias magnitude, a
+// capped label table and a one-key outlier rejection bound. Scatter is a
+// conservative penalty: observed variance above the fixed baseline raises the
+// effective distance of noisy keys, while lower variance never loosens the
+// existing spatial safety threshold.
+
+pub const TAP_GEOM_MIN_SAMPLES: u64 = 8
+pub const TAP_GEOM_MAX_SAMPLES: u64 = 256
+pub const TAP_GEOM_MAX_LABELS: u64 = 64
+pub const TAP_GEOM_MAX_MAG: f64 = 0.45
+pub const TAP_GEOM_MAX_OBSERVED: f64 = 1.0
+pub const TAP_GEOM_BASELINE_VAR: f64 = 0.09
+pub const TAP_GEOM_PRIOR_WEIGHT: f64 = 32.0
+pub const TAP_GEOM_MAX_SCATTER: f64 = 2.0
+
+@derive(Copy)
+pub struct TapKeyStats {
+    pub samples: u64
+    pub sum_dx: f64
+    pub sum_dy: f64
+    pub sum_dx2: f64
+    pub sum_dy2: f64
+}
+
+@derive(Copy)
+pub struct TapKeyGeometryEstimate {
+    pub active: bool
+    pub samples: u64
+    pub bias_x: f64
+    pub bias_y: f64
+    pub scatter_x: f64
+    pub scatter_y: f64
+}
+
+@derive(Copy)
+pub struct TapGeometrySummary {
+    pub active_labels: u64
+    pub total_samples: u64
+    pub bias_x: f64
+    pub bias_y: f64
+    pub scatter_x: f64
+    pub scatter_y: f64
+    pub max_bias: f64
+    pub max_scatter: f64
+}
+
+pub struct TapGeometryState {
+    pub layout: kb.layout.LayoutId
+    pub has_layout: bool
+    pub mode: LayoutMode
+    pub revision: u64
+    pub labels: Vec<str>
+    pub stats: Vec<TapKeyStats>
+}
+
+pub fn new_tap_geometry() -> TapGeometryState {
+    TapGeometryState {
+        layout: .En
+        has_layout: false
+        mode: .Letters
+        revision: 0
+        labels: []
+        stats: []
+    }
+}
+
+pub fn copy_tap_geometry(s: TapGeometryState) -> TapGeometryState {
+    let labels: Vec<str> = []
+    let stats: Vec<TapKeyStats> = []
+    let i: u64 = 0
+    while i < s.labels.len() {
+        labels.push(s.labels[i].clone())
+        stats.push(s.stats[i])
+        i += 1
+    }
+    TapGeometryState {
+        layout: s.layout
+        has_layout: s.has_layout
+        mode: s.mode
+        revision: s.revision
+        labels: labels
+        stats: stats
+    }
+}
+
+fn tap_geom_abs(v: f64) -> f64 {
+    if v < 0.0 { 0.0 - v } else { v }
+}
+
+fn tap_geom_clamp(v: f64, limit: f64) -> f64 {
+    if v > limit {
+        limit
+    } else if v < (0.0 - limit) {
+        0.0 - limit
+    } else {
+        v
+    }
+}
+
+fn tap_geom_clamp_min(v: f64, floor: f64, ceiling: f64) -> f64 {
+    if v < floor {
+        floor
+    } else if v > ceiling {
+        ceiling
+    } else {
+        v
+    }
+}
+
+fn tap_geom_find(s: TapGeometryState, label: str) -> i64 {
+    let i: u64 = 0
+    while i < s.labels.len() {
+        if s.labels[i] == label {
+            return i.to_i64()
+        }
+        i += 1
+    }
+    -1
+}
+
+pub fn cold_tap_key_geometry() -> TapKeyGeometryEstimate {
+    TapKeyGeometryEstimate {
+        active: false
+        samples: 0
+        bias_x: 0.0
+        bias_y: 0.0
+        scatter_x: 1.0
+        scatter_y: 1.0
+    }
+}
+
+/// Record one normalized tap offset sample for a layout letter label. Offsets
+/// beyond one full key size are rejected, the per-label window halves when
+/// full, and the label table is capped at `TAP_GEOM_MAX_LABELS`.
+pub fn tap_geometry_observe_label(mut s: TapGeometryState, label: str, dx: f64, dy: f64) -> bool {
+    if tap_geom_abs(dx) > TAP_GEOM_MAX_OBSERVED || tap_geom_abs(dy) > TAP_GEOM_MAX_OBSERVED {
+        return false
+    }
+    let mut_idx = tap_geom_find(s, label)
+    if mut_idx < 0 {
+        if s.labels.len() >= TAP_GEOM_MAX_LABELS {
+            return false
+        }
+        s.labels.push(label.clone())
+        s.stats.push(TapKeyStats {
+            samples: 0
+            sum_dx: 0.0
+            sum_dy: 0.0
+            sum_dx2: 0.0
+            sum_dy2: 0.0
+        })
+        mut_idx = s.labels.len().to_i64() - 1
+    }
+    let idx = mut_idx.to_u64()
+    if s.stats[idx].samples >= TAP_GEOM_MAX_SAMPLES {
+        s.stats[idx].sum_dx = s.stats[idx].sum_dx * 0.5
+        s.stats[idx].sum_dy = s.stats[idx].sum_dy * 0.5
+        s.stats[idx].sum_dx2 = s.stats[idx].sum_dx2 * 0.5
+        s.stats[idx].sum_dy2 = s.stats[idx].sum_dy2 * 0.5
+        s.stats[idx].samples = s.stats[idx].samples / 2
+    }
+    s.stats[idx].sum_dx += dx
+    s.stats[idx].sum_dy += dy
+    s.stats[idx].sum_dx2 += dx * dx
+    s.stats[idx].sum_dy2 += dy * dy
+    s.stats[idx].samples += 1
+    s.revision += 1
+    true
+}
+
+/// Cached aggregate estimate for one letter label. Cold, missing or below the
+/// sample floor returns exactly (0.0, 0.0) bias and unit scatter so legacy
+/// spatial math stays byte-for-byte unchanged.
+pub fn tap_key_estimate(s: TapGeometryState, label: str) -> TapKeyGeometryEstimate {
+    let idx = tap_geom_find(s, label)
+    if idx < 0 {
+        return cold_tap_key_geometry()
+    }
+    let i = idx.to_u64()
+    let st = s.stats[i]
+    let n = st.samples
+    let cold = TapKeyGeometryEstimate {
+        active: false
+        samples: n
+        bias_x: 0.0
+        bias_y: 0.0
+        scatter_x: 1.0
+        scatter_y: 1.0
+    }
+    if n < TAP_GEOM_MIN_SAMPLES {
+        return cold
+    }
+    let fn_n = n.to_f64()
+    let mean_dx = st.sum_dx / fn_n
+    let mean_dy = st.sum_dy / fn_n
+    let bias_x = tap_geom_clamp(mean_dx, TAP_GEOM_MAX_MAG)
+    let bias_y = tap_geom_clamp(mean_dy, TAP_GEOM_MAX_MAG)
+    let mut_ss_x = st.sum_dx2 - st.sum_dx * st.sum_dx / fn_n
+    let mut_ss_y = st.sum_dy2 - st.sum_dy * st.sum_dy / fn_n
+    if mut_ss_x < 0.0 {
+        mut_ss_x = 0.0
+    }
+    if mut_ss_y < 0.0 {
+        mut_ss_y = 0.0
+    }
+    let denom = TAP_GEOM_PRIOR_WEIGHT + fn_n
+    let var_x = (TAP_GEOM_PRIOR_WEIGHT * TAP_GEOM_BASELINE_VAR + mut_ss_x) / denom
+    let var_y = (TAP_GEOM_PRIOR_WEIGHT * TAP_GEOM_BASELINE_VAR + mut_ss_y) / denom
+    let scatter_x = tap_geom_clamp_min(var_x / TAP_GEOM_BASELINE_VAR, 1.0, TAP_GEOM_MAX_SCATTER)
+    let scatter_y = tap_geom_clamp_min(var_y / TAP_GEOM_BASELINE_VAR, 1.0, TAP_GEOM_MAX_SCATTER)
+    TapKeyGeometryEstimate {
+        active: true
+        samples: n
+        bias_x: bias_x
+        bias_y: bias_y
+        scatter_x: scatter_x
+        scatter_y: scatter_y
+    }
+}
+
+pub fn tap_geometry_active_labels(s: TapGeometryState) -> u64 {
+    let count: u64 = 0
+    let i: u64 = 0
+    while i < s.labels.len() {
+        if tap_key_estimate(s, s.labels[i]).active {
+            count += 1
+        }
+        i += 1
+    }
+    count
+}
+
+pub fn tap_geometry_total_samples(s: TapGeometryState) -> u64 {
+    let total: u64 = 0
+    let i: u64 = 0
+    while i < s.stats.len() {
+        total += s.stats[i].samples
+        i += 1
+    }
+    total
+}
+
+pub fn tap_geometry_summary(s: TapGeometryState) -> TapGeometrySummary {
+    let active_labels: u64 = 0
+    let total_samples: u64 = 0
+    let weight: u64 = 0
+    let bias_x_sum = 0.0
+    let bias_y_sum = 0.0
+    let scatter_x_sum = 0.0
+    let scatter_y_sum = 0.0
+    let max_bias = 0.0
+    let max_scatter = 1.0
+    let i: u64 = 0
+    while i < s.labels.len() {
+        let n = s.stats[i].samples
+        total_samples += n
+        let est = tap_key_estimate(s, s.labels[i])
+        if est.active {
+            active_labels += 1
+            weight += n
+            bias_x_sum += est.bias_x * n.to_f64()
+            bias_y_sum += est.bias_y * n.to_f64()
+            scatter_x_sum += est.scatter_x * n.to_f64()
+            scatter_y_sum += est.scatter_y * n.to_f64()
+            let abx = tap_geom_abs(est.bias_x)
+            let aby = tap_geom_abs(est.bias_y)
+            if abx > max_bias {
+                max_bias = abx
+            }
+            if aby > max_bias {
+                max_bias = aby
+            }
+            if est.scatter_x > max_scatter {
+                max_scatter = est.scatter_x
+            }
+            if est.scatter_y > max_scatter {
+                max_scatter = est.scatter_y
+            }
+        }
+        i += 1
+    }
+    if active_labels == 0 || weight == 0 {
+        return TapGeometrySummary {
+            active_labels: 0
+            total_samples: total_samples
+            bias_x: 0.0
+            bias_y: 0.0
+            scatter_x: 1.0
+            scatter_y: 1.0
+            max_bias: 0.0
+            max_scatter: 1.0
+        }
+    }
+    let w = weight.to_f64()
+    TapGeometrySummary {
+        active_labels: active_labels
+        total_samples: total_samples
+        bias_x: bias_x_sum / w
+        bias_y: bias_y_sum / w
+        scatter_x: scatter_x_sum / w
+        scatter_y: scatter_y_sum / w
+        max_bias: max_bias
+        max_scatter: max_scatter
+    }
+}
+
+pub fn tap_geometry_matches_layout(k: Keyboard) -> bool {
+    if !k.tap_geometry.has_layout {
+        return true
+    }
+    k.tap_geometry.layout == spatial_gate_layout_id(k) && k.tap_geometry.mode == k.mode
+}
+
+/// Clear per-key tap geometry and invalidate dependent spatial caches. Privacy
+/// resets, layout/language changes, trim and state load use this path while
+/// keeping a bounded revision counter for cache invalidation. Debug logging and
+/// metrics are emitted only when the opt-in adaptation is enabled and evidence
+/// existed; release builds stay silent.
+pub fn clear_tap_geometry(mut k: Keyboard, reason: str) {
+    let labels_before = k.tap_geometry.labels.len()
+    let samples_before = tap_geometry_total_samples(k.tap_geometry)
+    let active_before = tap_geometry_active_labels(k.tap_geometry)
+    let next_rev = k.tap_geometry.revision + 1
+    k.tap_geometry = new_tap_geometry()
+    k.tap_geometry.revision = next_rev
+    if labels_before == 0 {
+        return
+    }
+    if k.tap_geometry_enabled {
+        kb.logging.Metrics.increment(mut k.log.metrics, "tap_geometry.clear")
+        if kb.logging.Log.wants(k.log, .Debug) {
+            log_event(mut k, .Debug, "state", "tap_geometry.clear", [
+                kb.logging.text("reason", reason),
+                kb.logging.uint("labels_before", labels_before),
+                kb.logging.uint("samples_before", samples_before),
+                kb.logging.uint("active_labels_before", active_before),
+                kb.logging.uint("labels", k.tap_geometry.labels.len()),
+                kb.logging.uint("samples", tap_geometry_total_samples(k.tap_geometry)),
+                kb.logging.float("bias_x", 0.0),
+                kb.logging.float("bias_y", 0.0),
+                kb.logging.float("scatter_x", 1.0),
+                kb.logging.float("scatter_y", 1.0),
+                kb.logging.text("lang", k.lang.code()),
+            ])
+        }
+    }
+}
+
+/// Observe the current word's per-letter tap offsets at a word boundary.
+/// Only normalized offset aggregates keyed by layout letter label are stored.
+/// Incognito, non-learning fields, text-driven input and mismatched tap
+/// arrays contribute nothing; a layout/mode mismatch rekeys first.
+pub fn observe_word_tap_geometry(mut k: Keyboard, word: str) -> u64 {
+    if !can_learn(k) {
+        return 0
+    }
+    let n = kb.text.char_count(word)
+    if n == 0 || k.word_tap_x.len() != n || k.word_tap_y.len() != n {
+        return 0
+    }
+    let id = spatial_gate_layout_id(k)
+    if k.tap_geometry.has_layout && (k.tap_geometry.layout != id || k.tap_geometry.mode != k.mode) {
+        clear_tap_geometry(mut k, "layout_change")
+    }
+    if !k.tap_geometry.has_layout {
+        k.tap_geometry.layout = id
+        k.tap_geometry.mode = k.mode
+        k.tap_geometry.has_layout = true
+    }
+    let accepted: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        let cp = kb.text.lower_cp(kb.text.cp_index(word, i))
+        let label = std.text.from_scalar(cp)
+        match kb.layout.letter_metrics(id, label) {
+            .Some(m) => {
+                if m.2 > 0.0 && m.3 > 0.0 {
+                    let dx = (k.word_tap_x[i] - m.0) / m.2
+                    let dy = (k.word_tap_y[i] - m.1) / m.3
+                    if tap_geometry_observe_label(mut k.tap_geometry, label, dx, dy) {
+                        accepted += 1
+                    }
+                }
+            }
+            .None => {}
+        }
+        i += 1
+    }
+    if accepted == 0 {
+        return 0
+    }
+    if k.tap_geometry_enabled {
+        let sum = tap_geometry_summary(k.tap_geometry)
+        kb.logging.Metrics.increment(mut k.log.metrics, "tap_geometry.observe")
+        if kb.logging.Log.wants(k.log, .Debug) {
+            log_event(mut k, .Debug, "state", "tap_geometry.observe", [
+                kb.logging.text("gate", "tap_geometry"),
+                kb.logging.uint("accepted", accepted),
+                kb.logging.uint("labels", k.tap_geometry.labels.len()),
+                kb.logging.uint("active_labels", sum.active_labels),
+                kb.logging.uint("samples", sum.total_samples),
+                kb.logging.float("bias_x", sum.bias_x),
+                kb.logging.float("bias_y", sum.bias_y),
+                kb.logging.float("scatter_x", sum.scatter_x),
+                kb.logging.float("scatter_y", sum.scatter_y),
+                kb.logging.flag("active", sum.active_labels > 0),
+                kb.logging.text("lang", k.lang.code()),
+            ])
+        }
+    }
+    accepted
+}
+
+/// Debug-only decision log for applying per-key geometry in the spatial gate.
+/// Emitted only when the opt-in adaptation is enabled; fields stay aggregate
+/// and never include raw tap coordinates.
+pub fn log_tap_geometry_apply(mut k: Keyboard, typed: str, gate: SpatialGateEval) {
+    if !gate.geometry_enabled {
+        return
+    }
+    let saved = !gate.raw_allowed && gate.allowed
+    let blocked = gate.raw_allowed && !gate.allowed
+    let reason = if gate.geometry_used { "applied" } else { "cold" }
+    kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.tap_geometry_apply")
+    if gate.geometry_used {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.tap_geometry_apply.applied")
+    } else {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.tap_geometry_apply.cold")
+    }
+    if saved {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.tap_geometry_apply.saved")
+    }
+    if blocked {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.tap_geometry_apply.blocked")
+    }
+    if !kb.logging.Log.wants(k.log, .Debug) {
+        return
+    }
+    log_event(mut k, .Debug, "autocorrect", "tap_geometry_apply", [
+        kb.logging.text("gate", "spatial_gate"),
+        kb.logging.text("reason", reason),
+        kb.logging.text("typed", typed),
+        kb.logging.uint("labels", gate.geometry_labels),
+        kb.logging.uint("fallback_labels", gate.geometry_fallback),
+        kb.logging.uint("samples", gate.geometry_samples),
+        kb.logging.float("bias_x", gate.geometry_bias_x),
+        kb.logging.float("bias_y", gate.geometry_bias_y),
+        kb.logging.float("scatter_x", gate.geometry_scatter_x),
+        kb.logging.float("scatter_y", gate.geometry_scatter_y),
+        kb.logging.float("threshold", SPATIAL_GATE_MAX_AVG_DIST2),
+        kb.logging.float("raw_dist2", gate.raw_dist2),
+        kb.logging.float("dist2", gate.dist2),
+        kb.logging.flag("raw_allowed", gate.raw_allowed),
+        kb.logging.flag("allowed", gate.allowed),
+        kb.logging.flag("saved", saved),
+        kb.logging.flag("blocked", blocked),
+        kb.logging.text("lang", k.lang.code()),
+    ])
+}
+
+/// Debug-only decision log for applying per-key geometry to the cached
+/// spatial key-cost matrix. Emitted only in opt-in mode and debug logging.
+pub fn log_tap_geometry_cost_apply(mut k: Keyboard, adapted: bool, summary: TapGeometrySummary) {
+    if !k.tap_geometry_enabled {
+        return
+    }
+    let reason = if adapted { "applied" } else { "cold" }
+    kb.logging.Metrics.increment(mut k.log.metrics, "spatial.tap_geometry_apply")
+    if adapted {
+        kb.logging.Metrics.increment(mut k.log.metrics, "spatial.tap_geometry_apply.applied")
+    } else {
+        kb.logging.Metrics.increment(mut k.log.metrics, "spatial.tap_geometry_apply.cold")
+    }
+    if !kb.logging.Log.wants(k.log, .Debug) {
+        return
+    }
+    log_event(mut k, .Debug, "spatial", "tap_geometry_apply", [
+        kb.logging.text("gate", "spatial_cost"),
+        kb.logging.text("reason", reason),
+        kb.logging.uint("labels", summary.active_labels),
+        kb.logging.uint("samples", summary.total_samples),
+        kb.logging.float("bias_x", summary.bias_x),
+        kb.logging.float("bias_y", summary.bias_y),
+        kb.logging.float("scatter_x", summary.scatter_x),
+        kb.logging.float("scatter_y", summary.scatter_y),
+        kb.logging.float("max_bias", summary.max_bias),
+        kb.logging.float("max_scatter", summary.max_scatter),
+        kb.logging.uint("adjacent_cost", SPATIAL_ADJACENT_COST),
+        kb.logging.uint("normal_cost", SPATIAL_NORMAL_COST),
+        kb.logging.text("lang", k.lang.code()),
+    ])
+}

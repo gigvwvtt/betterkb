@@ -1163,6 +1163,7 @@ fn commit_word(mut k: Keyboard, start: u64, end: u64, move word: str) -> bool {
     }
     let gate = spatial_gate_eval(k, word)
     log_tap_bias_gate(mut k, word, gate)
+    log_tap_geometry_apply(mut k, word, gate)
     if !gate.allowed {
         log_autocorrect(mut k, word, false, 0, autocorrect_max_dist(wlen), "", 0, 0, false, "spatial_gate", "precheck", "spatial_gate")
         return false

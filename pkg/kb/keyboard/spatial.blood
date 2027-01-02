@@ -26,11 +26,21 @@ pub struct SpatialCache {
     pub mode: LayoutMode
     pub phonetic: bool
     pub variant: str
+    pub geometry_enabled: bool
+    pub geometry_rev: u64
     layout: kb.layout.Layout
     matrix: SpatialMatrix
 }
 
 fn spatial_matrix(d: kb.dictionary.Dict, l: kb.layout.Layout) -> SpatialMatrix {
+    spatial_matrix_core(d, l, new_tap_geometry(), false)
+}
+
+fn spatial_matrix_geometry(d: kb.dictionary.Dict, l: kb.layout.Layout, geom: TapGeometryState) -> SpatialMatrix {
+    spatial_matrix_core(d, l, geom, true)
+}
+
+fn spatial_matrix_core(d: kb.dictionary.Dict, l: kb.layout.Layout, geom: TapGeometryState, use_geometry: bool) -> SpatialMatrix {
     let n = d.n_alpha
     let sn = n + 1
     let special = n
@@ -66,6 +76,9 @@ fn spatial_matrix(d: kb.dictionary.Dict, l: kb.layout.Layout) -> SpatialMatrix {
     let ws: Vec<f64> = []
     let hs: Vec<f64> = []
     let has: Vec<bool> = []
+    let gsx: Vec<f64> = []
+    let gsy: Vec<f64> = []
+    let ghas: Vec<bool> = []
     let j: u64 = 0
     while j < n {
         xs.push(0.0)
@@ -73,16 +86,31 @@ fn spatial_matrix(d: kb.dictionary.Dict, l: kb.layout.Layout) -> SpatialMatrix {
         ws.push(1.0)
         hs.push(1.0)
         has.push(false)
+        gsx.push(1.0)
+        gsy.push(1.0)
+        ghas.push(false)
         j += 1
     }
+    let geom_layout_ok = !geom.has_layout || geom.layout == l.id
     for key in l.keys {
         if key.kind is .Letter {
             let cp = kb.text.cp_index(key.label, 0)
             let idx = d.alpha_index(cp)
             if idx >= 0 {
                 let k = idx.to_u64()
-                xs[k] = key.x
-                ys[k] = key.y
+                let label = std.text.from_scalar(kb.text.lower_cp(cp))
+                let est = tap_key_estimate(geom, label)
+                let active = use_geometry && geom_layout_ok && est.active
+                if active {
+                    xs[k] = key.x + est.bias_x * key.width
+                    ys[k] = key.y + est.bias_y * key.height
+                    gsx[k] = est.scatter_x
+                    gsy[k] = est.scatter_y
+                    ghas[k] = true
+                } else {
+                    xs[k] = key.x
+                    ys[k] = key.y
+                }
                 ws[k] = key.width
                 hs[k] = key.height
                 has[k] = true
@@ -102,8 +130,30 @@ fn spatial_matrix(d: kb.dictionary.Dict, l: kb.layout.Layout) -> SpatialMatrix {
                 let h = (hs[a] + hs[b]) * 0.5
                 let dx = (xs[a] - xs[b]) / w
                 let dy = (ys[a] - ys[b]) / h
-                let d2 = dx * dx + dy * dy
-                let raw = (SPATIAL_ADJACENT_COST.to_f64() * d2).round().to_u64()
+                let mut_d2 = dx * dx + dy * dy
+                let mut_d2_eff = mut_d2
+                if ghas[a] || ghas[b] {
+                    let sfx = if ghas[a] && ghas[b] {
+                        (gsx[a] + gsx[b]) * 0.5
+                    } else if ghas[a] {
+                        gsx[a]
+                    } else if ghas[b] {
+                        gsx[b]
+                    } else {
+                        1.0
+                    }
+                    let sfy = if ghas[a] && ghas[b] {
+                        (gsy[a] + gsy[b]) * 0.5
+                    } else if ghas[a] {
+                        gsy[a]
+                    } else if ghas[b] {
+                        gsy[b]
+                    } else {
+                        1.0
+                    }
+                    mut_d2_eff = dx * dx * sfx + dy * dy * sfy
+                }
+                let raw = (SPATIAL_ADJACENT_COST.to_f64() * mut_d2_eff).round().to_u64()
                 let c = if raw > SPATIAL_NORMAL_COST { SPATIAL_NORMAL_COST } else { raw }
                 costs[bi] = c
                 if c > 0 && c < mut_min_sub {
@@ -220,7 +270,10 @@ fn spatial_distance(q: [u64], qlen: u64, c: [u64], clen: u64, mat: SpatialMatrix
 
 fn spatial_cache_matches(k: Keyboard) -> bool {
     match k.spatial_cache {
-        .Some(c) => c.lang == k.lang && c.mode == k.mode && c.phonetic == k.phonetic && c.variant == k.variant,
+        .Some(c) => c.lang == k.lang && c.mode == k.mode && c.phonetic == k.phonetic
+            && c.variant == k.variant
+            && c.geometry_enabled == k.tap_geometry_enabled
+            && (!k.tap_geometry_enabled || c.geometry_rev == k.tap_geometry.revision),
         .None => false,
     }
 }
@@ -230,18 +283,35 @@ fn ensure_spatial_cache(mut k: Keyboard) {
         return
     }
     let l = layout(k)
+    let adapted = k.tap_geometry_enabled && tap_geometry_matches_layout(k)
+        && tap_geometry_active_labels(k.tap_geometry) > 0
     let matrix = match k.lang {
-        .Ru => spatial_matrix(k.ru_dict, l),
-        .En => spatial_matrix(k.en_dict, l),
+        .Ru => if adapted {
+            spatial_matrix_geometry(k.ru_dict, l, k.tap_geometry)
+        } else {
+            spatial_matrix(k.ru_dict, l)
+        },
+        .En => if adapted {
+            spatial_matrix_geometry(k.en_dict, l, k.tap_geometry)
+        } else {
+            spatial_matrix(k.en_dict, l)
+        },
     }
+    let geom_rev = if k.tap_geometry_enabled { k.tap_geometry.revision } else { 0 }
     k.spatial_cache = .Some(SpatialCache {
         lang: k.lang,
         mode: k.mode,
         phonetic: k.phonetic,
         variant: k.variant.clone(),
+        geometry_enabled: k.tap_geometry_enabled,
+        geometry_rev: geom_rev,
         layout: l,
         matrix: matrix,
     })
+    if k.tap_geometry_enabled {
+        let summary = tap_geometry_summary(k.tap_geometry)
+        log_tap_geometry_cost_apply(mut k, adapted, summary)
+    }
 }
 
 fn cached_spatial_layout(mut k: Keyboard) -> kb.layout.Layout {
@@ -646,4 +716,20 @@ fn spatial_suggest_cached(mut k: Keyboard, word: str, max: u64, max_dist: u64, s
         .None => return [],
     }
     spatial_suggest_for(k, mat, word, max, max_dist, scan_limit)
+}
+
+/// Cached substitution cost between two letter labels for tests and bounded
+/// observability. Missing labels return the normal-substitution cost.
+pub fn spatial_cached_cost_for_labels(mut k: Keyboard, from_label: str, to_label: str) -> u64 {
+    ensure_spatial_cache(mut k)
+    let mat = match k.spatial_cache {
+        .Some(c) => c.matrix,
+        .None => return SPATIAL_NORMAL_COST,
+    }
+    let a = mat.lookup(kb.text.cp_index(from_label, 0))
+    let b = mat.lookup(kb.text.cp_index(to_label, 0))
+    if a == mat.special || b == mat.special {
+        return SPATIAL_NORMAL_COST
+    }
+    mat.costs[a * mat.n + b]
 }
