@@ -1,0 +1,224 @@
+namespace kb.keyboard
+
+// Deterministic tests for the clean-room shape/tap likelihood evaluator:
+// center scores, offset decay, bias correction, bounds, status handling and
+// repeatability. Pure functions only; no production path consumes the model.
+
+fn sl_close(actual: f64, expected: f64) -> bool {
+    actual > expected - 0.000000001 && actual < expected + 0.000000001
+}
+
+fn sl_center_taps(id: kb.layout.LayoutId, word: str) -> (Vec<f64>, Vec<f64>) {
+    let xs: Vec<f64> = []
+    let ys: Vec<f64> = []
+    for ch in word.chars() {
+        let label = std.text.from_scalar(kb.text.lower_cp(ch))
+        match kb.layout.letter_metrics(id, label) {
+            .Some(m) => {
+                xs.push(m.0)
+                ys.push(m.1)
+            }
+            .None => {
+                xs.push(0.0)
+                ys.push(0.0)
+            }
+        }
+    }
+    (xs, ys)
+}
+
+test "shape likelihood center offsets decay monotonically and combine axes" {
+    let p = fresh_shape_likelihood_params()
+    assert p.sigma_x == SHAPE_LIKELIHOOD_DEFAULT_SIGMA_X
+    assert p.sigma_y == SHAPE_LIKELIHOOD_DEFAULT_SIGMA_Y
+    let m = kb.layout.letter_metrics(.En, "a")
+    assert m is .Some(_)
+    match m {
+        .Some(v) => {
+            let xs0: [f64] = [v.0]
+            let ys0: [f64] = [v.1]
+            let center = shape_likelihood_eval(.En, "a", xs0, ys0, p)
+            assert center.status is .Ok && center.valid
+            assert center.matched == 1 && center.skipped == 0 && center.clamped == 0
+            assert center.sum_sq == 0.0 && center.mean_sq == 0.0
+            assert sl_close(center.log_likelihood, 0.0)
+            assert sl_close(center.likelihood, 1.0)
+            assert sl_close(center.per_tap_likelihood, 1.0)
+
+            let xs1: [f64] = [v.0 + v.2 * 0.21]
+            let one = shape_likelihood_eval(.En, "a", xs1, ys0, p)
+            let expect_log = (0.0 - 0.5) * (0.21 / p.sigma_x) * (0.21 / p.sigma_x)
+            assert sl_close(one.log_likelihood, expect_log)
+            assert sl_close(one.likelihood, std.f64.exp(expect_log))
+            assert sl_close(one.per_tap_likelihood, std.f64.exp(expect_log))
+
+            let xs_neg: [f64] = [v.0 - v.2 * 0.21]
+            let mirror = shape_likelihood_eval(.En, "a", xs_neg, ys0, p)
+            assert sl_close(mirror.log_likelihood, one.log_likelihood)
+            assert sl_close(mirror.sum_sq, one.sum_sq)
+
+            let xs_far: [f64] = [v.0 + v.2 * 0.42]
+            let far = shape_likelihood_eval(.En, "a", xs_far, ys0, p)
+            assert one.likelihood < center.likelihood
+            assert far.likelihood < one.likelihood
+
+            let xs_diag: [f64] = [v.0 + v.2 * 0.21]
+            let ys_diag: [f64] = [v.1 + v.3 * 0.33]
+            let diag = shape_likelihood_eval(.En, "a", xs_diag, ys_diag, p)
+            let expect_diag = (0.0 - 0.5) * ((0.21 / p.sigma_x) * (0.21 / p.sigma_x) + (0.33 / p.sigma_y) * (0.33 / p.sigma_y))
+            assert sl_close(diag.log_likelihood, expect_diag)
+            assert diag.likelihood < one.likelihood
+            assert sl_close(diag.sum_sq_x + diag.sum_sq_y, diag.sum_sq)
+        }
+        .None => assert(false),
+    }
+}
+
+test "shape likelihood bias removes stable offset and prefers the nearer key" {
+    let m_a = kb.layout.letter_metrics(.En, "a")
+    let m_s = kb.layout.letter_metrics(.En, "s")
+    assert m_a is .Some(_) && m_s is .Some(_)
+    match m_a {
+        .Some(a) => {
+            let biased = ShapeLikelihoodParams {
+                sigma_x: SHAPE_LIKELIHOOD_DEFAULT_SIGMA_X
+                sigma_y: SHAPE_LIKELIHOOD_DEFAULT_SIGMA_Y
+                bias_x: 0.3
+                bias_y: 0.0
+            }
+            let xs: [f64] = [a.0 + a.2 * 0.3]
+            let ys: [f64] = [a.1]
+            let corrected = shape_likelihood_eval(.En, "a", xs, ys, biased)
+            assert corrected.clamped == 0
+            assert sl_close(corrected.likelihood, 1.0)
+
+            let raw = shape_likelihood_eval_default(.En, "a", xs, ys)
+            assert raw.likelihood < corrected.likelihood
+
+            let xs_a: [f64] = [a.0]
+            let ys_a: [f64] = [a.1]
+            let near_a = shape_likelihood_eval_default(.En, "a", xs_a, ys_a)
+            let near_s = shape_likelihood_eval_default(.En, "s", xs_a, ys_a)
+            assert near_a.likelihood > near_s.likelihood
+            assert sl_close(near_a.likelihood, 1.0)
+        }
+        .None => assert(false),
+    }
+}
+
+test "shape likelihood sanitizes parameters and reports bounded geometry statuses" {
+    let defaults = shape_likelihood_sanitize_params(ShapeLikelihoodParams {
+        sigma_x: 0.0
+        sigma_y: 0.0 - 3.0
+        bias_x: 9.0
+        bias_y: 0.0 - 9.0
+    })
+    assert defaults.sigma_x == SHAPE_LIKELIHOOD_DEFAULT_SIGMA_X
+    assert defaults.sigma_y == SHAPE_LIKELIHOOD_DEFAULT_SIGMA_Y
+    assert defaults.bias_x == SHAPE_LIKELIHOOD_MAX_BIAS
+    assert defaults.bias_y == 0.0 - SHAPE_LIKELIHOOD_MAX_BIAS
+
+    let nan_params = shape_likelihood_sanitize_params(ShapeLikelihoodParams {
+        sigma_x: std.f64.NAN
+        sigma_y: 100.0
+        bias_x: std.f64.NAN
+        bias_y: 0.0
+    })
+    assert nan_params.sigma_x == SHAPE_LIKELIHOOD_DEFAULT_SIGMA_X
+    assert nan_params.sigma_y == SHAPE_LIKELIHOOD_MAX_SIGMA
+    assert nan_params.bias_x == 0.0 && nan_params.bias_y == 0.0
+    let tiny = shape_likelihood_sanitize_params(ShapeLikelihoodParams {
+        sigma_x: 0.0001
+        sigma_y: 0.0001
+        bias_x: 0.0
+        bias_y: 0.0
+    })
+    assert tiny.sigma_x == SHAPE_LIKELIHOOD_MIN_SIGMA && tiny.sigma_y == SHAPE_LIKELIHOOD_MIN_SIGMA
+
+    let empty: Vec<f64> = []
+    let e = shape_likelihood_eval_default(.En, "", empty.view_of(), empty.view_of())
+    assert !e.valid && e.status is .Empty
+    assert shape_likelihood_status_name(.Empty) == "empty"
+    assert shape_likelihood_status_name(.LengthMismatch) == "length_mismatch"
+    assert shape_likelihood_status_name(.TooLong) == "too_long"
+    assert shape_likelihood_status_name(.NoGeometry) == "no_geometry"
+    assert shape_likelihood_status_name(.Ok) == "ok"
+
+    let one_x: [f64] = [10.0]
+    let one_y: [f64] = [10.0]
+    let mismatch = shape_likelihood_eval_default(.En, "ab", one_x, one_y)
+    assert !mismatch.valid && mismatch.status is .LengthMismatch && mismatch.chars == 2
+    assert mismatch.likelihood == 0.0
+
+    let punct = shape_likelihood_eval_default(.En, "!!", one_x, one_y)
+    assert !punct.valid && punct.status is .NoGeometry && punct.skipped == 2
+
+    let mixed_x: [f64] = [0.0, 0.0]
+    let mixed_y: [f64] = [0.0, 0.0]
+    let mixed = shape_likelihood_eval_default(.En, "a!", mixed_x, mixed_y)
+    assert mixed.valid && mixed.status is .Ok
+    assert mixed.matched == 1 && mixed.skipped == 1
+    let centers = sl_center_taps(.Ru, "йцукен")
+    let ru = shape_likelihood_eval_default(.Ru, "йцукен", centers.0.view_of(), centers.1.view_of())
+    assert ru.valid && ru.status is .Ok && ru.matched == 6
+    assert sl_close(ru.likelihood, 1.0)
+
+    let long_word = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    let long_xs: Vec<f64> = []
+    let long_ys: Vec<f64> = []
+    let i: u64 = 0
+    while i < SHAPE_LIKELIHOOD_MAX_CHARS + 1 {
+        long_xs.push(0.0)
+        long_ys.push(0.0)
+        i += 1
+    }
+    let long = shape_likelihood_eval_default(.En, long_word, long_xs.view_of(), long_ys.view_of())
+    assert !long.valid && long.status is .TooLong
+    assert long.chars == SHAPE_LIKELIHOOD_MAX_CHARS + 1
+}
+
+test "shape likelihood clamps hostile coordinates stays finite and repeats exactly" {
+    let m = kb.layout.letter_metrics(.En, "a")
+    assert m is .Some(_)
+    match m {
+        .Some(v) => {
+            let huge_x: [f64] = [v.0 + v.2 * 10000.0]
+            let huge_y: [f64] = [v.1 + v.3 * 10000.0]
+            let clamped = shape_likelihood_eval_default(.En, "a", huge_x, huge_y)
+            assert clamped.valid && clamped.clamped == 2
+            assert clamped.log_likelihood == SHAPE_LIKELIHOOD_MIN_LOG_LIKELIHOOD
+            assert clamped.likelihood > 0.0 && clamped.likelihood < 0.000000001
+            assert clamped.per_tap_likelihood > 0.0
+            assert clamped.mean_sq < 1000.0
+
+            let nan_x: [f64] = [std.f64.NAN]
+            let center_y: [f64] = [v.1]
+            let nan_res = shape_likelihood_eval_default(.En, "a", nan_x, center_y)
+            assert nan_res.valid && nan_res.clamped == 1
+            assert nan_res.log_likelihood < 0.0 && nan_res.likelihood > 0.0
+
+            let twice_a = shape_likelihood_eval_default(.En, "a", huge_x, huge_y)
+            assert twice_a.status is .Ok && clamped.status is .Ok
+            assert twice_a.log_likelihood == clamped.log_likelihood
+            assert twice_a.likelihood == clamped.likelihood
+            assert twice_a.per_tap_likelihood == clamped.per_tap_likelihood
+            assert twice_a.clamped == clamped.clamped
+
+            let word = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            let long_xs: Vec<f64> = []
+            let long_ys: Vec<f64> = []
+            let j: u64 = 0
+            while j < SHAPE_LIKELIHOOD_MAX_CHARS {
+                long_xs.push(v.0 + v.2 * 10000.0)
+                long_ys.push(v.1 + v.3 * 10000.0)
+                j += 1
+            }
+            let worst = shape_likelihood_eval_default(.En, word, long_xs.view_of(), long_ys.view_of())
+            assert worst.valid && worst.matched == SHAPE_LIKELIHOOD_MAX_CHARS
+            assert worst.clamped == SHAPE_LIKELIHOOD_MAX_CHARS * 2
+            assert worst.log_likelihood == SHAPE_LIKELIHOOD_MIN_LOG_LIKELIHOOD
+            assert worst.likelihood > 0.0 && worst.likelihood == clamped.likelihood
+        }
+        .None => assert(false),
+    }
+}
