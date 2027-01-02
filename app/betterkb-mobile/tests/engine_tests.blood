@@ -70,6 +70,33 @@ test "ffi enter action commits without newline and enter newline inserts it" {
     bkb_close(h)
 }
 
+test "ffi set input for field resets transient layouts on new field" {
+    let h = bkb_open("fixtures/mini", "ru")
+    assert h != 0u64
+    assert bkb_set_mode(h, "symbols") == 1u64
+    let b0 = [0u8; 65536]
+    let n0 = bkb_state(h, mut b0)
+    let s0 = std.text.from_utf8_slice(b0[0..n0])?
+    assert s0.contains("\"mode\":\"symbols\"")
+    assert bkb_set_input_for_field(h, 1, 0, 0, 0) == 1u64
+    let b1 = [0u8; 65536]
+    let n1 = bkb_state(h, mut b1)
+    let s1 = std.text.from_utf8_slice(b1[0..n1])?
+    assert s1.contains("\"mode\":\"symbols\"")
+    assert bkb_set_input_for_field(h, 1, 0, 0, 1) == 1u64
+    let b2 = [0u8; 65536]
+    let n2 = bkb_state(h, mut b2)
+    let s2 = std.text.from_utf8_slice(b2[0..n2])?
+    assert s2.contains("\"mode\":\"letters\"")
+    assert bkb_set_mode(h, "numbers") == 1u64
+    assert bkb_set_input_for_field(h, 2, 0, 0, 1) == 1u64
+    let b3 = [0u8; 65536]
+    let n3 = bkb_state(h, mut b3)
+    let s3 = std.text.from_utf8_slice(b3[0..n3])?
+    assert s3.contains("\"mode\":\"numberpad\"")
+    bkb_close(h)
+}
+
 test "engine handle accepts offered context fix through export" {
     let h = bkb_open("fixtures/mini", "ru")
     assert h != 0u64

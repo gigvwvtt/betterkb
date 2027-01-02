@@ -94,6 +94,23 @@ public class EngineLifecycleTest {
     }
 
     @Test
+    public void newFieldResetsTransientLayoutMode() {
+        assertTrue(engine.setMode("symbols"));
+        assertEquals("symbols", mode());
+        assertTrue(engine.setInputForField(1, 0, 0, 0));
+        assertEquals("symbols", mode());
+        assertTrue(engine.setInputForField(1, 0, 0, 1));
+        assertEquals("letters", mode());
+        assertTrue(engine.setMode("numbers"));
+        assertTrue(engine.setInputForField(1, 0, 0, 0));
+        assertEquals("numbers", mode());
+        assertTrue(engine.setInputForField(1, 0, 0, 1));
+        assertEquals("letters", mode());
+        assertTrue(engine.setInputForField(2, 0, 0, 1));
+        assertEquals("numberpad", mode());
+    }
+
+    @Test
     public void lazyUserWordSurvivesTrimAndLanguageSwitch() {
         assertTrue(engine.setLanguage("en"));
         assertTrue(engine.addWord("zxqcustom"));
@@ -101,6 +118,14 @@ public class EngineLifecycleTest {
         assertTrue(engine.setLanguage("ru"));
         assertTrue(engine.setLanguage("en"));
         assertTrue(engine.exportState().contains("zxqcustom"));
+    }
+
+    private String mode() {
+        try {
+            return new JSONObject(engine.stateJson()).optString("mode");
+        } catch (Exception ex) {
+            throw new AssertionError("bad engine state JSON", ex);
+        }
     }
 
     private static void copyFile(File src, File dst) throws IOException {

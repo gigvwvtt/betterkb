@@ -8,7 +8,7 @@ outside the current open engine or Android app scope.
 
 | Area | Status | Where and notes |
 |---|---|---|
-| Layouts | implemented | `pkg/kb/layout/layout.blood`, `layout_builders.blood`. EN QWERTY (26 letters), RU ЙЦУКЕН (33 letters including `ё`), symbols, numbers, number pad and phonetic RU. Declared widths normalize per layout family (EN/symbols/numbers 1000, arranged RU 1200, number pad 500). Blood bounds and full-width tests cover key geometry. |
+| Layouts | implemented | `pkg/kb/layout/layout.blood`, `layout_builders.blood`. EN QWERTY (26 letters), RU ЙЦУКЕН (33 letters including `ё`), symbols, numbers, number pad and phonetic RU. Declared widths normalize per layout family (EN/symbols/numbers 1000, arranged RU 1200, number pad 500). Blood bounds and full-width tests cover key geometry. New-field input resets transient symbols/numbers modes to letters while same-field re-show keeps the user's mode (`set_input_for_field`). |
 | RU arrangement | implemented | `arrange_ru` places shift and delete in the corners and reserves 14%/11% slots around space, including the magic comma key. Tests check ordering and overlap. |
 | Hit testing | implemented | `Layout.nearest`, `Key.distance2`. |
 | Tap typing | implemented | `kb.keyboard.tap_key`, `effective_shift`. Letters, digits, symbols, punctuation, shift/caps cycle, numbers mode and sentence-start capitalization. Double-tap caps is not timed. |

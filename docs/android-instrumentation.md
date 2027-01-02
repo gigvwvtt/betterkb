@@ -45,3 +45,8 @@ adb shell am instrument -w \
 the expected behavior for a quick second finger touching and leaving while the
 first finger stays on a letter. It fails on builds where that pattern toggles
 symbols mode and passes once the two-finger false-positive fix is present.
+
+`EngineLifecycleTest.newFieldResetsTransientLayoutMode` exercises the native
+JNI field-input boundary: `newField=1` resets symbols/numbers layouts to
+letters, `newField=0` keeps the current layout on the same field, and numeric
+fields still select the number pad.

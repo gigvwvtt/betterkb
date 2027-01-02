@@ -186,9 +186,15 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
   при повторном `setInputView` на MIUI/Android. `KeyboardView` хранит
   поколение привязки движка, поэтому поздний `EngineHolder.whenReady` после
   `release()` не привязывается к view; `notifyProfileChanged()` склеивает
-  несколько main-thread release/start в один запуск. События:
-  `betterkb.session: ime.input_view ...` и `ime.profile_reload ...`, метрики
-  `ime.input_view.*`/`ime.profile_reload*`, подробности в
+  несколько main-thread release/start в один запуск. `InputFieldSession`
+  отличает новое поле по `onStartInput(restarting=false)` от повторного
+  показа и перезапуска того же поля; новое поле передаёт `new_field=true` в
+  `KeyboardView.setInput`/`Engine.setInput`, и `kb.keyboard.set_input_for_field`
+  сбрасывает временную раскладку символов/цифр на буквы (для числового класса
+  оставляет number pad), тогда как текущее поле сохраняет выбранный режим.
+  События: `betterkb.session: ime.input_view ...`, `ime.profile_reload ...`,
+  `ime.start_input ... new_field=... mode_before=...`, метрики
+  `ime.input_view.*`/`ime.profile_reload*`/`ime.start_input.*`, подробности в
   [logging.md](logging.md).
 - **`SettingsActivity.java`** — тонкий хост-адаптер `SettingsHost`: жизненный
   цикл Activity, асинхронная загрузка/перепривязка движка, навигация и
@@ -242,7 +248,7 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
   (hold-and-slide меню), `EmojiCatalog`.
 - **`input/`** — `FlickGesture`, `TwoFingerGesture`, `TwoFingerTracker`,
   `PunctuationCycle`, `Accents`, `HoldOptions`, `SwipeTrace`,
-  `ImeTextMirror`, `ClipboardWatcher`.
+  `ImeTextMirror`, `InputFieldSession`, `ClipboardWatcher`.
 - **`theme/`** — `ThemeRoles` (семейства стилей, метрики, цвета, контраст).
 - **`settings/`** — общие модели и настройки (`QuickActionsPrefs`,
   `HapticSettings`, `LicenseCatalog`, `TuningSettings`, `TuningCatalog`,

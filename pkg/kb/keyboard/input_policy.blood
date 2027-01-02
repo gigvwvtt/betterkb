@@ -53,9 +53,25 @@ pub fn effective_shift(k: Keyboard) -> kb.settings.ShiftState {
     k.shift
 }
 
-/// Case mode with Android InputConnection.getCursorCapsMode support
-/// and password-field swipe protection.
+/// Update input policy when the input view is shown for the same field or a
+/// restart of the current connection. Keeps a user-selected symbols/numbers
+/// layout mode.
 pub fn set_input(mut k: Keyboard, input_type: u32, caps_mode: u32, ime_options: u32) {
+    apply_input(mut k, input_type, caps_mode, ime_options, false)
+}
+
+/// Update input policy for an IME start. `new_field` is true when Android
+/// started a new input connection/editor. A new field returns transient
+/// symbols/numbers layouts from the previous field to letters (or the number
+/// pad for numeric classes), while same-field restarts keep the chosen mode.
+pub fn set_input_for_field(mut k: Keyboard, input_type: u32, caps_mode: u32,
+                           ime_options: u32, new_field: bool) {
+    apply_input(mut k, input_type, caps_mode, ime_options, new_field)
+}
+
+fn apply_input(mut k: Keyboard, input_type: u32, caps_mode: u32, ime_options: u32,
+               new_field: bool) {
+    let mode_before = k.mode
     let cls = input_type & INPUT_CLASS_MASK
     let variation = input_type & INPUT_VARIATION_MASK
     let no_suggest = (input_type & INPUT_FLAG_NO_SUGGEST) != 0
@@ -80,18 +96,30 @@ pub fn set_input(mut k: Keyboard, input_type: u32, caps_mode: u32, ime_options: 
         history_clear(mut k)
         clear_word_taps(mut k)
     }
-    if cls == INPUT_CLASS_NUMBER {
+    if new_field {
+        if cls == INPUT_CLASS_NUMBER {
+            if k.mode != .NumberPad {
+                set_mode(mut k, .NumberPad)
+            }
+        } else if k.mode != .Letters {
+            set_mode(mut k, .Letters)
+        }
+    } else if cls == INPUT_CLASS_NUMBER {
         if k.mode != .NumberPad {
             set_mode(mut k, .NumberPad)
         }
     } else if cls == INPUT_CLASS_TEXT && k.mode == .NumberPad {
         set_mode(mut k, .Letters)
     }
+    let mode_reset = new_field && k.mode != mode_before
     if kb.logging.Log.wants(k.log, .Info) {
         log_event(mut k, .Info, "state", "input.change", [
             kb.logging.uint("input_type", input_type.to_u64()),
             kb.logging.uint("caps_mode", caps_mode.to_u64()),
             kb.logging.uint("ime_options", ime_options.to_u64()),
+            kb.logging.flag("new_field", new_field),
+            kb.logging.flag("mode_reset", mode_reset),
+            kb.logging.text("mode_before", mode_name(mode_before)),
             kb.logging.text("mode", mode_name(k.mode)),
             kb.logging.flag("allows_words", k.allows_words),
             kb.logging.flag("allows_learning", k.allows_learning),

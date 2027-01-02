@@ -328,6 +328,11 @@ public final class NativeEngine {
         return nativeSetInput(handle, inputType, capsMode, imeOptions) != 0;
     }
 
+    public synchronized boolean setInputForField(int inputType, int capsMode, int imeOptions,
+                                                 int newField) {
+        return nativeSetInputForField(handle, inputType, capsMode, imeOptions, newField) != 0;
+    }
+
     public synchronized boolean setSetting(String key, boolean on) {
         return nativeSetSetting(handle, bytes(key), on ? 1 : 0) != 0;
     }
@@ -523,6 +528,9 @@ public final class NativeEngine {
     private static native int nativeSetVariant(long handle, byte[] variant);
 
     private static native int nativeSetInput(long handle, int inputType, int capsMode, int imeOptions);
+
+    private static native int nativeSetInputForField(long handle, int inputType, int capsMode,
+                                                     int imeOptions, int newField);
 
     private static native int nativeSetSetting(long handle, byte[] key, int on);
 
