@@ -372,6 +372,51 @@ runner'е.
 
 `dict_total_bytes`, `dict_pack_bytes` и `dict_mapped_bytes=0` не изменились. RU `heap_allocs` уменьшился на 25 за счёт предварительного резерва YO-таблицы, `heap_bytes` на 139,552 B. Предыдущий run [53201217616](https://github.com/gigvwvtt/betterkb/actions/runs/53201217616) на том же коде показал -11.1% RU и -9.4% EN; абсолютные миллисекунды на общем runner меняются между запусками, направление и неизменность памяти совпадают.
 
+## BKD2 compressed columns (engine bench)
+
+Замер `Bench` run [53246117717](https://github.com/gigvwvtt/betterkb/actions/runs/53246117717) на ветке `feat/bkd2-compression` (head `5839db3`) с `suite=engine`, `repeats=7`, `warmup=1`, `compare_ref=dev` в одном job. Публичные RU/EN паки пересобраны через `Dictionary pack data` run [53244158313](https://github.com/gigvwvtt/betterkb/actions/runs/53244158313) (head `3f3414c`): RU 13,023,925 B, EN 7,362,232 B; в заголовках `version=2`, `IDS_DELTA` и `CODES_6BIT` включены (`flags=31` RU, `flags=29` EN). Отрицательная дельта это ускорение или уменьшение памяти.
+
+`trend.json` имеет `status=regression` и 2 срабатывания порога +50%: `engine.swipe_mama` +78.8% и `engine.swipe_papa` +99.7%. Baseline `dev` не читает BKD2 и на staged BKD2-данных падает в текстовый fallback (`dict_pack_bytes=0`, `dict_pack_version` отсутствует), поэтому это сравнение BKD2-пака с in-heap текстовым словарём, а не с BKD1-паком. Короткие свайпы (4 буквы) сканируют много кандидатов, и декодирование 6-bit `CODES` плюс compressed-id блоков на кандидата дороже прямого чтения текстовых массивов; длинные свайпы и остальные сценарии в порог укладываются.
+
+| Сценарий | dev median | ветка median | delta |
+|---|---:|---:|---:|
+| `engine.dictionary_load_ru` | 62.329 ms | 20.572 ms | -67.0% |
+| `engine.dictionary_load_en` | 31.410 ms | 10.848 ms | -65.5% |
+| `engine.dictionary_prefix_ru` | 0.00881 ms | 0.00937 ms | +6.4% |
+| `engine.dictionary_fuzzy_candidate` | 0.04518 ms | 0.05056 ms | +11.9% |
+| `engine.dictionary_fuzzy_10k` | 0.03438 ms | 0.03853 ms | +12.1% |
+| `engine.dictionary_fuzzy_50k` | 0.21199 ms | 0.17392 ms | -18.0% |
+| `engine.dictionary_fuzzy_full` | 1.75035 ms | 0.84262 ms | -51.9% |
+| `engine.autocorrect_veerom` | 0.51727 ms | 0.52772 ms | +2.0% |
+| `engine.autocorrect_deep_scan` | 1.27759 ms | 1.18708 ms | -7.1% |
+| `engine.swipe_rabota` | 2.46249 ms | 2.89619 ms | +17.6% |
+| `engine.swipe_privet` | 1.46378 ms | 2.10525 ms | +43.8% |
+| `engine.swipe_mama` | 0.51999 ms | 0.92964 ms | +78.8% |
+| `engine.swipe_papa` | 0.41298 ms | 0.82455 ms | +99.7% |
+| `engine.swipe_match_rabota` | 2.43046 ms | 2.87904 ms | +18.5% |
+| `engine.tap_typing_deferred_candidates` | 0.09738 ms | 0.09999 ms | +2.7% |
+| `engine.tap_typing_eager_candidates` | 0.13442 ms | 0.13171 ms | -2.0% |
+| `engine.next_word_prediction` | 9.58562 ms | 5.94011 ms | -38.0% |
+| `engine.engine_load_next_word` | 133.786 ms | 80.189 ms | -40.1% |
+| `engine.cli_autocorrect_veerom` | 124.331 ms | 73.511 ms | -40.9% |
+| `engine.cli_layout_ru` | 123.564 ms | 72.711 ms | -41.2% |
+
+Память из того же `engine.json` (медианы, байты; baseline `dev` читает текстовый fallback, поэтому `dict_pack_bytes=0`):
+
+| Метрика | RU dev | RU ветка | EN dev | EN ветка |
+|---|---:|---:|---:|---:|
+| `dict_total_bytes` | 19,111,197 | 13,273,742 | 11,930,260 | 7,377,738 |
+| `dict_pack_bytes` | 0 | 13,023,925 | 0 | 7,362,232 |
+| `dict_pack_ids_bytes` | нет поля | 1,319,250 | нет поля | 748,555 |
+| `dict_pack_codes_bytes` | нет поля | 1,472,735 | нет поля | 808,505 |
+| `dict_pack_version` | нет поля | 2 | нет поля | 2 |
+| `dict_mapped_bytes` | 0 | 0 | 0 | 0 |
+| process `heap_bytes` | 37,235,820 | 13,294,622 | 21,262,361 | 7,380,897 |
+| `heap_allocs` | 2860 | 821 | 63 | 32 |
+| process `rss_bytes` | 66,088,960 | 51,245,056 | 57,651,200 | 45,584,384 |
+
+RU ids-секции: 3,512,192 B в BKD1 -> 1,319,250 B в BKD2; codes: 1,963,641 -> 1,472,735. EN ids: 2,013,984 -> 748,555; codes: 1,078,001 -> 808,505. Против раннего BKD1 `dict_total_bytes` (15,957,590 RU, 8,912,663 EN) BKD2 уменьшил словарь на 2,683,848 B RU (-16.8%) и 1,534,925 B EN (-17.2%); `dict_mapped_bytes=0` потому что буфер всё ещё owned heap, CRC и валидация читают его in-place.
+
 ## Исторические заметки
 
 Ранее в этом файле хранились таблицы замеров с конкретных машин и запусков
