@@ -530,7 +530,7 @@ pub fn build_ext_typo_report(fixture: ExtTypoFixture, results: Vec<ExtTypoResult
     }
     ExtTypoReport {
         fixture: fixture.clone(),
-        results: results,
+        results: results.clone(),
         groups: groups,
     }
 }
