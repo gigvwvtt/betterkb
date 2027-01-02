@@ -892,10 +892,26 @@ fn ext_coverage_add(mut row: ExtCoverageCount, s: ExtCoverageSample) {
     }
 }
 
+fn ext_coverage_row_for(lang: str, group: str, samples: [ExtCoverageSample]) -> ExtCoverageCount {
+    let row = ext_coverage_zero(lang, group)
+    for s in samples {
+        if s.lang != lang {
+            continue
+        }
+        let kind_label = "kind:${s.kind}"
+        if group != "all" && group != kind_label {
+            continue
+        }
+        ext_coverage_add(mut row, s)
+    }
+    row
+}
+
 fn ext_build_coverage(samples: Vec<ExtCoverageSample>) -> Vec<ExtCoverageCount> {
     let keys: Set<str> = Set.new()
     let labels: Vec<str> = []
-    for s in samples.clone() {
+    let sample_view: [ExtCoverageSample] = samples.view_of()
+    for s in sample_view {
         let all_key = "${s.lang}\tall"
         if !keys.contains(all_key.clone()) {
             let _ = keys.insert(all_key.clone())
@@ -917,18 +933,7 @@ fn ext_build_coverage(samples: Vec<ExtCoverageSample>) -> Vec<ExtCoverageCount> 
         }
         let lang = parts[0].clone()
         let group = parts[1].clone()
-        let row = ext_coverage_zero(lang.clone(), group.clone())
-        for s in samples.clone() {
-            if s.lang != lang {
-                continue
-            }
-            let kind_label = "kind:${s.kind}"
-            if group != "all" && group != kind_label {
-                continue
-            }
-            ext_coverage_add(mut row, s.clone())
-        }
-        rows.push(row)
+        rows.push(ext_coverage_row_for(lang, group, samples.view_of()))
     }
     rows
 }
