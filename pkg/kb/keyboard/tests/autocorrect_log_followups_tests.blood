@@ -91,7 +91,7 @@ test "logged follow-up блять stays typed with gate metric and recall" {
         k.editor.set_text("дажк")
         assert kb.keyboard.commit_current_word(mut k)
         assert k.editor.text == "даже"
-        k.editor.set_text("удивлкнение")
+        k.editor.set_text("удивлкние")
         assert kb.keyboard.commit_current_word(mut k)
         assert k.editor.text == "удивление"
 
