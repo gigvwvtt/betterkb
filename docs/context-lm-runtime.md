@@ -490,13 +490,18 @@ Event counts are also recorded automatically as `context_lm.q6.load`,
   5.13289 -> 5.08310 ms (-1.0%), heap allocation count 1045.8 -> 1045.8
   (unchanged) and heap bytes 16,119,782.6 -> 16,123,238.6. The latency delta is
   small and should be read as report-only measurement, not a large-speedup
-  claim; the allocation count did not increase. Earlier v2/v1 history is in
+  claim; the allocation count did not increase. Follow-up PR #145 run
+  `53261112766` (same options, `compare_ref=dev`) measured `q6_score_merge`
+  median 6.40873 -> 6.57228 ms (+2.6%, report-only), p95 6.59831 -> 6.72546 ms
+  and heap allocation count 1045.8 -> 873.8 (-16.4%) with heap bytes
+  13,930,296.6 -> 13,909,768.6; earlier PR #145 run `53260539343` measured
+  +0.3% median and -2.4% p95. Earlier v2/v1 history is in
   [memory-architecture.md](memory-architecture.md). Score/suggestion parity is
   asserted against the full decoder for synthetic v1/v2/v3 models and the
   committed RU/EN models, including allocation-free raw scoring and prepared
   scoring (`@budget(max_heap_allocs: 0)`), prepared-context parity, and
   source-backed memory budgets; the public merge refresh also has a Blood
-  allocation budget guard.
+  allocation budget guard (`@budget(max_heap_allocs: 900)`, down from 1046).
 
 ## Deferred work
 
