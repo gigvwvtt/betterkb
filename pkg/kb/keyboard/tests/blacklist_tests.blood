@@ -222,7 +222,7 @@ test "blocking clears ngram evidence pending writes and survives reload and unbl
         assert kb.nextword.ngram_count_phrase(k.ngrams, "ru", "я вечером") == 1
         assert kb.nextword.ngram_count_phrase(k.ngrams, "ru", "я слово") == 1
         let ctx: Vec<str> = []
-        ctx.push("я".clone())
+        ctx.push("я")
         let _ = kb.nextword.stage_evidence(mut k.ngram_pending, "ru", ctx.view_of(), "вечером")
         let _ = kb.nextword.stage_evidence(mut k.ngram_pending, "ru", ctx.view_of(), "слово")
         assert kb.nextword.pending_len(k.ngram_pending) == 2
@@ -255,9 +255,8 @@ test "blocking clears ngram evidence pending writes and survives reload and unbl
         assert kb.nextword.ngram_count_phrase(k2.ngrams, "ru", "я слово") == 2
         assert kb.keyboard.unblock_word(mut k2, "вечером")
         assert kb.nextword.ngram_count_phrase(k2.ngrams, "ru", "я вечером") == 0
-        let sugg = kb.nextword.suggest(k2.ngrams, "ru", ["я"], 3)
-        assert !bl_has(sugg.clone(), "вечером")
-        assert bl_has(sugg, "слово")
+        assert !bl_has(kb.nextword.suggest(k2.ngrams, "ru", ["я"], 3), "вечером")
+        assert bl_has(kb.nextword.suggest(k2.ngrams, "ru", ["я"], 3), "слово")
         k2.editor.set_text("я ")
         kb.keyboard.refresh_candidates(mut k2)
         assert !bl_has(k2.candidates, "вечером")

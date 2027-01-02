@@ -169,9 +169,9 @@ pub fn forget_blocked_nextword_evidence(mut k: Keyboard, gate: str) -> (u64, u64
     let mut_denoms: u64 = 0
     let mut_pending: u64 = 0
     for w in k.blocked.words_sorted() {
-        kb.nextword.Learned.forget(mut k.ru_next.learned, w.clone())
-        kb.nextword.Learned.forget(mut k.en_next.learned, w.clone())
-        let removed = kb.nextword.forget_word_all(mut k.ngrams, w.clone())
+        kb.nextword.Learned.forget(mut k.ru_next.learned, w)
+        kb.nextword.Learned.forget(mut k.en_next.learned, w)
+        let removed = kb.nextword.forget_word_all(mut k.ngrams, w)
         mut_entries += removed.0
         mut_denoms += removed.1
         mut_pending += kb.nextword.forget_pending_word(mut k.ngram_pending, w)
