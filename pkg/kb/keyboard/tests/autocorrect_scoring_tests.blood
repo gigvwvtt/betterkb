@@ -150,6 +150,10 @@ test "unified scoring variants expose expected parameter modes" {
     assert unified_variant_valid("ctxaux_s020")
     assert unified_variant_valid("ctxcombo_s020")
     assert unified_variant_valid("ctxcombo_s040")
+    assert unified_variant_valid("combo_raw035_ev2")
+    assert unified_variant_valid("combo_raw035_clip_ev2")
+    assert unified_variant_valid("combo_raw035_aux_pos08_ev2")
+    assert unified_variant_valid("combo_raw035_clip_pos08_ev2")
     assert !unified_variant_valid("nope")
     let base = unified_params_for_variant("base")
     assert base.context_mode == .RawLogProb
@@ -219,6 +223,34 @@ test "unified scoring variants expose expected parameter modes" {
     let combo_s040 = unified_params_for_variant("ctxcombo_s040")
     assert combo.ctx_aux_neutral && combo.ctx_neg_floor == UNIFIED_ITER4_CTX_NEG_FLOOR_STRONG
     assert combo_s040.ctx_aux_neutral && combo_s040.spatial_weight == UNIFIED_ITER4_SPATIAL_WEIGHT
+    let combo_ev2 = unified_params_for_variant("combo_raw035_ev2")
+    assert combo_ev2.context_mode == .RawLogProb
+    assert combo_ev2.spatial_weight == UNIFIED_ITER3_SPATIAL_WEIGHT_035
+    assert combo_ev2.short_oov_keep_len == 2u64
+    assert combo_ev2.ctx_neg_floor == 0.0 && !combo_ev2.ctx_aux_neutral
+    assert combo_ev2.ctx_pos_threshold_relief == 0.0
+    let combo_clip = unified_params_for_variant("combo_raw035_clip_ev2")
+    assert combo_clip.spatial_weight == UNIFIED_ITER3_SPATIAL_WEIGHT_035
+    assert combo_clip.ctx_neg_floor == UNIFIED_ITER4_CTX_NEG_FLOOR_MILD
+    assert combo_clip.short_oov_keep_len == 2u64
+    let combo_aux = unified_params_for_variant("combo_raw035_aux_pos08_ev2")
+    assert combo_aux.ctx_aux_neutral && combo_aux.ctx_neg_floor == 0.0
+    assert combo_aux.ctx_pos_threshold_relief == UNIFIED_ITER6_CTX_POS_THRESHOLD_RELIEF
+    assert combo_aux.short_oov_keep_len == 2u64
+    let combo_clip_pos = unified_params_for_variant("combo_raw035_clip_pos08_ev2")
+    assert combo_clip_pos.ctx_neg_floor == UNIFIED_ITER4_CTX_NEG_FLOOR_MILD
+    assert !combo_clip_pos.ctx_aux_neutral
+    assert combo_clip_pos.ctx_pos_threshold_relief == UNIFIED_ITER6_CTX_POS_THRESHOLD_RELIEF
+    assert combo_clip_pos.short_oov_keep_len == 2u64
+    assert def.ctx_pos_threshold_relief == 0.0 && s035.ctx_pos_threshold_relief == 0.0
+    assert unified_context_threshold(def, 0.28, true, 0.2) == 0.28
+    assert unified_context_threshold(combo_clip_pos, 0.28, true, 0.0) == 0.28
+    assert unified_context_threshold(combo_clip_pos, 0.28, true, -0.2) == 0.28
+    assert unified_context_threshold(combo_clip_pos, 0.28, false, 0.2) == 0.28
+    let relieved = unified_context_threshold(combo_clip_pos, 0.28, true, 0.2)
+    assert relieved == 0.28 - UNIFIED_ITER6_CTX_POS_THRESHOLD_RELIEF
+    assert unified_context_threshold(combo_clip_pos, 0.10, true, 0.2) == 0.10 - UNIFIED_ITER6_CTX_POS_THRESHOLD_RELIEF
+    assert unified_context_threshold(combo_clip_pos, 0.08, true, 0.2) == 0.05
     assert unified_context_mode_name(.RawLogProb) == "raw_logp"
     assert unified_context_mode_name(.Lift) == "lift"
     assert unified_spatial_mode_name(.Normalized) == "normalized"
@@ -527,6 +559,7 @@ test "unified mode corrects fixture typos keeps protected words and logs scoring
         assert log.contains("cand_ctx_term=")
         assert log.contains("cand_ctx_known=")
         assert log.contains("cand_ctx_floor=")
+        assert log.contains("ctx_pos_relief=")
         assert log.contains("variant_mode=\"lift\"")
         assert log.contains("spatial_mode=\"normalized\"")
         assert log.contains("ctx_weight=")

@@ -214,13 +214,17 @@ enabled, structured events flow through `kb.logging`:
   `context_terms`, `typed`, `cand`, `typed_ctx_logp`, `cand_ctx_logp`,
   `typed_ctx_prob`, `cand_ctx_prob`, `typed_ctx_lift`, `cand_ctx_lift`,
   `typed_ctx_term`, `cand_ctx_term`, `typed_ctx_known`, `cand_ctx_known`,
-  `typed_ctx_floor`, `cand_ctx_floor`, `ctx_gated`, `spatial`, `word_prior`,
-  `class_prior`, `personal`, `typed_no_error_score`, `candidate_score`,
-  `margin`, `threshold`, `rival_margin`, `correction_class`, `edits`,
-  `typed_class`, `cand_type`, `accepted` and `gate`. `ctx_gated=true` means an
-  iteration 4 report-only context gate changed `cand_ctx_term` (negative clamp
-  or auxiliary-channel neutralization to the typed no-error term); default
-  variants log `ctx_gated=false`. The
+  `typed_ctx_floor`, `cand_ctx_floor`, `ctx_gated`, `ctx_pos_relief`, `spatial`,
+  `word_prior`, `class_prior`, `personal`, `typed_no_error_score`,
+  `candidate_score`, `margin`, `threshold`, `rival_margin`,
+  `correction_class`, `edits`, `typed_class`, `cand_type`, `accepted` and
+  `gate`. `ctx_gated=true` means an iteration 4 report-only context gate changed
+  `cand_ctx_term` (negative clamp or auxiliary-channel neutralization to the
+  typed no-error term); default variants log `ctx_gated=false`.
+  `ctx_pos_relief=true` means an iteration 6 combo applied its report-only
+  acceptance-threshold relief because context was active and the candidate
+  context term exceeded the typed no-error term; variants without that relief
+  log `ctx_pos_relief=false`. The
   per-word `src=autocorrect ev=scoring_decision` summary repeats the fields
   for the selected or top candidate plus `source`, `runner`, `runner_score`,
   `has_runner`, `accepted=true|false` and the selected/kept `gate` reason

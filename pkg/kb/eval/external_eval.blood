@@ -3999,6 +3999,7 @@ pub fn ext_scoring_variant_params_line(mode: str, variant: str) -> str {
     out.push(" threshold_known=${kb.log_analysis.fmt_fixed(p.threshold_known, 4)}")
     out.push(" ctx_neg_floor=${kb.log_analysis.fmt_fixed(p.ctx_neg_floor, 4)}")
     out.push(" ctx_aux_neutral=${if p.ctx_aux_neutral { "true" } else { "false" }}")
+    out.push(" ctx_pos_threshold_relief=${kb.log_analysis.fmt_fixed(p.ctx_pos_threshold_relief, 4)}")
     out.push(" short_oov_keep_len=${p.short_oov_keep_len}")
     out.push(" noctx_cost_min=${p.noctx_cost_min}")
     out.push(" noctx_len_max=${p.noctx_len_max}\n")
