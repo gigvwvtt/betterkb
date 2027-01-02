@@ -21,6 +21,8 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.activity.OnBackPressedCallback;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.widget.NestedScrollView;
@@ -111,6 +113,7 @@ public class SettingsActivity extends AppCompatActivity implements SettingsHost 
     private boolean firstResume = true;
     private boolean profileSwitching;
     private boolean externalAppearanceEntry;
+    private ActivityResultLauncher<String[]> privatePackPicker;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -130,6 +133,12 @@ public class SettingsActivity extends AppCompatActivity implements SettingsHost 
         EdgeToEdge.applyWithIme(this, root);
         deps = new SettingsDependencies(prefs, engineGateway, imeGateway, audioGateway,
                 shareGateway, telemetry, themeController);
+        privatePackPicker = registerForActivityResult(
+                new ActivityResultContracts.OpenDocument(), uri -> {
+                    if (dictionary == null) return;
+                    if (uri == null) dictionary.onPrivatePackCancelled();
+                    else dictionary.onPrivatePackPicked(uri);
+                });
         createFeatures(palette, ui);
         renderer = new SettingsRenderer(this, navigator, engineGateway, themeController,
                 telemetry, features, providers, root, palette, ui);
@@ -476,5 +485,18 @@ public class SettingsActivity extends AppCompatActivity implements SettingsHost 
     @Override
     public void syncStoredTheme() {
         themeController.syncStoredTheme();
+    }
+
+    @Override
+    public boolean pickPrivatePackFile() {
+        if (privatePackPicker == null) return false;
+        try {
+            privatePackPicker.launch(new String[]{
+                    "text/*", "application/zip", "application/x-zip-compressed",
+                    "application/octet-stream"});
+            return true;
+        } catch (RuntimeException ex) {
+            return false;
+        }
     }
 }

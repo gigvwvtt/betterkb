@@ -34,6 +34,7 @@ pub struct LoadTimings {
     pub q6_us: u64
     pub switch_us: u64
     pub dict_gate: str
+    pub dict_source: str
     pub pack_status: str
     pub dict_pack_bytes: u64
     pub dict_words: u64
@@ -68,6 +69,26 @@ priv fn pick_data_file(data_dir: str, public_name: str, fallback_name: str) -> s
         return public_path
     }
     std.path.join(data_dir, fallback_name)
+}
+
+/// Pick a frequency dictionary file. A user-provided local override
+/// (`<lang>_frequency.user.txt` in the same data directory) wins over the
+/// bundled public file; removing the override automatically restores the
+/// public dictionary. The active language only: overrides are per language.
+priv fn pick_dict_file(data_dir: str, public_name: str, fallback_name: str, user_name: str) -> str needs { std.sys.Fs } {
+    let user_path = std.path.join(data_dir, user_name)
+    if file_exists(user_path) {
+        return user_path
+    }
+    pick_data_file(data_dir, public_name, fallback_name)
+}
+
+priv fn dict_source_name(path: str) -> str {
+    if path.ends_with(".user.txt") {
+        "user"
+    } else {
+        "public"
+    }
 }
 
 priv fn read_optional(path: str) -> Option<str> needs { std.sys.Fs } {
@@ -127,9 +148,12 @@ priv fn load_impl_timed(data_dir: str, settings: kb.settings.Settings, lazy_load
     let lang = kb.lang.parse_code(settings.language) ?? .Ru
     let load_ru_dict = !lazy_load || lang == .Ru
     let load_en_dict = !lazy_load || lang == .En
-    let ru_dict_path = pick_data_file(data_dir, "ru_frequency.txt", "ru_swipe_frequency.txt")
-    let en_dict_path = pick_data_file(data_dir, "en_frequency.txt", "en_50k.txt")
+    let ru_dict_path = pick_dict_file(data_dir, "ru_frequency.txt", "ru_swipe_frequency.txt", "ru_frequency.user.txt")
+    let en_dict_path = pick_dict_file(data_dir, "en_frequency.txt", "en_50k.txt", "en_frequency.user.txt")
+    let ru_dict_source = dict_source_name(ru_dict_path.clone())
+    let en_dict_source = dict_source_name(en_dict_path.clone())
     let dict_gate = "missing"
+    let dict_source = "public"
     let pack_status = "missing"
     let dict_pack_bytes = 0u64
     let dict_words = 0u64
@@ -138,6 +162,7 @@ priv fn load_impl_timed(data_dir: str, settings: kb.settings.Settings, lazy_load
         let w = sd.dict.entries_len()
         if lang == .Ru {
             dict_gate = sd.gate.clone()
+            dict_source = ru_dict_source.clone()
             pack_status = sd.status.clone()
             dict_pack_bytes = sd.bytes
             dict_words = w
@@ -151,6 +176,7 @@ priv fn load_impl_timed(data_dir: str, settings: kb.settings.Settings, lazy_load
         let w = sd.dict.entries_len()
         if lang == .En {
             dict_gate = sd.gate.clone()
+            dict_source = en_dict_source.clone()
             pack_status = sd.status.clone()
             dict_pack_bytes = sd.bytes
             dict_words = w
@@ -300,6 +326,7 @@ priv fn load_impl_timed(data_dir: str, settings: kb.settings.Settings, lazy_load
         q6_us: if lazy_load { 0u64 } else { (t_end - q6_start) / 1000u64 },
         switch_us: 0u64,
         dict_gate: dict_gate,
+        dict_source: dict_source,
         pack_status: pack_status,
         dict_pack_bytes: dict_pack_bytes,
         dict_words: dict_words,
@@ -406,10 +433,12 @@ priv fn log_dict_pack(mut k: Keyboard, lang: kb.lang.Lang, path: str, outcome: D
         return
     }
     let pack_path = kb.dictionary.companion_pack_path(path)
+    let source = dict_source_name(path.clone())
     if outcome.pack_status == "loaded" {
         log_event(mut k, .Debug, "dictionary", "dict.pack.load", [
             kb.logging.text("lang", lang.code()),
             kb.logging.text("path", pack_path),
+            kb.logging.text("source", source),
             kb.logging.text("gate", "pack"),
             kb.logging.text("result", "loaded"),
             kb.logging.uint("version", outcome.pack_version),
@@ -431,6 +460,7 @@ priv fn log_dict_pack(mut k: Keyboard, lang: kb.lang.Lang, path: str, outcome: D
         log_event(mut k, .Debug, "dictionary", "dict.pack.fallback", [
             kb.logging.text("lang", lang.code()),
             kb.logging.text("path", pack_path),
+            kb.logging.text("source", source),
             kb.logging.text("gate", "pack"),
             kb.logging.text("reason", outcome.pack_status),
             kb.logging.uint("bytes", outcome.pack_bytes),
@@ -464,7 +494,7 @@ pub fn ensure_dict(mut k: Keyboard, lang: kb.lang.Lang) -> bool needs { std.sys.
             if k.ru_dict_loaded {
                 return true
             }
-            let path = pick_data_file(k.data_dir, "ru_frequency.txt", "ru_swipe_frequency.txt")
+            let path = pick_dict_file(k.data_dir, "ru_frequency.txt", "ru_swipe_frequency.txt", "ru_frequency.user.txt")
             let a0 = std.perf.heap_allocs()
             let b0 = std.perf.heap_bytes()
             let t0 = std.perf.now_ns()
@@ -489,7 +519,7 @@ pub fn ensure_dict(mut k: Keyboard, lang: kb.lang.Lang) -> bool needs { std.sys.
             if k.en_dict_loaded {
                 return true
             }
-            let path = pick_data_file(k.data_dir, "en_frequency.txt", "en_50k.txt")
+            let path = pick_dict_file(k.data_dir, "en_frequency.txt", "en_50k.txt", "en_frequency.user.txt")
             let a0 = std.perf.heap_allocs()
             let b0 = std.perf.heap_bytes()
             let t0 = std.perf.now_ns()

@@ -111,6 +111,7 @@ test "bkb open logs bounded init timing once at debug with metrics" {
     assert text.contains("q6_us=0")
     assert text.contains("switch_us=")
     assert text.contains("dict_gate=\"text\"")
+    assert text.contains("dict_source=\"public\"")
     assert text.contains("pack_status=\"missing\"")
     assert text.contains("dict_pack_bytes=0")
     assert text.contains("dict_words=")

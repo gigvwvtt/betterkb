@@ -45,6 +45,7 @@ pub fn bkb_set_log(h: u64, level_raw: [u8], capacity: u64) -> u64 {
                 let q6_us = e.open_timing.q6_us
                 let switch_us = e.open_timing.switch_us
                 let dict_gate = e.open_timing.dict_gate.clone()
+                let dict_source = e.open_timing.dict_source.clone()
                 let pack_status = e.open_timing.pack_status.clone()
                 let dict_pack_bytes = e.open_timing.dict_pack_bytes
                 let dict_words = e.open_timing.dict_words
@@ -61,6 +62,7 @@ pub fn bkb_set_log(h: u64, level_raw: [u8], capacity: u64) -> u64 {
                     kb.logging.uint("q6_us", q6_us),
                     kb.logging.uint("switch_us", switch_us),
                     kb.logging.text("dict_gate", dict_gate),
+                    kb.logging.text("dict_source", dict_source),
                     kb.logging.text("pack_status", pack_status),
                     kb.logging.uint("dict_pack_bytes", dict_pack_bytes),
                     kb.logging.uint("dict_words", dict_words),

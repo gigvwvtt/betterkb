@@ -58,4 +58,6 @@ public interface SettingsHost {
     void retryEngine();
 
     void syncStoredTheme();
+
+    boolean pickPrivatePackFile();
 }

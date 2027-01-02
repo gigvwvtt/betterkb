@@ -19,7 +19,7 @@
     <string name="variant_final_search_alias_sound">sound vibration volume haptics ticks feedback click test check</string>
     <string name="variant_final_search_alias_language">language layout russian english ru en phonetic one hand</string>
     <string name="variant_final_search_alias_gestures">gestures swipe delete deletion word swipe typing modifiers shift hold</string>
-    <string name="variant_final_search_alias_dictionary">dictionary words my words block blocked learned export import search forget</string>
+    <string name="variant_final_search_alias_dictionary">dictionary words my words block blocked learned export import search forget frequency list pack local private file</string>
     <string name="variant_final_search_alias_quick">quick actions buttons clipboard editor apps applications themes hidden</string>
     <string name="variant_final_search_alias_help">help how to enable questions</string>
     <string name="variant_final_search_alias_about">about app version licenses data sources</string>
@@ -365,6 +365,49 @@
     <string name="variant_final_dict_clear_done">Learned words cleared</string>
     <string name="variant_final_dict_open_full">Import and export dictionary…</string>
     <string name="variant_final_dict_open_full_sub">Full list, JSON/TXT export and import</string>
+
+    <!-- Private local frequency pack -->
+    <string name="variant_final_private_pack_title">Local frequency list</string>
+    <string name="variant_final_private_pack_sub">Self-provided file, outside support</string>
+    <string name="variant_final_private_pack_open">Local frequency list…</string>
+    <string name="variant_final_private_pack_about_section">Self-provided file</string>
+    <string name="variant_final_private_pack_about">This feature is not covered by support. You choose the file yourself; the keyboard does not download or upload it. The file stays in this app\'s private storage on this device and replaces the built-in dictionary only for the active language. Remove it at any time to return to the built-in list.</string>
+    <string name="variant_final_private_pack_status_section">Status</string>
+    <string name="variant_final_private_pack_lang_status">Active language: %1$s</string>
+    <string name="variant_final_private_pack_installed_title">Custom list installed</string>
+    <string name="variant_final_private_pack_installed_detail">%1$d words · %2$s · stored only on this device</string>
+    <string name="variant_final_private_pack_installed_detail_unknown">%1$s · stored only on this device</string>
+    <string name="variant_final_private_pack_not_installed_title">Built-in dictionary</string>
+    <string name="variant_final_private_pack_not_installed_detail">No custom list for %1$s. The built-in dictionary is used.</string>
+    <string name="variant_final_private_pack_private_profile">Unavailable while the debug private data profile is active.</string>
+    <string name="variant_final_private_pack_busy">Working…</string>
+    <string name="variant_final_private_pack_import_button">Choose text file…</string>
+    <string name="variant_final_private_pack_replace_button">Replace with another file…</string>
+    <string name="variant_final_private_pack_remove_button">Remove custom list</string>
+    <string name="variant_final_private_pack_feedback_section">Result</string>
+    <string name="variant_final_private_pack_format_section">Accepted format</string>
+    <string name="variant_final_private_pack_format">Plain UTF-8 text up to 8 MB. One entry per line: word and count (space or tab). Blank lines and lines starting with # are ignored. RU uses Cyrillic words (internal hyphen allowed), EN uses Latin words; up to 32 characters. ZIP and binary packs such as omakey, lm.bin or BKD are not supported and are rejected.</string>
+    <string name="variant_final_private_pack_success_import">Custom list applied for %1$s: %2$d words.</string>
+    <string name="variant_final_private_pack_success_remove">Custom list removed. The built-in dictionary is active again.</string>
+    <string name="variant_final_private_pack_failed_apply">Could not apply the list. The previous dictionary was kept.</string>
+    <string name="variant_final_private_pack_failed_rollback">Could not apply the list and could not restore the previous file. Check device storage.</string>
+    <string name="variant_final_private_pack_failed_remove">Could not remove the list. The previous file was kept.</string>
+    <string name="variant_final_private_pack_failed_restore_after_remove">Could not remove the list and could not restore the previous file. Check device storage.</string>
+    <string name="variant_final_private_pack_pick_failed">Could not open the file picker.</string>
+    <string name="variant_final_private_pack_confirm_remove_title">Remove custom list?</string>
+    <string name="variant_final_private_pack_confirm_remove_message">The built-in dictionary will be used again. Your file will be deleted from the app\'s private storage.</string>
+    <string name="variant_final_private_pack_confirm_remove_ok">Remove</string>
+    <string name="variant_final_private_pack_error_empty">The file is empty.</string>
+    <string name="variant_final_private_pack_error_too_large">The file is too large. The limit is 8 MB.</string>
+    <string name="variant_final_private_pack_error_not_text">The file is not valid UTF-8 text.</string>
+    <string name="variant_final_private_pack_error_zip">ZIP and omakey packs are not supported. Choose a plain text frequency list.</string>
+    <string name="variant_final_private_pack_error_binary">Binary packs (BKD/lm.bin) are not supported. Choose a plain text frequency list.</string>
+    <string name="variant_final_private_pack_error_format">Format error on line %1$d. Check the word and its whole-number count.</string>
+    <string name="variant_final_private_pack_error_wrong_language">The list is for another language. Expected %1$s words.</string>
+    <string name="variant_final_private_pack_error_no_words">No words found. Add at least one "word count" line.</string>
+    <string name="variant_final_private_pack_error_read">Could not read the file.</string>
+    <string name="variant_final_private_pack_error_storage">Could not save the list to app storage.</string>
+    <string name="variant_final_private_pack_error_engine">Could not reload the keyboard dictionary.</string>
 
     <!-- Quick actions -->
     <string name="variant_final_quick_title">Quick actions</string>

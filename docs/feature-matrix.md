@@ -29,6 +29,7 @@ outside the current open engine or Android app scope.
 | Gesture trace | implemented | `Trace` in `pkg/kb/swipe/gesture.blood`: 320-point downsample, out-and-back tap detection, 6/7/8/9 classification, straight-left detection. |
 | Dictionary packs | implemented | BKD1 and BKD2 immutable binary packs (`pkg/kb/dictionary/pack_format.blood`, `pack_codec.blood`, `pack_write.blood`, `pack_load.blood`, `pack_view.blood`); BKD2 compresses `PREFIX2_IDS`/`SPATIAL_IDS`/`BY_FIRST_IDS`/`BY_LEN_IDS` as 128-id delta/bit-packed blocks and optionally stores `CODES` as 6-bit values when alphabet <= 63 (committed public packs use raw `u8` codes), with deterministic generator flags (`--format`, `--codes`), validated load statuses, text fallback, memory/log fields and seeded Blood parity/codec tests. |
 | User dictionary | implemented | `Dict.add_user_word/remove_user_word`, `add_user_word`, `maybe_learn_word`. Manual (60000) and learned (8000) limits with spelling preservation. |
+| User-provided local frequency override | implemented | Settings → Dictionary → Local frequency list (`Screen.PRIVATE_PACK`) imports a self-provided file chosen through the system picker into app-private `engine-data/<lang>_frequency.user.txt` with `PrivateFrequencyPack` strict UTF-8 plain-text validation (max 8 MiB, RU Cyrillic/EN Latin, comments, count per line; ZIP/omakey and BKD binary packs explicitly rejected) and `PrivateFrequencyPackStore` atomic replace/remove/rollback. `loading.blood` prefers `<lang>_frequency.user.txt` over public dictionaries; `Engine.reloadData()` reloads while preserving state, and failed reload/removal restores the previous file. Dedicated RU/EN screen explains that the file is self-provided, stays on device and is outside support. Public assets and default dictionaries are unchanged; no omakey parser, data or GPL/CC BY-SA content is bundled. |
 | Blocked and junk words | implemented | `pkg/kb/dictionary/blocked.blood`, `pkg/kb/keyboard/blocked_sync.blood`, `dictionary_ops.blood`. Case-insensitive block/unblock, junk tokens from `data/public/ru_engine_junk.txt`, user-added junk kept, cache invalidation across candidates, fuzzy, swipe, next-word and learning. |
 | Key feedback | implemented | Android boundary only: `ui/KeyboardFeedback.java`, pure `ui/KeyFeedback.java`, `settings/HapticSettings.java`. Sound categories by key kind, vibration, volume, release haptic and gesture ticks scaled by duration. Audio and vibration feel need a device. |
 | Emoji suggestion | implemented | `data/public/emoji_rules.tsv` bundled into `assets/data/emoji_rules.tsv`. |
@@ -73,7 +74,8 @@ outside the current open engine or Android app scope.
 ## Tests
 
 `blood test` runs the workspace Blood suite covering text and Unicode,
-layouts, arrangement, frequency dictionary loading and filtering, user words,
+layouts, arrangement, frequency dictionary loading and filtering, user-provided
+frequency override priority/removal/log source, user words,
 fuzzy and prefix suggestions, learned next-word pairs, Q6 runtime and scoring,
 swipe geometry and decoding, ranking, blocked words, public emoji rules and
 search, morphology guards, 15 open themes and chameleon colors, 12 open fonts
@@ -98,7 +100,11 @@ and recovery, no non-public assets, license catalog coverage), along with
 `TuningBackendTest` (feature state parsing), plus settings frontend tests
 `SettingsNavigatorTest`, `SettingsTelemetryTest`, `ThemePaletteCacheTest`,
 `SettingsSearchIndexTest`, `DictionaryModelTest`, `QuickActionsModelTest`,
-`HomeReadinessTest`, `SearchMatcherTest`, `StringsParityTest`. Legacy
+`HomeReadinessTest`, `SearchMatcherTest`, `StringsParityTest` and
+`PrivateFrequencyPackTest` (strict validation/rejection statuses, bounded read,
+store install/replace/remove/rollback and metadata); Blood
+`user_pack_tests.blood` covers override priority per language, user-word
+retention, removal restoring public and source log fields. Legacy
 `CustomizationPagerTest`/`SettingsFilterTest` were removed with their dead
 classes.
 `tools/android_e2e.py --self-test` checks the device harness offline. Device
