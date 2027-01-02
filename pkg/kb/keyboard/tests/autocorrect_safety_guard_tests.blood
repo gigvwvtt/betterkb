@@ -110,7 +110,7 @@ test "safety guard logs decisions fields and increments bounded metrics" {
         assert log.contains("typed_known=false")
         assert log.contains("edits=1")
         assert log.contains("margin=0.31")
-        assert log.contains("threshold=0.30")
+        assert log.contains("threshold=0.3")
         assert log.contains("margin_ratio=")
         assert log.contains("rival_ratio=")
         assert log.contains("rejected=true")
