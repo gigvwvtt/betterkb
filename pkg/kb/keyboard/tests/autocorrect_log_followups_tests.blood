@@ -175,7 +175,9 @@ test "logged follow-up иы uses next-word context only when supported" {
         assert log1.contains("gate=\"context_resolved\"")
         assert log1.contains("src=row_rules ev=decision")
         assert log1.contains("rule=\"context-choice\"")
+        assert log1.contains("context_gate=\"resolved\"")
         assert k1.log.metrics_snapshot().contains("metric name=autocorrect.context_resolution count=1")
+        assert k1.log.metrics_snapshot().contains("metric name=autocorrect.gate.context_gate.resolved count=1")
 
         let k2 = kb.keyboard.load("data/public", lf_settings())?
         k2.morph = kb.morphology.load_pack("data/open_morphology")
