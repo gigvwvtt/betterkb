@@ -553,7 +553,7 @@ pub fn ext_candidate_score_audit_lines(samples: Vec<ExtCandidateScoreAuditSample
         let families: Vec<str> = [sample.family.clone(), "all"]
         for split in splits.view_of() {
             for family in families.view_of() {
-                csa_add_all(mut counts, crosses, sample, family, split)
+                csa_add_all(mut counts, mut crosses, sample, family, split)
                 let tkey = "${sample.lang}\t${sample.scope}\t${split}\t${family}\t${sample.scoring}\t${sample.pool}\t${sample.outcome}"
                 let told: u64 = totals.lookup(tkey.clone()) ?? 0
                 let _ = totals.insert(tkey.clone(), told + 1)
