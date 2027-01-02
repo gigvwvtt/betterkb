@@ -355,7 +355,7 @@
     {
       "pack": "betterkb-open-morphology",
       "manifest": "data/open_morphology/manifest.json",
-      "sha256": "8c06b1458bb248008e0860d0f8d3f1f3fb3c75d28ae75375dec8333bcefb1282",
+      "sha256": "d8b3fe00be32faa41e4ccbbb8056774950d463b129eeedf69fc7217f57652e5f",
       "role": "morphology lexicon and rules consumed alongside this pack; not duplicated"
     }
   ],

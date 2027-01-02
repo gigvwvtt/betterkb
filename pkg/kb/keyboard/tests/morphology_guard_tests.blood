@@ -68,7 +68,10 @@ test "english productive forms are kept while same-stem typo still corrects" {
         let _ = kb.keyboard.commit_current_word(mut k)
         assert k.editor.text == "blorping"
         let log = k.log.drain_text()
-        assert log.contains("gate=\"morphology_guard\"")
+        assert log.contains("ev=morph_guard")
+        assert log.contains("gate=\"no_candidate\"")
+        assert log.contains("point=\"no_candidate\"")
+        assert !log.contains("gate=\"morphology_guard\"")
 
         // A doubling typo with the same stem/suffix is still corrected.
         k.editor.set_text("occured")
@@ -493,6 +496,13 @@ test "real pack keeps stem entries out of whole-word early guard and guards yo o
     }
 }
 
+fn morph_f3_dict() -> kb.dictionary.Dict {
+    // Pad the synthetic dictionary so rank_score clears AUTOCORRECT_RANK_FLOOR
+    // for both candidates; unrelated words stay outside the edit radius.
+    let text = "ruining 9000000\nrunning 50000\nalpha 1000\nbravo 1000\ncharlie 1000\ndelta 1000\necho 1000\nfoxtrot 1000\ngolf 1000\nhotel 1000\nindia 1000\njuliet 1000\nkilo 1000\nlima 1000\nmike 1000\nnovember 1000\noscar 1000\npapa 1000\n"
+    kb.dictionary.load_text(.En, text)
+}
+
 test "morphology filter drops forbidden candidate and keeps allowed runner-up in legacy and unified" {
     provide { std.sys.Host } {
         let modes: Vec<AutocorrectScoringMode> = [.Legacy, .Unified]
@@ -501,7 +511,7 @@ test "morphology filter drops forbidden candidate and keeps allowed runner-up in
             kb.keyboard.set_language(mut k, .En)
             kb.keyboard.set_incognito(mut k, true)
             k.morph = morph_f3_pack()
-            k.en_dict = kb.dictionary.load_text(.En, "ruining 9000000\nrunning 50000\n")
+            k.en_dict = morph_f3_dict()
             assert !typed_word(k, "runing").known
             let g = kb.keyboard.morphology_guard(k, "runing")
             assert g.protected && g.reason == kb.morphology.Reason.Inflection && g.stem == "run"
@@ -526,7 +536,7 @@ test "probe risk variants apply the same per-candidate morphology filter" {
         kb.keyboard.set_language(mut k, .En)
         kb.keyboard.set_incognito(mut k, true)
         k.morph = morph_f3_pack()
-        k.en_dict = kb.dictionary.load_text(.En, "ruining 9000000\nrunning 50000\n")
+        k.en_dict = morph_f3_dict()
         let flags = kb.keyboard.autocorrect_risk_variants(mut k, "runing", "runing", "ruining")
         assert flags.len() > 0
         for flag in flags {

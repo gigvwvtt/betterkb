@@ -1761,7 +1761,6 @@ test "split lexicon tags keep stems separate from whole words" {
 test "same-stem inflection correction scans all suffix transforms" {
     let rules = "inflection\ting\t2\t5\tnone\tverb\ninflection\ting\t2\t5\tadd_e\tverb\ninflection\ting\t2\t5\tundouble\tverb\ninflection\ted\t2\t4\tnone\tverb\ninflection\ted\t2\t4\tadd_e\tverb\ninflection\ted\t2\t4\tundouble\tverb\ninflection\tes\t2\t4\tnone\tnoun\ninflection\ts\t3\t4\tnone\tnoun\n"
     let p = parse_pack("", "", rules, "hope\nhop\ncare\ncar\nrun\noccur\nwalk\n", "", "")
-    let empty = kb.dictionary.new(.En)
     let g_hope = guard_word_public(p, .En, "hopeing")
     assert g_hope.protected && g_hope.reason == .Inflection && g_hope.stem == "hope" && g_hope.suffix == "ing"
     assert correction_allowed(p, .En, "hopeing", "hoping", g_hope.clone(), kb.dictionary.new(.En))
