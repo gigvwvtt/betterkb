@@ -434,23 +434,25 @@ decision eval` step and appends timing, typo partition/pipeline, context and
 protected-negative lines to `autocorrect-deferred-eval.log`. The default stays
 staged.
 
-Measured paired result (CI run 53301564910, head `82b8d94`, `build/data`):
+Measured paired result after rebasing onto `dev` `7b6ec6c` (CI run
+53302332264, head `cde3eb6`, `build/data`):
 
 | Scoring / decision | Typo corrected | Typo wrong (present / absent) | Typo kept | Context RU untouched changed | Negatives RU / EN false | eval_external ms |
 |---|---:|---|---:|---:|---|---:|
-| legacy / staged | 137 | 36 (25 / 11) | 269 | 1 | 28 / 26 | 11436 |
-| legacy / deferred | 134 | 46 (28 / 18) | 262 | 1 | 29 / 26 | 12830 |
-| unified / staged | 141 | 36 (24 / 12) | 265 | 0 | 25 / 13 | 11183 |
-| unified / deferred | 144 | 40 (24 / 16) | 258 | 0 | 25 / 13 | 12610 |
+| legacy / staged | 137 | 36 (25 / 11) | 269 | 1 | 28 / 26 | 13671 |
+| legacy / deferred | 134 | 46 (28 / 18) | 262 | 1 | 29 / 26 | 15442 |
+| unified / staged | 142 | 42 (29 / 13) | 258 | 0 | 29 / 17 | 13038 |
+| unified / deferred | 148 | 49 (31 / 18) | 245 | 0 | 30 / 17 | 15007 |
 
 Deferred legacy loses 3 corrected rows, adds 10 wrong rows and 1 RU negative
-false correction at +12.2% eval time. Deferred unified adds 3 corrected rows
-and 3 folded-accepted rows, adds 4 wrong rows (all target-absent) and costs
-+12.8% eval time, with protected negatives and context untouched-change counts
-unchanged. Accepted deferred rows log `pipeline="deferred_decision"`,
+false correction at +13.0% eval time. Deferred unified adds 6 corrected rows
+and 6 folded-accepted rows, adds 7 wrong rows (2 target-present, 5
+target-absent) and 1 RU negative false correction at +15.1% eval time;
+protected EN negatives and context untouched-change counts stay unchanged.
+Accepted deferred rows log `pipeline="deferred_decision"`,
 `stage="deferred"`, `gate="deferred"`, and the debug event records the winning
-source stage. The measured wrong-exposure and latency regressions keep the
-default staged and deferred off.
+source stage. The measured wrong-exposure, negative and latency regressions
+keep the default staged and deferred off.
 
 ### Correction feedback replay (opt-in, report-only)
 
