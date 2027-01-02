@@ -912,6 +912,38 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
     }
 }
 
+fn log_tap_bias_gate(mut k: Keyboard, typed: str, gate: SpatialGateEval) {
+    if !gate.active {
+        return
+    }
+    let saved = !gate.raw_allowed && gate.allowed
+    let blocked = gate.raw_allowed && !gate.allowed
+    kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.tap_bias_gate")
+    if saved {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.tap_bias_gate.saved")
+    }
+    if blocked {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.tap_bias_gate.blocked")
+    }
+    if !kb.logging.Log.wants(k.log, .Debug) {
+        return
+    }
+    log_event(mut k, .Debug, "autocorrect", "tap_bias_gate", [
+        kb.logging.text("gate", "spatial_gate"),
+        kb.logging.text("typed", typed),
+        kb.logging.uint("samples", gate.samples),
+        kb.logging.float("bias_x", gate.bias_x),
+        kb.logging.float("bias_y", gate.bias_y),
+        kb.logging.float("raw_dist2", gate.raw_dist2),
+        kb.logging.float("dist2", gate.dist2),
+        kb.logging.flag("raw_allowed", gate.raw_allowed),
+        kb.logging.flag("allowed", gate.allowed),
+        kb.logging.flag("saved", saved),
+        kb.logging.flag("blocked", blocked),
+        kb.logging.text("lang", k.lang.code()),
+    ])
+}
+
 fn commit_word(mut k: Keyboard, start: u64, end: u64, move word: str) -> bool {
     let lc = kb.text.lower(word)
     let shape = word_shape_guard(word)
@@ -945,7 +977,9 @@ fn commit_word(mut k: Keyboard, start: u64, end: u64, move word: str) -> bool {
         log_autocorrect(mut k, word, false, 0, 0, "", 0, 0, false, "url_or_path")
         return false
     }
-    if !spatial_gate_allows(k, word) {
+    let gate = spatial_gate_eval(k, word)
+    log_tap_bias_gate(mut k, word, gate)
+    if !gate.allowed {
         log_autocorrect(mut k, word, false, 0, autocorrect_max_dist(wlen), "", 0, 0, false, "spatial_gate")
         return false
     }
