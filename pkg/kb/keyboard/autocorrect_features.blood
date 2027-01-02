@@ -41,15 +41,6 @@ pub fn default_autocorrect_features() -> AutocorrectFeatures {
     }
 }
 
-pub fn autocorrect_feature_id(feature: AutocorrectFeature) -> str {
-    match feature {
-        .DeepScan => "deep_scan"
-        .KnownWeakKept => "known_weak_kept"
-        .VerbGuard => "verb_guard"
-        .RuYoFold => "ru_yo_fold"
-    }
-}
-
 pub fn parse_autocorrect_feature(id: str) -> Option<AutocorrectFeature> {
     if id == "deep_scan" {
         .Some(.DeepScan)

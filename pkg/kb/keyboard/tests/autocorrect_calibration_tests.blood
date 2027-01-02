@@ -10,16 +10,11 @@ fn cal_features(lang: kb.lang.Lang, typed_len: u64, known: bool, elong: bool, co
         lang: lang
         typed_len: typed_len
         typed_known: known
-        typed_user: false
         candidate_user: false
         elongation: elong
-        edit_cost: 8
-        normalized_cost: 0.2
         spatial_cost: 0.2
         class_cost: 0.2
         evidence: evidence
-        rank_score: 0.9
-        log_freq: 0.8
         confidence: confidence
     }
 }

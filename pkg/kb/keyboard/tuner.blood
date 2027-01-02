@@ -326,10 +326,6 @@ pub fn apply_tuner_config(cfg: CalibrationConfig, t: TunerState) -> TunerApplyRe
     }
 }
 
-pub fn tuner_allowed(k: Keyboard) -> bool {
-    k.tuning.tuner.enabled && can_learn(k)
-}
-
 /// Record a privacy-safe aggregate signal. Disabled is a complete no-op with
 /// no log/metric; enabled but privacy-blocked increments reject counters.
 pub fn observe_tuner_signal(mut k: Keyboard, signal: TunerSignal) -> bool {
