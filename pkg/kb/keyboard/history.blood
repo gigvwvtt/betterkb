@@ -334,7 +334,7 @@ fn apply_learned_undo(mut k: Keyboard, r: CommitReceipt) {
         }
         .None => {}
     }
-    match r.noise_habits_undo.clone() {
+    match r.noise_habits_undo {
         .Some(u) => {
             kb.keyboard.noise_habits_apply_undo(mut k, u, "history_undo")
         }
@@ -363,7 +363,7 @@ fn apply_learned_redo(mut k: Keyboard, r: CommitReceipt) {
         }
         .None => {}
     }
-    match r.noise_habits_undo.clone() {
+    match r.noise_habits_undo {
         .Some(u) => {
             kb.keyboard.noise_habits_apply_redo(mut k, u, "history_redo")
         }
