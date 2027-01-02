@@ -359,6 +359,43 @@ same-length distance-1 pairs; 14 targets are present and neighbor-eligible. The
 length >= 9, so some of these rows may have had earlier candidates rejected
 instead of none generated. These are report-only counts, not a quality floor.
 
+### Report-only absent-target source baseline
+
+The absent-target source snapshot comes from CI run
+[`53278720080`](https://github.com/gigvwvtt/betterkb/actions/runs/53278720080)
+on `2027-01-02`, commit `72726db` (check job `164996236520`,
+`external-eval.log` from the check job). It uses the same staged public CLI
+data and reproduces the 34 absent targets from the coverage baseline (23
+`kind:spelling`, 11 `kind:yo`).
+
+| Source field | `all` (34) | `kind:spelling` (23) | `kind:yo` (11) |
+|---|---:|---:|---:|
+| `absent_rows` | 34 | 23 | 11 |
+| `lexicon_exact` | 0 | 0 | 0 |
+| `lexicon_folded` | 0 | 0 | 0 |
+| `morph_rule` | 4 | 4 | 0 |
+| `q6_only` | 2 | 0 | 2 |
+| `q6_vocab` | 2 | 0 | 2 |
+| `any_public` | 6 | 4 | 2 |
+| `none` | 28 | 19 | 9 |
+| `target_has_yo` | 12 | 1 | 11 |
+| `typed_has_yo` | 0 | 0 | 0 |
+
+`q6_model` was `present` in every group. None of the 34 absent targets is an
+exact or e/ё-folded entry in the open morphology lexicon. Four spelling targets
+are protected by morphology rules from known public stem/base evidence, and two
+`kind:yo` targets are present only in the loaded Q6 vocabulary (all 11 absent
+`kind:yo` targets contain `ё`, and their typed forms contain none). The
+remaining 28 targets (19 spelling, 9 `kind:yo`) have no evidence in the active
+dictionary, open morphology lexicon, morphology rules, or Q6 vocabulary. The
+evaluation-only Tatoeba held-out fixture is excluded. Adding explicit open
+morphology lexicon entries would close 0 of these 34; morphology-derived
+coverage could reach 4 of 34 (11.8%), admitting Tatoeba-derived Q6 vocabulary
+could reach 2 more (5.9%), and 28 of 34 (82.4%) require a new allowed public
+source or are rare, proper, out-of-vocabulary, or typo forms rather than a gap
+in the existing public lexicon. These are report-only counts, not a quality
+floor.
+
 ### Report-only morphology-guard attribution baseline
 
 The kept hard-guard morphology snapshot comes from CI run
