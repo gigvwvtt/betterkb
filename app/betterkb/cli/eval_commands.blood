@@ -467,6 +467,7 @@ fn eval_external_usage() -> str {
     s.push("  --autocorrect-scoring-variant NAME  report-only unified scoring variant (default default)\n")
     s.push("  --autocorrect-pool M     candidate generation path: legacy|pool (default legacy)\n")
     s.push("  --autocorrect-decision D decision orchestration: staged|deferred (default staged)\n")
+    s.push("  --autocorrect-guard NAME opt-in OOV safety guard: off|oov_ratio_1_25|oov_ratio_1_5|oov_rival_2|oov_rival_4 (default off)\n")
     s.push("  --help                   show this help\n")
     s
 }
@@ -501,6 +502,8 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
     let scoring_explicit = false
     let use_pool = false
     let use_deferred = false
+    let autocorrect_guard = "off"
+    let guard_explicit = false
     let i = start
     while i < args.len() {
         let flag = args[i].clone()
@@ -597,6 +600,15 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
                 return 2
             }
             i += 2
+        } else if flag == "--autocorrect-guard" {
+            let raw = args[i + 1].clone()
+            if !kb.keyboard.autocorrect_guard_valid(raw.clone()) {
+                std.sys.Stdio.eprintln("eval external: --autocorrect-guard expects off|oov_ratio_1_25|oov_ratio_1_5|oov_rival_2|oov_rival_4")
+                return 2
+            }
+            autocorrect_guard = kb.keyboard.autocorrect_guard_normalize(raw)
+            guard_explicit = true
+            i += 2
         } else {
             std.sys.Stdio.eprintln("eval external: unknown option: ${flag}")
             return 2
@@ -644,11 +656,15 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
     typo_k.autocorrect_scoring_variant = scoring_variant.clone()
     typo_k.autocorrect_pool = use_pool
     typo_k.autocorrect_deferred_decision = use_deferred
+    typo_k.autocorrect_guard = autocorrect_guard.clone()
     if scoring_explicit {
         out("autocorrect_scoring_config mode=${kb.keyboard.autocorrect_scoring_name(scoring)} variant=${scoring_variant}\n")?
         if scoring == .Unified {
             out(kb.eval.ext_scoring_variant_params_line(kb.keyboard.autocorrect_scoring_name(scoring), scoring_variant.clone()))?
         }
+    }
+    if guard_explicit {
+        out("autocorrect_guard_config mode=${kb.keyboard.autocorrect_scoring_name(scoring)} variant=${scoring_variant} guard=${autocorrect_guard}\n")?
     }
     let typo_report = kb.eval.evaluate_ext_typo(mut typo_k, typo_fixture)
     out(kb.eval.ext_typo_report_lines(typo_path.clone(), typo_report.clone()))?
@@ -725,6 +741,7 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
         pk.autocorrect_scoring_variant = scoring_variant.clone()
         pk.autocorrect_pool = use_pool
         pk.autocorrect_deferred_decision = use_deferred
+        pk.autocorrect_guard = autocorrect_guard.clone()
         let pipeline_report = kb.eval.evaluate_ext_pipeline(mut pk, fixture.clone(), max_targets)
         out(kb.eval.ext_nextword_pipeline_line(fixture_path.clone(), lang.clone(), fixture.clone(), pipeline_report, max_targets))?
 
@@ -794,8 +811,7 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
                 return 1
             }
         }
-        let no_existing: Vec<kb.eval.EvalCase> = []
-        let hard_report = kb.eval.evaluate_ext_negatives(mut pk, lang.clone(), hard_loaded.0, no_existing)
+        let hard_report = kb.eval.evaluate_ext_hard_negatives(mut pk, lang.clone(), hard_loaded.0)
         out(kb.eval.ext_hard_negative_report_lines(lang.clone(), hard_report, hard_loaded.3, hard_loaded.2))?
     }
     0

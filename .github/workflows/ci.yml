@@ -197,6 +197,76 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
 
+      - name: Autocorrect safety guard experiment (report-only)
+        run: |
+          set -euo pipefail
+          filter_guard_eval() {
+            local log_file="$1"
+            grep -E '^ext_hard_negative_eval lang=(ru|en) group=(all|combined) split=(dev|val) category=all ' "$log_file" || true
+            grep -E '^ext_hard_negative_eval lang=(ru|en) group=category:(valid_words|inflections|names|slang|abbreviations|oov|distractor|injected) split=(dev|val) ' "$log_file" || true
+            grep -E '^ext_hard_negative_summary ' "$log_file" || true
+            grep -E '^ext_context_v2_split lang=(ru|en) split=(dev|val) ' "$log_file" || true
+            grep -E '^ext_context_v2_family lang=(ru|en) family=(single_key|omission|transposition|two_edit) split=(dev|val) ' "$log_file" || true
+            grep -E '^ext_typo_eval lang=ru group=(all|split:dev|split:val) ' "$log_file" || true
+            grep -E '^ext_hard_negative_attr_summary ' "$log_file" || true
+          }
+          guards="oov_ratio_1_25 oov_ratio_1_5 oov_rival_2 oov_rival_4"
+          {
+            echo "## Autocorrect safety guard experiment (report-only)"
+            echo '```'
+            for mode in legacy unified; do
+              if [ "$mode" = "legacy" ]; then
+                base_log="external-eval.log"
+                base_label="external-eval"
+              else
+                base_log="autocorrect-scoring-unified-default.log"
+                base_label="unified-default"
+              fi
+              echo "autocorrect_guard_section mode=${mode} guard=off baseline=${base_label}"
+              filter_guard_eval "$base_log"
+              for guard in $guards; do
+                label="${mode}-${guard}"
+                echo "autocorrect_guard_section mode=${mode} guard=${guard} label=${label}"
+                start=$(date +%s%N)
+                timeout 180 ./build/betterkb eval external --data-dir build/data --autocorrect-scoring "$mode" --autocorrect-guard "$guard" > "autocorrect-guard-${label}.log"
+                end=$(date +%s%N)
+                echo "autocorrect_guard_timing mode=${mode} guard=${guard} eval_external_ms=$(((end - start) / 1000000))"
+                grep -E '^autocorrect_guard_config ' "autocorrect-guard-${label}.log" || true
+                filter_guard_eval "autocorrect-guard-${label}.log"
+              done
+            done
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY" autocorrect-guard-eval.log
+
+      - name: Hard-negative attribution baseline (counts-only, report-only)
+        run: |
+          set -euo pipefail
+          {
+            echo "## Hard-negative attribution baseline (report-only)"
+            echo '```'
+            for mode in legacy unified; do
+              if [ "$mode" = "legacy" ]; then
+                log_file="external-eval.log"
+              else
+                log_file="autocorrect-scoring-unified-default.log"
+              fi
+              echo "hard_negative_attr_section mode=${mode}"
+              grep -E '^ext_hard_negative_(attr|attr_summary) ' "$log_file" || true
+            done
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY" hard-negative-attr-eval.log
+
+      - name: Upload autocorrect guard and attribution diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: betterkb-autocorrect-guard-diag
+          path: |
+            autocorrect-guard-eval.log
+            hard-negative-attr-eval.log
+          retention-days: 14
+          if-no-files-found: warn
+
       - name: Tap geometry paired eval (report-only)
         env:
           BETTERKB_DATA: ${{ github.workspace }}/fixtures/mini

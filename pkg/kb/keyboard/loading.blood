@@ -240,6 +240,7 @@ priv fn load_impl_timed(data_dir: str, settings: kb.settings.Settings, lazy_load
         autocorrect_pool: false,
         autocorrect_scoring_variant: "default",
         autocorrect_deferred_decision: false,
+        autocorrect_guard: "off",
         lang: lang,
         mode: .Letters,
         shift: .Off,

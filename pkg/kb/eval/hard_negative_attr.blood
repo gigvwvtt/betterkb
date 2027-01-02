@@ -1,0 +1,422 @@
+namespace kb.eval
+
+// Counts-only attribution for hard-negative false corrections.
+//
+// Debug-only autocorrect decision and scoring events are parsed per row; the
+// emitted rows contain only fixed dimension/bucket names and counts. Raw typed
+// or candidate text never leaves the evaluation loop. Only dev and val splits
+// are admitted; the test split is excluded from tuning diagnostics.
+
+pub struct ExtHardNegAttrSample {
+    pub lang: str
+    pub category: str
+    pub split: str
+    pub scoring: str
+    pub pool: str
+    pub source: str
+    pub edits: u64
+    pub typed_known: bool
+    pub correction_class: str
+    pub typed_len: u64
+    pub components_present: bool
+    pub context_terms: bool
+    pub context_delta: f64
+    pub tap_state: str
+    pub spatial: f64
+    pub prior: f64
+    pub margin: f64
+    pub threshold: f64
+    pub has_runner: bool
+    pub rival_gap: f64
+    pub rival_floor: f64
+}
+
+pub fn empty_ext_hard_neg_attr_sample(lang: str, category: str, split: str, scoring: str, pool: str) -> ExtHardNegAttrSample {
+    ExtHardNegAttrSample {
+        lang: lang.clone()
+        category: category.clone()
+        split: split.clone()
+        scoring: scoring.clone()
+        pool: pool.clone()
+        source: "unknown"
+        edits: 0u64
+        typed_known: false
+        correction_class: "unknown"
+        typed_len: 0u64
+        components_present: false
+        context_terms: false
+        context_delta: 0.0
+        tap_state: "none"
+        spatial: 0.0
+        prior: 0.0
+        margin: 0.0
+        threshold: 0.0
+        has_runner: false
+        rival_gap: 0.0
+        rival_floor: 0.0
+    }
+}
+
+pub fn ext_attr_signed_bucket(v: f64) -> str {
+    if v < -4.0 { "neg_4plus" }
+    else if v < -2.0 { "neg_2_4" }
+    else if v < -1.0 { "neg_1_2" }
+    else if v < -0.5 { "neg_0.5_1" }
+    else if v < -0.25 { "neg_0.25_0.5" }
+    else if v < 0.0 { "neg_small" }
+    else if v == 0.0 { "zero" }
+    else if v < 0.25 { "pos_small" }
+    else if v < 0.5 { "pos_0.25_0.5" }
+    else if v < 1.0 { "pos_0.5_1" }
+    else if v < 2.0 { "pos_1_2" }
+    else if v < 4.0 { "pos_2_4" }
+    else { "pos_4plus" }
+}
+
+pub fn ext_attr_edits_bucket(edits: u64) -> str {
+    if edits == 0u64 { "0" }
+    else if edits == 1u64 { "1" }
+    else if edits == 2u64 { "2" }
+    else if edits == 3u64 { "3" }
+    else { "4plus" }
+}
+
+pub fn ext_attr_length_bucket(n: u64) -> str {
+    if n >= 1u64 && n <= 3u64 { "len_1_3" }
+    else if n >= 4u64 && n <= 5u64 { "len_4_5" }
+    else if n >= 6u64 && n <= 7u64 { "len_6_7" }
+    else if n >= 8u64 { "len_8plus" }
+    else { "len_0" }
+}
+
+pub fn ext_attr_context_bucket(s: ExtHardNegAttrSample) -> str {
+    if !s.components_present {
+        return "unknown"
+    }
+    if !s.context_terms {
+        return "none"
+    }
+    if s.context_delta == 0.0 {
+        return "zero"
+    }
+    ext_attr_signed_bucket(s.context_delta)
+}
+
+pub fn ext_attr_rival_bucket(s: ExtHardNegAttrSample) -> str {
+    if !s.components_present {
+        return "unknown"
+    }
+    if !s.has_runner {
+        return "no_runner"
+    }
+    if s.rival_floor <= 0.0 {
+        return "no_floor"
+    }
+    let ratio = s.rival_gap / s.rival_floor
+    if ratio + 0.0000001 < 1.0 { "below_floor" }
+    else if ratio + 0.0000001 < 1.25 { "at_floor" }
+    else if ratio + 0.0000001 < 2.0 { "near" }
+    else if ratio + 0.0000001 < 4.0 { "clear" }
+    else { "wide" }
+}
+
+fn ext_attr_sanitize_label(raw: str, fallback: str) -> str {
+    let s = raw.trim()
+    if s.is_empty() {
+        return fallback.clone()
+    }
+    for b in std.bytes.of_str(s) {
+        let ok = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+            || (b >= '0' && b <= '9') || b == '_' || b == '-' || b == '.'
+        if !ok {
+            return fallback.clone()
+        }
+    }
+    s
+}
+
+fn ext_attr_parse_unified(fields: Map<str, str>, base: ExtHardNegAttrSample) -> ExtHardNegAttrSample {
+    let s = base.clone()
+    s.source = ext_attr_sanitize_label(kb.log_analysis.fstr(fields.clone(), "source"), "unknown")
+    s.margin = kb.log_analysis.ff64(fields.clone(), "margin")
+    s.threshold = kb.log_analysis.ff64(fields.clone(), "threshold")
+    s.has_runner = kb.log_analysis.fbool(fields.clone(), "has_runner")
+    s.rival_floor = kb.log_analysis.ff64(fields.clone(), "rival_margin")
+    if s.has_runner {
+        s.rival_gap = kb.log_analysis.ff64(fields.clone(), "candidate_score")
+            - kb.log_analysis.ff64(fields.clone(), "runner_score")
+    } else {
+        s.rival_gap = 0.0
+    }
+    s.spatial = kb.log_analysis.ff64(fields.clone(), "spatial")
+    s.prior = kb.log_analysis.ff64(fields.clone(), "word_prior")
+    s.context_terms = kb.log_analysis.fbool(fields.clone(), "context_terms")
+    s.context_delta = kb.log_analysis.ff64(fields.clone(), "cand_ctx_term")
+        - kb.log_analysis.ff64(fields.clone(), "typed_ctx_term")
+    s.components_present = true
+    s
+}
+
+fn ext_attr_parse_legacy(fields: Map<str, str>, base: ExtHardNegAttrSample) -> ExtHardNegAttrSample {
+    let s = base.clone()
+    s.source = ext_attr_sanitize_label(kb.log_analysis.fstr(fields.clone(), "source"), "unknown")
+    s.margin = kb.log_analysis.ff64(fields.clone(), "confidence")
+    s.threshold = kb.log_analysis.ff64(fields.clone(), "confidence_floor")
+    s.has_runner = kb.log_analysis.fbool(fields.clone(), "has_runner")
+    s.rival_floor = kb.log_analysis.ff64(fields.clone(), "margin_floor")
+    if s.has_runner {
+        s.rival_gap = kb.log_analysis.ff64(fields.clone(), "margin")
+    } else {
+        s.rival_gap = 0.0
+    }
+    s.spatial = kb.log_analysis.ff64(fields.clone(), "spatial_cost")
+    s.prior = kb.log_analysis.ff64(fields.clone(), "evidence")
+    s.context_terms = false
+    s.context_delta = 0.0
+    s.correction_class = "unclassified_legacy"
+    s.components_present = true
+    s
+}
+
+pub fn ext_hard_neg_attr_sample_from_lines(lines: Vec<str>, lang: str, category: str, split: str, scoring: str, pool: str) -> ExtHardNegAttrSample {
+    let final_gate = ""
+    let final_known = false
+    let final_typed = ""
+    let final_cand = ""
+    let final_stage = ""
+    let final_has_decision = false
+    for line in lines.clone() {
+        let fields = kb.log_analysis.parse_fields(line.clone())
+        let src = kb.log_analysis.fstr(fields.clone(), "src")
+        let ev = kb.log_analysis.fstr(fields.clone(), "ev")
+        if src == "autocorrect" && ev == "decision" {
+            final_gate = kb.log_analysis.fstr(fields.clone(), "gate")
+            final_known = kb.log_analysis.fbool(fields.clone(), "known")
+            final_typed = kb.log_analysis.fstr(fields.clone(), "typed")
+            final_cand = kb.log_analysis.fstr(fields.clone(), "cand")
+            let stage = kb.log_analysis.fstr(fields.clone(), "stage")
+            if !stage.is_empty() {
+                final_stage = stage
+            }
+            final_has_decision = true
+        }
+    }
+    let base = empty_ext_hard_neg_attr_sample(lang.clone(), category.clone(), split.clone(), scoring.clone(), pool.clone())
+    let chosen = base.clone()
+    let last_unified = base.clone()
+    let has_last_unified = false
+    let chosen_unified = false
+    let legacy_fallback = base.clone()
+    let has_legacy_fallback = false
+    let legacy_matched = base.clone()
+    let has_legacy_matched = false
+    let tap_state = "none"
+    let correction_class = ""
+    let final_cand_lc = kb.text.lower(final_cand.clone())
+    for line in lines.clone() {
+        let fields = kb.log_analysis.parse_fields(line.clone())
+        let src = kb.log_analysis.fstr(fields.clone(), "src")
+        let ev = kb.log_analysis.fstr(fields.clone(), "ev")
+        if src != "autocorrect" {
+            continue
+        }
+        if ev == "scoring_decision" {
+            let has_candidate = kb.log_analysis.fbool(fields.clone(), "has_candidate")
+            if has_candidate {
+                let parsed = ext_attr_parse_unified(fields.clone(), base)
+                last_unified = parsed.clone()
+                has_last_unified = true
+                let accepted = kb.log_analysis.fbool(fields.clone(), "accepted")
+                let gate = kb.log_analysis.fstr(fields.clone(), "gate")
+                if accepted || (!final_gate.is_empty() && gate == final_gate) {
+                    chosen = parsed.clone()
+                    chosen_unified = true
+                }
+            }
+        } else if ev == "scoring" {
+            let cand = kb.log_analysis.fstr(fields.clone(), "cand")
+            let cand_lc = kb.text.lower(cand.clone())
+            if !final_cand_lc.is_empty() && cand_lc == final_cand_lc {
+                let cls = kb.log_analysis.fstr(fields.clone(), "correction_class")
+                if !cls.is_empty() {
+                    correction_class = cls
+                }
+            }
+        } else if ev == "calibration" {
+            let accepted = kb.log_analysis.fbool(fields.clone(), "accepted")
+            if accepted {
+                let parsed = ext_attr_parse_legacy(fields.clone(), base)
+                legacy_fallback = parsed.clone()
+                has_legacy_fallback = true
+                let cand = kb.log_analysis.fstr(fields.clone(), "cand")
+                let cand_lc = kb.text.lower(cand.clone())
+                if final_cand_lc.is_empty() || cand_lc == final_cand_lc {
+                    legacy_matched = parsed.clone()
+                    has_legacy_matched = true
+                }
+            }
+        } else if ev == "tap_bias_gate" {
+            let saved = kb.log_analysis.fbool(fields.clone(), "saved")
+            let blocked = kb.log_analysis.fbool(fields.clone(), "blocked")
+            if saved {
+                tap_state = "bias_saved"
+            } else if blocked {
+                tap_state = "bias_blocked"
+            } else {
+                tap_state = "bias_active"
+            }
+        } else if ev == "tap_geometry_apply" {
+            let reason = kb.log_analysis.fstr(fields.clone(), "reason")
+            if reason == "applied" {
+                tap_state = "geometry_applied"
+            } else {
+                tap_state = "geometry_cold"
+            }
+        }
+    }
+    let mut_s = chosen.clone()
+    if scoring == "legacy" {
+        if has_legacy_matched {
+            mut_s = legacy_matched.clone()
+        } else if has_legacy_fallback {
+            mut_s = legacy_fallback.clone()
+        }
+    } else if !chosen_unified && has_last_unified {
+        mut_s = last_unified.clone()
+    }
+    mut_s.lang = lang.clone()
+    mut_s.category = category.clone()
+    mut_s.split = split.clone()
+    mut_s.scoring = scoring.clone()
+    mut_s.pool = pool.clone()
+    if final_has_decision {
+        mut_s.typed_known = final_known
+    }
+    if mut_s.source == "unknown" {
+        let stage_label = ext_attr_sanitize_label(final_stage.clone(), "unknown")
+        if stage_label != "unknown" {
+            mut_s.source = stage_label
+        }
+    }
+    if scoring == "unified" && !correction_class.is_empty() {
+        mut_s.correction_class = ext_attr_sanitize_label(correction_class.clone(), "unknown")
+    } else if scoring == "unified" && mut_s.correction_class == "unknown" {
+        mut_s.correction_class = "unknown"
+    } else if scoring == "legacy" && mut_s.correction_class == "unknown" {
+        mut_s.correction_class = "unclassified_legacy"
+    }
+    mut_s.tap_state = tap_state
+    let typed_lc = kb.text.lower(final_typed.clone())
+    let cand_lc = kb.text.lower(final_cand.clone())
+    mut_s.typed_len = kb.text.char_count(typed_lc.clone())
+    if !typed_lc.is_empty() && !cand_lc.is_empty() {
+        mut_s.edits = kb.keyboard.plain_edit_count(typed_lc.clone(), cand_lc)
+    } else {
+        mut_s.edits = 0u64
+    }
+    if scoring == "legacy" && final_gate == "context_resolved" {
+        mut_s.context_terms = true
+    }
+    mut_s
+}
+
+fn ext_attr_add(mut counts: Map<str, u64>, sample: ExtHardNegAttrSample, category: str, dimension: str, bucket: str) {
+    let b = ext_attr_sanitize_label(bucket, "unknown")
+    let key = "${category}\t${sample.split}\t${sample.scoring}\t${sample.pool}\t${dimension}\t${b}"
+    let old: u64 = counts.lookup(key.clone()) ?? 0
+    counts.insert(key, old + 1)
+}
+
+fn ext_attr_add_all(mut counts: Map<str, u64>, sample: ExtHardNegAttrSample, category: str) {
+    let oov = if sample.typed_known { "known" } else { "oov" }
+    let class_label = ext_attr_sanitize_label(sample.correction_class.clone(), "unknown")
+    let source_label = ext_attr_sanitize_label(sample.source.clone(), "unknown")
+    let tap_label = ext_attr_sanitize_label(sample.tap_state.clone(), "none")
+    let context_label = ext_attr_context_bucket(sample.clone())
+    let prior_bucket = if sample.components_present { ext_attr_signed_bucket(sample.prior) } else { "unknown" }
+    let spatial_bucket = if sample.components_present { ext_attr_signed_bucket(sample.spatial) } else { "unknown" }
+    let margin_bucket = if sample.components_present {
+        ext_attr_signed_bucket(sample.margin - sample.threshold)
+    } else {
+        "unknown"
+    }
+    let rival_bucket = ext_attr_rival_bucket(sample.clone())
+    ext_attr_add(mut counts, sample.clone(), category.clone(), "source", source_label)
+    ext_attr_add(mut counts, sample.clone(), category.clone(), "edits", ext_attr_edits_bucket(sample.edits))
+    ext_attr_add(mut counts, sample.clone(), category.clone(), "typed_oov", oov)
+    ext_attr_add(mut counts, sample.clone(), category.clone(), "class", class_label)
+    ext_attr_add(mut counts, sample.clone(), category.clone(), "length", ext_attr_length_bucket(sample.typed_len))
+    ext_attr_add(mut counts, sample.clone(), category.clone(), "context", context_label)
+    ext_attr_add(mut counts, sample.clone(), category.clone(), "tap", tap_label)
+    ext_attr_add(mut counts, sample.clone(), category.clone(), "prior", prior_bucket)
+    ext_attr_add(mut counts, sample.clone(), category.clone(), "spatial", spatial_bucket)
+    ext_attr_add(mut counts, sample.clone(), category.clone(), "decision_margin", margin_bucket)
+    ext_attr_add(mut counts, sample, category, "rival", rival_bucket)
+}
+
+pub fn ext_hard_negative_attr_lines(lang: str, samples: Vec<ExtHardNegAttrSample>) -> str {
+    let out = ""
+    if samples.is_empty() {
+        return out
+    }
+    let counts: Map<str, u64> = Map.new()
+    let totals: Map<str, u64> = Map.new()
+    let combined: Map<str, u64> = Map.new()
+    for sample in samples.clone() {
+        if sample.lang != lang {
+            continue
+        }
+        if sample.split != "dev" && sample.split != "val" {
+            continue
+        }
+        ext_attr_add_all(mut counts, sample.clone(), "all")
+        if sample.category == "injected" {
+            ext_attr_add_all(mut counts, sample.clone(), "injected")
+        }
+        let tkey = "${sample.split}\t${sample.scoring}\t${sample.pool}\tall"
+        let told: u64 = totals.lookup(tkey.clone()) ?? 0
+        totals.insert(tkey, told + 1)
+        let ckey = "${sample.scoring}\t${sample.pool}\tall"
+        let cold: u64 = combined.lookup(ckey.clone()) ?? 0
+        combined.insert(ckey, cold + 1)
+        if sample.category == "injected" {
+            let ikey = "${sample.split}\t${sample.scoring}\t${sample.pool}\tinjected"
+            let iold: u64 = totals.lookup(ikey.clone()) ?? 0
+            totals.insert(ikey, iold + 1)
+            let jkey = "${sample.scoring}\t${sample.pool}\tinjected"
+            let jold: u64 = combined.lookup(jkey.clone()) ?? 0
+            combined.insert(jkey, jold + 1)
+        }
+    }
+    let keys = counts.keys()
+    keys.sort()
+    for key in keys {
+        let parts = key.split("\t")
+        if parts.len() != 6 {
+            continue
+        }
+        let count: u64 = counts.lookup(key.clone()) ?? 0
+        out.push("ext_hard_negative_attr lang=${lang} split=${parts[1]} scoring=${parts[2]} pool=${parts[3]} category=${parts[0]} dimension=${parts[4]} bucket=${parts[5]} false_corrections=${count}\n")
+    }
+    let tkeys = totals.keys()
+    tkeys.sort()
+    for key in tkeys {
+        let parts = key.split("\t")
+        if parts.len() != 4 {
+            continue
+        }
+        let count: u64 = totals.lookup(key.clone()) ?? 0
+        out.push("ext_hard_negative_attr_summary lang=${lang} split=${parts[0]} scoring=${parts[1]} pool=${parts[2]} category=${parts[3]} false_corrections=${count}\n")
+    }
+    let ckeys = combined.keys()
+    ckeys.sort()
+    for key in ckeys {
+        let parts = key.split("\t")
+        if parts.len() != 3 {
+            continue
+        }
+        let count: u64 = combined.lookup(key.clone()) ?? 0
+        out.push("ext_hard_negative_attr_summary lang=${lang} split=devval scoring=${parts[0]} pool=${parts[1]} category=${parts[2]} false_corrections=${count}\n")
+    }
+    out
+}

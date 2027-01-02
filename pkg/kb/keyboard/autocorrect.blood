@@ -317,7 +317,40 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
             }
         }
     }
-    let final_reason: KeepReason = if proper_rejected {
+    let guard_rejected = false
+    if final_best is .Some(_) && kb.keyboard.autocorrect_guard_active(k) {
+        match final_best.clone() {
+            .Some(top) => {
+                let cfg_guard = k.tuning.calibration.clone()
+                let f_guard = kb.keyboard.calibration_features(k.lang, typed, top.clone())
+                let guard_input = kb.keyboard.empty_safety_guard_input()
+                guard_input.mode = "legacy"
+                guard_input.source = source.clone()
+                guard_input.typed_known = typed.known
+                guard_input.edits = kb.keyboard.plain_edit_count(typed_lc.clone(), top.lc.clone())
+                guard_input.margin = best_conf
+                guard_input.threshold = kb.keyboard.confidence_floor(cfg_guard, f_guard)
+                guard_input.has_runner = runner is .Some(_)
+                guard_input.rival_gap = if guard_input.has_runner { best_conf - runner_conf } else { 0.0 }
+                guard_input.rival_floor = kb.keyboard.margin_floor(cfg_guard, k.lang, typed.len, typed.known, top.elongation)
+                guard_input.context_terms = context_resolved
+                guard_input.context_delta = 0.0
+                guard_input.spatial = f_guard.spatial_cost
+                let guard_name = k.autocorrect_guard.clone()
+                if kb.keyboard.apply_safety_guard(mut k, guard_name, guard_input) {
+                    last_word = top.word.clone()
+                    last_count = top.count
+                    last_cost = top.cost
+                    final_best = .None
+                    guard_rejected = true
+                }
+            }
+            .None => {}
+        }
+    }
+    let final_reason: KeepReason = if guard_rejected {
+        KeepReason.SafetyGuard
+    } else if proper_rejected {
         KeepReason.ProperLikeOov
     } else if short_rejected {
         KeepReason.ShortLengthEdit
@@ -339,7 +372,9 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
                     }
                     .None => {}
                 }
-                let cal_reason: KeepReason = if proper_rejected {
+                let cal_reason: KeepReason = if guard_rejected {
+                    .SafetyGuard
+                } else if proper_rejected {
                     .ProperLikeOov
                 } else if short_rejected {
                     .ShortLengthEdit
@@ -608,6 +643,7 @@ fn fallback_keeps_prior_reason(reason: KeepReason) -> bool {
         .MultiWordProtected => true
         .PhraseGuarded => true
         .MorphologyProtected => true
+        .SafetyGuard => true
         _ => false
     }
 }
@@ -920,7 +956,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
             log_deep_search(mut k, word, shallow_word, shallow_edits, "", false, false)
         }
     }
-    if !pool_used && mut_best is .None && k.lang == .Ru && wlen >= AUTOCORRECT_MULTIWORD_MIN_LEN {
+    if !pool_used && mut_best is .None && mut_reason != .SafetyGuard && k.lang == .Ru && wlen >= AUTOCORRECT_MULTIWORD_MIN_LEN {
         split_attempted = true
         let splits = autocorrect_split_candidates(k, lc)
         split_hits = splits.len()
@@ -963,7 +999,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
         }
         log_split_search(mut k, word, split_hits, split_word, split_accepted, split_reason)
     }
-    if !pool_used && mut_best is .None && kb.text.char_count(lc) >= AUTOCORRECT_NEIGHBOR_MIN_LEN {
+    if !pool_used && mut_best is .None && mut_reason != .SafetyGuard && kb.text.char_count(lc) >= AUTOCORRECT_NEIGHBOR_MIN_LEN {
         neighbor_attempted = true
         let neighbors = autocorrect_neighbor_candidates(mut k, lc)
         neighbor_hits = neighbors.len()
@@ -1006,7 +1042,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
         }
         log_neighbor_search(mut k, word, neighbor_hits, neighbor_word, neighbor_accepted, neighbor_reason)
     }
-    if !pool_used && mut_best is .None && wlen >= AUTOCORRECT_WIDE_MIN_LEN {
+    if !pool_used && mut_best is .None && mut_reason != .SafetyGuard && wlen >= AUTOCORRECT_WIDE_MIN_LEN {
         tier2_attempted = true
         let pre_gate = mut_gate.clone()
         let pre_reason_enum = mut_reason

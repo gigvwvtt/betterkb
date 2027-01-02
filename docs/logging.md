@@ -185,7 +185,9 @@ enabled, structured events flow through `kb.logging`:
   and reason from the fallback, except when tier 1 already stopped on a hard
   guard reason (`short_length_edit`, `proper_like_oov`, `blocked`,
   `prefix_drop_guard`, `multiword_guard`, `phrase_guard`,
-  `morphology_guard`); that guard reason stays on the decision.
+  `morphology_guard`, `safety_guard`); that guard reason stays on the decision.
+  A safety-guard rejection is terminal and does not fall through to split,
+  neighbor or tier-2 candidate stages.
 - `src=typing ev=tap` / `ev=commit` — key label, touch offsets, word, language/
   mode/shift, commit trigger (`space`/`punct`), autocorrect from/to, candidates.
 - `src=typing ev=ngram.flush` — deferred n-gram flush boundary: `gate`
@@ -227,6 +229,18 @@ enabled, structured events flow through `kb.logging`:
   `rival_margin`) so candidate/winner attribution stays populated. Legacy mode
   emits neither scoring event; release logs stay silent because every event
   checks debug level first.
+- `src=autocorrect ev=safety_guard` (debug only, release-silent, opt-in) —
+  structured decision for the default-off OOV safety guard: `guard`, `mode`
+  (`legacy`/`unified`), `source`, `typed_known`, `edits`, `margin`,
+  `threshold`, `decision_margin`, `margin_ratio`, `has_runner`, `rival_gap`,
+  `rival_floor`, `rival_ratio`, `context_terms`, `context_delta`, `spatial`,
+  `rejected`, `reason` (`ratio_floor`/`ratio_pass`/`rival_floor`/`rival_pass`/
+  `known_skip`/`no_runner`/`no_threshold`/`off`/`unknown_guard`), `lang`.
+  Metrics `autocorrect.safety_guard.checked`, `.rejected` and `.passed` count
+  decisions. The `off` default, disabled debug logs and release builds emit
+  no line or metric. Rejected candidates keep the typed word with
+  `gate="safety_guard"` on `ev=decision`, legacy `ev=calibration` and unified
+  `ev=scoring_decision`/`ev=calibration`.
 - `src=autocorrect ev=calibration` — in legacy mode: typed word, known flag,
   bucket (`short`/`medium`/`long`/`extra_long`), candidate, edit/spatial/class
   costs, evidence/confidence and floors, rival margin/floor, accepted flag,

@@ -1,0 +1,172 @@
+namespace kb.keyboard
+
+// Opt-in, default-off autocorrect safety guard experiment.
+//
+// The guard runs only after the normal guard chain and scoring policy have
+// accepted a candidate. It never runs for the default `off` setting and does
+// not change scoring weights or production defaults. Presets are bounded,
+// deterministic confidence rules over existing decision features.
+
+pub const AUTOCORRECT_GUARD_OFF: str = "off"
+pub const AUTOCORRECT_GUARD_OOV_RATIO_1_25: str = "oov_ratio_1_25"
+pub const AUTOCORRECT_GUARD_OOV_RATIO_1_5: str = "oov_ratio_1_5"
+pub const AUTOCORRECT_GUARD_OOV_RIVAL_2: str = "oov_rival_2"
+pub const AUTOCORRECT_GUARD_OOV_RIVAL_4: str = "oov_rival_4"
+
+const AUTOCORRECT_GUARD_EPS: f64 = 0.0000001
+const AUTOCORRECT_GUARD_RATIO_1_25: f64 = 1.25
+const AUTOCORRECT_GUARD_RATIO_1_5: f64 = 1.5
+const AUTOCORRECT_GUARD_RIVAL_2: f64 = 2.0
+const AUTOCORRECT_GUARD_RIVAL_4: f64 = 4.0
+
+pub fn autocorrect_guard_valid(raw: str) -> bool {
+    let name = kb.text.lower(raw.trim())
+    name == AUTOCORRECT_GUARD_OFF
+        || name == AUTOCORRECT_GUARD_OOV_RATIO_1_25
+        || name == AUTOCORRECT_GUARD_OOV_RATIO_1_5
+        || name == AUTOCORRECT_GUARD_OOV_RIVAL_2
+        || name == AUTOCORRECT_GUARD_OOV_RIVAL_4
+}
+
+pub fn autocorrect_guard_normalize(raw: str) -> str {
+    let name = kb.text.lower(raw.trim())
+    if autocorrect_guard_valid(name.clone()) {
+        name
+    } else {
+        AUTOCORRECT_GUARD_OFF
+    }
+}
+
+pub fn autocorrect_guard_active(k: Keyboard) -> bool {
+    !k.autocorrect_guard.is_empty() && k.autocorrect_guard != AUTOCORRECT_GUARD_OFF
+}
+
+pub struct SafetyGuardInput {
+    pub mode: str
+    pub source: str
+    pub typed_known: bool
+    pub edits: u64
+    pub margin: f64
+    pub threshold: f64
+    pub has_runner: bool
+    pub rival_gap: f64
+    pub rival_floor: f64
+    pub context_terms: bool
+    pub context_delta: f64
+    pub spatial: f64
+}
+
+pub fn empty_safety_guard_input() -> SafetyGuardInput {
+    SafetyGuardInput {
+        mode: "legacy"
+        source: "unknown"
+        typed_known: false
+        edits: 0
+        margin: 0.0
+        threshold: 0.0
+        has_runner: false
+        rival_gap: 0.0
+        rival_floor: 0.0
+        context_terms: false
+        context_delta: 0.0
+        spatial: 0.0
+    }
+}
+
+fn guard_ratio(value: f64, floor: f64) -> f64 {
+    if floor <= 0.0 {
+        return 0.0
+    }
+    value / floor
+}
+
+/// Returns (rejected, reason). Only unknown typed tokens are eligible for the
+/// experiment presets; known words and user evidence follow the existing path.
+pub fn autocorrect_guard_reject(guard: str, input: SafetyGuardInput) -> (bool, str) {
+    let name = kb.text.lower(guard.trim())
+    if name == AUTOCORRECT_GUARD_OFF || name.is_empty() {
+        return (false, "off")
+    }
+    if input.typed_known {
+        return (false, "known_skip")
+    }
+    if name == AUTOCORRECT_GUARD_OOV_RATIO_1_25 {
+        if input.threshold <= 0.0 {
+            return (false, "no_threshold")
+        }
+        let reject = input.margin + AUTOCORRECT_GUARD_EPS < input.threshold * AUTOCORRECT_GUARD_RATIO_1_25
+        return (reject, if reject { "ratio_floor" } else { "ratio_pass" })
+    }
+    if name == AUTOCORRECT_GUARD_OOV_RATIO_1_5 {
+        if input.threshold <= 0.0 {
+            return (false, "no_threshold")
+        }
+        let reject = input.margin + AUTOCORRECT_GUARD_EPS < input.threshold * AUTOCORRECT_GUARD_RATIO_1_5
+        return (reject, if reject { "ratio_floor" } else { "ratio_pass" })
+    }
+    if name == AUTOCORRECT_GUARD_OOV_RIVAL_2 {
+        if !input.has_runner {
+            return (false, "no_runner")
+        }
+        if input.rival_floor <= 0.0 {
+            return (false, "no_rival_floor")
+        }
+        let reject = input.rival_gap + AUTOCORRECT_GUARD_EPS < input.rival_floor * AUTOCORRECT_GUARD_RIVAL_2
+        return (reject, if reject { "rival_floor" } else { "rival_pass" })
+    }
+    if name == AUTOCORRECT_GUARD_OOV_RIVAL_4 {
+        if !input.has_runner {
+            return (false, "no_runner")
+        }
+        if input.rival_floor <= 0.0 {
+            return (false, "no_rival_floor")
+        }
+        let reject = input.rival_gap + AUTOCORRECT_GUARD_EPS < input.rival_floor * AUTOCORRECT_GUARD_RIVAL_4
+        return (reject, if reject { "rival_floor" } else { "rival_pass" })
+    }
+    (false, "unknown_guard")
+}
+
+/// Evaluate and log one guard decision. Returns true when the accepted
+/// candidate must be rejected and the typed word kept. Release builds and the
+/// default `off` setting return before allocating or emitting anything.
+pub fn apply_safety_guard(mut k: Keyboard, guard: str, input: SafetyGuardInput) -> bool {
+    let name = kb.text.lower(guard.trim())
+    if name.is_empty() || name == AUTOCORRECT_GUARD_OFF {
+        return false
+    }
+    let decision = autocorrect_guard_reject(name.clone(), input)
+    let rejected = decision.0
+    let reason = decision.1
+    kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.safety_guard.checked")
+    if rejected {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.safety_guard.rejected")
+    } else {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.safety_guard.passed")
+    }
+    if !kb.logging.Log.wants(k.log, .Debug) {
+        return rejected
+    }
+    log_event(mut k, .Debug, "autocorrect", "safety_guard", [
+        kb.logging.text("guard", name.clone()),
+        kb.logging.text("mode", input.mode.clone()),
+        kb.logging.text("source", input.source.clone()),
+        kb.logging.flag("typed_known", input.typed_known),
+        kb.logging.uint("edits", input.edits),
+        kb.logging.float("margin", input.margin),
+        kb.logging.float("threshold", input.threshold),
+        kb.logging.float("decision_margin", input.margin - input.threshold),
+        kb.logging.float("margin_ratio", guard_ratio(input.margin, input.threshold)),
+        kb.logging.flag("has_runner", input.has_runner),
+        kb.logging.float("rival_gap", input.rival_gap),
+        kb.logging.float("rival_floor", input.rival_floor),
+        kb.logging.float("rival_ratio", guard_ratio(input.rival_gap, input.rival_floor)),
+        kb.logging.flag("context_terms", input.context_terms),
+        kb.logging.float("context_delta", input.context_delta),
+        kb.logging.float("spatial", input.spatial),
+        kb.logging.flag("rejected", rejected),
+        kb.logging.text("reason", reason),
+        kb.logging.text("lang", k.lang.code()),
+    ])
+    rejected
+}

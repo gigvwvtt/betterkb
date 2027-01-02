@@ -1,0 +1,114 @@
+namespace kb.eval
+
+// Counts-only hard-negative false-correction attribution tests. The parser is
+// fed synthetic debug lines so tests stay independent of production ranking;
+// emitted rows must never contain typed or candidate text.
+
+fn attr_test_settings() -> kb.settings.Settings {
+    let st = kb.settings.defaults()
+    let _ = st.set_bool("autoCapsBox", false)
+    st
+}
+
+fn attr_test_unified_lines() -> Vec<str> {
+    let lines: Vec<str> = []
+    lines.push("lvl=debug src=autocorrect ev=scoring_decision mode=\"unified\" source=\"tier1\" typed=\"щъяба\" cand=\"щъябаь\" has_candidate=true has_runner=true candidate_score=1.25 runner_score=0.95 margin=0.4 threshold=0.30 rival_margin=0.05 spatial=-0.125 word_prior=1.1 context_terms=true typed_ctx_term=0.0 cand_ctx_term=0.2 accepted=true gate=\"accepted\"")
+    lines.push("lvl=debug src=autocorrect ev=scoring cand=\"щъябаь\" correction_class=\"length_change\"")
+    lines.push("lvl=debug src=autocorrect ev=decision typed=\"щъяба\" cand=\"щъябаь\" known=false accepted=true gate=\"accepted\" stage=\"tier1\"")
+    lines
+}
+
+fn attr_test_legacy_lines() -> Vec<str> {
+    let lines: Vec<str> = []
+    lines.push("lvl=debug src=autocorrect ev=calibration source=\"tier1\" confidence=0.321 confidence_floor=0.30 evidence=0.61 spatial_cost=0.1 margin=0.05 margin_floor=0.05 cand=\"щъябаь\" accepted=true gate=\"accepted\" has_runner=true known=false typed=\"щъяба\"")
+    lines.push("lvl=debug src=autocorrect ev=decision typed=\"щъяба\" cand=\"щъябаь\" known=false accepted=true gate=\"accepted\" stage=\"tier1\"")
+    lines
+}
+
+test "hard negative attribution parser extracts buckets without raw text" {
+    let sample = ext_hard_neg_attr_sample_from_lines(attr_test_unified_lines(), "ru", "injected", "dev", "unified", "legacy")
+    assert sample.scoring == "unified" && sample.pool == "legacy"
+    assert sample.source == "tier1"
+    assert sample.edits > 0 && sample.edits < 4
+    assert !sample.typed_known
+    assert sample.correction_class == "length_change"
+    assert sample.typed_len == 5
+    assert sample.components_present
+    assert sample.context_terms && sample.context_delta > 0.19 && sample.context_delta < 0.21
+    assert sample.tap_state == "none"
+    assert sample.margin > 0.39 && sample.margin < 0.41
+    assert sample.threshold > 0.29 && sample.threshold < 0.31
+    assert sample.has_runner && sample.rival_gap > 0.29 && sample.rival_gap < 0.31
+    assert sample.rival_floor > 0.049 && sample.rival_floor < 0.051
+
+    let legacy = ext_hard_neg_attr_sample_from_lines(attr_test_legacy_lines(), "ru", "distractor", "val", "legacy", "legacy")
+    assert legacy.scoring == "legacy" && legacy.source == "tier1"
+    assert legacy.correction_class == "unclassified_legacy"
+    assert legacy.margin > 0.32 && legacy.margin < 0.322
+    assert legacy.threshold > 0.299 && legacy.threshold < 0.301
+    assert legacy.has_runner && legacy.rival_gap > 0.049 && legacy.rival_gap < 0.051
+    assert legacy.rival_floor > 0.049 && legacy.rival_floor < 0.051
+
+    assert ext_attr_edits_bucket(0) == "0"
+    assert ext_attr_edits_bucket(1) == "1"
+    assert ext_attr_edits_bucket(4) == "4plus"
+    assert ext_attr_length_bucket(3) == "len_1_3"
+    assert ext_attr_length_bucket(7) == "len_6_7"
+    assert ext_attr_length_bucket(8) == "len_8plus"
+    assert ext_attr_signed_bucket(-0.1) == "neg_small"
+    assert ext_attr_signed_bucket(-0.3) == "neg_0.25_0.5"
+    assert ext_attr_signed_bucket(0.0) == "zero"
+    assert ext_attr_signed_bucket(0.1) == "pos_small"
+    assert ext_attr_signed_bucket(0.3) == "pos_0.25_0.5"
+    assert ext_attr_signed_bucket(4.0) == "pos_4plus"
+}
+
+test "hard negative attribution lines are counts-only deterministic dev-val only" {
+    let dev = ext_hard_neg_attr_sample_from_lines(attr_test_unified_lines(), "ru", "injected", "dev", "unified", "legacy")
+    let val = ext_hard_neg_attr_sample_from_lines(attr_test_unified_lines(), "ru", "injected", "val", "unified", "legacy")
+    let test_sample = ext_hard_neg_attr_sample_from_lines(attr_test_unified_lines(), "ru", "injected", "test", "unified", "legacy")
+    let legacy = ext_hard_neg_attr_sample_from_lines(attr_test_legacy_lines(), "ru", "injected", "dev", "legacy", "legacy")
+    let samples: Vec<ExtHardNegAttrSample> = []
+    samples.push(dev)
+    samples.push(val)
+    samples.push(test_sample)
+    samples.push(legacy)
+    let lines = ext_hard_negative_attr_lines("ru", samples.clone())
+    assert lines.contains("ext_hard_negative_attr lang=ru split=dev scoring=unified pool=legacy category=injected dimension=source bucket=tier1 false_corrections=1")
+    assert lines.contains("category=all dimension=edits bucket=")
+    assert lines.contains("dimension=typed_oov bucket=oov")
+    assert lines.contains("dimension=class bucket=length_change")
+    assert lines.contains("dimension=length bucket=len_4_5")
+    assert lines.contains("dimension=context bucket=pos_small")
+    assert lines.contains("dimension=tap bucket=none")
+    assert lines.contains("dimension=prior bucket=pos_1_2")
+    assert lines.contains("dimension=spatial bucket=neg_small")
+    assert lines.contains("dimension=decision_margin bucket=pos_small")
+    assert lines.contains("dimension=rival bucket=wide")
+    assert lines.contains("ext_hard_negative_attr_summary lang=ru split=dev scoring=unified pool=legacy category=injected false_corrections=1")
+    assert lines.contains("ext_hard_negative_attr_summary lang=ru split=devval scoring=unified pool=legacy category=injected false_corrections=2")
+    assert lines.contains("ext_hard_negative_attr_summary lang=ru split=devval scoring=legacy pool=legacy category=injected false_corrections=1")
+    assert lines.contains("scoring=legacy pool=legacy category=injected dimension=rival bucket=at_floor")
+    assert !lines.contains("split=test")
+    assert !lines.contains("щъяба")
+    assert !lines.contains("typed=") && !lines.contains("cand=") && !lines.contains("word=")
+    let again = ext_hard_negative_attr_lines("ru", samples)
+    assert again == lines
+}
+
+test "hard negative eval captures attribution diagnostics without changing report rows" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", attr_test_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        let parsed = parse_ext_negative_text("ru\tinjected\tщъябаььь\n")
+        let report = evaluate_ext_hard_negatives(mut k, "ru", parsed.0)
+        assert report.total_rows == 1
+        assert report.kept + report.false_corrections == 1
+        assert report.hard_attr.len() <= report.false_corrections
+        let lines = ext_hard_negative_report_lines("ru", report, "abc", 4)
+        assert lines.contains("ext_hard_negative_summary lang=ru fixture_sha256=abc bytes=4 rows=1")
+        assert !lines.contains("щъябаььь")
+        assert !lines.contains("typed=") && !lines.contains("cand=")
+    }
+}
