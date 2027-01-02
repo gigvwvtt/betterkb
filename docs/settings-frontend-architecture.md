@@ -75,7 +75,8 @@ ru/betterkb/mobile/settings/
   appearance/
     AppearanceController.java        thin appearance coordinator: page skeleton and lifecycle
     AppearancePreviewSection.java    inline live keyboard preview, typing bubble, animated height
-    AppearanceSettingsSection.java   theme cards/picker, size/text/fonts/key options, scroll memory
+    AppearanceSettingsSection.java   theme cards/picker, size/text/fonts/key options,
+                                     advanced strip motion sliders, scroll memory
     PreviewController.java           fullscreen preview screen and keyboard lifecycle
   sound/
     SoundController.java             sound/vibration settings and feedback test UI
@@ -108,7 +109,8 @@ ru/betterkb/mobile/settings/
     DeveloperAutocorrectSection.java autocorrect profile and four feature switches
     DeveloperShareSection.java       diagnostics share card and log share sheet opener
     LogShareSheet.java / ShareWarningDialog.java
-  QuickActionsPrefs.java, HapticSettings.java, LicenseCatalog.java,
+  QuickActionsPrefs.java, HapticSettings.java, StripMotionSettings.java,
+  LicenseCatalog.java,
   TuningSettings.java, TuningCatalog.java, TuningParam.java, TunerStatus.java,
   AutocorrectFeatureSettings.java, FeaturePolicy.java
 ```
@@ -156,6 +158,7 @@ ev=variant.final.home.test_input chars=... has_text=...
 ev=variant.final.home.readiness enabled=... selected=... typed=... persisted=... warning=...
 ev=variant.final.home.test_persist action=save|clear source=... reason=... persisted=...
 ev=variant.final.palette.refresh cached=... dark=...
+ev=variant.final.appearance.strip_motion gate=live|reset duration_ms=... slide_dp=... ease_pct=...
 ev=variant.final.theme.change stored=... resolved=...
 ev=variant.final.tuning.preset id=... ok=... duration_ms=...
 ev=variant.final.dictionary.filter tab=... shown=... total=... duration_ms=...
@@ -174,11 +177,11 @@ Feature coverage: navigation/render, engine ready/failed/retry, theme/palette/ca
 ## Tests and manual QA points
 
 Automated JUnit coverage lives in `mobile/android/app/src/test/java/ru/betterkb/mobile/settings/`:
-`SettingsNavigatorTest` (back stack/direction/anchor/scroll/release-gated restore), `SettingsTelemetryTest` (line format, timing metrics, bounded fields, silent disabled/release sink), `ThemePaletteCacheTest`, `ThemeStateTest`, `SettingsPaletteTest`, `HomeReadinessTest` (effective completion and persistence reset rules), `HomeOnboardingPrefsTest` (boolean-only prefs wiring), instrumentation `HomeOnboardingPrefsDeviceTest` (SharedPrefsGateway roundtrip), `SearchMatcherTest`, `SettingsSearchIndexTest` (debug gating/cache/filter), `DictionaryModelTest`, `QuickActionsModelTest`, `TuningMathTest`, `TuningSettingsTest` (UI toggle group wiring; now checks `TuningTextSection`/`TuningParamsSection` own the toggle-group references), `HapticSettingsTest`, `QuickActionsPrefsTest`, `AutocorrectFeatureSettingsTest`, `FeaturePolicyTest`, `StringsParityTest` (EN/RU parity and no Telegram wording).
+`SettingsNavigatorTest` (back stack/direction/anchor/scroll/release-gated restore), `SettingsTelemetryTest` (line format, timing metrics, bounded fields, silent disabled/release sink), `ThemePaletteCacheTest`, `ThemeStateTest`, `SettingsPaletteTest`, `HomeReadinessTest` (effective completion and persistence reset rules), `HomeOnboardingPrefsTest` (boolean-only prefs wiring), instrumentation `HomeOnboardingPrefsDeviceTest` (SharedPrefsGateway roundtrip), `SearchMatcherTest`, `SettingsSearchIndexTest` (debug gating/cache/filter), `DictionaryModelTest`, `QuickActionsModelTest`, `TuningMathTest`, `TuningSettingsTest` (UI toggle group wiring; now checks `TuningTextSection`/`TuningParamsSection` own the toggle-group references), `HapticSettingsTest`, `StripMotionSettingsTest` (strip animation bounds/defaults and fake `PrefsGateway` persistence), `QuickActionsPrefsTest`, `AutocorrectFeatureSettingsTest`, `FeaturePolicyTest`, `StringsParityTest` (EN/RU parity and no Telegram wording); instrumentation `AppearanceStripMotionTest` (advanced appearance sliders present, live preview/persistence, reset).
 
 Manual QA on a device after CI install:
 1. Cold open: loading card, home three cards (`Theme/Typing/Sound`, RU `Как выглядит/Как печатает/Звук и вибрация`), onboarding checklist enable/select/test steps, test-input collapse after 1300ms and warning line. Type in Test typing: step 3 shows done, then close/reopen Settings and rotate; completion stays done and the checklist stays collapsed while enable/select are healthy and the engine opens. Disable or unselect the keyboard, trigger engine failure, switch the debug data profile, or clear app data: warning/failure UI appears, the checklist re-expands, and the persisted completion resets so a fresh open shows step 3 unchecked. Check logcat debug `ev=variant.final.home.test_persist` has only booleans/reasons, never the typed text.
-2. Appearance: theme cards and horizontal scroll position, 16 open/original themes + System, font samples, size/text size/space label/icon style/transparent/boxed/hints, live typing bubble, fullscreen preview prev/next theme, system bars follow light/dark.
+2. Appearance: theme cards and horizontal scroll position, 16 open/original themes + System, font samples, size/text size/space label/icon style/transparent/boxed/hints, advanced appearance strip motion sliders (duration 60–400 ms default 200, slide 0–12 dp default 6, easing 0–100% default 65) showing current values, live preview typing update, persistence after reopening, reset to defaults, live typing bubble, fullscreen preview prev/next theme, system bars follow light/dark.
 3. Tuning: Strict/Balanced/Relaxed preset selection highlight, reset confirmation, parameter groups/accordion, bottom-sheet editor reset/done, tuner switch/apply/reset and incognito caption.
 4. Dictionary: three tabs, debounced search over cached lists, live horizontal swipe between tabs, add/exists/blocked/learned toasts, block/unblock/forget/forget-all, add/remove words reflected in tabs. Open «Локальный частотный список…»/«Local frequency list…»: verify the self-provided/outside-support copy, active language status, picker open/cancel, valid RU and EN lists, wrong-language/malformed/ZIP/BKD/too-large errors, replace, remove confirmation, built-in dictionary restored after removal, and that debug private profile disables the buttons.
 5. Quick actions: header mini placement preview updates in place, drag reorder, drop-zone hide, restore from hidden, action preview bottom sheet close.

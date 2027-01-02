@@ -160,6 +160,12 @@ public final class SettingsSearchIndex {
                 lookAlias, Screen.APPEARANCE, "control:space_label");
         addSearchSetting(out, strings.get(R.string.variant_final_keys_icon_style), lookSection,
                 lookAlias, Screen.APPEARANCE, "control:icon_style");
+        addSearchSetting(out, strings.get(R.string.variant_final_strip_duration_title), lookSection,
+                lookAlias, Screen.APPEARANCE, "slider:strip_duration");
+        addSearchSetting(out, strings.get(R.string.variant_final_strip_slide_title), lookSection,
+                lookAlias, Screen.APPEARANCE, "slider:strip_slide");
+        addSearchSetting(out, strings.get(R.string.variant_final_strip_ease_title), lookSection,
+                lookAlias, Screen.APPEARANCE, "slider:strip_ease");
 
         String soundSection = strings.get(R.string.variant_final_sound_title);
         String soundAlias = strings.get(R.string.variant_final_search_alias_sound);
