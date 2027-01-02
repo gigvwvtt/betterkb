@@ -136,7 +136,7 @@ jobs:
       - name: Autocorrect scoring eval legacy vs unified variants (report-only)
         run: |
           set -euo pipefail
-          specs="legacy:default:legacy unified:base:unified-base unified:default:unified-default unified:lift_lo:unified-lift_lo unified:lift_hi:unified-lift_hi unified:lift_margin:unified-lift_margin unified:lift_spatial:unified-lift_spatial unified:lift_thresh:unified-lift_thresh unified:old_fix:unified-old_fix unified:raw_s035:unified-raw_s035 unified:raw_s050:unified-raw_s050 unified:raw_s070:unified-raw_s070 unified:raw_s085:unified-raw_s085 unified:raw_c035_s050:unified-raw_c035_s050 unified:lift_s050:unified-lift_s050 unified:ctxclip_mild_s040:unified-ctxclip_mild_s040 unified:ctxclip_strong_s020:unified-ctxclip_strong_s020 unified:ctxclip_strong_s040:unified-ctxclip_strong_s040 unified:ctxaux_s020:unified-ctxaux_s020 unified:ctxcombo_s020:unified-ctxcombo_s020 unified:ctxcombo_s040:unified-ctxcombo_s040 unified:evshort2:unified-evshort2 unified:evshort3:unified-evshort3 unified:evshort3_far10l7:unified-evshort3_far10l7 unified:evshort3_far8l5:unified-evshort3_far8l5 unified:evfar10l7:unified-evfar10l7 unified:evfar8l5:unified-evfar8l5"
+          specs="legacy:default:legacy unified:base:unified-base unified:default:unified-default unified:lift_lo:unified-lift_lo unified:lift_hi:unified-lift_hi unified:lift_margin:unified-lift_margin unified:lift_spatial:unified-lift_spatial unified:lift_thresh:unified-lift_thresh unified:old_fix:unified-old_fix unified:raw_s035:unified-raw_s035 unified:raw_s050:unified-raw_s050 unified:raw_s070:unified-raw_s070 unified:raw_s085:unified-raw_s085 unified:raw_c035_s050:unified-raw_c035_s050 unified:lift_s050:unified-lift_s050 unified:ctxclip_mild_s040:unified-ctxclip_mild_s040 unified:ctxclip_strong_s020:unified-ctxclip_strong_s020 unified:ctxclip_strong_s040:unified-ctxclip_strong_s040 unified:ctxaux_s020:unified-ctxaux_s020 unified:ctxcombo_s020:unified-ctxcombo_s020 unified:ctxcombo_s040:unified-ctxcombo_s040 unified:evshort2:unified-evshort2 unified:evshort3:unified-evshort3 unified:evshort3_far10l7:unified-evshort3_far10l7 unified:evshort3_far8l5:unified-evshort3_far8l5 unified:evfar10l7:unified-evfar10l7 unified:evfar8l5:unified-evfar8l5 unified:default:unified-morph-oov-strict:oov_strict unified:evshort2:unified-morph-oov-strict-evshort2:oov_strict"
           {
             echo "## Autocorrect scoring legacy vs unified variants (report-only)"
             echo '```'
@@ -144,13 +144,22 @@ jobs:
               mode=${spec%%:*}
               rest=${spec#*:}
               variant=${rest%%:*}
-              label=${rest#*:}
-              echo "autocorrect_scoring_section mode=${mode} variant=${variant} label=${label}"
+              rest=${rest#*:}
+              label=${rest%%:*}
+              morph=${rest#*:}
+              if [ "$morph" = "$rest" ]; then
+                morph="default"
+              fi
+              echo "autocorrect_scoring_section mode=${mode} variant=${variant} morph_variant=${morph} label=${label}"
               start=$(date +%s%N)
-              timeout 180 ./build/betterkb eval external --data-dir build/data --autocorrect-scoring "$mode" --autocorrect-scoring-variant "$variant" > "autocorrect-scoring-${label}.log"
+              if [ "$morph" = "default" ]; then
+                timeout 180 ./build/betterkb eval external --data-dir build/data --autocorrect-scoring "$mode" --autocorrect-scoring-variant "$variant" > "autocorrect-scoring-${label}.log"
+              else
+                timeout 180 ./build/betterkb eval external --data-dir build/data --autocorrect-scoring "$mode" --autocorrect-scoring-variant "$variant" --autocorrect-morph-variant "$morph" > "autocorrect-scoring-${label}.log"
+              fi
               end=$(date +%s%N)
-              echo "autocorrect_scoring_timing mode=${mode} variant=${variant} label=${label} eval_external_ms=$(((end - start) / 1000000))"
-              grep -E '^autocorrect_scoring_config|^autocorrect_scoring_variant_params|^ext_autocorrect_scoring_eval|^ext_autocorrect_scoring_split_eval|^ext_typo_eval lang=ru group=split:(dev|val) |^ext_context_v2_tuning |^ext_negative_eval lang=(ru|en) group=all split=(dev|val) category=all |^ext_negative_summary|^ext_hard_negative_eval lang=(ru|en) group=all split=(dev|val) category=all |^ext_hard_negative_eval lang=(ru|en) group=category:(injected|distractor) split=(dev|val) category=(injected|distractor) |^ext_hard_negative_summary' "autocorrect-scoring-${label}.log" || true
+              echo "autocorrect_scoring_timing mode=${mode} variant=${variant} morph_variant=${morph} label=${label} eval_external_ms=$(((end - start) / 1000000))"
+              grep -E '^autocorrect_scoring_config|^autocorrect_scoring_variant_params|^autocorrect_morph_variant_config|^ext_autocorrect_scoring_eval|^ext_autocorrect_scoring_split_eval|^ext_typo_eval lang=ru group=split:(dev|val) |^ext_context_v2_tuning |^ext_negative_eval lang=(ru|en) group=all split=(dev|val) category=all |^ext_negative_summary|^ext_hard_negative_eval lang=(ru|en) group=all split=(dev|val) category=all |^ext_hard_negative_eval lang=(ru|en) group=category:(injected|distractor) split=(dev|val) category=(injected|distractor) |^ext_hard_negative_summary' "autocorrect-scoring-${label}.log" || true
               grep -E '^ext_context_typo_eval|^ext_context_typo_family lang=(ru|en) family=(single_key|omission|transposition|two_edit) ' "autocorrect-scoring-${label}.log" || true
               if [ "$mode" = "unified" ]; then
                 grep '^ext_scoring_diag' "autocorrect-scoring-${label}.log" > "autocorrect-scoring-diag-${label}.log" || true
@@ -172,7 +181,8 @@ jobs:
             mode=${spec%%:*}
             rest=${spec#*:}
             variant=${rest%%:*}
-            label=${rest#*:}
+            rest=${rest#*:}
+            label=${rest%%:*}
             if [ "$mode" = "unified" ]; then
               echo "autocorrect_scoring_diag_section mode=${mode} variant=${variant} label=${label}"
               grep -E '^ext_scoring_diag scope=context lang=ru family=(single_key|omission|transposition|two_edit) split=(dev|val) outcome=(corrected_ok|wrong) ' "autocorrect-scoring-diag-${label}.log" | head -n 20 || true

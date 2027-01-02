@@ -437,6 +437,21 @@ candidate stages so the kept decision is terminal. The guard does not change
 scoring weights and is not enabled by production defaults. `eval external`
 records an explicit selection on `autocorrect_guard_config`.
 
+`pkg/kb/keyboard/autocorrect_morphology.blood` adds an opt-in, default-off
+morphology guard experiment selected by `Keyboard.autocorrect_morph_variant`
+(default `default`) or `eval external --autocorrect-morph-variant NAME`
+(`default`, `oov_strict`). The `oov_strict` variant skips the early or
+post-candidate morphology guard only for unknown typed tokens of length at
+least `5` whose guard reason is `public_lexicon` or `inflection`, and only when
+the correction candidate is an active-dictionary non-user word form at
+code-point edit distance `1`. Dictionary-known typed forms, short tokens, other
+protected reasons and candidates outside the active dictionary stay blocked.
+The variant records an explicit selection on `autocorrect_morph_variant_config`,
+emits counts-only debug `ev=morph_oov_strict` decisions and bounded
+`autocorrect.morph_oov_strict.{checked,allowed,blocked}` metrics. The scoring
+suite adds `unified-morph-oov-strict` and
+`unified-morph-oov-strict-evshort2` report-only rows.
+
 `eval external` captures bounded debug decision lines while replaying hard
 negatives and emits only counts-only `ext_hard_negative_attr` rows plus
 `ext_hard_negative_attr_summary` (split `dev`, `val`, and aggregate `devval`)
@@ -1279,6 +1294,7 @@ gh workflow run evals.yml --ref <branch> -f suite=scoring
   `ext_hard_negative_summary`, `ext_hard_negative_attr`,
   `ext_hard_negative_attr_summary`, `ext_candidate_score_audit`,
   `ext_candidate_score_audit_total`, `autocorrect_guard_config`,
+  `autocorrect_morph_variant_config`,
   `ext_candidate_audit`, `ext_candidate_pool_eval`, `ext_row_funnel`,
   `ext_row_funnel_summary`, `ext_row_funnel_total`,
   `ext_autocorrect_scoring_eval`, `ext_autocorrect_scoring_split_eval`,

@@ -456,12 +456,24 @@ enabled, structured events flow through `kb.logging`:
   (`early`/`post_candidate`/`no_candidate`/`known_candidate`), `reason`
   (`public_lexicon`/`hyphenated`/`particle`/`possessive`/`contraction`/
   `inflection`/`irregular`/`yo_form`), `rule_class` (`noun`/`adj`/`verb`/
-  `verb_guard`/`none`), `rule_suffix`, `feature`, `typed_len`, `stem_len`, and
-  for candidate checks `cand_protected`, `cand_reason`, `cand_rule_class`,
+  `verb_guard`/`none`), `rule_suffix`, `suffix_bucket`, `feature`,
+  `typed_len`, `len_bucket`, `typed_oov`, `stem_len`, and for candidate
+  checks `cand_protected`, `cand_reason`, `cand_rule_class`,
   `cand_rule_suffix`, `stem_match` and `suffix_match`. Emitted only when a
   morphology or known-morphology guard blocks a row. The external typo eval
   drains the debug buffer per case and emits only counts-only
   `ext_typo_morph_guard_eval` lines.
+- `src=autocorrect ev=morph_oov_strict` (debug only, release-silent, opt-in
+  `oov_strict` variant) — counts-only guard decision trace with no word or
+  candidate text: `lang`, `variant`, `point` (`early`/`post_candidate`),
+  `decision` (`allow`/`block`), `reason` (`allow`, `not_protected`,
+  `reason_not_lexicon`, `reason_unsupported`, `typed_short`, `typed_known`,
+  `same_word`, `cand_not_dict`, `distance_zero`, `distance_far`),
+  `morph_reason`, `rule_class`, `suffix_bucket`, `typed_len`, `len_bucket`,
+  `typed_oov`, `cand_in_dict` and `edit_bucket` (`none`/`1`/`2`/`3plus`).
+  Bounded metrics `autocorrect.morph_oov_strict.checked`, `.allowed` and
+  `.blocked` count decisions while the variant is active. Silent when logging
+  is off.
 - `src=autocorrect ev=neighbor_search` — bounded same-length one-edit
   dictionary neighbor fallback used when tier 1, deep scan and split found
   nothing: `lang`, `typed`, `hits`, `cand` (the accepted or rejected attempted

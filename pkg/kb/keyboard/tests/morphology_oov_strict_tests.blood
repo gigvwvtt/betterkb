@@ -1,0 +1,168 @@
+namespace kb.keyboard
+
+// Guard-boundary tests for the opt-in morphology OOV-strict experiment.
+
+fn oov_strict_settings() -> kb.settings.Settings {
+    let st = kb.settings.defaults()
+    let _ = st.set_bool("autoCapsBox", false)
+    st
+}
+
+fn oov_strict_ru_pack() -> kb.morphology.Pack {
+    let rules = "inflection\tо\t3\t5\tnone\tnoun\ninflection\tа\t4\t6\tnone\tnoun\n"
+    let lex = "крякв\nпроверка\nизвестное\nзашёл\nдом\n"
+    kb.morphology.parse_pack(rules, lex, "", "", "cat\n", "", "")
+}
+
+fn oov_strict_ru_dict() -> kb.dictionary.Dict {
+    kb.dictionary.load_text(.Ru, "проверки 100000\nкряква 100000\nкрэква 100000\nизвестное 100000\n")
+}
+
+fn oov_strict_prepare(mut k: Keyboard) -> Keyboard {
+    k.morph = oov_strict_ru_pack()
+    kb.keyboard.set_language(mut k, .Ru)
+    kb.keyboard.set_incognito(mut k, true)
+    k.ru_dict = oov_strict_ru_dict()
+    k
+}
+
+test "morph variant validates normalizes and defaults off" {
+    assert morph_variant_valid("default")
+    assert morph_variant_valid("OOV_STRICT")
+    assert !morph_variant_valid("oov")
+    assert morph_variant_normalize(" OOV_STRICT ") == "oov_strict"
+    assert morph_variant_normalize("bogus") == "default"
+    assert MORPH_VARIANT_DEFAULT == "default"
+    assert MORPH_VARIANT_OOV_STRICT == "oov_strict"
+    assert MORPH_OOV_STRICT_MIN_LEN == 5u64
+    assert MORPH_OOV_STRICT_MAX_EDIT == 1u64
+}
+
+test "morph oov strict guard boundaries allow only narrow oov cases" {
+    provide { std.sys.Host } {
+        let k0 = kb.keyboard.load("fixtures/mini", oov_strict_settings())?
+        let k = oov_strict_prepare(k0)
+        assert !morph_oov_strict_active(k)
+
+        let lex_guard = morphology_guard(k, "проверка")
+        assert lex_guard.protected && lex_guard.reason == .Lexicon
+        // Default off keeps the base guard decision.
+        assert !morph_early_guard_skips(k, "проверка", lex_guard)
+        assert !morphology_allows_correction(k, "проверка", "проверки", lex_guard)
+
+        k.autocorrect_morph_variant = MORPH_VARIANT_OOV_STRICT
+        assert morph_oov_strict_active(k)
+        assert morph_early_guard_skips(k, "проверка", lex_guard)
+        assert morph_oov_strict_early_reason(k, "проверка", lex_guard) == "allow"
+        assert morph_oov_strict_candidate_reason(k, "проверка", "проверки", lex_guard) == "allow"
+        assert morphology_allows_correction(k, "проверка", "проверки", lex_guard)
+
+        // Edit distance above 1 stays blocked even for a dictionary candidate.
+        assert morph_oov_strict_candidate_reason(k, "проверка", "крэква", lex_guard) == "distance_far"
+        // Candidate absent from the active dictionary stays blocked.
+        assert morph_oov_strict_candidate_reason(k, "проверка", "проверкя", lex_guard) == "cand_not_dict"
+        // Same token is not a correction.
+        assert morph_oov_strict_candidate_reason(k, "проверка", "проверка", lex_guard) == "same_word"
+
+        // Dictionary-known typed forms keep protection even if protected by
+        // the morphology lexicon/filter.
+        let known_guard = morphology_guard(k, "известное")
+        assert known_guard.protected
+        assert !morph_early_guard_skips(k, "известное", known_guard)
+        assert morph_oov_strict_early_reason(k, "известное", known_guard) == "typed_known"
+        assert morph_oov_strict_candidate_reason(k, "известное", "известныи", known_guard) == "typed_known"
+
+        // Short protected tokens stay blocked.
+        let short_guard = morphology_guard(k, "дом")
+        assert short_guard.protected
+        assert morph_oov_strict_early_reason(k, "дом", short_guard) == "typed_short"
+        assert morph_oov_strict_candidate_reason(k, "дом", "том", short_guard) == "typed_short"
+
+        // Non-lexicon/inflection protected reasons stay blocked (yo form).
+        let yo_guard = morphology_guard(k, "зашёл")
+        assert yo_guard.protected && yo_guard.reason == .YoForm
+        assert !morph_early_guard_skips(k, "зашёл", yo_guard)
+        assert morph_oov_strict_early_reason(k, "зашёл", yo_guard) == "reason_not_lexicon"
+        assert morph_oov_strict_candidate_reason(k, "зашёл", "зашло", yo_guard) == "reason_unsupported"
+
+        // Inflection-protected OOV token may reach a dictionary form at edit
+        // distance 1 even when the candidate suffix differs (base denies).
+        let infl_guard = morphology_guard(k, "крякво")
+        assert infl_guard.protected && infl_guard.reason == .Inflection
+        assert !kb.morphology.correction_allowed(k.morph, .Ru, "крякво", "кряква", infl_guard, k.ru_dict)
+        assert morph_oov_strict_candidate_reason(k, "крякво", "кряква", infl_guard) == "allow"
+        assert morphology_allows_correction(k, "крякво", "кряква", infl_guard)
+        assert morph_oov_strict_candidate_reason(k, "крякво", "крэква", infl_guard) == "distance_far"
+
+        // Unprotected typed tokens are not part of the strict class.
+        let unprotected = morphology_guard(k, "привет")
+        assert !unprotected.protected
+        assert !morph_early_guard_skips(k, "привет", unprotected)
+        assert morph_oov_strict_candidate_reason(k, "привет", "приветы", unprotected) == "not_protected"
+    }
+}
+
+test "morph oov strict variant allows strict oov corrections and logs counts only" {
+    provide { std.sys.Host } {
+        let off0 = kb.keyboard.load("fixtures/mini", oov_strict_settings())?
+        let off = oov_strict_prepare(off0)
+        kb.keyboard.enable_log(mut off, .Debug, 4096)
+        off.editor.set_text("проверка")
+        let _ = kb.keyboard.commit_current_word(mut off)
+        assert off.editor.text == "проверка"
+        let off_log = off.log.drain_text()
+        assert !off_log.contains("ev=morph_oov_strict")
+
+        let k0 = kb.keyboard.load("fixtures/mini", oov_strict_settings())?
+        let k = oov_strict_prepare(k0)
+        k.autocorrect_morph_variant = MORPH_VARIANT_OOV_STRICT
+        kb.keyboard.enable_log(mut k, .Debug, 4096)
+        k.editor.set_text("проверка")
+        assert kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "проверки"
+        let early_log = k.log.drain_text()
+        assert early_log.contains("src=autocorrect ev=morph_oov_strict")
+        assert early_log.contains("point=\"early\"")
+        assert early_log.contains("decision=\"allow\"")
+        assert early_log.contains("reason=\"allow\"")
+        assert early_log.contains("typed_oov=true")
+        assert early_log.contains("suffix_bucket=")
+        assert early_log.contains("len_bucket=")
+        assert !early_log.contains("проверка") && !early_log.contains("проверки")
+
+        k.editor.set_text("крякво")
+        assert kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "кряква"
+        let post_log = k.log.drain_text()
+        assert post_log.contains("src=autocorrect ev=morph_oov_strict")
+        assert post_log.contains("point=\"post_candidate\"")
+        assert post_log.contains("decision=\"allow\"")
+        assert post_log.contains("reason=\"allow\"")
+        assert post_log.contains("cand_in_dict=true")
+        assert post_log.contains("edit_bucket=\"1\"")
+        assert post_log.contains("suffix_bucket=\"1\"")
+        assert !post_log.contains("крякво") && !post_log.contains("кряква")
+
+        let metrics = k.log.metrics_snapshot()
+        assert metrics.contains("metric name=autocorrect.morph_oov_strict.checked")
+        assert metrics.contains("metric name=autocorrect.morph_oov_strict.allowed")
+
+        let default_post0 = kb.keyboard.load("fixtures/mini", oov_strict_settings())?
+        let default_post = oov_strict_prepare(default_post0)
+        default_post.editor.set_text("крякво")
+        let _ = kb.keyboard.commit_current_word(mut default_post)
+        assert default_post.editor.text == "крякво"
+    }
+}
+
+test "morph oov strict variant stays silent when debug logging is off" {
+    provide { std.sys.Host } {
+        let k0 = kb.keyboard.load("fixtures/mini", oov_strict_settings())?
+        let k = oov_strict_prepare(k0)
+        k.autocorrect_morph_variant = MORPH_VARIANT_OOV_STRICT
+        k.editor.set_text("проверка")
+        let _ = kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "проверки"
+        assert k.log.pending() == 0
+    }
+}

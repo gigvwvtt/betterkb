@@ -38,6 +38,7 @@ test "eval external usage documents report-only options" {
     assert usage.contains("--autocorrect-scoring-variant")
     assert usage.contains("--autocorrect-pool")
     assert usage.contains("--autocorrect-guard")
+    assert usage.contains("--autocorrect-morph-variant")
     assert usage.contains("Report-only")
 }
 

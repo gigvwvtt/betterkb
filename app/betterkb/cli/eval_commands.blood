@@ -465,6 +465,7 @@ fn eval_external_usage() -> str {
     s.push("  --max-targets N          production pipeline targets per sentence (default ${kb.eval.EXT_PIPELINE_MAX_TARGETS})\n")
     s.push("  --autocorrect-scoring M  autocorrect scoring path: legacy|unified (default legacy)\n")
     s.push("  --autocorrect-scoring-variant NAME  report-only unified scoring variant (default default)\n")
+    s.push("  --autocorrect-morph-variant NAME  opt-in morphology guard variant: default|oov_strict (default default)\n")
     s.push("  --autocorrect-pool M     candidate generation path: legacy|pool (default legacy)\n")
     s.push("  --autocorrect-decision D decision orchestration: staged|deferred (default staged)\n")
     s.push("  --autocorrect-guard NAME opt-in OOV safety guard: off|oov_ratio_1_25|oov_ratio_1_5|oov_rival_2|oov_rival_4 (default off)\n")
@@ -504,6 +505,8 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
     let use_deferred = false
     let autocorrect_guard = "off"
     let guard_explicit = false
+    let autocorrect_morph_variant = "default"
+    let morph_variant_explicit = false
     let i = start
     while i < args.len() {
         let flag = args[i].clone()
@@ -577,6 +580,15 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
                 return 2
             }
             scoring_variant = v
+            i += 2
+        } else if flag == "--autocorrect-morph-variant" {
+            let v = kb.text.lower(args[i + 1].clone().trim())
+            if !kb.keyboard.morph_variant_valid(v.clone()) {
+                std.sys.Stdio.eprintln("eval external: --autocorrect-morph-variant expects default|oov_strict")
+                return 2
+            }
+            autocorrect_morph_variant = kb.keyboard.morph_variant_normalize(v)
+            morph_variant_explicit = true
             i += 2
         } else if flag == "--autocorrect-pool" {
             let raw = args[i + 1].clone()
@@ -654,6 +666,7 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
     kb.keyboard.set_incognito(mut typo_k, true)
     typo_k.autocorrect_scoring = scoring
     typo_k.autocorrect_scoring_variant = scoring_variant.clone()
+    typo_k.autocorrect_morph_variant = autocorrect_morph_variant.clone()
     typo_k.autocorrect_pool = use_pool
     typo_k.autocorrect_deferred_decision = use_deferred
     typo_k.autocorrect_guard = autocorrect_guard.clone()
@@ -665,6 +678,9 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
     }
     if guard_explicit {
         out("autocorrect_guard_config mode=${kb.keyboard.autocorrect_scoring_name(scoring)} variant=${scoring_variant} guard=${autocorrect_guard}\n")?
+    }
+    if morph_variant_explicit {
+        out("autocorrect_morph_variant_config mode=${kb.keyboard.autocorrect_scoring_name(scoring)} variant=${scoring_variant} morph_variant=${autocorrect_morph_variant}\n")?
     }
     let typo_report = kb.eval.evaluate_ext_typo(mut typo_k, typo_fixture)
     out(kb.eval.ext_typo_report_lines(typo_path.clone(), typo_report.clone()))?
@@ -739,6 +755,7 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
         }
         pk.autocorrect_scoring = scoring
         pk.autocorrect_scoring_variant = scoring_variant.clone()
+        pk.autocorrect_morph_variant = autocorrect_morph_variant.clone()
         pk.autocorrect_pool = use_pool
         pk.autocorrect_deferred_decision = use_deferred
         pk.autocorrect_guard = autocorrect_guard.clone()
