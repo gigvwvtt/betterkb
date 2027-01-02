@@ -587,7 +587,7 @@ jobs:
   newsru_slice:
     if: inputs.experiment == 'newsru-slice'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     permissions:
       contents: read
     env:
@@ -727,7 +727,7 @@ jobs:
             echo "## NEWSru slice Q6 experiment"
             echo
             echo '```'
-            cat build/q6/newsru/out/prep-report.txt
+            cat build/q6/newsru/prep-report.txt
             echo '```'
             echo
             echo '```'
