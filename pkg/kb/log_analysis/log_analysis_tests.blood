@@ -254,6 +254,63 @@ test "reports contain bounded human sections and deterministic schema json" {
     assert auto_json.contains("\"top\":1")
 }
 
+test "ui event labels avoid duplicating variant or source prefixes" {
+    let log = ""
+    log.push("2027-01-01 10:00:00.000 I/betterkb.final: ev=variant.final.nav.open\n")
+    log.push("2027-01-01 10:00:00.100 I/betterkb.variant.c: ev=variant.c.nav\n")
+    log.push("2027-01-01 10:00:00.200 I/betterkb.final: ev=final.home.open\n")
+    log.push("2027-01-01 10:00:00.300 I/betterkb.final: ev=quick.preview.open action=settings\n")
+    let a = kb.log_analysis.analyze_text("ui.log", log, sample_filter())
+    assert (a.settings.ui_event_counts.lookup("variant.final.nav.open") ?? 0) == 1
+    assert (a.settings.ui_event_counts.lookup("variant.c.nav") ?? 0) == 1
+    assert (a.settings.ui_event_counts.lookup("final.home.open") ?? 0) == 1
+    assert (a.settings.ui_event_counts.lookup("final.quick.preview.open") ?? 0) == 1
+    assert (a.settings.ui_event_counts.lookup("final.variant.final.nav.open") ?? 0) == 0
+    assert (a.settings.ui_event_counts.lookup("variant.c.variant.c.nav") ?? 0) == 0
+    assert (a.settings.ui_event_counts.lookup("final.final.home.open") ?? 0) == 0
+    let text = kb.log_analysis.report_text(a.clone(), sections_of("settings"), 8)
+    assert text.contains("variant.final.nav.open")
+    assert text.contains("variant.c.nav")
+    assert text.contains("final.home.open")
+    assert text.contains("final.quick.preview.open")
+    assert !text.contains("final.variant.final.nav.open")
+    assert !text.contains("variant.c.variant.c.nav")
+    assert !text.contains("final.final.home.open")
+    let doc = kb.log_analysis.report_json(a.clone(), sections_of("settings"), 8)
+    assert doc.contains("\"variant.final.nav.open\":1")
+    assert doc.contains("\"variant.c.nav\":1")
+    assert doc.contains("\"final.home.open\":1")
+    assert doc.contains("\"final.quick.preview.open\":1")
+}
+
+test "implicit session inherits build and build counts stay session coherent" {
+    let log = ""
+    log.push("2027-01-01 10:00:00.000 D/betterkb.perf: draw 1x1 3ms\n")
+    log.push("2027-01-01 10:00:01.000 I/betterkb.session: session.start timestamp=1 version=\"0.1.0\" build=1 model=\"Synthetic\" api=35 lang=\"en-US\" ui_lang=\"ru\" theme=\"fresh\" layout=\"XXL\" boxed_keys=false\n")
+    log.push("2027-01-01 10:00:02.000 D/betterkb.perf: draw 1x1 4ms\n")
+    log.push("2027-01-01 10:00:03.000 I/betterkb.session: session.start timestamp=2 version=\"0.2.0\" build=2 model=\"Synthetic\" api=35 lang=\"en-US\" ui_lang=\"ru\" theme=\"fresh\" layout=\"XXL\" boxed_keys=false\n")
+    let a = kb.log_analysis.analyze_text("implicit.log", log, sample_filter())
+    assert a.overview.sessions.len() == 3
+    assert a.overview.sessions[0].label == "implicit"
+    assert a.overview.sessions[0].version == "0.1.0"
+    assert a.overview.sessions[0].build == "1"
+    assert a.overview.sessions[1].version == "0.1.0" && a.overview.sessions[1].build == "1"
+    assert a.overview.sessions[2].version == "0.2.0" && a.overview.sessions[2].build == "2"
+    assert (a.overview.build_counts.lookup("0.1.0/1") ?? 0) == 2
+    assert (a.overview.build_counts.lookup("0.2.0/2") ?? 0) == 1
+    let text = kb.log_analysis.report_text(a.clone(), sections_of("overview"), 8)
+    assert text.contains("sessions=3")
+    assert text.contains("builds: 0.1.0/1=2, 0.2.0/2=1")
+    let doc = kb.log_analysis.report_json(a.clone(), sections_of("overview"), 8)
+    assert doc.contains("\"builds\":{\"0.1.0/1\":2,\"0.2.0/2\":1}")
+
+    let orphan = kb.log_analysis.analyze_text("orphan.log", "2027-01-01 10:00:00.000 D/betterkb.perf: draw 1x1 3ms\n", sample_filter())
+    assert orphan.overview.sessions.len() == 1
+    assert orphan.overview.sessions[0].label == "implicit"
+    assert orphan.overview.sessions[0].build.is_empty()
+    assert orphan.overview.build_counts.keys().len() == 0
+}
+
 test "filters apply time session language source gate only-changed and section selection" {
     let log = sample_log()
     let f_since = sample_filter()

@@ -563,6 +563,14 @@ repeated. Exit codes: `0` ok, `1` unreadable/non-UTF-8 input, write failure or
 input with only malformed lines, `2` usage/missing input. Errors go to stderr;
 the tool never silently succeeds on a missing path.
 
+Session grouping creates an implicit session `#1` for valid lines that appear
+before the first `session.start`. When that first explicit `session.start`
+arrives while the implicit session has no `version` or `build`, the implicit
+session inherits both fields from the header. Logs with no explicit
+`session.start` keep an empty build on the implicit session. `builds` counts
+session records by `version/build` (or `version` when build is empty), so its
+total matches the sessions that carry build metadata.
+
 The report keeps raw refresh spam collapsed: candidate refreshes are counted
 by gate/kind, next-word sets and words are aggregated, settings/UI events are
 counted with bounded records, and timings are summarized. The default report is
@@ -608,7 +616,12 @@ drill-down into the raw log.
   `language_transitions`, `setting_changes` (`key=value`), `ui_events`,
   `share_warnings` (`kind/result`), `quick_preview_actions`,
   `dictionary_swipes` (`from->to`), plus `state_records`/`ui_records`
-  (`{timestamp,file,line,source,event,fields}`).
+  (`{timestamp,file,line,source,event,fields}`). UI count keys and rendered
+  record labels leave an event unchanged when it already starts with
+  `variant.` or `${source}.`, and otherwise prefix it with `${source}.`;
+  duplicate labels such as `final.variant.final.*` or
+  `variant.c.variant.c.*` do not appear. JSON records keep the raw `source`
+  and `event` fields.
 - `nextword`: `refreshes`, `deferred_refreshes`, `empty_sets`,
   `duplicate_entry_sets`, `distinct_sets`, `distinct_words`, `top_sets`
   (`{cands,count}`), `top_words` (`{word,count}`), `q6` (`{score_count,
