@@ -150,7 +150,9 @@ test "shape likelihood sanitizes parameters and reports bounded geometry statuse
     assert !mismatch.valid && mismatch.status is .LengthMismatch && mismatch.chars == 2
     assert mismatch.likelihood == 0.0
 
-    let punct = shape_likelihood_eval_default(.En, "!!", one_x, one_y)
+    let punct_x: [f64] = [0.0, 0.0]
+    let punct_y: [f64] = [0.0, 0.0]
+    let punct = shape_likelihood_eval_default(.En, "!!", punct_x, punct_y)
     assert !punct.valid && punct.status is .NoGeometry && punct.skipped == 2
 
     let mixed_x: [f64] = [0.0, 0.0]
