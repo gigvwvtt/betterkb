@@ -95,13 +95,14 @@ test "unified scoring typo eval emits counts-only attribution and legacy stays s
         assert evidence_line.contains("short_oov_keep_len=3")
         assert evidence_line.contains("noctx_cost_min=8")
         assert evidence_line.contains("noctx_len_max=5")
-        let combo_line = ext_scoring_variant_params_line("unified", "combo_raw040_ctxrel15_ev2")
-        assert combo_line.contains("variant=combo_raw040_ctxrel15_ev2")
+        let combo_line = ext_scoring_variant_params_line("unified", "combo_raw045_ctxrel15_mrel04_ev2")
+        assert combo_line.contains("variant=combo_raw045_ctxrel15_mrel04_ev2")
         assert combo_line.contains("context_mode=raw_logp")
-        assert combo_line.contains("spatial_weight=0.4000")
+        assert combo_line.contains("spatial_weight=0.4500")
         assert combo_line.contains("ctx_neg_floor=0.0000")
         assert combo_line.contains("ctx_aux_neutral=false")
         assert combo_line.contains("ctx_active_threshold_relief=0.1500")
+        assert combo_line.contains("ctx_active_margin_relief=0.0400")
         assert combo_line.contains("short_oov_keep_len=2")
         let unified_lines = ext_typo_report_lines("inline.tsv", unified)
         assert unified_lines.contains("ext_scoring_diag scope=isolated")
@@ -119,10 +120,11 @@ test "unified scoring typo eval emits counts-only attribution and legacy stays s
 test "scoring diag parser selects matching decision gate and aggregates counts only" {
     let lines: Vec<str> = []
     lines.push("lvl=debug src=autocorrect ev=decision gate=\"accepted\" accepted=true")
-    lines.push("lvl=debug src=autocorrect ev=scoring_decision gate=\"accepted\" accepted=true has_candidate=true has_runner=true context_terms=true q6_model=true typed_ctx_known=false cand_ctx_known=true typed_ctx_floor=false cand_ctx_floor=false typed_ctx_logp=-1.5 cand_ctx_logp=-0.5 typed_ctx_lift=0.1 cand_ctx_lift=0.4 typed_ctx_term=0.055 cand_ctx_term=0.22 spatial=-0.2 word_prior=1.2 class_prior=-0.08 personal=0.0 typed_no_error_score=0.5 candidate_score=1.2 margin=0.7 threshold=0.28 rival_margin=0.05 runner_score=0.9")
+    lines.push("lvl=debug src=autocorrect ev=scoring_decision gate=\"accepted\" accepted=true has_candidate=true has_runner=true context_terms=true ctx_active_relief=true q6_model=true typed_ctx_known=false cand_ctx_known=true typed_ctx_floor=false cand_ctx_floor=false typed_ctx_logp=-1.5 cand_ctx_logp=-0.5 typed_ctx_lift=0.1 cand_ctx_lift=0.4 typed_ctx_term=0.055 cand_ctx_term=0.22 spatial=-0.2 word_prior=1.2 class_prior=-0.08 personal=0.0 typed_no_error_score=0.5 candidate_score=1.2 margin=0.7 threshold=0.28 rival_margin=0.05 runner_score=0.9")
     let sample = ext_scoring_sample_from_lines(lines, "unit", "ru", "spelling", "dev", "corrected_ok")
     assert sample.accepted && sample.has_candidate && sample.has_runner
     assert sample.gate == "accepted"
+    assert sample.ctx_active_relief
     assert sample.typed_ctx_logp == -1.5 && sample.cand_ctx_lift == 0.4
     assert sample.spatial == -0.2 && sample.margin == 0.7
     assert sample.runner_gap > 0.29 && sample.runner_gap < 0.31
@@ -130,6 +132,7 @@ test "scoring diag parser selects matching decision gate and aggregates counts o
     samples.push(sample)
     let diag = ext_scoring_diag_lines(samples, "unit")
     assert diag.contains("ext_scoring_diag scope=unit lang=ru family=spelling split=dev outcome=corrected_ok rows=1 cand=1 accepted=1")
+    assert diag.contains("ctx_active_relief=1")
     assert diag.contains("family=all split=all outcome=corrected_ok")
     assert diag.contains("mean_margin=0.7000")
     assert diag.contains("gates=\"accepted:1,\"")

@@ -98,6 +98,40 @@ Q6-обучение или `data/public/`.
 `feature\t<id>\t<0|1>`; старые состояния без строк `feature` загружаются с
 `balanced`. Неизвестные id и некорректные значения игнорируются.
 
+## Runtime opt-in scoring mode, variant and safety guard
+
+`pkg/kb/keyboard/autocorrect_runtime.blood` exposes the existing opt-in
+unified scoring variant and safety guard selection to the Android runtime
+without changing production defaults. `Keyboard.autocorrect_scoring` stays
+`legacy`, `Keyboard.autocorrect_scoring_variant` stays `default` and
+`Keyboard.autocorrect_guard` stays `off`; nothing is enabled by default.
+
+- Valid modes: `legacy`/`unified`. Valid variants: all ids accepted by
+  `unified_variant_valid` (the debug Developer UI exposes the validated
+  `default` and `evshort2` entries); valid guards: `off`, `oov_ratio_1_25`,
+  `oov_ratio_1_5`, `oov_rival_2`, `oov_rival_4`.
+- Invalid setter calls are rejected without changing state. Persisted lines
+  fall back safely: unknown mode to `legacy`, unknown variant to `default`,
+  unknown guard to `off`.
+- Non-default values persist as `scoring\tmode\t<id>`,
+  `scoring\tvariant\t<id>` and `scoring\tguard\t<id>` lines in engine state;
+  default state writes no `scoring` lines. `reset_autocorrect_runtime_config`
+  restores all three defaults.
+- Release builds ignore stored experiment overrides: `Engine` calls the reset
+  path after state load/reopen when `FeaturePolicy.allowAutocorrectExperiments`
+  is false. The Developer UI section is debug-only.
+- Android `AutocorrectRuntimeSettings` mirrors the ids and safe fallbacks;
+  C ABI adds `bkb_set_autocorrect_scoring_mode`,
+  `bkb_set_autocorrect_scoring_variant`, `bkb_set_autocorrect_guard` and
+  `bkb_reset_autocorrect_runtime_config`; JNI exposes
+  `nativeSetAutocorrectScoringMode`, `nativeSetAutocorrectScoringVariant`,
+  `nativeSetAutocorrectGuard` and `nativeResetAutocorrectRuntime`; `Engine`
+  exposes matching getters/setters and `tuning` status JSON includes
+  `scoring_mode`, `scoring_variant` and `guard`.
+- No promotion or default change: `evshort2` remains the recall-neutral
+  report-only unified candidate and `oov_ratio_1_25` remains the guard preset
+  that passed the legacy keep bar; production defaults stay Legacy.
+
 ## API
 
 Blood (`kb.keyboard`): `tuning_catalog_json()`, `get_tuning_param()`,
@@ -107,7 +141,9 @@ Blood (`kb.keyboard`): `tuning_catalog_json()`, `get_tuning_param()`,
 `set_autocorrect_feature()`, `apply_autocorrect_profile()`,
 `autocorrect_feature_ids()`, `autocorrect_profile_ids()`,
 `detect_autocorrect_profile()`, `get_autocorrect_feature()`,
-`set_autocorrect_feature_value()`, `observe_tuner_signal()`,
+`set_autocorrect_feature_value()`, `set_autocorrect_scoring_mode()`,
+`set_autocorrect_scoring_variant()`, `set_autocorrect_guard_preset()`,
+`reset_autocorrect_runtime_config()`, `observe_tuner_signal()`,
 `set_tuner_enabled()`, `apply_tuner_config()`, `apply_tuner()`, `reset_tuner()`.
 Каталог `tuning_catalog_json()` дополнительно содержит `features`
 (`key`, `kind=bool`, `group`, `default`, `label`, `description`) и
@@ -116,6 +152,8 @@ Blood (`kb.keyboard`): `tuning_catalog_json()`, `get_tuning_param()`,
 C ABI (`app/betterkb-mobile/ffi/tuning.blood`): `bkb_tuning_catalog`,
 `bkb_tuning_status`, `bkb_tuner_status`, `bkb_set_tuning`,
 `bkb_set_autocorrect_feature`, `bkb_apply_autocorrect_profile`,
+`bkb_set_autocorrect_scoring_mode`, `bkb_set_autocorrect_scoring_variant`,
+`bkb_set_autocorrect_guard`, `bkb_reset_autocorrect_runtime_config`,
 `bkb_apply_tuning_preset`, `bkb_reset_tuning`, `bkb_set_tuner_enabled`,
 `bkb_tuner_apply`, `bkb_tuner_reset`.
 

@@ -1,0 +1,128 @@
+namespace kb.keyboard
+
+// Tests for the opt-in runtime scoring mode, unified variant and safety guard
+// configuration: defaults, validation, persistence, safe fallbacks, runtime
+// selection, debug logging/metrics and release-silence.
+
+fn runtime_test_settings() -> kb.settings.Settings {
+    let st = kb.settings.defaults()
+    let _ = st.set_bool("autoCapsBox", false)
+    st
+}
+
+test "runtime scoring config defaults to legacy and validates ids" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", runtime_test_settings())?
+        assert k.autocorrect_scoring == .Legacy
+        assert k.autocorrect_scoring_variant == "default"
+        assert k.autocorrect_guard == "off"
+        assert normalize_autocorrect_scoring_mode("legacy") == .Legacy
+        assert normalize_autocorrect_scoring_mode("UNIFIED") == .Unified
+        assert normalize_autocorrect_scoring_mode("nope") == .Legacy
+        assert normalize_autocorrect_scoring_variant("EVSHORT2") == "evshort2"
+        assert normalize_autocorrect_scoring_variant("nope") == "default"
+        assert normalize_autocorrect_runtime_guard("OOV_RATIO_1_25") == "oov_ratio_1_25"
+        assert normalize_autocorrect_runtime_guard("nope") == "off"
+
+        assert set_autocorrect_scoring_mode(mut k, "unified")
+        assert k.autocorrect_scoring == .Unified
+        assert set_autocorrect_scoring_variant(mut k, "evshort2")
+        assert k.autocorrect_scoring_variant == "evshort2"
+        assert set_autocorrect_guard_preset(mut k, "oov_ratio_1_25")
+        assert k.autocorrect_guard == "oov_ratio_1_25"
+
+        assert !set_autocorrect_scoring_mode(mut k, "nope")
+        assert k.autocorrect_scoring == .Unified
+        assert !set_autocorrect_scoring_variant(mut k, "nope")
+        assert k.autocorrect_scoring_variant == "evshort2"
+        assert !set_autocorrect_guard_preset(mut k, "nope")
+        assert k.autocorrect_guard == "oov_ratio_1_25"
+
+        reset_autocorrect_runtime_config(mut k)
+        assert k.autocorrect_scoring == .Legacy
+        assert k.autocorrect_scoring_variant == "default"
+        assert k.autocorrect_guard == "off"
+    }
+}
+
+test "runtime scoring config persists falls back safely and logs decisions" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", runtime_test_settings())?
+        assert !kb.persist.serialize(k).contains("scoring\t")
+        kb.keyboard.enable_log(mut k, .Debug, 1024)
+        assert set_autocorrect_scoring_mode(mut k, "unified")
+        assert set_autocorrect_scoring_variant(mut k, "evshort2")
+        assert set_autocorrect_guard_preset(mut k, "oov_ratio_1_25")
+        let log = k.log.drain_text()
+        assert log.contains("src=autocorrect ev=runtime_config")
+        assert log.contains("field=\"mode\"")
+        assert log.contains("field=\"variant\"")
+        assert log.contains("field=\"guard\"")
+        assert log.contains("mode=\"unified\"")
+        assert log.contains("variant=\"evshort2\"")
+        assert log.contains("guard=\"oov_ratio_1_25\"")
+        assert log.contains("gate=\"config\"")
+        assert log.contains("ok=true")
+        let metrics = k.log.metrics_snapshot()
+        assert metrics.contains("metric name=autocorrect.runtime_config.set")
+        assert !set_autocorrect_scoring_mode(mut k, "nope")
+        let unknown_log = k.log.drain_text()
+        assert unknown_log.contains("ok=false")
+        assert unknown_log.contains("reason=\"unknown_value\"")
+        assert k.log.metrics_snapshot().contains("metric name=autocorrect.runtime_config.unknown")
+
+        let state = kb.persist.serialize(k)
+        assert state.contains("scoring\tmode\tunified\n")
+        assert state.contains("scoring\tvariant\tevshort2\n")
+        assert state.contains("scoring\tguard\toov_ratio_1_25\n")
+        let k2 = kb.keyboard.load("fixtures/mini", runtime_test_settings())?
+        assert kb.persist.apply(mut k2, state)
+        assert k2.autocorrect_scoring == .Unified
+        assert k2.autocorrect_scoring_variant == "evshort2"
+        assert k2.autocorrect_guard == "oov_ratio_1_25"
+
+        let k3 = kb.keyboard.load("fixtures/mini", runtime_test_settings())?
+        kb.keyboard.enable_log(mut k3, .Debug, 1024)
+        assert kb.persist.apply(mut k3,
+                "betterkb-state\t1\nscoring\tmode\tbogus\nscoring\tvariant\tbogus\nscoring\tguard\tbogus\n")
+        assert k3.autocorrect_scoring == .Legacy
+        assert k3.autocorrect_scoring_variant == "default"
+        assert k3.autocorrect_guard == "off"
+        let fallback_log = k3.log.drain_text()
+        assert fallback_log.contains("reason=\"unknown_fallback\"")
+        assert fallback_log.contains("gate=\"state_load\"")
+        assert k3.log.metrics_snapshot().contains("metric name=autocorrect.runtime_config.fallback")
+
+        reset_autocorrect_runtime_config(mut k3)
+        assert !kb.persist.serialize(k3).contains("scoring\t")
+        let silent = kb.keyboard.load("fixtures/mini", runtime_test_settings())?
+        assert kb.persist.apply(mut silent, "betterkb-state\t1\nscoring\tmode\tbogus\n")
+        assert silent.autocorrect_scoring == .Legacy
+        assert set_autocorrect_scoring_mode(mut silent, "unified")
+        assert !set_autocorrect_scoring_mode(mut silent, "nope")
+        assert silent.log.pending() == 0
+        assert silent.log.metrics_snapshot().is_empty()
+    }
+}
+
+test "runtime config setters drive unified scoring and safety guard at commit" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", runtime_test_settings())?
+        k.morph = kb.morphology.load_pack("fixtures/mini/open_morphology")
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        assert set_autocorrect_scoring_mode(mut k, "unified")
+        assert set_autocorrect_scoring_variant(mut k, "evshort2")
+        assert set_autocorrect_guard_preset(mut k, "oov_ratio_1_25")
+        kb.keyboard.enable_log(mut k, .Debug, 4096)
+        k.editor.set_text("превет")
+        let did = kb.keyboard.commit_current_word(mut k)
+        assert did
+        assert k.editor.text == "привет"
+        let log = k.log.drain_text()
+        assert log.contains("src=autocorrect ev=scoring")
+        assert log.contains("mode=\"unified\"")
+        assert log.contains("src=autocorrect ev=safety_guard")
+        assert log.contains("guard=\"oov_ratio_1_25\"")
+    }
+}

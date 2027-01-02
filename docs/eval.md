@@ -385,12 +385,14 @@ delta `> 0`) bypass the guard. Rejections keep the typed word with
 Iteration 6 adds four report-only promotion combos on `raw_s035`
 (raw log probability, `ctx_weight=0.22`, normalized spatial weight `0.35`,
 margins `0.05`/`0.08`) with the recall-neutral `evshort2` short-OOV guard:
-`combo_raw035_ev2` adds only the guard; `combo_raw040_ctxrel10_ev2`,
-`combo_raw040_ctxrel15_ev2` and `combo_raw045_ctxrel15_ev2` raise normalized
-spatial weight to `0.40`/`0.40`/`0.45` and add an acceptance-threshold relief
-of `0.10`/`0.15`/`0.15` applied only when context terms are active
-(`context_terms=true`). The relief is never applied to no-context isolated
-typo scoring and the threshold still floors at `0.05`. All combo values remain
+`combo_raw035_ev2` adds only the guard;
+`combo_raw040_ctxrel15_mrel04_ev2`, `combo_raw045_ctxrel15_mrel04_ev2` and
+`combo_raw045_ctxrel20_mrel06_ev2` raise normalized spatial weight to
+`0.40`/`0.45`/`0.45` and add acceptance-threshold relief
+(`0.15`/`0.15`/`0.20`) and rival-margin relief (`0.04`/`0.04`/`0.06`) applied
+only when context terms are active (`context_terms=true`). The threshold floors
+at `0.05` and the rival margin at `0.01`; neither relief applies to no-context
+isolated typo scoring. All combo values remain
 report-only; defaults stay at thresholds `0.28`/`0.50` and dictionary prior
 weights `1.15`/`0.85`. No variant changes the production `Legacy` default.
 
@@ -411,7 +413,8 @@ variant and records it on the `autocorrect_scoring_config` line; unified runs
 also print `autocorrect_scoring_variant_params` with the resolved context mode,
 context weight, floor, negative clamp `ctx_neg_floor`, auxiliary neutralization
 `ctx_aux_neutral`, context-active threshold relief
-`ctx_active_threshold_relief`, evidence-guard limits `short_oov_keep_len`,
+`ctx_active_threshold_relief`, context-active rival-margin relief
+`ctx_active_margin_relief`, evidence-guard limits `short_oov_keep_len`,
 `noctx_cost_min`, `noctx_len_max`, spatial mode, spatial weight, margins and
 thresholds.
 The context-bearing `ext_context_typo_eval` and `ext_context_typo_family` lines
@@ -419,7 +422,10 @@ evaluate the trailing target token with non-empty `context_before` from the
 pinned Tatoeba held-out sentences, and `ext_negative_eval`/`ext_negative_summary`
 evaluate the protected negatives. `ext_context_v2_tuning` aggregates the
 expanded context v2 typo families and negatives for the `dev` and `val` splits
-only. Unified passes also emit bounded, counts-only `ext_scoring_diag` lines
+only. The `ext_scoring_diag` lines include `ctx_active_relief` counts, and
+`ext_candidate_score_audit` adds `ctx_relief` and `evidence_guard` dimensions
+for per-outcome activation checks. Unified passes also emit bounded,
+counts-only `ext_scoring_diag` lines
 grouped by language, family, deterministic split and outcome with gate counts,
 floor/OOV counts, margin/rival pass counts, means and histograms; no word text
 is included. The manual `evals.yml` workflow (suite `scoring`) runs legacy and

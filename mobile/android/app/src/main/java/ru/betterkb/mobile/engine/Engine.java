@@ -25,6 +25,7 @@ import ru.betterkb.mobile.BuildConfig;
 import ru.betterkb.mobile.logging.DebugLog;
 import ru.betterkb.mobile.logging.DebugMetrics;
 import ru.betterkb.mobile.settings.AutocorrectFeatureSettings;
+import ru.betterkb.mobile.settings.AutocorrectRuntimeSettings;
 import ru.betterkb.mobile.settings.FeaturePolicy;
 import ru.betterkb.mobile.settings.TunerStatus;
 import ru.betterkb.mobile.settings.TuningCatalog;
@@ -217,6 +218,7 @@ public final class Engine implements AutoCloseable {
             loadStateFile();
             if (!FeaturePolicy.allowAutocorrectExperiments(BuildConfig.DEBUG)) {
                 nativeEngine.applyAutocorrectProfile(AutocorrectFeatureSettings.PROFILE_BALANCED);
+                nativeEngine.resetAutocorrectRuntime();
             }
             long t2 = System.nanoTime();
             refresh();
@@ -395,6 +397,9 @@ public final class Engine implements AutoCloseable {
     public void reloadState() {
         if (!nativeEngine.isOpen()) return;
         loadStateFile();
+        if (!FeaturePolicy.allowAutocorrectExperiments(BuildConfig.DEBUG)) {
+            nativeEngine.resetAutocorrectRuntime();
+        }
         refresh();
     }
 
@@ -484,6 +489,18 @@ public final class Engine implements AutoCloseable {
         return state.autocorrectFeatureProfile.isEmpty()
                 ? AutocorrectFeatureSettings.PROFILE_BALANCED
                 : state.autocorrectFeatureProfile;
+    }
+
+    public String autocorrectScoringMode() {
+        return AutocorrectRuntimeSettings.normalizeMode(state.autocorrectScoringMode);
+    }
+
+    public String autocorrectScoringVariant() {
+        return AutocorrectRuntimeSettings.normalizeVariant(state.autocorrectScoringVariant);
+    }
+
+    public String autocorrectGuard() {
+        return AutocorrectRuntimeSettings.normalizeGuard(state.autocorrectGuard);
     }
 
     /** Typed numeric tuning parameters with labels, units, defaults and bounds. */
@@ -1119,6 +1136,9 @@ public final class Engine implements AutoCloseable {
                 }
                 return false;
             }
+            if (!FeaturePolicy.allowAutocorrectExperiments(BuildConfig.DEBUG)) {
+                fresh.resetAutocorrectRuntime();
+            }
             if (forceContextModel || contextModelEnabled()) fresh.ensureQ6();
             refreshGate.advance();
             NativeEngine old = nativeEngine;
@@ -1171,6 +1191,27 @@ public final class Engine implements AutoCloseable {
     /** Apply one engine-level autocorrect feature profile. */
     public boolean applyAutocorrectProfile(String id) {
         boolean r = nativeEngine.applyAutocorrectProfile(id);
+        if (r) act();
+        return r;
+    }
+
+    /** Switch the opt-in runtime scoring path between Legacy and Unified. */
+    public boolean setAutocorrectScoringMode(String mode) {
+        boolean r = nativeEngine.setAutocorrectScoringMode(mode);
+        if (r) act();
+        return r;
+    }
+
+    /** Select the unified scoring variant; unknown values are rejected. */
+    public boolean setAutocorrectScoringVariant(String variant) {
+        boolean r = nativeEngine.setAutocorrectScoringVariant(variant);
+        if (r) act();
+        return r;
+    }
+
+    /** Select the opt-in safety guard preset; unknown values are rejected. */
+    public boolean setAutocorrectGuard(String guard) {
+        boolean r = nativeEngine.setAutocorrectGuard(guard);
         if (r) act();
         return r;
     }

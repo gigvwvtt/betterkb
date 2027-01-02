@@ -33,6 +33,8 @@ pub struct ExtCandidateScoreAuditSample {
     pub threshold_pass: str
     pub evidence_pass: str
     pub rival_pass: str
+    pub ctx_active_relief: bool
+    pub evidence_guard: str
     pub margin: f64
     pub threshold: f64
     pub rival_gap: f64
@@ -83,6 +85,8 @@ fn csa_empty_sample() -> ExtCandidateScoreAuditSample {
         threshold_pass: "unknown"
         evidence_pass: "unknown"
         rival_pass: "unknown"
+        ctx_active_relief: false
+        evidence_guard: "none"
         margin: 0.0
         threshold: 0.0
         rival_gap: 0.0
@@ -128,6 +132,7 @@ fn csa_parse_unified(fields: Map<str, str>, mut_s: ExtCandidateScoreAuditSample)
     s.typed_class = csa_sanitize_label(kb.log_analysis.fstr(fields.clone(), "typed_class"), "unknown")
     s.cand_cost = kb.log_analysis.fu64(fields.clone(), "edit_cost")
     s.context_active = kb.log_analysis.fbool(fields.clone(), "context_terms")
+    s.ctx_active_relief = kb.log_analysis.fbool(fields.clone(), "ctx_active_relief")
     s.has_candidate = true
     s.components_present = true
     s.margin = kb.log_analysis.ff64(fields.clone(), "margin")
@@ -259,6 +264,7 @@ pub fn ext_candidate_score_audit_sample_from_lines(lines: Vec<str>, scope: str, 
     let fallback_found = false
     let extra_type = ""
     let extra_class = ""
+    let extra_guard = "none"
     for line in lines.clone() {
         let fields = kb.log_analysis.parse_fields(line.clone())
         let src = kb.log_analysis.fstr(fields.clone(), "src")
@@ -285,6 +291,11 @@ pub fn ext_candidate_score_audit_sample_from_lines(lines: Vec<str>, scope: str, 
                     trace_reason = reason
                     trace_source = source
                 }
+            }
+        } else if ev == "evidence_guard" {
+            let reason = kb.log_analysis.fstr(fields.clone(), "reason")
+            if !reason.is_empty() {
+                extra_guard = csa_sanitize_label(reason, "unknown")
             }
         } else if ev == "calibration" {
             let parsed = if scoring == "unified" {
@@ -331,6 +342,7 @@ pub fn ext_candidate_score_audit_sample_from_lines(lines: Vec<str>, scope: str, 
     mut_s.scoring = scoring.clone()
     mut_s.pool = pool.clone()
     mut_s.outcome = outcome.clone()
+    mut_s.evidence_guard = extra_guard.clone()
     mut_s.accepted = if final_has_decision { final_accepted } else { mut_s.accepted }
     mut_s.final_gate = csa_sanitize_label(if final_gate.is_empty() { "unknown" } else { final_gate.clone() }, "unknown")
     mut_s.typed_known = final_known
@@ -564,7 +576,14 @@ fn csa_add_all(mut counts: Map<str, u64>, sample: ExtCandidateScoreAuditSample, 
     }
     let context_band = csa_context_band(sample.clone())
     let spatial_band = csa_spatial_band(sample.clone())
+    let relief_bucket = if sample.components_present {
+        if sample.ctx_active_relief { "active" } else { "inactive" }
+    } else {
+        "unknown"
+    }
     csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "cand_cost", cost_bucket.clone())
+    csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "ctx_relief", relief_bucket.clone())
+    csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "evidence_guard", sample.evidence_guard.clone())
     csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "context_band", context_band.clone())
     csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "length_cost", "${len_bucket}__${cost_bucket}")
     csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "context_length", "${context_band}__${len_bucket}")

@@ -176,6 +176,35 @@ public class TuningBackendTest {
     }
 
     @Test
+    public void engineStateParsesAutocorrectRuntimeConfigAndDefaults() throws Exception {
+        String json = "{\"tuning\":{\"preset\":\"balanced\","
+                + "\"scoring_mode\":\"unified\",\"scoring_variant\":\"evshort2\","
+                + "\"guard\":\"oov_ratio_1_25\",\"values\":{},\"tuner\":{}}}";
+        EngineState state = new EngineState();
+        skipLayoutLoad(state);
+        state.applyFull(json, null);
+        assertEquals("unified", state.autocorrectScoringMode);
+        assertEquals("evshort2", state.autocorrectScoringVariant);
+        assertEquals("oov_ratio_1_25", state.autocorrectGuard);
+
+        EngineState legacy = new EngineState();
+        skipLayoutLoad(legacy);
+        legacy.applyFull("{\"tuning\":{\"preset\":\"balanced\",\"values\":{},\"tuner\":{}}}", null);
+        assertEquals("", legacy.autocorrectScoringMode);
+        assertEquals("", legacy.autocorrectScoringVariant);
+        assertEquals("", legacy.autocorrectGuard);
+        assertEquals("legacy",
+                ru.betterkb.mobile.settings.AutocorrectRuntimeSettings
+                        .normalizeMode(legacy.autocorrectScoringMode));
+        assertEquals("default",
+                ru.betterkb.mobile.settings.AutocorrectRuntimeSettings
+                        .normalizeVariant(legacy.autocorrectScoringVariant));
+        assertEquals("off",
+                ru.betterkb.mobile.settings.AutocorrectRuntimeSettings
+                        .normalizeGuard(legacy.autocorrectGuard));
+    }
+
+    @Test
     public void privacyFlagsAndDeferredClipboardStayOutsideTuningPresets() {
         for (String key : TuningSettings.KEYS) {
             String lower = key.toLowerCase();

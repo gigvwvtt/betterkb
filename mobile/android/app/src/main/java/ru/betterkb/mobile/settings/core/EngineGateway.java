@@ -90,6 +90,18 @@ public interface EngineGateway {
 
     boolean setAutocorrectFeature(String key, boolean on);
 
+    String autocorrectScoringMode();
+
+    String autocorrectScoringVariant();
+
+    String autocorrectGuard();
+
+    boolean setAutocorrectScoringMode(String mode);
+
+    boolean setAutocorrectScoringVariant(String variant);
+
+    boolean setAutocorrectGuard(String guard);
+
     boolean reloadData();
 
     String metricsSnapshot();

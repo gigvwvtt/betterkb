@@ -222,8 +222,12 @@ enabled, structured events flow through `kb.logging`:
   `cand_ctx_term` (negative clamp or auxiliary-channel neutralization to the
   typed no-error term); default variants log `ctx_gated=false`.
   `ctx_active_relief=true` means an iteration 6 combo applied its report-only
-  acceptance-threshold relief because context terms were active; variants
-  without that relief log `ctx_active_relief=false`. The
+  acceptance-threshold or rival-margin relief because context terms were
+  active; variants without that relief log `ctx_active_relief=false`. The
+  `ext_scoring_diag` lines count these rows in `ctx_active_relief=<n>` and the
+  candidate audit emits `dimension=ctx_relief` (`active`/`inactive`) plus
+  `dimension=evidence_guard` with the terminal guard reason so activation is
+  measurable per outcome. The
   per-word `src=autocorrect ev=scoring_decision` summary repeats the fields
   for the selected or top candidate plus `source`, `runner`, `runner_score`,
   `has_runner`, `accepted=true|false` and the selected/kept `gate` reason
@@ -713,6 +717,14 @@ events without changing existing e2e log strings:
   `tuning.feature.unknown`, `tuning.feature_profile`,
   `tuning.feature_profile.unknown`, `tuning.tuner.accept`,
   `tuning.tuner.reject`, `tuning.tuner.clamp`. Details: [tuning.md](tuning.md).
+- `src=autocorrect ev=runtime_config` (debug only, release-silent) -
+  opt-in runtime scoring/guard configuration changes and persisted fallbacks:
+  `field` (`mode`/`variant`/`guard`/`reset`), `ok`, `changed`, `mode`
+  (`legacy`/`unified`), `variant`, `guard`, `gate` (`config`/`state_load`) and
+  `reason` (`applied`/`persisted`/`unknown_value`/`unknown_fallback`/`reset`).
+  Metrics `autocorrect.runtime_config.set`, `.unknown`, `.fallback` and
+  `.reset`. No user text is logged; disabled debug logs and release builds
+  emit no line or metric. Details: [tuning.md](tuning.md).
 - IME input-view lifecycle (debug only, `betterkb.session`):
   `ime.input_view action=create|recreate|reuse|attach|skip parent=<type> detach=none|removed|failed elapsed_ms=<n> reason=<source>`
   records view creation, framework reuse, stale-parent detach in

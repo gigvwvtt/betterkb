@@ -151,9 +151,9 @@ test "unified scoring variants expose expected parameter modes" {
     assert unified_variant_valid("ctxcombo_s020")
     assert unified_variant_valid("ctxcombo_s040")
     assert unified_variant_valid("combo_raw035_ev2")
-    assert unified_variant_valid("combo_raw040_ctxrel10_ev2")
-    assert unified_variant_valid("combo_raw040_ctxrel15_ev2")
-    assert unified_variant_valid("combo_raw045_ctxrel15_ev2")
+    assert unified_variant_valid("combo_raw040_ctxrel15_mrel04_ev2")
+    assert unified_variant_valid("combo_raw045_ctxrel15_mrel04_ev2")
+    assert unified_variant_valid("combo_raw045_ctxrel20_mrel06_ev2")
     assert !unified_variant_valid("nope")
     let base = unified_params_for_variant("base")
     assert base.context_mode == .RawLogProb
@@ -229,28 +229,40 @@ test "unified scoring variants expose expected parameter modes" {
     assert combo_ev2.short_oov_keep_len == 2u64
     assert combo_ev2.ctx_neg_floor == 0.0 && !combo_ev2.ctx_aux_neutral
     assert combo_ev2.ctx_active_threshold_relief == 0.0
-    let combo_r10 = unified_params_for_variant("combo_raw040_ctxrel10_ev2")
-    assert combo_r10.context_mode == .RawLogProb
-    assert combo_r10.spatial_weight == UNIFIED_ITER4_SPATIAL_WEIGHT
-    assert combo_r10.ctx_active_threshold_relief == UNIFIED_ITER6_CTX_ACTIVE_THRESHOLD_RELIEF_10
-    assert combo_r10.short_oov_keep_len == 2u64
-    assert combo_r10.ctx_neg_floor == 0.0 && !combo_r10.ctx_aux_neutral
-    let combo_r15 = unified_params_for_variant("combo_raw040_ctxrel15_ev2")
-    assert combo_r15.spatial_weight == UNIFIED_ITER4_SPATIAL_WEIGHT
-    assert combo_r15.ctx_active_threshold_relief == UNIFIED_ITER6_CTX_ACTIVE_THRESHOLD_RELIEF_15
-    assert combo_r15.short_oov_keep_len == 2u64
-    let combo_r45 = unified_params_for_variant("combo_raw045_ctxrel15_ev2")
+    assert combo_ev2.ctx_active_margin_relief == 0.0
+    let combo_r40 = unified_params_for_variant("combo_raw040_ctxrel15_mrel04_ev2")
+    assert combo_r40.context_mode == .RawLogProb
+    assert combo_r40.spatial_weight == UNIFIED_ITER4_SPATIAL_WEIGHT
+    assert combo_r40.ctx_active_threshold_relief == UNIFIED_ITER6_CTX_ACTIVE_THRESHOLD_RELIEF_15
+    assert combo_r40.ctx_active_margin_relief == UNIFIED_ITER6_CTX_ACTIVE_MARGIN_RELIEF_04
+    assert combo_r40.short_oov_keep_len == 2u64
+    assert combo_r40.ctx_neg_floor == 0.0 && !combo_r40.ctx_aux_neutral
+    let combo_r45 = unified_params_for_variant("combo_raw045_ctxrel15_mrel04_ev2")
     assert combo_r45.spatial_weight == UNIFIED_ITER6_SPATIAL_WEIGHT_045
     assert combo_r45.ctx_active_threshold_relief == UNIFIED_ITER6_CTX_ACTIVE_THRESHOLD_RELIEF_15
+    assert combo_r45.ctx_active_margin_relief == UNIFIED_ITER6_CTX_ACTIVE_MARGIN_RELIEF_04
     assert combo_r45.short_oov_keep_len == 2u64
+    let combo_r45b = unified_params_for_variant("combo_raw045_ctxrel20_mrel06_ev2")
+    assert combo_r45b.spatial_weight == UNIFIED_ITER6_SPATIAL_WEIGHT_045
+    assert combo_r45b.ctx_active_threshold_relief == UNIFIED_ITER6_CTX_ACTIVE_THRESHOLD_RELIEF_20
+    assert combo_r45b.ctx_active_margin_relief == UNIFIED_ITER6_CTX_ACTIVE_MARGIN_RELIEF_06
+    assert combo_r45b.short_oov_keep_len == 2u64
     assert def.ctx_active_threshold_relief == 0.0 && s035.ctx_active_threshold_relief == 0.0
+    assert def.ctx_active_margin_relief == 0.0 && s035.ctx_active_margin_relief == 0.0
     assert unified_context_threshold(def, 0.28, true) == 0.28
-    assert unified_context_threshold(combo_r10, 0.28, false) == 0.28
-    let relieved = unified_context_threshold(combo_r10, 0.28, true)
-    assert relieved == 0.28 - UNIFIED_ITER6_CTX_ACTIVE_THRESHOLD_RELIEF_10
-    assert unified_context_threshold(combo_r15, 0.16, true) == 0.16 - UNIFIED_ITER6_CTX_ACTIVE_THRESHOLD_RELIEF_15
-    assert unified_context_threshold(combo_r15, 0.10, true) == 0.05
-    assert unified_context_threshold(combo_r15, 0.08, true) == 0.05
+    assert unified_context_threshold(combo_r40, 0.28, false) == 0.28
+    let relieved = unified_context_threshold(combo_r40, 0.28, true)
+    assert relieved == 0.28 - UNIFIED_ITER6_CTX_ACTIVE_THRESHOLD_RELIEF_15
+    assert unified_context_threshold(combo_r45b, 0.30, true) == 0.30 - UNIFIED_ITER6_CTX_ACTIVE_THRESHOLD_RELIEF_20
+    assert unified_context_threshold(combo_r40, 0.10, true) == 0.05
+    assert unified_context_threshold(combo_r40, 0.08, true) == 0.05
+    assert unified_context_rival_margin(def, 0.05, true) == 0.05
+    assert unified_context_rival_margin(combo_r40, 0.05, false) == 0.05
+    let m_relieved = unified_context_rival_margin(combo_r40, 0.05, true)
+    assert m_relieved == 0.05 - UNIFIED_ITER6_CTX_ACTIVE_MARGIN_RELIEF_04
+    assert unified_context_rival_margin(combo_r40, 0.08, true) == 0.08 - UNIFIED_ITER6_CTX_ACTIVE_MARGIN_RELIEF_04
+    assert unified_context_rival_margin(combo_r45b, 0.05, true) == 0.01
+    assert unified_context_rival_margin(combo_r45b, 0.08, true) == 0.08 - UNIFIED_ITER6_CTX_ACTIVE_MARGIN_RELIEF_06
     assert unified_context_mode_name(.RawLogProb) == "raw_logp"
     assert unified_context_mode_name(.Lift) == "lift"
     assert unified_spatial_mode_name(.Normalized) == "normalized"

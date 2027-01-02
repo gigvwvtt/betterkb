@@ -119,6 +119,10 @@ extern uint64_t bkb_tuner_status(uint64_t handle, uint8_t *out, size_t out_len);
 extern uint64_t bkb_set_tuning(uint64_t handle, const uint8_t *key, size_t key_len, double value);
 extern uint64_t bkb_set_autocorrect_feature(uint64_t handle, const uint8_t *key, size_t key_len, uint32_t on);
 extern uint64_t bkb_apply_autocorrect_profile(uint64_t handle, const uint8_t *id, size_t id_len);
+extern uint64_t bkb_set_autocorrect_scoring_mode(uint64_t handle, const uint8_t *mode, size_t mode_len);
+extern uint64_t bkb_set_autocorrect_scoring_variant(uint64_t handle, const uint8_t *variant, size_t variant_len);
+extern uint64_t bkb_set_autocorrect_guard(uint64_t handle, const uint8_t *guard, size_t guard_len);
+extern uint64_t bkb_reset_autocorrect_runtime_config(uint64_t handle);
 extern uint64_t bkb_apply_tuning_preset(uint64_t handle, const uint8_t *id, size_t id_len);
 extern uint64_t bkb_reset_tuning(uint64_t handle);
 extern uint64_t bkb_set_tuner_enabled(uint64_t handle, uint32_t on);
@@ -1101,6 +1105,39 @@ JNIEXPORT jint JNICALL JNI_FN(nativeApplyAutocorrectProfile)(JNIEnv *env, jclass
     (void)cls;
     return (jint)with_bytes(env, handle, id, bkb_apply_autocorrect_profile,
                             "bkb_apply_autocorrect_profile");
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeSetAutocorrectScoringMode)(JNIEnv *env, jclass cls,
+                                                               jlong handle, jbyteArray mode) {
+    (void)cls;
+    return (jint)with_bytes(env, handle, mode, bkb_set_autocorrect_scoring_mode,
+                            "bkb_set_autocorrect_scoring_mode");
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeSetAutocorrectScoringVariant)(JNIEnv *env, jclass cls,
+                                                                  jlong handle,
+                                                                  jbyteArray variant) {
+    (void)cls;
+    return (jint)with_bytes(env, handle, variant, bkb_set_autocorrect_scoring_variant,
+                            "bkb_set_autocorrect_scoring_variant");
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeSetAutocorrectGuard)(JNIEnv *env, jclass cls,
+                                                         jlong handle, jbyteArray guard) {
+    (void)cls;
+    return (jint)with_bytes(env, handle, guard, bkb_set_autocorrect_guard,
+                            "bkb_set_autocorrect_guard");
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeResetAutocorrectRuntime)(JNIEnv *env, jclass cls,
+                                                             jlong handle) {
+    (void)env;
+    (void)cls;
+    ensure_thread();
+    if (handle == 0) return 0;
+    uint64_t r = bkb_reset_autocorrect_runtime_config((uint64_t)handle);
+    check_trap("bkb_reset_autocorrect_runtime_config");
+    return (jint)r;
 }
 
 JNIEXPORT jint JNICALL JNI_FN(nativeResetTuning)(JNIEnv *env, jclass cls, jlong handle) {
