@@ -225,6 +225,34 @@ test "bounded learned store evicts deterministically" {
     }
 }
 
+test "pair evidence matches count probability and recency for present and missing pairs" {
+    let l = kb.nextword.new_learned()
+    l.learn("я", "хочу")
+    l.learn("я", "хочу")
+    l.learn("я", "хочу")
+    l.learn("я", "знаю")
+    let hit = l.pair_evidence("я", "хочу")
+    assert hit.count == l.count("я хочу")
+    assert hit.count == 3
+    let p_diff = hit.probability - l.probability("я", "хочу")
+    assert p_diff > -0.000001 && p_diff < 0.000001
+    let r_diff = hit.recency - l.pair_recency("я", "хочу")
+    assert r_diff > -0.000001 && r_diff < 0.000001
+    let miss = l.pair_evidence("я", "нет")
+    assert miss.count == 0 && miss.probability == 0.0 && miss.recency == 0.0
+    let unseen_context = l.pair_evidence("нет", "такого")
+    assert unseen_context.count == 0 && unseen_context.probability == 0.0 && unseen_context.recency == 0.0
+    let bg: u64 = 0
+    while bg < 10 {
+        l.learn("bg", "x")
+        bg += 1
+    }
+    let aged = l.pair_evidence("я", "хочу")
+    assert aged.recency < hit.recency
+    let aged_diff = aged.recency - l.pair_recency("я", "хочу")
+    assert aged_diff > -0.000001 && aged_diff < 0.000001
+}
+
 test "tiny deterministic next-word quality scorecard" {
     let l = kb.nextword.new_learned()
     l.learn("я", "хочу")

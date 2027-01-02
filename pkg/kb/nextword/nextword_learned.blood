@@ -68,6 +68,15 @@ pub fn new_learned() -> Learned {
     }
 }
 
+/// Count, smoothed probability and recency resolved together for one learned
+/// pair. `count` is the raw pair count; `probability` is the clamped
+/// count/denominator ratio; `recency` decays from the commit clock.
+pub struct PairEvidence {
+    pub count: u64,
+    pub probability: f64,
+    pub recency: f64,
+}
+
 pub fn Learned.count(l: Learned, key: str) -> u64 {
     l.pairs.lookup(key) ?? 0
 }
@@ -96,6 +105,32 @@ pub fn Learned.probability(l: Learned, w1: str, w2: str) -> f64 {
     p
 }
 
+/// Resolve count, probability and recency for one pair with a single
+/// denominator lookup and one pair-key string.
+pub fn Learned.pair_evidence(l: Learned, w1: str, w2: str) -> PairEvidence {
+    let denom = l.denominator(w1)
+    let pair_key = "${w1} ${w2}"
+    let count = l.pairs.lookup(pair_key.clone()) ?? 0
+    let probability = if denom == 0 {
+        0.0
+    } else {
+        let p = count.to_f64() / denom.to_f64()
+        if p > 1.0 { 1.0 } else { p }
+    }
+    let recency = match l.seen.lookup(pair_key) {
+        .Some(seen) => {
+            if l.clock <= seen {
+                1.0
+            } else {
+                let age = (l.clock - seen).to_f64()
+                1.0 / (1.0 + age / AGING_HALF_WINDOW.to_f64())
+            }
+        }
+        .None => 0.0,
+    }
+    PairEvidence { count: count, probability: probability, recency: recency }
+}
+
 /// Recency in [0, 1] for one learned pair, decaying from the commit clock.
 pub fn Learned.pair_recency(l: Learned, w1: str, w2: str) -> f64 {
     let key = "${w1} ${w2}"
@@ -112,6 +147,9 @@ pub fn Learned.pair_recency(l: Learned, w1: str, w2: str) -> f64 {
 }
 
 fn derived_denominator(l: Learned, word: str) -> u64 {
+    if l.pairs.len() == 0 {
+        return 0
+    }
     let prefix = "${word} "
     let sum: u64 = 0
     for k in l.pairs.keys_view() {
