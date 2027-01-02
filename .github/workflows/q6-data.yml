@@ -61,6 +61,10 @@ on:
         description: "NEWSru slice: max articles per year"
         type: string
         default: "200"
+      slice_skip_per_year:
+        description: "NEWSru slice: per-year hash-order offset for disjoint batches"
+        type: string
+        default: "0"
       slice_sleep:
         description: "NEWSru slice: polite delay between article requests (seconds)"
         type: string
@@ -593,6 +597,7 @@ jobs:
     env:
       SLICE_YEARS: ${{ inputs.slice_years }}
       SLICE_PER_YEAR: ${{ inputs.slice_per_year }}
+      SLICE_SKIP_PER_YEAR: ${{ inputs.slice_skip_per_year }}
       SLICE_SLEEP: ${{ inputs.slice_sleep }}
       SLICE_HOLDOUT_MOD: ${{ inputs.slice_holdout_mod }}
       SAMPLE_MOD: ${{ inputs.experiment_sample_mod }}
@@ -632,7 +637,7 @@ jobs:
         run: |
           set -euo pipefail
           echo "source= NEWSru.com archive https://www.newsru.com/ license=CC-BY-4.0 sitemaps=https://www.newsru.com/sitemap/sitemapYYYY.xml"
-          echo "config= experiment=${EXPERIMENT:-newsru-slice} years=${SLICE_YEARS} per_year=${SLICE_PER_YEAR} sleep_s=${SLICE_SLEEP} holdout_mod=${SLICE_HOLDOUT_MOD} sample_mod=${SAMPLE_MOD} limit=${LIMIT} ru_vocab_size=${RU_VOCAB_SIZE} ru_top_k_bigram=${RU_TOP_K_BIGRAM} ru_top_k_trigram=${RU_TOP_K_TRIGRAM} max_bigram_entries=${MAX_BIGRAM_ENTRIES} max_trigram_entries=${MAX_TRIGRAM_ENTRIES} max_bytes=${MAX_BYTES} morphology_dir=${MORPHOLOGY_DIR}"
+          echo "config= experiment=${EXPERIMENT:-newsru-slice} years=${SLICE_YEARS} per_year=${SLICE_PER_YEAR} skip_per_year=${SLICE_SKIP_PER_YEAR} sleep_s=${SLICE_SLEEP} holdout_mod=${SLICE_HOLDOUT_MOD} sample_mod=${SAMPLE_MOD} limit=${LIMIT} ru_vocab_size=${RU_VOCAB_SIZE} ru_top_k_bigram=${RU_TOP_K_BIGRAM} ru_top_k_trigram=${RU_TOP_K_TRIGRAM} max_bigram_entries=${MAX_BIGRAM_ENTRIES} max_trigram_entries=${MAX_TRIGRAM_ENTRIES} max_bytes=${MAX_BYTES} morphology_dir=${MORPHOLOGY_DIR}"
 
       - name: Fetch polite NEWSru archive slice
         run: |
@@ -643,6 +648,7 @@ jobs:
               --out-dir build/q6/newsru \
               --years "$SLICE_YEARS" \
               --per-year "$SLICE_PER_YEAR" \
+              --skip-per-year "$SLICE_SKIP_PER_YEAR" \
               --sleep "$SLICE_SLEEP" \
               --salt betterkb-q6-newsru-v1 \
               --run-date "$run_date" \

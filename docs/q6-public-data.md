@@ -404,8 +404,10 @@ Only reports, metadata, URLs, attribution, timing files, and
 extracted sentences, and the generated model are not uploaded or committed.
 The model is trained on the train split only, then evaluated on the held-out
 split against the committed `data/public/q6/q6_ru.bin` baseline. Dispatch
-inputs `slice_years`, `slice_per_year`, `slice_sleep`, and `slice_holdout_mod`
-control the sample;
+inputs `slice_years`, `slice_per_year`, `slice_skip_per_year`, `slice_sleep`, and
+`slice_holdout_mod` control the sample; `slice_skip_per_year` is the per-year
+hash-order offset for disjoint bounded batches (use `batch_index *
+slice_per_year` with the same salt);
 `experiment_sample_mod` and `experiment_limit` control evaluation. Expected
 runtime is dominated by the polite fetch delay, so scale `slice_per_year`
 within the workflow timeout.
@@ -433,9 +435,50 @@ variant=<slice|tatoeba_baseline>` lines with `wall_s`, `peak_rss_kb`,
 `model_bytes`, `lines`, `tokens`, `in_vocab_rate`, `top1_rate`, `top5_rate`,
 `coverage_rate`, `mrr`, `ppl`, `nll_bits`, `load_ms`, and `eval_ms`.
 
+### Measured disjoint batch run
+
+Workflow run `53281520691` on 2027-01-02 completed green in 16m 22s with
+`slice_years=2000,2005,2010,2015,2021`, `slice_per_year=100`,
+`slice_skip_per_year=200`, `slice_sleep=1.0`, `slice_holdout_mod=5`,
+`experiment_sample_mod=1`, and `experiment_limit=10`. It fetched 500 pages
+(100 per year) with zero URL overlap against the previous 1,000-page run's
+`urls.tsv`, validating disjoint batch selection. Artifact numbers:
+
+| Stage | Measured result |
+|---|---|
+| Fetch | 500/500 pages ok, 0 failed, 26,616,630 bytes, wall 15m 42.94s (~0.53 page/s), peak RSS 55,176 KB |
+| Prep | 500/500 extracted, 0 rejected, 72 short sentences dropped; 388 train / 112 held-out articles; 5,774 / 1,830 sentences; 115,686 / 35,160 tokens; 0.09 s, peak RSS 7,672 KB |
+| Generate | 2.07 s, peak RSS 25,192 KB (/usr/bin/time) / 25,894,912 B in gen-report; 1,217,819-byte BKLM v3 model; vocab 28,930; 28,931 bigram rows / 64,762 entries; 86,818 trigram rows / 105,455 entries |
+| Eval slice model (held-out) | 1,830 lines / 35,160 tokens; top1 0.1021, top5 0.1957, in-vocab 0.7990, coverage 0.2350, MRR 0.1428, PPL 8481.26, wall 0.44 s, peak RSS 6,500 KB |
+| Eval `q6_ru.bin` baseline (same held-out) | top1 0.0675, top5 0.1501, in-vocab 0.7823, coverage 0.1884, MRR 0.1027, PPL 1946.55, wall 0.54 s, peak RSS 11,296 KB |
+
+The next batch advances `slice_skip_per_year` by `slice_per_year` (here 300 with
+`slice_per_year=100`, or 400 with `slice_per_year=200`) using the same salt
+`betterkb-q6-newsru-v1`; when a year's hash-ordered candidates are exhausted,
+`select-newsru` exits with `gate=empty_batch`. Metrics are not directly
+comparable across batches with different held-out articles; compare the slice
+model against the committed baseline on the same batch held-out file.
+
 Feasibility constraint: at about 0.42 page/s, the roughly 1.17M NEWSru sitemap
 items would need about 32 days of sequential polite fetching, so ingesting the
 full archive in one CI job is not viable. Growing the corpus requires an owner
 decision on a bulk source/scope or staying with a bounded year slice. The
 slice stays a feasibility probe: no corpus, raw pages, artifacts, or slice
 model are committed, and the default `data/public/q6/` pack is unchanged.
+
+### Source licensing checks
+
+CNews.ru was evaluated as a second Russian news source and rejected for corpus
+ingestion. Its `robots.txt` (`https://www.cnews.ru/robots.txt`) disallows
+automated paths such as `/search` and `/redirect.php`; the site copyright page
+(`https://www.cnews.ru/copyright`) requires written permission from
+ООО «Синьюс» for any use beyond quoting at most 1,000 characters with a link;
+the user agreement (`https://www.cnews.ru/content/oferta`, revision 10.09.2026)
+limits content use to personal reading/viewing (6.2) and prohibits copying,
+reproduction, distribution, derivative use and automated scraping without
+written permission (6.3, 7.2.3); and `https://www.cnews.ru/ai.txt` states the
+content is copyrighted and full article copying is prohibited. Those terms are
+incompatible with CC BY or any permissive corpus redistribution, so no CNews
+pages, feeds or derived text may be committed or fetched into this pipeline.
+NEWSru.com remains the approved source, advanced only in bounded disjoint
+batches via `slice_skip_per_year`.

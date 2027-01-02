@@ -13,6 +13,7 @@ usage: tools/fetch_newsru_slice.sh --out-dir DIR [options]
   --out-dir DIR       output directory (required)
   --years LIST        comma-separated yearly sitemap years (default 2000,2005,2010,2015,2021)
   --per-year N        maximum articles per year (default 200)
+  --skip-per-year N   skip first N hash-ordered URLs per year (default 0; use N*batch for disjoint batches)
   --salt S            selection hash salt (default betterkb-q6-newsru-v1)
   --sleep S           delay between article requests in seconds (default 1.0)
   --run-date DATE     snapshot date recorded in logs/summary (default UTC today)
@@ -34,6 +35,7 @@ betterkb="${BETTERKB_BIN:-$script_dir/../build/betterkb}"
 out_dir=""
 years="2000,2005,2010,2015,2021"
 per_year="200"
+skip_per_year="0"
 salt="betterkb-q6-newsru-v1"
 sleep_s="1.0"
 run_date=""
@@ -44,6 +46,7 @@ while [ $# -gt 0 ]; do
     --out-dir) out_dir=${2:-}; shift 2 ;;
     --years) years=${2:-}; shift 2 ;;
     --per-year) per_year=${2:-}; shift 2 ;;
+    --skip-per-year) skip_per_year=${2:-}; shift 2 ;;
     --salt) salt=${2:-}; shift 2 ;;
     --sleep) sleep_s=${2:-}; shift 2 ;;
     --run-date) run_date=${2:-}; shift 2 ;;
@@ -71,6 +74,9 @@ if [ "$per_year" -lt 1 ]; then
   echo "fetch_newsru_slice: --per-year must be a positive integer" >&2
   exit 1
 fi
+case "$skip_per_year" in
+  ''|*[!0-9]*) echo "fetch_newsru_slice: --skip-per-year must be a non-negative integer" >&2; exit 1 ;;
+esac
 if [ -z "$run_date" ]; then
   run_date=$(date -u +%F)
 fi
@@ -101,6 +107,7 @@ done
   --sitemap-dir "$out_dir/sitemaps" \
   --years "$years" \
   --per-year "$per_year" \
+  --skip-per-year "$skip_per_year" \
   --salt "$salt" \
   --out "$urls_tsv"
 
@@ -138,8 +145,8 @@ while IFS=$'\t' read -r url year section hash; do
 done < "$urls_tsv"
 
 {
-  printf 'ev=newsru.fetch_done attempted=%s ok=%s failed=%s bytes=%s years=%s per_year=%s sleep_s=%s salt=%s run_date=%s\n' \
-    "$attempted" "$ok" "$failed" "$bytes_total" "$years" "$per_year" "$sleep_s" "$salt" "$run_date"
+  printf 'ev=newsru.fetch_done attempted=%s ok=%s failed=%s bytes=%s years=%s per_year=%s skip_per_year=%s sleep_s=%s salt=%s run_date=%s\n' \
+    "$attempted" "$ok" "$failed" "$bytes_total" "$years" "$per_year" "$skip_per_year" "$sleep_s" "$salt" "$run_date"
 } | tee "$summary_txt"
 
 if [ "$ok" -eq 0 ]; then

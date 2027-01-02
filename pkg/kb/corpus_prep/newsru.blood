@@ -523,7 +523,7 @@ pub fn url_year(url: str) -> Option<str> {
     .Some(y)
 }
 
-pub fn sitemap_picks(xml: str, year: str, limit: u64, salt: str) -> Vec<NewsruPick> {
+pub fn sitemap_picks_batch(xml: str, year: str, skip: u64, limit: u64, salt: str) -> Vec<NewsruPick> {
     let picks: Vec<NewsruPick> = []
     let pos: u64 = 0
     while true {
@@ -562,18 +562,25 @@ pub fn sitemap_picks(xml: str, year: str, limit: u64, salt: str) -> Vec<NewsruPi
         }
     }
     let out: Vec<NewsruPick> = []
-    let take = if picks.len() < limit { picks.len() } else { limit }
+    let start = if skip > picks.len() { picks.len() } else { skip }
+    let remaining = picks.len() - start
+    let take = if remaining < limit { remaining } else { limit }
     let i: u64 = 0
     while i < take {
+        let idx = start + i
         out.push(NewsruPick {
-            hash: picks[i].hash,
-            year: picks[i].year.clone(),
-            section: picks[i].section.clone(),
-            url: picks[i].url.clone(),
+            hash: picks[idx].hash,
+            year: picks[idx].year.clone(),
+            section: picks[idx].section.clone(),
+            url: picks[idx].url.clone(),
         })
         i += 1u64
     }
     out
+}
+
+pub fn sitemap_picks(xml: str, year: str, limit: u64, salt: str) -> Vec<NewsruPick> {
+    return sitemap_picks_batch(xml, year, 0u64, limit, salt)
 }
 
 pub fn sentence_tokens(sentence: str) -> u64 {
