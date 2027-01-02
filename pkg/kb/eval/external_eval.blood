@@ -4974,22 +4974,26 @@ pub fn evaluate_ext_context_v2(mut k: kb.keyboard.Keyboard, lang: str, fixture: 
     let families: Vec<str> = ["single_key", "omission", "transposition", "two_edit", "untouched", "injected", "distractor"]
     let splits: Vec<str> = ["dev", "val", "test"]
     let rows: Vec<ExtContextV2Count> = []
-    for family in families.clone() {
+    let fi: u64 = 0
+    while fi < families.len() {
+        let family = families[fi].clone()
         let cases: u64 = 0
         let exact: u64 = 0
         let folded: u64 = 0
         let kept: u64 = 0
         let wrong: u64 = 0
         let neg_changed: u64 = 0
-        for r in results.clone() {
-            if r.family == family {
+        let ri: u64 = 0
+        while ri < results.len() {
+            if results[ri].family == family {
                 cases += 1
-                exact += r.exact
-                folded += r.folded_correct
-                kept += r.kept
-                wrong += r.wrong
-                neg_changed += r.negative_changed
+                exact += results[ri].exact
+                folded += results[ri].folded_correct
+                kept += results[ri].kept
+                wrong += results[ri].wrong
+                neg_changed += results[ri].negative_changed
             }
+            ri += 1
         }
         rows.push(ExtContextV2Count {
             lang: lang.clone()
@@ -5002,22 +5006,26 @@ pub fn evaluate_ext_context_v2(mut k: kb.keyboard.Keyboard, lang: str, fixture: 
             wrong: wrong
             negative_changed: neg_changed
         })
-        for split in splits.clone() {
+        let si: u64 = 0
+        while si < splits.len() {
+            let split = splits[si].clone()
             let scases: u64 = 0
             let sexact: u64 = 0
             let sfolded: u64 = 0
             let skept: u64 = 0
             let swrong: u64 = 0
             let sneq: u64 = 0
-            for r in results.clone() {
-                if r.family == family && r.split == split {
+            let ri2: u64 = 0
+            while ri2 < results.len() {
+                if results[ri2].family == family && results[ri2].split == split {
                     scases += 1
-                    sexact += r.exact
-                    sfolded += r.folded_correct
-                    skept += r.kept
-                    swrong += r.wrong
-                    sneq += r.negative_changed
+                    sexact += results[ri2].exact
+                    sfolded += results[ri2].folded_correct
+                    skept += results[ri2].kept
+                    swrong += results[ri2].wrong
+                    sneq += results[ri2].negative_changed
                 }
+                ri2 += 1
             }
             rows.push(ExtContextV2Count {
                 lang: lang.clone()
@@ -5030,24 +5038,30 @@ pub fn evaluate_ext_context_v2(mut k: kb.keyboard.Keyboard, lang: str, fixture: 
                 wrong: swrong
                 negative_changed: sneq
             })
+            si += 1
         }
+        fi += 1
     }
-    for split in splits.clone() {
+    let si2: u64 = 0
+    while si2 < splits.len() {
+        let split = splits[si2].clone()
         let scases: u64 = 0
         let sexact: u64 = 0
         let sfolded: u64 = 0
         let skept: u64 = 0
         let swrong: u64 = 0
         let sneq: u64 = 0
-        for r in results.clone() {
-            if r.split == split {
+        let ri3: u64 = 0
+        while ri3 < results.len() {
+            if results[ri3].split == split {
                 scases += 1
-                sexact += r.exact
-                sfolded += r.folded_correct
-                skept += r.kept
-                swrong += r.wrong
-                sneq += r.negative_changed
+                sexact += results[ri3].exact
+                sfolded += results[ri3].folded_correct
+                skept += results[ri3].kept
+                swrong += results[ri3].wrong
+                sneq += results[ri3].negative_changed
             }
+            ri3 += 1
         }
         rows.push(ExtContextV2Count {
             lang: lang.clone()
@@ -5060,6 +5074,7 @@ pub fn evaluate_ext_context_v2(mut k: kb.keyboard.Keyboard, lang: str, fixture: 
             wrong: swrong
             negative_changed: sneq
         })
+        si2 += 1
     }
     ExtContextV2Report {
         rows: rows
