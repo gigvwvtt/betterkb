@@ -14,6 +14,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 
 import java.io.File;
+import java.io.InputStream;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -24,6 +25,7 @@ import ru.betterkb.mobile.engine.Engine;
 import ru.betterkb.mobile.engine.EngineData;
 import ru.betterkb.mobile.engine.EngineHolder;
 import ru.betterkb.mobile.engine.NativeEngine;
+import ru.betterkb.mobile.logging.DebugMetrics;
 import ru.betterkb.mobile.ui.KeyboardView;
 
 /**
@@ -69,6 +71,11 @@ public class StartupProfileBenchTest {
         dataDir = new File(context.getFilesDir(), "engine-data").getAbsolutePath();
         warmProcess();
 
+        measureAssetReadOnce();
+        measureAssetRead("startup_asset_read_bkdict_ru", "data/ru_frequency.bkdict");
+        measureAssetRead("startup_asset_read_txt_ru", "data/ru_frequency.txt");
+        measureAssetRead("startup_asset_read_font_ru", "data/fonts/Manrope-Medium.ttf");
+        measureAssetRead("startup_asset_read_q6_ru", "data/q6_ru.bin");
         measureColdDataStage();
         measureWarmDataStage();
         measureColdQ6Stage();
@@ -92,6 +99,34 @@ public class StartupProfileBenchTest {
         }
         measureViewOnce();
         SystemClock.sleep(300L);
+    }
+
+    private void measureAssetReadOnce() {
+        readAsset("data/ru_frequency.bkdict");
+        readAsset("data/ru_frequency.txt");
+        readAsset("data/fonts/Manrope-Medium.ttf");
+        readAsset("data/q6_ru.bin");
+    }
+
+    private void measureAssetRead(String scenario, String path) {
+        for (int i = 0; i < STAGE_SAMPLES; i++) {
+            long start = System.nanoTime();
+            long bytes = readAsset(path);
+            BenchReport.record(scenario, 1, System.nanoTime() - start);
+            assertTrue("asset bytes " + path, bytes > 0L);
+        }
+    }
+
+    private long readAsset(String path) {
+        byte[] buffer = new byte[64 * 1024];
+        long total = 0L;
+        try (InputStream in = context.getAssets().open(path)) {
+            int n;
+            while ((n = in.read(buffer)) > 0) total += n;
+        } catch (Exception ex) {
+            throw new AssertionError("asset read failed: " + path, ex);
+        }
+        return total;
     }
 
     private void measureColdDataStage() {
@@ -173,9 +208,12 @@ public class StartupProfileBenchTest {
         closeHeldEngine();
         context.getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE).edit().clear().commit();
         deleteTree(new File(dataDir));
+        DebugMetrics.clear();
         long start = System.nanoTime();
         Engine first = resetAndAwaitReady();
-        BenchReport.record("startup_holder_first_launch_ru", 1, System.nanoTime() - start);
+        long elapsed = System.nanoTime() - start;
+        BenchReport.record("startup_holder_first_launch_ru", 1, elapsed);
+        recordHolderMetrics("startup_holder_first_launch", elapsed);
         assertNotNull("first launch engine", first);
         assertTrue("first launch engine open", first.isOpen());
         SystemClock.sleep(250L);
@@ -185,9 +223,12 @@ public class StartupProfileBenchTest {
         for (int i = 0; i < COLD_SAMPLES; i++) {
             closeHeldEngine();
             deleteTree(new File(dataDir));
+            DebugMetrics.clear();
             long start = System.nanoTime();
             Engine engine = resetAndAwaitReady();
-            BenchReport.record("startup_holder_cold_ru", 1, System.nanoTime() - start);
+            long elapsed = System.nanoTime() - start;
+            BenchReport.record("startup_holder_cold_ru", 1, elapsed);
+            recordHolderMetrics("startup_holder_cold", elapsed);
             assertNotNull("cold engine holder", engine);
             assertTrue("cold engine open", engine.isOpen());
             SystemClock.sleep(250L);
@@ -197,12 +238,34 @@ public class StartupProfileBenchTest {
     private void measureHolderWarm() throws Exception {
         for (int i = 0; i < COLD_SAMPLES; i++) {
             closeHeldEngine();
+            DebugMetrics.clear();
             long start = System.nanoTime();
             Engine engine = resetAndAwaitReady();
-            BenchReport.record("startup_holder_warm_ru", 1, System.nanoTime() - start);
+            long elapsed = System.nanoTime() - start;
+            BenchReport.record("startup_holder_warm_ru", 1, elapsed);
+            recordHolderMetrics("startup_holder_warm", elapsed);
             assertNotNull("warm engine holder", engine);
             assertTrue("warm engine open", engine.isOpen());
             SystemClock.sleep(250L);
+        }
+    }
+
+    private static void recordHolderMetrics(String prefix, long elapsedNs) {
+        if (!DebugMetrics.isEnabled()) return;
+        long elapsedMs = elapsedNs / 1_000_000L;
+        BenchReport.record(prefix + "_elapsed_ms", 1, elapsedMs * 1_000_000L);
+        String[] names = {"engine.cold_open_ms", "engine.cold_profile_ms",
+                "engine.cold_hints_ms", "engine.cold_stage_ms", "engine.cold_engine_ms",
+                "engine.cold_data_ms", "engine.init_total_ms", "data.stage_ms",
+                "data.stage.manifest_ms", "data.stage.state_ms", "data.stage.copy_ms",
+                "data.stage.marker_ms"};
+        for (String name : names) {
+            long ms = DebugMetrics.sum(name);
+            if (ms > 0L) {
+                String suffix = name.replace("engine.cold_", "").replace("engine.", "")
+                        .replace("data.stage.", "stage_").replace("_ms", "");
+                BenchReport.record(prefix + "_" + suffix + "_ms", 1, ms * 1_000_000L);
+            }
         }
     }
 
