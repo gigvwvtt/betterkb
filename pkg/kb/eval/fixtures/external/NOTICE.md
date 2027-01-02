@@ -51,6 +51,37 @@ input hashes and transformations are recorded in `manifest.json`.
   sentence ID order. Each fixture row stores `sentence_id`, `author` and the
   unchanged `text`.
 
+## Clean-room protected negatives (`protected_negatives_ru.tsv`, `protected_negatives_en.tsv`)
+
+- Source: betterkb-authored clean-room fixture. Hand-authored/synthetic category
+  lists (names, slang, abbreviations, synthetic OOV tokens) plus deterministic
+  samples of the repository's public AOSP LatinIME-derived frequency wordlists
+  (`data/public/ru_frequency.txt`, `data/public/en_frequency.txt`, Apache-2.0,
+  see `data/public/NOTICE.txt`). No owner device logs, raw typed texts or
+  third-party corpus were copied.
+- License: Apache-2.0 for the sampled wordlist-derived rows; the fixture is
+  evaluation-only and is not staged into the APK or `data/public/`.
+- Categories: `valid_words`, `inflections`, `names`, `slang`, `abbreviations`
+  and `oov`. Every row must stay untouched; zero false corrections is the
+  protected-negative target. Deterministic dev/val/test split metadata uses
+  `sentence_hash(lang<TAB>category<TAB>word, "betterkb-eval-split-v1") % 100`
+  with `<60` dev, `<80` val, else test. Owner raw logs remain excluded.
+
+## Deterministic split metadata and derived context fixture
+
+- The RuSpellGold pair rows use a deterministic split computed in Blood from
+  `sentence_hash(domain<TAB>kind<TAB>typed<TAB>expected, "betterkb-eval-split-v1") % 100`
+  with `<60` dev, `<80` val and the remainder test. The original 442-row
+  fixture file is unchanged for regression continuity; never tune on `test`.
+- The context-bearing autocorrect fixture is generated deterministically in
+  Blood at evaluation time from the committed Tatoeba held-out sentences
+  (`betterkb-context-typo-v1`): first 40 eligible sentences per language,
+  lowercased letter tokens, index chosen by
+  `sentence_hash(text, "betterkb-context-typo-v1")`, four typo families
+  (`single_key`, `omission`, `transposition`, `two_edit`) plus four untouched
+  token negatives per sentence, no network or production data writes. It is
+  evaluation-only and never enters dictionaries, Q6 training or `data/public/`.
+
 ## License texts and policy
 
 The fixture directory is evaluation data only. It is not staged into the APK

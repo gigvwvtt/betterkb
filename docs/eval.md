@@ -29,7 +29,7 @@ touch or swipe corpus is copied into the repository.
 | `q6_eval.blood` | Q6 context-model next-word evaluation over authored probes or a held-out corpus: top-1, top-5, coverage, MRR, in-vocabulary rate and next-token perplexity. Output uses stable `q6_eval key=value` lines. |
 | `q6_display_eval.blood` | Authored synthetic display-side Russian `е`/`ё` restoration cases for Q6 surface output: restored (`еще` -> `ещё`), ambiguous minimal pairs (`все`/`всё`, `берет`/`берёт`, `все-таки`/`всё-таки`) and negative exact/already-`ё`/missing cases. Output uses stable `q6_display_eval key=value` counts; canonical Q6 metrics stay unchanged. |
 | `unified_scorecard.blood` | Shared rows, text report and `betterkb.eval.unified.v1` JSON. Rates come from the same helpers for both renderers. |
-| `external_eval.blood` | Report-only external evaluation over frozen RuSpellGold word pairs and Tatoeba held-out sentences: parsers with skip-reason counts, fixture bytes/SHA-256, deterministic bootstrap confidence intervals (1,000 replicates, fixed seed `20270102`), per-group typo breakdowns, counts-only kept-row gate and candidate-stage attribution, candidate-generation probe for kept spelling rows with an in-dictionary target, hard-guard morphology attribution and no-candidate target-coverage diagnostics, Q6 corpus metrics and production next-word pipeline metrics. Output uses stable `ext_typo_eval`, `ext_typo_partition_eval`, `ext_typo_pipeline_eval`, `ext_typo_gate_eval`, `ext_typo_stage_eval`, `ext_typo_candidate_probe`, `ext_typo_morph_guard_eval`, `ext_typo_coverage_eval`, `ext_typo_absent_source_eval` and `ext_nextword_eval key=value` lines. |
+| `external_eval.blood` | Report-only external evaluation over frozen RuSpellGold word pairs, Tatoeba held-out sentences and clean-room protected negatives: parsers with skip-reason counts, fixture bytes/SHA-256, deterministic bootstrap/Wilson confidence intervals, deterministic dev/val/test split metadata, per-group typo breakdowns, folded-ё `folded_equiv` and informational `exact_yo` fields, counts-only kept-row gate and candidate-stage attribution, candidate-generation probe and kept-row candidate/winner trace, hard-guard morphology attribution and no-candidate target-coverage diagnostics, evaluation-only context typo fixture builder/eval, Q6 corpus metrics and production next-word pipeline metrics. Output uses stable `ext_typo_eval`, `ext_typo_partition_eval`, `ext_typo_pipeline_eval`, `ext_typo_gate_eval`, `ext_typo_stage_eval`, `ext_typo_candidate_probe`, `ext_typo_winner_trace`, `ext_typo_morph_guard_eval`, `ext_typo_coverage_eval`, `ext_typo_absent_source_eval`, `ext_context_typo_eval`, `ext_context_typo_family`, `ext_negative_eval`, `ext_negative_summary` and `ext_nextword_eval key=value` lines. |
 | `timing.blood` | In-process `kb.keyboard.load` and `load_lazy` samples. The first full load is the cold sample and later loads are warm-cache medians. These are load approximations, not keyboard-show or device timings. |
 | `golden.blood`, `golden_snapshots.blood` | Builders for autocorrect, candidates, swipe, next-word and spatial-gate snapshots, plus read-only check and explicit update helpers. |
 
@@ -215,6 +215,47 @@ runtime stage attempt state from the availability event, and the target's base
 policy decision reason, cost, rank and log-frequency buckets. The extended cap
 is bounded and covers the current public RU length buckets; values are only
 counts and fixed enum tokens, never typed, expected or candidate text.
+
+Owner decision 2027-01-02 on Russian `е`/`ё`: folded equality is accepted
+success and exact `ё` restoration is informational. `ext_typo_eval` lines now
+report `folded_equiv` (folded success beyond exact correction), `exact_yo`
+(exact restorations whose expected target contains `ё`) and `exact_yo_informational=true`;
+`folded_ok`/`folded_ok_rate` remain the primary success figure and `wrong`
+keeps every real wrong substitution including the six `kind=yo` wrong rows.
+`ext_typo_winner_trace` lines classify each kept `kind:spelling` row whose
+expected target is in the dictionary by probe state (`accepted`/`blocked`/`not_generated`)
+and exactly one bucket (`not_generated_production`, `filtered_guard`,
+`filtered_policy`, `lost_to_winner`, `rival_margin`, `final_gate_other`), with
+the production candidate `stage`, fixed `reason` token and final `gate`. The
+trace is derived from bounded debug-only `ev=candidate_trace` lines emitted by
+the production pick loop for the attempted candidate lists, plus the existing
+availability/calibration/decision events; eval emits counts only and no typed,
+expected, candidate or dictionary text. Tests assert additivity and text-free
+output. The tier-2 zero-hit path now preserves the pre-tier-2 keep reason, word
+and count instead of overwriting them with `no_candidate`, and the availability
+event records `pre_tier2_gate`, `pre_tier2_reason`, `pre_tier2_word` and
+`pre_tier2_count`; behavior is unchanged except corrected attribution labels.
+`ext_typo_eval` groups now include deterministic `split:dev`, `split:val` and
+`split:test` (plus `kind:<kind>:split:<split>`) computed by
+`sentence_hash(domain<TAB>kind<TAB>typed<TAB>expected, "betterkb-eval-split-v1") % 100`
+with `<60` dev, `<80` val, else test; the original 442 rows and manifest file
+hash are unchanged, and the `test` split must never be used for tuning.
+`ext_context_typo_eval` and `ext_context_typo_family` lines report the
+deterministic evaluation-only context fixture generated in Blood from the
+pinned Tatoeba held-out sentences (`betterkb-context-typo-v1`, first 40
+eligible sentences per language, four typo families `single_key`, `omission`,
+`transposition`, `two_edit` plus four untouched token negatives per sentence),
+by language and family with counts only, deterministic fixture `sha256` and
+`untouched_changed`. It never enters production data, dictionaries, Q6
+training or `data/public/`. Protected negatives in
+`protected_negatives_ru.tsv` and `protected_negatives_en.tsv` (clean-room
+authored categories plus deterministic samples of the public AOSP-derived
+frequency wordlists; 425 RU and 417 EN fixture rows, combined with the existing
+local negatives) emit `ext_negative_eval` per `group`/`split`/`category` with
+`rows`, `kept`, `false_corrections`, Wilson `ci_low`/`ci_high` and
+`rule_of_three_upper`, plus an `ext_negative_summary`. No raw word text appears
+in these lines.
+
 The suite is report-only: tests assert runner success, determinism, parser
 counts and metric bounds, not a quality floor.
 
@@ -734,13 +775,16 @@ third-party corpus data for normal PR checks.
   final `SUMMARY: check_public_assets ...` line.
 - External eval: `eval external` prints `ext_typo_eval`,
   `ext_typo_partition_eval`, `ext_typo_pipeline_eval`, `ext_typo_gate_eval`,
-  `ext_typo_stage_eval`, `ext_typo_candidate_probe`, `ext_typo_morph_guard_eval`,
-  `ext_typo_coverage_eval`, `ext_typo_absent_source_eval` and `ext_nextword_eval`
-  lines with fixture
-  bytes/SHA-256, input/skip counters, metric counts/rates, bootstrap CI fields
-  and counts-only kept-row gate, stage, candidate-probe, morphology-guard,
-  no-candidate target-coverage and absent-target public-source attribution; CI
-  writes them to the job summary and `external-eval.log`.
+  `ext_typo_stage_eval`, `ext_typo_candidate_probe`, `ext_typo_winner_trace`,
+  `ext_typo_morph_guard_eval`, `ext_typo_coverage_eval`,
+  `ext_typo_absent_source_eval`, `ext_context_typo_eval`,
+  `ext_context_typo_family`, `ext_negative_eval`, `ext_negative_summary` and
+  `ext_nextword_eval` lines with fixture bytes/SHA-256, input/skip counters,
+  metric counts/rates, bootstrap CI fields, deterministic split groups and
+  counts-only kept-row gate, stage, candidate-probe, winner-trace,
+  morphology-guard, no-candidate target-coverage, absent-target public-source,
+  context-typo and protected-negative attribution; CI writes them to the job
+  summary and `external-eval.log`.
 - APK asset check: the `android` job prints required and forbidden asset lines
   and ends with `SUMMARY: apk_public_assets status=PASS` or `FAIL`.
 - Context model diagnostics: debug logs use `src=context_lm` with events

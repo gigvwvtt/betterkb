@@ -228,18 +228,40 @@ enabled, structured events flow through `kb.logging`:
 - `src=autocorrect ev=availability` — per-unknown-word candidate stage trace
   with counts and stage gates only: `lang`, `tier1_hits`, `tier1_gate`, and
   `deep`/`split`/`neighbor`/`tier2` each with `*_attempted`, `*_hits` and
-  `*_gate`. Counts are bounded by the candidate search limits; no word or
-  candidate text is added beyond the existing debug events. The external typo
-  eval enables debug logging for one bounded case at a time, drains the buffer
-  immediately and emits only aggregate partition, pipeline, gate, stage and
-  no-candidate target-coverage counts. `ext_typo_partition_eval` splits every
+  `*_gate`, plus pre-tier-2 attribution `pre_tier2_gate`, `pre_tier2_reason`,
+  `pre_tier2_word` and `pre_tier2_count`. When tier-2 finds zero candidates
+  the production keep reason, word and count from earlier stages are preserved
+  rather than overwritten with `no_candidate`. Counts are bounded by the
+  candidate search limits; debug-only raw fields are bounded to the current
+  word and candidate lists and release builds stay silent.
+- `src=autocorrect ev=candidate_trace` (debug only) — one bounded line per
+  attempted production candidate in a pick pass (at most 16 per pass) with
+  `source` (`tier1`, `deep`, `split`, `neighbor`, `tier2`, `known_rare`),
+  `cand`, `verdict` (`guard`, `policy`, `accepted`), fixed `reason` and
+  `confidence`. `src=autocorrect ev=calibration` additionally carries
+  `source`, `accepted_count`, `top_score`, `runner_present` and
+  `runner_score`. The external typo eval drains these bounded lines per case
+  and emits only counts-only `ext_typo_winner_trace` buckets; release-silence
+  tests in `autocorrect_log_followups_tests.blood` cover the new events. The
+  external typo eval enables debug logging for one bounded case at a time,
+  drains the buffer immediately and emits only aggregate partition, pipeline,
+  gate, stage, winner-trace and no-candidate target-coverage counts. `ext_typo_partition_eval` splits every
   typo row into target-present and target-absent totals with additive
   corrected/kept/wrong counts, accepted/rejected e/ё-folded metrics and absent
   source/disposition counts. Owner decision 2027-01-02: Russian e/ё folded
   equivalence is accepted in scoring and decision semantics; exact `ё`/`target_has_yo`
   differences are informational, not failure or rollout blockers.
   `ext_typo_pipeline_eval` groups each outcome by `pipeline`, `stage`, `gate`
-  and `accepted` (`true` when actual matches expected under e/ё folding). For kept spelling rows whose expected target
+  and `accepted` (`true` when actual matches expected under e/ё folding);
+  `ext_typo_eval` also reports `folded_equiv`, `exact_yo` and
+  `exact_yo_informational=true`, and deterministic `split:dev|val|test`
+  groups. `ext_typo_winner_trace` reports counts-only candidate/winner buckets
+  for kept target-present spelling rows. `ext_context_typo_eval` and
+  `ext_context_typo_family` report the evaluation-only Tatoeba held-out
+  context fixture derived in Blood; `ext_negative_eval` and
+  `ext_negative_summary` report the expanded protected-negative fixture with
+  Wilson and rule-of-three bounds. No raw text is emitted by any of these
+  lines. For kept spelling rows whose expected target
   exists in the public dictionary the same eval also emits counts-only
   `ext_typo_candidate_probe` lines for bounded report-only cap/scope probes
   (`stage`, `probe`, `state`, `reason`, `gate`, `count`) without changing
