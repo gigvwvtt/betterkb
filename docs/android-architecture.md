@@ -127,13 +127,20 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
 - JNI `read_json` переиспользует thread-local буфер вместо `malloc(256 KiB)`
   на каждый вызов.
 - `KeyboardCanvas` переиспользует пулы `RectF`, кисти, метрики темы и шрифты;
-  `CandidateStrip` анимирует строку кандидатов 120 мс fade-in. Пустая строка
-  кандидатов сворачивается по `CandidateStripVisibility`/`StripTransition`:
-  высота окна IME уменьшается на 30 dp без изменения масштаба клавиш, показ
-  расширяет окно сразу, скрытие ждёт fade-out 140 мс и затем схлопывает
-  высоту; покадровая анимация системного resize окна IME не используется.
-  Чистые классификаторы и геометрия вынесены в `input/`, `theme/`, `ui/` с
-  JUnit-тестами.
+  `CandidateStrip` плавно кроссфейдит смену кандидатов/context-fix за 120 мс с
+  ease-out. Пустая строка кандидатов сворачивается по
+  `CandidateStripVisibility`/`StripTransition`: высота окна IME уменьшается на
+  30 dp без изменения масштаба клавиш. Показ расширяет окно сразу, скрытие ждёт
+  fade-out и затем схлопывает высоту; содержимое строки анимируется per-frame
+  по ease-out кривой с настраиваемыми в «Продвинутых настройках вида»
+  длительностью (60–400 мс, по умолчанию 200 мс), сдвигом (0–12 dp, по
+  умолчанию 6 dp) и силой сглаживания (0–100%, по умолчанию 65%). Быстрая
+  смена show→hide продолжает переход с текущей видимости без скачка, а смена
+  настроек на лету перезапускает сегмент с того же значения. Покадровая
+  анимация системного resize окна IME не используется: платформа меняет высоту
+  окна мгновенно, а интерполируется только содержимое внутри полосы (с
+  clipRect по высоте строки). `StripEasing`/`StripMotionSettings` и чистая
+  геометрия вынесены в `input/`, `theme/`, `ui/`, `settings/` с JUnit-тестами.
 - `pkg/kb/keyboard/candidates.blood` пишет в `perf`: `p=` prefix/fuzzy, `z=` fuzzy, `c=`
   corrections/emoji, `r=` rerank, `f=` filter (микросекунды). Лог:
   `betterkb.perf: candidates bg=..ms refresh=..ms p=.. z=.. c=.. r=.. f=..
@@ -224,8 +231,9 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
   (клавиши, превью, панель акцентов), `KeySurfaceStyle` (стиль поверхности
   клавиши), `KeyLabelLayout` (оптическое центрирование подписей),
   `KeyHints` (подписи подсказок на клавишах), `CandidateStrip` (3 слота,
-  context-fix, анимация), `CandidateStripVisibility`/`StripTransition` (чистое
-  решение высоты и fade/slide строки кандидатов), `KeyboardTouchRouter` (тапы, свайпы, флики,
+  context-fix, анимация), `CandidateStripVisibility`/`StripTransition`/
+  `StripEasing` (чистое решение высоты, кривой и состояния fade/slide строки
+  кандидатов), `KeyboardTouchRouter` (тапы, свайпы, флики,
   two-finger, side-delete, hold-панель), `TapRules`, `KeyHit`,
   `KeyProximityGrid` (сетка 32×16, до 16 клавиш на ячейку), `KeyHitCache`
   (кэш по раскладке, размеру и режиму), `HoldPanelLayout`, `SlideModifier`,
@@ -261,7 +269,7 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
   `ImeTextMirror`, `InputFieldSession`, `ClipboardWatcher`.
 - **`theme/`** — `ThemeRoles` (семейства стилей, метрики, цвета, контраст).
 - **`settings/`** — общие модели и настройки (`QuickActionsPrefs`,
-  `HapticSettings`, `LicenseCatalog`, `TuningSettings`, `TuningCatalog`,
+  `HapticSettings`, `StripMotionSettings`, `LicenseCatalog`, `TuningSettings`, `TuningCatalog`,
   `AutocorrectFeatureSettings`, `FeaturePolicy`) и frontend-модули:
   `core/` (навигация, порты, telemetry), `theme/` (палитра, тема),
   `ui/` (фабрики виджетов, базовый `SettingsFeature`, рендерер),
@@ -297,14 +305,14 @@ ru/betterkb/mobile/
              DebugMetrics, DebugLogExportCopier, DebugLogExport
   settings/  core/ theme/ ui/ home/ tuning/ appearance/ sound/ language/
              gestures/ dictionary/ quick/ info/ developer/;
-             QuickActionsPrefs, HapticSettings, LicenseCatalog,
+             QuickActionsPrefs, HapticSettings, StripMotionSettings, LicenseCatalog,
              TuningSettings, TuningCatalog, AutocorrectFeatureSettings,
              FeaturePolicy
   theme/     ThemeRoles
   ui/        KeyboardView, KeyboardRenderer, KeyboardTouchRouter,
              KeyboardCanvas, KeyPainter, KeySurfaceStyle, KeyLabelLayout,
              KeyHints, CandidateStrip, CandidateStripVisibility,
-             StripTransition, KeyFeedback, KeyboardFeedback,
+             StripTransition, StripEasing, KeyFeedback, KeyboardFeedback,
              KeyboardAccessibility, KeyboardGeometry, KeyboardSize,
              KeyHit, KeyProximityGrid, KeyHitCache,
              TapRules, HoldPanelLayout, SlideModifier, SideDeleteGesture,
