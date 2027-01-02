@@ -422,25 +422,30 @@ pub fn pack_decode_codes_6bit_into(section: [u8], start: u64, count: u64, mut ou
     if start > total || count > total - start {
         return 0u64
     }
+    let mut_bit = start * 6u64
     let i: u64 = 0u64
     while i < count {
-        let bit_pos = (start + i) * 6u64
-        let byte_i = 4u64 + bit_pos / 8u64
-        let off = bit_pos % 8u64
+        let byte_i = 4u64 + mut_bit / 8u64
+        let off = mut_bit % 8u64
         if byte_i >= section.len {
             return 0u64
         }
-        let lo = section[byte_i].to_u64()
-        let value = if off <= 2u64 {
-            (lo >> off) & 0x3Fu64
+        let mut_value: u64 = 0u64
+        if byte_i + 8u64 <= section.len {
+            let window = std.bytes.load_u64_le(section, byte_i)
+            mut_value = (window >> off) & 0x3Fu64
+        } else if off <= 2u64 {
+            mut_value = (section[byte_i].to_u64() >> off) & 0x3Fu64
         } else {
             if byte_i + 1u64 >= section.len {
                 return 0u64
             }
+            let lo = section[byte_i].to_u64()
             let hi = section[byte_i + 1u64].to_u64()
-            ((lo | (hi << 8u64)) >> off) & 0x3Fu64
+            mut_value = ((lo | (hi << 8u64)) >> off) & 0x3Fu64
         }
-        out[i] = if value == PACK_CODE_6BIT_SENTINEL { 255u8 } else { value.to_u8() }
+        out[i] = if mut_value == PACK_CODE_6BIT_SENTINEL { 255u8 } else { mut_value.to_u8() }
+        mut_bit += 6u64
         i += 1u64
     }
     count

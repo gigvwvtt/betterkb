@@ -333,7 +333,7 @@ fn find_aligned_shifted_word(d: kb.dictionary.Dict, word: str, bucket: u64, l: S
         if short && (prefix < 3 || !kb.swipe_geom.has_shared_ends(word, text, prefix, suffix)) {
             continue
         }
-        ws.set_word_id(d, l, id64)
+        ws.set_word_id_codes(d, l, id64, entry.code_off.to_u64(), entry.len.to_u64())
         if ws.length < min_len || ws.length > 1.7 * measure {
             continue
         }
@@ -436,7 +436,7 @@ fn find_shifted_close_form(d: kb.dictionary.Dict, word: str, l: SwipeLayout, fx:
             if !kb.swipe_geom.has_shared_ends(word, text, prefix, suffix) {
                 continue
             }
-            ws.set_word_id(d, l, id64)
+            ws.set_word_id_codes(d, l, id64, entry.code_off.to_u64(), entry.len.to_u64())
             if ws.length < min_len || ws.length > 1.7 * measure {
                 continue
             }
