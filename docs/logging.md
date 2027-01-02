@@ -191,9 +191,10 @@ enabled, structured events flow through `kb.logging`:
   typed text. Emitted at debug level only.
 - `src=state ev=history.clear` — state load/import invalidates transient commit
   receipts, redo entries and pending n-gram evidence before the imported store
-  can be hit by a stale undo capture: `gate="state_load"`, `had_receipt`,
-  `had_redo`, `had_pending`, `pending_items`. Emitted at debug level only, and
-  only when something transient was present.
+  can be hit by a stale undo capture, and drops pending n-gram evidence that
+  state-driven candidate refreshes staged from pre-import text: `gate="state_load"`,
+  `had_receipt`, `had_redo`, `had_pending`, `pending_items`, `refresh_items`.
+  Emitted at debug level only, and only when something transient was present.
 - `src=autocorrect ev=calibration` — typed word, known flag, bucket
   (`short`/`medium`/`long`/`extra_long`), candidate, edit/spatial/class costs,
   evidence/confidence and floors, rival margin/floor, accepted flag,

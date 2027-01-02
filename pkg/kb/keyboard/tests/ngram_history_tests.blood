@@ -316,6 +316,7 @@ test "state rebuild clears stale receipt before imported ngram store loads" {
         assert log.contains("src=state ev=history.clear")
         assert log.contains("gate=\"state_load\"")
         assert log.contains("had_receipt=true")
+        assert log.contains("refresh_items=1")
         assert kb.nextword.ngram_count_phrase(k.ngrams, "en", "hello") == 5
         assert k.history.latest is .None
         assert k.history.redo is .None
