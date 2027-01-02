@@ -2724,8 +2724,9 @@ def _run_self_test() -> int:
         ],
     }
     selected_states, _ = generate_states(selected_spec, registry)
-    assert selected_states[0]["label"] == "custom-label"
-    assert selected_states[0]["assignments"] == {"scoring_mode": "legacy", "ctx_weight": "0.5"}
+    selected = [st for st in selected_states if st.get("label") == "custom-label"]
+    assert len(selected) == 1
+    assert selected[0]["assignments"] == {"scoring_mode": "legacy", "ctx_weight": "0.5"}
     # guard ablation includes loo and add-back chain
     assert any(st.get("loo_guard") == "morphology_guard" for st in states)
     assert any(st.get("ablation") == "all_off" for st in states)
