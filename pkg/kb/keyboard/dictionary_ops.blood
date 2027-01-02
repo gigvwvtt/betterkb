@@ -4,6 +4,7 @@ namespace kb.keyboard
 
 pub fn remove_user_word(mut k: Keyboard, word: str) -> bool {
     let lc = kb.blocked.canonical_word(word)
+    kb.keyboard.forget_autolearn_word(mut k, lc.clone(), "forget", "remove_user_word")
     let removed_user = k.user_words.remove(lc.clone())
     let removed_learned = k.learned_words.remove(lc.clone())
     let removed_dict = false
@@ -79,12 +80,19 @@ fn remove_learned_word_impl(mut k: Keyboard, lc: str) -> bool {
     removed
 }
 
+/// Internal rollback helper: remove one learned word and its automatic
+/// dictionary entry without refreshing candidates. Used by history undo.
+pub fn rollback_learned_word(mut k: Keyboard, lc: str) -> bool {
+    remove_learned_word_impl(mut k, lc)
+}
+
 /// Remove one auto-learned word without touching manually added user words.
 pub fn remove_learned_word(mut k: Keyboard, word: str) -> bool {
     let lc = kb.blocked.canonical_word(word)
     if lc.is_empty() {
         return false
     }
+    kb.keyboard.forget_autolearn_word(mut k, lc.clone(), "forget", "remove_learned_word")
     let removed = remove_learned_word_impl(mut k, lc)
     if removed {
         refresh_candidates(mut k)
@@ -95,6 +103,7 @@ pub fn remove_learned_word(mut k: Keyboard, word: str) -> bool {
 /// Clear auto-learned words and their automatic dictionary entries.
 pub fn clear_learned_words(mut k: Keyboard) -> bool {
     clear_correction_feedback(mut k)
+    kb.keyboard.clear_autolearn_store(mut k, "learned_clear")
     let words: Vec<str> = []
     for w in k.learned_words.items_view() {
         words.push(w.clone())
@@ -287,6 +296,7 @@ fn learn_toggle_word(mut k: Keyboard, word: str, lc: str) -> i32 {
         }
     }
     k.events.push("word_learned")
+    kb.keyboard.observe_autolearn_manual_learn(mut k, lc.clone(), "toggle")
     if k.settings.record_gestures {
         k.gesture_log.push("dict learn ${word}")
     }

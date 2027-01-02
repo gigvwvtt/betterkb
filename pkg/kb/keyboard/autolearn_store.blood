@@ -1,0 +1,611 @@
+namespace kb.keyboard
+
+// Bounded opt-in user auto-learn and personalization store.
+//
+// Default-off (`Settings.autolearn_store = false`). When enabled together with
+// `auto_learn` and `can_learn(k)`, typed/committed OOV words are buffered as
+// bounded session evidence and promoted into the regular learned user
+// dictionary only after repeated evidence/acceptance. The temporary buffer is
+// session-scoped and never persisted; promoted words use the existing
+// user-dictionary persistence path. Block/forget/incognito/no-learning/
+// language switch/clear/state load/history rollback remove or restore state.
+
+pub const AUTOLEARN_MAX_ENTRIES: u64 = 40
+pub const AUTOLEARN_MAX_WORD_CHARS: u64 = 32
+pub const AUTOLEARN_MAX_COUNT: u64 = 63
+pub const AUTOLEARN_PROMOTE_AT: u64 = 3
+pub const AUTOLEARN_ACCEPT_WEIGHT: u64 = 2
+pub const AUTOLEARN_DECAY_EVENTS: u64 = 16
+pub const AUTOLEARN_MAX_DECAY_SHIFT: u64 = 4
+pub const AUTOLEARN_MAX_TICK: u64 = 1000000000
+const AUTOLEARN_SPELLING_CONTEXT_CHARS: u64 = 64
+
+@derive(Copy, Eq)
+pub enum AutoLearnOutcome { Disabled, Rejected, Buffered, Promoted }
+
+pub struct AutoLearnEntry {
+    pub lang: str
+    pub word: str
+    pub count: u64
+    pub accepts: u64
+    pub last_tick: u64
+}
+
+pub struct AutoLearnPromotion {
+    pub lang: str
+    pub word: str
+    pub spelling: Option<str>
+}
+
+pub struct AutoLearnStore {
+    pub tick: u64
+    pub entries: Vec<AutoLearnEntry>
+    pub evictions: u64
+    pub promotions: u64
+    pub writes: u64
+}
+
+pub struct AutoLearnSnapshot {
+    pub tick: u64
+    pub entries: Vec<AutoLearnEntry>
+    pub evictions: u64
+    pub promotions: u64
+    pub writes: u64
+}
+
+pub struct AutoLearnUndo {
+    pub before: AutoLearnSnapshot
+    pub after: AutoLearnSnapshot
+    pub promoted: Vec<AutoLearnPromotion>
+}
+
+pub fn new_auto_learn_store() -> AutoLearnStore {
+    AutoLearnStore {
+        tick: 0
+        entries: []
+        evictions: 0
+        promotions: 0
+        writes: 0
+    }
+}
+
+pub fn autolearn_store_on(k: Keyboard) -> bool {
+    k.settings.autolearn_store
+}
+
+pub fn autolearn_enabled(k: Keyboard) -> bool {
+    k.settings.autolearn_store && k.settings.auto_learn && can_learn(k)
+}
+
+fn autolearn_clamp_count(v: u64) -> u64 {
+    if v > AUTOLEARN_MAX_COUNT { AUTOLEARN_MAX_COUNT } else { v }
+}
+
+fn autolearn_bounded_raw(raw: str) -> str {
+    let trimmed = raw.trim()
+    let n = kb.text.char_count(trimmed)
+    if n <= AUTOLEARN_MAX_WORD_CHARS {
+        trimmed.clone()
+    } else {
+        kb.text.char_slice(trimmed, 0, AUTOLEARN_MAX_WORD_CHARS)
+    }
+}
+
+fn autolearn_advance_tick(mut k: Keyboard) -> u64 {
+    if k.autolearn.tick < AUTOLEARN_MAX_TICK {
+        k.autolearn.tick += 1
+    }
+    k.autolearn.tick
+}
+
+fn autolearn_decay_shift(now: u64, last: u64) -> u64 {
+    if now <= last {
+        return 0
+    }
+    let steps = (now - last) / AUTOLEARN_DECAY_EVENTS
+    if steps > AUTOLEARN_MAX_DECAY_SHIFT {
+        AUTOLEARN_MAX_DECAY_SHIFT
+    } else {
+        steps
+    }
+}
+
+fn autolearn_shifted(count: u64, shift: u64) -> u64 {
+    if count == 0 || shift >= AUTOLEARN_MAX_DECAY_SHIFT {
+        return 0
+    }
+    if shift == 0 {
+        return count
+    }
+    count >> shift
+}
+
+fn autolearn_valid_word(raw: str) -> Option<str> {
+    let lc = kb.blocked.canonical_word(raw)
+    let n = kb.text.char_count(lc)
+    if n < 2 || n > AUTOLEARN_MAX_WORD_CHARS {
+        return .None
+    }
+    for c in lc.chars() {
+        if !kb.text.is_letter_cp(c) {
+            return .None
+        }
+    }
+    .Some(lc)
+}
+
+fn autolearn_known_word(k: Keyboard, lc: str) -> bool {
+    if k.user_words.contains_str(lc.clone()) || k.learned_words.contains_str(lc.clone()) {
+        return true
+    }
+    match k.lang {
+        .Ru => k.ru_dict.lookup(lc) is .Some(_),
+        .En => k.en_dict.lookup(lc) is .Some(_),
+    }
+}
+
+fn autolearn_remove_entry_at(entries: Vec<AutoLearnEntry>, drop_index: u64) -> Vec<AutoLearnEntry> {
+    let out: Vec<AutoLearnEntry> = []
+    let i: u64 = 0
+    while i < entries.len() {
+        if i != drop_index {
+            out.push(entries[i].clone())
+        }
+        i += 1
+    }
+    out
+}
+
+fn autolearn_log(mut k: Keyboard, action: str, via: str, gate: str, reason: str,
+                 lang: str, word: str, count: u64, accepts: u64, evicted: bool) {
+    if !kb.logging.Log.wants(k.log, .Debug) {
+        return
+    }
+    if action == "evidence" {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autolearn.evidence")
+    } else if action == "accept" {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autolearn.accept")
+    } else if action == "promote" {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autolearn.promote")
+    } else if action == "evict" {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autolearn.evict")
+    } else if action == "decay" {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autolearn.decay")
+    } else if action == "reject" {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autolearn.reject")
+    } else if action == "prune" {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autolearn.prune")
+    }
+    log_event(mut k, .Debug, "autolearn", "store", [
+        kb.logging.text("action", action)
+        kb.logging.text("via", via)
+        kb.logging.text("gate", gate)
+        kb.logging.text("reason", reason)
+        kb.logging.text("lang", lang)
+        kb.logging.text("word", autolearn_bounded_raw(word))
+        kb.logging.uint("count", count)
+        kb.logging.uint("accepts", accepts)
+        kb.logging.uint("entries", k.autolearn.entries.len())
+        kb.logging.uint("tick", k.autolearn.tick)
+        kb.logging.uint("evictions", k.autolearn.evictions)
+        kb.logging.uint("promotions", k.autolearn.promotions)
+        kb.logging.flag("evicted", evicted)
+    ])
+}
+
+/// Gate/rejection trace for the deferred auto-learn path in `maybe_learn_word`.
+pub fn log_autolearn_gate(mut k: Keyboard, word: str, gate: str, reason: str) {
+    if !autolearn_store_on(k) || !kb.logging.Log.wants(k.log, .Debug) {
+        return
+    }
+    autolearn_log(mut k, "reject", "commit", gate, reason, k.lang.code(), word, 0, 0, false)
+}
+
+fn autolearn_insert_learned(mut k: Keyboard, lang: str, word: str, spelling: Option<str>) {
+    match lang {
+        "ru" => {
+            let _ = k.ru_dict.add_user_word(word.clone(), kb.dictionary.USER_LEARNED_WEIGHT, spelling.clone())
+        }
+        "en" => {
+            let _ = k.en_dict.add_user_word(word.clone(), kb.dictionary.USER_LEARNED_WEIGHT, spelling.clone())
+        }
+        _ => {}
+    }
+    let _ = k.learned_words.insert(word)
+}
+
+fn autolearn_promote(mut k: Keyboard, raw_word: str, lc: str, code: str, count: u64, accepts: u64, via: str) {
+    let tb_full = k.editor.text_before_cursor()
+    let tn = kb.text.char_count(tb_full)
+    let tb64 = if tn > AUTOLEARN_SPELLING_CONTEXT_CHARS {
+        kb.text.char_slice(tb_full, tn - AUTOLEARN_SPELLING_CONTEXT_CHARS, tn)
+    } else {
+        tb_full.clone()
+    }
+    let spelled = kb.row_logic.learned_spelling(raw_word, tb64, AUTOLEARN_SPELLING_CONTEXT_CHARS)
+    let spelling: Option<str> = if lc != spelled { .Some(spelled) } else { .None }
+    autolearn_insert_learned(mut k, code.clone(), lc.clone(), spelling.clone())
+    k.autolearn.promotions += 1
+    kb.keyboard.history_note_autolearn_promotion(mut k, AutoLearnPromotion {
+        lang: code.clone()
+        word: lc.clone()
+        spelling: spelling
+    })
+    autolearn_log(mut k, "promote", via, "threshold", "repeat_evidence", code, lc, count, accepts, false)
+}
+
+fn autolearn_record(mut k: Keyboard, raw: str, weight: u64, accept: bool, via: str) -> AutoLearnOutcome {
+    if !k.settings.autolearn_store || !k.settings.auto_learn {
+        return .Disabled
+    }
+    let code = k.lang.code()
+    if !can_learn(k) {
+        let reason = if k.incognito { "incognito" } else { "learning_disabled" }
+        autolearn_log(mut k, "reject", via, "policy", reason, code, raw, 0, 0, false)
+        return .Rejected
+    }
+    let lc = match autolearn_valid_word(raw) {
+        .Some(v) => v,
+        .None => {
+            autolearn_log(mut k, "reject", via, "word_shape", "invalid_word", code, raw, 0, 0, false)
+            return .Rejected
+        }
+    }
+    if !k.blocked.is_available(lc.clone(), k.user_words) {
+        autolearn_log(mut k, "reject", via, "blocked", "user_blocked", code, lc, 0, 0, false)
+        return .Rejected
+    }
+    if autolearn_known_word(k, lc.clone()) {
+        autolearn_log(mut k, "reject", via, "known", "already_known", code, lc, 0, 0, false)
+        return .Rejected
+    }
+    let now = autolearn_advance_tick(mut k)
+    let mut_index: i64 = -1
+    let i: u64 = 0
+    while i < k.autolearn.entries.len() {
+        let e = k.autolearn.entries[i].clone()
+        if e.lang == code && e.word == lc {
+            mut_index = i.to_i64()
+            break
+        }
+        i += 1
+    }
+    let mut_evicted = false
+    let mut_decay_shift: u64 = 0
+    if mut_index < 0 && k.autolearn.entries.len() >= AUTOLEARN_MAX_ENTRIES {
+        let victim_index: u64 = 0
+        let mut_victim_tick = k.autolearn.entries[0].last_tick
+        let vi: u64 = 1
+        while vi < k.autolearn.entries.len() {
+            if k.autolearn.entries[vi].last_tick < mut_victim_tick {
+                victim_index = vi
+                mut_victim_tick = k.autolearn.entries[vi].last_tick
+            }
+            vi += 1
+        }
+        let victim = k.autolearn.entries[victim_index].clone()
+        k.autolearn.entries = autolearn_remove_entry_at(k.autolearn.entries.clone(), victim_index)
+        k.autolearn.evictions += 1
+        mut_evicted = true
+        autolearn_log(mut k, "evict", via, "capacity", "lru", victim.lang.clone(), victim.word.clone(),
+            victim.count, victim.accepts, true)
+    }
+    let mut_count = weight
+    let mut_accepts: u64 = if accept { 1u64 } else { 0u64 }
+    let mut_replaced = false
+    if mut_index >= 0 {
+        let idx = mut_index.to_u64()
+        let e = k.autolearn.entries[idx].clone()
+        mut_decay_shift = autolearn_decay_shift(now, e.last_tick)
+        let shifted = autolearn_shifted(e.count, mut_decay_shift)
+        if mut_decay_shift > 0 && shifted == 0 {
+            k.autolearn.entries = autolearn_remove_entry_at(k.autolearn.entries.clone(), idx)
+            mut_count = weight
+            mut_accepts = if accept { 1u64 } else { 0u64 }
+            mut_replaced = true
+        } else {
+            mut_count = autolearn_clamp_count(shifted + weight)
+            mut_accepts = if accept { e.accepts + 1 } else { e.accepts }
+            k.autolearn.entries[idx].count = mut_count
+            k.autolearn.entries[idx].accepts = mut_accepts
+            k.autolearn.entries[idx].last_tick = now
+            if mut_decay_shift > 0 {
+                autolearn_log(mut k, "decay", via, "tick", "stale_evidence", e.lang.clone(), lc.clone(),
+                    mut_count, mut_accepts, false)
+            }
+        }
+    }
+    if mut_index < 0 || mut_replaced {
+        k.autolearn.entries.push(AutoLearnEntry {
+            lang: code.clone()
+            word: lc.clone()
+            count: mut_count
+            accepts: mut_accepts
+            last_tick: now
+        })
+    }
+    k.autolearn.writes += 1
+    if mut_count >= AUTOLEARN_PROMOTE_AT {
+        let idx: i64 = -1
+        let j: u64 = 0
+        while j < k.autolearn.entries.len() {
+            let e = k.autolearn.entries[j].clone()
+            if e.lang == code && e.word == lc {
+                idx = j.to_i64()
+                break
+            }
+            j += 1
+        }
+        if idx >= 0 {
+            k.autolearn.entries = autolearn_remove_entry_at(k.autolearn.entries.clone(), idx.to_u64())
+        }
+        autolearn_promote(mut k, raw.clone(), lc, code, mut_count, mut_accepts, via)
+        return .Promoted
+    }
+    let action = if accept { "accept" } else { "evidence" }
+    let gate = if accept { "acceptance" } else { "buffer" }
+    let reason = if mut_replaced { "restarted" } else { "recorded" }
+    autolearn_log(mut k, action, via, gate, reason, code, lc, mut_count, mut_accepts, mut_evicted)
+    .Buffered
+}
+
+/// Record one committed/typed evidence point from `can_learn` typing.
+pub fn record_autolearn_evidence(mut k: Keyboard, raw: str, via: str) -> AutoLearnOutcome {
+    autolearn_record(mut k, raw, 1u64, false, via)
+}
+
+/// Record one explicit user acceptance/keep event (weighted stronger than a
+/// single typed commit, still bounded and repeated-evidence gated).
+pub fn record_autolearn_acceptance(mut k: Keyboard, raw: str, via: str) -> AutoLearnOutcome {
+    autolearn_record(mut k, raw, AUTOLEARN_ACCEPT_WEIGHT, true, via)
+}
+
+fn autolearn_remove_matching(mut k: Keyboard, raw: str) -> u64 {
+    let lc = kb.blocked.canonical_word(raw)
+    if lc.is_empty() {
+        return 0
+    }
+    let kept: Vec<AutoLearnEntry> = []
+    let removed: u64 = 0
+    let i: u64 = 0
+    while i < k.autolearn.entries.len() {
+        let e = k.autolearn.entries[i].clone()
+        if e.word == lc {
+            removed += 1
+        } else {
+            kept.push(e)
+        }
+        i += 1
+    }
+    k.autolearn.entries = kept
+    removed
+}
+
+/// Remove any buffered evidence for a word that was blocked or forgotten.
+pub fn forget_autolearn_word(mut k: Keyboard, raw: str, gate: str, via: str) {
+    let removed = autolearn_remove_matching(mut k, raw)
+    if removed > 0 {
+        autolearn_log(mut k, "prune", via, gate, "word_removed", k.lang.code(), raw, removed, 0, false)
+    }
+}
+
+/// Remove entries that mention a now-blocked word. One bounded summary event
+/// per blocked-lexicon change.
+pub fn prune_autolearn_blocked(mut k: Keyboard) {
+    if k.autolearn.entries.len() == 0 {
+        return
+    }
+    let kept: Vec<AutoLearnEntry> = []
+    let removed: u64 = 0
+    let i: u64 = 0
+    while i < k.autolearn.entries.len() {
+        let e = k.autolearn.entries[i].clone()
+        if k.blocked.is_available(e.word.clone(), k.user_words) {
+            kept.push(e)
+        } else {
+            removed += 1
+        }
+        i += 1
+    }
+    k.autolearn.entries = kept
+    if removed > 0 {
+        autolearn_log(mut k, "prune", "blocked", "blocked", "blocked_word", k.lang.code(), "", removed, 0, false)
+    }
+}
+
+/// Explicit manual dictionary learn (swipe-up/toggle) satisfies acceptance for
+/// the same word and clears its temporary evidence without adding a duplicate
+/// manual entry through this store.
+pub fn observe_autolearn_manual_learn(mut k: Keyboard, raw: str, via: str) {
+    if !k.settings.autolearn_store {
+        return
+    }
+    let removed = autolearn_remove_matching(mut k, raw)
+    if kb.logging.Log.wants(k.log, .Debug) {
+        autolearn_log(mut k, "accept", via, "manual", "manual_learn", k.lang.code(), raw, removed, 1, false)
+    }
+}
+
+/// Drop the bounded temporary buffer. Promoted learned words are unaffected.
+pub fn clear_autolearn_store(mut k: Keyboard, gate: str) {
+    let before = k.autolearn.entries.len()
+    if before == 0 && k.autolearn.tick == 0 {
+        return
+    }
+    k.autolearn.entries.clear()
+    k.autolearn.tick = 0
+    if before > 0 && kb.logging.Log.wants(k.log, .Debug) {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autolearn.clear")
+        log_event(mut k, .Debug, "autolearn", "store", [
+            kb.logging.text("action", "clear")
+            kb.logging.text("via", "policy")
+            kb.logging.text("gate", gate)
+            kb.logging.text("reason", "reset")
+            kb.logging.text("lang", k.lang.code())
+            kb.logging.text("word", "")
+            kb.logging.uint("count", before)
+            kb.logging.uint("accepts", 0)
+            kb.logging.uint("entries_before", before)
+            kb.logging.uint("entries", k.autolearn.entries.len())
+            kb.logging.uint("tick", k.autolearn.tick)
+            kb.logging.uint("evictions", k.autolearn.evictions)
+            kb.logging.uint("promotions", k.autolearn.promotions)
+            kb.logging.flag("evicted", false)
+        ])
+    }
+}
+
+pub fn set_autolearn_store_enabled(mut k: Keyboard, on: bool) {
+    if k.settings.autolearn_store == on {
+        return
+    }
+    let _ = k.settings.set_bool("autolearn_store", on)
+    if !on {
+        clear_autolearn_store(mut k, "disable")
+    }
+    if kb.logging.Log.wants(k.log, .Debug) {
+        log_event(mut k, .Debug, "autolearn", "store", [
+            kb.logging.text("action", "enable")
+            kb.logging.text("via", "policy")
+            kb.logging.text("gate", "setting")
+            kb.logging.text("reason", if on { "enabled" } else { "disabled" })
+            kb.logging.text("lang", k.lang.code())
+            kb.logging.text("word", "")
+            kb.logging.uint("count", 0)
+            kb.logging.uint("accepts", 0)
+            kb.logging.uint("entries", k.autolearn.entries.len())
+            kb.logging.uint("tick", k.autolearn.tick)
+            kb.logging.uint("evictions", k.autolearn.evictions)
+            kb.logging.uint("promotions", k.autolearn.promotions)
+            kb.logging.flag("enabled", on)
+            kb.logging.flag("evicted", false)
+        ])
+    }
+}
+
+pub fn autolearn_lookup(k: Keyboard, raw: str) -> Option<AutoLearnEntry> {
+    let lc = match autolearn_valid_word(raw) {
+        .Some(v) => v,
+        .None => return .None,
+    }
+    let code = k.lang.code()
+    let i: u64 = 0
+    while i < k.autolearn.entries.len() {
+        let e = k.autolearn.entries[i].clone()
+        if e.lang == code && e.word == lc {
+            return .Some(e)
+        }
+        i += 1
+    }
+    .None
+}
+
+pub fn autolearn_snapshot(k: Keyboard) -> AutoLearnSnapshot {
+    let entries: Vec<AutoLearnEntry> = []
+    for e in k.autolearn.entries {
+        entries.push(e.clone())
+    }
+    AutoLearnSnapshot {
+        tick: k.autolearn.tick
+        entries: entries
+        evictions: k.autolearn.evictions
+        promotions: k.autolearn.promotions
+        writes: k.autolearn.writes
+    }
+}
+
+/// Capture pre-commit buffer state only when the feature is active, keeping
+/// default-off commits allocation-free from this seam.
+pub fn autolearn_capture(k: Keyboard) -> Option<AutoLearnSnapshot> {
+    if autolearn_enabled(k) {
+        .Some(autolearn_snapshot(k))
+    } else {
+        .None
+    }
+}
+
+pub fn autolearn_make_undo(k: Keyboard, before: Option<AutoLearnSnapshot>,
+                           promoted: Vec<AutoLearnPromotion>) -> Option<AutoLearnUndo> {
+    match before {
+        .Some(b) => .Some(AutoLearnUndo {
+            before: b
+            after: autolearn_snapshot(k)
+            promoted: promoted
+        })
+        .None => .None,
+    }
+}
+
+fn autolearn_restore_snapshot(mut k: Keyboard, snap: AutoLearnSnapshot) {
+    let entries: Vec<AutoLearnEntry> = []
+    for e in snap.entries {
+        entries.push(e.clone())
+    }
+    k.autolearn.entries = entries
+    k.autolearn.tick = snap.tick
+    k.autolearn.evictions = snap.evictions
+    k.autolearn.promotions = snap.promotions
+    k.autolearn.writes = snap.writes
+}
+
+/// History rollback: restore the pre-commit buffer and remove learned entries
+/// promoted during the rolled-back commit.
+pub fn autolearn_apply_undo(mut k: Keyboard, before: AutoLearnSnapshot,
+                            promoted: Vec<AutoLearnPromotion>, via: str) {
+    autolearn_restore_snapshot(mut k, before)
+    let promo_count = promoted.len()
+    let removed: u64 = 0
+    for p in promoted {
+        if kb.keyboard.rollback_learned_word(mut k, p.word.clone()) {
+            removed += 1
+        }
+    }
+    if kb.logging.Log.wants(k.log, .Debug) && (removed > 0 || promo_count > 0) {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autolearn.rollback")
+        log_event(mut k, .Debug, "autolearn", "store", [
+            kb.logging.text("action", "rollback")
+            kb.logging.text("via", "history")
+            kb.logging.text("gate", via)
+            kb.logging.text("reason", "undo_commit")
+            kb.logging.text("lang", k.lang.code())
+            kb.logging.text("word", "")
+            kb.logging.uint("count", removed)
+            kb.logging.uint("accepts", 0)
+            kb.logging.uint("entries", k.autolearn.entries.len())
+            kb.logging.uint("tick", k.autolearn.tick)
+            kb.logging.uint("evictions", k.autolearn.evictions)
+            kb.logging.uint("promotions", k.autolearn.promotions)
+            kb.logging.flag("evicted", false)
+        ])
+    }
+}
+
+/// History redo: restore the post-commit buffer and re-add promoted learned
+/// entries captured by the receipt.
+pub fn autolearn_apply_redo(mut k: Keyboard, after: AutoLearnSnapshot,
+                            promoted: Vec<AutoLearnPromotion>, via: str) {
+    autolearn_restore_snapshot(mut k, after)
+    let restored: u64 = 0
+    for p in promoted {
+        autolearn_insert_learned(mut k, p.lang.clone(), p.word.clone(), p.spelling.clone())
+        restored += 1
+    }
+    if kb.logging.Log.wants(k.log, .Debug) && restored > 0 {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autolearn.redo")
+        log_event(mut k, .Debug, "autolearn", "store", [
+            kb.logging.text("action", "redo")
+            kb.logging.text("via", "history")
+            kb.logging.text("gate", via)
+            kb.logging.text("reason", "redo_commit")
+            kb.logging.text("lang", k.lang.code())
+            kb.logging.text("word", "")
+            kb.logging.uint("count", restored)
+            kb.logging.uint("accepts", 0)
+            kb.logging.uint("entries", k.autolearn.entries.len())
+            kb.logging.uint("tick", k.autolearn.tick)
+            kb.logging.uint("evictions", k.autolearn.evictions)
+            kb.logging.uint("promotions", k.autolearn.promotions)
+            kb.logging.flag("evicted", false)
+        ])
+    }
+}

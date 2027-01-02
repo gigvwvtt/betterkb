@@ -3,7 +3,16 @@ namespace kb.keyboard
 // Settings, theme and extension preferences applied to the keyboard session.
 
 pub fn set_setting(mut k: Keyboard, key: str, value: bool) -> bool {
-    let ok = k.settings.set_bool(key, value)
+    let autolearn_key = key == "autolearn_store" || key == "autoLearnStore"
+    let ok = if autolearn_key {
+        kb.keyboard.set_autolearn_store_enabled(mut k, value)
+        k.settings.autolearn_store == value
+    } else {
+        k.settings.set_bool(key, value)
+    }
+    if ok && key == "auto_learn" && !value {
+        kb.keyboard.clear_autolearn_store(mut k, "auto_learn_off")
+    }
     if kb.logging.Log.wants(k.log, .Info) {
         log_event(mut k, .Info, "state", "setting.change", [
             kb.logging.text("key", key),

@@ -280,6 +280,7 @@ priv fn load_impl_timed(data_dir: str, settings: kb.settings.Settings, lazy_load
         kept_typed: .None,
         user_fixed: kb.keyboard.new_user_fixed(),
         feedback: kb.keyboard.new_correction_feedback(),
+        autolearn: kb.keyboard.new_auto_learn_store(),
         context_fix: .None,
         previous_word: .None,
         history: kb.keyboard.new_history(),

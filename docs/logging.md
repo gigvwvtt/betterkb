@@ -258,6 +258,28 @@ enabled, structured events flow through `kb.logging`:
   tap coordinates or history are stored. Events and metrics check debug
   level first, so logging off and release builds stay silent. The store and
   privacy clearing rules are documented in [tuning.md](tuning.md).
+- `src=autolearn ev=store` (debug only, release-silent, opt-in setting
+  `autolearn_store`) — bounded temporary user auto-learn buffer and promotion
+  decisions: `action="enable|disable"` (`enabled`, `gate="setting"`,
+  `entries`, `tick`, `promotions`), `action="evidence|accept"`
+  (`via`, `gate="buffer|acceptance|manual"`, `reason`, `lang`, `word`,
+  `count`, `accepts`, `entries`, `tick`, `evictions`, `promotions`),
+  `action="promote"` (`gate="threshold"`, `reason="repeat_evidence"`,
+  `word`, `count`, `accepts`, `entries`), `action="evict"` (`gate="capacity"`,
+  `reason="lru"`, `word`, `count`, `entries`, `evicted=true`),
+  `action="decay"` (`gate="tick"`, `reason="stale_evidence"`, `word`,
+  `count`), `action="reject"` (`gate="policy|word_shape|blocked|known|
+  typo_guard"`, `reason`, `word`, `entries`), `action="prune"`
+  (`gate="blocked|forget"`, `via`, `reason`, `word`, `count=removed`,
+  `entries`), `action="clear"` (`gate`, `via="policy"`,
+  `entries_before`, `entries`, `tick`), `action="rollback|redo"`
+  (`via="history"`, `gate="history_undo|history_redo"`, `count`, `entries`).
+  Word fields are bounded to `AUTOLEARN_MAX_WORD_CHARS`; no raw sentences,
+  tap coordinates or unbounded history are stored. Metrics are
+  `autolearn.evidence`, `.accept`, `.promote`, `.evict`, `.decay`, `.reject`,
+  `.prune`, `.clear`, `.rollback` and `.redo`. Events and metrics check debug
+  level first, so logging off and release builds stay silent. The bounds and
+  privacy clearing rules are documented in [tuning.md](tuning.md).
 - `src=autocorrect ev=deep_search` — multi-edit commit path that retries the
   tier-1 candidate search with `scan_limit=12000`: typed word, shallow
   candidate/edits, deep candidate, accepted/changed flags, `feature="deep_scan"`,

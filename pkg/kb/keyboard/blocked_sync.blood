@@ -208,6 +208,7 @@ pub fn refresh_candidates_now(mut k: Keyboard) {
 /// Single seam called after the blocked set or user/learned lexicon changes.
 pub fn after_blocked_words_changed(mut k: Keyboard) {
     prune_correction_feedback_blocked(mut k)
+    kb.keyboard.prune_autolearn_blocked(mut k)
     filter_cached_suggestions(mut k)
     refresh_candidates_now(mut k)
 }

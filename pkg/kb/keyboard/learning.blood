@@ -4,22 +4,28 @@ namespace kb.keyboard
 
 fn maybe_learn_word(mut k: Keyboard, word: str) {
     if !k.settings.auto_learn || !can_learn(k) {
+        let reason = if k.incognito { "incognito" } else if !k.allows_learning { "learning_disabled" } else { "auto_learn_off" }
+        kb.keyboard.log_autolearn_gate(mut k, word, "policy", reason)
         return
     }
     let lc = kb.blocked.canonical_word(word)
     let n = kb.text.char_count(lc)
-    if n < 2 || n > 32 {
+    if n < 2 || n > kb.keyboard.AUTOLEARN_MAX_WORD_CHARS {
+        kb.keyboard.log_autolearn_gate(mut k, word, "word_shape", "length")
         return
     }
     for c in lc.chars() {
         if !kb.text.is_letter_cp(c) {
+            kb.keyboard.log_autolearn_gate(mut k, word, "word_shape", "non_letter")
             return
         }
     }
     if dict_contains(k, lc) {
+        kb.keyboard.log_autolearn_gate(mut k, word, "known", "already_known")
         return
     }
     if !k.blocked.is_available(lc, k.user_words) {
+        kb.keyboard.log_autolearn_gate(mut k, word, "blocked", "user_blocked")
         return
     }
     let allowed = match k.lang {
@@ -27,6 +33,11 @@ fn maybe_learn_word(mut k: Keyboard, word: str) {
         .En => kb.learn_guard.allow_learn(mut k.learn_guard, lc, k.en_dict, k.blocked, k.settings.typo_guard, false),
     }
     if !allowed {
+        kb.keyboard.log_autolearn_gate(mut k, word, "typo_guard", "occurrence_gate")
+        return
+    }
+    if kb.keyboard.autolearn_store_on(k) {
+        let _ = kb.keyboard.record_autolearn_evidence(mut k, word, "commit")
         return
     }
     let tb_full = k.editor.text_before_cursor()
