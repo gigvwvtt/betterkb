@@ -268,6 +268,7 @@ pub struct ExtPartitionCount {
     pub absent_corrected: u64,
     pub absent_kept: u64,
     pub absent_wrong: u64,
+    pub absent_folded_ok: u64,
     pub absent_lexicon_exact: u64,
     pub absent_lexicon_folded: u64,
     pub absent_morph_rule: u64,
@@ -293,6 +294,7 @@ pub struct ExtPipelineCount {
     pub stage: str,
     pub gate: str,
     pub count: u64,
+    pub accepted: bool,
 }
 
 pub struct ExtTypoReport {
@@ -1649,6 +1651,7 @@ fn ext_partition_zero(lang: str, group: str) -> ExtPartitionCount {
         absent_corrected: 0
         absent_kept: 0
         absent_wrong: 0
+        absent_folded_ok: 0
         absent_lexicon_exact: 0
         absent_lexicon_folded: 0
         absent_morph_rule: 0
@@ -1686,6 +1689,7 @@ fn ext_partition_add(mut row: ExtPartitionCount, r: ExtTypoResult) {
     row.absent_corrected += r.exact
     row.absent_kept += r.kept
     row.absent_wrong += r.wrong
+    row.absent_folded_ok += r.folded
     if r.target_has_yo {
         row.absent_target_has_yo += 1
     }
@@ -1781,7 +1785,8 @@ fn ext_build_pipeline_counts(results: Vec<ExtTypoResult>) -> Vec<ExtPipelineCoun
             }
             let outcome = ext_pipeline_outcome(r)
             let target = if r.target_present { "present" } else { "absent" }
-            let key = "${r.lang}\t${label}\t${outcome}\t${target}\t${r.pipeline}\t${r.stage}\t${r.gate}"
+            let accepted = if r.folded == 1u64 { "true" } else { "false" }
+            let key = "${r.lang}\t${label}\t${outcome}\t${target}\t${r.pipeline}\t${r.stage}\t${r.gate}\t${accepted}"
             let old: u64 = counts.lookup(key.clone()) ?? 0
             counts.insert(key, old + 1)
         }
@@ -1791,7 +1796,7 @@ fn ext_build_pipeline_counts(results: Vec<ExtTypoResult>) -> Vec<ExtPipelineCoun
     let rows: Vec<ExtPipelineCount> = []
     for key in keys {
         let parts = key.split("\t")
-        if parts.len() != 7 {
+        if parts.len() != 8 {
             continue
         }
         rows.push(ExtPipelineCount {
@@ -1803,6 +1808,7 @@ fn ext_build_pipeline_counts(results: Vec<ExtTypoResult>) -> Vec<ExtPipelineCoun
             stage: parts[5].clone()
             gate: parts[6].clone()
             count: counts.lookup(key) ?? 0
+            accepted: parts[7] == "true"
         })
     }
     rows
@@ -2396,10 +2402,19 @@ pub fn ext_typo_partition_line(row: ExtPartitionCount) -> str {
     out.push(" present_wrong_rate=${ext_fixed(ext_rate(row.present_wrong, row.present_rows))}")
     out.push(" present_folded_ok=${row.present_folded_ok}")
     out.push(" present_folded_ok_rate=${ext_fixed(ext_rate(row.present_folded_ok, row.present_rows))}")
+    out.push(" present_accepted=${row.present_folded_ok}")
+    out.push(" present_accepted_rate=${ext_fixed(ext_rate(row.present_folded_ok, row.present_rows))}")
+    let present_rejected = if row.present_folded_ok >= row.present_rows { 0u64 } else { row.present_rows - row.present_folded_ok }
+    out.push(" present_rejected=${present_rejected}")
     out.push(" absent_rows=${row.absent_rows}")
     out.push(" absent_corrected=${row.absent_corrected}")
     out.push(" absent_kept=${row.absent_kept}")
     out.push(" absent_wrong=${row.absent_wrong}")
+    out.push(" absent_folded_ok=${row.absent_folded_ok}")
+    out.push(" absent_accepted=${row.absent_folded_ok}")
+    out.push(" absent_accepted_rate=${ext_fixed(ext_rate(row.absent_folded_ok, row.absent_rows))}")
+    let absent_rejected = if row.absent_folded_ok >= row.absent_rows { 0u64 } else { row.absent_rows - row.absent_folded_ok }
+    out.push(" absent_rejected=${absent_rejected}")
     out.push(" absent_lexicon_exact=${row.absent_lexicon_exact}")
     out.push(" absent_lexicon_folded=${row.absent_lexicon_folded}")
     out.push(" absent_morph_rule=${row.absent_morph_rule}")
@@ -2419,7 +2434,7 @@ pub fn ext_typo_partition_line(row: ExtPartitionCount) -> str {
 }
 
 pub fn ext_typo_pipeline_line(row: ExtPipelineCount) -> str {
-    "ext_typo_pipeline_eval lang=${row.lang} group=${row.group} outcome=${row.outcome} target=${row.target} pipeline=${row.pipeline} stage=${row.stage} gate=${row.gate} count=${row.count}\n"
+    "ext_typo_pipeline_eval lang=${row.lang} group=${row.group} outcome=${row.outcome} target=${row.target} pipeline=${row.pipeline} stage=${row.stage} gate=${row.gate} count=${row.count} accepted=${ext_bool_text(row.accepted)}\n"
 }
 
 pub fn ext_typo_gate_line(row: ExtGateCount) -> str {

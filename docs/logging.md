@@ -227,9 +227,12 @@ enabled, structured events flow through `kb.logging`:
   immediately and emits only aggregate partition, pipeline, gate, stage and
   no-candidate target-coverage counts. `ext_typo_partition_eval` splits every
   typo row into target-present and target-absent totals with additive
-  corrected/kept/wrong counts and absent source/disposition counts;
-  `ext_typo_pipeline_eval` groups each outcome by `pipeline`, `stage` and
-  `gate` with target presence. For kept spelling rows whose expected target
+  corrected/kept/wrong counts, accepted/rejected e/ё-folded metrics and absent
+  source/disposition counts. Owner decision 2027-01-02: Russian e/ё folded
+  equivalence is accepted in scoring and decision semantics; exact `ё`/`target_has_yo`
+  differences are informational, not failure or rollout blockers.
+  `ext_typo_pipeline_eval` groups each outcome by `pipeline`, `stage`, `gate`
+  and `accepted` (`true` when actual matches expected under e/ё folding). For kept spelling rows whose expected target
   exists in the public dictionary the same eval also emits counts-only
   `ext_typo_candidate_probe` lines for bounded report-only cap/scope probes
   (`stage`, `probe`, `state`, `reason`, `gate`, `count`) without changing

@@ -133,9 +133,11 @@ reported separately as dictionary/source coverage debt.
 `ext_typo_partition_eval` lines emit `total_rows`/`total_corrected`/
 `total_kept`/`total_wrong`, `present_rows` with `present_corrected`,
 `present_kept`, `present_wrong`, `present_corrected_rate`, `present_kept_rate`,
-`present_wrong_rate`, `present_folded_ok` and `present_folded_ok_rate`, then
-`absent_rows` with `absent_corrected`/`absent_kept`/`absent_wrong` and absent
-source counts `absent_lexicon_exact`, `absent_lexicon_folded`,
+`present_wrong_rate`, `present_folded_ok`, `present_folded_ok_rate`,
+`present_accepted`, `present_accepted_rate` and `present_rejected`, then
+`absent_rows` with `absent_corrected`/`absent_kept`/`absent_wrong`,
+`absent_folded_ok`, `absent_accepted`, `absent_accepted_rate`, `absent_rejected`
+and absent source counts `absent_lexicon_exact`, `absent_lexicon_folded`,
 `absent_morph_rule`, `absent_q6_only`, `absent_q6_vocab`, `absent_any_public`
 and `absent_none`. Disposition counts partition the same absent rows:
 `absent_disposition_lexicon` (explicit or folded open lexicon entry),
@@ -148,8 +150,15 @@ corrected/kept/wrong sums to its row count; absent source categories and
 dispositions each sum to `absent_rows`. `ext_typo_pipeline_eval` lines report
 counts-only `outcome` (`corrected`/`kept`/`wrong`), `target`
 (`present`/`absent`), `pipeline` (`precheck`/`hard_guard`/`candidate_generation`/
-`policy`/`ranking`/`commit`), `stage`, `gate` and `count` for groups `all`,
-`kind:spelling` and `kind:yo`. `ext_typo_gate_eval` lines carry the final
+`policy`/`ranking`/`commit`), `stage`, `gate`, `count` and `accepted`
+(`true` when the actual output matches the expected target under e/ё folding)
+for groups `all`, `kind:spelling` and `kind:yo`. Per the owner decision of
+2027-01-02, Russian `е`/`ё` folded equivalence is accepted in scoring and
+decision semantics. `target_has_yo`/`typed_has_yo`, exact `ё` correction and
+`kind:yo` e/ё-only differences are informational, not failed correctable
+targets and not candidate-acceptance, ranking, policy or rollout blockers;
+`present_accepted` and `absent_accepted` are the e/ё-folded acceptance counts.
+`ext_typo_gate_eval` lines carry the final
 `gate` and `count` per kept row; `ext_typo_stage_eval` lines carry the
 candidate search `stage` (`tier1`, `deep`, `split`, `neighbor`, `tier2`),
 presence `state` (`present`/`absent`) and stage `gate` with a `count`.
@@ -258,7 +267,10 @@ RU trigram 3,222 / bigram 1,093 / unigram 179, and EN trigram 3,709 / bigram
 The run used the staged public profile with `data/open_morphology/`; the
 `kind:yo` group shows folded-`ё` preservation is higher than exact `ё`
 correction, and none of the 122 `yo` pairs were changed to the exact `ё`
-spelling in this baseline. No metric gates CI.
+spelling in this baseline. Exact `ё` is informational under the owner decision
+of 2027-01-02: e/ё-folded equivalence is accepted in scoring and decision
+semantics and must not block candidate acceptance, ranking, policy or rollout.
+No metric gates CI.
 
 ### Report-only gate attribution baseline
 
@@ -440,19 +452,29 @@ dictionary/source coverage debt and report separately.
 | `present_corrected_rate` | 0.3827 | 0.5170 | 0.0000 |
 | `present_kept_rate` | 0.5475 | 0.3925 | 0.9892 |
 | `present_wrong_rate` | 0.0698 | 0.0906 | 0.0108 |
-| `present_folded_ok` / rate | 229 / 0.6397 | 137 / 0.5170 | 92 / 0.9892 |
+| `present_folded_ok` / `present_accepted` / rate | 229 / 229 / 0.6397 | 137 / 137 / 0.5170 | 92 / 92 / 0.9892 |
+| `present_rejected` | 129 | 128 | 1 |
 | `absent_rows` | 84 | 55 | 29 |
 | `absent_corrected` / `absent_kept` / `absent_wrong` | 0 / 73 / 11 | 0 / 49 / 6 | 0 / 24 / 5 |
+| `absent_folded_ok` / `absent_accepted` / rate | 24 / 24 / 0.2857 | 0 / 0 / 0.0000 | 24 / 24 / 0.8276 |
+| `absent_rejected` | 60 | 55 | 5 |
 | `absent_target_has_yo` / `absent_typed_has_yo` | 30 / 0 | 1 / 0 | 29 / 0 |
 
 Every additive invariant holds on the measured output: present and absent rows
 sum to the totals; present and absent corrected/kept/wrong sum to the matching
 totals; `absent_rows` equals both the source category sum and the disposition
-sum. The 36 wrong corrections split into 25 on target-present rows (6.98% of
-present rows) and 11 on target-absent rows (13.10% of absent rows). The 34-row
-absent-source baseline above is the kept `no_candidate` subset; the 84 absent
-rows in this partition also include 39 absent rows kept under other gates and
-11 absent-target wrong corrections.
+sum. Under the owner decision of 2027-01-02, e/ё-folded equivalence is accepted
+in scoring and decision semantics, so `present_accepted`/`present_accepted_rate`
+and `absent_accepted`/`absent_accepted_rate` are the primary acceptance
+metrics; exact `ё` output is informational and must not block candidate
+acceptance, ranking, policy or rollout. Of the 30 absent rows with `target_has_yo`,
+24 are already accepted under folding (`absent_accepted=24`, all `kind:yo`) and
+only 5 `kind:yo` absent rows are actual wrong changes; the `target_has_yo`
+count itself is not a failure metric. The 36 raw wrong corrections split into 25
+on target-present rows (6.98% of present rows) and 11 on target-absent rows
+(13.10% of absent rows). The 34-row absent-source baseline above is the kept
+`no_candidate` subset; the 84 absent rows in this partition also include 39
+absent rows kept under other gates and 11 absent-target wrong corrections.
 
 | Absent source / disposition field | `all` (84) | `kind:spelling` (55) | `kind:yo` (29) |
 |---|---:|---:|---:|
@@ -492,16 +514,20 @@ rejections 50 (`length_diff` 14, `cost_limit` 10, `rank_gate` 9, `distant_edits`
 `no_candidate` candidate-generation misses 9. Target-present wrong corrections
 (25) come from tier1 10, deep 9, neighbor 2, tier2 2, split 1 and known rare 1.
 Target-absent wrong corrections (11) come from tier2 4, tier1 3, split 2, deep
-1 and neighbor 1. The `kind:yo` present rows are 92 kept and 1 wrong with
-`folded_ok_rate=0.9892`; exact `ё` correction is 0 because the production path
-keeps known `е`-form words (`known_guard` 75, known-keep 17) instead of
-rewriting `е` to `ё`. The big measured recall loss on target-present spelling
-is morphology guard (36 of 104 kept present spelling) and policy rejection
-(50); the big wrong-correction signal is the deep retry accepting 10 wrong
-against 3 corrected target-present rows plus 1 wrong target-absent row
-(deep precision 3 of 13 accepted), while neighbor accepts 18 corrected and 3
-wrong. These are report-only counts, not a quality floor, and no production
-default, guard or calibration changed in this PR.
+1 and neighbor 1. The `kind:yo` present rows are 92 kept, 92 accepted under
+e/ё folding (`folded_ok_rate=0.9892`) and one rejected/wrong row; exact `ё`
+correction is 0 and is informational, not a missed correctable target, because
+the production path keeps known `е`-form words (`known_guard` 75, known-keep 17)
+and the owner decision of 2027-01-02 accepts e/ё folded equivalence.
+`ext_typo_pipeline_eval` `accepted=true` marks corrected output and e/ё-folded
+kept rows; do not spend a tuning round forcing `ё` restoration unless a free
+and measured-harmless change appears. The big measured recall loss on
+target-present spelling is morphology guard (36 of 104 kept present spelling)
+and policy rejection (50); the big wrong-correction signal is the deep retry
+accepting 10 wrong against 3 corrected target-present rows plus 1 wrong
+target-absent row (deep precision 3 of 13 accepted), while neighbor accepts
+18 corrected and 3 wrong. These are report-only counts, not a quality floor,
+and no production default, guard or calibration changed in this PR.
 
 ### Report-only morphology-guard attribution baseline
 
