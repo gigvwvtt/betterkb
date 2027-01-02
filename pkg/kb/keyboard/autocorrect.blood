@@ -3,6 +3,8 @@ namespace kb.keyboard
 // Word autocorrection orchestration: shape/context guards, tiered candidate
 // search, confidence selection, case-preserving replacement and debug logs.
 
+pub const AUTOCORRECT_DEEP_ON_EMPTY_MIN_LEN: u64 = 8
+
 struct PickResult {
     pub best: Option<CandidateWord>
     pub last_reason: KeepReason
@@ -536,12 +538,12 @@ fn log_morph_feature(mut k: Keyboard, morph: kb.morphology.Guard) {
     log_feature_gate(mut k, morph.feature, enabled, "morphology_guard")
 }
 
-fn log_deep_search(mut k: Keyboard, typed: str, shallow_word: str, shallow_edits: u64, cand: str, accepted: bool, enabled: bool) {
+fn log_deep_search(mut k: Keyboard, typed: str, shallow_word: str, shallow_edits: u64, cand: str, accepted: bool, enabled: bool, trigger: str) {
     if !kb.logging.Log.wants(k.log, .Debug) {
         return
     }
     let scan_limit = if enabled { AUTOCORRECT_DEEP_SCAN_LIMIT } else { 0 }
-    let gate = if enabled { "multi_edit_deep_scan" } else { "feature_disabled" }
+    let gate = if enabled { trigger } else { "feature_disabled" }
     let fields = [
         kb.logging.text("lang", k.lang.code()),
         kb.logging.text("typed", typed),
@@ -560,6 +562,54 @@ fn log_deep_search(mut k: Keyboard, typed: str, shallow_word: str, shallow_edits
         kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.feature.deep_scan.enabled")
     } else {
         kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.feature.deep_scan.disabled")
+    }
+}
+
+fn deep_on_empty_skip_reason(k: Keyboard, pool_used: bool, tier1_hits: u64, wlen: u64, deep_attempted: bool) -> str {
+    if !k.autocorrect_deep_on_empty {
+        return "off"
+    }
+    if pool_used {
+        return "pool_used"
+    }
+    if deep_attempted {
+        return "deep_attempted"
+    }
+    if tier1_hits > 0 {
+        return "shallow_nonempty"
+    }
+    if wlen < AUTOCORRECT_DEEP_ON_EMPTY_MIN_LEN {
+        return "len_below_min"
+    }
+    "eligible"
+}
+
+fn log_deep_on_empty(mut k: Keyboard, attempted: bool, found: bool, selected: bool, reason: str, hits: u64) {
+    if !k.autocorrect_deep_on_empty || !kb.logging.Log.wants(k.log, .Debug) {
+        return
+    }
+    let scan_limit = if attempted { AUTOCORRECT_DEEP_SCAN_LIMIT } else { 0 }
+    let fields = [
+        kb.logging.text("lang", k.lang.code()),
+        kb.logging.flag("attempted", attempted),
+        kb.logging.flag("found", found),
+        kb.logging.flag("selected", selected),
+        kb.logging.uint("hits", hits),
+        kb.logging.uint("scan_limit", scan_limit),
+        kb.logging.uint("min_len", AUTOCORRECT_DEEP_ON_EMPTY_MIN_LEN),
+        kb.logging.text("gate", "deep_on_empty"),
+        kb.logging.text("reason", reason),
+    ]
+    let _ = kb.logging.Log.emit(mut k.log, .Debug, "autocorrect", "deep_on_empty", fields)
+    kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.deep_on_empty")
+    if attempted {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.deep_on_empty.attempted")
+    }
+    if found {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.deep_on_empty.found")
+    }
+    if selected {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.deep_on_empty.selected")
     }
 }
 
@@ -952,10 +1002,45 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
                 .Some(b) => b.word.clone(),
                 .None => "",
             }
-            log_deep_search(mut k, word, shallow_word, shallow_edits, deep_word, deep_accepted, true)
+            log_deep_search(mut k, word, shallow_word, shallow_edits, deep_word, deep_accepted, true, "multi_edit_deep_scan")
         } else {
             deep_gate = "feature_disabled"
-            log_deep_search(mut k, word, shallow_word, shallow_edits, "", false, false)
+            log_deep_search(mut k, word, shallow_word, shallow_edits, "", false, false, "multi_edit_deep_scan")
+        }
+    }
+    let deep_on_empty_attempted = false
+    let deep_on_empty_found = false
+    let deep_on_empty_mode = deep_on_empty_skip_reason(k, pool_used, tier1_hits, wlen, deep_attempted)
+    if deep_on_empty_mode == "eligible" {
+        let deep_enabled = autocorrect_feature_enabled(k.tuning.features, .DeepScan)
+        if deep_enabled {
+            deep_attempted = true
+            deep_on_empty_attempted = true
+            let deep = autocorrect_tier1_deep(mut k, lc)
+            deep_hits = deep.len()
+            deep_on_empty_found = deep_hits > 0
+            let pd = pick_correction(mut k, typed, lc, deep, false, log_on, context_before, .Proximity, "deep", uctx)
+            deep_gate = keep_reason_name(pd.last_reason)
+            let deep_accepted = pd.best is .Some(_)
+            if deep_accepted {
+                mut_best = pd.best
+                mut_reason = pd.last_reason
+                mut_word = pd.last_word
+                mut_count = pd.last_count
+                mut_cost = pd.last_cost
+                mut_accepted = pd.accepted
+                mut_context_resolved = pd.context_resolved
+                mut_stage = "deep"
+            }
+            let deep_word = match mut_best {
+                .Some(b) => b.word.clone(),
+                .None => "",
+            }
+            log_deep_search(mut k, word, shallow_word, shallow_edits, deep_word, deep_accepted, true, "deep_on_empty")
+        } else {
+            deep_gate = "feature_disabled"
+            deep_on_empty_mode = "feature_disabled"
+            log_deep_search(mut k, word, shallow_word, shallow_edits, "", false, false, "deep_on_empty")
         }
     }
     if !pool_used && mut_best is .None && mut_reason != .SafetyGuard && k.lang == .Ru && wlen >= AUTOCORRECT_MULTIWORD_MIN_LEN {
@@ -1118,6 +1203,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
                 log_morph_feature(mut k, morph)
                 log_morph_guard_block(mut k, morph, "post_candidate", "morphology_guard", kb.text.char_count(lc), best.lc.clone(), true)
                 log_autocorrect(mut k, word, false, 0, mut_maxd, best.word, best.count, best.cost, false, "morphology_guard", "hard_guard", "morph_post_candidate")
+                log_deep_on_empty(mut k, deep_on_empty_attempted, deep_on_empty_found, false, deep_on_empty_mode, deep_hits)
                 return false
             }
             let mut_chosen = best.clone()
@@ -1174,6 +1260,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
                 "unified_scoring"
             } else if mut_context_resolved { "ranking" } else { "commit" }
             log_autocorrect(mut k, word, false, 0, mut_maxd, mut_chosen.word, mut_chosen.count, mut_chosen.cost, true, accepted_gate, accepted_pipeline, accepted_stage)
+            log_deep_on_empty(mut k, deep_on_empty_attempted, deep_on_empty_found, mut_stage == "deep", deep_on_empty_mode, deep_hits)
             apply_correction(mut k, start, end, word, lc, mut_chosen.word, true, context_before)
         }
         .None => {
@@ -1199,6 +1286,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
                 "policy_reject"
             }
             log_autocorrect(mut k, word, false, 0, mut_maxd, mut_word, mut_count, mut_cost, false, reason, keep_pipeline, keep_stage)
+            log_deep_on_empty(mut k, deep_on_empty_attempted, deep_on_empty_found, false, deep_on_empty_mode, deep_hits)
             false
         }
     }
@@ -1339,6 +1427,20 @@ fn commit_unknown_word_deferred(mut k: Keyboard, start: u64, end: u64, word: str
         deep_attempted = true
         deep = autocorrect_tier1_deep(mut k, lc)
     }
+    let deep_on_empty_attempted = false
+    let deep_on_empty_found = false
+    let deep_on_empty_mode = deep_on_empty_skip_reason(k, false, tier1_hits, wlen, deep_attempted)
+    if deep_on_empty_mode == "eligible" {
+        let deep_enabled = autocorrect_feature_enabled(k.tuning.features, .DeepScan)
+        if deep_enabled {
+            deep_attempted = true
+            deep_on_empty_attempted = true
+            deep = autocorrect_tier1_deep(mut k, lc)
+            deep_on_empty_found = deep.len() > 0
+        } else {
+            deep_on_empty_mode = "feature_disabled"
+        }
+    }
     let deep_hits = deep.len()
     let split_attempted = k.lang == .Ru && wlen >= AUTOCORRECT_MULTIWORD_MIN_LEN
     let split: Vec<CorrectCandidate> = []
@@ -1401,6 +1503,7 @@ fn commit_unknown_word_deferred(mut k: Keyboard, start: u64, end: u64, word: str
                 log_morph_guard_block(mut k, morph, "post_candidate", "morphology_guard", kb.text.char_count(lc), best.lc.clone(), true)
                 log_autocorrect(mut k, word, false, 0, mut_maxd, best.word, best.count, best.cost, false, "morphology_guard", "hard_guard", "morph_post_candidate")
                 log_deferred_decision(mut k, word, kb.keyboard.autocorrect_scoring_name(k.autocorrect_scoring), tier1_hits, deep_attempted, deep_hits, split_attempted, split_hits, neighbor_attempted, neighbor_hits, tier2_attempted, tier2_hits, merged_candidates, "tier1", best.word.clone(), false, "morphology_guard")
+                log_deep_on_empty(mut k, deep_on_empty_attempted, deep_on_empty_found, false, deep_on_empty_mode, deep_hits)
                 return false
             }
             let mut_chosen = best.clone()
@@ -1442,6 +1545,7 @@ fn commit_unknown_word_deferred(mut k: Keyboard, start: u64, end: u64, word: str
             let winner_stage = deferred_candidate_stage(mut_chosen.lc.clone(), tier1.clone(), deep.clone(), split.clone(), neighbor.clone(), tier2.clone())
             log_autocorrect(mut k, word, false, 0, mut_maxd, mut_chosen.word, mut_chosen.count, mut_chosen.cost, true, "deferred", "deferred_decision", "deferred")
             log_deferred_decision(mut k, word, kb.keyboard.autocorrect_scoring_name(k.autocorrect_scoring), tier1_hits, deep_attempted, deep_hits, split_attempted, split_hits, neighbor_attempted, neighbor_hits, tier2_attempted, tier2_hits, merged_candidates, winner_stage.clone(), mut_chosen.word.clone(), true, "accepted")
+            log_deep_on_empty(mut k, deep_on_empty_attempted, deep_on_empty_found, winner_stage == "deep", deep_on_empty_mode, deep_hits)
             apply_correction(mut k, start, end, word, lc, mut_chosen.word, true, context_before)
         }
         .None => {
@@ -1468,6 +1572,7 @@ fn commit_unknown_word_deferred(mut k: Keyboard, start: u64, end: u64, word: str
             let rejected_stage = deferred_candidate_stage(rejected_lc.clone(), tier1.clone(), deep.clone(), split.clone(), neighbor.clone(), tier2.clone())
             log_autocorrect(mut k, word, false, 0, mut_maxd, p.last_word, p.last_count, p.last_cost, false, reason.clone(), keep_pipeline, keep_stage)
             log_deferred_decision(mut k, word, kb.keyboard.autocorrect_scoring_name(k.autocorrect_scoring), tier1_hits, deep_attempted, deep_hits, split_attempted, split_hits, neighbor_attempted, neighbor_hits, tier2_attempted, tier2_hits, merged_candidates, rejected_stage.clone(), p.last_word.clone(), false, reason.clone())
+            log_deep_on_empty(mut k, deep_on_empty_attempted, deep_on_empty_found, false, deep_on_empty_mode, deep_hits)
             false
         }
     }

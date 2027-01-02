@@ -472,7 +472,15 @@ fn csa_add(mut counts: Map<str, u64>, sample: ExtCandidateScoreAuditSample, fami
     let _ = counts.insert(key, old + 1)
 }
 
-fn csa_add_all(mut counts: Map<str, u64>, sample: ExtCandidateScoreAuditSample, family: str, split: str) {
+fn csa_cross_add(mut counts: Map<str, u64>, sample: ExtCandidateScoreAuditSample, family: str, split: str, dimension: str, a: str, b: str) {
+    let la = csa_sanitize_label(a, "unknown")
+    let lb = csa_sanitize_label(b, "unknown")
+    let key = "${sample.lang}\t${sample.scope}\t${split}\t${family}\t${sample.scoring}\t${sample.pool}\t${sample.outcome}\t${dimension}\t${la}\t${lb}"
+    let old: u64 = counts.lookup(key.clone()) ?? 0
+    let _ = counts.insert(key, old + 1)
+}
+
+fn csa_add_all(mut counts: Map<str, u64>, mut crosses: Map<str, u64>, sample: ExtCandidateScoreAuditSample, family: str, split: str) {
     let len_bucket = ext_attr_length_bucket(sample.typed_len)
     let gap_bucket = if sample.components_present {
         ext_attr_signed_bucket(sample.margin - sample.threshold)
@@ -484,8 +492,12 @@ fn csa_add_all(mut counts: Map<str, u64>, sample: ExtCandidateScoreAuditSample, 
     } else {
         "unknown"
     }
+    let gate_family = csa_gate_family(sample.final_gate.clone())
+    csa_cross_add(mut crosses, sample.clone(), family.clone(), split.clone(), "gate_family_x_typed_length", gate_family.clone(), len_bucket.clone())
+    csa_cross_add(mut crosses, sample.clone(), family.clone(), split.clone(), "final_gate_x_target_state", sample.final_gate.clone(), sample.target_state.clone())
+    csa_cross_add(mut crosses, sample.clone(), family.clone(), split.clone(), "source_x_typed_length", sample.source.clone(), len_bucket.clone())
     csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "final_gate", sample.final_gate.clone())
-    csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "gate_family", csa_gate_family(sample.final_gate.clone()))
+    csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "gate_family", gate_family)
     csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "typed_class", sample.typed_class.clone())
     csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "typed_length", len_bucket)
     csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "shape_guard", sample.shape_guard.clone())
@@ -530,6 +542,7 @@ pub fn ext_candidate_score_audit_lines(samples: Vec<ExtCandidateScoreAuditSample
         return out
     }
     let counts: Map<str, u64> = Map.new()
+    let crosses: Map<str, u64> = Map.new()
     let totals: Map<str, u64> = Map.new()
     let accepted: Map<str, u64> = Map.new()
     for sample in samples {
@@ -540,7 +553,7 @@ pub fn ext_candidate_score_audit_lines(samples: Vec<ExtCandidateScoreAuditSample
         let families: Vec<str> = [sample.family.clone(), "all"]
         for split in splits.view_of() {
             for family in families.view_of() {
-                csa_add_all(mut counts, sample, family, split)
+                csa_add_all(mut counts, crosses, sample, family, split)
                 let tkey = "${sample.lang}\t${sample.scope}\t${split}\t${family}\t${sample.scoring}\t${sample.pool}\t${sample.outcome}"
                 let told: u64 = totals.lookup(tkey.clone()) ?? 0
                 let _ = totals.insert(tkey.clone(), told + 1)
@@ -550,6 +563,16 @@ pub fn ext_candidate_score_audit_lines(samples: Vec<ExtCandidateScoreAuditSample
                 }
             }
         }
+    }
+    let ckeys = crosses.keys()
+    ckeys.sort()
+    for key in ckeys {
+        let parts = key.split("\t")
+        if parts.len() != 10 {
+            continue
+        }
+        let count: u64 = crosses.lookup(key.clone()) ?? 0
+        out.push("ext_candidate_score_audit_cross lang=${parts[0]} scope=${parts[1]} split=${parts[2]} family=${parts[3]} scoring=${parts[4]} pool=${parts[5]} outcome=${parts[6]} dimension=${parts[7]} a=${parts[8]} b=${parts[9]} count=${count}\n")
     }
     let keys = counts.keys()
     keys.sort()

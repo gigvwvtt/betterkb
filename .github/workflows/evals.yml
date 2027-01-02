@@ -166,6 +166,19 @@ jobs:
                 fi
               done
             done
+            for mode in legacy unified; do
+              label="${mode}-deep_on_empty"
+              echo "autocorrect_scoring_section mode=${mode} variant=default label=${label} deep_on_empty=on"
+              start=$(date +%s%N)
+              timeout 180 ./build/betterkb eval external --data-dir build/data --autocorrect-scoring "$mode" --autocorrect-scoring-variant default --autocorrect-deep-on-empty on > "autocorrect-scoring-${label}.log"
+              end=$(date +%s%N)
+              echo "autocorrect_scoring_timing mode=${mode} variant=default label=${label} deep_on_empty=on eval_external_ms=$(((end - start) / 1000000))"
+              grep -E '^autocorrect_deep_on_empty_config|^autocorrect_scoring_config|^autocorrect_scoring_variant_params|^ext_autocorrect_scoring_eval|^ext_autocorrect_scoring_split_eval|^ext_typo_eval lang=ru group=split:(dev|val) |^ext_context_v2_tuning |^ext_negative_eval lang=(ru|en) group=all split=(dev|val) category=all |^ext_negative_summary|^ext_hard_negative_eval lang=(ru|en) group=all split=(dev|val) category=all |^ext_hard_negative_eval lang=(ru|en) group=category:(injected|distractor) split=(dev|val) category=(injected|distractor) |^ext_hard_negative_summary' "autocorrect-scoring-${label}.log" || true
+              grep -E '^ext_context_typo_eval|^ext_context_typo_family lang=(ru|en) family=(single_key|omission|transposition|two_edit) ' "autocorrect-scoring-${label}.log" || true
+              grep '^ext_candidate_score_audit' "autocorrect-scoring-${label}.log" > "autocorrect-scoring-audit-${label}.log" || true
+              echo "autocorrect_score_audit_section mode=${mode} variant=default label=${label} deep_on_empty=on"
+              grep -E '^ext_candidate_score_audit_total lang=ru scope=typo split=devval family=all ' "autocorrect-scoring-audit-${label}.log" || true
+            done
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY" autocorrect-scoring-eval.log
           for spec in $specs; do
@@ -187,6 +200,7 @@ jobs:
           path: |
             autocorrect-scoring-diag-unified-*.log
             autocorrect-scoring-audit-*.log
+            autocorrect-scoring-*-deep_on_empty.log
           retention-days: 14
           if-no-files-found: warn
 

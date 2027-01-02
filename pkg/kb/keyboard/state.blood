@@ -67,6 +67,7 @@ pub struct Keyboard {
     pub autocorrect_pool: bool,
     pub autocorrect_scoring_variant: str,
     pub autocorrect_deferred_decision: bool,
+    pub autocorrect_deep_on_empty: bool,
     pub autocorrect_guard: str,
     pub lang: kb.lang.Lang,
     pub mode: LayoutMode,

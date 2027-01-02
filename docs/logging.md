@@ -331,11 +331,21 @@ enabled, structured events flow through `kb.logging`:
 - `src=autocorrect ev=deep_search` — multi-edit commit path that retries the
   tier-1 candidate search with `scan_limit=12000`: typed word, shallow
   candidate/edits, deep candidate, accepted/changed flags, `feature="deep_scan"`,
-  `enabled=true` and `gate="multi_edit_deep_scan"`. When the `deep_scan` flag
+  `enabled=true` and `gate="multi_edit_deep_scan"` or, for the opt-in
+  deep-on-empty experiment, `gate="deep_on_empty"`. When the `deep_scan` flag
   is off during a debug run the same event is emitted with `enabled=false`,
   `scan_limit=0` and `gate="feature_disabled"`; metrics
   `autocorrect.deep_search` and `autocorrect.feature.deep_scan.enabled|disabled`
   count the path. Only emitted at debug level.
+- `src=autocorrect ev=deep_on_empty` — opt-in deep-on-empty experiment trace,
+  emitted only when `Keyboard.autocorrect_deep_on_empty` is on and debug
+  logging is enabled: `lang`, `attempted`, `found`, `selected`, `hits`,
+  `scan_limit`, `min_len`, `gate="deep_on_empty"` and `reason`
+  (`eligible`, `off`, `pool_used`, `deep_attempted`, `shallow_nonempty`,
+  `len_below_min`, `feature_disabled`). Counts and flags only; no raw typed or
+  candidate text. Metrics `autocorrect.deep_on_empty`,
+  `.attempted`, `.found` and `.selected` count the path. Silent when logging is
+  off and in release.
 - `src=autocorrect ev=availability` — per-unknown-word candidate stage trace
   with counts and stage gates only: `lang`, `tier1_hits`, `tier1_gate`,
   `pool_used`, `pool_size`, `pool_cap_hit`, and

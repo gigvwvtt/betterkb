@@ -501,6 +501,7 @@ Paired report-only commands:
 ./build/betterkb eval external --data-dir build/data --autocorrect-scoring legacy --autocorrect-decision deferred
 ./build/betterkb eval external --data-dir build/data --autocorrect-scoring unified --autocorrect-decision staged
 ./build/betterkb eval external --data-dir build/data --autocorrect-scoring unified --autocorrect-decision deferred
+./build/betterkb eval external --data-dir build/data --autocorrect-scoring unified --autocorrect-deep-on-empty on
 ```
 
 The manual `evals.yml` workflow (suite `deferred`) runs all four combinations
@@ -943,6 +944,23 @@ production policy change or follow-up policy PR is recommended. These are
 report-only counts; no production default, guard, calibration or ranking
 behavior changes.
 
+### Report-only deep-on-empty experiment (opt-in)
+
+`Keyboard.autocorrect_deep_on_empty` defaults to `false` and is exposed only
+through `eval external --autocorrect-deep-on-empty off|on`. When enabled and
+the shallow tier-1 scan returns no candidate for an unknown typed word of at
+least `AUTOCORRECT_DEEP_ON_EMPTY_MIN_LEN` (8) characters, the staged and
+deferred commit paths run the existing bounded deep scan once with
+`AUTOCORRECT_DEEP_SCAN_LIMIT` (12000). Existing guards, scoring, thresholds,
+rival margins and morphology rules are unchanged; the candidate pool path is
+not affected. Debug runs emit counts-only `ev=deep_on_empty` lines with
+`attempted`, `found`, `selected`, `hits`, `scan_limit`, `min_len`, `gate` and
+`reason` fields and no raw word text. The manual `evals.yml` workflow (suite
+`scoring`) measures the flag on for legacy and unified-default alongside the
+existing baselines, including timing, typo, context-v2, protected-negative and
+hard-negative lines. The flag stays report-only until paired dev/val evidence
+shows a recall gain without wrong or negative regression.
+
 ### Report-only candidate score/filter/final-gate audit
 
 `candidate_score_audit.blood` adds a counts-only attribution layer across both
@@ -956,6 +974,7 @@ aggregator):
 
 ```
 ext_candidate_score_audit lang=... scope=... split=... family=... scoring=... pool=... outcome=... dimension=... bucket=... count=N
+ext_candidate_score_audit_cross lang=... scope=... split=... family=... scoring=... pool=... outcome=... dimension=... a=... b=... count=N
 ext_candidate_score_audit_total lang=... scope=... split=... family=... scoring=... pool=... outcome=... rows=N accepted=N
 ```
 
@@ -971,9 +990,10 @@ under `dev`/`val` plus `devval`. Outcomes use finite names (`exact`,
 scoring components. Legacy components are spatial/class cost, evidence,
 confidence and top score; unified components are context term/lift/log-prob,
 spatial, word prior, class prior, personal, feedback, candidate score and typed
-score. Length-dependent threshold and rival adjustments are visible through
-the `typed_length` cross-tab and the ratio buckets; no threshold is tuned by
-this audit. Raw typed, expected and candidate text is used only for local
+score. Joint counts-only cross-tabs are emitted as
+`ext_candidate_score_audit_cross` lines for `gate_family` x `typed_length`,
+`final_gate` x `target_state` and `source` x `typed_length`; the ratio buckets
+stay marginal. No threshold is tuned by this audit. Raw typed, expected and candidate text is used only for local
 matching and never enters emitted lines.
 
 Debug `ev=calibration` and `ev=scoring` lines also carry bounded `typed_class`,
@@ -1261,7 +1281,8 @@ gh workflow run evals.yml --ref <branch> -f suite=scoring
   `ext_negative_summary`, `ext_hard_negative_eval`,
   `ext_hard_negative_summary`, `ext_hard_negative_attr`,
   `ext_hard_negative_attr_summary`, `ext_candidate_score_audit`,
-  `ext_candidate_score_audit_total`, `autocorrect_guard_config`,
+  `ext_candidate_score_audit_cross`, `ext_candidate_score_audit_total`,
+  `autocorrect_deep_on_empty_config`, `autocorrect_guard_config`,
   `ext_candidate_audit`, `ext_candidate_pool_eval`, `ext_row_funnel`,
   `ext_row_funnel_summary`, `ext_row_funnel_total`,
   `ext_autocorrect_scoring_eval`, `ext_autocorrect_scoring_split_eval`,
