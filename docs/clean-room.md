@@ -150,5 +150,5 @@ engine manifest) must be present and non-public data assets must be absent.
   or public CI.
 - Public evaluation numbers and public comparison runs are not published as a
   fixed table yet for the internal synthetic suite. External report-only
-  fixtures have provenance and a CI baseline in [eval.md](eval.md); see that
-  page for the current evaluation and CI commands.
+  fixtures have provenance and a workflow baseline in [eval.md](eval.md); see
+  that page for the current evaluation and workflow commands.

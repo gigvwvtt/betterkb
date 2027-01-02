@@ -40,8 +40,9 @@ Run `53239745440` held-out evaluations (`sample-mod 20`, limit 10):
 Raw counts: RU 3,394 top-1 / 6,584 top-5 / 8,108 coverage over 17,441 held-out
 sample tokens (in-vocab 16,911/17,441); EN 9,029 / 18,081 / 21,407 over 5,122
 sample tokens (in-vocab 39,775/39,967). Held-out quality improves for both
-languages, with much lower perplexity; probe and production metrics are checked
-in CI against the committed models.
+languages, with much lower perplexity; probe and production metrics are compared
+by the manual `evals.yml` workflow (suite `external_q6`) against the committed
+models.
 
 CI check run `53240226183` compared the authored probes and production pipeline
 on the committed BKLM v3 models against the previous committed v2 RU / v1 EN

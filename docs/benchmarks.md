@@ -66,15 +66,16 @@ python3 tools/bench_engine.py ./build/betterkb --repeats 7 \
 | `layout_render` | отрисовка строк RU-раскладки | 500 |
 | `state_serialize` | сериализация состояния клавиатуры | 100 |
 
-Отчётный замер candidate-pool recall и latency идёт в CI check job
-(`Autocorrect candidate pool eval legacy vs opt-in`): четыре прогона
+Отчётный замер candidate-pool recall и latency идёт в ручном workflow
+`evals.yml` (suite `pool`, шаг `Autocorrect candidate pool eval legacy vs
+opt-in`): четыре прогона
 `eval external --autocorrect-scoring legacy|unified --autocorrect-pool legacy|pool`
 пишут `autocorrect_pool_timing ... eval_external_ms=`, `ext_candidate_pool_eval`
 и `ext_candidate_audit` counts в `autocorrect-pool-eval.log` и job summary.
 `betterkb bench` даёт `autocorrect_deep_scan` против `autocorrect_pool_deep_scan`
-для latency/allocs; значения являются report-only снимком текущего CI run,
-а не постоянным порогом. Default path остаётся legacy, пока paired CI не
-показывает recall gain без роста wrong exposure или latency.
+для latency/allocs; значения являются report-only снимком текущего ручного
+прогона, а не постоянным порогом. Default path остаётся legacy, пока paired
+прогон не показывает recall gain без роста wrong exposure или latency.
 
 ## Interaction и FFI харнесс
 
