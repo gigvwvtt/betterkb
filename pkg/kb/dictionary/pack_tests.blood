@@ -339,19 +339,18 @@ test "pack stores noncompact metadata and explicit eligible ids when needed" {
     d.pack_cleanup()
 }
 
-fn pack_reseal_bytes(mut bytes: Vec<u8>) -> Vec<u8> {
-    let snapshot = bytes.clone()
-    let snap_view: [u8] = snapshot.view_of()
-    let hdr_len = std.bytes.load_u32_le(snap_view, PACK_HDR_HEADER_LEN).to_u64()
-    if hdr_len <= snapshot.len() {
-        let payload_crc = std.hash.crc32c(snap_view[hdr_len..snap_view.len])
-        bytes.put_u32_le(PACK_HDR_PAYLOAD_CRC, payload_crc)
-        let repaired = bytes.clone()
-        let repaired_view: [u8] = repaired.view_of()
-        let header_crc = pack_header_crc(repaired_view[0u64..hdr_len])
-        bytes.put_u32_le(PACK_HDR_HEADER_CRC, header_crc)
+fn pack_reseal_bytes(bytes: Vec<u8>) -> Vec<u8> {
+    let out = bytes.clone()
+    let full: [u8] = out.view_of()
+    let hdr_len = std.bytes.load_u32_le(full, PACK_HDR_HEADER_LEN).to_u64()
+    if hdr_len <= out.len() {
+        let payload_crc = std.hash.crc32c(full[hdr_len..full.len])
+        out.put_u32_le(PACK_HDR_PAYLOAD_CRC, payload_crc)
+        let hdr: [u8] = out.view_of()
+        let header_crc = pack_header_crc(hdr[0u64..hdr_len])
+        out.put_u32_le(PACK_HDR_HEADER_CRC, header_crc)
     }
-    bytes
+    out
 }
 
 fn pack_section_bounds(bytes: Vec<u8>, sec: u64) -> (u64, u64) {
