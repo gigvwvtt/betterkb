@@ -178,6 +178,19 @@ pub fn overview_note_valid(mut o: OverviewState) {
     o.lines_valid += 1
 }
 
+fn backfill_implicit_build(mut o: OverviewState, version: str, build: str) {
+    if o.sessions.len() != 1 || o.current_session != 1 {
+        return
+    }
+    let implicit = o.sessions[0].label == "implicit"
+    let empty = o.sessions[0].version.is_empty() && o.sessions[0].build.is_empty()
+    if !implicit || !empty {
+        return
+    }
+    o.sessions[0].version = version.clone()
+    o.sessions[0].build = build.clone()
+}
+
 fn start_session(mut o: OverviewState, line: NormalizedLine) {
     o.explicit_session_starts += 1
     let label_ts = match line.fields.lookup("timestamp") {
@@ -189,10 +202,13 @@ fn start_session(mut o: OverviewState, line: NormalizedLine) {
     } else {
         "session.start@${label_ts}"
     }
+    let version = fstr(line.fields, "version")
+    let build = fstr(line.fields, "build")
+    backfill_implicit_build(mut o, version.clone(), build.clone())
     let s = new_session(o.sessions.len() + 1, label, line.timestamp.clone())
     s.end_ts = line.timestamp.clone()
-    s.version = fstr(line.fields, "version")
-    s.build = fstr(line.fields, "build")
+    s.version = version
+    s.build = build
     s.model = fstr(line.fields, "model")
     s.api = fstr(line.fields, "api")
     s.lang = fstr(line.fields, "lang")
@@ -386,12 +402,6 @@ pub fn overview_observe_line(mut o: OverviewState, line: NormalizedLine, event: 
     bump_count(mut o.language_counts, fstr(line.fields, "lang"))
     bump_count(mut o.ui_lang_counts, fstr(line.fields, "ui_lang"))
     bump_count(mut o.theme_counts, fstr(line.fields, "theme"))
-    let version = fstr(line.fields, "version")
-    let build = fstr(line.fields, "build")
-    if !version.is_empty() {
-        let label = if build.is_empty() { version } else { "${version}/${build}" }
-        bump_count(mut o.build_counts, label)
-    }
     bump_count(mut o.model_counts, fstr(line.fields, "model"))
     match event {
         "dropped" => {

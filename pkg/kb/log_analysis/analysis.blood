@@ -186,7 +186,25 @@ pub fn add_file(mut a: Analysis, label: str, text: str) {
     }
 }
 
+fn finalize_build_counts(mut o: OverviewState) {
+    o.build_counts = Map.new()
+    let i: u64 = 0
+    while i < o.sessions.len() {
+        let s = o.sessions[i].clone()
+        if !s.version.is_empty() {
+            let label = if s.build.is_empty() {
+                s.version.clone()
+            } else {
+                "${s.version}/${s.build}"
+            }
+            bump_count(mut o.build_counts, label)
+        }
+        i += 1
+    }
+}
+
 pub fn finalize(mut a: Analysis) {
+    finalize_build_counts(mut a.overview)
     perf_finalize(mut a.perf)
     let metric_drops = metric_drop_total(a.perf.metrics.clone())
     let dropped_total = a.overview.dropped_logs + metric_drops
