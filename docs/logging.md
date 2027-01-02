@@ -312,6 +312,17 @@ enabled, structured events flow through `kb.logging`:
   and bounded observations `autocorrect.pool_elapsed_us` and
   `autocorrect.pool_size`. The event returns before formatting when debug
   logging is off, and no raw text or timing is written in release builds.
+- `src=autocorrect ev=deferred_decision` (debug only, release-silent) — bounded
+  opt-in deferred-decision summary emitted once per unknown-word decision when
+  `Keyboard.autocorrect_deferred_decision=true` and the pool is off: `lang`,
+  `typed`, `scoring`, `pool_used`, per-stage `*_hits` and `*_attempted` counts,
+  `merged_candidates`, `winner_stage` (`tier1|deep|split|neighbor|tier2|none`),
+  selected `cand`, `accepted` and `gate`. The `ev=decision` line uses
+  `gate="deferred"`, `pipeline="deferred_decision"` and `stage="deferred"`.
+  Metrics are `autocorrect.deferred_decision`, `.accepted`, `.kept` and the
+  bounded observation `autocorrect.deferred_merged_candidates`. The event
+  returns before formatting when debug logging is off; release builds emit
+  neither the event nor metrics.
 - `src=autocorrect ev=candidate_trace` (debug only) — one bounded line per
   attempted production candidate in a pick pass (at most 16 per pass) with
   `source` (`tier1`, `deep`, `split`, `neighbor`, `tier2`, `known_rare`),

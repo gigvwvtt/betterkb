@@ -403,6 +403,57 @@ surfaces that do not change the default legacy path:
   to `autocorrect-pool-eval.log`; the default remains legacy unless paired CI
   shows a recall gain without wrong-exposure or latency regression.
 
+### Deferred decision orchestration (opt-in)
+
+`Keyboard.autocorrect_deferred_decision` (default `false`) selects an
+alternative orchestration for unknown words when the candidate pool is off.
+The staged path accepts the first stage that produces an accepted candidate,
+so later stages never run. The deferred path gathers the bounded tier-1, deep
+(when the shallow minimum edit count is at least two and `deep_scan` is on),
+split, neighbor and tier-2 candidate lists regardless of early acceptance,
+deduplicates by lowercase word keeping the lower-cost candidate, and runs one
+`pick_correction` decision over the merged list with the configured scoring
+mode (`legacy` or `unified`). Hard guards, morphology post-candidate guard,
+phrase/split guards and the final threshold/rival-margin policy still apply
+once to the merged decision. The default staged path, defaults, thresholds and
+candidate generation limits are unchanged. `Keyboard.autocorrect_pool` keeps
+its existing merged-pool behavior; the deferred flag applies to the staged
+generator path.
+
+Paired report-only commands:
+
+```bash
+./build/betterkb eval external --data-dir build/data --autocorrect-scoring legacy --autocorrect-decision staged
+./build/betterkb eval external --data-dir build/data --autocorrect-scoring legacy --autocorrect-decision deferred
+./build/betterkb eval external --data-dir build/data --autocorrect-scoring unified --autocorrect-decision staged
+./build/betterkb eval external --data-dir build/data --autocorrect-scoring unified --autocorrect-decision deferred
+```
+
+CI runs all four combinations in the report-only `Autocorrect deferred
+decision eval` step and appends timing, typo partition/pipeline, context and
+protected-negative lines to `autocorrect-deferred-eval.log`. The default stays
+staged.
+
+Measured paired result after rebasing onto `dev` `835608c` (CI run
+53303932252, head `d11ec05`, `build/data`):
+
+| Scoring / decision | Typo corrected | Typo wrong (present / absent) | Typo kept | Context RU untouched changed | Negatives RU / EN false | eval_external ms |
+|---|---:|---|---:|---:|---|---:|
+| legacy / staged | 137 | 36 (25 / 11) | 269 | 1 | 28 / 26 | 12927 |
+| legacy / deferred | 134 | 46 (28 / 18) | 262 | 1 | 29 / 26 | 14525 |
+| unified / staged | 142 | 42 (29 / 13) | 258 | 0 | 29 / 17 | 12903 |
+| unified / deferred | 148 | 49 (31 / 18) | 245 | 0 | 30 / 17 | 14125 |
+
+Deferred legacy loses 3 corrected rows, adds 10 wrong rows and 1 RU negative
+false correction at +12.4% eval time. Deferred unified adds 6 corrected rows
+and 6 folded-accepted rows, adds 7 wrong rows (2 target-present, 5
+target-absent) and 1 RU negative false correction at +9.5% eval time;
+protected EN negatives and context untouched-change counts stay unchanged.
+Accepted deferred rows log `pipeline="deferred_decision"`,
+`stage="deferred"`, `gate="deferred"`, and the debug event records the winning
+source stage. The measured wrong-exposure, negative and latency regressions
+keep the default staged and deferred off.
+
 ### Correction feedback replay (opt-in, report-only)
 
 `pkg/kb/keyboard/autocorrect_feedback.blood` stores bounded session-only
