@@ -653,7 +653,6 @@ pub fn prepare_score(m: CompactModel, prev2: Option<u32>, prev1: Option<u32>) ->
     }
     ScorePrep {
         class_ready: class_ready,
-        ctx1: ctx1,
         bo1: bo1,
         c_prev1: c_prev1,
         has_tri: has_tri,
@@ -720,7 +719,6 @@ pub fn score_prepared(m: CompactModel, prep: ScorePrep, lang: str, key: str, can
     }
     let mu2 = prep.mu2
     let mu3 = prep.mu3
-    let ctx1 = prep.ctx1
     let bo1 = prep.bo1
     let c_prev1 = prep.c_prev1
     let pcls2: f64 = if class_ready {

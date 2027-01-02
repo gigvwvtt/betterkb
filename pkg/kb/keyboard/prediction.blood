@@ -325,6 +325,7 @@ struct RankedSlot {
 struct Q6PhaseStats {
     pub context_ns: u64,
     pub staging_ns: u64,
+    pub vocab_ns: u64,
     pub score_math_ns: u64,
     pub rank_ns: u64,
     pub merge_ns: u64,
@@ -676,6 +677,7 @@ fn q6_log_merge(mut k: Keyboard, lang: str, ctx_len: u64, ctx_unknown_ids: u64, 
         kb.logging.uint("ctx_tri_entries", stats.trigram_entries),
         kb.logging.uint("context_us", stats.context_ns / 1000),
         kb.logging.uint("staging_us", stats.staging_ns / 1000),
+        kb.logging.uint("vocab_us", stats.vocab_ns / 1000),
         kb.logging.uint("score_us", stats.score_math_ns / 1000),
         kb.logging.uint("rank_us", stats.rank_ns / 1000),
         kb.logging.uint("merge_us", stats.merge_ns / 1000),
@@ -754,6 +756,7 @@ fn q6_emit_metrics(mut k: Keyboard, slots: [RankedSlot], stats: Q6PhaseStats) {
     }
     q6_observe_metric(mut k, "context_lm.merge.context_ns", stats.context_ns)
     q6_observe_metric(mut k, "context_lm.merge.staging_ns", stats.staging_ns)
+    q6_observe_metric(mut k, "context_lm.merge.vocab_ns", stats.vocab_ns)
     q6_observe_metric(mut k, "context_lm.merge.score_ns", stats.score_math_ns)
     q6_observe_metric(mut k, "context_lm.merge.rank_ns", stats.rank_ns)
     q6_observe_metric(mut k, "context_lm.merge.merge_ns", stats.merge_ns)
@@ -934,12 +937,22 @@ fn q6_merge(mut k: Keyboard, model: kb.context_lm.RuntimeModel, lang: str, tb: s
     let t_stage1 = if phase_on { std.perf.now_ns() } else { 0u64 }
     let staging_ns = if phase_on && t_stage1 >= t_stage0 { t_stage1 - t_stage0 } else { 0u64 }
     let t_loop0 = if phase_on { std.perf.now_ns() } else { 0u64 }
+    let vocab_ns: u64 = 0u64
     let score_math_ns: u64 = 0u64
     let id_scored: u64 = 0u64
     let vocab_lookups: u64 = 0u64
     let oov_scored: u64 = 0u64
     let slots: Vec<RankedSlot> = []
     for cand in candidates {
+        let t_lookup0 = if phase_on { std.perf.now_ns() } else { 0u64 }
+        let cid: Option<u32> = match cand.model_id {
+            .Some(_) => .None,
+            .None => model.word_id(cand.canonical.clone()),
+        }
+        let t_lookup1 = if phase_on { std.perf.now_ns() } else { 0u64 }
+        if phase_on && t_lookup1 >= t_lookup0 {
+            vocab_ns += t_lookup1 - t_lookup0
+        }
         let t_score0 = if phase_on { std.perf.now_ns() } else { 0u64 }
         let score = match cand.model_id {
             .Some(mid) => {
@@ -948,7 +961,6 @@ fn q6_merge(mut k: Keyboard, model: kb.context_lm.RuntimeModel, lang: str, tb: s
             }
             .None => {
                 vocab_lookups += 1
-                let cid = model.word_id(cand.canonical.clone())
                 model.score_prepared_context(prep, cand.canonical.clone(), cid)
             }
         }
@@ -1045,7 +1057,11 @@ fn q6_merge(mut k: Keyboard, model: kb.context_lm.RuntimeModel, lang: str, tb: s
     }
     let t_loop1 = if phase_on { std.perf.now_ns() } else { 0u64 }
     let score_loop_ns = if phase_on && t_loop1 >= t_loop0 { t_loop1 - t_loop0 } else { 0u64 }
-    let rank_ns = if score_loop_ns >= score_math_ns { score_loop_ns - score_math_ns } else { 0u64 }
+    let rank_budget = if score_loop_ns >= score_math_ns + vocab_ns {
+        score_loop_ns - score_math_ns - vocab_ns
+    } else {
+        0u64
+    }
     let t_merge0 = if phase_on { std.perf.now_ns() } else { 0u64 }
     slots.sort_by { a, b =>
         let sa = a.trace.final_score
@@ -1122,8 +1138,9 @@ fn q6_merge(mut k: Keyboard, model: kb.context_lm.RuntimeModel, lang: str, tb: s
     let stats = Q6PhaseStats {
         context_ns: context_ns,
         staging_ns: staging_ns,
+        vocab_ns: vocab_ns,
         score_math_ns: score_math_ns,
-        rank_ns: rank_ns,
+        rank_ns: rank_budget,
         merge_ns: merge_ns,
         staged: candidate_count,
         union_ids: union_count,

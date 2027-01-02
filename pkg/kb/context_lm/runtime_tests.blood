@@ -60,6 +60,12 @@ priv fn rt_score_csr_no_alloc(m: CompactModel) -> ScoreComponents {
     score_ids(m, .Some(3u32), .Some(4u32), .Some(5u32))
 }
 
+@budget(max_heap_allocs: 0)
+priv fn rt_score_prepared_no_alloc(m: CompactModel) -> ScoreComponents {
+    let prep = prepare_score(m, .Some(3u32), .Some(4u32))
+    score_prepared(m, prep, "", "", .Some(5u32))
+}
+
 fn rt_empty_model() -> BkLmModel {
     let meta: Vec<MetaEntry> = []
     meta.push(MetaEntry { key: "format", value: "BKLM1" })
@@ -402,6 +408,11 @@ test "q6 runtime CSR flat arrays roundtrip v1 v2 and empty models" {
     assert scored.candidate_known
     assert scored.source == LAYER_TRIGRAM
     assert scored.cost_q16 == 256u16
+    let scored_prepared = rt_score_prepared_no_alloc(no_alloc_rm.model)
+    assert scored_prepared.candidate_known
+    assert scored_prepared.source == scored.source
+    assert scored_prepared.cost_q16 == scored.cost_q16
+    assert scored_prepared.probability == scored.probability
 }
 
 test "q6 runtime uses BOS-prefixed trigram rows for one-word context" {
@@ -933,6 +944,11 @@ priv fn rt_score_equal(a: ScoreComponents, b: ScoreComponents) -> bool {
         && a.bigram_direct == b.bigram_direct
         && a.trigram_backoff_q8 == b.trigram_backoff_q8
         && a.bigram_backoff_q8 == b.bigram_backoff_q8
+        && a.candidate_class == b.candidate_class
+        && a.class_applied == b.class_applied
+        && a.class_backoff == b.class_backoff
+        && a.class_within == b.class_within
+        && a.oov_prior == b.oov_prior
 }
 
 priv fn rt_suggest_equal(a: [Suggestion], b: [Suggestion]) -> bool {
@@ -1022,6 +1038,95 @@ test "q6 compact runtime v1 v2 v3 score and suggestion parity against full decod
     assert rt_parity_model(rt_empty_model(), 1u64)
     assert rt_parity_model(rt_empty_model(), 2u64)
     assert rt_parity_model(rt_v3_model(), 3u64)
+}
+
+priv fn rt_prepared_parity(m: BkLmModel, version: u64) -> bool {
+    let bytes = if version == 3u64 {
+        encode_bytes_v3(m)
+    } else if version == 2u64 {
+        encode_bytes_v2(m)
+    } else {
+        encode_bytes(m)
+    }
+    let full = match decode_bytes(bytes.clone()) {
+        .Some(v) => v,
+        .None => return false,
+    }
+    let outcome = load_bytes_checked(move bytes, "en")
+    if outcome.status != .Loaded {
+        return false
+    }
+    let rm = match outcome.model {
+        .Some(v) => v,
+        .None => return false,
+    }
+    let contexts: Vec<(Option<u32>, Option<u32>)> = [
+        (.None, .None),
+        (.None, .Some(0u32)),
+        (.None, .Some(3u32)),
+        (.Some(3u32), .Some(4u32)),
+        (.Some(4u32), .Some(3u32)),
+        (.Some(999u32), .Some(3u32)),
+    ]
+    let cands: Vec<Option<u32>> = [.None, .Some(0u32), .Some(3u32), .Some(4u32),
+        .Some(5u32), .Some(6u32), .Some(999u32)]
+    for ctx in contexts {
+        let p2 = ctx.0
+        let p1 = ctx.1
+        let prep = prepare_score(rm.model, p2, p1)
+        for cand in cands {
+            let existing = score_ids(rm.model, p2, p1, cand)
+            let prepared = score_prepared(rm.model, prep, "", "", cand)
+            if !rt_score_equal(existing, prepared) {
+                return false
+            }
+            let via_model = rm.score_prepared_context(prep, "", cand)
+            if !rt_score_equal(existing, via_model) {
+                return false
+            }
+            let reference = rt_ref_score_ids(full, p2, p1, cand)
+            if !rt_score_equal(reference, prepared) {
+                return false
+            }
+        }
+        let wi: u64 = SPECIAL_COUNT
+        while wi < full.words.len() {
+            let key = full.words[wi].clone()
+            let cid = .Some(wi.to_u32())
+            let by_key = rm.score_canonical(p2, p1, key.clone())
+            let by_prep = score_prepared(rm.model, prep, rm.lang, key.clone(), cid)
+            let via_model = rm.score_prepared_context(prep, key.clone(), cid)
+            if !rt_score_equal(by_key, by_prep) || !rt_score_equal(by_key, via_model) {
+                return false
+            }
+            let reference = rt_ref_score_ids(full, p2, p1, cid)
+            if !rt_score_equal(reference, by_prep) {
+                return false
+            }
+            wi += 1
+        }
+        let oov_keys: Vec<str> = ["testing", "zzz", "missing"]
+        for key in oov_keys {
+            let by_key = rm.score_canonical(p2, p1, key.clone())
+            let by_prep = score_prepared(rm.model, prep, rm.lang, key.clone(), .None)
+            let via_model = rm.score_prepared_context(prep, key.clone(), .None)
+            if !rt_score_equal(by_key, by_prep) || !rt_score_equal(by_key, via_model) {
+                return false
+            }
+            if by_key.oov_prior != (by_key.probability > 0.0) {
+                return false
+            }
+        }
+    }
+    true
+}
+
+test "q6 prepared context scoring matches existing v1 v2 v3 and id string paths" {
+    assert rt_prepared_parity(rt_tiny_model(), 1u64)
+    assert rt_prepared_parity(rt_tiny_model(), 2u64)
+    assert rt_prepared_parity(rt_empty_model(), 1u64)
+    assert rt_prepared_parity(rt_empty_model(), 2u64)
+    assert rt_prepared_parity(rt_v3_model(), 3u64)
 }
 
 priv fn rt_public_parity(move bytes: Vec<u8>, lang: str) -> bool {
@@ -1362,11 +1467,20 @@ test "q6 runtime v3 smoothing class backoff and OOV prior exact" {
     assert oov_fallback.oov_prior && oov_fallback.candidate_class == 0u8
     assert oov_fallback.probability > 0.001999 && oov_fallback.probability < 0.002001
 
+    let prep = prepare_score(rm.model, .None, .Some(3u32))
+    let miss_prep = rm.score_prepared_context(prep, "", .Some(5u32))
+    assert rt_score_equal(miss, miss_prep)
+    let oov_prep = rm.score_prepared_context(prep, "testing", .None)
+    assert rt_score_equal(oov, oov_prep)
+    let oov_fallback_prep = rm.score_prepared_context(prep, "zzz", .None)
+    assert rt_score_equal(oov_fallback, oov_fallback_prep)
+
     // Production scoring passes the canonical key explicitly.
     let oov_canonical = rm.score_canonical(.None, .Some(3u32), "testing")
     assert oov_canonical.oov_prior && oov_canonical.candidate_known == false
     assert oov_canonical.probability > 0.001999 && oov_canonical.probability < 0.002001
     assert oov_canonical.candidate_class == 2u8
+    assert rt_score_equal(oov_canonical, oov_prep)
 
     let unknown_no_key = score_ids(rm.model, .None, .Some(3u32), .None)
     assert !unknown_no_key.candidate_known && !unknown_no_key.oov_prior
