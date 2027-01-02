@@ -442,6 +442,9 @@ pub fn log_tap_geometry_apply(mut k: Keyboard, typed: str, gate: SpatialGateEval
     if blocked {
         kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.tap_geometry_apply.blocked")
     }
+    if gate.geometry_envelope {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.tap_geometry_apply.envelope")
+    }
     if !kb.logging.Log.wants(k.log, .Debug) {
         return
     }
@@ -461,6 +464,7 @@ pub fn log_tap_geometry_apply(mut k: Keyboard, typed: str, gate: SpatialGateEval
         kb.logging.float("dist2", gate.dist2),
         kb.logging.flag("raw_allowed", gate.raw_allowed),
         kb.logging.flag("allowed", gate.allowed),
+        kb.logging.flag("envelope", gate.geometry_envelope),
         kb.logging.flag("saved", saved),
         kb.logging.flag("blocked", blocked),
         kb.logging.text("lang", k.lang.code()),

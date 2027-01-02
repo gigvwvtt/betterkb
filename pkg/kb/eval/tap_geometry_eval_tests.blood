@@ -65,6 +65,116 @@ test "tap geometry synthetic paired sweep improves or preserves biased decisions
         assert adapt_060_ru.false_correction <= cold_060_ru.false_correction
         assert adapt_060_en.false_correction <= cold_060_en.false_correction
         assert cold_060_ru.false_correction == 0 && cold_060_en.false_correction == 0
+        // High-noise regression guard: the fallback envelope must not lose
+        // the noisier RU boundary corrections that cold aggregate fallback kept.
+        assert adapt_060_ru.corrected >= cold_060_ru.corrected
+    }
+}
+
+test "tap geometry broader noise ladder and dev validation split preserve safety" {
+    provide { std.sys.Host } {
+        let ru = kb.keyboard.load("fixtures/mini", sweep_settings())?
+        kb.keyboard.set_language(mut ru, .Ru)
+        let en = kb.keyboard.load("fixtures/mini", sweep_settings())?
+        kb.keyboard.set_language(mut en, .En)
+        let ru_train = train_tap_geometry_eval(mut ru, "ru", TAP_GEOM_EVAL_TRAIN_RADIUS)
+        let en_train = train_tap_geometry_eval(mut en, "en", TAP_GEOM_EVAL_TRAIN_RADIUS)
+        let all = curated_cases()
+        let ru_cases = tap_eval_cases_for(all, "ru", kb.layout.layout(.Ru))
+        let en_cases = tap_eval_cases_for(all, "en", kb.layout.layout(.En))
+        let ru_dev = tap_geometry_dev_cases(ru_cases)
+        let ru_val = tap_geometry_val_cases(ru_cases)
+        let en_dev = tap_geometry_dev_cases(en_cases)
+        let en_val = tap_geometry_val_cases(en_cases)
+        assert ru_dev.len() > 0 && ru_val.len() > 0 && ru_dev.len() + ru_val.len() == ru_cases.len()
+        assert en_dev.len() > 0 && en_val.len() > 0 && en_dev.len() + en_val.len() == en_cases.len()
+
+        let levels = tap_geometry_eval_levels()
+        assert levels.len() == 7
+        for level in levels {
+            let cold_ru = run_tap_geometry_sweep(mut ru, ru_cases, level.radius, false, ru_train)
+            let adapt_ru = run_tap_geometry_sweep(mut ru, ru_cases, level.radius, true, ru_train)
+            let cold_en = run_tap_geometry_sweep(mut en, en_cases, level.radius, false, en_train)
+            let adapt_en = run_tap_geometry_sweep(mut en, en_cases, level.radius, true, en_train)
+            assert adapt_ru.total == cold_ru.total && adapt_en.total == cold_en.total
+            assert adapt_ru.false_correction <= cold_ru.false_correction
+            assert adapt_en.false_correction <= cold_en.false_correction
+            assert adapt_ru.preserve_rate() >= cold_ru.preserve_rate()
+            assert adapt_en.preserve_rate() >= cold_en.preserve_rate()
+        }
+
+        let cold_val_055_ru = run_tap_geometry_sweep(mut ru, ru_val, TAP_BIAS_EVAL_RADIUS, false, ru_train)
+        let adapt_val_055_ru = run_tap_geometry_sweep(mut ru, ru_val, TAP_BIAS_EVAL_RADIUS, true, ru_train)
+        let cold_val_055_en = run_tap_geometry_sweep(mut en, en_val, TAP_BIAS_EVAL_RADIUS, false, en_train)
+        let adapt_val_055_en = run_tap_geometry_sweep(mut en, en_val, TAP_BIAS_EVAL_RADIUS, true, en_train)
+        let cold_val_060_ru = run_tap_geometry_sweep(mut ru, ru_val, 0.60, false, ru_train)
+        let adapt_val_060_ru = run_tap_geometry_sweep(mut ru, ru_val, 0.60, true, ru_train)
+        let cold_val_060_en = run_tap_geometry_sweep(mut en, en_val, 0.60, false, en_train)
+        let adapt_val_060_en = run_tap_geometry_sweep(mut en, en_val, 0.60, true, en_train)
+        assert adapt_val_055_ru.total == cold_val_055_ru.total && adapt_val_055_en.total == cold_val_055_en.total
+        assert adapt_val_060_ru.total == cold_val_060_ru.total && adapt_val_060_en.total == cold_val_060_en.total
+        assert adapt_val_055_ru.false_correction <= cold_val_055_ru.false_correction
+        assert adapt_val_055_en.false_correction <= cold_val_055_en.false_correction
+        assert adapt_val_060_ru.false_correction <= cold_val_060_ru.false_correction
+        assert adapt_val_060_en.false_correction <= cold_val_060_en.false_correction
+        assert adapt_val_055_ru.preserve_rate() >= cold_val_055_ru.preserve_rate()
+        assert adapt_val_055_en.preserve_rate() >= cold_val_055_en.preserve_rate()
+        assert adapt_val_060_ru.preserve_rate() >= cold_val_060_ru.preserve_rate()
+        assert adapt_val_060_en.preserve_rate() >= cold_val_060_en.preserve_rate()
+    }
+}
+
+test "tap geometry asymmetric bias and paired scoring pool modes stay conservative" {
+    provide { std.sys.Host } {
+        let ru = kb.keyboard.load("fixtures/mini", sweep_settings())?
+        kb.keyboard.set_language(mut ru, .Ru)
+        let en = kb.keyboard.load("fixtures/mini", sweep_settings())?
+        kb.keyboard.set_language(mut en, .En)
+        let ru_asym = train_tap_geometry_eval_mode(mut ru, "ru", TAP_GEOM_EVAL_TRAIN_RADIUS, TAP_GEOM_EVAL_ASYMMETRIC_MODE)
+        let en_asym = train_tap_geometry_eval_mode(mut en, "en", TAP_GEOM_EVAL_TRAIN_RADIUS, TAP_GEOM_EVAL_ASYMMETRIC_MODE)
+        assert ru_asym.active_labels >= 8 && en_asym.active_labels >= 8
+        let all = curated_cases()
+        let ru_cases = tap_eval_cases_for(all, "ru", kb.layout.layout(.Ru))
+        let en_cases = tap_eval_cases_for(all, "en", kb.layout.layout(.En))
+
+        let radii: Vec<f64> = [0.31, TAP_BIAS_EVAL_RADIUS, 0.60]
+        for radius in radii {
+            let cold_ru = run_tap_geometry_sweep_config(mut ru, ru_cases, radius, false, ru_asym, .Legacy, false, TAP_GEOM_EVAL_ASYMMETRIC_MODE)
+            let adapt_ru = run_tap_geometry_sweep_config(mut ru, ru_cases, radius, true, ru_asym, .Legacy, false, TAP_GEOM_EVAL_ASYMMETRIC_MODE)
+            let cold_en = run_tap_geometry_sweep_config(mut en, en_cases, radius, false, en_asym, .Legacy, false, TAP_GEOM_EVAL_ASYMMETRIC_MODE)
+            let adapt_en = run_tap_geometry_sweep_config(mut en, en_cases, radius, true, en_asym, .Legacy, false, TAP_GEOM_EVAL_ASYMMETRIC_MODE)
+            assert adapt_ru.total == cold_ru.total && adapt_en.total == cold_en.total
+            assert adapt_ru.false_correction <= cold_ru.false_correction
+            assert adapt_en.false_correction <= cold_en.false_correction
+            assert adapt_ru.preserve_rate() >= cold_ru.preserve_rate()
+            assert adapt_en.preserve_rate() >= cold_en.preserve_rate()
+            if radius <= TAP_BIAS_EVAL_RADIUS {
+                assert adapt_ru.corrected >= cold_ru.corrected
+                assert adapt_en.corrected >= cold_en.corrected
+            }
+        }
+
+        let ru_train = train_tap_geometry_eval(mut ru, "ru", TAP_GEOM_EVAL_TRAIN_RADIUS)
+        let en_train = train_tap_geometry_eval(mut en, "en", TAP_GEOM_EVAL_TRAIN_RADIUS)
+        let modes = [
+            kb.keyboard.AutocorrectScoringMode.Legacy,
+            kb.keyboard.AutocorrectScoringMode.Unified,
+        ]
+        for scoring in modes {
+            for pool in [false, true] {
+                let cold_ru = run_tap_geometry_sweep_config(mut ru, ru_cases, TAP_BIAS_EVAL_RADIUS, false, ru_train, scoring, pool, 0)
+                let adapt_ru = run_tap_geometry_sweep_config(mut ru, ru_cases, TAP_BIAS_EVAL_RADIUS, true, ru_train, scoring, pool, 0)
+                let cold_en = run_tap_geometry_sweep_config(mut en, en_cases, TAP_BIAS_EVAL_RADIUS, false, en_train, scoring, pool, 0)
+                let adapt_en = run_tap_geometry_sweep_config(mut en, en_cases, TAP_BIAS_EVAL_RADIUS, true, en_train, scoring, pool, 0)
+                assert adapt_ru.total == cold_ru.total && adapt_en.total == cold_en.total
+                assert adapt_ru.false_correction <= cold_ru.false_correction
+                assert adapt_en.false_correction <= cold_en.false_correction
+                assert adapt_ru.preserve_rate() >= cold_ru.preserve_rate()
+                assert adapt_en.preserve_rate() >= cold_en.preserve_rate()
+                assert adapt_ru.corrected >= cold_ru.corrected
+                assert adapt_en.corrected >= cold_en.corrected
+            }
+        }
     }
 }
 

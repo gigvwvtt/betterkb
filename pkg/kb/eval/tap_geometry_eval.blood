@@ -5,17 +5,29 @@ namespace kb.eval
 // per-label bias derived from the layout row geometry plus rotating 0.13
 // noise. Held-out sweeps compare opt-in cold geometry (legacy aggregate bias
 // fallback) against trained per-key geometry over the same biased taps.
-// All data is authored in this repository; no external or raw device logs are
-// used.
+// Sweeps cover a broader noise ladder, an asymmetric mixed-axis bias variant,
+// an explicit dev/validation case split and paired legacy/unified scoring and
+// candidate-pool modes. All data is authored in this repository; no external
+// or raw device logs are used.
 
 pub const TAP_GEOM_EVAL_PASSES: u64 = 8
 pub const TAP_GEOM_EVAL_TRAIN_RADIUS: f64 = 0.13
 pub const TAP_GEOM_EVAL_BIAS_MAG: f64 = 0.25
+pub const TAP_GEOM_EVAL_ASYMMETRIC_MODE: u64 = 1
 
 pub struct TapGeometryTraining {
     pub bias: kb.keyboard.TapBiasState
     pub geometry: kb.keyboard.TapGeometryState
     pub active_labels: u64
+}
+
+pub struct TapGeometryModeSpec {
+    pub key: str
+    pub bias_mode: u64
+    pub scoring: kb.keyboard.AutocorrectScoringMode
+    pub pool: bool
+    pub val_split: bool
+    pub broad_levels: bool
 }
 
 fn tap_geometry_training_words(lang: str) -> Vec<str> {
@@ -43,13 +55,135 @@ pub fn tap_geometry_eval_bias(id: kb.layout.LayoutId, label: str) -> (f64, f64) 
     }
 }
 
+/// Asymmetric mixed-axis per-label bias: unequal magnitudes, signs and
+/// diagonal components across rows instead of one axis per row.
+pub fn tap_geometry_eval_bias_asym(id: kb.layout.LayoutId, label: str) -> (f64, f64) {
+    match kb.layout.letter_metrics(id, label) {
+        .Some(m) => {
+            if m.1 < 120.0 {
+                (0.28, 0.06)
+            } else if m.1 < 240.0 {
+                (0.0 - 0.07, 0.24)
+            } else {
+                (0.0 - 0.20, 0.0 - 0.10)
+            }
+        }
+        .None => (0.0, 0.0),
+    }
+}
+
+pub fn tap_geometry_eval_bias_for(id: kb.layout.LayoutId, label: str, bias_mode: u64) -> (f64, f64) {
+    if bias_mode == TAP_GEOM_EVAL_ASYMMETRIC_MODE {
+        tap_geometry_eval_bias_asym(id, label)
+    } else {
+        tap_geometry_eval_bias(id, label)
+    }
+}
+
+/// Broader deterministic noise ladder in key-spacing units. Radii below the
+/// 0.31 gate safety band exercise recall, 0.40/0.48 bridge the old 0.31/0.55
+/// gap, and 0.55/0.60 keep the high-noise boundary visible.
+pub fn tap_geometry_eval_levels() -> Vec<NoiseLevel> {
+    [
+        NoiseLevel { label: "0.13", radius: 0.13 },
+        NoiseLevel { label: "0.22", radius: 0.22 },
+        NoiseLevel { label: "0.31", radius: 0.31 },
+        NoiseLevel { label: "0.40", radius: 0.40 },
+        NoiseLevel { label: "0.48", radius: 0.48 },
+        NoiseLevel { label: "0.55", radius: 0.55 },
+        NoiseLevel { label: "0.60", radius: 0.60 },
+    ]
+}
+
+/// Deterministic dev/validation split by case index parity. Callers apply it
+/// after language and tap-eligibility filtering so each split keeps a mix of
+/// typo positives and protected negatives. The dev split supports tuning and
+/// the validation split is report-only held-out evidence.
+pub fn tap_geometry_split_cases(cases: Vec<EvalCase>, split: u64) -> Vec<EvalCase> {
+    let out: Vec<EvalCase> = []
+    let i: u64 = 0
+    while i < cases.len() {
+        if i % 2 == split {
+            out.push(cases[i].clone())
+        }
+        i += 1
+    }
+    out
+}
+
+pub fn tap_geometry_dev_cases(cases: Vec<EvalCase>) -> Vec<EvalCase> {
+    tap_geometry_split_cases(cases, 0)
+}
+
+pub fn tap_geometry_val_cases(cases: Vec<EvalCase>) -> Vec<EvalCase> {
+    tap_geometry_split_cases(cases, 1)
+}
+
+/// Paired report configurations. The legacy row keeps backward-compatible
+/// family names; validation, pool, unified and asymmetric rows are prefixed
+/// by the mode key. Broad noise levels are reported only for legacy and the
+/// asymmetric variant so report runtime stays bounded.
+pub fn tap_geometry_mode_specs() -> Vec<TapGeometryModeSpec> {
+    [
+        TapGeometryModeSpec {
+            key: "legacy"
+            bias_mode: 0
+            scoring: .Legacy
+            pool: false
+            val_split: false
+            broad_levels: true
+        },
+        TapGeometryModeSpec {
+            key: "val"
+            bias_mode: 0
+            scoring: .Legacy
+            pool: false
+            val_split: true
+            broad_levels: false
+        },
+        TapGeometryModeSpec {
+            key: "legacy_pool"
+            bias_mode: 0
+            scoring: .Legacy
+            pool: true
+            val_split: false
+            broad_levels: false
+        },
+        TapGeometryModeSpec {
+            key: "unified"
+            bias_mode: 0
+            scoring: .Unified
+            pool: false
+            val_split: false
+            broad_levels: false
+        },
+        TapGeometryModeSpec {
+            key: "unified_pool"
+            bias_mode: 0
+            scoring: .Unified
+            pool: true
+            val_split: false
+            broad_levels: false
+        },
+        TapGeometryModeSpec {
+            key: "asym"
+            bias_mode: TAP_GEOM_EVAL_ASYMMETRIC_MODE
+            scoring: .Legacy
+            pool: false
+            val_split: false
+            broad_levels: true
+        },
+    ]
+}
+
 /// Train both the bounded aggregate tap-bias and the per-key tap geometry
 /// estimators by committing authored words with deterministic per-label bias
 /// and rotating noise. Returns copies of the trained evidence; the keyboard is
 /// left cleared for the next sweep word.
-pub fn train_tap_geometry_eval(mut k: kb.keyboard.Keyboard, lang: str, train_radius: f64) -> TapGeometryTraining {
+pub fn train_tap_geometry_eval_mode(mut k: kb.keyboard.Keyboard, lang: str, train_radius: f64, bias_mode: u64) -> TapGeometryTraining {
     k.tap_bias = kb.keyboard.new_tap_bias()
     k.tap_geometry_enabled = false
+    k.allows_learning = true
     let fresh = kb.keyboard.new_tap_geometry()
     k.tap_geometry = fresh
     k.spatial_cache = .None
@@ -62,7 +196,7 @@ pub fn train_tap_geometry_eval(mut k: kb.keyboard.Keyboard, lang: str, train_rad
             for ch in word.chars() {
                 let lc = kb.text.lower_cp(ch)
                 let label = std.text.from_scalar(lc)
-                let b = tap_geometry_eval_bias(id, label)
+                let b = tap_geometry_eval_bias_for(id, label, bias_mode)
                 let off = noise_offset(train_radius, tap_index)
                 let _ = kb.keyboard.tap_key_at(mut k, std.text.from_scalar(ch), b.0 + off.0, b.1 + off.1)
                 tap_index += 1
@@ -82,14 +216,21 @@ pub fn train_tap_geometry_eval(mut k: kb.keyboard.Keyboard, lang: str, train_rad
     }
 }
 
-/// Run the paired tap-geometry sweep. `adapted=false` keeps opt-in geometry
-/// enabled but cold, so the gate and cost paths fall back to legacy aggregate
-/// bias behavior. `adapted=true` installs the trained per-key geometry. The
-/// held-out cases never train either estimator because learning is disabled.
-pub fn run_tap_geometry_sweep(mut k: kb.keyboard.Keyboard, cases: Vec<EvalCase>, radius: f64, adapted: bool, trained: TapGeometryTraining) -> Scorecard {
+pub fn train_tap_geometry_eval(mut k: kb.keyboard.Keyboard, lang: str, train_radius: f64) -> TapGeometryTraining {
+    train_tap_geometry_eval_mode(mut k, lang, train_radius, 0)
+}
+
+/// Run the paired tap-geometry sweep for one scoring/pool/bias configuration.
+/// `adapted=false` keeps opt-in geometry enabled but cold, so the gate and
+/// cost paths fall back to legacy aggregate bias behavior. `adapted=true`
+/// installs the trained per-key geometry. The held-out cases never train
+/// either estimator because learning is disabled.
+pub fn run_tap_geometry_sweep_config(mut k: kb.keyboard.Keyboard, cases: Vec<EvalCase>, radius: f64, adapted: bool, trained: TapGeometryTraining, scoring: kb.keyboard.AutocorrectScoringMode, pool: bool, bias_mode: u64) -> Scorecard {
     k.spatial_gate_enabled = true
     k.allows_learning = false
     k.tap_geometry_enabled = true
+    k.autocorrect_scoring = scoring
+    k.autocorrect_pool = pool
     k.tap_bias = trained.bias
     if adapted {
         k.tap_geometry = kb.keyboard.copy_tap_geometry(trained.geometry)
@@ -108,7 +249,7 @@ pub fn run_tap_geometry_sweep(mut k: kb.keyboard.Keyboard, cases: Vec<EvalCase>,
         for ch in c.typed.chars() {
             let lc = kb.text.lower_cp(ch)
             let label = std.text.from_scalar(lc)
-            let b = tap_geometry_eval_bias(id, label)
+            let b = tap_geometry_eval_bias_for(id, label, bias_mode)
             let off = noise_offset(radius, i)
             let _ = kb.keyboard.tap_key_at(mut k, std.text.from_scalar(ch), b.0 + off.0, b.1 + off.1)
             i += 1
@@ -124,4 +265,8 @@ pub fn run_tap_geometry_sweep(mut k: kb.keyboard.Keyboard, cases: Vec<EvalCase>,
         ci += 1
     }
     score_cases(cases, actuals)
+}
+
+pub fn run_tap_geometry_sweep(mut k: kb.keyboard.Keyboard, cases: Vec<EvalCase>, radius: f64, adapted: bool, trained: TapGeometryTraining) -> Scorecard {
+    run_tap_geometry_sweep_config(mut k, cases, radius, adapted, trained, .Legacy, false, 0)
 }

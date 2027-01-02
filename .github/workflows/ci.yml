@@ -177,7 +177,7 @@ jobs:
           {
             echo "## Tap geometry paired eval (report-only)"
             echo '```'
-            ./build/betterkb eval report | grep -E 'tap_geometry_(cold|adapted)_|tap_bias_(raw|cal)_|spatial_gate_' || true
+            ./build/betterkb eval report | grep -E 'tap_geometry_|tap_bias_(raw|cal)_|spatial_gate_' || true
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY" tap-geometry-eval.log
 

@@ -380,3 +380,48 @@ test "tap geometry honors privacy layout resets trim and debug-only logs" {
         assert quiet.log.metrics_snapshot().is_empty()
     }
 }
+
+test "tap geometry gate envelope falls back to legacy aggregate only at baseline scatter" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", tg_settings())?
+        kb.keyboard.set_language(mut k, .En)
+        kb.keyboard.set_incognito(mut k, true)
+        kb.keyboard.enable_log(mut k, .Debug, 4096)
+        k.tap_geometry = tg_geom_for_word(0.0, 0.0)
+        k.tap_geometry_enabled = true
+        k.tap_bias = tg_bias_state(0.25, 0.0)
+        tg_type_offsets(mut k, "helllo", 0.60, 0.0)
+        let gate = spatial_gate_eval(k, "helllo")
+        assert gate.geometry_enabled && gate.geometry_used
+        assert gate.geometry_envelope
+        assert gate.raw_dist2 > 0.35 && gate.dist2 < 0.35 && gate.allowed
+        assert !gate.raw_allowed
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        let log = k.log.drain_text()
+        assert log.contains("ev=tap_geometry_apply")
+        assert log.contains("envelope=true")
+        assert k.log.metrics_snapshot().contains("metric name=autocorrect.tap_geometry_apply.envelope count=1")
+
+        let ks = kb.keyboard.load("fixtures/mini", tg_settings())?
+        kb.keyboard.set_language(mut ks, .En)
+        kb.keyboard.set_incognito(mut ks, true)
+        let sg = new_tap_geometry()
+        sg.has_layout = true
+        sg.layout = .En
+        sg.mode = .Letters
+        let si: u64 = 0
+        while si < TAP_GEOM_MIN_SAMPLES {
+            let v = if si % 2 == 0 { 1.0 } else { -1.0 }
+            let _ = tap_geometry_observe_label(mut sg, "s", v, 0.0)
+            si += 1
+        }
+        ks.tap_geometry = sg
+        ks.tap_geometry_enabled = true
+        ks.tap_bias = tg_bias_state(0.25, 0.0)
+        let _ = tap_key_at(mut ks, "s", 0.60, 0.0)
+        let sgate = spatial_gate_eval(ks, "s")
+        assert sgate.geometry_used && sgate.geometry_scatter_x == TAP_GEOM_MAX_SCATTER
+        assert !sgate.geometry_envelope
+        assert sgate.raw_dist2 > 0.35 && sgate.dist2 > 0.35 && !sgate.allowed
+    }
+}

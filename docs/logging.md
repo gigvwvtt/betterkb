@@ -388,10 +388,14 @@ enabled, structured events flow through `kb.logging`:
   `reason` (`applied`/`cold`), typed word, `labels` (letter positions with
   active per-key evidence), `fallback_labels`, summed `samples`, weighted
   `bias_x`/`bias_y`, `scatter_x`/`scatter_y`, `threshold=0.35`,
-  `raw_dist2`/`dist2`, `raw_allowed`, `allowed`, `saved`, `blocked` and `lang`;
+  `raw_dist2`/`dist2`, `raw_allowed`, `allowed`, `envelope`, `saved`,
+  `blocked` and `lang`;
   metrics `autocorrect.tap_geometry_apply`,
-  `autocorrect.tap_geometry_apply.applied|cold|saved|blocked`. Cold states use
-  the exact legacy distance and log reason `cold`. Emitted only when
+  `autocorrect.tap_geometry_apply.applied|cold|envelope|saved|blocked`. Cold
+  states use the exact legacy distance and log reason `cold`; `envelope=true`
+  means baseline-scatter per-key geometry fell back to the closer legacy
+  aggregate distance so adaptation never becomes stricter than the cold
+  fallback. Emitted only when
   `Keyboard.tap_geometry_enabled` is on; silent when logging is off and in
   release.
 - `src=spatial ev=tap_geometry_apply` (debug only, opt-in adaptation) —
@@ -910,10 +914,11 @@ betterkb --log info --data data autocorrect ru превет
   `tap_bias.observe`/`tap_bias_gate`/`tap_bias.clear` fields and metrics),
   `pkg/kb/keyboard/tests/tap_geometry_tests.blood` (bounded per-key-label
   geometry estimator cold defaults, outlier/window/clamp/scatter/label-cap
-  bounds, byte-identical cold gate/cost parity, per-key gate/cost application,
-  privacy/layout/trim resets and debug-only
-  `tap_geometry.observe`/`tap_geometry_apply`/`tap_geometry.clear` fields and
-  metrics),
+  bounds, baseline-scatter gate envelope fallback, byte-identical cold
+  gate/cost parity, per-key
+  gate/cost application, privacy/layout/trim resets and debug-only
+  `tap_geometry.observe`/`tap_geometry_apply`/`tap_geometry.clear` fields,
+  `envelope`, and metrics),
   `app/betterkb/tests/logging_tests.blood` (CLI options/file output),
   `pkg/kb/log_analysis/log_analysis_tests.blood` and
   `app/betterkb/tests/log_analysis_tests.blood` (Blood log parser/analyzer and
