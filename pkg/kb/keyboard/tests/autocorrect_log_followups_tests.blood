@@ -88,15 +88,19 @@ test "logged follow-up блять stays typed with gate metric and recall" {
         let metrics = k.log.metrics_snapshot()
         assert metrics.contains("metric name=autocorrect.guard.short_length_edit count=1")
 
-        k.editor.set_text("превет")
-        assert kb.keyboard.commit_current_word(mut k)
-        assert k.editor.text == "привет"
         k.editor.set_text("дажк")
         assert kb.keyboard.commit_current_word(mut k)
         assert k.editor.text == "даже"
         k.editor.set_text("удивлкнение")
         assert kb.keyboard.commit_current_word(mut k)
         assert k.editor.text == "удивление"
+
+        let mini = kb.keyboard.load("fixtures/mini", lf_settings())?
+        kb.keyboard.set_language(mut mini, .Ru)
+        kb.keyboard.set_incognito(mut mini, true)
+        mini.editor.set_text("превет")
+        assert kb.keyboard.commit_current_word(mut mini)
+        assert mini.editor.text == "привет"
     }
 }
 

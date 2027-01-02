@@ -413,7 +413,6 @@ fn log_context_resolution(mut k: Keyboard, typed: str, original: str, cand: str,
         kb.logging.text("gate", "context_resolved"),
     ]
     let _ = kb.logging.Log.emit(mut k.log, .Debug, "autocorrect", "context_resolution", fields);
-    kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.context_resolution")
 }
 
 fn log_neighbor_search(mut k: Keyboard, typed: str, hits: u64, cand: str, accepted: bool) {
@@ -436,7 +435,6 @@ fn log_neighbor_search(mut k: Keyboard, typed: str, hits: u64, cand: str, accept
         kb.logging.text("gate", gate),
     ]
     let _ = kb.logging.Log.emit(mut k.log, .Debug, "autocorrect", "neighbor_search", fields);
-    kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.neighbor_search")
     if accepted {
         kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.neighbor_search.accepted")
     }
