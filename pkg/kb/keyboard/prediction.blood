@@ -875,6 +875,7 @@ fn q6_merge(mut k: Keyboard, model: kb.context_lm.RuntimeModel, lang: str, tb: s
         }
         let ngram_recency = if ngram_hit { 1.0 } else { 0.0 }
         let recency = if pair_recency > ngram_recency { pair_recency } else { ngram_recency }
+        let user_evidence = user_word || learned_word || pair_count > 0 || ngram_hit
         let ev = RankEvidence {
             dict_prior: dict_prior,
             user_count: mut_user_count,
@@ -903,10 +904,9 @@ fn q6_merge(mut k: Keyboard, model: kb.context_lm.RuntimeModel, lang: str, tb: s
         if cand.from_legacy {
             mut_mask = mut_mask | SRC_LEGACY
         }
-        let user_evidence = user_word || learned_word || pair_count > 0 || ngram_hit
         let generic_fallback = q6_slot_fallback(mut_mask, lm_layer, user_evidence)
         let reason = q6_slot_reason(mut_mask, lm_layer, user_evidence)
-        let odd = rank_odd_low_frequency(lm_layer, lm_prob, score.p_unigram, dict_prior)
+        let odd = rank_odd_low_frequency(lm_layer, lm_prob, score.p_unigram, dict_prior, user_evidence)
         let trace = PredictionSlotTrace {
             word: cand.word.clone(),
             canonical: cand.canonical.clone(),

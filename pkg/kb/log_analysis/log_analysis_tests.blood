@@ -192,6 +192,24 @@ test "overview sessions gaps autocorrect settings nextword perf and errors aggre
     assert codes.contains("malformed_lines")
 }
 
+test "nextword analysis separates deferred strip refreshes from predictions" {
+    let s = ""
+    s.push("2027-01-01 10:00:00.000 D/betterkb.core: lvl=debug src=candidates ev=refresh gate=\"next_word\" kind=\"next-word\" cands=\"one,two\"\n")
+    s.push("2027-01-01 10:00:00.100 D/betterkb.core: lvl=debug src=candidates ev=refresh gate=\"defer\" kind=\"next-word\" cands=\"one,two\"\n")
+    s.push("2027-01-01 10:00:00.200 D/betterkb.core: lvl=debug src=candidates ev=refresh gate=\"defer\" kind=\"next-word\" cands=\"one,two\"\n")
+    s.push("2027-01-01 10:00:00.300 D/betterkb.core: lvl=debug src=candidates ev=refresh gate=\"next_word\" kind=\"next-word\" cands=\"one,one\"\n")
+    let a = kb.log_analysis.analyze_text("synthetic.log", s, sample_filter())
+    assert a.nextword.nextword_refreshes == 2
+    assert a.nextword.nextword_deferred_refreshes == 2
+    assert (a.nextword.nextword_sets.lookup("one,two") ?? 0) == 1
+    assert (a.nextword.nextword_sets.lookup("one,one") ?? 0) == 1
+    let text = kb.log_analysis.nextword_text(a.nextword.clone(), 8)
+    assert text.contains("refreshes=2 deferred_refreshes=2")
+    let json = kb.log_analysis.report_json(a.clone(), sections_of("nextword"), 8)
+    assert json.contains("\"deferred_refreshes\":2")
+    assert json.contains("\"refreshes\":2")
+}
+
 test "reports contain bounded human sections and deterministic schema json" {
     let a = kb.log_analysis.analyze_text("synthetic.log", sample_log(), sample_filter())
     let text = kb.log_analysis.report_text(a.clone(), no_sections(), 8)
