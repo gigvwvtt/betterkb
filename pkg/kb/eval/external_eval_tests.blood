@@ -313,6 +313,27 @@ test "external typo morphology guard attribution reports counts only" {
     }
 }
 
+test "external typo no_candidate stays separate from morphology_guard" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", sweep_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        let rules = "inflection\tой\t3\t5\tnone\tnoun\n"
+        k.morph = kb.morphology.parse_pack(rules, "зюброид\n", "", "cat\n", "", "")
+        assert kb.keyboard.morphology_guard(k, "зюброидой").protected
+        let cases: Vec<ExtTypoCase> = []
+        cases.push(ExtTypoCase { domain: "mini", kind: "spelling", typed: "зюброидой", expected: "привет" })
+        let report = evaluate_ext_typo(mut k, ext_test_typo_fixture(cases))
+        assert report.results.len() == 1
+        assert report.results[0].kept == 1
+        assert report.morph_guard_counts.len() == 0
+        let lines = ext_typo_report_lines("inline.tsv", report)
+        assert lines.contains("ext_typo_gate_eval lang=ru group=all outcome=kept gate=no_candidate count=1")
+        assert !lines.contains("ext_typo_morph_guard_eval")
+        assert !lines.contains("зюброидой") && !lines.contains("привет")
+    }
+}
+
 test "external typo coverage diagnostic counts target presence and edit distance without text" {
     provide { std.sys.Host } {
         let k = kb.keyboard.load("fixtures/mini", sweep_settings())?

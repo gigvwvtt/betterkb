@@ -18,7 +18,7 @@ The Android `dumpsys meminfo` capture at `a764f0f` reported:
   dictionaries and both Q6 models resident.
 
 The dictionary and Q6 models are the dominant engine cost. Editor state,
-morphology (about 0.3 MB), emoji (lazy) and Java/Dalvik/debug JIT baselines are
+morphology (about 0.4 MB), emoji (lazy) and Java/Dalvik/debug JIT baselines are
 smaller or separate.
 
 ## Dictionary representation audit

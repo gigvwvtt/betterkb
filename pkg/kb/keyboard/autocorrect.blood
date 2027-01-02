@@ -141,6 +141,20 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
             }
             continue
         }
+        if !known && typed_morph.protected && typed_morph.reason == .Inflection
+                && !morphology_allows_correction(k, typed_lc, cand.lc, typed_morph) {
+            last_reason = .MorphologyProtected
+            if log_on {
+                if mut_trace_emitted < 16u64 {
+                    log_candidate_trace(mut k, source, raw_word.clone(), "morphology_guard", "morphology_guard", 0.0, "morphology_guard", "morphology_guard", 0.0, 0.0)
+                    mut_trace_emitted += 1
+                }
+                last_word = raw_word.clone()
+                last_count = cand.count
+                last_cost = cand.cost
+            }
+            continue
+        }
         if known {
             record_morph_point_outcome(mut k, "known_candidate", false)
         }
@@ -1519,24 +1533,31 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
             apply_correction(mut k, start, end, word, lc, mut_chosen.word, true, context_before)
         }
         .None => {
+            let morph_filtered = mut_reason == .MorphologyProtected
             if morph.protected {
                 record_morph_point_outcome(mut k, "no_candidate", true)
                 log_morph_feature(mut k, morph)
-                log_morph_guard_block(mut k, morph, "no_candidate", "morphology_guard", kb.text.char_count(lc), "", false, "none", .None)
+                if morph_filtered {
+                    let rejected_lc = kb.text.lower(mut_word.clone())
+                    let has_rejected = !rejected_lc.is_empty()
+                    log_morph_guard_block(mut k, morph, "post_candidate", "morphology_guard", kb.text.char_count(lc), rejected_lc, has_rejected, "none", .None)
+                } else {
+                    log_morph_guard_block(mut k, morph, "no_candidate", "no_candidate", kb.text.char_count(lc), "", false, "none", .None)
+                }
             } else {
                 record_morph_point_outcome(mut k, "no_candidate", false)
                 log_morph_guard_allow(mut k, morph, "no_candidate", "morphology_guard", kb.text.char_count(lc), false, "allow")
             }
-            let reason = if morph.protected { "morphology_guard" } else { keep_reason_name(mut_reason) }
-            let keep_pipeline = if morph.protected {
+            let reason = if morph_filtered { "morphology_guard" } else { keep_reason_name(mut_reason) }
+            let keep_pipeline = if morph_filtered {
                 "hard_guard"
             } else if reason == "no_candidate" {
                 "candidate_generation"
             } else {
                 "policy"
             }
-            let keep_stage = if morph.protected {
-                "morph_no_candidate"
+            let keep_stage = if morph_filtered {
+                "morph_post_candidate"
             } else if reason == "no_candidate" {
                 "no_candidate"
             } else if reason == "feature_disabled" {
@@ -1850,22 +1871,29 @@ fn commit_unknown_word_deferred(mut k: Keyboard, start: u64, end: u64, word: str
             apply_correction(mut k, start, end, word, lc, mut_chosen.word, true, context_before)
         }
         .None => {
+            let morph_filtered = p.last_reason == .MorphologyProtected
             if morph.protected {
                 record_morph_point_outcome(mut k, "no_candidate", true)
                 log_morph_feature(mut k, morph)
-                log_morph_guard_block(mut k, morph, "no_candidate", "morphology_guard", kb.text.char_count(lc), "", false, "none", .None)
+                if morph_filtered {
+                    let rejected_lc = kb.text.lower(p.last_word.clone())
+                    let has_rejected = !rejected_lc.is_empty()
+                    log_morph_guard_block(mut k, morph, "post_candidate", "morphology_guard", kb.text.char_count(lc), rejected_lc, has_rejected, "none", .None)
+                } else {
+                    log_morph_guard_block(mut k, morph, "no_candidate", "no_candidate", kb.text.char_count(lc), "", false, "none", .None)
+                }
             } else {
                 record_morph_point_outcome(mut k, "no_candidate", false)
                 log_morph_guard_allow(mut k, morph, "no_candidate", "morphology_guard", kb.text.char_count(lc), false, "allow")
             }
-            let reason = if morph.protected { "morphology_guard" } else { final_gate.clone() }
-            let keep_pipeline = if morph.protected {
+            let reason = if morph_filtered { "morphology_guard" } else { final_gate.clone() }
+            let keep_pipeline = if morph_filtered {
                 "hard_guard"
             } else {
                 "deferred_decision"
             }
-            let keep_stage = if morph.protected {
-                "morph_no_candidate"
+            let keep_stage = if morph_filtered {
+                "morph_post_candidate"
             } else if reason == "no_candidate" {
                 "no_candidate"
             } else if reason == "feature_disabled" {

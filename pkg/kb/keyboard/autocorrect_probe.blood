@@ -328,10 +328,10 @@ fn probe_risk_candidates(mut k: Keyboard, typed_lc: str, known: bool) -> Vec<Cor
 }
 
 /// Report-only exposure probe. It replays bounded production candidate scans
-/// for one typed token, applies the unchanged production guard chain, and
-/// records for each bounded policy variant whether a previously rejected
-/// candidate would become policy- and calibration-accepted. No candidate text
-/// leaves this module.
+/// for one typed token, applies the unchanged production guard chain including
+/// the per-candidate morphology filter, and records for each bounded policy
+/// variant whether a previously rejected candidate would become policy- and
+/// calibration-accepted. No candidate text leaves this module.
 pub fn autocorrect_risk_variants(mut k: Keyboard, typed_orig: str, typed_lc: str, expected_lc: str) -> Vec<AutocorrectRiskVariant> {
     let flags: Vec<AutocorrectRiskVariant> = []
     for variant in autocorrect_probe_variants() {

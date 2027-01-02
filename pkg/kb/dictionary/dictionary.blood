@@ -330,6 +330,11 @@ pub fn Dict.contains(d: Dict, word: str) -> bool {
     lookup_id(d, word) >= 0
 }
 
+/// Exact spelling membership without `ё` folding or alias lookup.
+pub fn Dict.contains_exact(d: Dict, word: str) -> bool {
+    word_index_find(d.index, d, word) >= 0
+}
+
 pub fn Dict.is_common(d: Dict, word: str) -> bool {
     let id = lookup_id(d, word)
     id >= 0 && !d.entry_rare_only(id.to_u64())

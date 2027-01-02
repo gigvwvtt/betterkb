@@ -11,17 +11,19 @@ files under `data/`.
 |---|---:|---|
 | `ru_rules.tsv` | 3.5 KB | Authored RU suffix/ending rule table (MIT) |
 | `en_rules.tsv` | 1.2 KB | Authored EN suffix/possessive/contraction rules (MIT) |
-| `ru_lexicon.tsv` | 738 KB | Readable derived RU word/stem table (audit/provenance) |
-| `en_lexicon.tsv` | 270 KB | Readable derived EN word/stem table (audit/provenance) |
-| `ru_lexicon.bin` | 168 KB | Runtime BKMS v1 sorted 32-bit hash filter for RU lex/table |
-| `en_lexicon.bin` | 124 KB | Runtime BKMS v1 sorted 32-bit hash filter for EN lex/table |
+| `ru_lexicon.tsv` | 1,612 KB | Readable derived RU table; each line is `word<TAB>token` or `stem<TAB>token` (audit/provenance) |
+| `en_lexicon.tsv` | 270 KB | Readable derived EN whole-word table (audit/provenance) |
+| `ru_lexicon.bin` | 279 KB | Runtime BKMS v2 sorted 32-bit hash filter for RU whole words and derived stems |
+| `en_lexicon.bin` | 124 KB | Runtime BKMS v2 sorted 32-bit hash filter for EN words (empty stem section) |
 | `en_irregular.tsv` | 2.8 KB | Authored irregular EN forms checked against public words |
 | `en_contractions.tsv` | 13 KB | Public apostrophe contractions/irregular possessives |
 | `manifest.json` | 8.6 KB | Pinned source URLs/revisions/SHA-256, license fields, changes, output hashes/sizes |
 | `licenses/` | 26 KB | Full Apache-2.0, AOSP NOTICE, Hunspell ru_RU README, SCOWL Copyright |
 
 Runtime code loads only the rules, irregular/contraction tables and the two
-`.bin` filters (about 320 KB total on disk, 292 KB of hashes in memory). The
+`.bin` filters (about 423 KB total on disk, 403 KB of hashes in memory). BKMS v2
+stores sorted whole-word hashes followed by sorted derived-stem hashes; a
+legacy BKMS v1 file is still read as whole words with an empty stem section. The
 printable lexicon TSVs exist for review and offline regeneration; Android
 assets copy only the runtime files.
 
@@ -60,10 +62,14 @@ runs it with the tool self-tests. Default tests do not use the network.
 
 RU rules cover a conservative closed ending set plus particles, hyphen
 compounds, `ё/е` and public stem evidence (with optional runtime dictionary
-base-form hints). EN rules cover possessive/contraction/apostrophe endings and
-regular inflection with doubling/e-drop/y/f reconstruction; irregular forms
-come from the filtered authored/public table. The tables are pruned from public
-sources rather than a full morphological dictionary, and the guard is
-keep-only (no new word generation, no aggressive suffix stripping, no
-split/join rewrite). Same-stem inflection corrections such as
-`occured -> occurred` and `runing -> running` remain allowed.
+base-form hints). Whole-word lexicon entries and derived stems are separate:
+stems feed rule matching only, so a derived stem typo is not early-blocked as a
+valid word. Explicit `ё` spellings are protected only when the exact form is a
+real lexicon/dictionary entry, never through an arbitrary `е -> ё` rewrite. EN
+rules cover possessive/contraction/apostrophe endings and regular inflection
+with doubling/e-drop/y/f reconstruction; irregular forms come from the filtered
+authored/public table. The tables are pruned from public sources rather than a
+full morphological dictionary, and the guard is keep-only (no new word
+generation, no aggressive suffix stripping, no split/join rewrite). Same-stem
+inflection corrections such as `occured -> occurred`, `hopeing -> hoping` and
+`runing -> running` remain allowed across all transforms of the shared suffix.
