@@ -145,6 +145,30 @@ jobs:
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY" external-eval.log
 
+      - name: Autocorrect scoring eval legacy vs unified (report-only)
+        run: |
+          set -euo pipefail
+          {
+            echo "## Autocorrect scoring legacy vs unified (report-only)"
+            echo '```'
+            for mode in legacy unified; do
+              echo "autocorrect_scoring_section mode=${mode}"
+              start=$(date +%s%N)
+              ./build/betterkb eval external --data-dir build/data --autocorrect-scoring "$mode" > "autocorrect-scoring-${mode}.log"
+              end=$(date +%s%N)
+              echo "autocorrect_scoring_timing mode=${mode} eval_external_ms=$(((end - start) / 1000000))"
+              grep -E '^ext_(autocorrect_scoring_eval|typo_eval|context_typo_eval|context_typo_family|negative_eval lang=(ru|en) group=(all|combined) split=all category=all|negative_summary)' "autocorrect-scoring-${mode}.log" || true
+              for marker in ext_typo_candidate_probe ext_typo_winner_trace; do
+                if grep -q "^${marker}" "autocorrect-scoring-${mode}.log"; then
+                  echo "ext_attribution_present mode=${mode} marker=${marker} present=true"
+                else
+                  echo "ext_attribution_present mode=${mode} marker=${marker} present=false"
+                fi
+              done
+            done
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY" autocorrect-scoring-eval.log
+
       - name: CLI latency probe (report-only)
         env:
           BETTERKB_DATA: ${{ github.workspace }}/build/data

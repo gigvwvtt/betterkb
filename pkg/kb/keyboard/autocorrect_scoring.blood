@@ -1,0 +1,836 @@
+namespace kb.keyboard
+
+// Unified probabilistic autocorrect scoring shared by the opt-in unified
+// selection path. Legacy defaults stay untouched; `AutocorrectScoringMode`
+// selects the scoring path at commit time. Scoring is pure except for bounded
+// personal evidence reads and debug-only structured logs.
+
+@derive(Copy, Eq)
+pub enum AutocorrectScoringMode {
+    Legacy
+    Unified
+}
+
+pub fn autocorrect_scoring_name(mode: AutocorrectScoringMode) -> str {
+    match mode {
+        .Legacy => "legacy"
+        .Unified => "unified"
+    }
+}
+
+pub fn parse_autocorrect_scoring_mode(raw: str) -> Option<AutocorrectScoringMode> {
+    let s = kb.text.lower(raw.trim())
+    if s == "legacy" || s == "current" {
+        .Some(.Legacy)
+    } else if s == "unified" || s == "q6" {
+        .Some(.Unified)
+    } else {
+        .None
+    }
+}
+
+@derive(Copy, Eq)
+pub enum CorrectionClass {
+    NoError
+    MissedTap
+    Transposition
+    LengthChange
+    Split
+    CompletionElongation
+}
+
+pub fn correction_class_name(cls: CorrectionClass) -> str {
+    match cls {
+        .NoError => "no_error"
+        .MissedTap => "missed_tap"
+        .Transposition => "transposition"
+        .LengthChange => "length_change"
+        .Split => "split"
+        .CompletionElongation => "completion_elongation"
+    }
+}
+
+pub const UNIFIED_CTX_WEIGHT: f64 = 0.22
+pub const UNIFIED_SPATIAL_WEIGHT: f64 = 0.20
+pub const UNIFIED_PRIOR_RANK_WEIGHT: f64 = 1.15
+pub const UNIFIED_PRIOR_LOG_WEIGHT: f64 = 0.85
+pub const UNIFIED_PRIOR_USER_BOOST: f64 = 0.25
+pub const UNIFIED_CTX_PROB_FLOOR: f64 = 0.001
+pub const UNIFIED_PERSONAL_CAP: f64 = 0.65
+pub const UNIFIED_PERSONAL_USER_BOOST: f64 = 0.40
+pub const UNIFIED_PERSONAL_LEARNED_BOOST: f64 = 0.30
+pub const UNIFIED_PERSONAL_NEXT_BOOST: f64 = 0.15
+pub const UNIFIED_MULTI_EDIT_PENALTY: f64 = 0.10
+pub const UNIFIED_MULTI_EDIT_CAP: f64 = 0.30
+pub const UNIFIED_RIVAL_MARGIN_BASE: f64 = 0.10
+pub const UNIFIED_RIVAL_MARGIN_KNOWN: f64 = 0.18
+pub const UNIFIED_THRESHOLD_OOV: f64 = 0.28
+pub const UNIFIED_THRESHOLD_KNOWN: f64 = 0.50
+
+pub struct UnifiedScoreContext {
+    pub mode: AutocorrectScoringMode
+    pub q6_present: bool
+    pub q6_flag: bool
+    pub context_empty: bool
+    pub context_terms: bool
+    pub prep: Option<kb.context_lm.ScorePrep>
+    pub typed_ctx_logp: f64
+    pub typed_word_prior: f64
+    pub typed_personal: f64
+    pub typed_score: f64
+    pub personal_next: Vec<str>
+}
+
+pub struct UnifiedCandidateScore {
+    pub class: CorrectionClass
+    pub edits: u64
+    pub ctx_logp: f64
+    pub spatial_term: f64
+    pub word_prior: f64
+    pub class_prior: f64
+    pub personal_term: f64
+    pub total: f64
+    pub delta: f64
+    pub threshold: f64
+    pub rival_margin: f64
+}
+
+pub fn empty_unified_score_context() -> UnifiedScoreContext {
+    UnifiedScoreContext {
+        mode: .Unified
+        q6_present: false
+        q6_flag: false
+        context_empty: true
+        context_terms: false
+        prep: .None
+        typed_ctx_logp: 0.0
+        typed_word_prior: 0.0
+        typed_personal: 0.0
+        typed_score: 0.0
+        personal_next: []
+    }
+}
+
+fn unified_q6_model_present(k: Keyboard) -> bool {
+    match k.lang {
+        .Ru => k.q6_ru is .Some(_),
+        .En => k.q6_en is .Some(_),
+    }
+}
+
+fn unified_clamp_probability(p: f64) -> f64 {
+    if p <= UNIFIED_CTX_PROB_FLOOR {
+        UNIFIED_CTX_PROB_FLOOR
+    } else if p > 1.0 {
+        1.0
+    } else {
+        p
+    }
+}
+
+fn unified_log_probability(p: f64) -> f64 {
+    std.f64.ln(unified_clamp_probability(p))
+}
+
+fn unified_canonical_key(lang: kb.lang.Lang, word: str) -> str {
+    let code = lang.code()
+    match kb.context_lm.canonical_candidate(code, word.clone()) {
+        .Some(v) => v
+        .None => kb.text.lower(word),
+    }
+}
+
+fn unified_q6_probability(k: Keyboard, prep: kb.context_lm.ScorePrep, key: str) -> f64 {
+    match k.lang {
+        .Ru => match k.q6_ru {
+            .Some(m) => {
+                let cid = m.word_id(key.clone())
+                let comps = m.score_prepared_context(prep, key, cid)
+                comps.probability
+            }
+            .None => 0.0
+        }
+        .En => match k.q6_en {
+            .Some(m) => {
+                let cid = m.word_id(key.clone())
+                let comps = m.score_prepared_context(prep, key, cid)
+                comps.probability
+            }
+            .None => 0.0
+        }
+    }
+}
+
+fn unified_prepare_prep(k: Keyboard, context_before: str) -> Option<kb.context_lm.ScorePrep> {
+    match k.lang {
+        .Ru => match k.q6_ru {
+            .Some(m) => {
+                let ids = m.context_ids(context_before)
+                .Some(m.prepare_score_context(ids.0, ids.1))
+            }
+            .None => .None
+        }
+        .En => match k.q6_en {
+            .Some(m) => {
+                let ids = m.context_ids(context_before)
+                .Some(m.prepare_score_context(ids.0, ids.1))
+            }
+            .None => .None
+        }
+    }
+}
+
+fn unified_word_prior(rank_score: f64, log_freq: f64, user: bool) -> f64 {
+    let mut_prior = UNIFIED_PRIOR_RANK_WEIGHT * rank_score
+        + UNIFIED_PRIOR_LOG_WEIGHT * log_freq
+    if user {
+        mut_prior += UNIFIED_PRIOR_USER_BOOST
+    }
+    mut_prior
+}
+
+fn unified_contains_word(words: Vec<str>, lc: str) -> bool {
+    let i: u64 = 0
+    while i < words.len() {
+        if words[i] == lc {
+            return true
+        }
+        i += 1
+    }
+    false
+}
+
+fn unified_personal_term(k: Keyboard, lc: str, cand_user: bool, personal_next: Vec<str>) -> f64 {
+    let mut_p = 0.0
+    if k.user_words.contains_str(lc.clone()) {
+        mut_p += UNIFIED_PERSONAL_USER_BOOST
+    } else if k.learned_words.contains_str(lc.clone()) {
+        mut_p += UNIFIED_PERSONAL_LEARNED_BOOST
+    }
+    if cand_user {
+        mut_p += 0.15
+    }
+    if unified_contains_word(personal_next.clone(), lc.clone()) {
+        mut_p += UNIFIED_PERSONAL_NEXT_BOOST
+    }
+    if mut_p > UNIFIED_PERSONAL_CAP {
+        mut_p = UNIFIED_PERSONAL_CAP
+    }
+    mut_p
+}
+
+fn unified_personal_next(k: Keyboard, context_before: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if context_before.trim().is_empty() {
+        return out
+    }
+    for w in kb.keyboard.ngram_next_candidates(k, context_before.clone(), 8) {
+        if out.len() >= 8 {
+            break
+        }
+        out.push(kb.text.lower(w))
+    }
+    match kb.row_logic.previous_word(context_before) {
+        .Some(prev) => {
+            let after = match k.lang {
+                .Ru => k.ru_next.learned.after(prev),
+                .En => k.en_next.learned.after(prev),
+            }
+            for w in after {
+                if out.len() >= 16 {
+                    break
+                }
+                out.push(kb.text.lower(w))
+            }
+        }
+        .None => {}
+    }
+    out
+}
+
+/// Prepare per-word unified context once: Q6 context ids and ScorePrep,
+/// typed no-error components, and bounded personal next-word evidence. Reused
+/// across tier1, deep, split, neighbor and tier2 picks for the same word.
+pub fn prepare_unified_score_context(k: Keyboard, typed_lc: str, typed_known: bool, context_before: str) -> UnifiedScoreContext {
+    let mut_ctx = empty_unified_score_context()
+    mut_ctx.mode = .Unified
+    mut_ctx.q6_present = unified_q6_model_present(k)
+    mut_ctx.q6_flag = k.settings.context_model
+    mut_ctx.context_empty = context_before.trim().is_empty()
+    mut_ctx.context_terms = mut_ctx.q6_present && mut_ctx.q6_flag && !mut_ctx.context_empty
+    mut_ctx.personal_next = unified_personal_next(k, context_before)
+    if mut_ctx.context_terms {
+        mut_ctx.prep = unified_prepare_prep(k, context_before)
+        match mut_ctx.prep {
+            .Some(prep) => {
+                let key = unified_canonical_key(k.lang, typed_lc.clone())
+                let p = unified_q6_probability(k, prep, key)
+                mut_ctx.typed_ctx_logp = unified_log_probability(p)
+            }
+            .None => {
+                mut_ctx.typed_ctx_logp = 0.0
+            }
+        }
+    }
+    let typed = typed_word(k, typed_lc)
+    mut_ctx.typed_word_prior = if typed.known {
+        unified_word_prior(typed.rank_score, typed.log_freq, typed.user)
+    } else {
+        0.0
+    }
+    mut_ctx.typed_personal = unified_personal_term(k, typed_lc.clone(), typed.user, mut_ctx.personal_next.clone())
+    mut_ctx.typed_score = UNIFIED_CTX_WEIGHT * mut_ctx.typed_ctx_logp
+        + mut_ctx.typed_word_prior
+        + mut_ctx.typed_personal
+    mut_ctx
+}
+
+fn unified_is_adjacent_transposition(typed_lc: str, cand_lc: str) -> bool {
+    let a = typed_lc.clone()
+    let b = cand_lc.clone()
+    let n = kb.text.char_count(a.clone())
+    if n != kb.text.char_count(b.clone()) || n < 2 {
+        return false
+    }
+    let mut_pos = -1i64
+    let mut_i: u64 = 0
+    while mut_i < n {
+        if kb.text.cp_index(a, mut_i) != kb.text.cp_index(b, mut_i) {
+            if mut_pos >= 0 {
+                return false
+            }
+            mut_pos = mut_i.to_i64()
+        }
+        mut_i += 1
+    }
+    if mut_pos < 0 || mut_pos.to_u64() + 1 >= n {
+        return false
+    }
+    let p = mut_pos.to_u64()
+    kb.text.cp_index(a.clone(), p) == kb.text.cp_index(b.clone(), p + 1)
+        && kb.text.cp_index(a.clone(), p + 1) == kb.text.cp_index(b.clone(), p)
+}
+
+fn unified_classify(typed: TypedWord, cand: CandidateWord) -> CorrectionClass {
+    if cand.split {
+        return .Split
+    }
+    if cand.elongation || cand.len > typed.len + 1 {
+        return .CompletionElongation
+    }
+    if cand.len != typed.len {
+        return .LengthChange
+    }
+    if unified_is_adjacent_transposition(typed.lc.clone(), cand.lc.clone()) {
+        return .Transposition
+    }
+    .MissedTap
+}
+
+fn unified_class_prior(typed: TypedWord, cand: CandidateWord, cls: CorrectionClass, edits: u64) -> f64 {
+    let mut_prior = match cls {
+        .NoError => 0.0
+        .MissedTap => -0.08
+        .Transposition => -0.06
+        .CompletionElongation => -0.12
+        .LengthChange => {
+            let mut_diff = if cand.len > typed.len { cand.len - typed.len } else { typed.len - cand.len }
+            -0.24 - 0.06 * mut_diff.to_f64()
+        }
+        .Split => -0.36
+    }
+    if edits > 1 {
+        mut_prior -= UNIFIED_MULTI_EDIT_PENALTY * (edits - 1).to_f64()
+    }
+    if mut_prior < -UNIFIED_MULTI_EDIT_CAP - 0.36 {
+        mut_prior = -UNIFIED_MULTI_EDIT_CAP - 0.36
+    }
+    mut_prior
+}
+
+pub fn unified_accept_threshold(typed: TypedWord, cand: CandidateWord, cls: CorrectionClass) -> f64 {
+    let mut_base = if typed.known { UNIFIED_THRESHOLD_KNOWN } else { UNIFIED_THRESHOLD_OOV }
+    if typed.len <= 4 {
+        mut_base += 0.10
+    } else if typed.len <= 6 {
+        mut_base += 0.04
+    } else if typed.len >= 10 {
+        mut_base -= 0.04
+    }
+    if cls == .CompletionElongation {
+        mut_base -= 0.08
+    }
+    if cand.user {
+        mut_base -= 0.10
+    }
+    if mut_base < 0.05 {
+        mut_base = 0.05
+    }
+    mut_base
+}
+
+pub fn unified_rival_margin(typed: TypedWord, cls: CorrectionClass) -> f64 {
+    let mut_m = if typed.known { UNIFIED_RIVAL_MARGIN_KNOWN } else { UNIFIED_RIVAL_MARGIN_BASE }
+    if typed.len >= 8 {
+        mut_m -= 0.02
+    }
+    if cls == .CompletionElongation {
+        mut_m -= 0.02
+    }
+    if mut_m < 0.04 {
+        mut_m = 0.04
+    }
+    mut_m
+}
+
+/// Unified hard candidate guards. Shape/case/URL/blocked/user-fixed/morphology,
+/// prefix/phrase/multiword guards run before scoring; legacy rank/frequency and
+/// calibration floors are intentionally replaced by score + margin.
+pub fn unified_candidate_guard(k: Keyboard, typed: TypedWord, cand: CandidateWord) -> KeepReason {
+    if typed.len > cand.len + 1 || cand.len > typed.len + 1 {
+        if !cand.elongation {
+            return .LengthDiff
+        }
+    }
+    if cand.cost > max_weighted_cost(typed.len) {
+        return .CostLimit
+    }
+    if typed.known {
+        if typed.user || typed.count == 0 || typed.log_freq >= AUTOCORRECT_COMMON_LOG_FREQ {
+            return .KnownValid
+        }
+        if typed.len <= AUTOCORRECT_KNOWN_SHORT_KEEP_LEN {
+            return .KnownShortKept
+        }
+        if cand.cost > SPATIAL_NORMAL_COST || (cand.cost == SPATIAL_NORMAL_COST && typed.len < 7) {
+            return .CostLimit
+        }
+        if autocorrect_feature_enabled(k.tuning.features, .KnownWeakKept)
+                && typed.log_freq < AUTOCORRECT_LOG_FREQ_FLOOR {
+            return .KnownWeakKept
+        }
+        if cand.count < typed.count.saturating_mul(AUTOCORRECT_RARE_RATIO) {
+            return .KnownRareKept
+        }
+    }
+    if !cand.elongation && !cand.split {
+        let edits = plain_edit_count(typed.lc.clone(), cand.lc.clone())
+        if edits >= 2 && cand.cost.to_f64() > edits.to_f64() * AUTOCORRECT_MAX_AVG_EDIT_COST {
+            return .DistantEdits
+        }
+    }
+    if !typed.known && typed.len <= 3 && !cand.elongation && cand.cost >= SPATIAL_NORMAL_COST {
+        return .DistantEdits
+    }
+    .Acceptable
+}
+
+pub fn unified_score_candidate(k: Keyboard, ctx: UnifiedScoreContext, typed: TypedWord, cand: CandidateWord) -> UnifiedCandidateScore {
+    let cls = unified_classify(typed, cand)
+    let edits = if cand.split {
+        1u64
+    } else {
+        plain_edit_count(typed.lc.clone(), cand.lc.clone())
+    }
+    let mut_ctx_logp = 0.0
+    if ctx.context_terms {
+        match ctx.prep {
+            .Some(prep) => {
+                let key = unified_canonical_key(k.lang, cand.word.clone())
+                let p = unified_q6_probability(k, prep, key)
+                mut_ctx_logp = unified_log_probability(p)
+            }
+            .None => {}
+        }
+    }
+    let longest = if typed.len > cand.len { typed.len } else { cand.len }
+    let mismatch = if typed.len == cand.len { 0u64 } else { AUTOCORRECT_LENGTH_MISMATCH_COST }
+    let mut_spatial = 0.0
+    if longest > 0 {
+        let normalized = (cand.cost + mismatch).to_f64() / (SPATIAL_NORMAL_COST.to_f64() * longest.to_f64())
+        mut_spatial = -UNIFIED_SPATIAL_WEIGHT * (normalized * 10.0)
+    }
+    let mut_prior = unified_word_prior(cand.rank_score, cand.log_freq, cand.user)
+    let mut_class = unified_class_prior(typed, cand, cls, edits)
+    let mut_personal = unified_personal_term(k, cand.lc.clone(), cand.user, ctx.personal_next.clone())
+    let total = UNIFIED_CTX_WEIGHT * mut_ctx_logp + mut_spatial + mut_prior + mut_class + mut_personal
+    UnifiedCandidateScore {
+        class: cls
+        edits: edits
+        ctx_logp: mut_ctx_logp
+        spatial_term: mut_spatial
+        word_prior: mut_prior
+        class_prior: mut_class
+        personal_term: mut_personal
+        total: total
+        delta: total - ctx.typed_score
+        threshold: unified_accept_threshold(typed, cand, cls)
+        rival_margin: unified_rival_margin(typed, cls)
+    }
+}
+
+fn unified_log_candidate(mut k: Keyboard, ctx: UnifiedScoreContext, typed: TypedWord, cand: CandidateWord, sc: UnifiedCandidateScore, accepted: bool, gate: str) {
+    if !kb.logging.Log.wants(k.log, .Debug) {
+        return
+    }
+    log_event(mut k, .Debug, "autocorrect", "scoring", [
+        kb.logging.text("mode", autocorrect_scoring_name(ctx.mode)),
+        kb.logging.flag("q6_model", ctx.q6_present),
+        kb.logging.flag("q6_flag", ctx.q6_flag),
+        kb.logging.flag("context_empty", ctx.context_empty),
+        kb.logging.flag("context_terms", ctx.context_terms),
+        kb.logging.text("typed", typed.lc.clone()),
+        kb.logging.text("cand", cand.word.clone()),
+        kb.logging.float("typed_ctx_logp", ctx.typed_ctx_logp),
+        kb.logging.float("cand_ctx_logp", sc.ctx_logp),
+        kb.logging.float("spatial", sc.spatial_term),
+        kb.logging.float("word_prior", sc.word_prior),
+        kb.logging.float("class_prior", sc.class_prior),
+        kb.logging.float("personal", sc.personal_term),
+        kb.logging.float("typed_no_error_score", ctx.typed_score),
+        kb.logging.float("candidate_score", sc.total),
+        kb.logging.float("margin", sc.delta),
+        kb.logging.float("threshold", sc.threshold),
+        kb.logging.float("rival_margin", sc.rival_margin),
+        kb.logging.text("correction_class", correction_class_name(sc.class)),
+        kb.logging.uint("edits", sc.edits),
+        kb.logging.flag("accepted", accepted),
+        kb.logging.text("gate", gate),
+    ]);
+}
+
+pub fn log_unified_scoring_decision(mut k: Keyboard, ctx: UnifiedScoreContext, typed: TypedWord, top_word: str, has_top: bool, sc: UnifiedCandidateScore, runner_word: str, runner_score: f64, has_runner: bool, accepted: bool, reason: str) {
+    if !kb.logging.Log.wants(k.log, .Debug) {
+        return
+    }
+    log_event(mut k, .Debug, "autocorrect", "scoring_decision", [
+        kb.logging.text("mode", autocorrect_scoring_name(ctx.mode)),
+        kb.logging.flag("q6_model", ctx.q6_present),
+        kb.logging.flag("q6_flag", ctx.q6_flag),
+        kb.logging.flag("context_empty", ctx.context_empty),
+        kb.logging.flag("context_terms", ctx.context_terms),
+        kb.logging.text("typed", typed.lc.clone()),
+        kb.logging.text("cand", top_word),
+        kb.logging.flag("has_candidate", has_top),
+        kb.logging.float("typed_ctx_logp", ctx.typed_ctx_logp),
+        kb.logging.float("cand_ctx_logp", sc.ctx_logp),
+        kb.logging.float("spatial", sc.spatial_term),
+        kb.logging.float("word_prior", sc.word_prior),
+        kb.logging.float("class_prior", sc.class_prior),
+        kb.logging.float("personal", sc.personal_term),
+        kb.logging.float("typed_no_error_score", ctx.typed_score),
+        kb.logging.float("candidate_score", sc.total),
+        kb.logging.float("margin", sc.delta),
+        kb.logging.float("threshold", sc.threshold),
+        kb.logging.float("rival_margin", sc.rival_margin),
+        kb.logging.text("runner", runner_word),
+        kb.logging.flag("has_runner", has_runner),
+        kb.logging.float("runner_score", runner_score),
+        kb.logging.flag("accepted", accepted),
+        kb.logging.text("gate", reason),
+    ]);
+    if accepted {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.unified.accepted")
+    } else {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.unified.kept")
+    }
+}
+
+fn log_unified_calibration(mut k: Keyboard, ctx: UnifiedScoreContext, typed: TypedWord, top: CandidateWord, runner_word: str, runner_score: f64, has_runner: bool, accepted: bool, reason: str, source: str, sc: UnifiedCandidateScore, accepted_count: u64) {
+    if !kb.logging.Log.wants(k.log, .Debug) {
+        return
+    }
+    log_event(mut k, .Debug, "autocorrect", "calibration", [
+        kb.logging.text("mode", autocorrect_scoring_name(ctx.mode)),
+        kb.logging.text("lang", k.lang.code()),
+        kb.logging.text("source", source),
+        kb.logging.uint("accepted_count", accepted_count),
+        kb.logging.text("typed", typed.lc.clone()),
+        kb.logging.flag("known", typed.known),
+        kb.logging.uint("len", typed.len),
+        kb.logging.text("cand", top.word.clone()),
+        kb.logging.uint("edit_cost", top.cost),
+        kb.logging.flag("q6_model", ctx.q6_present),
+        kb.logging.flag("q6_flag", ctx.q6_flag),
+        kb.logging.flag("context_empty", ctx.context_empty),
+        kb.logging.flag("context_terms", ctx.context_terms),
+        kb.logging.float("typed_ctx_logp", ctx.typed_ctx_logp),
+        kb.logging.float("cand_ctx_logp", sc.ctx_logp),
+        kb.logging.float("spatial", sc.spatial_term),
+        kb.logging.float("word_prior", sc.word_prior),
+        kb.logging.float("class_prior", sc.class_prior),
+        kb.logging.float("personal", sc.personal_term),
+        kb.logging.float("typed_no_error_score", ctx.typed_score),
+        kb.logging.float("candidate_score", sc.total),
+        kb.logging.float("margin", sc.delta),
+        kb.logging.float("threshold", sc.threshold),
+        kb.logging.float("rival_margin", sc.rival_margin),
+        kb.logging.text("runner", runner_word),
+        kb.logging.flag("has_runner", has_runner),
+        kb.logging.float("runner_score", runner_score),
+        kb.logging.flag("accepted", accepted),
+        kb.logging.text("gate", reason),
+    ]);
+}
+
+fn unified_better(cand: CandidateWord, score: f64, best: CandidateWord, best_score: f64, prefer_proximity: bool) -> bool {
+    if prefer_proximity && cand.cost != best.cost
+            && (cand.cost <= SPATIAL_ADJACENT_COST || best.cost <= SPATIAL_ADJACENT_COST) {
+        return cand.cost < best.cost
+    }
+    if score > best_score + 0.0000001 {
+        return true
+    }
+    if score + 0.0000001 < best_score {
+        return false
+    }
+    if cand.cost != best.cost {
+        return cand.cost < best.cost
+    }
+    if cand.count != best.count {
+        return cand.count > best.count
+    }
+    cand.word < best.word
+}
+
+/// Unified candidate selection path. Runs the same hard safety guards as legacy
+/// and accepts by unified score vs typed no-error score + rival margin.
+fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates: Vec<CorrectCandidate>, known: bool, log_on: bool, context_before: str, mode: PickMode, source: str, ctx: UnifiedScoreContext) -> PickResult {
+    let prefer_proximity = mode == .Proximity
+    let best: Option<CandidateWord> = .None
+    let best_score: UnifiedCandidateScore = UnifiedCandidateScore {
+        class: .NoError
+        edits: 0
+        ctx_logp: 0.0
+        spatial_term: 0.0
+        word_prior: 0.0
+        class_prior: 0.0
+        personal_term: 0.0
+        total: -1000000.0
+        delta: -1000000.0
+        threshold: 0.0
+        rival_margin: 0.0
+    }
+    let runner: Option<CandidateWord> = .None
+    let runner_score: f64 = -1000000.0
+    let last_reason = KeepReason.NoCandidate
+    let last_word = ""
+    let last_count: u64 = 0
+    let last_cost: u64 = 0
+    let prefix_blocked = false
+    let accepted: Vec<CandidateWord> = []
+    let mut_trace_emitted: u64 = 0
+    let guard_ctx = guard_context(k, typed_lc.clone(), typed.known)
+    let typed_morph = morphology_guard(k, typed_lc.clone())
+    for raw in candidates {
+        let raw_word = if log_on { raw.word.clone() } else { "" }
+        if !word_allowed(k, raw.word) {
+            last_reason = .Blocked
+            if log_on {
+                if mut_trace_emitted < 16u64 {
+                    log_candidate_trace(mut k, source, raw_word.clone(), "guard", "blocked", 0.0)
+                    mut_trace_emitted += 1
+                }
+                last_word = raw_word.clone()
+                last_count = raw.count
+                last_cost = raw.cost
+            }
+            continue
+        }
+        let cand = candidate_word(raw)
+        let guard = candidate_guard(guard_ctx, typed_lc, cand.lc, cand.count)
+        if guard != .Acceptable {
+            last_reason = guard
+            if log_on {
+                if mut_trace_emitted < 16u64 {
+                    log_candidate_trace(mut k, source, raw_word.clone(), "guard", keep_reason_name(guard), 0.0)
+                    mut_trace_emitted += 1
+                }
+                last_word = raw_word.clone()
+                last_count = cand.count
+                last_cost = cand.cost
+            }
+            continue
+        }
+        let prefix = prefix_loss_guard(k.lang, typed_lc, cand.lc)
+        if prefix != .Acceptable {
+            prefix_blocked = true
+            last_reason = prefix
+            if log_on {
+                if mut_trace_emitted < 16u64 {
+                    log_candidate_trace(mut k, source, raw_word.clone(), "guard", keep_reason_name(prefix), 0.0)
+                    mut_trace_emitted += 1
+                }
+                last_word = raw_word.clone()
+                last_count = cand.count
+                last_cost = cand.cost
+            }
+            continue
+        }
+        let phrase = phrase_candidate_guard(k, typed_lc, cand.lc, context_before)
+        if phrase != .Acceptable {
+            last_reason = phrase
+            if log_on {
+                if mut_trace_emitted < 16u64 {
+                    log_candidate_trace(mut k, source, raw_word.clone(), "guard", keep_reason_name(phrase), 0.0)
+                    mut_trace_emitted += 1
+                }
+                last_word = raw_word.clone()
+                last_count = cand.count
+                last_cost = cand.cost
+            }
+            continue
+        }
+        if known && known_morph_keep(k, typed_morph, cand.lc) {
+            last_reason = .KnownMorphKept
+            if log_on {
+                log_morph_guard_block(mut k, typed_morph, "known_candidate", "morph_known_keep", kb.text.char_count(typed_lc), cand.lc, true)
+                if mut_trace_emitted < 16u64 {
+                    log_candidate_trace(mut k, source, raw_word.clone(), "guard", "morph_known_keep", 0.0)
+                    mut_trace_emitted += 1
+                }
+                last_word = raw_word.clone()
+                last_count = cand.count
+                last_cost = cand.cost
+            }
+            continue
+        }
+        let hard = unified_candidate_guard(k, typed, cand.clone())
+        if hard != .Acceptable {
+            last_reason = hard
+            if log_on {
+                if mut_trace_emitted < 16u64 {
+                    log_candidate_trace(mut k, source, raw_word.clone(), "policy", keep_reason_name(hard), 0.0)
+                    mut_trace_emitted += 1
+                }
+                last_word = raw_word.clone()
+                last_count = cand.count
+                last_cost = cand.cost
+            }
+            continue
+        }
+        let sc = unified_score_candidate(k, ctx, typed, cand.clone())
+        if log_on {
+            unified_log_candidate(mut k, ctx, typed, cand.clone(), sc.clone(), false, "candidate")
+            if mut_trace_emitted < 16u64 {
+                log_candidate_trace(mut k, source, raw_word.clone(), "accepted", "accepted", sc.total)
+                mut_trace_emitted += 1
+            }
+        }
+        accepted.push(cand.clone())
+        match best {
+            .Some(prev) => {
+                if unified_better(cand, sc.total, prev.clone(), best_score.total, prefer_proximity) {
+                    runner = .Some(prev.clone())
+                    runner_score = best_score.total
+                    best = .Some(cand)
+                    best_score = sc
+                } else {
+                    if sc.total > runner_score + 0.0000001 {
+                        runner = .Some(cand)
+                        runner_score = sc.total
+                    }
+                }
+            }
+            .None => {
+                best = .Some(cand)
+                best_score = sc
+            }
+        }
+    }
+    let final_best = best.clone()
+    let final_score = best_score
+    let margin_rejected = false
+    let rival_rejected = false
+    let proper_rejected = false
+    let short_rejected = false
+    if !known && final_best is .Some(_) {
+        match final_best.clone() {
+            .Some(top) => {
+                if proper_like_oov_guard(typed_lc.clone(), top.lc.clone(), top.cost) == .ProperLikeOov {
+                    last_word = top.word.clone()
+                    last_count = top.count
+                    last_cost = top.cost
+                    final_best = .None
+                    proper_rejected = true
+                } else if short_length_edit_guard(typed_lc.clone(), top.lc.clone(), top.elongation) == .ShortLengthEdit {
+                    last_word = top.word.clone()
+                    last_count = top.count
+                    last_cost = top.cost
+                    final_best = .None
+                    short_rejected = true
+                }
+            }
+            .None => {}
+        }
+    }
+    if final_best is .Some(_) {
+        if final_score.delta < final_score.threshold {
+            match final_best.clone() {
+                .Some(top) => {
+                    last_word = top.word.clone()
+                    last_count = top.count
+                    last_cost = top.cost
+                }
+                .None => {}
+            }
+            final_best = .None
+            margin_rejected = true
+        } else if runner is .Some(_) && final_score.total - runner_score < final_score.rival_margin {
+            match final_best.clone() {
+                .Some(top) => {
+                    last_word = top.word.clone()
+                    last_count = top.count
+                    last_cost = top.cost
+                }
+                .None => {}
+            }
+            final_best = .None
+            rival_rejected = true
+        }
+    }
+    let final_reason: KeepReason = if proper_rejected {
+        KeepReason.ProperLikeOov
+    } else if short_rejected {
+        KeepReason.ShortLengthEdit
+    } else if margin_rejected {
+        KeepReason.UnifiedBelowMargin
+    } else if rival_rejected {
+        KeepReason.UnifiedRivalMargin
+    } else if final_best is .None && prefix_blocked {
+        KeepReason.PrefixDropped
+    } else if final_best is .Some(_) {
+        KeepReason.Acceptable
+    } else {
+        last_reason
+    }
+    if log_on {
+        let top_word = match final_best.clone() {
+            .Some(top) => top.word.clone(),
+            .None => match best.clone() {
+                .Some(top) => top.word.clone(),
+                .None => "",
+            },
+        }
+        let has_top = best is .Some(_)
+        let runner_word = match runner {
+            .Some(r) => r.word.clone(),
+            .None => "",
+        }
+        let has_runner = runner is .Some(_)
+        log_unified_scoring_decision(mut k, ctx, typed, top_word, has_top, final_score, runner_word, runner_score, has_runner, final_best is .Some(_), keep_reason_name(final_reason))
+        match best.clone() {
+            .Some(cal_top) => log_unified_calibration(mut k, ctx, typed, cal_top, runner_word, runner_score, has_runner, final_best is .Some(_), keep_reason_name(final_reason), source, final_score, accepted.len())
+            .None => {}
+        }
+    }
+    PickResult {
+        best: final_best.clone()
+        last_reason: final_reason
+        last_word: last_word
+        last_count: last_count
+        last_cost: last_cost
+        accepted: accepted
+        context_resolved: false
+    }
+}

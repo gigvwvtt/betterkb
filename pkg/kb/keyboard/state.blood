@@ -63,6 +63,7 @@ pub struct PreviousWord {
 pub struct Keyboard {
     pub settings: kb.settings.Settings,
     pub tuning: kb.keyboard.TuningConfig,
+    pub autocorrect_scoring: kb.keyboard.AutocorrectScoringMode,
     pub lang: kb.lang.Lang,
     pub mode: LayoutMode,
     pub shift: kb.settings.ShiftState,

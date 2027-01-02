@@ -1,0 +1,261 @@
+namespace kb.keyboard
+
+// Unified autocorrect scoring tests: mode parsing, score math, Q6 context
+// activation, hard guards, debug log fields and release silence.
+
+fn unified_test_settings() -> kb.settings.Settings {
+    let st = kb.settings.defaults()
+    let _ = st.set_bool("autoCapsBox", false)
+    st
+}
+
+fn unified_tiny_en_model() -> kb.context_lm.BkLmModel {
+    let meta: Vec<kb.context_lm.MetaEntry> = []
+    meta.push(kb.context_lm.MetaEntry { key: "format", value: "BKLM1" })
+    meta.push(kb.context_lm.MetaEntry { key: "lang", value: "en" })
+    let words: Vec<str> = ["<s>", "</s>", "<unk>", "friend", "hello", "world"]
+    let unigrams: Vec<kb.context_lm.UnigramEntry> = []
+    unigrams.push(kb.context_lm.UnigramEntry { cost_q16: 1024u16, backoff_q8: 255u8, flags: 0u8 })
+    unigrams.push(kb.context_lm.UnigramEntry { cost_q16: 1024u16, backoff_q8: 255u8, flags: 0u8 })
+    unigrams.push(kb.context_lm.UnigramEntry { cost_q16: 2048u16, backoff_q8: 255u8, flags: 0u8 })
+    unigrams.push(kb.context_lm.UnigramEntry { cost_q16: 3072u16, backoff_q8: 255u8, flags: 0u8 })
+    unigrams.push(kb.context_lm.UnigramEntry { cost_q16: 2048u16, backoff_q8: 128u8, flags: 0u8 })
+    unigrams.push(kb.context_lm.UnigramEntry { cost_q16: 1024u16, backoff_q8: 255u8, flags: 0u8 })
+    let bigram_rows = kb.context_lm.BigramRows {
+        contexts: [4u32],
+        offsets: [0u32, 2u32],
+        words: [3u32, 5u32],
+        costs: [2048u16, 256u16],
+    }
+    kb.context_lm.BkLmModel {
+        flags: kb.context_lm.FLAGS_V1,
+        meta: meta,
+        words: words,
+        unigrams: unigrams,
+        bigram_rows: bigram_rows,
+        trigram_rows: kb.context_lm.new_trigram_rows(),
+        classes: kb.context_lm.empty_class_model(),
+    }
+}
+
+fn unified_tiny_en_runtime() -> Option<kb.context_lm.RuntimeModel> {
+    kb.context_lm.load_bytes_checked(kb.context_lm.encode_bytes(unified_tiny_en_model()), "en").model
+}
+
+test "unified scoring mode parsing and names are stable" {
+    assert parse_autocorrect_scoring_mode("legacy") is .Some(.Legacy)
+    assert parse_autocorrect_scoring_mode("UNIFIED") is .Some(.Unified)
+    assert parse_autocorrect_scoring_mode("nope") is .None
+    assert autocorrect_scoring_name(.Legacy) == "legacy"
+    assert autocorrect_scoring_name(.Unified) == "unified"
+    assert correction_class_name(.NoError) == "no_error"
+    assert correction_class_name(.MissedTap) == "missed_tap"
+    assert correction_class_name(.Transposition) == "transposition"
+    assert correction_class_name(.LengthChange) == "length_change"
+    assert correction_class_name(.Split) == "split"
+    assert correction_class_name(.CompletionElongation) == "completion_elongation"
+    assert keep_reason_name(.UnifiedBelowMargin) == "unified_below_margin"
+    assert keep_reason_name(.UnifiedRivalMargin) == "unified_rival_margin"
+}
+
+test "unified score math favors frequent likely candidates and keeps no-error tension" {
+    let typed = TypedWord {
+        lc: "превет"
+        len: 6
+        known: false
+        count: 0
+        rank_score: 0.0
+        log_freq: 0.0
+        user: false
+    }
+    let cand = CandidateWord {
+        word: "привет"
+        lc: "привет"
+        len: 6
+        cost: 6
+        count: 100000
+        rank_score: 0.95
+        log_freq: 0.95
+        user: false
+        elongation: false
+        neighbor: false
+        split: false
+    }
+    let oov_threshold = unified_accept_threshold(typed, cand, .MissedTap)
+    assert oov_threshold > 0.30
+    let margin = unified_rival_margin(typed, .MissedTap)
+    assert margin > 0.05
+    let known_typed = TypedWord {
+        lc: "веером"
+        len: 6
+        known: true
+        count: 77
+        rank_score: 0.2
+        log_freq: 0.35
+        user: false
+    }
+    let known_cand = CandidateWord {
+        word: "вечером"
+        lc: "вечером"
+        len: 6
+        cost: 6
+        count: 78000
+        rank_score: 0.9
+        log_freq: 0.9
+        user: false
+        elongation: false
+        neighbor: false
+        split: false
+    }
+    assert unified_accept_threshold(known_typed, known_cand, .MissedTap) > oov_threshold
+    assert unified_rival_margin(known_typed, .MissedTap) > margin
+}
+
+test "unified context prep activates Q6 terms only with model flag and context" {
+    provide { std.sys.Host } {
+        let st = unified_test_settings()
+        st.language = "en"
+        let k = kb.keyboard.load("fixtures/mini", st)?
+        kb.keyboard.set_language(mut k, .En)
+        kb.keyboard.set_incognito(mut k, true)
+        k.q6_en = unified_tiny_en_runtime()
+        k.q6_en_checked = true
+
+        let empty_ctx = prepare_unified_score_context(k, "wrold", false, "")
+        assert empty_ctx.context_empty
+        assert !empty_ctx.context_terms
+        assert empty_ctx.prep is .None
+        assert empty_ctx.typed_ctx_logp == 0.0
+
+        let ctx = prepare_unified_score_context(k, "wrold", false, "hello ")
+        assert ctx.q6_present
+        assert ctx.q6_flag
+        assert !ctx.context_empty
+        assert ctx.context_terms
+        assert ctx.prep is .Some(_)
+        assert ctx.typed_ctx_logp < 0.0
+
+        let typed = typed_word(k, "wrold")
+        let cand = CandidateWord {
+            word: "world"
+            lc: "world"
+            len: 5
+            cost: 8
+            count: 370620
+            rank_score: 1.0
+            log_freq: 1.0
+            user: false
+            elongation: false
+            neighbor: false
+            split: false
+        }
+        let sc_ctx = unified_score_candidate(k, ctx, typed, cand.clone())
+        let sc_iso = unified_score_candidate(k, empty_ctx, typed, cand.clone())
+        assert sc_ctx.delta > sc_iso.delta
+        assert sc_ctx.class == .LengthChange || sc_ctx.class == .Transposition || sc_ctx.class == .MissedTap
+
+        let _ = k.settings.set_bool("context_model", false)
+        let off_ctx = prepare_unified_score_context(k, "wrold", false, "hello ")
+        assert off_ctx.q6_present
+        assert !off_ctx.q6_flag
+        assert !off_ctx.context_terms
+        assert off_ctx.typed_ctx_logp == 0.0
+    }
+}
+
+test "unified mode corrects fixture typos keeps protected words and logs scoring" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", unified_test_settings())?
+        k.morph = kb.morphology.load_pack("fixtures/mini/open_morphology")
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        k.autocorrect_scoring = .Unified
+        kb.keyboard.enable_log(mut k, .Debug, 4096)
+        let guard_typed = TypedWord {
+            lc: "веером"
+            len: 6
+            known: true
+            count: 77
+            rank_score: 0.2
+            log_freq: 0.35
+            user: false
+        }
+        let guard_cand = CandidateWord {
+            word: "вечером"
+            lc: "вечером"
+            len: 6
+            cost: 6
+            count: 78000
+            rank_score: 0.9
+            log_freq: 0.9
+            user: false
+            elongation: false
+            neighbor: false
+            split: false
+        }
+        assert unified_candidate_guard(k, guard_typed, guard_cand) == .Acceptable
+
+        k.editor.set_text("превет")
+        let did = kb.keyboard.commit_current_word(mut k)
+        assert did
+        assert k.editor.text == "привет"
+
+        kb.eval.reset_for_sweep(mut k)
+        k.editor.set_text("мир")
+        let kept = kb.keyboard.commit_current_word(mut k)
+        assert !kept
+        assert k.editor.text == "мир"
+
+        kb.eval.reset_for_sweep(mut k)
+        k.editor.set_text("ЛЗУ")
+        let kept_shape = kb.keyboard.commit_current_word(mut k)
+        assert !kept_shape
+        assert k.editor.text == "ЛЗУ"
+
+        let log = k.log.drain_text()
+        assert log.contains("src=autocorrect ev=scoring")
+        assert log.contains("src=autocorrect ev=scoring_decision")
+        assert log.contains("src=autocorrect ev=candidate_trace")
+        assert log.contains("src=autocorrect ev=calibration")
+        assert log.contains("mode=\"unified\"")
+        assert log.contains("q6_model=")
+        assert log.contains("q6_flag=")
+        assert log.contains("context_empty=")
+        assert log.contains("context_terms=")
+        assert log.contains("typed_ctx_logp=")
+        assert log.contains("cand_ctx_logp=")
+        assert log.contains("spatial=")
+        assert log.contains("word_prior=")
+        assert log.contains("class_prior=")
+        assert log.contains("personal=")
+        assert log.contains("typed_no_error_score=")
+        assert log.contains("margin=")
+        assert log.contains("threshold=")
+        assert log.contains("gate=\"accepted\"")
+
+        kb.keyboard.set_language(mut k, .En)
+        kb.keyboard.disable_log(mut k)
+        kb.eval.reset_for_sweep(mut k)
+        k.editor.set_text("teh")
+        let did_en = kb.keyboard.commit_current_word(mut k)
+        assert did_en
+        assert k.editor.text == "the"
+        assert k.log.pending() == 0
+    }
+}
+
+test "legacy default path stays selected until unified is opted in" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", unified_test_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        assert k.autocorrect_scoring == .Legacy
+        kb.keyboard.enable_log(mut k, .Debug, 1024)
+        k.editor.set_text("веером")
+        let did = kb.keyboard.commit_current_word(mut k)
+        assert did
+        assert k.editor.text == "вечером"
+        let log = k.log.drain_text()
+        assert !log.contains("ev=scoring")
+    }
+}

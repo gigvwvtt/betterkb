@@ -503,6 +503,25 @@ Event counts are also recorded automatically as `context_lm.q6.load`,
   source-backed memory budgets; the public merge refresh also has a Blood
   allocation budget guard (`@budget(max_heap_allocs: 900)`, down from 1046).
 
+## Autocorrect unified scoring context
+
+Opt-in unified autocorrect scoring (`Keyboard.autocorrect_scoring = .Unified`)
+prepares the Q6 context once per committed word from `context_before` with
+`RuntimeModel.context_ids` and `prepare_score_context`, then reuses the
+`ScorePrep` for every candidate and the typed no-error candidate across tier1,
+deep-scan, split, neighbor and tier2 stages. The context term is active only
+when a Q6 model is loaded for the active language, `settings.context_model` is
+true and the context prefix is non-empty; isolated word-pair evals therefore
+measure priors, spatial cost and class priors without context, and
+`eval external --autocorrect-scoring unified` measures the context-bearing
+`ext_context_typo_eval`/`ext_context_typo_family` path as well as protected
+negatives (`ext_negative_eval`/`ext_negative_summary`). Debug logs emit
+`src=autocorrect ev=scoring` and `ev=scoring_decision` (see
+[logging.md](logging.md)); `q6_model`, `q6_flag`, `context_empty`,
+`context_terms`, typed/candidate context log-probabilities and every score
+component are included so an agent can reconstruct why a candidate won or
+stayed.
+
 ## Deferred work
 
 The current layer is additive and static. It does not persist learned model

@@ -425,6 +425,7 @@ fn eval_external_usage() -> str {
     s.push("  --model-en PATH          EN BKLM model (default <data-dir>/q6/q6_en.bin)\n")
     s.push("  --limit N                suggestion/rank limit (default ${kb.eval.EXT_DEFAULT_LIMIT})\n")
     s.push("  --max-targets N          production pipeline targets per sentence (default ${kb.eval.EXT_PIPELINE_MAX_TARGETS})\n")
+    s.push("  --autocorrect-scoring M  autocorrect scoring path: legacy|unified (default legacy)\n")
     s.push("  --help                   show this help\n")
     s
 }
@@ -450,6 +451,8 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
     let model_en = ""
     let limit = kb.eval.EXT_DEFAULT_LIMIT
     let max_targets = kb.eval.EXT_PIPELINE_MAX_TARGETS
+    let scoring = kb.keyboard.AutocorrectScoringMode.Legacy
+    let scoring_explicit = false
     let i = start
     while i < args.len() {
         let flag = args[i].clone()
@@ -490,6 +493,19 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
             i += 2
         } else if flag == "--max-targets" {
             max_targets = match eval_external_parse_u64(args[i + 1].clone(), flag.clone()) { .Some(v) => v, .None => { return 2 } }
+            i += 2
+        } else if flag == "--autocorrect-scoring" {
+            let parsed = kb.keyboard.parse_autocorrect_scoring_mode(args[i + 1].clone())
+            match parsed {
+                .Some(v) => {
+                    scoring = v
+                }
+                .None => {
+                    std.sys.Stdio.eprintln("eval external: --autocorrect-scoring expects legacy|unified")
+                    return 2
+                }
+            }
+            scoring_explicit = true
             i += 2
         } else {
             std.sys.Stdio.eprintln("eval external: unknown option: ${flag}")
@@ -534,8 +550,12 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
     }
     kb.keyboard.set_language(mut typo_k, .Ru)
     kb.keyboard.set_incognito(mut typo_k, true)
+    typo_k.autocorrect_scoring = scoring
     let typo_report = kb.eval.evaluate_ext_typo(mut typo_k, typo_fixture)
-    out(kb.eval.ext_typo_report_lines(typo_path.clone(), typo_report))?
+    out(kb.eval.ext_typo_report_lines(typo_path.clone(), typo_report.clone()))?
+    if scoring_explicit {
+        out(kb.eval.ext_typo_scoring_summary_line(kb.keyboard.autocorrect_scoring_name(scoring), typo_report))?
+    }
 
     let langs: Vec<str> = []
     langs.push("ru")
@@ -601,6 +621,7 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
                 pk.q6_en_checked = true
             }
         }
+        pk.autocorrect_scoring = scoring
         let pipeline_report = kb.eval.evaluate_ext_pipeline(mut pk, fixture.clone(), max_targets)
         out(kb.eval.ext_nextword_pipeline_line(fixture_path.clone(), lang.clone(), fixture.clone(), pipeline_report, max_targets))?
 
