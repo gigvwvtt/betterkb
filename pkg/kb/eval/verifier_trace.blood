@@ -1,0 +1,305 @@
+namespace kb.eval
+
+// Counts-only per-row trace for the expected-change verifier.
+//
+// One structured line is emitted per evaluated row by `eval external` when
+// `--verifier-trace PATH` is set. Lines carry a stable synthetic hash id and
+// finite labels only; raw typed, expected, candidate and context text never
+// enter a trace row.
+
+pub struct ExtVerifierRow {
+    pub id: str
+    pub scope: str
+    pub lang: str
+    pub split: str
+    pub outcome: str
+    pub exact: bool
+    pub folded: bool
+    pub gate: str
+    pub gate_family: str
+    pub stage: str
+    pub source: str
+    pub target_state: str
+    pub has_candidate: bool
+    pub has_winner: bool
+    pub winner: str
+    pub typed_len: u64
+    pub typed_known: bool
+    pub family: str
+    pub category: str
+    pub scoring: str
+    pub pool: str
+    pub taps: u64
+    pub shape_status: str
+    pub shape_active: bool
+    pub shape_rank_delta: i64
+    pub spatial_active: bool
+    pub tap_state: str
+    pub deep_attempted: bool
+    pub deep_on_empty_attempted: bool
+    pub deep_on_empty_found: bool
+    pub deep_on_empty_reason: str
+    pub morph_guard: bool
+    pub morph_point: str
+    pub guard_blocked: bool
+    pub evidence_active: bool
+    pub threshold_pass: str
+    pub rival_pass: str
+}
+
+fn ext_verifier_bool(v: bool) -> str {
+    if v {
+        "true"
+    } else {
+        "false"
+    }
+}
+
+fn ext_verifier_hash(key: str) -> str {
+    let h = std.crypto.Sha256.new()
+    let raw = std.bytes.of_str(key)
+    std.crypto.Sha256.update(mut h, raw.view_of())
+    let hex = std.enc.hex_32(std.crypto.Sha256.finish(mut h))
+    kb.text.char_slice(hex, 0, 16)
+}
+
+fn ext_verifier_parse_i64(raw: str) -> i64 {
+    let s = raw.trim()
+    if s.is_empty() {
+        return 0i64
+    }
+    if s.starts_with("-") {
+        let rest = kb.text.char_slice(s, 1, kb.text.char_count(s.clone()))
+        let v = std.text.parse_u64(rest) catch {
+            std.Malformed { .. } => 0u64,
+            std.Overflow { .. } => 0u64,
+        }
+        return (0u64).to_i64() - v.to_i64()
+    }
+    let v = std.text.parse_u64(s) catch {
+        std.Malformed { .. } => 0u64,
+        std.Overflow { .. } => 0u64,
+    }
+    v.to_i64()
+}
+
+pub fn ext_verifier_row_id(scope: str, lang: str, family: str, split: str, key: str) -> str {
+    ext_verifier_hash("${scope}\t${lang}\t${family}\t${split}\t${key}")
+}
+
+pub fn ext_verifier_row_from_lines(lines: Vec<str>, id: str, scope: str, lang: str, split: str, family: str, category: str, outcome: str, exact: bool, folded: bool, expected_lc: str, typed_len_hint: u64, taps: u64, scoring: str, pool: str) -> ExtVerifierRow {
+    let sample = ext_candidate_score_audit_sample_from_lines(lines.clone(), scope.clone(), lang.clone(), family.clone(), split.clone(), scoring.clone(), pool.clone(), outcome.clone(), expected_lc.clone())
+    let mut_shape_status = "absent"
+    let mut_shape_saw_ok = false
+    let mut_shape_active = false
+    let mut_shape_rank_delta: i64 = 0i64
+    let mut_spatial_active = false
+    let mut_tap_state = "none"
+    let mut_deep_attempted = false
+    let mut_deep_on_empty_attempted = false
+    let mut_deep_on_empty_found = false
+    let mut_deep_on_empty_reason = "absent"
+    let mut_morph_guard = false
+    let mut_morph_point = "none"
+    let mut_evidence_active = sample.context_active
+    let mut_stage = "unknown"
+    for line in lines.clone() {
+        let fields = kb.log_analysis.parse_fields(line.clone())
+        let src = kb.log_analysis.fstr(fields.clone(), "src")
+        let ev = kb.log_analysis.fstr(fields.clone(), "ev")
+        if src != "autocorrect" {
+            continue
+        }
+        let shape_status_raw = kb.log_analysis.fstr(fields.clone(), "shape_status")
+        if !shape_status_raw.is_empty() {
+            let status = csa_sanitize_label(shape_status_raw, "unknown")
+            if status == "ok" {
+                mut_shape_saw_ok = true
+            } else if mut_shape_status != "ok" {
+                mut_shape_status = status.clone()
+            }
+            let matched = kb.log_analysis.fu64(fields.clone(), "shape_matched")
+            let term = kb.log_analysis.ff64(fields.clone(), "shape_term")
+            if status == "ok" && matched > 0u64 && term != 0.0 {
+                mut_shape_active = true
+            }
+        }
+        let rank_raw = kb.log_analysis.fstr(fields.clone(), "shape_rank_delta")
+        if !rank_raw.is_empty() {
+            mut_shape_rank_delta = ext_verifier_parse_i64(rank_raw)
+        }
+        let spatial_raw = kb.log_analysis.fstr(fields.clone(), "spatial")
+        if !spatial_raw.is_empty() && kb.log_analysis.ff64(fields.clone(), "spatial") != 0.0 {
+            mut_spatial_active = true
+        }
+        if ev == "decision" {
+            let st = kb.log_analysis.fstr(fields.clone(), "stage")
+            if !st.is_empty() {
+                mut_stage = csa_sanitize_label(st, "unknown")
+            }
+        } else if ev == "availability" {
+            if kb.log_analysis.fbool(fields.clone(), "deep_attempted") {
+                mut_deep_attempted = true
+            }
+        } else if ev == "deep_on_empty" {
+            mut_deep_on_empty_attempted = mut_deep_on_empty_attempted || kb.log_analysis.fbool(fields.clone(), "attempted")
+            mut_deep_on_empty_found = mut_deep_on_empty_found || kb.log_analysis.fbool(fields.clone(), "found")
+            let reason = kb.log_analysis.fstr(fields.clone(), "reason")
+            let gate = kb.log_analysis.fstr(fields.clone(), "gate")
+            if !reason.is_empty() {
+                mut_deep_on_empty_reason = csa_sanitize_label(reason, "unknown")
+            } else if !gate.is_empty() {
+                mut_deep_on_empty_reason = csa_sanitize_label(gate, "unknown")
+            }
+        } else if ev == "morph_guard" {
+            mut_morph_guard = true
+            let point = kb.log_analysis.fstr(fields.clone(), "point")
+            if !point.is_empty() {
+                mut_morph_point = csa_sanitize_label(point, "unknown")
+            }
+        } else if ev == "context_resolution" {
+            mut_evidence_active = true
+        } else if ev == "tap_bias_gate" {
+            let saved = kb.log_analysis.fbool(fields.clone(), "saved")
+            let blocked = kb.log_analysis.fbool(fields.clone(), "blocked")
+            if saved {
+                mut_tap_state = "bias_saved"
+            } else if blocked {
+                mut_tap_state = "bias_blocked"
+            } else {
+                mut_tap_state = "bias_active"
+            }
+        } else if ev == "tap_geometry_apply" {
+            let reason = kb.log_analysis.fstr(fields.clone(), "reason")
+            if reason == "applied" {
+                mut_tap_state = "geometry_applied"
+            } else {
+                mut_tap_state = "geometry_cold"
+            }
+        }
+    }
+    if mut_shape_saw_ok {
+        mut_shape_status = "ok"
+    }
+    let gate = sample.final_gate.clone()
+    let gate_family = csa_gate_family(gate.clone())
+    let accepted = sample.accepted
+    let guard_blocked = !accepted && (gate_family == "morphology" || gate_family == "type_allowlist_or_shape" || gate_family == "known_guard" || gate_family == "evidence_guard" || gate_family == "generation")
+    let winner = if outcome == "ok" {
+        "target"
+    } else if outcome == "wrong" || outcome == "false_correction" {
+        "other"
+    } else {
+        "none"
+    }
+    let has_winner = winner != "none"
+    let typed_len = if sample.typed_len > 0u64 { sample.typed_len } else { typed_len_hint }
+    let target_state = csa_sanitize_label(sample.target_state.clone(), "unknown")
+    let source = csa_sanitize_label(sample.source.clone(), "unknown")
+    let threshold_pass = csa_sanitize_label(sample.threshold_pass.clone(), "unknown")
+    let rival_pass = csa_sanitize_label(sample.rival_pass.clone(), "unknown")
+    ExtVerifierRow {
+        id: csa_sanitize_label(id, "invalid"),
+        scope: csa_sanitize_label(scope, "unknown"),
+        lang: csa_sanitize_label(lang, "unknown"),
+        split: csa_sanitize_label(split, "unknown"),
+        outcome: csa_sanitize_label(outcome, "unknown"),
+        exact: exact,
+        folded: folded,
+        gate: csa_sanitize_label(gate, "unknown"),
+        gate_family: gate_family,
+        stage: mut_stage,
+        source: source,
+        target_state: target_state,
+        has_candidate: sample.has_candidate,
+        has_winner: has_winner,
+        winner: winner,
+        typed_len: typed_len,
+        typed_known: sample.typed_known,
+        family: csa_sanitize_label(family, "unknown"),
+        category: csa_sanitize_label(category, "unknown"),
+        scoring: csa_sanitize_label(scoring, "unknown"),
+        pool: csa_sanitize_label(pool, "unknown"),
+        taps: taps,
+        shape_status: mut_shape_status,
+        shape_active: mut_shape_active,
+        shape_rank_delta: mut_shape_rank_delta,
+        spatial_active: mut_spatial_active,
+        tap_state: mut_tap_state,
+        deep_attempted: mut_deep_attempted,
+        deep_on_empty_attempted: mut_deep_on_empty_attempted,
+        deep_on_empty_found: mut_deep_on_empty_found,
+        deep_on_empty_reason: mut_deep_on_empty_reason,
+        morph_guard: mut_morph_guard,
+        morph_point: mut_morph_point,
+        guard_blocked: guard_blocked,
+        evidence_active: mut_evidence_active,
+        threshold_pass: threshold_pass,
+        rival_pass: rival_pass,
+    }
+}
+
+pub fn ext_verifier_trace_header(mode: str, variant: str, pool: str, decision: str, guard: str, rows: u64) -> str {
+    let safe_mode = csa_sanitize_label(mode, "unknown")
+    let safe_variant = csa_sanitize_label(variant, "unknown")
+    let safe_pool = csa_sanitize_label(pool, "unknown")
+    let safe_decision = csa_sanitize_label(decision, "unknown")
+    let safe_guard = csa_sanitize_label(guard, "unknown")
+    "ext_verifier_trace schema=betterkb.eval.verifier_trace.v1 label=${safe_mode}-${safe_variant} mode=${safe_mode} variant=${safe_variant} pool=${safe_pool} decision=${safe_decision} guard=${safe_guard} rows=${rows}\n"
+}
+
+pub fn ext_verifier_row_line(row: ExtVerifierRow) -> str {
+    let out = "ext_verifier_row"
+    out.push(" id=${row.id}")
+    out.push(" scope=${row.scope}")
+    out.push(" lang=${row.lang}")
+    out.push(" split=${row.split}")
+    out.push(" outcome=${row.outcome}")
+    out.push(" exact=${ext_verifier_bool(row.exact)}")
+    out.push(" folded=${ext_verifier_bool(row.folded)}")
+    out.push(" gate=${row.gate}")
+    out.push(" gate_family=${row.gate_family}")
+    out.push(" stage=${row.stage}")
+    out.push(" source=${row.source}")
+    out.push(" target_state=${row.target_state}")
+    out.push(" has_candidate=${ext_verifier_bool(row.has_candidate)}")
+    out.push(" has_winner=${ext_verifier_bool(row.has_winner)}")
+    out.push(" winner=${row.winner}")
+    out.push(" typed_len=${row.typed_len}")
+    out.push(" typed_known=${ext_verifier_bool(row.typed_known)}")
+    out.push(" family=${row.family}")
+    out.push(" category=${row.category}")
+    out.push(" scoring=${row.scoring}")
+    out.push(" pool=${row.pool}")
+    out.push(" taps=${row.taps}")
+    out.push(" shape_status=${row.shape_status}")
+    out.push(" shape_active=${ext_verifier_bool(row.shape_active)}")
+    out.push(" shape_rank_delta=${row.shape_rank_delta}")
+    out.push(" spatial_active=${ext_verifier_bool(row.spatial_active)}")
+    out.push(" tap_state=${row.tap_state}")
+    out.push(" deep_attempted=${ext_verifier_bool(row.deep_attempted)}")
+    out.push(" deep_on_empty_attempted=${ext_verifier_bool(row.deep_on_empty_attempted)}")
+    out.push(" deep_on_empty_found=${ext_verifier_bool(row.deep_on_empty_found)}")
+    out.push(" deep_on_empty_reason=${row.deep_on_empty_reason}")
+    out.push(" morph_guard=${ext_verifier_bool(row.morph_guard)}")
+    out.push(" morph_point=${row.morph_point}")
+    out.push(" guard_blocked=${ext_verifier_bool(row.guard_blocked)}")
+    out.push(" evidence_active=${ext_verifier_bool(row.evidence_active)}")
+    out.push(" threshold_pass=${row.threshold_pass}")
+    out.push(" rival_pass=${row.rival_pass}\n")
+    out
+}
+
+pub fn ext_verifier_rows_lines(rows: Vec<ExtVerifierRow>) -> str {
+    let out = ""
+    for row in rows {
+        out.push(ext_verifier_row_line(row))
+    }
+    out
+}
+
+pub fn ext_verifier_trace_text(mode: str, variant: str, pool: str, decision: str, guard: str, rows: Vec<ExtVerifierRow>) -> str {
+    let out = ext_verifier_trace_header(mode.clone(), variant.clone(), pool.clone(), decision.clone(), guard.clone(), rows.len())
+    out.push(ext_verifier_rows_lines(rows))
+    out
+}

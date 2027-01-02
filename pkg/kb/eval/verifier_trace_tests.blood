@@ -1,0 +1,124 @@
+namespace kb.eval
+
+// Counts-only verifier trace tests: stable synthetic ids, finite fields,
+// absence of raw typed/expected/candidate text and deterministic formatting.
+
+fn verifier_trace_test_fixture(cases: Vec<ExtTypoCase>) -> ExtTypoFixture {
+    let stats = ExtParseStats {
+        lines: cases.len(),
+        comments: 0,
+        blank: 0,
+        malformed: 0,
+        duplicates: 0,
+        conflicts: 0,
+        missing_author: 0,
+        rows: cases.len(),
+    }
+    ExtTypoFixture {
+        cases: cases.clone(),
+        stats: stats,
+        bytes: 0,
+        sha256: "test",
+    }
+}
+
+test "verifier trace row extracts finite mechanism fields without raw text" {
+    let lines: Vec<str> = []
+    lines.push("lvl=debug src=autocorrect ev=decision typed=\"превет\" cand=\"привет\" known=false accepted=true gate=\"accepted\" pipeline=\"unified_scoring\" stage=\"unified\"")
+    lines.push("lvl=debug src=autocorrect ev=scoring_decision mode=\"unified\" source=\"tier1\" typed=\"превет\" cand=\"привет\" has_candidate=true has_runner=true candidate_score=1.25 runner_score=0.95 margin=0.4 threshold=0.30 rival_margin=0.05 spatial=-0.125 word_prior=1.1 context_terms=true typed_ctx_term=0.0 cand_ctx_term=0.2 accepted=true gate=\"accepted\" shape_status=\"ok\" shape_matched=5 shape_term=-0.2 shape_rank_delta=1")
+    lines.push("lvl=debug src=autocorrect ev=calibration cand=\"привет\" source=\"tier1\" cand_type=\"plain\" correction_class=\"missed_tap\" typed_class=\"oov\" edit_cost=1 has_candidate=true has_runner=true candidate_score=1.25 runner_score=0.95 margin=0.4 threshold=0.30 rival_margin=0.05 spatial=-0.125 word_prior=1.1 class_prior=-0.08 personal=0.0 feedback=0.0 context_terms=true typed_ctx_term=0.0 cand_ctx_term=0.2 typed_ctx_lift=0.1 cand_ctx_lift=0.4 typed_ctx_logp=-1.5 cand_ctx_logp=-0.5 typed_no_error_score=0.5 accepted=true gate=\"accepted\" shape_status=\"ok\" shape_matched=5 shape_term=-0.2 shape_rank_delta=1")
+    lines.push("lvl=debug src=autocorrect ev=candidate_trace cand=\"привет\" verdict=\"accepted\" reason=\"accepted\" source=\"tier1\"")
+    lines.push("lvl=debug src=autocorrect ev=morph_guard point=\"post_candidate\" reason=\"inflection\"")
+    lines.push("lvl=debug src=autocorrect ev=availability deep_attempted=true")
+    lines.push("lvl=debug src=autocorrect ev=deep_on_empty attempted=true found=true gate=\"found\" reason=\"selected\"")
+    let id = ext_verifier_row_id("typo", "ru", "spelling", "dev", "zoom")
+    let row = ext_verifier_row_from_lines(lines.clone(), id.clone(), "typo", "ru", "dev", "spelling", "mini", "ok", true, true, "привет", 6u64, 4u64, "unified", "legacy")
+    assert row.id == id && kb.text.char_count(id) == 16
+    assert row.outcome == "ok" && row.exact && row.folded
+    assert row.gate == "accepted" && row.gate_family == "accepted"
+    assert row.stage == "unified" && row.source == "tier1"
+    assert row.winner == "target" && row.has_winner && row.has_candidate
+    assert row.typed_len == 6 && row.taps == 4
+    assert row.shape_status == "ok" && row.shape_active && row.shape_rank_delta == 1
+    assert row.spatial_active
+    assert row.deep_attempted && row.deep_on_empty_attempted && row.deep_on_empty_found
+    assert row.deep_on_empty_reason == "selected"
+    assert row.morph_guard && row.morph_point == "post_candidate"
+    assert !row.guard_blocked && row.evidence_active
+    assert row.threshold_pass == "pass" && row.rival_pass == "pass"
+    let line = ext_verifier_row_line(row.clone())
+    assert line.starts_with("ext_verifier_row id=${id} scope=typo lang=ru split=dev outcome=ok exact=true folded=true gate=accepted gate_family=accepted stage=unified source=tier1")
+    assert line.contains("target_state=")
+    assert line.contains("has_candidate=true has_winner=true winner=target typed_len=6 typed_known=false")
+    assert line.contains("family=spelling category=mini scoring=unified pool=legacy taps=4")
+    assert line.contains("shape_status=ok shape_active=true shape_rank_delta=1 spatial_active=true tap_state=none")
+    assert line.contains("deep_attempted=true deep_on_empty_attempted=true deep_on_empty_found=true deep_on_empty_reason=selected")
+    assert line.contains("morph_guard=true morph_point=post_candidate guard_blocked=false evidence_active=true")
+    assert line.contains("threshold_pass=pass rival_pass=pass")
+    assert !line.contains("превет") && !line.contains("привет")
+    assert !line.contains("typed=") && !line.contains("cand=") && !line.contains("expected=")
+}
+
+test "verifier trace row reports absent taps and guard-blocked kept rows" {
+    let lines: Vec<str> = []
+    lines.push("lvl=debug src=autocorrect ev=decision typed=\"пример\" cand=\"\" known=false accepted=false gate=\"morphology_guard\" pipeline=\"policy\" stage=\"morph_early\"")
+    lines.push("lvl=debug src=autocorrect ev=candidate_trace cand=\"привет\" verdict=\"rejected\" reason=\"morphology_guard\" source=\"tier1\"")
+    lines.push("lvl=debug src=autocorrect ev=morph_guard point=\"early\" reason=\"public_lexicon\"")
+    let id = ext_verifier_row_id("typo", "ru", "spelling", "val", "kept")
+    let row = ext_verifier_row_from_lines(lines, id.clone(), "typo", "ru", "val", "spelling", "mini", "kept", false, false, "привет", 5u64, 0u64, "unified", "legacy")
+    assert row.outcome == "kept" && !row.exact && !row.folded
+    assert row.gate == "morphology_guard" && row.gate_family == "morphology"
+    assert row.stage == "morph_early"
+    assert row.winner == "none" && !row.has_winner
+    assert !row.has_candidate
+    assert row.taps == 0 && row.shape_status == "absent" && !row.shape_active
+    assert row.morph_guard && row.morph_point == "early"
+    assert row.guard_blocked && !row.evidence_active
+    assert row.shape_rank_delta == 0
+    let line = ext_verifier_row_line(row)
+    assert line.contains("id=${id} scope=typo lang=ru split=val outcome=kept exact=false folded=false")
+    assert line.contains("gate=morphology_guard gate_family=morphology")
+    assert line.contains("has_winner=false winner=none")
+    assert line.contains("taps=0 shape_status=absent shape_active=false")
+    assert line.contains("morph_guard=true morph_point=early guard_blocked=true")
+    assert !line.contains("пример") && !line.contains("привет")
+}
+
+test "verifier trace header and rows are deterministic and text-free" {
+    let rows: Vec<ExtVerifierRow> = []
+    let lines: Vec<str> = []
+    lines.push("lvl=debug src=autocorrect ev=decision typed=\"слово\" cand=\"слово\" known=true accepted=false gate=\"known_common\" pipeline=\"policy\" stage=\"known_guard\"")
+    let id = ext_verifier_row_id("negative", "ru", "valid_words", "dev", "key")
+    rows.push(ext_verifier_row_from_lines(lines, id.clone(), "negative", "ru", "dev", "valid_words", "valid_words", "negative_kept", false, false, "", 5u64, 0u64, "legacy", "legacy"))
+    let text = ext_verifier_trace_text("legacy", "default", "legacy", "staged", "off", rows.clone())
+    let trace_lines = text.lines()
+    assert trace_lines.len() == 2
+    assert trace_lines[0] == "ext_verifier_trace schema=betterkb.eval.verifier_trace.v1 label=legacy-default mode=legacy variant=default pool=legacy decision=staged guard=off rows=1"
+    assert text.contains("ext_verifier_row id=${id} scope=negative lang=ru split=dev outcome=negative_kept")
+    assert text.contains("gate=known_common gate_family=known_guard")
+    assert !text.contains("слово")
+    let empty = ext_verifier_trace_text("unified", "raw_s035", "legacy", "staged", "off", [])
+    assert empty == "ext_verifier_trace schema=betterkb.eval.verifier_trace.v1 label=unified-raw_s035 mode=unified variant=raw_s035 pool=legacy decision=staged guard=off rows=0\n"
+}
+
+test "external typo eval collects counts-only verifier rows" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", sweep_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        let cases: Vec<ExtTypoCase> = []
+        cases.push(ExtTypoCase { domain: "mini", kind: "spelling", typed: "превет", expected: "привет" })
+        let report = evaluate_ext_typo(mut k, verifier_trace_test_fixture(cases))
+        assert report.verifier_rows.len() == 1
+        let row = report.verifier_rows[0]
+        assert row.scope == "typo" && row.lang == "ru" && row.family == "spelling" && row.category == "mini"
+        assert row.outcome == "ok" && row.exact && row.folded
+        assert row.taps == 0 && row.shape_status == "absent" && !row.shape_active
+        assert row.scoring == "legacy" && row.pool == "legacy"
+        let text = ext_verifier_rows_lines(report.verifier_rows)
+        assert text.contains("ext_verifier_row id=")
+        assert text.contains("outcome=ok exact=true folded=true")
+        assert !text.contains("превет") && !text.contains("привет")
+        assert !text.contains("typed=") && !text.contains("cand=") && !text.contains("expected=")
+    }
+}

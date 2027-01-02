@@ -1,0 +1,70 @@
+{
+  "schema": "betterkb.eval.verifier.v1",
+  "name": "unified_deep_on_empty_vs_default",
+  "description": "Hypothesis: the deep-on-empty bounded deep scan recovers kept typo rows with typed_len >= 8 without increasing wrong rewrites or false corrections.",
+  "provenance": "reproduced synthetic fixture trace matching the published deep-on-empty eval shape (kept long typo rows recover, wrong and negative false corrections increase); not a live measurement. Regenerate real traces on a branch that exposes --autocorrect-deep-on-empty.",
+  "baseline": {
+    "label": "unified-default",
+    "mode": "unified",
+    "variant": "default",
+    "pool": "legacy",
+    "decision": "staged",
+    "guard": "off"
+  },
+  "candidate": {
+    "label": "unified-deep_on_empty",
+    "mode": "unified",
+    "variant": "deep_on_empty",
+    "pool": "legacy",
+    "decision": "staged",
+    "guard": "off"
+  },
+  "selection": {
+    "splits": ["dev", "val"]
+  },
+  "mechanism": {
+    "name": "deep_on_empty",
+    "row_active_field": "deep_on_empty_attempted",
+    "activation": [
+      {
+        "id": "deep_on_empty_attempted",
+        "field": "deep_on_empty_attempted",
+        "agg": "count_true",
+        "op": ">",
+        "value": 0,
+        "reason": "mechanism_not_attempted",
+        "detail_by": ["deep_on_empty_reason", "deep_on_empty_found"]
+      },
+      {
+        "id": "deep_on_empty_found",
+        "field": "deep_on_empty_found",
+        "agg": "count_true",
+        "op": ">",
+        "value": 0,
+        "reason": "mechanism_found_nothing",
+        "detail_by": ["deep_on_empty_reason"]
+      }
+    ]
+  },
+  "expected_change": {
+    "description": "Kept typo rows of length >= 8 recover to target-delivered rows.",
+    "selector": {
+      "scope": ["typo"],
+      "outcome": ["kept"],
+      "typed_len": {"gte": 8}
+    },
+    "require": {
+      "outcome": ["ok"]
+    },
+    "min_expected_rows": 1,
+    "min_achieved": 1
+  },
+  "invariants": {
+    "max_recall_drop": 0,
+    "max_wrong_delta": 0,
+    "max_false_correction_delta": 0
+  },
+  "unexpected_flips": {
+    "max": 0
+  }
+}

@@ -147,8 +147,14 @@ jobs:
               variant=${rest%%:*}
               label=${rest#*:}
               echo "autocorrect_scoring_section mode=${mode} variant=${variant} label=${label}"
+              trace_arg=""
+              case "$label" in
+                legacy|unified-default|unified-raw_s035|unified-evshort2)
+                  trace_arg="--verifier-trace autocorrect-verifier-${label}.trace"
+                  ;;
+              esac
               start=$(date +%s%N)
-              timeout 180 ./build/betterkb eval external --data-dir build/data --autocorrect-scoring "$mode" --autocorrect-scoring-variant "$variant" > "autocorrect-scoring-${label}.log"
+              timeout 180 ./build/betterkb eval external --data-dir build/data --autocorrect-scoring "$mode" --autocorrect-scoring-variant "$variant" $trace_arg > "autocorrect-scoring-${label}.log"
               end=$(date +%s%N)
               echo "autocorrect_scoring_timing mode=${mode} variant=${variant} label=${label} eval_external_ms=$(((end - start) / 1000000))"
               grep -E '^autocorrect_scoring_config|^autocorrect_scoring_variant_params|^ext_autocorrect_scoring_eval|^ext_autocorrect_scoring_split_eval|^ext_typo_eval lang=ru group=split:(dev|val) |^ext_context_v2_tuning |^ext_negative_eval lang=(ru|en) group=all split=(dev|val) category=all |^ext_negative_summary|^ext_hard_negative_eval lang=(ru|en) group=all split=(dev|val) category=all |^ext_hard_negative_eval lang=(ru|en) group=category:(injected|distractor) split=(dev|val) category=(injected|distractor) |^ext_hard_negative_summary' "autocorrect-scoring-${label}.log" || true
@@ -180,6 +186,31 @@ jobs:
             fi
           done
 
+      - name: Expected-change verifier (report-only)
+        if: always()
+        run: |
+          set -uo pipefail
+          set +e
+          summary="verifier-summary.log"
+          : > "$summary"
+          run_pair() {
+            name=$1
+            base=$2
+            cand=$3
+            if [ -f "$base" ] && [ -f "$cand" ]; then
+              python3 tools/ci/eval_verifier.py --baseline "$base" --candidate "$cand" --spec "tools/eval_specs/${name}.json" --json "verifier-${name}.json" >> "$summary" 2>&1
+              rc=$?
+              echo "verifier_exit spec=${name} status=${rc}" >> "$summary"
+            else
+              echo "verifier_exit spec=${name} status=missing_trace base=${base} cand=${cand}" >> "$summary"
+            fi
+          }
+          run_pair unified_raw_s035_vs_default autocorrect-verifier-unified-default.trace autocorrect-verifier-unified-raw_s035.trace
+          run_pair unified_evshort2_vs_default autocorrect-verifier-unified-default.trace autocorrect-verifier-unified-evshort2.trace
+          run_pair shape_rank_vs_raw_s035 tools/eval_specs/reproduced/shape_rank/baseline.trace tools/eval_specs/reproduced/shape_rank/candidate.trace
+          run_pair unified_deep_on_empty_vs_default tools/eval_specs/reproduced/deep_on_empty/baseline.trace tools/eval_specs/reproduced/deep_on_empty/candidate.trace
+          cat "$summary" | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Upload autocorrect scoring diagnostics
         if: always()
         uses: actions/upload-artifact@v7
@@ -188,6 +219,9 @@ jobs:
           path: |
             autocorrect-scoring-diag-unified-*.log
             autocorrect-scoring-audit-*.log
+            autocorrect-verifier-*.trace
+            verifier-*.json
+            verifier-summary.log
           retention-days: 14
           if-no-files-found: warn
 

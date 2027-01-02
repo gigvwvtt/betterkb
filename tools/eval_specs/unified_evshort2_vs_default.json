@@ -1,0 +1,66 @@
+{
+  "schema": "betterkb.eval.verifier.v1",
+  "name": "unified_evshort2_vs_default",
+  "description": "Hypothesis: the short-OOV evidence guard (evshort2) resolves false corrections on protected, negative and hard-negative rows and prevents accepted wrong rewrites without regressing recall or wrong rewrites. Most false corrections on tokens outside the short-OOV gate remain unchanged.",
+  "provenance": "Real trace pair from the manual evals.yml scoring suite (dev/val rows, test excluded). On the measured run the guard activated on 26 rows, resolved 25 false corrections (negative and hard_negative scopes), converted 1 typo wrong rewrite to kept, and left the remaining 347 false-correction rows unchanged; no recall, wrong or false-correction invariant increased.",
+  "baseline": {
+    "label": "unified-default",
+    "mode": "unified",
+    "variant": "default",
+    "pool": "legacy",
+    "decision": "staged",
+    "guard": "off"
+  },
+  "candidate": {
+    "label": "unified-evshort2",
+    "mode": "unified",
+    "variant": "evshort2",
+    "pool": "legacy",
+    "decision": "staged",
+    "guard": "off"
+  },
+  "selection": {
+    "splits": ["dev", "val"]
+  },
+  "mechanism": {
+    "name": "short_oov_evidence_guard",
+    "activation": [
+      {
+        "id": "evidence_guard_gate",
+        "field": "gate_family",
+        "agg": "count_eq",
+        "equals": "evidence_guard",
+        "op": ">",
+        "value": 0,
+        "reason": "evidence_guard_branch_not_active",
+        "detail_by": ["gate"]
+      }
+    ]
+  },
+  "expected_change": {
+    "description": "Baseline false corrections on negative scopes become preserved negatives.",
+    "selector": {
+      "scope": ["negative", "protected", "hard_negative", "context_v2", "context"],
+      "outcome": ["false_correction"]
+    },
+    "require": {
+      "outcome": ["negative_kept"]
+    },
+    "min_expected_rows": 1,
+    "min_achieved": 20
+  },
+  "invariants": {
+    "max_recall_drop": 0,
+    "max_wrong_delta": 0,
+    "max_false_correction_delta": 0
+  },
+  "unexpected_flips": {
+    "max": 0,
+    "allow": [
+      {
+        "baseline": {"outcome": ["wrong"]},
+        "candidate": {"outcome": ["kept"], "gate_family": ["evidence_guard"]}
+      }
+    ]
+  }
+}
