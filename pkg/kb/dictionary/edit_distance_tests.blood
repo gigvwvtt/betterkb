@@ -123,6 +123,107 @@ fn ed_binary_words(levels: u64) -> Vec<str> {
     words
 }
 
+fn ed_ternary_words(levels: u64) -> Vec<str> {
+    let words: Vec<str> = []
+    words.push("")
+    let level_start: u64 = 0
+    let level: u64 = 0
+    while level < levels {
+        let level_end = words.len()
+        let i = level_start
+        while i < level_end {
+            let base = words[i].clone()
+            words.push(ed_append_cp(base.clone(), 97u32))
+            words.push(ed_append_cp(base.clone(), 98u32))
+            words.push(ed_append_cp(base, 99u32))
+            i += 1
+        }
+        level_start = level_end
+        level += 1
+    }
+    words
+}
+
+fn ed_ref_osa_cp(a: str, b: str) -> u64 {
+    let ca = kb.text.to_chars(a)
+    let cb = kb.text.to_chars(b)
+    let n = ca.len()
+    let m = cb.len()
+    if n == 0 {
+        return m
+    }
+    if m == 0 {
+        return n
+    }
+    let prev2: [u64; 65] = [0u64; 65]
+    let prev: [u64; 65] = [0u64; 65]
+    let cur: [u64; 65] = [0u64; 65]
+    let j0: u64 = 0
+    while j0 <= m {
+        prev[j0] = j0
+        prev2[j0] = j0
+        j0 += 1
+    }
+    let i: u64 = 1
+    while i <= n {
+        cur[0] = i
+        let ai = ca[i - 1]
+        let j: u64 = 1
+        while j <= m {
+            let bj = cb[j - 1]
+            let sub: u64 = if ai == bj { 0 } else { 1 }
+            let mut_v = prev[j] + 1
+            let ins = cur[j - 1] + 1
+            if ins < mut_v {
+                mut_v = ins
+            }
+            let diag = prev[j - 1] + sub
+            if diag < mut_v {
+                mut_v = diag
+            }
+            if i >= 2 && j >= 2 && ai == cb[j - 2] && ca[i - 2] == bj {
+                let tr = prev2[j - 2] + 1
+                if tr < mut_v {
+                    mut_v = tr
+                }
+            }
+            cur[j] = mut_v
+            j += 1
+        }
+        let k: u64 = 0
+        while k <= m {
+            prev2[k] = prev[k]
+            prev[k] = cur[k]
+            k += 1
+        }
+        i += 1
+    }
+    prev[m]
+}
+
+fn ed_ref_plain(a: str, b: str) -> u64 {
+    let n = kb.text.char_count(a)
+    let m = kb.text.char_count(b)
+    if n >= 36 || m >= 36 {
+        return 9
+    }
+    let dist = ed_ref_osa_cp(a, b)
+    if dist > 8 { 9 } else { dist }
+}
+
+fn ed_ref_row(a: str, b: str, cap: u64) -> u64 {
+    let la = kb.text.char_count(a)
+    let lb = kb.text.char_count(b)
+    if la > lb {
+        if la - lb > cap {
+            return cap + 1
+        }
+    } else if lb - la > cap {
+        return cap + 1
+    }
+    ed_ref_osa_cp(a, b)
+}
+
 test "dictionary edit distance explicit byte categories match std" {
     assert edit_distance("", "", 0u64) == 0
     assert edit_distance("", "abc", 2u64) == 3
@@ -309,4 +410,150 @@ test "code-point edit helpers document divergence from std byte distance" {
     assert ed_std_distance(long36, long36_b, 8u64) == 1
     assert kb.keyboard.plain_edit_count("abcdefghi", "123456789") == 9
     assert ed_std_distance("abcdefghi", "123456789", 100u64) == 9
+}
+
+test "bit-parallel byte kernel matches std on exhaustive ternary and 64-byte edges" {
+    let words = ed_ternary_words(3u64)
+    assert words.len() == 40u64
+    let i: u64 = 0
+    while i < words.len() {
+        let a = words[i].clone()
+        let j: u64 = 0
+        while j < words.len() {
+            let b = words[j].clone()
+            let cap: u64 = 0
+            while cap <= 4u64 {
+                assert edit_distance(a, b, cap) == ed_std_distance(a, b, cap)
+                assert edit_distance(b, a, cap) == ed_std_distance(b, a, cap)
+                cap += 1
+            }
+            j += 1
+        }
+        i += 1
+    }
+
+    let w64 = ed_repeat_cp(97u32, 64u64)
+    let w64_b = ed_replace_at(w64, 30u64, 98u32)
+    let w64_bc = ed_replace_at(w64_b, 31u64, 99u32)
+    let w64_cb = ed_swap_at(w64_bc, 30u64)
+    assert w64.len() == 64u64 && w64_bc.len() == 64u64 && w64_cb.len() == 64u64
+    assert edit_distance(w64_bc, w64_cb, 1u64) == 1
+    ed_assert_pair(w64_bc, w64_cb)
+    ed_assert_pair(w64_bc, w64_b)
+    ed_assert_pair(w64_b, w64)
+
+    assert edit_distance("ca", "abc", 10u64) == 3
+}
+
+test "bit-parallel OSA code-point kernels match reference OSA" {
+    let samples: Vec<str> = []
+    samples.push("")
+    samples.push("a")
+    samples.push("ab")
+    samples.push("ba")
+    samples.push("abc")
+    samples.push("acb")
+    samples.push("ca")
+    samples.push("abc")
+    samples.push("abcd")
+    samples.push("abdc")
+    samples.push("abcd")
+    samples.push("badc")
+    samples.push("café")
+    samples.push("cafe")
+    samples.push("naïve")
+    samples.push("naive")
+    samples.push("ёж")
+    samples.push("еж")
+    samples.push("привет")
+    samples.push("првиет")
+    samples.push("привт")
+    samples.push("приветик")
+    samples.push("преветик")
+    samples.push("a😀b")
+    samples.push("ab😀")
+    samples.push("mixабв")
+    samples.push("mixавб")
+    samples.push("что-то")
+    samples.push("чтото")
+    samples.push("found")
+    samples.push("fnod")
+    let i: u64 = 0
+    while i < samples.len() {
+        let a = samples[i].clone()
+        let j: u64 = 0
+        while j < samples.len() {
+            let b = samples[j].clone()
+            assert kb.keyboard.plain_edit_count(a, b) == ed_ref_plain(a, b)
+            assert kb.keyboard.plain_edit_count(b, a) == ed_ref_plain(b, a)
+            assert kb.row_logic.distance(a, b, 100u64) == ed_ref_osa_cp(a, b)
+            assert kb.row_logic.distance(b, a, 100u64) == ed_ref_osa_cp(b, a)
+            j += 1
+        }
+        i += 1
+    }
+
+    assert kb.keyboard.plain_edit_count("ab", "ba") == 1
+    assert kb.keyboard.plain_edit_count("abc", "acb") == 1
+    assert kb.keyboard.plain_edit_count("abcd", "abdc") == 1
+    assert kb.keyboard.plain_edit_count("abcd", "badc") == 2
+    assert kb.keyboard.plain_edit_count("ca", "abc") == 3
+    assert kb.row_logic.distance("ca", "abc", 100u64) == 3
+
+    let binary = ed_binary_words(4u64)
+    let bi: u64 = 0
+    while bi < binary.len() {
+        let a = binary[bi].clone()
+        let bj: u64 = 0
+        while bj < binary.len() {
+            let b = binary[bj].clone()
+            assert kb.keyboard.plain_edit_count(a, b) == ed_ref_plain(a, b)
+            assert kb.keyboard.plain_edit_count(b, a) == ed_ref_plain(b, a)
+            let cap: u64 = 0
+            while cap <= 4u64 {
+                assert kb.row_logic.distance(a, b, cap) == ed_ref_row(a, b, cap)
+                assert kb.row_logic.distance(b, a, cap) == ed_ref_row(b, a, cap)
+                cap += 1
+            }
+            bj += 1
+        }
+        bi += 1
+    }
+
+    let ternary = ed_ternary_words(3u64)
+    let ti: u64 = 0
+    while ti < ternary.len() {
+        let a = ternary[ti].clone()
+        let tj: u64 = 0
+        while tj < ternary.len() {
+            let b = ternary[tj].clone()
+            assert kb.keyboard.plain_edit_count(a, b) == ed_ref_plain(a, b)
+            assert kb.keyboard.plain_edit_count(b, a) == ed_ref_plain(b, a)
+            assert kb.row_logic.distance(a, b, 100u64) == ed_ref_osa_cp(a, b)
+            assert kb.row_logic.distance(b, a, 100u64) == ed_ref_osa_cp(b, a)
+            tj += 1
+        }
+        ti += 1
+    }
+
+    let a8 = ed_repeat_cp(97u32, 8u64)
+    let b8 = ed_repeat_cp(98u32, 8u64)
+    let a9 = ed_repeat_cp(97u32, 9u64)
+    let b9 = ed_repeat_cp(98u32, 9u64)
+    assert kb.keyboard.plain_edit_count(a8, b8) == 8
+    assert kb.keyboard.plain_edit_count(a9, b9) == 9
+
+    let cyr35 = ed_repeat_cp(1072u32, 35u64)
+    let cyr35_b = ed_replace_at(cyr35, 0u64, 1073u32)
+    let cyr36 = ed_repeat_cp(1072u32, 36u64)
+    let cyr36_b = ed_replace_at(cyr36, 0u64, 1073u32)
+    assert kb.keyboard.plain_edit_count(cyr35, cyr35_b) == 1
+    assert kb.keyboard.plain_edit_count(cyr36, cyr36_b) == 9
+    assert kb.row_logic.distance(cyr35, cyr35_b, 10u64) == 1
+
+    let long70 = ed_repeat_cp(97u32, 70u64)
+    let long70_b = ed_replace_at(long70, 69u64, 98u32)
+    assert kb.row_logic.distance(long70, long70_b, 10u64) == 1
+    assert kb.row_logic.distance(long70_b, long70, 10u64) == 1
+    assert kb.row_logic.distance(long70, ed_repeat_cp(97u32, 71u64), 0u64) == 1
 }
